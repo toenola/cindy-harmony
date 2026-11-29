@@ -2623,6 +2623,7 @@ export struct TaskPageContent {
       }
     }
     this.contextSheetPage = page;
+    this.restoreComposerFocusOnSheetDisappear = true;
     this.composerBlurGeneration += 1;
     this.modelEffortPickerKey = '';
     this.composerFocused = false;
@@ -2714,14 +2715,12 @@ export struct TaskPageContent {
     const surfaceWasExpanded = this.composerUsesExpandedSurface();
     const embedded = this.isEmbeddedDetailPane();
     this.closeContextSheet();
-    if (!surfaceWasExpanded) {
-      this.restoreComposerFocusOnSheetDisappear = false;
+    if (popupWasOpen) {
+      this.restoreComposerFocusOnSheetDisappear = true;
       return;
     }
-    if (popupWasOpen) {
-      this.composerBlurGeneration += 1;
-      this.composerSurfaceVisible = true;
-      this.composerFocused = false;
+    if (!surfaceWasExpanded) {
+      this.restoreComposerFocusOnSheetDisappear = false;
       return;
     }
     if (embedded) {
@@ -6624,11 +6623,6 @@ export struct TaskPageContent {
         }
       }
 
-      if (this.composerPickerOpen()) {
-        Row().width('100%').height('100%').position({ x: 0, y: 0 }).zIndex(2)
-          .accessibilityLevel('no')
-          .onClick(() => { this.dismissActiveComposerPicker(); })
-      }
 
       if (this.filePreviewOpen) {
         Stack({ alignContent: Alignment.Center }) {
@@ -7363,10 +7357,15 @@ export struct TaskPageContent {
     if (this.messageActionItemKey.length > 0) return 'message';
     if (this.sourceBadgeSheetOpen) return 'source';
     if (this.contextSheetOpen) return 'context';
+    if (this.composerPickerOpen()) return 'composer';
     return '';
   }
 
   private closePaneSheet(): void {
+    if (this.activePaneSheet() === 'composer') {
+      this.dismissActiveComposerPicker();
+      return;
+    }
     switch (this.activePaneSheet()) {
       case 'folder': this.workdirBrowserOpen = false; break;
       case 'rename': this.sessionRenameMode = false; break;
@@ -7400,7 +7399,9 @@ export struct TaskPageContent {
 
   @Builder
   sessionPaneSheets() {
-    if (this.activePaneSheet() === 'folder') {
+    if (this.activePaneSheet() === 'composer') {
+      this.composerControlsSheet()
+    } else if (this.activePaneSheet() === 'folder') {
       UiPaneSheet({ detent: UiPaneSheetDetent.Large, ownHeader: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.workdirBrowserOpen = false; },
         content: (): void => { this.workdirBrowserSheet(); } })
@@ -7424,6 +7425,40 @@ export struct TaskPageContent {
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
         content: (): void => { this.paneSheetContent(); } })
     }
+  }
+
+  @Builder
+  composerControlsSheet() {
+    if (this.composerPermissionPopupOpen) {
+      UiPaneSheet({ heading: $r('app.string.composer_picker_permission'), detent: UiPaneSheetDetent.Content,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('permission'),
+        onDismissed: () => this.restoreComposerControlsFocus(),
+        content: (): void => { this.permissionContextView(); } })
+    } else if (this.composerModelPopupOpen) {
+      UiPaneSheet({ heading: this.pickerDetails?.label || $r('app.string.v138_models'),
+        detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
+        onDismissed: () => this.restoreComposerControlsFocus(),
+        content: (): void => { this.modelContextView(); } })
+    } else if (this.composerAgentPopupOpen) {
+      UiPaneSheet({ heading: $r('app.string.v12_search_agent'), detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('agent'),
+        onDismissed: () => this.restoreComposerControlsFocus(),
+        content: (): void => { this.composerAgentSheetBody(); } })
+    }
+  }
+
+  private restoreComposerControlsFocus(): void {
+    if (this.composerPickerOpen() || this.contextSheetOpen) return;
+    this.restoreComposerFocusAfterSheetDisappear();
+  }
+
+  @Builder
+  composerAgentSheetBody() {
+    Scroll() { this.agentContextView() }
+      .width('100%').layoutWeight(1)
+      .edgeEffect(EdgeEffect.None)
+      .scrollBar(BarState.Auto)
   }
 
   @Builder
@@ -8536,9 +8571,6 @@ export struct TaskPageContent {
         modelLabel: pendingSessionModelLabel(this.currentModelLabel(), this.pendingAgentSwitchIntent,
           this.v12String('v139_model_pending_send')),
         effortLabel: this.pendingAgentSwitchIntent === null ? this.currentModelEffortLabel() : '',
-        permissionPopupVisible: this.composerPermissionPopupOpen,
-        agentPopupVisible: this.composerAgentPopupOpen,
-        modelPopupVisible: this.composerModelPopupOpen,
         showAddButton: true,
         showStreamingStatus: false,
         floatingGlass: true,
@@ -8569,28 +8601,6 @@ export struct TaskPageContent {
         onPermission: (): void => this.openComposerControlPopup('permission'),
         onAgent: (): void => this.openComposerControlPopup('agent'),
         onModel: (): void => this.openComposerControlPopup('model'),
-        onPermissionPopupDismiss: (): void => {
-          this.dismissComposerControlPopup('permission');
-        },
-        onAgentPopupDismiss: (): void => {
-          this.dismissComposerControlPopup('agent');
-        },
-        onModelPopupDismiss: (): void => {
-          this.dismissComposerControlPopup('model');
-        },
-        permissionPopupContent: (): void => {
-          this.permissionContextView();
-        },
-        agentPopupContent: (): void => {
-          this.agentContextView();
-        },
-        modelPanelScroller: this.modelPickerScroller,
-        modelPickerTitle: this.pickerDetails?.label ?? '',
-        onModelPickerBack: (): void => { this.pickerDetails = null; },
-        modelPopupContent: (bodyHeight: number, frame: OnScrollFrameBeginCallback, settle: () => void,
-          metrics: (viewport: number, content: number) => void): void => {
-          this.modelContextView(bodyHeight, frame, settle, metrics);
-        },
         onPlanToggle: (): void => {
           void this.togglePlanMode();
         },
@@ -9109,10 +9119,15 @@ export struct TaskPageContent {
   }
 
   @Builder
-  modelContextView(bodyHeight: number = 0,
-    frame?: OnScrollFrameBeginCallback, settle?: () => void, metrics?: (viewport: number, content: number) => void) {
+  modelContextView() {
     Column() {
-      if (this.pickerDetails === null) { this.pickerSearchHeader() }
+      if (this.pickerDetails === null) {
+        this.pickerSearchHeader()
+      } else {
+        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.v12String('v138_models'),
+          onAction: () => { this.pickerDetails = null; } })
+          .alignSelf(ItemAlign.Start)
+      }
       Scroll(this.modelPickerScroller) {
         Column({ space: 12 }) {
           if (this.pickerDetails !== null) {
@@ -9210,16 +9225,10 @@ export struct TaskPageContent {
         }
         .width('100%')
         .padding({ bottom: this.composerModelPopupOpen ? 24 : 0 })
-        .onAreaChange((_old: Area, next: Area) => { metrics?.(-1, Number(next.height)); })
       }
       .width('100%')
-      .height(bodyHeight > 0 ? Math.max(1, bodyHeight - (this.pickerDetails === null ? 48 : 0)) : undefined)
-      .layoutWeight(bodyHeight > 0 ? 0 : 1)
-      .edgeEffect(EdgeEffect.None, { alwaysEnabled: bodyHeight > 0 })
-      .nestedScroll({ scrollForward: NestedScrollMode.PARENT_FIRST, scrollBackward: NestedScrollMode.SELF_FIRST })
-      .onScrollFrameBegin((offset: number, state: ScrollState): OnScrollFrameBeginHandlerResult =>
-        frame ? frame(offset, state) : { offsetRemain: offset })
-      .onScrollStop(() => { settle?.(); })
+      .layoutWeight(1)
+      .edgeEffect(EdgeEffect.None)
       .scrollBar(BarState.Auto)
       .onTouch((event: TouchEvent) => {
         if (event.type === TouchType.Down) this.modelPickerUserMoved = true;
@@ -9227,13 +9236,11 @@ export struct TaskPageContent {
       .onAreaChange((_old: Area, next: Area) => {
         this.modelPickerTop = Number(next.globalPosition.y);
         this.modelPickerHeight = Number(next.height);
-        metrics?.(this.modelPickerHeight, -1);
         if (this.selectedModelArea !== null) this.positionSelectedModel(this.selectedModelArea);
       })
     }
     .width('100%')
-    .height(bodyHeight > 0 ? bodyHeight : undefined)
-    .layoutWeight(this.composerModelPopupOpen ? 0 : 1)
+    .layoutWeight(1)
   }
 
   @Builder

@@ -1,3 +1,5 @@
+import { UiIconButton } from '../components/common/UiActions';
+import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
@@ -1074,6 +1076,7 @@ export struct NewSessionPageContent {
   private openComposerControlPopup(page: string): void {
     if (this.creating || this.pickingImages || this.pickingFiles) return;
     this.contextSheetPage = page;
+    this.restoreComposerFocusOnSheetDisappear = true;
     if (page === 'model') void this.loadRouting();
     this.composerBlurGeneration += 1;
     this.modelEffortPickerKey = '';
@@ -1214,9 +1217,7 @@ export struct NewSessionPageContent {
   }
 
   private returnToComposerAfterModelSheet(): void {
-    const popupWasOpen = this.composerPermissionPopupOpen
-      || this.composerAgentPopupOpen || this.composerModelPopupOpen;
-    this.restoreComposerFocusOnSheetDisappear = !popupWasOpen;
+    this.restoreComposerFocusOnSheetDisappear = true;
     this.contextSheetOpen = false;
     this.composerPermissionPopupOpen = false;
     this.composerAgentPopupOpen = false;
@@ -2822,11 +2823,6 @@ export struct NewSessionPageContent {
           // No scrollable layer runs behind these options in the new-task page.
           if (!this.composerPickerOpen()) { this.worktreeOptions(false) }
           Column() { this.composer() }.width('100%').zIndex(3)
-          if (this.composerPickerOpen()) {
-            Row().width('100%').height('100%').position({ x: 0, y: 0 }).zIndex(2)
-              .accessibilityLevel('no')
-              .onClick(() => { this.dismissActiveComposerPicker(); })
-          }
         }
         .width('100%')
         .height('100%')
@@ -2869,11 +2865,15 @@ export struct NewSessionPageContent {
       .hideToolBar(true)
       .mode(NavigationMode.Stack)
       .titleMode(HdsNavigationTitleMode.MINI)
+      .accessibilityLevel(this.composerPickerOpen() ? 'no-hide-descendants' : 'auto')
       .width('100%')
       .height('100%')
       .backgroundColor($r('app.color.bg_page'))
 
       // 与任务详情 Composer 共用同一交互：ready 图片点击后进入全屏预览。
+      if (this.composerPickerOpen()) {
+        this.composerControlsSheet()
+      }
       if (this.previewImageUrl.length > 0) {
         Stack() {
           Image(this.previewImageUrl)
@@ -2939,6 +2939,44 @@ export struct NewSessionPageContent {
       maskColor: $r('app.color.overlay'),
       onDisappear: (): void => this.restoreComposerFocusAfterSheetDisappear(),
     })
+  }
+
+  @Builder
+  composerControlsSheet() {
+    if (this.composerPermissionPopupOpen) {
+      UiPaneSheet({ heading: $r('app.string.composer_picker_permission'), detent: UiPaneSheetDetent.Content,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('permission'),
+        onDismissed: () => this.restoreComposerControlsFocus(),
+        content: (): void => { this.permissionContextView(); } })
+    } else if (this.composerModelPopupOpen) {
+      UiPaneSheet({ heading: this.pickerDetails?.label || $r('app.string.v138_models'),
+        detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
+        onDismissed: () => this.restoreComposerControlsFocus(),
+        content: (): void => { this.modelContextView(); } })
+    } else if (this.composerAgentPopupOpen) {
+      UiPaneSheet({ heading: $r('app.string.v12_search_agent'), detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('agent'),
+        onDismissed: () => this.restoreComposerControlsFocus(),
+        content: (): void => { this.composerAgentSheetBody(); } })
+    } else {
+      UiPaneSheet({ heading: this.localPickerTitle(), detent: UiPaneSheetDetent.Medium, canExpand: true,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.dismissActiveComposerPicker(); },
+        content: (): void => { this.localPickerContent(this.localPickerTitle()); } })
+    }
+  }
+
+  private restoreComposerControlsFocus(): void {
+    if (this.composerPickerOpen() || this.contextSheetOpen) return;
+    this.restoreComposerFocusAfterSheetDisappear();
+  }
+
+  @Builder
+  composerAgentSheetBody() {
+    Scroll() { this.agentPanel() }
+      .width('100%').layoutWeight(1)
+      .edgeEffect(EdgeEffect.None)
+      .scrollBar(BarState.Auto)
   }
 
   @Builder
@@ -3683,10 +3721,15 @@ export struct NewSessionPageContent {
   }
 
   @Builder
-  modelContextView(bodyHeight: number = 0,
-    frame?: OnScrollFrameBeginCallback, settle?: () => void, metrics?: (viewport: number, content: number) => void) {
+  modelContextView() {
     Column() {
-      if (this.pickerDetails === null) { this.pickerSearchHeader() }
+      if (this.pickerDetails === null) {
+        this.pickerSearchHeader()
+      } else {
+        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: harmonyV12String(this.getUIContext().getHostContext(), 'v138_models'),
+          onAction: () => { this.pickerDetails = null; } })
+          .alignSelf(ItemAlign.Start)
+      }
       Scroll(this.modelPickerScroller) {
         Column() {
           if (this.pickerDetails !== null) {
@@ -3728,16 +3771,10 @@ export struct NewSessionPageContent {
         }
         .width('100%')
         .padding({ top: 2, bottom: 24 })
-        .onAreaChange((_old: Area, next: Area) => { metrics?.(-1, Number(next.height)); })
       }
       .width('100%')
-      .height(bodyHeight > 0 ? Math.max(1, bodyHeight - (this.pickerDetails === null ? 48 : 0)) : undefined)
-      .layoutWeight(bodyHeight > 0 ? 0 : 1)
-      .edgeEffect(EdgeEffect.None, { alwaysEnabled: bodyHeight > 0 })
-      .nestedScroll({ scrollForward: NestedScrollMode.PARENT_FIRST, scrollBackward: NestedScrollMode.SELF_FIRST })
-      .onScrollFrameBegin((offset: number, state: ScrollState): OnScrollFrameBeginHandlerResult =>
-        frame ? frame(offset, state) : { offsetRemain: offset })
-      .onScrollStop(() => { settle?.(); })
+      .layoutWeight(1)
+      .edgeEffect(EdgeEffect.None)
       .scrollBar(BarState.Auto)
       .onTouch((event: TouchEvent) => {
         if (event.type === TouchType.Down) this.modelPickerUserMoved = true;
@@ -3745,13 +3782,11 @@ export struct NewSessionPageContent {
       .onAreaChange((_old: Area, next: Area) => {
         this.modelPickerTop = Number(next.globalPosition.y);
         this.modelPickerHeight = Number(next.height);
-        metrics?.(this.modelPickerHeight, -1);
         if (this.selectedModelArea !== null) this.positionSelectedModel(this.selectedModelArea);
       })
     }
     .width('100%')
-    .height(bodyHeight > 0 ? bodyHeight : undefined)
-    .layoutWeight(this.composerModelPopupOpen ? 0 : 1)
+    .layoutWeight(1)
   }
 
   @Builder
@@ -3852,9 +3887,6 @@ export struct NewSessionPageContent {
       ConversationComposer({
         pickerWindowHeight: this.composerPickerViewport + this.paneKeyboardInset,
         editorViewportHeight: this.composerPickerViewport,
-        externalPickerTitle: this.localPickerTitle(),
-        onExternalPickerDismiss: (): void => { this.dismissActiveComposerPicker(); },
-        externalPickerContent: (title: string): void => { this.localPickerContent(title); },
         input: this.input,
         focused: this.composerFocused,
         surfaceExpanded: this.composerSurfaceVisible,
@@ -3879,9 +3911,6 @@ export struct NewSessionPageContent {
         agentLabel: this.selectedPickerPlugin()?.name ?? agentLabel(this.selectedAgentKind),
         modelLabel: this.selectedPickerPlugin() ? this.pickerPluginModelLabel : this.currentModelLabel(),
         effortLabel: this.currentEffortLabel(),
-        permissionPopupVisible: this.composerPermissionPopupOpen,
-        agentPopupVisible: this.composerAgentPopupOpen,
-        modelPopupVisible: this.composerModelPopupOpen,
         showAddButton: true,
         showStreamingStatus: false,
         floatingGlass: true,
@@ -3898,28 +3927,6 @@ export struct NewSessionPageContent {
         onPermission: (): void => this.openComposerControlPopup('permission'),
         onAgent: (): void => this.openComposerControlPopup('agent'),
         onModel: (): void => this.openComposerControlPopup('model'),
-        onPermissionPopupDismiss: (): void => {
-          this.dismissComposerControlPopup('permission');
-        },
-        onAgentPopupDismiss: (): void => {
-          this.dismissComposerControlPopup('agent');
-        },
-        onModelPopupDismiss: (): void => {
-          this.dismissComposerControlPopup('model');
-        },
-        permissionPopupContent: (): void => {
-          this.permissionContextView();
-        },
-        agentPopupContent: (): void => {
-          this.agentPanel();
-        },
-        modelPanelScroller: this.modelPickerScroller,
-        modelPickerTitle: this.pickerDetails?.label ?? '',
-        onModelPickerBack: (): void => { this.pickerDetails = null; },
-        modelPopupContent: (bodyHeight: number, frame: OnScrollFrameBeginCallback, settle: () => void,
-          metrics: (viewport: number, content: number) => void): void => {
-          this.modelContextView(bodyHeight, frame, settle, metrics);
-        },
         onPlanToggle: (): void => this.togglePlanMode(),
         onExpand: (): void => this.expandComposerForEditing(),
         onSend: (): void => {

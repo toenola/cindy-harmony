@@ -1,10 +1,8 @@
 import { builtinEngineMark } from './BuiltinEngineMark';
 import { PluginEngineMark } from './PluginEngineMark';
 import { composerEditingBodyLimit, composerEditorExpanded } from '../pages/TaskScrollState';
-import { UiPanelHeading } from './common/UiNavigation';
 import { UiIconButton } from './common/UiActions';
 import { UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   RemoteImageRef,
   composerAttachmentRenderKey,
@@ -99,10 +97,6 @@ export struct ConversationComposer {
   @Prop stopEnabled: boolean = true;
   @Prop modelLabel: string = '';
   @Prop effortLabel: string = '';
-  /** Agent / 模型选择器由页面持有业务状态，Composer 只统一锚点、材质与尺寸。 */
-  @Prop @Watch('syncPicker') permissionPopupVisible: boolean = false;
-  @Prop @Watch('syncPicker') agentPopupVisible: boolean = false;
-  @Prop @Watch('syncPicker') modelPopupVisible: boolean = false;
   @Prop showAddButton: boolean = true;
   @Prop showStreamingStatus: boolean = true;
   /** 会话详情与新建任务共用华为官方浮动操作栏同款组件材质。 */
@@ -120,9 +114,6 @@ export struct ConversationComposer {
   onPermission: () => void = () => {};
   onAgent: () => void = () => {};
   onModel: () => void = () => {};
-  onPermissionPopupDismiss: () => void = () => {};
-  onAgentPopupDismiss: () => void = () => {};
-  onModelPopupDismiss: () => void = () => {};
   onPlanToggle: () => void = () => {};
   onExpand: () => void = () => {};
   onSend: () => void = () => {};
@@ -133,38 +124,7 @@ export struct ConversationComposer {
   onRemoveFile: (localId: string) => void = () => {};
   onRetryFile: (localId: string) => void = () => {};
   onRemoveAtom: (atom: ComposerAtomPresentation) => void = () => {};
-  @Builder
-  emptyPopupContent() {
-  }
-  @BuilderParam permissionPopupContent: () => void = this.emptyPopupContent;
-  @BuilderParam agentPopupContent: () => void = this.emptyPopupContent;
-  @BuilderParam modelPopupContent: (bodyHeight: number, frame: OnScrollFrameBeginCallback,
-    settle: () => void, metrics: (viewport: number, content: number) => void) => void = this.emptyModelPickerContent;
-  @Builder
-  emptyModelPickerContent(_bodyHeight: number, _frame: OnScrollFrameBeginCallback,
-    _settle: () => void, _metrics: (viewport: number, content: number) => void) {}
-  @Prop modelPickerTitle: string = '';
-  modelPanelScroller: Scroller = new Scroller();
-  onModelPickerBack: () => void = () => {};
-  private commonPickerScroller: Scroller = new Scroller();
-  @State private fullPicker: boolean = false;
-  @State private pickerDragHeight: number = 0;
-  private pickerStartHeight: number = 0;
-  private pickerMeasuredHeight: number = 0;
-  private pickerScrollFromFull: boolean = false;
-  private pickerScrollResizing: boolean = false;
-  private pickerFrameCount: number = 0;
-  @State private pickerHeadingHeight: number = 56;
-  private pickerViewport: number = 0;
-  private pickerContent: number = 0;
   @State private editorDragHeight: number = 0;
-  @Prop @Watch('syncPicker') externalPickerTitle: string = '';
-  @BuilderParam externalPickerContent: (title: string) => void = this.emptyExternalPickerContent;
-  onExternalPickerDismiss: () => void = () => {};
-
-  @Builder
-  emptyExternalPickerContent(_title: string) {}
-
   @Prop pickerWindowHeight: number = 0;
   @Prop editorViewportHeight: number = 0;
   @Prop @Watch('resetEditorPull') sendCollapseRevision: number = 0;
@@ -179,11 +139,6 @@ export struct ConversationComposer {
     // Grabber, toolbar, gaps, border and surface padding stay outside the scrolling body.
     return composerEditingBodyLimit(this.editorViewportHeight, this.floatingGlass ? this.floatingBottomInset : 2, 94);
   }
-  @State private pickerPage: string = '';
-  @State private pickerVisible: boolean = false;
-  @State private inputVisible: boolean = true;
-  private pickerGeneration: number = 0;
-
   private readonly floatingGlassMaterial: uiMaterial.ImmersiveMaterial =
     new uiMaterial.ImmersiveMaterial({
       style: uiMaterial.ImmersiveStyle.THIN,
@@ -195,65 +150,6 @@ export struct ConversationComposer {
   @State resizing: boolean = false;
   private resizeStartHeight: number = 120;
   private collapsedSurfaceDragging: boolean = false;
-
-  aboutToAppear(): void {
-    this.syncPicker();
-  }
-
-  aboutToDisappear(): void {
-    this.pickerGeneration += 1;
-  }
-
-  private syncPicker(): void {
-    const next = this.permissionPopupVisible ? 'permission'
-      : this.modelPopupVisible ? 'model' : this.agentPopupVisible ? 'agent' : this.externalPickerTitle;
-    const generation = ++this.pickerGeneration;
-    if (next.length > 0) {
-      this.getUIContext().animateTo({
-        duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE, onFinish: (): void => {
-          if (generation !== this.pickerGeneration) return;
-          this.fullPicker = false;
-          this.pickerMeasuredHeight = 0;
-          this.pickerScrollResizing = false;
-          this.pickerFrameCount = 0;
-          this.pickerViewport = 0;
-          this.pickerContent = 0;
-          this.pickerDragHeight = 0;
-          this.pickerPage = next;
-          this.getUIContext().animateTo({ duration: UI_MOTION_BASE, curve: UI_CURVE_MOVE },
-            (): void => { this.pickerVisible = true; });
-        },
-      }, (): void => { this.inputVisible = false; });
-    } else if (this.pickerPage.length > 0) {
-      this.getUIContext().animateTo({
-        duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE, onFinish: (): void => {
-          if (generation !== this.pickerGeneration) return;
-          this.pickerPage = '';
-          this.getUIContext().animateTo({ duration: UI_MOTION_BASE, curve: UI_CURVE_MOVE },
-            (): void => { this.inputVisible = true; });
-        },
-      }, (): void => { this.pickerVisible = false; });
-    } else {
-      this.inputVisible = true;
-    }
-  }
-
-  private dismissPicker(): void {
-    if (this.permissionPopupVisible) this.onPermissionPopupDismiss();
-    else if (this.modelPopupVisible) this.onModelPopupDismiss();
-    else if (this.agentPopupVisible) this.onAgentPopupDismiss();
-    else this.onExternalPickerDismiss();
-  }
-
-  private pickerTitle(): ResourceStr {
-    if (this.pickerPage === 'permission') return $r('app.string.composer_picker_permission');
-    if (this.pickerPage === 'model') return this.modelPickerTitle || $r('app.string.v138_models');
-    return this.pickerPage === 'agent' ? $r('app.string.v12_search_agent') : this.pickerPage;
-  }
-
-  private pickerSlide(): TransitionEffect {
-    return TransitionEffect.translate({ y: 40 }).combine(TransitionEffect.OPACITY);
-  }
 
   private beginEditorDrag(): void {
     this.resizeStartHeight = this.editorDragHeight || (this.expanded() ? 52 : 0);
@@ -270,96 +166,6 @@ export struct ConversationComposer {
     this.resizing = false;
     if (cancelled) this.editorDragHeight = this.resizeStartHeight > 52 ? this.resizeStartHeight : 0;
     if (this.editorDragHeight <= 52) this.editorDragHeight = 0;
-  }
-
-  private pickerUsableHeight(): number {
-    return Math.max(160, this.pickerWindowHeight - (this.floatingGlass ? this.floatingBottomInset : 2));
-  }
-
-  private pickerBodyHeight(): number {
-    return Math.max(1, this.pickerHeightLimit() - this.pickerHeadingHeight);
-  }
-
-  private pickerHeightLimit(): number {
-    const height = this.pickerUsableHeight();
-    return this.pickerDragHeight || (this.fullPicker ? height : height * 0.5);
-  }
-
-  private logPickerScroll(viewport: number, content: number): void {
-    if (viewport >= 0) this.pickerViewport = viewport;
-    if (content >= 0) this.pickerContent = content;
-    hilog.debug(0, 'CindyComposerPanel', 'layout full=%{public}s panel=%{public}.1f limit=%{public}.1f list=%{public}.1f content=%{public}.1f',
-      String(this.fullPicker), this.pickerMeasuredHeight, this.pickerHeightLimit(), this.pickerViewport, this.pickerContent);
-  }
-
-  private beginPickerDrag(): void {
-    this.pickerStartHeight = this.pickerMeasuredHeight || this.pickerHeightLimit();
-  }
-
-  private updatePickerDrag(delta: number): void {
-    this.pickerDragHeight = Math.min(this.pickerUsableHeight(), Math.max(72, this.pickerStartHeight - delta));
-  }
-
-  private settlePickerScroll(): void {
-    if (!this.pickerScrollResizing) return;
-    const fromFull = this.pickerScrollFromFull;
-    this.pickerScrollResizing = false;
-    const height = this.pickerDragHeight;
-    const half = this.pickerUsableHeight() * 0.5;
-    this.getUIContext().animateTo({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE }, (): void => {
-      if (height < half - 42 && !fromFull) this.dismissPicker();
-      else this.fullPicker = height > half + (this.pickerUsableHeight() - half) * 0.5;
-      this.pickerDragHeight = 0;
-    });
-    this.logPickerScroll(-1, -1);
-  }
-
-  private handlePickerFrame(offset: number, state: ScrollState): OnScrollFrameBeginHandlerResult {
-    let remaining = offset;
-    const scroller = this.pickerPage === 'model' ? this.modelPanelScroller : this.commonPickerScroller;
-    const maximum = this.pickerUsableHeight();
-    const position = this.pickerDragHeight || (this.fullPicker ? maximum : this.pickerMeasuredHeight || maximum / 2);
-    if (state !== ScrollState.Fling && offset > 0 && position < maximum - 0.5) {
-      if (!this.pickerScrollResizing) this.pickerScrollFromFull = this.fullPicker;
-      this.pickerScrollResizing = true;
-      const consumed = Math.min(maximum - position, offset);
-      this.pickerDragHeight = position + consumed;
-      remaining = offset - consumed;
-      if (this.pickerDragHeight >= maximum - 0.5) {
-        this.fullPicker = true;
-        this.pickerDragHeight = 0;
-        this.pickerScrollResizing = false;
-      }
-    } else if (state !== ScrollState.Fling && offset < 0) {
-      // Give the child enough to reach the top before passing only the unconsumed part to the panel.
-      const scrollTop = Math.max(0, scroller.currentOffset()?.yOffset ?? 0);
-      const toTop = Math.min(-offset, scrollTop);
-      const pull = -offset - toTop;
-      if (pull > 0.5) {
-        if (!this.pickerScrollResizing) this.pickerScrollFromFull = this.fullPicker;
-        this.pickerScrollResizing = true;
-        const floor = this.pickerScrollFromFull ? maximum / 2 : 72;
-        this.pickerDragHeight = Math.max(floor, position - pull);
-        remaining = -toTop;
-      }
-    }
-    if (++this.pickerFrameCount % 12 === 1) {
-      hilog.debug(0, 'CindyComposerPanel', 'frame full=%{public}s panel=%{public}.1f limit=%{public}.1f list=%{public}.1f content=%{public}.1f offset=%{public}.1f remain=%{public}.1f',
-        String(this.fullPicker), this.pickerMeasuredHeight, this.pickerHeightLimit(), this.pickerViewport, this.pickerContent, offset, remaining);
-    }
-    return { offsetRemain: remaining };
-  }
-
-  private endPickerDrag(delta: number, cancelled: boolean): void {
-    if (!this.pickerDragHeight) return;
-    this.getUIContext().animateTo({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE }, (): void => {
-      if (!cancelled) {
-        if (delta < -30) this.fullPicker = true;
-        else if (delta > 30 && this.fullPicker) this.fullPicker = false;
-        else if (delta > 42) this.dismissPicker();
-      }
-      this.pickerDragHeight = 0;
-    });
   }
 
   private hasModelChip(): boolean {
@@ -608,73 +414,6 @@ export struct ConversationComposer {
   }
 
   @Builder
-  composerPickerPanel() {
-    Column() {
-      Column() {
-      Row() {
-        Row().width(36).height(4).borderRadius(UI_RADIUS_PILL).backgroundColor($r('app.color.text_tertiary'))
-      }.height(12).width('100%').justifyContent(FlexAlign.Center).accessibilityLevel('no')
-      Row() {
-        if (this.pickerPage === 'model' && this.modelPickerTitle) {
-          UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: '返回模型',
-            onAction: () => this.onModelPickerBack() })
-        }
-        UiPanelHeading({ heading: this.pickerTitle() }).layoutWeight(1)
-      }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-      }.width('100%')
-      .onAreaChange((_old: Area, next: Area) => {
-        const measured = Number(next.height);
-        if (measured > 0 && Math.abs(this.pickerHeadingHeight - measured) >= 1) this.pickerHeadingHeight = measured;
-      })
-      .gesture(PanGesture({ direction: PanDirection.Vertical })
-        .onActionStart(() => this.beginPickerDrag())
-        .onActionUpdate((event: GestureEvent) => this.updatePickerDrag(event.offsetY))
-        .onActionEnd((event: GestureEvent) => this.endPickerDrag(event.offsetY, false))
-        .onActionCancel(() => this.endPickerDrag(0, true)))
-      if (this.pickerPage === 'model') {
-        Column() {
-          this.modelPopupContent(this.pickerBodyHeight(),
-            (offset: number, state: ScrollState): OnScrollFrameBeginHandlerResult => this.handlePickerFrame(offset, state),
-            (): void => this.settlePickerScroll(),
-            (viewport: number, content: number): void => this.logPickerScroll(viewport, content))
-        }
-        .width('100%')
-        .constraintSize({ maxHeight: this.pickerBodyHeight() })
-      } else {
-        Scroll(this.commonPickerScroller) {
-          Column() {
-            if (this.pickerPage === 'permission') {
-              this.permissionPopupContent()
-            } else if (this.pickerPage === 'agent') {
-              this.agentPopupContent()
-            } else {
-              this.externalPickerContent(this.pickerPage)
-            }
-          }.width('100%').padding({ bottom: 24 })
-            .onAreaChange((_old: Area, next: Area) => this.logPickerScroll(-1, Number(next.height)))
-        }
-        .width('100%')
-        .height(this.fullPicker || this.pickerDragHeight > 0 ? this.pickerBodyHeight() : undefined)
-        .constraintSize({ maxHeight: this.pickerBodyHeight() })
-        .edgeEffect(EdgeEffect.None, { alwaysEnabled: true })
-        .nestedScroll({ scrollForward: NestedScrollMode.PARENT_FIRST, scrollBackward: NestedScrollMode.SELF_FIRST })
-        .onScrollFrameBegin((offset: number, state: ScrollState): OnScrollFrameBeginHandlerResult =>
-          this.handlePickerFrame(offset, state))
-        .onScrollStop(() => this.settlePickerScroll())
-        .onAreaChange((_old: Area, next: Area) => this.logPickerScroll(Number(next.height), -1))
-        .scrollBar(BarState.Off)
-      }
-    }
-    .width('100%')
-    .height(this.fullPicker || this.pickerDragHeight > 0 ? this.pickerHeightLimit() : undefined)
-    .onAreaChange((_old: Area, next: Area) => { this.pickerMeasuredHeight = Number(next.height); })
-    .backgroundColor($r('app.color.bg_card'))
-    .borderRadius(COMPOSER_SURFACE_RADIUS)
-    .clip(true)
-    .transition(this.pickerSlide())
-  }
-
-  @Builder
   composerPrimaryButton() {
     if (this.streaming && !this.sending) {
       UiIconButton({
@@ -694,18 +433,6 @@ export struct ConversationComposer {
         actionEnabled: this.composerEnabled && this.canSend,
         onAction: () => this.onSend(),
       })
-    }
-  }
-
-  /** 打开态与关闭态使用不同的 ArkUI 分支，关闭时直接销毁承载原生 Popup 的锚点节点。 */
-  @Builder
-  composerModelOpenToolbarItem() {
-    ListItem() {
-      Row() {
-        this.composerModelButton()
-      }
-      .height(44)
-      .alignItems(VerticalAlign.Center)
     }
   }
 
@@ -768,11 +495,7 @@ export struct ConversationComposer {
     }
 
     if (this.hasModelChip()) {
-      if (this.modelPopupVisible) {
-        this.composerModelOpenToolbarItem()
-      } else {
-        this.composerModelClosedToolbarItem()
-      }
+      this.composerModelClosedToolbarItem()
     }
   }
 
@@ -1044,18 +767,11 @@ export struct ConversationComposer {
       .animation({ duration: UI_MOTION_BASE, curve: UI_CURVE_MOVE })
     }
     .width('100%')
-    .transition(this.pickerSlide())
   }
 
   build() {
     Column() {
-      if (this.pickerVisible) {
-        this.composerPickerPanel()
-      } else if (this.inputVisible) {
-        this.composerInputSurface()
-      } else {
-        Row().width('100%').height(52)
-      }
+      this.composerInputSurface()
     }
     .width('100%')
     .constraintSize({ maxWidth: this.maxContentWidth > 0 ? this.maxContentWidth : (this.floatingGlass ? 720 : 760) })
