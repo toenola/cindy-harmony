@@ -163,8 +163,10 @@ const FLOATING_BAR_HIDE_DISTANCE = 10;
 const FLOATING_BAR_SHOW_DISTANCE = 8;
 const FLOATING_BAR_FLING_VELOCITY = 240;
 const FLOATING_BAR_SCROLL_NOISE = 0.25;
-/** 贯穿上下系统栏的分割线，不占栏宽。 */
+/** 两栏分割线：从标题栏下沿延伸到底部系统栏，不占栏宽。 */
 const TASK_SPLIT_RULE_WIDTH = 1;
+// HdsNavigation MINI 标题栏高度；分隔线从这里往下画，不穿过玻璃标题栏。
+const SPLIT_HEADER_HEIGHT = 56;
 /** 微信式分割提示：视觉紧凑，透明命中区仍保持可拖拽。 */
 /** 左侧标题栏不向列表内容额外延伸，避免首条会话落入标题栏的磨砂蒙层。 */
 const LIST_HEADER_MASK_EXTRA_HEIGHT = 0;
@@ -2869,14 +2871,18 @@ struct TaskListPage {
 
       if (this.canDragTaskDivider()) {
         // Decorate the pane boundary without expanding the drag target into system chrome.
-        Row()
+        // 顶部让出状态栏与玻璃标题栏，分隔线只从标题栏下沿开始；底部仍延伸到导航条下。
+        Column() {
+          Blank().height(SPLIT_HEADER_HEIGHT)
+          Row()
+            .width('100%')
+            .layoutWeight(1)
+            .backgroundColor($r('app.color.border'))
+        }
           .width(TASK_SPLIT_RULE_WIDTH)
           .height(this.horizontalFoldRegionUsable() ? this.foregroundHeight() : '100%')
-          .backgroundColor($r('app.color.border'))
           .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT],
-            this.horizontalFoldRegionUsable()
-              ? [this.foldUsesLowerRegion() ? SafeAreaEdge.BOTTOM : SafeAreaEdge.TOP]
-              : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+            this.horizontalFoldRegionUsable() && !this.foldUsesLowerRegion() ? [] : [SafeAreaEdge.BOTTOM])
           .align(Alignment.TopStart)
           .offset({ x: this.foregroundX() + this.listPaneWidth() - TASK_SPLIT_RULE_WIDTH / 2,
             y: this.foregroundY() })
