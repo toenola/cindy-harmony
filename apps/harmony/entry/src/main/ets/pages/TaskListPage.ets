@@ -3326,6 +3326,9 @@ struct TaskListPage {
     })
     .width('100%')
     .height('100%')
+    // List 已 clip(false)，但外层 Refresh 会裁掉超出自身范围的内容，导致列表无法
+    // 绘制到标题栏玻璃和底部导航条下方；与 TaskPage 消息列表一致，这里不裁剪。
+    .clip(false)
     .backgroundColor($r('app.color.bg_page'))
   }
 
