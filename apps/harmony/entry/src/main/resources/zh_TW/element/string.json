@@ -1,5 +1,16 @@
 {
   "string": [
+    {"name":"voice_empty_transcript","value":"語音辨識未回傳文字，請重新錄音。"},
+    {"name":"voice_recognition_failed","value":"語音辨識失敗，請再試一次。"},
+    {"name": "voice_ui_start", "value": "開始語音輸入"},
+    {"name": "voice_ui_stop", "value": "停止錄音"},
+    {"name": "voice_ui_preparing", "value": "正在準備"},
+    {"name": "voice_ui_transcribing", "value": "正在轉寫"},
+    {"name": "voice_ui_refining", "value": "正在潤飾"},
+    {"name": "voice_ui_release_cancel", "value": "放開取消"},
+    {"name": "voice_ui_gesture_hint", "value": "點按開始或結束，也可按住說話、上滑取消。"},
+    {"name": "voice_ui_permission_help", "value": "麥克風權限未開啟。請在系統設定中允許 Cindy 使用麥克風。"},
+    {"name": "voice_microphone_reason", "value": "按住說話時使用麥克風，將語音轉成草稿。"},
     {"name": "workdir_download_cancel", "value": "取消"},
     {"name": "workdir_download_downloading", "value": "正在下載…"},
     {"name": "workdir_download", "value": "下載"},

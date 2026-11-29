@@ -1,3 +1,7 @@
+import { NativeVoiceFeedback } from './NativeVoiceFeedback';
+import { VoiceFeedbackPort, VoiceFeedbackTiming } from './VoiceFeedbackTiming';
+import { VoicePhase } from '../core/voice/VoiceContract';
+import { VoiceRecordingPill } from './VoiceRecordingPill';
 import { builtinEngineMark } from './BuiltinEngineMark';
 import { PluginEngineMark } from './PluginEngineMark';
 import { composerEditingBodyLimit, composerEditorExpanded } from '../pages/TaskScrollState';
@@ -404,6 +408,128 @@ export struct ConversationComposer {
     .onClick(() => this.onAgent())
   }
 
+  /** The page owns its run, permission and selection-aware onInsert callback. */
+  @Prop voiceAvailable: boolean = false;
+  @Prop @Watch('onVoiceFeedbackPhase') voicePhase: VoicePhase = VoicePhase.Idle;
+  @Prop @Watch('onVoiceFeedbackPhase') voiceElapsedMs: number = 0;
+  @Prop voiceLevel: number = 0;
+  @Prop voicePermissionDenied: boolean = false;
+  onVoiceStart: () => void = () => {};
+  onVoiceStop: () => void = () => {};
+  onVoiceCancel: () => void = () => {};
+  @State private voiceCancelArmed: boolean = false;
+  @State private voicePointerActive: boolean = false;
+  private voicePointerStartedRun: boolean = false;
+  private voiceDownAt: number = 0;
+  private voiceDownX: number = 0;
+  private voiceDownY: number = 0;
+  private voiceLastRelease: number = 0;
+
+  voiceFeedbackPort?: VoiceFeedbackPort;
+  @Prop voiceEndCueAllowed: boolean = true;
+  private voiceFeedbackTiming: VoiceFeedbackTiming = new VoiceFeedbackTiming();
+  private nativeVoiceFeedback?: NativeVoiceFeedback;
+
+  private onVoiceFeedbackPhase(): void {
+    if (!this.voiceAvailable) return;
+    const context = this.getUIContext().getHostContext();
+    if (this.voiceFeedbackPort !== undefined) {
+      this.voiceFeedbackTiming.update(this.voicePhase, this.voiceElapsedMs, this.voiceEndCueAllowed, this.voiceFeedbackPort);
+    } else if (context !== undefined) {
+      if (this.nativeVoiceFeedback === undefined) this.nativeVoiceFeedback = new NativeVoiceFeedback(context);
+      this.voiceFeedbackTiming.update(this.voicePhase, this.voiceElapsedMs, this.voiceEndCueAllowed, this.nativeVoiceFeedback);
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.nativeVoiceFeedback?.invalidate();
+    this.nativeVoiceFeedback = undefined;
+    this.voiceFeedbackTiming = new VoiceFeedbackTiming();
+  }
+
+  private voiceRecording(): boolean {
+    return this.voicePhase === VoicePhase.Preparing || this.voicePhase === VoicePhase.Listening;
+  }
+
+  private voiceProcessing(): boolean {
+    return this.voicePhase === VoicePhase.Stopping || this.voicePhase === VoicePhase.Transcribing
+      || this.voicePhase === VoicePhase.Refining;
+  }
+
+  private finishVoicePointer(cancelled: boolean): void {
+    if (!this.voicePointerActive) return;
+    const startedRun = this.voicePointerStartedRun;
+    const held = Date.now() - this.voiceDownAt >= 320;
+    this.voicePointerActive = false;
+    this.voicePointerStartedRun = false;
+    this.voiceCancelArmed = false;
+    this.voiceLastRelease = Date.now();
+    if (cancelled) {
+      if (startedRun || this.voiceRecording()) this.onVoiceCancel();
+    } else if (!startedRun || held) {
+      // The service contract requires cancellation rather than stop before capture is ready.
+      if (this.voicePhase === VoicePhase.Preparing || (startedRun && !this.voiceRecording())) this.onVoiceCancel();
+      else this.onVoiceStop();
+    }
+  }
+
+  private handleVoicePointer(event: TouchEvent): void {
+    if (event.type === TouchType.Cancel) {
+      this.finishVoicePointer(true);
+      return;
+    }
+    if (event.changedTouches.length === 0) return;
+    const point = event.changedTouches[0];
+    if (event.type === TouchType.Down) {
+      if (this.voicePointerActive || this.voiceProcessing() || !this.composerEnabled || this.sending) return;
+      this.voicePointerActive = true;
+      this.voicePointerStartedRun = !this.voiceRecording();
+      this.voiceDownAt = Date.now();
+      this.voiceDownX = point.displayX;
+      this.voiceDownY = point.displayY;
+      if (this.voicePointerStartedRun) this.onVoiceStart();
+    } else if (event.type === TouchType.Move || event.type === TouchType.Up) {
+      if (!this.voicePointerActive) return;
+      this.voiceCancelArmed = this.voiceDownY - point.displayY >= 44
+        || Math.abs(point.displayX - this.voiceDownX) >= 68;
+      if (event.type === TouchType.Up) this.finishVoicePointer(this.voiceCancelArmed);
+    }
+  }
+
+  @Builder
+  composerVoiceButton() {
+    if (this.voiceAvailable) {
+      Button() {
+        if (this.voiceRecording() || this.voiceProcessing()) {
+          VoiceRecordingPill({ phase: this.voicePhase, elapsedMs: this.voiceElapsedMs,
+            level: this.voiceLevel, cancelArmed: this.voiceCancelArmed })
+        } else {
+          SymbolGlyph($r('sys.symbol.mic_fill')).fontSize(20)
+            .fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
+        }
+      }
+      .type(ButtonType.Normal)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
+      .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, minHeight: UI_TOUCH_TARGET_MIN })
+      .padding(0)
+      .enabled(this.composerEnabled && !this.sending)
+      .accessibilityText(this.voiceRecording() ? $r('app.string.voice_ui_stop')
+        : this.voiceProcessing() ? $r('app.string.voice_ui_transcribing') : $r('app.string.voice_ui_start'))
+      .accessibilityDescription($r('app.string.voice_ui_gesture_hint'))
+      .onTouch((event: TouchEvent) => {
+        event.stopPropagation();
+        this.handleVoicePointer(event);
+      })
+      .onClick(() => {
+        // Touch already owns start/stop. A keyboard or assistive click has no touch lifecycle.
+        if (Date.now() - this.voiceLastRelease < 300 || this.voiceProcessing()) return;
+        if (this.voicePhase === VoicePhase.Preparing) this.onVoiceCancel();
+        else if (this.voicePhase === VoicePhase.Listening) this.onVoiceStop();
+        else this.onVoiceStart();
+      })
+    }
+  }
+
   @Builder
   composerPrimaryButton() {
     if (this.streaming && !this.sending) {
@@ -546,6 +672,12 @@ export struct ConversationComposer {
       }
 
       // 组件模糊与语义化半透明底色共用同一个输入面板背景。
+      if (this.voiceAvailable && this.voicePermissionDenied) {
+        Text($r('app.string.voice_ui_permission_help'))
+          .fontSize(UI_FONT_CAPTION)
+          .fontColor($r('app.color.text_secondary'))
+          .padding({ left: 12, right: 12, bottom: 4 })
+      }
       Stack({ alignContent: Alignment.TopStart }) {
         Column({ space: this.expanded() ? 6 : 0 }) {
         if (this.expanded()) {
@@ -659,6 +791,7 @@ export struct ConversationComposer {
                 this.composerToolbarLoading()
               }.layoutWeight(1)
             }
+            this.composerVoiceButton()
             this.composerPrimaryButton()
           }
           .width('100%')
@@ -695,6 +828,7 @@ export struct ConversationComposer {
             .accessibilityText(this.input.length > 0 ? this.input : this.placeholder)
             .onClick(() => this.onExpand())
 
+            this.composerVoiceButton()
             if (this.sending || this.streaming || this.canSend) {
               this.composerPrimaryButton()
             }

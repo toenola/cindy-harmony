@@ -1,3 +1,10 @@
+import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceContract';
+import { getVoiceInputService } from '../core/voice/VoiceInputService';
+import { VoiceMicrophonePermission } from '../core/voice/VoiceCapture';
+import { VoiceRecordingPill } from '../components/VoiceRecordingPill';
+import { VoiceDraftRange, VoicePageRun } from '../core/voice/VoicePageRun';
+import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory } from '../core/voice/VoiceDictionaryContext';
+import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { i18n } from '@kit.LocalizationKit';
 import { UI_FONT_CHAT_BODY, UI_CHAT_BODY_LINE_FP, UI_CHAT_BODY_LINE_HEIGHT, UI_CHAT_PARAGRAPH_GAP } from '../components/UiKit';
 import { ComposerDockBackdrop } from '../components/ComposerDockBackdrop';
@@ -699,8 +706,8 @@ interface TaskPrimaryButtonBinding {
 @Component
 export struct TaskPageContent {
   /** 宽屏双栏中由父页面传入；为空时沿用独立详情页的路由参数。 */
-  @Prop paneDeviceId: string = '';
-  @Prop paneSessionId: string = '';
+  @Prop @Watch('onVoicePaneIdentityChanged') paneDeviceId: string = '';
+  @Prop @Watch('onVoicePaneIdentityChanged') paneSessionId: string = '';
   @Prop collabModeEntry: boolean = false;
   @Prop collabPanelOpen: boolean = false;
   @Prop collabRole: string = '';
@@ -1151,6 +1158,9 @@ export struct TaskPageContent {
   }
 
   private onPaneActiveChanged(): void {
+    if (!this.paneActive) {
+      this.invalidatePageVoice();
+    }
     if (!this.detailMounted || this.leavingDetailPage) return;
     this.paneActivationRevision += 1;
     if (AppServices.instance.isSharedTaskPeer(this.deviceId)) AppServices.instance.sharedTasks?.setTaskVisible(this.paneActive);
@@ -1257,7 +1267,117 @@ export struct TaskPageContent {
     }
   }
 
+  @State private voicePhase: VoicePhase = VoicePhase.Idle;
+  @State private voiceElapsedMs: number = 0;
+  @State private voiceLevel: number = 0;
+  @State private voicePermissionDenied: boolean = false;
+  @State private voiceAskId: string = '';
+  private askVoiceDownAt: number = 0;
+  private askVoiceDownY: number = 0;
+  private askVoiceDownX: number = 0;
+  @State private askVoiceCancelArmed: boolean = false;
+  private askVoiceSelectionKey: string = '';
+  private askVoiceSelectionText: string = '';
+  private askVoiceSelectionStart: number = -1;
+  private askVoiceSelectionEnd: number = -1;
+  private askVoiceStarted: boolean = false;
+  private readonly voiceRun: VoicePageRun = new VoicePageRun();
+  private voiceLearning?: VoiceDictionaryLearningTracker;
+  private voiceLearningCurrent?: () => boolean;
+  private voiceScopeGeneration: number = 0;
+
+  private invalidatePageVoice(): void {
+    this.voiceScopeGeneration += 1;
+    this.cancelPageVoice();
+    this.disposeVoiceLearning();
+  }
+
+  private disposeVoiceLearning(): void {
+    this.voiceLearning?.dispose();
+    this.voiceLearning = undefined;
+    this.voiceLearningCurrent = undefined;
+  }
+  private voiceBackgroundRelease?: () => void;
+  private voiceStartText: string = '';
+  private voiceSelectionStart: number = -1;
+  private voiceSelectionEnd: number = -1;
+
+  private onVoicePaneIdentityChanged(): void {
+    if ((this.paneDeviceId && this.paneDeviceId !== this.deviceId)
+      || (this.paneSessionId && this.paneSessionId !== this.sessionId)) {
+      this.invalidatePageVoice();
+    }
+  }
+
+  private cancelPageVoice(): void {
+    this.voiceRun.cancel();
+    this.voiceAskId = '';
+    this.askVoiceCancelArmed = false;
+    this.voicePermissionDenied = false;
+    this.voicePhase = VoicePhase.Idle;
+    this.voiceElapsedMs = 0;
+    this.voiceLevel = 0;
+  }
+
+  private startComposerVoice(): void {
+    if (this.voiceRun.active()) return;
+    const app = AppServices.instance;
+    const scope = this.presentationScope();
+    const voiceScope = this.voiceScopeGeneration;
+    const current = (): boolean => voiceScope === this.voiceScopeGeneration
+      && this.paneActive && this.isCurrentPresentationScope(scope)
+      && app.appInForeground && app.auth.isLoggedIn;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    if (!context || !current()) return;
+    const original = this.input;
+    const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
+    const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
+      known ? this.voiceSelectionEnd : original.length);
+    this.voiceAskId = '';
+    const host = scope.deviceId;
+    const language = i18n.System.getSystemLanguage();
+    const insertion = new VoiceLearningInsertion();
+    this.voiceRun.start(getVoiceInputService(), language, range.context(),
+      new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot): void => {
+        this.projectVoiceState(state);
+        if (state.phase === VoicePhase.Done && insertion.refinedText && current()) {
+          insertion.rawTranscriptText = state.transcript;
+          if (!this.voiceLearningCurrent?.()) {
+            this.disposeVoiceLearning();
+            this.voiceLearning = createVoiceLearningTracker(host, current);
+            this.voiceLearningCurrent = current;
+          }
+          this.voiceLearning?.capture(insertion);
+          this.voiceLearning?.inspectDraft(this.input);
+        }
+      }, (text: string): void => {
+        const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
+        const result = replacement.insert(text);
+        this.applyComposerTextChange(result);
+        this.expandComposerForEditing(false);
+        if (this.input !== result) return;
+        insertion.draft = result;
+        insertion.refinedText = text;
+        insertion.start = replacement.insertionStart(text);
+        insertion.end = insertion.start + text.length;
+        insertion.uiLanguage = language;
+        void recordVoiceHistory(host, text, current).catch((): void => {});
+      }, (active: () => boolean) => loadVoiceContext(host, range.beforeCursor, range.afterCursor, active));
+  }
+
+  private projectVoiceState(state: VoiceSnapshot): void {
+    this.voicePhase = state.phase;
+    this.voiceElapsedMs = state.elapsedMs;
+    this.voiceLevel = state.level;
+    if (state.phase === VoicePhase.Error && state.failure !== VoiceFailure.Permission) {
+      this.getUIContext().getPromptAction().showToast({ message: state.failure === VoiceFailure.Empty ?
+        $r('app.string.voice_empty_transcript') : $r('app.string.voice_recognition_failed') });
+    }
+    this.voicePermissionDenied = state.phase === VoicePhase.Error && state.failure === VoiceFailure.Permission;
+  }
+
   aboutToAppear(): void {
+    this.voiceBackgroundRelease = AppServices.instance.registerBackgroundRelease(() => this.invalidatePageVoice());
     this.pickerFavoriteUnsubscribe = AppServices.instance.onModulePush((device: string, channel: string): void => {
       if (channel === 'maker:model-favorites:changed' && this.composerModelPopupOpen && !this.pickerFavoritesBusy
         && device === this.deviceId) void this.refreshPickerFavorites();
@@ -1425,6 +1545,9 @@ export struct TaskPageContent {
       this.syncTeammate();
     }));
     this.unsubs.push(AppServices.instance.auth.onChanged(() => {
+      if (this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) {
+        this.invalidatePageVoice();
+      }
       this.syncMessagePresentationSources();
       this.syncTeammate();
     }));
@@ -1488,6 +1611,9 @@ export struct TaskPageContent {
   }
 
   aboutToDisappear(): void {
+    this.invalidatePageVoice();
+    this.voiceBackgroundRelease?.();
+    this.voiceBackgroundRelease = undefined;
     this.pickerFavoriteUnsubscribe?.();
     this.pickerFavoriteUnsubscribe = undefined;
     this.pickerRefreshRevision += 1;
@@ -1606,6 +1732,9 @@ export struct TaskPageContent {
     const sorted = sortPendingInteractions(
       AppServices.instance.interactions.getPending(this.sessionId, this.deviceId));
     this.pendingInteractions = sorted;
+    if (this.voiceAskId.length > 0 && !sorted.some((item: PendingInteraction): boolean => item.requestId === this.voiceAskId)) {
+      this.cancelPageVoice();
+    }
     const askDraftSnapshots: Map<string, AskUserDraft> = new Map();
     const issueDraftSnapshots: Map<string, IssueConfirmDraft> = new Map();
     for (let i = 0; i < sorted.length; i++) {
@@ -3406,6 +3535,7 @@ export struct TaskPageContent {
       this.openComposerControlPopup('model');
       return;
     }
+    this.voiceLearning?.flush();
     this.selectedLearnRoute = '';
     // 只把稳定 localId 交给附件队列；@State/@Prop 镜像可能不是同一对象引用。
     const sentImageIds = this.imageQueue.images.map((image: ComposerImage) => image.localId);
@@ -6346,6 +6476,7 @@ export struct TaskPageContent {
   private setComposerDocument(document: ComposerDocument, persist: boolean = true): void {
     this.composerDocument = document;
     this.input = composerDocumentProjectedText(document);
+    this.voiceLearning?.inspectDraft(this.input);
     this.composerInputRevision += 1;
     if (persist && this.editingQueueClientId.length === 0 && this.editingMessageClientId.length === 0) {
       AppServices.instance.composerDrafts.save(this.sessionId, document, this.deviceId);
@@ -8597,6 +8728,14 @@ export struct TaskPageContent {
           .onClick((): void => { if (!this.incomingDraftRestored) this.restoreComposerDraft(); else void this.consumeIncomingShare(); })
       }
       ConversationComposer({
+        voiceAvailable: AppServices.instance.auth.isLoggedIn,
+        voicePhase: this.voiceAskId ? VoicePhase.Idle : this.voicePhase,
+        voiceElapsedMs: this.voiceElapsedMs,
+        voiceLevel: this.voiceLevel,
+        voicePermissionDenied: !this.voiceAskId && this.voicePermissionDenied,
+        onVoiceStart: () => this.startComposerVoice(),
+        onVoiceStop: () => { if (!this.voiceAskId) this.voiceRun.stop(); },
+        onVoiceCancel: () => { if (!this.voiceAskId) this.cancelPageVoice(); },
         pickerWindowHeight: this.interactionViewportHeight + this.paneKeyboardInset,
         editorViewportHeight: this.interactionViewportHeight,
         sendCollapseRevision: this.composerSendCollapseRevision,
@@ -8641,6 +8780,9 @@ export struct TaskPageContent {
         inputController: this.splitInputController,
         keyboardOnFocus: this.splitInputKeyboardOnFocus,
         onSelectionChange: (start: number, end: number): void => {
+          this.voiceStartText = this.input;
+          this.voiceSelectionStart = start;
+          this.voiceSelectionEnd = end;
           this.splitSelectionStart = Math.max(0, start);
           this.splitSelectionEnd = Math.max(this.splitSelectionStart, end);
         },
@@ -11189,6 +11331,88 @@ export struct TaskPageContent {
       .onClick(() => this.toggleAskSelection(item, opt.label))
   }
 
+  private startAskVoice(item: PendingInteraction): boolean {
+    if (this.voiceRun.active() || this.interactionBusy(item) || this.askRestrictedChoices(item)) return false;
+    const app = AppServices.instance;
+    const scope = this.presentationScope();
+    const request = item.requestId;
+    const question = this.askCurrentIndex(item);
+    const voiceScope = this.voiceScopeGeneration;
+    const current = (): boolean => voiceScope === this.voiceScopeGeneration && this.paneActive && app.appInForeground && app.auth.isLoggedIn
+      && this.isCurrentPresentationScope(scope) && this.askCurrentIndex(item) === question
+      && this.pendingInteractions.some((entry: PendingInteraction): boolean => entry.requestId === request);
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    if (!context || !current()) return false;
+    const original = this.askCustomInput(item);
+    const known = this.askVoiceSelectionKey === `${request}:${question}` && this.askVoiceSelectionText === original;
+    const range = new VoiceDraftRange(original, known ? this.askVoiceSelectionStart : original.length,
+      known ? this.askVoiceSelectionEnd : original.length);
+    this.voiceAskId = request;
+    const started = this.voiceRun.start(getVoiceInputService(), i18n.System.getSystemLanguage(), range.context(),
+      new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot) => this.projectVoiceState(state),
+      (text: string): void => {
+        const value = this.askCustomInput(item);
+        this.updateAskCustomInput(item, (value === original ? range : new VoiceDraftRange(value, value.length, value.length)).insert(text));
+        void recordVoiceHistory(scope.deviceId, text, current).catch((): void => {});
+      }, (active: () => boolean) => loadVoiceContext(scope.deviceId, range.beforeCursor, range.afterCursor, active));
+    if (!started) this.voiceAskId = '';
+    return started;
+  }
+
+  private handleAskVoiceTouch(item: PendingInteraction, event: TouchEvent): void {
+    if (event.type === TouchType.Cancel) {
+      if (this.voiceAskId === item.requestId && this.voiceRun.active()) this.cancelPageVoice();
+      return;
+    }
+    if (event.changedTouches.length === 0) return;
+    const point = event.changedTouches[0];
+    if (event.type === TouchType.Down) {
+      if (this.voiceRun.active() && (this.voiceAskId !== item.requestId
+        || (this.voicePhase !== VoicePhase.Preparing && this.voicePhase !== VoicePhase.Listening))) return;
+      this.askVoiceDownAt = Date.now();
+      this.askVoiceDownY = point.displayY;
+      this.askVoiceDownX = point.displayX;
+      this.askVoiceStarted = this.startAskVoice(item);
+    } else if ((event.type === TouchType.Move || event.type === TouchType.Up)
+      && this.voiceAskId === item.requestId && this.voiceRun.active()) {
+      this.askVoiceCancelArmed = this.askVoiceDownY - point.displayY >= 44
+        || Math.abs(this.askVoiceDownX - point.displayX) >= 68;
+      if (event.type === TouchType.Up) {
+        const cancel = this.askVoiceCancelArmed;
+        this.askVoiceCancelArmed = false;
+        if (cancel) this.cancelPageVoice();
+        else if (!this.askVoiceStarted || Date.now() - this.askVoiceDownAt >= 320) this.voiceRun.stop();
+      }
+    }
+  }
+
+  private askVoiceInProgress(): boolean {
+    return this.voicePhase === VoicePhase.Preparing || this.voicePhase === VoicePhase.Listening
+      || this.voicePhase === VoicePhase.Stopping || this.voicePhase === VoicePhase.Transcribing
+      || this.voicePhase === VoicePhase.Refining;
+  }
+
+  @Builder
+  askVoiceButton(item: PendingInteraction) {
+    Button() {
+      SymbolGlyph($r('sys.symbol.mic_fill')).fontSize(20)
+        .fontColor([this.voiceAskId === item.requestId && this.askVoiceInProgress()
+          ? $r('app.color.accent') : $r('app.color.text_secondary')])
+    }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
+    .enabled(!this.interactionBusy(item))
+    .accessibilityText(this.voiceAskId === item.requestId && this.askVoiceInProgress()
+      ? $r('app.string.voice_ui_stop') : $r('app.string.voice_ui_start'))
+    .accessibilityDescription($r('app.string.voice_ui_gesture_hint'))
+    .onTouch((event: TouchEvent) => this.handleAskVoiceTouch(item, event))
+    .onClick(() => {
+      if (Date.now() - this.askVoiceDownAt < 1000) return;
+      if (this.voiceAskId === item.requestId && this.voiceRun.active()) this.voiceRun.stop();
+      else this.startAskVoice(item);
+    })
+  }
+
   @Builder
   askUserCard(item: PendingInteraction) {
     Column({ space: 12 }) {
@@ -11228,12 +11452,31 @@ export struct TaskPageContent {
                   }
                 }, (opt: AskOptionPresentation) => `${item.requestId}-${this.askCurrentIndex(item)}-${opt.label}`)
                 if (!this.askRestrictedChoices(item)) {
-                  TextInput({ placeholder: this.v12String('ask_other_placeholder'), text: this.askCustomInput(item) })
+                  Row() {
+                    TextInput({ placeholder: this.v12String('ask_other_placeholder'), text: this.askCustomInput(item) })
                     .onChange((value: string) => this.updateAskCustomInput(item, value))
+                    .onTextSelectionChange((start: number, end: number): void => {
+                      this.askVoiceSelectionKey = `${item.requestId}:${this.askCurrentIndex(item)}`;
+                      this.askVoiceSelectionText = this.askCustomInput(item);
+                      this.askVoiceSelectionStart = start;
+                      this.askVoiceSelectionEnd = end;
+                    })
                     .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
                     .placeholderColor($r('app.color.text_placeholder')).caretColor($r('app.color.chat_input_caret'))
-                    .height(46).padding({ left: 14, right: 14 }).borderRadius(0)
+                    .layoutWeight(1).height(46).padding({ left: 14, right: 14 }).borderRadius(0)
                     .backgroundColor(Color.Transparent).enabled(!this.interactionBusy(item))
+                    if (AppServices.instance.auth.isLoggedIn) this.askVoiceButton(item)
+                  }.width('100%')
+                  if (this.voiceAskId === item.requestId && this.askVoiceInProgress()) {
+                    VoiceRecordingPill({
+                      phase: this.voicePhase, elapsedMs: this.voiceElapsedMs, level: this.voiceLevel,
+                      cancelArmed: this.askVoiceCancelArmed,
+                    })
+                  }
+                  if (this.voiceAskId === item.requestId && this.voicePermissionDenied) {
+                    Text($r('app.string.voice_ui_permission_help')).fontSize(UI_FONT_CAPTION)
+                      .fontColor($r('app.color.text_secondary')).padding(8)
+                  }
                 }
               }.width('100%').border({ width: 0.5, color: $r('app.color.border') })
                 .borderRadius(UI_RADIUS_CONTAINER).clip(true)
@@ -15223,6 +15466,7 @@ export struct TaskPageContent {
   }
 
   private moveAskQuestion(item: PendingInteraction, delta: number): void {
+    if (this.voiceAskId === item.requestId) this.cancelPageVoice();
     this.setAskValidationError(item, '');
     const draft = this.mutableAskDraft(item);
     this.recordCurrentAskAnswer(item, draft);
@@ -15507,6 +15751,10 @@ struct TaskPage {
   @State viewportWidth: number = 0;
   @State viewportHeight: number = 0;
   @State routeDevice: string = '';
+  @State private voicePageVisible: boolean = true;
+
+  onPageShow(): void { this.voicePageVisible = true; }
+  onPageHide(): void { this.voicePageVisible = false; }
   @State routeSession: string = '';
   @State routeMessage: string = '';
   private splitDetail?: OrcaTaskDetail;
@@ -15719,6 +15967,7 @@ struct TaskPage {
     Column() {
       OrcaTaskDetail({
         paneDeviceId: this.routeDevice, paneSessionId: this.routeSession, paneMessageClientId: this.routeMessage,
+        paneActive: this.voicePageVisible,
         paneKeyboardInset: this.keyboardHeight, allowSideBySide: !this.safeWindowMultiWindow,
         onBack: (): void => {
           this.cancelSplitNavigation(this.splitNavigationAttempt);

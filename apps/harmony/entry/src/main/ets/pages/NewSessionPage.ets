@@ -1,3 +1,10 @@
+import { i18n } from '@kit.LocalizationKit';
+import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceContract';
+import { getVoiceInputService } from '../core/voice/VoiceInputService';
+import { VoiceMicrophonePermission } from '../core/voice/VoiceCapture';
+import { VoiceDraftRange, VoicePageRun } from '../core/voice/VoicePageRun';
+import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory } from '../core/voice/VoiceDictionaryContext';
+import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { ComposerDockBackdrop } from '../components/ComposerDockBackdrop';
 import { UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
@@ -197,6 +204,13 @@ function newAgentKindFromSession(session: RemoteSession): NewAgentKind {
 export struct NewSessionPageContent {
   /** 宽屏详情栏直接传入目标设备；独立页面为空时读取路由参数。 */
   @Prop paneDeviceId: string = '';
+  @Prop @Watch('onVoicePageVisibilityChanged') voicePageVisible: boolean = true;
+
+  private onVoicePageVisibilityChanged(): void {
+    if (!this.voicePageVisible) {
+      this.invalidatePageVoice();
+    }
+  }
   /** 键盘高度由实际页面承载者消费，宽屏时只缩小右侧详情栏。 */
   @Prop paneKeyboardInset: number = 0;
   @Prop paneComposerBottomInset: number = 16;
@@ -360,7 +374,101 @@ export struct NewSessionPageContent {
   private newSessionDraftGeneration: number = 0;
   private newSessionInputRevision: number = 0;
   private newSessionDraftCheckpointTimer: number = -1;
+  @State private voicePhase: VoicePhase = VoicePhase.Idle;
+  @State private voiceElapsedMs: number = 0;
+  @State private voiceLevel: number = 0;
+  @State private voicePermissionDenied: boolean = false;
+  private readonly voiceRun: VoicePageRun = new VoicePageRun();
+  private voiceLearning?: VoiceDictionaryLearningTracker;
+  private voiceLearningCurrent?: () => boolean;
+  private voiceScopeGeneration: number = 0;
+
+  private invalidatePageVoice(): void {
+    this.voiceScopeGeneration += 1;
+    this.cancelPageVoice();
+    this.disposeVoiceLearning();
+  }
+
+  private disposeVoiceLearning(): void {
+    this.voiceLearning?.dispose();
+    this.voiceLearning = undefined;
+    this.voiceLearningCurrent = undefined;
+  }
+  private voiceBackgroundRelease?: () => void;
+  private voiceEpoch: number = -1;
+  private voiceDevice: string = '';
+  private voiceStartText: string = '';
+  private voiceSelectionStart: number = -1;
+  private voiceSelectionEnd: number = -1;
+
+  private cancelPageVoice(): void {
+    this.voiceRun.cancel();
+    this.voicePermissionDenied = false;
+    this.voicePhase = VoicePhase.Idle;
+    this.voiceElapsedMs = 0;
+    this.voiceLevel = 0;
+  }
+
+  private startComposerVoice(): void {
+    if (this.voiceRun.active()) return;
+    const app = AppServices.instance;
+    const epoch = app.auth.sessionEpoch;
+    const device = this.selectedDeviceId;
+    const voiceScope = this.voiceScopeGeneration;
+    const current = (): boolean => voiceScope === this.voiceScopeGeneration && this.pageActive && this.voicePageVisible && app.appInForeground && app.auth.isLoggedIn
+      && app.auth.sessionEpoch === epoch && this.selectedDeviceId === device;
+    this.voiceDevice = device;
+    this.voiceEpoch = epoch;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    if (!context || !current()) return;
+    const original = this.input;
+    const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
+    const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
+      known ? this.voiceSelectionEnd : original.length);
+    const host = device;
+    const language = i18n.System.getSystemLanguage();
+    const insertion = new VoiceLearningInsertion();
+    this.voiceRun.start(getVoiceInputService(), language, range.context(),
+      new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot): void => {
+        this.projectVoiceState(state);
+        if (state.phase === VoicePhase.Done && insertion.refinedText && current()) {
+          insertion.rawTranscriptText = state.transcript;
+          if (!this.voiceLearningCurrent?.()) {
+            this.disposeVoiceLearning();
+            this.voiceLearning = createVoiceLearningTracker(host, current);
+            this.voiceLearningCurrent = current;
+          }
+          this.voiceLearning?.capture(insertion);
+          this.voiceLearning?.inspectDraft(this.input);
+        }
+      }, (text: string): void => {
+        const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
+        const result = replacement.insert(text);
+        this.applyNewSessionInput(result);
+        this.composerSurfaceVisible = true;
+        if (this.input !== result) return;
+        insertion.draft = result;
+        insertion.refinedText = text;
+        insertion.start = replacement.insertionStart(text);
+        insertion.end = insertion.start + text.length;
+        insertion.uiLanguage = language;
+        void recordVoiceHistory(host, text, current).catch((): void => {});
+      }, (active: () => boolean) => loadVoiceContext(host, range.beforeCursor, range.afterCursor, active));
+  }
+
+  private projectVoiceState(state: VoiceSnapshot): void {
+    this.voicePhase = state.phase;
+    this.voiceElapsedMs = state.elapsedMs;
+    this.voiceLevel = state.level;
+    if (state.phase === VoicePhase.Error && state.failure !== VoiceFailure.Permission) {
+      this.getUIContext().getPromptAction().showToast({ message: state.failure === VoiceFailure.Empty ?
+        $r('app.string.voice_empty_transcript') : $r('app.string.voice_recognition_failed') });
+    }
+    this.voicePermissionDenied = state.phase === VoicePhase.Error && state.failure === VoiceFailure.Permission;
+  }
+
   aboutToAppear(): void {
+    this.voiceBackgroundRelease = AppServices.instance.registerBackgroundRelease(() => this.invalidatePageVoice());
     this.pickerFavoriteUnsubscribe = AppServices.instance.onModulePush((device: string, channel: string): void => {
       if (channel === 'maker:model-favorites:changed' && this.composerModelPopupOpen && !this.pickerFavoritesBusy
         && device === this.selectedDeviceId) void this.refreshPickerFavorites();
@@ -429,6 +537,9 @@ export struct NewSessionPageContent {
       this.projectAliasRevision += 1;
     }));
     this.unsubs.push(AppServices.instance.auth.onChanged(() => {
+      if (this.voiceEpoch !== AppServices.instance.auth.sessionEpoch) {
+        this.invalidatePageVoice();
+      }
       this.incomingGeneration++; this.incomingConsumedKey = ''; this.incomingDelivery = null;
       void this.consumeIncomingDraft();
       if (this.runtimeCatalogScope !== this.currentRuntimeScope()) {
@@ -445,6 +556,9 @@ export struct NewSessionPageContent {
   }
 
   aboutToDisappear(): void {
+    this.invalidatePageVoice();
+    this.voiceBackgroundRelease?.();
+    this.voiceBackgroundRelease = undefined;
     this.pickerFavoriteUnsubscribe?.();
     this.pickerFavoriteUnsubscribe = undefined;
     this.pickerRefreshRevision += 1;
@@ -509,6 +623,7 @@ export struct NewSessionPageContent {
   private applyNewSessionInput(value: string): void {
     this.newSessionDocument = reconcileComposerProjectedText(this.newSessionDocument, value);
     this.input = composerDocumentProjectedText(this.newSessionDocument);
+    this.voiceLearning?.inspectDraft(this.input);
     this.newSessionInputRevision++;
     AppServices.instance.composerDrafts.save(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDocument, this.newSessionDraftDevice);
     this.scheduleNewSessionDraftCheckpoint();
@@ -894,6 +1009,9 @@ export struct NewSessionPageContent {
   }
 
   private scheduleWorktreeTarget(): void {
+    if (this.voiceDevice !== this.selectedDeviceId) {
+      this.invalidatePageVoice();
+    }
     const generation = ++this.worktreeGeneration;
     Promise.resolve().then((): void => {
       if (generation === this.worktreeGeneration && this.pageActive) void this.loadWorktreeTarget();
@@ -2594,6 +2712,7 @@ export struct NewSessionPageContent {
     const ownerEpoch = AppServices.instance.auth.sessionEpoch;
     const isCurrent = (): boolean => this.runtimeRequestIsCurrent(deviceId, agent, generation)
       && ownerEpoch === AppServices.instance.auth.sessionEpoch && AppServices.instance.auth.isLoggedIn;
+    this.voiceLearning?.flush();
     this.creating = true;
     if (!pluginChosen && !routeChosen) await this.loadProviderModelOptions(agent, deviceId, generation);
     if (!isCurrent()) {
@@ -3887,6 +4006,14 @@ export struct NewSessionPageContent {
           })
       }
       ConversationComposer({
+        voiceAvailable: AppServices.instance.auth.isLoggedIn,
+        voicePhase: this.voicePhase,
+        voiceElapsedMs: this.voiceElapsedMs,
+        voiceLevel: this.voiceLevel,
+        voicePermissionDenied: this.voicePermissionDenied,
+        onVoiceStart: () => this.startComposerVoice(),
+        onVoiceStop: () => this.voiceRun.stop(),
+        onVoiceCancel: () => this.cancelPageVoice(),
         pickerWindowHeight: this.composerPickerViewport + this.paneKeyboardInset,
         editorViewportHeight: this.composerPickerViewport,
         maxContentWidth: CHAT_COMPOSER_MAX_WIDTH,
@@ -3919,6 +4046,11 @@ export struct NewSessionPageContent {
         floatingGlass: true,
         floatingBottomInset: this.paneComposerBottomInset,
         inputId: 'new-session-composer-input',
+        onSelectionChange: (start: number, end: number): void => {
+          this.voiceStartText = this.input;
+          this.voiceSelectionStart = start;
+          this.voiceSelectionEnd = end;
+        },
         onInputChange: (value: string): void => {
           this.applyNewSessionInput(value);
           this.error = '';
@@ -3956,6 +4088,10 @@ export struct NewSessionPageContent {
 @Component
 struct NewSessionPage {
   @State keyboardHeight: number = 0;
+  @State private voicePageVisible: boolean = true;
+
+  onPageShow(): void { this.voicePageVisible = true; }
+  onPageHide(): void { this.voicePageVisible = false; }
   private pageActive: boolean = false;
   private workspaceEditRevision: number = 0;
   private runtimeCatalogReady: boolean = false;
@@ -4016,6 +4152,7 @@ struct NewSessionPage {
   build() {
     Column() {
       NewSessionPageContent({
+        voicePageVisible: this.voicePageVisible,
         paneKeyboardInset: this.keyboardHeight,
         registerComposerBack: (handler): void => { this.composerBack = handler; },
       })

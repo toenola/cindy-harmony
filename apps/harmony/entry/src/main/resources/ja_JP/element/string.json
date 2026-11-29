@@ -1,5 +1,16 @@
 {
   "string": [
+    {"name":"voice_empty_transcript","value":"音声認識でテキストを取得できませんでした。もう一度録音してください。"},
+    {"name":"voice_recognition_failed","value":"音声認識に失敗しました。もう一度お試しください。"},
+    {"name": "voice_ui_start", "value": "音声入力を開始"},
+    {"name": "voice_ui_stop", "value": "録音を停止"},
+    {"name": "voice_ui_preparing", "value": "準備中"},
+    {"name": "voice_ui_transcribing", "value": "文字起こし中"},
+    {"name": "voice_ui_refining", "value": "文章を整えています"},
+    {"name": "voice_ui_release_cancel", "value": "離すとキャンセル"},
+    {"name": "voice_ui_gesture_hint", "value": "タップで開始または停止します。長押しで話し、上にスライドするとキャンセルできます。"},
+    {"name": "voice_ui_permission_help", "value": "マイクへのアクセスが無効です。システム設定で Cindy のマイク使用を許可してください。"},
+    {"name": "voice_microphone_reason", "value": "長押しで話している間、マイクを使って音声を下書きに変換します。"},
     {"name": "workdir_download_cancel", "value": "キャンセル"},
     {"name": "workdir_download_downloading", "value": "ダウンロード中…"},
     {"name": "workdir_download", "value": "ダウンロード"},

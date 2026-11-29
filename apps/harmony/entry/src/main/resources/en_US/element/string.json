@@ -1,5 +1,16 @@
 {
   "string": [
+    {"name":"voice_empty_transcript","value":"Speech recognition returned no text. Record again."},
+    {"name":"voice_recognition_failed","value":"Speech recognition failed. Try again."},
+    {"name": "voice_ui_start", "value": "Start voice input"},
+    {"name": "voice_ui_stop", "value": "Stop recording"},
+    {"name": "voice_ui_preparing", "value": "Preparing"},
+    {"name": "voice_ui_transcribing", "value": "Transcribing"},
+    {"name": "voice_ui_refining", "value": "Refining"},
+    {"name": "voice_ui_release_cancel", "value": "Release to cancel"},
+    {"name": "voice_ui_gesture_hint", "value": "Tap to start or stop. Hold to talk and slide up to cancel."},
+    {"name": "voice_ui_permission_help", "value": "Microphone access is off. Allow Cindy to use the microphone in system settings."},
+    {"name": "voice_microphone_reason", "value": "Use the microphone while you hold to speak to turn speech into a draft."},
     {"name": "workdir_download_cancel", "value": "Cancel"},
     {"name": "workdir_download_downloading", "value": "Downloading…"},
     {"name": "workdir_download", "value": "Download"},

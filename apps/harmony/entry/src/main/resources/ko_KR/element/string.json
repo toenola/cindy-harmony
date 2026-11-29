@@ -1,5 +1,16 @@
 {
   "string": [
+    {"name":"voice_empty_transcript","value":"음성 인식 결과가 비어 있습니다. 다시 녹음해 주세요."},
+    {"name":"voice_recognition_failed","value":"음성 인식에 실패했습니다. 다시 시도해 주세요."},
+    {"name": "voice_ui_start", "value": "음성 입력 시작"},
+    {"name": "voice_ui_stop", "value": "녹음 중지"},
+    {"name": "voice_ui_preparing", "value": "준비 중"},
+    {"name": "voice_ui_transcribing", "value": "텍스트 변환 중"},
+    {"name": "voice_ui_refining", "value": "문장 다듬는 중"},
+    {"name": "voice_ui_release_cancel", "value": "손을 떼면 취소"},
+    {"name": "voice_ui_gesture_hint", "value": "탭하여 시작하거나 중지하세요. 누른 채 말하고 위로 밀면 취소됩니다."},
+    {"name": "voice_ui_permission_help", "value": "마이크 접근이 꺼져 있습니다. 시스템 설정에서 Cindy의 마이크 사용을 허용하세요."},
+    {"name": "voice_microphone_reason", "value": "길게 눌러 말하는 동안 마이크로 음성을 입력하여 초안을 작성합니다."},
     {"name": "workdir_download_cancel", "value": "취소"},
     {"name": "workdir_download_downloading", "value": "다운로드 중…"},
     {"name": "workdir_download", "value": "다운로드"},

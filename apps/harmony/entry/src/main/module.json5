@@ -12,6 +12,14 @@
     "requestPermissions": [
       {
         "name": "ohos.permission.INTERNET"
+      },
+      {
+        "name": "ohos.permission.MICROPHONE",
+        "reason": "$string:voice_microphone_reason",
+        "usedScene": {"abilities": ["EntryAbility"], "when": "inuse"}
+      },
+      {
+        "name": "ohos.permission.VIBRATE"
       }
     ],
     "pages": "$profile:main_pages",

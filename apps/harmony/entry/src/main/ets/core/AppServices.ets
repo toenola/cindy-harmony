@@ -1,3 +1,4 @@
+import { getVoiceHistoryStore } from './voice/VoiceHistoryStore';
 import { ComposerAttachmentDraftStore } from './attachments/ComposerAttachmentDraftStore';
 import { NEW_SESSION_WORKTREE_CHANNELS, NewSessionWorktreeInvoke } from './tasks/NewSessionWorktree';
 import { isWorkdirRead, safeWorkdirRelative, WorkdirRequest, WorkdirWatchListener } from './files/WorkdirFiles';
@@ -360,6 +361,7 @@ export class AppServices {
       this.remoteAgentCatalogs.clearAll();
       this.goals.clearAll();
       this.selfDeviceName = '';
+      await getVoiceHistoryStore().clear();
       await this.voiceDictionary.clear();
       if (this.taskAccountTransition.complete(accountEpoch)) this.tasks.clearAll();
     });
@@ -619,6 +621,7 @@ export class AppServices {
       this.teammateDisplayCache.init(context),
       this.taskCompletionPushPreference.init(context),
       this.voiceDictionary.init(context),
+      getVoiceHistoryStore().init(context),
       this.settingsStore.init(context),
       this.messages.initCache(context),
     ]);
@@ -1070,15 +1073,20 @@ export class AppServices {
   }
 
   /** 读取一台在线桌面的只读语音词典快照；失败由设置页保留离线缓存。 */
-  async fetchVoiceDictionary(deviceId: string): Promise<boolean> {
+  async fetchVoiceDictionary(deviceId: string, current: () => boolean = (): boolean => true): Promise<boolean> {
+    const scope = this.moduleScope;
+    const active = (): boolean => scope === this.moduleScope && current();
+    if (!active()) return false;
     await this.openLink(deviceId);
+    if (!active()) return false;
     const options = new DlInvokeOptions();
     options.channel = DlChannels.VOICE_DICTIONARY_GET;
     options.args = [];
+    options.preSend = (): void => { if (!active()) throw new Error('VOICE_OWNER_CHANGED'); };
     const result = parseVoiceDictionarySnapshot(
       unwrapInvokeResult(await this.client.invoke(deviceId, options)),
     );
-    if (result === null) return false;
+    if (!active() || result === null) return false;
     return await this.voiceDictionary.accept(deviceId, result);
   }
 
