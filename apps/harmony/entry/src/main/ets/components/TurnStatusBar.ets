@@ -1,20 +1,28 @@
+import { uiMaterial } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import {
   sessionActivityDuration,
   sessionActivityElapsedMs,
 } from '../core/messages/SessionActivityPresentation';
-import { UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from './UiKit';
+import {
+  UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_RADIUS_CAPSULE, UI_SPACE_TIGHT, UI_SPACE_INLINE,
+  UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN,
+} from './UiKit';
 
 @Component
 export struct TurnStatusBar {
   @Prop @Watch('syncActivity') running: boolean = false;
   @Prop @Watch('syncActivity') startedAtMs: number = 0;
   @Prop rateLabel: string = '';
+  @Prop backdropNeeded: boolean = false;
   @Prop sideTaskRunning: boolean = false;
   @Prop retryPhase: string = '';
   @Prop retryProgress: string = '';
   @State visible: boolean = false;
   @State elapsedMs: number = 0;
+  private readonly glassSupported: boolean = uiMaterial.isImmersiveMaterialSupported();
+  private readonly thinGlass: uiMaterial.ImmersiveMaterial =
+    new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.THIN });
   private fallbackStartMs: number = 0;
   private clock: number = -1;
   private settle: number = -1;
@@ -92,6 +100,26 @@ export struct TurnStatusBar {
     return $r('app.string.turn_status_seconds', time.seconds);
   }
 
+  @Builder
+  capsuleBackdrop() {
+    if (this.backdropNeeded) {
+      if (this.glassSupported) {
+        Row()
+          .width('100%').height('100%')
+          .borderRadius(UI_RADIUS_CAPSULE)
+          .systemMaterial(this.thinGlass)
+          .transition(TransitionEffect.OPACITY)
+      } else {
+        Row()
+          .width('100%').height('100%')
+          .borderRadius(UI_RADIUS_CAPSULE)
+          .backgroundColor($r('sys.color.comp_background_primary'))
+          .opacity(0.82)
+          .transition(TransitionEffect.OPACITY)
+      }
+    }
+  }
+
   build() {
     Row({ space: UI_SPACE_INLINE }) {
       if (this.visible) {
@@ -113,6 +141,8 @@ export struct TurnStatusBar {
           }
         }
         .flexShrink(1)
+        .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
+        .background(this.capsuleBackdrop)
 
         Row().layoutWeight(1)
 
@@ -133,6 +163,8 @@ export struct TurnStatusBar {
               .maxLines(1)
           }
         }
+        .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
+        .background(this.capsuleBackdrop)
       }
     }
     .width('100%')

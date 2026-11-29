@@ -171,8 +171,8 @@ const SPLIT_HEADER_HEIGHT = 56;
 /** 微信式分割提示：视觉紧凑，透明命中区仍保持可拖拽。 */
 /** 左侧标题栏不向列表内容额外延伸，避免首条会话落入标题栏的磨砂蒙层。 */
 const LIST_HEADER_MASK_EXTRA_HEIGHT = 0;
-/** 项目组内联展示的任务数上限，超出后由「查看全部」展开。 */
-const PROJECT_INLINE_LIMIT = 5;
+/** 项目组内联展示的任务数上限，超出后由「展开更多」就地展开。 */
+const PROJECT_INLINE_LIMIT = 3;
 
 @Entry
 @Component
@@ -242,6 +242,7 @@ struct TaskListPage {
   private rosterEligible: Set<string> = new Set();
   private rosterQueue: Set<string> = new Set();
   private rosterDraining: boolean = false;
+  @State private teammateDirectoryKnown: boolean = false;
   @State private visibleTeammates: TeammateRosterEntry[] = [];
   @State private visibleTeammateKeys: string[] = [];
   @State private visibleTeammateByKey: Map<string, TeammateRosterEntry> = new Map();
@@ -3209,6 +3210,7 @@ struct TaskListPage {
       force = true;
     }
     const directoryLoaded = services.tasks.messageSourceDirectoryLoaded;
+    if (this.teammateDirectoryKnown !== directoryLoaded) this.teammateDirectoryKnown = directoryLoaded;
     const allowed = new Set<string>();
     const known = new Set<string>();
     for (const device of services.tasks.deviceList) {
@@ -3252,6 +3254,13 @@ struct TaskListPage {
   private teammateAvatarOnline(row: TeammateRosterEntry): boolean {
     return this.connectionStatus === 'online' && this.devices.some((device: PresenceSnapshot) =>
       device.deviceId === row.deviceId && device.online && device.remoteControlEnabled);
+  }
+
+  private teammateOfflineDeviceIds(): string[] {
+    // A restored task device starts with online=false, but it is not live presence.
+    if (this.connectionStatus !== 'online' || !this.teammateDirectoryKnown) return [];
+    return this.devices.filter((device: PresenceSnapshot): boolean =>
+      device.remoteControlEnabled && !device.online).map((device: PresenceSnapshot): string => device.deviceId);
   }
 
   private teammateRunning(row: TeammateRosterEntry): boolean {
@@ -3707,7 +3716,7 @@ struct TaskListPage {
   }
 
   private teammateStatusLabel(row: TeammateRosterEntry): string {
-    if (!this.teammateAvatarOnline(row)) return ', ' + this.v12String('v138_offline');
+    if (this.teammateOfflineDeviceIds().includes(row.deviceId)) return ', ' + this.v12String('v138_offline');
     if (row.replyAt > Math.max(0, row.readAt)) return ', ' + this.v12String('v138_unread');
     if (this.teammateStatus(row) === 'running') return ', ' + this.v12String('teammate_activity_running');
     return '';
@@ -3721,6 +3730,7 @@ struct TaskListPage {
         CompanionStrip({
           addMenu: (): void => { this.teammateAddMenu(); },
           online: (row: TeammateRosterEntry): boolean => this.teammateAvatarOnline(row),
+          offlineDeviceIds: this.teammateOfflineDeviceIds(),
           status: (row: TeammateRosterEntry): Resource | null => this.teammateDot(row),
           statusLabel: (row: TeammateRosterEntry): string => this.teammateStatusLabel(row),
           open: (row: TeammateRosterEntry): void => this.openTeammate(row),
@@ -3783,7 +3793,7 @@ struct TaskListPage {
   teammateRow(row: TeammateRosterEntry) {
     Row({ space: 10 }) {
       TeammateAvatar({ teammate: row, online: this.teammateAvatarOnline(row), diameter: 44 })
-        .opacity(this.teammateAvatarOnline(row) ? 1 : 0.55)
+        .opacity(this.teammateOfflineDeviceIds().includes(row.deviceId) ? 0.55 : 1)
       Column({ space: 4 }) {
         Text(row.name)
           .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
@@ -3921,7 +3931,11 @@ struct TaskListPage {
           }, (entry: TaskListEntry) => this.sessionEntryRenderKey('project', entry))
           if (group.entries.length > PROJECT_INLINE_LIMIT) {
             ListItem() {
-              this.projectViewAllRow(group, this.taskFolderStateKey(group, category))
+              Row() {
+                this.projectExpansionButton(group, this.taskFolderStateKey(group, category))
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Start)
             }
           }
         }
@@ -4421,25 +4435,28 @@ struct TaskListPage {
   }
 
   @Builder
-  projectViewAllRow(group: TaskProjectGroup, stateKey: string) {
-    Row({ space: 8 }) {
-      Text(this.projectFullyExpanded(stateKey)
-        ? $r('app.string.v138_collapse') : $r('app.string.home_companion_show_all', group.entries.length))
-        .fontSize(13)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_secondary'))
-        .layoutWeight(1)
-      SymbolGlyph(this.projectFullyExpanded(stateKey)
-        ? $r('sys.symbol.chevron_up')
-        : $r('sys.symbol.chevron_right'))
-        .fontSize(13)
-        .fontColor([$r('app.color.text_tertiary')])
+  projectExpansionButton(group: TaskProjectGroup, stateKey: string) {
+    Button() {
+      Row({ space: 6 }) {
+        Text(this.projectFullyExpanded(stateKey)
+          ? $r('app.string.v138_collapse')
+          : $r('app.string.home_project_expand_more', group.entries.length - PROJECT_INLINE_LIMIT))
+          .fontSize(UI_FONT_ACTION_SMALL)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_secondary'))
+        SymbolGlyph(this.projectFullyExpanded(stateKey)
+          ? $r('sys.symbol.chevron_up')
+          : $r('sys.symbol.chevron_down'))
+          .fontSize(UI_FONT_CAPTION)
+          .fontColor([$r('app.color.text_secondary')])
+          .accessibilityLevel('no')
+      }
     }
-    .width('100%')
-    .height(44)
-    .padding({ left: 54, right: LIST_INSET })
-    .border({ width: { top: 1 }, color: { top: $r('app.color.border') } })
-    .clickEffect(UI_LIST_CLICK_EFFECT)
+    .type(ButtonType.Normal)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .padding({ left: 14, right: 14, top: 0, bottom: 0 })
+    .margin({ left: 6, right: 6 })
     .onClick(() => this.toggleProjectExpanded(stateKey))
   }
 

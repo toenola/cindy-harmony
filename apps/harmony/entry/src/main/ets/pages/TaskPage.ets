@@ -799,6 +799,7 @@ export struct TaskPageContent {
   /** 标题栏只展示可信的 branch HEAD；非 Git / detached HEAD 均保持为空。 */
   private unsubs: Array<() => void> = [];
   private listScroller: Scroller = new Scroller();
+  @State private turnStatusBackdropNeeded: boolean = false;
   private initialScrolled: boolean = false;
   /** 初始列表仍在布局/补齐历史时，禁止 onReachStart 抢走底部锚点。 */
   private initialScrollSettling: boolean = true;
@@ -4328,6 +4329,14 @@ export struct TaskPageContent {
     );
   }
 
+  private updateTurnStatusBackdrop(): void {
+    // 不用 followingLatest：用户松手后的惯性、程序滚动与流式重排都能改变实际贴底状态。
+    const hasContent = this.items.length > 0 || this.queueBubbles.length > 0;
+    const needed = hasContent && !this.listScroller.isAtEnd();
+    if (needed === this.turnStatusBackdropNeeded) return;
+    uiAnimateFastState(this.getUIContext(), () => { this.turnStatusBackdropNeeded = needed; });
+  }
+
   /** 贴底态的流式补滚；不在用户回看历史或 prepend 期间抢阅读位置。 */
   private followLatestSoon(): void {
     if (!residentPaneAllowsPositioning(this.paneActive, this.paneResumePending)) return;
@@ -6507,6 +6516,7 @@ export struct TaskPageContent {
             running: (this.sessionStreaming || this.sending || this.newSessionCreationStatus === 'running')
               && (this.initialLoadResolved || this.items.length > 0 || this.sending),
             startedAtMs: this.turnStartedAtMs,
+            backdropNeeded: this.turnStatusBackdropNeeded && (this.items.length > 0 || this.queueBubbles.length > 0),
             rateLabel: generationRateLabel(this.generationStatusSnapshot()),
             sideTaskRunning: this.turnSideTaskRunning,
             retryPhase: this.turnRetryPhase,
@@ -6965,7 +6975,7 @@ export struct TaskPageContent {
   sessionActionLayer() {
     Column() {
       if (this.headerFolderInMenu() && this.headerFolderVisible()) {
-        UiSheetActionRow({ label: '项目文件夹', symbol: $r('sys.symbol.folder'),
+        UiSheetActionRow({ label: $r('app.string.task_detail_folder'), symbol: $r('sys.symbol.folder'),
           onAction: (): void => this.openHeaderFolderFromMenu() })
       }
       TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled })
@@ -6975,7 +6985,7 @@ export struct TaskPageContent {
   }
 
   /**
-   * 任务「…」菜单：顶部一个紧凑信息头（任务名 / Agent·模型·位置 / 额度），下面四组操作：
+   * 任务「…」菜单：紧凑信息头只显示 Agent·模型·位置和额度，下面四组操作：
    * 编辑 → 分享 → 整理 → 危险。分组顺序参考 iOS：先改这条任务本身，再对外分享，再归类，最后不可逆操作。
    */
   @Builder
@@ -7031,6 +7041,7 @@ export struct TaskPageContent {
         this.sessionMenuItem($r('app.string.task_detail_delete'), $r('sys.symbol.trash'), true, () => this.confirmDeleteSession())
       }
     }
+    .constraintSize({ minWidth: 200, maxWidth: 280 })
     .id(uiOverlayBuildId('session-menu'))
   }
 
@@ -7038,13 +7049,6 @@ export struct TaskPageContent {
   @Builder
   sessionMenuHeader() {
     Column({ space: 3 }) {
-      Text(this.sessionTitle())
-        .fontSize(UI_FONT_BODY)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
       Row({ space: 4 }) {
         Text(this.sessionMenuAgentGlyph())
           .fontSize(UI_FONT_CAPTION)
@@ -7076,7 +7080,7 @@ export struct TaskPageContent {
       .alignItems(HorizontalAlign.Start)
       .clip(true)
     }
-    .width('100%')
+    .constraintSize({ maxWidth: 248 })
     .alignItems(HorizontalAlign.Start)
     .padding({ left: 16, right: 16, top: 10, bottom: 10 })
   }
@@ -7494,7 +7498,23 @@ export struct TaskPageContent {
     })
     .bindMenu(this.sessionActionOpen && !this.isTeammateConversation(), this.ordinarySessionActionMenu, this.sessionMenuOptions())
     .bindSheet(this.sessionActionOpen && this.isTeammateConversation(), this.sessionActionLayer,
-      uiSheetOptions(this.v12String('v138_settings'), (): void => { this.sessionActionOpen = false; }))
+      this.teammateSettingsSheetOptions())
+  }
+
+  private teammateSettingsSheetOptions(): SheetOptions {
+    const wide = this.isEmbedded() || this.messageAreaWidth >= 600;
+    const extras = new UiSheetExtras();
+    extras.preferType = wide ? SheetType.CENTER : SheetType.BOTTOM;
+    const options = uiSheetOptions($r('app.string.v138_settings'),
+      (): void => { this.sessionActionOpen = false; }, SheetSize.FIT_CONTENT, extras);
+    // TeammateSettingsPanel already groups its UiListRows in a UiCard.
+    options.backgroundColor = $r('app.color.bg_page');
+    if (wide) {
+      options.width = 480;
+      options.dragBar = false;
+      options.keyboardAvoidMode = SheetKeyboardAvoidMode.TRANSLATE_AND_SCROLL;
+    }
+    return options;
   }
 
   private sessionMenuOptions(): MenuOptions {
@@ -7790,18 +7810,12 @@ export struct TaskPageContent {
           .fontColor(item.phase === 'failed'
             ? $r('app.color.danger') : $r('app.color.text_tertiary'))
         Row().layoutWeight(1)
-        if (item.images.length > 0) {
-          Text(`${item.images.length} 张图片`)
-            .fontSize(uiFontSize(11))
-            .fontColor($r('app.color.text_tertiary'))
-        }
-        if (item.files.length > 0) {
-          Text(`${item.files.length} 个文件`)
-            .fontSize(uiFontSize(11))
-            .fontColor($r('app.color.text_tertiary'))
-        }
       }
       .width('100%')
+
+      if (item.images.length > 0 || item.files.length > 0) {
+        this.userBubbleAttachments(item.images, item.files, true)
+      }
 
       if (item.text.length > 0) {
         Text(item.text)
@@ -7870,7 +7884,7 @@ export struct TaskPageContent {
         .transition(uiRevealTransition())
       }
     }
-    .width('88%')
+    .width(item.images.length > 0 || item.files.length > 0 ? this.userMessageBubbleMaxWidth() : '88%')
     .alignSelf(ItemAlign.End)
     .alignItems(HorizontalAlign.Start)
     .padding(12)
@@ -8117,7 +8131,10 @@ export struct TaskPageContent {
               .justifyContent(FlexAlign.End)
             }
             .width('100%')
-          }, (item: PendingQueueBubble) => pendingQueueBubbleRenderKey(item))
+          }, (item: PendingQueueBubble) => pendingQueueBubbleRenderKey(item)
+            + JSON.stringify(item.images.map((ref: RemoteImageRef): string => ref.url))
+            + JSON.stringify(item.files.map((file: RemoteSerializedAttachment): string =>
+              JSON.stringify([file.id, file.path, file.url, file.name]))))
           // 稳定尾锚不能复用正在流式增高的消息节点，否则 ArkUI 重测同一项时会
           // 把 scrollToIndex 的旧几何解释成历史位置，造成每次新内容都反向跳动。
           ListItem() {
@@ -8142,6 +8159,7 @@ export struct TaskPageContent {
           if (!this.paneActive) return;
           this.visibleStartIndex = start;
           this.visibleEndIndex = end;
+          this.updateTurnStatusBackdrop();
           if (this.listTouchPushedUp && end >= this.bottomSentinelListIndex()) {
             this.followingLatest = true;
             this.hasNewMessages = false;
@@ -8150,11 +8168,15 @@ export struct TaskPageContent {
         })
         .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
           if (!this.paneActive) return;
+          this.updateTurnStatusBackdrop();
           this.handleComposerListScroll(scrollOffset, scrollState);
           this.attemptAutoLoadEarlier();
         })
         .onTouch((event: TouchEvent) => {
           this.handleListTouch(event);
+        })
+        .onReachEnd(() => {
+          if (this.paneActive) this.updateTurnStatusBackdrop();
         })
         .onReachStart(() => {
           if (!this.paneActive) return;
@@ -10377,8 +10399,8 @@ export struct TaskPageContent {
   }
 
   @Builder
-  resolvedImageThumb(ref: RemoteImageRef, source: string) {
-    Image(source).width(88).height(88).objectFit(ImageFit.Contain)
+  resolvedImageThumb(ref: RemoteImageRef, source: string, thumbnailSide: number = 88) {
+    Image(source).width(thumbnailSide).height(thumbnailSide).objectFit(ImageFit.Contain)
       .onComplete(() => {
         if (source !== this.imageSources.get(ref.url) || source === this.localImagePreviews.get(ref.url)) return;
         const previews = new Map(this.localImagePreviews); previews.delete(ref.url); this.localImagePreviews = previews;
@@ -11423,6 +11445,7 @@ export struct TaskPageContent {
    */
   private userMessageNeedsFixedBubbleWidth(item: RenderMessageItem): boolean {
     if (item.kind !== 'user') return false;
+    if (item.images.length > 0 || item.files.length > 0) return true;
     for (let i = 0; i < item.mdBlocks.length; i++) {
       if (item.mdBlocks[i].type === 'list') return true;
     }
@@ -11735,31 +11758,33 @@ export struct TaskPageContent {
           .fontColor($r('app.color.text_secondary'))
       }
 
-      // iOS 把附件放在文字气泡外；纯附件消息不会留下空白气泡。
-      if (item.images.length > 0) {
+      if (item.kind !== 'user' && item.images.length > 0) {
         Column({ space: 6 }) {
           ForEach(item.images, (ref: RemoteImageRef) => {
             this.imageThumb(ref)
           }, (ref: RemoteImageRef) => ref.url)
         }
-        .width(item.kind === 'user' ? '86%' : '100%')
-        .alignItems(item.kind === 'user' ? HorizontalAlign.End : HorizontalAlign.Start)
-        .alignSelf(item.kind === 'user' ? ItemAlign.End : ItemAlign.Start)
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .alignSelf(ItemAlign.Start)
       }
 
-      if (item.files.length > 0) {
+      if (item.kind !== 'user' && item.files.length > 0) {
         Column({ space: 6 }) {
           ForEach(item.files, (file: RemoteSerializedAttachment) => {
             this.messageFileChip(file)
           }, (file: RemoteSerializedAttachment) => `${item.key}-${file.path}-${file.name}`)
         }
-        .width(item.kind === 'user' ? '86%' : '100%')
-        .alignItems(item.kind === 'user' ? HorizontalAlign.End : HorizontalAlign.Start)
-        .alignSelf(item.kind === 'user' ? ItemAlign.End : ItemAlign.Start)
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .alignSelf(ItemAlign.Start)
       }
 
-      if (this.hasVisibleMessageBody(item)) {
+      if (this.hasVisibleMessageBody(item) || (item.kind === 'user' && (item.images.length > 0 || item.files.length > 0))) {
         Column({ space: 4 }) {
+          if (item.kind === 'user' && (item.images.length > 0 || item.files.length > 0)) {
+            this.userBubbleAttachments(item.images, item.files, false)
+          }
           // 普通 user/assistant 没有身份前缀；系统卡保留必要元信息。
           if (item.kind !== 'user' && item.kind !== 'assistant') {
             Row({ space: 8 }) {
@@ -11899,7 +11924,73 @@ export struct TaskPageContent {
   }
 
   @Builder
-  messageFileChip(file: RemoteSerializedAttachment) {
+  userBubbleAttachments(images: RemoteImageRef[], files: RemoteSerializedAttachment[], pending: boolean) {
+    Column({ space: 6 }) {
+      if (images.length > 0) {
+        Scroll() {
+          Row({ space: 6 }) {
+            ForEach(images, (ref: RemoteImageRef) => {
+              this.userBubbleImageThumb(ref, pending
+                ? AppServices.instance.localAttachmentPreviews.read(this.deviceId, ref.url) : '')
+            }, (ref: RemoteImageRef, index: number) => `${index}:${ref.url}`)
+          }
+        }
+        .width('100%')
+        .height(72)
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+      }
+      if (files.length > 0) {
+        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) } }) {
+          ForEach(files, (file: RemoteSerializedAttachment) => {
+            this.messageFileChip(file, true)
+          }, (file: RemoteSerializedAttachment, index: number) => `${index}:${file.path}:${file.name}`)
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  userBubbleImageThumb(ref: RemoteImageRef, localPreview: string) {
+    Stack({ alignContent: Alignment.Center }) {
+      if ((this.imageSources.get(ref.url) ?? '').length > 0) {
+        this.resolvedImageThumb(ref, this.imageSources.get(ref.url) ?? '', 72)
+      } else if (localPreview.length > 0) {
+        Image(localPreview).width(72).height(72).objectFit(ImageFit.Contain)
+      } else if (this.imageStatus(ref.url) === 'loading') {
+        LoadingProgress().width(20).height(20)
+      } else {
+        SymbolGlyph(this.imageStatus(ref.url) === 'error'
+          ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.picture'))
+          .fontSize(24).fontColor([$r('app.color.text_tertiary')])
+      }
+    }
+    .width(72).height(72).flexShrink(0)
+    .backgroundColor($r('app.color.bg_chip'))
+    .borderRadius(UI_RADIUS_CONTROL)
+    .clip(true)
+    .accessibilityLevel('yes')
+    .accessibilityText(this.imageStatus(ref.url) === 'error' ? this.v12String('relay_retry')
+      : (localPreview.length > 0 || (this.imageSources.get(ref.url) ?? '').length > 0)
+        ? ref.originalName || this.v12String('v133_process_image') : this.v12String('v133_process_image_fetch'))
+    .clickEffect(UI_CLICK_EFFECT)
+    .onClick(() => {
+      if (this.shareSelectionActive) return;
+      if ((this.imageSources.get(ref.url) ?? '').length > 0 || localPreview.length > 0) {
+        this.openImagePreview(ref, localPreview);
+      } else if (this.imageStatus(ref.url) === 'error') {
+        this.retryImage(ref.url, ref);
+      } else {
+        void this.fetchToolProcessImage(ref);
+      }
+    })
+  }
+
+  @Builder
+  messageFileChip(file: RemoteSerializedAttachment, inUserBubble: boolean = false) {
     Row({ space: 8 }) {
       Stack({ alignContent: Alignment.Center }) {
         SymbolGlyph($r('sys.symbol.doc_text'))
@@ -11927,7 +12018,8 @@ export struct TaskPageContent {
       this.disclosureChevron(false, $r('app.color.text_tertiary'))
     }
     .width(230)
-    .height(56)
+    .height(inUserBubble ? 'auto' : 56)
+    .constraintSize({ minHeight: inUserBubble ? 56 : 0, maxWidth: inUserBubble ? '100%' : 230 })
     .padding({ left: 8, right: 8 })
     .backgroundColor($r('app.color.bg_card'))
     .border({ width: 1, color: $r('app.color.border') })
@@ -14330,8 +14422,8 @@ export struct TaskPageContent {
     }
   }
 
-  private openImagePreview(ref: RemoteImageRef): void {
-    const src = this.imageSources.get(ref.url) ?? '';
+  private openImagePreview(ref: RemoteImageRef, localPreview: string = ''): void {
+    const src = this.imageSources.get(ref.url) ?? localPreview;
     if (src.length > 0) {
       uiAnimateFastState(this.getUIContext(), () => {
         this.previewImageUrl = src;

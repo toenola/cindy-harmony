@@ -820,7 +820,7 @@
     {"name": "v138_collaboration_mode", "value": "协同模式"},
     {"name": "home_companion_expand", "value": "展开伙伴列表"},
     {"name": "home_companion_compact", "value": "收起为紧凑模式"},
-    {"name": "home_companion_show_all", "value": "显示全部 %d"},
+    {"name": "home_project_expand_more", "value": "展开更多（%d）"},
     {"name": "home_companion_show_less", "value": "收起列表"},
     {"name": "composer_picker_permission", "value": "权限"},
     {"name": "home_task_split_resize", "value": "调整任务列表宽度"},

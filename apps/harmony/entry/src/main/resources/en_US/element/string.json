@@ -416,7 +416,7 @@
     {"name": "v138_collaboration_mode", "value": "Collaboration mode"},
     {"name": "home_companion_expand", "value": "Expand companion list"},
     {"name": "home_companion_compact", "value": "Switch to compact view"},
-    {"name": "home_companion_show_all", "value": "Show all %d"},
+    {"name": "home_project_expand_more", "value": "Show more (%d)"},
     {"name": "home_companion_show_less", "value": "Show less"},
     {"name": "composer_picker_permission", "value": "Permissions"},
     {"name": "home_task_split_resize", "value": "Resize task list"},

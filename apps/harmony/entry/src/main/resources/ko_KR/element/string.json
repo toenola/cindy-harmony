@@ -416,7 +416,7 @@
     {"name": "v138_collaboration_mode", "value": "협업 모드"},
     {"name": "home_companion_expand", "value": "파트너 목록 펼치기"},
     {"name": "home_companion_compact", "value": "간결한 보기로 전환"},
-    {"name": "home_companion_show_all", "value": "전체 %d개 표시"},
+    {"name": "home_project_expand_more", "value": "더 보기 (%d)"},
     {"name": "home_companion_show_less", "value": "접기"},
     {"name": "composer_picker_permission", "value": "권한"},
     {"name": "home_task_split_resize", "value": "작업 목록 너비 조절"},

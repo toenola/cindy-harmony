@@ -416,7 +416,7 @@
     {"name": "v138_collaboration_mode", "value": "協同模式"},
     {"name": "home_companion_expand", "value": "展開夥伴清單"},
     {"name": "home_companion_compact", "value": "收合為緊湊模式"},
-    {"name": "home_companion_show_all", "value": "顯示全部 %d"},
+    {"name": "home_project_expand_more", "value": "展開更多（%d）"},
     {"name": "home_companion_show_less", "value": "收合清單"},
     {"name": "composer_picker_permission", "value": "權限"},
     {"name": "home_task_split_resize", "value": "調整任務清單寬度"},

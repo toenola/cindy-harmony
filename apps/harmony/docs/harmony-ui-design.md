@@ -121,6 +121,23 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 - SplitLayout 是主图/三段文案/内容 Builder 的自适应模板，不提供任务主从导航或拖动。普通页可用系统 Navigation 分栏、侧边栏，不能用模板替代任务首页。
 - **P1-11 分隔线交互**：用户真机试用后决定移除左右把手的单击菜单。触屏或鼠标单击不触发栏位操作，保留把手动画和原有拖动、越限放大及取消行为。键盘聚焦后用左右方向键步进，Home / End 调到正常宽度上下限。步进不触发全幅。读屏朗读把手名称，通过 API 26 的 `accessibilityCustomActions` 提供当前可用的宽度步进及原有栏位动作，不打开应用内菜单。父级仍拥有拖动、越限、可见状态与焦点回归。真机确认单击无菜单、拖动不受影响、键盘和读屏动作可用。旧 `SplitHandle` 仍只负责装饰。
 
+### 3.3 材质与 Z 轴层级
+
+用户决定于 2026-11-29。厚度依据 HarmonyOS API 26 SDK 中 `@ohos.arkui.uiMaterial.d.ts` 的
+`uiMaterial.ImmersiveStyle`（`ULTRA_THIN`、`THIN`、`REGULAR`、`THICK`）。HDS 的
+`IMMERSIVE / ADAPTIVE` 表示材质类型及设备自适应级别，不是厚度枚举。
+
+| 层级（从内容向上） | 材质规则 |
+| --- | --- |
+| 内容层 | 不使用材质，保留纸面清晰度。 |
+| 贴内容的悬浮元素 | 状态行等使用极薄或薄材质，仅当下方有内容时显现。运行状态行用 `THIN`，只给左右胶囊加底，中间透明。 |
+| 常驻悬浮层 | 输入框、首页底栏、标题栏采用系统沉浸材质，HDS 场景使用 `IMMERSIVE / ADAPTIVE`，视觉按常规层级处理。 |
+| 临时弹层 | 菜单、弹窗和 Sheet 使用厚材质，与常驻层区分。 |
+
+运行状态行贴底且下方无内容时不显示底色。按需材质只改变背景透明度，不改变文字、胶囊位置或触控命中。
+材质能力以 `uiMaterial.isImmersiveMaterialSupported()` 为准，不支持时使用半透明
+`comp_background_primary`，不引入不透明底色。
+
 ## 4. 窗口与折叠形态
 
 宽档按 SDK `WidthBreakpoint`，以窗口而非物理屏幕型号判定。宽档是组件样式输入，实际栏数另算**扣除系统避让、折痕和栏间保留区之后的可用空间**。当前 `TaskSplitLayout` 仍用 viewport≥600、安全宽≥760、安全高≥480；以下规则随多设备迁移实现，本批不改页面状态机。

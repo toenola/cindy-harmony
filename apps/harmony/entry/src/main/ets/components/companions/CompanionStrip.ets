@@ -51,6 +51,7 @@ export struct CompanionStrip {
     return keys;
   }
   @BuilderParam addMenu: () => void = this.emptyAddMenu;
+  @Prop offlineDeviceIds: string[] = [];
   online: (row: TeammateRosterEntry) => boolean = (_row: TeammateRosterEntry): boolean => false;
   status: (row: TeammateRosterEntry) => Resource | null = (_row: TeammateRosterEntry): Resource | null => null;
   statusLabel: (row: TeammateRosterEntry) => string = (_row: TeammateRosterEntry): string => '';
@@ -80,7 +81,7 @@ export struct CompanionStrip {
     Column({ space: 5 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
         TeammateAvatar({ teammate: row, online: this.online(row), diameter: COMPANION_AVATAR_SIZE })
-          .opacity(this.online(row) ? 1 : 0.55)
+          .opacity(this.offlineDeviceIds.includes(row.deviceId) ? 0.55 : 1)
         if (this.status(row) !== null) {
           Circle().width(10).height(10).fill(this.status(row) ?? $r('app.color.text_tertiary'))
             .stroke($r('app.color.bg_page')).strokeWidth(1.5)
