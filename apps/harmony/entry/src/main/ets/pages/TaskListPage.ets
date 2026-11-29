@@ -123,7 +123,6 @@ import {
   taskListEntryPresentationState,
   taskListCategory,
   taskIsAutomation,
-  taskListShouldShowFloatingBarAtBoundary,
   stableTaskKeys,
   TaskListCategory,
   TaskListEntry,
@@ -162,10 +161,6 @@ const FLOATING_BAR_BOTTOM_MARGIN = 0;
 const FLOATING_BAR_HEIGHT = 52;
 const FLOATING_BAR_CONTENT_INSET = 72;
 /** 累计一小段明确的浏览位移再切换浮栏，避免单帧抖动造成忽隐忽现。 */
-const FLOATING_BAR_HIDE_DISTANCE = 10;
-const FLOATING_BAR_SHOW_DISTANCE = 8;
-const FLOATING_BAR_FLING_VELOCITY = 240;
-const FLOATING_BAR_SCROLL_NOISE = 0.25;
 /** 两栏分割线：从标题栏下沿延伸到底部系统栏，不占栏宽。 */
 const TASK_SPLIT_RULE_WIDTH = 1;
 // HdsNavigation MINI 标题栏高度；分隔线从这里往下画，不穿过玻璃标题栏。
@@ -393,10 +388,7 @@ struct TaskListPage {
   private usageScroller: Scroller = new Scroller();
   private automationsScroller: Scroller = new Scroller();
   private listTabsAppeared: boolean = false;
-  private floatingBarHidden: boolean = false;
   /** 正数表示向列表末尾浏览，负数表示回看上方；方向改变时重新累计。 */
-  private floatingBarScrollIntent: number = 0;
-  private floatingBarScrolling: boolean = false;
   private initialListTabIndex: number = 0;
   private residentAccountEpoch: number = -1;
   private routeSelectionKey: string = '';
@@ -563,7 +555,6 @@ struct TaskListPage {
     this.keyboardHeight = 0;
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
     this.listTabsAppeared = false;
-    this.floatingBarHidden = false;
     void AppServices.instance.taskListPreferences.flush();
     this.scopeMenuOpen = false;
     this.sortMenuOpen = false;
@@ -1335,10 +1326,6 @@ struct TaskListPage {
     this.moduleRequest = null;
     this.closeUsage();
     const index = this.listTabIndex(tab);
-    if (this.activeListTab !== tab) {
-      this.floatingBarScrolling = false;
-      this.floatingBarScrollIntent = 0;
-    }
     this.activeListTab = tab;
     if (!this.listTabsAppeared) {
       this.initialListTabIndex = index;
@@ -1364,13 +1351,6 @@ struct TaskListPage {
     if (category === this.activeListTab) return;
     this.closeUsage();
     this.activeListTab = category;
-    this.floatingBarScrolling = false;
-    this.floatingBarScrollIntent = 0;
-    const visibleCount = this.taskSearchActive()
-      ? this.taskSearchResultsForCategory(category).length
-      : this.scopedEntries().length;
-    if (visibleCount === 0) this.showFloatingBar();
-    else this.restoreFloatingBarAtBoundary(category);
     this.ensureWideSelection();
     this.persistPreferences();
   }
@@ -1378,10 +1358,6 @@ struct TaskListPage {
   private handleListTabsAppear(): void {
     this.listTabsAppeared = true;
     this.listTabController.changeIndex(this.listTabIndex(this.activeListTab));
-    // HdsTabsController 会保留上一次动画状态；每次进入页面都明确恢复默认显示态。
-    this.floatingBarHidden = false;
-    this.floatingBarScrolling = false;
-    this.floatingBarScrollIntent = 0;
     this.listTabController.applyShowAnimation(HdsAnimationMode.SCROLL_ANIMATION);
   }
 
@@ -1389,71 +1365,6 @@ struct TaskListPage {
     if (category === 'dialogues') return this.dialoguesScroller;
     if (category === 'automations') return this.automationsScroller;
     return this.projectsScroller;
-  }
-
-  private isFloatingBarScrollSource(category: TaskListCategory): boolean {
-    return this.pageActive && this.activeListTab === category;
-  }
-
-  private restoreFloatingBarAtBoundary(category: TaskListCategory): void {
-    if (!this.isFloatingBarScrollSource(category) || this.floatingBarScrolling) return;
-    const scroller = this.scrollerForCategory(category);
-    if (taskListShouldShowFloatingBarAtBoundary(scroller.currentOffset().yOffset, scroller.isAtEnd())) {
-      this.showFloatingBar();
-    }
-  }
-
-  private handleTaskListScrollStart(category: TaskListCategory): void {
-    if (!this.isFloatingBarScrollSource(category)) return;
-    this.floatingBarScrolling = true;
-    this.floatingBarScrollIntent = 0;
-  }
-
-  private handleTaskListScrollStop(category: TaskListCategory): void {
-    if (!this.isFloatingBarScrollSource(category)) return;
-    this.floatingBarScrolling = false;
-    this.floatingBarScrollIntent = 0;
-    this.restoreFloatingBarAtBoundary(category);
-  }
-
-  private handleTaskListScroll(
-    category: TaskListCategory,
-    scrollOffset: number,
-    scrollState: ScrollState,
-  ): void {
-    if (!this.isFloatingBarScrollSource(category) || scrollState !== ScrollState.Scroll
-      || Math.abs(scrollOffset) < FLOATING_BAR_SCROLL_NOISE) return;
-
-    // 内容向上为正，回看上方为负。惯性和布局回调不能改变底栏意图。
-    if (this.floatingBarScrollIntent * scrollOffset < 0) this.floatingBarScrollIntent = 0;
-    this.floatingBarScrollIntent += scrollOffset;
-    if (this.floatingBarScrollIntent >= FLOATING_BAR_HIDE_DISTANCE) {
-      this.hideFloatingBar();
-      this.floatingBarScrollIntent = 0;
-    } else if (this.floatingBarScrollIntent <= -FLOATING_BAR_SHOW_DISTANCE) {
-      this.showFloatingBar();
-      this.floatingBarScrollIntent = 0;
-    }
-  }
-
-  private handleTaskListDragRelease(category: TaskListCategory, velocity: number): void {
-    if (!this.isFloatingBarScrollSource(category) || !this.floatingBarScrolling) return;
-    // 快速短甩来不及累计位移时保留方向。边界恢复统一等滚动结束。
-    if (velocity >= FLOATING_BAR_FLING_VELOCITY) this.hideFloatingBar();
-    else if (velocity <= -FLOATING_BAR_FLING_VELOCITY) this.showFloatingBar();
-    this.floatingBarScrollIntent = 0;
-  }
-
-  private hideFloatingBar(): void {
-    if (this.floatingBarHidden || !this.listTabsAppeared) return;
-    this.floatingBarHidden = true;
-    this.listTabController.applyHideAnimation(HdsAnimationMode.SCROLL_ANIMATION);
-  }
-
-  private showFloatingBar(): void {
-    if (!this.floatingBarHidden || !this.listTabsAppeared) return;
-    this.floatingBarHidden = false;
-    this.listTabController.applyShowAnimation(HdsAnimationMode.SCROLL_ANIMATION);
   }
 
   private resetDividerTouch(): void {
@@ -3361,7 +3272,7 @@ struct TaskListPage {
           this.buildTaskSearchEntries(category, scrollCategory)
         }
       } else if (category !== 'projects' && category !== 'dialogues' && this.scopedEntries().length === 0) {
-        this.buildTaskListEmpty(category)
+        this.buildTaskListEmpty()
       } else {
         this.buildTaskListEntries(category, scrollCategory)
       }
@@ -3699,7 +3610,7 @@ struct TaskListPage {
   }
 
   @Builder
-  buildTaskListEmpty(category: TaskListCategory) {
+  buildTaskListEmpty() {
     Column() {
       UiEmptyState({ heading: this.emptyTitle(), message: this.emptyCopy() })
     }
@@ -3707,9 +3618,6 @@ struct TaskListPage {
     .layoutWeight(1)
     .justifyContent(FlexAlign.Center)
     .padding({ left: 32, right: 32, bottom: 80 })
-    .onAppear(() => {
-      if (this.isFloatingBarScrollSource(category)) this.showFloatingBar();
-    })
   }
 
   @Builder
@@ -3914,15 +3822,6 @@ struct TaskListPage {
     .scrollBar(BarState.Off)
     // Spring 无强度参数；Fade 保留触底反馈，但不会把整列内容明显拉离边界。
     .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: false, effectEdge: EffectEdge.END })
-    .onScrollStart(() => this.handleTaskListScrollStart(scrollCategory))
-    .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
-      this.handleTaskListScroll(scrollCategory, scrollOffset, scrollState);
-    })
-    .onWillStopDragging((velocity: number) => this.handleTaskListDragRelease(scrollCategory, velocity))
-    .onScrollStop(() => this.handleTaskListScrollStop(scrollCategory))
-    // 初次布局和短列表仍可恢复底栏，滚动途中则等待停稳。
-    .onReachStart(() => this.restoreFloatingBarAtBoundary(scrollCategory))
-    .onReachEnd(() => this.restoreFloatingBarAtBoundary(scrollCategory))
   }
 
   @Builder
@@ -4039,15 +3938,6 @@ struct TaskListPage {
     .cachedCount(3, true)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: false, effectEdge: EffectEdge.END })
-    .onScrollStart(() => this.handleTaskListScrollStart(scrollCategory))
-    .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
-      this.handleTaskListScroll(scrollCategory, scrollOffset, scrollState);
-    })
-    .onWillStopDragging((velocity: number) => this.handleTaskListDragRelease(scrollCategory, velocity))
-    .onScrollStop(() => this.handleTaskListScrollStop(scrollCategory))
-    // 初次布局和短列表仍可恢复底栏，滚动途中则等待停稳。
-    .onReachStart(() => this.restoreFloatingBarAtBoundary(scrollCategory))
-    .onReachEnd(() => this.restoreFloatingBarAtBoundary(scrollCategory))
   }
 
   @Builder

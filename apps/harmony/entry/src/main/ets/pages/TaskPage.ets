@@ -298,10 +298,7 @@ import {
   SessionGenerationStatus,
 } from '../core/messages/GenerationStatus';
 import {
-  COMPOSER_SCROLL_ACTION_HIDE,
-  COMPOSER_SCROLL_ACTION_SHOW,
   canFollowLatest,
-  ComposerScrollUpdate,
   firstVisibleMessageRenderIndex,
   taskSplitPresentationFor,
   WorkerPaneIntentChange,
@@ -314,7 +311,6 @@ import {
   messageListItemPresentationState,
   messageListRenderNodeKey,
   shouldAutoLoadEarlier,
-  updateComposerScrollVisibility,
 } from './TaskScrollState';
 import {
   freezeShareProjection,
@@ -840,8 +836,6 @@ export struct TaskPageContent {
   /** 焦点离开后延后一帧收起，保证工具栏点击不会先卸载真实 Composer。 */
   @State composerSurfaceVisible: boolean = false;
   /** 仅描述用户浏览消息时临时隐藏底部 Composer，不参与草稿和焦点生命周期。 */
-  @State composerHiddenByScroll: boolean = false;
-  private composerScrollIntent: number = 0;
   private composerBlurGeneration: number = 0;
   /** 会话内本地搜索；Header 搜索按钮展开紧凑搜索栏。 */
   @State searchOpen: boolean = false;
@@ -1338,7 +1332,6 @@ export struct TaskPageContent {
     this.imageQueue.onChanged = (images: ComposerImage[]): void => {
       this.composerImages = images;
       this.persistComposerAttachments();
-      if (this.editingQueueClientId.length > 0 && images.length > 0) this.showComposerAfterScroll();
     };
     this.imageQueue.onPickingChanged = (picking: boolean): void => {
       this.pickingImages = picking;
@@ -1402,8 +1395,6 @@ export struct TaskPageContent {
     this.showInitialSync = false;
     this.followingLatest = true;
     this.hasNewMessages = false;
-    this.composerHiddenByScroll = false;
-    this.composerScrollIntent = 0;
     this.visibleStartIndex = 0;
     this.visibleEndIndex = -1;
     this.listTouchStartY = 0;
@@ -4254,7 +4245,6 @@ export struct TaskPageContent {
       AppServices.instance.messages.activeErrorClientId(this.sessionId, this.deviceId, projection.error));
     const nextTailToken = this.renderTailToken(nextItems);
     const tailChanged = previousTailToken.length > 0 && previousTailToken !== nextTailToken;
-    if (streaming && !this.sessionStreaming) this.showComposerAfterScroll();
     this.sessionStreaming = streaming;
     this.syncGenerationStatus();
     if (streaming) this.tailInterruptAcked = true;
@@ -5247,7 +5237,6 @@ export struct TaskPageContent {
 
   private jumpToLatest(): void {
     if (!this.paneActive) return;
-    this.showComposerAfterScroll();
     this.followingLatest = true;
     this.hasNewMessages = false;
     // “回到最新”结束历史浏览意图；这不是首屏补窗入口，避免短列表回到底部时
@@ -6109,7 +6098,6 @@ export struct TaskPageContent {
 
   /** 由消息操作、队列编辑等入口带入草稿时，也必须落到真实可编辑的 Composer。 */
   private expandComposerForEditing(requestFocus: boolean): void {
-    this.showComposerAfterScroll();
     this.composerBlurGeneration += 1;
     this.composerSurfaceVisible = true;
     this.composerFocused = requestFocus;
@@ -6141,52 +6129,6 @@ export struct TaskPageContent {
   private collapseComposerAfterSend(): void {
     this.composerSendCollapseRevision += 1;
     this.collapseComposerSurface();
-  }
-
-  private composerCanHideForScroll(): boolean {
-    return !this.composerFocused
-      && !this.composerUsesExpandedSurface()
-      && !this.hasComposerContent()
-      && !this.sending
-      && !this.sessionStreaming
-      && this.paneKeyboardInset <= 0
-      && !this.contextSheetOpen
-      && !this.detailComposerSheetOpen
-      && !this.composerPermissionPopupOpen
-      && !this.composerAgentPopupOpen
-      && !this.composerModelPopupOpen;
-  }
-
-  private showComposerAfterScroll(): void {
-    this.composerScrollIntent = 0;
-    if (!this.composerHiddenByScroll) return;
-    uiAnimateFastState(this.getUIContext(), () => {
-      this.composerHiddenByScroll = false;
-    });
-  }
-
-  private hideComposerForScroll(): void {
-    if (this.composerHiddenByScroll || !this.composerCanHideForScroll()) return;
-    uiAnimateFastState(this.getUIContext(), () => {
-      this.composerHiddenByScroll = true;
-    });
-  }
-
-  private handleComposerListScroll(scrollOffset: number, scrollState: ScrollState): void {
-    // 惯性滚动不反向改写用户手势；实机上负值对应手指上滑（隐藏），
-    // 正值对应手指下滑（显示）。这里不能套用任务列表的内容位移方向解释。
-    if (scrollState !== ScrollState.Scroll) {
-      this.composerScrollIntent = 0;
-      return;
-    }
-    const update: ComposerScrollUpdate = updateComposerScrollVisibility(
-      this.composerScrollIntent,
-      scrollOffset,
-      this.composerCanHideForScroll(),
-    );
-    this.composerScrollIntent = update.intent;
-    if (update.action === COMPOSER_SCROLL_ACTION_HIDE) this.hideComposerForScroll();
-    else if (update.action === COMPOSER_SCROLL_ACTION_SHOW) this.showComposerAfterScroll();
   }
 
   /** 先提交收起态再返回，让系统转场快照不再携带已展开的旧 Composer。 */
@@ -6497,7 +6439,6 @@ export struct TaskPageContent {
   private setComposerDocument(document: ComposerDocument, persist: boolean = true): void {
     this.composerDocument = document;
     this.input = composerDocumentProjectedText(document);
-    if (composerDocumentHasContent(document)) this.showComposerAfterScroll();
     this.composerInputRevision += 1;
     if (persist && this.editingQueueClientId.length === 0 && this.editingMessageClientId.length === 0) {
       AppServices.instance.composerDrafts.save(this.sessionId, document, this.deviceId);
@@ -6730,7 +6671,7 @@ export struct TaskPageContent {
         composerActive: this.composerFocused || this.composerSurfaceVisible
           || this.composerModelPopupOpen || this.composerPermissionPopupOpen || this.composerAgentPopupOpen,
         show: this.paneActive && !this.shareSelectionActive && !this.deviceDisabled
-          && !this.composerHiddenByScroll && !this.sending && !this.queueBusy && !this.sessionStreaming
+          && !this.sending && !this.queueBusy && !this.sessionStreaming
           && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions)
           && this.composerPaletteMode.length === 0,
         onAccept: (prompt: string): void => {
@@ -6771,14 +6712,12 @@ export struct TaskPageContent {
         if (this.composerPaletteMode.length > 0) {
           this.composerPalettePanel()
         }
-        if (!this.composerHiddenByScroll) {
-          Column() {
-            this.composerBar()
-          }
-          .width('100%')
-          .zIndex(3)
-          .transition(uiRevealTransition())
+        Column() {
+          this.composerBar()
         }
+        .width('100%')
+        .zIndex(3)
+        .transition(uiRevealTransition())
       }
 
 
@@ -8423,10 +8362,9 @@ export struct TaskPageContent {
           }
           this.attemptAutoLoadEarlier();
         })
-        .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
+        .onDidScroll((_scrollOffset: number, _scrollState: ScrollState) => {
           if (!this.paneActive) return;
           this.updateTurnStatusBackdrop();
-          this.handleComposerListScroll(scrollOffset, scrollState);
           this.attemptAutoLoadEarlier();
         })
         .onTouch((event: TouchEvent) => {
@@ -8437,7 +8375,6 @@ export struct TaskPageContent {
         })
         .onReachStart(() => {
           if (!this.paneActive) return;
-          this.showComposerAfterScroll();
           this.attemptAutoLoadEarlier();
         })
       }
@@ -15759,17 +15696,10 @@ struct TaskPage {
 }
 
 const WORKER_TAB_GAP = 2;
-const WORKER_TAB_GESTURE_STEP = 68;
-const WORKER_TAB_REST = -1;
+const WORKER_TAB_MAX_WIDTH = 160;
 const ORCA_SPLIT_HEADER_HEIGHT = 56;
 const ORCA_SPLIT_RULE_WIDTH = 1;
 
-class WorkerWheelSlot {
-  chipWidth: number = 0;
-  focus: number = 0;
-  centerX: number = 0;
-}
-const WORKER_TAB_MIN_WIDTH = 28;
 const WORKER_DIVIDER_TRIGGER_VP = 44;
 
 /** Both layouts use the same task content and host-owned Worker identities. */
@@ -15797,7 +15727,7 @@ export struct OrcaTaskDetail {
   private leadComposerBack: (() => boolean) | undefined = undefined;
   private workerComposerBack: (() => boolean) | undefined = undefined;
   @State role: string = '';
-  @State @Watch('resetWorkerWheel') workers: OrcaWorker[] = [];
+  @State @Watch('closeWorkerOverflow') workers: OrcaWorker[] = [];
   @State private workerSessionTitles: Map<string, string> = new Map();
   @State selected: OrcaWorker[] = [];
   @State workerPaneOpen: boolean = false;
@@ -15807,15 +15737,7 @@ export struct OrcaTaskDetail {
   /** 并排时协同面板临时占满主控 + 协同两栏；不持久化，切换任务、收起面板或角色变化时复位。 */
   @State workerExpanded: boolean = false;
   @State private workerTabsWidth: number = 0;
-  @State private workerWheelPosition: number = WORKER_TAB_REST;
-  private workerWheelStart: number = WORKER_TAB_REST;
-  private workerWheelGeneration: number = 0;
-  private workerWheelLayoutPosition: number = -2;
-  private workerWheelLayoutWidth: number = 0;
-  private workerWheelFontScale: number = 0;
   @State private workerOverflowOpen: boolean = false;
-  private workerWheelSlots: WorkerWheelSlot[] = [];
-  private workerWheelNaturalWidths: number[] = [];
   @State leadPaneFraction: number = 0.5;
   @State private dividerPreviewWidth: number = -1;
   private dividerStartWidth: number = 0;
@@ -16242,7 +16164,7 @@ export struct OrcaTaskDetail {
   }
 
   private workerTabName(worker: OrcaWorker): string {
-    return this.workerSessionTitles.get(worker.id) || worker.displayName || worker.name;
+    return worker.displayName.trim() || worker.name.trim() || this.label('v138_worker');
   }
 
   private syncWorkerSessionTitles(): void {
@@ -16253,118 +16175,56 @@ export struct OrcaTaskDetail {
     }
     if (next.size === this.workerSessionTitles.size &&
       this.workers.every((worker: OrcaWorker): boolean => next.get(worker.id) === this.workerSessionTitles.get(worker.id))) return;
-    this.workerWheelLayoutPosition = -2;
-    this.workerWheelNaturalWidths = [];
     this.workerSessionTitles = next;
   }
 
-  private resetWorkerWheel(): void {
-    this.workerWheelGeneration += 1;
-    this.workerWheelStart = WORKER_TAB_REST;
-    this.workerWheelPosition = WORKER_TAB_REST;
-    this.workerWheelLayoutPosition = -2;
-    this.workerWheelNaturalWidths = [];
+  private closeWorkerOverflow(): void {
     this.workerOverflowOpen = false;
   }
 
-  private workerWheelCenter(): number {
-    // 静止态直接使用现有选择，不等 Scroller 布局或滚动回调纠偏。
-    return this.workerWheelPosition === WORKER_TAB_REST ? this.selectedWorkerTabIndex() : this.workerWheelPosition;
-  }
-
-  private workerWheelClamp(position: number): number {
-    return Math.min(this.workers.length - 1, Math.max(0, position));
-  }
-
   private workerOverflowWidth(): number {
-    return Math.max(44, Math.ceil((String(this.workers.length).length + 1) * 10 * getSystemFontSizeScale() + 12));
+    return Math.max(UI_TOUCH_TARGET_MIN,
+      Math.ceil((String(this.workers.length).length + 1) * 10 * getSystemFontSizeScale() + 12));
   }
 
-  private workerWheelSlot(index: number): WorkerWheelSlot {
-    const center = this.workerWheelCenter();
-    const viewport = this.workerTabsWidth;
+  /** Reserve the selected tab first, then fill available space in roster order. */
+  private workerTabWidths(): number[] {
     const count = this.workers.length;
-    if (count === 0) return new WorkerWheelSlot();
-    const fontScale = getSystemFontSizeScale();
-    if (this.workerWheelFontScale !== fontScale) {
-      this.workerWheelFontScale = fontScale;
-      this.workerWheelNaturalWidths = [];
-      this.workerWheelLayoutPosition = -2;
-    }
-    if (this.workerWheelLayoutPosition !== center || this.workerWheelLayoutWidth !== viewport) {
-      if (this.workerWheelNaturalWidths.length !== count) {
-        const context = this.getUIContext();
-        const measure = context.getMeasureUtils();
-        this.workerWheelNaturalWidths = this.workers.map((worker: OrcaWorker): number => Math.ceil(
-          context.px2vp(Number(measure.measureTextSize({
-            textContent: this.workerTabName(worker), fontSize: UI_FONT_SECONDARY, fontWeight: FontWeight.Medium,
-          }).width))) + 40);
-      }
-      const slots = this.workerWheelNaturalWidths.map((natural: number): WorkerWheelSlot => {
-        const slot = new WorkerWheelSlot();
-        slot.chipWidth = Math.max(WORKER_TAB_MIN_WIDTH, natural);
-        slot.focus = 1;
-        return slot;
+    const viewport = Math.floor(this.workerTabsWidth);
+    if (count === 0 || viewport <= 0) return [];
+    const context = this.getUIContext();
+    const measure = context.getMeasureUtils();
+    const preferred = this.workers.map((worker: OrcaWorker): number => {
+      const textExtent = measure.measureTextSize({
+        textContent: this.workerTabName(worker), fontSize: UI_FONT_SECONDARY, fontWeight: FontWeight.Medium,
       });
-      const selected = Math.round(center);
-      const farthest = slots.map((_slot: WorkerWheelSlot, i: number): number => i)
-        .filter((i: number): boolean => i !== selected)
-        .sort((a: number, b: number): number => Math.abs(b - center) - Math.abs(a - center) || b - a);
-      let total = slots.reduce((width: number, slot: WorkerWheelSlot): number => width + slot.chipWidth, 0)
-        + WORKER_TAB_GAP * (count - 1);
-      for (const i of farthest) {
-        if (total <= viewport) break;
-        const slot = slots[i];
-        const flexible = slot.chipWidth - WORKER_TAB_MIN_WIDTH;
-        const reduction = Math.min(flexible, total - viewport);
-        slot.chipWidth -= reduction;
-        total -= reduction;
-        slot.focus = flexible > 0 ? 1 - reduction / flexible : 0;
-      }
-      if (total > viewport && farthest.length > 0) {
-        // Reserve the overflow control once, then remove only as many distant icons as needed.
-        total += this.workerOverflowWidth() + WORKER_TAB_GAP;
-        for (const i of farthest) {
-          total -= slots[i].chipWidth + WORKER_TAB_GAP;
-          slots[i].chipWidth = 0;
-          if (total <= viewport) break;
-        }
-        // A removed icon can free more space than necessary. Give the leftover to the closest visible tabs.
-        for (let j = farthest.length - 1; j >= 0 && total < viewport; j--) {
-          const i = farthest[j];
-          if (slots[i].chipWidth <= 0) continue;
-          const flexible = this.workerWheelNaturalWidths[i] - WORKER_TAB_MIN_WIDTH;
-          const growth = Math.max(0, Math.min(viewport - total, this.workerWheelNaturalWidths[i] - slots[i].chipWidth));
-          slots[i].chipWidth += growth;
-          total += growth;
-          slots[i].focus = flexible > 0 ? (slots[i].chipWidth - WORKER_TAB_MIN_WIDTH) / flexible : 0;
-        }
-      }
-      // If even the selected name by itself is wider than the viewport, use the available width.
-      if (total > viewport) {
-        slots[selected].chipWidth = Math.max(1, slots[selected].chipWidth - (total - viewport));
-      }
-      let edge = 0;
-      for (const slot of slots) {
-        if (slot.chipWidth <= 0) continue;
-        slot.centerX = edge + slot.chipWidth / 2;
-        edge += slot.chipWidth + WORKER_TAB_GAP;
-      }
-      const maxOffset = Math.max(0, edge - WORKER_TAB_GAP - viewport);
-      const offset = count <= 2 ? 0 : Math.max(0, Math.min(maxOffset, slots[selected].centerX - viewport / 2));
-      slots.forEach((slot: WorkerWheelSlot): void => { slot.centerX -= offset; });
-      this.workerWheelLayoutPosition = center;
-      this.workerWheelLayoutWidth = viewport;
-      this.workerWheelSlots = slots;
+      const labelWidth = Math.ceil(context.px2vp(Number(textExtent.width)));
+      return Math.min(WORKER_TAB_MAX_WIDTH, Math.max(UI_TOUCH_TARGET_MIN, 36 + labelWidth));
+    });
+    const total = preferred.reduce((sum: number, value: number): number => sum + value, 0)
+      + WORKER_TAB_GAP * (count - 1);
+    if (total <= viewport) return preferred;
+    const selected = this.selectedWorkerTabIndex();
+    const widths = preferred.map((_value: number): number => 0);
+    // A narrow column can shorten the selected label but never moves it into the menu.
+    const budget = Math.max(1, viewport - (count > 1 ? this.workerOverflowWidth() + WORKER_TAB_GAP : 0));
+    widths[selected] = Math.min(preferred[selected], budget);
+    let remaining = budget - widths[selected];
+    for (let i = 0; i < count; i++) {
+      if (i === selected || preferred[i] + WORKER_TAB_GAP > remaining) continue;
+      widths[i] = preferred[i];
+      remaining -= widths[i] + WORKER_TAB_GAP;
     }
-    return this.workerWheelSlots[index] ?? new WorkerWheelSlot();
+    return widths;
   }
 
   private hiddenWorkerTabIndexes(): number[] {
-    if (this.workerTabsWidth <= 0) return [];
-    this.workerWheelSlot(0);
-    return this.workerWheelSlots.map((_slot: WorkerWheelSlot, i: number): number => i)
-      .filter((i: number): boolean => this.workerWheelSlots[i].chipWidth === 0);
+    const widths = this.workerTabWidths();
+    const hidden: number[] = [];
+    for (let index = 0; index < widths.length; index++) {
+      if (widths[index] === 0) hidden.push(index);
+    }
+    return hidden;
   }
 
   @Builder
@@ -16372,34 +16232,14 @@ export struct OrcaTaskDetail {
     Menu() {
       ForEach(this.hiddenWorkerTabIndexes(), (index: number) => {
         MenuItem({ content: this.workerTabName(this.workers[index]), labelInfo: this.workerStatus(this.workers[index]) })
-          .onClick(() => this.settleWorkerWheel(index))
-      }, (index: number): string => this.workers[index].id)
+          .onClick(() => this.selectWorker(this.workers[index].id))
+      }, (index: number): string => this.workerTabKey(this.workers[index], index))
     }
   }
 
   private workerTabKey(worker: OrcaWorker, index: number): string {
     return JSON.stringify([worker.id, index, this.workerTabName(worker), worker.agentKind, worker.providerId,
-      worker.reachable, this.workerStatus(worker), this.pluginIconRevision]);
-  }
-
-  private settleWorkerWheel(index: number): void {
-    const worker = this.workers[index];
-    if (!worker) return;
-    this.workerWheelStart = WORKER_TAB_REST;
-    if (this.workers.length <= 2 || this.workerWheelCenter() === index) {
-      this.selectWorker(worker.id);
-      this.workerWheelPosition = WORKER_TAB_REST;
-      return;
-    }
-    const generation = ++this.workerWheelGeneration;
-    this.getUIContext().animateTo({
-      duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE,
-      onFinish: (): void => {
-        if (generation !== this.workerWheelGeneration) return;
-        if (this.paneActive && this.workerVisible()) this.selectWorker(worker.id);
-        this.workerWheelPosition = WORKER_TAB_REST;
-      },
-    }, (): void => { this.workerWheelPosition = index; });
+      worker.reachable, this.workerStatus(worker), this.workerSelected(worker), this.pluginIconRevision]);
   }
 
   private workerTabHeight(): number {
@@ -16407,103 +16247,79 @@ export struct OrcaTaskDetail {
   }
 
   @Builder
-  workerTabButton(worker: OrcaWorker, index: number, slot: WorkerWheelSlot, active: boolean) {
-    Stack() {
-      Row() {
-        this.workerMark(worker, active)
-        if (slot.focus > 0 && slot.chipWidth >= 40) {
-          Text(this.workerTabName(worker))
+  workerTabButton(index: number, chipWidth: number) {
+    Button() {
+      Row({ space: 6 }) {
+        this.workerMark(this.workers[index], this.workerSelected(this.workers[index]))
+        if (chipWidth >= 40) {
+          Text(this.workerTabName(this.workers[index]))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
-            .margin({ left: 6 * slot.focus, right: 4 * slot.focus })
             .fontSize(UI_FONT_SECONDARY)
             .fontWeight(FontWeight.Medium)
-            .fontColor(active ? $r('app.color.chat_cta_text') : $r('app.color.text_primary'))
+            .fontColor(this.workerSelected(this.workers[index])
+              ? $r('app.color.chat_cta_text') : $r('app.color.text_primary'))
         }
       }
-      .padding({ left: 4, right: 4 })
       .width('100%')
-      .constraintSize({ minHeight: 32, maxHeight: this.workerTabHeight() })
-      .backgroundColor(active ? $r('app.color.chat_cta') : $r('app.color.bg_chip'))
-      .border({ width: active ? 0 : 1, color: $r('app.color.border') })
-      .borderRadius(UI_RADIUS_PILL)
-      .clip(true)
-      .scale({ x: 1, y: 0.85 + 0.15 * slot.focus })
-      .opacity(active ? 1 : (0.5 + 0.5 * slot.focus) * (worker.reachable ? 1 : 0.5))
+      .padding({ left: 4, right: 4 })
     }
-    .width(slot.chipWidth)
+    .type(ButtonType.Normal)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .padding(0)
+    .width(chipWidth)
     .height(this.workerTabHeight())
-    .position({ x: slot.centerX - slot.chipWidth / 2, y: 0 })
-    .clickEffect(UI_CLICK_EFFECT)
-    .hitTestBehavior(slot.centerX + slot.chipWidth / 2 <= 0 || slot.centerX - slot.chipWidth / 2 >= this.workerTabsWidth
-      ? HitTestMode.None : HitTestMode.Default)
+    .flexShrink(0)
+    .backgroundColor(this.workerSelected(this.workers[index]) ? $r('app.color.chat_cta') : $r('app.color.bg_chip'))
+    .border({ width: this.workerSelected(this.workers[index]) ? 0 : 1, color: $r('app.color.border') })
+    .borderRadius(UI_RADIUS_PILL)
+    .clip(true)
     .accessibilityGroup(true)
-    .accessibilityText(this.workerTabName(worker) + ', ' + this.workerStatus(worker))
+    .accessibilityText(this.workerTabName(this.workers[index]) + ', ' + this.workerStatus(this.workers[index]))
     .accessibilityLevel('yes')
-    .accessibilitySelected(this.workerSelected(worker))
-    .onClick(() => this.settleWorkerWheel(index))
+    .accessibilitySelected(this.workerSelected(this.workers[index]))
+    .onClick(() => this.selectWorker(this.workers[index].id))
   }
 
   @Builder
   workerTabs() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      if (this.workerTabsWidth > 0) {
-        ForEach(this.workers, (worker: OrcaWorker, index: number) => {
-          if (this.workerWheelSlot(index).chipWidth > 0) {
-            this.workerTabButton(worker, index, this.workerWheelSlot(index), index === Math.round(this.workerWheelCenter()))
-          }
-        }, (worker: OrcaWorker, index: number) => this.workerTabKey(worker, index))
-        if (this.hiddenWorkerTabIndexes().length > 0) {
-          Stack({ alignContent: Alignment.Center }) {
-            UiIconButton({
-              glyph: $r('sys.symbol.ellipsis_circle'),
-              label: this.label('home_list_more') + ' · +' + this.hiddenWorkerTabIndexes().length,
-              faceText: '+' + this.hiddenWorkerTabIndexes().length,
-              floating: true,
-              onAction: () => { this.workerOverflowOpen = true; },
-            })
-            .bindMenu(this.workerOverflowOpen, this.workerOverflowMenu(),
-              uiMenuOptions(() => { this.workerOverflowOpen = false; }))
-          }
-            .width(this.workerOverflowWidth())
-            .height(this.workerTabHeight())
-            .position({ x: this.workerTabsWidth - this.workerOverflowWidth(), y: 0 })
+    Row({ space: WORKER_TAB_GAP }) {
+      ForEach(this.workerTabWidths(), (chipWidth: number, index: number) => {
+        if (chipWidth > 0) {
+          this.workerTabButton(index, chipWidth)
         }
+      }, (chipWidth: number, index: number): string => this.workerTabKey(this.workers[index], index) + ':' + chipWidth)
+      if (this.hiddenWorkerTabIndexes().length > 0) {
+        Stack({ alignContent: Alignment.Center }) {
+          UiIconButton({
+            glyph: $r('sys.symbol.ellipsis_circle'),
+            label: this.label('home_list_more') + ' · +' + this.hiddenWorkerTabIndexes().length,
+            faceText: '+' + this.hiddenWorkerTabIndexes().length,
+            floating: true,
+            onAction: () => { this.workerOverflowOpen = true; },
+          })
+          .bindMenu(this.workerOverflowOpen, this.workerOverflowMenu(),
+            uiMenuOptions(() => this.closeWorkerOverflow()))
+        }
+        .width(this.workerOverflowWidth())
+        .height(this.workerTabHeight())
+        .flexShrink(0)
       }
     }
     .layoutWeight(1)
+    .constraintSize({ minWidth: 0 })
     .height(this.workerTabHeight())
     .clip(true)
     .onAreaChange((_old: Area, area: Area) => {
       const width = Number(area.width);
-      if (width > 0 && Math.abs(width - this.workerTabsWidth) >= 1) this.workerTabsWidth = width;
+      if (Math.abs(width - this.workerTabsWidth) >= 1) this.workerTabsWidth = width;
     })
-    .onDisAppear(() => this.resetWorkerWheel())
-    .gesture(
-      PanGesture({ direction: PanDirection.Horizontal })
-        .onActionStart(() => {
-          if (this.workers.length <= 2) return;
-          this.workerWheelGeneration += 1;
-          this.workerWheelStart = this.workerWheelCenter();
-        })
-        .onActionUpdate((event: GestureEvent) => {
-          if (this.workerWheelStart === WORKER_TAB_REST) return;
-          this.workerWheelPosition = this.workerWheelClamp(this.workerWheelStart - event.offsetX / WORKER_TAB_GESTURE_STEP);
-        })
-        .onActionEnd((event: GestureEvent) => {
-          if (this.workerWheelStart === WORKER_TAB_REST) return;
-          const momentum = Math.max(-1.25, Math.min(1.25, event.velocityX * 0.08 / WORKER_TAB_GESTURE_STEP));
-          this.settleWorkerWheel(Math.round(this.workerWheelClamp(this.workerWheelCenter() - momentum)));
-        })
-        .onActionCancel(() => {
-          if (this.workerWheelStart !== WORKER_TAB_REST) this.resetWorkerWheel();
-        }),
-    )
+    .onDisAppear(() => this.closeWorkerOverflow())
   }
 
   /**
-   * 协同面板顶部：左侧导航按钮 + Worker 滚轮标签。选中 Worker 时这一行放进该 Worker 会话的标题栏，
+   * 协同面板顶部：左侧导航按钮 + Worker 静态标签。选中 Worker 时这一行放进该 Worker 会话的标题栏，
    * 沿用标题栏的沉浸渐变模糊，消息从下面滚过；没有 Worker 会话时使用空面板的同款标题栏。
    * 展开按钮只在并排时显示：单栏时协同面板本来就占满详情区，按钮按下也不会有变化。
    * 单栏没有并排的主控，保留左侧返回图标回到主控（系统返回手势同样有效）。

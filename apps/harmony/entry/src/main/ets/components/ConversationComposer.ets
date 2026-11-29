@@ -16,7 +16,6 @@ import {
 import {
   UI_CLICK_EFFECT,
   UI_CURVE_MOVE,
-  UI_MOTION_BASE,
   UI_MOTION_FAST,
   UI_RADIUS_CONTROL,
   UI_RADIUS_PILL,
@@ -518,18 +517,6 @@ export struct ConversationComposer {
   onInputTouch: () => void = () => {};
 
   @Builder
-  composerMaterialBackground() {
-    Row()
-      .width('100%').height('100%')
-      .hitTestBehavior(HitTestMode.None)
-      .accessibilityLevel('no')
-      // 沉浸材质（systemMaterial）只在系统标题栏/底部 TabBar/系统弹层内生效，普通 Row 上会被拒绝而完全透明；
-      // 悬浮输入框改用普通组件模糊，任意位置可用。
-      .backgroundBlurStyle(this.floatingGlass ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE,
-        { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-  }
-
-  @Builder
   composerInputSurface() {
     Column({ space: 6 }) {
       if (this.showStreamingStatus && this.streaming && this.expanded()) {
@@ -703,6 +690,8 @@ export struct ConversationComposer {
             .padding({ left: 4, right: 4, top: 4, bottom: 4 })
             .backgroundColor(Color.Transparent)
             .enabled(this.composerEnabled)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
+            .stateEffect(false)
             .accessibilityText(this.input.length > 0 ? this.input : this.placeholder)
             .onClick(() => this.onExpand())
 
@@ -729,8 +718,9 @@ export struct ConversationComposer {
       .constraintSize({ minHeight: 36 })
       .backgroundColor(this.floatingGlass
         ? $r('app.color.composer_glass_surface') : $r('app.color.composer_surface'))
-      // The background follows the content's measured size and cannot enlarge the Stack.
-      .background(this.composerMaterialBackground)
+      // Keep the backdrop on the same node while the editor body swaps on focus.
+      .backgroundBlurStyle(this.floatingGlass ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE,
+        { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
       .border({
         width: 1,
         color: this.floatingGlass
@@ -757,7 +747,6 @@ export struct ConversationComposer {
           this.collapsedSurfaceDragging = false;
           this.endEditorDrag(true);
         }))
-      .animation({ duration: UI_MOTION_BASE, curve: UI_CURVE_MOVE })
     }
     .width('100%')
   }
