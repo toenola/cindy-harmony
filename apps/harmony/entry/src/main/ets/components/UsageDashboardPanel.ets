@@ -1,5 +1,6 @@
+import { BlurStrategy, HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { builtinEngineMark } from './BuiltinEngineMark';
-import { CapsuleSegmentButtonV2, SegmentButtonV2ItemOptions, SegmentButtonV2Items } from '@kit.ArkUI';
+import { CapsuleSegmentButtonV2, SegmentButtonV2ItemOptions, SegmentButtonV2Items, LengthMetrics } from '@kit.ArkUI';
 import { UiCard, UiListRow } from './common/UiList';
 import { UiInlineError, UiEmptyState } from './common/UiStatus';
 import { UiIconButton } from './common/UiActions';
@@ -26,6 +27,9 @@ class PluginQuotaRow {
 export struct UsageDashboardPanel {
   @Prop @Watch('contextChanged') active: boolean = false;
   @Prop @Watch('contextChanged') pinnedDeviceId: string = '';
+  @Prop splitPane: boolean = false;
+  @Prop backLabel: string = '';
+  onBack: () => void = (): void => {};
   scroller: Scroller = new Scroller();
   @State private rangeIndex: number = 0;
   @State private pickedDay: number = -1;
@@ -302,38 +306,79 @@ export struct UsageDashboardPanel {
     }
   }
 
-  build() {
-    Refresh({ refreshing: this.pullRefreshing }) {
-    Scroll(this.scroller) {
-      Column({ space: 18 }) {
-        Row({ space: 12 }) {
-          Text(this.deviceName).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_secondary')).maxLines(2).layoutWeight(1)
-          UiIconButton({ label: this.text(this.loading ? 'usage_loading' : 'usage_refresh'),
-            glyph: $r('sys.symbol.arrow_clockwise'), actionEnabled: !this.loading, onAction: () => void this.refresh(true) })
-        }.width('100%')
-        if (this.issue) {
-          UiInlineError({ message: this.notice() })
-        }
-        if (this.snapshot !== null) {
-          if (this.accounts().length > 0 || this.pluginQuotaRows.length > 0) this.quotaCard()
-          this.tokenCard()
-          if (this.data().updatedAtMs || this.data().generatedAtMs) {
-            Text(this.text('usage_updated') + ' ' + new Date(this.data().updatedAtMs || this.data().generatedAtMs).toLocaleString())
-              .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary')).width('100%')
-          }
-        } else if (this.loading) {
-          LoadingProgress().width(32).height(32).margin({ top: 48 })
-        }
-      }
-      .width('100%').constraintSize({ maxWidth: 860 })
-      .padding({ left: 20, right: 20, top: 12, bottom: 112 })
-    }
-    .width('100%').height('100%').scrollBar(BarState.Auto)
-    .backgroundColor($r('app.color.bg_page'))
-    }
-    .onRefreshing((): void => { void this.pullRefresh(); }).width('100%').height('100%')
+  @Builder
+  dashboardTitleBar() {
+    Row({ space: 4 }) {
+      Text($r('app.string.usage_title')).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+        .fontColor($r('sys.color.font_primary')).maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+      UiIconButton({ label: this.text(this.loading ? 'usage_loading' : 'usage_refresh'),
+        glyph: $r('sys.symbol.arrow_clockwise'), floating: true,
+        actionEnabled: !this.loading, onAction: () => void this.refresh(true) })
+      UiIconButton({ label: this.backLabel, glyph: $r('sys.symbol.chevron_left'),
+        floating: true, onAction: () => this.onBack() })
+    }.width('100%').height('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+  }
 
+  build() {
+    HdsNavigation() {
+      Refresh({ refreshing: this.pullRefreshing }) {
+        Scroll(this.scroller) {
+          Column({ space: 18 }) {
+            Text(this.deviceName).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_secondary')).maxLines(2).width('100%')
+            if (this.issue) {
+              UiInlineError({ message: this.notice() })
+            }
+            if (this.snapshot !== null) {
+              if (this.accounts().length > 0 || this.pluginQuotaRows.length > 0) this.quotaCard()
+              this.tokenCard()
+              if (this.data().updatedAtMs || this.data().generatedAtMs) {
+                Text(this.text('usage_updated') + ' ' + new Date(this.data().updatedAtMs || this.data().generatedAtMs).toLocaleString())
+                  .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary')).width('100%')
+              }
+            } else if (this.loading) {
+              LoadingProgress().width(32).height(32).margin({ top: 48 })
+            }
+          }
+          .width('100%').constraintSize({ maxWidth: 860 })
+          .padding({ left: 20, right: 20, top: 12, bottom: 112 })
+        }
+        .width('100%').height('100%').clip(false).scrollBar(BarState.Auto)
+        .backgroundColor($r('app.color.bg_page'))
+      }
+      .onRefreshing((): void => { void this.pullRefresh(); }).width('100%').height('100%').clip(false)
+    }
+    .titleBar({
+      enableComponentSafeArea: true,
+      style: {
+        scrollEffectOpts: {
+          enableScrollEffect: !this.splitPane,
+          scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
+          blurEffectiveStartOffset: LengthMetrics.vp(0),
+          blurEffectiveEndOffset: LengthMetrics.vp(20),
+        },
+        originalStyle: { contentStyle: { titleStyle: { mainTitleColor: $r('sys.color.font_primary') } } },
+        scrollEffectStyle: { contentStyle: { titleStyle: { mainTitleColor: $r('sys.color.font_primary') } } },
+        blurStrategy: BlurStrategy.ADAPTIVE,
+        thermoCtrl: true,
+        systemMaterialEffect: {
+          materialType: hdsMaterial.MaterialType.IMMERSIVE,
+          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
+        },
+      },
+      content: {
+        title: { mainTitle: '' },
+        stackBuilder: (): void => this.dashboardTitleBar(),
+      },
+    })
+    .hideBackButton(true)
+    .hideToolBar(true)
+    .mode(NavigationMode.Stack)
+    .titleMode(HdsNavigationTitleMode.MINI)
+    .bindToScrollable([this.scroller])
+    .width('100%').height('100%').clip(false)
+    .backgroundColor(this.splitPane ? Color.Transparent : $r('app.color.bg_page'))
   }
 
   private quotaColumnCount(): number {

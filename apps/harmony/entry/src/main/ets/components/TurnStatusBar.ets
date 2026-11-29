@@ -13,6 +13,7 @@ import {
 export struct TurnStatusBar {
   @Prop @Watch('syncActivity') running: boolean = false;
   @Prop @Watch('syncActivity') startedAtMs: number = 0;
+  @Prop outputLabel: string = '';
   @Prop rateLabel: string = '';
   @Prop backdropNeeded: boolean = false;
   @Prop sideTaskRunning: boolean = false;
@@ -151,8 +152,13 @@ export struct TurnStatusBar {
             .fontSize(UI_FONT_CAPTION).fontFamily('monospace')
             .fontColor($r('app.color.text_secondary'))
             .maxLines(1)
+          if (!this.sideTaskRunning && this.retryPhase.length === 0 && this.outputLabel.length > 0) {
+            Text('·').fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).accessibilityLevel('no')
+            Text(this.outputLabel).fontSize(UI_FONT_CAPTION).fontFamily('monospace')
+              .fontColor($r('app.color.text_secondary')).maxLines(1)
+          }
           if (!this.sideTaskRunning && this.retryPhase.length === 0
-            && this.rateLabel.length > 0) {
+            && this.outputLabel.length > 0 && this.rateLabel.length > 0) {
             Text('·')
               .fontSize(UI_FONT_CAPTION)
               .fontColor($r('app.color.text_secondary'))

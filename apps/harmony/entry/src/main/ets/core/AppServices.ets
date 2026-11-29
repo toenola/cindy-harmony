@@ -1,3 +1,4 @@
+import { ComposerAttachmentDraftStore } from './attachments/ComposerAttachmentDraftStore';
 import { NEW_SESSION_WORKTREE_CHANNELS, NewSessionWorktreeInvoke } from './tasks/NewSessionWorktree';
 import { isWorkdirRead, safeWorkdirRelative, WorkdirRequest, WorkdirWatchListener } from './files/WorkdirFiles';
 import { PluginEngineStore } from './plugin-engines/PluginEngineStore';
@@ -117,6 +118,7 @@ export class AppServices {
   private unarchiveRuns: Map<string, Promise<void>> = new Map();
   readonly messages: MessageStore = new MessageStore();
   readonly inputQueue: InputQueueStore = new InputQueueStore();
+  readonly composerAttachmentDrafts: ComposerAttachmentDraftStore = new ComposerAttachmentDraftStore();
   readonly composerDrafts: ComposerDraftStore = new ComposerDraftStore();
   private readonly richAnswerStorage: SecureStoreRichStateStorage = new SecureStoreRichStateStorage();
   /** 富组件回答的本机视图值；键已包含账号，退出登录无需清理。 */
@@ -315,6 +317,7 @@ export class AppServices {
       ));
     });
     this.auth.setLogoutCleanup(async (): Promise<void> => {
+      await this.composerAttachmentDrafts.clearAll();
       this.accountClientsRestored = true;
       this.teammateDisplayEpoch = -1;
       const teammateDisplayCleared = this.teammateDisplayCache.clear();
@@ -606,6 +609,7 @@ export class AppServices {
     await Promise.all([
       this.auth.init(context),
       this.composerDrafts.init(context),
+      this.composerAttachmentDrafts.init(context),
       this.richAnswerStorage.init(context),
       this.taskListPreferences.init(context),
       this.newSessionPreferences.init(context),

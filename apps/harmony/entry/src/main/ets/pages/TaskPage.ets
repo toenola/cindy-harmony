@@ -1,3 +1,5 @@
+import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
+import { ComposerAttachmentDraft } from '../core/attachments/ComposerAttachmentDraftStore';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { UiInlineError } from '../components/common/UiStatus';
 import { UI_FONT_ACTION_SMALL, UI_FONT_BODY, UI_MOTION_BASE, getSystemFontSizeScale } from '../components/UiKit';
@@ -13,7 +15,7 @@ import { SPLIT_HANDLE_HIT_WIDTH, UiSplitHandle } from '../components/common/Spli
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { WorkdirEntry, WorkdirRequest, workdirEntries, workdirName, workdirParent, workdirRelative } from '../core/files/WorkdirFiles';
-import { WorkdirBrowser, workdirBrowserSheetOptions } from './files/WorkdirBrowser';
+import { WorkdirBrowser } from './files/WorkdirBrowser';
 import { IncomingComposerIdleGate } from '../core/incoming-share/IncomingComposerIdleGate';
 import { HomeModulePanel, HomeModuleRequest } from '../components/HomeModulePanel';
 import { readFileBytes } from '../core/attachments/ImagePreprocess';
@@ -46,7 +48,7 @@ import { providerCatalogUnavailable } from '../core/ComposerCatalog';
 import { KeyboardAvoidMode, LengthMetrics, router, window, display, uiMaterial } from '@kit.ArkUI';
 import { LevelMode } from '@kit.ArkUI';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
-import { uiMenuOptions, uiOverlayTrace, uiOverlayBuildId, uiSheetOptions, uiConfirm, uiConfirmCopy, uiToast, UiSheetExtras, UiSheetActionRow } from '../components/common/UiOverlay';
+import { uiMenuOptions, uiOverlayTrace, uiOverlayBuildId, uiConfirm, uiConfirmCopy, uiToast, UiSheetActionRow } from '../components/common/UiOverlay';
 import {
   BlurStrategy,
   HdsNavigation,
@@ -222,7 +224,7 @@ import {
   RenderItem, RenderMessageItem, RenderAskHistoryPair, RenderThinkingItem,
   RenderToolGroupItem, RenderToolItem, RenderToolMediaItem, RenderTodoCardItem, RenderTodoItem,
   RenderWorkGroupItem, RenderTextSegment, RenderAgentTaskItem, RenderSubagentGroupItem, RenderRichPart,
-  buildRenderItems, withoutActiveErrorRow, summarizeText, collapsedUserMessageLineLimit,
+  buildRenderItems, withoutActiveErrorRow, summarizeText, collapsedUserMessageLineLimit, shouldAutoCollapseUserMessage,
   orcaCollabCanExpand, orcaCollabExpansionKey,
   latestTaskPlanWindowResolved,
   todoCardContentSignature, todoCardIndexAtRankFromTail, todoCardRankFromTail,
@@ -291,7 +293,7 @@ import {
 import { TurnStatusBar } from '../components/TurnStatusBar';
 import { ImageViewer } from '../components/ImageViewer';
 import {
-  generationRateLabel,
+  generationOutputLabel, generationRateLabel,
   generationStatusLabel,
   SessionGenerationStatus,
 } from '../core/messages/GenerationStatus';
@@ -800,6 +802,11 @@ export struct TaskPageContent {
   private unsubs: Array<() => void> = [];
   private listScroller: Scroller = new Scroller();
   @State private turnStatusBackdropNeeded: boolean = false;
+  @State private jumpBackdropNeeded: boolean = false;
+  private floatingGeometryTimer: number = -1;
+  private floatingListArea: Area | undefined = undefined;
+  private floatingStatusArea: Area | undefined = undefined;
+  private floatingJumpArea: Area | undefined = undefined;
   private initialScrolled: boolean = false;
   /** 初始列表仍在布局/补齐历史时，禁止 onReachStart 抢走底部锚点。 */
   private initialScrollSettling: boolean = true;
@@ -917,6 +924,7 @@ export struct TaskPageContent {
   @State protectedAskBusyId: string = '';
   @State sessionRenameMode: boolean = false;
   @State sessionRenameDraft: string = '';
+  @State private projectedSessionTitle: string = '';
   @State sessionActionBusy: boolean = false;
   @State sessionTreeOpen: boolean = false;
   @State sessionTreeLoading: boolean = false;
@@ -1163,6 +1171,10 @@ export struct TaskPageContent {
         this.closeImagePreview();
         return true;
       }
+      if (this.activePaneSheet().length > 0) {
+        this.closePaneSheet();
+        return true;
+      }
       return this.dismissActiveComposerPicker();
     });
     this.pageLifecycleGeneration += 1;
@@ -1218,6 +1230,7 @@ export struct TaskPageContent {
       (): void => this.cancelConversationShare());
     this.imageQueue.onChanged = (images: ComposerImage[]): void => {
       this.composerImages = images;
+      this.persistComposerAttachments();
       if (this.editingQueueClientId.length > 0 && images.length > 0) this.showComposerAfterScroll();
     };
     this.imageQueue.onPickingChanged = (picking: boolean): void => {
@@ -1229,6 +1242,7 @@ export struct TaskPageContent {
     this.imageQueue.occupiedByOtherAttachments = (): number => this.fileQueue.files.length;
     this.fileQueue.onChanged = (files: ComposerFile[]): void => {
       this.composerFiles = files;
+      this.persistComposerAttachments();
     };
     this.fileQueue.onPickingChanged = (picking: boolean): void => {
       this.pickingFiles = picking;
@@ -1245,6 +1259,7 @@ export struct TaskPageContent {
       ? this.paneSessionId
       : readStr(params, 'sessionId');
     this.paneAccountEpoch = AppServices.instance.auth.sessionEpoch;
+    this.attachmentDraftOwner = this.currentAttachmentDraftOwner();
     this.registerSplitContent?.(this);
     this.composerInputId = taskComposerInputId(this.paneAccountEpoch, this.deviceId, this.sessionId);
     this.detailMounted = true;
@@ -1349,12 +1364,14 @@ export struct TaskPageContent {
 
     // 撤权检查：设备关闭远程控制时只读。
     this.unsubs.push(AppServices.instance.tasks.onChanged(() => {
+      this.syncSessionTitle();
       this.syncTeammate();
       this.syncMessagePresentationSources();
       this.deviceDisabled = this.checkDeviceDisabled();
       this.syncMessageCount();
       this.syncComposerContextState();
     }));
+    this.syncSessionTitle();
     this.deviceDisabled = this.checkDeviceDisabled();
     this.syncMessageCount();
     this.syncComposerContextState();
@@ -4330,11 +4347,42 @@ export struct TaskPageContent {
   }
 
   private updateTurnStatusBackdrop(): void {
-    // 不用 followingLatest：用户松手后的惯性、程序滚动与流式重排都能改变实际贴底状态。
-    const hasContent = this.items.length > 0 || this.queueBubbles.length > 0;
-    const needed = hasContent && !this.listScroller.isAtEnd();
-    if (needed === this.turnStatusBackdropNeeded) return;
-    uiAnimateFastState(this.getUIContext(), () => { this.turnStatusBackdropNeeded = needed; });
+    if (!this.paneActive || this.floatingGeometryTimer >= 0) return;
+    const lifecycle = this.pageLifecycleGeneration;
+    this.floatingGeometryTimer = setTimeout((): void => {
+      this.floatingGeometryTimer = -1;
+      if (!this.isCurrentPageLifecycle(lifecycle)) return;
+      const status = this.messageOverlapsFloatingArea(this.floatingStatusArea);
+      const jump = this.messageOverlapsFloatingArea(this.floatingJumpArea);
+      if (status === this.turnStatusBackdropNeeded && jump === this.jumpBackdropNeeded) return;
+      uiAnimateFastState(this.getUIContext(), () => {
+        if (status !== this.turnStatusBackdropNeeded) this.turnStatusBackdropNeeded = status;
+        if (jump !== this.jumpBackdropNeeded) this.jumpBackdropNeeded = jump;
+      });
+    }, 16);
+  }
+
+  private messageOverlapsFloatingArea(area: Area | undefined): boolean {
+    const list = this.floatingListArea;
+    if (area === undefined || list === undefined) return false;
+    const top = Number(area.globalPosition.y) - Number(list.globalPosition.y);
+    const bottom = Math.min(top + Number(area.height), Number(list.height));
+    if (bottom <= top || bottom <= 0) return false;
+    const first = Math.max(this.hasOlderMessages ? 1 : 0, this.visibleStartIndex);
+    const last = Math.min(this.visibleEndIndex, this.bottomSentinelListIndex() - 1);
+    // Query only visible, laid-out items, never the empty bottom sentinel or off-screen history.
+    for (let index = last; index >= first; index--) {
+      try {
+        const rect = this.listScroller.getItemRect(index);
+        if (rect.height <= 0) continue;
+        const itemBottom = rect.y + rect.height;
+        if (itemBottom <= top) return false;
+        if (rect.y < bottom && itemBottom > 0) return true;
+      } catch (_) {
+        // Lazy children can be between layouts; the next geometry or scroll event will resample.
+      }
+    }
+    return false;
   }
 
   /** 贴底态的流式补滚；不在用户回看历史或 prepend 期间抢阅读位置。 */
@@ -4912,13 +4960,6 @@ export struct TaskPageContent {
     .width('100%')
     .padding({ left: 16, right: 16, top: 8, bottom: 16 })
     .alignItems(HorizontalAlign.Start)
-  }
-
-  /** 分享为图片：底部表单；用户下滑 / 点关闭只触发取消，状态回到 IDLE 后表单随 isShow 收起。 */
-  private shareSheetOptions(): SheetOptions {
-    const extras = new UiSheetExtras();
-    extras.onWillDismiss = (_action: DismissSheetAction): void => { this.cancelConversationShare(); };
-    return uiSheetOptions(this.v12String('v12_share_as_image'), (): void => {}, SheetSize.FIT_CONTENT, extras);
   }
 
   private cancelConversationShare(): void {
@@ -5576,13 +5617,6 @@ export struct TaskPageContent {
     }
   }
 
-  private subagentSheetOptions(): SheetOptions {
-    const extras = new UiSheetExtras();
-    extras.detents = [SheetSize.MEDIUM, SheetSize.LARGE];
-    return uiSheetOptions($r('app.string.v12_subagent_detail'), (): void => this.closeSubagentDetail(),
-      SheetSize.FIT_CONTENT, extras);
-  }
-
   private closeSubagentDetail(): void {
     const current = this.currentSubagentDetail();
     if (current !== null) this.loadDeferredWorkChildren([current], false);
@@ -6228,6 +6262,49 @@ export struct TaskPageContent {
     }, 0);
   }
 
+  private attachmentDraftHydrated: boolean = false;
+  private attachmentDraftOwner: string = '';
+
+  private currentAttachmentDraftOwner(): string {
+    const app = AppServices.instance;
+    return app.usageCardOwner ? JSON.stringify([app.usageCardOwner,
+      RelayRoute.instance.cacheScope(app.auth.cacheAccountId)]) : '';
+  }
+
+  private persistComposerAttachments(): void {
+    const app = AppServices.instance;
+    if (!this.attachmentDraftHydrated || this.paneAccountEpoch !== app.auth.sessionEpoch
+      || this.attachmentDraftOwner !== this.currentAttachmentDraftOwner()
+      || this.editingQueueClientId.length > 0 || this.editingMessageClientId.length > 0
+      || this.incomingImportBusy || this.incomingHandoff || this.incomingDelivery !== null) return;
+    const draft = new ComposerAttachmentDraft();
+    draft.images = this.imageQueue.readyImages();
+    draft.files = this.fileQueue.readyFiles();
+    draft.interrupted = this.imageQueue.images.length + this.fileQueue.files.length - draft.images.length - draft.files.length;
+    void app.composerAttachmentDrafts.save(this.attachmentDraftOwner, this.deviceId, this.sessionId, draft).catch((): void => {
+      if (this.detailMounted && this.paneActive && this.paneAccountEpoch === app.auth.sessionEpoch) {
+        this.error = this.v12String('composer_attachment_draft_write_failed');
+      }
+    });
+  }
+
+  private async restoreComposerAttachments(lifecycle: number, generation: number): Promise<void> {
+    if (this.attachmentDraftHydrated) return;
+    const app = AppServices.instance;
+    const owner = this.attachmentDraftOwner;
+    const draft = await app.composerAttachmentDrafts.read(owner, this.deviceId, this.sessionId);
+    if (!this.isCurrentPageLifecycle(lifecycle) || generation !== this.composerDraftGeneration
+      || owner !== this.currentAttachmentDraftOwner() || this.paneAccountEpoch !== app.auth.sessionEpoch) return;
+    // Creation recovery already owns its tray. Never clear or replace it with the ordinary draft.
+    this.imageQueue.restoreReady(draft.images);
+    this.fileQueue.restoreReady(draft.files);
+    this.attachmentDraftHydrated = true;
+    if (draft.interrupted > 0) {
+      this.error = this.v12String('composer_attachment_draft_interrupted');
+      this.persistComposerAttachments();
+    }
+  }
+
   private restoreComposerDraft(): void {
     this.incomingDraftRestored = false; this.incomingDelivery = null; this.incomingBlocked = false;
     this.incomingHandoff = false; this.incomingImportBusy = false;
@@ -6249,7 +6326,10 @@ export struct TaskPageContent {
       this.setComposerDocument(document, false);
     }).then((): Promise<void> => {
       if (!this.isCurrentPageLifecycle(lifecycle)) return Promise.resolve();
-      this.incomingDraftRestored = true; this.tryRestoreSplitFocus(); return this.consumeIncomingShare();
+      return this.restoreComposerAttachments(lifecycle, generation).then((): Promise<void> => {
+        if (!this.isCurrentPageLifecycle(lifecycle) || generation !== this.composerDraftGeneration) return Promise.resolve();
+        this.incomingDraftRestored = true; this.tryRestoreSplitFocus(); return this.consumeIncomingShare();
+      });
     }).catch((): void => {
       if (this.isCurrentPageLifecycle(lifecycle)) { this.incomingBlocked = true; this.error = this.v12String('incoming_share_failed'); }
     });
@@ -6517,6 +6597,7 @@ export struct TaskPageContent {
               && (this.initialLoadResolved || this.items.length > 0 || this.sending),
             startedAtMs: this.turnStartedAtMs,
             backdropNeeded: this.turnStatusBackdropNeeded && (this.items.length > 0 || this.queueBubbles.length > 0),
+            outputLabel: generationOutputLabel(this.generationStatusSnapshot()),
             rateLabel: generationRateLabel(this.generationStatusSnapshot()),
             sideTaskRunning: this.turnSideTaskRunning,
             retryPhase: this.turnRetryPhase,
@@ -6524,6 +6605,10 @@ export struct TaskPageContent {
           })
           .constraintSize({ maxWidth: CHAT_STREAM_MAX_WIDTH })
           .alignSelf(ItemAlign.Center)
+          .onAreaChange((_old: Area, area: Area): void => {
+            this.floatingStatusArea = area;
+            this.updateTurnStatusBackdrop();
+          })
         }
         // 只有 Mobile 本端可终结的 pending 接管 Composer；桌面专属/未知卡仅作提示。
         if (this.composerPaletteMode.length > 0) {
@@ -6718,18 +6803,6 @@ export struct TaskPageContent {
         .height('100%')
         .backgroundColor(this.isEmbedded() ? Color.Transparent : $r('app.color.bg_page'))
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
-        .bindSheet($$this.contextSheetOpen, this.contextSheet(), {
-          detents: this.contextSheetPage === 'model'
-            ? [420]
-            : this.contextSheetPage === 'agent'
-              ? [SheetSize.MEDIUM] : [SheetSize.MEDIUM, SheetSize.LARGE],
-          dragBar: this.contextSheetPage !== 'model',
-          showClose: false,
-          preferType: this.contextSheetPage === 'model' ? SheetType.CENTER : SheetType.BOTTOM,
-          backgroundColor: $r('app.color.bg_card'),
-          maskColor: $r('app.color.overlay'),
-          onDisappear: (): void => this.restoreComposerFocusAfterSheetDisappear(),
-        })
     .width('100%')
     .height('100%')
     .backgroundColor(this.isEmbedded() ? Color.Transparent : $r('app.color.bg_page'))
@@ -6737,8 +6810,12 @@ export struct TaskPageContent {
 
   build() {
     Stack() {
-      this.taskPageBody()
-      this.sessionSheetAnchors()
+      Stack() {
+        this.taskPageBody()
+      }
+      .width('100%').height('100%')
+      .accessibilityLevel(this.activePaneSheet().length > 0 ? 'no-hide-descendants' : 'auto')
+      this.sessionPaneSheets()
       if (this.sharedManagementOpen) {
         HomeModulePanel({ request: this.sharedManagementRequest(),
           onClose: (): void => { this.sharedManagementOpen = false; },
@@ -7145,29 +7222,11 @@ export struct TaskPageContent {
     return modifier;
   }
 
-  private sessionSheetOptions(title: string, list: boolean): SheetOptions {
-    const extras = new UiSheetExtras();
-    if (list) extras.detents = [SheetSize.MEDIUM, SheetSize.LARGE];
-    return uiSheetOptions(title, (): void => {}, SheetSize.FIT_CONTENT, extras);
-  }
-
-  private sessionDetailSheetOptions(rename: boolean): SheetOptions {
-    const extras = new UiSheetExtras();
-    extras.preferType = SheetType.CENTER;
-    const options = uiSheetOptions(rename ? $r('app.string.v12_interaction_rename_label')
-      : $r('app.string.task_detail_info'), (): void => {
-      if (rename) return;
-      const folderScope = this.infoFolderScope;
-      this.infoFolderScope = undefined;
-      if (folderScope !== undefined && this.isCurrentPresentationScope(folderScope)) this.showProjectActions();
-    }, SheetSize.FIT_CONTENT, extras);
-    options.width = 480;
-    options.dragBar = false;
-    if (rename) {
-      options.showClose = false;
-      options.keyboardAvoidMode = SheetKeyboardAvoidMode.TRANSLATE_AND_SCROLL;
-    }
-    return options;
+  private finishSessionInfoDismiss(): void {
+    const folderScope = this.infoFolderScope;
+    this.infoFolderScope = undefined;
+    if (folderScope !== undefined && this.paneActive &&
+      this.isCurrentPresentationScope(folderScope)) this.showProjectActions();
   }
 
   private canSaveSessionRename(): boolean {
@@ -7292,29 +7351,100 @@ export struct TaskPageContent {
     .width('100%')
   }
 
-  /** 三个会话表单各绑一个零尺寸锚点：同一组件只能有一个 bindSheet。 */
+  private activePaneSheet(): string {
+    if (this.workdirBrowserOpen) return 'folder';
+    if (this.sessionRenameMode) return 'rename';
+    if (this.sessionActionInfoMode) return 'info';
+    if (this.sessionActionProjectMode) return 'project';
+    if (this.sessionActionOpen && this.isTeammateConversation()) return 'teammate';
+    if (this.subagentDetailKey.length > 0 && this.currentSubagentDetail() !== null) return 'subagent';
+    if (this.sessionTreeOpen) return 'tree';
+    if (shareFlowBusy(this.shareStage) || this.shareStage === SHARE_STAGE_FAILED) return 'share';
+    if (this.messageActionItemKey.length > 0) return 'message';
+    if (this.sourceBadgeSheetOpen) return 'source';
+    if (this.contextSheetOpen) return 'context';
+    return '';
+  }
+
+  private closePaneSheet(): void {
+    switch (this.activePaneSheet()) {
+      case 'folder': this.workdirBrowserOpen = false; break;
+      case 'rename': this.sessionRenameMode = false; break;
+      case 'info': this.sessionActionInfoMode = false; break;
+      case 'project': this.sessionActionProjectMode = false; break;
+      case 'teammate': this.sessionActionOpen = false; break;
+      case 'subagent': this.closeSubagentDetail(); break;
+      case 'tree': this.sessionTreeOpen = false; break;
+      case 'share': this.cancelConversationShare(); break;
+      case 'message': this.messageActionItemKey = ''; break;
+      case 'source': this.sourceBadgeSheetOpen = false; break;
+      case 'context': this.closeContextSheet(); break;
+      default: break;
+    }
+  }
+
+  private paneSheetTitle(): ResourceStr {
+    switch (this.activePaneSheet()) {
+      case 'rename': return $r('app.string.v12_interaction_rename_label');
+      case 'info': return $r('app.string.task_detail_info');
+      case 'project': return $r('app.string.task_detail_move');
+      case 'teammate': return $r('app.string.v138_settings');
+      case 'subagent': return $r('app.string.v12_subagent_detail');
+      case 'tree': return $r('app.string.task_detail_tree');
+      case 'share': return $r('app.string.v12_share_as_image');
+      case 'message': return '消息操作';
+      case 'source': return this.sourceBadgeSheetTitle;
+      default: return '';
+    }
+  }
+
   @Builder
-  sessionSheetAnchors() {
-    Column().width(0).height(0)
-      .bindSheet(this.subagentDetailKey.length > 0 && this.currentSubagentDetail() !== null,
-        this.subagentDetailLayer(), this.subagentSheetOptions())
-    Column().width(0).height(0)
-      .bindSheet($$this.sessionTreeOpen, this.sessionTreeLayer(), this.sessionSheetOptions('任务分支', true))
-    Column().width(0).height(0)
-      .bindSheet(shareFlowBusy(this.shareStage) || this.shareStage === SHARE_STAGE_FAILED,
-        this.shareOverlayLayer(), this.shareSheetOptions())
-    Column().width(0).height(0)
-      .bindSheet(this.messageActionItemKey.length > 0, this.messageActionSheet(),
-        uiSheetOptions('消息操作', (): void => { this.messageActionItemKey = ''; }))
-    Column().width(0).height(0)
-      .bindSheet($$this.sourceBadgeSheetOpen, this.sourceBadgeSheet(),
-        uiSheetOptions(this.sourceBadgeSheetTitle, (): void => {}))
-    Column().width(0).height(0)
-      .bindSheet($$this.sessionRenameMode, this.sessionRenameSheet(), this.sessionDetailSheetOptions(true))
-    Column().width(0).height(0)
-      .bindSheet($$this.sessionActionInfoMode, this.sessionInfoSheet(), this.sessionDetailSheetOptions(false))
-    Column().width(0).height(0)
-      .bindSheet($$this.sessionActionProjectMode, this.sessionProjectSheet(), this.sessionSheetOptions('移到项目', true))
+  sessionPaneSheets() {
+    if (this.activePaneSheet() === 'folder') {
+      UiPaneSheet({ detent: UiPaneSheetDetent.Large, ownHeader: true, scrollBody: false,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.workdirBrowserOpen = false; },
+        content: (): void => { this.workdirBrowserSheet(); } })
+    } else if (this.activePaneSheet() === 'info') {
+      UiPaneSheet({ heading: this.paneSheetTitle(), detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.sessionActionInfoMode = false; },
+        onDismissed: () => this.finishSessionInfoDismiss(),
+        content: (): void => { this.sessionInfoSheet(); } })
+    } else if (this.activePaneSheet() === 'context') {
+      UiPaneSheet({ ownHeader: true, detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closeContextSheet(),
+        onDismissed: () => this.restoreComposerFocusAfterSheetDisappear(),
+        content: (): void => { this.contextSheet(); } })
+    } else if (this.activePaneSheet().length > 0) {
+      UiPaneSheet({ heading: this.paneSheetTitle(),
+        detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
+          || this.activePaneSheet() === 'subagent' ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
+        canExpand: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
+          || this.activePaneSheet() === 'subagent',
+        scrollBody: this.activePaneSheet() !== 'project',
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
+        content: (): void => { this.paneSheetContent(); } })
+    }
+  }
+
+  @Builder
+  paneSheetContent() {
+    if (this.activePaneSheet() === 'rename') {
+      this.sessionRenameSheet()
+    } else if (this.activePaneSheet() === 'project') {
+      this.sessionProjectSheet()
+    } else if (this.activePaneSheet() === 'teammate') {
+      this.sessionActionLayer()
+    } else if (this.activePaneSheet() === 'subagent') {
+      this.subagentDetailLayer()
+    } else if (this.activePaneSheet() === 'tree') {
+      this.sessionTreeLayer()
+    } else if (this.activePaneSheet() === 'share') {
+      this.shareOverlayLayer()
+    } else if (this.activePaneSheet() === 'message') {
+      this.messageActionSheet()
+    } else if (this.activePaneSheet() === 'source') {
+      this.sourceBadgeSheet()
+    }
   }
 
   @Builder
@@ -7498,24 +7628,6 @@ export struct TaskPageContent {
       onAction: () => this.showSessionActions()
     })
     .bindMenu(this.sessionActionOpen && !this.isTeammateConversation(), this.ordinarySessionActionMenu, this.sessionMenuOptions())
-    .bindSheet(this.sessionActionOpen && this.isTeammateConversation(), this.sessionActionLayer,
-      this.teammateSettingsSheetOptions())
-  }
-
-  private teammateSettingsSheetOptions(): SheetOptions {
-    const wide = this.isEmbedded() || this.messageAreaWidth >= 600;
-    const extras = new UiSheetExtras();
-    extras.preferType = wide ? SheetType.CENTER : SheetType.BOTTOM;
-    const options = uiSheetOptions($r('app.string.v138_settings'),
-      (): void => { this.sessionActionOpen = false; }, SheetSize.FIT_CONTENT, extras);
-    // TeammateSettingsPanel already groups its UiListRows in a UiCard.
-    options.backgroundColor = $r('app.color.bg_page');
-    if (wide) {
-      options.width = 480;
-      options.dragBar = false;
-      options.keyboardAvoidMode = SheetKeyboardAvoidMode.TRANSLATE_AND_SCROLL;
-    }
-    return options;
   }
 
   private sessionMenuOptions(): MenuOptions {
@@ -7587,8 +7699,6 @@ export struct TaskPageContent {
         this.sessionActionButton()
       }
       .flexShrink(0)
-      .bindSheet($$this.workdirBrowserOpen, this.workdirBrowserSheet(),
-        workdirBrowserSheetOptions((): void => { this.workdirBrowserOpen = false; }))
     }
     .width('100%')
     .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
@@ -8106,6 +8216,7 @@ export struct TaskPageContent {
             ListItem() {
               this.renderItem(item)
             }
+            .onAreaChange((): void => this.updateTurnStatusBackdrop())
             .backgroundColor((item.key === this.focusedSearchItemKey
               || this.renderItemContainsClientId(item, this.focusedMessageClientId))
               ? $r('app.color.bg_chip') : Color.Transparent)
@@ -8133,6 +8244,7 @@ export struct TaskPageContent {
               .justifyContent(FlexAlign.End)
             }
             .width('100%')
+            .onAreaChange((): void => this.updateTurnStatusBackdrop())
           }, (item: PendingQueueBubble) => pendingQueueBubbleRenderKey(item)
             + JSON.stringify(item.images.map((ref: RemoteImageRef): string => ref.url))
             + JSON.stringify(item.files.map((file: RemoteSerializedAttachment): string =>
@@ -8157,6 +8269,10 @@ export struct TaskPageContent {
         .clip(false)
         .cachedCount(3, true)
         .maintainVisibleContentPosition(true)
+        .onAreaChange((_old: Area, area: Area): void => {
+          this.floatingListArea = area;
+          this.updateTurnStatusBackdrop();
+        })
         .onScrollIndex((start: number, end: number, _center: number) => {
           if (!this.paneActive) return;
           this.visibleStartIndex = start;
@@ -8201,6 +8317,10 @@ export struct TaskPageContent {
           .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
           .borderRadius(UI_RADIUS_PILL)
           .background(this.jumpToLatestBackdrop)
+          .onAreaChange((_old: Area, area: Area): void => {
+            this.floatingJumpArea = area;
+            this.updateTurnStatusBackdrop();
+          })
           .transition(uiRevealTransition())
         }
       }
@@ -8223,7 +8343,7 @@ export struct TaskPageContent {
 
   @Builder
   jumpToLatestBackdrop() {
-    if (this.turnStatusBackdropNeeded) {
+    if (this.jumpBackdropNeeded) {
       if (this.hasJumpGlass) {
         Row().width('100%').height('100%').borderRadius(UI_RADIUS_PILL)
           .systemMaterial(this.jumpGlassMaterial)
@@ -8529,7 +8649,7 @@ export struct TaskPageContent {
           .fontColor($r('app.color.text_primary'))
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-        Row().width(36).height(36)
+        this.taskIconButton($r('sys.symbol.xmark'), this.v12String('v131_close'), true, () => this.closeContextSheet())
       }
       .width('100%')
       .height(44)
@@ -9713,7 +9833,7 @@ export struct TaskPageContent {
   @Builder
   subagentDetailPanel(item: RenderSubagentGroupItem) {
       Column({ space: 12 }) {
-        // 标题与关闭按钮由 bindSheet 的系统标题栏提供；这里只保留状态。
+        // 标题与关闭按钮由栏内面板提供；这里只保留状态。
         Text(this.subagentStatusText(item))
           .fontSize(uiFontSize(12))
           .fontColor(this.subagentStatusTint(item.status))
@@ -11523,26 +11643,98 @@ export struct TaskPageContent {
       if (item.segments[i].isPasted) return false;
     }
     const automation = item.message !== undefined && item.message.automationOrigin;
-    return this.estimatedUserMessageLines(item.body) > (automation ? 4 : 14);
+    return shouldAutoCollapseUserMessage(item.body, automation);
+  }
+
+  private isUserBodyFolded(item: RenderMessageItem): boolean {
+    return !this.isIn(this.expandedTextBlocks, this.plainMessageExpandKey(item));
+  }
+
+  private toggleUserBodyFold(item: RenderMessageItem): void {
+    if (this.shareSelectionActive) return;
+    const wasExpanded = !this.isUserBodyFolded(item);
+    this.toggleTextBlock(this.plainMessageExpandKey(item));
+    if (!wasExpanded) return;
+    const generation = this.pageLifecycleGeneration;
+    setTimeout((): void => {
+      if (!this.isCurrentPageLifecycle(generation) || !this.isUserBodyFolded(item) || this.listTouchActive) return;
+      const index = this.items.findIndex((row: RenderItem): boolean => row.key === item.key);
+      if (index < 0) return;
+      const listIndex = this.renderListIndex(index);
+      try {
+        const rect = this.listScroller.getItemRect(listIndex);
+        if (rect.height > 0) {
+          const bottom = rect.y + rect.height;
+          if (rect.y >= 0 || (bottom > UI_TOUCH_TARGET_MIN && bottom <= this.messageAreaHeight)) return;
+        } else if (listIndex >= this.visibleStartIndex && listIndex <= this.visibleEndIndex) {
+          return;
+        }
+        this.listScroller.scrollToIndex(listIndex, true, ScrollAlign.START);
+      } catch (_) {
+        // The virtualized row can unmount between this check and the scroll call.
+      }
+    }, UI_MOTION_BASE);
   }
 
   @Builder
-  collapsedPlainUserMessage(item: RenderMessageItem) {
-    Text(item.body)
-      .fontSize(UI_FONT_BODY)
-      .copyOption(CopyOptions.LocalDevice)
-      .maxLines(this.collapsedMessageLines(item))
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
+  foldableUserMessageBody(item: RenderMessageItem) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {
+        this.messageBodyContent(item)
+      }
       .width('100%')
-    Text('展开全文')
+      .alignItems(HorizontalAlign.Start)
+
+      if (this.isUserBodyFolded(item)) {
+        Row()
+          .width('100%')
+          .height(28)
+          .position({ left: 0, bottom: 0 })
+          .linearGradient({
+            direction: GradientDirection.Bottom,
+            colors: [[Color.Transparent, 0], [$r('app.color.bg_card'), 1]],
+          })
+          .hitTestBehavior(HitTestMode.None)
+          .accessibilityLevel('no')
+      }
+    }
+    .width('100%')
+    .constraintSize({
+      maxHeight: this.isUserBodyFolded(item)
+        ? Math.ceil(this.collapsedMessageLines(item) * 24 * getSystemFontSizeScale()) : undefined,
+    })
+    .clip(true)
+
+    Button(this.isUserBodyFolded(item) ? $r('app.string.user_message_expand') : $r('app.string.v138_collapse'))
+      .type(ButtonType.Normal)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .fontSize(UI_FONT_ACTION_SMALL)
       .fontColor($r('app.color.accent'))
-      .padding({ top: 4, bottom: 4 })
+      .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+      .padding(0)
       .clickEffect(UI_CLICK_EFFECT)
-      .onClick(() => {
-        if (this.shareSelectionActive) return;
-        this.toggleTextBlock(this.plainMessageExpandKey(item));
-      })
+      .onClick(() => this.toggleUserBodyFold(item))
+  }
+
+  @Builder
+  messageBodyContent(item: RenderMessageItem) {
+    if (item.kind === 'user' && item.segments.length > 1) {
+      ForEach(item.segments, (seg: RenderTextSegment) => {
+        if (seg.isPasted) {
+          this.pastedChip(item, seg)
+        } else if (seg.mdBlocks.length > 0) {
+          this.mdBlocks(seg.mdBlocks, true, this.messageContentUsesFixedWidth(item))
+        }
+      }, (seg: RenderTextSegment) => `${item.key}-${seg.seq}`)
+    } else if (item.kind === 'user' && item.segments.length > 0 && item.segments[0].isPasted) {
+      this.pastedBlock(item, item.segments[0])
+    } else if (item.richParts.length > 0) {
+      this.richAnswerBody(item)
+    } else if (item.mdBlocks.length > 0) {
+      this.mdBlocks(item.mdBlocks,
+        item.message === undefined || item.message.isStreaming !== true,
+        this.messageContentUsesFixedWidth(item))
+    }
   }
 
   @Builder
@@ -11818,39 +12010,10 @@ export struct TaskPageContent {
             .width('100%')
           }
 
-          if (this.shouldCollapsePlainUserMessage(item)
-            && !this.isIn(this.expandedTextBlocks, this.plainMessageExpandKey(item))) {
-            this.collapsedPlainUserMessage(item)
-          } else if (item.kind === 'user' && item.segments.length > 1) {
-            ForEach(item.segments, (seg: RenderTextSegment) => {
-              if (seg.isPasted) {
-                this.pastedChip(item, seg)
-              } else if (seg.mdBlocks.length > 0) {
-                this.mdBlocks(seg.mdBlocks, true, this.messageContentUsesFixedWidth(item))
-              }
-            }, (seg: RenderTextSegment) => `${item.key}-${seg.seq}`)
-          } else if (item.kind === 'user' && item.segments.length > 0 && item.segments[0].isPasted) {
-            this.pastedBlock(item, item.segments[0])
-          } else if (item.richParts.length > 0) {
-            this.richAnswerBody(item)
-          } else if (item.mdBlocks.length > 0) {
-            this.mdBlocks(item.mdBlocks,
-              item.message === undefined || item.message.isStreaming !== true,
-              this.messageContentUsesFixedWidth(item))
-          }
-
-          if (this.shouldCollapsePlainUserMessage(item)
-            && this.isIn(this.expandedTextBlocks, this.plainMessageExpandKey(item))) {
-            Text('收起')
-              .fontSize(uiFontSize(12))
-              .lineHeight(uiLineHeight(18))
-              .fontColor($r('app.color.accent'))
-              .padding({ top: 4, bottom: 4 })
-              .clickEffect(UI_CLICK_EFFECT)
-              .onClick(() => {
-                if (this.shareSelectionActive) return;
-                this.toggleTextBlock(this.plainMessageExpandKey(item));
-              })
+          if (this.shouldCollapsePlainUserMessage(item)) {
+            this.foldableUserMessageBody(item)
+          } else {
+            this.messageBodyContent(item)
           }
 
           if (item.kind === 'assistant'
@@ -11957,11 +12120,12 @@ export struct TaskPageContent {
         }
         .width('100%')
         .height(72)
+        .align(Alignment.Start)
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
       }
       if (files.length > 0) {
-        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) } }) {
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) } }) {
           ForEach(files, (file: RemoteSerializedAttachment) => {
             this.messageFileChip(file, true)
           }, (file: RemoteSerializedAttachment, index: number) => `${index}:${file.path}:${file.name}`)
@@ -13449,11 +13613,12 @@ export struct TaskPageContent {
   }
 
   private sessionTitle(): string {
-    const s = this.session();
-    if (s !== undefined && s.title.length > 0) {
-      return s.title;
-    }
-    return '任务';
+    return this.projectedSessionTitle || '任务';
+  }
+
+  private syncSessionTitle(): void {
+    const title = this.session()?.title ?? '';
+    if (this.projectedSessionTitle !== title) this.projectedSessionTitle = title;
   }
 
   // ─── 消息动作（复制 / Fork / Rewind）───────────────────────────────────────
@@ -15460,6 +15625,7 @@ export struct OrcaTaskDetail {
   private workerComposerBack: (() => boolean) | undefined = undefined;
   @State role: string = '';
   @State @Watch('resetWorkerWheel') workers: OrcaWorker[] = [];
+  @State private workerSessionTitles: Map<string, string> = new Map();
   @State selected: OrcaWorker[] = [];
   @State workerPaneOpen: boolean = false;
   @State loadState: string = '';
@@ -15509,6 +15675,7 @@ export struct OrcaTaskDetail {
     this.detachTasks = services.tasks.onChanged(() => {
       this.updateRole();
       this.syncWorkerActivity();
+      this.syncWorkerSessionTitles();
     });
     this.detachAuth = services.auth.onChanged(() => this.updateRole());
     this.detachWorkers = services.orca.onChanged((device: string, lead: string): void => {
@@ -15656,6 +15823,7 @@ export struct OrcaTaskDetail {
       const workers = await services.orca.list(this.paneDeviceId, this.paneSessionId, this.epoch);
       if (generation !== this.readGeneration || this.epoch !== services.auth.sessionEpoch) return;
       this.workers = workers;
+      this.syncWorkerSessionTitles();
       this.loadPluginIcons(workers);
       this.syncWorkerActivity();
       this.loadState = 'ready';
@@ -15901,7 +16069,20 @@ export struct OrcaTaskDetail {
   }
 
   private workerTabName(worker: OrcaWorker): string {
-    return worker.displayName || worker.name;
+    return this.workerSessionTitles.get(worker.id) || worker.displayName || worker.name;
+  }
+
+  private syncWorkerSessionTitles(): void {
+    const next = new Map<string, string>();
+    for (const worker of this.workers) {
+      const title = AppServices.instance.tasks.findSessionById(worker.sessionId, worker.deviceId)?.title ?? '';
+      if (title.length > 0) next.set(worker.id, title);
+    }
+    if (next.size === this.workerSessionTitles.size &&
+      this.workers.every((worker: OrcaWorker): boolean => next.get(worker.id) === this.workerSessionTitles.get(worker.id))) return;
+    this.workerWheelLayoutPosition = -2;
+    this.workerWheelNaturalWidths = [];
+    this.workerSessionTitles = next;
   }
 
   private resetWorkerWheel(): void {

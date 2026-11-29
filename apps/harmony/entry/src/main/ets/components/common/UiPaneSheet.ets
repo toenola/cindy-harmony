@@ -1,0 +1,158 @@
+import { uiMaterial } from '@kit.ArkUI';
+import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE, UI_MOTION_FAST,
+  UI_RADIUS_PILL } from '../UiKit';
+
+export enum UiPaneSheetDetent {
+  Content,
+  Medium,
+  Large,
+}
+
+const PANE_SHEET_RADIUS = 32;
+const PANE_SHEET_DISMISS_DISTANCE = 72;
+
+/** Mount as the last overlay in the owning pane, above its content and below full-screen previews. */
+@Component
+export struct UiPaneSheet {
+  @Prop heading: ResourceStr = '';
+  @Prop ownHeader: boolean = false;
+  @Prop detent: UiPaneSheetDetent = UiPaneSheetDetent.Content;
+  @Prop canExpand: boolean = false;
+  @Prop scrollBody: boolean = true;
+  @Prop keyboardInset: number = 0;
+  @Prop extendSystemBottom: boolean = true;
+  @BuilderParam content: () => void = this.emptyContent;
+  onRequestClose: () => void = (): void => {};
+  onDismissed: () => void = (): void => {};
+  @State private paneExtent: number = 0;
+  @State private atLargeDetent: boolean = false;
+  @State private dragExtent: number = 0;
+  private surfaceExtent: number = 0;
+  private dragStartExtent: number = 0;
+  private readonly glassSupported: boolean = uiMaterial.isImmersiveMaterialSupported();
+  private readonly glass: uiMaterial.ImmersiveMaterial = new uiMaterial.ImmersiveMaterial({
+    style: uiMaterial.ImmersiveStyle.THICK,
+    colorInvert: true,
+    interactive: false,
+  });
+
+  @Builder
+  private emptyContent() {}
+
+  private maxExtent(): number {
+    return this.paneExtent > 0 ? Math.max(1, Math.floor(this.paneExtent * 0.92)) : 1;
+  }
+
+  private minimumExtent(): number {
+    return Math.min(96, this.maxExtent());
+  }
+
+  private panelExtent(): string {
+    if (this.dragExtent > 0) return `${Math.min(this.dragExtent, this.maxExtent()) / this.paneExtent * 100}%`;
+    if (this.atLargeDetent || this.detent === UiPaneSheetDetent.Large) return '92%';
+    if (this.detent === UiPaneSheetDetent.Medium) return '55%';
+    return 'auto';
+  }
+
+  private finishDrag(distance: number): void {
+    this.dragExtent = 0;
+    if (distance <= -36 && this.canExpand && this.detent !== UiPaneSheetDetent.Large) {
+      this.atLargeDetent = true;
+    } else if (distance >= PANE_SHEET_DISMISS_DISTANCE) {
+      if (this.atLargeDetent) this.atLargeDetent = false;
+      else this.onRequestClose();
+    }
+  }
+
+  @Builder
+  private surfaceBackdrop() {
+    Row()
+      .width('100%').height('100%')
+      .borderRadius({ topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 })
+      .backgroundColor(this.glassSupported ? Color.Transparent : $r('app.color.bg_card'))
+      .systemMaterial(this.glassSupported ? this.glass : uiMaterial.Material.empty)
+      .expandSafeArea([SafeAreaType.SYSTEM],
+        this.extendSystemBottom && this.keyboardInset <= 0 ? [SafeAreaEdge.BOTTOM] : [])
+  }
+
+  @Builder
+  private panelBody() {
+    Column() {
+      Row() {
+        Row().width(36).height(4).borderRadius(UI_RADIUS_PILL)
+          .backgroundColor($r('app.color.text_tertiary'))
+      }
+      .width('100%').height(22).justifyContent(FlexAlign.Center)
+      .accessibilityLevel('no')
+      .gesture(PanGesture({ direction: PanDirection.Vertical, distance: 5 })
+        .onActionStart(() => { this.dragStartExtent = this.surfaceExtent; })
+        .onActionUpdate((event: GestureEvent) => {
+          if (this.dragStartExtent <= 0) return;
+          const max = this.canExpand ? this.maxExtent() : this.dragStartExtent;
+          this.dragExtent = Math.max(this.minimumExtent(), Math.min(max, this.dragStartExtent - event.offsetY));
+        })
+        .onActionEnd((event: GestureEvent) => this.finishDrag(event.offsetY))
+        .onActionCancel(() => { this.dragExtent = 0; }))
+
+      if (!this.ownHeader) {
+        Row({ space: 8 }) {
+          Text(this.heading).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(2)
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.xmark')).fontSize(20)
+              .fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')
+          }
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .width(44).height(44).padding(0)
+          .accessibilityText($r('app.string.v131_close'))
+          .onClick(() => this.onRequestClose())
+        }
+        .width('100%').padding({ left: 16, right: 12 })
+      }
+      if (this.scrollBody) {
+        Scroll() {
+          Column() { this.content() }.width('100%')
+        }
+        .width('100%')
+        .layoutWeight(this.detent === UiPaneSheetDetent.Content && this.dragExtent === 0 &&
+          !this.atLargeDetent ? 0 : 1)
+      } else {
+        Column() { this.content() }.width('100%').layoutWeight(1)
+      }
+    }
+    .width('100%')
+    .height(this.panelExtent())
+    .constraintSize({ maxHeight: this.maxExtent() })
+    .background(this.surfaceBackdrop)
+    .clip(false)
+    .expandSafeArea([SafeAreaType.SYSTEM],
+      this.extendSystemBottom && this.keyboardInset <= 0 ? [SafeAreaEdge.BOTTOM] : [])
+    // Consume blank space without blocking the panel's descendants (e.g. Scroll and TextInput).
+    .onTouch(() => {})
+    .onAreaChange((_old: Area, area: Area) => { this.surfaceExtent = Number(area.height); })
+    .transition(TransitionEffect.asymmetric(
+      TransitionEffect.move(TransitionEdge.BOTTOM).animation({ duration: UI_MOTION_BASE, curve: UI_CURVE_ENTER }),
+      TransitionEffect.move(TransitionEdge.BOTTOM).animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_EXIT })))
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Row().width('100%').height('100%')
+        .backgroundColor($r('app.color.overlay'))
+        .expandSafeArea([SafeAreaType.SYSTEM],
+          this.extendSystemBottom && this.keyboardInset <= 0 ? [SafeAreaEdge.BOTTOM] : [])
+        .accessibilityLevel('no')
+        .onClick(() => this.onRequestClose())
+        .transition(TransitionEffect.OPACITY.animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_ENTER }))
+      if (this.paneExtent > 0) {
+        this.panelBody()
+      }
+    }
+    .width('100%').height('100%')
+    .onAreaChange((_old: Area, area: Area) => {
+      const extent = Number(area.height);
+      if (extent > 0 && extent !== this.paneExtent) this.paneExtent = extent;
+    })
+    .onDisAppear(() => this.onDismissed())
+  }
+}

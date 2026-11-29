@@ -69,7 +69,7 @@
 - 背景 `app.color.bg_card`，蒙层 `app.color.overlay`（base / dark 成对）。官方不建议大面积弹层开沉浸材质，
   所以表单不设 `systemMaterial`。
 - 表单内主按钮：胶囊、`chat_cta` / `chat_cta_text`，高度 50vp，满宽；输入为空等不可提交时禁用并降为 0.45 透明度。
-- 禁止再自造「Stack + 遮罩」的底部面板。
+- 除下列栏内标准外，不另外自造「Stack + 遮罩」的底部面板。
 - **例外：自带导航标题栏的浏览类表单**（目前只有文件夹浏览 `WorkdirBrowser`）。内容自己有「返回 / 标题 / 操作」
   一层标题栏、会在表单内逐级进入子目录和预览，再叠系统标题和关闭按钮会出现两层标题。此类表单用
   `workdirBrowserSheetOptions(onDisappear)`：基于 `uiSheetOptions`，高度 LARGE、保留拖动条，去掉系统标题
@@ -87,6 +87,13 @@
     （跟手样式，不支持下滑关闭），或者直接用操作菜单。
   - `SheetType.SIDE`（API 20+，宽屏侧边）只在内容是完整的二级流程、且需要保留主内容可见时考虑，使用前在本文登记。
 - 两个表单不要绑在同一节点；一个表单关闭后再打开另一个，结果在 `onDisappear` 里交出（避免叠层）。
+
+#### 会话详情的栏内底部弹层（UiPaneSheet）
+
+- 会话详情表单统一使用所在栏的 `UiPaneSheet`，取消重命名、会话信息、伙伴设置原有的宽屏居中 480vp 弹窗。Lead、Worker 和单栏各自持有面板状态，宽屏不覆盖相邻栏。标题栏「…」仍使用原生锚定菜单。
+- 将 `UiPaneSheet` 条件挂在栏内 `Stack`，传 `heading`、`content`、`onRequestClose`。需要接续流程时用 `onDismissed`，返回键由宿主调用同一关闭入口。短表单用 `Content`，列表用 `Medium` 并可设 `canExpand`，长浏览用 `Large`。文件夹浏览等自带标题和滚动的内容设 `ownHeader: true`、`scrollBody: false`。
+- 遮罩、厚系统材质和无材质设备的实色回退都只在当前栏绘制。背板用百分比宽高向 BOTTOM 安全区延伸。拖动改面板高度，始终底部对齐，不对面板施加向上的位移，最大档不会露出底边。键盘弹出时由宿主缩小可用高度，并传入 `keyboardInset` 关闭底部扩展。系统底边不在当前栏的布局可传 `extendSystemBottom: false`。
+- 输入框选择层后续可接同一宿主和手势模型。列表复用自己的滚动容器并设 `scrollBody: false`，不要在输入框和弹层两处同时避让键盘，也不要把弹层挂在固定宽高的输入框节点上。厚材质的入场、拖动和退出必须真机检查闪白，本登记不扩大到 Menu 或 Popup。
 
 **输入框内选择面板例外**：权限、模型、Agent 选择器在当前输入框所在栏底部就地替换输入框，
 不使用 Popup 或 Sheet，保证与输入框同宽，不覆盖分栏列表。面板沿用输入框卡片圆角及

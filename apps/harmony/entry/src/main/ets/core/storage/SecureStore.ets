@@ -83,6 +83,16 @@ export class SecureStore {
     }
   }
 
+  async removeKeysWithPrefix(prefix: string): Promise<void> {
+    const pref = this.pref;
+    if (!pref || !prefix) return;
+    const keys = Object.keys(await pref.getAll());
+    for (const key of keys) {
+      if (key.startsWith(prefix)) await pref.delete(key);
+    }
+    await pref.flush();
+  }
+
   /** 清空敏感信息（token 等）。deviceId 由调用方单独保留/清除，避免误删设备身份。 */
   async clearSensitive(): Promise<void> {
     const pref = this.pref;

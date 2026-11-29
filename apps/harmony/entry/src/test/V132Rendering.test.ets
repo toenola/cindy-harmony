@@ -1,4 +1,4 @@
-import { generationRateLabel, SessionGenerationStatus } from '../main/ets/core/messages/GenerationStatus';
+import { generationOutputLabel, generationRateLabel, SessionGenerationStatus } from '../main/ets/core/messages/GenerationStatus';
 import { describe, expect, it } from '@ohos/hypium';
 import {
   buildRenderItems, isRenderContinuation, OrcaCollabPresentation, orcaCollabCanExpand,
@@ -455,7 +455,7 @@ export default function v132RenderingTests() {
       expect(sessionActivityElapsedMs(10000, 0)).assertEqual(0);
     });
 
-    // Unit · 状态条的速度有独立口径；消息气泡已有累计输出回退测试，但不能拿去填活动条。
+    // Unit · 状态条的累计输出与实时速率独立，不能用消息气泡的 token 用量代替。
     it('composer_activity_shows_only_reliable_active_generation_rate', 0, () => {
       const status = new SessionGenerationStatus();
       status.isRunning = true;
@@ -474,6 +474,17 @@ export default function v132RenderingTests() {
       status.generationDurationMs = 1000;
       status.isRunning = false;
       expect(generationRateLabel(status)).assertEqual('');
+      // Unit: the old status row omitted the cumulative output whenever a rate was present.
+      // A non-zero output with an inactive or unreliable rate must still keep the total.
+      status.isRunning = true;
+      status.generationReliable = false;
+      status.outputTokens = 6300;
+      expect(generationRateLabel(status)).assertEqual('');
+      expect(generationOutputLabel(status)).assertEqual('↓ 6.3k tok');
+      status.outputTokens = 1200000;
+      expect(generationOutputLabel(status)).assertEqual('↓ 1.2M tok');
+      status.outputTokens = 0;
+      expect(generationOutputLabel(status)).assertEqual('');
     });
 
     it('composer_activity_distinguishes_retry_causes_without_guessing_tool_phases', 0, () => {

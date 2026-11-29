@@ -297,7 +297,7 @@ import {
   resolveNewSessionDefaultModel,
   selectedPermissionModeLabel,
 } from '../main/ets/core/ComposerCatalog';
-import { TaskStore } from '../main/ets/core/tasks/TaskStore';
+import { SessionMetaPatch, TaskStore } from '../main/ets/core/tasks/TaskStore';
 import {
   listTaskSearchProjects,
   mergeTaskSearchPages,
@@ -616,6 +616,21 @@ class ActiveSnapshotTestClient extends DlClient {
       this.activeCalls += 1;
       return this.activeResponse.promise;
     }
+    return Promise.resolve(successfulInvokeEnvelope([]));
+  }
+}
+
+class RenameSnapshotTestClient extends DlClient {
+  write: DeferredEnvelope = new DeferredEnvelope();
+  list: DeferredEnvelope = new DeferredEnvelope();
+
+  constructor() {
+    super(new DlClientOptions());
+  }
+
+  invoke(_deviceId: string, options: DlInvokeOptions): Promise<Envelope> {
+    if (options.channel === 'local-db:sessions:patch-meta') return this.write.promise;
+    if (options.channel === DlChannels.SESSIONS_LIST) return this.list.promise;
     return Promise.resolve(successfulInvokeEnvelope([]));
   }
 }
@@ -1554,6 +1569,10 @@ export default function localUnitTest() {
     });
 
     it('usesMobileLongMessageThresholdsAndLineLimits', 0, () => {
+      // Unit / production collapse estimator. This closes the CJK wrapping boundary
+      // not covered by explicit newlines: 238 characters fit 14 estimated visual rows, 239 do not.
+      expect(shouldAutoCollapseUserMessage('文'.repeat(238), false)).assertEqual(false);
+      expect(shouldAutoCollapseUserMessage('文'.repeat(239), false)).assertEqual(true);
       const fiveLines = 'one\ntwo\nthree\nfour\nfive';
       expect(shouldAutoCollapseUserMessage(fiveLines, true)).assertEqual(true);
       expect(shouldAutoCollapseUserMessage(fiveLines, false)).assertEqual(false);
@@ -4249,6 +4268,42 @@ export default function localUnitTest() {
       expect(coverage !== null).assertEqual(true);
       expect(coverage?.since).assertEqual(Date.parse(older.createdAt));
       expect(coverage?.until).assertEqual(Date.parse(joinsAt.createdAt));
+    });
+
+    // Unit, production patchSession/loadSessions: a same-device old list response arrives
+    // after a successful rename. Push-only merge coverage misses this read/write ordering.
+    it('keepsConfirmedRenameWhenAnOlderListCompletes', 0, async () => {
+      const client = new RenameSnapshotTestClient();
+      const store = new TaskStore();
+      store.attach(client);
+      const session = new RemoteSession();
+      session.id = 'session';
+      session.title = 'Old';
+      store.upsertSession('device', session);
+      let notifiedTitle = '';
+      store.onChanged(() => { notifiedTitle = store.findSessionById(session.id, 'device')?.title ?? ''; });
+      const patch = new SessionMetaPatch();
+      patch.title = 'New';
+      const rename = store.patchSession('device', session.id, patch);
+      expect(notifiedTitle).assertEqual('New');
+      const staleList = store.loadSessions('device');
+      const row: Record<string, Object> = {};
+      row['id'] = session.id;
+      row['title'] = 'New';
+      client.write.resolve(successfulInvokeEnvelope(row));
+      expect(await rename).assertEqual(true);
+      const staleRow: Record<string, Object> = {};
+      staleRow['id'] = session.id;
+      staleRow['title'] = 'Old';
+      client.list.resolve(successfulInvokeEnvelope([staleRow]));
+      await staleList;
+      expect(store.getSessions('device')[0].title).assertEqual('New');
+      client.list = new DeferredEnvelope();
+      const freshList = store.loadSessions('device');
+      row['title'] = 'Newer from computer';
+      client.list.resolve(successfulInvokeEnvelope([row]));
+      expect(await freshList).assertEqual(true);
+      expect(notifiedTitle).assertEqual('Newer from computer');
     });
 
     it('preservesPendingLocalCreationAcrossAuthoritativeSessionPatch', 0, () => {

@@ -153,6 +153,15 @@ export function generationRateLabel(status: SessionGenerationStatus): string {
   return Number.isFinite(rate) ? `${compactRate(rate)} tok/s` : '';
 }
 
+/** Running row shows cumulative output independently of the live rate. */
+export function generationOutputLabel(status: SessionGenerationStatus): string {
+  if (!Number.isFinite(status.outputTokens) || status.outputTokens <= 0) return '';
+  const tokens = Math.round(status.outputTokens);
+  if (tokens >= 1000000) return '↓ ' + (tokens / 1000000).toFixed(1).replace(/\.0$/, '') + 'M tok';
+  if (tokens >= 1000) return '↓ ' + (tokens / 1000).toFixed(1) + 'k tok';
+  return '↓ ' + tokens + ' tok';
+}
+
 /** 消息正文的生成提示仍保留原有累计输出量回退。 */
 export function generationStatusLabel(status: SessionGenerationStatus): string {
   if (!status.isRunning) return '';

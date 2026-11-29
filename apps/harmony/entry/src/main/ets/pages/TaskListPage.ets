@@ -1,3 +1,4 @@
+import { i18n } from '@kit.LocalizationKit';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { CompanionStrip, readCompanionCompact, writeCompanionCompact } from '../components/companions/CompanionStrip';
 import { UiSplitHandle } from '../components/common/SplitHandle';
@@ -146,6 +147,7 @@ import {
   UI_TOUCH_TARGET_MIN,
   UI_LIST_CLICK_EFFECT,
   UI_CURVE_MOVE,
+  UI_ICON_SIZE_COMPACT,
   UI_MOTION_FAST,
   UI_RADIUS_CONTAINER,
   UI_RADIUS_CONTROL,
@@ -3320,17 +3322,10 @@ struct TaskListPage {
 
   @Builder
   usageDestination() {
-    Column() {
-      Row() {
-        Column() {
-          UiPanelHeading({ heading: $r('app.string.usage_title') })
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        this.headerSymbolButton($r('sys.symbol.chevron_left'), () => this.closeUsage(), this.v12String('v139_home_back'))
-      }.width('100%').constraintSize({ minHeight: 56 }).alignItems(VerticalAlign.Center).padding({ right: 16 })
-      UsageDashboardPanel({ active: this.usageOpen,
-        pinnedDeviceId: this.activeUsageCardId ? this.selectedDeviceId : '', scroller: this.usageScroller })
-        .layoutWeight(1)
-    }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
+    UsageDashboardPanel({ active: this.usageOpen, splitPane: this.splitLayoutEnabled(),
+      backLabel: this.v12String('v139_home_back'), onBack: (): void => this.closeUsage(),
+      pinnedDeviceId: this.activeUsageCardId ? this.selectedDeviceId : '', scroller: this.usageScroller })
+      .width('100%').height('100%').clip(false)
   }
 
   @Builder
@@ -3937,16 +3932,16 @@ struct TaskListPage {
           }, (entry: TaskListEntry) => this.sessionEntryRenderKey('project', entry))
           if (group.entries.length > PROJECT_INLINE_LIMIT) {
             ListItem() {
-              Row() {
-                this.projectExpansionButton(group, this.taskFolderStateKey(group, category))
-              }
-              .width('100%')
-              .justifyContent(FlexAlign.Start)
+              Column() { this.projectExpansionButton(group, this.taskFolderStateKey(group, category)) }
+                .width('100%').padding({ left: 6, right: 6 })
             }
           }
         }
-        ListItem() {
-          this.projectGroupDivider()
+        if (this.projectCollapsed(this.taskFolderStateKey(group, category)) ||
+          group.entries.length <= PROJECT_INLINE_LIMIT) {
+          ListItem() {
+            this.projectGroupDivider()
+          }
         }
       }
     }, (group: TaskProjectGroup) => this.projectGroupRenderKey(group))
@@ -4128,13 +4123,9 @@ struct TaskListPage {
     .padding({ left: 24, right: 24 })
   }
 
-  /**
-   * 分区头：折叠箭头统一为 chevron_right 旋转 90°，箭头方向变化有 150ms 过渡。
-   */
   @Builder
   sectionHeader(collapsed: boolean, title: string, count: string, icon: Resource, action: () => void) {
     Row({ space: 8 }) {
-      this.collapseChevron(collapsed)
       SymbolGlyph(icon)
         .fontSize(16)
         .fontColor([$r('app.color.text_secondary')])
@@ -4146,6 +4137,7 @@ struct TaskListPage {
       Text(count)
         .fontSize(UI_FONT_SECONDARY)
         .fontColor($r('app.color.text_tertiary'))
+      this.projectFolderChevron(collapsed)
     }
     .width('100%')
     .height(44)
@@ -4412,7 +4404,7 @@ struct TaskListPage {
           .fontColor([$r('app.color.text_tertiary')])
           .opacity(this.projectOrderDraggingKey === group.key ? 0.55 : 1)
       }
-      this.collapseChevron(this.projectCollapsed(this.taskFolderStateKey(group, category)))
+      this.projectFolderChevron(this.projectCollapsed(this.taskFolderStateKey(group, category)))
     }
     .width('100%')
     .constraintSize({ minHeight: 52 })
@@ -4430,6 +4422,21 @@ struct TaskListPage {
     .onTouch((event: TouchEvent) => {
       if (category === 'projects') this.handleProjectOrderTouch(group, event);
     })
+  }
+
+  private projectFolderExpandedAngle(): number {
+    return i18n.isRTL(i18n.System.getSystemLocale()) ? -90 : 90;
+  }
+
+  @Builder
+  projectFolderChevron(collapsed: boolean) {
+    SymbolGlyph($r('sys.symbol.chevron_forward'))
+      .fontSize(UI_ICON_SIZE_COMPACT)
+      .fontColor([$r('app.color.text_secondary')])
+      .width(UI_ICON_SIZE_COMPACT)
+      .rotate({ angle: collapsed ? 0 : this.projectFolderExpandedAngle() })
+      .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
+      .accessibilityLevel('no')
   }
 
   @Builder
@@ -4450,19 +4457,21 @@ struct TaskListPage {
           .fontSize(UI_FONT_ACTION_SMALL)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_secondary'))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Start)
         SymbolGlyph(this.projectFullyExpanded(stateKey)
           ? $r('sys.symbol.chevron_up')
-          : $r('sys.symbol.chevron_down'))
-          .fontSize(UI_FONT_CAPTION)
+          : $r('sys.symbol.chevron_forward'))
+          .fontSize(UI_ICON_SIZE_COMPACT)
           .fontColor([$r('app.color.text_secondary')])
           .accessibilityLevel('no')
-      }
+      }.width('100%')
     }
+    .width('100%')
     .type(ButtonType.Normal)
     .buttonStyle(ButtonStyleMode.TEXTUAL)
     .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
     .padding({ left: 14, right: 14, top: 0, bottom: 0 })
-    .margin({ left: 6, right: 6 })
     .onClick(() => this.toggleProjectExpanded(stateKey))
   }
 

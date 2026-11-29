@@ -134,6 +134,7 @@ export class ComposerImageQueue {
     }).then((url: string) => {
       if (image.removed || this.images.indexOf(image) < 0) return;
       image.uri = url;
+      image.uploadRevision += 1; // Refresh the thumbnail's ForEach key after resolving a sealed reference.
       this.emit();
     }).catch(() => {
       // 预览失败不影响已上传引用再次发送；托盘仍保留附件名和删除入口。

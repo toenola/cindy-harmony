@@ -52,6 +52,8 @@ export class TaskStore {
   private liveActivityBySession: Map<string, SessionLiveActivity> = new Map();
   /** 同一任务的元数据写使用字段级代次；旧响应/旧失败不能覆盖新操作。 */
   private metaWriteGenerations: Map<string, number> = new Map();
+  private pendingTitles: Map<string, Map<string, string>> = new Map();
+  private titleReadRevisions: Map<string, number> = new Map();
   /**
    * 整个任务投影的单调代次。登出/换号只递增、不复用；所有异步响应写回前
    * 都必须校验，避免旧账号与新账号恰好使用相同 deviceId/sessionId 时串数据。
@@ -199,6 +201,8 @@ export class TaskStore {
     }
     this.sessionsByDevice.delete(deviceId);
     this.botSessionDetails.delete(deviceId);
+    this.pendingTitles.delete(deviceId);
+    this.titleReadRevisions.delete(deviceId);
     this.pendingActivityByDevice.delete(deviceId);
   }
 
@@ -271,6 +275,8 @@ export class TaskStore {
     this.pendingActivityByDevice.clear();
     this.liveActivityBySession.clear();
     this.metaWriteGenerations.clear();
+    this.pendingTitles.clear();
+    this.titleReadRevisions.clear();
     this.cachedDeviceIds.clear();
     this.notify();
   }
@@ -333,6 +339,7 @@ export class TaskStore {
     if (!client) return false;
     const stateGeneration = this.stateGeneration;
     const revision = (this.sessionLoadRevisions.get(deviceId) ?? 0) + 1;
+    const titleRevision = this.titleReadRevisions.get(deviceId) ?? 0;
     this.sessionLoadRevisions.set(deviceId, revision);
     try {
       const opts = new DlInvokeOptions();
@@ -342,7 +349,8 @@ export class TaskStore {
       opts.args = [200, 'all', includePinned];
       const env = await client.invoke(deviceId, opts);
       if (stateGeneration !== this.stateGeneration
-        || this.sessionLoadRevisions.get(deviceId) !== revision) return false;
+        || this.sessionLoadRevisions.get(deviceId) !== revision
+        || titleRevision !== (this.titleReadRevisions.get(deviceId) ?? 0)) return false;
       const device = this.devices.get(deviceId);
       if (device !== undefined && !device.remoteControlEnabled) return false;
       const result = unwrapInvokeResult(env);
@@ -356,6 +364,7 @@ export class TaskStore {
         if (previous[i].pendingLocalCreation) pendingById.set(previous[i].id, previous[i]);
       }
       for (let i = 0; i < sessions.length; i++) {
+        sessions[i].title = this.pendingTitles.get(deviceId)?.get(sessions[i].id) ?? sessions[i].title;
         if (pendingById.has(sessions[i].id)) {
           sessions[i].pendingLocalCreation = true;
           pendingById.delete(sessions[i].id);
@@ -404,12 +413,14 @@ export class TaskStore {
     if (!client || sessionId.length === 0) return undefined;
     const stateGeneration = this.stateGeneration;
     const revision = this.sessionLoadRevisions.get(deviceId) ?? 0;
+    const titleRevision = this.titleReadRevisions.get(deviceId) ?? 0;
     try {
       const opts = new DlInvokeOptions();
       opts.channel = DlChannels.SESSIONS_GET;
       opts.args = [sessionId];
       const result = unwrapInvokeResult(await client.invoke(deviceId, opts));
       if (stateGeneration !== this.stateGeneration
+        || titleRevision !== (this.titleReadRevisions.get(deviceId) ?? 0)
         || revision !== (this.sessionLoadRevisions.get(deviceId) ?? 0)) {
         if (expectedSource === 'bot') hilog.debug(0, 'CindyCompanionPerf', 'open_metadata_discard generation_or_list_revision');
         return undefined;
@@ -425,6 +436,7 @@ export class TaskStore {
         return undefined;
       }
       if (expectedSource && session.source !== expectedSource) return undefined;
+      session.title = this.pendingTitles.get(deviceId)?.get(sessionId) ?? session.title;
       if (session.source === 'bot') {
         this.rememberBotSession(deviceId, session);
       } else {
@@ -521,6 +533,9 @@ export class TaskStore {
    * 同任务旧响应不得覆盖后发操作，失败则恢复整行并重拉权威列表。
    */
   async patchSession(deviceId: string, sessionId: string, patch: SessionMetaPatch): Promise<boolean> {
+    if (patch.title !== undefined && patch.pinnedAt === undefined && patch.status === undefined) {
+      return await this.renameSessionTitle(deviceId, sessionId, patch);
+    }
     const client = this.client;
     if (!client || sessionId.length === 0) return false;
     const stateGeneration = this.stateGeneration;
@@ -563,6 +578,51 @@ export class TaskStore {
       }
       return false;
     }
+  }
+
+  private async renameSessionTitle(deviceId: string, sessionId: string, patch: SessionMetaPatch): Promise<boolean> {
+    const client = this.client;
+    const before = this.findSessionById(sessionId, deviceId);
+    if (!client || before === undefined || patch.title === undefined) return false;
+    const titles = this.pendingTitles.get(deviceId) ?? new Map<string, string>();
+    // Per-session serialization keeps a second surface from rolling back a newer rename.
+    if (titles.has(sessionId)) return false;
+    this.pendingTitles.set(deviceId, titles);
+    titles.set(sessionId, patch.title);
+    this.updateSessionTitle(deviceId, sessionId, patch.title);
+    let confirmed = false;
+    let title = before.title;
+    try {
+      const opts = new DlInvokeOptions();
+      opts.channel = 'local-db:sessions:patch-meta';
+      opts.args = [sessionId, patch];
+      const result = unwrapInvokeResult(await client.invoke(deviceId, opts));
+      if (result !== undefined && result !== null && typeof result === 'object' && !Array.isArray(result)) {
+        const row = result as Record<string, Object>;
+        confirmed = readStr(row, 'id') === sessionId && typeof row['title'] === 'string';
+        if (confirmed) title = readStr(row, 'title');
+      }
+    } catch (_error) {
+      // Roll back only the title, leaving other fields received during the write untouched.
+    }
+    if (this.pendingTitles.get(deviceId) !== titles) return false;
+    titles.delete(sessionId);
+    if (titles.size === 0) this.pendingTitles.delete(deviceId);
+    // A snapshot started before this acknowledgement can still contain the old title.
+    // The next refresh starts normally and is authoritative again.
+    this.titleReadRevisions.set(deviceId, (this.titleReadRevisions.get(deviceId) ?? 0) + 1);
+    this.sessionLoadOperations.delete(deviceId);
+    this.updateSessionTitle(deviceId, sessionId, title);
+    return confirmed;
+  }
+
+  private updateSessionTitle(deviceId: string, sessionId: string, title: string): void {
+    const patch: Record<string, Object> = {};
+    patch['title'] = title;
+    const payload: Record<string, Object> = {};
+    payload['sessionId'] = sessionId;
+    payload['patch'] = patch;
+    this.applySessionPatch(deviceId, payload);
   }
 
   async regenerateTitle(deviceId: string, sessionId: string): Promise<string> {
@@ -682,11 +742,17 @@ export class TaskStore {
     }
     const details = this.botSessionDetails.get(deviceId);
     const detail = details?.get(sessionId);
-    if (detail !== undefined) details?.set(sessionId, this.mergeSession(detail, patch));
+    const pendingTitle = this.pendingTitles.get(deviceId)?.get(sessionId);
+    if (detail !== undefined) {
+      const next = this.mergeSession(detail, patch);
+      if (pendingTitle !== undefined) next.title = pendingTitle;
+      details?.set(sessionId, next);
+    }
     const list = this.getSessions(deviceId);
     const index = list.findIndex((session: RemoteSession) => session.id === sessionId);
     if (index >= 0) {
       list[index] = this.mergeSession(list[index], patch);
+      if (pendingTitle !== undefined) list[index].title = pendingTitle;
       list.sort(sortSessionsByUpdatedAt);
     }
     if (index >= 0 || detail !== undefined) {

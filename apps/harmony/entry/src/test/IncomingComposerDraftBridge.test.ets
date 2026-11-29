@@ -1,3 +1,6 @@
+import { ComposerAttachmentDraft, ComposerAttachmentDraftCodec, ComposerAttachmentDraftStore } from '../main/ets/core/attachments/ComposerAttachmentDraftStore';
+import { AttachmentOssRef } from '../main/ets/core/attachments/AttachmentOssRef';
+import { RemoteImageRef, RemoteSerializedAttachment } from '../main/ets/core/attachments/AttachmentModels';
 import { IncomingComposerIdleGate } from '../main/ets/core/incoming-share/IncomingComposerIdleGate';
 import { restoreIncomingNewSessionDraft } from '../main/ets/core/incoming-share/IncomingNewSessionDrafts';
 import { ComposerDraftStore, composerDraftStorageKey } from '../main/ets/core/messages/ComposerDraftStore';
@@ -27,6 +30,20 @@ class MemoryDraftStorage extends SecureStore {
     const before = this.beforeSet; this.beforeSet = (): void => {}; before(); this.values.set(key, value);
   }
   async remove(key: string): Promise<void> { this.values.delete(key); }
+}
+// The local runner stubs system Base64 encoding to an empty segment. Replace
+// only the native codec boundary; the store still validates and persists real URI shapes.
+class DraftAttachmentCodecFixture implements ComposerAttachmentDraftCodec {
+  private readonly sealed: string =
+    'xdt-oss-attach://m/eyJvc3NLZXkiOiJ0ZXN0L2RyYWZ0Iiwib3JpZ2luYWxOYW1lIjoiZHJhZnQucG5nIn0';
+
+  encode(_ref: AttachmentOssRef): string { return this.sealed; }
+  decode(value: string): AttachmentOssRef | null {
+    if (value !== this.sealed) throw new Error('Unexpected reference reached OSS codec');
+    const ref = new AttachmentOssRef();
+    ref.ossKey = 'test/draft'; ref.originalName = 'draft.png';
+    return ref;
+  }
 }
 class BridgeStorage implements IncomingComposerStorage {
   json: string = ''; writes: number = 0; failAt: number = -1;
@@ -75,6 +92,39 @@ async function failure(promise: Promise<Object | void>): Promise<string> {
   try { await promise; return ''; } catch (error) { return String(error); }
 }
 export default function incomingComposerDraftBridgeTests(): void {
+  describe('composerAttachmentDraft', () => {
+    // Unit: real save/read with a fresh store; existing tests only exercise the text document
+    // and incoming-share bridge. Regression input: one uploaded image, one file and one signed preview URL.
+    it('reopens_sealed_attachments_in_only_the_original_scope_and_clears_after_send', 0, async () => {
+      const disk = new MemoryDraftStorage();
+      const codec = new DraftAttachmentCodecFixture();
+      const writer = new ComposerAttachmentDraftStore(disk, codec);
+      const draft = new ComposerAttachmentDraft();
+      const descriptor = new AttachmentOssRef();
+      descriptor.ossKey = 'test/draft';
+      descriptor.originalName = 'draft.png';
+      const image = new RemoteImageRef();
+      image.url = codec.encode(descriptor);
+      const preview = new RemoteImageRef();
+      preview.url = 'https://example.invalid/draft.png?signature=never-persist';
+      const file = new RemoteSerializedAttachment();
+      file.path = image.url; file.category = 'pdf'; file.ext = 'pdf';
+      draft.images = [image, preview]; draft.files = [file]; draft.interrupted = 1;
+      await writer.save('owner', 'device', 'task', draft);
+      const restarted = new ComposerAttachmentDraftStore(disk, codec);
+      const restored = await restarted.read('owner', 'device', 'task');
+      expect(restored.images.length).assertEqual(1);
+      expect(restored.images[0].url).assertEqual(image.url);
+      expect(restored.files[0].category).assertEqual('pdf');
+      expect(restored.interrupted).assertEqual(2);
+      expect(Array.from(disk.values.values()).join('').indexOf('never-persist')).assertEqual(-1);
+      expect((await restarted.read('other-account', 'device', 'task')).images.length).assertEqual(0);
+      expect((await restarted.read('owner', 'device', 'other-task')).images.length).assertEqual(0);
+      await restarted.save('owner', 'device', 'task', new ComposerAttachmentDraft());
+      const afterSend = new ComposerAttachmentDraftStore(disk, codec);
+      expect((await afterSend.read('owner', 'device', 'task')).images.length).assertEqual(0);
+    });
+  });
   describe('IncomingComposerDraftBridge', () => {
     // Actual migration/Store and scheduler boundaries: no legacy claiming, no native storage,
     // no clock waits. Minimal failures are one foreign global edit or two same-turn idle events.
