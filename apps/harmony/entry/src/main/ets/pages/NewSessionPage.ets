@@ -2841,6 +2841,13 @@ export struct NewSessionPageContent {
             blurEffectiveStartOffset: LengthMetrics.vp(0),
             blurEffectiveEndOffset: LengthMetrics.vp(20),
           },
+          // 关闭随滚动变化后，系统默认标题色会变为反白（font_on_primary）；显式固定为正文主色。
+          originalStyle: {
+            contentStyle: { titleStyle: { mainTitleColor: $r('sys.color.font_primary') } },
+          },
+          scrollEffectStyle: {
+            contentStyle: { titleStyle: { mainTitleColor: $r('sys.color.font_primary') } },
+          },
           blurStrategy: BlurStrategy.ADAPTIVE,
           thermoCtrl: true,
           systemMaterialEffect: {
