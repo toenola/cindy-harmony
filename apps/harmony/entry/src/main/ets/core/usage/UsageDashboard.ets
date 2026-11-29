@@ -171,7 +171,7 @@ export function usageSeries(snapshot: UsageSnapshot, other: string, start: numbe
     const series = new UsageSeries();
     series.name = name; series.colorIndex = index;
     series.other = modelMode && index === snapshot.models.length;
-    series.harness = snapshot.modelHarnesses[index] ?? '';
+    series.harness = modelMode ? snapshot.modelHarnesses[index] ?? '' : ['codex', 'claude-code', 'pi'][index];
     series.key = (modelMode ? 'model:' : 'harness:') + index + ':' + name + ':' + series.harness;
     series.values = snapshot.days.map((day: UsageDay): number =>
       (modelMode ? day.modelTokens : day.tokens)[indices[index]] ?? 0);

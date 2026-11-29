@@ -1,3 +1,4 @@
+import { builtinEngineMark } from './BuiltinEngineMark';
 import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_LIST_CLICK_EFFECT, UI_SPACE_INLINE } from './UiKit';
 import { UiIconButton } from './common/UiActions';
 
@@ -36,9 +37,11 @@ export struct ModelPickerListRow {
               .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
             if (this.harness || this.effort || this.quota) {
               Row({ space: 4 }) {
-                if (this.harness) {
-                  Text(this.harness === 'codex' ? '✣' : this.harness === 'pi' ? 'π' : '♟')
-                    .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+                if (builtinEngineMark(this.harness) !== '') {
+                  Image(builtinEngineMark(this.harness)).width(16).height(16).objectFit(ImageFit.Contain)
+                    .fillColor($r('app.color.text_secondary')).accessibilityLevel('no')
+                } else if (this.harness) {
+                  Text('♟').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
                 }
                 Text(this.effort && this.quota ? this.effort + ' · ' + this.quota : this.effort || this.quota)
                   .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))

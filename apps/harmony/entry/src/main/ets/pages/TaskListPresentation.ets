@@ -5,7 +5,8 @@
  * 项目名称和相对时间投影，避免 ArkUI 页面把展示规则散落在 builder 中。
  */
 
-import { RemoteSession, sessionListActivityAt } from '../core/tasks/TaskModels';
+import { RemoteSession, sessionListActivityAt, sessionProjectDirectory } from '../core/tasks/TaskModels';
+import { normalizeTaskProjectPath, taskProjectOrderKey } from '../core/tasks/TaskProjectOrderStore';
 
 const DEFAULT_DRAFT_TITLE = 'New Maker';
 const MINUTE_MS = 60 * 1000;
@@ -101,6 +102,60 @@ export function taskListCategory(session: RemoteSession): TaskListCategory {
   if (taskIsAutomation(session)) return 'automations';
   if (session.workspaceKind === 'dialogue' || session.workingDir.length === 0) return 'dialogues';
   return 'projects';
+}
+
+export class TaskListEntry {
+  key: string = '';
+  deviceId: string = '';
+  deviceName: string = '';
+  session: RemoteSession = new RemoteSession();
+}
+
+export class TaskProjectGroup {
+  key: string = '';
+  deviceId: string = '';
+  workingDir: string = '';
+  title: string = '';
+  latestActivityAt: string = '';
+  entries: TaskListEntry[] = [];
+}
+
+export class TaskProjectProjection {
+  groups: TaskProjectGroup[] = [];
+  ungrouped: TaskListEntry[] = [];
+}
+
+/** 将已排序的列表按设备和项目目录归组，保留组内输入顺序。 */
+export function projectTaskListEntries(
+  entries: TaskListEntry[], category: TaskListCategory,
+): TaskProjectProjection {
+  const projection = new TaskProjectProjection();
+  const groups = new Map<string, TaskProjectGroup>();
+  for (const entry of entries) {
+    const session = entry.session;
+    if (taskListCategory(session) !== category) continue;
+    const projectDir = sessionProjectDirectory(session);
+    if (category === 'automations' && (normalizeTaskProjectPath(projectDir).length === 0
+      || (session.workspaceKind === 'dialogue' && session.projectDir.length === 0))) {
+      projection.ungrouped.push(entry);
+      continue;
+    }
+    const key = taskProjectOrderKey(entry.deviceId, projectDir);
+    let group = groups.get(key);
+    if (group === undefined) {
+      group = new TaskProjectGroup();
+      group.key = key;
+      group.deviceId = entry.deviceId;
+      group.workingDir = projectDir;
+      group.title = taskProjectName(projectDir);
+      groups.set(key, group);
+      projection.groups.push(group);
+    }
+    group.entries.push(entry);
+    const activityAt = taskActivityAt(session);
+    if (activityAt > group.latestActivityAt) group.latestActivityAt = activityAt;
+  }
+  return projection;
 }
 
 /** 去掉状态筛选后的可见性：默认只看活跃任务，搜索时可找回归档任务。 */

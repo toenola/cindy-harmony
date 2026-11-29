@@ -1,6 +1,9 @@
+import { builtinEngineMark } from './BuiltinEngineMark';
+import { PluginEngineMark } from './PluginEngineMark';
+import { composerEditingBodyLimit } from '../pages/TaskScrollState';
 import { UiPanelHeading } from './common/UiNavigation';
 import { UiIconButton } from './common/UiActions';
-import { UI_FONT_BODY, UI_FONT_CAPTION, UI_RADIUS_CARD, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
+import { UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   RemoteImageRef,
@@ -17,7 +20,6 @@ import {
   UI_CURVE_MOVE,
   UI_MOTION_BASE,
   UI_MOTION_FAST,
-  UI_RADIUS_CONTAINER,
   UI_RADIUS_CONTROL,
   UI_RADIUS_PILL,
   uiFontSize,
@@ -25,6 +27,11 @@ import {
   uiRevealTransition,
 } from './UiKit';
 import { uiMaterial } from '@kit.ArkUI';
+
+/** Keep input chrome and its replacement panel on the same corner radius. */
+const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in TaskListPage.
+const COMPOSER_COLLAPSED_GRABBER_HEIGHT = COMPOSER_COLLAPSED_HEIGHT - UI_TOUCH_TARGET_MIN;
+const COMPOSER_SURFACE_RADIUS = COMPOSER_COLLAPSED_HEIGHT / 2;
 
 /** 待发送图片（上传状态机：uploading → ready / failed）。 */
 export class ComposerImage {
@@ -87,6 +94,10 @@ export struct ConversationComposer {
   @Prop permissionLabel: string = '权限模式';
   @Prop planModeEnabled: boolean = false;
   @Prop agentLabel: string = '';
+  @Prop agentKind: string = '';
+  @Prop pluginEngine: boolean = false;
+  @Prop pluginEngineIcon: string = '';
+  @Prop stopEnabled: boolean = true;
   @Prop modelLabel: string = '';
   @Prop effortLabel: string = '';
   /** Agent / 模型选择器由页面持有业务状态，Composer 只统一锚点、材质与尺寸。 */
@@ -156,6 +167,19 @@ export struct ConversationComposer {
   emptyExternalPickerContent(_title: string) {}
 
   @Prop pickerWindowHeight: number = 0;
+  @Prop editorViewportHeight: number = 0;
+  @Prop @Watch('resetEditorPull') sendCollapseRevision: number = 0;
+
+  private resetEditorPull(): void {
+    this.editorDragHeight = 0;
+    this.resizing = false;
+  }
+
+  private editingBodyLimit(): number {
+    const height = this.editorViewportHeight || this.pickerWindowHeight || 600;
+    // Grabber, toolbar, gaps, border and surface padding stay outside the scrolling body.
+    return composerEditingBodyLimit(height, this.floatingGlass ? this.floatingBottomInset : 2, 94);
+  }
   @State private pickerPage: string = '';
   @State private pickerVisible: boolean = false;
   @State private inputVisible: boolean = true;
@@ -239,7 +263,7 @@ export struct ConversationComposer {
   private updateEditorDrag(delta: number): void {
     if (!this.resizing) return;
     const target = this.resizeStartHeight - delta;
-    this.editorDragHeight = target > 24 ? Math.max(52, Math.min(this.pickerWindowHeight * 0.65, target)) : 0;
+    this.editorDragHeight = target > 24 ? Math.max(52, Math.min(this.pickerWindowHeight * 0.65, this.editingBodyLimit(), target)) : 0;
   }
 
   private endEditorDrag(cancelled: boolean): void {
@@ -355,19 +379,6 @@ export struct ConversationComposer {
   private focusInputAfterAppear(): void {
     if (!this.focused || !this.composerEnabled) return;
     setTimeout(() => focusControl.requestFocus(this.inputId), 0);
-  }
-
-  private primaryShowsStop(): boolean {
-    // 单行优先停止；编辑中保留 Mobile 的草稿发送槽，仍可发送排队消息。
-    return this.streaming && (!this.expanded() || !this.hasContent);
-  }
-
-  private tapPrimaryAction(): void {
-    if (this.primaryShowsStop()) {
-      this.onAbort();
-    } else if (this.canSend) {
-      this.onSend();
-    }
   }
 
   @Builder
@@ -511,21 +522,26 @@ export struct ConversationComposer {
     })
   }
 
-  /** 工具栏里的模型胶囊；窄屏只压缩文字，不挤占上方输入区域。 */
   @Builder
-  composerModelButton() {
-    if (getSystemFontSizeScale() >= 1.3) {
-      UiIconButton({ glyph: $r('sys.symbol.square_grid_2x2'),
-        label: this.modelAccessibilityLabel(),
-        actionEnabled: this.hasModelOptions && !this.runtimeRouteLocked && this.composerEnabled && !this.sending && !this.contextBusy,
-        onAction: () => this.onModel() })
+  composerEngineMark() {
+    if (this.pluginEngine) {
+      PluginEngineMark({ iconDataUrl: this.pluginEngineIcon, markSize: 16, monochrome: true })
+    } else if (builtinEngineMark(this.agentKind || this.agentLabel.toLowerCase()) !== '') {
+      Image(builtinEngineMark(this.agentKind || this.agentLabel.toLowerCase()))
+        .width(16).height(16).objectFit(ImageFit.Contain).fillColor($r('app.color.text_primary'))
     } else {
-      Button() {
-        Row({ space: 4 }) {
-          if (this.agentLabel.length > 0) {
-            Text(this.agentLabel === 'Codex' ? '✣' : this.agentLabel === 'Pi' ? 'π' : '♟')
-              .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).accessibilityLevel('no')
-          }
+      Image($r('app.media.plugin_engine_puzzle'))
+        .width(16).height(16).objectFit(ImageFit.Contain).fillColor($r('app.color.text_secondary'))
+    }
+  }
+
+  /** 大字号时省略胶囊文案，保留引擎图标及完整读屏名称。 */
+  @Builder
+  composerModelButton(iconOnly: boolean = false) {
+    Button() {
+      Row({ space: 4 }) {
+        Stack() { this.composerEngineMark() }.accessibilityLevel('no-hide-descendants')
+        if (!iconOnly && getSystemFontSizeScale() < 1.3) {
           Text(this.effortLabel.length > 0
             ? `${this.modelLabel} · ${this.effortLabel}`
             : this.modelLabel)
@@ -539,20 +555,19 @@ export struct ConversationComposer {
             .fontSize(11)
             .fontColor([$r('app.color.text_tertiary')])
         }
-        .alignItems(VerticalAlign.Center)
-      }
-      .type(ButtonType.Normal)
-      .buttonStyle(ButtonStyleMode.TEXTUAL)
-      .height(UI_TOUCH_TARGET_MIN)
-      .constraintSize({ maxWidth: uiScaledMaxWidth(208, 300) })
-      .padding({ left: 12, right: 10 })
-      .borderRadius(UI_RADIUS_PILL)
-      .backgroundColor(Color.Transparent)
-      // 读屏播报完整元信息：视觉可能省略，但强度不能只靠看。
-      .enabled(this.hasModelOptions && !this.runtimeRouteLocked && this.composerEnabled && !this.sending && !this.contextBusy)
-      .accessibilityText(this.modelAccessibilityLabel())
-      .onClick(() => this.onModel())
+      }.alignItems(VerticalAlign.Center)
     }
+    .type(ButtonType.Normal)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .height(UI_TOUCH_TARGET_MIN)
+    .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, maxWidth: uiScaledMaxWidth(208, 300) })
+    .padding({ left: 12, right: 10 })
+    .borderRadius(UI_RADIUS_PILL)
+    .backgroundColor(Color.Transparent)
+    // 读屏播报完整元信息：视觉可能省略，但强度不能只靠看。
+    .enabled(this.hasModelOptions && !this.runtimeRouteLocked && this.composerEnabled && !this.sending && !this.contextBusy)
+    .accessibilityText(this.modelAccessibilityLabel())
+    .onClick(() => this.onModel())
   }
 
   private modelAccessibilityLabel(): string {
@@ -653,22 +668,32 @@ export struct ConversationComposer {
     .height(this.fullPicker || this.pickerDragHeight > 0 ? this.pickerHeightLimit() : undefined)
     .onAreaChange((_old: Area, next: Area) => { this.pickerMeasuredHeight = Number(next.height); })
     .backgroundColor($r('app.color.bg_card'))
-    .borderRadius(UI_RADIUS_CARD)
+    .borderRadius(COMPOSER_SURFACE_RADIUS)
     .clip(true)
     .transition(this.pickerSlide())
   }
 
   @Builder
   composerPrimaryButton() {
-    UiIconButton({
-      glyph: !this.sending && this.primaryShowsStop() ? $r('sys.symbol.square_fill') : $r('sys.symbol.arrow_up'),
-      label: !this.sending && this.primaryShowsStop() ? '停止' : '发送',
-      iconRole: !this.sending && this.primaryShowsStop() ? 'danger' : 'normal',
-      loading: this.sending,
-      loadingLabel: '发送中',
-      actionEnabled: this.composerEnabled && (this.primaryShowsStop() || this.canSend),
-      onAction: () => this.tapPrimaryAction(),
-    })
+    if (this.streaming && !this.sending) {
+      UiIconButton({
+        glyph: $r('sys.symbol.square_fill'),
+        label: '停止',
+        iconRole: 'danger',
+        actionEnabled: this.composerEnabled && this.stopEnabled,
+        onAction: () => this.onAbort(),
+      })
+    }
+    if (this.sending || !this.streaming || this.hasContent || this.canSend) {
+      UiIconButton({
+        glyph: $r('sys.symbol.arrow_up'),
+        label: '发送',
+        loading: this.sending,
+        loadingLabel: '发送中',
+        actionEnabled: this.composerEnabled && this.canSend,
+        onAction: () => this.onSend(),
+      })
+    }
   }
 
   /** 打开态与关闭态使用不同的 ArkUI 分支，关闭时直接销毁承载原生 Popup 的锚点节点。 */
@@ -809,94 +834,111 @@ export struct ConversationComposer {
       // 系统沉浸材质是增强层，不是唯一的可见背景。外层 Stack 保留语义化底色，
       // 当设备或嵌套详情栏无法合成 ImmersiveMaterial 时，输入区仍然保持可见。
       Stack({ alignContent: Alignment.TopStart }) {
-        Column({ space: 6 }) {
+        // Keep material on a passive layer so the compact row owns all of its hit targets.
+        Row()
+          .width('100%').height('100%')
+          .position({ x: 0, y: 0 })
+          .borderRadius(COMPOSER_SURFACE_RADIUS)
+          .clip(true)
+          .hitTestBehavior(HitTestMode.None)
+          .accessibilityLevel('no')
+          .systemMaterial(this.floatingGlass ? this.floatingGlassMaterial : uiMaterial.Material.empty)
+        Column({ space: this.expanded() ? 6 : 0 }) {
         Row() {
           Row().width(36).height(4).borderRadius(UI_RADIUS_PILL).backgroundColor($r('app.color.text_tertiary'))
-        }.width('100%').height(14).justifyContent(FlexAlign.Center)
+        }.width('100%').height(this.expanded() ? 14 : COMPOSER_COLLAPSED_GRABBER_HEIGHT).justifyContent(FlexAlign.Center)
           .gesture(PanGesture({ direction: PanDirection.Vertical })
             .onActionStart(() => this.beginEditorDrag())
             .onActionUpdate((event: GestureEvent) => this.updateEditorDrag(event.offsetY))
             .onActionEnd(() => this.endEditorDrag(false))
             .onActionCancel(() => this.endEditorDrag(true)))
-        if (this.images.length > 0) {
-          List({ space: 0 }) {
-            ForEach(this.images, (image: ComposerImage) => {
-              ListItem() {
-                this.composerImageItem(image)
-              }
-            }, (image: ComposerImage) => composerAttachmentRenderKey(
-              image.localId, image.status, image.uploadRevision))
-          }
-          .listDirection(Axis.Horizontal)
-          .width('100%')
-          .height(this.images.some((image: ComposerImage): boolean => image.status === 'failed')
-            ? 106 : Math.max(76, 62 + 16 * getSystemFontSizeScale()))
-          .transition(uiRevealTransition())
-        }
-
-        if (this.files.length > 0) {
-          List({ space: 0 }) {
-            ForEach(this.files, (file: ComposerFile) => {
-              ListItem() { this.composerFileItem(file) }
-            }, (file: ComposerFile) => composerAttachmentRenderKey(
-              file.localId, file.status, file.uploadRevision))
-          }
-          .listDirection(Axis.Horizontal)
-          .width('100%')
-          .height(Math.max(56, 34 * getSystemFontSizeScale() + 8))
-          .transition(uiRevealTransition())
-        }
-
-
-        if (this.atoms.length > 0) {
-          List({ space: 0 }) {
-            ForEach(this.atoms, (atom: ComposerAtomPresentation) => {
-              ListItem() { this.composerAtomItem(atom) }
-            }, (atom: ComposerAtomPresentation) => `${atom.index}-${atom.type}`)
-          }
-          .listDirection(Axis.Horizontal)
-          .width('100%')
-          .height(Math.max(48, 34 * getSystemFontSizeScale() + 8))
-          .transition(uiRevealTransition())
-        }
-
         if (this.expanded()) {
-          Row({ space: 6 }) {
-            Column() {
-              TextArea({ placeholder: this.placeholder, text: this.input, controller: this.inputController })
-                .id(this.inputId)
-                .enableKeyboardOnFocus(this.keyboardOnFocus)
-                .onTextSelectionChange((start: number, end: number) => this.onSelectionChange(start, end))
-                .onAreaChange((_old: Area, area: Area) => {
-                  if (Number(area.height) > 0) this.onInputReady();
-                })
-                .onTouch((event: TouchEvent) => {
-                  if (event.type === TouchType.Down) this.onInputTouch();
-                })
-                .enabled(this.composerEnabled)
-                .fontSize(UI_FONT_BODY)
-                .placeholderFont({ size: UI_FONT_BODY })
-                .fontColor($r('app.color.text_primary'))
-                .placeholderColor($r('app.color.text_placeholder'))
-                .caretColor($r('app.color.chat_input_caret'))
-                .backgroundColor(Color.Transparent)
-                .maxLength(LONG_PASTE_MAX_CHARS)
-                .align(Alignment.TopStart)
-                .textAlign(TextAlign.Start)
-                .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+          Scroll() {
+            Column({ space: 6 }) {
+              if (this.images.length > 0) {
+                List({ space: 0 }) {
+                  ForEach(this.images, (image: ComposerImage) => {
+                    ListItem() {
+                      this.composerImageItem(image)
+                    }
+                  }, (image: ComposerImage) => composerAttachmentRenderKey(
+                    image.localId, image.status, image.uploadRevision))
+                }
+                .listDirection(Axis.Horizontal)
                 .width('100%')
-                .constraintSize({ minHeight: Math.max(52, this.editorDragHeight), maxHeight: Math.max(this.inputMaxHeight, this.editorDragHeight) })
-                .onAppear(() => this.focusInputAfterAppear())
-                .onFocus(() => this.onFocusChange(true))
-                .onBlur(() => this.onFocusChange(false))
-                .onChange((value: string) => this.onInputChange(value))
-            }
-            .layoutWeight(1)
-            .backgroundColor(Color.Transparent)
-            .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
+                .height(this.images.some((image: ComposerImage): boolean => image.status === 'failed')
+                  ? 106 : Math.max(76, 62 + 16 * getSystemFontSizeScale()))
+                .transition(uiRevealTransition())
+              }
+
+              if (this.files.length > 0) {
+                List({ space: 0 }) {
+                  ForEach(this.files, (file: ComposerFile) => {
+                    ListItem() { this.composerFileItem(file) }
+                  }, (file: ComposerFile) => composerAttachmentRenderKey(
+                    file.localId, file.status, file.uploadRevision))
+                }
+                .listDirection(Axis.Horizontal)
+                .width('100%')
+                .height(Math.max(56, 34 * getSystemFontSizeScale() + 8))
+                .transition(uiRevealTransition())
+              }
+
+
+              if (this.atoms.length > 0) {
+                List({ space: 0 }) {
+                  ForEach(this.atoms, (atom: ComposerAtomPresentation) => {
+                    ListItem() { this.composerAtomItem(atom) }
+                  }, (atom: ComposerAtomPresentation) => `${atom.index}-${atom.type}`)
+                }
+                .listDirection(Axis.Horizontal)
+                .width('100%')
+                .height(Math.max(48, 34 * getSystemFontSizeScale() + 8))
+                .transition(uiRevealTransition())
+              }
+
+                Row({ space: 6 }) {
+                  Column() {
+                    TextArea({ placeholder: this.placeholder, text: this.input, controller: this.inputController })
+                      .id(this.inputId)
+                      .enableKeyboardOnFocus(this.keyboardOnFocus)
+                      .onTextSelectionChange((start: number, end: number) => this.onSelectionChange(start, end))
+                      .onAreaChange((_old: Area, area: Area) => {
+                        if (Number(area.height) > 0) this.onInputReady();
+                      })
+                      .onTouch((event: TouchEvent) => {
+                        if (event.type === TouchType.Down) this.onInputTouch();
+                      })
+                      .enabled(this.composerEnabled)
+                      .fontSize(UI_FONT_BODY)
+                      .placeholderFont({ size: UI_FONT_BODY })
+                      .fontColor($r('app.color.text_primary'))
+                      .placeholderColor($r('app.color.text_placeholder'))
+                      .caretColor($r('app.color.chat_input_caret'))
+                      .backgroundColor(Color.Transparent)
+                      .maxLength(LONG_PASTE_MAX_CHARS)
+                      .align(Alignment.TopStart)
+                      .textAlign(TextAlign.Start)
+                      .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+                      .width('100%')
+                      .constraintSize({ minHeight: Math.min(this.editingBodyLimit(), Math.max(52, this.editorDragHeight)), maxHeight: Math.min(this.editingBodyLimit(), Math.max(this.inputMaxHeight, this.editorDragHeight)) })
+                      .onAppear(() => this.focusInputAfterAppear())
+                      .onFocus(() => this.onFocusChange(true))
+                      .onBlur(() => this.onFocusChange(false))
+                      .onChange((value: string) => this.onInputChange(value))
+                  }
+                  .layoutWeight(1)
+                  .backgroundColor(Color.Transparent)
+                  .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Center)
+
+            }.width('100%')
           }
           .width('100%')
-          .alignItems(VerticalAlign.Center)
+          .constraintSize({ maxHeight: this.editingBodyLimit() })
+          .scrollBar(BarState.Off)
 
           // 目录加载只替换左侧工具，右侧发送或停止始终保留。
           Row({ space: 6 }) {
@@ -921,10 +963,13 @@ export struct ConversationComposer {
         } else {
           Row({ space: 4 }) {
             if (this.showAddButton) {
-              this.composerAddButton()
+              Row() { this.composerAddButton() }.width(UI_TOUCH_TARGET_MIN).flexShrink(0)
             }
             if (this.toolbarReady && this.hasPermissionOptions) {
-              this.composerPermissionButton()
+              Row() { this.composerPermissionButton() }.width(UI_TOUCH_TARGET_MIN).flexShrink(0)
+            }
+            if (this.toolbarReady && this.hasModelChip()) {
+              Row() { this.composerModelButton(true) }.width(UI_TOUCH_TARGET_MIN).flexShrink(0)
             }
             Button() {
               Text(this.input.length > 0 ? this.input : this.placeholder)
@@ -958,18 +1003,11 @@ export struct ConversationComposer {
         .padding({
           left: 10,
           right: 10,
-          // 浮动收起态与左侧 HdsTabs/miniBar 共用 52vp：44vp 内容 + 4vp × 2。
-          top: this.expanded() ? 8 : 4,
-          bottom: this.expanded() ? 8 : 4,
+          // 收起态由 8vp 抓手和 ≥44vp 内容组成，字号增大时允许正文撑高。
+          top: this.expanded() ? 8 : 0,
+          bottom: this.expanded() ? 8 : 0,
         })
-        // 只让系统材质作用于内容层；透明或不支持材质时由 Stack 底层兜底。
         .backgroundColor(Color.Transparent)
-        .borderRadius(this.expanded() ? UI_RADIUS_CONTAINER : 32)
-        .clip(true)
-        // 只对输入区使用浮动操作栏材质，工具栏 Popup 保持系统默认。
-        .systemMaterial(this.floatingGlass
-          ? this.floatingGlassMaterial
-          : uiMaterial.Material.empty)
       }
       .width('100%')
       .constraintSize({ minHeight: 36 })
@@ -980,8 +1018,7 @@ export struct ConversationComposer {
         color: this.floatingGlass
           ? $r('app.color.composer_hairline') : $r('app.color.composer_border'),
       })
-      // 收起态使用实际高度的一半做胶囊圆角，避免动画在 999→12 间插值抖动。
-      .borderRadius(this.expanded() ? UI_RADIUS_CONTAINER : 32)
+      .borderRadius(COMPOSER_SURFACE_RADIUS)
       .clip(true)
       .animation({ duration: UI_MOTION_BASE, curve: UI_CURVE_MOVE })
     }

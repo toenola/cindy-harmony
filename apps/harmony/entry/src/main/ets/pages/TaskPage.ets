@@ -1,3 +1,4 @@
+import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { UiEmptyState, UiInlineError } from '../components/common/UiStatus';
 import { UI_FONT_ACTION_SMALL, UI_FONT_BODY, UI_MOTION_BASE, getSystemFontSizeScale } from '../components/UiKit';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
@@ -290,6 +291,7 @@ import {
 import { TurnStatusBar } from '../components/TurnStatusBar';
 import { ImageViewer } from '../components/ImageViewer';
 import {
+  generationRateLabel,
   generationStatusLabel,
   SessionGenerationStatus,
 } from '../core/messages/GenerationStatus';
@@ -596,6 +598,7 @@ export struct TaskPageContent {
   @Prop paneDeviceId: string = '';
   @Prop paneSessionId: string = '';
   @Prop collabModeEntry: boolean = false;
+  @Prop collabPanelOpen: boolean = false;
   @Prop collabRole: string = '';
   @Prop standaloneDetail: boolean = false;
   /**
@@ -624,7 +627,6 @@ export struct TaskPageContent {
   @Prop paneListCollapsed: boolean = false;
   /** 双栏父页面提供；存在时标题栏最左侧显示收起 / 展开任务列表按钮（D-015）。 */
   onTogglePaneList: (() => void) | undefined = undefined;
-  @State private compactHeaderCollab: boolean = true;
   @State private narrowTaskHeader: boolean = false;
   @State paneActivationRevision: number = 0;
   /** 分栏父页面传入，供展开后的 Composer 对齐可用底边。 */
@@ -896,6 +898,7 @@ export struct TaskPageContent {
   private accountUsageRefreshTimer: number = -1;
   /** 主操作与低频会话信息分层展示，避免展开屏菜单被元信息撑成近全屏面板。 */
   @State sessionActionInfoMode: boolean = false;
+  private infoFolderScope: TaskPresentationScope | undefined = undefined;
   @State private sharedManagementOpen: boolean = false;
   @State sessionActionProjectMode: boolean = false;
   @State sessionActionProjects: string[] = [];
@@ -1017,7 +1020,6 @@ export struct TaskPageContent {
   private workClockTimer: number = -1;
   /** 服务端生成指标；只有明确可靠且仍在生成时才显示 tok/s。 */
   @State turnStartedAtMs: number = 0;
-  @State turnTokenUsage: number = 0;
   @State turnSideTaskRunning: boolean = false;
   @State turnRetryPhase: string = '';
   @State turnRetryProgress: string = '';
@@ -1181,7 +1183,6 @@ export struct TaskPageContent {
     this.pendingModelSelectionKey = '';
     this.stopWorkClock();
     this.turnStartedAtMs = 0;
-    this.turnTokenUsage = 0;
     this.turnSideTaskRunning = false;
     this.turnRetryPhase = '';
     this.turnRetryProgress = '';
@@ -2123,6 +2124,23 @@ export struct TaskPageContent {
 
   private currentAgentTab(): string {
     return modelAgentId(this.agentKindForCapability(this.session() ?? new RemoteSession()));
+  }
+
+  private composerEngineKind(): string {
+    return this.pendingAgentSwitchIntent?.targetAgentKind || this.session()?.agentKind || this.composerAgentKind();
+  }
+
+  private composerEngineProvider(): string {
+    return this.pendingAgentSwitchIntent?.providerId || this.session()?.providerId || '';
+  }
+
+  private composerPluginIcon(): string {
+    const provider = this.composerEngineProvider();
+    if (!isPluginEngineSession(this.composerEngineKind(), provider)) return '';
+    const store = AppServices.instance.pluginEngines;
+    return store.find(this.currentAgentDeviceId() || this.deviceId, provider)?.iconDataUrl
+      || store.find(this.deviceId, provider)?.iconDataUrl
+      || this.pickerPluginRows.find((row: PluginEngine): boolean => row.providerId === provider)?.iconDataUrl || '';
   }
 
   private composerAgentKind(): string {
@@ -3347,20 +3365,23 @@ export struct TaskPageContent {
     this.error = '';
     this.collapseComposerAfterSend();
     if (deferForCreation) {
+      this.refreshQueueState();
       this.takeOverTailAfterSend();
       return;
     }
     this.sending = true;
     this.error = '';
-    AppServices.instance.inputQueue.enqueueDocument(
-      this.deviceId, s, serialized, readyImages, readyFiles, reservedClientId).then(() => {
+    const dispatch = AppServices.instance.inputQueue.enqueueDocument(
+      this.deviceId, s, serialized, readyImages, readyFiles, reservedClientId);
+    this.refreshQueueState();
+    this.takeOverTailAfterSend();
+    dispatch.then(() => {
       if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       this.sending = false;
-      this.takeOverTailAfterSend();
-    }).catch((e: Error) => {
+    }).catch(() => {
       if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       this.sending = false;
-      this.error = `消息未确认发送：${e.message}`;
+      this.refreshQueueState();
     });
   }
 
@@ -4875,81 +4896,50 @@ export struct TaskPageContent {
     this.exitShareSelection();
   }
 
-  /** 消息范围选择栏：独立于 Composer，避免选择按钮与输入法/草稿生命周期互相干扰。 */
+  @Builder
+  shareSelectionHeader() {
+    Row({ space: 8 }) {
+      UiIconButton({ glyph: $r('sys.symbol.xmark'),
+        label: this.v12String('v12_cancel_selection'), onAction: () => this.exitShareSelection() })
+      Text($r('app.string.v12_selected_messages', this.shareSelectionCount))
+        .fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_primary'))
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+      Button(this.allVisibleShareMessagesSelected(this.shareSelectionCount) ? $r('app.string.v12_clear') : $r('app.string.v12_select_all'))
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .fontSize(UI_FONT_ACTION_SMALL)
+        .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+        .enabled(!this.shareSelectionBusy && this.visibleShareableMessageIds().length > 0)
+        .onClick(() => {
+          if (this.allVisibleShareMessagesSelected(this.shareSelectionCount)) this.clearShareMessages();
+          else this.selectAllShareMessages();
+        })
+    }
+    .width('100%').padding({ left: 8, right: 12 })
+    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+  }
+
+  private allVisibleShareMessagesSelected(count: number): boolean {
+    return count > 0 && count === this.visibleShareableMessageIds().length;
+  }
+
+  /** 常驻底部工具栏随消息区布局，不覆盖内容或恢复输入框。 */
   @Builder
   shareSelectionBar() {
-    Column({ space: 6 }) {
-      Row({ space: 8 }) {
-        UiIconButton({ glyph: $r('sys.symbol.xmark'),
-          label: uiAccessibleString(this.getUIContext(), $r('app.string.v12_cancel_selection')),
-          onAction: () => this.exitShareSelection() })
-
-        Text($r('app.string.v12_selected_messages', this.shareSelectionCount))
-          .fontSize(uiFontSize(14))
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-
-        Button($r('app.string.v12_share'))
-          .height(36)
-          .padding({ left: 15, right: 15 })
-          .fontSize(uiFontSize(13))
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.chat_cta_text'))
-          .backgroundColor($r('app.color.chat_cta'))
-          .borderRadius(UI_RADIUS_PILL)
-          .enabled(this.shareSelectionCanShare())
-          .opacity(this.shareSelectionCanShare() ? 1 : 0.42)
-          .clickEffect(UI_CLICK_EFFECT)
-          .onClick(() => void this.shareConversationAsImage())
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-
-      Row({ space: 8 }) {
-        Button($r('app.string.v12_select_all'))
-          .layoutWeight(1)
-          .height(32)
-          .fontSize(uiFontSize(12))
-          .fontColor($r('app.color.text_primary'))
-          .backgroundColor($r('app.color.bg_chip'))
-          .borderRadius(UI_RADIUS_PILL)
-          .enabled(!this.shareSelectionBusy && this.visibleShareableMessageIds().length > 0)
-          .clickEffect(UI_CLICK_EFFECT)
-          .onClick(() => this.selectAllShareMessages())
-        Button($r('app.string.v12_clear'))
-          .layoutWeight(1)
-          .height(32)
-          .fontSize(uiFontSize(12))
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor($r('app.color.bg_chip'))
-          .borderRadius(UI_RADIUS_PILL)
-          .enabled(!this.shareSelectionBusy && this.shareSelectionCount > 0)
-          .clickEffect(UI_CLICK_EFFECT)
-          .onClick(() => this.clearShareMessages())
+    Column() {
+      Divider().color($r('app.color.border'))
+      Row({ space: 12 }) {
         Text(this.sessionStreaming
           ? $r('app.string.v12_wait_generation') : $r('app.string.v12_visible_messages_only'))
-          .fontSize(uiFontSize(11))
-          .fontColor($r('app.color.text_tertiary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(2)
-          .textAlign(TextAlign.End)
+          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+        UiActionButton({ label: $r('app.string.v12_share'), kind: UiActionKind.Primary,
+          actionEnabled: this.shareSelectionCanShare(),
+          onAction: () => void this.shareConversationAsImage() })
       }
-      .width('100%')
+      .width('100%').constraintSize({ maxWidth: CHAT_INSET_MAX_WIDTH })
+      .padding({ left: 16, right: 16, top: 8, bottom: 8 })
     }
-    .width('calc(100% - 24vp)')
-    .constraintSize({ maxWidth: CHAT_INSET_MAX_WIDTH })
-    .alignSelf(ItemAlign.Center)
-    .margin({ left: 12, right: 12, top: 4, bottom: 10 })
-    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-    .backgroundColor($r('app.color.bg_card'))
-    .backgroundBlurStyle(BlurStyle.Thin)
-    .border({ width: 1, color: $r('app.color.border') })
-    .borderRadius(UI_RADIUS_CONTAINER)
-    .transition(uiRevealTransition())
+    .width('100%').backgroundColor($r('app.color.bg_card'))
   }
 
   /** 第 index 段导出内容的项区间。 */
@@ -5145,7 +5135,6 @@ export struct TaskPageContent {
   private syncGenerationStatus(): void {
     const status = AppServices.instance.messages.getGenerationStatus(this.sessionId, this.deviceId);
     this.turnStartedAtMs = AppServices.instance.messages.getSessionRunStartedAt(this.sessionId, this.deviceId);
-    this.turnTokenUsage = status.tokenUsage;
     this.turnSideTaskRunning = status.sideTaskRunning;
     this.turnRetryPhase = status.retryPhase;
     this.turnRetryProgress = status.retryProgress;
@@ -5159,15 +5148,18 @@ export struct TaskPageContent {
     return harmonyV12String(this.getUIContext().getHostContext(), name, ...args);
   }
 
-  /** 服务端没有给出可靠实时指标时返回空串，保留已有“生成中/时长”反馈。 */
-  private generationStatusText(): string {
+  private generationStatusSnapshot(): SessionGenerationStatus {
     const status = new SessionGenerationStatus();
     status.isRunning = this.sessionStreaming;
     status.outputTokens = this.generationOutputTokens;
     status.generationDurationMs = this.generationDurationMs;
     status.generationActive = this.generationActive;
     status.generationReliable = this.generationReliable;
-    return generationStatusLabel(status);
+    return status;
+  }
+
+  private generationStatusText(): string {
+    return generationStatusLabel(this.generationStatusSnapshot());
   }
 
   /** 进入会话/重试后定位到最新消息；等待列表完成布局，并阻止首屏翻页抢占锚点。 */
@@ -5913,7 +5905,10 @@ export struct TaskPageContent {
   }
 
   /** 正常发送后立即释放 TextArea 焦点并回到单行工具栏。 */
+  @State private composerSendCollapseRevision: number = 0;
+
   private collapseComposerAfterSend(): void {
+    this.composerSendCollapseRevision += 1;
     this.collapseComposerSurface();
   }
 
@@ -6474,7 +6469,7 @@ export struct TaskPageContent {
             running: (this.sessionStreaming || this.sending || this.newSessionCreationStatus === 'running')
               && (this.initialLoadResolved || this.items.length > 0 || this.sending),
             startedAtMs: this.turnStartedAtMs,
-            tokenUsage: this.sending && !this.sessionStreaming ? 0 : this.turnTokenUsage,
+            rateLabel: generationRateLabel(this.generationStatusSnapshot()),
             sideTaskRunning: this.turnSideTaskRunning,
             retryPhase: this.turnRetryPhase,
             retryProgress: this.turnRetryProgress,
@@ -6949,56 +6944,54 @@ export struct TaskPageContent {
     Menu() {
       if (this.headerFolderInMenu() && this.headerFolderVisible()) {
         MenuItemGroup() {
-          this.sessionMenuItem('项目文件夹', $r('sys.symbol.folder'), false, () => this.openHeaderFolderFromMenu())
+          this.sessionMenuItem($r('app.string.task_detail_folder'), $r('sys.symbol.folder'), false, () => this.openHeaderFolderFromMenu())
         }
       }
 
       MenuItemGroup({ header: this.sessionMenuHeader() }) {
-        this.sessionMenuItem('重命名', $r('sys.symbol.doc_text'), false,
+        this.sessionMenuItem($r('app.string.v12_interaction_rename_label'), $r('sys.symbol.square_and_pencil'), false,
           () => { this.sessionActionOpen = false; this.sessionRenameMode = true; })
-        this.sessionMenuItem('AI 起名', $r('sys.symbol.wand_and_stars'), false,
+        this.sessionMenuItem($r('app.string.task_detail_ai_title'), $r('sys.symbol.wand_and_stars'), false,
           () => void this.generateSessionRename())
       }
       MenuItemGroup() {
         this.sessionMenuItem(this.v12String('v139_home_shared'), $r('sys.symbol.person_2'), false,
           () => { this.closeSessionActions(); this.sharedManagementOpen = true; })
-        this.sessionMenuItem('复制任务链接', $r('sys.symbol.link'), false, () => {
-          this.copyPlainText(`cindy://session/${encodeURIComponent(this.sessionId)}`, '已复制任务链接');
+        this.sessionMenuItem($r('app.string.task_detail_copy_link'), $r('sys.symbol.link'), false, () => {
+          this.copyPlainText(`cindy://session/${encodeURIComponent(this.sessionId)}`, this.v12String('task_detail_copied'));
         })
         if (this.items.length > 0) {
           this.sessionMenuItem(this.v12String('v12_select_messages_share'), $r('sys.symbol.checkmark_circle'), false, () => {
             this.closeSessionActions();
             this.enterShareSelection();
           })
-          this.sessionMenuItem(this.v12String('v12_share_as_image'), $r('sys.symbol.arrow_up'), false, () => {
+          this.sessionMenuItem(this.v12String('v12_share_as_image'), $r('sys.symbol.share'), false, () => {
             this.closeSessionActions();
             void this.shareConversationAsImage();
           })
         }
       }
       MenuItemGroup() {
-        this.sessionMenuItem((this.session()?.pinnedAt ?? '').length > 0 ? '取消置顶' : '置顶',
+        this.sessionMenuItem((this.session()?.pinnedAt ?? '').length > 0 ? $r('app.string.task_detail_unpin') : $r('app.string.task_detail_pin'),
           $r('sys.symbol.pin'), false, () => this.toggleSessionPinned())
         if (this.sessionAllowsProjectMove()) {
-          this.sessionMenuItem('移到项目', $r('sys.symbol.folder'), false, () => {
+          this.sessionMenuItem($r('app.string.task_detail_move'), $r('sys.symbol.folder'), false, () => {
             this.sessionActionOpen = false;
             void this.openSessionProjectMove();
           })
         }
         if ((this.session()?.agentKind ?? '') === 'pi') {
-          this.sessionMenuItem('任务分支', $r('sys.symbol.split'), false, () => this.openSessionTree())
+          this.sessionMenuItem($r('app.string.task_detail_tree'), $r('sys.symbol.split'), false, () => this.openSessionTree())
         }
-        this.sessionMenuItem('会话信息', $r('sys.symbol.doc_text'), false,
+        this.sessionMenuItem($r('app.string.task_detail_info'), $r('sys.symbol.info_circle'), false,
           () => { this.sessionActionOpen = false; this.sessionActionInfoMode = true; })
       }
       MenuItemGroup() {
-        this.sessionMenuItem(this.session()?.status === 'archived' ? '取消归档' : '归档任务',
-          $r('sys.symbol.archivebox'), false, () => this.archiveOrRestoreSession())
-        this.sessionMenuItem('删除任务', $r('sys.symbol.trash'), true, () => this.confirmDeleteSession())
+        this.sessionMenuItem(this.session()?.status === 'archived' ? $r('app.string.task_detail_restore') : $r('app.string.task_detail_archive'),
+          $r('sys.symbol.archivebox'), this.session()?.status !== 'archived', () => this.archiveOrRestoreSession())
+        this.sessionMenuItem($r('app.string.task_detail_delete'), $r('sys.symbol.trash'), true, () => this.confirmDeleteSession())
       }
     }
-    .width(264)
-    .font({ size: 15, weight: FontWeight.Regular })
     .id(uiOverlayBuildId('session-menu'))
   }
 
@@ -7007,7 +7000,7 @@ export struct TaskPageContent {
   sessionMenuHeader() {
     Column({ space: 3 }) {
       Text(this.sessionTitle())
-        .fontSize(15)
+        .fontSize(UI_FONT_BODY)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary'))
         .maxLines(1)
@@ -7015,10 +7008,10 @@ export struct TaskPageContent {
         .width('100%')
       Row({ space: 4 }) {
         Text(this.sessionMenuAgentGlyph())
-          .fontSize(12)
+          .fontSize(UI_FONT_CAPTION)
           .fontColor($r('app.color.text_secondary'))
         Text(this.sessionMenuMetaText())
-          .fontSize(12)
+          .fontSize(UI_FONT_CAPTION)
           .fontColor($r('app.color.text_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -7029,8 +7022,8 @@ export struct TaskPageContent {
       Column() {
         if (this.runtimeRouteLocked()) {
           Text(this.v12String('v132_remote_runtime_read_only'))
-            .fontSize(11)
-            .lineHeight(15)
+            .fontSize(UI_FONT_CAPTION)
+            .lineHeight('16fp')
             .fontColor($r('app.color.text_tertiary'))
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -7040,7 +7033,7 @@ export struct TaskPageContent {
         }
       }
       .width('100%')
-      .height(30)
+      .height('32fp')
       .alignItems(HorizontalAlign.Start)
       .clip(true)
     }
@@ -7054,15 +7047,15 @@ export struct TaskPageContent {
   sessionMenuUsageLines() {
     if (this.accountUsageLoading) {
       Text(this.v12String('v131_usage_loading'))
-        .fontSize(11).lineHeight(15).fontColor($r('app.color.text_tertiary')).width('100%')
+        .fontSize(UI_FONT_CAPTION).lineHeight('16fp').fontColor($r('app.color.text_tertiary')).width('100%')
     } else if (this.accountUsageRoute === this.currentUsageRoute() && this.accountUsage.lines.length > 0) {
       Row({ space: 4 }) {
         if (this.accountUsage.source === 'plugin') {
           PluginEngineMark({ iconDataUrl: this.accountUsageIcon, markSize: 12 })
         }
         Text(this.sessionMenuUsageText())
-          .fontSize(11)
-          .lineHeight(15)
+          .fontSize(UI_FONT_CAPTION)
+          .lineHeight('16fp')
           .fontColor($r('app.color.text_tertiary'))
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -7072,7 +7065,7 @@ export struct TaskPageContent {
       .alignItems(VerticalAlign.Top)
     } else {
       Text(this.v12String('v131_usage_unavailable'))
-        .fontSize(11).lineHeight(15).fontColor($r('app.color.text_tertiary')).width('100%')
+        .fontSize(UI_FONT_CAPTION).lineHeight('16fp').fontColor($r('app.color.text_tertiary')).width('100%')
     }
   }
 
@@ -7089,14 +7082,14 @@ export struct TaskPageContent {
   }
 
   private sessionMenuMetaText(): string {
-    const parts: string[] = [modelAgentLabel(this.session()?.agentKind ?? ''), this.currentModelLabel() || '默认模型'];
+    const parts: string[] = [modelAgentLabel(this.session()?.agentKind ?? ''), this.currentModelLabel() || this.v12String('task_detail_default_model')];
     const location = this.agentLocationName();
     if (location.length > 0) parts.push(location);
     return parts.join(' · ');
   }
 
   @Builder
-  sessionMenuItem(label: string, symbol: Resource, danger: boolean, action: () => void) {
+  sessionMenuItem(label: ResourceStr, symbol: Resource, danger: boolean, action: () => void) {
     MenuItem({ content: label, symbolStartIcon: this.sessionMenuSymbol(symbol, danger) })
       .contentFontColor(danger ? $r('app.color.danger') : $r('app.color.text_primary'))
       .enabled(!this.sessionActionBusy && !this.isCreationBlockingRemoteOps())
@@ -7115,76 +7108,105 @@ export struct TaskPageContent {
     return uiSheetOptions(title, (): void => {}, SheetSize.FIT_CONTENT, extras);
   }
 
-  /** 重命名：底部表单，系统标题和关闭按钮；保存沿用 saveSessionRename。 */
-  @Builder
-  sessionRenameSheet() {
-    Column({ space: 12 }) {
-      TextInput({ placeholder: '任务名称', text: this.sessionRenameDraft })
-        .fontSize(uiFontSize(15))
-        .fontColor($r('app.color.text_primary'))
-        .caretColor($r('app.color.accent'))
-        .height(44)
-        .padding({ left: 12, right: 12 })
-        .backgroundColor($r('app.color.bg_chip'))
-        .borderRadius(UI_RADIUS_CONTROL)
-        .enabled(!this.sessionActionBusy)
-        .onChange((value: string) => this.sessionRenameDraft = value)
-      Button(this.sessionActionBusy ? '保存中…' : '保存')
-        .width('100%')
-        .height(44)
-        .fontSize(uiFontSize(14))
-        .fontColor($r('app.color.chat_cta_text'))
-        .backgroundColor($r('app.color.chat_cta'))
-        .borderRadius(UI_RADIUS_PILL)
-        .enabled(!this.sessionActionBusy && this.sessionRenameDraft.trim().length > 0)
-        .onClick(() => this.saveSessionRename())
+  private sessionDetailSheetOptions(rename: boolean): SheetOptions {
+    const extras = new UiSheetExtras();
+    extras.preferType = SheetType.CENTER;
+    const options = uiSheetOptions(rename ? $r('app.string.v12_interaction_rename_label')
+      : $r('app.string.task_detail_info'), (): void => {
+      if (rename) return;
+      const folderScope = this.infoFolderScope;
+      this.infoFolderScope = undefined;
+      if (folderScope !== undefined && this.isCurrentPresentationScope(folderScope)) this.showProjectActions();
+    }, SheetSize.FIT_CONTENT, extras);
+    options.width = 480;
+    options.dragBar = false;
+    if (rename) {
+      options.showClose = false;
+      options.keyboardAvoidMode = SheetKeyboardAvoidMode.TRANSLATE_AND_SCROLL;
     }
-    .width('100%')
-    .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+    return options;
   }
 
-  /** 会话信息：底部表单，列出工作目录等元信息，点行复制。 */
+  private canSaveSessionRename(): boolean {
+    const title = this.sessionRenameDraft.trim();
+    return !this.sessionActionBusy && title.length > 0 && title !== this.sessionTitle().trim();
+  }
+
+  @Builder
+  sessionRenameSheet() {
+    Column({ space: 16 }) {
+      TextInput({ placeholder: $r('app.string.task_detail_name'), text: this.sessionRenameDraft })
+        .fontSize(UI_FONT_BODY)
+        .placeholderFont({ size: UI_FONT_BODY })
+        .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+        .cancelButton({ style: CancelButtonStyle.INPUT })
+        .defaultFocus(true)
+        .enableKeyboardOnFocus(true)
+        .enterKeyType(EnterKeyType.Done)
+        .accessibilityText(this.v12String('task_detail_name'))
+        .enabled(!this.sessionActionBusy)
+        .onChange((value: string) => this.sessionRenameDraft = value)
+        .onSubmit(() => this.saveSessionRename())
+      Row({ space: 12 }) {
+        UiActionButton({ label: $r('app.string.v139_home_cancel'), actionEnabled: !this.sessionActionBusy,
+          onAction: () => { this.sessionRenameMode = false; } })
+        UiActionButton({ label: this.sessionActionBusy ? $r('app.string.task_detail_saving') : $r('app.string.v139_home_save'),
+          kind: UiActionKind.Primary, actionEnabled: this.canSaveSessionRename(), onAction: () => this.saveSessionRename() })
+      }
+      .width('100%').justifyContent(FlexAlign.End)
+    }
+    .width('100%').constraintSize({ maxWidth: 480 }).alignSelf(ItemAlign.Center)
+    .padding({ left: 20, right: 20, top: 8, bottom: 20 })
+  }
+
   @Builder
   sessionInfoSheet() {
     Scroll() {
-      Column({ space: 8 }) {
-        Text(this.sessionTitle())
-          .fontSize(uiFontSize(13))
-          .fontColor($r('app.color.text_secondary'))
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-        if (!AppServices.instance.isSharedTaskPeer(this.deviceId) && (this.session()?.workingDir ?? '').length > 0) {
-          this.sessionMetadataRow('工作目录', this.session()?.workingDir ?? '', () => {
-            this.sessionActionOpen = false;
-            this.showProjectActions();
-          })
-        }
-        if ((this.session()?.worktreePath ?? '').length > 0) {
-          this.sessionMetadataRow('Worktree', this.session()?.worktreePath ?? '', () => {
-            this.copyPlainText(this.session()?.worktreePath ?? '', '已复制 Worktree 路径');
-          })
-        }
-        if (this.contextUsageLabel().length > 0) {
-          this.sessionMetadataRow('上下文用量', this.contextUsageLabel(), () => {})
-        }
-        ForEach(this.session()?.extraDirs ?? [], (path: string, index: number) => {
-          this.sessionMetadataRow(index === 0 ? '附加目录' : '', path,
-            () => this.copyPlainText(path, '已复制附加目录'))
-        }, (path: string, index: number) => `${index}-${path}`)
-        if ((this.session()?.parentSessionId ?? '').length > 0) {
-          this.sessionMetadataRow('父任务', this.session()?.parentSessionId ?? '', () => {
-            this.copyPlainText(this.session()?.parentSessionId ?? '', '已复制父任务 ID');
-          })
-        }
-        if ((this.session()?.orcaRole ?? '').length > 0) {
-          this.sessionMetadataRow('协作分支', this.session()?.orcaRole ?? '', () => {})
+      Column() {
+        UiListGroup({ heading: this.sessionTitle() }) {
+          if (this.headerFolderVisible()) {
+            Row() {
+              Column() {
+                UiListRow({ label: $r('app.string.task_detail_working_dir'), value: this.session()?.workingDir ?? '',
+                  showChevron: true, onRowClick: () => {
+                    const path = this.session()?.workingDir ?? '';
+                    if (!AppServices.instance.canReadWorkdir(this.deviceId, path)) return;
+                    this.infoFolderScope = this.presentationScope();
+                    this.sessionActionInfoMode = false;
+                  } })
+              }.layoutWeight(1)
+              UiIconButton({ glyph: $r('sys.symbol.rectangle_on_rectangle'),
+                label: this.v12String('task_detail_copy_working_dir'),
+                onAction: () => this.copySessionMetadata(this.session()?.workingDir ?? '') })
+            }.width('100%').padding({ right: 8 })
+          }
+          if ((this.session()?.worktreePath ?? '').length > 0) {
+            UiListRow({ label: $r('app.string.task_detail_worktree'), value: this.session()?.worktreePath ?? '',
+              actionHint: $r('app.string.task_detail_copy'), onRowClick: () => this.copySessionMetadata(this.session()?.worktreePath ?? '') })
+          }
+          if (this.contextUsageLabel().length > 0) {
+            UiListRow({ label: $r('app.string.task_detail_context'), value: this.contextUsageLabel() })
+          }
+          ForEach(this.session()?.extraDirs ?? [], (path: string, index: number) => {
+            UiListRow({ label: index === 0 ? $r('app.string.task_detail_extra_dirs') : '', value: path,
+              actionHint: $r('app.string.task_detail_copy'), onRowClick: () => this.copySessionMetadata(path) })
+          }, (path: string, index: number) => `${index}-${path}`)
+          if ((this.session()?.parentSessionId ?? '').length > 0) {
+            UiListRow({ label: $r('app.string.task_detail_parent'), value: this.session()?.parentSessionId ?? '',
+              actionHint: $r('app.string.task_detail_copy'), onRowClick: () => this.copySessionMetadata(this.session()?.parentSessionId ?? '') })
+          }
+          if ((this.session()?.orcaRole ?? '').length > 0) {
+            UiListRow({ label: $r('app.string.task_detail_branch'), value: this.session()?.orcaRole ?? '' })
+          }
         }
       }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+      .width('100%').padding({ left: 12, right: 12, top: 4, bottom: 16 })
     }
-    .width('100%')
+    .width('100%').constraintSize({ maxWidth: 520 }).alignSelf(ItemAlign.Center)
+  }
+
+  private copySessionMetadata(value: string): void {
+    this.copyPlainText(value, this.v12String('task_detail_copied'));
   }
 
   /** 移到项目：列表类底部表单（MEDIUM / LARGE 两档）。 */
@@ -7245,9 +7267,9 @@ export struct TaskPageContent {
       .bindSheet($$this.sourceBadgeSheetOpen, this.sourceBadgeSheet(),
         uiSheetOptions(this.sourceBadgeSheetTitle, (): void => {}))
     Column().width(0).height(0)
-      .bindSheet($$this.sessionRenameMode, this.sessionRenameSheet(), this.sessionSheetOptions('重命名', false))
+      .bindSheet($$this.sessionRenameMode, this.sessionRenameSheet(), this.sessionDetailSheetOptions(true))
     Column().width(0).height(0)
-      .bindSheet($$this.sessionActionInfoMode, this.sessionInfoSheet(), this.sessionSheetOptions('会话信息', false))
+      .bindSheet($$this.sessionActionInfoMode, this.sessionInfoSheet(), this.sessionDetailSheetOptions(false))
     Column().width(0).height(0)
       .bindSheet($$this.sessionActionProjectMode, this.sessionProjectSheet(), this.sessionSheetOptions('移到项目', true))
   }
@@ -7364,28 +7386,6 @@ export struct TaskPageContent {
   }
 
   @Builder
-  sessionMetadataRow(label: string, value: string, action: () => void) {
-    Row({ space: 10 }) {
-      Text(label)
-        .fontSize(uiFontSize(12))
-        .fontColor($r('app.color.text_tertiary'))
-        .width(72)
-      Text(value)
-        .fontSize(uiFontSize(13))
-        .fontColor($r('app.color.text_secondary'))
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-    }
-    .width('100%')
-    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-    .backgroundColor($r('app.color.bg_chip'))
-    .borderRadius(UI_RADIUS_CONTROL)
-    .clickEffect(UI_LIST_CLICK_EFFECT)
-    .onClick(action)
-  }
-
-  @Builder
   taskIconButton(symbol: Resource, label: string, enabled: boolean, action: () => void) {
     UiIconButton({ glyph: symbol, label, actionEnabled: enabled, onAction: action })
   }
@@ -7408,19 +7408,21 @@ export struct TaskPageContent {
     }, UI_MOTION_BASE);
   }
 
-  /** 主控使用同款标签外观，但用 44vp 按钮承载点击热区。 */
+  /** 主控用 44vp 的协同入口，单独打开的 Worker 保留只读角色标签。 */
   @Builder
   collabRoleBadge() {
-    if (this.collabModeEntry && this.compactHeaderCollab) {
-      UiIconButton({ glyph: $r('sys.symbol.person_2'), label: this.collabRole,
-        actionEnabled: !this.shareSelectionActive, onAction: () => this.onCollab() })
-    } else if (this.collabModeEntry) {
-      Button() { this.collabBadgeText() }
-        .type(ButtonType.Normal).buttonStyle(ButtonStyleMode.TEXTUAL)
-        .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, maxWidth: 88, minHeight: UI_TOUCH_TARGET_MIN })
-        .padding(0).backgroundColor(Color.Transparent).flexShrink(0)
-        .accessibilityText(this.collabRole).enabled(!this.shareSelectionActive)
-        .onClick(() => this.onCollab())
+    if (this.collabModeEntry) {
+      UiIconButton({
+        glyph: $r('sys.symbol.person_line_turn_down_right_person'),
+        label: this.collabPanelOpen
+          ? `${this.collabRole} · ${this.v12String('v140_collab_panel_expanded')}` : this.collabRole,
+        actionEnabled: !this.shareSelectionActive,
+        onAction: () => this.onCollab(),
+      })
+        .backgroundColor(this.collabPanelOpen ? $r('sys.color.interactive_select') : Color.Transparent)
+        .borderRadius(UI_RADIUS_PILL)
+        .flexShrink(0)
+        .accessibilitySelected(this.collabPanelOpen)
     } else {
       this.collabBadgeText()
     }
@@ -7468,7 +7470,9 @@ export struct TaskPageContent {
   /** 双栏两侧 Header 统一为 44vp 内容高；保留 40vp 动作槽，避免详情侧雾化下沿额外下探。 */
   @Builder
   titleBarContent() {
-    if (this.collabEmbedded) {
+    if (this.shareSelectionActive) {
+      this.shareSelectionHeader()
+    } else if (this.collabEmbedded) {
       this.collabHeader()
     } else {
       this.taskHeader()
@@ -7533,8 +7537,6 @@ export struct TaskPageContent {
       const width = Number(area.width);
       const narrow = width < 360;
       if (narrow !== this.narrowTaskHeader) this.narrowTaskHeader = narrow;
-      const compact = width < 408 || getSystemFontSizeScale() >= 1.3;
-      if (compact !== this.compactHeaderCollab) this.compactHeaderCollab = compact;
     })
   }
 
@@ -8295,6 +8297,8 @@ export struct TaskPageContent {
       }
       ConversationComposer({
         pickerWindowHeight: this.interactionViewportHeight + this.paneKeyboardInset,
+        editorViewportHeight: this.interactionViewportHeight,
+        sendCollapseRevision: this.composerSendCollapseRevision,
         input: this.input,
         focused: this.composerFocused,
         surfaceExpanded: this.composerSurfaceVisible,
@@ -8319,7 +8323,11 @@ export struct TaskPageContent {
         permissionMode: this.effectivePermissionMode(),
         permissionLabel: this.currentPermissionModeLabel(),
         planModeEnabled: this.planModeEnabled,
-        agentLabel: modelAgentLabel(this.composerAgentKind()),
+        agentLabel: modelAgentLabel(this.composerEngineKind()),
+        agentKind: this.composerEngineKind(),
+        pluginEngine: isPluginEngineSession(this.composerEngineKind(), this.composerEngineProvider()),
+        pluginEngineIcon: this.composerPluginIcon(),
+        stopEnabled: !this.queueActionBlocked(),
         modelLabel: pendingSessionModelLabel(this.currentModelLabel(), this.pendingAgentSwitchIntent,
           this.v12String('v139_model_pending_send')),
         effortLabel: this.pendingAgentSwitchIntent === null ? this.currentModelEffortLabel() : '',
@@ -11633,34 +11641,23 @@ export struct TaskPageContent {
     }
   }
 
+  private shareMessageSelected(item: RenderMessageItem, revision: number): boolean {
+    return revision >= 0 && this.shareSelection.isSelected(this.shareMessageId(item));
+  }
+
   @Builder
   shareSelectionControl(item: RenderMessageItem) {
-    Button() {
-      Stack({ alignContent: Alignment.Center }) {
-        if (this.shareSelection.isSelected(this.shareMessageId(item))) {
-          SymbolGlyph($r('sys.symbol.checkmark'))
-            .fontSize(uiFontSize(14))
-            .fontColor([$r('app.color.chat_cta_text')])
-        }
-      }
-      .width(20)
-      .height(20)
-    }
-    .type(ButtonType.Circle)
-    .width(32)
-    .height(32)
-    .padding(0)
-    .backgroundColor(this.shareSelection.isSelected(this.shareMessageId(item))
-      ? $r('app.color.chat_cta') : $r('app.color.bg_chip'))
-    .border({ width: 1, color: this.shareSelection.isSelected(this.shareMessageId(item))
-      ? $r('app.color.chat_cta') : $r('app.color.border') })
-    .clickEffect(UI_ICON_CLICK_EFFECT)
-    .accessibilityText(this.v12String(this.shareSelection.isSelected(this.shareMessageId(item))
-      ? 'v12_deselect_message' : 'v12_select_message'))
-    .enabled(!this.shareSelectionBusy)
-    .onClick(() => {
-      this.toggleShareSelection(item);
-    })
+    Checkbox({ name: this.shareMessageId(item) })
+      .shape(CheckBoxShape.CIRCLE)
+      .select(this.shareMessageSelected(item, this.shareSelectionRevision))
+      .selectedColor($r('app.color.accent'))
+      .width(22).height(22).margin({ left: 8, right: 8, top: 8 })
+      .responseRegion({ x: -11, y: -8, width: 44, height: 44 })
+      .accessibilityText(this.v12String('v12_select_message'))
+      .enabled(!this.shareSelectionBusy)
+      .onChange((selected: boolean) => {
+        if (selected !== this.shareSelection.isSelected(this.shareMessageId(item))) this.toggleShareSelection(item);
+      })
   }
 
   @Builder
@@ -13556,12 +13553,10 @@ export struct TaskPageContent {
     this.projectMoveGeneration += 1;
     if (this.accountUsageRefreshTimer >= 0) clearTimeout(this.accountUsageRefreshTimer);
     this.accountUsageRefreshTimer = -1;
-    uiAnimateFastState(this.getUIContext(), () => {
-      this.sessionActionOpen = false;
-      this.sessionActionInfoMode = false;
-      this.sessionActionProjectMode = false;
-      this.sessionRenameMode = false;
-    });
+    this.sessionActionOpen = false;
+    this.sessionActionInfoMode = false;
+    this.sessionActionProjectMode = false;
+    this.sessionRenameMode = false;
   }
 
   private openSessionTree(): void {
@@ -13666,7 +13661,7 @@ export struct TaskPageContent {
 
   private saveSessionRename(): void {
     const title = this.sessionRenameDraft.trim();
-    if (title.length === 0) return;
+    if (!this.canSaveSessionRename()) return;
     const patch = new SessionMetaPatch();
     patch.title = title;
     void this.patchCurrentSession(patch);
@@ -15321,6 +15316,8 @@ export struct OrcaTaskDetail {
   private workerWheelGeneration: number = 0;
   private workerWheelLayoutPosition: number = -2;
   private workerWheelLayoutWidth: number = 0;
+  private workerWheelFontScale: number = 0;
+  @State private workerOverflowOpen: boolean = false;
   private workerWheelSlots: WorkerWheelSlot[] = [];
   private workerWheelNaturalWidths: number[] = [];
   @State leadPaneFraction: number = 0.5;
@@ -15713,22 +15710,20 @@ export struct OrcaTaskDetail {
   workerMark(worker: OrcaWorker, selected: boolean) {
     Stack({ alignContent: Alignment.TopEnd }) {
       Stack() {
-        if (worker.agentKind === 'codex' || worker.agentKind === 'cc' || worker.agentKind === 'claude-code') {
+        if (builtinEngineMark(worker.agentKind) !== '') {
           if (selected) {
-            Image(worker.agentKind === 'codex' ? $r('app.media.usage_provider_openai')
-              : $r('app.media.usage_provider_anthropic'))
+            Image(builtinEngineMark(worker.agentKind))
               .width(16).height(16).objectFit(ImageFit.Contain)
               .fillColor($r('app.color.chat_cta_text'))
           } else {
-            Image(worker.agentKind === 'codex' ? $r('app.media.usage_provider_openai')
-              : $r('app.media.usage_provider_anthropic'))
+            Image(builtinEngineMark(worker.agentKind))
               .width(16).height(16).objectFit(ImageFit.Contain)
           }
         } else if (isPluginEngineSession(worker.agentKind, worker.providerId)) {
           PluginEngineMark({ iconDataUrl: this.pluginIconUrl(worker), markSize: 16, monochrome: !selected,
             running: worker.status === 'running' })
         } else {
-          Text(worker.agentKind === 'pi' ? 'Pi' : 'AI')
+          Text('AI')
             .fontSize(uiFontSize(10))
             .fontWeight(FontWeight.Medium)
             .fontColor(selected ? $r('app.color.chat_cta_text') : $r('app.color.text_secondary'))
@@ -15758,6 +15753,7 @@ export struct OrcaTaskDetail {
     this.workerWheelPosition = WORKER_TAB_REST;
     this.workerWheelLayoutPosition = -2;
     this.workerWheelNaturalWidths = [];
+    this.workerOverflowOpen = false;
   }
 
   private workerWheelCenter(): number {
@@ -15769,44 +15765,105 @@ export struct OrcaTaskDetail {
     return Math.min(this.workers.length - 1, Math.max(0, position));
   }
 
+  private workerOverflowWidth(): number {
+    return Math.max(44, Math.ceil((String(this.workers.length).length + 1) * 10 * getSystemFontSizeScale() + 12));
+  }
+
   private workerWheelSlot(index: number): WorkerWheelSlot {
     const center = this.workerWheelCenter();
     const viewport = this.workerTabsWidth;
     const count = this.workers.length;
+    if (count === 0) return new WorkerWheelSlot();
+    const fontScale = getSystemFontSizeScale();
+    if (this.workerWheelFontScale !== fontScale) {
+      this.workerWheelFontScale = fontScale;
+      this.workerWheelNaturalWidths = [];
+      this.workerWheelLayoutPosition = -2;
+    }
     if (this.workerWheelLayoutPosition !== center || this.workerWheelLayoutWidth !== viewport) {
       if (this.workerWheelNaturalWidths.length !== count) {
         const context = this.getUIContext();
         const measure = context.getMeasureUtils();
         this.workerWheelNaturalWidths = this.workers.map((worker: OrcaWorker): number => Math.ceil(
           context.px2vp(Number(measure.measureTextSize({
-            textContent: this.workerTabName(worker), fontSize: uiFontSize(13), fontWeight: FontWeight.Medium,
+            textContent: this.workerTabName(worker), fontSize: UI_FONT_SECONDARY, fontWeight: FontWeight.Medium,
           }).width))) + 40);
       }
-      const slots: WorkerWheelSlot[] = [];
-      let edge = 0;
-      for (let j = 0; j < count; j++) {
+      const slots = this.workerWheelNaturalWidths.map((natural: number): WorkerWheelSlot => {
         const slot = new WorkerWheelSlot();
-        const t = Math.max(0, 1 - Math.abs(j - center) / 2);
-        slot.focus = count <= 2 ? 1 : t * t;
-        const maxWidth = count <= 2 ? (viewport - WORKER_TAB_GAP * (count - 1)) / count : viewport - 4;
-        const natural = Math.max(WORKER_TAB_MIN_WIDTH, Math.min(maxWidth, this.workerWheelNaturalWidths[j]));
-        slot.chipWidth = WORKER_TAB_MIN_WIDTH + (natural - WORKER_TAB_MIN_WIDTH) * slot.focus;
-        const visualWidth = slot.chipWidth * (0.85 + 0.15 * slot.focus);
-        slot.centerX = edge + visualWidth / 2;
-        edge += visualWidth + WORKER_TAB_GAP;
-        slots.push(slot);
+        slot.chipWidth = Math.max(WORKER_TAB_MIN_WIDTH, natural);
+        slot.focus = 1;
+        return slot;
+      });
+      const selected = Math.round(center);
+      const farthest = slots.map((_slot: WorkerWheelSlot, i: number): number => i)
+        .filter((i: number): boolean => i !== selected)
+        .sort((a: number, b: number): number => Math.abs(b - center) - Math.abs(a - center) || b - a);
+      let total = slots.reduce((width: number, slot: WorkerWheelSlot): number => width + slot.chipWidth, 0)
+        + WORKER_TAB_GAP * (count - 1);
+      for (const i of farthest) {
+        if (total <= viewport) break;
+        const slot = slots[i];
+        const flexible = slot.chipWidth - WORKER_TAB_MIN_WIDTH;
+        const reduction = Math.min(flexible, total - viewport);
+        slot.chipWidth -= reduction;
+        total -= reduction;
+        slot.focus = flexible > 0 ? 1 - reduction / flexible : 0;
       }
-      const left = Math.floor(center);
-      const right = Math.min(count - 1, left + 1);
-      const origin = slots[left].centerX + (slots[right].centerX - slots[left].centerX) * (center - left);
+      if (total > viewport && farthest.length > 0) {
+        // Reserve the overflow control once, then remove only as many distant icons as needed.
+        total += this.workerOverflowWidth() + WORKER_TAB_GAP;
+        for (const i of farthest) {
+          total -= slots[i].chipWidth + WORKER_TAB_GAP;
+          slots[i].chipWidth = 0;
+          if (total <= viewport) break;
+        }
+        // A removed icon can free more space than necessary. Give the leftover to the closest visible tabs.
+        for (let j = farthest.length - 1; j >= 0 && total < viewport; j--) {
+          const i = farthest[j];
+          if (slots[i].chipWidth <= 0) continue;
+          const flexible = this.workerWheelNaturalWidths[i] - WORKER_TAB_MIN_WIDTH;
+          const growth = Math.max(0, Math.min(viewport - total, this.workerWheelNaturalWidths[i] - slots[i].chipWidth));
+          slots[i].chipWidth += growth;
+          total += growth;
+          slots[i].focus = flexible > 0 ? (slots[i].chipWidth - WORKER_TAB_MIN_WIDTH) / flexible : 0;
+        }
+      }
+      // If even the selected name by itself is wider than the viewport, use the available width.
+      if (total > viewport) {
+        slots[selected].chipWidth = Math.max(1, slots[selected].chipWidth - (total - viewport));
+      }
+      let edge = 0;
+      for (const slot of slots) {
+        if (slot.chipWidth <= 0) continue;
+        slot.centerX = edge + slot.chipWidth / 2;
+        edge += slot.chipWidth + WORKER_TAB_GAP;
+      }
       const maxOffset = Math.max(0, edge - WORKER_TAB_GAP - viewport);
-      const offset = count <= 2 ? 0 : Math.max(0, Math.min(maxOffset, origin - viewport / 2));
+      const offset = count <= 2 ? 0 : Math.max(0, Math.min(maxOffset, slots[selected].centerX - viewport / 2));
       slots.forEach((slot: WorkerWheelSlot): void => { slot.centerX -= offset; });
       this.workerWheelLayoutPosition = center;
       this.workerWheelLayoutWidth = viewport;
       this.workerWheelSlots = slots;
     }
     return this.workerWheelSlots[index] ?? new WorkerWheelSlot();
+  }
+
+  private hiddenWorkerTabIndexes(): number[] {
+    if (this.workerTabsWidth <= 0) return [];
+    this.workerWheelSlot(0);
+    return this.workerWheelSlots.map((_slot: WorkerWheelSlot, i: number): number => i)
+      .filter((i: number): boolean => this.workerWheelSlots[i].chipWidth === 0);
+  }
+
+  @Builder
+  workerOverflowMenu() {
+    Menu() {
+      ForEach(this.hiddenWorkerTabIndexes(), (index: number) => {
+        MenuItem({ content: this.workerTabName(this.workers[index]), labelInfo: this.workerStatus(this.workers[index]) })
+          .onClick(() => this.settleWorkerWheel(index))
+      }, (index: number): string => this.workers[index].id)
+    }
   }
 
   private workerTabKey(worker: OrcaWorker, index: number): string {
@@ -15843,15 +15900,16 @@ export struct OrcaTaskDetail {
     Stack() {
       Row() {
         this.workerMark(worker, active)
-        Text(this.workerTabName(worker))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-          .margin({ left: 6 * slot.focus, right: 4 * slot.focus })
-          .opacity(Math.min(1, slot.focus * 4))
-          .fontSize(UI_FONT_SECONDARY)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(active ? $r('app.color.chat_cta_text') : $r('app.color.text_primary'))
+        if (slot.focus > 0 && slot.chipWidth >= 40) {
+          Text(this.workerTabName(worker))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+            .margin({ left: 6 * slot.focus, right: 4 * slot.focus })
+            .fontSize(UI_FONT_SECONDARY)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(active ? $r('app.color.chat_cta_text') : $r('app.color.text_primary'))
+        }
       }
       .padding({ left: 4, right: 4 })
       .width('100%')
@@ -15860,7 +15918,7 @@ export struct OrcaTaskDetail {
       .border({ width: active ? 0 : 1, color: $r('app.color.border') })
       .borderRadius(UI_RADIUS_PILL)
       .clip(true)
-      .scale({ x: 0.85 + 0.15 * slot.focus, y: 0.85 + 0.15 * slot.focus })
+      .scale({ x: 1, y: 0.85 + 0.15 * slot.focus })
       .opacity(active ? 1 : (0.5 + 0.5 * slot.focus) * (worker.reachable ? 1 : 0.5))
     }
     .width(slot.chipWidth)
@@ -15881,9 +15939,22 @@ export struct OrcaTaskDetail {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.workerTabsWidth > 0) {
         ForEach(this.workers, (worker: OrcaWorker, index: number) => {
-          this.workerTabButton(worker, index, this.workerWheelSlot(index), this.workers.length <= 2
-            ? this.workerSelected(worker) : index === Math.round(this.workerWheelCenter()))
+          if (this.workerWheelSlot(index).chipWidth > 0) {
+            this.workerTabButton(worker, index, this.workerWheelSlot(index), index === Math.round(this.workerWheelCenter()))
+          }
         }, (worker: OrcaWorker, index: number) => this.workerTabKey(worker, index))
+        if (this.hiddenWorkerTabIndexes().length > 0) {
+          Button('+' + this.hiddenWorkerTabIndexes().length)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
+            .fontSize(UI_FONT_SECONDARY)
+            .padding(0)
+            .width(this.workerOverflowWidth())
+            .height(this.workerTabHeight())
+            .position({ x: this.workerTabsWidth - this.workerOverflowWidth(), y: 0 })
+            .onClick(() => { this.workerOverflowOpen = true; })
+            .bindMenu(this.workerOverflowOpen, this.workerOverflowMenu(),
+              uiMenuOptions(() => { this.workerOverflowOpen = false; }))
+        }
       }
     }
     .layoutWeight(1)
@@ -15982,6 +16053,7 @@ export struct OrcaTaskDetail {
         collabRole: this.role === 'lead' ? this.label('v138_collaboration_mode')
           : (this.role === 'worker' ? this.label('v138_worker') : ''),
         collabModeEntry: this.role === 'lead',
+        collabPanelOpen: this.workerVisible(),
         onCollab: (): void => this.openWorkers(),
       })
         .width(this.sideBySide() ? this.leadPaneWidth() : '100%')

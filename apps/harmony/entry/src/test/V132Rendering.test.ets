@@ -1,3 +1,4 @@
+import { generationRateLabel, SessionGenerationStatus } from '../main/ets/core/messages/GenerationStatus';
 import { describe, expect, it } from '@ohos/hypium';
 import {
   buildRenderItems, isRenderContinuation, OrcaCollabPresentation, orcaCollabCanExpand,
@@ -5,7 +6,7 @@ import {
   RenderItem, RenderMessageItem, RenderWorkGroupItem, turnFinalAssistantIds,
 } from '../main/ets/core/messages/MessageRender';
 import {
-  formatSessionActivityElapsed, formatSessionActivityTokens, sessionActivityElapsedMs, sessionActivityRetry,
+  formatSessionActivityElapsed, sessionActivityElapsedMs, sessionActivityRetry,
 } from '../main/ets/core/messages/SessionActivityPresentation';
 import { sentSessionMessageChipLabel } from '../main/ets/core/messages/SentQuotePresentation';
 import { freezeShareProjection } from '../main/ets/core/sharing/ConversationShareProjection';
@@ -454,15 +455,25 @@ export default function v132RenderingTests() {
       expect(sessionActivityElapsedMs(10000, 0)).assertEqual(0);
     });
 
-    // Unit · Mobile alignment: previous elapsed-only coverage does not exercise the visible
-    // token badge or the three distinct retry labels. 1000 tokens and 1/2 are minimal branches.
-    it('composer_activity_compacts_turn_tokens_and_omits_missing_usage', 0, () => {
-      expect(formatSessionActivityTokens(0)).assertEqual('');
-      expect(formatSessionActivityTokens(NaN)).assertEqual('');
-      expect(formatSessionActivityTokens(999)).assertEqual('999');
-      expect(formatSessionActivityTokens(1000)).assertEqual('1.0k');
-      expect(formatSessionActivityTokens(115300)).assertEqual('115.3k');
-      expect(formatSessionActivityTokens(1000000)).assertEqual('1000.0k');
+    // Unit · 状态条的速度有独立口径；消息气泡已有累计输出回退测试，但不能拿去填活动条。
+    it('composer_activity_shows_only_reliable_active_generation_rate', 0, () => {
+      const status = new SessionGenerationStatus();
+      status.isRunning = true;
+      status.tokenUsage = 6300;
+      expect(generationRateLabel(status)).assertEqual('');
+      status.outputTokens = 50;
+      status.generationDurationMs = 1000;
+      expect(generationRateLabel(status)).assertEqual('');
+      status.generationActive = true;
+      status.generationReliable = false;
+      expect(generationRateLabel(status)).assertEqual('');
+      status.generationReliable = true;
+      expect(generationRateLabel(status)).assertEqual('50 tok/s');
+      status.generationDurationMs = 0;
+      expect(generationRateLabel(status)).assertEqual('');
+      status.generationDurationMs = 1000;
+      status.isRunning = false;
+      expect(generationRateLabel(status)).assertEqual('');
     });
 
     it('composer_activity_distinguishes_retry_causes_without_guessing_tool_phases', 0, () => {

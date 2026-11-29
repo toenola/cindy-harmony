@@ -63,7 +63,9 @@ export function readTaskWindowMetrics(hostWindow: window.Window,
             if (x1 <= x0 || y1 <= y0) continue;
             const width = x1 - x0;
             const height = y1 - y0;
-            if (height > width && height >= rect.height * 0.8) {
+            // An obstruction touching an outer edge does not split the window.
+            // Outer system/cutout avoidance is already handled by the insets above.
+            if (height > width && height >= rect.height * 0.8 && x0 > 0 && x1 < rect.width) {
               result.creaseLeft = result.creaseRight === 0 ? pxToVp(x0) : Math.min(result.creaseLeft, pxToVp(x0));
               result.creaseRight = Math.max(result.creaseRight, pxToVp(x1));
             } else if (width > height && width >= rect.width * 0.8) {

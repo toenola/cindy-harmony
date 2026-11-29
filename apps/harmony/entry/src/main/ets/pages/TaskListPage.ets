@@ -1,3 +1,4 @@
+import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { CompanionStrip, readCompanionCompact, writeCompanionCompact } from '../components/companions/CompanionStrip';
 import { UiSplitHandle } from '../components/common/SplitHandle';
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
@@ -5,6 +6,7 @@ import { UiPanelHeading } from '../components/common/UiNavigation';
 import { UiEmptyState } from '../components/common/UiStatus';
 import { requestProjectSettingsClose } from '../components/projects/ProjectSettingsPanel';
 import { WorkdirBrowser, workdirBrowserSheetOptions } from './files/WorkdirBrowser';
+import { ConfigurationConstant } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import { PluginEngineMark } from '../components/PluginEngineMark';
@@ -111,6 +113,7 @@ import { readTaskWindowMetrics, TaskWindowMetrics } from './TaskWindowMetrics';
 import {
   compareTaskListLabels,
   compareTaskSessionsForList,
+  projectTaskListEntries,
   resolveTaskRightStatus,
   taskActivityAt,
   taskDisplayTitle,
@@ -120,6 +123,9 @@ import {
   taskListShouldShowFloatingBarAtBoundary,
   stableTaskKeys,
   TaskListCategory,
+  TaskListEntry,
+  TaskProjectGroup,
+  TaskProjectProjection,
   TaskRightStatusKind,
   TaskListSortMode,
   taskPreviewText,
@@ -128,6 +134,7 @@ import {
   taskVisibleInTaskList,
 } from './TaskListPresentation';
 import {
+  UI_COLOR_MODE_STORAGE_KEY,
   UI_FONT_ACTION_SMALL,
   UI_FONT_CAPTION,
   UI_FONT_LIST_TITLE,
@@ -156,32 +163,17 @@ const FLOATING_BAR_SHOW_DISTANCE = 8;
 const FLOATING_BAR_FLING_VELOCITY = 240;
 const FLOATING_BAR_SCROLL_NOISE = 0.25;
 /** 两侧 HdsNavigation 的 MINI 标题栏共用 56vp 内容高；分割线从其下方开始。 */
-const SPLIT_HEADER_HEIGHT = 56;
+const TASK_SPLIT_RULE_WIDTH = 1;
 /** 微信式分割提示：视觉紧凑，透明命中区仍保持可拖拽。 */
 /** 左侧标题栏不向列表内容额外延伸，避免首条会话落入标题栏的磨砂蒙层。 */
 const LIST_HEADER_MASK_EXTRA_HEIGHT = 0;
 /** 项目组内联展示的任务数上限，超出后由「查看全部」展开。 */
 const PROJECT_INLINE_LIMIT = 5;
 
-class TaskListEntry {
-  key: string = '';
-  deviceId: string = '';
-  deviceName: string = '';
-  session: RemoteSession = new RemoteSession();
-}
-
-class TaskProjectGroup {
-  key: string = '';
-  deviceId: string = '';
-  workingDir: string = '';
-  title: string = '';
-  latestActivityAt: string = '';
-  entries: TaskListEntry[] = [];
-}
-
 @Entry
 @Component
 struct TaskListPage {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private colorMode: number = -1;
   @State devices: PresenceSnapshot[] = [];
   @State entries: TaskListEntry[] = [];
   @State @Watch('usageCardScopeChanged') selectedDeviceId: string = '';
@@ -280,6 +272,7 @@ struct TaskListPage {
   @State viewportWidth: number = 0;
   @State viewportHeight: number = 0;
   @State private viewportOriginX: number = 0;
+  private lastSideAvoidance: string = '';
   @State private viewportOriginY: number = 0;
   @State private windowWidthBreakpoint: WidthBreakpoint = WidthBreakpoint.WIDTH_XS;
   @State private windowMetrics: TaskWindowMetrics = new TaskWindowMetrics();
@@ -331,6 +324,7 @@ struct TaskListPage {
   private displayOrderScope: string = '';
   private displayEntryKeys: string[] = [];
   private displayProjectKeys: string[] = [];
+  private displayAutomationProjectKeys: string[] = [];
   private keyboardWindow: window.Window | null = null;
   private keyboardHeightListening: boolean = false;
   private avoidAreaListening: boolean = false;
@@ -619,6 +613,10 @@ struct TaskListPage {
     for (let i = 0; i < groups.length; i++) {
       if (!this.projectCollapsed(groups[i].key)) prefs.openProjectKeys.push(groups[i].key);
     }
+    for (const group of projectTaskListEntries(this.regularEntries(), 'automations').groups) {
+      const key = this.taskFolderStateKey(group, 'automations');
+      if (!this.projectCollapsed(key)) prefs.openProjectKeys.push(key);
+    }
     prefs.fullyExpandedProjectKeys = this.expandedProjectKeys.slice();
     prefs.pinnedCollapsed = this.pinnedCollapsed;
     AppServices.instance.taskListPreferences.save(prefs);
@@ -628,6 +626,7 @@ struct TaskListPage {
     this.displayOrderScope = scope;
     this.displayEntryKeys = [];
     this.displayProjectKeys = [];
+    this.displayAutomationProjectKeys = [];
   }
 
   private refreshProjection(): void {
@@ -680,6 +679,10 @@ struct TaskListPage {
     this.prefetchPluginIcons(stable, devices);
     const groups = this.projectGroupsFrom(stable);
     this.displayProjectKeys = groups.map((group: TaskProjectGroup) => group.key);
+    if (this.activeListTab === 'automations') {
+      this.displayAutomationProjectKeys = this.taskFolderProjection('automations').groups
+        .map((group: TaskProjectGroup) => group.key);
+    }
     this.pruneResidentPanes();
     this.reconcileTaskSearchProjectKeys();
     this.collapseProjectGroupsOnce();
@@ -703,6 +706,9 @@ struct TaskListPage {
     this.projectCollapseInitialized = true;
     const keys: string[] = [];
     for (const group of this.projectGroups()) keys.push(group.key);
+    for (const group of projectTaskListEntries(this.regularEntries(), 'automations').groups) {
+      keys.push(this.taskFolderStateKey(group, 'automations'));
+    }
     this.collapsedProjectKeys = keys.filter((key: string) => this.savedOpenProjectKeys.indexOf(key) < 0);
   }
 
@@ -823,6 +829,7 @@ struct TaskListPage {
       const metrics = readTaskWindowMetrics(this.keyboardWindow, (value: number): number =>
         this.getUIContext().px2vp(value));
       this.windowMetrics = metrics;
+      this.traceSideAvoidance();
       this.safeWindowWidth = metrics.safeWidth;
       this.safeWindowHeight = metrics.safeHeight;
       this.safeWindowMultiWindow = metrics.multiWindow;
@@ -857,15 +864,34 @@ struct TaskListPage {
     return safe;
   }
 
-  // Apply only the portion not already excluded by the ArkUI root.
+  private symmetricWindowSideInset(): number {
+    const metrics = this.windowMetrics;
+    if (metrics.windowWidth <= 0 || metrics.multiWindow
+      || this.windowWidthBreakpoint < WidthBreakpoint.WIDTH_MD) return 0;
+    // Match the two outer gutters in wide windows. Include any portion
+    // ArkUI already excluded so we don't apply the same inset twice.
+    return Math.max(metrics.leftInset, metrics.rightInset, this.viewportOriginX,
+      metrics.windowWidth - this.viewportOriginX - this.viewportWidth);
+  }
+
   private foregroundLeftInset(): number {
-    return Math.max(0, this.windowMetrics.leftInset - this.viewportOriginX);
+    return Math.max(0, Math.max(this.windowMetrics.leftInset, this.symmetricWindowSideInset()) - this.viewportOriginX);
   }
 
   private foregroundRightInset(): number {
     if (this.windowMetrics.windowWidth <= 0) return 0;
     const end = this.viewportOriginX + this.viewportWidth;
-    return Math.max(0, end - (this.windowMetrics.windowWidth - this.windowMetrics.rightInset));
+    const inset = Math.max(this.windowMetrics.rightInset, this.symmetricWindowSideInset());
+    return Math.max(0, end - (this.windowMetrics.windowWidth - inset));
+  }
+
+  private traceSideAvoidance(): void {
+    if (this.viewportWidth <= 0) return;
+    const m = this.windowMetrics;
+    const shape = `${m.windowWidth}/${this.viewportOriginX}/${this.viewportWidth}/${m.leftInset}/${m.rightInset}/${m.creaseLeft}/${m.creaseRight}`;
+    if (shape === this.lastSideAvoidance) return;
+    this.lastSideAvoidance = shape;
+    hilog.debug(0, 'CindyTaskWindow', 'edge_vp window/rootX/rootWidth/left/right/foldLeft/foldRight=%{public}s', shape);
   }
 
   private foregroundX(): number {
@@ -2466,29 +2492,17 @@ struct TaskListPage {
   }
 
   private projectGroupsFrom(entries: TaskListEntry[]): TaskProjectGroup[] {
-    const groups: Map<string, TaskProjectGroup> = new Map();
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i];
-      const session = entry.session;
-      if (taskListCategory(session) !== 'projects') continue;
-      const projectDir = sessionProjectDirectory(session);
-      const key = taskProjectOrderKey(entry.deviceId, projectDir);
-      let group = groups.get(key);
-      if (group === undefined) {
-        group = new TaskProjectGroup();
-        group.key = key;
-        group.deviceId = entry.deviceId;
-        group.workingDir = projectDir;
-        group.title = taskProjectName(projectDir);
-        group.latestActivityAt = taskActivityAt(session);
-        groups.set(key, group);
-      }
-      group.entries.push(entry);
-      const activityAt = taskActivityAt(session);
-      if (activityAt > group.latestActivityAt) group.latestActivityAt = activityAt;
-    }
-    const out: TaskProjectGroup[] = [];
-    groups.forEach((group: TaskProjectGroup) => out.push(group));
+    return this.sortTaskFolders(projectTaskListEntries(entries, 'projects').groups, this.displayProjectKeys);
+  }
+
+  private taskFolderProjection(category: TaskListCategory): TaskProjectProjection {
+    const projection = projectTaskListEntries(this.regularEntries(), category);
+    this.sortTaskFolders(projection.groups,
+      category === 'automations' ? this.displayAutomationProjectKeys : this.displayProjectKeys);
+    return projection;
+  }
+
+  private sortTaskFolders(out: TaskProjectGroup[], displayKeys: string[]): TaskProjectGroup[] {
     if (this.displayedProjectOrderMode() === 'custom') {
       const manualOrder = reconcileTaskProjectOrder(
         this.displayedProjectOrderKeys(),
@@ -2515,8 +2529,8 @@ struct TaskListPage {
         return a.key.localeCompare(b.key);
       });
     }
-    if (this.displayProjectKeys.length > 0 && this.displayedProjectOrderMode() !== 'custom') {
-      const orderedKeys = stableTaskKeys(out.map((group: TaskProjectGroup) => group.key), this.displayProjectKeys);
+    if (displayKeys.length > 0 && this.displayedProjectOrderMode() !== 'custom') {
+      const orderedKeys = stableTaskKeys(out.map((group: TaskProjectGroup) => group.key), displayKeys);
       const byKey = new Map<string, TaskProjectGroup>();
       for (const group of out) byKey.set(group.key, group);
       out.length = 0;
@@ -2543,11 +2557,8 @@ struct TaskListPage {
     return out;
   }
 
-  private flatCategoryEntries(category: TaskListCategory): TaskListEntry[] {
-    if (category === 'dialogues') return this.dialogueEntries();
-    if (category === 'automations') return this.regularEntries().filter((entry: TaskListEntry): boolean =>
-      taskListCategory(entry.session) === 'automations');
-    return [];
+  private taskFolderStateKey(group: TaskProjectGroup, category: TaskListCategory): string {
+    return category === 'automations' ? JSON.stringify(['automations', group.key]) : group.key;
   }
 
   private sessionEntryRenderKey(prefix: string, entry: TaskListEntry): string {
@@ -2577,17 +2588,19 @@ struct TaskListPage {
     const out: TaskListEntry[] = [];
     const pinned = this.pinnedEntries(this.activeListTab);
     for (let i = 0; i < pinned.length; i++) out.push(pinned[i]);
-    if (this.activeListTab !== 'projects') {
-      const flatEntries = this.flatCategoryEntries(this.activeListTab);
+    if (this.activeListTab === 'dialogues') {
+      const flatEntries = this.dialogueEntries();
       for (let i = 0; i < flatEntries.length; i++) out.push(flatEntries[i]);
       return out;
     }
-    const groups = this.projectGroups();
+    const projection = this.taskFolderProjection(this.activeListTab);
+    const groups = projection.groups;
     for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
       for (let entryIndex = 0; entryIndex < groups[groupIndex].entries.length; entryIndex++) {
         out.push(groups[groupIndex].entries[entryIndex]);
       }
     }
+    for (const entry of projection.ungrouped) out.push(entry);
     return out;
   }
 
@@ -2603,17 +2616,17 @@ struct TaskListPage {
   private toggleAllProjects(): void {
     const groups = this.projectGroups();
     if (groups.length === 0) return;
+    const keys = this.projectOrderVisibleKeys(groups);
+    const otherKeys = this.collapsedProjectKeys.filter((key: string) => keys.indexOf(key) < 0);
     if (this.allProjectsCollapsed()) {
       uiAnimateState(this.getUIContext(), () => {
-        this.collapsedProjectKeys = [];
+        this.collapsedProjectKeys = otherKeys;
       });
       this.persistPreferences();
       return;
     }
-    const keys: string[] = [];
-    for (let i = 0; i < groups.length; i++) keys.push(groups[i].key);
     uiAnimateState(this.getUIContext(), () => {
-      this.collapsedProjectKeys = keys;
+      this.collapsedProjectKeys = otherKeys.concat(keys);
     });
     this.persistPreferences();
   }
@@ -2643,8 +2656,8 @@ struct TaskListPage {
     return this.expandedProjectKeys.indexOf(key) >= 0;
   }
 
-  private visibleProjectEntries(group: TaskProjectGroup): TaskListEntry[] {
-    if (this.projectFullyExpanded(group.key) || group.entries.length <= PROJECT_INLINE_LIMIT) {
+  private visibleProjectEntries(group: TaskProjectGroup, stateKey: string): TaskListEntry[] {
+    if (this.projectFullyExpanded(stateKey) || group.entries.length <= PROJECT_INLINE_LIMIT) {
       return group.entries;
     }
     return group.entries.slice(0, PROJECT_INLINE_LIMIT);
@@ -2708,7 +2721,8 @@ struct TaskListPage {
       Column()
         .width('100%').height('100%')
         .backgroundColor($r('app.color.bg_page'))
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT],
+          [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
         .hitTestBehavior(HitTestMode.None)
       Stack() {
         // Keep the project folder sheet mounted independently of search and list filters.
@@ -2835,6 +2849,23 @@ struct TaskListPage {
       .height(this.horizontalFoldRegionUsable() ? this.foregroundHeight() : '100%')
       .align(Alignment.TopStart)
       .offset({ x: this.foregroundX(), y: this.foregroundY() })
+
+      if (this.canDragTaskDivider()) {
+        // Decorate the pane boundary without expanding the drag target into system chrome.
+        Row()
+          .width(TASK_SPLIT_RULE_WIDTH)
+          .height(this.horizontalFoldRegionUsable() ? this.foregroundHeight() : '100%')
+          .backgroundColor($r('app.color.border'))
+          .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT],
+            this.horizontalFoldRegionUsable()
+              ? [this.foldUsesLowerRegion() ? SafeAreaEdge.BOTTOM : SafeAreaEdge.TOP]
+              : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+          .align(Alignment.TopStart)
+          .offset({ x: this.foregroundX() + this.listPaneWidth() - TASK_SPLIT_RULE_WIDTH / 2,
+            y: this.foregroundY() })
+          .hitTestBehavior(HitTestMode.None)
+          .accessibilityLevel('no')
+      }
     }
     .width('100%')
     .height('100%')
@@ -2919,19 +2950,14 @@ struct TaskListPage {
     .titleBar({
       enableComponentSafeArea: true,
       style: this.splitLayoutEnabled() ? {
-        scrollEffectOpts: {
-          enableScrollEffect: true,
-          // 展开双栏与右侧详情使用同一种标题栏材质；可见差异由后方内容决定，
-          // 不再用另一套渐变参数模拟相似效果。
-          scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
-          blurEffectiveStartOffset: LengthMetrics.vp(0),
-          blurEffectiveEndOffset: LengthMetrics.vp(20),
-        },
-        blurStrategy: BlurStrategy.ADAPTIVE,
-        thermoCtrl: true,
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.IMMERSIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
+        // The two panes scroll independently. A per-pane material can tint the
+        // entire safe-area strip on only one side of the divider.
+        scrollEffectOpts: { enableScrollEffect: false },
+        originalStyle: {
+          backgroundStyle: {
+            backgroundColor: $r('app.color.bg_page'),
+            maskExtraHeight: LIST_HEADER_MASK_EXTRA_HEIGHT,
+          },
         },
       } : {
         scrollEffectOpts: {
@@ -3304,24 +3330,17 @@ struct TaskListPage {
 
   @Builder
   newSessionMiniBar() {
-    UiIconButton({ glyph: $r('sys.symbol.plus'), label: '新建任务', onAction: () => this.openNewSession() })
+    UiIconButton({
+      glyph: this.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+        ? $r('sys.symbol.pencil_waveform_fill') : $r('sys.symbol.pencil_waveform'),
+      label: '新建任务',
+      onAction: () => this.openNewSession(),
+    })
   }
 
   @Builder
   splitDivider() {
     Stack({ alignContent: Alignment.Center }) {
-      Column() {
-        Blank()
-          .height(SPLIT_HEADER_HEIGHT)
-        Row()
-          .width(1)
-          .layoutWeight(1)
-          .backgroundColor($r('app.color.border'))
-      }
-      .width(1)
-      .height('100%')
-      .hitTestBehavior(HitTestMode.None)
-
       UiSplitHandle({
         label: this.v12String('home_task_split_resize'),
         narrowLabel: $r('app.string.home_task_split_narrow'),
@@ -3353,8 +3372,7 @@ struct TaskListPage {
     .position({ x: this.listPaneWidth() - UI_TOUCH_TARGET_MIN / 2, y: 0 })
     // 命中区跨在交界线两侧；只有中部指示符可见，整列不铺底。
     .backgroundColor(Color.Transparent)
-    // A recognized pan wins over the child Button's tap. Below the movement
-    // threshold the tap still opens the native menu.
+    // A recognized pan wins over the child Button's tap; a simple tap does not resize.
     .priorityGesture(
       PanGesture({ direction: PanDirection.Horizontal, distance: 6 })
         .onActionStart((): void => {
@@ -3805,73 +3823,10 @@ struct TaskListPage {
         }
       }
 
-      if (category === 'projects') {
-        if (this.projectGroups().length > 0) {
-          ForEach(this.projectGroups(), (group: TaskProjectGroup) => {
-            ListItemGroup() {
-              ListItem() {
-                this.projectGroupHeader(group)
-              }
-              if (!this.projectCollapsed(group.key)) {
-                ForEach(this.visibleProjectEntries(group), (entry: TaskListEntry) => {
-                  ListItem() {
-                    this.sessionEntry(entry, true)
-                  }
-                  .swipeAction({
-                    start: {
-                      builder: () => {
-                        this.swipePinAction(entry)
-                      },
-                    },
-                    end: {
-                      builder: () => {
-                        this.swipeArchiveAction(entry)
-                      },
-                    },
-                    edgeEffect: SwipeEdgeEffect.Spring,
-                  })
-                }, (entry: TaskListEntry) => this.sessionEntryRenderKey('project', entry))
-                if (group.entries.length > PROJECT_INLINE_LIMIT) {
-                  ListItem() {
-                    this.projectViewAllRow(group)
-                  }
-                }
-              }
-              ListItem() {
-                this.projectGroupDivider()
-              }
-            }
-          }, (group: TaskProjectGroup) => this.projectGroupRenderKey(group))
-        } else {
-          ListItem() {
-            this.activeTabEmptyState(category)
-          }
-        }
+      if (category === 'dialogues') {
+        this.taskCategoryRows(category, this.dialogueEntries())
       } else {
-        if (this.flatCategoryEntries(category).length > 0) {
-          ForEach(this.flatCategoryEntries(category), (entry: TaskListEntry) => {
-            ListItem() {
-              this.sessionEntry(entry, false)
-            }
-            .swipeAction({
-              start: {
-                builder: () => {
-                  this.swipePinAction(entry)
-                },
-              },
-              end: {
-                builder: () => {
-                  this.swipeArchiveAction(entry)
-                },
-              },
-              edgeEffect: SwipeEdgeEffect.Spring,
-            })
-          }, (entry: TaskListEntry) => this.sessionEntryRenderKey(category, entry))
-        } else {
-          ListItem() {
-            this.activeTabEmptyState(category)
-          }
-        }
+        this.taskFolderRows(category, this.taskFolderProjection(category))
       }
 
     }
@@ -3893,6 +3848,76 @@ struct TaskListPage {
     // 初次布局和短列表仍可恢复底栏，滚动途中则等待停稳。
     .onReachStart(() => this.restoreFloatingBarAtBoundary(scrollCategory))
     .onReachEnd(() => this.restoreFloatingBarAtBoundary(scrollCategory))
+  }
+
+  @Builder
+  taskFolderRows(category: TaskListCategory, projection: TaskProjectProjection) {
+    ForEach(projection.groups, (group: TaskProjectGroup) => {
+      ListItemGroup() {
+        ListItem() {
+          this.projectGroupHeader(group, category)
+        }
+        if (!this.projectCollapsed(this.taskFolderStateKey(group, category))) {
+          ForEach(this.visibleProjectEntries(group, this.taskFolderStateKey(group, category)), (entry: TaskListEntry) => {
+            ListItem() {
+              this.sessionEntry(entry, true)
+            }
+            .swipeAction({
+              start: {
+                builder: () => {
+                  this.swipePinAction(entry)
+                },
+              },
+              end: {
+                builder: () => {
+                  this.swipeArchiveAction(entry)
+                },
+              },
+              edgeEffect: SwipeEdgeEffect.Spring,
+            })
+          }, (entry: TaskListEntry) => this.sessionEntryRenderKey('project', entry))
+          if (group.entries.length > PROJECT_INLINE_LIMIT) {
+            ListItem() {
+              this.projectViewAllRow(group, this.taskFolderStateKey(group, category))
+            }
+          }
+        }
+        ListItem() {
+          this.projectGroupDivider()
+        }
+      }
+    }, (group: TaskProjectGroup) => this.projectGroupRenderKey(group))
+    if (projection.ungrouped.length > 0 || projection.groups.length === 0) {
+      this.taskCategoryRows(category, projection.ungrouped)
+    }
+  }
+
+  @Builder
+  taskCategoryRows(category: TaskListCategory, entries: TaskListEntry[]) {
+    if (entries.length > 0) {
+      ForEach(entries, (entry: TaskListEntry) => {
+        ListItem() {
+          this.sessionEntry(entry, false)
+        }
+        .swipeAction({
+          start: {
+            builder: () => {
+              this.swipePinAction(entry)
+            },
+          },
+          end: {
+            builder: () => {
+              this.swipeArchiveAction(entry)
+            },
+          },
+          edgeEffect: SwipeEdgeEffect.Spring,
+        })
+      }, (entry: TaskListEntry) => this.sessionEntryRenderKey(category, entry))
+    } else {
+      ListItem() {
+        this.activeTabEmptyState(category)
+      }
+    }
   }
 
   @Builder
@@ -4277,7 +4302,7 @@ struct TaskListPage {
   }
 
   @Builder
-  projectGroupHeader(group: TaskProjectGroup) {
+  projectGroupHeader(group: TaskProjectGroup, category: TaskListCategory) {
     Row({ space: 8 }) {
       if (this.projectIconImage(group)) {
         Image(this.projectIconImage(group)).width(24).height(24).objectFit(ImageFit.Contain).borderRadius(6)
@@ -4306,38 +4331,40 @@ struct TaskListPage {
       Text(`${group.entries.length}`)
         .fontSize(UI_FONT_SECONDARY)
         .fontColor($r('app.color.text_tertiary'))
-      Button({ type: ButtonType.Circle }) {
-        SymbolGlyph($r('sys.symbol.gearshape')).fontSize(16).fontColor([$r('app.color.text_secondary')])
-      }.width(44).height(44).backgroundColor(Color.Transparent)
-        .accessibilityText(this.v12String('v139_home_project'))
-        .onClick((): void => { this.projectFolderMenuKey = group.key; })
-        .bindMenu(this.projectFolderMenuKey === group.key, this.projectFolderMenu(group),
-          uiMenuOptions((): void => {
-            if (this.projectFolderMenuKey === group.key) this.projectFolderMenuKey = '';
-          }))
-      if (this.displayedProjectOrderMode() === 'custom') {
+      if (category === 'projects') {
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.gearshape')).fontSize(16).fontColor([$r('app.color.text_secondary')])
+        }.width(44).height(44).backgroundColor(Color.Transparent)
+          .accessibilityText(this.v12String('v139_home_project'))
+          .onClick((): void => { this.projectFolderMenuKey = group.key; })
+          .bindMenu(this.projectFolderMenuKey === group.key, this.projectFolderMenu(group),
+            uiMenuOptions((): void => {
+              if (this.projectFolderMenuKey === group.key) this.projectFolderMenuKey = '';
+            }))
+      }
+      if (category === 'projects' && this.displayedProjectOrderMode() === 'custom') {
         SymbolGlyph($r('sys.symbol.slider_horizontal_2'))
           .fontSize(16)
           .fontColor([$r('app.color.text_tertiary')])
           .opacity(this.projectOrderDraggingKey === group.key ? 0.55 : 1)
       }
-      this.collapseChevron(this.projectCollapsed(group.key))
+      this.collapseChevron(this.projectCollapsed(this.taskFolderStateKey(group, category)))
     }
     .width('100%')
     .constraintSize({ minHeight: 52 })
     .padding({ left: LIST_INSET, right: LIST_INSET })
-    .backgroundColor(this.projectOrderDraggingKey === group.key
+    .backgroundColor(category === 'projects' && this.projectOrderDraggingKey === group.key
       ? $r('app.color.bg_chip') : Color.Transparent)
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .onClick(() => {
-      if (this.projectOrderSuppressClick) {
+      if (category === 'projects' && this.projectOrderSuppressClick) {
         this.projectOrderSuppressClick = false;
         return;
       }
-      this.toggleProject(group.key);
+      this.toggleProject(this.taskFolderStateKey(group, category));
     })
     .onTouch((event: TouchEvent) => {
-      this.handleProjectOrderTouch(group, event);
+      if (category === 'projects') this.handleProjectOrderTouch(group, event);
     })
   }
 
@@ -4350,14 +4377,15 @@ struct TaskListPage {
   }
 
   @Builder
-  projectViewAllRow(group: TaskProjectGroup) {
+  projectViewAllRow(group: TaskProjectGroup, stateKey: string) {
     Row({ space: 8 }) {
-      Text(this.projectFullyExpanded(group.key) ? '收起' : `查看全部 ${group.entries.length} 个任务`)
+      Text(this.projectFullyExpanded(stateKey)
+        ? $r('app.string.v138_collapse') : $r('app.string.home_companion_show_all', group.entries.length))
         .fontSize(13)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_secondary'))
         .layoutWeight(1)
-      SymbolGlyph(this.projectFullyExpanded(group.key)
+      SymbolGlyph(this.projectFullyExpanded(stateKey)
         ? $r('sys.symbol.chevron_up')
         : $r('sys.symbol.chevron_right'))
         .fontSize(13)
@@ -4368,7 +4396,7 @@ struct TaskListPage {
     .padding({ left: 54, right: LIST_INSET })
     .border({ width: { top: 1 }, color: { top: $r('app.color.border') } })
     .clickEffect(UI_LIST_CLICK_EFFECT)
-    .onClick(() => this.toggleProjectExpanded(group.key))
+    .onClick(() => this.toggleProjectExpanded(stateKey))
   }
 
   private resetPluginIconOwner(): void {
@@ -4445,24 +4473,23 @@ struct TaskListPage {
   @Builder
   agentMark(session: RemoteSession, deviceId: string, running: boolean) {
     Stack({ alignContent: Alignment.Center }) {
-      if (session.agentKind === 'codex' || session.agentKind === 'cc' || session.agentKind === 'claude-code') {
-        Image(session.agentKind === 'codex' ? $r('app.media.usage_provider_openai')
-          : $r('app.media.usage_provider_anthropic'))
+      if (builtinEngineMark(session.agentKind) !== '') {
+        Image(builtinEngineMark(session.agentKind))
           .width(24).height(24).objectFit(ImageFit.Contain)
       } else if (isPluginEngineSession(session.agentKind, session.providerId)) {
         PluginEngineMark({ iconDataUrl: this.pluginIconUrl(session, deviceId),
           markSize: 24, monochrome: true, running: running,
           remoteExecution: !!session.agentDeviceId && session.agentDeviceId !== deviceId })
       } else {
-        Text(session.agentKind === 'pi' ? 'Pi' : 'AI')
-          .fontSize(session.agentKind === 'pi' ? 12 : 9)
+        Text('AI')
+          .fontSize(9)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_secondary'))
       }
     }
     .width(28)
     .height(28)
-    .backgroundColor(session.agentKind === 'cc' || session.agentKind === 'claude-code' || session.agentKind === 'codex'
+    .backgroundColor(builtinEngineMark(session.agentKind) !== ''
       || isPluginEngineSession(session.agentKind, session.providerId) ? Color.Transparent : $r('app.color.bg_chip'))
     .borderRadius(UI_RADIUS_CONTROL)
   }

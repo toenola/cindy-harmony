@@ -119,6 +119,8 @@ import {
   compareTaskListLabels,
   compareTaskSessionsForList,
   deriveOptimisticSessionTitle,
+  projectTaskListEntries,
+  TaskListEntry,
   resolveTaskRightStatus,
   taskActivityAt,
   taskDisplayTitle,
@@ -191,6 +193,7 @@ import {
 import {
   InputQueueStore,
   pendingQueueBubbleRenderKey,
+  pendingInputPhase,
   parseInputProjection,
   parseQueuedInputItem,
 } from '../main/ets/core/messages/InputQueueStore';
@@ -333,6 +336,7 @@ import {
   taskSplitPresentationFor,
   workerPaneIntentAfterChange,
   flushStableSplitDrafts,
+  composerEditingBodyLimit,
   FOLLOW_LATEST_RETRY_DELAYS,
   HISTORY_PREFETCH_MIN_DISTANCE,
   HISTORY_PREFETCH_VIEWPORTS,
@@ -2013,6 +2017,24 @@ export default function localUnitTest() {
       expect(recovered[1].text).assertEqual('follow-up two');
       expect(store.getBubbles(session.id).length).assertEqual(0);
       expect(store.shouldDeferNewInput(session.id)).assertEqual(false);
+    });
+
+    // Unit: these are the phases consumed by the timeline for the same pending input before
+    // confirmation, after failure and during retry. Settling/removal is covered immediately below.
+    it('projectsInitialDispatchAndRetryAsSendingThenShowsQueueOrFailure', 0, () => {
+      expect(pendingInputPhase(false, true, false, false)).assertEqual('sending');
+      expect(pendingInputPhase(false, false, false, false)).assertEqual('queued');
+      expect(pendingInputPhase(true, false, false, false)).assertEqual('failed');
+      expect(pendingInputPhase(false, true, false, true)).assertEqual('sending');
+      expect(pendingInputPhase(false, false, false, true)).assertEqual('paused');
+    });
+
+    // Unit: the minimal regression is the same expanded editor in a pane that shrinks on IME;
+    // its scrollable body must give up space while preserving toolbar and bottom inset.
+    it('allocatesExpandedEditorOnlyTheVisiblePaneSpaceLeftAfterChrome', 0, () => {
+      expect(composerEditingBodyLimit(660, 16, 94)).assertEqual(550);
+      expect(composerEditingBodyLimit(240, 16, 94)).assertEqual(130);
+      expect(composerEditingBodyLimit(70, 16, 94)).assertEqual(1);
     });
 
     it('clearsSettlingFailureStateWhenDeliveryResolvesOrProjectionDrops', 0, () => {
@@ -5350,6 +5372,48 @@ export default function localUnitTest() {
       expect(taskVisibleInTaskList(archived, true)).assertEqual(true);
       archived.status = 'deleted';
       expect(taskVisibleInTaskList(archived, true)).assertEqual(false);
+    });
+
+    // 真机反馈：自动化页有同项目的运行却平铺；原分类测试没有覆盖可见文件夹。
+    // Unit：最小复现是同一电脑、同一项目的两条自动化记录。
+    // 直接验证页面的 projectTaskListEntries 投影，并区分跨设备和没有项目两个分支。
+    it('groupsAutomationRunsByOwningProjectAndDeviceWithoutReorderingMembers', 0, () => {
+      const recent = new TaskListEntry();
+      recent.deviceId = 'desktop-a';
+      recent.session.id = 'recent';
+      recent.session.source = 'scheduler';
+      recent.session.projectDir = '/work/cindy';
+      recent.session.workingDir = '/work/sibling-worktree';
+      const earlier = new TaskListEntry();
+      earlier.deviceId = 'desktop-a';
+      earlier.session.id = 'earlier';
+      earlier.session.title = '[Schedule] Weekly report';
+      earlier.session.workingDir = '/work/cindy/';
+      const otherDevice = new TaskListEntry();
+      otherDevice.deviceId = 'desktop-b';
+      otherDevice.session.source = 'scheduler';
+      otherDevice.session.workingDir = '/work/cindy';
+      const noProject = new TaskListEntry();
+      noProject.deviceId = 'desktop-a';
+      noProject.session.source = 'scheduler';
+      noProject.session.workspaceKind = 'dialogue';
+      noProject.session.workingDir = '/tmp/dialogue';
+      const regular = new TaskListEntry();
+      regular.deviceId = 'desktop-a';
+      regular.session.workingDir = '/work/cindy';
+      const entries = [recent, noProject, regular, otherDevice, earlier];
+      const automation = projectTaskListEntries(entries, 'automations');
+      expect(automation.groups.length).assertEqual(2);
+      expect(automation.groups[0].title).assertEqual('cindy');
+      expect(automation.groups[0].entries.map((entry: TaskListEntry) => entry.session.id).join(','))
+        .assertEqual('recent,earlier');
+      expect(automation.groups[1].entries[0] === otherDevice).assertTrue();
+      expect(automation.ungrouped.length).assertEqual(1);
+      expect(automation.ungrouped[0] === noProject).assertTrue();
+      const projects = projectTaskListEntries(entries, 'projects');
+      expect(projects.groups.length).assertEqual(1);
+      expect(projects.groups[0].entries.length).assertEqual(1);
+      expect(projects.groups[0].entries[0] === regular).assertTrue();
     });
 
     it('sortsTaskListByRecencyAlphabetAndSourceDefault', 0, () => {

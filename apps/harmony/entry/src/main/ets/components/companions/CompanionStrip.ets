@@ -29,7 +29,9 @@ export function writeCompanionCompact(context: common.Context, owner: string, va
   }).catch((): void => {});
 }
 
-const COMPANION_TILE_SIZE = 56;
+const COMPANION_AVATAR_SIZE = 50;
+const COMPANION_NAME_SINGLE_LINE_CHARS = 5;
+const COMPANION_NAME_LAYOUT_SLACK_VP = 2;
 
 @Component
 export struct CompanionStrip {
@@ -57,21 +59,41 @@ export struct CompanionStrip {
   @Builder
   emptyAddMenu() {}
 
+  private tileWidthVp(): number {
+    const context = this.getUIContext();
+    const fontVp = context.px2vp(context.fp2px(parseFloat(UI_FONT_CAPTION)));
+    // Each full-width Han glyph uses one em. Keep a little room for pixel rounding.
+    return Math.max(COMPANION_AVATAR_SIZE,
+      Math.ceil(COMPANION_NAME_SINGLE_LINE_CHARS * fontVp) + COMPANION_NAME_LAYOUT_SLACK_VP);
+  }
+
+  private nameMaxLines(name: string): number {
+    let characters = 0;
+    for (const character of name) {
+      if (character.length > 0 && ++characters > COMPANION_NAME_SINGLE_LINE_CHARS) return 2;
+    }
+    return 1;
+  }
+
   @Builder
   cell(row: TeammateRosterEntry) {
     Column({ space: 5 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        TeammateAvatar({ teammate: row, online: this.online(row), diameter: COMPANION_TILE_SIZE })
+        TeammateAvatar({ teammate: row, online: this.online(row), diameter: COMPANION_AVATAR_SIZE })
           .opacity(this.online(row) ? 1 : 0.55)
         if (this.status(row) !== null) {
           Circle().width(10).height(10).fill(this.status(row) ?? $r('app.color.text_tertiary'))
             .stroke($r('app.color.bg_page')).strokeWidth(1.5)
         }
-      }.width(COMPANION_TILE_SIZE).height(COMPANION_TILE_SIZE)
+      }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
       Text(row.name).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_primary'))
-        .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').constraintSize({ minHeight: 32 }).textAlign(TextAlign.Center)
+        .maxLines(this.nameMaxLines(row.name))
+        .wordBreak(WordBreak.BREAK_ALL)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+        .textAlign(TextAlign.Center)
     }
-    .width(COMPANION_TILE_SIZE).flexShrink(0).padding({ top: 4, bottom: 4 })
+    .width(this.tileWidthVp()).flexShrink(0).padding({ top: 4, bottom: 4 })
     .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT)
     .focusable(true)
     .accessibilityText(row.name + this.statusLabel(row))
@@ -87,13 +109,12 @@ export struct CompanionStrip {
         Column({ space: 5 }) {
           Stack({ alignContent: Alignment.Center }) {
             Row()
-              .width(COMPANION_TILE_SIZE).height(COMPANION_TILE_SIZE).borderRadius(COMPANION_TILE_SIZE / 2)
+              .width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE).borderRadius(COMPANION_AVATAR_SIZE / 2)
               .border({ width: 1.5, color: $r('app.color.text_tertiary'), style: BorderStyle.Dashed })
               .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
             this.addMenu()
-          }.width(COMPANION_TILE_SIZE).height(COMPANION_TILE_SIZE)
-          Blank().height(32)
-        }.width(COMPANION_TILE_SIZE).flexShrink(0).padding({ top: 4, bottom: 4 })
+          }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
+        }.width(this.tileWidthVp()).flexShrink(0).padding({ top: 4, bottom: 4 })
       }.justifyContent(FlexAlign.Start).alignItems(VerticalAlign.Top).padding({ left: 16, right: 16 })
     }.width('100%').align(Alignment.Start).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
   }

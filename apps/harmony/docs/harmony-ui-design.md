@@ -83,7 +83,7 @@
 | 开关 | Toggle(Switch) | 设置/伙伴/群聊开关保留原生语义；不要用颜色模拟开关状态。 |
 | 标签与筛选 | Chip / ChipGroup、Filter | 可选 Chip 用原生选中，静态标签不做按钮。多个独立维度可用 Filter；复杂任务筛选仍可依弹层标准使用选择表单。 |
 | 底部工具栏 | HdsActionBar / ToolBar；一级导航 HdsTabs | 通用操作栏与底部页签区分；不会用固定 ToolBar 替代含编辑、发送、锚定面板的 composer。 |
-| 分栏容器 | 普通列表详情可用 Navigation Auto / HdsSideBar；本首页保留 TaskSplitLayout 与 `UiSplitHandle` | 两个自定义分隔在迁移时接入等效单击菜单、焦点与键盘步进。视觉 SplitHandle 保留。详情布局外壳不因三栏而改用 SplitLayout。见下节评估。 |
+| 分栏容器 | 普通列表详情可用 Navigation Auto / HdsSideBar；本首页保留 TaskSplitLayout 与 `UiSplitHandle` | 两条分隔线保留把手样式、键盘焦点与步进，通过系统读屏自定义动作提供非拖动入口。单击不弹菜单。详情布局外壳不因三栏而改用 SplitLayout。见下节评估。 |
 | 下拉刷新 | Refresh | 有刷新语义的列表优先系统控件，调用方继续控制刷新请求和并发，不能因为页面上拉而偷换成轮询。 |
 | 操作菜单、底部表单、确认框、轻提示 | [现有弹层标准](./overlay-standard.md) | 沿用 UiOverlay。工具提示用 bindTips；若结果确需要立即执行另一个非危险动作，评估 HdsSnackBar，不替代纯轻提示或确认。 |
 | 锚定提示/输入面板 | 短提示用 bindPopup，复杂内容可用原生 Popup/自定义 Builder | 输入区域自定义仅在锚定与上下文保持必须时允许，编辑/列表仍原生；不拿它代替确认。 |
@@ -119,7 +119,7 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 - API 的比例能配置，不等于有两条独立横向 resize rail。SDK 未提供拖拽手柄、每栏最小宽/约束、双阈值越限、拖动取消或“还原原宽”行为。无 Worker 全幅/返回栈或任务开合状态交接契约。直接套用会丢单栈与并排三列，或者反过来在系统容器内重造整套现有状态机。
 - 2A 保持 TaskSplitLayout 等窗口和状态计算。除非半折真机证实有明确的“读内容/在下方操作”需求，暂不引入 FoldSplitContainer。原型即便成功也只在符合系统横屏半折条件的子场景使用。任务、草稿、Worker、宽度偏好和焦点置于外层，退出姿态不重建业务状态。
 - SplitLayout 是主图/三段文案/内容 Builder 的自适应模板，不提供任务主从导航或拖动。普通页可用系统 Navigation 分栏、侧边栏，不能用模板替代任务首页。
-- `UiSplitHandle` 保留原把手动画并用系统 Button 承载可朗读标签、焦点、键盘方向步进、Home/End、Enter/Space/鼠标或单击菜单。离散步进只夹限，不触发全幅。菜单单独暴露两侧全幅或返回的本地化动作。父级继续拥有拖动、越限、可见状态及焦点回归。2A 接入时保证父级轨道和中央按钮不互相拦截，并实机测菜单开关与 TalkBack。旧 `SplitHandle` 继续只装饰，现有页面不改变。
+- **P1-11 分隔线交互**：用户真机试用后决定移除左右把手的单击菜单。触屏或鼠标单击不触发栏位操作，保留把手动画和原有拖动、越限放大及取消行为。键盘聚焦后用左右方向键步进，Home / End 调到正常宽度上下限。步进不触发全幅。读屏朗读把手名称，通过 API 26 的 `accessibilityCustomActions` 提供当前可用的宽度步进及原有栏位动作，不打开应用内菜单。父级仍拥有拖动、越限、可见状态与焦点回归。真机确认单击无菜单、拖动不受影响、键盘和读屏动作可用。旧 `SplitHandle` 仍只负责装饰。
 
 ## 4. 窗口与折叠形态
 

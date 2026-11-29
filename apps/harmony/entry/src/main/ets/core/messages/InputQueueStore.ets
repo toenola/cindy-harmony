@@ -161,6 +161,14 @@ class ConnectionDispatchTarget {
   session: RemoteSession = new RemoteSession();
 }
 
+/** One stable client ID stays sending on both initial dispatch and retry. */
+export function pendingInputPhase(failed: boolean, sending: boolean, editing: boolean, paused: boolean): string {
+  if (failed) return 'failed';
+  if (sending) return 'sending';
+  if (editing) return 'editing';
+  return paused ? 'paused' : 'queued';
+}
+
 export class PendingQueueBubble {
   clientId: string = '';
   text: string = '';
@@ -876,11 +884,9 @@ export class InputQueueStore {
       bubble.images = item.images;
       bubble.files = item.files;
       bubble.errorText = this.failedByClientId.get(item.clientId) ?? '';
-      if (bubble.errorText.length > 0) bubble.phase = 'failed';
-      else if (this.enqueueingClientIds.has(item.clientId)
-        || projection.steeringQueueClientIds.includes(item.clientId)) bubble.phase = 'sending';
-      else if (projection.queueEditLocks.includes(item.clientId)) bubble.phase = 'editing';
-      else bubble.phase = projection.queuePaused ? 'paused' : 'queued';
+      bubble.phase = pendingInputPhase(bubble.errorText.length > 0,
+        this.enqueueingClientIds.has(item.clientId) || projection.steeringQueueClientIds.includes(item.clientId),
+        projection.queueEditLocks.includes(item.clientId), projection.queuePaused);
       bubbles.push(bubble);
     }
     const deferred = this.deferredBySession.get(sessionId) ?? [];

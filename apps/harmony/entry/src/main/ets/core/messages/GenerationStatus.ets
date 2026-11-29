@@ -144,17 +144,20 @@ function compactRate(value: number): string {
   return result.endsWith('.0') ? result.slice(0, -2) : result;
 }
 
-/**
- * 返回附加到“生成中”的短状态；空字符串表示没有可靠的实时或累计数据，调用方
- * 应继续展示既有运行状态/时长。
- */
+/** 仅使用本轮有效生成时间和输出计数；不以整轮墙钟或累计 token 估算。 */
+export function generationRateLabel(status: SessionGenerationStatus): string {
+  if (!status.isRunning || !status.generationActive || !status.generationReliable
+    || !Number.isFinite(status.outputTokens) || status.outputTokens <= 0
+    || !Number.isFinite(status.generationDurationMs) || status.generationDurationMs <= 0) return '';
+  const rate = status.outputTokens / (status.generationDurationMs / 1000);
+  return Number.isFinite(rate) ? `${compactRate(rate)} tok/s` : '';
+}
+
+/** 消息正文的生成提示仍保留原有累计输出量回退。 */
 export function generationStatusLabel(status: SessionGenerationStatus): string {
   if (!status.isRunning) return '';
-  if (status.generationActive && status.generationReliable
-    && status.outputTokens > 0 && status.generationDurationMs > 0) {
-    const seconds = status.generationDurationMs / 1000;
-    return `${compactRate(status.outputTokens / seconds)} tok/s`;
-  }
+  const rate = generationRateLabel(status);
+  if (rate.length > 0) return rate;
   if (status.outputTokens > 0) return `${compactMetric(status.outputTokens)} tokens`;
   return '';
 }

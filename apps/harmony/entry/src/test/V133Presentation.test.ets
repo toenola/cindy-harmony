@@ -1,3 +1,4 @@
+import { builtinEngineMarkKey } from '../main/ets/components/BuiltinEngineMark';
 import { parseUsageSnapshot, usageSeries, usageSum, usageResetLabel, usageCandidates, usageRangeStart, usageTotals, UsageDay, UsageSeries } from '../main/ets/core/usage/UsageDashboard';
 import { PresenceSnapshot } from '../main/ets/core/device-link/DlProtocol';
 import { describe, expect, it } from '@ohos/hypium';
@@ -72,6 +73,12 @@ export default function v133PresentationTest(): void {
     // Unit tier, real dashboard projection: Mobile's legacy/model bucket contract was not
     // covered by message rendering tests. Minimal inputs exercise zero vs unavailable,
     // raw model consistency, and explicit device-scope/offline selection.
+    // Unit: the built-in mark resolver recognizes Pi without treating plugin ids as built-ins.
+    it('resolves_pi_to_its_built_in_mark', 0, () => {
+      expect(builtinEngineMarkKey('pi')).assertEqual('pi');
+      expect(builtinEngineMarkKey('acp')).assertEqual('');
+      expect(builtinEngineMarkKey('cc')).assertEqual('claude');
+    });
     it('usage_snapshot_distinguishes_unavailable_from_zero_and_keeps_legacy_harnesses', 0, () => {
       expect(parseUsageSnapshot(presentationRecord('{"version":2}')) === null).assertTrue();
       const raw = presentationRecord('{"version":1,"sources":[],"usage":{"days":["2026-11-26"],"daily":[{"tokens":[10,20,0],"money":[1,2,0],"paid":0}]}}');

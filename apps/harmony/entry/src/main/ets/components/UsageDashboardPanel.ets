@@ -1,3 +1,4 @@
+import { builtinEngineMark } from './BuiltinEngineMark';
 import { CapsuleSegmentButtonV2, SegmentButtonV2ItemOptions, SegmentButtonV2Items } from '@kit.ArkUI';
 import { UiCard, UiListRow } from './common/UiList';
 import { UiInlineError, UiEmptyState } from './common/UiStatus';
@@ -434,9 +435,8 @@ export struct UsageDashboardPanel {
         .border({ width: source.emphasized ? 1.25 : 1, color: $r('app.color.border') })
         .backgroundColor($r('app.color.bg_chip')).opacity(this.stale() || source.stale ? 0.45 : 1)
       Flex({ direction: compact ? FlexDirection.Column : FlexDirection.Row, alignItems: ItemAlign.Center, justifyContent: FlexAlign.Center }) {
-        if (source.logo === 'codex' || source.logo === 'claude') {
-          Image(source.logo === 'codex' ? $r('app.media.usage_provider_openai')
-            : $r('app.media.usage_provider_anthropic'))
+        if (builtinEngineMark(source.logo) !== '') {
+          Image(builtinEngineMark(source.logo))
             .width(compact ? 16 : 24).height(compact ? 16 : 24).objectFit(ImageFit.Contain).flexShrink(0)
         } else {
           // MobileProviderMark uses the first code point of monogram, or of name when absent.
@@ -533,6 +533,10 @@ export struct UsageDashboardPanel {
                   SymbolGlyph($r('sys.symbol.checkmark')).fontSize(16).fontColor([$r('app.color.accent')]).flexShrink(0)
                 } else {
                   Circle().width(8).height(8).fill(this.tint(series)).flexShrink(0)
+                }
+                if (builtinEngineMark(series.harness) !== '') {
+                  Image(builtinEngineMark(series.harness)).width(16).height(16).objectFit(ImageFit.Contain)
+                    .accessibilityLevel('no').flexShrink(0)
                 }
                 UiListRow({ label: series.name, detail: this.modelRowDetail(series), value: usageCompact(series.total),
                   showChevron: usageHasModels(this.data()), onRowClick: usageHasModels(this.data())

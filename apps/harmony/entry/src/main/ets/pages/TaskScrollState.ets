@@ -383,3 +383,8 @@ export async function flushStableSplitDrafts(
     }
   }
 }
+
+/** The supplied pane height already excludes IME; reserve chrome and bottom safe inset once. */
+export function composerEditingBodyLimit(paneHeight: number, bottomInset: number, chrome: number): number {
+  return Math.max(1, paneHeight - Math.max(0, bottomInset) - Math.max(0, chrome));
+}

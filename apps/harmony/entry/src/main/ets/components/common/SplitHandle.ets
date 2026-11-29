@@ -1,7 +1,6 @@
 import { curves } from '@kit.ArkUI';
 import { KeyCode } from '@kit.InputKit';
 import { UI_TOUCH_TARGET_MIN } from '../UiKit';
-import { uiMenuOptions } from './UiOverlay';
 import { SplitHandleStep, splitHandlePreviewProgress, splitHandleStep } from './SplitHandleInteraction';
 
 export const SPLIT_HANDLE_HIT_WIDTH = 24;
@@ -62,8 +61,8 @@ export struct SplitHandle {
 }
 
 /**
- * Focusable centre control for a splitter. Place on the parent-owned drag rail. A click opens
- * native resize / pane actions. Parent retains width preferences, drag commits and pane state.
+ * Focusable centre control on the parent-owned drag rail. Pointer clicks do not resize or open
+ * a menu. Keyboard and screen-reader actions do not take over drag or pane state.
  */
 @Component
 export struct UiSplitHandle {
@@ -81,7 +80,6 @@ export struct UiSplitHandle {
   onWidthChange: (widthVp: number) => void = () => {};
   onPaneStartAction?: () => void;
   onPaneEndAction?: () => void;
-  @State private menuOpen: boolean = false;
 
   private step(action: SplitHandleStep): void {
     const next = splitHandleStep(this.leadingWidthVp, this.minWidthVp, this.maxWidthVp, action);
@@ -89,33 +87,32 @@ export struct UiSplitHandle {
   }
 
   private handleKey(event: KeyEvent): void {
-    if (event.type !== KeyType.Down || this.menuOpen) return;
+    if (event.type !== KeyType.Down) return;
     if (event.keyCode === KeyCode.KEYCODE_DPAD_LEFT) this.step(this.leadingOnRight ? 'widen' : 'narrow');
     else if (event.keyCode === KeyCode.KEYCODE_DPAD_RIGHT) this.step(this.leadingOnRight ? 'narrow' : 'widen');
     else if (event.keyCode === KeyCode.KEYCODE_MOVE_HOME) this.step('minimum');
     else if (event.keyCode === KeyCode.KEYCODE_MOVE_END) this.step('maximum');
-    else return; // Keep the Button's native keyboard and assistive activation.
+    else return;
     event.stopPropagation();
   }
 
-  @Builder
-  private resizeMenu() {
-    Menu() {
-      MenuItem({ content: this.narrowLabel })
-        .enabled(this.leadingWidthVp > this.minWidthVp)
-        .onClick(() => this.step('narrow'))
-      MenuItem({ content: this.widenLabel })
-        .enabled(this.leadingWidthVp < this.maxWidthVp)
-        .onClick(() => this.step('widen'))
-      if (this.paneStartActionLabel !== undefined && this.onPaneStartAction !== undefined) {
-        MenuItem({ content: this.paneStartActionLabel })
-          .onClick(() => this.onPaneStartAction?.())
-      }
-      if (this.paneEndActionLabel !== undefined && this.onPaneEndAction !== undefined) {
-        MenuItem({ content: this.paneEndActionLabel })
-          .onClick(() => this.onPaneEndAction?.())
-      }
+  private splitAccessibilityActions(): AccessibilityCustomAction[] {
+    const actions: AccessibilityCustomAction[] = [];
+    if (this.leadingWidthVp > this.minWidthVp) {
+      actions.push({ name: this.narrowLabel, onAction: (): void => this.step('narrow') });
     }
+    if (this.leadingWidthVp < this.maxWidthVp) {
+      actions.push({ name: this.widenLabel, onAction: (): void => this.step('widen') });
+    }
+    const startLabel = this.paneStartActionLabel;
+    const endLabel = this.paneEndActionLabel;
+    if (startLabel !== undefined && this.onPaneStartAction !== undefined) {
+      actions.push({ name: startLabel, onAction: (): void => this.onPaneStartAction?.() });
+    }
+    if (endLabel !== undefined && this.onPaneEndAction !== undefined) {
+      actions.push({ name: endLabel, onAction: (): void => this.onPaneEndAction?.() });
+    }
+    return actions;
   }
 
   build() {
@@ -127,10 +124,11 @@ export struct UiSplitHandle {
     .width(UI_TOUCH_TARGET_MIN)
     .height(UI_TOUCH_TARGET_MIN)
     .padding(0)
+    .focusable(true)
+    .accessibilityLevel('yes')
     .accessibilityText(this.label)
+    .accessibilityCustomActions(this.splitAccessibilityActions())
     .bindTips(this.label)
     .onKeyEvent((event: KeyEvent): void => this.handleKey(event))
-    .onClick(() => { this.menuOpen = true; })
-    .bindMenu(this.menuOpen, this.resizeMenu(), uiMenuOptions(() => { this.menuOpen = false; }))
   }
 }

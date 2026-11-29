@@ -3815,6 +3815,7 @@ export struct NewSessionPageContent {
       }
       ConversationComposer({
         pickerWindowHeight: this.composerPickerViewport + this.paneKeyboardInset,
+        editorViewportHeight: this.composerPickerViewport,
         externalPickerTitle: this.localPickerTitle(),
         onExternalPickerDismiss: (): void => { this.dismissActiveComposerPicker(); },
         externalPickerContent: (title: string): void => { this.localPickerContent(title); },

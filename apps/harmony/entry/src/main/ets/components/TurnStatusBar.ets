@@ -1,16 +1,15 @@
 import { AppServices } from '../core/AppServices';
 import {
-  formatSessionActivityTokens,
   sessionActivityDuration,
   sessionActivityElapsedMs,
 } from '../core/messages/SessionActivityPresentation';
-import { UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_RADIUS_CAPSULE, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from './UiKit';
+import { UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from './UiKit';
 
 @Component
 export struct TurnStatusBar {
   @Prop @Watch('syncActivity') running: boolean = false;
   @Prop @Watch('syncActivity') startedAtMs: number = 0;
-  @Prop tokenUsage: number = 0;
+  @Prop rateLabel: string = '';
   @Prop sideTaskRunning: boolean = false;
   @Prop retryPhase: string = '';
   @Prop retryProgress: string = '';
@@ -99,23 +98,20 @@ export struct TurnStatusBar {
         Row({ space: UI_SPACE_TIGHT }) {
           Text('✧')
             .fontSize(UI_FONT_ACTION_SMALL)
-            .fontColor($r('app.color.chat_status_accent'))
+            .fontColor($r('app.color.text_secondary'))
             .accessibilityLevel('no')
           Text(this.phaseLabel())
             .fontSize(UI_FONT_CAPTION)
             .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.chat_status_accent'))
+            .fontColor($r('app.color.text_secondary'))
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             .flexShrink(1)
           if (this.retryProgress.length > 0) {
             Text(this.retryProgress)
               .fontSize(UI_FONT_CAPTION).fontFamily('monospace')
-              .fontColor($r('app.color.chat_status_accent')).flexShrink(1)
+              .fontColor($r('app.color.text_secondary')).flexShrink(1)
           }
         }
-        .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
-        .backgroundColor($r('app.color.bg_chip'))
-        .borderRadius(UI_RADIUS_CAPSULE)
         .flexShrink(1)
 
         Row().layoutWeight(1)
@@ -126,20 +122,17 @@ export struct TurnStatusBar {
             .fontColor($r('app.color.text_secondary'))
             .maxLines(1)
           if (!this.sideTaskRunning && this.retryPhase.length === 0
-            && formatSessionActivityTokens(this.tokenUsage).length > 0) {
-            Text('· ↓')
+            && this.rateLabel.length > 0) {
+            Text('·')
               .fontSize(UI_FONT_CAPTION)
               .fontColor($r('app.color.text_secondary'))
               .accessibilityLevel('no')
-            Text($r('app.string.turn_status_tokens', formatSessionActivityTokens(this.tokenUsage)))
+            Text(this.rateLabel)
               .fontSize(UI_FONT_CAPTION).fontFamily('monospace')
               .fontColor($r('app.color.text_secondary'))
               .maxLines(1)
           }
         }
-        .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
-        .backgroundColor($r('app.color.bg_chip'))
-        .borderRadius(UI_RADIUS_CAPSULE)
       }
     }
     .width('100%')

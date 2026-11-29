@@ -13,13 +13,6 @@ export function formatSessionActivityElapsed(elapsedMs: number): string {
   return time.minutes > 0 ? `${time.minutes}m ${time.seconds}s` : `${time.seconds}s`;
 }
 
-/** Mobile shows turn input + output, not context size or output-only speed. */
-export function formatSessionActivityTokens(tokenUsage: number): string {
-  const count = Number.isFinite(tokenUsage) ? Math.max(0, Math.round(tokenUsage)) : 0;
-  if (count === 0) return '';
-  return count >= 1000 ? `${(count / 1000).toFixed(1)}k` : `${count}`;
-}
-
 export class SessionActivityRetry {
   phase: string = '';
   progress: string = '';
