@@ -43,6 +43,13 @@ function homeLabels(locale:string):ChatHomeLabels{
   return {cloud:w[0],host:w[1],create:w[2],choose:w[3]};
 }
 /** Instance-owned native composition only. Auth, cloud Store/API and host transport remain root-owned. */
+interface ChatHomeHeaderBinding {
+  title: string;
+  onBack: () => void;
+  backEnabled: boolean;
+  showCreate: boolean;
+}
+
 @Component
 export struct ChatHomePanel {
   cloudStore:ChatStore|null=null;
@@ -255,11 +262,11 @@ export struct ChatHomePanel {
   }
   /** Single title bar for every chat sub-page: back + title, with the secondary "create" action as a quiet icon. */
   @Builder
-  headerBar(title:string,onBack:()=>void,backEnabled:boolean,showCreate:boolean){
+  headerBar($$: ChatHomeHeaderBinding){
     Row(){
-      ChatIconButton({symbol:$r('sys.symbol.chevron_left'),label:chatStrings(this.locale).back,enable:backEnabled,onTap:onBack})
-      Column() { UiPanelHeading({ heading: title }) }.layoutWeight(1)
-      if(showCreate){ChatIconButton({symbol:$r('sys.symbol.plus'),label:homeLabels(this.locale).create,enable:!!this.selectedDevice&&this.resourceInvoke!==null,onTap:():void=>{this.showCreate();}})}
+      ChatIconButton({symbol:$r('sys.symbol.chevron_left'),label:chatStrings(this.locale).back,enable:$$.backEnabled,onTap:$$.onBack})
+      Column() { UiPanelHeading({ heading: $$.title }) }.layoutWeight(1)
+      if($$.showCreate){ChatIconButton({symbol:$r('sys.symbol.plus'),label:homeLabels(this.locale).create,enable:!!this.selectedDevice&&this.resourceInvoke!==null,onTap:():void=>{this.showCreate();}})}
     }.width('100%').padding({left:4,right:8}).alignItems(VerticalAlign.Center)
   }
   /** Cloud / computer switch; handed to ChatWorkspace so it shares one row with refresh and join. */
@@ -289,11 +296,36 @@ export struct ChatHomePanel {
   build(){
     Column(){
       if(!this.inCloudConversation()&&this.mode!=='host'){
-        if(this.mode==='invite'){this.headerBar(chatActionStrings(this.locale).invite,():void=>this.closeInvitation(),this.version>=0&&this.services?.invitation.phase!=='joining',false)}
-        else if(this.mode==='settings'){this.headerBar(chatStrings(this.locale).settings,():void=>{this.mode='cloud';this.syncCloudVisibility();},true,false)}
-        else if(this.mode==='create'){this.headerBar(homeLabels(this.locale).create,():void=>{this.mode='cloud';this.syncCloudVisibility();},true,false)}
-        else if(this.mode==='host-settings'){this.headerBar(chatStrings(this.locale).settings,():void=>{this.mode='host';},true,false)}
-        else{this.headerBar(this.title||chatStrings(this.locale).groups,this.onClose,true,true)}
+        if(this.mode==='invite'){this.headerBar({
+          title: chatActionStrings(this.locale).invite,
+          onBack: ():void=>this.closeInvitation(),
+          backEnabled: this.version>=0&&this.services?.invitation.phase!=='joining',
+          showCreate: false,
+        })}
+        else if(this.mode==='settings'){this.headerBar({
+          title: chatStrings(this.locale).settings,
+          onBack: ():void=>{this.mode='cloud';this.syncCloudVisibility();},
+          backEnabled: true,
+          showCreate: false,
+        })}
+        else if(this.mode==='create'){this.headerBar({
+          title: homeLabels(this.locale).create,
+          onBack: ():void=>{this.mode='cloud';this.syncCloudVisibility();},
+          backEnabled: true,
+          showCreate: false,
+        })}
+        else if(this.mode==='host-settings'){this.headerBar({
+          title: chatStrings(this.locale).settings,
+          onBack: ():void=>{this.mode='host';},
+          backEnabled: true,
+          showCreate: false,
+        })}
+        else{this.headerBar({
+          title: this.title||chatStrings(this.locale).groups,
+          onBack: this.onClose,
+          backEnabled: true,
+          showCreate: true,
+        })}
       }
       if(this.mode==='host-list'){
         Row(){

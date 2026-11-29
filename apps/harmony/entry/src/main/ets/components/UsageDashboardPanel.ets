@@ -22,6 +22,11 @@ class PluginQuotaRow {
   engine: PluginEngine = new PluginEngine();
   usage: PluginUsage = new PluginUsage();
 }
+interface UsageQuotaColumnBinding {
+  source: UsageSource;
+  compact: boolean;
+}
+
 /** Same snapshot / grouping as iOS. Only visible openings and reconnects read the computer. */
 @Component
 export struct UsageDashboardPanel {
@@ -402,7 +407,7 @@ export struct UsageDashboardPanel {
           GridRow({ columns: this.quotaColumnCount(), gutter: { y: 12 } }) {
             ForEach(this.accounts(), (source: UsageSource) => {
               GridCol({ span: 1 }) {
-                this.quotaColumn(source, this.quotaGridWidth / this.quotaColumnCount() < 100)
+                this.quotaColumn({ source: source, compact: this.quotaGridWidth / this.quotaColumnCount() < 100 })
               }
             }, (source: UsageSource) => source.id)
           }.width('100%')
@@ -467,53 +472,53 @@ export struct UsageDashboardPanel {
   }
 
   @Builder
-  quotaColumn(source: UsageSource, compact: boolean) {
-    Column({ space: compact ? 5 : 8 }) {
-      Text((source.value || source.label || '—') + (source.reserve ? '' : source.unit))
-        .fontSize(compact ? UI_FONT_LIST_TITLE : UI_FONT_TITLE_S).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+  quotaColumn($$: UsageQuotaColumnBinding) {
+    Column({ space: $$.compact ? 5 : 8 }) {
+      Text(($$.source.value || $$.source.label || '—') + ($$.source.reserve ? '' : $$.source.unit))
+        .fontSize($$.compact ? UI_FONT_LIST_TITLE : UI_FONT_TITLE_S).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
         .width('100%').textAlign(TextAlign.Center).wordBreak(WordBreak.BREAK_ALL)
-      if (source.reserve && source.unit) Text(source.unit).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+      if ($$.source.reserve && $$.source.unit) Text($$.source.unit).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
       Stack({ alignContent: Alignment.Bottom }) {
-        Column().width('100%').height(source.fill > 0 ? Math.max(3, (compact ? 58 : 68) * source.fill) : 0)
-          .backgroundColor(this.quotaTint(source)).borderRadius(10)
-      }.width(compact ? 26 : 30).height(compact ? 64 : 74).padding(3).clip(true).borderRadius(14)
-        .border({ width: source.emphasized ? 1.25 : 1, color: $r('app.color.border') })
-        .backgroundColor($r('app.color.bg_chip')).opacity(this.stale() || source.stale ? 0.45 : 1)
-      Flex({ direction: compact ? FlexDirection.Column : FlexDirection.Row, alignItems: ItemAlign.Center, justifyContent: FlexAlign.Center }) {
-        if (builtinEngineMark(source.logo) !== '') {
-          Image(builtinEngineMark(source.logo))
-            .width(compact ? 16 : 24).height(compact ? 16 : 24).objectFit(ImageFit.Contain).flexShrink(0)
+        Column().width('100%').height($$.source.fill > 0 ? Math.max(3, ($$.compact ? 58 : 68) * $$.source.fill) : 0)
+          .backgroundColor(this.quotaTint($$.source)).borderRadius(10)
+      }.width($$.compact ? 26 : 30).height($$.compact ? 64 : 74).padding(3).clip(true).borderRadius(14)
+        .border({ width: $$.source.emphasized ? 1.25 : 1, color: $r('app.color.border') })
+        .backgroundColor($r('app.color.bg_chip')).opacity(this.stale() || $$.source.stale ? 0.45 : 1)
+      Flex({ direction: $$.compact ? FlexDirection.Column : FlexDirection.Row, alignItems: ItemAlign.Center, justifyContent: FlexAlign.Center }) {
+        if (builtinEngineMark($$.source.logo) !== '') {
+          Image(builtinEngineMark($$.source.logo))
+            .width($$.compact ? 16 : 24).height($$.compact ? 16 : 24).objectFit(ImageFit.Contain).flexShrink(0)
         } else {
           // MobileProviderMark uses the first code point of monogram, or of name when absent.
-          Text((Array.from((source.monogram || source.name).trim())[0] ?? '?').toUpperCase())
+          Text((Array.from(($$.source.monogram || $$.source.name).trim())[0] ?? '?').toUpperCase())
             .fontSize(UI_FONT_CAPTION_SMALL).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-            .width(compact ? 16 : 18).height(compact ? 16 : 18).textAlign(TextAlign.Center).align(Alignment.Center).flexShrink(0)
+            .width($$.compact ? 16 : 18).height($$.compact ? 16 : 18).textAlign(TextAlign.Center).align(Alignment.Center).flexShrink(0)
             .border({ width: 1, color: $r('app.color.text_primary') }).borderRadius(4)
         }
-        Text(source.name).fontSize(compact ? UI_FONT_CAPTION : UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+        Text($$.source.name).fontSize($$.compact ? UI_FONT_CAPTION : UI_FONT_BODY).fontColor($r('app.color.text_primary'))
           .wordBreak(WordBreak.BREAK_ALL).textAlign(TextAlign.Center).flexShrink(1)
-          .constraintSize({ maxWidth: compact ? '100%' : '72%' })
+          .constraintSize({ maxWidth: $$.compact ? '100%' : '72%' })
       }.width('100%')
-      Text(usageResetLabel(source, this.data().strings, this.now, this.text('usage_reset_pending')))
-        .fontSize(compact ? UI_FONT_CAPTION_SMALL : UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+      Text(usageResetLabel($$.source, this.data().strings, this.now, this.text('usage_reset_pending')))
+        .fontSize($$.compact ? UI_FONT_CAPTION_SMALL : UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
         .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Center)
-      if (source.stale) {
+      if ($$.source.stale) {
         Text($r('app.string.usage_stale')).fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.warn')).textAlign(TextAlign.Center)
       }
-      if (source.unusedAtReset && !source.stale && !this.stale()) {
+      if ($$.source.unusedAtReset && !$$.source.stale && !this.stale()) {
         Text(this.usageCopy('unused')).fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.warn')).textAlign(TextAlign.Center)
       }
-      if (source.detail !== null) {
+      if ($$.source.detail !== null) {
         Button({ type: ButtonType.Normal }) {
-          SymbolGlyph(this.expandedQuota === source.id ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+          SymbolGlyph(this.expandedQuota === $$.source.id ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
             .fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_secondary')])
         }.height(44).width('100%').padding(0).backgroundColor(Color.Transparent)
-          .accessibilityText(source.detail?.title || source.name)
-          .onClick((): void => { this.expandedQuota = this.expandedQuota === source.id ? '' : source.id; })
+          .accessibilityText($$.source.detail?.title || $$.source.name)
+          .onClick((): void => { this.expandedQuota = this.expandedQuota === $$.source.id ? '' : $$.source.id; })
       }
     }
     .width('100%')
-    .padding({ left: compact ? 2 : 4, right: compact ? 2 : 4 })
+    .padding({ left: $$.compact ? 2 : 4, right: $$.compact ? 2 : 4 })
   }
   private rangeItems(): SegmentButtonV2Items {
     return new SegmentButtonV2Items(this.rangeLabels().map((label: string): SegmentButtonV2ItemOptions => {

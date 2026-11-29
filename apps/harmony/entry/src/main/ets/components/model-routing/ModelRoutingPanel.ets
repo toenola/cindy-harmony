@@ -22,6 +22,10 @@ export class ModelRoutingLabels {
 }
 /** Native panel shared by the existing model sheet on new-task and task-detail pages.
  * No network/lifecycle work here; hiding this panel creates no background polling. */
+interface ModelRoutingStatusBinding {
+  text: string;
+}
+
 @Component
 export struct ModelRoutingPanel {
   @Prop snapshot: ModelRoutingSnapshot = new ModelRoutingSnapshot();
@@ -63,8 +67,8 @@ export struct ModelRoutingPanel {
     .enabled(!this.busy && this.snapshot.status === 'ready').onClick(() => { this.onSelect(row.id); })
   }
   @Builder
-  private statusLine(text: string) {
-    Text(text).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
+  private statusLine($$: ModelRoutingStatusBinding) {
+    Text($$.text).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
       .lineHeight(uiLineHeight(19)).width('100%').textAlign(TextAlign.Start)
   }
   build() {
@@ -72,27 +76,31 @@ export struct ModelRoutingPanel {
       Text(this.labels.title).fontSize(uiFontSize(14)).fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary')).width('100%')
       if (this.binding !== null) {
-        this.statusLine(this.binding.routeName + ' · ' + (this.binding.autoSwitch ? this.labels.managed : this.labels.fixed))
-        if (this.binding.pendingSwitch) { this.statusLine(this.labels.pending) }
+        this.statusLine({
+          text: this.binding.routeName + ' · ' + (this.binding.autoSwitch ? this.labels.managed : this.labels.fixed),
+        })
+        if (this.binding.pendingSwitch) { this.statusLine({ text: this.labels.pending }) }
         Button(this.labels.unbind).height(44).borderRadius(UI_RADIUS_PILL)
           .fontColor($r('app.color.text_primary')).backgroundColor($r('app.color.bg_chip'))
           .enabled(!this.busy).onClick(() => { this.onUnbind(); })
       }
-      if (this.executionSource) { this.statusLine(this.executionSource) }
-      if (this.reason) { this.statusLine(this.reason) }
+      if (this.executionSource) { this.statusLine({ text: this.executionSource }) }
+      if (this.reason) { this.statusLine({ text: this.reason }) }
       if (this.result !== null && this.result.outcome !== 'routed' && this.result.outcome !== 'missing') {
-        this.statusLine(this.labels.kept)
+        this.statusLine({ text: this.labels.kept })
       }
       if (this.sessionError) {
-        this.statusLine(this.sessionError.indexOf('MODEL_ROUTING_ENGINE_UNSUPPORTED') >= 0
-          ? this.labels.unsupportedEngine : this.labels.unavailable)
+        this.statusLine({
+          text: this.sessionError.indexOf('MODEL_ROUTING_ENGINE_UNSUPPORTED') >= 0
+          ? this.labels.unsupportedEngine : this.labels.unavailable,
+        })
       }
-      if (this.snapshot.status === 'loading') { this.statusLine(this.labels.loading) }
-      else if (this.snapshot.status === 'unsupported') { this.statusLine(this.labels.unsupported) }
-      else if (this.snapshot.status === 'error') { this.statusLine(this.labels.unavailable) }
+      if (this.snapshot.status === 'loading') { this.statusLine({ text: this.labels.loading }) }
+      else if (this.snapshot.status === 'unsupported') { this.statusLine({ text: this.labels.unsupported }) }
+      else if (this.snapshot.status === 'error') { this.statusLine({ text: this.labels.unavailable }) }
       else if (this.snapshot.status === 'ready' && this.snapshot.catalog !== null) {
         if (this.snapshot.catalog.routes.length === 0 && this.snapshot.catalog.expandedRoutes.length === 0) {
-          this.statusLine(this.labels.empty)
+          this.statusLine({ text: this.labels.empty })
         }
         ForEach(this.snapshot.catalog.routes, (row: ModelRouteRow) => { this.routeRow(row) },
           (row: ModelRouteRow): string => row.id)
@@ -100,7 +108,7 @@ export struct ModelRoutingPanel {
           (row: ModelRouteRow): string => row.id)
       }
       if (this.offer !== null) {
-        if (this.offer.route.agentKind === 'acp') { this.statusLine(this.labels.unsupportedEngine) }
+        if (this.offer.route.agentKind === 'acp') { this.statusLine({ text: this.labels.unsupportedEngine }) }
         else {
           Button(this.labels.fallback + ' · ' + this.offer.modelName + ' · ' + this.offer.sourceName
             + (this.offer.route.agentDeviceId ? ' · ' + this.deviceName(this.offer.route.agentDeviceId) : ''))

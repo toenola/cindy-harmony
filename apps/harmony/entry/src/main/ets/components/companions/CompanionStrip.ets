@@ -33,6 +33,10 @@ const COMPANION_AVATAR_SIZE = 50;
 const COMPANION_NAME_SINGLE_LINE_CHARS = 5;
 const COMPANION_NAME_LAYOUT_SLACK_VP = 2;
 
+interface CompanionCellBinding {
+  row: TeammateRosterEntry;
+}
+
 @Component
 export struct CompanionStrip {
   @Prop keys: string[] = [];
@@ -77,18 +81,18 @@ export struct CompanionStrip {
   }
 
   @Builder
-  cell(row: TeammateRosterEntry) {
+  cell($$: CompanionCellBinding) {
     Column({ space: 5 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        TeammateAvatar({ teammate: row, online: this.online(row), diameter: COMPANION_AVATAR_SIZE })
-          .opacity(this.offlineDeviceIds.includes(row.deviceId) ? 0.55 : 1)
-        if (this.status(row) !== null) {
-          Circle().width(10).height(10).fill(this.status(row) ?? $r('app.color.text_tertiary'))
+        TeammateAvatar({ teammate: $$.row, online: this.online($$.row), diameter: COMPANION_AVATAR_SIZE })
+          .opacity(this.offlineDeviceIds.includes($$.row.deviceId) ? 0.55 : 1)
+        if (this.status($$.row) !== null) {
+          Circle().width(10).height(10).fill(this.status($$.row) ?? $r('app.color.text_tertiary'))
             .stroke($r('app.color.bg_page')).strokeWidth(1.5)
         }
       }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
-      Text(row.name).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_primary'))
-        .maxLines(this.nameMaxLines(row.name))
+      Text($$.row.name).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_primary'))
+        .maxLines(this.nameMaxLines($$.row.name))
         .wordBreak(WordBreak.BREAK_ALL)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
@@ -97,15 +101,15 @@ export struct CompanionStrip {
     .width(this.tileWidthVp()).flexShrink(0).padding({ top: 4, bottom: 4 })
     .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT)
     .focusable(true)
-    .accessibilityText(row.name + this.statusLabel(row))
-    .onClick((): void => this.open(row))
+    .accessibilityText($$.row.name + this.statusLabel($$.row))
+    .onClick((): void => this.open($$.row))
   }
 
   build() {
     Scroll() {
       Row({ space: 8 }) {
         ForEach(this.renderKeys(), (key: string) => {
-          if (this.byKey.has(key)) this.cell(this.byKey.get(key) as TeammateRosterEntry)
+          if (this.byKey.has(key)) this.cell({ row: this.byKey.get(key) as TeammateRosterEntry })
         }, (key: string): string => key)
         Column({ space: 5 }) {
           Stack({ alignContent: Alignment.Center }) {

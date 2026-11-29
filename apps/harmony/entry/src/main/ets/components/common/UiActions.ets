@@ -1,4 +1,3 @@
-import { uiMaterial } from '@kit.ArkUI';
 import { UI_FONT_ACTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { uiAccessibleString } from './UiAccessibility';
 
@@ -44,9 +43,6 @@ export struct UiIconButton {
   @Prop floatingSelected: boolean = false;
   @Prop faceText: string = '';
   @State private floatingPressed: boolean = false;
-  private readonly floatingMaterial = new uiMaterial.ImmersiveMaterial({
-    style: uiMaterial.ImmersiveStyle.THIN, colorInvert: true, interactive: false,
-  });
   onAction: () => void = () => {};
 
   private iconTint(): Resource {
@@ -88,12 +84,6 @@ export struct UiIconButton {
     Button() {
       if (this.floating) {
         Stack({ alignContent: Alignment.Center }) {
-          if (uiMaterial.isImmersiveMaterialSupported()) {
-            Row().width(40).height(40).borderRadius(20).systemMaterial(this.floatingMaterial)
-          } else {
-            Row().width(40).height(40).borderRadius(20)
-              .backgroundColor($r('sys.color.comp_background_primary')).opacity(0.88)
-          }
           if (this.floatingSelected) {
             Row().width(40).height(40).borderRadius(20)
               .backgroundColor($r('sys.color.interactive_select')).opacity(0.65)
@@ -104,6 +94,7 @@ export struct UiIconButton {
           this.iconFace()
         }
         .width(40).height(40).borderRadius(20)
+        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
         .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         .hitTestBehavior(HitTestMode.None)
       } else {

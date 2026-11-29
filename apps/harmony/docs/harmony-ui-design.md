@@ -16,9 +16,9 @@
 | 多栏 HDS 标题栏保持玻璃态，设 `enableScrollEffect: false`，并给原始态与滚动态显式指定 `sys.color.font_primary` 主标题色。 | 首页、会话详情、协同详情、用量概览等多栏标题 | 用户确认，以会话页 HDS 配置为参考。 |
 | 内容可滚至玻璃标题栏下，`HdsNavigation` 用百分比尺寸，固定宽度放外层，滚动容器到导航之间逐层 `clip(false)`，留意 `Refresh`、`TabContent` 和 `Swiper` 默认裁剪。 | 使用玻璃标题栏的滚动页面 | 用户确认，避免标题材质采不到滚动内容。 |
 | 多栏分隔线从标题栏下沿起画，不穿过玻璃标题区。 | 首页、协同等多栏边界 | 用户确认，以会话多栏为参考。 |
-| Z 轴按内容无材质、贴内容悬浮按需薄玻璃、常驻悬浮沉浸玻璃、临时弹层厚玻璃四层区分。 | 页面内容与覆盖层 | 用户确认，见 §3.3。 |
+| Z 轴按内容无材质、贴内容悬浮按需薄玻璃、常驻悬浮厚玻璃、临时弹层超厚玻璃区分。自绘层使用组件模糊，HDS 标题栏和底栏保留原生沉浸光感。 | 页面内容与覆盖层 | 用户确认，见 §3.3。 |
 | 标题栏图标操作使用共享 40vp 圆形浮动材质按钮，「所有任务」保留文字。 | 标题栏图标操作及首页任务范围入口 | 用户确认，复用 `UiIconButton` 的 floating 变体。 |
-| 贴内容的悬浮控件仅在其区域与后方消息几何重叠时显示 `THIN` 玻璃，150ms 渐变，不用列表是否贴底判断。 | 运行状态双胶囊、回到底部按钮 | 用户确认，见 §3.3。 |
+| 贴内容的悬浮控件仅在其区域与后方消息几何重叠时显示 `COMPONENT_THIN` 模糊，150ms 渐变，不用列表是否贴底判断。 | 运行状态双胶囊、回到底部按钮 | 用户确认，见 §3.3。 |
 | 会话详情弹窗用底部厚玻璃 `UiPaneSheet`，盖到所在栏底边且只覆盖所在栏，「…」仍为锚定小菜单。 | 单栏及多栏会话详情的弹窗、菜单 | 用户确认。 |
 | 收起的输入框为 52vp 高、26vp 圆角，不加抓手，可整体上拉。 | 会话编辑器收起态 | 用户确认。 |
 | 用户消息附件与正文放在同一右对齐气泡内，缩略图和文件 chip 与正文左边缘对齐。 | 用户已发送消息及待发送气泡 | 用户确认，明确偏离 iOS。 |
@@ -150,20 +150,24 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 
 ### 3.3 材质与 Z 轴层级
 
-用户决定于 2026-11-29。厚度依据 HarmonyOS API 26 SDK 中 `@ohos.arkui.uiMaterial.d.ts` 的
-`uiMaterial.ImmersiveStyle`（`ULTRA_THIN`、`THIN`、`REGULAR`、`THICK`）。HDS 的
-`IMMERSIVE / ADAPTIVE` 表示材质类型及设备自适应级别，不是厚度枚举。
+用户决定于 2026-11-29。华为官方文档对 ArkUI 沉浸光感的生效范围说明如下。
+[沉浸光感概述](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/arkts-immersive-light-sense-overview/)
+
+> 其他组件仅在Navigation/NavDestination标题栏或横向Tabs中barPosition为BarPosition.End的底部TabBar中生效。在其他区域中设置沉浸光感效果不生效。
+
+指定系统弹层和 Slider / Toggle / Select 可以在整个页面生效。自绘的 `UiPaneSheet` 是普通 Stack，
+不等同系统弹层。遇到材质不显示，先检查节点所在的生效范围，不要归因于模拟器或用
+`isImmersiveMaterialSupported()` 代替范围判断。该检查只代表设备支持，不能让普通容器生效。
 
 | 层级（从内容向上） | 材质规则 |
 | --- | --- |
-| 内容层 | 不使用材质，保留纸面清晰度。 |
-| 贴内容的悬浮元素 | 状态行等使用极薄或薄材质，仅当下方有内容时显现。运行状态行用 `THIN`，只给左右胶囊加底，中间透明。 |
-| 常驻悬浮层 | 输入框、首页底栏、标题栏采用系统沉浸材质，HDS 场景使用 `IMMERSIVE / ADAPTIVE`，视觉按常规层级处理。 |
-| 临时弹层 | 菜单、弹窗和 Sheet 使用厚材质，与常驻层区分。 |
+| 内容层 | 不使用材质。 |
+| 贴内容的悬浮元素 | 左右状态胶囊、回到底部按钮等仅在与内容几何重叠时使用 `backgroundBlurStyle(COMPONENT_THIN)`，无重叠时为 `NONE`。 |
+| 常驻悬浮层 | 自绘输入框、批量操作栏用 `COMPONENT_THICK`。HDS 标题栏和 HdsTabs 底栏沿用原生 `systemMaterialEffect` 的 IMMERSIVE / ADAPTIVE，自定义浮动图标背板用 `COMPONENT_REGULAR`。 |
+| 临时弹层 | 自绘 UiPaneSheet 使用 `COMPONENT_ULTRA_THICK` 加语义半透明底色，保证正文可读。系统菜单和弹窗继续使用各自原生能力。 |
 
-运行状态行与已绘制的消息项在几何上无重叠时不显示底色，和列表是否贴底无关。按需材质只改变背景透明度，不改变文字、胶囊位置或触控命中。
-材质能力以 `uiMaterial.isImmersiveMaterialSupported()` 为准，不支持时使用半透明
-`comp_background_primary`，不引入不透明底色。
+组件模糊使用系统色彩模式与默认自适应颜色。同一自绘背板只设一层模糊，不叠加
+`backgroundEffect` 或 `systemMaterial`。胶囊与已绘制消息项的几何重叠独立于列表是否贴底。
 
 ## 4. 窗口与折叠形态
 

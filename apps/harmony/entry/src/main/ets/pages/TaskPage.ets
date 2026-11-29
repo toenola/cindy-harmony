@@ -45,7 +45,7 @@ import { providerCatalogUnavailable } from '../core/ComposerCatalog';
  * 图片附件流转复用 core/attachments/ComposerImageQueue。
  */
 
-import { KeyboardAvoidMode, LengthMetrics, router, window, display, uiMaterial } from '@kit.ArkUI';
+import { KeyboardAvoidMode, LengthMetrics, router, window, display } from '@kit.ArkUI';
 import { LevelMode } from '@kit.ArkUI';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { uiMenuOptions, uiOverlayTrace, uiOverlayBuildId, uiConfirm, uiConfirmCopy, uiToast, UiSheetActionRow } from '../components/common/UiOverlay';
@@ -391,6 +391,15 @@ const MESSAGE_LIST_HORIZONTAL_PADDING = 16;
  * 会话内容区的宽度上限。聊天流按设计规范铺满所在区域，只在超宽窗口留白；
  * 展开屏收起任务列表后（约 1105vp）原 760 / 736 两侧各空约 172vp，用户要求缩减一半。
  */
+// Enable only for a simulator geometry capture.
+const STATUS_GLASS_TRACE = false;
+let statusGlassPaneSerial = 0;
+class StatusGlassRect {
+  x: number = 0;
+  y: number = 0;
+  w: number = 0;
+  h: number = 0;
+}
 const CHAT_STREAM_MAX_WIDTH = 940;
 const CHAT_INSET_MAX_WIDTH = 916;
 const USER_MESSAGE_BUBBLE_MAX_RATIO = 0.86;
@@ -675,6 +684,25 @@ const ORCA_PRESENTATION_RESOURCES: Record<string, string> = {
 function emptyCollabHeader() {
 }
 
+interface TaskDisclosureChevronBinding {
+  expanded: boolean;
+  tint: Resource;
+}
+
+interface TaskSecondaryButtonBinding {
+  label: string;
+  danger: boolean;
+  action: () => void;
+  enabled: boolean;
+  askFooter: boolean;
+}
+
+interface TaskPrimaryButtonBinding {
+  label: string;
+  action: () => void;
+  enabled: boolean;
+}
+
 @Component
 export struct TaskPageContent {
   /** 宽屏双栏中由父页面传入；为空时沿用独立详情页的路由参数。 */
@@ -885,9 +913,7 @@ export struct TaskPageContent {
   @State private turnStatusBackdropNeeded: boolean = false;
   @State private jumpBackdropNeeded: boolean = false;
   private floatingGeometryTimer: number = -1;
-  private floatingListArea: Area | undefined = undefined;
-  private floatingStatusArea: Area | undefined = undefined;
-  private floatingJumpArea: Area | undefined = undefined;
+  private readonly statusGlassPane = 'status-glass-' + (++statusGlassPaneSerial);
   private initialScrolled: boolean = false;
   /** 初始列表仍在布局/补齐历史时，禁止 onReachStart 抢走底部锚点。 */
   private initialScrollSettling: boolean = true;
@@ -4432,8 +4458,8 @@ export struct TaskPageContent {
     this.floatingGeometryTimer = setTimeout((): void => {
       this.floatingGeometryTimer = -1;
       if (!this.isCurrentPageLifecycle(lifecycle)) return;
-      const status = this.messageOverlapsFloatingArea(this.floatingStatusArea);
-      const jump = this.messageOverlapsFloatingArea(this.floatingJumpArea);
+      const status = this.messageOverlapsFloatingArea('-status');
+      const jump = this.messageOverlapsFloatingArea('-jump');
       if (status === this.turnStatusBackdropNeeded && jump === this.jumpBackdropNeeded) return;
       uiAnimateFastState(this.getUIContext(), () => {
         if (status !== this.turnStatusBackdropNeeded) this.turnStatusBackdropNeeded = status;
@@ -4442,27 +4468,69 @@ export struct TaskPageContent {
     }, 16);
   }
 
-  private messageOverlapsFloatingArea(area: Area | undefined): boolean {
-    const list = this.floatingListArea;
-    if (area === undefined || list === undefined) return false;
-    const top = Number(area.globalPosition.y) - Number(list.globalPosition.y);
-    const bottom = Math.min(top + Number(area.height), Number(list.height));
-    if (bottom <= top || bottom <= 0) return false;
-    const first = Math.max(this.hasOlderMessages ? 1 : 0, this.visibleStartIndex);
-    const last = Math.min(this.visibleEndIndex, this.bottomSentinelListIndex() - 1);
-    // Query only visible, laid-out items, never the empty bottom sentinel or off-screen history.
+  private statusGlassRect(node: string): StatusGlassRect | undefined {
+    if (!node) return undefined;
+    try {
+      const info = this.getUIContext().getComponentUtils().getRectangleById(this.statusGlassPane + node);
+      if (info.size.width <= 0 || info.size.height <= 0) return undefined;
+      const rect = new StatusGlassRect();
+      rect.x = info.windowOffset.x;
+      rect.y = info.windowOffset.y;
+      rect.w = info.size.width;
+      rect.h = info.size.height;
+      return rect;
+    } catch (_) { return undefined; }
+  }
+
+  private statusGlassItemNode(index: number): string {
+    let offset = index - (this.hasOlderMessages ? 1 : 0);
+    if (offset < 0) return '';
+    if (offset < this.items.length) return '-item-' + this.items[offset].key;
+    offset -= this.items.length;
+    if (this.hasQueueStateBanner() && offset-- === 0) return '-queue';
+    if (this.tailPresentation() !== null && offset-- === 0) return '-tail';
+    const pending = this.queueBubbles[offset];
+    return pending === undefined ? '' : '-pending-' + pendingQueueBubbleRenderKey(pending);
+  }
+
+  private messageOverlapsFloatingArea(kind: string): boolean {
+    const area = this.statusGlassRect(kind);
+    if (area === undefined) return false;
+    const bottom = area.y + area.h;
+    const first = Math.max(this.hasOlderMessages ? 1 : 0, this.visibleStartIndex - 1);
+    const tail = this.bottomSentinelListIndex() - 1;
+    const last = Math.min(this.visibleEndIndex + 1, tail);
+    // Read rendered bounds in one window-pixel coordinate system. Include the
+    // neighboring laid-out item since the List paints beyond its viewport.
+    let hit = -1;
     for (let index = last; index >= first; index--) {
-      try {
-        const rect = this.listScroller.getItemRect(index);
-        if (rect.height <= 0) continue;
-        const itemBottom = rect.y + rect.height;
-        if (itemBottom <= top) return false;
-        if (rect.y < bottom && itemBottom > 0) return true;
-      } catch (_) {
-        // Lazy children can be between layouts; the next geometry or scroll event will resample.
+      const rect = this.statusGlassRect(this.statusGlassItemNode(index));
+      if (rect && rect.y < bottom && rect.y + rect.h > area.y &&
+        rect.x < area.x + area.w && rect.x + rect.w > area.x) {
+        hit = index;
+        break;
       }
     }
-    return false;
+    if (STATUS_GLASS_TRACE) {
+      const list = this.statusGlassRect('-list');
+      const visible = Math.min(this.visibleEndIndex, tail);
+      const item = this.statusGlassRect(this.statusGlassItemNode(visible));
+      let local = 'unavailable';
+      let converted = 'unavailable';
+      if (list && visible >= first) {
+        try {
+          const rect = this.listScroller.getItemRect(visible);
+          local = JSON.stringify(rect);
+          converted = String(list.y + this.getUIContext().vp2px(rect.y + rect.height));
+        } catch (_) {}
+      }
+      hilog.info(0, 'CindyStatusGlass',
+        'kind=%{public}s overlayTopBottom(windowPx)=%{public}s listOrigin(windowPx)=%{public}s visibleEnd=%{public}d itemIndex=%{public}d itemRect(listLocalVp)=%{public}s convertedBottom(windowPx)=%{public}s itemRect(windowPx)=%{public}s itemBottom(windowPx)=%{public}s hitIndex=%{public}d overlap=%{public}s',
+        kind, area.y + ',' + bottom, list ? list.x + ',' + list.y : 'unavailable', this.visibleEndIndex,
+        visible, local, converted, JSON.stringify(item) ?? 'unavailable',
+        item ? String(item.y + item.h) : 'unavailable', hit, String(hit >= 0));
+    }
+    return hit >= 0;
   }
 
   /** 贴底态的流式补滚；不在用户回看历史或 prepend 期间抢阅读位置。 */
@@ -5024,15 +5092,26 @@ export struct TaskPageContent {
         }
 
         Row({ space: 8 }) {
-          this.interactionSecondaryButton(this.v12String('v12_share_cancel'), true,
-            () => this.cancelConversationShare(), true)
+          this.interactionSecondaryButton({
+            label: this.v12String('v12_share_cancel'),
+            danger: true,
+            action: () => this.cancelConversationShare(),
+            enabled: true,
+            askFooter: false,
+          })
           Row().layoutWeight(1)
           if (this.shareStage === SHARE_STAGE_FAILED) {
-            this.interactionPrimaryButton(this.v12String('v12_share_retry'),
-              () => void this.shareConversationAsImage(), true)
+            this.interactionPrimaryButton({
+              label: this.v12String('v12_share_retry'),
+              action: () => void this.shareConversationAsImage(),
+              enabled: true,
+            })
           } else if (this.shareStage === SHARE_STAGE_PREVIEW) {
-            this.interactionPrimaryButton(this.v12String('v12_share'),
-              () => void this.confirmConversationShare(), true)
+            this.interactionPrimaryButton({
+              label: this.v12String('v12_share'),
+              action: () => void this.confirmConversationShare(),
+              enabled: true,
+            })
           }
         }
         .width('100%')
@@ -6676,6 +6755,8 @@ export struct TaskPageContent {
             running: (this.sessionStreaming || this.sending || this.newSessionCreationStatus === 'running')
               && (this.initialLoadResolved || this.items.length > 0 || this.sending),
             startedAtMs: this.turnStartedAtMs,
+            geometryNodeId: this.statusGlassPane + '-status',
+            onGeometryChange: (): void => this.updateTurnStatusBackdrop(),
             backdropNeeded: this.turnStatusBackdropNeeded && (this.items.length > 0 || this.queueBubbles.length > 0),
             outputLabel: generationOutputLabel(this.generationStatusSnapshot()),
             rateLabel: generationRateLabel(this.generationStatusSnapshot()),
@@ -6685,10 +6766,6 @@ export struct TaskPageContent {
           })
           .constraintSize({ maxWidth: CHAT_STREAM_MAX_WIDTH })
           .alignSelf(ItemAlign.Center)
-          .onAreaChange((_old: Area, area: Area): void => {
-            this.floatingStatusArea = area;
-            this.updateTurnStatusBackdrop();
-          })
         }
         // 只有 Mobile 本端可终结的 pending 接管 Composer；桌面专属/未知卡仅作提示。
         if (this.composerPaletteMode.length > 0) {
@@ -7678,7 +7755,7 @@ export struct TaskPageContent {
                   if (this.sessionTreeSwitchingId === row.node.id) {
                     LoadingProgress().width(15).height(15)
                   } else {
-                    this.disclosureChevron(false, $r('app.color.text_tertiary'))
+                    this.disclosureChevron({ expanded: false, tint: $r('app.color.text_tertiary') })
                   }
                 }
                 .width('100%').constraintSize({ minHeight: 52 })
@@ -8278,6 +8355,7 @@ export struct TaskPageContent {
             ListItem() {
               this.renderItem(item)
             }
+            .id(this.statusGlassPane + '-item-' + item.key)
             .onAreaChange((): void => this.updateTurnStatusBackdrop())
             .backgroundColor((item.key === this.focusedSearchItemKey
               || this.renderItemContainsClientId(item, this.focusedMessageClientId))
@@ -8288,12 +8366,12 @@ export struct TaskPageContent {
           if (this.hasQueueStateBanner()) {
             ListItem() {
               this.queueStateBanner()
-            }
+            }.id(this.statusGlassPane + '-queue').onAreaChange((): void => this.updateTurnStatusBackdrop())
           }
           if (this.tailPresentation() !== null) {
             ListItem() {
               this.sessionTailBanner()
-            }
+            }.id(this.statusGlassPane + '-tail').onAreaChange((): void => this.updateTurnStatusBackdrop())
           }
           ForEach(this.queueBubbles, (item: PendingQueueBubble) => {
             ListItem() {
@@ -8306,6 +8384,7 @@ export struct TaskPageContent {
               .justifyContent(FlexAlign.End)
             }
             .width('100%')
+            .id(this.statusGlassPane + '-pending-' + pendingQueueBubbleRenderKey(item))
             .onAreaChange((): void => this.updateTurnStatusBackdrop())
           }, (item: PendingQueueBubble) => pendingQueueBubbleRenderKey(item)
             + JSON.stringify(item.images.map((ref: RemoteImageRef): string => ref.url))
@@ -8331,10 +8410,8 @@ export struct TaskPageContent {
         .clip(false)
         .cachedCount(3, true)
         .maintainVisibleContentPosition(true)
-        .onAreaChange((_old: Area, area: Area): void => {
-          this.floatingListArea = area;
-          this.updateTurnStatusBackdrop();
-        })
+        .id(this.statusGlassPane + '-list')
+        .onAreaChange((): void => this.updateTurnStatusBackdrop())
         .onScrollIndex((start: number, end: number, _center: number) => {
           if (!this.paneActive) return;
           this.visibleStartIndex = start;
@@ -8378,11 +8455,11 @@ export struct TaskPageContent {
           }
           .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
           .borderRadius(UI_RADIUS_PILL)
-          .background(this.jumpToLatestBackdrop)
-          .onAreaChange((_old: Area, area: Area): void => {
-            this.floatingJumpArea = area;
-            this.updateTurnStatusBackdrop();
-          })
+          // 直接绑定属性：.background(@Builder) 只取首帧状态，判定变化后模糊不会出现。
+          .backgroundBlurStyle(this.jumpBackdropNeeded ? BlurStyle.COMPONENT_REGULAR : BlurStyle.NONE,
+            { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
+          .id(this.statusGlassPane + '-jump')
+          .onAreaChange((): void => this.updateTurnStatusBackdrop())
           .transition(uiRevealTransition())
         }
       }
@@ -8397,25 +8474,6 @@ export struct TaskPageContent {
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.handleMessageAreaChange(oldArea, newArea);
     })
-  }
-
-  private readonly hasJumpGlass: boolean = uiMaterial.isImmersiveMaterialSupported();
-  private readonly jumpGlassMaterial: uiMaterial.ImmersiveMaterial =
-    new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.THIN });
-
-  @Builder
-  jumpToLatestBackdrop() {
-    if (this.jumpBackdropNeeded) {
-      if (this.hasJumpGlass) {
-        Row().width('100%').height('100%').borderRadius(UI_RADIUS_PILL)
-          .systemMaterial(this.jumpGlassMaterial)
-          .transition(TransitionEffect.OPACITY)
-      } else {
-        Row().width('100%').height('100%').borderRadius(UI_RADIUS_PILL)
-          .backgroundColor($r('app.color.chat_fab_surface'))
-          .transition(TransitionEffect.OPACITY)
-      }
-    }
   }
 
   /** Mobile 同款 Composer：活动状态独立于 50vp 输入胶囊，焦点态再展开为卡片。 */
@@ -9589,8 +9647,10 @@ export struct TaskPageContent {
             .layoutWeight(1)
             .textAlign(TextAlign.Start)
           if (this.orcaCanExpand(item)) {
-            this.disclosureChevron(this.isIn(this.expandedOrcaCards, this.orcaExpansionKey(item)),
-              $r('app.color.text_tertiary'))
+            this.disclosureChevron({
+              expanded: this.isIn(this.expandedOrcaCards, this.orcaExpansionKey(item)),
+              tint: $r('app.color.text_tertiary'),
+            })
           }
         }
         .width('100%')
@@ -9743,8 +9803,7 @@ export struct TaskPageContent {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         if (this.agentTaskHasDetails(item)) {
-          this.disclosureChevron(
-            this.isIn(this.expandedTools, item.key), $r('app.color.text_tertiary'))
+          this.disclosureChevron({ expanded: this.isIn(this.expandedTools, item.key), tint: $r('app.color.text_tertiary') })
         }
       }
       .width('100%')
@@ -9808,7 +9867,7 @@ export struct TaskPageContent {
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1)
-              this.disclosureChevron(false, $r('app.color.text_tertiary'))
+              this.disclosureChevron({ expanded: false, tint: $r('app.color.text_tertiary') })
             }
             .width('100%')
             .constraintSize({ minHeight: 40 })
@@ -9981,8 +10040,7 @@ export struct TaskPageContent {
         .clickEffect(UI_LIST_CLICK_EFFECT)
         .onClick(() => this.openSubagentDetail(item))
         Button() {
-          this.disclosureChevron(
-            this.isIn(this.expandedWorkGroups, item.key), $r('app.color.text_tertiary'))
+          this.disclosureChevron({ expanded: this.isIn(this.expandedWorkGroups, item.key), tint: $r('app.color.text_tertiary') })
         }
         .type(ButtonType.Circle)
         .width(32)
@@ -10082,7 +10140,7 @@ export struct TaskPageContent {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      this.disclosureChevron(false, $r('app.color.text_tertiary'))
+      this.disclosureChevron({ expanded: false, tint: $r('app.color.text_tertiary') })
     }
     .width('100%')
     .constraintSize({ minHeight: 56 })
@@ -10128,12 +10186,12 @@ export struct TaskPageContent {
 
   /** 折叠入口统一使用旋转的右箭头，避免切换两个 glyph 时产生跳帧。 */
   @Builder
-  disclosureChevron(expanded: boolean, tint: Resource) {
+  disclosureChevron($$: TaskDisclosureChevronBinding) {
     SymbolGlyph($r('sys.symbol.chevron_right'))
       .fontSize(uiFontSize(13))
-      .fontColor([tint])
+      .fontColor([$$.tint])
       .width(16)
-      .rotate({ angle: expanded ? 90 : 0 })
+      .rotate({ angle: $$.expanded ? 90 : 0 })
       .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
   }
 
@@ -10171,10 +10229,7 @@ export struct TaskPageContent {
             .fontColor($r('app.color.text_tertiary'))
         }
         if (workGroupHasHiddenRows(item)) {
-          this.disclosureChevron(
-            this.isIn(this.expandedWorkGroups, item.key),
-            $r('app.color.text_tertiary'),
-          )
+          this.disclosureChevron({ expanded: this.isIn(this.expandedWorkGroups, item.key), tint: $r('app.color.text_tertiary') })
         }
       }
       .constraintSize({ minHeight: 22 })
@@ -10286,7 +10341,7 @@ export struct TaskPageContent {
         .fontStyle(readStr(line, 'kind') === 'tool' ? FontStyle.Normal : FontStyle.Italic)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       if (groupKey.length > 0) {
-        this.disclosureChevron(false, $r('app.color.text_tertiary'))
+        this.disclosureChevron({ expanded: false, tint: $r('app.color.text_tertiary') })
       }
     }.width('100%').constraintSize({ minHeight: 28 })
       .onClick(() => { if (groupKey.length > 0) this.toggleWorkGroup(groupKey); })
@@ -10427,9 +10482,10 @@ export struct TaskPageContent {
             Blank().layoutWeight(1)
           }
           if (this.autoResumePresentation(item).canExpand) {
-            this.disclosureChevron(
-              this.isIn(this.expandedTextBlocks, this.autoResumeExpandKey(item)),
-              $r('app.color.text_tertiary'))
+            this.disclosureChevron({
+              expanded: this.isIn(this.expandedTextBlocks, this.autoResumeExpandKey(item)),
+              tint: $r('app.color.text_tertiary'),
+            })
           }
         }
         .width('100%')
@@ -10574,14 +10630,20 @@ export struct TaskPageContent {
   }
 
   @Builder
-  resolvedImageThumb(ref: RemoteImageRef, source: string, thumbnailSide: number = 88) {
-    Image(source).width(thumbnailSide).height(thumbnailSide).objectFit(ImageFit.Contain)
-      .onComplete(() => {
-        if (source !== this.imageSources.get(ref.url) || source === this.localImagePreviews.get(ref.url)) return;
-        const previews = new Map(this.localImagePreviews); previews.delete(ref.url); this.localImagePreviews = previews;
-        AppServices.instance.localAttachmentPreviews.release(this.deviceId, ref.url);
-      })
-      .onError(() => this.handleNativeImageError(ref.url, ref))
+  resolvedImageThumb(ref: RemoteImageRef, thumbnailSide: number = 88) {
+    // A replaced URL gets its own image node and completion callback. A late
+    // callback from the old source must not release the new local preview.
+    ForEach([this.imageSources.get(ref.url) ?? ''], (source: string) => {
+      Image(source).width(thumbnailSide).height(thumbnailSide).objectFit(ImageFit.Contain)
+        .onComplete(() => {
+          if (source !== this.imageSources.get(ref.url) || source === this.localImagePreviews.get(ref.url)) return;
+          const previews = new Map(this.localImagePreviews); previews.delete(ref.url); this.localImagePreviews = previews;
+          AppServices.instance.localAttachmentPreviews.release(this.deviceId, ref.url);
+        })
+        .onError(() => {
+          if (source === this.imageSources.get(ref.url)) this.handleNativeImageError(ref.url, ref);
+        })
+    }, (source: string): string => source)
   }
 
   /** 历史消息图片缩略图（点击全屏预览）。 */
@@ -10592,7 +10654,7 @@ export struct TaskPageContent {
         if (this.localImagePreviews.has(ref.url)) {
           Image(this.localImagePreviews.get(ref.url) ?? '').width(88).height(88).objectFit(ImageFit.Contain)
         }
-        this.resolvedImageThumb(ref, this.imageSources.get(ref.url) ?? '')
+        this.resolvedImageThumb(ref)
       }
       .width(88).height(88).borderRadius(UI_RADIUS_CONTROL).clip(true)
       .clickEffect(UI_CLICK_EFFECT)
@@ -10754,8 +10816,20 @@ export struct TaskPageContent {
       this.interactionCardHeader($r('sys.symbol.doc_text'), '公开反馈预览')
       if (this.issueEditingRequestId === item.requestId) {
         Row({ space: 8 }) {
-          this.interactionSecondaryButton('问题', false, () => this.updateIssueDraft(item, 'type', 'bug'))
-          this.interactionSecondaryButton('建议', false, () => this.updateIssueDraft(item, 'type', 'feature'))
+          this.interactionSecondaryButton({
+            label: '问题',
+            danger: false,
+            action: () => this.updateIssueDraft(item, 'type', 'bug'),
+            enabled: true,
+            askFooter: false,
+          })
+          this.interactionSecondaryButton({
+            label: '建议',
+            danger: false,
+            action: () => this.updateIssueDraft(item, 'type', 'feature'),
+            enabled: true,
+            askFooter: false,
+          })
         }
         TextInput({ text: this.issueDraft(item).title, placeholder: '标题' })
           .onChange((value: string) => this.updateIssueDraft(item, 'title', value.slice(0, 200)))
@@ -10774,7 +10848,13 @@ export struct TaskPageContent {
           .borderRadius(UI_RADIUS_CONTROL)
           .height(160)
           .padding(10)
-        this.interactionSecondaryButton('完成编辑', false, () => this.issueEditingRequestId = '')
+        this.interactionSecondaryButton({
+          label: '完成编辑',
+          danger: false,
+          action: () => this.issueEditingRequestId = '',
+          enabled: true,
+          askFooter: false,
+        })
       } else {
         Text(this.issueDraft(item).title)
           .fontSize(uiFontSize(16))
@@ -10787,7 +10867,13 @@ export struct TaskPageContent {
           .fontColor($r('app.color.text_secondary'))
           .copyOption(CopyOptions.LocalDevice)
           .width('100%')
-        this.interactionSecondaryButton('编辑', false, () => this.issueEditingRequestId = item.requestId)
+        this.interactionSecondaryButton({
+          label: '编辑',
+          danger: false,
+          action: () => this.issueEditingRequestId = item.requestId,
+          enabled: true,
+          askFooter: false,
+        })
       }
       Text('确认后会公开提交以上内容。')
         .fontSize(uiFontSize(13))
@@ -10797,10 +10883,20 @@ export struct TaskPageContent {
       if (readStr(this.requestObj(item, 'submissionIdentity'), 'kind') === 'platform'
         && readStr(this.requestObj(item, 'githubUserIdentity'), 'kind') === 'github-user') {
         Row({ space: 8 }) {
-          this.interactionSecondaryButton('Cindy 署名', false,
-            () => this.updateIssueDraft(item, 'identityKind', 'platform'))
-          this.interactionSecondaryButton('GitHub 账号', false,
-            () => this.updateIssueDraft(item, 'identityKind', 'github-user'))
+          this.interactionSecondaryButton({
+            label: 'Cindy 署名',
+            danger: false,
+            action: () => this.updateIssueDraft(item, 'identityKind', 'platform'),
+            enabled: true,
+            askFooter: false,
+          })
+          this.interactionSecondaryButton({
+            label: 'GitHub 账号',
+            danger: false,
+            action: () => this.updateIssueDraft(item, 'identityKind', 'github-user'),
+            enabled: true,
+            askFooter: false,
+          })
         }
       }
       if (!this.issuePlatformIdentity(item)) {
@@ -10823,12 +10919,19 @@ export struct TaskPageContent {
           .fontColor($r('app.color.danger'))
       }
       Row({ space: 8 }) {
-        this.interactionSecondaryButton('取消提交', false,
-          () => this.resolveInteraction(item, this.issueDecision(item, false)), !this.interactionBusy(item))
+        this.interactionSecondaryButton({
+          label: '取消提交',
+          danger: false,
+          action: () => this.resolveInteraction(item, this.issueDecision(item, false)),
+          enabled: !this.interactionBusy(item),
+          askFooter: false,
+        })
         Row().layoutWeight(1)
-        this.interactionPrimaryButton('公开提交',
-          () => this.resolveInteraction(item, this.issueDecision(item, true)),
-          !this.interactionBusy(item) && this.issueEditingRequestId !== item.requestId && this.issueDraftIsValid(item))
+        this.interactionPrimaryButton({
+          label: '公开提交',
+          action: () => this.resolveInteraction(item, this.issueDecision(item, true)),
+          enabled: !this.interactionBusy(item) && this.issueEditingRequestId !== item.requestId && this.issueDraftIsValid(item),
+        })
       }
       .width('100%')
     }
@@ -10859,9 +10962,13 @@ export struct TaskPageContent {
       if (this.pluginSetupCanCancel(item)) {
         Row() {
           Row().layoutWeight(1)
-          this.interactionSecondaryButton('取消请求', true,
-            () => this.resolveInteraction(item, this.pluginSetupCancelDecision(item)),
-            !AppServices.instance.interactions.isResolving(item.requestId, this.deviceId, item.sessionId))
+          this.interactionSecondaryButton({
+            label: '取消请求',
+            danger: true,
+            action: () => this.resolveInteraction(item, this.pluginSetupCancelDecision(item)),
+            enabled: !AppServices.instance.interactions.isResolving(item.requestId, this.deviceId, item.sessionId),
+            askFooter: false,
+          })
         }
         .width('100%')
       }
@@ -10905,28 +11012,28 @@ export struct TaskPageContent {
 
   /** 交互卡次要按钮（拒绝 / 跳过）：描边胶囊。 */
   @Builder
-  interactionSecondaryButton(label: string, danger: boolean, action: () => void, enabled: boolean = true, askFooter: boolean = false) {
-    Button(label)
+  interactionSecondaryButton($$: TaskSecondaryButtonBinding) {
+    Button($$.label)
       .type(ButtonType.Normal)
-      .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN, minWidth: askFooter ? 88 : UI_TOUCH_TARGET_MIN })
-      .margin(askFooter ? 4 : 0)
+      .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN, minWidth: $$.askFooter ? 88 : UI_TOUCH_TARGET_MIN })
+      .margin($$.askFooter ? 4 : 0)
       .fontSize(UI_FONT_ACTION_SMALL)
       .fontWeight(FontWeight.Medium)
-      .fontColor(danger ? $r('app.color.danger') : $r('app.color.text_primary'))
+      .fontColor($$.danger ? $r('app.color.danger') : $r('app.color.text_primary'))
       .backgroundColor($r('app.color.bg_card'))
       .border({ width: 1, color: $r('app.color.border') })
       .borderRadius(UI_RADIUS_PILL)
       .padding({ left: 16, right: 16 })
-      .enabled(enabled)
-      .opacity(enabled ? 1 : 0.55)
+      .enabled($$.enabled)
+      .opacity($$.enabled ? 1 : 0.55)
       .clickEffect(UI_CLICK_EFFECT)
-      .onClick(action)
+      .onClick($$.action)
   }
 
   /** 交互卡主按钮（允许 / 提交 / 批准）：实心反色胶囊。 */
   @Builder
-  interactionPrimaryButton(label: string, action: () => void, enabled: boolean = true) {
-    UiActionButton({ label, kind: UiActionKind.Primary, actionEnabled: enabled, onAction: action })
+  interactionPrimaryButton($$: TaskPrimaryButtonBinding) {
+    UiActionButton({ label: $$.label, kind: UiActionKind.Primary, actionEnabled: $$.enabled, onAction: $$.action })
   }
 
   /** Ask User 主按钮需在 Builder 内直接读取草稿，确保选项点击后 enabled 当帧刷新。 */
@@ -11003,17 +11110,25 @@ export struct TaskPageContent {
           .width('100%')
       }
       Row({ space: 8 }) {
-        this.interactionSecondaryButton('拒绝', true,
-          () => this.handlePermissionDecision(item, 'deny'),
-          !this.interactionBusy(item))
+        this.interactionSecondaryButton({
+          label: '拒绝',
+          danger: true,
+          action: () => this.handlePermissionDecision(item, 'deny'),
+          enabled: !this.interactionBusy(item),
+          askFooter: false,
+        })
         Row().layoutWeight(1)
-        this.interactionPrimaryButton(this.permissionIsArmed(item) ? '确认允许' : '允许一次',
-          () => this.handlePermissionDecision(item, 'allow-once'),
-          !this.interactionBusy(item))
+        this.interactionPrimaryButton({
+          label: this.permissionIsArmed(item) ? '确认允许' : '允许一次',
+          action: () => this.handlePermissionDecision(item, 'allow-once'),
+          enabled: !this.interactionBusy(item),
+        })
         if (this.permissionCanAlwaysAllow(item)) {
-          this.interactionPrimaryButton('始终允许',
-            () => this.handlePermissionDecision(item, 'always-allow'),
-            !this.interactionBusy(item))
+          this.interactionPrimaryButton({
+            label: '始终允许',
+            action: () => this.handlePermissionDecision(item, 'always-allow'),
+            enabled: !this.interactionBusy(item),
+          })
         }
       }
       .width('100%')
@@ -11165,8 +11280,11 @@ export struct TaskPageContent {
       if (this.askQuestionCount(item) === 0) {
         Row() {
           Blank().layoutWeight(1)
-          this.interactionPrimaryButton('继续',
-            () => this.resolveInteraction(item, this.askEmptyDecision()), !this.interactionBusy(item))
+          this.interactionPrimaryButton({
+            label: '继续',
+            action: () => this.resolveInteraction(item, this.askEmptyDecision()),
+            enabled: !this.interactionBusy(item),
+          })
         }.width('100%').flexShrink(0)
           .onAreaChange((_old: Area, area: Area) => {
             this.rememberAskHeight(item.requestId, Number(area.height), true);
@@ -11175,16 +11293,31 @@ export struct TaskPageContent {
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End, alignItems: ItemAlign.Center }) {
           if (this.askHasConstraints(item) && !item.retainedDraft) {
             // 服务端表单（如 MCP）可整体取消，对齐 Mobile interaction.permission.mcpCancel。
-            this.interactionSecondaryButton(this.v12String('ask_cancel_label'), false,
-              () => this.resolveInteraction(item, this.askEmptyDecision()), !this.interactionBusy(item), true)
+            this.interactionSecondaryButton({
+              label: this.v12String('ask_cancel_label'),
+              danger: false,
+              action: () => this.resolveInteraction(item, this.askEmptyDecision()),
+              enabled: !this.interactionBusy(item),
+              askFooter: true,
+            })
           }
           if (this.askCurrentIndex(item) > 0) {
-            this.interactionSecondaryButton(this.v12String('ask_previous_label'), false,
-              () => this.moveAskQuestion(item, -1), !this.interactionBusy(item), true)
+            this.interactionSecondaryButton({
+              label: this.v12String('ask_previous_label'),
+              danger: false,
+              action: () => this.moveAskQuestion(item, -1),
+              enabled: !this.interactionBusy(item),
+              askFooter: true,
+            })
           }
           if (!item.retainedDraft) {
-            this.interactionSecondaryButton(this.v12String('ask_skip_label'), false,
-              () => this.skipAskQuestion(item), !this.interactionBusy(item), true)
+            this.interactionSecondaryButton({
+              label: this.v12String('ask_skip_label'),
+              danger: false,
+              action: () => this.skipAskQuestion(item),
+              enabled: !this.interactionBusy(item),
+              askFooter: true,
+            })
           }
           this.askUserPrimaryButton(item)
         }
@@ -11343,14 +11476,20 @@ export struct TaskPageContent {
       }
 
       Row({ space: 8 }) {
-        this.interactionSecondaryButton(this.planDraft(item).feedbackOpen ? '提交反馈' : '反馈修改', true,
-          () => this.requestPlanFeedback(item),
-          !this.interactionBusy(item)
-            && (!this.planDraft(item).feedbackOpen || this.planDraft(item).feedback.trim().length > 0))
+        this.interactionSecondaryButton({
+          label: this.planDraft(item).feedbackOpen ? '提交反馈' : '反馈修改',
+          danger: true,
+          action: () => this.requestPlanFeedback(item),
+          enabled: !this.interactionBusy(item)
+            && (!this.planDraft(item).feedbackOpen || this.planDraft(item).feedback.trim().length > 0),
+          askFooter: false,
+        })
         Row().layoutWeight(1)
-        this.interactionPrimaryButton('批准计划',
-          () => this.resolveInteraction(item, this.planDecision(item, true)),
-          !this.interactionBusy(item) && this.planText(item).trim().length > 0)
+        this.interactionPrimaryButton({
+          label: '批准计划',
+          action: () => this.resolveInteraction(item, this.planDecision(item, true)),
+          enabled: !this.interactionBusy(item) && this.planText(item).trim().length > 0,
+        })
       }
       .width('100%')
     }
@@ -12176,7 +12315,7 @@ export struct TaskPageContent {
   userBubbleImageThumb(ref: RemoteImageRef, localPreview: string) {
     Stack({ alignContent: Alignment.Center }) {
       if ((this.imageSources.get(ref.url) ?? '').length > 0) {
-        this.resolvedImageThumb(ref, this.imageSources.get(ref.url) ?? '', 72)
+        this.resolvedImageThumb(ref, 72)
       } else if (localPreview.length > 0) {
         Image(localPreview).width(72).height(72).objectFit(ImageFit.Contain)
       } else if (this.imageStatus(ref.url) === 'loading') {
@@ -12234,7 +12373,7 @@ export struct TaskPageContent {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      this.disclosureChevron(false, $r('app.color.text_tertiary'))
+      this.disclosureChevron({ expanded: false, tint: $r('app.color.text_tertiary') })
     }
     .width(230)
     .height(inUserBubble ? 'auto' : 56)
@@ -12264,10 +12403,10 @@ export struct TaskPageContent {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        this.disclosureChevron(
-          this.isIn(this.expandedTextBlocks, `${item.key}-${seg.seq}`),
-          $r('app.color.text_tertiary'),
-        )
+        this.disclosureChevron({
+          expanded: this.isIn(this.expandedTextBlocks, `${item.key}-${seg.seq}`),
+          tint: $r('app.color.text_tertiary'),
+        })
       }
       .padding({ left: 10, right: 10, top: 8, bottom: 8 })
       .backgroundColor($r('app.color.bg_chip'))
@@ -12353,7 +12492,7 @@ export struct TaskPageContent {
           .lineHeight(uiLineHeight(20))
           .fontColor($r('app.color.chat_text_secondary'))
           .fontStyle(FontStyle.Italic).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-        this.disclosureChevron(this.isIn(this.expandedThinking, item.key), $r('app.color.text_tertiary'))
+        this.disclosureChevron({ expanded: this.isIn(this.expandedThinking, item.key), tint: $r('app.color.text_tertiary') })
       }
       .width('100%')
       .constraintSize({ minHeight: 32 })
@@ -12603,10 +12742,10 @@ export struct TaskPageContent {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
         if (this.toolHasDetails(t, action)) {
-          this.disclosureChevron(
-            this.isIn(this.expandedTools, this.toolActionKey(t, action)),
-            $r('app.color.text_tertiary'),
-          )
+          this.disclosureChevron({
+            expanded: this.isIn(this.expandedTools, this.toolActionKey(t, action)),
+            tint: $r('app.color.text_tertiary'),
+          })
         }
       }
       .width('100%')
@@ -12733,8 +12872,7 @@ export struct TaskPageContent {
   todoBlock(item: RenderTodoCardItem) {
     Column() {
       Row({ space: 8 }) {
-        this.disclosureChevron(
-          this.todoCardExpanded(item.key), $r('app.color.text_tertiary'))
+        this.disclosureChevron({ expanded: this.todoCardExpanded(item.key), tint: $r('app.color.text_tertiary') })
         SymbolGlyph($r('sys.symbol.list_bullet'))
           .fontSize(uiFontSize(16))
           .fontColor([$r('app.color.text_secondary')])

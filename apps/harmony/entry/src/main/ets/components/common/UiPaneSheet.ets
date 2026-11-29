@@ -1,4 +1,4 @@
-import { uiMaterial, window } from '@kit.ArkUI';
+import { window } from '@kit.ArkUI';
 import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE, UI_MOTION_FAST,
   UI_RADIUS_PILL } from '../UiKit';
 
@@ -31,13 +31,6 @@ export struct UiPaneSheet {
   @State private systemBottomInset: number = 0;
   private surfaceExtent: number = 0;
   private dragStartExtent: number = 0;
-  private readonly glassSupported: boolean = uiMaterial.isImmersiveMaterialSupported();
-  private readonly glass: uiMaterial.ImmersiveMaterial = new uiMaterial.ImmersiveMaterial({
-    style: uiMaterial.ImmersiveStyle.THICK,
-    colorInvert: true,
-    interactive: false,
-  });
-
   @Builder
   private emptyContent() {}
 
@@ -82,9 +75,8 @@ export struct UiPaneSheet {
     Row()
       .width('100%').height('100%')
       .borderRadius({ topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 })
-      // 真机验证：THICK 沉浸材质在遮罩之上几乎透明，标题与列表直接压在会话文字上。
-      // 弹层是阅读/操作面，先用不透明卡片底保证可读；玻璃层次由遮罩与圆角体现。
-      .backgroundColor($r('app.color.bg_card'))
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
+      .backgroundColor($r('app.color.composer_glass_surface'))
   }
 
   @Builder

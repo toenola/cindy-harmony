@@ -1,4 +1,3 @@
-import { uiMaterial } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import {
   sessionActivityDuration,
@@ -15,15 +14,14 @@ export struct TurnStatusBar {
   @Prop @Watch('syncActivity') startedAtMs: number = 0;
   @Prop outputLabel: string = '';
   @Prop rateLabel: string = '';
+  @Prop geometryNodeId: string = '';
+  onGeometryChange: () => void = (): void => {};
   @Prop backdropNeeded: boolean = false;
   @Prop sideTaskRunning: boolean = false;
   @Prop retryPhase: string = '';
   @Prop retryProgress: string = '';
   @State visible: boolean = false;
   @State elapsedMs: number = 0;
-  private readonly glassSupported: boolean = uiMaterial.isImmersiveMaterialSupported();
-  private readonly thinGlass: uiMaterial.ImmersiveMaterial =
-    new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.THIN });
   private fallbackStartMs: number = 0;
   private clock: number = -1;
   private settle: number = -1;
@@ -101,26 +99,6 @@ export struct TurnStatusBar {
     return $r('app.string.turn_status_seconds', time.seconds);
   }
 
-  @Builder
-  capsuleBackdrop() {
-    if (this.backdropNeeded) {
-      if (this.glassSupported) {
-        Row()
-          .width('100%').height('100%')
-          .borderRadius(UI_RADIUS_CAPSULE)
-          .systemMaterial(this.thinGlass)
-          .transition(TransitionEffect.OPACITY)
-      } else {
-        Row()
-          .width('100%').height('100%')
-          .borderRadius(UI_RADIUS_CAPSULE)
-          .backgroundColor($r('sys.color.comp_background_primary'))
-          .opacity(0.82)
-          .transition(TransitionEffect.OPACITY)
-      }
-    }
-  }
-
   build() {
     Row({ space: UI_SPACE_INLINE }) {
       if (this.visible) {
@@ -143,7 +121,11 @@ export struct TurnStatusBar {
         }
         .flexShrink(1)
         .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
-        .background(this.capsuleBackdrop)
+        // 直接绑定属性：.background(@Builder) 只取首帧状态，判定变化后模糊不会出现。
+        .borderRadius(UI_RADIUS_CAPSULE)
+        .backgroundBlurStyle(this.backdropNeeded ? BlurStyle.COMPONENT_REGULAR : BlurStyle.NONE,
+          { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
+        .onAreaChange((): void => this.onGeometryChange())
 
         Row().layoutWeight(1)
 
@@ -170,9 +152,14 @@ export struct TurnStatusBar {
           }
         }
         .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
-        .background(this.capsuleBackdrop)
+        // 直接绑定属性：.background(@Builder) 只取首帧状态，判定变化后模糊不会出现。
+        .borderRadius(UI_RADIUS_CAPSULE)
+        .backgroundBlurStyle(this.backdropNeeded ? BlurStyle.COMPONENT_REGULAR : BlurStyle.NONE,
+          { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
       }
     }
+    .id(this.geometryNodeId)
+    .onAreaChange((): void => this.onGeometryChange())
     .width('100%')
     .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
     .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })

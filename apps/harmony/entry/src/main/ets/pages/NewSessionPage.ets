@@ -23,7 +23,6 @@ import {
   LengthMetrics,
   router,
   SymbolGlyphModifier,
-  uiMaterial,
   window,
 } from '@kit.ArkUI';
 import {
@@ -3064,21 +3063,13 @@ export struct NewSessionPageContent {
       .background((): void => { this.worktreeOptionsBackdrop(hasContentBehind); })
   }
 
-  private readonly hasWorktreeGlass: boolean = uiMaterial.isImmersiveMaterialSupported();
-  private readonly worktreeGlassMaterial: uiMaterial.ImmersiveMaterial =
-    new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.THIN });
-
   @Builder
   worktreeOptionsBackdrop(hasContentBehind: boolean) {
-    if (hasContentBehind) {
-      if (this.hasWorktreeGlass) {
-        Row().width('100%').height('100%').borderRadius(UI_RADIUS_CONTROL)
-          .systemMaterial(this.worktreeGlassMaterial)
-      } else {
-        Row().width('100%').height('100%').borderRadius(UI_RADIUS_CONTROL)
-          .backgroundColor($r('app.color.composer_glass_surface'))
-      }
-    }
+    Row().width('100%').height('100%').borderRadius(UI_RADIUS_CONTROL)
+      .backgroundBlurStyle(hasContentBehind ? BlurStyle.COMPONENT_THIN : BlurStyle.NONE,
+        { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
+      .hitTestBehavior(HitTestMode.None)
+      .accessibilityLevel('no')
   }
 
   @Builder

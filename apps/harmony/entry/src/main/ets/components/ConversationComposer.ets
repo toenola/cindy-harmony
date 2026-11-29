@@ -24,7 +24,6 @@ import {
   uiScaledMaxWidth,
   uiRevealTransition,
 } from './UiKit';
-import { uiMaterial } from '@kit.ArkUI';
 
 /** Keep input chrome and its replacement panel on the same corner radius. */
 const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in TaskListPage.
@@ -139,13 +138,6 @@ export struct ConversationComposer {
     // Grabber, toolbar, gaps, border and surface padding stay outside the scrolling body.
     return composerEditingBodyLimit(this.editorViewportHeight, this.floatingGlass ? this.floatingBottomInset : 2, 94);
   }
-  private readonly floatingGlassMaterial: uiMaterial.ImmersiveMaterial =
-    new uiMaterial.ImmersiveMaterial({
-      style: uiMaterial.ImmersiveStyle.THIN,
-      colorInvert: true,
-      // 容器内有横向列表和多个按钮，交互反馈由子控件承担，整块背板不参与形变。
-      interactive: false,
-    });
   @State inputMaxHeight: number = 120;
   @State resizing: boolean = false;
   private resizeStartHeight: number = 120;
@@ -531,7 +523,10 @@ export struct ConversationComposer {
       .width('100%').height('100%')
       .hitTestBehavior(HitTestMode.None)
       .accessibilityLevel('no')
-      .systemMaterial(this.floatingGlass ? this.floatingGlassMaterial : uiMaterial.Material.empty)
+      // 沉浸材质（systemMaterial）只在系统标题栏/底部 TabBar/系统弹层内生效，普通 Row 上会被拒绝而完全透明；
+      // 悬浮输入框改用普通组件模糊，任意位置可用。
+      .backgroundBlurStyle(this.floatingGlass ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE,
+        { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
   }
 
   @Builder
@@ -556,17 +551,14 @@ export struct ConversationComposer {
         .height(30)
         .padding({ left: 12, right: 12 })
         .backgroundColor($r('app.color.composer_glass_surface'))
-        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {}, {
-          disableSystemAdaptation: false,
-        })
+        .backgroundBlurStyle(BlurStyle.COMPONENT_THIN, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
         .border({ width: 1, color: $r('app.color.composer_hairline') })
         .borderRadius(UI_RADIUS_PILL)
         .clip(true)
         .transition(uiRevealTransition())
       }
 
-      // 系统沉浸材质是增强层，不是唯一的可见背景。外层 Stack 保留语义化底色，
-      // 当设备或嵌套详情栏无法合成 ImmersiveMaterial 时，输入区仍然保持可见。
+      // 组件模糊与语义化半透明底色共用同一个输入面板背景。
       Stack({ alignContent: Alignment.TopStart }) {
         Column({ space: this.expanded() ? 6 : 0 }) {
         if (this.expanded()) {
