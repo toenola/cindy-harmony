@@ -96,6 +96,7 @@ export class DlInvokeOptions {
   /** 0/缺省 = 使用默认 30s 超时。 */
   timeoutMs: number | undefined = undefined;
   preSend: (() => void) | undefined = undefined;
+  traceRequest: ((phase: string, requestId: string) => void) | undefined = undefined;
 }
 
 /** openLink 参数。 */
@@ -167,6 +168,7 @@ class PendingRequest {
   };
   timer: number = 0;
   label: string = '';
+  trace: ((phase: string, requestId: string) => void) | undefined = undefined;
   inFlight: boolean = false;
   deviceId: string = '';
 }
@@ -581,6 +583,7 @@ export class DlClient {
     const req = this.takePending(env.id);
     if (req === undefined) return;
     this.clearTimer(req.timer);
+    req.trace?.('invoke_result', env.id);
     req.resolve(env);
   }
 
@@ -622,6 +625,7 @@ export class DlClient {
     const req = this.takePending(env.id);
     if (req !== undefined) {
       this.clearTimer(req.timer);
+      req.trace?.('relay_error', env.id);
       req.reject(new DlError(code.length > 0 ? code : 'RELAY_ERROR', message));
     }
   }
@@ -671,7 +675,7 @@ export class DlClient {
         options.preSend?.();
       };
       return this.requestEnvelope(EnvelopeKind.INVOKE, deviceId, options.channel,
-        options.args, timeout, preSend);
+        options.args, timeout, preSend, options.traceRequest);
     };
     return bypassInvokeScheduling(options.channel, options.args) ? send()
       : this.invokeScheduler.run<Envelope>(deviceId, isBackgroundInvoke(options.channel),
@@ -766,6 +770,7 @@ export class DlClient {
     args: Object[],
     timeoutMs: number,
     preSend: (() => void) | undefined = undefined,
+    trace: ((phase: string, requestId: string) => void) | undefined = undefined,
   ): Promise<Envelope> {
     const doSend = (): Promise<Envelope> => {
       if (this.status !== 'online') {
@@ -791,8 +796,10 @@ export class DlClient {
         req.resolve = resolve;
         req.reject = reject;
         req.label = `${kind}:${channel}`;
+        req.trace = trace;
         req.timer = setTimeout(() => {
           this.pending.delete(id);
+          trace?.('invoke_timeout', id);
           reject(new DlError('INVOKE_TIMEOUT',
             `${kind} ${channel} timeout after ${timeoutMs}ms`, req.inFlight));
         }, timeoutMs);
@@ -802,11 +809,14 @@ export class DlClient {
         req.inFlight = true;
         let sent = false;
         try {
+          trace?.('adapter_send_start', id);
           sent = this.sendEnvelope(env);
+          trace?.(sent ? 'adapter_accepted' : 'adapter_rejected', id);
         } catch (e) {
           this.pending.delete(id);
           this.clearTimer(req.timer);
           const message = safeErrorMessage(e);
+          trace?.('adapter_error', id);
           reject(new DlError('SEND_FAILED', message, true));
           return;
         }

@@ -72,7 +72,7 @@ import {
 } from '../core/tasks/ResidentTaskPanes';
 import { PluginEngineMark } from '../components/PluginEngineMark';
 import { isPluginEngineSession, pluginEngineKey } from '../core/plugin-engines/PluginEngines';
-import { AccountUsageSummary, projectAccountUsage } from '../core/messages/AccountUsage';
+import { AccountUsageSummary, AccountUsageWindow, projectAccountUsage } from '../core/messages/AccountUsage';
 import { ModelPickerQuota, modelQuotaKey, modelQuotaLine, readModelPickerQuotas } from '../core/messages/ModelPickerQuota';
 import { HistoryWorkPresentation } from '../core/messages/HistoryWorkPresentation';
 import { formatHistoryWorkLine } from '../core/messages/HistoryLinePresentation';
@@ -385,6 +385,9 @@ const TODO_STATUS_ICON_SIZE = 16;
 const TODO_STATUS_STROKE_WIDTH = 1.5;
 const TODO_STATUS_CHECKMARK_SIZE = 10;
 const TODO_STATUS_ACTIVE_DOT_SIZE = 6;
+// Temporary opt-in diagnostics for simulator verification only.
+const TRACE_SESSION_VALUE = false;
+const SESSION_VALUE_TIMEOUT_MS = 30_000;
 const MESSAGE_LIST_HORIZONTAL_PADDING = 22;
 /**
  * 会话内容区的宽度上限。聊天流按设计规范铺满所在区域，只在超宽窗口留白；
@@ -1001,6 +1004,7 @@ export struct TaskPageContent {
   @State accountUsageLoading: boolean = false;
   private accountUsageGeneration: number = 0;
   private accountUsageRoute: string = '';
+  @State private menuTaskEstimate: string = '';
   private observedClaudeRouteKey: string = '';
   private observedClaudeRoute: string = '';
   private accountUsageRefreshTimer: number = -1;
@@ -6899,11 +6903,13 @@ export struct TaskPageContent {
     const lifecycle = this.pageLifecycleGeneration;
     const session = this.session();
     this.accountUsage = new AccountUsageSummary();
+    if (refreshIcon) this.menuTaskEstimate = '';
     this.accountUsageLoading = false;
     this.accountUsageIcon = '';
     const app = AppServices.instance;
     if (session === undefined || session.remoteHostId.trim()
       || app.isSharedTaskPeer(this.deviceId) || !app.appInForeground || this.runtimeRouteLocked()) {
+      this.traceMenuTaskValue('skip_scope', this.deviceId, this.sessionId);
       hilog.debug(0, 'CindyAccountUsage', 'skip scope_unreadable');
       return;
     }
@@ -6913,10 +6919,6 @@ export struct TaskPageContent {
     const hostDevice = this.deviceId;
     const executionDevice = session.agentDeviceId || hostDevice;
     const remote = executionDevice !== hostDevice;
-    if (remote && (!provider || executionDevice.startsWith('share:'))) {
-      hilog.debug(0, 'CindyAccountUsage', 'skip remote_identity_unreadable');
-      return;
-    }
     const accountEpoch = app.auth.sessionEpoch;
     const relayGeneration = RelayRoute.instance.generation;
     const route = this.accountUsageRoute;
@@ -6924,7 +6926,7 @@ export struct TaskPageContent {
       && generation === this.accountUsageGeneration && this.isCurrentPageLifecycle(lifecycle)
       && accountEpoch === app.auth.sessionEpoch && relayGeneration === RelayRoute.instance.generation
       && this.currentUsageRoute() === route && !this.runtimeRouteLocked();
-    const invokeUsage = async (channel: string, args: Object[]): Promise<Object | undefined> => {
+    const invokeUsage = async (channel: string, args: Object[], target: string = executionDevice): Promise<Object | undefined> => {
       const options = new DlInvokeOptions();
       options.channel = channel;
       options.args = args;
@@ -6932,13 +6934,46 @@ export struct TaskPageContent {
         if (!current()) throw new DlError('CANCELLED', 'Usage scope changed');
       };
       options.preSend();
-      await app.openLink(executionDevice);
+      await app.openLink(target);
       options.preSend();
-      return unwrapInvokeResult(await app.client.invoke(executionDevice, options));
+      return unwrapInvokeResult(await app.client.invoke(target, options));
     };
+    // The conversation host supplies task value. A missing execution-account identity
+    // can suppress quota reads but must not suppress an otherwise valid host estimate.
+    this.traceMenuTaskValue('request', hostDevice, session.id);
+    const estimateRead = this.readMenuTaskEstimate(hostDevice, session.id, current)
+      .then((raw: Object | undefined): void => {
+        if (TRACE_SESSION_VALUE) {
+          const payload = recordOrEmpty(raw);
+          const money = readObj(payload, 'totalValueMoney');
+          hilog.info(0, 'CindySessionValue',
+            'result device=%{public}s session=%{public}s current=%{public}d keys=%{public}s money=%{public}s/%{public}s/%{public}s/%{public}s usd=%{public}s',
+            hostDevice, session.id, Number(current()), Object.keys(payload).join(','),
+            String(money['amount']), readStr(money, 'currency'), readStr(money, 'kind'),
+            String(money['approximate']), String(payload['totalValueUsd']));
+        }
+        if (!current()) {
+          this.traceMenuTaskValue('stale_result', hostDevice, session.id);
+          return;
+        }
+        this.menuTaskEstimate = this.formatMenuTaskEstimate(raw);
+        this.traceMenuTaskValue(this.menuTaskEstimate ? 'applied' : 'empty_result', hostDevice, session.id);
+      }).catch((error: Error): void => {
+        if (TRACE_SESSION_VALUE) {
+          const code = error instanceof DlError ? error.code : /^\[([A-Z0-9_]+)\]/.exec(error.message)?.[1] ?? 'UNKNOWN';
+          hilog.info(0, 'CindySessionValue', 'error device=%{public}s session=%{public}s code=%{public}s current=%{public}d',
+            hostDevice, session.id, code, Number(current()));
+        }
+        if (current()) this.menuTaskEstimate = '';
+        this.traceMenuTaskValue('fallback', hostDevice, session.id);
+      });
     hilog.debug(0, 'CindyAccountUsage', 'load_start remote=%{public}d plugin=%{public}d', Number(remote), Number(plugin));
     this.accountUsageLoading = true;
     try {
+      if (remote && (!provider || executionDevice.startsWith('share:'))) {
+        hilog.debug(0, 'CindyAccountUsage', 'skip remote_identity_unreadable');
+        return;
+      }
       if (plugin) {
         if (!pluginEngineKey(provider) || !current()) return;
         // Start with the account read. An unknown catalogue does not prove the engine
@@ -6953,6 +6988,10 @@ export struct TaskPageContent {
         summary.source = 'plugin';
         summary.updatedAt = usage.updatedAt;
         for (const window of usage.windows) {
+          const row = new AccountUsageWindow();
+          row.label = window.label;
+          row.remaining = window.remainingPercent;
+          summary.windows.push(row);
           const percent = window.remainingPercent.toLocaleString() + '%';
           const reset = window.resetsAt > 0
             ? ' · ' + this.v12String('v131_usage_reset', this.sessionMenuResetTime(window.resetsAt)) : '';
@@ -7046,6 +7085,7 @@ export struct TaskPageContent {
         hilog.debug(0, 'CindyAccountUsage', 'read_failed identity=%{public}d', Number(/PRECONDITION_FAILED/.test(String(e))));
       }
     } finally {
+      await estimateRead;
       if (generation === this.accountUsageGeneration) this.accountUsageLoading = false;
       if (current()) {
         this.accountUsageRefreshTimer = setTimeout(() => {
@@ -7054,6 +7094,89 @@ export struct TaskPageContent {
         }, 60000);
       }
     }
+  }
+
+  private async readMenuTaskEstimate(target: string, sessionId: string, current: () => boolean): Promise<Object | undefined> {
+    const app = AppServices.instance;
+    const startedAt = Date.now();
+    let stage = 'link';
+    let timer = -1;
+    let expired = false;
+    const log = (event: string): void => {
+      if (!TRACE_SESSION_VALUE) return;
+      hilog.info(0, 'CindySessionValue',
+        '%{public}s device=%{public}s session=%{public}s phase=%{public}s elapsed_ms=%{public}d',
+        event, target, sessionId, stage, Date.now() - startedAt);
+    };
+    const checkCurrent = (): void => {
+      if (expired || Date.now() - startedAt >= SESSION_VALUE_TIMEOUT_MS) {
+        throw new DlError('SESSION_VALUE_TIMEOUT', 'Session value deadline elapsed');
+      }
+      if (!current()) {
+        log('stale');
+        throw new DlError('CANCELLED', 'Session value scope changed');
+      }
+    };
+    const work = async (): Promise<Object | undefined> => {
+      checkCurrent();
+      log('link_start');
+      await app.openLink(target);
+      log('link_done');
+      checkCurrent();
+      stage = 'invoke';
+      const opts = new DlInvokeOptions();
+      opts.channel = 'local-db:messages:estimatedSessionValue';
+      opts.args = [sessionId];
+      opts.timeoutMs = Math.max(1, SESSION_VALUE_TIMEOUT_MS - (Date.now() - startedAt));
+      opts.preSend = (): void => {
+        stage = 'pre_send';
+        checkCurrent();
+        log('pre_send_ok');
+        stage = 'awaiting_reply';
+      };
+      if (TRACE_SESSION_VALUE) {
+        opts.traceRequest = (phase: string, requestId: string): void => {
+          stage = phase;
+          hilog.info(0, 'CindySessionValue',
+            'transport phase=%{public}s request_id=%{public}s elapsed_ms=%{public}d',
+            phase, requestId, Date.now() - startedAt);
+        };
+      }
+      log('invoke_start');
+      const envelope = await app.client.invoke(target, opts);
+      log(expired ? 'late_envelope' : 'envelope');
+      checkCurrent();
+      return unwrapInvokeResult(envelope);
+    };
+    const deadline = new Promise<Object | undefined>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        expired = true;
+        log('timeout');
+        reject(new DlError('SESSION_VALUE_TIMEOUT', 'Session value deadline elapsed'));
+      }, SESSION_VALUE_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([work(), deadline]);
+    } catch (e) {
+      log('settled_error');
+      throw (e instanceof Error ? e : new Error(String(e)));
+    } finally {
+      if (timer >= 0) clearTimeout(timer);
+    }
+  }
+
+  private formatMenuTaskEstimate(raw: Object | undefined): string {
+    const payload = recordOrEmpty(raw);
+    const money = readObj(payload, 'totalValueMoney');
+    const currency = readStr(money, 'currency');
+    const kind = readStr(money, 'kind');
+    const amount = readNum(money, 'amount', NaN);
+    if ((currency === 'USD' || currency === 'CNY') && (kind === 'actual-cost' || kind === 'value-estimate')
+      && typeof money['approximate'] === 'boolean' && Number.isFinite(amount) && amount >= 0) {
+      return (money['approximate'] === true ? '≈ ' : '') + (currency === 'CNY' ? '¥' : '$') + amount.toFixed(2);
+    }
+    const usd = readNum(payload, 'totalValueUsd', NaN);
+    return Number.isFinite(usd) && usd >= 0 ? '≈ $' + usd.toFixed(2) : '';
   }
 
   private sessionMenuQuotaDuration(minutes: number): string {
@@ -7076,6 +7199,8 @@ export struct TaskPageContent {
     const snapshot = recordOrEmpty(raw);
     const summary = new AccountUsageSummary();
     summary.source = 'claude';
+    summary.providerLabel = 'Anthropic';
+    summary.plan = readStr(snapshot, 'planDisplayName').trim();
     summary.updatedAt = readNum(snapshot, 'updatedAt', 0);
     let firstReset = 0;
     for (const key of ['fiveHour', 'sevenDay']) {
@@ -7085,6 +7210,10 @@ export struct TaskPageContent {
       if (!Number.isFinite(used) || (reset > 0 && reset * 1000 <= Date.now())) continue;
       const percent = Math.round(Math.max(0, Math.min(100, 100 - used))) + '%';
       const duration = this.sessionMenuQuotaDuration(key === 'fiveHour' ? 300 : 10080);
+      const row = new AccountUsageWindow();
+      row.label = duration;
+      row.remaining = Math.max(0, Math.min(100, 100 - used));
+      summary.windows.push(row);
       summary.lines.push(this.v12String('v131_usage_remaining', duration, percent));
       if (reset > 0 && (firstReset === 0 || reset < firstReset)) firstReset = reset;
     }
@@ -7220,45 +7349,116 @@ export struct TaskPageContent {
 
   @Builder
   sessionMenuHeader() {
-    Column({ space: 3 }) {
-      Row({ space: 4 }) {
+    Column({ space: 5 }) {
+      Row({ space: 5 }) {
         if (this.accountUsageIcon.length > 0) {
-          PluginEngineMark({ iconDataUrl: this.accountUsageIcon, markSize: 14 })
+          PluginEngineMark({ iconDataUrl: this.accountUsageIcon, markSize: 16 })
         } else if (builtinEngineMark(this.session()?.agentKind ?? '') !== '') {
-          Image(builtinEngineMark(this.session()?.agentKind ?? '')).width(14).height(14)
+          Image(builtinEngineMark(this.session()?.agentKind ?? '')).width(16).height(16)
         }
-        Text(this.sessionMenuMetaText())
-          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        Text(this.sessionMenuModelName()).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary')).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       }
       .width('100%')
-      if (this.sessionMenuUsageText().length > 0) {
-        Text(this.sessionMenuUsageText())
-          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
-          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+      if (this.sessionMenuProviderText().length > 0) {
+        Text(this.sessionMenuProviderText()).width('100%').fontSize(UI_FONT_CAPTION)
+          .fontColor($r('app.color.text_secondary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      if (this.accountUsageRoute === this.currentUsageRoute()) {
+        ForEach(this.accountUsage.windows.slice(0, 2), (entry: AccountUsageWindow) => {
+          Row({ space: 6 }) {
+            Text(entry.label).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+              .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(this.v12String('task_detail_quota_remaining', Math.round(entry.remaining) + '%'))
+              .fontSize(UI_FONT_CAPTION).fontWeight(FontWeight.Medium)
+              .fontColor(entry.remaining < 35 ? $r('app.color.warn') : $r('app.color.text_primary'))
+          }.width('100%')
+        }, (entry: AccountUsageWindow, index: number) => JSON.stringify([index, entry.label, entry.remaining]))
+      }
+      if (this.sessionMenuTaskValue().length > 0 || this.sessionMenuContextPercent().length > 0) {
+        Divider().strokeWidth(0.5).color($r('sys.color.comp_divider'))
+        Row({ space: 8 }) {
+          if (this.sessionMenuTaskValue().length > 0) {
+            Column({ space: 2 }) {
+              Text(this.menuTaskEstimate.length > 0 ? $r('app.string.task_detail_task_value') : $r('app.string.task_detail_task_usage'))
+                .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+              Text(this.sessionMenuTaskValue()).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          }
+          if (this.sessionMenuContextPercent().length > 0) {
+            Column({ space: 2 }) {
+              Text($r('app.string.task_detail_context')).width('100%').fontSize(UI_FONT_CAPTION)
+                .fontColor($r('app.color.text_secondary'))
+              Text(this.sessionMenuContextPercent()).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          }
+        }.width('100%').alignItems(VerticalAlign.Top)
       }
     }
+    .width('100%')
     .constraintSize({ maxWidth: 248 })
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: 12, right: 12, top: 8, bottom: 6 })
+    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+    .backgroundColor($r('app.color.bg_chip'))
+    .borderRadius(UI_RADIUS_CONTROL)
   }
 
-  private sessionMenuUsageText(): string {
-    const session = this.session();
-    const parts: string[] = [];
-    if ((session?.totalTokenUsage ?? 0) > 0) parts.push(this.v12String('task_detail_task_tokens', this.compactMetric(session?.totalTokenUsage ?? 0).toUpperCase()));
-    if (this.accountUsageRoute === this.currentUsageRoute()) {
-      parts.push(...this.accountUsage.lines.slice(0, this.accountUsage.source === 'claude' ? 3 : 2));
+  private sessionMenuModelName(): string {
+    const model = this.currentModelLabel() || modelAgentLabel(this.session()?.agentKind ?? '');
+    const id = model.replace(/\[1m\]$/i, '').replace(/-\d{8}$/, '').replace(/^(?:us\.)?anthropic\./i, '');
+    const match = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/i.exec(id);
+    if (match === null) return model;
+    const family = match[1];
+    return family[0].toUpperCase() + family.slice(1).toLowerCase() + ' ' + match[2]
+      + (match[3] ? '.' + match[3] : '');
+  }
+
+  private sessionMenuProviderText(): string {
+    if (this.accountUsageRoute !== this.currentUsageRoute()) return '';
+    return [this.accountUsage.providerLabel, this.accountUsage.plan].filter((part: string): boolean => part.length > 0).join(' · ');
+  }
+
+  private sessionMenuLoadedTokens(): number {
+    const messages = AppServices.instance.messages.getMessages(this.sessionId, this.deviceId);
+    const totals = new Map<string, number>();
+    for (const message of messages) {
+      if (message.role !== 'assistant' || message.failedSamplingAttempt || message.isStreaming) continue;
+      const count = readNum(readObj(message.agentMeta, 'turnUsageDetails'), 'totalTokens', 0);
+      const key = message.clientId || message.id;
+      if (key && count > 0 && Number.isFinite(count)) totals.set(key, Math.max(totals.get(key) ?? 0, count));
     }
-    return parts.join(' · ');
+    let total = 0;
+    totals.forEach((count: number): void => { total += count; });
+    return total;
   }
 
-  private sessionMenuMetaText(): string {
+  private traceMenuTaskValue(event: string, target: string, sessionId: string): void {
+    if (!TRACE_SESSION_VALUE) return;
+    const currentTask = this.deviceId === target && this.sessionId === sessionId;
+    const sessionTokens = currentTask ? this.session()?.totalTokenUsage ?? 0 : 0;
+    const historyTokens = currentTask && sessionTokens <= 0 ? this.sessionMenuLoadedTokens() : 0;
+    const source = sessionTokens > 0 ? 'session.totalTokenUsage'
+      : historyTokens > 0 ? 'cached assistant.turnUsageDetails.totalTokens' : 'none';
+    hilog.info(0, 'CindySessionValue',
+      '%{public}s device=%{public}s session=%{public}s token_source=%{public}s tokens=%{public}d',
+      event, target, sessionId, source, sessionTokens > 0 ? sessionTokens : historyTokens);
+  }
+
+  private sessionMenuTaskValue(): string {
+    if (this.menuTaskEstimate.length > 0 && this.accountUsageRoute === this.currentUsageRoute()) return this.menuTaskEstimate;
+    const count = this.session()?.totalTokenUsage ?? 0;
+    if (count > 0) return this.compactMetric(count).toUpperCase() + ' tok';
+    const loaded = this.sessionMenuLoadedTokens();
+    return loaded > 0 ? '≥ ' + this.compactMetric(loaded).toUpperCase() + ' tok' : '';
+  }
+
+  private sessionMenuContextPercent(): string {
     const session = this.session();
-    const model = this.currentModelLabel() || modelAgentLabel(session?.agentKind ?? '');
-    if (session === undefined || session.contextWindow <= 0 || session.contextTokens <= 0) return model;
-    const percent = Math.min(100, Math.round(session.contextTokens * 100 / session.contextWindow));
-    return `${model} · ${this.v12String('task_detail_context')} ${percent}%`;
+    if (session === undefined || session.contextWindow <= 0 || session.contextTokens <= 0) return '';
+    return Math.min(100, Math.round(session.contextTokens * 100 / session.contextWindow)) + '%';
   }
 
   @Builder

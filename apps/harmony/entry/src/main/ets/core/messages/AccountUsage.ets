@@ -1,12 +1,18 @@
 /** Account quota projection follows Mobile; never represents per-task spend. */
 import { readNum, readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
 
+export class AccountUsageWindow {
+  label: string = '';
+  remaining: number = 0;
+}
+
 export class AccountUsageSummary {
   source: string = 'unavailable';
   providerLabel: string = '';
   plan: string = '';
   updatedAt: number = 0;
   lines: string[] = [];
+  windows: AccountUsageWindow[] = [];
 }
 
 function bucketTable(value: Object | undefined): Record<string, Object> {
@@ -101,6 +107,10 @@ export function projectAccountUsage(raw: Object | undefined, source: string, mod
       const minutes = readNum(window, 'windowMinutes', 0);
       const duration = minutes > 0 ? text('v131_usage_minutes', [String(minutes)])
         : text(name === 'primary' ? 'v131_usage_primary' : 'v131_usage_secondary', []);
+      const row = new AccountUsageWindow();
+      row.label = label + duration;
+      row.remaining = Math.max(0, Math.min(100, 100 - used));
+      result.windows.push(row);
       result.lines.push(label + text('v131_usage_remaining', [duration, `${Math.max(0, Math.min(100, 100 - used)).toFixed(0)}%`])
         + (Number.isFinite(resets) ? ' · ' + text('v131_usage_reset', [formatReset(resets * 1000)]) : ''));
     }
