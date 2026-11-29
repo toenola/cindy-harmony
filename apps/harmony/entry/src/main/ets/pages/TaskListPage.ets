@@ -40,6 +40,7 @@ import {
   LengthMetrics,
   router,
   SymbolGlyphModifier,
+  uiMaterial,
   window,
 } from '@kit.ArkUI';
 import {
@@ -3381,12 +3382,16 @@ struct TaskListPage {
 
   @Builder
   newSessionMiniBar() {
-    UiIconButton({
-      glyph: this.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
-        ? $r('sys.symbol.pencil_waveform_fill') : $r('sys.symbol.pencil_waveform'),
-      label: '新建任务',
-      onAction: () => this.openNewSession(),
-    })
+    Stack({ alignContent: Alignment.Center }) {
+      UiIconButton({
+        glyph: this.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+          ? $r('sys.symbol.pencil_waveform_fill') : $r('sys.symbol.pencil_waveform'),
+        label: '新建任务',
+        onAction: () => this.openNewSession(),
+      })
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -3558,7 +3563,7 @@ struct TaskListPage {
 
   @Builder
   headerSymbolButton(symbol: Resource, action: () => void, accessibilityLabel: string = '') {
-    UiIconButton({ glyph: symbol, label: accessibilityLabel, onAction: action })
+    UiIconButton({ glyph: symbol, label: accessibilityLabel, floating: true, onAction: action })
   }
 
   /** 排序按钮：系统操作菜单（见 docs/overlay-standard.md §3.1），无自绘遮罩。 */
@@ -3567,6 +3572,7 @@ struct TaskListPage {
     UiIconButton({
       glyph: this.narrowListChrome() ? $r('sys.symbol.ellipsis_circle') : $r('sys.symbol.slider_horizontal_2'),
       label: this.v12String(this.narrowListChrome() ? 'home_list_more' : 'v138_sort'),
+      floating: true,
       onAction: () => this.openSortMenu(),
     })
     .bindMenu(this.sortMenuOpen, this.sortMenuContent(),
@@ -4556,6 +4562,22 @@ struct TaskListPage {
   }
 
   @Builder
+  bulkActionMaterial() {
+    if (this.hasBulkGlass) {
+      Row()
+        .width('100%').height('100%')
+        .borderRadius(UI_RADIUS_CONTAINER)
+        .hitTestBehavior(HitTestMode.None)
+        .accessibilityLevel('no')
+        .systemMaterial(this.bulkGlassMaterial)
+    }
+  }
+
+  private readonly hasBulkGlass: boolean = uiMaterial.isImmersiveMaterialSupported();
+  private readonly bulkGlassMaterial: uiMaterial.ImmersiveMaterial =
+    new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.REGULAR });
+
+  @Builder
   bulkActionBar() {
     Column() {
       Blank().layoutWeight(1).hitTestBehavior(HitTestMode.None)
@@ -4586,7 +4608,8 @@ struct TaskListPage {
       }
       .width('100%')
       .padding(12)
-      .backgroundColor($r('app.color.task_list_menu_surface'))
+      .backgroundColor(this.hasBulkGlass ? Color.Transparent : $r('app.color.task_list_menu_surface'))
+      .background(this.bulkActionMaterial)
       .border({ width: 1, color: $r('app.color.border') })
       .borderRadius(UI_RADIUS_CONTAINER)
     }

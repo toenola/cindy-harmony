@@ -1,4 +1,5 @@
-import { UI_FONT_ACTION, UI_ICON_SIZE_COMPACT, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { uiMaterial } from '@kit.ArkUI';
+import { UI_FONT_ACTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { uiAccessibleString } from './UiAccessibility';
 
 export enum UiActionKind {
@@ -39,6 +40,13 @@ export struct UiIconButton {
   @Prop iconRole: UiIconRole = 'normal';
   @Prop loading: boolean = false;
   @Prop loadingLabel: ResourceStr = $r('app.string.v140_companion_create_loading');
+  @Prop floating: boolean = false;
+  @Prop floatingSelected: boolean = false;
+  @Prop faceText: string = '';
+  @State private floatingPressed: boolean = false;
+  private readonly floatingMaterial = new uiMaterial.ImmersiveMaterial({
+    style: uiMaterial.ImmersiveStyle.THIN, colorInvert: true, interactive: false,
+  });
   onAction: () => void = () => {};
 
   private iconTint(): Resource {
@@ -53,19 +61,53 @@ export struct UiIconButton {
     return reason.length > 0 && reason !== this.label ? this.label + ' · ' + reason : this.label;
   }
 
-  build() {
-    Button() {
+  @Builder
+  iconFace() {
       if (this.loading) {
         LoadingProgress()
           .width(UI_ICON_SIZE_COMPACT)
           .height(UI_ICON_SIZE_COMPACT)
           .color(this.iconTint())
           .accessibilityLevel('no-hide-descendants')
+      } else if (this.faceText.length > 0) {
+        Text(this.faceText)
+          .fontSize(UI_FONT_SECONDARY)
+          .fontColor(this.iconTint())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .accessibilityLevel('no')
       } else {
         SymbolGlyph(this.glyph)
           .fontSize(UI_ICON_SIZE_COMPACT)
           .fontColor([this.iconTint()])
           .accessibilityLevel('no')
+      }
+  }
+
+  build() {
+    Button() {
+      if (this.floating) {
+        Stack({ alignContent: Alignment.Center }) {
+          if (uiMaterial.isImmersiveMaterialSupported()) {
+            Row().width(40).height(40).borderRadius(20).systemMaterial(this.floatingMaterial)
+          } else {
+            Row().width(40).height(40).borderRadius(20)
+              .backgroundColor($r('sys.color.comp_background_primary')).opacity(0.88)
+          }
+          if (this.floatingSelected) {
+            Row().width(40).height(40).borderRadius(20)
+              .backgroundColor($r('sys.color.interactive_select')).opacity(0.65)
+          }
+          if (this.floatingPressed && this.actionEnabled && !this.loading) {
+            Row().width(40).height(40).borderRadius(20).backgroundColor($r('sys.color.interactive_click'))
+          }
+          this.iconFace()
+        }
+        .width(40).height(40).borderRadius(20)
+        .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+        .hitTestBehavior(HitTestMode.None)
+      } else {
+        this.iconFace()
       }
     }
     .type(ButtonType.Circle)
@@ -77,6 +119,11 @@ export struct UiIconButton {
     .accessibilityLevel('yes')
     .accessibilityText(this.spokenLabel())
     .bindTips(this.spokenLabel())
+    .onTouch((event: TouchEvent) => {
+      if (!this.floating) return;
+      if (event.type === TouchType.Down) this.floatingPressed = true;
+      if (event.type === TouchType.Up || event.type === TouchType.Cancel) this.floatingPressed = false;
+    })
     .onClick(() => { if (this.actionEnabled && !this.loading) this.onAction(); })
   }
 }

@@ -43,7 +43,7 @@ import { providerCatalogUnavailable } from '../core/ComposerCatalog';
  * 图片附件流转复用 core/attachments/ComposerImageQueue。
  */
 
-import { KeyboardAvoidMode, LengthMetrics, router, window, display } from '@kit.ArkUI';
+import { KeyboardAvoidMode, LengthMetrics, router, window, display, uiMaterial } from '@kit.ArkUI';
 import { LevelMode } from '@kit.ArkUI';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { uiMenuOptions, uiOverlayTrace, uiOverlayBuildId, uiSheetOptions, uiConfirm, uiConfirmCopy, uiToast, UiSheetExtras, UiSheetActionRow } from '../components/common/UiOverlay';
@@ -4938,7 +4938,7 @@ export struct TaskPageContent {
   shareSelectionHeader() {
     Row({ space: 8 }) {
       UiIconButton({ glyph: $r('sys.symbol.xmark'),
-        label: this.v12String('v12_cancel_selection'), onAction: () => this.exitShareSelection() })
+        label: this.v12String('v12_cancel_selection'), floating: true, onAction: () => this.exitShareSelection() })
       Text($r('app.string.v12_selected_messages', this.shareSelectionCount))
         .fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
@@ -7429,8 +7429,8 @@ export struct TaskPageContent {
   }
 
   @Builder
-  taskIconButton(symbol: Resource, label: string, enabled: boolean, action: () => void) {
-    UiIconButton({ glyph: symbol, label, actionEnabled: enabled, onAction: action })
+  taskIconButton(symbol: Resource, label: string, enabled: boolean, action: () => void, floating: boolean = false) {
+    UiIconButton({ glyph: symbol, label, actionEnabled: enabled, onAction: action, floating: floating })
   }
 
   private headerFolderVisible(): boolean {
@@ -7460,10 +7460,10 @@ export struct TaskPageContent {
         label: this.collabPanelOpen
           ? `${this.collabRole} · ${this.v12String('v140_collab_panel_expanded')}` : this.collabRole,
         actionEnabled: !this.shareSelectionActive,
+        floating: true,
+        floatingSelected: this.collabPanelOpen,
         onAction: () => this.onCollab(),
       })
-        .backgroundColor(this.collabPanelOpen ? $r('sys.color.interactive_select') : Color.Transparent)
-        .borderRadius(UI_RADIUS_PILL)
         .flexShrink(0)
         .accessibilitySelected(this.collabPanelOpen)
     } else {
@@ -7492,6 +7492,7 @@ export struct TaskPageContent {
   sessionActionButton() {
     UiIconButton({
       glyph: $r('sys.symbol.ellipsis_circle'),
+      floating: true,
       label: this.isTeammateConversation() ? this.v12String('v138_settings') : this.v12String('v138_task_actions'),
       actionEnabled: !this.isCreationBlockingRemoteOps(),
       onAction: () => this.showSessionActions()
@@ -7547,10 +7548,10 @@ export struct TaskPageContent {
           if (this.dismissActiveComposerPicker()) return;
           this.collapseComposerSurface();
           this.onDetailBack?.();
-        })
+        }, true)
       } else if (!this.isEmbedded()) {
         this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true,
-          () => { if (!this.dismissActiveComposerPicker()) this.leaveDetailPage(); })
+          () => { if (!this.dismissActiveComposerPicker()) this.leaveDetailPage(); }, true)
       } else if (this.onTogglePaneList !== undefined) {
         this.paneListToggleButton()
       }
@@ -7581,7 +7582,7 @@ export struct TaskPageContent {
         }
         if (!this.headerFolderInMenu() && this.headerFolderVisible()) {
           this.taskIconButton($r('sys.symbol.folder'), '项目文件夹',
-            !this.isCreationBlockingRemoteOps(), () => this.showProjectActions())
+            !this.isCreationBlockingRemoteOps(), () => this.showProjectActions(), true)
         }
         this.sessionActionButton()
       }
@@ -7605,6 +7606,7 @@ export struct TaskPageContent {
       glyph: this.paneListCollapsed ? $r('sys.symbol.arrow_down_right_and_arrow_up_left')
         : $r('sys.symbol.arrow_up_left_and_arrow_down_right'),
       label: this.v12String(this.paneListCollapsed ? 'v134_pane_list_expand' : 'v134_pane_list_collapse'),
+      floating: true,
       onAction: () => this.onTogglePaneList?.()
     })
   }
@@ -8198,8 +8200,7 @@ export struct TaskPageContent {
           }
           .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
           .borderRadius(UI_RADIUS_PILL)
-          .backgroundColor($r('app.color.chat_fab_surface'))
-          .border({ width: 1, color: $r('app.color.chat_fab_border') })
+          .background(this.jumpToLatestBackdrop)
           .transition(uiRevealTransition())
         }
       }
@@ -8214,6 +8215,25 @@ export struct TaskPageContent {
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.handleMessageAreaChange(oldArea, newArea);
     })
+  }
+
+  private readonly hasJumpGlass: boolean = uiMaterial.isImmersiveMaterialSupported();
+  private readonly jumpGlassMaterial: uiMaterial.ImmersiveMaterial =
+    new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.THIN });
+
+  @Builder
+  jumpToLatestBackdrop() {
+    if (this.turnStatusBackdropNeeded) {
+      if (this.hasJumpGlass) {
+        Row().width('100%').height('100%').borderRadius(UI_RADIUS_PILL)
+          .systemMaterial(this.jumpGlassMaterial)
+          .transition(TransitionEffect.OPACITY)
+      } else {
+        Row().width('100%').height('100%').borderRadius(UI_RADIUS_PILL)
+          .backgroundColor($r('app.color.chat_fab_surface'))
+          .transition(TransitionEffect.OPACITY)
+      }
+    }
   }
 
   /** Mobile 同款 Composer：活动状态独立于 50vp 输入胶囊，焦点态再展开为卡片。 */
@@ -16081,16 +16101,20 @@ export struct OrcaTaskDetail {
           }
         }, (worker: OrcaWorker, index: number) => this.workerTabKey(worker, index))
         if (this.hiddenWorkerTabIndexes().length > 0) {
-          Button('+' + this.hiddenWorkerTabIndexes().length)
-            .buttonStyle(ButtonStyleMode.TEXTUAL)
-            .fontSize(UI_FONT_SECONDARY)
-            .padding(0)
+          Stack({ alignContent: Alignment.Center }) {
+            UiIconButton({
+              glyph: $r('sys.symbol.ellipsis_circle'),
+              label: this.label('home_list_more') + ' · +' + this.hiddenWorkerTabIndexes().length,
+              faceText: '+' + this.hiddenWorkerTabIndexes().length,
+              floating: true,
+              onAction: () => { this.workerOverflowOpen = true; },
+            })
+            .bindMenu(this.workerOverflowOpen, this.workerOverflowMenu(),
+              uiMenuOptions(() => { this.workerOverflowOpen = false; }))
+          }
             .width(this.workerOverflowWidth())
             .height(this.workerTabHeight())
             .position({ x: this.workerTabsWidth - this.workerOverflowWidth(), y: 0 })
-            .onClick(() => { this.workerOverflowOpen = true; })
-            .bindMenu(this.workerOverflowOpen, this.workerOverflowMenu(),
-              uiMenuOptions(() => { this.workerOverflowOpen = false; }))
         }
       }
     }
@@ -16135,12 +16159,13 @@ export struct OrcaTaskDetail {
     Row({ space: 4 }) {
       if (!this.sideBySide()) {
         UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.label('v138_return_to_lead'),
-          onAction: () => this.returnToLead() })
+          floating: true, onAction: () => this.returnToLead() })
       } else {
         UiIconButton({
           glyph: this.workerExpanded ? $r('sys.symbol.arrow_down_right_and_arrow_up_left')
             : $r('sys.symbol.arrow_up_left_and_arrow_down_right'),
           label: this.label(this.workerExpanded ? 'v138_collapse' : 'v138_expand'),
+          floating: true,
           onAction: () => this.toggleExpanded()
         })
       }

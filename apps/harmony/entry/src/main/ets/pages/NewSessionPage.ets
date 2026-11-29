@@ -21,6 +21,7 @@ import {
   LengthMetrics,
   router,
   SymbolGlyphModifier,
+  uiMaterial,
   window,
 } from '@kit.ArkUI';
 import {
@@ -2818,7 +2819,8 @@ export struct NewSessionPageContent {
           Blank()
             .width('100%')
             .layoutWeight(1)
-          if (!this.composerPickerOpen()) { this.worktreeOptions() }
+          // No scrollable layer runs behind these options in the new-task page.
+          if (!this.composerPickerOpen()) { this.worktreeOptions(false) }
           Column() { this.composer() }.width('100%').zIndex(3)
           if (this.composerPickerOpen()) {
             Row().width('100%').height('100%').position({ x: 0, y: 0 }).zIndex(2)
@@ -2968,51 +2970,77 @@ export struct NewSessionPageContent {
   }
 
   @Builder
-  optionLabel(icon: Resource, label: string, limit: number) {
+  optionLabel(icon: Resource, label: string) {
     Row({ space: 8 }) {
       SymbolGlyph(icon).width(20).fontSize(17).fontColor([$r('app.color.text_secondary')])
       Text(label).fontSize(uiFontSize(15)).fontColor($r('app.color.text_primary'))
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: limit })
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 180 })
       SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(11).fontColor([$r('app.color.text_secondary')])
     }
   }
 
   @Builder
-  worktreeOptions() {
+  worktreeOptions(hasContentBehind: boolean) {
     Column({ space: 4 }) {
       Button() {
         this.optionLabel($r('sys.symbol.computer'), this.devices.find((row: PresenceSnapshot): boolean =>
-          row.deviceId === this.selectedDeviceId)?.deviceName || '选择电脑', 180)
+          row.deviceId === this.selectedDeviceId)?.deviceName || '选择电脑')
       }.type(ButtonType.Normal).height(44).padding({ left: 8, right: 8 })
         .backgroundColor(Color.Transparent).enabled(!this.creating && !this.incomingBusy && this.incomingDelivery === null)
         .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('device'))
       Button() {
         this.optionLabel($r('sys.symbol.folder'), this.workspaceKind === 'dialogue'
-          ? '对话' : this.projectDisplayTitle(this.workingDir, this.projectAliasRevision), 180)
+          ? '对话' : this.projectDisplayTitle(this.workingDir, this.projectAliasRevision))
       }.type(ButtonType.Normal).height(44).padding({ left: 8, right: 8 })
         .backgroundColor(Color.Transparent).enabled(!this.creating)
         .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('workspace'))
       if (this.workspaceKind === 'project' && this.worktreeTarget.supported) {
-        Row() {
+        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
           Button() {
-            this.optionLabel($r('sys.symbol.split'), this.worktreeBranch, 132)
+            this.optionLabel($r('sys.symbol.split'), this.worktreeBranch)
           }.type(ButtonType.Normal).height(44).padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent)
             .enabled(!this.creating && !this.worktreeLoading).clickEffect(UI_CLICK_EFFECT)
             .onClick(() => { void this.openWorktreeBranches(); })
-          Divider().vertical(true).height(20).color($r('app.color.border'))
-          Button() {
-            Row({ space: 6 }) {
+          Toggle({ type: ToggleType.Button, isOn: this.worktreeEnabled }) {
+            Row({ space: 8 }) {
               SymbolGlyph(this.worktreeEnabled ? $r('sys.symbol.checkmark_circle') : $r('sys.symbol.circle'))
-                .fontSize(17).fontColor([$r('app.color.text_secondary')])
-              Text('worktree').fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary'))
+                .width(20).fontSize(17)
+                .fontColor([this.worktreeEnabled ? $r('app.color.accent') : $r('app.color.text_secondary')])
+              Text('worktree').fontSize(uiFontSize(15)).fontColor($r('app.color.text_primary'))
             }
-          }.type(ButtonType.Normal).height(44).backgroundColor(Color.Transparent).accessibilitySelected(this.worktreeEnabled)
-            .enabled(!this.creating && !this.worktreeLoading).clickEffect(UI_CLICK_EFFECT)
-            .onClick(() => this.toggleNewWorktree())
-        }.backgroundColor($r('app.color.bg_chip')).borderRadius(22)
+          }
+          .height(44)
+          .padding({ left: 8, right: 8 })
+          .backgroundColor(Color.Transparent)
+          .selectedColor($r('app.color.bg_chip'))
+          .accessibilityText('worktree')
+          .enabled(!this.creating && !this.worktreeLoading)
+          .onChange((enabled: boolean): void => {
+            if (enabled !== this.worktreeEnabled) this.toggleNewWorktree();
+          })
+        }
+        .width('100%')
       }
     }.width('100%').constraintSize({ maxWidth: 720 }).padding({ left: 12, right: 12, bottom: 12 })
       .alignItems(HorizontalAlign.Start)
+      .background((): void => { this.worktreeOptionsBackdrop(hasContentBehind); })
+  }
+
+  private readonly hasWorktreeGlass: boolean = uiMaterial.isImmersiveMaterialSupported();
+  private readonly worktreeGlassMaterial: uiMaterial.ImmersiveMaterial =
+    new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.THIN });
+
+  @Builder
+  worktreeOptionsBackdrop(hasContentBehind: boolean) {
+    if (hasContentBehind) {
+      if (this.hasWorktreeGlass) {
+        Row().width('100%').height('100%').borderRadius(UI_RADIUS_CONTROL)
+          .systemMaterial(this.worktreeGlassMaterial)
+      } else {
+        Row().width('100%').height('100%').borderRadius(UI_RADIUS_CONTROL)
+          .backgroundColor($r('app.color.composer_glass_surface'))
+      }
+    }
   }
 
   @Builder
