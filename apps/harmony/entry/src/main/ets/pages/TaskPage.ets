@@ -472,6 +472,88 @@ const QUEUE_BANNER_ACTION_VISUAL_HEIGHT: number = 30;
 const QUEUE_BANNER_ACTION_TOUCH_INSET: number =
   (QUEUE_INLINE_ACTION_MIN_TOUCH_HEIGHT - QUEUE_BANNER_ACTION_VISUAL_HEIGHT) / 2;
 
+@Component
+struct TaskQueueInlineAction {
+  @Prop label: string = '';
+  @Prop symbol: Resource = $r('sys.symbol.xmark');
+  @Prop cta: boolean = false;
+  @Prop actionEnabled: boolean = false;
+  action: () => void = (): void => {};
+
+  build() {
+    Button() {
+      Row({ space: 6 }) {
+        SymbolGlyph(this.symbol)
+          .fontSize(uiFontSize(14))
+          .fontColor([this.cta
+            ? $r('app.color.chat_cta_text')
+            : $r('app.color.text_secondary')])
+        Text(this.label)
+          .fontSize(uiFontSize(12))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.cta
+            ? $r('app.color.chat_cta_text')
+            : $r('app.color.text_primary'))
+      }
+      .alignItems(VerticalAlign.Center)
+    }
+      .type(ButtonType.Normal)
+      .height(QUEUE_INLINE_ACTION_VISUAL_HEIGHT)
+      .padding({ left: 12, right: 12 })
+      .backgroundColor(this.cta
+        ? $r('app.color.chat_cta')
+        : $r('app.color.bg_chip'))
+      .border({
+        width: 1,
+        color: this.cta ? $r('app.color.chat_cta') : $r('app.color.border'),
+      })
+      .borderRadius(UI_RADIUS_PILL)
+      .enabled(this.actionEnabled)
+      .opacity(this.actionEnabled ? 1 : 0.42)
+      .clickEffect(UI_CLICK_EFFECT)
+      // 视觉保持 36vp 紧凑胶囊，触控区上下各外扩到 44vp 无障碍下限。
+      // responseRegion 只改命中范围、不参与布局，因此不会把气泡撑高。
+      .responseRegion({
+        x: 0,
+        y: -QUEUE_INLINE_ACTION_TOUCH_INSET,
+        width: '100%',
+        height: QUEUE_INLINE_ACTION_MIN_TOUCH_HEIGHT,
+      })
+      .onClick(this.action)
+      .margin({ right: 6, bottom: 6 })
+  }
+}
+
+@Component
+struct TaskQueueBannerAction {
+  @Prop label: string = '';
+  @Prop actionEnabled: boolean = false;
+  action: () => void = (): void => {};
+
+  build() {
+    Button(this.label)
+      .type(ButtonType.Normal)
+      .height(QUEUE_BANNER_ACTION_VISUAL_HEIGHT)
+      .padding({ left: 12, right: 12 })
+      .fontSize(uiFontSize(12))
+      .fontWeight(FontWeight.Medium)
+      .fontColor($r('app.color.text_primary'))
+      .backgroundColor($r('app.color.bg_chip'))
+      .borderRadius(UI_RADIUS_PILL)
+      .enabled(this.actionEnabled)
+      .opacity(this.actionEnabled ? 1 : 0.42)
+      .clickEffect(UI_CLICK_EFFECT)
+      // 同样保持安静的视觉高度，触控区外扩到 44vp。
+      .responseRegion({
+        x: 0,
+        y: -QUEUE_BANNER_ACTION_TOUCH_INSET,
+        width: '100%',
+        height: QUEUE_INLINE_ACTION_MIN_TOUCH_HEIGHT,
+      })
+      .onClick(this.action)
+  }
+}
+
 /** 消息区宽度尚未测量时的分享图兜底宽度（vp）。 */
 const SHARE_CONTENT_DEFAULT_WIDTH_VP: number = 360;
 /** 分享画布根节点与内容卡片的几何；测量与 builder 必须共用。 */
@@ -2306,11 +2388,15 @@ export struct TaskPageContent {
           SymbolGlyph($r('sys.symbol.square_grid_2x2')).fontSize(15).fontColor([$r('app.color.text_secondary')])
         }
         Text(this.pickerAllProviders ? '全部模型' : this.pickerCurrentProvider()?.name ?? '全部模型')
-          .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 119 }).textAlign(TextAlign.End)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ minWidth: 0, maxWidth: 144 })
+          .flexShrink(1).textAlign(TextAlign.End)
         }.justifyContent(FlexAlign.End)
       }
-      .type(ButtonType.Normal).height(44).constraintSize({ minWidth: 44, maxWidth: 164 })
+      .type(ButtonType.Normal).height(44).constraintSize({ minWidth: 44, maxWidth: '40%' })
       .padding({ left: 0, right: 0 }).backgroundColor(Color.Transparent)
+      .accessibilityText(this.pickerAllProviders ? '全部模型' : this.pickerCurrentProvider()?.name ?? '全部模型')
       .onClick(() => {
         this.pickerAllProviders = !this.pickerAllProviders;
         this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
@@ -2623,7 +2709,9 @@ export struct TaskPageContent {
       }
     }
     this.contextSheetPage = page;
-    this.restoreComposerFocusOnSheetDisappear = true;
+    if (!this.composerPickerOpen() && !this.contextSheetOpen) {
+      this.restoreComposerFocusOnSheetDisappear = this.composerFocused;
+    }
     this.composerBlurGeneration += 1;
     this.modelEffortPickerKey = '';
     this.composerFocused = false;
@@ -2675,7 +2763,15 @@ export struct TaskPageContent {
     if (!this.modelPickerPositionPending || this.modelPickerUserMoved || this.modelPickerHeight <= 0) return;
     const top = Number(area.globalPosition.y);
     if (!Number.isFinite(top)) return;
-    const delta = top - this.modelPickerTop - (this.modelPickerHeight - Number(area.height)) / 2;
+    const rowHeight = Number(area.height);
+    const offset = top - this.modelPickerTop;
+    if (rowHeight <= 0) return;
+    // Preserve the group header when the selected row is already fully visible.
+    if (offset >= 0 && offset + rowHeight <= this.modelPickerHeight) {
+      this.modelPickerPositionPending = false;
+      return;
+    }
+    const delta = offset - (this.modelPickerHeight - rowHeight) / 2;
     if (!Number.isFinite(delta)) return;
     this.modelPickerPositionPending = false;
     this.modelPickerScroller.scrollTo({
@@ -2710,30 +2806,13 @@ export struct TaskPageContent {
   }
 
   private returnToComposerAfterModelSheet(): void {
-    const popupWasOpen = this.composerPermissionPopupOpen
-      || this.composerAgentPopupOpen || this.composerModelPopupOpen;
-    const surfaceWasExpanded = this.composerUsesExpandedSurface();
-    const embedded = this.isEmbeddedDetailPane();
     this.closeContextSheet();
-    if (popupWasOpen) {
-      this.restoreComposerFocusOnSheetDisappear = true;
-      return;
-    }
-    if (!surfaceWasExpanded) {
-      this.restoreComposerFocusOnSheetDisappear = false;
-      return;
-    }
-    if (embedded) {
-      this.expandComposerForEditing(true);
-      return;
-    }
-    this.restoreComposerFocusOnSheetDisappear = true;
-    this.expandComposerForEditing(false);
   }
 
   private restoreComposerFocusAfterSheetDisappear(): void {
-    if (!this.restoreComposerFocusOnSheetDisappear || this.leavingDetailPage || !this.paneActive) return;
+    const restore = this.restoreComposerFocusOnSheetDisappear;
     this.restoreComposerFocusOnSheetDisappear = false;
+    if (!restore || this.leavingDetailPage || !this.paneActive || this.activePaneSheet().length > 0) return;
     this.expandComposerForEditing(true);
   }
 
@@ -3982,6 +4061,9 @@ export struct TaskPageContent {
       this.recentPickerController.setData(DataType.SET_SELECTED_URIS, []);
     } catch (e) {
       // Picker 尚未挂载时无需清理；新组件会从空选择开始。
+    }
+    if (!this.contextSheetOpen && !this.composerPickerOpen()) {
+      this.restoreComposerFocusOnSheetDisappear = this.composerFocused;
     }
     this.getUIContext().getFocusController().clearFocus();
     this.detailComposerSheetOpen = false;
@@ -6797,6 +6879,15 @@ export struct TaskPageContent {
         .height('100%')
         .backgroundColor(this.isEmbedded() ? Color.Transparent : $r('app.color.bg_page'))
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+        .bindSheet($$this.contextSheetOpen, this.contextSheet(), {
+          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+          dragBar: true,
+          showClose: false,
+          preferType: SheetType.BOTTOM,
+          backgroundColor: $r('app.color.bg_card'),
+          maskColor: $r('app.color.overlay'),
+          onDisappear: (): void => this.restoreComposerFocusAfterSheetDisappear(),
+        })
     .width('100%')
     .height('100%')
     .backgroundColor(this.isEmbedded() ? Color.Transparent : $r('app.color.bg_page'))
@@ -7049,7 +7140,12 @@ export struct TaskPageContent {
         UiSheetActionRow({ label: $r('app.string.task_detail_folder'), symbol: $r('sys.symbol.folder'),
           onAction: (): void => this.openHeaderFolderFromMenu() })
       }
-      TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled })
+      Column() {
+        TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled })
+      }
+      .width('100%')
+      .borderRadius(UI_RADIUS_CARD)
+      .border({ width: 1, color: $r('app.color.border') })
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 8, bottom: 16 })
@@ -7232,6 +7328,7 @@ export struct TaskPageContent {
   sessionRenameSheet() {
     Column({ space: 16 }) {
       TextInput({ placeholder: $r('app.string.task_detail_name'), text: this.sessionRenameDraft })
+        .width('100%')
         .fontSize(UI_FONT_BODY)
         .placeholderFont({ size: UI_FONT_BODY })
         .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
@@ -7251,15 +7348,17 @@ export struct TaskPageContent {
       }
       .width('100%').justifyContent(FlexAlign.End)
     }
-    .width('100%').constraintSize({ maxWidth: 480 }).alignSelf(ItemAlign.Center)
-    .padding({ left: 20, right: 20, top: 8, bottom: 20 })
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 8, bottom: 20 })
   }
 
   @Builder
   sessionInfoSheet() {
     Scroll() {
-      Column() {
-        UiListGroup({ heading: this.sessionTitle() }) {
+      Column({ space: 8 }) {
+        Text(this.sessionTitle()).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary')).width('100%')
+        Column() {
           if (this.headerFolderVisible()) {
             Row() {
               Column() {
@@ -7295,10 +7394,11 @@ export struct TaskPageContent {
             UiListRow({ label: $r('app.string.task_detail_branch'), value: this.session()?.orcaRole ?? '' })
           }
         }
+        .width('100%').backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CARD)
       }
-      .width('100%').padding({ left: 12, right: 12, top: 4, bottom: 16 })
+      .width('100%').padding({ left: 16, right: 16, top: 4, bottom: 16 })
     }
-    .width('100%').constraintSize({ maxWidth: 520 }).alignSelf(ItemAlign.Center)
+    .width('100%')
   }
 
   private copySessionMetadata(value: string): void {
@@ -7327,6 +7427,7 @@ export struct TaskPageContent {
           }, (path: string) => path)
         }
         TextInput({ text: this.sessionActionProjectPath, placeholder: '其他项目目录' })
+          .width('100%')
           .onChange((value: string) => this.sessionActionProjectPath = value)
           .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
           .backgroundColor($r('app.color.bg_chip'))
@@ -7356,7 +7457,8 @@ export struct TaskPageContent {
     if (shareFlowBusy(this.shareStage) || this.shareStage === SHARE_STAGE_FAILED) return 'share';
     if (this.messageActionItemKey.length > 0) return 'message';
     if (this.sourceBadgeSheetOpen) return 'source';
-    if (this.contextSheetOpen) return 'context';
+    // 上下文面板内嵌系统 PhotoPickerComponent（安全 UIExtension），在自绘 UiPaneSheet 中无法响应点选（真机验证），
+    // 因此保留系统 bindSheet 承载，固定从底部弹出并覆盖底边。
     if (this.composerPickerOpen()) return 'composer';
     return '';
   }
@@ -7397,6 +7499,10 @@ export struct TaskPageContent {
     }
   }
 
+  private clearFocusForPaneSheet(): void {
+    this.getUIContext().getFocusController().clearFocus();
+  }
+
   @Builder
   sessionPaneSheets() {
     if (this.activePaneSheet() === 'composer') {
@@ -7405,16 +7511,13 @@ export struct TaskPageContent {
       UiPaneSheet({ detent: UiPaneSheetDetent.Large, ownHeader: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.workdirBrowserOpen = false; },
         content: (): void => { this.workdirBrowserSheet(); } })
+      .onAppear(() => this.clearFocusForPaneSheet())
     } else if (this.activePaneSheet() === 'info') {
       UiPaneSheet({ heading: this.paneSheetTitle(), detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.sessionActionInfoMode = false; },
         onDismissed: () => this.finishSessionInfoDismiss(),
         content: (): void => { this.sessionInfoSheet(); } })
-    } else if (this.activePaneSheet() === 'context') {
-      UiPaneSheet({ ownHeader: true, detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
-        keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closeContextSheet(),
-        onDismissed: () => this.restoreComposerFocusAfterSheetDisappear(),
-        content: (): void => { this.contextSheet(); } })
+      .onAppear(() => this.clearFocusForPaneSheet())
     } else if (this.activePaneSheet().length > 0) {
       UiPaneSheet({ heading: this.paneSheetTitle(),
         detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
@@ -7424,6 +7527,9 @@ export struct TaskPageContent {
         scrollBody: this.activePaneSheet() !== 'project',
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
         content: (): void => { this.paneSheetContent(); } })
+      .onAppear(() => {
+        if (this.activePaneSheet() !== 'rename') this.clearFocusForPaneSheet();
+      })
     }
   }
 
@@ -7728,8 +7834,8 @@ export struct TaskPageContent {
           this.collabRoleBadge()
         }
         if (!this.headerFolderInMenu() && this.headerFolderVisible()) {
-          this.taskIconButton($r('sys.symbol.folder'), '项目文件夹',
-            !this.isCreationBlockingRemoteOps(), () => this.showProjectActions(), true)
+          UiIconButton({ glyph: $r('sys.symbol.folder'), label: '项目文件夹',
+            actionEnabled: !this.isCreationBlockingRemoteOps(), onAction: () => this.showProjectActions(), floating: true })
         }
         this.sessionActionButton()
       }
@@ -7776,10 +7882,10 @@ export struct TaskPageContent {
             .constraintSize({ minWidth: 32 })
             .textAlign(TextAlign.Center)
         }
-        this.taskIconButton($r('sys.symbol.chevron_up'), '上一条搜索结果',
-          this.searchHits().length > 0, () => this.moveSearch(-1))
-        this.taskIconButton($r('sys.symbol.chevron_down'), '下一条搜索结果',
-          this.searchHits().length > 0, () => this.moveSearch(1))
+        UiIconButton({ glyph: $r('sys.symbol.chevron_up'), label: '上一条搜索结果',
+          actionEnabled: this.searchHits().length > 0, onAction: () => this.moveSearch(-1) })
+        UiIconButton({ glyph: $r('sys.symbol.chevron_down'), label: '下一条搜索结果',
+          actionEnabled: this.searchHits().length > 0, onAction: () => this.moveSearch(1) })
         this.taskIconButton($r('sys.symbol.xmark'), '关闭搜索', true, () => this.closeSearch())
       }
       .width('100%')
@@ -7867,80 +7973,8 @@ export struct TaskPageContent {
     }
   }
 
-  @Builder
-  queueInlineAction(
-    label: string,
-    symbol: Resource,
-    cta: boolean,
-    enabled: boolean,
-    action: () => void,
-  ) {
-    Button() {
-      Row({ space: 6 }) {
-        SymbolGlyph(symbol)
-          .fontSize(uiFontSize(14))
-          .fontColor([cta
-            ? $r('app.color.chat_cta_text')
-            : $r('app.color.text_secondary')])
-        Text(label)
-          .fontSize(uiFontSize(12))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(cta
-            ? $r('app.color.chat_cta_text')
-            : $r('app.color.text_primary'))
-      }
-      .alignItems(VerticalAlign.Center)
-    }
-      .type(ButtonType.Normal)
-      .height(QUEUE_INLINE_ACTION_VISUAL_HEIGHT)
-      .padding({ left: 12, right: 12 })
-      .backgroundColor(cta
-        ? $r('app.color.chat_cta')
-        : $r('app.color.bg_chip'))
-      .border({
-        width: 1,
-        color: cta ? $r('app.color.chat_cta') : $r('app.color.border'),
-      })
-      .borderRadius(UI_RADIUS_PILL)
-      .enabled(enabled)
-      .opacity(enabled ? 1 : 0.42)
-      .clickEffect(UI_CLICK_EFFECT)
-      // 视觉保持 36vp 紧凑胶囊，触控区上下各外扩到 44vp 无障碍下限。
-      // responseRegion 只改命中范围、不参与布局，因此不会把气泡撑高。
-      .responseRegion({
-        x: 0,
-        y: -QUEUE_INLINE_ACTION_TOUCH_INSET,
-        width: '100%',
-        height: QUEUE_INLINE_ACTION_MIN_TOUCH_HEIGHT,
-      })
-      .onClick(action)
-      .margin({ right: 6, bottom: 6 })
-  }
 
-  /** 队列级横幅动作保持安静的纯文字形态，不与逐条消息操作争夺层级。 */
-  @Builder
-  queueBannerAction(label: string, enabled: boolean, action: () => void) {
-    Button(label)
-      .type(ButtonType.Normal)
-      .height(QUEUE_BANNER_ACTION_VISUAL_HEIGHT)
-      .padding({ left: 12, right: 12 })
-      .fontSize(uiFontSize(12))
-      .fontWeight(FontWeight.Medium)
-      .fontColor($r('app.color.text_primary'))
-      .backgroundColor($r('app.color.bg_chip'))
-      .borderRadius(UI_RADIUS_PILL)
-      .enabled(enabled)
-      .opacity(enabled ? 1 : 0.42)
-      .clickEffect(UI_CLICK_EFFECT)
-      // 同样保持安静的视觉高度，触控区外扩到 44vp。
-      .responseRegion({
-        x: 0,
-        y: -QUEUE_BANNER_ACTION_TOUCH_INSET,
-        width: '100%',
-        height: QUEUE_INLINE_ACTION_MIN_TOUCH_HEIGHT,
-      })
-      .onClick(action)
-  }
+
 
   @Builder
   pendingQueueBubble(item: PendingQueueBubble) {
@@ -7995,36 +8029,33 @@ export struct TaskPageContent {
           && (this.selectedQueueClientId === item.clientId || item.phase === 'failed'))) {
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End }) {
           if (this.isCreateFailureBubble(item)) {
-            this.queueInlineAction('重试创建', $r('sys.symbol.arrow_clockwise'), true, !this.queueBusy,
-              () => this.retryNewSessionCreation())
-            this.queueInlineAction('返回编辑', $r('sys.symbol.square_and_pencil'), false, !this.queueBusy,
-              () => void this.returnNewSessionToEdit())
+            TaskQueueInlineAction({ label: '重试创建', symbol: $r('sys.symbol.arrow_clockwise'), cta: true,
+              actionEnabled: !this.queueBusy, action: () => this.retryNewSessionCreation() })
+            TaskQueueInlineAction({ label: '返回编辑', symbol: $r('sys.symbol.square_and_pencil'), cta: false,
+              actionEnabled: !this.queueBusy, action: () => void this.returnNewSessionToEdit() })
           } else if (item.phase === 'failed') {
             if (item.deliveryRetryAllowed) {
-              this.queueInlineAction(this.v12String('v132_delivery_retry'), $r('sys.symbol.arrow_clockwise'), true, !this.queueBusy,
-                () => this.retryQueueItem(item.clientId))
+              TaskQueueInlineAction({ label: this.v12String('v132_delivery_retry'), symbol: $r('sys.symbol.arrow_clockwise'), cta: true,
+                actionEnabled: !this.queueBusy, action: () => this.retryQueueItem(item.clientId) })
             } else {
-              this.queueInlineAction(this.v12String('v132_delivery_check'), $r('sys.symbol.arrow_clockwise'), false, !this.queueBusy,
-                () => void this.recheckQueueDelivery(item.clientId))
+              TaskQueueInlineAction({ label: this.v12String('v132_delivery_check'), symbol: $r('sys.symbol.arrow_clockwise'), cta: false,
+                actionEnabled: !this.queueBusy, action: () => void this.recheckQueueDelivery(item.clientId) })
             }
           } else if (item.phase === 'queued' || item.phase === 'paused') {
-            this.queueInlineAction('上移', $r('sys.symbol.chevron_up'), false,
-              item.queueIndex > 1 && !this.queueBusy,
-              () => this.moveQueueItem(item.clientId, -1))
-            this.queueInlineAction('下移', $r('sys.symbol.chevron_down'), false,
-              item.queueIndex < AppServices.instance.inputQueue
+            TaskQueueInlineAction({ label: '上移', symbol: $r('sys.symbol.chevron_up'), cta: false,
+              actionEnabled: item.queueIndex > 1 && !this.queueBusy, action: () => this.moveQueueItem(item.clientId, -1) })
+            TaskQueueInlineAction({ label: '下移', symbol: $r('sys.symbol.chevron_down'), cta: false,
+              actionEnabled: item.queueIndex < AppServices.instance.inputQueue
                 .getProjection(this.sessionId, this.deviceId).pendingQueue.length
-                && !this.queueBusy,
-              () => this.moveQueueItem(item.clientId, 1))
-            this.queueInlineAction('编辑', $r('sys.symbol.square_and_pencil'), false, !this.queueBusy,
-              () => this.beginQueueEdit(item.clientId))
-            this.queueInlineAction('插话', $r('sys.symbol.arrow_up'), true,
-              this.sessionStreaming && !this.queueBusy,
-              () => this.steerQueueItem(item.clientId))
+                && !this.queueBusy, action: () => this.moveQueueItem(item.clientId, 1) })
+            TaskQueueInlineAction({ label: '编辑', symbol: $r('sys.symbol.square_and_pencil'), cta: false,
+              actionEnabled: !this.queueBusy, action: () => this.beginQueueEdit(item.clientId) })
+            TaskQueueInlineAction({ label: '插话', symbol: $r('sys.symbol.arrow_up'), cta: true,
+              actionEnabled: this.sessionStreaming && !this.queueBusy, action: () => this.steerQueueItem(item.clientId) })
           }
           if (!this.isCreateFailureBubble(item)) {
-            this.queueInlineAction('删除消息', $r('sys.symbol.trash'), false, !this.queueBusy,
-              () => this.removeQueueItem(item.clientId))
+            TaskQueueInlineAction({ label: '删除消息', symbol: $r('sys.symbol.trash'), cta: false,
+              actionEnabled: !this.queueBusy, action: () => this.removeQueueItem(item.clientId) })
           }
         }
         .width('100%')
@@ -8058,11 +8089,10 @@ export struct TaskPageContent {
           .fontColor($r('app.color.danger'))
           .width('100%')
         Row({ space: 8 }) {
-          this.queueBannerAction('重试发送',
-            this.queueErrorRetryText.length > 0 && !this.queueActionBlocked(),
-            () => this.retryQueueError())
-          this.queueBannerAction('忽略错误', !this.queueActionBlocked(),
-            () => this.clearQueueError())
+          TaskQueueBannerAction({ label: '重试发送',
+            actionEnabled: this.queueErrorRetryText.length > 0 && !this.queueActionBlocked(), action: () => this.retryQueueError() })
+          TaskQueueBannerAction({ label: '忽略错误',
+            actionEnabled: !this.queueActionBlocked(), action: () => this.clearQueueError() })
         }
         .width('100%')
         if (this.usageLimitWaitState.visible) {
@@ -8073,9 +8103,8 @@ export struct TaskPageContent {
               .fontColor($r('app.color.text_secondary'))
               .layoutWeight(1)
             if (this.usageLimitWaitState.cancelSupported) {
-              this.queueBannerAction(this.v12String('v132_usage_limit_cancel'),
-                this.usageLimitWaitState.canCancel && !this.queueActionBlocked(),
-                () => { void this.cancelUsageLimitWait(); })
+              TaskQueueBannerAction({ label: this.v12String('v132_usage_limit_cancel'),
+                actionEnabled: this.usageLimitWaitState.canCancel && !this.queueActionBlocked(), action: () => { void this.cancelUsageLimitWait(); } })
             }
           }
           .width('100%')
@@ -8115,8 +8144,8 @@ export struct TaskPageContent {
             .fontSize(uiFontSize(12))
             .fontColor($r('app.color.text_secondary'))
             .layoutWeight(1)
-          this.queueBannerAction('继续发送', !this.queueActionBlocked(),
-            () => this.resumeQueue())
+          TaskQueueBannerAction({ label: '继续发送',
+            actionEnabled: !this.queueActionBlocked(), action: () => this.resumeQueue() })
         }
         .width('100%')
       }
@@ -8141,12 +8170,11 @@ export struct TaskPageContent {
         Row({ space: 8 }) {
           if (this.tailPresentation()?.retryable === true
             || this.tailPresentation()?.interrupted === true) {
-            this.queueBannerAction(this.tailPresentation()?.interrupted === true ? '继续任务' : '重试',
-              !this.tailBannerBusy && !this.deviceDisabled,
-              () => this.continueSessionTail())
+            TaskQueueBannerAction({ label: this.tailPresentation()?.interrupted === true ? '继续任务' : '重试',
+              actionEnabled: !this.tailBannerBusy && !this.deviceDisabled, action: () => this.continueSessionTail() })
           }
-          this.queueBannerAction('忽略', !this.tailBannerBusy && !this.deviceDisabled,
-            () => this.dismissSessionTail())
+          TaskQueueBannerAction({ label: '忽略',
+            actionEnabled: !this.tailBannerBusy && !this.deviceDisabled, action: () => this.dismissSessionTail() })
         }
         .width('100%')
       }
@@ -9228,6 +9256,7 @@ export struct TaskPageContent {
       }
       .width('100%')
       .layoutWeight(1)
+      .clip(true)
       .edgeEffect(EdgeEffect.None)
       .scrollBar(BarState.Auto)
       .onTouch((event: TouchEvent) => {

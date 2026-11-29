@@ -1196,11 +1196,12 @@ export struct WorkdirBrowser {
             }))
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
           this.pillButton('上一项', true, (): void => this.pagePreview(-1))
-          this.pillButton($r('app.string.workdir_download'), !this.downloadPhase,
-            (): void => { if (this.preview !== null) void this.downloadFile(this.preview); })
+          UiActionButton({ label: $r('app.string.workdir_download'), actionEnabled: !this.downloadPhase,
+            onAction: (): void => { if (this.preview !== null) void this.downloadFile(this.preview); } })
           if (this.previewKind === 'image' && this.annotate !== undefined) {
-            this.pillButton(this.drawingBusy ? '准备中…' : '圈点', !this.drawingBusy && !!this.previewUrl,
-              (): void => { void this.openDrawing(); })
+            UiActionButton({ label: this.drawingBusy ? '准备中…' : '圈点',
+              actionEnabled: !this.drawingBusy && !!this.previewUrl,
+              onAction: (): void => { void this.openDrawing(); } })
           }
           this.pillButton('下一项', true, (): void => this.pagePreview(1))
         }.width('100%')
@@ -1211,8 +1212,8 @@ export struct WorkdirBrowser {
               .constraintSize({ minWidth: 160 }).flexGrow(1)
               .caretStyle({ color: $r('app.color.accent') })
               .onChange((value: string): void => { this.query = value; this.search(); })
-            this.pillButton(this.contents ? '搜文件名' : '搜内容', true,
-              (): void => { this.contents = !this.contents; this.search(); })
+            UiActionButton({ label: this.contents ? '搜文件名' : '搜内容',
+              onAction: (): void => { this.contents = !this.contents; this.search(); } })
           }.width('100%')
         }
         if (this.searching && this.contents && this.searchSummary) {

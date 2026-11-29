@@ -166,10 +166,10 @@ export struct TeammateSettingsPanel {
   }
 
   @Builder
-  toggleRow(label: string, checked: boolean, update: (value: boolean) => void) {
+  toggleRow(label: string, field: string, update: (value: boolean) => void) {
     Row({ space: 8 }) {
       Text(label).fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary')).layoutWeight(1)
-      Toggle({ type: ToggleType.Switch, isOn: checked })
+      Toggle({ type: ToggleType.Switch, isOn: field === 'memory' ? this.memory : this.followsDefault })
         .accessibilityText(label).enabled(!this.busy && !this.deviceDisabled && !this.error)
         .onChange(update)
     }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 12, right: 12 })
@@ -214,14 +214,14 @@ export struct TeammateSettingsPanel {
           this.profileForm()
         } else if (this.page === 'memory') {
           Column() {
-            this.toggleRow(this.label('v138_memory_enabled'), this.memory, (value: boolean) => {
+            this.toggleRow(this.label('v138_memory_enabled'), 'memory', (value: boolean) => {
               this.memory = value;
               this.saved = false;
             })
           }.width('100%').backgroundColor($r('app.color.bg_page')).borderRadius(UI_RADIUS_CONTAINER)
         } else if (this.page === 'models') {
           Column() {
-            this.toggleRow(this.label('v138_follow_model'), this.followsDefault, (value: boolean) => {
+            this.toggleRow(this.label('v138_follow_model'), 'follow-model', (value: boolean) => {
               this.followsDefault = value;
               this.saved = false;
             })

@@ -4169,7 +4169,7 @@ struct TaskListPage {
   sessionRow(entry: TaskListEntry, inGroup: boolean) {
     Row({ space: 10 }) {
       if (this.bulkMode) {
-        this.bulkSelectionMark(this.selectedEntryKeys.indexOf(entry.key) >= 0)
+        this.bulkSelectionMark(entry.key)
       } else {
         this.agentMark(entry.session, entry.deviceId, this.taskRightStatusKind(entry) === 'running')
       }
@@ -4229,9 +4229,9 @@ struct TaskListPage {
   }
 
   @Builder
-  bulkSelectionMark(selected: boolean) {
+  bulkSelectionMark(entryKey: string) {
     Stack({ alignContent: Alignment.Center }) {
-      if (selected) {
+      if (this.selectedEntryKeys.includes(entryKey)) {
         SymbolGlyph($r('sys.symbol.checkmark'))
           .fontSize(13)
           .fontColor([$r('app.color.chat_cta_text')])
@@ -4239,8 +4239,8 @@ struct TaskListPage {
     }
     .width(24)
     .height(24)
-    .backgroundColor(selected ? $r('app.color.chat_cta') : Color.Transparent)
-    .border({ width: 1, color: selected ? $r('app.color.chat_cta') : $r('app.color.border') })
+    .backgroundColor(this.selectedEntryKeys.includes(entryKey) ? $r('app.color.chat_cta') : Color.Transparent)
+    .border({ width: 1, color: this.selectedEntryKeys.includes(entryKey) ? $r('app.color.chat_cta') : $r('app.color.border') })
     .borderRadius(UI_RADIUS_CONTROL)
   }
 
