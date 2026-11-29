@@ -1,5 +1,6 @@
 import { display, window } from '@kit.ArkUI';
 import { taskWindowIsMultiWindow } from './TaskSplitLayout';
+import { taskWindowEdgeDepth } from './TaskWindowSideInsets';
 
 export class TaskWindowMetrics {
   safeWidth: number = 0;
@@ -19,6 +20,10 @@ export class TaskWindowMetrics {
   multiWindow: boolean = false;
 }
 
+function sideDepth(avoid: window.Rect, rect: window.Rect, rightEdge: boolean): number {
+  return taskWindowEdgeDepth(rect.width, rect.height, avoid.left, avoid.top, avoid.width, avoid.height, rightEdge);
+}
+
 export function readTaskWindowMetrics(hostWindow: window.Window,
   pxToVp: (value: number) => number): TaskWindowMetrics {
   const properties = hostWindow.getWindowProperties();
@@ -26,8 +31,10 @@ export function readTaskWindowMetrics(hostWindow: window.Window,
   const system = hostWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
   const navigation = hostWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
   const cutout = hostWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
-  const left = Math.max(system.leftRect.width, navigation.leftRect.width, cutout.leftRect.width);
-  const right = Math.max(system.rightRect.width, navigation.rightRect.width, cutout.rightRect.width);
+  const left = Math.max(sideDepth(system.leftRect, rect, false), sideDepth(navigation.leftRect, rect, false),
+    sideDepth(cutout.leftRect, rect, false));
+  const right = Math.max(sideDepth(system.rightRect, rect, true), sideDepth(navigation.rightRect, rect, true),
+    sideDepth(cutout.rightRect, rect, true));
   const top = Math.max(system.topRect.height, navigation.topRect.height, cutout.topRect.height);
   const bottom = Math.max(system.bottomRect.height, navigation.bottomRect.height, cutout.bottomRect.height);
   const result = new TaskWindowMetrics();

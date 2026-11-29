@@ -1,6 +1,6 @@
 import { builtinEngineMark } from './BuiltinEngineMark';
 import { PluginEngineMark } from './PluginEngineMark';
-import { composerEditingBodyLimit } from '../pages/TaskScrollState';
+import { composerEditingBodyLimit, composerEditorExpanded } from '../pages/TaskScrollState';
 import { UiPanelHeading } from './common/UiNavigation';
 import { UiIconButton } from './common/UiActions';
 import { UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
@@ -176,9 +176,8 @@ export struct ConversationComposer {
   }
 
   private editingBodyLimit(): number {
-    const height = this.editorViewportHeight || this.pickerWindowHeight || 600;
     // Grabber, toolbar, gaps, border and surface padding stay outside the scrolling body.
-    return composerEditingBodyLimit(height, this.floatingGlass ? this.floatingBottomInset : 2, 94);
+    return composerEditingBodyLimit(this.editorViewportHeight, this.floatingGlass ? this.floatingBottomInset : 2, 94);
   }
   @State private pickerPage: string = '';
   @State private pickerVisible: boolean = false;
@@ -371,8 +370,9 @@ export struct ConversationComposer {
   }
 
   private expanded(): boolean {
-    return this.surfaceExpanded || this.focused || this.editorDragHeight > 0
-      || this.images.length > 0 || this.files.length > 0 || this.atoms.length > 0;
+    return composerEditorExpanded(this.editorViewportHeight,
+      this.surfaceExpanded || this.focused || this.editorDragHeight > 0
+      || this.images.length > 0 || this.files.length > 0 || this.atoms.length > 0);
   }
 
   /** 收起工具栏展开后等待 TextArea 出现，再请求光标与系统键盘。 */
@@ -801,6 +801,15 @@ export struct ConversationComposer {
   onInputTouch: () => void = () => {};
 
   @Builder
+  composerMaterialBackground() {
+    Row()
+      .width('100%').height('100%')
+      .hitTestBehavior(HitTestMode.None)
+      .accessibilityLevel('no')
+      .systemMaterial(this.floatingGlass ? this.floatingGlassMaterial : uiMaterial.Material.empty)
+  }
+
+  @Builder
   composerInputSurface() {
     Column({ space: 6 }) {
       if (this.showStreamingStatus && this.streaming && this.expanded()) {
@@ -834,15 +843,6 @@ export struct ConversationComposer {
       // 系统沉浸材质是增强层，不是唯一的可见背景。外层 Stack 保留语义化底色，
       // 当设备或嵌套详情栏无法合成 ImmersiveMaterial 时，输入区仍然保持可见。
       Stack({ alignContent: Alignment.TopStart }) {
-        // Keep material on a passive layer so the compact row owns all of its hit targets.
-        Row()
-          .width('100%').height('100%')
-          .position({ x: 0, y: 0 })
-          .borderRadius(COMPOSER_SURFACE_RADIUS)
-          .clip(true)
-          .hitTestBehavior(HitTestMode.None)
-          .accessibilityLevel('no')
-          .systemMaterial(this.floatingGlass ? this.floatingGlassMaterial : uiMaterial.Material.empty)
         Column({ space: this.expanded() ? 6 : 0 }) {
         Row() {
           Row().width(36).height(4).borderRadius(UI_RADIUS_PILL).backgroundColor($r('app.color.text_tertiary'))
@@ -1013,6 +1013,8 @@ export struct ConversationComposer {
       .constraintSize({ minHeight: 36 })
       .backgroundColor(this.floatingGlass
         ? $r('app.color.composer_glass_surface') : $r('app.color.composer_surface'))
+      // The background follows the content's measured size and cannot enlarge the Stack.
+      .background(this.composerMaterialBackground)
       .border({
         width: 1,
         color: this.floatingGlass

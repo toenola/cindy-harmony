@@ -157,6 +157,7 @@ import {
   taskListPaneWidth,
   taskSplitWidthForDrag,
 } from '../main/ets/pages/TaskSplitLayout';
+import { taskViewportSideInset, taskWindowEdgeDepth } from '../main/ets/pages/TaskWindowSideInsets';
 
 import {
   groupInlineTokens,
@@ -5058,6 +5059,26 @@ export default function localUnitTest() {
       expect(splitHandlePreviewProgress(-30)).assertEqual(0.5);
       expect(splitHandlePreviewProgress(44)).assertEqual(1);
       expect(splitHandlePreviewProgress(Number.NaN)).assertEqual(0);
+    });
+
+    // Unit, 20ac940e8c. Existing split tests start after side avoidance is resolved.
+    // The smallest regression input has one 32vp right edge and no left edge:
+    // the visible foreground must not reserve matching space on the left.
+    it('does not mirror or double-apply task window edge avoidance', 0, () => {
+      // A side-classified rectangle that does not reach the edge is not an outer gutter.
+      const noEdge = taskWindowEdgeDepth(900, 600, 842, 100, 32, 48, true);
+      expect(noEdge).assertEqual(0);
+      expect(taskViewportSideInset(900, 0, 868, 0, false)).assertEqual(0);
+      expect(taskViewportSideInset(900, 0, 868, noEdge, true)).assertEqual(0);
+
+      const rightCutout = taskWindowEdgeDepth(900, 600, 868, 100, 32, 48, true);
+      expect(taskViewportSideInset(900, 0, 900, 0, false)).assertEqual(0);
+      expect(taskViewportSideInset(900, 0, 900, rightCutout, true)).assertEqual(32);
+      expect(taskViewportSideInset(900, 0, 868, rightCutout, true)).assertEqual(0);
+
+      const leftSystemBar = taskWindowEdgeDepth(900, 600, 0, 0, 32, 600, false);
+      expect(taskViewportSideInset(900, 12, 888, leftSystemBar, false)).assertEqual(20);
+      expect(taskViewportSideInset(900, 12, 888, 0, true)).assertEqual(0);
     });
 
     it('usesMediumWidthSplitLayoutAndClampsDrag', 0, () => {

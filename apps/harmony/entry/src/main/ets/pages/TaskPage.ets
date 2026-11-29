@@ -3370,19 +3370,23 @@ export struct TaskPageContent {
       return;
     }
     this.sending = true;
-    this.error = '';
     const dispatch = AppServices.instance.inputQueue.enqueueDocument(
       this.deviceId, s, serialized, readyImages, readyFiles, reservedClientId);
-    this.refreshQueueState();
-    this.takeOverTailAfterSend();
-    dispatch.then(() => {
+    // The store publishes its optimistic bubble before awaiting the remote enqueue.
+    dispatch.then((clientId: string) => {
       if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       this.sending = false;
-    }).catch(() => {
+      if (!clientId) this.error = '任务输入队列未就绪';
+    }).catch((e: Error) => {
       if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       this.sending = false;
       this.refreshQueueState();
+      if (!this.queueBubbles.some((bubble: PendingQueueBubble): boolean =>
+        bubble.clientId === reservedClientId && bubble.phase === 'failed')) {
+        this.error = `消息未确认发送：${e.message}`;
+      }
     });
+    this.takeOverTailAfterSend();
   }
 
   private canSendRichMessage(): boolean {

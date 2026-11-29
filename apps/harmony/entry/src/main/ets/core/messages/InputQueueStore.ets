@@ -383,7 +383,10 @@ export class InputQueueStore {
       if (item === null) continue;
       this.ownInputDelivery(deviceId, sessionId, item.clientId);
       const delivery = this.localDeliveries.get(sessionId)?.get(item.clientId);
-      if (delivery !== undefined && delivery.sendingAttempts === 0 && !delivery.hostObserved) {
+      // A live enqueue writes its recovery marker before awaiting link open. A UI read
+      // must not reinterpret that marker as an ambiguous send and block the first dispatch.
+      if (delivery !== undefined && !this.enqueueingClientIds.has(item.clientId)
+        && delivery.sendingAttempts === 0 && !delivery.hostObserved) {
         delivery.versionKnown = true;
         delivery.locallyProvenUnsent = !record.sendStarted;
       }

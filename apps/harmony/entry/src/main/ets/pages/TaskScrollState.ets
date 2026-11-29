@@ -384,6 +384,11 @@ export async function flushStableSplitDrafts(
   }
 }
 
+/** Wait for a real pane measurement before mounting the editable surface. */
+export function composerEditorExpanded(paneHeight: number, requested: boolean): boolean {
+  return Number.isFinite(paneHeight) && paneHeight > 0 && requested;
+}
+
 /** The supplied pane height already excludes IME; reserve chrome and bottom safe inset once. */
 export function composerEditingBodyLimit(paneHeight: number, bottomInset: number, chrome: number): number {
   return Math.max(1, paneHeight - Math.max(0, bottomInset) - Math.max(0, chrome));

@@ -110,6 +110,7 @@ import {
   taskSplitDrag,
 } from './TaskSplitLayout';
 import { readTaskWindowMetrics, TaskWindowMetrics } from './TaskWindowMetrics';
+import { taskViewportSideInset } from './TaskWindowSideInsets';
 import {
   compareTaskListLabels,
   compareTaskSessionsForList,
@@ -864,34 +865,25 @@ struct TaskListPage {
     return safe;
   }
 
-  private symmetricWindowSideInset(): number {
-    const metrics = this.windowMetrics;
-    if (metrics.windowWidth <= 0 || metrics.multiWindow
-      || this.windowWidthBreakpoint < WidthBreakpoint.WIDTH_MD) return 0;
-    // Match the two outer gutters in wide windows. Include any portion
-    // ArkUI already excluded so we don't apply the same inset twice.
-    return Math.max(metrics.leftInset, metrics.rightInset, this.viewportOriginX,
-      metrics.windowWidth - this.viewportOriginX - this.viewportWidth);
-  }
-
   private foregroundLeftInset(): number {
-    return Math.max(0, Math.max(this.windowMetrics.leftInset, this.symmetricWindowSideInset()) - this.viewportOriginX);
+    return taskViewportSideInset(this.windowMetrics.windowWidth, this.viewportOriginX, this.viewportWidth,
+      this.windowMetrics.leftInset, false);
   }
 
   private foregroundRightInset(): number {
-    if (this.windowMetrics.windowWidth <= 0) return 0;
-    const end = this.viewportOriginX + this.viewportWidth;
-    const inset = Math.max(this.windowMetrics.rightInset, this.symmetricWindowSideInset());
-    return Math.max(0, end - (this.windowMetrics.windowWidth - inset));
+    return taskViewportSideInset(this.windowMetrics.windowWidth, this.viewportOriginX, this.viewportWidth,
+      this.windowMetrics.rightInset, true);
   }
 
   private traceSideAvoidance(): void {
     if (this.viewportWidth <= 0) return;
     const m = this.windowMetrics;
-    const shape = `${m.windowWidth}/${this.viewportOriginX}/${this.viewportWidth}/${m.leftInset}/${m.rightInset}/${m.creaseLeft}/${m.creaseRight}`;
+    const shape = `${m.windowWidth}/${this.viewportOriginX}/${this.viewportWidth}/${m.leftInset}/${m.rightInset}`
+      + `/${m.creaseLeft}/${m.creaseRight}/${this.foregroundLeftInset()}/${this.foregroundRightInset()}`;
     if (shape === this.lastSideAvoidance) return;
     this.lastSideAvoidance = shape;
-    hilog.debug(0, 'CindyTaskWindow', 'edge_vp window/rootX/rootWidth/left/right/foldLeft/foldRight=%{public}s', shape);
+    hilog.debug(0, 'CindyTaskWindow',
+      'edge_vp window/rootX/rootWidth/left/right/foldLeft/foldRight/finalLeft/finalRight=%{public}s', shape);
   }
 
   private foregroundX(): number {
@@ -2539,8 +2531,25 @@ struct TaskListPage {
         if (group !== undefined) out.push(group);
       }
     }
+    // Projects and automation folders share alias lookup. Index a device's
+    // project sessions once rather than scanning its full history per folder.
+    const membersByDevice = new Map<string, Map<string, RemoteSession[]>>();
     for (const group of out) {
-      const alias = this.projectAlias(group.deviceId, group.workingDir);
+      let membersByProject = membersByDevice.get(group.deviceId);
+      if (membersByProject === undefined) {
+        membersByProject = new Map<string, RemoteSession[]>();
+        for (const session of AppServices.instance.tasks.getSessions(group.deviceId)) {
+          if (session.status === 'deleted' || session.orcaRole === 'worker'
+            || taskListCategory(session) !== 'projects') continue;
+          const key = taskProjectOrderKey(group.deviceId, sessionProjectDirectory(session));
+          const members = membersByProject.get(key);
+          if (members === undefined) membersByProject.set(key, [session]);
+          else members.push(session);
+        }
+        membersByDevice.set(group.deviceId, membersByProject);
+      }
+      const members = membersByProject.get(group.key);
+      const alias = members === undefined ? '' : AppServices.instance.taskProjectAliases.resolve(group.deviceId, members);
       if (alias.length > 0) group.title = alias;
     }
     return out;
