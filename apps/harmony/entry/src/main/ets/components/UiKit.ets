@@ -142,3 +142,6 @@ export function uiRevealTransition(): TransitionEffect {
     TransitionEffect.OPACITY.animation({ duration: UI_MOTION_INSTANT, curve: UI_CURVE_EXIT }),
   );
 }
+
+/** 会话页与新建任务页输入框的最大内容宽度（vp）；两处必须一致，宽屏下输入框长度相同。 */
+export const CHAT_COMPOSER_MAX_WIDTH = 900;

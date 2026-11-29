@@ -1,7 +1,7 @@
 import { UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
-import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
+import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginEngine, PluginEngineModel, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { ComposerModelOption, pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption, pickerConfiguredOption } from '../core/ComposerCatalog';
@@ -3887,6 +3887,7 @@ export struct NewSessionPageContent {
       ConversationComposer({
         pickerWindowHeight: this.composerPickerViewport + this.paneKeyboardInset,
         editorViewportHeight: this.composerPickerViewport,
+        maxContentWidth: CHAT_COMPOSER_MAX_WIDTH,
         input: this.input,
         focused: this.composerFocused,
         surfaceExpanded: this.composerSurfaceVisible,

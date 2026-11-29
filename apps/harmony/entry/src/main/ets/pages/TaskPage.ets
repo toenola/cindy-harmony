@@ -2,7 +2,7 @@ import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet
 import { ComposerAttachmentDraft } from '../core/attachments/ComposerAttachmentDraftStore';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { UiInlineError } from '../components/common/UiStatus';
-import { UI_FONT_ACTION_SMALL, UI_FONT_BODY, UI_MOTION_BASE, getSystemFontSizeScale } from '../components/UiKit';
+import { UI_FONT_ACTION_SMALL, UI_FONT_BODY, UI_MOTION_BASE, getSystemFontSizeScale, CHAT_COMPOSER_MAX_WIDTH } from '../components/UiKit';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
@@ -393,7 +393,6 @@ const MESSAGE_LIST_HORIZONTAL_PADDING = 16;
  */
 const CHAT_STREAM_MAX_WIDTH = 940;
 const CHAT_INSET_MAX_WIDTH = 916;
-const CHAT_COMPOSER_MAX_WIDTH = 900;
 const USER_MESSAGE_BUBBLE_MAX_RATIO = 0.86;
 const USER_MESSAGE_BUBBLE_FALLBACK_AREA_WIDTH = 360;
 const TODO_STATUS_FRAME_RATE: ExpectedFrameRateRange = {
