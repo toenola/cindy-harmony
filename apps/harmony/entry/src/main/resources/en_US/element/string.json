@@ -1,5 +1,18 @@
 {
   "string": [
+    {"name": "workdir_download_cancel", "value": "Cancel"},
+    {"name": "workdir_download_downloading", "value": "Downloading…"},
+    {"name": "workdir_download", "value": "Download"},
+    {"name": "workdir_download_preparing", "value": "Preparing the file…"},
+    {"name": "workdir_download_saving", "value": "Choose where to save…"},
+    {"name": "workdir_download_cancelled", "value": "Download canceled"},
+    {"name": "workdir_download_interrupted", "value": "Download interrupted. Reopen the file and try again."},
+    {"name": "workdir_download_failed", "value": "Download failed. Check your network and computer connection, then try again."},
+    {"name": "workdir_download_save_failed", "value": "Could not save the file. Check available storage or choose another location."},
+    {"name": "workdir_download_limit", "value": "This version supports downloads up to 100 MB."},
+    {"name": "workdir_download_saved", "value": "File saved"},
+    {"name": "workdir_download_retry", "value": "Retry"},
+    {"name": "workdir_download_no_preview", "value": "This file can’t be previewed, but you can download it."},
     {"name":"v139_model_pending_send","value":"On next send"},
     {"name": "image_viewer_previous", "value": "Previous"},
     {"name": "image_viewer_next", "value": "Next"},

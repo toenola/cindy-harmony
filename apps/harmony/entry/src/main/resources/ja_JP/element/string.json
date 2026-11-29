@@ -1,5 +1,18 @@
 {
   "string": [
+    {"name": "workdir_download_cancel", "value": "キャンセル"},
+    {"name": "workdir_download_downloading", "value": "ダウンロード中…"},
+    {"name": "workdir_download", "value": "ダウンロード"},
+    {"name": "workdir_download_preparing", "value": "ファイルを準備中…"},
+    {"name": "workdir_download_saving", "value": "保存先を選択してください…"},
+    {"name": "workdir_download_cancelled", "value": "ダウンロードをキャンセルしました"},
+    {"name": "workdir_download_interrupted", "value": "ダウンロードが中断されました。ファイルを開き直して再試行してください。"},
+    {"name": "workdir_download_failed", "value": "ダウンロードできませんでした。ネットワークとコンピューターとの接続を確認して再試行してください。"},
+    {"name": "workdir_download_save_failed", "value": "ファイルを保存できませんでした。空き容量を確認するか、別の保存先を選択してください。"},
+    {"name": "workdir_download_limit", "value": "このバージョンでは最大 100 MB までダウンロードできます。"},
+    {"name": "workdir_download_saved", "value": "ファイルを保存しました"},
+    {"name": "workdir_download_retry", "value": "再試行"},
+    {"name": "workdir_download_no_preview", "value": "このファイルはプレビューできませんが、ダウンロードできます。"},
     {"name":"v139_model_pending_send","value":"次の送信で適用"},
     {"name": "image_viewer_previous", "value": "前の画像"},
     {"name": "image_viewer_next", "value": "次の画像"},

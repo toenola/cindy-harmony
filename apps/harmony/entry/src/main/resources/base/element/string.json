@@ -1,5 +1,18 @@
 {
   "string": [
+    {"name": "workdir_download_cancel", "value": "取消"},
+    {"name": "workdir_download_downloading", "value": "正在下载…"},
+    {"name": "workdir_download", "value": "下载"},
+    {"name": "workdir_download_preparing", "value": "正在准备文件…"},
+    {"name": "workdir_download_saving", "value": "请选择保存位置…"},
+    {"name": "workdir_download_cancelled", "value": "下载已取消"},
+    {"name": "workdir_download_interrupted", "value": "下载已中断，请重新打开文件后重试。"},
+    {"name": "workdir_download_failed", "value": "下载失败，请检查网络和电脑连接后重试。"},
+    {"name": "workdir_download_save_failed", "value": "无法保存文件，请检查存储空间或选择其他位置。"},
+    {"name": "workdir_download_limit", "value": "此版本最多支持下载 100 MB 的文件。"},
+    {"name": "workdir_download_saved", "value": "文件已保存"},
+    {"name": "workdir_download_retry", "value": "重试"},
+    {"name": "workdir_download_no_preview", "value": "此文件无法预览，可以下载。"},
     {"name":"v139_model_pending_send","value":"下次发送生效"},
     {"name": "image_viewer_previous", "value": "上一张"},
     {"name": "image_viewer_next", "value": "下一张"},

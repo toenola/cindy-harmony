@@ -16,7 +16,8 @@ import { presignGet, deleteUpload } from '../../core/attachments/AttachmentUploa
 import { WorkdirPdf } from './WorkdirPdf';
 import { common } from '@kit.AbilityKit';
 import { WorkdirPreviewMedia, workdirPreviewKind } from '../../core/files/WorkdirPreview';
-import { RemoteFileService } from '../../core/files/RemoteFileService';
+import { WorkdirDownload, WORKDIR_DOWNLOAD_MAX_BYTES } from '../../core/files/WorkdirDownload';
+import { workdirDownloadPercent } from '../../core/files/WorkdirDownloadState';
 import { MermaidDiagramView } from '../../components/MermaidDiagramView';
 import { MdBlock, parseMarkdown } from '../../core/messages/MarkdownParser';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -123,11 +124,14 @@ export struct WorkdirBrowser {
   @State private previewKind: string = '';
   @State private previewUrl: string = '';
   @State private blocks: MdBlock[] = [];
-  @State private sharing: boolean = false;
+  @State private downloadPhase: string = '';
+  @State private downloadReceived: number = 0;
+  @State private downloadTotal: number = 0;
+  @State private downloadEntry: WorkdirEntry | null = null;
+  @State private downloadError: ResourceStr = '';
+  private download: WorkdirDownload | undefined = undefined;
   private media: WorkdirPreviewMedia | null = null;
-  private shareService: RemoteFileService = new RemoteFileService();
   private siblings: WorkdirEntry[] = [];
-  private shareSeq: number = 0;
   private mediaEpoch: number = 0;
   private mediaScope: string = '';
   @State private columns: number = 3;
@@ -158,6 +162,7 @@ export struct WorkdirBrowser {
   private offWatch?: () => void;
   private offStatus?: () => void;
   private offLifecycle?: () => void;
+  private offDownloadAuth?: () => void;
 
   aboutToAppear(): void {
     const services = AppServices.instance;
@@ -175,9 +180,13 @@ export struct WorkdirBrowser {
         this.listMode = fields[0] === 'list';
         this.sort = fields[1];
       }).catch((): void => {});
+    this.offDownloadAuth = services.auth.onChanged((): void => {
+      if (!this.current()) this.stopDownload(true);
+    });
     this.offWatch = services.onWorkdirChanged(this.device, this.workdir, () => this.current(), () => this.changed());
     this.offStatus = services.onStatus((status: string): void => {
-      if (!this.current()) { this.close(); return; }
+      if (!this.current()) { this.stopDownload(true); this.close(); return; }
+      if (status !== 'online' && this.downloadPhase === 'preparing') this.stopDownload(true);
       this.resetWatch(status === 'online' && this.foreground);
       if (status === 'online' && this.foreground) {
         if (this.showIgnoredDirs) void this.resolveIgnoredCapability().then((): void => { void this.reload(); });
@@ -185,11 +194,14 @@ export struct WorkdirBrowser {
       }
     });
     this.offLifecycle = services.onModulePush((device: string, channel: string, payload: Object | undefined): void => {
-      if (channel === 'app-foreground') this.foreground = payload === true;
-      else if (channel !== 'link-closed' || device !== this.device) return;
+      if (channel === 'app-foreground') {
+        this.foreground = payload === true;
+        if (!this.foreground && this.downloadPhase !== 'saving') this.stopDownload(true);
+      } else if (channel !== 'link-closed' || device !== this.device) return;
       this.resetWatch(channel === 'app-foreground' && this.foreground);
       if (channel === 'app-foreground' && this.foreground) this.reload();
       if (channel === 'link-closed' && (payload === 'revoked' || payload === 'ACCESS_REVOKED')) {
+        this.stopDownload(true);
         this.cache.clear();
         this.entries = [];
         this.close();
@@ -206,6 +218,7 @@ export struct WorkdirBrowser {
     this.offWatch?.();
     this.offStatus?.();
     this.offLifecycle?.();
+    this.offDownloadAuth?.();
     clearTimeout(this.searchTimer);
     this.cache.clear();
     this.thumbVisible.clear();
@@ -214,8 +227,7 @@ export struct WorkdirBrowser {
     this.modelLease = null;
     this.media?.dispose();
     this.media = null;
-    ++this.shareSeq;
-    this.shareService.release();
+    this.stopDownload(true);
   }
 
   private current(): boolean {
@@ -508,7 +520,7 @@ export struct WorkdirBrowser {
       return;
     }
     if (this.previewKind === 'unsupported') {
-      this.body = '此类型暂不支持端内预览，可以导出或分享';
+      this.body = this.getUIContext().getHostContext()?.resourceManager.getStringSync($r('app.string.workdir_download_no_preview').id) ?? '';
       return;
     }
     if (['image', 'audio', 'video', 'pdf'].indexOf(this.previewKind) >= 0) {
@@ -525,7 +537,7 @@ export struct WorkdirBrowser {
         const envelope = recordOrEmpty(value);
         const result = recordOrEmpty(envelope['data']);
         if (typeof result['content'] !== 'string') {
-          this.body = '此文件无法预览，可以导出或分享';
+          this.body = this.getUIContext().getHostContext()?.resourceManager.getStringSync($r('app.string.workdir_download_no_preview').id) ?? '';
           return;
         }
         this.body = readStr(result, 'content');
@@ -583,13 +595,37 @@ export struct WorkdirBrowser {
     }
   }
 
-  private async share(row: WorkdirEntry): Promise<void> {
-    if (this.sharing || row.folder || !this.current()) return;
-    this.sharing = true;
-    const seq = ++this.shareSeq;
-    const current = (): boolean => seq === this.shareSeq && this.current();
+  private stopDownload(interrupted: boolean): void {
+    if (!this.download?.state.current) return;
+    this.download.state.cancel();
+    if (interrupted) {
+      this.downloadError = $r('app.string.workdir_download_interrupted');
+      uiToast(this.getUIContext(), $r('app.string.workdir_download_interrupted'));
+    }
+    this.downloadPhase = 'stopping';
+  }
+
+  private async downloadFile(row: WorkdirEntry): Promise<void> {
+    if (row.folder || this.download !== undefined) return;
+    if (!this.current() || !this.foreground) {
+      uiToast(this.getUIContext(), $r('app.string.workdir_download_interrupted'));
+      return;
+    }
+    this.downloadError = '';
+    this.downloadEntry = row;
+    if (row.size > WORKDIR_DOWNLOAD_MAX_BYTES) {
+      this.downloadError = $r('app.string.workdir_download_limit');
+      return;
+    }
+    const context = getContext(this) as common.UIAbilityContext;
+    const run = new WorkdirDownload(context);
+    this.download = run;
+    this.downloadReceived = 0;
+    this.downloadTotal = 0;
+    this.downloadPhase = 'preparing';
     const services = AppServices.instance;
     const scope = services.moduleScope;
+    const current = (): boolean => run.state.current && scope === services.moduleScope && this.current();
     let stagingKey = '';
     const release = (key: string): void => {
       if (scope !== services.moduleScope) return;
@@ -602,16 +638,70 @@ export struct WorkdirBrowser {
         async (key: string): Promise<string> => {
           stagingKey = key;
           const token = await services.auth.getAccessToken();
-          if (!token || scope !== services.moduleScope || !current()) throw new Error('OWNER_CHANGED');
+          if (!token || !current()) throw new Error('DOWNLOAD_INTERRUPTED');
           return await presignGet(key, token);
         }, release);
-      if (!current()) return;
-      await this.shareService.shareUrl(getContext(this) as common.UIAbilityContext, url, row.name, current);
-    } catch (_error) {
-      if (current()) uiToast(this.getUIContext(), '无法导出此文件，请稍后重试');
+      if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
+      this.downloadPhase = 'downloading';
+      await run.receive(url, current, (received: number, total: number): void => {
+        this.downloadReceived = received;
+        this.downloadTotal = total;
+      });
+      if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
+      this.downloadPhase = 'saving';
+      const saved = await run.save(context, row.name, current);
+      if (saved && current()) uiToast(this.getUIContext(), $r('app.string.workdir_download_saved'));
+    } catch (error) {
+      if (run.state.current && this.active) {
+        if (!current()) this.downloadError = $r('app.string.workdir_download_interrupted');
+        else if (error instanceof Error && error.message === 'DOWNLOAD_LIMIT') {
+          this.downloadError = $r('app.string.workdir_download_limit');
+        } else {
+          this.downloadError = this.downloadPhase === 'saving'
+            ? $r('app.string.workdir_download_save_failed') : $r('app.string.workdir_download_failed');
+        }
+      }
     } finally {
+      run.state.finish();
       if (stagingKey) release(stagingKey);
-      if (current()) this.sharing = false;
+      this.download = undefined;
+      this.downloadPhase = '';
+    }
+  }
+
+  @Builder
+  downloadStatus() {
+    if (this.downloadPhase || this.downloadError) {
+      Column({ space: UI_SPACE_TIGHT }) {
+        Text(this.downloadEntry?.name ?? '').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+        if (this.downloadPhase === 'downloading' && this.downloadTotal > 0) {
+          Progress({ value: workdirDownloadPercent(this.downloadReceived, this.downloadTotal),
+            total: 100, type: ProgressType.Linear }).width('100%').color($r('app.color.accent'))
+          Text(workdirSizeLabel(this.downloadReceived) + ' / ' + workdirSizeLabel(this.downloadTotal) +
+            ' · ' + workdirDownloadPercent(this.downloadReceived, this.downloadTotal) + '%')
+            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        } else if (this.downloadPhase === 'downloading') {
+          LoadingProgress().width(20).height(20).color($r('app.color.accent'))
+          Text(this.downloadReceived > 0 ? workdirSizeLabel(this.downloadReceived) :
+            $r('app.string.workdir_download_downloading')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        }
+        if (this.downloadError) {
+          Text(this.downloadError).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        } else if (this.downloadPhase !== 'downloading') {
+          Text(this.downloadPhase === 'preparing' ? $r('app.string.workdir_download_preparing') :
+            this.downloadPhase === 'saving' ? $r('app.string.workdir_download_saving') :
+              $r('app.string.workdir_download_cancelled'))
+            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        }
+        if (this.downloadPhase === 'preparing' || this.downloadPhase === 'downloading') {
+          this.pillButton($r('app.string.workdir_download_cancel'), true, (): void => this.stopDownload(false))
+        } else if (!this.downloadPhase && this.downloadError) {
+          this.pillButton($r('app.string.workdir_download_retry'), true, (): void => {
+            if (this.downloadEntry !== null) void this.downloadFile(this.downloadEntry);
+          })
+        }
+      }.width('100%').alignItems(HorizontalAlign.Start)
     }
   }
 
@@ -758,7 +848,8 @@ export struct WorkdirBrowser {
     Menu() {
       MenuItem({ content: '复制路径' }).onClick((): void => this.copy(this.absolute(row.path)))
       if (!row.folder) {
-        MenuItem({ content: '导出／分享' }).onClick((): void => { void this.share(row); })
+        MenuItem({ content: $r('app.string.workdir_download') }).enabled(!this.downloadPhase)
+          .onClick((): void => { void this.downloadFile(row); })
       }
       if (this.reference !== undefined) {
         MenuItem({ content: '引用到任务' }).onClick((): void => { if (this.current()) this.reference?.(row.path, row.folder); })
@@ -1085,7 +1176,7 @@ export struct WorkdirBrowser {
 
   /** 预览底部、搜索切换等文字操作：中性胶囊，44vp 高。 */
   @Builder
-  pillButton(label: string, enabled: boolean, action: () => void) {
+  pillButton(label: ResourceStr, enabled: boolean, action: () => void) {
     UiActionButton({ label: label, actionEnabled: enabled, onAction: action })
   }
 
@@ -1105,8 +1196,8 @@ export struct WorkdirBrowser {
             }))
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
           this.pillButton('上一项', true, (): void => this.pagePreview(-1))
-          this.pillButton(this.sharing ? '准备中…' : '导出／分享', !this.sharing,
-            (): void => { if (this.preview !== null) void this.share(this.preview); })
+          this.pillButton($r('app.string.workdir_download'), !this.downloadPhase,
+            (): void => { if (this.preview !== null) void this.downloadFile(this.preview); })
           if (this.previewKind === 'image' && this.annotate !== undefined) {
             this.pillButton(this.drawingBusy ? '准备中…' : '圈点', !this.drawingBusy && !!this.previewUrl,
               (): void => { void this.openDrawing(); })
@@ -1163,6 +1254,7 @@ export struct WorkdirBrowser {
             .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
         }
       }
+      this.downloadStatus()
     }.width('100%').height('100%').padding(16)
       .onAreaChange((_old: Area, next: Area): void => {
         this.columns = Math.min(6, Math.max(3, Math.floor(Number(next.width) / 130)));

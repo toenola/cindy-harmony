@@ -1,5 +1,18 @@
 {
   "string": [
+    {"name": "workdir_download_cancel", "value": "取消"},
+    {"name": "workdir_download_downloading", "value": "正在下載…"},
+    {"name": "workdir_download", "value": "下載"},
+    {"name": "workdir_download_preparing", "value": "正在準備檔案…"},
+    {"name": "workdir_download_saving", "value": "請選擇儲存位置…"},
+    {"name": "workdir_download_cancelled", "value": "下載已取消"},
+    {"name": "workdir_download_interrupted", "value": "下載已中斷，請重新開啟檔案後再試一次。"},
+    {"name": "workdir_download_failed", "value": "下載失敗，請檢查網路和電腦連線後再試一次。"},
+    {"name": "workdir_download_save_failed", "value": "無法儲存檔案，請檢查儲存空間或選擇其他位置。"},
+    {"name": "workdir_download_limit", "value": "此版本最多支援下載 100 MB 的檔案。"},
+    {"name": "workdir_download_saved", "value": "檔案已儲存"},
+    {"name": "workdir_download_retry", "value": "重試"},
+    {"name": "workdir_download_no_preview", "value": "此檔案無法預覽，但可以下載。"},
     {"name":"v139_model_pending_send","value":"下次傳送時生效"},
     {"name": "image_viewer_previous", "value": "上一張"},
     {"name": "image_viewer_next", "value": "下一張"},

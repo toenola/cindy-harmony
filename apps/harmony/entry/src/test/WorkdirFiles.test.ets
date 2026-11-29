@@ -1,3 +1,4 @@
+import { WorkdirDownloadState, workdirDownloadPercent } from '../main/ets/core/files/WorkdirDownloadState';
 import { localModelDependencies } from '../main/ets/core/files/WorkdirModel';
 import { describe, expect, it } from '@ohos/hypium';
 import { WorkdirReadFence, WorkdirWatchDebounce, WorkdirWatchListener, workdirParent,
@@ -20,6 +21,39 @@ export default function workdirFilesTests(): void {
       expect(workdirListRequest('/repo', 'apps', false, true).showIgnoredDirs === undefined).assertTrue();
       expect(workdirListRequest('/repo', 'apps', true, false).showIgnoredDirs === undefined).assertTrue();
       expect(workdirListRequest('/repo', 'apps', true, undefined).showIgnoredDirs === undefined).assertTrue();
+    });
+    // Unit. Existing workdir reply guards do not cover one cancelled stream whose completion arrives late.
+    it('interrupts an in-flight download and cleans its staging once', 0, (): void => {
+      let cleanup = 0;
+      let aborted = 0;
+      const download = new WorkdirDownloadState((): void => { cleanup++; });
+      download.onCancel((): void => { aborted++; });
+      download.cancel();
+      download.finish();
+      download.cancel();
+      expect(download.current).assertFalse();
+      expect(aborted).assertEqual(1);
+      expect(cleanup).assertEqual(1);
+    });
+    // Unit. Cancellation can precede HTTP setup, whereas a failed or saved transfer only needs cleanup.
+    it('rejects late stream setup and cleans normal completion without interrupting it', 0, (): void => {
+      let cleanup = 0;
+      let aborted = 0;
+      const beforeStream = new WorkdirDownloadState((): void => { cleanup++; });
+      beforeStream.cancel();
+      beforeStream.onCancel((): void => { aborted++; });
+      const completed = new WorkdirDownloadState((): void => { cleanup++; });
+      completed.onCancel((): void => { aborted++; });
+      completed.finish();
+      completed.cancel();
+      expect(aborted).assertEqual(1);
+      expect(cleanup).assertEqual(2);
+    });
+    // Unit. A missing content length must not produce NaN; late byte reports cannot exceed 100%.
+    it('computes bounded progress from received and total bytes', 0, (): void => {
+      expect(workdirDownloadPercent(2, 3)).assertEqual(66);
+      expect(workdirDownloadPercent(3, 0)).assertEqual(0);
+      expect(workdirDownloadPercent(5, 4)).assertEqual(100);
     });
     it('navigates logical parents without accepting sibling or escaping paths', 0, (): void => {
       const relative = workdirRelative('/project', '/project/docs/specs/');
