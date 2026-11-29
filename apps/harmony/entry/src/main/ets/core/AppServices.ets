@@ -18,6 +18,8 @@ import { LegacyRelaySocket } from './device-link/LegacyRelaySocket';
 import { presignGet, deleteUpload } from './attachments/AttachmentUpload';
 import { OwnedHostMedia } from './attachments/OwnedHostMedia';
 import { OrcaCollaboration } from './tasks/OrcaCollaboration';
+import { util } from '@kit.ArkTS';
+import { TeammateDisplayCache } from './tasks/TeammateDisplayCache';
 import { TeammateRoster } from './tasks/TeammateRoster';
 import { LocalAttachmentPreviews } from './attachments/LocalAttachmentPreviews';
 /**
@@ -148,6 +150,18 @@ export class AppServices {
   private readonly routingStore: ModelRoutingStore;
   readonly orca: OrcaCollaboration;
   readonly teammateRoster: TeammateRoster;
+  private readonly teammateDisplayCache: TeammateDisplayCache = new TeammateDisplayCache();
+  private teammateDisplayEpoch: number = -1;
+
+  teammateDisplay(): TeammateDisplayCache | undefined {
+    return this.auth.isLoggedIn && this.teammateDisplayEpoch === this.auth.sessionEpoch
+      ? this.teammateDisplayCache : undefined;
+  }
+
+  private scopeTeammateDisplay(scope: string): void {
+    this.teammateDisplayEpoch = scope ? this.auth.sessionEpoch : -1;
+    this.teammateDisplayCache.setScope(scope);
+  }
   private readonly teammateAvatarRequests: Map<string, Promise<string>> = new Map();
   private readonly http: HarmonyHttp = new HarmonyHttp();
   private readonly settingsStore: SecureStore = new SecureStore();
@@ -302,6 +316,8 @@ export class AppServices {
     });
     this.auth.setLogoutCleanup(async (): Promise<void> => {
       this.accountClientsRestored = true;
+      this.teammateDisplayEpoch = -1;
+      const teammateDisplayCleared = this.teammateDisplayCache.clear();
       this.sharedRuntime?.dispose(); this.sharedRuntime = null; this.sharedPreparing = null;
       this.pendingSharedOpen = null; this.pendingSharedInvitation = ''; this.pendingModuleInvitation = null;
       this.client.clearScopedPeers();
@@ -335,6 +351,7 @@ export class AppServices {
       this.interactions.clearAll();
       await this.messages.clearAllCachedSessions();
       await this.taskListSnapshot.clear();
+      await teammateDisplayCleared;
       this.taskProjectOrder.clearAll();
       this.taskProjectAliases.clearAll();
       this.remoteAgentCatalogs.clearAll();
@@ -473,10 +490,14 @@ export class AppServices {
     const key = JSON.stringify([epoch, deviceId, value]);
     const existing = this.teammateAvatarRequests.get(key);
     if (existing) return existing;
-    const request = this.readTeammateAvatar(deviceId, value, epoch);
+    const routeGeneration = RelayRoute.instance.generation;
+    const request = this.readTeammateAvatar(deviceId, value, epoch, routeGeneration);
     this.teammateAvatarRequests.set(key, request);
     void request.then((source: string) => {
       if (this.teammateAvatarRequests.get(key) !== request) return;
+      if (routeGeneration === RelayRoute.instance.generation) {
+        this.teammateDisplay()?.rememberAvatar(deviceId, value, source);
+      }
       if (!source.startsWith('data:') || source.length > 262144) this.teammateAvatarRequests.delete(key);
       if (this.teammateAvatarRequests.size > 24) {
         const oldest = this.teammateAvatarRequests.keys().next();
@@ -496,25 +517,32 @@ export class AppServices {
     return '';
   }
 
-  private async readTeammateAvatar(deviceId: string, value: string, epoch: number): Promise<string> {
+  private async readTeammateAvatar(deviceId: string, value: string, epoch: number,
+    routeGeneration: number): Promise<string> {
+    const current = (): boolean => epoch === this.auth.sessionEpoch && routeGeneration === RelayRoute.instance.generation;
     let stage = 'link_failed';
     try {
       await this.openLink(deviceId);
-      if (epoch !== this.auth.sessionEpoch) return '';
+      if (!current()) return '';
       stage = 'media_fetch_failed';
       const media = await this.messages.fetchRemoteMedia(deviceId, value, true);
-      if (epoch !== this.auth.sessionEpoch) return '';
+      if (!current()) return '';
       if (!/^image\/(?:png|jpeg|webp)$/.test(media.mimeType)) return this.teammateAvatarFailure('unsupported_mime');
       if (media.inlineBase64) return 'data:' + media.mimeType + ';base64,' + media.inlineBase64;
       stage = 'auth_failed';
       const token = await this.auth.getAccessToken();
-      if (epoch !== this.auth.sessionEpoch) return '';
+      if (!current()) return '';
       if (!token || !media.ossKey) return this.teammateAvatarFailure('missing_media_or_auth');
       stage = 'presign_failed';
       const source = await presignGet(media.ossKey, token);
-      return epoch === this.auth.sessionEpoch ? source : '';
+      if (!current()) return '';
+      // Fetch the same image GET that ArkUI previously issued so only image bytes, not the presign, are saved.
+      stage = 'avatar_download_failed';
+      const bytes = await this.http.downloadBytes(source, 15000);
+      if (!current()) return '';
+      return 'data:' + media.mimeType + ';base64,' + new util.Base64Helper().encodeToStringSync(new Uint8Array(bytes));
     } catch (_error) {
-      return epoch === this.auth.sessionEpoch ? this.teammateAvatarFailure(stage) : '';
+      return current() ? this.teammateAvatarFailure(stage) : '';
     }
   }
 
@@ -584,6 +612,7 @@ export class AppServices {
       this.promptRecommendationPreference.init(context),
       this.remoteModelPreferences.init(context),
       this.taskListSnapshot.init(context),
+      this.teammateDisplayCache.init(context),
       this.taskCompletionPushPreference.init(context),
       this.voiceDictionary.init(context),
       this.settingsStore.init(context),
@@ -606,6 +635,7 @@ export class AppServices {
     void this.remoteModelPreferences.setAccountScope(accountId);
     const routeScope = RelayRoute.instance.cacheScope(accountId);
     this.taskListSnapshot.setAccountScope(routeScope);
+    this.scopeTeammateDisplay(routeScope);
     this.messages.setCacheAccountScope(routeScope);
     this.inputQueue.setAccountScope(routeScope, this.usageCardOwner);
     this.voiceDictionary.setAccountScope(accountId);
@@ -619,6 +649,8 @@ export class AppServices {
     this.deviceLoadInFlight = undefined;
     RelayRoute.instance.reset();
     this.taskListSnapshot.setAccountScope('');
+    this.scopeTeammateDisplay('');
+    this.teammateAvatarRequests.clear();
     this.tasks.clearAll();
     this.orca.clear();
     this.teammateRoster.clear();
@@ -632,6 +664,7 @@ export class AppServices {
     if (expectCustom && !RelayRoute.instance.custom) throw new Error('RELAY_ACTIVATION_FAILED');
     const scope = RelayRoute.instance.cacheScope(this.auth.cacheAccountId);
     this.taskListSnapshot.setAccountScope(scope);
+    this.scopeTeammateDisplay(scope);
     this.messages.setCacheAccountScope(scope);
     this.inputQueue.setAccountScope(scope, this.usageCardOwner);
     if (this.sharedRuntime?.current()) {
@@ -1406,6 +1439,7 @@ export class AppServices {
     const switchingAccount = previousAccountId.length > 0 && previousAccountId !== accountId;
     if (switchingAccount) {
       this.taskAccountTransition.begin(accountEpoch);
+      this.teammateDisplayEpoch = -1;
       // hello-ack 发现账号变化时未必经过 SettingsPage.logout；清理所有带
       // 账号语义的运行投影和应用级 sessions 订阅，不能只清任务/消息列表。
       this.linkGeneration += 1;
@@ -1426,8 +1460,10 @@ export class AppServices {
       this.inputQueue.clearAll();
       this.inputQueue.clearPersistent();
       this.interactions.clearAll();
+      const teammateDisplayCleared = this.teammateDisplayCache.clear();
       await this.messages.clearAllCachedSessions();
       await this.taskListSnapshot.clear();
+      await teammateDisplayCleared;
       this.taskProjectOrder.clearAll();
       this.taskProjectAliases.clearAll();
       this.remoteAgentCatalogs.clearAll();
@@ -1439,6 +1475,7 @@ export class AppServices {
     }
     const routeScope = RelayRoute.instance.cacheScope(accountId);
     this.taskListSnapshot.setAccountScope(routeScope);
+    this.scopeTeammateDisplay(routeScope);
     this.messages.setCacheAccountScope(routeScope);
     this.inputQueue.setAccountScope(routeScope, this.usageCardOwner);
     this.voiceDictionary.setAccountScope(accountId);

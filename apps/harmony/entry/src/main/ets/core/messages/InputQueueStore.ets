@@ -1847,11 +1847,13 @@ export class InputQueueStore {
     sessionId: string,
     clientId: string,
     serialized: SerializedComposerDocument,
+    images: RemoteImageRef[],
+    files: RemoteSerializedAttachment[],
   ): Promise<void> {
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     const item = this.findItem(sessionId, clientId, deviceId);
-    if (item === null) return;
-    const next = this.cloneItemWithDocument(item, serialized);
+    if (item === null) throw new Error('Queued message is no longer pending');
+    const next = this.cloneItemWithDocument(item, serialized, images, files);
     const dispatchEpoch = this.captureDispatchEpoch(sessionId);
     const expectedEpoch = this.captureAuthorityEpoch(sessionId);
     const result = await this.invoke(deviceId, 'maker:input:update-content',
@@ -2526,56 +2528,10 @@ export class InputQueueStore {
     const trimmed = serialized.text;
     const clientId = stableClientId.length > 0 ? stableClientId : this.nextClientId();
     const createdAt = new Date().toISOString();
-    const imageObjects: Object[] = [];
-    const fileObjects: Object[] = [];
-    for (let i = 0; i < images.length; i++) {
-      const image = images[i];
-      const ref: Record<string, Object> = {};
-      ref['url'] = image.url;
-      ref['path'] = image.url;
-      ref['name'] = image.originalName.length > 0 ? image.originalName : `image-${i + 1}`;
-      ref['originalName'] = image.originalName;
-      ref['mimeType'] = image.mimeType;
-      ref['size'] = image.size;
-      ref['sha256'] = image.sha256;
-      imageObjects.push(ref);
-
-      const file: Record<string, Object> = {};
-      file['id'] = `${clientId}-image-${i}`;
-      file['name'] = ref['name'];
-      file['originalName'] = ref['name'];
-      file['path'] = image.url;
-      file['url'] = image.url;
-      file['ext'] = imageExtension(image.originalName, image.mimeType);
-      file['size'] = image.size;
-      file['sha256'] = image.sha256;
-      file['category'] = 'image';
-      file['mimeType'] = image.mimeType;
-      fileObjects.push(file);
-    }
-
-    const persistedFiles: Object[] = [];
-    const chatFiles: Object[] = [];
-    for (let i = 0; i < files.length; i++) {
-      const attachment = files[i];
-      fileObjects.push(attachment);
-      const ref: Record<string, Object> = {};
-      ref['name'] = attachment.name;
-      ref['path'] = attachment.path;
-      if (attachment.sha256.length > 0) {
-        ref['size'] = attachment.size;
-        ref['sha256'] = attachment.sha256;
-      }
-      persistedFiles.push(ref);
-      chatFiles.push(ref);
-    }
-
     const chat: Record<string, Object> = {};
     chat['clientId'] = clientId;
     chat['role'] = 'user';
     chat['content'] = trimmed;
-    chat['images'] = imageObjects;
-    chat['files'] = chatFiles;
     chat['isStreaming'] = false;
     chat['createdAt'] = createdAt;
 
@@ -2598,15 +2554,15 @@ export class InputQueueStore {
     const raw: Record<string, Object> = {};
     raw['clientId'] = clientId;
     raw['text'] = trimmed;
-    const persisted = JSON.parse(buildPersistedUserContent(trimmed, images)) as Record<string, Object>;
-    persisted['files'] = persistedFiles;
+    const persisted: Record<string, Object> = {};
+    persisted['text'] = trimmed;
     if (serialized.quotesEncoded) persisted['quotesEncoded'] = true;
     if (serialized.agentReferences.length > 0) persisted['agentReferences'] = serialized.agentReferences;
     if (serialized.pastedTextRanges.length > 0) persisted['pastedTextRanges'] = serialized.pastedTextRanges;
     if (serialized.slashCommandRanges.length > 0) persisted['slashCommandRanges'] = serialized.slashCommandRanges;
+    this.writeQueuedAttachments(raw, chat, persisted, clientId, images, files);
     raw['persistedContent'] = JSON.stringify(persisted);
     if (serialized.agentReferences.length > 0) raw['agentReferences'] = serialized.agentReferences;
-    if (fileObjects.length > 0) raw['files'] = fileObjects;
     raw['model'] = session.model;
     raw['effort'] = session.effort;
     raw['permissionMode'] = session.permissionMode.length > 0 ? session.permissionMode : 'ask';
@@ -2623,6 +2579,69 @@ export class InputQueueStore {
     item.images = images.slice();
     item.files = files.slice();
     return item;
+  }
+
+  private writeQueuedAttachments(
+    raw: Record<string, Object>,
+    chat: Record<string, Object>,
+    persisted: Record<string, Object>,
+    clientId: string,
+    images: RemoteImageRef[],
+    files: RemoteSerializedAttachment[],
+  ): void {
+    const imageObjects: Object[] = [];
+    const fileObjects: Object[] = [];
+    for (let i = 0; i < images.length; i++) {
+      const image = images[i];
+      const ref: Record<string, Object> = {};
+      ref['url'] = image.url;
+      ref['path'] = image.url;
+      ref['name'] = image.originalName.length > 0 ? image.originalName : `image-${i + 1}`;
+      ref['originalName'] = image.originalName;
+      ref['mimeType'] = image.mimeType;
+      ref['size'] = image.size;
+      ref['sha256'] = image.sha256;
+      if (image.base64.length > 0) ref['base64'] = image.base64;
+      imageObjects.push(ref);
+
+      const file: Record<string, Object> = {};
+      file['id'] = `${clientId}-image-${i}`;
+      file['name'] = ref['name'];
+      file['originalName'] = ref['name'];
+      file['path'] = image.url;
+      file['url'] = image.url;
+      file['ext'] = imageExtension(image.originalName, image.mimeType);
+      file['size'] = image.size;
+      file['sha256'] = image.sha256;
+      file['category'] = 'image';
+      file['mimeType'] = image.mimeType;
+      if (image.base64.length > 0) file['base64'] = image.base64;
+      fileObjects.push(file);
+    }
+
+    const persistedFiles: Object[] = [];
+    const chatFiles: Object[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const attachment = files[i];
+      fileObjects.push(attachment);
+      const ref: Record<string, Object> = {};
+      ref['name'] = attachment.name;
+      ref['path'] = attachment.path;
+      if (attachment.sha256.length > 0) {
+        ref['size'] = attachment.size;
+        ref['sha256'] = attachment.sha256;
+      }
+      persistedFiles.push(ref);
+      chatFiles.push(ref);
+    }
+
+    chat['images'] = imageObjects;
+    chat['files'] = chatFiles;
+    persisted['files'] = persistedFiles;
+    const content = JSON.parse(buildPersistedUserContent('', images)) as Record<string, Object>;
+    persisted['images'] = content['images'];
+    // ArkTS 不支持 delete；本地解析与显示都按数组长度判断，空数组等同于无附件。
+    raw['files'] = fileObjects;
   }
 
   private cloneItemWithText(item: QueuedInputItem, text: string): QueuedInputItem {
@@ -2653,27 +2672,34 @@ export class InputQueueStore {
   private cloneItemWithDocument(
     item: QueuedInputItem,
     serialized: SerializedComposerDocument,
+    images: RemoteImageRef[],
+    files: RemoteSerializedAttachment[],
   ): QueuedInputItem {
     const raw = JSON.parse(JSON.stringify(item.raw)) as Record<string, Object>;
     raw['text'] = serialized.text;
     let persisted: Record<string, Object> = {};
     try {
-      persisted = JSON.parse(item.persistedContent) as Record<string, Object>;
+      const decoded = JSON.parse(item.persistedContent) as Object;
+      if (decoded !== null && typeof decoded === 'object' && !Array.isArray(decoded)) {
+        persisted = decoded as Record<string, Object>;
+      }
     } catch (e) {
-      persisted = JSON.parse(buildPersistedUserContent(serialized.text, item.images)) as Record<string, Object>;
+      // Legacy rows may contain plain text rather than a JSON document.
     }
     persisted['text'] = serialized.text;
     persisted['quotesEncoded'] = serialized.quotesEncoded;
     persisted['pastedTextRanges'] = serialized.pastedTextRanges;
     persisted['slashCommandRanges'] = serialized.slashCommandRanges;
     persisted['agentReferences'] = serialized.agentReferences;
-    raw['persistedContent'] = JSON.stringify(persisted);
     raw['agentReferences'] = serialized.agentReferences;
     const chat = readObj(raw, 'chatMessage');
     chat['content'] = serialized.text;
+    this.writeQueuedAttachments(raw, chat, persisted, item.clientId, images, files);
+    raw['persistedContent'] = JSON.stringify(persisted);
     raw['chatMessage'] = chat;
     const next = parseQueuedInputItem(raw);
-    return next ?? item;
+    if (next === null) throw new Error('Edited queued message is invalid');
+    return next;
   }
 
   private async invoke(

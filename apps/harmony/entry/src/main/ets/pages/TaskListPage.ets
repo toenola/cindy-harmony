@@ -20,6 +20,7 @@ import { CompanionCreateMenu, CompanionHostOption } from '../components/companio
 import {
   UiSheetExtras, uiConfirm, uiConfirmCopy, uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiSheetOptions, uiToast,
 } from '../components/common/UiOverlay';
+import { compareTeammateDisplay, mergeTeammateDisplay } from '../core/tasks/TeammateDisplayCache';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 import { ProjectMachine, projectMachineLabel } from '../core/tasks/ProjectMachineIdentity';
 import { deviceDisplayName } from '../core/tasks/DeviceDisplayName';
@@ -245,11 +246,12 @@ struct TaskListPage {
   @State private visibleTeammateKeys: string[] = [];
   @State private visibleTeammateByKey: Map<string, TeammateRosterEntry> = new Map();
   private teammateDevicesKey: string = '';
+  private teammateCacheRevision: number = -1;
   private teammateSessionKeys: Set<string> = new Set();
   private teammateProjectionCount: number = 0;
   private teammateBuildCount: number = 0;
   private teammateBuildMs: number = 0;
-  @State teammateRoster: TeammateRosterEntry[] = [];
+  private teammateRoster: TeammateRosterEntry[] = [];
   private residentBackHandlers: Map<string, () => boolean> = new Map();
   private rosterReadInFlight: Map<string, boolean> = new Map();
   private groupCreateToken: number = 0;
@@ -393,6 +395,7 @@ struct TaskListPage {
     this.initialListTabIndex = this.listTabIndex(this.activeListTab);
     this.connectionStatus = AppServices.instance.client.getStatus();
     this.restoreTeammateView();
+    this.updateTeammateProjection(true);
     this.refreshTeammates();
     // KeyboardAvoidMode 是 UIContext 级状态；从新建页等单栏页面返回时，
     // 必须按当前主从布局重新声明，不能沿用上一页的 OFFSET。
@@ -637,6 +640,7 @@ struct TaskListPage {
     if (AppServices.instance.taskAccountTransition.active) {
       this.devices = [];
       this.entries = [];
+      this.updateTeammateProjection(true);
       return;
     }
     const devices = AppServices.instance.tasks.deviceList;
@@ -2980,7 +2984,8 @@ struct TaskListPage {
       // 宽屏使用与 TaskPage 相同的系统材质，左右仍各自跟随可见列表滚动。
       style: {
         scrollEffectOpts: {
-          enableScrollEffect: true,
+          // 多栏并排时始终保持玻璃态：滚动前透明会透出页面白底，与已滚动的相邻栏产生色差。
+          enableScrollEffect: !this.splitLayoutEnabled(),
           scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
           blurEffectiveStartOffset: LengthMetrics.vp(0),
           blurEffectiveEndOffset: LengthMetrics.vp(20),
@@ -3162,12 +3167,14 @@ struct TaskListPage {
     const services = AppServices.instance;
     const epoch = services.auth.sessionEpoch;
     const lifecycle = this.pageLifecycleGeneration;
+    const displayCache = services.teammateDisplay();
+    const displayGeneration = displayCache?.revision;
     this.rosterReadInFlight.set(device, false);
     try {
       const rows = await services.teammateRoster.list(device);
       if (!this.pageActive || lifecycle !== this.pageLifecycleGeneration
         || epoch !== services.auth.sessionEpoch || this.connectionStatus !== 'online'
-        || !this.teammateDeviceOnline(device)) return;
+        || displayGeneration !== services.teammateDisplay()?.revision || !this.teammateDeviceOnline(device)) return;
       this.mergeTeammateRoster(device, rows);
       this.openPendingTeammate(device);
     } catch (_error) {
@@ -3185,31 +3192,37 @@ struct TaskListPage {
   }
 
   private mergeTeammateRoster(device: string, rows: TeammateRosterEntry[]): void {
-    const previous = this.teammateRoster.filter((row: TeammateRosterEntry): boolean => row.deviceId === device);
-    const old = new Map<string, TeammateRosterEntry>();
-    previous.forEach((row: TeammateRosterEntry): void => { old.set(this.teammateKey(row), row); });
-    const next = rows.map((row: TeammateRosterEntry): TeammateRosterEntry => {
-      const prior = old.get(this.teammateKey(row));
-      if (prior && prior.name === row.name && prior.preview === row.preview && prior.avatarKind === row.avatarKind &&
-        prior.avatarValue === row.avatarValue && prior.avatarFallback === row.avatarFallback &&
-        prior.timestamp === row.timestamp && prior.running === row.running && prior.replyAt === row.replyAt &&
-        prior.readAt === row.readAt) return prior;
-      return row;
-    });
-    if (previous.length === next.length && next.every((row: TeammateRosterEntry): boolean => old.get(this.teammateKey(row)) === row)) return;
-    this.teammateRoster = this.teammateRoster.filter((row: TeammateRosterEntry): boolean => row.deviceId !== device).concat(next);
+    const next = AppServices.instance.teammateDisplay()?.replaceDevice(device, rows) ??
+      mergeTeammateDisplay(this.teammateRoster, device, rows);
+    if (next === this.teammateRoster) return;
+    this.teammateRoster = next;
     this.updateTeammateProjection(true);
   }
 
   private updateTeammateProjection(force: boolean = false): void {
+    const services = AppServices.instance;
+    const cache = services.teammateDisplay();
+    const cacheRevision = cache?.revision ?? -1;
+    if (cacheRevision !== this.teammateCacheRevision) {
+      this.teammateCacheRevision = cacheRevision;
+      this.teammateRoster = cache?.read() ?? [];
+      force = true;
+    }
+    const directoryLoaded = services.tasks.messageSourceDirectoryLoaded;
     const allowed = new Set<string>();
-    for (const device of this.devices) if (device.remoteControlEnabled) allowed.add(device.deviceId);
-    const key = JSON.stringify(Array.from(allowed).sort());
-    if (!force && key === this.teammateDevicesKey) return;
+    const known = new Set<string>();
+    for (const device of services.tasks.deviceList) {
+      known.add(device.deviceId);
+      if (device.remoteControlEnabled) allowed.add(device.deviceId);
+    }
+    const key = JSON.stringify([directoryLoaded, Array.from(known).sort(), Array.from(allowed).sort()]);
+    if (!force && key === this.teammateDevicesKey && (!cache || cache.read() === this.teammateRoster)) return;
     this.teammateDevicesKey = key;
     const start = Date.now();
-    const rows = this.teammateRoster.filter((row: TeammateRosterEntry): boolean => allowed.has(row.deviceId))
-      .sort((a: TeammateRosterEntry, b: TeammateRosterEntry): number => b.timestamp - a.timestamp || a.name.localeCompare(b.name));
+    cache?.prune(allowed, known, directoryLoaded);
+    if (cache) this.teammateRoster = cache.read();
+    const rows = this.teammateRoster.filter((row: TeammateRosterEntry): boolean =>
+      allowed.has(row.deviceId) || (!directoryLoaded && !known.has(row.deviceId))).sort(compareTeammateDisplay);
     const byKey = new Map<string, TeammateRosterEntry>();
     this.teammateSessionKeys = new Set<string>();
     for (const row of rows) {

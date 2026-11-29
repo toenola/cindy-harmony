@@ -1,5 +1,5 @@
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
-import { UiEmptyState, UiInlineError } from '../components/common/UiStatus';
+import { UiInlineError } from '../components/common/UiStatus';
 import { UI_FONT_ACTION_SMALL, UI_FONT_BODY, UI_MOTION_BASE, getSystemFontSizeScale } from '../components/UiKit';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
@@ -687,9 +687,15 @@ export struct TaskPageContent {
   private messageEditImages: RemoteImageRef[] = [];
   private messageEditFiles: RemoteSerializedAttachment[] = [];
   private messageEditSeq: number = 0;
-  private stashedComposerInput: string = '';
   private stashedComposerDocument: ComposerDocument = new ComposerDocument();
-  private editingQueueOriginalText: string = '';
+  private stashedQueueEditImages: ComposerImage[] = [];
+  private stashedQueueEditFiles: ComposerFile[] = [];
+  private borrowedQueueEditIds: Set<string> = new Set();
+  private queueEditLockReady: Promise<void> = Promise.resolve();
+  private queueEditWrite: Promise<void> = Promise.resolve();
+  private queueEditUnlock: Promise<void> = Promise.resolve();
+  private queueEditRevision: number = 0;
+  private queueEditWriteAttempted: boolean = false;
   @State error: string = '';
   @State loadFailed: boolean = false;
   /** 首次历史请求已经结束；空任务据此从“正在同步”切到真实空态。 */
@@ -1211,6 +1217,7 @@ export struct TaskPageContent {
       (): void => this.cancelConversationShare());
     this.imageQueue.onChanged = (images: ComposerImage[]): void => {
       this.composerImages = images;
+      if (this.editingQueueClientId.length > 0 && images.length > 0) this.showComposerAfterScroll();
     };
     this.imageQueue.onPickingChanged = (picking: boolean): void => {
       this.pickingImages = picking;
@@ -1447,11 +1454,7 @@ export struct TaskPageContent {
     if (this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
       void AppServices.instance.composerDrafts.flush(this.sessionId, this.deviceId);
     }
-    if (this.editingQueueClientId.length > 0 && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
-      void AppServices.instance.inputQueue.setEditLock(
-        this.deviceId, this.sessionId, this.editingQueueClientId, false).catch(() => {
-      });
-    }
+    this.cancelQueueEdit();
     if (this.inputQueueActivated && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
       AppServices.instance.inputQueue.deactivateSession(this.deviceId, this.sessionId);
       this.inputQueueActivated = false;
@@ -3256,7 +3259,7 @@ export struct TaskPageContent {
       return;
     }
     if (this.editingQueueClientId.length > 0) {
-      this.saveQueueEdit(text);
+      this.saveQueueEdit();
       return;
     }
     if (this.editingMessageClientId.length > 0) {
@@ -3691,78 +3694,74 @@ export struct TaskPageContent {
   }
   private beginQueueEdit(clientId: string): void {
     if (!this.ownsSharedInput(clientId)) return;
-    if (this.queueActionBlocked() || this.editingQueueClientId === clientId || this.incomingImportBusy || !this.incomingDraftRestored) return;
-    // 两种编辑共用输入框，不能并存。
-    if (this.editingMessageClientId.length > 0) return;
+    if (this.queueActionBlocked() || this.sending || this.pickingImages || this.pickingFiles
+      || this.editingQueueClientId === clientId || this.incomingImportBusy
+      || this.incomingHandoff || !this.incomingDraftRestored || this.editingMessageClientId.length > 0) return;
+    if (this.imageQueue.hasUploading() || this.fileQueue.hasUploading()) {
+      uiToast(this.getUIContext(), this.v12String('v135_edit_uploads_pending'));
+      return;
+    }
     const item = this.queueItem(clientId);
     if (item === null) return;
-    const lifecycleGeneration = this.pageLifecycleGeneration;
+    this.cancelQueueEdit();
+    const lifecycle = this.pageLifecycleGeneration;
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
-    const previous = this.editingQueueClientId;
-    const start = (): void => {
-      if (!this.isCurrentPageLifecycle(lifecycleGeneration) || this.incomingImportBusy) return;
-      const currentItem = this.queueItem(clientId);
-      if (currentItem === null) return;
-      this.stashedComposerInput = previous.length > 0 ? this.stashedComposerInput : this.input;
-      if (previous.length === 0) this.stashedComposerDocument = this.composerDocument;
-      this.editingQueueClientId = clientId;
-      this.editingQueueOriginalText = currentItem.text;
-      this.setComposerDocument(
-        composerDocumentFromPersistedContent(currentItem.persistedContent) ?? textComposerDocument(currentItem.text),
-        false,
-      );
-      this.expandComposerForEditing(true);
-      this.selectedQueueClientId = '';
-      void AppServices.instance.inputQueue.setEditLock(
-        deviceId, sessionId, clientId, true).catch(() => {
-        if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
-        this.cancelQueueEdit();
-        uiToast(this.getUIContext(), '无法锁定这条队列消息');
-      });
-    };
-    if (previous.length > 0) {
-      void AppServices.instance.inputQueue.setEditLock(
-        deviceId, sessionId, previous, false).finally(() => {
-          if (this.isCurrentPageLifecycle(lifecycleGeneration)) start();
-        });
-    } else {
-      start();
-    }
+    const revision = ++this.queueEditRevision;
+    this.stashedComposerDocument = this.composerDocument;
+    this.editingQueueClientId = clientId;
+    this.stashedQueueEditImages = this.imageQueue.swapTray([]);
+    this.stashedQueueEditFiles = this.fileQueue.swapTray([]);
+    this.imageQueue.restoreReady(item.images, true);
+    this.fileQueue.restoreReady(item.files, true);
+    this.imageQueue.images.forEach((image: ComposerImage): void => { this.borrowedQueueEditIds.add(image.localId); });
+    this.fileQueue.files.forEach((file: ComposerFile): void => { this.borrowedQueueEditIds.add(file.localId); });
+    this.setComposerDocument(
+      composerDocumentFromPersistedContent(item.persistedContent) ?? textComposerDocument(item.text), false);
+    this.expandComposerForEditing(true);
+    this.selectedQueueClientId = '';
+    const lock = this.queueEditUnlock.then((): Promise<void> => {
+      if (!this.isCurrentPageLifecycle(lifecycle) || revision !== this.queueEditRevision) return Promise.resolve();
+      return AppServices.instance.inputQueue.setEditLock(deviceId, sessionId, clientId, true);
+    });
+    this.queueEditLockReady = lock;
+    void lock.catch((): void => {
+      if (!this.isCurrentPageLifecycle(lifecycle) || revision !== this.queueEditRevision) return;
+      this.cancelQueueEdit();
+      uiToast(this.getUIContext(), '无法锁定这条队列消息');
+    });
   }
 
-  private saveQueueEdit(_text: string): void {
+  private saveQueueEdit(): void {
     const clientId = this.editingQueueClientId;
+    if (clientId.length === 0 || this.queueActionBlocked()
+      || !this.imageQueue.allSettled() || !this.fileQueue.allSettled()) return;
     const serialized = serializeComposerDocument(this.composerDocument);
-    if (clientId.length === 0 || serialized.text.length === 0 || this.queueActionBlocked()) return;
-    const lifecycleGeneration = this.pageLifecycleGeneration;
+    const images = this.imageQueue.readyImages();
+    const files = this.fileQueue.readyFiles();
+    if (serialized.text.length === 0 && images.length === 0 && files.length === 0) return;
+    const lifecycle = this.pageLifecycleGeneration;
+    const revision = this.queueEditRevision;
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
+    const current = (): boolean => this.isCurrentPageLifecycle(lifecycle) && revision === this.queueEditRevision;
     this.queueBusy = true;
     this.sending = true;
-    const save = serialized.text === this.editingQueueOriginalText
-      ? Promise.resolve()
-      : AppServices.instance.inputQueue.updateDocument(
-        deviceId, sessionId, clientId, serialized);
-    save.then(() => AppServices.instance.inputQueue.setEditLock(
-      deviceId, sessionId, clientId, false,
-    )).then(() => {
-      if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
-      this.editingQueueClientId = '';
-      this.setComposerDocument(this.stashedComposerDocument, false);
-      this.stashedComposerInput = '';
-      this.stashedComposerDocument = emptyComposerDocument();
-      this.editingQueueOriginalText = '';
-      this.composerInputRevision += 1;
-      void this.consumeIncomingShare();
-    }).catch(() => {
-      if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
-        uiToast(this.getUIContext(), '队列消息未保存，请重试');
-      }
-    }).finally(() => {
-      if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
+    const write = this.queueEditLockReady.then((): Promise<void> => {
+      if (!current()) return Promise.resolve();
+      this.queueEditWriteAttempted = true;
+      return AppServices.instance.inputQueue.updateDocument(deviceId, sessionId, clientId, serialized, images, files);
+    });
+    this.queueEditWrite = write;
+    void write.then((): void => {
+      if (current()) this.cancelQueueEdit();
+    }).catch((): void => {
+      if (current()) uiToast(this.getUIContext(), '队列消息未保存，请重试');
+    }).finally((): void => {
+      if (this.isCurrentPageLifecycle(lifecycle)) {
         this.queueBusy = false;
-        this.sending = false; void this.consumeIncomingShare();
+        this.sending = false;
+        void this.consumeIncomingShare();
       }
     });
   }
@@ -3770,16 +3769,42 @@ export struct TaskPageContent {
   private cancelQueueEdit(): void {
     const clientId = this.editingQueueClientId;
     if (clientId.length === 0) return;
+    const deviceId = this.deviceId;
+    const sessionId = this.sessionId;
+    const accountEpoch = this.paneAccountEpoch;
+    this.queueEditRevision += 1;
+    // 已提交或 ACK 不明的附件都可能属于远端，不回收；在途 picker/上传不能进入原草稿。
+    this.imageQueue.cancelPicking();
+    this.fileQueue.cancelPicking();
+    if (!this.queueEditWriteAttempted && accountEpoch === AppServices.instance.auth.sessionEpoch) {
+      for (const image of this.imageQueue.images) {
+        if (!this.borrowedQueueEditIds.has(image.localId)) this.imageQueue.remove(image.localId);
+      }
+      for (const file of this.fileQueue.files) {
+        if (!this.borrowedQueueEditIds.has(file.localId)) this.fileQueue.remove(file.localId);
+      }
+    }
+    this.imageQueue.removeSent(this.imageQueue.images.map((item: ComposerImage): string => item.localId));
+    this.fileQueue.removeSent(this.fileQueue.files.map((item: ComposerFile): string => item.localId));
+    this.imageQueue.swapTray(this.stashedQueueEditImages);
+    this.fileQueue.swapTray(this.stashedQueueEditFiles);
+    this.stashedQueueEditImages = [];
+    this.stashedQueueEditFiles = [];
+    this.borrowedQueueEditIds.clear();
+    this.queueEditWriteAttempted = false;
     this.editingQueueClientId = '';
     this.setComposerDocument(this.stashedComposerDocument, false);
-    this.stashedComposerInput = '';
     this.stashedComposerDocument = emptyComposerDocument();
-    this.editingQueueOriginalText = '';
     this.composerInputRevision += 1;
+    const lock = this.queueEditLockReady;
+    const write = this.queueEditWrite;
+    this.queueEditWrite = Promise.resolve();
+    this.queueEditUnlock = Promise.all([lock.catch((): void => {}), write.catch((): void => {})])
+      .then((): Promise<void> => {
+        if (accountEpoch !== AppServices.instance.auth.sessionEpoch) return Promise.resolve();
+        return AppServices.instance.inputQueue.setEditLock(deviceId, sessionId, clientId, false);
+      }).catch((): void => {});
     void this.consumeIncomingShare();
-    void AppServices.instance.inputQueue.setEditLock(
-      this.deviceId, this.sessionId, clientId, false).catch(() => {
-    });
   }
 
   private removeQueueItem(clientId: string): void {
@@ -6044,6 +6069,15 @@ export struct TaskPageContent {
 
   private removeIncomingAttachment(localId: string, image: boolean): void {
     if (this.incomingImportBusy || this.incomingHandoff || this.sending) return;
+    if (this.editingQueueClientId.length > 0) {
+      // 原条目的引用只借给托盘展示，移除不能删除队列仍引用的附件。
+      if (this.borrowedQueueEditIds.has(localId) || this.queueEditWriteAttempted) {
+        if (image) this.imageQueue.removeSent([localId]); else this.fileQueue.removeSent([localId]);
+      } else {
+        if (image) this.imageQueue.remove(localId); else this.fileQueue.remove(localId);
+      }
+      return;
+    }
     const uri = image ? this.imageQueue.images.find((row: ComposerImage): boolean => row.localId === localId)?.uri
       : this.fileQueue.files.find((row: ComposerFile): boolean => row.localId === localId)?.uri;
     const delivery = this.incomingDelivery;
@@ -6640,7 +6674,8 @@ export struct TaskPageContent {
         enableComponentSafeArea: true,
         style: {
           scrollEffectOpts: {
-            enableScrollEffect: true,
+            // 多栏并排时始终保持玻璃态：滚动前透明会透出页面白底，与已滚动的相邻栏产生色差。
+            enableScrollEffect: !this.isEmbedded(),
             scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
             blurEffectiveStartOffset: LengthMetrics.vp(0),
             blurEffectiveEndOffset: LengthMetrics.vp(20),
@@ -8273,6 +8308,10 @@ export struct TaskPageContent {
     Column({ space: 4 }) {
       if (this.editingMessageClientId.length > 0) {
         this.messageEditBanner()
+      } else if (this.editingQueueClientId.length > 0) {
+        UiIconButton({ glyph: $r('sys.symbol.xmark'), label: this.v12String('v135_edit_discard'),
+          actionEnabled: !this.sending, onAction: () => this.cancelQueueEdit() })
+          .alignSelf(ItemAlign.End)
       }
       if (this.composerNeedsModelReselection()
         && (this.composerSurfaceVisible || this.composerFocused || composerDocumentHasContent(this.composerDocument)
@@ -15272,6 +15311,8 @@ struct TaskPage {
 const WORKER_TAB_GAP = 2;
 const WORKER_TAB_GESTURE_STEP = 68;
 const WORKER_TAB_REST = -1;
+const ORCA_SPLIT_HEADER_HEIGHT = 56;
+const ORCA_SPLIT_RULE_WIDTH = 1;
 
 class WorkerWheelSlot {
   chipWidth: number = 0;
@@ -15993,7 +16034,7 @@ export struct OrcaTaskDetail {
 
   /**
    * 协同面板顶部：左侧导航按钮 + Worker 滚轮标签。选中 Worker 时这一行放进该 Worker 会话的标题栏，
-   * 沿用标题栏的沉浸渐变模糊，消息从下面滚过；没有 Worker 会话时直接放在面板顶部。
+   * 沿用标题栏的沉浸渐变模糊，消息从下面滚过；没有 Worker 会话时使用空面板的同款标题栏。
    * 展开按钮只在并排时显示：单栏时协同面板本来就占满详情区，按钮按下也不会有变化。
    * 单栏没有并排的主控，保留左侧返回图标回到主控（系统返回手势同样有效）。
    */
@@ -16015,7 +16056,14 @@ export struct OrcaTaskDetail {
       if (this.workers.length > 0) {
         this.workerTabs()
       } else {
-        Blank()
+        Text(this.loadState === 'loading' ? this.summary() : this.label('v138_workers_empty'))
+          .layoutWeight(1)
+          .textAlign(TextAlign.Start)
+          .fontSize(UI_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
     }
     .width('100%')
@@ -16025,18 +16073,47 @@ export struct OrcaTaskDetail {
 
   @Builder
   workerPaneEmpty() {
-    Column() {
-      if (this.loadState === 'ready') {
-        UiEmptyState({ heading: this.label('v138_workers_empty'), actionLabel: this.label('v138_return_to_lead'),
-          onAction: (): void => { this.returnToLead(); } })
-      } else if (this.loadState === 'error') {
-        UiInlineError({ message: this.summary(), actionLabel: this.label('v138_workers_retry'),
-          onAction: (): void => { void this.refreshWorkers(); } })
-      } else {
-        Text(this.summary()).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-          .textAlign(TextAlign.Center)
+    // 有会话时 TaskPageContent 的 HDS 标题栏会直接绑定该 Worker 的消息 Scroller。
+    HdsNavigation() {
+      Column() {
+        if (this.loadState === 'error' && this.workers.length === 0) {
+          UiInlineError({ message: this.summary(), actionLabel: this.label('v138_workers_retry'),
+            onAction: (): void => { void this.refreshWorkers(); } })
+        }
       }
-    }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+    }
+    .titleBar({
+      enableComponentSafeArea: true,
+      style: {
+        scrollEffectOpts: {
+          // 多栏并排时始终保持玻璃态：滚动前透明会透出页面白底，与已滚动的相邻栏产生色差。
+          enableScrollEffect: false,
+          scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
+          blurEffectiveStartOffset: LengthMetrics.vp(0),
+          blurEffectiveEndOffset: LengthMetrics.vp(20),
+        },
+        blurStrategy: BlurStrategy.ADAPTIVE,
+        thermoCtrl: true,
+        systemMaterialEffect: {
+          materialType: hdsMaterial.MaterialType.IMMERSIVE,
+          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
+        },
+      },
+      content: {
+        title: { mainTitle: '' },
+        stackBuilder: (): void => this.collabBar(),
+      },
+    })
+    .hideBackButton(true)
+    .hideToolBar(true)
+    .mode(NavigationMode.Stack)
+    .titleMode(HdsNavigationTitleMode.MINI)
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Color.Transparent)
   }
 
   build() {
@@ -16066,10 +16143,7 @@ export struct OrcaTaskDetail {
       if (this.workerVisible() || (this.supportsSideBySide() && this.selected.length > 0)) {
         Column() {
           if (this.selected.length === 0) {
-            this.collabBar()
-            if (this.workers.length === 0) {
-              this.workerPaneEmpty()
-            }
+            this.workerPaneEmpty()
           }
           ForEach(this.selected, (worker: OrcaWorker) => {
             TaskPageContent({
@@ -16097,14 +16171,29 @@ export struct OrcaTaskDetail {
         .width(this.expanded() ? this.widthVp
           : this.sideBySide() ? this.widthVp - this.leadPaneWidth() : '100%')
         .height('100%')
+        .clip(false)
         .visibility(this.workerVisible() ? Visibility.Visible : Visibility.None)
         .backgroundColor($r('app.color.bg_page'))
-        .border({ width: { left: this.sideBySide() && !this.workerExpanded ? 1 : 0 }, color: $r('app.color.border') })
       }
     }
     .width('100%')
     .height('100%')
     if (this.sideBySide() && !this.workerExpanded) {
+      // 只延伸装饰线，保持把手和拖动命中区的位置不变。
+      Column() {
+        Blank().height(ORCA_SPLIT_HEADER_HEIGHT)
+        Row()
+          .width('100%')
+          .layoutWeight(1)
+          .backgroundColor($r('app.color.border'))
+      }
+      .width(ORCA_SPLIT_RULE_WIDTH)
+      .height('100%')
+      .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], [SafeAreaEdge.BOTTOM])
+      .offset({ x: this.leadPaneWidth() - ORCA_SPLIT_RULE_WIDTH / 2, y: 0 })
+      .hitTestBehavior(HitTestMode.None)
+      .accessibilityLevel('no')
+
       Column() {
         UiSplitHandle({
           label: this.label('v138_resize'),

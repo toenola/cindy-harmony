@@ -68,6 +68,9 @@ export struct TeammateAvatar {
     if (this.online && !this.wasOnline) { this.retries = 0; this.attempted = false; }
     if (!this.online) this.clearRetry();
     this.wasOnline = this.online;
+    if (this.accountCurrent && !this.source && row.avatarKind === 'media') {
+      this.source = services.teammateDisplay()?.avatar(row.deviceId, row.avatarValue) ?? '';
+    }
     if (!this.accountCurrent || !this.visible || !this.online || this.source || this.inFlight ||
       this.retryTimer >= 0 || this.attempted || row.avatarKind !== 'media') return;
     const revision = this.revision;
@@ -95,6 +98,7 @@ export struct TeammateAvatar {
     if (request !== undefined) {
       AppServices.instance.invalidateTeammateAvatarSource(this.teammate.deviceId, this.teammate.avatarValue, request);
     }
+    AppServices.instance.teammateDisplay()?.forgetAvatar(this.teammate.deviceId, this.teammate.avatarValue);
     this.source = '';
     this.scheduleRetry();
   }

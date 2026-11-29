@@ -2835,7 +2835,8 @@ export struct NewSessionPageContent {
         enableComponentSafeArea: true,
         style: {
           scrollEffectOpts: {
-            enableScrollEffect: true,
+            // 多栏并排时始终保持玻璃态：滚动前透明会透出页面白底，与已滚动的相邻栏产生色差。
+            enableScrollEffect: !this.embedded,
             scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
             blurEffectiveStartOffset: LengthMetrics.vp(0),
             blurEffectiveEndOffset: LengthMetrics.vp(20),

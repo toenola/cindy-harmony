@@ -30,7 +30,6 @@ import { uiMaterial } from '@kit.ArkUI';
 
 /** Keep input chrome and its replacement panel on the same corner radius. */
 const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in TaskListPage.
-const COMPOSER_COLLAPSED_GRABBER_HEIGHT = COMPOSER_COLLAPSED_HEIGHT - UI_TOUCH_TARGET_MIN;
 const COMPOSER_SURFACE_RADIUS = COMPOSER_COLLAPSED_HEIGHT / 2;
 
 /** 待发送图片（上传状态机：uploading → ready / failed）。 */
@@ -173,6 +172,7 @@ export struct ConversationComposer {
   private resetEditorPull(): void {
     this.editorDragHeight = 0;
     this.resizing = false;
+    this.collapsedSurfaceDragging = false;
   }
 
   private editingBodyLimit(): number {
@@ -194,6 +194,7 @@ export struct ConversationComposer {
   @State inputMaxHeight: number = 120;
   @State resizing: boolean = false;
   private resizeStartHeight: number = 120;
+  private collapsedSurfaceDragging: boolean = false;
 
   aboutToAppear(): void {
     this.syncPicker();
@@ -844,15 +845,15 @@ export struct ConversationComposer {
       // 当设备或嵌套详情栏无法合成 ImmersiveMaterial 时，输入区仍然保持可见。
       Stack({ alignContent: Alignment.TopStart }) {
         Column({ space: this.expanded() ? 6 : 0 }) {
-        Row() {
-          Row().width(36).height(4).borderRadius(UI_RADIUS_PILL).backgroundColor($r('app.color.text_tertiary'))
-        }.width('100%').height(this.expanded() ? 14 : COMPOSER_COLLAPSED_GRABBER_HEIGHT).justifyContent(FlexAlign.Center)
-          .gesture(PanGesture({ direction: PanDirection.Vertical })
-            .onActionStart(() => this.beginEditorDrag())
-            .onActionUpdate((event: GestureEvent) => this.updateEditorDrag(event.offsetY))
-            .onActionEnd(() => this.endEditorDrag(false))
-            .onActionCancel(() => this.endEditorDrag(true)))
         if (this.expanded()) {
+          Row() {
+            Row().width(36).height(4).borderRadius(UI_RADIUS_PILL).backgroundColor($r('app.color.text_tertiary'))
+          }.width('100%').height(14).justifyContent(FlexAlign.Center)
+            .gesture(PanGesture({ direction: PanDirection.Vertical })
+              .onActionStart(() => this.beginEditorDrag())
+              .onActionUpdate((event: GestureEvent) => this.updateEditorDrag(event.offsetY))
+              .onActionEnd(() => this.endEditorDrag(false))
+              .onActionCancel(() => this.endEditorDrag(true)))
           Scroll() {
             Column({ space: 6 }) {
               if (this.images.length > 0) {
@@ -994,7 +995,7 @@ export struct ConversationComposer {
             }
           }
           .width('100%')
-          .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+          .constraintSize({ minHeight: COMPOSER_COLLAPSED_HEIGHT })
           .alignItems(VerticalAlign.Center)
         }
         }
@@ -1003,7 +1004,6 @@ export struct ConversationComposer {
         .padding({
           left: 10,
           right: 10,
-          // 收起态由 8vp 抓手和 ≥44vp 内容组成，字号增大时允许正文撑高。
           top: this.expanded() ? 8 : 0,
           bottom: this.expanded() ? 8 : 0,
         })
@@ -1022,6 +1022,25 @@ export struct ConversationComposer {
       })
       .borderRadius(COMPOSER_SURFACE_RADIUS)
       .clip(true)
+      // 手势挂在常驻背板上，收起态拖出编辑区后仍能收到同一次手势的更新和结束。
+      .gesture(PanGesture({ direction: PanDirection.Vertical })
+        .onActionStart(() => {
+          this.collapsedSurfaceDragging = !this.expanded();
+          if (this.collapsedSurfaceDragging) this.beginEditorDrag();
+        })
+        .onActionUpdate((event: GestureEvent) => {
+          if (this.collapsedSurfaceDragging) this.updateEditorDrag(event.offsetY);
+        })
+        .onActionEnd(() => {
+          if (!this.collapsedSurfaceDragging) return;
+          this.collapsedSurfaceDragging = false;
+          this.endEditorDrag(false);
+        })
+        .onActionCancel(() => {
+          if (!this.collapsedSurfaceDragging) return;
+          this.collapsedSurfaceDragging = false;
+          this.endEditorDrag(true);
+        }))
       .animation({ duration: UI_MOTION_BASE, curve: UI_CURVE_MOVE })
     }
     .width('100%')

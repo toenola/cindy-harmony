@@ -54,8 +54,16 @@ export class ComposerFileQueue {
     return out;
   }
 
+  /** 暂存/恢复托盘，不释放原托盘引用及其本地文件。 */
+  swapTray(next: ComposerFile[]): ComposerFile[] {
+    const previous = this.files;
+    this.files = next;
+    this.emit();
+    return previous;
+  }
+
   /** 创建失败时把已上传文件引用放回托盘；图片数量会通过共享容量回调计入上限。 */
-  restoreReady(refs: RemoteSerializedAttachment[]): number {
+  restoreReady(refs: RemoteSerializedAttachment[], preserveAll: boolean = false): number {
     if (refs.length === 0) return 0;
     const next = this.files.slice();
     let remaining = this.remainingSlots();
@@ -67,11 +75,11 @@ export class ComposerFileQueue {
         || (ref.sha256.length > 0 && item.ref?.sha256 === ref.sha256)
         || (ref.path.length > 0 && item.ref?.path === ref.path)
       ));
-      if (duplicate) {
+      if (!preserveAll && duplicate) {
         restored += 1;
         continue;
       }
-      if (remaining <= 0) continue;
+      if (!preserveAll && remaining <= 0) continue;
       const file = new ComposerFile();
       file.uri = ref.path;
       file.name = ref.name.length > 0 ? ref.name : `attachment-${next.length + 1}`;

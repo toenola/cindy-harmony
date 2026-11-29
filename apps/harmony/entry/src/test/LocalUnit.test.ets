@@ -1,7 +1,8 @@
 import { splitHandlePreviewProgress, splitHandleStep } from '../main/ets/components/common/SplitHandleInteraction';
 import { describe, it, expect } from '@ohos/hypium';
 import { parseOrcaWorkers } from '../main/ets/core/tasks/OrcaCollaboration';
-import { parseTeammateRoster } from '../main/ets/core/tasks/TeammateRoster';
+import { mergeTeammateDisplay, TeammateDisplaySnapshot } from '../main/ets/core/tasks/TeammateDisplayCache';
+import { parseTeammateRoster, TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
 import {
   classifyCompanionCreateFailure, companionCreatedId, normalizeTeammateName, parseCompanionCreateForm,
 } from '../main/ets/core/tasks/CompanionCreate';
@@ -722,6 +723,41 @@ function searchSession(
 
 export default function localUnitTest() {
   describe('teammateAndOrcaProjection', () => {
+    // Unit regression for cold home display: existing roster parsing never exercises disk or multi-host reconciliation.
+    // One cached image, the same bot ID on two computers, and an authoritative empty response are enough.
+    it('restores a scoped display snapshot and replaces only the host that answered', 0, () => {
+      const media = 'cindy-media://blobs/' + 'a'.repeat(64) + '.png';
+      const raster = 'data:image/png;base64,AA==';
+      const a = new TeammateRosterEntry();
+      a.deviceId = 'a';
+      a.id = 'same-id';
+      a.session.id = 'main-a';
+      a.avatarKind = 'media';
+      a.avatarValue = media;
+      a.avatarFallback = 'A';
+      a.running = true;
+      const b = new TeammateRosterEntry();
+      b.deviceId = 'b';
+      b.id = a.id;
+      b.session.id = 'main-b';
+      b.timestamp = 20;
+      const snapshot = new TeammateDisplaySnapshot();
+      snapshot.rows = mergeTeammateDisplay([a], 'b', [b, b]);
+      expect(snapshot.putAvatar('a', media, 'https://example.invalid/signed')).assertFalse();
+      expect(snapshot.putAvatar('a', media, raster)).assertTrue();
+      const raw = snapshot.encode('account-a');
+      expect(TeammateDisplaySnapshot.decode(raw, 'account-b').rows.length).assertEqual(0);
+      const restored = TeammateDisplaySnapshot.decode(raw, 'account-a');
+      expect(restored.rows.length).assertEqual(2);
+      expect(restored.rows[0].deviceId).assertEqual('b');
+      expect(restored.rows[1].running).assertFalse();
+      expect(restored.rows[1].avatarFallback).assertEqual('A');
+      expect(restored.avatars.get(JSON.stringify(['a', media]))?.source ?? '').assertEqual(raster);
+      const next = mergeTeammateDisplay(restored.rows, 'b', []);
+      expect(next.length).assertEqual(1);
+      expect(next[0] === restored.rows[1]).assertTrue();
+    });
+
     // Unit coverage for the host roster projection. A running phase must survive parsing even without generation details.
     it('reads the partner conversation, read cursor and running phase from the host roster', 0, () => {
       const rows = parseTeammateRoster(JSON.parse('{"items":[{"ref":{"collectionId":"teammates",'

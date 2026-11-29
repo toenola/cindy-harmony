@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { DlClient, DlClientOptions, DlError, DlInvokeOptions } from '../main/ets/core/device-link/DlClient';
 import { Envelope } from '../main/ets/core/device-link/DlProtocol';
+import { RemoteImageRef, RemoteSerializedAttachment } from '../main/ets/core/attachments/AttachmentModels';
 import { SerializedComposerDocument } from '../main/ets/core/messages/ComposerDocument';
 import { RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import {
@@ -108,6 +109,12 @@ class UsageWaitQueueClient extends DlClient {
       return this.enqueueFailure !== undefined ? Promise.reject(this.enqueueFailure)
         : Promise.resolve(queueResponse(queueProjection('session', 0, '')));
     }
+    if (options.channel === 'maker:input:update-content') {
+      const result: Record<string, Object> = {};
+      result['sessionId'] = 'session';
+      result['pendingQueue'] = [options.args[2]];
+      return Promise.resolve(queueResponse(result));
+    }
     if (options.channel === 'maker:input:get-projection') {
       this.projectionRequested.resolve(true);
       return this.delayedProjection?.promise ?? Promise.resolve(this.projectionResponse);
@@ -133,6 +140,41 @@ async function cancellationError(store: InputQueueStore): Promise<string> {
 }
 
 export default function v132QueueTests(): void {
+  describe('queuedMessageEdit', () => {
+    // Unit / 生产 updateDocument → update-content。旧版只写文本，现有用量/队列测试
+    // 未覆盖同文案换图：一张旧图换成一张新图，既要发给 agent，也要能回显历史。
+    it('replaces_image_without_changing_text_and_retains_other_files', 0, async () => {
+      const client = new UsageWaitQueueClient();
+      const store = new InputQueueStore();
+      store.attach(client);
+      const old = queuedRow('{"chatMessage":{"role":"user","images":[{"url":"old.png"}]},'
+        + '"files":[{"id":"old","category":"image","path":"old.png"},{"id":"doc","path":"keep.pdf"}]}');
+      const initial: Record<string, Object> = {};
+      initial['sessionId'] = 'session';
+      initial['pendingQueue'] = [old];
+      store.handleProjectionPush(initial, 'device');
+      const document = new SerializedComposerDocument();
+      document.text = 'agent-only';
+      const image = new RemoteImageRef();
+      image.url = 'new.png';
+      image.originalName = 'new.png';
+      image.mimeType = 'image/png';
+      const retained: RemoteSerializedAttachment[] = store.getProjection('session', 'device').pendingQueue[0].files;
+      await store.updateDocument('device', 'session', 'q', document, [image], retained);
+      const call = client.calls[0];
+      expect(call.channel).assertEqual('maker:input:update-content');
+      const payload = call.args[2] as Record<string, Object>;
+      const outgoing = payload['files'] as Record<string, Object>[];
+      expect(outgoing.map((file: Record<string, Object>): Object => file['path']).join(',')).assertEqual('new.png,keep.pdf');
+      const content = JSON.parse(payload['persistedContent'] as string) as Record<string, Object>;
+      const historyImages = content['images'] as Record<string, Object>[];
+      expect(historyImages[0]['url']).assertEqual('new.png');
+      const saved = store.getProjection('session', 'device').pendingQueue[0];
+      expect(saved.clientId).assertEqual('q');
+      expect(saved.text).assertEqual('agent-only');
+      expect(saved.images[0].url).assertEqual('new.png');
+    });
+  });
   describe('v132UsageLimitQueue', () => {
     it('rejects_missing_and_malformed_wait_records', 0, () => {
       expect(readUsageLimitWait(undefined)).assertEqual(undefined);

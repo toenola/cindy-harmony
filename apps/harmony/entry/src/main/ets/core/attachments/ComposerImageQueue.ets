@@ -73,8 +73,16 @@ export class ComposerImageQueue {
     return ready;
   }
 
+  /** 暂存/恢复托盘，不释放原托盘引用及其本地文件。 */
+  swapTray(next: ComposerImage[]): ComposerImage[] {
+    const previous = this.images;
+    this.images = next;
+    this.emit();
+    return previous;
+  }
+
   /** 新任务首条 enqueue 确认失败时，把已上传引用原样放回详情页托盘。 */
-  restoreReady(refs: RemoteImageRef[]): number {
+  restoreReady(refs: RemoteImageRef[], preserveAll: boolean = false): number {
     if (refs.length === 0) return 0;
     const next = this.images.slice();
     let remaining = this.remainingSlots();
@@ -94,11 +102,11 @@ export class ComposerImageQueue {
           break;
         }
       }
-      if (duplicate) {
+      if (!preserveAll && duplicate) {
         restored += 1;
         continue;
       }
-      if (remaining <= 0) continue;
+      if (!preserveAll && remaining <= 0) continue;
       const image = new ComposerImage();
       image.uri = ref.base64.length > 0
         ? `data:${ref.mimeType.length > 0 ? ref.mimeType : 'image/png'};base64,${ref.base64}`
