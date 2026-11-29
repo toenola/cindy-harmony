@@ -2893,6 +2893,11 @@ struct TaskListPage {
 
   @Builder
   taskListPane() {
+    // 固定宽度放在外层：expandSafeArea 对固定宽高组件只支持 TOP/START，
+    // 且滚动容器（HdsTabs 内的 Swiper）里的 List 自身不会延伸。与 TaskPage 一致，
+    // HdsNavigation 保持百分比尺寸，由百分比包裹层延伸到底部系统区。
+    Column() {
+    Stack() {
     HdsNavigation() {
       Column() {
       if (this.connectionStatus !== 'online') {
@@ -3005,9 +3010,16 @@ struct TaskListPage {
     // HdsNavigation 嵌套 HdsTabs 时只能绑定当前可见页的 Scroller；同时绑定
     // 三个隐藏页会让标题栏读取到错误的滚动/模糊状态。
     .bindToScrollable([this.scrollerForCategory(this.activeListTab)])
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.splitLayoutEnabled() ? Color.Transparent : $r('app.color.bg_page'))
+    }
+    .width('100%')
+    .height('100%')
+    .expandSafeArea([SafeAreaType.SYSTEM], this.listExtendsIntoBottomSystemArea() ? [SafeAreaEdge.BOTTOM] : [])
+    }
     .width(this.splitLayoutEnabled() ? this.listPaneWidth() : '100%')
     .height(this.listPaneHeight())
-    .backgroundColor(this.splitLayoutEnabled() ? Color.Transparent : $r('app.color.bg_page'))
     // 收起时只隐藏、不销毁，展开后列表滚动位置与 Tab 状态保持不变。
     .visibility((this.usageOpen && this.splitLayoutEnabled()) || this.listPaneShown() ? Visibility.Visible : Visibility.None)
   }
