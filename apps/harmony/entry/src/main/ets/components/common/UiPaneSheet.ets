@@ -1,4 +1,4 @@
-import { uiMaterial } from '@kit.ArkUI';
+import { uiMaterial, window } from '@kit.ArkUI';
 import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE, UI_MOTION_FAST,
   UI_RADIUS_PILL } from '../UiKit';
 
@@ -27,6 +27,8 @@ export struct UiPaneSheet {
   @State private paneExtent: number = 0;
   @State private atLargeDetent: boolean = false;
   @State private dragExtent: number = 0;
+  /** 导航指示条高度（vp）。弹层容器延伸到屏幕底边，面板内容在此之上留白。 */
+  @State private systemBottomInset: number = 0;
   private surfaceExtent: number = 0;
   private dragStartExtent: number = 0;
   private readonly glassSupported: boolean = uiMaterial.isImmersiveMaterialSupported();
@@ -38,6 +40,17 @@ export struct UiPaneSheet {
 
   @Builder
   private emptyContent() {}
+
+  aboutToAppear(): void {
+    window.getLastWindow(this.getUIContext().getHostContext()).then((win: window.Window): void => {
+      const area = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+      this.systemBottomInset = this.getUIContext().px2vp(area.bottomRect.height);
+    }).catch((): void => {});
+  }
+
+  private coversSystemBottom(): boolean {
+    return this.extendSystemBottom && this.keyboardInset <= 0;
+  }
 
   private maxExtent(): number {
     return this.paneExtent > 0 ? Math.max(1, Math.floor(this.paneExtent * 0.92)) : 1;
@@ -69,10 +82,9 @@ export struct UiPaneSheet {
     Row()
       .width('100%').height('100%')
       .borderRadius({ topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 })
-      .backgroundColor(this.glassSupported ? Color.Transparent : $r('app.color.bg_card'))
-      .systemMaterial(this.glassSupported ? this.glass : uiMaterial.Material.empty)
-      .expandSafeArea([SafeAreaType.SYSTEM],
-        this.extendSystemBottom && this.keyboardInset <= 0 ? [SafeAreaEdge.BOTTOM] : [])
+      // 真机验证：THICK 沉浸材质在遮罩之上几乎透明，标题与列表直接压在会话文字上。
+      // 弹层是阅读/操作面，先用不透明卡片底保证可读；玻璃层次由遮罩与圆角体现。
+      .backgroundColor($r('app.color.bg_card'))
   }
 
   @Builder
@@ -125,8 +137,10 @@ export struct UiPaneSheet {
     .constraintSize({ maxHeight: this.maxExtent() })
     .background(this.surfaceBackdrop)
     .clip(false)
-    .expandSafeArea([SafeAreaType.SYSTEM],
-      this.extendSystemBottom && this.keyboardInset <= 0 ? [SafeAreaEdge.BOTTOM] : [])
+    // 固定/auto 高度的组件无法向下 expandSafeArea；改由外层 Stack 延伸到底边，面板贴底并为指示条留白。
+    .padding({ bottom: this.coversSystemBottom() ? this.systemBottomInset : 0 })
+    .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM],
+      this.coversSystemBottom() ? [LayoutSafeAreaEdge.BOTTOM] : [])
     // Consume blank space without blocking the panel's descendants (e.g. Scroll and TextInput).
     .onTouch(() => {})
     .onAreaChange((_old: Area, area: Area) => { this.surfaceExtent = Number(area.height); })
@@ -149,6 +163,7 @@ export struct UiPaneSheet {
       }
     }
     .width('100%').height('100%')
+    .expandSafeArea([SafeAreaType.SYSTEM], this.coversSystemBottom() ? [SafeAreaEdge.BOTTOM] : [])
     .onAreaChange((_old: Area, area: Area) => {
       const extent = Number(area.height);
       if (extent > 0 && extent !== this.paneExtent) this.paneExtent = extent;

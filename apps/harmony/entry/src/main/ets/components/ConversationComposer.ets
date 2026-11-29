@@ -449,12 +449,13 @@ export struct ConversationComposer {
 
   @Builder
   composerAddButton() {
-    this.composerIconButton(
-      $r('sys.symbol.plus'),
-      this.composerEnabled && !this.sending && !this.pickingImages && !this.pickingFiles,
-      '添加附件或上下文',
-      () => this.onAdd(),
-    )
+    // 可用态必须直接绑定状态：@Builder 按值传参只取首帧值，草稿恢复晚于首帧时按钮会永久置灰。
+    UiIconButton({
+      glyph: $r('sys.symbol.plus'),
+      label: '添加附件或上下文',
+      actionEnabled: this.composerEnabled && !this.sending && !this.pickingImages && !this.pickingFiles,
+      onAction: () => this.onAdd(),
+    })
   }
 
   /** 工具栏左侧控制保持固定顺序；末尾主操作固定到右侧。 */
