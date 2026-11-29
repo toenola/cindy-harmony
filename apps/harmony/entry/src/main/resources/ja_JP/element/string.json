@@ -457,21 +457,13 @@
     {"name": "task_detail_unpin", "value": "ピン留めを解除"},
     {"name": "task_detail_move", "value": "プロジェクトに移動"},
     {"name": "task_detail_tree", "value": "タスクのブランチ"},
-    {"name": "task_detail_info", "value": "会話情報"},
     {"name": "task_detail_archive", "value": "タスクをアーカイブ"},
     {"name": "task_detail_restore", "value": "アーカイブを解除"},
     {"name": "task_detail_delete", "value": "タスクを削除"},
     {"name": "task_detail_default_model", "value": "既定のモデル"},
     {"name": "task_detail_name", "value": "タスク名"},
     {"name": "task_detail_saving", "value": "保存中…"},
-    {"name": "task_detail_working_dir", "value": "作業ディレクトリ"},
-    {"name": "task_detail_worktree", "value": "ワークツリー"},
     {"name": "task_detail_context", "value": "コンテキスト使用量"},
-    {"name": "task_detail_extra_dirs", "value": "追加ディレクトリ"},
-    {"name": "task_detail_parent", "value": "親タスク"},
-    {"name": "task_detail_branch", "value": "共同作業ブランチ"},
-    {"name": "task_detail_copy_working_dir", "value": "作業ディレクトリをコピー"},
-    {"name": "task_detail_copy", "value": "コピー"},
     {"name": "task_detail_copied", "value": "コピーしました"}
   ]
 }

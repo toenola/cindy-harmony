@@ -1009,8 +1009,6 @@ export struct TaskPageContent {
   private observedClaudeRoute: string = '';
   private accountUsageRefreshTimer: number = -1;
   /** 主操作与低频会话信息分层展示，避免展开屏菜单被元信息撑成近全屏面板。 */
-  @State sessionActionInfoMode: boolean = false;
-  private infoFolderScope: TaskPresentationScope | undefined = undefined;
   @State private sharedManagementOpen: boolean = false;
   @State sessionActionProjectMode: boolean = false;
   @State sessionActionProjects: string[] = [];
@@ -6866,17 +6864,6 @@ export struct TaskPageContent {
     .padding({ bottom: this.paneKeyboardInset })
   }
 
-  private contextUsageLabel(): string {
-    const session = this.session();
-    if (session === undefined) return '';
-    if (session.contextWindow > 0) {
-      const percent = Math.min(100, Math.round(session.contextTokens * 100 / session.contextWindow));
-      return `${session.contextTokens.toLocaleString()} / ${session.contextWindow.toLocaleString()} tokens · ${percent}%`;
-    }
-    if (session.totalTokenUsage > 0) return `${session.totalTokenUsage.toLocaleString()} tokens`;
-    return '';
-  }
-
   private currentUsageRoute(): string {
     const session = this.session();
     return session === undefined ? '' : JSON.stringify([this.deviceId, session.id,
@@ -7287,8 +7274,6 @@ export struct TaskPageContent {
         MenuItem({ content: $r('app.string.v138_task_actions'),
           symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.ellipsis_circle')),
           builder: (): void => this.sessionManageSubmenu() })
-        this.sessionMenuItem($r('app.string.task_detail_info'), $r('sys.symbol.info_circle'), false,
-          () => { this.sessionActionOpen = false; this.sessionActionInfoMode = true; })
       }
     }
     .constraintSize({ minWidth: 200, maxWidth: 280 })
@@ -7475,13 +7460,6 @@ export struct TaskPageContent {
     return modifier;
   }
 
-  private finishSessionInfoDismiss(): void {
-    const folderScope = this.infoFolderScope;
-    this.infoFolderScope = undefined;
-    if (folderScope !== undefined && this.paneActive &&
-      this.isCurrentPresentationScope(folderScope)) this.showProjectActions();
-  }
-
   private canSaveSessionRename(): boolean {
     const title = this.sessionRenameDraft.trim();
     return !this.sessionActionBusy && title.length > 0 && title !== this.sessionTitle().trim();
@@ -7519,59 +7497,6 @@ export struct TaskPageContent {
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 8, bottom: 20 })
-  }
-
-  @Builder
-  sessionInfoSheet() {
-    Scroll() {
-      Column({ space: 8 }) {
-        Text(this.sessionTitle()).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).width('100%')
-        Column() {
-          if (this.headerFolderVisible()) {
-            Row() {
-              Column() {
-                UiListRow({ label: $r('app.string.task_detail_working_dir'), value: this.session()?.workingDir ?? '',
-                  showChevron: true, onRowClick: () => {
-                    const path = this.session()?.workingDir ?? '';
-                    if (!AppServices.instance.canReadWorkdir(this.deviceId, path)) return;
-                    this.infoFolderScope = this.presentationScope();
-                    this.sessionActionInfoMode = false;
-                  } })
-              }.layoutWeight(1)
-              UiIconButton({ glyph: $r('sys.symbol.rectangle_on_rectangle'),
-                label: this.v12String('task_detail_copy_working_dir'),
-                onAction: () => this.copySessionMetadata(this.session()?.workingDir ?? '') })
-            }.width('100%').padding({ right: 8 })
-          }
-          if ((this.session()?.worktreePath ?? '').length > 0) {
-            UiListRow({ label: $r('app.string.task_detail_worktree'), value: this.session()?.worktreePath ?? '',
-              actionHint: $r('app.string.task_detail_copy'), onRowClick: () => this.copySessionMetadata(this.session()?.worktreePath ?? '') })
-          }
-          if (this.contextUsageLabel().length > 0) {
-            UiListRow({ label: $r('app.string.task_detail_context'), value: this.contextUsageLabel() })
-          }
-          ForEach(this.session()?.extraDirs ?? [], (path: string, index: number) => {
-            UiListRow({ label: index === 0 ? $r('app.string.task_detail_extra_dirs') : '', value: path,
-              actionHint: $r('app.string.task_detail_copy'), onRowClick: () => this.copySessionMetadata(path) })
-          }, (path: string, index: number) => `${index}-${path}`)
-          if ((this.session()?.parentSessionId ?? '').length > 0) {
-            UiListRow({ label: $r('app.string.task_detail_parent'), value: this.session()?.parentSessionId ?? '',
-              actionHint: $r('app.string.task_detail_copy'), onRowClick: () => this.copySessionMetadata(this.session()?.parentSessionId ?? '') })
-          }
-          if ((this.session()?.orcaRole ?? '').length > 0) {
-            UiListRow({ label: $r('app.string.task_detail_branch'), value: this.session()?.orcaRole ?? '' })
-          }
-        }
-        .width('100%').backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CARD)
-      }
-      .width('100%').padding({ left: 16, right: 16, top: 4, bottom: 16 })
-    }
-    .width('100%')
-  }
-
-  private copySessionMetadata(value: string): void {
-    this.copyPlainText(value, this.v12String('task_detail_copied'));
   }
 
   /** 移到项目：列表类底部表单（MEDIUM / LARGE 两档）。 */
@@ -7618,7 +7543,6 @@ export struct TaskPageContent {
   private activePaneSheet(): string {
     if (this.workdirBrowserOpen) return 'folder';
     if (this.sessionRenameMode) return 'rename';
-    if (this.sessionActionInfoMode) return 'info';
     if (this.sessionActionProjectMode) return 'project';
     if (this.sessionActionOpen && this.isTeammateConversation()) return 'teammate';
     if (this.subagentDetailKey.length > 0 && this.currentSubagentDetail() !== null) return 'subagent';
@@ -7640,7 +7564,6 @@ export struct TaskPageContent {
     switch (this.activePaneSheet()) {
       case 'folder': this.workdirBrowserOpen = false; break;
       case 'rename': this.sessionRenameMode = false; break;
-      case 'info': this.sessionActionInfoMode = false; break;
       case 'project': this.sessionActionProjectMode = false; break;
       case 'teammate': this.sessionActionOpen = false; break;
       case 'subagent': this.closeSubagentDetail(); break;
@@ -7656,7 +7579,6 @@ export struct TaskPageContent {
   private paneSheetTitle(): ResourceStr {
     switch (this.activePaneSheet()) {
       case 'rename': return $r('app.string.v12_interaction_rename_label');
-      case 'info': return $r('app.string.task_detail_info');
       case 'project': return $r('app.string.task_detail_move');
       case 'teammate': return $r('app.string.v138_settings');
       case 'subagent': return $r('app.string.v12_subagent_detail');
@@ -7680,12 +7602,6 @@ export struct TaskPageContent {
       UiPaneSheet({ detent: UiPaneSheetDetent.Large, ownHeader: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.workdirBrowserOpen = false; },
         content: (): void => { this.workdirBrowserSheet(); } })
-      .onAppear(() => this.clearFocusForPaneSheet())
-    } else if (this.activePaneSheet() === 'info') {
-      UiPaneSheet({ heading: this.paneSheetTitle(), detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
-        keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.sessionActionInfoMode = false; },
-        onDismissed: () => this.finishSessionInfoDismiss(),
-        content: (): void => { this.sessionInfoSheet(); } })
       .onAppear(() => this.clearFocusForPaneSheet())
     } else if (this.activePaneSheet().length > 0) {
       UiPaneSheet({ heading: this.paneSheetTitle(),
@@ -14021,7 +13937,6 @@ export struct TaskPageContent {
     if (AppServices.instance.isSharedTaskPeer(this.deviceId)) { this.sharedManagementOpen = true; return; }
     if (this.isCreationBlockingRemoteOps()) return;
     this.sessionRenameDraft = this.sessionTitle();
-    this.sessionActionInfoMode = false;
     this.sessionActionProjectMode = false;
     this.sessionRenameMode = false;
     uiOverlayTrace('session-menu', 'open');
@@ -14127,7 +14042,6 @@ export struct TaskPageContent {
     if (this.accountUsageRefreshTimer >= 0) clearTimeout(this.accountUsageRefreshTimer);
     this.accountUsageRefreshTimer = -1;
     this.sessionActionOpen = false;
-    this.sessionActionInfoMode = false;
     this.sessionActionProjectMode = false;
     this.sessionRenameMode = false;
   }
