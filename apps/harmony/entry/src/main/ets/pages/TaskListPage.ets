@@ -163,7 +163,7 @@ const FLOATING_BAR_HIDE_DISTANCE = 10;
 const FLOATING_BAR_SHOW_DISTANCE = 8;
 const FLOATING_BAR_FLING_VELOCITY = 240;
 const FLOATING_BAR_SCROLL_NOISE = 0.25;
-/** 两侧 HdsNavigation 的 MINI 标题栏共用 56vp 内容高；分割线从其下方开始。 */
+/** 贯穿上下系统栏的分割线，不占栏宽。 */
 const TASK_SPLIT_RULE_WIDTH = 1;
 /** 微信式分割提示：视觉紧凑，透明命中区仍保持可拖拽。 */
 /** 左侧标题栏不向列表内容额外延伸，避免首条会话落入标题栏的磨砂蒙层。 */
@@ -1045,7 +1045,15 @@ struct TaskListPage {
   }
 
   private floatingBarContentInset(): number {
-    return FLOATING_BAR_CONTENT_INSET;
+    // 列表可绘制到导航条下，滚到底时末项仍需退出系统区和浮栏。
+    return FLOATING_BAR_CONTENT_INSET
+      + (this.listExtendsIntoBottomSystemArea() ? this.windowMetrics.bottomInset : 0);
+  }
+
+  private listExtendsIntoBottomSystemArea(): boolean {
+    return this.splitLayoutEnabled()
+      && (!this.horizontalFoldRegionUsable() || this.foldUsesLowerRegion())
+      && !(this.isListSearchInputActive() && this.splitKeyboardInset() > 0);
   }
 
   private detailComposerBottomInset(): number {
@@ -2958,29 +2966,20 @@ struct TaskListPage {
     }
     .titleBar({
       enableComponentSafeArea: true,
-      style: this.splitLayoutEnabled() ? {
-        // The two panes scroll independently. A per-pane material can tint the
-        // entire safe-area strip on only one side of the divider.
-        scrollEffectOpts: { enableScrollEffect: false },
-        originalStyle: {
-          backgroundStyle: {
-            backgroundColor: $r('app.color.bg_page'),
-            maskExtraHeight: LIST_HEADER_MASK_EXTRA_HEIGHT,
-          },
-        },
-      } : {
+      // 宽屏使用与 TaskPage 相同的系统材质，左右仍各自跟随可见列表滚动。
+      style: {
         scrollEffectOpts: {
           enableScrollEffect: true,
           scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
           blurEffectiveStartOffset: LengthMetrics.vp(0),
           blurEffectiveEndOffset: LengthMetrics.vp(20),
         },
-        originalStyle: {
+        originalStyle: this.splitLayoutEnabled() ? undefined : {
           backgroundStyle: {
             maskExtraHeight: LIST_HEADER_MASK_EXTRA_HEIGHT,
           },
         },
-        scrollEffectStyle: {
+        scrollEffectStyle: this.splitLayoutEnabled() ? undefined : {
           backgroundStyle: {
             maskExtraHeight: LIST_HEADER_MASK_EXTRA_HEIGHT,
           },
@@ -3841,6 +3840,7 @@ struct TaskListPage {
     }
     .width('100%')
     .layoutWeight(1)
+    .expandSafeArea([SafeAreaType.SYSTEM], this.listExtendsIntoBottomSystemArea() ? [SafeAreaEdge.BOTTOM] : [])
     .contentEndOffset(this.floatingBarContentInset())
     .padding({ top: 8 })
     .clip(false)
@@ -3962,6 +3962,7 @@ struct TaskListPage {
     }
     .width('100%')
     .layoutWeight(1)
+    .expandSafeArea([SafeAreaType.SYSTEM], this.listExtendsIntoBottomSystemArea() ? [SafeAreaEdge.BOTTOM] : [])
     .contentEndOffset(this.floatingBarContentInset())
     .padding({ top: 8 })
     .clip(false)
