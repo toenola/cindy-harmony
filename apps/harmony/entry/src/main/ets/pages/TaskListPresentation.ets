@@ -111,6 +111,10 @@ export class TaskListEntry {
   session: RemoteSession = new RemoteSession();
 }
 
+export function taskEntriesForDeviceScope(entries: TaskListEntry[], deviceId: string): TaskListEntry[] {
+  return deviceId ? entries.filter((entry: TaskListEntry): boolean => entry.deviceId === deviceId) : entries;
+}
+
 export class TaskProjectGroup {
   key: string = '';
   deviceId: string = '';

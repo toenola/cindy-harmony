@@ -6573,20 +6573,6 @@ export struct TaskPageContent {
           .padding({ left: 16, right: 16, top: 4 })
       }
 
-      PromptRecommendationPanel({
-        state: this.promptRecommendationInput(), draft: this.input,
-        composerActive: this.composerFocused || this.composerSurfaceVisible
-          || this.composerModelPopupOpen || this.composerPermissionPopupOpen || this.composerAgentPopupOpen,
-        show: this.paneActive && !this.shareSelectionActive && !this.deviceDisabled
-          && !this.sending && !this.queueBusy && !this.sessionStreaming
-          && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions)
-          && this.composerPaletteMode.length === 0,
-        onAccept: (prompt: string): void => {
-          this.applyComposerTextChange(this.input ? `${this.input}\n${prompt}` : prompt);
-          this.expandComposerForEditing(true);
-        },
-      })
-
       if (this.shareSelectionActive) {
         this.shareSelectionBar()
       } else if (this.deviceDisabled) {
@@ -6619,6 +6605,19 @@ export struct TaskPageContent {
             if (this.composerPaletteMode.length > 0) {
               this.composerPalettePanel()
             }
+            PromptRecommendationPanel({
+              state: this.promptRecommendationInput(), draft: this.input,
+              composerActive: this.composerFocused || this.composerSurfaceVisible
+                || this.composerModelPopupOpen || this.composerPermissionPopupOpen || this.composerAgentPopupOpen,
+              show: this.paneActive && !this.shareSelectionActive && !this.deviceDisabled
+                && !this.sending && !this.queueBusy && !this.sessionStreaming
+                && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions)
+                && this.composerPaletteMode.length === 0,
+              onAccept: (prompt: string): void => {
+                this.applyComposerTextChange(this.input ? `${this.input}\n${prompt}` : prompt);
+                this.expandComposerForEditing(true);
+              },
+            })
             Column() {
               this.composerBar()
             }

@@ -120,7 +120,7 @@ import {
   compareTaskListLabels,
   compareTaskSessionsForList,
   deriveOptimisticSessionTitle,
-  projectTaskListEntries,
+  projectTaskListEntries, taskEntriesForDeviceScope,
   TaskListEntry,
   resolveTaskRightStatus,
   taskActivityAt,
@@ -5526,6 +5526,28 @@ export default function localUnitTest() {
       expect(projects.groups.length).assertEqual(1);
       expect(projects.groups[0].entries.length).assertEqual(1);
       expect(projects.groups[0].entries[0] === regular).assertTrue();
+    });
+
+    // Unit: reuse the same snapshot when switching the header scope; old grouping tests never switch devices.
+    it('reprojects project and automation folders when switching host scope', 0, () => {
+      const projectA = new TaskListEntry();
+      projectA.deviceId = 'a';
+      projectA.session.workingDir = '/project';
+      const projectB = new TaskListEntry();
+      projectB.deviceId = 'b';
+      projectB.session.workingDir = '/project';
+      const automationB = new TaskListEntry();
+      automationB.deviceId = 'b';
+      automationB.session.workingDir = '/project';
+      automationB.session.source = 'scheduler';
+      const snapshot = [projectA, projectB, automationB];
+      const a = taskEntriesForDeviceScope(snapshot, 'a');
+      const b = taskEntriesForDeviceScope(snapshot, 'b');
+      expect(projectTaskListEntries(a, 'projects').groups[0].deviceId).assertEqual('a');
+      expect(projectTaskListEntries(a, 'automations').groups.length).assertEqual(0);
+      expect(projectTaskListEntries(b, 'projects').groups[0].deviceId).assertEqual('b');
+      expect(projectTaskListEntries(b, 'automations').groups[0].deviceId).assertEqual('b');
+      expect(projectTaskListEntries(taskEntriesForDeviceScope(snapshot, ''), 'projects').groups.length).assertEqual(2);
     });
 
     it('sortsTaskListByRecencyAlphabetAndSourceDefault', 0, () => {

@@ -116,7 +116,7 @@ import { taskViewportSideInset } from './TaskWindowSideInsets';
 import {
   compareTaskListLabels,
   compareTaskSessionsForList,
-  projectTaskListEntries,
+  projectTaskListEntries, taskEntriesForDeviceScope,
   resolveTaskRightStatus,
   taskActivityAt,
   taskDisplayTitle,
@@ -188,6 +188,16 @@ interface TaskSearchFilterBinding {
 
 interface TaskMenuCheckBinding {
   selected: boolean;
+}
+
+interface ScopedTaskFoldersBinding {
+  category: TaskListCategory;
+  projection: TaskProjectProjection;
+}
+
+interface ScopedTaskRowsBinding {
+  category: TaskListCategory;
+  entries: TaskListEntry[];
 }
 
 @Entry
@@ -1245,6 +1255,7 @@ struct TaskListPage {
   }
 
   private usageCardScopeChanged(): void {
+    this.updateTeammateProjection();
     if (!this.activeUsageCardId || !this.usageOpen) return;
     const device = this.selectedDeviceId;
     if (device && !AppServices.instance.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
@@ -1882,12 +1893,7 @@ struct TaskListPage {
   }
 
   private deviceScopedEntries(): TaskListEntry[] {
-    if (this.selectedDeviceId.length === 0) return this.entries;
-    const out: TaskListEntry[] = [];
-    for (let i = 0; i < this.entries.length; i++) {
-      if (this.entries[i].deviceId === this.selectedDeviceId) out.push(this.entries[i]);
-    }
-    return out;
+    return taskEntriesForDeviceScope(this.entries, this.selectedDeviceId);
   }
 
   private scopedEntries(): TaskListEntry[] {
@@ -2519,14 +2525,7 @@ struct TaskListPage {
 
   private sessionEntryRenderKey(prefix: string, entry: TaskListEntry): string {
     const state = taskListEntryPresentationState(entry.session, this.taskRightStatusKind(entry));
-    return JSON.stringify([prefix, entry.key, state, this.agentDeviceLabel(entry)]);
-  }
-
-  private agentDeviceLabel(entry: TaskListEntry): string {
-    const deviceId = entry.session.agentDeviceId;
-    if (deviceId.length === 0) return '';
-    const device = this.devices.find((item: PresenceSnapshot): boolean => item.deviceId === deviceId);
-    return this.displayDeviceName(deviceId, device?.deviceName ?? '');
+    return JSON.stringify([prefix, entry.key, state]);
   }
 
   private projectGroupRenderKey(group: TaskProjectGroup): string {
@@ -3135,14 +3134,15 @@ struct TaskListPage {
       known.add(device.deviceId);
       if (device.remoteControlEnabled) allowed.add(device.deviceId);
     }
-    const key = JSON.stringify([directoryLoaded, Array.from(known).sort(), Array.from(allowed).sort()]);
+    const key = JSON.stringify([this.selectedDeviceId, directoryLoaded, Array.from(known).sort(), Array.from(allowed).sort()]);
     if (!force && key === this.teammateDevicesKey && (!cache || cache.read() === this.teammateRoster)) return;
     this.teammateDevicesKey = key;
     const start = Date.now();
     cache?.prune(allowed, known, directoryLoaded);
     if (cache) this.teammateRoster = cache.read();
     const rows = this.teammateRoster.filter((row: TeammateRosterEntry): boolean =>
-      allowed.has(row.deviceId) || (!directoryLoaded && !known.has(row.deviceId))).sort(compareTeammateDisplay);
+      (!this.selectedDeviceId || row.deviceId === this.selectedDeviceId) &&
+      (allowed.has(row.deviceId) || (!directoryLoaded && !known.has(row.deviceId)))).sort(compareTeammateDisplay);
     const byKey = new Map<string, TeammateRosterEntry>();
     this.teammateSessionKeys = new Set<string>();
     for (const row of rows) {
@@ -3795,9 +3795,9 @@ struct TaskListPage {
       }
 
       if (category === 'dialogues') {
-        this.taskCategoryRows(category, this.dialogueEntries())
+        this.taskCategoryRows({ category: category, entries: this.dialogueEntries() })
       } else {
-        this.taskFolderRows(category, this.taskFolderProjection(category))
+        this.taskFolderRows({ category: category, projection: this.taskFolderProjection(category) })
       }
 
     }
@@ -3814,14 +3814,14 @@ struct TaskListPage {
   }
 
   @Builder
-  taskFolderRows(category: TaskListCategory, projection: TaskProjectProjection) {
-    ForEach(projection.groups, (group: TaskProjectGroup) => {
+  taskFolderRows($$: ScopedTaskFoldersBinding) {
+    ForEach($$.projection.groups, (group: TaskProjectGroup) => {
       ListItemGroup() {
         ListItem() {
-          this.projectGroupHeader(group, category)
+          this.projectGroupHeader(group, $$.category)
         }
-        if (!this.projectCollapsed(this.taskFolderStateKey(group, category))) {
-          ForEach(this.visibleProjectEntries(group, this.taskFolderStateKey(group, category)), (entry: TaskListEntry) => {
+        if (!this.projectCollapsed(this.taskFolderStateKey(group, $$.category))) {
+          ForEach(this.visibleProjectEntries(group, this.taskFolderStateKey(group, $$.category)), (entry: TaskListEntry) => {
             ListItem() {
               this.sessionEntry(entry, true)
             }
@@ -3841,12 +3841,12 @@ struct TaskListPage {
           }, (entry: TaskListEntry) => this.sessionEntryRenderKey('project', entry))
           if (group.entries.length > PROJECT_INLINE_LIMIT) {
             ListItem() {
-              Column() { this.projectExpansionButton(group, this.taskFolderStateKey(group, category)) }
+              Column() { this.projectExpansionButton(group, this.taskFolderStateKey(group, $$.category)) }
                 .width('100%').padding({ left: 6, right: 6 })
             }
           }
         }
-        if (this.projectCollapsed(this.taskFolderStateKey(group, category)) ||
+        if (this.projectCollapsed(this.taskFolderStateKey(group, $$.category)) ||
           group.entries.length <= PROJECT_INLINE_LIMIT) {
           ListItem() {
             this.projectGroupDivider()
@@ -3854,15 +3854,15 @@ struct TaskListPage {
         }
       }
     }, (group: TaskProjectGroup) => this.projectGroupRenderKey(group))
-    if (projection.ungrouped.length > 0 || projection.groups.length === 0) {
-      this.taskCategoryRows(category, projection.ungrouped)
+    if ($$.projection.ungrouped.length > 0 || $$.projection.groups.length === 0) {
+      this.taskCategoryRows({ category: $$.category, entries: $$.projection.ungrouped })
     }
   }
 
   @Builder
-  taskCategoryRows(category: TaskListCategory, entries: TaskListEntry[]) {
-    if (entries.length > 0) {
-      ForEach(entries, (entry: TaskListEntry) => {
+  taskCategoryRows($$: ScopedTaskRowsBinding) {
+    if ($$.entries.length > 0) {
+      ForEach($$.entries, (entry: TaskListEntry) => {
         ListItem() {
           this.sessionEntry(entry, false)
         }
@@ -3879,10 +3879,10 @@ struct TaskListPage {
           },
           edgeEffect: SwipeEdgeEffect.Spring,
         })
-      }, (entry: TaskListEntry) => this.sessionEntryRenderKey(category, entry))
+      }, (entry: TaskListEntry) => this.sessionEntryRenderKey($$.category, entry))
     } else {
       ListItem() {
-        this.activeTabEmptyState(category)
+        this.activeTabEmptyState($$.category)
       }
     }
   }
@@ -4087,14 +4087,6 @@ struct TaskListPage {
         }
         .width('100%')
 
-        if (entry.session.agentDeviceId.length > 0) {
-          Text(harmonyV12String(this.getUIContext().getHostContext(), 'v132_agent_location', this.agentDeviceLabel(entry)))
-            .fontSize(UI_FONT_SECONDARY)
-            .fontColor($r('app.color.text_secondary'))
-            .maxLines(1)
-
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
         if (taskPreviewText(entry.session.preview).length > 0) {
           Text(taskPreviewText(entry.session.preview))
             .fontSize(UI_FONT_SECONDARY)

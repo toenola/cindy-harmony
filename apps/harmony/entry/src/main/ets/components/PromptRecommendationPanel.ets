@@ -5,7 +5,7 @@ import {
   PromptRecommendationInput, PromptRecommendationController, PromptRecommendationVisibility,
   recommendationScope, requestPromptRecommendation,
 } from '../core/messages/PromptRecommendation';
-import { UI_RADIUS_PILL, UI_CLICK_EFFECT, uiAnimateFastState, uiFontSize, uiLineHeight } from './UiKit';
+import { CHAT_COMPOSER_MAX_WIDTH, UI_RADIUS_PILL, UI_CLICK_EFFECT, uiAnimateFastState, uiFontSize, uiLineHeight } from './UiKit';
 import { HarmonySettingsGroup } from './SettingsRows';
 import { harmonyV12String } from '../core/HarmonyStrings';
 
@@ -81,16 +81,18 @@ export struct PromptRecommendationPanel {
       if (this.visible) {
         Button() {
           Row({ space: 8 }) {
-            SymbolGlyph($r('sys.symbol.wand_and_stars')).fontSize(18)
-              .fontColor([$r('app.color.text_secondary')])
+            Text('✧').fontSize(uiFontSize(16)).accessibilityLevel('no')
+              .fontColor($r('app.color.text_secondary'))
             Text(this.prompt).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(20))
-              .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(1)
+              .fontColor($r('app.color.text_primary')).flexShrink(1).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          }
         }
-        .type(ButtonType.Normal).width('100%').constraintSize({ minHeight: 44 })
-        .padding(0).backgroundColor($r('app.color.bg_card')).borderRadius(UI_RADIUS_PILL)
-        .border({ width: 1, color: $r('app.color.border') }).clickEffect(UI_CLICK_EFFECT)
+        .type(ButtonType.Capsule).buttonStyle(ButtonStyleMode.TEXTUAL)
+        .constraintSize({ minHeight: 44, maxWidth: '100%' })
+        .padding({ left: 14, right: 14, top: 4, bottom: 4 })
+        .backgroundColor($r('sys.color.comp_background_tertiary'))
+        .borderRadius(UI_RADIUS_PILL).clip(true).clickEffect(UI_CLICK_EFFECT)
         .accessibilityText(this.prompt).accessibilityDescription($r('app.string.prompt_recommendation_dismiss'))
         .translate({ x: this.dragX }).onClick(() => this.accept())
         .gesture(PanGesture({ direction: PanDirection.Horizontal, distance: 8 })
@@ -104,8 +106,9 @@ export struct PromptRecommendationPanel {
           .onActionCancel(() => { this.dragX = 0; }))
       }
     }
-    .width('100%').constraintSize({ maxWidth: 760 }).alignSelf(ItemAlign.Center)
-    .padding(this.visible ? { left: 16, right: 16, bottom: 8 } : 0)
+    .width('100%').constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH }).alignSelf(ItemAlign.Center)
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 12, right: 12, bottom: this.visible ? 8 : 0 })
     .onAreaChange((_old: Area, area: Area): void => { this.cardWidth = Number(area.width); })
   }
 }
