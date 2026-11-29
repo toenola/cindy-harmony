@@ -728,9 +728,7 @@ export struct TaskPageContent {
   @Prop @Watch('onPaneMessageChanged') paneMessageRevision: number = 0;
   @Prop @Watch('onPaneActiveChanged') paneActive: boolean = true;
   /** 双栏父页面：任务列表是否已收起，决定标题栏最左侧按钮的图标与读屏文字。 */
-  @Prop paneListCollapsed: boolean = false;
   /** 双栏父页面提供；存在时标题栏最左侧显示收起 / 展开任务列表按钮（D-015）。 */
-  onTogglePaneList: (() => void) | undefined = undefined;
   @State private narrowTaskHeader: boolean = false;
   @State paneActivationRevision: number = 0;
   /** 分栏父页面传入，供展开后的 Composer 对齐可用底边。 */
@@ -7890,8 +7888,6 @@ export struct TaskPageContent {
       } else if (!this.isEmbedded()) {
         this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true,
           () => { if (!this.dismissActiveComposerPicker()) this.leaveDetailPage(); }, true)
-      } else if (this.onTogglePaneList !== undefined) {
-        this.paneListToggleButton()
       }
       Row({ space: 8 }) {
         if (this.teammate !== undefined) {
@@ -7933,17 +7929,6 @@ export struct TaskPageContent {
       const width = Number(area.width);
       const narrow = width < 360;
       if (narrow !== this.narrowTaskHeader) this.narrowTaskHeader = narrow;
-    })
-  }
-
-  @Builder
-  paneListToggleButton() {
-    UiIconButton({
-      glyph: this.paneListCollapsed ? $r('sys.symbol.arrow_down_right_and_arrow_up_left')
-        : $r('sys.symbol.arrow_up_left_and_arrow_down_right'),
-      label: this.v12String(this.paneListCollapsed ? 'v134_pane_list_expand' : 'v134_pane_list_collapse'),
-      floating: true,
-      onAction: () => this.onTogglePaneList?.()
     })
   }
 
@@ -15767,11 +15752,9 @@ export struct OrcaTaskDetail {
   @Prop paneMessageClientId: string = '';
   @Prop paneMessageRevision: number = 0;
   @Prop @Watch('activationChanged') paneActive: boolean = true;
-  @Prop paneListCollapsed: boolean = false;
   @Prop paneComposerBottomInset: number = 16;
   @Prop paneKeyboardInset: number = 0;
   @Prop @Watch('syncVisibleWorkerSelection') allowSideBySide: boolean = false;
-  onTogglePaneList: (() => void) | undefined = undefined;
   onBack: (() => void) | undefined = undefined;
   registerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @Prop @Watch('restoreSplitPresentation') initialPresentation?: TaskSplitDetailPresentation;
@@ -16376,9 +16359,9 @@ export struct OrcaTaskDetail {
   }
 
   /**
-   * 协同面板顶部：左侧导航按钮 + Worker 静态标签。选中 Worker 时这一行放进该 Worker 会话的标题栏，
+   * 协同面板顶部：单栏返回按钮与 Worker 静态标签。选中 Worker 时这一行放进该 Worker 会话的标题栏，
    * 沿用标题栏的沉浸渐变模糊，消息从下面滚过；没有 Worker 会话时使用空面板的同款标题栏。
-   * 展开按钮只在并排时显示：单栏时协同面板本来就占满详情区，按钮按下也不会有变化。
+   * 并排时通过分隔条调整或展开，系统返回恢复分栏。
    * 单栏没有并排的主控，保留左侧返回图标回到主控（系统返回手势同样有效）。
    */
   @Builder
@@ -16387,16 +16370,8 @@ export struct OrcaTaskDetail {
       if (!this.sideBySide()) {
         UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.label('v138_return_to_lead'),
           floating: true, onAction: () => this.returnToLead() })
-      } else {
-        UiIconButton({
-          glyph: this.workerExpanded ? $r('sys.symbol.arrow_down_right_and_arrow_up_left')
-            : $r('sys.symbol.arrow_up_left_and_arrow_down_right'),
-          label: this.label(this.workerExpanded ? 'v138_collapse' : 'v138_expand'),
-          floating: true,
-          onAction: () => this.toggleExpanded()
-        })
       }
-      // 标签填充按钮之后的剩余宽度，由标签自身的 onAreaChange 实测。
+      // 标签填充可用宽度，由标签自身的 onAreaChange 实测。
       if (this.workers.length > 0) {
         this.workerTabs()
       } else {
@@ -16467,7 +16442,6 @@ export struct OrcaTaskDetail {
         paneDeviceId: this.paneDeviceId, paneSessionId: this.paneSessionId,
         paneMessageClientId: this.paneMessageClientId, paneMessageRevision: this.paneMessageRevision,
         paneActive: this.paneActive && this.leadVisible(),
-        paneListCollapsed: this.paneListCollapsed, onTogglePaneList: this.onTogglePaneList,
         standaloneDetail: this.onBack !== undefined && !this.sideBySide(),
         onDetailBack: this.onBack,
         registerComposerBack: (handler): void => { this.leadComposerBack = handler; },

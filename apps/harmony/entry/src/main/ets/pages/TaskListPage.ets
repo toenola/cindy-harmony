@@ -3388,8 +3388,6 @@ struct TaskListPage {
           paneMessageRevision: this.paneSelected(pane) ? this.selectedMessageRevision : 0,
           paneActive: this.paneSelected(pane) && !this.usageOpen && !this.listPaneFullscreen
             && (this.splitLayoutEnabled() || this.compactDetailOpen),
-          paneListCollapsed: !this.listPaneShown(),
-          onTogglePaneList: (): void => this.toggleListPane(),
           paneComposerBottomInset: this.detailComposerBottomInset(),
           paneKeyboardInset: this.detailKeyboardInset(),
         })
