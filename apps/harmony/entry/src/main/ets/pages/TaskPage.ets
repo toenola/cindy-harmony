@@ -1,3 +1,6 @@
+import { i18n } from '@kit.LocalizationKit';
+import { UI_FONT_CHAT_BODY, UI_CHAT_BODY_LINE_FP, UI_CHAT_BODY_LINE_HEIGHT, UI_CHAT_PARAGRAPH_GAP } from '../components/UiKit';
+import { ComposerDockBackdrop } from '../components/ComposerDockBackdrop';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { ComposerAttachmentDraft } from '../core/attachments/ComposerAttachmentDraftStore';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
@@ -382,20 +385,11 @@ const TODO_STATUS_ICON_SIZE = 16;
 const TODO_STATUS_STROKE_WIDTH = 1.5;
 const TODO_STATUS_CHECKMARK_SIZE = 10;
 const TODO_STATUS_ACTIVE_DOT_SIZE = 6;
-const MESSAGE_LIST_HORIZONTAL_PADDING = 16;
+const MESSAGE_LIST_HORIZONTAL_PADDING = 22;
 /**
  * 会话内容区的宽度上限。聊天流按设计规范铺满所在区域，只在超宽窗口留白；
  * 展开屏收起任务列表后（约 1105vp）原 760 / 736 两侧各空约 172vp，用户要求缩减一半。
  */
-// Enable only for a simulator geometry capture.
-const STATUS_GLASS_TRACE = false;
-let statusGlassPaneSerial = 0;
-class StatusGlassRect {
-  x: number = 0;
-  y: number = 0;
-  w: number = 0;
-  h: number = 0;
-}
 const CHAT_STREAM_MAX_WIDTH = 940;
 const CHAT_INSET_MAX_WIDTH = 916;
 const USER_MESSAGE_BUBBLE_MAX_RATIO = 0.86;
@@ -904,10 +898,7 @@ export struct TaskPageContent {
   /** 标题栏只展示可信的 branch HEAD；非 Git / detached HEAD 均保持为空。 */
   private unsubs: Array<() => void> = [];
   private listScroller: Scroller = new Scroller();
-  @State private turnStatusBackdropNeeded: boolean = false;
-  @State private jumpBackdropNeeded: boolean = false;
-  private floatingGeometryTimer: number = -1;
-  private readonly statusGlassPane = 'status-glass-' + (++statusGlassPaneSerial);
+  @State private composerDockHeight: number = 0;
   private initialScrolled: boolean = false;
   /** 初始列表仍在布局/补齐历史时，禁止 onReachStart 抢走底部锚点。 */
   private initialScrollSettling: boolean = true;
@@ -1010,6 +1001,8 @@ export struct TaskPageContent {
   @State accountUsageLoading: boolean = false;
   private accountUsageGeneration: number = 0;
   private accountUsageRoute: string = '';
+  private observedClaudeRouteKey: string = '';
+  private observedClaudeRoute: string = '';
   private accountUsageRefreshTimer: number = -1;
   /** 主操作与低频会话信息分层展示，避免展开屏菜单被元信息撑成近全屏面板。 */
   @State sessionActionInfoMode: boolean = false;
@@ -1025,6 +1018,7 @@ export struct TaskPageContent {
   @State protectedAskBusyId: string = '';
   @State sessionRenameMode: boolean = false;
   @State sessionRenameDraft: string = '';
+  @State private sessionTitleGenerating: boolean = false;
   @State private projectedSessionTitle: string = '';
   @State sessionActionBusy: boolean = false;
   @State sessionTreeOpen: boolean = false;
@@ -1188,6 +1182,7 @@ export struct TaskPageContent {
     this.queueBusy = false;
     this.contextRpcBusy = false;
     this.sessionActionBusy = false;
+    this.sessionTitleGenerating = false;
     this.goalActionBusy = false;
     this.messageActionBusyId = '';
     this.fileShareBusy = false;
@@ -2097,13 +2092,6 @@ export struct TaskPageContent {
     for (const device of AppServices.instance.tasks.deviceList) names.set(device.deviceId, device.deviceName);
     const location = agentLocationLabel(this.session(), this.pendingAgentSwitchIntent, names);
     return location.length > 0 ? this.v12String('v132_agent_location', location) : '';
-  }
-
-  /** 只取运行位置名（不带“Agent 在…运行”的外壳），给菜单信息头的紧凑行用。 */
-  private agentLocationName(): string {
-    const names = new Map<string, string>();
-    for (const device of AppServices.instance.tasks.deviceList) names.set(device.deviceId, device.deviceName);
-    return agentLocationLabel(this.session(), this.pendingAgentSwitchIntent, names);
   }
 
   private async loadPendingAgentSwitchIntent(): Promise<void> {
@@ -4442,87 +4430,6 @@ export struct TaskPageContent {
     );
   }
 
-  private updateTurnStatusBackdrop(): void {
-    if (!this.paneActive || this.floatingGeometryTimer >= 0) return;
-    const lifecycle = this.pageLifecycleGeneration;
-    this.floatingGeometryTimer = setTimeout((): void => {
-      this.floatingGeometryTimer = -1;
-      if (!this.isCurrentPageLifecycle(lifecycle)) return;
-      const status = this.messageOverlapsFloatingArea('-status');
-      const jump = this.messageOverlapsFloatingArea('-jump');
-      if (status === this.turnStatusBackdropNeeded && jump === this.jumpBackdropNeeded) return;
-      uiAnimateFastState(this.getUIContext(), () => {
-        if (status !== this.turnStatusBackdropNeeded) this.turnStatusBackdropNeeded = status;
-        if (jump !== this.jumpBackdropNeeded) this.jumpBackdropNeeded = jump;
-      });
-    }, 16);
-  }
-
-  private statusGlassRect(node: string): StatusGlassRect | undefined {
-    if (!node) return undefined;
-    try {
-      const info = this.getUIContext().getComponentUtils().getRectangleById(this.statusGlassPane + node);
-      if (info.size.width <= 0 || info.size.height <= 0) return undefined;
-      const rect = new StatusGlassRect();
-      rect.x = info.windowOffset.x;
-      rect.y = info.windowOffset.y;
-      rect.w = info.size.width;
-      rect.h = info.size.height;
-      return rect;
-    } catch (_) { return undefined; }
-  }
-
-  private statusGlassItemNode(index: number): string {
-    let offset = index - (this.hasOlderMessages ? 1 : 0);
-    if (offset < 0) return '';
-    if (offset < this.items.length) return '-item-' + this.items[offset].key;
-    offset -= this.items.length;
-    if (this.hasQueueStateBanner() && offset-- === 0) return '-queue';
-    if (this.tailPresentation() !== null && offset-- === 0) return '-tail';
-    const pending = this.queueBubbles[offset];
-    return pending === undefined ? '' : '-pending-' + pendingQueueBubbleRenderKey(pending);
-  }
-
-  private messageOverlapsFloatingArea(kind: string): boolean {
-    const area = this.statusGlassRect(kind);
-    if (area === undefined) return false;
-    const bottom = area.y + area.h;
-    const first = Math.max(this.hasOlderMessages ? 1 : 0, this.visibleStartIndex - 1);
-    const tail = this.bottomSentinelListIndex() - 1;
-    const last = Math.min(this.visibleEndIndex + 1, tail);
-    // Read rendered bounds in one window-pixel coordinate system. Include the
-    // neighboring laid-out item since the List paints beyond its viewport.
-    let hit = -1;
-    for (let index = last; index >= first; index--) {
-      const rect = this.statusGlassRect(this.statusGlassItemNode(index));
-      if (rect && rect.y < bottom && rect.y + rect.h > area.y &&
-        rect.x < area.x + area.w && rect.x + rect.w > area.x) {
-        hit = index;
-        break;
-      }
-    }
-    if (STATUS_GLASS_TRACE) {
-      const list = this.statusGlassRect('-list');
-      const visible = Math.min(this.visibleEndIndex, tail);
-      const item = this.statusGlassRect(this.statusGlassItemNode(visible));
-      let local = 'unavailable';
-      let converted = 'unavailable';
-      if (list && visible >= first) {
-        try {
-          const rect = this.listScroller.getItemRect(visible);
-          local = JSON.stringify(rect);
-          converted = String(list.y + this.getUIContext().vp2px(rect.y + rect.height));
-        } catch (_) {}
-      }
-      hilog.info(0, 'CindyStatusGlass',
-        'kind=%{public}s overlayTopBottom(windowPx)=%{public}s listOrigin(windowPx)=%{public}s visibleEnd=%{public}d itemIndex=%{public}d itemRect(listLocalVp)=%{public}s convertedBottom(windowPx)=%{public}s itemRect(windowPx)=%{public}s itemBottom(windowPx)=%{public}s hitIndex=%{public}d overlap=%{public}s',
-        kind, area.y + ',' + bottom, list ? list.x + ',' + list.y : 'unavailable', this.visibleEndIndex,
-        visible, local, converted, JSON.stringify(item) ?? 'unavailable',
-        item ? String(item.y + item.h) : 'unavailable', hit, String(hit >= 0));
-    }
-    return hit >= 0;
-  }
-
   /** 贴底态的流式补滚；不在用户回看历史或 prepend 期间抢阅读位置。 */
   private followLatestSoon(): void {
     if (!residentPaneAllowsPositioning(this.paneActive, this.paneResumePending)) return;
@@ -6691,33 +6598,42 @@ export struct TaskPageContent {
           .padding({ left: 16, right: 16, top: 12, bottom: 16 })
           .border({ width: { top: 1 }, color: { top: $r('app.color.chat_header_divider') } })
       } else if (!pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) {
-        if (this.paneActive && this.teammate === undefined) {
-          TurnStatusBar({
-            running: (this.sessionStreaming || this.sending || this.newSessionCreationStatus === 'running')
-              && (this.initialLoadResolved || this.items.length > 0 || this.sending),
-            startedAtMs: this.turnStartedAtMs,
-            geometryNodeId: this.statusGlassPane + '-status',
-            onGeometryChange: (): void => this.updateTurnStatusBackdrop(),
-            backdropNeeded: this.turnStatusBackdropNeeded && (this.items.length > 0 || this.queueBubbles.length > 0),
-            outputLabel: generationOutputLabel(this.generationStatusSnapshot()),
-            rateLabel: generationRateLabel(this.generationStatusSnapshot()),
-            sideTaskRunning: this.turnSideTaskRunning,
-            retryPhase: this.turnRetryPhase,
-            retryProgress: this.turnRetryProgress,
+        Stack({ alignContent: Alignment.Bottom }) {
+          ComposerDockBackdrop({ dockHeight: this.composerDockHeight, keyboardInset: this.paneKeyboardInset })
+          Column() {
+            if (this.paneActive && this.teammate === undefined) {
+              TurnStatusBar({
+                running: (this.sessionStreaming || this.sending || this.newSessionCreationStatus === 'running')
+                  && (this.initialLoadResolved || this.items.length > 0 || this.sending),
+                startedAtMs: this.turnStartedAtMs,
+                outputLabel: generationOutputLabel(this.generationStatusSnapshot()),
+                rateLabel: generationRateLabel(this.generationStatusSnapshot()),
+                sideTaskRunning: this.turnSideTaskRunning,
+                retryPhase: this.turnRetryPhase,
+                retryProgress: this.turnRetryProgress,
+              })
+              .constraintSize({ maxWidth: CHAT_STREAM_MAX_WIDTH })
+              .alignSelf(ItemAlign.Center)
+            }
+            // 只有 Mobile 本端可终结的 pending 接管 Composer；桌面专属/未知卡仅作提示。
+            if (this.composerPaletteMode.length > 0) {
+              this.composerPalettePanel()
+            }
+            Column() {
+              this.composerBar()
+            }
+            .width('100%')
+            .transition(uiRevealTransition())
+          }
+          .width('100%')
+          .onAreaChange((_old: Area, area: Area) => {
+            const height = Number(area.height);
+            if (height > 0 && height !== this.composerDockHeight) this.composerDockHeight = height;
           })
-          .constraintSize({ maxWidth: CHAT_STREAM_MAX_WIDTH })
-          .alignSelf(ItemAlign.Center)
-        }
-        // 只有 Mobile 本端可终结的 pending 接管 Composer；桌面专属/未知卡仅作提示。
-        if (this.composerPaletteMode.length > 0) {
-          this.composerPalettePanel()
-        }
-        Column() {
-          this.composerBar()
         }
         .width('100%')
+        .clip(false)
         .zIndex(3)
-        .transition(uiRevealTransition())
       }
 
 
@@ -7040,7 +6956,7 @@ export struct TaskPageContent {
         for (const window of usage.windows) {
           const percent = window.remainingPercent.toLocaleString() + '%';
           const reset = window.resetsAt > 0
-            ? ' · ' + this.v12String('v131_usage_reset', new Date(window.resetsAt).toLocaleString()) : '';
+            ? ' · ' + this.v12String('v131_usage_reset', this.sessionMenuResetTime(window.resetsAt)) : '';
           summary.lines.push(this.v12String('v131_usage_remaining', window.label, percent) + reset);
         }
         for (const balance of usage.balances) {
@@ -7065,7 +6981,32 @@ export struct TaskPageContent {
         row.id === model && (provider ? row.providerId === provider : row.selectedRoute));
       const actualProvider = provider || option?.providerId || '';
       const openAi = actualProvider === 'openai' || option?.openAiSubscription === true;
-      const gateway = actualProvider === 'xd' || (!actualProvider && session.agentKind === 'codex' && model.startsWith('codex/'));
+      const claude = session.agentKind === 'claude-code' || session.agentKind === 'cc';
+      let claudeRoute = '';
+      if (claude && !provider && !model.startsWith('chatgpt/') && !model.startsWith('xai/')) {
+        const routeKey = JSON.stringify([accountEpoch, relayGeneration, route]);
+        if (this.observedClaudeRouteKey !== routeKey) {
+          try {
+            const observed = await invokeUsage('maker:claude-session-route:get', [session.id]);
+            if (!current()) return;
+            this.observedClaudeRoute = observed === 'subscription' ? 'subscription' : observed === 'gateway' ? 'gateway' : '';
+          } catch (error) {
+            if (!String(error).includes('CHANNEL_NOT_ALLOWED')) throw (error instanceof Error ? error : new Error(String(error)));
+            if (!current()) return;
+            this.observedClaudeRoute = '';
+          }
+          if (this.observedClaudeRoute.length > 0 || refreshIcon) this.observedClaudeRouteKey = routeKey;
+        }
+        claudeRoute = this.observedClaudeRouteKey === routeKey ? this.observedClaudeRoute : '';
+      }
+      if (provider === 'anthropic' || claudeRoute === 'subscription') {
+        const rawClaude = await invokeUsage('maker:usage:claude-subscription', []);
+        if (!current()) return;
+        this.accountUsage = this.projectClaudeMenuUsage(rawClaude);
+        return;
+      }
+      const gateway = actualProvider === 'xd' || claudeRoute === 'gateway'
+        || (!actualProvider && session.agentKind === 'codex' && model.startsWith('codex/'));
       const nativeCodex = session.agentKind === 'codex' && (!actualProvider || openAi)
         && !model.startsWith('codex/') && !model.startsWith('chatgpt/') && !model.startsWith('xai/');
       let raw: Object | undefined;
@@ -7095,7 +7036,9 @@ export struct TaskPageContent {
       }
       if (!gateway && !nativeCodex) raw = payload['webSnapshot'] ?? (payload['source'] === 'openai-web' ? raw : undefined);
       this.accountUsage = projectAccountUsage(raw, gateway ? 'gateway' : 'chatgpt', model, Date.now(),
-        (key: string, args: string[]): string => this.v12String(key, ...args));
+        (key: string, args: string[]): string => key === 'v131_usage_minutes'
+          ? this.sessionMenuQuotaDuration(Number(args[0])) : this.v12String(key, ...args),
+        (resetAt: number): string => this.sessionMenuResetTime(resetAt));
       this.accountUsage.providerLabel = option?.providerName || actualProvider;
       hilog.debug(0, 'CindyAccountUsage', 'loaded account rows=%{public}d', this.accountUsage.lines.length);
     } catch (e) {
@@ -7112,6 +7055,44 @@ export struct TaskPageContent {
         }, 60000);
       }
     }
+  }
+
+  private sessionMenuQuotaDuration(minutes: number): string {
+    if (minutes >= 1440 && minutes % 1440 === 0) return this.v12String('task_detail_quota_days', String(minutes / 1440));
+    if (minutes >= 60 && minutes % 60 === 0) return this.v12String('task_detail_quota_hours', String(minutes / 60));
+    return this.v12String('v131_usage_minutes', String(minutes));
+  }
+
+  private sessionMenuResetTime(time: number): string {
+    const locale = i18n.System.getSystemLocale();
+    const date = new Date(time);
+    const calendar = new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }).format(date);
+    const clock = new Intl.DateTimeFormat(locale, {
+      hour: 'numeric', minute: '2-digit', hour12: !i18n.System.is24HourClock(),
+    }).format(date);
+    return calendar + ' ' + clock;
+  }
+
+  private projectClaudeMenuUsage(raw: Object | undefined): AccountUsageSummary {
+    const snapshot = recordOrEmpty(raw);
+    const summary = new AccountUsageSummary();
+    summary.source = 'claude';
+    summary.updatedAt = readNum(snapshot, 'updatedAt', 0);
+    let firstReset = 0;
+    for (const key of ['fiveHour', 'sevenDay']) {
+      const window = readObj(snapshot, key);
+      const used = readNum(window, 'utilization', NaN);
+      const reset = readNum(window, 'resetsAt', 0);
+      if (!Number.isFinite(used) || (reset > 0 && reset * 1000 <= Date.now())) continue;
+      const percent = Math.round(Math.max(0, Math.min(100, 100 - used))) + '%';
+      const duration = this.sessionMenuQuotaDuration(key === 'fiveHour' ? 300 : 10080);
+      summary.lines.push(this.v12String('v131_usage_remaining', duration, percent));
+      if (reset > 0 && (firstReset === 0 || reset < firstReset)) firstReset = reset;
+    }
+    if (firstReset > 0) {
+      summary.lines.push(this.v12String('v131_usage_reset', this.sessionMenuResetTime(firstReset * 1000)));
+    }
+    return summary;
   }
 
   @Builder
@@ -7166,42 +7147,52 @@ export struct TaskPageContent {
     .padding({ left: 16, right: 16, top: 8, bottom: 16 })
   }
 
-  /**
-   * 任务「…」菜单：紧凑信息头只显示 Agent·模型·位置和额度，下面四组操作：
-   * 编辑 → 分享 → 整理 → 危险。分组顺序参考 iOS：先改这条任务本身，再对外分享，再归类，最后不可逆操作。
-   */
   @Builder
   ordinarySessionActionMenu() {
     Menu() {
-      if (this.headerFolderInMenu() && this.headerFolderVisible()) {
-        MenuItemGroup() {
-          this.sessionMenuItem($r('app.string.task_detail_folder'), $r('sys.symbol.folder'), false, () => this.openHeaderFolderFromMenu())
-        }
-      }
-
       MenuItemGroup({ header: this.sessionMenuHeader() }) {
         this.sessionMenuItem($r('app.string.v12_interaction_rename_label'), $r('sys.symbol.square_and_pencil'), false,
           () => { this.sessionActionOpen = false; this.sessionRenameMode = true; })
-        this.sessionMenuItem($r('app.string.task_detail_ai_title'), $r('sys.symbol.wand_and_stars'), false,
-          () => void this.generateSessionRename())
+        MenuItem({ content: $r('app.string.v12_share'),
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.share')),
+          builder: (): void => this.sessionShareSubmenu() })
+        MenuItem({ content: $r('app.string.v138_task_actions'),
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.ellipsis_circle')),
+          builder: (): void => this.sessionManageSubmenu() })
+        this.sessionMenuItem($r('app.string.task_detail_info'), $r('sys.symbol.info_circle'), false,
+          () => { this.sessionActionOpen = false; this.sessionActionInfoMode = true; })
       }
-      MenuItemGroup() {
-        this.sessionMenuItem(this.v12String('v139_home_shared'), $r('sys.symbol.person_2'), false,
-          () => { this.closeSessionActions(); this.sharedManagementOpen = true; })
-        this.sessionMenuItem($r('app.string.task_detail_copy_link'), $r('sys.symbol.link'), false, () => {
-          this.copyPlainText(`cindy://session/${encodeURIComponent(this.sessionId)}`, this.v12String('task_detail_copied'));
+    }
+    .constraintSize({ minWidth: 200, maxWidth: 280 })
+    .subMenuExpandingMode(SubMenuExpandingMode.EMBEDDED_EXPAND)
+    .id(uiOverlayBuildId('session-menu'))
+  }
+
+  @Builder
+  sessionShareSubmenu() {
+    Menu() {
+      this.sessionMenuItem(this.v12String('v139_home_shared'), $r('sys.symbol.person_2'), false,
+        () => { this.closeSessionActions(); this.sharedManagementOpen = true; })
+      this.sessionMenuItem($r('app.string.task_detail_copy_link'), $r('sys.symbol.link'), false, () => {
+        this.copyPlainText(`cindy://session/${encodeURIComponent(this.sessionId)}`, this.v12String('task_detail_copied'));
+      })
+      if (this.items.length > 0) {
+        this.sessionMenuItem(this.v12String('v12_select_messages_share'), $r('sys.symbol.checkmark_circle'), false, () => {
+          this.closeSessionActions();
+          this.enterShareSelection();
         })
-        if (this.items.length > 0) {
-          this.sessionMenuItem(this.v12String('v12_select_messages_share'), $r('sys.symbol.checkmark_circle'), false, () => {
-            this.closeSessionActions();
-            this.enterShareSelection();
-          })
-          this.sessionMenuItem(this.v12String('v12_share_as_image'), $r('sys.symbol.share'), false, () => {
-            this.closeSessionActions();
-            void this.shareConversationAsImage();
-          })
-        }
+        this.sessionMenuItem(this.v12String('v12_share_as_image'), $r('sys.symbol.share'), false, () => {
+          this.closeSessionActions();
+          void this.shareConversationAsImage();
+        })
       }
+    }
+    .constraintSize({ minWidth: 200, maxWidth: 280 })
+  }
+
+  @Builder
+  sessionManageSubmenu() {
+    Menu() {
       MenuItemGroup() {
         this.sessionMenuItem((this.session()?.pinnedAt ?? '').length > 0 ? $r('app.string.task_detail_unpin') : $r('app.string.task_detail_pin'),
           $r('sys.symbol.pin'), false, () => this.toggleSessionPinned())
@@ -7211,11 +7202,13 @@ export struct TaskPageContent {
             void this.openSessionProjectMove();
           })
         }
+        if (this.headerFolderInMenu() && this.headerFolderVisible()) {
+          this.sessionMenuItem($r('app.string.task_detail_folder'), $r('sys.symbol.folder'), false,
+            () => this.openHeaderFolderFromMenu())
+        }
         if ((this.session()?.agentKind ?? '') === 'pi') {
           this.sessionMenuItem($r('app.string.task_detail_tree'), $r('sys.symbol.split'), false, () => this.openSessionTree())
         }
-        this.sessionMenuItem($r('app.string.task_detail_info'), $r('sys.symbol.info_circle'), false,
-          () => { this.sessionActionOpen = false; this.sessionActionInfoMode = true; })
       }
       MenuItemGroup() {
         this.sessionMenuItem(this.session()?.status === 'archived' ? $r('app.string.task_detail_restore') : $r('app.string.task_detail_archive'),
@@ -7224,93 +7217,49 @@ export struct TaskPageContent {
       }
     }
     .constraintSize({ minWidth: 200, maxWidth: 280 })
-    .id(uiOverlayBuildId('session-menu'))
   }
 
-  /** 菜单信息头：纯展示，不可点；颜色只用 app.color.*。 */
   @Builder
   sessionMenuHeader() {
     Column({ space: 3 }) {
       Row({ space: 4 }) {
-        Text(this.sessionMenuAgentGlyph())
-          .fontSize(UI_FONT_CAPTION)
-          .fontColor($r('app.color.text_secondary'))
-        Text(this.sessionMenuMetaText())
-          .fontSize(UI_FONT_CAPTION)
-          .fontColor($r('app.color.text_secondary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-      }
-      .width('100%')
-      // 额度区固定两行高：读取中 / 暂不可用 / 有数据三种状态高度一致，菜单弹出动画里不重排。
-      Column() {
-        if (this.runtimeRouteLocked()) {
-          Text(this.v12String('v132_remote_runtime_read_only'))
-            .fontSize(UI_FONT_CAPTION)
-            .lineHeight('16fp')
-            .fontColor($r('app.color.text_tertiary'))
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        } else {
-          this.sessionMenuUsageLines()
+        if (this.accountUsageIcon.length > 0) {
+          PluginEngineMark({ iconDataUrl: this.accountUsageIcon, markSize: 14 })
+        } else if (builtinEngineMark(this.session()?.agentKind ?? '') !== '') {
+          Image(builtinEngineMark(this.session()?.agentKind ?? '')).width(14).height(14)
         }
+        Text(this.sessionMenuMetaText())
+          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       }
       .width('100%')
-      .height('32fp')
-      .alignItems(HorizontalAlign.Start)
-      .clip(true)
+      if (this.sessionMenuUsageText().length > 0) {
+        Text(this.sessionMenuUsageText())
+          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+      }
     }
     .constraintSize({ maxWidth: 248 })
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-  }
-
-  /** 额度压成最多两行小字（读取与 accountUsageSection 相同的状态；数据和刷新逻辑不在这里）。 */
-  @Builder
-  sessionMenuUsageLines() {
-    if (this.accountUsageLoading) {
-      Text(this.v12String('v131_usage_loading'))
-        .fontSize(UI_FONT_CAPTION).lineHeight('16fp').fontColor($r('app.color.text_tertiary')).width('100%')
-    } else if (this.accountUsageRoute === this.currentUsageRoute() && this.accountUsage.lines.length > 0) {
-      Row({ space: 4 }) {
-        if (this.accountUsage.source === 'plugin') {
-          PluginEngineMark({ iconDataUrl: this.accountUsageIcon, markSize: 12 })
-        }
-        Text(this.sessionMenuUsageText())
-          .fontSize(UI_FONT_CAPTION)
-          .lineHeight('16fp')
-          .fontColor($r('app.color.text_tertiary'))
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Top)
-    } else {
-      Text(this.v12String('v131_usage_unavailable'))
-        .fontSize(UI_FONT_CAPTION).lineHeight('16fp').fontColor($r('app.color.text_tertiary')).width('100%')
-    }
+    .padding({ left: 12, right: 12, top: 8, bottom: 6 })
   }
 
   private sessionMenuUsageText(): string {
-    const lines = this.accountUsage.lines.slice(0, 2);
-    const label = this.accountUsage.providerLabel;
-    if (lines.length > 0 && label.length > 0 && this.accountUsage.source !== 'plugin') lines[0] = `${label} · ${lines[0]}`;
-    return lines.join('\n');
-  }
-
-  private sessionMenuAgentGlyph(): string {
-    const kind = this.session()?.agentKind ?? '';
-    return kind === 'claude-code' ? '♟' : kind === 'codex' ? '✣' : kind === 'pi' ? 'π' : '•';
+    const session = this.session();
+    const parts: string[] = [];
+    if ((session?.totalTokenUsage ?? 0) > 0) parts.push(this.v12String('task_detail_task_tokens', this.compactMetric(session?.totalTokenUsage ?? 0).toUpperCase()));
+    if (this.accountUsageRoute === this.currentUsageRoute()) {
+      parts.push(...this.accountUsage.lines.slice(0, this.accountUsage.source === 'claude' ? 3 : 2));
+    }
+    return parts.join(' · ');
   }
 
   private sessionMenuMetaText(): string {
-    const parts: string[] = [modelAgentLabel(this.session()?.agentKind ?? ''), this.currentModelLabel() || this.v12String('task_detail_default_model')];
-    const location = this.agentLocationName();
-    if (location.length > 0) parts.push(location);
-    return parts.join(' · ');
+    const session = this.session();
+    const model = this.currentModelLabel() || modelAgentLabel(session?.agentKind ?? '');
+    if (session === undefined || session.contextWindow <= 0 || session.contextTokens <= 0) return model;
+    const percent = Math.min(100, Math.round(session.contextTokens * 100 / session.contextWindow));
+    return `${model} · ${this.v12String('task_detail_context')} ${percent}%`;
   }
 
   @Builder
@@ -7342,8 +7291,9 @@ export struct TaskPageContent {
   @Builder
   sessionRenameSheet() {
     Column({ space: 16 }) {
+      Row({ space: 8 }) {
       TextInput({ placeholder: $r('app.string.task_detail_name'), text: this.sessionRenameDraft })
-        .width('100%')
+        .layoutWeight(1)
         .fontSize(UI_FONT_BODY)
         .placeholderFont({ size: UI_FONT_BODY })
         .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
@@ -7355,6 +7305,11 @@ export struct TaskPageContent {
         .enabled(!this.sessionActionBusy)
         .onChange((value: string) => this.sessionRenameDraft = value)
         .onSubmit(() => this.saveSessionRename())
+      UiIconButton({ glyph: $r('sys.symbol.wand_and_stars'), label: this.v12String('task_detail_ai_title'),
+        loading: this.sessionTitleGenerating, loadingLabel: $r('app.string.task_detail_ai_title'),
+        actionEnabled: !this.sessionActionBusy, onAction: () => void this.generateSessionRename() })
+      }
+      .width('100%')
       Row({ space: 12 }) {
         UiActionButton({ label: $r('app.string.v139_home_cancel'), actionEnabled: !this.sessionActionBusy,
           onAction: () => { this.sessionRenameMode = false; } })
@@ -8015,8 +7970,8 @@ export struct TaskPageContent {
 
       if (item.text.length > 0) {
         Text(item.text)
-          .fontSize(uiFontSize(14))
-          .lineHeight(uiLineHeight(20))
+          .fontSize(UI_FONT_CHAT_BODY)
+          .lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
           .fontColor($r('app.color.text_primary'))
           .width('100%')
           .maxLines(8)
@@ -8294,8 +8249,6 @@ export struct TaskPageContent {
             ListItem() {
               this.renderItem(item)
             }
-            .id(this.statusGlassPane + '-item-' + item.key)
-            .onAreaChange((): void => this.updateTurnStatusBackdrop())
             .backgroundColor((item.key === this.focusedSearchItemKey
               || this.renderItemContainsClientId(item, this.focusedMessageClientId))
               ? $r('app.color.bg_chip') : Color.Transparent)
@@ -8305,12 +8258,12 @@ export struct TaskPageContent {
           if (this.hasQueueStateBanner()) {
             ListItem() {
               this.queueStateBanner()
-            }.id(this.statusGlassPane + '-queue').onAreaChange((): void => this.updateTurnStatusBackdrop())
+            }
           }
           if (this.tailPresentation() !== null) {
             ListItem() {
               this.sessionTailBanner()
-            }.id(this.statusGlassPane + '-tail').onAreaChange((): void => this.updateTurnStatusBackdrop())
+            }
           }
           ForEach(this.queueBubbles, (item: PendingQueueBubble) => {
             ListItem() {
@@ -8323,8 +8276,6 @@ export struct TaskPageContent {
               .justifyContent(FlexAlign.End)
             }
             .width('100%')
-            .id(this.statusGlassPane + '-pending-' + pendingQueueBubbleRenderKey(item))
-            .onAreaChange((): void => this.updateTurnStatusBackdrop())
           }, (item: PendingQueueBubble) => pendingQueueBubbleRenderKey(item)
             + JSON.stringify(item.images.map((ref: RemoteImageRef): string => ref.url))
             + JSON.stringify(item.files.map((file: RemoteSerializedAttachment): string =>
@@ -8341,21 +8292,18 @@ export struct TaskPageContent {
         .height('100%')
         // 单行工具栏与完整输入卡都参与 Column 布局，列表只保留基础阅读留白。
         .padding({
-          left: 16,
-          right: 16,
+          left: MESSAGE_LIST_HORIZONTAL_PADDING,
+          right: MESSAGE_LIST_HORIZONTAL_PADDING,
           top: 8,
           bottom: 16,
         })
         .clip(false)
         .cachedCount(3, true)
         .maintainVisibleContentPosition(true)
-        .id(this.statusGlassPane + '-list')
-        .onAreaChange((): void => this.updateTurnStatusBackdrop())
         .onScrollIndex((start: number, end: number, _center: number) => {
           if (!this.paneActive) return;
           this.visibleStartIndex = start;
           this.visibleEndIndex = end;
-          this.updateTurnStatusBackdrop();
           if (this.listTouchPushedUp && end >= this.bottomSentinelListIndex()) {
             this.followingLatest = true;
             this.hasNewMessages = false;
@@ -8364,14 +8312,10 @@ export struct TaskPageContent {
         })
         .onDidScroll((_scrollOffset: number, _scrollState: ScrollState) => {
           if (!this.paneActive) return;
-          this.updateTurnStatusBackdrop();
           this.attemptAutoLoadEarlier();
         })
         .onTouch((event: TouchEvent) => {
           this.handleListTouch(event);
-        })
-        .onReachEnd(() => {
-          if (this.paneActive) this.updateTurnStatusBackdrop();
         })
         .onReachStart(() => {
           if (!this.paneActive) return;
@@ -8392,11 +8336,6 @@ export struct TaskPageContent {
           }
           .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
           .borderRadius(UI_RADIUS_PILL)
-          // 直接绑定属性：.background(@Builder) 只取首帧状态，判定变化后模糊不会出现。
-          .backgroundBlurStyle(this.jumpBackdropNeeded ? BlurStyle.COMPONENT_REGULAR : BlurStyle.NONE,
-            { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-          .id(this.statusGlassPane + '-jump')
-          .onAreaChange((): void => this.updateTurnStatusBackdrop())
           .transition(uiRevealTransition())
         }
       }
@@ -11812,7 +11751,7 @@ export struct TaskPageContent {
     .width('100%')
     .constraintSize({
       maxHeight: this.isUserBodyFolded(item)
-        ? Math.ceil(this.collapsedMessageLines(item) * 24 * getSystemFontSizeScale()) : undefined,
+        ? Math.ceil(this.collapsedMessageLines(item) * UI_CHAT_BODY_LINE_FP * getSystemFontSizeScale()) : undefined,
     })
     .clip(true)
 
@@ -12390,8 +12329,8 @@ export struct TaskPageContent {
       } else {
         // 自动化消息使用更紧的 4/3 行策略；手打消息保持 14/10。
         Text(seg.text)
-          .fontSize(uiFontSize(17))
-          .lineHeight(uiLineHeight(26))
+          .fontSize(UI_FONT_CHAT_BODY)
+          .lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
           .copyOption(CopyOptions.LocalDevice)
           .maxLines(this.collapsedMessageLines(item))
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -13049,13 +12988,17 @@ export struct TaskPageContent {
   mdBlocks(
     blocks: MdBlock[], selectable: boolean = true, constrainToParent: boolean = false,
   ) {
-    ForEach(this.markdownSelectableGroups(blocks), (group: MdSelectableBlockGroup) => {
-      if (group.type === 'text_run') {
-        this.selectableMarkdownTextRun(group.textBlocks, selectable, constrainToParent)
-      } else if (group.block !== null) {
-        this.mdBlock(group.block, constrainToParent)
-      }
-    }, (group: MdSelectableBlockGroup) => group.key)
+    Column({ space: UI_CHAT_PARAGRAPH_GAP }) {
+      ForEach(this.markdownSelectableGroups(blocks), (group: MdSelectableBlockGroup) => {
+        if (group.type === 'text_run') {
+          this.selectableMarkdownTextRun(group.textBlocks, selectable, constrainToParent)
+        } else if (group.block !== null) {
+          this.mdBlock(group.block, constrainToParent)
+        }
+      }, (group: MdSelectableBlockGroup) => group.key)
+    }
+    .width(constrainToParent ? '100%' : 'auto')
+    .alignItems(HorizontalAlign.Start)
   }
 
   private markdownSelectableGroups(blocks: MdBlock[]): MdSelectableBlockGroup[] {
@@ -13074,10 +13017,11 @@ export struct TaskPageContent {
   ) {
     Text() {
       ForEach(blocks, (block: MdSelectableTextBlock, index?: number) => {
-        this.selectableMarkdownTextBlock(block, index ?? 0)
+        this.selectableMarkdownTextBlock(block, index ?? 0,
+          (index ?? 0) > 0 && blocks[(index ?? 0) - 1]?.type === 'list_item')
       }, (block: MdSelectableTextBlock) => block.key)
     }
-    .fontSize(UI_FONT_BODY)
+    .fontSize(UI_FONT_CHAT_BODY)
     .copyOption(selectable ? CopyOptions.LocalDevice : CopyOptions.None)
     .fontWeight(FontWeight.Regular)
     .fontColor($r('app.color.text_primary'))
@@ -13089,23 +13033,22 @@ export struct TaskPageContent {
   }
 
   @Builder
-  selectableMarkdownTextBlock(block: MdSelectableTextBlock, index: number) {
+  selectableMarkdownTextBlock(block: MdSelectableTextBlock, index: number, followsListItem: boolean) {
     if (index > 0) {
-      // 两个换行保留 Markdown 块间距，但把空白行压到 4fp，避免合并后正文突然变松。
       Span('\n\n')
-        .fontSize('4fp').lineHeight('4fp')
+        .fontSize('4fp').lineHeight(followsListItem && block.type === 'list_item' ? '5fp' : '13fp')
     }
     if (block.type === 'list_item') {
       Span(block.checked >= 0
         ? (block.checked === 1 ? '☑ ' : '☐ ')
         : (block.ordered ? `${block.marker} ` : '• '))
-        .fontSize(UI_FONT_BODY)
+        .fontSize(UI_FONT_CHAT_BODY).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
         .fontWeight(FontWeight.Regular)
         .fontColor($r('app.color.text_secondary'))
     }
     this.selectableInlineTokenSpans(
       block.inlineTokens,
-      block.type === 'heading' ? (block.level <= 1 ? UI_FONT_TITLE_S : UI_FONT_LIST_TITLE) : UI_FONT_BODY,
+      block.type === 'heading' ? (block.level <= 1 ? UI_FONT_TITLE_S : UI_FONT_LIST_TITLE) : UI_FONT_CHAT_BODY,
       block.type === 'heading',
     )
   }
@@ -13117,34 +13060,34 @@ export struct TaskPageContent {
     ForEach(this.sentInlineTokens(tokens), (t: InlineToken) => {
       if (t.kind === 'code') {
         Span(t.value)
-          .fontSize(fontSize)
+          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontFamily('monospace').fontColor($r('app.color.code_text'))
-          .textBackgroundStyle({ color: $r('app.color.bg_chip') })
+          .textBackgroundStyle({ color: $r('sys.color.comp_background_tertiary'), radius: 4 })
       } else if (t.kind === 'strong') {
         Span(t.value)
-          .fontSize(fontSize)
+          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
           .fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
       } else if (t.kind === 'emphasis') {
         Span(t.value)
-          .fontSize(fontSize)
+          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontStyle(FontStyle.Italic).fontColor($r('app.color.text_primary'))
       } else if (t.kind === 'strikethrough') {
         Span(t.value)
-          .fontSize(fontSize)
+          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontColor($r('app.color.text_primary'))
           .decoration({ type: TextDecorationType.LineThrough })
       } else if (t.kind === 'math') {
         Span(t.value)
-          .fontSize(fontSize)
+          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontFamily('serif').fontStyle(FontStyle.Italic)
           .fontColor($r('app.color.code_text'))
       } else if (t.kind === 'link' && parseSessionDeepLink(this.normalizedSessionLink(t.url)) !== null) {
         Span(this.sentInlineLinkLabel(t))
-          .fontSize(fontSize)
+          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontColor($r('app.color.text_primary'))
           .textBackgroundStyle({ color: $r('app.color.bg_chip') })
@@ -13152,7 +13095,7 @@ export struct TaskPageContent {
           .onClick(() => this.openUrl(this.normalizedSessionLink(t.url)))
       } else if (t.kind === 'link' && this.isLocalReference(t.url)) {
         Span(t.value)
-          .fontSize(fontSize)
+          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontFamily('monospace').fontColor($r('app.color.code_text'))
           .textBackgroundStyle({ color: $r('app.color.bg_chip') })
@@ -13165,14 +13108,14 @@ export struct TaskPageContent {
             uiMenuOptions((): void => { if (this.workdirChipMenu === t.seq) this.workdirChipMenu = -1; }))
       } else if (t.kind === 'link') {
         Span(t.value)
-          .fontSize(fontSize)
+          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontColor($r('app.color.text_primary'))
           .decoration({ type: TextDecorationType.Underline })
           .onClick(() => this.openUrl(t.url))
       } else {
         Span(t.value)
-          .fontSize(fontSize)
+          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontColor($r('app.color.text_primary'))
       }
@@ -13191,22 +13134,22 @@ export struct TaskPageContent {
       )
     } else if (b.type === 'paragraph') {
       if (this.hasImageToken(b.inlineTokens)) {
-        this.mdInlineContent(b.inlineTokens, UI_FONT_BODY, false, false, constrainToParent)
+        this.mdInlineContent(b.inlineTokens, UI_FONT_CHAT_BODY, false, false, constrainToParent)
       } else {
         // MessageRender 已预解析行内 token；流式刷新时不在 ArkUI Builder 内重复分词。
-        this.inlineTokensText(b.inlineTokens, UI_FONT_BODY, false, false, constrainToParent)
+        this.inlineTokensText(b.inlineTokens, UI_FONT_CHAT_BODY, false, false, constrainToParent)
       }
     } else if (b.type === 'list') {
-      Column({ space: 2 }) {
+      Column({ space: 5 }) {
         ForEach(b.items, (it: string, idx?: number) => {
           Row({ space: 6 }) {
             this.markdownListMarker(b, idx ?? 0)
             Column() {
               if (this.hasImageToken(b.itemTokens[idx ?? 0] ?? [])) {
-                this.mdInlineContent(b.itemTokens[idx ?? 0] ?? [], UI_FONT_BODY, false, false)
+                this.mdInlineContent(b.itemTokens[idx ?? 0] ?? [], UI_FONT_CHAT_BODY, false, false)
               } else {
                 this.inlineTokensText(
-                  b.itemTokens[idx ?? 0] ?? [], UI_FONT_BODY, false, false, true)
+                  b.itemTokens[idx ?? 0] ?? [], UI_FONT_CHAT_BODY, false, false, true)
               }
             }
             // 正文只能占项目符号之后的剩余宽度；内部 Text 的 100% 以此为基准，
@@ -13296,7 +13239,7 @@ export struct TaskPageContent {
     } else {
       Text(b.itemOrdered[index] === true
         ? (b.itemMarkers[index] ?? `${index + 1}.`) : '•')
-        .fontSize(UI_FONT_BODY)
+        .fontSize(UI_FONT_CHAT_BODY)
         .fontColor($r('app.color.text_secondary'))
     }
   }
@@ -13512,7 +13455,7 @@ export struct TaskPageContent {
           Span(t.value)
             .fontFamily('monospace')
             .fontColor($r('app.color.code_text'))
-            .textBackgroundStyle({ color: $r('app.color.bg_chip') })
+            .textBackgroundStyle({ color: $r('sys.color.comp_background_tertiary'), radius: 4 })
         } else if (t.kind === 'strong') {
           Span(t.value)
             .fontWeight(FontWeight.Bold)
@@ -13558,6 +13501,7 @@ export struct TaskPageContent {
       }, (t: InlineToken) => `${t.seq}`)
     }
     .fontSize(fontSize)
+    .lineHeight(fontSize === UI_FONT_CHAT_BODY ? UI_CHAT_BODY_LINE_HEIGHT : 0)
     .copyOption(CopyOptions.LocalDevice)
     .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
     .fontColor(secondary ? $r('app.color.text_secondary') : $r('app.color.text_primary'))
@@ -14103,15 +14047,17 @@ export struct TaskPageContent {
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
     this.sessionActionBusy = true;
+    this.sessionTitleGenerating = true;
     const title = await AppServices.instance.tasks.regenerateTitle(deviceId, sessionId);
     if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
     this.sessionActionBusy = false;
+    this.sessionTitleGenerating = false;
+    if (!this.sessionRenameMode) return;
     if (title.length === 0) {
-      uiToast(this.getUIContext(), '暂时无法生成标题');
+      uiToast(this.getUIContext(), this.v12String('task_detail_ai_title_failed'));
       return;
     }
     this.sessionRenameDraft = title;
-    this.sessionRenameMode = true;
   }
 
   private toggleSessionPinned(): void {
@@ -15697,8 +15643,6 @@ struct TaskPage {
 
 const WORKER_TAB_GAP = 2;
 const WORKER_TAB_MAX_WIDTH = 160;
-const ORCA_SPLIT_HEADER_HEIGHT = 56;
-const ORCA_SPLIT_RULE_WIDTH = 1;
 
 const WORKER_DIVIDER_TRIGGER_VP = 44;
 
@@ -16466,21 +16410,6 @@ export struct OrcaTaskDetail {
     .width('100%')
     .height('100%')
     if (this.sideBySide() && !this.workerExpanded) {
-      // 只延伸装饰线，保持把手和拖动命中区的位置不变。
-      Column() {
-        Blank().height(ORCA_SPLIT_HEADER_HEIGHT)
-        Row()
-          .width('100%')
-          .layoutWeight(1)
-          .backgroundColor($r('app.color.border'))
-      }
-      .width(ORCA_SPLIT_RULE_WIDTH)
-      .height('100%')
-      .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], [SafeAreaEdge.BOTTOM])
-      .offset({ x: this.leadPaneWidth() - ORCA_SPLIT_RULE_WIDTH / 2, y: 0 })
-      .hitTestBehavior(HitTestMode.None)
-      .accessibilityLevel('no')
-
       Column() {
         UiSplitHandle({
           label: this.label('v138_resize'),

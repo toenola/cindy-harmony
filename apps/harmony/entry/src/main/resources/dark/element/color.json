@@ -113,6 +113,18 @@
       "value": "$ohos:color:comp_divider"
     },
     {
+      "name": "composer_dock_tint",
+      "value": "#441C1C1E"
+    },
+    {
+      "name": "composer_dock_capsule",
+      "value": "#88353538"
+    },
+    {
+      "name": "composer_dock_hairline",
+      "value": "#40FFFFFF"
+    },
+    {
       "name": "composer_glass_surface",
       "value": "#E62C2C2A"
     },

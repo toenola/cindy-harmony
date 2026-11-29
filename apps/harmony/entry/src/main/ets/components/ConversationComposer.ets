@@ -717,14 +717,11 @@ export struct ConversationComposer {
       .width('100%')
       .constraintSize({ minHeight: 36 })
       .backgroundColor(this.floatingGlass
-        ? $r('app.color.composer_glass_surface') : $r('app.color.composer_surface'))
-      // Keep the backdrop on the same node while the editor body swaps on focus.
-      .backgroundBlurStyle(this.floatingGlass ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE,
-        { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
+        ? $r('app.color.composer_dock_capsule') : $r('app.color.composer_surface'))
       .border({
         width: 1,
         color: this.floatingGlass
-          ? $r('app.color.composer_hairline') : $r('app.color.composer_border'),
+          ? $r('app.color.composer_dock_hairline') : $r('app.color.composer_border'),
       })
       .borderRadius(COMPOSER_SURFACE_RADIUS)
       .clip(true)

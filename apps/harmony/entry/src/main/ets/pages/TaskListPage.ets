@@ -162,9 +162,6 @@ const FLOATING_BAR_HEIGHT = 52;
 const FLOATING_BAR_CONTENT_INSET = 72;
 /** 累计一小段明确的浏览位移再切换浮栏，避免单帧抖动造成忽隐忽现。 */
 /** 两栏分割线：从标题栏下沿延伸到底部系统栏，不占栏宽。 */
-const TASK_SPLIT_RULE_WIDTH = 1;
-// HdsNavigation MINI 标题栏高度；分隔线从这里往下画，不穿过玻璃标题栏。
-const SPLIT_HEADER_HEIGHT = 56;
 /** 微信式分割提示：视觉紧凑，透明命中区仍保持可拖拽。 */
 /** 左侧标题栏不向列表内容额外延伸，避免首条会话落入标题栏的磨砂蒙层。 */
 const LIST_HEADER_MASK_EXTRA_HEIGHT = 0;
@@ -2809,26 +2806,7 @@ struct TaskListPage {
       .align(Alignment.TopStart)
       .offset({ x: this.foregroundX(), y: this.foregroundY() })
 
-      if (this.canDragTaskDivider()) {
-        // Decorate the pane boundary without expanding the drag target into system chrome.
-        // 顶部让出状态栏与玻璃标题栏，分隔线只从标题栏下沿开始；底部仍延伸到导航条下。
-        Column() {
-          Blank().height(SPLIT_HEADER_HEIGHT)
-          Row()
-            .width('100%')
-            .layoutWeight(1)
-            .backgroundColor($r('app.color.border'))
-        }
-          .width(TASK_SPLIT_RULE_WIDTH)
-          .height(this.horizontalFoldRegionUsable() ? this.foregroundHeight() : '100%')
-          .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT],
-            this.horizontalFoldRegionUsable() && !this.foldUsesLowerRegion() ? [] : [SafeAreaEdge.BOTTOM])
-          .align(Alignment.TopStart)
-          .offset({ x: this.foregroundX() + this.listPaneWidth() - TASK_SPLIT_RULE_WIDTH / 2,
-            y: this.foregroundY() })
-          .hitTestBehavior(HitTestMode.None)
-          .accessibilityLevel('no')
-      }
+
     }
     .width('100%')
     .height('100%')
@@ -2963,7 +2941,12 @@ struct TaskListPage {
     }
     .width('100%')
     .height('100%')
-    .expandSafeArea([SafeAreaType.SYSTEM], this.listExtendsIntoBottomSystemArea() ? [SafeAreaEdge.BOTTOM] : [])
+    .backgroundColor(this.splitLayoutEnabled() ? $r('sys.color.background_secondary') : Color.Transparent)
+    .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], this.splitLayoutEnabled()
+      ? (this.horizontalFoldRegionUsable()
+        ? (this.foldUsesLowerRegion() ? [SafeAreaEdge.START, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.TOP, SafeAreaEdge.START])
+        : [SafeAreaEdge.TOP, SafeAreaEdge.START, SafeAreaEdge.BOTTOM])
+      : (this.listExtendsIntoBottomSystemArea() ? [SafeAreaEdge.BOTTOM] : []))
     }
     .width(this.splitLayoutEnabled() ? this.listPaneWidth() : '100%')
     .height(this.listPaneHeight())
@@ -3285,7 +3268,7 @@ struct TaskListPage {
     // List 已 clip(false)，但外层 Refresh 会裁掉超出自身范围的内容，导致列表无法
     // 绘制到标题栏玻璃和底部导航条下方；与 TaskPage 消息列表一致，这里不裁剪。
     .clip(false)
-    .backgroundColor($r('app.color.bg_page'))
+    .backgroundColor(this.splitLayoutEnabled() ? Color.Transparent : $r('app.color.bg_page'))
   }
 
   private taskListTabBarStyle(label: string, icon: Resource): BottomTabBarStyle {
@@ -3335,6 +3318,7 @@ struct TaskListPage {
         minWidthVp: taskListPaneWidth(this.foregroundWidth(), 1),
         maxWidthVp: taskListPaneWidth(this.foregroundWidth(), TASK_SPLIT_MAX_LIST_WIDTH),
         overrun: this.dividerOverrun,
+        slimIndicator: true,
         onWidthChange: (next: number): void => { this.requestedListPaneWidth = next; },
         onPaneStartAction: (): void => this.focusListPane(),
         onPaneEndAction: (): void => {
@@ -3708,15 +3692,20 @@ struct TaskListPage {
         Text(`${this.visibleTeammateKeys.length}`)
           .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary')).accessibilityLevel('no')
       }
-      Button({ type: ButtonType.Circle }) {
-        this.collapseChevron(this.teammateCompact)
-      }.width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).padding(0).buttonStyle(ButtonStyleMode.TEXTUAL)
-        .accessibilityText(this.v12String(this.teammateCompact ? 'home_companion_expand' : 'home_companion_compact'))
-        .onClick((): void => this.toggleTeammateView())
+      SymbolGlyph($r('sys.symbol.chevron_forward'))
+        .fontSize(UI_ICON_SIZE_COMPACT)
+        .fontColor([$r('app.color.text_secondary')])
+        .width(UI_ICON_SIZE_COMPACT)
+        .rotate({ angle: this.teammateCompact ? 0 : this.projectFolderExpandedAngle() })
+        .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
+        .accessibilityLevel('no')
     }
     .width('100%')
     .constraintSize({ minHeight: 52 })
     .padding({ left: LIST_INSET, right: LIST_INSET })
+    .clickEffect(UI_LIST_CLICK_EFFECT)
+    .accessibilityDescription(this.v12String(this.teammateCompact ? 'home_companion_expand' : 'home_companion_compact'))
+    .onClick((): void => this.toggleTeammateView())
   }
 
   @Builder

@@ -4,7 +4,7 @@ import {
   sessionActivityElapsedMs,
 } from '../core/messages/SessionActivityPresentation';
 import {
-  UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_RADIUS_CAPSULE, UI_SPACE_TIGHT, UI_SPACE_INLINE,
+  UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_SPACE_TIGHT, UI_SPACE_INLINE,
   UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN,
 } from './UiKit';
 
@@ -14,9 +14,6 @@ export struct TurnStatusBar {
   @Prop @Watch('syncActivity') startedAtMs: number = 0;
   @Prop outputLabel: string = '';
   @Prop rateLabel: string = '';
-  @Prop geometryNodeId: string = '';
-  onGeometryChange: () => void = (): void => {};
-  @Prop backdropNeeded: boolean = false;
   @Prop sideTaskRunning: boolean = false;
   @Prop retryPhase: string = '';
   @Prop retryProgress: string = '';
@@ -121,11 +118,6 @@ export struct TurnStatusBar {
         }
         .flexShrink(1)
         .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
-        // 直接绑定属性：.background(@Builder) 只取首帧状态，判定变化后模糊不会出现。
-        .borderRadius(UI_RADIUS_CAPSULE)
-        .backgroundBlurStyle(this.backdropNeeded ? BlurStyle.COMPONENT_REGULAR : BlurStyle.NONE,
-          { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-        .onAreaChange((): void => this.onGeometryChange())
 
         Row().layoutWeight(1)
 
@@ -152,14 +144,8 @@ export struct TurnStatusBar {
           }
         }
         .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
-        // 直接绑定属性：.background(@Builder) 只取首帧状态，判定变化后模糊不会出现。
-        .borderRadius(UI_RADIUS_CAPSULE)
-        .backgroundBlurStyle(this.backdropNeeded ? BlurStyle.COMPONENT_REGULAR : BlurStyle.NONE,
-          { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
       }
     }
-    .id(this.geometryNodeId)
-    .onAreaChange((): void => this.onGeometryChange())
     .width('100%')
     .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
     .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })

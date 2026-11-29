@@ -221,7 +221,7 @@
     },
     {
       "name": "v131_usage_reset",
-      "value": "%s重設"
+      "value": "%s 重設"
     },
     {
       "name": "v131_catalog_retry",
@@ -445,6 +445,10 @@
     {"name": "v140_collab_panel_expanded", "value": "已展開"},
     {"name": "task_detail_folder", "value": "專案資料夾"},
     {"name": "task_detail_ai_title", "value": "AI 命名"},
+    {"name": "task_detail_quota_hours", "value": "%s 小時"},
+    {"name": "task_detail_quota_days", "value": "%s 天"},
+    {"name": "task_detail_task_tokens", "value": "本任務 %s tok"},
+    {"name": "task_detail_ai_title_failed", "value": "暫時無法產生標題"},
     {"name": "task_detail_copy_link", "value": "複製任務連結"},
     {"name": "task_detail_pin", "value": "置頂"},
     {"name": "task_detail_unpin", "value": "取消置頂"},

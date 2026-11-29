@@ -1,3 +1,4 @@
+import { ComposerDockBackdrop } from '../components/ComposerDockBackdrop';
 import { UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
@@ -257,6 +258,7 @@ export struct NewSessionPageContent {
   /** 新建页待发送图片的全屏预览 URL（空 = 无预览）。 */
   @State previewImageUrl: string = '';
   @State private composerPickerViewport: number = 0;
+  @State private composerDockHeight: number = 0;
   registerComposerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @State contextSheetOpen: boolean = false;
   @State workspacePopupOpen: boolean = false;
@@ -2821,7 +2823,16 @@ export struct NewSessionPageContent {
             .layoutWeight(1)
           // No scrollable layer runs behind these options in the new-task page.
           if (!this.composerPickerOpen()) { this.worktreeOptions(false) }
-          Column() { this.composer() }.width('100%').zIndex(3)
+          Stack({ alignContent: Alignment.Bottom }) {
+            ComposerDockBackdrop({ dockHeight: this.composerDockHeight, keyboardInset: this.paneKeyboardInset })
+            Column() { this.composer() }
+              .width('100%')
+              .onAreaChange((_old: Area, area: Area) => {
+                const height = Number(area.height);
+                if (height > 0 && height !== this.composerDockHeight) this.composerDockHeight = height;
+              })
+          }
+          .width('100%').clip(false).zIndex(3)
         }
         .width('100%')
         .height('100%')

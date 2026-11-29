@@ -4,8 +4,9 @@ import { UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { SplitHandleStep, splitHandlePreviewProgress, splitHandleStep } from './SplitHandleInteraction';
 
 export const SPLIT_HANDLE_HIT_WIDTH = 24;
-const HALF_SPAN = 14;
-const STROKE_VP = 4;
+const HANDLE_HEIGHT = 32;
+const STROKE_VP = 3;
+const HALF_SPAN = (HANDLE_HEIGHT - STROKE_VP) / 2;
 const MAX_BEND_VP = 9;
 const RETURN_CURVE = curves.springMotion(0.26, 0.72);
 
@@ -51,8 +52,14 @@ export struct SplitHandle {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      this.segment(true)
-      this.segment(false)
+      if (this.progress() > 0) {
+        this.segment(true)
+        this.segment(false)
+      } else {
+        Row().width(STROKE_VP).height(HANDLE_HEIGHT).borderRadius(STROKE_VP / 2)
+          .backgroundColor($r('app.color.text_tertiary'))
+          .position({ x: (SPLIT_HANDLE_HIT_WIDTH - STROKE_VP) / 2, y: 0 })
+      }
     }
     .width(SPLIT_HANDLE_HIT_WIDTH).height(2 * HALF_SPAN + STROKE_VP)
     .hitTestBehavior(HitTestMode.None)
@@ -74,6 +81,7 @@ export struct UiSplitHandle {
   @Prop leadingWidthVp: number = 0;
   @Prop minWidthVp: number = 0;
   @Prop maxWidthVp: number = 0;
+  @Prop slimIndicator: boolean = false;
   @Prop overrun: number = 0;
   /** When true the leading pane grows toward the physical left, as in mirrored layouts. */
   @Prop leadingOnRight: boolean = false;
@@ -117,7 +125,13 @@ export struct UiSplitHandle {
 
   build() {
     Button() {
-      SplitHandle({ overrun: this.overrun })
+      if (this.slimIndicator) {
+        Row().width(3).height(32).borderRadius(2)
+          .backgroundColor(this.overrun === 0 ? $r('sys.color.icon_tertiary') : $r('app.color.accent'))
+          .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+      } else {
+        SplitHandle({ overrun: this.overrun })
+      }
     }
     .type(ButtonType.Circle)
     .buttonStyle(ButtonStyleMode.TEXTUAL)

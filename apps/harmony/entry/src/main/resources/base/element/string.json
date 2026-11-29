@@ -625,7 +625,7 @@
     },
     {
       "name": "v131_usage_reset",
-      "value": "%s重置"
+      "value": "%s 重置"
     },
     {
       "name": "v131_catalog_retry",
@@ -849,6 +849,10 @@
     {"name": "v140_collab_panel_expanded", "value": "已展开"},
     {"name": "task_detail_folder", "value": "项目文件夹"},
     {"name": "task_detail_ai_title", "value": "AI 起名"},
+    {"name": "task_detail_quota_hours", "value": "%s 小时"},
+    {"name": "task_detail_quota_days", "value": "%s 天"},
+    {"name": "task_detail_task_tokens", "value": "本任务 %s tok"},
+    {"name": "task_detail_ai_title_failed", "value": "暂时无法生成标题"},
     {"name": "task_detail_copy_link", "value": "复制任务链接"},
     {"name": "task_detail_pin", "value": "置顶"},
     {"name": "task_detail_unpin", "value": "取消置顶"},

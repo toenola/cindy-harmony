@@ -60,7 +60,8 @@ export function selectUsageBucket(table: Record<string, Object>, model: string, 
 
 export function projectAccountUsage(raw: Object | undefined, source: string, model: string,
   now: number = Date.now(),
-  text: (key: string, args: string[]) => string = (key: string, args: string[]): string => [key, ...args].join(' ')): AccountUsageSummary {
+  text: (key: string, args: string[]) => string = (key: string, args: string[]): string => [key, ...args].join(' '),
+  formatReset: (time: number) => string = (time: number): string => new Date(time).toLocaleString()): AccountUsageSummary {
   const root = recordOrEmpty(raw);
   const result = new AccountUsageSummary();
   result.source = source;
@@ -101,7 +102,7 @@ export function projectAccountUsage(raw: Object | undefined, source: string, mod
       const duration = minutes > 0 ? text('v131_usage_minutes', [String(minutes)])
         : text(name === 'primary' ? 'v131_usage_primary' : 'v131_usage_secondary', []);
       result.lines.push(label + text('v131_usage_remaining', [duration, `${Math.max(0, Math.min(100, 100 - used)).toFixed(0)}%`])
-        + (Number.isFinite(resets) ? ' · ' + text('v131_usage_reset', [new Date(resets * 1000).toLocaleString()]) : ''));
+        + (Number.isFinite(resets) ? ' · ' + text('v131_usage_reset', [formatReset(resets * 1000)]) : ''));
     }
   }
   return result;
