@@ -1,3 +1,6 @@
+import {
+  VOICE_END_CUE_KEY, VOICE_INPUT_ENABLED_KEY, VOICE_SETTING_DEFAULT, voiceInputVisible,
+} from '../core/voice/VoiceInputPreferences';
 import { i18n } from '@kit.LocalizationKit';
 import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceContract';
 import { getVoiceInputService } from '../core/voice/VoiceInputService';
@@ -374,6 +377,14 @@ export struct NewSessionPageContent {
   private newSessionDraftGeneration: number = 0;
   private newSessionInputRevision: number = 0;
   private newSessionDraftCheckpointTimer: number = -1;
+  @StorageProp(VOICE_INPUT_ENABLED_KEY) @Watch('onVoiceInputPreferenceChanged')
+  private voiceInputEnabled: boolean = VOICE_SETTING_DEFAULT;
+  @StorageProp(VOICE_END_CUE_KEY) private voiceEndCueAllowed: boolean = VOICE_SETTING_DEFAULT;
+
+  private onVoiceInputPreferenceChanged(): void {
+    if (!this.voiceInputEnabled) this.cancelPageVoice();
+  }
+
   @State private voicePhase: VoicePhase = VoicePhase.Idle;
   @State private voiceElapsedMs: number = 0;
   @State private voiceLevel: number = 0;
@@ -415,7 +426,8 @@ export struct NewSessionPageContent {
     const epoch = app.auth.sessionEpoch;
     const device = this.selectedDeviceId;
     const voiceScope = this.voiceScopeGeneration;
-    const current = (): boolean => voiceScope === this.voiceScopeGeneration && this.pageActive && this.voicePageVisible && app.appInForeground && app.auth.isLoggedIn
+    const current = (): boolean => voiceScope === this.voiceScopeGeneration && this.pageActive && this.voicePageVisible && app.appInForeground
+      && app.voiceInputPreferences.canUseVoice(app.auth.isLoggedIn)
       && app.auth.sessionEpoch === epoch && this.selectedDeviceId === device;
     this.voiceDevice = device;
     this.voiceEpoch = epoch;
@@ -4006,7 +4018,8 @@ export struct NewSessionPageContent {
           })
       }
       ConversationComposer({
-        voiceAvailable: AppServices.instance.auth.isLoggedIn,
+        voiceAvailable: voiceInputVisible(AppServices.instance.auth.isLoggedIn, this.voiceInputEnabled),
+        voiceEndCueAllowed: this.voiceEndCueAllowed,
         voicePhase: this.voicePhase,
         voiceElapsedMs: this.voiceElapsedMs,
         voiceLevel: this.voiceLevel,

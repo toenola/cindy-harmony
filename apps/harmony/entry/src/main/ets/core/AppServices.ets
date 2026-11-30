@@ -1,3 +1,4 @@
+import { VoiceInputPreferences } from './voice/VoiceInputPreferences';
 import { getVoiceHistoryStore } from './voice/VoiceHistoryStore';
 import { ComposerAttachmentDraftStore } from './attachments/ComposerAttachmentDraftStore';
 import { NEW_SESSION_WORKTREE_CHANNELS, NewSessionWorktreeInvoke } from './tasks/NewSessionWorktree';
@@ -167,6 +168,10 @@ export class AppServices {
   }
   private readonly teammateAvatarRequests: Map<string, Promise<string>> = new Map();
   private readonly http: HarmonyHttp = new HarmonyHttp();
+  readonly voiceInputPreferences: VoiceInputPreferences =
+    new VoiceInputPreferences((key: string, value: boolean): void => {
+      AppStorage.setOrCreate<boolean>(key, value);
+    });
   private readonly settingsStore: SecureStore = new SecureStore();
   readonly cloudChat: CloudChatRuntime = new CloudChatRuntime(this.auth, this.settingsStore);
   usageCards: UsageCardStore | null = null;
@@ -622,6 +627,7 @@ export class AppServices {
       this.taskCompletionPushPreference.init(context),
       this.voiceDictionary.init(context),
       getVoiceHistoryStore().init(context),
+      this.voiceInputPreferences.init(context),
       this.settingsStore.init(context),
       this.messages.initCache(context),
     ]);

@@ -1,4 +1,8 @@
-import { UI_FONT_BODY } from '../components/UiKit';
+import { uiAccessibleString } from '../components/common/UiAccessibility';
+import {
+  VOICE_END_CUE_KEY, VOICE_INPUT_ENABLED_KEY, VOICE_SETTING_DEFAULT,
+} from '../core/voice/VoiceInputPreferences';
+import { UI_FONT_BODY, UI_FONT_LIST_TITLE, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
 import { UiListGroup, UiListRow } from '../components/common/UiList';
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
 import { UiPanelHeading } from '../components/common/UiNavigation';
@@ -49,6 +53,24 @@ struct SettingsPage {
   @State taskCompletionPushBusy: boolean = false;
   @State taskCompletionPushToken: string = '';
   @State taskCompletionPushStatus: string = '';
+
+  @StorageProp(VOICE_INPUT_ENABLED_KEY) private voiceInputEnabled: boolean = VOICE_SETTING_DEFAULT;
+  @StorageProp(VOICE_END_CUE_KEY) private voiceEndCueAllowed: boolean = VOICE_SETTING_DEFAULT;
+  @State private voiceSettingSaving: boolean = false;
+
+  private async changeVoiceSetting(isInput: boolean, value: boolean): Promise<void> {
+    if (this.voiceSettingSaving) return;
+    this.voiceSettingSaving = true;
+    try {
+      const store = AppServices.instance.voiceInputPreferences;
+      if (isInput) await store.setInputEnabled(value);
+      else await store.setEndCueAllowed(value);
+    } catch (_) {
+      uiToast(this.getUIContext(), $r('app.string.settings_voice_save_failed'));
+    } finally {
+      this.voiceSettingSaving = false;
+    }
+  }
 
   @State dictionaryRefreshing: boolean = false;
   @State dictionaryError: string = '';
@@ -672,6 +694,22 @@ struct SettingsPage {
               }
             }
 
+            UiListGroup({
+              heading: $r('app.string.settings_voice_section'), footer: $r('app.string.settings_voice_local'),
+            }) {
+              VoiceSettingToggleRow({
+                label: $r('app.string.settings_voice_input'), checkedValue: this.voiceInputEnabled,
+                rowEnabled: !this.voiceSettingSaving,
+                onChange: (value: boolean): void => { void this.changeVoiceSetting(true, value); },
+              })
+              this.settingsDivider()
+              VoiceSettingToggleRow({
+                label: $r('app.string.settings_voice_end_cue'), checkedValue: this.voiceEndCueAllowed,
+                rowEnabled: !this.voiceSettingSaving && this.voiceInputEnabled,
+                onChange: (value: boolean): void => { void this.changeVoiceSetting(false, value); },
+              })
+            }
+
             UiListGroup({ heading: '语音词典', footer: this.voiceStatus() }) {
               UiListRow({
                 label: '查看词典',
@@ -1132,5 +1170,27 @@ struct HarmonySettingsSwitchRow {
     .width('100%')
     .constraintSize({ minHeight: 52 })
     .padding({ left: 16, right: 12, top: 10, bottom: 10 })
+  }
+}
+
+@Component
+struct VoiceSettingToggleRow {
+  @Require @Prop label: ResourceStr = '';
+  @Prop checkedValue: boolean = true;
+  @Prop rowEnabled: boolean = true;
+  onChange: (value: boolean) => void = (_value: boolean): void => {};
+
+  build() {
+    Row({ space: UI_SPACE_INLINE }) {
+      Text(this.label).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary')).layoutWeight(1).accessibilityLevel('no')
+      Toggle({ type: ToggleType.Switch, isOn: this.checkedValue })
+        .selectedColor($r('app.color.accent'))
+        .enabled(this.rowEnabled)
+        .accessibilityText(uiAccessibleString(this.getUIContext(), this.label))
+        .onChange(this.onChange)
+    }
+    .width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
   }
 }

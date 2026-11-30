@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "settings_voice_section", "value": "语音"},
+    {"name": "settings_voice_input", "value": "语音输入"},
+    {"name": "settings_voice_end_cue", "value": "录音结束提示音"},
+    {"name": "settings_voice_local", "value": "这些偏好仅保存在此设备。"},
+    {"name": "settings_voice_save_failed", "value": "未能保存语音设置"},
     {"name":"voice_empty_transcript","value":"语音识别未返回文字，请重新录音。"},
     {"name":"voice_recognition_failed","value":"语音识别失败，请重试。"},
     {"name": "voice_ui_start", "value": "开始语音输入"},

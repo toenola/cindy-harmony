@@ -1,3 +1,7 @@
+import { NativeVoiceFeedback } from '../components/NativeVoiceFeedback';
+import {
+  VOICE_END_CUE_KEY, VOICE_INPUT_ENABLED_KEY, VOICE_SETTING_DEFAULT, voiceInputVisible,
+} from '../core/voice/VoiceInputPreferences';
 import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceContract';
 import { getVoiceInputService } from '../core/voice/VoiceInputService';
 import { VoiceMicrophonePermission } from '../core/voice/VoiceCapture';
@@ -1267,6 +1271,20 @@ export struct TaskPageContent {
     }
   }
 
+  @StorageProp(VOICE_INPUT_ENABLED_KEY) @Watch('onVoiceInputPreferenceChanged')
+  private voiceInputEnabled: boolean = VOICE_SETTING_DEFAULT;
+  @StorageProp(VOICE_END_CUE_KEY) @Watch('onVoiceEndCuePreferenceChanged')
+  private voiceEndCueAllowed: boolean = VOICE_SETTING_DEFAULT;
+  private askVoiceFeedback?: NativeVoiceFeedback;
+
+  private onVoiceEndCuePreferenceChanged(): void {
+    if (!this.voiceEndCueAllowed) this.askVoiceFeedback?.invalidate();
+  }
+
+  private onVoiceInputPreferenceChanged(): void {
+    if (!this.voiceInputEnabled) this.cancelPageVoice();
+  }
+
   @State private voicePhase: VoicePhase = VoicePhase.Idle;
   @State private voiceElapsedMs: number = 0;
   @State private voiceLevel: number = 0;
@@ -1311,7 +1329,10 @@ export struct TaskPageContent {
 
   private cancelPageVoice(): void {
     this.voiceRun.cancel();
+    this.askVoiceFeedback?.invalidate();
     this.voiceAskId = '';
+    this.askVoiceStarted = false;
+    this.askVoiceDownAt = 0;
     this.askVoiceCancelArmed = false;
     this.voicePermissionDenied = false;
     this.voicePhase = VoicePhase.Idle;
@@ -1326,7 +1347,7 @@ export struct TaskPageContent {
     const voiceScope = this.voiceScopeGeneration;
     const current = (): boolean => voiceScope === this.voiceScopeGeneration
       && this.paneActive && this.isCurrentPresentationScope(scope)
-      && app.appInForeground && app.auth.isLoggedIn;
+      && app.appInForeground && app.voiceInputPreferences.canUseVoice(app.auth.isLoggedIn);
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     if (!context || !current()) return;
     const original = this.input;
@@ -1366,6 +1387,14 @@ export struct TaskPageContent {
   }
 
   private projectVoiceState(state: VoiceSnapshot): void {
+    if (this.voiceAskId && this.voiceEndCueAllowed &&
+      this.voicePhase === VoicePhase.Stopping && state.phase === VoicePhase.Transcribing) {
+      const context = this.getUIContext().getHostContext();
+      if (context !== undefined) {
+        if (this.askVoiceFeedback === undefined) this.askVoiceFeedback = new NativeVoiceFeedback(context);
+        this.askVoiceFeedback.captureStopped();
+      }
+    }
     this.voicePhase = state.phase;
     this.voiceElapsedMs = state.elapsedMs;
     this.voiceLevel = state.level;
@@ -8747,7 +8776,8 @@ export struct TaskPageContent {
           .onClick((): void => { if (!this.incomingDraftRestored) this.restoreComposerDraft(); else void this.consumeIncomingShare(); })
       }
       ConversationComposer({
-        voiceAvailable: AppServices.instance.auth.isLoggedIn,
+        voiceAvailable: voiceInputVisible(AppServices.instance.auth.isLoggedIn, this.voiceInputEnabled),
+        voiceEndCueAllowed: this.voiceEndCueAllowed,
         voicePhase: this.voiceAskId ? VoicePhase.Idle : this.voicePhase,
         voiceElapsedMs: this.voiceElapsedMs,
         voiceLevel: this.voiceLevel,
@@ -11357,7 +11387,8 @@ export struct TaskPageContent {
     const request = item.requestId;
     const question = this.askCurrentIndex(item);
     const voiceScope = this.voiceScopeGeneration;
-    const current = (): boolean => voiceScope === this.voiceScopeGeneration && this.paneActive && app.appInForeground && app.auth.isLoggedIn
+    const current = (): boolean => voiceScope === this.voiceScopeGeneration && this.paneActive && app.appInForeground
+      && app.voiceInputPreferences.canUseVoice(app.auth.isLoggedIn)
       && this.isCurrentPresentationScope(scope) && this.askCurrentIndex(item) === question
       && this.pendingInteractions.some((entry: PendingInteraction): boolean => entry.requestId === request);
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -11484,7 +11515,9 @@ export struct TaskPageContent {
                     .placeholderColor($r('app.color.text_placeholder')).caretColor($r('app.color.chat_input_caret'))
                     .layoutWeight(1).height(46).padding({ left: 14, right: 14 }).borderRadius(0)
                     .backgroundColor(Color.Transparent).enabled(!this.interactionBusy(item))
-                    if (AppServices.instance.auth.isLoggedIn) this.askVoiceButton(item)
+                    if (voiceInputVisible(AppServices.instance.auth.isLoggedIn, this.voiceInputEnabled)) {
+                      this.askVoiceButton(item)
+                    }
                   }.width('100%')
                   if (this.voiceAskId === item.requestId && this.askVoiceInProgress()) {
                     VoiceRecordingPill({

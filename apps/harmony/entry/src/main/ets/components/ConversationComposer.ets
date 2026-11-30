@@ -409,7 +409,7 @@ export struct ConversationComposer {
   }
 
   /** The page owns its run, permission and selection-aware onInsert callback. */
-  @Prop voiceAvailable: boolean = false;
+  @Prop @Watch('onVoiceAvailabilityChanged') voiceAvailable: boolean = false;
   @Prop @Watch('onVoiceFeedbackPhase') voicePhase: VoicePhase = VoicePhase.Idle;
   @Prop @Watch('onVoiceFeedbackPhase') voiceElapsedMs: number = 0;
   @Prop voiceLevel: number = 0;
@@ -426,9 +426,23 @@ export struct ConversationComposer {
   private voiceLastRelease: number = 0;
 
   voiceFeedbackPort?: VoiceFeedbackPort;
-  @Prop voiceEndCueAllowed: boolean = true;
+  @Prop @Watch('onVoiceEndCuePreferenceChanged') voiceEndCueAllowed: boolean = true;
   private voiceFeedbackTiming: VoiceFeedbackTiming = new VoiceFeedbackTiming();
   private nativeVoiceFeedback?: NativeVoiceFeedback;
+
+  private onVoiceAvailabilityChanged(): void {
+    if (this.voiceAvailable) return;
+    this.nativeVoiceFeedback?.invalidate();
+    this.voiceFeedbackTiming = new VoiceFeedbackTiming();
+    this.voicePointerActive = false;
+    this.voicePointerStartedRun = false;
+    this.voiceCancelArmed = false;
+    this.voiceLastRelease = 0;
+  }
+
+  private onVoiceEndCuePreferenceChanged(): void {
+    if (!this.voiceEndCueAllowed) this.nativeVoiceFeedback?.invalidate();
+  }
 
   private onVoiceFeedbackPhase(): void {
     if (!this.voiceAvailable) return;

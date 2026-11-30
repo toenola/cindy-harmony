@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "settings_voice_section", "value": "音声"},
+    {"name": "settings_voice_input", "value": "音声入力"},
+    {"name": "settings_voice_end_cue", "value": "録音終了音"},
+    {"name": "settings_voice_local", "value": "これらの設定はこの端末にのみ保存されます。"},
+    {"name": "settings_voice_save_failed", "value": "音声設定を保存できませんでした"},
     {"name":"voice_empty_transcript","value":"音声認識でテキストを取得できませんでした。もう一度録音してください。"},
     {"name":"voice_recognition_failed","value":"音声認識に失敗しました。もう一度お試しください。"},
     {"name": "voice_ui_start", "value": "音声入力を開始"},

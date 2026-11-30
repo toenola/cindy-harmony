@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "settings_voice_section", "value": "음성"},
+    {"name": "settings_voice_input", "value": "음성 입력"},
+    {"name": "settings_voice_end_cue", "value": "녹음 종료 알림음"},
+    {"name": "settings_voice_local", "value": "이 설정은 이 기기에만 저장됩니다."},
+    {"name": "settings_voice_save_failed", "value": "음성 설정을 저장하지 못했습니다"},
     {"name":"voice_empty_transcript","value":"음성 인식 결과가 비어 있습니다. 다시 녹음해 주세요."},
     {"name":"voice_recognition_failed","value":"음성 인식에 실패했습니다. 다시 시도해 주세요."},
     {"name": "voice_ui_start", "value": "음성 입력 시작"},

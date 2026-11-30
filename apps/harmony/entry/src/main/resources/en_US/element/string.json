@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "settings_voice_section", "value": "Voice"},
+    {"name": "settings_voice_input", "value": "Voice input"},
+    {"name": "settings_voice_end_cue", "value": "Recording end sound"},
+    {"name": "settings_voice_local", "value": "These preferences are saved only on this device."},
+    {"name": "settings_voice_save_failed", "value": "Could not save voice settings"},
     {"name":"voice_empty_transcript","value":"Speech recognition returned no text. Record again."},
     {"name":"voice_recognition_failed","value":"Speech recognition failed. Try again."},
     {"name": "voice_ui_start", "value": "Start voice input"},

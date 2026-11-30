@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "settings_voice_section", "value": "語音"},
+    {"name": "settings_voice_input", "value": "語音輸入"},
+    {"name": "settings_voice_end_cue", "value": "錄音結束提示音"},
+    {"name": "settings_voice_local", "value": "這些偏好僅儲存在此裝置。"},
+    {"name": "settings_voice_save_failed", "value": "無法儲存語音設定"},
     {"name":"voice_empty_transcript","value":"語音辨識未回傳文字，請重新錄音。"},
     {"name":"voice_recognition_failed","value":"語音辨識失敗，請再試一次。"},
     {"name": "voice_ui_start", "value": "開始語音輸入"},
