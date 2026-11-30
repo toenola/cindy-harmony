@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "relay_sheet_timeout", "value": "관리 컴퓨터가 제한 시간 안에 요청을 승인하지 않았습니다."},
     {"name": "settings_other_group", "value": "기타 설정"},
     {"name": "settings_audit_dictionary_error", "value": "일부 컴퓨터와 동기화하지 못했습니다. 이전에 동기화된 항목은 그대로 표시됩니다."},
     {"name": "settings_audit_language", "value": "언어"},

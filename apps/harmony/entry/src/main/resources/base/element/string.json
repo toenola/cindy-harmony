@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "relay_sheet_timeout", "value": "等待管理电脑放行超时。"},
     {"name": "settings_other_group", "value": "其他配置项"},
     {"name": "settings_audit_dictionary_error", "value": "部分电脑暂时无法同步，已保留上次同步的词条。"},
     {"name": "settings_audit_language", "value": "语言"},

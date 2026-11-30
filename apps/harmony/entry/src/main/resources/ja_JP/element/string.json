@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "relay_sheet_timeout", "value": "管理元のパソコンからの承認が時間内に得られませんでした。"},
     {"name": "settings_other_group", "value": "その他の設定"},
     {"name": "settings_audit_dictionary_error", "value": "一部のパソコンと同期できませんでした。同期済みの項目は引き続き表示されます。"},
     {"name": "settings_audit_language", "value": "言語"},

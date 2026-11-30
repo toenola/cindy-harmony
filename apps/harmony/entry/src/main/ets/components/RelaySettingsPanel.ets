@@ -1,9 +1,9 @@
 import { UiListGroup, UiListRow } from './common/UiList';
 import { UiActionButton, UiActionKind } from './common/UiActions';
-import { UiPanelHeading } from './common/UiNavigation';
+import { uiSheetOptions } from './common/UiOverlay';
+import { relayJoinView, relayJoinErrorKey, relayJoinCanRetry } from '../core/device-link/RelayJoinPresentation';
 import { UiInlineError } from './common/UiStatus';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { router } from '@kit.ArkUI';
 import { RelayAccountDirectory, RelayAccountOffer } from '../core/device-link/RelayAccountDirectory';
 import { AppServices } from '../core/AppServices';
 import { AppConfig } from '../AppConfig';
@@ -11,14 +11,16 @@ import { RelayRoute } from '../core/device-link/RelayRoute';
 import { RelayEnrollment, RelayEnrollmentAccount } from '../core/device-link/RelayEnrollment';
 import { parseRelayJoinLink } from '../core/device-link/RelayJoinLink';
 import { harmonyV12String } from '../core/HarmonyStrings';
-import { UI_RADIUS_CONTAINER, uiFontSize } from './UiKit';
+import { UI_FONT_TITLE_S, UI_SPACE_PAGE, uiFontSize } from './UiKit';
 
 const RELAY_SETTINGS_ROW_MIN_HEIGHT = 48;
 
 @Component
 export struct RelaySettingsPanel {
-  @Prop joinOnly: boolean = false;
-  @Prop offerJson: string = '';
+  @State private sheetOpen: boolean = false;
+  @State private sheetMode: string = '';
+  @State private detailName: string = '';
+  @State private detailAddress: string = '';
   @BuilderParam otherSettings: () => void = this.emptyOtherSettings;
 
   @Builder
@@ -37,7 +39,6 @@ export struct RelaySettingsPanel {
   @State private preferAgentNet: boolean = false;
   @State private canToggle: boolean = false;
   @State private custom: boolean = false;
-  @State private editing: boolean = false;
   @State private offers: RelayAccountOffer[] = [];
   @State private phase: string = '';
   private presetSeed: string = '';
@@ -50,14 +51,10 @@ export struct RelaySettingsPanel {
   aboutToAppear(): void {
     this.mounted = true;
     this.epoch = AppServices.instance.auth.sessionEpoch;
-    if (!this.joinOnly) {
-      this.uri = AppServices.instance.takePendingRelayLink();
-      this.editing = this.uri.length > 0;
-    }
+    const pendingLink = AppServices.instance.takePendingRelayLink();
     this.sync();
-    if (this.joinOnly && this.offerJson) {
-      this.selectedOffer = JSON.parse(this.offerJson) as RelayAccountOffer;
-    } else if (!this.joinOnly) void this.loadOffers();
+    if (pendingLink) this.openLinkSheet(pendingLink);
+    void this.loadOffers();
     this.unsubscribe = AppServices.instance.onStatus(() => this.sync());
   }
   aboutToDisappear(): void {
@@ -108,7 +105,6 @@ export struct RelaySettingsPanel {
     this.busy = true;
     this.issue = '';
     this.code = '';
-    this.editing = false;
     this.phase = 'account_invite';
     try {
       const services = AppServices.instance;
@@ -136,6 +132,7 @@ export struct RelaySettingsPanel {
     }
     const services = AppServices.instance;
     const generation = ++this.generation;
+    this.phase = 'enrollment';
     this.busy = true;
     this.issue = '';
     this.code = '';
@@ -157,18 +154,11 @@ export struct RelaySettingsPanel {
       await services.activateRelay(true);
       this.current(generation);
       this.joined = true;
-      this.editing = false;
       this.uri = '';
       this.code = '';
       this.sync();
     } catch (error) {
       if (this.mounted && this.epoch === services.auth.sessionEpoch && generation === this.generation) {
-        const message = error instanceof Error ? error.message : '';
-        const key = /OWNER_MISMATCH/.test(message) ? 'relay_owner_mismatch'
-          : /ACCOUNT_INVITATION/.test(message) ? 'relay_account_invitation'
-          : /REJECTED/.test(message) ? 'relay_rejected'
-          : /EXPIRED|CODE_INVALID/.test(message) ? 'relay_expired' : 'relay_join_failed';
-        this.issue = this.label(key);
         this.reportFailure(error);
       }
     } finally {
@@ -179,12 +169,11 @@ export struct RelaySettingsPanel {
     const message = error instanceof Error ? error.message : '';
     const safe = /^[A-Z][A-Z0-9_]{2,100}$/.test(message) ? message : (error instanceof Error ? error.name : 'UNKNOWN');
     hilog.warn(0, 'CindyRelay', 'join stage=%{public}s code=%{public}s', this.phase, safe);
-    this.issue = this.label(safe === 'RELAY_OWNER_UNAVAILABLE' ? 'relay_owner_unavailable' : 'relay_account_failed');
+    this.issue = this.label(relayJoinErrorKey(safe, this.sheetMode === 'offer'));
   }
   private cancel(): void {
     this.generation += 1;
     this.busy = false;
-    this.editing = false;
     this.uri = '';
     this.presetSeed = '';
     this.code = '';
@@ -224,6 +213,49 @@ export struct RelaySettingsPanel {
     }
   }
 
+  private openLinkSheet(uri: string = ''): void {
+    if (this.busy || this.sheetOpen) return;
+    this.issue = '';
+    this.sheetMode = 'link';
+    this.uri = uri;
+    this.sheetOpen = true;
+  }
+
+  private openOfferSheet(offer: RelayAccountOffer): void {
+    if (this.busy || this.sheetOpen) return;
+    this.issue = '';
+    this.sheetMode = 'offer';
+    this.selectedOffer = offer;
+    this.sheetOpen = true;
+  }
+
+  private openCurrentSheet(): void {
+    if (this.busy || this.sheetOpen) return;
+    this.issue = '';
+    this.sheetMode = 'current';
+    this.detailName = this.currentRelayName();
+    this.detailAddress = RelayRoute.instance.apiBase;
+    this.sheetOpen = true;
+  }
+
+  private finishSheet(): void {
+    if (!this.sheetMode) return;
+    this.cancel();
+    this.joined = false;
+    this.sheetMode = '';
+    this.selectedOffer = new RelayAccountOffer();
+    this.detailAddress = '';
+    this.detailName = '';
+    this.sheetOpen = false;
+    this.sync();
+  }
+
+  private submitSheet(): void {
+    if (!this.sheetOpen || this.busy || this.joined) return;
+    if (this.sheetMode === 'offer') void this.joinOffer(this.selectedOffer);
+    else if (this.sheetMode === 'link') void this.join();
+  }
+
   private currentRelayName(): string {
     const route = RelayRoute.instance;
     const relayId = route.legacy?.relayId ?? route.agentNet?.relayId;
@@ -246,9 +278,7 @@ export struct RelaySettingsPanel {
       UiListGroup({ outlined: true, heading: this.label('relay_service'), footer: this.label(this.encrypted ? 'relay_encrypted' : 'relay_boundary') }) {
         if (this.custom) {
           UiListRow({ label: $r('app.string.settings_audit_relay_current'), rowMinHeight: RELAY_SETTINGS_ROW_MIN_HEIGHT, value: this.currentRelayName(),
-            showChevron: true, onRowClick: () => {
-              void router.pushUrl({ url: 'pages/RelayJoinPage', params: { current: true, name: this.currentRelayName() } });
-            } })
+            showChevron: true, onRowClick: () => this.openCurrentSheet() })
         } else {
           UiListRow({ label: $r('app.string.settings_audit_relay_current'), rowMinHeight: RELAY_SETTINGS_ROW_MIN_HEIGHT, value: this.name })
         }
@@ -257,7 +287,7 @@ export struct RelaySettingsPanel {
           UiListRow({ label: this.label('relay_switch_official'), rowEnabled: !this.busy,
             rowMinHeight: RELAY_SETTINGS_ROW_MIN_HEIGHT, showUnselectedIndicator: true,
             onRowClick: () => void this.official() })
-          if (this.issue && !this.editing) {
+          if (this.issue && !this.sheetOpen) {
             Text(this.issue).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).padding(16)
           }
         }
@@ -265,7 +295,7 @@ export struct RelaySettingsPanel {
           ForEach(this.offers, (offer: RelayAccountOffer) => {
             this.settingsDivider()
             UiListRow({ label: offer.name, value: offer.ownerDeviceName, showChevron: true,
-              onRowClick: () => { if (!this.busy) router.pushUrl({ url: 'pages/RelayJoinPage', params: { offer: JSON.stringify(offer) } }); } })
+              onRowClick: () => this.openOfferSheet(offer) })
           }, (offer: RelayAccountOffer) => offer.ownerDeviceId)
           if (this.offers.length === 0) {
             this.settingsDivider()
@@ -279,17 +309,7 @@ export struct RelaySettingsPanel {
           }
           this.settingsDivider()
           UiListRow({ label: this.label('relay_share_join'), showChevron: true,
-            onRowClick: () => { if (!this.busy) this.editing = !this.editing; } })
-        }
-        if (this.editing) {
-          Column({ space: 12 }) {
-            TextArea({ text: this.uri, placeholder: this.label('relay_link') }).height(100).maxLength(2048).enabled(!this.busy)
-              .onChange((value: string) => { this.uri = value; this.presetSeed = ''; })
-            UiActionButton({ label: this.label('relay_submit'), kind: UiActionKind.Primary,
-              actionEnabled: !this.busy && this.uri.trim().length > 0, onAction: () => void this.join() })
-            if (this.code) { Text(this.code).fontSize(uiFontSize(28)).fontColor($r('app.color.text_primary')) }
-            if (this.issue) { Text(this.issue).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')) }
-          }.padding(16).width('100%')
+            onRowClick: () => this.openLinkSheet() })
         }
       }
       UiListGroup({ outlined: true, heading: $r('app.string.settings_other_group') }) {
@@ -310,34 +330,75 @@ export struct RelaySettingsPanel {
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
-  build() {
-    if (this.joinOnly) {
-      Column({ space: 20 }) {
-        UiPanelHeading({ heading: this.joined ? this.label('relay_joined') : this.selectedOffer.name })
-        if (!this.joined) {
-          Text(this.selectedOffer.baseUrl).fontSize(uiFontSize(14)).fontColor($r('app.color.text_secondary'))
-          Text(this.selectedOffer.ownerDeviceName).fontSize(uiFontSize(14)).fontColor($r('app.color.text_secondary'))
-        }
-        if (this.busy) {
-          LoadingProgress().width(28).height(28)
-          Text(this.label('relay_account_waiting')).fontColor($r('app.color.text_secondary'))
-          UiActionButton({ label: this.label('relay_cancel'), onAction: () => { this.cancel(); router.back(); } })
-        } else if (this.joined) {
-          Text(this.label('relay_joined_note')).fontColor($r('app.color.text_secondary'))
-          UiActionButton({ label: this.label('relay_done'), onAction: () => router.back() })
-        } else if (this.offerJson.length > 0) {
-          if (this.issue) {
-            UiInlineError({ message: this.issue })
-          } else {
-            Text($r('app.string.settings_audit_relay_join_hint')).fontColor($r('app.color.text_secondary'))
-          }
-          UiActionButton({ label: this.label(this.issue ? 'relay_retry' : 'relay_submit'), kind: UiActionKind.Primary,
-            onAction: () => { if (!this.busy) void this.joinOffer(this.selectedOffer); } })
-        }
-      }.width('100%').alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Start).padding({ top: 32, bottom: 24, left: 24, right: 24 })
-    } else {
-      this.settingsBody()
-    }
+  private sheetView(): string {
+    return relayJoinView(this.busy, this.joined, this.issue.length > 0);
   }
 
+  @Builder
+  private sheetAction(label: ResourceStr, action: () => void) {
+    UiActionButton({ label: label, onAction: action }).width('100%')
+  }
+
+  @Builder
+  private relaySheet() {
+    Column({ space: 12 }) {
+      if (this.sheetMode === 'current') {
+        Text(this.detailName).fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).width('100%')
+        Text(this.detailAddress).fontColor($r('app.color.text_secondary')).width('100%')
+      } else {
+        if (this.sheetMode === 'offer') {
+          Text(this.selectedOffer.name).fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).width('100%')
+          Text(this.selectedOffer.baseUrl).fontColor($r('app.color.text_secondary')).width('100%')
+          Text(this.selectedOffer.ownerDeviceName).fontColor($r('app.color.text_secondary')).width('100%')
+        }
+        if (this.sheetView() === 'waiting') {
+          Row({ space: 12 }) {
+            LoadingProgress().width(28).height(28)
+            Text(this.label('relay_account_waiting')).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+          }.width('100%')
+          if (this.code) {
+            Text(this.code).fontSize(uiFontSize(28)).fontColor($r('app.color.text_primary')).width('100%')
+          }
+          this.sheetAction(this.label('relay_cancel'), () => this.finishSheet())
+        } else if (this.sheetView() === 'joined') {
+          Text(this.label('relay_joined')).fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).width('100%')
+          Text(this.label('relay_joined_note')).fontColor($r('app.color.text_secondary')).width('100%')
+          this.sheetAction(this.label('relay_done'), () => this.finishSheet())
+        } else {
+          if (this.sheetView() === 'failed') {
+            UiInlineError({ message: this.issue })
+          } else {
+            Text($r('app.string.settings_audit_relay_join_hint')).fontColor($r('app.color.text_secondary')).width('100%')
+          }
+          if (this.sheetMode === 'link') {
+            TextArea({ text: this.uri, placeholder: this.label('relay_link') }).width('100%').height(92).maxLength(2048)
+              .onChange((value: string) => { this.uri = value; this.presetSeed = ''; this.issue = ''; })
+          }
+          if (this.sheetMode === 'offer' || this.sheetMode === 'link') {
+            UiActionButton({
+              label: this.label(this.sheetView() === 'failed' && relayJoinCanRetry(this.sheetMode === 'offer', this.uri)
+                ? 'relay_retry' : 'relay_submit'),
+              actionEnabled: relayJoinCanRetry(this.sheetMode === 'offer', this.uri),
+              onAction: () => this.submitSheet(),
+            }).width('100%')
+          }
+        }
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start).padding(UI_SPACE_PAGE)
+  }
+
+  build() {
+    Column() {
+      this.settingsBody()
+    }
+    .width('100%')
+    .bindSheet($$this.sheetOpen, this.relaySheet(), uiSheetOptions(
+      this.sheetMode === 'current' ? $r('app.string.settings_audit_relay_current') : $r('app.string.relay_join_title'),
+      () => this.finishSheet(), SheetSize.FIT_CONTENT, {
+        onWillDismiss: (action: DismissSheetAction): void => {
+          this.cancel();
+          action.dismiss();
+        },
+      }))
+  }
 }

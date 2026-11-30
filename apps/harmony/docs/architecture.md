@@ -132,7 +132,7 @@ entry/src/main/ets/
 | `NewSessionPage.ets` | 新建或编辑任务：Agent、模型、权限、工作目录、附件、首条消息和恢复 |
 | `TaskPage.ets` | 会话详情：消息流、工作过程、Tool / Todo、Composer、附件、交互请求、搜索、分页和媒体预览 |
 | `SettingsPage.ets` | 设置入口和退出登录 |
-| `RelayJoinPage.ets` | 同账号中转的一键加入、等待管理电脑放行与成功返回；复用 `RelaySettingsPanel` 的加入状态 |
+| `RelaySettingsPanel.ets` | 设置内底部表单展示当前中转详情、加入申请、等待放行和结果 |
 
 当前大量会话 builder 仍集中在 `TaskPage.ets`，任务列表 UI 集中在 `TaskListPage.ets`。不要按早期架构草图假设每种卡片都已有独立组件。
 

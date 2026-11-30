@@ -5,7 +5,6 @@
     "pages/TaskListPage",
     "pages/NewSessionPage",
     "pages/TaskPage",
-    "pages/SettingsPage",
-    "pages/RelayJoinPage"
+    "pages/SettingsPage"
   ]
 }
