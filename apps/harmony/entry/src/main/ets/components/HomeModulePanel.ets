@@ -281,7 +281,7 @@ export struct HomeModulePanel {
     if (this.request.kind === 'shared' && this.sharedReady) {
       SharedTasksPanel({ store: this.shared ?? undefined, labels: createSharedTaskLabels(this.locale),
         ownerDeviceId: this.request.deviceId, ownerSessionId: this.request.sessionId,
-        initialInvitation: this.request.invitation,
+        initialInvitation: this.request.invitation, onClose: this.onClose,
         onOpenGuest: (access: SharedTaskAccess): void => { AppServices.instance.openSharedTask(access.target); this.onClose(); },
         onCopy: async (text: string): Promise<void> => {
           await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
@@ -329,7 +329,7 @@ export struct HomeModulePanel {
       Column() {
         // Project settings owns its title bar, including discard confirmation.
         // Chat also owns its title bar once ready.
-        if (this.request.kind !== 'project' &&
+        if (this.request.kind !== 'project' && !(this.request.kind === 'shared' && this.sharedReady) &&
           !(this.request.kind === 'chat' && this.chatReady && !this.choosingDirectory)) {
           Row({ space: 4 }) {
             UiIconButton({

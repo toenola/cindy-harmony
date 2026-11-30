@@ -607,13 +607,6 @@ struct SettingsPage {
   private otherSettingsRows() {
     PromptRecommendationSettings({ inlineInSettingsGroup: true })
     this.settingsDivider()
-    UiListRow({ label: harmonyV12String(this.getUIContext().getHostContext(), 'v139_home_shared'),
-      showChevron: true, onRowClick: (): void => {
-        AppServices.instance.openSharedManagement();
-        try { router.back({ url: 'pages/TaskListPage' }); }
-        catch (_error) { void router.replaceUrl({ url: 'pages/TaskListPage' }); }
-      } })
-    this.settingsDivider()
     UiListRow({ label: $r('app.string.settings_audit_language'),
       value: $r('app.string.settings_audit_simplified_chinese') })
   }

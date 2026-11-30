@@ -1546,7 +1546,7 @@ struct TaskListPage {
   // 列表顶部不再放文字按钮行（对齐 Mobile 首页）：
   // - 新建项目：新建任务页项目选择器末尾（NewSessionPage → openProjectCreateFromDraft）；
   // - 资源：标题「所有任务」下拉菜单里的「资源」项（scopeMenuContent）；
-  // - 群聊：「伙伴」标题行的「+」；共享任务暂不提供首页入口（底层 SharedTasksPanel / SharedTaskRuntime 保留）。
+  // - 群聊：「伙伴」标题行的「+」；共享任务：任务范围菜单中的独立入口。
 
   /** 新建任务页项目选择器的「新建项目」：在草稿上方打开现有新建项目面板，草稿文字和附件保持不变。 */
   private openProjectCreateFromDraft(deviceId: string): void {
@@ -4782,6 +4782,14 @@ struct TaskListPage {
           .onClick(() => {
             this.scopeMenuOpen = false;
             this.openModule('resources');
+          })
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.person_2')),
+          content: this.v12String('v139_home_shared'),
+        })
+          .onClick(() => {
+            this.scopeMenuOpen = false;
+            this.openModule('shared');
           })
       }
       if (this.devices.length > 0) {
