@@ -6793,13 +6793,13 @@ export struct TaskPageContent {
               this.composerBar()
             }
             .width('100%')
+            .onAreaChange((_old: Area, area: Area) => {
+              const height = Number(area.height);
+              if (height > 0 && height !== this.composerDockHeight) this.composerDockHeight = height;
+            })
             .transition(uiRevealTransition())
           }
           .width('100%')
-          .onAreaChange((_old: Area, area: Area) => {
-            const height = Number(area.height);
-            if (height > 0 && height !== this.composerDockHeight) this.composerDockHeight = height;
-          })
         }
         .width('100%')
         .clip(false)

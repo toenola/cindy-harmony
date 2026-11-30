@@ -1,8 +1,8 @@
 import { window } from '@kit.ArkUI';
 
-const DOCK_FADE_HEIGHT = 48;
+const DOCK_FADE_HEIGHT = 10;
 
-/** One pane-wide masked backdrop beneath the editor and status line. */
+/** One pane-wide masked backdrop beneath the measured editor only. */
 @Component
 export struct ComposerDockBackdrop {
   @Prop dockHeight: number = 0;
