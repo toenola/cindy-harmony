@@ -4,7 +4,7 @@ import { UiEmptyState, UiInlineError } from '../common/UiStatus';
 import { UI_FONT_TITLE_S, UI_FONT_LIST_TITLE, UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_PAGE, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
 import { SharedTasksStore } from '../../core/shared-tasks/SharedTasksStore';
-import { UnavailableSharedTasksHost, SharedTaskItem, SharedTaskMember } from '../../core/shared-tasks/SharedTaskModels';
+import { UnavailableSharedTasksHost, SharedTaskDetail, SharedTaskItem, SharedTaskMember } from '../../core/shared-tasks/SharedTaskModels';
 import { SharedTaskAccess } from '../../core/shared-tasks/SharedTaskAccess';
 import { SharedTaskLabels } from './SharedTaskStrings';
 
@@ -19,7 +19,27 @@ export struct SharedTasksPanel {
   onClose: () => void = (): void => {};
   onOpenGuest: (access: SharedTaskAccess) => void = (): void => {};
   onCopy: (invitation: string) => Promise<void> = async (): Promise<void> => {};
-  @State private revision: number = 0;
+  @State private loading: boolean = false;
+  @State private loaded: boolean = false;
+  @State private busy: boolean = false;
+  @State private issue: string = '';
+  @State private ended: boolean = false;
+  @State private invitation: string = '';
+  @State private detail: SharedTaskDetail | null = null;
+  @State private ownedRows: SharedTaskItem[] = [];
+  @State private joinedRows: SharedTaskItem[] = [];
+
+  private syncStore(): void {
+    this.loading = this.store.loading;
+    this.loaded = this.store.loaded;
+    this.busy = this.store.busy;
+    this.issue = this.store.issue;
+    this.ended = this.store.ended;
+    this.invitation = this.store.invitation;
+    this.detail = this.store.detail;
+    this.ownedRows = this.store.owned();
+    this.joinedRows = this.store.joined();
+  }
   @State private tabOwned: boolean = true;
   @State private input: string = '';
   @State private joinOpen: boolean = false;
@@ -28,7 +48,7 @@ export struct SharedTasksPanel {
   private lastAccess: SharedTaskAccess | null = null;
   aboutToAppear(): void {
     this.unsubscribe = this.store.onChanged((): void => {
-      this.revision++;
+      this.syncStore();
       if (this.store.access && this.lastAccess !== this.store.access) {
         this.lastAccess = this.store.access; this.store.setTaskVisible(true); this.onOpenGuest(this.store.access);
       }
@@ -37,6 +57,7 @@ export struct SharedTasksPanel {
     if (this.initialInvitation) { this.input = this.initialInvitation; this.joinOpen = true; }
     if (this.ownerDeviceId && this.ownerSessionId) { this.selected = true; this.store.selectOwnerTask(this.ownerDeviceId, this.ownerSessionId); }
     this.store.setVisible(true);
+    this.syncStore();
   }
   aboutToDisappear(): void { this.unsubscribe?.(); this.unsubscribe = null; this.store.setVisible(false); this.input = ''; this.joinOpen = false; }
   private confirm(title: string, action: () => void): void {
@@ -44,94 +65,97 @@ export struct SharedTasksPanel {
   }
   build() {
     Column({ space: UI_SPACE_GROUP }) {
-      if (this.revision >= 0) {
-        Row({ space: 4 }) {
-          UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.labels.back, onAction: (): void => {
-            if (this.selected && !this.ownerSessionId) { this.selected = false; this.store.showList(); }
-            else this.onClose();
-          } })
-          Text(this.labels.title).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          UiIconButton({
-            glyph: $r('sys.symbol.arrow_clockwise'), label: this.labels.refresh,
-            actionEnabled: !this.store.loading && !this.store.busy,
-            onAction: (): void => { void this.store.refresh(); },
+      Row({ space: 4 }) {
+        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.labels.back, onAction: (): void => {
+          if (this.selected && !this.ownerSessionId) { this.selected = false; this.store.showList(); }
+          else this.onClose();
+        } })
+        Text(this.labels.title).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        UiIconButton({
+          glyph: $r('sys.symbol.arrow_clockwise'), label: this.labels.refresh,
+          actionEnabled: !this.loading && !this.busy,
+          onAction: (): void => { void this.store.refresh(); },
+        })
+        UiIconButton({
+          glyph: $r('sys.symbol.plus'), label: this.labels.join,
+          actionEnabled: !this.busy,
+          onAction: (): void => { this.joinOpen = !this.joinOpen; this.input = ''; },
+        })
+      }.width('100%').constraintSize({ minHeight: 56 }).padding({ left: 4, right: UI_SPACE_PAGE })
+      Column({ space: UI_SPACE_GROUP }) {
+        if (!this.selected) {
+          UiSegmented({
+            labels: [this.labels.owned, this.labels.joined],
+            selectedIndex: this.tabOwned ? 0 : 1,
+            onSelectionChange: (index: number): void => { this.tabOwned = index === 0; },
+          }).width('100%')
+        }
+        if (this.issue) {
+          UiInlineError({ message: this.labels.issue(this.issue),
+            actionLabel: this.labels.refresh,
+            onAction: !this.loading && !this.busy ? (): void => { void this.store.refresh(); } : undefined,
           })
-          UiIconButton({
-            glyph: $r('sys.symbol.plus'), label: this.labels.join,
-            actionEnabled: !this.store.busy,
-            onAction: (): void => { this.joinOpen = !this.joinOpen; this.input = ''; },
-          })
-        }.width('100%').constraintSize({ minHeight: 56 }).padding({ left: 4, right: UI_SPACE_PAGE })
-        Column({ space: UI_SPACE_GROUP }) {
-          if (!this.selected) {
-            UiSegmented({
-              labels: [this.labels.owned, this.labels.joined],
-              selectedIndex: this.tabOwned ? 0 : 1,
-              onSelectionChange: (index: number): void => { this.tabOwned = index === 0; },
-            }).width('100%')
+        }
+        if (this.loading || this.busy) {
+          LoadingProgress().width(24).height(24).color($r('app.color.text_secondary'))
+        }
+        if (this.joinOpen) {
+          TextArea({ text: this.input, placeholder: this.labels.invitation }).height(100).maxLength(8192).enabled(!this.busy)
+            .onChange((value: string): void => { this.input = value; })
+          Row({ space: UI_SPACE_INLINE }) {
+            UiActionButton({ label: this.labels.cancel, onAction: (): void => { this.input = ''; this.joinOpen = false; } })
+            Button(this.labels.join).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy && !!this.input.trim()).onClick((): void => {
+              void this.store.join(this.input).then((): void => { if (this.store.access) { this.input = ''; this.joinOpen = false; } });
+            })
           }
-          if (this.store.issue) { UiInlineError({ message: this.labels.issue(this.store.issue) }) }
-          if (this.store.loading || this.store.busy) {
-            LoadingProgress().width(24).height(24).color($r('app.color.text_secondary'))
-          }
-          if (this.joinOpen) {
-            TextArea({ text: this.input, placeholder: this.labels.invitation }).height(100).maxLength(8192).enabled(!this.store.busy)
-              .onChange((value: string): void => { this.input = value; })
-            Row({ space: UI_SPACE_INLINE }) {
-              UiActionButton({ label: this.labels.cancel, onAction: (): void => { this.input = ''; this.joinOpen = false; } })
-              Button(this.labels.join).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.store.busy && !!this.input.trim()).onClick((): void => {
-                void this.store.join(this.input).then((): void => { if (this.store.access) { this.input = ''; this.joinOpen = false; } });
-              })
+        }
+        if (this.selected && this.detail) {
+          Text(this.detail.title).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
+          Button(this.labels.open).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy).onClick((): void => { if (this.detail) void this.store.open(this.detail.sharedTaskId); })
+          if (this.store.isOwner()) {
+            Button(this.labels.invite).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy).onClick((): void => { void this.store.invite(); })
+            if (this.invitation) {
+              Button(this.labels.copy).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick((): void => { void this.onCopy(this.invitation).catch((): void => { this.store.issue = 'failed'; this.syncStore(); }); })
             }
-          }
-          if (this.selected && this.store.detail) {
-            Text(this.store.detail.title).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
-            Button(this.labels.open).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.store.busy).onClick((): void => { if (this.store.detail) void this.store.open(this.store.detail.sharedTaskId); })
-            if (this.store.isOwner()) {
-              Button(this.labels.invite).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.store.busy).onClick((): void => { void this.store.invite(); })
-              if (this.store.invitation) {
-                Button(this.labels.copy).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick((): void => { void this.onCopy(this.store.invitation).catch((): void => { this.store.issue = 'failed'; this.revision++; }); })
-              }
-              Text(this.labels.members).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-              List({ space: UI_SPACE_INLINE }) {
-                ForEach(this.store.detail.guests, (member: SharedTaskMember) => {
-                  ListItem() {
-                    Row({ space: UI_SPACE_INLINE }) {
-                      Text(member.displayName).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).layoutWeight(1)
-                      Button(this.labels.remove).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.store.busy).onClick((): void => this.confirm(this.labels.remove, (): void => { void this.store.remove(member.memberId); }))
-                    }.width('100%')
-                  }
-                }, (member: SharedTaskMember): string => member.memberId)
-              }.layoutWeight(1)
-              Button(this.labels.stop).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontColor($r('app.color.danger')).enabled(!this.store.busy)
-                .onClick((): void => this.confirm(this.labels.stop, (): void => { void this.store.closeSharing(); }))
-            } else {
-              Button(this.labels.leave).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontColor($r('app.color.danger')).enabled(!this.store.busy)
-                .onClick((): void => this.confirm(this.labels.leave, (): void => { void this.store.leave(); }))
-            }
-          } else if (this.selected && this.ownerSessionId && !this.store.ended && !this.store.issue) {
-            Button(this.labels.share).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.store.busy && this.store.loaded).onClick((): void => { void this.store.start(); })
-          } else if (!this.selected) {
-            if (this.store.loaded && !this.store.issue && !this.store.loading &&
-              (this.tabOwned ? this.store.owned() : this.store.joined()).length === 0) {
-              UiEmptyState({ heading: this.labels.empty })
-            }
+            Text(this.labels.members).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
             List({ space: UI_SPACE_INLINE }) {
-              ForEach(this.tabOwned ? this.store.owned() : this.store.joined(), (item: SharedTaskItem) => {
+              ForEach(this.detail.guests, (member: SharedTaskMember) => {
                 ListItem() {
                   Row({ space: UI_SPACE_INLINE }) {
-                    Text(item.title).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
-                    Button(this.labels.manage).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick((): void => { this.selected = true; this.store.select(item.sharedTaskId); })
-                    Button(this.labels.open).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.store.busy).onClick((): void => { void this.store.open(item.sharedTaskId); })
+                    Text(member.displayName).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).layoutWeight(1)
+                    Button(this.labels.remove).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy).onClick((): void => this.confirm(this.labels.remove, (): void => { void this.store.remove(member.memberId); }))
                   }.width('100%')
                 }
-              }, (item: SharedTaskItem): string => item.sharedTaskId)
-            }.layoutWeight(1).width('100%')
+              }, (member: SharedTaskMember): string => member.memberId)
+            }.layoutWeight(1)
+            Button(this.labels.stop).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontColor($r('app.color.danger')).enabled(!this.busy)
+              .onClick((): void => this.confirm(this.labels.stop, (): void => { void this.store.closeSharing(); }))
+          } else {
+            Button(this.labels.leave).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontColor($r('app.color.danger')).enabled(!this.busy)
+              .onClick((): void => this.confirm(this.labels.leave, (): void => { void this.store.leave(); }))
           }
-        }.width('100%').constraintSize({ maxWidth: 680 }).layoutWeight(1).padding(UI_SPACE_PAGE)
-      }
+        } else if (this.selected && this.ownerSessionId && !this.ended && !this.issue) {
+          Button(this.labels.share).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy && this.loaded).onClick((): void => { void this.store.start(); })
+        } else if (!this.selected) {
+          if (this.loaded && !this.issue && !this.loading &&
+            (this.tabOwned ? this.ownedRows : this.joinedRows).length === 0) {
+            UiEmptyState({ heading: this.labels.empty })
+          }
+          List({ space: UI_SPACE_INLINE }) {
+            ForEach(this.tabOwned ? this.ownedRows : this.joinedRows, (item: SharedTaskItem) => {
+              ListItem() {
+                Row({ space: UI_SPACE_INLINE }) {
+                  Text(item.title).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
+                  Button(this.labels.manage).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick((): void => { this.selected = true; this.store.select(item.sharedTaskId); })
+                  Button(this.labels.open).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy).onClick((): void => { void this.store.open(item.sharedTaskId); })
+                }.width('100%')
+              }
+            }, (item: SharedTaskItem): string => item.sharedTaskId)
+          }.layoutWeight(1).width('100%')
+        }
+      }.width('100%').constraintSize({ maxWidth: 680 }).layoutWeight(1).padding(UI_SPACE_PAGE)
     }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }
 }

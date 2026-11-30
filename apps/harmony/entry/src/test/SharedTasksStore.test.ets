@@ -49,8 +49,57 @@ class SharingHost implements SharedTasksHost {
   async openOwner(_detail: SharedTaskDetail): Promise<void> { this.ownerCalls++; }
   invitationLink(_invitation: string, _detail: SharedTaskDetail): string { return 'invitation'; }
 }
+class DeferredDirectoryHost extends SharingHost implements SharedTasksHost {
+  resolve: (value: Object) => void = (_value: Object): void => {};
+  reject: (error: Error) => void = (_error: Error): void => {};
+  request(_path: string, _options: SharedTaskRequest): Promise<Object | undefined> {
+    return new Promise<Object>((resolve, reject) => {
+      this.resolve = resolve;
+      this.reject = reject;
+    });
+  }
+}
 export default function sharedTasksStoreTests(): void {
   describe('SharedTasksStore', () => {
+    // Regression: a stalled directory must leave loading and late data must not replace
+    // either segment. Fake deadline and HTTP port, unit tier, no waits.
+    it('directory_finishes_empty_failure_and_timeout_without_late_publication', 0, async () => {
+      const host = new DeferredDirectoryHost();
+      let expire: () => void = (): void => {};
+      const store = new SharedTasksStore(host, (callback: () => void): (() => void) => {
+        expire = callback;
+        return (): void => {};
+      });
+      store.configure('owner:1', 'owner', 'Owner', true);
+      store.setVisible(true);
+      let idle = new Promise<void>((resolve) => {
+        store.onChanged((): void => { if (!store.loading) resolve(); });
+      });
+      host.resolve(listing());
+      await idle;
+      expect(store.owned().length).assertEqual(1);
+      expect(store.joined().length).assertEqual(0);
+      let work = store.refresh();
+      host.resolve(JSON.parse('{"sharedTasks":[]}') as Object);
+      await work;
+      expect(store.loaded).assertTrue();
+      expect(store.items.length).assertEqual(0);
+      work = store.refresh();
+      host.reject(new Error('NETWORK'));
+      await work;
+      expect(store.issue.length > 0).assertTrue();
+      expect(store.loading).assertFalse();
+      work = store.refresh();
+      expire();
+      await work;
+      expect(store.issue).assertEqual('timeout');
+      expect(store.loading).assertFalse();
+      host.resolve(listing());
+      await Promise.resolve();
+      expect(store.joined().length).assertEqual(0);
+      expect(store.owned().length).assertEqual(0);
+      store.dispose();
+    });
     it('joining_opens_authenticated_scoped_task_and_never_an_owner_link', 0, async () => {
       const host = new SharingHost(), store = new SharedTasksStore(host);
       store.configure('guest:1', 'guest', 'Guest', true); store.setVisible(true); await store.join('valid');

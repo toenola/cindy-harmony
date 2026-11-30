@@ -4,6 +4,14 @@ import { SharedTasksHost, SharedTaskMember, SharedTaskItem, SharedTaskDetail, Sh
   sharedTaskId, sharedTaskFailure, sharedTaskDisplayName, sharedTaskError } from './SharedTaskModels';
 import { SharedTaskAccess } from './SharedTaskAccess';
 
+const READ_TIMEOUT_MS = 15000;
+export type SharedTaskReadDeadline = (expire: () => void) => () => void;
+
+function startReadDeadline(expire: () => void): () => void {
+  const timer = setTimeout(expire, READ_TIMEOUT_MS);
+  return (): void => clearTimeout(timer);
+}
+
 const API = '/api/device-link/shared-tasks';
 export class SharedTasksStore {
   items: SharedTaskItem[] = [];
@@ -31,7 +39,13 @@ export class SharedTasksStore {
   private operation: Promise<void> | null = null;
   private pending: boolean = false;
   private listeners: Array<() => void> = [];
-  constructor(host: SharedTasksHost) { this.host = host; }
+  private deadline: SharedTaskReadDeadline;
+  private cancelRead: (() => void) | null = null;
+
+  constructor(host: SharedTasksHost, deadline: SharedTaskReadDeadline = startReadDeadline) {
+    this.host = host;
+    this.deadline = deadline;
+  }
   identity(): string { return this.scope; }
   owned(): SharedTaskItem[] { return this.items.filter((item: SharedTaskItem): boolean => item.ownerAccountId === this.accountId); }
   joined(): SharedTaskItem[] { return this.items.filter((item: SharedTaskItem): boolean => item.ownerAccountId !== this.accountId); }
@@ -48,14 +62,15 @@ export class SharedTasksStore {
       this.generation++; this.access?.close(); this.access = null; this.items = []; this.detail = null;
       this.selectedId = ''; this.ownerDeviceId = ''; this.ownerSessionId = ''; this.invitation = ''; this.issue = ''; this.loaded = false; this.ended = false;
       this.scope = scope; this.accountId = accountId; this.busy = false; this.pending = !!this.operation;
+      this.cancelRead?.();
     }
     this.accountName = accountName; this.online = online;
-    if (!online) this.clearTimer();
+    if (!online) { this.clearTimer(); this.cancelRead?.(); }
     if ((changed || restored) && (this.visible || this.taskVisible) && online) void this.refresh();
     this.emit();
   }
-  setVisible(value: boolean): void { this.visible = value; if (!value) { this.clearTimer(); this.invitation = ''; this.schedule(); } else void this.refresh(); }
-  setTaskVisible(value: boolean): void { this.taskVisible = value; if (value) void this.refresh(); else this.schedule(); }
+  setVisible(value: boolean): void { this.visible = value; if (!value) { this.clearTimer(); this.invitation = ''; if (!this.taskVisible) this.cancelRead?.(); this.schedule(); } else void this.refresh(); }
+  setTaskVisible(value: boolean): void { this.taskVisible = value; if (value) void this.refresh(); else { if (!this.visible) this.cancelRead?.(); this.schedule(); } }
   private current(generation: number): boolean { return generation === this.generation && !!this.scope && !!this.accountId; }
   private clearTimer(): void { if (this.timer >= 0) clearTimeout(this.timer); this.timer = -1; }
   private schedule(): void {
@@ -65,9 +80,9 @@ export class SharedTasksStore {
     const delay = this.access?.active ? 5000 : this.items.length ? 30000 : 60000;
     this.timer = setTimeout((): void => { this.timer = -1; void this.refresh(); }, delay);
   }
-  private async request(path: string, method: string = 'GET', body?: Object): Promise<Object | undefined> {
+  private async request(path: string, method: string = 'GET', body?: Object, readCurrent: () => boolean = (): boolean => true): Promise<Object | undefined> {
     const generation = this.generation;
-    const options: SharedTaskRequest = { method, isCurrent: (): boolean => this.current(generation) };
+    const options: SharedTaskRequest = { method, isCurrent: (): boolean => this.current(generation) && readCurrent() };
     if (body !== undefined) options.body = body;
     if (!options.isCurrent()) throw new SharedTaskFault('ACCESS_REVOKED');
     const value = await this.host.request(API + path, options);
@@ -79,47 +94,65 @@ export class SharedTasksStore {
     if (this.operation) { this.pending = true; return this.operation; }
     this.clearTimer(); this.loading = true; const generation = this.generation;
     const revision = this.readRevision;
-    const operation = this.read(generation, revision).finally((): void => {
+    let active = true;
+    let stopDeadline: () => void = (): void => {};
+    const current = (): boolean => active && this.current(generation) && revision === this.readRevision;
+    const completion = new Promise<void>((resolve) => {
+      const finish = (): void => {
+        if (!active) return;
+        active = false;
+        stopDeadline();
+        this.cancelRead = null;
+        resolve();
+      };
+      this.cancelRead = finish;
+      stopDeadline = this.deadline((): void => {
+        if (current()) this.issue = 'timeout';
+        finish();
+      });
+      void this.read(current).finally(finish);
+    });
+    const operation = completion.finally((): void => {
       if (this.operation !== operation) return;
       this.operation = null; this.loading = false; this.emit();
       if (this.pending) { this.pending = false; void this.refresh(); } else this.schedule();
     });
     this.operation = operation; this.emit(); return operation;
   }
-  private async read(generation: number, revision: number): Promise<void> {
+  private async read(current: () => boolean): Promise<void> {
     try {
       const watched = this.taskVisible ? this.access : null;
       if (watched?.active && watched.target.sharedTaskId !== this.selectedId) {
         const id = watched.target.sharedTaskId;
         try {
-          const currentDetail = parseSharedTaskDetail(await this.request('/' + encodeURIComponent(id)), id);
-          if (!this.current(generation) || revision !== this.readRevision || this.access !== watched) return;
+          const currentDetail = parseSharedTaskDetail(await this.request('/' + encodeURIComponent(id), 'GET', undefined, current), id);
+          if (!current() || this.access !== watched) return;
           if (currentDetail.status === 'closed') { this.endAccess(id); return; }
           if (currentDetail.sessionId !== watched.target.sessionId) throw new SharedTaskFault('invalid');
         } catch (error) {
-          if (!this.current(generation) || revision !== this.readRevision || this.access !== watched) return;
+          if (!current() || this.access !== watched) return;
           if (sharedTaskFailure(error as Object) === 'ended') { this.endAccess(id); return; }
           throw sharedTaskError(error);
         }
       }
       if (this.selectedId) {
         const selected = this.selectedId;
-        const detail = parseSharedTaskDetail(await this.request('/' + encodeURIComponent(selected)), selected);
-        if (!this.current(generation) || revision !== this.readRevision || this.selectedId !== selected) return;
+        const detail = parseSharedTaskDetail(await this.request('/' + encodeURIComponent(selected), 'GET', undefined, current), selected);
+        if (!current() || this.selectedId !== selected) return;
         if (detail.status === 'closed') { this.endAccess(selected); return; }
         if (this.access && detail.sessionId !== this.access.target.sessionId) throw new SharedTaskFault('invalid');
         this.detail = detail;
       } else if (this.ownerDeviceId && this.ownerSessionId) {
         const command: SharedTaskHostCommand = { action: 'state', sessionId: this.ownerSessionId };
         const raw = recordOrEmpty(await this.host.ownerInvoke(this.ownerDeviceId, command));
-        if (!this.current(generation) || revision !== this.readRevision) return;
+        if (!current()) return;
         if (raw['available'] !== true) { this.issue = 'unsupported'; return; }
         const detail = recordOrEmpty(raw['detail']), id = readStr(detail, 'sharedTaskId');
         this.detail = id ? parseSharedTaskDetail(detail, id) : null;
         if (this.detail && (this.detail.ownerAccountId !== this.accountId || this.detail.sessionId !== this.ownerSessionId)) throw new SharedTaskFault('invalid');
       } else {
-        const raw = recordOrEmpty(await this.request(''));
-        if (!this.current(generation) || revision !== this.readRevision) return;
+        const raw = recordOrEmpty(await this.request('', 'GET', undefined, current));
+        if (!current()) return;
         if (!Array.isArray(raw['sharedTasks']) || (raw['sharedTasks'] as Object[]).length > 10000) throw new SharedTaskFault('invalid');
         const items: SharedTaskItem[] = [], seen: Set<string> = new Set();
         for (const value of raw['sharedTasks'] as Object[]) {
@@ -138,7 +171,7 @@ export class SharedTasksStore {
       }
       this.loaded = true; this.issue = '';
     } catch (error) {
-      if (!this.current(generation) || revision !== this.readRevision) return;
+      if (!current()) return;
       const issue = error instanceof SharedTaskFault && ['invalid', 'invitation', 'different-server', 'unsupported', 'forbidden', 'ended'].includes(error.code) ? error.code : sharedTaskFailure(error as Object);
       if (issue === 'ended' && this.selectedId) this.endAccess(this.selectedId); else this.issue = issue;
     }
@@ -250,6 +283,6 @@ export class SharedTasksStore {
     this.emit();
   }
   membershipChanged(): void { this.pending = !!this.operation; if (!this.busy) void this.refresh(); }
-  dispose(): void { this.generation++; this.clearTimer(); this.visible = false; this.access?.close(); this.access = null;
+  dispose(): void { this.generation++; this.cancelRead?.(); this.loading = false; this.pending = false; this.clearTimer(); this.visible = false; this.access?.close(); this.access = null;
     this.items = []; this.detail = null; this.invitation = ''; this.listeners = []; }
 }

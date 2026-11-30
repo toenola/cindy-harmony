@@ -12,6 +12,7 @@ export function sharedTaskIssue(issue: string, locale: string): string {
   const index = resourceLanguageIndex(locale);
   switch (issue) {
     case '': return '';
+    case 'timeout': return ['加载共享任务超时，请重试。','載入共享任務逾時，請重試。','Loading shared tasks timed out. Try again.','共有タスクの読み込みがタイムアウトしました。再試行してください。','공유 작업을 불러오는 시간이 초과되었습니다. 다시 시도하세요.'][index];
     case 'ended': return ['共享已结束或你已退出。重新加入需要房主的新邀请。','共享已結束或你已退出。重新加入需要房主的新邀請。','Sharing ended or you left. Ask the host for a new invitation.','共有が終了したか退出しました。新しい招待が必要です。','공유가 종료되었거나 나갔습니다. 호스트에게 새 초대를 요청하세요.'][index];
     case 'unsupported': return ['当前连接尚不支持共享任务，请更新电脑端或检查共享连接。','目前連線尚不支援共享任務，請更新電腦端或檢查共享連線。','This connection does not support shared tasks. Update the computer or check the sharing connection.','この接続は共有タスクに未対応です。パソコンまたは共有接続を確認してください。','현재 연결은 공유 작업을 지원하지 않습니다. 컴퓨터 업데이트 또는 공유 연결을 확인하세요.'][index];
     case 'self': return ['不能加入自己发起的共享，请直接打开原任务。','無法加入自己發起的共享，請直接開啟原任務。','Open your original task instead of joining your own invitation.','自分の招待には参加できません。元のタスクを開いてください。','자신의 초대로 참여할 수 없습니다. 원래 작업을 여세요.'][index];
