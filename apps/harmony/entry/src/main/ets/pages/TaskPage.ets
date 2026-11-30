@@ -8387,6 +8387,15 @@ export struct TaskPageContent {
     }
   }
 
+  private messageListTopGap(item: RenderItem): number {
+    const index = this.items.findIndex((row: RenderItem): boolean => row.key === item.key);
+    if (index <= 0) return this.hasOlderMessages ? 16 : 0;
+    const previous = this.items[index - 1];
+    return item.type === 'message' && (item as RenderMessageItem).kind === 'assistant'
+      && previous.type === 'work_group' && !(previous as RenderWorkGroupItem).isStreaming
+      && !this.isIn(this.expandedWorkGroups, previous.key) ? 6 : 16;
+  }
+
   @Builder
   messageArea() {
     Stack({ alignContent: Alignment.BottomEnd }) {
@@ -8444,7 +8453,7 @@ export struct TaskPageContent {
         .justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Center)
       } else {
-        List({ space: 16, scroller: this.listScroller }) {
+        List({ scroller: this.listScroller }) {
           if (this.hasOlderMessages) {
             ListItem() {
               Row({ space: 6 }) {
@@ -8484,19 +8493,22 @@ export struct TaskPageContent {
               || this.renderItemContainsClientId(item, this.focusedMessageClientId))
               ? $r('app.color.bg_chip') : Color.Transparent)
             .borderRadius(UI_RADIUS_CONTAINER)
+            .margin({ top: this.messageListTopGap(item) })
             .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
           }, (item: RenderItem) => this.renderItemNodeKey(item))
           if (this.hasQueueStateBanner()) {
             ListItem() {
               this.queueStateBanner()
             }
+            .margin({ top: this.hasOlderMessages || this.items.length > 0 ? 16 : 0 })
           }
           if (this.tailPresentation() !== null) {
             ListItem() {
               this.sessionTailBanner()
             }
+            .margin({ top: this.hasOlderMessages || this.items.length > 0 || this.hasQueueStateBanner() ? 16 : 0 })
           }
-          ForEach(this.queueBubbles, (item: PendingQueueBubble) => {
+          ForEach(this.queueBubbles, (item: PendingQueueBubble, index: number) => {
             ListItem() {
               // ListItem 不是 Flex 容器，气泡自身的 alignSelf(End) 在这里不会稳定生效。
               // 待发送队列本质上仍是用户消息，显式用全宽行把它推到消息区右侧。
@@ -8507,6 +8519,8 @@ export struct TaskPageContent {
               .justifyContent(FlexAlign.End)
             }
             .width('100%')
+            .margin({ top: index > 0 || this.hasOlderMessages || this.items.length > 0
+              || this.hasQueueStateBanner() || this.tailPresentation() !== null ? 16 : 0 })
           }, (item: PendingQueueBubble) => pendingQueueBubbleRenderKey(item)
             + JSON.stringify(item.images.map((ref: RemoteImageRef): string => ref.url))
             + JSON.stringify(item.files.map((file: RemoteSerializedAttachment): string =>
@@ -8518,6 +8532,7 @@ export struct TaskPageContent {
               .width('100%')
               .height(1)
           }
+          .margin({ top: 16 })
         }
         .width('100%')
         .height('100%')
@@ -8567,6 +8582,10 @@ export struct TaskPageContent {
           }
           .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
           .borderRadius(UI_RADIUS_PILL)
+          .backgroundColor($r('app.color.chat_fab_surface'))
+          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR,
+            { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
+          .border({ width: 0.5, color: $r('app.color.chat_fab_border') })
           .transition(uiRevealTransition())
         }
       }
