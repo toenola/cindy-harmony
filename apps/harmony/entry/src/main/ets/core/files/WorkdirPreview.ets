@@ -33,7 +33,7 @@ export class WorkdirPreviewMedia {
     this.call = call;
   }
 
-  async url(path: string, modified: number, current: () => boolean, maxBytes?: number): Promise<string> {
+  async url(path: string, modified: number, current: () => boolean, maxBytes?: number, takeTemporary?: (key: string) => void): Promise<string> {
     if (!current()) throw new Error('OWNER_CHANGED');
     const key = JSON.stringify([path, modified]);
     let reference = maxBytes === undefined ? (this.keys.get(key) ?? '') : '';
@@ -47,7 +47,7 @@ export class WorkdirPreviewMedia {
       if (this.keys.size > 24) this.keys.delete(this.keys.keys().next().value as string);
     }
     if (!current()) throw new Error('OWNER_CHANGED');
-    const url = await this.media.resolve(this.device, reference, false);
+    const url = await this.media.resolve(this.device, reference, false, takeTemporary);
     if (!current()) throw new Error('OWNER_CHANGED');
     return url;
   }
@@ -77,10 +77,10 @@ export class WorkdirPreviewMedia {
   // Only explicit export can start an old host upload. No background polling
   // for preview thumbnails or for folders, and no retry of exportFileStart.
   async exportUrl(path: string, modified: number, current: () => boolean,
-    resolve: (key: string) => Promise<string>, release: (key: string) => void): Promise<string> {
+    resolve: (key: string) => Promise<string>, release: (key: string) => void, takeTemporary?: (key: string) => void): Promise<string> {
     if (!current()) throw new Error('OWNER_CHANGED');
     const caps = await this.capabilities(current);
-    if (caps['fileRead'] === true) return this.url(path, modified, current);
+    if (caps['fileRead'] === true) return this.url(path, modified, current, undefined, takeTemporary);
     const start = recordOrEmpty(await this.call(new WorkdirRequest('exportFileStart', this.root, path), current));
     const transferId = readStr(start, 'transferId');
     if (start['ok'] !== true || !transferId) throw new Error('FILE_EXPORT_FAILED');

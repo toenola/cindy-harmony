@@ -17,6 +17,10 @@ import { UI_RADIUS_CONTAINER, uiFontSize } from './UiKit';
 export struct RelaySettingsPanel {
   @Prop joinOnly: boolean = false;
   @Prop offerJson: string = '';
+  @BuilderParam otherSettings: () => void = this.emptyOtherSettings;
+
+  @Builder
+  private emptyOtherSettings() {}
   @State private directoryLoading: boolean = false;
   @State private directoryIssue: boolean = false;
   @State private directoryOpen: boolean = false;
@@ -27,7 +31,6 @@ export struct RelaySettingsPanel {
   @State private code: string = '';
   @State private issue: string = '';
   @State private name: string = '';
-  @State private address: string = '';
   @State private encrypted: boolean = false;
   @State private preferAgentNet: boolean = false;
   @State private canToggle: boolean = false;
@@ -68,7 +71,6 @@ export struct RelaySettingsPanel {
   private sync(): void {
     const route = RelayRoute.instance;
     this.name = route.legacy?.name ?? (route.agentNet ? (route.agentNet.name || this.label('relay_custom')) : this.label('relay_official'));
-    this.address = route.custom ? route.apiBase : '';
     this.encrypted = route.agentNet !== undefined;
     this.canToggle = route.canToggleEncryption;
     this.custom = route.custom;
@@ -220,6 +222,17 @@ export struct RelaySettingsPanel {
     }
   }
 
+  private currentRelayName(): string {
+    const route = RelayRoute.instance;
+    const relayId = route.legacy?.relayId ?? route.agentNet?.relayId;
+    // Older memberships can store the relay's generic default name.
+    if (this.name && this.name !== '我的中转' && this.name !== this.label('relay_custom')) return this.name;
+    const matching = this.offers.find((offer: RelayAccountOffer): boolean =>
+      (relayId ? offer.relayId === relayId :
+        offer.baseUrl.replace(/\/+$/, '') === route.apiBase.replace(/\/+$/, '')));
+    return matching?.ownerDeviceName || route.apiBase;
+  }
+
   @Builder
   private settingsDivider() {
     Divider().color($r('app.color.border')).margin({ left: 16 })
@@ -229,7 +242,14 @@ export struct RelaySettingsPanel {
   settingsBody() {
     Column({ space: 20 }) {
       UiListGroup({ outlined: true, heading: this.label('relay_service'), footer: this.label(this.encrypted ? 'relay_encrypted' : 'relay_boundary') }) {
-        UiListRow({ label: $r('app.string.settings_audit_relay_current'), value: this.name })
+        if (this.custom) {
+          UiListRow({ label: $r('app.string.settings_audit_relay_current'), value: this.currentRelayName(),
+            showChevron: true, onRowClick: () => {
+              void router.pushUrl({ url: 'pages/RelayJoinPage', params: { current: true, name: this.currentRelayName() } });
+            } })
+        } else {
+          UiListRow({ label: $r('app.string.settings_audit_relay_current'), value: this.name })
+        }
         if (this.custom || RelayRoute.instance.issue) {
           this.settingsDivider()
           UiActionButton({ label: this.label('relay_switch_official'), actionEnabled: !this.busy,
@@ -238,24 +258,26 @@ export struct RelaySettingsPanel {
             Text(this.issue).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).padding(16)
           }
         }
-        ForEach(this.offers, (offer: RelayAccountOffer) => {
+        if (!this.custom) {
+          ForEach(this.offers, (offer: RelayAccountOffer) => {
+            this.settingsDivider()
+            UiListRow({ label: offer.name, value: offer.ownerDeviceName, showChevron: true,
+              onRowClick: () => { if (!this.busy) router.pushUrl({ url: 'pages/RelayJoinPage', params: { offer: JSON.stringify(offer) } }); } })
+          }, (offer: RelayAccountOffer) => offer.ownerDeviceId)
+          if (this.offers.length === 0) {
+            this.settingsDivider()
+            UiListRow({ label: this.label('relay_custom'), value: this.directoryLoading ? this.label('relay_loading') : this.label('relay_retry'),
+              showChevron: true, onRowClick: () => { this.directoryOpen = true; void this.loadOffers(); } })
+          }
+          if (this.directoryIssue) {
+            Text(this.label('relay_directory_failed')).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).padding(16).width('100%')
+          } else if (this.directoryOpen && !this.directoryLoading && this.offers.length === 0) {
+            Text(this.label('relay_directory_empty')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).padding(16).width('100%')
+          }
           this.settingsDivider()
-          UiListRow({ label: offer.name, value: offer.ownerDeviceName, showChevron: true,
-            onRowClick: () => { if (!this.busy) router.pushUrl({ url: 'pages/RelayJoinPage', params: { offer: JSON.stringify(offer) } }); } })
-        }, (offer: RelayAccountOffer) => offer.ownerDeviceId)
-        if (this.offers.length === 0) {
-          this.settingsDivider()
-          UiListRow({ label: this.label('relay_custom'), value: this.directoryLoading ? this.label('relay_loading') : this.label('relay_retry'),
-            showChevron: true, onRowClick: () => { this.directoryOpen = true; void this.loadOffers(); } })
+          UiListRow({ label: this.label('relay_share_join'), showChevron: true,
+            onRowClick: () => { if (!this.busy) this.editing = !this.editing; } })
         }
-        if (this.directoryIssue) {
-          Text(this.label('relay_directory_failed')).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).padding(16).width('100%')
-        } else if (this.directoryOpen && !this.directoryLoading && this.offers.length === 0) {
-          Text(this.label('relay_directory_empty')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).padding(16).width('100%')
-        }
-        this.settingsDivider()
-        UiListRow({ label: this.label('relay_share_join'), showChevron: true,
-          onRowClick: () => { if (!this.busy) this.editing = !this.editing; } })
         if (this.editing) {
           Column({ space: 12 }) {
             TextArea({ text: this.uri, placeholder: this.label('relay_link') }).height(100).maxLength(2048).enabled(!this.busy)
@@ -267,14 +289,20 @@ export struct RelaySettingsPanel {
           }.padding(16).width('100%')
         }
       }
-      if (this.custom) {
-        UiListGroup({ outlined: true, heading: 'Agent-Net', footer: this.label('relay_encryption_note') }) {
+      UiListGroup({ outlined: true, heading: $r('app.string.settings_other_group') }) {
+        if (this.custom) {
           Row({ space: 12 }) {
-            Text(this.label('relay_enable_encryption')).fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary')).layoutWeight(1)
+            Column({ space: 4 }) {
+              Text(this.label('relay_enable_encryption')).fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
+              Text(this.label('relay_encryption_note')).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary'))
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
             Toggle({ type: ToggleType.Switch, isOn: this.encrypted }).enabled(this.canToggle && !this.busy)
+              .accessibilityText(this.label('relay_enable_encryption'))
               .onChange((enabled: boolean) => { if (enabled !== this.encrypted) void this.encryption(enabled); })
           }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 16, right: 12, top: 8, bottom: 8 })
+          this.settingsDivider()
         }
+        this.otherSettings()
       }
     }.width('100%').alignItems(HorizontalAlign.Start)
   }

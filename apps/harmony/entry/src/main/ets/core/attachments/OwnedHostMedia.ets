@@ -22,7 +22,7 @@ export class OwnedHostMedia {
   private release(key: string, device: string): void {
     if (this.port.current(device)) void this.port.remove(key).catch((): void => {});
   }
-  async resolve(device: string, reference: string, thumbnail: boolean): Promise<string> {
+  async resolve(device: string, reference: string, thumbnail: boolean, takeTemporary?: (key: string) => void): Promise<string> {
     this.check(device);
     if (this.active >= 4) throw new Error('BACKPRESSURE');
     if (/^https?:\/\/[^\s\u0000-\u001f]+$/.test(reference)) return reference;
@@ -56,7 +56,9 @@ export class OwnedHostMedia {
         return 'data:' + media.mimeType + ';base64,' + media.inlineBase64;
       }
       if (!media.ossKey) throw new Error('INVALID_MEDIA_RESPONSE');
-      const result = await this.port.presign(media.ossKey); this.check(device); return result;
+      const result = await this.port.presign(media.ossKey); this.check(device);
+      if (takeTemporary && this.temporary.delete(media.ossKey)) takeTemporary(media.ossKey);
+      return result;
     } finally { this.active--; }
   }
   dispose(): void {

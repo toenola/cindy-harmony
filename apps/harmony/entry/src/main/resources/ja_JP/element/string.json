@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "settings_other_group", "value": "その他の設定"},
     {"name": "settings_audit_dictionary_error", "value": "一部のパソコンと同期できませんでした。同期済みの項目は引き続き表示されます。"},
     {"name": "settings_audit_language", "value": "言語"},
     {"name": "settings_audit_simplified_chinese", "value": "簡体字中国語"},
@@ -512,6 +513,8 @@
     {"name": "task_detail_name", "value": "タスク名"},
     {"name": "task_detail_saving", "value": "保存中…"},
     {"name": "task_detail_context", "value": "コンテキスト使用量"},
-    {"name": "task_detail_copied", "value": "コピーしました"}
+    {"name": "task_detail_copied", "value": "コピーしました"},
+    {"name": "workdir_download_ready", "value": "ダウンロードが完了しました。保存先を選んでください。"},
+    {"name": "workdir_download_save_action", "value": "ファイルを保存"}
   ]
 }

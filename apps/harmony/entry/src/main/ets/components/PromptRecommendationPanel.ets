@@ -136,11 +136,29 @@ export struct PromptRecommendationSettings {
     catch (_error) { this.failed = true; }
     finally { this.saving = false; }
   }
+  @Prop inlineInSettingsGroup: boolean = false;
+
   build() {
-    HarmonySettingsGroup({ footer: this.text('prompt_recommendation_description') }) {
+    if (this.inlineInSettingsGroup) {
+      this.preferenceRows()
+    } else {
+      HarmonySettingsGroup({ footer: this.text('prompt_recommendation_description') }) {
+        this.preferenceRows()
+      }
+    }
+  }
+
+  @Builder
+  private preferenceRows() {
       Row({ space: 12 }) {
-        Text($r('app.string.prompt_recommendation_label')).fontSize(uiFontSize(14))
-          .fontColor($r('app.color.text_primary')).layoutWeight(1)
+        Column({ space: 4 }) {
+          Text($r('app.string.prompt_recommendation_label')).fontSize(uiFontSize(14))
+            .fontColor($r('app.color.text_primary'))
+          if (this.inlineInSettingsGroup) {
+            Text($r('app.string.prompt_recommendation_description')).fontSize(uiFontSize(12))
+              .fontColor($r('app.color.text_secondary'))
+          }
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         Toggle({ type: ToggleType.Switch, isOn: this.preferenceEnabled }).selectedColor($r('app.color.accent'))
           .enabled(this.ready && !this.saving)
           .accessibilityText($r('app.string.prompt_recommendation_label'))
@@ -156,6 +174,5 @@ export struct PromptRecommendationSettings {
         Text($r('app.string.prompt_recommendation_save_failed')).fontSize(uiFontSize(12))
           .fontColor($r('app.color.text_secondary')).padding(16).width('100%')
       }
-    }
   }
 }

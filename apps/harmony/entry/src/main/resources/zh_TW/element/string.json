@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "settings_other_group", "value": "其他設定"},
     {"name": "settings_audit_dictionary_error", "value": "部分電腦暫時無法同步，已保留上次同步的詞條。"},
     {"name": "settings_audit_language", "value": "語言"},
     {"name": "settings_audit_simplified_chinese", "value": "簡體中文"},
@@ -512,6 +513,8 @@
     {"name": "task_detail_name", "value": "任務名稱"},
     {"name": "task_detail_saving", "value": "儲存中…"},
     {"name": "task_detail_context", "value": "上下文用量"},
-    {"name": "task_detail_copied", "value": "已複製"}
+    {"name": "task_detail_copied", "value": "已複製"},
+    {"name": "workdir_download_ready", "value": "檔案已下載，可以選擇儲存位置。"},
+    {"name": "workdir_download_save_action", "value": "儲存檔案"}
   ]
 }

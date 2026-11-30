@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "settings_other_group", "value": "기타 설정"},
     {"name": "settings_audit_dictionary_error", "value": "일부 컴퓨터와 동기화하지 못했습니다. 이전에 동기화된 항목은 그대로 표시됩니다."},
     {"name": "settings_audit_language", "value": "언어"},
     {"name": "settings_audit_simplified_chinese", "value": "중국어 간체"},
@@ -512,6 +513,8 @@
     {"name": "task_detail_name", "value": "작업 이름"},
     {"name": "task_detail_saving", "value": "저장 중…"},
     {"name": "task_detail_context", "value": "컨텍스트 사용량"},
-    {"name": "task_detail_copied", "value": "복사됨"}
+    {"name": "task_detail_copied", "value": "복사됨"},
+    {"name": "workdir_download_ready", "value": "다운로드가 완료되었습니다. 저장할 위치를 선택하세요."},
+    {"name": "workdir_download_save_action", "value": "파일 저장"}
   ]
 }

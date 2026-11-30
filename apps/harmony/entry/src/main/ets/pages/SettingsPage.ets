@@ -3,10 +3,9 @@ import { uiAccessibleString } from '../components/common/UiAccessibility';
 import {
   VOICE_END_CUE_KEY, VOICE_INPUT_ENABLED_KEY, VOICE_SETTING_DEFAULT,
 } from '../core/voice/VoiceInputPreferences';
-import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_BODY, UI_FONT_LIST_TITLE, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
+import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_TITLE_S, UI_FONT_BODY, UI_FONT_LIST_TITLE, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
 import { UiListGroup, UiListRow } from '../components/common/UiList';
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
-import { UiPanelHeading } from '../components/common/UiNavigation';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { PromptRecommendationSettings } from '../components/PromptRecommendationPanel';
 import { RelaySettingsPanel } from '../components/RelaySettingsPanel';
@@ -533,9 +532,12 @@ struct SettingsPage {
   private pageHeader(title: ResourceStr, onBack: () => void) {
     Row({ space: 4 }) {
       UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: '返回', onAction: onBack })
-      Column() { UiPanelHeading({ heading: title }) }.layoutWeight(1)
+      Text(title).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+        .fontColor($r('sys.color.font_primary')).layoutWeight(1).accessibilityGroup(true)
     }
     .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
     .padding({ left: 8, right: 16 })
   }
 
@@ -602,6 +604,21 @@ struct SettingsPage {
   }
 
   @Builder
+  private otherSettingsRows() {
+    PromptRecommendationSettings({ inlineInSettingsGroup: true })
+    this.settingsDivider()
+    UiListRow({ label: harmonyV12String(this.getUIContext().getHostContext(), 'v139_home_shared'),
+      showChevron: true, onRowClick: (): void => {
+        AppServices.instance.openSharedManagement();
+        try { router.back({ url: 'pages/TaskListPage' }); }
+        catch (_error) { void router.replaceUrl({ url: 'pages/TaskListPage' }); }
+      } })
+    this.settingsDivider()
+    UiListRow({ label: $r('app.string.settings_audit_language'),
+      value: $r('app.string.settings_audit_simplified_chinese') })
+  }
+
+  @Builder
   private mainScreen() {
     Column() {
       this.pageHeader('设置', () => router.back())
@@ -610,18 +627,7 @@ struct SettingsPage {
           Column({ space: 20 }) {
             this.accountHeader()
 
-            RelaySettingsPanel()
-
-            PromptRecommendationSettings()
-
-            UiListGroup({ outlined: true, heading: harmonyV12String(this.getUIContext().getHostContext(), 'v139_home_shared') }) {
-              UiListRow({ label: harmonyV12String(this.getUIContext().getHostContext(), 'v139_home_shared'),
-                showChevron: true, onRowClick: (): void => {
-                  AppServices.instance.openSharedManagement();
-                  try { router.back({ url: 'pages/TaskListPage' }); }
-                  catch (_error) { void router.replaceUrl({ url: 'pages/TaskListPage' }); }
-                } })
-            }
+            RelaySettingsPanel({ otherSettings: this.otherSettingsRows })
 
             UiListGroup({ outlined: true, heading: '通知' }) {
               HarmonySettingsSwitchRow({
@@ -696,20 +702,14 @@ struct SettingsPage {
                 rowEnabled: !this.voiceSettingSaving && this.voiceInputEnabled,
                 onChange: (value: boolean): void => { void this.changeVoiceSetting(false, value); },
               })
-            }
-
-            UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_dictionary'), footer: this.voiceStatus() }) {
+              this.settingsDivider()
               UiListRow({
-                label: $r('app.string.settings_audit_dictionary_open'),
+                label: $r('app.string.settings_audit_dictionary'),
+                detail: this.voiceStatus(),
                 value: $r('app.string.settings_audit_dictionary_count', this.dictionaryEntries.length),
                 showChevron: true,
                 onRowClick: () => this.openVoiceDictionary(),
               })
-            }
-
-            UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_language') }) {
-              UiListRow({ label: $r('app.string.settings_audit_language'),
-                value: $r('app.string.settings_audit_simplified_chinese') })
             }
 
             UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_device') }) {

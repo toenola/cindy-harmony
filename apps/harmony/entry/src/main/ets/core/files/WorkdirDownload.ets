@@ -10,14 +10,17 @@ const STREAM_READ_TIMEOUT_MS = 120000;
 
 export class WorkdirDownload {
   readonly state: WorkdirDownloadState;
-  private readonly path: string;
+  readonly path: string;
+  private retain: boolean = false;
+  keep(): void { this.retain = true; }
   private file: fileIo.File | undefined = undefined;
   private written: number = 0;
 
-  constructor(context: common.UIAbilityContext) {
-    this.path = context.cacheDir + '/cindy-workdir-download-' + util.generateRandomUUID();
+  constructor(context: common.UIAbilityContext, path?: string) {
+    this.path = path ?? context.cacheDir + '/cindy-workdir-download-' + util.generateRandomUUID();
     this.state = new WorkdirDownloadState((): void => {
       this.close();
+      if (this.retain) return;
       try { fileIo.unlinkSync(this.path); } catch (_) { /* not staged or already removed */ }
     });
   }

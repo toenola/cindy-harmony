@@ -16,6 +16,8 @@ import { presignGet, deleteUpload } from '../../core/attachments/AttachmentUploa
 import { WorkdirPdf } from './WorkdirPdf';
 import { common } from '@kit.AbilityKit';
 import { WorkdirPreviewMedia, workdirPreviewKind } from '../../core/files/WorkdirPreview';
+import { RelayRoute } from '../../core/device-link/RelayRoute';
+import { WorkdirSystemDownload, DownloadReceipt } from '../../core/files/WorkdirSystemDownload';
 import { WorkdirDownload, WORKDIR_DOWNLOAD_MAX_BYTES } from '../../core/files/WorkdirDownload';
 import { workdirDownloadPercent } from '../../core/files/WorkdirDownloadState';
 import { MermaidDiagramView } from '../../components/MermaidDiagramView';
@@ -125,10 +127,13 @@ export struct WorkdirBrowser {
   @State private previewUrl: string = '';
   @State private blocks: MdBlock[] = [];
   @State private downloadPhase: string = '';
+  @State private downloadReady: boolean = false;
   @State private downloadReceived: number = 0;
   @State private downloadTotal: number = 0;
   @State private downloadEntry: WorkdirEntry | null = null;
   @State private downloadError: ResourceStr = '';
+  private systemDownload: WorkdirSystemDownload | undefined = undefined;
+  private receipt: DownloadReceipt | undefined = undefined;
   private download: WorkdirDownload | undefined = undefined;
   private media: WorkdirPreviewMedia | null = null;
   private siblings: WorkdirEntry[] = [];
@@ -171,6 +176,8 @@ export struct WorkdirBrowser {
     this.ownerDevice = this.device;
     this.ownerWorkdir = this.workdir;
     this.path = this.initialPath;
+    this.systemDownload = new WorkdirSystemDownload(getContext(this) as common.UIAbilityContext);
+    this.restoreDownload();
     const revision = this.preferenceRevision;
     void workdirPreferences.restore(getContext(this) as common.Context, this.owner, this.device, this.workdir)
       .then((value: string): void => {
@@ -197,6 +204,7 @@ export struct WorkdirBrowser {
       if (channel === 'app-foreground') {
         this.foreground = payload === true;
         if (!this.foreground && this.downloadPhase !== 'saving') this.stopDownload(true);
+        if (this.foreground) this.restoreDownload();
       } else if (channel !== 'link-closed' || device !== this.device) return;
       this.resetWatch(channel === 'app-foreground' && this.foreground);
       if (channel === 'app-foreground' && this.foreground) this.reload();
@@ -595,8 +603,22 @@ export struct WorkdirBrowser {
     }
   }
 
+  private restoreDownload(): void {
+    if (this.download || !this.current() || !this.foreground) return;
+    const owner = RelayRoute.instance.cacheScope(this.owner);
+    const row = this.systemDownload?.records().find((item: DownloadReceipt): boolean =>
+      item.owner === owner && item.device === this.device && item.root === this.workdir && !!(item.task || item.ready));
+    if (row) void this.downloadFile(new WorkdirEntry(row.name, row.path, false, row.size, row.modified), true);
+  }
+
   private stopDownload(interrupted: boolean): void {
     if (!this.download?.state.current) return;
+    if (this.receipt && (this.receipt.task || this.receipt.ready)) {
+      if (!interrupted) this.systemDownload?.remove(this.receipt);
+      this.download.keep();
+      this.download.state.cancel();
+      return;
+    }
     this.download.state.cancel();
     if (interrupted) {
       this.downloadError = $r('app.string.workdir_download_interrupted');
@@ -605,20 +627,34 @@ export struct WorkdirBrowser {
     this.downloadPhase = 'stopping';
   }
 
-  private async downloadFile(row: WorkdirEntry): Promise<void> {
+  private async downloadFile(row: WorkdirEntry, restoring: boolean = false, wholeFile: boolean = false): Promise<void> {
     if (row.folder || this.download !== undefined) return;
     if (!this.current() || !this.foreground) {
       uiToast(this.getUIContext(), $r('app.string.workdir_download_interrupted'));
       return;
     }
     this.downloadError = '';
+    this.downloadReady = false;
     this.downloadEntry = row;
     if (row.size > WORKDIR_DOWNLOAD_MAX_BYTES) {
       this.downloadError = $r('app.string.workdir_download_limit');
       return;
     }
     const context = getContext(this) as common.UIAbilityContext;
-    const run = new WorkdirDownload(context);
+    const system = this.systemDownload;
+    if (!system) return;
+    const owner = RelayRoute.instance.cacheScope(this.owner);
+    let receipt = system.records().find((item: DownloadReceipt): boolean =>
+      item.owner === owner && item.device === this.device && item.root === this.workdir && item.path === row.path &&
+        item.modified === row.modified && item.size === row.size && !!(item.ready || (item.task && item.object)));
+    if (!receipt) {
+      receipt = new DownloadReceipt();
+      receipt.owner = owner; receipt.device = this.device; receipt.root = this.workdir; receipt.path = row.path;
+      receipt.name = row.name; receipt.size = row.size; receipt.modified = row.modified;
+      system.create(receipt);
+    }
+    this.receipt = receipt;
+    const run = new WorkdirDownload(context, system.file(receipt));
     this.download = run;
     this.downloadReceived = 0;
     this.downloadTotal = 0;
@@ -626,6 +662,7 @@ export struct WorkdirBrowser {
     const services = AppServices.instance;
     const scope = services.moduleScope;
     const current = (): boolean => run.state.current && scope === services.moduleScope && this.current();
+    let retryWhole = false;
     let stagingKey = '';
     const release = (key: string): void => {
       if (scope !== services.moduleScope) return;
@@ -633,25 +670,53 @@ export struct WorkdirBrowser {
         if (token && scope === services.moduleScope) void deleteUpload(key, token).catch((): void => {});
       }).catch((): void => {});
     };
+    const progress = (received: number, total: number): void => {
+      if (current()) { this.downloadReceived = received; this.downloadTotal = total; }
+    };
     try {
-      const url = await this.previewMedia().exportUrl(row.path, row.modified, current,
-        async (key: string): Promise<string> => {
-          stagingKey = key;
-          const token = await services.auth.getAccessToken();
-          if (!token || !current()) throw new Error('DOWNLOAD_INTERRUPTED');
-          return await presignGet(key, token);
-        }, release);
-      if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
+      if (!receipt.ready && !receipt.task) {
+        let managedKey = '';
+        const url = await this.previewMedia().exportUrl(row.path, row.modified, current,
+          async (key: string): Promise<string> => {
+            stagingKey = key;
+            const token = await services.auth.getAccessToken();
+            if (!token || !current()) throw new Error('DOWNLOAD_INTERRUPTED');
+            return await presignGet(key, token);
+          }, release, (key: string): void => { managedKey = key; stagingKey = key; });
+        if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
+        this.downloadPhase = 'downloading';
+        if (!wholeFile && managedKey && !RelayRoute.instance.agentNet && /^https?:\/\//i.test(url)) {
+          receipt.object = managedKey;
+          await system.start(receipt, url);
+          stagingKey = '';
+        } else {
+          await run.receive(url, current, progress);
+          receipt.ready = true;
+          system.write(receipt);
+        }
+      }
       this.downloadPhase = 'downloading';
-      await run.receive(url, current, (received: number, total: number): void => {
-        this.downloadReceived = received;
-        this.downloadTotal = total;
-      });
-      if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
+      if (!await system.follow(receipt, current, progress) || !current()) return;
+      run.keep();
+      this.downloadReady = true;
+      if (receipt.object) { release(receipt.object); receipt.object = ''; system.write(receipt); }
+      if (restoring || !this.foreground) {
+        this.downloadError = $r('app.string.workdir_download_ready');
+        return;
+      }
       this.downloadPhase = 'saving';
       const saved = await run.save(context, row.name, current);
-      if (saved && current()) uiToast(this.getUIContext(), $r('app.string.workdir_download_saved'));
+      if (saved) {
+        system.remove(receipt);
+        if (current()) uiToast(this.getUIContext(), $r('app.string.workdir_download_saved'));
+      } else if (current()) this.downloadError = $r('app.string.workdir_download_ready');
     } catch (error) {
+      retryWhole = !restoring && !wholeFile && !receipt.ready && !!receipt.task && current() && this.foreground &&
+        !(error instanceof Error && error.message === 'DOWNLOAD_LIMIT');
+      if (run.state.current && !receipt.ready) {
+        system.remove(receipt);
+        if (receipt.object) release(receipt.object);
+      }
       if (run.state.current && this.active) {
         if (!current()) this.downloadError = $r('app.string.workdir_download_interrupted');
         else if (error instanceof Error && error.message === 'DOWNLOAD_LIMIT') {
@@ -662,11 +727,15 @@ export struct WorkdirBrowser {
         }
       }
     } finally {
+      if (receipt.ready || receipt.task) run.keep();
+      if (!receipt.ready && !receipt.task) system.remove(receipt);
       run.state.finish();
+      this.receipt = undefined;
       if (stagingKey) release(stagingKey);
       this.download = undefined;
       this.downloadPhase = '';
     }
+    if (retryWhole && this.current() && this.foreground) await this.downloadFile(row, false, true);
   }
 
   @Builder
@@ -697,7 +766,7 @@ export struct WorkdirBrowser {
         if (this.downloadPhase === 'preparing' || this.downloadPhase === 'downloading') {
           this.pillButton($r('app.string.workdir_download_cancel'), true, (): void => this.stopDownload(false))
         } else if (!this.downloadPhase && this.downloadError) {
-          this.pillButton($r('app.string.workdir_download_retry'), true, (): void => {
+          this.pillButton(this.downloadReady ? $r('app.string.workdir_download_save_action') : $r('app.string.workdir_download_retry'), true, (): void => {
             if (this.downloadEntry !== null) void this.downloadFile(this.downloadEntry);
           })
         }
