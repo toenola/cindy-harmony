@@ -108,7 +108,7 @@ const media = createSharedTaskMediaPorts({ auth, officialApiBase, scope, readyGu
 
 ## Store、UI 和真实接口
 
-SharedTasksStore.configure(scope,accountId,name,online) / setVisible / setTaskVisible / onChanged / refresh / select / selectOwnerTask / join / open / start / invite / remove / leave / closeSharing / dispose。SharedTasksPanel由设置入口或任务内共享入口复用；createSharedTaskLabels(locale)五语言；onCopy必须接真实剪贴板写入。普通TaskPage继续使用原消息Store、InputQueue/clientId和附件队列，所有guest调用通过登记的scopedPort；TaskPage模型/Agent/权限/归档等owner操作gate及hostOwnedConfirmation禁答由根层接。SharedTaskAccess在退出/撤权同步关闭、释放订阅并拒绝迟到媒体/消息结果。
+SharedTasksStore.configure(scope,accountId,name,online) / setVisible / setTaskVisible / onChanged / refresh / select / selectOwnerTask / join / open / start / invite / remove / leave / closeSharing / dispose。SharedTasksPanel由设置入口或任务内共享入口复用；createSharedTaskLabels(locale)简体、英文、繁体三语；onCopy必须接真实剪贴板写入。普通TaskPage继续使用原消息Store、InputQueue/clientId和附件队列，所有guest调用通过登记的scopedPort；TaskPage模型/Agent/权限/归档等owner操作gate及hostOwnedConfirmation禁答由根层接。SharedTaskAccess在退出/撤权同步关闭、释放订阅并拒绝迟到媒体/消息结果。
 
 传统API始终官方：GET `/api/device-link/shared-tasks`、GET `/:id`、POST `/join {invitation,displayName}`、POST `/:id/leave {}`。owner电脑管理`maker:shared-task` state/open(sessionId)、invite/close/remove(sharedTaskId,memberId?)；手机不直接create共享。新invitation/open后补权威目录确认实际来源，来源不明不造官方邀请链接。名额沿服务错误，不硬编码配额。权威404 NOT_FOUND、ACCESS_REVOKED、closed才结束访问；临时失败保留历史。guest详情5秒single-flight watch；管理另一任务/目录时，当前可见guest另作串行有界权威读取，避免失去撤权watch或错误结束别的任务；目录30/60秒，隐藏停止，消息靠scoped推送。
 

@@ -21,3 +21,34 @@ export function splitHandlePreviewProgress(overrunVp: number): number {
   return Math.min(1, Math.max(0,
     (Math.abs(overrunVp) - SPLIT_HANDLE_PREVIEW_VP) / (SPLIT_HANDLE_THRESHOLD_VP - SPLIT_HANDLE_PREVIEW_VP)));
 }
+
+export class SplitHandleShape {
+  bend: number = 0;
+  halfSpan: number = 14.5;
+  stroke: number = 3;
+}
+
+export function splitHandleShape(progress: number): SplitHandleShape {
+  const shape = new SplitHandleShape();
+  const amount = Math.min(1, Math.abs(progress));
+  const morph = Math.max(0, (amount - 0.55) / 0.45);
+  const eased = morph * morph * (3 - 2 * morph);
+  shape.bend = 16 * Math.sign(progress) * amount * (1 - eased);
+  shape.halfSpan = Math.max(0.01, 14.5 * (1 - eased));
+  shape.stroke = 3 + 11 * eased;
+  return shape;
+}
+
+/** A 4vp re-arm band avoids repeated haptics from boundary jitter. */
+export class SplitHandleHapticGate {
+  private direction: number = 0;
+
+  update(overrun: number): boolean {
+    const direction = Math.sign(overrun);
+    const distance = Math.abs(overrun);
+    if (distance <= SPLIT_HANDLE_THRESHOLD_VP - 4 || this.direction !== direction) this.direction = 0;
+    if (distance < SPLIT_HANDLE_THRESHOLD_VP || this.direction !== 0 || !Number.isFinite(distance)) return false;
+    this.direction = direction;
+    return true;
+  }
+}

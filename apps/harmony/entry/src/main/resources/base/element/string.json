@@ -923,6 +923,8 @@
     {"name": "workdir_download_save_action", "value": "保存文件"},
     {"name": "generated_file_denied", "value": "电脑不允许读取此位置的文件。"},
     {"name": "generated_file_missing", "value": "文件已移动或已从电脑删除。"},
-    {"name": "generated_file_failed", "value": "无法分享文件，请检查电脑连接后重试。"}
+    {"name": "generated_file_failed", "value": "无法分享文件，请检查电脑连接后重试。"},
+    {"name": "collapsed_voice_placeholder", "value": "长按语音输入"},
+    {"name": "collapsed_voice_hint", "value": "双击输入，长按语音输入"}
   ]
 }

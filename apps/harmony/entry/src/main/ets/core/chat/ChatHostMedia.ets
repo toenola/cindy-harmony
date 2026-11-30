@@ -135,8 +135,6 @@ export function chatHostMediaStrings(locale: string): ChatHostMediaStrings {
   let words: string[];
   if (locale.startsWith('zh-TW') || locale.startsWith('zh-Hant')) words = ['附件', '正在載入', '暫時無法載入', '檔案在電腦上，目前無法取得', '開啟'];
   else if (locale.startsWith('zh')) words = ['附件', '正在加载', '暂时无法加载', '文件在电脑上，目前无法获取', '打开'];
-  else if (locale.startsWith('ja')) words = ['添付ファイル', '読み込み中', '現在読み込めません', 'ファイルはコンピューターにあります', '開く'];
-  else if (locale.startsWith('ko')) words = ['첨부 파일', '불러오는 중', '지금 불러올 수 없습니다', '파일이 컴퓨터에 있습니다', '열기'];
   else words = ['Attachment', 'Loading', 'Temporarily unavailable', 'The file is on the computer and cannot be fetched yet', 'Open'];
   const copy = new ChatHostMediaStrings(); copy.attachment = words[0]; copy.loading = words[1]; copy.unavailable = words[2]; copy.onComputer = words[3]; copy.open = words[4]; return copy;
 }

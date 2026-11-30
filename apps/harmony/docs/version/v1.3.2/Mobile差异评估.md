@@ -50,7 +50,7 @@ Mobile 这一个月还增加了大量独立能力，不应把整个 Mobile 更�
   静态源码已显示这一契约缺口，建议优先处理；保留原卡片和草稿并展示失败，不用 pending 消失覆盖明确拒绝。
 - 共享层新增 `visibleAskOptions`：把模型自己生成的“其他（回复说明）”等逃生选项替换为宿主的自定义输入，
   但保留“其他任务”等实质性选项。Harmony 当前 `askOptionPresentations` 原样保留所有非空选项。
-- 建议同步上述语义及五语边界，回归选择即时响应、焦点切换、重复提交与请求作用域。
+- 建议同步上述语义及简体、英文、繁体三语边界，回归选择即时响应、焦点切换、重复提交与请求作用域。
 
 证据：`apps/mobile/src/session/interactionModel.ts`、`packages/maker-shared/src/interaction.ts`；
 Harmony `core/interactions/InteractionStore.ets`、`InteractionPresentation.ets`。

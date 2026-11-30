@@ -1,4 +1,4 @@
-import { splitHandlePreviewProgress, splitHandleStep } from '../main/ets/components/common/SplitHandleInteraction';
+import { SplitHandleHapticGate, splitHandlePreviewProgress, splitHandleShape, splitHandleStep } from '../main/ets/components/common/SplitHandleInteraction';
 import { describe, it, expect } from '@ohos/hypium';
 import { parseOrcaWorkers } from '../main/ets/core/tasks/OrcaCollaboration';
 import { mergeTeammateDisplay, TeammateDisplaySnapshot } from '../main/ets/core/tasks/TeammateDisplayCache';
@@ -5150,6 +5150,22 @@ export default function localUnitTest() {
       expect(splitHandlePreviewProgress(-30)).assertEqual(0.5);
       expect(splitHandlePreviewProgress(44)).assertEqual(1);
       expect(splitHandlePreviewProgress(Number.NaN)).assertEqual(0);
+    });
+
+    // Unit: production path geometry and the minimum jitter sequence 43→44→43→44.
+    it('morphs_the_preview_and_only_rearms_haptics_after_retreat', 0, () => {
+      expect(splitHandleShape(0).stroke).assertEqual(3);
+      expect(splitHandleShape(-0.5).bend).assertEqual(-8);
+      expect(splitHandleShape(1).stroke).assertEqual(14);
+      expect(splitHandleShape(1).halfSpan).assertEqual(0.01);
+      const gate = new SplitHandleHapticGate();
+      expect(gate.update(43)).assertFalse();
+      expect(gate.update(44)).assertTrue();
+      expect(gate.update(43)).assertFalse();
+      expect(gate.update(44)).assertFalse();
+      expect(gate.update(40)).assertFalse();
+      expect(gate.update(44)).assertTrue();
+      expect(gate.update(-44)).assertTrue();
     });
 
     // Unit, 20ac940e8c. Existing split tests start after side avoidance is resolved.

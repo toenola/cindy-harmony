@@ -103,23 +103,23 @@ ACP 提议只显示不支持原因，不提供动作。
 ModelRoutingPanel 的 labels 全部由页面注入，下表 key 统一加前缀 model_routing_。
 rowHint 由页面把 sources/strategy/effort 格式化；策略和原因沿官方对应模型组文案，未知码不显示。
 
-| labels属性 / key | 简中 base | 繁中 zh_TW | 英文 en_US | 日文 ja_JP | 韩文 ko_KR |
-|---|---|---|---|---|---|
-| title | 智能路由 | 智慧路由 | Smart routing | スマートルーティング | 스마트 라우팅 |
-| empty | 这台电脑尚未配置路由 | 這台電腦尚未設定路由 | No routes configured on this computer | このコンピュータにはルートがありません | 이 컴퓨터에 설정된 경로가 없습니다 |
-| unsupported | 这台电脑暂不支持智能路由 | 這台電腦暫不支援智慧路由 | This computer does not support smart routing | このコンピュータはスマートルーティングに未対応です | 이 컴퓨터는 스마트 라우팅을 지원하지 않습니다 |
-| loading | 正在读取路由 | 正在讀取路由 | Loading routes | ルートを読み込み中 | 경로 불러오는 중 |
-| unavailable | 暂时无法读取路由，请重试 | 暫時無法讀取路由，請重試 | Unable to load routes. Try again. | ルートを読み込めません。再試行してください | 경로를 불러올 수 없습니다. 다시 시도하세요 |
-| refresh | 刷新 | 重新整理 | Refresh | 更新 | 새로고침 |
-| unbind | 解除托管，保留当前模型 | 解除託管，保留目前模型 | Detach and keep current model | 管理を解除して現在のモデルを維持 | 관리 해제 및 현재 모델 유지 |
-| managed | 持续托管 | 持續託管 | Managed routing | 継続管理中 | 지속 관리 중 |
-| fixed | 当前路由 | 目前路由 | Current route | 現在のルート | 현재 경로 |
-| pending | 下一条消息将切换来源 | 下一則訊息將切換來源 | Source changes on the next message | 次のメッセージから切り替え | 다음 메시지부터 소스 전환 |
-| fallback | 换来源继续 | 換來源繼續 | Switch source and continue | ソースを切り替えて続行 | 소스 변경 후 계속 |
-| kept | 暂无可用来源，保留原模型 | 暫無可用來源，保留原模型 | No available source. Keeping original model. | 利用可能なソースがないため元のモデルを維持 | 사용 가능한 소스가 없어 기존 모델 유지 |
-| unsupportedEngine | 此路由选中了暂不支持的引擎，请更换路由 | 此路由選中了暫不支援的引擎，請更換路由 | This route selected an unsupported engine. Choose another route. | 未対応のエンジンです。別のルートを選んでください | 지원하지 않는 엔진입니다. 다른 경로를 선택하세요 |
-| selected | 已选择 | 已選取 | Selected | 選択中 | 선택됨 |
-| ordinary | 选择普通模型 | 選擇一般模型 | Choose a model | モデルを選択 | 모델 선택 |
+| labels属性 / key | 简中 base | 繁中 zh_TW | 英文 en_US |
+|---|---|---|---|
+| title | 智能路由 | 智慧路由 | Smart routing |
+| empty | 这台电脑尚未配置路由 | 這台電腦尚未設定路由 | No routes configured on this computer |
+| unsupported | 这台电脑暂不支持智能路由 | 這台電腦暫不支援智慧路由 | This computer does not support smart routing |
+| loading | 正在读取路由 | 正在讀取路由 | Loading routes |
+| unavailable | 暂时无法读取路由，请重试 | 暫時無法讀取路由，請重試 | Unable to load routes. Try again. |
+| refresh | 刷新 | 重新整理 | Refresh |
+| unbind | 解除托管，保留当前模型 | 解除託管，保留目前模型 | Detach and keep current model |
+| managed | 持续托管 | 持續託管 | Managed routing |
+| fixed | 当前路由 | 目前路由 | Current route |
+| pending | 下一条消息将切换来源 | 下一則訊息將切換來源 | Source changes on the next message |
+| fallback | 换来源继续 | 換來源繼續 | Switch source and continue |
+| kept | 暂无可用来源，保留原模型 | 暫無可用來源，保留原模型 | No available source. Keeping original model. |
+| unsupportedEngine | 此路由选中了暂不支持的引擎，请更换路由 | 此路由選中了暫不支援的引擎，請更換路由 | This route selected an unsupported engine. Choose another route. |
+| selected | 已选择 | 已選取 | Selected |
+| ordinary | 选择普通模型 | 選擇一般模型 | Choose a model |
 
 ## 验证状态
 

@@ -519,6 +519,8 @@
     {"name": "workdir_download_save_action", "value": "儲存檔案"},
     {"name": "generated_file_denied", "value": "電腦不允許讀取此位置的檔案。"},
     {"name": "generated_file_missing", "value": "檔案已移動或已從電腦刪除。"},
-    {"name": "generated_file_failed", "value": "無法分享檔案，請檢查電腦連線後重試。"}
+    {"name": "generated_file_failed", "value": "無法分享檔案，請檢查電腦連線後重試。"},
+    {"name": "collapsed_voice_placeholder", "value": "長按語音輸入"},
+    {"name": "collapsed_voice_hint", "value": "點兩下輸入，長按語音輸入"}
   ]
 }

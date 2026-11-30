@@ -432,6 +432,7 @@ export struct ConversationComposer {
 
   private onVoiceAvailabilityChanged(): void {
     if (this.voiceAvailable) return;
+    this.collapsedHeld = false;
     this.nativeVoiceFeedback?.invalidate();
     this.voiceFeedbackTiming = new VoiceFeedbackTiming();
     this.voicePointerActive = false;
@@ -508,6 +509,66 @@ export struct ConversationComposer {
         || Math.abs(point.displayX - this.voiceDownX) >= 68;
       if (event.type === TouchType.Up) this.finishVoicePointer(this.voiceCancelArmed);
     }
+  }
+
+  private collapsedHeld: boolean = false;
+  private collapsedReleased: number = 0;
+
+  private collapsedLabel(): string {
+    if (this.input.length > 0) return this.input;
+    return this.voiceAvailable ? this.getUIContext().getHostContext()!.resourceManager.getStringSync($r('app.string.collapsed_voice_placeholder').id) : this.placeholder;
+  }
+
+  private startCollapsedHold(): void {
+    if (!this.voiceAvailable || !this.composerEnabled || this.sending || this.voiceRecording() ||
+      this.voiceProcessing() || this.voicePointerActive) return;
+    this.collapsedHeld = true;
+    this.voicePointerActive = true;
+    this.voicePointerStartedRun = true;
+    this.onVoiceStart();
+  }
+
+  private collapsedTouch(event: TouchEvent): void {
+    if (event.type === TouchType.Down && event.changedTouches.length > 0) {
+      this.collapsedReleased = 0;
+      this.voiceDownAt = Date.now();
+      this.voiceDownX = event.changedTouches[0].displayX;
+      this.voiceDownY = event.changedTouches[0].displayY;
+    } else if (this.collapsedHeld) {
+      this.handleVoicePointer(event);
+      if (event.type === TouchType.Cancel || event.type === TouchType.Up) {
+        this.collapsedReleased = Date.now();
+        this.collapsedHeld = false;
+      }
+    }
+  }
+
+  private activateCollapsedInput(): void {
+    if (!this.collapsedHeld && Date.now() - this.collapsedReleased > 300) this.onExpand();
+  }
+
+  @Builder
+  collapsedInputButton() {
+    Button() {
+      Text(this.collapsedLabel())
+        .fontSize(UI_FONT_BODY)
+        .fontColor(this.input.length > 0 ? $r('app.color.text_primary') : $r('app.color.text_placeholder'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .textAlign(TextAlign.Start)
+        .width('100%')
+    }
+    .type(ButtonType.Normal)
+    .layoutWeight(1)
+    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .padding({ left: 4, right: 4, top: 4, bottom: 4 })
+    .backgroundColor(Color.Transparent)
+    .enabled(this.composerEnabled)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .stateEffect(false)
+    .accessibilityText(this.collapsedLabel())
+    .accessibilityDescription(this.voiceAvailable ? this.getUIContext().getHostContext()!.resourceManager.getStringSync($r('app.string.collapsed_voice_hint').id) : '')
+    .onClick(() => this.activateCollapsedInput())
   }
 
   @Builder
@@ -822,25 +883,14 @@ export struct ConversationComposer {
             if (this.toolbarReady && this.hasModelChip()) {
               Row() { this.composerModelButton(true) }.width(UI_TOUCH_TARGET_MIN).flexShrink(0)
             }
-            Button() {
-              Text(this.input.length > 0 ? this.input : this.placeholder)
-                .fontSize(UI_FONT_BODY)
-                .fontColor(this.input.length > 0 ? $r('app.color.text_primary') : $r('app.color.text_placeholder'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .textAlign(TextAlign.Start)
-                .width('100%')
+            if (this.voiceAvailable) {
+              Row() { this.collapsedInputButton() }
+                .layoutWeight(1)
+                .onTouch((event: TouchEvent) => this.collapsedTouch(event))
+                .parallelGesture(LongPressGesture().onAction(() => this.startCollapsedHold()))
+            } else {
+              this.collapsedInputButton()
             }
-            .type(ButtonType.Normal)
-            .layoutWeight(1)
-            .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-            .padding({ left: 4, right: 4, top: 4, bottom: 4 })
-            .backgroundColor(Color.Transparent)
-            .enabled(this.composerEnabled)
-            .buttonStyle(ButtonStyleMode.TEXTUAL)
-            .stateEffect(false)
-            .accessibilityText(this.input.length > 0 ? this.input : this.placeholder)
-            .onClick(() => this.onExpand())
 
             this.composerVoiceButton()
             if (this.sending || this.streaming || this.canSend) {
@@ -876,7 +926,7 @@ export struct ConversationComposer {
       // 手势挂在常驻背板上，收起态拖出编辑区后仍能收到同一次手势的更新和结束。
       .gesture(PanGesture({ direction: PanDirection.Vertical })
         .onActionStart(() => {
-          this.collapsedSurfaceDragging = !this.expanded();
+          this.collapsedSurfaceDragging = !this.expanded() && !this.collapsedHeld;
           if (this.collapsedSurfaceDragging) this.beginEditorDrag();
         })
         .onActionUpdate((event: GestureEvent) => {

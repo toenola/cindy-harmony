@@ -28,6 +28,7 @@ import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { PluginEngine, PluginEngineModel, pluginChoiceKey, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption } from '../core/ComposerCatalog';
+import { SPLIT_HANDLE_THRESHOLD_VP } from '../components/common/SplitHandleInteraction';
 import { SPLIT_HANDLE_HIT_WIDTH, UiSplitHandle } from '../components/common/SplitHandle';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { fileIo } from '@kit.CoreFileKit';
@@ -16177,7 +16178,7 @@ struct TaskPage {
 const WORKER_TAB_GAP = 2;
 const WORKER_TAB_MAX_WIDTH = 160;
 
-const WORKER_DIVIDER_TRIGGER_VP = 44;
+
 
 /** Both layouts use the same task content and host-owned Worker identities. */
 @Component
@@ -16488,8 +16489,8 @@ export struct OrcaTaskDetail {
       return;
     }
     this.resetWorkerDivider();
-    if (overrun < -WORKER_DIVIDER_TRIGGER_VP) this.toggleExpanded();
-    else if (overrun > WORKER_DIVIDER_TRIGGER_VP) this.returnToLead();
+    if (overrun <= -SPLIT_HANDLE_THRESHOLD_VP) this.toggleExpanded();
+    else if (overrun >= SPLIT_HANDLE_THRESHOLD_VP) this.returnToLead();
     else this.commitWorkerWidth(clamped);
   }
 

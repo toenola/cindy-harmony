@@ -37,8 +37,6 @@ function homeLabels(locale:string):ChatHomeLabels{
   let w:string[];
   if(locale.startsWith('zh-TW')||locale.startsWith('zh-Hant'))w=['雲端群聊','電腦群聊','新建群聊','請選擇電腦'];
   else if(locale.startsWith('zh'))w=['云端群聊','电脑群聊','新建群聊','请选择电脑'];
-  else if(locale.startsWith('ja'))w=['クラウドチャット','コンピューターのグループ','グループを作成','コンピューターを選択'];
-  else if(locale.startsWith('ko'))w=['클라우드 그룹','컴퓨터 그룹','그룹 만들기','컴퓨터 선택'];
   else w=['Cloud chats','Computer groups','Create group','Choose a computer'];
   return {cloud:w[0],host:w[1],create:w[2],choose:w[3]};
 }

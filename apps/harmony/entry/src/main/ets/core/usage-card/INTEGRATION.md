@@ -45,7 +45,7 @@ LocalStorageProp接收更新数据，2*2显示一项订阅余额，2*4并排两�
 - publishAll逐个隔离formProvider.updateForm失败，不因一张被删卡阻止其他卡刷新；failedPublications()给出本Store待重试form。只捕获发布失败，ledger读写失败继续抛出供调用方报告，不吞清owner落盘错误。
 - onRemoveForm只清该form引用；其电脑快照可供其他form复用。实际登出会清全部缓存。当前工程
   backup_config.allowToBackupRestore=false，无新增跨设备备份或账号迁移。
-- 静态字符串复用既有五语言usage_*资源。signed-out/unavailable均显示既有usage_unavailable，
+- 静态字符串复用既有简体、英文、繁体三语usage_*资源。signed-out/unavailable均显示既有usage_unavailable，
   点击进入App现有登录流程；如需更直接“请登录”说明，由Lead新增usage_card_sign_in资源并换此分支。
 
 ## 验证与具体未完成项

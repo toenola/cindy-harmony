@@ -1,69 +1,62 @@
 import { curves } from '@kit.ArkUI';
+import { accessibility } from '@kit.AccessibilityKit';
+import { vibrator } from '@kit.SensorServiceKit';
 import { KeyCode } from '@kit.InputKit';
 import { UI_TOUCH_TARGET_MIN } from '../UiKit';
-import { SplitHandleStep, splitHandlePreviewProgress, splitHandleStep } from './SplitHandleInteraction';
+import { SplitHandleHapticGate, SplitHandleStep, SPLIT_HANDLE_THRESHOLD_VP, splitHandlePreviewProgress, splitHandleShape, splitHandleStep } from './SplitHandleInteraction';
 
 export const SPLIT_HANDLE_HIT_WIDTH = 24;
-const HANDLE_HEIGHT = 32;
-const STROKE_VP = 3;
-const HALF_SPAN = (HANDLE_HEIGHT - STROKE_VP) / 2;
-const MAX_BEND_VP = 9;
 const RETURN_CURVE = curves.springMotion(0.26, 0.72);
+
+@AnimatableExtend(Path) function splitMorph(progress: number) {
+  .commands(splitCommands(progress))
+  .strokeWidth(splitHandleShape(progress).stroke)
+}
+
+function splitCommands(progress: number): string {
+  const shape = splitHandleShape(progress);
+  return `M 12 ${16 - shape.halfSpan} Q ${12 + shape.bend} 16 12 ${16 + shape.halfSpan}`;
+}
 
 /** Decorative only. The parent owns the fixed drag target and commits actions on release. */
 @Component
 export struct SplitHandle {
-  @Prop overrun: number = 0;
+  @Prop @Watch('onOverrunChanged') overrun: number = 0;
+  @Prop slimIndicator: boolean = false;
+  @State private visualProgress: number = 0;
+  private gate: SplitHandleHapticGate = new SplitHandleHapticGate();
 
-  private progress(): number {
-    return splitHandlePreviewProgress(this.overrun);
-  }
-
-  private bend(): number {
-    return this.progress() === 0 ? 0 : MAX_BEND_VP * this.progress() * Math.sign(this.overrun);
-  }
-
-  private segmentHeight(): number {
-    return Math.hypot(HALF_SPAN, this.bend()) + STROKE_VP;
-  }
-
-  private segmentAngle(): number {
-    return Math.atan2(this.bend(), HALF_SPAN) * 180 / Math.PI;
-  }
-
-  // Two round-capped strokes meet at the moving tip. Their outer endpoints stay
-  // on the divider. Numeric transforms can spring back without morphing a path string.
-  @Builder
-  segment(isTop: boolean) {
-    Stack() {
-      Row().width('100%').height('100%').borderRadius(STROKE_VP / 2)
-        .backgroundColor($r('app.color.text_tertiary'))
-      Row().width('100%').height('100%').borderRadius(STROKE_VP / 2)
-        .backgroundColor($r('app.color.accent')).opacity(this.progress())
+  private onOverrunChanged(): void {
+    let reduced = false;
+    try { reduced = accessibility.isAnimationReduceEnabledSync(); } catch (_) {}
+    const next = reduced ? (Math.abs(this.overrun) >= SPLIT_HANDLE_THRESHOLD_VP ? Math.sign(this.overrun) : 0)
+      : Math.sign(this.overrun) * splitHandlePreviewProgress(this.overrun);
+    if (this.gate.update(this.overrun)) {
+      const effect = vibrator.HapticFeedback.EFFECT_SOFT;
+      try {
+        if (vibrator.isSupportEffectSync(effect)) {
+          const preset: vibrator.VibratePreset = { type: 'preset', effectId: effect, count: 1 };
+          const attributes: vibrator.VibrateAttribute = { usage: 'touch' };
+          void vibrator.startVibration(preset, attributes).catch((): void => {});
+        }
+      } catch (_) {}
     }
-    .width(STROKE_VP)
-    .height(this.segmentHeight())
-    .position({ x: (SPLIT_HANDLE_HIT_WIDTH - STROKE_VP) / 2,
-      y: isTop ? 0 : 2 * HALF_SPAN + STROKE_VP - this.segmentHeight() })
-    .rotate({ angle: isTop ? -this.segmentAngle() : this.segmentAngle(),
-      centerX: STROKE_VP / 2, centerY: isTop ? STROKE_VP / 2 : this.segmentHeight() - STROKE_VP / 2 })
-    .animation(this.overrun === 0 ? { duration: 240, curve: RETURN_CURVE } : { duration: 0 })
+    if (!reduced && this.overrun === 0) {
+      this.getUIContext().animateTo({ curve: RETURN_CURVE }, (): void => { this.visualProgress = 0; });
+    } else {
+      this.visualProgress = next;
+    }
   }
 
   build() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      if (this.progress() > 0) {
-        this.segment(true)
-        this.segment(false)
-      } else {
-        Row().width(STROKE_VP).height(HANDLE_HEIGHT).borderRadius(STROKE_VP / 2)
-          .backgroundColor($r('app.color.text_tertiary'))
-          .position({ x: (SPLIT_HANDLE_HIT_WIDTH - STROKE_VP) / 2, y: 0 })
-      }
-    }
-    .width(SPLIT_HANDLE_HIT_WIDTH).height(2 * HALF_SPAN + STROKE_VP)
-    .hitTestBehavior(HitTestMode.None)
-    .accessibilityLevel('no')
+    Path()
+      .width(SPLIT_HANDLE_HIT_WIDTH).height(32)
+      .fill(Color.Transparent)
+      .stroke(this.slimIndicator ? $r('sys.color.icon_tertiary') : $r('app.color.text_tertiary'))
+      .strokeLineCap(LineCapStyle.Round)
+      .splitMorph(this.visualProgress)
+      .hitTestBehavior(HitTestMode.None)
+      .accessibilityLevel('no')
   }
 }
 
@@ -125,13 +118,7 @@ export struct UiSplitHandle {
 
   build() {
     Button() {
-      if (this.slimIndicator) {
-        Row().width(3).height(32).borderRadius(2)
-          .backgroundColor(this.overrun === 0 ? $r('sys.color.icon_tertiary') : $r('app.color.accent'))
-          .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-      } else {
-        SplitHandle({ overrun: this.overrun })
-      }
+      SplitHandle({ overrun: this.overrun, slimIndicator: this.slimIndicator })
     }
     .type(ButtonType.Circle)
     .buttonStyle(ButtonStyleMode.TEXTUAL)

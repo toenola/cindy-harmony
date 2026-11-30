@@ -226,27 +226,19 @@ export struct UsageDashboardPanel {
   private rangeLabels(): string[] {
     const locale = this.data().locale.toLowerCase();
     if (locale.startsWith('zh')) return [this.text('usage_today'), '近 7 天', '近 30 天'];
-    if (locale.startsWith('ja')) return [this.text('usage_today'), '過去7日', '過去30日'];
-    if (locale.startsWith('ko')) return [this.text('usage_today'), '최근 7일', '최근 30일'];
     return [this.text('usage_today'), 'Last 7 days', 'Last 30 days'];
   }
   private usageCopy(key: string): string {
     const locale = this.data().locale.toLowerCase();
     if (key === 'models') {
       if (locale.startsWith('zh')) return '僅顯示近 30 天常用模型，其餘合併為其他';
-      if (locale.startsWith('ja')) return '過去30日間の主要モデルのみ。残りは「その他」に集約します。';
-      if (locale.startsWith('ko')) return '최근 30일의 주요 모델만 표시하며 나머지는 기타로 합산합니다.';
       return 'Shows top models from the last 30 days. The rest are grouped as Other.';
     }
     if (key === 'unused') {
       if (locale.startsWith('zh')) return '依目前用量，重置時可能仍有剩餘額度';
-      if (locale.startsWith('ja')) return '現在のペースでは、リセット時に利用枠が残る見込みです';
-      if (locale.startsWith('ko')) return '현재 사용 속도라면 재설정 시 할당량이 남을 수 있습니다';
       return 'Some quota may remain at reset at the current pace.';
     }
     if (locale.startsWith('zh')) return '窗口 ' + key;
-    if (locale.startsWith('ja')) return '期間 ' + key;
-    if (locale.startsWith('ko')) return '기간 ' + key;
     return 'Window ' + key;
   }
   private today(): UsageDay { const days = this.data().days; return days[days.length - 1] ?? new UsageDay(); }

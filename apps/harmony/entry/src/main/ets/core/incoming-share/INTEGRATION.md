@@ -59,16 +59,16 @@ Store只负责本地接收，不拥有远端消息ID、上传重试账本或原�
   尚未完成的转存；需设备验收确认并后续接受控引用清理，不冒充已覆盖该崩溃窗口。
 - IncomingShare.test 覆盖5个入口行为，IncomingComposerDraftBridge.test另有10项持久领取行为。新建页已接真实doc/上传队列/明确发送所有权移交，TaskPage由Lead接；本轮CAS修复与新增测试待Lead串行复跑。
 
-## 文案键（前缀incoming_share_，由Lead统一写五语言资源）
+## 文案键（前缀incoming_share_，由Lead统一写简体、英文、繁体三语资源）
 
-| labels属性 | 简中 | 繁中 | 英文 | 日文 | 韩文 |
-|---|---|---|---|---|---|
-| title | 分享到 Cindy | 分享到 Cindy | Share to Cindy | Cindy に共有 | Cindy로 공유 |
-| target | 选择电脑和任务 | 選擇電腦與任務 | Choose computer and task | コンピュータとタスクを選択 | 컴퓨터 및 작업 선택 |
-| confirm | 放入输入框 | 放入輸入框 | Add to composer | 入力欄に追加 | 입력창에 추가 |
-| cancel | 取消 | 取消 | Cancel | キャンセル | 취소 |
-| hint | 内容只会填入，点击发送后才会提交 | 內容只會填入，點擊傳送後才會提交 | Content is added to the draft. Tap Send when ready. | 内容を入力欄に追加します。送信ボタンで送信します。 | 초안에만 추가됩니다. 준비되면 전송을 누르세요. |
-| openInvite | 打开邀请 | 開啟邀請 | Open invitation | 招待を開く | 초대 열기 |
+| labels属性 | 简中 | 繁中 | 英文 |
+|---|---|---|---|
+| title | 分享到 Cindy | 分享到 Cindy | Share to Cindy |
+| target | 选择电脑和任务 | 選擇電腦與任務 | Choose computer and task |
+| confirm | 放入输入框 | 放入輸入框 | Add to composer |
+| cancel | 取消 | 取消 | Cancel |
+| hint | 内容只会填入，点击发送后才会提交 | 內容只會填入，點擊傳送後才會提交 | Content is added to the draft. Tap Send when ready. |
+| openInvite | 打开邀请 | 開啟邀請 | Open invitation |
 
 ## 待统一配置与验收
 
