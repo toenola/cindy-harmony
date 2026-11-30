@@ -33,6 +33,8 @@ export struct UiListRow {
   @Prop detail?: ResourceStr;
   @Prop destructive: boolean = false;
   @Prop showChevron: boolean = false;
+  @Prop showUnselectedIndicator: boolean = false;
+  @Prop rowMinHeight: number = UI_TOUCH_TARGET_MIN;
   @Prop rowEnabled: boolean = true;
   /** Optional localized status and specific action hint. The Button supplies the generic activation hint. */
   @Prop status?: ResourceStr;
@@ -73,10 +75,14 @@ export struct UiListRow {
         SymbolGlyph($r('sys.symbol.chevron_right'))
           .fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')])
           .flexShrink(0)
+      } else if (this.showUnselectedIndicator) {
+        SymbolGlyph($r('sys.symbol.circle'))
+          .fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')])
+          .flexShrink(0)
       }
     }
     .width('100%')
-    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .constraintSize({ minHeight: this.rowMinHeight })
     .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
     .focusable(false)
     .accessibilityLevel('no-hide-descendants')
@@ -92,7 +98,7 @@ export struct UiListRow {
       .backgroundColor(Color.Transparent)
       .borderRadius(UI_RADIUS_CONTROL)
       .width('100%')
-      .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+      .constraintSize({ minHeight: this.rowMinHeight })
       .padding(0)
       .enabled(this.rowEnabled)
       .accessibilityLevel('yes')

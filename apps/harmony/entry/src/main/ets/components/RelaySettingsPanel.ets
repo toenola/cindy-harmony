@@ -13,6 +13,8 @@ import { parseRelayJoinLink } from '../core/device-link/RelayJoinLink';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { UI_RADIUS_CONTAINER, uiFontSize } from './UiKit';
 
+const RELAY_SETTINGS_ROW_MIN_HEIGHT = 48;
+
 @Component
 export struct RelaySettingsPanel {
   @Prop joinOnly: boolean = false;
@@ -243,17 +245,18 @@ export struct RelaySettingsPanel {
     Column({ space: 20 }) {
       UiListGroup({ outlined: true, heading: this.label('relay_service'), footer: this.label(this.encrypted ? 'relay_encrypted' : 'relay_boundary') }) {
         if (this.custom) {
-          UiListRow({ label: $r('app.string.settings_audit_relay_current'), value: this.currentRelayName(),
+          UiListRow({ label: $r('app.string.settings_audit_relay_current'), rowMinHeight: RELAY_SETTINGS_ROW_MIN_HEIGHT, value: this.currentRelayName(),
             showChevron: true, onRowClick: () => {
               void router.pushUrl({ url: 'pages/RelayJoinPage', params: { current: true, name: this.currentRelayName() } });
             } })
         } else {
-          UiListRow({ label: $r('app.string.settings_audit_relay_current'), value: this.name })
+          UiListRow({ label: $r('app.string.settings_audit_relay_current'), rowMinHeight: RELAY_SETTINGS_ROW_MIN_HEIGHT, value: this.name })
         }
         if (this.custom || RelayRoute.instance.issue) {
           this.settingsDivider()
-          UiActionButton({ label: this.label('relay_switch_official'), actionEnabled: !this.busy,
-            onAction: () => void this.official() }).margin({ left: 16, top: 8, bottom: 8 })
+          UiListRow({ label: this.label('relay_switch_official'), rowEnabled: !this.busy,
+            rowMinHeight: RELAY_SETTINGS_ROW_MIN_HEIGHT, showUnselectedIndicator: true,
+            onRowClick: () => void this.official() })
           if (this.issue && !this.editing) {
             Text(this.issue).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).padding(16)
           }
