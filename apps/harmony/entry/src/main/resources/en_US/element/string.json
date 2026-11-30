@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "plugin_remote_worktree_unavailable", "value": "Plugin models do not support worktrees. Turn off worktree or select another model."},
     {"name": "relay_sheet_timeout", "value": "The managing computer did not approve the request in time."},
     {"name": "settings_other_group", "value": "Other settings"},
     {"name": "settings_audit_dictionary_error", "value": "Some computers could not sync. Previously synced entries are still available."},

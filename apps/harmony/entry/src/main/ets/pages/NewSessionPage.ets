@@ -14,7 +14,8 @@ import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
-import { PluginEngine, PluginEngineModel, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
+import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
+import { PluginEngine, PluginEngineModel, pluginChoiceKey, pluginCreateOptions, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { ComposerModelOption, pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption, pickerConfiguredOption } from '../core/ComposerCatalog';
 import { NewSessionWorktreeTarget, WorktreePreparation, parseWorktreeTarget,
   worktreeReservation } from '../core/tasks/NewSessionWorktree';
@@ -1937,10 +1938,15 @@ export struct NewSessionPageContent {
   @State private pickerPluginModel: string = 'default';
   @State private pickerPluginModelLabel: string = '';
   private pickerPluginDevice: string = '';
+  @State private pickerPluginExecution: string = '';
 
   private selectedPickerPlugin(): PluginEngine | undefined {
     if (this.pickerPluginDevice !== this.selectedDeviceId || !this.pickerPluginProvider) return undefined;
-    return AppServices.instance.pluginEngines.find(this.selectedDeviceId, this.pickerPluginProvider);
+    const app = AppServices.instance;
+    if (this.pickerPluginExecution && !app.tasks.deviceList.some((peer: PresenceSnapshot): boolean =>
+      peer.deviceId === this.pickerPluginExecution && peer.online && peer.remoteControlEnabled)) return undefined;
+    const engine = app.pluginEngines.find(this.pickerPluginExecution || this.selectedDeviceId, this.pickerPluginProvider);
+    return engine;
   }
 
   private pickDraftPlugin(engine: PluginEngine, model: PluginEngineModel): void {
@@ -1949,11 +1955,13 @@ export struct NewSessionPageContent {
     this.pickerPluginModel = model.id;
     this.pickerPluginModelLabel = model.label;
     this.pickerPluginDevice = this.selectedDeviceId;
+    this.pickerPluginExecution = engine.deviceId;
     this.selectedRouteId = '';
     this.selectedRouteDevice = '';
     this.dismissComposerControlPopup('model');
   }
 
+  private pluginPickerGeneration: number = 0;
   @State private pickerPluginRows: PluginEngine[] = [];
   private pickerRefreshRevision: number = 0;
   private pickerFavoriteUnsubscribe: (() => void) | undefined = undefined;
@@ -1987,9 +1995,21 @@ export struct NewSessionPageContent {
     const app = AppServices.instance;
     const scope = app.moduleScope;
     this.pickerPluginRows = app.pluginEngines.listCached(device);
-    void app.pluginEngines.load(device).then((rows: PluginEngine[]): void => {
-      if (this.composerModelPopupOpen && device === this.selectedDeviceId && scope === app.moduleScope) this.pickerPluginRows = rows;
-    });
+    const generation = ++this.pluginPickerGeneration;
+    const peers: PluginPickerPeer[] = [];
+    if (!app.isSharedTaskPeer(device)) {
+      for (const deviceRow of app.tasks.deviceList) {
+        if (app.isSharedTaskPeer(deviceRow.deviceId) || deviceRow.deviceId.startsWith('share:')) continue;
+        const peer = new PluginPickerPeer();
+        peer.id = deviceRow.deviceId;
+        peer.name = deviceRow.deviceName || deviceRow.deviceId;
+        peer.online = deviceRow.online && deviceRow.remoteControlEnabled;
+        peers.push(peer);
+      }
+    }
+    void app.pluginEngines.loadPicker(device, peers, (): boolean => this.composerModelPopupOpen
+      && generation === this.pluginPickerGeneration && device === this.selectedDeviceId && scope === app.moduleScope,
+      (rows: PluginEngine[]): void => { this.pickerPluginRows = rows; });
     void this.refreshPickerFavorites();
   }
 
@@ -2774,16 +2794,9 @@ export struct NewSessionPageContent {
     params.session = this.buildOptimisticSession(sessionId, text, readyImages, readyFiles);
     params.createOptions = this.createOptions(sessionId);
     if (pluginChosen && plugin !== undefined) {
-      params.createOptions['agentKind'] = 'acp';
-      params.createOptions['providerId'] = plugin.providerId;
-      params.createOptions['model'] = this.pickerPluginModel;
-      params.createOptions['fastMode'] = false;
-      params.createOptions['effort'] = '';
-      const pluginOptions: Record<string, Object> = {};
-      for (const key of Object.keys(params.createOptions)) {
-        if (key !== 'agentDeviceId') pluginOptions[key] = params.createOptions[key];
-      }
-      params.createOptions = pluginOptions;
+      params.createOptions = pluginCreateOptions(params.createOptions, plugin, this.pickerPluginModel,
+        this.pickerPluginExecution);
+      params.session.agentDeviceId = this.pickerPluginExecution;
       params.session.agentKind = 'acp';
       params.session.providerId = plugin.providerId;
       params.session.model = this.pickerPluginModel;
@@ -3741,36 +3754,41 @@ export struct NewSessionPageContent {
   private filteredPickerPluginRows(): PluginEngine[] {
     const query = this.pickerModelSearch.trim().toLowerCase();
     return this.pickerPluginRows.filter((engine: PluginEngine): boolean =>
-      engine.name.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
+      engine.name.toLowerCase().includes(query) || engine.providerId.toLowerCase().includes(query)
+      || engine.deviceName.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
         model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query)));
   }
 
   @Builder
   pickerPluginSections() {
+    if (this.filteredPickerPluginRows().length > 0 && this.workspaceKind === 'project' && this.worktreeEnabled) {
+      Text($r('app.string.plugin_remote_worktree_unavailable')).fontSize(UI_FONT_SECONDARY)
+        .fontColor($r('app.color.text_secondary')).padding({ left: 16, right: 16, bottom: 6 })
+    }
     ForEach(this.filteredPickerPluginRows(), (engine: PluginEngine) => {
       Column() {
-      UiListGroup({ heading: engine.name }) {
+      UiListGroup({ heading: engine.deviceName ? engine.name + ' · ' + engine.deviceName : engine.name }) {
         if (engine.availability !== 'available') {
           Text(engine.availabilityMessage || '此电脑上的引擎不可用')
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Start)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('calc(100% - 36vp)').margin({ left: 18, right: 18, bottom: 4 })
         }
-          ForEach(pluginPickerModels(engine, this.selectedPickerPlugin()?.providerId === engine.providerId ? this.pickerPluginModel : ''), (model: PluginEngineModel, index: number) => {
+          ForEach(pluginPickerModels(engine, this.pickerPluginProvider === engine.providerId && this.pickerPluginExecution === engine.deviceId ? this.pickerPluginModel : ''), (model: PluginEngineModel, index: number) => {
             if (index > 0) {
               Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
             }
             ModelPickerListRow({
               modelName: model.label, providerName: engine.name, providerIconUrl: engine.iconDataUrl,
-              showConfigure: false, available: engine.availability === 'available' && !this.creating,
-              selected: model.id === (this.selectedPickerPlugin()?.providerId === engine.providerId ? this.pickerPluginModel : ''),
+              showConfigure: false, available: engine.availability === 'available' && !this.creating && !(this.worktreeEnabled && this.workspaceKind === 'project'),
+              selected: model.id === (this.pickerPluginProvider === engine.providerId && this.pickerPluginExecution === engine.deviceId ? this.pickerPluginModel : ''),
               onPick: (): void => { this.pickDraftPlugin(engine, model); },
             })
           }, (model: PluginEngineModel) => model.id)
       }
       }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
         .opacity(engine.availability === 'available' ? 1 : 0.6)
-    }, (engine: PluginEngine) => engine.providerId)
+    }, (engine: PluginEngine) => pluginChoiceKey(engine))
   }
 
   private pickerCompatibleHarnesses(option: ComposerModelOption): ComposerModelOption[] {

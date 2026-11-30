@@ -25,7 +25,8 @@ import { UiActionButton, UiActionKind, UiIconButton } from '../components/common
 import { uiAccessibleString } from '../components/common/UiAccessibility';
 import { UI_FONT_TITLE_S, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
-import { PluginEngine, PluginEngineModel, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
+import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
+import { PluginEngine, PluginEngineModel, pluginChoiceKey, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption } from '../core/ComposerCatalog';
 import { SPLIT_HANDLE_HIT_WIDTH, UiSplitHandle } from '../components/common/SplitHandle';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -215,7 +216,7 @@ import {
   supportsSessionAgentSwitch,
   supportsAgentRelocation,
   isOrcaAgentSession,
-  sendSessionAgentIntent,
+  sendSessionAgentIntent, setPluginSessionModel, usesPluginSetModel,
   usesSessionModelIntent,
   pendingSessionModelLabel,
 } from '../core/tasks/SessionAgentSwitch';
@@ -2093,19 +2094,24 @@ export struct TaskPageContent {
       return;
     }
     try {
+      const pluginSession = isPluginEngineSession(session.agentKind, session.providerId);
+      // GET_CAPABILITIES describes built-in harnesses. Host-level switch flags
+      // are independent of the active ACP engine's own model capabilities.
       const result = await this.invokeContextRpc('maker:get-capabilities', [
-        this.agentKindForCapability(session),
+        pluginSession ? 'codex' : this.agentKindForCapability(session),
       ]);
       if (generation !== this.composerCapabilitiesGeneration) return;
       if (result === undefined || result === null || typeof result !== 'object' || Array.isArray(result)) {
         return;
       }
       const capabilities = result as Record<string, Object>;
-      this.permissionOptions = parseChoiceOptions(capabilities['permissionModes'], true);
-      this.effortOptions = parseChoiceOptions(capabilities['effortLevels'], false);
-      this.modelOptions = parseModelOptions(capabilities['availableModels']);
-      this.fastModeCapability = readBool(capabilities, 'hasFastMode', false);
-      await this.loadProviderModelOptions(this.currentAgentTab(), generation);
+      if (!pluginSession) {
+        this.permissionOptions = parseChoiceOptions(capabilities['permissionModes'], true);
+        this.effortOptions = parseChoiceOptions(capabilities['effortLevels'], false);
+        this.modelOptions = parseModelOptions(capabilities['availableModels']);
+        this.fastModeCapability = readBool(capabilities, 'hasFastMode', false);
+      }
+      await this.loadProviderModelOptions(pluginSession ? 'codex' : this.currentAgentTab(), generation);
       if (generation !== this.composerCapabilitiesGeneration) return;
       this.sessionAgentSwitchSupported = readBool(capabilities, 'supportsSessionAgentSwitch', false);
       this.remoteModelWindowRebuildSupported = readBool(capabilities, 'supportsRemoteModelWindowRebuild', false);
@@ -2192,7 +2198,8 @@ export struct TaskPageContent {
   /** 能把 Agent 换到其他电脑：被控电脑认得位置参数，且任务支持切换 Agent（对齐 Mobile agentLocationMovable）。 */
   private agentLocationMovable(): boolean {
     return !AppServices.instance.isSharedTaskPeer(this.deviceId)
-      && supportsAgentRelocation(this.session(), this.sessionAgentSwitchSupported, this.remoteAgentLocationSupported,
+      && supportsAgentRelocation(this.session(), this.sessionAgentSwitchSupported, this.remoteAgentLocationSupported
+        || (this.currentAgentDeviceId() !== null && isPluginEngineSession(this.composerEngineKind(), this.composerEngineProvider())),
         this.orcaRelocationSupported, this.remoteWorkerRelocationSupported);
   }
 
@@ -2468,6 +2475,7 @@ export struct TaskPageContent {
   @State private pickerFavoriteItems: Object[] = [];
   @State private pickerFavoritesReady: boolean = false;
   @State private pickerFavoritesBusy: boolean = false;
+  private pluginPickerGeneration: number = 0;
   @State private pickerPluginRows: PluginEngine[] = [];
   private pickerRefreshRevision: number = 0;
   private pickerFavoriteUnsubscribe: (() => void) | undefined = undefined;
@@ -2501,9 +2509,21 @@ export struct TaskPageContent {
     const app = AppServices.instance;
     const scope = app.moduleScope;
     this.pickerPluginRows = app.pluginEngines.listCached(device);
-    void app.pluginEngines.load(device).then((rows: PluginEngine[]): void => {
-      if (this.composerModelPopupOpen && device === this.deviceId && scope === app.moduleScope) this.pickerPluginRows = rows;
-    });
+    const generation = ++this.pluginPickerGeneration;
+    const peers: PluginPickerPeer[] = [];
+    if (this.agentLocationMovable() && !this.session()?.remoteHostId && !this.session()?.orcaRole && !app.isSharedTaskPeer(device)) {
+      for (const deviceRow of app.tasks.deviceList) {
+        if (app.isSharedTaskPeer(deviceRow.deviceId) || deviceRow.deviceId.startsWith('share:')) continue;
+        const peer = new PluginPickerPeer();
+        peer.id = deviceRow.deviceId;
+        peer.name = deviceRow.deviceName || deviceRow.deviceId;
+        peer.online = deviceRow.online && deviceRow.remoteControlEnabled;
+        peers.push(peer);
+      }
+    }
+    void app.pluginEngines.loadPicker(device, peers, (): boolean => this.composerModelPopupOpen
+      && generation === this.pluginPickerGeneration && device === this.deviceId && scope === app.moduleScope,
+      (rows: PluginEngine[]): void => { this.pickerPluginRows = rows; });
     void this.refreshPickerFavorites();
   }
 
@@ -2865,7 +2885,7 @@ export struct TaskPageContent {
       || this.isCreationBlockingRemoteOps()) return;
     if (this.modelAgentTab.length === 0) this.modelAgentTab = this.currentAgentTab();
     if (page === 'model') {
-      this.pickerAllProviders = false;
+      this.pickerAllProviders = isPluginEngineSession(this.composerEngineKind(), this.composerEngineProvider());
       this.pickerModelSearch = '';
       this.modelPickerPositionPending = true;
       this.modelPickerUserMoved = false;
@@ -3199,8 +3219,35 @@ export struct TaskPageContent {
     // 同一台电脑内换模型直接切（对齐 Mobile confirmAgentLocationForPick）。
     const pick = resolveAgentLocationPick(this.currentAgentDeviceId(), this.nextAgentDeviceId(),
       this.optionAgentDeviceId(option));
-    if (targetAgent === 'acp' && (pick.relocates
-      || AppServices.instance.pluginEngines.find(this.deviceId, option.providerId)?.availability !== 'available')) return;
+    if (targetAgent === 'acp') {
+      const engine = AppServices.instance.pluginEngines.find(option.agentDeviceId || this.deviceId, option.providerId);
+      if (engine?.availability !== 'available') return;
+    }
+    if (!pick.relocates && usesPluginSetModel(session, targetAgent, option.providerId, this.optionAgentDeviceId(option))) {
+      if (session.model === option.id && this.pendingAgentSwitchIntent === null) {
+        this.returnToComposerAfterModelSheet();
+        return;
+      }
+      this.returnToComposerAfterModelSheet();
+      this.contextRpcBusy = true;
+      const host = this.deviceId;
+      try {
+        await setPluginSessionModel((_host: string, channel: string, args: Object[]): Promise<Object | undefined> =>
+          this.invokeContextRpc(channel, args), host, session.id, option.id, option.providerId,
+          async (): Promise<void> => {
+            if (!this.isCurrentPageLifecycle(lifecycleGeneration) || this.sessionId !== session.id || this.deviceId !== host) return;
+            await AppServices.instance.tasks.loadSession(host, session.id);
+            if (this.isCurrentPageLifecycle(lifecycleGeneration)) await this.loadPendingAgentSwitchIntent();
+          });
+      } catch (e) {
+        if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
+          uiToast(this.getUIContext(), this.invokeFailureText(e, '模型切换失败，请重试'));
+        }
+      } finally {
+        if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.contextRpcBusy = false;
+      }
+      return;
+    }
     if (pick.relocates && !this.agentLocationMovable()) {
       uiToast(this.getUIContext(), this.v12String('v132_remote_runtime_read_only'));
       return;
@@ -8845,7 +8892,8 @@ export struct TaskPageContent {
         runtimeRouteLocked: this.runtimeRouteLocked(),
         hasPermissionOptions: this.permissionOptions.length > 0,
         hasAgentOptions: supportsSessionAgentSwitch(this.session(), this.sessionAgentSwitchSupported),
-        hasModelOptions: (this.runtimeRouteLocked() || this.visibleModelOptions().length > 0)
+        hasModelOptions: (this.runtimeRouteLocked() || this.visibleModelOptions().length > 0
+          || this.canSwitchSessionAgent())
           && this.currentModelLabel().length > 0,
         permissionMode: this.effectivePermissionMode(),
         permissionLabel: this.currentPermissionModeLabel(),
@@ -9312,19 +9360,22 @@ export struct TaskPageContent {
 
 
   private async pickTaskPlugin(engine: PluginEngine, model: PluginEngineModel): Promise<void> {
-    if (engine.availability !== 'available' || !this.canSwitchSessionAgent() || this.currentAgentDeviceId() !== null) return;
+    if (engine.availability !== 'available' || !this.canSwitchSessionAgent()) return;
     const option = new ComposerModelOption();
     option.id = model.id;
     option.label = model.label;
     option.providerId = engine.providerId;
     option.pickerHarness = 'acp';
+    option.agentDeviceId = engine.deviceId;
+    option.agentDeviceName = engine.deviceName;
     await this.selectComposerModel(option);
   }
 
   private filteredPickerPluginRows(): PluginEngine[] {
     const query = this.pickerModelSearch.trim().toLowerCase();
     return this.pickerPluginRows.filter((engine: PluginEngine): boolean =>
-      engine.name.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
+      engine.name.toLowerCase().includes(query) || engine.providerId.toLowerCase().includes(query)
+      || engine.deviceName.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
         model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query)));
   }
 
@@ -9332,28 +9383,28 @@ export struct TaskPageContent {
   pickerPluginSections() {
     ForEach(this.filteredPickerPluginRows(), (engine: PluginEngine) => {
       Column() {
-      UiListGroup({ heading: engine.name }) {
+      UiListGroup({ heading: engine.deviceName ? engine.name + ' · ' + engine.deviceName : engine.name }) {
         if (engine.availability !== 'available') {
           Text(engine.availabilityMessage || '此电脑上的引擎不可用')
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Start)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('calc(100% - 36vp)').margin({ left: 18, right: 18, bottom: 4 })
         }
-          ForEach(pluginPickerModels(engine, this.session()?.providerId === engine.providerId ? this.session()?.model ?? '' : ''), (model: PluginEngineModel, index: number) => {
+          ForEach(pluginPickerModels(engine, this.session()?.providerId === engine.providerId && (this.currentAgentDeviceId() ?? '') === engine.deviceId ? this.session()?.model ?? '' : ''), (model: PluginEngineModel, index: number) => {
             if (index > 0) {
               Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
             }
             ModelPickerListRow({
               modelName: model.label, providerName: engine.name, providerIconUrl: engine.iconDataUrl,
-              showConfigure: false, available: engine.availability === 'available' && this.canSwitchSessionAgent() && this.currentAgentDeviceId() === null,
-              selected: model.id === (this.session()?.providerId === engine.providerId ? this.session()?.model ?? '' : ''),
+              showConfigure: false, available: engine.availability === 'available' && this.canSwitchSessionAgent() && (!engine.deviceId || this.agentLocationMovable()),
+              selected: model.id === (this.session()?.providerId === engine.providerId && (this.currentAgentDeviceId() ?? '') === engine.deviceId ? this.session()?.model ?? '' : ''),
               onPick: (): void => { void this.pickTaskPlugin(engine, model); },
             })
           }, (model: PluginEngineModel) => model.id)
       }
       }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
         .opacity(engine.availability === 'available' ? 1 : 0.6)
-    }, (engine: PluginEngine) => engine.providerId)
+    }, (engine: PluginEngine) => pluginChoiceKey(engine))
   }
 
   private pickerCompatibleHarnesses(option: ComposerModelOption): ComposerModelOption[] {

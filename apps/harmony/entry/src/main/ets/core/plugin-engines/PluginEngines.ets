@@ -11,6 +11,9 @@ export class PluginEngineModel {
 
 export class PluginEngine {
   providerId: string = '';
+  deviceId: string = '';
+  deviceName: string = '';
+  remoteEnabled: boolean = false;
   name: string = '';
   iconDataUrl: string = '';
   availability: string = 'unknown';
@@ -47,6 +50,8 @@ export function normalizePluginEngines(value: Object | undefined): PluginEngine[
     const engine = new PluginEngine();
     engine.providerId = providerId;
     engine.name = name;
+    const remoteUse = readObj(raw, 'remoteUse');
+    engine.remoteEnabled = remoteUse['supported'] === true && remoteUse['enabled'] === true;
     const state = readStr(readObj(raw, 'availability'), 'state');
     if (state === 'available' || state === 'unavailable') engine.availability = state;
     engine.availabilityMessage = readStr(readObj(raw, 'availability'), 'message').trim().slice(0, 200);
@@ -144,4 +149,40 @@ export function pluginPickerModels(engine: PluginEngine, activeModel: string): P
     return [new PluginEngineModel()].concat(engine.models);
   }
   return engine.models;
+}
+
+export function pluginChoiceKey(engine: PluginEngine): string {
+  return engine.deviceId + '\n' + engine.providerId;
+}
+
+export function remotePluginRows(remote: PluginEngine[], device: string, name: string): PluginEngine[] {
+  return remote.map((engine: PluginEngine): PluginEngine => {
+      const row = new PluginEngine();
+      row.providerId = engine.providerId;
+      row.name = engine.name;
+      row.iconDataUrl = engine.iconDataUrl;
+      row.availability = engine.availability;
+      row.models = engine.models;
+      row.remoteEnabled = engine.remoteEnabled;
+      row.availabilityMessage = engine.availabilityMessage;
+      row.deviceId = device;
+      row.deviceName = name;
+      return row;
+    });
+}
+
+/** Build plugin creation options without inheriting a previous built-in route's device. */
+export function pluginCreateOptions(previous: Record<string, Object>, engine: PluginEngine, model: string,
+  executionDevice: string): Record<string, Object> {
+  const options: Record<string, Object> = {};
+  for (const key of Object.keys(previous)) {
+    if (key !== 'agentDeviceId') options[key] = previous[key];
+  }
+  options['agentKind'] = 'acp';
+  options['providerId'] = engine.providerId;
+  options['model'] = model;
+  options['fastMode'] = false;
+  options['effort'] = '';
+  if (executionDevice) options['agentDeviceId'] = executionDevice;
+  return options;
 }

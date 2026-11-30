@@ -1,7 +1,13 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
-  PluginEngine, PluginUsage, findPluginEngine, normalizePluginEngines, normalizePluginUsage, pluginEngineKey,
+  PluginEngine, PluginUsage, findPluginEngine, remotePluginRows, normalizePluginEngines, normalizePluginUsage, pluginEngineKey,
 } from './PluginEngines';
+
+export class PluginPickerPeer {
+  id: string = '';
+  name: string = '';
+  online: boolean = false;
+}
 
 type PluginRead = (deviceId: string, channel: string, args: Object[], current: () => boolean) => Promise<Object | undefined>;
 
@@ -16,6 +22,7 @@ const CACHE_MS = 60000;
 export class PluginEngineStore {
   private scope: string = '';
   private engines: Map<string, PluginEngine[]> = new Map<string, PluginEngine[]>();
+  private fresh: Map<string, number> = new Map<string, number>();
   private reading: Map<string, Promise<PluginEngine[]>> = new Map<string, Promise<PluginEngine[]>>();
   private usage: Map<string, Map<string, CachedPluginUsage>> = new Map<string, Map<string, CachedPluginUsage>>();
 
@@ -32,6 +39,7 @@ export class PluginEngineStore {
     if (scope !== this.scope) {
       this.scope = scope;
       this.engines.clear();
+      this.fresh.clear();
       this.reading.clear();
       this.usage.clear();
     }
@@ -51,7 +59,7 @@ export class PluginEngineStore {
     const scope = this.syncScope();
     if (!scope || !deviceId) return Promise.resolve([]);
     const previous = this.engines.get(deviceId) ?? [];
-    if (!refresh && previous.length > 0) return Promise.resolve(previous);
+    if (!refresh && (this.fresh.get(deviceId) ?? 0) > Date.now()) return Promise.resolve(previous);
     const pending = this.reading.get(deviceId);
     if (pending !== undefined) return pending;
     const current = (): boolean => scope === this.owner();
@@ -66,6 +74,7 @@ export class PluginEngineStore {
       hilog.debug(0, 'CindyPluginMark', 'catalog_loaded engines=%{public}d icons=%{public}d',
         next.length, next.filter((engine: PluginEngine): boolean => !!engine.iconDataUrl).length);
       this.engines.set(deviceId, next);
+      this.fresh.set(deviceId, Date.now() + CACHE_MS);
       const entries = this.usage.get(deviceId);
       entries?.forEach((_read: CachedPluginUsage, id: string): void => {
         if (findPluginEngine(next, id)?.reportsUsage !== true) entries.delete(id);
@@ -80,6 +89,30 @@ export class PluginEngineStore {
     });
     this.reading.set(deviceId, run);
     return run;
+  }
+
+  async loadPicker(host: string, peers: PluginPickerPeer[], current: () => boolean,
+    update: (rows: PluginEngine[]) => void): Promise<void> {
+    const owner = this.syncScope();
+    const active = (): boolean => owner === this.owner() && current();
+    if (!active()) return;
+    const local = await this.load(host);
+    if (!active()) return;
+    let rows = local;
+    update(rows);
+    const online = peers.filter((peer: PluginPickerPeer): boolean =>
+      peer.online && peer.id !== host);
+    let next = 0;
+    const readPeer = async (): Promise<void> => {
+      while (active() && next < online.length) {
+        const peer = online[next++];
+        const result = await this.load(peer.id);
+        if (!active()) return;
+        rows = rows.concat(remotePluginRows(result, peer.id, peer.name));
+        update(rows);
+      }
+    };
+    await Promise.all([readPeer(), readPeer(), readPeer()]);
   }
 
   readUsage(deviceId: string, providerId: string): Promise<PluginUsage | null> {

@@ -119,6 +119,25 @@ class SwitchLocation {
 
 export type SendSessionAgentIntent = (host: string, channel: string, args: Object[]) => Promise<Object | undefined>;
 
+/** Same ACP provider and execution device: mutate the model, not the Agent intent. */
+export function usesPluginSetModel(session: RemoteSession, agent: string, provider: string,
+  executionDevice: string | null): boolean {
+  return agent === 'acp' && session.agentKind === 'acp' && !!provider
+    && session.providerId === provider && (session.agentDeviceId || null) === executionDevice;
+}
+
+export async function setPluginSessionModel(send: SendSessionAgentIntent, taskHost: string,
+  sessionId: string, model: string, provider: string, confirmed: () => Promise<void>): Promise<void> {
+  const result = await send(taskHost, 'maker:set-model', [sessionId, model, provider]);
+  if (result !== undefined && result !== null && typeof result === 'object' && !Array.isArray(result)) {
+    const reply = result as Record<string, Object>;
+    if (reply['superseded'] === true) throw new Error('模型设置已被更新，请重试');
+    if (reply['deferred'] === true || (typeof reply['effectiveModelId'] === 'string'
+      && reply['effectiveModelId'] !== model)) throw new Error('电脑尚未确认所选模型');
+  }
+  await confirmed();
+}
+
 /** Mutation always targets the task owner, never the execution peer from its provider row. */
 export function sendSessionAgentIntent(send: SendSessionAgentIntent, taskHost: string, sessionId: string,
   agent: string, model: string, provider: string, effort: string, fast: boolean | string,

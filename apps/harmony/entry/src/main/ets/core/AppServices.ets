@@ -252,6 +252,7 @@ export class AppServices {
         const options = new DlInvokeOptions();
         options.channel = channel;
         options.args = args;
+        if (channel === 'maker:list-plugin-engines') options.timeoutMs = 6000;
         const preSend = (): void => {
           if (!current() || !this.appInForeground || this.client.getStatus() !== 'online'
             || !this.tasks.deviceList.some((device: PresenceSnapshot): boolean =>
