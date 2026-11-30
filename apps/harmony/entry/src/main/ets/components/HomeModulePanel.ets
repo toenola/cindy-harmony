@@ -18,8 +18,6 @@ import { util } from '@kit.ArkTS';
 import { AppServices } from '../core/AppServices';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { ProjectStore } from '../core/projects/ProjectStore';
-import { ResourceStore } from '../core/resources/ResourceStore';
-import { ResourceLink } from '../core/resources/ResourceModels';
 import { ChatStore } from '../core/chat/ChatStore';
 import { ChatAttachmentPicker } from '../core/chat/ChatAttachmentPicker';
 import { createChatAuthenticatedRequest } from '../core/chat/ChatAuthenticatedRequest';
@@ -28,16 +26,14 @@ import { ChatOwnedTaskTarget } from '../core/chat/ChatCards';
 import { ChatWorkspace } from '../pages/chat/ChatWorkspace';
 import { ChatSettingsPanel } from './chat/ChatSettingsPanel';
 import { ProjectSettingsPanel } from './projects/ProjectSettingsPanel';
-import { ResourcesPanel } from './resources/ResourcesPanel';
 import { createProjectLabels } from './projects/ProjectStrings';
-import { createResourceLabels } from './resources/ResourceStrings';
 import { pickImageUris } from '../core/attachments/ImagePicker';
 import { readFileBytes } from '../core/attachments/ImagePreprocess';
 import { OwnedHostMedia } from '../core/attachments/OwnedHostMedia';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 
 export class HomeModuleRequest {
-  kind: string = ''; // chat/resources/project
+  kind: string = ''; // chat/shared/project
   deviceId: string = '';
   sessionId: string = '';
   invitation: string = '';
@@ -85,8 +81,6 @@ export struct HomeModulePanel {
   private locale: string = i18n.System.getSystemLanguage();
   private projects: ProjectStore = new ProjectStore((device: string, channel: string, args: Object[], timeout?: number): Promise<Object | undefined> =>
     AppServices.instance.invokeOwnedModule(device, channel, args, timeout));
-  private resources: ResourceStore = new ResourceStore((device: string, channel: string, args: Object[], timeout?: number): Promise<Object | undefined> =>
-    AppServices.instance.invokeOwnedModule(device, channel, args, timeout));
   private copy(key: string): string { return harmonyV12String(this.getUIContext().getHostContext(), 'v139_home_' + key); }
   aboutToAppear(): void {
     this.alive = true;
@@ -101,10 +95,9 @@ export struct HomeModulePanel {
       if (channel === 'app-foreground') { this.foreground = payload === true; this.configuration = ''; this.configure(); return; }
       if (device !== this.request.deviceId) return;
       if (channel === 'link-closed') {
-        this.projects.revoke(); this.resources.revoke(); this.configuration = ''; return;
+        this.projects.revoke(); this.configuration = ''; return;
       }
       this.projects.handlePush(device, channel);
-      if (payload !== undefined) this.resources.handlePush(device, channel, payload);
     }));
     this.configure();
   }
@@ -114,7 +107,7 @@ export struct HomeModulePanel {
     this.finishDirectory('');
     for (const off of this.off) off(); this.off = [];
     this.picker?.dispose(); this.picker = null;
-    this.projects.dispose(); this.resources.dispose();
+    this.projects.dispose();
     AppServices.instance.cloudChat.setVisible(false);
   }
   private configure(): void {
@@ -130,9 +123,7 @@ export struct HomeModulePanel {
     this.mediaUrl = ''; this.mediaOwner = ''; this.error = '';
     this.hostMedia?.dispose(); this.hostMedia = services.createOwnedHostMedia();
     this.projects.configure(services.moduleScope, this.request.deviceId, online);
-    this.resources.configure(services.moduleScope, this.request.deviceId, this.locale, online);
     this.projects.setVisible(this.request.kind === 'project' && this.foreground);
-    this.resources.setVisible(this.request.kind === 'resources' && this.foreground);
     if (this.request.kind !== 'chat') services.cloudChat.setVisible(false);
     if (this.request.kind === 'chat' && services.auth.isLoggedIn && this.foreground) void this.prepareChat();
     if (this.request.kind === 'shared' && services.auth.isLoggedIn && this.foreground) void this.prepareShared();
@@ -316,10 +307,6 @@ export struct HomeModulePanel {
         onChooseDirectory: this.request.projectKey.startsWith('remote:') ? undefined : (): Promise<string> => this.chooseDirectory(),
         onPickImage: (): Promise<string> => this.pickProjectImage(),
         onSaved: (key: string): void => this.onProjectSaved(this.request.deviceId, key), onClose: this.onClose })
-    } else if (this.request.kind === 'resources') {
-      ResourcesPanel({ store: this.resources, labels: createResourceLabels(this.locale), onOpen: (link: ResourceLink): void => {
-        if (link.kind === 'session') this.onOpenTask(this.request.deviceId, link.sessionId);
-      } })
     } else {
       Text(this.copy('loading')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).padding(20)
     }

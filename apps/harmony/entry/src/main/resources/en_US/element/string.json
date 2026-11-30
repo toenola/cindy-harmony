@@ -86,7 +86,6 @@
     {"name": "v139_home_loading", "value": "Loading…"},
     {"name": "v139_home_unavailable", "value": "This content is currently unavailable"},
     {"name": "v139_home_chat", "value": "Companions and groups"},
-    {"name": "v139_home_resources", "value": "Resources"},
     {"name": "v139_home_project", "value": "Project settings"},
     {"name": "v139_home_create_project", "value": "Create project"},
     {"name": "v139_home_choose_computer", "value": "Select the target computer first"},

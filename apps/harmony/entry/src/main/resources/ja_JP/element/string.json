@@ -86,7 +86,6 @@
     {"name": "v139_home_loading", "value": "読み込み中…"},
     {"name": "v139_home_unavailable", "value": "現在この内容を読み込めません"},
     {"name": "v139_home_chat", "value": "パートナーとグループ"},
-    {"name": "v139_home_resources", "value": "リソース"},
     {"name": "v139_home_project", "value": "プロジェクト設定"},
     {"name": "v139_home_create_project", "value": "プロジェクトを作成"},
     {"name": "v139_home_choose_computer", "value": "先に対象のコンピュータを選んでください"},

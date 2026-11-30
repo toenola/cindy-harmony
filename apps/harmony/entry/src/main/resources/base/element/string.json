@@ -86,7 +86,6 @@
     {"name": "v139_home_loading", "value": "正在读取…"},
     {"name": "v139_home_unavailable", "value": "暂时无法读取此内容"},
     {"name": "v139_home_chat", "value": "伙伴与群聊"},
-    {"name": "v139_home_resources", "value": "资源"},
     {"name": "v139_home_project", "value": "项目设置"},
     {"name": "v139_home_create_project", "value": "新建项目"},
     {"name": "v139_home_choose_computer", "value": "请先选择目标电脑"},

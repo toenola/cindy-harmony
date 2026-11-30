@@ -16,7 +16,6 @@ import promptRecommendationTests from './PromptRecommendation.test';
 import modelRoutingTests from './ModelRouting.test';
 import chatStoreTests from './ChatStore.test';
 import projectsStoreTests from './ProjectsStore.test';
-import resourcesStoreTests from './ResourcesStore.test';
 import usageCardTests from './UsageCard.test';
 import incomingShareTests from './IncomingShare.test';
 import localUnitTest from './LocalUnit.test';
@@ -54,7 +53,6 @@ export default function testsuite() {
   modelRoutingTests();
   chatStoreTests();
   projectsStoreTests();
-  resourcesStoreTests();
   usageCardTests();
   incomingShareTests();
   promptRecommendationTests();

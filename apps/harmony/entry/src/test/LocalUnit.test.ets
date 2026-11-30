@@ -120,7 +120,7 @@ import {
   compareTaskListLabels,
   compareTaskSessionsForList,
   deriveOptimisticSessionTitle,
-  projectTaskListEntries, taskEntriesForDeviceScope,
+  projectTaskListEntries, taskEntriesForDeviceScope, homeTeammates, homeTeammateKey, homeTeammateTask,
   TaskListEntry,
   resolveTaskRightStatus,
   taskActivityAt,
@@ -5548,6 +5548,29 @@ export default function localUnitTest() {
       expect(projectTaskListEntries(b, 'projects').groups[0].deviceId).assertEqual('b');
       expect(projectTaskListEntries(b, 'automations').groups[0].deviceId).assertEqual('b');
       expect(projectTaskListEntries(taskEntriesForDeviceScope(snapshot, ''), 'projects').groups.length).assertEqual(2);
+    });
+
+    // Unit: minimum collision is two authorized hosts with the same partner name and IDs.
+    // The device scope updates tasks but must not hide either partner or change their targets.
+    it('keeps_account_partners_when_the_task_scope_changes_and_routes_duplicate_names_by_host', 0, () => {
+      const first = new TeammateRosterEntry();
+      const second = new TeammateRosterEntry();
+      first.deviceId = 'a'; second.deviceId = 'b';
+      first.id = 'same'; second.id = 'same';
+      first.name = 'Partner'; second.name = 'Partner';
+      first.session.id = 'task'; second.session.id = 'task';
+      const hosts: Set<string> = new Set(['a', 'b']);
+      const roster = [first, second];
+      const tasks = [homeTeammateTask(first), homeTeammateTask(second)];
+      for (const scope of ['', 'a', 'b']) {
+        const partners = homeTeammates(roster, hosts, hosts, true);
+        expect(partners.length).assertEqual(2);
+        expect(taskEntriesForDeviceScope(tasks, scope).length).assertEqual(scope ? 1 : 2);
+        expect(homeTeammateKey(partners[0]) === homeTeammateKey(partners[1])).assertFalse();
+      }
+      expect(homeTeammateTask(first).deviceId).assertEqual('a');
+      expect(homeTeammateTask(second).deviceId).assertEqual('b');
+      expect(homeTeammateTask(second).key).assertEqual('b:task');
     });
 
     it('sortsTaskListByRecencyAlphabetAndSourceDefault', 0, () => {

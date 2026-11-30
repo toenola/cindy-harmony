@@ -8,6 +8,27 @@
 import { RemoteSession, sessionListActivityAt, sessionProjectDirectory } from '../core/tasks/TaskModels';
 import { normalizeTaskProjectPath, taskProjectOrderKey } from '../core/tasks/TaskProjectOrderStore';
 
+import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
+import { compareTeammateDisplay } from '../core/tasks/TeammateDisplayCache';
+
+export function homeTeammates(rows: TeammateRosterEntry[], allowed: Set<string>, known: Set<string>,
+  directoryLoaded: boolean): TeammateRosterEntry[] {
+  return rows.filter((row: TeammateRosterEntry): boolean =>
+    allowed.has(row.deviceId) || (!directoryLoaded && !known.has(row.deviceId))).sort(compareTeammateDisplay);
+}
+
+export function homeTeammateKey(row: TeammateRosterEntry): string {
+  return JSON.stringify([row.deviceId, row.id, row.session.id]);
+}
+
+export function homeTeammateTask(row: TeammateRosterEntry, session: RemoteSession = row.session): TaskListEntry {
+  const entry = new TaskListEntry();
+  entry.deviceId = row.deviceId;
+  entry.session = session;
+  entry.key = row.deviceId + ':' + row.session.id;
+  return entry;
+}
+
 const DEFAULT_DRAFT_TITLE = 'New Maker';
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;

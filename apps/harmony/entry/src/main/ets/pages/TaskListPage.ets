@@ -21,7 +21,7 @@ import { CompanionCreateMenu, CompanionHostOption } from '../components/companio
 import {
   UiSheetExtras, uiConfirm, uiConfirmCopy, uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiSheetOptions, uiToast,
 } from '../components/common/UiOverlay';
-import { compareTeammateDisplay, mergeTeammateDisplay } from '../core/tasks/TeammateDisplayCache';
+import { mergeTeammateDisplay } from '../core/tasks/TeammateDisplayCache';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 import { ProjectMachine, projectMachineLabel } from '../core/tasks/ProjectMachineIdentity';
 import { deviceDisplayName } from '../core/tasks/DeviceDisplayName';
@@ -116,7 +116,7 @@ import { taskViewportSideInset } from './TaskWindowSideInsets';
 import {
   compareTaskListLabels,
   compareTaskSessionsForList,
-  projectTaskListEntries, taskEntriesForDeviceScope,
+  projectTaskListEntries, taskEntriesForDeviceScope, homeTeammates, homeTeammateKey, homeTeammateTask,
   resolveTaskRightStatus,
   taskActivityAt,
   taskDisplayTitle,
@@ -1492,15 +1492,9 @@ struct TaskListPage {
     return available.length === 1 ? available[0].deviceId : '';
   }
 
-  private openModule(kind: string): void {
+  private openSharedManagement(): void {
     const request = new HomeModuleRequest();
-    request.kind = kind;
-    request.deviceId = this.moduleDevice();
-    request.create = kind === 'project';
-    if (kind !== 'chat' && kind !== 'shared' && !request.deviceId) {
-      uiToast(this.getUIContext(), this.v12String('v139_home_choose_computer'));
-      return;
-    }
+    request.kind = 'shared';
     this.newSessionDraftOpen = false;
     this.moduleRequest = request;
   }
@@ -1545,7 +1539,6 @@ struct TaskListPage {
 
   // 列表顶部不再放文字按钮行（对齐 Mobile 首页）：
   // - 新建项目：新建任务页项目选择器末尾（NewSessionPage → openProjectCreateFromDraft）；
-  // - 资源：标题「所有任务」下拉菜单里的「资源」项（scopeMenuContent）；
   // - 群聊：「伙伴」标题行的「+」；共享任务：任务范围菜单中的独立入口。
 
   /** 新建任务页项目选择器的「新建项目」：在草稿上方打开现有新建项目面板，草稿文字和附件保持不变。 */
@@ -2637,23 +2630,6 @@ struct TaskListPage {
     return count;
   }
 
-  private emptyTitle(): string {
-    if (this.connectionStatus === 'connecting') return '正在连接电脑';
-    if (this.taskSearchActive()) return '没有找到相关任务';
-    if (this.devices.length === 0) return '还没有可控制的电脑';
-    if (this.availableDeviceCount() === 0) return '电脑当前不可用';
-    return '暂无任务';
-  }
-
-  private emptyCopy(): string {
-    if (this.connectionStatus === 'connecting') return '连接后将自动同步任务';
-    if (this.taskSearchActive()) return '换个关键词试试';
-    if (this.devices.length === 0) return '请确认电脑端 Cindy 已登录并开启远程控制';
-    if (this.availableDeviceCount() === 0) return '请将电脑上线并开启远程控制';
-    if (this.selectedDeviceId.length > 0) return '这台电脑当前没有任务';
-    return '新任务会显示在这里';
-  }
-
   private activeTabEmptyTitle(category: TaskListCategory): string {
     if (category === 'projects') {
       return this.taskSearchActive() ? '没有找到相关项目任务' : '暂无项目任务';
@@ -3134,15 +3110,13 @@ struct TaskListPage {
       known.add(device.deviceId);
       if (device.remoteControlEnabled) allowed.add(device.deviceId);
     }
-    const key = JSON.stringify([this.selectedDeviceId, directoryLoaded, Array.from(known).sort(), Array.from(allowed).sort()]);
+    const key = JSON.stringify([directoryLoaded, Array.from(known).sort(), Array.from(allowed).sort()]);
     if (!force && key === this.teammateDevicesKey && (!cache || cache.read() === this.teammateRoster)) return;
     this.teammateDevicesKey = key;
     const start = Date.now();
     cache?.prune(allowed, known, directoryLoaded);
     if (cache) this.teammateRoster = cache.read();
-    const rows = this.teammateRoster.filter((row: TeammateRosterEntry): boolean =>
-      (!this.selectedDeviceId || row.deviceId === this.selectedDeviceId) &&
-      (allowed.has(row.deviceId) || (!directoryLoaded && !known.has(row.deviceId)))).sort(compareTeammateDisplay);
+    const rows = homeTeammates(this.teammateRoster, allowed, known, directoryLoaded);
     const byKey = new Map<string, TeammateRosterEntry>();
     this.teammateSessionKeys = new Set<string>();
     for (const row of rows) {
@@ -3186,7 +3160,7 @@ struct TaskListPage {
   }
 
   private teammateKey(row: TeammateRosterEntry): string {
-    return JSON.stringify([row.deviceId, row.id, row.session.id]);
+    return homeTeammateKey(row);
   }
 
   private teammateRenderKeys(): string[] {
@@ -3214,10 +3188,8 @@ struct TaskListPage {
       uiToast(this.getUIContext(), this.v12String('v138_open_failed'));
       return;
     }
-    const entry = new TaskListEntry();
-    entry.deviceId = row.deviceId;
-    entry.session = services.tasks.findSessionById(row.session.id, row.deviceId) ?? row.session;
-    entry.key = row.deviceId + ':' + row.session.id;
+    const entry = homeTeammateTask(row,
+      services.tasks.findSessionById(row.session.id, row.deviceId) ?? row.session);
     services.teammateRoster.expectVisible(row);
     if (this.entrySelected(entry)) services.teammateRoster.noteVisible(row.deviceId, row.session.id);
     this.openSession(entry);
@@ -3254,8 +3226,6 @@ struct TaskListPage {
         } else {
           this.buildTaskSearchEntries(category, scrollCategory)
         }
-      } else if (category !== 'projects' && category !== 'dialogues' && this.scopedEntries().length === 0) {
-        this.buildTaskListEmpty()
       } else {
         this.buildTaskListEntries(category, scrollCategory)
       }
@@ -3575,17 +3545,6 @@ struct TaskListPage {
   }
 
   @Builder
-  buildTaskListEmpty() {
-    Column() {
-      UiEmptyState({ heading: this.emptyTitle(), message: this.emptyCopy() })
-    }
-    .width('100%')
-    .layoutWeight(1)
-    .justifyContent(FlexAlign.Center)
-    .padding({ left: 32, right: 32, bottom: 80 })
-  }
-
-  @Builder
   communicationSectionTitle(title: string) {
     UiPanelHeading({ heading: title })
   }
@@ -3666,10 +3625,8 @@ struct TaskListPage {
         .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       this.teammateAddMenu()
-      if (!this.narrowListChrome()) {
-        Text(`${this.visibleTeammateKeys.length}`)
-          .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary')).accessibilityLevel('no')
-      }
+      Text(`${this.visibleTeammateKeys.length}`)
+        .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary')).accessibilityLevel('no')
       SymbolGlyph($r('sys.symbol.chevron_forward'))
         .fontSize(UI_ICON_SIZE_COMPACT)
         .fontColor([$r('app.color.text_secondary')])
@@ -3730,9 +3687,7 @@ struct TaskListPage {
     // 滑动只负责露出操作按钮；不要配置 actionAreaDistance / onAction，
     // 避免长距离滑动松手时直接置顶或归档，所有操作都必须由按钮点击触发。
     List({ scroller: this.scrollerForCategory(scrollCategory) }) {
-      if (category === 'projects' || category === 'dialogues') {
-        this.teammateSection()
-      }
+      this.teammateSection()
       if (category === 'dialogues') {
         ListItem() { this.communicationSectionTitle(this.v12String('v138_chats')) }
       }
@@ -4772,24 +4727,13 @@ struct TaskListPage {
           .selected(this.selectedDeviceId.length === 0)
           .selectIcon(true)
           .onClick(() => this.selectDevice(''))
-        // 「资源」：Mobile 在同一下拉里按电脑声明的 home-scope 集合逐项列出；鸿蒙暂无首页集合发现，
-        // 先做单一入口，打开当前选中电脑的现有资源面板（差异见 docs/decision-log.md）。
-        MenuItem({
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_grid_2x2')),
-          content: this.v12String('v139_home_resources'),
-        })
-          .selectIcon(true)
-          .onClick(() => {
-            this.scopeMenuOpen = false;
-            this.openModule('resources');
-          })
         MenuItem({
           symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.person_2')),
           content: this.v12String('v139_home_shared'),
         })
           .onClick(() => {
             this.scopeMenuOpen = false;
-            this.openModule('shared');
+            this.openSharedManagement();
           })
       }
       if (this.devices.length > 0) {
