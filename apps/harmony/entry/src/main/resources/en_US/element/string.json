@@ -515,6 +515,9 @@
     {"name": "task_detail_context", "value": "Context usage"},
     {"name": "task_detail_copied", "value": "Copied"},
     {"name": "workdir_download_ready", "value": "File downloaded. Choose where to save it."},
-    {"name": "workdir_download_save_action", "value": "Save file"}
+    {"name": "workdir_download_save_action", "value": "Save file"},
+    {"name": "generated_file_denied", "value": "The computer denied access to this file."},
+    {"name": "generated_file_missing", "value": "The file was moved or deleted on the computer."},
+    {"name": "generated_file_failed", "value": "Could not share the file. Check the computer connection and try again."}
   ]
 }

@@ -96,7 +96,7 @@ import { ModelRoutingPanel } from '../components/model-routing/ModelRoutingPanel
 import { modelRoutingLabels } from '../components/ModelRoutingCopy';
 import { HarmonyHttp } from '../network/HarmonyHttp';
 import { isTextFileReference, splitFileReferenceLocation } from '../core/files/FileReference';
-import { RemoteFileService } from '../core/files/RemoteFileService';
+import { RemoteFileService, generatedFileTarget, shareFailureKind } from '../core/files/RemoteFileService';
 import { presignGet } from '../core/attachments/AttachmentUpload';
 import {
   RemoteImageRef,
@@ -1130,6 +1130,7 @@ export struct TaskPageContent {
   @State filePreviewImageUrl: string = '';
   @State filePreviewStatus: string = 'idle';
   @State filePreviewError: string = '';
+  @State fileShareError: ResourceStr = '';
   @State fileShareBusy: boolean = false;
   private filePreviewGeneration: number = 0;
   private remoteFileService: RemoteFileService = new RemoteFileService();
@@ -6907,6 +6908,9 @@ export struct TaskPageContent {
                 this.showProjectActions(workdirParent(relative));
               })
             }
+            if (this.fileShareError) {
+              Text(this.fileShareError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).width('100%')
+            }
             Button(this.fileShareBusy ? '正在准备…' : this.filePreviewIsPdf() ? '用系统阅读器打开' : '分享给其他应用')
               .fontSize(uiFontSize(14))
               .fontWeight(FontWeight.Medium)
@@ -11870,7 +11874,9 @@ export struct TaskPageContent {
   }
 
   private absoluteRemoteFilePath(raw: string): string {
-    const normalized = this.normalizeMarkdownImageUrl(raw);
+    const target = generatedFileTarget(raw);
+    if (!target) return '';
+    const normalized = this.normalizeMarkdownImageUrl(target);
     if (!normalized.startsWith('xdt-file://')) return '';
     const query = normalized.indexOf('?');
     return query >= 0 ? queryValue(normalized.slice(query + 1), 'path') : '';
@@ -11921,6 +11927,7 @@ export struct TaskPageContent {
     const generation = ++this.filePreviewGeneration;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const deviceId = this.deviceId;
+    this.fileShareError = '';
     this.filePreviewOpen = true;
     this.filePreviewTitle = title.length > 0 ? title : fileTitleOf(raw);
     this.filePreviewPath = raw;
@@ -11957,7 +11964,7 @@ export struct TaskPageContent {
       // SSH 文件必须保留 sessionId / remoteHostId / workdir，让 Desktop 在远端主机
       // 上读取；绝不能把相同路径降级为 Desktop 本机文件。
       const source = remotePath.length > 0
-        ? this.normalizeMarkdownImageUrl(raw)
+        ? this.normalizeMarkdownImageUrl(generatedFileTarget(raw))
         : (downloadableRaw.length > 0 ? downloadableRaw : raw);
       const url = await this.resolveDownloadableUrl(source, mimeType, false);
       if (generation !== this.filePreviewGeneration
@@ -12006,24 +12013,29 @@ export struct TaskPageContent {
     if (this.fileShareBusy) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const previewGeneration = this.filePreviewGeneration;
-    const title = this.filePreviewTitle;
+    const path = this.absoluteRemoteFilePath(this.filePreviewPath);
+    const title = path ? fileTitleOf(path) : this.filePreviewTitle;
     const mimeType = this.filePreviewMimeType;
     const source = this.filePreviewDownloadRaw.length > 0
       ? this.filePreviewDownloadRaw : this.filePreviewPath;
+    const current = (): boolean => previewGeneration === this.filePreviewGeneration && this.isCurrentPageLifecycle(lifecycleGeneration);
     this.fileShareBusy = true;
+    this.fileShareError = '';
     try {
       const normalized = this.absoluteRemoteFilePath(source).length > 0
-        ? this.normalizeMarkdownImageUrl(source) : source;
-      const url = await this.resolveDownloadableUrl(normalized, mimeType, true);
+        ? this.normalizeMarkdownImageUrl(generatedFileTarget(source)) : source;
+      const url = await this.resolveDownloadableUrl(normalized, mimeType, true, true);
       if (previewGeneration !== this.filePreviewGeneration
         || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       if (url.length === 0) throw new Error('文件暂时无法下载');
       const context = getContext(this) as common.UIAbilityContext;
       if (this.filePreviewIsPdf()) await this.remoteFileService.openPdfUrl(context, url, title);
-      else await this.remoteFileService.shareUrl(context, url, title);
+      else await this.remoteFileService.shareUrl(context, url, title, current);
     } catch (e) {
-      if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
-        uiToast(this.getUIContext(), e instanceof Error ? e.message : '分享失败，请稍后重试');
+      if (current()) {
+        const kind = shareFailureKind(e instanceof Error ? e.message : '');
+        this.fileShareError = kind === 'denied' ? $r('app.string.generated_file_denied') :
+          kind === 'missing' ? $r('app.string.generated_file_missing') : $r('app.string.generated_file_failed');
       }
     } finally {
       if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.fileShareBusy = false;
@@ -12041,7 +12053,7 @@ export struct TaskPageContent {
     this.openUrl(url);
   }
 
-  private async resolveDownloadableUrl(raw: string, mimeType: string, skipCache: boolean): Promise<string> {
+  private async resolveDownloadableUrl(raw: string, mimeType: string, skipCache: boolean, sharing: boolean = false): Promise<string> {
     const deviceId = this.deviceId;
     const url = normalizeImageUrlScheme(raw.trim());
     if (AppServices.instance.isSharedTaskPeer(deviceId)) {
@@ -12055,6 +12067,7 @@ export struct TaskPageContent {
       try {
         return await this.resolveOssUrl(parsed.ossKey);
       } catch (e) {
+        if (sharing && e instanceof Error) throw e;
         return '';
       }
     }
@@ -12063,12 +12076,13 @@ export struct TaskPageContent {
       const fetched = await AppServices.instance.messages.fetchRemoteMedia(
         deviceId, url, false, skipCache);
       if (fetched.ossKey.length > 0) return await this.resolveOssUrl(fetched.ossKey);
-      if (fetched.inlineBase64.length > 0 && mimeType.toLowerCase().startsWith('image/')) {
-        const resolvedMime = mimeType.length > 0 ? mimeType : fetched.mimeType;
+      if (fetched.inlineBase64.length > 0 && (sharing || mimeType.toLowerCase().startsWith('image/'))) {
+        const resolvedMime = mimeType.length > 0 ? mimeType : (fetched.mimeType || 'application/octet-stream');
         return `data:${resolvedMime};base64,${fetched.inlineBase64}`;
       }
       return '';
     } catch (e) {
+      if (sharing && e instanceof Error) throw e;
       return '';
     }
   }

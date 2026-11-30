@@ -515,6 +515,9 @@
     {"name": "task_detail_context", "value": "컨텍스트 사용량"},
     {"name": "task_detail_copied", "value": "복사됨"},
     {"name": "workdir_download_ready", "value": "다운로드가 완료되었습니다. 저장할 위치를 선택하세요."},
-    {"name": "workdir_download_save_action", "value": "파일 저장"}
+    {"name": "workdir_download_save_action", "value": "파일 저장"},
+    {"name": "generated_file_denied", "value": "컴퓨터에서 이 파일에 대한 접근을 거부했습니다."},
+    {"name": "generated_file_missing", "value": "컴퓨터에서 파일이 이동되거나 삭제되었습니다."},
+    {"name": "generated_file_failed", "value": "파일을 공유할 수 없습니다. 컴퓨터 연결을 확인하고 다시 시도하세요."}
   ]
 }

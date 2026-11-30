@@ -515,6 +515,9 @@
     {"name": "task_detail_context", "value": "コンテキスト使用量"},
     {"name": "task_detail_copied", "value": "コピーしました"},
     {"name": "workdir_download_ready", "value": "ダウンロードが完了しました。保存先を選んでください。"},
-    {"name": "workdir_download_save_action", "value": "ファイルを保存"}
+    {"name": "workdir_download_save_action", "value": "ファイルを保存"},
+    {"name": "generated_file_denied", "value": "このファイルへのアクセスはコンピューターで拒否されました。"},
+    {"name": "generated_file_missing", "value": "ファイルは移動または削除されました。"},
+    {"name": "generated_file_failed", "value": "ファイルを共有できません。コンピューターの接続を確認してください。"}
   ]
 }

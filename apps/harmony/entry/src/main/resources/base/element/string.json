@@ -919,6 +919,9 @@
     {"name": "task_detail_context", "value": "上下文用量"},
     {"name": "task_detail_copied", "value": "已复制"},
     {"name": "workdir_download_ready", "value": "文件已下载，可以选择保存位置。"},
-    {"name": "workdir_download_save_action", "value": "保存文件"}
+    {"name": "workdir_download_save_action", "value": "保存文件"},
+    {"name": "generated_file_denied", "value": "电脑不允许读取此位置的文件。"},
+    {"name": "generated_file_missing", "value": "文件已移动或已从电脑删除。"},
+    {"name": "generated_file_failed", "value": "无法分享文件，请检查电脑连接后重试。"}
   ]
 }

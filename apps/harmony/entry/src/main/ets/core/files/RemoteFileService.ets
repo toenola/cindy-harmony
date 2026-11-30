@@ -15,13 +15,40 @@ function safeFileName(value: string): string {
   return safe.length > 0 ? safe.slice(0, 120) : 'Cindy-File';
 }
 
+/** Only a local absolute path is meaningful in a generated sandbox link. */
+export function generatedFileTarget(raw: string): string {
+  if (!/^sandbox:/i.test(raw)) return raw;
+  const path = raw.slice(8);
+  if (!/^\/(?!\/)/.test(path)) return '';
+  try {
+    const decoded = decodeURIComponent(path);
+    return decoded.startsWith('//') || /[\x00-\x1f\\]/.test(decoded) ? '' : decoded;
+  } catch (_) { return ''; }
+}
+
+export function shareFailureKind(message: string): string {
+  if (/PERMISSION_DENIED|ACCESS_REVOKED|EACCES|EPERM|敏感目录|已阻止远程取件|不在允许/.test(message)) return 'denied';
+  if (/MEDIA_SOURCE_MISSING|ENOENT|文件不存在/.test(message)) return 'missing';
+  return 'failed';
+}
+
+async function shareBytes(url: string): Promise<ArrayBuffer> {
+  if (/^https?:\/\//i.test(url)) return new HarmonyHttp().downloadBytes(url);
+  const comma = url.indexOf(',');
+  if (comma < 0 || !/^data:[a-z0-9.+_-]+\/[a-z0-9.+_-]+;base64$/i.test(url.slice(0, comma))) {
+    throw new Error('INVALID_MEDIA_RESPONSE');
+  }
+  const bytes = new util.Base64Helper().decodeSync(url.slice(comma + 1));
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
+
 export class RemoteFileService {
   private controller: systemShare.ShareController | undefined = undefined;
   private paths: string[] = [];
 
   /** 下载到应用缓存后交给系统阅读器；切走页面时保留文件，避免阅读器尚未读取就被清理。 */
   async openPdfUrl(context: common.UIAbilityContext, url: string, name: string): Promise<void> {
-    const bytes = await new HarmonyHttp().downloadBytes(url);
+    const bytes = await shareBytes(url);
     if (bytes.byteLength === 0) throw new Error('PDF 文件为空');
     const base = safeFileName(name);
     const path = `${context.cacheDir}/cindy-pdf-${Date.now()}-${base.toLowerCase().endsWith('.pdf') ? base : base + '.pdf'}`;
@@ -38,10 +65,7 @@ export class RemoteFileService {
   async shareUrl(context: common.UIAbilityContext, url: string, name: string,
     current: () => boolean = (): boolean => true): Promise<void> {
     if (!current()) throw new Error('OWNER_CHANGED');
-    const encoded = /^data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=]+)$/i.exec(url);
-    const decoded = encoded === null ? null : new util.Base64Helper().decodeSync(encoded[1]);
-    const bytes = decoded === null ? await new HarmonyHttp().downloadBytes(url) :
-      decoded.buffer.slice(decoded.byteOffset, decoded.byteOffset + decoded.byteLength);
+    const bytes = await shareBytes(url);
     if (!current()) throw new Error('OWNER_CHANGED');
     const path = `${context.cacheDir}/cindy-file-${Date.now()}-${safeFileName(name)}`;
     const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE);
