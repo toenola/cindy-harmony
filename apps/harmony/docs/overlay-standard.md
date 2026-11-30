@@ -108,6 +108,12 @@
 - 危险操作 `copy.destructive = true`，确认按钮用 danger 色。文案：标题说动作，正文一句说后果。
 - 三个及以上平级选项不要用 ActionSheet / 对话框，改用操作菜单。
 
+#### 居中对话框版式（用户确认，2026-11-30）
+
+- 按本机 SDK 的 AlertDialog（`ts-methods-alert-dialog-box`，API 20+）统一系统和自定义对话框：标题、副标题、正文和状态文字都居中。
+- 沿用 `DialogButtonDirection.AUTO` 的排布：单按钮占满一行，双按钮左右等宽且次要在左、主要在右，三个及以上竖排。
+- 宽屏宽度上限约 400–440vp，窄屏自适应，保留系统材质和圆角。页面、底部面板与选择面板的标题仍左对齐。
+
 ### 3.4 轻提示
 
 - UI 层用 `uiToast(this.getUIContext(), message)`（`UIContext.getPromptAction().showToast`），2 秒，

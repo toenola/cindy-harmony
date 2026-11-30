@@ -1,7 +1,5 @@
 import { UiListGroup, UiListRow } from './common/UiList';
-import { UiActionButton, UiActionKind } from './common/UiActions';
 import { relayJoinView, relayJoinErrorKey, relayJoinCanRetry } from '../core/device-link/RelayJoinPresentation';
-import { UiInlineError } from './common/UiStatus';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RelayAccountDirectory, RelayAccountOffer } from '../core/device-link/RelayAccountDirectory';
 import { AppServices } from '../core/AppServices';
@@ -371,35 +369,40 @@ export struct RelaySettingsPanel {
   @Builder
   private relayDialog() {
     Column({ space: 12 }) {
-      Text(this.sheetMode === 'current' ? $r('app.string.settings_audit_relay_current')
+      Text(this.sheetView() === 'joined' ? $r('app.string.relay_joined')
+        : this.sheetMode === 'current' ? $r('app.string.settings_audit_relay_current')
         : this.sheetMode === 'link' ? $r('app.string.relay_share_join') : $r('app.string.relay_join_title'))
         .fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_primary')).width('100%')
-      if (this.sheetMode === 'current') {
-        Text(this.detailName).fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).width('100%')
-        Text(this.detailAddress).fontColor($r('app.color.text_secondary')).width('100%')
-      } else {
-        if (this.sheetMode === 'offer') {
-          Text(this.selectedOffer.name).fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).width('100%')
-          Text(this.selectedOffer.baseUrl).fontColor($r('app.color.text_secondary')).width('100%')
-          Text(this.selectedOffer.ownerDeviceName).fontColor($r('app.color.text_secondary')).width('100%')
-        }
+        .fontColor($r('app.color.text_primary')).width('100%').textAlign(TextAlign.Center)
+      if (this.sheetMode === 'current' || (this.sheetMode === 'offer' && this.sheetView() !== 'joined')) {
+        Column({ space: 4 }) {
+          Text(this.sheetMode === 'current' ? this.detailName
+            : (this.selectedOffer.ownerDeviceName || this.selectedOffer.name))
+            .fontSize(uiFontSize(16)).fontColor($r('app.color.text_primary')).textAlign(TextAlign.Center)
+          if (this.sheetMode !== 'current' || this.detailAddress !== this.detailName) {
+            Text(this.sheetMode === 'current' ? this.detailAddress : this.selectedOffer.baseUrl)
+              .fontSize(uiFontSize(14)).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
+              .wordBreak(WordBreak.BREAK_ALL)
+          }
+        }.width('100%').alignItems(HorizontalAlign.Center)
+      }
+      if (this.sheetMode !== 'current') {
         if (this.sheetView() === 'waiting') {
           Row({ space: 12 }) {
             LoadingProgress().width(28).height(28)
-            Text(this.label('relay_account_waiting')).fontColor($r('app.color.text_secondary')).layoutWeight(1)
-          }.width('100%')
+            Text(this.label('relay_account_waiting')).fontColor($r('app.color.text_secondary'))
+              .textAlign(TextAlign.Center).flexShrink(1)
+          }.width('100%').justifyContent(FlexAlign.Center)
           if (this.code) {
-            Text(this.code).fontSize(uiFontSize(28)).fontColor($r('app.color.text_primary')).width('100%')
+            Text(this.code).fontSize(uiFontSize(28)).fontColor($r('app.color.text_primary')).width('100%').textAlign(TextAlign.Center)
           }
         } else if (this.sheetView() === 'joined') {
-          Text(this.label('relay_joined')).fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).width('100%')
-          Text(this.label('relay_joined_note')).fontColor($r('app.color.text_secondary')).width('100%')
+          Text(this.label('relay_joined_note')).fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Center)
         } else {
           if (this.sheetView() === 'failed') {
-            UiInlineError({ message: this.issue })
+            Text(this.issue).fontColor($r('app.color.danger')).width('100%').textAlign(TextAlign.Center)
           } else {
-            Text($r('app.string.settings_audit_relay_join_hint')).fontColor($r('app.color.text_secondary')).width('100%')
+            Text($r('app.string.settings_audit_relay_join_hint')).fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Center)
           }
           if (this.sheetMode === 'link') {
             TextArea({ text: this.uri, placeholder: this.label('relay_link') }).width('100%').height(92).maxLength(2048)
@@ -409,26 +412,24 @@ export struct RelaySettingsPanel {
       }
       Row({ space: 8 }) {
         if (this.sheetMode === 'current' || this.sheetView() === 'joined') {
-          UiActionButton({ label: $r('app.string.relay_done'), kind: UiActionKind.Primary,
-            onAction: () => this.closeRelayDialog() })
+          Button($r('app.string.relay_done')).buttonStyle(ButtonStyleMode.EMPHASIZED)
+            .width('100%').constraintSize({ minHeight: 44 }).onClick(() => this.closeRelayDialog())
         } else if (this.sheetView() === 'waiting') {
-          UiActionButton({ label: $r('app.string.relay_cancel'), onAction: () => this.closeRelayDialog() })
+          Button($r('app.string.relay_cancel')).buttonStyle(ButtonStyleMode.NORMAL)
+            .width('100%').constraintSize({ minHeight: 44 }).onClick(() => this.closeRelayDialog())
         } else {
-          UiActionButton({
-            label: this.sheetView() === 'failed' ? $r('app.string.v131_close') : $r('app.string.v131_cancel'),
-            onAction: () => this.closeRelayDialog(),
-          })
-          UiActionButton({
-            label: this.sheetView() === 'failed' ? $r('app.string.relay_retry') : $r('app.string.relay_submit'),
-            kind: UiActionKind.Primary,
-            actionEnabled: relayJoinCanRetry(this.sheetMode === 'offer', this.uri),
-            onAction: () => this.submitSheet(),
-          })
+          Button(this.sheetView() === 'failed' ? $r('app.string.v131_close') : $r('app.string.v131_cancel'))
+            .buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1).constraintSize({ minHeight: 44 })
+            .onClick(() => this.closeRelayDialog())
+          Button(this.sheetView() === 'failed' ? $r('app.string.relay_retry') : $r('app.string.relay_submit'))
+            .buttonStyle(ButtonStyleMode.EMPHASIZED).layoutWeight(1).constraintSize({ minHeight: 44 })
+            .enabled(relayJoinCanRetry(this.sheetMode === 'offer', this.uri))
+            .onClick(() => this.submitSheet())
         }
-      }.width('100%').justifyContent(FlexAlign.End)
+      }.width('100%').justifyContent(FlexAlign.Center)
     }
     .width('100%').constraintSize({ maxWidth: RELAY_DIALOG_MAX_WIDTH })
-    .alignItems(HorizontalAlign.Start).padding(UI_SPACE_PAGE)
+    .alignItems(HorizontalAlign.Center).padding(UI_SPACE_PAGE)
   }
 
   build() {
