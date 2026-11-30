@@ -3,7 +3,7 @@ import { uiAccessibleString } from '../components/common/UiAccessibility';
 import {
   VOICE_END_CUE_KEY, VOICE_INPUT_ENABLED_KEY, VOICE_SETTING_DEFAULT,
 } from '../core/voice/VoiceInputPreferences';
-import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_TITLE_S, UI_FONT_BODY, UI_FONT_LIST_TITLE, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
+import { UI_FONT_TITLE_S, UI_FONT_BODY, UI_FONT_LIST_TITLE, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
 import { UiListGroup, UiListRow } from '../components/common/UiList';
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
 import { harmonyV12String } from '../core/HarmonyStrings';
@@ -35,15 +35,11 @@ import {
   uiFontSize, uiLineHeight,
 } from '../components/UiKit';
 
-// Settings rows and single-field forms need a shorter measure than the conversation composer.
-const SETTINGS_CONTENT_MAX_WIDTH = 600;
-
 type SettingsScreen = 'main' | 'voice' | 'rename' | 'deletion';
 
 @Entry
 @Component
 struct SettingsPage {
-  @State private settingsViewportWidth: number = 0;
   @State screen: SettingsScreen = 'main';
   @State deviceId: string = '';
   @State relayStatus: string = 'stopped';
@@ -594,15 +590,6 @@ struct SettingsPage {
     .padding({ left: 4, right: 4 })
   }
 
-  private settingsContentWidth(): Length {
-    return this.settingsViewportWidth > SETTINGS_CONTENT_MAX_WIDTH ? SETTINGS_CONTENT_MAX_WIDTH : '100%';
-  }
-
-  private updateSettingsViewport(area: Area): void {
-    const width = Number(area.width);
-    if (width > 0 && width !== this.settingsViewportWidth) this.settingsViewportWidth = width;
-  }
-
   @Builder
   private otherSettingsRows() {
     PromptRecommendationSettings({ inlineInSettingsGroup: true })
@@ -798,8 +785,8 @@ struct SettingsPage {
               UiActionButton({ label: this.loggingOut ? '退出中' : '退出登录', kind: UiActionKind.Danger, actionEnabled: !this.loggingOut, onAction: () => this.logout() }).width('100%')
             }
           }
-          .width(this.settingsContentWidth())
-          .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+          .width('100%')
+          .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 32 })
         }
         .width('100%')
         .height('100%')
@@ -811,7 +798,6 @@ struct SettingsPage {
     }
     .width('100%')
     .height('100%')
-    .onAreaChange((_previous: Area, area: Area): void => this.updateSettingsViewport(area))
     .backgroundColor($r('app.color.bg_page'))
   }
 
@@ -890,9 +876,8 @@ struct SettingsPage {
         }
       }
       .width('100%')
-      .constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
       .layoutWeight(1)
-      .padding({ left: 16, right: 16, top: 12, bottom: 16 })
+      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 16 })
     }
     .width('100%')
     .height('100%')
@@ -931,13 +916,12 @@ struct SettingsPage {
           .fontColor($r('app.color.text_tertiary'))
           .padding({ left: 16, right: 16 })
       }
-      .width(this.settingsContentWidth())
-      .padding({ left: 16, right: 16, top: 20 })
+      .width('100%')
+      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 20 })
       Blank()
     }
     .width('100%')
     .height('100%')
-    .onAreaChange((_previous: Area, area: Area): void => this.updateSettingsViewport(area))
     .backgroundColor($r('app.color.bg_page'))
   }
 
@@ -1045,7 +1029,7 @@ struct SettingsPage {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 32 })
       }
       .width('100%')
       .layoutWeight(1)
