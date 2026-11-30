@@ -3512,51 +3512,34 @@ struct TaskListPage {
   @Builder
   taskSearchField() {
     Row({ space: 8 }) {
-      SymbolGlyph($r('sys.symbol.magnifyingglass'))
-        .fontSize(16)
-        .fontColor([$r('app.color.text_secondary')])
-      TextInput({ placeholder: $r('app.string.v12_search_placeholder'), text: this.searchQuery })
-        .fontSize(UI_FONT_SECONDARY)
+      Search({ placeholder: $r('app.string.v12_search_placeholder'), value: this.searchQuery })
+        .textFont({ size: UI_FONT_SECONDARY })
+        .placeholderFont({ size: UI_FONT_SECONDARY })
         .fontColor($r('app.color.text_primary'))
-        .placeholderColor($r('app.color.text_placeholder'))
-        .caretColor($r('app.color.accent'))
+        .placeholderColor($r('app.color.text_secondary'))
+        .caretStyle({ color: $r('app.color.accent') })
+        .cancelButton({ style: CancelButtonStyle.INPUT })
         .backgroundColor(Color.Transparent)
         .layoutWeight(1)
-        .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-        .padding(0)
+        .height(UI_TOUCH_TARGET_MIN)
         .onFocus((): void => { this.listSearchFocused = true; })
         .onBlur((): void => { this.listSearchFocused = false; })
         .onChange((value: string) => {
           this.searchQuery = value;
-          this.scheduleTaskSearch();
+          if (value.length === 0) {
+            this.cancelTaskSearch();
+          } else {
+            this.scheduleTaskSearch();
+          }
           this.ensureWideSelection();
           this.persistPreferences();
         })
-      if (this.searchQuery.length > 0) {
-        Button() {
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(13)
-            .fontColor([$r('app.color.text_secondary')])
-        }
-        .type(ButtonType.Circle)
-        .width(UI_TOUCH_TARGET_MIN)
-        .height(UI_TOUCH_TARGET_MIN)
-        .padding(0)
-        .backgroundColor(Color.Transparent)
-        .accessibilityText($r('app.string.v12_clear_search'))
-        .onClick(() => {
-          this.searchQuery = '';
-          this.cancelTaskSearch();
-          this.ensureWideSelection();
-          this.persistPreferences();
-        })
-      }
       this.taskSearchFilterButton()
     }
     .width('calc(100% - 32vp)')
     .height(44)
     .margin({ left: LIST_INSET, right: LIST_INSET, bottom: 6 })
-    .padding({ left: 12, right: 8 })
+    .padding({ right: 8 })
     .backgroundColor($r('app.color.bg_chip'))
     .borderRadius(UI_RADIUS_PILL)
     .transition(uiRevealTransition())
@@ -3640,7 +3623,6 @@ struct TaskListPage {
     if (this.teammateCompact) {
       ListItem() {
         CompanionStrip({
-          addMenu: (): void => { this.teammateAddMenu(); },
           online: (row: TeammateRosterEntry): boolean => this.teammateAvatarOnline(row),
           offlineDeviceIds: this.teammateOfflineDeviceIds(),
           status: (row: TeammateRosterEntry): Resource | null => this.teammateDot(row),
@@ -3683,9 +3665,7 @@ struct TaskListPage {
         .accessibilityText(this.v12String('v138_teammates') + ', ' + this.visibleTeammateKeys.length)
         .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-      if (!this.teammateCompact) {
-        this.teammateAddMenu()
-      }
+      this.teammateAddMenu()
       if (!this.narrowListChrome()) {
         Text(`${this.visibleTeammateKeys.length}`)
           .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary')).accessibilityLevel('no')
@@ -4259,24 +4239,25 @@ struct TaskListPage {
       } else {
         SymbolGlyph($r('sys.symbol.folder')).fontSize(20).fontColor([$r('app.color.text_secondary')]).width(24)
       }
-      Text(AppServices.instance.taskProjectAliases.alias(group.deviceId, this.projectNativeKey(group)) || group.title)
-        .fontSize(UI_FONT_LIST_TITLE)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-      if (this.projectMachineLabel(group).length > 0) {
-        Text(this.projectMachineLabel(group))
-          .fontSize(UI_FONT_CAPTION)
-          .fontColor($r('app.color.text_tertiary'))
-          .maxLines(1)
-          .constraintSize({ maxWidth: '38%' })
+      Column({ space: 2 }) {
+        Text(AppServices.instance.taskProjectAliases.alias(group.deviceId, this.projectNativeKey(group)) || group.title)
+          .fontSize(UI_FONT_LIST_TITLE)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(2)
+          .wordBreak(WordBreak.BREAK_WORD)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+        Text(this.projectMachineLabel(group).length > 0 ? `${this.projectMachineLabel(group)} · ${group.entries.length}`
+          : `${group.entries.length}`)
+          .fontSize(UI_FONT_CAPTION)
+          .fontColor($r('app.color.text_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
       }
-      Text(`${group.entries.length}`)
-        .fontSize(UI_FONT_SECONDARY)
-        .fontColor($r('app.color.text_tertiary'))
+      .layoutWeight(1)
+      .padding({ top: 4, bottom: 4 })
       if (category === 'projects') {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.gearshape')).fontSize(16).fontColor([$r('app.color.text_secondary')])

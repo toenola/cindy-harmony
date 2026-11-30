@@ -34,6 +34,8 @@ export class ComposerModelOption {
   /** provider-aware 目录行；空值表示旧 capabilities 扁平回退。 */
   providerId: string = '';
   providerName: string = '';
+  pickerProviderTitle: string = '';
+  pickerProviderAccount: string = '';
   providerLogoKind: string = '';
   modelIcon: string = '';
   subscription: boolean = false;
@@ -389,7 +391,8 @@ export function parseProviderModelOptions(
     const subscription = readStr(access, 'kind') === 'subscription';
     const identity = readStr(readObj(provider, 'subscriptionAccount'), 'identity')
       || readStr(readObj(provider, 'openAiAccount'), 'identity');
-    const providerName = (readStr(provider, 'name') || providerId) + (identity ? ' · ' + identity : '');
+    const providerTitle = readStr(provider, 'name') || providerId;
+    const providerName = providerTitle + (identity ? ' · ' + identity : '');
     const providerLogoKind = readStr(provider, 'logoKind');
     const rawModels = rawModelsValue as Object[];
     for (let j = 0; j < rawModels.length; j++) {
@@ -417,6 +420,8 @@ export function parseProviderModelOptions(
       readEffortDisplayNames(model, option);
       option.providerId = providerId;
       option.providerName = providerName;
+      option.pickerProviderTitle = providerTitle;
+      option.pickerProviderAccount = identity;
       option.pickerRecommendedHarness = readStr(model, 'recommendedAgent');
       option.pickerHarness = agent;
       option.pickerNativeApi = model['nativeApi'] === null ? 'none' : readStr(model, 'nativeApi');
@@ -582,6 +587,8 @@ export function pickerConfiguredOption(option: ComposerModelOption, id: string, 
   configured.effortDisplayNames = option.effortDisplayNames;
   configured.providerId = option.providerId;
   configured.providerName = option.providerName;
+  configured.pickerProviderTitle = option.pickerProviderTitle;
+  configured.pickerProviderAccount = option.pickerProviderAccount;
   configured.providerLogoKind = option.providerLogoKind;
   configured.modelIcon = option.modelIcon;
   configured.subscription = option.subscription;

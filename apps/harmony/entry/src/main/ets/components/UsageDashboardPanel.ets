@@ -410,7 +410,7 @@ export struct UsageDashboardPanel {
                 this.quotaColumn({ source: source, compact: this.quotaGridWidth / this.quotaColumnCount() < 100 })
               }
             }, (source: UsageSource) => source.id)
-          }.width('100%')
+          }.width('100%').alignItems(ItemAlign.Stretch)
             .onAreaChange((_old: Area, area: Area) => {
               const width = Number(area.width);
               if (width > 0 && width !== this.quotaGridWidth) this.quotaGridWidth = width;
@@ -508,6 +508,8 @@ export struct UsageDashboardPanel {
       if ($$.source.unusedAtReset && !$$.source.stale && !this.stale()) {
         Text(this.usageCopy('unused')).fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.warn')).textAlign(TextAlign.Center)
       }
+      // Stretch equalizes each grid row; flexible space keeps actions on its bottom baseline.
+      Blank().layoutWeight(1)
       if ($$.source.detail !== null) {
         Button({ type: ButtonType.Normal }) {
           SymbolGlyph(this.expandedQuota === $$.source.id ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
@@ -517,7 +519,7 @@ export struct UsageDashboardPanel {
           .onClick((): void => { this.expandedQuota = this.expandedQuota === $$.source.id ? '' : $$.source.id; })
       }
     }
-    .width('100%')
+    .width('100%').height('100%')
     .padding({ left: $$.compact ? 2 : 4, right: $$.compact ? 2 : 4 })
   }
   private rangeItems(): SegmentButtonV2Items {

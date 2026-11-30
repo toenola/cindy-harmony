@@ -1,8 +1,9 @@
+import { UiEmptyState } from '../components/common/UiStatus';
 import { uiAccessibleString } from '../components/common/UiAccessibility';
 import {
   VOICE_END_CUE_KEY, VOICE_INPUT_ENABLED_KEY, VOICE_SETTING_DEFAULT,
 } from '../core/voice/VoiceInputPreferences';
-import { UI_FONT_BODY, UI_FONT_LIST_TITLE, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
+import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_BODY, UI_FONT_LIST_TITLE, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
 import { UiListGroup, UiListRow } from '../components/common/UiList';
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
 import { UiPanelHeading } from '../components/common/UiNavigation';
@@ -17,7 +18,7 @@ import { RelaySettingsPanel } from '../components/RelaySettingsPanel';
  */
 
 import { router } from '@kit.ArkUI';
-import { uiSheetOptions, uiToast, uiNotice } from '../components/common/UiOverlay';
+import { uiToast, uiNotice } from '../components/common/UiOverlay';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { AppConfig } from '../AppConfig';
@@ -73,13 +74,15 @@ struct SettingsPage {
   }
 
   @State dictionaryRefreshing: boolean = false;
-  @State dictionaryError: string = '';
+  @State dictionaryError: boolean = false;
+  @State private dictionaryEntries: VoiceDictionaryEntryView[] = [];
+  @State private dictionaryHasHosts: boolean = false;
+  @State private dictionaryHasOnlineHost: boolean = false;
 
   @State renameDraft: string = '';
   @State renameMessage: string = '';
   @State renameSaving: boolean = false;
 
-  @State languageSheetOpen: boolean = false;
   @State loggingOut: boolean = false;
 
   @State deletionAvailable: boolean = false;
@@ -113,10 +116,11 @@ struct SettingsPage {
     });
     this.taskUnsubscribe = services.tasks.onChanged(() => {
       this.settingsRevision += 1;
+      this.syncDictionaryView();
       if (this.screen === 'voice') void this.hydrateVoiceDictionary();
     });
     this.voiceUnsubscribe = services.voiceDictionary.onChanged(() => {
-      this.settingsRevision += 1;
+      this.syncDictionaryView();
     });
     this.authUnsubscribe = services.auth.onChanged(() => {
       this.accountDisplayName = services.auth.displayName;
@@ -231,11 +235,13 @@ struct SettingsPage {
     return out;
   }
 
-  private voiceEntries(): VoiceDictionaryEntryView[] {
+  private syncDictionaryView(): void {
     const hosts = this.desktopDevices();
     const ids: string[] = [];
     for (let i = 0; i < hosts.length; i++) ids.push(hosts[i].deviceId);
-    return buildVoiceDictionaryEntryViews(AppServices.instance.voiceDictionary.all(ids));
+    this.dictionaryEntries = buildVoiceDictionaryEntryViews(AppServices.instance.voiceDictionary.all(ids));
+    this.dictionaryHasHosts = hosts.length > 0;
+    this.dictionaryHasOnlineHost = hosts.some((host: PresenceSnapshot): boolean => host.online);
   }
 
   private async hydrateVoiceDictionary(): Promise<void> {
@@ -243,13 +249,13 @@ struct SettingsPage {
     for (let i = 0; i < hosts.length; i++) {
       await AppServices.instance.voiceDictionary.hydrate(hosts[i].deviceId);
     }
-    this.settingsRevision += 1;
+    this.syncDictionaryView();
   }
 
   private async refreshVoiceDictionary(): Promise<void> {
     if (this.dictionaryRefreshing) return;
     this.dictionaryRefreshing = true;
-    this.dictionaryError = '';
+    this.dictionaryError = false;
     const hosts = this.desktopDevices();
     if (hosts.length === 0) {
       await this.hydrateVoiceDictionary();
@@ -266,26 +272,18 @@ struct SettingsPage {
         failed = true;
       }
     }
-    if (failed) this.dictionaryError = '部分电脑暂时无法同步，已保留上次同步内容。';
+    this.dictionaryError = failed;
     this.dictionaryRefreshing = false;
-    this.settingsRevision += 1;
+    this.syncDictionaryView();
   }
 
-  private voiceStatus(): string {
-    const hosts = this.desktopDevices();
-    if (hosts.length === 0) {
-      return '还没有可同步的电脑。在电脑上登录同一账号后，词典会自动出现在这里。';
+  private voiceStatus(empty: boolean = false): Resource {
+    if (!this.dictionaryHasHosts) return $r('app.string.settings_audit_dictionary_connect');
+    if (!this.dictionaryHasOnlineHost) {
+      return empty ? $r('app.string.settings_audit_dictionary_offline')
+        : $r('app.string.settings_audit_dictionary_cached');
     }
-    let online = false;
-    for (let i = 0; i < hosts.length; i++) {
-      if (hosts[i].online) {
-        online = true;
-        break;
-      }
-    }
-    return online
-      ? '手机只能查看，添加和删除请回电脑操作。'
-      : '电脑当前都不在线，显示的是上次同步到手机的内容。';
+    return $r('app.string.settings_audit_dictionary_manage');
   }
 
   private openVoiceDictionary(): void {
@@ -384,17 +382,6 @@ struct SettingsPage {
       void this.saveRename(draft, true);
     }
     this.screen = 'main';
-  }
-
-  private openLanguageSheet(): void {
-    this.languageSheetOpen = true;
-  }
-
-  private selectLanguage(value: string): void {
-    this.languageSheetOpen = false;
-    if (value === 'system') {
-      uiToast(this.getUIContext(), '当前 Harmony 版本使用简体中文界面');
-    }
   }
 
   private copyText(value: string, successMessage: string = '已复制'): void {
@@ -539,7 +526,7 @@ struct SettingsPage {
   // ─── 页面 ───────────────────────────────────────────────────────────────────
 
   @Builder
-  private pageHeader(title: string, onBack: () => void) {
+  private pageHeader(title: ResourceStr, onBack: () => void) {
     Row({ space: 4 }) {
       UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: '返回', onAction: onBack })
       Column() { UiPanelHeading({ heading: title }) }.layoutWeight(1)
@@ -614,7 +601,7 @@ struct SettingsPage {
 
             PromptRecommendationSettings()
 
-            UiListGroup({ heading: harmonyV12String(this.getUIContext().getHostContext(), 'v139_home_shared') }) {
+            UiListGroup({ outlined: true, heading: harmonyV12String(this.getUIContext().getHostContext(), 'v139_home_shared') }) {
               UiListRow({ label: harmonyV12String(this.getUIContext().getHostContext(), 'v139_home_shared'),
                 showChevron: true, onRowClick: (): void => {
                   AppServices.instance.openSharedManagement();
@@ -623,22 +610,10 @@ struct SettingsPage {
                 } })
             }
 
-            UiListGroup({ heading: '版本' }) {
-              UiListRow({ label: '当前版本', value: `整包版本 ${AppConfig.appVersion}` })
-              this.settingsDivider()
-              UiListRow({
-                label: '运行来源',
-                value: '随整包',
-                detail: '鸿蒙版本通过应用安装包更新；当前不使用 Mobile 的 OTA 热更新。',
-              })
-              this.settingsDivider()
-              UiListRow({ label: 'Beta 测试渠道', value: '当前版本不支持' })
-            }
-
-            UiListGroup({ heading: '通知' }) {
+            UiListGroup({ outlined: true, heading: '通知' }) {
               HarmonySettingsSwitchRow({
-                label: '任务完成通知',
-                detail: '电脑上的任务完成、出错或需要你回复时，推送到这台手机。',
+                label: $r('app.string.settings_audit_task_notifications'),
+                detail: $r('app.string.settings_audit_task_notifications_detail'),
                 value: this.taskCompletionPushEnabled,
                 rowEnabled: !this.taskCompletionPushBusy,
                 onInfo: () => this.showTaskCompletionPushInfo(),
@@ -694,7 +669,7 @@ struct SettingsPage {
               }
             }
 
-            UiListGroup({
+            UiListGroup({ outlined: true,
               heading: $r('app.string.settings_voice_section'), footer: $r('app.string.settings_voice_local'),
             }) {
               VoiceSettingToggleRow({
@@ -710,34 +685,28 @@ struct SettingsPage {
               })
             }
 
-            UiListGroup({ heading: '语音词典', footer: this.voiceStatus() }) {
+            UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_dictionary'), footer: this.voiceStatus() }) {
               UiListRow({
-                label: '查看词典',
-                value: `${this.voiceEntries().length} 个词条`,
+                label: $r('app.string.settings_audit_dictionary_open'),
+                value: $r('app.string.settings_audit_dictionary_count', this.dictionaryEntries.length),
                 showChevron: true,
                 onRowClick: () => this.openVoiceDictionary(),
               })
             }
 
-            UiListGroup({ heading: '语言', footer: '仅影响应用界面。Agent 回复语言由 Agent 自身决定。' }) {
-              UiListRow({
-                label: '语言',
-                value: '简体中文',
-                showChevron: true,
-                onRowClick: () => this.openLanguageSheet(),
-              })
+            UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_language') }) {
+              UiListRow({ label: $r('app.string.settings_audit_language'),
+                value: $r('app.string.settings_audit_simplified_chinese') })
             }
 
-            UiListGroup({ heading: '关于这台手机' }) {
+            UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_device') }) {
               UiListRow({
-                label: '设备名称',
+                label: $r('app.string.settings_audit_device_name'),
                 value: this.deviceName(),
                 detail: '电脑端授权列表会显示这个名称。',
                 showChevron: true,
                 onRowClick: () => this.openRename(),
               })
-              this.settingsDivider()
-              UiListRow({ label: '平台', value: 'HarmonyOS' })
               this.settingsDivider()
               UiListRow({
                 label: '被控权限',
@@ -746,7 +715,7 @@ struct SettingsPage {
               })
             }
 
-            UiListGroup({
+            UiListGroup({ outlined: true,
               heading: '调试 / 开发者',
               toggleLabel: this.debugExpanded ? '收起' : '展开',
               expanded: this.debugExpanded,
@@ -782,36 +751,32 @@ struct SettingsPage {
               })
             }
 
-            UiListGroup({ heading: '备案信息' }) {
-              UiListRow({
-                label: '使用统计',
-                value: '当前未启用',
-                detail: '鸿蒙版当前未接入统计 SDK，不会上报使用统计。',
-              })
+            UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_about') }) {
+              UiListRow({ label: $r('app.string.settings_audit_version'), value: AppConfig.appVersion })
+              this.settingsDivider()
+              UiListRow({ label: $r('app.string.settings_audit_platform'), value: 'HarmonyOS' })
+              this.settingsDivider()
+              UiListRow({ label: $r('app.string.settings_audit_usage'), value: $r('app.string.settings_audit_off') })
               this.settingsDivider()
               UiListRow({
-                label: '隐私政策',
-                value: '查看',
-                showChevron: true,
+                label: $r('app.string.settings_audit_privacy'), showChevron: true,
                 onRowClick: () => this.openExternal(this.privacyPolicyUrl()),
               })
               this.settingsDivider()
               UiListRow({
-                label: '用户协议',
-                value: '查看',
-                showChevron: true,
+                label: $r('app.string.settings_audit_agreement'), showChevron: true,
                 onRowClick: () => this.openExternal(this.userAgreementUrl()),
               })
               if (AppConfig.region !== 'global') {
                 this.settingsDivider()
-                UiListRow({ label: 'App 备案号', value: '沪ICP备11033765号-89A' })
+                UiListRow({ label: $r('app.string.settings_audit_registration'), value: '沪ICP备11033765号-89A' })
               }
-              if (this.deletionAvailable) {
-                this.settingsDivider()
+            }
+
+            if (this.deletionAvailable) {
+              UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_danger') }) {
                 UiListRow({
-                  label: '注销账号',
-                  value: '继续',
-                  showChevron: true,
+                  label: $r('app.string.settings_audit_delete'), destructive: true, showChevron: true,
                   onRowClick: () => this.openDeletion(),
                 })
               }
@@ -828,6 +793,7 @@ struct SettingsPage {
             }
           }
           .width('100%')
+          .constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
           .padding({ left: 16, right: 16, top: 12, bottom: 32 })
         }
         .width('100%')
@@ -836,26 +802,10 @@ struct SettingsPage {
       }
       .width('100%')
       .layoutWeight(1)
-      .bindSheet($$this.languageSheetOpen, this.languageSheet(), uiSheetOptions('语言', (): void => {}))
     }
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_page'))
-  }
-
-  /** 语言选择：底部表单，系统标题和关闭按钮。 */
-  @Builder
-  private languageSheet() {
-    Column() {
-      UiListRow({
-        label: '跟随系统',
-        value: '当前不支持',
-        onRowClick: () => this.selectLanguage('system'),
-      })
-      UiListRow({ label: '简体中文', value: '已选择' })
-    }
-    .width('100%')
-    .padding({ bottom: 16 })
   }
 
   private accountUserId(): string {
@@ -873,83 +823,69 @@ struct SettingsPage {
   @Builder
   private voiceScreen() {
     Column() {
-      this.pageHeader('语音词典', () => this.screen = 'main')
-      Column() {
-        Row() {
-          Text(`${this.voiceEntries().length} 个词条`)
-            .fontSize(uiFontSize(14))
-            .fontColor($r('app.color.text_secondary'))
-            .layoutWeight(1)
-          Button(this.dictionaryRefreshing ? '刷新中…' : '刷新')
-            .fontSize(uiFontSize(13))
-            .fontColor($r('app.color.text_primary'))
-            .backgroundColor($r('app.color.bg_chip'))
-            .enabled(!this.dictionaryRefreshing)
-            .onClick(() => void this.refreshVoiceDictionary())
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-
-        if (this.dictionaryError.length > 0) {
-          Text(this.dictionaryError)
-            .fontSize(uiFontSize(12))
-            .fontColor($r('app.color.warn'))
-            .padding({ left: 16, right: 16, bottom: 10 })
-        }
-      }
-      .width('100%')
-      .backgroundColor($r('app.color.bg_card'))
-      .border({ width: 1, color: $r('app.color.border') })
-      .borderRadius(UI_RADIUS_CONTAINER)
-      .margin({ left: 16, right: 16, top: 12 })
-
-      List({ space: 0 }) {
-        if (this.voiceEntries().length === 0) {
-          ListItem() {
-            Text(this.voiceStatus())
-              .fontSize(uiFontSize(13))
-              .lineHeight(uiLineHeight(19))
+      this.pageHeader($r('app.string.settings_audit_dictionary'), () => this.screen = 'main')
+      Column({ space: 12 }) {
+        Column() {
+          Row() {
+            Text($r('app.string.settings_audit_dictionary_count', this.dictionaryEntries.length))
+              .fontSize(uiFontSize(14))
               .fontColor($r('app.color.text_secondary'))
-              .width('100%')
-              .padding(20)
+              .layoutWeight(1)
+            Button(this.dictionaryRefreshing ? $r('app.string.settings_audit_refreshing') : $r('app.string.settings_audit_refresh'))
+              .fontSize(uiFontSize(13))
+              .fontColor($r('app.color.text_primary'))
+              .backgroundColor($r('app.color.bg_chip'))
+              .enabled(!this.dictionaryRefreshing)
+              .onClick(() => void this.refreshVoiceDictionary())
           }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+
+          if (this.dictionaryError) {
+            Text($r('app.string.settings_audit_dictionary_error'))
+              .fontSize(uiFontSize(12))
+              .fontColor($r('app.color.warn'))
+              .padding({ left: 16, right: 16, bottom: 10 })
+          }
+        }
+        .width('100%')
+        if (this.dictionaryEntries.length === 0) {
+          UiEmptyState({ heading: $r('app.string.settings_audit_dictionary_empty'), message: this.voiceStatus(true) })
         } else {
-          ForEach(this.voiceEntries(), (entry: VoiceDictionaryEntryView) => {
-            ListItem() {
-              Column({ space: 4 }) {
-                Text(entry.text)
-                  .fontSize(uiFontSize(14))
-                  .fontColor($r('app.color.text_primary'))
-                  .width('100%')
-                if (entry.aliases.length > 0) {
-                  Text(`常被听成：${entry.aliases.join('、')}`)
-                    .fontSize(uiFontSize(12))
-                    .lineHeight(uiLineHeight(17))
-                    .fontColor($r('app.color.text_tertiary'))
+          List({ space: 0 }) {
+            ForEach(this.dictionaryEntries, (entry: VoiceDictionaryEntryView) => {
+              ListItem() {
+                Column({ space: 4 }) {
+                  Text(entry.text)
+                    .fontSize(uiFontSize(14))
+                    .fontColor($r('app.color.text_primary'))
                     .width('100%')
+                  if (entry.aliases.length > 0) {
+                    Text(`常被听成：${entry.aliases.join('、')}`)
+                      .fontSize(uiFontSize(12))
+                      .lineHeight(uiLineHeight(17))
+                      .fontColor($r('app.color.text_tertiary'))
+                      .width('100%')
+                  }
                 }
+                .width('100%')
+                .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+                .border({ width: { bottom: 1 }, color: { bottom: $r('app.color.border') } })
               }
-              .width('100%')
-              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-              .border({ width: { bottom: 1 }, color: { bottom: $r('app.color.border') } })
-            }
-          }, (entry: VoiceDictionaryEntryView) => entry.key)
+            }, (entry: VoiceDictionaryEntryView) => entry.key)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .backgroundColor($r('app.color.bg_card'))
+          .border({ width: 1, color: $r('app.color.border') })
+          .borderRadius(UI_RADIUS_CONTAINER)
+          .scrollBar(BarState.Auto)
         }
       }
       .width('100%')
+      .constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
       .layoutWeight(1)
-      .margin({ left: 16, right: 16, top: 12 })
-      .backgroundColor($r('app.color.bg_card'))
-      .border({ width: 1, color: $r('app.color.border') })
-      .borderRadius(UI_RADIUS_CONTAINER)
-      .scrollBar(BarState.Auto)
-
-      Text('词典保存在电脑上，并在你的电脑之间自动同步；手机只能查看，添加和删除请回电脑操作。')
-        .fontSize(uiFontSize(12))
-        .lineHeight(uiLineHeight(17))
-        .fontColor($r('app.color.text_tertiary'))
-        .width('100%')
-        .padding({ left: 28, right: 28, top: 10, bottom: 18 })
+      .padding({ left: 16, right: 16, top: 12, bottom: 16 })
     }
     .width('100%')
     .height('100%')
@@ -959,10 +895,11 @@ struct SettingsPage {
   @Builder
   private renameScreen() {
     Column() {
-      this.pageHeader('设备名称', () => this.closeRename())
+      this.pageHeader($r('app.string.settings_audit_device_name'), () => this.closeRename())
       Column({ space: 8 }) {
         Row({ space: 8 }) {
-          TextInput({ placeholder: '本机名称', text: this.renameDraft })
+          TextInput({ placeholder: $r('app.string.settings_audit_device_name'), text: this.renameDraft })
+            .backgroundColor(Color.Transparent)
             .fontSize(uiFontSize(16))
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
@@ -970,31 +907,25 @@ struct SettingsPage {
             .enabled(!this.renameSaving)
             .onChange((value: string) => this.updateRenameDraft(value))
             .onSubmit(() => this.closeRename())
-          Button('×')
-            .type(ButtonType.Circle)
-            .width(28)
-            .height(28)
-            .padding(0)
-            .fontSize(uiFontSize(17))
-            .fontColor($r('app.color.chat_cta_text'))
-            .backgroundColor($r('app.color.text_tertiary'))
-            .enabled(!this.renameSaving)
-            .onClick(() => this.resetRename())
+          UiIconButton({
+            glyph: $r('sys.symbol.xmark'),
+            label: uiAccessibleString(this.getUIContext(), $r('app.string.settings_audit_reset_name')),
+            actionEnabled: !this.renameSaving, onAction: () => this.resetRename(),
+          })
         }
         .width('100%')
         .height(56)
         .padding({ left: 16, right: 12 })
-        .backgroundColor($r('app.color.bg_card'))
+        .backgroundColor($r('app.color.bg_chip'))
         .borderRadius(UI_RADIUS_PILL)
-        if (this.renameMessage.length > 0) {
-          Text(this.renameMessage)
-            .fontSize(uiFontSize(12))
-            .lineHeight(uiLineHeight(17))
-            .fontColor($r('app.color.text_tertiary'))
-            .padding({ left: 16, right: 16 })
-        }
+        Text(this.renameMessage.length > 0 ? this.renameMessage : $r('app.string.settings_audit_autosave'))
+          .fontSize(uiFontSize(12))
+          .lineHeight(uiLineHeight(17))
+          .fontColor($r('app.color.text_tertiary'))
+          .padding({ left: 16, right: 16 })
       }
       .width('100%')
+      .constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
       .padding({ left: 16, right: 16, top: 20 })
       Blank()
     }
@@ -1006,7 +937,7 @@ struct SettingsPage {
   @Builder
   private deletionScreen() {
     Column() {
-      this.pageHeader('注销账号', () => this.screen = 'main')
+      this.pageHeader($r('app.string.settings_audit_delete'), () => this.screen = 'main')
       Scroll() {
         Column({ space: 16 }) {
           if (this.deletionAvailabilityLoading) {
@@ -1015,7 +946,7 @@ struct SettingsPage {
               .fontColor($r('app.color.text_secondary'))
               .padding(16)
           } else if (!this.deletionAvailable) {
-            UiListGroup({ heading: '当前无法进行此操作' }) {
+            UiListGroup({ outlined: true, heading: '当前无法进行此操作' }) {
               Text('请返回设置页稍后重试。')
                 .fontSize(uiFontSize(13))
                 .fontColor($r('app.color.text_secondary'))
@@ -1023,7 +954,7 @@ struct SettingsPage {
                 .padding(16)
             }
           } else if (this.deletionChallenge !== null) {
-            UiListGroup({ heading: '验证账号所有权' }) {
+            UiListGroup({ outlined: true, heading: '验证账号所有权' }) {
               Text(`验证码已发送至 ${this.deletionChallenge.maskedTarget}，10 分钟内有效。`)
                 .fontSize(uiFontSize(13))
                 .fontColor($r('app.color.text_secondary'))
@@ -1065,7 +996,7 @@ struct SettingsPage {
             UiActionButton({ label: this.deletionBusy ? '确认中' : '确认注销账号', kind: UiActionKind.Danger, actionEnabled: !this.deletionBusy && this.deletionCode.length === 6 && this.deletionAcknowledged, onAction: () => void this.confirmDeletion() }).margin({ left: 16, top: 12 })
             UiActionButton({ label: '重新发送验证码', actionEnabled: !this.deletionBusy, onAction: () => void this.requestDeletionChallenge() }).margin({ left: 16 })
           } else {
-            UiListGroup({ heading: '注销前请确认' }) {
+            UiListGroup({ outlined: true, heading: '注销前请确认' }) {
               Text('确认后，这台手机立即退出；其他客户端会在登录状态失效后退出。')
                 .fontSize(uiFontSize(13))
                 .fontColor($r('app.color.text_secondary'))
@@ -1133,8 +1064,8 @@ struct SettingsPage {
 
 @Component
 struct HarmonySettingsSwitchRow {
-  @Prop label: string = '';
-  @Prop detail: string = '';
+  @Prop label: ResourceStr = '';
+  @Prop detail: ResourceStr = '';
   @Prop value: boolean = false;
   @Prop rowEnabled: boolean = true;
   onInfo: () => void = () => {
@@ -1147,11 +1078,12 @@ struct HarmonySettingsSwitchRow {
       Column({ space: 3 }) {
         Row({ space: 4 }) {
           Text(this.label)
-            .fontSize(UI_FONT_BODY).layoutWeight(1)
+            .fontSize(UI_FONT_BODY).constraintSize({ maxWidth: '80%' })
             .fontColor($r('app.color.text_primary'))
-          UiIconButton({ glyph: $r('sys.symbol.info_circle'), label: this.label, onAction: this.onInfo })
+          UiIconButton({ glyph: $r('sys.symbol.info_circle'), label: uiAccessibleString(this.getUIContext(), $r('app.string.settings_audit_notification_info')),
+            onAction: this.onInfo })
         }
-        if (this.detail.length > 0) {
+        if (this.detail !== '') {
           Text(this.detail)
             .fontSize(uiFontSize(12))
             .lineHeight(uiLineHeight(17))

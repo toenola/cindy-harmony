@@ -1,6 +1,7 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { router, window } from '@kit.ArkUI';
+import { statusBarForeground } from '../core/SystemBarAppearance';
 import { AppServices } from '../core/AppServices';
 import {
   taskCompletedPushDataFromWant,
@@ -90,7 +91,7 @@ export default class EntryAbility extends UIAbility {
   onConfigurationUpdate(configuration: Configuration): void {
     // 运行时切换深浅色：同步刷新系统状态栏/导航栏配色，避免图标与背景同色不可见。
     if (this.mainWindowStage !== null) {
-      void this.applySystemBarAppearance(this.mainWindowStage);
+      void this.applySystemBarAppearance(this.mainWindowStage, configuration.colorMode);
     }
     // 系统字体缩放变化后，随字号增长的容器上限要跟着更新，避免元信息被截断。
     setSystemFontSizeScale(this.context.config.fontSizeScale);
@@ -111,24 +112,23 @@ export default class EntryAbility extends UIAbility {
     AppServices.instance.onAppBackground();
   }
 
-  private async applySystemBarAppearance(windowStage: window.WindowStage): Promise<void> {
+  private async applySystemBarAppearance(windowStage: window.WindowStage,
+    colorMode: number | undefined = this.context.config.colorMode): Promise<void> {
     try {
       const resourceManager = this.context.resourceManager;
       // 状态栏保持透明，由 HdsNavigation 的沉浸材质连续绘制到屏幕顶端；
       // 底部导航栏仍使用页面语义背景，避免手势区透出不相关内容。
       const barColor = this.colorToHex(resourceManager.getColorByNameSync('bg_page'));
-      const barContentColor = this.colorToHex(
-        resourceManager.getColorByNameSync('text_primary'));
-      const isDarkMode = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+      const navigationBarContentColor = this.colorToHex(resourceManager.getColorByNameSync('text_primary'));
+      const isDarkMode = colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
       // 系统栏背景越深，图标越需要亮色；浅色背景则用暗色图标。
       const lightIcon = isDarkMode;
       const mainWindow = await windowStage.getMainWindow();
       await mainWindow.setWindowSystemBarProperties({
         statusBarColor: '#00000000',
-        statusBarContentColor: barContentColor,
-        isStatusBarLightIcon: lightIcon,
+        statusBarContentColor: statusBarForeground(colorMode),
         navigationBarColor: barColor,
-        navigationBarContentColor: barContentColor,
+        navigationBarContentColor: navigationBarContentColor,
         isNavigationBarLightIcon: lightIcon,
       });
     } catch (err) {

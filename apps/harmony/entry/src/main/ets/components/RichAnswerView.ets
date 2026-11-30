@@ -195,6 +195,8 @@ function richIcon(name: string): Resource {
 @Builder
 function richPlainMarkdown(text: string, _key: string) {
   Text(text)
+    .wordBreak(WordBreak.BREAK_WORD)
+    .lineBreakStrategy(LineBreakStrategy.HIGH_QUALITY)
     .fontSize(UI_FONT_BODY)
     .fontColor($r('app.color.text_primary'))
     .copyOption(CopyOptions.LocalDevice)
@@ -604,6 +606,8 @@ struct RichNodeView {
   @Builder
   styledText(text: () => string, role: RichTextRole) {
     Text(text())
+      .wordBreak(WordBreak.BREAK_WORD)
+      .lineBreakStrategy(LineBreakStrategy.HIGH_QUALITY)
       .fontSize(this.textSize(role))
       .lineHeight(this.textLineHeight(role))
       .fontWeight(this.textWeight(role))

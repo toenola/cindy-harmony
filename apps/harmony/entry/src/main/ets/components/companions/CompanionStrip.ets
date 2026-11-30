@@ -54,15 +54,11 @@ export struct CompanionStrip {
     }
     return keys;
   }
-  @BuilderParam addMenu: () => void = this.emptyAddMenu;
   @Prop offlineDeviceIds: string[] = [];
   online: (row: TeammateRosterEntry) => boolean = (_row: TeammateRosterEntry): boolean => false;
   status: (row: TeammateRosterEntry) => Resource | null = (_row: TeammateRosterEntry): Resource | null => null;
   statusLabel: (row: TeammateRosterEntry) => string = (_row: TeammateRosterEntry): string => '';
   open: (row: TeammateRosterEntry) => void = (_row: TeammateRosterEntry): void => {};
-
-  @Builder
-  emptyAddMenu() {}
 
   private tileWidthVp(): number {
     const context = this.getUIContext();
@@ -111,15 +107,6 @@ export struct CompanionStrip {
         ForEach(this.renderKeys(), (key: string) => {
           if (this.byKey.has(key)) this.cell({ row: this.byKey.get(key) as TeammateRosterEntry })
         }, (key: string): string => key)
-        Column({ space: 5 }) {
-          Stack({ alignContent: Alignment.Center }) {
-            Row()
-              .width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE).borderRadius(COMPANION_AVATAR_SIZE / 2)
-              .border({ width: 1.5, color: $r('app.color.text_tertiary'), style: BorderStyle.Dashed })
-              .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-            this.addMenu()
-          }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
-        }.width(this.tileWidthVp()).flexShrink(0).padding({ top: 4, bottom: 4 })
       }.justifyContent(FlexAlign.Start).alignItems(VerticalAlign.Top).padding({ left: 16, right: 16 })
     }.width('100%').align(Alignment.Start).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
   }

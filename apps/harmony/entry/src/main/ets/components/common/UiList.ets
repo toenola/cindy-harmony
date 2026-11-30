@@ -1,5 +1,5 @@
 import { OperationType, SubHeader } from '@kit.ArkUI';
-import { UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_RADIUS_CARD,
+import { UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_RADIUS_CARD, UI_RADIUS_CONTAINER,
   UI_RADIUS_CONTROL, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { uiAccessibleString } from './UiAccessibility';
 
@@ -7,6 +7,7 @@ import { uiAccessibleString } from './UiAccessibility';
 export struct UiCard {
   @BuilderParam content: () => void = this.emptyContent;
   @Prop inset: number = UI_SPACE_PAGE;
+  @Prop outlined: boolean = false;
 
   @Builder
   private emptyContent() {}
@@ -19,7 +20,8 @@ export struct UiCard {
     .alignItems(HorizontalAlign.Start)
     .padding(this.inset)
     .backgroundColor($r('app.color.bg_card'))
-    .borderRadius(UI_RADIUS_CARD)
+    .border({ width: this.outlined ? 1 : 0, color: $r('app.color.border') })
+    .borderRadius(this.outlined ? UI_RADIUS_CONTAINER : UI_RADIUS_CARD)
   }
 }
 
@@ -29,6 +31,7 @@ export struct UiListRow {
   @Require @Prop label: ResourceStr = '';
   @Prop value?: ResourceStr;
   @Prop detail?: ResourceStr;
+  @Prop destructive: boolean = false;
   @Prop showChevron: boolean = false;
   @Prop rowEnabled: boolean = true;
   /** Optional localized status and specific action hint. The Button supplies the generic activation hint. */
@@ -50,7 +53,7 @@ export struct UiListRow {
       Column({ space: UI_SPACE_TIGHT }) {
         Text(this.label)
           .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary'))
+          .fontColor(this.destructive ? $r('app.color.danger') : $r('app.color.text_primary'))
           .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.detail !== undefined) {
           Text(this.detail)
@@ -113,6 +116,7 @@ export struct UiListRow {
 export struct UiListGroup {
   @Require @Prop heading: ResourceStr = '';
   @Prop footer?: ResourceStr;
+  @Prop outlined: boolean = false;
   @Prop expanded: boolean = true;
   /** Localized action for the current state, e.g. “Expand devices” or “Collapse devices”. */
   @Prop toggleLabel?: ResourceStr;
@@ -134,7 +138,7 @@ export struct UiListGroup {
         SubHeader({ primaryTitle: this.heading })
       }
       if (this.onToggle === undefined || this.toggleLabel === undefined || this.expanded) {
-        UiCard({ inset: 0 }) {
+        UiCard({ inset: 0, outlined: this.outlined }) {
           this.content()
         }
         if (this.footer !== undefined) {

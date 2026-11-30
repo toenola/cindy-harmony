@@ -1,3 +1,5 @@
+import { statusBarForeground } from '../core/SystemBarAppearance';
+import { UI_COLOR_MODE_STORAGE_KEY } from '../components/UiKit';
 import { NativeVoiceFeedback } from '../components/NativeVoiceFeedback';
 import {
   VOICE_END_CUE_KEY, VOICE_INPUT_ENABLED_KEY, VOICE_SETTING_DEFAULT, voiceInputVisible,
@@ -709,6 +711,13 @@ interface TaskPrimaryButtonBinding {
 
 @Component
 export struct TaskPageContent {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private systemBarColorMode: number = -1;
+
+  private taskSystemBarStyle(): window.SystemBarStyle | undefined {
+    if (this.isEmbedded() || this.collabEmbedded || !this.paneActive) return undefined;
+    return { statusBarContentColor: statusBarForeground(this.systemBarColorMode) };
+  }
+
   /** 宽屏双栏中由父页面传入；为空时沿用独立详情页的路由参数。 */
   @Prop @Watch('onVoicePaneIdentityChanged') paneDeviceId: string = '';
   @Prop @Watch('onVoicePaneIdentityChanged') paneSessionId: string = '';
@@ -2534,9 +2543,9 @@ export struct TaskPageContent {
 
   @Builder
   pickerSearchHeader() {
-    Row({ space: 8 }) {
+    Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(4) } }) {
       TextInput({ placeholder: '搜索模型…', text: this.pickerModelSearch })
-        .height(44).layoutWeight(1).fontColor($r('app.color.text_primary'))
+        .height(44).constraintSize({ minWidth: 152, maxWidth: '100%' }).flexBasis(152).flexGrow(2).fontColor($r('app.color.text_primary'))
         .placeholderColor($r('app.color.text_secondary')).backgroundColor($r('app.color.bg_chip'))
         .onChange((value: string) => { this.pickerModelSearch = value; })
       Button() {
@@ -2549,16 +2558,16 @@ export struct TaskPageContent {
         } else {
           SymbolGlyph($r('sys.symbol.square_grid_2x2')).fontSize(15).fontColor([$r('app.color.text_secondary')])
         }
-        Text(this.pickerAllProviders ? '全部模型' : this.pickerCurrentProvider()?.name ?? '全部模型')
+        Text(this.pickerAllProviders ? '全部模型' : (this.pickerProviderTitle(this.pickerCurrentProvider()) || '全部模型'))
           .fontColor($r('app.color.text_primary'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ minWidth: 0, maxWidth: 144 })
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .flexShrink(1).textAlign(TextAlign.End)
         }.justifyContent(FlexAlign.End)
       }
-      .type(ButtonType.Normal).height(44).constraintSize({ minWidth: 44, maxWidth: '40%' })
-      .padding({ left: 0, right: 0 }).backgroundColor(Color.Transparent)
-      .accessibilityText(this.pickerAllProviders ? '全部模型' : this.pickerCurrentProvider()?.name ?? '全部模型')
+      .type(ButtonType.Normal).constraintSize({ minWidth: 128, maxWidth: '100%', minHeight: 44 })
+      .flexBasis(128).flexGrow(1)
+      .padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent)
+      .accessibilityText(this.pickerAllProviders ? '全部模型' : (this.pickerProviderTitle(this.pickerCurrentProvider()) || '全部模型'))
       .onClick(() => {
         this.pickerAllProviders = !this.pickerAllProviders;
         this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
@@ -6959,6 +6968,7 @@ export struct TaskPageContent {
       // 再创建一层 navBar/content 分栏，否则 content 侧会显示成大块空白占位区。
           .mode(NavigationMode.Stack)
           .titleMode(HdsNavigationTitleMode.MINI)
+          .systemBarStyle(this.taskSystemBarStyle(), this.taskSystemBarStyle())
           .bindToScrollable([this.listScroller])
           .width('100%')
           .height('100%')
@@ -8023,16 +8033,32 @@ export struct TaskPageContent {
     return options;
   }
 
-  /** 双栏两侧 Header 统一为 44vp 内容高；保留 40vp 动作槽，避免详情侧雾化下沿额外下探。 */
+  /** Only tint behind title controls. The HDS backdrop still samples the scrolling content. */
   @Builder
   titleBarContent() {
-    if (this.shareSelectionActive) {
-      this.shareSelectionHeader()
-    } else if (this.collabEmbedded) {
-      this.collabHeader()
-    } else {
-      this.taskHeader()
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.collabEmbedded || this.collabPanelOpen) {
+        Row()
+          .width('100%').height('100%')
+          .linearGradient({
+            direction: GradientDirection.Bottom,
+            colors: [[$r('app.color.bg_page'), 0], [$r('app.color.bg_page'), 0.76], [Color.Transparent, 1]],
+          })
+          .opacity(0.9)
+          .position({ x: 0, y: 0 })
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+          .hitTestBehavior(HitTestMode.None)
+          .accessibilityLevel('no')
+      }
+      if (this.shareSelectionActive) {
+        this.shareSelectionHeader()
+      } else if (this.collabEmbedded) {
+        this.collabHeader()
+      } else {
+        this.taskHeader()
+      }
     }
+    .width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
   }
 
   @Builder
@@ -9163,10 +9189,42 @@ export struct TaskPageContent {
     .padding({ left: 12, right: 12, top: 10, bottom: 18 })
   }
 
+  private pickerProviderTitle(group: ComposerModelGroup | undefined): string {
+    if (group === undefined) return '';
+    if (group.key === 'picker:favorites') return group.name;
+    const option = group.options[0];
+    return option?.pickerProviderTitle || option?.providerName || group.name;
+  }
+
+  private pickerProviderComputer(group: ComposerModelGroup): string {
+    const option = group.options[0];
+    if (option === undefined || group.key === 'picker:favorites') return '';
+    const id = option.agentDeviceId || this.deviceId;
+    return option.agentDeviceName || AppServices.instance.tasks.deviceList.find(
+      (device: PresenceSnapshot): boolean => device.deviceId === id)?.deviceName || '';
+  }
+
   @Builder
   modelProviderGroup(group: ComposerModelGroup) {
     Column() {
-    UiListGroup({ heading: group.name }) {
+    Column({ space: 2 }) {
+      Text(this.pickerProviderTitle(group))
+        .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary')).width('100%')
+      if (group.key !== 'picker:favorites' && group.options[0]?.pickerProviderAccount) {
+        Text(group.options[0].pickerProviderAccount)
+          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+          .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .wordBreak(WordBreak.BREAK_WORD)
+      }
+      if (this.pickerProviderComputer(group)) {
+        Text(this.pickerProviderComputer(group))
+          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+          .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .wordBreak(WordBreak.BREAK_WORD)
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 12, right: 12, top: 8, bottom: 6 })
+    UiCard({ inset: 0 }) {
       ForEach(group.options, (option: ComposerModelOption, index: number) => {
         if (index > 0) {
           Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
@@ -13423,7 +13481,8 @@ export struct TaskPageContent {
     .textAlign(TextAlign.Start)
     // 统一把行内 Text 锁在父容器内容宽度内，长 URL / 无空格文本也允许断行。
     .width(constrainToParent ? '100%' : 'auto')
-    .wordBreak(WordBreak.BREAK_ALL)
+    .wordBreak(WordBreak.BREAK_WORD)
+    .lineBreakStrategy(LineBreakStrategy.HIGH_QUALITY)
     .alignSelf(ItemAlign.Stretch)
   }
 
@@ -13592,6 +13651,7 @@ export struct TaskPageContent {
     } else if (b.type === 'code') {
       Column({ space: 4 }) {
         Text(b.code)
+          .wordBreak(WordBreak.BREAK_ALL)
           .fontSize(UI_FONT_SECONDARY)
           .fontFamily('monospace')
           .copyOption(CopyOptions.LocalDevice)
@@ -13904,7 +13964,8 @@ export struct TaskPageContent {
     // 与列表行一致，避免 ArkUI 在定宽气泡内把正文按单行自然宽度测量：
     // Text 在父内容区内拉伸后，长段落会按气泡宽度换行而不是在右边界被裁切。
     .width(constrainToParent ? '100%' : 'auto')
-    .wordBreak(WordBreak.BREAK_ALL)
+    .wordBreak(WordBreak.BREAK_WORD)
+    .lineBreakStrategy(LineBreakStrategy.HIGH_QUALITY)
     .alignSelf(ItemAlign.Stretch)
   }
 

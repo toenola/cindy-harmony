@@ -1,3 +1,4 @@
+import { CHAT_COMPOSER_MAX_WIDTH } from '../components/UiKit';
 import { router } from '@kit.ArkUI';
 import { UiPanelHeading } from '../components/common/UiNavigation';
 import { RelaySettingsPanel } from '../components/RelaySettingsPanel';
@@ -20,7 +21,7 @@ struct RelayJoinPage {
       }.width('100%').padding(16)
       Scroll() {
         Column() { RelaySettingsPanel({ joinOnly: true, offerJson: this.offer }) }
-          .width('100%').constraintSize({ maxWidth: 680 }).alignItems(HorizontalAlign.Start)
+          .width('100%').constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH }).alignItems(HorizontalAlign.Start)
       }.layoutWeight(1).width('100%').align(Alignment.Top)
     }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }

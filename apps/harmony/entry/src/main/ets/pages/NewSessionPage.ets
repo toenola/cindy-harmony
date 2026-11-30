@@ -2952,16 +2952,17 @@ export struct NewSessionPageContent {
           Blank()
             .width('100%')
             .layoutWeight(1)
-          // No scrollable layer runs behind these options in the new-task page.
-          if (!this.composerPickerOpen()) { this.worktreeOptions(false) }
           Stack({ alignContent: Alignment.Bottom }) {
             ComposerDockBackdrop({ dockHeight: this.composerDockHeight, keyboardInset: this.paneKeyboardInset })
-            Column() { this.composer() }
-              .width('100%')
-              .onAreaChange((_old: Area, area: Area) => {
-                const height = Number(area.height);
-                if (height > 0 && height !== this.composerDockHeight) this.composerDockHeight = height;
-              })
+            Column() {
+              if (!this.composerPickerOpen()) { this.worktreeOptions() }
+              Column() { this.composer() }
+                .width('100%')
+                .onAreaChange((_old: Area, area: Area) => {
+                  const height = Number(area.height);
+                  if (height > 0 && height !== this.composerDockHeight) this.composerDockHeight = height;
+                })
+            }.width('100%')
           }
           .width('100%').clip(false).zIndex(3)
         }
@@ -3101,7 +3102,8 @@ export struct NewSessionPageContent {
         onDismissed: () => this.restoreComposerControlsFocus(),
         content: (): void => { this.composerAgentSheetBody(); } })
     } else {
-      UiPaneSheet({ heading: this.localPickerTitle(), detent: UiPaneSheetDetent.Medium, canExpand: true,
+      UiPaneSheet({ heading: this.localPickerTitle(), detent: this.localPickerDetent(),
+        canExpand: this.localPickerDetent() === UiPaneSheetDetent.Medium,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.dismissActiveComposerPicker(); },
         content: (): void => { this.localPickerContent(this.localPickerTitle()); } })
     }
@@ -3132,6 +3134,17 @@ export struct NewSessionPageContent {
     .height(24)
   }
 
+  private localPickerDetent(): UiPaneSheetDetent {
+    // Keep the branch search stable while its query filters the displayed rows.
+    let rows = this.worktreeBranches.length + 1;
+    if (this.deviceMenuOpen) {
+      rows = this.devices.filter((device: PresenceSnapshot): boolean => this.canCreateOnDevice(device.deviceId)).length;
+    } else if (this.workspacePopupOpen) {
+      rows = Math.max(1, this.recentProjects().length) + 3;
+    }
+    return rows <= 4 ? UiPaneSheetDetent.Content : UiPaneSheetDetent.Medium;
+  }
+
   private localPickerTitle(): string {
     if (this.deviceMenuOpen) return '电脑';
     if (this.workspacePopupOpen) return '项目';
@@ -3159,8 +3172,8 @@ export struct NewSessionPageContent {
   }
 
   @Builder
-  worktreeOptions(hasContentBehind: boolean) {
-    Column({ space: 4 }) {
+  worktreeOptions() {
+    Column() {
       Button() {
         this.optionLabel($r('sys.symbol.computer'), this.devices.find((row: PresenceSnapshot): boolean =>
           row.deviceId === this.selectedDeviceId)?.deviceName || '选择电脑')
@@ -3200,18 +3213,8 @@ export struct NewSessionPageContent {
         }
         .width('100%')
       }
-    }.width('100%').constraintSize({ maxWidth: 720 }).padding({ left: 12, right: 12, bottom: 12 })
+    }.width('100%').constraintSize({ maxWidth: 720 }).padding({ left: 12, right: 12, bottom: 2 })
       .alignItems(HorizontalAlign.Start)
-      .background((): void => { this.worktreeOptionsBackdrop(hasContentBehind); })
-  }
-
-  @Builder
-  worktreeOptionsBackdrop(hasContentBehind: boolean) {
-    Row().width('100%').height('100%').borderRadius(UI_RADIUS_CONTROL)
-      .backgroundBlurStyle(hasContentBehind ? BlurStyle.COMPONENT_THIN : BlurStyle.NONE,
-        { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-      .hitTestBehavior(HitTestMode.None)
-      .accessibilityLevel('no')
   }
 
   @Builder
