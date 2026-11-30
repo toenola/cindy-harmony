@@ -714,7 +714,9 @@ export struct TaskPageContent {
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private systemBarColorMode: number = -1;
 
   private taskSystemBarStyle(): window.SystemBarStyle | undefined {
-    if (this.isEmbedded() || this.collabEmbedded || !this.paneActive) return undefined;
+    if (!this.paneActive) return undefined;
+    // TaskList also hosts detail-only layouts, so isEmbedded() is not a full-screen test.
+    // Every visible task pane uses the same theme foreground in both HDS scroll states.
     return { statusBarContentColor: statusBarForeground(this.systemBarColorMode) };
   }
 
@@ -6948,7 +6950,7 @@ export struct TaskPageContent {
             enableScrollEffect: !this.isEmbedded(),
             scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
             blurEffectiveStartOffset: LengthMetrics.vp(0),
-            blurEffectiveEndOffset: LengthMetrics.vp(20),
+            blurEffectiveEndOffset: LengthMetrics.vp(this.collabEmbedded || this.collabPanelOpen ? 40 : 20),
           },
           blurStrategy: BlurStrategy.ADAPTIVE,
           thermoCtrl: true,
@@ -8038,17 +8040,23 @@ export struct TaskPageContent {
   titleBarContent() {
     Stack({ alignContent: Alignment.Center }) {
       if (this.collabEmbedded || this.collabPanelOpen) {
-        Row()
-          .width('100%').height('100%')
-          .linearGradient({
-            direction: GradientDirection.Bottom,
-            colors: [[$r('app.color.bg_page'), 0], [$r('app.color.bg_page'), 0.76], [Color.Transparent, 1]],
-          })
-          .opacity(0.9)
-          .position({ x: 0, y: 0 })
-          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
-          .hitTestBehavior(HitTestMode.None)
-          .accessibilityLevel('no')
+        Stack() {
+          Row().width('100%').height('100%')
+            .backgroundColor($r('app.color.bg_page')).opacity(0.96)
+          Row().width('100%').height('100%')
+            .linearGradient({
+              direction: GradientDirection.Bottom,
+              colors: [['#FFFFFFFF', 0], ['#FFFFFFFF', 0.69], ['#BFFFFFFF', 0.81],
+                ['#40FFFFFF', 0.94], ['#00FFFFFF', 1]],
+            })
+            .blendMode(BlendMode.DST_IN, BlendApplyType.OFFSCREEN)
+        }
+        // Fade below the 56vp title slot instead of dropping the tint or blur within it.
+        .width('100%').height(94)
+        .position({ x: 0, y: 0 })
+        .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
+        .hitTestBehavior(HitTestMode.None)
+        .accessibilityLevel('no-hide-descendants')
       }
       if (this.shareSelectionActive) {
         this.shareSelectionHeader()

@@ -36,11 +36,15 @@ import {
   uiFontSize, uiLineHeight,
 } from '../components/UiKit';
 
+// Settings rows and single-field forms need a shorter measure than the conversation composer.
+const SETTINGS_CONTENT_MAX_WIDTH = 600;
+
 type SettingsScreen = 'main' | 'voice' | 'rename' | 'deletion';
 
 @Entry
 @Component
 struct SettingsPage {
+  @State private settingsViewportWidth: number = 0;
   @State screen: SettingsScreen = 'main';
   @State deviceId: string = '';
   @State relayStatus: string = 'stopped';
@@ -588,6 +592,15 @@ struct SettingsPage {
     .padding({ left: 4, right: 4 })
   }
 
+  private settingsContentWidth(): Length {
+    return this.settingsViewportWidth > SETTINGS_CONTENT_MAX_WIDTH ? SETTINGS_CONTENT_MAX_WIDTH : '100%';
+  }
+
+  private updateSettingsViewport(area: Area): void {
+    const width = Number(area.width);
+    if (width > 0 && width !== this.settingsViewportWidth) this.settingsViewportWidth = width;
+  }
+
   @Builder
   private mainScreen() {
     Column() {
@@ -792,12 +805,12 @@ struct SettingsPage {
               UiActionButton({ label: this.loggingOut ? '退出中' : '退出登录', kind: UiActionKind.Danger, actionEnabled: !this.loggingOut, onAction: () => this.logout() }).width('100%')
             }
           }
-          .width('100%')
-          .constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
+          .width(this.settingsContentWidth())
           .padding({ left: 16, right: 16, top: 12, bottom: 32 })
         }
         .width('100%')
         .height('100%')
+        .align(Alignment.Top)
         .scrollBar(BarState.Auto)
       }
       .width('100%')
@@ -805,6 +818,7 @@ struct SettingsPage {
     }
     .width('100%')
     .height('100%')
+    .onAreaChange((_previous: Area, area: Area): void => this.updateSettingsViewport(area))
     .backgroundColor($r('app.color.bg_page'))
   }
 
@@ -924,13 +938,13 @@ struct SettingsPage {
           .fontColor($r('app.color.text_tertiary'))
           .padding({ left: 16, right: 16 })
       }
-      .width('100%')
-      .constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
+      .width(this.settingsContentWidth())
       .padding({ left: 16, right: 16, top: 20 })
       Blank()
     }
     .width('100%')
     .height('100%')
+    .onAreaChange((_previous: Area, area: Area): void => this.updateSettingsViewport(area))
     .backgroundColor($r('app.color.bg_page'))
   }
 
