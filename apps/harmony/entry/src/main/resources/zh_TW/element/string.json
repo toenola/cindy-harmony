@@ -1,5 +1,9 @@
 {
   "string": [
+    {"name": "chat_public_group", "value": "公開群"},
+    {"name": "chat_public_address_shared", "value": "所有群成員共用此公開位址。"},
+    {"name": "chat_public_address_unavailable", "value": "群公開位址無效或已停用。"},
+    {"name": "chat_public_address_unsupported", "value": "目前的群聊服務不支援公開位址。"},
     {"name": "task_credential_switch_settings_retained", "value": "切換失敗，已保留原設定"},
     {"name": "task_credential_switch_failed", "value": "切換失敗，請重試"},
     {"name": "v140_unsent_input", "value": "未傳送"},

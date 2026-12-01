@@ -10,6 +10,7 @@ export interface ChatMember {
 export interface ChatRoom {
   id: string; name: string; kind: string; head?: string; archived: boolean; revision: number;
   created_at: string; updated_at: string; dissolved_at?: string | null;
+  public_address?: string | null;
   allow_member_mention_all?: boolean; allow_member_invites?: boolean;
 }
 export interface ChatBlock {

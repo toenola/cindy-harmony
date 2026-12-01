@@ -1,3 +1,4 @@
+import { pluginEngineKey } from '../plugin-engines/PluginEngines';
 import { worktreeCreateOptions } from './NewSessionWorktree';
 /**
  * 新任务乐观创建管线。
@@ -132,6 +133,8 @@ export class NewSessionEditDraft {
   workingDir: string = '';
   model: string = '';
   providerId: string = '';
+  agentDeviceId: string = '';
+  pluginEngineKey: string = '';
   effort: string = '';
   permissionMode: string = '';
   planModeEnabled: boolean = false;
@@ -307,6 +310,8 @@ export class NewSessionCreationStore {
     draft.workingDir = task.session.workingDir;
     draft.model = task.session.model;
     draft.providerId = task.session.providerId;
+    draft.agentDeviceId = task.session.agentDeviceId;
+    if (draft.agentKind === 'acp') draft.pluginEngineKey = pluginEngineKey(draft.providerId);
     draft.effort = task.session.effort;
     draft.permissionMode = task.params.legacyPlanRestore.length > 0
       ? task.params.legacyPlanRestore : task.session.permissionMode;

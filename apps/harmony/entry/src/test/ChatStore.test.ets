@@ -1,3 +1,4 @@
+import { externalChatInvite } from '../main/ets/core/chat/ChatInviteLink';
 import { ChatHomeAccountIdentity, captureChatHomeAccount } from '../main/ets/core/chat/ChatHomeAccount';
 import { ChatDraftBook, ChatDraftText, emptyChatDraft, consumeChatDraftText } from '../main/ets/core/chat/ChatDraftHandoff';
 import { ChatHostThumbnailQueue, ChatHostAttachment } from '../main/ets/core/chat/ChatHostMedia';
@@ -126,6 +127,7 @@ class ChatMemoryHistory implements ChatHistoryStorage {
   }
 }
 class TestInviteShares implements ChatInviteShares {
+  publicLink(address: string): string { return 'https://share.example/g/' + address; }
   async resolve(_id: string): Promise<string> { return 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'; }
   async create(_group: string, _token: string, _actor: string): Promise<string> { return ''; }
 }
@@ -206,6 +208,74 @@ export default function chatStoreTests(): void {
       const store = new ChatStore('account', api, new ChatMemoryStorage()); await store.open(ROOM);
       await Promise.all([store.loadOlder(), store.loadOlder()]); expect(reads).assertEqual(2);
     });
+    // Unit, bot-group-invite-public-link §群公开地址. Legacy fixtures only exercised tokens.
+    // One /g/ URL must preview on Chat Server, retain a stable explicit join, and never resolve a share.
+    it('external_and_pasted_public_addresses_preview_then_confirm_on_own_chat_server', 0, async () => {
+      const paths: string[] = [];
+      const bodies: string[] = [];
+      let joined = false;
+      const api = new ChatServerApi(async (path: string, method: string, body?: Object): Promise<Object> => {
+        paths.push(method + ' ' + path); bodies.push(JSON.stringify(body));
+        if (path.endsWith('/preview')) {
+          const preview: ChatInvitationPreview = { groupId: ROOM, name: 'Garden', joined };
+          return preview;
+        }
+        const receipt: Record<string, Object> = {}; receipt['groupId'] = ROOM;
+        return receipt;
+      });
+      const invite = new ChatInvitationStore('owner', api, new TestInviteShares(), (): string => 'join-garden', (): boolean => true);
+      const url = 'https://untrusted.example/g/garden';
+      for (const source of [url, 'cindycn://public-group/garden', 'cindydev://public-group/garden']) {
+        expect(externalChatInvite(source)).assertEqual('cindy://public-group/garden');
+      }
+      await invite.read(externalChatInvite(url));
+      expect(paths.join()).assertEqual('POST /v1/public-addresses/preview');
+      expect(bodies[0]).assertEqual('{"address":"garden"}');
+      expect(invite.preview?.publicAddress).assertEqual('garden');
+      await invite.accept(); expect(invite.joinedRoom).assertEqual(ROOM);
+      expect(paths[1]).assertEqual('POST /v1/public-addresses/join');
+      expect(bodies[1]).assertEqual('{"address":"garden","operationId":"join-garden"}');
+      joined = true;
+      await invite.read('邀请 ' + url); await invite.accept();
+      expect(invite.joinedRoom).assertEqual(ROOM); expect(paths.length).assertEqual(3);
+    });
+    it('unavailable_unsupported_and_malformed_addresses_never_offer_a_join', 0, async () => {
+      let failure = new ChatHttpError(410, 0, 'ADDRESS_UNAVAILABLE');
+      let calls = 0;
+      const api = new ChatServerApi(async (_path: string, _method: string): Promise<Object> => { calls++; throw failure; });
+      const invite = new ChatInvitationStore('owner', api, new TestInviteShares(), (): string => 'unused-id', (): boolean => true);
+      const url = 'https://share.example/g/garden';
+      await invite.read(url); await invite.accept(); expect(invite.error).assertEqual('ADDRESS_UNAVAILABLE');
+      failure = new ChatHttpError(404);
+      await invite.read(url); await invite.accept(); expect(invite.error).assertEqual('PUBLIC_ADDRESS_UNSUPPORTED');
+      for (const invalid of [url + '?x', url + '#x', url + '/two', url + ' ' + url, 'http://example.com/g/garden',
+        'https://user@example.com/g/garden', 'cindy://public-group/a-', 'cindy://public-group/Garden']) {
+        await invite.read(externalChatInvite(invalid)); await invite.accept();
+        expect(invite.error).assertEqual('INVALID_INVITATION_LINK');
+      }
+      expect(calls).assertEqual(2); expect(invite.joinedRoom).assertEqual('');
+    });
+    it('joined_member_shares_group_address_without_creating_or_revoking_a_personal_link', 0, async () => {
+      let posts = 0;
+      const api = new ChatServerApi(async (path: string, method: string): Promise<Object> => {
+        if (method === 'POST') posts++;
+        if (path === '/v1/me') return identity();
+        if (path.endsWith('/snapshot')) {
+          const snap = snapshot('member'); snap.room.public_address = 'garden'; return snap;
+        }
+        return [];
+      });
+      const store = new ChatStore('owner', api, new ChatMemoryStorage());
+      await store.loadConversations(); await store.open(ROOM);
+      const http = new ChatServiceHttp();
+      const scope: ChatInviteServiceScope = { region: 'cn', realm: 'cn', current: (): boolean => true };
+      const shares = createOfficialChatInviteShares(new ChatServiceAuth(), scope, http);
+      const link = await store.inviteLink(shares, 'share-garden');
+      expect(link).assertEqual('https://share.cindy.com.cn/g/garden');
+      let error = '';
+      try { await store.revokeInvite(shares, link, 'revoke-garden'); } catch (e) { if (e instanceof Error) error = e.message; }
+      expect(error).assertEqual('INVALID_INPUT'); expect(posts).assertEqual(0); expect(http.calls.length).assertEqual(0);
+    });
     it('invite_preview_never_joins_and_uncertain_retry_keeps_operation_id', 0, async () => {
       const operations: string[] = []; let joins = 0, ids = 0;
       const api = new ChatServerApi(async (path: string, _method: string, body?: Object): Promise<Object> => {
@@ -218,6 +288,26 @@ export default function chatStoreTests(): void {
       await invite.read('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'); expect(joins).assertEqual(0);
       await invite.accept(); expect(invite.phase).assertEqual('uncertain');
       await invite.accept(); expect(invite.joinedRoom).assertEqual(ROOM); expect(operations[0]).assertEqual(operations[1]);
+    });
+    // Unit, v1.4.1 review #3. The manual panel subscribes to this stream. Editing during
+    // a pending read must restore input and prevent a late preview from enabling a join.
+    it('manual_invite_notifies_reading_preview_and_reset_and_ignores_superseded_read', 0, async () => {
+      let finish: (preview: ChatInvitationPreview) => void = (_preview: ChatInvitationPreview): void => {};
+      const api = new ChatServerApi(async (_path: string, _method: string): Promise<Object> =>
+        new Promise<ChatInvitationPreview>((resolve) => { finish = resolve; }));
+      const invite = new ChatInvitationStore('account', api, new TestInviteShares(), (): string => 'unused-id', (): boolean => true);
+      const phases: string[] = [];
+      const stop = invite.onChanged((): void => { phases.push(invite.phase); });
+      const link = 'https://example.test/g/garden';
+      const first = invite.read(link);
+      finish(invitePreview()); await first;
+      expect(invite.preview?.name).assertEqual('group');
+      invite.resetInput();
+      const next = invite.read(link);
+      invite.resetInput(); finish(invitePreview()); await next;
+      expect(phases.join(',')).assertEqual('reading,preview,input,reading,input');
+      expect(invite.preview === null).assertTrue();
+      stop();
     });
     it('invite_account_revocation_drops_late_join_receipt', 0, async () => {
       let finish: (value: Object) => void = (_value: Object): void => {};

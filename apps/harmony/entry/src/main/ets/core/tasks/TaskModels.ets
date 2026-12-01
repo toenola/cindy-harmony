@@ -85,6 +85,7 @@ export class DeviceView {
   appVersion: string = '';
   online: boolean = false;
   busy: boolean = false;
+  remoteControlKnown: boolean = false;
   remoteControlEnabled: boolean = false;
   /** unix ms；从未上线的离线设备可能为 0。 */
   lastSeenAt: number = 0;
@@ -100,6 +101,7 @@ export function parseDeviceView(raw: Record<string, Object>): DeviceView {
   v.appVersion = readStr(raw, 'appVersion');
   v.online = readBool(raw, 'online', false);
   v.busy = readBool(raw, 'busy', false);
+  v.remoteControlKnown = typeof raw['remoteControlEnabled'] === 'boolean';
   v.remoteControlEnabled = readBool(raw, 'remoteControlEnabled', false);
   v.isSelf = readBool(raw, 'isSelf', false);
   // lastSeenAt 是 ISO 字符串（离线未上线可能为 null）。

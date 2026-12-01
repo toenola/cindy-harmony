@@ -1,3 +1,4 @@
+import { CatalogDisplayLease, CatalogReadTime, CatalogRefreshGate, catalogAccessDenied } from '../core/tasks/CatalogDisplayLease';
 import {
   VOICE_END_CUE_KEY, VOICE_INPUT_ENABLED_KEY, VOICE_SETTING_DEFAULT, voiceInputVisible,
 } from '../core/voice/VoiceInputPreferences';
@@ -15,7 +16,7 @@ import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
-import { PluginEngine, PluginEngineModel, pluginChoiceKey, pluginCreateOptions, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
+import { PluginEngine, PluginEngineModel, pluginEngineKey, pluginChoiceKey, pluginCreateOptions, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { ComposerModelOption, pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption, pickerConfiguredOption } from '../core/ComposerCatalog';
 import { NewSessionWorktreeTarget, WorktreePreparation, parseWorktreeTarget,
   worktreeReservation } from '../core/tasks/NewSessionWorktree';
@@ -54,7 +55,7 @@ import { IncomingComposerPagePort } from '../core/IncomingComposerPagePort';
 import { IncomingShareDestination } from '../core/incoming-share/IncomingShareStore';
 import { IncomingComposerDelivery, IncomingComposerFile, incomingComposerReceipts } from '../core/incoming-share/IncomingComposerDraftBridge';
 import { ModelRoute, ModelRouteRow, buildModelRoutingNote } from '../core/model-routing/ModelRoutingModels';
-import { routedAcpEngine, routedAcpExecutionDevice, routedCreationRuntime } from '../core/model-routing/ModelRoutingCreation';
+import { routedAcpEngine, routedAcpExecutionDevice, routedAcpPermission, routedCreationRuntime } from '../core/model-routing/ModelRoutingCreation';
 import { AppServices } from '../core/AppServices';
 import { ModelRoutingContext, ModelRoutingSnapshot, ModelRoutingTicket } from '../core/model-routing/ModelRoutingStore';
 import { ModelRoutingPanel } from '../components/model-routing/ModelRoutingPanel';
@@ -498,7 +499,25 @@ export struct NewSessionPageContent {
 
   aboutToAppear(): void {
     this.voiceBackgroundRelease = AppServices.instance.registerBackgroundRelease(() => this.invalidatePageVoice());
+    this.catalogOwner = AppServices.instance.catalogOwnerScope;
+    this.unsubs.push(AppServices.instance.onCatalogRevoked((device: string): void => {
+      if (device === this.selectedDeviceId) this.retireCatalogs();
+      if (device === this.pickerPluginExecution) {
+        this.pluginPeerReady = false;
+        this.invalidatePluginVerification();
+      }
+    }));
+    this.unsubs.push(AppServices.instance.onStatus((status: string): void => {
+      this.syncCatalogOwner();
+      if (status !== 'online') this.markCatalogOffline();
+      else if (this.catalogWasOffline) {
+        this.requestCatalogRefresh();
+      }
+    }));
     this.pickerFavoriteUnsubscribe = AppServices.instance.onModulePush((device: string, channel: string): void => {
+      if (device === this.selectedDeviceId && (channel === 'maker:model-catalog:changed' || channel === 'maker:provider:changed')) {
+        this.requestCatalogRefresh();
+      }
       if (channel === 'maker:model-favorites:changed' && this.composerModelPopupOpen && !this.pickerFavoritesBusy
         && device === this.selectedDeviceId) void this.refreshPickerFavorites();
     });
@@ -541,7 +560,7 @@ export struct NewSessionPageContent {
       this.pendingEditDraft = editDraft;
       this.routeDeviceId = editDraft.deviceId;
       this.agentTouched = true;
-      this.selectedAgentKind = this.editDraftAgentKind(editDraft.agentKind);
+      this.restoreEditTarget(editDraft);
       this.workspaceKind = editDraft.workspaceKind === 'project' ? 'project' : 'dialogue';
       this.workingDir = editDraft.workingDir;
       this.applyNewSessionInput(editDraft.text);
@@ -566,6 +585,7 @@ export struct NewSessionPageContent {
       this.projectAliasRevision += 1;
     }));
     this.unsubs.push(AppServices.instance.auth.onChanged(() => {
+      this.syncCatalogOwner();
       if (this.voiceEpoch !== AppServices.instance.auth.sessionEpoch) {
         this.invalidatePageVoice();
       }
@@ -606,6 +626,7 @@ export struct NewSessionPageContent {
     this.newSessionDraftGeneration += 1;
     this.cancelNewSessionDraftCheckpoint();
     void AppServices.instance.composerDrafts.flush(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDraftDevice).catch(() => {});
+    this.retireCatalogs();
     this.runtimeLoadGeneration += 1;
     this.browseGeneration += 1;
     this.browseLoading = false;
@@ -813,6 +834,67 @@ export struct NewSessionPageContent {
     }
   }
 
+  private restoreEditTarget(draft: NewSessionEditDraft): void {
+    if (draft.agentKind !== 'acp') {
+      this.selectedAgentKind = this.editDraftAgentKind(draft.agentKind);
+      return;
+    }
+    this.pickerPluginDevice = draft.deviceId;
+    this.pickerPluginProvider = draft.providerId;
+    this.pickerPluginModel = draft.model || 'default';
+    this.pickerPluginModelLabel = this.pickerPluginModel;
+    this.pickerPluginExecution = draft.agentDeviceId === draft.deviceId ? '' : draft.agentDeviceId;
+    this.permissionMode = draft.permissionMode;
+    this.planModeEnabled = false;
+    this.effort = draft.effort;
+    this.recoveredPluginDraft = draft;
+    this.recoveredPluginVerified = false;
+  }
+
+  private pluginPeerReady: boolean | undefined = undefined;
+  private verifyingPlugin: boolean = false;
+  private pluginVerificationGeneration: number = 0;
+
+  private invalidatePluginVerification(): void {
+    ++this.pluginVerificationGeneration;
+    this.verifyingPlugin = false;
+    this.recoveredPluginVerified = false;
+  }
+
+  private async verifyRecoveredPlugin(): Promise<void> {
+    const draft = this.recoveredPluginDraft;
+    const app = AppServices.instance;
+    if (!draft || this.recoveredPluginVerified || this.verifyingPlugin || draft.deviceId !== this.selectedDeviceId ||
+      app.client.getStatus() !== 'online' || !this.canCreateOnDevice(draft.deviceId)) return;
+    const device = this.pickerPluginExecution || draft.deviceId;
+    if (!this.canCreateOnDevice(device) || !draft.pluginEngineKey || pluginEngineKey(draft.providerId) !== draft.pluginEngineKey) return;
+    const scope = app.moduleScope;
+    const generation = ++this.pluginVerificationGeneration;
+    this.verifyingPlugin = true;
+    try {
+      const verified = await app.pluginEngines.verifyRecovered(device, draft.providerId, this.pickerPluginModel, !!this.pickerPluginExecution);
+      if (!verified || generation !== this.pluginVerificationGeneration || !this.pageActive || this.recoveredPluginDraft !== draft ||
+        this.selectedDeviceId !== draft.deviceId || app.moduleScope !== scope || !this.canCreateOnDevice(device)) return;
+      const engine = app.pluginEngines.find(device, draft.providerId);
+      if (!engine) return;
+      const model = pluginPickerModels(engine, this.pickerPluginModel).find((row: PluginEngineModel): boolean => row.id === this.pickerPluginModel);
+      if (!model) return;
+      this.permissionMode = routedAcpPermission(engine, draft.permissionMode, draft.permissionMode === 'plan');
+      this.permissionModeBeforePlan = this.permissionMode;
+      this.effort = model.efforts.includes(draft.effort) ? draft.effort : '';
+      this.pickerPluginModelLabel = model.label;
+      this.recoveredPluginVerified = true;
+    } catch (_) {
+      // Missing permission support keeps the recovered target visible for explicit reselection.
+    } finally {
+      if (generation === this.pluginVerificationGeneration) this.verifyingPlugin = false;
+    }
+  }
+
+  private hasPluginTarget(): boolean {
+    return this.pickerPluginDevice === this.selectedDeviceId && (!!this.pickerPluginProvider || !!this.recoveredPluginDraft);
+  }
+
   private editDraftAgentKind(value: string): NewAgentKind {
     if (value === 'codex') return 'codex';
     if (value === 'pi') return 'pi';
@@ -855,11 +937,15 @@ export struct NewSessionPageContent {
 
   private applyPendingEditRuntime(deviceId: string, agent: NewAgentKind, consume: boolean): void {
     const draft = this.pendingEditDraft;
-    if (draft === null || draft.deviceId !== deviceId
-      || this.editDraftAgentKind(draft.agentKind) !== agent) return;
+    if (!draft || draft.deviceId !== deviceId) return;
+    if (draft.agentKind === 'acp') {
+      if (consume) this.pendingEditDraft = null;
+      return;
+    }
+    if (this.editDraftAgentKind(draft.agentKind) !== agent) return;
     this.model = draft.model;
     this.providerId = draft.providerId;
-    this.agentDeviceId = '';
+    this.agentDeviceId = draft.agentDeviceId;
     this.effort = draft.effort;
     this.permissionMode = draft.permissionMode;
     this.permissionModeBeforePlan = draft.permissionMode;
@@ -884,6 +970,7 @@ export struct NewSessionPageContent {
   }
 
   private refreshDevices(requested: string = this.selectedDeviceId): void {
+    this.syncCatalogOwner();
     this.devices = AppServices.instance.tasks.deviceList;
     this.taskRevision += 1;
     let nextDeviceId = requested;
@@ -896,7 +983,11 @@ export struct NewSessionPageContent {
     }
     const incomingPinned = AppServices.instance.incomingComposer?.pendingTargets().some((target: IncomingShareDestination): boolean =>
       target.ownerKey === AppServices.instance.usageCardOwner && target.deviceId === nextDeviceId && target.sessionId === '') === true;
-    if (!this.canCreateOnDevice(nextDeviceId) && !incomingPinned) {
+    const previous = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === nextDeviceId);
+    const keepOffline = nextDeviceId === this.selectedDeviceId && previous && !previous.online
+      && (!previous.remoteControlKnown || previous.remoteControlEnabled);
+    const keepRecovered = this.recoveredPluginDraft?.deviceId === nextDeviceId;
+    if (!this.canCreateOnDevice(nextDeviceId) && !incomingPinned && !keepOffline && !keepRecovered) {
       nextDeviceId = '';
       for (let i = 0; i < this.devices.length; i++) {
         if (this.canCreateOnDevice(this.devices[i].deviceId)) {
@@ -907,6 +998,8 @@ export struct NewSessionPageContent {
     }
     if (nextDeviceId !== this.selectedDeviceId) {
       this.selectedDeviceId = nextDeviceId;
+      this.invalidatePluginVerification();
+      this.catalogPeerOnline = undefined;
       this.incomingGeneration++; this.incomingConsumedKey = ''; this.incomingDelivery = null;
       if (this.pendingEditDraft === null && !this.preserveWorkspaceDraft) {
         const preferences = AppServices.instance.newSessionPreferences.read();
@@ -924,11 +1017,12 @@ export struct NewSessionPageContent {
       void this.loadRuntimeDefaults(nextDeviceId, this.selectedAgentKind);
       void this.loadRouting();
       void this.consumeIncomingDraft();
-    } else if (nextDeviceId.length > 0
-      && !this.composerToolbarReady && !this.runtimeToolbarLoadActive) {
+    } else if (AppServices.instance.client.getStatus() === 'online' && this.canCreateOnDevice(nextDeviceId)
+      && this.catalogPeerOnline !== false && (!this.runtimeDefaultsSettled || !this.composerToolbarReady) && !this.runtimeToolbarLoadActive) {
       // 返回栈可能复用页面实例；离页时已失效旧请求，再进入后需要为同一设备重新加载。
       void this.loadRuntimeDefaults(nextDeviceId, this.selectedAgentKind);
     }
+    this.syncCatalogPresence();
   }
 
   private canCreateOnDevice(deviceId: string): boolean {
@@ -981,6 +1075,8 @@ export struct NewSessionPageContent {
 
   private selectAgent(kind: NewAgentKind): void {
     if (this.creating) return;
+    this.recoveredPluginDraft = null;
+    this.pickerPluginProvider = '';
     this.agentTouched = true;
     this.selectedAgentKind = kind;
     this.error = '';
@@ -1000,6 +1096,7 @@ export struct NewSessionPageContent {
       }
       return;
     }
+    this.recoveredPluginDraft = null;
     this.pickerPluginProvider = '';
     this.runtimeModelTouchedGeneration = this.runtimeLoadGeneration;
     // 选模型时会一起 reconcile effort / Fast，后续异步目录回包也不能把它们改回默认值。
@@ -1665,6 +1762,7 @@ export struct NewSessionPageContent {
     if (this.creating || !this.incomingRestored || this.incomingBusy || this.incomingBlocked || !this.incomingDraftMatchesTarget() || this.pickingImages || this.pickingFiles) return false;
     const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
     const plugin = this.selectedPickerPlugin();
+    if (this.hasPluginTarget() && plugin?.availability !== 'available') return false;
     if (!this.canCreateOnDevice(this.selectedDeviceId) || this.runtimeCatalogScope !== this.currentRuntimeScope()
       || !this.runtimeDefaultsSettled || (!routeChosen && plugin?.availability !== 'available' && !newSessionRuntimeCanCreate(this.runtimeDefaultsSettled, this.runtimeCatalogReady,
         this.selectedAgentKind, this.currentRuntimeChoice(), this.modelVisibilityOverrides))) return false;
@@ -1706,9 +1804,11 @@ export struct NewSessionPageContent {
     this.model = '';
     this.providerId = '';
     this.agentDeviceId = '';
-    this.effort = 'medium';
-    this.permissionMode = 'auto';
-    this.permissionModeBeforePlan = 'auto';
+    if (!this.hasPluginTarget()) this.effort = 'medium';
+    if (!this.hasPluginTarget()) {
+      this.permissionMode = 'auto';
+      this.permissionModeBeforePlan = 'auto';
+    }
     this.planModeSupported = false;
     this.planModeNative = false;
     this.planModeEnabled = false;
@@ -1823,23 +1923,113 @@ export struct NewSessionPageContent {
     return latest;
   }
 
+  private catalogRefresh: CatalogRefreshGate = new CatalogRefreshGate();
+  private catalogOwner: string = '';
+
+  private syncCatalogOwner(): void {
+    const owner = AppServices.instance.catalogOwnerScope;
+    if (owner === this.catalogOwner) return;
+    this.catalogOwner = owner;
+    this.pendingEditDraft = null;
+    this.recoveredPluginDraft = null;
+    this.pickerPluginProvider = '';
+    this.pickerPluginExecution = '';
+    this.retireCatalogs();
+  }
+
+  private catalogWasOffline: boolean = false;
+
+  private markCatalogOffline(): void {
+    this.catalogWasOffline = true;
+    this.catalogRefresh.reset();
+    this.capabilityLease.retain();
+    this.providerLease.retain();
+    this.runtimeLoadGeneration++;
+    this.invalidatePluginVerification();
+    this.runtimeToolbarLoadActive = false;
+    this.runtimeCatalogReady = false;
+  }
+
+  private catalogPeerOnline: boolean | undefined = undefined;
+
+  private syncCatalogPresence(): void {
+    const ready = this.canCreateOnDevice(this.selectedDeviceId);
+    const previous = this.catalogPeerOnline;
+    this.catalogPeerOnline = ready;
+    if (!ready && previous !== false) this.markCatalogOffline();
+    if (ready && previous === false) {
+      this.catalogWasOffline = true;
+      this.requestCatalogRefresh();
+    }
+    if (this.recoveredPluginDraft && this.pickerPluginExecution) {
+      const sourceReady = this.canCreateOnDevice(this.pickerPluginExecution);
+      const previousSource = this.pluginPeerReady;
+      this.pluginPeerReady = sourceReady;
+      if (!sourceReady && previousSource !== false) this.invalidatePluginVerification();
+      if (sourceReady && previousSource === false && ready) void this.verifyRecoveredPlugin();
+    }
+  }
+
+  private requestCatalogRefresh(): void {
+    this.catalogRefresh.request(async (): Promise<void> => {
+      if (this.pageActive && this.canCreateOnDevice(this.selectedDeviceId) && AppServices.instance.client.getStatus() === 'online') {
+        this.catalogWasOffline = false;
+        await this.loadRuntimeDefaults(this.selectedDeviceId, this.selectedAgentKind);
+      }
+    });
+  }
+
+  private capabilityLease: CatalogDisplayLease = new CatalogDisplayLease();
+  private providerReadGeneration: number = 0;
+  private providerLease: CatalogDisplayLease = new CatalogDisplayLease();
+
+  private clearCapabilityDisplay(): void {
+    this.permissionOptions = [];
+    this.modelOptions = [];
+    this.effortOptions = [];
+    this.fastModeCapability = false;
+    this.planModeSupported = false;
+    this.runtimeCatalogReady = false;
+  }
+
+  private clearProviderDisplay(): void {
+    this.providerModelOptions = [];
+    this.providerModelAgent = '';
+    this.pickerCatalogPayload = undefined;
+    this.modelVisibilityOverrides = new Map();
+    this.remoteAgentLocationSupported = false;
+    this.runtimeCatalogReady = false;
+  }
+
+  private retireCatalogs(): void {
+    this.markCatalogOffline();
+    this.catalogWasOffline = false;
+    this.capabilityLease.clear();
+    this.providerLease.clear();
+  }
+
   private async loadProviderModelOptions(
     agent: NewAgentKind,
     deviceId: string,
     generation: number,
   ): Promise<void> {
+    const read = ++this.providerReadGeneration;
+    this.providerLease.begin(JSON.stringify([AppServices.instance.catalogOwnerScope, this.currentRuntimeScope()]));
+    const owner = AppServices.instance.moduleScope;
     try {
       await AppServices.instance.openLink(deviceId);
-      if (!this.runtimeRequestIsCurrent(deviceId, agent, generation)) return;
+      if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope || read !== this.providerReadGeneration) return;
       const options = new DlInvokeOptions();
       options.channel = 'maker:provider:list';
       const request = new ProviderListOptions();
       request.capabilities = ['provider-logo-kinds-v2'];
       options.args = [request];
+      const started = new CatalogReadTime();
       const envelope = await AppServices.instance.client.invoke(deviceId, options);
-      if (!this.runtimeRequestIsCurrent(deviceId, agent, generation)) return;
+      if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope || read !== this.providerReadGeneration) return;
       const result = unwrapInvokeResult(envelope);
       if (!hasProviderCatalog(result)) throw new Error('Invalid provider catalog');
+      if (!this.providerLease.accept(result, started, (): void => this.clearProviderDisplay())) return;
       this.runtimeCatalogReady = true;
       this.pickerCatalogPayload = result;
       const providerOptions = this.parseProviderModelOptions(result, agent);
@@ -1858,8 +2048,11 @@ export struct NewSessionPageContent {
         this.providerModelAgent = hasProviderCatalog(result) ? agent : '';
       }
     } catch (failure) {
-      if (!this.runtimeRequestIsCurrent(deviceId, agent, generation)) return;
+      if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope || read !== this.providerReadGeneration) return;
       const unsupported = providerCatalogUnavailable(failure instanceof Error ? failure.message : String(failure));
+      if (catalogAccessDenied(failure as Object)) { this.retireCatalogs(); return; }
+      if (unsupported) this.providerLease.clear();
+      if (!unsupported && this.providerLease.retain()) { this.runtimeCatalogReady = false; return; }
       if (unsupported || this.providerModelAgent !== agent) this.providerModelOptions = [];
       this.providerModelAgent = unsupported ? '' : agent;
       this.runtimeCatalogReady = unsupported;
@@ -1916,6 +2109,7 @@ export struct NewSessionPageContent {
   private refreshRemoteAgentCatalogs(pickerOpen: boolean): void {
     const keep: string[] = this.agentDeviceId.length > 0 ? [this.agentDeviceId] : [];
     const listAll = pickerOpen && this.remoteAgentLocationSupported;
+    if (listAll) keep.push(...AppServices.instance.remoteAgentCatalogs.cachedDeviceIds());
     const devices = listAll || keep.length > 0
       ? selectRemoteAgentDevices(AppServices.instance.tasks.deviceList, this.selectedDeviceId, keep,
         harmonyV12String(this.getUIContext().getHostContext(), 'v134_unnamed_computer'))
@@ -1955,6 +2149,8 @@ export struct NewSessionPageContent {
   @State private pickerFavoriteItems: Object[] = [];
   @State private pickerFavoritesReady: boolean = false;
   @State private pickerFavoritesBusy: boolean = false;
+  private recoveredPluginDraft: NewSessionEditDraft | null = null;
+  @State private recoveredPluginVerified: boolean = false;
   @State private pickerPluginProvider: string = '';
   @State private pickerPluginModel: string = 'default';
   @State private pickerPluginModelLabel: string = '';
@@ -1962,16 +2158,20 @@ export struct NewSessionPageContent {
   @State private pickerPluginExecution: string = '';
 
   private selectedPickerPlugin(): PluginEngine | undefined {
+    if (this.recoveredPluginDraft && !this.recoveredPluginVerified) return undefined;
     if (this.pickerPluginDevice !== this.selectedDeviceId || !this.pickerPluginProvider) return undefined;
     const app = AppServices.instance;
     if (this.pickerPluginExecution && !app.tasks.deviceList.some((peer: PresenceSnapshot): boolean =>
       peer.deviceId === this.pickerPluginExecution && peer.online && peer.remoteControlEnabled)) return undefined;
     const engine = app.pluginEngines.find(this.pickerPluginExecution || this.selectedDeviceId, this.pickerPluginProvider);
+    if (this.recoveredPluginDraft && engine && ((this.pickerPluginExecution && !engine.remoteEnabled) ||
+      (this.pickerPluginModel !== 'default' && !engine.models.some((row: PluginEngineModel): boolean => row.id === this.pickerPluginModel)))) return undefined;
     return engine;
   }
 
   private pickDraftPlugin(engine: PluginEngine, model: PluginEngineModel): void {
     if (engine.availability !== 'available' || this.creating) return;
+    this.recoveredPluginDraft = null;
     this.pickerPluginProvider = engine.providerId;
     this.pickerPluginModel = model.id;
     this.pickerPluginModelLabel = model.label;
@@ -2008,6 +2208,7 @@ export struct NewSessionPageContent {
   }
 
   private openPickerExtras(): void {
+    if (this.canCreateOnDevice(this.selectedDeviceId)) void this.verifyRecoveredPlugin();
     this.pickerDetails = null;
     this.pickerFavoriteItems = [];
     this.pickerFavoritesReady = false;
@@ -2286,6 +2487,8 @@ export struct NewSessionPageContent {
   }
 
   private async loadRuntimeDefaults(deviceId: string, agent: NewAgentKind): Promise<void> {
+    if (this.canCreateOnDevice(deviceId)) void this.verifyRecoveredPlugin();
+    const owner = AppServices.instance.moduleScope;
     const previousGeneration = this.runtimeLoadGeneration;
     const scope = runtimeDefaultsScope(AppServices.instance.auth.cacheAccountId, deviceId, agent);
     const sameScope = this.runtimeCatalogScope === scope;
@@ -2294,19 +2497,22 @@ export struct NewSessionPageContent {
     this.runtimeCatalogReady = false;
     this.runtimeDefaultsSettled = false;
     this.runtimeToolbarLoadActive = true;
-    this.composerToolbarReady = false;
-    if (deviceId.length === 0) {
+    this.capabilityLease.begin(JSON.stringify([AppServices.instance.catalogOwnerScope, scope]));
+    if (!sameScope) this.providerLease.clear();
+    this.composerToolbarReady = sameScope && this.capabilityLease.retain();
+    if (!sameScope) this.resetRuntimeDefaults();
+    if (!this.canCreateOnDevice(deviceId) || AppServices.instance.client.getStatus() !== 'online') {
+      this.catalogWasOffline = true;
       this.runtimeToolbarLoadActive = false;
       this.composerToolbarReady = true;
       return;
     }
-    if (!sameScope) this.resetRuntimeDefaults();
     const localChoice = this.runtimeChoices.read(scope);
     if (localChoice !== null) {
       this.model = localChoice.model;
       this.providerId = localChoice.providerId;
       this.agentDeviceId = '';
-      this.effort = localChoice.effort;
+      if (!this.hasPluginTarget()) this.effort = localChoice.effort;
       this.fastMode = localChoice.fastMode;
       this.fastModeTier = localChoice.fastMode ? localChoice.fastModeTier : '';
       this.runtimeModelTouchedGeneration = generation;
@@ -2328,10 +2534,12 @@ export struct NewSessionPageContent {
       const options = new DlInvokeOptions();
       options.channel = 'maker:get-capabilities';
       options.args = [agent];
+      const started = new CatalogReadTime();
       const envelope = await AppServices.instance.client.invoke(deviceId, options);
       const result = unwrapInvokeResult(envelope);
       if (!this.runtimeRequestIsCurrent(deviceId, agent, generation)
         || result === undefined || result === null || typeof result !== 'object' || Array.isArray(result)) return;
+      if (owner !== AppServices.instance.moduleScope || !this.capabilityLease.accept(result, started, (): void => this.clearCapabilityDisplay())) return;
       const capabilities = result as Record<string, Object>;
       this.modelOptions = parseModelOptions(capabilities['availableModels']);
       this.effortOptions = this.parseRuntimeChoices(capabilities['effortLevels'], false);
@@ -2362,9 +2570,9 @@ export struct NewSessionPageContent {
 
       const recent = this.latestSessionForAgent(agent);
       const modelTouched = this.runtimeModelTouchedGeneration === generation;
-      const effortTouched = this.runtimeEffortTouchedGeneration === generation;
-      const permissionTouched = this.runtimePermissionTouchedGeneration === generation;
-      const planTouched = this.runtimePlanTouchedGeneration === generation;
+      const effortTouched = this.hasPluginTarget() || this.runtimeEffortTouchedGeneration === generation;
+      const permissionTouched = this.hasPluginTarget() || this.runtimePermissionTouchedGeneration === generation;
+      const planTouched = this.hasPluginTarget() || this.runtimePlanTouchedGeneration === generation;
       const fastTouched = this.runtimeFastTouchedGeneration === generation;
       if (!planTouched) {
         this.planModeEnabled = recent?.planModeEnabled === true || recent?.permissionMode === 'plan';
@@ -2409,6 +2617,8 @@ export struct NewSessionPageContent {
       }
     } catch (failure) {
       if (this.runtimeRequestIsCurrent(deviceId, agent, generation)) {
+        if (catalogAccessDenied(failure as Object)) this.retireCatalogs();
+        else this.capabilityLease.retain();
         this.runtimeCatalogReady = false;
       }
     } finally {
@@ -2773,7 +2983,7 @@ export struct NewSessionPageContent {
     }
     const plugin = this.selectedPickerPlugin();
     const pluginChosen = plugin?.availability === 'available';
-    if (this.pickerPluginDevice === this.selectedDeviceId && this.pickerPluginProvider && !pluginChosen) {
+    if (this.hasPluginTarget() && !pluginChosen) {
       this.error = '当前插件引擎不可用';
       return;
     }
@@ -2850,7 +3060,14 @@ export struct NewSessionPageContent {
       params.session.agentKind = 'acp';
       params.session.providerId = plugin.providerId;
       params.session.model = this.pickerPluginModel;
-      params.session.effort = '';
+      params.session.planModeEnabled = false;
+      params.createOptions['planMode'] = false;
+      params.session.effort = this.recoveredPluginDraft ? this.effort : '';
+      params.createOptions['effort'] = params.session.effort;
+      if (this.recoveredPluginDraft) {
+        params.session.permissionMode = this.permissionMode;
+        params.createOptions['permissionMode'] = this.permissionMode;
+      }
       params.session.fastMode = false;
       params.session.fastModeTier = '';
     }
@@ -2868,8 +3085,8 @@ export struct NewSessionPageContent {
     params.firstMessageText = text;
     params.firstMessageImages = readyImages.slice();
     params.firstMessageFiles = readyFiles.slice();
-    params.planModeArm = this.planModeNative && this.planModeEnabled;
-    params.legacyPlanRestore = !this.planModeNative && this.planModeEnabled
+    params.planModeArm = !pluginChosen && this.planModeNative && this.planModeEnabled;
+    params.legacyPlanRestore = !pluginChosen && !this.planModeNative && this.planModeEnabled
       ? (this.permissionModeBeforePlan || this.permissionMode) : '';
     let routeTicket: ModelRoutingTicket | null = null;
     if (this.selectedRouteId && this.selectedRouteDevice === deviceId) {
@@ -3949,6 +4166,8 @@ export struct NewSessionPageContent {
             activeId: this.selectedRouteDevice === this.selectedDeviceId ? this.selectedRouteId : '',
             busy: this.creating,
             onSelect: (id: string): void => {
+              this.recoveredPluginDraft = null;
+              this.pickerPluginProvider = '';
               this.selectedRouteId = id;
               this.selectedRouteDevice = this.selectedDeviceId;
               if (this.composerModelPopupOpen) this.dismissComposerControlPopup('model');
@@ -4126,8 +4345,8 @@ export struct NewSessionPageContent {
         permissionMode: this.permissionMode,
         permissionLabel: this.currentPermissionModeLabel(),
         planModeEnabled: this.planModeEnabled,
-        agentLabel: this.selectedPickerPlugin()?.name ?? agentLabel(this.selectedAgentKind),
-        modelLabel: this.selectedPickerPlugin() ? this.pickerPluginModelLabel : this.currentModelLabel(),
+        agentLabel: this.hasPluginTarget() ? (this.selectedPickerPlugin()?.name ?? this.pickerPluginProvider) : agentLabel(this.selectedAgentKind),
+        modelLabel: this.hasPluginTarget() ? this.pickerPluginModelLabel : this.currentModelLabel(),
         effortLabel: this.currentEffortLabel(),
         showAddButton: true,
         showStreamingStatus: false,

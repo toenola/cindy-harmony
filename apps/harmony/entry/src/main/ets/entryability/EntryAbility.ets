@@ -38,7 +38,8 @@ export default class EntryAbility extends UIAbility {
       });
       return;
     }
-    if (this.acceptUsageCardWant(want) || this.acceptDeepLinkWant(want)) {
+    // The destination home consumes a warm-start invitation. Its predecessor must not consume it before replacement.
+    if (this.acceptUsageCardWant(want) || this.acceptDeepLinkWant(want, true)) {
       router.replaceUrl({ url: AppServices.instance.auth.isLoggedIn
         ? (AppServices.instance.hasPendingRelayLink() ? 'pages/SettingsPage' : 'pages/TaskListPage')
         : 'pages/LoginPage' });
@@ -137,9 +138,9 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  private acceptDeepLinkWant(want: Want): boolean {
+  private acceptDeepLinkWant(want: Want, deferChatInvitation: boolean = false): boolean {
     if (typeof want.uri === 'string' && want.uri.length > 0) {
-      if (AppServices.instance.acceptDeepLinkUri(want.uri)) return true;
+      if (AppServices.instance.acceptDeepLinkUri(want.uri, deferChatInvitation)) return true;
     }
     const pushData = taskCompletedPushDataFromWant(want);
     if (pushData === null) return false;

@@ -85,6 +85,7 @@ export struct ChatSettingsPanel {
       this.invite='';this.inviteOperation='';this.revokeOperation='';this.error='';
     }catch(e){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}finally{this.busy=false;}
   }
+  private publicInvite(): boolean { return this.invite.includes('/g/'); }
   private async copyInvite(): Promise<void> { if (this.invite) await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.invite)); }
   private notificationKind(mode: string): UiActionKind {
     const reads = this.store?.page?.snapshot.reads;
@@ -109,8 +110,15 @@ export struct ChatSettingsPanel {
             TextInput({ text: this.nickname }).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontSize(UI_FONT_BODY).onChange((value: string): void => { this.nickname = value; })
             UiActionButton({ label: chatActionStrings(this.locale).save, kind: UiActionKind.Secondary, actionEnabled: !this.busy, onAction: (): void => { this.saveNickname(); } })
             if (this.pickAvatar && this.store.capability('groupMemberAvatar')) { UiActionButton({ label: chatActionStrings(this.locale).photos, kind: UiActionKind.Secondary, actionEnabled: !this.busy, onAction: (): void => { this.avatar(); } }) }
-            if (this.shares && (this.manager() || this.store.page.snapshot.room.allow_member_invites)) { UiActionButton({ label: chatActionStrings(this.locale).invite, kind: UiActionKind.Secondary, actionEnabled: !this.busy, onAction: (): void => { this.createInvite(); } }) }
-            if (this.invite) { Text(this.invite).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice); UiActionButton({ label: chatActionStrings(this.locale).copy, kind: UiActionKind.Secondary, actionEnabled: true, onAction: (): void => { this.copyInvite(); } }); if(this.confirm&&this.shares){UiActionButton({ label: chatRevokeInviteText(this.locale), kind: UiActionKind.Danger, actionEnabled: !this.busy, onAction: ():void=>{this.revokeInvite();} })} }
+            if (this.shares && (this.store.groupPublicAddress() || this.manager() || this.store.page.snapshot.room.allow_member_invites)) { UiActionButton({ label: chatActionStrings(this.locale).invite, kind: UiActionKind.Secondary, actionEnabled: !this.busy, onAction: (): void => { this.createInvite(); } }) }
+            if (this.invite) {
+              Text(this.invite).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
+              if (this.publicInvite()) { Text($r('app.string.chat_public_address_shared')).fontColor($r('app.color.text_secondary')) }
+              UiActionButton({ label: chatActionStrings(this.locale).copy, kind: UiActionKind.Secondary, actionEnabled: true, onAction: (): void => { this.copyInvite(); } })
+              if (!this.publicInvite() && this.confirm && this.shares) {
+                UiActionButton({ label: chatRevokeInviteText(this.locale), kind: UiActionKind.Danger, actionEnabled: !this.busy, onAction: (): void => { this.revokeInvite(); } })
+              }
+            }
             if (this.store.capability('groupNotificationSettings')) {
               Text(chatActionStrings(this.locale).notifications).fontColor($r('app.color.text_secondary'))
               Flex({ wrap: FlexWrap.Wrap }) {

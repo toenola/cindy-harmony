@@ -268,7 +268,7 @@ export struct ChatHomePanel {
     }.width('100%').padding({left:4,right:8}).alignItems(VerticalAlign.Center)
   }
   /** Cloud / computer switch; handed to ChatWorkspace so it shares one row with refresh and join. */
-  @Builder
+  @LocalBuilder
   cloudTabs(){
     ChatSegmented({labels:this.tabLabels(),selected:this.selectedTabIndex(),disabledIndexes:this.disabledTabs(),onSelect:(index:number):void=>{this.selectTab(index);}})
   }

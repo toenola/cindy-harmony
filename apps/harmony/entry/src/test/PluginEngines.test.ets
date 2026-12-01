@@ -56,6 +56,20 @@ export default function pluginEnginesTests(): void {
       expect(normalizePluginUsage(invalid) === null).assertTrue();
     });
 
+    // Unit, #14275. After a failed restore read the picker may show cached data,
+    // but that earlier success must never authorize creation on the other computer.
+    it('retains_the_preview_but_gates_creation_after_a_failed_recovery_read', 0, async () => {
+      let offline = false;
+      const store = new PluginEngineStore((): string => 'account', async (): Promise<Object> => {
+        if (offline) throw new Error('offline');
+        return JSON.parse('[{"providerId":"acp-plugin:com.example:agy","name":"Plugin","availability":{"state":"available"},"remoteUse":{"supported":true,"enabled":true}}]') as Object;
+      });
+      expect(await store.verifyRecovered('B', provider, 'default', true)).assertTrue();
+      offline = true;
+      expect(await store.verifyRecovered('B', provider, 'default', true)).assertFalse();
+      expect(store.listCached('B').length).assertEqual(1);
+    });
+
     it('shares_reads_by_account_device_and_engine_and_sends_the_unprefixed_key', 0, async () => {
       let owner = 'a';
       const calls: string[] = [];

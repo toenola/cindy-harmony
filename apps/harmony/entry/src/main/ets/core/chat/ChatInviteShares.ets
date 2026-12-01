@@ -1,3 +1,4 @@
+import { validGroupAddress } from './ChatInviteLink';
 import { ChatCloudAuthSource, ChatCloudHttpSource, createAuthenticatedCloudRequest } from './ChatAuthenticatedRequest';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
 import { ChatInviteShares } from './ChatInvitationStore';
@@ -14,6 +15,11 @@ export class ChatInviteShareClient implements ChatInviteShares {
   constructor(base: string, region: string, realm: string, shareRequest: ChatRequest, current: () => boolean, http: ChatCloudHttpSource = new HarmonyHttp()) { this.base = base; this.region = region; this.realm = realm; this.shareRequest = shareRequest; this.current = current; this.http = http;
     if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/?$/.test(base) || !['cn', 'global'].includes(region) || !['cn', 'global'].includes(realm)) throw new Error('CHAT_ENDPOINT_UNAVAILABLE');
     this.base = base.replace(/\/$/, '');
+  }
+  publicLink(address: string): string {
+    this.check();
+    if (!validGroupAddress(address)) throw new Error('INVALID_INVITATION_LINK');
+    return this.base + '/g/' + address;
   }
   async resolve(shareId: string): Promise<string> {
     this.check(); if (!/^[A-Za-z0-9_-]{32}$/.test(shareId)) throw new Error('INVALID_INVITATION_LINK');

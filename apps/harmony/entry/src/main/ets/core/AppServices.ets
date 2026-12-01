@@ -5,7 +5,7 @@ import { NEW_SESSION_WORKTREE_CHANNELS, NewSessionWorktreeInvoke } from './tasks
 import { isWorkdirRead, safeWorkdirRelative, WorkdirRequest, WorkdirWatchListener } from './files/WorkdirFiles';
 import { PluginEngineStore } from './plugin-engines/PluginEngineStore';
 import { parseOfficialSharedTaskInvitation } from './shared-tasks/SharedTaskInvitation';
-import { parseChatInviteReference } from './chat/ChatInvitationStore';
+import { externalChatInvite } from './chat/ChatInviteLink';
 import { pruneQueuePresence, queuePresenceTransition } from './device-link/ReadPresence';
 import { recordSharedOwnerPresence } from './shared-tasks/SharedCooldown';
 import { SharedTaskRuntime, parseSharedTaskLink } from './SharedTaskRuntime';
@@ -325,7 +325,7 @@ export class AppServices {
     this.taskProjectAliases.attach(this.client, (deviceId: string) => this.openLink(deviceId),
       (): string => JSON.stringify([this.auth.sessionEpoch, this.auth.cacheAccountId]));
     this.remoteAgentCatalogs.attach(this.client, (deviceId: string) => this.openLink(deviceId),
-      (): string => JSON.stringify([this.auth.sessionEpoch, this.auth.cacheAccountId]));
+      (): string => this.catalogOwnerScope);
     this.tasks.onChanged(() => {
       this.syncSessionSubscriptions();
       this.taskListSnapshot.save(() => snapshotDevices(
@@ -413,13 +413,13 @@ export class AppServices {
     return link;
   }
 
-  acceptDeepLinkUri(uri: string): boolean {
+  acceptDeepLinkUri(uri: string, deferChatInvitation: boolean = false): boolean {
     if (parseRelayJoinLink(uri)) {
       this.pendingRelayLink = uri;
       this.deepLinkListeners.forEach((listener: () => void) => listener());
       return true;
     }
-    if (this.acceptModuleInvitation(uri)) return true;
+    if (this.acceptModuleInvitation(uri, deferChatInvitation)) return true;
     const intent = parseSessionDeepLink(uri);
     if (intent === null) return false;
     this.pendingDeepLink = intent;
@@ -428,21 +428,25 @@ export class AppServices {
   }
 
   moduleInvitationKind(text: string): string {
+    if (externalChatInvite(text)) return 'chat';
+    return this.sharedInvitationKind(text);
+  }
+  private sharedInvitationKind(text: string): string {
     try {
-      if (text.includes('/chat-invite/') || /^(?:cindy|cindycn|cindydev):\/\/chat-invite\//.test(text)) {
-        parseChatInviteReference(text); return 'chat';
-      }
       if (parseSharedTaskLink(text)) return 'shared';
       if (parseOfficialSharedTaskInvitation(text, AppConfig.deviceLinkApiBaseUrl)) return 'shared';
     } catch (_error) {}
     return '';
   }
-  private acceptModuleInvitation(text: string): boolean {
-    const kind = this.moduleInvitationKind(text); if (!kind) return false;
-    const intent = new AppModuleInvitation(); intent.kind = kind; intent.invitation = text;
+  private acceptModuleInvitation(text: string, deferChatInvitation: boolean): boolean {
+    const chat = externalChatInvite(text);
+    const kind = chat ? 'chat' : this.sharedInvitationKind(text);
+    if (!kind) return false;
+    const intent = new AppModuleInvitation(); intent.kind = kind; intent.invitation = chat || text;
     this.pendingModuleInvitation = intent; this.moduleInvitationOwner = this.usageCardOwner;
     this.moduleInvitationExpires = Date.now() + 15 * 60000;
-    this.deepLinkListeners.forEach((listener: () => void): void => listener()); return true;
+    if (!chat || !deferChatInvitation) this.deepLinkListeners.forEach((listener: () => void): void => listener());
+    return true;
   }
   openSharedManagement(): void {
     if (!this.auth.isLoggedIn) return;
@@ -712,6 +716,12 @@ export class AppServices {
     this.routingStore.setScope(JSON.stringify([
       RelayRoute.instance.cacheScope(this.auth.cacheAccountId), this.auth.sessionEpoch]), this.linkGeneration);
     return this.routingStore;
+  }
+
+  // A transient link generation fences RPCs, but does not renew or revoke a display lease.
+  get catalogOwnerScope(): string {
+    return this.auth.isLoggedIn ? JSON.stringify([RelayRoute.instance.cacheScope(this.auth.cacheAccountId),
+      RelayRoute.instance.generation, this.auth.sessionEpoch]) : '';
   }
 
   get moduleScope(): string {
@@ -1108,6 +1118,19 @@ export class AppServices {
   }
 
   /** 连接状态订阅（登录后调用 start）；返回退订函数。 */
+  private catalogRevocations: Array<(device: string) => void> = [];
+
+  onCatalogRevoked(listener: (device: string) => void): () => void {
+    this.catalogRevocations.push(listener);
+    return (): void => { this.catalogRevocations = this.catalogRevocations.filter((item) => item !== listener); };
+  }
+
+  private revokeCatalogAccess(device: string): void {
+    this.pluginEngines.invalidate(device);
+    this.remoteAgentCatalogs.revoke(device);
+    this.catalogRevocations.forEach((listener) => listener(device));
+  }
+
   onStatus(listener: (status: string) => void): () => void {
     this.statusListeners.push(listener);
     return () => {
@@ -1297,6 +1320,11 @@ export class AppServices {
     };
     events.onPresence = (snap: PresenceSnapshot) => {
       this.tasks.handlePresence(snap);
+      if (snap.remoteControlKnown && !snap.remoteControlEnabled) this.revokeCatalogAccess(snap.deviceId);
+      else if (!snap.online) {
+        this.pluginEngines.invalidate(snap.deviceId);
+        this.remoteAgentCatalogs.markStale(snap.deviceId);
+      }
       const runtime = this.sharedRuntime;
       const scope = runtime?.scope() ?? '';
       if (scope !== this.sharedPresenceScope) {
@@ -1454,14 +1482,24 @@ export class AppServices {
             break;
           }
         }
+        const previousDevices = this.tasks.deviceList;
         this.tasks.mergeServerDevices(views);
         const seenDeviceIds = new Set<string>();
         for (let i = 0; i < views.length; i++) seenDeviceIds.add(views[i].deviceId);
+        for (const previous of previousDevices) {
+          if (!seenDeviceIds.has(previous.deviceId)) this.revokeCatalogAccess(previous.deviceId);
+        }
         const availableDeviceIds = new Set<string>();
-        const mergedDevices = this.tasks.deviceList;
-        for (let i = 0; i < mergedDevices.length; i++) {
-          if (mergedDevices[i].online && mergedDevices[i].remoteControlEnabled) {
-            availableDeviceIds.add(mergedDevices[i].deviceId);
+        const onlineDeviceIds = new Set<string>();
+        for (const device of this.tasks.deviceList) {
+          if (device.online) onlineDeviceIds.add(device.deviceId);
+          if (device.online && device.remoteControlEnabled) availableDeviceIds.add(device.deviceId);
+        }
+        for (const view of views) {
+          if (view.remoteControlKnown && !view.remoteControlEnabled) this.revokeCatalogAccess(view.deviceId);
+          else if (!view.online && !onlineDeviceIds.has(view.deviceId)) {
+            this.pluginEngines.invalidate(view.deviceId);
+            this.remoteAgentCatalogs.markStale(view.deviceId);
           }
         }
         pruneQueuePresence(this.queuePresence, availableDeviceIds);
@@ -1569,7 +1607,8 @@ export class AppServices {
       return;
     }
     if (channel === 'maker:remote-resources:changed' || channel === PROJECT_ALIASES_CHANGED
-      || channel === 'maker:model-favorites:changed') {
+      || channel === 'maker:model-favorites:changed' || channel === 'maker:provider:changed'
+      || channel === 'maker:model-catalog:changed') {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, payload));
     }
     switch (channel) {

@@ -22,7 +22,7 @@ registerHooks({
   },
 });
 const { PluginEngineStore } = await import(new URL('plugin-engines/PluginEngineStore.ets', root));
-const { pluginCreateOptions } = await import(new URL('plugin-engines/PluginEngines.ets', root));
+const { pluginCreateOptions, pluginEngineKey } = await import(new URL('plugin-engines/PluginEngines.ets', root));
 const engine = (id, enabled = true, state = 'available') => ({
   providerId: 'acp-plugin:' + id + ':agy', name: id, remoteUse: { supported: true, enabled }, availability: { state },
 });
@@ -88,4 +88,77 @@ test('host failure or superseded ACP change leaves the previous displayed model 
       'A','s','carbon','acp-plugin:agy:agy',commit), /MODEL_ROUTING_SWITCH_REJECTED/);
   }
   assert.equal(label,'neon');
+});
+
+// Tier 1. A failed creation on A with an engine on B previously restored as a built-in on A.
+// Run the actual stash + restore methods with the page and an in-memory store.
+test('return to edit keeps the plugin provider, model and execution computer', () => {
+  function method(file, name) {
+    const source = readFileSync(new URL(file, root), 'utf8');
+    const start = source.indexOf('  private ' + name + '(');
+    assert.notEqual(start, -1, name);
+    return source.slice(start, source.indexOf('\n  }', start) + 4);
+  }
+  const storeMethods = method('tasks/NewSessionCreationStore.ets', 'stashTaskForEdit');
+  const Store = Function('NewSessionEditDraft', 'pluginEngineKey', stripTypeScriptTypes('class Store {' + storeMethods + '}') + ';return Store')(class {}, pluginEngineKey);
+  const store = new Store();
+  store.stashTaskForEdit({ deviceId: 'A', session: { agentKind:'acp', providerId:'acp-plugin:pack:engine', model:'m', agentDeviceId:'B' },
+    params:{legacyPlanRestore:''}, firstMessageText:'draft', firstMessageImages:[], firstMessageFiles:[] }, '', [], []);
+  assert.equal(store.editDraft.agentDeviceId, 'B');
+  assert.equal(store.editDraft.pluginEngineKey, 'pack:engine');
+  const Page = Function(stripTypeScriptTypes('class Page {' + method('../pages/NewSessionPage.ets','restoreEditTarget') + '}')+';return Page')();
+  const page = new Page();
+  page.restoreEditTarget(store.editDraft);
+  assert.deepEqual([page.pickerPluginDevice,page.pickerPluginExecution,page.pickerPluginProvider,page.pickerPluginModel],
+    ['A','B','acp-plugin:pack:engine','m']);
+});
+
+test('recovered ACP cannot use yesterday\'s catalogue after a failed read or remote-use revocation', async () => {
+  let rows = [engine('pack')];
+  const store = new PluginEngineStore(() => 'account', async () => { if (!rows) throw Error('offline'); return rows; });
+  assert.equal(await store.verifyRecovered('B', 'acp-plugin:pack:agy', 'default', true), true);
+  rows = undefined;
+  assert.equal(await store.verifyRecovered('B', 'acp-plugin:pack:agy', 'default', true), false);
+  rows = [engine('pack', false)];
+  assert.equal(await store.verifyRecovered('B', 'acp-plugin:pack:agy', 'default', true), false);
+  assert.equal(await store.verifyRecovered('B', 'acp-plugin:pack:agy', 'removed-model', false), false);
+});
+
+test('fresh verification fences a pre-disconnect catalogue even when it completes last', async () => {
+  const pending = [];
+  const store = new PluginEngineStore(() => 'owner', async () => new Promise(resolve => pending.push(resolve)));
+  const stale = store.load('B');
+  const fresh = store.verifyRecovered('B','acp-plugin:pack:agy','default',true);
+  assert.equal(pending.length, 2);
+  pending[1]([]);
+  assert.equal(await fresh, false);
+  pending[0]([engine('pack')]);
+  await stale;
+  assert.deepEqual(store.listCached('B'), []);
+});
+
+test('B loses access during recovery: an old verification cannot arm A, and reconnect verifies B again', async () => {
+  const source=readFileSync(new URL('../pages/NewSessionPage.ets',root),'utf8');
+  const names=['syncCatalogPresence','canCreateOnDevice','verifyRecoveredPlugin','invalidatePluginVerification'];
+  const body=names.map(name=>{
+    const i=source.search(new RegExp('  private (?:async )?'+name+'\\('));
+    assert.notEqual(i,-1,name);return source.slice(i,source.indexOf('\n  }',i)+4);
+  }).join('\n');
+  const reads=[];
+  const modes={permissionModes:['ask'],defaultPermissionMode:'ask',models:[{id:'m',label:'Actual model',efforts:['low']}]};
+  const app={moduleScope:'account/route/link',client:{getStatus:()=> 'online'},pluginEngines:{
+    verifyRecovered:(device)=>new Promise(resolve=>reads.push({device,resolve})),find:()=>modes}};
+  const {pluginPickerModels}=await import(new URL('plugin-engines/PluginEngines.ets',root));
+  const {routedAcpPermission}=await import(new URL('model-routing/ModelRoutingCreation.ets',root));
+  const Page=Function('AppServices','pluginEngineKey','pluginPickerModels','routedAcpPermission',stripTypeScriptTypes('class Page {'+body+'}')+';return Page')({instance:app},pluginEngineKey,pluginPickerModels,routedAcpPermission);
+  const a={deviceId:'A',online:true,remoteControlEnabled:true},b={...a,deviceId:'B'};
+  const page=Object.assign(new Page(),{pageActive:true,catalogPeerOnline:true,pluginPeerReady:true,devices:[a,b],
+    pluginVerificationGeneration:0,selectedDeviceId:'A',pickerPluginExecution:'B',pickerPluginModel:'m',
+    recoveredPluginDraft:{deviceId:'A',pluginEngineKey:'pack:agy',providerId:'acp-plugin:pack:agy',model:'m',permissionMode:'default',effort:'high'}});
+  const old=page.verifyRecoveredPlugin();b.online=false;page.syncCatalogPresence();b.online=true;page.syncCatalogPresence();
+  assert.deepEqual(reads.map(r=>r.device),['B','B']);reads[0].resolve(true);await old;assert.equal(page.recoveredPluginVerified,false);
+  reads[1].resolve(false);await new Promise(resolve=>setImmediate(resolve));assert.equal(page.recoveredPluginVerified,false);
+  const authorized=page.verifyRecoveredPlugin();reads[2].resolve(true);await authorized;
+  assert.equal(page.recoveredPluginVerified,true);assert.equal(page.pickerPluginModelLabel,'Actual model');
+  assert.equal(page.permissionMode,'ask');assert.equal(page.effort,'');
 });

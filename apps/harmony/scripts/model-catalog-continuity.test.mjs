@@ -1,0 +1,102 @@
+// Tier 1, #14296: exercise the task page's actual read handler. A timeout used to
+// remove all three lists. Freeze both clocks to test the original Host deadline.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import test from 'node:test'
+
+const root = new URL('../entry/src/main/ets/', import.meta.url)
+const leaseSource = readFileSync(new URL('core/tasks/CatalogDisplayLease.ets', root), 'utf8')
+const pageSource = readFileSync(new URL('pages/TaskPage.ets', root), 'utf8')
+const methods = ['loadComposerCapabilities', 'clearCapabilityDisplay', 'clearProviderDisplay', 'retireCatalogs', 'markCatalogOffline'].map(name => {
+  const start = pageSource.search(new RegExp('  private (?:async )?' + name + '\\('))
+  assert.notEqual(start, -1, name)
+  return pageSource.slice(start, pageSource.indexOf('\n  }', start) + 4)
+}).join('\n')
+
+function setup() {
+  let now = 0
+  const clock = { now: () => now }
+  const app = {moduleScope:'route1/link1', catalogOwnerScope:'route1',auth:{sessionEpoch:1}};
+  const code = stripTypeScriptTypes(leaseSource.replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nclass Page {' + methods + '}')
+  const { Page, CatalogDisplayLease, CatalogReadTime } = Function('Date','systemDateTime','setTimeout','clearTimeout','AppServices','isPluginEngineSession','parseChoiceOptions','parseModelOptions','readBool','providerCatalogUnavailable',
+    code + '\nreturn {Page,CatalogDisplayLease,CatalogReadTime}')(clock, { TimeType: {STARTUP: 1}, getUptime: clock.now }, () => 1, () => {},
+    {instance:app}, () => false, rows => rows, rows => rows, (raw,key) => raw[key] === true, () => false)
+  const page = new Page()
+  const lease = new CatalogDisplayLease()
+  const display = {permissionModes:['ask'],effortLevels:['high'],availableModels:['m']}
+  let response = display
+  Object.assign(page, {capabilityLease:lease,providerLease:new CatalogDisplayLease(),catalogRefresh:{reset(){}},
+    modelCapabilityReads:new Map(),composerCapabilitiesGeneration:0,deviceId:'A',session:()=>({}),agentKindForCapability:()=> 'codex',
+    invokeContextRpc:async()=>{if(response instanceof Error) throw response;return response}, currentAgentTab:()=> 'codex',
+    loadProviderModelOptions:async()=>{},loadPendingAgentSwitchIntent:async()=>{},refreshRemoteAgentCatalogs(){},
+    capabilityHasNativePlan:()=>false,capabilityHasLegacyPlan:()=>false,syncComposerContextState(){}})
+  return {page,lease,CatalogReadTime,display,app,at:t=>{now=t},reply:value=>{response=value}}
+}
+
+test('short read failure keeps the three lists until the original host expiry', async () => {
+  const t=setup();t.reply({...t.display,providerContinuity:{stale:false,remainingMs:40}})
+  await t.page.loadComposerCapabilities();t.at(30);t.reply(Error('timeout'));await t.page.loadComposerCapabilities()
+  assert.deepEqual([t.page.modelOptions,t.page.effortOptions,t.page.permissionOptions],[['m'],['high'],['ask']]);t.at(41)
+  assert.equal(t.lease.retain(),false);assert.deepEqual([t.page.modelOptions,t.page.effortOptions,t.page.permissionOptions],[[],[],[]])
+})
+
+test('explicit revocation immediately retires a remembered display; an offline legacy read cannot renew 30 minutes', async () => {
+  const t=setup();await t.page.loadComposerCapabilities();t.at(100);t.reply(Error('[ACCESS_REVOKED] removed'));await t.page.loadComposerCapabilities()
+  assert.deepEqual(t.page.modelOptions,[]);t.reply(t.display);await t.page.loadComposerCapabilities();t.at(1200000);t.reply(Error('offline'));await t.page.loadComposerCapabilities()
+  assert.deepEqual(t.page.modelOptions,['m']);t.at(1800101);assert.equal(t.lease.retain(),false);assert.deepEqual(t.page.modelOptions,[])
+})
+
+// Use the production tunnel decoder: Desktop wraps the business code in an IPC_ERROR envelope.
+test('real IPC_ERROR envelopes evict only explicit catalogue access errors', async () => {
+  const source = readFileSync(new URL('core/tasks/TaskStore.ets',root),'utf8');
+  const start = source.indexOf('export function unwrapInvokeResult(');
+  const decoder = source.slice(start,source.indexOf('\n}',start)+2).replace('export ', '');
+  const unwrap = Function('readStr',stripTypeScriptTypes(decoder)+';return unwrapInvokeResult')((r,k)=>r[k]);
+  for (const [message,evict] of [['[REMOTE_AGENT_PROVIDER_NOT_ALLOWED] denied',true],
+    ['[REMOTE_AGENT_SHARE_UNAVAILABLE] denied',true],['REMOTE_DISABLED',true],
+    ['[DEVICE_OFFLINE] previous error [ACCESS_REVOKED]',false],['[NOT_REVOKED] transient',false]]) {
+    const t=setup();await t.page.loadComposerCapabilities();
+    t.page.invokeContextRpc = async () => unwrap({v:1,kind:'invoke-result',payload:{ok:false,error:{code:'IPC_ERROR',message}}});
+    await t.page.loadComposerCapabilities();assert.deepEqual(t.page.modelOptions,evict ? [] : ['m'],message);
+  }
+});
+
+// The target may be absent or already online with remote control disabled when the form first opens.
+// Drive both readiness gates, including a peer announcement before the local socket reconnects.
+test('a newly creatable target rereads once after both the peer and socket are ready', async () => {
+  const source = readFileSync(new URL('pages/NewSessionPage.ets',root),'utf8');
+  const names = ['syncCatalogPresence','requestCatalogRefresh','canCreateOnDevice','markCatalogOffline','invalidatePluginVerification'];
+  const body = names.map(name=>{
+    const i=source.indexOf('  private '+name+'(');
+    assert.notEqual(i,-1,name);return source.slice(i,source.indexOf('\n  }',i)+4);
+  }).join('\n');
+  let status = 'connecting', queued;
+  const AppServices = {instance:{client:{getStatus:()=>status}}};
+  const Page = Function('AppServices',stripTypeScriptTypes('class Page {'+body+'}')+';return Page')(AppServices);
+  for (const initial of [[],[{deviceId:'A',online:true,remoteControlEnabled:false}]]) {
+    let reads = 0;
+    status = 'connecting'; queued = undefined;
+    const page = Object.assign(new Page(),{pageActive:true,devices:initial,selectedDeviceId:'A',selectedAgentKind:'codex',
+      capabilityLease:{retain(){}},providerLease:{retain(){}},catalogRefresh:{reset(){},request(fn){queued=fn}},
+      loadRuntimeDefaults:async()=>{reads++}});
+    page.syncCatalogPresence();
+    page.devices=[{deviceId:'A',online:true,remoteControlEnabled:true}];page.syncCatalogPresence();
+    await queued();assert.equal(reads,0);assert.equal(page.catalogWasOffline,true);
+    status='online';if(page.catalogWasOffline)page.requestCatalogRefresh();await queued();
+    assert.equal(reads,1);assert.equal(page.catalogWasOffline,false);
+  }
+});
+
+// A link reconnect keeps the same authority, whereas an account/relay change cannot reuse its data.
+test('capability flags survive a reconnect but are retired on a relay switch', async () => {
+  const t=setup();
+  t.reply({...t.display, supportsRemoteModelWindowRebuild:true, supportsOrcaAgentRelocation:true,
+    supportsOrcaRemoteWorkerAgentRelocation:true});
+  await t.page.loadComposerCapabilities();
+  const flags=()=>[t.page.remoteModelWindowRebuildSupported,t.page.orcaRelocationSupported,t.page.remoteWorkerRelocationSupported];
+  t.app.moduleScope='route1/link2';t.reply(Error('offline'));await t.page.loadComposerCapabilities();
+  assert.deepEqual(flags(),[true,true,true]);
+  t.app.moduleScope='route2/link3';t.app.catalogOwnerScope='route2';await t.page.loadComposerCapabilities();
+  assert.deepEqual(flags(),[false,false,false]);assert.deepEqual(t.page.permissionOptions,[]);
+});

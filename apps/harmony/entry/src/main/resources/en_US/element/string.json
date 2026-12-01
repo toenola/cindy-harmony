@@ -1,5 +1,9 @@
 {
   "string": [
+    {"name": "chat_public_group", "value": "Public group"},
+    {"name": "chat_public_address_shared", "value": "All group members share this public address."},
+    {"name": "chat_public_address_unavailable", "value": "This public group address is invalid or has been disabled."},
+    {"name": "chat_public_address_unsupported", "value": "This chat server does not support public group addresses."},
     {"name": "task_credential_switch_settings_retained", "value": "Switch failed. Previous settings were kept."},
     {"name": "task_credential_switch_failed", "value": "Switch failed. Please try again."},
     {"name": "v140_unsent_input", "value": "Not sent"},

@@ -416,6 +416,7 @@ export class ChatStore {
   async revokeInvite(shares: ChatInviteShares, link: string, operationId: string): Promise<void> {
     const page=this.page,me=this.me; if(!page||!me) throw new Error('CHAT_NOT_READY');
     const g=this.generation,nav=this.navigation,room=page.snapshot.room.id,ref=parseChatInviteReference(link);
+    if (ref.address) throw new Error('INVALID_INPUT');
     const token=ref.token || await shares.resolve(ref.shareId);
     if(!this.current(g)||nav!==this.navigation) throw new Error('OWNER_CHANGED');
     const snapshot=await this.api.snapshot(room);
@@ -429,9 +430,19 @@ export class ChatStore {
     if(!this.current(g)||nav!==this.navigation) throw new Error('OWNER_CHANGED');
     this.invitations.forEach((value:ChatPreparedInvitation,id:string):void=>{if(value.token===token)this.invitations.delete(id);});
   }
+  groupPublicAddress(): string {
+    const snapshot = this.page?.snapshot;
+    if (!snapshot || !this.me || this.page?.verified === false) return '';
+    const room = snapshot.room;
+    if (room.kind !== 'group' || room.archived || room.dissolved_at || !room.public_address) return '';
+    if (!snapshot.members.some((member: ChatMember): boolean => member.id === this.me?.actor.id && member.state === 'joined')) return '';
+    return room.public_address;
+  }
   async inviteLink(shares: ChatInviteShares, operationId: string): Promise<string> {
     const page = this.page; if (!page) throw new Error('CHAT_NOT_READY');
     const g = this.generation, room = page.snapshot.room.id;
+    const address = this.groupPublicAddress();
+    if (address) return shares.publicLink(address);
     let invitation = this.invitations.get(operationId);
     if (!invitation) {
       const input: Record<string, Object> = {};

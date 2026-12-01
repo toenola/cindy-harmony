@@ -159,6 +159,7 @@ export class TaskStore {
       snap.appVersion = v.appVersion;
       snap.online = v.online;
       snap.busy = v.busy;
+      snap.remoteControlKnown = v.remoteControlKnown;
       snap.remoteControlEnabled = v.remoteControlEnabled;
       snap.lastSeenAt = v.lastSeenAt;
       this.devices.set(v.deviceId, snap);

@@ -1,6 +1,6 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
-  PluginEngine, PluginUsage, findPluginEngine, remotePluginRows, normalizePluginEngines, normalizePluginUsage, pluginEngineKey,
+  PluginEngine, PluginEngineModel, PluginUsage, findPluginEngine, remotePluginRows, normalizePluginEngines, normalizePluginUsage, pluginEngineKey,
 } from './PluginEngines';
 
 export class PluginPickerPeer {
@@ -24,6 +24,7 @@ export class PluginEngineStore {
   private engines: Map<string, PluginEngine[]> = new Map<string, PluginEngine[]>();
   private fresh: Map<string, number> = new Map<string, number>();
   private reading: Map<string, Promise<PluginEngine[]>> = new Map<string, Promise<PluginEngine[]>>();
+  private readTokens: Map<string, Object> = new Map();
   private usage: Map<string, Map<string, CachedPluginUsage>> = new Map<string, Map<string, CachedPluginUsage>>();
 
   private readonly owner: () => string;
@@ -41,6 +42,7 @@ export class PluginEngineStore {
       this.engines.clear();
       this.fresh.clear();
       this.reading.clear();
+      this.readTokens.clear();
       this.usage.clear();
     }
     return scope;
@@ -55,14 +57,25 @@ export class PluginEngineStore {
     return findPluginEngine(this.listCached(deviceId), providerId);
   }
 
+  invalidate(device: string): void {
+    this.readTokens.delete(device);
+    this.reading.delete(device);
+    this.engines.delete(device);
+    this.fresh.delete(device);
+    this.usage.delete(device);
+  }
+
   load(deviceId: string, refresh: boolean = false): Promise<PluginEngine[]> {
     const scope = this.syncScope();
     if (!scope || !deviceId) return Promise.resolve([]);
     const previous = this.engines.get(deviceId) ?? [];
     if (!refresh && (this.fresh.get(deviceId) ?? 0) > Date.now()) return Promise.resolve(previous);
+    if (refresh) this.fresh.delete(deviceId);
     const pending = this.reading.get(deviceId);
-    if (pending !== undefined) return pending;
-    const current = (): boolean => scope === this.owner();
+    if (!refresh && pending !== undefined) return pending;
+    const token = new Object();
+    this.readTokens.set(deviceId, token);
+    const current = (): boolean => scope === this.owner() && this.readTokens.get(deviceId) === token;
     const request = this.read(deviceId, 'maker:list-plugin-engines', [], current);
     const run: Promise<PluginEngine[]> = request.then((raw: Object | undefined): PluginEngine[] => {
       if (!current()) return [];
@@ -89,6 +102,15 @@ export class PluginEngineStore {
     });
     this.reading.set(deviceId, run);
     return run;
+  }
+
+  async verifyRecovered(device: string, provider: string, model: string, remote: boolean): Promise<boolean> {
+    const scope = this.syncScope();
+    const rows = await this.load(device, true);
+    if (scope !== this.owner() || !this.fresh.has(device) || this.engines.get(device) !== rows) return false;
+    const engine = findPluginEngine(rows, provider);
+    return engine?.availability === 'available' && (!remote || engine.remoteEnabled)
+      && (model === 'default' || engine.models.some((row: PluginEngineModel): boolean => row.id === model));
   }
 
   async loadPicker(host: string, peers: PluginPickerPeer[], current: () => boolean,

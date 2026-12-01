@@ -1,3 +1,4 @@
+import { CatalogDisplayLease, CatalogReadTime, CatalogRefreshGate, catalogAccessDenied } from '../core/tasks/CatalogDisplayLease';
 import { routedAcpEngine, routedAcpExecutionDevice } from '../core/model-routing/ModelRoutingCreation';
 import { statusBarForeground } from '../core/SystemBarAppearance';
 import { UI_COLOR_MODE_STORAGE_KEY } from '../components/UiKit';
@@ -1438,8 +1439,25 @@ export struct TaskPageContent {
 
   aboutToAppear(): void {
     this.voiceBackgroundRelease = AppServices.instance.registerBackgroundRelease(() => this.invalidatePageVoice());
+    this.unsubs.push(AppServices.instance.onCatalogRevoked((device: string): void => {
+      if (device === this.deviceId) this.retireCatalogs();
+    }));
+    let catalogOwner = AppServices.instance.catalogOwnerScope;
+    this.unsubs.push(AppServices.instance.onStatus((status: string): void => {
+      if (catalogOwner !== AppServices.instance.catalogOwnerScope) {
+        catalogOwner = AppServices.instance.catalogOwnerScope;
+        this.retireCatalogs();
+      }
+      if (status !== 'online') this.markCatalogOffline();
+      else if (this.catalogWasOffline) {
+        this.requestCatalogRefresh();
+      }
+    }));
     this.pickerFavoriteUnsubscribe = AppServices.instance.onModulePush((device: string, channel: string,
       payload: Object | undefined): void => {
+      if (device === this.deviceId && (channel === 'maker:model-catalog:changed' || channel === 'maker:provider:changed')) {
+        this.requestCatalogRefresh();
+      }
       if (device !== this.deviceId) return;
       if (channel === 'maker:model-favorites:changed' && this.composerModelPopupOpen && !this.pickerFavoritesBusy) {
         void this.refreshPickerFavorites();
@@ -1596,6 +1614,7 @@ export struct TaskPageContent {
     this.pendingHistoryAnchorRestore = undefined;
     this.agentSwitchConfirmed = false;
     this.pendingAgentSwitchIntent = null;
+    this.retireCatalogs();
     this.composerCapabilitiesGeneration += 1;
     this.composerToolbarReady = false;
     this.composerDocument = emptyComposerDocument();
@@ -1618,6 +1637,7 @@ export struct TaskPageContent {
     }));
     this.unsubs.push(AppServices.instance.auth.onChanged(() => {
       if (this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) {
+        this.retireCatalogs();
         this.invalidatePageVoice();
       }
       this.syncMessagePresentationSources();
@@ -1656,6 +1676,7 @@ export struct TaskPageContent {
       this.syncTeammate();
       this.syncMessagePresentationSources();
       this.deviceDisabled = this.checkDeviceDisabled();
+      this.syncCatalogPresence();
       this.syncMessageCount();
       this.syncComposerContextState();
     }));
@@ -1749,6 +1770,7 @@ export struct TaskPageContent {
     this.listTouchActive = false;
     this.agentSwitchReadGeneration += 1;
     this.agentSwitchWriteGeneration += 1;
+    this.retireCatalogs();
     this.composerCapabilitiesGeneration += 1;
     this.composerToolbarReady = false;
     this.initialScrollSettling = false;
@@ -2074,22 +2096,94 @@ export struct TaskPageContent {
     return hint;
   }
 
+  private catalogRefresh: CatalogRefreshGate = new CatalogRefreshGate();
+  private catalogWasOffline: boolean = false;
+
+  private markCatalogOffline(): void {
+    this.catalogWasOffline = true;
+    this.catalogRefresh.reset();
+    this.capabilityLease.retain();
+    this.providerLease.retain();
+    this.composerCapabilitiesGeneration++;
+    this.providerCatalogGeneration++;
+  }
+
+  private catalogPeerOnline: boolean | undefined = undefined;
+
+  private syncCatalogPresence(): void {
+    const device = AppServices.instance.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === this.deviceId);
+    if (!device) return;
+    const previous = this.catalogPeerOnline;
+    this.catalogPeerOnline = device.online;
+    if (previous === device.online) return;
+    if (!device.online) this.markCatalogOffline();
+    else if (previous === false && device.remoteControlEnabled) {
+      this.catalogWasOffline = true;
+      this.requestCatalogRefresh();
+    }
+  }
+
+  private requestCatalogRefresh(): void {
+    this.catalogRefresh.request(async (): Promise<void> => {
+      if (this.detailMounted && this.paneActive && this.catalogPeerOnline !== false && !this.deviceDisabled && AppServices.instance.client.getStatus() === 'online') {
+        this.catalogWasOffline = false;
+        await this.loadComposerCapabilities();
+      }
+    });
+  }
+
+  private capabilityLease: CatalogDisplayLease = new CatalogDisplayLease();
+  private providerLease: CatalogDisplayLease = new CatalogDisplayLease();
+
+  private clearCapabilityDisplay(): void {
+    this.remoteModelWindowRebuildSupported = false;
+    this.orcaRelocationSupported = false;
+    this.remoteWorkerRelocationSupported = false;
+    this.permissionOptions = [];
+    this.modelOptions = [];
+    this.effortOptions = [];
+    this.fastModeCapability = false;
+    this.planModeSupported = false;
+    this.sessionAgentSwitchSupported = false;
+    this.modelCapabilityReads.clear();
+  }
+
+  private clearProviderDisplay(): void {
+    this.providerModelOptions = [];
+    this.providerModelAgent = '';
+    this.pickerCatalogPayload = undefined;
+    this.modelVisibilityOverrides = new Map();
+    this.remoteAgentLocationSupported = false;
+  }
+
+  private retireCatalogs(): void {
+    this.markCatalogOffline();
+    this.catalogPeerOnline = undefined;
+    this.catalogWasOffline = false;
+    this.capabilityLease.clear();
+    this.providerLease.clear();
+  }
+
   private async loadProviderModelOptions(
     agent: string,
     capabilityGeneration: number = -1,
   ): Promise<void> {
     const requestGeneration = ++this.providerCatalogGeneration;
+    const owner = AppServices.instance.moduleScope;
+    this.providerLease.begin(JSON.stringify([AppServices.instance.catalogOwnerScope, this.deviceId, agent]));
     const lifecycle = this.pageLifecycleGeneration;
     const sessionId = this.sessionId;
     const current = (): boolean => requestGeneration === this.providerCatalogGeneration
-      && this.isCurrentPageLifecycle(lifecycle) && this.sessionId === sessionId;
+      && owner === AppServices.instance.moduleScope && this.isCurrentPageLifecycle(lifecycle) && this.sessionId === sessionId;
     try {
       const request = new ProviderListOptions();
       request.capabilities = ['provider-logo-kinds-v2'];
+      const started = new CatalogReadTime();
       const result = await this.invokeContextRpc('maker:provider:list', [request]);
       if (!current()) return;
       if (capabilityGeneration >= 0
         && capabilityGeneration !== this.composerCapabilitiesGeneration) return;
+      if (!this.providerLease.accept(result, started, (): void => this.clearProviderDisplay())) return;
       this.modelVisibilityOverrides = parseModelVisibilityOverrides(result);
       // Agent 在其他电脑时，当前模型属于那台的目录，不能拿来匹配被控电脑的同名模型。
       const hint = this.currentAgentDeviceId() === null ? this.currentModelSelectionHint() : undefined;
@@ -2108,6 +2202,9 @@ export struct TaskPageContent {
         && capabilityGeneration !== this.composerCapabilitiesGeneration) return;
       // 旧被控端没有 provider:list 时保持 capabilities 扁平回退，不影响模型页其它能力。
       const unsupported = providerCatalogUnavailable(e instanceof Error ? e.message : String(e));
+      if (catalogAccessDenied(e as Object)) { this.retireCatalogs(); return; }
+      if (unsupported) this.providerLease.clear();
+      if (!unsupported && this.providerLease.retain()) return;
       if (unsupported || this.providerModelAgent !== agent) this.providerModelOptions = [];
       this.providerModelAgent = unsupported ? '' : agent;
       if (unsupported) this.remoteAgentLocationSupported = false;
@@ -2118,26 +2215,26 @@ export struct TaskPageContent {
   private async loadComposerCapabilities(): Promise<void> {
     const generation = ++this.composerCapabilitiesGeneration;
     this.modelCapabilityReads.clear();
-    this.remoteModelWindowRebuildSupported = false;
-    this.orcaRelocationSupported = false;
-    this.remoteWorkerRelocationSupported = false;
-    this.composerToolbarReady = false;
+    const owner = AppServices.instance.moduleScope;
     const session = this.session();
     if (session === undefined) {
       if (generation === this.composerCapabilitiesGeneration) this.composerToolbarReady = true;
       return;
     }
+    const kind = isPluginEngineSession(session.agentKind, session.providerId) ? 'codex' : this.agentKindForCapability(session);
+    this.capabilityLease.begin(JSON.stringify([AppServices.instance.catalogOwnerScope, this.deviceId, kind]));
+    this.composerToolbarReady = this.capabilityLease.retain();
     try {
       const pluginSession = isPluginEngineSession(session.agentKind, session.providerId);
       // GET_CAPABILITIES describes built-in harnesses. Host-level switch flags
       // are independent of the active ACP engine's own model capabilities.
-      const result = await this.invokeContextRpc('maker:get-capabilities', [
-        pluginSession ? 'codex' : this.agentKindForCapability(session),
-      ]);
-      if (generation !== this.composerCapabilitiesGeneration) return;
+      const started = new CatalogReadTime();
+      const result = await this.invokeContextRpc('maker:get-capabilities', [kind]);
+      if (generation !== this.composerCapabilitiesGeneration || owner !== AppServices.instance.moduleScope) return;
       if (result === undefined || result === null || typeof result !== 'object' || Array.isArray(result)) {
         return;
       }
+      if (!this.capabilityLease.accept(result, started, (): void => this.clearCapabilityDisplay())) return;
       const capabilities = result as Record<string, Object>;
       if (!pluginSession) {
         this.permissionOptions = parseChoiceOptions(capabilities['permissionModes'], true);
@@ -2146,14 +2243,14 @@ export struct TaskPageContent {
         this.fastModeCapability = readBool(capabilities, 'hasFastMode', false);
       }
       await this.loadProviderModelOptions(pluginSession ? 'codex' : this.currentAgentTab(), generation);
-      if (generation !== this.composerCapabilitiesGeneration) return;
+      if (generation !== this.composerCapabilitiesGeneration || owner !== AppServices.instance.moduleScope) return;
       this.sessionAgentSwitchSupported = readBool(capabilities, 'supportsSessionAgentSwitch', false);
       this.remoteModelWindowRebuildSupported = readBool(capabilities, 'supportsRemoteModelWindowRebuild', false);
       this.orcaRelocationSupported = readBool(capabilities, 'supportsOrcaAgentRelocation', false);
       this.remoteWorkerRelocationSupported = readBool(capabilities, 'supportsOrcaRemoteWorkerAgentRelocation', false);
       this.modelAgentTab = this.currentAgentTab();
       await this.loadPendingAgentSwitchIntent();
-      if (generation !== this.composerCapabilitiesGeneration) return;
+      if (generation !== this.composerCapabilitiesGeneration || owner !== AppServices.instance.moduleScope) return;
       // Agent 已在其他电脑（或挂着换过去的意图）时，按那台的目录显示当前模型。
       this.refreshRemoteAgentCatalogs(false);
       if (this.session()?.permissionMode === 'plan') {
@@ -2179,15 +2276,9 @@ export struct TaskPageContent {
         || this.capabilityHasLegacyPlan(capabilities);
       this.syncComposerContextState();
     } catch (e) {
-      if (generation !== this.composerCapabilitiesGeneration) return;
-      // 旧主机不支持 capabilities 时隐藏对应运行时控制；其它上下文能力仍可用。
-      this.planModeSupported = false;
-      this.permissionOptions = [];
-      this.modelOptions = [];
-      this.effortOptions = [];
-      this.fastModeCapability = false;
-      this.sessionAgentSwitchSupported = false;
-      this.pendingAgentSwitchIntent = null;
+      if (generation !== this.composerCapabilitiesGeneration || owner !== AppServices.instance.moduleScope) return;
+      if (catalogAccessDenied(e as Object)) this.retireCatalogs();
+      else if (providerCatalogUnavailable(String(e)) || !this.capabilityLease.retain()) this.capabilityLease.clear();
     } finally {
       if (generation === this.composerCapabilitiesGeneration) {
         this.composerToolbarReady = true;
@@ -2248,6 +2339,7 @@ export struct TaskPageContent {
     if (current !== null) keep.push(current);
     if (next !== null && keep.indexOf(next) < 0) keep.push(next);
     const listAll = pickerOpen && this.agentLocationMovable();
+    if (listAll) keep.push(...AppServices.instance.remoteAgentCatalogs.cachedDeviceIds());
     const devices = listAll || keep.length > 0
       ? selectRemoteAgentDevices(AppServices.instance.tasks.deviceList, this.deviceId, keep,
         this.v12String('v134_unnamed_computer'))
@@ -2472,9 +2564,8 @@ export struct TaskPageContent {
     const key = JSON.stringify([app.auth.sessionEpoch, RelayRoute.instance.generation, device || this.deviceId, agent]);
     const cached = this.modelCapabilityReads.get(key);
     if (cached !== undefined) return cached;
-    const run = this.invokeContextRpc('maker:get-capabilities', [agent], device ?? undefined).catch((error: Error) => {
-      this.modelCapabilityReads.delete(key);
-      throw new Error(String(error));
+    const run = this.invokeContextRpc('maker:get-capabilities', [agent], device ?? undefined).finally((): void => {
+      if (this.modelCapabilityReads.get(key) === run) this.modelCapabilityReads.delete(key);
     });
     this.modelCapabilityReads.set(key, run);
     return run;
@@ -8249,7 +8340,8 @@ export struct TaskPageContent {
           Row().width('100%').height('100%')
             .linearGradient({
               direction: GradientDirection.Bottom,
-              colors: [['#FFFFFFFF', 0], ['#FFFFFFFF', 0.69], ['#BFFFFFFF', 0.81],
+              // Meet the status area's native HDS glass before tinting behind the controls.
+              colors: [['#00FFFFFF', 0], ['#FFFFFFFF', 0.20], ['#FFFFFFFF', 0.69], ['#BFFFFFFF', 0.81],
                 ['#40FFFFFF', 0.94], ['#00FFFFFF', 1]],
             })
             .blendMode(BlendMode.DST_IN, BlendApplyType.OFFSCREEN)

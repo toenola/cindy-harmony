@@ -1,3 +1,4 @@
+import { validGroupAddress } from './ChatInviteLink';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
 import { ChatActor, ChatHttpError, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatRequest, ChatSendBody, ChatMedia, chatId, chatCursor, validateChatMessage, chatError, ChatDeltaBatch, ChatMentionsPage, ChatListState } from './ChatModels';
@@ -84,6 +85,20 @@ export class ChatServerApi {
   }
   async manage(room: string, suffix: string, method: string, body: Object, actor?: string): Promise<Object> {
     return this.request(`${this.room(room)}${suffix}`, method, body, actor ? chatId(actor) : undefined);
+  }
+  async previewPublicAddress(address: string): Promise<Object> {
+    if (!validGroupAddress(address)) throw new Error('INVALID_INVITATION_LINK');
+    const body: Record<string, Object> = {};
+    body['address'] = address;
+    return this.request('/v1/public-addresses/preview', 'POST', body);
+  }
+  async joinPublicAddress(address: string, operationId: string): Promise<string> {
+    if (!validGroupAddress(address)) throw new Error('INVALID_INVITATION_LINK');
+    const body: Record<string, Object> = {};
+    body['address'] = address;
+    body['operationId'] = operationId;
+    const receipt = await this.request('/v1/public-addresses/join', 'POST', body) as Record<string, Object>;
+    return chatId(receipt['groupId'] as string);
   }
   async previewInvite(token: string): Promise<Object> {
     this.checkToken(token); const body: Record<string, Object> = {}; body['token'] = token; return this.request('/v1/invite-links/preview', 'POST', body);

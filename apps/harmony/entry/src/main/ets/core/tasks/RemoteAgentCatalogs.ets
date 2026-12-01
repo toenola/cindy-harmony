@@ -10,6 +10,7 @@
  * - 本期只做同账号其他电脑；供应商分享（`share:<id>`）按同一结构后续接入。
  */
 
+import { CatalogDisplayLease, CatalogReadTime, catalogAccessDenied } from './CatalogDisplayLease';
 import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
 import {
@@ -176,6 +177,7 @@ export class RemoteAgentCatalogStore {
   private openLink: ((deviceId: string) => Promise<void>) | undefined = undefined;
   private account: () => string = (): string => '';
   private payloads: Map<string, Object> = new Map();
+  private leases: Map<string, CatalogDisplayLease> = new Map();
   private failed: Set<string> = new Set();
   private operations: Map<string, Promise<void>> = new Map();
   private listeners: Array<() => void> = [];
@@ -195,6 +197,11 @@ export class RemoteAgentCatalogStore {
     };
   }
 
+  cachedDeviceIds(): string[] {
+    this.leases.forEach((lease: CatalogDisplayLease) => lease.checkExpiry());
+    return Array.from(this.payloads.keys());
+  }
+
   /** 按设备清单拼出当前目录状态（只读，不发请求）。 */
   catalogs(devices: RemoteAgentDevice[]): RemoteAgentCatalog[] {
     return devices.map((device: RemoteAgentDevice): RemoteAgentCatalog => {
@@ -202,6 +209,9 @@ export class RemoteAgentCatalogStore {
       catalog.deviceId = device.deviceId;
       catalog.name = device.name;
       catalog.offline = !device.canOpen;
+      const lease = this.leases.get(device.deviceId);
+      if (catalog.offline) lease?.retain();
+      else lease?.checkExpiry();
       catalog.payload = this.payloads.get(device.deviceId);
       catalog.status = catalog.payload !== undefined ? 'ready'
         : !device.canOpen || this.failed.has(device.deviceId) ? 'error' : 'loading';
@@ -213,7 +223,10 @@ export class RemoteAgentCatalogStore {
   refresh(devices: RemoteAgentDevice[]): void {
     for (const device of devices) {
       if (!device.canOpen || this.operations.has(device.deviceId)) continue;
-      const operation = this.read(device.deviceId, this.generation, this.account());
+      const generation = this.generation;
+      const account = this.account();
+      const operation: Promise<void> = Promise.resolve().then((): Promise<void> => this.read(device.deviceId, generation,
+        account, (): boolean => this.operations.get(device.deviceId) === operation));
       this.operations.set(device.deviceId, operation);
       void operation.then((): void => {
         if (this.operations.get(device.deviceId) === operation) this.operations.delete(device.deviceId);
@@ -225,22 +238,41 @@ export class RemoteAgentCatalogStore {
     this.generation += 1;
     this.operations.clear();
     this.failed.clear();
+    this.leases.forEach((lease: CatalogDisplayLease) => lease.retain());
   }
 
   clearAll(): void {
     this.resetConnection();
+    this.leases.forEach((lease: CatalogDisplayLease) => lease.clear());
+    this.leases.clear();
     this.payloads.clear();
     this.notify();
+  }
+
+  revoke(device: string): void {
+    this.operations.delete(device);
+    const lease = this.leases.get(device);
+    this.leases.delete(device);
+    lease?.clear();
+  }
+
+  markStale(device: string): void {
+    this.leases.get(device)?.retain();
+    this.operations.delete(device);
   }
 
   private notify(): void {
     for (const listener of this.listeners.slice()) listener();
   }
 
-  private async read(deviceId: string, generation: number, account: string): Promise<void> {
+  private async read(deviceId: string, generation: number, account: string, ownsRead: () => boolean): Promise<void> {
     const client = this.client;
-    if (client === undefined) return;
-    const current = (): boolean => generation === this.generation && account === this.account();
+    if (!client || !ownsRead()) return;
+    const lease = this.leases.get(deviceId) ?? new CatalogDisplayLease();
+    this.leases.set(deviceId, lease);
+    lease.begin(account);
+    const current = (): boolean => generation === this.generation && account === this.account()
+      && this.leases.get(deviceId) === lease && ownsRead();
     try {
       if (this.openLink !== undefined) await this.openLink(deviceId);
       if (!current()) return;
@@ -249,18 +281,24 @@ export class RemoteAgentCatalogStore {
       const request = new ProviderListOptions();
       request.capabilities = ['provider-logo-kinds-v2'];
       options.args = [request];
-      const payload = remoteAgentProviderList(unwrapInvokeResult(await client.invoke(deviceId, options)));
+      const started = new CatalogReadTime();
+      const raw = unwrapInvokeResult(await client.invoke(deviceId, options));
+      const payload = remoteAgentProviderList(raw);
       if (!current()) return;
       if (payload === undefined) {
         this.failed.add(deviceId);
       } else {
+        if (!lease.accept(raw, started, (): void => {
+          this.payloads.delete(deviceId);
+          this.notify();
+        })) return;
         this.payloads.set(deviceId, payload);
         this.failed.delete(deviceId);
       }
       this.notify();
     } catch (_error) {
       if (!current()) return;
-      // 有缓存继续显示缓存；从未读到过才标成读不到。
+      if (catalogAccessDenied(_error as Object)) this.revoke(deviceId);
       this.failed.add(deviceId);
       this.notify();
     }
