@@ -945,6 +945,14 @@
     {"name": "generated_file_missing", "value": "文件已移动或已从电脑删除。"},
     {"name": "generated_file_failed", "value": "无法分享文件，请检查电脑连接后重试。"},
     {"name": "collapsed_voice_placeholder", "value": "长按语音输入"},
-    {"name": "collapsed_voice_hint", "value": "双击输入，长按语音输入"}
+    {"name": "collapsed_voice_hint", "value": "双击输入，长按语音输入"},
+    {"name": "permission_card_title", "value": "权限请求"},
+    {"name": "permission_card_review", "value": "请确认是否允许本次工具调用。"},
+    {"name": "permission_card_risk", "value": "高风险"},
+    {"name": "permission_card_deny", "value": "拒绝"},
+    {"name": "permission_card_always", "value": "始终允许"},
+    {"name": "permission_card_once", "value": "允许一次"},
+    {"name": "permission_card_confirm", "value": "确认允许"},
+    {"name": "permission_card_armed", "value": "再次点击“确认允许”才会执行；不确定时请选择拒绝。"}
   ]
 }

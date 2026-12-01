@@ -1,0 +1,107 @@
+import { LengthMetrics } from '@kit.ArkUI';
+import { UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_RADIUS_CONTAINER, UI_RADIUS_CONTROL, uiLineHeight } from './UiKit';
+import { UiActionButton, UiActionKind } from './common/UiActions';
+
+@Component
+export struct PermissionRequestCard {
+  @Require @Prop viewportHeight: number;
+  @Require @Prop paneSurface: Resource;
+  @Require @Prop @Watch('resetScroll') requestId: string;
+  @Prop toolName: string = '';
+  @Prop description: string = '';
+  @Prop source: string = '';
+  @Prop reviewNotice: string = '';
+  @Prop @Watch('resetScroll') warning: string = '';
+  @Prop @Watch('resetScroll') error: string = '';
+  @Prop code: string = '';
+  @Prop alwaysAvailable: boolean = false;
+  @Prop armed: boolean = false;
+  @Prop busy: boolean = false;
+  onDeny: () => void = () => {};
+  onAlways: () => void = () => {};
+  onAllow: () => void = () => {};
+  private scroller: Scroller = new Scroller();
+  @State private headerHeight: number = 60;
+  @State private footerHeight: number = 44;
+  @State private evidenceHeight: number = 0;
+
+  private resetScroll(): void {
+    if (!this.hasEvidence()) return;
+    this.scroller.scrollTo({ xOffset: 0, yOffset: 0 });
+  }
+
+  private hasEvidence(): boolean {
+    return !!(this.code || this.source || this.reviewNotice || this.warning || this.error || this.longDescription());
+  }
+
+  // Keep verbose host explanations available in full without expanding the fixed header.
+  private longDescription(): boolean {
+    return this.description.length > 80 || this.description.includes('\n');
+  }
+
+  private bodyHeight(): number {
+    // 12vp padding on each side of the vertical axis and two 8vp gaps, plus the card border.
+    return Math.max(0, Math.min(this.evidenceHeight,
+      this.viewportHeight / 2 - this.headerHeight - this.footerHeight - 41));
+  }
+
+  build() {
+    Column({ space: 8 }) {
+      Column({ space: 3 }) {
+        Row({ space: 6 }) {
+          SymbolGlyph($r('sys.symbol.lock')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_secondary')])
+          Text($r('app.string.permission_card_title')).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
+          if (this.warning) {
+            Text($r('app.string.permission_card_risk')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.chat_status_accent'))
+          }
+        }
+        Text(this.description && !this.longDescription() ? this.description : $r('app.string.permission_card_review')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).copyOption(CopyOptions.LocalDevice)
+        Text(this.toolName).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .copyOption(CopyOptions.LocalDevice)
+      }.width('100%').alignItems(HorizontalAlign.Start)
+        .onAreaChange((_old: Area, area: Area) => { this.headerHeight = Math.ceil(Number(area.height)); })
+      if (this.hasEvidence()) {
+        Scroll(this.scroller) {
+          Column({ space: 4 }) {
+            if (this.error) {
+              Text(this.error).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.danger'))
+            }
+            if (this.warning) {
+              Text(this.warning).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.chat_status_accent'))
+            }
+            if (this.longDescription()) {
+              Text(this.description).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
+            }
+            if (this.source) {
+              Text(this.source).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).copyOption(CopyOptions.LocalDevice)
+            }
+            if (this.reviewNotice) {
+              Text(this.reviewNotice).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+            }
+            if (this.code) {
+              Text(this.code).fontFamily('monospace').fontSize(UI_FONT_CAPTION).lineHeight(uiLineHeight(18))
+                .fontColor($r('app.color.code_text')).copyOption(CopyOptions.LocalDevice)
+                .wordBreak(WordBreak.BREAK_WORD).width('100%')
+            }
+          }.width('100%').alignItems(HorizontalAlign.Start).padding(8)
+            .onAreaChange((_old: Area, area: Area) => { this.evidenceHeight = Math.ceil(Number(area.height)); })
+        }.width('100%').height(this.bodyHeight()).align(Alignment.TopStart).scrollBar(BarState.Auto)
+          .backgroundColor(this.paneSurface).borderRadius(UI_RADIUS_CONTROL).clip(true)
+      }
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End,
+        space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(4) } }) {
+        UiActionButton({ label: $r('app.string.permission_card_deny'), actionEnabled: !this.busy, onAction: this.onDeny })
+        if (this.alwaysAvailable) {
+          UiActionButton({ label: $r('app.string.permission_card_always'), actionEnabled: !this.busy, onAction: this.onAlways })
+        }
+        UiActionButton({ label: this.armed ? $r('app.string.permission_card_confirm') : $r('app.string.permission_card_once'), kind: UiActionKind.Primary,
+          actionEnabled: !this.busy, onAction: this.onAllow })
+      }.width('100%').onAreaChange((_old: Area, area: Area) => { this.footerHeight = Math.ceil(Number(area.height)); })
+    }.width('100%').alignItems(HorizontalAlign.Start).padding(12)
+      .backgroundColor($r('app.color.bg_card')).borderRadius(UI_RADIUS_CONTAINER)
+      .border({ width: 0.5, color: $r('app.color.border') })
+  }
+}

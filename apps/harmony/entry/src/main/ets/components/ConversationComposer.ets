@@ -1,7 +1,7 @@
 import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
 import { VoiceFeedbackPort, VoiceFeedbackTiming } from './VoiceFeedbackTiming';
-import { VoiceHoldTarget, VoiceTargetBounds, VoiceHoldFeedback } from './VoiceHoldFeedback';
+import { VoiceHoldTarget, VoiceTargetBounds, VoiceHoldFeedback, voiceHoldRowLeft } from './VoiceHoldFeedback';
 import { VoicePhase } from '../core/voice/VoiceContract';
 import { VoiceHoldRow, VoiceRecordingPill } from './VoiceRecordingPill';
 import { builtinEngineMark } from './BuiltinEngineMark';
@@ -23,6 +23,7 @@ import {
   UI_CLICK_EFFECT,
   UI_CURVE_MOVE,
   UI_MOTION_FAST,
+  UI_SPACE_PAGE,
   UI_RADIUS_CONTROL,
   UI_RADIUS_PILL,
   uiFontSize,
@@ -32,6 +33,8 @@ import {
 
 /** Keep input chrome and its replacement panel on the same corner radius. */
 const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in TaskListPage.
+const COMPOSER_HORIZONTAL_PADDING = 12;
+const VOICE_HOLD_INSET = UI_SPACE_PAGE - COMPOSER_HORIZONTAL_PADDING;
 const COMPOSER_SURFACE_RADIUS = COMPOSER_COLLAPSED_HEIGHT / 2;
 
 /** 待发送图片（上传状态机：uploading → ready / failed）。 */
@@ -430,6 +433,9 @@ export struct ConversationComposer {
   private readonly voiceHoldFeedback: VoiceHoldFeedback = new VoiceHoldFeedback();
   @State private voiceReduceMotion: boolean = false;
   private voicePointerId: number = -1;
+  @State private voiceAnchorWindowX: number = 0;
+  @State private voiceContentWindowX: number = 0;
+  @State private voiceContentWidth: number = 0;
   private voiceDownAt: number = 0;
   private voiceDownX: number = 0;
   private voiceDownY: number = 0;
@@ -541,7 +547,10 @@ export struct ConversationComposer {
       this.voiceDownX = point.displayX;
       this.voiceDownY = point.displayY;
       if (this.voicePointerStartedRun) {
-        if (!this.expanded()) this.beginVoiceHoldFeedback();
+        if (!this.expanded()) {
+          this.voiceAnchorWindowX = point.windowX;
+          this.beginVoiceHoldFeedback();
+        }
         this.onVoiceStart();
       }
     } else if (event.type === TouchType.Move || event.type === TouchType.Up) {
@@ -587,6 +596,7 @@ export struct ConversationComposer {
     if (event.type === TouchType.Down && event.changedTouches.length > 0) {
       if (this.voicePointerActive) return;
       this.voicePointerId = event.changedTouches[0].id;
+      this.voiceAnchorWindowX = event.changedTouches[0].windowX;
       this.collapsedReleased = 0;
       this.voiceDownAt = Date.now();
     } else if (this.collapsedHeld) {
@@ -819,10 +829,17 @@ export struct ConversationComposer {
       }
       Column() {
         if (this.showVoiceHold()) {
-          VoiceHoldRow({ elapsedMs: this.voiceElapsedMs, level: this.voiceLevel, target: this.voiceHoldTarget,
-            reduceMotion: this.voiceReduceMotion,
-            onCancelBounds: (bounds: VoiceTargetBounds): void => { this.voiceHoldFeedback.cancelBounds = bounds; },
-            onSendBounds: (bounds: VoiceTargetBounds): void => { this.voiceHoldFeedback.sendBounds = bounds; } })
+          Row() {
+            VoiceHoldRow({ elapsedMs: this.voiceElapsedMs, level: this.voiceLevel, target: this.voiceHoldTarget,
+              reduceMotion: this.voiceReduceMotion,
+              onCancelBounds: (bounds: VoiceTargetBounds): void => { this.voiceHoldFeedback.cancelBounds = bounds; },
+              onSendBounds: (bounds: VoiceTargetBounds): void => { this.voiceHoldFeedback.sendBounds = bounds; } })
+          }
+          .width('100%')
+          .direction(Direction.Ltr)
+          .padding({ left: voiceHoldRowLeft(this.voiceAnchorWindowX, this.voiceContentWindowX, this.voiceContentWidth, VOICE_HOLD_INSET),
+            right: VOICE_HOLD_INSET })
+
         }
       Stack({ alignContent: Alignment.TopStart }) {
         Column({ space: this.expanded() ? 6 : 0 }) {
@@ -1015,6 +1032,10 @@ export struct ConversationComposer {
         }))
       }
       .width('100%')
+      .onAreaChange((_old: Area, area: Area): void => {
+        this.voiceContentWindowX = Number(area.globalPosition.x);
+        this.voiceContentWidth = Number(area.width);
+      })
       .clip(false)
     }
     .width('100%')
@@ -1028,8 +1049,8 @@ export struct ConversationComposer {
     .constraintSize({ maxWidth: this.maxContentWidth > 0 ? this.maxContentWidth : (this.floatingGlass ? 720 : 760) })
     .alignSelf(ItemAlign.Center)
     .padding({
-      left: 12,
-      right: 12,
+      left: COMPOSER_HORIZONTAL_PADDING,
+      right: COMPOSER_HORIZONTAL_PADDING,
       top: this.floatingGlass ? 0 : 4,
       bottom: this.floatingGlass ? this.floatingBottomInset : 2,
     })

@@ -541,6 +541,14 @@
     {"name": "generated_file_missing", "value": "檔案已移動或已從電腦刪除。"},
     {"name": "generated_file_failed", "value": "無法分享檔案，請檢查電腦連線後重試。"},
     {"name": "collapsed_voice_placeholder", "value": "長按語音輸入"},
-    {"name": "collapsed_voice_hint", "value": "點兩下輸入，長按語音輸入"}
+    {"name": "collapsed_voice_hint", "value": "點兩下輸入，長按語音輸入"},
+    {"name": "permission_card_title", "value": "權限請求"},
+    {"name": "permission_card_review", "value": "請確認是否允許本次工具呼叫。"},
+    {"name": "permission_card_risk", "value": "高風險"},
+    {"name": "permission_card_deny", "value": "拒絕"},
+    {"name": "permission_card_always", "value": "一律允許"},
+    {"name": "permission_card_once", "value": "允許一次"},
+    {"name": "permission_card_confirm", "value": "確認允許"},
+    {"name": "permission_card_armed", "value": "再次點選「確認允許」才會執行；若不確定，請選擇拒絕。"}
   ]
 }

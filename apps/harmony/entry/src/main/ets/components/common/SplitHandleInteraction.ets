@@ -16,29 +16,26 @@ export function splitHandleStep(widthVp: number, minVp: number, maxVp: number, a
   return Math.min(maxVp, Math.max(minVp, width + delta));
 }
 
-export function splitHandlePreviewProgress(overrunVp: number): number {
+export function splitHandleAtThreshold(overrunVp: number): boolean {
+  return Number.isFinite(overrunVp) && Math.abs(overrunVp) >= SPLIT_HANDLE_THRESHOLD_VP;
+}
+
+export function splitHandlePreviewProgress(overrunVp: number, reduced: boolean): number {
   if (!Number.isFinite(overrunVp)) return 0;
-  return Math.min(1, Math.max(0,
-    (Math.abs(overrunVp) - SPLIT_HANDLE_PREVIEW_VP) / (SPLIT_HANDLE_THRESHOLD_VP - SPLIT_HANDLE_PREVIEW_VP)));
+  if (reduced) return splitHandleAtThreshold(overrunVp) ? Math.sign(overrunVp) : 0;
+  const amount = (Math.abs(overrunVp) - SPLIT_HANDLE_PREVIEW_VP) / (SPLIT_HANDLE_THRESHOLD_VP - SPLIT_HANDLE_PREVIEW_VP);
+  return Math.sign(overrunVp) * Math.min(1, Math.max(0, amount));
 }
 
-export class SplitHandleShape {
-  bend: number = 0;
-  halfSpan: number = 30.5;
-  angle: number = 180;
-  length: number = 64;
-}
+const MAX_BULGE_VP = 20;
+export const SPLIT_HANDLE_CANVAS_HEIGHT = 80;
 
-export function splitHandleShape(progress: number): SplitHandleShape {
-  const shape = new SplitHandleShape();
-  const amount = Number.isFinite(progress) ? Math.min(1, Math.abs(progress)) : 0;
-  shape.angle = 180 - 85 * amount;
-  shape.length = 64 + 28 * amount;
-  const arm = (shape.length - 3) / 2;
-  const halfAngle = shape.angle * Math.PI / 360;
-  shape.halfSpan = arm * Math.sin(halfAngle);
-  shape.bend = amount === 0 ? 0 : Math.sign(progress) * arm * Math.cos(halfAngle);
-  return shape;
+/** SVG coordinates are pixels. The quadratic midpoint travels half the control point's offset. */
+export function splitHandlePath(progress: number, axisVp: number, pxPerVp: number): string {
+  const centerY = SPLIT_HANDLE_CANVAS_HEIGHT / 2;
+  const axis = axisVp * pxPerVp;
+  const control = (axisVp + 2 * MAX_BULGE_VP * progress) * pxPerVp;
+  return `M ${axis} ${(centerY - 32) * pxPerVp} Q ${control} ${centerY * pxPerVp} ${axis} ${(centerY + 32) * pxPerVp}`;
 }
 
 /** A 4vp re-arm band avoids repeated haptics from boundary jitter. */

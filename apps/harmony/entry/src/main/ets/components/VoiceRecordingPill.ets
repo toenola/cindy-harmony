@@ -1,5 +1,5 @@
 import { VoicePhase } from '../core/voice/VoiceContract';
-import { VoiceHoldTarget, VoiceTargetBounds, voiceTargetScale } from './VoiceHoldFeedback';
+import { VoiceHoldTarget, VoiceTargetBounds, VOICE_HOLD_MAX_WIDTH, voiceTargetScale } from './VoiceHoldFeedback';
 import { UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_RADIUS_PILL } from './UiKit';
 
 export function voiceRecordingClock(elapsedMs: number): string {
@@ -94,7 +94,7 @@ export struct VoiceHoldRow {
       VoiceHoldAction({ isSend: true, armed: this.target === 'send', reduceMotion: this.reduceMotion,
         onBounds: this.onSendBounds })
     }
-    .alignItems(VerticalAlign.Bottom).width('100%').constraintSize({ maxWidth: 292 })
+    .alignItems(VerticalAlign.Bottom).width('100%').constraintSize({ maxWidth: VOICE_HOLD_MAX_WIDTH })
     .padding({ bottom: 5 }).hitTestBehavior(HitTestMode.None)
   }
 }

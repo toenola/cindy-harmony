@@ -1,3 +1,4 @@
+import { recentTaskReadingPositions, TaskReadingPosition } from './TaskReadingPosition';
 import { CatalogDisplayLease, CatalogReadTime, CatalogRefreshGate, catalogAccessDenied } from '../core/tasks/CatalogDisplayLease';
 import { routedAcpEngine, routedAcpExecutionDevice } from '../core/model-routing/ModelRoutingCreation';
 import { statusBarForeground } from '../core/SystemBarAppearance';
@@ -15,6 +16,7 @@ import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory, repla
 import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { i18n } from '@kit.LocalizationKit';
 import { UI_FONT_CHAT_BODY, UI_CHAT_BODY_LINE_FP, UI_CHAT_BODY_LINE_HEIGHT, UI_CHAT_PARAGRAPH_GAP } from '../components/UiKit';
+import { PermissionRequestCard } from '../components/PermissionRequestCard';
 import { ComposerDockBackdrop } from '../components/ComposerDockBackdrop';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { ComposerAttachmentDraft } from '../core/attachments/ComposerAttachmentDraftStore';
@@ -699,6 +701,10 @@ interface TaskDisclosureChevronBinding {
   tint: Resource;
 }
 
+interface TaskPermissionBinding {
+  item: PendingInteraction;
+}
+
 interface TaskSecondaryButtonBinding {
   label: string;
   danger: boolean;
@@ -927,6 +933,9 @@ export struct TaskPageContent {
   private unsubs: Array<() => void> = [];
   private listScroller: Scroller = new Scroller();
   @State private composerDockHeight: number = 0;
+  private readingPosition: TaskReadingPosition = new TaskReadingPosition();
+  private restoreReadingPending: boolean = false;
+  private cachedReadingAnchor: string = '';
   private initialScrolled: boolean = false;
   /** 初始列表仍在布局/补齐历史时，禁止 onReachStart 抢走底部锚点。 */
   private initialScrollSettling: boolean = true;
@@ -1187,11 +1196,14 @@ export struct TaskPageContent {
     if (AppServices.instance.isSharedTaskPeer(this.deviceId)) AppServices.instance.sharedTasks?.setTaskVisible(this.paneActive);
     if (this.paneActive) {
       this.paneResumePending = this.initialLoadResolved;
+      this.restoreReadingPending = !!this.readingPosition.anchor;
+      this.initialScrolled = false;
       this.refreshNewSessionCreation();
       this.incomingHandoff = false; this.incomingImportBusy = false;
       if (!this.incomingDraftRestored) this.restoreComposerDraft(); else void this.consumeIncomingShare();
       return;
     }
+    this.saveReadingPosition();
     this.pageLifecycleGeneration += 1;
     this.itemsRefreshGeneration += 1;
     this.itemsRefreshScheduled = false;
@@ -1572,6 +1584,9 @@ export struct TaskPageContent {
     if (this.isEmbeddedDetailPane()) {
       this.residentCacheLease = AppServices.instance.messages.retainResidentSession(this.deviceId, this.sessionId);
     }
+    this.cachedReadingAnchor = '';
+    this.readingPosition = recentTaskReadingPositions.open(AppServices.instance.catalogOwnerScope, this.deviceId, this.sessionId);
+    this.restoreReadingPending = !!this.readingPosition.anchor;
     this.routeMessageClientId = initialTaskPaneMessage(
       this.isEmbeddedDetailPane(), this.paneMessageClientId, readStr(params, 'message'));
     this.subagentDetailKey = '';
@@ -1705,6 +1720,7 @@ export struct TaskPageContent {
   }
 
   aboutToDisappear(): void {
+    if (this.paneActive) this.saveReadingPosition();
     this.invalidatePageVoice();
     this.voiceBackgroundRelease?.();
     this.voiceBackgroundRelease = undefined;
@@ -1920,9 +1936,8 @@ export struct TaskPageContent {
       if (generation !== this.initialLoadGeneration || !this.paneActive) return;
       this.sessionOpenResolved = true;
       this.loadFailed = !loaded || AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
-      this.refreshItems();
       this.paneResumePending = false;
-      if (this.routeMessageClientId.length > 0) this.focusMessageTarget();
+      this.refreshItems();
     });
   }
 
@@ -1986,8 +2001,8 @@ export struct TaskPageContent {
         if (!this.loadFailed && this.paneActive && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
           AppServices.instance.teammateRoster.noteVisible(this.deviceId, this.sessionId);
         }
-        if (this.routeMessageClientId.length > 0) this.focusMessageTarget();
-        else this.scrollToBottomOnce();
+        this.positionOpeningMessages();
+        if (this.followingLatest && !this.routeMessageClientId) this.followLatestSoon();
       }
     });
   }
@@ -4703,16 +4718,28 @@ export struct TaskPageContent {
     this.reconcileSearchSelection();
     this.loadFailed = AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
     this.ensureImageUrls();
+    this.positionMessagesAfterRefresh(tailChanged);
+  }
+
+  private positionMessagesAfterRefresh(tailChanged: boolean): void {
     if (this.paneResumePending) {
       if (tailChanged) this.hasNewMessages = true;
       return;
     }
-    if (this.sessionOpenResolved && this.items.length > 0 && !this.initialScrolled) {
-      if (this.routeMessageClientId.length > 0) this.focusMessageTarget();
-      else this.scrollToBottomOnce();
+    if (this.sessionOpenResolved && this.cachedReadingAnchor) {
+      const anchor = this.cachedReadingAnchor;
+      this.cachedReadingAnchor = '';
+      if (!this.routeMessageClientId && this.renderItemIndexContainingAnchor(anchor) < 0) {
+        this.readingPosition.anchor = '';
+        this.initialScrolled = false;
+        this.historyReviewIntent = false;
+      }
+    }
+    if (this.items.length > 0 && (!this.initialScrolled || this.restoreReadingPending)) {
+      this.positionOpeningMessages();
       return;
     }
-    if (!tailChanged || this.loadingOlder || !this.sessionOpenResolved) return;
+    if (!tailChanged || this.loadingOlder || this.routeMessageClientId) return;
     if (this.followingLatest) {
       this.followLatestSoon();
     } else {
@@ -4824,6 +4851,7 @@ export struct TaskPageContent {
     if (index >= 0) {
       this.initialScrolled = true;
       this.initialScrollSettling = false;
+      this.cachedReadingAnchor = '';
       this.followingLatest = false;
       this.focusedMessageClientId = target;
       // 深链定位只在首次找目标期间屏蔽自动分页；定位成功后必须解除，
@@ -5594,6 +5622,9 @@ export struct TaskPageContent {
 
   private jumpToLatest(): void {
     if (!this.paneActive) return;
+    this.cachedReadingAnchor = '';
+    this.restoreReadingPending = false;
+    this.readingPosition.anchor = '';
     this.followingLatest = true;
     this.hasNewMessages = false;
     // “回到最新”结束历史浏览意图；这不是首屏补窗入口，避免短列表回到底部时
@@ -5746,6 +5777,70 @@ export struct TaskPageContent {
     return generationStatusLabel(this.generationStatusSnapshot());
   }
 
+  private nearReadingEnd(): boolean {
+    const tailIndex = this.bottomSentinelListIndex();
+    if (this.visibleEndIndex >= tailIndex) return true;
+    // A cached sentinel can be measured just outside the viewport. ArkUI returns an empty rect for unbuilt rows.
+    try {
+      const tail = this.listScroller.getItemRect(tailIndex);
+      return this.messageAreaHeight > 0 && tail.height > 0 && tail.y > 0 && tail.y + tail.height <= this.messageAreaHeight + 96;
+    } catch (_) { return false; }
+  }
+
+  private saveReadingPosition(): void {
+    if (!this.items.length || !this.initialScrolled || this.restoreReadingPending) return;
+    if (this.followingLatest || !this.historyReviewIntent || this.nearReadingEnd()) {
+      this.readingPosition.anchor = '';
+      return;
+    }
+    const index = firstVisibleMessageRenderIndex(this.hasOlderMessages, this.visibleStartIndex, this.items.length);
+    const anchor = this.renderAnchorKey(this.items[index], this.items);
+    if (!anchor) return;
+    this.readingPosition.anchor = anchor;
+    this.readingPosition.tail = this.renderTailToken(this.items);
+    try {
+      const y = this.listScroller.getItemRect(this.renderListIndex(index)).y;
+      this.readingPosition.offset = Number.isFinite(y) ? y : 0;
+    } catch (_) { this.readingPosition.offset = 0; }
+  }
+
+  private positionOpeningMessages(): void {
+    if (!residentPaneAllowsPositioning(this.paneActive, this.paneResumePending) || !this.items.length) return;
+    if (this.routeMessageClientId) {
+      this.restoreReadingPending = false;
+      this.focusMessageTarget();
+      return;
+    }
+    if (this.restoreReadingPending) {
+      const index = this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
+      if (index >= 0) {
+        this.restoreReadingPending = false;
+        this.initialScrolled = true;
+        this.initialScrollSettling = false;
+        this.followingLatest = false;
+        this.historyReviewIntent = true;
+        this.cachedReadingAnchor = this.sessionOpenResolved ? '' : this.readingPosition.anchor;
+        this.hasNewMessages = this.renderTailToken(this.items) !== this.readingPosition.tail;
+        const generation = this.initialScrollGeneration;
+        const gesture = this.followScrollGeneration;
+        const anchor = this.readingPosition.anchor;
+        const offset = this.readingPosition.offset;
+        setTimeout((): void => {
+          if (generation !== this.initialScrollGeneration || gesture !== this.followScrollGeneration || this.listTouchActive || this.followingLatest) return;
+          const target = this.renderItemIndexContainingAnchor(anchor);
+          if (target >= 0) this.listScroller.scrollToIndex(this.renderListIndex(target), false, ScrollAlign.START,
+            { extraOffset: LengthMetrics.vp(-offset) });
+        }, 0);
+        return;
+      }
+      if (this.sessionOpenResolved) {
+        this.readingPosition.anchor = '';
+        this.restoreReadingPending = false;
+      }
+    }
+    this.scrollToBottomOnce();
+  }
+
   /** 进入会话/重试后定位到最新消息；等待列表完成布局，并阻止首屏翻页抢占锚点。 */
   private scrollToBottomOnce(): void {
     if (!residentPaneAllowsPositioning(this.paneActive, this.paneResumePending)) return;
@@ -5758,25 +5853,8 @@ export struct TaskPageContent {
     this.initialScrolled = true;
     this.followingLatest = true;
     this.hasNewMessages = false;
-    const generation = this.initialScrollGeneration;
-    const scroll = (): void => {
-      if (generation !== this.initialScrollGeneration || !this.followingLatest
-        || this.loadingOlder || this.items.length === 0) return;
-      // 滚到消息后的固定 sentinel，而不是可能仍在变高的流式消息节点；尾部状态卡
-      // 与排队气泡也由该索引统一纳入真实列表末端。
-      this.listScroller.scrollToIndex(this.bottomSentinelListIndex(), false, ScrollAlign.END);
-    };
-    setTimeout(scroll, 120);
-    setTimeout(scroll, 450);
-    setTimeout(scroll, 900);
-    setTimeout(() => {
-      if (generation === this.initialScrollGeneration) {
-        this.initialScrollSettling = false;
-        // 对齐 iOS：若首屏短到仍处于近顶区，最多自动补三页；较长首屏在
-        // 落底后不 nearStart，不会产生额外请求。
-        this.attemptAutoLoadEarlier();
-      }
-    }, 1050);
+    this.initialScrollSettling = true;
+    this.followLatestSoon();
   }
 
   /** 短首屏没有可用滚动索引时，对齐 Mobile：用户手指下滑才请求更早历史。 */
@@ -5800,6 +5878,7 @@ export struct TaskPageContent {
       // 手指向下超过 8vp 代表明确回看历史。长列表立即解除贴底，后续流式
       // content change 不再把用户拽回末尾；短列表不解除，避免 bounce 误判。
       if (deltaY > 8) {
+        this.cachedReadingAnchor = '';
         const beginsHistoryGesture = !this.listTouchPulledDown;
         this.listTouchPulledDown = true;
         // 空页、重复页或网络失败会保留同一首项去重；新的明确下拉手势
@@ -5810,7 +5889,10 @@ export struct TaskPageContent {
         if (!this.historyReviewIntent) {
           this.historyReviewIntent = true;
         }
-        if (this.visibleStartIndex > 0) {
+        if (this.visibleStartIndex > 0 || this.visibleEndIndex < this.bottomSentinelListIndex()) {
+          this.restoreReadingPending = false;
+          this.initialScrolled = true;
+          this.initialScrollSettling = false;
           this.followingLatest = false;
         }
         this.attemptAutoLoadEarlier();
@@ -7008,6 +7090,9 @@ export struct TaskPageContent {
           if (this.activeInteractionIndex() >= 0
             && this.pendingInteractions[this.activeInteractionIndex()].kind === 'ask_user_question') {
             this.askUserCard(this.pendingInteractions[this.activeInteractionIndex()])
+          } else if (this.activeInteractionIndex() >= 0
+            && this.pendingInteractions[this.activeInteractionIndex()].kind === 'permission') {
+            this.permissionCard({ item: this.pendingInteractions[this.activeInteractionIndex()] })
           } else {
             Scroll() {
               if (this.activeInteractionIndex() >= 0) {
@@ -7022,6 +7107,8 @@ export struct TaskPageContent {
         .constraintSize({ maxWidth: CHAT_STREAM_MAX_WIDTH })
         .alignSelf(ItemAlign.Center)
         .padding({ left: 16, right: 16, top: 4, bottom: 4 })
+        .backgroundColor(this.pendingInteractions[this.activeInteractionIndex()]?.kind === 'permission'
+          ? this.paneSurface : Color.Transparent)
       }
 
       if (this.error.length > 0) {
@@ -8831,7 +8918,8 @@ export struct TaskPageContent {
         .justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Center)
       } else {
-        List({ scroller: this.listScroller }) {
+        List({ scroller: this.listScroller, initialIndex: this.routeMessageClientId || this.restoreReadingPending
+          ? 0 : this.bottomSentinelListIndex() }) {
           if (this.hasOlderMessages) {
             ListItem() {
               Row({ space: 6 }) {
@@ -8928,11 +9016,17 @@ export struct TaskPageContent {
           if (!this.paneActive) return;
           this.visibleStartIndex = start;
           this.visibleEndIndex = end;
+          if (this.initialScrollSettling && this.initialScrolled && this.followingLatest && !this.listTouchActive &&
+            !this.routeMessageClientId && !this.restoreReadingPending && end < this.bottomSentinelListIndex()) this.followLatestSoon();
+          if (this.initialScrolled && this.followingLatest && end >= this.bottomSentinelListIndex()) this.initialScrollSettling = false;
           if (this.listTouchPushedUp && end >= this.bottomSentinelListIndex()) {
             this.followingLatest = true;
             this.hasNewMessages = false;
           }
           this.attemptAutoLoadEarlier();
+        })
+        .onScrollStop((): void => {
+          if (this.paneActive && !this.paneResumePending) this.saveReadingPosition();
         })
         .onDidScroll((_scrollOffset: number, _scrollState: ScrollState) => {
           if (!this.paneActive) return;
@@ -11302,11 +11396,7 @@ export struct TaskPageContent {
   /** 交互卡分派（按 kind）。 */
   @Builder
   pendingInteractionCard(item: PendingInteraction) {
-    if (item.kind === 'permission') {
-      this.permissionCard(item)
-    } else if (item.kind === 'ask_user_question') {
-      this.askUserCard(item)
-    } else if (item.kind === 'plan_review') {
+    if (item.kind === 'plan_review') {
       this.planReviewCard(item)
     } else if (item.kind === 'issue_confirm') {
       if (this.issueCanConfirm(item)) {
@@ -11614,93 +11704,20 @@ export struct TaskPageContent {
       .onClick(() => this.submitAskQuestion(item))
   }
 
-  /** Permission 卡：允许一次 / 始终允许 / 拒绝。 */
   @Builder
-  permissionCard(item: PendingInteraction) {
-    Column({ space: 10 }) {
-      this.interactionCardHeader($r('sys.symbol.lock'), '权限请求')
-      if (permissionSourceDescription(item.raw).length > 0) {
-        Text(permissionSourceDescription(item.raw))
-          .fontSize(uiFontSize(12))
-          .lineHeight(uiLineHeight(17))
-          .fontColor($r('app.color.text_secondary'))
-          .copyOption(CopyOptions.LocalDevice)
-          .width('100%')
-      }
-      if (permissionDescription(item.raw).length > 0) {
-        Text(permissionDescription(item.raw))
-          .fontSize(uiFontSize(12))
-          .fontColor($r('app.color.text_secondary'))
-          .copyOption(CopyOptions.LocalDevice)
-          .width('100%')
-      }
-      if (this.permissionAutoReviewNoticeText(item).length > 0) {
-        Text(this.permissionAutoReviewNoticeText(item))
-          .fontSize(uiFontSize(12))
-          .lineHeight(uiLineHeight(17))
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-      }
-      Text(this.permissionIsArmed(item) ? '确认高风险操作' : this.permissionToolName(item))
-        .fontSize(uiFontSize(14))
-        .fontColor($r('app.color.text_primary'))
-        .width('100%')
-      if (this.permissionInputSummary(item).length > 0) {
-        Text(this.permissionInputSummary(item))
-          .fontSize(uiFontSize(12))
-          .lineHeight(uiLineHeight(17))
-          .fontColor($r('app.color.text_secondary'))
-          .maxLines(12)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .copyOption(CopyOptions.LocalDevice)
-          .width('100%')
-      }
-      if (this.permissionRiskText(item).length > 0) {
-        Text(this.permissionIsArmed(item)
-          ? '再次点击“确认允许”才会执行；不确定时请选择拒绝。'
-          : this.permissionRiskText(item))
-          .fontSize(uiFontSize(12))
-          .lineHeight(uiLineHeight(17))
-          .fontColor($r('app.color.chat_status_accent'))
-          .width('100%')
-      }
-      Row({ space: 8 }) {
-        this.interactionSecondaryButton({
-          label: '拒绝',
-          danger: true,
-          action: () => this.handlePermissionDecision(item, 'deny'),
-          enabled: !this.interactionBusy(item),
-          askFooter: false,
-        })
-        Row().layoutWeight(1)
-        this.interactionPrimaryButton({
-          label: this.permissionIsArmed(item) ? '确认允许' : '允许一次',
-          action: () => this.handlePermissionDecision(item, 'allow-once'),
-          enabled: !this.interactionBusy(item),
-        })
-        if (this.permissionCanAlwaysAllow(item)) {
-          this.interactionPrimaryButton({
-            label: '始终允许',
-            action: () => this.handlePermissionDecision(item, 'always-allow'),
-            enabled: !this.interactionBusy(item),
-          })
-        }
-      }
-      .width('100%')
-      if (this.interactionResolveError(item).length > 0) {
-        Text(this.interactionResolveError(item))
-          .fontSize(uiFontSize(12))
-          .fontColor($r('app.color.danger'))
-          .width('100%')
-      }
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .padding(14)
-    .backgroundColor($r('app.color.bg_card'))
-    .border({ width: 1, color: $r('app.color.border') })
-    .borderRadius(UI_RADIUS_CONTAINER)
-    .transition(uiOverlayTransition())
+  permissionCard($$: TaskPermissionBinding) {
+    PermissionRequestCard({
+      requestId: $$.item.requestId, viewportHeight: this.interactionViewportHeight, paneSurface: this.paneSurface,
+      toolName: this.permissionToolName($$.item), description: permissionDescription($$.item.raw),
+      source: permissionSourceDescription($$.item.raw), reviewNotice: this.permissionAutoReviewNoticeText($$.item),
+      code: this.permissionInputSummary($$.item), warning: this.permissionIsArmed($$.item)
+        ? this.v12String('permission_card_armed') : this.permissionRiskText($$.item),
+      error: this.interactionResolveError($$.item), busy: this.interactionBusy($$.item), armed: this.permissionIsArmed($$.item),
+      alwaysAvailable: this.permissionCanAlwaysAllow($$.item),
+      onDeny: () => this.handlePermissionDecision($$.item, 'deny'),
+      onAlways: () => this.handlePermissionDecision($$.item, 'always-allow'),
+      onAllow: () => this.handlePermissionDecision($$.item, 'allow-once'),
+    })
   }
 
   /** Ask User 卡：问题 + 选项（单选/多选）+ 自定义输入 + 提交。 */
@@ -15642,13 +15659,12 @@ export struct TaskPageContent {
   }
 
   private permissionInputSummary(item: PendingInteraction): string {
-    const input = this.requestObj(item, 'input');
-    if (Object.keys(input).length === 0) {
-      return '';
-    }
-    const command = typeof input['command'] === 'string' ? input['command'] as string : '';
-    if (command.length > 0) return command.slice(0, 12000);
-    return JSON.stringify(input).slice(0, 12000);
+    const input = item.raw['input'];
+    if (input === undefined || input === null) return '';
+    if (typeof input === 'string') return input;
+    const fields = this.requestObj(item, 'input');
+    if (typeof fields['command'] === 'string' && Object.keys(fields).length === 1) return fields['command'] as string;
+    return JSON.stringify(input, null, 2);
   }
 
   private permissionCanAlwaysAllow(item: PendingInteraction): boolean {

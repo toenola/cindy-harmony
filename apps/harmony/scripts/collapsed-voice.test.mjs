@@ -37,7 +37,7 @@ function setup(available = true) {
   function mic(type) {
     composer.handleVoicePointer({type, changedTouches: [{id: 0, displayX: 0, displayY: 100}]})
   }
-  touch(TouchType.Down)
+  touch(TouchType.Down, 115)
   return {composer, events, touch, mic}
 }
 
@@ -65,6 +65,7 @@ for (const [label, x, y, result] of [['between', 100, 0, 'stop'], ['left', 11, 2
     touch(TouchType.Down, 201, 25, 1)
     touch(TouchType.Up, 201, 25, 1)
     touch(TouchType.Move, 100, 25)
+    assert.equal(composer.voiceAnchorWindowX, 115)
     touch(TouchType.Up, x, y)
     touch(TouchType.Up, x, y)
     composer.activateCollapsedInput()

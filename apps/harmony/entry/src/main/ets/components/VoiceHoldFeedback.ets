@@ -7,6 +7,16 @@ export interface VoiceTargetBounds {
   height: number;
 }
 
+export const VOICE_HOLD_MAX_WIDTH = 292;
+
+/** All values are vp. Return the left edge within the composer's padded content. */
+export function voiceHoldRowLeft(windowX: number, contentWindowX: number, contentWidth: number, inset: number): number {
+  const available = Math.max(0, contentWidth - 2 * inset);
+  const rowWidth = Math.min(VOICE_HOLD_MAX_WIDTH, available);
+  const desired = windowX - contentWindowX - rowWidth / 2;
+  return Math.max(inset, Math.min(desired, inset + available - rowWidth));
+}
+
 function contains(bounds: VoiceTargetBounds | undefined, x: number, y: number, active: boolean): boolean {
   if (!bounds || bounds.width <= 0 || bounds.height <= 0) return false;
   const padding = active ? 16 : 10;

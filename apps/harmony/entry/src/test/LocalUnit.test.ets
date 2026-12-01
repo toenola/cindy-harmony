@@ -1,4 +1,4 @@
-import { SplitHandleHapticGate, splitHandlePreviewProgress, splitHandleShape, splitHandleStep } from '../main/ets/components/common/SplitHandleInteraction';
+import { SplitHandleHapticGate, splitHandleAtThreshold, splitHandlePath, splitHandlePreviewProgress, splitHandleStep } from '../main/ets/components/common/SplitHandleInteraction';
 import { describe, it, expect } from '@ohos/hypium';
 import { parseOrcaWorkers } from '../main/ets/core/tasks/OrcaCollaboration';
 import { mergeTeammateDisplay, TeammateDisplaySnapshot } from '../main/ets/core/tasks/TeammateDisplayCache';
@@ -5203,25 +5203,38 @@ export default function localUnitTest() {
       expect(splitHandleStep(330, 420, 300, 'widen')).assertEqual(330);
     });
 
-    // Unit, splitter affordance. Legacy drag math does not exercise the visual preview curve.
-    // At the first and last thresholds the handle must be straight and fully bent respectively.
-    it('only bends the handle between its preview and full-overrun thresholds', 0, () => {
-      expect(splitHandlePreviewProgress(16)).assertEqual(0);
-      expect(splitHandlePreviewProgress(-30)).assertEqual(0.5);
-      expect(splitHandlePreviewProgress(44)).assertEqual(1);
-      expect(splitHandlePreviewProgress(Number.NaN)).assertEqual(0);
+    // Unit: the old arrow tests allowed both endpoints to drift on a half drag.
+    // Sample the actual Path at 2px/vp to cover anchoring, direction and display density.
+    it('pins both endpoints and bows into the dragged pane', 0, () => {
+      const overruns: number[] = [-60, -44, -30, 0, 16, 23, 30, 44, 60];
+      const midpointOffsets: number[] = [-20, -20, -10, 0, 0, 5, 10, 20, 20];
+      overruns.forEach((overrun: number, index: number): void => {
+        const progress = splitHandlePreviewProgress(overrun, false);
+        const path = splitHandlePath(progress, 22, 2).split(' ');
+        expect(path[0]).assertEqual('M');
+        expect(path[3]).assertEqual('Q');
+        expect(Number(path[1])).assertEqual(44);
+        expect(Number(path[6])).assertEqual(44);
+        expect(Number(path[2])).assertEqual(16);
+        expect(Number(path[5])).assertEqual(80);
+        expect(Number(path[7])).assertEqual(144);
+        expect((Number(path[4]) - 44) / 4).assertEqual(midpointOffsets[index]);
+      });
     });
 
-    // Unit: production path geometry and the minimum jitter sequence 43→44→43→44.
-    it('morphs_the_preview_and_only_rearms_haptics_after_retreat', 0, () => {
-      expect(splitHandleShape(0).angle).assertEqual(180);
-      expect(splitHandleShape(0).length).assertEqual(64);
-      expect(splitHandleShape(0.5).angle).assertEqual(137.5);
-      expect(splitHandleShape(0.5).length).assertEqual(78);
-      expect(splitHandleShape(-0.5).bend).assertEqual(-splitHandleShape(0.5).bend);
-      expect(splitHandleShape(0.5).bend > 0).assertTrue();
-      expect(splitHandleShape(1).angle).assertEqual(95);
-      expect(splitHandleShape(1).length).assertEqual(92);
+    // Unit: on reduced motion the first threshold frame changes both the color and the shape.
+    it('snaps the reduced-motion arc and accent at the same threshold', 0, () => {
+      for (const sign of [-1, 1]) {
+        expect(splitHandlePreviewProgress(sign * 43, true)).assertEqual(0);
+        expect(splitHandleAtThreshold(sign * 43)).assertFalse();
+        expect(splitHandlePreviewProgress(sign * 44, true)).assertEqual(sign);
+        expect(splitHandleAtThreshold(sign * 44)).assertTrue();
+      }
+      expect(splitHandlePreviewProgress(Number.NaN, false)).assertEqual(0);
+    });
+
+    // Unit: the minimum jitter sequence 43→44→43→44 must produce a single vibration.
+    it('only rearms split handle haptics after retreat', 0, () => {
       const gate = new SplitHandleHapticGate();
       expect(gate.update(43)).assertFalse();
       expect(gate.update(44)).assertTrue();

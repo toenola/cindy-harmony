@@ -3,25 +3,17 @@ import { accessibility } from '@kit.AccessibilityKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { KeyCode } from '@kit.InputKit';
 import { UI_TOUCH_TARGET_MIN } from '../UiKit';
-import { SplitHandleHapticGate, SplitHandleStep, SPLIT_HANDLE_THRESHOLD_VP, splitHandlePreviewProgress, splitHandleShape, splitHandleStep } from './SplitHandleInteraction';
+import {
+  SplitHandleHapticGate, SplitHandleStep, SPLIT_HANDLE_CANVAS_HEIGHT, splitHandleAtThreshold,
+  splitHandlePath, splitHandlePreviewProgress, splitHandleStep,
+} from './SplitHandleInteraction';
 
 export const SPLIT_HANDLE_HIT_WIDTH = 24;
-const RETURN_CURVE = curves.springMotion(0.26, 0.72);
+// Critical damping keeps the returning arc on the same side of the divider.
+const RETURN_CURVE = curves.springMotion(0.26, 1);
 
-// Polyline coordinates use vp, including on high-density foldable displays.
-const HANDLE_CANVAS_HEIGHT = 80;
-
-@AnimatableExtend(Polyline) function splitMorph(progress: number) {
-  .points(splitPoints(progress))
-}
-
-function splitPoints(progress: number): number[][] {
-  const shape = splitHandleShape(progress);
-  const centerX = UI_TOUCH_TARGET_MIN / 2;
-  const centerY = HANDLE_CANVAS_HEIGHT / 2;
-  const endX = centerX - shape.bend / 2;
-  return [[endX, centerY - shape.halfSpan], [centerX + shape.bend / 2, centerY],
-    [endX, centerY + shape.halfSpan]];
+@AnimatableExtend(Path) function splitMorph(progress: number) {
+  .commands(splitHandlePath(progress, UI_TOUCH_TARGET_MIN / 2, vp2px(1)))
 }
 
 /** Decorative only. The parent owns the fixed drag target and commits actions on release. */
@@ -35,8 +27,7 @@ export struct SplitHandle {
   private onOverrunChanged(): void {
     let reduced = false;
     try { reduced = accessibility.isAnimationReduceEnabledSync(); } catch (_) {}
-    const next = reduced ? (Math.abs(this.overrun) >= SPLIT_HANDLE_THRESHOLD_VP ? Math.sign(this.overrun) : 0)
-      : Math.sign(this.overrun) * splitHandlePreviewProgress(this.overrun);
+    const next = splitHandlePreviewProgress(this.overrun, reduced);
     if (this.gate.update(this.overrun)) {
       const effect = vibrator.HapticFeedback.EFFECT_SOFT;
       try {
@@ -47,7 +38,7 @@ export struct SplitHandle {
         }
       } catch (_) {}
     }
-    if (!reduced && this.overrun === 0) {
+    if (this.overrun === 0) {
       this.getUIContext().animateTo({ curve: RETURN_CURVE }, (): void => { this.visualProgress = 0; });
     } else {
       this.visualProgress = next;
@@ -55,13 +46,12 @@ export struct SplitHandle {
   }
 
   build() {
-    Polyline()
-      .width(UI_TOUCH_TARGET_MIN).height(HANDLE_CANVAS_HEIGHT)
+    Path()
+      .width(UI_TOUCH_TARGET_MIN).height(SPLIT_HANDLE_CANVAS_HEIGHT)
       .fill(Color.Transparent)
-      .stroke(Math.abs(this.overrun) >= SPLIT_HANDLE_THRESHOLD_VP ? $r('app.color.accent')
+      .stroke(splitHandleAtThreshold(this.overrun) ? $r('app.color.accent')
         : this.slimIndicator ? $r('sys.color.icon_tertiary') : $r('app.color.text_tertiary'))
       .strokeWidth(3)
-      .strokeLineJoin(LineJoinStyle.Round)
       .strokeLineCap(LineCapStyle.Round)
       .splitMorph(this.visualProgress)
       .hitTestBehavior(HitTestMode.None)
@@ -128,7 +118,7 @@ export struct UiSplitHandle {
   build() {
     Stack() {
       SplitHandle({ overrun: this.overrun, slimIndicator: this.slimIndicator })
-        .position({ x: 0, y: (UI_TOUCH_TARGET_MIN - HANDLE_CANVAS_HEIGHT) / 2 })
+        .position({ x: 0, y: (UI_TOUCH_TARGET_MIN - SPLIT_HANDLE_CANVAS_HEIGHT) / 2 })
       Button()
         .type(ButtonType.Circle)
         .buttonStyle(ButtonStyleMode.TEXTUAL)

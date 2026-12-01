@@ -541,6 +541,14 @@
     {"name": "generated_file_missing", "value": "The file was moved or deleted on the computer."},
     {"name": "generated_file_failed", "value": "Could not share the file. Check the computer connection and try again."},
     {"name": "collapsed_voice_placeholder", "value": "Hold for voice input"},
-    {"name": "collapsed_voice_hint", "value": "Double-tap to type, or hold for voice input"}
+    {"name": "collapsed_voice_hint", "value": "Double-tap to type, or hold for voice input"},
+    {"name": "permission_card_title", "value": "Permission request"},
+    {"name": "permission_card_review", "value": "Review this tool call before allowing it."},
+    {"name": "permission_card_risk", "value": "High risk"},
+    {"name": "permission_card_deny", "value": "Deny"},
+    {"name": "permission_card_always", "value": "Always allow"},
+    {"name": "permission_card_once", "value": "Allow once"},
+    {"name": "permission_card_confirm", "value": "Confirm allow"},
+    {"name": "permission_card_armed", "value": "Select Confirm allow again to proceed. If unsure, select Deny."}
   ]
 }
