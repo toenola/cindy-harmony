@@ -25,17 +25,19 @@ export function splitHandlePreviewProgress(overrunVp: number): number {
 export class SplitHandleShape {
   bend: number = 0;
   halfSpan: number = 14.5;
-  stroke: number = 3;
+  angle: number = 180;
+  length: number = 32;
 }
 
 export function splitHandleShape(progress: number): SplitHandleShape {
   const shape = new SplitHandleShape();
-  const amount = Math.min(1, Math.abs(progress));
-  const morph = Math.max(0, (amount - 0.55) / 0.45);
-  const eased = morph * morph * (3 - 2 * morph);
-  shape.bend = 16 * Math.sign(progress) * amount * (1 - eased);
-  shape.halfSpan = Math.max(0.01, 14.5 * (1 - eased));
-  shape.stroke = 3 + 11 * eased;
+  const amount = Number.isFinite(progress) ? Math.min(1, Math.abs(progress)) : 0;
+  shape.angle = 180 - 85 * amount;
+  shape.length = 32 + 14 * amount;
+  const arm = (shape.length - 3) / 2;
+  const halfAngle = shape.angle * Math.PI / 360;
+  shape.halfSpan = arm * Math.sin(halfAngle);
+  shape.bend = amount === 0 ? 0 : Math.sign(progress) * arm * Math.cos(halfAngle);
   return shape;
 }
 

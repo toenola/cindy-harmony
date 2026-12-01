@@ -10,12 +10,11 @@ const RETURN_CURVE = curves.springMotion(0.26, 0.72);
 
 @AnimatableExtend(Path) function splitMorph(progress: number) {
   .commands(splitCommands(progress))
-  .strokeWidth(splitHandleShape(progress).stroke)
 }
 
 function splitCommands(progress: number): string {
   const shape = splitHandleShape(progress);
-  return `M 12 ${16 - shape.halfSpan} Q ${12 + shape.bend} 16 12 ${16 + shape.halfSpan}`;
+  return `M ${12 - shape.bend / 2} ${22 - shape.halfSpan} L ${12 + shape.bend / 2} 22 L ${12 - shape.bend / 2} ${22 + shape.halfSpan}`;
 }
 
 /** Decorative only. The parent owns the fixed drag target and commits actions on release. */
@@ -50,9 +49,12 @@ export struct SplitHandle {
 
   build() {
     Path()
-      .width(SPLIT_HANDLE_HIT_WIDTH).height(32)
+      .width(SPLIT_HANDLE_HIT_WIDTH).height(UI_TOUCH_TARGET_MIN)
       .fill(Color.Transparent)
-      .stroke(this.slimIndicator ? $r('sys.color.icon_tertiary') : $r('app.color.text_tertiary'))
+      .stroke(Math.abs(this.overrun) >= SPLIT_HANDLE_THRESHOLD_VP ? $r('app.color.accent')
+        : this.slimIndicator ? $r('sys.color.icon_tertiary') : $r('app.color.text_tertiary'))
+      .strokeWidth(3)
+      .strokeLineJoin(LineJoinStyle.Round)
       .strokeLineCap(LineCapStyle.Round)
       .splitMorph(this.visualProgress)
       .hitTestBehavior(HitTestMode.None)
