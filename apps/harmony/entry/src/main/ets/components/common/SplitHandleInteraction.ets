@@ -24,16 +24,16 @@ export function splitHandlePreviewProgress(overrunVp: number): number {
 
 export class SplitHandleShape {
   bend: number = 0;
-  halfSpan: number = 14.5;
+  halfSpan: number = 30.5;
   angle: number = 180;
-  length: number = 32;
+  length: number = 64;
 }
 
 export function splitHandleShape(progress: number): SplitHandleShape {
   const shape = new SplitHandleShape();
   const amount = Number.isFinite(progress) ? Math.min(1, Math.abs(progress)) : 0;
   shape.angle = 180 - 85 * amount;
-  shape.length = 32 + 14 * amount;
+  shape.length = 64 + 28 * amount;
   const arm = (shape.length - 3) / 2;
   const halfAngle = shape.angle * Math.PI / 360;
   shape.halfSpan = arm * Math.sin(halfAngle);

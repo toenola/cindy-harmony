@@ -5,6 +5,7 @@ const DOCK_FADE_HEIGHT = 10;
 /** One pane-wide masked backdrop beneath the measured editor only. */
 @Component
 export struct ComposerDockBackdrop {
+  @Prop paneSurface: Resource = $r('app.color.task_detail_surface');
   @Prop dockHeight: number = 0;
   @Prop keyboardInset: number = 0;
   @State private systemBottomInset: number = 0;
@@ -27,7 +28,7 @@ export struct ComposerDockBackdrop {
         .backdropBlur(16)
       Row()
         .width('100%').height('100%')
-        .backgroundColor($r('app.color.bg_page'))
+        .backgroundColor(this.paneSurface)
         .opacity(0.48)
       // Fade both the blurred image and the tint, not a tint above a hard blur edge.
       Row()

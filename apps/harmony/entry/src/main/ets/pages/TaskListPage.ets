@@ -2660,7 +2660,8 @@ struct TaskListPage {
     Stack({ alignContent: Alignment.TopStart }) {
       Column()
         .width('100%').height('100%')
-        .backgroundColor($r('app.color.bg_page'))
+        .backgroundColor(this.splitLayoutEnabled() || this.compactDetailOpen || this.newSessionDraftOpen
+          ? $r('app.color.task_detail_surface') : $r('app.color.bg_page'))
         .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT],
           [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
         .hitTestBehavior(HitTestMode.None)
@@ -3391,7 +3392,7 @@ struct TaskListPage {
     .width('100%')
     .height('100%')
     .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.bg_page'))
+    .backgroundColor($r('app.color.task_detail_surface'))
   }
 
   private narrowListChrome(): boolean {

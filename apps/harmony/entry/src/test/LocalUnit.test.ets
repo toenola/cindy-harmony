@@ -5215,13 +5215,13 @@ export default function localUnitTest() {
     // Unit: production path geometry and the minimum jitter sequence 43→44→43→44.
     it('morphs_the_preview_and_only_rearms_haptics_after_retreat', 0, () => {
       expect(splitHandleShape(0).angle).assertEqual(180);
-      expect(splitHandleShape(0).length).assertEqual(32);
+      expect(splitHandleShape(0).length).assertEqual(64);
       expect(splitHandleShape(0.5).angle).assertEqual(137.5);
-      expect(splitHandleShape(0.5).length).assertEqual(39);
+      expect(splitHandleShape(0.5).length).assertEqual(78);
       expect(splitHandleShape(-0.5).bend).assertEqual(-splitHandleShape(0.5).bend);
       expect(splitHandleShape(0.5).bend > 0).assertTrue();
       expect(splitHandleShape(1).angle).assertEqual(95);
-      expect(splitHandleShape(1).length).assertEqual(46);
+      expect(splitHandleShape(1).length).assertEqual(92);
       const gate = new SplitHandleHapticGate();
       expect(gate.update(43)).assertFalse();
       expect(gate.update(44)).assertTrue();

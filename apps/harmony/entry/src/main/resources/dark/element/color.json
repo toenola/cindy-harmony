@@ -25,6 +25,14 @@
       "value": "$ohos:color:background_primary"
     },
     {
+      "name": "task_detail_surface",
+      "value": "#101112"
+    },
+    {
+      "name": "task_worker_surface",
+      "value": "#1B1C1D"
+    },
+    {
       "name": "bg_card",
       "value": "$ohos:color:comp_background_primary"
     },

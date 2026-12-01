@@ -3249,7 +3249,7 @@ export struct NewSessionPageContent {
         .width('100%')
         .height('100%')
         .onAreaChange((_old: Area, next: Area) => { this.composerPickerViewport = Number(next.height); })
-        .backgroundColor($r('app.color.bg_page'))
+        .backgroundColor($r('app.color.task_detail_surface'))
       }
       .titleBar({
         enableComponentSafeArea: true,
@@ -3290,7 +3290,7 @@ export struct NewSessionPageContent {
       .accessibilityLevel(this.composerPickerOpen() ? 'no-hide-descendants' : 'auto')
       .width('100%')
       .height('100%')
-      .backgroundColor($r('app.color.bg_page'))
+      .backgroundColor($r('app.color.task_detail_surface'))
 
       // 与任务详情 Composer 共用同一交互：ready 图片点击后进入全屏预览。
       if (this.composerPickerOpen()) {
@@ -3349,7 +3349,7 @@ export struct NewSessionPageContent {
     .width('100%')
     .height('100%')
     .padding({ bottom: this.paneKeyboardInset })
-    .backgroundColor($r('app.color.bg_page'))
+    .backgroundColor($r('app.color.task_detail_surface'))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     .bindSheet($$this.contextSheetOpen, this.contextSheet(), {
       detents: this.contextSheetPage === 'model'

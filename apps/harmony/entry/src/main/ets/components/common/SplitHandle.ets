@@ -8,13 +8,20 @@ import { SplitHandleHapticGate, SplitHandleStep, SPLIT_HANDLE_THRESHOLD_VP, spli
 export const SPLIT_HANDLE_HIT_WIDTH = 24;
 const RETURN_CURVE = curves.springMotion(0.26, 0.72);
 
-@AnimatableExtend(Path) function splitMorph(progress: number) {
-  .commands(splitCommands(progress))
+// Polyline coordinates use vp, including on high-density foldable displays.
+const HANDLE_CANVAS_HEIGHT = 80;
+
+@AnimatableExtend(Polyline) function splitMorph(progress: number) {
+  .points(splitPoints(progress))
 }
 
-function splitCommands(progress: number): string {
+function splitPoints(progress: number): number[][] {
   const shape = splitHandleShape(progress);
-  return `M ${12 - shape.bend / 2} ${22 - shape.halfSpan} L ${12 + shape.bend / 2} 22 L ${12 - shape.bend / 2} ${22 + shape.halfSpan}`;
+  const centerX = UI_TOUCH_TARGET_MIN / 2;
+  const centerY = HANDLE_CANVAS_HEIGHT / 2;
+  const endX = centerX - shape.bend / 2;
+  return [[endX, centerY - shape.halfSpan], [centerX + shape.bend / 2, centerY],
+    [endX, centerY + shape.halfSpan]];
 }
 
 /** Decorative only. The parent owns the fixed drag target and commits actions on release. */
@@ -48,8 +55,8 @@ export struct SplitHandle {
   }
 
   build() {
-    Path()
-      .width(SPLIT_HANDLE_HIT_WIDTH).height(UI_TOUCH_TARGET_MIN)
+    Polyline()
+      .width(UI_TOUCH_TARGET_MIN).height(HANDLE_CANVAS_HEIGHT)
       .fill(Color.Transparent)
       .stroke(Math.abs(this.overrun) >= SPLIT_HANDLE_THRESHOLD_VP ? $r('app.color.accent')
         : this.slimIndicator ? $r('sys.color.icon_tertiary') : $r('app.color.text_tertiary'))
@@ -119,19 +126,23 @@ export struct UiSplitHandle {
   }
 
   build() {
-    Button() {
+    Stack() {
       SplitHandle({ overrun: this.overrun, slimIndicator: this.slimIndicator })
+        .position({ x: 0, y: (UI_TOUCH_TARGET_MIN - HANDLE_CANVAS_HEIGHT) / 2 })
+      Button()
+        .type(ButtonType.Circle)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .width(UI_TOUCH_TARGET_MIN)
+        .height(UI_TOUCH_TARGET_MIN)
+        .padding(0)
+        .focusable(true)
+        .accessibilityLevel('yes')
+        .accessibilityText(this.label)
+        .accessibilityCustomActions(this.splitAccessibilityActions())
+        .bindTips(this.label)
+        .onKeyEvent((event: KeyEvent): void => this.handleKey(event))
     }
-    .type(ButtonType.Circle)
-    .buttonStyle(ButtonStyleMode.TEXTUAL)
-    .width(UI_TOUCH_TARGET_MIN)
-    .height(UI_TOUCH_TARGET_MIN)
-    .padding(0)
-    .focusable(true)
-    .accessibilityLevel('yes')
-    .accessibilityText(this.label)
-    .accessibilityCustomActions(this.splitAccessibilityActions())
-    .bindTips(this.label)
-    .onKeyEvent((event: KeyEvent): void => this.handleKey(event))
+    .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
+    .clip(false)
   }
 }

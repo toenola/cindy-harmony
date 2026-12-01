@@ -731,6 +731,7 @@ export struct TaskPageContent {
   @Prop collabPanelOpen: boolean = false;
   @Prop collabRole: string = '';
   @Prop standaloneDetail: boolean = false;
+  @Prop paneSurface: Resource = $r('app.color.task_detail_surface');
   /**
    * 嵌在协同面板里的 Worker 会话：标题栏不再显示本会话的返回、标题、分支、文件夹和更多菜单，
    * 改为承载协同面板传入的标签栏（与 Desktop OrcaWorkerPanel 内嵌会话不带会话头一致），
@@ -7045,7 +7046,7 @@ export struct TaskPageContent {
           .border({ width: { top: 1 }, color: { top: $r('app.color.chat_header_divider') } })
       } else if (!pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) {
         Stack({ alignContent: Alignment.Bottom }) {
-          ComposerDockBackdrop({ dockHeight: this.composerDockHeight, keyboardInset: this.paneKeyboardInset })
+          ComposerDockBackdrop({ paneSurface: this.paneSurface, dockHeight: this.composerDockHeight, keyboardInset: this.paneKeyboardInset })
           Column() {
             if (this.paneActive && this.teammate === undefined) {
               TurnStatusBar({
@@ -7232,7 +7233,7 @@ export struct TaskPageContent {
               const height = Number(area.height);
               if (height > 0) this.interactionViewportHeight = height;
             })
-            .backgroundColor($r('app.color.bg_page'))
+            .backgroundColor(this.paneSurface)
           }
           .titleBar({
         enableComponentSafeArea: true,
@@ -7266,12 +7267,12 @@ export struct TaskPageContent {
           .bindToScrollable([this.listScroller])
           .width('100%')
           .height('100%')
-          .backgroundColor(this.isEmbedded() ? Color.Transparent : $r('app.color.bg_page'))
+          .backgroundColor(this.isEmbedded() ? Color.Transparent : this.paneSurface)
 
         }
         .width('100%')
         .height('100%')
-        .backgroundColor(this.isEmbedded() ? Color.Transparent : $r('app.color.bg_page'))
+        .backgroundColor(this.isEmbedded() ? Color.Transparent : this.paneSurface)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
         .bindSheet($$this.contextSheetOpen, this.contextSheet(), {
           detents: [SheetSize.MEDIUM, SheetSize.LARGE],
@@ -7284,7 +7285,7 @@ export struct TaskPageContent {
         })
     .width('100%')
     .height('100%')
-    .backgroundColor(this.isEmbedded() ? Color.Transparent : $r('app.color.bg_page'))
+    .backgroundColor(this.isEmbedded() ? Color.Transparent : this.paneSurface)
   }
 
   build() {
@@ -7849,7 +7850,7 @@ export struct TaskPageContent {
     .constraintSize({ maxWidth: 248 })
     .alignItems(HorizontalAlign.Start)
     .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-    .backgroundColor($r('app.color.bg_chip'))
+    .backgroundColor(this.paneSurface)
     .borderRadius(UI_RADIUS_CONTROL)
     // Match the horizontal inset ArkUI adds to the MenuItemGroup header.
     .margin({ top: $r('sys.float.menu_item_hor_interval') })
@@ -8336,7 +8337,7 @@ export struct TaskPageContent {
       if (this.collabEmbedded || this.collabPanelOpen) {
         Stack() {
           Row().width('100%').height('100%')
-            .backgroundColor($r('app.color.bg_page')).opacity(0.96)
+            .backgroundColor(this.paneSurface).opacity(0.96)
           Row().width('100%').height('100%')
             .linearGradient({
               direction: GradientDirection.Bottom,
@@ -8464,9 +8465,7 @@ export struct TaskPageContent {
       }
     }
     .width('100%')
-    .backgroundColor(this.isEmbedded()
-      ? $r('app.color.bg_page')
-      : $r('app.color.chat_header_surface'))
+    .backgroundColor(this.paneSurface)
     .border({ width: { bottom: 1 }, color: { bottom: $r('app.color.chat_header_divider') } })
     .transition(uiRevealTransition())
   }
@@ -16715,6 +16714,11 @@ export struct OrcaTaskDetail {
     return this.supportsSideBySide() && this.workerPaneOpen;
   }
 
+  private workerPaneSurface(): Resource {
+    return this.sideBySide() && !this.expanded()
+      ? $r('app.color.task_worker_surface') : $r('app.color.task_detail_surface');
+  }
+
   private workerVisible(): boolean {
     return this.role === 'lead' && this.workerPaneOpen;
   }
@@ -17176,6 +17180,7 @@ export struct OrcaTaskDetail {
               paneActive: this.paneActive && this.workerVisible(),
               standaloneDetail: !this.sideBySide(),
               collabEmbedded: true,
+              paneSurface: this.workerPaneSurface(),
               registerComposerBack: (handler): void => { this.workerComposerBack = handler; },
               registerSplitContent: (content: TaskPageContent | undefined): void => { this.workerContent = content; },
               paneMessageClientId: this.restoredPresentation?.workerId === worker.id
@@ -17198,7 +17203,7 @@ export struct OrcaTaskDetail {
         .height('100%')
         .clip(false)
         .visibility(this.workerVisible() ? Visibility.Visible : Visibility.None)
-        .backgroundColor($r('app.color.bg_page'))
+        .backgroundColor(this.workerPaneSurface())
       }
     }
     .width('100%')
