@@ -5,11 +5,20 @@ import { VoiceRefineRequest, VOICE_CN_URL } from '../main/ets/core/voice/VoiceCo
 import { HarmonyVoiceRefiner, VoiceRefineBudget, VoiceRefineTransport, voicePromptContext, voiceAliasMatches } from '../main/ets/core/voice/VoiceRefinement';
 import { VoiceLearningInsertion, voiceLearningEvidence } from '../main/ets/core/voice/VoiceDictionaryLearning';
 
+interface VoiceTestMessage { content: string }
+interface VoiceTestBody { messages: VoiceTestMessage[] }
+interface VoiceTestInput { promptVersion: string }
+interface VoiceTestEnvelope { schemaName: string; input: VoiceTestInput }
+
 class RejectedRefinement implements VoiceRefineTransport {
   count: number = 0;
+  bodies: string[] = [];
+  private status: number;
+  constructor(status: number = 429) { this.status = status; }
   async post(_url: string, _token: string, _body: string, _timeout: number): Promise<HttpResponseData> {
     this.count++;
-    return { statusCode: 429, body: '' };
+    this.bodies.push(_body);
+    return { statusCode: this.status, body: '' };
   }
 }
 
@@ -40,6 +49,31 @@ export default function voiceRefinementTests(): void {
       expect(result.refined).assertFalse();
       expect(result.fallback).assertTrue();
       expect(transport.count).assertEqual(1);
+    });
+    it('keeps raw ASR when the service rejects the warmup and refinement envelope', 0, async (): Promise<void> => {
+      for (const status of [400, 403]) {
+        const transport = new RejectedRefinement(status);
+        const refiner = new HarmonyVoiceRefiner(transport);
+        const input: VoiceRefineRequest = {
+          runId: 1, sessionId: 'fixture', baseUrl: VOICE_CN_URL, language: 'zh-CN', transcript: '原文',
+          requestLimit: 2, context: { dictionary: [], history: [], beforeCursor: '', afterCursor: '' },
+          accessToken: async (_refresh: boolean): Promise<string> => 'fixture', isCurrent: (): boolean => true
+        };
+        await refiner.warmup(input);
+        const result = await refiner.refineResult(input);
+        expect(result.text).assertEqual(input.transcript);
+        expect(result.refined).assertFalse();
+        expect(result.fallback).assertTrue();
+        expect(transport.count).assertEqual(2);
+        for (const body of transport.bodies) {
+          const parsed = JSON.parse(body) as VoiceTestBody;
+          const system = parsed.messages[0].content;
+          expect(system).assertEqual(system.trim());
+          const envelope = JSON.parse(parsed.messages[1].content) as VoiceTestEnvelope;
+          expect(envelope.schemaName).assertEqual('dictation_refinement');
+          expect(envelope.input.promptVersion).assertEqual('dictation-refinement.zh.v20');
+        }
+      }
     });
     // Unit: cached host context uses bullet order and preserves cursor-adjacent whitespace.
     it('formats dictionary and deduplicated old-to-new history', 0, (): void => {
