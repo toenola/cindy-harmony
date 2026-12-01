@@ -58,6 +58,7 @@
     {"name": "voice_ui_preparing", "value": "正在准备"},
     {"name": "voice_ui_transcribing", "value": "正在转写"},
     {"name": "voice_ui_refining", "value": "正在润色"},
+    {"name": "voice_ui_hold_hint", "value": "松手结束 · 上滑取消"},
     {"name": "voice_ui_release_cancel", "value": "松手取消"},
     {"name": "voice_ui_gesture_hint", "value": "点按开始或结束，也可按住说话、上滑取消。"},
     {"name": "voice_ui_permission_help", "value": "麦克风权限未开启。请在系统设置中允许 Cindy 使用麦克风。"},

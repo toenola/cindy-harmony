@@ -58,6 +58,7 @@
     {"name": "voice_ui_preparing", "value": "正在準備"},
     {"name": "voice_ui_transcribing", "value": "正在轉寫"},
     {"name": "voice_ui_refining", "value": "正在潤飾"},
+    {"name": "voice_ui_hold_hint", "value": "放開結束 · 上滑取消"},
     {"name": "voice_ui_release_cancel", "value": "放開取消"},
     {"name": "voice_ui_gesture_hint", "value": "點按開始或結束，也可按住說話、上滑取消。"},
     {"name": "voice_ui_permission_help", "value": "麥克風權限未開啟。請在系統設定中允許 Cindy 使用麥克風。"},

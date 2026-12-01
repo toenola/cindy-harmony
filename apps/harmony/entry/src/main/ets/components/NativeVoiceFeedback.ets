@@ -19,8 +19,15 @@ export class NativeVoiceFeedback implements VoiceFeedbackPort {
   }
 
   captureStarted(): void {
-    const effect = vibrator.HapticFeedback.EFFECT_SOFT;
     this.invalidate();
+    this.vibrate(vibrator.HapticFeedback.EFFECT_SOFT);
+  }
+
+  cancelArmed(): void {
+    this.vibrate(vibrator.HapticFeedback.EFFECT_SHARP);
+  }
+
+  private vibrate(effect: vibrator.HapticFeedback): void {
     try {
       if (!vibrator.isSupportEffectSync(effect)) return;
       const preset: vibrator.VibratePreset = { type: 'preset', effectId: effect, count: 1 };

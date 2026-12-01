@@ -3,6 +3,7 @@ import { VoicePhase } from '../core/voice/VoiceContract';
 export interface VoiceFeedbackPort {
   captureStarted(): void;
   captureStopped(): void;
+  cancelArmed?(): void;
 }
 
 /** Feedback follows actual capture, not taps or late network results. */

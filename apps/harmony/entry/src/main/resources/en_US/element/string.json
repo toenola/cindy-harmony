@@ -58,6 +58,7 @@
     {"name": "voice_ui_preparing", "value": "Preparing"},
     {"name": "voice_ui_transcribing", "value": "Transcribing"},
     {"name": "voice_ui_refining", "value": "Refining"},
+    {"name": "voice_ui_hold_hint", "value": "Release to finish · Slide up to cancel"},
     {"name": "voice_ui_release_cancel", "value": "Release to cancel"},
     {"name": "voice_ui_gesture_hint", "value": "Tap to start or stop. Hold to talk and slide up to cancel."},
     {"name": "voice_ui_permission_help", "value": "Microphone access is off. Allow Cindy to use the microphone in system settings."},

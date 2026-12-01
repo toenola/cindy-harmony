@@ -1,4 +1,5 @@
 import voiceRefinementTests from './VoiceRefinement.test';
+import voiceHoldFeedbackTests from './VoiceHoldFeedback.test';
 import voiceAsrFrameTests from './VoiceAsrFrame.test';
 import newSessionWorktreeTests from './NewSessionWorktree.test';
 import workdirFilesTests from './WorkdirFiles.test';
@@ -38,6 +39,7 @@ import v133SpeedTests from './V133Speed.test';
 import v133PresentationTests from './V133Presentation.test';
 
 export default function testsuite() {
+  voiceHoldFeedbackTests();
   voiceAsrFrameTests();
   voiceRefinementTests();
   workdirFilesTests();
