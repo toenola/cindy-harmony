@@ -7750,6 +7750,8 @@ export struct TaskPageContent {
     .padding({ left: 10, right: 10, top: 8, bottom: 8 })
     .backgroundColor($r('app.color.bg_chip'))
     .borderRadius(UI_RADIUS_CONTROL)
+    // Match the horizontal inset ArkUI adds to the MenuItemGroup header.
+    .margin({ top: $r('sys.float.menu_item_hor_interval') })
   }
 
   private sessionMenuModelName(): string {
