@@ -230,7 +230,7 @@ function bodyFor(input: VoiceRefineRequest, warm: boolean): string {
   system['content'] = VOICE_REFINER_SYSTEM;
   const user: Record<string, string> = {};
   user['role'] = 'user';
-  user['content'] = JSON.stringify(warm ? payload : wrapper);
+  user['content'] = JSON.stringify(wrapper);
   const body: Record<string, Object> = {};
   body['prompt_cache_key'] = 'xdt:dictation_refinement:' +
     hashPair(['auto', VOICE_REFINER_VERSION, hashPair(VOICE_REFINER_SYSTEM), hashPair('default')].join('\n'));
