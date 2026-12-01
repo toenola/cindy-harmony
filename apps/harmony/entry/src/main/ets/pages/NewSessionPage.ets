@@ -454,7 +454,7 @@ export struct NewSessionPageContent {
       void replaceVoiceHistory(host, from, to, current).catch((): void => {});
     };
     this.voiceRun.start(getVoiceInputService(), language, range.context(),
-      new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot): void => {
+      new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot, send: boolean): void => {
         this.projectVoiceState(state);
         if (state.phase === VoicePhase.Done && insertion.refinedText && current()) {
           insertion.rawTranscriptText = state.transcript;
@@ -469,6 +469,7 @@ export struct NewSessionPageContent {
             this.voiceRun.offerUndo(insertion.draft, insertion.start, state.transcript, insertion.refinedText, current);
           }
         }
+        if (send && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
       }, (text: string): void => {
         const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
         const result = replacement.insert(text);
@@ -1654,6 +1655,10 @@ export struct NewSessionPageContent {
 
   private readyComposerFiles(): RemoteSerializedAttachment[] {
     return this.fileQueue.readyFiles();
+  }
+
+  private submitComposer(): void {
+    if (this.canSend()) void this.send();
   }
 
   private canSend(): boolean {
@@ -4095,7 +4100,7 @@ export struct NewSessionPageContent {
         onRetryVoice: (): void => { this.voiceRun.retryFailed(); },
         onUndoVoice: (): void => { this.voiceRun.undoRefinement(); },
         onVoiceStart: () => this.startComposerVoice(),
-        onVoiceStop: () => this.voiceRun.stop(),
+        onVoiceStop: (send?: boolean) => this.voiceRun.stop(send),
         onVoiceCancel: () => this.cancelPageVoice(),
         pickerWindowHeight: this.composerPickerViewport + this.paneKeyboardInset,
         editorViewportHeight: this.composerPickerViewport,
@@ -4147,9 +4152,7 @@ export struct NewSessionPageContent {
         onModel: (): void => this.openComposerControlPopup('model'),
         onPlanToggle: (): void => this.togglePlanMode(),
         onExpand: (): void => this.expandComposerForEditing(),
-        onSend: (): void => {
-          void this.send();
-        },
+        onSend: (): void => this.submitComposer(),
         onPreviewImage: (image: ComposerImage): void => {
           if (image.status === 'ready' && image.uri.length > 0) {
             this.previewImageUrl = image.uri;

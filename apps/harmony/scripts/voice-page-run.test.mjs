@@ -238,3 +238,70 @@ test('an immediate replay failure can offer the next retry before start returns'
   assert.equal(service.next,3)
   page.cancel()
 })
+
+// Tier 1. A prior draft alone must never be submitted. The page's normal composer
+// entry gets the complete draft once, only after this run's successful final insertion.
+for (const [phase, transcript, requested, expected] of [
+  [VoicePhase.Done, 'polished', true, ['before polished after']],
+  [VoicePhase.Done, '  ', true, []], [VoicePhase.Error, '', true, []],
+  [VoicePhase.Done, 'inserted', false, []], [VoicePhase.Cancelled, '', true, []]
+]) {
+  test('release dispatch: ' + [phase, transcript, requested].join('/'), () => {
+    const service = new MemoryVoiceService()
+    const owner = new VoicePageRun()
+    const range = new VoiceDraftRange('before after', 7, 7)
+    let draft = 'before after'
+    const sent = []
+    owner.start(service, 'en', range.context(), { request: async () => true }, () => true,
+      (_, send) => { if (send) sent.push(draft) }, text => { draft = range.insert(text) })
+    owner.stop(requested)
+    service.options.get(1).onInsert(1, transcript)
+    service.options.get(1).onInsert(1, transcript)
+    assert.deepEqual(sent, [])
+    service.emit(1, phase)
+    service.emit(1, phase)
+    assert.deepEqual(sent, expected)
+  })
+}
+
+// Tier 1. Exercise each actual page's voice observer and normal submit guard with
+// a memory microphone and send spy. A real message would leave the emulator.
+for (const pageName of ['NewSessionPage', 'TaskPage']) {
+  test(pageName + ' submits the inserted draft once through send(), and retains it when disabled', () => {
+    const pageSource = readFileSync(new URL('../../pages/' + pageName + '.ets', pageRunUrl), 'utf8')
+    const methods = ['startComposerVoice', 'submitComposer'].map(name => {
+      const start = pageSource.indexOf('  private ' + name + '(')
+      assert.notEqual(start, -1)
+      return pageSource.slice(start, pageSource.indexOf('\n  }', start) + 4)
+    })
+    for (const allowed of [true, false]) {
+      const service = new MemoryVoiceService()
+      const dependencies = {
+        AppServices: { instance: { appInForeground: true, auth: { isLoggedIn: true },
+          voiceInputPreferences: { canUseVoice: () => true } } },
+        getVoiceInputService: () => service, VoiceDraftRange, VoicePhase,
+        i18n: { System: { getSystemLanguage: () => 'en' } }, VoiceLearningInsertion: class {},
+        VoiceRecoveryCallbacks: class {}, VoiceMicrophonePermission: class {}, recordVoiceHistory: async () => {}
+      }
+      const Page = Function(...Object.keys(dependencies), stripTypeScriptTypes('class Page {' + methods.join('\n') + '}')
+        + '\nreturn Page')(...Object.values(dependencies))
+      const page = new Page()
+      const sent = []
+      Object.assign(page, {
+        voiceRun: new VoicePageRun(), paneActive: true, pageActive: true, voicePageVisible: true, input: 'draft',
+        presentationScope: () => ({}), isCurrentPresentationScope: () => true, getUIContext: () => ({getHostContext: () => ({})}),
+        voiceLearningCurrent: () => true, projectVoiceState() {}, expandComposerForEditing() {},
+        applyNewSessionInput(text) { this.input = text }, applyComposerTextChange(text) { this.input = text },
+        composerEnabledForInput: () => true, canSend: () => allowed, send() { sent.push(this.input) }
+      })
+      page.startComposerVoice()
+      page.voiceRun.stop(true)
+      service.options.get(1).onInsert(1, 'final')
+      assert.deepEqual(sent, [])
+      service.emit(1, VoicePhase.Done)
+      service.emit(1, VoicePhase.Done)
+      assert.equal(page.input, 'draft final')
+      assert.deepEqual(sent, allowed ? ['draft final'] : [])
+    }
+  })
+}

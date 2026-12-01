@@ -10,7 +10,7 @@ const VoiceHoldFeedback = Function(stripTypeScriptTypes(feedback.replace(/^expor
   '; return VoiceHoldFeedback')()
 const methods = ['voiceRecording', 'voiceProcessing', 'finishVoicePointer', 'handleVoicePointer',
   'collapsedLabel', 'startCollapsedHold', 'collapsedTouch', 'activateCollapsedInput',
-  'showVoiceHold', 'beginVoiceHoldFeedback', 'updateVoiceHoldFeedback', 'voiceFeedback']
+  'showVoiceHold', 'beginVoiceHoldFeedback', 'voiceFeedback']
 const body = methods.map(name => {
   const start = source.indexOf('  private ' + name + '(')
   assert.notEqual(start, -1)
@@ -24,18 +24,18 @@ const Composer = Function('TouchType', 'VoicePhase', '$r', 'accessibility', stri
 function setup(available = true) {
   const composer = new Composer()
   const events = []
-  const feedbackPort = {cancelArmed: () => events.push('haptic')}
+  const feedbackPort = {targetEntered: () => events.push('haptic')}
   Object.assign(composer, {voiceAvailable: available, composerEnabled: true, voicePhase: 'idle', input: '',
     placeholder: '输入远程消息', collapsedReleased: 0, expanded: () => false,
     voiceHoldFeedback: new VoiceHoldFeedback(), voiceFeedbackPort: feedbackPort,
     getUIContext: () => ({getHostContext: () => ({resourceManager: {getStringSync: key => key}})}),
     onExpand: () => events.push('edit'), onVoiceStart: () => events.push('start'),
-    onVoiceStop: () => events.push('stop'), onVoiceCancel: () => events.push('cancel')})
-  function touch(type, x = 0, y = 100) {
-    composer.collapsedTouch({type, changedTouches: [{displayX: x, displayY: y}]})
+    onVoiceStop: send => events.push(send ? 'send' : 'stop'), onVoiceCancel: () => events.push('cancel')})
+  function touch(type, x = 0, y = 100, id = 0) {
+    composer.collapsedTouch({type, changedTouches: [{id, windowX: x, windowY: y, displayX: x + 400, displayY: y + 300}]})
   }
   function mic(type) {
-    composer.handleVoicePointer({type, changedTouches: [{displayX: 0, displayY: 100}]})
+    composer.handleVoicePointer({type, changedTouches: [{id: 0, displayX: 0, displayY: 100}]})
   }
   touch(TouchType.Down)
   return {composer, events, touch, mic}
@@ -51,22 +51,29 @@ test('tap opens editor and disabled voice keeps the caller placeholder', () => {
     assert.deepEqual(events, ['edit'])
   }
 })
-for (const [name, x, y, expected] of [['release', 0, 100, 'stop'], ['drag up', 0, 50, 'cancel'],
-  ['drag sideways', 80, 100, 'cancel']]) {
-  test(name + ' finishes once without opening editor', () => {
+// Tier 1. A large drag between the actual circles still inserts. A release directly
+// inside either padded window rectangle must use the last point, even without a move.
+for (const [label, x, y, result] of [['between', 100, 0, 'stop'], ['left', 11, 25, 'cancel'],
+  ['right', 190, 25, 'send']]) {
+  test(label + ' releases once without opening the editor', () => {
     const {composer, touch, events} = setup()
     composer.voiceDownAt -= 600
     composer.startCollapsedHold()
     composer.voicePhase = 'listening'
-    touch(TouchType.Move, x, y)
+    composer.voiceHoldFeedback.cancelBounds = {left: 20, top: 20, width: 32, height: 32}
+    composer.voiceHoldFeedback.sendBounds = {left: 200, top: 20, width: 32, height: 32}
+    touch(TouchType.Down, 201, 25, 1)
+    touch(TouchType.Up, 201, 25, 1)
+    touch(TouchType.Move, 100, 25)
+    touch(TouchType.Up, x, y)
     touch(TouchType.Up, x, y)
     composer.activateCollapsedInput()
-    assert.deepEqual(events, expected === 'cancel' ? ['start', 'haptic', 'cancel'] : ['start', expected])
+    assert.deepEqual(events, ['start', result])
   })
 }
 
 // Review #2. Previous touch coverage never tapped the active hands-free pill.
-test('a second mic tap stops hands-free recording without showing the hold overlay', (t) => {
+test('a second mic tap stops hands-free recording without showing the hold row', (t) => {
   let clock = 1000
   t.mock.method(Date, 'now', () => clock)
   const {composer, events, mic} = setup()
@@ -82,28 +89,4 @@ test('a second mic tap stops hands-free recording without showing the hold overl
   assert.equal(composer.showVoiceHold(), false)
   mic(TouchType.Up)
   assert.deepEqual(events, ['start', 'stop'])
-})
-
-for (const [releasedAt, expected] of [[40, 'cancel'], [35, 'stop']]) {
-  test('release at ' + releasedAt + 'vp after entering cancellation fires one haptic and ' + expected, () => {
-    const {composer, events, touch} = setup()
-    composer.voiceDownAt -= 600
-    composer.startCollapsedHold()
-    composer.voicePhase = VoicePhase.Listening
-    touch(TouchType.Move, 0, 56)
-    touch(TouchType.Move, 0, 53)
-    touch(TouchType.Up, 0, 100 - releasedAt)
-    assert.deepEqual(events, ['start', 'haptic', expected])
-  })
-}
-
-// Review #5. Crossing for the first time on release cancels without a late pulse.
-test('crossing the threshold on touch-up cancels without haptic feedback', () => {
-  const {composer, events, touch} = setup()
-  composer.voiceDownAt -= 600
-  composer.startCollapsedHold()
-  composer.voicePhase = VoicePhase.Listening
-  touch(TouchType.Move, 0, 57)
-  touch(TouchType.Up, 0, 56)
-  assert.deepEqual(events, ['start', 'cancel'])
 })

@@ -1386,7 +1386,7 @@ export struct TaskPageContent {
       void replaceVoiceHistory(host, from, to, current).catch((): void => {});
     };
     this.voiceRun.start(getVoiceInputService(), language, range.context(),
-      new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot): void => {
+      new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot, send: boolean): void => {
         this.projectVoiceState(state);
         if (state.phase === VoicePhase.Done && insertion.refinedText && current()) {
           insertion.rawTranscriptText = state.transcript;
@@ -1401,6 +1401,7 @@ export struct TaskPageContent {
             this.voiceRun.offerUndo(insertion.draft, insertion.start, state.transcript, insertion.refinedText, current);
           }
         }
+        if (send && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
       }, (text: string): void => {
         const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
         const result = replacement.insert(text);
@@ -6432,6 +6433,15 @@ export struct TaskPageContent {
     }, 0);
   }
 
+  private composerEnabledForInput(): boolean {
+    return this.incomingDraftRestored && !this.incomingImportBusy && !this.incomingHandoff && !this.deviceDisabled && !this.leavingForCreationEdit
+      && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions);
+  }
+
+  private submitComposer(): void {
+    if (this.composerEnabledForInput() && this.canSend()) void this.send();
+  }
+
   private canSend(): boolean {
     if (this.sending || this.incomingImportBusy || this.deviceDisabled || this.pickingImages || this.pickingFiles) return false;
     if (!this.incomingDraftRestored || ((this.incomingBlocked || !this.incomingDocumentReady()) && !this.editingQueueClientId && !this.editingMessageClientId)) return false;
@@ -9035,7 +9045,7 @@ export struct TaskPageContent {
         onRetryVoice: (): void => { this.voiceRun.retryFailed(); },
         onUndoVoice: (): void => { this.voiceRun.undoRefinement(); },
         onVoiceStart: () => this.startComposerVoice(),
-        onVoiceStop: () => { if (!this.voiceAskId) this.voiceRun.stop(); },
+        onVoiceStop: (send?: boolean) => { if (!this.voiceAskId) this.voiceRun.stop(send); },
         onVoiceCancel: () => { if (!this.voiceAskId) this.cancelPageVoice(); },
         pickerWindowHeight: this.interactionViewportHeight + this.paneKeyboardInset,
         editorViewportHeight: this.interactionViewportHeight,
@@ -9050,8 +9060,7 @@ export struct TaskPageContent {
         streaming: this.sessionStreaming,
         hasContent: this.hasComposerContent(),
         canSend: this.canSend(),
-        composerEnabled: this.incomingDraftRestored && !this.incomingImportBusy && !this.incomingHandoff && !this.deviceDisabled && !this.leavingForCreationEdit
-          && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions),
+        composerEnabled: this.composerEnabledForInput(),
         pickingImages: this.pickingImages,
         pickingFiles: this.pickingFiles,
         contextBusy: this.contextRpcBusy,
@@ -9110,7 +9119,7 @@ export struct TaskPageContent {
           void this.togglePlanMode();
         },
         onExpand: (): void => this.expandComposerForEditing(true),
-        onSend: (): void => this.send(),
+        onSend: (): void => this.submitComposer(),
         onAbort: (): void => this.abort(),
         onPreviewImage: (image: ComposerImage): void => {
           if (image.status !== 'ready' || image.uri.length === 0) return;

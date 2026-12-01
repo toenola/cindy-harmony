@@ -1,9 +1,6 @@
-import { curves } from '@kit.ArkUI';
 import { VoicePhase } from '../core/voice/VoiceContract';
-import { VoiceHoldDrag } from './VoiceHoldFeedback';
-import { UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_RADIUS_CARD, UI_RADIUS_PILL } from './UiKit';
-
-const CANCEL_TARGET_SPRING = curves.springMotion(0.22, 0.72);
+import { VoiceHoldTarget, VoiceTargetBounds, voiceTargetScale } from './VoiceHoldFeedback';
+import { UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_RADIUS_PILL } from './UiKit';
 
 export function voiceRecordingClock(elapsedMs: number): string {
   const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
@@ -14,75 +11,91 @@ export function voiceRecordingClock(elapsedMs: number): string {
 export struct VoiceRecordingWave {
   @Prop level: number = 0;
   @Prop tint: ResourceColor = $r('app.color.danger');
-  @Prop compact: boolean = false;
   private readonly bars: number[] = [0.45, 0.75, 0.55, 1, 0.65, 0.85, 0.5];
 
   build() {
-    Row({ space: this.compact ? 2 : 4 }) {
+    Row({ space: 4 }) {
       ForEach(this.bars, (factor: number) => {
         Row()
-          .width(this.compact ? 2 : 3)
-          .height((this.compact ? 2 : 4) + factor * (this.compact ? 5 : 14)
+          .width(3)
+          .height(4 + factor * 14
             * Math.min(1, Math.max(0, this.level)))
           .borderRadius(2)
           .backgroundColor(this.tint)
       }, (factor: number): string => String(factor))
     }
-    .height(this.compact ? 7 : 18)
+    .height(18)
     .accessibilityLevel('no-hide-descendants')
   }
 }
 
 @Component
-export struct VoiceHoldOverlay {
-  @Prop elapsedMs: number = 0;
-  @Prop level: number = 0;
-  @Prop drag: VoiceHoldDrag | undefined = undefined;
+struct VoiceHoldAction {
+  @Prop isSend: boolean = false;
+  @Prop armed: boolean = false;
+  @Prop reduceMotion: boolean = false;
+  onBounds: (bounds: VoiceTargetBounds) => void = () => {};
+
+  private label(): Resource {
+    if (this.isSend) return this.armed ? $r('app.string.voice_ui_release_send') : $r('app.string.voice_ui_send');
+    return this.armed ? $r('app.string.voice_ui_release_cancel') : $r('app.string.voice_ui_cancel');
+  }
 
   build() {
-    Column({ space: 8 }) {
-      Row() {
+    Column({ space: 3 }) {
+      Text(this.label()).fontSize(UI_FONT_CAPTION).fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary')).maxLines(1)
+      Stack() {
         Row() {
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(16)
-            .fontColor([this.drag?.cancelArmed ? $r('app.color.chat_cta_text') : $r('app.color.text_primary')])
+          SymbolGlyph(this.isSend ? $r('sys.symbol.checkmark') : $r('sys.symbol.xmark'))
+            .fontSize(16).fontWeight(FontWeight.Medium)
+            .fontColor([this.armed ? $r('app.color.chat_cta_text') : $r('app.color.text_primary')])
         }
-        .width(32)
-        .height(32)
-        .justifyContent(FlexAlign.Center)
-        .borderRadius(UI_RADIUS_PILL)
-        .backgroundColor(this.drag?.cancelArmed ? $r('app.color.danger') : $r('app.color.bg_chip'))
-        .scale({ x: this.drag?.armedScale ?? 1, y: this.drag?.armedScale ?? 1 })
-        .animation(this.drag?.animateTarget ? { curve: CANCEL_TARGET_SPRING } : { duration: 0 })
+        .width(32).height(32).justifyContent(FlexAlign.Center)
+        .backgroundBlurStyle(this.armed ? BlurStyle.NONE : BlurStyle.COMPONENT_REGULAR)
+        .backgroundColor(this.armed ? (this.isSend ? $r('app.color.accent') : $r('app.color.danger')) :
+          $r('app.color.composer_glass_surface'))
+        .border({ width: '1px', color: $r('app.color.composer_hairline') }).borderRadius(UI_RADIUS_PILL)
+        .scale({ x: voiceTargetScale(this.armed, this.reduceMotion), y: voiceTargetScale(this.armed, this.reduceMotion) })
+        .animation({ duration: this.reduceMotion ? 0 : 100 })
       }
-      .scale({ x: this.drag?.targetScale ?? 1, y: this.drag?.targetScale ?? 1 })
-      .accessibilityLevel('no-hide-descendants')
-
-      Row({ space: 8 }) {
-        VoiceRecordingWave({ level: this.level,
-          tint: this.drag?.cancelArmed ? $r('app.color.text_secondary') : $r('app.color.danger') })
-        Text(voiceRecordingClock(this.elapsedMs))
-          .fontSize(UI_FONT_SECONDARY)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary'))
-      }
-      .opacity(this.drag?.meterOpacity ?? 1)
-
-      Text(this.drag?.cancelArmed ? $r('app.string.voice_ui_release_cancel') : $r('app.string.voice_ui_hold_hint'))
-        .fontSize(UI_FONT_SECONDARY)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_primary'))
-        .textAlign(TextAlign.Center)
+      .onAreaChange((_old: Area, area: Area): void => {
+        const bounds: VoiceTargetBounds = { left: Number(area.globalPosition.x), top: Number(area.globalPosition.y),
+          width: Number(area.width), height: Number(area.height) };
+        this.onBounds(bounds);
+      })
     }
-    .width('90%')
-    .constraintSize({ maxWidth: 248 })
-    .padding({ left: 12, right: 12, top: 12, bottom: 12 })
-    .backgroundBlurStyle(BlurStyle.COMPONENT_THICK,
-      { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-    .backgroundColor($r('app.color.composer_glass_surface'))
-    .border({ width: '1px', color: $r('app.color.composer_hairline') })
-    .borderRadius(UI_RADIUS_CARD)
-    .translate({ y: -44 + (this.drag?.offsetY ?? 0) })
+    .layoutWeight(1)
+  }
+}
+
+@Component
+export struct VoiceHoldRow {
+  @Prop elapsedMs: number = 0;
+  @Prop level: number = 0;
+  @Prop target: VoiceHoldTarget = 'insert';
+  @Prop reduceMotion: boolean = false;
+  onCancelBounds: (bounds: VoiceTargetBounds) => void = () => {};
+  onSendBounds: (bounds: VoiceTargetBounds) => void = () => {};
+
+  build() {
+    Row() {
+      VoiceHoldAction({ isSend: false, armed: this.target === 'cancel', reduceMotion: this.reduceMotion,
+        onBounds: this.onCancelBounds })
+      Row({ space: 8 }) {
+        VoiceRecordingWave({ level: this.level })
+        Text(voiceRecordingClock(this.elapsedMs)).fontSize(UI_FONT_SECONDARY)
+          .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).maxLines(1)
+      }
+      .padding({ left: 14, right: 14 }).height(32)
+      .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR)
+      .backgroundColor($r('app.color.composer_glass_surface'))
+      .border({ width: '1px', color: $r('app.color.composer_hairline') }).borderRadius(UI_RADIUS_PILL)
+      VoiceHoldAction({ isSend: true, armed: this.target === 'send', reduceMotion: this.reduceMotion,
+        onBounds: this.onSendBounds })
+    }
+    .alignItems(VerticalAlign.Bottom).width('100%').constraintSize({ maxWidth: 292 })
+    .padding({ bottom: 5 }).hitTestBehavior(HitTestMode.None)
   }
 }
 

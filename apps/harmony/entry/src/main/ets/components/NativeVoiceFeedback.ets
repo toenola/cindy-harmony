@@ -23,7 +23,7 @@ export class NativeVoiceFeedback implements VoiceFeedbackPort {
     this.vibrate(vibrator.HapticFeedback.EFFECT_SOFT);
   }
 
-  cancelArmed(): void {
+  targetEntered(): void {
     this.vibrate(vibrator.HapticFeedback.EFFECT_SHARP);
   }
 

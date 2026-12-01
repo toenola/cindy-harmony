@@ -85,6 +85,7 @@ class RecoveryAudio {
 export class VoicePageRun {
   private runId: number = 0;
   private generation: number = 0;
+  private sendOnDone: boolean = false;
   private unsubscribe?: () => void;
   private service?: VoiceService;
 
@@ -131,7 +132,7 @@ export class VoicePageRun {
   active(): boolean { return this.runId > 0; }
 
   start(service: VoiceService, language: string, context: VoiceContext, permission: VoicePermission,
-    current: () => boolean, observe: (state: VoiceSnapshot) => void, insert: (text: string) => void,
+    current: () => boolean, observe: (state: VoiceSnapshot, send: boolean) => void, insert: (text: string) => void,
     loadContext?: (current: () => boolean) => Promise<VoiceContext>, recovery?: VoiceRecoveryUi): boolean {
     if (this.active() || !current()) return false;
     return this.begin(service, language, context, permission, current, observe, insert, loadContext,
@@ -139,7 +140,7 @@ export class VoicePageRun {
   }
 
   private begin(service: VoiceService, language: string, context: VoiceContext, permission: VoicePermission,
-    current: () => boolean, observe: (state: VoiceSnapshot) => void, insert: (text: string) => void,
+    current: () => boolean, observe: (state: VoiceSnapshot, send: boolean) => void, insert: (text: string) => void,
     loadContext: ((current: () => boolean) => Promise<VoiceContext>) | undefined,
     audio: RecoveryAudio | undefined, replay: boolean, recovery?: VoiceRecoveryUi): boolean {
     if (this.active() || !current()) return false;
@@ -171,8 +172,9 @@ export class VoicePageRun {
       onFrame: audio && !replay ? (pcm: ArrayBuffer): void => audio.append(pcm) : undefined,
       onInsert: (id: number, text: string): void => {
         if (generation !== this.generation || id !== this.runId || inserted || !current()) return;
+        if (!text.trim()) return;
         inserted = true;
-        if (text.trim()) insert(text.trim());
+        insert(text.trim());
       },
     };
     const id = service.start(options);
@@ -186,7 +188,10 @@ export class VoicePageRun {
     const off = service.subscribe((state: VoiceSnapshot): void => {
       if (generation !== this.generation || state.runId !== this.runId) return;
       if (!current()) { this.cancel(); return; }
-      observe(state);
+      const send = state.phase === VoicePhase.Done && inserted && this.sendOnDone;
+      if (send) this.sendOnDone = false;
+      observe(state, send);
+      if (generation !== this.generation || state.runId !== this.runId) return;
       if (state.phase === VoicePhase.Done || state.phase === VoicePhase.Error || state.phase === VoicePhase.Cancelled) {
         this.release();
         if (state.phase === VoicePhase.Error && audio && audio.sound && audio.bytes >= 3840 &&
@@ -217,8 +222,10 @@ export class VoicePageRun {
     return true;
   }
 
-  stop(): void {
-    if (this.runId > 0) this.service?.stop(this.runId);
+  stop(send: boolean = false): void {
+    if (!this.active()) return;
+    this.sendOnDone = send;
+    this.service?.stop(this.runId);
   }
 
   cancel(): void {
@@ -233,6 +240,7 @@ export class VoicePageRun {
   }
 
   private release(): void {
+    this.sendOnDone = false;
     this.runId = 0;
     this.service = undefined;
     this.unsubscribe?.();

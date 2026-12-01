@@ -1,51 +1,44 @@
-const CANCEL_UP_VP = 44;
-const CANCEL_SIDE_VP = 68;
-const CANCEL_RETURN_VP = 8;
+export type VoiceHoldTarget = 'insert' | 'cancel' | 'send';
 
-function finiteDistance(value: number): number {
-  return Number.isFinite(value) ? value : 0;
+export interface VoiceTargetBounds {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
-export interface VoiceHoldDrag {
-  cancelArmed: boolean;
-  offsetY: number;
-  meterOpacity: number;
-  targetScale: number;
-  armedScale: number;
-  animateTarget: boolean;
+function contains(bounds: VoiceTargetBounds | undefined, x: number, y: number, active: boolean): boolean {
+  if (!bounds || bounds.width <= 0 || bounds.height <= 0) return false;
+  const padding = active ? 16 : 10;
+  return x >= bounds.left - padding && x <= bounds.left + bounds.width + padding &&
+    y >= bounds.top - padding && y <= bounds.top + bounds.height + padding;
 }
 
-/** One gesture, with separate entry and return thresholds for both cancellation directions. */
+export function voiceTargetScale(active: boolean, reduceMotion: boolean): number {
+  return active && !reduceMotion ? 1.08 : 1;
+}
+
 export class VoiceHoldFeedback {
-  private cancelArmed: boolean = false;
+  private active: VoiceHoldTarget = 'insert';
+  cancelBounds?: VoiceTargetBounds;
+  sendBounds?: VoiceTargetBounds;
 
   reset(): void {
-    this.cancelArmed = false;
+    this.active = 'insert';
+    this.cancelBounds = undefined;
+    this.sendBounds = undefined;
   }
 
-  /** Resolve release against the current hysteresis band without producing feedback. */
-  shouldCancel(upward: number, sideways: number): boolean {
-    const returnInset = this.cancelArmed ? CANCEL_RETURN_VP : 0;
-    return finiteDistance(upward) >= CANCEL_UP_VP - returnInset
-      || Math.abs(finiteDistance(sideways)) >= CANCEL_SIDE_VP - returnInset;
+  targetAt(x: number, y: number): VoiceHoldTarget {
+    if (contains(this.cancelBounds, x, y, this.active === 'cancel')) return 'cancel';
+    if (contains(this.sendBounds, x, y, this.active === 'send')) return 'send';
+    return 'insert';
   }
 
-  update(upward: number, sideways: number, reduceMotion: boolean, onArm: () => void): VoiceHoldDrag {
-    const cancelArmed = this.shouldCancel(upward, sideways);
-    const entered = cancelArmed && !this.cancelArmed;
-    this.cancelArmed = cancelArmed;
-    if (entered) onArm();
-
-    const progress = reduceMotion ? 0 : Math.min(1, Math.max(0,
-      finiteDistance(upward) / CANCEL_UP_VP, Math.abs(finiteDistance(sideways)) / CANCEL_SIDE_VP));
-    const feedback: VoiceHoldDrag = {
-      cancelArmed: cancelArmed,
-      offsetY: -14 * progress,
-      meterOpacity: 1 - 0.18 * progress,
-      targetScale: 1 + 0.14 * progress,
-      armedScale: cancelArmed && !reduceMotion ? 1.12 : 1,
-      animateTarget: !reduceMotion,
-    };
-    return feedback;
+  update(x: number, y: number, onEnter: () => void): VoiceHoldTarget {
+    const target = this.targetAt(x, y);
+    if (target !== this.active && target !== 'insert') onEnter();
+    this.active = target;
+    return target;
   }
 }
