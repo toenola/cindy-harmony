@@ -18,7 +18,7 @@ class SharedFrameSignal {
   release: () => void = (): void => {};
   promise: Promise<void> = new Promise<void>((resolve) => { this.release = resolve; });
 }
-class SharedRelay implements WsAdapter {
+export class SharedRelay implements WsAdapter {
   callbacks: WsCallbacks = new WsCallbacks();
   sent: Record<string, Object>[] = [];
   supported: boolean = true;
@@ -58,10 +58,10 @@ class SharedRelay implements WsAdapter {
   close(_code?: number, _reason?: string): void { this.terminated = true; }
   terminate(): void { this.terminated = true; }
 }
-function target(): SharedTaskDetail {
+export function target(): SharedTaskDetail {
   return parseSharedTaskDetail(JSON.parse('{"sharedTaskId":"share","sessionId":"task","ownerAccountId":"owner","hostDeviceId":"host","title":"Shared task","revision":1,"status":"active","guests":[{"memberId":"member","accountId":"guest","version":1,"deviceIds":["phone"],"displayName":"Guest","joinedAt":1}]}') as Object, 'share');
 }
-function ports(relay: SharedRelay): SharedTaskGuestClientPorts {
+export function ports(relay: SharedRelay): SharedTaskGuestClientPorts {
   const media: SharedTaskMediaPorts = {
     upload: async (): Promise<string> => 'scoped-ref', fetch: async (): Promise<Object> => JSON.parse('{"scoped":true}') as Object };
   return { accountId: 'guest', wsUrl: 'wss://official.invalid/ws', getToken: async (): Promise<string> => 'fixture-token',

@@ -6,6 +6,8 @@ import { isWorkdirRead, safeWorkdirRelative, WorkdirRequest, WorkdirWatchListene
 import { PluginEngineStore } from './plugin-engines/PluginEngineStore';
 import { parseOfficialSharedTaskInvitation } from './shared-tasks/SharedTaskInvitation';
 import { parseChatInviteReference } from './chat/ChatInvitationStore';
+import { pruneQueuePresence, queuePresenceTransition } from './device-link/ReadPresence';
+import { recordSharedOwnerPresence } from './shared-tasks/SharedCooldown';
 import { SharedTaskRuntime, parseSharedTaskLink } from './SharedTaskRuntime';
 import { SharedTasksStore } from './shared-tasks/SharedTasksStore';
 import { SharedTaskDetail, SharedTaskSessionTarget } from './shared-tasks/SharedTaskModels';
@@ -46,7 +48,7 @@ import { AuthStore } from './auth/AuthStore';
 import { DlClient, DlClientOptions, DlEvents, DlInvokeOptions, DlOpenLinkOptions } from './device-link/DlClient';
 import {
   HelloPayload, HelloAckPayload, PresenceSnapshot, DlChannels, SESSIONS_TOPIC,
-  CONTROLLER_CAPABILITIES, MAKER_EVENT_BATCH_CHANNEL, expandMakerEventBatchPayload,
+  OWNER_CONTROLLER_CAPABILITIES, UNSENT_INPUTS_CAPABILITY, MAKER_EVENT_BATCH_CHANNEL, expandMakerEventBatchPayload,
 } from './device-link/DlProtocol';
 import { SessionMetaPatch, TaskStore, unwrapInvokeResult } from './tasks/TaskStore';
 import { TaskSearchStore } from './tasks/TaskSearchStore';
@@ -183,6 +185,8 @@ export class AppServices {
   private accountClientsRestored: boolean = false;
   private pendingUsageCard: string = '';
   private selfDeviceName: string = '';
+  private sharedPresenceScope: string = '';
+  private sharedRemoteControl: Map<string, boolean> = new Map();
   private sharedRuntime: SharedTaskRuntime | null = null;
   private sharedPreparing: Promise<SharedTasksStore> | null = null;
   private sharedContext: common.UIAbilityContext | null = null;
@@ -210,6 +214,7 @@ export class AppServices {
   private linkOperations: Map<string, Promise<void>> = new Map();
   /** 连接或账号切换后，旧 link-open 回包不得复活已建立标记。 */
   private linkGeneration: number = 0;
+  private queuePresence: Map<string, string> = new Map();
   /** REST 设备快照 single-flight；重连、页面刷新和账号恢复不能叠加请求。 */
   private deviceLoadInFlight: Promise<boolean> | undefined = undefined;
   /** 账号切换后不能让新账号加入旧账号的设备快照请求。 */
@@ -245,6 +250,11 @@ export class AppServices {
     };
     opts.events = this.buildEvents();
     this.client = new DlClient(opts);
+    this.inputQueue.setUnsentScope((deviceId: string): boolean =>
+      OWNER_CONTROLLER_CAPABILITIES.includes(UNSENT_INPUTS_CAPABILITY) &&
+      this.auth.isLoggedIn && !!this.auth.cacheAccountId && !this.isSharedTaskPeer(deviceId) &&
+      this.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
+        row.deviceId === deviceId && row.online && row.remoteControlEnabled));
     this.pluginEngines = new PluginEngineStore(
       (): string => this.auth.isLoggedIn && !this.taskAccountTransition.active
         ? JSON.stringify([this.auth.sessionEpoch, RelayRoute.instance.generation]) : '',
@@ -590,7 +600,7 @@ export class AppServices {
     const opts = new DlOpenLinkOptions();
     opts.controllerName = 'Cindy Harmony';
     opts.appVersion = AppConfig.appVersion;
-    opts.capabilities = CONTROLLER_CAPABILITIES.slice();
+    opts.capabilities = OWNER_CONTROLLER_CAPABILITIES.slice();
     try {
       await Promise.race([
         this.client.openLink(deviceId, opts),
@@ -1221,6 +1231,7 @@ export class AppServices {
         // relay 重连后旧 topic registry 已失效；让下一次 online 重新订阅。
         // link-open 也是连接级状态，不能沿用旧 socket 上的已建立标记。
         this.linkGeneration += 1;
+      this.queuePresence.clear();
         this.routingStore.setScope('', this.linkGeneration);
         this.linkedDevices.clear();
         this.taskProjectOrder.resetConnectionFence();
@@ -1250,6 +1261,7 @@ export class AppServices {
       }
     };
     events.onLinkClosed = (deviceId: string, reason: string) => {
+      this.queuePresence.delete(deviceId);
       this.routingStore.invalidateDevice(deviceId);
       this.modulePushListeners.forEach((listener): void => listener(deviceId, 'link-closed', reason));
       if (reason === 'revoked') {
@@ -1285,6 +1297,20 @@ export class AppServices {
     };
     events.onPresence = (snap: PresenceSnapshot) => {
       this.tasks.handlePresence(snap);
+      const runtime = this.sharedRuntime;
+      const scope = runtime?.scope() ?? '';
+      if (scope !== this.sharedPresenceScope) {
+        this.sharedPresenceScope = scope;
+        this.sharedRemoteControl.clear();
+      }
+      if (runtime && runtime.current() &&
+        this.tasks.deviceList.some((row: PresenceSnapshot): boolean => row === snap) &&
+        recordSharedOwnerPresence(this.sharedRemoteControl, snap.deviceId, snap.online,
+          snap.remoteControlKnown, snap.remoteControlEnabled)) {
+        runtime.noteOwnerPresence(snap.deviceId, snap.online, snap.remoteControlEnabled);
+      }
+      if (!queuePresenceTransition(this.queuePresence, snap.deviceId,
+        snap.online, snap.remoteControlEnabled, this.linkGeneration)) return;
       if (!snap.online || !snap.remoteControlEnabled) {
         this.inputQueue.invalidateDevice(snap.deviceId);
       } else {
@@ -1438,6 +1464,7 @@ export class AppServices {
             availableDeviceIds.add(mergedDevices[i].deviceId);
           }
         }
+        pruneQueuePresence(this.queuePresence, availableDeviceIds);
         this.inputQueue.reconcileDeviceSnapshot(seenDeviceIds, availableDeviceIds);
         this.syncSessionSubscriptions();
         for (let i = 0; i < views.length; i++) {
@@ -1462,6 +1489,7 @@ export class AppServices {
       // hello-ack 发现账号变化时未必经过 SettingsPage.logout；清理所有带
       // 账号语义的运行投影和应用级 sessions 订阅，不能只清任务/消息列表。
       this.linkGeneration += 1;
+      this.queuePresence.clear();
       this.linkedDevices.clear();
       this.resetSessionSubscriptions();
       this.tasks.clearAll();
@@ -1523,6 +1551,21 @@ export class AppServices {
           item.dispatch(deviceId, workdir);
         });
       }
+      return;
+    }
+    if (channel === 'maker:session-credential-switch-failed') {
+      const value = recordOrEmpty(payload);
+      const sessionId = readStr(value, 'sessionId');
+      const reason = readStr(value, 'reason');
+      if (!deviceId || !sessionId || (reason !== 'apply-failed' && reason !== 'rollback-failed')) return;
+      // Match Mobile: forward only display-safe outcome fields, never host error details.
+      const outcome: Record<string, Object> = {};
+      outcome['sessionId'] = sessionId;
+      outcome['reason'] = reason;
+      if (reason === 'apply-failed' && value['previousSettingsRetained'] === true) {
+        outcome['previousSettingsRetained'] = true;
+      }
+      this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, outcome));
       return;
     }
     if (channel === 'maker:remote-resources:changed' || channel === PROJECT_ALIASES_CHANGED

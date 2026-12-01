@@ -158,7 +158,7 @@ export class ModelRoutingStore {
     if (!this.current(device, scope, epoch)) throw new Error('MODEL_ROUTING_STALE');
     this.snapshots.set(device, next); this.emit(); return next;
   }
-  /** Resolve does not commit or mutate a draft. ACP is blocked before any creation/switch call. */
+  /** Resolve does not commit or mutate a draft. The caller validates the resolved execution engine before any write. */
   async prepare(device: string, routeId: string, context: ModelRoutingContext = new ModelRoutingContext()): Promise<ModelRoutingTicket> {
     this.assertOwner(device);
     if (!routeId || routeId.length > 128) throw new Error('MODEL_ROUTING_INVALID_SELECTION');
@@ -175,7 +175,6 @@ export class ModelRoutingStore {
     const result = parseModelRoutingResult(await this.port.invoke(device, 'model-groups:resolve', [request]));
     if (!this.current(device, scope, epoch)) throw new Error('MODEL_ROUTING_STALE');
     if (!result) throw new Error('MODEL_ROUTING_INVALID_RESULT');
-    if (result.route?.agentKind === 'acp') throw new Error('MODEL_ROUTING_ENGINE_UNSUPPORTED');
     if (result.route && context.agentDeviceId !== undefined && (result.route.agentDeviceId || null) !== context.agentDeviceId) {
       throw new Error('MODEL_ROUTING_LOCATION_MISMATCH');
     }
@@ -305,8 +304,6 @@ export class ModelRoutingStore {
       if (!this.current(device, scope, epoch)) throw new Error('MODEL_ROUTING_STALE');
       if (includeOffer) {
         state.offer = parseModelRoutingOffer(await this.port.invoke(device, 'model-groups:switch-offer', [sessionWire(sessionId)]));
-        // Retain a visible failure instead of offering an unsupported fallback action.
-        if (state.offer?.route.agentKind === 'acp') { state.offer = null; state.error = 'MODEL_ROUTING_ENGINE_UNSUPPORTED'; }
       }
     } catch (error) { state.error = String(error); }
     if (!this.current(device, scope, epoch) || (this.sessionVersions.get(key) ?? 0) !== version) {
@@ -322,7 +319,6 @@ export class ModelRoutingStore {
     this.assertOwner(device);
     const key = this.sessionKey(device, sessionId);
     if (this.sessions.get(key)?.offer !== offer) throw new Error('MODEL_ROUTING_STALE');
-    if (offer.route.agentKind === 'acp') throw new Error('MODEL_ROUTING_ENGINE_UNSUPPORTED');
     const scope = this.scope(), epoch = this.epoch(device);
     await this.port.invoke(device, 'model-groups:bind-session', [bindingWire(sessionId, offer.routeId, offer.route)]);
     if (!this.current(device, scope, epoch)) throw new Error('MODEL_ROUTING_STALE');

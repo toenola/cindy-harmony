@@ -65,6 +65,22 @@ export class VoiceHistoryStore {
     return this.tail;
   }
 
+  replaceLatest(owner: string, host: string, fromText: string, toText: string, current: () => boolean): Promise<void> {
+    const generation = this.generation;
+    this.tail = this.tail.then(async (): Promise<void> => {
+      if (!owner || !host || generation !== this.generation || owner !== this.snapshot.owner || !current()) return;
+      const row = this.snapshot.hosts.find((item: HistoryShard): boolean => item.host === host);
+      const previous = normalizeVoiceHistory([fromText])[0];
+      if (!row || !previous || !toText.trim()) return;
+      const index = row.entries.indexOf(previous);
+      if (index < 0) return;
+      row.entries[index] = toText;
+      row.entries = normalizeVoiceHistory(row.entries);
+      if (this.store) { await this.store.put(KEY, JSON.stringify(this.snapshot)); await this.store.flush(); }
+    }).catch((): void => voiceDiagnostic(VoiceDiagnosticEvent.HistoryUnavailable));
+    return this.tail;
+  }
+
   clear(): Promise<void> {
     this.generation++;
     this.snapshot = new HistorySnapshot();

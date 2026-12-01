@@ -14,11 +14,13 @@ const modules = {
   './VoiceGzip': 'export function voiceGzip(){}',
   './VoiceWsClient': 'export class VoiceWsClient {}',
   './portable/HostedAsrAdapters': 'export function createHosted(){return globalThis.fixtureAsr()}',
-  './VoiceRefinement': 'export function getVoiceRefiner(){return {warmup:async()=>{},refineResult:(...args)=>globalThis.refineFixture(...args)}}'
+  './VoiceRefinement': 'export function getVoiceRefiner(){return {remaining:()=>2,warmup:async()=>{},refineResult:(...args)=>globalThis.refineFixture(...args)}}'
 }
 registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.startsWith(root.href)) {
+      if (name === './portable/AdaptiveVoicedDetector') return {url:new URL('portable/AdaptiveVoicedDetector.js',root).href,shortCircuit:true}
+      if (name === './portable/pauseRefinement') return {url:new URL('portable/pauseRefinement.js',root).href,shortCircuit:true}
       if (name === './VoicePauseRefinement') return {url:new URL('VoicePauseRefinement.ets',root).href,shortCircuit:true}
       if (name === './VoiceContract') return { url: new URL('VoiceContract.ets', root).href, shortCircuit: true }
       if (Object.hasOwn(modules, name)) return { url: 'data:text/javascript,' + encodeURIComponent(modules[name]), shortCircuit: true }
@@ -98,11 +100,12 @@ test('pause preview preserves raw ASR on final fallback and ignores a late cance
   await tick()
   assert.equal(latest.partial,'Preview')
   receive({type:'partial',text:'Raw. More.'})
+  assert.equal(latest.partial,'Preview More.')
   service.stop(id)
   await tick()
-  assert.equal(latest.refined,'')
+  assert.equal(latest.refined,'Preview More.')
   assert.equal(latest.transcript,'Raw. More.')
-  assert.deepEqual(inserted,['Raw. More.'])
+  assert.deepEqual(inserted,['Preview More.'])
   resolvePreview=undefined
   const second = await beginPause()
   service.cancel(second)
@@ -110,4 +113,77 @@ test('pause preview preserves raw ASR on final fallback and ignores a late cance
   await tick()
   assert.equal(latest.phase,'cancelled')
   assert.equal(latest.partial,'Raw.')
+})
+
+test('retained audio bypasses microphone and replays in 200 ms packets before insertion', async () => {
+  let listener
+  const packets = [], inserted = []
+  globalThis.fixtureAsr = () => ({start:async()=>{}, stop:async()=>{},
+    onEvent(fn){listener=fn}, appendAudio(bytes){packets.push(bytes.byteLength)},
+    flushAudio:async()=>listener({type:'stable',text:'recognized'})})
+  globalThis.refineFixture = async input => ({text:input.transcript,refined:false,fallback:true})
+  globalThis.captureFrame = undefined
+  const service = new VoiceInputService()
+  service.start({language:'en',context:{},permission:{request:async()=>true},
+    replay:[new ArrayBuffer(4800),new ArrayBuffer(4800)],onInsert:(_,text)=>inserted.push(text)})
+  await tick()
+  assert.equal(globalThis.captureFrame,undefined)
+  assert.deepEqual(packets,[6400,3200])
+  assert.deepEqual(inserted,['recognized'])
+})
+
+test('disconnect during replay stops later packets and never inserts', async () => {
+  let listener, packets = 0, state
+  globalThis.fixtureAsr = () => ({start:async()=>{}, stop:async()=>{},
+    onEvent(fn){listener=fn},appendAudio(){packets++;listener({type:'disconnected'})},
+    flushAudio(){throw Error('must not flush after disconnect')}})
+  const service = new VoiceInputService()
+  service.subscribe(s=>{state=s})
+  service.start({language:'en',context:{},permission:{request:async()=>true},
+    replay:[new ArrayBuffer(20000)],onInsert(){assert.fail('unexpected insertion')}})
+  await tick()
+  assert.equal(packets,1)
+  assert.equal(state.failure,'network')
+  assert.equal(state.phase,'error')
+})
+
+test('long dictation preserves an unrefined suffix and finalizes only the last chunk', async () => {
+  const { VoicePauseRefinement } = await import(new URL('VoicePauseRefinement.ets',root))
+  const requests = []
+  const session = new VoicePauseRefinement({remaining:()=>2,async refineResult(request, final) {
+    requests.push([request.transcript,final,request.precedingRefinedText])
+    const changed = requests.length === 1
+    return {text:changed ? '首段。' : request.transcript,refined:changed,fallback:!changed}
+  }})
+  const first = '甲'.repeat(530)+'。'
+  const tail = '乙'.repeat(480)+'。'
+  const rawTail = '丙'.repeat(360)
+  const result = await session.finalize({transcript:first+tail+rawTail,sessionId:'test',isCurrent:()=>true})
+  assert.deepEqual(requests,[[first,false,''],[tail,true,'首段。']])
+  assert.equal(result.text,'首段。'+tail+rawTail)
+  assert.equal(result.refined,true)
+})
+
+test('two quiet pauses refine only new words and remove a model echo at the join', async () => {
+  const { VoicePauseRefinement } = await import(new URL('VoicePauseRefinement.ets', root))
+  const calls = []
+  const session = new VoicePauseRefinement({
+    remaining: () => 2,
+    async refineResult(input) {
+      calls.push(input.transcript)
+      return { text: calls.length === 1 ? '这是第一句话。' : '第一句话。然后继续。', refined: true, fallback: false }
+    }
+  })
+  const request = { sessionId: 'pauses', isCurrent: () => true }
+  const previews = []
+  session.noteTranscript('这个第一句。', 100)
+  session.tick(2200, request, value => previews.push(value))
+  await tick()
+  const raw = '这个第一句。然后继续'
+  session.noteTranscript(raw, 2300)
+  session.tick(4500, request, value => previews.push(value))
+  await tick()
+  assert.deepEqual(calls, ['这个第一句。', '然后继续'])
+  assert.deepEqual(previews, ['这是第一句话。', '这是第一句话。然后继续。'])
+  assert.equal((await session.finalize({ ...request, transcript: raw })).text, previews[1])
 })

@@ -1,5 +1,16 @@
 {
   "string": [
+    {"name": "task_credential_switch_settings_retained", "value": "切換失敗，已保留原設定"},
+    {"name": "task_credential_switch_failed", "value": "切換失敗，請重試"},
+    {"name": "v140_unsent_input", "value": "未傳送"},
+    {"name": "v140_unsent_discard", "value": "放棄"},
+    {"name": "v140_unsent_action_failed", "value": "無法處理這則未傳送訊息"},
+    {"name": "task_mutation_archive_running", "value": "任務仍在執行或準備執行，無法封存。"},
+    {"name": "task_mutation_delete_unknown", "value": "暫未確認刪除，請稍後重新整理任務列表查看。"},
+    {"name": "task_mutation_update_unknown", "value": "暫未確認更新，請稍後重新整理任務列表查看。"},
+    {"name": "task_mutation_rejected", "value": "電腦未接受這次任務更新。"},
+    {"name": "voice_retry_recognition", "value": "重新辨識"},
+    {"name": "voice_restore_original", "value": "還原原文"},
     {"name": "plugin_remote_worktree_unavailable", "value": "外掛模型不支援 worktree。請關閉 worktree 或選擇其他模型。"},
     {"name": "relay_sheet_timeout", "value": "等待管理電腦核准逾時。"},
     {"name": "settings_other_group", "value": "其他設定"},

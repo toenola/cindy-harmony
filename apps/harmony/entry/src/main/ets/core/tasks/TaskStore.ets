@@ -1,3 +1,4 @@
+import { TaskMutationOutcome, taskMutationError, taskMutationReceipt, mutationAccessLost, unwrapTaskMutation } from './TaskMutationOutcome';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
 /**
@@ -533,6 +534,76 @@ export class TaskStore {
    * 同任务旧响应不得覆盖后发操作，失败则恢复整行并重拉权威列表。
    */
   async patchSession(deviceId: string, sessionId: string, patch: SessionMetaPatch): Promise<boolean> {
+    return (await this.patchSessionOutcome(deviceId, sessionId, patch)).state === 'confirmed';
+  }
+
+  async patchSessionOutcome(deviceId: string, sessionId: string, patch: SessionMetaPatch): Promise<TaskMutationOutcome> {
+    const status = patch.status;
+    if (status !== 'deleted' && status !== 'archived') {
+      const ok = await this.patchSessionLegacy(deviceId, sessionId, patch);
+      return { state: ok ? 'confirmed' : 'rejected', code: '', reason: '' };
+    }
+    const key = JSON.stringify([this.stateGeneration, deviceId, sessionId]);
+    if (this.pendingStatusMutations.has(key)) return { state: 'rejected', code: 'MUTATION_BUSY', reason: '' };
+    this.pendingStatusMutations.add(key);
+    try { return await this.mutateSessionStatus(deviceId, sessionId, patch, status); }
+    finally { this.pendingStatusMutations.delete(key); }
+  }
+
+  private readonly pendingStatusMutations: Set<string> = new Set();
+
+  private async mutateSessionStatus(deviceId: string, sessionId: string, patch: SessionMetaPatch,
+    status: string): Promise<TaskMutationOutcome> {
+    const client = this.client;
+    const unknown: TaskMutationOutcome = { state: 'unknown', code: '', reason: '' };
+    if (!client) return { state: 'rejected', code: 'NOT_CONNECTED', reason: '' };
+    if (!sessionId || !deviceId || deviceId.length > 128) return { state: 'rejected', code: 'INVALID_PARAMS', reason: '' };
+    const generation = this.stateGeneration;
+    const identity = client.connectionIdentity(deviceId);
+    const current = (): boolean => this.client === client && this.stateGeneration === generation
+      && client.connectionIdentity(deviceId) === identity && this.devices.get(deviceId)?.remoteControlEnabled === true;
+    const guard = (): void => { if (!current()) throw new Error('[ACCESS_REVOKED]'); };
+    if (!current()) return { state: 'rejected', code: 'REMOTE_DISABLED', reason: '' };
+    let blockedBeforeSend = false;
+    const opts = new DlInvokeOptions();
+    opts.channel = 'local-db:sessions:patch-meta';
+    opts.args = [sessionId, patch];
+    opts.preSend = (): void => {
+      if (!current()) { blockedBeforeSend = true; guard(); }
+    };
+    let result: Object | undefined;
+    try {
+      result = unwrapTaskMutation(await client.invoke(deviceId, opts));
+    } catch (error) {
+      if (blockedBeforeSend) return { state: 'rejected', code: 'REMOTE_DISABLED', reason: '' };
+      if (!current()) return unknown;
+      const outcome = taskMutationError(error as Object, status === 'archived');
+      if (outcome.state === 'rejected' || mutationAccessLost(outcome.code)) return outcome;
+    }
+    if (!current()) return unknown;
+    if (taskMutationReceipt(result, sessionId, status)) {
+      if (status === 'deleted') this.removeSession(deviceId, sessionId);
+      else this.upsertSession(deviceId, parseSession(result as Record<string, Object>));
+      return { state: 'confirmed', code: '', reason: '' };
+    }
+    if (status === 'deleted') {
+      const read = new DlInvokeOptions();
+      read.channel = 'local-db:sessions:delete-status:v1';
+      read.args = [sessionId];
+      read.timeoutMs = 12000;
+      read.preSend = guard;
+      try {
+        const receipt = unwrapInvokeResult(await client.invoke(deviceId, read));
+        if (current() && taskMutationReceipt(receipt, sessionId, status)) {
+          this.removeSession(deviceId, sessionId);
+          return { state: 'confirmed', code: '', reason: '' };
+        }
+      } catch (_) { /* Older hosts or an unavailable tombstone leave the result unknown. */ }
+    }
+    return unknown;
+  }
+
+  private async patchSessionLegacy(deviceId: string, sessionId: string, patch: SessionMetaPatch): Promise<boolean> {
     if (patch.title !== undefined && patch.pinnedAt === undefined && patch.status === undefined) {
       return await this.renameSessionTitle(deviceId, sessionId, patch);
     }
@@ -949,6 +1020,7 @@ function mergeFields(base: Record<string, Object>, patch: Record<string, Object>
 
 /** 解析 invoke-result 信封：ok=true 返回 result，否则抛错。 */
 export function unwrapInvokeResult(env: Envelope): Object | undefined {
+  env.releaseReadBuffer?.();
   const p = env.payload as Record<string, Object>;
   const ok = p['ok'];
   if (ok === true) {

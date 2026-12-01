@@ -7,9 +7,10 @@
 
 import { isFastModeWireValue, readFastEnabled, readFastTier, sameFastSpeed } from './ModelSpeed';
 import { RemoteSession, readStr } from './TaskModels';
+import { PluginEngine, pluginEngineKey } from '../plugin-engines/PluginEngines';
 import { modelNeedsReselection } from '../ComposerCatalog';
 
-export const SESSION_AGENT_KINDS: string[] = ['claude-code', 'codex', 'pi'];
+export const SESSION_AGENT_KINDS: string[] = ['claude-code', 'codex', 'pi', 'acp'];
 
 export function isRuntimeRouteMutation(channel: string): boolean {
   return ['maker:set-model', 'maker:set-effort', 'maker:set-fast-mode',
@@ -48,7 +49,7 @@ export function runtimeRouteNeedsRemoteCatalog(
 export function sessionAgentSwitchIntentApplied(session: RemoteSession,
   intent: SessionAgentSwitchIntent): boolean {
   const profile = session.runtimeEffective ?? session;
-  const agentKind = session.agentKind === 'codex' || session.agentKind === 'pi'
+  const agentKind = session.agentKind === 'codex' || session.agentKind === 'pi' || session.agentKind === 'acp'
     ? session.agentKind : 'claude-code';
   const currentLocation = session.agentDeviceId.length > 0 ? session.agentDeviceId : null;
   return intent.targetAgentKind === agentKind && intent.model === profile.model
@@ -62,7 +63,7 @@ export function sessionAgentSwitchIntentApplied(session: RemoteSession,
 export function sessionSendNeedsModelReselection(visibility: Map<string, boolean>,
   session: RemoteSession, intent: SessionAgentSwitchIntent | null): boolean {
   if (runtimeRouteNeedsRemoteCatalog(session, intent)) return false;
-  const agentKind = session.agentKind === 'codex' || session.agentKind === 'pi'
+  const agentKind = session.agentKind === 'codex' || session.agentKind === 'pi' || session.agentKind === 'acp'
     ? session.agentKind : 'claude-code';
   return modelNeedsReselection(visibility, intent?.targetAgentKind ?? agentKind,
     intent?.model ?? session.model, intent?.providerId ?? session.providerId);
@@ -132,16 +133,28 @@ export async function setPluginSessionModel(send: SendSessionAgentIntent, taskHo
   if (result !== undefined && result !== null && typeof result === 'object' && !Array.isArray(result)) {
     const reply = result as Record<string, Object>;
     if (reply['superseded'] === true) throw new Error('模型设置已被更新，请重试');
+    if (reply['previousSettingsRetained'] === true || reply['accepted'] === false) {
+      throw new Error('MODEL_ROUTING_SWITCH_REJECTED');
+    }
     if (reply['deferred'] === true || (typeof reply['effectiveModelId'] === 'string'
       && reply['effectiveModelId'] !== model)) throw new Error('电脑尚未确认所选模型');
   }
   await confirmed();
 }
 
+/** Call before sending a routed ACP intent or same-provider model mutation. */
+export function assertAcpSwitchCapabilities(provider: string, pluginCapabilities: PluginEngine | null = null): void {
+  if (!pluginCapabilities || pluginCapabilities.providerId !== provider || pluginCapabilities.availability !== 'available'
+    || !pluginCapabilities.permissionModes.some((mode: string): boolean => !!mode && mode !== 'plan' && mode !== 'bypassPermissions')) {
+    throw new Error('MODEL_ROUTING_ACP_CAPABILITIES_UNAVAILABLE');
+  }
+}
+
 /** Mutation always targets the task owner, never the execution peer from its provider row. */
 export function sendSessionAgentIntent(send: SendSessionAgentIntent, taskHost: string, sessionId: string,
   agent: string, model: string, provider: string, effort: string, fast: boolean | string,
-  relocation: string | null | undefined): Promise<Object | undefined> {
+  relocation: string | null | undefined, pluginCapabilities: PluginEngine | null = null): Promise<Object | undefined> {
+  if (agent === 'acp') assertAcpSwitchCapabilities(provider, pluginCapabilities);
   const args: Object[] = [sessionId, agent, model, provider, effort, fast];
   if (relocation !== undefined) {
     const location = new SwitchLocation();
@@ -166,6 +179,7 @@ export function parseSessionAgentSwitchIntent(value: Object | undefined): Sessio
   if (providerValue !== undefined && providerValue !== null && typeof providerValue !== 'string') {
     return null;
   }
+  if (targetAgentKind === 'acp' && (typeof providerValue !== 'string' || !pluginEngineKey(providerValue))) return null;
   const effortValue = raw['effort'];
   if (effortValue !== undefined && typeof effortValue !== 'string') return null;
   const locationValue = raw['agentDeviceId'];

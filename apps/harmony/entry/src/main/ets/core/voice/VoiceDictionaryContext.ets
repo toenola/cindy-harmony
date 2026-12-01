@@ -49,7 +49,8 @@ export async function loadVoiceContext(host: string, before: string, after: stri
   if (!active()) return context;
   const snapshot = services.voiceDictionary.snapshot(host);
   context.dictionary = voiceDictionaryTerms(snapshot);
-  context.dictionaryAliasHints = snapshot?.entries.filter((entry): boolean => entry.aliases.length > 0)
+  context.asrEntries = snapshot?.entries;
+  context.dictionaryAliasHints = snapshot?.entries
     .map((entry): VoiceAliasHint => ({ term: entry.text, frequency: entry.frequency,
       aliases: entry.aliases.map((alias): VoiceAlias => ({ text: alias.text, count: alias.count })) }));
   context.history = getVoiceHistoryStore().read(owner, host);
@@ -82,4 +83,11 @@ export function recordVoiceHistory(host: string, text: string, current: () => bo
   const owner = historyOwner(services);
   return getVoiceHistoryStore().record(owner, host, text,
     (): boolean => !!scope && scope === services.moduleScope && current() && ownsHost(services, host));
+}
+
+export function replaceVoiceHistory(host: string, from: string, to: string, current: () => boolean): Promise<void> {
+  const services = AppServices.instance;
+  const scope = services.moduleScope;
+  return getVoiceHistoryStore().replaceLatest(historyOwner(services), host, from, to,
+    (): boolean => !!scope && services.moduleScope === scope && current() && ownsHost(services, host));
 }

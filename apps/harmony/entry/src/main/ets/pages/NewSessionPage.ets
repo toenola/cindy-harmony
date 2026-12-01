@@ -5,8 +5,8 @@ import { i18n } from '@kit.LocalizationKit';
 import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceContract';
 import { getVoiceInputService } from '../core/voice/VoiceInputService';
 import { VoiceMicrophonePermission } from '../core/voice/VoiceCapture';
-import { VoiceDraftRange, VoicePageRun } from '../core/voice/VoicePageRun';
-import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory } from '../core/voice/VoiceDictionaryContext';
+import { VoiceDraftRange, VoicePageRun, VoiceRecoveryCallbacks } from '../core/voice/VoicePageRun';
+import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory, replaceVoiceHistory } from '../core/voice/VoiceDictionaryContext';
 import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { ComposerDockBackdrop } from '../components/ComposerDockBackdrop';
 import { UiIconButton } from '../components/common/UiActions';
@@ -54,7 +54,7 @@ import { IncomingComposerPagePort } from '../core/IncomingComposerPagePort';
 import { IncomingShareDestination } from '../core/incoming-share/IncomingShareStore';
 import { IncomingComposerDelivery, IncomingComposerFile, incomingComposerReceipts } from '../core/incoming-share/IncomingComposerDraftBridge';
 import { ModelRoute, ModelRouteRow, buildModelRoutingNote } from '../core/model-routing/ModelRoutingModels';
-import { routedCreationRuntime } from '../core/model-routing/ModelRoutingCreation';
+import { routedAcpEngine, routedAcpExecutionDevice, routedCreationRuntime } from '../core/model-routing/ModelRoutingCreation';
 import { AppServices } from '../core/AppServices';
 import { ModelRoutingContext, ModelRoutingSnapshot, ModelRoutingTicket } from '../core/model-routing/ModelRoutingStore';
 import { ModelRoutingPanel } from '../components/model-routing/ModelRoutingPanel';
@@ -390,6 +390,8 @@ export struct NewSessionPageContent {
   @State private voiceElapsedMs: number = 0;
   @State private voiceLevel: number = 0;
   @State private voicePermissionDenied: boolean = false;
+  @State private canRetryVoice: boolean = false;
+  @State private canUndoVoice: boolean = false;
   private readonly voiceRun: VoicePageRun = new VoicePageRun();
   private voiceLearning?: VoiceDictionaryLearningTracker;
   private voiceLearningCurrent?: () => boolean;
@@ -441,6 +443,16 @@ export struct NewSessionPageContent {
     const host = device;
     const language = i18n.System.getSystemLanguage();
     const insertion = new VoiceLearningInsertion();
+    const recovery = new VoiceRecoveryCallbacks();
+    recovery.changed = (retry: boolean, undo: boolean): void => {
+      this.canRetryVoice = retry;
+      this.canUndoVoice = undo;
+    };
+    recovery.draft = (): string => this.input;
+    recovery.restore = (text: string): void => this.applyNewSessionInput(text);
+    recovery.replaceHistory = (from: string, to: string): void => {
+      void replaceVoiceHistory(host, from, to, current).catch((): void => {});
+    };
     this.voiceRun.start(getVoiceInputService(), language, range.context(),
       new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot): void => {
         this.projectVoiceState(state);
@@ -453,6 +465,9 @@ export struct NewSessionPageContent {
           }
           this.voiceLearning?.capture(insertion);
           this.voiceLearning?.inspectDraft(this.input);
+          if (state.refined && insertion.draft === this.input) {
+            this.voiceRun.offerUndo(insertion.draft, insertion.start, state.transcript, insertion.refinedText, current);
+          }
         }
       }, (text: string): void => {
         const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
@@ -466,7 +481,7 @@ export struct NewSessionPageContent {
         insertion.end = insertion.start + text.length;
         insertion.uiLanguage = language;
         void recordVoiceHistory(host, text, current).catch((): void => {});
-      }, (active: () => boolean) => loadVoiceContext(host, range.beforeCursor, range.afterCursor, active));
+      }, (active: () => boolean) => loadVoiceContext(host, range.beforeCursor, range.afterCursor, active), recovery);
   }
 
   private projectVoiceState(state: VoiceSnapshot): void {
@@ -637,6 +652,7 @@ export struct NewSessionPageContent {
     this.newSessionDocument = reconcileComposerProjectedText(this.newSessionDocument, value);
     this.input = composerDocumentProjectedText(this.newSessionDocument);
     this.voiceLearning?.inspectDraft(this.input);
+    this.voiceRun.inspectDraft(this.input);
     this.newSessionInputRevision++;
     AppServices.instance.composerDrafts.save(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDocument, this.newSessionDraftDevice);
     this.scheduleNewSessionDraftCheckpoint();
@@ -2631,6 +2647,34 @@ export struct NewSessionPageContent {
   /** Resolve runtime permissions/plan/speed against the final target engine without changing
    * the user's underlying draft, preferences or selected model. */
   private async applyRoutingCreation(params: NewSessionCreationParams, route: ModelRoute, isCurrent: () => boolean): Promise<void> {
+    if (route.agentKind === 'acp') {
+      if (this.workspaceKind === 'project' && this.worktreeEnabled) throw new Error('MODEL_ROUTING_ENGINE_UNSUPPORTED');
+      const executionDevice = routedAcpExecutionDevice(route.agentDeviceId, params.deviceId);
+      const host = executionDevice || params.deviceId;
+      const engines = await AppServices.instance.pluginEngines.load(host);
+      if (!isCurrent()) throw new Error('MODEL_ROUTING_STALE');
+      const engine = routedAcpEngine(route, engines, host !== params.deviceId);
+      const data: Record<string, Object> = {};
+      const runtime = routedCreationRuntime(route, data, undefined,
+        this.permissionMode === 'plan' ? this.permissionModeBeforePlan : this.permissionMode, this.planModeEnabled, engine);
+      const permission = runtime.permissionMode;
+      params.createOptions = pluginCreateOptions(params.createOptions, engine, route.model, executionDevice);
+      params.createOptions['permissionMode'] = permission;
+      params.createOptions['planMode'] = false;
+      params.planModeArm = false;
+      params.legacyPlanRestore = '';
+      params.session.agentKind = 'acp';
+      params.session.model = route.model;
+      params.session.providerId = route.providerId;
+      params.session.agentDeviceId = executionDevice;
+      params.session.permissionMode = permission;
+      params.session.planModeEnabled = permission === 'plan';
+      params.createOptions['effort'] = runtime.effort;
+      params.session.effort = runtime.effort;
+      params.session.fastMode = false;
+      params.session.fastModeTier = '';
+      return;
+    }
     const kind: NewAgentKind = route.agentKind === 'codex' ? 'codex' : route.agentKind === 'pi' ? 'pi' : 'claude-code';
     const capabilitiesRequest = new DlInvokeOptions(); capabilitiesRequest.channel = 'maker:get-capabilities'; capabilitiesRequest.args = [kind];
     const rawCapabilities = unwrapInvokeResult(await AppServices.instance.client.invoke(params.deviceId, capabilitiesRequest));
@@ -2744,6 +2788,7 @@ export struct NewSessionPageContent {
     const ownerEpoch = AppServices.instance.auth.sessionEpoch;
     const isCurrent = (): boolean => this.runtimeRequestIsCurrent(deviceId, agent, generation)
       && ownerEpoch === AppServices.instance.auth.sessionEpoch && AppServices.instance.auth.isLoggedIn;
+    this.voiceRun.clearRecovery();
     this.voiceLearning?.flush();
     this.creating = true;
     if (!pluginChosen && !routeChosen) await this.loadProviderModelOptions(agent, deviceId, generation);
@@ -2864,7 +2909,7 @@ export struct NewSessionPageContent {
         if (routeTicket !== null) routing.cancel(routeTicket);
         this.creating = false;
         const unsupported = failure instanceof Error
-          && failure.message.indexOf('MODEL_ROUTING_ENGINE_UNSUPPORTED') >= 0;
+          && /MODEL_ROUTING_(?:ENGINE_UNSUPPORTED|ACP_CAPABILITIES_UNAVAILABLE)/.test(failure.message);
         this.error = harmonyV12String(this.getUIContext().getHostContext(),
           unsupported ? 'v139_route_engine' : 'v139_route_unavailable');
         return;
@@ -4045,6 +4090,10 @@ export struct NewSessionPageContent {
         voiceElapsedMs: this.voiceElapsedMs,
         voiceLevel: this.voiceLevel,
         voicePermissionDenied: this.voicePermissionDenied,
+        canRetryVoice: this.canRetryVoice,
+        canUndoVoice: this.canUndoVoice,
+        onRetryVoice: (): void => { this.voiceRun.retryFailed(); },
+        onUndoVoice: (): void => { this.voiceRun.undoRefinement(); },
         onVoiceStart: () => this.startComposerVoice(),
         onVoiceStop: () => this.voiceRun.stop(),
         onVoiceCancel: () => this.cancelPageVoice(),

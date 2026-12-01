@@ -116,6 +116,7 @@ export class PluginEngineStore {
   }
 
   readUsage(deviceId: string, providerId: string): Promise<PluginUsage | null> {
+    if (providerId.includes('~')) return Promise.resolve(null);
     const scope = this.syncScope();
     const key = pluginEngineKey(providerId);
     if (!scope || !deviceId || !key) return Promise.resolve(null);

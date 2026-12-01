@@ -83,5 +83,9 @@ test('host failure or superseded ACP change leaves the previous displayed model 
     'A','s','carbon','acp-plugin:agy:agy',commit), /host rejected/);
   await assert.rejects(setPluginSessionModel(async () => ({superseded:true}),
     'A','s','carbon','acp-plugin:agy:agy',commit));
+  for (const reply of [{ previousSettingsRetained: true }, { accepted: false }]) {
+    await assert.rejects(setPluginSessionModel(async () => reply,
+      'A','s','carbon','acp-plugin:agy:agy',commit), /MODEL_ROUTING_SWITCH_REJECTED/);
+  }
   assert.equal(label,'neon');
 });

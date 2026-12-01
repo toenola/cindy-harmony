@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { gzipSync, gunzipSync } from 'node:zlib'
 const gzip = async (bytes, decompress) => decompress ? gunzipSync(bytes) : gzipSync(bytes)
-import { createHosted, decodeVolcengineMessage } from '../entry/src/main/ets/core/voice/portable/HostedAsrAdapters.js'
+import { createHosted, MobileRealtimeAsrProvider, decodeVolcengineMessage, buildSessionUpdateMessage } from '../entry/src/main/ets/core/voice/portable/HostedAsrAdapters.js'
 
 function provider(ticket) {
   return createHosted('en', ticket, () => { throw new Error('Unexpected socket') },
@@ -49,12 +49,13 @@ test('Volcengine handshake, gzip audio, transcript and final packet use the Mobi
       events = callbacks
       queueMicrotask(callbacks.open)
       return {send(data){sent.push(new Uint8Array(data))},close(){}}
-    }, value=>new TextEncoder().encode(value),bytes=>new TextDecoder().decode(bytes), gzip)
+    }, value=>new TextEncoder().encode(value),bytes=>new TextDecoder().decode(bytes), gzip, () => ({dictionary:['Cindy'],history:[]}))
   asr.onEvent(event=>output.push(event))
   await asr.start()
   await new Promise(resolve=>setImmediate(resolve))
   const init = JSON.parse(gunzipSync(sent[0].subarray(8)).toString())
   assert.equal(init.request.model_name, 'bigmodel')
+  assert.deepEqual(JSON.parse(init.request.corpus.context).hotwords,[{word:'Cindy'}])
   assert.equal(init.audio.rate,16000)
   const pcm = new Int16Array(3200).fill(350)
   asr.appendAudio(pcm.buffer)
@@ -70,4 +71,44 @@ test('Volcengine handshake, gzip audio, transcript and final packet use the Mobi
   await flush
   assert(output.some(e=>e.text==='hello'))
   await asr.stop()
+})
+
+test('Qwen receives corpus text and realtime whisper omits the unsupported prompt', () => {
+  const hints = {hotwords:['Cindy'], recentContext:['prior term']}
+  const qwen = buildSessionUpdateMessage('qwen3-asr-flash-realtime','en',16000,'qwen-asr-server-vad',hints)
+  assert.match(qwen.session.input_audio_transcription.corpus.text,/Cindy/)
+  assert.match(qwen.session.input_audio_transcription.corpus.text,/prior term/)
+  const whisper = buildSessionUpdateMessage('gpt-realtime-whisper','en',16000,'openai-transcription-manual',hints)
+  assert.equal(Object.hasOwn(whisper.session.audio.input.transcription,'prompt'),false)
+})
+
+test('OpenAI prompt rejection retries once on the same websocket before readiness', async () => {
+  const sent = [], events = []
+  let socket
+  class Socket {
+    readyState = 1
+    constructor() { socket = this; queueMicrotask(() => this.onopen()) }
+    send(data) { sent.push(JSON.parse(data)) }
+    close() {}
+    receive(data) { this.onmessage({data:JSON.stringify(data)}) }
+  }
+  const provider = new MobileRealtimeAsrProvider({
+    credential:{asr:{auth:'api-key',mode:'realtime-websocket',protocolProfile:'openai-transcription-manual',model:'gpt-4o-transcribe'}},
+    getHints:()=>({hotwords:['Cindy'],recentContext:[]}),websocketFactory:Socket,
+    connectionProvider:async()=>({websocketUrl:'wss://invalid.test',authorizationToken:'fixture'})})
+  provider.onEvent(event=>events.push(event.type))
+  const ready = provider.start()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(sent[0].session.audio.input.transcription.prompt,'Cindy')
+  const rejected = {type:'error',error:{param:'session.audio.input.transcription.prompt',message:'unsupported prompt'}}
+  socket.receive(rejected)
+  assert.equal(sent.length,2)
+  assert.equal(Object.hasOwn(sent[1].session.audio.input.transcription,'prompt'),false)
+  assert.deepEqual(events,[])
+  socket.receive(rejected)
+  assert.equal(sent.length,2)
+  assert.deepEqual(events,['error'])
+  socket.receive({type:'session.updated'})
+  await ready
+  await provider.stop()
 })

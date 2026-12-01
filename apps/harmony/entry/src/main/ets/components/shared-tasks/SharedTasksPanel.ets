@@ -76,7 +76,7 @@ export struct SharedTasksPanel {
         UiIconButton({
           glyph: $r('sys.symbol.arrow_clockwise'), label: this.labels.refresh,
           actionEnabled: !this.loading && !this.busy,
-          onAction: (): void => { void this.store.refresh(); },
+          onAction: (): void => { void this.store.refresh(true); },
         })
         UiIconButton({
           glyph: $r('sys.symbol.plus'), label: this.labels.join,
@@ -95,7 +95,7 @@ export struct SharedTasksPanel {
         if (this.issue) {
           UiInlineError({ message: this.labels.issue(this.issue),
             actionLabel: this.labels.refresh,
-            onAction: !this.loading && !this.busy ? (): void => { void this.store.refresh(); } : undefined,
+            onAction: !this.loading && !this.busy ? (): void => { void this.store.refresh(true); } : undefined,
           })
         }
         if (this.loading || this.busy) {

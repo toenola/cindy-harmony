@@ -1,3 +1,5 @@
+import { joinRefinedSegments } from './portable/pauseRefinement';
+import { buildFuzzyUserDictionaryMatches } from './portable/dictionaryFuzzyMatch';
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { HarmonyHttp, HttpResponseData } from '../../network/HarmonyHttp';
@@ -102,6 +104,12 @@ export class VoiceRefineBudget {
     return value;
   }
 
+  remaining(key: string, limit: number): number {
+    const row = this.row(key);
+    const count = limit === 0 ? 0 : Number.isInteger(limit) && limit > 0 ? limit : 2;
+    return row.final ? 0 : Math.max(0, count - row.used);
+  }
+
   reserve(key: string, limit: number, final: boolean): boolean {
     const count = limit === 0 ? 0 : Number.isInteger(limit) && limit > 0 ? limit : 2;
     const row = this.row(key);
@@ -181,27 +189,8 @@ export interface VoiceContextWithAliases extends VoiceContext {
 
 function matchText(value: string): string { return value.replace(/\s+/g, ' ').trim().toLocaleLowerCase(); }
 
-export function voiceAliasMatches(text: string, hints: VoiceAliasHint[]): string {
-  const transcript = matchText(text);
-  if (!transcript) return '';
-  const result: string[] = [];
-  const seen = new Set<string>();
-  const ordered = hints.slice(0, 1000).sort((a: VoiceAliasHint, b: VoiceAliasHint): number =>
-    b.frequency - a.frequency || (b.aliases[0]?.count ?? 0) - (a.aliases[0]?.count ?? 0));
-  for (const hint of ordered) {
-    const term = matchText(hint.term);
-    if (!term || seen.has(term)) continue;
-    const alias = hint.aliases.slice(0, 8).sort((a: VoiceAlias, b: VoiceAlias): number =>
-      b.count - a.count || b.text.length - a.text.length).find((item: VoiceAlias): boolean => {
-        const key = matchText(item.text);
-        return !!key && key !== term && transcript.includes(key);
-      });
-    if (!alias) continue;
-    seen.add(term);
-    result.push('- “' + alias.text + '” 可能是 “' + hint.term + '”');
-    if (result.length >= 12) break;
-  }
-  return result.join('\n').slice(0, 1800).trim();
+export function voiceAliasMatches(text: string, hints: VoiceAliasHint[], dictionary: string = ''): string {
+  return buildFuzzyUserDictionaryMatches(text, hints, dictionary) ?? '';
 }
 
 export interface VoiceRefinementResult {
@@ -217,10 +206,14 @@ function refinementResult(text: string, refined: boolean): VoiceRefinementResult
 function bodyFor(input: VoiceRefineRequest, warm: boolean): string {
   const payload: Record<string, Object> = {};
   payload['promptVersion'] = VOICE_REFINER_VERSION;
-  payload['context'] = voicePromptContext(input.language, input.context);
+  const context = voicePromptContext(input.language, input.context);
+  if (!warm && input.precedingRefinedText) {
+    context['selectionBefore'] = joinRefinedSegments(input.context.beforeCursor ?? '', input.precedingRefinedText).slice(-1200);
+  }
+  payload['context'] = context;
   payload['dictationText'] = warm ? '' : input.transcript.trim();
   const matches = !warm ? voiceAliasMatches(input.transcript,
-    (input.context as VoiceContextWithAliases).dictionaryAliasHints ?? []) : '';
+    (input.context as VoiceContextWithAliases).dictionaryAliasHints ?? [], String((payload['context'] as Record<string, Object>)['userDictionary'] ?? '')) : '';
   if (matches) payload['userDictionaryMatches'] = matches;
   const wrapper: Record<string, Object> = {};
   wrapper['schemaName'] = 'dictation_refinement';
@@ -292,6 +285,11 @@ export class HarmonyVoiceRefiner implements VoiceRefiner {
     if (!input.sessionId || !input.isCurrent() ||
       (input.baseUrl !== VOICE_CN_URL && input.baseUrl !== VOICE_GLOBAL_URL)) return '';
     return input.baseUrl + '/api/voice/sessions/' + encodeURIComponent(input.sessionId);
+  }
+
+  remaining(input: VoiceRefineRequest): number {
+    const base = this.base(input);
+    return base ? this.budget.remaining(base, input.requestLimit) : 0;
   }
 
   async warmup(input: VoiceRefineRequest): Promise<void> {

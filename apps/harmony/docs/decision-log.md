@@ -231,3 +231,9 @@ Mobile 的语音按钮从按下起录，长按松手可依据落点发送。鸿�
 ## 鸿蒙界面语言范围（2026-12-01）
 
 - 用户决定鸿蒙端不再维护日文、韩文。界面资源只保留简体中文（base）、英文（en_US）、繁体中文（zh_TW）。此决定不缩减语音服务可识别的语言。
+
+## v1.4.0 鸿蒙删除任务暂不传 `deleteTarget`（2026-12-01）
+
+鸿蒙目前不解析 `sideChatPromoted`，因此不猜测 `deleteTarget`。普通任务删除不受影响。若桌面端已将跟进对话提升为独立任务（`source === 'side-chat' && sideChatPromoted === true`），桌面端会按前置条件拒绝不带 `deleteTarget` 的删除请求。鸿蒙将这条明确拒绝判为 `rejected` 并提示，保留任务，不判为 `unknown`，也不发终态补读。
+
+依据为桌面端 `apps/desktop/src/main/localDb/sessionDeleteTarget.ts:34–60` 与 agy 复审 `.worktrees/specs/v1.4.0-review-item3-agy.md`。待鸿蒙接入权威的跟进对话状态后，再补 `deleteTarget` 透传与旧宿主降级。

@@ -18,6 +18,7 @@ export function sharedTaskIssue(issue: string, locale: string): string {
     case 'self': return ['不能加入自己发起的共享，请直接打开原任务。','無法加入自己發起的共享，請直接開啟原任務。','Open your original task instead of joining your own invitation.','自分の招待には参加できません。元のタスクを開いてください。','자신의 초대로 참여할 수 없습니다. 원래 작업을 여세요.'][index];
     case 'full': return ['已达到共享名额，请先管理已有共享。','已達到共享名額，請先管理現有共享。','The sharing limit has been reached. Manage existing shared tasks first.','共有の上限に達しました。既存の共有を確認してください。','공유 한도에 도달했습니다. 기존 공유 작업을 관리하세요.'][index];
     case 'different-server': case 'invitation': case 'invalid': return ['邀请无效、过期或不属于当前共享服务，请检查后重试。','邀請無效、過期或不屬於目前共享服務，請檢查後重試。','The invitation is invalid, expired, or belongs to another sharing service.','招待が無効、期限切れ、または別の共有サービス用です。','초대가 유효하지 않거나 만료되었거나 다른 공유 서비스의 초대입니다.'][index];
+    case 'remote-disabled': return ['这台电脑的远程控制不可用。请在电脑上检查远程控制权限。','這台電腦的遠端控制無法使用。請在電腦上檢查遠端控制權限。','Remote control is unavailable on this computer. Check its remote control permissions.'][index];
     case 'forbidden': return ['你没有执行此操作的权限。','你沒有執行此操作的權限。','You do not have permission for this action.','この操作の権限がありません。','이 작업을 수행할 권한이 없습니다.'][index];
     default: return ['共享状态更新失败，请检查连接后重试。','共享狀態更新失敗，請檢查連線後重試。','Could not update sharing. Check the connection and try again.','共有状態を更新できませんでした。接続を確認して再試行してください。','공유 상태를 업데이트하지 못했습니다. 연결을 확인하고 다시 시도하세요.'][index];
   }

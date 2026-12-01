@@ -1,7 +1,7 @@
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
 import { RemoteReadRetries } from './RemoteReadRetries';
 import { common } from '@kit.AbilityKit';
-import { PersistentInputOutbox } from './PersistentInputOutbox';
+import { InputOutboxFilePort, PersistentInputOutbox } from './PersistentInputOutbox';
 /**
  * Harmony 输入队列。
  *
@@ -96,7 +96,14 @@ function replacePastedRanges(text: string, ranges: Object[]): string {
   return parts.join('');
 }
 
+export class UnsentInput {
+  item: QueuedInputItem = new QueuedInputItem();
+  generation: string = '';
+  receivedAt: number = 0;
+}
+
 export class InputProjectionState {
+  unsentInputs: UnsentInput[] = [];
   sessionId: string = '';
   pendingQueue: QueuedInputItem[] = [];
   steeringQueueClientIds: string[] = [];
@@ -170,6 +177,7 @@ export function pendingInputPhase(failed: boolean, sending: boolean, editing: bo
 }
 
 export class PendingQueueBubble {
+  unsentGeneration: string = '';
   clientId: string = '';
   text: string = '';
   phase: string = 'queued';
@@ -193,7 +201,7 @@ export function pendingQueueBubbleRenderKey(item: PendingQueueBubble): string {
     contentHash = ((contentHash * 31) + content.charCodeAt(i)) >>> 0;
   }
   return `message-${item.clientId}-${item.phase}-${item.queueIndex}-${contentHash}`
-    + `-${item.images.length}-${item.files.length}-${item.deliveryState}-${item.deliveryRetryAllowed}`;
+    + `-${item.images.length}-${item.files.length}-${item.deliveryState}-${item.deliveryRetryAllowed}-${item.unsentGeneration}`;
 }
 
 function readStringArray(value: Object | undefined): string[] {
@@ -327,6 +335,22 @@ export function parseInputProjection(
       if (item !== null) state.pendingQueue.push(item);
     }
   }
+  const unsent = raw['unsentInputs'];
+  if (Array.isArray(unsent)) {
+    for (const value of unsent as Object[]) {
+      const entry = recordOrEmpty(value);
+      const generation = readStr(entry, 'generation');
+      const item = parseQueuedInputItem(recordOrEmpty(entry['item']));
+      if (!generation.trim() || generation.length > 64 || item === null || item.clientId.length > 256
+        || !item.clientId.trim() || state.unsentInputs.some((row: UnsentInput): boolean => row.item.clientId === item.clientId)) continue;
+      const row = new UnsentInput();
+      row.item = item;
+      row.generation = generation;
+      row.receivedAt = typeof entry['receivedAt'] === 'number' && Number.isFinite(entry['receivedAt'] as number) ? entry['receivedAt'] as number : 0;
+      state.unsentInputs.push(row);
+      if (state.unsentInputs.length === 4) break;
+    }
+  }
   state.steeringQueueClientIds = readStringArray(raw['steeringQueueClientIds']);
   state.queuePaused = readBool(raw, 'queuePaused', false);
   state.queueExpanded = readBool(raw, 'queueExpanded', false);
@@ -351,8 +375,17 @@ export function parseInputProjection(
 }
 
 export class InputQueueStore {
-  private readonly persistentOutbox: PersistentInputOutbox = new PersistentInputOutbox();
-  private readonly sharedPersistentOutbox: PersistentInputOutbox = new PersistentInputOutbox();
+  private readonly persistentOutbox: PersistentInputOutbox;
+  private readonly sharedPersistentOutbox: PersistentInputOutbox;
+
+  constructor(files?: InputOutboxFilePort, filesDir?: string) {
+    this.persistentOutbox = new PersistentInputOutbox(files);
+    this.sharedPersistentOutbox = new PersistentInputOutbox(files);
+    if (files !== undefined && filesDir !== undefined) {
+      this.persistentOutbox.initFilesDir(filesDir);
+      this.sharedPersistentOutbox.initFilesDir(filesDir);
+    }
+  }
   private outbox(device: string): PersistentInputOutbox { return invokePhysicalPeerId(device) !== device ? this.sharedPersistentOutbox : this.persistentOutbox; }
 
   initPersistence(context: common.Context): void {
@@ -398,6 +431,7 @@ export class InputQueueStore {
   private removeOutboxIfHostOwns(deviceId: string, sessionId: string, projection: InputProjectionState): void {
     const owned = new Set<string>();
     for (const item of projection.pendingQueue) owned.add(item.clientId);
+    for (const row of projection.unsentInputs) owned.add(row.item.clientId);
     for (const receipt of projection.deliveryReceipts) {
       if (receipt.state !== 'unknown') owned.add(receipt.clientId);
     }
@@ -668,6 +702,7 @@ export class InputQueueStore {
     if (projection?.queueAbortPending === true) return;
     const referenced = new Set<string>();
     for (const item of projection?.pendingQueue ?? []) referenced.add(item.clientId);
+    for (const row of projection?.unsentInputs ?? []) referenced.add(row.item.clientId);
     for (const clientId of projection?.steeringQueueClientIds ?? []) referenced.add(clientId);
     for (const clientId of projection?.queueEditLocks ?? []) referenced.add(clientId);
     for (const clientId of projection?.queueInteractionLocks ?? []) referenced.add(clientId);
@@ -929,11 +964,25 @@ export class InputQueueStore {
       bubbles.push(bubble);
     }
     const ownerDeviceId = deviceId || this.sessionDevices.get(sessionId) || '';
-    for (const bubble of bubbles) {
+    const retained = new Set<string>();
+    for (const row of projection.unsentInputs) retained.add(row.item.clientId);
+    const visible: PendingQueueBubble[] = [];
+    for (const row of projection.unsentInputs) {
+      const bubble = new PendingQueueBubble();
+      bubble.clientId = row.item.clientId;
+      bubble.text = queuedInputDisplayText(row.item);
+      bubble.images = row.item.images;
+      bubble.files = row.item.files;
+      bubble.phase = 'unsent';
+      bubble.unsentGeneration = row.generation;
+      visible.push(bubble);
+    }
+    visible.push(...bubbles.filter((bubble: PendingQueueBubble): boolean => !retained.has(bubble.clientId)));
+    for (const bubble of visible) {
       bubble.deliveryState = this.getInputDeliveryState(sessionId, bubble.clientId, ownerDeviceId);
       bubble.deliveryRetryAllowed = this.canRetryInputDelivery(sessionId, bubble.clientId, ownerDeviceId);
     }
-    return bubbles;
+    return visible;
   }
 
   handleProjectionPush(payload: Object | undefined, deviceId: string = ''): void {
@@ -951,7 +1000,8 @@ export class InputQueueStore {
     this.reconcileTransientState(projection);
     this.recordRemoteEvidence(
       projection.sessionId,
-      projection.pendingQueue.map((item: QueuedInputItem) => item.clientId),
+      projection.pendingQueue.map((item: QueuedInputItem) => item.clientId)
+        .concat(projection.unsentInputs.map((row: UnsentInput): string => row.item.clientId)),
       false,
     );
     this.notify();
@@ -973,6 +1023,9 @@ export class InputQueueStore {
     });
     const projection = this.getProjection(sessionId, deviceId);
     if (projection !== undefined) {
+      for (const row of projection.unsentInputs) {
+        if (clientIds.has(row.item.clientId)) tracked.add(row.item.clientId);
+      }
       for (let i = 0; i < projection.pendingQueue.length; i++) {
         const id = projection.pendingQueue[i].clientId;
         if (clientIds.has(id)) tracked.add(id);
@@ -1001,6 +1054,11 @@ export class InputQueueStore {
     this.recordRemoteEvidence(sessionId, delivered, true);
     let changed = false;
     if (projection !== undefined) {
+      const remaining = projection.unsentInputs.filter((row: UnsentInput): boolean => !tracked.has(row.item.clientId));
+      if (remaining.length !== projection.unsentInputs.length) {
+        projection.unsentInputs = remaining;
+        changed = true;
+      }
       const nextPending = projection.pendingQueue.filter(
         (item: QueuedInputItem) => !tracked.has(item.clientId));
       if (nextPending.length !== projection.pendingQueue.length) {
@@ -1046,7 +1104,28 @@ export class InputQueueStore {
     next: InputProjectionState,
     deviceId: string = '',
   ): void {
-    this.applyInputDeliveryReceipts(sessionId, next, deviceId);
+    const ownerDeviceId = deviceId || this.sessionDevices.get(sessionId) || '';
+    if (!this.allowsUnsent(ownerDeviceId)) next.unsentInputs = [];
+    const retained = new Set<string>();
+    for (const row of next.unsentInputs) {
+      const id = row.item.clientId;
+      retained.add(id);
+      this.clearSettlingClock(id);
+      this.clearTransientClient(id);
+      this.deferredDispatchClientIds.delete(id);
+    }
+    if (retained.size > 0) {
+      for (const bucket of [this.settlingBySession, this.deferredBySession, this.connectionWaitingBySession]) {
+        const remaining = (bucket.get(sessionId) ?? []).filter((item: QueuedInputItem): boolean => !retained.has(item.clientId));
+        if (remaining.length > 0) bucket.set(sessionId, remaining);
+        else bucket.delete(sessionId);
+      }
+      if (!this.connectionWaitingBySession.has(sessionId)) this.connectionDispatchTargets.delete(sessionId);
+    }
+    next.deliveryReceipts = next.deliveryReceipts.filter((receipt: InputDeliveryReceipt): boolean =>
+      !retained.has(receipt.clientId));
+    next.pendingQueue = next.pendingQueue.filter((item: QueuedInputItem): boolean => !retained.has(item.clientId));
+    this.applyInputDeliveryReceipts(sessionId, next, ownerDeviceId);
     const previous = this.projections.get(sessionId);
     if (previous !== undefined && previous.pendingQueue.length > 0) {
       const nextIds = new Set<string>();
@@ -1056,12 +1135,12 @@ export class InputQueueStore {
       for (let i = 0; i < previous.pendingQueue.length; i++) {
         const item = previous.pendingQueue[i];
         if (nextIds.has(item.clientId)) break;
-        if (!this.locallyRemovedClientIds.has(item.clientId)) vanished.push(item);
+        if (!retained.has(item.clientId) && !this.locallyRemovedClientIds.has(item.clientId)) vanished.push(item);
       }
       // steer 可以从中段移除，按上一投影的 steering id 单独补入 settling。
       for (let i = 0; i < previous.steeringQueueClientIds.length; i++) {
         const clientId = previous.steeringQueueClientIds[i];
-        if (nextIds.has(clientId) || this.locallyRemovedClientIds.has(clientId)
+        if (nextIds.has(clientId) || retained.has(clientId) || this.locallyRemovedClientIds.has(clientId)
           || vanished.some((item: QueuedInputItem) => item.clientId === clientId)) continue;
         const item = previous.pendingQueue.find((row: QueuedInputItem) => row.clientId === clientId);
         if (item !== undefined) vanished.push(item);
@@ -1093,7 +1172,7 @@ export class InputQueueStore {
       }
     });
     this.projections.set(sessionId, next);
-    if (deviceId.length > 0) this.removeOutboxIfHostOwns(deviceId, sessionId, next);
+    if (ownerDeviceId) this.removeOutboxIfHostOwns(ownerDeviceId, sessionId, next);
     if (removalResolved) void this.pumpDeferred(sessionId);
   }
 
@@ -1150,6 +1229,7 @@ export class InputQueueStore {
     for (let i = 0; i < projection.pendingQueue.length; i++) {
       ids.add(projection.pendingQueue[i].clientId);
     }
+    for (const row of projection.unsentInputs) ids.add(row.item.clientId);
     if (projection.inputDeliveryVersion === 1) {
       for (const receipt of projection.deliveryReceipts) {
         if (receipt.state !== 'unknown' && this.localDeliveries.get(projection.sessionId)?.has(receipt.clientId)) {
@@ -1690,6 +1770,8 @@ export class InputQueueStore {
   }
 
   async remove(deviceId: string, sessionId: string, clientId: string): Promise<void> {
+    if (this.getProjection(sessionId, deviceId).unsentInputs.some((row: UnsentInput): boolean =>
+      row.item.clientId === clientId)) return;
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     const delivery = this.localDeliveries.get(sessionId)?.get(clientId);
     if (delivery?.deviceId === deviceId) delivery.cancelled = true;
@@ -1906,6 +1988,88 @@ export class InputQueueStore {
     this.notify();
   }
 
+  /** Integrator supplies the owner scope predicate only when both capability declarations are enabled. */
+  setUnsentScope(allowed: (deviceId: string) => boolean): void {
+    this.unsentScope = allowed;
+  }
+
+  private unsentScope: (deviceId: string) => boolean = (_deviceId: string): boolean => false;
+
+  private allowsUnsent(deviceId: string): boolean {
+    return deviceId.length > 0 && this.unsentScope(deviceId);
+  }
+
+  private unsentOperations: Map<string, number> = new Map<string, number>();
+  private nextUnsentOperation: number = 0;
+
+  async mutateUnsent(deviceId: string, sessionId: string, clientId: string, generation: string,
+    action: string): Promise<void> {
+    if (action !== 'retry' && action !== 'delete') return;
+    const valid = (): boolean => this.allowsUnsent(deviceId) && this.sessionDeviceMatches(sessionId, deviceId)
+      && this.getProjection(sessionId, deviceId).unsentInputs.some((row: UnsentInput): boolean =>
+        row.item.clientId === clientId && row.generation === generation);
+    if (!valid()) return;
+    const scope = this.usageLimitScopeGeneration;
+    const dispatch = this.captureDispatchEpoch(sessionId);
+    const epoch = this.captureAuthorityEpoch(sessionId);
+    const client = this.client;
+    const connection = client?.connectionIdentity(deviceId);
+    const current = (): boolean => scope === this.usageLimitScopeGeneration
+      && this.dispatchEpochIsCurrent(sessionId, dispatch) && client === this.client
+      && connection === client?.connectionIdentity(deviceId) && this.allowsUnsent(deviceId)
+      && this.sessionDeviceMatches(sessionId, deviceId);
+    const key = JSON.stringify([scope, deviceId, sessionId, clientId, generation, dispatch]);
+    if (this.unsentOperations.has(key)) return;
+    const operation = ++this.nextUnsentOperation;
+    this.unsentOperations.set(key, operation);
+    let staleBeforeSend = false;
+    const intent: Record<string, Object> = {};
+    intent['action'] = action;
+    intent['clientId'] = clientId;
+    intent['generation'] = generation;
+    const options: Record<string, Object> = {};
+    options['unsentInput'] = intent;
+    // Existing invoke API is Object[]; the protocol requires an actual null, not a queue ID.
+    const args = JSON.parse(JSON.stringify([sessionId, null, options])) as Object[];
+    const apply = (value: Object | undefined, expected: number): boolean => {
+      const raw = recordOrEmpty(value);
+      if (readStr(raw, 'sessionId') !== sessionId || !Array.isArray(raw['pendingQueue'])) return false;
+      if (this.applyProjectionIfCurrent(sessionId, parseInputProjection(value, sessionId), expected, deviceId)) this.notify();
+      return true;
+    };
+    try {
+      try {
+        const result = await this.invoke(deviceId, 'maker:input:remove', args, (): void => {
+          if (!current() || !valid()) {
+            staleBeforeSend = true;
+            throw new DlError('CANCELLED', 'Unsent item changed', false);
+          }
+        });
+        if (!current() || apply(result, epoch)) return;
+      } catch (error) {
+        if (staleBeforeSend || !current()) return;
+        const reason = safeErrorMessage(error);
+        const refusalCode = error instanceof DlError ? error.code : '';
+        if (isSafeUnsentDlError(error)
+          || /^(ACCESS_REVOKED|REMOTE_DISABLED|PERMISSION_DENIED|CHANNEL_NOT_ALLOWED|INVALID_PARAMS|PRECONDITION_FAILED)$/.test(refusalCode) ||
+          /\[(ACCESS_REVOKED|REMOTE_DISABLED|PERMISSION_DENIED|CHANNEL_NOT_ALLOWED|INVALID_PARAMS|PRECONDITION_FAILED)\]/.test(reason)) {
+          throw new Error(reason);
+        }
+      }
+      if (!current() || this.captureAuthorityEpoch(sessionId) !== epoch) return;
+      const snapshot = await this.invoke(deviceId, 'maker:input:get-projection',
+        this.inputProjectionQueryArgs(deviceId, sessionId), (): void => {
+          if (!current()) throw new DlError('CANCELLED', 'Unsent scope changed', false);
+        });
+      if (current() && !apply(snapshot, epoch)) throw new Error('INVALID_INPUT_PROJECTION');
+    } catch (error) {
+      if (!current() || staleBeforeSend) return;
+      throw new Error(safeErrorMessage(error));
+    } finally {
+      if (this.unsentOperations.get(key) === operation) this.unsentOperations.delete(key);
+    }
+  }
+
   async retryLastError(deviceId: string, sessionId: string): Promise<void> {
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     const dispatchEpoch = this.captureDispatchEpoch(sessionId);
@@ -2027,7 +2191,8 @@ export class InputQueueStore {
     this.reconcileTransientState(projection);
     this.recordRemoteEvidence(
       sessionId,
-      projection.pendingQueue.map((item: QueuedInputItem) => item.clientId),
+      projection.pendingQueue.map((item: QueuedInputItem) => item.clientId)
+        .concat(projection.unsentInputs.map((row: UnsentInput): string => row.item.clientId)),
       false,
     );
     return true;

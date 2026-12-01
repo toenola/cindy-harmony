@@ -463,11 +463,11 @@ export class MessageStore {
   }
 
   private async requestVisibleHistory(deviceId: string, sessionId: string, older: boolean,
-    before: string = ''): Promise<HistoryPage> {
+    before: string = '', linkReady: boolean = false): Promise<HistoryPage> {
     const scope = JSON.stringify([this.snapshotResetEpoch, this.historyAccountScope,
       this.sessionLeaseRevisions.get(sessionId) ?? -1]);
     // LINK_ACCEPT carries the Host capability list; socket-online alone is insufficient.
-    if (this.linkOpener !== undefined) await this.linkOpener(deviceId);
+    if (!linkReady && this.linkOpener !== undefined) await this.linkOpener(deviceId);
     if (scope !== JSON.stringify([this.snapshotResetEpoch, this.historyAccountScope,
       this.sessionLeaseRevisions.get(sessionId) ?? -1])) throw new Error('History read superseded');
     const client = this.client;
@@ -2747,11 +2747,21 @@ export class MessageStore {
     if (!this.sessionReadAllowed(sessionId, deviceId)) return 0;
     if (!this.hasMore(sessionId, deviceId)) return 0;
     const generation = this.historyHealGenerations.get(sessionId) ?? 0;
+    const lease = this.sessionLeaseRevisions.get(sessionId) ?? -1;
     const current = this.messagesBySession.get(sessionId) ?? [];
     const before = oldestMessageCursor(current);
     if (before.length === 0 && !this.historyViews.available(client, deviceId, sessionId)) return 0;
     try {
-      const page = await this.requestVisibleHistory(deviceId, sessionId, true, before);
+      if (this.linkOpener !== undefined) await this.linkOpener(deviceId);
+      const connection = client.connectionIdentity(deviceId);
+      const currentPage = (): boolean => this.client === client && this.subscribed.get(sessionId) === deviceId &&
+        (this.sessionLeaseRevisions.get(sessionId) ?? -1) === lease &&
+        (this.historyHealGenerations.get(sessionId) ?? 0) === generation &&
+        client.connectionIdentity(deviceId) === connection &&
+        oldestMessageCursor(this.messagesBySession.get(sessionId) ?? []) === before;
+      if (!currentPage()) return 0;
+      const page = await this.requestVisibleHistory(deviceId, sessionId, true, before, true);
+      if (!currentPage()) return 0;
       if ((this.historyHealGenerations.get(sessionId) ?? 0) !== generation
         || this.subscribed.get(sessionId) !== deviceId) return 0;
       if (page.projected && (page.projectionLease !== this.snapshotIdentity(deviceId, sessionId)
@@ -2838,9 +2848,13 @@ export class MessageStore {
 
   private async readMessagesList(deviceId: string, sessionId: string, limit: number,
     beforeId: string): Promise<HistoryPage> {
+    const fence = this.snapshotIdentity(deviceId, sessionId);
+    const cursorCurrent = (): boolean => !beforeId ||
+      oldestMessageCursor(this.messagesBySession.get(sessionId) ?? []) === beforeId;
     const limits = historyRetryLimits(limit);
     let lastError: Error = new Error('messages:list failed');
     for (let i = 0; i < limits.length; i++) {
+      if (i > 0 && (fence !== this.snapshotIdentity(deviceId, sessionId) || !cursorCurrent())) throw lastError;
       try {
         const page = await this.requestMessagesListOnce(deviceId, sessionId, limits[i], beforeId);
         page.effectiveLimit = limits[i];

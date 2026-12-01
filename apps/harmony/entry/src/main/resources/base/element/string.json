@@ -1,5 +1,16 @@
 {
   "string": [
+    {"name": "task_credential_switch_settings_retained", "value": "切换失败，已保留原设置"},
+    {"name": "task_credential_switch_failed", "value": "切换失败，请重试"},
+    {"name": "v140_unsent_input", "value": "未发送"},
+    {"name": "v140_unsent_discard", "value": "放弃"},
+    {"name": "v140_unsent_action_failed", "value": "未能处理这条未发送消息"},
+    {"name": "task_mutation_archive_running", "value": "任务仍在运行或准备运行，无法归档。"},
+    {"name": "task_mutation_delete_unknown", "value": "暂未确认删除，请稍后刷新任务列表查看。"},
+    {"name": "task_mutation_update_unknown", "value": "暂未确认更新，请稍后刷新任务列表查看。"},
+    {"name": "task_mutation_rejected", "value": "电脑未接受这次任务更新。"},
+    {"name": "voice_retry_recognition", "value": "重新识别"},
+    {"name": "voice_restore_original", "value": "恢复原文"},
     {"name": "plugin_remote_worktree_unavailable", "value": "插件模型不支持 worktree。请关闭 worktree 或选择其他模型。"},
     {"name": "relay_sheet_timeout", "value": "等待管理电脑放行超时。"},
     {"name": "settings_other_group", "value": "其他配置项"},

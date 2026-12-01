@@ -1,6 +1,7 @@
+import { PluginEngine, PluginEngineModel } from '../main/ets/core/plugin-engines/PluginEngines';
 import { describe, expect, it } from '@ohos/hypium';
 import { ModelRoutingContext, ModelRoutingPort, ModelRoutingStore } from '../main/ets/core/model-routing/ModelRoutingStore';
-import { routedCreationRuntime } from '../main/ets/core/model-routing/ModelRoutingCreation';
+import { routedAcpEngine, routedCreationRuntime } from '../main/ets/core/model-routing/ModelRoutingCreation';
 import { ComposerModelOption } from '../main/ets/core/ComposerCatalog';
 import { ModelRoute, implicitModelRoute, modelRouteKey, parseModelRoutingCatalog,
   parseModelRoutingResult, buildModelRoutingNote } from '../main/ets/core/model-routing/ModelRoutingModels';
@@ -95,6 +96,24 @@ export default function modelRoutingTests(): void {
       try { routedCreationRuntime(route, caps, undefined, 'ask', false); } catch { rejected = true; }
       expect(rejected).assertTrue();
     });
+    // Unit: resolve a same-name model only from the selected ACP provider and reject
+    // unverified permission modes before model creation or first input.
+    it('requires the requested ACP provider and explicit plugin permissions', 0, () => {
+      const route = new ModelRoute(); route.agentKind = 'acp'; route.providerId = 'acp-plugin:test:engine'; route.model = 'same';
+      const engine = new PluginEngine(); engine.providerId = route.providerId; engine.availability = 'available';
+      const model = new PluginEngineModel(); model.id = route.model; engine.models = [model];
+      let failed = false;
+      try { routedAcpEngine(route, [engine], true); } catch (_) { failed = true; }
+      expect(failed).assertTrue();
+      engine.remoteEnabled = true;
+      const picked = routedAcpEngine(route, [engine], true);
+      const data: Record<string, Object> = {};
+      let reason = '';
+      try { routedCreationRuntime(route, data, undefined, 'ask', false, picked); } catch (error) { reason = String(error); }
+      expect(reason.includes('MODEL_ROUTING_ACP_CAPABILITIES_UNAVAILABLE')).assertTrue();
+      picked.permissionModes = ['ask'];
+      expect(routedCreationRuntime(route, data, undefined, 'bypassPermissions', false, picked).permissionMode).assertEqual('ask');
+    });
     it('resolve_bind_and_duplicate_accept_advance_once_only_after_acceptance', 0, async () => {
       const port = new RoutingPort(), store = new ModelRoutingStore(port); store.setScope('owner', 1);
       const context = new ModelRoutingContext(); context.agentDeviceId = null;
@@ -108,14 +127,16 @@ export default function modelRoutingTests(): void {
       expect(port.count('model-groups:bind-session')).assertEqual(1);
       expect(JSON.stringify(port.calls[2].args)).assertEqual('["decision"]');
     });
-    it('cancelled_or_unsupported_engine_never_commits_or_switches', 0, async () => {
+    it('cancelled_route_never_commits_and_acp_waits_for_acceptance', 0, async () => {
       const port = new RoutingPort(), store = new ModelRoutingStore(port); store.setScope('owner', 1);
       const ticket = await store.prepare('computer', 'route'); store.cancel(ticket);
       let cancellation = '';
       try { await store.accepted(ticket, 'session'); } catch (error) { cancellation = String(error); }
       expect(cancellation.includes('STALE')).assertTrue();
       port.engine = 'acp';
-      expect((await rejected(store.prepare('computer', 'route'))).includes('ENGINE_UNSUPPORTED')).assertTrue();
+      const acp = await store.prepare('computer', 'route');
+      expect(store.routeFor(acp)?.agentKind).assertEqual('acp');
+      expect(store.routeFor(acp)?.providerId).assertEqual('acp-plugin:x');
       expect(port.count('model-groups:commit')).assertEqual(0);
       expect(port.count('model-groups:bind-session')).assertEqual(0);
     });

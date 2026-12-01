@@ -19,6 +19,8 @@ export class PluginEngine {
   availability: string = 'unknown';
   availabilityMessage: string = '';
   models: PluginEngineModel[] = [];
+  permissionModes: string[] = [];
+  defaultPermissionMode: string = '';
   reportsUsage: boolean = false;
 }
 
@@ -42,11 +44,13 @@ export function normalizePluginEngines(value: Object | undefined): PluginEngine[
   if (!Array.isArray(value)) return [];
   const engines: PluginEngine[] = [];
   let remainingIconChars = 512 * 1024;
-  for (const entry of (value as Object[]).slice(0, MAX_PLUGIN_ENGINES)) {
+  for (const entry of (value as Object[]).slice(0, 256)) {
     const raw = recordOrEmpty(entry);
     const providerId = readStr(raw, 'providerId');
     const name = readStr(raw, 'name').trim().slice(0, 64);
+    if (readStr(raw, 'accountProviderOf') || providerId.includes('~')) continue;
     if (!pluginEngineKey(providerId) || !name || findPluginEngine(engines, providerId) !== undefined) continue;
+    if (engines.length >= MAX_PLUGIN_ENGINES) break;
     const engine = new PluginEngine();
     engine.providerId = providerId;
     engine.name = name;
@@ -55,6 +59,14 @@ export function normalizePluginEngines(value: Object | undefined): PluginEngine[
     const state = readStr(readObj(raw, 'availability'), 'state');
     if (state === 'available' || state === 'unavailable') engine.availability = state;
     engine.availabilityMessage = readStr(readObj(raw, 'availability'), 'message').trim().slice(0, 200);
+    const modes = raw['permissionModes'];
+    if (Array.isArray(modes)) {
+      for (const value of (modes as Object[]).slice(0, 32)) {
+        const id = typeof value === 'string' ? value : readStr(recordOrEmpty(value), 'id');
+        if (id && id.length <= 64 && !engine.permissionModes.includes(id)) engine.permissionModes.push(id);
+      }
+    }
+    engine.defaultPermissionMode = readStr(raw, 'defaultPermissionMode');
     const models = raw['models'];
     if (Array.isArray(models)) {
       const ids = new Set<string>();
@@ -163,6 +175,8 @@ export function remotePluginRows(remote: PluginEngine[], device: string, name: s
       row.iconDataUrl = engine.iconDataUrl;
       row.availability = engine.availability;
       row.models = engine.models;
+      row.permissionModes = engine.permissionModes;
+      row.defaultPermissionMode = engine.defaultPermissionMode;
       row.remoteEnabled = engine.remoteEnabled;
       row.availabilityMessage = engine.availabilityMessage;
       row.deviceId = device;

@@ -21,7 +21,10 @@ export interface VoiceSnapshot {
   retryAfterMs?: number
 }
 
+export interface VoiceHotwordEntry { text: string; frequency: number }
+
 export interface VoiceContext {
+  asrEntries?: VoiceHotwordEntry[]
   dictionary: string[]
   history: string[]
   beforeCursor: string
@@ -33,6 +36,7 @@ export interface VoiceRefineRequest {
   sessionId: string
   baseUrl: string
   language: string
+  precedingRefinedText?: string
   transcript: string
   context: VoiceContext
   requestLimit: number
@@ -53,6 +57,8 @@ export interface VoiceStartOptions {
   language: string
   context: VoiceContext
   permission: VoicePermission
+  onFrame?: (pcm: ArrayBuffer) => void
+  replay?: ArrayBuffer[]
   onInsert: (runId: number, text: string) => void
 }
 

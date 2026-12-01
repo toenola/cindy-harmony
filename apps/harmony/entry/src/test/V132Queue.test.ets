@@ -1,3 +1,4 @@
+import { InputOutboxFilePort } from '../main/ets/core/messages/PersistentInputOutbox';
 import { describe, expect, it } from '@ohos/hypium';
 import { DlClient, DlClientOptions, DlError, DlInvokeOptions } from '../main/ets/core/device-link/DlClient';
 import { Envelope } from '../main/ets/core/device-link/DlProtocol';
@@ -77,6 +78,8 @@ class UsageWaitQueueClient extends DlClient {
   projectionResponse: Envelope = queueResponse(queueProjection('session'));
   cancelFailure: DlError | undefined = undefined;
   enqueueFailure: Error | undefined = undefined;
+  removeFailure: DlError | undefined = undefined;
+  delayedRemove: QueueDeferredValue<Envelope> | undefined = undefined;
   online: boolean = false;
   delayedCancel: QueueDeferredValue<Envelope> | undefined = undefined;
   delayedProjection: QueueDeferredValue<Envelope> | undefined = undefined;
@@ -115,6 +118,13 @@ class UsageWaitQueueClient extends DlClient {
       result['pendingQueue'] = [options.args[2]];
       return Promise.resolve(queueResponse(result));
     }
+    if (options.channel === 'maker:input:remove') {
+      if (this.removeFailure !== undefined) return Promise.reject(this.removeFailure);
+      return this.delayedRemove?.promise ?? Promise.resolve(this.projectionResponse);
+    }
+    if (options.channel === 'maker:input:stop'
+      || options.channel === 'maker:input:clear-error'
+      || options.channel === 'maker:input:retry-last-error') return Promise.resolve(this.projectionResponse);
     if (options.channel === 'maker:input:get-projection') {
       this.projectionRequested.resolve(true);
       return this.delayedProjection?.promise ?? Promise.resolve(this.projectionResponse);
@@ -139,8 +149,296 @@ async function cancellationError(store: InputQueueStore): Promise<string> {
   }
 }
 
+class MemoryOutboxFiles implements InputOutboxFilePort {
+  rows: Map<string, string> = new Map();
+  mkdir(_path: string): void {}
+  list(path: string): string[] {
+    const prefix = path + '/';
+    return Array.from(this.rows.keys()).filter((key: string): boolean => key.startsWith(prefix))
+      .map((key: string): string => key.slice(prefix.length));
+  }
+  readText(path: string): string | undefined { return this.rows.get(path); }
+  writeAtomic(_temp: string, path: string, raw: string): void { this.rows.set(path, raw); }
+  unlink(path: string): void { this.rows.delete(path); }
+}
+
+function retainedProjection(generation: string, sessionId: string = 'session'): Object {
+  const raw = queueProjection(sessionId, 0, '') as Record<string, Object>;
+  const retained: Record<string, Object> = {};
+  retained['item'] = queuedRow('{"clientId":"held"}');
+  retained['generation'] = generation;
+  raw['unsentInputs'] = [retained];
+  return raw;
+}
+
 export default function v132QueueTests(): void {
   describe('queuedMessageEdit', () => {
+    // Unit #14119: a newer push must beat an older operation reply, and an
+    // in-flight unknown write must be reconciled by reading, not replaying.
+    it('deduplicates_retained_push_and_fences_older_mutation_reply', 0, async () => {
+      const client = new UsageWaitQueueClient();
+      const store = new InputQueueStore();
+      store.attach(client);
+      store.setUnsentScope((device: string): boolean => device === 'device');
+      const old = retainedProjection('old');
+      store.handleProjectionPush(old, 'device');
+      store.handleProjectionPush(old, 'device');
+      expect(store.getBubbles('session', 'device').length).assertEqual(1);
+      const held = new QueueDeferredValue<Envelope>();
+      client.delayedRemove = held;
+      const retry = store.mutateUnsent('device', 'session', 'held', 'old', 'retry');
+      store.handleProjectionPush(retainedProjection('new'), 'device');
+      held.resolve(queueResponse(queueProjection('session', 0, '')));
+      await retry;
+      expect(store.getBubbles('session', 'device')[0].unsentGeneration).assertEqual('new');
+      store.clearAll();
+    });
+
+    // Unit #14119: the host claims a previously queued ID without history evidence.
+    it('retained_head_never_becomes_accepted_or_settling', 0, async () => {
+      const client = new UsageWaitQueueClient(), store = new InputQueueStore();
+      store.attach(client);
+      store.setUnsentScope((device: string): boolean => device === 'device');
+      const pending = queueProjection('session', 0, '') as Record<string, Object>;
+      pending['pendingQueue'] = [queuedRow('{"clientId":"held"}')];
+      store.handleProjectionPush(pending, 'device');
+      const update = retainedProjection('g1') as Record<string, Object>;
+      update['pendingQueue'] = [queuedRow('{"clientId":"second"}')];
+      store.handleProjectionPush(update, 'device');
+      const bubbles = store.getBubbles('session', 'device');
+      expect(bubbles.map(row => row.clientId + ':' + row.phase).join(',')).assertEqual('held:unsent,second:queued');
+      expect(bubbles.some(row => row.phase === 'settling')).assertFalse();
+      expect(store.getInputDeliveryState('session', 'held', 'device') === 'accepted').assertFalse();
+      await store.remove('device', 'session', 'held');
+      expect(client.calls.length).assertEqual(0);
+      store.setDeliveredClientIds('session', new Set<string>(['held']), 'device');
+      expect(store.getBubbles('session', 'device').map(row => row.clientId).join()).assertEqual('second');
+      store.clearAll();
+    });
+
+    // Unit #14119: a sent marker survives a new store and only the host may claim/retry it.
+    it('restarts after lost enqueue receipt and clears disk on an exact retained input', 0, async () => {
+      const files = new MemoryOutboxFiles();
+      const initial = new UsageWaitQueueClient();
+      initial.online = true;
+      initial.enqueueFailure = new DlError('INVOKE_TIMEOUT', 'lost receipt', true) as Error;
+      initial.projectionResponse = queueFailure('INVOKE_TIMEOUT', 'not yet reachable');
+      const writer = new InputQueueStore(files, '/fixture');
+      writer.setAccountScope('owner');
+      writer.attach(initial);
+      const task = new RemoteSession(); task.id = 'session'; task.workingDir = '/w'; task.model = 'm';
+      try { await writer.enqueueText('device', task, 'shown', [], 'held'); } catch (_) {}
+      expect(initial.calls.filter(call => call.channel === 'maker:input:enqueue').length).assertEqual(1);
+      expect(writer.hasPersistedDocument('device', 'session', 'held')).assertTrue();
+      expect(Array.from(files.rows.values())[0].includes('"sendStarted":true')).assertTrue();
+      const reader = new InputQueueStore(files, '/fixture');
+      const client = new UsageWaitQueueClient();
+      client.online = true;
+      reader.attach(client);
+      reader.setAccountScope('owner');
+      reader.setUnsentScope((_device: string): boolean => true);
+      expect(reader.getBubbles('session', 'device').map(row => row.clientId + ':' + row.phase).join()).assertEqual('held:failed');
+      reader.handleProjectionPush(retainedProjection('10'), 'device');
+      expect(reader.getBubbles('session', 'device').map(row => row.clientId + ':' + row.phase).join()).assertEqual('held:unsent');
+      expect(reader.hasPersistedDocument('device', 'session', 'held')).assertFalse();
+      expect(files.rows.size).assertEqual(0);
+      expect(reader.getInputDeliveryState('session', 'held', 'device') === 'accepted').assertFalse();
+      await reader.retry('device', 'session', 'held');
+      client.projectionResponse = queueResponse(retainedProjection('10'));
+      await reader.resyncDevice('device');
+      expect(client.calls.some(call => call.channel === 'maker:input:enqueue')).assertFalse();
+      writer.clearAll();
+      reader.clearAll();
+    });
+
+    it('silently skips an old generation before send and keeps identical input text scoped to each session', 0, async () => {
+      const store = new InputQueueStore(), client = new UsageWaitQueueClient();
+      store.attach(client);
+      store.setUnsentScope((_device: string): boolean => true);
+      const link = new QueueDeferredValue<boolean>();
+      store.setLinkOpener(async (_device: string): Promise<void> => { await link.promise; });
+      store.handleProjectionPush(retainedProjection('10'), 'device');
+      store.handleProjectionPush(retainedProjection('10', 'other'), 'device');
+      const stale = store.mutateUnsent('device', 'session', 'held', '10', 'retry');
+      store.handleProjectionPush(retainedProjection('2'), 'device');
+      link.resolve(true);
+      await stale;
+      expect(client.calls.length).assertEqual(0);
+      expect(store.getBubbles('session', 'device')[0].unsentGeneration).assertEqual('2');
+      expect(store.getBubbles('other', 'device')[0].unsentGeneration).assertEqual('10');
+      store.setDeliveredClientIds('session', new Set<string>(['held']), 'device');
+      expect(store.getBubbles('session', 'device').length).assertEqual(0);
+      expect(store.getBubbles('other', 'device').length).assertEqual(1);
+      store.clearAll();
+    });
+
+    it('does not read projection after a deterministic structured write refusal', 0, async () => {
+      const store = new InputQueueStore(), client = new UsageWaitQueueClient();
+      store.attach(client);
+      store.setUnsentScope((_device: string): boolean => true);
+      store.handleProjectionPush(retainedProjection('10'), 'device');
+      client.removeFailure = new DlError('PRECONDITION_FAILED', 'already changed', true);
+      let rejected = false;
+      try { await store.mutateUnsent('device', 'session', 'held', '10', 'retry'); } catch (_) { rejected = true; }
+      expect(rejected).assertTrue();
+      expect(client.calls.map(call => call.channel).join()).assertEqual('maker:input:remove');
+      store.clearAll();
+    });
+
+    it('retained_parser_skips_bad_rows_and_limits_valid_generations_to_four', 0, () => {
+      const raw: Record<string, Object> = {};
+      raw['sessionId'] = 'session';
+      const rows: Object[] = [];
+      for (const id of ['bad', '1', '2', '3', '4', '5']) {
+        const entry: Record<string, Object> = {};
+        entry['item'] = queuedRow('{"clientId":"' + id + '"}');
+        entry['generation'] = id === 'bad' ? '' : id;
+        rows.push(entry);
+      }
+      raw['unsentInputs'] = rows;
+      const projection = parseInputProjection(raw, '');
+      expect(projection.unsentInputs.map(row => row.item.clientId).join(',')).assertEqual('1,2,3,4');
+    });
+
+    it('validates retained wire ID bounds, deduplicates and sanitizes received timestamps', 0, () => {
+      const rows: Object[] = [];
+      const ids = ['too-long-generation', 'x'.repeat(257), 'nan', 'nan', 'inf'];
+      for (let i = 0; i < ids.length; i++) {
+        const row: Record<string, Object> = {};
+        row['item'] = queuedRow('{"clientId":' + JSON.stringify(ids[i]) + '}');
+        row['generation'] = i === 0 ? 'x'.repeat(65) : (i === 2 ? '10' : '2');
+        row['receivedAt'] = i === 2 ? Number.NaN : Number.POSITIVE_INFINITY;
+        rows.push(row);
+      }
+      const payload = queueProjection('session') as Record<string, Object>;
+      payload['unsentInputs'] = rows;
+      const retained = parseInputProjection(payload, 'session').unsentInputs;
+      expect(retained.map(row => row.item.clientId + ':' + row.generation + ':' + row.receivedAt).join(','))
+        .assertEqual('nan:10:0,inf:2:0');
+    });
+
+    it('malformed_retained_write_reply_leaves_current_tile_until_authoritative_read', 0, async () => {
+      const client = new UsageWaitQueueClient(), store = new InputQueueStore();
+      store.attach(client);
+      store.setUnsentScope((_device: string): boolean => true);
+      store.handleProjectionPush(retainedProjection('g1'), 'device');
+      const fallback = new QueueDeferredValue<Envelope>();
+      client.delayedProjection = fallback;
+      client.projectionResponse = queueResponse(JSON.parse('{}') as Object);
+      const pending = store.mutateUnsent('device', 'session', 'held', 'g1', 'delete');
+      await client.projectionRequested.promise;
+      expect(store.getBubbles('session', 'device')[0].unsentGeneration).assertEqual('g1');
+      fallback.resolve(queueResponse(retainedProjection('g2')));
+      await pending;
+      expect(store.getBubbles('session', 'device')[0].unsentGeneration).assertEqual('g2');
+      store.clearAll();
+    });
+
+    it('cleared_session_does_not_read_back_after_old_retained_write_timeout', 0, async () => {
+      const client = new UsageWaitQueueClient(), store = new InputQueueStore();
+      store.attach(client);
+      store.setUnsentScope((_device: string): boolean => true);
+      store.handleProjectionPush(retainedProjection('g1'), 'device');
+      const held = new QueueDeferredValue<Envelope>(); client.delayedRemove = held;
+      const pending = store.mutateUnsent('device', 'session', 'held', 'g1', 'retry');
+      await store.mutateUnsent('device', 'session', 'held', 'g1', 'delete');
+      store.clearSession('session', 'device');
+      held.resolve(queueFailure('INVOKE_TIMEOUT', 'old write'));
+      await pending;
+      expect(client.calls.length).assertEqual(1);
+      expect(store.getBubbles('session', 'device').length).assertEqual(0);
+      store.clearAll();
+    });
+
+    it('late_removed_receipt_after_retry_does_not_hide_new_retained_generation_or_send_again', 0, async () => {
+      const client = new UsageWaitQueueClient();
+      const store = new InputQueueStore();
+      store.attach(client);
+      store.setUnsentScope((device: string): boolean => device === 'device');
+      store.handleProjectionPush(retainedProjection('old'), 'device');
+      client.projectionResponse = queueResponse(queueProjection('session', 0, ''));
+      await store.mutateUnsent('device', 'session', 'held', 'old', 'retry');
+      const fresh = retainedProjection('new') as Record<string, Object>;
+      fresh['inputDeliveryVersion'] = 1;
+      fresh['deliveryReceipts'] = [JSON.parse('{"clientId":"held","state":"removed"}') as Object];
+      store.handleProjectionPush(fresh, 'device');
+      const rows = store.getBubbles('session', 'device');
+      expect(rows.length).assertEqual(1);
+      expect(rows[0].unsentGeneration).assertEqual('new');
+      await store.retry('device', 'session', 'held');
+      await store.mutateUnsent('device', 'session', 'held', 'old', 'retry');
+      expect(client.calls.length).assertEqual(1);
+      store.clearAll();
+    });
+
+    it('unknown_retained_mutation_fetches_current_projection_without_second_write', 0, async () => {
+      const client = new UsageWaitQueueClient();
+      const store = new InputQueueStore();
+      client.online = true;
+      store.attach(client);
+      store.setUnsentScope((_device: string): boolean => true);
+      store.handleProjectionPush(retainedProjection('old'), 'device');
+      client.removeFailure = new DlError('INVOKE_TIMEOUT', 'no reply', true);
+      client.projectionResponse = queueResponse(retainedProjection('after'));
+      try { await store.mutateUnsent('device', 'session', 'held', 'old', 'retry'); } catch (_error) {}
+      expect(client.calls.filter((call: QueueInvokeCall): boolean => call.channel === 'maker:input:remove').length).assertEqual(1);
+      expect(client.calls.filter((call: QueueInvokeCall): boolean => call.channel === 'maker:input:get-projection').length).assertEqual(1);
+      expect(store.getBubbles('session', 'device')[0].unsentGeneration).assertEqual('after');
+      store.clearAll();
+    });
+
+    // Unit #14119: production projection takes ownership of the exact original ID;
+    // old/guest projections do not enable actions and stale generations cannot write.
+    it('retained_input_owns_original_id_and_uses_null_wire_slot_only_for_current_generation', 0, async () => {
+      const client = new UsageWaitQueueClient();
+      const store = new InputQueueStore();
+      store.attach(client);
+      const payload = queueProjection('session', 0, '') as Record<string, Object>;
+      const retained: Record<string, Object> = {};
+      retained['item'] = queuedRow('{"clientId":"held"}');
+      retained['generation'] = 'g1';
+      payload['pendingQueue'] = [queuedRow('{"clientId":"held"}')];
+      payload['unsentInputs'] = [retained];
+      store.handleProjectionPush(payload, 'device');
+      expect(store.getBubbles('session', 'device')[0].phase === 'unsent').assertFalse();
+      store.setUnsentScope((device: string): boolean => device === 'device');
+      store.handleProjectionPush(payload, 'device');
+      const bubbles = store.getBubbles('session', 'device');
+      expect(bubbles.length).assertEqual(1);
+      expect(bubbles[0].phase).assertEqual('unsent');
+      await store.retry('device', 'session', 'held');
+      await store.mutateUnsent('device', 'session', 'held', 'stale', 'delete');
+      expect(client.calls.length).assertEqual(0);
+      client.projectionResponse = queueResponse(queueProjection('session', 0, ''));
+      await store.mutateUnsent('device', 'session', 'held', 'g1', 'retry');
+      expect(client.calls.length).assertEqual(1);
+      expect(client.calls[0].channel).assertEqual('maker:input:remove');
+      expect(JSON.stringify(client.calls[0].args))
+        .assertEqual('["session",null,{"unsentInput":{"action":"retry","clientId":"held","generation":"g1"}}]');
+      expect(store.getBubbles('session', 'device').length).assertEqual(0);
+      store.clearAll();
+    });
+
+    // Unit, #14119: a dismissed banner and a still-retryable queue head are independent.
+    // Existing tests cover usage waits but not stop/clear projections without a visible error.
+    it('stop_then_clear_preserves_host_queue_head_without_enqueueing', 0, async () => {
+      const client = new UsageWaitQueueClient();
+      const store = waitingQueue(client);
+      const state = queueProjection('session', 0, '') as Record<string, Object>;
+      state['pendingQueue'] = [queuedRow('{"clientId":"failed-head"}'), queuedRow('{"clientId":"tail"}')];
+      client.projectionResponse = queueResponse(state);
+      await store.stop('device', 'session');
+      await store.clearError('device', 'session');
+      const current = store.getProjection('session', 'device');
+      expect(current.error).assertEqual('');
+      expect(current.errorRetryText).assertEqual('retry original message');
+      expect(current.pendingQueue[0].clientId).assertEqual('failed-head');
+      expect(current.pendingQueue[1].clientId).assertEqual('tail');
+      await store.retryLastError('device', 'session');
+      expect(client.calls.map((call: QueueInvokeCall): string => call.channel).join(','))
+        .assertEqual('maker:input:stop,maker:input:clear-error,maker:input:retry-last-error');
+      store.clearAll();
+    });
     // Unit / 生产 updateDocument → update-content。旧版只写文本，现有用量/队列测试
     // 未覆盖同文案换图：一张旧图换成一张新图，既要发给 agent，也要能回显历史。
     it('replaces_image_without_changing_text_and_retains_other_files', 0, async () => {

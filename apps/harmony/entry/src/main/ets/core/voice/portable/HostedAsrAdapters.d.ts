@@ -27,5 +27,8 @@ export interface HostedProvider {
 export function createHosted(language: string, ticket: (provider: string) => Promise<ConnectionTicket>,
   socket: (url: string, headers: Record<string, string>, events: SocketEvents) => NativeSocket,
   encode: (text: string) => Uint8Array, decode: (bytes: Uint8Array) => string,
-  gzip: (bytes: Uint8Array, decompress: boolean) => Promise<Uint8Array>): HostedProvider
+  gzip: (bytes: Uint8Array, decompress: boolean) => Promise<Uint8Array>, context?: () => AsrContext): HostedProvider
 export function encodeVolcengineAudioOnlyRequest(pcm: Uint8Array, sequence: number): Promise<Uint8Array>
+
+interface AsrEntry { text: string; source?: string; frequency?: number; updatedAt?: number }
+interface AsrContext { dictionary: string[]; history: string[]; asrEntries?: AsrEntry[] }

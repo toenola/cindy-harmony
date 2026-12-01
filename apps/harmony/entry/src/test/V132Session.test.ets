@@ -1,3 +1,4 @@
+import { PluginEngine } from '../main/ets/core/plugin-engines/PluginEngines';
 import { describe, expect, it } from '@ohos/hypium';
 import { RemoteSession, parseSession } from '../main/ets/core/tasks/TaskModels';
 import { agentLocationLabel, effectiveAgentDeviceId, parseSessionAgentSwitchIntent, runtimeRouteNeedsRemoteCatalog, sessionAgentSwitchIntentApplied, sessionSendNeedsModelReselection, supportsSessionAgentSwitch, supportsAgentRelocation, isOrcaAgentSession, sendSessionAgentIntent, usesSessionModelIntent, pendingSessionModelLabel } from '../main/ets/core/tasks/SessionAgentSwitch';
@@ -81,13 +82,17 @@ export default function v132SessionTests() {
     });
 
     it('uses six arguments for a same-location ACP switch with the full provider ID', 0, async (): Promise<void> => {
+      const engine = new PluginEngine();
+      engine.providerId = 'acp-plugin:plugin:harness';
+      engine.availability = 'available';
+      engine.permissionModes = ['ask'];
       await sendSessionAgentIntent(async (_host: string, channel: string, args: Object[]): Promise<Object | undefined> => {
         expect(channel).assertEqual('maker:switch-session-agent');
         expect(args.length).assertEqual(6);
         expect(args[1]).assertEqual('acp');
         expect(args[3]).assertEqual('acp-plugin:plugin:harness');
         return undefined;
-      }, 'host', 'session', 'acp', 'default', 'acp-plugin:plugin:harness', '', false, undefined);
+      }, 'host', 'session', 'acp', 'default', 'acp-plugin:plugin:harness', '', false, undefined, engine);
     });
 
     // Unit: production picker projection and host mutation contract. Previous directory tests

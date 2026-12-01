@@ -1,3 +1,4 @@
+import { pruneQueuePresence, queuePresenceTransition } from '../main/ets/core/device-link/ReadPresence';
 import { describe, expect, it } from '@ohos/hypium';
 import { isRemoteBusyError, isRemoteBusyMessage } from '../main/ets/core/device-link/RemoteInvokePresentation';
 import { ConnectionAttemptState } from '../main/ets/core/device-link/ConnectionAttemptState';
@@ -52,7 +53,7 @@ class TestWsMessage implements WsMessage {
   toString(): string { return this.text; }
 }
 
-class TestSocket implements WsAdapter {
+export class TestSocket implements WsAdapter {
   callbacks: WsCallbacks = new WsCallbacks();
   sent: Envelope[] = [];
   terminated: number = 0;
@@ -94,7 +95,7 @@ class TestSocket implements WsAdapter {
   }
 }
 
-class LinkHarness {
+export class LinkHarness {
   sockets: TestSocket[] = [];
   client: DlClient;
   options: DlClientOptions = new DlClientOptions();
@@ -112,7 +113,7 @@ class LinkHarness {
   async online(): Promise<TestSocket> {
     this.client.start();
     await flushPromises();
-    const socket = this.sockets[0];
+    const socket = this.sockets[this.sockets.length - 1];
     socket.hello();
     return socket;
   }
@@ -663,6 +664,166 @@ export default function v132LinkTests(): void {
       expect(socket.invocations().length).assertEqual(12);
       await Promise.all(pending);
       harness.client.stop();
+    });
+
+    // Unit: production invoke/scheduler with two peers and a small response budget.
+    // The second whole response arrives before the first consumer can run.
+    it('coalesces only allowlisted reads and bounds queued reply bytes per peer', 0, async () => {
+      const harness = new LinkHarness();
+      harness.options.readBufferBytes = 600;
+      const socket = await harness.online();
+      try {
+        const first = invokeOptions('local-db:messages:list');
+        first.args = ['session-a'];
+        const second = invokeOptions('local-db:messages:list');
+        second.args = ['session-b'];
+        const a = harness.client.invoke('a', first);
+        const duplicate = harness.client.invoke('a', first);
+        const overflow = failure(harness.client.invoke('a', second));
+        const b = harness.client.invoke('b', first);
+        const w1 = harness.client.invoke('a', invokeOptions());
+        const w2 = harness.client.invoke('a', invokeOptions());
+        const requests = socket.invocations();
+        expect(requests.length).assertEqual(5);
+        const payload: Record<string, Object> = {};
+        payload['ok'] = true;
+        payload['result'] = '中'.repeat(120);
+        for (let i = 0; i < 3; i++) {
+          socket.receive(EnvelopeKind.INVOKE_RESULT, payload, requests[i].id, requests[i].dst);
+        }
+        socket.succeed(requests[3]); socket.succeed(requests[4]);
+        expect((await a).id).assertEqual((await duplicate).id);
+        expect((await overflow).code).assertEqual('PAYLOAD_TOO_LARGE');
+        expect((await b).src).assertEqual('b');
+        expect((await w1).id === (await w2).id).assertFalse();
+      } finally { harness.client.stop(); }
+    });
+
+    // Unit: the AppServices production gate drops steady-state heartbeats.
+    it('reconciles presence on real transitions and keeps peers independent', 0, () => {
+      const seen: Map<string, string> = new Map();
+      expect(queuePresenceTransition(seen, 'a', true, true, 1)).assertTrue();
+      expect(queuePresenceTransition(seen, 'a', true, true, 1)).assertFalse();
+      expect(queuePresenceTransition(seen, 'b', true, true, 1)).assertTrue();
+      expect(queuePresenceTransition(seen, 'a', false, true, 1)).assertTrue();
+      expect(queuePresenceTransition(seen, 'a', true, true, 1)).assertTrue();
+      expect(queuePresenceTransition(seen, 'a', true, true, 2)).assertTrue();
+      expect(queuePresenceTransition(seen, 'a', true, true, 2)).assertFalse();
+    });
+
+    // Unit: REST invalidation is not itself a presence frame. The same-generation
+    // reconnect must be admitted, but an unaffected peer's heartbeat stays deduped.
+    it('admits same-generation recovery after snapshot invalidation', 0, () => {
+      const seen: Map<string, string> = new Map();
+      expect(queuePresenceTransition(seen, 'a', true, true, 1)).assertTrue();
+      expect(queuePresenceTransition(seen, 'b', true, true, 1)).assertTrue();
+      const available = new Set<string>();
+      available.add('b');
+      pruneQueuePresence(seen, available);
+      expect(queuePresenceTransition(seen, 'a', true, true, 1)).assertTrue();
+      expect(queuePresenceTransition(seen, 'a', true, true, 1)).assertFalse();
+      expect(queuePresenceTransition(seen, 'b', true, true, 1)).assertFalse();
+    });
+
+    // Unit: close a peer after reply delivery but before the single-flight continuation.
+    // Its stale reservation must not block or release any bytes in the next generation.
+    it('isolates read reservations across peer generations', 0, async () => {
+      const harness = new LinkHarness();
+      harness.options.readBufferBytes = 600;
+      const socket = await harness.online();
+      try {
+        const payload: Record<string, Object> = {};
+        payload['ok'] = true;
+        payload['result'] = '中'.repeat(120);
+        const first = invokeOptions('local-db:messages:list');
+        const second = invokeOptions('local-db:messages:list');
+        second.args = ['other'];
+        const old = failure(harness.client.invoke('a', first));
+        const oldRequest = socket.invocations()[0];
+        socket.receive(EnvelopeKind.INVOKE_RESULT, payload, oldRequest.id, 'a');
+        harness.client.closeLink('a', 'test');
+        const fresh = harness.client.invoke('a', first);
+        const newRequest = socket.invocations()[1];
+        socket.receive(EnvelopeKind.INVOKE_RESULT, payload, newRequest.id, 'a');
+        expect((await old).code).assertEqual('LINK_NOT_OPEN');
+        const freshReply = await fresh;
+        const overflow = failure(harness.client.invoke('a', second));
+        const overflowRequest = socket.invocations()[2];
+        socket.receive(EnvelopeKind.INVOKE_RESULT, payload, overflowRequest.id, 'a');
+        expect((await overflow).code).assertEqual('PAYLOAD_TOO_LARGE');
+        harness.client.stop();
+        freshReply.releaseReadBuffer?.();
+        const next = await harness.online();
+        const afterStop = harness.client.invoke('a', first);
+        const nextRequest = next.invocations()[0];
+        next.receive(EnvelopeKind.INVOKE_RESULT, payload, nextRequest.id, 'a');
+        expect((await afterStop).id).assertEqual(nextRequest.id);
+      } finally { harness.client.stop(); }
+    });
+
+    // Unit: one real over-limit frame proves a NaN override does not disable the cap.
+    it('uses the default read cap for invalid budget overrides', 0, async () => {
+      const harness = new LinkHarness();
+      const socket = await harness.online();
+      try {
+        const opts = invokeOptions('local-db:messages:list');
+        for (const cap of [0, -1]) {
+          harness.options.readBufferBytes = cap;
+          const read = harness.client.invoke('a', opts);
+          const requests = socket.invocations();
+          socket.succeed(requests[requests.length - 1]);
+          (await read).releaseReadBuffer?.();
+        }
+        harness.options.readBufferBytes = Number.NaN;
+        const rejected = failure(harness.client.invoke('a', opts));
+        const requests = socket.invocations();
+        const payload: Record<string, Object> = {};
+        payload['ok'] = true;
+        payload['result'] = 'a'.repeat(32 * 1024 * 1024);
+        socket.receive(EnvelopeKind.INVOKE_RESULT, payload, requests[requests.length - 1].id, 'a');
+        expect((await rejected).code).assertEqual('PAYLOAD_TOO_LARGE');
+      } finally { harness.client.stop(); }
+    });
+
+    it('does not coalesce reads with different timeouts', 0, async () => {
+      const harness = new LinkHarness();
+      const socket = await harness.online();
+      try {
+        const first = invokeOptions('local-db:messages:list');
+        const second = invokeOptions(first.channel);
+        first.timeoutMs = 1000;
+        second.timeoutMs = 2000;
+        const shortRead = harness.client.invoke('a', first);
+        const longRead = harness.client.invoke('a', second);
+        const requests = socket.invocations();
+        expect(requests.length).assertEqual(2);
+        socket.succeed(requests[0]);
+        socket.succeed(requests[1]);
+        expect((await shortRead).id === (await longRead).id).assertFalse();
+      } finally { harness.client.stop(); }
+    });
+
+    it('drops lost read replies from the prior socket after reconnect', 0, async () => {
+      const harness = new LinkHarness();
+      const first = await harness.online();
+      try {
+        const request = invokeOptions('local-db:messages:list');
+        const lost = failure(harness.client.invoke('a', request));
+        const old = first.invocations()[0];
+        first.close(1006, 'lost response');
+        harness.client.connectNow('network-change');
+        await flushPromises();
+        const second = harness.sockets[1];
+        second.hello();
+        expect((await lost).inFlight).assertTrue();
+        expect(second.invocations().length).assertEqual(0);
+        const read = harness.client.invoke('a', request);
+        first.succeed(old);
+        second.succeed(old);
+        const fresh = second.invocations()[0];
+        second.succeed(fresh);
+        expect((await read).id).assertEqual(fresh.id);
+      } finally { harness.client.stop(); }
     });
 
     it('connection_replacement_cancels_unsent_work_without_replaying_inflight_writes', 0, async () => {

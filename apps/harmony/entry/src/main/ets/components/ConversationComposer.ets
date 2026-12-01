@@ -413,6 +413,10 @@ export struct ConversationComposer {
   @Prop @Watch('onVoiceFeedbackPhase') voicePhase: VoicePhase = VoicePhase.Idle;
   @Prop @Watch('onVoiceFeedbackPhase') voiceElapsedMs: number = 0;
   @Prop voiceLevel: number = 0;
+  @Prop canRetryVoice: boolean = false;
+  @Prop canUndoVoice: boolean = false;
+  onRetryVoice: () => void = () => {};
+  onUndoVoice: () => void = () => {};
   @Prop voicePermissionDenied: boolean = false;
   onVoiceStart: () => void = () => {};
   onVoiceStop: () => void = () => {};
@@ -747,6 +751,17 @@ export struct ConversationComposer {
       }
 
       // 组件模糊与语义化半透明底色共用同一个输入面板背景。
+      if (this.voiceAvailable && this.canRetryVoice) {
+        Button($r('app.string.voice_retry_recognition')).buttonStyle(ButtonStyleMode.TEXTUAL)
+          .fontSize(UI_FONT_BODY).fontColor($r('app.color.accent')).constraintSize({ minHeight: 44 })
+          .enabled(!this.voiceRecording() && !this.voiceProcessing())
+          .onClick(() => this.onRetryVoice())
+      } else if (this.voiceAvailable && this.canUndoVoice) {
+        Button($r('app.string.voice_restore_original')).buttonStyle(ButtonStyleMode.TEXTUAL)
+          .fontSize(UI_FONT_BODY).fontColor($r('app.color.accent')).constraintSize({ minHeight: 44 })
+          .enabled(!this.voiceRecording() && !this.voiceProcessing())
+          .onClick(() => this.onUndoVoice())
+      }
       if (this.voiceAvailable && this.voicePermissionDenied) {
         Text($r('app.string.voice_ui_permission_help'))
           .fontSize(UI_FONT_CAPTION)

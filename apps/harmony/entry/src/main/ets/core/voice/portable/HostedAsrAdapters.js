@@ -1,3 +1,5 @@
+import { buildAsrRecognitionHints, buildVolcengineSaucCorpusContext, buildQwenAsrCorpusText,
+    buildOpenAiTranscriptionPrompt, isUnsupportedOpenAiRealtimePromptError, supportsOpenAiRealtimeTranscriptionPrompt } from './asrHints.js';
 // Harmony transport port of mobileRealtimeAsrProvider.ts and voice-input-core/pcmActivity.ts.
 let transformGzip;
 const i18n = { t: key => key };
@@ -263,6 +265,9 @@ export class MobileRealtimeAsrProvider {
         this.stopped = false;
         this.inRecovery = false;
         this.credential = options.credential;
+        this.getHints = options.getHints;
+        this.promptFallbackActive = false;
+        this.lastSessionUpdateIncludedPrompt = false;
         this.sourceLanguage = options.sourceLanguage ?? this.credential.settings?.language ?? 'auto';
         this.websocketFactory = options.websocketFactory ?? globalThis.WebSocket;
         this.connectTimeoutMs = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
@@ -437,7 +442,18 @@ export class MobileRealtimeAsrProvider {
         return this.recoveryPromise;
     }
     sendSessionUpdate() {
-        this.sendWs(buildSessionUpdateMessage(this.credential.asr.model, this.sourceLanguage, this.pcmSampleRate, this.protocolProfile));
+        const hints = this.promptFallbackActive ? undefined : this.getHints?.();
+        const message = buildSessionUpdateMessage(this.credential.asr.model, this.sourceLanguage, this.pcmSampleRate, this.protocolProfile, hints);
+        this.lastSessionUpdateIncludedPrompt = Boolean(message.session?.audio?.input?.transcription?.prompt);
+        return this.sendWs(message);
+    }
+    tryFallbackWithoutPrompt(event) {
+        if (this.sessionReady || this.protocolProfile !== 'openai-transcription-manual' || !this.lastSessionUpdateIncludedPrompt)
+            return false;
+        if (!isUnsupportedOpenAiRealtimePromptError(isRecord(event.error) ? event.error : event.message))
+            return false;
+        this.promptFallbackActive = true;
+        return this.sendSessionUpdate();
     }
     sendWs(message) {
         const socket = this.socket;
@@ -496,6 +512,7 @@ export class MobileRealtimeAsrProvider {
                 this.resolveFlushWaiters();
                 break;
             case 'error': {
+                if (this.tryFallbackWithoutPrompt(event)) break;
                 const message = this.redactError(realtimeErrorMessage(event, i18n.t('composer.voice.realtimeAsrFailed')));
                 if (this.isNonFatalServerVadFinishError(message)) {
                     this.resolveFlushWaiters();
@@ -799,6 +816,7 @@ export class MobileVolcengineSaucAsrProvider {
         this.flushResolvers = [];
         this.stopped = false;
         this.credential = options.credential;
+        this.getHints = options.getHints;
         this.sourceLanguage = options.sourceLanguage ?? this.credential.settings?.language ?? 'auto';
         this.websocketFactory = options.websocketFactory ?? globalThis.WebSocket;
         this.connectTimeoutMs = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
@@ -1010,6 +1028,7 @@ export class MobileVolcengineSaucAsrProvider {
         const socket = this.socket;
         if (!socket)
             return;
+        const context = buildVolcengineSaucCorpusContext(this.getHints?.());
         sendBinary(socket, () => encodeVolcengineFullClientRequest({
             user: { uid: 'xdt-maker' },
             audio: {
@@ -1021,6 +1040,7 @@ export class MobileVolcengineSaucAsrProvider {
             },
             request: {
                 model_name: VOLCENGINE_MODEL_NAME,
+                ...(context ? { corpus: { context } } : {}),
                 result_type: 'full',
                 show_utterances: true,
                 enable_nonstream: true,
@@ -1258,9 +1278,10 @@ export class MobileVolcengineSaucAsrProvider {
         return redactMobileVoiceCredentialText(message, this.credential);
     }
 }
-export function buildSessionUpdateMessage(model, sourceLanguage, pcmSampleRate, protocolProfile) {
+export function buildSessionUpdateMessage(model, sourceLanguage, pcmSampleRate, protocolProfile, hints) {
     const language = openAiLanguageCode(sourceLanguage);
     if (protocolProfile === 'qwen-asr-server-vad') {
+        const text = buildQwenAsrCorpusText(hints);
         return {
             event_id: buildRealtimeEventId('session_update'),
             type: 'session.update',
@@ -1269,6 +1290,7 @@ export function buildSessionUpdateMessage(model, sourceLanguage, pcmSampleRate, 
                 input_audio_format: 'pcm',
                 sample_rate: pcmSampleRate,
                 input_audio_transcription: {
+                    ...(text ? { corpus: { text } } : {}),
                     ...(language ? { language } : {}),
                 },
                 turn_detection: {
@@ -1279,6 +1301,7 @@ export function buildSessionUpdateMessage(model, sourceLanguage, pcmSampleRate, 
             },
         };
     }
+    const prompt = supportsOpenAiRealtimeTranscriptionPrompt(model) ? buildOpenAiTranscriptionPrompt(hints) : undefined;
     return {
         type: 'session.update',
         session: {
@@ -1288,6 +1311,7 @@ export function buildSessionUpdateMessage(model, sourceLanguage, pcmSampleRate, 
                     format: { type: 'audio/pcm', rate: pcmSampleRate },
                     transcription: {
                         model,
+                        ...(prompt ? { prompt } : {}),
                         ...(language ? { language } : {}),
                     },
                     turn_detection: null,
@@ -1704,7 +1728,7 @@ function webSocketAuthStatus(event) {
     const match = text.match(/\b(401|403)\b/);
     return match?.[1] ?? null;
 }
-export function createHosted(language, connectionProvider, connectSocket, encode, decode, gzip) {
+export function createHosted(language, connectionProvider, connectSocket, encode, decode, gzip, context) {
     transformGzip = gzip;
     class Socket {
         constructor(url, protocols, options) {
@@ -1755,7 +1779,13 @@ export function createHosted(language, connectionProvider, connectSocket, encode
         },
     ];
     return createMobileAsrProvider({ asr: chain[0], asrProviderChain: chain }, {
-        sourceLanguage: language, connectionProvider, websocketFactory: Socket
+        sourceLanguage: language, connectionProvider, websocketFactory: Socket,
+        getHints: () => {
+            const input = context?.();
+            if (!input) return undefined;
+            return buildAsrRecognitionHints({dictionaryEntries: input.asrEntries ?? input.dictionary.map(text => ({text})),
+                recentHistory: input.history, recentHistoryOrder: 'newest-first'});
+        }
     });
 }
 let utf8Encode, utf8Decode;

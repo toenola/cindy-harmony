@@ -1,9 +1,10 @@
+import { sharedCommandCode, sharedRemoteRefusal } from './SharedCooldown';
 import { recordOrEmpty, readStr, readNum } from '../tasks/TaskModels';
 
 export interface SharedTaskMember { memberId: string; accountId: string; version: number; deviceIds: string[];
   displayName: string; joinedAt: number | null; }
 export interface SharedTaskItem { sharedTaskId: string; sessionId: string; ownerAccountId: string;
-  hostDeviceId: string; title: string; revision: number; }
+  hostDeviceId: string; title: string; revision: number; sessionSource?: string | null; }
 export interface SharedTaskDetail extends SharedTaskItem { status: string; guests: SharedTaskMember[]; }
 export interface SharedTaskListing { items: SharedTaskItem[]; unavailableSharedTaskIds: string[]; authorityIncomplete: boolean; }
 export interface SharedTaskRequest { method: string; body?: Object; isCurrent: () => boolean; }
@@ -56,7 +57,9 @@ export function parseSharedTaskItem(raw: Object): SharedTaskItem {
   const hostDeviceId = readStr(row, 'hostDeviceId');
   // Physical IDs allow the same syntax and length as existing shared-task device claims.
   if (!hostDeviceId || hostDeviceId.length > 128) throw new SharedTaskFault('invalid');
-  return { sharedTaskId: sharedTaskId(readStr(row, 'sharedTaskId')), sessionId: sharedTaskId(readStr(row, 'sessionId')),
+  const source = row['sessionSource'];
+  return { sessionSource: (typeof source === 'string' && source.length <= 64 && !/[\u0000-\u001f\u007f]/.test(source)) || source === null ? source as string | null : undefined,
+    sharedTaskId: sharedTaskId(readStr(row, 'sharedTaskId')), sessionId: sharedTaskId(readStr(row, 'sessionId')),
     ownerAccountId: sharedTaskId(readStr(row, 'ownerAccountId')), hostDeviceId, title, revision };
 }
 export function parseSharedTaskDetail(raw: Object | undefined, expectedId: string): SharedTaskDetail {
@@ -90,11 +93,12 @@ export function parseSharedTaskDetail(raw: Object | undefined, expectedId: strin
     guests.push({ memberId, accountId, version, deviceIds: devices, displayName, joinedAt: joinedAt as number | null });
   }
   return { sharedTaskId: item.sharedTaskId, sessionId: item.sessionId, ownerAccountId: item.ownerAccountId,
-    hostDeviceId: item.hostDeviceId, title: item.title, revision: item.revision, status, guests };
+    hostDeviceId: item.hostDeviceId, title: item.title, revision: item.revision, sessionSource: item.sessionSource, status, guests };
 }
 export function sharedTaskFailure(error: Object): string {
-  const row = recordOrEmpty(error), code = readStr(row, 'code'), status = readNum(row, 'status', 0);
-  if ((status === 404 && code === 'NOT_FOUND') || code === 'ACCESS_REVOKED' || code === 'SHARED_TASK_CLOSED') return 'ended';
+  const row = recordOrEmpty(error), code = sharedCommandCode(error), status = readNum(row, 'status', 0);
+  if ((status === 404 && code === 'NOT_FOUND') || /^(DEVICE_LINK_)?ACCESS_REVOKED$/.test(code) || code === 'SHARED_TASK_CLOSED') return 'ended';
+  if (sharedRemoteRefusal(error)) return 'remote-disabled';
   if (code === 'SHARED_TASK_SELF_JOIN') return 'self';
   if (/LIMIT|FULL/.test(code)) return 'full';
   if (/INVITATION|INVITE/.test(code)) return 'invitation';

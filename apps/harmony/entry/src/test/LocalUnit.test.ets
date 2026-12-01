@@ -549,6 +549,42 @@ class RecoveryTestClient extends DlClient {
   }
 }
 
+class OversizedHistoryTestClient extends RecoveryTestClient {
+  limits: number[] = [];
+  cursors: string[] = [];
+  onOversized: () => void = (): void => {};
+
+  static row(id: string, minute: string): Record<string, Object> {
+    const row: Record<string, Object> = {};
+    row['id'] = id;
+    row['clientId'] = id;
+    row['sessionId'] = 'paging-session';
+    row['role'] = 'assistant';
+    row['content'] = id;
+    row['createdAt'] = '2026-08-27T11:' + minute + ':00.000Z';
+    return row;
+  }
+
+  invoke(_deviceId: string, options: DlInvokeOptions): Promise<Envelope> {
+    if (options.channel !== 'local-db:messages:list') return Promise.resolve(successfulInvokeEnvelope(false));
+    const params = options.args[1] as Record<string, Object>;
+    this.limits.push(params['limit'] as number);
+    this.cursors.push((params['before'] as string | undefined) ?? '');
+    if (this.limits.length === 1) {
+      const row = OversizedHistoryTestClient.row('initial', '10');
+      const meta: Record<string, Object> = {};
+      meta['remoteRowsTrimmed'] = true;
+      row['agentMeta'] = meta;
+      return Promise.resolve(successfulInvokeEnvelope([row]));
+    }
+    if (this.limits.length === 2) {
+      this.onOversized();
+      return Promise.reject(new DlError('PAYLOAD_TOO_LARGE', 'PAYLOAD_TOO_LARGE'));
+    }
+    return Promise.resolve(successfulInvokeEnvelope([OversizedHistoryTestClient.row('older', '05')]));
+  }
+}
+
 /** 只覆盖消息设备切换测试所需的空历史响应；不连接真实 WebSocket。 */
 class EmptyHistoryTestClient extends DlClient {
   constructor() {
@@ -4774,6 +4810,30 @@ export default function localUnitTest() {
       expect(store.hasMessageClientId(
         'around-same-device-session', 'late-around-same-device-message', 'desktop-a'))
         .assertEqual(false);
+    });
+
+    // Unit: the production paging path must retain its before cursor and merge an
+    // authoritative tail push even when the first page's response exceeds the cap.
+    it('retries a smaller older page despite an authoritative tail push', 0, async () => {
+      const client = new OversizedHistoryTestClient();
+      const store = new MessageStore();
+      const deviceId = 'paging-device';
+      const sessionId = 'paging-session';
+      store.attach(client);
+      expect(await store.openSession(deviceId, sessionId)).assertTrue();
+      client.onOversized = (): void => {
+        const payload: Record<string, Object> = {};
+        payload['sessionId'] = sessionId;
+        payload['message'] = OversizedHistoryTestClient.row('new-tail', '15');
+        store.handleSessionPush(deviceId, 'local-db:messages:created', payload);
+      };
+      expect(await store.loadOlder(deviceId, sessionId)).assertEqual(1);
+      expect(client.limits.length).assertEqual(3);
+      expect(client.limits[2] < client.limits[1]).assertTrue();
+      expect(client.cursors[1]).assertEqual('initial');
+      expect(client.cursors[2]).assertEqual('initial');
+      expect(store.getMessages(sessionId).map((row: RemoteMessage): string => row.id).join(','))
+        .assertEqual('older,initial,new-tail');
     });
 
     it('dropsLateRecoveryWindowAfterConnectionGenerationChanges', 0, async () => {

@@ -1,6 +1,6 @@
 import { WsAdapter } from '../../network/WsAdapter';
 import { DlClient, DlClientOptions, DlEvents, DlInvokeOptions, DlOpenLinkOptions, ScopedPeerPort, assertInvokeSucceeded } from '../device-link/DlClient';
-import { Envelope, HelloPayload, CONTROLLER_CAPABILITIES, DlError } from '../device-link/DlProtocol';
+import { Envelope, HelloPayload, GUEST_CONTROLLER_CAPABILITIES, DlError } from '../device-link/DlProtocol';
 import { recordOrEmpty, readStr } from '../tasks/TaskModels';
 import { sharedTaskError, SharedTaskDetail, SharedTaskGuestTransport, SharedTaskSessionTarget, sharedTaskHostPeerKey, SharedTaskFault } from './SharedTaskModels';
 import { SharedTaskScopeCodec, SharedTaskSocketIdentity, SHARED_TASK_SCOPE_CAPABILITY } from './SharedTaskScope';
@@ -62,6 +62,7 @@ export class SharedTaskGuestClient implements SharedTaskReadyTransport, SharedTa
       guest: true, transport: ports.transport };
     const identity: SharedTaskSocketIdentity = { sharedTaskId: detail.sharedTaskId, hostDeviceId: detail.hostDeviceId, memberId };
     const options = new DlClientOptions(), events = new DlEvents();
+    options.subscriptionCapabilities = GUEST_CONTROLLER_CAPABILITIES.slice();
     options.getWsUrl = (): string => ports.wsUrl;
     options.getToken = async (): Promise<string | null> => { this.assertCurrent(); return ports.getToken(); };
     options.getHello = ports.getHello;
@@ -124,7 +125,7 @@ export class SharedTaskGuestClient implements SharedTaskReadyTransport, SharedTa
     this.assertCurrent();
     const options = new DlOpenLinkOptions();
     options.controllerName = this.ports.getHello().deviceName; options.appVersion = this.ports.getHello().appVersion;
-    options.capabilities = CONTROLLER_CAPABILITIES.concat([SHARED_TASK_SCOPE_CAPABILITY]);
+    options.capabilities = GUEST_CONTROLLER_CAPABILITIES.concat([SHARED_TASK_SCOPE_CAPABILITY]);
     const accepted = await this.client.openLink(this.target.hostDeviceId, options);
     this.assertCurrent();
     const capabilities = recordOrEmpty(accepted.payload)['capabilities'];

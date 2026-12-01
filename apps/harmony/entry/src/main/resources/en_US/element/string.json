@@ -1,5 +1,16 @@
 {
   "string": [
+    {"name": "task_credential_switch_settings_retained", "value": "Switch failed. Previous settings were kept."},
+    {"name": "task_credential_switch_failed", "value": "Switch failed. Please try again."},
+    {"name": "v140_unsent_input", "value": "Not sent"},
+    {"name": "v140_unsent_discard", "value": "Discard"},
+    {"name": "v140_unsent_action_failed", "value": "Could not update this unsent message"},
+    {"name": "task_mutation_archive_running", "value": "This task is still running or preparing to run and cannot be archived."},
+    {"name": "task_mutation_delete_unknown", "value": "Deletion could not be confirmed. Refresh the task list later to check."},
+    {"name": "task_mutation_update_unknown", "value": "The update could not be confirmed. Refresh the task list later to check."},
+    {"name": "task_mutation_rejected", "value": "The computer rejected this task update."},
+    {"name": "voice_retry_recognition", "value": "Retry recognition"},
+    {"name": "voice_restore_original", "value": "Restore original"},
     {"name": "plugin_remote_worktree_unavailable", "value": "Plugin models do not support worktrees. Turn off worktree or select another model."},
     {"name": "relay_sheet_timeout", "value": "The managing computer did not approve the request in time."},
     {"name": "settings_other_group", "value": "Other settings"},

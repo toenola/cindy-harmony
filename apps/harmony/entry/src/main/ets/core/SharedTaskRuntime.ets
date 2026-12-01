@@ -78,6 +78,10 @@ export class SharedTaskRuntime {
   configure(): void {
     this.store.configure(this.scope(), this.ports.auth.cacheAccountId, this.ports.auth.displayName, this.foreground && this.current());
   }
+  noteOwnerPresence(deviceId: string, online: boolean, remoteControlEnabled: boolean): void {
+    if (this.current()) this.store.noteOwnerPresence(this.scope(), this.ports.auth.cacheAccountId,
+      deviceId, remoteControlEnabled, online);
+  }
   setForeground(value: boolean): void { this.foreground = value; this.configure(); }
   guest(peer: string): SharedTaskReadyTransport | null { return this.current() ? this.guests.get(peer) ?? null : null; }
   private register(guest: SharedTaskReadyTransport): void {

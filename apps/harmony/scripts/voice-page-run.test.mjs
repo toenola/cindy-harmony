@@ -119,3 +119,122 @@ test('context becomes part of the active options, but pending context and result
   next.onInsert(2, 'Cindy')
   assert.deepEqual(insertions, ['left Cindy right'])
 })
+
+test('composer retains owned PCM and replay does not extend its expiry', t => {
+  const service = new MemoryVoiceService()
+  const page = new VoicePageRun()
+  let now = 100, visible
+  t.mock.method(Date, 'now', () => now)
+  const ui = {changed: (retry, undo) => { visible = [retry, undo] }}
+  page.start(service, 'en', {}, {}, () => true, () => {}, () => {}, undefined, ui)
+  const pcm = new Int16Array(1920).fill(600)
+  service.options.get(1).onFrame(pcm.buffer)
+  pcm.fill(0)
+  function fail(id) {
+    service.active = 0
+    service.callbacks.forEach(fn => fn({runId:id, phase:'error', failure:'network', transcript:''}))
+  }
+  fail(1)
+  assert.deepEqual(visible, [true,false])
+  now += 500000
+  assert.equal(page.retryFailed(), true)
+  assert.equal(new Int16Array(service.options.get(2).replay[0])[0],600)
+  fail(2)
+  now += 100001
+  assert.equal(page.retryFailed(),false)
+  assert.deepEqual(visible,[false,false])
+})
+
+test('undo restores only an unchanged insertion and matching history', () => {
+  const page = new VoicePageRun()
+  const service = new MemoryVoiceService()
+  let draft = 'abc Fixed.'
+  let history
+  const ui = {changed(){}, draft:()=>draft, restore:text=>{draft=text}, replaceHistory:(...args)=>{history=args}}
+  page.start(service,'en',{}, {},()=>true,()=>{},()=>{},undefined,ui)
+  page.offerUndo(draft,4,'raw','Fixed.',()=>true)
+  assert.equal(page.undoRefinement(),true)
+  assert.equal(draft,'abc raw')
+  assert.deepEqual(history,['Fixed.','raw'])
+  page.offerUndo(draft,4,'different','raw',()=>true)
+  page.inspectDraft('edited')
+  assert.equal(page.undoRefinement(),false)
+  page.cancel()
+})
+
+function captureFixture(loadContext) {
+  const page = new VoicePageRun(), service = new MemoryVoiceService()
+  const ui = {changed(){},draft:()=>'abc',restore(){},replaceHistory(){}}
+  const start = recovery => page.start(service,'en',{}, {request:async()=>true},
+    ()=>true,()=>{},()=>{},loadContext,recovery)
+  start(ui)
+  function finish(failure, transcript = '', phase = 'error') {
+    service.active = 0
+    service.callbacks.forEach(fn => fn({runId:service.next,phase,failure,transcript}))
+  }
+  return {page, service, start, finish, ui}
+}
+
+test('silent, cancelled, permission/capture failures and landed text cannot be replayed', () => {
+  for (const [level, failure, transcript, phase] of [[0,'empty','','error'],[1000,'network','','cancelled'],
+    [1000,'capture','','error'],[1000,'permission','','error'],[1000,'network','landed','error']]) {
+    const {page, service, finish} = captureFixture()
+    service.options.get(1).onFrame(new Int16Array(2000).fill(level).buffer)
+    finish(failure, transcript, phase)
+    assert.equal(page.retryFailed(),false)
+  }
+})
+
+test('replay preserves capped PCM, reloads context, and survives busy reservation', async () => {
+  const {page, service, finish, start, ui} = captureFixture(async()=>({dictionary:['Cindy'],history:['earlier']}))
+  const frame = service.options.get(1).onFrame
+  frame(new ArrayBuffer(0))
+  frame(new ArrayBuffer(1))
+  frame(new Uint8Array(9600002).fill(2).buffer)
+  finish('network')
+  service.active = 999
+  assert.equal(start(ui),false)
+  assert.equal(page.retryFailed(),false)
+  service.active = 0
+  assert.equal(page.retryFailed(),true)
+  const options = service.options.get(2)
+  assert.equal(options.replay.length,1)
+  assert.equal(options.replay[0].byteLength,9600000)
+  await options.permission.request()
+  assert.deepEqual(options.context.history,['earlier'])
+  assert.deepEqual(options.context.dictionary,['Cindy'])
+  finish('network')
+  assert.equal(start(undefined),true) // Ask User shares the page reservation, without recovery.
+  assert.equal(page.retryFailed(),false)
+  assert.equal(service.options.get(3).onFrame,undefined)
+  page.cancel()
+})
+
+test('invalid ranges, empty refinement and the six-second deadline suppress undo', t => {
+  let now = 1000
+  t.mock.method(Date,'now',()=>now)
+  const {page} = captureFixture()
+  for (const [start,refined] of [[0,''],[NaN,'abc'],[0.5,'abc'],[-1,'abc'],[2,'abc']]) {
+    page.offerUndo('abc',start,'raw',refined,()=>true)
+    assert.equal(page.undoRefinement(),false)
+  }
+  page.offerUndo('abc',0,'raw','abc',()=>true)
+  now += 6000
+  assert.equal(page.undoRefinement(),false)
+  page.cancel()
+})
+
+test('an immediate replay failure can offer the next retry before start returns', () => {
+  const {page, service, finish} = captureFixture()
+  service.options.get(1).onFrame(new Int16Array(1920).fill(800).buffer)
+  finish('empty')
+  service.subscribe = listener => {
+    service.active = 0
+    listener({runId:service.next,phase:'error',failure:'recognition',transcript:''})
+    return () => {}
+  }
+  assert.equal(page.retryFailed(),true)
+  assert.equal(page.retryFailed(),true)
+  assert.equal(service.next,3)
+  page.cancel()
+})

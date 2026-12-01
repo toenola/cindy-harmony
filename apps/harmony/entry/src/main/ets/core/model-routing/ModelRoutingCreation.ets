@@ -1,3 +1,4 @@
+import { PluginEngine, PluginEngineModel } from '../plugin-engines/PluginEngines';
 import { ComposerModelOption } from '../ComposerCatalog';
 import { readBool, readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
 import { ModelRoute } from './ModelRoutingModels';
@@ -10,7 +11,15 @@ export class RoutedCreationRuntime {
  * Permission matching mirrors maker-shared permission-mode: ask/default aliases, safe fallback,
  * and no automatic promotion to Full access. Routing itself does not grant extra permissions. */
 export function routedCreationRuntime(route: ModelRoute, capabilities: Record<string, Object>, model: ComposerModelOption | undefined,
-  preferredPermission: string, planEnabled: boolean): RoutedCreationRuntime {
+  preferredPermission: string, planEnabled: boolean, pluginCapabilities?: PluginEngine): RoutedCreationRuntime {
+  if (route.agentKind === 'acp' && pluginCapabilities !== undefined) {
+    const out = new RoutedCreationRuntime(); out.agentKind = 'acp';
+    out.permissionMode = routedAcpPermission(pluginCapabilities, preferredPermission, planEnabled);
+    out.planModeEnabled = planEnabled;
+    const pluginModel = pluginCapabilities.models.find((row: PluginEngineModel): boolean => row.id === route.model);
+    out.effort = pluginModel?.efforts.includes(route.effort) ? route.effort : '';
+    return out;
+  }
   if (['cc', 'codex', 'pi'].indexOf(route.agentKind) < 0) throw new Error('MODEL_ROUTING_ENGINE_UNSUPPORTED');
   const out = new RoutedCreationRuntime(); out.agentKind = route.agentKind === 'cc' ? 'claude-code' : route.agentKind;
   const modes = capabilities['permissionModes'], ids: string[] = [];
@@ -37,4 +46,35 @@ export function routedCreationRuntime(route: ModelRoute, capabilities: Record<st
   const ultraSupported = out.agentKind === 'codex' && (!model || model.supportsUltrafastMode);
   out.fastMode = fast && hasFast && (route.fastMode !== 'ultrafast' || ultraSupported) ? route.fastMode : false;
   return out;
+}
+
+/** Never substitute a same-name provider or model on a different execution computer. */
+export function routedAcpEngine(route: ModelRoute, engines: PluginEngine[], remote: boolean): PluginEngine {
+  const engine = engines.find((entry: PluginEngine): boolean => entry.providerId === route.providerId
+    && entry.availability === 'available' && (!remote || entry.remoteEnabled));
+  if (route.agentKind !== 'acp' || !engine) throw new Error('MODEL_ROUTING_ENGINE_UNSUPPORTED');
+  if (!engine.models.some((model: PluginEngineModel): boolean => model.id === route.model)
+    && !(engine.models.length === 0 && route.model === 'default')) throw new Error('MODEL_ROUTING_SOURCE_UNAVAILABLE');
+  return engine;
+}
+
+export function routedAcpExecutionDevice(value: string, taskHost: string): string {
+  if (value.startsWith('share:') || value.length > 128) throw new Error('MODEL_ROUTING_ENGINE_UNSUPPORTED');
+  return value === taskHost ? '' : value;
+}
+
+export function routedAcpPermission(engine: PluginEngine, preferred: string, plan: boolean): string {
+  const modes = engine.permissionModes;
+  if (plan) {
+    if (modes.includes('plan')) return 'plan';
+    throw new Error('MODEL_ROUTING_PLAN_UNSUPPORTED');
+  }
+  if (preferred !== 'plan' && modes.includes(preferred)) return preferred;
+  if (preferred === 'default' && modes.includes('ask')) return 'ask';
+  if (preferred === 'ask' && modes.includes('default')) return 'default';
+  const safe = (id: string): boolean => id !== 'plan' && id !== 'bypassPermissions';
+  if (safe(engine.defaultPermissionMode) && modes.includes(engine.defaultPermissionMode)) return engine.defaultPermissionMode;
+  const fallback = modes.find(safe);
+  if (fallback) return fallback;
+  throw new Error('MODEL_ROUTING_ACP_CAPABILITIES_UNAVAILABLE');
 }

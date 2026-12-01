@@ -2265,11 +2265,14 @@ struct TaskListPage {
   private async applySessionPatch(entry: TaskListEntry, patch: SessionMetaPatch): Promise<boolean> {
     const lifecycleGeneration = this.pageLifecycleGeneration;
     this.sessionActionBusy = true;
-    const ok = await AppServices.instance.tasks.patchSession(entry.deviceId, entry.session.id, patch);
+    const outcome = await AppServices.instance.tasks.patchSessionOutcome(entry.deviceId, entry.session.id, patch);
     if (!this.pageActive || lifecycleGeneration !== this.pageLifecycleGeneration) return false;
     this.sessionActionBusy = false;
-    if (!ok) uiToast(this.getUIContext(), '任务更新失败，请重试');
-    return ok;
+    if (outcome.state !== 'confirmed') uiToast(this.getUIContext(), this.v12String(
+      outcome.code === 'ARCHIVE_RUNNING' ? 'task_mutation_archive_running'
+        : outcome.state === 'unknown' ? (patch.status === 'deleted' ? 'task_mutation_delete_unknown' : 'task_mutation_update_unknown')
+          : 'task_mutation_rejected'));
+    return outcome.state === 'confirmed';
   }
 
   private async togglePinned(entry: TaskListEntry): Promise<void> {
@@ -2335,6 +2338,8 @@ struct TaskListPage {
     this.sessionActionBusy = true;
     const keys = selectedKeys.slice();
     const retained: string[] = [];
+    let unconfirmed = 0;
+    let runningRejected = 0;
     let failed = 0;
     let skipped = 0;
     try {
@@ -2375,17 +2380,21 @@ struct TaskListPage {
         } else if (action === 'delete') {
           patch.status = 'deleted';
         }
-        const ok = await AppServices.instance.tasks.patchSession(entry.deviceId, entry.session.id, patch);
+        const outcome = await AppServices.instance.tasks.patchSessionOutcome(entry.deviceId, entry.session.id, patch);
         if (!this.pageActive || lifecycleGeneration !== this.pageLifecycleGeneration) return;
-        if (!ok) {
-          failed += 1;
+        if (outcome.state !== 'confirmed') {
+          if (outcome.state === 'unknown') unconfirmed += 1;
+          else if (outcome.code === 'ARCHIVE_RUNNING') runningRejected += 1;
+          else failed += 1;
           retained.push(keys[i]);
         }
       }
       this.selectedEntryKeys = retained;
       this.bulkMode = retained.length > 0;
-      if (failed > 0 || skipped > 0) {
+      if (failed > 0 || skipped > 0 || unconfirmed > 0 || runningRejected > 0) {
         const parts: string[] = [];
+        if (unconfirmed > 0) parts.push(this.v12String(action === 'delete' ? 'task_mutation_delete_unknown' : 'task_mutation_update_unknown'));
+        if (runningRejected > 0) parts.push(this.v12String('task_mutation_archive_running'));
         if (failed > 0) parts.push(`${failed} 个失败`);
         if (skipped > 0) parts.push(`${skipped} 个不适用`);
         uiToast(this.getUIContext(), `${parts.join('，')}，已保留选择`);

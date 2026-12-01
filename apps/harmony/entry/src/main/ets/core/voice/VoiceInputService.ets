@@ -1,4 +1,5 @@
 import { hilog } from '@kit.PerformanceAnalysisKit'
+import { AdaptiveVoicedDetector } from './portable/AdaptiveVoicedDetector'
 import { VoicePauseRefinement } from './VoicePauseRefinement'
 import { voiceGzip } from './VoiceGzip'
 import { util } from '@kit.ArkTS'
@@ -25,6 +26,7 @@ class RunSnapshot implements VoiceSnapshot {
 }
 
 class VoiceRun {
+  readonly activity: AdaptiveVoicedDetector = new AdaptiveVoicedDetector()
   readonly pause: VoicePauseRefinement = new VoicePauseRefinement()
   audible: boolean = false
   raw: string = ''
@@ -47,7 +49,7 @@ class VoiceRun {
     this.provider = createHosted(options.language, (name: string) => this.session.connect(name),
       (url, headers, events) => new VoiceWsClient(url, headers, events),
       (text: string) => util.TextEncoder.create('utf-8').encodeInto(text),
-      (bytes: Uint8Array) => util.TextDecoder.create('utf-8').decodeToString(bytes), voiceGzip)
+      (bytes: Uint8Array) => util.TextDecoder.create('utf-8').decodeToString(bytes), voiceGzip, () => this.options.context)
   }
   request(): VoiceRefineRequest {
     return { runId: this.state.runId, sessionId: this.session.sessionId, baseUrl: this.session.baseUrl,
@@ -88,9 +90,12 @@ export class VoiceInputService implements VoiceService {
       if (event.type === 'stable' || event.type === 'partial') {
         run.raw = event.text ?? ''
         run.pause.noteTranscript(run.raw, Date.now())
-        run.state.partial = run.raw
-        if (event.type === 'stable') run.state.transcript = run.state.partial
+        run.state.partial = run.pause.composePreview(run.raw, run.session.sessionId)
+        if (event.type === 'stable') run.state.transcript = run.raw
         this.publish(run, run.state.phase)
+      } else if (run.options.replay && run.state.phase === VoicePhase.Transcribing &&
+        (event.type === 'disconnected' || event.type === 'error')) {
+        this.fail(run, new Error(event.type === 'disconnected' ? 'network' : 'recognition'))
       } else if ((event.type === 'disconnected' || event.type === 'error') && run.state.phase === VoicePhase.Listening &&
         !run.recovering) {
         run.recovering = true
@@ -107,22 +112,52 @@ export class VoiceInputService implements VoiceService {
       if (run.session.limit > 0) getVoiceRefiner().warmup(run.request()).catch(() => {})
     })
     run.ready.catch((error: Error) => this.fail(run, error))
+    if (run.options.replay) {
+      this.publish(run, VoicePhase.Transcribing)
+      await run.ready
+      if (!this.current(run)) return
+      // The Mobile replay path emits 200 ms PCM packets, including one final partial packet.
+      let packet = new Uint8Array(6400)
+      let used = 0
+      for (const frame of run.options.replay) {
+        const bytes = new Uint8Array(frame)
+        let offset = 0
+        while (offset < bytes.length) {
+          if (!this.current(run)) return
+          const count = Math.min(packet.length - used, bytes.length - offset)
+          packet.set(bytes.subarray(offset, offset + count), used)
+          used += count
+          offset += count
+          if (used === packet.length) {
+            run.provider.appendAudio(packet.buffer)
+            packet = new Uint8Array(6400)
+            used = 0
+          }
+        }
+      }
+      if (!this.current(run)) return
+      if (used > 0) run.provider.appendAudio(packet.buffer.slice(0, used))
+      await this.finish(run)
+      return
+    }
     await run.capture.start((pcm: ArrayBuffer) => {
       if (!this.current(run) || run.state.phase !== VoicePhase.Listening) return
+      run.options.onFrame?.(pcm)
       run.bytes += pcm.byteLength
       if (run.bytes > 64 * 1024 * 1024) { this.stop(run.state.runId); return }
       if (run.connected) run.provider.appendAudio(pcm)
       else run.pending.push(pcm)
       run.state.elapsedMs = Math.floor(run.bytes / 32)
       const now = Date.now()
-      const samples = new Int16Array(pcm)
+      const samples = new Int16Array(pcm, 0, Math.floor(pcm.byteLength / 2))
       let power = 0
       let peak = 0
       for (let i = 0; i < samples.length; i++) {
         power += samples[i] * samples[i]
         peak = Math.max(peak, Math.abs(samples[i]))
       }
-      if (peak >= 128 || (samples.length > 0 && power >= samples.length * 32 * 32)) { run.audible = true; run.pause.noteSound(now) }
+      if (peak >= 128 || (samples.length > 0 && power >= samples.length * 32 * 32)) run.audible = true
+      if (run.activity.observe(pcm).voiced) run.pause.noteSound(now)
       const input = run.request()
       run.pause.tick(now, input, (preview: string) => {
         if (this.run !== run || !this.current(run) || run.session.sessionId !== input.sessionId ||

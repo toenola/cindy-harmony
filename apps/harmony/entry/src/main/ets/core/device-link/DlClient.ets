@@ -18,7 +18,7 @@ import {
   PROTOCOL_VERSION, PING_INTERVAL_MS, PONG_MISS_LIMIT, REQUEST_TIMEOUT_MS,
   HANDSHAKE_TIMEOUT_MS, RECONNECT_STABLE_RESET_MS,
   RECONNECT_CONGESTION_STABLE_RESET_MS, ReconnectStability,
-  CONTROLLER_CAPABILITIES, encodeEnvelope, decodeEnvelope,
+  OWNER_CONTROLLER_CAPABILITIES, encodeEnvelope, decodeEnvelope,
   DlError,
 } from './DlProtocol';
 import { safeErrorMessage } from '../tasks/TaskModels';
@@ -151,6 +151,8 @@ export class DlEvents {
 }
 
 export class DlClientOptions {
+  readBufferBytes: number = 32 * 1024 * 1024;
+  subscriptionCapabilities: string[] = OWNER_CONTROLLER_CAPABILITIES.slice();
   getWsUrl: () => string = () => '';
   /** 每次(重)连前取新鲜 token；null = 无登录态，跳过本轮重连。 */
   getToken: () => Promise<string | null> = async () => null;
@@ -159,6 +161,24 @@ export class DlClientOptions {
     throw new DlError('NO_WS_FACTORY', 'createWs not injected');
   };
   events: DlEvents = new DlEvents();
+}
+
+const COALESCED_READ_CHANNELS: string[] = [
+  'local-db:sessions:list', 'local-db:sessions:get', 'local-db:history:messages',
+  'local-db:messages:list', 'maker:input:get-projection', 'maker:list-active',
+];
+const READ_BUFFER_BYTES = 32 * 1024 * 1024;
+
+function frameBytes(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length && bytes <= READ_BUFFER_BYTES; i++) {
+    const c = text.charCodeAt(i);
+    if (c >= 0xD800 && c <= 0xDBFF && i + 1 < text.length &&
+      text.charCodeAt(i + 1) >= 0xDC00 && text.charCodeAt(i + 1) <= 0xDFFF) {
+      bytes += 4; i++;
+    } else bytes += c < 128 ? 1 : c < 2048 ? 2 : 3;
+  }
+  return bytes;
 }
 
 class PendingRequest {
@@ -171,6 +191,7 @@ class PendingRequest {
   trace: ((phase: string, requestId: string) => void) | undefined = undefined;
   inFlight: boolean = false;
   deviceId: string = '';
+  boundedRead: boolean = false;
 }
 
 export class DlClient {
@@ -182,6 +203,9 @@ export class DlClient {
   private lifecycleEpoch: number = 0;
   private connectGeneration: number = 0;
   private connectionAttempt: ConnectionAttemptState = new ConnectionAttemptState();
+  private readFlights: Map<string, Promise<Envelope>> = new Map();
+  private readReleases: Set<() => void> = new Set();
+  private readBuffered: Map<string, number> = new Map();
   private invokeScheduler: InvokeScheduler = new InvokeScheduler();
   private peerEpochs: Map<string, number> = new Map();
 
@@ -337,6 +361,7 @@ export class DlClient {
     this.lifecycleEpoch += 1;
     this.connectGeneration += 1;
     this.clearAllTimers();
+    this.clearReadBuffers();
     this.failAllPending(new DlError('NOT_CONNECTED', 'client stopped'));
     if (this.ws) this.ws.terminate();
     this.ws = undefined;
@@ -495,7 +520,7 @@ export class DlClient {
         this.handlePresence(env);
         break;
       case EnvelopeKind.INVOKE_RESULT:
-        this.handleInvokeResult(env);
+        this.handleInvokeResult(env, text);
         break;
       case EnvelopeKind.LINK_ACCEPT:
         this.handleLinkAccept(env);
@@ -573,18 +598,54 @@ export class DlClient {
     snap.platform = this.readStr(p, 'platform');
     snap.appVersion = this.readStr(p, 'appVersion');
     snap.lastSeenAt = this.readNum(p, 'lastSeenAt', 0);
+    snap.remoteControlKnown = typeof p['remoteControlEnabled'] === 'boolean';
     snap.remoteControlEnabled = this.readBool(p, 'remoteControlEnabled', false);
     snap.busy = this.readBool(p, 'busy', false);
     if (snap.deviceId.length === 0 || snap.deviceId.length > 128) return;
     this.opts.events.onPresence(snap);
   }
 
-  private handleInvokeResult(env: Envelope): void {
+  private handleInvokeResult(env: Envelope, text: string): void {
+    const match = this.pending.get(env.id);
+    if (match === undefined || (env.src && match.deviceId !== env.src)) return;
     const req = this.takePending(env.id);
     if (req === undefined) return;
     this.clearTimer(req.timer);
     req.trace?.('invoke_result', env.id);
+    if (req.boundedRead) {
+      const bytes = frameBytes(text);
+      const peer = JSON.stringify([req.deviceId, this.connectionIdentity(req.deviceId)]);
+      const used = this.readBuffered.get(peer) ?? 0;
+      const configured = this.opts.readBufferBytes;
+      const limit = Number.isFinite(configured) && configured > 0 ? Math.min(READ_BUFFER_BYTES, configured) : READ_BUFFER_BYTES;
+      if (used + bytes > limit) {
+        req.reject(new DlError('PAYLOAD_TOO_LARGE', '[PAYLOAD_TOO_LARGE] Read response exceeds the per-device buffer. Request a smaller page.', true));
+        return;
+      }
+      this.readBuffered.set(peer, used + bytes);
+      let reserved = true;
+      let timer = -1;
+      const release = (): void => {
+        if (!reserved) return;
+        reserved = false;
+        this.clearTimer(timer);
+        this.readReleases.delete(release);
+        const remaining = (this.readBuffered.get(peer) ?? 0) - bytes;
+        if (remaining > 0) this.readBuffered.set(peer, remaining);
+        else this.readBuffered.delete(peer);
+      };
+      env.releaseReadBuffer = release;
+      // History consumers release on unwrap. Bound the delivery turn even for
+      // legacy callers that inspect an envelope without going through unwrap.
+      this.readReleases.add(release);
+      timer = setTimeout(release, 0);
+    }
     req.resolve(env);
+  }
+
+  private clearReadBuffers(): void {
+    this.readReleases.forEach((release: () => void): void => release());
+    this.readBuffered.clear();
   }
 
   private handleLinkAccept(env: Envelope): void {
@@ -677,9 +738,24 @@ export class DlClient {
       return this.requestEnvelope(EnvelopeKind.INVOKE, deviceId, options.channel,
         options.args, timeout, preSend, options.traceRequest);
     };
-    return bypassInvokeScheduling(options.channel, options.args) ? send()
+    const dispatch = (): Promise<Envelope> => bypassInvokeScheduling(options.channel, options.args) ? send()
       : this.invokeScheduler.run<Envelope>(deviceId, isBackgroundInvoke(options.channel),
         Math.min(timeout, 30_000), send);
+    // Per-call fences and trace hooks belong to the caller, never to a coalesced operation.
+    if (!COALESCED_READ_CHANNELS.includes(options.channel) || options.preSend || options.traceRequest) return dispatch();
+    const key = JSON.stringify([userId, deviceId, owner, options.channel, options.args, timeout]);
+    const existing = this.readFlights.get(key);
+    if (existing !== undefined) return existing;
+    const flight = dispatch().then((env: Envelope): Envelope => {
+      if (lifecycle !== this.lifecycleEpoch || userId !== this.userId ||
+        owner !== this.connectionIdentity(deviceId) || this.status !== 'online') {
+        env.releaseReadBuffer?.();
+        throw new DlError('LINK_NOT_OPEN', 'read superseded', true);
+      }
+      return env;
+    }).finally((): void => { this.readFlights.delete(key); });
+    this.readFlights.set(key, flight);
+    return flight;
   }
 
   /** 建立控制链路（link-open → 等 link-accept）。 */
@@ -720,7 +796,7 @@ export class DlClient {
     const arg = new SubscribeArgs();
     arg.topics = topics;
     arg.controllerName = this.opts.getHello().deviceName;
-    arg.capabilities = CONTROLLER_CAPABILITIES.slice();
+    arg.capabilities = this.opts.subscriptionCapabilities.slice();
     const args: Object[] = [arg];
     const opts = new DlInvokeOptions();
     opts.channel = 'device-link:subscribe';
@@ -793,6 +869,7 @@ export class DlClient {
       return new Promise<Envelope>((resolve, reject) => {
         const req = new PendingRequest();
         req.deviceId = dst;
+        req.boundedRead = kind === EnvelopeKind.INVOKE && (COALESCED_READ_CHANNELS.includes(channel) || channel === 'local-db:messages:view');
         req.resolve = resolve;
         req.reject = reject;
         req.label = `${kind}:${channel}`;
@@ -907,6 +984,7 @@ export class DlClient {
     if (this.status === s) return;
     this.status = s;
     if (s !== 'online') {
+      this.clearReadBuffers();
       this.transportEpoch += 1;
       this.peerCapabilities.clear();
     }

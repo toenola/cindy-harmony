@@ -35,6 +35,44 @@ class CreationDispatchClient extends DlClient {
   }
 }
 
+class FirstMessageTimelineClient extends DlClient {
+  creates: number = 0;
+  enqueues: number = 0;
+  createReply?: (value: Envelope) => void;
+  enqueueReply?: (value: Envelope) => void;
+  constructor() { super(new DlClientOptions()); }
+  reply(json: string): Envelope {
+    const envelope = new Envelope();
+    envelope.payload = fixture(json);
+    return envelope;
+  }
+  subscribe(_device: string, _topics: string[], _timeout: number = 0): Promise<Envelope> {
+    return Promise.resolve(this.reply('{"ok":true}'));
+  }
+  unsubscribe(device: string, topics: string[], timeout: number = 0): Promise<Envelope> {
+    return this.subscribe(device, topics, timeout);
+  }
+  invoke(_device: string, options: DlInvokeOptions): Promise<Envelope> {
+    options.preSend?.();
+    if (options.channel === 'maker:create-session') {
+      this.creates++;
+      return new Promise<Envelope>((resolve) => { this.createReply = resolve; });
+    }
+    if (options.channel === 'maker:input:enqueue') {
+      this.enqueues++;
+      return new Promise<Envelope>((resolve) => { this.enqueueReply = resolve; });
+    }
+    if (options.channel === 'local-db:sessions:get') {
+      return Promise.resolve(this.reply('{"ok":true,"result":{"id":"timeline"}}'));
+    }
+    return Promise.reject(new Error('Unexpected timeline RPC: ' + options.channel));
+  }
+}
+
+async function timelineFlush(): Promise<void> {
+  for (let step = 0; step < 40; step++) await Promise.resolve();
+}
+
 class PendingSnapshotClient extends DlClient {
   release: (value: Envelope) => void = (_value: Envelope): void => {};
   started: boolean = false;
@@ -68,6 +106,64 @@ export default function v139IntegrationTests(): void {
       for (let turn = 0; turn < 12; turn++) await Promise.resolve();
       expect(client.wireCalls).assertEqual(0); expect(store.getTask('creating')).assertNull(); queue.clearAll();
     });
+    // Unit, #13735/#13731: existing owner-replacement coverage does not model
+    // detaching a page observer while the same task and first input are alive.
+    it('reopening_observers_across_create_and_enqueue_receipts_keeps_one_intent', 0, async () => {
+      const client = new FirstMessageTimelineClient(), queue = new InputQueueStore(), tasks = new TaskStore();
+      const store = new NewSessionCreationStore();
+      queue.attach(client);
+      store.attach(client, tasks, queue, new MessageStore(), async (): Promise<void> => {});
+      const params = new NewSessionCreationParams();
+      params.deviceId = 'host'; params.session.id = 'timeline';
+      params.firstMessageClientId = 'first'; params.firstMessageText = 'fixture';
+      let detach = store.onChanged((): void => {});
+      store.start(params);
+      await timelineFlush();
+      expect(client.creates).assertEqual(1);
+      expect(client.enqueues).assertEqual(0);
+      expect(tasks.getSessions('host').length).assertEqual(1);
+      expect(store.shouldBlockSessionSync('timeline')).assertTrue();
+      detach();
+      client.createReply?.(client.reply('{"ok":true,"result":{"sessionId":"timeline"}}'));
+      await timelineFlush();
+      detach = store.onChanged((): void => {});
+      expect(client.enqueues).assertEqual(1);
+      expect(queue.getBubbles('timeline', 'host').length).assertEqual(1);
+      expect(store.getTask('timeline')?.status).assertEqual('running');
+      detach();
+      client.enqueueReply?.(client.reply('{"ok":true,"result":{"sessionId":"timeline","pendingQueue":[]}}'));
+      await timelineFlush();
+      detach = store.onChanged((): void => {});
+      expect(store.getTask('timeline')).assertNull();
+      expect(store.shouldBlockSessionSync('timeline')).assertFalse();
+      expect(tasks.getSessions('host').length).assertEqual(1);
+      expect(client.creates).assertEqual(1);
+      expect(client.enqueues).assertEqual(1);
+      detach(); store.clearAll(false); queue.clearAll();
+    });
+
+    // Unit, #13731: a single explicit host rejection before first input must
+    // not be presented as an in-flight unknown result or dispatch the input.
+    it('explicit_create_rejection_preserves_the_original_failed_task_for_recovery', 0, async () => {
+      const client = new FirstMessageTimelineClient(), queue = new InputQueueStore(), tasks = new TaskStore();
+      const store = new NewSessionCreationStore();
+      queue.attach(client);
+      store.attach(client, tasks, queue, new MessageStore(), async (): Promise<void> => {});
+      const params = new NewSessionCreationParams();
+      params.deviceId = 'host'; params.session.id = 'timeline';
+      params.firstMessageClientId = 'first'; params.firstMessageText = 'fixture';
+      store.start(params);
+      await timelineFlush();
+      client.createReply?.(client.reply('{"ok":false,"error":{"code":"PRECONDITION_FAILED","message":"fixture refusal"}}'));
+      await timelineFlush();
+      expect(store.getTask('timeline')?.status).assertEqual('create-failed');
+      expect(store.getTask('timeline')?.error.includes('PRECONDITION_FAILED')).assertTrue();
+      expect(tasks.getSessions('host').length).assertEqual(1);
+      expect(client.creates).assertEqual(1);
+      expect(client.enqueues).assertEqual(0);
+      store.clearAll(false); queue.clearAll();
+    });
+
     it('reopening_a_cleaned_host_picture_bypasses_the_computers_stale_upload_key', 0, async () => {
       let key = '', serial = 0; const removed: Set<string> = new Set();
       const port: OwnedHostMediaPort = { current: (): boolean => true,

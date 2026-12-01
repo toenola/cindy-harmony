@@ -1,3 +1,4 @@
+import { routedAcpEngine, routedAcpExecutionDevice } from '../core/model-routing/ModelRoutingCreation';
 import { statusBarForeground } from '../core/SystemBarAppearance';
 import { UI_COLOR_MODE_STORAGE_KEY } from '../components/UiKit';
 import { NativeVoiceFeedback } from '../components/NativeVoiceFeedback';
@@ -8,8 +9,8 @@ import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceCont
 import { getVoiceInputService } from '../core/voice/VoiceInputService';
 import { VoiceMicrophonePermission } from '../core/voice/VoiceCapture';
 import { VoiceRecordingPill } from '../components/VoiceRecordingPill';
-import { VoiceDraftRange, VoicePageRun } from '../core/voice/VoicePageRun';
-import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory } from '../core/voice/VoiceDictionaryContext';
+import { VoiceDraftRange, VoicePageRun, VoiceRecoveryCallbacks } from '../core/voice/VoicePageRun';
+import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory, replaceVoiceHistory } from '../core/voice/VoiceDictionaryContext';
 import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { i18n } from '@kit.LocalizationKit';
 import { UI_FONT_CHAT_BODY, UI_CHAT_BODY_LINE_FP, UI_CHAT_BODY_LINE_HEIGHT, UI_CHAT_PARAGRAPH_GAP } from '../components/UiKit';
@@ -93,7 +94,7 @@ import { HistoryWorkPresentation } from '../core/messages/HistoryWorkPresentatio
 import { formatHistoryWorkLine } from '../core/messages/HistoryLinePresentation';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { ModelRoutingContext, ModelRoutingSnapshot, ModelRoutingSession, ModelRoutingTicket } from '../core/model-routing/ModelRoutingStore';
-import { ModelRoutingOffer, buildModelRoutingNote } from '../core/model-routing/ModelRoutingModels';
+import { ModelRoutingOffer, ModelRoute, buildModelRoutingNote } from '../core/model-routing/ModelRoutingModels';
 import { ModelRoutingPanel } from '../components/model-routing/ModelRoutingPanel';
 import { modelRoutingLabels } from '../components/ModelRoutingCopy';
 import { HarmonyHttp } from '../network/HarmonyHttp';
@@ -217,7 +218,7 @@ import {
   supportsSessionAgentSwitch,
   supportsAgentRelocation,
   isOrcaAgentSession,
-  sendSessionAgentIntent, setPluginSessionModel, usesPluginSetModel,
+  sendSessionAgentIntent, setPluginSessionModel, usesPluginSetModel, assertAcpSwitchCapabilities,
   usesSessionModelIntent,
   pendingSessionModelLabel,
 } from '../core/tasks/SessionAgentSwitch';
@@ -1313,6 +1314,8 @@ export struct TaskPageContent {
   private askVoiceSelectionStart: number = -1;
   private askVoiceSelectionEnd: number = -1;
   private askVoiceStarted: boolean = false;
+  @State private canRetryVoice: boolean = false;
+  @State private canUndoVoice: boolean = false;
   private readonly voiceRun: VoicePageRun = new VoicePageRun();
   private voiceLearning?: VoiceDictionaryLearningTracker;
   private voiceLearningCurrent?: () => boolean;
@@ -1372,6 +1375,16 @@ export struct TaskPageContent {
     const host = scope.deviceId;
     const language = i18n.System.getSystemLanguage();
     const insertion = new VoiceLearningInsertion();
+    const recovery = new VoiceRecoveryCallbacks();
+    recovery.changed = (retry: boolean, undo: boolean): void => {
+      this.canRetryVoice = retry;
+      this.canUndoVoice = undo;
+    };
+    recovery.draft = (): string => this.input;
+    recovery.restore = (text: string): void => this.applyComposerTextChange(text);
+    recovery.replaceHistory = (from: string, to: string): void => {
+      void replaceVoiceHistory(host, from, to, current).catch((): void => {});
+    };
     this.voiceRun.start(getVoiceInputService(), language, range.context(),
       new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot): void => {
         this.projectVoiceState(state);
@@ -1384,6 +1397,9 @@ export struct TaskPageContent {
           }
           this.voiceLearning?.capture(insertion);
           this.voiceLearning?.inspectDraft(this.input);
+          if (state.refined && insertion.draft === this.input) {
+            this.voiceRun.offerUndo(insertion.draft, insertion.start, state.transcript, insertion.refinedText, current);
+          }
         }
       }, (text: string): void => {
         const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
@@ -1397,7 +1413,7 @@ export struct TaskPageContent {
         insertion.end = insertion.start + text.length;
         insertion.uiLanguage = language;
         void recordVoiceHistory(host, text, current).catch((): void => {});
-      }, (active: () => boolean) => loadVoiceContext(host, range.beforeCursor, range.afterCursor, active));
+      }, (active: () => boolean) => loadVoiceContext(host, range.beforeCursor, range.afterCursor, active), recovery);
   }
 
   private projectVoiceState(state: VoiceSnapshot): void {
@@ -1421,9 +1437,21 @@ export struct TaskPageContent {
 
   aboutToAppear(): void {
     this.voiceBackgroundRelease = AppServices.instance.registerBackgroundRelease(() => this.invalidatePageVoice());
-    this.pickerFavoriteUnsubscribe = AppServices.instance.onModulePush((device: string, channel: string): void => {
-      if (channel === 'maker:model-favorites:changed' && this.composerModelPopupOpen && !this.pickerFavoritesBusy
-        && device === this.deviceId) void this.refreshPickerFavorites();
+    this.pickerFavoriteUnsubscribe = AppServices.instance.onModulePush((device: string, channel: string,
+      payload: Object | undefined): void => {
+      if (device !== this.deviceId) return;
+      if (channel === 'maker:model-favorites:changed' && this.composerModelPopupOpen && !this.pickerFavoritesBusy) {
+        void this.refreshPickerFavorites();
+      }
+      if (channel === 'maker:session-credential-switch-failed' && this.isCurrentPageLifecycle(this.pageLifecycleGeneration)) {
+        const outcome = recordOrEmpty(payload);
+        const reason = outcome['reason'];
+        if (outcome['sessionId'] === this.sessionId && (reason === 'apply-failed' || reason === 'rollback-failed')) {
+          const retained = reason === 'apply-failed' && outcome['previousSettingsRetained'] === true;
+          uiToast(this.getUIContext(), this.v12String(retained
+            ? 'task_credential_switch_settings_retained' : 'task_credential_switch_failed'));
+        }
+      }
     });
     this.registerComposerBack?.((): boolean => {
       if (this.previewImageUrl.length > 0) {
@@ -1877,6 +1905,10 @@ export struct TaskPageContent {
   private refreshQueueState(): void {
     const projection = AppServices.instance.inputQueue.getProjection(this.sessionId, this.deviceId);
     this.queueBubbles = AppServices.instance.inputQueue.getBubbles(this.sessionId, this.deviceId);
+    if (this.selectedQueueClientId && !this.queueBubbles.some((row: PendingQueueBubble): boolean =>
+      row.clientId === this.selectedQueueClientId && (row.phase === 'queued' || row.phase === 'paused'))) {
+      this.selectedQueueClientId = '';
+    }
     this.reconcileMessageEdit();
     this.queuePaused = projection.queuePaused;
     this.queueProjectionError = isRemoteBusyMessage(projection.error)
@@ -2226,8 +2258,7 @@ export struct TaskPageContent {
   }
 
   /** 换电脑运行的确认（文案与 Mobile confirmMobileAgentRelocation 一致）；取消 = 什么都不变。 */
-  private confirmAgentRelocation(target: string | null, targetName: string, sameAgent: boolean,
-    onConfirm: () => void): void {
+  private confirmAgentRelocation(target: string | null, targetName: string, sameAgent: boolean): Promise<boolean> {
     let title = '';
     if (target !== null) {
       title = this.v12String('v135_relocate_title_other', targetName.length > 0 ? targetName : target);
@@ -2238,10 +2269,9 @@ export struct TaskPageContent {
         : this.v12String('v135_relocate_title_host_unnamed');
     }
     // 同引擎优先复制原生记录，跨引擎只能走交接摘要。
-    void uiConfirm(this.getUIContext(), uiConfirmCopy(title,
+    return uiConfirm(this.getUIContext(), uiConfirmCopy(title,
       this.v12String(sameAgent ? 'v135_relocate_message_native' : 'v135_relocate_message'),
-      this.v12String('v135_relocate_confirm'), this.v12String('v135_relocate_cancel'), false))
-      .then((confirmed: boolean): void => { if (confirmed) onConfirm(); });
+      this.v12String('v135_relocate_confirm'), this.v12String('v135_relocate_cancel'), false));
   }
 
   private syncRemoteAgentCatalogs(): void {
@@ -3133,24 +3163,63 @@ export struct TaskPageContent {
     await this.loadRouting();
   }
 
+  private cancelRoutingSelection(ticket: ModelRoutingTicket | null): void {
+    if (ticket === null) return;
+    AppServices.instance.modelRouting.cancel(ticket);
+    if (this.routingTicket === ticket) this.routingTicket = null;
+  }
+
+  private routingFailureCopy(failure: Object): string {
+    const unsupported = failure instanceof Error
+      && /MODEL_ROUTING_(?:ENGINE_UNSUPPORTED|ACP_CAPABILITIES_UNAVAILABLE)/.test(failure.message);
+    return this.v12String(unsupported ? 'v139_route_engine' : 'v139_route_unavailable');
+  }
+
+  private async routedPluginOption(route: ModelRoute): Promise<ComposerModelOption> {
+    const executionDevice = routedAcpExecutionDevice(route.agentDeviceId, this.deviceId);
+    const host = executionDevice || this.deviceId;
+    const engines = await AppServices.instance.pluginEngines.load(host);
+    assertAcpSwitchCapabilities(route.providerId, engines.find((entry: PluginEngine): boolean =>
+      entry.providerId === route.providerId) ?? null);
+    const engine = routedAcpEngine(route, engines, executionDevice.length > 0);
+    const option = new ComposerModelOption();
+    option.id = route.model;
+    const model = engine.models.find((candidate: PluginEngineModel): boolean => candidate.id === route.model);
+    option.label = model?.label || route.model;
+    option.efforts = model?.efforts ?? [];
+    option.agentDeviceName = executionDevice.length > 0 ? AppServices.instance.tasks.deviceList
+      .find((device: PresenceSnapshot): boolean => device.deviceId === executionDevice)?.deviceName.trim() || executionDevice : '';
+    option.providerId = route.providerId;
+    option.agentDeviceId = executionDevice;
+    option.pickerHarness = 'acp';
+    return option;
+  }
+
   private async acceptRoutingOffer(): Promise<void> {
     const offer = this.routingSession.offer;
     if (offer === null || this.queueActionBlocked() || !this.queueErrorRetryText || this.contextRpcBusy || this.routingBusy || this.runtimeRouteLocked()) return;
     const lifecycle = this.pageLifecycleGeneration, session = this.sessionId;
-    if (offer.route.agentKind === 'acp' || (offer.route.agentDeviceId || null) !== this.nextAgentDeviceId()) {
+    if (offer.route.agentKind !== 'acp' && (offer.route.agentDeviceId || null) !== this.nextAgentDeviceId()) {
       uiToast(this.getUIContext(), this.v12String('v139_route_engine')); return;
     }
     this.modelAgentTab = offer.route.agentKind === 'cc' ? 'claude-code' : offer.route.agentKind;
     this.routingBusy = true;
     try {
+      if (offer.route.agentKind === 'acp') {
+        const option = await this.routedPluginOption(offer.route);
+        if (!this.isCurrentPageLifecycle(lifecycle) || session !== this.sessionId) return;
+        await this.selectComposerModel(option, false, false, null, offer);
+        return;
+      }
       await this.loadProviderModelOptions(this.modelAgentTab, this.composerCapabilitiesGeneration);
       if (!this.isCurrentPageLifecycle(lifecycle) || session !== this.sessionId) return;
       const option = this.visibleModelOptions().find((row: ComposerModelOption): boolean => row.id === offer.route.model
         && row.providerId === offer.route.providerId && row.agentDeviceId === offer.route.agentDeviceId);
       if (!option) throw new Error('MODEL_ROUTING_UNAVAILABLE');
       await this.selectComposerModel(option, false, false, null, offer);
-    } catch { if (this.isCurrentPageLifecycle(lifecycle)) uiToast(this.getUIContext(), this.v12String('v139_route_unavailable')); }
-    finally { if (this.isCurrentPageLifecycle(lifecycle)) this.routingBusy = false; }
+    } catch (failure) {
+      if (this.isCurrentPageLifecycle(lifecycle)) uiToast(this.getUIContext(), this.routingFailureCopy(failure as Object));
+    } finally { if (this.isCurrentPageLifecycle(lifecycle)) this.routingBusy = false; }
   }
 
   private async selectRouting(id: string): Promise<void> {
@@ -3158,26 +3227,36 @@ export struct TaskPageContent {
     if (session === undefined || this.routingBusy || this.contextRpcBusy || this.runtimeRouteLocked()) return;
     const lifecycle = this.pageLifecycleGeneration;
     const store = AppServices.instance.modelRouting;
-    if (this.routingTicket !== null) store.cancel(this.routingTicket);
-    this.routingTicket = null;
+    this.cancelRoutingSelection(this.routingTicket);
     this.routingBusy = true;
+    let preparedTicket: ModelRoutingTicket | null = null;
     const context = new ModelRoutingContext();
     context.hasImages = this.composerImages.length > 0;
     context.sshHostId = session.remoteHostId;
     context.agentDeviceId = session.remoteHostId ? null : this.nextAgentDeviceId();
     try {
       const ticket = await store.prepare(this.deviceId, id, context);
-      this.routingTicket = ticket;
+      preparedTicket = ticket;
       if (!this.isCurrentPageLifecycle(lifecycle) || this.sessionId !== session.id) {
-        store.cancel(ticket); return;
+        this.cancelRoutingSelection(ticket); return;
       }
+      this.routingTicket = ticket;
       const route = store.routeFor(ticket);
       if (route === null) throw new Error('MODEL_ROUTING_UNAVAILABLE');
+      if (route.agentKind === 'acp') {
+        const option = await this.routedPluginOption(route);
+        if (!this.isCurrentPageLifecycle(lifecycle) || this.sessionId !== session.id) {
+          this.cancelRoutingSelection(ticket); return;
+        }
+        this.routingBusy = false;
+        await this.selectComposerModel(option, false, false, ticket);
+        return;
+      }
       const kind = route.agentKind === 'cc' ? 'claude-code' : route.agentKind;
       this.modelAgentTab = kind;
       await this.loadProviderModelOptions(kind, this.composerCapabilitiesGeneration);
       if (!this.isCurrentPageLifecycle(lifecycle) || this.sessionId !== session.id) {
-        store.cancel(ticket); return;
+        this.cancelRoutingSelection(ticket); return;
       }
       const option = this.visibleModelOptions().find((row: ComposerModelOption): boolean =>
         row.id === route.model && row.providerId === route.providerId
@@ -3186,30 +3265,41 @@ export struct TaskPageContent {
       this.routingBusy = false;
       await this.selectComposerModel(option, false, false, ticket);
     } catch (failure) {
-      if (this.routingTicket !== null) store.cancel(this.routingTicket);
-      this.routingTicket = null;
-      const unsupported = failure instanceof Error
-        && failure.message.indexOf('MODEL_ROUTING_ENGINE_UNSUPPORTED') >= 0;
-      if (this.isCurrentPageLifecycle(lifecycle)) uiToast(this.getUIContext(),
-        this.v12String(unsupported ? 'v139_route_engine' : 'v139_route_unavailable'));
+      this.cancelRoutingSelection(preparedTicket);
+      if (this.isCurrentPageLifecycle(lifecycle)) uiToast(this.getUIContext(), this.routingFailureCopy(failure as Object));
     } finally { if (this.isCurrentPageLifecycle(lifecycle)) this.routingBusy = false; }
   }
 
   private async selectComposerModel(option: ComposerModelOption, windowConfirmed: boolean = false,
     locationConfirmed: boolean = false, ticket: ModelRoutingTicket | null = null, offer: ModelRoutingOffer | null = null): Promise<void> {
     if (this.runtimeRouteLocked() || this.deviceDisabled || this.isCreationBlockingRemoteOps()
-      || pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) return;
+      || pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) {
+      this.cancelRoutingSelection(ticket);
+      return;
+    }
     const session = this.session();
     if (session === undefined || this.contextRpcBusy) {
+      this.cancelRoutingSelection(ticket);
       return;
     }
     if (option.availability === 'requires_payment' && !this.modelOptionIsCurrent(option)) {
+      this.cancelRoutingSelection(ticket);
       uiToast(this.getUIContext(), '该模型需要付费后才能使用');
       return;
     }
-    const resolvedRoute = ticket !== null ? AppServices.instance.modelRouting.routeFor(ticket) : offer?.route ?? null;
-    if (resolvedRoute !== null && (resolvedRoute.agentDeviceId || null) !== (session.remoteHostId ? null : this.nextAgentDeviceId())) {
-      if (ticket !== null) AppServices.instance.modelRouting.cancel(ticket);
+    let resolvedRoute: ModelRoute | null = offer?.route ?? null;
+    if (ticket !== null) {
+      try {
+        resolvedRoute = AppServices.instance.modelRouting.routeFor(ticket);
+        if (resolvedRoute === null) throw new Error('MODEL_ROUTING_UNAVAILABLE');
+      } catch (failure) {
+        this.cancelRoutingSelection(ticket);
+        uiToast(this.getUIContext(), this.routingFailureCopy(failure as Object));
+        return;
+      }
+    }
+    if (resolvedRoute !== null && resolvedRoute.agentKind !== 'acp' && (resolvedRoute.agentDeviceId || null) !== (session.remoteHostId ? null : this.nextAgentDeviceId())) {
+      this.cancelRoutingSelection(ticket);
       uiToast(this.getUIContext(), this.v12String('v139_route_unavailable')); return;
     }
     const lifecycleGeneration = this.pageLifecycleGeneration;
@@ -3220,12 +3310,18 @@ export struct TaskPageContent {
     // 同一台电脑内换模型直接切（对齐 Mobile confirmAgentLocationForPick）。
     const pick = resolveAgentLocationPick(this.currentAgentDeviceId(), this.nextAgentDeviceId(),
       this.optionAgentDeviceId(option));
+    const pluginCapabilities: PluginEngine | null = targetAgent === 'acp'
+      ? AppServices.instance.pluginEngines.find(option.agentDeviceId || this.deviceId, option.providerId) ?? null
+      : null;
     if (targetAgent === 'acp') {
-      const engine = AppServices.instance.pluginEngines.find(option.agentDeviceId || this.deviceId, option.providerId);
-      if (engine?.availability !== 'available') return;
+      try { assertAcpSwitchCapabilities(option.providerId, pluginCapabilities); } catch (_error) {
+        this.cancelRoutingSelection(ticket);
+        uiToast(this.getUIContext(), this.v12String('v139_route_engine'));
+        return;
+      }
     }
     if (!pick.relocates && usesPluginSetModel(session, targetAgent, option.providerId, this.optionAgentDeviceId(option))) {
-      if (session.model === option.id && this.pendingAgentSwitchIntent === null) {
+      if (ticket === null && offer === null && session.model === option.id && this.pendingAgentSwitchIntent === null) {
         this.returnToComposerAfterModelSheet();
         return;
       }
@@ -3238,29 +3334,44 @@ export struct TaskPageContent {
           async (): Promise<void> => {
             if (!this.isCurrentPageLifecycle(lifecycleGeneration) || this.sessionId !== session.id || this.deviceId !== host) return;
             await AppServices.instance.tasks.loadSession(host, session.id);
-            if (this.isCurrentPageLifecycle(lifecycleGeneration)) await this.loadPendingAgentSwitchIntent();
+            if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
+            await this.loadPendingAgentSwitchIntent();
+            if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
+            if (ticket !== null) await this.completeRoutingSelection(ticket);
+            else if (offer !== null) {
+              await AppServices.instance.modelRouting.bindOfferAfterSwitch(host, session.id, offer);
+              this.retryQueueError();
+            }
           });
       } catch (e) {
         if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
+          this.cancelRoutingSelection(ticket);
           uiToast(this.getUIContext(), this.invokeFailureText(e, '模型切换失败，请重试'));
         }
       } finally {
+        this.cancelRoutingSelection(ticket);
         if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.contextRpcBusy = false;
       }
       return;
     }
     if (pick.relocates && !this.agentLocationMovable()) {
+      this.cancelRoutingSelection(ticket);
       uiToast(this.getUIContext(), this.v12String('v132_remote_runtime_read_only'));
       return;
     }
     if (pick.needsConfirm && !locationConfirmed) {
-      this.confirmAgentRelocation(pick.relocateTo, option.agentDeviceName, currentAgent === targetAgent, () => {
-        if (!this.isCurrentPageLifecycle(lifecycleGeneration) || this.sessionId !== session.id) return;
-        void this.selectComposerModel(option, windowConfirmed, true, ticket, offer);
-      });
+      void this.confirmAgentRelocation(pick.relocateTo, option.agentDeviceName, currentAgent === targetAgent)
+        .then((confirmed: boolean): Promise<void> => {
+          if (!confirmed || !this.isCurrentPageLifecycle(lifecycleGeneration) || this.sessionId !== session.id) {
+            this.cancelRoutingSelection(ticket);
+            return Promise.resolve();
+          }
+          return this.selectComposerModel(option, windowConfirmed, true, ticket, offer);
+        }).catch((): void => this.cancelRoutingSelection(ticket));
       return;
     }
     if (targetAgent !== currentAgent && !this.canSwitchSessionAgent()) {
+      this.cancelRoutingSelection(ticket);
       uiToast(this.getUIContext(), '当前任务不支持切换 Agent');
       return;
     }
@@ -3268,11 +3379,14 @@ export struct TaskPageContent {
     if (targetAgent !== currentAgent && !this.agentSwitchConfirmed && !pick.relocates) {
       void uiConfirm(this.getUIContext(), uiConfirmCopy(`切换到 ${modelAgentLabel(targetAgent)}`,
         '当前任务的上下文会保留，Agent 将在安全边界切换；正在运行时会等本轮结束后生效。', '继续', '取消', false))
-        .then((confirmed: boolean): void => {
-          if (!confirmed || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
+        .then((confirmed: boolean): Promise<void> => {
+          if (!confirmed || !this.isCurrentPageLifecycle(lifecycleGeneration) || this.sessionId !== session.id) {
+            this.cancelRoutingSelection(ticket);
+            return Promise.resolve();
+          }
           this.agentSwitchConfirmed = true;
-          void this.selectComposerModel(option, windowConfirmed, locationConfirmed, ticket, offer);
-        });
+          return this.selectComposerModel(option, windowConfirmed, locationConfirmed, ticket, offer);
+        }).catch((): void => this.cancelRoutingSelection(ticket));
       return;
     }
     if (!option.pickerConfigurationId && targetAgent !== 'acp' && this.modelOptionIsCurrent(option) && targetAgent === currentAgent && ticket === null && offer === null) {
@@ -3280,7 +3394,10 @@ export struct TaskPageContent {
       this.returnToComposerAfterModelSheet();
       return;
     }
-    if (option.suspended) return;
+    if (option.suspended) {
+      this.cancelRoutingSelection(ticket);
+      return;
+    }
     const windowDecision = modelWindowSwitchDecision(session.contextTokens, option.contextWindow, session.remoteHostId);
     if (windowDecision === 'blocked' || (windowDecision === 'confirm' && !windowConfirmed)) {
       void uiConfirm(this.getUIContext(), uiConfirmCopy(
@@ -3290,14 +3407,17 @@ export struct TaskPageContent {
           : this.v12String('v131_window_confirm_message'),
         windowDecision === 'blocked' ? this.v12String('v131_close') : this.v12String('v131_continue'),
         this.v12String('v131_cancel'), false))
-        .then((confirmed: boolean): void => {
+        .then((confirmed: boolean): Promise<void> => {
           if (!confirmed || windowDecision === 'blocked' || !this.isCurrentPageLifecycle(lifecycleGeneration)
-            || this.sessionId !== session.id) return;
-          void this.selectComposerModel(option, true, locationConfirmed, ticket, offer);
-        });
+            || this.sessionId !== session.id) {
+            this.cancelRoutingSelection(ticket);
+            return Promise.resolve();
+          }
+          return this.selectComposerModel(option, true, locationConfirmed, ticket, offer);
+        }).catch((): void => this.cancelRoutingSelection(ticket));
       return;
     }
-    const route = ticket !== null ? AppServices.instance.modelRouting.routeFor(ticket) : offer?.route ?? null;
+    const route = resolvedRoute;
     const nextEffort = route !== null ? (option.efforts.includes(route.effort) ? route.effort : '') : reconcileModelEffort(option, option.pickerConfigurationId ? option.pickerEffort : this.modelEffortForRow(option));
     const nextFastWire = route !== null ? (this.visibleFastModeCapability() && option.supportsFastMode
       && (route.fastMode !== 'ultrafast' || (targetAgent === 'codex' && option.supportsUltrafastMode)) ? route.fastMode : false)
@@ -3333,12 +3453,15 @@ export struct TaskPageContent {
           if (host !== this.deviceId) return Promise.reject(new Error('Task host changed'));
           return this.invokeContextRpc(channel, args);
         }, taskHost, session.id, targetAgent, option.id, option.providerId, nextEffort, nextFastWire,
-          pick.relocates ? pick.relocateTo : undefined);
+          pick.relocates ? pick.relocateTo : undefined, pluginCapabilities);
         if (!this.isCurrentPageLifecycle(lifecycleGeneration)
           || writeGeneration !== this.agentSwitchWriteGeneration || this.sessionId !== session.id) {
           if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.pendingModelSelectionKey = '';
           return;
         }
+        const response = recordOrEmpty(result);
+        if ((targetAgent === 'acp' || ticket !== null || offer !== null) && (response['previousSettingsRetained'] === true
+          || response['superseded'] === true || response['accepted'] === false)) throw new Error('MODEL_ROUTING_SWITCH_REJECTED');
         await this.loadPendingAgentSwitchIntent();
         if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       } else {
@@ -3386,13 +3509,11 @@ export struct TaskPageContent {
     } catch (e) {
       if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
         this.pendingModelSelectionKey = '';
-        if (ticket !== null) {
-          AppServices.instance.modelRouting.cancel(ticket);
-          if (this.routingTicket === ticket) this.routingTicket = null;
-        }
+        this.cancelRoutingSelection(ticket);
         uiToast(this.getUIContext(), this.invokeFailureText(e, '模型切换失败，请重试'));
       }
     } finally {
+      this.cancelRoutingSelection(ticket);
       if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.contextRpcBusy = false;
     }
   }
@@ -3624,6 +3745,7 @@ export struct TaskPageContent {
       this.openComposerControlPopup('model');
       return;
     }
+    this.voiceRun.clearRecovery();
     this.voiceLearning?.flush();
     this.selectedLearnRoute = '';
     // 只把稳定 localId 交给附件队列；@State/@Prop 镜像可能不是同一对象引用。
@@ -4242,6 +4364,22 @@ export struct TaskPageContent {
     });
   }
 
+  private async mutateUnsentBubble(item: PendingQueueBubble, action: string): Promise<void> {
+    if (this.queueActionBlocked()) return;
+    const lifecycle = this.pageLifecycleGeneration;
+    this.queueBusy = true;
+    try {
+      await AppServices.instance.inputQueue.mutateUnsent(this.deviceId, this.sessionId,
+        item.clientId, item.unsentGeneration, action);
+    } catch (error) {
+      if (this.isCurrentPageLifecycle(lifecycle)) {
+        uiToast(this.getUIContext(), this.invokeFailureText(error, this.v12String('v140_unsent_action_failed')));
+      }
+    } finally {
+      if (this.isCurrentPageLifecycle(lifecycle)) this.queueBusy = false;
+    }
+  }
+
   private retryQueueError(): void {
     if (this.queueActionBlocked() || this.queueErrorRetryText.length === 0) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
@@ -4634,7 +4772,7 @@ export struct TaskPageContent {
   }
 
   private hasQueueStateBanner(): boolean {
-    return this.queuePaused || this.queueProjectionError.length > 0
+    return this.queuePaused || this.queueProjectionError.length > 0 || this.queueErrorRetryText.length > 0
       || this.queueCredentialWaiting || this.queueAbortPending;
   }
 
@@ -6566,6 +6704,7 @@ export struct TaskPageContent {
     this.composerDocument = document;
     this.input = composerDocumentProjectedText(document);
     this.voiceLearning?.inspectDraft(this.input);
+    this.voiceRun.inspectDraft(this.input);
     this.composerInputRevision += 1;
     if (persist && this.editingQueueClientId.length === 0 && this.editingMessageClientId.length === 0) {
       AppServices.instance.composerDrafts.save(this.sessionId, document, this.deviceId);
@@ -8229,6 +8368,7 @@ export struct TaskPageContent {
   }
 
   private pendingQueueStatusText(item: PendingQueueBubble): string {
+    if (item.phase === 'unsent') return this.v12String('v140_unsent_input');
     if (item.clientId === this.newSessionCreationClientId) {
       if (this.newSessionCreationStatus === 'running') return '正在创建任务…';
       if (this.newSessionCreationStatus === 'create-failed') return '任务创建失败';
@@ -8340,9 +8480,20 @@ export struct TaskPageContent {
           .width('100%')
       }
 
+      if (item.phase === 'unsent') {
+        Row({ space: 8 }) {
+          Blank().layoutWeight(1)
+          TaskQueueInlineAction({ label: this.v12String('v132_delivery_retry'), symbol: $r('sys.symbol.arrow_clockwise'),
+            cta: true, actionEnabled: !this.queueActionBlocked(),
+            action: () => void this.mutateUnsentBubble(item, 'retry') })
+          TaskQueueInlineAction({ label: this.v12String('v140_unsent_discard'), symbol: $r('sys.symbol.trash'),
+            cta: false, actionEnabled: !this.queueActionBlocked(),
+            action: () => void this.mutateUnsentBubble(item, 'delete') })
+        }.width('100%')
+      }
       if (this.isCreateFailureBubble(item)
         || (!this.isCreationBlockingRemoteOps()
-          && (this.selectedQueueClientId === item.clientId || item.phase === 'failed'))) {
+          && item.phase !== 'unsent' && (this.selectedQueueClientId === item.clientId || item.phase === 'failed'))) {
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End }) {
           if (this.isCreateFailureBubble(item)) {
             TaskQueueInlineAction({ label: '重试创建', symbol: $r('sys.symbol.arrow_clockwise'), cta: true,
@@ -8405,7 +8556,7 @@ export struct TaskPageContent {
           .fontColor($r('app.color.danger'))
           .width('100%')
         Row({ space: 8 }) {
-          TaskQueueBannerAction({ label: '重试发送',
+          TaskQueueBannerAction({ label: this.v12String('v132_delivery_retry'),
             actionEnabled: this.queueErrorRetryText.length > 0 && !this.queueActionBlocked(), action: () => this.retryQueueError() })
           TaskQueueBannerAction({ label: '忽略错误',
             actionEnabled: !this.queueActionBlocked(), action: () => this.clearQueueError() })
@@ -8425,6 +8576,11 @@ export struct TaskPageContent {
           }
           .width('100%')
         }
+      } else if (this.queueErrorRetryText.length > 0 && !this.queueAbortPending && !this.queueCredentialWaiting && !this.queuePaused) {
+        Row({ space: 8 }) {
+          TaskQueueBannerAction({ label: this.v12String('v132_delivery_retry'),
+            actionEnabled: !this.queueActionBlocked(), action: () => this.retryQueueError() })
+        }.width('100%')
       } else if (this.queueCredentialWaiting) {
         Row({ space: 8 }) {
           LoadingProgress()
@@ -8460,6 +8616,10 @@ export struct TaskPageContent {
             .fontSize(uiFontSize(12))
             .fontColor($r('app.color.text_secondary'))
             .layoutWeight(1)
+          if (this.queueErrorRetryText.length > 0) {
+            TaskQueueBannerAction({ label: this.v12String('v132_delivery_retry'),
+              actionEnabled: !this.queueActionBlocked(), action: () => this.retryQueueError() })
+          }
           TaskQueueBannerAction({ label: '继续发送',
             actionEnabled: !this.queueActionBlocked(), action: () => this.resumeQueue() })
         }
@@ -8868,6 +9028,10 @@ export struct TaskPageContent {
         voiceElapsedMs: this.voiceElapsedMs,
         voiceLevel: this.voiceLevel,
         voicePermissionDenied: !this.voiceAskId && this.voicePermissionDenied,
+        canRetryVoice: this.canRetryVoice,
+        canUndoVoice: this.canUndoVoice,
+        onRetryVoice: (): void => { this.voiceRun.retryFailed(); },
+        onUndoVoice: (): void => { this.voiceRun.undoRefinement(); },
         onVoiceStart: () => this.startComposerVoice(),
         onVoiceStop: () => { if (!this.voiceAskId) this.voiceRun.stop(); },
         onVoiceCancel: () => { if (!this.voiceAskId) this.cancelPageVoice(); },
@@ -11519,6 +11683,7 @@ export struct TaskPageContent {
     const known = this.askVoiceSelectionKey === `${request}:${question}` && this.askVoiceSelectionText === original;
     const range = new VoiceDraftRange(original, known ? this.askVoiceSelectionStart : original.length,
       known ? this.askVoiceSelectionEnd : original.length);
+    this.voiceRun.clearRecovery();
     this.voiceAskId = request;
     const started = this.voiceRun.start(getVoiceInputService(), i18n.System.getSystemLanguage(), range.context(),
       new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot) => this.projectVoiceState(state),
@@ -14549,11 +14714,14 @@ export struct TaskPageContent {
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
     this.sessionActionBusy = true;
-    const ok = await AppServices.instance.tasks.patchSession(deviceId, sessionId, patch);
-    if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return false;
+    const outcome = await AppServices.instance.tasks.patchSessionOutcome(deviceId, sessionId, patch);
+    if (!this.isCurrentPageLifecycle(lifecycleGeneration) || this.deviceId !== deviceId || this.sessionId !== sessionId) return false;
     this.sessionActionBusy = false;
-    if (!ok) {
-      uiToast(this.getUIContext(), '任务更新失败，请重试');
+    if (outcome.state !== 'confirmed') {
+      const key = outcome.code === 'ARCHIVE_RUNNING' ? 'task_mutation_archive_running'
+        : outcome.state === 'unknown' ? (patch.status === 'deleted' ? 'task_mutation_delete_unknown' : 'task_mutation_update_unknown')
+          : 'task_mutation_rejected';
+      uiToast(this.getUIContext(), this.v12String(key));
       return false;
     }
     this.closeSessionActions();

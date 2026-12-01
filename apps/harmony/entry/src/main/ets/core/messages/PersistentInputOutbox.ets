@@ -38,14 +38,49 @@ function recordName(accountId: string, deviceId: string, sessionId: string, clie
   return `${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}.json`;
 }
 
+export interface InputOutboxFilePort {
+  mkdir(path: string): void;
+  list(path: string): string[];
+  readText(path: string): string | undefined;
+  writeAtomic(temp: string, path: string, raw: string): void;
+  unlink(path: string): void;
+}
+
+class NativeInputOutboxFiles implements InputOutboxFilePort {
+  mkdir(path: string): void { fileIo.mkdirSync(path); }
+  list(path: string): string[] { return fileIo.listFileSync(path); }
+  readText(path: string): string | undefined {
+    const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
+    try {
+      const size = fileIo.statSync(file.fd).size;
+      if (size <= 0 || size > MAX_RECORD_BYTES) return undefined;
+      const buffer = new ArrayBuffer(size);
+      if (fileIo.readSync(file.fd, buffer) !== size) return undefined;
+      return util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(buffer));
+    } finally { fileIo.closeSync(file); }
+  }
+  writeAtomic(temp: string, path: string, raw: string): void {
+    const file = fileIo.openSync(temp, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+    try { fileIo.writeSync(file.fd, raw); } finally { fileIo.closeSync(file); }
+    fileIo.renameSync(temp, path);
+  }
+  unlink(path: string): void { fileIo.unlinkSync(path); }
+}
+
 export class PersistentInputOutbox {
   private directory: string = '';
   private accountId: string = '';
   private records: Map<string, PersistedInput> = new Map();
 
-  init(context: common.Context): void {
-    this.directory = `${context.filesDir}/${DIRECTORY_NAME}`;
-    try { fileIo.mkdirSync(this.directory); } catch (_error) { }
+  private readonly files: InputOutboxFilePort;
+
+  constructor(files: InputOutboxFilePort = new NativeInputOutboxFiles()) { this.files = files; }
+
+  init(context: common.Context): void { this.initFilesDir(context.filesDir); }
+
+  initFilesDir(filesDir: string): void {
+    this.directory = `${filesDir}/${DIRECTORY_NAME}`;
+    try { this.files.mkdir(this.directory); } catch (_error) { }
   }
 
   setAccountScope(accountId: string): void {
@@ -53,20 +88,13 @@ export class PersistentInputOutbox {
     this.records.clear();
     if (!accountId || !this.directory) return;
     let names: string[] = [];
-    try { names = fileIo.listFileSync(this.directory); } catch (_error) { return; }
+    try { names = this.files.list(this.directory); } catch (_error) { return; }
     for (const name of names) {
       if (!/^[0-9a-f]+-[0-9a-f]+\.json$/.test(name)) continue;
       try {
         const path = `${this.directory}/${name}`;
-        const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
-        let raw = '';
-        try {
-          const size = fileIo.statSync(file.fd).size;
-          if (size <= 0 || size > MAX_RECORD_BYTES) continue;
-          const buffer = new ArrayBuffer(size);
-          if (fileIo.readSync(file.fd, buffer) !== size) continue;
-          raw = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(buffer));
-        } finally { fileIo.closeSync(file); }
+        const raw = this.files.readText(path);
+        if (raw === undefined) continue;
         const parsed = JSON.parse(raw) as Record<string, Object>;
         if (parsed['version'] !== 1 || parsed['accountId'] !== accountId
           || typeof parsed['deviceId'] !== 'string' || typeof parsed['sessionId'] !== 'string'
@@ -122,12 +150,10 @@ export class PersistentInputOutbox {
     const path = `${this.directory}/${name}`;
     const temp = `${path}.tmp`;
     try {
-      const file = fileIo.openSync(temp, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-      try { fileIo.writeSync(file.fd, raw); } finally { fileIo.closeSync(file); }
-      fileIo.renameSync(temp, path);
+      this.files.writeAtomic(temp, path, raw);
       this.records.set(name, record);
     } catch (_error) {
-      try { fileIo.unlinkSync(temp); } catch (_ignored) { }
+      try { this.files.unlink(temp); } catch (_ignored) { }
       throw new Error('发件箱保存失败，请稍后重试');
     }
   }
@@ -139,7 +165,7 @@ export class PersistentInputOutbox {
     if (!this.accountId || !deviceId || !sessionId || !clientId) throw new Error('INPUT_OUTBOX_NOT_READY');
     const name = recordName(this.accountId, deviceId, sessionId, clientId);
     if (this.records.get(name)?.sendStarted) throw new Error('INPUT_RESERVATION_DISPATCH_UNKNOWN');
-    try { fileIo.unlinkSync(`${this.directory}/${name}`); }
+    try { this.files.unlink(`${this.directory}/${name}`); }
     catch (error) {
       const raw = error as Record<string, Object>;
       if (raw === null || typeof raw !== 'object' || raw['code'] !== 13900002) throw new Error('INPUT_RESERVATION_DELETE_FAILED');
@@ -151,7 +177,7 @@ export class PersistentInputOutbox {
     if (!this.accountId || !this.directory) return;
     const name = recordName(this.accountId, deviceId, sessionId, clientId);
     this.records.delete(name);
-    try { fileIo.unlinkSync(`${this.directory}/${name}`); } catch (_error) { }
+    try { this.files.unlink(`${this.directory}/${name}`); } catch (_error) { }
   }
 
   clear(): void {
@@ -159,10 +185,10 @@ export class PersistentInputOutbox {
     this.accountId = '';
     if (!this.directory) return;
     try {
-      const names = fileIo.listFileSync(this.directory);
+      const names = this.files.list(this.directory);
       for (const name of names) {
         if (/^[0-9a-f]+-[0-9a-f]+\.json(\.tmp)?$/.test(name)) {
-          try { fileIo.unlinkSync(`${this.directory}/${name}`); } catch (_error) { }
+          try { this.files.unlink(`${this.directory}/${name}`); } catch (_error) { }
         }
       }
     } catch (_error) { }
