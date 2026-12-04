@@ -6,7 +6,7 @@ import { UiInlineError, UiEmptyState } from './common/UiStatus';
 import { UiIconButton } from './common/UiActions';
 import { uiToast } from './common/UiOverlay';
 import { PluginEngineMark } from './PluginEngineMark';
-import { PluginEngine, PluginUsage, PluginUsageBalance, PluginUsageWindow } from '../core/plugin-engines/PluginEngines';
+import { PluginEngine, PluginUsage, PluginUsageBalance } from '../core/plugin-engines/PluginEngines';
 
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { AppServices } from '../core/AppServices';
@@ -27,6 +27,41 @@ interface UsageQuotaColumnBinding {
   compact: boolean;
 }
 
+class QuotaDetailWindow {
+  label: string;
+  remaining: number;
+  resetsAt: number;
+
+  constructor(label: string, remaining: number, resetsAt: number) {
+    this.label = label;
+    this.remaining = remaining;
+    this.resetsAt = resetsAt;
+  }
+}
+
+class QuotaDetailGroup {
+  name: string = '';
+  windows: QuotaDetailWindow[] = [];
+}
+
+interface QuotaRingBinding {
+  groupName: string;
+  window: QuotaDetailWindow;
+  key: string;
+}
+
+// Same remaining-percent boundaries as maker-shared/src/quotaLevel.ts.
+const QUOTA_WARN_REMAINING_PERCENT = 30;
+const QUOTA_CRIT_REMAINING_PERCENT = 10;
+
+function quotaWindowLabel(label: string): string {
+  return label.toLowerCase() === 'weekly' ? '7d' : label;
+}
+
+function quotaWindowOrder(label: string): number {
+  return label.toLowerCase() === '5h' ? 0 : label.toLowerCase() === '7d' ? 1 : 2;
+}
+
 /** Same snapshot / grouping as iOS. Only visible openings and reconnects read the computer. */
 @Component
 export struct UsageDashboardPanel {
@@ -41,6 +76,7 @@ export struct UsageDashboardPanel {
   @State private modelKey: string = '';
   @State private expandedQuota: string = '';
   @State private quotaWarningId: string = '';
+  @State private quotaResetPopupId: string = '';
   @State private chartRows: UsageSeries[] = [];
   @State private summary: UsageTotals = new UsageTotals();
   @State private graphMax: number = 1;
@@ -99,6 +135,7 @@ export struct UsageDashboardPanel {
     this.identity = identity; this.generation++;
     this.snapshot = null; this.deviceName = ''; this.issue = '';
     this.pickedDay = -1; this.modelKey = ''; this.expandedQuota = ''; this.quotaWarningId = ''; this.rebuildUsage();
+    this.quotaResetPopupId = '';
     this.clearPluginQuota();
     this.pluginOpeningPending = this.active;
     if (this.request) this.reloadRequested = true;
@@ -271,20 +308,16 @@ export struct UsageDashboardPanel {
       $r('app.color.usage_chart_purple'), $r('app.color.usage_chart_blue'), $r('app.color.usage_chart_amber')];
     return colors[series.colorIndex % colors.length];
   }
-  private windowTint(color: string): Resource {
-    if (color === 'claude' || color === 'claude2' || color === 'claude3') {
-      return color === 'claude2' ? $r('app.color.usage_chart_pink')
-        : color === 'claude3' ? $r('app.color.usage_chart_purple') : $r('app.color.usage_chart_amber');
-    }
-    if (color === 'codex') return $r('app.color.usage_chart_blue');
-    if (color === 'warn') return $r('app.color.warn');
-    if (color === 'crit' || color === 'error') return $r('app.color.danger');
-    if (color.startsWith('ink')) return $r('app.color.text_tertiary');
-    return $r('app.color.usage_quota_plenty');
+  private quotaLevelTint(level: string): Resource {
+    return level === 'error' ? $r('app.color.danger') : level === 'warn'
+      ? $r('app.color.warn') : $r('app.color.usage_quota_plenty');
   }
   private quotaTint(source: UsageSource): Resource {
-    return source.level === 'error' ? $r('app.color.danger') : source.level === 'warn'
-      ? $r('app.color.warn') : $r('app.color.usage_quota_plenty');
+    return this.quotaLevelTint(source.level);
+  }
+  private quotaRingTint(remaining: number): Resource {
+    return this.quotaLevelTint(remaining <= QUOTA_CRIT_REMAINING_PERCENT ? 'error'
+      : remaining <= QUOTA_WARN_REMAINING_PERCENT ? 'warn' : 'normal');
   }
   private notice(): string { return this.text(this.issue === 'offline' ? 'usage_offline'
     : this.issue === 'unsupported' ? 'usage_unsupported' : 'usage_unavailable'); }
@@ -420,6 +453,105 @@ export struct UsageDashboardPanel {
       }.width('100%').alignItems(HorizontalAlign.Start)
     }
   }
+  private pluginQuotaGroups(row: PluginQuotaRow): QuotaDetailGroup[] {
+    const groups = new Map<string, QuotaDetailGroup>();
+    for (const window of row.usage.windows) {
+      const separator = window.label.lastIndexOf(' · ');
+      const name = separator < 0 ? row.engine.name : window.label.slice(0, separator);
+      const label = quotaWindowLabel(separator < 0 ? window.label : window.label.slice(separator + 3));
+      let group = groups.get(name);
+      if (group === undefined) {
+        group = new QuotaDetailGroup();
+        group.name = name;
+        groups.set(name, group);
+      }
+      group.windows.push(new QuotaDetailWindow(label, window.remainingPercent, window.resetsAt));
+    }
+    return Array.from(groups.values(), (group: QuotaDetailGroup): QuotaDetailGroup => {
+      group.windows.sort((a: QuotaDetailWindow, b: QuotaDetailWindow): number =>
+        quotaWindowOrder(a.label) - quotaWindowOrder(b.label));
+      return group;
+    });
+  }
+
+  private accountQuotaGroup(source: UsageSource): QuotaDetailGroup {
+    const group = new QuotaDetailGroup();
+    group.name = source.detail?.title || source.name;
+    const windows = source.detail?.windows ?? [];
+    group.windows = windows.map((window: UsageWindow, index: number): QuotaDetailWindow => {
+      const remaining = window.fraction * 100;
+      const percentSuffix = ' ' + this.quotaPercent(remaining);
+      // The account legend already appends the percentage. The reset on the source is only for the primary window.
+      const label = window.label.endsWith(percentSuffix) ? window.label.slice(0, -percentSuffix.length) : window.label;
+      return new QuotaDetailWindow(quotaWindowLabel(label || this.usageCopy(String(index + 1))), remaining,
+        windows.length === 1 ? source.resetsAtMs : 0);
+    }).sort((a: QuotaDetailWindow, b: QuotaDetailWindow): number => quotaWindowOrder(a.label) - quotaWindowOrder(b.label));
+    return group;
+  }
+
+  private quotaPercent(remaining: number): string { return String(Math.round(remaining)) + '%'; }
+
+  @Builder
+  quotaRingContent(window: QuotaDetailWindow) {
+    Column({ space: 2 }) {
+      Stack() {
+        Progress({ value: window.remaining, total: 100, type: ProgressType.Ring })
+          .width(36).height(36).style({ strokeWidth: 2 })
+          .color(this.quotaRingTint(window.remaining)).backgroundColor($r('app.color.border'))
+        Text(this.quotaPercent(window.remaining)).fontSize(UI_FONT_CAPTION_SMALL)
+          .fontColor($r('app.color.text_primary')).maxLines(1)
+      }
+      Text(window.label).width('100%').fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.text_secondary'))
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Center)
+    }.width(52).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).justifyContent(FlexAlign.Center)
+  }
+
+  private quotaRingA11y(group: string, window: QuotaDetailWindow): string {
+    return harmonyV12String(this.getUIContext().getHostContext(), 'v131_usage_remaining',
+      group + ' · ' + window.label, this.quotaPercent(window.remaining));
+  }
+
+  @Builder
+  quotaRing($$: QuotaRingBinding) {
+    if ($$.window.resetsAt > 0) {
+      Button({ type: ButtonType.Normal }) {
+        this.quotaRingContent($$.window)
+      }.padding(0).backgroundColor(Color.Transparent).accessibilityGroup(true)
+        .accessibilityText(this.quotaRingA11y($$.groupName, $$.window))
+        .onClick((): void => { this.quotaResetPopupId = $$.key; })
+        .bindPopup(this.quotaResetPopupId === $$.key, {
+          message: harmonyV12String(this.getUIContext().getHostContext(), 'v131_usage_reset',
+            new Date($$.window.resetsAt).toLocaleString()),
+          placement: Placement.Bottom,
+          autoCancel: true,
+          onStateChange: (event): void => {
+            if (!event.isVisible && this.quotaResetPopupId === $$.key) this.quotaResetPopupId = '';
+          },
+        })
+    } else {
+      Column() {
+        this.quotaRingContent($$.window)
+      }.accessibilityGroup(true).accessibilityText(this.quotaRingA11y($$.groupName, $$.window))
+    }
+  }
+
+  @Builder
+  quotaDetailGroup(group: QuotaDetailGroup, sourceId: string) {
+    Row({ space: 8 }) {
+      Text(group.name).layoutWeight(1).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (group.windows.length > 0) {
+        Scroll() {
+          Row({ space: 4 }) {
+            ForEach(group.windows, (window: QuotaDetailWindow, index: number) => {
+              this.quotaRing({ groupName: group.name, window: window, key: JSON.stringify([sourceId, group.name, index]) })
+            }, (window: QuotaDetailWindow, index: number) => JSON.stringify([window.label, window.remaining, window.resetsAt, index]))
+          }
+        }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).constraintSize({ maxWidth: '65%' })
+      }
+    }.width('100%').alignItems(VerticalAlign.Center)
+  }
+
   @Builder
   pluginQuotaRow(row: PluginQuotaRow) {
     Column({ space: 6 }) {
@@ -428,15 +560,9 @@ export struct UsageDashboardPanel {
         Text(row.engine.name).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       }.width('100%').alignItems(VerticalAlign.Center)
-      ForEach(row.usage.windows, (window: PluginUsageWindow) => {
-        Text(harmonyV12String(this.getUIContext().getHostContext(), 'v131_usage_remaining',
-          window.label, String(Math.round(window.remainingPercent)) + '%'))
-          .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-        if (window.resetsAt) {
-          Text(harmonyV12String(this.getUIContext().getHostContext(), 'v131_usage_reset',
-            new Date(window.resetsAt).toLocaleString())).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
-        }
-      }, (window: PluginUsageWindow, index: number) => window.label + ':' + String(index))
+      ForEach(this.pluginQuotaGroups(row), (group: QuotaDetailGroup) => {
+        this.quotaDetailGroup(group, 'plugin:' + row.engine.providerId)
+      }, (group: QuotaDetailGroup) => JSON.stringify(group))
       ForEach(row.usage.balances, (balance: PluginUsageBalance) => {
         Text(balance.amount + ' ' + balance.currency).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
       }, (balance: PluginUsageBalance, index: number) => balance.currency + ':' + String(index))
@@ -446,20 +572,10 @@ export struct UsageDashboardPanel {
   @Builder
   quotaDetails(source: UsageSource) {
     Column({ space: 8 }) {
-      Text(source.detail?.title || source.name)
-        .fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+      this.quotaDetailGroup(this.accountQuotaGroup(source), 'account:' + source.id)
       if (source.detail?.plan) {
         Text(source.detail?.plan ?? '').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
       }
-      ForEach(source.detail?.windows ?? [], (window: UsageWindow, index: number) => {
-        Row({ space: 8 }) {
-          Circle().width(8).height(8).fill(this.windowTint(window.color))
-          Text(window.label || this.usageCopy(String(index + 1))).layoutWeight(1)
-            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
-          Text(String(Math.round(window.fraction * 100)) + '%')
-            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-        }.width('100%')
-      }, (window: UsageWindow, index: number) => String(index) + ':' + window.label)
     }.width('100%').alignItems(HorizontalAlign.Start).padding(12)
       .backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CONTENT)
   }
