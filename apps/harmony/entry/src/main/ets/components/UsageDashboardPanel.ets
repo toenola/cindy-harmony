@@ -16,7 +16,7 @@ import {
   UsageSnapshot, UsageSource, UsageSeries, UsageDay, UsageWindow, UsageTotals, usageCompact, usageSeries, usageTotals, usageRangeStart, usageHasModels,
   usageResetLabel, readUsageDashboard, usageCandidates,
 } from '../core/usage/UsageDashboard';
-import { UI_FONT_TITLE_L, UI_FONT_TITLE_S, UI_FONT_LIST_TITLE, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_FONT_CAPTION_SMALL, UI_RADIUS_CONTENT, UI_SPACE_GROUP, UI_SPACE_PAGE } from './UiKit';
+import { UI_FONT_TITLE_L, UI_FONT_TITLE_S, UI_FONT_LIST_TITLE, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_FONT_CAPTION_SMALL, UI_RADIUS_CONTENT, UI_SPACE_GROUP, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from './UiKit';
 
 class PluginQuotaRow {
   engine: PluginEngine = new PluginEngine();
@@ -40,6 +40,7 @@ export struct UsageDashboardPanel {
   @State private pickedDay: number = -1;
   @State private modelKey: string = '';
   @State private expandedQuota: string = '';
+  @State private quotaWarningId: string = '';
   @State private chartRows: UsageSeries[] = [];
   @State private summary: UsageTotals = new UsageTotals();
   @State private graphMax: number = 1;
@@ -97,7 +98,7 @@ export struct UsageDashboardPanel {
     if (identity === this.identity) return;
     this.identity = identity; this.generation++;
     this.snapshot = null; this.deviceName = ''; this.issue = '';
-    this.pickedDay = -1; this.modelKey = ''; this.expandedQuota = ''; this.rebuildUsage();
+    this.pickedDay = -1; this.modelKey = ''; this.expandedQuota = ''; this.quotaWarningId = ''; this.rebuildUsage();
     this.clearPluginQuota();
     this.pluginOpeningPending = this.active;
     if (this.request) this.reloadRequested = true;
@@ -402,7 +403,7 @@ export struct UsageDashboardPanel {
                 this.quotaColumn({ source: source, compact: this.quotaGridWidth / this.quotaColumnCount() < 100 })
               }
             }, (source: UsageSource) => source.id)
-          }.width('100%').alignItems(ItemAlign.End)
+          }.width('100%').alignItems(ItemAlign.Start)
             .onAreaChange((_old: Area, area: Area) => {
               const width = Number(area.width);
               if (width > 0 && width !== this.quotaGridWidth) this.quotaGridWidth = width;
@@ -464,19 +465,39 @@ export struct UsageDashboardPanel {
   }
 
   @Builder
+  quotaWarning(source: UsageSource) {
+    Button({ type: ButtonType.Circle }) {
+      SymbolGlyph($r('sys.symbol.exclamationmark_circle')).fontSize('16vp').fontColor([$r('app.color.warn')])
+    }.width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).padding(0).backgroundColor(Color.Transparent).flexShrink(0)
+      .accessibilityText(this.usageCopy('unused'))
+      .onClick((): void => { this.quotaWarningId = source.id; })
+      .bindPopup(this.quotaWarningId === source.id, {
+        message: this.usageCopy('unused'),
+        placement: Placement.Bottom,
+        autoCancel: true,
+        onStateChange: (event): void => {
+          if (!event.isVisible && this.quotaWarningId === source.id) this.quotaWarningId = '';
+        },
+      })
+  }
+
+  @Builder
   quotaColumn($$: UsageQuotaColumnBinding) {
     Column({ space: $$.compact ? 5 : 8 }) {
       Text(($$.source.value || $$.source.label || '—') + ($$.source.reserve ? '' : $$.source.unit))
         .fontSize($$.compact ? UI_FONT_LIST_TITLE : UI_FONT_TITLE_S).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-        .width('100%').textAlign(TextAlign.Center).wordBreak(WordBreak.BREAK_ALL)
-      if ($$.source.reserve && $$.source.unit) Text($$.source.unit).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+        .width('100%').textAlign(TextAlign.Center).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (this.accounts().some((source: UsageSource): boolean => source.reserve && source.unit.length > 0)) {
+        Text($$.source.reserve && $$.source.unit ? $$.source.unit : ' ')
+          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).maxLines(1)
+      }
       Stack({ alignContent: Alignment.Bottom }) {
         Column().width('100%').height($$.source.fill > 0 ? Math.max(3, ($$.compact ? 58 : 68) * $$.source.fill) : 0)
           .backgroundColor(this.quotaTint($$.source)).borderRadius(10)
       }.width($$.compact ? 26 : 30).height($$.compact ? 64 : 74).padding(3).clip(true).borderRadius(14)
         .border({ width: $$.source.emphasized ? 1.25 : 1, color: $r('app.color.border') })
         .backgroundColor($r('app.color.bg_chip')).opacity(this.stale() || $$.source.stale ? 0.45 : 1)
-      Flex({ direction: $$.compact ? FlexDirection.Column : FlexDirection.Row, alignItems: ItemAlign.Center, justifyContent: FlexAlign.Center }) {
+      Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.Center }) {
         if (builtinEngineMark($$.source.logo) !== '') {
           Image(builtinEngineMark($$.source.logo))
             .width($$.compact ? 16 : 24).height($$.compact ? 16 : 24).objectFit(ImageFit.Contain).flexShrink(0)
@@ -488,17 +509,24 @@ export struct UsageDashboardPanel {
             .border({ width: 1, color: $r('app.color.text_primary') }).borderRadius(4)
         }
         Text($$.source.name).fontSize($$.compact ? UI_FONT_CAPTION : UI_FONT_BODY).fontColor($r('app.color.text_primary'))
-          .wordBreak(WordBreak.BREAK_ALL).textAlign(TextAlign.Center).flexShrink(1)
-          .constraintSize({ maxWidth: $$.compact ? '100%' : '72%' })
-      }.width('100%')
-      Text(usageResetLabel($$.source, this.data().strings, this.now, this.text('usage_reset_pending')))
-        .fontSize($$.compact ? UI_FONT_CAPTION_SMALL : UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-        .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Center)
-      if ($$.source.stale) {
-        Text($r('app.string.usage_stale')).fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.warn')).textAlign(TextAlign.Center)
-      }
-      if ($$.source.unusedAtReset && !$$.source.stale && !this.stale()) {
-        Text(this.usageCopy('unused')).fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.warn')).textAlign(TextAlign.Center)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+          .constraintSize({ minWidth: 0, maxWidth: '100%' }).margin({ left: 2 })
+      }.width('100%').constraintSize({ minHeight: $$.compact ? 16 : 24 })
+      Flex({ alignItems: ItemAlign.Start, justifyContent: FlexAlign.Center }) {
+        Text(usageResetLabel($$.source, this.data().strings, this.now, this.text('usage_reset_pending')))
+          .fontSize($$.compact ? UI_FONT_CAPTION_SMALL : UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Center)
+          .flexShrink(1).constraintSize({ minWidth: 0 })
+          // Align the first line across columns, including when a narrow label wraps beside the warning.
+          .padding({ top: $$.compact ? 16 : 14 })
+        if ($$.source.unusedAtReset && !$$.source.stale && !this.stale()) {
+          this.quotaWarning($$.source)
+        }
+      }.width('100%').height(UI_TOUCH_TARGET_MIN)
+      if (this.accounts().some((source: UsageSource): boolean => source.stale)) {
+        Text($$.source.stale ? $r('app.string.usage_stale') : ' ')
+          .fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.warn')).textAlign(TextAlign.Center)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       if ($$.source.detail !== null) {
         Button({ type: ButtonType.Normal }) {
