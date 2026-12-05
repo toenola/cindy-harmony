@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveRemoteText } from '@cindy/device-link';
 import { i18n } from '@/i18n';
-import { botGroupNewMessageCount, interleaveBotGroupWork } from '@cindy/maker-shared/botGroupPresentation';
+import { botGroupNewMessageCount, chatGroupMentionRoster, interleaveBotGroupWork } from '@cindy/maker-shared/botGroupPresentation';
+import { ambiguousBotGroupMentionLabels, resolveBotGroupMentions } from '@cindy/maker-shared/botGroupMentions';
 import { createChatHistory, type ChatHistoryState } from '@cindy/maker-shared/chat-history';
-import { chatGroupView, chatRoomRow, chatReadAt, createChatServerClient, type ChatMessage, type ChatPage, type ChatRoom, type ChatSnapshot } from '@/chat/chatServerClient';
+import { CHAT_LOAD_MAX_BACKFILL_PAGES, chatGroupView, chatRoomRow, chatReadAt, createChatServerClient, type ChatMessage, type ChatPage, type ChatRoom, type ChatSnapshot } from '@/chat/chatServerClient';
 import type { ChatHistory } from '@cindy/maker-shared/chat-history';
 import { buildBotGroupCapabilityNotice, botGroupQuoteFromMessage, resolveBotGroupQuote, buildBotGroupQuoteCard, buildBotGroupTaskCard, botGroupProcessCard } from '@cindy/maker-shared/botGroupChat';
 import { orderedBotGroups } from '@/session/botGroupRemote';
@@ -552,6 +553,43 @@ describe('direct Chat Server client', () => {
     expect(view.members.find(m => m.actorId === bot.id)?.name).toBe(label);
     expect(chatRoomRow(source.room, source).groupMembers?.find(m => m.botId === bot.id)?.name).toBe(label);
   });
+  // bot-group-chat.md「群里显示什么」: only a companion someone else brought names its owner. The
+  // phone's direct projection labelled this account's own companions too. Minimal failure: an own
+  // and another member's companion read by the owner; a shared name keeps both labelled (unit tier).
+  it('shows my own companion plainly in the timeline, roster and list row while others keep the owner', () => {
+    const self = { ...snapshot().members[0], id: id(11), name: 'Me', ownerActorId: id(11) };
+    const mine = { ...self, id: id(12), kind: 'bot' as const, name: '蓝杉' };
+    const theirs = { ...snapshot().members[0], id: id(13), kind: 'bot' as const, name: '青禾' };
+    const source = { ...snapshot(), members: [...snapshot().members, self, mine, theirs] };
+    const messages = [mine, theirs].map((bot, n) => ({ ...message(20 + n), authorId: bot.id, author: { kind: 'bot', name: bot.name } }));
+    const view = chatGroupView({ snapshot: source, messages, before: null }, self.id);
+    expect(view.messages.map(m => m.authorName)).toEqual(['蓝杉', '青禾 (Other member)']);
+    expect(view.members.map(m => m.name)).toEqual(['Other member', 'Me', '蓝杉', '青禾 (Other member)']);
+    expect(chatRoomRow(source.room, source, self.id).item.display.subtitle).toBe('Other member · Me · 蓝杉 · 青禾 (Other member)');
+    const namesake = { ...source, members: [...source.members, { ...mine, id: id(14), name: '青禾' }] };
+    expect(chatGroupView({ snapshot: namesake, messages: [], before: null }, self.id).members.map(m => m.name).slice(-2))
+      .toEqual(['青禾 (Other member)', '青禾 (Me)']);
+  });
+  // PR #14308, unit: the mobile server projection used to drop the raw name when optional
+  // identity fields were absent. Two literal names with nested owner suffixes could then
+  // retarget an old full @; the modern-metadata and plain-name tests do not exercise this.
+  it('does not retarget legacy complete mentions when the server only sends member names', () => {
+    const self = { ...snapshot().members[0], name: 'Chris' };
+    const first = { ...self, id: id(12), kind: 'bot' as const, name: 'Pico (Chris)' };
+    const second = { ...first, id: id(13), name: 'Pico (Chris) (Chris)' };
+    const view = chatGroupView({ snapshot: { ...snapshot(), members: [self, first, second] }, before: null, messages: [] }, self.id);
+    expect(view.members.slice(1).map(member => member.name)).toEqual([first.name, second.name]);
+    const members = chatGroupMentionRoster(view.members);
+    const text = '@Pico (Chris) (Chris) 请检查';
+    const input = { members, allLabels: [] };
+    expect(resolveBotGroupMentions(text, input).botIds).toEqual([]);
+    expect(ambiguousBotGroupMentionLabels(text, input)).toEqual([second.name]);
+    expect(resolveBotGroupMentions(text, { ...input, members: members.filter(member => member.botId !== second.id) }).botIds)
+      .toEqual([first.id]);
+    expect(resolveBotGroupMentions(text, { ...input, tracked: [{ start: 0, botId: second.id, label: second.name }] }).botIds)
+      .toEqual([second.id]);
+  });
+
   it('preserves thread identity through projection into the history new-message counter', () => {
     const view = chatGroupView({ snapshot: snapshot(), before: null, messages: [message(20),
       { ...message(21), threadRootId: id(20) }, { ...message(22), threadRootId: id(99) }] }, id(11));
@@ -1679,4 +1717,83 @@ it('stops reactors pagination immediately when the caller aborts the signal', as
   const result = await client.reactors(id(1), id(20), '👍', controller.signal);
   expect(result).toEqual([]);
   expect(request.mock.calls.filter(([route]) => route.includes('/reactions?'))).toHaveLength(1);
+});
+
+it('caps backward backfill pages in load() and preserves before cursor for manual scrollback', async () => {
+  let batchIndex = 0;
+  const request = vi.fn(async (route: string) => {
+    if (route === '/me') return { actor: { id: id(10), kind: 'human' } };
+    if (route.endsWith('/snapshot')) return { ...snapshot(), cursor: String(9007199254740992n + 2000n) };
+    if (route.includes('/messages?limit=100')) {
+      const start = 2000 - batchIndex * 100;
+      batchIndex += 1;
+      return Array.from({ length: 100 }, (_, i) => message(start - i));
+    }
+    if (route.endsWith('/executions') || route.endsWith('/plans')) return [];
+    return [];
+  });
+  const client = createChatServerClient(request as never);
+  const veryOld = String(9007199254740992n + 1n);
+  const page = await client.load(id(1), veryOld);
+  const messageCalls = request.mock.calls.filter(([route]) => route.includes('/messages?limit=100'));
+  // 1 latest page + CHAT_LOAD_MAX_BACKFILL_PAGES older pages.
+  expect(messageCalls).toHaveLength(1 + CHAT_LOAD_MAX_BACKFILL_PAGES);
+  expect(page.messages).toHaveLength((1 + CHAT_LOAD_MAX_BACKFILL_PAGES) * 100);
+  expect(page.before).toBe(page.messages.at(-1)!.seq);
+
+  // Explicit Infinity override (used by chatOutbox confirmation) fetches past the cap.
+  batchIndex = 0;
+  request.mockClear();
+  const sixPagesBack = String(9007199254740992n + 1450n);
+  const fullOutboxPage = await client.load(id(1), sixPagesBack, undefined, 0, undefined, {
+    maxBackfillNetworkPages: Number.POSITIVE_INFINITY,
+  });
+  expect(request.mock.calls.filter(([route]) => route.includes('/messages?limit=100'))).toHaveLength(6);
+  expect(fullOutboxPage.messages).toHaveLength(600);
+});
+
+it('does not count local ChatHistory cache hits toward the load() network backfill cap', async () => {
+  // Pre-seed ChatHistory with 600 messages (6 pages) so older pages are all cached locally.
+  const seeded = Array.from({ length: 600 }, (_, i) => message(600 - i));
+  const storedState = new Map<string, ChatHistoryState>();
+  let gen = 0;
+  const historyApi = vi.fn(async (route: string): Promise<unknown> => {
+    if (route.endsWith('/snapshot')) return { ...snapshot(), cursor: seeded[0]!.seq, messages: seeded.slice(0, 100) };
+    if (route.startsWith('/changes?')) return { cursor: seeded[0]!.seq, changes: [] };
+    if (route.includes('/messages?')) {
+      const qs = new URLSearchParams(route.split('?')[1] ?? '');
+      const before = qs.get('before');
+      const limit = Number(qs.get('limit') ?? '100');
+      return (before ? seeded.filter(m => BigInt(m.seq) < BigInt(before)) : seeded).slice(0, limit);
+    }
+    return [];
+  });
+  const history = createChatHistory({
+    api: historyApi as <T>(route: string) => Promise<T>,
+    store: {
+      read: async roomId => storedState.get(roomId),
+      write: async (roomId, state) => { if (state) storedState.set(roomId, state); else storedState.delete(roomId); },
+    },
+    current: () => true,
+    newGeneration: () => String(++gen),
+    readerId: id(10),
+  });
+  // Warm all 6 pages into the local ChatHistory store.
+  await history.snapshot(id(1));
+  await history.page(id(1), new URLSearchParams('limit=100'));
+  for (let i = 1; i < 6; i += 1) {
+    await history.page(id(1), new URLSearchParams(`limit=100&before=${seeded[i * 100 - 1]!.seq}`));
+  }
+  historyApi.mockClear();
+  const request = vi.fn(async (route: string) => {
+    if (route === '/me') return { actor: { id: id(10), kind: 'human' } };
+    if (route.includes('/executions') || route.includes('/plans') || route.includes('/execution-failures')) return [];
+    throw new Error(`unexpected network message read: ${route}`);
+  });
+  const client = createChatServerClient(request as never, undefined, async () => history);
+  // Requesting down to the oldest cached message (6 pages deep > CHAT_LOAD_MAX_BACKFILL_PAGES) returns all 600 messages without truncation.
+  const page = await client.load(id(1), seeded.at(-1)!.seq);
+  expect(page.messages).toHaveLength(600);
+  expect(historyApi).not.toHaveBeenCalled();
+  expect(request.mock.calls.filter(([route]) => route.includes('/messages?'))).toHaveLength(0);
 });

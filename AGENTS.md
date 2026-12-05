@@ -5,7 +5,8 @@ Cindy 是面向大众用户的开源 AI 助手，连接模型、工具与设备�
 
 ## 仓库边界与安全底线
 
-- 本仓库负责 Desktop、Mobile、Harmony 及其共享 packages；本工作区当前只开发 Harmony。
+- 本仓库包含 `apps/desktop`、`apps/mobile`、`apps/harmony`、`apps/host`、`apps/cindy-headless`、
+  `apps/remote-daemon`、`apps/web` 与共享 `packages/*`；本工作区当前只开发 Harmony。
 - 服务端位于独立仓库；除非用户明确要求，不要跨仓修改服务端。
 - 开始工作前先检查工作区状态和相关源码，不覆盖、不回退用户已有改动。
 - 本工作区当前开发范围限定为 `apps/harmony`。除非用户明确要求，不修改
@@ -13,10 +14,10 @@ Cindy 是面向大众用户的开源 AI 助手，连接模型、工具与设备�
 - 本任务的单元测试、构建、静态检查、设备/模拟器验证只在 `apps/harmony` 目录内执行；
   不要为了本任务运行仓库根目录或其他目录的测试与验证。
 - 先读实际代码和测试，再决定实现；不要只依赖文档猜测现状。
-- 用户凭证、令牌、授权文件和密钥不得写入仓库或任何可能被 Git 跟踪的路径。
+- 用户凭证、令牌、授权文件和密钥不得写入仓库、日志或任何可能被 Git 跟踪的路径。
 - 未经用户明确授权，不执行删除数据、覆盖改动、推送、发布、合并等外部或难以
   恢复的操作。
-- 发现任务会触及系统提示词、更新器、协议兼容、数据库 schema／migration、权限边界
+- 发现任务会触及系统提示词、更新器／下载器、协议兼容、数据库 schema／migration、权限边界
   或用户数据安全时，必须先停下来核对专项规则，并在动手前向用户说明风险或
   请求确认。
 
@@ -44,9 +45,9 @@ Cindy 面向大众用户，让人以简单高效的方式用 AI 完成工作。�
 专题规则在各自文档的开头声明读取时机与适用路径，[规则索引](docs/dev-rules/rule-index.md)由这些
 声明生成。动手前按要改的路径运行 `pnpm rules:for <路径…>` 或直接查索引，提交前运行
 `pnpm rules:changed`，把列出的规则读完；索引里判定为「主题」的规则不能由路径判定，按读取时机
-判断。没有 pnpm 时用 `node scripts/rule-index.mjs for <路径…>`。产品、设计、工程的完整导航
-分别见 [产品规则](docs/product-rules/README.md)、[设计规则](docs/design-rules/README.md)、
-[开发规则](docs/dev-rules/README.md)。新增规则不在本文件登记，写法见
+判断。没有 pnpm 时用 `node scripts/rule-index.mjs for <路径…>`。产品、设计、工程入口分别见
+[产品原则](docs/product-rules/core-product-principles.md)、[设计规范](docs/design-rules/DESIGN.md)、
+[规则索引](docs/dev-rules/rule-index.md)。新增规则不在本文件登记，写法见
 `docs/dev-rules/development-workflow.md` §4、§5。
 
 下列规则多数任务都会碰到，始终适用；涉及多个主题时同时适用。
@@ -117,6 +118,16 @@ Cindy 面向大众用户，让人以简单高效的方式用 AI 完成工作。�
 - **日志脱敏**：修改客户端日志采集／脱敏／上报链路、main 日志行格式、崩溃判定或待补传标记
   前，必须先读 `docs/dev-rules/log-upload-and-redaction.md`。记录边界、白名单方向、标记代次
   三条不变量不得破坏，脱敏规则只增不减。
+
+## 原仓库自动化门禁
+
+以代码和 CI 的适用门禁为准。下列入口适用于原仓库 CI 与相关跨端改动，不扩大本 Harmony 工作区的本地验证范围。
+
+- 架构、Electron 安全、IPC、SVG 动效、跨平台 inode 和 Memo 比较器：`pnpm check:engineering-guards`。
+- 单测卫生和性能基线：`pnpm check:test-hygiene`。
+- Desktop SQLite 迁移完整性、CJS、冻结、无 UDF 和零注释：`pnpm --filter desktop db:validate`。
+- Host 通道与设计盘点：`pnpm check:host-channels`、`pnpm check:design-inventory`。
+- i18n 与术语：`pnpm check:i18n`、`pnpm check:i18n-glossary`、`pnpm check:brand-terminology`。
 
 ## Git 与交付
 

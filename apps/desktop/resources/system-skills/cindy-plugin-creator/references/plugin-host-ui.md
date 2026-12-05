@@ -6,6 +6,15 @@
 复杂页面继续使用官方 MCP Apps `App`、资源、主题、CSP 和销毁协议。
 业务仍由原 `main.js` 执行，不另起 MCP 服务，不为打开页面伪造工具调用。
 
+### 打开任务和设置链接
+
+用原有 `app.openLink({ url })` 打开 `cindy://session/<任务 ID>` 或 `get_settings_link`
+返回的 `cindy://settings-link/…`。任务链接可保留 `device` 和 `message` 参数。
+Desktop 本机、同账号另一台电脑和手机都在当前查看端导航，远程 Desktop 和手机省略任务设备时
+使用页面的执行电脑。其余 `cindy://` 链接及共享任务访客请求会失败。调用仍沿用原有
+网页链接的触发规则，无额外点按要求。执行端或查看端版本不支持时，捕获这一次
+`openLink` 的失败并保留页面原位。HTTP(S) 继续按原有规则打开。
+
 ### 标题、全屏与可用尺寸
 
 右侧栏页签（含分离窗口）、入口旁弹层、`sidebar.section` 不重复显示卡片标题；加载与重试在页面区域。
@@ -239,6 +248,8 @@ await app.callServerTool({ name: 'cindy.ui.draft', arguments: {
 插件可用全局 MCP App 和侧栏入口呈现自己的任务视图及分组，不向宿主列表逐行挂载组件。
 
 `sidebar.section` 必须引用具名 view，默认收起；用户展开且侧栏可见时才加载页面，收起、隐藏或撤权后释放。
+分区按钮默认显示「标题 · 插件名」。在该入口声明 `"showPluginName": false` 可只显示标题；
+通过 `cindy.ui.updateContribution` 更新的标题也遵循此声明。悬停提示仍显示插件名及适用的安装来源提示。
 任务 view 只绑定实际本机任务，全局 view 不借用当前任务。分区沿原页面的主题、CSP 和小状态显隐，
 不接管内置任务列表与布局树，也不支持 `presentation:"popover"`。
 
@@ -317,7 +328,7 @@ MCP App 页面可调用 `cindy.ui.settings({operation:"get"|"update"|"reset",pat
 值仍为原插件 `/kv` 的同名键，不做第二份配置；未登记私有键不进入统一设置，也不会被恢复默认删除。
 `/kv` 整体写入仍保留原语义，已登记字段须满足相同约束；插件读取缺失键时也应应用声明 default。
 
-### 标准 SDK 与宿主能力
+## 插件界面扩展：SDK 与宿主能力
 
 页面在 `connect()` 前注册 `onhostcontextchanged`，通过 `app.getHostContext()` 读取 `cindy`：
 
