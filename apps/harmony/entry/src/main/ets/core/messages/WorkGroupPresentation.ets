@@ -14,6 +14,9 @@ import {
   summarizeText,
 } from './MessageRender';
 import { ToolActionPresentation, projectToolUseActions } from './ToolUsePresentation';
+import { readStr } from '../tasks/TaskModels';
+
+const WORK_PREVIEW_LIMIT = 3;
 
 export class WorkPreviewRow {
   key: string = '';
@@ -73,8 +76,8 @@ function appendWorkPreviewRows(children: RenderItem[], rows: WorkPreviewRow[]): 
   }
 }
 
-/** limit <= 0 表示全部保留；同一探索段的重复读取只保留最后一次。 */
-function dedupeWorkRowsFromTail(rawRows: WorkPreviewRow[], limit: number): WorkPreviewRow[] {
+/** 同一探索段的重复读取只保留最后一次。 */
+function dedupeWorkRowsFromTail(rawRows: WorkPreviewRow[]): WorkPreviewRow[] {
   const keptReversed: WorkPreviewRow[] = [];
   const seenReads = new Set<string>();
   // 与 shared recent projection 一致：从尾部保留同一探索段里最后一次读取。
@@ -86,23 +89,45 @@ function dedupeWorkRowsFromTail(rawRows: WorkPreviewRow[], limit: number): WorkP
       seenReads.add(row.readKey);
     }
     keptReversed.push(row);
-    if (limit > 0 && keptReversed.length === limit) break;
   }
   return keptReversed.reverse();
 }
 
-/** 活动态收起面板显示最近 5 条步骤，与 Mobile MAX_LIVE_WORK_ACTIVITIES 对齐。 */
-export function workPreviewRows(item: RenderWorkGroupItem, limit: number = 5): WorkPreviewRow[] {
+export function currentWorkStep<T>(steps: T[], running: (step: T) => boolean): number {
+  for (let i = steps.length - 1; i >= 0; i--) if (running(steps[i])) return i;
+  return steps.length - 1;
+}
+
+function pickWorkPreview<T>(steps: T[], limit: number, running: (step: T) => boolean): T[] {
+  if (limit <= 0 || steps.length <= limit) return steps;
+  const start = steps.length - limit;
+  const current = currentWorkStep(steps, running);
+  if (limit > 1 && current < start) return [steps[current], ...steps.slice(start + 1)];
+  return steps.slice(start);
+}
+
+export function isRunningWorkPreviewRow(row: WorkPreviewRow): boolean {
+  return row.kind === 'tool' && !row.done;
+}
+
+export function isRunningHistoryWorkLine(line: Record<string, Object>): boolean {
+  return readStr(line, 'kind') === 'tool' && readStr(line, 'status') === 'running';
+}
+
+export function historyWorkPreviewLines(lines: Record<string, Object>[]): Record<string, Object>[] {
+  return pickWorkPreview(lines, WORK_PREVIEW_LIMIT, isRunningHistoryWorkLine);
+}
+
+export function workPreviewRows(item: RenderWorkGroupItem, limit: number = WORK_PREVIEW_LIMIT): WorkPreviewRow[] {
   const rawRows: WorkPreviewRow[] = [];
   appendWorkPreviewRows(item.children, rawRows);
-  return dedupeWorkRowsFromTail(rawRows, limit);
+  return pickWorkPreview(dedupeWorkRowsFromTail(rawRows), limit,
+    (row: WorkPreviewRow): boolean => item.isStreaming && isRunningWorkPreviewRow(row));
 }
 
 /** 活动预览已经覆盖全部步骤时，展开不会增加信息，不再展示无效入口。 */
-export function workGroupHasHiddenRows(item: RenderWorkGroupItem, limit: number = 5): boolean {
-  if (!item.isStreaming) return true;
-  const allRows = workPreviewRows(item, 0);
-  return allRows.length > workPreviewRows(item, limit).length;
+export function workGroupHasHiddenRows(item: RenderWorkGroupItem): boolean {
+  return !item.isStreaming || workPreviewRows(item, 0).length > WORK_PREVIEW_LIMIT;
 }
 
 export function workExplorationSummary(item: RenderWorkGroupItem): string {

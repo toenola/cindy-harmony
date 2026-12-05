@@ -2,7 +2,7 @@ import { sessionActivityRetry } from './SessionActivityPresentation';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
 import { RemoteReadRetries } from './RemoteReadRetries';
 import { fastModeWireValue } from '../tasks/ModelSpeed';
-import { projectedHistoryPrefix } from './HistoryViewAdapter';
+import { projectedHistoryNeedsBridge, projectedHistoryPrefix, projectedHistorySourceId } from './HistoryViewAdapter';
 import { SnapshotReadPool } from './SnapshotReadPool';
 /**
  * 消息 Store：历史加载 + 流式增量 + 发送/停止。
@@ -100,6 +100,7 @@ const HISTORY_PAGE_LIMIT = 80;
 export const TEXT_DELTA_BATCH_INTERVAL_MS = 32;
 /** 进程内保留更多已上翻历史；超限时按最近访问淘汰整个非活动会话。 */
 const MAX_MEMORY_CACHED_MESSAGE_ROWS = 1600;
+const PROJECTED_HISTORY_GAP_MAX_PAGES = 4;
 
 function hasTurnContinuation(event: Record<string, Object>): boolean {
   const value = event['turnContinuationId'];
@@ -182,6 +183,15 @@ class HistoryPage {
   reducedByPayloadTooLarge: boolean = false;
 }
 
+/** The old window stays off-screen and on disk until a Host page proves a join. */
+class ProjectedHistoryGap {
+  prior: RemoteMessage[] = [];
+  hasMore: boolean = false;
+  pages: number = 0;
+  bridging: boolean = false;
+  pendingRead: Promise<number> | undefined = undefined;
+}
+
 /** Rewind 的文件影响预览；文件回退失败不等于对话不能回退。 */
 export class RewindPreview {
   canRewind: boolean = true;
@@ -244,6 +254,7 @@ export class MessageStore {
   private historyDetailRunSequence: number = 0;
   private historyAccountScope: string = '';
   private historyRefreshOperations: Map<string, HistoryRefreshOperation> = new Map();
+  private projectedHistoryGaps: Map<string, ProjectedHistoryGap> = new Map();
 
   private historyDetailOwnerKey(deviceId: string, sessionId: string, id: string): string {
     return JSON.stringify([deviceId, sessionId, id, this.snapshotResetEpoch,
@@ -490,7 +501,8 @@ export class MessageStore {
         page.projectionCursor = projection.nextCursor;
         return page;
       } catch (e) {
-        if (!(e instanceof Error) || !historyViewUnavailable(e.message)) {
+        if (!(e instanceof Error) || !historyViewUnavailable(e.message)
+          || (older && this.projectedHistoryGaps.has(sessionId))) {
           throw e instanceof Error ? e : new Error('History read failed');
         }
       } finally {
@@ -542,7 +554,7 @@ export class MessageStore {
   private historyCoverageBySession: Map<string, MessageWindowCoverage> = new Map();
   private subscriptionAckedSessions: Set<string> = new Set();
   /** 最近消息持久快照；只保存稳定消息行，不保存临时 running / streaming 投影。 */
-  private readonly sessionMessageCache: SessionMessageCacheStore = new SessionMessageCacheStore();
+  private readonly sessionMessageCache: SessionMessageCacheStore;
   /** 已知会话所属设备，供内存消息变更写回按设备隔离的持久缓存。 */
   private cachedDeviceBySession: Map<string, string> = new Map();
   /** 非活动会话进程内缓存的 LRU 顺序。 */
@@ -578,6 +590,10 @@ export class MessageStore {
   private pendingTextDeltaNotificationSessions: Set<string> = new Set();
   private textDeltaNotificationTimer: number = -1;
 
+  constructor(cache: SessionMessageCacheStore = new SessionMessageCacheStore()) {
+    this.sessionMessageCache = cache;
+  }
+
   async initCache(context: common.Context): Promise<void> {
     await this.sessionMessageCache.init(context);
   }
@@ -598,6 +614,7 @@ export class MessageStore {
       this.historyProjectedLeases.clear();
       this.historyProjectionSourceIds.clear();
       this.historyRefreshOperations.clear();
+      this.projectedHistoryGaps.clear();
     }
     this.sessionMessageCache.setAccountScope(accountId);
   }
@@ -643,6 +660,7 @@ export class MessageStore {
     this.historyWorkPatchRevisions.clear();
     this.historyProjectionSourceIds.clear();
     this.historyRefreshOperations.clear();
+    this.projectedHistoryGaps.clear();
     // 先推进恢复代次，再等待旧订阅的 best-effort 退订；等待期间若仍有旧回包，
     // 不能把已经清空的账号状态重新种回内存。
     this.recoveryGeneration += 1;
@@ -836,6 +854,7 @@ export class MessageStore {
       });
     }
     this.consumePendingTextDeltaNotification(sessionId);
+    this.projectedHistoryGaps.delete(sessionId);
     this.messagesBySession.delete(sessionId);
     this.livePlanSnapshotsBySession.delete(sessionId);
     this.hasMoreBySession.delete(sessionId);
@@ -876,6 +895,7 @@ export class MessageStore {
   }
 
   private persistSessionMessages(sessionId: string): void {
+    if (this.projectedHistoryGaps.has(sessionId)) return;
     const deviceId = this.cachedDeviceBySession.get(sessionId) ?? '';
     if (deviceId.length === 0) return;
     if (invokePhysicalPeerId(deviceId) !== deviceId) return;
@@ -947,6 +967,7 @@ export class MessageStore {
   }
 
   private removeSessionMessages(sessionId: string, removePersistent: boolean): void {
+    this.projectedHistoryGaps.delete(sessionId);
     this.messagesBySession.delete(sessionId);
     this.messagePushRevisions.delete(sessionId);
     this.clearHistoryDetailStates(this.cachedDeviceBySession.get(sessionId) ?? '', sessionId);
@@ -1017,11 +1038,13 @@ export class MessageStore {
     this.messagesBySession.forEach((messages: RemoteMessage[]) => {
       rows += messages.length;
     });
+    this.projectedHistoryGaps.forEach((gap: ProjectedHistoryGap) => { rows += gap.prior.length; });
     return rows;
   }
 
   private evictMemorySession(sessionId: string): void {
     this.consumePendingTextDeltaNotification(sessionId);
+    this.projectedHistoryGaps.delete(sessionId);
     this.messagesBySession.delete(sessionId);
     this.livePlanSnapshotsBySession.delete(sessionId);
     this.hasMoreBySession.delete(sessionId);
@@ -1536,6 +1559,7 @@ export class MessageStore {
       this.setOlderAvailability(
         sessionId, this.hasMoreAfterPage(sessionId, page, merged));
       this.notify();
+      if (page.projected) this.startProjectedHistoryBridge(deviceId, sessionId);
       this.scheduleHistoryHeal(deviceId, sessionId, true);
       void this.refreshSessionRunningState(deviceId, sessionId, lease);
     } catch (e) {
@@ -2313,6 +2337,7 @@ export class MessageStore {
     protectedProjectionKeys: Set<string>,
   ): void {
     if (!this.deferredAuthoritativeEmptySessions.consume(sessionId)) return;
+    this.projectedHistoryGaps.delete(sessionId);
     const merged = reconcileDeferredAuthoritativeEmptyMessages(
       this.messagesBySession.get(sessionId) ?? [], protectedProjectionKeys);
     this.setSessionMessages(sessionId, merged);
@@ -2670,6 +2695,7 @@ export class MessageStore {
       this.historyRetries.cancel(sessionId);
       this.loadFailedBySession.delete(sessionId);
       this.notify();
+      if (page.projected) this.startProjectedHistoryBridge(deviceId, sessionId);
       return true;
     } catch (e) {
       if (!this.sessionLeaseCurrent(sessionId, deviceId, expectedLease) || (canApplyRead !== undefined && !canApplyRead())) {
@@ -2717,6 +2743,7 @@ export class MessageStore {
       if ((this.historyHealGenerations.get(sessionId) ?? 0) !== generation
         || this.subscribed.get(sessionId) !== deviceId) return false;
       page.items.sort(sortMessagesAsc);
+      this.projectedHistoryGaps.delete(sessionId);
       const reconciled = reconcileLatestMessageWindow(
         [], page.items, page.hasMore, null, this.subscriptionAckedSessions.has(sessionId));
       this.setSessionMessages(sessionId, reconciled.items);
@@ -2742,6 +2769,38 @@ export class MessageStore {
    * 一页人为拆成“一次只露出一轮”，否则长工具轮次会让用户反复撞顶。
    */
   async loadOlder(deviceId: string, sessionId: string): Promise<number> {
+    const gap = this.projectedHistoryGaps.get(sessionId);
+    if (gap === undefined) return this.loadOlderPage(deviceId, sessionId);
+    if (gap.pendingRead !== undefined) return gap.pendingRead;
+    const read = this.loadOlderPage(deviceId, sessionId);
+    gap.pendingRead = read;
+    try { return await read; }
+    finally { gap.pendingRead = undefined; }
+  }
+
+  private startProjectedHistoryBridge(deviceId: string, sessionId: string): void {
+    const gap = this.projectedHistoryGaps.get(sessionId);
+    if (gap === undefined || gap.bridging || gap.pages >= PROJECTED_HISTORY_GAP_MAX_PAGES) return;
+    const lease = this.historyReadLease(deviceId, sessionId);
+    if (!lease) return;
+    gap.bridging = true;
+    void this.bridgeProjectedHistory(deviceId, sessionId, gap, lease);
+  }
+
+  private async bridgeProjectedHistory(deviceId: string, sessionId: string, gap: ProjectedHistoryGap,
+    lease: string): Promise<void> {
+    try {
+      while (gap.pages < PROJECTED_HISTORY_GAP_MAX_PAGES
+        && this.projectedHistoryGaps.get(sessionId) === gap && lease === this.historyReadLease(deviceId, sessionId)) {
+        gap.pages += 1;
+        if (await this.loadOlder(deviceId, sessionId) === 0) return;
+      }
+    } catch (_error) {
+      // loadOlderPage reports the failed read. Neither visible rows nor disk need rollback.
+    } finally { gap.bridging = false; }
+  }
+
+  private async loadOlderPage(deviceId: string, sessionId: string): Promise<number> {
     const client = this.client;
     if (!client) return 0;
     if (!this.sessionReadAllowed(sessionId, deviceId)) return 0;
@@ -2770,12 +2829,13 @@ export class MessageStore {
 
       // 请求期间可能有实时尾部 push；最终 merge 使用最新窗口且只 notify 一次。
       const latestCurrent = this.messagesBySession.get(sessionId) ?? current;
-      const merged = this.mergeWithoutDuplicates(page.items, latestCurrent);
+      const prefix = page.projected ? this.stitchProjectedHistory(deviceId, sessionId, page) : [];
+      const merged = this.mergeWithoutDuplicates(prefix, this.mergeWithoutDuplicates(page.items, latestCurrent));
       merged.sort(sortMessagesAsc);
       this.setSessionMessages(sessionId, merged);
       if (page.projected) {
         const sourceIds = this.historyProjectionSourceIds.get(sessionId) ?? new Set<string>();
-        for (const row of page.items) if (!row.id.startsWith(HISTORY_PLACEHOLDER_PREFIX)) sourceIds.add(row.id);
+        for (const row of prefix.concat(page.items)) if (!row.id.startsWith(HISTORY_PLACEHOLDER_PREFIX)) sourceIds.add(row.id);
         this.historyProjectionSourceIds.set(sessionId, sourceIds);
         this.pruneHistoryDetails(deviceId, sessionId, merged);
       }
@@ -3071,6 +3131,8 @@ export class MessageStore {
     this.historyHealGenerations.set(sessionId, (this.historyHealGenerations.get(sessionId) ?? 0) + 1);
     const list = this.messagesBySession.get(sessionId);
     if (!list) return;
+    const gap = this.projectedHistoryGaps.get(sessionId);
+    if (gap !== undefined) gap.prior = gap.prior.filter((row: RemoteMessage) => !clientIds.includes(row.clientId));
     const filtered = list.filter((m: RemoteMessage) => !clientIds.includes(m.clientId)
       && !m.id.startsWith(HISTORY_PLACEHOLDER_PREFIX));
     if (filtered.length !== list.length) {
@@ -3389,6 +3451,19 @@ export class MessageStore {
     return out;
   }
 
+  private stitchProjectedHistory(deviceId: string, sessionId: string, page: HistoryPage): RemoteMessage[] {
+    const gap = this.projectedHistoryGaps.get(sessionId);
+    if (gap === undefined || projectedHistoryNeedsBridge(gap.prior, page.items, page.hasMore)) return [];
+    const prefix = projectedHistoryPrefix(gap.prior, page.items, page.hasMore);
+    this.projectedHistoryGaps.delete(sessionId);
+    if (prefix.length > 0) {
+      page.hasMore = gap.hasMore;
+      page.projectionCursor = gap.hasMore ? projectedHistorySourceId(prefix[0]) : '';
+      this.historyViews.replaceCursor(deviceId, sessionId, page.projectionCursor);
+    }
+    return prefix;
+  }
+
   private applyLatestWindow(sessionId: string, page: HistoryPage): RemoteMessage[] {
     if (page.projected && (page.projectionLease !== this.snapshotIdentity(this.subscribed.get(sessionId) ?? '', sessionId)
       || page.projectionPatchRevision !== (this.historyWorkPatchRevisions.get(sessionId) ?? 0))) {
@@ -3429,11 +3504,20 @@ export class MessageStore {
     }
     if (page.projected) {
       const deviceId = this.subscribed.get(sessionId) ?? '';
-      const prefix = projectedHistoryPrefix(current, page.items, page.hasMore);
+      const prior = current.filter((row: RemoteMessage) => !row.localOnly && !row.isStreaming);
+      let prefix = projectedHistoryPrefix(current, page.items, page.hasMore);
       if (prefix.length === 0) {
         this.historyViews.replaceCursor(deviceId, sessionId, page.projectionCursor);
       } else {
         page.hasMore = this.hasMoreBySession.get(sessionId) ?? page.hasMore;
+      }
+      if (!this.projectedHistoryGaps.has(sessionId) && projectedHistoryNeedsBridge(prior, page.items, page.hasMore)) {
+        const gap = new ProjectedHistoryGap();
+        gap.prior = prior;
+        gap.hasMore = this.hasMoreBySession.get(sessionId) ?? false;
+        this.projectedHistoryGaps.set(sessionId, gap);
+      } else if (prefix.length === 0) {
+        prefix = this.stitchProjectedHistory(deviceId, sessionId, page);
       }
       let projected = this.mergeWithoutDuplicates(prefix, page.items);
       this.historyProjectedLeases.set(sessionId, page.projectionLease);

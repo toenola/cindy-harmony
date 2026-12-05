@@ -1,5 +1,7 @@
 import { SubagentConversationPanel } from '../components/SubagentConversationPanel';
-import { recentTaskReadingPositions, TaskReadingPosition } from './TaskReadingPosition';
+import {
+  recentTaskReadingPositions, TaskReadingPosition, TaskReadingTail, taskReadingTail, taskReadingTailAdvanced,
+} from './TaskReadingPosition';
 import { CatalogDisplayLease, CatalogReadTime, CatalogRefreshGate, catalogAccessDenied } from '../core/tasks/CatalogDisplayLease';
 import { routedAcpEngine, routedAcpExecutionDevice } from '../core/model-routing/ModelRoutingCreation';
 import { statusBarForeground } from '../core/SystemBarAppearance';
@@ -396,6 +398,10 @@ import {
 } from '../core/messages/ToolUsePresentation';
 import {
   WorkPreviewRow,
+  currentWorkStep,
+  historyWorkPreviewLines,
+  isRunningHistoryWorkLine,
+  isRunningWorkPreviewRow,
   workExplorationSummary,
   workGroupHasHiddenRows,
   workPreviewRows,
@@ -938,6 +944,7 @@ export struct TaskPageContent {
   private readingPosition: TaskReadingPosition = new TaskReadingPosition();
   private restoreReadingPending: boolean = false;
   private cachedReadingAnchor: string = '';
+  private readingTail: TaskReadingTail | undefined;
   private initialScrolled: boolean = false;
   /** 初始列表仍在布局/补齐历史时，禁止 onReachStart 抢走底部锚点。 */
   private initialScrollSettling: boolean = true;
@@ -4669,10 +4676,9 @@ export struct TaskPageContent {
     const previousTailToken = this.renderTailToken(this.items);
     const projection = AppServices.instance.inputQueue.getProjection(
       this.sessionId, this.deviceId);
-    const messages = appendAutoResumePendingMessage(
-      AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId),
-      projection.autoResumePending,
-    );
+    const source = AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId);
+    this.readingTail = taskReadingTail(source);
+    const messages = appendAutoResumePendingMessage(source, projection.autoResumePending);
     const deliveredClientIds = new Set<string>();
     for (let i = 0; i < messages.length; i++) {
       if (messages[i].clientId.length > 0) deliveredClientIds.add(messages[i].clientId);
@@ -4728,10 +4734,11 @@ export struct TaskPageContent {
       if (tailChanged) this.hasNewMessages = true;
       return;
     }
-    if (this.sessionOpenResolved && this.cachedReadingAnchor) {
+    if (this.sessionOpenResolved && !this.loadFailed && this.cachedReadingAnchor) {
       const anchor = this.cachedReadingAnchor;
       this.cachedReadingAnchor = '';
-      if (!this.routeMessageClientId && this.renderItemIndexContainingAnchor(anchor) < 0) {
+      if (!this.routeMessageClientId && (taskReadingTailAdvanced(this.readingPosition.tail, this.readingTail)
+        || this.renderItemIndexContainingAnchor(anchor) < 0)) {
         this.readingPosition.anchor = '';
         this.initialScrolled = false;
         this.historyReviewIntent = false;
@@ -5790,7 +5797,7 @@ export struct TaskPageContent {
   }
 
   private saveReadingPosition(): void {
-    if (!this.items.length || !this.initialScrolled || this.restoreReadingPending) return;
+    if (!this.items.length || !this.initialScrolled || this.restoreReadingPending || this.cachedReadingAnchor) return;
     if (this.followingLatest || !this.historyReviewIntent || this.nearReadingEnd()) {
       this.readingPosition.anchor = '';
       return;
@@ -5799,7 +5806,7 @@ export struct TaskPageContent {
     const anchor = this.renderAnchorKey(this.items[index], this.items);
     if (!anchor) return;
     this.readingPosition.anchor = anchor;
-    this.readingPosition.tail = this.renderTailToken(this.items);
+    this.readingPosition.tail = this.readingTail;
     try {
       const y = this.listScroller.getItemRect(this.renderListIndex(index)).y;
       this.readingPosition.offset = Number.isFinite(y) ? y : 0;
@@ -5814,15 +5821,17 @@ export struct TaskPageContent {
       return;
     }
     if (this.restoreReadingPending) {
-      const index = this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
+      const confirmed = this.sessionOpenResolved && !this.loadFailed;
+      const advanced = confirmed && taskReadingTailAdvanced(this.readingPosition.tail, this.readingTail);
+      const index = advanced ? -1 : this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
       if (index >= 0) {
         this.restoreReadingPending = false;
         this.initialScrolled = true;
         this.initialScrollSettling = false;
         this.followingLatest = false;
         this.historyReviewIntent = true;
-        this.cachedReadingAnchor = this.sessionOpenResolved ? '' : this.readingPosition.anchor;
-        this.hasNewMessages = this.renderTailToken(this.items) !== this.readingPosition.tail;
+        this.cachedReadingAnchor = confirmed ? '' : this.readingPosition.anchor;
+        this.hasNewMessages = false;
         const generation = this.initialScrollGeneration;
         const gesture = this.followScrollGeneration;
         const anchor = this.readingPosition.anchor;
@@ -5835,7 +5844,7 @@ export struct TaskPageContent {
         }, 0);
         return;
       }
-      if (this.sessionOpenResolved) {
+      if (confirmed) {
         this.readingPosition.anchor = '';
         this.restoreReadingPending = false;
       }
@@ -5877,10 +5886,10 @@ export struct TaskPageContent {
     }
     if (event.type === TouchType.Move) {
       const deltaY = point.displayY - this.listTouchStartY;
+      if (Math.abs(deltaY) > 8) this.cachedReadingAnchor = '';
       // 手指向下超过 8vp 代表明确回看历史。长列表立即解除贴底，后续流式
       // content change 不再把用户拽回末尾；短列表不解除，避免 bounce 误判。
       if (deltaY > 8) {
-        this.cachedReadingAnchor = '';
         const beginsHistoryGesture = !this.listTouchPulledDown;
         this.listTouchPulledDown = true;
         // 空页、重复页或网络失败会保留同一首项去重；新的明确下拉手势
@@ -6376,7 +6385,12 @@ export struct TaskPageContent {
   private historyPreviewLines(item: RenderItem): Record<string, Object>[] {
     const lines: Record<string, Object>[] = [];
     for (const work of this.historyPresentations(item)) lines.push(...work.lines);
-    return lines.slice(-3);
+    return historyWorkPreviewLines(lines);
+  }
+
+  private canExpandWorkGroup(item: RenderWorkGroupItem): boolean {
+    return workGroupHasHiddenRows(item)
+      || this.historyPresentations(item).some((work: HistoryWorkPresentation): boolean => work.awaitingDetails);
   }
 
   private historyLineText(line: Record<string, Object>): string {
@@ -10897,40 +10911,23 @@ export struct TaskPageContent {
             .fontSize(uiFontSize(12))
             .fontColor($r('app.color.text_tertiary'))
         }
-        if (workGroupHasHiddenRows(item)) {
+        if (this.canExpandWorkGroup(item)) {
           this.disclosureChevron({ expanded: this.isIn(this.expandedWorkGroups, item.key), tint: $r('app.color.text_tertiary') })
         }
       }
       .constraintSize({ minHeight: 22 })
       .padding({ top: 2, bottom: 2 })
       .onClick(() => {
-        if (workGroupHasHiddenRows(item)) this.toggleWorkGroup(item.key);
+        if (this.canExpandWorkGroup(item)) this.toggleWorkGroup(item.key);
       })
       .width('100%')
 
       if (item.isStreaming
         && !this.isIn(this.expandedWorkGroups, item.key)
         && this.historyPreviewLines(item).length > 0) {
-        Column({ space: 2 }) {
-          ForEach(this.historyPreviewLines(item), (line: Record<string, Object>) => {
-            this.historyActivityLine(line, item.key)
-          }, (line: Record<string, Object>) => JSON.stringify(line))
-        }
-        .width('100%')
-        .padding({ left: 10, top: 2, bottom: 2 })
-        .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
-      } else if (item.isStreaming
-        && !this.isIn(this.expandedWorkGroups, item.key)
-        && workPreviewRows(item).length > 0) {
-        Column() {
-          ForEach(workPreviewRows(item), (row: WorkPreviewRow) => {
-            this.workPreviewRow(row)
-          }, (row: WorkPreviewRow) => `${item.key}-${row.key}`)
-        }
-        .width('100%')
-        .padding({ left: 10, top: 2, bottom: 2 })
-        .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
-        .transition(uiRevealTransition())
+        this.hostedWorkPreview(this.historyPreviewLines(item), item.key)
+      } else if (item.isStreaming && !this.isIn(this.expandedWorkGroups, item.key)) {
+        this.localWorkPreview(workPreviewRows(item), item.key)
       }
 
       if (this.isIn(this.expandedWorkGroups, item.key)) {
@@ -10952,16 +10949,45 @@ export struct TaskPageContent {
   }
 
   @Builder
-  workPreviewRow(row: WorkPreviewRow) {
+  hostedWorkPreview(lines: Record<string, Object>[], groupKey: string) {
+    Column({ space: 2 }) {
+      ForEach(lines, (line: Record<string, Object>, index: number) => {
+        this.historyActivityLine(line, groupKey, index === currentWorkStep(lines, isRunningHistoryWorkLine))
+      }, (line: Record<string, Object>, index: number) =>
+        JSON.stringify(line) + (index === currentWorkStep(lines, isRunningHistoryWorkLine) ? '-current' : ''))
+    }
+    .width('100%')
+    .padding({ left: 10, top: 2, bottom: 2 })
+    .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
+  }
+
+  @Builder
+  localWorkPreview(rows: WorkPreviewRow[], groupKey: string) {
+    if (rows.length > 0) {
+      Column() {
+        ForEach(rows, (row: WorkPreviewRow, index: number) => {
+          this.workPreviewRow(row, index === currentWorkStep(rows, isRunningWorkPreviewRow))
+        }, (row: WorkPreviewRow, index: number) =>
+          groupKey + '-' + row.key + (index === currentWorkStep(rows, isRunningWorkPreviewRow) ? '-current' : ''))
+      }
+      .width('100%')
+      .padding({ left: 10, top: 2, bottom: 2 })
+      .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
+      .transition(uiRevealTransition())
+    }
+  }
+
+  @Builder
+  workPreviewRow(row: WorkPreviewRow, current: boolean) {
     if (row.kind === 'tool' && row.tool !== null && row.action !== null) {
       // Mobile 的 collapsedBody 仍使用完整 ToolActionRow：收起态最近步骤也可
       // 直接展开命令、输出和 diff，并与工作组完整展开态共享同一个稳定 key。
-      this.toolRow(row.tool as RenderToolItem, row.action as ToolActionPresentation)
+      this.toolRow(row.tool as RenderToolItem, row.action as ToolActionPresentation, current)
     } else {
       Row({ space: 6 }) {
         SymbolGlyph($r('sys.symbol.wand_and_stars'))
           .fontSize(uiFontSize(14))
-          .fontColor([$r('app.color.text_tertiary')])
+          .fontColor([current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary')])
           .width(16)
         Text() {
           this.thinkingTextSpans(tokenizeThinkingText(row.text))
@@ -10969,7 +10995,8 @@ export struct TaskPageContent {
           .fontSize(uiFontSize(14))
           .lineHeight(uiLineHeight(20))
           .fontStyle(FontStyle.Italic)
-          .fontColor($r('app.color.chat_text_secondary'))
+          .fontWeight(current ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(current ? $r('app.color.text_primary') : $r('app.color.chat_text_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
@@ -10995,18 +11022,27 @@ export struct TaskPageContent {
   }
 
   @Builder
-  historyActivityLine(line: Record<string, Object>, groupKey: string = '') {
+  historyActivityLine(line: Record<string, Object>, groupKey: string = '', current: boolean = false) {
     Row({ space: 6 }) {
-      SymbolGlyph(readStr(line, 'kind') === 'tool'
-        ? (line['hasError'] === true ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark'))
-        : $r('sys.symbol.wand_and_stars'))
-        .fontSize(uiFontSize(14)).fontColor([$r('app.color.text_tertiary')]).width(16)
+      if (isRunningHistoryWorkLine(line)) {
+        LoadingProgress().width(14).height(14).margin({ left: 1, right: 1 })
+          .color(current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))
+      } else {
+        SymbolGlyph(readStr(line, 'kind') === 'tool'
+          ? (line['hasError'] === true ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark'))
+          : $r('sys.symbol.wand_and_stars'))
+          .fontSize(uiFontSize(14))
+          .fontColor([line['hasError'] === true ? $r('app.color.danger')
+            : (current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))])
+          .width(16)
+      }
       Text() {
         this.thinkingTextSpans(tokenizeThinkingText(this.historyLineText(line)))
       }
         .fontSize(uiFontSize(14))
         .lineHeight(uiLineHeight(20))
-        .fontColor($r('app.color.chat_text_secondary'))
+        .fontWeight(current ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(current ? $r('app.color.text_primary') : $r('app.color.chat_text_secondary'))
         .fontStyle(readStr(line, 'kind') === 'tool' ? FontStyle.Normal : FontStyle.Italic)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       if (groupKey.length > 0) {
@@ -13421,7 +13457,7 @@ export struct TaskPageContent {
   }
 
   @Builder
-  toolRow(t: RenderToolItem, action: ToolActionPresentation) {
+  toolRow(t: RenderToolItem, action: ToolActionPresentation, current: boolean = false) {
     Column({ space: 2 }) {
       Row({ space: 6 }) {
         if (t.hasError) {
@@ -13432,19 +13468,20 @@ export struct TaskPageContent {
         } else if (t.hasResult) {
           SymbolGlyph($r('sys.symbol.checkmark'))
             .fontSize(uiFontSize(14))
-            .fontColor([$r('app.color.text_tertiary')])
+            .fontColor([current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary')])
             .width(16)
         } else {
           LoadingProgress()
             .width(14)
             .height(14)
-            .color($r('app.color.text_tertiary'))
+            .color(current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))
             .margin({ left: 1, right: 1 })
         }
         Text(action.label)
           .fontSize(uiFontSize(14))
           .lineHeight(uiLineHeight(20))
-          .fontColor($r('app.color.chat_text_secondary'))
+          .fontWeight(current ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(current ? $r('app.color.text_primary') : $r('app.color.chat_text_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
