@@ -1,3 +1,4 @@
+import { ModelDisplayNameCache } from './tasks/ModelDisplayNameCache';
 import { VoiceInputPreferences } from './voice/VoiceInputPreferences';
 import { getVoiceHistoryStore } from './voice/VoiceHistoryStore';
 import { ComposerAttachmentDraftStore } from './attachments/ComposerAttachmentDraftStore';
@@ -131,6 +132,7 @@ export class AppServices {
   readonly taskListPreferences: TaskListPreferenceStore = new TaskListPreferenceStore();
   readonly promptRecommendationPreference: PromptRecommendationPreference = new PromptRecommendationPreference();
   readonly newSessionPreferences: NewSessionPreferenceStore = new NewSessionPreferenceStore();
+  readonly modelDisplayNames: ModelDisplayNameCache = new ModelDisplayNameCache();
   readonly remoteModelPreferences: RemoteModelPreferenceStore = new RemoteModelPreferenceStore();
   readonly taskListSnapshot: TaskListSnapshotStore = new TaskListSnapshotStore();
   readonly taskCompletionPushPreference: TaskCompletionPushPreferenceStore =
@@ -354,6 +356,7 @@ export class AppServices {
       this.securityObservability.clearUser();
       await this.newSessionPreferences.setAccountScope('');
       await this.remoteModelPreferences.setAccountScope('');
+      await this.modelDisplayNames.setAccountScope('');
       // 自动 token 失效路径不会经过 SettingsPage 的 client.stop()；这里也必须
       // 断开旧账号链路并清掉队列、交互和新建任务，避免下一账号读取旧投影。
       this.client.stop();
@@ -637,6 +640,7 @@ export class AppServices {
       this.newSessionPreferences.init(context),
       this.promptRecommendationPreference.init(context),
       this.remoteModelPreferences.init(context),
+      this.modelDisplayNames.init(context),
       this.taskListSnapshot.init(context),
       this.teammateDisplayCache.init(context),
       this.taskCompletionPushPreference.init(context),
@@ -649,6 +653,7 @@ export class AppServices {
     this.selfDeviceName = (await this.settingsStore.get(KEY_SELF_DEVICE_NAME, '')).trim();
     await this.newSessionPreferences.setAccountScope(this.auth.cacheAccountId);
     await this.remoteModelPreferences.setAccountScope(this.auth.cacheAccountId);
+    await this.modelDisplayNames.setAccountScope(this.auth.cacheAccountId);
     await this.taskCompletionPush.init(context);
   }
 
@@ -661,6 +666,7 @@ export class AppServices {
     if (epoch !== this.auth.sessionEpoch) return;
     void this.newSessionPreferences.setAccountScope(accountId);
     void this.remoteModelPreferences.setAccountScope(accountId);
+    void this.modelDisplayNames.setAccountScope(accountId);
     const routeScope = RelayRoute.instance.cacheScope(accountId);
     this.taskListSnapshot.setAccountScope(routeScope);
     this.scopeTeammateDisplay(routeScope);
@@ -915,7 +921,8 @@ export class AppServices {
     const allowed = ['sidebar-settings:get-project-aliases', 'sidebar-settings:set-project-info',
       'sidebar-settings:get-project-icon-image', 'sidebar-settings:get-project-auto-icon',
       'maker:remote-resources:manifest', 'maker:remote-resources:list',
-      'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task'];
+      'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task',
+      'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript'];
     const scope = this.moduleScope;
     const authorized = (): boolean => scope.length > 0 && this.moduleScope === scope
       && this.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
@@ -1534,6 +1541,7 @@ export class AppServices {
     }
     const preferencesReady = this.newSessionPreferences.setAccountScope(accountId);
     const remotePreferencesReady = this.remoteModelPreferences.setAccountScope(accountId);
+    const modelNamesReady = this.modelDisplayNames.setAccountScope(accountId);
     if (switchingAccount) {
       // hello-ack 发现账号变化时同样丢弃旧账号 topic lease；当前连接可能已
       // 属于新账号，不能把旧账号的 pending unsubscribe 发到新账号。
@@ -1568,6 +1576,7 @@ export class AppServices {
     this.securityObservability.bindUser(accountId);
     await preferencesReady;
     await remotePreferencesReady;
+    await modelNamesReady;
     if (accountEpoch !== this.auth.sessionEpoch) {
       if (switchingAccount) this.taskAccountTransition.complete(accountEpoch);
       return;

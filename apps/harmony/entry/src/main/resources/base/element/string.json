@@ -962,6 +962,14 @@
     {"name":"v142_recovery_succeeded","value":"重试后已继续"},
     {"name":"v142_recovery_failed","value":"重试失败"},
     {"name":"v142_recovery_record","value":"自动重试记录"},
-    {"name":"v142_context_overflow","value":"本次请求超过模型的上下文上限。可以新建任务，写明目标和继续所需的信息。如果输入或附件较大，可以分段发送。"}
+    {"name":"v142_context_overflow","value":"本次请求超过模型的上下文上限。可以新建任务，写明目标和继续所需的信息。如果输入或附件较大，可以分段发送。"},
+    {"name": "v142_subagent_retry", "value": "重试"},
+    {"name": "v142_subagent_more", "value": "加载更多"},
+    {"name": "v142_subagent_technical", "value": "技术详情"},
+    {"name": "v142_subagent_tool", "value": "工具"},
+    { "name": "v142_follow_route", "value": "跟随路由" },
+    {"name": "v142_quota_remaining", "value": "剩余"},
+    {"name": "v142_quota_resets", "value": "重置"},
+    {"name": "v142_quota_account", "value": "账号"}
   ]
 }

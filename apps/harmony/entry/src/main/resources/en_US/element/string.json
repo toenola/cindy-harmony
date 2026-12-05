@@ -558,6 +558,14 @@
     {"name":"v142_recovery_succeeded","value":"Resumed after retry"},
     {"name":"v142_recovery_failed","value":"Retry failed"},
     {"name":"v142_recovery_record","value":"Automatic retry"},
-    {"name":"v142_context_overflow","value":"This request exceeded the model’s context limit. Start a new task with the goal and the information needed to continue. Split large inputs or attachments into smaller parts."}
+    {"name":"v142_context_overflow","value":"This request exceeded the model’s context limit. Start a new task with the goal and the information needed to continue. Split large inputs or attachments into smaller parts."},
+    {"name": "v142_subagent_retry", "value": "Retry"},
+    {"name": "v142_subagent_more", "value": "Load more"},
+    {"name": "v142_subagent_technical", "value": "Technical details"},
+    {"name": "v142_subagent_tool", "value": "Tool"},
+    { "name": "v142_follow_route", "value": "Follow route" },
+    {"name": "v142_quota_remaining", "value": "Remaining"},
+    {"name": "v142_quota_resets", "value": "resets"},
+    {"name": "v142_quota_account", "value": "Account"}
   ]
 }

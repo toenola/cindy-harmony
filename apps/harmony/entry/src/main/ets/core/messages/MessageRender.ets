@@ -574,6 +574,8 @@ export class RenderAgentTaskItem extends RenderItem {
 
 /** Claude Agent parentUuid 递归组；最大五层，异常桶回退平铺。 */
 export class RenderSubagentGroupItem extends RenderItem {
+  provider: string = 'claude-code';
+  runAlias: string = '';
   children: RenderItem[] = [];
   description: string = '';
   subagentType: string = '';
@@ -787,30 +789,41 @@ function isContentOutputToolName(toolName: string): boolean {
   const normalized = toolName.toLowerCase();
   return normalized === 'read' || normalized === 'glob' || normalized === 'grep'
     || normalized === 'search' || normalized === 'webfetch' || normalized === 'websearch'
-    || normalized === 'file_read' || normalized === 'read_file' || normalized === 'list_files';
+    || normalized === 'file_read' || normalized === 'read_file' || normalized === 'list_files'
+    || normalized.startsWith('mcp__') || normalized.startsWith('mcp:');
+}
+
+function hasStructuredToolFailure(record: Record<string, Object>): boolean {
+  if (record['ok'] === false || record['success'] === false || record['isError'] === true
+    || record['is_error'] === true) return true;
+  const status = readStr(record, 'status').toLowerCase();
+  if (status === 'error' || status === 'failed' || status === 'failure') return true;
+  for (const key of ['error', 'errors', 'exception', 'stderr']) {
+    const value = record[key];
+    if (typeof value === 'string' ? value.trim().length > 0
+      : Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null) return true;
+  }
+  return false;
 }
 
 export function toolResultHasError(message: RemoteMessage, toolName: string = ''): boolean {
   const content = message.content;
-  if (content !== undefined && typeof content === 'object' && !Array.isArray(content)) {
-    const record = content as Record<string, Object>;
-    if (record['isError'] === true || record['is_error'] === true) return true;
-  }
-  // Compaction is a successful transport projection, not a failed tool call.
   if (parseToolResultCompactionMarker(content) !== null) return false;
+  if (content !== undefined && typeof content === 'object' && !Array.isArray(content)
+    && hasStructuredToolFailure(content as Record<string, Object>)) return true;
   const text = contentPreview(content).trim();
   if (text.length === 0) return false;
-  if (text.includes('<tool_use_error>')) return true;
-  if (isContentOutputToolName(toolName)) {
-    const firstLine = text.split('\n')[0].trim();
-    return /^(error\b|request failed\b|failed to \S|enoent\b|eacces\b|permission denied\b|错误[：:]|(读取|搜索|请求|抓取)失败|无法(读取|访问|打开|获取))/i
-      .test(firstLine);
+  if (text.startsWith('{')) {
+    // Text results may contain JSON; malformed JSON is ordinary output, not a failure signal.
+    let parsed: Object | undefined;
+    try { parsed = JSON.parse(text) as Object; } catch (_) { parsed = undefined; }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      && hasStructuredToolFailure(parsed as Record<string, Object>)) return true;
   }
-  const firstLine = text.split('\n')[0].trim();
-  return /^(error\b|failed\b|failure\b|exception\b|traceback\b|stderr\b|request failed\b|permission denied\b|错误[：:]|失败[：:]|异常[：:]|拒绝[：:]|超时[：:])/i
-    .test(firstLine)
-    || /\b(exit code [1-9]|non-zero exit|traceback \(most recent call last\)|permission denied|timed out)\b/i
-      .test(text);
+  if (text.includes('<tool_use_error>')) return true;
+  const firstLine = text.split('\n', 1)[0].trim();
+  if (/^(error\b|mcp error(?:\s+-?\d+)?[：:]|request failed\b|failed to \S|enoent\b|eacces\b|permission denied\b|错误[：:]|(读取|搜索|请求|抓取)失败|无法(读取|访问|打开|获取))/i.test(firstLine)) return true;
+  return !isContentOutputToolName(toolName) && (/^exit code:? ?[1-9]/im.test(text) || /^failed$/i.test(text));
 }
 
 /** 连续工具内部也要按历史空洞切组，不能等到遇到非工具消息才 flush。 */
@@ -2317,6 +2330,7 @@ function buildSubagentGroup(
   const childMessages = id.length > 0 ? (byParent.get(id) ?? []) : [];
   const group = new RenderSubagentGroupItem();
   group.type = 'subagent_group';
+  group.runAlias = id;
   group.key = `subagent-${id.length > 0 ? id : message.id}`;
   group.children = buildSubagentLevel(
     childMessages, byParent, resultMeta, streaming, taskUpdates, depth + 1, consumed,
@@ -2616,7 +2630,7 @@ function groupLegacyWorkRuns(items: RenderItem[], turnStartMs: number = 0): Rend
     }
   }
   flushRun();
-  return out;
+  return foldFinishedWorkPhases(out, turnStartMs);
 }
 
 /** 流式尾部保留 assistant 正文，动作按连续段折叠，避免生成过程中跳动整屏。 */
@@ -2656,6 +2670,56 @@ function groupActiveWorkRuns(items: RenderItem[], turnStartMs: number = 0): Rend
     }
   }
   flushRun();
+  return foldFinishedWorkPhases(out, turnStartMs);
+}
+
+/** Fold a completed prefix, leaving the current phase and its narration as normal list rows. */
+function foldFinishedWorkPhases(items: RenderItem[], turnStartMs: number): RenderItem[] {
+  let lastWork = -1;
+  let terminalAnswerStart = items.length;
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].type === 'work_group') { lastWork = i; break; }
+    if (isAssistantAnswerCandidate(items[i])) {
+      terminalAnswerStart = i;
+      while (terminalAnswerStart > 0 && isAssistantAnswerCandidate(items[terminalAnswerStart - 1])) {
+        terminalAnswerStart--;
+      }
+      break;
+    }
+  }
+  const foldable = (index: number): boolean => items[index].type === 'work_group'
+    || (index < terminalAnswerStart && isWorkChild(items[index]) && !isDeliveryProseItem(items[index]));
+  const out: RenderItem[] = [];
+  let start = 0;
+  const flush = (end: number): void => {
+    let stop = end;
+    if (lastWork >= 0 && end - 1 === lastWork) {
+      stop--;
+      while (stop > start && items[stop - 1].type !== 'work_group') stop--;
+    }
+    const children = items.slice(start, stop);
+    if (children.length < 2 || !children.some((child: RenderItem): boolean => child.type === 'work_group')) {
+      out.push(...items.slice(start, end));
+      return;
+    }
+    const flat: RenderItem[] = [];
+    for (const child of children) {
+      if (child.type === 'work_group') flat.push(...(child as RenderWorkGroupItem).children);
+      else flat.push(child);
+    }
+    const group = createWorkGroup(flat, items[stop], false,
+      start === 0 ? turnStartMs : boundaryTimestamp(items[start - 1]));
+    group.key = 'work-summary-' + workChildKey(flat[0]);
+    group.children = children;
+    out.push(group, ...items.slice(stop, end));
+  };
+  for (let index = 0; index < items.length; index++) {
+    if (foldable(index)) continue;
+    flush(index);
+    out.push(items[index]);
+    start = index + 1;
+  }
+  flush(items.length);
   return out;
 }
 

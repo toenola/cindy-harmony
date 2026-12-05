@@ -200,8 +200,8 @@ export function normalizeAgentTaskUpdate(
   if (taskId.length === 0 && parentToolUseId.length === 0) return null;
   const out = new AgentTaskUpdate();
   const provider = stringOf(raw, 'provider');
-  out.provider = provider === 'codex' || provider === 'pi' || provider === 'claude-code'
-    ? provider : (source === 'codex' || source === 'pi' ? source : 'claude-code');
+  out.provider = provider === 'codex' || provider === 'pi' || provider === 'claude-code' || provider === 'acp'
+    ? provider : (source === 'codex' || source === 'pi' || source === 'acp' ? source : 'claude-code');
   out.taskId = taskId.length > 0 ? taskId : parentToolUseId;
   out.parentToolUseId = parentToolUseId;
   const status = stringOf(raw, 'status');

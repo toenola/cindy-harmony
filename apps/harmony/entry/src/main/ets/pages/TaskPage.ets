@@ -1,3 +1,5 @@
+import { SubagentConversationPanel } from '../components/SubagentConversationPanel';
+import { modelRouteQuotaHints, readModelRouteQuotas } from '../core/model-routing/ModelRouteQuota';
 import {
   recentTaskReadingPositions, TaskReadingPosition, TaskReadingTail, taskReadingTail, taskReadingTailAdvanced,
 } from './TaskReadingPosition';
@@ -94,7 +96,7 @@ import {
 import { PluginEngineMark } from '../components/PluginEngineMark';
 import { isPluginEngineSession, pluginEngineKey } from '../core/plugin-engines/PluginEngines';
 import { AccountUsageSummary, AccountUsageWindow, projectAccountUsage } from '../core/messages/AccountUsage';
-import { ModelPickerQuota, modelQuotaKey, modelQuotaLine, readModelPickerQuotas } from '../core/messages/ModelPickerQuota';
+import { modelQuotaCopy, ModelPickerQuota, modelQuotaKey, modelQuotaLine, readModelPickerQuotas } from '../core/messages/ModelPickerQuota';
 import { HistoryWorkPresentation } from '../core/messages/HistoryWorkPresentation';
 import { formatHistoryWorkLine } from '../core/messages/HistoryLinePresentation';
 import { harmonyV12String } from '../core/HarmonyStrings';
@@ -391,7 +393,7 @@ import {
 } from '../core/messages/RemoteMediaState';
 import { AgentTaskUpdate, WorkflowProgressEntry } from '../core/messages/AgentTaskStore';
 import {
-  findSubagentGroupByKey,
+  agentTaskDetail, findSubagentGroupByKey,
 } from '../core/messages/SubagentDetailPresentation';
 import {
   ToolActionPresentation,
@@ -399,6 +401,10 @@ import {
 } from '../core/messages/ToolUsePresentation';
 import {
   WorkPreviewRow,
+  currentWorkStep,
+  historyWorkPreviewLines,
+  isRunningHistoryWorkLine,
+  isRunningWorkPreviewRow,
   workExplorationSummary,
   workGroupHasHiddenRows,
   workPreviewRows,
@@ -923,6 +929,7 @@ export struct TaskPageContent {
   /** work_group 展开的 key（默认折叠）。 */
   @State expandedWorkGroups: string[] = [];
   /** 当前打开的 Subagent 详情只保存稳定 key，消息刷新时从最新渲染树重新解析。 */
+  @State subagentFullTranscript: boolean = false;
   @State subagentDetailKey: string = '';
   /** todo 默认展开；这里只记录用户主动收起的 key。 */
   @State collapsedTodoCards: string[] = [];
@@ -2179,6 +2186,7 @@ export struct TaskPageContent {
   }
 
   private clearProviderDisplay(): void {
+    this.modelNameCatalogReady = false;
     this.providerModelOptions = [];
     this.providerModelAgent = '';
     this.pickerCatalogPayload = undefined;
@@ -2205,6 +2213,7 @@ export struct TaskPageContent {
     const sessionId = this.sessionId;
     const current = (): boolean => requestGeneration === this.providerCatalogGeneration
       && owner === AppServices.instance.moduleScope && this.isCurrentPageLifecycle(lifecycle) && this.sessionId === sessionId;
+    this.modelNameCatalogFailed = false;
     try {
       const request = new ProviderListOptions();
       request.capabilities = ['provider-logo-kinds-v2'];
@@ -2226,10 +2235,13 @@ export struct TaskPageContent {
       }
       this.providerModelAgent = hasProviderCatalog(result) ? agent : '';
       this.remoteAgentLocationSupported = remoteAgentLocationSupported(result);
+      this.modelNameCatalogReady = true;
+      AppServices.instance.modelDisplayNames.record(this.deviceId, agent, this.providerModelOptions);
     } catch (e) {
       if (!current()) return;
       if (capabilityGeneration >= 0
         && capabilityGeneration !== this.composerCapabilitiesGeneration) return;
+      this.modelNameCatalogFailed = true;
       // 旧被控端没有 provider:list 时保持 capabilities 扁平回退，不影响模型页其它能力。
       const unsupported = providerCatalogUnavailable(e instanceof Error ? e.message : String(e));
       if (catalogAccessDenied(e as Object)) { this.retireCatalogs(); return; }
@@ -2399,6 +2411,9 @@ export struct TaskPageContent {
 
   private syncRemoteAgentCatalogs(): void {
     this.remoteAgentCatalogList = AppServices.instance.remoteAgentCatalogs.catalogs(this.remoteAgentDevices);
+    const nameAgent = this.currentAgentTab();
+    AppServices.instance.modelDisplayNames.record(this.deviceId, nameAgent,
+      remoteAgentModelOptions(this.remoteAgentCatalogList, nameAgent, undefined, null));
     this.remoteAgentRevision += 1;
     if (this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model')) {
       void this.refreshModelQuotas();
@@ -2939,18 +2954,26 @@ export struct TaskPageContent {
     const modelId = session === undefined ? '' : this.effectiveModelId(session);
     const agentDeviceId = this.currentAgentDeviceId();
     for (let i = 0; i < source.length; i++) {
-      if (source[i].id === modelId && this.optionAgentDeviceId(source[i]) === agentDeviceId) return source[i];
+      if (source[i].id === modelId && this.optionAgentDeviceId(source[i]) === agentDeviceId
+        && (!session?.providerId || source[i].providerId === session.providerId)) return source[i];
     }
     return null;
   }
 
+  private modelNameCatalogFailed: boolean = false;
+  private modelNameCatalogReady: boolean = false;
+
   private currentModelLabel(): string {
     const option = this.currentModelOption();
-    if (option !== null) {
-      return option.label;
-    }
     const session = this.session();
-    return session === undefined ? '' : this.effectiveModelId(session);
+    if (session === undefined) return '';
+    const device = this.currentAgentDeviceId();
+    const remote = this.remoteAgentCatalogList.find((catalog: RemoteAgentCatalog): boolean => catalog.deviceId === device);
+    const pending = device ? (remote?.status ?? 'loading') === 'loading'
+      : !this.modelNameCatalogReady && !this.modelNameCatalogFailed;
+    const name = option !== null && (option.label !== option.id || !pending) ? option.label : '';
+    return AppServices.instance.modelDisplayNames.display(device || this.deviceId, session.providerId || '',
+      this.currentAgentTab(), this.effectiveModelId(session), name, pending);
   }
 
   private currentModelEffortLabel(): string {
@@ -3044,6 +3067,7 @@ export struct TaskPageContent {
       this.modelPickerUserMoved = false;
       this.modelPickerHeight = 0;
       this.selectedModelArea = null;
+      this.modelQuotaGeneration += 1;
       this.modelQuotaRequested.clear();
       this.modelQuotaValues = [];
       this.refreshRemoteAgentCatalogs(true);
@@ -3072,10 +3096,17 @@ export struct TaskPageContent {
   }
 
   private async refreshModelQuotas(): Promise<void> {
-    const generation = ++this.modelQuotaGeneration;
+    const generation = this.modelQuotaGeneration;
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
     const accountId = AppServices.instance.auth.cacheAccountId;
+    try {
+      await AppServices.instance.modelRouting.load(deviceId);
+    } catch (_error) {
+      // The optional route section exposes its own unsupported/stale state.
+    }
+    if (generation !== this.modelQuotaGeneration || accountId !== AppServices.instance.auth.cacheAccountId) return;
+    this.routingSnapshot = AppServices.instance.modelRouting.snapshot(deviceId);
     const options: ComposerModelOption[] = [];
     for (const group of this.groupedModelOptions()) {
       for (const option of group.options) {
@@ -3086,23 +3117,26 @@ export struct TaskPageContent {
         options.push(option);
       }
     }
-    const values = await readModelPickerQuotas(deviceId, options,
-      async (target: string, channel: string, args: Object[]): Promise<Object | undefined> => {
-        if (generation !== this.modelQuotaGeneration || !this.paneActive
-          || accountId !== AppServices.instance.auth.cacheAccountId
-          || deviceId !== this.deviceId || sessionId !== this.sessionId) return undefined;
-        await AppServices.instance.openLink(target);
-        if (generation !== this.modelQuotaGeneration || !this.paneActive
-          || accountId !== AppServices.instance.auth.cacheAccountId
-          || deviceId !== this.deviceId || sessionId !== this.sessionId) return undefined;
-        const rpc = new DlInvokeOptions();
-        rpc.channel = channel;
-        rpc.args = args;
-        return unwrapInvokeResult(await AppServices.instance.client.invoke(target, rpc));
-      });
+    const invoke = async (target: string, channel: string, args: Object[]): Promise<Object | undefined> => {
+      if (generation !== this.modelQuotaGeneration || !this.paneActive
+        || accountId !== AppServices.instance.auth.cacheAccountId
+        || deviceId !== this.deviceId || sessionId !== this.sessionId) return undefined;
+      if (!this.composerModelPopupOpen && !(this.contextSheetOpen && this.contextSheetPage === 'model')) return undefined;
+      await AppServices.instance.openLink(target);
+      if (generation !== this.modelQuotaGeneration || !this.paneActive
+        || accountId !== AppServices.instance.auth.cacheAccountId
+        || deviceId !== this.deviceId || sessionId !== this.sessionId) return undefined;
+      const rpc = new DlInvokeOptions();
+      rpc.channel = channel;
+      rpc.args = args;
+      return unwrapInvokeResult(await AppServices.instance.client.invoke(target, rpc));
+    };
+    const values = await readModelPickerQuotas(deviceId, options, invoke);
+    const samples = await readModelRouteQuotas(deviceId, this.routingSnapshot.catalog,
+      this.modelQuotaValues.concat(values), this.modelQuotaRequested, invoke);
     if (generation !== this.modelQuotaGeneration || deviceId !== this.deviceId
       || sessionId !== this.sessionId || accountId !== AppServices.instance.auth.cacheAccountId) return;
-    this.modelQuotaValues = this.modelQuotaValues.concat(values);
+    this.modelQuotaValues = this.modelQuotaValues.concat(values, samples);
   }
 
   private positionSelectedModel(area: Area): void {
@@ -6216,6 +6250,7 @@ export struct TaskPageContent {
 
   private openSubagentDetail(item: RenderSubagentGroupItem): void {
     if (item.key.length > 0) {
+      this.subagentFullTranscript = false;
       this.subagentDetailKey = item.key;
       this.loadDeferredWorkChildren([item], true);
     }
@@ -6390,7 +6425,12 @@ export struct TaskPageContent {
   private historyPreviewLines(item: RenderItem): Record<string, Object>[] {
     const lines: Record<string, Object>[] = [];
     for (const work of this.historyPresentations(item)) lines.push(...work.lines);
-    return lines.slice(-3);
+    return historyWorkPreviewLines(lines);
+  }
+
+  private canExpandWorkGroup(item: RenderWorkGroupItem): boolean {
+    return workGroupHasHiddenRows(item)
+      || this.historyPresentations(item).some((work: HistoryWorkPresentation): boolean => work.awaitingDetails);
   }
 
   private historyLineText(line: Record<string, Object>): string {
@@ -9680,7 +9720,7 @@ export struct TaskPageContent {
           modelName: option.label, providerName: option.providerName, providerKind: modelProviderKind(option),
           harness: option.pickerHarness || this.composerAgentKind(),
           effort: this.effortOptionLabel(option.pickerEffort || this.modelEffortForRow(option), option.pickerEffort || this.modelEffortForRow(option)),
-          quota: modelQuotaLine(option, this.deviceId, this.modelQuotaValues),
+          quota: modelQuotaLine(option, this.deviceId, this.modelQuotaValues, Date.now(), modelQuotaCopy(this.getUIContext().getHostContext())),
           selected: this.modelOptionIsCurrent(option) && (!option.pickerHarness || option.pickerHarness === this.composerAgentKind())
             && (!option.pickerConfigurationId || (option.pickerEffort === this.modelEffortForRow(option)
               && option.pickerFast === this.modelFastForRow(option))),
@@ -9714,7 +9754,7 @@ export struct TaskPageContent {
       paymentRequired: option.availability === 'requires_payment',
       disabled: this.contextRpcBusy || this.runtimeRouteLocked()
         || (option.suspended && !this.modelOptionIsCurrent(option)),
-      quotaLine: modelQuotaLine(option, this.deviceId, this.modelQuotaValues),
+      quotaLine: modelQuotaLine(option, this.deviceId, this.modelQuotaValues, Date.now(), modelQuotaCopy(this.getUIContext().getHostContext())),
       effortIds: option.efforts,
       selectedEffort: this.modelEffortForRow(option),
       effortPickerOpen: this.modelEffortPickerKey === composerModelKey(option),
@@ -9899,6 +9939,7 @@ export struct TaskPageContent {
           Column() {
           ModelRoutingPanel({
             snapshot: this.routingSnapshot,
+            quotaHints: modelRouteQuotaHints(this.routingSnapshot.catalog, this.deviceId, this.modelQuotaValues, modelQuotaCopy(this.getUIContext().getHostContext())),
             binding: this.routingSession.binding,
             sessionError: this.routingSession.error ? this.v12String('v139_route_unavailable') : '',
             offer: this.queueErrorRetryText && !this.queueActionBlocked() ? this.routingSession.offer : null,
@@ -10557,6 +10598,10 @@ export struct TaskPageContent {
         .padding({ left: 24, top: 2 })
         .transition(uiRevealTransition())
       }
+      if (agentTaskDetail(item).runAlias.length > 0) {
+        Button($r('app.string.v12_subagent_detail'))
+          .onClick(() => this.openSubagentDetail(agentTaskDetail(item)))
+      }
     }
     .width('100%')
     .padding({ left: 10, right: 10, top: 10, bottom: 10 })
@@ -10590,6 +10635,11 @@ export struct TaskPageContent {
     if (status === 'failed') return $r('app.color.danger');
     if (status === 'running') return $r('app.color.chat_status_accent');
     return $r('app.color.text_tertiary');
+  }
+
+  @LocalBuilder
+  subagentConversationMarkdown(text: string, key: string) {
+    this.richAnswerMarkdown(text, key)
   }
 
   @Builder
@@ -10638,32 +10688,40 @@ export struct TaskPageContent {
 
         Scroll() {
           Column({ space: 6 }) {
-            if (item.children.length === 0 && item.summary.length === 0) {
-              Text($r('app.string.v12_no_displayable_content'))
-                .fontSize(uiFontSize(13))
-                .fontColor($r('app.color.text_tertiary'))
-                .width('100%')
-                .padding({ top: 12, bottom: 12 })
-            }
-            ForEach(item.children, (child: RenderItem) => {
-              this.workGroupChild(child)
-            }, (child: RenderItem) => this.renderItemNodeKey(child, `${item.key}-detail-`))
-            if (item.summary.length > 0) {
-              Column({ space: 4 }) {
-                Text($r('app.string.v12_final_result'))
-                  .fontSize(uiFontSize(12))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_secondary'))
-                Text(item.summary)
+            ForEach([this.subagentDetailKey], (key: string) => {
+              SubagentConversationPanel({ renderMessage: this.subagentConversationMarkdown, deviceId: this.deviceId, sessionId: this.sessionId,
+                provider: (this.currentSubagentDetail() as RenderSubagentGroupItem).provider,
+                alias: (this.currentSubagentDetail() as RenderSubagentGroupItem).runAlias,
+                onCapability: (full: boolean): void => { this.subagentFullTranscript = full; } })
+            }, (key: string) => key)
+            if (!this.subagentFullTranscript) {
+              if (item.children.length === 0 && item.summary.length === 0) {
+                Text($r('app.string.v12_no_displayable_content'))
                   .fontSize(uiFontSize(13))
-                  .lineHeight(uiLineHeight(20))
-                  .fontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.text_tertiary'))
                   .width('100%')
-                  .copyOption(CopyOptions.LocalDevice)
+                  .padding({ top: 12, bottom: 12 })
               }
-              .width('100%')
-              .padding({ top: 8, bottom: 8 })
-              .border({ width: { top: 1 }, color: { top: $r('app.color.border') } })
+              ForEach(item.children, (child: RenderItem) => {
+                this.workGroupChild(child)
+              }, (child: RenderItem) => this.renderItemNodeKey(child, `${item.key}-detail-`))
+              if (item.summary.length > 0) {
+                Column({ space: 4 }) {
+                  Text($r('app.string.v12_final_result'))
+                    .fontSize(uiFontSize(12))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.text_secondary'))
+                  Text(item.summary)
+                    .fontSize(uiFontSize(13))
+                    .lineHeight(uiLineHeight(20))
+                    .fontColor($r('app.color.text_primary'))
+                    .width('100%')
+                    .copyOption(CopyOptions.LocalDevice)
+                }
+                .width('100%')
+                .padding({ top: 8, bottom: 8 })
+                .border({ width: { top: 1 }, color: { top: $r('app.color.border') } })
+              }
             }
           }
           .width('100%')
@@ -10903,40 +10961,23 @@ export struct TaskPageContent {
             .fontSize(uiFontSize(12))
             .fontColor($r('app.color.text_tertiary'))
         }
-        if (workGroupHasHiddenRows(item)) {
+        if (this.canExpandWorkGroup(item)) {
           this.disclosureChevron({ expanded: this.isIn(this.expandedWorkGroups, item.key), tint: $r('app.color.text_tertiary') })
         }
       }
       .constraintSize({ minHeight: 22 })
       .padding({ top: 2, bottom: 2 })
       .onClick(() => {
-        if (workGroupHasHiddenRows(item)) this.toggleWorkGroup(item.key);
+        if (this.canExpandWorkGroup(item)) this.toggleWorkGroup(item.key);
       })
       .width('100%')
 
       if (item.isStreaming
         && !this.isIn(this.expandedWorkGroups, item.key)
         && this.historyPreviewLines(item).length > 0) {
-        Column({ space: 2 }) {
-          ForEach(this.historyPreviewLines(item), (line: Record<string, Object>) => {
-            this.historyActivityLine(line, item.key)
-          }, (line: Record<string, Object>) => JSON.stringify(line))
-        }
-        .width('100%')
-        .padding({ left: 10, top: 2, bottom: 2 })
-        .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
-      } else if (item.isStreaming
-        && !this.isIn(this.expandedWorkGroups, item.key)
-        && workPreviewRows(item).length > 0) {
-        Column() {
-          ForEach(workPreviewRows(item), (row: WorkPreviewRow) => {
-            this.workPreviewRow(row)
-          }, (row: WorkPreviewRow) => `${item.key}-${row.key}`)
-        }
-        .width('100%')
-        .padding({ left: 10, top: 2, bottom: 2 })
-        .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
-        .transition(uiRevealTransition())
+        this.hostedWorkPreview(this.historyPreviewLines(item), item.key)
+      } else if (item.isStreaming && !this.isIn(this.expandedWorkGroups, item.key)) {
+        this.localWorkPreview(workPreviewRows(item), item.key)
       }
 
       if (this.isIn(this.expandedWorkGroups, item.key)) {
@@ -10958,16 +10999,45 @@ export struct TaskPageContent {
   }
 
   @Builder
-  workPreviewRow(row: WorkPreviewRow) {
+  hostedWorkPreview(lines: Record<string, Object>[], groupKey: string) {
+    Column({ space: 2 }) {
+      ForEach(lines, (line: Record<string, Object>, index: number) => {
+        this.historyActivityLine(line, groupKey, index === currentWorkStep(lines, isRunningHistoryWorkLine))
+      }, (line: Record<string, Object>, index: number) =>
+        JSON.stringify(line) + (index === currentWorkStep(lines, isRunningHistoryWorkLine) ? '-current' : ''))
+    }
+    .width('100%')
+    .padding({ left: 10, top: 2, bottom: 2 })
+    .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
+  }
+
+  @Builder
+  localWorkPreview(rows: WorkPreviewRow[], groupKey: string) {
+    if (rows.length > 0) {
+      Column() {
+        ForEach(rows, (row: WorkPreviewRow, index: number) => {
+          this.workPreviewRow(row, index === currentWorkStep(rows, isRunningWorkPreviewRow))
+        }, (row: WorkPreviewRow, index: number) =>
+          groupKey + '-' + row.key + (index === currentWorkStep(rows, isRunningWorkPreviewRow) ? '-current' : ''))
+      }
+      .width('100%')
+      .padding({ left: 10, top: 2, bottom: 2 })
+      .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
+      .transition(uiRevealTransition())
+    }
+  }
+
+  @Builder
+  workPreviewRow(row: WorkPreviewRow, current: boolean) {
     if (row.kind === 'tool' && row.tool !== null && row.action !== null) {
       // Mobile 的 collapsedBody 仍使用完整 ToolActionRow：收起态最近步骤也可
       // 直接展开命令、输出和 diff，并与工作组完整展开态共享同一个稳定 key。
-      this.toolRow(row.tool as RenderToolItem, row.action as ToolActionPresentation)
+      this.toolRow(row.tool as RenderToolItem, row.action as ToolActionPresentation, current)
     } else {
       Row({ space: 6 }) {
         SymbolGlyph($r('sys.symbol.wand_and_stars'))
           .fontSize(uiFontSize(14))
-          .fontColor([$r('app.color.text_tertiary')])
+          .fontColor([current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary')])
           .width(16)
         Text() {
           this.thinkingTextSpans(tokenizeThinkingText(row.text))
@@ -10975,7 +11045,8 @@ export struct TaskPageContent {
           .fontSize(uiFontSize(14))
           .lineHeight(uiLineHeight(20))
           .fontStyle(FontStyle.Italic)
-          .fontColor($r('app.color.chat_text_secondary'))
+          .fontWeight(current ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(current ? $r('app.color.text_primary') : $r('app.color.chat_text_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
@@ -11001,18 +11072,27 @@ export struct TaskPageContent {
   }
 
   @Builder
-  historyActivityLine(line: Record<string, Object>, groupKey: string = '') {
+  historyActivityLine(line: Record<string, Object>, groupKey: string = '', current: boolean = false) {
     Row({ space: 6 }) {
-      SymbolGlyph(readStr(line, 'kind') === 'tool'
-        ? (line['hasError'] === true ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark'))
-        : $r('sys.symbol.wand_and_stars'))
-        .fontSize(uiFontSize(14)).fontColor([$r('app.color.text_tertiary')]).width(16)
+      if (isRunningHistoryWorkLine(line)) {
+        LoadingProgress().width(14).height(14).margin({ left: 1, right: 1 })
+          .color(current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))
+      } else {
+        SymbolGlyph(readStr(line, 'kind') === 'tool'
+          ? (line['hasError'] === true ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark'))
+          : $r('sys.symbol.wand_and_stars'))
+          .fontSize(uiFontSize(14))
+          .fontColor([line['hasError'] === true ? $r('app.color.danger')
+            : (current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))])
+          .width(16)
+      }
       Text() {
         this.thinkingTextSpans(tokenizeThinkingText(this.historyLineText(line)))
       }
         .fontSize(uiFontSize(14))
         .lineHeight(uiLineHeight(20))
-        .fontColor($r('app.color.chat_text_secondary'))
+        .fontWeight(current ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(current ? $r('app.color.text_primary') : $r('app.color.chat_text_secondary'))
         .fontStyle(readStr(line, 'kind') === 'tool' ? FontStyle.Normal : FontStyle.Italic)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       if (groupKey.length > 0) {
@@ -13437,7 +13517,7 @@ export struct TaskPageContent {
   }
 
   @Builder
-  toolRow(t: RenderToolItem, action: ToolActionPresentation) {
+  toolRow(t: RenderToolItem, action: ToolActionPresentation, current: boolean = false) {
     Column({ space: 2 }) {
       Row({ space: 6 }) {
         if (t.hasError) {
@@ -13448,19 +13528,20 @@ export struct TaskPageContent {
         } else if (t.hasResult) {
           SymbolGlyph($r('sys.symbol.checkmark'))
             .fontSize(uiFontSize(14))
-            .fontColor([$r('app.color.text_tertiary')])
+            .fontColor([current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary')])
             .width(16)
         } else {
           LoadingProgress()
             .width(14)
             .height(14)
-            .color($r('app.color.text_tertiary'))
+            .color(current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))
             .margin({ left: 1, right: 1 })
         }
         Text(action.label)
           .fontSize(uiFontSize(14))
           .lineHeight(uiLineHeight(20))
-          .fontColor($r('app.color.chat_text_secondary'))
+          .fontWeight(current ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(current ? $r('app.color.text_primary') : $r('app.color.chat_text_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
