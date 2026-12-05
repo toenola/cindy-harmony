@@ -1,4 +1,5 @@
 /** 系统卡只消费结构化 metadata，禁止把内部 JSON 当普通消息正文展示。 */
+import { formatWorkDuration } from './MessageSourcePresentation';
 
 export class SystemCardRow {
   label: string = '';
@@ -44,7 +45,7 @@ export function deriveSystemCardPresentation(
     out.body = firstString(data, ['detail', 'message', 'input']);
     if (runId.length > 0) pushRow(out, '运行编号', runId.slice(0, 8));
   } else if (type === 'compact') {
-    out.title = '已自动压缩早期上下文';
+    out.title = compactBoundaryTitle(data);
   } else if (type === 'help') {
     out.title = '命令帮助';
     out.body = firstString(data, ['text', 'message', 'detail']);
@@ -71,6 +72,41 @@ export function deriveSystemCardPresentation(
     }
   }
   return out;
+}
+
+/** 从小到大命中第一个四舍五入后仍不满 1000 的单位；999.95 起进位到上一档（对齐 shared formatCompactTokens）。 */
+export function formatCompactTokens(n: number): string {
+  if (n < 1000) return String(n);
+  const divisors: number[] = [1000, 1000000, 1000000000];
+  const suffixes: string[] = ['k', 'M', 'B'];
+  for (let i = 0; i < divisors.length; i++) {
+    const scaled = n / divisors[i];
+    if (scaled < 999.95) return `${scaled.toFixed(1)}${suffixes[i]}`;
+  }
+  return `${(n / 1000000000).toFixed(1)}B`;
+}
+
+/**
+ * 压缩分隔条文案（对齐 Mobile formatCompactCard）：先写手动或自动；
+ * 压缩前后两个读数都已知、压缩后大于 0 且确实变小时才追加「前 → 后 tokens」，
+ * Codex 报 0、插件引擎只知道压缩前时都不显示数字。
+ */
+export function compactBoundaryTitle(data: Record<string, Object>): string {
+  const parts: string[] = [readString(data, 'trigger') === 'manual' ? '手动压缩' : '自动压缩'];
+  const preTokens = nonNegativeNumber(data['preTokens']);
+  const postTokens = nonNegativeNumber(data['postTokens']);
+  if (preTokens !== undefined && postTokens !== undefined && postTokens > 0 && preTokens > postTokens) {
+    parts.push(`${formatCompactTokens(preTokens)} → ${formatCompactTokens(postTokens)} tokens`);
+  }
+  const durationMs = nonNegativeNumber(data['durationMs']);
+  if (durationMs !== undefined && durationMs > 0) {
+    parts.push(durationMs >= 3600000 ? formatWorkDuration(durationMs) : `${(durationMs / 1000).toFixed(1)}s`);
+  }
+  return parts.join(' · ');
+}
+
+function nonNegativeNumber(value: Object | undefined): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value as number : undefined;
 }
 
 function readString(data: Record<string, Object>, key: string): string {

@@ -1941,9 +1941,10 @@ export class MessageStore {
 
     if (type === 'compact_boundary') {
       // 压缩边界结束旧投影，但通常仍属于同一产品 turn；后续事件会重新建立新投影。
+      // 插件引擎在两轮之间自行压缩时是后台事件：只追加分隔条，不开启运行态、不结束流式（对齐 Mobile）。
       this.consumePendingTextDeltaNotification(sessionId);
-      this.markSessionRunning(sessionId, true);
-      this.appendCompactBoundary(sessionId, data);
+      if (!background) this.markSessionRunning(sessionId, true);
+      this.appendCompactBoundary(sessionId, data, background);
       return;
     }
     if (type === 'text') {
@@ -2503,7 +2504,7 @@ export class MessageStore {
    * 该行通常不会持久化到 Desktop DB，但 transcript replay / live event 都可能
    * 到达 Harmony，所以必须用稳定 id 去重。
    */
-  private appendCompactBoundary(sessionId: string, data: Record<string, Object>): void {
+  private appendCompactBoundary(sessionId: string, data: Record<string, Object>, background: boolean): void {
     const boundaryId = readStr(data, 'boundaryId');
     const clientId = boundaryId.length > 0
       ? `harmony-system-compact:${boundaryId}`
@@ -2515,10 +2516,12 @@ export class MessageStore {
     }
 
     // 只结束压缩前的临时流式投影；不要调用普通 done finalizer，避免压缩边界
-    // 之后新一轮流式正文被误清掉。
-    this.streamingBySession.delete(sessionId);
-    for (let i = 0; i < existing.length; i++) {
-      existing[i].isStreaming = false;
+    // 之后新一轮流式正文被误清掉。后台压缩属于上一轮空闲期，不能封住压缩期间开始的新一轮。
+    if (!background) {
+      this.streamingBySession.delete(sessionId);
+      for (let i = 0; i < existing.length; i++) {
+        existing[i].isStreaming = false;
+      }
     }
 
     const boundary = new RemoteMessage();

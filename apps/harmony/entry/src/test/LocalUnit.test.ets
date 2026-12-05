@@ -104,6 +104,7 @@ import {
   shouldDeferAuthoritativeEmptyWindow,
   shouldPreserveCachedMessagesForAuthoritativeEmpty,
 } from '../main/ets/core/messages/MessageStore';
+import { compactBoundaryTitle, formatCompactTokens } from '../main/ets/core/messages/SystemCardPresentation';
 import {
   CachedSessionMessages,
   MAX_CACHED_MESSAGE_SESSIONS,
@@ -2716,6 +2717,59 @@ export default function localUnitTest() {
       malformedInput['command'] = "/bin/zsh -lc 'cat source.txt' trailing";
       const malformed = projectToolUseActions('exec', JSON.stringify(malformedInput), '');
       expect(malformed[0].label).assertEqual('运行命令');
+    });
+
+    it('labelsCompactDividerWithBeforeAndAfterTokensOnlyWhenBothAreKnown', 0, () => {
+      // 依据：上游 #15424 Mobile formatCompactCard；缺口：Harmony 分隔条只显示「自动压缩」，看不到压缩前后读数。
+      // 最小失败输入：486723 → 45177；压缩后缺失、为 0、非数字时不显示数字。tier: unit。
+      const data = (json: string): Record<string, Object> => JSON.parse(json) as Record<string, Object>;
+      expect(compactBoundaryTitle(data('{"trigger":"auto","preTokens":486723,"postTokens":45177}')))
+        .assertEqual('自动压缩 · 486.7k → 45.2k tokens');
+      expect(compactBoundaryTitle(data('{"trigger":"manual","preTokens":25000,"postTokens":1000,"durationMs":2400}')))
+        .assertEqual('手动压缩 · 25.0k → 1.0k tokens · 2.4s');
+      for (const post of ['', ',"postTokens":0', ',"postTokens":-1', ',"postTokens":"1000"', ',"postTokens":30000']) {
+        expect(compactBoundaryTitle(data(`{"preTokens":25000${post}}`))).assertEqual('自动压缩');
+      }
+      expect(formatCompactTokens(999)).assertEqual('999');
+      expect(formatCompactTokens(999999)).assertEqual('1.0M');
+      expect(formatCompactTokens(2500000000)).assertEqual('2.5B');
+    });
+
+    it('appendsBackgroundCompactDividerWithoutStartingOrSealingATurn', 0, () => {
+      // 依据：Mobile remoteSessionStore 对 turnScope=background 的 compact_boundary 不结束流式；
+      // 缺口：Harmony 无条件标运行中并删掉流式，插件引擎两轮之间自压缩会让空闲任务转圈。
+      // 最小失败输入：空闲会话收到后台压缩；新一轮流式中收到后台压缩；同一事件重放。tier: unit。
+      const compact = (background: boolean): Record<string, Object> => {
+        const event: Record<string, Object> = {};
+        event['type'] = 'compact_boundary';
+        if (background) event['turnScope'] = 'background';
+        event['data'] = JSON.parse('{"trigger":"auto","preTokens":486723,"postTokens":45177}') as Record<string, Object>;
+        return event;
+      };
+      const dividers = (store: MessageStore, sessionId: string): number => store.getMessagesWithStreaming(sessionId)
+        .filter((message: RemoteMessage) => message.systemCardType === 'compact').length;
+
+      const idle = new MessageStore();
+      idle.handleMakerEvent('idle-session', compact(true));
+      idle.handleMakerEvent('idle-session', compact(true));
+      expect(dividers(idle, 'idle-session')).assertEqual(1);
+      expect(idle.isSessionRunning('idle-session')).assertEqual(false);
+
+      const live = new MessageStore();
+      const textData: Record<string, Object> = {};
+      textData['text'] = '新一轮';
+      const textEvent: Record<string, Object> = {};
+      textEvent['type'] = 'text';
+      textEvent['data'] = textData;
+      live.handleMakerEvent('live-compact', textEvent, 'answer-1');
+      live.handleMakerEvent('live-compact', compact(true));
+      expect(live.getStreaming('live-compact')?.text ?? '').assertEqual('新一轮');
+      expect(dividers(live, 'live-compact')).assertEqual(1);
+
+      const inTurn = new MessageStore();
+      inTurn.handleMakerEvent('turn-compact', compact(false));
+      expect(inTurn.isSessionRunning('turn-compact')).assertEqual(true);
+      expect(dividers(inTurn, 'turn-compact')).assertEqual(1);
     });
 
     it('preservesStructuredLiveToolInputForFriendlyLabels', 0, () => {

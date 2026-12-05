@@ -311,6 +311,7 @@ import {
 import {
   SystemCardPresentation,
   SystemCardRow,
+  compactBoundaryTitle,
   deriveSystemCardPresentation,
 } from '../core/messages/SystemCardPresentation';
 import {
@@ -6254,11 +6255,8 @@ export struct TaskPageContent {
   }
 
   private compactBoundaryLabel(item: RenderMessageItem): string {
-    const message = item.message;
-    if (message !== undefined && readStr(message.systemCardData, 'trigger') === 'manual') {
-      return '手动压缩';
-    }
-    return '自动压缩';
+    const empty: Record<string, Object> = {};
+    return compactBoundaryTitle(item.message !== undefined ? item.message.systemCardData : empty);
   }
 
   /** 时长格式化（对齐 shared formatDuration：Xs / Xm Ys / Xh Ym）。 */
