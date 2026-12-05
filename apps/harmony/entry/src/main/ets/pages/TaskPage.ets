@@ -8670,6 +8670,10 @@ export struct TaskPageContent {
     if (item.phase === 'connection-waiting') return '等待连接恢复后发送…';
     if (item.phase === 'settling') return '已发送，正在同步…';
     if (item.phase === 'editing') return '正在编辑';
+    if (item.phase === 'queued' || item.phase === 'paused') {
+      if (item.hold === 'stop') return this.v12String('v142_queue_stop_point', item.queueIndex);
+      if (item.hold === 'behind') return this.v12String('v142_queue_behind_stop', item.queueIndex);
+    }
     if (item.phase === 'paused') return `队列 ${item.queueIndex} · 已暂停`;
     if (item.phase === 'failed') return '发送失败';
     return `队列 ${item.queueIndex}`;

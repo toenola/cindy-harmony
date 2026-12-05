@@ -184,6 +184,7 @@ export class PendingQueueBubble {
   text: string = '';
   phase: string = 'queued';
   queueIndex: number = 0;
+  hold: string = ''; // stop | behind (host projection only)
   errorText: string = '';
   deliveryState: InputDeliveryState = 'unknown';
   deliveryRetryAllowed: boolean = true;
@@ -203,7 +204,7 @@ export function pendingQueueBubbleRenderKey(item: PendingQueueBubble): string {
     contentHash = ((contentHash * 31) + content.charCodeAt(i)) >>> 0;
   }
   return `message-${item.clientId}-${item.phase}-${item.queueIndex}-${contentHash}`
-    + `-${item.images.length}-${item.files.length}-${item.deliveryState}-${item.deliveryRetryAllowed}-${item.unsentGeneration}`;
+    + `-${item.images.length}-${item.files.length}-${item.deliveryState}-${item.deliveryRetryAllowed}-${item.unsentGeneration}-${item.hold}`;
 }
 
 function readStringArray(value: Object | undefined): string[] {
@@ -921,12 +922,14 @@ export class InputQueueStore {
       bubble.files = item.files;
       bubbles.push(bubble);
     }
+    const holdIndex = projection.pendingQueue.findIndex((item: QueuedInputItem) => item.raw['held'] === true);
     for (let i = 0; i < projection.pendingQueue.length; i++) {
       const item = projection.pendingQueue[i];
       const bubble = new PendingQueueBubble();
       bubble.clientId = item.clientId;
       bubble.text = queuedInputDisplayText(item);
       bubble.queueIndex = i + 1;
+      if (holdIndex >= 0 && i >= holdIndex) bubble.hold = i === holdIndex ? 'stop' : 'behind';
       bubble.images = item.images;
       bubble.files = item.files;
       bubble.errorText = this.failedByClientId.get(item.clientId) ?? '';

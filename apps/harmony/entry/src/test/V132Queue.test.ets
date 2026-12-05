@@ -6,7 +6,7 @@ import { RemoteImageRef, RemoteSerializedAttachment } from '../main/ets/core/att
 import { SerializedComposerDocument } from '../main/ets/core/messages/ComposerDocument';
 import { RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import {
-  InputQueueStore, parseInputProjection, parseQueuedInputItem, queuedInputDisplayText,
+  InputQueueStore, parseInputProjection, parseQueuedInputItem, pendingQueueBubbleRenderKey, queuedInputDisplayText,
 } from '../main/ets/core/messages/InputQueueStore';
 import {
   readUsageLimitWait, shouldShowUsageLimitWait, usageLimitWaitCancelUnsupported,
@@ -173,6 +173,26 @@ function retainedProjection(generation: string, sessionId: string = 'session'): 
 
 export default function v132QueueTests(): void {
   describe('queuedMessageEdit', () => {
+    // #9064 / unit: only the host-marked boundary and its successors wait, even though queuePaused is false.
+    it('shows_the_host_stop_point_in_order_and_clears_it_on_a_legacy_projection', 0, () => {
+      const store = new InputQueueStore();
+      const projection = queueProjection('session', 0, '') as Record<string, Object>;
+      const first = queuedRow('{"clientId":"first"}');
+      const second = queuedRow('{"clientId":"second","held":true}');
+      const third = queuedRow('{"clientId":"third"}');
+      projection['pendingQueue'] = [first, second, third];
+      store.handleProjectionPush(projection, 'device');
+      const held = store.getBubbles('session', 'device');
+      expect(held.map(row => row.hold).join(',')).assertEqual(',stop,behind');
+      expect(held.map(row => row.phase).join(',')).assertEqual('queued,queued,queued');
+      projection['pendingQueue'] = [first, queuedRow('{"clientId":"second"}'), third];
+      store.handleProjectionPush(projection, 'device');
+      const legacy = store.getBubbles('session', 'device');
+      expect(legacy.map(row => row.hold).join(',')).assertEqual(',,');
+      expect(pendingQueueBubbleRenderKey(held[1]) === pendingQueueBubbleRenderKey(legacy[1])).assertFalse();
+      store.clearAll();
+    });
+
     // Unit #14119: a newer push must beat an older operation reply, and an
     // in-flight unknown write must be reconciled by reading, not replaying.
     it('deduplicates_retained_push_and_fences_older_mutation_reply', 0, async () => {

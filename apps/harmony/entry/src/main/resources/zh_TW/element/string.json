@@ -573,6 +573,8 @@
     {"name": "v142_quota_account", "value": "帳號"},
     {"name": "v142_rewind_batch_preview", "value": "這幾則訊息是一起傳送的。倒回會移除整批訊息和之後的對話。"},
     {"name": "v142_rewind_batch_no_text", "value": "無文字內容"},
-    {"name": "v142_rewind_batch_preview_unavailable", "value": "暫時讀不到整批訊息，請重新預覽後再倒回。"}
+    {"name": "v142_rewind_batch_preview_unavailable", "value": "暫時讀不到整批訊息，請重新預覽後再倒回。"},
+    {"name": "v142_queue_stop_point", "value": "佇列 %d · 從這則起暫停傳送"},
+    {"name": "v142_queue_behind_stop", "value": "佇列 %d · 等待解除停點"}
   ]
 }
