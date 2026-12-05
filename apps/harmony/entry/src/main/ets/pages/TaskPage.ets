@@ -254,7 +254,8 @@ import {
   todoCardContentSignature, todoCardIndexAtRankFromTail, todoCardRankFromTail,
 } from '../core/messages/MessageRender';
 import {
-  MessageSourceBadge, formatWorkDuration, messageSourceBadges,
+  MessageSourceBadge, TaskSourceTarget, formatWorkDuration, messageSourceBadges, messageTaskSource,
+  resolveWorkerTaskSource, taskCreationSource,
 } from '../core/messages/MessageSourcePresentation';
 import { sentSessionMessageChipLabel } from '../core/messages/SentQuotePresentation';
 import { parseSessionDeepLink } from '../core/navigation/SessionDeepLink';
@@ -752,6 +753,7 @@ export struct TaskPageContent {
   @Prop collabEmbedded: boolean = false;
   @BuilderParam collabHeader: () => void = emptyCollabHeader;
   onCollab: () => void = (): void => {};
+  resolveSourceTask: (target: TaskSourceTarget) => TaskSourceTarget = (target: TaskSourceTarget): TaskSourceTarget => target;
   onDetailBack: (() => void) | undefined = undefined;
   @Prop @Watch('tryRestoreSplitFocus') splitFocus?: TaskSplitDetailPresentation;
   registerSplitContent: ((content: TaskPageContent | undefined) => void) | undefined = undefined;
@@ -877,6 +879,7 @@ export struct TaskPageContent {
   @State searchActiveIndex: number = 0;
   @State searchActiveSourceKey: string = '';
   @State focusedSearchItemKey: string = '';
+  @State private shownTaskCreationSource: TaskSourceTarget | undefined = undefined;
   @State focusedMessageClientId: string = '';
   @State tailHiddenErrorClientIds: string[] = [];
   @State tailInterruptAcked: boolean = false;
@@ -1598,6 +1601,7 @@ export struct TaskPageContent {
       this.isEmbeddedDetailPane(), this.paneMessageClientId, readStr(params, 'message'));
     this.subagentDetailKey = '';
     this.focusedMessageClientId = '';
+    this.shownTaskCreationSource = undefined;
     this.tailHiddenErrorClientIds = [];
     this.tailInterruptAcked = false;
     this.tailBannerBusy = false;
@@ -4850,16 +4854,34 @@ export struct TaskPageContent {
     return -1;
   }
 
+  private sourceFocusNodeId(clientId: string): string {
+    return 'task-focus:' + JSON.stringify([this.deviceId, this.sessionId, clientId]);
+  }
+
+  private revealFocusedMessage(item: RenderItem, clientId: string): void {
+    if (item.type !== 'work_group' && item.type !== 'subagent_group') return;
+    const children = item.type === 'work_group'
+      ? (item as RenderWorkGroupItem).children : (item as RenderSubagentGroupItem).children;
+    const child = children.find((row: RenderItem): boolean => this.renderItemContainsClientId(row, clientId));
+    if (child === undefined) return;
+    if (!this.isIn(this.expandedWorkGroups, item.key)) {
+      this.expandedWorkGroups = this.expandedWorkGroups.concat([item.key]);
+    }
+    this.revealFocusedMessage(child, clientId);
+  }
+
   private focusMessageTarget(): void {
     if (!this.paneActive) return;
     const target = this.routeMessageClientId;
     if (target.length === 0) return;
     const index = this.messageRenderIndex(target);
     if (index >= 0) {
+      const nested = this.items[index].type !== 'message';
       this.initialScrolled = true;
       this.initialScrollSettling = false;
       this.cachedReadingAnchor = '';
       this.followingLatest = false;
+      if (nested) this.revealFocusedMessage(this.items[index], target);
       this.focusedMessageClientId = target;
       // 深链定位只在首次找目标期间屏蔽自动分页；定位成功后必须解除，
       // 否则用户随后滚到顶部永远不会触发近顶预取。
@@ -4867,7 +4889,10 @@ export struct TaskPageContent {
       const generation = this.messageFocusGeneration;
       setTimeout(() => {
         if (generation !== this.messageFocusGeneration) return;
-        this.listScroller.scrollToIndex(this.renderListIndex(index), true, ScrollAlign.CENTER);
+        const currentIndex = this.messageRenderIndex(target);
+        if (currentIndex < 0) return;
+        this.listScroller.scrollToIndex(this.renderListIndex(currentIndex), !nested, nested ? ScrollAlign.START : ScrollAlign.CENTER);
+        if (nested) this.centerFocusedWorkChild(target, generation);
       }, 80);
       setTimeout(() => {
         if (generation === this.messageFocusGeneration
@@ -4884,7 +4909,7 @@ export struct TaskPageContent {
       if (generation !== this.messageFocusGeneration) return;
       this.refreshItems();
       this.messageFocusLoadStarted = false;
-      if (found) {
+      if (found && this.messageRenderIndex(target) >= 0) {
         this.focusMessageTarget();
       } else {
         this.initialScrolled = false;
@@ -4897,6 +4922,19 @@ export struct TaskPageContent {
       this.messageFocusLoadStarted = false;
       uiToast(this.getUIContext(), '消息定位失败，请检查连接后重试');
     });
+  }
+
+  private centerFocusedWorkChild(target: string, generation: number): void {
+    setTimeout((): void => {
+      if (generation !== this.messageFocusGeneration || this.listTouchActive) return;
+      const context = this.getUIContext();
+      const geometry = context.getComponentUtils();
+      const row = geometry.getRectangleById(this.sourceFocusNodeId(target));
+      const list = geometry.getRectangleById(this.sourceFocusNodeId(''));
+      if (row.size.height <= 0 || list.size.height <= 0) return;
+      const delta = row.windowOffset.y - list.windowOffset.y + (row.size.height - list.size.height) / 2;
+      this.listScroller.scrollBy(0, context.px2vp(delta));
+    }, 0);
   }
 
   private hasQueueStateBanner(): boolean {
@@ -7093,6 +7131,9 @@ export struct TaskPageContent {
       if (this.searchOpen) {
         this.sessionSearchBar()
       }
+      if (this.shownTaskCreationSource !== undefined && !this.isTeammateConversation() && !this.shareSelectionActive) {
+        this.taskCreationSourceLink(this.shownTaskCreationSource as TaskSourceTarget)
+      }
       this.messageArea()
 
       if (this.pendingInteractions.length > 0) {
@@ -8970,7 +9011,7 @@ export struct TaskPageContent {
               this.renderItem(item)
             }
             .backgroundColor((item.key === this.focusedSearchItemKey
-              || this.renderItemContainsClientId(item, this.focusedMessageClientId))
+              || (item.type === 'message' && this.renderItemContainsClientId(item, this.focusedMessageClientId)))
               ? $r('app.color.bg_chip') : Color.Transparent)
             .borderRadius(UI_RADIUS_CONTAINER)
             .margin({ top: this.messageListTopGap(item) })
@@ -9024,6 +9065,7 @@ export struct TaskPageContent {
           bottom: 16,
         })
         .clip(false)
+        .id(this.sourceFocusNodeId(''))
         .cachedCount(3, true)
         .maintainVisibleContentPosition(true)
         .onScrollIndex((start: number, end: number, _center: number) => {
@@ -10329,6 +10371,13 @@ export struct TaskPageContent {
         this.isIn(this.expandedOrcaCards, this.orcaExpansionKey(item))
           ? 'v12_collapse_subagent_content' : 'v12_expand_subagent_content'))
       .onClick(() => this.toggleOrcaCard(item))
+      if (this.sourceTaskForMessage(item) !== undefined && !this.shareSelectionActive) {
+        Button(this.v12String('v142_open_task_source'))
+          .type(ButtonType.Normal).constraintSize({ minHeight: 44 })
+          .fontSize(uiFontSize(13)).fontColor($r('app.color.accent'))
+          .backgroundColor(Color.Transparent).borderRadius(UI_RADIUS_CONTROL)
+          .onClick(() => this.openMessageTaskSource(item))
+      }
       if (this.orcaCanExpand(item) && this.isIn(this.expandedOrcaCards, this.orcaExpansionKey(item))) {
         Text(this.orcaBody(item))
           .fontSize(uiFontSize(13))
@@ -10721,7 +10770,7 @@ export struct TaskPageContent {
       if (this.isIn(this.expandedWorkGroups, item.key)) {
         Column({ space: 5 }) {
           ForEach(item.children, (child: RenderItem) => {
-            this.renderItem(child)
+            this.focusableWorkChild(child)
           }, (child: RenderItem) => this.renderItemNodeKey(child, `${item.key}-`))
           if (item.summary.length > 0) {
             Text(item.summary)
@@ -10914,7 +10963,7 @@ export struct TaskPageContent {
         Column({ space: 4 }) {
           ForEach(item.children, (child: RenderItem) => {
             // 与 Mobile 一致保留内层工作组自己的展开入口。
-            this.workGroupChild(child)
+            this.focusableWorkChild(child)
           }, (child: RenderItem) => `${item.key}-${child.key}`)
         }
         .width('100%')
@@ -10985,6 +11034,17 @@ export struct TaskPageContent {
       .constraintSize({ minHeight: 28 })
       .padding({ left: 8, right: 8, top: 2, bottom: 2 })
     }
+  }
+
+  @Builder
+  focusableWorkChild(child: RenderItem) {
+    Column() { this.workGroupChild(child) }
+      .width('100%')
+      .id(child.type === 'message' && this.renderItemContainsClientId(child, this.focusedMessageClientId)
+        ? this.sourceFocusNodeId(this.focusedMessageClientId) : '')
+      .backgroundColor(child.type === 'message' && this.renderItemContainsClientId(child, this.focusedMessageClientId)
+        ? $r('app.color.bg_chip') : Color.Transparent)
+      .borderRadius(UI_RADIUS_CONTAINER)
   }
 
   @Builder
@@ -12658,8 +12718,60 @@ export struct TaskPageContent {
       && (item.message.sessionId.length === 0 || item.message.sessionId === this.sessionId);
   }
 
+  private sourceTaskForMessage(item: RenderMessageItem): TaskSourceTarget | undefined {
+    if (item.message?.role !== 'user' || item.message.isSyntheticTrigger) return undefined;
+    return messageTaskSource(item.message.agentMeta, this.deviceId,
+      AppServices.instance.isSharedTaskPeer(this.deviceId));
+  }
+
+  private openMessageTaskSource(item: RenderMessageItem): void {
+    if (!this.isCurrentPresentationItem(item)) return;
+    const source = this.sourceTaskForMessage(item);
+    if (source !== undefined) this.openTaskSource(source);
+  }
+
+  private openTaskSource(source: TaskSourceTarget): void {
+    if (!this.paneActive || this.shareSelectionActive || AppServices.instance.isSharedTaskPeer(this.deviceId)) return;
+    const target = this.resolveSourceTask(source);
+    if (target.deviceId === this.deviceId && target.sessionId === this.sessionId) {
+      if (!target.messageClientId) return;
+      this.routeMessageClientId = target.messageClientId;
+      this.messageFocusGeneration += 1;
+      this.messageFocusLoadStarted = false;
+      this.focusMessageTarget();
+      return;
+    }
+    const scope = this.presentationScope();
+    void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: {
+      deviceId: target.deviceId, sessionId: target.sessionId, message: target.messageClientId,
+    } }).catch(() => {
+      if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('v142_task_source_unavailable'));
+    });
+  }
+
+  @Builder
+  taskCreationSourceLink(source: TaskSourceTarget) {
+    Button() {
+      Row({ space: 6 }) {
+        Text(source.title ? this.v12String('v142_task_created_by_named', source.title)
+          : this.v12String('v142_task_created_by'))
+          .fontSize(uiFontSize(13)).fontColor($r('app.color.accent'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(uiFontSize(12))
+          .fontColor([$r('app.color.text_tertiary')])
+      }
+    }
+    .type(ButtonType.Normal)
+    .constraintSize({ minHeight: 44, maxWidth: '90%' })
+    .padding({ left: 12, right: 12 })
+    .backgroundColor(Color.Transparent)
+    .borderRadius(UI_RADIUS_CONTROL)
+    .onClick(() => this.openTaskSource(source))
+  }
+
   private presentationSourceBadges(item: RenderMessageItem): MessageSourceBadge[] {
     return item.message?.role === 'user' && !item.message.isSyntheticTrigger
+      && !AppServices.instance.isSharedTaskPeer(this.deviceId)
       ? messageSourceBadges(item.message.agentMeta, this.sourceViewerDeviceId, this.sourceDeviceNames,
         this.v12String('v134_unnamed_computer')) : [];
   }
@@ -12730,7 +12842,8 @@ export struct TaskPageContent {
           Text(this.sourceBadgeLabel(badge))
             .fontSize(uiFontSize(12))
             .lineHeight(uiLineHeight(16))
-            .fontColor($r('app.color.text_tertiary'))
+            .fontColor(badge.kind === 'session' && this.sourceTaskForMessage(item) !== undefined
+              ? $r('app.color.accent') : $r('app.color.text_tertiary'))
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .textAlign(item.kind === 'user' ? TextAlign.End : TextAlign.Start)
@@ -12744,7 +12857,11 @@ export struct TaskPageContent {
         .borderRadius(UI_RADIUS_CONTROL)
         .clickEffect(badge.id.length > 0 ? UI_LIST_CLICK_EFFECT : undefined)
         .accessibilityText(this.sourceBadgeLabel(badge) + ' ' + this.sourceBadgeIdLabel(badge))
-        .onClick(() => this.showSourceBadgeActions(item, badge))
+        .onClick(() => {
+          if (badge.kind === 'session' && this.sourceTaskForMessage(item) !== undefined) this.openMessageTaskSource(item);
+          else this.showSourceBadgeActions(item, badge);
+        })
+        .gesture(LongPressGesture({ repeat: false }).onAction(() => this.showSourceBadgeActions(item, badge)))
       }, (badge: MessageSourceBadge) => JSON.stringify([
         this.presentationAccountKey, this.deviceId, this.sessionId, item.key, badge.kind, badge.id, badge.name]))
     }
@@ -14522,8 +14639,11 @@ export struct TaskPageContent {
   }
 
   private syncSessionTitle(): void {
-    const title = this.session()?.title ?? '';
+    const session = this.session();
+    const title = session?.title ?? '';
     if (this.projectedSessionTitle !== title) this.projectedSessionTitle = title;
+    const source = taskCreationSource(session, this.deviceId, AppServices.instance.isSharedTaskPeer(this.deviceId));
+    if (JSON.stringify(this.shownTaskCreationSource) !== JSON.stringify(source)) this.shownTaskCreationSource = source;
   }
 
   // ─── 消息动作（复制 / Fork / Rewind）───────────────────────────────────────
@@ -17218,6 +17338,8 @@ export struct OrcaTaskDetail {
         collabModeEntry: this.role === 'lead',
         collabPanelOpen: this.workerVisible(),
         onCollab: (): void => this.openWorkers(),
+        resolveSourceTask: (target: TaskSourceTarget): TaskSourceTarget =>
+          resolveWorkerTaskSource(target, this.paneDeviceId, this.workers),
       })
         .width(this.sideBySide() ? this.leadPaneWidth() : '100%')
         .height('100%')
@@ -17247,6 +17369,8 @@ export struct OrcaTaskDetail {
               paneComposerBottomInset: this.paneComposerBottomInset, paneKeyboardInset: this.paneKeyboardInset,
               collabRole: this.label('v138_worker'),
               onCollab: (): void => { this.returnToLead(); },
+              resolveSourceTask: (target: TaskSourceTarget): TaskSourceTarget =>
+                resolveWorkerTaskSource(target, this.paneDeviceId, this.workers),
               onDetailBack: (): void => { this.returnToLead(); },
             }).width('100%').layoutWeight(1)
           }, (worker: OrcaWorker) => JSON.stringify([worker.deviceId, worker.sessionId]))

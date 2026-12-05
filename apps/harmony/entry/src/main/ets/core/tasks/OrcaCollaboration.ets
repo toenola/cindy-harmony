@@ -6,6 +6,7 @@ export class OrcaWorker {
   id: string = '';
   deviceId: string = '';
   sessionId: string = '';
+  leadSideSessionId: string = '';
   name: string = '';
   /** 显示名：label 存在且不同于 role 时用 label，否则用 role（不带「role #」前缀）。 */
   displayName: string = '';
@@ -37,6 +38,7 @@ export function parseOrcaWorkers(value: Object | undefined, leadDevice: string):
     worker.id = id;
     worker.deviceId = remoteDevice || leadDevice;
     worker.sessionId = remoteSession || sessionId;
+    worker.leadSideSessionId = sessionId;
     worker.reachable = execution['reachable'] !== false;
     const label = readStr(row, 'label');
     const role = readStr(row, 'role') || 'developer';

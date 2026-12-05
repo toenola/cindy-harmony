@@ -150,6 +150,12 @@ function parseRuntimeProfile(value: Object | undefined): RemoteSessionRuntimePro
   return profile;
 }
 
+export class TaskCreationSource {
+  sessionId: string = '';
+  title: string = '';
+  messageClientId: string = '';
+}
+
 export class RemoteSession {
   id: string = '';
   userId: string = '';
@@ -189,6 +195,7 @@ export class RemoteSession {
   source: string = '';
   orcaRole: string = '';
   orcaRemoteLead: boolean = false;
+  createdBySession: TaskCreationSource | undefined;
   parentSessionId: string = '';
   pinnedAt: string = '';
   userSendAt: string = '';
@@ -274,6 +281,15 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   const remoteLead = readObj(raw, 'orcaRemoteLead');
   s.orcaRemoteLead = raw['orcaRemoteLead'] === true
     || (readStr(remoteLead, 'leadDeviceId').length > 0 && readStr(remoteLead, 'leadSessionId').length > 0);
+  const createdBy = readObj(raw, 'createdBySession');
+  const sourceSessionId = readStr(createdBy, 'sessionId');
+  if (sourceSessionId) {
+    const source = new TaskCreationSource();
+    source.sessionId = sourceSessionId;
+    source.title = readStr(createdBy, 'title');
+    source.messageClientId = readStr(createdBy, 'messageClientId');
+    s.createdBySession = source;
+  }
   s.parentSessionId = readStr(raw, 'parentSessionId');
   s.pinnedAt = readStr(raw, 'pinnedAt');
   s.userSendAt = readStr(raw, 'userSendAt');

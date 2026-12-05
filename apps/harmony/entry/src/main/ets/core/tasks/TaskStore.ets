@@ -945,6 +945,7 @@ export class TaskStore {
     out['source'] = s.source;
     out['orcaRole'] = s.orcaRole;
     out['orcaRemoteLead'] = s.orcaRemoteLead;
+    if (s.createdBySession !== undefined) out['createdBySession'] = s.createdBySession;
     out['parentSessionId'] = s.parentSessionId;
     out['pinnedAt'] = s.pinnedAt;
     out['userSendAt'] = s.userSendAt;
