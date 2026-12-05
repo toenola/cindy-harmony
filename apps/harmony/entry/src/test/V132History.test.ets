@@ -7,6 +7,7 @@ import {
   projectHistoryWorkPresentation,
 } from '../main/ets/core/messages/HistoryWorkPresentation';
 import { MessageStore } from '../main/ets/core/messages/MessageStore';
+import { SessionMessageCacheStore } from '../main/ets/core/messages/SessionMessageCacheStore';
 import { formatHistoryWorkLine } from '../main/ets/core/messages/HistoryLinePresentation';
 import { canFollowLatest } from '../main/ets/pages/TaskScrollState';
 import { parseMessage, readBool, readStr, RemoteMessage } from '../main/ets/core/tasks/TaskModels';
@@ -110,10 +111,39 @@ function historyDetails(rows: RemoteMessage[], cursor: string = ''): Object {
   return page;
 }
 
+function projectedRows(ids: string[], before: string = ''): Object {
+  const item: Record<string, Object> = {};
+  item['type'] = 'messages';
+  item['key'] = ids[0];
+  item['messages'] = ids.map((id: string) => {
+    const row = historyRow(id);
+    row.createdAt = new Date(Number(id) * 1000).toISOString();
+    return row;
+  });
+  const page: Record<string, Object> = {};
+  page['version'] = 1;
+  page['items'] = [item];
+  page['hasMore'] = before.length > 0;
+  if (before) page['nextCursor'] = before;
+  return page;
+}
+
+function messageIds(messages: RemoteMessage[]): string {
+  return messages.map((row: RemoteMessage) => row.id).join(',');
+}
+
+class HistoryRecordingCache extends SessionMessageCacheStore {
+  messages: RemoteMessage[] = [];
+  save(_deviceId: string, _sessionId: string, messages: RemoteMessage[], _hasMore: boolean = false): void {
+    this.messages = messages;
+  }
+}
+
 class HistoryMockDlClient extends DlClient {
   epoch: number = 1;
   supported: boolean = true;
   page: Object = historyPage(historySummary());
+  rawPage: RemoteMessage[] = [historyRow('legacy')];
   calls: DlInvokeOptions[] = [];
   pageReplies: Promise<Envelope>[] = [];
   detailReplies: Promise<Envelope>[] = [];
@@ -143,7 +173,7 @@ class HistoryMockDlClient extends DlClient {
       return this.detailReplies.shift() ?? Promise.resolve(this.rejectDetails ? historyUnavailable()
         : historySuccess(historyDetails([historyRow('a'), historyRow('z')])));
     }
-    return Promise.resolve(historySuccess(options.channel === 'local-db:messages:list' ? [historyRow('legacy')] : false));
+    return Promise.resolve(historySuccess(options.channel === 'local-db:messages:list' ? this.rawPage : false));
   }
 }
 
@@ -326,6 +356,107 @@ export default function v132HistoryTests(): void {
       client.page = historyPage(historySummary('retry'));
       expect(await store.refreshHistoryView('device', 'session', lease)).assertTrue();
       expect(store.historyWorkPresentation('device', 'session', 'history-work:work')?.revision).assertEqual('retry');
+      await store.closeSession('session', 'device');
+    });
+    // #15808 / unit, same task: latest page [8] is visible while its gap page waits.
+    // Only the exact prior boundary [3] can reattach [2] and replace the offline window.
+    it('publishes_latest_before_bridging_and_persists_only_after_the_join', 0, async () => {
+      const client = new HistoryMockDlClient();
+      const cache = new HistoryRecordingCache();
+      const store = new MessageStore(cache);
+      store.attach(client);
+      client.page = projectedRows(['2', '3'], '2');
+      await store.openSession('device', 'session');
+      const older = new HistoryDeferred();
+      client.pageReplies.push(Promise.resolve(historySuccess(projectedRows(['8'], '8'))), older.promise);
+      await store.resubscribeAndHeal('device', 'session');
+      await historyWaitForCalls(client, 'local-db:messages:view', 3);
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('8');
+      expect(messageIds(cache.messages)).assertEqual('2,3');
+      const paging = store.loadOlder('device', 'session');
+      older.resolve(historySuccess(projectedRows(['3', '4'], '3')));
+      await paging;
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('2,3,4,8');
+      expect(messageIds(cache.messages)).assertEqual('2,3,4,8');
+      expect(client.calls.filter((call: DlInvokeOptions) => call.channel === 'local-db:messages:view').length).assertEqual(3);
+      await store.closeSession('session', 'device');
+    });
+    // #15808 / unit, five disjoint pages cannot reuse [2,3] or write over it on leave.
+    it('limits_automatic_gap_pages_and_does_not_cache_disconnected_ranges', 0, async () => {
+      const client = new HistoryMockDlClient();
+      const cache = new HistoryRecordingCache();
+      const store = new MessageStore(cache);
+      store.attach(client);
+      client.page = projectedRows(['2', '3'], '2');
+      await store.openSession('device', 'session');
+      for (let id = 10; id >= 5; id--) {
+        client.pageReplies.push(Promise.resolve(historySuccess(projectedRows([String(id)], String(id)))));
+      }
+      await store.resubscribeAndHeal('device', 'session');
+      await historyWaitForCalls(client, 'local-db:messages:view', 6);
+      await historySettle();
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('6,7,8,9,10');
+      expect(client.pageReplies.length).assertEqual(1);
+      await store.closeSession('session', 'device');
+      expect(messageIds(cache.messages)).assertEqual('2,3');
+    });
+    // #15808 / unit, failure of the first bridge page still leaves [8] readable and [2,3] restorable offline.
+    it('keeps_latest_visible_and_the_prior_cache_after_bridge_failure', 0, async () => {
+      const client = new HistoryMockDlClient();
+      const cache = new HistoryRecordingCache();
+      const store = new MessageStore(cache);
+      store.attach(client);
+      client.page = projectedRows(['2', '3'], '2');
+      await store.openSession('device', 'session');
+      const older = new HistoryDeferred();
+      client.pageReplies.push(Promise.resolve(historySuccess(projectedRows(['8'], '8'))), older.promise);
+      await store.resubscribeAndHeal('device', 'session');
+      await historyWaitForCalls(client, 'local-db:messages:view', 3);
+      older.resolve(historySuccess(JSON.parse('{"version":2,"items":[]}') as Object));
+      await historySettle();
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('8');
+      await store.closeSession('session', 'device');
+      expect(messageIds(cache.messages)).assertEqual('2,3');
+    });
+    // #15808 / unit: the missing bridge hid row 2 when Desktop deleted it.
+    // A later exact anchor at 3 must not restore row 2 from the retained prefix.
+    it('does_not_restore_a_message_deleted_from_the_retained_history', 0, async () => {
+      const client = new HistoryMockDlClient();
+      const cache = new HistoryRecordingCache();
+      const store = new MessageStore(cache);
+      store.attach(client);
+      client.page = projectedRows(['2', '3'], '2');
+      await store.openSession('device', 'session');
+      const older = new HistoryDeferred();
+      client.pageReplies.push(Promise.resolve(historySuccess(projectedRows(['8'], '8'))), older.promise);
+      await store.resubscribeAndHeal('device', 'session');
+      await historyWaitForCalls(client, 'local-db:messages:view', 3);
+      client.page = projectedRows(['3', '4', '8'], '3');
+      const deleted: Record<string, Object> = {};
+      deleted['sessionId'] = 'session';
+      deleted['clientId'] = '2';
+      store.handleSessionPush('device', 'local-db:messages:deleted', deleted);
+      older.resolve(historySuccess(projectedRows(['3', '4'], '3')));
+      await historyWaitForCalls(client, 'local-db:messages:view', 4);
+      await historySettle();
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('3,4,8');
+      expect(messageIds(cache.messages)).assertEqual('3,4,8');
+      await store.closeSession('session', 'device');
+    });
+    // #15808 / unit: the old Host sends a new tail after reconnect but has no view capability.
+    it('uses_raw_history_without_projected_backfill_on_legacy_reconnect', 0, async () => {
+      const client = new HistoryMockDlClient();
+      client.supported = false;
+      const store = new MessageStore();
+      store.attach(client);
+      await store.openSession('device', 'session');
+      const newest = historyRow('legacy-reconnected');
+      newest.createdAt = '1970-01-01T00:00:02Z';
+      client.rawPage = [newest];
+      await store.resubscribeAndHeal('device', 'session');
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('legacy-reconnected');
+      expect(client.calls.filter((call: DlInvokeOptions) => call.channel === 'local-db:messages:list').length).assertEqual(2);
+      expect(client.calls.some((call: DlInvokeOptions) => call.channel === 'local-db:messages:view')).assertFalse();
       await store.closeSession('session', 'device');
     });
     it('formats_host_activity_lines_without_reinterpreting_truncated_inputs', 0, () => {
