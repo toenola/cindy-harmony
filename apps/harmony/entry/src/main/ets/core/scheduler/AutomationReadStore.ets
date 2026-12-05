@@ -1,5 +1,6 @@
+import { invokeErrorCode } from '../device-link/InvokeError';
 import { readStr, readNum, recordOrEmpty } from '../tasks/TaskModels';
-import { DlError, PresenceSnapshot } from '../device-link/DlProtocol';
+import { PresenceSnapshot } from '../device-link/DlProtocol';
 
 export function automationMillis(value: Object | undefined): number {
   if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
@@ -120,10 +121,7 @@ export function activeAutomationFailure(runs: AutomationRun[]): AutomationRun | 
   });
 }
 export function automationError(error: Error): string {
-  const code = (error as DlError).code;
-  const stripped = error.message.replace(/^\[IPC_ERROR\]\s*/, '');
-  const wrapper = /^\[([A-Z_]+)\]/.exec(stripped);
-  const effective = code === 'IPC_ERROR' && wrapper !== null ? wrapper[1] : code;
+  const effective = invokeErrorCode(error);
   if (effective === 'CHANNEL_NOT_ALLOWED' || effective === 'UNSUPPORTED_CAPABILITY') return 'needs_update';
   if (['DEVICE_OFFLINE', 'NOT_CONNECTED', 'LINK_NOT_OPEN', 'DEVICE_UNRESPONSIVE', 'INVOKE_TIMEOUT'].includes(effective)) return 'unavailable';
   return 'read_failed';

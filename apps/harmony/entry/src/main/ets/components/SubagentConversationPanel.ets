@@ -18,10 +18,12 @@ export struct SubagentConversationPanel {
   private unsubscribe?: () => void;
   private pollGeneration: number = 0;
   private alive: boolean = false;
+  private epoch: number = 0;
   aboutToAppear(): void {
     this.alive = true;
     const services = AppServices.instance;
     const epoch = services.auth.sessionEpoch;
+    this.epoch = epoch;
     this.store = new SubagentConversationStore(async (channel: string, args: Object[]): Promise<Object | undefined> => {
       if (!this.alive || !services.appInForeground || services.auth.sessionEpoch !== epoch) throw new Error('OWNER_CHANGED');
       return services.invokeOwnedModule(this.deviceId, channel, args);
@@ -42,9 +44,10 @@ export struct SubagentConversationPanel {
     this.alive = false; clearTimeout(this.timer); this.store?.cancel(); this.unsubscribe?.();
   }
   private async poll(generation: number = this.pollGeneration): Promise<void> {
-    if (!this.alive || !AppServices.instance.appInForeground) return;
+    if (!this.alive || !AppServices.instance.appInForeground || AppServices.instance.auth.sessionEpoch !== this.epoch) return;
     await this.store?.refresh();
-    if (this.alive && generation === this.pollGeneration && AppServices.instance.appInForeground) {
+    if (this.alive && generation === this.pollGeneration && AppServices.instance.appInForeground
+      && AppServices.instance.auth.sessionEpoch === this.epoch && this.state.full && this.state.running) {
       this.timer = setTimeout((): void => { void this.poll(generation); }, this.provider === 'pi' ? 1000 : 5000);
     }
   }

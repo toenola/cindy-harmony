@@ -1,4 +1,4 @@
-import { DlError } from '../device-link/DlProtocol';
+import { invokeErrorCode } from '../device-link/InvokeError';
 import { readStr, readNum, recordOrEmpty } from '../tasks/TaskModels';
 
 export class SubagentEntry {
@@ -74,6 +74,7 @@ export type SubagentRead = (channel: string, args: Object[]) => Promise<Object |
 export class SubagentConversationState {
   full: boolean = false;
   loading: boolean = false;
+  running: boolean = false;
   error: string = '';
   assignment: string = '';
   result: string = '';
@@ -113,6 +114,7 @@ export class SubagentConversationStore {
       this.state.full = reply['supported'] === true && readStr(run, 'provider') === this.provider
         && readStr(run, 'parentSessionId') === this.session
         && recordOrEmpty(run['capabilities'])['viewFullTranscript'] === true;
+      this.state.running = readStr(run, 'status') === 'running';
       this.state.error = '';
       if (!this.state.full) return;
       this.state.assignment = readStr(run, 'description');
@@ -157,9 +159,7 @@ export class SubagentConversationStore {
     } catch (error) {
       if (generation === this.generation) {
         const message = (error as Error).message.replace(/\[IPC_ERROR\]\s*/g, '');
-        const code = (error as DlError).code;
-        const wrapped = /^\[([A-Z_]+)\]/.exec(message);
-        const effectiveCode = code === 'IPC_ERROR' && wrapped !== null ? wrapped[1] : code;
+        const effectiveCode = invokeErrorCode(error as Error);
         if (effectiveCode === 'CHANNEL_NOT_ALLOWED' || effectiveCode === 'UNSUPPORTED_CAPABILITY') this.state.full = false;
         else this.state.error = message;
       }
@@ -174,7 +174,7 @@ export class SubagentConversationStore {
   }
   private publish(): void {
     const next = new SubagentConversationState();
-    next.full = this.state.full; next.loading = this.state.loading; next.error = this.state.error;
+    next.running = this.state.running; next.full = this.state.full; next.loading = this.state.loading; next.error = this.state.error;
     next.assignment = this.state.assignment; next.result = this.state.result;
     next.rows = this.state.rows; next.system = this.state.system; next.hasMore = this.state.hasMore;
     this.state = next; this.changed(next);

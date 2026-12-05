@@ -8,13 +8,15 @@ import { stripTypeScriptTypes } from 'node:module';
 const models = readFileSync(new URL('../entry/src/main/ets/core/provider-share/ProviderShareModels.ets', import.meta.url), 'utf8');
 const controller = readFileSync(new URL('../entry/src/main/ets/core/provider-share/ProviderShareStore.ets', import.meta.url), 'utf8');
 const strip = source => stripTypeScriptTypes(source.replace(/^import[\s\S]*?;\n/gm, '').replaceAll('export ', ''), { mode: 'transform' });
+const invokeSource = readFileSync(new URL('../entry/src/main/ets/core/device-link/InvokeError.ets', import.meta.url), 'utf8');
+const invokeErrorCode = new Function(stripTypeScriptTypes(invokeSource.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) + '\nreturn invokeErrorCode;')();
 const readStr = (row, key) => typeof row?.[key] === 'string' ? row[key] : '';
 const readNum = (row, key, fallback) => typeof row?.[key] === 'number' ? row[key] : fallback;
 const recordOrEmpty = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-const { ProviderShareStore, parseShareLink, parseOwnedShares, parseShareGroup, parseShareQuotas, parseShareProviders, shareProviderGate } = new Function(
-  'readStr', 'readNum', 'recordOrEmpty', strip(models) + '\n' + strip(controller) +
-  '\nreturn { ProviderShareStore, parseShareLink, parseOwnedShares, parseShareGroup, parseShareQuotas, parseShareProviders, shareProviderGate };'
-)(readStr, readNum, recordOrEmpty);
+const { shareError, ProviderShareStore, parseShareLink, parseOwnedShares, parseShareGroup, parseShareQuotas, parseShareProviders, shareProviderGate } = new Function(
+  'invokeErrorCode', 'readStr', 'readNum', 'recordOrEmpty', strip(models) + '\n' + strip(controller) +
+  '\nreturn { shareError, ProviderShareStore, parseShareLink, parseOwnedShares, parseShareGroup, parseShareQuotas, parseShareProviders, shareProviderGate };'
+)(invokeErrorCode, readStr, readNum, recordOrEmpty);
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 class Clock {
   time = 1_000_000; seq = 0; tasks = new Map();
@@ -189,4 +191,14 @@ test('a dispatched SEND_FAILED link creation is uncertain and is never replayed'
   await open(f); await f.store.createLink(); await flush();
   assert.equal(f.store.notice, 'uncertain'); assert.equal(f.store.link, null);
   assert.equal(f.calls.filter(call => call.action === 'create-link').length, 1);
+});
+
+ test('plain RPC errors and repeated IPC wrappers classify correctly', () => {
+  for (const prefix of ['', '[IPC_ERROR] ', '[IPC_ERROR] [IPC_ERROR] ']) {
+    assert.equal(shareError(new Error(prefix + '[CHANNEL_NOT_ALLOWED] unavailable')), 'needs_update');
+    assert.equal(shareError(new Error(prefix + '[UNSUPPORTED_CAPABILITY] unavailable')), 'needs_update');
+    assert.equal(shareError(new Error(prefix + '[NOT_FOUND] missing')), 'gone');
+    assert.equal(shareError(new Error(prefix + '[UNAVAILABLE] unavailable')), 'not_ready');
+    assert.equal(shareError(new Error(prefix + '[DEVICE_LINK_NOT_CONNECTED] unavailable')), 'not_ready');
+  }
 });

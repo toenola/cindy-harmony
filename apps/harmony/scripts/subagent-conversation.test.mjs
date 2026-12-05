@@ -6,13 +6,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 const source = readFileSync(new URL('../entry/src/main/ets/core/messages/SubagentConversation.ets', import.meta.url), 'utf8');
+const invokeSource = readFileSync(new URL('../entry/src/main/ets/core/device-link/InvokeError.ets', import.meta.url), 'utf8');
+const invokeErrorCode = new Function(stripTypeScriptTypes(invokeSource.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) + '\nreturn invokeErrorCode;')();
 const readStr = (row, key) => typeof row?.[key] === 'string' ? row[key] : '';
 const readNum = (row, key, fallback) => typeof row?.[key] === 'number' ? row[key] : fallback;
 const recordOrEmpty = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 const { SubagentConversationStore, parseSubagentEntries, projectSubagentConversation } = new Function(
-  'readStr', 'readNum', 'recordOrEmpty', stripTypeScriptTypes(source.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) +
+  'invokeErrorCode', 'readStr', 'readNum', 'recordOrEmpty', stripTypeScriptTypes(source.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) +
   '\nreturn { SubagentConversationStore, parseSubagentEntries, projectSubagentConversation };'
-)(readStr, readNum, recordOrEmpty);
+)(invokeErrorCode, readStr, readNum, recordOrEmpty);
 const detail = revision => ({ supported: true, run: { id: 'run', parentSessionId: 'session', provider: 'codex', status: 'completed', updatedAt: 1, transcriptRevision: revision, capabilities: { viewFullTranscript: true } } });
 
 test('no transcript capability keeps the existing summary without reading a page', async () => {
@@ -75,4 +77,42 @@ test('wrapped unsupported RPC retains summary while a network failure stays visi
   await store.refresh(); assert.equal(store.state.full, false); assert.equal(store.state.error, '');
   error.code = 'INVOKE_TIMEOUT'; error.message = 'request timed out';
   await store.refresh(); assert.equal(store.state.error, 'request timed out');
+});
+
+test('plain RPC errors and repeated IPC wrappers keep the parent summary', async () => {
+  for (const prefix of ['', '[IPC_ERROR] ', '[IPC_ERROR] [IPC_ERROR] ']) {
+    const store = new SubagentConversationStore(async () => { throw new Error(prefix + '[CHANNEL_NOT_ALLOWED] unavailable'); }, 'session', 'codex', 'alias', () => {});
+    store.state.full = true;
+    await store.refresh();
+    assert.equal(store.state.full, false); assert.equal(store.state.error, '');
+  }
+});
+
+test('poll stops for unsupported, completed and replaced owners; a foreground read can restart it', async () => {
+  const panel = readFileSync(new URL('../entry/src/main/ets/components/SubagentConversationPanel.ets', import.meta.url), 'utf8');
+  const method = panel.slice(panel.indexOf('  private async poll('), panel.indexOf('  @Builder\n  prose'));
+  const services = { appInForeground: true, auth: { sessionEpoch: 1 } };
+  const timers = [];
+  const Poll = new Function('AppServices', 'setTimeout', stripTypeScriptTypes('class Poll {\n' + method + '\n}', { mode: 'transform' }) + '\nreturn Poll;')(
+    { instance: services }, callback => timers.push(callback));
+  for (const state of [{ full: false, running: true }, { full: true, running: false }, { full: true, running: true }]) {
+    const poll = Object.assign(new Poll(), { alive: true, epoch: 1, pollGeneration: 0, provider: 'codex', state });
+    let reads = 0;
+    poll.store = { refresh: async () => { reads++; } };
+    timers.length = 0;
+    await poll.poll();
+    assert.equal(reads, 1);
+    assert.equal(timers.length, state.full && state.running ? 1 : 0);
+    poll.state = { full: true, running: true };
+    timers.length = 0;
+    await poll.poll(); // foreground or explicit fresh read
+    assert.equal(timers.length, 1);
+    poll.store.refresh = async () => { services.auth.sessionEpoch = 2; };
+    timers.length = 0;
+    await poll.poll();
+    assert.equal(timers.length, 0);
+    await poll.poll();
+    assert.equal(timers.length, 0);
+    services.auth.sessionEpoch = 1;
+  }
 });

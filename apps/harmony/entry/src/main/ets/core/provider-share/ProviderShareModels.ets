@@ -1,3 +1,4 @@
+import { invokeErrorCode } from '../device-link/InvokeError';
 import { readStr, readNum, recordOrEmpty } from '../tasks/TaskModels';
 import { DlError } from '../device-link/DlProtocol';
 
@@ -9,10 +10,8 @@ export class ShareManagementError extends Error {
 }
 export function shareError(error: Error): string {
   if (error instanceof ShareManagementError) return error.code;
-  const code = (error as DlError).code;
-  const message = error.message.replace(/^\[IPC_ERROR\]\s*/, '');
-  const wrapped = /^\[([A-Z_]+)\]\s*/.exec(message);
-  const effective = code === 'IPC_ERROR' && wrapped !== null ? wrapped[1] : code;
+  const message = error.message.replace(/^(?:\[IPC_ERROR\]\s*)+/, '');
+  const effective = invokeErrorCode(error);
   if (['CHANNEL_NOT_ALLOWED', 'UNSUPPORTED_CAPABILITY'].includes(effective)
     || message === 'unknown provider group action' || /^\[INVALID_PARAMS\] Unknown command/.test(message)) return 'needs_update';
   if (effective === 'NOT_FOUND') return 'gone';

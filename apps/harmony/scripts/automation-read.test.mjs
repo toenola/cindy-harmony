@@ -5,13 +5,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 const source = readFileSync(new URL('../entry/src/main/ets/core/scheduler/AutomationReadStore.ets', import.meta.url), 'utf8');
+const invokeSource = readFileSync(new URL('../entry/src/main/ets/core/device-link/InvokeError.ets', import.meta.url), 'utf8');
+const invokeErrorCode = new Function(stripTypeScriptTypes(invokeSource.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) + '\nreturn invokeErrorCode;')();
 const readStr = (row, key) => typeof row?.[key] === 'string' ? row[key] : '';
 const readNum = (row, key, fallback) => typeof row?.[key] === 'number' ? row[key] : fallback;
 const recordOrEmpty = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-const { AutomationReadStore, parseAutomationSchedules, parseAutomationRuns, activeAutomationFailure, displayAutomationRuns } = new Function(
-  'readStr', 'readNum', 'recordOrEmpty', stripTypeScriptTypes(source.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) +
-  '\nreturn { AutomationReadStore, parseAutomationSchedules, parseAutomationRuns, activeAutomationFailure, displayAutomationRuns };'
-)(readStr, readNum, recordOrEmpty);
+const { automationError, AutomationReadStore, parseAutomationSchedules, parseAutomationRuns, activeAutomationFailure, displayAutomationRuns } = new Function(
+  'invokeErrorCode', 'readStr', 'readNum', 'recordOrEmpty', stripTypeScriptTypes(source.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) +
+  '\nreturn { automationError, AutomationReadStore, parseAutomationSchedules, parseAutomationRuns, activeAutomationFailure, displayAutomationRuns };'
+)(invokeErrorCode, readStr, readNum, recordOrEmpty);
 const device = id => ({ deviceId: id, deviceName: id, platform: 'macos', remoteControlEnabled: true, online: true });
 function gate() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 
@@ -122,4 +124,11 @@ test('legacy optional recurring field remains periodic; only explicit false is a
   const rows = parseAutomationSchedules([{ id: 'old', cronExpr: '0 9 * * *' }, { id: 'once', recurring: false }]);
   assert.equal(rows.find(row => row.id === 'old').recurring, true);
   assert.equal(rows.find(row => row.id === 'once').recurring, false);
+});
+
+ test('plain RPC errors and repeated IPC wrappers classify correctly', () => {
+  for (const prefix of ['', '[IPC_ERROR] ', '[IPC_ERROR] [IPC_ERROR] ']) {
+    assert.equal(automationError(new Error(prefix + '[CHANNEL_NOT_ALLOWED] unavailable')), 'needs_update');
+    assert.equal(automationError(new Error(prefix + '[UNSUPPORTED_CAPABILITY] unavailable')), 'needs_update');
+  }
 });
