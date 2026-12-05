@@ -11,7 +11,7 @@ import {
 import { sentSessionMessageChipLabel } from '../main/ets/core/messages/SentQuotePresentation';
 import { freezeShareProjection } from '../main/ets/core/sharing/ConversationShareProjection';
 import { CONTINUE_AFTER_APP_EXIT_PROMPT, CONTINUE_AFTER_ERROR_PROMPT } from '../main/ets/core/messages/SessionTailPresentation';
-import { WorkPreviewRow, workPreviewRows } from '../main/ets/core/messages/WorkGroupPresentation';
+import { currentWorkStep, historyWorkPreviewLines, isRunningHistoryWorkLine, WorkPreviewRow, workPreviewRows } from '../main/ets/core/messages/WorkGroupPresentation';
 import { parseMessage, readStr, RemoteMessage } from '../main/ets/core/tasks/TaskModels';
 
 function renderingRecord(json: string): Record<string, Object> {
@@ -553,6 +553,47 @@ export default function v132RenderingTests() {
       }
       expect(sentSessionMessageChipLabel('🇨🇳🇨🇳')).assertEqual('🇨🇳🇨🇳');
       expect(sentSessionMessageChipLabel('a'.repeat(23) + 'e\u0301')).assertEqual('a'.repeat(23) + 'e\u0301');
+    });
+
+    // Unit, #15462: four different tools with only the oldest unsettled used to show four rows.
+    it('running_work_keeps_the_slow_call_in_its_three_row_preview', 0, () => {
+      const items = buildRenderItems([
+        renderingTool('slow', 1, 'Slow'), renderingTool('older', 2, 'Older'),
+        renderingResult('older-result', 'older', 3), renderingTool('second', 4, 'Second'),
+        renderingResult('second-result', 'second', 5), renderingTool('last', 6, 'Last'),
+        renderingResult('last-result', 'last', 7),
+      ], true);
+      const rows = workPreviewRows(items[0] as RenderWorkGroupItem);
+      expect(rows.map((row: WorkPreviewRow): string => row.tool?.toolUseId ?? '').join(',')).assertEqual('slow,second,last');
+      expect(rows[0].done).assertFalse();
+    });
+
+    // Unit, #15523: a Host can already send legacy five-line projections without local detail rows.
+    it('keeps_the_current_tool_in_a_host_preview_without_fetching_details', 0, () => {
+      const slow = renderingRecord('{"kind":"tool","key":"slow","status":"running"}');
+      const done = renderingRecord('{"kind":"tool","key":"done","status":"done"}');
+      const last = renderingRecord('{"kind":"thinking","key":"last"}');
+      const lines = historyWorkPreviewLines([slow, done, done, done, last]);
+      expect(lines.length).assertEqual(3);
+      expect(lines[currentWorkStep(lines, isRunningHistoryWorkLine)] === slow).assertTrue();
+      expect(lines[2] === last).assertTrue();
+    });
+
+    // Unit, #15471: starting a second activity must collapse the first phase, without hiding the current narration.
+    it('folds_completed_phases_during_the_turn_and_keeps_the_current_narration_outside', 0, () => {
+      const previous = renderingMessage('previous', 'assistant', 'Checking sources', 2);
+      const current = renderingMessage('current', 'assistant', 'Now verifying', 4);
+      const rows = [renderingMessage('user', 'user', 'Work'), renderingMessage('plan', 'thinking', 'Plan', 1),
+        previous, renderingMessage('explore', 'thinking', 'Explore', 3), current, renderingTool('verify', 5)];
+      for (const running of [true, false]) {
+        const items = buildRenderItems(rows, running);
+        expect(renderingTypes(items)).assertEqual('message|work_group|message|work_group');
+        expect((items[1] as RenderWorkGroupItem).children.length).assertEqual(3);
+        expect(rootRenderingMessage(items, 'previous') === undefined).assertTrue();
+        expect(nestedRenderingMessage(items, 'previous')?.message === previous).assertTrue();
+        expect(rootRenderingMessage(items, 'current')?.message === current).assertTrue();
+        expect((items[3] as RenderWorkGroupItem).isStreaming).assertEqual(running);
+      }
     });
 
     it('nested_work_preview_still_exposes_exact_tools_without_duplicate_results', 0, () => {
