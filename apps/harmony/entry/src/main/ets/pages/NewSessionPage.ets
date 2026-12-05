@@ -3028,6 +3028,13 @@ export struct NewSessionPageContent {
     const routeEngineText = harmonyV12String(this.getUIContext().getHostContext(), 'v139_route_engine');
     const keptModelName = this.currentModelLabel();
     const deviceNames = this.devices.slice();
+    let runtimeTicket: ModelRoutingTicket | null = null;
+    params.cancelRuntime = (): void => {
+      if (runtimeTicket !== null) AppServices.instance.modelRouting.cancel(runtimeTicket);
+      runtimeTicket = null;
+      params.beforeFirstInput = undefined;
+      params.onFirstInputAccepted = undefined;
+    };
     params.prepareRuntime = async (current: () => boolean): Promise<void> => {
       if (!selectedRoute) {
         if (!pluginChosen) await preparation.validateOrdinary(params, current);
@@ -3036,7 +3043,9 @@ export struct NewSessionPageContent {
       const routing = AppServices.instance.modelRouting;
       let ticket: ModelRoutingTicket | null = null;
       try {
+        params.cancelRuntime?.();
         ticket = await routing.prepare(deviceId, selectedRoute, routeContext);
+        runtimeTicket = ticket;
         if (!current()) { routing.cancel(ticket); return; }
         const route = routing.routeFor(ticket);
         if (route !== null) await preparation.applyRoutingCreation(params, route, current);
