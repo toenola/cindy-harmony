@@ -12,14 +12,29 @@ export class HistoryProjectionPage {
   hasMore: boolean = false;
 }
 
+export function projectedHistorySourceId(row: RemoteMessage): string {
+  return readStr(readObj(row.agentMeta, 'historyWork'), 'firstMessageId') || row.id;
+}
+
+function projectedHistoryBoundary(current: RemoteMessage[], latest: RemoteMessage[]): number {
+  if (latest.length === 0) return -1;
+  const first = latest[0];
+  const source = projectedHistorySourceId(first);
+  return current.findIndex((row: RemoteMessage) => row.id === first.id || projectedHistorySourceId(row) === source);
+}
+
 /** Mobile retains a prefix only when the new first source has an exact boundary. */
 export function projectedHistoryPrefix(current: RemoteMessage[], latest: RemoteMessage[], hasMore: boolean): RemoteMessage[] {
-  if (!hasMore || latest.length === 0) return [];
-  const first = latest[0];
-  const source = readStr(readObj(first.agentMeta, 'historyWork'), 'firstMessageId') || first.id;
-  const boundary = current.findIndex((row: RemoteMessage) => row.id === first.id
-    || (readStr(readObj(row.agentMeta, 'historyWork'), 'firstMessageId') || row.id) === source);
+  if (!hasMore) return [];
+  const boundary = projectedHistoryBoundary(current, latest);
   return boundary > 0 ? current.slice(0, boundary) : [];
+}
+
+/** Time detects a possible gap, never authorizes stitching. Same-time rows can have different rowids. */
+export function projectedHistoryNeedsBridge(prior: RemoteMessage[], latest: RemoteMessage[], hasMore: boolean): boolean {
+  return hasMore && prior.length > 0 && latest.length > 0
+    && projectedHistoryBoundary(prior, latest) < 0
+    && Date.parse(latest[0].createdAt) >= Date.parse(prior[0].createdAt);
 }
 
 export function historyViewUnavailable(message: string): boolean {
