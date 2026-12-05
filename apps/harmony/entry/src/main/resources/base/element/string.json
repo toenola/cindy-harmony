@@ -1,5 +1,14 @@
 {
   "string": [
+    {"name":"reading_appearance_section","value":"外观"},
+    {"name":"reading_appearance_size","value":"对话阅读字号"},
+    {"name":"reading_appearance_colors","value":"辨色友好状态色"},
+    {"name":"reading_appearance_local","value":"适用于这台设备，不改变导航、按钮或输入框字号。"},
+    {"name":"reading_appearance_preview","value":"这是对话正文的预览。"},
+    {"name":"reading_appearance_online","value":"在线"},
+    {"name":"reading_appearance_connecting","value":"连接中"},
+    {"name":"reading_appearance_offline","value":"离线"},
+    {"name":"reading_appearance_save_failed","value":"外观偏好未保存"},
     {"name": "chat_public_group", "value": "公开群"},
     {"name": "chat_public_address_shared", "value": "所有群成员共用此公开地址。"},
     {"name": "chat_public_address_unavailable", "value": "群公开地址无效或已停用。"},

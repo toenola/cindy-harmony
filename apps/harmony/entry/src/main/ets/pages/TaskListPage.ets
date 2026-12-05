@@ -1,3 +1,4 @@
+import { FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
 import { i18n } from '@kit.LocalizationKit';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { CompanionStrip, readCompanionCompact, writeCompanionCompact } from '../components/companions/CompanionStrip';
@@ -203,6 +204,7 @@ interface ScopedTaskRowsBinding {
 @Entry
 @Component
 struct TaskListPage {
+  @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private colorMode: number = -1;
   @State devices: PresenceSnapshot[] = [];
   @State entries: TaskListEntry[] = [];
@@ -3475,8 +3477,8 @@ struct TaskListPage {
         .width(8)
         .height(8)
         .fill(this.connectionStatus === 'connecting'
-          ? $r('app.color.warn')
-          : $r('app.color.text_tertiary'))
+          ? readingStatusColor('attention', this.friendlyStatus, $r('app.color.warn'))
+          : readingStatusColor('error', this.friendlyStatus, $r('app.color.text_tertiary')))
       Text(this.connectionStatus === 'connecting' ? '正在连接电脑…' : '连接已断开，任务可能不是最新状态')
         .fontSize(12)
         .fontColor($r('app.color.text_secondary'))
@@ -3574,9 +3576,11 @@ struct TaskListPage {
 
   private teammateDot(row: TeammateRosterEntry): Resource | null {
     const status = this.teammateStatus(row);
-    if (status === 'error') return $r('app.color.danger');
-    if (status === 'waiting' || row.replyAt > Math.max(0, row.readAt)) return $r('app.color.accent');
-    return status === 'running' ? $r('app.color.text_secondary') : null;
+    if (status === 'error') return readingStatusColor('error', this.friendlyStatus, $r('app.color.danger'));
+    if (status === 'waiting' || row.replyAt > Math.max(0, row.readAt)) {
+      return readingStatusColor('awaiting', this.friendlyStatus, $r('app.color.accent'));
+    }
+    return status === 'running' ? readingStatusColor('attention', this.friendlyStatus, $r('app.color.text_secondary')) : null;
   }
 
   private teammateStatusLabel(row: TeammateRosterEntry): string {
@@ -4134,28 +4138,28 @@ struct TaskListPage {
         LoadingProgress()
           .width(13)
           .height(13)
-          .color($r('app.color.text_secondary'))
+          .color(readingStatusColor('attention', this.friendlyStatus, $r('app.color.text_secondary')))
         Text('运行中')
           .fontSize(11)
           .fontColor($r('app.color.text_secondary'))
       }
     } else if (this.taskRightStatusKind(entry) === 'waiting') {
       Row({ space: 5 }) {
-        Circle().width(7).height(7).fill($r('app.color.accent'))
+        Circle().width(7).height(7).fill(readingStatusColor('awaiting', this.friendlyStatus, $r('app.color.accent')))
         Text('待处理')
           .fontSize(11)
           .fontColor($r('app.color.accent'))
       }
     } else if (this.taskRightStatusKind(entry) === 'error') {
       Row({ space: 5 }) {
-        Circle().width(7).height(7).fill($r('app.color.danger'))
+        Circle().width(7).height(7).fill(readingStatusColor('error', this.friendlyStatus, $r('app.color.danger')))
         Text('失败')
           .fontSize(11)
           .fontColor($r('app.color.danger'))
       }
     } else if (this.taskRightStatusKind(entry) === 'done') {
       Row({ space: 5 }) {
-        Circle().width(7).height(7).fill($r('app.color.success'))
+        Circle().width(7).height(7).fill(readingStatusColor('positive', this.friendlyStatus, $r('app.color.success')))
         Text('已完成')
           .fontSize(11)
           .fontColor($r('app.color.success'))

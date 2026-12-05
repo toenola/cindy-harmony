@@ -1,3 +1,5 @@
+import { UiSegmented } from '../components/common/UiSegmented';
+import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, READING_SIZE_KEY, readingFont, readingStatusColor, StatusTone } from '../core/settings/ReadingAppearance';
 import { UiEmptyState } from '../components/common/UiStatus';
 import { uiAccessibleString } from '../components/common/UiAccessibility';
 import {
@@ -16,7 +18,7 @@ import { RelaySettingsPanel } from '../components/RelaySettingsPanel';
  * 本页只调整它的分组、行高和颜色语义；推送开关、token 获取/刷新/删除流程不改。
  */
 
-import { router } from '@kit.ArkUI';
+import { LengthMetrics, router } from '@kit.ArkUI';
 import { uiToast, uiNotice } from '../components/common/UiOverlay';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -53,6 +55,61 @@ struct SettingsPage {
   @State taskCompletionPushBusy: boolean = false;
   @State taskCompletionPushToken: string = '';
   @State taskCompletionPushStatus: string = '';
+
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
+  @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
+  @State private appearanceSaving: boolean = false;
+
+  private async saveAppearance(size: number, friendly: boolean): Promise<void> {
+    if (this.appearanceSaving || (size === this.readingSize && friendly === this.friendlyStatus)) return;
+    this.appearanceSaving = true;
+    try {
+      const appearance = AppServices.instance.readingAppearance;
+      if (size !== this.readingSize) await appearance.setReadingSize(size);
+      else await appearance.setFriendlyStatus(friendly);
+    } catch (_) {
+      uiToast(this.getUIContext(), $r('app.string.reading_appearance_save_failed'));
+    } finally {
+      this.appearanceSaving = false;
+    }
+  }
+
+  @Builder
+  appearanceStatusSample(label: Resource, tone: StatusTone, normal: Resource) {
+    Row({ space: 5 }) {
+      Circle().width(8).height(8).fill(readingStatusColor(tone, this.friendlyStatus, normal))
+        .accessibilityLevel('no')
+      Text(label).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary'))
+    }
+  }
+
+  @Builder
+  readingAppearanceGroup() {
+    UiListGroup({ outlined: true, heading: $r('app.string.reading_appearance_section'),
+      footer: $r('app.string.reading_appearance_local') }) {
+      Column({ space: 8 }) {
+        Text($r('app.string.reading_appearance_size')).fontSize(UI_FONT_BODY)
+          .fontColor($r('app.color.text_primary')).width('100%')
+        UiSegmented({ labels: ['88%', '94%', '100%', '112%', '125%'], selectedIndex: this.readingSize,
+          onSelectionChange: (index: number): void => { void this.saveAppearance(index, this.friendlyStatus); } })
+          .constraintSize({ minHeight: 44 }).enabled(!this.appearanceSaving)
+      }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 8 })
+      this.settingsDivider()
+      VoiceSettingToggleRow({ label: $r('app.string.reading_appearance_colors'), checkedValue: this.friendlyStatus,
+        rowEnabled: !this.appearanceSaving,
+        onChange: (friendly: boolean): void => { void this.saveAppearance(this.readingSize, friendly); } })
+      this.settingsDivider()
+      Column({ space: 8 }) {
+        Text($r('app.string.reading_appearance_preview')).fontSize(readingFont('17fp', this.readingSize))
+          .lineHeight(readingFont('27fp', this.readingSize)).fontColor($r('app.color.text_primary')).width('100%')
+        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(14), cross: LengthMetrics.vp(6) } }) {
+          this.appearanceStatusSample($r('app.string.reading_appearance_online'), 'positive', $r('app.color.success'))
+          this.appearanceStatusSample($r('app.string.reading_appearance_connecting'), 'attention', $r('app.color.warn'))
+          this.appearanceStatusSample($r('app.string.reading_appearance_offline'), 'error', $r('app.color.danger'))
+        }.width('100%')
+      }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 14 })
+    }
+  }
 
   @StorageProp(VOICE_INPUT_ENABLED_KEY) private voiceInputEnabled: boolean = VOICE_SETTING_DEFAULT;
   @StorageProp(VOICE_END_CUE_KEY) private voiceEndCueAllowed: boolean = VOICE_SETTING_DEFAULT;
@@ -572,9 +629,9 @@ struct SettingsPage {
             .width(7)
             .height(7)
             .fill(this.relayStatus === 'online'
-              ? $r('app.color.success')
+              ? readingStatusColor('positive', this.friendlyStatus, $r('app.color.success'))
               : this.relayStatus === 'connecting'
-                ? $r('app.color.warn') : $r('app.color.text_tertiary'))
+                ? readingStatusColor('attention', this.friendlyStatus, $r('app.color.warn')) : $r('app.color.text_tertiary'))
           Text(`${this.relayLabel()} · ${this.relayDetail()}`)
             .fontSize(uiFontSize(12))
             .lineHeight(uiLineHeight(17))
@@ -606,6 +663,8 @@ struct SettingsPage {
         Scroll() {
           Column({ space: 20 }) {
             this.accountHeader()
+
+            this.readingAppearanceGroup()
 
             RelaySettingsPanel({ otherSettings: this.otherSettingsRows })
 

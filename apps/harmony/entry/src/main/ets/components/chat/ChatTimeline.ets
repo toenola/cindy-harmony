@@ -1,3 +1,4 @@
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
 import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { chatCards, ChatCardView } from '../../core/chat/ChatCards';
 import { ChatMessage, ChatBlock, ChatReaction, chatMessageText } from '../../core/chat/ChatModels';
@@ -7,6 +8,7 @@ import { ChatStrings } from '../../core/chat/ChatStrings';
 
 @Component
 export struct ChatTimeline {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @Prop locale: string = 'zh-CN';
   @Prop interactive: boolean = true;
   @Prop allowTopics: boolean = true;
@@ -34,7 +36,7 @@ export struct ChatTimeline {
           Column({ space: UI_SPACE_INLINE }) {
             Text(message.author.name).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
               .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.onMention(message)))
-            Text(message.deleted ? this.labels.removed : message.content.map((block: ChatBlock): string => block.namespace === 'cindy.quote' ? chatQuotePreview(block, this.messages, this.labels.removed) : (block.text ?? block.fallback ?? block.caption ?? '')).join('\n')).fontSize(UI_FONT_BODY)
+            Text(message.deleted ? this.labels.removed : message.content.map((block: ChatBlock): string => block.namespace === 'cindy.quote' ? chatQuotePreview(block, this.messages, this.labels.removed) : (block.text ?? block.fallback ?? block.caption ?? '')).join('\n')).fontSize(readingFont(UI_FONT_BODY, this.readingSize))
               .fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice).width('100%')
             if (!message.deleted) {
               ForEach(chatCards(message), (card: ChatCardView) => {

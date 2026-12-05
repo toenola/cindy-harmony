@@ -1,3 +1,4 @@
+import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, READING_SIZE_KEY, readingFont, readingMultiplier, readingStatusColor } from '../core/settings/ReadingAppearance';
 import { SubagentConversationPanel } from '../components/SubagentConversationPanel';
 import { modelRouteQuotaHints, readModelRouteQuotas } from '../core/model-routing/ModelRouteQuota';
 import {
@@ -444,6 +445,7 @@ const TODO_STATUS_FRAME_RATE: ExpectedFrameRateRange = {
 /** 真实运行步骤使用 16vp 呼吸圆点；空闲/失败后由调用方切回静态状态。 */
 @Component
 struct TodoRunningStatusIcon {
+  @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @State breathOpacity: number = 1;
   private reduceMotion: boolean = false;
 
@@ -460,7 +462,7 @@ struct TodoRunningStatusIcon {
       Circle()
         .width(TODO_STATUS_ACTIVE_DOT_SIZE)
         .height(TODO_STATUS_ACTIVE_DOT_SIZE)
-        .fill($r('app.color.chat_status_accent'))
+        .fill(readingStatusColor('attention', this.friendlyStatus, $r('app.color.chat_status_accent')))
     }
     .width(TODO_STATUS_ICON_SIZE)
     .height(TODO_STATUS_ICON_SIZE)
@@ -755,6 +757,8 @@ interface TaskPrimaryButtonBinding {
 
 @Component
 export struct TaskPageContent {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
+  @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private systemBarColorMode: number = -1;
 
   private taskSystemBarStyle(): window.SystemBarStyle | undefined {
@@ -8776,8 +8780,8 @@ export struct TaskPageContent {
 
       if (item.text.length > 0) {
         Text(item.text)
-          .fontSize(UI_FONT_CHAT_BODY)
-          .lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+          .fontSize(readingFont(UI_FONT_CHAT_BODY, this.readingSize))
+          .lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontColor($r('app.color.text_primary'))
           .width('100%')
           .maxLines(8)
@@ -10572,15 +10576,16 @@ export struct TaskPageContent {
     Column({ space: 6 }) {
       Row({ space: 8 }) {
         if (this.agentTaskStatus(item) === 'running') {
-          LoadingProgress().width(16).height(16).color($r('app.color.text_tertiary'))
+          LoadingProgress().width(16).height(16)
+            .color(readingStatusColor('attention', this.friendlyStatus, $r('app.color.text_tertiary')))
         } else if (this.agentTaskStatus(item) === 'failed') {
           SymbolGlyph($r('sys.symbol.exclamationmark_circle'))
             .fontSize(uiFontSize(16))
-            .fontColor([$r('app.color.danger')])
+            .fontColor([readingStatusColor('error', this.friendlyStatus, $r('app.color.danger'))])
         } else {
           SymbolGlyph($r('sys.symbol.checkmark'))
             .fontSize(uiFontSize(15))
-            .fontColor([$r('app.color.text_tertiary')])
+            .fontColor([readingStatusColor('positive', this.friendlyStatus, $r('app.color.text_tertiary'))])
         }
         Column({ space: 1 }) {
           Text(this.agentTaskTitle(item))
@@ -10712,9 +10717,11 @@ export struct TaskPageContent {
       ? this.v12String('v12_status_duration', label, this.formatDuration(item.durationMs)) : label;
   }
 
-  private subagentStatusTint(status: string): Resource {
-    if (status === 'failed') return $r('app.color.danger');
-    if (status === 'running') return $r('app.color.chat_status_accent');
+  private subagentStatusTint(status: string, indicator: boolean = false): Resource {
+    const friendly = indicator && this.friendlyStatus;
+    if (status === 'failed') return readingStatusColor('error', friendly, $r('app.color.danger'));
+    if (status === 'running') return readingStatusColor('attention', friendly, $r('app.color.chat_status_accent'));
+    if (status === 'completed') return readingStatusColor('positive', friendly, $r('app.color.text_tertiary'));
     return $r('app.color.text_tertiary');
   }
 
@@ -10835,7 +10842,7 @@ export struct TaskPageContent {
         } else {
           SymbolGlyph($r('sys.symbol.checkmark'))
             .fontSize(uiFontSize(14))
-            .fontColor([this.subagentStatusTint(item.status)])
+            .fontColor([this.subagentStatusTint(item.status, true)])
         }
         Column({ space: 1 }) {
           Text(this.subagentTitle(item))
@@ -11168,14 +11175,16 @@ export struct TaskPageContent {
     Row({ space: 6 }) {
       if (isRunningHistoryWorkLine(line)) {
         LoadingProgress().width(14).height(14).margin({ left: 1, right: 1 })
-          .color(current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))
+          .color(readingStatusColor('attention', this.friendlyStatus,
+            current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary')))
       } else {
         SymbolGlyph(readStr(line, 'kind') === 'tool'
           ? (line['hasError'] === true ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark'))
           : $r('sys.symbol.wand_and_stars'))
           .fontSize(uiFontSize(14))
-          .fontColor([line['hasError'] === true ? $r('app.color.danger')
-            : (current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))])
+          .fontColor([line['hasError'] === true ? readingStatusColor('error', this.friendlyStatus, $r('app.color.danger'))
+            : (readStr(line, 'kind') === 'tool' ? readingStatusColor('positive', this.friendlyStatus,
+              current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary')) : $r('app.color.text_tertiary'))])
           .width(16)
       }
       Text() {
@@ -12792,7 +12801,7 @@ export struct TaskPageContent {
     .width('100%')
     .constraintSize({
       maxHeight: this.isUserBodyFolded(item)
-        ? Math.ceil(this.collapsedMessageLines(item) * UI_CHAT_BODY_LINE_FP * getSystemFontSizeScale()) : undefined,
+        ? Math.ceil(this.collapsedMessageLines(item) * UI_CHAT_BODY_LINE_FP * readingMultiplier(this.readingSize) * getSystemFontSizeScale()) : undefined,
     })
     .clip(true)
 
@@ -13785,8 +13794,8 @@ export struct TaskPageContent {
       } else {
         // 自动化消息使用更紧的 4/3 行策略；手打消息保持 14/10。
         Text(seg.text)
-          .fontSize(UI_FONT_CHAT_BODY)
-          .lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+          .fontSize(readingFont(UI_FONT_CHAT_BODY, this.readingSize))
+          .lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .copyOption(CopyOptions.LocalDevice)
           .maxLines(this.collapsedMessageLines(item))
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -14052,18 +14061,20 @@ export struct TaskPageContent {
         if (t.hasError) {
           SymbolGlyph($r('sys.symbol.exclamationmark_circle'))
             .fontSize(uiFontSize(15))
-            .fontColor([$r('app.color.danger')])
+            .fontColor([readingStatusColor('error', this.friendlyStatus, $r('app.color.danger'))])
             .width(16)
         } else if (t.hasResult) {
           SymbolGlyph($r('sys.symbol.checkmark'))
             .fontSize(uiFontSize(14))
-            .fontColor([current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary')])
+            .fontColor([readingStatusColor('positive', this.friendlyStatus,
+              current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))])
             .width(16)
         } else {
           LoadingProgress()
             .width(14)
             .height(14)
-            .color(current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))
+            .color(readingStatusColor('attention', this.friendlyStatus,
+              current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary')))
             .margin({ left: 1, right: 1 })
         }
         Text(action.label)
@@ -14478,7 +14489,7 @@ export struct TaskPageContent {
           (index ?? 0) > 0 && blocks[(index ?? 0) - 1]?.type === 'list_item')
       }, (block: MdSelectableTextBlock) => block.key)
     }
-    .fontSize(UI_FONT_CHAT_BODY)
+    .fontSize(readingFont(UI_FONT_CHAT_BODY, this.readingSize))
     .copyOption(selectable ? CopyOptions.LocalDevice : CopyOptions.None)
     .fontWeight(FontWeight.Regular)
     .fontColor($r('app.color.text_primary'))
@@ -14494,13 +14505,14 @@ export struct TaskPageContent {
   selectableMarkdownTextBlock(block: MdSelectableTextBlock, index: number, followsListItem: boolean) {
     if (index > 0) {
       Span('\n\n')
-        .fontSize('4fp').lineHeight(followsListItem && block.type === 'list_item' ? '5fp' : '13fp')
+        .fontSize(readingFont('4fp', this.readingSize))
+        .lineHeight(readingFont(followsListItem && block.type === 'list_item' ? '5fp' : '13fp', this.readingSize))
     }
     if (block.type === 'list_item') {
       Span(block.checked >= 0
         ? (block.checked === 1 ? '☑ ' : '☐ ')
         : (block.ordered ? `${block.marker} ` : '• '))
-        .fontSize(UI_FONT_CHAT_BODY).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+        .fontSize(readingFont(UI_FONT_CHAT_BODY, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
         .fontWeight(FontWeight.Regular)
         .fontColor($r('app.color.text_secondary'))
     }
@@ -14518,34 +14530,34 @@ export struct TaskPageContent {
     ForEach(this.sentInlineTokens(tokens), (t: InlineToken) => {
       if (t.kind === 'code') {
         Span(t.value)
-          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontFamily('monospace').fontColor($r('app.color.code_text'))
           .textBackgroundStyle({ color: $r('sys.color.comp_background_tertiary'), radius: 4 })
       } else if (t.kind === 'strong') {
         Span(t.value)
-          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
       } else if (t.kind === 'emphasis') {
         Span(t.value)
-          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontStyle(FontStyle.Italic).fontColor($r('app.color.text_primary'))
       } else if (t.kind === 'strikethrough') {
         Span(t.value)
-          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontColor($r('app.color.text_primary'))
           .decoration({ type: TextDecorationType.LineThrough })
       } else if (t.kind === 'math') {
         Span(t.value)
-          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontFamily('serif').fontStyle(FontStyle.Italic)
           .fontColor($r('app.color.code_text'))
       } else if (t.kind === 'link' && parseSessionDeepLink(this.normalizedSessionLink(t.url)) !== null) {
         Span(this.sentInlineLinkLabel(t))
-          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontColor($r('app.color.text_primary'))
           .textBackgroundStyle({ color: $r('app.color.bg_chip') })
@@ -14553,7 +14565,7 @@ export struct TaskPageContent {
           .onClick(() => this.openUrl(this.normalizedSessionLink(t.url)))
       } else if (t.kind === 'link' && this.isLocalReference(t.url)) {
         Span(t.value)
-          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontFamily('monospace').fontColor($r('app.color.code_text'))
           .textBackgroundStyle({ color: $r('app.color.bg_chip') })
@@ -14566,14 +14578,14 @@ export struct TaskPageContent {
             uiMenuOptions((): void => { if (this.workdirChipMenu === t.seq) this.workdirChipMenu = -1; }))
       } else if (t.kind === 'link') {
         Span(t.value)
-          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontColor($r('app.color.text_primary'))
           .decoration({ type: TextDecorationType.Underline })
           .onClick(() => this.openUrl(t.url))
       } else {
         Span(t.value)
-          .fontSize(fontSize).lineHeight(UI_CHAT_BODY_LINE_HEIGHT)
+          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontColor($r('app.color.text_primary'))
       }
@@ -14628,13 +14640,13 @@ export struct TaskPageContent {
           this.mdInlineContent(b.inlineTokens, UI_FONT_SECONDARY, false, true)
         }
         .width('100%')
-        .padding({ left: 10 })
+        .padding({ left: 10 * readingMultiplier(this.readingSize) })
         .border({ width: { left: 3 }, color: { left: $r('app.color.border') } })
       } else {
         Row() {
           this.inlineTokensText(b.inlineTokens, UI_FONT_SECONDARY, false, true, true)
         }
-          .padding({ left: 10 })
+          .padding({ left: 10 * readingMultiplier(this.readingSize) })
           .border({ width: { left: 3 }, color: { left: $r('app.color.border') } })
           .width('100%')
       }
@@ -14656,7 +14668,7 @@ export struct TaskPageContent {
       Column({ space: 4 }) {
         Text(b.code)
           .wordBreak(WordBreak.BREAK_ALL)
-          .fontSize(UI_FONT_SECONDARY)
+          .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
           .fontFamily('monospace')
           .copyOption(CopyOptions.LocalDevice)
           .fontColor($r('app.color.code_text'))
@@ -14688,7 +14700,7 @@ export struct TaskPageContent {
             .fontColor([$r('app.color.accent')])
         }
       }
-      .width(17)
+      .width(17 * readingMultiplier(this.readingSize))
       .height(17)
       .justifyContent(FlexAlign.Center)
       .border({ width: 1, color: (b.itemChecked[index] ?? 0) === 1
@@ -14698,7 +14710,7 @@ export struct TaskPageContent {
     } else {
       Text(b.itemOrdered[index] === true
         ? (b.itemMarkers[index] ?? `${index + 1}.`) : '•')
-        .fontSize(UI_FONT_CHAT_BODY)
+        .fontSize(readingFont(UI_FONT_CHAT_BODY, this.readingSize))
         .fontColor($r('app.color.text_secondary'))
     }
   }
@@ -14959,8 +14971,8 @@ export struct TaskPageContent {
         }
       }, (t: InlineToken) => `${t.seq}`)
     }
-    .fontSize(fontSize)
-    .lineHeight(fontSize === UI_FONT_CHAT_BODY ? UI_CHAT_BODY_LINE_HEIGHT : 0)
+    .fontSize(readingFont(fontSize, this.readingSize))
+    .lineHeight(fontSize === UI_FONT_CHAT_BODY ? readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize) : 0)
     .copyOption(CopyOptions.LocalDevice)
     .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
     .fontColor(secondary ? $r('app.color.text_secondary') : $r('app.color.text_primary'))
@@ -17145,6 +17157,7 @@ const WORKER_TAB_MAX_WIDTH = 160;
 /** Both layouts use the same task content and host-owned Worker identities. */
 @Component
 export struct OrcaTaskDetail {
+  @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @Prop @Watch('taskChanged') paneDeviceId: string = '';
   @Prop @Watch('taskChanged') paneSessionId: string = '';
   @Prop paneMessageClientId: string = '';
@@ -17597,9 +17610,9 @@ export struct OrcaTaskDetail {
       if (this.workerDot(worker) === 'attention') {
         Circle().width(6).height(6).fill($r('app.color.accent'))
       } else if (this.workerDot(worker) === 'error') {
-        Circle().width(6).height(6).fill($r('app.color.danger'))
+        Circle().width(6).height(6).fill(readingStatusColor('error', this.friendlyStatus, $r('app.color.danger')))
       } else if (this.workerDot(worker) === 'running') {
-        Circle().width(6).height(6).fill($r('app.color.chat_status_accent'))
+        Circle().width(6).height(6).fill(readingStatusColor('attention', this.friendlyStatus, $r('app.color.chat_status_accent')))
       }
     }
     .width(20)

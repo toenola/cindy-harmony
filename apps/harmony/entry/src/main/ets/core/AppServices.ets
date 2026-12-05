@@ -1,3 +1,4 @@
+import { ReadingAppearance } from './settings/ReadingAppearance';
 import { ModelDisplayNameCache } from './tasks/ModelDisplayNameCache';
 import { VoiceInputPreferences } from './voice/VoiceInputPreferences';
 import { getVoiceHistoryStore } from './voice/VoiceHistoryStore';
@@ -176,6 +177,7 @@ export class AppServices {
     new VoiceInputPreferences((key: string, value: boolean): void => {
       AppStorage.setOrCreate<boolean>(key, value);
     });
+  readonly readingAppearance: ReadingAppearance = new ReadingAppearance();
   private readonly settingsStore: SecureStore = new SecureStore();
   readonly cloudChat: CloudChatRuntime = new CloudChatRuntime(this.auth, this.settingsStore);
   usageCards: UsageCardStore | null = null;
@@ -647,6 +649,7 @@ export class AppServices {
       this.voiceDictionary.init(context),
       getVoiceHistoryStore().init(context),
       this.voiceInputPreferences.init(context),
+      this.readingAppearance.init(context),
       this.settingsStore.init(context),
       this.messages.initCache(context),
     ]);

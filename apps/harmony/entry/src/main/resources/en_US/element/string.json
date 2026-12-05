@@ -1,5 +1,14 @@
 {
   "string": [
+    {"name":"reading_appearance_section","value":"Appearance"},
+    {"name":"reading_appearance_size","value":"Conversation text size"},
+    {"name":"reading_appearance_colors","value":"Colorblind-friendly status colors"},
+    {"name":"reading_appearance_local","value":"Applies on this device. Navigation, buttons and the message field keep their size."},
+    {"name":"reading_appearance_preview","value":"This is how conversation text will look."},
+    {"name":"reading_appearance_online","value":"Online"},
+    {"name":"reading_appearance_connecting","value":"Connecting"},
+    {"name":"reading_appearance_offline","value":"Offline"},
+    {"name":"reading_appearance_save_failed","value":"Appearance preference not saved"},
     {"name": "chat_public_group", "value": "Public group"},
     {"name": "chat_public_address_shared", "value": "All group members share this public address."},
     {"name": "chat_public_address_unavailable", "value": "This public group address is invalid or has been disabled."},

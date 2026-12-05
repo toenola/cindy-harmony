@@ -1,6 +1,22 @@
 {
   "color": [
     {
+      "name": "status_friendly_positive",
+      "value": "#00689E"
+    },
+    {
+      "name": "status_friendly_attention",
+      "value": "#865300"
+    },
+    {
+      "name": "status_friendly_error",
+      "value": "#973966"
+    },
+    {
+      "name": "status_friendly_awaiting",
+      "value": "#00685D"
+    },
+    {
       "name": "start_window_background",
       "value": "#FAECDD"
     },

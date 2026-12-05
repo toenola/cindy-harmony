@@ -1,5 +1,14 @@
 {
   "string": [
+    {"name":"reading_appearance_section","value":"外觀"},
+    {"name":"reading_appearance_size","value":"對話閱讀字級"},
+    {"name":"reading_appearance_colors","value":"辨色友善狀態色"},
+    {"name":"reading_appearance_local","value":"適用於這部裝置，不改變導覽、按鈕或輸入框字級。"},
+    {"name":"reading_appearance_preview","value":"這是對話正文的預覽。"},
+    {"name":"reading_appearance_online","value":"上線"},
+    {"name":"reading_appearance_connecting","value":"連線中"},
+    {"name":"reading_appearance_offline","value":"離線"},
+    {"name":"reading_appearance_save_failed","value":"外觀偏好未儲存"},
     {"name": "chat_public_group", "value": "公開群"},
     {"name": "chat_public_address_shared", "value": "所有群成員共用此公開位址。"},
     {"name": "chat_public_address_unavailable", "value": "群公開位址無效或已停用。"},
