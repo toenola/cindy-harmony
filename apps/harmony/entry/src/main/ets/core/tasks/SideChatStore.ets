@@ -65,7 +65,12 @@ export class SideChatStore {
   private async saved(key: string): Promise<SavedSideChat[]> {
     const raw = await this.storage.get(key, '');
     if (!raw) return [];
-    return JSON.parse(raw) as SavedSideChat[];
+    try {
+      const rows = JSON.parse(raw) as Object;
+      if (!Array.isArray(rows)) return [];
+      return (rows as SavedSideChat[]).filter((row: SavedSideChat): boolean =>
+        row !== null && typeof row.id === 'string' && typeof row.createdAt === 'string');
+    } catch (error) { return []; }
   }
   private update(key: string, child: SavedSideChat, add: boolean): Promise<void> {
     const change = async (): Promise<void> => {

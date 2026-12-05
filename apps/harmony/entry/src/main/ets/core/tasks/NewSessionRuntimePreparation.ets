@@ -11,8 +11,6 @@ import { ModelRoute } from '../model-routing/ModelRoutingModels';
 import { routedCreationRuntime, routedAcpEngine, routedAcpExecutionDevice } from '../model-routing/ModelRoutingCreation';
 import { NewSessionCreationParams } from './NewSessionCreationStore';
 type NewAgentKind = 'claude-code' | 'codex' | 'pi';
-type RuntimeModelOption = ComposerModelOption;
-const parseComposerProviderModelOptions = parseProviderModelOptions;
 
 /** All inputs are creation snapshots; leaving the editor does not invalidate the pipeline. */
 export class NewSessionRuntimePreparation {
@@ -72,7 +70,7 @@ export class NewSessionRuntimePreparation {
     if (!isCurrent()) throw new Error('MODEL_ROUTING_STALE');
     const capabilities = recordOrEmpty(rawCapabilities);
     if (!Array.isArray(capabilities['permissionModes'])) throw new Error('MODEL_ROUTING_CAPABILITIES_UNAVAILABLE');
-    let row: RuntimeModelOption | undefined = undefined;
+    let row: ComposerModelOption | undefined = undefined;
     if (!route.agentDeviceId) {
       const providerRequest = new DlInvokeOptions(); providerRequest.channel = 'maker:provider:list';
       const providerOptions = new ProviderListOptions(); providerOptions.capabilities = ['provider-logo-kinds-v2']; providerRequest.args = [providerOptions];
@@ -80,8 +78,8 @@ export class NewSessionRuntimePreparation {
         const payload = unwrapInvokeResult(await AppServices.instance.client.invoke(params.deviceId, providerRequest));
         if (!isCurrent()) throw new Error('MODEL_ROUTING_STALE');
         if (!hasProviderCatalog(payload)) throw new Error('MODEL_ROUTING_CATALOG_INVALID');
-        const rows = parseComposerProviderModelOptions(payload, kind, parseModelVisibilityOverrides(payload), undefined);
-        row = rows.find((option: RuntimeModelOption): boolean => option.id === route.model && option.providerId === route.providerId);
+        const rows = parseProviderModelOptions(payload, kind, parseModelVisibilityOverrides(payload), undefined);
+        row = rows.find((option: ComposerModelOption): boolean => option.id === route.model && option.providerId === route.providerId);
         if (!row || row.suspended || row.availability === 'requires_payment') throw new Error('MODEL_ROUTING_SOURCE_UNAVAILABLE');
       } catch (error) {
         if (!providerCatalogUnavailable(String(error))) {
@@ -92,7 +90,7 @@ export class NewSessionRuntimePreparation {
       }
     } else {
       const hint: ModelSelectionHint = { model: route.model, providerId: route.providerId };
-      row = remoteAgentModelOptions(this.remoteCatalogs, kind, hint, route.agentDeviceId).find((option: RuntimeModelOption): boolean =>
+      row = remoteAgentModelOptions(this.remoteCatalogs, kind, hint, route.agentDeviceId).find((option: ComposerModelOption): boolean =>
         option.agentDeviceId === route.agentDeviceId && option.providerId === route.providerId && option.id === route.model);
     }
     if (!isCurrent()) throw new Error('MODEL_ROUTING_STALE');

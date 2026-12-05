@@ -64,7 +64,7 @@ import {
 import { AppServices } from '../core/AppServices';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
-import { RemoteSession, readStr, recordOrEmpty, sessionProjectDirectory } from '../core/tasks/TaskModels';
+import { RemoteSession, readStr, sessionProjectDirectory } from '../core/tasks/TaskModels';
 import { HomeModulePanel, HomeModuleRequest } from '../components/HomeModulePanel';
 import { SessionLiveActivity, SessionMetaPatch, unwrapInvokeResult } from '../core/tasks/TaskStore';
 import {
@@ -2306,17 +2306,18 @@ struct TaskListPage {
     try {
       await app.openLink(entry.deviceId);
       const identity = this.titleHostIdentity(entry.deviceId);
-      const options = new DlInvokeOptions(); options.channel = 'maker:fork';
-      const request: Record<string, Object> = {}; request['action'] = 'capabilities'; options.args = [request];
-      options.preSend = (): void => {
-        if (!this.pageActive || lifecycle !== this.pageLifecycleGeneration || owner !== app.moduleScope)
-          throw new Error('[CANCELLED]');
-      };
-      const capabilities = recordOrEmpty(unwrapInvokeResult(await app.client.invoke(entry.deviceId, options)));
+      const available = await app.taskForks.supported(async (channel: string, args: Object[]): Promise<Object | undefined> => {
+        const options = new DlInvokeOptions(); options.channel = channel; options.args = args;
+        options.preSend = (): void => {
+          if (!this.pageActive || lifecycle !== this.pageLifecycleGeneration || owner !== app.moduleScope)
+            throw new Error('[CANCELLED]');
+        };
+        return unwrapInvokeResult(await app.client.invoke(entry.deviceId, options));
+      });
       if (!this.pageActive || lifecycle !== this.pageLifecycleGeneration || owner !== app.moduleScope
         || identity !== this.titleHostIdentity(entry.deviceId)) return;
       const supported = new Map(this.forkSupportedHosts);
-      if (capabilities['forkRequestVersion'] === 1) supported.set(entry.deviceId, identity);
+      if (available) supported.set(entry.deviceId, identity);
       else supported.delete(entry.deviceId);
       this.forkSupportedHosts = supported;
     } catch (error) {

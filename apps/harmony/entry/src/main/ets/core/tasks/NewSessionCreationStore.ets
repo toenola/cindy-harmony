@@ -282,8 +282,9 @@ export class NewSessionCreationStore {
     additionalImages: RemoteImageRef[] = [],
     additionalFiles: RemoteSerializedAttachment[] = [],
   ): Promise<string> {
-    const probe = task.hostCreateAttempted ? await this.probeCreatedSessionForRecovery(task) : new NewSessionExactProbeResult();
-    if (!task.hostCreateAttempted) probe.status = 'missing';
+    let probe: NewSessionExactProbeResult;
+    if (task.hostCreateAttempted) probe = await this.probeCreatedSessionForRecovery(task);
+    else { probe = new NewSessionExactProbeResult(); probe.status = 'missing'; }
     if (!this.isCurrent(task)) return 'cancelled';
     const action = decideNewSessionRecoveryAction(intent, probe.status);
     if (action === 'hold') {
