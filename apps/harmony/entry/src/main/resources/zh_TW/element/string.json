@@ -549,6 +549,15 @@
     {"name": "permission_card_always", "value": "一律允許"},
     {"name": "permission_card_once", "value": "允許一次"},
     {"name": "permission_card_confirm", "value": "確認允許"},
-    {"name": "permission_card_armed", "value": "再次點選「確認允許」才會執行；若不確定，請選擇拒絕。"}
+    {"name": "permission_card_armed", "value": "再次點選「確認允許」才會執行；若不確定，請選擇拒絕。"},
+    {"name":"turn_status_retrying","value":"正在重試…"},
+    {"name":"v142_recovery_switch_source","value":"正在切換模型來源…"},
+    {"name":"v142_recovery_retry_source","value":"正在重試目前的來源"},
+    {"name":"v142_recovery_wait_network","value":"等待網路恢復後自動繼續"},
+    {"name":"v142_recovery_wait_device","value":"等待執行電腦上線後自動繼續"},
+    {"name":"v142_recovery_succeeded","value":"重試後已繼續"},
+    {"name":"v142_recovery_failed","value":"重試失敗"},
+    {"name":"v142_recovery_record","value":"自動重試記錄"},
+    {"name":"v142_context_overflow","value":"這次請求超過模型的上下文上限。可以新增任務，寫明目標和繼續所需的資訊。如果輸入或附件較大，可以分段傳送。"}
   ]
 }

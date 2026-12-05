@@ -20,6 +20,7 @@ export class SessionTailPresentation {
   text: string = '';
   interrupted: boolean = false;
   retryable: boolean = true;
+  contextOverflow: boolean = false;
 }
 
 export function isContinuationText(text: string): boolean {
@@ -62,8 +63,9 @@ export function deriveSessionTailPresentation(
     out.clientId = clientId;
     out.text = content.text;
     out.interrupted = content.reason === 'app-exit-interrupted';
-    out.retryable = !isNonRetryableError(content.text);
-    if (!out.retryable) out.text = nonRetryableGuidance(content.text);
+    out.contextOverflow = isAgentContextOverflow(content.text, content.reason);
+    out.retryable = !out.contextOverflow && !isNonRetryableError(content.text);
+    if (!out.retryable && !out.contextOverflow) out.text = nonRetryableGuidance(content.text);
     return out;
   }
   if (interruptAcked || session === undefined || session.activeTurnStartedAt <= 0) return null;
@@ -107,6 +109,13 @@ function errorContent(value: Object | undefined): ErrorTailContent {
   if (typeof record['reason'] === 'string') out.reason = record['reason'] as string;
   out.dismissed = record['dismissed'] === true;
   return out;
+}
+
+/** Match the provider's context limit, not output caps, quota or a generic invalid input. */
+export function isAgentContextOverflow(text: string, reason: string): boolean {
+  if (/invalid_encrypted_content/i.test(text)) return false;
+  if (reason.length > 0) return reason === 'context-overflow' || reason === 'context_length_exceeded';
+  return /prompt is too long|maximum (?:context|prompt) length|context.{0,20}(length|window).{0,40}(exceed|too)|(input|request|message).{0,20}exceeds?.{0,40}context.{0,20}(length|window)|context_length_exceeded/i.test(text);
 }
 
 function isNonRetryableError(text: string): boolean {

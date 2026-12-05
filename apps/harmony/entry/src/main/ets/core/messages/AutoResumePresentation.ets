@@ -1,6 +1,8 @@
 import { RemoteMessage, readStr } from '../tasks/TaskModels';
 
 export class AutoResumePresentation {
+  recoveryAction: string = '';
+  networkRecovery: boolean = false;
   state: string = 'separator'; // separator | live | succeeded | failed | neutral
   error: string = '';
   summary: string = '';
@@ -25,6 +27,17 @@ export function summarizeAutoResumeError(detail: string): string {
   return first.length > 72 ? `${first.slice(0, 71)}…` : first;
 }
 
+/** Unknown or omitted host action keeps the legacy auto-resume label. */
+export function modelRecoveryAction(data: Record<string, Object> | undefined): string {
+  const action = data === undefined ? '' : readStr(data, 'recoveryAction');
+  return action === 'retry' || action === 'retry-source' || action === 'switch-source' ? action : '';
+}
+
+export function hasPendingModelRecovery(data: Record<string, Object> | undefined): boolean {
+  return modelRecoveryAction(data).length > 0 || data?.['reason'] === 'network-recovery'
+    || data?.['reason'] === 'codex_reconnect_stalled';
+}
+
 export function deriveAutoResumePresentation(
   data: Record<string, Object>,
   inFlight: boolean,
@@ -33,13 +46,19 @@ export function deriveAutoResumePresentation(
   const rawError = data['error'];
   out.error = typeof rawError === 'string' && rawError.trim().length > 0 ? rawError : '';
   out.summary = summarizeAutoResumeError(out.error);
-  out.attempt = positiveNumber(data, 'attempt');
-  out.maxAttempts = positiveNumber(data, 'maxAttempts');
-  out.sessionTotal = positiveNumber(data, 'sessionTotal');
+  out.recoveryAction = modelRecoveryAction(data);
+  out.networkRecovery = data['reason'] === 'network-recovery';
+  const suppressAttempts = out.networkRecovery || data['reason'] === 'usage-limit-reset'
+    || out.recoveryAction === 'switch-source';
+  if (!suppressAttempts) {
+    out.attempt = positiveNumber(data, 'attempt');
+    out.maxAttempts = positiveNumber(data, 'maxAttempts');
+  }
+  if (!suppressAttempts && out.recoveryAction.length === 0) out.sessionTotal = positiveNumber(data, 'sessionTotal');
   const hasProgress = out.attempt > 0 && out.maxAttempts > 0;
   const outcome = readStr(data, 'outcome');
   const terminalOutcome = outcome === 'succeeded' || outcome === 'failed' ? outcome : '';
-  const hasContext = data['live'] === true || out.error.length > 0 || hasProgress
+  const hasContext = out.networkRecovery || out.recoveryAction.length > 0 || data['live'] === true || out.error.length > 0 || hasProgress
     || out.sessionTotal > 0 || terminalOutcome.length > 0;
   if (!hasContext) {
     out.state = 'separator';

@@ -85,6 +85,7 @@ export struct TurnStatusBar {
     if (this.retryPhase === 'reconnect') return $r('app.string.turn_status_reconnect');
     if (this.retryPhase === 'overload') return $r('app.string.turn_status_overload');
     if (this.retryPhase === 'rate_limit') return $r('app.string.turn_status_rate_limit');
+    if (this.retryPhase === 'retry') return $r('app.string.turn_status_retrying');
     return $r('app.string.turn_status_thinking');
   }
 

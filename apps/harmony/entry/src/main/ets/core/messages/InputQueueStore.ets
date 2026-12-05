@@ -114,6 +114,8 @@ export class InputProjectionState {
   queueAbortPending: boolean = false;
   error: string = '';
   errorRetryText: string = '';
+  errorReason: string = '';
+  networkRecoveryWaiting: string = '';
   credentialSwitchWaiting: boolean = false;
   credentialSwitchBlockedBy: string[] = [];
   autoResumePending: Record<string, Object> | undefined = undefined;
@@ -358,8 +360,14 @@ export function parseInputProjection(
   state.queueEditLocks = readStringArray(raw['queueEditLocks']);
   state.queueAbortPending = readBool(raw, 'queueAbortPending', false);
   state.error = readStr(raw, 'error');
+  state.errorReason = readStr(raw, 'errorReason');
   state.errorRetryText = readStr(raw, 'errorRetryText');
   state.usageLimitWait = readUsageLimitWait(raw['usageLimitWait']);
+  const recoveryWait = readObj(raw, 'networkRecoveryWait');
+  const expiresAt = recoveryWait['expiresAt'];
+  if (typeof expiresAt === 'number' && Number.isFinite(expiresAt) && expiresAt > 0) {
+    state.networkRecoveryWaiting = recoveryWait['reason'] === 'remote-device' ? 'remote-device' : 'network';
+  }
   const autoResumePending = raw['autoResumePending'];
   if (autoResumePending !== undefined && autoResumePending !== null
     && typeof autoResumePending === 'object' && !Array.isArray(autoResumePending)) {

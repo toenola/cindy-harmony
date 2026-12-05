@@ -6,11 +6,14 @@ import {
   RenderItem, RenderMessageItem, RenderWorkGroupItem, turnFinalAssistantIds,
 } from '../main/ets/core/messages/MessageRender';
 import {
-  formatSessionActivityElapsed, sessionActivityElapsedMs, sessionActivityRetry,
+  formatSessionActivityElapsed, modelRequestRetry, sessionActivityElapsedMs, sessionActivityRetry,
 } from '../main/ets/core/messages/SessionActivityPresentation';
 import { sentSessionMessageChipLabel } from '../main/ets/core/messages/SentQuotePresentation';
 import { freezeShareProjection } from '../main/ets/core/sharing/ConversationShareProjection';
-import { CONTINUE_AFTER_APP_EXIT_PROMPT, CONTINUE_AFTER_ERROR_PROMPT } from '../main/ets/core/messages/SessionTailPresentation';
+import { CONTINUE_AFTER_APP_EXIT_PROMPT, CONTINUE_AFTER_ERROR_PROMPT, deriveSessionTailPresentation } from '../main/ets/core/messages/SessionTailPresentation';
+import { deriveAutoResumePresentation, hasPendingModelRecovery } from '../main/ets/core/messages/AutoResumePresentation';
+import { parseInputProjection } from '../main/ets/core/messages/InputQueueStore';
+import { MessageStore } from '../main/ets/core/messages/MessageStore';
 import { WorkPreviewRow, workPreviewRows } from '../main/ets/core/messages/WorkGroupPresentation';
 import { parseMessage, readStr, RemoteMessage } from '../main/ets/core/tasks/TaskModels';
 
@@ -497,6 +500,61 @@ export default function v132RenderingTests() {
       expect(sessionActivityRetry('Running command', '').phase).assertEqual('');
     });
 
+    // #15777 / unit: a status heartbeat, background output and an SDK continuation are not main-turn recovery.
+    it('keeps_composer_retry_through_heartbeats_and_clears_on_main_output_or_end', 0, () => {
+      const store = new MessageStore();
+      const session = 'retry-test';
+      const emit = (event: string): void => store.handleMakerEvent(session, renderingRecord(event));
+      emit('{"type":"status","data":{"isRunning":true}}');
+      const rateLimit = '{"type":"error","data":{"willRetry":true,"reason":"terminal-rate-limit-retry","retryAttempt":2,"maxRetries":4}}';
+      emit(rateLimit);
+      expect(store.getGenerationStatus(session).retryPhase).assertEqual('rate_limit');
+      expect(store.getGenerationStatus(session).retryProgress).assertEqual('2/4');
+      emit('{"type":"status","data":{"isRunning":true,"outputTokens":5}}');
+      emit('{"type":"thinking","turnScope":"background","data":{"text":"old turn"}}');
+      emit('{"type":"done","turnContinuationId":1}');
+      store.invalidateLiveTailTrust();
+      expect(store.getGenerationStatus(session).retryPhase).assertEqual('rate_limit');
+      emit('{"type":"thinking","data":{"text":"resumed"}}');
+      expect(store.getGenerationStatus(session).retryPhase).assertEqual('');
+      emit(rateLimit);
+      emit('{"type":"done"}');
+      emit(rateLimit);
+      expect(store.getGenerationStatus(session).retryPhase).assertEqual('');
+      expect(store.getGenerationStatus(session).isRunning).assertFalse();
+    });
+    // #15777 / unit: explicit retry does not require legacy strings or guess a billing failure is progress.
+    it('projects_structured_retry_and_keeps_legacy_reconnect_markers', 0, () => {
+      expect(modelRequestRetry(renderingRecord('{"willRetry":true,"message":"Reconnecting… 1/2"}'))?.phase).assertEqual('reconnect');
+      expect(modelRequestRetry(renderingRecord('{"willRetry":true,"retryProgressOnly":true,"reason":"acp-overloaded"}'))?.phase).assertEqual('overload');
+      expect(modelRequestRetry(renderingRecord('{"willRetry":true,"message":"retrying request"}'))?.phase).assertEqual('retry');
+      expect(modelRequestRetry(renderingRecord('{"willRetry":true,"errorStatus":402}'))).assertEqual(null);
+    });
+    // #15777, #15316 / unit: host-declared source swap suppresses attempts; persisted network waits are not terminal.
+    it('uses_host_recovery_kind_and_preserves_the_legacy_auto_resume_card', 0, () => {
+      const projection = parseInputProjection(renderingRecord('{"networkRecoveryWait":{"expiresAt":100,"reason":"remote-device"},'
+        + '"autoResumePending":{"live":true,"recoveryAction":"switch-source","attempt":1,"maxAttempts":2}}'), 'session');
+      const switching = deriveAutoResumePresentation(projection.autoResumePending ?? renderingRecord('{}'), false);
+      expect(switching.state).assertEqual('live');
+      expect(switching.recoveryAction).assertEqual('switch-source');
+      expect(switching.attempt).assertEqual(-1);
+      expect(hasPendingModelRecovery(projection.autoResumePending)).assertTrue();
+      expect(projection.networkRecoveryWaiting).assertEqual('remote-device');
+      const legacy = deriveAutoResumePresentation(renderingRecord('{"live":true,"attempt":1,"maxAttempts":2}'), false);
+      expect(legacy.recoveryAction).assertEqual('');
+      expect(legacy.attempt).assertEqual(1);
+    });
+    // #14910 / unit: context overflow has a new-task hint and cannot replay old history, unlike a generic bad request.
+    it('does_not_offer_same_thread_retry_after_context_overflow', 0, () => {
+      const overflow = renderingMessage('overflow', 'error', renderingRecord('{"reason":"context_length_exceeded","message":"Invalid input"}'));
+      const output = renderingMessage('output-limit', 'error', 'Maximum output tokens exceeded');
+      const tail = deriveSessionTailPresentation([overflow], undefined, '', false, false, false, false, []);
+      expect(tail?.contextOverflow).assertTrue();
+      expect(tail?.retryable).assertFalse();
+      const other = deriveSessionTailPresentation([output], undefined, '', false, false, false, false, []);
+      expect(other?.contextOverflow).assertFalse();
+      expect(other?.retryable).assertTrue();
+    });
     it('sent_quote_chips_show_short_readable_markdown_not_media_ids', 0, () => {
       expect(sentSessionMessageChipLabel('**1. 深色·打开过程**：第一帧\n\n![深色-打开过程](cindy-media://blobs/abc)'))
         .assertEqual('1. 深色·打开过程：第一帧 深色-打开过程');

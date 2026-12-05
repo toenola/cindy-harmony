@@ -549,6 +549,15 @@
     {"name": "permission_card_always", "value": "Always allow"},
     {"name": "permission_card_once", "value": "Allow once"},
     {"name": "permission_card_confirm", "value": "Confirm allow"},
-    {"name": "permission_card_armed", "value": "Select Confirm allow again to proceed. If unsure, select Deny."}
+    {"name": "permission_card_armed", "value": "Select Confirm allow again to proceed. If unsure, select Deny."},
+    {"name":"turn_status_retrying","value":"Retrying…"},
+    {"name":"v142_recovery_switch_source","value":"Trying another model source…"},
+    {"name":"v142_recovery_retry_source","value":"Retrying the current source"},
+    {"name":"v142_recovery_wait_network","value":"Waiting for a connection to resume automatically"},
+    {"name":"v142_recovery_wait_device","value":"Waiting for the computer to reconnect and resume"},
+    {"name":"v142_recovery_succeeded","value":"Resumed after retry"},
+    {"name":"v142_recovery_failed","value":"Retry failed"},
+    {"name":"v142_recovery_record","value":"Automatic retry"},
+    {"name":"v142_context_overflow","value":"This request exceeded the model’s context limit. Start a new task with the goal and the information needed to continue. Split large inputs or attachments into smaller parts."}
   ]
 }

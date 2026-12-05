@@ -296,6 +296,7 @@ import {
   AutoResumePresentation,
   appendAutoResumePendingMessage,
   deriveAutoResumePresentation,
+  hasPendingModelRecovery,
 } from '../core/messages/AutoResumePresentation';
 import {
   SystemCardPresentation,
@@ -312,6 +313,7 @@ import {
   CONTINUE_AFTER_ERROR_PROMPT,
   SessionTailPresentation,
   deriveSessionTailPresentation,
+  isAgentContextOverflow,
   isContinuationText,
 } from '../core/messages/SessionTailPresentation';
 import { TurnStatusBar } from '../components/TurnStatusBar';
@@ -799,6 +801,7 @@ export struct TaskPageContent {
   @State queueBubbles: PendingQueueBubble[] = [];
   @State queuePaused: boolean = false;
   @State queueProjectionError: string = '';
+  @State queueNetworkRecoveryWaiting: string = '';
   @State queueErrorRetryText: string = '';
   @State queueCredentialWaiting: boolean = false;
   @State queueCredentialBlockedCount: number = 0;
@@ -1953,14 +1956,22 @@ export struct TaskPageContent {
     }
     this.reconcileMessageEdit();
     this.queuePaused = projection.queuePaused;
-    this.queueProjectionError = isRemoteBusyMessage(projection.error)
-      ? this.v12String('v132_remote_busy') : projection.error;
-    this.queueErrorRetryText = projection.errorRetryText;
+    this.queueNetworkRecoveryWaiting = projection.networkRecoveryWaiting;
+    const recovery = this.queueNetworkRecoveryWaiting.length > 0 || hasPendingModelRecovery(projection.autoResumePending);
+    const contextOverflow = isAgentContextOverflow(projection.error, projection.errorReason);
+    this.queueProjectionError = recovery ? '' : contextOverflow ? this.v12String('v142_context_overflow')
+      : isRemoteBusyMessage(projection.error) ? this.v12String('v132_remote_busy') : projection.error;
+    this.queueErrorRetryText = recovery || contextOverflow ? '' : projection.errorRetryText;
     this.queueCredentialWaiting = projection.credentialSwitchWaiting;
     this.queueCredentialBlockedCount = projection.credentialSwitchBlockedBy.length;
     this.queueAbortPending = projection.queueAbortPending;
     this.usageLimitWaitState = AppServices.instance.inputQueue.getUsageLimitWaitState(this.sessionId, this.deviceId);
     this.queueInteractionLocked = projection.queueInteractionLocks.length > 0;
+  }
+
+  private queueContextOverflow(): boolean {
+    const projection = AppServices.instance.inputQueue.getProjection(this.sessionId, this.deviceId);
+    return isAgentContextOverflow(projection.error, projection.errorReason);
   }
 
   private queueActionBlocked(): boolean {
@@ -4897,7 +4908,7 @@ export struct TaskPageContent {
 
   private hasQueueStateBanner(): boolean {
     return this.queuePaused || this.queueProjectionError.length > 0 || this.queueErrorRetryText.length > 0
-      || this.queueCredentialWaiting || this.queueAbortPending;
+      || this.queueCredentialWaiting || this.queueAbortPending || this.queueNetworkRecoveryWaiting.length > 0;
   }
 
   /** 固定的尾部 sentinel 索引；必须覆盖消息后的状态卡、尾部卡和排队气泡。 */
@@ -5656,6 +5667,7 @@ export struct TaskPageContent {
   private tailPresentation(): SessionTailPresentation | null {
     const projection = AppServices.instance.inputQueue.getProjection(
       this.sessionId, this.deviceId);
+    if (projection.networkRecoveryWaiting.length > 0 || hasPendingModelRecovery(projection.autoResumePending)) return null;
     return deriveSessionTailPresentation(
       AppServices.instance.messages.getMessages(this.sessionId, this.deviceId),
       this.session(),
@@ -8744,15 +8756,23 @@ export struct TaskPageContent {
   @Builder
   queueStateBanner() {
     Column({ space: 8 }) {
-      if (this.queueProjectionError.length > 0) {
+      if (this.queueNetworkRecoveryWaiting.length > 0) {
+        Text(this.queueNetworkRecoveryWaiting === 'remote-device'
+          ? $r('app.string.v142_recovery_wait_device') : $r('app.string.v142_recovery_wait_network'))
+          .fontSize(uiFontSize(12))
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+      } else if (this.queueProjectionError.length > 0) {
         Text(this.queueProjectionError)
           .fontSize(uiFontSize(12))
           .lineHeight(uiLineHeight(18))
           .fontColor($r('app.color.danger'))
           .width('100%')
         Row({ space: 8 }) {
-          TaskQueueBannerAction({ label: this.v12String('v132_delivery_retry'),
-            actionEnabled: this.queueErrorRetryText.length > 0 && !this.queueActionBlocked(), action: () => this.retryQueueError() })
+          if (!this.queueContextOverflow()) {
+            TaskQueueBannerAction({ label: this.v12String('v132_delivery_retry'),
+              actionEnabled: this.queueErrorRetryText.length > 0 && !this.queueActionBlocked(), action: () => this.retryQueueError() })
+          }
           TaskQueueBannerAction({ label: '忽略错误',
             actionEnabled: !this.queueActionBlocked(), action: () => this.clearQueueError() })
         }
@@ -8832,7 +8852,8 @@ export struct TaskPageContent {
   sessionTailBanner() {
     if (this.tailPresentation() !== null) {
       Column({ space: 9 }) {
-        Text(this.tailPresentation()?.text ?? '')
+        Text(this.tailPresentation()?.contextOverflow === true
+          ? $r('app.string.v142_context_overflow') : this.tailPresentation()?.text ?? '')
           .fontSize(uiFontSize(12))
           .lineHeight(uiLineHeight(18))
           .fontColor(this.tailPresentation()?.interrupted === true
@@ -11065,9 +11086,19 @@ export struct TaskPageContent {
   }
 
   private autoResumeLabel(item: RenderMessageItem): string {
-    const state = this.autoResumePresentation(item).state;
+    const info = this.autoResumePresentation(item);
+    const state = info.state;
+    if (info.recoveryAction.length > 0) {
+      if (state === 'succeeded') return this.v12String('v142_recovery_succeeded');
+      if (state === 'failed') return this.v12String('v142_recovery_failed');
+      if (state !== 'live') return this.v12String('v142_recovery_record');
+      if (info.recoveryAction === 'switch-source') return this.v12String('v142_recovery_switch_source');
+      const label = this.v12String(info.recoveryAction === 'retry-source'
+        ? 'v142_recovery_retry_source' : 'turn_status_retrying');
+      return info.attempt > 0 && info.maxAttempts >= info.attempt ? label + ' · ' + info.attempt + '/' + info.maxAttempts : label;
+    }
     if (state === 'live') {
-      const info = this.autoResumePresentation(item);
+      if (info.networkRecovery) return this.v12String('v142_recovery_wait_network');
       return info.attempt > 0 && info.maxAttempts > 0
         ? `正在自动续跑（${info.attempt}/${info.maxAttempts}）…`
         : '正在自动续跑…';

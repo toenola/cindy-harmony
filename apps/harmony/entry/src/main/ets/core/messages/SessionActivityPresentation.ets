@@ -1,3 +1,5 @@
+import { readStr } from '../tasks/TaskModels';
+
 /** 会话底部活动条的纯展示逻辑；与工作组自身的 duration/startedAt 相互独立。 */
 
 export function sessionActivityElapsedMs(nowMs: number, startedAtMs: number): number {
@@ -36,6 +38,32 @@ export function sessionActivityRetry(message: string, reason: string): SessionAc
   if (!Number.isSafeInteger(attempt) || !Number.isSafeInteger(total) || attempt < 1 || total < attempt) return retry;
   retry.phase = phase;
   retry.progress = `${attempt}/${total}`;
+  return retry;
+}
+
+/** Host-declared retry with structured counters and the legacy labels as fallback. */
+export function modelRequestRetry(data: Record<string, Object>): SessionActivityRetry | null {
+  if (data['willRetry'] !== true || data['isTerminal'] === true) return null;
+  const message = readStr(data, 'message');
+  const reason = readStr(data, 'reason');
+  const status = Number(data['errorStatus'] ?? data['status']);
+  const diagnostic = message + ' ' + readStr(data, 'sdkError');
+  if (status === 401 || status === 402 || reason === 'acp-auth-required'
+    || data['codexErrorInfo'] === 'usageLimitExceeded'
+    || /\b401\b|\bunauthori[sz]ed\b|missing bearer|authentication_(?:error|failed)|invalid[\s_-]*api[\s_-]*key|api key not valid|payment required|account usage limit reached/i.test(diagnostic)) return null;
+  const retry = sessionActivityRetry(message, reason);
+  if (retry.phase.length === 0) {
+    if (reason === 'terminal-rate-limit-retry' || status === 429) retry.phase = 'rate_limit';
+    else if (reason === 'upstream-overload' || reason === 'UPSTREAM_OVERLOADED' || reason === 'acp-overloaded'
+      || /\bat capacity\b|\bcurrently overloaded\b|\boverloaded_error\b|\b529\b/i.test(message)) retry.phase = 'overload';
+    else retry.phase = 'retry';
+  }
+  const attempt = data['retryAttempt'];
+  const total = data['maxRetries'];
+  if (retry.progress.length === 0 && typeof attempt === 'number' && typeof total === 'number'
+    && Number.isSafeInteger(attempt) && Number.isSafeInteger(total) && attempt >= 1 && total >= attempt) {
+    retry.progress = attempt + '/' + total;
+  }
   return retry;
 }
 

@@ -1,4 +1,4 @@
-import { sessionActivityRetry } from './SessionActivityPresentation';
+import { modelRequestRetry } from './SessionActivityPresentation';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
 import { RemoteReadRetries } from './RemoteReadRetries';
 import { fastModeWireValue } from '../tasks/ModelSpeed';
@@ -1713,8 +1713,6 @@ export class MessageStore {
       const status = this.generationStatusBySession.get(id);
       if (status) {
         status.tokenUsage = 0;
-        status.retryPhase = '';
-        status.retryProgress = '';
         status.sideTaskRunning = false;
         status.outputTokens = 0;
         status.generationDurationMs = 0;
@@ -1745,12 +1743,10 @@ export class MessageStore {
     });
     let generationChanged = false;
     this.generationStatusBySession.forEach((status: SessionGenerationStatus) => {
-      if (status.tokenUsage === 0 && status.retryPhase.length === 0 && !status.sideTaskRunning
+      if (status.tokenUsage === 0 && !status.sideTaskRunning
         && status.outputTokens === 0 && status.generationDurationMs === 0
         && !status.generationActive && status.generationReliable) return;
       status.tokenUsage = 0;
-      status.retryPhase = '';
-      status.retryProgress = '';
       status.sideTaskRunning = false;
       status.outputTokens = 0;
       status.generationDurationMs = 0;
@@ -1906,13 +1902,16 @@ export class MessageStore {
     this.bumpRunningStateRevision(sessionId);
 
     const generation = this.generationStatusBySession.get(sessionId);
-    if (generation !== undefined && generation.retryPhase.length > 0
-      && type.length > 0 && type !== 'error' && type !== 'done') {
+    const background = readStr(ev, 'turnScope') === 'background';
+    const resumed = type === 'compact_boundary'
+      || ((type === 'text' || type === 'thinking') && readStr(data, 'text').trim().length > 0)
+      || (type === 'tool_use' && !readStr(data, 'toolName').startsWith('collab:'));
+    if (generation !== undefined && generation.retryPhase.length > 0 && !background && resumed) {
       generation.retryPhase = '';
       generation.retryProgress = '';
     }
 
-    if (type === 'status' && readStr(ev, 'turnScope') === 'background') {
+    if (type === 'status' && background) {
       // A previous turn's background compaction must not overwrite current usage or stop its clock.
       this.notify();
       return;
@@ -2097,7 +2096,7 @@ export class MessageStore {
     if (type === 'error') {
       this.consumePendingTextDeltaNotification(sessionId);
       const terminal = readBool(data, 'isTerminal', !readBool(data, 'willRetry', false));
-      if (terminal) {
+      if (terminal && !hasTurnContinuation(ev)) {
         // 终止事件带落库身份：错误条展示同一条错误时，历史里按这个身份隐藏（对齐 Mobile terminalError）。
         const errorMessage = readStr(data, 'message');
         if (persistId.length > 0 && errorMessage.length > 0) {
@@ -2118,13 +2117,13 @@ export class MessageStore {
         }
         this.makerTurnRunningBySession.delete(sessionId);
         this.finalizeSessionStreaming(sessionId);
-      } else {
+      } else if (!background) {
+        const retry = modelRequestRetry(data);
+        // A late retry event cannot reopen a turn the host already ended.
+        if (retry !== null && generation?.isRunning === false) return;
         this.markSessionRunning(sessionId, true);
         const status = this.generationStatusBySession.get(sessionId);
-        if (status !== undefined) {
-          const retry = readBool(data, 'willRetry', false)
-            ? sessionActivityRetry(readStr(data, 'message'), readStr(data, 'reason'))
-            : sessionActivityRetry('', '');
+        if (status !== undefined && retry !== null) {
           status.retryPhase = retry.phase;
           status.retryProgress = retry.progress;
         }
