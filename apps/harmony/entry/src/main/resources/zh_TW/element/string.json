@@ -553,6 +553,10 @@
     {"name": "v142_subagent_retry", "value": "重試"},
     {"name": "v142_subagent_more", "value": "載入更多"},
     {"name": "v142_subagent_technical", "value": "技術詳情"},
-    {"name": "v142_subagent_tool", "value": "工具"}
+    {"name": "v142_subagent_tool", "value": "工具"},
+    { "name": "v142_follow_route", "value": "跟隨路由" },
+    {"name": "v142_quota_remaining", "value": "剩餘"},
+    {"name": "v142_quota_resets", "value": "重設"},
+    {"name": "v142_quota_account", "value": "帳號"}
   ]
 }

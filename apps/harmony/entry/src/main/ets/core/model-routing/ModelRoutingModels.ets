@@ -8,18 +8,25 @@ export class ModelRoute {
   agentDeviceId: string = '';
   effort: string = '';
   fastMode: boolean | string = false;
+  accountId: string = '';
+  mergedRouteId: string = '';
+  mergedModel: string = '';
 }
 export class ModelRouteRow {
   id: string = '';
   name: string = '';
   strategy: string = '';
   effort: string = '';
+  routeEffort: string = '';
+  candidateEfforts: string[] = [];
   sources: number = 0;
   parentId: string = '';
   parentName: string = '';
+  parentModel: string = '';
   candidates: ModelRoute[] = [];
 }
 export class ModelRouteSource {
+  accountId: string = '';
   providerId: string = '';
   agentDeviceId: string = '';
   off: boolean = false;
@@ -78,6 +85,9 @@ export function parseModelRoute(value: Object | undefined): ModelRoute | null {
   route.providerId = text(raw, 'providerId'); route.model = text(raw, 'model');
   if (['cc', 'codex', 'pi', 'acp'].indexOf(route.agentKind) < 0 || !route.providerId || !route.model
     || (route.agentKind === 'acp' && !route.providerId.startsWith('acp-plugin:'))) return null;
+  route.accountId = text(raw, 'accountId');
+  const merged = readObj(raw, 'merged');
+  route.mergedRouteId = text(merged, 'id', 64); route.mergedModel = text(merged, 'model');
   route.agentDeviceId = text(raw, 'agentDeviceId'); route.effort = text(raw, 'effort', 32);
   route.fastMode = raw['fastMode'] === 'ultrafast' ? 'ultrafast' : raw['fastMode'] === true;
   return route;
@@ -90,18 +100,25 @@ function rows(value: Object | undefined, expanded: boolean): ModelRouteRow[] {
     row.id = text(raw, 'id', expanded ? 128 : 64); row.name = text(raw, 'name', expanded ? 80 : 40);
     if (!row.id || !row.name || raw['hidden'] === true) continue;
     row.strategy = text(raw, 'pick', 32) || text(raw, 'strategy', 32);
-    row.effort = text(raw, 'effort', 32);
+    row.routeEffort = text(raw, 'effort', 32);
     const candidates = raw['candidates'];
     if (Array.isArray(candidates)) {
       for (const candidate of (candidates as Object[]).slice(0, 16)) {
         if (recordOrEmpty(candidate)['off'] === true) continue;
         row.sources++;
         const route = parseModelRoute(candidate);
-        if (route) row.candidates.push(route);
+        if (route) {
+          row.candidates.push(route);
+          if (route.effort) row.candidateEfforts.push(route.effort);
+        }
       }
     }
+    const effectiveEfforts = row.candidates.map((candidate: ModelRoute): string => candidate.effort || row.routeEffort);
+    row.effort = effectiveEfforts.length > 0 && effectiveEfforts.every((effort: string): boolean => effort === effectiveEfforts[0])
+      ? effectiveEfforts[0] : row.routeEffort;
     if (expanded) {
       const parent = readObj(raw, 'parent');
+      row.parentModel = text(parent, 'model');
       row.parentId = text(parent, 'id', 64); row.parentName = text(parent, 'name', 40);
       if (!row.parentId || !row.parentName || row.candidates.length === 0) continue;
     }
@@ -125,6 +142,7 @@ export function parseModelRoutingCatalog(value: Object | undefined): ModelRoutin
       for (const member of (members as Object[]).slice(0, 16)) {
         const m = recordOrEmpty(member), source = new ModelRouteSource();
         source.providerId = text(m, 'providerId'); source.agentDeviceId = text(m, 'agentDeviceId');
+        source.accountId = text(m, 'accountId');
         source.off = m['off'] === true;
         if (source.providerId) group.sources.push(source);
       }
@@ -217,4 +235,11 @@ export function buildModelRoutingNote(result: ModelRoutingResult, keptModelName:
   if (route.effort) note['effort'] = route.effort;
   if (reason) note['reason'] = reason;
   return note;
+}
+
+/** Displaying the route default does not create a task override. */
+export function routeDefaultEffort(row: ModelRouteRow): string { return row.routeEffort || row.effort || 'medium'; }
+export function routeEffortOverride(row: ModelRouteRow, selected: string): string {
+  return selected === routeDefaultEffort(row) && !row.candidateEfforts.some((effort: string): boolean =>
+    effort !== routeDefaultEffort(row)) ? '' : selected;
 }
