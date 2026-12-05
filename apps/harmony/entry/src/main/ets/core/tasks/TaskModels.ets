@@ -196,6 +196,7 @@ export class RemoteSession {
   orcaRole: string = '';
   orcaRemoteLead: boolean = false;
   createdBySession: TaskCreationSource | undefined;
+  sideChatPromoted: boolean = false;
   parentSessionId: string = '';
   pinnedAt: string = '';
   userSendAt: string = '';
@@ -290,6 +291,7 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
     source.messageClientId = readStr(createdBy, 'messageClientId');
     s.createdBySession = source;
   }
+  s.sideChatPromoted = readBool(raw, 'sideChatPromoted', false);
   s.parentSessionId = readStr(raw, 'parentSessionId');
   s.pinnedAt = readStr(raw, 'pinnedAt');
   s.userSendAt = readStr(raw, 'userSendAt');

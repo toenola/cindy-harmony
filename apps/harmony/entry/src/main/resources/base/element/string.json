@@ -1065,6 +1065,16 @@
     {"name": "v142_ai_title_no_material", "value": "任务还没有可用于起名的内容"},
     {"name": "v142_ai_title_provider_unsupported", "value": "当前模型来源不支持自动起名"},
     {"name": "v142_ai_title_unsupported", "value": "电脑暂不支持 AI 改名，请更新后重试"},
-    {"name": "v142_ai_title_offline", "value": "电脑连接不可用，稍后再试"}
+    {"name": "v142_ai_title_offline", "value": "电脑连接不可用，稍后再试"},
+    {"name": "v142_fork_title", "value": "从此消息开分支"},
+    {"name": "v142_fork_description", "value": "将保留到这条消息为止的历史，创建并打开新任务。"},
+    {"name": "v142_fork_create", "value": "创建分支"},
+    {"name": "v142_fork_latest", "value": "从已完成回复开分支"},
+    {"name": "v142_fork_no_reply", "value": "还没有可用于分支的已完成回复"},
+    {"name": "v142_fork_history_unavailable", "value": "电脑暂时无法从这条消息恢复历史，未创建分支"},
+    {"name": "v142_fork_unsupported", "value": "这台电脑暂不支持分支，请更新后重试"},
+    {"name": "v142_fork_pending", "value": "分支结果尚未确认。再次点击同一入口可查询原请求，请勿另建任务。"},
+    {"name": "v142_fork_failed", "value": "暂时无法完成分支操作，请稍后重试查询状态"},
+    {"name": "v142_fork_open_failed", "value": "分支已创建，可在任务列表中打开"}
   ]
 }

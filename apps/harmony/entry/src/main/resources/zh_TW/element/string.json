@@ -661,6 +661,16 @@
     {"name": "v142_ai_title_no_material", "value": "任務尚無可用於命名的內容"},
     {"name": "v142_ai_title_provider_unsupported", "value": "目前模型來源不支援自動命名"},
     {"name": "v142_ai_title_unsupported", "value": "電腦暫不支援 AI 改名，請更新後再試"},
-    {"name": "v142_ai_title_offline", "value": "電腦連線無法使用，請稍後再試"}
+    {"name": "v142_ai_title_offline", "value": "電腦連線無法使用，請稍後再試"},
+    {"name": "v142_fork_title", "value": "從此訊息開分支"},
+    {"name": "v142_fork_description", "value": "保留到這則訊息為止的歷史，建立並開啟新任務。"},
+    {"name": "v142_fork_create", "value": "建立分支"},
+    {"name": "v142_fork_latest", "value": "從已完成回覆開分支"},
+    {"name": "v142_fork_no_reply", "value": "還沒有可用來開分支的已完成回覆"},
+    {"name": "v142_fork_history_unavailable", "value": "電腦暫時無法從這則訊息恢復歷史，未建立分支"},
+    {"name": "v142_fork_unsupported", "value": "這台電腦暫不支援分支，請更新後重試"},
+    {"name": "v142_fork_pending", "value": "分支結果尚未確認。再次點擊相同入口可查詢原請求，請勿另建任務。"},
+    {"name": "v142_fork_failed", "value": "暫時無法完成分支操作，請稍後重試查詢狀態"},
+    {"name": "v142_fork_open_failed", "value": "分支已建立，可在任務列表中開啟"}
   ]
 }

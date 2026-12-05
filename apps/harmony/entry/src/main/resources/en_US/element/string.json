@@ -661,6 +661,16 @@
     {"name": "v142_ai_title_no_material", "value": "This task has no content to name yet"},
     {"name": "v142_ai_title_provider_unsupported", "value": "The current model source does not support title generation"},
     {"name": "v142_ai_title_unsupported", "value": "This computer does not support AI renaming. Update it and try again."},
-    {"name": "v142_ai_title_offline", "value": "The computer connection is unavailable. Try again later."}
+    {"name": "v142_ai_title_offline", "value": "The computer connection is unavailable. Try again later."},
+    {"name": "v142_fork_title", "value": "Branch from this message"},
+    {"name": "v142_fork_description", "value": "Create and open a new task with history through this message."},
+    {"name": "v142_fork_create", "value": "Create branch"},
+    {"name": "v142_fork_latest", "value": "Branch from the last completed reply"},
+    {"name": "v142_fork_no_reply", "value": "There is no completed reply to branch from yet"},
+    {"name": "v142_fork_history_unavailable", "value": "The computer cannot restore history at this message. No branch was created."},
+    {"name": "v142_fork_unsupported", "value": "Update this computer to create branches"},
+    {"name": "v142_fork_pending", "value": "The branch is not confirmed yet. Tap the same action again to check the original request."},
+    {"name": "v142_fork_failed", "value": "The branch operation could not finish. Try again to check its status."},
+    {"name": "v142_fork_open_failed", "value": "The branch was created. Open it from the task list."}
   ]
 }

@@ -1,3 +1,4 @@
+import { TaskForkStore } from './tasks/TaskFork';
 import { ReadingAppearance } from './settings/ReadingAppearance';
 import { ModelDisplayNameCache } from './tasks/ModelDisplayNameCache';
 import { VoiceInputPreferences } from './voice/VoiceInputPreferences';
@@ -132,6 +133,7 @@ export class AppServices {
   readonly richAnswerSubmissions: RichSubmissionController = new RichSubmissionController(this.richAnswerMemory);
   readonly taskListPreferences: TaskListPreferenceStore = new TaskListPreferenceStore();
   readonly promptRecommendationPreference: PromptRecommendationPreference = new PromptRecommendationPreference();
+  readonly taskForks: TaskForkStore = new TaskForkStore();
   readonly newSessionPreferences: NewSessionPreferenceStore = new NewSessionPreferenceStore();
   readonly modelDisplayNames: ModelDisplayNameCache = new ModelDisplayNameCache();
   readonly remoteModelPreferences: RemoteModelPreferenceStore = new RemoteModelPreferenceStore();
@@ -640,6 +642,7 @@ export class AppServices {
       this.richAnswerStorage.init(context),
       this.taskListPreferences.init(context),
       this.newSessionPreferences.init(context),
+      this.taskForks.init(context),
       this.promptRecommendationPreference.init(context),
       this.remoteModelPreferences.init(context),
       this.modelDisplayNames.init(context),

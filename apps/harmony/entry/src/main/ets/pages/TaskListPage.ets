@@ -1,3 +1,4 @@
+import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
 import { FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
 import { UiListRow } from '../components/common/UiList';
 import { generateTaskTitle, taskAllowsAiRename, taskTitleGenerationCanApply, taskTitleFailureKey } from '../core/tasks/TaskTitleGeneration';
@@ -63,7 +64,7 @@ import {
 import { AppServices } from '../core/AppServices';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
-import { RemoteSession, readStr, sessionProjectDirectory } from '../core/tasks/TaskModels';
+import { RemoteSession, readStr, recordOrEmpty, sessionProjectDirectory } from '../core/tasks/TaskModels';
 import { HomeModulePanel, HomeModuleRequest } from '../components/HomeModulePanel';
 import { SessionLiveActivity, SessionMetaPatch, unwrapInvokeResult } from '../core/tasks/TaskStore';
 import {
@@ -2289,6 +2290,69 @@ struct TaskListPage {
     return outcome.state === 'confirmed';
   }
 
+  @State private forkSupportedHosts: Map<string, string> = new Map();
+
+  private canListFork(entry: TaskListEntry): boolean {
+    const device = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === entry.deviceId);
+    return !this.sessionActionBusy && this.connectionStatus === 'online' && device?.online === true
+      && device.remoteControlEnabled && entry.session.messageCount > 0 && taskAllowsFork(entry.session, entry.deviceId)
+      && this.forkSupportedHosts.get(entry.deviceId) === this.titleHostIdentity(entry.deviceId);
+  }
+
+  private async loadListForkCapability(entry: TaskListEntry): Promise<void> {
+    if (!taskAllowsFork(entry.session, entry.deviceId)) return;
+    const app = AppServices.instance, owner = app.moduleScope, lifecycle = this.pageLifecycleGeneration;
+    try {
+      await app.openLink(entry.deviceId);
+      const identity = this.titleHostIdentity(entry.deviceId);
+      const options = new DlInvokeOptions(); options.channel = 'maker:fork';
+      const request: Record<string, Object> = {}; request['action'] = 'capabilities'; options.args = [request];
+      options.preSend = (): void => {
+        if (!this.pageActive || lifecycle !== this.pageLifecycleGeneration || owner !== app.moduleScope)
+          throw new Error('[CANCELLED]');
+      };
+      const capabilities = recordOrEmpty(unwrapInvokeResult(await app.client.invoke(entry.deviceId, options)));
+      if (!this.pageActive || lifecycle !== this.pageLifecycleGeneration || owner !== app.moduleScope
+        || identity !== this.titleHostIdentity(entry.deviceId)) return;
+      const supported = new Map(this.forkSupportedHosts);
+      if (capabilities['forkRequestVersion'] === 1) supported.set(entry.deviceId, identity);
+      else supported.delete(entry.deviceId);
+      this.forkSupportedHosts = supported;
+    } catch (error) {
+      if (owner === app.moduleScope && lifecycle === this.pageLifecycleGeneration) {
+        const supported = new Map(this.forkSupportedHosts); supported.delete(entry.deviceId); this.forkSupportedHosts = supported;
+      }
+    }
+  }
+
+  private async forkListReply(entry: TaskListEntry): Promise<void> {
+    if (!this.canListFork(entry)) return;
+    const app = AppServices.instance, owner = app.moduleScope, lifecycle = this.pageLifecycleGeneration;
+    const current = (): boolean => this.pageActive && lifecycle === this.pageLifecycleGeneration && owner === app.moduleScope;
+    this.sessionActionBusy = true;
+    this.taskMenuKey = '';
+    try {
+      const result = await app.taskForks.runLatest(RelayRoute.instance.cacheScope(app.auth.cacheAccountId), entry.deviceId, entry.session.id,
+        async (channel: string, args: Object[]): Promise<Object | undefined> => {
+          const options = new DlInvokeOptions(); options.channel = channel; options.args = args;
+          options.preSend = (): void => { if (!current()) throw new Error('[CANCELLED]'); };
+          return unwrapInvokeResult(await app.client.invoke(entry.deviceId, options));
+        }, (): void => { if (!current()) throw new Error('[CANCELLED]'); });
+      if (!current()) return;
+      if (result.state === 'complete' && result.session !== undefined) {
+        app.tasks.upsertSession(entry.deviceId, result.session);
+        const child = new TaskListEntry(); child.deviceId = entry.deviceId; child.session = result.session;
+        child.key = entry.deviceId + ':' + result.session.id;
+        this.openSession(child);
+      } else if (result.state !== 'busy') uiToast(this.getUIContext(), this.v12String(
+        result.state === 'failed' || result.state === 'not-sent' ? 'v142_fork_failed' : 'v142_fork_pending'));
+    } catch (error) {
+      if (current()) uiToast(this.getUIContext(), this.v12String(forkFailureKey(error)));
+    } finally {
+      if (lifecycle === this.pageLifecycleGeneration) this.sessionActionBusy = false;
+    }
+  }
+
   private titleHostIdentity(device: string): string {
     const app = AppServices.instance;
     return app.moduleScope + ':' + app.client.connectionIdentity(device);
@@ -4127,7 +4191,7 @@ struct TaskListPage {
         UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: this.v12String('v142_home_task_actions'),
           loading: this.titleGeneratingKey === entry.key,
           loadingLabel: $r('app.string.v142_ai_title_generating'),
-          onAction: (): void => { this.taskMenuKey = entry.key; } })
+          onAction: (): void => { this.taskMenuKey = entry.key; void this.loadListForkCapability(entry); } })
           .bindMenu(this.taskMenuKey === entry.key, this.taskActionMenu(entry),
             uiMenuOptions((): void => { if (this.taskMenuKey === entry.key) this.taskMenuKey = ''; }, Placement.BottomRight))
       }
@@ -4155,6 +4219,10 @@ struct TaskListPage {
   @Builder
   taskActionMenu(entry: TaskListEntry) {
     Menu() {
+      if (this.canListFork(entry)) {
+        MenuItem({ content: $r('app.string.v142_fork_latest') })
+          .onClick((): void => { void this.forkListReply(entry); })
+      }
       if (this.canGenerateListTitle(entry)) {
         MenuItem({ content: $r('app.string.v142_home_ai_rename') })
           .onClick((): void => { void this.generateListTitle(entry); })

@@ -1,3 +1,4 @@
+import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
 import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, READING_SIZE_KEY, readingFont, readingMultiplier, readingStatusColor } from '../core/settings/ReadingAppearance';
 import { SubagentConversationPanel } from '../components/SubagentConversationPanel';
 import { modelRouteQuotaHints, readModelRouteQuotas } from '../core/model-routing/ModelRouteQuota';
@@ -2292,6 +2293,7 @@ export struct TaskPageContent {
 
   /** 新主机用 planMode.supported；旧主机以 permissionModes 含 plan 兼容。 */
   private async loadComposerCapabilities(): Promise<void> {
+    void this.loadForkCapability();
     const generation = ++this.composerCapabilitiesGeneration;
     this.modelCapabilityReads.clear();
     const owner = AppServices.instance.moduleScope;
@@ -15152,12 +15154,39 @@ export struct TaskPageContent {
 
   // ─── 消息动作（复制 / Fork / Rewind）───────────────────────────────────────
 
-  /** Fork 条件（对齐 mobile）：assistant 消息，或非首条的 user 消息。 */
-  private canFork(item: RenderMessageItem): boolean {
-    if (item.kind === 'assistant') {
-      return true;
+  @State private forkCapabilityIdentity: string = '';
+  @State private forkSupported: boolean = false;
+  @State private forkBusyGeneration: number = -1;
+
+  private forkHostIdentity(): string {
+    return AppServices.instance.moduleScope + ':' + AppServices.instance.client.connectionIdentity(this.deviceId);
+  }
+
+  private async loadForkCapability(): Promise<void> {
+    const scope = this.presentationScope();
+    this.forkSupported = false;
+    if (AppServices.instance.isSharedTaskPeer(this.deviceId)) return;
+    try {
+      await AppServices.instance.openLink(this.deviceId);
+      if (!this.isCurrentPresentationScope(scope)) return;
+      const identity = this.forkHostIdentity();
+      const supported = await AppServices.instance.taskForks.supported((channel: string, args: Object[]) =>
+        this.invokeContextRpc(channel, args));
+      if (!this.isCurrentPresentationScope(scope)) return;
+      if (identity !== this.forkHostIdentity()) return;
+      this.forkCapabilityIdentity = identity;
+      this.forkSupported = supported;
+    } catch (error) {
+      // Capability reads do not expose an action until the owning computer confirms support.
+      if (this.isCurrentPresentationScope(scope)) this.forkSupported = false;
     }
-    return item.kind === 'user' && !this.isFirstUserMessage(item);
+  }
+
+  private canFork(item: RenderMessageItem): boolean {
+    return this.forkSupported && this.forkCapabilityIdentity === this.forkHostIdentity()
+      && this.forkBusyGeneration !== this.pageLifecycleGeneration && taskAllowsFork(this.session(), this.deviceId) && this.hasMessageActions(item)
+      && !!item.message?.clientId && !item.message?.isStreaming && (item.kind === 'assistant'
+        || (item.kind === 'user' && !this.isFirstUserMessage(item)));
   }
 
   /** Mobile allows rewinding the entire batch even from its first visible member. */
@@ -15742,22 +15771,19 @@ export struct TaskPageContent {
     this.copyPlainText(item.kind === 'assistant' ? richAnswerText(item.body) : (item.originalBody ?? item.body), '已复制');
   }
 
-  private confirmFork(item: RenderMessageItem): void {
-    const lifecycleGeneration = this.pageLifecycleGeneration;
-    const deviceId = this.deviceId;
-    const sessionId = this.sessionId;
-    this.resolveClientId(item).then((clientId: string) => {
-      if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
-      if (clientId.length === 0) {
-        uiToast(this.getUIContext(), '无法定位消息');
-        return;
-      }
-      void uiConfirm(this.getUIContext(), uiConfirmCopy('分叉任务',
-        '将以这条消息为起点创建新任务，原任务保持不变。', '分叉', '取消', false))
-        .then((confirmed: boolean): void => {
-          if (confirmed) this.doFork(clientId, lifecycleGeneration, deviceId, sessionId);
-        });
-    });
+  private async confirmFork(item: RenderMessageItem): Promise<void> {
+    if (!this.canFork(item)) return;
+    const scope = this.presentationScope();
+    this.forkBusyGeneration = scope.lifecycleGeneration;
+    try {
+      const clientId = await this.resolveClientId(item);
+      if (!this.isCurrentPresentationScope(scope) || !clientId) return;
+      const confirmed = await uiConfirm(this.getUIContext(), uiConfirmCopy(this.v12String('v142_fork_title'),
+        this.v12String('v142_fork_description'), this.v12String('v142_fork_create'), '取消', false));
+      if (confirmed && this.isCurrentPresentationScope(scope)) await this.doFork(clientId, scope);
+    } finally {
+      if (this.forkBusyGeneration === scope.lifecycleGeneration) this.forkBusyGeneration = -1;
+    }
   }
 
   private confirmRewind(item: RenderMessageItem): void {
@@ -16853,27 +16879,40 @@ export struct TaskPageContent {
     return d;
   }
 
-  private doFork(
-    clientId: string,
-    lifecycleGeneration: number,
-    deviceId: string,
-    sessionId: string,
-  ): void {
-    if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
-    AppServices.instance.messages.fork(deviceId, sessionId, clientId).then((newSessionId: string) => {
-      if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
-      if (newSessionId.length > 0) {
-        uiToast(this.getUIContext(), '已创建新任务');
-        // 返回任务列表（列表会刷新显示新任务）。嵌入式详情留在右侧，等待列表选择状态更新。
-        if (!this.isEmbedded()) this.leaveDetailPage();
-      } else {
-        uiToast(this.getUIContext(), '分叉失败');
+  private async invokeForkRpc(scope: TaskPresentationScope, channel: string, args: Object[]): Promise<Object | undefined> {
+    const options = new DlInvokeOptions(); options.channel = channel; options.args = args;
+    options.preSend = (): void => {
+      if (!this.isCurrentPresentationScope(scope)) throw new Error('[CANCELLED]');
+    };
+    await AppServices.instance.openLink(scope.deviceId);
+    options.preSend();
+    return unwrapInvokeResult(await AppServices.instance.client.invoke(scope.deviceId, options));
+  }
+
+  private async doFork(clientId: string, scope: TaskPresentationScope): Promise<void> {
+    const app = AppServices.instance;
+    try {
+      const result = await app.taskForks.run(RelayRoute.instance.cacheScope(scope.accountId), scope.deviceId, scope.sessionId, clientId,
+        (channel: string, args: Object[]) => this.invokeForkRpc(scope, channel, args), (): void => {
+          if (!this.isCurrentPresentationScope(scope)) throw new Error('[CANCELLED]');
+        });
+      if (!this.isCurrentPresentationScope(scope)) return;
+      if (result.state === 'complete' && result.session !== undefined) {
+        app.tasks.upsertSession(scope.deviceId, result.session);
+        try {
+          await this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: {
+            deviceId: scope.deviceId, sessionId: result.session.id,
+          } });
+        } catch (error) {
+          if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('v142_fork_open_failed'));
+        }
+      } else if (result.state !== 'busy') {
+        uiToast(this.getUIContext(), this.v12String(result.state === 'failed' || result.state === 'not-sent'
+          ? 'v142_fork_failed' : 'v142_fork_pending'));
       }
-    }).catch(() => {
-      if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
-        uiToast(this.getUIContext(), '分叉失败');
-      }
-    });
+    } catch (error) {
+      if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String(forkFailureKey(error)));
+    }
   }
 
   private async doRewind(
