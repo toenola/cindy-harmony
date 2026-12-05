@@ -1,3 +1,5 @@
+import { modelRouteQuotaHints, readModelRouteQuotas } from '../core/model-routing/ModelRouteQuota';
+import { routeDefaultEffort, routeEffortOverride } from '../core/model-routing/ModelRoutingModels';
 import { CatalogDisplayLease, CatalogReadTime, CatalogRefreshGate, catalogAccessDenied } from '../core/tasks/CatalogDisplayLease';
 import {
   VOICE_END_CUE_KEY, VOICE_INPUT_ENABLED_KEY, VOICE_SETTING_DEFAULT, voiceInputVisible,
@@ -96,7 +98,7 @@ import { RemoteImageRef, RemoteSerializedAttachment } from '../core/attachments/
 import { ComposerFile, ComposerFileQueue } from '../core/attachments/ComposerFileQueue';
 import { parseAttachmentOssRef } from '../core/attachments/AttachmentOssRef';
 import { DlInvokeOptions } from '../core/device-link/DlClient';
-import { ModelPickerQuota, modelQuotaKey, modelQuotaLine, readModelPickerQuotas } from '../core/messages/ModelPickerQuota';
+import { modelQuotaCopy, ModelPickerQuota, modelQuotaKey, modelQuotaLine, readModelPickerQuotas } from '../core/messages/ModelPickerQuota';
 import { DlChannels, PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { unwrapInvokeResult } from '../core/tasks/TaskStore';
 import { RemoteSession, readBool, readObj, readStr, recordOrEmpty, sessionProjectDirectory } from '../core/tasks/TaskModels';
@@ -249,6 +251,7 @@ export struct NewSessionPageContent {
   private worktreeBranchCache: Map<string, string[]> = new Map();
   private worktreeDeviceChoices: Map<string, boolean> = new Map();
   @State private selectedRouteId: string = '';
+  @State private routeTaskEffort: string = '';
   @State private selectedRouteDevice: string = '';
   @State private routingSnapshot: ModelRoutingSnapshot = new ModelRoutingSnapshot();
   @State selectedAgentKind: NewAgentKind = 'claude-code';
@@ -1106,6 +1109,7 @@ export struct NewSessionPageContent {
     const nextFastMode = this.modelFastForRow(option);
     const nextFastTier = this.modelFastTierForRow(option);
     this.selectedRouteId = '';
+    this.routeTaskEffort = '';
     this.selectedRouteDevice = '';
     this.model = option.id;
     this.providerId = option.providerId;
@@ -1311,6 +1315,7 @@ export struct NewSessionPageContent {
       this.modelPickerPositionPending = true;
       this.modelPickerUserMoved = false;
       this.modelPickerHeight = 0;
+      this.modelQuotaGeneration += 1;
       this.modelQuotaRequested.clear();
       this.modelQuotaValues = [];
     }
@@ -1334,6 +1339,7 @@ export struct NewSessionPageContent {
       this.modelPickerUserMoved = false;
       this.modelPickerHeight = 0;
       this.selectedModelArea = null;
+      this.modelQuotaGeneration += 1;
       this.modelQuotaRequested.clear();
       this.modelQuotaValues = [];
     }
@@ -1349,9 +1355,16 @@ export struct NewSessionPageContent {
   }
 
   private async refreshModelQuotas(): Promise<void> {
-    const generation = ++this.modelQuotaGeneration;
+    const generation = this.modelQuotaGeneration;
     const deviceId = this.selectedDeviceId;
     const accountId = AppServices.instance.auth.cacheAccountId;
+    try {
+      await AppServices.instance.modelRouting.load(deviceId);
+    } catch (_error) {
+      // The optional route section exposes its own unsupported/stale state.
+    }
+    if (generation !== this.modelQuotaGeneration || accountId !== AppServices.instance.auth.cacheAccountId) return;
+    this.routingSnapshot = AppServices.instance.modelRouting.snapshot(deviceId);
     const options = this.visibleModelOptions().filter((option: RuntimeModelOption): boolean => {
       if (!option.subscription && !option.openAiSubscription) return false;
       const key = modelQuotaKey(deviceId, option);
@@ -1359,23 +1372,26 @@ export struct NewSessionPageContent {
       this.modelQuotaRequested.add(key);
       return true;
     });
-    const values = await readModelPickerQuotas(deviceId, options,
-      async (target: string, channel: string, args: Object[]): Promise<Object | undefined> => {
-        if (!this.pageActive || generation !== this.modelQuotaGeneration
-          || accountId !== AppServices.instance.auth.cacheAccountId
-          || deviceId !== this.selectedDeviceId) return undefined;
-        await AppServices.instance.openLink(target);
-        if (!this.pageActive || generation !== this.modelQuotaGeneration
-          || accountId !== AppServices.instance.auth.cacheAccountId
-          || deviceId !== this.selectedDeviceId) return undefined;
-        const rpc = new DlInvokeOptions();
-        rpc.channel = channel;
-        rpc.args = args;
-        return unwrapInvokeResult(await AppServices.instance.client.invoke(target, rpc));
-      });
+    const invoke = async (target: string, channel: string, args: Object[]): Promise<Object | undefined> => {
+      if (!this.pageActive || generation !== this.modelQuotaGeneration
+        || accountId !== AppServices.instance.auth.cacheAccountId
+        || deviceId !== this.selectedDeviceId) return undefined;
+      if (!this.composerModelPopupOpen && !(this.contextSheetOpen && this.contextSheetPage === 'model')) return undefined;
+      await AppServices.instance.openLink(target);
+      if (!this.pageActive || generation !== this.modelQuotaGeneration
+        || accountId !== AppServices.instance.auth.cacheAccountId
+        || deviceId !== this.selectedDeviceId) return undefined;
+      const rpc = new DlInvokeOptions();
+      rpc.channel = channel;
+      rpc.args = args;
+      return unwrapInvokeResult(await AppServices.instance.client.invoke(target, rpc));
+    };
+    const values = await readModelPickerQuotas(deviceId, options, invoke);
+    const samples = await readModelRouteQuotas(deviceId, this.routingSnapshot.catalog,
+      this.modelQuotaValues.concat(values), this.modelQuotaRequested, invoke);
     if (generation !== this.modelQuotaGeneration || !this.pageActive
       || deviceId !== this.selectedDeviceId || accountId !== AppServices.instance.auth.cacheAccountId) return;
-    this.modelQuotaValues = this.modelQuotaValues.concat(values);
+    this.modelQuotaValues = this.modelQuotaValues.concat(values, samples);
   }
 
   private positionSelectedModel(area: Area): void {
@@ -2016,6 +2032,7 @@ export struct NewSessionPageContent {
     const read = ++this.providerReadGeneration;
     this.providerLease.begin(JSON.stringify([AppServices.instance.catalogOwnerScope, this.currentRuntimeScope()]));
     const owner = AppServices.instance.moduleScope;
+    this.modelNameCatalogFailed = false;
     try {
       await AppServices.instance.openLink(deviceId);
       if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope || read !== this.providerReadGeneration) return;
@@ -2047,8 +2064,10 @@ export struct NewSessionPageContent {
         this.providerModelOptions = this.parseProviderModelOptions(result, agent);
         this.providerModelAgent = hasProviderCatalog(result) ? agent : '';
       }
+      AppServices.instance.modelDisplayNames.record(deviceId, agent, this.providerModelOptions);
     } catch (failure) {
       if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope || read !== this.providerReadGeneration) return;
+      this.modelNameCatalogFailed = true;
       const unsupported = providerCatalogUnavailable(failure instanceof Error ? failure.message : String(failure));
       if (catalogAccessDenied(failure as Object)) { this.retireCatalogs(); return; }
       if (unsupported) this.providerLease.clear();
@@ -2122,6 +2141,9 @@ export struct NewSessionPageContent {
 
   private syncRemoteAgentCatalogs(): void {
     this.remoteAgentCatalogList = AppServices.instance.remoteAgentCatalogs.catalogs(this.remoteAgentDevices);
+    const nameAgent = this.selectedAgentKind;
+    AppServices.instance.modelDisplayNames.record(this.selectedDeviceId, nameAgent,
+      remoteAgentModelOptions(this.remoteAgentCatalogList, nameAgent, undefined, null));
     this.remoteAgentRevision += 1;
     if (this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model')) {
       void this.refreshModelQuotas();
@@ -2178,6 +2200,7 @@ export struct NewSessionPageContent {
     this.pickerPluginDevice = this.selectedDeviceId;
     this.pickerPluginExecution = engine.deviceId;
     this.selectedRouteId = '';
+    this.routeTaskEffort = '';
     this.selectedRouteDevice = '';
     this.dismissComposerControlPopup('model');
   }
@@ -2463,15 +2486,32 @@ export struct NewSessionPageContent {
     return out;
   }
 
+  private modelNameCatalogFailed: boolean = false;
+
   private currentModelLabel(): string {
     if (this.hostModelNeedsReselection(this.selectedAgentKind)) {
       return harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_reselect');
     }
+    const route = this.selectedDraftRoute();
+    if (route !== undefined) return route.name;
     const model = this.findModelOption(this.model, this.providerId);
-    return model === undefined ? (this.model || '选择模型') : model.label;
+    const remote = this.remoteAgentCatalogList.find((catalog: RemoteAgentCatalog): boolean => catalog.deviceId === this.agentDeviceId);
+    const pending = this.agentDeviceId ? (remote?.status ?? 'loading') === 'loading'
+      : !this.runtimeCatalogReady && !this.modelNameCatalogFailed;
+    const name = model !== undefined && (model.label !== model.id || !pending) ? model.label : '';
+    return AppServices.instance.modelDisplayNames.display(this.agentDeviceId || this.selectedDeviceId,
+      this.providerId, this.selectedAgentKind, this.model, name, pending) || '选择模型';
+  }
+
+  private selectedDraftRoute(): ModelRouteRow | undefined {
+    if (this.selectedRouteDevice !== this.selectedDeviceId || !this.selectedRouteId) return undefined;
+    return this.routingSnapshot.catalog?.routes.concat(this.routingSnapshot.catalog.expandedRoutes)
+      .find((row: ModelRouteRow): boolean => row.id === this.selectedRouteId);
   }
 
   private currentEffortLabel(): string {
+    const route = this.selectedDraftRoute();
+    if (route !== undefined) return effortLevelLabel(this.routeTaskEffort || routeDefaultEffort(route), '');
     const model = this.findModelOption(this.model, this.providerId);
     if (model !== undefined) return this.modelEffortLabel(model, this.effort);
     return this.effort.length > 0 ? effortLevelLabel(this.effort, this.effort) : '选择推理强度';
@@ -3093,8 +3133,8 @@ export struct NewSessionPageContent {
       const routing = AppServices.instance.modelRouting;
       const context = new ModelRoutingContext();
       context.hasImages = readyImages.length > 0;
+      context.effort = this.routeTaskEffort;
       if (this.routingSnapshot.catalog?.expandedRoutes.some((row: ModelRouteRow): boolean => row.id === this.selectedRouteId) === true) {
-        context.effort = this.effort;
         context.fastMode = fastModeWireValue(this.fastMode, this.fastModeTier);
       }
       try {
@@ -3943,7 +3983,7 @@ export struct NewSessionPageContent {
       subscription: option.subscription,
       paymentRequired: option.availability === 'requires_payment',
       disabled: this.creating || (option.suspended && !this.modelOptionIsCurrent(option)),
-      quotaLine: modelQuotaLine(option, this.selectedDeviceId, this.modelQuotaValues),
+      quotaLine: modelQuotaLine(option, this.selectedDeviceId, this.modelQuotaValues, Date.now(), modelQuotaCopy(this.getUIContext().getHostContext())),
       effortIds: option.efforts,
       selectedEffort: this.modelEffortForRow(option),
       effortPickerOpen: this.modelEffortPickerKey === this.modelOptionKey(option),
@@ -3979,7 +4019,7 @@ export struct NewSessionPageContent {
           modelName: option.label, providerName: option.providerName, providerKind: modelProviderKind(option),
           harness: option.pickerHarness || this.selectedAgentKind,
           effort: this.modelEffortLabel(option, option.pickerEffort || this.modelEffortForRow(option)),
-          quota: modelQuotaLine(option, this.selectedDeviceId, this.modelQuotaValues),
+          quota: modelQuotaLine(option, this.selectedDeviceId, this.modelQuotaValues, Date.now(), modelQuotaCopy(this.getUIContext().getHostContext())),
           selected: this.modelOptionIsCurrent(option) && (!option.pickerHarness || option.pickerHarness === this.selectedAgentKind)
             && (!option.pickerConfigurationId || (option.pickerEffort === this.modelEffortForRow(option)
               && option.pickerFast === this.modelFastForRow(option))),
@@ -4162,12 +4202,22 @@ export struct NewSessionPageContent {
           Column() {
           ModelRoutingPanel({
             snapshot: this.routingSnapshot,
+            quotaHints: modelRouteQuotaHints(this.routingSnapshot.catalog, this.selectedDeviceId, this.modelQuotaValues, modelQuotaCopy(this.getUIContext().getHostContext())),
             labels: modelRoutingLabels(this.getUIContext().getHostContext()),
             activeId: this.selectedRouteDevice === this.selectedDeviceId ? this.selectedRouteId : '',
             busy: this.creating,
+            editDraftEffort: true,
+            draftEffort: this.routeTaskEffort,
+            followRouteLabel: harmonyV12String(this.getUIContext().getHostContext(), 'v142_follow_route'),
+            effortLabel: (effort: string): string => effortLevelLabel(effort, effort),
+            onDraftEffort: (effort: string): void => {
+              const row = this.selectedDraftRoute();
+              if (row !== undefined) this.routeTaskEffort = effort ? routeEffortOverride(row, effort) : '';
+            },
             onSelect: (id: string): void => {
               this.recoveredPluginDraft = null;
               this.pickerPluginProvider = '';
+              if (this.selectedRouteId !== id) this.routeTaskEffort = '';
               this.selectedRouteId = id;
               this.selectedRouteDevice = this.selectedDeviceId;
               if (this.composerModelPopupOpen) this.dismissComposerControlPopup('model');

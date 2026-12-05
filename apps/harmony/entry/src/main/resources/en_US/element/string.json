@@ -549,6 +549,10 @@
     {"name": "permission_card_always", "value": "Always allow"},
     {"name": "permission_card_once", "value": "Allow once"},
     {"name": "permission_card_confirm", "value": "Confirm allow"},
-    {"name": "permission_card_armed", "value": "Select Confirm allow again to proceed. If unsure, select Deny."}
+    {"name": "permission_card_armed", "value": "Select Confirm allow again to proceed. If unsure, select Deny."},
+    { "name": "v142_follow_route", "value": "Follow route" },
+    {"name": "v142_quota_remaining", "value": "Remaining"},
+    {"name": "v142_quota_resets", "value": "resets"},
+    {"name": "v142_quota_account", "value": "Account"}
   ]
 }

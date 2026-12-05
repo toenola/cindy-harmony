@@ -1,4 +1,4 @@
-import { ModelRouteRow, ModelRoutingBinding, ModelRoutingOffer, ModelRoutingResult } from '../../core/model-routing/ModelRoutingModels';
+import { ModelRouteRow, routeDefaultEffort, ModelRoutingBinding, ModelRoutingOffer, ModelRoutingResult } from '../../core/model-routing/ModelRoutingModels';
 import { ModelRoutingSnapshot } from '../../core/model-routing/ModelRoutingStore';
 import { UI_LIST_CLICK_EFFECT, UI_RADIUS_CONTAINER, UI_RADIUS_PILL, uiFontSize, uiLineHeight } from '../UiKit';
 
@@ -35,6 +35,11 @@ export struct ModelRoutingPanel {
   @Prop labels: ModelRoutingLabels = new ModelRoutingLabels();
   @Prop activeId: string = '';
   @Prop busy: boolean = false;
+  @Prop draftEffort: string = '';
+  @Prop editDraftEffort: boolean = false;
+  followRouteLabel: string = '';
+  effortLabel: (effort: string) => string = (effort: string): string => effort;
+  onDraftEffort: (effort: string) => void = (_effort: string): void => {};
   @Prop reason: string = '';
   @Prop executionSource: string = '';
   @Prop sessionError: string = '';
@@ -44,7 +49,15 @@ export struct ModelRoutingPanel {
   onFallback: () => void = (): void => {};
   onOrdinary: () => void = (): void => {};
   deviceName: (device: string) => string = (device: string): string => device;
-  rowHint: (row: ModelRouteRow) => string = (_row: ModelRouteRow): string => '';
+  @Prop quotaHints: Map<string, string> = new Map();
+
+  private effortMenu(): MenuElement[] {
+    const items: MenuElement[] = [{ value: this.followRouteLabel, action: (): void => this.onDraftEffort('') }];
+    for (const effort of ['low', 'medium', 'high', 'xhigh', 'max']) {
+      items.push({ value: this.effortLabel(effort), action: (): void => this.onDraftEffort(effort) });
+    }
+    return items;
+  }
 
   @Builder
   private routeRow(row: ModelRouteRow) {
@@ -53,11 +66,15 @@ export struct ModelRoutingPanel {
         Text(row.name + (this.activeId === row.id ? ' · ' + this.labels.selected : ''))
           .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary')).width('100%')
           .textAlign(TextAlign.Start)
+        if (this.editDraftEffort) {
+          Text(this.effortLabel(routeDefaultEffort(row))).fontSize(uiFontSize(12))
+            .fontColor($r('app.color.text_secondary')).width('100%')
+        }
         if (row.parentName) {
           Text(row.parentName).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary')).width('100%')
         }
-        if (this.rowHint(row)) {
-          Text(this.rowHint(row)).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary'))
+        if (this.quotaHints.get(row.id)) {
+          Text(this.quotaHints.get(row.id) ?? '').fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary'))
             .width('100%').textAlign(TextAlign.Start).lineHeight(uiLineHeight(17))
         }
       }.width('100%').padding(12)
@@ -65,6 +82,12 @@ export struct ModelRoutingPanel {
     .width('100%').constraintSize({ minHeight: 48 }).backgroundColor(Color.Transparent)
     .borderRadius(UI_RADIUS_CONTAINER).clickEffect(UI_LIST_CLICK_EFFECT)
     .enabled(!this.busy && this.snapshot.status === 'ready').onClick(() => { this.onSelect(row.id); })
+    if (this.editDraftEffort && this.activeId === row.id) {
+      Button(this.effortLabel(this.draftEffort || routeDefaultEffort(row))
+        + (this.draftEffort ? '' : ' · ' + this.followRouteLabel))
+        .height(44).fontSize(uiFontSize(13)).backgroundColor($r('app.color.bg_chip'))
+        .fontColor($r('app.color.text_primary')).enabled(!this.busy).bindMenu(this.effortMenu())
+    }
   }
   @Builder
   private statusLine($$: ModelRoutingStatusBinding) {

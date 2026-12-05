@@ -953,6 +953,10 @@
     {"name": "permission_card_always", "value": "始终允许"},
     {"name": "permission_card_once", "value": "允许一次"},
     {"name": "permission_card_confirm", "value": "确认允许"},
-    {"name": "permission_card_armed", "value": "再次点击“确认允许”才会执行；不确定时请选择拒绝。"}
+    {"name": "permission_card_armed", "value": "再次点击“确认允许”才会执行；不确定时请选择拒绝。"},
+    { "name": "v142_follow_route", "value": "跟随路由" },
+    {"name": "v142_quota_remaining", "value": "剩余"},
+    {"name": "v142_quota_resets", "value": "重置"},
+    {"name": "v142_quota_account", "value": "账号"}
   ]
 }
