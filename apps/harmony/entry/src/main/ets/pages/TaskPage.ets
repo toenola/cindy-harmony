@@ -1,4 +1,6 @@
-import { recentTaskReadingPositions, TaskReadingPosition } from './TaskReadingPosition';
+import {
+  recentTaskReadingPositions, TaskReadingPosition, TaskReadingTail, taskReadingTail, taskReadingTailAdvanced,
+} from './TaskReadingPosition';
 import { CatalogDisplayLease, CatalogReadTime, CatalogRefreshGate, catalogAccessDenied } from '../core/tasks/CatalogDisplayLease';
 import { routedAcpEngine, routedAcpExecutionDevice } from '../core/model-routing/ModelRoutingCreation';
 import { statusBarForeground } from '../core/SystemBarAppearance';
@@ -936,6 +938,7 @@ export struct TaskPageContent {
   private readingPosition: TaskReadingPosition = new TaskReadingPosition();
   private restoreReadingPending: boolean = false;
   private cachedReadingAnchor: string = '';
+  private readingTail: TaskReadingTail | undefined;
   private initialScrolled: boolean = false;
   /** 初始列表仍在布局/补齐历史时，禁止 onReachStart 抢走底部锚点。 */
   private initialScrollSettling: boolean = true;
@@ -4667,10 +4670,9 @@ export struct TaskPageContent {
     const previousTailToken = this.renderTailToken(this.items);
     const projection = AppServices.instance.inputQueue.getProjection(
       this.sessionId, this.deviceId);
-    const messages = appendAutoResumePendingMessage(
-      AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId),
-      projection.autoResumePending,
-    );
+    const source = AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId);
+    this.readingTail = taskReadingTail(source);
+    const messages = appendAutoResumePendingMessage(source, projection.autoResumePending);
     const deliveredClientIds = new Set<string>();
     for (let i = 0; i < messages.length; i++) {
       if (messages[i].clientId.length > 0) deliveredClientIds.add(messages[i].clientId);
@@ -4726,10 +4728,11 @@ export struct TaskPageContent {
       if (tailChanged) this.hasNewMessages = true;
       return;
     }
-    if (this.sessionOpenResolved && this.cachedReadingAnchor) {
+    if (this.sessionOpenResolved && !this.loadFailed && this.cachedReadingAnchor) {
       const anchor = this.cachedReadingAnchor;
       this.cachedReadingAnchor = '';
-      if (!this.routeMessageClientId && this.renderItemIndexContainingAnchor(anchor) < 0) {
+      if (!this.routeMessageClientId && (taskReadingTailAdvanced(this.readingPosition.tail, this.readingTail)
+        || this.renderItemIndexContainingAnchor(anchor) < 0)) {
         this.readingPosition.anchor = '';
         this.initialScrolled = false;
         this.historyReviewIntent = false;
@@ -5788,7 +5791,7 @@ export struct TaskPageContent {
   }
 
   private saveReadingPosition(): void {
-    if (!this.items.length || !this.initialScrolled || this.restoreReadingPending) return;
+    if (!this.items.length || !this.initialScrolled || this.restoreReadingPending || this.cachedReadingAnchor) return;
     if (this.followingLatest || !this.historyReviewIntent || this.nearReadingEnd()) {
       this.readingPosition.anchor = '';
       return;
@@ -5797,7 +5800,7 @@ export struct TaskPageContent {
     const anchor = this.renderAnchorKey(this.items[index], this.items);
     if (!anchor) return;
     this.readingPosition.anchor = anchor;
-    this.readingPosition.tail = this.renderTailToken(this.items);
+    this.readingPosition.tail = this.readingTail;
     try {
       const y = this.listScroller.getItemRect(this.renderListIndex(index)).y;
       this.readingPosition.offset = Number.isFinite(y) ? y : 0;
@@ -5812,15 +5815,17 @@ export struct TaskPageContent {
       return;
     }
     if (this.restoreReadingPending) {
-      const index = this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
+      const confirmed = this.sessionOpenResolved && !this.loadFailed;
+      const advanced = confirmed && taskReadingTailAdvanced(this.readingPosition.tail, this.readingTail);
+      const index = advanced ? -1 : this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
       if (index >= 0) {
         this.restoreReadingPending = false;
         this.initialScrolled = true;
         this.initialScrollSettling = false;
         this.followingLatest = false;
         this.historyReviewIntent = true;
-        this.cachedReadingAnchor = this.sessionOpenResolved ? '' : this.readingPosition.anchor;
-        this.hasNewMessages = this.renderTailToken(this.items) !== this.readingPosition.tail;
+        this.cachedReadingAnchor = confirmed ? '' : this.readingPosition.anchor;
+        this.hasNewMessages = false;
         const generation = this.initialScrollGeneration;
         const gesture = this.followScrollGeneration;
         const anchor = this.readingPosition.anchor;
@@ -5833,7 +5838,7 @@ export struct TaskPageContent {
         }, 0);
         return;
       }
-      if (this.sessionOpenResolved) {
+      if (confirmed) {
         this.readingPosition.anchor = '';
         this.restoreReadingPending = false;
       }
@@ -5875,10 +5880,10 @@ export struct TaskPageContent {
     }
     if (event.type === TouchType.Move) {
       const deltaY = point.displayY - this.listTouchStartY;
+      if (Math.abs(deltaY) > 8) this.cachedReadingAnchor = '';
       // 手指向下超过 8vp 代表明确回看历史。长列表立即解除贴底，后续流式
       // content change 不再把用户拽回末尾；短列表不解除，避免 bounce 误判。
       if (deltaY > 8) {
-        this.cachedReadingAnchor = '';
         const beginsHistoryGesture = !this.listTouchPulledDown;
         this.listTouchPulledDown = true;
         // 空页、重复页或网络失败会保留同一首项去重；新的明确下拉手势
