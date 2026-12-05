@@ -24,7 +24,7 @@ function setup(){
    projections.set(id,{text,images,files});events.push(['preview',id,images[0]?.url]);
   },retry:async(device,id,client)=>{events.push(['enqueue',id,client]);},clearLocalFailure(){},
   discardProjection(){},takeDeferred:()=>[],enableDeferredDispatch(){},markLocalFailure(){},
-  clearSession(){},discardReserved(){},reserveDocument(){},
+  clearSession(){},discardReserved(){},reserveDocument(){},updateReservedAttachments(){},
  };
  Object.assign(store,{client:{subscribe:async()=>{},unsubscribe:async()=>{},getStatus:()=> 'online'},inputQueue:queue,
   tasksStore:{upsertSession(){},completeLocalCreation(){},removeLocalSession(){},setPendingLocalCreation(){}},
@@ -57,6 +57,7 @@ test('opening happens before slow attachments/runtime, retaining one first-messa
 });
 test('preparation failure creates nothing and returns the original failed local tray to editing',async()=>{
  const t=setup(),p=t.params(),failed={uri:'file://still-owned',name:'photo',ref:null,status:'failed',removed:false,uploadRevision:1,uploadTask:Promise.resolve()};
+ t.app.auth.getAccessToken=async()=>null;
  p.attachments=new t.Attachments('pc',[failed],[]);p.attachments.failureText='upload failed';p.firstMessageImages=p.attachments.previewImages();
  t.store.start(p);await t.done();assert.equal(t.store.getTask('session').status,'create-failed');
  assert.equal(t.events.some(e=>e[0]==='create'),false);
@@ -123,6 +124,7 @@ test('an owner change during preparation cannot resurrect the task or send its f
 });
 test('returning to edit keeps both the original local tray and later text/attachments',async()=>{
  const t=setup(),p=t.params(),img={uri:'file://failed',name:'photo',ref:null,status:'failed',uploadTask:Promise.resolve()};
+ t.app.auth.getAccessToken=async()=>null;
  p.attachments=new t.Attachments('pc',[img],[]);p.firstMessageImages=p.attachments.previewImages();
  t.queue.takeDeferred=()=>[{text:'follow-up',images:[{url:'oss://later'}],files:[]}];
  t.store.start(p);await t.done();await t.store.returnToEdit('session','editor text');
@@ -141,8 +143,45 @@ test('a link failure cannot hand an editor back a tray whose uploads still belon
 test('cancelling while a manual image retry is preprocessing prevents its upload',async()=>{
  const t=setup(),g=gate(),img={uri:'file://picked',name:'kept-name',status:'failed',ref:null,uploadTask:Promise.resolve()};
  const attachments=new t.Attachments('pc',[img],[]);attachments.failureText='failed';
+ t.app.auth.getAccessToken=async()=>null;
  await assert.rejects(attachments.prepare(()=>true));
+ t.app.auth.getAccessToken=async()=> 'fake';
  t.retry.candidate=()=>g.promise;
  let current=true;const retry=attachments.prepare(()=>current);await Promise.resolve();await Promise.resolve();
  current=false;g.resolve({name:'derived'});await retry;assert.equal(t.retry.uploads,0);
+});
+test('a failed pre-claim creation prepares a new runtime ticket on retry and cancels retained tickets on disposal',async()=>{
+ const t=setup(),p=t.params();let prepares=0,cancels=0,ticket=0;
+ p.prepareRuntime=async()=>{ticket=++prepares;p.beforeFirstInput=async()=>assert.equal(ticket,2);};
+ p.cancelRuntime=()=>{cancels++;ticket=0;};
+ t.store.createSessionIdempotent=async()=>{throw Error('offline');};t.store.start(p);await t.done();
+ assert.equal(t.store.getTask('session').status,'create-failed');assert.equal(typeof p.prepareRuntime,'function');
+ t.store.createSessionIdempotent=async()=>({sessionId:'session'});
+ t.store.probeCreatedSessionForRecovery=async()=>({status:'missing'});
+ t.store.retry('session');await new Promise(r=>setImmediate(r));await t.done();
+ assert.equal(prepares,2);assert.equal(cancels,1);assert.ok(t.events.some(e=>e[0]==='enqueue'));
+ const u=setup(),q=u.params();let released=0;q.cancelRuntime=()=>released++;q.prepareRuntime=async()=>{throw Error('offline');};
+ u.store.start(q);await u.done();u.store.dismiss('session',true);assert.equal(released,1);
+ const v=setup(),r=v.params();r.cancelRuntime=()=>released++;r.prepareRuntime=async()=>{throw Error('offline');};
+ v.store.start(r);await v.done();v.store.clearAll(false);assert.equal(released,2);
+});
+test('first preparation retries already-failed attachments and persists uploaded refs before creation',async()=>{
+ const t=setup(),p=t.params(),failed={uri:'file://picked',name:'photo',ref:null,status:'failed',uploadTask:Promise.resolve()};
+ p.attachments=new t.Attachments('pc',[failed],[]);p.firstMessageImages=p.attachments.previewImages();
+ let disk=JSON.stringify({images:p.firstMessageImages,quotesEncoded:true});
+ t.queue.updateReservedAttachments=(device,session,id,images,files)=>{assert.equal(id,'first');disk=JSON.stringify({images,files,quotesEncoded:true});};
+ t.store.createSessionIdempotent=async()=>{assert.equal(JSON.parse(disk).images[0].url,'oss://retry');return {sessionId:'session'};};
+ t.store.start(p);await t.done();assert.equal(t.retry.uploads,1);
+ assert.equal(JSON.parse(disk).images[0].url,'oss://retry');assert.equal(JSON.parse(disk).quotesEncoded,true);
+ assert.equal(t.events.filter(e=>e[0]==='enqueue').length,1);
+});
+test('the actual outbox attachment replacement preserves document metadata and atomically writes remote refs',()=>{
+ const source=readFileSync(new URL('core/messages/InputQueueStore.ets',root),'utf8');
+ const start=source.indexOf('  updateReservedAttachments('),body=source.slice(start,source.indexOf('\n  }',start)+4);
+ const Page=Function('recordOrEmpty','readStr',stripTypeScriptTypes('class Queue{'+body+'}')+';return Queue;')(r=>r,(r,k)=>r[k]);
+ let disk={clientId:'first',text:'hello',persistedContent:JSON.stringify({text:'hello',quotesEncoded:true,images:[{url:'file://old'}]})};
+ const outbox={forSession:()=>[{item:disk,sendStarted:false}],put:(device,session,raw)=>{disk=JSON.parse(JSON.stringify(raw));}};
+ const queue=Object.assign(new Page(),{outbox:()=>outbox,writeQueuedAttachments:(raw,chat,persisted,id,images,files)=>{raw.images=images;persisted.images=images;persisted.files=files;}});
+ queue.updateReservedAttachments('pc','session','first',[{url:'oss://ready'}],[]);
+ const restored=JSON.parse(disk.persistedContent);assert.equal(restored.images[0].url,'oss://ready');assert.equal(restored.quotesEncoded,true);assert.equal(disk.text,'hello');
 });

@@ -10,7 +10,6 @@ export class NewSessionAttachments {
   images: ComposerImage[];
   files: ComposerFile[];
   private device: string;
-  private attempted: boolean = false;
   failureText: string = '';
   constructor(device: string, images: ComposerImage[], files: ComposerFile[]) {
     this.device = device; this.images = images.slice(); this.files = files.slice();
@@ -41,8 +40,8 @@ export class NewSessionAttachments {
     });
   }
   async prepare(current: () => boolean): Promise<void> {
-    if (this.attempted && (this.images.some((image: ComposerImage): boolean => image.status === 'failed')
-      || this.files.some((file: ComposerFile): boolean => file.status === 'failed'))) {
+    if (this.images.some((image: ComposerImage): boolean => image.status === 'failed')
+      || this.files.some((file: ComposerFile): boolean => file.status === 'failed')) {
       const token = await AppServices.instance.auth.getAccessToken();
       if (!current()) return;
       if (!token) throw new Error(this.failureText);
@@ -68,7 +67,6 @@ export class NewSessionAttachments {
         }, (error: Error): void => { file.status = 'failed'; throw error; });
       }
     }
-    this.attempted = true;
     const pending = this.images.map((image: ComposerImage): Promise<void> => image.uploadTask)
       .concat(this.files.map((file: ComposerFile): Promise<void> => file.uploadTask));
     // Wait for every original upload before offering an editable recovery tray.

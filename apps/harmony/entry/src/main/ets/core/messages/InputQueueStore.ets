@@ -1580,6 +1580,22 @@ export class InputQueueStore {
     return item.clientId;
   }
 
+  /** Replace local attachment previews on disk before the creation pipeline can dispatch. */
+  updateReservedAttachments(deviceId: string, sessionId: string, clientId: string,
+    images: RemoteImageRef[], files: RemoteSerializedAttachment[]): void {
+    const outbox = this.outbox(deviceId);
+    const record = outbox.forSession(deviceId, sessionId).find((row): boolean => row.item['clientId'] === clientId);
+    if (record === undefined) return;
+    if (record.sendStarted) throw new Error('INPUT_RESERVATION_DISPATCH_UNKNOWN');
+    const raw: Record<string, Object> = {};
+    for (const key of Object.keys(record.item)) raw[key] = record.item[key];
+    const persisted = recordOrEmpty(JSON.parse(readStr(raw, 'persistedContent')) as Object);
+    const chat: Record<string, Object> = {};
+    this.writeQueuedAttachments(raw, chat, persisted, clientId, images, files);
+    raw['persistedContent'] = JSON.stringify(persisted);
+    outbox.put(deviceId, sessionId, raw, false);
+  }
+
   discardReserved(deviceId: string, sessionId: string, clientId: string): void {
     const delivery = this.localDeliveries.get(sessionId)?.get(clientId);
     const record = this.outbox(deviceId).forSession(deviceId, sessionId).find((record): boolean => record.item['clientId'] === clientId);

@@ -8310,6 +8310,12 @@ export struct TaskPageContent {
     void this.loadSideChats();
   }
 
+  private async returnToSideChatParent(): Promise<void> {
+    const parent = this.sideChatParent ?? new RemoteSession();
+    if (!parent.id) parent.id = this.session()?.parentSessionId ?? '';
+    if (parent.id) await this.openSideChat(parent);
+  }
+
   private async openSideChat(row: RemoteSession): Promise<void> {
     this.sideChatPickerOpen = false;
     if (row.id === this.sessionId) return;
@@ -8414,7 +8420,7 @@ export struct TaskPageContent {
           .onClick(() => this.openSideChatPicker())
         if (this.session()?.source === 'side-chat') {
           Button($r('app.string.v142_side_return')).onClick(() => {
-            const parent = this.sideChatParent; if (parent) void this.openSideChat(parent);
+            void this.returnToSideChatParent();
           })
         }
       }.width('100%').padding({ left: 16, right: 16, top: 4, bottom: 4 })
@@ -8436,7 +8442,7 @@ export struct TaskPageContent {
       }
       if (this.session()?.source === 'side-chat' && this.sideChatParent !== undefined) {
         UiSheetActionRow({ label: $r('app.string.v142_side_return'), actionEnabled: !this.sideChatBusy, symbol: $r('sys.symbol.arrow_left'),
-          onAction: (): void => { const parent = this.sideChatParent; if (parent) void this.openSideChat(parent); } })
+          onAction: (): void => { void this.returnToSideChatParent(); } })
       }
       ForEach(this.sideChatRows, (row: RemoteSession, index: number) => {
         Row({ space: 8 }) {
@@ -8446,7 +8452,7 @@ export struct TaskPageContent {
           UiIconButton({ glyph: $r('sys.symbol.xmark'), label: this.v12String('v142_side_close'),
             onAction: (): void => { void this.closeSideChatRow(row); } })
         }.width('100%')
-      }, (row: RemoteSession): string => row.id)
+      }, (row: RemoteSession, index: number): string => row.id + ':' + row.status + ':' + index)
     }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
   }
 

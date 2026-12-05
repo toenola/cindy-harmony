@@ -88,6 +88,7 @@ export function shouldBlockNewSessionRemoteOperation(
 
 export class NewSessionCreationParams {
   attachments: NewSessionAttachments | null = null;
+  cancelRuntime: (() => void) | undefined = undefined;
   prepareRuntime: ((current: () => boolean) => Promise<void>) | undefined = undefined;
   deviceId: string = '';
   session: RemoteSession = new RemoteSession();
@@ -248,6 +249,7 @@ export class NewSessionCreationStore {
   retry(sessionId: string): void {
     const task = this.tasks.get(sessionId);
     if (task === undefined || task.status !== 'create-failed') return;
+    task.params.cancelRuntime?.();
     this.beginRecovery(task);
     void this.recoverAfterExactProbe(task, 'retry');
   }
@@ -347,6 +349,7 @@ export class NewSessionCreationStore {
   dismiss(sessionId: string, removeSyntheticSession: boolean): void {
     const task = this.tasks.get(sessionId);
     if (task === undefined) return;
+    task.params.cancelRuntime?.();
     this.tasks.delete(sessionId);
     this.releaseTemporaryTopic(task);
     if (removeSyntheticSession) {
@@ -361,6 +364,7 @@ export class NewSessionCreationStore {
   finishDraftHandoff(sessionId: string): void {
     const task = this.tasks.get(sessionId);
     if (task === undefined) return;
+    task.params.cancelRuntime?.();
     this.tasks.delete(sessionId);
     this.releaseTemporaryTopic(task);
     this.notify();
@@ -379,6 +383,7 @@ export class NewSessionCreationStore {
     // 先释放仍由当前 Store 持有的临时 lease，再推进代次；已经 handoff 的任务由
     // 正式 MessageStore owner 管理，不应在这里抢退订。
     for (let i = 0; i < tasks.length; i++) {
+      tasks[i].params.cancelRuntime?.();
       tasks[i].params.attachments?.cancel();
       if (!tasks[i].temporaryTopicHandedOff) this.releaseTemporaryTopic(tasks[i]);
     }
@@ -432,6 +437,8 @@ export class NewSessionCreationStore {
         task.firstMessageFiles = task.params.attachments.previewFiles();
         task.params.firstMessageImages = task.firstMessageImages;
         task.params.firstMessageFiles = task.firstMessageFiles;
+        this.inputQueue?.updateReservedAttachments(task.deviceId, task.sessionId, task.firstMessageClientId,
+          task.firstMessageImages, task.firstMessageFiles);
         this.inputQueue?.seedOptimisticText(task.deviceId, task.session, task.firstMessageText,
           task.firstMessageImages, task.firstMessageClientId, true, task.firstMessageFiles);
       }
@@ -440,7 +447,7 @@ export class NewSessionCreationStore {
       if (task.params.prepareRuntime !== undefined) {
         await task.params.prepareRuntime((): boolean => this.isCurrent(task));
         if (!this.isCurrent(task)) return;
-        task.params.prepareRuntime = undefined;
+
       }
       // 会话页尚处于 sync guard 时先登记 topic，避免首 turn 事件落在订阅空窗。
       this.subscribeTemporaryTopic(task);
@@ -456,6 +463,7 @@ export class NewSessionCreationStore {
       }
       const created = confirmedSession ?? await this.createSessionIdempotent(task);
       sessionClaimed = true;
+      task.params.prepareRuntime = undefined;
       if (worktreeStarted && task.params.finishWorktree !== undefined) {
         worktreeStarted = false;
         try { await task.params.finishWorktree(true); } catch (_) {
