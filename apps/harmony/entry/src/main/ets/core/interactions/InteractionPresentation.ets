@@ -6,9 +6,14 @@
  */
 
 import { PendingInteraction } from './InteractionStore';
+import { parseRecommendedOptionLabel, RecommendedOptionLabel } from './AskUserQuestions';
 
 export class AskOptionPresentation {
+  /** 原始 label：选择、草稿和提交只用它。 */
   label: string = '';
+  /** 去掉推荐标记后的显示文字。 */
+  displayLabel: string = '';
+  recommended: boolean = false;
   description: string = '';
 }
 
@@ -150,6 +155,9 @@ export function askOptionPresentations(question: Record<string, Object>): AskOpt
     if (label.length === 0) continue;
     const option = new AskOptionPresentation();
     option.label = label;
+    const display: RecommendedOptionLabel = parseRecommendedOptionLabel(label, record['recommended'] === true);
+    option.displayLabel = display.displayLabel;
+    option.recommended = display.recommended;
     option.description = readString(record, 'description').trim();
     out.push(option);
   }

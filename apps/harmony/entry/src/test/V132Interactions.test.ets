@@ -122,7 +122,7 @@ function saveDrafts(store: InteractionStore, deviceId: string = 'device', text: 
   store.savePlanDraft('request', plan, deviceId, 'session');
 }
 
-async function rejectedMessage(operation: Promise<void>): Promise<string> {
+async function rejectedMessage(operation: Promise<boolean>): Promise<string> {
   try {
     await operation;
     return '';

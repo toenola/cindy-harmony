@@ -549,6 +549,24 @@
     {"name": "permission_card_always", "value": "Always allow"},
     {"name": "permission_card_once", "value": "Allow once"},
     {"name": "permission_card_confirm", "value": "Confirm allow"},
-    {"name": "permission_card_armed", "value": "Select Confirm allow again to proceed. If unsure, select Deny."}
+    {"name": "permission_card_armed", "value": "Select Confirm allow again to proceed. If unsure, select Deny."},
+    {"name": "ask_recommended", "value": "Recommended"},
+    {"name": "ask_recommended_option", "value": "%s (Recommended)"},
+    {"name": "ask_history_unanswered", "value": "Unanswered"},
+    {"name": "ask_history_withdrawn", "value": "No longer needs an answer"},
+    {"name": "ask_history_skipped", "value": "Skipped"},
+    {"name": "ask_history_partial", "value": "Partially answered (%d/%d)"},
+    {"name": "ask_answered_by_member", "value": "Answered by another member"},
+    {"name": "ask_answered_by_member_named", "value": "Answered by %s"},
+    {"name": "ask_answered_by_owner", "value": "Answered by owner"},
+    {"name": "ask_followup_answer", "value": "Answer as follow-up"},
+    {"name": "ask_followup_add", "value": "Add follow-up"},
+    {"name": "ask_followup_cancel", "value": "Cancel"},
+    {"name": "ask_followup_send", "value": "Send follow-up"},
+    {"name": "ask_followup_disclaimer", "value": "This question has expired. Your reply will be sent as a new message with the original question so the Agent can check whether it still applies."},
+    {"name": "ask_followup_sent", "value": "Followed up below"},
+    {"name": "ask_followup_sending", "value": "Sending follow-up…"},
+    {"name": "ask_followup_input", "value": "Enter an answer"},
+    {"name": "ask_followup_failed", "value": "The follow-up wasn't sent. Try again."}
   ]
 }

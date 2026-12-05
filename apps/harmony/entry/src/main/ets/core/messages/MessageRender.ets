@@ -39,6 +39,10 @@ import {
 import { isAutoResumeRowInFlight } from './AutoResumePresentation';
 import { forwardedRequestDisplayText, sanitizeSourceName } from './MessageSourcePresentation';
 import {
+  answeredAsyncQuestionRequestId, AskQuestionHistoryItem, AskUserHistoryCard, ASYNC_QUESTION_ANSWERED_CLIENT_ID_PREFIX,
+  classifyAskUserContent,
+} from '../interactions/AskUserQuestions';
+import {
   CONTINUE_AFTER_APP_EXIT_PROMPT,
   CONTINUE_AFTER_ERROR_PROMPT,
   findErrorTailClientId,
@@ -192,14 +196,8 @@ export class RenderMessageItem extends RenderItem {
   /** 旧历史缺 turn seal 时，由用户轮次边界推导出的最终 assistant。 */
   isTurnFinalAssistant: boolean = false;
   orcaCard: OrcaCollabPresentation | null = null;
-  /** 提问历史的结构化问答；页面据此绘制卡片，不重新解析 JSON 或 Markdown。 */
-  askHistoryPairs: RenderAskHistoryPair[] = [];
-}
-
-export class RenderAskHistoryPair {
-  question: string = '';
-  answer: string = '';
-  answered: boolean = false;
+  /** 提问历史的结构化分类；页面据此绘制卡片，不重新解析 JSON 或 Markdown。 */
+  askHistoryCard: AskUserHistoryCard | null = null;
 }
 
 export class OrcaCollabPresentation {
@@ -225,42 +223,102 @@ function renderRecord(value: Object | undefined): Record<string, Object> {
     && !Array.isArray(parsed) ? parsed as Record<string, Object> : {};
 }
 
-/** 已结束的提问历史按 Mobile 的问答语义投影；待回答项由实时交互卡承载。 */
-function askUserHistoryPairs(content: Object | undefined): RenderAskHistoryPair[] {
-  const record = renderRecord(content);
-  const status = readStr(record, 'status');
-  if (status === 'pending' || (status !== 'answered' && status !== 'cancelled' && status !== 'expired')) {
-    return [];
+/** 已结束的提问历史按共享 classifyAskUserCard 分类；待回答项由实时交互卡承载。 */
+function askUserHistoryCard(content: Object | undefined): AskUserHistoryCard | null {
+  return classifyAskUserContent(renderRecord(content));
+}
+
+/** 复制与无障碍用的纯文本，口径同 Mobile normalizeAskUser 的 body。 */
+function askUserHistoryBody(card: AskUserHistoryCard): string {
+  return card.items.map((entry: AskQuestionHistoryItem) => {
+    if (entry.status === 'answered') return `Q: ${entry.title}\nA: ${entry.answerItems.join(', ')}`;
+    if (entry.status === 'skipped') return `Q: ${entry.title}\nA: (skipped)`;
+    if (entry.status === 'withdrawn') {
+      return `Q: ${entry.title}\n无需再回答${card.withdrawalReason.length > 0 ? ` · ${card.withdrawalReason}` : ''}`;
+    }
+    return `Q: ${entry.title}\n未回答`;
+  }).join('\n\n');
+}
+
+function askUserRequestId(message: RemoteMessage): string {
+  return readStr(renderRecord(message.content), 'requestId');
+}
+
+function askUserAnswered(message: RemoteMessage): boolean {
+  return readStr(renderRecord(message.content), 'status') === 'answered';
+}
+
+/** 挪动后的提问行副本：只换时间，不改 Store 里的原行。 */
+function relocatedAskRow(ask: RemoteMessage, createdAt: string): RemoteMessage {
+  const copy = new RemoteMessage();
+  copy.id = ask.id;
+  copy.clientId = ask.clientId;
+  copy.sessionId = ask.sessionId;
+  copy.rowid = ask.rowid;
+  copy.role = ask.role;
+  copy.content = ask.content;
+  copy.toolUseId = ask.toolUseId;
+  copy.agentMeta = ask.agentMeta;
+  copy.localOnly = ask.localOnly;
+  copy.createdAt = createdAt;
+  return copy;
+}
+
+function interactionAcceptedAtMs(message: RemoteMessage | undefined): number {
+  if (message === undefined) return 0;
+  const acceptedAt = readObj(message.agentMeta, 'autoReviewUserText')['acceptedAt'];
+  if (typeof acceptedAt !== 'number') return 0;
+  const value = acceptedAt as number;
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/**
+ * 异步提问在提问时落库，作答则是之后一条隐藏的 `question-reply:answered:` 行。
+ * 已答卡挪到配对回复之后，显示在用户真正作答的位置（对齐 shared placeAnsweredAsyncQuestionsAtReplies）；
+ * 还没有回复行、带 optimisticAsyncAnswer 的本地作答暂放在末尾。
+ */
+export function placeAnsweredAsyncQuestionsAtReplies(rows: RemoteMessage[]): RemoteMessage[] {
+  const replyIndexByRequestId = new Map<string, number>();
+  let hasAnsweredAsk = false;
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index];
+    if (row.role === 'user') {
+      const requestId = answeredAsyncQuestionRequestId(row.clientId);
+      if (requestId.length > 0 && !replyIndexByRequestId.has(requestId)) replyIndexByRequestId.set(requestId, index);
+    } else if (row.role === 'ask_user' && askUserAnswered(row) && askUserRequestId(row).length > 0) {
+      hasAnsweredAsk = true;
+    }
   }
-  const answers = readObj(record, 'answers');
-  const questions = record['questions'];
-  const pairs: RenderAskHistoryPair[] = [];
-  const unanswered = status === 'cancelled' && readStr(record, 'withdrawalReason').length > 0
-    ? `无需再回答 · ${readStr(record, 'withdrawalReason')}` : '未回答';
-  if (Array.isArray(questions)) {
-    (questions as Object[]).forEach((raw: Object) => {
-      const question = renderRecord(raw);
-      const title = readStr(question, 'question');
-      if (title.length === 0) return;
-      const key = readStr(question, 'id') || title;
-      const answer = readStr(answers, key) || readStr(answers, title);
-      const pair = new RenderAskHistoryPair();
-      pair.question = title;
-      pair.answer = status === 'answered' ? answer || '(skipped)' : unanswered;
-      pair.answered = status === 'answered';
-      pairs.push(pair);
-    });
+  if (!hasAnsweredAsk) return rows;
+  const moved = new Set<number>();
+  const afterReply = new Map<number, RemoteMessage[]>();
+  const tail: RemoteMessage[] = [];
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index];
+    if (row.role !== 'ask_user' || !askUserAnswered(row)) continue;
+    const requestId = askUserRequestId(row);
+    if (requestId.length === 0) continue;
+    const replyIndex = replyIndexByRequestId.get(requestId);
+    if (replyIndex !== undefined && replyIndex > index) {
+      moved.add(index);
+      const bucket = afterReply.get(replyIndex) ?? [];
+      bucket.push(relocatedAskRow(row, rows[replyIndex].createdAt.length > 0 ? rows[replyIndex].createdAt : row.createdAt));
+      afterReply.set(replyIndex, bucket);
+    } else if (replyIndex === undefined && row.agentMeta['optimisticAsyncAnswer'] === true && index < rows.length - 1) {
+      moved.add(index);
+      const acceptedAt = interactionAcceptedAtMs(row);
+      tail.push(acceptedAt > 0 ? relocatedAskRow(row, new Date(acceptedAt).toISOString()) : row);
+    }
   }
-  if (pairs.length === 0) {
-    const title = readStr(record, 'question');
-    if (title.length === 0) return [];
-    const pair = new RenderAskHistoryPair();
-    pair.question = title;
-    pair.answer = status === 'answered' ? readStr(record, 'reply') || '(skipped)' : unanswered;
-    pair.answered = status === 'answered';
-    pairs.push(pair);
+  if (moved.size === 0) return rows;
+  const result: RemoteMessage[] = [];
+  for (let index = 0; index < rows.length; index++) {
+    if (!moved.has(index)) result.push(rows[index]);
+    const inserted = afterReply.get(index);
+    if (inserted !== undefined) inserted.forEach((row: RemoteMessage) => result.push(row));
   }
-  return pairs;
+  tail.forEach((row: RemoteMessage) => result.push(row));
+  return result;
 }
 
 export function projectOrcaPersistedMessage(message: RemoteMessage): OrcaCollabPresentation | null {
@@ -2017,7 +2075,7 @@ function buildLinearRenderItems(
       item.type = 'message';
       item.key = m.id;
       // The answer is already on the async question card. Keep its timeline slot without a duplicate bubble.
-      if (m.isSyntheticTrigger || m.clientId.startsWith('question-reply:answered:')) {
+      if (m.isSyntheticTrigger || m.clientId.startsWith(ASYNC_QUESTION_ANSWERED_CLIENT_ID_PREFIX)) {
         item.kind = 'user';
         item.label = '你';
         item.body = '';
@@ -2069,16 +2127,15 @@ function buildLinearRenderItems(
       continue;
     }
 
-    const askPairs = role === 'ask_user' ? askUserHistoryPairs(m.content) : [];
-    if (role === 'ask_user' && askPairs.length === 0) continue;
+    const askCard = role === 'ask_user' ? askUserHistoryCard(m.content) : null;
+    if (role === 'ask_user' && askCard === null) continue;
     const item = new RenderMessageItem();
     item.type = 'message';
     item.key = m.id;
     item.kind = normalizeKind(role);
     item.label = labelOf(role);
-    item.askHistoryPairs = askPairs;
-    item.body = role === 'ask_user' ? askPairs.map((pair: RenderAskHistoryPair) =>
-      `Q: ${pair.question}\n${pair.answered ? `A: ${pair.answer}` : pair.answer}`).join('\n\n')
+    item.askHistoryCard = askCard;
+    item.body = askCard !== null ? askUserHistoryBody(askCard)
       : item.kind === 'assistant' ? assistantDisplayBody(m) : contentPreview(m.content);
     // 空的 assistant 是协议占位，不应在真实答复下方制造一条空消息。
     if (item.kind === 'assistant' && item.body.trim().length === 0) continue;
@@ -2152,7 +2209,7 @@ export function withoutActiveErrorRow(items: RenderItem[], activeErrorClientId: 
 }
 
 export function buildRenderItems(
-  messages: RemoteMessage[],
+  sourceMessages: RemoteMessage[],
   isSessionStreaming: boolean = false,
   taskUpdates: Map<string, AgentTaskUpdate> | undefined = undefined,
   renderOrphanTaskUpdates: boolean = false,
@@ -2161,7 +2218,8 @@ export function buildRenderItems(
   makerTurnRunning: boolean = false,
   taskHistoryMayBeIncomplete: boolean = false,
 ): RenderItem[] {
-  collapseConsecutiveAutoResumeCards(messages);
+  collapseConsecutiveAutoResumeCards(sourceMessages);
+  const messages = placeAnsweredAsyncQuestionsAtReplies(sourceMessages);
   let lastUserInputClientId = '';
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== 'user' || readStr(messages[i].agentMeta, 'delivery') === 'steer') continue;
@@ -2719,9 +2777,14 @@ function isDeliveryProseItem(item: RenderItem): boolean {
   return listItems !== null && listItems.length >= 3;
 }
 
-/** 边界项（用户消息 / assistant 正文）的时间戳；非 message 卡片不作为时间边界。 */
+/** 边界项（用户消息 / assistant 正文）的时间戳；非 message 卡片不作为时间边界。
+ *  交互卡按作答确认时刻（没有则退回段内首个活动），不把等人回答的时间算进工作时长。 */
 function boundaryTimestamp(item?: RenderItem): number {
   if (item === undefined || item.type !== 'message') return 0;
+  const message = (item as RenderMessageItem).message;
+  if (message !== undefined && (message.role === 'ask_user' || message.role === 'plan_review')) {
+    return interactionAcceptedAtMs(message);
+  }
   return itemStartTimestamp(item);
 }
 
@@ -2751,7 +2814,10 @@ function createWorkGroup(
     ? previousBoundaryMs
     : anchor;
   if (start > 0) group.startedAtMs = start;
-  const nextStart = nextItem === undefined ? 0 : itemStartTimestamp(nextItem);
+  // 隐藏的异步作答行只占时间线位置，不是工作结束的时刻。
+  const nextIsHiddenAsyncAnswer = nextItem !== undefined && nextItem.type === 'message'
+    && ((nextItem as RenderMessageItem).message?.clientId ?? '').startsWith(ASYNC_QUESTION_ANSWERED_CLIENT_ID_PREFIX);
+  const nextStart = nextItem === undefined || nextIsHiddenAsyncAnswer ? 0 : itemStartTimestamp(nextItem);
   const end = nextStart > 0 ? nextStart : workRunFallbackEnd(children);
   if (start > 0 && end >= start) group.durationMs = end - start;
   return group;

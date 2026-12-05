@@ -33,6 +33,8 @@ export class PendingInteraction {
 /** Ask User 草稿按 requestId 保存在 Store，页面重建/前后台切换不丢。 */
 export class AskUserDraft {
   answers: Map<string, string> = new Map();
+  /** 显式跳过的题；提交时随 skippedKeys 发出，历史才能区分「跳过」与「未答」。 */
+  skippedKeys: string[] = [];
   currentIndex: number = 0;
   selectedLabels: string[] = [];
   customInput: string = '';
@@ -499,18 +501,18 @@ export class InteractionStore {
     });
   }
 
-  /** 提交决策（对齐 maker:resolve-interaction [requestId, decision]）。 */
+  /** 提交决策（对齐 maker:resolve-interaction [requestId, decision]）；返回本次决定是否已被电脑接受。 */
   async resolve(
     deviceId: string,
     sessionId: string,
     requestId: string,
     decision: Record<string, Object>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const client = this.client;
     if (!client) throw new Error('Device Link 未连接');
     const scope = interactionScopeKey(deviceId, sessionId);
     const requestKey = interactionRequestKey(scope, requestId);
-    if (this.resolvingRequestIds.has(requestKey)) return;
+    if (this.resolvingRequestIds.has(requestKey)) return false;
     const stateGeneration = this.stateGeneration;
     const resolveSequence = ++this.nextResolveSequence;
     this.resolvingRequestIds.set(requestKey, resolveSequence);
@@ -529,12 +531,12 @@ export class InteractionStore {
           receipt = unwrapInvokeResult(envelope);
         } catch (error) {
           if (stateGeneration !== this.stateGeneration
-            || this.resolvingRequestIds.get(requestKey) !== resolveSequence) return;
+            || this.resolvingRequestIds.get(requestKey) !== resolveSequence) return false;
           lastError = errorMessage(error);
           if (attempt >= 3 || !isRetryableResolveError(lastError)) break;
           await interactionDelay(300 * Math.pow(2, attempt));
           if (stateGeneration !== this.stateGeneration
-            || this.resolvingRequestIds.get(requestKey) !== resolveSequence) return;
+            || this.resolvingRequestIds.get(requestKey) !== resolveSequence) return false;
           continue;
         }
         if (receipt !== undefined && receipt !== null && typeof receipt === 'object'
@@ -542,7 +544,7 @@ export class InteractionStore {
           throw new Error(INTERACTION_DECISION_NOT_ACCEPTED);
         }
         if (stateGeneration !== this.stateGeneration
-          || this.resolvingRequestIds.get(requestKey) !== resolveSequence) return;
+          || this.resolvingRequestIds.get(requestKey) !== resolveSequence) return false;
         resolved = true;
         break;
       }
@@ -558,7 +560,7 @@ export class InteractionStore {
             const connection = client.connectionIdentity(deviceId);
             const pending = await this.queryPending(client, deviceId, sessionId);
             if (stateGeneration !== this.stateGeneration
-              || this.resolvingRequestIds.get(requestKey) !== resolveSequence) return;
+              || this.resolvingRequestIds.get(requestKey) !== resolveSequence) return false;
             if (connection !== client.connectionIdentity(deviceId)
               || (this.mutationGenerations.get(scope) ?? 0) !== mutationGeneration) continue;
             if (!pending.some((item: PendingInteraction) => item.requestId === requestId)) {
@@ -573,7 +575,7 @@ export class InteractionStore {
         }
       }
       if (stateGeneration !== this.stateGeneration
-        || this.resolvingRequestIds.get(requestKey) !== resolveSequence) return;
+        || this.resolvingRequestIds.get(requestKey) !== resolveSequence) return false;
       if (!resolved) throw new Error(lastError.length > 0 ? lastError : '提交失败');
 
       // 成功提交后本地移除（桌面端也会推 dismiss，双保险）。
@@ -584,6 +586,7 @@ export class InteractionStore {
         this.bumpMutationGeneration(deviceId, sessionId);
       }
       this.clearRequestState(scope, requestId);
+      return true;
     } catch (error) {
       const message = errorMessage(error);
       if (stateGeneration === this.stateGeneration
@@ -678,6 +681,7 @@ function cloneAskDraft(draft: AskUserDraft): AskUserDraft {
   clone.selectedLabels = draft.selectedLabels.slice();
   clone.customInput = draft.customInput;
   clone.showCustomInput = draft.showCustomInput;
+  clone.skippedKeys = draft.skippedKeys.slice();
   draft.answers.forEach((value: string, key: string) => clone.answers.set(key, value));
   return clone;
 }
