@@ -946,6 +946,8 @@ export class TaskStore {
     out['orcaRole'] = s.orcaRole;
     out['orcaRemoteLead'] = s.orcaRemoteLead;
     if (s.createdBySession !== undefined) out['createdBySession'] = s.createdBySession;
+    out['sideChatPromoted'] = s.sideChatPromoted;
+    out['sideChatCreationError'] = s.sideChatCreationError;
     out['parentSessionId'] = s.parentSessionId;
     out['pinnedAt'] = s.pinnedAt;
     out['userSendAt'] = s.userSendAt;

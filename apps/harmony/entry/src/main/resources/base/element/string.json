@@ -1136,6 +1136,24 @@
     {"name": "v142_share_section", "value": "供应商"},
     {"name": "v142_share_provider_off", "value": "供应商未开启远程调用"},
     {"name": "v142_share_share_paused", "value": "分享已暂停"},
-    {"name": "v142_share_share_removed", "value": "分享已移除"}
+    {"name": "v142_share_share_removed", "value": "分享已移除"},
+    {"name": "v142_side_title", "value": "侧边追问"},
+    {"name": "v142_side_create", "value": "新建追问"},
+    {"name": "v142_side_description", "value": "追问保留主任务的上下文，使用独立对话，不会打断主任务。"},
+    {"name": "v142_side_return", "value": "返回主任务"},
+    {"name": "v142_side_close", "value": "关闭追问"},
+    {"name": "v142_side_close_body", "value": "关闭并删除这个未提升的追问，主任务不受影响。"},
+    {"name": "v142_side_discard_body", "value": "丢弃这个尚未创建完成的追问及其草稿。"},
+    {"name": "v142_side_archive_title", "value": "归档已提升的追问"},
+    {"name": "v142_side_archive_body", "value": "这个追问已提升为任务。关闭会归档任务并解除追问关联，不会删除历史。"},
+    {"name": "v142_side_archive_workers", "value": "这个追问已成为协同任务。归档会关闭协同任务及其 Worker，并解除追问关联。"},
+    {"name": "v142_side_preparing", "value": "正在准备追问，可先编辑草稿"},
+    {"name": "v142_side_retry", "value": "重试"},
+    {"name": "v142_side_unsupported", "value": "这台电脑暂不支持侧边追问，请更新后重试"},
+    {"name": "v142_side_wait_reply", "value": "主任务还没有可用的回复，请等待回复后再追问"},
+    {"name": "v142_side_create_failed", "value": "追问准备失败，草稿已保留，可重试或关闭"},
+    {"name": "v142_side_load_failed", "value": "暂时无法读取追问列表"},
+    {"name": "v142_side_open_failed", "value": "追问已保留，暂时无法打开，可从追问列表重试"},
+    {"name": "v142_side_close_failed", "value": "关闭未确认，请刷新追问列表后重试"}
   ]
 }

@@ -1,3 +1,5 @@
+import { canUseSideChats, sideChatMenuAction, sideChatErrorKey, sideChatVisibleMessages } from '../core/tasks/SideChatStore';
+import { closeSideChat, SideChatCloseOptions } from '../core/tasks/SideChatClose';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
 import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, READING_SIZE_KEY, readingFont, readingMultiplier, readingStatusColor } from '../core/settings/ReadingAppearance';
 import { SubagentConversationPanel } from '../components/SubagentConversationPanel';
@@ -197,7 +199,7 @@ import {
   selectedPermissionModeLabel,
 } from '../core/ComposerCatalog';
 import { SessionMetaPatch, unwrapInvokeResult } from '../core/tasks/TaskStore';
-import { RemoteMessage, RemoteSession, readBool, readNum, readObj, readStr, recordOrEmpty } from '../core/tasks/TaskModels';
+import { RemoteMessage, RemoteSession, parseSession, readBool, readNum, readObj, readStr, recordOrEmpty } from '../core/tasks/TaskModels';
 import {
   NewSessionCreationTask,
   shouldBlockNewSessionRemoteOperation,
@@ -1239,6 +1241,7 @@ export struct TaskPageContent {
 
   private onPaneActiveChanged(): void {
     if (!this.paneActive) {
+      this.sideChatBusy = false; this.sideChatPickerOpen = false; this.sideChatLoadGeneration++; this.sideChatLoading = false;
       this.invalidatePageVoice();
     }
     if (!this.detailMounted || this.leavingDetailPage) return;
@@ -1652,6 +1655,9 @@ export struct TaskPageContent {
     this.leavingDetailPage = false;
     this.creationDraftHandoffDone = false;
     this.leavingForCreationEdit = false;
+    this.sideChatClosed = false; this.sideChatPickerOpen = false; this.sideChatRows = [];
+    this.sideChatBusy = false; this.sideChatLoading = false; this.sideChatError = '';
+    this.sideChatParent = undefined; this.sideChatSupportsChildId = false; this.sideChatLoadGeneration++;
     this.newSessionCreationStatus = '';
     this.newSessionCreationError = '';
     this.newSessionCreationClientId = '';
@@ -1746,6 +1752,8 @@ export struct TaskPageContent {
       this.syncCatalogPresence();
       this.syncMessageCount();
       this.syncComposerContextState();
+      this.refreshNewSessionCreation();
+      this.syncSideChatRows();
     }));
     this.syncSessionTitle();
     this.deviceDisabled = this.checkDeviceDisabled();
@@ -1877,7 +1885,14 @@ export struct TaskPageContent {
   }
 
   private refreshNewSessionCreation(): void {
+    if (this.sideChatClosed) return;
     const task = AppServices.instance.newSessionCreations.getTask(this.sessionId);
+    const side = this.session();
+    if (side?.source === 'side-chat' && side.pendingLocalCreation) {
+      this.newSessionCreationStatus = side.sideChatCreationError ? 'create-failed' : 'running';
+      this.newSessionCreationError = side.sideChatCreationError ? this.v12String(side.sideChatCreationError) : '';
+      return;
+    }
     this.newSessionCreationStatus = task?.status ?? '';
     this.newSessionCreationError = task?.error ?? '';
     this.newSessionCreationClientId = task?.firstMessageClientId ?? '';
@@ -2110,6 +2125,10 @@ export struct TaskPageContent {
       AppServices.instance.messages.setMessageCount(this.sessionId, session.messageCount, this.deviceId);
     }
     this.hasOlderMessages = AppServices.instance.messages.hasMore(this.sessionId, this.deviceId);
+    if (session !== undefined && (session.source === 'side-chat' || session.sideChatPromoted)) {
+      const rows = AppServices.instance.messages.getMessages(this.sessionId, this.deviceId);
+      if (rows.some((row: RemoteMessage): boolean => Date.parse(row.createdAt) < Date.parse(session.createdAt))) this.hasOlderMessages = false;
+    }
   }
 
   /** sessions:patched 回流计划模式后，保持 Sheet 与桌面端真相一致。 */
@@ -2327,6 +2346,8 @@ export struct TaskPageContent {
       if (generation !== this.composerCapabilitiesGeneration || owner !== AppServices.instance.moduleScope) return;
       this.sessionAgentSwitchSupported = readBool(capabilities, 'supportsSessionAgentSwitch', false);
       this.remoteModelWindowRebuildSupported = readBool(capabilities, 'supportsRemoteModelWindowRebuild', false);
+      this.sideChatSupportsChildId = readBool(capabilities, 'supportsSideChatChildId', false);
+      void this.loadSideChats();
       this.orcaRelocationSupported = readBool(capabilities, 'supportsOrcaAgentRelocation', false);
       this.remoteWorkerRelocationSupported = readBool(capabilities, 'supportsOrcaRemoteWorkerAgentRelocation', false);
       this.modelAgentTab = this.currentAgentTab();
@@ -4755,7 +4776,8 @@ export struct TaskPageContent {
     const previousTailToken = this.renderTailToken(this.items);
     const projection = AppServices.instance.inputQueue.getProjection(
       this.sessionId, this.deviceId);
-    const source = AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId);
+    const source = sideChatVisibleMessages(this.session(),
+      AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId));
     this.readingTail = taskReadingTail(source);
     const messages = appendAutoResumePendingMessage(source, projection.autoResumePending);
     const deliveredClientIds = new Set<string>();
@@ -6680,7 +6702,7 @@ export struct TaskPageContent {
 
   /** 释放 TextArea 焦点并回到单行工具栏；离页前同步执行，避免返回栈复用旧输入首帧。 */
   private collapseComposerSurface(): void {
-    if (this.editingQueueClientId.length === 0 && this.editingMessageClientId.length === 0
+    if (!this.sideChatClosed && this.editingQueueClientId.length === 0 && this.editingMessageClientId.length === 0
       && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
       AppServices.instance.composerDrafts.save(this.sessionId, this.composerDocument, this.deviceId);
       void AppServices.instance.composerDrafts.flush(this.sessionId, this.deviceId);
@@ -6951,7 +6973,7 @@ export struct TaskPageContent {
 
   private persistComposerAttachments(): void {
     const app = AppServices.instance;
-    if (!this.attachmentDraftHydrated || this.paneAccountEpoch !== app.auth.sessionEpoch
+    if (this.sideChatClosed || !this.attachmentDraftHydrated || this.paneAccountEpoch !== app.auth.sessionEpoch
       || this.attachmentDraftOwner !== this.currentAttachmentDraftOwner()
       || this.editingQueueClientId.length > 0 || this.editingMessageClientId.length > 0
       || this.incomingImportBusy || this.incomingHandoff || this.incomingDelivery !== null) return;
@@ -7019,7 +7041,7 @@ export struct TaskPageContent {
     this.voiceLearning?.inspectDraft(this.input);
     this.voiceRun.inspectDraft(this.input);
     this.composerInputRevision += 1;
-    if (persist && this.editingQueueClientId.length === 0 && this.editingMessageClientId.length === 0) {
+    if (persist && !this.sideChatClosed && this.editingQueueClientId.length === 0 && this.editingMessageClientId.length === 0) {
       AppServices.instance.composerDrafts.save(this.sessionId, document, this.deviceId);
     }
   }
@@ -7211,6 +7233,7 @@ export struct TaskPageContent {
       if (this.shownTaskCreationSource !== undefined && !this.isTeammateConversation() && !this.shareSelectionActive) {
         this.taskCreationSourceLink(this.shownTaskCreationSource as TaskSourceTarget)
       }
+      this.sideChatSummary()
       this.messageArea()
 
       if (this.pendingInteractions.length > 0) {
@@ -7948,6 +7971,15 @@ export struct TaskPageContent {
   ordinarySessionActionMenu() {
     Menu() {
       MenuItemGroup({ header: this.sessionMenuHeader() }) {
+        if (canUseSideChats(this.session(), this.deviceId)) {
+          this.sessionMenuItem($r('app.string.v142_side_title'), $r('sys.symbol.ellipsis_message'), false,
+            () => { this.closeSessionActions(); void this.handleSideChatMenu(); })
+        }
+        if (this.session()?.source === 'side-chat' && !!this.session()?.parentSessionId) {
+          MenuItem({ content: $r('app.string.v142_side_close'), symbolStartIcon: this.sessionMenuSymbol($r('sys.symbol.xmark'), true) })
+            .enabled(!this.sideChatBusy)
+            .onClick(() => { this.closeSessionActions(); const row = this.session(); if (row) void this.closeSideChatRow(row); })
+        }
         this.sessionMenuItem($r('app.string.v12_interaction_rename_label'), $r('sys.symbol.square_and_pencil'), false,
           () => { this.sessionActionOpen = false; this.sessionRenameMode = true; })
         MenuItem({ content: $r('app.string.v12_share'),
@@ -8005,10 +8037,12 @@ export struct TaskPageContent {
           this.sessionMenuItem($r('app.string.task_detail_tree'), $r('sys.symbol.split'), false, () => this.openSessionTree())
         }
       }
+      if (this.session()?.source !== 'side-chat' || this.session()?.sideChatPromoted) {
       MenuItemGroup() {
         this.sessionMenuItem(this.session()?.status === 'archived' ? $r('app.string.task_detail_restore') : $r('app.string.task_detail_archive'),
           $r('sys.symbol.archivebox'), this.session()?.status !== 'archived', () => this.archiveOrRestoreSession())
         this.sessionMenuItem($r('app.string.task_detail_delete'), $r('sys.symbol.trash'), true, () => this.confirmDeleteSession())
+      }
       }
     }
     .constraintSize({ minWidth: 200, maxWidth: 280 })
@@ -8224,7 +8258,216 @@ export struct TaskPageContent {
     .width('100%')
   }
 
+  @State private sideChatPickerOpen: boolean = false;
+  @State private sideChatRows: RemoteSession[] = [];
+  @State private sideChatLoading: boolean = false;
+  @State private sideChatBusy: boolean = false;
+  @State private sideChatError: string = '';
+  @State private sideChatSupportsChildId: boolean = false;
+  private sideChatLoadGeneration: number = 0;
+  private sideChatClosed: boolean = false;
+  private sideChatParent: RemoteSession | undefined = undefined;
+
+  private sideChatParentId(): string {
+    const row = this.session();
+    return row?.source === 'side-chat' ? row.parentSessionId : this.sessionId;
+  }
+
+  private syncSideChatRows(): void {
+    const parent = this.sideChatParentId();
+    const rows = new Map<string, RemoteSession>();
+    for (const row of this.sideChatRows) rows.set(row.id, row);
+    for (const row of AppServices.instance.tasks.getSessions(this.deviceId)) {
+      if (row.parentSessionId === parent && (row.source === 'side-chat' || row.sideChatPromoted)
+        && (row.pendingLocalCreation || rows.has(row.id))) rows.set(row.id, row);
+    }
+    this.sideChatRows = Array.from(rows.values()).filter((row: RemoteSession): boolean => row.status === 'active' || row.status === 'archived');
+  }
+
+  private async loadSideChats(): Promise<void> {
+    const row = this.session();
+    if (!canUseSideChats(row, this.deviceId)) return;
+    const scope = this.presentationScope(), generation = ++this.sideChatLoadGeneration;
+    const parentId = this.sideChatParentId();
+    const cachedParent = AppServices.instance.tasks.findSessionById(parentId, scope.deviceId);
+    this.sideChatParent = cachedParent;
+    this.sideChatLoading = true; this.sideChatError = '';
+    try {
+      const parent = row?.id === parentId ? row : parseSession(recordOrEmpty(
+        await this.invokeForkRpc(scope, 'local-db:sessions:get', [parentId])));
+      if (parent === undefined || !this.isCurrentPresentationScope(scope)) return;
+      const rows = await AppServices.instance.sideChats.list(parent, scope.deviceId);
+      if (!this.isCurrentPresentationScope(scope) || generation !== this.sideChatLoadGeneration) return;
+      this.sideChatParent = parent; this.sideChatRows = rows;
+    } catch (error) {
+      if (this.isCurrentPresentationScope(scope) && generation === this.sideChatLoadGeneration) {
+        this.sideChatError = this.v12String('v142_side_load_failed');
+        if (cachedParent !== undefined) {
+          const pending = await Promise.allSettled([AppServices.instance.sideChats.pending(cachedParent, scope.deviceId)]);
+          if (this.isCurrentPresentationScope(scope) && generation === this.sideChatLoadGeneration && pending[0].status === 'fulfilled') {
+            this.syncSideChatRows();
+          }
+        }
+      }
+    } finally {
+      if (this.isCurrentPresentationScope(scope) && generation === this.sideChatLoadGeneration) this.sideChatLoading = false;
+    }
+  }
+
+  private async handleSideChatMenu(): Promise<void> {
+    if (!canUseSideChats(this.session(), this.deviceId) || this.sideChatBusy) return;
+    if (sideChatMenuAction(this.session()) === 'create' && this.catalogPeerOnline !== false
+      && AppServices.instance.client.getStatus() === 'online') await this.createSideChat();
+    else this.openSideChatPicker();
+  }
+
+  private openSideChatPicker(): void {
+    this.sideChatPickerOpen = true;
+    void this.loadSideChats();
+  }
+
+  private async openSideChat(row: RemoteSession): Promise<void> {
+    this.sideChatPickerOpen = false;
+    if (row.id === this.sessionId) return;
+    const scope = this.presentationScope();
+    this.collapseComposerSurface();
+    try {
+      await this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: {
+        deviceId: scope.deviceId, sessionId: row.id,
+      } });
+    } catch (error) {
+      if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('v142_side_open_failed'));
+    }
+  }
+
+  private async createSideChat(): Promise<void> {
+    if (this.sideChatBusy || !canUseSideChats(this.session(), this.deviceId)) return;
+    const row = this.session();
+    const parent = row?.source === 'side-chat' ? this.sideChatParent : row;
+    if (parent === undefined || parent.status !== 'active') return;
+    const scope = this.presentationScope();
+    this.sideChatBusy = true;
+    try {
+      const child = await AppServices.instance.sideChats.create(parent, scope.deviceId, this.sideChatSupportsChildId);
+      if (this.isCurrentPresentationScope(scope)) await this.openSideChat(child);
+    } catch (error) {
+      if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String(sideChatErrorKey(error)));
+    } finally { if (this.isCurrentPresentationScope(scope)) this.sideChatBusy = false; }
+  }
+
+  private async retrySideChat(): Promise<void> {
+    const row = this.session();
+    if (!row || this.sideChatBusy) return;
+    const scope = this.presentationScope();
+    this.sideChatBusy = true;
+    try { await AppServices.instance.sideChats.retry(row, scope.deviceId); }
+    finally { if (this.isCurrentPresentationScope(scope)) this.sideChatBusy = false; }
+  }
+
+  private async closeSideChatRow(row: RemoteSession): Promise<void> {
+    if (this.sideChatBusy) return;
+    const app = AppServices.instance, scope = this.presentationScope();
+    this.sideChatBusy = true;
+    const options = new SideChatCloseOptions(); options.row = row; options.parentId = row.parentSessionId;
+    options.current = (): boolean => this.isCurrentPresentationScope(scope);
+    options.readLocal = (id: string): RemoteSession | undefined => app.tasks.findSessionById(id, scope.deviceId);
+    options.invoke = (channel: string, args: Object[]) => this.invokeForkRpc(scope, channel, args);
+    options.getSession = async (id: string): Promise<RemoteSession> => parseSession(recordOrEmpty(
+      await options.invoke('local-db:sessions:get', [id])));
+    options.confirm = (kind: string): Promise<boolean> => uiConfirm(this.getUIContext(), uiConfirmCopy(
+      this.v12String(kind.startsWith('promoted') ? 'v142_side_archive_title' : 'v142_side_close'),
+      this.v12String(kind === 'promoted-running' ? 'v142_side_archive_workers' : kind === 'promoted'
+        ? 'v142_side_archive_body' : kind === 'pending' ? 'v142_side_discard_body' : 'v142_side_close_body'),
+      this.v12String(kind.startsWith('promoted') ? 'task_detail_archive' : 'v142_side_close'), '取消', true));
+    options.discard = async (child: RemoteSession): Promise<void> => {
+      if (child.id === this.sessionId) this.sideChatClosed = true;
+      await app.sideChats.discard(child, scope.deviceId);
+    };
+    options.finish = async (status: string): Promise<void> => {
+      await app.sideChats.forget(scope.deviceId, row.parentSessionId, row.id);
+      if (!options.current()) return;
+      if (row.id === this.sessionId) this.sideChatClosed = true;
+      await app.sideChats.clearEditor(scope.deviceId, row.id);
+      if (!options.current()) return;
+      if (status === 'deleted') app.tasks.removeLocalSession(scope.deviceId, row.id);
+      else {
+        const closed = app.tasks.findSessionById(row.id, scope.deviceId) ?? row;
+        closed.status = status; closed.sideChatPromoted = true; app.tasks.upsertSession(scope.deviceId, closed);
+      }
+    };
+    try {
+      const closed = await closeSideChat(options);
+      if (!closed || !options.current()) return;
+      this.sideChatRows = this.sideChatRows.filter((child: RemoteSession): boolean => child.id !== row.id);
+      if (row.id === this.sessionId) { this.sideChatPickerOpen = false; this.leaveDetailPage(); }
+    } catch (error) {
+      if (options.current()) {
+        this.sideChatClosed = false;
+        uiToast(this.getUIContext(), this.v12String('v142_side_close_failed'));
+      }
+    } finally { if (options.current()) this.sideChatBusy = false; }
+  }
+
+  @Builder
+  sideChatSummary() {
+    if (this.session()?.source === 'side-chat' && this.session()?.pendingLocalCreation) {
+      Column({ space: 8 }) {
+        Text(this.session()?.sideChatCreationError ? this.v12String(this.session()?.sideChatCreationError ?? '')
+          : this.v12String('v142_side_preparing'))
+          .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
+        Row({ space: 12 }) {
+          if (this.session()?.sideChatCreationError) {
+            Button($r('app.string.v142_side_retry')).onClick(() => void this.retrySideChat()).enabled(!this.sideChatBusy)
+          }
+          Button($r('app.string.v142_side_close')).onClick(() => {
+            const row = this.session(); if (row) void this.closeSideChatRow(row);
+          }).enabled(!this.sideChatBusy)
+        }
+      }.width('100%').padding(12)
+    } else if (this.session()?.source === 'side-chat' || this.sideChatRows.length > 0) {
+      Row({ space: 12 }) {
+        Button(this.v12String('v142_side_title') + ' · ' + this.sideChatRows.length)
+          .onClick(() => this.openSideChatPicker())
+        if (this.session()?.source === 'side-chat') {
+          Button($r('app.string.v142_side_return')).onClick(() => {
+            const parent = this.sideChatParent; if (parent) void this.openSideChat(parent);
+          })
+        }
+      }.width('100%').padding({ left: 16, right: 16, top: 4, bottom: 4 })
+    }
+  }
+
+  @Builder
+  sideChatPickerBody() {
+    Column({ space: 8 }) {
+      Text($r('app.string.v142_side_description')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
+      if (this.sideChatLoading) { LoadingProgress().width(24).height(24) }
+      if (this.sideChatError) {
+        Text(this.sideChatError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger'))
+        Button($r('app.string.v142_side_retry')).onClick(() => void this.loadSideChats())
+      }
+      if (this.sideChatParent?.status === 'active') {
+        UiSheetActionRow({ label: $r('app.string.v142_side_create'), actionEnabled: !this.sideChatBusy, symbol: $r('sys.symbol.plus'),
+          onAction: (): void => { void this.createSideChat(); } })
+      }
+      if (this.session()?.source === 'side-chat' && this.sideChatParent !== undefined) {
+        UiSheetActionRow({ label: $r('app.string.v142_side_return'), actionEnabled: !this.sideChatBusy, symbol: $r('sys.symbol.arrow_left'),
+          onAction: (): void => { const parent = this.sideChatParent; if (parent) void this.openSideChat(parent); } })
+      }
+      ForEach(this.sideChatRows, (row: RemoteSession, index: number) => {
+        Row({ space: 8 }) {
+          Button(this.v12String('v142_side_title') + ' ' + (index + 1)
+            + (row.status === 'archived' ? ' · ' + this.v12String('task_detail_archive') : ''))
+            .layoutWeight(1).onClick(() => void this.openSideChat(row)).enabled(!this.sideChatBusy && row.id !== this.sessionId)
+          UiIconButton({ glyph: $r('sys.symbol.xmark'), label: this.v12String('v142_side_close'),
+            onAction: (): void => { void this.closeSideChatRow(row); } })
+        }.width('100%')
+      }, (row: RemoteSession): string => row.id)
+    }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
+  }
+
   private activePaneSheet(): string {
+    if (this.sideChatPickerOpen) return 'side-chats';
     if (this.workdirBrowserOpen) return 'folder';
     if (this.sessionRenameMode) return 'rename';
     if (this.sessionActionProjectMode) return 'project';
@@ -8246,6 +8489,7 @@ export struct TaskPageContent {
       return;
     }
     switch (this.activePaneSheet()) {
+      case 'side-chats': this.sideChatPickerOpen = false; break;
       case 'folder': this.workdirBrowserOpen = false; break;
       case 'rename': this.sessionRenameMode = false; break;
       case 'project': this.sessionActionProjectMode = false; break;
@@ -8262,6 +8506,7 @@ export struct TaskPageContent {
 
   private paneSheetTitle(): ResourceStr {
     switch (this.activePaneSheet()) {
+      case 'side-chats': return $r('app.string.v142_side_title');
       case 'rename': return $r('app.string.v12_interaction_rename_label');
       case 'project': return $r('app.string.task_detail_move');
       case 'teammate': return $r('app.string.v138_settings');
@@ -8290,9 +8535,9 @@ export struct TaskPageContent {
     } else if (this.activePaneSheet().length > 0) {
       UiPaneSheet({ heading: this.paneSheetTitle(),
         detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
-          || this.activePaneSheet() === 'subagent' ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
+          || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats' ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
         canExpand: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
-          || this.activePaneSheet() === 'subagent',
+          || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats',
         scrollBody: this.activePaneSheet() !== 'project',
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
         content: (): void => { this.paneSheetContent(); } })
@@ -8338,7 +8583,9 @@ export struct TaskPageContent {
 
   @Builder
   paneSheetContent() {
-    if (this.activePaneSheet() === 'rename') {
+    if (this.activePaneSheet() === 'side-chats') {
+      this.sideChatPickerBody()
+    } else if (this.activePaneSheet() === 'rename') {
       this.sessionRenameSheet()
     } else if (this.activePaneSheet() === 'project') {
       this.sessionProjectSheet()

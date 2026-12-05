@@ -732,6 +732,24 @@
     {"name": "v142_share_section", "value": "Providers"},
     {"name": "v142_share_provider_off", "value": "Remote use disabled"},
     {"name": "v142_share_share_paused", "value": "Share paused"},
-    {"name": "v142_share_share_removed", "value": "Share removed"}
+    {"name": "v142_share_share_removed", "value": "Share removed"},
+    {"name": "v142_side_title", "value": "Side chats"},
+    {"name": "v142_side_create", "value": "New side chat"},
+    {"name": "v142_side_description", "value": "Side chats keep the main task’s context in a separate conversation without interrupting it."},
+    {"name": "v142_side_return", "value": "Return to main task"},
+    {"name": "v142_side_close", "value": "Close side chat"},
+    {"name": "v142_side_close_body", "value": "Close and delete this unpromoted side chat. The main task is unaffected."},
+    {"name": "v142_side_discard_body", "value": "Discard this unfinished side chat and its draft."},
+    {"name": "v142_side_archive_title", "value": "Archive promoted side chat"},
+    {"name": "v142_side_archive_body", "value": "This side chat has been promoted to a task. Closing archives it and removes the side-chat link, keeping its history."},
+    {"name": "v142_side_archive_workers", "value": "This side chat has become a team task. Archiving closes it and its workers and removes the side-chat link."},
+    {"name": "v142_side_preparing", "value": "Preparing side chat. You can edit its draft."},
+    {"name": "v142_side_retry", "value": "Retry"},
+    {"name": "v142_side_unsupported", "value": "Update this computer to use side chats"},
+    {"name": "v142_side_wait_reply", "value": "Wait for a reply in the main task before starting a side chat"},
+    {"name": "v142_side_create_failed", "value": "Could not prepare the side chat. Your draft is kept. Retry or close it."},
+    {"name": "v142_side_load_failed", "value": "Could not load side chats"},
+    {"name": "v142_side_open_failed", "value": "The side chat is kept. Open it again from the side-chat list."},
+    {"name": "v142_side_close_failed", "value": "Closing was not confirmed. Refresh side chats and try again."}
   ]
 }

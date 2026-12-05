@@ -185,7 +185,8 @@ export function projectTaskListEntries(
 
 /** 去掉状态筛选后的可见性：默认只看活跃任务，搜索时可找回归档任务。 */
 export function taskVisibleInTaskList(session: RemoteSession, searchActive: boolean): boolean {
-  if (session.status === 'deleted' || session.orcaRole === 'worker') return false;
+  if (session.status === 'deleted' || session.orcaRole === 'worker'
+    || (session.source === 'side-chat' && !session.sideChatPromoted)) return false;
   return searchActive || session.status === 'active';
 }
 

@@ -732,6 +732,24 @@
     {"name": "v142_share_section", "value": "供應商"},
     {"name": "v142_share_provider_off", "value": "供應商未開啟遠端呼叫"},
     {"name": "v142_share_share_paused", "value": "分享已暫停"},
-    {"name": "v142_share_share_removed", "value": "分享已移除"}
+    {"name": "v142_share_share_removed", "value": "分享已移除"},
+    {"name": "v142_side_title", "value": "側邊追問"},
+    {"name": "v142_side_create", "value": "新增追問"},
+    {"name": "v142_side_description", "value": "追問保留主任務的上下文，使用獨立對話，不會打斷主任務。"},
+    {"name": "v142_side_return", "value": "返回主任務"},
+    {"name": "v142_side_close", "value": "關閉追問"},
+    {"name": "v142_side_close_body", "value": "關閉並刪除這個尚未提升的追問，主任務不受影響。"},
+    {"name": "v142_side_discard_body", "value": "捨棄這個尚未建立完成的追問及其草稿。"},
+    {"name": "v142_side_archive_title", "value": "封存已提升的追問"},
+    {"name": "v142_side_archive_body", "value": "這個追問已提升為任務。關閉會封存任務並解除追問關聯，不會刪除歷史。"},
+    {"name": "v142_side_archive_workers", "value": "這個追問已成為協同任務。封存會關閉協同任務及其 Worker，並解除追問關聯。"},
+    {"name": "v142_side_preparing", "value": "正在準備追問，可先編輯草稿"},
+    {"name": "v142_side_retry", "value": "重試"},
+    {"name": "v142_side_unsupported", "value": "這台電腦暫不支援側邊追問，請更新後重試"},
+    {"name": "v142_side_wait_reply", "value": "主任務還沒有可用的回覆，請等待回覆後再追問"},
+    {"name": "v142_side_create_failed", "value": "追問準備失敗，草稿已保留，可重試或關閉"},
+    {"name": "v142_side_load_failed", "value": "暫時無法讀取追問清單"},
+    {"name": "v142_side_open_failed", "value": "追問已保留，暫時無法開啟，可從追問清單重試"},
+    {"name": "v142_side_close_failed", "value": "關閉未確認，請重新整理追問清單後重試"}
   ]
 }

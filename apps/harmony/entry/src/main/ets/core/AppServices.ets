@@ -1,3 +1,5 @@
+import { SideChatStore } from './tasks/SideChatStore';
+import { ComposerAttachmentDraft } from './attachments/ComposerAttachmentDraftStore';
 import { TaskForkStore } from './tasks/TaskFork';
 import { ReadingAppearance } from './settings/ReadingAppearance';
 import { ModelDisplayNameCache } from './tasks/ModelDisplayNameCache';
@@ -133,6 +135,7 @@ export class AppServices {
   readonly richAnswerSubmissions: RichSubmissionController = new RichSubmissionController(this.richAnswerMemory);
   readonly taskListPreferences: TaskListPreferenceStore = new TaskListPreferenceStore();
   readonly promptRecommendationPreference: PromptRecommendationPreference = new PromptRecommendationPreference();
+  readonly sideChats: SideChatStore;
   readonly taskForks: TaskForkStore = new TaskForkStore();
   readonly newSessionPreferences: NewSessionPreferenceStore = new NewSessionPreferenceStore();
   readonly modelDisplayNames: ModelDisplayNameCache = new ModelDisplayNameCache();
@@ -410,6 +413,16 @@ export class AppServices {
       this.messages,
       (deviceId: string) => this.openLink(deviceId),
     );
+    this.sideChats = new SideChatStore(this.client, this.tasks, (): string => this.moduleScope,
+      (): string => RelayRoute.instance.cacheScope(this.auth.cacheAccountId),
+      (device: string): Promise<void> => this.openLink(device),
+      async (device: string, child: string): Promise<void> => {
+        this.composerDrafts.clear(child, device);
+        this.inputQueue.clearSession(child, device);
+        const owner = this.usageCardOwner ? JSON.stringify([this.usageCardOwner,
+          RelayRoute.instance.cacheScope(this.auth.cacheAccountId)]) : '';
+        await this.composerAttachmentDrafts.save(owner, device, child, new ComposerAttachmentDraft());
+      });
   }
 
   private pendingRelayLink: string = '';
@@ -643,6 +656,7 @@ export class AppServices {
       this.taskListPreferences.init(context),
       this.newSessionPreferences.init(context),
       this.taskForks.init(context),
+      this.sideChats.init(context),
       this.promptRecommendationPreference.init(context),
       this.remoteModelPreferences.init(context),
       this.modelDisplayNames.init(context),
