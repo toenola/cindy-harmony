@@ -192,9 +192,15 @@ class ProjectedHistoryGap {
   pendingRead: Promise<number> | undefined = undefined;
 }
 
+export class RewindBatchMessage {
+  clientId: string = '';
+  content: string = '';
+}
+
 /** Rewind 的文件影响预览；文件回退失败不等于对话不能回退。 */
 export class RewindPreview {
   canRewind: boolean = true;
+  queuedBatchMessages: RewindBatchMessage[] = [];
   error: string = '';
   filesChanged: string[] = [];
   insertions: number = 0;
@@ -3350,6 +3356,17 @@ export class MessageStore {
     preview.insertions = readNum(result, 'insertions', 0);
     preview.deletions = readNum(result, 'deletions', 0);
     preview.conversationOnly = readBool(result, 'conversationOnly', false);
+    const batch = result['queuedBatchMessages'];
+    if (Array.isArray(batch)) {
+      for (const raw of batch as Object[]) {
+        const row = recordOrEmpty(raw);
+        if (typeof row['clientId'] !== 'string' || typeof row['content'] !== 'string') continue;
+        const member = new RewindBatchMessage();
+        member.clientId = row['clientId'] as string;
+        member.content = row['content'] as string;
+        preview.queuedBatchMessages.push(member);
+      }
+    }
     const rawFiles = result['filesChanged'];
     if (Array.isArray(rawFiles)) {
       const files = rawFiles as Object[];

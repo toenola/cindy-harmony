@@ -233,10 +233,13 @@ import {
   MessageEditRewindOptions,
   MessageEditRollbackHint,
   commitMessageEditRewind,
+  isQueuedBatchFollower,
   lastUserMessageClientId,
   mergeMessageEditDraft,
   messageEditErrorKey,
   messageEditRollbackHint,
+  queuedBatchHeadClientId,
+  rewindBatchCommitOptions,
 } from '../core/messages/MessageEdit';
 import {
   RemoteAgentCatalog,
@@ -4093,7 +4096,7 @@ export struct TaskPageContent {
     if (item.kind !== 'user' || item.message === undefined || this.deviceDisabled
       || this.isCreationBlockingRemoteOps() || this.session() === undefined) return false;
     const clientId = item.message.clientId.length > 0 ? item.message.clientId : item.message.id;
-    return clientId.length > 0 && clientId === lastUserMessageClientId(this.items);
+    return clientId.length > 0 && clientId === lastUserMessageClientId(this.items) && !isQueuedBatchFollower(item.message);
   }
 
   /**
@@ -4102,7 +4105,8 @@ export struct TaskPageContent {
    */
   private beginMessageEdit(item: RenderMessageItem): void {
     const message = item.message;
-    if (message === undefined || this.messageEditSubmitting || this.sending || this.incomingImportBusy || !this.incomingDraftRestored) return;
+    if (message === undefined || !this.canEditMessage(item) || this.messageEditSubmitting
+      || this.sending || this.incomingImportBusy || !this.incomingDraftRestored) return;
     const clientId = message.clientId.length > 0 ? message.clientId : message.id;
     if (clientId.length === 0 || this.editingMessageClientId === clientId) return;
     // 排队消息是针对回退前的旧上下文写的，重发会排到它们后面，先让用户处理队列。
@@ -14736,9 +14740,9 @@ export struct TaskPageContent {
     return item.kind === 'user' && !this.isFirstUserMessage(item);
   }
 
-  /** Rewind 条件（对齐 mobile）：仅 user 消息且非首条。 */
+  /** Mobile allows rewinding the entire batch even from its first visible member. */
   private canRewind(item: RenderMessageItem): boolean {
-    return item.kind === 'user' && !this.isFirstUserMessage(item);
+    return item.kind === 'user' && (!this.isFirstUserMessage(item) || queuedBatchHeadClientId(item.message).length > 0);
   }
 
   /** 判断是否为消息流中的首条 user 消息。 */
@@ -15347,12 +15351,18 @@ export struct TaskPageContent {
         uiToast(this.getUIContext(), '无法定位消息');
         return;
       }
-      void this.previewRewind(clientId, draftText, lifecycleGeneration, deviceId, sessionId);
+      void this.previewRewind(clientId, draftText, lifecycleGeneration, deviceId, sessionId,
+        queuedBatchHeadClientId(item.message).length > 0);
     });
   }
 
   private rewindPreviewMessage(preview: RewindPreview): string {
-    const lines: string[] = ['将回退到这条消息，之后的消息会被移除。'];
+    const lines: string[] = preview.queuedBatchMessages.length > 0
+      ? [this.v12String('v142_rewind_batch_preview')] : ['将回退到这条消息，之后的消息会被移除。'];
+    for (let i = 0; i < preview.queuedBatchMessages.length; i++) {
+      const row = preview.queuedBatchMessages[i];
+      lines.push((i + 1) + '. ' + (row.content || this.v12String('v142_rewind_batch_no_text')));
+    }
     if (preview.filesChanged.length > 0) {
       lines.push(`文件影响：${preview.filesChanged.length} 个文件，+${preview.insertions} / -${preview.deletions}`);
       const limit = Math.min(4, preview.filesChanged.length);
@@ -15373,6 +15383,7 @@ export struct TaskPageContent {
     lifecycleGeneration: number,
     deviceId: string,
     sessionId: string,
+    knownBatch: boolean,
   ): Promise<void> {
     if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
     try {
@@ -15381,9 +15392,15 @@ export struct TaskPageContent {
       if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       const confirmed = await uiConfirm(this.getUIContext(), uiConfirmCopy('回退任务',
         this.rewindPreviewMessage(preview), preview.canRewind ? '回退' : '只回退对话', '取消', true));
-      if (confirmed) void this.doRewind(clientId, draftText, lifecycleGeneration, deviceId, sessionId);
+      if (confirmed) {
+        void this.doRewind(clientId, draftText, lifecycleGeneration, deviceId, sessionId, rewindBatchCommitOptions(preview));
+      }
     } catch (e) {
       if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
+      if (knownBatch) {
+        uiToast(this.getUIContext(), this.v12String('v142_rewind_batch_preview_unavailable'));
+        return;
+      }
       const confirmed = await uiConfirm(this.getUIContext(), uiConfirmCopy('回退任务',
         '暂时无法读取文件影响。你仍可回退对话，之后的消息会被移除。', '继续回退', '取消', true));
       if (confirmed) void this.doRewind(clientId, draftText, lifecycleGeneration, deviceId, sessionId);
@@ -16432,11 +16449,12 @@ export struct TaskPageContent {
     lifecycleGeneration: number,
     deviceId: string,
     sessionId: string,
+    options: Record<string, Object> | undefined = undefined,
   ): Promise<void> {
     if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
     try {
       const rewoundSession = await AppServices.instance.messages.rewindCommit(
-        deviceId, sessionId, clientId);
+        deviceId, sessionId, clientId, options);
       if (rewoundSession === null || rewoundSession.id.length === 0) {
         throw new Error('invalid rewind result');
       }

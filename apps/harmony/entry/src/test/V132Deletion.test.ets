@@ -2,7 +2,8 @@ import { describe, expect, it } from '@ohos/hypium';
 import { DlClient, DlClientOptions, DlError, DlInvokeOptions } from '../main/ets/core/device-link/DlClient';
 import { Envelope } from '../main/ets/core/device-link/DlProtocol';
 import { MessageStore } from '../main/ets/core/messages/MessageStore';
-import { RemoteMessage } from '../main/ets/core/tasks/TaskModels';
+import { parseMessage, RemoteMessage } from '../main/ets/core/tasks/TaskModels';
+import { isQueuedBatchFollower, rewindBatchCommitOptions } from '../main/ets/core/messages/MessageEdit';
 
 class DeletionDeferred {
   promise: Promise<Envelope>;
@@ -119,6 +120,17 @@ class DeletionMockDlClient extends DlClient {
   }
 }
 
+class RewindMockDlClient extends DlClient {
+  calls: DlInvokeOptions[] = [];
+  preview: Object = JSON.parse('{"canRewind":true,"filesChanged":[]}') as Object;
+  constructor() { super(new DlClientOptions()); }
+  invoke(_deviceId: string, options: DlInvokeOptions): Promise<Envelope> {
+    this.calls.push(options);
+    return Promise.resolve(deletionSuccess(options.channel === 'maker:rewind:preview'
+      ? this.preview : JSON.parse('{"id":"session"}') as Object));
+  }
+}
+
 async function captureDeletion(promise: Promise<string[]>): Promise<DeletionOutcome> {
   const outcome = new DeletionOutcome();
   try { outcome.deleted = await promise; }
@@ -170,6 +182,39 @@ async function changeDeletionScope(change: string, store: MessageStore, client: 
 
 export default function v132DeletionTests(): void {
   describe('v132Deletion', () => {
+    // #15299 / unit: only the second member of a host-stamped session batch is a follower.
+    it('blocks_separate_editing_for_the_batch_follower_but_not_the_head_or_legacy_row', 0, () => {
+      const parse = (raw: string): RemoteMessage => parseMessage(JSON.parse(raw) as Record<string, Object>);
+      const head = parse('{"id":"a","clientId":"head","role":"user",'
+        + '"agentMeta":{"origin":{"kind":"session"},"queuedBatchHeadClientId":"head"}}');
+      const follower = parse('{"id":"b","clientId":"tail","role":"user",'
+        + '"agentMeta":{"origin":{"kind":"session"},"queuedBatchHeadClientId":"head"}}');
+      const legacy = parse('{"id":"c","clientId":"old","role":"user","agentMeta":{"origin":{"kind":"session"}}}');
+      expect(isQueuedBatchFollower(head)).assertFalse();
+      expect(isQueuedBatchFollower(follower)).assertTrue();
+      expect(isQueuedBatchFollower(legacy)).assertFalse();
+    });
+    // #15299 / unit: the same two ordered rows the Host previews are bound to rewind, including from the follower.
+    it('binds_the_full_batch_preview_on_rewind_and_leaves_legacy_arguments_unchanged', 0, async () => {
+      const client = new RewindMockDlClient();
+      const store = new MessageStore();
+      store.attach(client);
+      client.preview = JSON.parse('{"canRewind":true,"conversationOnly":true,"queuedBatchMessages":['
+        + '{"clientId":"head","content":"first"},{"clientId":"tail","content":"second"}]}') as Object;
+      const batch = await store.rewindPreview('device', 'session', 'tail');
+      expect(batch.queuedBatchMessages[0].content).assertEqual('first');
+      expect(batch.queuedBatchMessages[1].content).assertEqual('second');
+      await store.rewindCommit('device', 'session', 'tail', rewindBatchCommitOptions(batch));
+      expect(client.calls[1].args[1]).assertEqual('tail');
+      const options = client.calls[1].args[2] as Record<string, Object>;
+      expect((options['confirmedBatchClientIds'] as string[]).join(',')).assertEqual('head,tail');
+      expect(options['allowFileRestore']).assertFalse();
+      client.preview = JSON.parse('{"canRewind":true,"filesChanged":[]}') as Object;
+      const legacy = await store.rewindPreview('device', 'session', 'old');
+      await store.rewindCommit('device', 'session', 'old', rewindBatchCommitOptions(legacy));
+      expect(client.calls[3].args.length).assertEqual(2);
+    });
+
     describe('hostDeletionAuthority', () => {
       it('calls_host_while_local_running_and_deletes_exact_returned_client_ids', 0, async () => {
         const client = new DeletionMockDlClient();

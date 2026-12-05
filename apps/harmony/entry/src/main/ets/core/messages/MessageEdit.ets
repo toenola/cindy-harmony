@@ -7,7 +7,7 @@
  * 本模块只放与页面状态无关的纯逻辑。
  */
 
-import { RemoteMessage } from '../tasks/TaskModels';
+import { RemoteMessage, readObj, readStr } from '../tasks/TaskModels';
 import {
   ComposerDocument,
   ComposerNode,
@@ -16,7 +16,7 @@ import {
   normalizeComposerDocument,
   textNode,
 } from './ComposerDocument';
-import { RewindPreview } from './MessageStore';
+import { RewindBatchMessage, RewindPreview } from './MessageStore';
 import { RenderItem, RenderMessageItem } from './MessageRender';
 
 /** 与桌面 RUNNING_RETRY_DEFAULTS 同预算（约 15 秒）：发送时才停止，这里等停止收尾。 */
@@ -98,6 +98,26 @@ export function messageEditErrorKey(error: Object | undefined): string {
 
 function messageClientId(message: RemoteMessage): string {
   return message.clientId.length > 0 ? message.clientId : message.id;
+}
+
+/** The Host stamps only the cross-task delivery rows that share a product turn. */
+export function queuedBatchHeadClientId(message: RemoteMessage | undefined): string {
+  return message !== undefined && readStr(readObj(message.agentMeta, 'origin'), 'kind') === 'session'
+    ? readStr(message.agentMeta, 'queuedBatchHeadClientId') : '';
+}
+
+export function isQueuedBatchFollower(message: RemoteMessage): boolean {
+  const head = queuedBatchHeadClientId(message);
+  return head.length > 0 && head !== messageClientId(message);
+}
+
+/** Bind exactly the same ordered members the confirmation showed. Old Hosts receive no third argument. */
+export function rewindBatchCommitOptions(preview: RewindPreview): Record<string, Object> | undefined {
+  if (preview.queuedBatchMessages.length === 0) return undefined;
+  const options: Record<string, Object> = {};
+  options['confirmedBatchClientIds'] = preview.queuedBatchMessages.map((row: RewindBatchMessage): string => row.clientId);
+  if (!preview.canRewind || preview.conversationOnly || preview.filesChanged.length === 0) options['allowFileRestore'] = false;
+  return options;
 }
 
 /** 已加载窗口里最后一条可见的用户消息（只是入口门槛，被控端会权威核对）。 */
