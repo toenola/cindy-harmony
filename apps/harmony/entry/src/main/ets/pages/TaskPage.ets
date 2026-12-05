@@ -383,8 +383,6 @@ import {
   composerDocumentProjectedText,
   composerAtomPresentations,
   emptyComposerDocument,
-  isLongComposerPaste,
-  pastedTextNode,
   mentionNode,
   reconcileComposerProjectedText,
   removeComposerNode,
@@ -1720,8 +1718,8 @@ export struct TaskPageContent {
       if (device === this.deviceId) this.syncTeammate();
     }));
 
-    this.unsubs.push(AppServices.instance.messages.onChanged(() => {
-      this.scheduleItemsRefresh();
+    this.unsubs.push(AppServices.instance.messages.onChanged((textSessions?: ReadonlySet<string>) => {
+      if (textSessions === undefined || textSessions.has(this.sessionId)) this.scheduleItemsRefresh();
     }));
     this.refreshItems();
 
@@ -7048,20 +7046,7 @@ export struct TaskPageContent {
 
   private applyComposerTextChange(value: string): void {
     this.selectedLearnRoute = '';
-    const previous = composerDocumentProjectedText(this.composerDocument);
-    let prefix = 0;
-    while (prefix < previous.length && prefix < value.length
-      && previous.charCodeAt(prefix) === value.charCodeAt(prefix)) prefix += 1;
-    let suffix = 0;
-    while (suffix < previous.length - prefix && suffix < value.length - prefix
-      && previous.charCodeAt(previous.length - 1 - suffix)
-        === value.charCodeAt(value.length - 1 - suffix)) suffix += 1;
-    const inserted = value.slice(prefix, value.length - suffix);
-    const document = isLongComposerPaste(inserted)
-      ? replaceComposerTextRange(this.composerDocument, prefix, previous.length - suffix,
-        [pastedTextNode(inserted)])
-      : reconcileComposerProjectedText(this.composerDocument, value);
-    this.setComposerDocument(document);
+    this.setComposerDocument(reconcileComposerProjectedText(this.composerDocument, value, true));
     this.updateComposerPalette(value);
   }
 

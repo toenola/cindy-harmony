@@ -36,7 +36,7 @@ export class SessionLiveActivity {
 
 export class TaskStore {
   private client: DlClient | undefined = undefined;
-  private listeners: Array<() => void> = [];
+  private listeners: Array<(snapshotChanged: boolean) => void> = [];
   private devices: Map<string, PresenceSnapshot> = new Map();
   private sourceDeviceNames: Map<string, string> = new Map();
   messageSourceDirectoryLoaded: boolean = false;
@@ -75,7 +75,7 @@ export class TaskStore {
   }
 
   /** 订阅变更；返回退订函数（页面 aboutToDisappear 调用）。 */
-  onChanged(listener: () => void): () => void {
+  onChanged(listener: (snapshotChanged: boolean) => void): () => void {
     this.listeners.push(listener);
     return () => {
       const idx = this.listeners.indexOf(listener);
@@ -85,9 +85,9 @@ export class TaskStore {
     };
   }
 
-  private notify(): void {
+  private notify(snapshotChanged: boolean = true): void {
     for (const l of this.listeners) {
-      l();
+      l(snapshotChanged);
     }
   }
 
@@ -823,9 +823,11 @@ export class TaskStore {
     const list = this.getSessions(deviceId);
     const index = list.findIndex((session: RemoteSession) => session.id === sessionId);
     if (index >= 0) {
-      list[index] = this.mergeSession(list[index], patch);
-      if (pendingTitle !== undefined) list[index].title = pendingTitle;
-      list.sort(sortSessionsByUpdatedAt);
+      const previous = list[index];
+      const next = this.mergeSession(previous, patch);
+      if (pendingTitle !== undefined) next.title = pendingTitle;
+      list[index] = next;
+      if (next.updatedAt !== previous.updatedAt) list.sort(sortSessionsByUpdatedAt);
     }
     if (index >= 0 || detail !== undefined) {
       this.notify();
@@ -847,36 +849,30 @@ export class TaskStore {
     const phase = readStr(p, 'phase');
     const attention = p['attention'] === true;
     const interactionKind = readStr(p, 'interactionKind');
+    const previous = this.liveActivityBySession.get(activityKey);
+    let activityChanged = false;
     if ((phase === 'completed' || phase === 'error') && !attention) {
-      this.liveActivityBySession.delete(activityKey);
-    } else if (phase === 'running' || phase === 'needs-interaction'
-      || phase === 'completed' || phase === 'error') {
+      activityChanged = this.liveActivityBySession.delete(activityKey);
+    } else if ((phase === 'running' || phase === 'needs-interaction' || phase === 'completed' || phase === 'error')
+      && (previous === undefined || previous.phase !== phase || previous.attention !== attention
+        || previous.compactDetail !== detail || previous.interactionKind !== interactionKind)) {
       const activity = new SessionLiveActivity();
       activity.phase = phase;
       activity.attention = attention;
       activity.compactDetail = detail;
       activity.interactionKind = interactionKind;
       this.liveActivityBySession.set(activityKey, activity);
+      activityChanged = true;
     }
     if (detail.length > 0) this.rememberActivity(deviceId, sessionId, detail);
-    const list = this.sessionsByDevice.get(deviceId);
-    if (!list) {
+    const session = this.sessionsByDevice.get(deviceId)?.find((row: RemoteSession): boolean => row.id === sessionId);
+    if (session === undefined) {
       void this.loadSessions(deviceId);
       return;
     }
-    let changed = false;
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].id === sessionId) {
-        if (detail.length > 0) list[i].preview = detail;
-        changed = true;
-        break;
-      }
-    }
-    if (!changed) {
-      void this.loadSessions(deviceId);
-      return;
-    }
-    if (changed) this.notify();
+    const previewChanged = detail.length > 0 && session.preview !== detail;
+    if (previewChanged) session.preview = detail;
+    if (activityChanged || previewChanged) this.notify(previewChanged);
   }
 
   private rememberActivity(deviceId: string, sessionId: string, detail: string): void {

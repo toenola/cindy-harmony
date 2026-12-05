@@ -223,7 +223,8 @@ function validNode(node: ComposerNode): boolean {
 }
 
 /** TextArea 的普通文本变化只替换变化区；区外原子节点继续保留。 */
-export function reconcileComposerProjectedText(document: ComposerDocument, nextText: string): ComposerDocument {
+export function reconcileComposerProjectedText(document: ComposerDocument, nextText: string,
+  detectLongPaste: boolean = false): ComposerDocument {
   if (nextText.length === 0) {
     const empty = emptyComposerDocument();
     empty.incomingShareBatchIds = document.incomingShareBatchIds.slice();
@@ -239,8 +240,9 @@ export function reconcileComposerProjectedText(document: ComposerDocument, nextT
     && previousText.charCodeAt(previousText.length - 1 - suffix)
       === nextText.charCodeAt(nextText.length - 1 - suffix)) suffix += 1;
   const replacement = nextText.slice(prefix, nextText.length - suffix);
-  return replaceComposerTextRange(document, prefix, previousText.length - suffix,
-    replacement.length > 0 ? [textNode(replacement)] : []);
+  const nodes = replacement.length === 0 ? [] : [detectLongPaste && isLongComposerPaste(replacement)
+    ? pastedTextNode(replacement) : textNode(replacement)];
+  return replaceComposerTextRange(document, prefix, previousText.length - suffix, nodes);
 }
 
 export function replaceComposerTextRange(document: ComposerDocument, from: number, to: number,

@@ -521,7 +521,7 @@ export class MessageStore {
     return this.requestMessagesList(deviceId, sessionId, HISTORY_PAGE_LIMIT, before);
   }
   private client: DlClient | undefined = undefined;
-  private listeners: Array<() => void> = [];
+  private listeners: Array<(textSessions?: ReadonlySet<string>) => void> = [];
   /** 仅在运行 boolean 翻转时通知，避免任务列表随每个流式事件整页重绘。 */
   private runningStateListeners: Array<() => void> = [];
   private messagesBySession: Map<string, RemoteMessage[]> = new Map();
@@ -742,7 +742,7 @@ export class MessageStore {
   }
 
   /** 订阅变更；返回退订函数（页面 aboutToDisappear 调用）。 */
-  onChanged(listener: () => void): () => void {
+  onChanged(listener: (textSessions?: ReadonlySet<string>) => void): () => void {
     this.listeners.push(listener);
     return () => {
       const idx = this.listeners.indexOf(listener);
@@ -761,9 +761,9 @@ export class MessageStore {
     };
   }
 
-  private notify(): void {
+  private notify(textSessions?: ReadonlySet<string>): void {
     for (const l of this.listeners) {
-      l();
+      l(textSessions);
     }
   }
 
@@ -777,8 +777,9 @@ export class MessageStore {
     this.textDeltaNotificationTimer = setTimeout(() => {
       this.textDeltaNotificationTimer = -1;
       if (this.pendingTextDeltaNotificationSessions.size === 0) return;
+      const sessions = new Set(this.pendingTextDeltaNotificationSessions);
       this.pendingTextDeltaNotificationSessions.clear();
-      this.notify();
+      this.notify(sessions);
     }, TEXT_DELTA_BATCH_INTERVAL_MS);
   }
 

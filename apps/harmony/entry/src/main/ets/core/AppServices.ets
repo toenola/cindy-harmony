@@ -335,8 +335,9 @@ export class AppServices {
       (): string => JSON.stringify([this.auth.sessionEpoch, this.auth.cacheAccountId]));
     this.remoteAgentCatalogs.attach(this.client, (deviceId: string) => this.openLink(deviceId),
       (): string => this.catalogOwnerScope);
-    this.tasks.onChanged(() => {
+    this.tasks.onChanged((snapshotChanged: boolean) => {
       this.syncSessionSubscriptions();
+      if (!snapshotChanged) return;
       this.taskListSnapshot.save(() => snapshotDevices(
         this.tasks.deviceList,
         (deviceId: string) => this.tasks.getSessions(deviceId),

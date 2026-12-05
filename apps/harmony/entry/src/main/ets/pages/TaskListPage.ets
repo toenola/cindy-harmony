@@ -686,15 +686,16 @@ struct TaskListPage {
       const device = devices[deviceIndex];
       if (!device.remoteControlEnabled) continue;
       const sessions = AppServices.instance.tasks.getSessions(device.deviceId);
+      if (sessions.length === 0) continue;
+      const deviceName = this.displayDeviceName(device.deviceId, device.deviceName, devices);
       for (let sessionIndex = 0; sessionIndex < sessions.length; sessionIndex++) {
         const session = sessions[sessionIndex];
-        if (session.status === 'deleted') continue;
+        if (session.status === 'deleted' || session.orcaRole === 'worker') continue;
         const entry = new TaskListEntry();
         entry.key = `${device.deviceId}:${session.id}`;
         entry.deviceId = device.deviceId;
-        entry.deviceName = this.displayDeviceName(device.deviceId, device.deviceName, devices);
+        entry.deviceName = deviceName;
         entry.session = session;
-        if (session.orcaRole === 'worker') continue;
         next.push(entry);
       }
     }
