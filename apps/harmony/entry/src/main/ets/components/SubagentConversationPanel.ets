@@ -24,9 +24,7 @@ export struct SubagentConversationPanel {
     const epoch = services.auth.sessionEpoch;
     this.store = new SubagentConversationStore(async (channel: string, args: Object[]): Promise<Object | undefined> => {
       if (!this.alive || !services.appInForeground || services.auth.sessionEpoch !== epoch) throw new Error('OWNER_CHANGED');
-      const result = await services.invokeOwnedModule(this.deviceId, channel, args);
-      if (services.auth.sessionEpoch !== epoch) throw new Error('OWNER_CHANGED');
-      return result;
+      return services.invokeOwnedModule(this.deviceId, channel, args);
     }, this.sessionId, this.provider, this.alias, (state: SubagentConversationState): void => {
       if (!this.alive || services.auth.sessionEpoch !== epoch) return;
       this.state = state; this.onCapability(state.full);

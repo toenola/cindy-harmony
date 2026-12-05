@@ -124,9 +124,7 @@ export class SubagentConversationStore {
         if (assignments.length > 0) this.state.assignment = assignments.join('\n\n');
       }
       this.state.result = readStr(run, 'returnedResult');
-      if (this.entries.some((entry: SubagentEntry): boolean => entry.role === 'parent')) this.state.assignment = '';
-      if (this.entries.some((entry: SubagentEntry): boolean => entry.role === 'subagent'
-        && entry.content.trim() === this.state.result.trim())) this.state.result = '';
+      this.clearRepeatedSummary();
       const revision = readStr(run, 'transcriptRevision');
       const settled = revision || (readStr(run, 'status') !== 'running' ? `${run['updatedAt']}` : '');
       if (this.finished && this.finished === settled) return;
@@ -155,9 +153,7 @@ export class SubagentConversationStore {
       this.finished = next ? '' : this.revision || settled;
       this.state.rows = projectSubagentConversation(this.entries);
       this.state.system = this.entries.filter((entry: SubagentEntry): boolean => entry.role === 'system');
-      if (this.entries.some((entry: SubagentEntry): boolean => entry.role === 'parent')) this.state.assignment = '';
-      if (this.entries.some((entry: SubagentEntry): boolean => entry.role === 'subagent'
-        && entry.content.trim() === this.state.result.trim())) this.state.result = '';
+      this.clearRepeatedSummary();
     } catch (error) {
       if (generation === this.generation) {
         const message = (error as Error).message.replace(/\[IPC_ERROR\]\s*/g, '');
@@ -171,6 +167,10 @@ export class SubagentConversationStore {
       this.busy = false;
       if (generation === this.generation) { this.state.loading = false; this.publish(); }
     }
+  }
+  private clearRepeatedSummary(): void {
+    if (this.entries.some((entry: SubagentEntry): boolean => entry.role === 'parent')) this.state.assignment = '';
+    if (this.entries.some((entry: SubagentEntry): boolean => entry.role === 'subagent' && entry.content.trim() === this.state.result.trim())) this.state.result = '';
   }
   private publish(): void {
     const next = new SubagentConversationState();
