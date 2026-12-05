@@ -1,0 +1,148 @@
+// Tier 1, #14681/#13895/#15361/#15168: production page/store handoff with deferred uploads.
+// The minimal failure is leaving the editor before an attachment or the Agent is ready.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import test from 'node:test';
+const root=new URL('../entry/src/main/ets/',import.meta.url);
+const source=path=>readFileSync(new URL(path,root),'utf8');
+const code=path=>stripTypeScriptTypes(source(path).replace(/^import[\s\S]*?;\n/gm,'').replace(/^export /gm,''));
+const gate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
+class Ref {url='';originalName='';base64='';mimeType='';}
+class FileRef {id='';path='';name='';size=0;}
+class Session {id='';workspaceKind='dialogue';agentKind='cc';agentDeviceId='';permissionMode='ask';planModeEnabled=false;}
+function setup(){
+ const events=[],projections=new Map(),app={auth:{sessionEpoch:1,isLoggedIn:true,getAccessToken:async()=> 'fake'}};
+ const retry={candidate:async()=>({name:'photo'}),uploads:0};
+ const Attachments=Function('RemoteImageRef','RemoteSerializedAttachment','AppServices','buildImageCandidate','uploadImage',code('core/attachments/NewSessionAttachments.ets')+';return NewSessionAttachments;')(Ref,FileRef,{instance:app},(...args)=>retry.candidate(...args),async()=>{retry.uploads++;return {url:'oss://retry'};});
+ const readStr=(r,k)=>typeof r[k]==='string'?r[k]:'';
+ const Store=Function('RemoteSession','parseSession','DlError','DlChannels','readStr','safeErrorMessage','sessionTopic','setTimeout','clearTimeout',
+  code('core/tasks/NewSessionCreationStore.ets')+';return {NewSessionCreationStore,NewSessionCreationParams};')(
+  Session,row=>Object.assign(new Session(),row),class extends Error {},{MAKER_CREATE_SESSION:'create',SESSIONS_GET:'get'},readStr,e=>String(e.message??e),id=>id,()=>0,()=>{});
+ const store=new Store.NewSessionCreationStore();
+ const queue={seedOptimisticText:(device,session,text,images,id,replace,files)=>{
+   projections.set(id,{text,images,files});events.push(['preview',id,images[0]?.url]);
+  },retry:async(device,id,client)=>{events.push(['enqueue',id,client]);},clearLocalFailure(){},
+  discardProjection(){},takeDeferred:()=>[],enableDeferredDispatch(){},markLocalFailure(){},
+  clearSession(){},discardReserved(){},reserveDocument(){},
+ };
+ Object.assign(store,{client:{subscribe:async()=>{},unsubscribe:async()=>{},getStatus:()=> 'online'},inputQueue:queue,
+  tasksStore:{upsertSession(){},completeLocalCreation(){},removeLocalSession(){},setPendingLocalCreation(){}},
+  linkOpener:async()=>{events.push(['link']);}});
+ store.invoke=async(task,channel,args)=>{
+  events.push([channel,args]);
+  if(channel==='create')return {sessionId:task.sessionId};
+  if(channel==='get')return {id:task.sessionId,workspaceKind:'dialogue',agentKind:'cc'};
+ };
+ let running;const actual=store.run.bind(store);store.run=(...args)=>(running=actual(...args));
+ Object.assign(app,{newSessionCreations:store,inputQueue:queue,composerDrafts:{clear(){}},localAttachmentPreviews:{remember(){}},incomingComposer:null});
+ const params=()=>{const p=new Store.NewSessionCreationParams();p.deviceId='pc';p.session.id='session';p.session.model='m';p.session.providerId='p';p.firstMessageClientId='first';p.firstMessageText='hello';p.createOptions={id:'session'};return p;};
+ return {app,store,queue,events,projections,params,Attachments,Store,retry,done:()=>running};
+}
+function image(g){const image={uri:'file://picked-image',name:'photo',ref:null,status:'uploading',removed:false,uploadRevision:1,creationOwned:false};
+ image.uploadTask=g.promise.then(()=>{image.ref={url:'oss://uploaded-photo',originalName:'photo'};image.status='ready';});return image;}
+test('opening happens before slow attachments/runtime, retaining one first-message id after editor leaves',async()=>{
+ const t=setup(),upload=gate(),img=image(upload),p=t.params();
+ const attachments=new t.Attachments('pc',[img],[]);p.attachments=attachments;
+ p.firstMessageImages=attachments.previewImages();p.prepareRuntime=async()=>{t.events.push(['runtime']);};
+ t.store.start(p);t.events.push(['open']);
+ assert.equal(img.creationOwned,true);assert.equal(t.projections.get('first').images[0].url,img.uri);
+ assert.equal(t.events.some(e=>e[0]==='create'),false);
+ upload.resolve();await t.done();
+ assert.equal(t.events.filter(e=>e[0]==='enqueue').length,1);
+ assert.deepEqual([...t.projections.keys()],['first']);
+ assert.equal(t.projections.get('first').images[0].url,'oss://uploaded-photo');
+ assert.ok(t.events.findIndex(e=>e[0]==='open')<t.events.findIndex(e=>e[0]==='runtime'));
+ assert.equal(t.events.find(e=>e[0]==='create')[1][0].deferRuntimeStart,true);
+});
+test('preparation failure creates nothing and returns the original failed local tray to editing',async()=>{
+ const t=setup(),p=t.params(),failed={uri:'file://still-owned',name:'photo',ref:null,status:'failed',removed:false,uploadRevision:1,uploadTask:Promise.resolve()};
+ p.attachments=new t.Attachments('pc',[failed],[]);p.attachments.failureText='upload failed';p.firstMessageImages=p.attachments.previewImages();
+ t.store.start(p);await t.done();assert.equal(t.store.getTask('session').status,'create-failed');
+ assert.equal(t.events.some(e=>e[0]==='create'),false);
+ assert.equal(await t.store.returnToEdit('session'),'edit');
+ const draft=t.store.consumeEditDraft();assert.equal(draft.text,'hello');assert.equal(draft.attachments.images[0],failed);
+ assert.equal(t.events.some(e=>e[0]==='get'),false);
+});
+test('a failure after host creation stays on the created task as an unsent first message',async()=>{
+ const t=setup(),p=t.params();p.beforeFirstInput=async()=>{throw Error('binding failed');};
+ t.store.start(p);await t.done();assert.equal(t.store.getTask('session').status,'enqueue-failed');
+ assert.equal(t.events.filter(e=>e[0]==='create').length,1);
+ assert.equal(t.events.some(e=>e[0]==='enqueue'),false);
+});
+test('remote execution and plugin/project creation keep the original startup path',async()=>{
+ for(const patch of [{workspaceKind:'project'},{agentDeviceId:'other-pc'},{agentKind:'acp'}]){
+  const t=setup(),p=t.params();Object.assign(p.session,patch);t.store.start(p);await t.done();
+  assert.equal(t.events.find(e=>e[0]==='create')[1][0].deferRuntimeStart,undefined);
+ }
+});
+test('a host ignoring the advisory defer flag still creates once and receives the first input',async()=>{
+ const t=setup(),p=t.params();t.store.start(p);await t.done();
+ assert.equal(t.store.getTask('session'),null);assert.equal(t.events.filter(e=>e[0]==='create').length,1);
+ assert.equal(t.events.filter(e=>e[0]==='enqueue').length,1);
+});
+test('the actual send handler navigates without awaiting the old editor catalog',async()=>{
+ const t=setup(),upload=gate(),img=image(upload),pageSource=source('pages/NewSessionPage.ets');
+ const start=pageSource.indexOf('  private async send()'),method=pageSource.slice(start,pageSource.indexOf('\n  }',start)+4);
+ const globals={NewSessionAttachments:t.Attachments,NewSessionCreationParams:t.Store.NewSessionCreationParams,
+  NewSessionRuntimePreparation:class{validateOrdinary=async()=>{t.events.push(['runtime']);};},
+  ModelRoutingContext:class{},AppServices:{instance:t.app},util:{generateRandomUUID:()=> 'session'},
+  harmonyV12String:()=> 'preparation failed',serializeComposerDocument:d=>d,emptyComposerDocument:()=>({text:''}),
+  NEW_SESSION_COMPOSER_DRAFT_ID:'new',MAX_COMPOSER_IMAGES:20,fastModeWireValue:()=>false};
+ const Page=Function(...Object.keys(globals),stripTypeScriptTypes('class Page {'+method+'}')+';return Page')(...Object.values(globals));
+ t.app.inputQueue.createDocumentClientId=()=> 'first';
+ const page=Object.assign(new Page(),{input:'hello',incomingRestored:true,selectedDeviceId:'pc',selectedAgentKind:'claude-code',
+  composerImages:[img],fileQueue:{files:[],swapTray(){}},runtimeDefaultsSettled:true,runtimeCatalogReady:true,devices:[],
+  runtimeLoadGeneration:1,workspaceKind:'dialogue',remoteAgentCatalogList:[],selectedRouteId:'',selectedRouteDevice:'',routingSnapshot:{catalog:null},
+  voiceRun:{clearRecovery(){}},runtimeCatalogScope:'scope',newSessionDocument:{text:'hello'},
+  incomingDraftMatchesTarget:()=>true,canCreateOnDevice:()=>true,currentRuntimeScope:()=> 'scope',hasPluginTarget:()=>false,
+  selectedPickerPlugin:()=>undefined,runtimeRequestIsCurrent:()=>true,hostModelNeedsReselection:()=>false,
+  findModelOption:()=>({suspended:false,availability:'available'}),model:'m',currentModelLabel:()=> 'Friendly',
+  getUIContext:()=>({getHostContext:()=>null}),buildOptimisticSession:()=>Object.assign(new Session(),{id:'session',model:'m',providerId:'p'}),
+  createOptions:()=>({id:'session'}),cancelNewSessionDraftCheckpoint(){},
+  onSessionStarted:()=>{t.events.push(['open']);page.pageActive=false;page.runtimeLoadGeneration++;},
+ });
+ await page.send();assert.ok(t.events.some(e=>e[0]==='open'));
+ assert.equal(t.events.some(e=>e[0]==='create'),false);
+ upload.resolve();await t.done();assert.equal(t.events.filter(e=>e[0]==='enqueue').length,1);
+});
+
+test('slow files stay with the same first message and only uploaded references reach dispatch',async()=>{
+ const t=setup(),p=t.params(),g=gate(),file={localId:'f',uri:'file://picked-document',name:'report.pdf',ref:null,status:'uploading',uploadRevision:1};
+ file.uploadTask=g.promise.then(()=>{file.status='ready';file.ref={id:'remote-f',path:'oss://document',name:file.name};});
+ p.attachments=new t.Attachments('pc',[],[file]);p.firstMessageFiles=p.attachments.previewFiles();
+ t.store.start(p);assert.equal(t.projections.get('first').files[0].path,file.uri);
+ g.resolve();await t.done();assert.equal(t.projections.get('first').files[0].path,'oss://document');
+ assert.equal(t.events.filter(e=>e[0]==='enqueue').length,1);
+});
+test('an owner change during preparation cannot resurrect the task or send its first input',async()=>{
+ const t=setup(),p=t.params(),g=gate(),img=image(g);p.attachments=new t.Attachments('pc',[img],[]);p.firstMessageImages=p.attachments.previewImages();
+ t.store.start(p);t.store.clearAll(false);assert.equal(img.removed,true);
+ g.resolve();await t.done();assert.equal(t.store.getTask('session'),null);
+ assert.equal(t.events.some(e=>e[0]==='create'||e[0]==='enqueue'),false);
+});
+test('returning to edit keeps both the original local tray and later text/attachments',async()=>{
+ const t=setup(),p=t.params(),img={uri:'file://failed',name:'photo',ref:null,status:'failed',uploadTask:Promise.resolve()};
+ p.attachments=new t.Attachments('pc',[img],[]);p.firstMessageImages=p.attachments.previewImages();
+ t.queue.takeDeferred=()=>[{text:'follow-up',images:[{url:'oss://later'}],files:[]}];
+ t.store.start(p);await t.done();await t.store.returnToEdit('session','editor text');
+ const draft=t.store.consumeEditDraft();assert.equal(draft.text,'hello\n\nfollow-up\n\neditor text');
+ assert.equal(draft.attachments.images[0],img);assert.deepEqual(draft.images,[{url:'oss://later'}]);
+});
+test('a link failure cannot hand an editor back a tray whose uploads still belong to the old page',async()=>{
+ const t=setup(),p=t.params(),g=gate(),img=image(g);p.attachments=new t.Attachments('pc',[img],[]);p.firstMessageImages=p.attachments.previewImages();
+ t.store.linkOpener=async()=>{throw Error('offline');};
+ t.store.start(p);assert.equal(t.store.getTask('session').status,'running');
+ g.resolve();await t.done();assert.equal(t.store.getTask('session').status,'create-failed');
+ await t.store.returnToEdit('session');const draft=t.store.consumeEditDraft();
+ assert.equal(draft.attachments.images[0].status,'ready');assert.equal(draft.attachments.images[0].ref.url,'oss://uploaded-photo');
+});
+
+test('cancelling while a manual image retry is preprocessing prevents its upload',async()=>{
+ const t=setup(),g=gate(),img={uri:'file://picked',name:'kept-name',status:'failed',ref:null,uploadTask:Promise.resolve()};
+ const attachments=new t.Attachments('pc',[img],[]);attachments.failureText='failed';
+ await assert.rejects(attachments.prepare(()=>true));
+ t.retry.candidate=()=>g.promise;
+ let current=true;const retry=attachments.prepare(()=>current);await Promise.resolve();await Promise.resolve();
+ current=false;g.resolve({name:'derived'});await retry;assert.equal(t.retry.uploads,0);
+});

@@ -1,3 +1,4 @@
+import { NewSessionAttachments } from '../attachments/NewSessionAttachments';
 import { pluginEngineKey } from '../plugin-engines/PluginEngines';
 import { worktreeCreateOptions } from './NewSessionWorktree';
 /**
@@ -86,6 +87,8 @@ export function shouldBlockNewSessionRemoteOperation(
 }
 
 export class NewSessionCreationParams {
+  attachments: NewSessionAttachments | null = null;
+  prepareRuntime: ((current: () => boolean) => Promise<void>) | undefined = undefined;
   deviceId: string = '';
   session: RemoteSession = new RemoteSession();
   createOptions: Record<string, Object> = {};
@@ -103,6 +106,7 @@ export class NewSessionCreationParams {
 }
 
 export class NewSessionCreationTask {
+  hostCreateAttempted: boolean = false;
   sessionId: string = '';
   deviceId: string = '';
   status: string = 'running'; // running | create-failed | enqueue-failed
@@ -127,6 +131,7 @@ class NewSessionExactProbeResult {
 
 /** create-failed 返回新建页时的一次性草稿；不落盘，也不改变远端状态。 */
 export class NewSessionEditDraft {
+  attachments: NewSessionAttachments | null = null;
   deviceId: string = '';
   agentKind: string = 'claude-code';
   workspaceKind: string = 'dialogue';
@@ -213,6 +218,7 @@ export class NewSessionCreationStore {
   start(params: NewSessionCreationParams): void {
     if (params.deviceId.length === 0 || params.session.id.length === 0
       || params.firstMessageClientId.length === 0 || this.tasks.has(params.session.id)) return;
+    params.attachments?.claim();
     params.session.pendingLocalCreation = true;
     const task = new NewSessionCreationTask();
     task.sessionId = params.session.id;
@@ -276,7 +282,8 @@ export class NewSessionCreationStore {
     additionalImages: RemoteImageRef[] = [],
     additionalFiles: RemoteSerializedAttachment[] = [],
   ): Promise<string> {
-    const probe = await this.probeCreatedSessionForRecovery(task);
+    const probe = task.hostCreateAttempted ? await this.probeCreatedSessionForRecovery(task) : new NewSessionExactProbeResult();
+    if (!task.hostCreateAttempted) probe.status = 'missing';
     if (!this.isCurrent(task)) return 'cancelled';
     const action = decideNewSessionRecoveryAction(intent, probe.status);
     if (action === 'hold') {
@@ -304,6 +311,7 @@ export class NewSessionCreationStore {
     additionalFiles: RemoteSerializedAttachment[],
   ): void {
     const draft = new NewSessionEditDraft();
+    draft.attachments = task.params.attachments;
     draft.deviceId = task.deviceId;
     draft.agentKind = task.session.agentKind === 'cc' ? 'claude-code' : task.session.agentKind;
     draft.workspaceKind = task.session.workspaceKind;
@@ -323,8 +331,8 @@ export class NewSessionCreationStore {
     if (extra.length > 0) {
       draft.text = draft.text.length > 0 ? `${draft.text}\n\n${extra}` : extra;
     }
-    draft.images = task.firstMessageImages.concat(additionalImages);
-    draft.files = task.firstMessageFiles.concat(additionalFiles);
+    draft.images = task.firstMessageImages.slice(task.params.attachments?.images.length ?? 0).concat(additionalImages);
+    draft.files = task.firstMessageFiles.slice(task.params.attachments?.files.length ?? 0).concat(additionalFiles);
     this.editDraft = draft;
   }
 
@@ -370,6 +378,7 @@ export class NewSessionCreationStore {
     // 先释放仍由当前 Store 持有的临时 lease，再推进代次；已经 handoff 的任务由
     // 正式 MessageStore owner 管理，不应在这里抢退订。
     for (let i = 0; i < tasks.length; i++) {
+      tasks[i].params.attachments?.cancel();
       if (!tasks[i].temporaryTopicHandedOff) this.releaseTemporaryTopic(tasks[i]);
     }
     this.lifecycleGeneration += 1;
@@ -415,8 +424,23 @@ export class NewSessionCreationStore {
     let worktreeStarted = false;
     let sessionClaimed = confirmedSession !== undefined;
     try {
+      if (task.params.attachments !== null) {
+        await task.params.attachments.prepare((): boolean => this.isCurrent(task));
+        if (!this.isCurrent(task)) return;
+        task.firstMessageImages = task.params.attachments.previewImages();
+        task.firstMessageFiles = task.params.attachments.previewFiles();
+        task.params.firstMessageImages = task.firstMessageImages;
+        task.params.firstMessageFiles = task.firstMessageFiles;
+        this.inputQueue?.seedOptimisticText(task.deviceId, task.session, task.firstMessageText,
+          task.firstMessageImages, task.firstMessageClientId, true, task.firstMessageFiles);
+      }
       if (this.linkOpener !== undefined) await this.linkOpener(task.deviceId);
       if (!this.isCurrent(task)) return;
+      if (task.params.prepareRuntime !== undefined) {
+        await task.params.prepareRuntime((): boolean => this.isCurrent(task));
+        if (!this.isCurrent(task)) return;
+        task.params.prepareRuntime = undefined;
+      }
       // 会话页尚处于 sync guard 时先登记 topic，避免首 turn 事件落在订阅空窗。
       this.subscribeTemporaryTopic(task);
       if (!sessionClaimed && task.params.prepareWorktree !== undefined) {
@@ -424,6 +448,10 @@ export class NewSessionCreationStore {
         const path = await task.params.prepareWorktree((): boolean => this.isCurrent(task));
         if (!this.isCurrent(task)) return;
         task.params.createOptions = worktreeCreateOptions(task.params.createOptions, path);
+      }
+      if (task.session.workspaceKind === 'dialogue' && !task.session.agentDeviceId
+        && task.session.agentKind !== 'acp' && task.params.prepareWorktree === undefined) {
+        task.params.createOptions['deferRuntimeStart'] = true;
       }
       const created = confirmedSession ?? await this.createSessionIdempotent(task);
       sessionClaimed = true;
@@ -501,6 +529,10 @@ export class NewSessionCreationStore {
       if (!this.isCurrent(task)) return;
       this.releaseTemporaryTopic(task);
       const message = safeErrorMessage(error);
+      if (sessionClaimed) {
+        await this.failEnqueue(task, message);
+        return;
+      }
       task.status = 'create-failed';
       task.error = message.length > 0 ? message : '新任务创建失败，请重试';
       this.inputQueue?.markLocalFailure(
@@ -534,6 +566,7 @@ export class NewSessionCreationStore {
       }
       if (!this.isCurrent(task)) throw new Error('新任务创建已取消');
       try {
+        task.hostCreateAttempted = true;
         const result = await this.invoke(
           task, DlChannels.MAKER_CREATE_SESSION, [task.params.createOptions]);
         if (!this.isCurrent(task)) throw new Error('新任务创建已取消');

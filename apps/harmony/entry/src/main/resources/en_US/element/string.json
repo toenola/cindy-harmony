@@ -593,6 +593,8 @@
     {"name": "ask_followup_sent", "value": "Followed up below"},
     {"name": "ask_followup_sending", "value": "Sending follow-up…"},
     {"name": "ask_followup_input", "value": "Enter an answer"},
-    {"name": "ask_followup_failed", "value": "The follow-up wasn't sent. Try again."}
+    {"name": "ask_followup_failed", "value": "The follow-up wasn't sent. Try again."},
+    {"name": "v142_creation_attachments_failed", "value": "Attachment preparation failed. Your content is kept; retry or return to editing."},
+    {"name": "v142_creation_attachment_limit", "value": "A message can include up to 20 attachments. Your content is kept; adjust the attachments before sending."}
   ]
 }
