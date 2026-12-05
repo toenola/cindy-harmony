@@ -1,3 +1,4 @@
+import { SubagentConversationPanel } from '../components/SubagentConversationPanel';
 import { recentTaskReadingPositions, TaskReadingPosition } from './TaskReadingPosition';
 import { CatalogDisplayLease, CatalogReadTime, CatalogRefreshGate, catalogAccessDenied } from '../core/tasks/CatalogDisplayLease';
 import { routedAcpEngine, routedAcpExecutionDevice } from '../core/model-routing/ModelRoutingCreation';
@@ -387,7 +388,7 @@ import {
 } from '../core/messages/RemoteMediaState';
 import { AgentTaskUpdate, WorkflowProgressEntry } from '../core/messages/AgentTaskStore';
 import {
-  findSubagentGroupByKey,
+  agentTaskDetail, findSubagentGroupByKey,
 } from '../core/messages/SubagentDetailPresentation';
 import {
   ToolActionPresentation,
@@ -918,6 +919,7 @@ export struct TaskPageContent {
   /** work_group 展开的 key（默认折叠）。 */
   @State expandedWorkGroups: string[] = [];
   /** 当前打开的 Subagent 详情只保存稳定 key，消息刷新时从最新渲染树重新解析。 */
+  @State subagentFullTranscript: boolean = false;
   @State subagentDetailKey: string = '';
   /** todo 默认展开；这里只记录用户主动收起的 key。 */
   @State collapsedTodoCards: string[] = [];
@@ -6199,6 +6201,7 @@ export struct TaskPageContent {
 
   private openSubagentDetail(item: RenderSubagentGroupItem): void {
     if (item.key.length > 0) {
+      this.subagentFullTranscript = false;
       this.subagentDetailKey = item.key;
       this.loadDeferredWorkChildren([item], true);
     }
@@ -10531,6 +10534,10 @@ export struct TaskPageContent {
         .padding({ left: 24, top: 2 })
         .transition(uiRevealTransition())
       }
+      if (agentTaskDetail(item).runAlias.length > 0) {
+        Button($r('app.string.v12_subagent_detail'))
+          .onClick(() => this.openSubagentDetail(agentTaskDetail(item)))
+      }
     }
     .width('100%')
     .padding({ left: 10, right: 10, top: 10, bottom: 10 })
@@ -10564,6 +10571,11 @@ export struct TaskPageContent {
     if (status === 'failed') return $r('app.color.danger');
     if (status === 'running') return $r('app.color.chat_status_accent');
     return $r('app.color.text_tertiary');
+  }
+
+  @LocalBuilder
+  subagentConversationMarkdown(text: string, key: string) {
+    this.richAnswerMarkdown(text, key)
   }
 
   @Builder
@@ -10612,32 +10624,40 @@ export struct TaskPageContent {
 
         Scroll() {
           Column({ space: 6 }) {
-            if (item.children.length === 0 && item.summary.length === 0) {
-              Text($r('app.string.v12_no_displayable_content'))
-                .fontSize(uiFontSize(13))
-                .fontColor($r('app.color.text_tertiary'))
-                .width('100%')
-                .padding({ top: 12, bottom: 12 })
-            }
-            ForEach(item.children, (child: RenderItem) => {
-              this.workGroupChild(child)
-            }, (child: RenderItem) => this.renderItemNodeKey(child, `${item.key}-detail-`))
-            if (item.summary.length > 0) {
-              Column({ space: 4 }) {
-                Text($r('app.string.v12_final_result'))
-                  .fontSize(uiFontSize(12))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_secondary'))
-                Text(item.summary)
+            ForEach([this.subagentDetailKey], (key: string) => {
+              SubagentConversationPanel({ renderMessage: this.subagentConversationMarkdown, deviceId: this.deviceId, sessionId: this.sessionId,
+                provider: (this.currentSubagentDetail() as RenderSubagentGroupItem).provider,
+                alias: (this.currentSubagentDetail() as RenderSubagentGroupItem).runAlias,
+                onCapability: (full: boolean): void => { this.subagentFullTranscript = full; } })
+            }, (key: string) => key)
+            if (!this.subagentFullTranscript) {
+              if (item.children.length === 0 && item.summary.length === 0) {
+                Text($r('app.string.v12_no_displayable_content'))
                   .fontSize(uiFontSize(13))
-                  .lineHeight(uiLineHeight(20))
-                  .fontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.text_tertiary'))
                   .width('100%')
-                  .copyOption(CopyOptions.LocalDevice)
+                  .padding({ top: 12, bottom: 12 })
               }
-              .width('100%')
-              .padding({ top: 8, bottom: 8 })
-              .border({ width: { top: 1 }, color: { top: $r('app.color.border') } })
+              ForEach(item.children, (child: RenderItem) => {
+                this.workGroupChild(child)
+              }, (child: RenderItem) => this.renderItemNodeKey(child, `${item.key}-detail-`))
+              if (item.summary.length > 0) {
+                Column({ space: 4 }) {
+                  Text($r('app.string.v12_final_result'))
+                    .fontSize(uiFontSize(12))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.text_secondary'))
+                  Text(item.summary)
+                    .fontSize(uiFontSize(13))
+                    .lineHeight(uiLineHeight(20))
+                    .fontColor($r('app.color.text_primary'))
+                    .width('100%')
+                    .copyOption(CopyOptions.LocalDevice)
+                }
+                .width('100%')
+                .padding({ top: 8, bottom: 8 })
+                .border({ width: { top: 1 }, color: { top: $r('app.color.border') } })
+              }
             }
           }
           .width('100%')

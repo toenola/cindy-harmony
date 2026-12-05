@@ -915,7 +915,8 @@ export class AppServices {
     const allowed = ['sidebar-settings:get-project-aliases', 'sidebar-settings:set-project-info',
       'sidebar-settings:get-project-icon-image', 'sidebar-settings:get-project-auto-icon',
       'maker:remote-resources:manifest', 'maker:remote-resources:list',
-      'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task'];
+      'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task',
+      'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript'];
     const scope = this.moduleScope;
     const authorized = (): boolean => scope.length > 0 && this.moduleScope === scope
       && this.tasks.deviceList.some((row: PresenceSnapshot): boolean =>

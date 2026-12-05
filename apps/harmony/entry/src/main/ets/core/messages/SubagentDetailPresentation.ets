@@ -1,5 +1,7 @@
+import { deriveAgentTaskStatus } from './AgentTaskStore';
 import {
   RenderItem,
+  RenderAgentTaskItem,
   RenderSubagentGroupItem,
   RenderWorkGroupItem,
 } from './MessageRender';
@@ -17,6 +19,7 @@ export function findSubagentGroupByKey(
   if (key.length === 0) return null;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
+    if (item.type === 'agent_task' && item.key === key) return agentTaskDetail(item as RenderAgentTaskItem);
     if (item.type === 'subagent_group') {
       const group = item as RenderSubagentGroupItem;
       if (group.key === key) return group;
@@ -37,4 +40,19 @@ export function subagentStatusLabel(status: string): string {
   if (status === 'stopped') return '已停止';
   if (status === 'running') return '正在协作';
   return '已完成';
+}
+
+/** Same lookup order as Mobile AgentTaskCard: spawning tool, parent tool, durable task id. */
+export function agentTaskDetail(item: RenderAgentTaskItem): RenderSubagentGroupItem {
+  const group = new RenderSubagentGroupItem();
+  group.key = item.key;
+  group.provider = item.update?.provider ?? (item.tool?.toolName.startsWith('collab:') ? 'codex'
+    : item.tool?.toolName === 'subagent' ? 'pi' : 'claude-code');
+  group.runAlias = item.tool?.toolUseId || item.update?.parentToolUseId || item.update?.taskId || '';
+  group.description = item.update?.description ?? '';
+  group.summary = item.update?.summary || item.tool?.resultText || '';
+  group.status = deriveAgentTaskStatus(item.update?.status ?? '', item.tool?.toolName ?? '',
+    item.tool?.inputRaw ?? '', item.tool?.resultText ?? '', item.tool?.agentTaskStatus ?? '');
+  group.update = item.update;
+  return group;
 }

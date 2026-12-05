@@ -549,6 +549,10 @@
     {"name": "permission_card_always", "value": "Always allow"},
     {"name": "permission_card_once", "value": "Allow once"},
     {"name": "permission_card_confirm", "value": "Confirm allow"},
-    {"name": "permission_card_armed", "value": "Select Confirm allow again to proceed. If unsure, select Deny."}
+    {"name": "permission_card_armed", "value": "Select Confirm allow again to proceed. If unsure, select Deny."},
+    {"name": "v142_subagent_retry", "value": "Retry"},
+    {"name": "v142_subagent_more", "value": "Load more"},
+    {"name": "v142_subagent_technical", "value": "Technical details"},
+    {"name": "v142_subagent_tool", "value": "Tool"}
   ]
 }

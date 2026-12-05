@@ -574,6 +574,8 @@ export class RenderAgentTaskItem extends RenderItem {
 
 /** Claude Agent parentUuid 递归组；最大五层，异常桶回退平铺。 */
 export class RenderSubagentGroupItem extends RenderItem {
+  provider: string = 'claude-code';
+  runAlias: string = '';
   children: RenderItem[] = [];
   description: string = '';
   subagentType: string = '';
@@ -2317,6 +2319,7 @@ function buildSubagentGroup(
   const childMessages = id.length > 0 ? (byParent.get(id) ?? []) : [];
   const group = new RenderSubagentGroupItem();
   group.type = 'subagent_group';
+  group.runAlias = id;
   group.key = `subagent-${id.length > 0 ? id : message.id}`;
   group.children = buildSubagentLevel(
     childMessages, byParent, resultMeta, streaming, taskUpdates, depth + 1, consumed,

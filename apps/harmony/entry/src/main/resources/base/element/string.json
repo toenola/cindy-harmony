@@ -953,6 +953,10 @@
     {"name": "permission_card_always", "value": "始终允许"},
     {"name": "permission_card_once", "value": "允许一次"},
     {"name": "permission_card_confirm", "value": "确认允许"},
-    {"name": "permission_card_armed", "value": "再次点击“确认允许”才会执行；不确定时请选择拒绝。"}
+    {"name": "permission_card_armed", "value": "再次点击“确认允许”才会执行；不确定时请选择拒绝。"},
+    {"name": "v142_subagent_retry", "value": "重试"},
+    {"name": "v142_subagent_more", "value": "加载更多"},
+    {"name": "v142_subagent_technical", "value": "技术详情"},
+    {"name": "v142_subagent_tool", "value": "工具"}
   ]
 }
