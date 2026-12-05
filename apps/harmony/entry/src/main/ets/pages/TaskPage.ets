@@ -397,6 +397,10 @@ import {
 } from '../core/messages/ToolUsePresentation';
 import {
   WorkPreviewRow,
+  currentWorkStep,
+  historyWorkPreviewLines,
+  isRunningHistoryWorkLine,
+  isRunningWorkPreviewRow,
   workExplorationSummary,
   workGroupHasHiddenRows,
   workPreviewRows,
@@ -6378,7 +6382,12 @@ export struct TaskPageContent {
   private historyPreviewLines(item: RenderItem): Record<string, Object>[] {
     const lines: Record<string, Object>[] = [];
     for (const work of this.historyPresentations(item)) lines.push(...work.lines);
-    return lines.slice(-3);
+    return historyWorkPreviewLines(lines);
+  }
+
+  private canExpandWorkGroup(item: RenderWorkGroupItem): boolean {
+    return workGroupHasHiddenRows(item)
+      || this.historyPresentations(item).some((work: HistoryWorkPresentation): boolean => work.awaitingDetails);
   }
 
   private historyLineText(line: Record<string, Object>): string {
@@ -10882,40 +10891,23 @@ export struct TaskPageContent {
             .fontSize(uiFontSize(12))
             .fontColor($r('app.color.text_tertiary'))
         }
-        if (workGroupHasHiddenRows(item)) {
+        if (this.canExpandWorkGroup(item)) {
           this.disclosureChevron({ expanded: this.isIn(this.expandedWorkGroups, item.key), tint: $r('app.color.text_tertiary') })
         }
       }
       .constraintSize({ minHeight: 22 })
       .padding({ top: 2, bottom: 2 })
       .onClick(() => {
-        if (workGroupHasHiddenRows(item)) this.toggleWorkGroup(item.key);
+        if (this.canExpandWorkGroup(item)) this.toggleWorkGroup(item.key);
       })
       .width('100%')
 
       if (item.isStreaming
         && !this.isIn(this.expandedWorkGroups, item.key)
         && this.historyPreviewLines(item).length > 0) {
-        Column({ space: 2 }) {
-          ForEach(this.historyPreviewLines(item), (line: Record<string, Object>) => {
-            this.historyActivityLine(line, item.key)
-          }, (line: Record<string, Object>) => JSON.stringify(line))
-        }
-        .width('100%')
-        .padding({ left: 10, top: 2, bottom: 2 })
-        .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
-      } else if (item.isStreaming
-        && !this.isIn(this.expandedWorkGroups, item.key)
-        && workPreviewRows(item).length > 0) {
-        Column() {
-          ForEach(workPreviewRows(item), (row: WorkPreviewRow) => {
-            this.workPreviewRow(row)
-          }, (row: WorkPreviewRow) => `${item.key}-${row.key}`)
-        }
-        .width('100%')
-        .padding({ left: 10, top: 2, bottom: 2 })
-        .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
-        .transition(uiRevealTransition())
+        this.hostedWorkPreview(this.historyPreviewLines(item), item.key)
+      } else if (item.isStreaming && !this.isIn(this.expandedWorkGroups, item.key)) {
+        this.localWorkPreview(workPreviewRows(item), item.key)
       }
 
       if (this.isIn(this.expandedWorkGroups, item.key)) {
@@ -10937,16 +10929,45 @@ export struct TaskPageContent {
   }
 
   @Builder
-  workPreviewRow(row: WorkPreviewRow) {
+  hostedWorkPreview(lines: Record<string, Object>[], groupKey: string) {
+    Column({ space: 2 }) {
+      ForEach(lines, (line: Record<string, Object>, index: number) => {
+        this.historyActivityLine(line, groupKey, index === currentWorkStep(lines, isRunningHistoryWorkLine))
+      }, (line: Record<string, Object>, index: number) =>
+        JSON.stringify(line) + (index === currentWorkStep(lines, isRunningHistoryWorkLine) ? '-current' : ''))
+    }
+    .width('100%')
+    .padding({ left: 10, top: 2, bottom: 2 })
+    .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
+  }
+
+  @Builder
+  localWorkPreview(rows: WorkPreviewRow[], groupKey: string) {
+    if (rows.length > 0) {
+      Column() {
+        ForEach(rows, (row: WorkPreviewRow, index: number) => {
+          this.workPreviewRow(row, index === currentWorkStep(rows, isRunningWorkPreviewRow))
+        }, (row: WorkPreviewRow, index: number) =>
+          groupKey + '-' + row.key + (index === currentWorkStep(rows, isRunningWorkPreviewRow) ? '-current' : ''))
+      }
+      .width('100%')
+      .padding({ left: 10, top: 2, bottom: 2 })
+      .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
+      .transition(uiRevealTransition())
+    }
+  }
+
+  @Builder
+  workPreviewRow(row: WorkPreviewRow, current: boolean) {
     if (row.kind === 'tool' && row.tool !== null && row.action !== null) {
       // Mobile 的 collapsedBody 仍使用完整 ToolActionRow：收起态最近步骤也可
       // 直接展开命令、输出和 diff，并与工作组完整展开态共享同一个稳定 key。
-      this.toolRow(row.tool as RenderToolItem, row.action as ToolActionPresentation)
+      this.toolRow(row.tool as RenderToolItem, row.action as ToolActionPresentation, current)
     } else {
       Row({ space: 6 }) {
         SymbolGlyph($r('sys.symbol.wand_and_stars'))
           .fontSize(uiFontSize(14))
-          .fontColor([$r('app.color.text_tertiary')])
+          .fontColor([current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary')])
           .width(16)
         Text() {
           this.thinkingTextSpans(tokenizeThinkingText(row.text))
@@ -10954,7 +10975,8 @@ export struct TaskPageContent {
           .fontSize(uiFontSize(14))
           .lineHeight(uiLineHeight(20))
           .fontStyle(FontStyle.Italic)
-          .fontColor($r('app.color.chat_text_secondary'))
+          .fontWeight(current ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(current ? $r('app.color.text_primary') : $r('app.color.chat_text_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
@@ -10980,18 +11002,27 @@ export struct TaskPageContent {
   }
 
   @Builder
-  historyActivityLine(line: Record<string, Object>, groupKey: string = '') {
+  historyActivityLine(line: Record<string, Object>, groupKey: string = '', current: boolean = false) {
     Row({ space: 6 }) {
-      SymbolGlyph(readStr(line, 'kind') === 'tool'
-        ? (line['hasError'] === true ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark'))
-        : $r('sys.symbol.wand_and_stars'))
-        .fontSize(uiFontSize(14)).fontColor([$r('app.color.text_tertiary')]).width(16)
+      if (isRunningHistoryWorkLine(line)) {
+        LoadingProgress().width(14).height(14).margin({ left: 1, right: 1 })
+          .color(current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))
+      } else {
+        SymbolGlyph(readStr(line, 'kind') === 'tool'
+          ? (line['hasError'] === true ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark'))
+          : $r('sys.symbol.wand_and_stars'))
+          .fontSize(uiFontSize(14))
+          .fontColor([line['hasError'] === true ? $r('app.color.danger')
+            : (current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))])
+          .width(16)
+      }
       Text() {
         this.thinkingTextSpans(tokenizeThinkingText(this.historyLineText(line)))
       }
         .fontSize(uiFontSize(14))
         .lineHeight(uiLineHeight(20))
-        .fontColor($r('app.color.chat_text_secondary'))
+        .fontWeight(current ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(current ? $r('app.color.text_primary') : $r('app.color.chat_text_secondary'))
         .fontStyle(readStr(line, 'kind') === 'tool' ? FontStyle.Normal : FontStyle.Italic)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       if (groupKey.length > 0) {
@@ -13406,7 +13437,7 @@ export struct TaskPageContent {
   }
 
   @Builder
-  toolRow(t: RenderToolItem, action: ToolActionPresentation) {
+  toolRow(t: RenderToolItem, action: ToolActionPresentation, current: boolean = false) {
     Column({ space: 2 }) {
       Row({ space: 6 }) {
         if (t.hasError) {
@@ -13417,19 +13448,20 @@ export struct TaskPageContent {
         } else if (t.hasResult) {
           SymbolGlyph($r('sys.symbol.checkmark'))
             .fontSize(uiFontSize(14))
-            .fontColor([$r('app.color.text_tertiary')])
+            .fontColor([current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary')])
             .width(16)
         } else {
           LoadingProgress()
             .width(14)
             .height(14)
-            .color($r('app.color.text_tertiary'))
+            .color(current ? $r('app.color.chat_status_accent') : $r('app.color.text_tertiary'))
             .margin({ left: 1, right: 1 })
         }
         Text(action.label)
           .fontSize(uiFontSize(14))
           .lineHeight(uiLineHeight(20))
-          .fontColor($r('app.color.chat_text_secondary'))
+          .fontWeight(current ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(current ? $r('app.color.text_primary') : $r('app.color.chat_text_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)

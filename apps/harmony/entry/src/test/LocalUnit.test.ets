@@ -1637,6 +1637,19 @@ export default function localUnitTest() {
       expect(toolResultHasError(normal)).assertEqual(false);
     });
 
+    // Unit, #15679: quoting a failure in a successful command result must not paint the step red.
+    it('uses_explicit_failure_signals_in_work_results', 0, () => {
+      const result = new RemoteMessage();
+      result.role = 'tool_result';
+      result.content = 'Verified failure handling: exit code 1 and permission denied are documented.';
+      expect(toolResultHasError(result, 'Bash')).assertFalse();
+      result.content = 'Execution ended\nExit code: 2';
+      expect(toolResultHasError(result, 'Bash')).assertTrue();
+      expect(toolResultHasError(result, 'Read')).assertFalse();
+      result.content = '{"success":false,"message":"No results"}';
+      expect(toolResultHasError(result, 'Read')).assertTrue();
+    });
+
     it('keepsContentToolErrorsAnchoredAndPreservesFullToolResults', 0, () => {
       const contentMention = new RemoteMessage();
       contentMention.role = 'tool_result';
@@ -2479,7 +2492,10 @@ export default function localUnitTest() {
         extra.body = `继续分析 ${i}`;
         work.children.push(extra);
       }
-      expect(workPreviewRows(work).length).assertEqual(5);
+      const latest = workPreviewRows(work);
+      expect(latest.length).assertEqual(3);
+      expect(latest[0].explorationKind).assertEqual('search');
+      expect(latest[2].key).assertEqual('thinking-extra-3');
       expect(workGroupHasHiddenRows(work)).assertEqual(true);
     });
 
