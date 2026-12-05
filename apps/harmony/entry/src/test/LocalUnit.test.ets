@@ -65,7 +65,12 @@ import {
   parseThinkingPresentation,
   shouldSplitToolGroup,
   turnFinalAssistantIds,
+  placeAnsweredAsyncQuestionsAtReplies,
 } from '../main/ets/core/messages/MessageRender';
+import {
+  AskQuestionHistoryItem, AskUserHistoryCard, answeredAsyncQuestionRequestId, askUserFollowUpClientId,
+  buildAskUserFollowUpIndex, classifyAskUserContent, formatAsyncQuestionSupplement, parseRecommendedOptionLabel,
+} from '../main/ets/core/interactions/AskUserQuestions';
 import {
   workExplorationSummary,
   workGroupHasHiddenRows,
@@ -1263,21 +1268,143 @@ export default function localUnitTest() {
       const rendered = buildRenderItems([message])[0] as RenderMessageItem;
       expect(rendered.body).assertEqual('Q: 手机已解锁？\nA: 已解锁');
       expect(rendered.body.includes('requestId')).assertEqual(false);
-      expect(rendered.askHistoryPairs.length).assertEqual(1);
-      expect(rendered.askHistoryPairs[0].question).assertEqual('手机已解锁？');
-      expect(rendered.askHistoryPairs[0].answer).assertEqual('已解锁');
+      const card = rendered.askHistoryCard as AskUserHistoryCard;
+      expect(card.items.length).assertEqual(1);
+      expect(card.items[0].title).assertEqual('手机已解锁？');
+      expect(card.items[0].answerItems.join('|')).assertEqual('已解锁');
 
       message.content = '{"status":"answered","questions":[' +
         '{"id":"first","question":"选择？"},{"id":"second","question":"选择？"}],' +
         '"answers":{"first":"甲","second":"乙"}}';
-      const multiple = buildRenderItems([message])[0] as RenderMessageItem;
-      expect(multiple.askHistoryPairs.length).assertEqual(2);
-      expect(multiple.askHistoryPairs[0].answer).assertEqual('甲');
-      expect(multiple.askHistoryPairs[1].answer).assertEqual('乙');
+      const multiple = (buildRenderItems([message])[0] as RenderMessageItem).askHistoryCard as AskUserHistoryCard;
+      expect(multiple.items.length).assertEqual(2);
+      expect(multiple.items[0].answerItems.join('|')).assertEqual('甲');
+      expect(multiple.items[1].answerItems.join('|')).assertEqual('乙');
 
       message.content = '{"requestId":"question-request","status":"pending",' +
         '"questions":[{"id":"q1","question":"手机已解锁？"}]}';
       expect(buildRenderItems([message]).length).assertEqual(0);
+    });
+
+    it('projectsRecommendedOptionLabelsLikeUpstream', 0, () => {
+      // 依据：上游 interaction.test.ts 的推荐标注用例；缺口：Harmony 此前原样展示「(推荐)」且不出徽标。
+      // 最小失败输入：'保留现状(推荐)'、代码片段里的字面「(Recommended)」、'不推荐自动重启'。tier: unit。
+      const cases: string[][] = [
+        ['Recommended: Use SQLite', 'Use SQLite', 'true'],
+        ['推薦：採用甲案', '採用甲案', 'true'],
+        ['(Recommended) Phase 1 完整对齐（推荐）：域名迁移', 'Phase 1 完整对齐：域名迁移', 'true'],
+        ['[推荐] 使用补丁', '使用补丁', 'true'],
+        ['保留现状(推荐)', '保留现状', 'true'],
+        ['Keep — Recommended', 'Keep', 'true'],
+        ['Use (Recommended: custom (local) mode)', 'Use (custom (local) mode)', 'true'],
+        ['Missing (Recommended, close with `)`', 'Missing (Recommended, close with `)`', 'false'],
+        ['Small[recommended]diff', 'Small diff', 'true'],
+        ['Alt + 1..9（推荐，改动最小）', 'Alt + 1..9（改动最小）', 'true'],
+        ['Patch (Recommended — minimal diff)', 'Patch (minimal diff)', 'true'],
+        ['Use (Recommended, keep `a  (Recommended).ts`)', 'Use (keep `a  (Recommended).ts`)', 'true'],
+        ['Keep `draft (Recommended).md` and `（推荐）`', 'Keep `draft (Recommended).md` and `（推荐）`', 'false'],
+        ['``keep ` (Recommended)   intact`` [Recommended]', '``keep ` (Recommended)   intact``', 'true'],
+        ['Recommended practices', 'Recommended practices', 'false'],
+        ['recommended-config.json', 'recommended-config.json', 'false'],
+        ['不推荐自动重启', '不推荐自动重启', 'false'],
+        ['  [Recommended]  ', '  [Recommended]  ', 'true'],
+        ['(not recommended)', '(not recommended)', 'false'],
+      ];
+      for (const entry of cases) {
+        const parsed = parseRecommendedOptionLabel(entry[0]);
+        expect(`${entry[0]} => ${parsed.displayLabel}|${parsed.recommended}`)
+          .assertEqual(`${entry[0]} => ${entry[1]}|${entry[2]}`);
+      }
+      const explicit = parseRecommendedOptionLabel(' Keep `(Recommended)` ', true);
+      expect(explicit.displayLabel).assertEqual(' Keep `(Recommended)` ');
+      expect(explicit.recommended).assertEqual(true);
+    });
+
+    it('classifiesAskHistorySkippedApartFromUnanswered', 0, () => {
+      // 依据：上游 classifyAskUserCard；缺口：Harmony 历史卡把关闭卡片和跳过都显示成已回答。
+      // 最小失败输入：4 题只答 1 题、显式 skippedKeys、旧版空串、空 answers 关闭、撤回。tier: unit。
+      const statuses = (card: AskUserHistoryCard | null): string => card === null ? 'null'
+        : card.items.map((item: AskQuestionHistoryItem) => item.status).join(',');
+      const record = (json: string): Record<string, Object> => JSON.parse(json) as Record<string, Object>;
+      const fourQuestions = '[{"id":"q1","question":"Q1?"},{"id":"q2","question":"Q2?"},' +
+        '{"id":"q3","question":"Q3?"},{"id":"q4","question":"Q4?"}]';
+      const partial = classifyAskUserContent(record('{"status":"answered","questions":' + fourQuestions +
+        ',"answers":{"q1":"A"},"answeredBy":{"kind":"shared_member","displayName":"Alice"}}')) as AskUserHistoryCard;
+      expect(partial.kind).assertEqual('partial');
+      expect(partial.answeredCount).assertEqual(1);
+      expect(partial.canFollowUp).assertEqual(true);
+      expect(partial.answeredByKind).assertEqual('shared_member');
+      expect(partial.answeredByName).assertEqual('Alice');
+      expect(statuses(partial)).assertEqual('answered,unanswered,unanswered,unanswered');
+
+      const explicitSkip = classifyAskUserContent(record('{"status":"answered","questions":' +
+        '[{"id":"q1","question":"Q1?"},{"id":"q2","question":"Q2?"}],"answers":{"q1":"A"},"skippedKeys":["q2"]}'));
+      expect(statuses(explicitSkip)).assertEqual('answered,skipped');
+      expect((explicitSkip as AskUserHistoryCard).canFollowUp).assertEqual(false);
+
+      const legacySkip = classifyAskUserContent(record('{"status":"answered","questions":' +
+        '[{"question":"Deploy?"},{"question":"Notify?"}],"answers":{"Deploy?":"yes","Notify?":""}}'));
+      expect(statuses(legacySkip)).assertEqual('answered,skipped');
+
+      const emptyClose = classifyAskUserContent(record('{"status":"answered","questions":' +
+        '[{"question":"Pick one?"}],"answers":{}}')) as AskUserHistoryCard;
+      expect(emptyClose.kind).assertEqual('unanswered');
+      expect(emptyClose.canFollowUp).assertEqual(true);
+
+      const withdrawn = classifyAskUserContent(record('{"status":"cancelled","questions":' +
+        '[{"question":"Logged in?"}],"withdrawalReason":"Already verified in logs"}')) as AskUserHistoryCard;
+      expect(withdrawn.kind).assertEqual('withdrawn');
+      expect(statuses(withdrawn)).assertEqual('withdrawn');
+      expect(withdrawn.withdrawalReason).assertEqual('Already verified in logs');
+      expect(withdrawn.canFollowUp).assertEqual(false);
+    });
+
+    it('placesAnsweredAsyncQuestionsAtTheirReplies', 0, () => {
+      // 依据：上游 placeAnsweredAsyncQuestionsAtReplies；缺口：本轮作答的卡停在提问处，不在用户实际作答的位置。
+      // 最小失败输入：requestId 含冒号的异步提问 + 同步提问 + 之后的回答行。tier: unit。
+      expect(answeredAsyncQuestionRequestId('question-reply:answered:async-question:abc-1:0:deadbeef'))
+        .assertEqual('async-question:abc-1:0');
+      expect(answeredAsyncQuestionRequestId('question-reply:answered:q1:digest')).assertEqual('q1');
+      expect(answeredAsyncQuestionRequestId('question-reply:q1:digest')).assertEqual('');
+      const row = (id: string, role: string, clientId: string, content: string): RemoteMessage => {
+        const message = new RemoteMessage();
+        message.id = id;
+        message.role = role;
+        message.clientId = clientId;
+        message.content = content;
+        message.createdAt = '2026-12-01T00:00:00.000Z';
+        return message;
+      };
+      const rows: RemoteMessage[] = [
+        row('u1', 'user', 'u1', 'hi'),
+        row('ask-async', 'ask_user', '', '{"requestId":"async-question:abc-1:0","status":"answered","answers":{}}'),
+        row('ask-sync', 'ask_user', '', '{"requestId":"sync-1","status":"answered","answers":{}}'),
+        row('proposal', 'assistant', '', 'p'),
+        row('reply', 'user', 'question-reply:answered:async-question:abc-1:0:deadbeef', 'a'),
+        row('final', 'assistant', '', 'f'),
+      ];
+      expect(placeAnsweredAsyncQuestionsAtReplies(rows).map((message: RemoteMessage) => message.id).join(','))
+        .assertEqual('u1,ask-sync,proposal,reply,ask-async,final');
+    });
+
+    it('indexesHistoryFollowUpsByDeterministicClientId', 0, () => {
+      // 依据：上游 buildAskUserFollowUpIndex；缺口：历史补答没有读回身份，重复点击会重复发送。
+      // 最小失败输入：同一题同一答案两次生成、'history' 兜底身份、待发覆盖已发。tier: unit。
+      const questions: Record<string, Object>[] = [JSON.parse('{"id":"q1","question":"Ship?"}') as Record<string, Object>];
+      const answers = new Map<string, string>([['q1', 'yes']]);
+      const first = askUserFollowUpClientId('async-question:abc:0', questions, answers);
+      expect(first).assertEqual(askUserFollowUpClientId('async-question:abc:0', questions, answers));
+      expect(first.startsWith('question-reply:followup:async-question:abc:0:')).assertEqual(true);
+      expect(formatAsyncQuestionSupplement(questions, answers, false)).assertEqual('> Ship?\n\nyes');
+      expect(formatAsyncQuestionSupplement(questions, answers, true).startsWith('> Ship?\n\nyes')).assertEqual(true);
+      expect(askUserFollowUpClientId('', questions, answers).startsWith('question-reply:followup:history:')).assertEqual(true);
+      // 本地单测环境的摘要为空，读回身份用字面 clientId 验证；requestId 含冒号时按最后一个冒号切分。
+      const pending = 'question-reply:followup:async-question:abc:0:cc';
+      const index = buildAskUserFollowUpIndex(
+        ['question-reply:followup:async-question:abc:0:aa', 'question-reply:followup:history:bb', 'u1'], [pending]);
+      expect(index.size).assertEqual(1);
+      expect(index.get('async-question:abc:0')?.status).assertEqual('sending');
+      expect(index.get('async-question:abc:0')?.clientId).assertEqual(pending);
     });
 
     it('treatsMissingTaskRouteParamsAndJsonRecordsAsEmpty', 0, () => {

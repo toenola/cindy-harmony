@@ -979,6 +979,24 @@
     {"name": "v142_rewind_batch_no_text", "value": "无文本内容"},
     {"name": "v142_rewind_batch_preview_unavailable", "value": "暂时读不到整批消息，请重新预览后再回退。"},
     {"name": "v142_queue_stop_point", "value": "队列 %d · 从这条起暂停发送"},
-    {"name": "v142_queue_behind_stop", "value": "队列 %d · 等待解除停点"}
+    {"name": "v142_queue_behind_stop", "value": "队列 %d · 等待解除停点"},
+    {"name": "ask_recommended", "value": "推荐"},
+    {"name": "ask_recommended_option", "value": "%s（推荐）"},
+    {"name": "ask_history_unanswered", "value": "未回答"},
+    {"name": "ask_history_withdrawn", "value": "无需再回答"},
+    {"name": "ask_history_skipped", "value": "已跳过"},
+    {"name": "ask_history_partial", "value": "部分已答（%d/%d）"},
+    {"name": "ask_answered_by_member", "value": "由其他成员回答"},
+    {"name": "ask_answered_by_member_named", "value": "由 %s 回答"},
+    {"name": "ask_answered_by_owner", "value": "由房主回答"},
+    {"name": "ask_followup_answer", "value": "补答"},
+    {"name": "ask_followup_add", "value": "继续补充"},
+    {"name": "ask_followup_cancel", "value": "取消"},
+    {"name": "ask_followup_send", "value": "发送补答"},
+    {"name": "ask_followup_disclaimer", "value": "原问题已过期，提交后将附带原题作为新消息发送，由 Agent 核对是否仍适用。"},
+    {"name": "ask_followup_sent", "value": "已在下方补答"},
+    {"name": "ask_followup_sending", "value": "补答发送中…"},
+    {"name": "ask_followup_input", "value": "输入回答"},
+    {"name": "ask_followup_failed", "value": "补答未发送，请重试。"}
   ]
 }

@@ -2,9 +2,11 @@ import { TaskSplitDetailPresentation } from './TaskSplitLayout';
 /** TaskPage 消息列表索引与贴底重试的纯逻辑。 */
 
 import { deriveAgentTaskStatus, WorkflowProgressEntry } from '../core/messages/AgentTaskStore';
+import { AskQuestionHistoryItem, AskUserHistoryCard } from '../core/interactions/AskUserQuestions';
 import {
   RenderAgentTaskItem,
   RenderItem,
+  RenderMessageItem,
   RenderSubagentGroupItem,
   RenderThinkingItem,
   RenderTodoCardItem,
@@ -317,6 +319,13 @@ export function messageListItemPresentationState(item: RenderItem): string {
       states.push(`${i}:${textRevision(child.key)}:${state.length}:${state}`);
     }
     return `work:${work.isStreaming ? 'live' : 'done'}:${states.join(',')}`;
+  }
+  if (item.type === 'message' && (item as RenderMessageItem).askHistoryCard !== null) {
+    // 提问卡从乐观作答到落库会换状态与作答时刻，节点必须随之重建。
+    const message = item as RenderMessageItem;
+    const card = message.askHistoryCard as AskUserHistoryCard;
+    const statuses = card.items.map((entry: AskQuestionHistoryItem) => `${entry.status}:${entry.answerItems.length}`);
+    return `ask:${card.kind}:${statuses.join(',')}:${message.message?.createdAt ?? ''}`;
   }
   if (item.type === 'subagent_group') {
     const group = item as RenderSubagentGroupItem;

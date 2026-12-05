@@ -33,6 +33,7 @@ import {
   readStr, readObj, readBool, readNum, recordOrEmpty, mergeAgentTaskTerminalStatus, safeErrorMessage,
 } from '../tasks/TaskModels';
 import { RemoteImageRef, RemoteMediaFetchResult } from '../attachments/AttachmentModels';
+import { answeredAsyncQuestionRequestId, isAskUserDecisionCancelled } from '../interactions/AskUserQuestions';
 import {
   applyCodexPlanSnapshotOnDone,
   markCodexPlanTurnFailed,
@@ -2535,6 +2536,78 @@ export class MessageStore {
     this.notify();
   }
 
+  /**
+   * 提问卡作答被电脑接受后，先把结果写进时间线（对齐 Mobile applyInteractionResolutionToMessages），
+   * 之后由 Host 推送的落库行和 `question-reply:answered:` 行接替。
+   * 关闭按 cancelled 写，不伪装成作答；异步题作答在配对回复行出现前暂锚在末尾。
+   */
+  applyAskUserResolution(
+    deviceId: string,
+    sessionId: string,
+    requestId: string,
+    persistId: string,
+    request: Record<string, Object>,
+    decision: Record<string, Object>,
+  ): void {
+    if (!this.sessionReadAllowed(sessionId, deviceId)) return;
+    const list = this.messagesBySession.get(sessionId);
+    if (list === undefined) return;
+    const index = list.findIndex((message: RemoteMessage) =>
+      (persistId.length > 0 && (message.clientId === persistId || message.id === persistId))
+        || (message.role === 'ask_user' && readStr(askContentRecord(message.content), 'requestId') === requestId));
+    const existing = index >= 0 ? list[index] : undefined;
+    const cancelled = isAskUserDecisionCancelled(decision);
+    const emptyContent: Record<string, Object> = {};
+    const previous = existing !== undefined ? askContentRecord(existing.content) : emptyContent;
+    const content: Record<string, Object> = {};
+    for (const key of Object.keys(previous)) content[key] = previous[key];
+    content['requestId'] = requestId;
+    const noQuestions: Object[] = [];
+    content['questions'] = Array.isArray(request['questions']) ? request['questions'] : (previous['questions'] ?? noQuestions);
+    content['status'] = cancelled ? 'cancelled' : 'answered';
+    content['answers'] = readObj(decision, 'answers');
+    if (!cancelled && Array.isArray(decision['skippedKeys'])) content['skippedKeys'] = decision['skippedKeys'];
+    const hasReply = list.some((message: RemoteMessage) =>
+      message.role === 'user' && answeredAsyncQuestionRequestId(message.clientId) === requestId);
+    const anchorTail = !cancelled && !hasReply && (readStr(request, 'delivery') === 'async'
+      || existing?.agentMeta['optimisticAsyncAnswer'] === true);
+    const acceptedAt = Date.now();
+    const meta: Record<string, Object> = {};
+    const previousMeta = existing?.agentMeta ?? meta;
+    for (const key of Object.keys(previousMeta)) {
+      if (key !== 'optimisticAsyncAnswer') meta[key] = previousMeta[key];
+    }
+    if (meta['autoReviewUserText'] === undefined) {
+      const review: Record<string, Object> = {};
+      review['text'] = '';
+      review['acceptedAt'] = acceptedAt;
+      meta['autoReviewUserText'] = review;
+    }
+    if (anchorTail) meta['optimisticAsyncAnswer'] = true;
+    if (existing !== undefined) {
+      existing.content = content;
+      existing.agentMeta = meta;
+    } else {
+      let latestMs = 0;
+      for (const message of list) {
+        const ms = Date.parse(message.createdAt);
+        if (Number.isFinite(ms)) latestMs = Math.max(latestMs, ms);
+      }
+      const row = new RemoteMessage();
+      row.id = persistId.length > 0 ? persistId : `${OPTIMISTIC_ASK_ID_PREFIX}${requestId}`;
+      row.clientId = row.id;
+      row.sessionId = sessionId;
+      row.role = 'ask_user';
+      row.content = content;
+      row.agentMeta = meta;
+      row.createdAt = new Date(Math.max(acceptedAt, latestMs > 0 ? latestMs + 1 : acceptedAt)).toISOString();
+      list.push(row);
+    }
+    list.sort(sortMessagesAsc);
+    this.setSessionMessages(sessionId, list);
+    this.notify();
+  }
+
   /** 当前流式消息（无则 undefined）。 */
   getStreaming(sessionId: string, deviceId: string = ''): StreamingMessage | undefined {
     if (!this.sessionReadAllowed(sessionId, deviceId)) return undefined;
@@ -3082,6 +3155,7 @@ export class MessageStore {
       let changed = false;
       if (preferIncomingCreatedMessage(list[existingIndex], message)) {
         mergeAgentTaskTerminalStatus(list[existingIndex], message, true);
+        carryOptimisticAsyncAnswer(list, list[existingIndex], message);
         list[existingIndex] = message;
         list.sort(sortMessagesAsc);
         this.setSessionMessages(sessionId, list);
@@ -3701,8 +3775,35 @@ export function oldestMessageCursor(messages: RemoteMessage[]): string {
 }
 
 /** 本地流式/系统卡不是 Desktop DB 行，不能作为 before 游标。 */
+const OPTIMISTIC_ASK_ID_PREFIX = 'harmony-optimistic-ask:';
+
+function askContentRecord(content: Object | undefined): Record<string, Object> {
+  if (typeof content !== 'string') return recordOrEmpty(content);
+  try {
+    return recordOrEmpty(JSON.parse(content as string) as Object);
+  } catch (_error) {
+    return {};
+  }
+}
+
+/**
+ * Host 先推来 answered 的提问行、配对回复行还没到时，保留本地作答的末尾锚点，
+ * 卡片不先跳回提问位置再跳到作答位置（对齐 Mobile preserveInFlightOptimisticInteraction）。
+ */
+function carryOptimisticAsyncAnswer(list: RemoteMessage[], previous: RemoteMessage, incoming: RemoteMessage): void {
+  if (previous.role !== 'ask_user' || incoming.role !== 'ask_user'
+    || previous.agentMeta['optimisticAsyncAnswer'] !== true) return;
+  const content = askContentRecord(incoming.content);
+  if (readStr(content, 'status') !== 'answered') return;
+  const requestId = readStr(content, 'requestId');
+  if (list.some((message: RemoteMessage) =>
+    message.role === 'user' && answeredAsyncQuestionRequestId(message.clientId) === requestId)) return;
+  incoming.agentMeta['optimisticAsyncAnswer'] = true;
+}
+
 function isSyntheticMessageId(id: string): boolean {
   return id.startsWith('mobile-system-')
+    || id.startsWith(OPTIMISTIC_ASK_ID_PREFIX)
     || id.startsWith('harmony-system-')
     || id.startsWith('streaming-')
     || id.startsWith(HISTORY_PLACEHOLDER_PREFIX);

@@ -575,6 +575,24 @@
     {"name": "v142_rewind_batch_no_text", "value": "無文字內容"},
     {"name": "v142_rewind_batch_preview_unavailable", "value": "暫時讀不到整批訊息，請重新預覽後再倒回。"},
     {"name": "v142_queue_stop_point", "value": "佇列 %d · 從這則起暫停傳送"},
-    {"name": "v142_queue_behind_stop", "value": "佇列 %d · 等待解除停點"}
+    {"name": "v142_queue_behind_stop", "value": "佇列 %d · 等待解除停點"},
+    {"name": "ask_recommended", "value": "推薦"},
+    {"name": "ask_recommended_option", "value": "%s（推薦）"},
+    {"name": "ask_history_unanswered", "value": "未回答"},
+    {"name": "ask_history_withdrawn", "value": "無需再回答"},
+    {"name": "ask_history_skipped", "value": "已略過"},
+    {"name": "ask_history_partial", "value": "部分已答（%d/%d）"},
+    {"name": "ask_answered_by_member", "value": "由其他成員回答"},
+    {"name": "ask_answered_by_member_named", "value": "由 %s 回答"},
+    {"name": "ask_answered_by_owner", "value": "由房主回答"},
+    {"name": "ask_followup_answer", "value": "補答"},
+    {"name": "ask_followup_add", "value": "繼續補充"},
+    {"name": "ask_followup_cancel", "value": "取消"},
+    {"name": "ask_followup_send", "value": "傳送補答"},
+    {"name": "ask_followup_disclaimer", "value": "原問題已過期，提交後將附帶原題作為新訊息傳送，由 Agent 核對是否仍適用。"},
+    {"name": "ask_followup_sent", "value": "已在下方補答"},
+    {"name": "ask_followup_sending", "value": "補答傳送中…"},
+    {"name": "ask_followup_input", "value": "輸入回答"},
+    {"name": "ask_followup_failed", "value": "補答未傳送，請重試。"}
   ]
 }

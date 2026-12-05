@@ -31,7 +31,7 @@ import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
 import { uiAccessibleString } from '../components/common/UiAccessibility';
-import { UI_FONT_TITLE_S, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
+import { UI_FONT_TITLE_S, UI_FONT_CAPTION, UI_FONT_CAPTION_SMALL, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { PluginEngine, PluginEngineModel, pluginChoiceKey, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
@@ -143,6 +143,10 @@ import {
   permissionDescription,
   sortPendingInteractions,
 } from '../core/interactions/InteractionPresentation';
+import {
+  AskQuestionHistoryItem, AskUserFollowUpEntry, AskUserHistoryCard, RecommendedOptionLabel,
+  askUserFollowUpClientId, buildAskUserFollowUpIndex, formatAsyncQuestionSupplement, presentAskAnswerItem,
+} from '../core/interactions/AskUserQuestions';
 import { DlError, DlInvokeOptions } from '../core/device-link/DlClient';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { MermaidDiagramView } from '../components/MermaidDiagramView';
@@ -250,7 +254,7 @@ import {
   selectRemoteAgentDevices,
 } from '../core/tasks/RemoteAgentCatalogs';
 import {
-  RenderItem, RenderMessageItem, RenderAskHistoryPair, RenderThinkingItem,
+  RenderItem, RenderMessageItem, RenderThinkingItem,
   RenderToolGroupItem, RenderToolItem, RenderToolMediaItem, RenderTodoCardItem, RenderTodoItem,
   RenderWorkGroupItem, RenderTextSegment, RenderAgentTaskItem, RenderSubagentGroupItem, RenderRichPart,
   buildRenderItems, withoutActiveErrorRow, summarizeText, collapsedUserMessageLineLimit, shouldAutoCollapseUserMessage,
@@ -471,6 +475,21 @@ struct TodoRunningStatusIcon {
       if (!this.reduceMotion) this.breathOpacity = 0.38;
     })
   }
+}
+
+/** 历史提问卡的补答草稿：单选、多选与自填分开保存，提交时按原题编码。 */
+class AskFollowUpDraft {
+  choices: Map<string, string> = new Map();
+  selections: Map<string, string[]> = new Map();
+  customs: Map<string, string> = new Map();
+}
+
+function copyAskFollowUpDraft(draft: AskFollowUpDraft): AskFollowUpDraft {
+  const copy = new AskFollowUpDraft();
+  draft.choices.forEach((value: string, key: string) => copy.choices.set(key, value));
+  draft.selections.forEach((value: string[], key: string) => copy.selections.set(key, value.slice()));
+  draft.customs.forEach((value: string, key: string) => copy.customs.set(key, value));
+  return copy;
 }
 
 class RichMarkdownCacheEntry {
@@ -1175,6 +1194,12 @@ export struct TaskPageContent {
   @State issueEditingRequestId: string = '';
   /** 多卡时只展示一个 active request；新快照优先保留用户正在处理的卡。 */
   @State activeInteractionRequestId: string = '';
+  /** 历史提问卡里展开的补答草稿，按消息 key 区分。 */
+  @State askFollowUpDrafts: Map<string, AskFollowUpDraft> = new Map();
+  @State askFollowUpBusyKey: string = '';
+  /** requestId → 补答状态，读回已加载消息与待发队列里的确定性 clientId。 */
+  @State askFollowUpIndex: Map<string, AskUserFollowUpEntry> = new Map();
+  private askFollowUpSignature: string = '';
   /** 高风险 Permission 首击只进入确认态；同一 request 的第二击才真正提交。 */
   @State armedPermissionRequestId: string = '';
   @State armedPermissionAction: string = '';
@@ -4737,6 +4762,7 @@ export struct TaskPageContent {
     } finally {
       this.reconcilingDeliveredClientIds = false;
     }
+    this.syncAskFollowUpIndex(messages, projection.pendingQueue.map((queued: QueuedInputItem) => queued.clientId));
     const streaming = AppServices.instance.messages.isSessionStreaming(this.sessionId, this.deviceId);
     const builtItems = buildRenderItems(
       messages,
@@ -11954,9 +11980,15 @@ export struct TaskPageContent {
           ? $r('app.color.chat_cta') : $r('app.color.text_tertiary') })
         .borderRadius(this.askMultiSelect(item) ? UI_RADIUS_CONTROL : UI_RADIUS_PILL)
       Column({ space: 4 }) {
-        Text(opt.label).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(20))
-          .fontWeight(this.isAskSelected(item, opt.label) ? FontWeight.Medium : FontWeight.Regular)
-          .fontColor($r('app.color.text_primary')).width('100%')
+        // 推荐只打标记，不预选；选择与提交仍用原始 label。
+        Row({ space: 4 }) {
+          Text(opt.displayLabel).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(20))
+            .fontWeight(this.isAskSelected(item, opt.label) ? FontWeight.Medium : FontWeight.Regular)
+            .fontColor($r('app.color.text_primary')).layoutWeight(1)
+          if (opt.recommended) {
+            this.askRecommendedBadge()
+          }
+        }.width('100%').alignItems(VerticalAlign.Top)
         if (opt.description.length > 0) {
           Text(opt.description).fontSize(uiFontSize(12)).lineHeight(uiLineHeight(18))
             .fontColor($r('app.color.text_secondary')).width('100%')
@@ -11966,7 +11998,23 @@ export struct TaskPageContent {
       .padding({ left: 14, right: 14, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
       .backgroundColor(this.isAskSelected(item, opt.label) ? $r('app.color.bg_chip') : Color.Transparent)
       .enabled(!this.interactionBusy(item)).clickEffect(UI_CLICK_EFFECT)
+      .accessibilityText(opt.recommended
+        ? [this.v12String('ask_recommended_option', opt.displayLabel), opt.description]
+          .filter((part: string) => part.length > 0).join(' ') : '')
       .onClick(() => this.toggleAskSelection(item, opt.label))
+  }
+
+  /** 推荐徽标：只跟标题同行，说明文字保持整宽（对齐 Mobile AskOptionTitle）。 */
+  @Builder
+  askRecommendedBadge() {
+    Row({ space: 3 }) {
+      SymbolGlyph($r('sys.symbol.wand_and_stars')).fontSize(UI_FONT_CAPTION_SMALL)
+        .fontColor([$r('app.color.text_secondary')])
+      Text($r('app.string.ask_recommended')).fontSize(UI_FONT_CAPTION_SMALL).fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_secondary'))
+    }.flexShrink(0).padding({ left: 8, right: 8, top: 2, bottom: 2 })
+      .backgroundColor($r('app.color.bg_chip')).border({ width: 0.5, color: $r('app.color.border') })
+      .borderRadius(UI_RADIUS_PILL).accessibilityLevel('no-hide-descendants')
   }
 
   private startAskVoice(item: PendingInteraction): boolean {
@@ -12960,29 +13008,90 @@ export struct TaskPageContent {
   @Builder
   askHistoryBlock(item: RenderMessageItem) {
     Column({ space: 6 }) {
-      Column({ space: 14 }) {
-        ForEach(item.askHistoryPairs, (pair: RenderAskHistoryPair, index?: number) => {
-          Column({ space: 10 }) {
-            Row() {
-              Text(pair.question)
-                .fontSize(uiFontSize(15))
-                .lineHeight(uiLineHeight(22))
-                .fontColor($r('app.color.text_primary'))
-                .width('100%')
+      Column({ space: 12 }) {
+        if (this.askHistoryHeaderVisible(item)) {
+          Row({ space: 8 }) {
+            Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+              if (this.askCard(item).kind === 'partial') {
+                this.askHistoryPill(this.v12String('ask_history_partial',
+                  this.askCard(item).answeredCount, this.askCard(item).items.length))
+              }
+              if (this.askAnsweredByLabel(item).length > 0) {
+                Text(this.askAnsweredByLabel(item)).fontSize(UI_FONT_CAPTION)
+                  .fontColor($r('app.color.text_secondary')).margin({ right: 6, top: 2, bottom: 2 })
+              }
+              if (this.askFollowUpEntry(item) !== undefined) {
+                this.askFollowUpStatusPill(item)
+              }
+            }.layoutWeight(1)
+            if (this.askFollowUpAllowed(item)) {
+              this.askFollowUpToggle(item)
             }
-            .width('100%')
-            .padding({ left: 10 })
-            .border({ width: { left: 3 }, color: { left: $r('app.color.border') } })
-
-            Text(pair.answer)
-              .fontSize(uiFontSize(15))
-              .lineHeight(uiLineHeight(22))
-              .fontColor(pair.answered ? $r('app.color.text_primary') : $r('app.color.text_secondary'))
-              .width('100%')
+          }.width('100%').alignItems(VerticalAlign.Center)
+        }
+        ForEach(this.askCard(item).items, (entry: AskQuestionHistoryItem, index: number) => {
+          Column({ space: 8 }) {
+            if (entry.title.length > 0) {
+              Row({ space: 8 }) {
+                Text('Q').fontSize(uiFontSize(13)).fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.text_tertiary')).width(14)
+                Text(entry.title).fontSize(uiFontSize(15)).lineHeight(uiLineHeight(22))
+                  .fontColor($r('app.color.text_primary')).layoutWeight(1).copyOption(CopyOptions.LocalDevice)
+                if (index === 0 && this.askFollowUpInline(item)) {
+                  this.askFollowUpToggle(item)
+                }
+              }.width('100%').alignItems(VerticalAlign.Top)
+            }
+            Row({ space: 8 }) {
+              Text(entry.status === 'answered' ? '✓' : '–').fontSize(uiFontSize(13))
+                .fontColor(entry.status === 'answered' ? $r('app.color.text_primary') : $r('app.color.text_tertiary'))
+                .width(14)
+              Column({ space: 4 }) {
+                if (entry.status === 'answered') {
+                  ForEach(entry.answerItems, (answer: string) => {
+                    Row({ space: 4 }) {
+                      Text(this.askAnswerPresentation(entry, answer).displayLabel)
+                        .fontSize(uiFontSize(15)).lineHeight(uiLineHeight(22))
+                        .fontColor($r('app.color.text_primary')).layoutWeight(1).copyOption(CopyOptions.LocalDevice)
+                      if (this.askAnswerPresentation(entry, answer).recommended) {
+                        this.askRecommendedBadge()
+                      }
+                    }.width('100%').alignItems(VerticalAlign.Top)
+                    .accessibilityText(this.askAnswerPresentation(entry, answer).recommended
+                      ? this.v12String('ask_recommended_option', this.askAnswerPresentation(entry, answer).displayLabel) : '')
+                  }, (answer: string, answerIndex: number) => `${item.key}:answer:${index}:${answerIndex}`)
+                } else {
+                  Text(this.askHistoryStatusText(item, entry)).fontSize(uiFontSize(15)).lineHeight(uiLineHeight(22))
+                    .fontColor($r('app.color.text_secondary')).width('100%')
+                }
+              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+              if (index === 0 && entry.title.length === 0 && this.askFollowUpInline(item)) {
+                this.askFollowUpToggle(item)
+              }
+            }.width('100%').alignItems(VerticalAlign.Top)
+            if (entry.status === 'unanswered' && this.askFollowUpDrafts.has(item.key)) {
+              this.askFollowUpEditor(item, entry)
+            }
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
-        }, (pair: RenderAskHistoryPair, index?: number) => `${item.key}:ask:${index ?? 0}`)
+          .padding({ top: index > 0 ? 12 : 0 })
+          .border({ width: { top: index > 0 ? 0.5 : 0 }, color: { top: $r('app.color.border') } })
+        }, (entry: AskQuestionHistoryItem, index: number) => `${item.key}:ask:${index}:${entry.status}`)
+        if (this.askFollowUpDrafts.has(item.key) && this.askFollowUpAllowed(item)) {
+          Column({ space: 8 }) {
+            Text($r('app.string.ask_followup_disclaimer')).fontSize(UI_FONT_CAPTION)
+              .fontColor($r('app.color.text_secondary')).width('100%')
+            Row() {
+              Blank().layoutWeight(1)
+              this.interactionSecondaryButton({
+                label: this.v12String('ask_followup_cancel'), danger: false, askFooter: true,
+                enabled: this.askFollowUpBusyKey !== item.key, action: () => this.closeAskFollowUp(item.key),
+              })
+              this.askFollowUpSendButton(item)
+            }.width('100%')
+          }.width('100%')
+        }
       }
       .width(this.userMessageBubbleMaxWidth())
       .padding(12)
@@ -13000,6 +13109,303 @@ export struct TaskPageContent {
     }
     .width('100%')
     .alignItems(HorizontalAlign.End)
+  }
+
+  @Builder
+  askHistoryPill(label: string) {
+    Text(label).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+      .padding({ left: 8, right: 8, top: 2, bottom: 2 }).backgroundColor($r('app.color.bg_chip'))
+      .borderRadius(UI_RADIUS_PILL).margin({ right: 6, top: 2, bottom: 2 })
+  }
+
+  @Builder
+  askFollowUpStatusPill(item: RenderMessageItem) {
+    if (this.askFollowUpEntry(item)?.status === 'sent') {
+      Row({ space: 2 }) {
+        Text($r('app.string.ask_followup_sent')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+        SymbolGlyph($r('sys.symbol.arrow_up_right')).fontSize(UI_FONT_CAPTION)
+          .fontColor([$r('app.color.text_secondary')])
+      }.padding({ left: 8, right: 8, top: 2, bottom: 2 }).backgroundColor($r('app.color.bg_chip'))
+        .borderRadius(UI_RADIUS_PILL).margin({ right: 6, top: 2, bottom: 2 }).clickEffect(UI_CLICK_EFFECT)
+        .onClick(() => this.jumpToMessageClientId(this.askFollowUpEntry(item)?.clientId ?? ''))
+    } else {
+      this.askHistoryPill(this.v12String('ask_followup_sending'))
+    }
+  }
+
+  @Builder
+  askFollowUpToggle(item: RenderMessageItem) {
+    Text(this.askFollowUpDrafts.has(item.key) ? this.v12String('ask_followup_cancel')
+      : this.askFollowUpEntry(item) !== undefined ? this.v12String('ask_followup_add') : this.v12String('ask_followup_answer'))
+      .fontSize(UI_FONT_CAPTION).fontWeight(FontWeight.Medium)
+      .fontColor(this.askFollowUpEntry(item) !== undefined ? $r('app.color.text_secondary') : $r('app.color.text_primary'))
+      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+      .backgroundColor(this.askFollowUpEntry(item) !== undefined ? Color.Transparent : $r('app.color.bg_chip'))
+      .borderRadius(UI_RADIUS_PILL).flexShrink(0)
+      .responseRegion({ x: -6, y: -8, width: '100%+12', height: '100%+16' })
+      .clickEffect(UI_CLICK_EFFECT)
+      .onClick(() => this.toggleAskFollowUp(item.key))
+  }
+
+  @Builder
+  askFollowUpEditor(item: RenderMessageItem, entry: AskQuestionHistoryItem) {
+    Column() {
+      ForEach(this.askFollowUpOptions(entry), (opt: AskOptionPresentation, optIndex: number) => {
+        Row({ space: 12 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            if (this.askFollowUpSelected(item.key, entry, opt.label)) {
+              SymbolGlyph($r('sys.symbol.checkmark')).fontSize(uiFontSize(14))
+                .fontColor([$r('app.color.chat_cta_text')])
+            }
+          }.width(20).height(20).flexShrink(0)
+            .backgroundColor(this.askFollowUpSelected(item.key, entry, opt.label) ? $r('app.color.chat_cta') : Color.Transparent)
+            .border({ width: 1.5, color: this.askFollowUpSelected(item.key, entry, opt.label)
+              ? $r('app.color.chat_cta') : $r('app.color.text_tertiary') })
+            .borderRadius(entry.question['multiSelect'] === true ? UI_RADIUS_CONTROL : UI_RADIUS_PILL)
+          Column({ space: 4 }) {
+            Row({ space: 4 }) {
+              Text(opt.displayLabel).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(20))
+                .fontColor($r('app.color.text_primary')).layoutWeight(1)
+              if (opt.recommended) {
+                this.askRecommendedBadge()
+              }
+            }.width('100%').alignItems(VerticalAlign.Top)
+            if (opt.description.length > 0) {
+              Text(opt.description).fontSize(uiFontSize(12)).lineHeight(uiLineHeight(18))
+                .fontColor($r('app.color.text_secondary')).width('100%')
+            }
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        }.width('100%').constraintSize({ minHeight: 46 })
+          .padding({ left: 14, right: 14, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
+          .enabled(this.askFollowUpBusyKey !== item.key).clickEffect(UI_CLICK_EFFECT)
+          .accessibilityText(opt.recommended
+            ? [this.v12String('ask_recommended_option', opt.displayLabel), opt.description]
+              .filter((part: string) => part.length > 0).join(' ') : '')
+          .onClick(() => this.selectAskFollowUpOption(item.key, entry, opt.label))
+        Divider().strokeWidth(0.5).color($r('app.color.border'))
+      }, (opt: AskOptionPresentation, optIndex: number) => `${item.key}:followup:${entry.key}:${optIndex}:${opt.label}`)
+      TextInput({ placeholder: this.v12String('ask_followup_input'), text: this.askFollowUpCustom(item.key, entry.key) })
+        .onChange((value: string) => this.updateAskFollowUpCustom(item.key, entry, value))
+        .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
+        .placeholderColor($r('app.color.text_placeholder')).caretColor($r('app.color.chat_input_caret'))
+        .width('100%').height(46).padding({ left: 14, right: 14 }).borderRadius(0)
+        .backgroundColor(Color.Transparent).enabled(this.askFollowUpBusyKey !== item.key)
+    }.width('100%').border({ width: 0.5, color: $r('app.color.border') })
+      .borderRadius(UI_RADIUS_CONTAINER).clip(true)
+  }
+
+  /** 发送按钮直接读草稿，选项点击后可用状态当帧刷新。 */
+  @Builder
+  askFollowUpSendButton(item: RenderMessageItem) {
+    Button(this.v12String('ask_followup_send'))
+      .type(ButtonType.Normal)
+      .height(44)
+      .constraintSize({ minWidth: 88 })
+      .margin(4)
+      .fontSize(uiFontSize(13))
+      .fontWeight(FontWeight.Medium)
+      .fontColor(this.askFollowUpSendable(item) ? $r('app.color.chat_cta_text') : $r('app.color.text_tertiary'))
+      .backgroundColor(this.askFollowUpSendable(item) ? $r('app.color.chat_cta') : $r('app.color.bg_chip'))
+      .borderRadius(UI_RADIUS_PILL)
+      .padding({ left: 16, right: 16 })
+      .enabled(this.askFollowUpSendable(item))
+      .clickEffect(UI_CLICK_EFFECT)
+      .onClick(() => { void this.submitAskFollowUp(item); })
+  }
+
+  private askCard(item: RenderMessageItem): AskUserHistoryCard {
+    return item.askHistoryCard ?? new AskUserHistoryCard();
+  }
+
+  private askFollowUpEntry(item: RenderMessageItem): AskUserFollowUpEntry | undefined {
+    const requestId = this.askCard(item).requestId;
+    return requestId.length > 0 ? this.askFollowUpIndex.get(requestId) : undefined;
+  }
+
+  /** 只有历史 ask_user 有未答项且未撤回时才能补答；权限和计划审批没有这个入口。 */
+  private askFollowUpAllowed(item: RenderMessageItem): boolean {
+    return this.askCard(item).canFollowUp && !this.deviceDisabled;
+  }
+
+  private askAnsweredByLabel(item: RenderMessageItem): string {
+    const card = this.askCard(item);
+    if (card.answeredCount === 0) return '';
+    if (card.answeredByKind === 'shared_member') {
+      return card.answeredByName.length > 0
+        ? this.v12String('ask_answered_by_member_named', card.answeredByName) : this.v12String('ask_answered_by_member');
+    }
+    return card.answeredByKind === 'owner' ? this.v12String('ask_answered_by_owner') : '';
+  }
+
+  private askHistoryHeaderVisible(item: RenderMessageItem): boolean {
+    return this.askHistoryHasBadges(item) || (this.askFollowUpAllowed(item) && !this.askFollowUpInline(item));
+  }
+
+  private askHistoryHasBadges(item: RenderMessageItem): boolean {
+    return this.askCard(item).kind === 'partial' || this.askAnsweredByLabel(item).length > 0
+      || this.askFollowUpEntry(item) !== undefined;
+  }
+
+  /** 没有徽标时，补答按钮并入首题那一行，不单独占一行顶栏（对齐 #14442）。 */
+  private askFollowUpInline(item: RenderMessageItem): boolean {
+    return !this.askHistoryHasBadges(item) && this.askFollowUpAllowed(item) && this.askCard(item).items.length > 0;
+  }
+
+  private askHistoryStatusText(item: RenderMessageItem, entry: AskQuestionHistoryItem): string {
+    if (entry.status === 'skipped') return this.v12String('ask_history_skipped');
+    if (entry.status === 'withdrawn') {
+      const reason = this.askCard(item).withdrawalReason;
+      const label = this.v12String('ask_history_withdrawn');
+      return reason.length > 0 ? `${label} · ${reason}` : label;
+    }
+    return this.v12String('ask_history_unanswered');
+  }
+
+  private askAnswerPresentation(entry: AskQuestionHistoryItem, answer: string): RecommendedOptionLabel {
+    return presentAskAnswerItem(answer, entry.question);
+  }
+
+  private askFollowUpOptions(entry: AskQuestionHistoryItem): AskOptionPresentation[] {
+    return askOptionPresentations(entry.question);
+  }
+
+  private askFollowUpSelected(key: string, entry: AskQuestionHistoryItem, label: string): boolean {
+    const draft = this.askFollowUpDrafts.get(key);
+    if (draft === undefined) return false;
+    if (entry.question['multiSelect'] === true) return (draft.selections.get(entry.key) ?? []).indexOf(label) >= 0;
+    return draft.choices.get(entry.key) === label && (draft.customs.get(entry.key) ?? '').trim().length === 0;
+  }
+
+  private askFollowUpCustom(key: string, entryKey: string): string {
+    return this.askFollowUpDrafts.get(key)?.customs.get(entryKey) ?? '';
+  }
+
+  private toggleAskFollowUp(key: string): void {
+    if (this.askFollowUpDrafts.has(key)) {
+      this.closeAskFollowUp(key);
+      return;
+    }
+    const next = new Map(this.askFollowUpDrafts);
+    next.set(key, new AskFollowUpDraft());
+    this.askFollowUpDrafts = next;
+  }
+
+  private closeAskFollowUp(key: string): void {
+    const next = new Map(this.askFollowUpDrafts);
+    next.delete(key);
+    this.askFollowUpDrafts = next;
+  }
+
+  private updateAskFollowUpDraft(key: string, update: (draft: AskFollowUpDraft) => void): void {
+    const current = this.askFollowUpDrafts.get(key);
+    if (current === undefined) return;
+    const draft = copyAskFollowUpDraft(current);
+    update(draft);
+    const next = new Map(this.askFollowUpDrafts);
+    next.set(key, draft);
+    this.askFollowUpDrafts = next;
+  }
+
+  private selectAskFollowUpOption(key: string, entry: AskQuestionHistoryItem, label: string): void {
+    this.updateAskFollowUpDraft(key, (draft: AskFollowUpDraft) => {
+      if (entry.question['multiSelect'] === true) {
+        const selected = draft.selections.get(entry.key) ?? [];
+        draft.selections.set(entry.key, selected.indexOf(label) >= 0
+          ? selected.filter((value: string) => value !== label) : selected.concat([label]));
+      } else {
+        draft.choices.set(entry.key, label);
+        draft.customs.set(entry.key, '');
+      }
+    });
+  }
+
+  private updateAskFollowUpCustom(key: string, entry: AskQuestionHistoryItem, value: string): void {
+    this.updateAskFollowUpDraft(key, (draft: AskFollowUpDraft) => {
+      draft.customs.set(entry.key, value);
+      if (entry.question['multiSelect'] !== true && value.trim().length > 0) draft.choices.delete(entry.key);
+    });
+  }
+
+  /** 按原题编码补答：多选走 JSON 数组，单选自填优先（对齐 Mobile buildAnswers）。 */
+  private askFollowUpAnswers(item: RenderMessageItem): Map<string, string> {
+    const answers = new Map<string, string>();
+    const draft = this.askFollowUpDrafts.get(item.key);
+    if (draft === undefined) return answers;
+    for (const entry of this.askCard(item).items) {
+      if (entry.status !== 'unanswered') continue;
+      const custom = (draft.customs.get(entry.key) ?? '').trim();
+      if (entry.question['multiSelect'] === true) {
+        const selected = draft.selections.get(entry.key) ?? [];
+        const parts = this.askFollowUpOptions(entry).map((opt: AskOptionPresentation) => opt.label)
+          .filter((label: string) => selected.indexOf(label) >= 0);
+        if (custom.length > 0) parts.push(custom);
+        if (parts.length > 0) answers.set(entry.key, JSON.stringify(parts));
+      } else {
+        const value = custom.length > 0 ? custom : (draft.choices.get(entry.key) ?? '');
+        if (value.length > 0) answers.set(entry.key, value);
+      }
+    }
+    return answers;
+  }
+
+  private askFollowUpSendable(item: RenderMessageItem): boolean {
+    return this.askFollowUpBusyKey !== item.key && this.askFollowUpAnswers(item).size > 0;
+  }
+
+  private syncAskFollowUpIndex(messages: RemoteMessage[], pendingClientIds: string[]): void {
+    const userClientIds: string[] = [];
+    for (const message of messages) {
+      if (message.role === 'user') userClientIds.push(message.clientId);
+    }
+    const index = buildAskUserFollowUpIndex(userClientIds, pendingClientIds);
+    const parts: string[] = [];
+    index.forEach((entry: AskUserFollowUpEntry, requestId: string) => parts.push(`${requestId}:${entry.status}:${entry.clientId}`));
+    const signature = parts.join('|');
+    if (signature === this.askFollowUpSignature) return;
+    this.askFollowUpSignature = signature;
+    this.askFollowUpIndex = index;
+  }
+
+  private jumpToMessageClientId(clientId: string): void {
+    if (clientId.length === 0) return;
+    this.messageFocusLoadStarted = false;
+    this.routeMessageClientId = clientId;
+    this.focusMessageTarget();
+  }
+
+  /**
+   * 历史补答只发一条普通消息，带原题与过期说明；clientId 由 requestId 与答案确定，读回即防重。
+   * 同一题仍在等待回答时直接切到实时卡，不另发消息。
+   */
+  private async submitAskFollowUp(item: RenderMessageItem): Promise<void> {
+    if (!this.askFollowUpSendable(item)) return;
+    const card = this.askCard(item);
+    if (card.requestId.length > 0
+      && this.pendingInteractions.some((pending: PendingInteraction) => pending.requestId === card.requestId)) {
+      this.selectPendingInteraction(card.requestId);
+      this.closeAskFollowUp(item.key);
+      return;
+    }
+    const answers = this.askFollowUpAnswers(item);
+    const questions = card.items
+      .filter((entry: AskQuestionHistoryItem) => entry.status === 'unanswered' && answers.has(entry.key))
+      .map((entry: AskQuestionHistoryItem) => entry.question);
+    const text = formatAsyncQuestionSupplement(questions, answers, true);
+    const session = this.session();
+    if (text.length === 0 || session === undefined) return;
+    const lifecycle = this.pageLifecycleGeneration;
+    const deviceId = this.deviceId;
+    this.askFollowUpBusyKey = item.key;
+    let sent = '';
+    try {
+      sent = await AppServices.instance.inputQueue.enqueueText(deviceId, session, text, [],
+        askUserFollowUpClientId(card.requestId, questions, answers));
+    } finally {
+      if (this.askFollowUpBusyKey === item.key) this.askFollowUpBusyKey = '';
+    }
+    if (!this.isCurrentPageLifecycle(lifecycle)) return;
+    if (sent.length > 0) this.closeAskFollowUp(item.key);
+    else uiToast(this.getUIContext(), this.v12String('ask_followup_failed'));
   }
 
   @Builder
@@ -15781,7 +16187,13 @@ export struct TaskPageContent {
     }
     this.clearArmedPermission();
     AppServices.instance.interactions.resolve(
-      deviceId, item.sessionId, item.requestId, decision).catch(() => {
+      deviceId, item.sessionId, item.requestId, decision).then((accepted: boolean) => {
+      // 回执到落库之间先把作答留在时间线上，不让卡片消失后再在别处出现。
+      if (accepted && item.kind === 'ask_user_question') {
+        AppServices.instance.messages.applyAskUserResolution(
+          deviceId, item.sessionId, item.requestId, item.persistId, item.raw, decision);
+      }
+    }).catch(() => {
       if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
         uiToast(this.getUIContext(), '提交失败，请重试');
       }
@@ -16138,7 +16550,9 @@ export struct TaskPageContent {
 
   private recordCurrentAskAnswer(item: PendingInteraction, draft: AskUserDraft): void {
     const key = this.askKeyAt(item, this.askCurrentIndex(item));
-    if (key.length > 0) draft.answers.set(key, this.answerFromAskDraft(item, draft));
+    if (key.length === 0) return;
+    draft.answers.set(key, this.answerFromAskDraft(item, draft));
+    draft.skippedKeys = draft.skippedKeys.filter((skipped: string) => skipped !== key);
   }
 
   /** 答案键：原生提问用稳定 id，旧问题用问题文本（对齐 maker-shared answerKey）。 */
@@ -16257,6 +16671,8 @@ export struct TaskPageContent {
     if (!current()) return;
     if (accepted) {
       AppServices.instance.interactions.finishProtectedQuestion(item.deviceId, item.sessionId, item.requestId);
+      AppServices.instance.messages.applyAskUserResolution(
+        item.deviceId, item.sessionId, item.requestId, item.persistId, item.raw, this.askDecisionFromDraft(draft));
       return;
     }
     try {
@@ -16324,7 +16740,9 @@ export struct TaskPageContent {
   private skipAskQuestion(item: PendingInteraction): void {
     if (!this.validateAskAnswer(item, '')) return;
     const draft = this.mutableAskDraft(item);
-    draft.answers.set(this.askKeyAt(item, this.askCurrentIndex(item)), '');
+    const key = this.askKeyAt(item, this.askCurrentIndex(item));
+    draft.answers.set(key, '');
+    if (key.length > 0 && draft.skippedKeys.indexOf(key) < 0) draft.skippedKeys.push(key);
     if (!this.askIsLast(item)) {
       draft.currentIndex += 1;
       this.restoreAskControls(item, draft);
@@ -16342,6 +16760,7 @@ export struct TaskPageContent {
     const d: Record<string, Object> = {};
     d['kind'] = 'ask_user_question';
     d['answers'] = answers;
+    if (draft.skippedKeys.length > 0) d['skippedKeys'] = draft.skippedKeys.slice();
     return d;
   }
 
