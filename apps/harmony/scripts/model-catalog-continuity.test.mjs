@@ -29,6 +29,8 @@ function setup() {
   Object.assign(page, {capabilityLease:lease,providerLease:new CatalogDisplayLease(),catalogRefresh:{reset(){}},
     modelCapabilityReads:new Map(),composerCapabilitiesGeneration:0,deviceId:'A',session:()=>({}),agentKindForCapability:()=> 'codex',
     invokeContextRpc:async()=>{if(response instanceof Error) throw response;return response}, currentAgentTab:()=> 'codex',
+    // Independent fork/side-chat reads do not share this fixture's catalogue response.
+    loadForkCapability:async()=>{},loadSideChats:async()=>{},
     loadProviderModelOptions:async()=>{},loadPendingAgentSwitchIntent:async()=>{},refreshRemoteAgentCatalogs(){},
     capabilityHasNativePlan:()=>false,capabilityHasLegacyPlan:()=>false,syncComposerContextState(){}})
   return {page,lease,CatalogReadTime,display,app,at:t=>{now=t},reply:value=>{response=value}}
