@@ -923,16 +923,17 @@ export class AppServices {
     };
   }
 
-  async invokeOwnedModule(device: string, channel: string, args: Object[], timeoutMs?: number): Promise<Object | undefined> {
+  async invokeOwnedModule(device: string, channel: string, args: Object[], timeoutMs?: number, current?: () => boolean): Promise<Object | undefined> {
     const allowed = ['sidebar-settings:get-project-aliases', 'sidebar-settings:set-project-info',
       'sidebar-settings:get-project-icon-image', 'sidebar-settings:get-project-auto-icon',
       'maker:remote-resources:manifest', 'maker:remote-resources:list',
       'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task',
       'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript',
-      'maker:schedule:list', 'maker:schedule:get', 'maker:schedule:list-runs'];
+      'maker:schedule:list', 'maker:schedule:get', 'maker:schedule:list-runs',
+      'maker:provider:list', 'provider-group:remote'];
     const scope = this.moduleScope;
     const authorized = (): boolean => scope.length > 0 && this.moduleScope === scope
-      && this.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
+      && (current === undefined || current()) && this.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
         row.deviceId === device && row.remoteControlEnabled);
     if (allowed.indexOf(channel) < 0 || !authorized()) throw new Error('REMOTE_DISABLED');
     await this.openLink(device);

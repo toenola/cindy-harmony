@@ -1,0 +1,192 @@
+// Tier 1: production sharing parsers and page-owned controller with an injected clock.
+// Covers real RPC boundaries, one-use/expiry behavior, approval metadata and bounded reads.
+// No network, real waits, device state or credentials.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+const models = readFileSync(new URL('../entry/src/main/ets/core/provider-share/ProviderShareModels.ets', import.meta.url), 'utf8');
+const controller = readFileSync(new URL('../entry/src/main/ets/core/provider-share/ProviderShareStore.ets', import.meta.url), 'utf8');
+const strip = source => stripTypeScriptTypes(source.replace(/^import[\s\S]*?;\n/gm, '').replaceAll('export ', ''), { mode: 'transform' });
+const readStr = (row, key) => typeof row?.[key] === 'string' ? row[key] : '';
+const readNum = (row, key, fallback) => typeof row?.[key] === 'number' ? row[key] : fallback;
+const recordOrEmpty = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+const { ProviderShareStore, parseShareLink, parseOwnedShares, parseShareGroup, parseShareQuotas, parseShareProviders, shareProviderGate } = new Function(
+  'readStr', 'readNum', 'recordOrEmpty', strip(models) + '\n' + strip(controller) +
+  '\nreturn { ProviderShareStore, parseShareLink, parseOwnedShares, parseShareGroup, parseShareQuotas, parseShareProviders, shareProviderGate };'
+)(readStr, readNum, recordOrEmpty);
+const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+class Clock {
+  time = 1_000_000; seq = 0; tasks = new Map();
+  now() { return this.time; }
+  after(callback, delay) { const id = ++this.seq; this.tasks.set(id, { at: this.time + delay, callback }); return id; }
+  cancel(id) { this.tasks.delete(id); }
+  async advance(ms) {
+    const end = this.time + ms;
+    for (;;) {
+      const next = [...this.tasks].filter(([,task]) => task.at <= end).sort((a,b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      this.tasks.delete(next[0]); this.time = next[1].at; next[1].callback(); await flush();
+    }
+    this.time = end; await flush();
+  }
+}
+const device = id => ({ deviceId: id, deviceName: id, online: true, remoteControlEnabled: true, platform: 'macos' });
+const request = (id, linkId) => ({ requestId: id, displayName: id, pairingCode: '1234', createdAt: '2026-12-01T00:00:00Z', ...(linkId ? { linkId } : {}) });
+function gate() { let resolve, reject; const promise = new Promise((yes,no) => { resolve=yes; reject=no; }); return { promise,resolve,reject }; }
+function fixture(custom) {
+  const clock = new Clock(); const calls = []; const share = { shareId: 'share', providerId: 'anthropic', providerLabel: 'Claude', members: [], requests: [] };
+  const reply = result => ({ result, respondedAt: clock.now() });
+  const invoke = async (device, channel, args, current) => {
+    const command = args[0]?.command;
+    calls.push({ device, channel, args, action: command?.action || args[0]?.action, at: clock.now(), current });
+    if (custom) { const value = await custom({ device, channel, args, command, current, reply, share, clock }); if (value !== undefined) return value; }
+    if (current && !current()) throw new Error('OWNER_CHANGED');
+    if (channel === 'maker:provider:list') return { providers: [{ id: 'anthropic', name: 'Claude', source: 'builtin', connected: true, remoteInvocationEnabled: true, auth: { method: 'oauth', native: 'claude' } }] };
+    if (args[0].action === 'view') return { config: null, members: [] };
+    if (command.action === 'owned') return reply({ ready: true, shares: [share] });
+    if (command.action === 'quota-account') return reply({ state: 'ready', windows: [{ kind: 'week', remainingPercent: 80 }] });
+    if (command.action === 'create-link') return reply({ link: 'https://example.invalid/share/link', linkId: 'a'.repeat(64), expiresAt: new Date(clock.now() + 300_000).toISOString() });
+    return reply({ ok: true });
+  };
+  const store = new ProviderShareStore(invoke, () => {}, clock);
+  store.configure('owner', true, [device('pc')]);
+  return { store, clock, calls, share, reply };
+}
+async function open(f) { f.store.open('pc', 'anthropic', 'Claude'); await flush(); }
+
+test('link expiry uses the responding computer clock, is capped at five minutes, and requires linkId', () => {
+  const value = { respondedAt: 10_000, result: { link: 'https://example.invalid/share/link', linkId: 'a'.repeat(64), expiresAt: new Date(310_000).toISOString() } };
+  assert.equal(parseShareLink(value, 50_000).expiresAt, 350_000);
+  value.result.expiresAt = new Date(600_000).toISOString(); assert.equal(parseShareLink(value, 50_000).expiresAt, 350_000);
+  delete value.result.linkId; assert.throws(() => parseShareLink(value, 50_000), error => error.code === 'needs_update');
+});
+
+test('a malformed approval row rejects the whole owned roster', () => {
+  assert.throws(() => parseOwnedShares({ ready: true, shares: [{ shareId: 's', providerId: 'anthropic', providerLabel: 'Claude', members: [], requests: [request('valid'), { ...request('invalid'), pairingCode: 'abc' }] }] }), error => error.code === 'failed');
+});
+
+test('catalogue gates match Mobile and Claude subscription email disclosure is retained', () => {
+  const providers = parseShareProviders({ providers: [
+    { id: 'anthropic', source: 'builtin', connected: true, remoteInvocationEnabled: true, auth: { method: 'oauth' } },
+    { id: 'acp-plugin:engine', connected: true, remoteInvocationEnabled: true },
+    { id: 'off', connected: true, remoteInvocationEnabled: false },
+  ] });
+  assert.equal(providers.length, 2); assert.equal(providers[0].claudeEmail, true);
+  assert.equal(shareProviderGate(providers[0], true), 'ready'); assert.equal(shareProviderGate(providers[1], true), 'invocation_off');
+});
+
+test('own quota accounts and member quota targets are distinct; shared members are never queried directly', async () => {
+  const f = fixture(async ({ args }) => {
+    if (args[0]?.action !== 'view') return undefined;
+    return { config: { members: [{ key: 'local', kind: 'local', providerId: 'anthropic' }, { key: 'remote', kind: 'device', providerId: 'other', agentDeviceId: 'other-pc' }, { key: 'shared', kind: 'share', providerId: 'borrowed' }] }, members: [
+      { key: 'local', kind: 'local', label: 'pc', state: 'available' }, { key: 'remote', kind: 'device', label: 'other-pc', state: 'full' }, { key: 'shared', kind: 'share', label: '', ownerName: 'Donor', state: 'offline' },
+    ] };
+  });
+  await open(f);
+  assert.deepEqual(f.calls.filter(call => call.action === 'quota-account').map(call => [call.device, call.args[0].command.providerId]), [['pc', 'anthropic'], ['other-pc', 'other']]);
+  assert.equal(f.store.group.members[2].quotaDevice, '');
+  assert.equal(parseShareQuotas({ accounts: [{ state: 'unlimited', windows: [] }, { state: 'ready', windows: [{ kind: 'week', remainingPercent: 25 }] }] }).length, 2);
+  assert.ok(f.calls.filter(call => call.action === 'owned').every(call => call.args[0].command.includeUsage === false));
+});
+
+test('link watching reads requests every five seconds without waiting on a slow group read', async () => {
+  const slow = gate();
+  const f = fixture(async ({ args }) => args[0]?.action === 'view' ? slow.promise : undefined);
+  await open(f); await f.store.createLink(); await flush();
+  const start = f.clock.now(); await f.clock.advance(20_000);
+  const reads = f.calls.filter(call => call.action === 'owned' && call.at > start).map(call => call.at - start);
+  assert.deepEqual(reads, [5000, 10000, 15000, 20000]);
+  assert.equal(f.calls.filter(call => call.action === 'view').length, 1);
+  f.store.dispose(); slow.resolve({ config: null, members: [] }); await flush();
+});
+
+test('leaving for the background stops reads; returning immediately reflects an expired link', async () => {
+  const f = fixture(); await open(f); await f.store.createLink(); await flush();
+  const expires = f.store.link.expiresAt;
+  f.store.configure('owner', false, [device('pc')]); const count = f.calls.length;
+  await f.clock.advance(301_000); assert.equal(f.calls.length, count);
+  f.store.configure('owner', true, [device('pc')]); assert.ok(f.store.now >= expires); await flush();
+  assert.equal(f.store.writing, false); assert.equal(f.store.gate(), 'ready');
+});
+
+test('an application using the displayed link consumes it while retaining the pending request', async () => {
+  const f = fixture(); await open(f); await f.store.createLink();
+  f.share.requests = [request('applicant', 'a'.repeat(64))]; await f.clock.advance(5000);
+  assert.equal(f.store.link, null); assert.equal(f.store.share.requests[0].id, 'applicant');
+});
+
+test('an uncertain approval is sent once, keeps the applicant visible and rereads reality', async () => {
+  const f = fixture(async ({ command }) => {
+    if (command?.action === 'approve') { const error = new Error('timeout'); error.code = 'INVOKE_TIMEOUT'; throw error; }
+  });
+  f.share.requests = [request('applicant')]; await open(f);
+  const before = f.calls.filter(call => call.action === 'owned').length;
+  await f.store.decide(f.store.share.requests[0], 'approve'); await flush();
+  assert.equal(f.calls.filter(call => call.action === 'approve').length, 1);
+  assert.equal(f.store.notice, 'uncertain'); assert.equal(f.store.share.requests.length, 1);
+  assert.ok(f.calls.filter(call => call.action === 'owned').length > before);
+});
+
+test('closing before dispatch invalidates the queued write guard and drops the secret link', async () => {
+  const pending = gate(); let dispatched = 0;
+  const f = fixture(async ({ command, current, reply }) => {
+    if (command?.action !== 'create-link') return undefined;
+    await pending.promise;
+    if (!current()) throw new Error('OWNER_CHANGED');
+    dispatched++; return reply({});
+  });
+  await open(f); const write = f.store.createLink(); f.store.close(); pending.resolve(); await write;
+  assert.equal(dispatched, 0); assert.equal(f.store.link, null); assert.equal(f.store.writing, false);
+});
+
+test('overview is limited to four concurrent computers and stops issuing queued reads when hidden', async () => {
+  const pending = gate(); const calls = [];
+  const clock = new Clock();
+  const store = new ProviderShareStore(async (peer) => { calls.push(peer); await pending.promise; return { respondedAt: clock.now(), result: { ready: true, shares: [] } }; }, () => {}, clock);
+  const devices = Array.from({ length: 10 }, (_,i) => device('pc' + i));
+  store.configure('owner', true, devices); assert.equal(calls.length, 4);
+  store.configure('owner', false, devices); pending.resolve(); await flush(); assert.equal(calls.length, 4);
+});
+
+test('quota polling has at most three active computers and stops taking queued targets in background', async () => {
+  const pending = gate();
+  const f = fixture(async ({ args, command, reply }) => {
+    if (args[0]?.action === 'view') return {
+      config: { members: Array.from({length: 8}, (_,i) => ({ key: 'k'+i, kind: 'device', providerId: 'provider', agentDeviceId: 'pc'+i })) },
+      members: Array.from({length: 8}, (_,i) => ({ key: 'k'+i, kind: 'device', label: 'pc'+i, state: 'available' })),
+    };
+    if (command?.action === 'quota-account') { await pending.promise; return reply({ state: 'ready', windows: [] }); }
+  });
+  await open(f); assert.equal(f.calls.filter(call => call.action === 'quota-account').length, 3);
+  f.store.configure('owner', false, [device('pc')]); pending.resolve(); await flush();
+  assert.equal(f.calls.filter(call => call.action === 'quota-account').length, 3);
+});
+
+test('approval waits for known provider metadata even when requests are already available', async () => {
+  const pending = gate();
+  const f = fixture(async ({ channel }) => channel === 'maker:provider:list' ? pending.promise : undefined);
+  f.share.requests = [request('applicant')]; await open(f);
+  await f.store.decide(f.store.share.requests[0], 'approve');
+  assert.equal(f.calls.filter(call => call.action === 'approve').length, 0);
+  f.store.dispose(); pending.resolve({ providers: [] }); await flush();
+});
+
+test('returning from a newly chosen provider restores the picker and discards its secret link', async () => {
+  const f = fixture(); f.store.pick('pc'); await flush();
+  const reads = f.calls.filter(call => call.channel === 'maker:provider:list').length;
+  f.store.open('pc', 'anthropic', 'Claude'); await flush(); await f.store.createLink();
+  assert.equal(f.calls.filter(call => call.channel === 'maker:provider:list').length, reads);
+  f.store.back();
+  assert.equal(f.store.device, 'pc'); assert.equal(f.store.providerId, ''); assert.equal(f.store.link, null); assert.equal(f.store.catalogReady, true);
+});
+
+test('a dispatched SEND_FAILED link creation is uncertain and is never replayed', async () => {
+  const f = fixture(async ({ command }) => {
+    if (command?.action !== 'create-link') return undefined;
+    const error = new Error('connection closed after dispatch'); error.code = 'SEND_FAILED'; error.inFlight = true; throw error;
+  });
+  await open(f); await f.store.createLink(); await flush();
+  assert.equal(f.store.notice, 'uncertain'); assert.equal(f.store.link, null);
+  assert.equal(f.calls.filter(call => call.action === 'create-link').length, 1);
+});

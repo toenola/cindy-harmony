@@ -1,3 +1,4 @@
+import { ProviderSharesPanel } from '../components/ProviderSharesPanel';
 import { UiSegmented } from '../components/common/UiSegmented';
 import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, READING_SIZE_KEY, readingFont, readingStatusColor, StatusTone } from '../core/settings/ReadingAppearance';
 import { UiEmptyState } from '../components/common/UiStatus';
@@ -37,11 +38,12 @@ import {
   uiFontSize, uiLineHeight,
 } from '../components/UiKit';
 
-type SettingsScreen = 'main' | 'voice' | 'rename' | 'deletion';
+type SettingsScreen = 'main' | 'voice' | 'rename' | 'deletion' | 'provider_shares';
 
 @Entry
 @Component
 struct SettingsPage {
+  private providerShareBack: (() => boolean) | undefined = undefined;
   @State screen: SettingsScreen = 'main';
   @State deviceId: string = '';
   @State relayStatus: string = 'stopped';
@@ -664,6 +666,11 @@ struct SettingsPage {
           Column({ space: 20 }) {
             this.accountHeader()
 
+            UiListGroup({ outlined: true, heading: $r('app.string.v142_share_section') }) {
+              UiListRow({ label: $r('app.string.v142_share_title'), showChevron: true,
+                onRowClick: (): void => { this.screen = 'provider_shares'; } })
+            }
+
             this.readingAppearanceGroup()
 
             RelaySettingsPanel({ otherSettings: this.otherSettingsRows })
@@ -1099,8 +1106,17 @@ struct SettingsPage {
     .backgroundColor($r('app.color.bg_page'))
   }
 
+  onBackPress(): boolean {
+    if (this.screen !== 'provider_shares') return false;
+    if (!this.providerShareBack?.()) this.screen = 'main';
+    return true;
+  }
+
   build() {
-    if (this.screen === 'voice') {
+    if (this.screen === 'provider_shares') {
+      ProviderSharesPanel({ onClose: (): void => { this.screen = 'main'; },
+        registerBack: (handler: (() => boolean) | undefined): void => { this.providerShareBack = handler; } })
+    } else if (this.screen === 'voice') {
       this.voiceScreen();
     } else if (this.screen === 'rename') {
       this.renameScreen();
