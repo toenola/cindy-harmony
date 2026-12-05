@@ -8288,10 +8288,9 @@ export struct TaskPageContent {
       if (this.isCurrentPresentationScope(scope) && generation === this.sideChatLoadGeneration) {
         this.sideChatError = this.v12String('v142_side_load_failed');
         if (cachedParent !== undefined) {
-          const pending = await Promise.allSettled([AppServices.instance.sideChats.pending(cachedParent, scope.deviceId)]);
-          if (this.isCurrentPresentationScope(scope) && generation === this.sideChatLoadGeneration && pending[0].status === 'fulfilled') {
-            this.syncSideChatRows();
-          }
+          await AppServices.instance.sideChats.pending(cachedParent, scope.deviceId).then((): void => {
+            if (this.isCurrentPresentationScope(scope) && generation === this.sideChatLoadGeneration) this.syncSideChatRows();
+          }, (): void => {});
         }
       }
     } finally {
@@ -15410,7 +15409,6 @@ export struct TaskPageContent {
       this.forkSupported = supported;
     } catch (error) {
       // Capability reads do not expose an action until the owning computer confirms support.
-      if (this.isCurrentPresentationScope(scope)) this.forkSupported = false;
     }
   }
 

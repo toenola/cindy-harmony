@@ -160,3 +160,11 @@ test('account switch during saved-id cleanup cannot restore another old-account 
  const original=f.memory.set.bind(f.memory);f.memory.set=async(k,v)=>{await original(k,v);f.setOwner('other-account');f.rows.clear();};
  await assert.rejects(f.store.list(f.parent,'pc'),/CANCELLED/);assert.equal(f.rows.has('pc:'+b.id),false);
 });
+test('corrupt saved follow-up identities do not block opening this parent again',async()=>{
+ for (const raw of ['{broken','{}','[null,{"id":7,"createdAt":"date"}]']) {
+  const f=fixture();f.memory.data.set('cindy.sideChatCreation.v1:'+JSON.stringify(['account/route','pc','p']),raw);
+  f.setHandler(async()=>[]);
+  assert.deepEqual(await f.store.pending(f.parent,'pc'),[]);
+  assert.deepEqual(await f.store.list(f.parent,'pc'),[]);
+ }
+});

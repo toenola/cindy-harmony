@@ -1768,19 +1768,6 @@ export struct NewSessionPageContent {
       || this.composerImages.length > 0 || this.composerFiles.length > 0;
   }
 
-  private readyComposerImages(): RemoteImageRef[] {
-    const ready: RemoteImageRef[] = [];
-    for (let i = 0; i < this.composerImages.length; i++) {
-      const image = this.composerImages[i];
-      if (image.status === 'ready' && image.ref !== null) ready.push(image.ref);
-    }
-    return ready;
-  }
-
-  private readyComposerFiles(): RemoteSerializedAttachment[] {
-    return this.fileQueue.readyFiles();
-  }
-
   private submitComposer(): void {
     if (this.canSend()) void this.send();
   }
@@ -3068,11 +3055,6 @@ export struct NewSessionPageContent {
         throw new Error(unsupported ? routeEngineText : routeUnavailableText);
       }
     };
-    for (const image of this.composerImages) {
-      if (image.status === 'ready' && image.ref !== null) {
-        AppServices.instance.localAttachmentPreviews.remember(this.selectedDeviceId, image.ref.url, image.uri);
-      }
-    }
     const bridge = AppServices.instance.incomingComposer, delivery = this.incomingDelivery;
     let incomingPrepared = false;
     let reservationAttempted = false;
