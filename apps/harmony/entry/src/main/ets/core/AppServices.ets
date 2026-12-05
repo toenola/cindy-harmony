@@ -925,7 +925,8 @@ export class AppServices {
       'sidebar-settings:get-project-icon-image', 'sidebar-settings:get-project-auto-icon',
       'maker:remote-resources:manifest', 'maker:remote-resources:list',
       'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task',
-      'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript'];
+      'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript',
+      'maker:schedule:list', 'maker:schedule:get', 'maker:schedule:list-runs'];
     const scope = this.moduleScope;
     const authorized = (): boolean => scope.length > 0 && this.moduleScope === scope
       && this.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
@@ -1618,7 +1619,7 @@ export class AppServices {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, outcome));
       return;
     }
-    if (channel === 'maker:remote-resources:changed' || channel === PROJECT_ALIASES_CHANGED
+    if (channel === 'maker:schedule:event' || channel === 'maker:remote-resources:changed' || channel === PROJECT_ALIASES_CHANGED
       || channel === 'maker:model-favorites:changed' || channel === 'maker:provider:changed'
       || channel === 'maker:model-catalog:changed') {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, payload));

@@ -1,3 +1,4 @@
+import { AutomationsPanel } from './AutomationsPanel';
 import { UiListRow } from './common/UiList';
 import { UiActionButton, UiActionKind, UiIconButton } from './common/UiActions';
 import { UiInlineError } from './common/UiStatus';
@@ -48,6 +49,7 @@ export class HomeModuleRequest {
 @Component
 export struct HomeModulePanel {
   @Prop @Watch('configure') request: HomeModuleRequest = new HomeModuleRequest();
+  registerBack: (handler: (() => boolean) | undefined) => void = () => {};
   onClose: () => void = (): void => {};
   onOpenTask: (device: string, session: string, message?: string) => void = (): void => {};
   onProjectSaved: (device: string, projectKey: string) => void = (): void => {};
@@ -269,7 +271,9 @@ export struct HomeModulePanel {
   }
   @Builder
   private content() {
-    if (this.request.kind === 'shared' && this.sharedReady) {
+    if (this.request.kind === 'automations') {
+      AutomationsPanel({ onClose: this.onClose, onOpenTask: this.onOpenTask, registerBack: this.registerBack })
+    } else if (this.request.kind === 'shared' && this.sharedReady) {
       SharedTasksPanel({ store: this.shared ?? undefined, labels: createSharedTaskLabels(this.locale),
         ownerDeviceId: this.request.deviceId, ownerSessionId: this.request.sessionId,
         initialInvitation: this.request.invitation, onClose: this.onClose,
@@ -316,7 +320,7 @@ export struct HomeModulePanel {
       Column() {
         // Project settings owns its title bar, including discard confirmation.
         // Chat also owns its title bar once ready.
-        if (this.request.kind !== 'project' && !(this.request.kind === 'shared' && this.sharedReady) &&
+        if (this.request.kind !== 'project' && this.request.kind !== 'automations' && !(this.request.kind === 'shared' && this.sharedReady) &&
           !(this.request.kind === 'chat' && this.chatReady && !this.choosingDirectory)) {
           Row({ space: 4 }) {
             UiIconButton({

@@ -1,4 +1,5 @@
 import { FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
+import { UiListRow } from '../components/common/UiList';
 import { i18n } from '@kit.LocalizationKit';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { CompanionStrip, readCompanionCompact, writeCompanionCompact } from '../components/companions/CompanionStrip';
@@ -215,6 +216,7 @@ struct TaskListPage {
   @State private projectFolderDevice: string = '';
   @State private projectFolderRoot: string = '';
   @State private moduleRequest: HomeModuleRequest | null = null;
+  private moduleBack: (() => boolean) | undefined = undefined;
   private readonly closeHomeModule: () => void = (): void => { this.moduleRequest = null; };
   @State selectedSessionDeviceId: string = '';
   @State selectedSessionId: string = '';
@@ -577,6 +579,7 @@ struct TaskListPage {
   onBackPress(): boolean {
     if (this.bulkMoreOpen) { this.bulkMoreOpen = false; return true; }
     if (this.moduleRequest !== null) {
+      if (this.moduleBack?.()) return true;
       if (this.moduleRequest.kind === 'project' && requestProjectSettingsClose(this.closeHomeModule)) return true;
       this.closeHomeModule();
       return true;
@@ -2703,7 +2706,7 @@ struct TaskListPage {
         }
 
         if (this.moduleRequest !== null) {
-          HomeModulePanel({ request: this.moduleRequest, localCompanions: this.scopedTeammates(),
+          HomeModulePanel({ request: this.moduleRequest, registerBack: (handler: (() => boolean) | undefined): void => { this.moduleBack = handler; }, localCompanions: this.scopedTeammates(),
             onClose: this.closeHomeModule,
             onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
             onChooseComputer: (): void => this.openDeviceScopeMenu(),
@@ -3229,6 +3232,14 @@ struct TaskListPage {
 
   @Builder
   taskListTabPage(category: TaskListCategory, scrollCategory: TaskListCategory = category) {
+    Column() {
+      if (category === 'automations' && !this.taskSearchActive()) {
+        UiListRow({ label: $r('app.string.v142_automation_plans'), detail: $r('app.string.v142_automation_directory_hint'), showChevron: true,
+          onRowClick: (): void => {
+            const request = new HomeModuleRequest(); request.kind = 'automations';
+            this.newSessionDraftOpen = false; this.moduleRequest = request;
+          } })
+      }
     Refresh({ refreshing: this.refreshing && this.activeListTab === category }) {
       if (this.taskSearchActive()) {
         if (this.taskSearchStatus === 'searching') {
@@ -3246,11 +3257,12 @@ struct TaskListPage {
       if (this.activeListTab === category && (!this.usageOpen || this.splitLayoutEnabled())) void this.refreshTaskList(true);
     })
     .width('100%')
-    .height('100%')
+    .layoutWeight(1)
     // List 已 clip(false)，但外层 Refresh 会裁掉超出自身范围的内容，导致列表无法
     // 绘制到标题栏玻璃和底部导航条下方；与 TaskPage 消息列表一致，这里不裁剪。
     .clip(false)
     .backgroundColor(this.splitLayoutEnabled() ? Color.Transparent : $r('app.color.bg_page'))
+    }.width('100%').height('100%')
   }
 
   private taskListTabBarStyle(label: string, icon: Resource): BottomTabBarStyle {
