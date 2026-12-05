@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { registerScopedAttachments, rememberScopedUpload } from '../main/ets/core/attachments/ScopedAttachmentRoutes';
-import { uploadImage, uploadDocument, deleteUpload } from '../main/ets/core/attachments/AttachmentUpload';
+import { uploadImage, uploadDocument, deleteUpload, putAttachmentWithRetry } from '../main/ets/core/attachments/AttachmentUpload';
 import { ImageAttachmentCandidate } from '../main/ets/core/attachments/AttachmentModels';
 import { sharedTaskHostPeerKey } from '../main/ets/core/shared-tasks/SharedTaskModels';
 import { InputQueueStore } from '../main/ets/core/messages/InputQueueStore';
@@ -92,6 +92,24 @@ function inlineMedia(): RemoteMediaFetchResult {
 // can regress independently of the sharing module's own transport tests.
 export default function v139IntegrationTests(): void {
   describe('V139Integration', () => {
+    // Unit: switch away while a signed PUT fails; the old URL must not receive another body.
+    it('does_not_repeat_a_signed_upload_after_the_original_route_is_retired', 0, async () => {
+      let sent = 0;
+      let current = true;
+      let errorCode = '';
+      try {
+        await putAttachmentWithRetry(async (): Promise<number> => {
+          sent += 1;
+          current = false;
+          throw new Error('connection lost');
+        }, (): void => { if (!current) throw new Error('RELAY_ROUTE_CHANGED'); });
+      } catch (e) {
+        errorCode = e instanceof Error ? e.message : '';
+      }
+      expect(errorCode).assertEqual('RELAY_ROUTE_CHANGED');
+      expect(sent).assertEqual(1);
+    });
+
     // Unit tier: real creation producer + deferred final transport dispatch. A
     // relay replacement must revoke an old creation before its queue slot opens.
     it('cancelled_owner_creation_cannot_dispatch_after_the_owner_route_is_replaced', 0, async () => {

@@ -1532,27 +1532,23 @@ export class MessageStore {
     this.subscriptionAckedSessions.delete(sessionId);
     const previousCoverage = this.historyCoverageBySession.get(sessionId);
     if (previousCoverage !== undefined) previousCoverage.liveTailTrusted = false;
-    try {
-      if (this.linkOpener !== undefined) await this.linkOpener(deviceId);
-      await this.queueSubscriptionOperation(sessionId, async (): Promise<void> => {
-        if (recoveryGeneration !== this.recoveryGeneration
-          || !this.sessionLeaseCurrent(sessionId, deviceId, lease)) return;
-        await client.subscribe(deviceId, [sessionTopic(sessionId)]);
-      });
-      if (recoveryGeneration === this.recoveryGeneration
-        && this.sessionLeaseCurrent(sessionId, deviceId, lease)) {
-        this.subscriptionAckedSessions.add(sessionId);
-      }
-    } catch (e) {
-      this.retrySubscription(deviceId, sessionId, lease);
-    }
-    if (recoveryGeneration !== this.recoveryGeneration
-      || !this.sessionLeaseCurrent(sessionId, deviceId, lease)) return;
+    const current = (): boolean => recoveryGeneration === this.recoveryGeneration
+      && this.sessionLeaseCurrent(sessionId, deviceId, lease);
+    const link = this.linkOpener === undefined ? Promise.resolve() : this.linkOpener(deviceId);
+    // A delayed subscription acknowledgement must not block the latest history page.
+    void link.then((): Promise<void> => this.queueSubscriptionOperation(sessionId, async (): Promise<void> => {
+      if (!current()) return;
+      await client.subscribe(deviceId, [sessionTopic(sessionId)]);
+      if (current()) this.subscriptionAckedSessions.add(sessionId);
+    })).catch((): void => {
+      if (current()) this.retrySubscription(deviceId, sessionId, lease);
+    });
     const messageRevision = this.authoritativeMessageRevisions.get(sessionId) ?? 0;
     try {
-      const page = await this.requestVisibleHistory(deviceId, sessionId, false);
-      if (recoveryGeneration !== this.recoveryGeneration
-        || !this.sessionLeaseCurrent(sessionId, deviceId, lease)) return;
+      await link;
+      if (!current()) return;
+      const page = await this.requestVisibleHistory(deviceId, sessionId, false, '', true);
+      if (!current()) return;
       page.items.sort(sortMessagesAsc);
       const streaming = this.streamingBySession.get(sessionId);
       this.deferredAuthoritativeEmptySessions.update(sessionId,

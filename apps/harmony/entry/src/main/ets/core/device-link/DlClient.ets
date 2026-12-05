@@ -41,13 +41,8 @@ export function isSafeUnsentDlError(value: Object | undefined): boolean {
       || value.code === 'DEVICE_OFFLINE'
       || value.code === 'DEVICE_UNRESPONSIVE';
   }
-  const message = value instanceof Error ? value.message : '';
-  return message.indexOf('[NOT_CONNECTED]') >= 0
-    || message.indexOf('[DEVICE_LINK_NOT_CONNECTED]') >= 0
-    || message.indexOf('[BACKPRESSURE]') >= 0
-    || message.indexOf('[LINK_NOT_OPEN]') >= 0
-    || message.indexOf('[DEVICE_OFFLINE]') >= 0
-    || message.indexOf('[DEVICE_UNRESPONSIVE]') >= 0;
+  // Error text can come from an in-flight operation and is not proof of non-dispatch.
+  return false;
 }
 
 /**

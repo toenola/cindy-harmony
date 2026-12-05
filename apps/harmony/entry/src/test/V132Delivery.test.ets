@@ -65,7 +65,7 @@ class DeliveryClient extends DlClient {
   projection: Object = deliveryProjection();
   enqueueResult: Object = deliveryProjection();
   removeResult: Object = deliveryProjection();
-  enqueueFailure: DlError | undefined = undefined;
+  enqueueFailure: DlError | Error | undefined = undefined;
   removeFailure: DlError | undefined = undefined;
   projectionFailure: DlError | undefined = undefined;
   delayedProjection: DeliveryDeferred<Envelope> | undefined = undefined;
@@ -289,6 +289,21 @@ export default function v132DeliveryTests(): void {
         expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual('unknown');
         store.clearAll();
       }
+    });
+
+    // Unit: an untyped NOT_CONNECTED message is not evidence that a written enqueue never arrived.
+    it('does_not_replay_after_a_plain_connection_error_with_no_dispatch_proof', 0, async () => {
+      const client = new DeliveryClient();
+      client.projection = deliveryProjection('own', 'unknown');
+      client.enqueueFailure = new Error('[NOT_CONNECTED] response lost');
+      const store = ownedDeliveryStore(client);
+      await failedDelivery(store);
+      client.enqueueFailure = undefined;
+      store.activateSession('device', 'session');
+      await store.resyncDevice('device');
+      expect(client.writes()).assertEqual(1);
+      expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual('unknown');
+      store.clearAll();
     });
 
     it('explicit_unknown_from_an_idle_recheck_allows_manual_resend_with_the_same_client_id', 0, async () => {

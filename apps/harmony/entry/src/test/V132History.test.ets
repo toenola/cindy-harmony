@@ -151,12 +151,13 @@ class HistoryMockDlClient extends DlClient {
   rejectIntent: boolean = false;
   rejectDetails: boolean = false;
   subscriptionCount: number = 0;
+  subscribeReply: Promise<Envelope> | undefined = undefined;
   constructor() { super(new DlClientOptions()); }
   connectionIdentity(_deviceId: string): string { return String(this.epoch); }
   supportsHistoryView(_deviceId: string): boolean { return this.supported; }
   async subscribe(_deviceId: string, _topics: string[], _timeout: number = 0): Promise<Envelope> {
     this.subscriptionCount += 1;
-    return historySuccess(true);
+    return this.subscribeReply ?? historySuccess(true);
   }
   async unsubscribe(_deviceId: string, _topics: string[], _timeout: number = 0): Promise<Envelope> {
     return historySuccess(true);
@@ -356,6 +357,24 @@ export default function v132HistoryTests(): void {
       client.page = historyPage(historySummary('retry'));
       expect(await store.refreshHistoryView('device', 'session', lease)).assertTrue();
       expect(store.historyWorkPresentation('device', 'session', 'history-work:work')?.revision).assertEqual('retry');
+      await store.closeSession('session', 'device');
+    });
+    // Unit: a subscription ACK can arrive after the latest history reply on the same recovered link.
+    it('shows_recovered_history_without_waiting_for_subscription_ack', 0, async () => {
+      const client = new HistoryMockDlClient();
+      const store = new MessageStore();
+      store.attach(client);
+      client.page = projectedRows(['2']);
+      await store.openSession('device', 'session');
+      const ack = new HistoryDeferred();
+      client.subscribeReply = ack.promise;
+      client.page = projectedRows(['8']);
+      const recovery = store.resubscribeAndHeal('device', 'session');
+      await historySettle();
+      const displayedBeforeAck = messageIds(store.getMessages('session', 'device'));
+      ack.resolve(historySuccess(true));
+      await recovery;
+      expect(displayedBeforeAck).assertEqual('8');
       await store.closeSession('session', 'device');
     });
     // #15808 / unit, same task: latest page [8] is visible while its gap page waits.

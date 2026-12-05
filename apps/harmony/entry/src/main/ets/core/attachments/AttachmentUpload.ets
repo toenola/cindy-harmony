@@ -120,33 +120,31 @@ export async function presignUpload(
   throw new AttachmentUploadError('presign failed');
 }
 
-/** PUT 字节到 presign URL。 */
-export async function putUpload(
-  putUrl: string,
-  bytes: ArrayBuffer,
-  mimeType: string,
-): Promise<void> {
+/** The exact signed PUT may retry once only while its original route is still current. */
+export async function putAttachmentWithRetry(send: () => Promise<number>, assertCurrent: () => void): Promise<void> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assertCurrent();
+    let status: number;
+    try {
+      status = await send();
+    } catch (e) {
+      if (attempt === 0) continue;
+      throw e instanceof Error ? e : new AttachmentUploadError('upload failed');
+    }
+    assertCurrent();
+    if (status < 200 || status >= 300) throw new AttachmentUploadError('upload failed: ' + status);
+    return;
+  }
+}
+
+/** PUT 字节到 presign URL，不让切换前的旧地址在新会话下补发。 */
+async function putUpload(putUrl: string, bytes: ArrayBuffer, mimeType: string, generation: number): Promise<void> {
   const http = new HarmonyHttp();
   const headers: Record<string, string> = {};
   headers['Content-Type'] = mimeType.length > 0 ? mimeType : 'application/octet-stream';
   headers['x-oss-object-acl'] = 'private';
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let receivedStatus = false;
-    try {
-      const status = await http.uploadBytes(putUrl, 'PUT', headers, bytes);
-      receivedStatus = true;
-      if (status < 200 || status >= 300) {
-        throw new AttachmentUploadError(`upload failed: ${status}`);
-      }
-      return;
-    } catch (e) {
-      // OSS 已返回状态码时绝不自动重放；仅 transport exception 重试一次。
-      if (!receivedStatus && attempt === 0) continue;
-      if (e instanceof Error) throw e;
-      throw new AttachmentUploadError('upload failed');
-    }
-  }
-  throw new AttachmentUploadError('upload failed');
+  return putAttachmentWithRetry((): Promise<number> => http.uploadBytes(putUrl, 'PUT', headers, bytes),
+    (): void => RelayRoute.instance.assertGeneration(generation));
 }
 
 /** 获取 OSS 下载 URL（历史图片加载用；cindy-oss-attach 引用 → presign-get → OSS GET URL）。 */
@@ -282,7 +280,7 @@ export async function uploadImage(
   );
   try {
     RelayRoute.instance.assertGeneration(generation);
-    await putUpload(presigned.putUrl, processed.bytes, processed.mimeType);
+    await putUpload(presigned.putUrl, processed.bytes, processed.mimeType, generation);
   } catch (e) {
     // 上传失败：回收中转对象（best-effort）。
     try {
@@ -392,7 +390,7 @@ export async function uploadDocument(
   const presigned = await presignUpload(bytes.byteLength, mimeType, uploadExtForName(name), token);
   try {
     RelayRoute.instance.assertGeneration(generation);
-    await putUpload(presigned.putUrl, bytes, mimeType);
+    await putUpload(presigned.putUrl, bytes, mimeType, generation);
   } catch (e) {
     try { RelayRoute.instance.assertGeneration(generation); await deleteUpload(presigned.key, token); } catch (e2) {}
     if (e instanceof Error) throw e;

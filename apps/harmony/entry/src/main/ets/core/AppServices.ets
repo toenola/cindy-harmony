@@ -1295,14 +1295,16 @@ export class AppServices {
       }
     };
     events.onLinkClosed = (deviceId: string, reason: string) => {
+      this.linkedDevices.delete(deviceId);
       this.queuePresence.delete(deviceId);
       this.routingStore.invalidateDevice(deviceId);
-      this.modulePushListeners.forEach((listener): void => listener(deviceId, 'link-closed', reason));
       if (reason === 'revoked') {
+        this.messages.invalidatePeerLiveTailTrust(deviceId);
         void this.usageCards?.invalidateDevice(deviceId).catch((): void => {});
         hilog.warn(DOMAIN, TAG, 'access revoked by device %{public}s', deviceId.slice(0, 8));
         this.inputQueue.invalidateDevice(deviceId);
       }
+      this.modulePushListeners.forEach((listener): void => listener(deviceId, 'link-closed', reason));
     };
     events.onHelloAck = (ack: HelloAckPayload) => {
       // Custom relays can use a relay-local subject. It is not an official login/account transition.
