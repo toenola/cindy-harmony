@@ -1,4 +1,5 @@
-import { readObj, readStr } from '../tasks/TaskModels';
+import { readObj, readStr, RemoteSession } from '../tasks/TaskModels';
+import { OrcaWorker } from '../tasks/OrcaCollaboration';
 import { deviceDisplayName } from '../tasks/DeviceDisplayName';
 
 const MCP_APP_PLUGIN_PREFIX = 'mcp-app:';
@@ -39,6 +40,62 @@ export class MessageSourceBadge {
   kind: string = '';
   id: string = '';
   name: string = '';
+}
+
+export class TaskSourceTarget {
+  deviceId: string = '';
+  sessionId: string = '';
+  messageClientId: string = '';
+  title: string = '';
+}
+
+function sourceTarget(sessionId: string, messageClientId: string, deviceId: string): TaskSourceTarget | undefined {
+  if (!sessionId || !deviceId) return undefined;
+  const split = sessionId.indexOf('::');
+  if (split === 0 || (split >= 0 && split === sessionId.length - 2)) return undefined;
+  const target = new TaskSourceTarget();
+  target.deviceId = split < 0 ? deviceId : sessionId.slice(0, split);
+  target.sessionId = split < 0 ? sessionId : sessionId.slice(split + 2);
+  const anchor = messageClientId.trim();
+  if (anchor.length <= 256 && !/[\u0000-\u0020\u007f\u2028\u2029]/.test(anchor)) target.messageClientId = anchor;
+  return target;
+}
+
+/** Source navigation only uses the host's display metadata, never body text or delivery receipts. */
+export function messageTaskSource(meta: Record<string, Object>, deviceId: string,
+  sharedGuest: boolean): TaskSourceTarget | undefined {
+  if (sharedGuest || readStr(readObj(meta, 'sourcePlugin'), 'pluginId')) return undefined;
+  const origin = readObj(meta, 'origin');
+  const kind = readStr(origin, 'kind');
+  if (kind !== 'session' && kind !== 'orca') return undefined;
+  if (origin['groupRequest'] || origin['groupThread']) return undefined;
+  const count = origin['autoBridgeBatchCount'];
+  if (kind === 'orca' && origin['autoBridge'] === true && typeof count === 'number' && Number.isSafeInteger(count)
+    && count >= 2) return undefined;
+  return sourceTarget(readStr(origin, 'senderSessionId').trim(), readStr(origin, 'senderMessageClientId'), deviceId);
+}
+
+export function taskCreationSource(session: RemoteSession | undefined, deviceId: string,
+  sharedGuest: boolean): TaskSourceTarget | undefined {
+  const source = session?.createdBySession;
+  if (sharedGuest || session?.orcaRemoteLead || source === undefined) return undefined;
+  const target = sourceTarget(source.sessionId.trim(), source.messageClientId, deviceId);
+  if (target !== undefined) target.title = sanitizeSourceName(source.title);
+  return target;
+}
+
+/** A Lead-side shadow refers to the real Worker session on its execution computer. */
+export function resolveWorkerTaskSource(target: TaskSourceTarget, leadDevice: string,
+  workers: OrcaWorker[]): TaskSourceTarget {
+  if (target.deviceId !== leadDevice) return target;
+  const worker = workers.find((item: OrcaWorker): boolean => item.leadSideSessionId === target.sessionId);
+  if (worker === undefined) return target;
+  const resolved = new TaskSourceTarget();
+  resolved.deviceId = worker.deviceId;
+  resolved.sessionId = worker.sessionId;
+  resolved.messageClientId = target.messageClientId;
+  resolved.title = target.title;
+  return resolved;
 }
 
 export function sanitizeSourceName(value: string): string {

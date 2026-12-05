@@ -2,13 +2,19 @@ import { describe, expect, it } from '@ohos/hypium';
 import { stripGoalVerdictBlock } from '../main/ets/core/messages/InternalOutputSanitizer';
 import { PresenceSnapshot } from '../main/ets/core/device-link/DlProtocol';
 import { TaskStore } from '../main/ets/core/tasks/TaskStore';
+import { parseOrcaWorkers } from '../main/ets/core/tasks/OrcaCollaboration';
 import { DeviceView } from '../main/ets/core/tasks/TaskModels';
-import { formatWorkDuration, messageSourceBadges, sanitizeSourceName } from '../main/ets/core/messages/MessageSourcePresentation';
+import { formatWorkDuration, messageSourceBadges, messageTaskSource, resolveWorkerTaskSource,
+  sanitizeSourceName, taskCreationSource, TaskSourceTarget } from '../main/ets/core/messages/MessageSourcePresentation';
 import {
   OrcaCollabPresentation, orcaCollabCanExpand, projectOrcaDispatchCard, projectOrcaPersistedMessage,
 } from '../main/ets/core/messages/MessageRender';
 import { sentSessionMessageChipLabel } from '../main/ets/core/messages/SentQuotePresentation';
-import { parseMessage, readStr, RemoteMessage } from '../main/ets/core/tasks/TaskModels';
+import { parseMessage, parseSession, readStr, RemoteMessage } from '../main/ets/core/tasks/TaskModels';
+
+function presentationRecord(json: string): Record<string, Object> {
+  return JSON.parse(json) as Record<string, Object>;
+}
 
 function presentationDeviceMeta(deviceId: string, platform: string, name: string = ''): Record<string, Object> {
   const device: Record<string, Object> = {};
@@ -52,6 +58,51 @@ function presentationOrcaMessage(direction: string, body: Object, serialized: bo
 
 export default function v132PresentationTests() {
   describe('V132Presentation', () => {
+    // Unit, #15769: source display metadata from a new or old Host determines the navigation route.
+    it('projects_task_source_anchors_and_keeps_an_old_source_openable', 0, () => {
+      const stamped = presentationRecord('{"origin":{"kind":"session","senderSessionId":"computer-b::origin","senderMessageClientId":"msg-1"}}');
+      const target = messageTaskSource(stamped, 'computer-a', false) as TaskSourceTarget;
+      expect(target.deviceId).assertEqual('computer-b');
+      expect(target.sessionId).assertEqual('origin');
+      expect(target.messageClientId).assertEqual('msg-1');
+      const legacy = presentationRecord('{"origin":{"kind":"session","senderSessionId":"origin","senderMessageClientId":"bad anchor"}}');
+      const old = messageTaskSource(legacy, 'computer-a', false) as TaskSourceTarget;
+      expect(old.deviceId).assertEqual('computer-a');
+      expect(old.sessionId).assertEqual('origin');
+      expect(old.messageClientId).assertEqual('');
+    });
+
+    // Unit, #15769: callers never obtain a clickable identity for a guest or an aggregate Worker report.
+    it('does_not_navigate_guest_group_or_batched_worker_sources', 0, () => {
+      const plain = presentationRecord('{"origin":{"kind":"session","senderSessionId":"origin","senderMessageClientId":"secret"}}');
+      const group = presentationRecord('{"origin":{"kind":"session","senderSessionId":"origin","groupThread":{"groupId":"group"}}}');
+      const batch = presentationRecord('{"origin":{"kind":"orca","senderSessionId":"worker","autoBridge":true,"autoBridgeBatchCount":2}}');
+      expect(messageTaskSource(plain, 'computer', true) === undefined).assertTrue();
+      expect(messageTaskSource(group, 'computer', false) === undefined).assertTrue();
+      expect(messageTaskSource(batch, 'computer', false) === undefined).assertTrue();
+    });
+
+    // Unit, #15769: a Lead-side Worker shadow and its execution session use different IDs.
+    it('opens_the_real_remote_worker_without_losing_the_message_anchor', 0, () => {
+      const origin = presentationRecord('{"origin":{"kind":"orca","senderSessionId":"shadow","senderMessageClientId":"source-row"}}');
+      const peer = presentationRecord('{"id":"worker","sessionId":"shadow","executionDevice":{"deviceId":"remote","remoteSessionId":"worker-task"}}');
+      const target = resolveWorkerTaskSource(messageTaskSource(origin, 'lead', false) as TaskSourceTarget,
+        'lead', parseOrcaWorkers([peer], 'lead'));
+      expect(target.deviceId).assertEqual('remote');
+      expect(target.sessionId).assertEqual('worker-task');
+      expect(target.messageClientId).assertEqual('source-row');
+    });
+
+    // Unit, #15769: heading links use the createdBySession stamp, not message metadata.
+    it('projects_the_created_by_task_heading_only_for_the_owner', 0, () => {
+      const owner = parseSession(presentationRecord('{"id":"task","createdBySession":{"sessionId":"source","title":"Planning","messageClientId":"row"}}'));
+      const target = taskCreationSource(owner, 'computer', false) as TaskSourceTarget;
+      expect(target.sessionId).assertEqual('source');
+      expect(target.title).assertEqual('Planning');
+      expect(target.messageClientId).assertEqual('row');
+      expect(taskCreationSource(owner, 'computer', true) === undefined).assertTrue();
+    });
+
     it('keeps_all_source_devices_without_adding_phones_to_control_targets', 0, () => {
       const store = new TaskStore();
       const phone = new DeviceView();
