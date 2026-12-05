@@ -1057,6 +1057,14 @@
     {"name": "v142_automation_skipped", "value": "已跳过"},
     {"name": "v142_automation_recurring", "value": "重复运行"},
     {"name": "v142_automation_once", "value": "仅运行一次"},
-    {"name": "v142_automation_webhook", "value": "Webhook 触发"}
+    {"name": "v142_automation_webhook", "value": "Webhook 触发"},
+    {"name": "v142_home_task_actions", "value": "任务操作"},
+    {"name": "v142_home_ai_rename", "value": "AI 改名"},
+    {"name": "v142_ai_title_generating", "value": "正在生成名称"},
+    {"name": "v142_home_select_tasks", "value": "多选"},
+    {"name": "v142_ai_title_no_material", "value": "任务还没有可用于起名的内容"},
+    {"name": "v142_ai_title_provider_unsupported", "value": "当前模型来源不支持自动起名"},
+    {"name": "v142_ai_title_unsupported", "value": "电脑暂不支持 AI 改名，请更新后重试"},
+    {"name": "v142_ai_title_offline", "value": "电脑连接不可用，稍后再试"}
   ]
 }

@@ -1,5 +1,7 @@
 import { FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
 import { UiListRow } from '../components/common/UiList';
+import { generateTaskTitle, taskAllowsAiRename, taskTitleGenerationCanApply, taskTitleFailureKey } from '../core/tasks/TaskTitleGeneration';
+import { DlInvokeOptions } from '../core/device-link/DlClient';
 import { i18n } from '@kit.LocalizationKit';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { CompanionStrip, readCompanionCompact, writeCompanionCompact } from '../components/companions/CompanionStrip';
@@ -63,7 +65,7 @@ import { harmonyV12String } from '../core/HarmonyStrings';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { RemoteSession, readStr, sessionProjectDirectory } from '../core/tasks/TaskModels';
 import { HomeModulePanel, HomeModuleRequest } from '../components/HomeModulePanel';
-import { SessionLiveActivity, SessionMetaPatch } from '../core/tasks/TaskStore';
+import { SessionLiveActivity, SessionMetaPatch, unwrapInvokeResult } from '../core/tasks/TaskStore';
 import {
   listTaskSearchProjects,
   TaskSearchAgentFilter,
@@ -262,6 +264,9 @@ struct TaskListPage {
   @State taskSearchProjectKeys: string[] = [];
   @State refreshing: boolean = false;
   @State sessionActionBusy: boolean = false;
+  @State private taskMenuKey: string = '';
+  @State private titleGeneratingKey: string = '';
+  @State private titleUnsupportedHosts: Map<string, string> = new Map();
   @State private bulkMoreOpen: boolean = false;
   @State bulkMode: boolean = false;
   @State selectedEntryKeys: string[] = [];
@@ -539,6 +544,8 @@ struct TaskListPage {
   aboutToDisappear(): void {
     this.pageLifecycleGeneration += 1;
     this.pageActive = false;
+    this.taskMenuKey = '';
+    this.titleGeneratingKey = '';
     this.routePresentation = undefined;
     this.pluginIconTargets = '';
     this.pluginIconGeneration++;
@@ -1192,6 +1199,8 @@ struct TaskListPage {
     const epoch = AppServices.instance.auth.sessionEpoch;
     if (epoch === this.residentAccountEpoch) return;
     this.residentAccountEpoch = epoch;
+    this.taskMenuKey = '';
+    this.titleUnsupportedHosts = new Map();
     this.routeSelectionKey = '';
     this.routePresentation = undefined;
     this.closeUsage();
@@ -2278,6 +2287,62 @@ struct TaskListPage {
         : outcome.state === 'unknown' ? (patch.status === 'deleted' ? 'task_mutation_delete_unknown' : 'task_mutation_update_unknown')
           : 'task_mutation_rejected'));
     return outcome.state === 'confirmed';
+  }
+
+  private titleHostIdentity(device: string): string {
+    const app = AppServices.instance;
+    return app.moduleScope + ':' + app.client.connectionIdentity(device);
+  }
+
+  private canGenerateListTitle(entry: TaskListEntry): boolean {
+    const device = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === entry.deviceId);
+    return !this.sessionActionBusy && this.connectionStatus === 'online' && device?.online === true
+      && device.remoteControlEnabled && taskAllowsAiRename(entry.session, entry.deviceId)
+      && this.titleUnsupportedHosts.get(entry.deviceId) !== this.titleHostIdentity(entry.deviceId);
+  }
+
+  private async generateListTitle(entry: TaskListEntry): Promise<void> {
+    if (!this.canGenerateListTitle(entry)) return;
+    this.taskMenuKey = '';
+    const app = AppServices.instance;
+    const lifecycle = this.pageLifecycleGeneration, owner = app.moduleScope, account = app.auth.sessionEpoch;
+    const titleBefore = entry.session.title, statusBefore = entry.session.status;
+    const ownsAction = (): boolean => this.pageActive && lifecycle === this.pageLifecycleGeneration
+      && owner === app.moduleScope && account === app.auth.sessionEpoch;
+    const current = (): boolean => ownsAction() && this.devices.some((device: PresenceSnapshot): boolean => device.deviceId === entry.deviceId
+        && device.online && device.remoteControlEnabled)
+      && taskTitleGenerationCanApply(app.tasks.getSessions(entry.deviceId).find((row: RemoteSession): boolean =>
+        row.id === entry.session.id), titleBefore, statusBefore);
+    this.sessionActionBusy = true;
+    this.titleGeneratingKey = entry.key;
+    let hostIdentity = this.titleHostIdentity(entry.deviceId);
+    try {
+      await app.openLink(entry.deviceId);
+      if (!current()) return;
+      hostIdentity = this.titleHostIdentity(entry.deviceId);
+      const title = await generateTaskTitle(entry.session.id,
+        async (channel: string, args: Object[]): Promise<Object | undefined> => {
+          const request = new DlInvokeOptions(); request.channel = channel; request.args = args;
+          request.preSend = (): void => { if (!current()) throw new Error('TITLE_ACTION_CANCELLED'); };
+          return unwrapInvokeResult(await app.client.invoke(entry.deviceId, request));
+        });
+      if (!current() || title === titleBefore) return;
+      const patch = new SessionMetaPatch(); patch.title = title;
+      await this.applySessionPatch(entry, patch);
+    } catch (error) {
+      if (!ownsAction()) return;
+      const key = taskTitleFailureKey(error as Object);
+      if (key === 'v142_ai_title_unsupported') {
+        const unsupported = new Map(this.titleUnsupportedHosts);
+        unsupported.set(entry.deviceId, hostIdentity); this.titleUnsupportedHosts = unsupported;
+      }
+      uiToast(this.getUIContext(), this.v12String(key));
+    } finally {
+      if (lifecycle === this.pageLifecycleGeneration) {
+        this.sessionActionBusy = false;
+        this.titleGeneratingKey = '';
+      }
+    }
   }
 
   private async togglePinned(entry: TaskListEntry): Promise<void> {
@@ -4058,6 +4123,14 @@ struct TaskListPage {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
+      if (!this.bulkMode) {
+        UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: this.v12String('v142_home_task_actions'),
+          loading: this.titleGeneratingKey === entry.key,
+          loadingLabel: $r('app.string.v142_ai_title_generating'),
+          onAction: (): void => { this.taskMenuKey = entry.key; } })
+          .bindMenu(this.taskMenuKey === entry.key, this.taskActionMenu(entry),
+            uiMenuOptions((): void => { if (this.taskMenuKey === entry.key) this.taskMenuKey = ''; }, Placement.BottomRight))
+      }
     }
     .width('auto')
     .constraintSize({
@@ -4077,6 +4150,23 @@ struct TaskListPage {
         .onAction(() => this.beginBulkSelection(entry)),
     )
     .onClick(() => this.openSession(entry))
+  }
+
+  @Builder
+  taskActionMenu(entry: TaskListEntry) {
+    Menu() {
+      if (this.canGenerateListTitle(entry)) {
+        MenuItem({ content: $r('app.string.v142_home_ai_rename') })
+          .onClick((): void => { void this.generateListTitle(entry); })
+      }
+      MenuItem({ content: entry.session.pinnedAt ? '取消置顶' : '置顶' }).enabled(!this.sessionActionBusy)
+        .onClick((): void => { this.taskMenuKey = ''; void this.togglePinned(entry); })
+      MenuItem({ content: entry.session.status === 'archived' ? '取消归档' : $r('app.string.v139_home_archive') })
+        .enabled(!this.sessionActionBusy)
+        .onClick((): void => { this.taskMenuKey = ''; void this.archiveOrRestore(entry); })
+      MenuItem({ content: $r('app.string.v142_home_select_tasks') })
+        .onClick((): void => { this.taskMenuKey = ''; this.beginBulkSelection(entry); })
+    }
   }
 
   @Builder

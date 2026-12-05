@@ -653,6 +653,14 @@
     {"name": "v142_automation_skipped", "value": "已略過"},
     {"name": "v142_automation_recurring", "value": "重複執行"},
     {"name": "v142_automation_once", "value": "僅執行一次"},
-    {"name": "v142_automation_webhook", "value": "Webhook 觸發"}
+    {"name": "v142_automation_webhook", "value": "Webhook 觸發"},
+    {"name": "v142_home_task_actions", "value": "任務操作"},
+    {"name": "v142_home_ai_rename", "value": "AI 改名"},
+    {"name": "v142_ai_title_generating", "value": "正在產生名稱"},
+    {"name": "v142_home_select_tasks", "value": "多選"},
+    {"name": "v142_ai_title_no_material", "value": "任務尚無可用於命名的內容"},
+    {"name": "v142_ai_title_provider_unsupported", "value": "目前模型來源不支援自動命名"},
+    {"name": "v142_ai_title_unsupported", "value": "電腦暫不支援 AI 改名，請更新後再試"},
+    {"name": "v142_ai_title_offline", "value": "電腦連線無法使用，請稍後再試"}
   ]
 }

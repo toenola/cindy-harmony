@@ -653,6 +653,14 @@
     {"name": "v142_automation_skipped", "value": "Skipped"},
     {"name": "v142_automation_recurring", "value": "Recurring"},
     {"name": "v142_automation_once", "value": "One time"},
-    {"name": "v142_automation_webhook", "value": "Webhook trigger"}
+    {"name": "v142_automation_webhook", "value": "Webhook trigger"},
+    {"name": "v142_home_task_actions", "value": "Task actions"},
+    {"name": "v142_home_ai_rename", "value": "Rename with AI"},
+    {"name": "v142_ai_title_generating", "value": "Generating a title"},
+    {"name": "v142_home_select_tasks", "value": "Select tasks"},
+    {"name": "v142_ai_title_no_material", "value": "This task has no content to name yet"},
+    {"name": "v142_ai_title_provider_unsupported", "value": "The current model source does not support title generation"},
+    {"name": "v142_ai_title_unsupported", "value": "This computer does not support AI renaming. Update it and try again."},
+    {"name": "v142_ai_title_offline", "value": "The computer connection is unavailable. Try again later."}
   ]
 }
