@@ -39,6 +39,8 @@ const COMPOSER_SURFACE_RADIUS = COMPOSER_COLLAPSED_HEIGHT / 2;
 
 /** 待发送图片（上传状态机：uploading → ready / failed）。 */
 export class ComposerImage {
+  creationOwned: boolean = false;
+  uploadTask: Promise<void> = Promise.resolve();
   /** 跨 @Prop 深拷贝仍可定位父页面真实条目的本地 ID。 */
   localId: string = createComposerAttachmentLocalId();
   uri: string = '';

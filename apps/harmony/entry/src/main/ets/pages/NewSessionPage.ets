@@ -1,3 +1,5 @@
+import { NewSessionRuntimePreparation } from '../core/tasks/NewSessionRuntimePreparation';
+import { NewSessionAttachments } from '../core/attachments/NewSessionAttachments';
 import { modelRouteQuotaHints, readModelRouteQuotas } from '../core/model-routing/ModelRouteQuota';
 import { routeDefaultEffort, routeEffortOverride } from '../core/model-routing/ModelRoutingModels';
 import { CatalogDisplayLease, CatalogReadTime, CatalogRefreshGate, catalogAccessDenied } from '../core/tasks/CatalogDisplayLease';
@@ -56,8 +58,8 @@ import {
 import { IncomingComposerPagePort } from '../core/IncomingComposerPagePort';
 import { IncomingShareDestination } from '../core/incoming-share/IncomingShareStore';
 import { IncomingComposerDelivery, IncomingComposerFile, incomingComposerReceipts } from '../core/incoming-share/IncomingComposerDraftBridge';
-import { ModelRoute, ModelRouteRow, buildModelRoutingNote } from '../core/model-routing/ModelRoutingModels';
-import { routedAcpEngine, routedAcpExecutionDevice, routedAcpPermission, routedCreationRuntime } from '../core/model-routing/ModelRoutingCreation';
+import { ModelRouteRow, buildModelRoutingNote } from '../core/model-routing/ModelRoutingModels';
+import { routedAcpPermission } from '../core/model-routing/ModelRoutingCreation';
 import { AppServices } from '../core/AppServices';
 import { ModelRoutingContext, ModelRoutingSnapshot, ModelRoutingTicket } from '../core/model-routing/ModelRoutingStore';
 import { ModelRoutingPanel } from '../components/model-routing/ModelRoutingPanel';
@@ -567,14 +569,22 @@ export struct NewSessionPageContent {
       this.workspaceKind = editDraft.workspaceKind === 'project' ? 'project' : 'dialogue';
       this.workingDir = editDraft.workingDir;
       this.applyNewSessionInput(editDraft.text);
-      this.composerImages = this.editDraftImages(editDraft.images);
+      this.composerImages = this.editDraftImages(editDraft.images, editDraft.attachments !== null);
       this.fileQueue.files = [];
       this.composerFiles = [];
-      const restoredFiles = this.fileQueue.restoreReady(editDraft.files);
+      const restoredFiles = this.fileQueue.restoreReady(editDraft.files, editDraft.attachments !== null);
       const missingAttachments = editDraft.images.length - this.composerImages.length
         + editDraft.files.length - restoredFiles;
       if (missingAttachments > 0) {
         this.error = `有 ${missingAttachments} 个附件因数量上限未恢复`;
+      }
+      if (editDraft.attachments !== null) {
+        editDraft.attachments.release();
+        this.composerImages = editDraft.attachments.images.concat(this.composerImages);
+        this.fileQueue.swapTray(editDraft.attachments.files.concat(this.fileQueue.files));
+        if (this.composerImages.length + this.fileQueue.files.length > MAX_COMPOSER_IMAGES) {
+          this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v142_creation_attachment_limit');
+        }
       }
       this.resolveEditDraftImagePreviews();
       this.incomingRestored = true;
@@ -904,9 +914,9 @@ export struct NewSessionPageContent {
     return 'claude-code';
   }
 
-  private editDraftImages(refs: RemoteImageRef[]): ComposerImage[] {
+  private editDraftImages(refs: RemoteImageRef[], preserveAll: boolean = false): ComposerImage[] {
     const images: ComposerImage[] = [];
-    for (let i = 0; i < refs.length && images.length < MAX_COMPOSER_IMAGES; i++) {
+    for (let i = 0; i < refs.length && (preserveAll || images.length < MAX_COMPOSER_IMAGES); i++) {
       const image = new ComposerImage();
       image.uri = refs[i].base64.length > 0
         ? `data:${refs[i].mimeType.length > 0 ? refs[i].mimeType : 'image/png'};base64,${refs[i].base64}`
@@ -1666,7 +1676,7 @@ export struct NewSessionPageContent {
 
   private isCurrentComposerImageUpload(image: ComposerImage, revision: number): boolean {
     return isUploadRevisionCurrent(
-      image.uploadRevision, revision, image.removed, this.composerImages.indexOf(image) >= 0);
+      image.uploadRevision, revision, image.removed, image.creationOwned || this.composerImages.indexOf(image) >= 0);
   }
 
   private startComposerImageUpload(
@@ -1681,7 +1691,8 @@ export struct NewSessionPageContent {
     image.uploadRevision += 1;
     const revision = image.uploadRevision;
     this.syncComposerImages();
-    buildImageCandidate(image.uri, index).then((candidate) => {
+    const uploadDevice = this.selectedDeviceId;
+    image.uploadTask = buildImageCandidate(image.uri, index).then((candidate) => {
       if (!this.isCurrentComposerImageUpload(image, revision)) {
         throw new Error('stale image upload');
       }
@@ -1692,7 +1703,7 @@ export struct NewSessionPageContent {
           throw new Error('stale image upload');
         }
         if (token === null || token.length === 0) throw new Error('未登录');
-        return uploadImage(candidate, token, this.selectedDeviceId);
+        return uploadImage(candidate, token, uploadDevice);
       });
     }).then((ref: RemoteImageRef) => {
       if (!this.isCurrentComposerImageUpload(image, revision)) {
@@ -1782,18 +1793,7 @@ export struct NewSessionPageContent {
     if (!this.canCreateOnDevice(this.selectedDeviceId) || this.runtimeCatalogScope !== this.currentRuntimeScope()
       || !this.runtimeDefaultsSettled || (!routeChosen && plugin?.availability !== 'available' && !newSessionRuntimeCanCreate(this.runtimeDefaultsSettled, this.runtimeCatalogReady,
         this.selectedAgentKind, this.currentRuntimeChoice(), this.modelVisibilityOverrides))) return false;
-    let readyCount = 0;
-    for (let i = 0; i < this.composerImages.length; i++) {
-      const image = this.composerImages[i];
-      if (image.status !== 'ready' || image.ref === null) return false;
-      readyCount += 1;
-    }
-    for (let i = 0; i < this.composerFiles.length; i++) {
-      const file = this.composerFiles[i];
-      if (file.status !== 'ready' || file.ref === null) return false;
-      readyCount += 1;
-    }
-    return this.input.trim().length > 0 || readyCount > 0;
+    return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && this.hasComposerContent();
   }
 
   private removeComposerFile(localId: string): void {
@@ -2899,119 +2899,19 @@ export struct NewSessionPageContent {
     return session;
   }
 
-  /** Resolve runtime permissions/plan/speed against the final target engine without changing
-   * the user's underlying draft, preferences or selected model. */
-  private async applyRoutingCreation(params: NewSessionCreationParams, route: ModelRoute, isCurrent: () => boolean): Promise<void> {
-    if (route.agentKind === 'acp') {
-      if (this.workspaceKind === 'project' && this.worktreeEnabled) throw new Error('MODEL_ROUTING_ENGINE_UNSUPPORTED');
-      const executionDevice = routedAcpExecutionDevice(route.agentDeviceId, params.deviceId);
-      const host = executionDevice || params.deviceId;
-      const engines = await AppServices.instance.pluginEngines.load(host);
-      if (!isCurrent()) throw new Error('MODEL_ROUTING_STALE');
-      const engine = routedAcpEngine(route, engines, host !== params.deviceId);
-      const data: Record<string, Object> = {};
-      const runtime = routedCreationRuntime(route, data, undefined,
-        this.permissionMode === 'plan' ? this.permissionModeBeforePlan : this.permissionMode, this.planModeEnabled, engine);
-      const permission = runtime.permissionMode;
-      params.createOptions = pluginCreateOptions(params.createOptions, engine, route.model, executionDevice);
-      params.createOptions['permissionMode'] = permission;
-      params.createOptions['planMode'] = false;
-      params.planModeArm = false;
-      params.legacyPlanRestore = '';
-      params.session.agentKind = 'acp';
-      params.session.model = route.model;
-      params.session.providerId = route.providerId;
-      params.session.agentDeviceId = executionDevice;
-      params.session.permissionMode = permission;
-      params.session.planModeEnabled = permission === 'plan';
-      params.createOptions['effort'] = runtime.effort;
-      params.session.effort = runtime.effort;
-      params.session.fastMode = false;
-      params.session.fastModeTier = '';
-      return;
-    }
-    const kind: NewAgentKind = route.agentKind === 'codex' ? 'codex' : route.agentKind === 'pi' ? 'pi' : 'claude-code';
-    const capabilitiesRequest = new DlInvokeOptions(); capabilitiesRequest.channel = 'maker:get-capabilities'; capabilitiesRequest.args = [kind];
-    const rawCapabilities = unwrapInvokeResult(await AppServices.instance.client.invoke(params.deviceId, capabilitiesRequest));
-    if (!isCurrent()) throw new Error('MODEL_ROUTING_STALE');
-    const capabilities = recordOrEmpty(rawCapabilities);
-    if (!Array.isArray(capabilities['permissionModes'])) throw new Error('MODEL_ROUTING_CAPABILITIES_UNAVAILABLE');
-    let row: RuntimeModelOption | undefined = undefined;
-    if (!route.agentDeviceId) {
-      const providerRequest = new DlInvokeOptions(); providerRequest.channel = 'maker:provider:list';
-      const providerOptions = new ProviderListOptions(); providerOptions.capabilities = ['provider-logo-kinds-v2']; providerRequest.args = [providerOptions];
-      try {
-        const payload = unwrapInvokeResult(await AppServices.instance.client.invoke(params.deviceId, providerRequest));
-        if (!isCurrent()) throw new Error('MODEL_ROUTING_STALE');
-        if (!hasProviderCatalog(payload)) throw new Error('MODEL_ROUTING_CATALOG_INVALID');
-        const rows = parseComposerProviderModelOptions(payload, kind, parseModelVisibilityOverrides(payload), undefined);
-        row = rows.find((option: RuntimeModelOption): boolean => option.id === route.model && option.providerId === route.providerId);
-        if (!row || row.suspended || row.availability === 'requires_payment') throw new Error('MODEL_ROUTING_SOURCE_UNAVAILABLE');
-      } catch (error) {
-        if (!providerCatalogUnavailable(String(error))) {
-          if (error instanceof Error) throw error; throw new Error('MODEL_ROUTING_CATALOG_UNAVAILABLE');
-        }
-        // An older host may resolve routes but lack the provider catalogue. Trust its concrete
-        // resolution, never a same-name provider from another computer or the old draft.
-      }
-    } else {
-      const hint: ModelSelectionHint = { model: route.model, providerId: route.providerId };
-      row = remoteAgentModelOptions(this.remoteAgentCatalogList, kind, hint, route.agentDeviceId).find((option: RuntimeModelOption): boolean =>
-        option.agentDeviceId === route.agentDeviceId && option.providerId === route.providerId && option.id === route.model);
-    }
-    if (!isCurrent()) throw new Error('MODEL_ROUTING_STALE');
-    const runtime = routedCreationRuntime(route, capabilities, row,
-      this.permissionMode === 'plan' ? this.permissionModeBeforePlan : this.permissionMode, this.planModeEnabled);
-    const options: Record<string, Object> = {};
-    for (const key of Object.keys(params.createOptions)) {
-      if (key !== 'agentDeviceId' && key !== 'effort') options[key] = params.createOptions[key];
-    }
-    params.createOptions = options;
-    params.createOptions['agentKind'] = kind; params.createOptions['model'] = route.model;
-    params.createOptions['providerId'] = route.providerId;
-    if (route.agentDeviceId) params.createOptions['agentDeviceId'] = route.agentDeviceId;
-    if (runtime.effort) params.createOptions['effort'] = runtime.effort;
-    params.createOptions['permissionMode'] = runtime.permissionMode; params.createOptions['planMode'] = runtime.planMode;
-    params.createOptions['fastMode'] = runtime.fastMode;
-    params.planModeArm = runtime.planModeArm; params.legacyPlanRestore = runtime.legacyPlanRestore;
-    params.session.agentKind = kind === 'claude-code' ? 'cc' : kind;
-    params.session.model = route.model; params.session.providerId = route.providerId; params.session.agentDeviceId = route.agentDeviceId;
-    params.session.effort = runtime.effort; params.session.permissionMode = runtime.permissionMode;
-    params.session.planModeEnabled = runtime.planModeEnabled;
-    params.session.fastMode = runtime.fastMode === true || runtime.fastMode === MODEL_SPEED_ULTRAFAST;
-    params.session.fastModeTier = runtime.fastMode === MODEL_SPEED_ULTRAFAST ? MODEL_SPEED_ULTRAFAST : '';
-  }
-
   private async send(): Promise<void> {
     const text = this.input.trim();
     if (this.creating || !this.incomingRestored || this.incomingBusy || this.incomingBlocked || this.pickingImages || this.pickingFiles) return;
     if (!this.incomingDraftMatchesTarget()) {
       this.error = harmonyV12String(this.getUIContext().getHostContext(), 'incoming_share_failed'); return;
     }
-    let uploading = false;
-    let failed = false;
-    for (let i = 0; i < this.composerImages.length; i++) {
-      if (this.composerImages[i].status === 'uploading') uploading = true;
-      if (this.composerImages[i].status === 'failed') failed = true;
+    if (this.composerImages.length + this.fileQueue.files.length > MAX_COMPOSER_IMAGES) {
+      this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v142_creation_attachment_limit'); return;
     }
-    if (uploading) {
-      uiToast(this.getUIContext(), '图片上传中，请稍候');
-      return;
-    }
-    if (failed) {
-      uiToast(this.getUIContext(), '请重试或移除上传失败的图片');
-      return;
-    }
-    if (this.fileQueue.hasUploading()) {
-      uiToast(this.getUIContext(), '文件上传中，请稍候');
-      return;
-    }
-    if (this.fileQueue.hasFailed()) {
-      uiToast(this.getUIContext(), '请重试或移除上传失败的文件');
-      return;
-    }
-    const readyImages = this.readyComposerImages();
-    const readyFiles = this.readyComposerFiles();
+    const attachments = new NewSessionAttachments(this.selectedDeviceId, this.composerImages, this.fileQueue.files);
+    attachments.failureText = harmonyV12String(this.getUIContext().getHostContext(), 'v142_creation_attachments_failed');
+    const readyImages = attachments.previewImages();
+    const readyFiles = attachments.previewFiles();
     if (text.length === 0 && readyImages.length === 0 && readyFiles.length === 0) return;
     if (!this.canCreateOnDevice(this.selectedDeviceId)) {
       this.error = '请选择一台在线且允许远程控制的电脑';
@@ -3046,7 +2946,6 @@ export struct NewSessionPageContent {
     this.voiceRun.clearRecovery();
     this.voiceLearning?.flush();
     this.creating = true;
-    if (!pluginChosen && !routeChosen) await this.loadProviderModelOptions(agent, deviceId, generation);
     if (!isCurrent()) {
       this.creating = false;
       return;
@@ -3091,6 +2990,7 @@ export struct NewSessionPageContent {
     const firstMessageClientId = AppServices.instance.inputQueue.createDocumentClientId();
     const params = new NewSessionCreationParams();
     params.deviceId = this.selectedDeviceId;
+    params.attachments = attachments;
     params.session = this.buildOptimisticSession(sessionId, text, readyImages, readyFiles);
     params.createOptions = this.createOptions(sessionId);
     if (pluginChosen && plugin !== undefined) {
@@ -3128,55 +3028,46 @@ export struct NewSessionPageContent {
     params.planModeArm = !pluginChosen && this.planModeNative && this.planModeEnabled;
     params.legacyPlanRestore = !pluginChosen && !this.planModeNative && this.planModeEnabled
       ? (this.permissionModeBeforePlan || this.permissionMode) : '';
-    let routeTicket: ModelRoutingTicket | null = null;
-    if (this.selectedRouteId && this.selectedRouteDevice === deviceId) {
-      const routing = AppServices.instance.modelRouting;
-      const context = new ModelRoutingContext();
-      context.hasImages = readyImages.length > 0;
-      context.effort = this.routeTaskEffort;
-      if (this.routingSnapshot.catalog?.expandedRoutes.some((row: ModelRouteRow): boolean => row.id === this.selectedRouteId) === true) {
-        context.fastMode = fastModeWireValue(this.fastMode, this.fastModeTier);
-      }
-      try {
-        routeTicket = await routing.prepare(deviceId, this.selectedRouteId, context);
-        if (!this.pageActive || deviceId !== this.selectedDeviceId
-          || generation !== this.runtimeLoadGeneration) {
-          routing.cancel(routeTicket);
-          this.creating = false;
-          return;
-        }
-        const route = routing.routeFor(routeTicket);
-        if (route !== null) {
-          await this.applyRoutingCreation(params, route, isCurrent);
-        } else {
-          // A routed send does not depend on the underlying catalog. A kept-model result
-          // does: refresh it on this branch before applying the ordinary creation gate.
-          await this.loadProviderModelOptions(agent, deviceId, generation);
-          const fallback = this.findModelOption(this.model, this.providerId);
-          if (!isCurrent()) { routing.cancel(routeTicket); this.creating = false; return; }
-          if (!this.runtimeCatalogReady || !fallback || fallback.suspended || fallback.availability === 'requires_payment'
-            || this.hostModelNeedsReselection(agent)) {
-            routing.release(routeTicket); this.creating = false;
-            this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v139_route_unavailable'); return;
-          }
-        }
-        if (!isCurrent()) { routing.cancel(routeTicket); this.creating = false; return; }
-        const ticket = routeTicket;
-        const note = buildModelRoutingNote(ticket.result, this.currentModelLabel(), '', (id: string): string =>
-          this.devices.find((device: PresenceSnapshot): boolean => device.deviceId === id)?.deviceName || id);
-        params.beforeFirstInput = (): Promise<void> => routing.bindBeforeFirstInput(ticket, sessionId);
-        params.onFirstInputAccepted = (): Promise<void> => routing.accepted(ticket, sessionId, note)
-          .finally((): void => routing.release(ticket));
-      } catch (failure) {
-        if (routeTicket !== null) routing.cancel(routeTicket);
-        this.creating = false;
-        const unsupported = failure instanceof Error
-          && /MODEL_ROUTING_(?:ENGINE_UNSUPPORTED|ACP_CAPABILITIES_UNAVAILABLE)/.test(failure.message);
-        this.error = harmonyV12String(this.getUIContext().getHostContext(),
-          unsupported ? 'v139_route_engine' : 'v139_route_unavailable');
+    const preparation = new NewSessionRuntimePreparation();
+    preparation.remoteCatalogs = this.remoteAgentCatalogList.slice();
+    preparation.unavailableText = harmonyV12String(this.getUIContext().getHostContext(), 'v131_catalog_retry');
+    const selectedRoute = this.selectedRouteDevice === deviceId ? this.selectedRouteId : '';
+    const routeContext = new ModelRoutingContext(); routeContext.hasImages = readyImages.length > 0;
+    routeContext.effort = this.routeTaskEffort;
+    if (this.routingSnapshot.catalog?.expandedRoutes.some((row: ModelRouteRow): boolean => row.id === selectedRoute)) {
+      routeContext.fastMode = fastModeWireValue(this.fastMode, this.fastModeTier);
+    }
+    const routeUnavailableText = harmonyV12String(this.getUIContext().getHostContext(), 'v139_route_unavailable');
+    const routeEngineText = harmonyV12String(this.getUIContext().getHostContext(), 'v139_route_engine');
+    const keptModelName = this.currentModelLabel();
+    const deviceNames = this.devices.slice();
+    params.prepareRuntime = async (current: () => boolean): Promise<void> => {
+      if (!selectedRoute) {
+        if (!pluginChosen) await preparation.validateOrdinary(params, current);
         return;
       }
-    }
+      const routing = AppServices.instance.modelRouting;
+      let ticket: ModelRoutingTicket | null = null;
+      try {
+        ticket = await routing.prepare(deviceId, selectedRoute, routeContext);
+        if (!current()) { routing.cancel(ticket); return; }
+        const route = routing.routeFor(ticket);
+        if (route !== null) await preparation.applyRoutingCreation(params, route, current);
+        else await preparation.validateOrdinary(params, current);
+        if (!current()) { routing.cancel(ticket); return; }
+        const ready = ticket;
+        const note = buildModelRoutingNote(ready.result, keptModelName, '', (id: string): string =>
+          deviceNames.find((device: PresenceSnapshot): boolean => device.deviceId === id)?.deviceName || id);
+        params.beforeFirstInput = (): Promise<void> => routing.bindBeforeFirstInput(ready, sessionId);
+        params.onFirstInputAccepted = (): Promise<void> => routing.accepted(ready, sessionId, note)
+          .finally((): void => routing.release(ready));
+      } catch (failure) {
+        if (ticket !== null) routing.cancel(ticket);
+        const unsupported = failure instanceof Error
+          && /MODEL_ROUTING_(?:ENGINE_UNSUPPORTED|ACP_CAPABILITIES_UNAVAILABLE)/.test(failure.message);
+        throw new Error(unsupported ? routeEngineText : routeUnavailableText);
+      }
+    };
     for (const image of this.composerImages) {
       if (image.status === 'ready' && image.ref !== null) {
         AppServices.instance.localAttachmentPreviews.remember(this.selectedDeviceId, image.ref.url, image.uri);
@@ -3215,7 +3106,6 @@ export struct NewSessionPageContent {
         try { void bridge.reconcileInput(delivery.target, firstMessageClientId, 'absent'); }
         catch { this.incomingBlocked = true; }
       }
-      if (routeTicket !== null) AppServices.instance.modelRouting.cancel(routeTicket);
       this.creating = false;
       this.error = incomingPrepared ? harmonyV12String(this.getUIContext().getHostContext(), 'incoming_share_failed')
         : `消息未保存：${error instanceof Error ? error.message : String(error)}`; return;
@@ -3228,13 +3118,8 @@ export struct NewSessionPageContent {
     this.attachmentsHandedOff = true;
     // creation store 已持有首条附件的独立引用；从页面镜像移除但不调用回收，
     // 这样页面复用或创建失败回详情时不会显示/回收同一批已交接资源。
-    for (let i = 0; i < this.composerImages.length; i++) {
-      this.composerImages[i].removed = true;
-      this.composerImages[i].uploadRevision += 1;
-    }
     this.composerImages = [];
-    this.fileQueue.removeSent(
-      this.fileQueue.files.map((file: ComposerFile) => file.localId));
+    this.fileQueue.swapTray([]);
     this.composerFiles = [];
     this.onSessionStarted(params.deviceId, sessionId);
   }

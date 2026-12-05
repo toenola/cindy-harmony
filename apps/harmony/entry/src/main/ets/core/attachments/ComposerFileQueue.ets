@@ -13,6 +13,8 @@ import { parseAttachmentOssRef } from './AttachmentOssRef';
 export const MAX_COMPOSER_ATTACHMENTS = 20;
 
 export class ComposerFile {
+  creationOwned: boolean = false;
+  uploadTask: Promise<void> = Promise.resolve();
   /** 跨 @Prop 深拷贝仍可定位父页面真实条目的本地 ID。 */
   localId: string = createComposerAttachmentLocalId();
   uri: string = '';
@@ -183,7 +185,7 @@ export class ComposerFileQueue {
 
   private isCurrentUpload(file: ComposerFile, revision: number): boolean {
     return isUploadRevisionCurrent(
-      file.uploadRevision, revision, file.removed, this.files.indexOf(file) >= 0);
+      file.uploadRevision, revision, file.removed, file.creationOwned || this.files.indexOf(file) >= 0);
   }
 
   private startUpload(file: ComposerFile): void {
@@ -194,10 +196,11 @@ export class ComposerFileQueue {
     file.uploadRevision += 1;
     const revision = file.uploadRevision;
     this.emit();
-    AppServices.instance.auth.getAccessToken().then((token: string | null) => {
+    const device = this.targetDevice();
+    file.uploadTask = AppServices.instance.auth.getAccessToken().then((token: string | null) => {
       if (!this.isCurrentUpload(file, revision)) throw new Error('stale file upload');
       if (token === null || token.length === 0) throw new Error('未登录');
-      return uploadDocument(file.uri, file.name, token, this.targetDevice());
+      return uploadDocument(file.uri, file.name, token, device);
     }).then((attachment: RemoteSerializedAttachment) => {
       if (!this.isCurrentUpload(file, revision)) {
         this.recycleAttachment(attachment);
