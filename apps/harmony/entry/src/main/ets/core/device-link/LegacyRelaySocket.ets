@@ -15,6 +15,8 @@ const KEY = /^[A-Za-z0-9_-]{43}$/;
 const BOOT = /^[A-Za-z0-9_-]{16,32}$/;
 const SIGNATURE = /^[A-Za-z0-9_-]{86}$/;
 const SKEW_MS = 600000;
+/** Same cadence as the shared client's relay challenge probe; the 10 s handshake deadline is unchanged. */
+const CHALLENGE_RETRY_MS = 1000;
 
 class PeerBoot {
   boot: string = '';
@@ -45,6 +47,7 @@ export class LegacyRelaySocket implements WsAdapter {
   private lastCertificatesAt: number = 0;
   private certificatesPending: Promise<void> | undefined;
   private handshakeTimers: Map<string, number> = new Map();
+  private challengeTimers: Map<string, number> = new Map();
 
   private membership: LegacyRelayMembership;
   private assertCurrent: () => void;
@@ -59,7 +62,12 @@ export class LegacyRelaySocket implements WsAdapter {
   }
 
   connect(_url: string, _headers: Record<string, string>): void {
-    void this.open().catch(() => {
+    void this.open().catch((error: Object) => {
+      // Only the error type and this module's own upper-case codes; never messages that could carry paths or secrets.
+      const message = error instanceof Error ? error.message : '';
+      hilog.warn(0, 'CindyRelay', 'relay open failed name=%{public}s code=%{public}s',
+        error instanceof Error ? error.name : typeof error,
+        /^[A-Z][A-Z0-9_]{2,100}$/.test(message) ? message : String((error as Record<string, Object>)['code']));
       if (this.active) {
         this.dispose();
         this.callbacks.onError(new Error('RELAY_AUTHENTICATION_UNAVAILABLE'));
@@ -263,12 +271,19 @@ export class LegacyRelaySocket implements WsAdapter {
       const timer = this.handshakeTimers.get(src);
       if (timer !== undefined) clearTimeout(timer);
       this.handshakeTimers.delete(src);
+      this.stopChallenge(src);
       const queue = this.queued.get(src) ?? [];
       this.queued.delete(src);
       for (const pending of queue) this.send(pending);
     } else {
       this.callbacks.onMessage(new RelaySocketMessage(text));
     }
+  }
+
+  private stopChallenge(dst: string): void {
+    const timer = this.challengeTimers.get(dst);
+    if (timer !== undefined) clearInterval(timer);
+    this.challengeTimers.delete(dst);
   }
 
   private sendChallenge(dst: string, type: string): void {
@@ -292,10 +307,14 @@ export class LegacyRelaySocket implements WsAdapter {
         this.queued.set(dst, queue);
         if (!this.handshakeTimers.has(dst)) {
           this.sendChallenge(dst, 'request');
+          // A peer that has not yet loaded this device's certificate drops the request and refreshes;
+          // probe again like the shared client so a newly joined phone links without a manual retry.
+          this.challengeTimers.set(dst, setInterval(() => this.sendChallenge(dst, 'request'), CHALLENGE_RETRY_MS));
           this.handshakeTimers.set(dst, setTimeout(() => {
             const failed = this.queued.get(dst) ?? [];
             this.queued.delete(dst);
             this.handshakeTimers.delete(dst);
+            this.stopChallenge(dst);
             // A peer timeout is not a failure of the shared relay WebSocket.
             // Complete only that peer's queued requests through the existing request error path.
             for (const text of failed) {
@@ -343,6 +362,8 @@ export class LegacyRelaySocket implements WsAdapter {
     this.engine = undefined;
     this.handshakeTimers.forEach((timer: number) => clearTimeout(timer));
     this.handshakeTimers.clear();
+    this.challengeTimers.forEach((timer: number) => clearInterval(timer));
+    this.challengeTimers.clear();
     this.queued.clear();
     this.peers.clear();
     this.signers.clear();
