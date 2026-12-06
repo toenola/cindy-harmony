@@ -63,12 +63,12 @@ export class LegacyRelaySocket implements WsAdapter {
 
   connect(_url: string, _headers: Record<string, string>): void {
     void this.open().catch((error: Object) => {
-      // Only the error type and this module's own upper-case codes; never messages that could carry paths or secrets.
-      const message = error instanceof Error ? error.message : '';
-      hilog.warn(0, 'CindyRelay', 'relay open failed name=%{public}s code=%{public}s',
-        error instanceof Error ? error.name : typeof error,
-        /^[A-Z][A-Z0-9_]{2,100}$/.test(message) ? message : String((error as Record<string, Object>)['code']));
       if (this.active) {
+        // Only the error type and this module's own upper-case codes; never messages that could carry paths or secrets.
+        const message = error instanceof Error ? error.message : '';
+        hilog.warn(0, 'CindyRelay', 'relay open failed name=%{public}s code=%{public}s',
+          error instanceof Error ? error.name : typeof error,
+          /^[A-Z][A-Z0-9_]{2,100}$/.test(message) ? message : String((error as Record<string, Object>)['code']));
         this.dispose();
         this.callbacks.onError(new Error('RELAY_AUTHENTICATION_UNAVAILABLE'));
       }
@@ -306,7 +306,6 @@ export class LegacyRelaySocket implements WsAdapter {
         queue.push(data);
         this.queued.set(dst, queue);
         if (!this.handshakeTimers.has(dst)) {
-          this.sendChallenge(dst, 'request');
           // A peer that has not yet loaded this device's certificate drops the request and refreshes;
           // probe again like the shared client so a newly joined phone links without a manual retry.
           this.challengeTimers.set(dst, setInterval(() => this.sendChallenge(dst, 'request'), CHALLENGE_RETRY_MS));
@@ -326,6 +325,8 @@ export class LegacyRelaySocket implements WsAdapter {
               this.callbacks.onMessage(new RelaySocketMessage(JSON.stringify(reply)));
             }
           }, 10000));
+          // After the timers exist, so a reply delivered synchronously clears them.
+          this.sendChallenge(dst, 'request');
         }
         return true;
       }

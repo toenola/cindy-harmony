@@ -2,7 +2,8 @@
 // RelayFrameAuthenticator; only OS kits, the socket, HTTP and the native engine are replaced.
 // Gap: right after joining, a desktop that has not yet loaded the phone's certificate drops the first relay-auth
 // request and refreshes; Harmony sent one request and failed the link after 10 s, unlike the shared client.
-// Minimal failure: one dropped challenge must still link within the 10 s window, and timers must stop afterwards.
+// Minimal failure: one dropped challenge must still link within the 10 s window, and timers must stop afterwards,
+// including when the first reply arrives synchronously.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
@@ -67,7 +68,7 @@ const { LegacyRelaySocket } = await import(new URL('core/device-link/LegacyRelay
 const { RelayFrameAuthenticator, createRelaySigningKey, issueRelayDeviceCert } = await import(new URL('selfHostedRelayAuth.ts', shared))
 const { nodeRelayAuthCrypto: crypto } = await import(new URL('nodeRelayCrypto.ts', shared))
 
-test('a desktop that drops the first challenge still links within the handshake window', async () => {
+async function linkThroughDesktop(knowsPhone) {
   const relayId = randomUUID(), owner = createRelaySigningKey(crypto), phoneKey = createRelaySigningKey(crypto)
   const cert = (deviceId, publicKey, role) => issueRelayDeviceCert(crypto, owner.seed, { relayId, deviceId, publicKey, role, issuedAt: Date.now() })
   const desktopCert = cert('desktop', owner.publicKey, 'owner'), phoneCert = cert('phone', phoneKey.publicKey, 'member')
@@ -76,7 +77,7 @@ test('a desktop that drops the first challenge still links within the handshake 
   const desktop = new RelayFrameAuthenticator({ crypto, relayId, deviceId: 'desktop', seed: owner.seed, ownerPublicKey: owner.publicKey,
     // The real desktop refreshes after an unknown signer; the current frame stays rejected.
     onUnknownSigner: () => { dropped++; desktop.setCertificates([desktopCert, phoneCert]) } })
-  desktop.setCertificates([desktopCert])
+  desktop.setCertificates(knowsPhone ? [desktopCert, phoneCert] : [desktopCert])
   let phone
   const reply = (kind, id, payload) => {
     const frame = { v: 1, kind, id, dst: 'phone', payload }
@@ -102,15 +103,20 @@ test('a desktop that drops the first challenge still links within the handshake 
   phone.send(JSON.stringify({ v: 1, kind: 'invoke', id: 'link', dst: 'desktop', payload: { channel: 'echo', args: [] } }))
   const frame = await Promise.race([result, new Promise((_, reject) => setTimeout(() => reject(new Error('no link within 9 s')), 9000))])
   assert.equal(frame.payload.result, 'linked')
-  assert.equal(dropped, 1)
+  assert.equal(dropped, knowsPhone ? 0 : 1)
   assert(Date.now() - started < 10000)
   const challenges = () => fixture.sent.filter(sent => sent.payload?.channel === 'device-link:relay-auth').length
   const after = challenges()
-  assert(after >= 2)
+  assert(after >= (knowsPhone ? 1 : 2))
   await new Promise(resolve => setTimeout(resolve, 1500))
   assert.equal(challenges(), after, 'probing stops once the peer answered')
   phone.close()
-})
+}
+
+test('a desktop that drops the first challenge still links within the handshake window', () => linkThroughDesktop(false))
+
+// The fake desktop answers synchronously inside send(), before send() itself returns.
+test('a desktop that answers the first challenge at once leaves no probe running', () => linkThroughDesktop(true))
 
 test('an open failure logs only its type and code, then reports the relay as unavailable', async () => {
   for (const [error, code] of [[new Error('AGENT_NET_NATIVE_EXPORTS_UNAVAILABLE'), 'AGENT_NET_NATIVE_EXPORTS_UNAVAILABLE'],
