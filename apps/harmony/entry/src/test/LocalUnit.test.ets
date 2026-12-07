@@ -5471,8 +5471,8 @@ export default function localUnitTest() {
       expect(isWideTaskLayout(900, 900, 1200)).assertTrue();
       expect(isWideTaskLayout(900, 759, 600)).assertFalse();
       expect(isWideTaskLayout(900, 900, 479)).assertFalse();
-      expect(taskListPaneWidth(939)).assertEqual(319);
-      expect(taskDetailPaneWidth(939)).assertEqual(620);
+      expect(taskListPaneWidth(939)).assertEqual(400);
+      expect(taskDetailPaneWidth(939)).assertEqual(539);
       expect(taskListPaneWidth(760, 420)).assertEqual(360);
       expect(taskListPaneWidth(1200, 400) + taskDetailPaneWidth(1200, 400)).assertEqual(1200);
       expect(taskDetailKeyboardInset(900, 900, 600, 320)).assertEqual(320);

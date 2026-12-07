@@ -159,7 +159,7 @@ export function taskListPaneWidth(viewportWidth: number, requestedWidth: number 
   const maxListWidth = Math.max(minListWidth, Math.min(TASK_SPLIT_MAX_LIST_WIDTH,
     viewportWidth - TASK_SPLIT_MIN_DETAIL_WIDTH));
   const preferred = Number.isFinite(requestedWidth) && requestedWidth > 0
-    ? requestedWidth : Math.min(320, Math.round(viewportWidth * 0.34));
+    ? requestedWidth : 400;
   return Math.round(Math.min(maxListWidth, Math.max(minListWidth, preferred)));
 }
 
