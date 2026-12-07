@@ -84,7 +84,7 @@ export class RelayAccountDirectory {
     const requestId = util.generateRandomUUID();
     const request: Record<string, Object> = {
       'requestId': requestId, 'deviceId': deviceId, 'deviceName': deviceName.slice(0, 128) || 'Cindy',
-      'platform': AppConfig.platform, 'relayId': offer.relayId, 'ownerDeviceId': offer.ownerDeviceId,
+      'platform': AppConfig.deviceLinkPlatform, 'relayId': offer.relayId, 'ownerDeviceId': offer.ownerDeviceId,
       'publicKey': publicKey, 'createdAt': Date.now(),
     };
     await this.edit(deviceId, requestId, JSON.stringify(request));

@@ -6,6 +6,25 @@ import { PortableAgentNetClient } from '../../../../packages/agent-net/src/porta
 import { NativeTransport } from '../../../../packages/agent-net/src/nativeTransport';
 import { agentNetStunServer, certificatePayload, certificatePolicyValid } from '../../../../packages/agent-net-protocol/src/index';
 import { fromBase64Url, toBase64Url } from '../../../../packages/agent-net/src/portableBytes';
+import { isIpv4Literal } from '../../../../packages/agent-net/src/doh';
+import { isUsableIpv6Candidate } from '../../../../packages/agent-net/src/types';
+
+// Mobile's sanitizeCandidateIps (agentNetRuntime.ts): this phone's interface addresses as direct candidates.
+const sanitizeCandidateIps = raw => {
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    const ip = typeof item === 'string' ? item.trim().split('%')[0] : '';
+    if (!ip || seen.has(ip)) continue;
+    if (isIpv4Literal(ip)) {
+      if (ip === '0.0.0.0' || ip.startsWith('127.') || ip.startsWith('169.254.')) continue;
+      seen.add(ip); out.push(ip);
+    } else if (ip.includes(':') && isUsableIpv6Candidate(ip)) {
+      seen.add(ip); out.push(ip);
+    }
+  }
+  return out;
+};
 
 export async function connect(configText, host) {
   if (typeof globalThis.URL !== 'function') globalThis.URL=class {
@@ -78,7 +97,8 @@ export async function connect(configText, host) {
         // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
         // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.
         createTransport: async options => {
-          transport = await NativeTransport.create(engine,options,[],true);
+          transport = await NativeTransport.create(engine,options,
+            async () => sanitizeCandidateIps(JSON.parse(await host.localAddresses())),true);
           const created = transport;
           if (created.supports('stun') || created.supports('relay-udp-v2')) {
             void host.request(config.baseUrl+'/api/agent-net/info','GET','{}','').then(text => {
@@ -99,6 +119,9 @@ export async function connect(configText, host) {
     socket.on('error', ()=>host.error());
     return {
       send(text) {guard();socket.send(text);},
+      // Mobile's notifyMobileAgentNetNetworkChanged (agentNetRuntime.ts): a route change (lost and back, Wi-Fi <-> cellular) also
+      // replaces the relay connection; both gather this phone's candidates again.
+      networkChanged(routeChanged) {guard();if(routeChanged)socket.replaceRelayConnection();else socket.networkChanged();},
       async upload(deviceId,encoded,contentType) {
         guard();
         const bytes=fromBase64Url(encoded);

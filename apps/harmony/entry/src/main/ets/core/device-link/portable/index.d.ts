@@ -16,6 +16,7 @@ export interface PortableHost {
   sha256(base64: string): string;
   binaryRequest(url: string, method: string, headers: string, body: string, binary: boolean): Promise<string>;
   request(url: string, method: string, headers: string, body: string): Promise<string>;
+  localAddresses(): Promise<string>;
   socket(url: string, headers: string, callbacks: WireCallbacks): WireSocket;
   message(text: string): void;
   close(code: number): void;
@@ -23,6 +24,7 @@ export interface PortableHost {
 }
 export interface Connection {
   send(text: string): void;
+  networkChanged(routeChanged: boolean): void;
   close(): void;
   directory(): Promise<string>;
   upload(deviceId: string, encoded: string, contentType: string): Promise<string>;

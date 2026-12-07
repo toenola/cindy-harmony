@@ -1,5 +1,5 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { webSocket, http } from '@kit.NetworkKit';
+import { webSocket, http, connection } from '@kit.NetworkKit';
 import { util, url } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -18,6 +18,11 @@ export class AgentNetSocketConfig {
   seed: string = '';
   relayId: string = '';
   deviceId: string = '';
+}
+class NetworkState {
+  connected: boolean = false;
+  type: number = -1;
+  reachable: boolean = false;
 }
 class AgentNetMessage implements WsMessage {
   private text: string;
@@ -73,6 +78,11 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
   private connection: Connection | undefined;
   private engine: AgentNetEngine | undefined;
   private active: boolean = true;
+  private network: connection.NetConnection | undefined;
+  private previousNetwork: NetworkState | undefined;
+  private lastConnectedType: number | undefined;
+  private networkPathChanged: boolean = false;
+  private networkRevision: number = 0;
 
   constructor(config: AgentNetSocketConfig, guard: () => void) {
     this.config = config;
@@ -108,9 +118,57 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
       this.check();
       this.connection = connection;
       this.callbacks.onOpen();
+      this.watchNetwork();
     } catch (_error) {
       connection.close();
     }
+  }
+  /** The phone's default network, as Mobile's network listener (DeviceLinkContext.tsx onNetworkState) reads it. */
+  private watchNetwork(): void {
+    const network = connection.createNetConnection();
+    // As Mobile's networkRevision: a capability read that a later event overtook is not applied.
+    network.on('netAvailable', (handle: connection.NetHandle): void => {
+      const revision = ++this.networkRevision;
+      void connection.getNetCapabilities(handle).then((capabilities: connection.NetCapabilities): void => {
+        if (revision === this.networkRevision) this.networkState(true, capabilities);
+      }).catch((): void => undefined);
+    });
+    network.on('netCapabilitiesChange', (info: connection.NetCapabilityInfo): void => {
+      this.networkRevision += 1;
+      this.networkState(true, info.netCap);
+    });
+    network.on('netLost', (): void => {
+      this.networkRevision += 1;
+      this.networkState(false, undefined);
+    });
+    network.register((): void => undefined);
+    this.network = network;
+  }
+  /**
+   * Mobile's onNetworkState and recoverNetwork, the Agent-Net part: a change of network type, connectivity or reachability
+   * gathers candidates again; losing the network or a new type (Wi-Fi <-> cellular) also replaces the relay connection.
+   */
+  private networkState(connected: boolean, capabilities: connection.NetCapabilities | undefined): void {
+    if (!this.active || this.network === undefined) return;
+    const next = new NetworkState();
+    next.connected = connected;
+    next.type = capabilities?.bearerTypes[0] ?? -1;
+    next.reachable = capabilities?.networkCap?.includes(connection.NetCap.NET_CAPABILITY_VALIDATED) === true;
+    const previous = this.previousNetwork;
+    const urgent = previous !== undefined && (previous.type !== next.type || previous.connected !== next.connected
+      || previous.reachable !== next.reachable);
+    this.previousNetwork = next;
+    if (!connected) this.networkPathChanged = true;
+    else if (next.type !== -1) {
+      if (this.lastConnectedType !== undefined && this.lastConnectedType !== next.type) this.networkPathChanged = true;
+      this.lastConnectedType = next.type;
+    }
+    if (!connected) return;
+    const routeChanged = this.networkPathChanged;
+    this.networkPathChanged = false;
+    if (!urgent && !routeChanged) return;
+    // An event racing the connection's close finds it closed: nothing to tell.
+    try { this.connection?.networkChanged(routeChanged); } catch (_error) { return; }
   }
   check(): void {
     this.guard();
@@ -201,6 +259,19 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     const result: Record<string, Object> = { 'status': response.statusCode, 'body': response.body };
     return JSON.stringify(result);
   }
+  /** Every address of this phone's networks (Mobile's localIpAddresses); the bundle keeps the usable ones. */
+  async localAddresses(): Promise<string> {
+    this.check();
+    const found: string[] = [];
+    for (const net of await connection.getAllNets()) {
+      // As Android's enumeration skips an interface it cannot read: a network going away (a VPN tearing down) costs only its own addresses.
+      let properties: connection.ConnectionProperties;
+      try { properties = await connection.getConnectionProperties(net); } catch (_error) { continue; }
+      properties.linkAddresses.forEach((link: connection.LinkAddress): void => { found.push(link.address.address); });
+    }
+    this.check();
+    return JSON.stringify(found);
+  }
   socket(address: string, headers: string, callbacks: WireCallbacks): WireSocket {
     this.check();
     if (!address.startsWith(this.config.baseUrl.replace(/^http/, 'ws') + '/api/agent-net/')) {
@@ -218,6 +289,8 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
   close(code: number = 1000): void {
     const active = this.active;
     this.active = false;
+    this.network?.unregister((): void => undefined);
+    this.network = undefined;
     this.connection?.close();
     this.connection = undefined;
     this.destroy();

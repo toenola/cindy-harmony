@@ -36,6 +36,12 @@ export class AppConfig {
   /** hello 帧的 platform 字段（presence 展示用，允许新值）。 */
   static readonly platform: string = 'harmony';
 
+  /**
+   * The platform this phone declares to computers and relays (Device Link hello, relay pairing, relay join requests).
+   * Computers treat only 'ios' / 'android' as phones; with 'harmony' they listed this phone as a computer.
+   */
+  static readonly deviceLinkPlatform: string = 'ios';
+
   /** 认证接口 locale 参数。 */
   static readonly locale: string = 'zh-CN';
 

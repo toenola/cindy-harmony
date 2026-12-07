@@ -1317,7 +1317,7 @@ export class AppServices {
   private buildHello(): HelloPayload {
     const hello = new HelloPayload();
     hello.deviceName = this.selfDeviceName.length > 0 ? this.selfDeviceName : 'Cindy Harmony';
-    hello.platform = AppConfig.platform;
+    hello.platform = AppConfig.deviceLinkPlatform;
     hello.appVersion = AppConfig.appVersion;
     // 鸿蒙端是控制端，不接受被远程控制。
     hello.remoteControlEnabled = false;

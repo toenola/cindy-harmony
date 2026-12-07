@@ -4535,7 +4535,51 @@ function agentNetStunServer(apiBase, info) {
   }
 }
 
+// ../../packages/agent-net/src/doh.ts (isIpv4Literal)
+function isIpv4Literal(address) {
+  const parts = address.split(".");
+  if (parts.length !== 4) return false;
+  for (const part of parts) {
+    if (part.length === 0 || part.length > 3) return false;
+    if (part.length > 1 && part.charCodeAt(0) === 48) return false;
+    let value = 0;
+    for (let i = 0; i < part.length; i++) {
+      const code = part.charCodeAt(i);
+      if (code < 48 || code > 57) return false;
+      value = value * 10 + (code - 48);
+    }
+    if (value > 255) return false;
+  }
+  return true;
+}
+
+// ../../packages/agent-net/src/types.ts (isUsableIpv6Candidate)
+function isUsableIpv6Candidate(address) {
+  if (!address.includes(":") || address.includes("%")) return false;
+  if (address === "::" || address === "::1") return false;
+  if (/^(fe[89ab][0-9a-f]:|ff)/i.test(address)) return false;
+  return true;
+}
+
 // native/portable/host.ts
+// Mobile's sanitizeCandidateIps (agentNetRuntime.ts): this phone's interface addresses as direct candidates.
+var sanitizeCandidateIps = (raw) => {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of raw) {
+    const ip = typeof item === "string" ? item.trim().split("%")[0] : "";
+    if (!ip || seen.has(ip)) continue;
+    if (isIpv4Literal(ip)) {
+      if (ip === "0.0.0.0" || ip.startsWith("127.") || ip.startsWith("169.254.")) continue;
+      seen.add(ip);
+      out.push(ip);
+    } else if (ip.includes(":") && isUsableIpv6Candidate(ip)) {
+      seen.add(ip);
+      out.push(ip);
+    }
+  }
+  return out;
+};
 async function connect(configText, host) {
   if (typeof globalThis.URL !== "function") globalThis.URL = class {
     constructor(value) {
@@ -4648,7 +4692,12 @@ async function connect(configText, host) {
         // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
         // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.
         createTransport: async (options) => {
-          transport = await NativeTransport.create(engine, options, [], true);
+          transport = await NativeTransport.create(
+            engine,
+            options,
+            async () => sanitizeCandidateIps(JSON.parse(await host.localAddresses())),
+            true
+          );
           const created = transport;
           if (created.supports("stun") || created.supports("relay-udp-v2")) {
             void host.request(config.baseUrl + "/api/agent-net/info", "GET", "{}", "").then((text) => {
@@ -4670,6 +4719,13 @@ async function connect(configText, host) {
       send(text2) {
         guard();
         socket.send(text2);
+      },
+      // Mobile's notifyMobileAgentNetNetworkChanged (agentNetRuntime.ts): a route change (lost and back, Wi-Fi <-> cellular) also
+      // replaces the relay connection; both gather this phone's candidates again.
+      networkChanged(routeChanged) {
+        guard();
+        if (routeChanged) socket.replaceRelayConnection();
+        else socket.networkChanged();
       },
       async upload(deviceId, encoded, contentType) {
         guard();

@@ -63,7 +63,7 @@ export class LegacyRelayPairing {
       assertCurrent();
       const submitted = await this.http.requestJson(link.baseUrl + API + '/pair', 'POST', {}, JSON.stringify({
         code: link.code, deviceId, deviceName: deviceName.trim().slice(0, 64) || 'Cindy',
-        platform: AppConfig.platform, appVersion: AppConfig.appVersion, accountUserId: accountId,
+        platform: AppConfig.deviceLinkPlatform, appVersion: AppConfig.appVersion, accountUserId: accountId,
         publicKey: key, proof: proof,
       }), 12000, true);
       assertCurrent();
