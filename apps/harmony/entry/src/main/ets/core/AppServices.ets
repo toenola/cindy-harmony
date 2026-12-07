@@ -305,6 +305,8 @@ export class AppServices {
         };
         options.preSend = preSend;
         preSend();
+        // A read sent before this computer's link opens is cancelled by that link's accept (DlClient.invalidatePeer).
+        await this.openLink(deviceId);
         return unwrapInvokeResult(await this.client.invoke(deviceId, options));
       });
     const routingPort = new AppModelRoutingPort();

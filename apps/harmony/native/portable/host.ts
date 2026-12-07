@@ -4,7 +4,7 @@ import { buildAgentNetMediaKey, parseAgentNetMediaKey, agentNetMediaBinding } fr
 import { AgentNetSocket } from '../../../../packages/agent-net/src/portableSocket';
 import { PortableAgentNetClient } from '../../../../packages/agent-net/src/portableClient';
 import { NativeTransport } from '../../../../packages/agent-net/src/nativeTransport';
-import { certificatePayload, certificatePolicyValid } from '../../../../packages/agent-net-protocol/src/index';
+import { agentNetStunServer, certificatePayload, certificatePolicyValid } from '../../../../packages/agent-net-protocol/src/index';
 import { fromBase64Url, toBase64Url } from '../../../../packages/agent-net/src/portableBytes';
 
 export async function connect(configText, host) {
@@ -66,7 +66,7 @@ export async function connect(configText, host) {
     sha256:bytes=>host.sha256(toBase64Url(bytes)),
     verifyCertificate, createWebSocket, fetch,
     ownerPinnedHttp:true,
-    relayUdpEnabled:()=>false
+    relayUdpEnabled:()=>true
   });
   let transport;
   let socket;
@@ -75,9 +75,22 @@ export async function connect(configText, host) {
       client,userId:config.accountId,assertCurrent:guard,lanDiscovery:false,
       bindings: {
         verifyCertificate,
+        // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
+        // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.
         createTransport: async options => {
-          transport = await NativeTransport.create(engine,options,[],false);
-          return transport;
+          transport = await NativeTransport.create(engine,options,[],true);
+          const created = transport;
+          if (created.supports('stun') || created.supports('relay-udp-v2')) {
+            void host.request(config.baseUrl+'/api/agent-net/info','GET','{}','').then(text => {
+              guard();
+              const reply = JSON.parse(text);
+              // host.request hands the response body back as text.
+              const server = reply.status === 200 && reply.body
+                ? agentNetStunServer(config.baseUrl, JSON.parse(reply.body)) : null;
+              if (server) return created.configureUdpServer(server);
+            }).catch(() => undefined);
+          }
+          return created;
         }
       }
     });

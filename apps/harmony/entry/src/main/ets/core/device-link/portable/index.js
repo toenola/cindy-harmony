@@ -4514,6 +4514,27 @@ function isPrivate(address) {
   return a === 10 || a === 127 || a === 172 && b >= 16 && b < 32 || a === 192 && b === 168 || a === 100 && b >= 64 && b < 128 || a === 169 && b === 254;
 }
 
+// ../../packages/agent-net-protocol/src/index.ts (agentNetStunServer)
+var STUN_HOST_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+function isAgentNetStunHost(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 253) return false;
+  const labels = value.split(".");
+  if (!labels.every((label) => STUN_HOST_LABEL.test(label))) return false;
+  if (!labels.every((label) => /^\d+$/.test(label))) return true;
+  return labels.length === 4 && labels.every((label) => Number(label) <= 255 && (label === "0" || !label.startsWith("0")));
+}
+function agentNetStunServer(apiBase, info) {
+  if (!info || typeof info !== "object") return null;
+  const { udpPort, stunHost } = info;
+  if (typeof udpPort !== "number" || !Number.isInteger(udpPort) || udpPort < 1 || udpPort > 65535) return null;
+  if (isAgentNetStunHost(stunHost)) return stunHost + ":" + udpPort;
+  try {
+    return new URL(apiBase).hostname + ":" + udpPort;
+  } catch {
+    return null;
+  }
+}
+
 // native/portable/host.ts
 async function connect(configText, host) {
   if (typeof globalThis.URL !== "function") globalThis.URL = class {
@@ -4612,7 +4633,7 @@ async function connect(configText, host) {
     createWebSocket,
     fetch: fetch2,
     ownerPinnedHttp: true,
-    relayUdpEnabled: () => false
+    relayUdpEnabled: () => true
   });
   let transport;
   let socket;
@@ -4624,9 +4645,21 @@ async function connect(configText, host) {
       lanDiscovery: false,
       bindings: {
         verifyCertificate,
+        // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
+        // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.
         createTransport: async (options) => {
-          transport = await NativeTransport.create(engine, options, [], false);
-          return transport;
+          transport = await NativeTransport.create(engine, options, [], true);
+          const created = transport;
+          if (created.supports("stun") || created.supports("relay-udp-v2")) {
+            void host.request(config.baseUrl + "/api/agent-net/info", "GET", "{}", "").then((text) => {
+              guard();
+              const reply = JSON.parse(text);
+              // host.request hands the response body back as text.
+              const server = reply.status === 200 && reply.body ? agentNetStunServer(config.baseUrl, JSON.parse(reply.body)) : null;
+              if (server) return created.configureUdpServer(server);
+            }).catch(() => void 0);
+          }
+          return created;
         }
       }
     });

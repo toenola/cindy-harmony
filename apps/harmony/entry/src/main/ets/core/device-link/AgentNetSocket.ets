@@ -98,6 +98,10 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     options.seed = this.config.seed;
     options.context = this.config.relayId;
     options.deviceId = this.config.deviceId;
+    // Mobile's transport engine with Agent-Net on (agentNetIdentity.ts newTransportEngine): its own UDP socket carries the
+    // relay's UDP path and direct paths, so relayed packets and acknowledgements no longer pass through this thread.
+    options.udp = true;
+    options.enhancedTransport = true;
     this.engine = await AgentNetEngine.create(options, () => this.check());
     const connection = await connect(JSON.stringify(this.config), this);
     try {
