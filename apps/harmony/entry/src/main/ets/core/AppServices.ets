@@ -159,6 +159,11 @@ export class AppServices {
   private backgroundReleaseHandlers: Array<() => void> = [];
   readonly newSessionCreations: NewSessionCreationStore = new NewSessionCreationStore();
   readonly client: DlClient;
+  /** Mobile's parallel Device Link connection while Agent-Net is on; only carries the Agent-Net link-open statement. */
+  private readonly parallelLegacy: DlClient;
+  /** Peers already told "Agent-Net on" over parallelLegacy in this link generation. */
+  private agentNetAnnounced: Set<string> = new Set();
+  private agentNetAnnouncedGeneration: number = -1;
   readonly pluginEngines: PluginEngineStore;
   appInForeground: boolean = true;
   private readonly routingStore: ModelRoutingStore;
@@ -239,6 +244,8 @@ export class AppServices {
       return RelayRoute.instance.custom ? 'relay' : this.auth.getAccessToken();
     };
     opts.getHello = () => this.buildHello();
+    opts.transportAttestation = (peer: string, requestId: string): Record<string, Object> | undefined =>
+      RelayRoute.instance.transportProof(peer, requestId);
     opts.createWs = () => {
       const route = RelayRoute.instance;
       const membership = route.legacy;
@@ -259,6 +266,23 @@ export class AppServices {
     };
     opts.events = this.buildEvents();
     this.client = new DlClient(opts);
+    const parallel = new DlClientOptions();
+    parallel.getWsUrl = () => (RelayRoute.instance.parallelLegacy?.baseUrl ?? '').replace(/^http/, 'ws') + '/api/device-link/ws';
+    parallel.getToken = async (): Promise<string | null> => RelayRoute.instance.parallelLegacy ? 'relay' : null;
+    parallel.getHello = () => this.buildHello();
+    parallel.transportAttestation = opts.transportAttestation;
+    parallel.createWs = () => {
+      const route = RelayRoute.instance;
+      const membership = route.parallelLegacy;
+      if (!membership) throw new Error('RELAY_ROUTE_CHANGED');
+      const generation = route.generation;
+      const epoch = this.auth.sessionEpoch;
+      return new LegacyRelaySocket(membership, (): void => {
+        route.assertGeneration(generation);
+        if (epoch !== this.auth.sessionEpoch) throw new Error('RELAY_ACCOUNT_CHANGED');
+      });
+    };
+    this.parallelLegacy = new DlClient(parallel);
     this.inputQueue.setUnsentScope((deviceId: string): boolean =>
       OWNER_CONTROLLER_CAPABILITIES.includes(UNSENT_INPUTS_CAPABILITY) &&
       this.auth.isLoggedIn && !!this.auth.cacheAccountId && !this.isSharedTaskPeer(deviceId) &&
@@ -627,6 +651,10 @@ export class AppServices {
     opts.appVersion = AppConfig.appVersion;
     opts.capabilities = OWNER_CONTROLLER_CAPABILITIES.slice();
     try {
+      if (RelayRoute.instance.parallelLegacy) {
+        await this.announceAgentNet(deviceId, opts);
+        if (linkGeneration !== this.linkGeneration || authEpoch !== this.auth.sessionEpoch) return;
+      }
       await Promise.race([
         this.client.openLink(deviceId, opts),
         delay(8000).then(() => {
@@ -641,6 +669,29 @@ export class AppServices {
       this.linkedDevices.add(deviceId);
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'openLink failed: %{public}s', safeErrorMessage(e));
+    }
+  }
+
+  /**
+   * Mobile routedClient's legacy probe: a computer that saw this device on Device Link keeps answering there until a
+   * link-open on Device Link states Agent-Net "on". The probe link is closed before opening on Agent-Net, as Mobile does.
+   * The computer may not be on Device Link at all (Agent-Net only), so a failed probe does not stop the Agent-Net link.
+   */
+  private async announceAgentNet(deviceId: string, opts: DlOpenLinkOptions): Promise<void> {
+    if (this.agentNetAnnouncedGeneration !== this.linkGeneration) {
+      this.agentNetAnnounced.clear();
+      this.agentNetAnnouncedGeneration = this.linkGeneration;
+    }
+    if (this.agentNetAnnounced.has(deviceId)) return;
+    this.agentNetAnnounced.add(deviceId);
+    if (!await this.parallelLegacy.waitUntilOnline(5000)) return;
+    try {
+      await this.parallelLegacy.openLink(deviceId, opts, 8000);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'agent-net probe failed: %{public}s', safeErrorMessage(e));
+    } finally {
+      // Also after a timeout: a late link-accept must not leave the probe link open on the computer.
+      this.parallelLegacy.closeLink(deviceId, 'user');
     }
   }
 
@@ -734,6 +785,8 @@ export class AppServices {
   }
 
   async useOfficialRelay(): Promise<void> {
+    // Both connections stop before the route forgets the membership they connect with.
+    this.client.stop();
     await RelayRoute.instance.official(this.auth.cacheAccountId);
     await this.activateRelay();
   }
@@ -1185,6 +1238,7 @@ export class AppServices {
     this.modulePushListeners.forEach((listener): void => listener('', 'app-foreground', true));
     if (this.auth.isLoggedIn) {
       this.client.connectNow('foreground', true, true);
+      if (this.parallelLegacy.getStatus() !== 'stopped') this.parallelLegacy.connectNow('foreground', true, true);
       this.sessionSubscribedDevices.forEach((deviceId: string): void => this.taskProjectAliases.refresh(deviceId));
     }
   }
@@ -1273,6 +1327,9 @@ export class AppServices {
     const events = new DlEvents();
     events.onStatus = (status: string) => {
       hilog.info(DOMAIN, TAG, 'device-link status=%{public}s', status);
+      // The parallel Device Link connection follows the primary one on the same prepared route.
+      if (status === 'online' && RelayRoute.instance.parallelLegacy) this.parallelLegacy.start();
+      if (status === 'stopped') this.parallelLegacy.stop();
       if (status === 'online') {
         // 重连成功：重新订阅已打开会话并 gap healing，刷新设备快照。
         this.newSessionCreations.onRelayOnline();

@@ -155,6 +155,8 @@ export class DlClientOptions {
   createWs: () => WsAdapter = () => {
     throw new DlError('NO_WS_FACTORY', 'createWs not injected');
   };
+  /** As the shared client's transportAttestation: attached to every link-open with its own request id. */
+  transportAttestation: (peer: string, requestId: string) => Record<string, Object> | undefined = () => undefined;
   events: DlEvents = new DlEvents();
 }
 
@@ -754,7 +756,7 @@ export class DlClient {
   }
 
   /** 建立控制链路（link-open → 等 link-accept）。 */
-  openLink(deviceId: string, options: DlOpenLinkOptions): Promise<Envelope> {
+  openLink(deviceId: string, options: DlOpenLinkOptions, timeoutMs: number = REQUEST_TIMEOUT_MS): Promise<Envelope> {
     const scoped = this.scopedPort(deviceId);
     if (scoped !== undefined) return Promise.resolve(this.scopedResponse(undefined));
     const payload = new LinkOpenPayload();
@@ -762,8 +764,7 @@ export class DlClient {
     payload.protocolVersion = PROTOCOL_VERSION;
     payload.appVersion = options.appVersion;
     payload.capabilities = options.capabilities;
-    return this.requestEnvelope(EnvelopeKind.LINK_OPEN, deviceId, '', [payload],
-      REQUEST_TIMEOUT_MS);
+    return this.requestEnvelope(EnvelopeKind.LINK_OPEN, deviceId, '', [payload], timeoutMs);
   }
 
   /** 显式关闭控制链路。 */
@@ -860,6 +861,9 @@ export class DlClient {
         env.payload = ip;
       } else {
         env.payload = args.length > 0 ? args[0] : undefined;
+        if (kind === EnvelopeKind.LINK_OPEN) {
+          (env.payload as LinkOpenPayload).transportAttestation = this.opts.transportAttestation(dst, id);
+        }
       }
       return new Promise<Envelope>((resolve, reject) => {
         const req = new PendingRequest();

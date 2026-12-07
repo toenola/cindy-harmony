@@ -1,3 +1,4 @@
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { webSocket, http } from '@kit.NetworkKit';
 import { util, url } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
@@ -27,17 +28,27 @@ class AgentNetWire implements WireSocket {
   private socket: webSocket.WebSocket = webSocket.createWebSocket();
   private active: boolean = true;
   constructor(address: string, headers: string, callbacks: WireCallbacks) {
+    // As a browser WebSocket: a socket that reports an error is already closed. The uplink only reconnects on its close,
+    // and closing it from the error handler makes this wire inactive before the native close event arrives.
+    const fail = (): void => {
+      if (!this.active) return;
+      this.active = false;
+      callbacks.error();
+      callbacks.close(1006);
+    };
     this.socket.on('open', (error: BusinessError) => {
       if (this.active) { if (error) callbacks.error(); else callbacks.open(); }
     });
     this.socket.on('message', (_error: BusinessError, data: string | ArrayBuffer) => {
       if (!this.active) return;
-      if (_error) { callbacks.error(); return; }
+      if (_error) { fail(); return; }
       callbacks.message(typeof data === 'string' ? data : base64Url(new Uint8Array(data)), typeof data !== 'string');
     });
-    this.socket.on('error', () => { if (this.active) callbacks.error(); });
+    this.socket.on('error', fail);
     this.socket.on('close', (_error: BusinessError, result: webSocket.CloseResult) => {
-      if (this.active) callbacks.close(result.code);
+      if (!this.active) return;
+      this.active = false;
+      callbacks.close(result.code);
     });
     const options: webSocket.WebSocketRequestOptions = {
       header: JSON.parse(headers) as Record<string, string>,
@@ -69,8 +80,13 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
   }
   setCallbacks(callbacks: WsCallbacks): void { this.callbacks = callbacks; }
   connect(_url: string, _headers: Record<string, string>): void {
-    void this.open().catch(() => {
+    void this.open().catch((error: Object) => {
       if (this.active) {
+        // Only the error type and upper-case codes; never messages that could carry paths or secrets.
+        const message = error instanceof Error ? error.message : '';
+        hilog.warn(0, 'CindyRelay', 'agent-net open failed name=%{public}s code=%{public}s',
+          error instanceof Error ? error.name : typeof error,
+          /^[A-Z][A-Z0-9_]{2,100}$/.test(message) ? message : String((error as Record<string, Object>)['code']));
         this.destroy();
         this.callbacks.onError(new Error('AGENT_NET_CONNECTION_FAILED'));
       }
@@ -114,9 +130,8 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
   sha256(encoded: string): string {
     this.check();
     const md = cryptoFramework.createMd('SHA256');
-    const bytes = new util.Base64Helper().decodeSync(encoded.replace(/-/g, '+').replace(/_/g, '/')
-      + '='.repeat((4 - encoded.length % 4) % 4));
-    md.updateSync({ data: bytes });
+    // Signed GET requests hash an empty body; Harmony's decodeSync rejects an empty string.
+    if (encoded) md.updateSync({ data: this.decode(encoded) });
     return base64Url(md.digestSync().data);
   }
   binaryRequest(address: string, method: string, headers: string, body: string, binary: boolean): Promise<string> {

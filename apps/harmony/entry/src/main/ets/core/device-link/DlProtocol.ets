@@ -271,6 +271,8 @@ export class LinkOpenPayload {
   appVersion: string = '';
   /** 端到端可选能力（append-only）。一期不声明可靠传输 → 桌面走普通帧兼容路径。 */
   capabilities: string[] = [];
+  /** Signed Agent-Net mode statement for this request id (TransportModeProof.ets); omitted without Agent-Net membership. */
+  transportAttestation: Record<string, Object> | undefined = undefined;
 }
 
 export class LinkAcceptPayload {
