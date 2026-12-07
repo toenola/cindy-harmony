@@ -75,10 +75,6 @@ function directMediaRequestValid(value) {
     return false;
   }
 }
-function agentNetMediaBinding(slot) {
-  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(slot)) throw new Error("INVALID_MEDIA_SCOPE");
-  return "cindy-agent-net/media-scope/3/" + slot;
-}
 function buildAgentNetMediaKey(value) {
   let key3 = `agent-net-v3/${value.slot}/${encodeURIComponent(value.networkId)}/${value.grantId ?? "-"}/${value.id}/${value.headerSha256}/${encodeURIComponent(value.contentType)}`;
   if (value.sharedTask) {
@@ -4742,7 +4738,7 @@ async function connect(configText, host) {
           recipient.certificate.transportKey,
           bytes.length,
           async (offset, length) => bytes.slice(offset, offset + length),
-          { assertCurrent: guard, binding: agentNetMediaBinding(config.relayId) }
+          { assertCurrent: guard }
         );
         return buildAgentNetMediaKey({ slot: config.relayId, networkId: config.certificate.networkId, id: result.id, headerSha256: result.headerSha256, contentType });
       },
@@ -4751,7 +4747,7 @@ async function connect(configText, host) {
         const ref = parseAgentNetMediaKey(key3);
         if (!ref || ref.slot !== config.relayId || ref.networkId !== config.certificate.networkId || ref.grantId || ref.sharedTask)
           throw new Error("AGENT_NET_MEDIA_SCOPE_MISMATCH");
-        const reader = await openNativeMediaReader(client, engine, ref.id, ref.headerSha256, { assertCurrent: guard, binding: agentNetMediaBinding(ref.slot) });
+        const reader = await openNativeMediaReader(client, engine, ref.id, ref.headerSha256, { assertCurrent: guard });
         try {
           if (reader.size > 30 * 1024 * 1024) throw new Error("ATTACHMENT_TOO_LARGE");
           const output = new Uint8Array(reader.size);

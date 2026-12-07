@@ -1,6 +1,6 @@
 import './polyfill';
 import { uploadNativeMedia, openNativeMediaReader } from '../../../../packages/agent-net/src/nativeMedia';
-import { buildAgentNetMediaKey, parseAgentNetMediaKey, agentNetMediaBinding } from '../../../../packages/agent-net-protocol/src/index';
+import { buildAgentNetMediaKey, parseAgentNetMediaKey } from '../../../../packages/agent-net-protocol/src/index';
 import { AgentNetSocket } from '../../../../packages/agent-net/src/portableSocket';
 import { PortableAgentNetClient } from '../../../../packages/agent-net/src/portableClient';
 import { NativeTransport } from '../../../../packages/agent-net/src/nativeTransport';
@@ -130,7 +130,7 @@ export async function connect(configText, host) {
         const recipient=directory.find(item=>item.certificate.deviceId===deviceId);
         if(!recipient)throw new Error('AGENT_NET_MEDIA_PEER_UNAVAILABLE');
         const result=await uploadNativeMedia(client,engine,deviceId,recipient.certificate.transportKey,bytes.length,
-          async(offset,length)=>bytes.slice(offset,offset+length),{assertCurrent:guard,binding:agentNetMediaBinding(config.relayId)});
+          async(offset,length)=>bytes.slice(offset,offset+length),{assertCurrent:guard});
         return buildAgentNetMediaKey({slot:config.relayId,networkId:config.certificate.networkId,id:result.id,headerSha256:result.headerSha256,contentType});
       },
       async download(key) {
@@ -138,7 +138,7 @@ export async function connect(configText, host) {
         const ref=parseAgentNetMediaKey(key);
         if(!ref||ref.slot!==config.relayId||ref.networkId!==config.certificate.networkId||ref.grantId||ref.sharedTask)
           throw new Error('AGENT_NET_MEDIA_SCOPE_MISMATCH');
-        const reader=await openNativeMediaReader(client,engine,ref.id,ref.headerSha256,{assertCurrent:guard,binding:agentNetMediaBinding(ref.slot)});
+        const reader=await openNativeMediaReader(client,engine,ref.id,ref.headerSha256,{assertCurrent:guard});
         try{
           if(reader.size>30*1024*1024)throw new Error('ATTACHMENT_TOO_LARGE');
           const output=new Uint8Array(reader.size);
