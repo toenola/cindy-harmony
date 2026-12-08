@@ -206,6 +206,7 @@
     {"name": "glass_l2_card_sheen", "value": "#80FFFFFF"},
     {"name": "glass_l1_float_tint", "value": "#8CF9F9F7"},
     {"name": "glass_l1_float_sheen", "value": "#99FFFFFF"},
+    {"name": "glass_state_layer", "value": "#000000"},
     {"name": "glass_rim_top", "value": "#CCFFFFFF"},
     {"name": "glass_rim_side", "value": "#59FFFFFF"},
     {"name": "glass_rim_bottom", "value": "#26FFFFFF"},

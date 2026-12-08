@@ -1,3 +1,4 @@
+import { StatusSurface } from './common/UiSurfaceModifiers';
 import { AppServices } from '../core/AppServices';
 import {
   sessionActivityDuration,
@@ -119,11 +120,7 @@ export struct TurnStatusBar {
         }
         .flexShrink(1)
         .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
-        .borderRadius(999)
-        .backgroundColor($r('app.color.chat_fab_surface'))
-        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR,
-          { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-        .border({ width: 0.5, color: $r('app.color.chat_fab_border') })
+        .attributeModifier(new StatusSurface('turn'))
 
         Row().layoutWeight(1)
 
@@ -150,11 +147,7 @@ export struct TurnStatusBar {
           }
         }
         .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
-        .borderRadius(999)
-        .backgroundColor($r('app.color.chat_fab_surface'))
-        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR,
-          { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-        .border({ width: 0.5, color: $r('app.color.chat_fab_border') })
+        .attributeModifier(new StatusSurface('turn'))
       }
     }
     .width('100%')

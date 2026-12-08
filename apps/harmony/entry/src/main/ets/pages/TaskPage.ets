@@ -1,3 +1,4 @@
+import { JumpToLatestButton } from '../components/task/JumpToLatestButton';
 import { canUseSideChats, sideChatMenuAction, sideChatErrorKey, sideChatVisibleMessages } from '../core/tasks/SideChatStore';
 import { closeSideChat, SideChatCloseOptions } from '../core/tasks/SideChatClose';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
@@ -9929,22 +9930,8 @@ export struct TaskPageContent {
 
       Column({ space: 8 }) {
         if ((this.items.length > 0 || this.queueBubbles.length > 0) && !this.followingLatest) {
-          Stack() {
-            UiIconButton({ glyph: $r('sys.symbol.chevron_down'),
-              label: this.hasNewMessages ? '有新消息，跳到最新' : '跳到最新',
-              onAction: () => this.jumpToLatest() })
-            if (this.hasNewMessages) {
-              Circle().width(8).height(8).fill($r('app.color.accent'))
-                .position({ x: 31, y: 4 }).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-            }
-          }
-          .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
-          .borderRadius(UI_RADIUS_PILL)
-          .backgroundColor($r('app.color.chat_fab_surface'))
-          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR,
-            { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-          .border({ width: 0.5, color: $r('app.color.chat_fab_border') })
-          .transition(uiRevealTransition())
+          JumpToLatestButton({ hasNewMessages: this.hasNewMessages, actionEnabled: this.paneActive,
+            onAction: () => this.jumpToLatest() })
         }
       }
       .alignItems(HorizontalAlign.Center)

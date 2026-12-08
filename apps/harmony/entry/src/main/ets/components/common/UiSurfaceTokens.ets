@@ -29,6 +29,8 @@ export const UI_CURVE_MOVE: Curve = Curve.EaseInOut;
 
 
 export const GLASS_RIM_WIDTH = '1px';
+export const STATUS_CAPSULE_BORDER_WIDTH = 0.5;
+export const LOCAL_STATUS_BORDER_WIDTH = 1;
 export const GLASS_SHADOW_RADIUS = 24;
 export const GLASS_SHADOW_OFFSET_Y = 6;
 export const GLASS_CARD_SHEEN_STOP = 0.45;

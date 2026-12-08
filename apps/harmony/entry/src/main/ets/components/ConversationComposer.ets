@@ -1,3 +1,4 @@
+import { StatusSurface } from './common/UiSurfaceModifiers';
 import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
 import { VoiceFeedbackPort, VoiceFeedbackTiming } from './VoiceFeedbackTiming';
@@ -735,7 +736,7 @@ export struct ConversationComposer {
       Button() {
         if (!this.showVoiceHold() && (this.voiceRecording() || this.voiceProcessing())) {
           VoiceRecordingPill({ phase: this.voicePhase, elapsedMs: this.voiceElapsedMs,
-            level: this.voiceLevel, cancelArmed: this.voiceCancelArmed })
+            level: this.voiceLevel, cancelArmed: this.voiceCancelArmed, onDock: true })
         } else {
           SymbolGlyph($r('sys.symbol.mic_fill')).fontSize(20)
             .fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
@@ -896,10 +897,7 @@ export struct ConversationComposer {
         .width('100%')
         .height(30)
         .padding({ left: 12, right: 12 })
-        .backgroundColor($r('app.color.composer_glass_surface'))
-        .backgroundBlurStyle(BlurStyle.COMPONENT_THIN, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-        .border({ width: 1, color: $r('app.color.composer_hairline') })
-        .borderRadius(UI_RADIUS_PILL)
+        .attributeModifier(new StatusSurface('thinking', this.floatingGlass))
         .clip(true)
         .transition(uiRevealTransition())
       }

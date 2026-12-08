@@ -1,8 +1,26 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { glassBackdrop, glassSurfaceShadow, glassSurfaceSheen, sheetSurfaceCorners } from '../main/ets/components/common/UiSurfaceModifiers';
+import { glassBackdrop, glassSurfaceShadow, glassSurfaceSheen, sheetSurfaceCorners, statusSurfaceBlur,
+  surfaceContentOpacity, surfaceStateLayerOpacity } from '../main/ets/components/common/UiSurfaceModifiers';
 
 export default function uiSurfaceRecipesTests(): void {
   describe('uiSurfaceRecipes', (): void => {
+    it('only samples the background when the status surface is not already on the dock', 0, (): void => {
+      expect(statusSurfaceBlur('turn', false)).assertEqual(BlurStyle.COMPONENT_REGULAR);
+      expect(statusSurfaceBlur('recording', false)).assertEqual(BlurStyle.COMPONENT_REGULAR);
+      expect(statusSurfaceBlur('thinking', false)).assertEqual(BlurStyle.COMPONENT_THIN);
+      expect(statusSurfaceBlur('recording', true)).assertEqual(BlurStyle.NONE);
+      expect(statusSurfaceBlur('thinking', true)).assertEqual(BlurStyle.NONE);
+    });
+
+    it('uses one feedback layer and dims only disabled content', 0, (): void => {
+      expect(surfaceStateLayerOpacity(true, false, false)).assertEqual(0);
+      expect(surfaceStateLayerOpacity(true, false, true)).assertEqual(0.08);
+      expect(surfaceStateLayerOpacity(true, true, true)).assertEqual(0.10);
+      expect(surfaceStateLayerOpacity(false, true, true)).assertEqual(0);
+      expect(surfaceContentOpacity(true)).assertEqual(1);
+      expect(surfaceContentOpacity(false)).assertEqual(0.38);
+    });
+
     it('keeps the approved backdrop sampling and the flush bottom edge', 0, (): void => {
       const sheet = glassBackdrop(true);
       const chip = glassBackdrop(false);

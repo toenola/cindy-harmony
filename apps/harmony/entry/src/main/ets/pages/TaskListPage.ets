@@ -1,3 +1,4 @@
+import { LocalControl } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
 import { FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
@@ -4638,9 +4639,7 @@ struct TaskListPage {
       }
       .width('100%')
       .padding(12)
-      .backgroundBlurStyle(BlurStyle.COMPONENT_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-      .border({ width: 1, color: $r('app.color.border') })
-      .borderRadius(UI_RADIUS_CONTAINER)
+      .attributeModifier(new LocalControl())
     }
     .width('100%').height('100%')
     .padding({ left: 12, right: 12, bottom: 12 })

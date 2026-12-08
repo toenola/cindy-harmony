@@ -1,6 +1,7 @@
 import { GLASS_CARD_SHEEN_STOP, GLASS_FLOAT_SHEEN_STOP, GLASS_LOCAL_SHADOW_OFFSET_Y, GLASS_LOCAL_SHADOW_RADIUS,
   GLASS_RIM_WIDTH, GLASS_SHADOW_OFFSET_Y, GLASS_SHADOW_RADIUS, UI_GLASS_BLUR_RADIUS, UI_GLASS_SATURATION,
-  UI_RADIUS_CARD, UI_RADIUS_CONTENT, UI_RADIUS_NONE, UI_RADIUS_PILL, UI_RADIUS_SHEET_TOP } from './UiSurfaceTokens';
+  LOCAL_STATUS_BORDER_WIDTH, STATUS_CAPSULE_BORDER_WIDTH, SURFACE_DISABLED_CONTENT_OPACITY,
+  SURFACE_HOVER_OPACITY, SURFACE_PRESSED_OPACITY, UI_RADIUS_CARD, UI_RADIUS_CONTENT, UI_RADIUS_NONE, UI_RADIUS_PILL, UI_RADIUS_SHEET_TOP } from './UiSurfaceTokens';
 
 export function glassBackdrop(sheet: boolean): BackgroundEffectOptions {
   if (sheet) {
@@ -84,4 +85,46 @@ export class LocalControl implements AttributeModifier<CommonAttribute> {
       color: $r('app.color.glass_l3_control_shadow') });
     target.borderRadius(UI_RADIUS_CONTENT);
   }
+}
+
+export type StatusSurfaceKind = 'turn' | 'thinking' | 'recording';
+
+export function statusSurfaceBlur(kind: StatusSurfaceKind, onDock: boolean): BlurStyle {
+  if (onDock) return BlurStyle.NONE;
+  return kind === 'thinking' ? BlurStyle.COMPONENT_THIN : BlurStyle.COMPONENT_REGULAR;
+}
+
+export class StatusSurface implements AttributeModifier<CommonAttribute> {
+  private kind: StatusSurfaceKind;
+  private onDock: boolean;
+
+  constructor(kind: StatusSurfaceKind, onDock: boolean = false) {
+    this.kind = kind;
+    this.onDock = onDock;
+  }
+
+  applyNormalAttribute(target: CommonAttribute): void {
+    target.borderRadius(UI_RADIUS_PILL);
+    target.backgroundBlurStyle(statusSurfaceBlur(this.kind, this.onDock),
+      { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT });
+    if (this.kind === 'turn') {
+      target.backgroundColor($r('app.color.chat_fab_surface'));
+      target.border({ width: STATUS_CAPSULE_BORDER_WIDTH, color: $r('app.color.chat_fab_border') });
+    } else if (this.kind === 'thinking') {
+      target.backgroundColor($r('app.color.composer_glass_surface'));
+      target.border({ width: LOCAL_STATUS_BORDER_WIDTH, color: $r('app.color.composer_hairline') });
+    } else {
+      target.backgroundColor($r('app.color.composer_dock_capsule'));
+    }
+  }
+}
+
+export function surfaceStateLayerOpacity(enabled: boolean, pressed: boolean, hovered: boolean): number {
+  if (!enabled) return 0;
+  if (pressed) return SURFACE_PRESSED_OPACITY;
+  return hovered ? SURFACE_HOVER_OPACITY : 0;
+}
+
+export function surfaceContentOpacity(enabled: boolean): number {
+  return enabled ? 1 : SURFACE_DISABLED_CONTENT_OPACITY;
 }

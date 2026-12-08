@@ -1,3 +1,4 @@
+import { StatusSurface } from './common/UiSurfaceModifiers';
 import { VoicePhase } from '../core/voice/VoiceContract';
 import { VoiceHoldTarget, VoiceTargetBounds, VOICE_HOLD_MAX_WIDTH, voiceTargetScale } from './VoiceHoldFeedback';
 import { UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_RADIUS_PILL } from './UiKit';
@@ -105,6 +106,7 @@ export struct VoiceRecordingPill {
   @Prop elapsedMs: number = 0;
   @Prop level: number = 0;
   @Prop cancelArmed: boolean = false;
+  @Prop onDock: boolean = false;
   private readonly bars: number[] = [0.55, 0.8, 1, 0.75, 0.45];
 
   private label(): ResourceStr {
@@ -141,9 +143,6 @@ export struct VoiceRecordingPill {
     }
     .height(36)
     .padding({ left: 9, right: 9 })
-    .borderRadius(UI_RADIUS_PILL)
-    .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR,
-      { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-    .backgroundColor($r('app.color.composer_dock_capsule'))
+    .attributeModifier(new StatusSurface('recording', this.onDock))
   }
 }
