@@ -1,3 +1,5 @@
+import { TaskStore } from '../main/ets/core/tasks/TaskStore';
+import { parseSession } from '../main/ets/core/tasks/TaskModels';
 import { pruneQueuePresence, queuePresenceTransition } from '../main/ets/core/device-link/ReadPresence';
 import { describe, expect, it } from '@ohos/hypium';
 import { isRemoteBusyError, isRemoteBusyMessage } from '../main/ets/core/device-link/RemoteInvokePresentation';
@@ -149,6 +151,29 @@ function clientSlots(client: DlClient, peerId: string): Promise<DlError>[] {
 
 export default function v132LinkTests(): void {
   describe('v132LinkAlignment', () => {
+    it('projects a running Worker only to its matching Lead with a capable host', 0, (): void => {
+      const tasks = new TaskStore();
+      const lead = parseSession(JSON.parse('{"id":"lead","status":"active","orcaRole":"lead"}') as Record<string, Object>);
+      const raw = '{"id":"worker","status":"active","orcaRemoteLead":{"leadDeviceId":"desk-a","leadSessionId":"lead"}}';
+      const worker = parseSession(JSON.parse(raw) as Record<string, Object>);
+      tasks.upsertSession('desk-a', lead);
+      tasks.upsertSession('desk-b', worker);
+      const running = JSON.parse('{"sessionId":"worker","phase":"running"}') as Object;
+      const done = JSON.parse('{"sessionId":"worker","phase":"completed"}') as Object;
+      const channel = 'local-db:sessions:activity';
+      expect(tasks.isOrcaLeadRunning(lead, 'desk-a', tasks.orcaRunningLeadKeys())).assertFalse();
+      tasks.setOrcaWorkerActivityHost('desk-b', true);
+      tasks.handleSessionsPush('desk-b', channel, running);
+      expect(tasks.isOrcaLeadRunning(lead, 'desk-a', tasks.orcaRunningLeadKeys())).assertTrue();
+      expect(tasks.isOrcaLeadRunning(lead, 'desk-b', tasks.orcaRunningLeadKeys())).assertFalse();
+      tasks.handleSessionsPush('desk-b', channel, done);
+      expect(tasks.isOrcaLeadRunning(lead, 'desk-a', tasks.orcaRunningLeadKeys())).assertFalse();
+      tasks.handleSessionsPush('desk-b', channel, running);
+      tasks.clearOrcaWorkerActivityHosts();
+      tasks.setOrcaWorkerActivityHost('desk-b', true);
+      expect(tasks.isOrcaLeadRunning(lead, 'desk-a', tasks.orcaRunningLeadKeys())).assertFalse();
+    });
+
     /**
      * 生产入口：DlClient 注册式共享路由；官方 sharedTaskPeer 的本地键不能成为owner地址。
      * 缺口：既有断链测试只覆盖同账号peer。最小输入：未注册的canonical长peer与撤权中迟到返回。

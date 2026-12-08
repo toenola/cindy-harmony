@@ -18,7 +18,7 @@ export interface ProjectSnapshot { aliases: Record<string, string>; icons: Recor
 export interface ProjectAutomaticIcon { image: string; source: string; kind: string; candidate: boolean; }
 export interface ProjectInfoRequest { create: boolean; projectKey: string; field: string; value: ProjectProfile;
   dataOwnerId: string | null; ownerGeneration: number; repositoryUrl?: string; }
-export interface ProjectIconRequest { projectKey: string; }
+export interface ProjectIconRequest { projectKey: string; format: string; maxSize: number; }
 export interface ProjectLocation { deviceId: string; remoteHostId: string; directory: string; }
 export function projectLocation(deviceId: string, key: string): ProjectLocation | null {
   if (key.startsWith('local:')) return { deviceId, remoteHostId: '', directory: key.slice(6) };
@@ -228,7 +228,7 @@ export class ProjectStore {
     const key = JSON.stringify([this.identity(), projectKey, automatic]);
     const pending = this.iconRequests.get(key);
     if (pending) return pending;
-    const request: ProjectIconRequest = { projectKey };
+    const request: ProjectIconRequest = { projectKey, format: 'webp', maxSize: 96 };
     const operation = this.invokeRead(automatic ? 'sidebar-settings:get-project-auto-icon' : 'sidebar-settings:get-project-icon-image', [request]);
     this.iconRequests.set(key, operation);
     operation.finally((): void => { if (this.iconRequests.get(key) === operation) this.iconRequests.delete(key); }).catch((): void => {});

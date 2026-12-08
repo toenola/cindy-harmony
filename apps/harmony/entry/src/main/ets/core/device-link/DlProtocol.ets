@@ -236,6 +236,7 @@ export class HelloPayload {
   appVersion: string = '';
   remoteControlEnabled: boolean = true;
   busy: boolean = false;
+  capabilities: string[] = [];
 }
 
 export class HelloAckPayload {
@@ -358,11 +359,12 @@ export class DlChannels {
 /** 控制端能消费 maker:event 微批；link-open 与 subscribe 必须同时声明。 */
 export const CONTROLLER_CAPABILITY_MAKER_EVENT_BATCH_V1 = 'maker-event-batch-v1';
 export const UNSENT_INPUTS_CAPABILITY = 'unsent-inputs-v1';
+export const ORCA_WORKER_ACTIVITY_CAPABILITY = 'orca-worker-activity-v1';
 // Enable only after Owner projection and mutation are approved together.
 const ENABLE_OWNER_UNSENT_INPUTS: boolean = true;
 export const OWNER_CONTROLLER_CAPABILITIES: string[] = ENABLE_OWNER_UNSENT_INPUTS
-  ? [CONTROLLER_CAPABILITY_MAKER_EVENT_BATCH_V1, UNSENT_INPUTS_CAPABILITY]
-  : [CONTROLLER_CAPABILITY_MAKER_EVENT_BATCH_V1];
+  ? [CONTROLLER_CAPABILITY_MAKER_EVENT_BATCH_V1, UNSENT_INPUTS_CAPABILITY, ORCA_WORKER_ACTIVITY_CAPABILITY]
+  : [CONTROLLER_CAPABILITY_MAKER_EVENT_BATCH_V1, ORCA_WORKER_ACTIVITY_CAPABILITY];
 export const GUEST_CONTROLLER_CAPABILITIES: string[] = [CONTROLLER_CAPABILITY_MAKER_EVENT_BATCH_V1];
 export const MAKER_EVENT_BATCH_CHANNEL = 'maker:event:batch';
 

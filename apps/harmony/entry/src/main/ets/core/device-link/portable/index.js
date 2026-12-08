@@ -8507,6 +8507,10 @@ async function connect(configText, host) {
       userId: config.accountId,
       assertCurrent: guard,
       lanDiscovery: false,
+      onIdentityRefused: (reason) => {
+        host.identityRefused?.(reason);
+      },
+      onRelayConnected: () => host.relayConnected?.(),
       bindings: {
         verifyCertificate,
         // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's

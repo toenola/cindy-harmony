@@ -126,7 +126,9 @@ export class TaskProjectAliasStore {
         await Promise.all(keys.slice(start, start + 4).map(async (key: string): Promise<void> => {
           try {
             const options = new DlInvokeOptions(); options.channel = 'sidebar-settings:get-project-icon-image';
-            const input: Record<string, Object> = {}; input['projectKey'] = key; options.args = [input];
+            const input: Record<string, Object> = {};
+            input['projectKey'] = key; input['format'] = 'webp'; input['maxSize'] = 96;
+            options.args = [input];
             const image = unwrapInvokeResult(await client.invoke(deviceId, options));
             if (current() && typeof image === 'string' && validProjectImage(image)) this.images.set(JSON.stringify([deviceId, key]), image);
           } catch (_error) {}

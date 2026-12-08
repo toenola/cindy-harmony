@@ -13,6 +13,7 @@ const BACKGROUND_INVOKE_CHANNELS: string[] = [
   'git-context:pr-refs:list',
   'git-context:pr-status',
   'maker:schedule:list-sidebar-index-runs',
+  'maker:list-plugin-engines',
   'maker:usage:device-rows',
   'maker:session-background-activity',
   'maker:session-background-tasks:list',

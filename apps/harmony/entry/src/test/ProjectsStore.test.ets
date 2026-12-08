@@ -12,6 +12,29 @@ function snapshot(version: number = 7): Object {
 }
 export default function projectsStoreTests(): void {
   describe('ProjectsStore', () => {
+    it('asks for compact project icons and accepts a legacy PNG reply', 0, async () => {
+      const calls: string[] = [];
+      const png = 'data:image/png;base64,AA==';
+      const store = new ProjectStore(async (_device: string, channel: string, args: Object[]): Promise<Object> => {
+        if (channel === PROJECT_INFO_GET) return snapshot();
+        const request = recordOrEmpty(args[0]);
+        calls.push(channel + '/' + request['format'] + '/' + request['maxSize']);
+        if (channel === 'sidebar-settings:get-project-auto-icon') {
+          const result: Record<string, Object> = {};
+          result['image'] = png; result['kind'] = 'local'; result['source'] = 'folder'; result['candidate'] = true;
+          return result;
+        }
+        return png;
+      });
+      store.configure('scope', 'computer', true);
+      store.setVisible(true);
+      await store.refresh();
+      expect(await store.iconImage('local:/projects/one')).assertEqual(png);
+      expect((await store.automaticIcon('local:/projects/one'))?.image).assertEqual(png);
+      expect(calls.join(',')).assertEqual('sidebar-settings:get-project-icon-image/webp/96,sidebar-settings:get-project-auto-icon/webp/96');
+      store.dispose();
+    });
+
     it('forwards_host_owner_and_uses_allocated_directory_without_granting_mobile_paths', 0, async () => {
       let write: Record<string, Object> = {};
       const store = new ProjectStore(async (_device: string, channel: string, args: Object[]): Promise<Object> => {

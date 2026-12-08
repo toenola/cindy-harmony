@@ -56,7 +56,7 @@ import { AuthStore } from './auth/AuthStore';
 import { DlClient, DlClientOptions, DlEvents, DlInvokeOptions, DlOpenLinkOptions } from './device-link/DlClient';
 import {
   HelloPayload, HelloAckPayload, PresenceSnapshot, DlChannels, SESSIONS_TOPIC,
-  OWNER_CONTROLLER_CAPABILITIES, UNSENT_INPUTS_CAPABILITY, MAKER_EVENT_BATCH_CHANNEL, expandMakerEventBatchPayload,
+  OWNER_CONTROLLER_CAPABILITIES, UNSENT_INPUTS_CAPABILITY, ORCA_WORKER_ACTIVITY_CAPABILITY, MAKER_EVENT_BATCH_CHANNEL, expandMakerEventBatchPayload,
 } from './device-link/DlProtocol';
 import { SessionMetaPatch, TaskStore, unwrapInvokeResult } from './tasks/TaskStore';
 import { TaskSearchStore } from './tasks/TaskSearchStore';
@@ -262,12 +262,13 @@ export class AppServices {
       };
       const encrypted = route.agentNet;
       if (encrypted) {
-        this.encryptedSocket = new AgentNetSocket(encrypted, guard, (unavailable: boolean): void => {
+        const socket = new AgentNetSocket(encrypted, guard, (unavailable: boolean): void => {
           this.localNetworkUnavailable = unavailable;
           this.modulePushListeners.forEach((listener): void => listener('', 'app-network-unavailable', unavailable));
-        });
-        route.socket = this.encryptedSocket;
-        return this.encryptedSocket;
+        }, (reason: string): void => route.noteAgentNetIdentity(socket, generation, reason));
+        this.encryptedSocket = socket;
+        route.socket = socket;
+        return socket;
       }
       this.encryptedSocket = undefined;
       if (this.localNetworkUnavailable) {
@@ -690,6 +691,7 @@ export class AppServices {
         || this.client.getStatus() !== 'online'
         || !this.auth.isLoggedIn) return;
       this.linkedDevices.add(deviceId);
+      this.tasks.setOrcaWorkerActivityHost(deviceId, this.client.hasPeerCapability(deviceId, ORCA_WORKER_ACTIVITY_CAPABILITY));
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'openLink failed: %{public}s', safeErrorMessage(e));
     }
@@ -1359,6 +1361,7 @@ export class AppServices {
     // 鸿蒙端是控制端，不接受被远程控制。
     hello.remoteControlEnabled = false;
     hello.busy = false;
+    hello.capabilities = [ORCA_WORKER_ACTIVITY_CAPABILITY];
     return hello;
   }
 
@@ -1382,6 +1385,7 @@ export class AppServices {
         // link-open 也是连接级状态，不能沿用旧 socket 上的已建立标记。
         this.linkGeneration += 1;
         this.tasks.clearConnectionDeviceEvidence();
+        this.tasks.clearOrcaWorkerActivityHosts();
         this.queuePresence.clear();
         this.routingStore.setScope('', this.linkGeneration);
         this.linkedDevices.clear();
@@ -1413,6 +1417,7 @@ export class AppServices {
     };
     events.onLinkClosed = (deviceId: string, reason: string) => {
       this.linkedDevices.delete(deviceId);
+      this.tasks.setOrcaWorkerActivityHost(deviceId, false);
       this.queuePresence.delete(deviceId);
       this.routingStore.invalidateDevice(deviceId);
       if (reason === 'revoked') {

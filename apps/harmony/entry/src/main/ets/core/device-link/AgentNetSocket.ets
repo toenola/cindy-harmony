@@ -83,13 +83,16 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
   private lastConnectedType: number | undefined;
   private networkPathChanged: boolean = false;
   private networkRevision: number = 0;
+  private readonly onIdentityState: (reason: string) => void;
   private onLocalNetworkChanged: (unavailable: boolean) => void;
 
   constructor(config: AgentNetSocketConfig, guard: () => void,
-    onLocalNetworkChanged: (unavailable: boolean) => void = () => {}) {
+    onLocalNetworkChanged: (unavailable: boolean) => void = () => {},
+    onIdentityState: (reason: string) => void = (_reason: string): void => {}) {
     this.config = config;
     this.guard = guard;
     this.onLocalNetworkChanged = onLocalNetworkChanged;
+    this.onIdentityState = onIdentityState;
   }
   setCallbacks(callbacks: WsCallbacks): void { this.callbacks = callbacks; }
   connect(_url: string, _headers: Record<string, string>): void {
@@ -282,6 +285,14 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
       throw new Error('AGENT_NET_ORIGIN_MISMATCH');
     }
     return new AgentNetWire(address, headers, callbacks);
+  }
+  identityRefused(reason: string): void {
+    try { this.check(); } catch (_error) { return; }
+    this.onIdentityState(reason);
+  }
+  relayConnected(): void {
+    try { this.check(); } catch (_error) { return; }
+    this.onIdentityState('');
   }
   message(text: string): void {
     this.check();

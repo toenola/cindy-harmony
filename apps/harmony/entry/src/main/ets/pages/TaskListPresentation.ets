@@ -149,6 +149,7 @@ export function taskListCategory(session: RemoteSession): TaskListCategory {
 }
 
 export class TaskListEntry {
+  running: boolean = false;
   key: string = '';
   deviceId: string = '';
   deviceName: string = '';

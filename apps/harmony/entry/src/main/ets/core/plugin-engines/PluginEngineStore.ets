@@ -1,4 +1,5 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { DlError } from '../device-link/DlProtocol';
 import {
   PluginEngine, PluginEngineModel, PluginUsage, findPluginEngine, remotePluginRows, normalizePluginEngines, normalizePluginUsage, pluginEngineKey,
 } from './PluginEngines';
@@ -17,8 +18,22 @@ class CachedPluginUsage {
 }
 
 const CACHE_MS = 60000;
+const FAILURE_DELAYS_MS: number[] = [5000, 10000, 20000, 60000];
+const NO_BACKOFF_CODES: string[] = ['PLUGIN_ENGINE_READ_NOT_CURRENT', 'CHANNEL_NOT_ALLOWED',
+  'DEVICE_LINK_CHANNEL_NOT_ALLOWED', 'INVALID_PARAMS', 'PRECONDITION_FAILED', 'PERMISSION_DENIED',
+  'ACCESS_REVOKED', 'NOT_FOUND'];
 
-/** Memory only, scoped to the current account and relay route. No background reads or timers. */
+class PluginReadBackoff {
+  step: number = 0;
+  retryAt: number = 0;
+}
+
+function backoffEligible(error: Object): boolean {
+  const message = error instanceof Error ? error.message : '';
+  const code = error instanceof DlError ? error.code : /^\[([A-Z_]+)\]/.exec(message)?.[1] ?? message;
+  return !NO_BACKOFF_CODES.includes(code);
+}
+
 export class PluginEngineStore {
   private scope: string = '';
   private engines: Map<string, PluginEngine[]> = new Map<string, PluginEngine[]>();
@@ -27,12 +42,15 @@ export class PluginEngineStore {
   private readTokens: Map<string, Object> = new Map();
   private usage: Map<string, Map<string, CachedPluginUsage>> = new Map<string, Map<string, CachedPluginUsage>>();
 
+  private readonly backoff: Map<string, PluginReadBackoff> = new Map();
   private readonly owner: () => string;
   private readonly read: PluginRead;
+  private readonly now: () => number;
 
-  constructor(owner: () => string, read: PluginRead) {
+  constructor(owner: () => string, read: PluginRead, now: () => number = () => Date.now()) {
     this.owner = owner;
     this.read = read;
+    this.now = now;
   }
 
   private syncScope(): string {
@@ -44,6 +62,7 @@ export class PluginEngineStore {
       this.reading.clear();
       this.readTokens.clear();
       this.usage.clear();
+      this.backoff.clear();
     }
     return scope;
   }
@@ -63,6 +82,7 @@ export class PluginEngineStore {
     this.engines.delete(device);
     this.fresh.delete(device);
     this.usage.delete(device);
+    this.backoff.delete(device);
   }
 
   load(deviceId: string, refresh: boolean = false): Promise<PluginEngine[]> {
@@ -70,6 +90,7 @@ export class PluginEngineStore {
     if (!scope || !deviceId) return Promise.resolve([]);
     const previous = this.engines.get(deviceId) ?? [];
     if (!refresh && (this.fresh.get(deviceId) ?? 0) > Date.now()) return Promise.resolve(previous);
+    if (!refresh && (this.backoff.get(deviceId)?.retryAt ?? 0) > this.now()) return Promise.resolve(previous);
     if (refresh) this.fresh.delete(deviceId);
     const pending = this.reading.get(deviceId);
     if (!refresh && pending !== undefined) return pending;
@@ -80,9 +101,11 @@ export class PluginEngineStore {
     const run: Promise<PluginEngine[]> = request.then((raw: Object | undefined): PluginEngine[] => {
       if (!current()) return [];
       if (!Array.isArray(raw)) {
+        this.recordReadFailure(deviceId);
         hilog.debug(0, 'CindyPluginMark', 'catalog_invalid');
         return previous;
       }
+      this.backoff.delete(deviceId);
       const next = normalizePluginEngines(raw);
       hilog.debug(0, 'CindyPluginMark', 'catalog_loaded engines=%{public}d icons=%{public}d',
         next.length, next.filter((engine: PluginEngine): boolean => !!engine.iconDataUrl).length);
@@ -93,8 +116,10 @@ export class PluginEngineStore {
         if (findPluginEngine(next, id)?.reportsUsage !== true) entries.delete(id);
       });
       return next;
-    }).catch((): PluginEngine[] => {
+    }).catch((error: Object): PluginEngine[] => {
       if (!current()) return [];
+      if (backoffEligible(error)) this.recordReadFailure(deviceId);
+      else this.backoff.delete(deviceId);
       hilog.debug(0, 'CindyPluginMark', 'catalog_read_failed');
       return previous;
     }).finally((): void => {
@@ -102,6 +127,13 @@ export class PluginEngineStore {
     });
     this.reading.set(deviceId, run);
     return run;
+  }
+
+  private recordReadFailure(deviceId: string): void {
+    const entry = this.backoff.get(deviceId) ?? new PluginReadBackoff();
+    entry.retryAt = this.now() + FAILURE_DELAYS_MS[entry.step];
+    entry.step = Math.min(entry.step + 1, FAILURE_DELAYS_MS.length - 1);
+    this.backoff.set(deviceId, entry);
   }
 
   async verifyRecovered(device: string, provider: string, model: string, remote: boolean): Promise<boolean> {

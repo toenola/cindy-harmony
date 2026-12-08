@@ -268,6 +268,10 @@ export class DlClient {
     return envelope;
   }
 
+  hasPeerCapability(deviceId: string, capability: string): boolean {
+    return (this.peerCapabilities.get(deviceId) ?? []).includes(capability);
+  }
+
   supportsHistoryView(deviceId: string): boolean {
     const port = this.scopedPeers.get(deviceId);
     if (port !== undefined) return port.current() && port.supportsHistoryView();
@@ -439,6 +443,7 @@ export class DlClient {
       payload['appVersion'] = hello.appVersion;
       payload['remoteControlEnabled'] = hello.remoteControlEnabled;
       payload['busy'] = hello.busy;
+      if (hello.capabilities.length > 0) payload['capabilities'] = hello.capabilities;
       env.payload = payload;
       this.sendEnvelope(env);
     };

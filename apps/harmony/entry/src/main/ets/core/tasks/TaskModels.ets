@@ -216,6 +216,11 @@ export class RemoteSession {
   source: string = '';
   orcaRole: string = '';
   orcaRemoteLead: boolean = false;
+  orcaLeadSessionId: string = '';
+  orcaRemoteLeadDeviceId: string = '';
+  orcaRemoteLeadSessionId: string = '';
+  orcaRemoteLeadReleased: boolean = false;
+  canonicalDeviceId: string = '';
   createdBySession: TaskCreationSource | undefined;
   sideChatPromoted: boolean = false;
   sideChatCreationError: string = '';
@@ -308,6 +313,11 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   s.source = readStr(raw, 'source');
   s.orcaRole = readStr(raw, 'orcaRole');
   const remoteLead = readObj(raw, 'orcaRemoteLead');
+  s.orcaLeadSessionId = readStr(raw, 'orcaLeadSessionId');
+  s.orcaRemoteLeadDeviceId = readStr(remoteLead, 'leadDeviceId');
+  s.orcaRemoteLeadSessionId = readStr(remoteLead, 'leadSessionId');
+  s.orcaRemoteLeadReleased = remoteLead['releasedAt'] !== undefined && remoteLead['releasedAt'] !== null;
+  s.canonicalDeviceId = readStr(raw, 'canonicalDeviceId');
   s.orcaRemoteLead = raw['orcaRemoteLead'] === true
     || (readStr(remoteLead, 'leadDeviceId').length > 0 && readStr(remoteLead, 'leadSessionId').length > 0);
   const createdBy = readObj(raw, 'createdBySession');

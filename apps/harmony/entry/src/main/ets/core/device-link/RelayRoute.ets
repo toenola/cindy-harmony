@@ -9,6 +9,16 @@ import { LegacyRelayMembership } from './LegacyRelayPairing';
 import { readStr, readObj, recordOrEmpty } from '../tasks/TaskModels';
 import { normalizeRelayBaseUrl } from './RelayJoinLink';
 
+export interface AgentNetRejection {
+  code: string;
+  message?: string;
+}
+
+const AGENT_NET_IDENTITY_REJECTION_CODES: string[] = [
+  'AGENT_NET_UPGRADE_401', 'AGENT_NET_UPGRADE_403',
+  'AGENT_NET_CLOSED_4401', 'AGENT_NET_CLOSED_4403', 'AGENT_NET_CLOSED_4410',
+];
+
 export class RelayRoute {
   static readonly instance: RelayRoute = new RelayRoute();
   private readonly store: RelayMembershipStore = new RelayMembershipStore();
@@ -21,6 +31,44 @@ export class RelayRoute {
   private loading: Promise<void> | undefined;
   private error: string = '';
   private dual: boolean = false;
+  private identityRejection: AgentNetRejection | null = null;
+  private readonly rejectionListeners: Set<(state: AgentNetRejection | null) => void> = new Set();
+  private readonly rejoinListeners: Set<() => void> = new Set();
+
+  get rejection(): AgentNetRejection | null { return this.identityRejection; }
+
+  onRejectionChanged(listener: (state: AgentNetRejection | null) => void): () => void {
+    this.rejectionListeners.add(listener);
+    return (): void => { this.rejectionListeners.delete(listener); };
+  }
+
+  onRejoinRequested(listener: () => void): () => void {
+    this.rejoinListeners.add(listener);
+    return (): void => { this.rejoinListeners.delete(listener); };
+  }
+
+  rejoin(): boolean {
+    if (!this.rejection || !this.encrypted) return false;
+    const entry = this.rejoinListeners.values().next();
+    if (entry.done) return false;
+    entry.value();
+    return true;
+  }
+
+  noteAgentNetIdentity(socket: AgentNetSocket, generation: number, code: string): void {
+    if (this.socket !== socket || this.revision !== generation || !this.encrypted) return;
+    if (code && !AGENT_NET_IDENTITY_REJECTION_CODES.includes(code)) return;
+    this.setRejection(code);
+  }
+
+  private setRejection(code: string): void {
+    if ((this.identityRejection?.code ?? '') === code) return;
+    this.identityRejection = code ? { code } : null;
+    this.rejectionListeners.forEach((listener: (state: AgentNetRejection | null) => void): void => {
+      listener(this.identityRejection);
+    });
+  }
+
   /** Agent-Net signing identity (certificate device ID and raw signing seed) for transport-mode proofs, in both modes. */
   private proofDeviceId: string = '';
   private proofSeed: string = '';
@@ -145,6 +193,7 @@ export class RelayRoute {
     this.dual = false;
     this.proofDeviceId = '';
     this.proofSeed = '';
+    this.setRejection('');
   }
 
   /**

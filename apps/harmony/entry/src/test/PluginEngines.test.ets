@@ -12,6 +12,37 @@ const provider = 'acp-plugin:com.example:agy';
 // usage, and a repeated same-device read vs. switching devices/accounts. No network or waits.
 export default function pluginEnginesTests(): void {
   describe('PluginEngines', () => {
+    it('backs off transient catalogue reads by device and allows an explicit refresh', 0, async () => {
+      let owner = 'a';
+      let now = 10;
+      let reads = 0;
+      let available = false;
+      const store = new PluginEngineStore((): string => owner, async (): Promise<Object> => {
+        reads += 1;
+        if (!available) throw new Error('[TIMEOUT] catalog');
+        return JSON.parse('[]') as Object;
+      }, (): number => now);
+      await store.load('desk');
+      for (const interval of [5000, 10000, 20000, 60000, 60000]) {
+        const before = reads;
+        now += interval - 1;
+        await store.load('desk');
+        expect(reads).assertEqual(before);
+        now += 1;
+        await store.load('desk');
+        expect(reads).assertEqual(before + 1);
+      }
+      await store.load('other');
+      expect(reads).assertEqual(7);
+      available = true;
+      await store.load('desk', true);
+      await store.load('desk');
+      expect(reads).assertEqual(8);
+      owner = 'b';
+      await store.load('other');
+      expect(reads).assertEqual(9);
+    });
+
     // Unit: picker-visible catalog keeps wire IDs and the host reason, unlike the icon-only projection.
     it('retains valid model IDs, display names, effort levels and unavailable reason', 0, (): void => {
       const raw = JSON.parse('[{"providerId":"acp-plugin:plugin:engine","name":"Engine",'

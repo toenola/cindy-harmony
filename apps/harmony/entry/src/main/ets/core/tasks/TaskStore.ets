@@ -65,6 +65,60 @@ export class TaskStore {
   /** 冷启动快照种入、尚未被 REST / presence 权威设备状态对账的设备。 */
   private cachedDeviceIds: Set<string> = new Set();
   private connectionDeviceEvidence: Set<string> = new Set();
+  private orcaWorkerActivityHosts: Set<string> = new Set();
+
+  setOrcaWorkerActivityHost(deviceId: string, supported: boolean): void {
+    if (supported) {
+      if (this.orcaWorkerActivityHosts.has(deviceId)) return;
+      this.orcaWorkerActivityHosts.add(deviceId);
+    } else {
+      if (!this.orcaWorkerActivityHosts.delete(deviceId)) return;
+      this.clearOrcaWorkerActivity(deviceId);
+    }
+    this.notify(false);
+  }
+
+  clearOrcaWorkerActivityHosts(): void {
+    if (this.orcaWorkerActivityHosts.size === 0) return;
+    this.orcaWorkerActivityHosts.forEach((deviceId: string) => this.clearOrcaWorkerActivity(deviceId));
+    this.orcaWorkerActivityHosts.clear();
+    this.notify(false);
+  }
+
+  private clearOrcaWorkerActivity(deviceId: string): void {
+    for (const session of this.getSessions(deviceId)) {
+      if (session.orcaRole === 'worker' || session.orcaRemoteLead) {
+        this.liveActivityBySession.delete(liveActivityKey(deviceId, session.id));
+      }
+    }
+  }
+
+  orcaRunningLeadKeys(): Set<string> {
+    const leads = new Set<string>();
+    this.orcaWorkerActivityHosts.forEach((deviceId: string): void => {
+      for (const session of this.getSessions(deviceId)) {
+        if (session.status !== 'active' || (!session.orcaRemoteLead && session.orcaRole !== 'worker')) continue;
+        const phase = this.getLiveActivity(session.id, deviceId)?.phase;
+        if (phase !== 'running' && phase !== 'needs-interaction') continue;
+        if (session.orcaRemoteLead) {
+          if (!session.orcaRemoteLeadReleased && session.orcaRemoteLeadDeviceId && session.orcaRemoteLeadSessionId) {
+            leads.add(liveActivityKey(session.orcaRemoteLeadDeviceId, session.orcaRemoteLeadSessionId));
+          }
+        } else if (session.orcaRole === 'worker' && session.orcaLeadSessionId) {
+          leads.add(liveActivityKey(deviceId, session.orcaLeadSessionId));
+          if (session.canonicalDeviceId) leads.add(liveActivityKey(session.canonicalDeviceId, session.orcaLeadSessionId));
+        }
+      }
+    });
+    return leads;
+  }
+
+  isOrcaLeadRunning(session: RemoteSession, deviceId: string, leads: Set<string>): boolean {
+    return session.status === 'active' && session.orcaRole === 'lead'
+      && (leads.has(liveActivityKey(deviceId, session.id)) || (!!session.canonicalDeviceId
+        && leads.has(liveActivityKey(session.canonicalDeviceId, session.id))));
+  }
+
 
   clearConnectionDeviceEvidence(): void {
     this.connectionDeviceEvidence.clear();
@@ -198,6 +252,7 @@ export class TaskStore {
     if (!snap.selfName) snap.selfName = this.devices.get(snap.deviceId)?.selfName ?? '';
     this.devices.set(snap.deviceId, snap);
     this.connectionDeviceEvidence.add(snap.deviceId);
+    if (!snap.online || !snap.remoteControlEnabled) this.setOrcaWorkerActivityHost(snap.deviceId, false);
     if (!snap.remoteControlEnabled) {
       // 显式关闭远程控制立即丢弃任务镜像；短暂离线仍保留最近快照。
       this.invalidateSessions(snap.deviceId);
@@ -296,6 +351,7 @@ export class TaskStore {
     this.activeRefreshOperations.clear();
     this.pendingActivityByDevice.clear();
     this.liveActivityBySession.clear();
+    this.orcaWorkerActivityHosts.clear();
     this.metaWriteGenerations.clear();
     this.pendingTitles.clear();
     this.titleReadRevisions.clear();
@@ -961,7 +1017,17 @@ export class TaskStore {
     out['agentKind'] = s.agentKind;
     out['source'] = s.source;
     out['orcaRole'] = s.orcaRole;
-    out['orcaRemoteLead'] = s.orcaRemoteLead;
+    out['orcaLeadSessionId'] = s.orcaLeadSessionId;
+    out['canonicalDeviceId'] = s.canonicalDeviceId;
+    if (s.orcaRemoteLeadDeviceId && s.orcaRemoteLeadSessionId) {
+      const remoteLead: Record<string, Object> = {};
+      remoteLead['leadDeviceId'] = s.orcaRemoteLeadDeviceId;
+      remoteLead['leadSessionId'] = s.orcaRemoteLeadSessionId;
+      if (s.orcaRemoteLeadReleased) remoteLead['releasedAt'] = true;
+      out['orcaRemoteLead'] = remoteLead;
+    } else {
+      out['orcaRemoteLead'] = s.orcaRemoteLead;
+    }
     if (s.createdBySession !== undefined) out['createdBySession'] = s.createdBySession;
     out['sideChatPromoted'] = s.sideChatPromoted;
     out['sideChatCreationError'] = s.sideChatCreationError;

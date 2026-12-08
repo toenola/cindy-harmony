@@ -21,6 +21,8 @@ export interface PortableHost {
   message(text: string): void;
   close(code: number): void;
   error(): void;
+  identityRefused?(reason: string): void;
+  relayConnected?(): void;
 }
 export interface Connection {
   send(text: string): void;

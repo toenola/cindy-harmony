@@ -684,6 +684,7 @@ struct TaskListPage {
     const devices = AppServices.instance.tasks.deviceList;
     this.reconcileTeammateDevices(devices);
     const next: TaskListEntry[] = [];
+    const runningLeads = AppServices.instance.tasks.orcaRunningLeadKeys();
     for (let deviceIndex = 0; deviceIndex < devices.length; deviceIndex++) {
       const device = devices[deviceIndex];
       if (!device.remoteControlEnabled) continue;
@@ -698,6 +699,7 @@ struct TaskListPage {
         entry.deviceId = device.deviceId;
         entry.deviceName = deviceName;
         entry.session = session;
+        entry.running = AppServices.instance.tasks.isOrcaLeadRunning(session, device.deviceId, runningLeads);
         next.push(entry);
       }
     }
@@ -4317,7 +4319,7 @@ struct TaskListPage {
       activity?.phase ?? '',
       activity?.attention === true,
       AppServices.instance.interactions.getPending(entry.session.id, entry.deviceId).length,
-      AppServices.instance.messages.isSessionRunning(entry.session.id, entry.deviceId),
+      entry.running || AppServices.instance.messages.isSessionRunning(entry.session.id, entry.deviceId),
     );
   }
 
