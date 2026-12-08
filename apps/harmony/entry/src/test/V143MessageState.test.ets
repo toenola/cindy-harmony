@@ -1,3 +1,6 @@
+import { RenderItemDataSource, resolvePresentationMessage } from '../main/ets/pages/TaskMessageList';
+import { messageListItemPresentationState, messageListRenderNodeKey } from '../main/ets/pages/TaskScrollState';
+import { RenderItem, RenderMessageItem } from '../main/ets/core/messages/MessageRender';
 import { describe, expect, it } from '@ohos/hypium';
 import { DlChannels, PresenceSnapshot } from '../main/ets/core/device-link/DlProtocol';
 import { homeConnectionNotice } from '../main/ets/core/device-link/HomeConnectionPresentation';
@@ -38,8 +41,69 @@ function rhythmGroup(names: string[], running: boolean = false): RenderWorkGroup
   return group;
 }
 
+class RenderListEvents implements DataChangeListener {
+  events: string[] = [];
+  onDataReloaded(): void { this.events.push('reload'); }
+  onDataAdded(index: number): void { this.onDataAdd(index); }
+  onDataAdd(index: number): void { this.events.push('add:' + index); }
+  onDataMoved(_from: number, _to: number): void {}
+  onDataMove(_from: number, _to: number): void {}
+  onDataDeleted(index: number): void { this.onDataDelete(index); }
+  onDataDelete(index: number): void { this.events.push('delete:' + index); }
+  onDataChanged(index: number): void { this.onDataChange(index); }
+  onDataChange(index: number): void { this.events.push('change:' + index); }
+  onDatasetChange(_operations: DataOperation[]): void {}
+}
+
+function renderedMessage(id: string, sessionId: string, body: string, streaming: boolean = false): RenderMessageItem {
+  const row = new RenderMessageItem();
+  row.type = 'message';
+  row.kind = 'assistant';
+  row.key = id;
+  row.body = body;
+  row.message = parseMessage(wire('{"role":"assistant"}'));
+  row.message.id = id;
+  row.message.sessionId = sessionId;
+  row.message.isStreaming = streaming;
+  return row;
+}
+
+function renderNodeKey(item: RenderItem): string {
+  return messageListRenderNodeKey(item.key, item.type, false, messageListItemPresentationState(item));
+}
+
 export default function v143MessageStateTests(): void {
   describe('v143MessageState', () => {
+    it('updates streaming tail rows without reloading settled rows or a prepended reading anchor', 0, () => {
+      const source = new RenderItemDataSource();
+      const events = new RenderListEvents();
+      source.registerDataChangeListener(events);
+      source.replace([renderedMessage('read', 's', 'Reading'), renderedMessage('live', 's', 'A', true)], 0, renderNodeKey);
+      events.events = [];
+      source.replace([renderedMessage('read', 's', 'Reading'), renderedMessage('live', 's', 'AB', true)], 0, renderNodeKey);
+      expect(events.events.join(',')).assertEqual('change:1');
+      expect((source.getData(1) as RenderMessageItem).body).assertEqual('AB');
+      events.events = [];
+      source.replace([renderedMessage('older', 's', 'Older'), renderedMessage('read', 's', 'Reading'),
+        renderedMessage('live', 's', 'AB', true)], 1, renderNodeKey);
+      expect(events.events.join(',')).assertEqual('add:0');
+      events.events = [];
+      source.replace([renderedMessage('older', 's', 'Older'), renderedMessage('read', 's', 'Reading'),
+        renderedMessage('live', 's', 'AB', true), renderedMessage('new', 's', 'New', true)], 0, renderNodeKey);
+      expect(events.events.join(',')).assertEqual('add:3');
+    });
+
+    it('resolves a cached action to the newest row and refuses an old session or removed row', 0, () => {
+      const captured = renderedMessage('stable', 's', 'Old copy');
+      const latest = renderedMessage('stable', 's', 'Current copy');
+      const group = new RenderWorkGroupItem();
+      group.type = 'work_group';
+      group.children.push(latest);
+      expect(resolvePresentationMessage([group], captured, 's')?.body).assertEqual('Current copy');
+      expect(resolvePresentationMessage([renderedMessage('stable', 'new', 'New session')], captured, 'new') === null).assertTrue();
+      expect(resolvePresentationMessage([], captured, 's') === null).assertTrue();
+    });
+
     it('projects exact ACP targets, respects MCP identity and never classifies a truncated command', 0, () => {
       const read = toolAction('{"role":"tool_use","content":{"toolName":"Search files","acpKind":"read","acpLocations":[{"path":"/Repo/A.ts"}],"input":{"path":"/old"}}}');
       expect(read.targetPath).assertEqual('/Repo/A.ts');

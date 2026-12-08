@@ -1,3 +1,4 @@
+import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
 import { LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { JumpToLatestButton } from '../components/task/JumpToLatestButton';
 import { orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
@@ -689,47 +690,6 @@ function fileTitleOf(value: string): string {
   const title = slash >= 0 ? normalized.slice(slash + 1) : normalized;
   return title.length > 0 ? title : '文件';
 }
-
-class RenderItemDataSource implements IDataSource {
-  private rows: RenderItem[] = [];
-  private listeners: DataChangeListener[] = [];
-
-  totalCount(): number {
-    return this.rows.length;
-  }
-
-  getData(index: number): RenderItem {
-    return this.rows[index];
-  }
-
-  registerDataChangeListener(listener: DataChangeListener): void {
-    if (this.listeners.indexOf(listener) < 0) this.listeners.push(listener);
-  }
-
-  unregisterDataChangeListener(listener: DataChangeListener): void {
-    const index = this.listeners.indexOf(listener);
-    if (index >= 0) this.listeners.splice(index, 1);
-  }
-
-  replace(next: RenderItem[], prependCount: number): void {
-    if (prependCount > 0 && this.rows.length > 0) {
-      // 从后向前逐条插入，最终顺序与 next 的前缀一致；LazyForEach 因此能把每次
-      // 变化识别为显示区上方插入，而不是整表 reload。
-      for (let i = prependCount - 1; i >= 0; i--) {
-        this.rows.splice(0, 0, next[i]);
-        for (let j = 0; j < this.listeners.length; j++) this.listeners[j].onDataAdd(0);
-      }
-      // 只替换权威投影，不 reload，也不能 onDataChange 旧首项。用户触发分页时
-      // 旧首项正是可见锚点；重建它会让 maintainVisibleContentPosition 失去锚点，
-      // 继而跳到本次新增历史的最前面。页边界节点离开缓存区后会按 next 重建。
-      this.rows = next;
-      return;
-    }
-    this.rows = next;
-    for (let i = 0; i < this.listeners.length; i++) this.listeners[i].onDataReloaded();
-  }
-}
-
 
 class TaskPresentationScope {
   lifecycleGeneration: number = 0;
@@ -4324,7 +4284,9 @@ export struct TaskPageContent {
    * 进入消息编辑：原文载入底部输入框，暂存用户原本的草稿。不在这里中断运行中的任务——
    * 放弃编辑时任务应照常继续，发送时才中断（对齐 Mobile beginMessageEdit）。
    */
-  private beginMessageEdit(item: RenderMessageItem): void {
+  private beginMessageEdit(captured: RenderMessageItem): void {
+    const item = this.currentPresentationItem(captured);
+    if (item === null) return;
     const message = item.message;
     if (message === undefined || !this.canEditMessage(item) || this.messageEditSubmitting
       || this.sending || this.incomingImportBusy || !this.incomingDraftRestored) return;
@@ -5069,7 +5031,8 @@ export struct TaskPageContent {
       this.subagentDetailKey = '';
     }
     this.reconcileShareSelection();
-    this.messageDataSource.replace(nextItems, prependCount);
+    this.messageDataSource.replace(nextItems, prependCount,
+      (item: RenderItem): string => this.renderItemNodeKey(item));
     this.backfillIncompleteTaskPlan(messages);
     this.reconcileSearchSelection();
     this.loadFailed = AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
@@ -13658,23 +13621,8 @@ export struct TaskPageContent {
     UiIconButton({ glyph: symbol, label, onAction: action })
   }
 
-  private findPresentationMessage(items: RenderItem[], key: string): RenderMessageItem | null {
-    for (const item of items) {
-      if (item.type === 'message' && item.key === key) return item as RenderMessageItem;
-      if (item.type === 'work_group' || item.type === 'subagent_group') {
-        const children = item.type === 'work_group'
-          ? (item as RenderWorkGroupItem).children : (item as RenderSubagentGroupItem).children;
-        const found = this.findPresentationMessage(children, key);
-        if (found !== null) return found;
-      }
-    }
-    return null;
-  }
-
-  private isCurrentPresentationItem(item: RenderMessageItem): boolean {
-    const current = this.findPresentationMessage(this.items, item.key);
-    return item.message !== undefined && current?.message === item.message
-      && (item.message.sessionId.length === 0 || item.message.sessionId === this.sessionId);
+  private currentPresentationItem(item: RenderMessageItem): RenderMessageItem | null {
+    return resolvePresentationMessage(this.items, item, this.sessionId);
   }
 
   private sourceTaskForMessage(item: RenderMessageItem): TaskSourceTarget | undefined {
@@ -13684,8 +13632,9 @@ export struct TaskPageContent {
   }
 
   private openMessageTaskSource(item: RenderMessageItem): void {
-    if (!this.isCurrentPresentationItem(item)) return;
-    const source = this.sourceTaskForMessage(item);
+    const current = this.currentPresentationItem(item);
+    if (current === null) return;
+    const source = this.sourceTaskForMessage(current);
     if (source !== undefined) this.openTaskSource(source);
   }
 
@@ -13786,7 +13735,7 @@ export struct TaskPageContent {
   }
 
   private showSourceBadgeActions(item: RenderMessageItem, badge: MessageSourceBadge): void {
-    if (this.shareSelectionActive || !this.isCurrentPresentationItem(item) || badge.id.length === 0) return;
+    if (this.shareSelectionActive || this.currentPresentationItem(item) === null || badge.id.length === 0) return;
     const scope = this.presentationScope();
     const copyAction = (): void => {
       if (!this.isCurrentPresentationScope(scope)) return;
@@ -16476,7 +16425,7 @@ export struct TaskPageContent {
   }
 
   private messageActionItem(): RenderMessageItem | null {
-    return this.findPresentationMessage(this.items, this.messageActionItemKey);
+    return findPresentationMessage(this.items, this.messageActionItemKey);
   }
 
   private closeMessageActions(): void {
@@ -16507,11 +16456,13 @@ export struct TaskPageContent {
 
   private canDeleteMessage(item: RenderMessageItem): boolean {
     return (item.kind === 'user' || item.kind === 'assistant') && item.orcaCard === null
-      && (item.message?.clientId.length ?? 0) > 0 && this.isCurrentPresentationItem(item)
+      && (item.message?.clientId.length ?? 0) > 0 && this.currentPresentationItem(item) !== null
       && !this.deviceDisabled && !this.isCreationBlockingRemoteOps();
   }
 
-  private confirmDeleteMessage(item: RenderMessageItem): void {
+  private confirmDeleteMessage(captured: RenderMessageItem): void {
+    const item = this.currentPresentationItem(captured);
+    if (item === null) return;
     const clientId = item.message?.clientId ?? '';
     if (!this.canDeleteMessage(item) || this.messageActionBusyId.length > 0) return;
     const scope = this.presentationScope();
@@ -16527,7 +16478,7 @@ export struct TaskPageContent {
     scope: TaskPresentationScope,
   ): Promise<void> {
     if (!this.isCurrentPresentationScope(scope) || this.messageActionBusyId.length > 0) return;
-    const target = this.findPresentationMessage(this.items, messageKey);
+    const target = findPresentationMessage(this.items, messageKey);
     if (target === null || target.message?.clientId !== clientId || !this.canDeleteMessage(target)) return;
     this.messageActionBusyId = clientId;
     try {
@@ -16554,8 +16505,9 @@ export struct TaskPageContent {
     }
   }
 
-  private showMessageActions(item: RenderMessageItem): void {
-    if (!this.isCurrentPresentationItem(item)) return;
+  private showMessageActions(captured: RenderMessageItem): void {
+    const item = this.currentPresentationItem(captured);
+    if (item === null) return;
     uiAnimateState(this.getUIContext(), () => {
       this.messageActionItemKey = item.key;
     });
@@ -16637,13 +16589,16 @@ export struct TaskPageContent {
     .onClick(action)
   }
 
-  private copyMessage(item: RenderMessageItem): void {
+  private copyMessage(captured: RenderMessageItem): void {
+    const item = this.currentPresentationItem(captured);
+    if (item === null) return;
     // 对齐 Mobile：assistant 整条复制走 richAnswerText，复制可读文本而不是组件源码。
     this.copyPlainText(item.kind === 'assistant' ? richAnswerText(item.body) : (item.originalBody ?? item.body), '已复制');
   }
 
-  private async confirmFork(item: RenderMessageItem): Promise<void> {
-    if (!this.canFork(item)) return;
+  private async confirmFork(captured: RenderMessageItem): Promise<void> {
+    const item = this.currentPresentationItem(captured);
+    if (item === null || !this.canFork(item)) return;
     const scope = this.presentationScope();
     this.forkBusyGeneration = scope.lifecycleGeneration;
     try {

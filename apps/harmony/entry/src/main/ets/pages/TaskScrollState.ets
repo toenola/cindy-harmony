@@ -2,7 +2,7 @@ import { TaskSplitDetailPresentation } from './TaskSplitLayout';
 /** TaskPage 消息列表索引与贴底重试的纯逻辑。 */
 
 import { deriveAgentTaskStatus, WorkflowProgressEntry } from '../core/messages/AgentTaskStore';
-import { AskQuestionHistoryItem, AskUserHistoryCard } from '../core/interactions/AskUserQuestions';
+import { AskQuestionHistoryItem } from '../core/interactions/AskUserQuestions';
 import {
   RenderAgentTaskItem,
   RenderItem,
@@ -320,12 +320,18 @@ export function messageListItemPresentationState(item: RenderItem): string {
     }
     return `work:${work.isStreaming ? 'live' : 'done'}:${states.join(',')}`;
   }
-  if (item.type === 'message' && (item as RenderMessageItem).askHistoryCard !== null) {
+  if (item.type === 'message') {
     // 提问卡从乐观作答到落库会换状态与作答时刻，节点必须随之重建。
     const message = item as RenderMessageItem;
-    const card = message.askHistoryCard as AskUserHistoryCard;
-    const statuses = card.items.map((entry: AskQuestionHistoryItem) => `${entry.status}:${entry.answerItems.length}`);
-    return `ask:${card.kind}:${statuses.join(',')}:${message.message?.createdAt ?? ''}`;
+    const card = message.askHistoryCard;
+    if (card !== null) {
+      const statuses = card.items.map((entry: AskQuestionHistoryItem) => `${entry.status}:${entry.answerItems.length}`);
+      return `ask:${card.kind}:${statuses.join(',')}:${message.message?.createdAt ?? ''}`;
+    }
+    return [message.kind, textRevision(message.body), String(message.message?.isStreaming === true),
+      String(message.isTurnFinalAssistant), String(message.hidden), textRevision(message.message?.sessionId ?? ''),
+      textRevision(message.message?.createdAt ?? ''), textRevision(JSON.stringify(message.images)),
+      textRevision(JSON.stringify(message.files)), textRevision(JSON.stringify(message.message?.systemCardData ?? null))].join(':');
   }
   if (item.type === 'subagent_group') {
     const group = item as RenderSubagentGroupItem;
