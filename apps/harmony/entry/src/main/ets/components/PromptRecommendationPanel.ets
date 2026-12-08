@@ -92,7 +92,7 @@ export struct PromptRecommendationPanel {
         .constraintSize({ minHeight: 44, maxWidth: '100%' })
         .padding({ left: 14, right: 14, top: 4, bottom: 4 })
         .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-        .backgroundColor($r('app.color.floating_glass_surface'))
+        .backgroundColor($r('app.color.glass_floating_chip'))
         .border({ width: 1, color: $r('app.color.composer_dock_hairline') })
         .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         .borderRadius(UI_RADIUS_PILL).clip(true).clickEffect(UI_CLICK_EFFECT)

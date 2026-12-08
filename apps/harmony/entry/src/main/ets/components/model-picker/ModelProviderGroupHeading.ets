@@ -18,7 +18,7 @@ export struct ModelProviderGroupHeading {
     .fontSize(UI_FONT_CAPTION)
     .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
     .wordBreak(WordBreak.BREAK_WORD)
-    .padding({ left: 12, right: 12, top: 10, bottom: 2 })
+    .padding({ left: 12, right: 12, top: 10, bottom: 6 })
     .accessibilityText([this.title, this.account, this.computer].filter((part: string): boolean => part.length > 0).join(' · '))
   }
 }

@@ -10477,8 +10477,8 @@ export struct TaskPageContent {
         })
       }, (option: ComposerModelOption) => composerModelKey(option) + ':' + option.pickerHarness + ':' + option.pickerConfigurationId)
 
-    }.width('100%')
-    }.width('100%').padding({ left: 4, right: 4, bottom: 4 })
+    }.width('100%').backgroundColor($r('app.color.glass_content_card')).borderRadius(UI_RADIUS_CARD).clip(true)
+    }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
   }
 
   @Builder
