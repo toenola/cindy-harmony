@@ -9126,6 +9126,11 @@ export struct TaskPageContent {
   collabRoleBadge() {
     if (this.collabModeEntry) {
       Stack({ alignContent: Alignment.Center }) {
+        if (this.paneActive && this.collabWorkerRunning) {
+          OrcaWorkerHalo()
+            .position({ x: '50%', y: '50%' })
+            .markAnchor({ x: '50%', y: '50%' })
+        }
         UiIconButton({
           glyph: $r('sys.symbol.person_line_turn_down_right_person'),
           label: this.collabPanelOpen
@@ -9136,10 +9141,9 @@ export struct TaskPageContent {
           onAction: () => this.onCollab(),
         })
           .accessibilitySelected(this.collabPanelOpen)
-        if (this.paneActive && this.collabWorkerRunning) {
-          OrcaWorkerHalo()
-        }
       }
+      .width(UI_TOUCH_TARGET_MIN)
+      .height(UI_TOUCH_TARGET_MIN)
       .flexShrink(0)
       .clip(false)
     } else {
@@ -9218,6 +9222,7 @@ export struct TaskPageContent {
       }
     }
     .width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .clip(false)
   }
 
   @Builder
@@ -9266,8 +9271,10 @@ export struct TaskPageContent {
         this.sessionActionButton()
       }
       .flexShrink(0)
+      .clip(false)
     }
     .width('100%')
+    .clip(false)
     .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
     .padding({ left: 8, right: 8 })
     .onAreaChange((_old: Area, area: Area) => {
