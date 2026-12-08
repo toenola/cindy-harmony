@@ -200,6 +200,7 @@
     {"name": "usage_chart_blue", "value": "#3568BA"},
     {"name": "usage_chart_amber", "value": "#986018"},
     {"name": "project_symbol_brand_accent", "value": "#F70121"},
-    {"name": "floating_control_rim", "value": "#00000000"}
+    {"name": "floating_control_rim", "value": "#00000000"},
+    {"name": "picker_glass_surface", "value": "#DCF9F9F7"}
   ]
 }

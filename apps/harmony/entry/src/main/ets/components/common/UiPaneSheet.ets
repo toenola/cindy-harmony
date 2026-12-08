@@ -5,6 +5,7 @@ import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE, UI_MOTI
 export enum UiPaneSheetDetent {
   Content,
   Medium,
+  Tall,
   Large,
 }
 
@@ -58,6 +59,7 @@ export struct UiPaneSheet {
     if (this.dragExtent > 0) return `${Math.min(this.dragExtent, this.maxExtent()) / this.paneExtent * 100}%`;
     if (this.atLargeDetent || this.detent === UiPaneSheetDetent.Large) return '92%';
     if (this.detent === UiPaneSheetDetent.Medium) return '55%';
+    if (this.detent === UiPaneSheetDetent.Tall) return '78%';
     return 'auto';
   }
 
@@ -73,15 +75,7 @@ export struct UiPaneSheet {
 
   @Builder
   private surfaceBackdrop() {
-    if (this.glass) {
-      Row()
-        .width('100%').height('100%')
-        .borderRadius({ topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 })
-        .backgroundBlurStyle(BlurStyle.COMPONENT_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-        .border({ width: { top: 0.5, left: 0.5, right: 0.5, bottom: 0 }, color: $r('app.color.composer_hairline'),
-          radius: { topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 } })
-        .shadow(ShadowStyle.OUTER_FLOATING_MD)
-    } else {
+    if (!this.glass) {
       Row()
         .width('100%').height('100%')
         .borderRadius({ topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 })
@@ -139,6 +133,13 @@ export struct UiPaneSheet {
     .height(this.panelExtent())
     .constraintSize({ maxHeight: this.maxExtent() })
     .background(this.surfaceBackdrop)
+    .borderRadius(this.glass ? { topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 } : 0)
+    .backgroundBlurStyle(this.glass ? BlurStyle.COMPONENT_ULTRA_THICK : BlurStyle.NONE,
+      { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
+    .backgroundColor(this.glass ? $r('app.color.picker_glass_surface') : Color.Transparent)
+    .border(this.glass ? { width: { top: 0.5, left: 0.5, right: 0.5, bottom: 0 }, color: $r('app.color.composer_hairline') }
+      : { width: 0 })
+    .shadow(this.glass ? ShadowStyle.OUTER_FLOATING_MD : { radius: 0 })
     .clip(false)
     // 固定/auto 高度的组件无法向下 expandSafeArea；改由外层 Stack 延伸到底边，面板贴底并为指示条留白。
     .padding({ bottom: this.coversSystemBottom() ? this.systemBottomInset : 0 })

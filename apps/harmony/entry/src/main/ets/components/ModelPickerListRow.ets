@@ -87,8 +87,8 @@ export struct ModelPickerListRow {
               .fillColor($r('app.color.text_tertiary')).flexShrink(0).accessibilityLevel('no')
           }
         }.width('100%').alignItems(VerticalAlign.Center)
-      }.type(ButtonType.Normal).layoutWeight(1).constraintSize({ minHeight: 52 })
-        .padding({ left: 12, right: 4, top: 6, bottom: 6 }).backgroundColor(Color.Transparent)
+      }.type(ButtonType.Normal).layoutWeight(1).constraintSize({ minHeight: 48 })
+        .padding({ left: 12, right: 4, top: 4, bottom: 4 }).backgroundColor(Color.Transparent)
         .clickEffect(UI_LIST_CLICK_EFFECT).enabled(this.available)
         .accessibilityText([this.modelName, this.providerName, this.harness, this.effort].filter((part: string): boolean =>
           part.length > 0).join(' · '))
@@ -128,7 +128,7 @@ export struct ModelPickerListRow {
       }.width(20).height(20).accessibilityLevel('no')
       if (this.showConfigure) {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.more')).fontSize(UI_ICON_SIZE_COMPACT)
+          SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(UI_ICON_SIZE_COMPACT)
             .fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
         }.width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).padding(0).backgroundColor(Color.Transparent)
           .clickEffect(UI_LIST_CLICK_EFFECT)

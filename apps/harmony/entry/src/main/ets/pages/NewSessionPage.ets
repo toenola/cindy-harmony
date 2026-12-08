@@ -3477,7 +3477,7 @@ export struct NewSessionPageContent {
         content: (): void => { this.permissionContextView(); } })
     } else if (this.composerModelPopupOpen) {
       UiPaneSheet({ heading: this.pickerDetails?.label ?? '', ownHeader: this.pickerDetails === null, glass: true,
-        detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
+        detent: UiPaneSheetDetent.Tall, canExpand: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
         onDismissed: () => this.restoreComposerControlsFocus(),
         content: (): void => { this.modelContextView(); } })
