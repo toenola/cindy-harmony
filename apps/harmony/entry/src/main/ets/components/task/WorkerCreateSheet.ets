@@ -1,3 +1,4 @@
+import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
 import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import { ComposerModelOption, modelProviderKind } from '../../core/ComposerCatalog';
 import { harmonyV12String } from '../../core/HarmonyStrings';
@@ -19,6 +20,8 @@ const TASK_MAX_HEIGHT = 160;
 
 @Component
 export struct WorkerCreateSheet {
+  @Prop keyboardInset: number = 0;
+  onClose: () => void = (): void => {};
   @Prop isLead: boolean = false;
   @Prop @Watch('catalogChanged') options: ComposerModelOption[] = [];
   @Prop @Watch('catalogChanged') catalogReady: boolean = false;
@@ -369,7 +372,8 @@ export struct WorkerCreateSheet {
     .onClick(() => { void this.create(); })
   }
 
-  build() {
+  @Builder
+  formBody() {
     Column({ space: UI_SPACE_PAGE }) {
       if (!this.isLead) {
         Text(this.text('v143_ui_worker_enable_hint'))
@@ -386,9 +390,29 @@ export struct WorkerCreateSheet {
           .fontSize(UI_FONT_CAPTION)
           .fontColor($r('app.color.danger'))
       }
-      this.submitButton()
     }
     .width('100%')
-    .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_PAGE })
+    .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE })
   }
+  @Builder
+  formFooter() {
+    Column() { this.submitButton() }
+      .width('100%')
+      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
+  }
+
+  build() {
+    UiPaneSheet({
+      heading: this.text(this.isLead ? 'v143_ui_worker_create_title' : 'v143_ui_worker_enable_title'),
+      detent: UiPaneSheetDetent.Medium,
+      canExpand: true,
+      cappedAtTwoThirds: true,
+      hasFooter: true,
+      keyboardInset: this.keyboardInset,
+      onRequestClose: this.onClose,
+      content: (): void => { this.formBody(); },
+      footer: (): void => { this.formFooter(); },
+    })
+  }
+
 }

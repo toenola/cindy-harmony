@@ -1,3 +1,4 @@
+import workerSheetLayoutTests from './WorkerSheetLayout.test';
 import v143MessageStateTests from './V143MessageState.test';
 import v143VisualsTests from './V143Visuals.test';
 import v143VisualsBatch2Tests from './V143VisualsBatch2.test';
@@ -67,6 +68,7 @@ export default function testsuite() {
   incomingComposerDraftBridgeTests();
   modelRoutingTests();
   modelPickerLogicTests();
+  workerSheetLayoutTests();
   modelRouteAcpTests();
   controllerCapabilitiesTests();
   chatStoreTests();

@@ -1,3 +1,4 @@
+import { workerSheetMaxHeight } from '../../core/tasks/WorkerSheetLayout';
 import { window } from '@kit.ArkUI';
 import { GLASS_RIM_WIDTH, glassRimColors, glassShadow } from './GlassSurface';
 import { PANE_SHEET_HANDLE_EXTENT, paneSheetTallExtent } from './PaneSheetExtent';
@@ -19,6 +20,8 @@ const PANE_SHEET_DISMISS_DISTANCE = 72;
 export struct UiPaneSheet {
   @Prop heading: ResourceStr = '';
   @Prop ownHeader: boolean = false;
+  @Prop cappedAtTwoThirds: boolean = false;
+  @Prop hasFooter: boolean = false;
   @Prop glass: boolean = false;
   @Prop detent: UiPaneSheetDetent = UiPaneSheetDetent.Content;
   @Prop canExpand: boolean = false;
@@ -26,6 +29,7 @@ export struct UiPaneSheet {
   @Prop fitContentExtent: number = 0;
   @Prop keyboardInset: number = 0;
   @Prop extendSystemBottom: boolean = true;
+  @BuilderParam footer: () => void = this.emptyContent;
   @BuilderParam content: () => void = this.emptyContent;
   onRequestClose: () => void = (): void => {};
   onDismissed: () => void = (): void => {};
@@ -35,16 +39,42 @@ export struct UiPaneSheet {
   @State private headingExtent: number = 0;
   /** 导航指示条高度（vp）。弹层容器延伸到屏幕底边，面板内容在此之上留白。 */
   @State private systemBottomInset: number = 0;
+  @State private windowExtent: number = 0;
+  private hostWindow?: window.Window;
+  private mounted: boolean = false;
+  private readonly onWindowSize = (size: window.Size): void => {
+    this.windowExtent = this.getUIContext().px2vp(size.height);
+  };
+  private footerExtent: number = 0;
   private surfaceExtent: number = 0;
   private dragStartExtent: number = 0;
   @Builder
   private emptyContent() {}
 
   aboutToAppear(): void {
+    this.mounted = true;
     window.getLastWindow(this.getUIContext().getHostContext()).then((win: window.Window): void => {
+      if (!this.mounted) return;
+      if (this.cappedAtTwoThirds) {
+        this.hostWindow = win;
+        this.syncWindowExtent();
+        win.on('windowSizeChange', this.onWindowSize);
+      }
       const area = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
       this.systemBottomInset = this.getUIContext().px2vp(area.bottomRect.height);
     }).catch((): void => {});
+  }
+
+  aboutToDisappear(): void {
+    this.mounted = false;
+    this.hostWindow?.off('windowSizeChange', this.onWindowSize);
+    this.hostWindow = undefined;
+  }
+
+  private syncWindowExtent(): void {
+    if (!this.cappedAtTwoThirds || this.hostWindow === undefined) return;
+    const value = this.getUIContext().px2vp(this.hostWindow.getWindowProperties().windowRect.height);
+    if (value !== this.windowExtent) this.windowExtent = value;
   }
 
   private coversSystemBottom(): boolean {
@@ -52,15 +82,19 @@ export struct UiPaneSheet {
   }
 
   private maxExtent(): number {
+    if (this.cappedAtTwoThirds) return workerSheetMaxHeight(this.paneExtent, this.windowExtent);
     return this.paneExtent > 0 ? Math.max(1, Math.floor(this.paneExtent * 0.92)) : 1;
   }
 
   private minimumExtent(): number {
-    return Math.min(96, this.maxExtent());
+    const reserved = this.hasFooter ? 22 + (this.ownHeader ? 0 : 44) + this.footerExtent
+      + (this.coversSystemBottom() ? this.systemBottomInset : 0) : 96;
+    return Math.min(Math.max(96, reserved), this.maxExtent());
   }
 
   private panelExtent(): string {
     if (this.dragExtent > 0) return `${Math.min(this.dragExtent, this.maxExtent()) / this.paneExtent * 100}%`;
+    if (this.cappedAtTwoThirds) return '100%';
     if (this.atLargeDetent || this.detent === UiPaneSheetDetent.Large) return '92%';
     if (this.detent === UiPaneSheetDetent.Medium) return '55%';
     if (this.detent === UiPaneSheetDetent.Tall) return this.tallExtent();
@@ -74,6 +108,10 @@ export struct UiPaneSheet {
 
   private finishDrag(distance: number): void {
     this.dragExtent = 0;
+    if (this.cappedAtTwoThirds) {
+      if (distance >= PANE_SHEET_DISMISS_DISTANCE) this.onRequestClose();
+      return;
+    }
     if (distance <= -36 && this.canExpand && this.detent !== UiPaneSheetDetent.Large) {
       this.atLargeDetent = true;
     } else if (distance >= PANE_SHEET_DISMISS_DISTANCE) {
@@ -138,6 +176,10 @@ export struct UiPaneSheet {
       } else {
         Column() { this.content() }.width('100%').layoutWeight(1)
       }
+      if (this.hasFooter) {
+        Column() { this.footer() }.width('100%').flexShrink(0)
+          .onAreaChange((_old: Area, area: Area) => { this.footerExtent = Number(area.height); })
+      }
     }
     .width('100%')
     .height(this.panelExtent())
@@ -172,13 +214,14 @@ export struct UiPaneSheet {
         .accessibilityLevel('no')
         .onClick(() => this.onRequestClose())
         .transition(TransitionEffect.OPACITY.animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_ENTER }))
-      if (this.paneExtent > 0) {
+      if (this.paneExtent > 0 && (!this.cappedAtTwoThirds || this.windowExtent > 0)) {
         this.panelBody()
       }
     }
     .width('100%').height('100%')
     .expandSafeArea([SafeAreaType.SYSTEM], this.coversSystemBottom() ? [SafeAreaEdge.BOTTOM] : [])
     .onAreaChange((_old: Area, area: Area) => {
+      this.syncWindowExtent();
       const extent = Number(area.height);
       if (extent > 0 && extent !== this.paneExtent) this.paneExtent = extent;
     })

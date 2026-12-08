@@ -62,6 +62,7 @@ import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 import { TeammateSettingsPanel } from '../components/TeammateSettingsPanel';
 import { OrcaWorker } from '../core/tasks/OrcaCollaboration';
 import { OrcaWorkerDraft, OrcaWorkerEntry, OrcaWorkerModelChoice, orcaWorkerEntry } from '../core/tasks/OrcaWorkerCreation';
+import { workerSheetTarget } from '../core/tasks/WorkerSheetLayout';
 import { WorkerCreateSheet } from '../components/task/WorkerCreateSheet';
 import { QuestionNavigatorSheet } from '../components/task/QuestionNavigatorSheet';
 import { QuestionEntry, currentQuestionClientId, deriveQuestionEntries, filterQuestionEntries,
@@ -519,6 +520,35 @@ const QUEUE_INLINE_ACTION_TOUCH_INSET: number =
 const QUEUE_BANNER_ACTION_VISUAL_HEIGHT: number = 30;
 const QUEUE_BANNER_ACTION_TOUCH_INSET: number =
   (QUEUE_INLINE_ACTION_MIN_TOUCH_HEIGHT - QUEUE_BANNER_ACTION_VISUAL_HEIGHT) / 2;
+
+class WorkerSheetBinding {
+  isLead: boolean = false;
+  options: ComposerModelOption[] = [];
+  catalogReady: boolean = false;
+  leadChoice: OrcaWorkerModelChoice | null = null;
+  leadAgent: string = '';
+  loadRemembered: () => Promise<OrcaWorkerModelChoice | null> = () => Promise.resolve<OrcaWorkerModelChoice | null>(null);
+  loadPermission: () => Promise<Object | undefined> = () => Promise.resolve<Object | undefined>(undefined);
+  submit: (draft: OrcaWorkerDraft) => Promise<string> = () => Promise.resolve('');
+  remember: (draft: OrcaWorkerDraft) => Promise<void> = () => Promise.resolve();
+  close: () => void = (): void => {};
+}
+
+@Component
+struct BoundWorkerSheet {
+  @Prop binding: WorkerSheetBinding = new WorkerSheetBinding();
+  @Prop keyboardInset: number = 0;
+
+  build() {
+    WorkerCreateSheet({
+      isLead: this.binding.isLead, options: this.binding.options, catalogReady: this.binding.catalogReady,
+      leadChoice: this.binding.leadChoice, leadAgent: this.binding.leadAgent, keyboardInset: this.keyboardInset,
+      loadRemembered: this.binding.loadRemembered, loadPermission: this.binding.loadPermission,
+      submit: this.binding.submit, remember: this.binding.remember, onClose: this.binding.close,
+      onCreated: (_sessionId: string): void => { this.binding.close(); },
+    })
+  }
+}
 
 @Component
 struct TaskQueueInlineAction {
@@ -1073,6 +1103,7 @@ export struct TaskPageContent {
   @State @Watch('onAccountUsageMenuChanged') sessionActionOpen: boolean = false;
   @State sourceBadgeSheetOpen: boolean = false;
   @State workerCreateOpen: boolean = false;
+  onWorkerSheetCatalogChanged: () => void = (): void => {};
   @State questionNavigatorOpen: boolean = false;
   private questionCacheItems: RenderItem[] | null = null;
   private questionCache: QuestionEntry[] = [];
@@ -2264,6 +2295,7 @@ export struct TaskPageContent {
     this.pickerCatalogPayload = undefined;
     this.modelVisibilityOverrides = new Map();
     this.remoteAgentLocationSupported = false;
+    this.onWorkerSheetCatalogChanged();
   }
 
   private retireCatalogs(): void {
@@ -2308,6 +2340,7 @@ export struct TaskPageContent {
       this.providerModelAgent = hasProviderCatalog(result) ? agent : '';
       this.remoteAgentLocationSupported = remoteAgentLocationSupported(result);
       this.modelNameCatalogReady = true;
+      this.onWorkerSheetCatalogChanged();
       AppServices.instance.modelDisplayNames.record(this.deviceId, agent, this.providerModelOptions);
     } catch (e) {
       if (!current()) return;
@@ -2490,6 +2523,7 @@ export struct TaskPageContent {
     AppServices.instance.modelDisplayNames.record(this.deviceId, nameAgent,
       remoteAgentModelOptions(this.remoteAgentCatalogList, nameAgent, undefined, null));
     this.remoteAgentRevision += 1;
+    this.onWorkerSheetCatalogChanged();
     if (this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model')) {
       void this.refreshModelQuotas();
     }
@@ -8840,8 +8874,12 @@ export struct TaskPageContent {
     return session === undefined ? undefined : orcaWorkerEntry(session, session.agentKind);
   }
 
+  canOpenWorkerSheet(): boolean {
+    return this.workerEntry()?.eligible ?? false;
+  }
+
   openWorkerCreate(): void {
-    if (!(this.workerEntry()?.eligible ?? false)) return;
+    if (workerSheetTarget(false, this.canOpenWorkerSheet()) !== 'lead') return;
     this.sessionActionOpen = false;
     this.workerCreateOpen = true;
   }
@@ -8880,11 +8918,11 @@ export struct TaskPageContent {
     return (): boolean => this.isCurrentPageLifecycle(lifecycle) && this.deviceId === device && this.sessionId === sessionId;
   }
 
-  private async submitWorker(draft: OrcaWorkerDraft): Promise<string> {
+  private async submitWorker(draft: OrcaWorkerDraft, current: () => boolean = this.workerCreateScope()): Promise<string> {
     const entry = this.workerEntry();
     if (entry === undefined) throw new Error('ORCA_CREATE_UNAVAILABLE');
     const services = AppServices.instance;
-    const current = this.workerCreateScope();
+    if (!current()) throw new Error('ORCA_CREATE_SCOPE_CHANGED');
     let labels: string[] = [];
     if (entry.isLead) {
       const workers = await services.orca.list(this.deviceId, this.sessionId, services.auth.sessionEpoch);
@@ -8894,23 +8932,33 @@ export struct TaskPageContent {
     return services.orca.createWorker(this.deviceId, entry, draft, labels, current);
   }
 
-  @Builder
-  workerCreateBody() {
-    WorkerCreateSheet({
-      isLead: this.workerEntry()?.isLead ?? false,
-      options: this.workerCreateOptions(),
-      catalogReady: this.modelNameCatalogReady && this.pickerCatalogPayload !== undefined,
-      leadChoice: this.workerLeadChoice(),
-      leadAgent: this.session()?.agentKind ?? '',
-      loadRemembered: (): Promise<OrcaWorkerModelChoice | null> =>
-        AppServices.instance.orca.readRememberedWorker(this.deviceId, this.workerCreateScope()),
-      loadPermission: (): Promise<Object | undefined> =>
-        AppServices.instance.orca.readWorkerPermission(this.deviceId, this.workerCreateScope()),
-      submit: (draft: OrcaWorkerDraft): Promise<string> => this.submitWorker(draft),
-      remember: (draft: OrcaWorkerDraft): Promise<void> => AppServices.instance.orca.rememberCreatedWorker(
-        this.deviceId, draft, this.session()?.agentKind ?? '', this.workerCreateScope()),
-      onCreated: (_workerSessionId: string): void => { this.workerCreateOpen = false; },
-    })
+  workerSheetBinding(close: () => void, active?: () => boolean): WorkerSheetBinding {
+    const result = new WorkerSheetBinding();
+    const device = this.deviceId;
+    const sessionId = this.sessionId;
+    const generation = this.pageLifecycleGeneration;
+    const epoch = AppServices.instance.auth.sessionEpoch;
+    const route = RelayRoute.instance.generation;
+    const current = (): boolean => generation === this.pageLifecycleGeneration && !this.leavingDetailPage
+      && this.deviceId === device && this.sessionId === sessionId &&
+      epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation
+      && (active === undefined ? this.paneActive : active());
+    result.isLead = this.workerEntry()?.isLead ?? false;
+    result.options = this.workerCreateOptions();
+    result.catalogReady = this.modelNameCatalogReady && this.pickerCatalogPayload !== undefined;
+    result.leadChoice = this.workerLeadChoice();
+    result.leadAgent = this.session()?.agentKind ?? '';
+    result.loadRemembered = (): Promise<OrcaWorkerModelChoice | null> => AppServices.instance.orca.readRememberedWorker(device, current);
+    result.loadPermission = (): Promise<Object | undefined> => AppServices.instance.orca.readWorkerPermission(device, current);
+    result.submit = (draft: OrcaWorkerDraft): Promise<string> => this.submitWorker(draft, current);
+    result.remember = (draft: OrcaWorkerDraft): Promise<void> =>
+      AppServices.instance.orca.rememberCreatedWorker(device, draft, result.leadAgent, current);
+    result.close = close;
+    return result;
+  }
+
+  prepareWorkerSheetCatalog(): void {
+    if (!this.modelNameCatalogReady) void this.loadProviderModelOptions(this.currentAgentTab());
   }
 
   private clearFocusForPaneSheet(): void {
@@ -8921,6 +8969,9 @@ export struct TaskPageContent {
   sessionPaneSheets() {
     if (this.activePaneSheet() === 'composer') {
       this.composerControlsSheet()
+    } else if (this.activePaneSheet() === 'worker-create') {
+      BoundWorkerSheet({ binding: this.workerSheetBinding((): void => { this.workerCreateOpen = false; }),
+        keyboardInset: this.paneKeyboardInset })
     } else if (this.activePaneSheet() === 'folder') {
       UiPaneSheet({ detent: UiPaneSheetDetent.Large, ownHeader: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.workdirBrowserOpen = false; },
@@ -8930,16 +8981,16 @@ export struct TaskPageContent {
       UiPaneSheet({ heading: this.paneSheetTitle(),
         detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
-          || this.activePaneSheet() === 'worker-create' || this.activePaneSheet() === 'questions'
+          || this.activePaneSheet() === 'questions'
           ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
         canExpand: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
-          || this.activePaneSheet() === 'worker-create' || this.activePaneSheet() === 'questions',
+          || this.activePaneSheet() === 'questions',
         scrollBody: this.activePaneSheet() !== 'project' && this.activePaneSheet() !== 'questions',
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
         content: (): void => { this.paneSheetContent(); } })
       .onAppear(() => {
-        if (this.activePaneSheet() !== 'rename' && this.activePaneSheet() !== 'worker-create') this.clearFocusForPaneSheet();
+        if (this.activePaneSheet() !== 'rename') this.clearFocusForPaneSheet();
       })
     }
   }
@@ -8983,8 +9034,6 @@ export struct TaskPageContent {
   paneSheetContent() {
     if (this.activePaneSheet() === 'side-chats') {
       this.sideChatPickerBody()
-    } else if (this.activePaneSheet() === 'worker-create') {
-      this.workerCreateBody()
     } else if (this.activePaneSheet() === 'questions') {
       this.questionNavigatorBody()
     } else if (this.activePaneSheet() === 'rename') {
@@ -18007,6 +18056,8 @@ export struct OrcaTaskDetail {
   registerSplitDetail?: (detail: OrcaTaskDetail | undefined) => void;
   private leadContent?: TaskPageContent;
   private workerContent?: TaskPageContent;
+  @State private collaborationWorkerSheet: WorkerSheetBinding | undefined = undefined;
+  private workerSheetSerial: number = 0;
   private adoptedPresentation?: TaskSplitDetailPresentation;
   private pendingWorkerId: string = '';
   @State private restoredPresentation: TaskSplitDetailPresentation | undefined = undefined;
@@ -18078,7 +18129,7 @@ export struct OrcaTaskDetail {
         // Window width still controls the layout when fold status is unavailable.
       }
     }
-    this.registerBack?.((): boolean => this.workerComposerBack?.() || this.leadComposerBack?.() || this.returnToLead());
+    this.registerBack?.((): boolean => this.closeCollaborationWorkerSheet() || this.workerComposerBack?.() || this.leadComposerBack?.() || this.returnToLead());
     this.updateRole();
     this.syncWorkerActivity();
     this.restoreSplitPresentation();
@@ -18144,6 +18195,7 @@ export struct OrcaTaskDetail {
   }
 
   private applyWorkerPaneIntentChange(change: WorkerPaneIntentChange): void {
+    this.closeCollaborationWorkerSheet();
     const intent = workerPaneIntentAfterChange(change, this.workerPaneOpen, this.workerExpanded);
     this.workerPaneOpen = intent.open;
     this.workerExpanded = intent.expanded;
@@ -18313,6 +18365,7 @@ export struct OrcaTaskDetail {
   }
 
   private collapseWorkerPane(): void {
+    this.closeCollaborationWorkerSheet();
     this.getUIContext().getFocusController().clearFocus();
     this.resetWorkerDivider();
     this.workerPaneOpen = false;
@@ -18623,8 +18676,30 @@ export struct OrcaTaskDetail {
    * 单栏没有并排的主控，保留左侧返回图标回到主控（系统返回手势同样有效）。
    */
   private createWorkerFromPanel(): void {
-    if (!this.sideBySide()) this.returnToLead();
-    this.leadContent?.openWorkerCreate();
+    const lead = this.leadContent;
+    if (lead === undefined || workerSheetTarget(true, this.paneActive && this.workerVisible() && lead.canOpenWorkerSheet()) !== 'worker') return;
+    if (this.collaborationWorkerSheet !== undefined) return;
+    const serial = ++this.workerSheetSerial;
+    this.collaborationWorkerSheet = this.collaborationWorkerBinding(lead, serial);
+  }
+
+  private collaborationWorkerBinding(lead: TaskPageContent, serial: number): WorkerSheetBinding {
+    return lead.workerSheetBinding((): void => {
+      if (serial === this.workerSheetSerial) this.closeCollaborationWorkerSheet();
+    }, (): boolean => serial === this.workerSheetSerial && this.paneActive && this.workerVisible());
+  }
+
+  private refreshCollaborationWorkerSheet(): void {
+    if (this.collaborationWorkerSheet !== undefined && this.leadContent !== undefined) {
+      this.collaborationWorkerSheet = this.collaborationWorkerBinding(this.leadContent, this.workerSheetSerial);
+    }
+  }
+
+  private closeCollaborationWorkerSheet(): boolean {
+    if (this.collaborationWorkerSheet === undefined) return false;
+    this.workerSheetSerial += 1;
+    this.collaborationWorkerSheet = undefined;
+    return true;
   }
 
   @Builder
@@ -18711,7 +18786,8 @@ export struct OrcaTaskDetail {
       TaskPageContent({
         paneDeviceId: this.paneDeviceId, paneSessionId: this.paneSessionId,
         paneMessageClientId: this.paneMessageClientId, paneMessageRevision: this.paneMessageRevision,
-        paneActive: this.paneActive && this.leadVisible(),
+        paneActive: this.paneActive && (this.leadVisible() || this.collaborationWorkerSheet !== undefined),
+        onWorkerSheetCatalogChanged: (): void => this.refreshCollaborationWorkerSheet(),
         standaloneDetail: this.onBack !== undefined && !this.sideBySide(),
         onDetailBack: this.onBack,
         registerComposerBack: (handler): void => { this.leadComposerBack = handler; },
@@ -18732,6 +18808,7 @@ export struct OrcaTaskDetail {
         .height('100%')
         .visibility(this.leadVisible() ? Visibility.Visible : Visibility.None)
       if (this.workerVisible() || (this.supportsSideBySide() && this.selected.length > 0)) {
+        Stack() {
         Column() {
           if (this.selected.length === 0) {
             this.workerPaneEmpty()
@@ -18761,6 +18838,16 @@ export struct OrcaTaskDetail {
               onDetailBack: (): void => { this.returnToLead(); },
             }).width('100%').layoutWeight(1)
           }, (worker: OrcaWorker) => JSON.stringify([worker.deviceId, worker.sessionId]))
+        }
+        .width('100%').height('100%')
+        .accessibilityLevel(this.collaborationWorkerSheet === undefined ? 'auto' : 'no-hide-descendants')
+        if (this.collaborationWorkerSheet !== undefined && this.workerVisible()) {
+          Column() {
+            BoundWorkerSheet({ binding: this.collaborationWorkerSheet, keyboardInset: this.paneKeyboardInset })
+          }
+          .width('100%').height('100%').padding({ bottom: this.paneKeyboardInset })
+          .onAppear((): void => { this.leadContent?.prepareWorkerSheetCatalog(); })
+        }
         }
         .width(this.expanded() ? this.widthVp
           : this.sideBySide() ? this.widthVp - this.leadPaneWidth() : '100%')
