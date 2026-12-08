@@ -1,6 +1,7 @@
 import { ComposerModelOption } from '../ComposerCatalog';
-import { ModelQuotaExpiry, ModelQuotaCopy, ModelPickerQuota, ModelQuotaSummary, averageModelQuota, modelQuotaKey, modelQuotaSummaryLine,
+import { ModelQuotaExpiry, ModelQuotaCopy, ModelPickerQuota, ModelQuotaSummary, modelQuotaKey, modelQuotaSummaryLine,
   projectModelQuota } from '../messages/ModelPickerQuota';
+import { QuotaMemberReading, averageModelQuota } from '../messages/ModelQuotaPool';
 import { readNum, readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
 import { ModelRoute, ModelRouteRow, ModelRoutingCatalog } from './ModelRoutingModels';
 
@@ -10,14 +11,19 @@ function quotaOption(candidate: ModelRoute, label: string): ComposerModelOption 
   option.agentDeviceId = candidate.agentDeviceId; option.subscription = true;
   return option;
 }
-function candidatesFor(row: ModelRouteRow, catalog: ModelRoutingCatalog): ModelRoute[] {
+function candidatesFor(row: ModelRouteRow, catalog: ModelRoutingCatalog, expand: boolean = true): ModelRoute[] {
   const result: ModelRoute[] = [];
   for (const candidate of row.candidates) {
+    const owner = catalog.sourceRoutes.find((group): boolean => group.id === row.parentId);
+    const disabled = owner?.sources.some((source): boolean => source.off
+      && source.providerId === candidate.providerId && source.agentDeviceId === candidate.agentDeviceId
+      && (!source.accountId || source.accountId === candidate.accountId)) === true;
+    if (disabled) continue;
     if (!candidate.mergedRouteId) { result.push(candidate); continue; }
+    if (!expand) continue;
     const expanded = catalog.expandedRoutes.find((item: ModelRouteRow): boolean =>
       item.parentId === candidate.mergedRouteId && item.parentModel === candidate.mergedModel);
-    // A merged candidate is never represented by the single account in its seed route.
-    if (expanded !== undefined) result.push(...expanded.candidates);
+    if (expanded !== undefined) result.push(...candidatesFor(expanded, catalog, false));
   }
   return result;
 }
@@ -39,7 +45,6 @@ function snapshotRemaining(candidate: ModelRoute, values: ModelPickerQuota[], no
   return readings.length ? Math.min(...readings) : null;
 }
 
-/** Only routes with unreadable members borrow the controlled computer's passive quota snapshot. */
 export async function readModelRouteQuotas(device: string, catalog: ModelRoutingCatalog | null,
   values: ModelPickerQuota[], requested: Set<string>,
   invoke: (target: string, channel: string, args: Object[]) => Promise<Object | undefined>,
@@ -60,13 +65,13 @@ export async function readModelRouteQuotas(device: string, catalog: ModelRouting
       const sample = new ModelPickerQuota(); sample.key = key;
       sample.raw = await invoke(device, 'model-groups:resolve', [request]); result.push(sample);
     } catch (_error) {
-      // Unsupported/offline hosts leave the sample unknown; no retry or active quota collection.
     }
   }
   return result;
 }
 
 function mergeSummary(into: ModelQuotaSummary, child: ModelQuotaSummary): void {
+  into.readings.push(...child.readings);
   child.expiring.forEach((expiry: ModelQuotaExpiry, key: string): void => {
     const previous = into.expiring.get(key);
     if (previous === undefined || expiry.reset < previous.reset) into.expiring.set(key, expiry);
@@ -75,50 +80,22 @@ function mergeSummary(into: ModelQuotaSummary, child: ModelQuotaSummary): void {
 
 export function projectModelRouteQuota(row: ModelRouteRow, catalog: ModelRoutingCatalog,
   device: string, values: ModelPickerQuota[], now: number = Date.now(), copy: ModelQuotaCopy = new ModelQuotaCopy()): ModelQuotaSummary {
-  const summary = new ModelQuotaSummary(), readings: number[] = [];
-  if (!row.parentId) {
-    // User routes count each configured source once, including a merged source's model-scoped average.
-    for (const candidate of row.candidates) {
-      if (candidate.mergedRouteId) {
-        const expanded = catalog.expandedRoutes.find((item: ModelRouteRow): boolean =>
-          item.parentId === candidate.mergedRouteId && item.parentModel === candidate.mergedModel);
-        if (expanded === undefined) continue;
-        const child = projectModelRouteQuota(expanded, catalog, device, values, now, copy);
-        if (child.left !== null) readings.push(child.left);
-        mergeSummary(summary, child);
-      } else {
-        const child = projectModelQuota(quotaOption(candidate, row.name), device, values, now,
-          candidate.accountId ? [candidate.accountId] : [], copy);
-        const left = child.left ?? snapshotRemaining(candidate, values, now);
-        if (left !== null) readings.push(left);
-        mergeSummary(summary, child);
+  const summary = new ModelQuotaSummary();
+  for (const candidate of candidatesFor(row, catalog)) {
+    const option = quotaOption(candidate, row.name);
+    const child = projectModelQuota(option, device, values, now, candidate.accountId ? [candidate.accountId] : [], copy);
+    if (child.readings.length === 0) {
+      const left = snapshotRemaining(candidate, values, now);
+      if (left !== null) {
+        const reading = new QuotaMemberReading();
+        reading.key = JSON.stringify([modelQuotaKey(device, option), candidate.accountId, candidate.model]);
+        reading.cycle = left;
+        child.readings.push(reading);
       }
     }
-  } else {
-    // Expanded merged sources count a provider once, even when its accounts are separate candidates.
-    const groups = new Map<string, ModelRoute[]>();
-    const owner = catalog.sourceRoutes.find((group): boolean => group.id === row.parentId);
-    for (const candidate of row.candidates) {
-      const disabled = owner?.sources.some((source): boolean => source.off
-        && source.providerId === candidate.providerId && source.agentDeviceId === candidate.agentDeviceId
-        && (!source.accountId || source.accountId === candidate.accountId)) === true;
-      if (disabled) continue;
-      const key = JSON.stringify([candidate.agentDeviceId, candidate.providerId]);
-      const members = groups.get(key) ?? []; members.push(candidate); groups.set(key, members);
-    }
-    groups.forEach((members: ModelRoute[]): void => {
-      const candidate = members[0];
-      const accountIds = members.filter((member: ModelRoute): boolean => !!member.accountId)
-        .map((member: ModelRoute): string => member.accountId);
-      const child = projectModelQuota(quotaOption(candidate, row.name), device, values, now, accountIds, copy);
-      const snapshots = members.map((member: ModelRoute): number | null => snapshotRemaining(member, values, now))
-        .filter((left: number | null): boolean => left !== null) as number[];
-      const left = child.left ?? averageModelQuota(snapshots);
-      if (left !== null) readings.push(left);
-      mergeSummary(summary, child);
-    });
+    mergeSummary(summary, child);
   }
-  summary.left = averageModelQuota(readings);
+  summary.left = averageModelQuota(summary.readings);
   return summary;
 }
 

@@ -348,7 +348,7 @@ export class AppServices {
         void this.incomingComposer?.setOwner(this.usageCardOwner, this.auth.sessionEpoch).catch((): void => { this.incomingShareError = true; });
       }
     });
-    this.orca = new OrcaCollaboration(this.client, (device: string): Promise<void> => this.openLink(device));
+    this.orca = new OrcaCollaboration(this.client, (device: string): Promise<void> => this.openLink(device), routingPort.isOwner);
     this.teammateRoster = new TeammateRoster(this.client, (device: string): Promise<void> => this.openLink(device));
     this.tasks.attach(this.client);
     this.taskSearch.attach(this.client, this.tasks, (deviceId: string) => this.openLink(deviceId));

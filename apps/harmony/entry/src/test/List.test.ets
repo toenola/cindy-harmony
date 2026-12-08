@@ -17,6 +17,7 @@ import incomingComposerDraftBridgeTests from './IncomingComposerDraftBridge.test
 import promptRecommendationTests from './PromptRecommendation.test';
 import controllerCapabilitiesTests from './ControllerCapabilities.test';
 import modelRouteAcpTests from './ModelRouteAcp.test';
+import modelPickerLogicTests from './ModelPickerLogic.test';
 import modelRoutingTests from './ModelRouting.test';
 import chatStoreTests from './ChatStore.test';
 import projectsStoreTests from './ProjectsStore.test';
@@ -57,6 +58,7 @@ export default function testsuite() {
   sharedTaskScopeTests();
   incomingComposerDraftBridgeTests();
   modelRoutingTests();
+  modelPickerLogicTests();
   modelRouteAcpTests();
   controllerCapabilitiesTests();
   chatStoreTests();

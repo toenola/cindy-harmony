@@ -580,6 +580,7 @@
     {"name": "v142_quota_remaining", "value": "剩餘"},
     {"name": "v142_quota_resets", "value": "重設"},
     {"name": "v142_quota_account", "value": "帳號"},
+    {"name": "v143_quota_enjoy", "value": "盡情用"},
     {"name": "v142_rewind_batch_preview", "value": "這幾則訊息是一起傳送的。倒回會移除整批訊息和之後的對話。"},
     {"name": "v142_rewind_batch_no_text", "value": "無文字內容"},
     {"name": "v142_rewind_batch_preview_unavailable", "value": "暫時讀不到整批訊息，請重新預覽後再倒回。"},

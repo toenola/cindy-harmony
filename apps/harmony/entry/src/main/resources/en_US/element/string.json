@@ -580,6 +580,7 @@
     {"name": "v142_quota_remaining", "value": "Remaining"},
     {"name": "v142_quota_resets", "value": "resets"},
     {"name": "v142_quota_account", "value": "Account"},
+    {"name": "v143_quota_enjoy", "value": "Use it up"},
     {"name": "v142_rewind_batch_preview", "value": "These messages were sent together. Rewinding removes the whole batch and the conversation after it."},
     {"name": "v142_rewind_batch_no_text", "value": "No text"},
     {"name": "v142_rewind_batch_preview_unavailable", "value": "Couldn’t load the full batch. Preview it again before rewinding."},
