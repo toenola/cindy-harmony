@@ -57,6 +57,7 @@ export function uiScaledMaxWidth(base: number, cap: number): number {
 
 /** EntryAbility 写入当前深浅色，Canvas 绘制内容据此重绘。 */
 export const UI_COLOR_MODE_STORAGE_KEY = 'cindyColorMode';
+export const UI_APP_FOREGROUND_STORAGE_KEY = 'cindyAppForeground';
 
 export const UI_SPACE_TIGHT = 4;
 export const UI_SPACE_INLINE = 8;

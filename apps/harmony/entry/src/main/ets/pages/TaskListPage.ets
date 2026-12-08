@@ -19,6 +19,7 @@ import { RelayRoute } from '../core/device-link/RelayRoute';
 import { PluginEngineMark } from '../components/PluginEngineMark';
 import { PluginEngine, findPluginEngine, isPluginEngineSession } from '../core/plugin-engines/PluginEngines';
 import { ProjectSymbol } from '../components/projects/ProjectSymbol';
+import { parseProjectSymbolIcon } from '../core/projects/ProjectSymbolPaths';
 import { IncomingShareSurface } from '../components/IncomingShareSurface';
 import { IncomingShareDestination } from '../core/incoming-share/IncomingShareStore';
 import { UsageDashboardPanel } from '../components/UsageDashboardPanel';
@@ -135,6 +136,9 @@ import {
   TaskProjectGroup,
   TaskProjectProjection,
   TaskRightStatusKind,
+  TaskRowRightSlots,
+  resolveTaskRowRightSlots,
+  taskRightStatusLabelKey,
   TaskListSortMode,
   taskPreviewText,
   taskProjectName,
@@ -163,6 +167,7 @@ import {
 } from '../components/UiKit';
 
 const LIST_INSET = 16;
+const TASK_STATUS_SLOT = 18;
 const FLOATING_BAR_BOTTOM_MARGIN = 0;
 const FLOATING_BAR_HEIGHT = 52;
 const FLOATING_BAR_CONTENT_INSET = 72;
@@ -4178,18 +4183,26 @@ struct TaskListPage {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
-          this.taskRightStatus(entry)
+          if (this.rowSlots(entry).showTitleTime) {
+            this.taskRowTime(entry)
+          }
+          if (this.rowSlots(entry).statusRow === 'title') {
+            this.taskRightStatus(entry)
+          }
         }
         .width('100%')
 
         if (taskPreviewText(entry.session.preview).length > 0) {
-          Text(taskPreviewText(entry.session.preview))
-            .fontSize(UI_FONT_SECONDARY)
-
-            .fontColor($r('app.color.text_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
+          Row({ space: 10 }) {
+            Text(taskPreviewText(entry.session.preview))
+              .fontSize(UI_FONT_SECONDARY)
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            this.taskRightStatus(entry)
+          }
+          .width('100%')
         }
       }
       .layoutWeight(1)
@@ -4308,44 +4321,47 @@ struct TaskListPage {
     );
   }
 
+  private rowSlots(entry: TaskListEntry): TaskRowRightSlots {
+    return resolveTaskRowRightSlots(this.taskRightStatusKind(entry), taskPreviewText(entry.session.preview).length > 0);
+  }
+
+  private taskStatusTint(kind: TaskRightStatusKind): ResourceColor {
+    if (kind === 'waiting') return readingStatusColor('awaiting', this.friendlyStatus, $r('app.color.accent'));
+    if (kind === 'error') return readingStatusColor('error', this.friendlyStatus, $r('app.color.danger'));
+    return readingStatusColor('positive', this.friendlyStatus, $r('app.color.success'));
+  }
+
+  @Builder
+  taskRowTime(entry: TaskListEntry) {
+    Text(taskRelativeTime(taskActivityAt(entry.session), this.now))
+      .fontSize(11)
+      .lineHeight(16)
+      .fontColor($r('app.color.text_tertiary'))
+  }
+
   @Builder
   taskRightStatus(entry: TaskListEntry) {
-    if (this.taskRightStatusKind(entry) === 'running') {
-      Row({ space: 4 }) {
-        LoadingProgress()
-          .width(13)
-          .height(13)
-          .color(readingStatusColor('attention', this.friendlyStatus, $r('app.color.text_secondary')))
-        Text('运行中')
-          .fontSize(11)
-          .fontColor($r('app.color.text_secondary'))
+    if (this.taskRightStatusKind(entry) !== 'time') {
+      Stack({ alignContent: Alignment.Center }) {
+        if (this.taskRightStatusKind(entry) === 'running') {
+          LoadingProgress()
+            .width(15)
+            .height(15)
+            .color($r('app.color.text_secondary'))
+        } else {
+          Circle()
+            .width(8)
+            .height(8)
+            .fill(this.taskStatusTint(this.taskRightStatusKind(entry)))
+        }
       }
-    } else if (this.taskRightStatusKind(entry) === 'waiting') {
-      Row({ space: 5 }) {
-        Circle().width(7).height(7).fill(readingStatusColor('awaiting', this.friendlyStatus, $r('app.color.accent')))
-        Text('待处理')
-          .fontSize(11)
-          .fontColor($r('app.color.accent'))
-      }
-    } else if (this.taskRightStatusKind(entry) === 'error') {
-      Row({ space: 5 }) {
-        Circle().width(7).height(7).fill(readingStatusColor('error', this.friendlyStatus, $r('app.color.danger')))
-        Text('失败')
-          .fontSize(11)
-          .fontColor($r('app.color.danger'))
-      }
-    } else if (this.taskRightStatusKind(entry) === 'done') {
-      Row({ space: 5 }) {
-        Circle().width(7).height(7).fill(readingStatusColor('positive', this.friendlyStatus, $r('app.color.success')))
-        Text('已完成')
-          .fontSize(11)
-          .fontColor($r('app.color.success'))
-      }
-    } else {
-      Text(taskRelativeTime(taskActivityAt(entry.session), this.now))
-        .fontSize(11)
-        .lineHeight(16)
-        .fontColor($r('app.color.text_tertiary'))
+      .width(TASK_STATUS_SLOT)
+      .height(TASK_STATUS_SLOT)
+      .flexShrink(0)
+      .accessibilityGroup(true)
+      .accessibilityText(this.v12String(taskRightStatusLabelKey(this.taskRightStatusKind(entry))))
+      .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.6, y: 0.6 }))
+        .animation({ duration: UI_MOTION_FAST, curve: Curve.EaseOut }))
     }
   }
 
@@ -4379,7 +4395,8 @@ struct TaskListPage {
       if (this.projectIconImage(group)) {
         Image(this.projectIconImage(group)).width(24).height(24).objectFit(ImageFit.Contain).borderRadius(6)
       } else if (this.projectIcon(group).startsWith('symbol:')) {
-        ProjectSymbol({ name: this.projectIcon(group).split(':')[1] }).width(24).height(24)
+        ProjectSymbol({ name: this.projectIcon(group).split(':')[1],
+          symbolColor: parseProjectSymbolIcon(this.projectIcon(group))?.color ?? '' }).width(24).height(24)
       } else if (this.projectIcon(group).startsWith('text:')) {
         Text(this.projectIcon(group).split(':')[1]).width(24).fontSize(19).textAlign(TextAlign.Center)
       } else {

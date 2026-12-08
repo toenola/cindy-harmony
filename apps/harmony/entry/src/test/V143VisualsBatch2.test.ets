@@ -1,0 +1,266 @@
+import { describe, expect, it } from '@ohos/hypium';
+import { RemoteImageRef } from '../main/ets/core/attachments/AttachmentModels';
+import { RenderItem, RenderMessageItem } from '../main/ets/core/messages/MessageRender';
+import { forwardedRequestPreviewText } from '../main/ets/core/messages/MessageSourcePresentation';
+import { QuestionEntry, currentQuestionClientId, deriveQuestionEntries, filterQuestionEntries, questionPreviewLine,
+  questionSourcesMixed } from '../main/ets/core/messages/QuestionNavigation';
+import { UserImageNaturalSize, resolveUserImageTileGeometry, userImageTileHeight } from '../main/ets/core/messages/UserImageStrip';
+import { hostProjectSymbolNames, hostSupportsProjectIcon, parseProjectSymbolIcon, projectSymbolFilled,
+  projectSymbolShowsAccent } from '../main/ets/core/projects/ProjectSymbolPaths';
+import { settingsCategoryTitleKey, settingsInitialCategory, settingsReturnsToCategory,
+  settingsSplitLayout } from '../main/ets/core/settings/SettingsCategories';
+import { RemoteMessage } from '../main/ets/core/tasks/TaskModels';
+import { AllComputersUsageView, USAGE_ALL_SCOPE, UsageBalanceItem, UsageComputer, UsageComputerPlanSection,
+  UsageComputerState, buildAllComputersUsageView, effectiveUsageScope } from '../main/ets/core/usage/AllComputersUsage';
+import { UsageSnapshot, UsageSource } from '../main/ets/core/usage/UsageDashboard';
+import { resolveTaskRowRightSlots, taskRightStatusLabelKey } from '../main/ets/pages/TaskListPresentation';
+
+function naturalSize(width: number, height: number): UserImageNaturalSize {
+  const size = new UserImageNaturalSize();
+  size.width = width;
+  size.height = height;
+  return size;
+}
+
+function meta(json: string): Record<string, Object> {
+  return JSON.parse(json) as Record<string, Object>;
+}
+
+function userItem(key: string, body: string, agentMeta: Record<string, Object> = meta('{}')): RenderMessageItem {
+  const message = new RemoteMessage();
+  message.id = key;
+  message.clientId = 'c-' + key;
+  message.role = 'user';
+  message.agentMeta = agentMeta;
+  const item = new RenderMessageItem();
+  item.type = 'message';
+  item.key = key;
+  item.kind = 'user';
+  item.body = body;
+  item.message = message;
+  return item;
+}
+
+function assistantItem(key: string): RenderMessageItem {
+  const message = new RemoteMessage();
+  message.id = key;
+  message.role = 'assistant';
+  const item = new RenderMessageItem();
+  item.type = 'message';
+  item.key = key;
+  item.kind = 'assistant';
+  item.body = 'answer';
+  item.message = message;
+  return item;
+}
+
+function imageRef(name: string): RemoteImageRef {
+  const image = new RemoteImageRef();
+  image.originalName = name;
+  return image;
+}
+
+function subscription(id: string, stale: boolean = false): UsageSource {
+  const source = new UsageSource();
+  source.id = id;
+  source.kind = 'subscription';
+  source.name = id;
+  source.stale = stale;
+  return source;
+}
+
+function balance(id: string, value: string): UsageSource {
+  const source = new UsageSource();
+  source.id = id;
+  source.kind = 'balance';
+  source.name = id;
+  source.value = value;
+  return source;
+}
+
+function snapshot(updatedAtMs: number, scope: string, sources: UsageSource[]): UsageSnapshot {
+  const value = new UsageSnapshot();
+  value.generatedAtMs = updatedAtMs;
+  value.updatedAtMs = updatedAtMs;
+  value.scope = scope;
+  value.sources = sources;
+  return value;
+}
+
+function computer(id: string): UsageComputer {
+  const value = new UsageComputer();
+  value.id = id;
+  value.name = 'Mac ' + id;
+  return value;
+}
+
+function snapshotState(value: UsageSnapshot): UsageComputerState {
+  const state = new UsageComputerState();
+  state.kind = 'snapshot';
+  state.snapshot = value;
+  state.receivedAtMs = 1;
+  return state;
+}
+
+function outdatedState(): UsageComputerState {
+  const state = new UsageComputerState();
+  state.kind = 'update-desktop';
+  return state;
+}
+
+function questionFixture(): RenderItem[] {
+  const own = userItem('m1', '> quoted line\nfirst  line\nsecond line');
+  const steer = userItem('m2', 'steer text', meta('{"delivery":"steer"}'));
+  const automation = userItem('m3', 'scheduled run\nmore', meta('{"origin":{"kind":"scheduler","scheduleId":"daily"}}'));
+  const hookOwner = userItem('m4', 'raw hook', meta('{"origin":{"kind":"scheduler","scheduleId":"hook:slack"},'
+    + '"hookSource":{"im":"feishu","userText":"from owner","origin":{"sender":{"isOwner":true,"name":"Lin"}}}}'));
+  const imageOnly = userItem('m5', '');
+  imageOnly.images = [imageRef('shot.png')];
+  const synthetic = userItem('m6', 'trigger');
+  if (synthetic.message !== undefined) synthetic.message.isSyntheticTrigger = true;
+  return [own, assistantItem('a1'), steer, automation, assistantItem('a2'), hookOwner, imageOnly, synthetic];
+}
+
+export default function v143VisualsBatch2Tests(): void {
+  describe('v143VisualsBatch2', () => {
+    it('sizesUserImageRowsByCount', 0, () => {
+      expect(userImageTileHeight(1)).assertEqual(176);
+      expect(userImageTileHeight(2)).assertEqual(132);
+      expect(userImageTileHeight(3)).assertEqual(104);
+      expect(userImageTileHeight(4)).assertEqual(104);
+    });
+
+    it('usesDefaultRatioBeforeImageLoads', 0, () => {
+      const geometry = resolveUserImageTileGeometry(undefined, 132);
+      expect(geometry.width).assertEqual(176);
+      expect(geometry.height).assertEqual(132);
+      expect(geometry.fit).assertEqual('cover');
+    });
+
+    it('clampsWideAndTallImages', 0, () => {
+      const wide = resolveUserImageTileGeometry(naturalSize(5000, 1000), 176);
+      expect(wide.width).assertEqual(422);
+      expect(wide.anchor).assertEqual('center');
+      const tall = resolveUserImageTileGeometry(naturalSize(400, 2000), 176);
+      expect(tall.width).assertEqual(123);
+      expect(tall.anchor).assertEqual('top');
+      expect(tall.contentHeight).assertEqual(615);
+    });
+
+    it('keepsSmallImagesAtNaturalSize', 0, () => {
+      const geometry = resolveUserImageTileGeometry(naturalSize(40, 30), 104);
+      expect(geometry.fit).assertEqual('natural');
+      expect(geometry.width).assertEqual(139);
+      expect(geometry.imageWidth).assertEqual(40);
+      expect(geometry.imageHeight).assertEqual(30);
+    });
+
+    it('placesTaskStatusOnPreviewRow', 0, () => {
+      const withPreview = resolveTaskRowRightSlots('running', true);
+      expect(withPreview.statusRow).assertEqual('preview');
+      expect(withPreview.showTitleTime).assertTrue();
+      const runningOnly = resolveTaskRowRightSlots('running', false);
+      expect(runningOnly.statusRow).assertEqual('title');
+      expect(runningOnly.showTitleTime).assertFalse();
+      expect(resolveTaskRowRightSlots('time', false).showTitleTime).assertTrue();
+      expect(taskRightStatusLabelKey('waiting')).assertEqual('v143_ui_status_waiting');
+      expect(taskRightStatusLabelKey('time')).assertEqual('');
+    });
+
+    it('gatesBrandProjectSymbolsBySettingsVersion', 0, () => {
+      expect(parseProjectSymbolIcon('symbol:CindyMark')?.color).assertEqual('');
+      expect(parseProjectSymbolIcon('symbol:CindyMark:blue')?.color).assertEqual('blue');
+      expect(parseProjectSymbolIcon('symbol:Unknown')).assertNull();
+      expect(hostProjectSymbolNames(9).indexOf('CindyMark')).assertEqual(-1);
+      expect(hostProjectSymbolNames(10).indexOf('BrandArrow') >= 0).assertTrue();
+      expect(hostSupportsProjectIcon('symbol:BrandArrow', 9)).assertFalse();
+      expect(hostSupportsProjectIcon('symbol:BrandArrow', 10)).assertTrue();
+      expect(hostSupportsProjectIcon('emoji:x', 1)).assertTrue();
+      expect(projectSymbolFilled('CindyMark')).assertTrue();
+      expect(projectSymbolShowsAccent('CindyMark', 'default')).assertTrue();
+      expect(projectSymbolShowsAccent('CindyMark', 'blue')).assertFalse();
+    });
+
+    it('projectsQuestionsFromUserTurns', 0, () => {
+      const questions = deriveQuestionEntries(questionFixture());
+      expect(questions.map((question: QuestionEntry): string => question.rowKey).join(',')).assertEqual('m1,m3,m4,m5');
+      expect(questions[0].preview).assertEqual('first line second line');
+      expect(questions[0].isOwn).assertTrue();
+      expect(questions[1].isOwn).assertFalse();
+      expect(questions[1].sourceKind).assertEqual('automation');
+      expect(questions[1].preview).assertEqual('scheduled run');
+      expect(questions[2].isOwn).assertTrue();
+      expect(questions[2].preview).assertEqual('from owner');
+      expect(questions[3].attachmentKind).assertEqual('image');
+      expect(questions[3].preview).assertEqual('shot.png');
+    });
+
+    it('stripsComposerQuoteMarker', 0, () => {
+      expect(questionPreviewLine('> <!-- cindy-composer-quote -->\n> cited\nmine', true)).assertEqual('mine');
+      expect(questionPreviewLine('> only quote', false)).assertEqual('only quote');
+    });
+
+    it('findsCurrentQuestionFromReadingAnchor', 0, () => {
+      const items = questionFixture();
+      const questions = deriveQuestionEntries(items);
+      expect(currentQuestionClientId(questions, items, 4, false)).assertEqual('c-m3');
+      expect(currentQuestionClientId(questions, items, 1, false)).assertEqual('c-m1');
+      expect(currentQuestionClientId(questions, items, 1, true)).assertEqual('c-m5');
+      expect(currentQuestionClientId([], items, 1, false)).assertEqual('');
+    });
+
+    it('filtersMixedQuestionsToOwn', 0, () => {
+      const questions = deriveQuestionEntries(questionFixture());
+      expect(questionSourcesMixed(questions)).assertTrue();
+      expect(filterQuestionEntries(questions, true).length).assertEqual(3);
+      expect(filterQuestionEntries(questions, false).length).assertEqual(4);
+      const ownOnly = questions.filter((question: QuestionEntry): boolean => question.isOwn);
+      expect(filterQuestionEntries(ownOnly, true).length).assertEqual(3);
+    });
+
+    it('previewsForwardedRequestSupplement', 0, () => {
+      const body = '[Source] Task A\nUser’s original words:"hello"\nAgent supplement:"look here"';
+      expect(forwardedRequestPreviewText(body)).assertEqual('look here');
+      expect(forwardedRequestPreviewText('plain')).assertEqual('plain');
+    });
+
+    it('aggregatesUsageAcrossComputers', 0, () => {
+      const states = new Map<string, UsageComputerState>();
+      states.set('a', snapshotState(snapshot(100, 'local', [subscription('claude'), subscription('share:1'),
+        balance('cindy', '$5'), balance('openrouter', '$3')])));
+      states.set('b', snapshotState(snapshot(200, 'all', [subscription('share:1'), subscription('remote:a:claude'),
+        balance('openrouter', '$4'), balance('cindy', '$6')])));
+      states.set('c', outdatedState());
+      const view: AllComputersUsageView = buildAllComputersUsageView(
+        [computer('a'), computer('b'), computer('c'), computer('d')], states);
+      expect(view.snapshotCount).assertEqual(2);
+      expect(view.planSections.map((section: UsageComputerPlanSection): string =>
+        section.deviceId + '=' + section.sources.map((source: UsageSource): string => source.id).join('+')).join(','))
+        .assertEqual('a=claude,b=share:1');
+      expect(view.tokenDeviceId).assertEqual('b');
+      expect(view.outdatedDevices[0].id).assertEqual('c');
+      expect(view.waitingDevices[0].id).assertEqual('d');
+      expect(view.balances.map((item: UsageBalanceItem): string => item.key + '=' + item.source.value).join(','))
+        .assertEqual('cindy=$6,a:openrouter=$3,b:openrouter=$4');
+      expect(view.balances[1].disambiguateDevice).assertTrue();
+      expect(view.latestUpdatedAtMs).assertEqual(200);
+    });
+
+    it('showsComputerScopeOnlyWithTwoComputers', 0, () => {
+      expect(effectiveUsageScope([computer('a')], 'a')).assertEqual(USAGE_ALL_SCOPE);
+      expect(effectiveUsageScope([computer('a'), computer('b')], 'b')).assertEqual('b');
+      expect(effectiveUsageScope([computer('a'), computer('b')], 'gone')).assertEqual(USAGE_ALL_SCOPE);
+    });
+
+    it('splitsSettingsOnWideWindows', 0, () => {
+      expect(settingsSplitLayout(599)).assertFalse();
+      expect(settingsSplitLayout(600)).assertTrue();
+      expect(settingsCategoryTitleKey('voice')).assertEqual('v143_ui_settings_voice');
+      expect(settingsCategoryTitleKey('unknown')).assertEqual('');
+      expect(settingsInitialCategory(true)).assertEqual('connection');
+      expect(settingsInitialCategory(false)).assertEqual('notifications');
+      expect(settingsReturnsToCategory('voice')).assertTrue();
+      expect(settingsReturnsToCategory('')).assertFalse();
+    });
+  });
+}

@@ -22,6 +22,7 @@ export struct RelaySettingsPanel {
   @State private detailName: string = '';
   @State private detailAddress: string = '';
   @BuilderParam otherSettings: () => void = this.emptyOtherSettings;
+  @Prop hostsOtherSettings: boolean = true;
 
   @Builder
   private emptyOtherSettings() {}
@@ -344,20 +345,22 @@ export struct RelaySettingsPanel {
             onRowClick: () => this.openLinkSheet() })
         }
       }
-      UiListGroup({ outlined: true, heading: $r('app.string.settings_other_group') }) {
-        if (this.custom) {
-          Row({ space: 12 }) {
-            Column({ space: 4 }) {
-              Text(this.label('relay_enable_encryption')).fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
-              Text(this.label('relay_encryption_note')).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary'))
-            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-            Toggle({ type: ToggleType.Switch, isOn: this.encrypted }).enabled(this.canToggle && !this.busy)
-              .accessibilityText(this.label('relay_enable_encryption'))
-              .onChange((enabled: boolean) => { if (enabled !== this.encrypted) void this.encryption(enabled); })
-          }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 16, right: 12, top: 8, bottom: 8 })
-          this.settingsDivider()
+      if (this.custom || this.hostsOtherSettings) {
+        UiListGroup({ outlined: true, heading: $r('app.string.settings_other_group') }) {
+          if (this.custom) {
+            Row({ space: 12 }) {
+              Column({ space: 4 }) {
+                Text(this.label('relay_enable_encryption')).fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
+                Text(this.label('relay_encryption_note')).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary'))
+              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+              Toggle({ type: ToggleType.Switch, isOn: this.encrypted }).enabled(this.canToggle && !this.busy)
+                .accessibilityText(this.label('relay_enable_encryption'))
+                .onChange((enabled: boolean) => { if (enabled !== this.encrypted) void this.encryption(enabled); })
+            }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 16, right: 12, top: 8, bottom: 8 })
+            if (this.hostsOtherSettings) this.settingsDivider()
+          }
+          if (this.hostsOtherSettings) this.otherSettings()
         }
-        this.otherSettings()
       }
     }.width('100%').alignItems(HorizontalAlign.Start)
   }

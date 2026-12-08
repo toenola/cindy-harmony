@@ -7,7 +7,7 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
 import { resourceIssueText } from '../../core/resources/ResourceIssueStrings';
 import { isExplicitProjectRepositoryAddress, parseProjectRepository, projectCreationFolderName } from '../../core/projects/ProjectCreation';
-import { PROJECT_SYMBOL_NAMES } from '../../core/projects/ProjectSymbolPaths';
+import { hostProjectSymbolNames, parseProjectSymbolIcon } from '../../core/projects/ProjectSymbolPaths';
 import { ProjectSymbol } from './ProjectSymbol';
 import { ProjectStore, ProjectProfile, ProjectDirectory, ProjectAutomaticIcon, projectLocation } from '../../core/projects/ProjectStore';
 import { UI_RADIUS_CONTAINER, UI_RADIUS_CONTROL, UI_FONT_BODY, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_FONT_TITLE_M, UI_FONT_TITLE_S, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
@@ -353,7 +353,7 @@ export struct ProjectSettingsPanel {
                     if (this.image) {
                       Image(this.image).width(56).height(56).objectFit(ImageFit.Cover).borderRadius(UI_RADIUS_CONTROL)
                     } else if (this.icon?.startsWith('symbol:')) {
-                      ProjectSymbol({ name: this.icon.split(':')[1] })
+                      ProjectSymbol({ name: this.icon.split(':')[1], symbolColor: parseProjectSymbolIcon(this.icon)?.color ?? '' })
                     } else if (this.iconText()) {
                       Text(this.iconText()).fontSize(UI_FONT_TITLE_M).fontColor($r('app.color.text_primary'))
                     } else {
@@ -369,7 +369,7 @@ export struct ProjectSettingsPanel {
                   }
                 }.width('100%')
                 Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
-                  ForEach(this.symbolsOpen ? PROJECT_SYMBOL_NAMES : ['Folder', 'Code', 'Monitor'], (value: string) => {
+                  ForEach(this.symbolsOpen ? hostProjectSymbolNames(this.settingsVersion) : ['Folder', 'Code', 'Monitor'], (value: string) => {
                     this.iconOption(value, true, this.symbolsOpen)
                   }, (value: string): string => value)
                 }.width('100%')

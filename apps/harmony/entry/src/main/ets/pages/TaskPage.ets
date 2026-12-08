@@ -1,7 +1,8 @@
 import { canUseSideChats, sideChatMenuAction, sideChatErrorKey, sideChatVisibleMessages } from '../core/tasks/SideChatStore';
 import { closeSideChat, SideChatCloseOptions } from '../core/tasks/SideChatClose';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
-import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, READING_SIZE_KEY, readingFont, readingMultiplier, readingStatusColor } from '../core/settings/ReadingAppearance';
+import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, QUESTION_FILTER_MINE_KEY, READING_SIZE_KEY, readingFont, readingMultiplier,
+  readingStatusColor } from '../core/settings/ReadingAppearance';
 import { SubagentConversationPanel } from '../components/SubagentConversationPanel';
 import { modelRouteQuotaHints, readModelRouteQuotas } from '../core/model-routing/ModelRouteQuota';
 import {
@@ -62,6 +63,12 @@ import { TeammateSettingsPanel } from '../components/TeammateSettingsPanel';
 import { OrcaWorker } from '../core/tasks/OrcaCollaboration';
 import { OrcaWorkerDraft, OrcaWorkerEntry, OrcaWorkerModelChoice, orcaWorkerEntry } from '../core/tasks/OrcaWorkerCreation';
 import { WorkerCreateSheet } from '../components/task/WorkerCreateSheet';
+import { QuestionNavigatorSheet } from '../components/task/QuestionNavigatorSheet';
+import { QuestionEntry, currentQuestionClientId, deriveQuestionEntries, filterQuestionEntries,
+  questionSourcesMixed } from '../core/messages/QuestionNavigation';
+import { PlanStepLight } from '../components/task/PlanStepLight';
+import { USER_IMAGE_TILE_GAP, UserImageNaturalSize, UserImageTileGeometry, resolveUserImageTileGeometry,
+  userImageTileHeight } from '../core/messages/UserImageStrip';
 import { ORCA_DETAIL_MIN_WIDTH, orcaLeadPaneWidth } from './TaskSplitLayout';
 import { providerCatalogUnavailable } from '../core/ComposerCatalog';
 /**
@@ -458,50 +465,6 @@ const CHAT_STREAM_MAX_WIDTH = 940;
 const CHAT_INSET_MAX_WIDTH = 916;
 const USER_MESSAGE_BUBBLE_MAX_RATIO = 0.86;
 const USER_MESSAGE_BUBBLE_FALLBACK_AREA_WIDTH = 360;
-const TODO_STATUS_FRAME_RATE: ExpectedFrameRateRange = {
-  min: 60,
-  max: 120,
-  expected: 120,
-};
-
-/** 真实运行步骤使用 16vp 呼吸圆点；空闲/失败后由调用方切回静态状态。 */
-@Component
-struct TodoRunningStatusIcon {
-  @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
-  @State breathOpacity: number = 1;
-  private reduceMotion: boolean = false;
-
-  aboutToAppear(): void {
-    try {
-      this.reduceMotion = accessibility.isAnimationReduceEnabledSync();
-    } catch (_err) {
-      this.reduceMotion = false;
-    }
-  }
-
-  build() {
-    Stack({ alignContent: Alignment.Center }) {
-      Circle()
-        .width(TODO_STATUS_ACTIVE_DOT_SIZE)
-        .height(TODO_STATUS_ACTIVE_DOT_SIZE)
-        .fill(readingStatusColor('attention', this.friendlyStatus, $r('app.color.chat_status_accent')))
-    }
-    .width(TODO_STATUS_ICON_SIZE)
-    .height(TODO_STATUS_ICON_SIZE)
-    .opacity(this.breathOpacity)
-    .animation({
-      duration: 900,
-      curve: Curve.EaseInOut,
-      iterations: -1,
-      playMode: PlayMode.Alternate,
-      expectedFrameRateRange: TODO_STATUS_FRAME_RATE,
-    })
-    .onAppear(() => {
-      if (!this.reduceMotion) this.breathOpacity = 0.38;
-    })
-  }
-}
-
 /** 历史提问卡的补答草稿：单选、多选与自填分开保存，提交时按原题编码。 */
 class AskFollowUpDraft {
   choices: Map<string, string> = new Map();
@@ -782,6 +745,7 @@ interface TaskPrimaryButtonBinding {
 export struct TaskPageContent {
   @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
+  @StorageProp(QUESTION_FILTER_MINE_KEY) private questionMineOnly: boolean = false;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private systemBarColorMode: number = -1;
 
   private taskSystemBarStyle(): window.SystemBarStyle | undefined {
@@ -1099,6 +1063,9 @@ export struct TaskPageContent {
   @State @Watch('onAccountUsageMenuChanged') sessionActionOpen: boolean = false;
   @State sourceBadgeSheetOpen: boolean = false;
   @State workerCreateOpen: boolean = false;
+  @State questionNavigatorOpen: boolean = false;
+  private questionCacheItems: RenderItem[] | null = null;
+  private questionCache: QuestionEntry[] = [];
   @State sourceBadgeSheetTitle: string = '';
   @State sourceBadgeSheetMessage: string = '';
   @State sourceBadgeSheetSettings: boolean = false;
@@ -1201,6 +1168,7 @@ export struct TaskPageContent {
   /** 历史图片：ref.url → 可加载的 OSS URL（懒解析 + 缓存）。 */
   @State imageSources: Map<string, string> = new Map();
   @State localImagePreviews: Map<string, string> = new Map();
+  @State userImageSizes: Map<string, UserImageNaturalSize> = new Map();
   @State imageStates: Map<string, RemoteMediaViewState> = new Map();
   private imageResolutions: Map<string, Promise<string>> = new Map();
   private ossUrlCache: Map<string, string> = new Map();
@@ -1685,6 +1653,7 @@ export struct TaskPageContent {
     this.leavingForCreationEdit = false;
     this.sideChatClosed = false; this.sideChatPickerOpen = false; this.sideChatRows = [];
     this.workerCreateOpen = false;
+    this.questionNavigatorOpen = false;
     this.sideChatBusy = false; this.sideChatLoading = false; this.sideChatError = '';
     this.sideChatParent = undefined; this.sideChatSupportsChildId = false; this.sideChatLoadGeneration++;
     this.newSessionCreationStatus = '';
@@ -8194,6 +8163,16 @@ export struct TaskPageContent {
   ordinarySessionActionMenu() {
     Menu() {
       MenuItemGroup({ header: this.sessionMenuHeader() }) {
+        if (this.questionNavigatorAvailable()) {
+          this.sessionMenuItem(this.v12String('v143_ui_question_menu', this.questionEntries().length), $r('sys.symbol.list_bullet'),
+            false, () => this.openQuestionNavigator())
+        }
+        if (this.session()?.orcaRole !== 'worker') {
+          this.sessionMenuItem($r('app.string.v138_search'), $r('sys.symbol.magnifyingglass'), false, () => {
+            this.closeSessionActions();
+            this.openSearch();
+          })
+        }
         if (canUseSideChats(this.session(), this.deviceId)) {
           this.sessionMenuItem($r('app.string.v142_side_title'), $r('sys.symbol.ellipsis_message'), false,
             () => { this.closeSessionActions(); void this.handleSideChatMenu(); })
@@ -8700,6 +8679,7 @@ export struct TaskPageContent {
 
   private activePaneSheet(): string {
     if (this.workerCreateOpen) return 'worker-create';
+    if (this.questionNavigatorOpen) return 'questions';
     if (this.sideChatPickerOpen) return 'side-chats';
     if (this.workdirBrowserOpen) return 'folder';
     if (this.sessionRenameMode) return 'rename';
@@ -8724,6 +8704,7 @@ export struct TaskPageContent {
     switch (this.activePaneSheet()) {
       case 'side-chats': this.sideChatPickerOpen = false; break;
       case 'worker-create': this.workerCreateOpen = false; break;
+      case 'questions': this.questionNavigatorOpen = false; break;
       case 'folder': this.workdirBrowserOpen = false; break;
       case 'rename': this.sessionRenameMode = false; break;
       case 'project': this.sessionActionProjectMode = false; break;
@@ -8742,6 +8723,7 @@ export struct TaskPageContent {
     switch (this.activePaneSheet()) {
       case 'side-chats': return $r('app.string.v142_side_title');
       case 'worker-create': return this.v12String(this.workerEntry()?.isLead ? 'v143_ui_worker_create_title' : 'v143_ui_worker_enable_title');
+      case 'questions': return this.v12String('v143_ui_question_title');
       case 'rename': return $r('app.string.v12_interaction_rename_label');
       case 'project': return $r('app.string.task_detail_move');
       case 'teammate': return $r('app.string.v138_settings');
@@ -8752,6 +8734,56 @@ export struct TaskPageContent {
       case 'source': return this.sourceBadgeSheetTitle;
       default: return '';
     }
+  }
+
+  private questionEntries(): QuestionEntry[] {
+    if (this.questionCacheItems !== this.items) {
+      this.questionCacheItems = this.items;
+      this.questionCache = deriveQuestionEntries(this.items);
+    }
+    return this.questionCache;
+  }
+
+  private questionNavigatorAvailable(): boolean {
+    return this.session()?.orcaRole !== 'worker'
+      && this.questionEntries().some((question: QuestionEntry): boolean => question.isOwn);
+  }
+
+  private visibleQuestionEntries(): QuestionEntry[] {
+    return filterQuestionEntries(this.questionEntries(), this.questionMineOnly);
+  }
+
+  private currentQuestionId(): string {
+    return currentQuestionClientId(this.visibleQuestionEntries(), this.items,
+      firstVisibleMessageRenderIndex(this.hasOlderMessages, this.visibleStartIndex, this.items.length),
+      this.followingLatest);
+  }
+
+  private openQuestionNavigator(): void {
+    this.closeSessionActions();
+    this.questionNavigatorOpen = true;
+  }
+
+  private jumpToQuestion(clientId: string): void {
+    this.questionNavigatorOpen = false;
+    this.jumpToMessageClientId(clientId);
+  }
+
+  @Builder
+  questionNavigatorBody() {
+    QuestionNavigatorSheet({
+      questions: this.visibleQuestionEntries(),
+      currentClientId: this.currentQuestionId(),
+      mixedSources: questionSourcesMixed(this.questionEntries()),
+      mineOnly: this.questionMineOnly,
+      hasOlder: this.hasOlderMessages,
+      loadingOlder: this.loadingOlder,
+      onJump: (clientId: string): void => this.jumpToQuestion(clientId),
+      onLoadEarlier: (): void => this.loadOlder(),
+      onMineOnlyChange: (mineOnly: boolean): void => {
+        void AppServices.instance.readingAppearance.setQuestionFilterMine(mineOnly).catch((): void => {});
+      },
+    })
   }
 
   private workerEntry(): OrcaWorkerEntry | undefined {
@@ -8849,11 +8881,12 @@ export struct TaskPageContent {
       UiPaneSheet({ heading: this.paneSheetTitle(),
         detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
-          || this.activePaneSheet() === 'worker-create' ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
+          || this.activePaneSheet() === 'worker-create' || this.activePaneSheet() === 'questions'
+          ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
         canExpand: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
-          || this.activePaneSheet() === 'worker-create',
-        scrollBody: this.activePaneSheet() !== 'project',
+          || this.activePaneSheet() === 'worker-create' || this.activePaneSheet() === 'questions',
+        scrollBody: this.activePaneSheet() !== 'project' && this.activePaneSheet() !== 'questions',
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
         content: (): void => { this.paneSheetContent(); } })
       .onAppear(() => {
@@ -8902,6 +8935,8 @@ export struct TaskPageContent {
       this.sideChatPickerBody()
     } else if (this.activePaneSheet() === 'worker-create') {
       this.workerCreateBody()
+    } else if (this.activePaneSheet() === 'questions') {
+      this.questionNavigatorBody()
     } else if (this.activePaneSheet() === 'rename') {
       this.sessionRenameSheet()
     } else if (this.activePaneSheet() === 'project') {
@@ -12097,12 +12132,16 @@ export struct TaskPageContent {
   }
 
   @Builder
-  resolvedImageThumb(ref: RemoteImageRef, thumbnailSide: number = 88) {
+  resolvedImageThumb(ref: RemoteImageRef, thumbnailSide: number = 88, tile: UserImageTileGeometry | null = null) {
     // A replaced URL gets its own image node and completion callback. A late
     // callback from the old source must not release the new local preview.
     ForEach([this.imageSources.get(ref.url) ?? ''], (source: string) => {
-      Image(source).width(thumbnailSide).height(thumbnailSide).objectFit(ImageFit.Contain)
-        .onComplete(() => {
+      Image(source)
+        .width(tile === null ? thumbnailSide : tile.contentWidth)
+        .height(tile === null ? thumbnailSide : tile.contentHeight)
+        .objectFit(tile !== null && tile.fit === 'cover' && tile.anchor === 'center' ? ImageFit.Cover : ImageFit.Contain)
+        .onComplete((event) => {
+          if (tile !== null && event !== undefined) this.recordUserImageSize(ref.url, event.width, event.height);
           if (source !== this.imageSources.get(ref.url) || source === this.localImagePreviews.get(ref.url)) return;
           const previews = new Map(this.localImagePreviews); previews.delete(ref.url); this.localImagePreviews = previews;
           AppServices.instance.localAttachmentPreviews.release(this.deviceId, ref.url);
@@ -14222,23 +14261,40 @@ export struct TaskPageContent {
     })
   }
 
+  private recordUserImageSize(url: string, width: number, height: number): void {
+    if (!(width > 0 && height > 0) || this.userImageSizes.has(url)) return;
+    const size = new UserImageNaturalSize();
+    size.width = width;
+    size.height = height;
+    const sizes = new Map(this.userImageSizes);
+    sizes.set(url, size);
+    this.userImageSizes = sizes;
+  }
+
+  private userImageTile(ref: RemoteImageRef, count: number): UserImageTileGeometry {
+    return resolveUserImageTileGeometry(this.userImageSizes.get(ref.url), userImageTileHeight(count));
+  }
+
   @Builder
   userBubbleAttachments(images: RemoteImageRef[], files: RemoteSerializedAttachment[], pending: boolean) {
     Column({ space: 6 }) {
       if (images.length > 0) {
         Scroll() {
-          Row({ space: 6 }) {
+          Row({ space: USER_IMAGE_TILE_GAP }) {
             ForEach(images, (ref: RemoteImageRef) => {
               this.userBubbleImageThumb(ref, pending
-                ? AppServices.instance.localAttachmentPreviews.read(this.deviceId, ref.url) : '')
+                ? AppServices.instance.localAttachmentPreviews.read(this.deviceId, ref.url) : '',
+                this.userImageTile(ref, images.length))
             }, (ref: RemoteImageRef, index: number) => `${index}:${ref.url}`)
           }
+          .alignItems(VerticalAlign.Top)
         }
         .width('100%')
-        .height(72)
+        .height(userImageTileHeight(images.length))
         .align(Alignment.Start)
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.None)
       }
       if (files.length > 0) {
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) } }) {
@@ -14254,12 +14310,18 @@ export struct TaskPageContent {
   }
 
   @Builder
-  userBubbleImageThumb(ref: RemoteImageRef, localPreview: string) {
-    Stack({ alignContent: Alignment.Center }) {
+  userBubbleImageThumb(ref: RemoteImageRef, localPreview: string, tile: UserImageTileGeometry) {
+    Stack({ alignContent: tile.anchor === 'top' ? Alignment.Top : Alignment.Center }) {
       if ((this.imageSources.get(ref.url) ?? '').length > 0) {
-        this.resolvedImageThumb(ref, 72)
+        this.resolvedImageThumb(ref, tile.height, tile)
       } else if (localPreview.length > 0) {
-        Image(localPreview).width(72).height(72).objectFit(ImageFit.Contain)
+        Image(localPreview)
+          .width(tile.contentWidth)
+          .height(tile.contentHeight)
+          .objectFit(tile.fit === 'cover' && tile.anchor === 'center' ? ImageFit.Cover : ImageFit.Contain)
+          .onComplete((event) => {
+            if (event !== undefined) this.recordUserImageSize(ref.url, event.width, event.height);
+          })
       } else if (this.imageStatus(ref.url) === 'loading') {
         LoadingProgress().width(20).height(20)
       } else {
@@ -14268,10 +14330,11 @@ export struct TaskPageContent {
           .fontSize(24).fontColor([$r('app.color.text_tertiary')])
       }
     }
-    .width(72).height(72).flexShrink(0)
+    .width(tile.width).height(tile.height).flexShrink(0)
     .backgroundColor($r('app.color.bg_chip'))
-    .borderRadius(UI_RADIUS_CONTROL)
+    .borderRadius(UI_RADIUS_CONTAINER)
     .clip(true)
+    .animation({ duration: UI_MOTION_FAST, curve: Curve.EaseOut })
     .accessibilityLevel('yes')
     .accessibilityText(this.imageStatus(ref.url) === 'error' ? this.v12String('relay_retry')
       : (localPreview.length > 0 || (this.imageSources.get(ref.url) ?? '').length > 0)
@@ -14888,7 +14951,7 @@ export struct TaskPageContent {
           .fontSize(uiFontSize(TODO_STATUS_CHECKMARK_SIZE))
           .fontColor([$r('app.color.bg_card')])
       } else if (status === 'in_progress' && streaming) {
-        TodoRunningStatusIcon()
+        PlanStepLight()
       } else if (status === 'in_progress') {
         Circle()
           .width(TODO_STATUS_ICON_SIZE)

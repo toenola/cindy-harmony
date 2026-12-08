@@ -85,6 +85,29 @@ export function resolveTaskRightStatus(
   return 'time';
 }
 
+export class TaskRowRightSlots {
+  showTitleTime: boolean = true;
+  statusRow: string = 'title';
+}
+
+export function resolveTaskRowRightSlots(rightStatus: TaskRightStatusKind, hasPreview: boolean): TaskRowRightSlots {
+  const slots = new TaskRowRightSlots();
+  if (hasPreview) {
+    slots.statusRow = 'preview';
+    return slots;
+  }
+  slots.showTitleTime = rightStatus === 'time';
+  return slots;
+}
+
+export function taskRightStatusLabelKey(rightStatus: TaskRightStatusKind): string {
+  if (rightStatus === 'running') return 'v143_ui_status_running';
+  if (rightStatus === 'waiting') return 'v143_ui_status_waiting';
+  if (rightStatus === 'error') return 'v143_ui_status_error';
+  if (rightStatus === 'done') return 'v143_ui_status_done';
+  return '';
+}
+
 /**
  * ArkUI ForEach 会按 key 复用旧任务行；普通 RemoteSession 对象和外部运行态不是
  * @Observed，必须把会改变行内容的字段压成稳定签名，才能让新快照重建对应节点。

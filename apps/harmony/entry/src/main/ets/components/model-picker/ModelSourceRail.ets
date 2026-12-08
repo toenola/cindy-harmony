@@ -110,6 +110,8 @@ export struct ModelSourceRail {
         }, (tile: ModelSourceTile) => tile.key + (tile.startsComputer ? ':start' : ''))
       }
       .alignItems(VerticalAlign.Center)
+      .justifyContent(FlexAlign.Start)
+      .constraintSize({ minWidth: '100%' })
       .padding({ left: UI_SPACE_PAGE - (SOURCE_TILE - SOURCE_FILL) / 2, right: UI_SPACE_PAGE })
     }
     .scrollable(ScrollDirection.Horizontal)

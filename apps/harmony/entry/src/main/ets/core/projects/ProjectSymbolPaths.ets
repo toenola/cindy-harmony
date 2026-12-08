@@ -1,8 +1,50 @@
 // Derived from upstream 91179cedad projectSymbolNodes.generated.ts.
 // Lucide 0.468.0, ISC License; geometry unchanged, SVG nodes converted to paths.
-export const PROJECT_SYMBOL_NAMES: string[] = ["Folder", "FolderOpen", "Code", "CodeXml", "Terminal", "SquareTerminal", "Braces", "FileCode", "Files", "GitBranch", "Github", "Globe", "Monitor", "Smartphone", "Tablet", "Server", "Database", "Cloud", "Box", "Package", "Layers", "LayoutGrid", "AppWindow", "PanelsTopLeft", "Rocket", "Sparkles", "Lightbulb", "FlaskConical", "Microscope", "Atom", "Cpu", "CircuitBoard", "Bug", "Wrench", "Hammer", "Settings", "Palette", "Paintbrush", "PenTool", "Pencil", "Camera", "Image", "Film", "Music", "Headphones", "Gamepad2", "BookOpen", "GraduationCap", "NotebookPen", "Briefcase", "Building2", "ShoppingBag", "ShoppingCart", "CreditCard", "ChartNoAxesCombined", "ChartPie", "TrendingUp", "Heart", "Leaf", "Sprout", "Mountain", "Sun", "Moon", "Star", "Zap", "Shield", "Lock", "KeyRound", "Users", "MessageCircle", "Mail", "Calendar", "CheckCheck", "Target", "Compass", "MapPin", "Coffee"];
+export const PROJECT_SYMBOL_NAMES: string[] = ["CindyMark", "BrandArrow", "Folder", "FolderOpen", "Code", "CodeXml", "Terminal", "SquareTerminal", "Braces", "FileCode", "Files", "GitBranch", "Github", "Globe", "Monitor", "Smartphone", "Tablet", "Server", "Database", "Cloud", "Box", "Package", "Layers", "LayoutGrid", "AppWindow", "PanelsTopLeft", "Rocket", "Sparkles", "Lightbulb", "FlaskConical", "Microscope", "Atom", "Cpu", "CircuitBoard", "Bug", "Wrench", "Hammer", "Settings", "Palette", "Paintbrush", "PenTool", "Pencil", "Camera", "Image", "Film", "Music", "Headphones", "Gamepad2", "BookOpen", "GraduationCap", "NotebookPen", "Briefcase", "Building2", "ShoppingBag", "ShoppingCart", "CreditCard", "ChartNoAxesCombined", "ChartPie", "TrendingUp", "Heart", "Leaf", "Sprout", "Mountain", "Sun", "Moon", "Star", "Zap", "Shield", "Lock", "KeyRound", "Users", "MessageCircle", "Mail", "Calendar", "CheckCheck", "Target", "Compass", "MapPin", "Coffee"];
+export const PROJECT_BRAND_SYMBOL_NAMES: string[] = ["CindyMark", "BrandArrow"];
+export const PROJECT_FILLED_SYMBOL_NAMES: string[] = ["CindyMark", "BrandArrow"];
+export const PROJECT_BRAND_SYMBOLS_SETTINGS_VERSION = 10;
+export const PROJECT_CINDY_MARK_EARRING_PATH =
+  "M 9.998 12.438 L 13.653 14.689 L 13.653 15.532 L 9.998 17.782 L 9.998 16.516 L 12.387 15.109 L 9.998 13.704 L 9.998 12.438 Z";
+
+export class ProjectSymbolIcon {
+  name: string = "";
+  color: string = "";
+}
+
+export function parseProjectSymbolIcon(icon: string): ProjectSymbolIcon | null {
+  if (!icon.startsWith("symbol:")) return null;
+  const parts = icon.split(":");
+  if (parts.length < 2 || PROJECT_SYMBOL_NAMES.indexOf(parts[1]) < 0) return null;
+  const symbol = new ProjectSymbolIcon();
+  symbol.name = parts[1];
+  symbol.color = parts.length > 2 ? parts[2] : "";
+  return symbol;
+}
+
+export function projectSymbolFilled(name: string): boolean {
+  return PROJECT_FILLED_SYMBOL_NAMES.indexOf(name) >= 0;
+}
+
+export function projectSymbolShowsAccent(name: string, color: string): boolean {
+  return name === "CindyMark" && (color === "" || color === "default");
+}
+
+export function hostProjectSymbolNames(settingsVersion: number): string[] {
+  return settingsVersion >= PROJECT_BRAND_SYMBOLS_SETTINGS_VERSION ? PROJECT_SYMBOL_NAMES
+    : PROJECT_SYMBOL_NAMES.filter((name: string): boolean => PROJECT_BRAND_SYMBOL_NAMES.indexOf(name) < 0);
+}
+
+export function hostSupportsProjectIcon(icon: string, settingsVersion: number): boolean {
+  const symbol = parseProjectSymbolIcon(icon);
+  return symbol === null || PROJECT_BRAND_SYMBOL_NAMES.indexOf(symbol.name) < 0
+    || settingsVersion >= PROJECT_BRAND_SYMBOLS_SETTINGS_VERSION;
+}
+
 export function projectSymbolPaths(name: string): string[] {
   switch (name) {
+    case "CindyMark": return [];
+    case "BrandArrow": return ["M19 10.7224V13.2775L7 22V15.1088L11.2366 11.9974L7 8.8859V2L19 10.7224Z"];
     case "Folder": return ["M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"];
     case "FolderOpen": return ["m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"];
     case "Code": return ["M16 18L22 12 16 6", "M8 6L2 12 8 18"];

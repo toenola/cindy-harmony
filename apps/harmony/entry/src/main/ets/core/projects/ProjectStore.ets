@@ -1,6 +1,7 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ResourceInvoke, resourceError } from '../resources/ResourceModels';
 import { recordOrEmpty, readStr, readNum } from '../tasks/TaskModels';
+import { hostSupportsProjectIcon } from './ProjectSymbolPaths';
 
 const TAG = 'CindyProjectSettings';
 const READ_DEADLINE_MS = 20000;
@@ -178,7 +179,8 @@ export class ProjectStore {
     // The host performs repository normalization, Git auth, path and permission validation.
     // The controller never derives local filesystem permissions from these presentation fields.
     if (profile.icon && ((profile.icon.startsWith('symbol:') && profile.icon.split(':').length > 2 && version < 3)
-      || (profile.icon.startsWith('text:') && profile.icon.split(':').length > 2 && version < 5))) {
+      || (profile.icon.startsWith('text:') && profile.icon.split(':').length > 2 && version < 5)
+      || !hostSupportsProjectIcon(profile.icon, version))) {
       this.issue = 'unsupported'; this.emit(); return false;
     }
     const generation = this.generation;

@@ -35,6 +35,7 @@ const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in Tas
 const COMPOSER_HORIZONTAL_PADDING = 12;
 const VOICE_HOLD_INSET = UI_SPACE_PAGE - COMPOSER_HORIZONTAL_PADDING;
 const COMPOSER_SURFACE_RADIUS = COMPOSER_COLLAPSED_HEIGHT / 2;
+const COLLAPSED_MODEL_PILL_MIN_WIDTH = 560;
 
 export function composerPermissionSymbol(mode: string): Resource {
   if (mode === 'bypassPermissions') return $r('sys.symbol.lock_open');
@@ -429,6 +430,10 @@ export struct ConversationComposer {
       symbolEndIcon: choice.selected ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
     })
       .onClick(() => this.onPillChoice(choice))
+  }
+
+  private collapsedShowsModelPill(): boolean {
+    return this.voiceContentWidth >= COLLAPSED_MODEL_PILL_MIN_WIDTH && getSystemFontSizeScale() < 1.3;
   }
 
   private modelControlsEnabled(): boolean {
@@ -1058,7 +1063,9 @@ export struct ConversationComposer {
             if (this.toolbarReady && this.hasPermissionOptions) {
               Row() { this.composerPermissionButton() }.width(UI_TOUCH_TARGET_MIN).flexShrink(0)
             }
-            if (this.toolbarReady && this.hasModelChip()) {
+            if (this.toolbarReady && this.hasModelChip() && this.collapsedShowsModelPill()) {
+              Row() { this.composerModelButton(false) }.flexShrink(1)
+            } else if (this.toolbarReady && this.hasModelChip()) {
               Row() { this.composerModelButton(true) }.width(UI_TOUCH_TARGET_MIN).flexShrink(0)
             }
             if (this.voiceAvailable) {

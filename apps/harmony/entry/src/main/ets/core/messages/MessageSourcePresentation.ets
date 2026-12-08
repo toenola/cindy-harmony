@@ -13,8 +13,16 @@ const FORWARDED_DIALECTS: string[][] = [
   ['[출처] ', '사용자 원문:', 'Agent 보충:', '[작업 출처] ', '작업 ID:'],
 ];
 
-export function forwardedRequestDisplayText(body: string): string {
-  if (!body.startsWith('[')) return body;
+class ForwardedRequestParts {
+  prefix: string[] = [];
+  userPrefix: string = '';
+  agentPrefix: string = '';
+  user: string = '';
+  agent: string = '';
+}
+
+function decodeForwardedRequest(body: string): ForwardedRequestParts | null {
+  if (!body.startsWith('[')) return null;
   const lines = body.split('\n');
   for (const dialect of FORWARDED_DIALECTS) {
     const offset = lines.length === 7 && lines[0].startsWith(dialect[3])
@@ -28,12 +36,30 @@ export function forwardedRequestDisplayText(body: string): string {
       const agent = JSON.parse(quotedAgent) as Object;
       if (typeof user !== 'string' || typeof agent !== 'string'
         || JSON.stringify(user) !== quotedUser || JSON.stringify(agent) !== quotedAgent) continue;
-      return lines.slice(0, offset).concat([lines[offset], '', dialect[1], '', user, '', dialect[2], '', agent]).join('\n');
+      const parts = new ForwardedRequestParts();
+      parts.prefix = lines.slice(0, offset + 1);
+      parts.userPrefix = dialect[1];
+      parts.agentPrefix = dialect[2];
+      parts.user = user as string;
+      parts.agent = agent as string;
+      return parts;
     } catch (_error) {
       continue;
     }
   }
-  return body;
+  return null;
+}
+
+export function forwardedRequestDisplayText(body: string): string {
+  const parts = decodeForwardedRequest(body);
+  if (parts === null) return body;
+  return parts.prefix.concat(['', parts.userPrefix, '', parts.user, '', parts.agentPrefix, '', parts.agent]).join('\n');
+}
+
+export function forwardedRequestPreviewText(body: string): string {
+  const parts = decodeForwardedRequest(body);
+  if (parts === null) return body;
+  return parts.agent.trim().length > 0 ? parts.agent : parts.user;
 }
 
 export class MessageSourceBadge {

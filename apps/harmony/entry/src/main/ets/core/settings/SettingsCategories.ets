@@ -1,0 +1,19 @@
+export const SETTINGS_SPLIT_MIN_WIDTH = 600;
+export const SETTINGS_SIDEBAR_WIDTH = 280;
+export const SETTINGS_CATEGORIES: string[] = ['notifications', 'appearance', 'voice', 'connection', 'about'];
+
+export function settingsSplitLayout(width: number): boolean {
+  return width >= SETTINGS_SPLIT_MIN_WIDTH;
+}
+
+export function settingsCategoryTitleKey(category: string): string {
+  return SETTINGS_CATEGORIES.indexOf(category) >= 0 ? `v143_ui_settings_${category}` : '';
+}
+
+export function settingsInitialCategory(pendingRelayLink: boolean): string {
+  return pendingRelayLink ? 'connection' : SETTINGS_CATEGORIES[0];
+}
+
+export function settingsReturnsToCategory(category: string): boolean {
+  return SETTINGS_CATEGORIES.indexOf(category) >= 0;
+}

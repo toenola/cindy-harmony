@@ -3,6 +3,7 @@ import { preferences } from '@kit.ArkData';
 
 export const READING_SIZE_KEY = 'cindyReadingSize';
 export const FRIENDLY_STATUS_KEY = 'cindyFriendlyStatus';
+export const QUESTION_FILTER_MINE_KEY = 'cindyQuestionFilterMine';
 export const DEFAULT_READING_SIZE = 2;
 const READING_MULTIPLIERS: number[] = [0.88, 0.94, 1, 1.12, 1.25];
 
@@ -38,9 +39,11 @@ export class ReadingAppearance {
       this.store = store;
       const index = await store.get(READING_SIZE_KEY, DEFAULT_READING_SIZE);
       const friendly = await store.get(FRIENDLY_STATUS_KEY, false);
+      const questionMine = await store.get(QUESTION_FILTER_MINE_KEY, false);
       AppStorage.setOrCreate<number>(READING_SIZE_KEY, typeof index === 'number'
         && Number.isInteger(index) && index >= 0 && index < READING_MULTIPLIERS.length ? index : DEFAULT_READING_SIZE);
       AppStorage.setOrCreate<boolean>(FRIENDLY_STATUS_KEY, friendly === true);
+      AppStorage.setOrCreate<boolean>(QUESTION_FILTER_MINE_KEY, questionMine === true);
     } catch (_) {
       // An unavailable optional appearance store must not block app startup.
     }
@@ -54,6 +57,11 @@ export class ReadingAppearance {
   async setFriendlyStatus(friendly: boolean): Promise<void> {
     await this.save(FRIENDLY_STATUS_KEY, friendly, false);
     AppStorage.setOrCreate<boolean>(FRIENDLY_STATUS_KEY, friendly);
+  }
+
+  async setQuestionFilterMine(mine: boolean): Promise<void> {
+    AppStorage.setOrCreate<boolean>(QUESTION_FILTER_MINE_KEY, mine);
+    await this.save(QUESTION_FILTER_MINE_KEY, mine, false);
   }
 
   private async save(key: string, value: number | boolean, defaultValue: number | boolean): Promise<void> {

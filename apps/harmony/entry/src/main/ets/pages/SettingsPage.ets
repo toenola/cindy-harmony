@@ -7,11 +7,13 @@ import {
   VOICE_END_CUE_KEY, VOICE_INPUT_ENABLED_KEY, VOICE_SETTING_DEFAULT,
 } from '../core/voice/VoiceInputPreferences';
 import { UI_FONT_TITLE_S, UI_FONT_BODY, UI_FONT_LIST_TITLE, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
-import { UiListGroup, UiListRow } from '../components/common/UiList';
+import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { PromptRecommendationSettings } from '../components/PromptRecommendationPanel';
 import { RelaySettingsPanel } from '../components/RelaySettingsPanel';
+import { SETTINGS_CATEGORIES, SETTINGS_SIDEBAR_WIDTH, settingsCategoryTitleKey, settingsInitialCategory, settingsReturnsToCategory,
+  settingsSplitLayout } from '../core/settings/SettingsCategories';
 /**
  * 设置页：按 Mobile 的信息架构呈现账号、版本、通知、设备、调试与法律信息。
  *
@@ -38,13 +40,15 @@ import {
   uiFontSize, uiLineHeight,
 } from '../components/UiKit';
 
-type SettingsScreen = 'main' | 'voice' | 'rename' | 'deletion' | 'provider_shares';
+type SettingsScreen = 'main' | 'category' | 'voice' | 'rename' | 'deletion' | 'provider_shares';
 
 @Entry
 @Component
 struct SettingsPage {
   private providerShareBack: (() => boolean) | undefined = undefined;
   @State screen: SettingsScreen = 'main';
+  @State category: string = settingsInitialCategory(false);
+  @State pageWidth: number = 0;
   @State deviceId: string = '';
   @State relayStatus: string = 'stopped';
   @State selfDeviceName: string = '';
@@ -165,6 +169,10 @@ struct SettingsPage {
   aboutToAppear(): void {
     this.syncPageState();
     const services = AppServices.instance;
+    if (services.hasPendingRelayLink()) {
+      this.category = settingsInitialCategory(true);
+      this.screen = 'category';
+    }
     this.pushUnsubscribe = services.taskCompletionPush.onChanged(() => {
       this.syncTaskCompletionPushState();
     });
@@ -439,7 +447,7 @@ struct SettingsPage {
     if (draft.length > 0 && draft !== this.deviceName().trim()) {
       void this.saveRename(draft, true);
     }
-    this.screen = 'main';
+    this.returnFromSubscreen();
   }
 
   private copyText(value: string, successMessage: string = '已复制'): void {
@@ -658,209 +666,347 @@ struct SettingsPage {
   }
 
   @Builder
-  private mainScreen() {
-    Column() {
-      this.pageHeader('设置', () => router.back())
-      Stack({ alignContent: Alignment.Bottom }) {
-        Scroll() {
-          Column({ space: 20 }) {
-            this.accountHeader()
-
-            UiListGroup({ outlined: true, heading: $r('app.string.v142_share_section') }) {
-              UiListRow({ label: $r('app.string.v142_share_title'), showChevron: true,
-                onRowClick: (): void => { this.screen = 'provider_shares'; } })
-            }
-
-            this.readingAppearanceGroup()
-
-            RelaySettingsPanel({ otherSettings: this.otherSettingsRows })
-
-            UiListGroup({ outlined: true, heading: '通知' }) {
-              HarmonySettingsSwitchRow({
-                label: $r('app.string.settings_audit_task_notifications'),
-                detail: $r('app.string.settings_audit_task_notifications_detail'),
-                value: this.taskCompletionPushEnabled,
-                rowEnabled: !this.taskCompletionPushBusy,
-                onInfo: () => this.showTaskCompletionPushInfo(),
-                onChange: (enabled: boolean) => void this.setTaskCompletionPushEnabled(enabled),
-              })
-              if (this.taskCompletionPushEnabled || this.taskCompletionPushStatus.length > 0) {
-                Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
-                Column({ space: 10 }) {
-                  Row() {
-                    Text('Push Token')
-                      .fontSize(uiFontSize(13))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.text_primary'))
-                    Blank()
-                    if (this.taskCompletionPushStatus.length > 0) {
-                      Text(this.taskCompletionPushStatus)
-                        .fontSize(uiFontSize(12))
-                        .fontColor(this.taskCompletionPushStatus === '已开启'
-                          ? $r('app.color.success') : $r('app.color.text_secondary'))
-                    }
-                  }
-                  .width('100%')
-                  if (this.taskCompletionPushToken.length > 0) {
-                    Text(this.taskCompletionPushToken)
-                      .fontSize(uiFontSize(12))
-                      .fontFamily('monospace')
-                      .fontColor($r('app.color.code_text'))
-                      .width('100%')
-                      .padding(12)
-                      .backgroundColor($r('app.color.bg_code'))
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .wordBreak(WordBreak.BREAK_ALL)
-                    Row({ space: 10 }) {
-                      Button('复制')
-                        .fontSize(uiFontSize(13))
-                        .fontColor($r('app.color.text_primary'))
-                        .backgroundColor($r('app.color.bg_chip'))
-                        .layoutWeight(1)
-                        .onClick(() => this.copyTaskCompletionPushToken())
-                      Button('重新获取')
-                        .fontSize(uiFontSize(13))
-                        .fontColor($r('app.color.text_primary'))
-                        .backgroundColor($r('app.color.bg_chip'))
-                        .layoutWeight(1)
-                        .enabled(!this.taskCompletionPushBusy)
-                        .onClick(() => void this.refreshTaskCompletionPushToken())
-                    }
-                    .width('100%')
-                  }
-                }
-                .width('100%')
-                .padding({ left: 16, right: 16, top: 14, bottom: 16 })
-              }
-            }
-
-            UiListGroup({ outlined: true,
-              heading: $r('app.string.settings_voice_section'), footer: $r('app.string.settings_voice_local'),
-            }) {
-              VoiceSettingToggleRow({
-                label: $r('app.string.settings_voice_input'), checkedValue: this.voiceInputEnabled,
-                rowEnabled: !this.voiceSettingSaving,
-                onChange: (value: boolean): void => { void this.changeVoiceSetting(true, value); },
-              })
-              this.settingsDivider()
-              VoiceSettingToggleRow({
-                label: $r('app.string.settings_voice_end_cue'), checkedValue: this.voiceEndCueAllowed,
-                rowEnabled: !this.voiceSettingSaving && this.voiceInputEnabled,
-                onChange: (value: boolean): void => { void this.changeVoiceSetting(false, value); },
-              })
-              this.settingsDivider()
-              UiListRow({
-                label: $r('app.string.settings_audit_dictionary'),
-                detail: this.voiceStatus(),
-                value: $r('app.string.settings_audit_dictionary_count', this.dictionaryEntries.length),
-                showChevron: true,
-                onRowClick: () => this.openVoiceDictionary(),
-              })
-            }
-
-            UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_device') }) {
-              UiListRow({
-                label: $r('app.string.settings_audit_device_name'),
-                value: this.deviceName(),
-                detail: '电脑端授权列表会显示这个名称。',
-                showChevron: true,
-                onRowClick: () => this.openRename(),
-              })
-              this.settingsDivider()
-              UiListRow({
-                label: '被控权限',
-                value: '电脑端管理',
-                detail: '手机只作为控制端。允许被控、撤销和恢复权限仍在电脑端设置里完成。',
-              })
-            }
-
-            UiListGroup({ outlined: true,
-              heading: '调试 / 开发者',
-              toggleLabel: this.debugExpanded ? '收起' : '展开',
-              expanded: this.debugExpanded,
-              onToggle: () => this.debugExpanded = !this.debugExpanded,
-            }) {
-              UiListRow({
-                label: '用户 ID',
-                value: this.accountUserId(),
-                showChevron: false,
-                onRowClick: () => this.copyText(this.accountUserId()),
-              })
-              this.settingsDivider()
-              UiListRow({
-                label: '设备 ID',
-                value: this.deviceId.length > 0 ? this.deviceId : '初始化中',
-                showChevron: false,
-                onRowClick: () => this.copyText(this.deviceId),
-              })
-              this.settingsDivider()
-              UiListRow({
-                label: 'Auth Server',
-                value: AppConfig.authApiBaseUrl,
-                showChevron: false,
-                onRowClick: () => this.copyText(AppConfig.authApiBaseUrl),
-              })
-              this.settingsDivider()
-              UiListRow({ label: '登录区域', value: AppConfig.region === 'global' ? 'Global' : 'CN' })
-              this.settingsDivider()
-              UiListRow({
-                label: 'Device Link',
-                value: this.relayLabel(),
-                detail: this.relayDetail(),
-              })
-            }
-
-            UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_about') }) {
-              UiListRow({ label: $r('app.string.settings_audit_version'), value: AppConfig.appVersion })
-              this.settingsDivider()
-              UiListRow({ label: $r('app.string.settings_audit_platform'), value: 'HarmonyOS' })
-              this.settingsDivider()
-              UiListRow({ label: $r('app.string.settings_audit_usage'), value: $r('app.string.settings_audit_off') })
-              this.settingsDivider()
-              UiListRow({
-                label: $r('app.string.settings_audit_privacy'), showChevron: true,
-                onRowClick: () => this.openExternal(this.privacyPolicyUrl()),
-              })
-              this.settingsDivider()
-              UiListRow({
-                label: $r('app.string.settings_audit_agreement'), showChevron: true,
-                onRowClick: () => this.openExternal(this.userAgreementUrl()),
-              })
-              if (AppConfig.region !== 'global') {
-                this.settingsDivider()
-                UiListRow({ label: $r('app.string.settings_audit_registration'), value: '沪ICP备11033765号-89A' })
-              }
-            }
-
-            if (this.deletionAvailable) {
-              UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_danger') }) {
-                UiListRow({
-                  label: $r('app.string.settings_audit_delete'), destructive: true, showChevron: true,
-                  onRowClick: () => this.openDeletion(),
-                })
-              }
-            }
-
-            Column({ space: 10 }) {
-              Text('退出只会清除这台手机上的登录态和本地远程镜像，不会影响电脑端任务。')
+  private notificationsGroup() {
+    UiListGroup({ outlined: true, heading: '通知' }) {
+      HarmonySettingsSwitchRow({
+        label: $r('app.string.settings_audit_task_notifications'),
+        detail: $r('app.string.settings_audit_task_notifications_detail'),
+        value: this.taskCompletionPushEnabled,
+        rowEnabled: !this.taskCompletionPushBusy,
+        onInfo: () => this.showTaskCompletionPushInfo(),
+        onChange: (enabled: boolean) => void this.setTaskCompletionPushEnabled(enabled),
+      })
+      if (this.taskCompletionPushEnabled || this.taskCompletionPushStatus.length > 0) {
+        Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
+        Column({ space: 10 }) {
+          Row() {
+            Text('Push Token')
+              .fontSize(uiFontSize(13))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+            Blank()
+            if (this.taskCompletionPushStatus.length > 0) {
+              Text(this.taskCompletionPushStatus)
                 .fontSize(uiFontSize(12))
-                .lineHeight(uiLineHeight(17))
-                .fontColor($r('app.color.text_secondary'))
-                .width('100%')
-                .padding({ left: 12, right: 12 })
-              UiActionButton({ label: this.loggingOut ? '退出中' : '退出登录', kind: UiActionKind.Danger, actionEnabled: !this.loggingOut, onAction: () => this.logout() }).width('100%')
+                .fontColor(this.taskCompletionPushStatus === '已开启'
+                  ? $r('app.color.success') : $r('app.color.text_secondary'))
             }
           }
           .width('100%')
-          .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 32 })
+          if (this.taskCompletionPushToken.length > 0) {
+            Text(this.taskCompletionPushToken)
+              .fontSize(uiFontSize(12))
+              .fontFamily('monospace')
+              .fontColor($r('app.color.code_text'))
+              .width('100%')
+              .padding(12)
+              .backgroundColor($r('app.color.bg_code'))
+              .borderRadius(UI_RADIUS_CONTROL)
+              .wordBreak(WordBreak.BREAK_ALL)
+            Row({ space: 10 }) {
+              Button('复制')
+                .fontSize(uiFontSize(13))
+                .fontColor($r('app.color.text_primary'))
+                .backgroundColor($r('app.color.bg_chip'))
+                .layoutWeight(1)
+                .onClick(() => this.copyTaskCompletionPushToken())
+              Button('重新获取')
+                .fontSize(uiFontSize(13))
+                .fontColor($r('app.color.text_primary'))
+                .backgroundColor($r('app.color.bg_chip'))
+                .layoutWeight(1)
+                .enabled(!this.taskCompletionPushBusy)
+                .onClick(() => void this.refreshTaskCompletionPushToken())
+            }
+            .width('100%')
+          }
         }
         .width('100%')
-        .height('100%')
-        .align(Alignment.Top)
-        .scrollBar(BarState.Auto)
+        .padding({ left: 16, right: 16, top: 14, bottom: 16 })
+      }
+    }
+  }
+
+  @Builder
+  private voiceGroup() {
+    UiListGroup({ outlined: true,
+      heading: $r('app.string.settings_voice_section'), footer: $r('app.string.settings_voice_local'),
+    }) {
+      VoiceSettingToggleRow({
+        label: $r('app.string.settings_voice_input'), checkedValue: this.voiceInputEnabled,
+        rowEnabled: !this.voiceSettingSaving,
+        onChange: (value: boolean): void => { void this.changeVoiceSetting(true, value); },
+      })
+      this.settingsDivider()
+      VoiceSettingToggleRow({
+        label: $r('app.string.settings_voice_end_cue'), checkedValue: this.voiceEndCueAllowed,
+        rowEnabled: !this.voiceSettingSaving && this.voiceInputEnabled,
+        onChange: (value: boolean): void => { void this.changeVoiceSetting(false, value); },
+      })
+      this.settingsDivider()
+      UiListRow({
+        label: $r('app.string.settings_audit_dictionary'),
+        detail: this.voiceStatus(),
+        value: $r('app.string.settings_audit_dictionary_count', this.dictionaryEntries.length),
+        showChevron: true,
+        onRowClick: () => this.openVoiceDictionary(),
+      })
+    }
+  }
+
+  @Builder
+  private deviceGroup() {
+    UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_device') }) {
+      UiListRow({
+        label: $r('app.string.settings_audit_device_name'),
+        value: this.deviceName(),
+        detail: '电脑端授权列表会显示这个名称。',
+        showChevron: true,
+        onRowClick: () => this.openRename(),
+      })
+      this.settingsDivider()
+      UiListRow({
+        label: '被控权限',
+        value: '电脑端管理',
+        detail: '手机只作为控制端。允许被控、撤销和恢复权限仍在电脑端设置里完成。',
+      })
+    }
+  }
+
+  @Builder
+  private debugGroup() {
+    UiListGroup({ outlined: true,
+      heading: '调试 / 开发者',
+      toggleLabel: this.debugExpanded ? '收起' : '展开',
+      expanded: this.debugExpanded,
+      onToggle: () => this.debugExpanded = !this.debugExpanded,
+    }) {
+      UiListRow({
+        label: '用户 ID',
+        value: this.accountUserId(),
+        showChevron: false,
+        onRowClick: () => this.copyText(this.accountUserId()),
+      })
+      this.settingsDivider()
+      UiListRow({
+        label: '设备 ID',
+        value: this.deviceId.length > 0 ? this.deviceId : '初始化中',
+        showChevron: false,
+        onRowClick: () => this.copyText(this.deviceId),
+      })
+      this.settingsDivider()
+      UiListRow({
+        label: 'Auth Server',
+        value: AppConfig.authApiBaseUrl,
+        showChevron: false,
+        onRowClick: () => this.copyText(AppConfig.authApiBaseUrl),
+      })
+      this.settingsDivider()
+      UiListRow({ label: '登录区域', value: AppConfig.region === 'global' ? 'Global' : 'CN' })
+      this.settingsDivider()
+      UiListRow({
+        label: 'Device Link',
+        value: this.relayLabel(),
+        detail: this.relayDetail(),
+      })
+    }
+  }
+
+  @Builder
+  private aboutGroup() {
+    UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_about') }) {
+      UiListRow({ label: $r('app.string.settings_audit_version'), value: AppConfig.appVersion })
+      this.settingsDivider()
+      UiListRow({ label: $r('app.string.settings_audit_platform'), value: 'HarmonyOS' })
+      this.settingsDivider()
+      UiListRow({ label: $r('app.string.settings_audit_usage'), value: $r('app.string.settings_audit_off') })
+      this.settingsDivider()
+      UiListRow({
+        label: $r('app.string.settings_audit_privacy'), showChevron: true,
+        onRowClick: () => this.openExternal(this.privacyPolicyUrl()),
+      })
+      this.settingsDivider()
+      UiListRow({
+        label: $r('app.string.settings_audit_agreement'), showChevron: true,
+        onRowClick: () => this.openExternal(this.userAgreementUrl()),
+      })
+      if (AppConfig.region !== 'global') {
+        this.settingsDivider()
+        UiListRow({ label: $r('app.string.settings_audit_registration'), value: '沪ICP备11033765号-89A' })
+      }
+    }
+  }
+
+  @Builder
+  private homeFooter() {
+    if (this.deletionAvailable) {
+      UiListGroup({ outlined: true, heading: $r('app.string.settings_audit_danger') }) {
+        UiListRow({
+          label: $r('app.string.settings_audit_delete'), destructive: true, showChevron: true,
+          onRowClick: () => this.openDeletion(),
+        })
+      }
+    }
+
+    Column({ space: 10 }) {
+      Text('退出只会清除这台手机上的登录态和本地远程镜像，不会影响电脑端任务。')
+        .fontSize(uiFontSize(12))
+        .lineHeight(uiLineHeight(17))
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+        .padding({ left: 12, right: 12 })
+      UiActionButton({ label: this.loggingOut ? '退出中' : '退出登录', kind: UiActionKind.Danger, actionEnabled: !this.loggingOut, onAction: () => this.logout() }).width('100%')
+    }
+  }
+
+  private settingsSplit(): boolean {
+    return settingsSplitLayout(this.pageWidth);
+  }
+
+  private categoryTitle(category: string): string {
+    return harmonyV12String(this.getUIContext().getHostContext(), settingsCategoryTitleKey(category));
+  }
+
+  private openCategory(category: string): void {
+    this.category = category;
+    if (!this.settingsSplit()) this.screen = 'category';
+  }
+
+  private returnFromSubscreen(): void {
+    this.screen = settingsReturnsToCategory(this.category) ? 'category' : 'main';
+  }
+
+  @Builder
+  private categoryRow(category: string) {
+    Column() {
+      UiListRow({ label: this.categoryTitle(category), showChevron: !this.settingsSplit(),
+        onRowClick: (): void => this.openCategory(category) })
+    }
+    .width('100%')
+    .backgroundColor(this.settingsSplit() && this.category === category ? $r('app.color.bg_chip') : Color.Transparent)
+    .accessibilitySelected(this.settingsSplit() && this.category === category)
+  }
+
+  @Builder
+  private homeList() {
+    Column({ space: 20 }) {
+      this.accountHeader()
+
+      UiCard({ inset: 0, outlined: true }) {
+        ForEach(SETTINGS_CATEGORIES, (category: string, index: number) => {
+          if (index > 0) {
+            this.settingsDivider()
+          }
+          this.categoryRow(category)
+        }, (category: string) => category)
+      }
+
+      UiListGroup({ outlined: true, heading: $r('app.string.settings_other_group') }) {
+        this.otherSettingsRows()
+      }
+
+      UiListGroup({ outlined: true, heading: $r('app.string.v142_share_section') }) {
+        UiListRow({ label: $r('app.string.v142_share_title'), showChevron: true,
+          onRowClick: (): void => { this.screen = 'provider_shares'; } })
+      }
+
+      this.homeFooter()
+    }
+    .width('100%')
+    .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 32 })
+  }
+
+  @Builder
+  private categoryContent(category: string) {
+    Column({ space: 20 }) {
+      if (category === 'notifications') {
+        this.notificationsGroup()
+      } else if (category === 'appearance') {
+        this.readingAppearanceGroup()
+      } else if (category === 'voice') {
+        this.voiceGroup()
+      } else if (category === 'connection') {
+        RelaySettingsPanel({ hostsOtherSettings: false })
+        this.deviceGroup()
+      } else if (category === 'about') {
+        this.aboutGroup()
+        this.debugGroup()
+      }
+    }
+    .width('100%')
+    .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 32 })
+  }
+
+  @Builder
+  private categoryScreen() {
+    Column() {
+      this.pageHeader(this.categoryTitle(this.category), () => { this.screen = 'main'; })
+      Scroll() {
+        this.categoryContent(this.category)
       }
       .width('100%')
       .layoutWeight(1)
+      .align(Alignment.Top)
+      .scrollBar(BarState.Auto)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.bg_page'))
+  }
+
+  @Builder
+  private mainScreen() {
+    Column() {
+      if (this.settingsSplit()) {
+        Row() {
+          Column() {
+            this.pageHeader('设置', () => router.back())
+            Scroll() {
+              this.homeList()
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .align(Alignment.Top)
+            .scrollBar(BarState.Auto)
+          }
+          .width(SETTINGS_SIDEBAR_WIDTH)
+          .height('100%')
+          Divider().vertical(true).color($r('app.color.border'))
+          Column() {
+            Text(this.categoryTitle(this.category))
+              .fontSize(UI_FONT_TITLE_S)
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('sys.color.font_primary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+              .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+              .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+              .accessibilityLevel('yes')
+            Scroll() {
+              this.categoryContent(this.category)
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .align(Alignment.Top)
+            .scrollBar(BarState.Auto)
+          }
+          .layoutWeight(1)
+          .height('100%')
+        }
+        .width('100%')
+        .height('100%')
+        .alignItems(VerticalAlign.Top)
+      } else {
+        this.pageHeader('设置', () => router.back())
+        Scroll() {
+          this.homeList()
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .align(Alignment.Top)
+        .scrollBar(BarState.Auto)
+      }
     }
     .width('100%')
     .height('100%')
@@ -882,7 +1028,7 @@ struct SettingsPage {
   @Builder
   private voiceScreen() {
     Column() {
-      this.pageHeader($r('app.string.settings_audit_dictionary'), () => this.screen = 'main')
+      this.pageHeader($r('app.string.settings_audit_dictionary'), () => this.returnFromSubscreen())
       Column({ space: 12 }) {
         Column() {
           Row() {
@@ -1107,13 +1253,43 @@ struct SettingsPage {
   }
 
   onBackPress(): boolean {
+    if (this.screen === 'category') {
+      if (this.settingsSplit()) return false;
+      this.screen = 'main';
+      return true;
+    }
+    if (this.screen === 'voice') {
+      this.returnFromSubscreen();
+      return true;
+    }
+    if (this.screen === 'rename') {
+      this.closeRename();
+      return true;
+    }
     if (this.screen !== 'provider_shares') return false;
     if (!this.providerShareBack?.()) this.screen = 'main';
     return true;
   }
 
   build() {
-    if (this.screen === 'provider_shares') {
+    Stack() {
+      if (this.pageWidth > 0) {
+        this.activeScreen()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .onAreaChange((_old: Area, next: Area) => {
+      const width = Number(next.width);
+      if (width > 0 && width !== this.pageWidth) this.pageWidth = width;
+    })
+  }
+
+  @Builder
+  private activeScreen() {
+    if (this.screen === 'category' && !this.settingsSplit()) {
+      this.categoryScreen();
+    } else if (this.screen === 'provider_shares') {
       ProviderSharesPanel({ onClose: (): void => { this.screen = 'main'; },
         registerBack: (handler: (() => boolean) | undefined): void => { this.providerShareBack = handler; } })
     } else if (this.screen === 'voice') {

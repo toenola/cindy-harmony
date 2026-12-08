@@ -1,6 +1,6 @@
 import { ModelRouteRow, routeDefaultEffort, ModelRoutingBinding, ModelRoutingOffer, ModelRoutingResult } from '../../core/model-routing/ModelRoutingModels';
 import { ModelRoutingSnapshot } from '../../core/model-routing/ModelRoutingStore';
-import { UI_LIST_CLICK_EFFECT, UI_RADIUS_CONTAINER, UI_RADIUS_PILL, uiFontSize, uiLineHeight } from '../UiKit';
+import { UI_ICON_SIZE_COMPACT, UI_LIST_CLICK_EFFECT, UI_RADIUS_CONTAINER, UI_RADIUS_PILL, uiFontSize, uiLineHeight } from '../UiKit';
 
 /** All static copy comes from the integrating page's localized resource keys. */
 export class ModelRoutingLabels {
@@ -62,22 +62,28 @@ export struct ModelRoutingPanel {
   @Builder
   private routeRow(row: ModelRouteRow) {
     Button({ type: ButtonType.Normal }) {
-      Column({ space: 4 }) {
-        Text(row.name + (this.activeId === row.id ? ' · ' + this.labels.selected : ''))
-          .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary')).width('100%')
-          .textAlign(TextAlign.Start)
-        if (this.editDraftEffort) {
-          Text(this.effortLabel(routeDefaultEffort(row))).fontSize(uiFontSize(12))
-            .fontColor($r('app.color.text_secondary')).width('100%')
-        }
-        if (row.parentName) {
-          Text(row.parentName).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary')).width('100%')
-        }
-        if (this.quotaHints.get(row.id)) {
-          Text(this.quotaHints.get(row.id) ?? '').fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary'))
-            .width('100%').textAlign(TextAlign.Start).lineHeight(uiLineHeight(17))
-        }
-      }.width('100%').padding(12)
+      Row({ space: 12 }) {
+        SymbolGlyph($r('sys.symbol.wand_and_stars'))
+          .fontSize(UI_ICON_SIZE_COMPACT)
+          .fontColor([$r('app.color.text_secondary')])
+          .accessibilityLevel('no')
+        Column({ space: 4 }) {
+          Text(row.name + (this.activeId === row.id ? ' · ' + this.labels.selected : ''))
+            .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary')).width('100%')
+            .textAlign(TextAlign.Start)
+          if (this.editDraftEffort) {
+            Text(this.effortLabel(routeDefaultEffort(row))).fontSize(uiFontSize(12))
+              .fontColor($r('app.color.text_secondary')).width('100%')
+          }
+          if (row.parentName) {
+            Text(row.parentName).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary')).width('100%')
+          }
+          if (this.quotaHints.get(row.id)) {
+            Text(this.quotaHints.get(row.id) ?? '').fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary'))
+              .width('100%').textAlign(TextAlign.Start).lineHeight(uiLineHeight(17))
+          }
+        }.layoutWeight(1)
+      }.width('100%').padding(12).alignItems(VerticalAlign.Center)
     }
     .width('100%').constraintSize({ minHeight: 48 }).backgroundColor(Color.Transparent)
     .borderRadius(UI_RADIUS_CONTAINER).clickEffect(UI_LIST_CLICK_EFFECT)

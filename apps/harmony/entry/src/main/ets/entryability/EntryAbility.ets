@@ -8,7 +8,7 @@ import {
   taskSessionDeepLink,
 } from '../core/notifications/TaskCompletionPushModels';
 import { safeErrorMessage } from '../core/tasks/TaskModels';
-import { UI_COLOR_MODE_STORAGE_KEY, setSystemFontSizeScale } from '../components/UiKit';
+import { UI_APP_FOREGROUND_STORAGE_KEY, UI_COLOR_MODE_STORAGE_KEY, setSystemFontSizeScale } from '../components/UiKit';
 import { formInfo } from '@kit.FormKit';
 
 const DOMAIN = 0x0000;
@@ -87,6 +87,7 @@ export default class EntryAbility extends UIAbility {
     // 回前台：立即重连（后台期间 WS 可能已断），并触发重连后的订阅恢复。
     AppServices.instance.onAppForeground();
     this.publishColorMode();
+    AppStorage.setOrCreate<boolean>(UI_APP_FOREGROUND_STORAGE_KEY, true);
   }
 
   onConfigurationUpdate(configuration: Configuration): void {
@@ -111,6 +112,7 @@ export default class EntryAbility extends UIAbility {
     void AppServices.instance.richAnswerMemory.flush();
     // 退后台释放分享位图与临时文件，避免长会话分享图在后台继续占用内存。
     AppServices.instance.onAppBackground();
+    AppStorage.setOrCreate<boolean>(UI_APP_FOREGROUND_STORAGE_KEY, false);
   }
 
   private async applySystemBarAppearance(windowStage: window.WindowStage,
