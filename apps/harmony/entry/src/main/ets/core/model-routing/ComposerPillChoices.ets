@@ -1,4 +1,5 @@
 import { PickerPillPresentation } from './ModelPickerPresentation';
+import { MODEL_SPEED_ULTRAFAST } from '../tasks/ModelSpeed';
 
 export class ComposerPillChoice {
   group: string = 'effort';
@@ -40,4 +41,38 @@ export function composerPillChoices(pill: PickerPillPresentation, allowedSpeeds:
     }
   }
   return choices;
+}
+
+export class RememberedRowSpeed {
+  enabled: boolean = false;
+  tier: string = '';
+}
+
+export function modelRowMemoryAgent(rowHarness: string, browsingAgent: string): string {
+  return rowHarness || browsingAgent;
+}
+
+export function modelRowEffortConfigurable(rowHarness: string, browsingAgent: string, canSwitchAgent: boolean): boolean {
+  return !rowHarness || rowHarness === browsingAgent || canSwitchAgent;
+}
+
+export function modelRowOffersSpeed(rowHarness: string, browsingAgent: string): boolean {
+  return !rowHarness || rowHarness === browsingAgent;
+}
+
+export function rememberedRowEffort(sessionChoice: string | undefined, savedChoice: string): string {
+  return sessionChoice !== undefined ? sessionChoice : savedChoice;
+}
+
+export function rememberedRowSpeed(sessionEnabled: boolean | undefined, sessionTier: string | undefined,
+  savedSpeed: string): RememberedRowSpeed {
+  const speed = new RememberedRowSpeed();
+  if (sessionEnabled !== undefined) {
+    speed.enabled = sessionEnabled;
+    speed.tier = sessionEnabled ? sessionTier ?? '' : '';
+    return speed;
+  }
+  speed.enabled = savedSpeed.length > 0 && savedSpeed !== 'standard';
+  speed.tier = savedSpeed === MODEL_SPEED_ULTRAFAST ? MODEL_SPEED_ULTRAFAST : '';
+  return speed;
 }

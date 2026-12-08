@@ -1,5 +1,6 @@
 import { window } from '@kit.ArkUI';
 import { GLASS_RIM_WIDTH, glassRimColors, glassShadow } from './GlassSurface';
+import { PANE_SHEET_HANDLE_EXTENT, paneSheetTallExtent } from './PaneSheetExtent';
 import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_GLASS_BLUR_RADIUS, UI_GLASS_SATURATION, UI_MOTION_BASE,
   UI_MOTION_FAST, UI_RADIUS_PILL } from '../UiKit';
 
@@ -22,6 +23,7 @@ export struct UiPaneSheet {
   @Prop detent: UiPaneSheetDetent = UiPaneSheetDetent.Content;
   @Prop canExpand: boolean = false;
   @Prop scrollBody: boolean = true;
+  @Prop fitContentExtent: number = 0;
   @Prop keyboardInset: number = 0;
   @Prop extendSystemBottom: boolean = true;
   @BuilderParam content: () => void = this.emptyContent;
@@ -30,6 +32,7 @@ export struct UiPaneSheet {
   @State private paneExtent: number = 0;
   @State private atLargeDetent: boolean = false;
   @State private dragExtent: number = 0;
+  @State private headingExtent: number = 0;
   /** 导航指示条高度（vp）。弹层容器延伸到屏幕底边，面板内容在此之上留白。 */
   @State private systemBottomInset: number = 0;
   private surfaceExtent: number = 0;
@@ -60,8 +63,13 @@ export struct UiPaneSheet {
     if (this.dragExtent > 0) return `${Math.min(this.dragExtent, this.maxExtent()) / this.paneExtent * 100}%`;
     if (this.atLargeDetent || this.detent === UiPaneSheetDetent.Large) return '92%';
     if (this.detent === UiPaneSheetDetent.Medium) return '55%';
-    if (this.detent === UiPaneSheetDetent.Tall) return '78%';
+    if (this.detent === UiPaneSheetDetent.Tall) return this.tallExtent();
     return 'auto';
+  }
+
+  private tallExtent(): string {
+    return paneSheetTallExtent(this.paneExtent, this.fitContentExtent, PANE_SHEET_HANDLE_EXTENT
+      + (this.ownHeader ? 0 : this.headingExtent) + (this.coversSystemBottom() ? this.systemBottomInset : 0));
   }
 
   private finishDrag(distance: number): void {
@@ -92,7 +100,7 @@ export struct UiPaneSheet {
         Row().width(36).height(4).borderRadius(UI_RADIUS_PILL)
           .backgroundColor($r('app.color.text_tertiary'))
       }
-      .width('100%').height(22).justifyContent(FlexAlign.Center)
+      .width('100%').height(PANE_SHEET_HANDLE_EXTENT).justifyContent(FlexAlign.Center)
       .accessibilityLevel('no')
       .gesture(PanGesture({ direction: PanDirection.Vertical, distance: 5 })
         .onActionStart(() => { this.dragStartExtent = this.surfaceExtent; })
@@ -118,6 +126,7 @@ export struct UiPaneSheet {
           .onClick(() => this.onRequestClose())
         }
         .width('100%').padding({ left: 16, right: 12 })
+        .onAreaChange((_old: Area, area: Area) => { this.headingExtent = Number(area.height); })
       }
       if (this.scrollBody) {
         Scroll() {

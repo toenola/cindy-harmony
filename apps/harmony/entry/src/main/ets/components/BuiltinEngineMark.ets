@@ -13,3 +13,11 @@ export function builtinEngineMark(kind: string): ResourceStr {
   if (key === 'claude') return $r('app.media.usage_provider_anthropic');
   return '';
 }
+
+export function agentHarnessMark(kind: string): ResourceStr {
+  const key = builtinEngineMarkKey(kind);
+  if (key === 'pi') return $r('app.media.agent_pi');
+  if (key === 'codex') return $r('app.media.agent_codex');
+  if (key === 'claude') return $r('app.media.agent_claude_code');
+  return '';
+}

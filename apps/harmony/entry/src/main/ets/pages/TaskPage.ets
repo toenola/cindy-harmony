@@ -93,7 +93,9 @@ import { ModelSourceRail } from '../components/model-picker/ModelSourceRail';
 import { GLASS_RIM_WIDTH, glassCardSheen, glassRimColors, glassShadow } from '../components/common/GlassSurface';
 import { ModelProviderGroupHeading } from '../components/model-picker/ModelProviderGroupHeading';
 import { pickerComputerSources, pickerPillPresentation, pickerSourceKey } from '../core/model-routing/ModelPickerPresentation';
-import { ComposerPillChoice, composerPillChoices, pillSpeedFromRow, rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
+import { ComposerPillChoice, RememberedRowSpeed, composerPillChoices, modelRowEffortConfigurable, modelRowMemoryAgent,
+  modelRowOffersSpeed, pillSpeedFromRow, rememberedRowEffort, rememberedRowSpeed,
+  rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
 import {
   MODEL_SOURCE_ALL, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource, filterPluginsBySource,
   modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
@@ -1050,6 +1052,8 @@ export struct TaskPageContent {
   private modelPickerScroller: Scroller = new Scroller();
   private modelPickerTop: number = 0;
   private modelPickerHeight: number = 0;
+  @State private modelPickerHeaderExtent: number = 0;
+  @State private modelPickerContentExtent: number = 0;
   private modelPickerPositionPending: boolean = false;
   private modelPickerUserMoved: boolean = false;
   private selectedModelArea: Area | null = null;
@@ -2873,6 +2877,11 @@ export struct TaskPageContent {
       && (!option.pickerHarness || option.pickerHarness === this.composerAgentKind());
   }
 
+  private pickerRowEffortConfigurable(option: ComposerModelOption): boolean {
+    return !(this.contextRpcBusy || this.runtimeRouteLocked()) && !option.suspended && option.availability !== 'requires_payment'
+      && modelRowEffortConfigurable(option.pickerHarness, this.composerAgentKind(), this.canSwitchSessionAgent());
+  }
+
   private pickerRowFavoriteEnabled(option: ComposerModelOption): boolean {
     return this.pickerFavoritesReady && !this.pickerFavoritesBusy && !!option.providerId
       && (!!option.pickerConfigurationId || this.pickerRowConfigurable(option));
@@ -2923,50 +2932,58 @@ export struct TaskPageContent {
     return `${this.modelAgentTab}:${composerModelKey(option)}`;
   }
 
+  private modelMemoryKey(option: ComposerModelOption): string {
+    return `${modelRowMemoryAgent(option.pickerHarness, this.modelAgentTab)}:${composerModelKey(option)}`;
+  }
+
   private remoteModelMemoryKey(option: ComposerModelOption): string {
-    return remoteModelPreferenceKey(this.modelAgentTab, option.agentDeviceId, option.providerId, option.id);
+    return remoteModelPreferenceKey(modelRowMemoryAgent(option.pickerHarness, this.modelAgentTab), option.agentDeviceId,
+      option.providerId, option.id);
+  }
+
+  private modelRowIsLive(option: ComposerModelOption): boolean {
+    return this.modelOptionIsCurrent(option) && modelRowOffersSpeed(option.pickerHarness, this.composerAgentKind());
+  }
+
+  private rememberedModelSpeed(option: ComposerModelOption): RememberedRowSpeed {
+    const key = this.modelMemoryKey(option);
+    return rememberedRowSpeed(this.modelFastMemory.get(key), this.modelFastTierMemory.get(key),
+      option.agentDeviceId.length > 0
+        ? AppServices.instance.remoteModelPreferences.read(this.remoteModelMemoryKey(option), 'speed') : '');
   }
 
   private modelEffortForRow(option: ComposerModelOption): string {
     const session = this.session();
-    if (this.modelOptionIsCurrent(option) && session !== undefined
+    if (this.modelRowIsLive(option) && session !== undefined
       && this.effectiveEffort(session).length > 0) {
       return this.effectiveEffort(session);
     }
-    const remembered = option.agentDeviceId.length > 0
-      ? AppServices.instance.remoteModelPreferences.read(this.remoteModelMemoryKey(option), 'effort')
-      : this.modelEffortMemory.get(this.modelRuntimeKey(option));
-    if (remembered !== undefined && option.efforts.indexOf(remembered) >= 0) return remembered;
+    const remembered = rememberedRowEffort(this.modelEffortMemory.get(this.modelMemoryKey(option)),
+      option.agentDeviceId.length > 0
+        ? AppServices.instance.remoteModelPreferences.read(this.remoteModelMemoryKey(option), 'effort') : '');
+    if (option.efforts.indexOf(remembered) >= 0) return remembered;
     if (option.defaultEffort.length > 0) return option.defaultEffort;
     return option.efforts.length > 0 ? option.efforts[0] : '';
   }
 
   private modelFastForRow(option: ComposerModelOption): boolean {
     if (!this.visibleFastModeCapability() || !option.supportsFastMode) return false;
-    if (this.modelOptionIsCurrent(option)) {
+    if (this.modelRowIsLive(option)) {
       const session = this.session();
       return session === undefined ? false : this.effectiveFastMode(session);
     }
-    const key = this.modelRuntimeKey(option);
-    // 记忆的超快档在目标模型撤回能力时整体关闭（对齐 Mobile isFastRestorable）。
-    const remembered = option.agentDeviceId.length > 0
-      ? AppServices.instance.remoteModelPreferences.read(this.remoteModelMemoryKey(option), 'speed') : '';
-    return (remembered.length > 0 ? remembered !== 'standard' : this.modelFastMemory.get(key) ?? false)
-      && ultrafastRestorable(remembered === 'ultrafast' ? MODEL_SPEED_ULTRAFAST
-        : this.modelFastTierMemory.get(key) ?? '', this.composerAgentKind(), option.supportsUltrafastMode);
+    const remembered = this.rememberedModelSpeed(option);
+    return remembered.enabled
+      && ultrafastRestorable(remembered.tier, this.composerAgentKind(), option.supportsUltrafastMode);
   }
 
   private modelFastTierForRow(option: ComposerModelOption): string {
     if (!this.modelFastForRow(option)) return '';
-    if (this.modelOptionIsCurrent(option)) {
+    if (this.modelRowIsLive(option)) {
       const session = this.session();
       return session === undefined ? '' : this.effectiveFastTier(session);
     }
-    if (option.agentDeviceId.length > 0
-      && AppServices.instance.remoteModelPreferences.read(this.remoteModelMemoryKey(option), 'speed') === 'ultrafast') {
-      return MODEL_SPEED_ULTRAFAST;
-    }
-    return this.modelFastTierMemory.get(this.modelRuntimeKey(option)) ?? '';
+    return this.rememberedModelSpeed(option).tier;
   }
 
   private modelRowSupportsUltrafast(option: ComposerModelOption): boolean {
@@ -3018,12 +3035,12 @@ export struct TaskPageContent {
 
   private setModelRowEffort(option: ComposerModelOption, effort: ComposerChoiceOption): void {
     if (this.contextRpcBusy || this.runtimeRouteLocked()) return;
-    if (this.modelOptionIsCurrent(option)) {
+    if (this.modelRowIsLive(option)) {
       void this.selectComposerEffort(effort);
       return;
     }
     const next = new Map(this.modelEffortMemory);
-    next.set(this.modelRuntimeKey(option), effort.id);
+    next.set(this.modelMemoryKey(option), effort.id);
     this.modelEffortMemory = next;
     if (option.agentDeviceId.length > 0) {
       AppServices.instance.remoteModelPreferences.save(this.remoteModelMemoryKey(option), 'effort', effort.id);
@@ -3050,7 +3067,7 @@ export struct TaskPageContent {
     if (speed === 'ultrafast' && !this.modelRowSupportsUltrafast(option)) return;
     const enabled = speed !== 'standard';
     const tier = speed === 'ultrafast' ? MODEL_SPEED_ULTRAFAST : '';
-    if (this.modelOptionIsCurrent(option)) {
+    if (this.modelRowIsLive(option)) {
       void this.setFastMode(enabled, tier);
       return;
     }
@@ -3058,7 +3075,7 @@ export struct TaskPageContent {
   }
 
   private rememberModelSpeed(option: ComposerModelOption, enabled: boolean, tier: string): void {
-    const key = this.modelRuntimeKey(option);
+    const key = this.modelMemoryKey(option);
     const next = new Map(this.modelFastMemory);
     next.set(key, enabled);
     this.modelFastMemory = next;
@@ -3081,7 +3098,8 @@ export struct TaskPageContent {
   private modelRowChoices(option: ComposerModelOption): ComposerPillChoice[] {
     const pill = pickerPillPresentation(option, this.modelEffortForRow(option), pillSpeedFromRow(this.modelSpeedForRow(option)));
     const speeds: string[] = [];
-    if (this.visibleFastModeCapability() && option.supportsFastMode) {
+    if (this.visibleFastModeCapability() && option.supportsFastMode
+      && modelRowOffersSpeed(option.pickerHarness, this.composerAgentKind())) {
       speeds.push('normal', 'fast');
       if (this.modelRowSupportsUltrafast(option)) speeds.push('ultrafast');
     }
@@ -3860,7 +3878,7 @@ export struct TaskPageContent {
       const model = this.currentModelOption();
       if (model !== null) {
         const next = new Map(this.modelEffortMemory);
-        next.set(this.modelRuntimeKey(model), option.id);
+        next.set(this.modelMemoryKey(model), option.id);
         this.modelEffortMemory = next;
       }
     } catch (e) {
@@ -8936,6 +8954,7 @@ export struct TaskPageContent {
     } else if (this.composerModelPopupOpen) {
       UiPaneSheet({ heading: this.pickerDetails?.label ?? '', ownHeader: this.pickerDetails === null, glass: true,
         detent: UiPaneSheetDetent.Tall, canExpand: true, scrollBody: false,
+        fitContentExtent: this.modelPickerContentExtent > 0 ? this.modelPickerHeaderExtent + this.modelPickerContentExtent : 0,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
         onDismissed: () => this.restoreComposerControlsFocus(),
         content: (): void => { this.modelContextView(); } })
@@ -10458,11 +10477,11 @@ export struct TaskPageContent {
         }
         ModelPickerListRow({
           modelName: option.label, providerName: option.providerName, providerKind: modelProviderKind(option),
+          remote: !!option.agentDeviceId && option.agentDeviceId !== this.deviceId,
           harness: option.pickerHarness || this.composerAgentKind(),
-          harnessBadge: !!option.pickerHarness && option.pickerHarness !== this.composerAgentKind(),
           effort: this.modelRowEffortLabel(option),
           effortChoices: option.pickerConfigurationId ? [] : this.modelRowChoices(option),
-          effortEnabled: !option.pickerConfigurationId && this.pickerRowConfigurable(option),
+          effortEnabled: !option.pickerConfigurationId && this.pickerRowEffortConfigurable(option),
           showFavorite: true,
           favorite: this.pickerRowFavorite(option),
           favoriteEnabled: this.pickerRowFavoriteEnabled(option),
@@ -10700,13 +10719,16 @@ export struct TaskPageContent {
   @Builder
   modelContextView() {
     Column() {
-      if (this.pickerDetails === null) {
-        this.pickerSourceHeader()
-      } else {
-        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.v12String('v138_models'),
-          onAction: () => { this.pickerDetails = null; } })
-          .alignSelf(ItemAlign.Start)
-      }
+      Column() {
+        if (this.pickerDetails === null) {
+          this.pickerSourceHeader()
+        } else {
+          UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.v12String('v138_models'),
+            onAction: () => { this.pickerDetails = null; } })
+            .alignSelf(ItemAlign.Start)
+        }
+      }.width('100%')
+      .onAreaChange((_old: Area, area: Area) => { this.modelPickerHeaderExtent = Number(area.height); })
       Scroll(this.modelPickerScroller) {
         Column({ space: 12 }) {
           if (this.pickerDetails !== null) {
@@ -10805,6 +10827,7 @@ export struct TaskPageContent {
         }
         .width('100%')
         .padding({ bottom: this.composerModelPopupOpen ? 24 : 0 })
+        .onAreaChange((_old: Area, area: Area) => { this.modelPickerContentExtent = Number(area.height); })
       }
       .width('100%')
       .layoutWeight(1)
@@ -10814,6 +10837,7 @@ export struct TaskPageContent {
       .onTouch((event: TouchEvent) => {
         if (event.type === TouchType.Down) this.modelPickerUserMoved = true;
       })
+      .align(Alignment.Top)
       .onAreaChange((_old: Area, next: Area) => {
         this.modelPickerTop = Number(next.globalPosition.y);
         this.modelPickerHeight = Number(next.height);

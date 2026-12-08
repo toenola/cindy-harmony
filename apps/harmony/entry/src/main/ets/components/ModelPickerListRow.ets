@@ -1,8 +1,12 @@
 import { SymbolGlyphModifier } from '@kit.ArkUI';
-import { builtinEngineMark } from './BuiltinEngineMark';
+import { agentHarnessMark } from './BuiltinEngineMark';
 import { UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_LIST_CLICK_EFFECT,
   UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, uiScaledMaxWidth } from './UiKit';
 import { ComposerPillChoice } from '../core/model-routing/ComposerPillChoices';
+import { RemoteSourceSignal } from './model-picker/RemoteSourceSignal';
+
+const MODEL_ROW_TITLE_MARK_SPACE = 6;
+const MODEL_ROW_HARNESS_MARK = 14;
 
 @Component
 export struct ModelPickerListRow {
@@ -11,8 +15,8 @@ export struct ModelPickerListRow {
   @Prop providerIconUrl: string = '';
   @Prop showConfigure: boolean = true;
   @Prop providerKind: string = '';
+  @Prop remote: boolean = false;
   @Prop harness: string = '';
-  @Prop harnessBadge: boolean = false;
   @Prop effort: string = '';
   @Prop effortChoices: ComposerPillChoice[] = [];
   @Prop effortEnabled: boolean = false;
@@ -79,13 +83,20 @@ export struct ModelPickerListRow {
     Row() {
       Button() {
         Row({ space: UI_SPACE_INLINE }) {
-          this.providerMark()
-          Text(this.modelName).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
-            .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-          if (this.harnessBadge && builtinEngineMark(this.harness) !== '') {
-            Image(builtinEngineMark(this.harness)).width(14).height(14).objectFit(ImageFit.Contain)
-              .fillColor($r('app.color.text_tertiary')).flexShrink(0).accessibilityLevel('no')
-          }
+          Stack({ alignContent: Alignment.Center }) {
+            this.providerMark()
+            if (this.remote) {
+              RemoteSourceSignal({ glyph: UI_ICON_SIZE_COMPACT }).position({ x: 0, y: 0 })
+            }
+          }.width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT).flexShrink(0)
+          Row({ space: MODEL_ROW_TITLE_MARK_SPACE }) {
+            Text(this.modelName).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
+              .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+            if (agentHarnessMark(this.harness) !== '') {
+              Image(agentHarnessMark(this.harness)).width(MODEL_ROW_HARNESS_MARK).height(MODEL_ROW_HARNESS_MARK)
+                .objectFit(ImageFit.Contain).fillColor($r('app.color.text_tertiary')).flexShrink(0).accessibilityLevel('no')
+            }
+          }.flexShrink(1).alignItems(VerticalAlign.Center)
         }.width('100%').alignItems(VerticalAlign.Center)
       }.type(ButtonType.Normal).layoutWeight(1).constraintSize({ minHeight: 48 })
         .padding({ left: 12, right: 4, top: 4, bottom: 4 }).backgroundColor(Color.Transparent)

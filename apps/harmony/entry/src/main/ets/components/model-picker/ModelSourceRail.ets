@@ -2,6 +2,7 @@ import { ModelSourceTile } from '../../core/model-routing/ModelSourceRail';
 import { ModelQuotaPresentation } from '../../core/messages/ModelQuotaPool';
 import { UI_CLICK_EFFECT, UI_ICON_SIZE_COMPACT, UI_RADIUS_CONTENT, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
   uiFontSize } from '../UiKit';
+import { RemoteSourceSignal } from './RemoteSourceSignal';
 import { MODEL_QUOTA_TILE_BAR_HEIGHT, MODEL_QUOTA_TILE_BAR_WIDTH, ModelQuotaBar } from './ModelQuotaBar';
 
 const SOURCE_TILE = 44;
@@ -49,22 +50,6 @@ export struct ModelSourceRail {
     }
   }
 
-  @Builder
-  remoteSignal(tile: ModelSourceTile) {
-    Shape() {
-      Path()
-        .commands('M12 1.4A2.6 2.6 0 0 1 14.6 4')
-    }
-    .viewPort({ x: 0, y: 0, width: 16, height: 16 })
-    .width(16)
-    .height(16)
-    .fill(Color.Transparent)
-    .stroke(this.tileInk(tile))
-    .strokeWidth(1.4)
-    .strokeLineCap(LineCapStyle.Round)
-    .position({ x: SOURCE_FILL - 16, y: 0 })
-  }
-
   build() {
     Scroll(this.scroller) {
       Row({ space: 2 }) {
@@ -84,7 +69,8 @@ export struct ModelSourceRail {
             Stack({ alignContent: Alignment.Center }) {
               this.tileGlyph(tile)
               if (tile.remote) {
-                this.remoteSignal(tile)
+                RemoteSourceSignal({ glyph: UI_ICON_SIZE_COMPACT, inverse: tile.key === this.selectedKey })
+                  .position({ x: (SOURCE_FILL - UI_ICON_SIZE_COMPACT) / 2, y: (SOURCE_FILL - UI_ICON_SIZE_COMPACT) / 2 })
               }
               if (tile.kind === 'provider' && this.quotaFor(tile).state === 'ready') {
                 ModelQuotaBar({ quota: this.quotaFor(tile), barWidth: MODEL_QUOTA_TILE_BAR_WIDTH,

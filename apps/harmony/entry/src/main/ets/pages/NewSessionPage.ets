@@ -33,7 +33,9 @@ import { ModelSourceRail } from '../components/model-picker/ModelSourceRail';
 import { GLASS_RIM_WIDTH, glassCardSheen, glassRimColors, glassShadow } from '../components/common/GlassSurface';
 import { ModelProviderGroupHeading } from '../components/model-picker/ModelProviderGroupHeading';
 import { pickerComputerSources, pickerPillPresentation, pickerSourceKey } from '../core/model-routing/ModelPickerPresentation';
-import { ComposerPillChoice, composerPillChoices, pillSpeedFromRow, rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
+import { ComposerPillChoice, RememberedRowSpeed, composerPillChoices, modelRowEffortConfigurable, modelRowMemoryAgent,
+  modelRowOffersSpeed, pillSpeedFromRow, rememberedRowEffort, rememberedRowSpeed,
+  rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
 import {
   MODEL_SOURCE_ALL, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource, filterPluginsBySource,
   modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
@@ -312,6 +314,8 @@ export struct NewSessionPageContent {
   private modelPickerScroller: Scroller = new Scroller();
   private modelPickerTop: number = 0;
   private modelPickerHeight: number = 0;
+  @State private modelPickerHeaderExtent: number = 0;
+  @State private modelPickerContentExtent: number = 0;
   private modelPickerPositionPending: boolean = false;
   private modelPickerUserMoved: boolean = false;
   private selectedModelArea: Area | null = null;
@@ -2402,6 +2406,11 @@ export struct NewSessionPageContent {
       && (!option.pickerHarness || option.pickerHarness === this.selectedAgentKind);
   }
 
+  private pickerRowEffortConfigurable(option: ComposerModelOption): boolean {
+    return !this.creating && !option.suspended && option.availability !== 'requires_payment'
+      && modelRowEffortConfigurable(option.pickerHarness, this.selectedAgentKind, true);
+  }
+
   private pickerRowFavoriteEnabled(option: ComposerModelOption): boolean {
     return this.pickerFavoritesReady && !this.pickerFavoritesBusy && !!option.providerId
       && (!!option.pickerConfigurationId || this.pickerRowConfigurable(option));
@@ -2430,11 +2439,24 @@ export struct NewSessionPageContent {
   }
 
   private modelRuntimeKey(option: RuntimeModelOption): string {
-    return this.currentRuntimeScope() + ':' + this.modelOptionKey(option);
+    return runtimeDefaultsScope(AppServices.instance.auth.cacheAccountId, this.selectedDeviceId,
+      modelRowMemoryAgent(option.pickerHarness, this.selectedAgentKind)) + ':' + this.modelOptionKey(option);
   }
 
   private remoteModelMemoryKey(option: RuntimeModelOption): string {
-    return remoteModelPreferenceKey(this.selectedAgentKind, option.agentDeviceId, option.providerId, option.id);
+    return remoteModelPreferenceKey(modelRowMemoryAgent(option.pickerHarness, this.selectedAgentKind), option.agentDeviceId,
+      option.providerId, option.id);
+  }
+
+  private rowOnSelectedAgent(option: RuntimeModelOption): boolean {
+    return modelRowOffersSpeed(option.pickerHarness, this.selectedAgentKind);
+  }
+
+  private rememberedModelSpeed(option: RuntimeModelOption): RememberedRowSpeed {
+    const key = this.modelRuntimeKey(option);
+    return rememberedRowSpeed(this.modelFastMemory.get(key), this.modelFastTierMemory.get(key),
+      option.agentDeviceId.length > 0
+        ? AppServices.instance.remoteModelPreferences.read(this.remoteModelMemoryKey(option), 'speed') : '');
   }
 
   private modelOptionIsCurrent(option: RuntimeModelOption): boolean {
@@ -2443,35 +2465,27 @@ export struct NewSessionPageContent {
   }
 
   private modelEffortForRow(option: RuntimeModelOption): string {
-    if (this.modelOptionIsCurrent(option) && this.effort.length > 0) return this.effort;
-    const remembered = option.agentDeviceId.length > 0
-      ? AppServices.instance.remoteModelPreferences.read(this.remoteModelMemoryKey(option), 'effort')
-      : this.modelEffortMemory.get(this.modelRuntimeKey(option));
-    if (remembered !== undefined && this.modelSupportsEffort(option, remembered)) return remembered;
+    if (this.modelOptionIsCurrent(option) && this.rowOnSelectedAgent(option) && this.effort.length > 0) return this.effort;
+    const remembered = rememberedRowEffort(this.modelEffortMemory.get(this.modelRuntimeKey(option)),
+      option.agentDeviceId.length > 0
+        ? AppServices.instance.remoteModelPreferences.read(this.remoteModelMemoryKey(option), 'effort') : '');
+    if (remembered.length > 0 && this.modelSupportsEffort(option, remembered)) return remembered;
     if (option.defaultEffort.length > 0) return option.defaultEffort;
     return option.efforts.length > 0 ? option.efforts[0] : '';
   }
 
   private modelFastForRow(option: RuntimeModelOption): boolean {
     if (!this.fastModeCapability || !option.supportsFastMode) return false;
-    if (this.modelOptionIsCurrent(option)) return this.fastMode;
-    const key = this.modelRuntimeKey(option);
-    // 记忆的超快档在目标模型撤回能力时整体关闭（对齐 Mobile isFastRestorable）。
-    const remembered = option.agentDeviceId.length > 0
-      ? AppServices.instance.remoteModelPreferences.read(this.remoteModelMemoryKey(option), 'speed') : '';
-    return (remembered.length > 0 ? remembered !== 'standard' : this.modelFastMemory.get(key) ?? false)
-      && ultrafastRestorable(remembered === 'ultrafast' ? MODEL_SPEED_ULTRAFAST
-        : this.modelFastTierMemory.get(key) ?? '', this.selectedAgentKind, option.supportsUltrafastMode);
+    if (this.modelOptionIsCurrent(option) && this.rowOnSelectedAgent(option)) return this.fastMode;
+    const remembered = this.rememberedModelSpeed(option);
+    return remembered.enabled
+      && ultrafastRestorable(remembered.tier, this.selectedAgentKind, option.supportsUltrafastMode);
   }
 
   private modelFastTierForRow(option: RuntimeModelOption): string {
     if (!this.modelFastForRow(option)) return '';
-    if (this.modelOptionIsCurrent(option)) return this.fastModeTier;
-    if (option.agentDeviceId.length > 0
-      && AppServices.instance.remoteModelPreferences.read(this.remoteModelMemoryKey(option), 'speed') === 'ultrafast') {
-      return MODEL_SPEED_ULTRAFAST;
-    }
-    return this.modelFastTierMemory.get(this.modelRuntimeKey(option)) ?? '';
+    if (this.modelOptionIsCurrent(option) && this.rowOnSelectedAgent(option)) return this.fastModeTier;
+    return this.rememberedModelSpeed(option).tier;
   }
 
   private modelRowSupportsUltrafast(option: RuntimeModelOption): boolean {
@@ -2504,6 +2518,7 @@ export struct NewSessionPageContent {
     if (option.agentDeviceId.length > 0) {
       AppServices.instance.remoteModelPreferences.save(this.remoteModelMemoryKey(option), 'effort', effort);
     }
+    if (!this.rowOnSelectedAgent(option)) return;
     if (this.modelOptionIsCurrent(option)) {
       this.runtimeEffortTouchedGeneration = this.runtimeLoadGeneration;
       this.effort = effort;
@@ -2531,6 +2546,7 @@ export struct NewSessionPageContent {
     if (option.agentDeviceId.length > 0) {
       AppServices.instance.remoteModelPreferences.save(this.remoteModelMemoryKey(option), 'speed', speed);
     }
+    if (!this.rowOnSelectedAgent(option)) return;
     if (this.modelOptionIsCurrent(option)) {
       this.runtimeFastTouchedGeneration = this.runtimeLoadGeneration;
       this.fastMode = enabled;
@@ -2609,7 +2625,7 @@ export struct NewSessionPageContent {
   private modelRowChoices(option: RuntimeModelOption): ComposerPillChoice[] {
     const pill = pickerPillPresentation(option, this.modelEffortForRow(option), pillSpeedFromRow(this.modelSpeedForRow(option)));
     const speeds: string[] = [];
-    if (this.fastModeCapability && option.supportsFastMode) {
+    if (this.fastModeCapability && option.supportsFastMode && this.rowOnSelectedAgent(option)) {
       speeds.push('normal', 'fast');
       if (this.modelRowSupportsUltrafast(option)) speeds.push('ultrafast');
     }
@@ -3479,6 +3495,7 @@ export struct NewSessionPageContent {
     } else if (this.composerModelPopupOpen) {
       UiPaneSheet({ heading: this.pickerDetails?.label ?? '', ownHeader: this.pickerDetails === null, glass: true,
         detent: UiPaneSheetDetent.Tall, canExpand: true, scrollBody: false,
+        fitContentExtent: this.modelPickerContentExtent > 0 ? this.modelPickerHeaderExtent + this.modelPickerContentExtent : 0,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
         onDismissed: () => this.restoreComposerControlsFocus(),
         content: (): void => { this.modelContextView(); } })
@@ -4086,11 +4103,11 @@ export struct NewSessionPageContent {
         }
         ModelPickerListRow({
           modelName: option.label, providerName: option.providerName, providerKind: modelProviderKind(option),
+          remote: !!option.agentDeviceId && option.agentDeviceId !== this.selectedDeviceId,
           harness: option.pickerHarness || this.selectedAgentKind,
-          harnessBadge: !!option.pickerHarness && option.pickerHarness !== this.selectedAgentKind,
           effort: this.modelEffortLabel(option, option.pickerEffort || this.modelEffortForRow(option)),
           effortChoices: option.pickerConfigurationId ? [] : this.modelRowChoices(option),
-          effortEnabled: !option.pickerConfigurationId && this.pickerRowConfigurable(option),
+          effortEnabled: !option.pickerConfigurationId && this.pickerRowEffortConfigurable(option),
           showFavorite: true,
           favorite: this.pickerRowFavorite(option),
           favoriteEnabled: this.pickerRowFavoriteEnabled(option),
@@ -4292,13 +4309,16 @@ export struct NewSessionPageContent {
   @Builder
   modelContextView() {
     Column() {
-      if (this.pickerDetails === null) {
-        this.pickerSourceHeader()
-      } else {
-        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: harmonyV12String(this.getUIContext().getHostContext(), 'v138_models'),
-          onAction: () => { this.pickerDetails = null; } })
-          .alignSelf(ItemAlign.Start)
-      }
+      Column() {
+        if (this.pickerDetails === null) {
+          this.pickerSourceHeader()
+        } else {
+          UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: harmonyV12String(this.getUIContext().getHostContext(), 'v138_models'),
+            onAction: () => { this.pickerDetails = null; } })
+            .alignSelf(ItemAlign.Start)
+        }
+      }.width('100%')
+      .onAreaChange((_old: Area, area: Area) => { this.modelPickerHeaderExtent = Number(area.height); })
       Scroll(this.modelPickerScroller) {
         Column() {
           if (this.pickerDetails !== null) {
@@ -4352,6 +4372,7 @@ export struct NewSessionPageContent {
         }
         .width('100%')
         .padding({ top: 2, bottom: 24 })
+        .onAreaChange((_old: Area, area: Area) => { this.modelPickerContentExtent = Number(area.height); })
       }
       .width('100%')
       .layoutWeight(1)
@@ -4360,6 +4381,7 @@ export struct NewSessionPageContent {
       .onTouch((event: TouchEvent) => {
         if (event.type === TouchType.Down) this.modelPickerUserMoved = true;
       })
+      .align(Alignment.Top)
       .onAreaChange((_old: Area, next: Area) => {
         this.modelPickerTop = Number(next.globalPosition.y);
         this.modelPickerHeight = Number(next.height);
