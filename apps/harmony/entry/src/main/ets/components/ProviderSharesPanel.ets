@@ -11,6 +11,7 @@ import { uiFontSize, uiLineHeight, UI_SPACE_PAGE, UI_FONT_TITLE_S } from './UiKi
 
 @Component
 export struct ProviderSharesPanel {
+  @Prop embedded: boolean = false;
   onClose: () => void = () => {};
   registerBack: (handler: (() => boolean) | undefined) => void = () => {};
   @State private revision: number = 0;
@@ -214,13 +215,15 @@ export struct ProviderSharesPanel {
   }
   build() {
     Column() {
-      Row({ space: 8 }) {
-        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.copy('back'), onAction: (): void => {
-          if (this.store.device) { this.store.back(); this.copyNotice = ''; } else this.onClose();
-        } })
-        Text(this.title()).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-          .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      }.width('100%').constraintSize({ minHeight: 56 }).padding({ left: 4, right: UI_SPACE_PAGE })
+      if (!this.embedded || this.view().device) {
+        Row({ space: 8 }) {
+          UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.copy('back'), onAction: (): void => {
+            if (this.store.device) { this.store.back(); this.copyNotice = ''; } else this.onClose();
+          } })
+          Text(this.title()).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+            .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }.width('100%').constraintSize({ minHeight: 56 }).padding({ left: 4, right: UI_SPACE_PAGE })
+      }
       Scroll() {
         Column({ space: 12 }) {
           if (this.view().providerId) { this.detail() }

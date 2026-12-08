@@ -1,6 +1,8 @@
 export const SETTINGS_SPLIT_MIN_WIDTH = 600;
 export const SETTINGS_SIDEBAR_WIDTH = 280;
-export const SETTINGS_CATEGORIES: string[] = ['notifications', 'appearance', 'voice', 'connection', 'about'];
+export const SETTINGS_CATEGORIES: string[] = [
+  'notifications', 'appearance', 'voice', 'general', 'connection', 'sharing', 'about', 'developer',
+];
 
 export function settingsSplitLayout(width: number): boolean {
   return width >= SETTINGS_SPLIT_MIN_WIDTH;
@@ -16,4 +18,8 @@ export function settingsInitialCategory(pendingRelayLink: boolean): string {
 
 export function settingsReturnsToCategory(category: string): boolean {
   return SETTINGS_CATEGORIES.indexOf(category) >= 0;
+}
+
+export function settingsCategoryOwnsScroll(category: string): boolean {
+  return category === 'sharing';
 }

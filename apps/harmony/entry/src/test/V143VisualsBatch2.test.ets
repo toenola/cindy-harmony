@@ -8,8 +8,8 @@ import { QuestionEntry, currentQuestionClientId, deriveQuestionEntries, filterQu
 import { UserImageNaturalSize, resolveUserImageTileGeometry, userImageTileHeight } from '../main/ets/core/messages/UserImageStrip';
 import { hostProjectSymbolNames, hostSupportsProjectIcon, parseProjectSymbolIcon, projectSymbolFilled,
   projectSymbolShowsAccent } from '../main/ets/core/projects/ProjectSymbolPaths';
-import { settingsCategoryTitleKey, settingsInitialCategory, settingsReturnsToCategory,
-  settingsSplitLayout } from '../main/ets/core/settings/SettingsCategories';
+import { SETTINGS_CATEGORIES, settingsCategoryOwnsScroll, settingsCategoryTitleKey, settingsInitialCategory,
+  settingsReturnsToCategory, settingsSplitLayout } from '../main/ets/core/settings/SettingsCategories';
 import { RemoteMessage } from '../main/ets/core/tasks/TaskModels';
 import { AllComputersUsageView, USAGE_ALL_SCOPE, UsageBalanceItem, UsageComputer, UsageComputerPlanSection,
   UsageComputerState, buildAllComputersUsageView, effectiveUsageScope } from '../main/ets/core/usage/AllComputersUsage';
@@ -273,6 +273,16 @@ export default function v143VisualsBatch2Tests(): void {
       expect(settingsInitialCategory(false)).assertEqual('notifications');
       expect(settingsReturnsToCategory('voice')).assertTrue();
       expect(settingsReturnsToCategory('')).assertFalse();
+    });
+
+    it('listsEverySettingsGroupAsCategory', 0, () => {
+      expect(SETTINGS_CATEGORIES.join(',')).assertEqual(
+        'notifications,appearance,voice,general,connection,sharing,about,developer');
+      expect(settingsCategoryTitleKey('general')).assertEqual('v143_ui_settings_general');
+      expect(settingsCategoryTitleKey('sharing')).assertEqual('v143_ui_settings_sharing');
+      expect(settingsCategoryTitleKey('developer')).assertEqual('v143_ui_settings_developer');
+      expect(settingsCategoryOwnsScroll('sharing')).assertTrue();
+      expect(settingsCategoryOwnsScroll('developer')).assertFalse();
     });
 
     it('showsAgentNetRejectionOnlyForIdentityCodes', 0, () => {

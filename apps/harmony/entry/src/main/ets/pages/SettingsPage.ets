@@ -13,7 +13,7 @@ import { harmonyV12String } from '../core/HarmonyStrings';
 import { PromptRecommendationSettings } from '../components/PromptRecommendationPanel';
 import { RelaySettingsPanel } from '../components/RelaySettingsPanel';
 import { SETTINGS_CATEGORIES, SETTINGS_SIDEBAR_WIDTH, settingsCategoryTitleKey, settingsInitialCategory, settingsReturnsToCategory,
-  settingsSplitLayout } from '../core/settings/SettingsCategories';
+  settingsCategoryOwnsScroll, settingsSplitLayout } from '../core/settings/SettingsCategories';
 /**
  * 设置页：按 Mobile 的信息架构呈现账号、版本、通知、设备、调试与法律信息。
  *
@@ -54,7 +54,6 @@ struct SettingsPage {
   @State selfDeviceName: string = '';
   @State accountDisplayName: string = '';
   @State accountEmail: string = '';
-  @State debugExpanded: boolean = false;
   @State settingsRevision: number = 0;
 
   @State taskCompletionPushEnabled: boolean = false;
@@ -774,13 +773,15 @@ struct SettingsPage {
   }
 
   @Builder
+  private otherSettingsGroup() {
+    UiListGroup({ outlined: true, heading: '', headingHidden: true }) {
+      this.otherSettingsRows()
+    }
+  }
+
+  @Builder
   private debugGroup() {
-    UiListGroup({ outlined: true,
-      heading: '调试 / 开发者',
-      toggleLabel: this.debugExpanded ? '收起' : '展开',
-      expanded: this.debugExpanded,
-      onToggle: () => this.debugExpanded = !this.debugExpanded,
-    }) {
+    UiListGroup({ outlined: true, heading: '', headingHidden: true }) {
       UiListRow({
         label: '用户 ID',
         value: this.accountUserId(),
@@ -869,7 +870,14 @@ struct SettingsPage {
 
   private openCategory(category: string): void {
     this.category = category;
-    if (!this.settingsSplit()) this.screen = 'category';
+    if (this.settingsSplit()) return;
+    this.screen = settingsCategoryOwnsScroll(category) ? 'provider_shares' : 'category';
+  }
+
+  @Builder
+  private providerSharesPanel(embedded: boolean) {
+    ProviderSharesPanel({ embedded: embedded, onClose: (): void => { this.screen = 'main'; },
+      registerBack: (handler: (() => boolean) | undefined): void => { this.providerShareBack = handler; } })
   }
 
   private returnFromSubscreen(): void {
@@ -901,15 +909,6 @@ struct SettingsPage {
         }, (category: string) => category)
       }
 
-      UiListGroup({ outlined: true, heading: $r('app.string.settings_other_group') }) {
-        this.otherSettingsRows()
-      }
-
-      UiListGroup({ outlined: true, heading: $r('app.string.v142_share_section') }) {
-        UiListRow({ label: $r('app.string.v142_share_title'), showChevron: true,
-          onRowClick: (): void => { this.screen = 'provider_shares'; } })
-      }
-
       this.homeFooter()
     }
     .width('100%')
@@ -925,11 +924,14 @@ struct SettingsPage {
         this.readingAppearanceGroup()
       } else if (this.category === 'voice') {
         this.voiceGroup()
+      } else if (this.category === 'general') {
+        this.otherSettingsGroup()
       } else if (this.category === 'connection') {
         RelaySettingsPanel({ hostsOtherSettings: false })
         this.deviceGroup()
       } else if (this.category === 'about') {
         this.aboutGroup()
+      } else if (this.category === 'developer') {
         this.debugGroup()
       }
     }
@@ -983,13 +985,21 @@ struct SettingsPage {
               .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
               .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
               .accessibilityLevel('yes')
-            Scroll() {
-              this.categoryContent()
+            if (settingsCategoryOwnsScroll(this.category)) {
+              Column() {
+                this.providerSharesPanel(true)
+              }
+              .width('100%')
+              .layoutWeight(1)
+            } else {
+              Scroll() {
+                this.categoryContent()
+              }
+              .width('100%')
+              .layoutWeight(1)
+              .align(Alignment.Top)
+              .scrollBar(BarState.Auto)
             }
-            .width('100%')
-            .layoutWeight(1)
-            .align(Alignment.Top)
-            .scrollBar(BarState.Auto)
           }
           .layoutWeight(1)
           .height('100%')
@@ -1253,6 +1263,9 @@ struct SettingsPage {
   }
 
   onBackPress(): boolean {
+    if (this.screen === 'main' && this.settingsSplit() && settingsCategoryOwnsScroll(this.category)) {
+      return this.providerShareBack?.() ?? false;
+    }
     if (this.screen === 'category') {
       if (this.settingsSplit()) return false;
       this.screen = 'main';
@@ -1290,8 +1303,7 @@ struct SettingsPage {
     if (this.screen === 'category' && !this.settingsSplit()) {
       this.categoryScreen();
     } else if (this.screen === 'provider_shares') {
-      ProviderSharesPanel({ onClose: (): void => { this.screen = 'main'; },
-        registerBack: (handler: (() => boolean) | undefined): void => { this.providerShareBack = handler; } })
+      this.providerSharesPanel(false)
     } else if (this.screen === 'voice') {
       this.voiceScreen();
     } else if (this.screen === 'rename') {
