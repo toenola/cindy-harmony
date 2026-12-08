@@ -16,6 +16,7 @@ const PANE_SHEET_DISMISS_DISTANCE = 72;
 export struct UiPaneSheet {
   @Prop heading: ResourceStr = '';
   @Prop ownHeader: boolean = false;
+  @Prop glass: boolean = false;
   @Prop detent: UiPaneSheetDetent = UiPaneSheetDetent.Content;
   @Prop canExpand: boolean = false;
   @Prop scrollBody: boolean = true;
@@ -72,11 +73,21 @@ export struct UiPaneSheet {
 
   @Builder
   private surfaceBackdrop() {
-    Row()
-      .width('100%').height('100%')
-      .borderRadius({ topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 })
-      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-      .backgroundColor($r('app.color.composer_glass_surface'))
+    if (this.glass) {
+      Row()
+        .width('100%').height('100%')
+        .borderRadius({ topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 })
+        .backgroundBlurStyle(BlurStyle.COMPONENT_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
+        .border({ width: { top: 0.5, left: 0.5, right: 0.5, bottom: 0 }, color: $r('app.color.composer_hairline'),
+          radius: { topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 } })
+        .shadow(ShadowStyle.OUTER_FLOATING_MD)
+    } else {
+      Row()
+        .width('100%').height('100%')
+        .borderRadius({ topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 })
+        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
+        .backgroundColor($r('app.color.composer_glass_surface'))
+    }
   }
 
   @Builder

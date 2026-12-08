@@ -38,6 +38,8 @@ import {
   modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
 } from '../core/model-routing/ModelSourceRail';
 import { ModelQuotaPresentation } from '../core/messages/ModelQuotaPool';
+import { ModelQuotaBar } from '../components/model-picker/ModelQuotaBar';
+import { formatCompactTokens } from '../core/messages/SystemCardPresentation';
 import { MODEL_SPEED_ULTRAFAST, fastModeWireValue, ultrafastRestorable } from '../core/tasks/ModelSpeed';
 import { providerCatalogUnavailable } from '../core/ComposerCatalog';
 /**
@@ -2369,8 +2371,7 @@ export struct NewSessionPageContent {
     const current = (): boolean => this.composerModelPopupOpen && device === this.selectedDeviceId && scope === app.moduleScope;
     this.pickerFavoritesBusy = true;
     try {
-      const mutation = modelFavoriteMutation(option, this.selectedAgentKind, this.modelEffortForRow(option),
-        this.modelFastForRow(option), this.pickerFavoriteItems);
+      const mutation = this.pickerFavoriteMutation(option);
       await app.modelPickerFavorites(device, 'maker:model-favorites:apply', [mutation], current);
       if (current()) await this.refreshPickerFavorites();
     } catch (_) {
@@ -2380,15 +2381,34 @@ export struct NewSessionPageContent {
     }
   }
 
+  private pickerString(key: string): string {
+    return harmonyV12String(this.getUIContext().getHostContext(), key);
+  }
+
+  private pickerFavoriteMutation(option: ComposerModelOption): Record<string, Object> {
+    return option.pickerConfigurationId
+      ? modelFavoriteMutation(option, option.pickerHarness, option.pickerEffort, option.pickerFast, this.pickerFavoriteItems)
+      : modelFavoriteMutation(option, this.selectedAgentKind, this.modelEffortForRow(option), this.modelFastForRow(option),
+        this.pickerFavoriteItems);
+  }
+
+  private pickerRowFavorite(option: ComposerModelOption): boolean {
+    return this.pickerFavoriteMutation(option)['kind'] === 'remove';
+  }
+
+  private pickerRowConfigurable(option: ComposerModelOption): boolean {
+    return !this.creating && !option.suspended && option.availability !== 'requires_payment'
+      && (!option.pickerHarness || option.pickerHarness === this.selectedAgentKind);
+  }
+
+  private pickerRowFavoriteEnabled(option: ComposerModelOption): boolean {
+    return this.pickerFavoritesReady && !this.pickerFavoritesBusy && !!option.providerId
+      && (!!option.pickerConfigurationId || this.pickerRowConfigurable(option));
+  }
+
   @Builder
-  pickerSearchHeader() {
-    Column({ space: 4 }) {
-      TextInput({ placeholder: '搜索模型…', text: this.pickerModelSearch })
-        .height(44).width('100%').fontColor($r('app.color.text_primary'))
-        .placeholderColor($r('app.color.text_secondary')).backgroundColor($r('app.color.bg_chip'))
-        .onChange((value: string) => { this.pickerModelSearch = value; })
-        .margin({ left: 12, right: 12 })
-        .constraintSize({ maxWidth: 'calc(100% - 24vp)' })
+  pickerSourceHeader() {
+    Column() {
       ModelSourceRail({
         tiles: this.pickerSourceTiles(),
         selectedKey: this.pickerSourceFilter,
@@ -2582,6 +2602,10 @@ export struct NewSessionPageContent {
     if (this.hasPluginTarget() || this.selectedDraftRoute() !== undefined) return [];
     const option = this.findModelOption(this.model, this.providerId);
     if (option === undefined) return [];
+    return this.modelRowChoices(option);
+  }
+
+  private modelRowChoices(option: RuntimeModelOption): ComposerPillChoice[] {
     const pill = pickerPillPresentation(option, this.modelEffortForRow(option), pillSpeedFromRow(this.modelSpeedForRow(option)));
     const speeds: string[] = [];
     if (this.fastModeCapability && option.supportsFastMode) {
@@ -2597,6 +2621,10 @@ export struct NewSessionPageContent {
   private applyPillChoice(choice: ComposerPillChoice): void {
     const option = this.findModelOption(this.model, this.providerId);
     if (option === undefined) return;
+    this.applyModelRowChoice(option, choice);
+  }
+
+  private applyModelRowChoice(option: RuntimeModelOption, choice: ComposerPillChoice): void {
     if (choice.group === 'effort') this.selectModelRowEffort(option, choice.id);
     else this.setModelRowSpeed(option, rowSpeedFromPill(choice.id));
   }
@@ -3448,7 +3476,7 @@ export struct NewSessionPageContent {
         onDismissed: () => this.restoreComposerControlsFocus(),
         content: (): void => { this.permissionContextView(); } })
     } else if (this.composerModelPopupOpen) {
-      UiPaneSheet({ heading: this.pickerDetails?.label || $r('app.string.v138_models'),
+      UiPaneSheet({ heading: this.pickerDetails?.label ?? '', ownHeader: this.pickerDetails === null, glass: true,
         detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
         onDismissed: () => this.restoreComposerControlsFocus(),
@@ -4050,26 +4078,29 @@ export struct NewSessionPageContent {
     ModelProviderGroupHeading({ title: this.pickerProviderTitle(group),
       account: group.key !== 'picker:favorites' ? group.options[0]?.pickerProviderAccount ?? '' : '',
       computer: this.pickerProviderComputer(group) })
-    UiCard({ inset: 0 }) {
+    Column() {
       ForEach(group.options, (option: RuntimeModelOption, index: number) => {
         if (index > 0) {
-          Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
+          Divider().color($r('app.color.border')).margin({ left: 44, right: 12 })
         }
         ModelPickerListRow({
           modelName: option.label, providerName: option.providerName, providerKind: modelProviderKind(option),
           harness: option.pickerHarness || this.selectedAgentKind,
+          harnessBadge: !!option.pickerHarness && option.pickerHarness !== this.selectedAgentKind,
           effort: this.modelEffortLabel(option, option.pickerEffort || this.modelEffortForRow(option)),
-          quota: modelQuotaLine(option, this.selectedDeviceId, this.modelQuotaValues, Date.now(), modelQuotaCopy(this.getUIContext().getHostContext())),
-          quotaView: presentModelQuota(projectModelQuota(option, this.selectedDeviceId, this.modelQuotaValues, Date.now(), [],
-            modelQuotaCopy(this.getUIContext().getHostContext()))),
+          effortChoices: option.pickerConfigurationId ? [] : this.modelRowChoices(option),
+          effortEnabled: !option.pickerConfigurationId && this.pickerRowConfigurable(option),
+          showFavorite: true,
+          favorite: this.pickerRowFavorite(option),
+          favoriteEnabled: this.pickerRowFavoriteEnabled(option),
           selected: this.modelOptionIsCurrent(option) && (!option.pickerHarness || option.pickerHarness === this.selectedAgentKind)
             && (!option.pickerConfigurationId || (option.pickerEffort === this.modelEffortForRow(option)
               && option.pickerFast === this.modelFastForRow(option))),
           available: !(this.creating) && (!option.suspended || this.modelOptionIsCurrent(option))
             && (option.availability !== 'requires_payment' || this.modelOptionIsCurrent(option)),
-          canConfigure: !(this.creating) && !option.suspended && option.availability !== 'requires_payment'
-            && (!option.pickerHarness || option.pickerHarness === this.selectedAgentKind),
           onPick: (): void => { void this.pickOtherHarnessModel(option); },
+          onChooseEffort: (choice: ComposerPillChoice): void => this.applyModelRowChoice(option, choice),
+          onToggleFavorite: (): void => { void this.togglePickerFavorite(option); },
           onConfigure: (): void => {
             this.pickerDetails = option;
             this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
@@ -4079,8 +4110,8 @@ export struct NewSessionPageContent {
         })
       }, (option: RuntimeModelOption) => this.modelOptionKey(option) + ':' + option.pickerHarness + ':' + option.pickerConfigurationId)
 
-    }
-    }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
+    }.width('100%')
+    }.width('100%').padding({ left: 4, right: 4, bottom: 4 })
   }
 
   private async pickOtherHarnessModel(option: ComposerModelOption): Promise<void> {
@@ -4158,67 +4189,100 @@ export struct NewSessionPageContent {
     return choices;
   }
 
+  private pickerDetailsAccount(option: ComposerModelOption): string {
+    return [option.pickerProviderTitle || option.providerName, option.pickerProviderAccount, option.agentDeviceName]
+      .filter((part: string): boolean => part.length > 0).join(' · ');
+  }
+
+  private pickerDetailsQuotaLine(option: ComposerModelOption): string {
+    return modelQuotaLine(option, this.selectedDeviceId, this.modelQuotaValues, Date.now(), modelQuotaCopy(this.getUIContext().getHostContext()));
+  }
+
+  private pickerDetailsQuota(option: ComposerModelOption): ModelQuotaPresentation {
+    return presentModelQuota(projectModelQuota(option, this.selectedDeviceId, this.modelQuotaValues, Date.now(), [],
+      modelQuotaCopy(this.getUIContext().getHostContext())));
+  }
+
   @Builder
   pickerDetailsView(option: ComposerModelOption) {
     Column({ space: 12 }) {
       Column() {
-        UiCard() {
-          Text([option.label, option.providerName, option.agentDeviceName, option.contextWindow > 0
-            ? String(option.contextWindow) + ' 上下文' : ''].filter((item: string): boolean => !!item).join(' · '))
-            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        UiCard({ inset: 0 }) {
+          UiListRow({ label: this.pickerString('v143_ui_model_account'), detail: this.pickerDetailsAccount(option) })
+          if (this.pickerDetailsQuotaLine(option) || this.pickerDetailsQuota(option).state === 'ready') {
+            Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
+            Row({ space: 12 }) {
+              Column({ space: 2 }) {
+                Text(this.pickerString('v143_ui_model_quota')).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
+                if (this.pickerDetailsQuotaLine(option)) {
+                  Text(this.pickerDetailsQuotaLine(option)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+                    .fontFeature('"tnum" 1').maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+              ModelQuotaBar({ quota: this.pickerDetailsQuota(option), barWidth: 64 })
+            }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 16, right: 16, top: 8, bottom: 8 })
+            .accessibilityGroup(true)
+          }
+          if (option.contextWindow > 0) {
+            Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
+            UiListRow({ label: this.pickerString('v143_ui_model_context'), value: formatCompactTokens(option.contextWindow) })
+          }
         }
       }.width('100%').borderRadius(UI_RADIUS_CARD).border({ width: 1, color: $r('app.color.border') })
-      Column() {
-        UiCard({ inset: 0 }) {
-          UiListRow({ label: 'Harness', detail: agentLabel(this.selectedAgentKind) })
-          ForEach(this.pickerCompatibleHarnesses(option), (compatible: ComposerModelOption) => {
+      if (this.pickerRowConfigurable(option)) {
+        Column() {
+          UiCard({ inset: 0 }) {
+            UiListRow({ label: 'Harness', detail: agentLabel(this.selectedAgentKind) })
+            ForEach(this.pickerCompatibleHarnesses(option), (compatible: ComposerModelOption) => {
+              Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
+              UiListRow({ label: '切换到 ' + agentLabel(compatible.pickerHarness as NewAgentKind), showChevron: true,
+                onRowClick: () => { void this.pickOtherHarnessModel(compatible); } })
+            }, (compatible: ComposerModelOption) => compatible.pickerHarness)
             Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
-            UiListRow({ label: '切换到 ' + agentLabel(compatible.pickerHarness as NewAgentKind), showChevron: true,
-              onRowClick: () => { void this.pickOtherHarnessModel(compatible); } })
-          }, (compatible: ComposerModelOption) => compatible.pickerHarness)
+            UiListRow({ label: '推理强度', value: this.modelEffortLabel(option, this.modelEffortForRow(option)), showChevron: option.efforts.length > 0,
+              rowEnabled: option.efforts.length > 0,
+              onRowClick: () => { this.modelEffortPickerKey = this.modelEffortPickerKey ? '' : this.modelOptionKey(option); } })
+            if (this.modelEffortPickerKey === this.modelOptionKey(option)) {
+              ForEach(option.efforts, (level: string) => {
+                UiListRow({ label: this.modelEffortLabel(option, level),
+                  onRowClick: () => { this.selectModelRowEffort(option, level); this.modelEffortPickerKey = ''; } })
+                  .accessibilitySelected(level === this.modelEffortForRow(option))
+              }, (level: string) => level)
+            }
+            if (option.supportsFastMode) {
+              Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
+              Row({ space: 8 }) {
+                SymbolGlyph($r('sys.symbol.bolt')).fontSize(20).fontColor([$r('app.color.text_secondary')])
+                Text('快速模式').layoutWeight(1).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
+                Toggle({ type: ToggleType.Switch, isOn: this.modelFastForRow(option) })
+                  .accessibilityText('快速模式').onChange((enabled: boolean) => this.setModelRowFast(option, enabled))
+              }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 16, right: 16, top: 4, bottom: 4 })
+            }
+          }
+        }.width('100%').borderRadius(UI_RADIUS_CARD).border({ width: 1, color: $r('app.color.border') })
+        Column() {
+          UiCard({ inset: 0 }) {
+            UiListRow({ label: '使用推荐设定',
+              detail: '恢复推荐会重设 Harness、推理强度和 Fast，已有收藏保持不变。',
+              onRowClick: () => { void this.pickOtherHarnessModel(pickerRecommendedOption(option, this.pickerCompatibleHarnesses(option))); } })
+          }
+        }.width('100%').borderRadius(UI_RADIUS_CARD).border({ width: 1, color: $r('app.color.border') })
+        UiListGroup({ heading: '目前设定' }) {
+          Row() {
+            SymbolGlyph($r('sys.symbol.star')).fontSize(20).fontColor([$r('app.color.text_secondary')])
+            UiListRow({
+              label: this.pickerRowFavorite(option) ? '取消收藏此设定' : '收藏此设定',
+              detail: option.pickerConfigurationId
+                ? agentLabel(option.pickerHarness as NewAgentKind) + ' · ' + this.modelEffortLabel(option, option.pickerEffort) + (option.pickerFast ? ' · Fast' : '')
+                : agentLabel(this.selectedAgentKind) + ' · ' + this.modelEffortLabel(option, this.modelEffortForRow(option)) + (this.modelFastForRow(option) ? ' · Fast' : ''),
+              rowEnabled: this.pickerFavoritesReady && !this.pickerFavoritesBusy && !!option.providerId,
+              onRowClick: () => { void this.togglePickerFavorite(option); }
+            }).layoutWeight(1)
+          }.width('100%').padding({ left: 16 })
           Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
-          UiListRow({ label: '推理强度', value: this.modelEffortLabel(option, this.modelEffortForRow(option)), showChevron: option.efforts.length > 0,
-            rowEnabled: option.efforts.length > 0,
-            onRowClick: () => { this.modelEffortPickerKey = this.modelEffortPickerKey ? '' : this.modelOptionKey(option); } })
-          if (this.modelEffortPickerKey === this.modelOptionKey(option)) {
-            ForEach(option.efforts, (level: string) => {
-              UiListRow({ label: this.modelEffortLabel(option, level),
-                onRowClick: () => { this.selectModelRowEffort(option, level); this.modelEffortPickerKey = ''; } })
-                .accessibilitySelected(level === this.modelEffortForRow(option))
-            }, (level: string) => level)
-          }
-          if (option.supportsFastMode) {
-            Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
-            Row({ space: 8 }) {
-              SymbolGlyph($r('sys.symbol.bolt')).fontSize(20).fontColor([$r('app.color.text_secondary')])
-              Text('快速模式').layoutWeight(1).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
-              Toggle({ type: ToggleType.Switch, isOn: this.modelFastForRow(option) })
-                .accessibilityText('快速模式').onChange((enabled: boolean) => this.setModelRowFast(option, enabled))
-            }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 16, right: 16, top: 4, bottom: 4 })
-          }
+          Text('储存这组参数，方便下次从收藏清单直接使用。')
+            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).padding(16)
         }
-      }.width('100%').borderRadius(UI_RADIUS_CARD).border({ width: 1, color: $r('app.color.border') })
-      Column() {
-        UiCard({ inset: 0 }) {
-          UiListRow({ label: '使用推荐设定',
-            detail: '恢复推荐会重设 Harness、推理强度和 Fast，已有收藏保持不变。',
-            onRowClick: () => { void this.pickOtherHarnessModel(pickerRecommendedOption(option, this.pickerCompatibleHarnesses(option))); } })
-        }
-      }.width('100%').borderRadius(UI_RADIUS_CARD).border({ width: 1, color: $r('app.color.border') })
-      UiListGroup({ heading: '目前设定' }) {
-        Row() {
-          SymbolGlyph($r('sys.symbol.star')).fontSize(20).fontColor([$r('app.color.text_secondary')])
-          UiListRow({
-            label: modelFavoriteMutation(option, this.selectedAgentKind, this.modelEffortForRow(option), this.modelFastForRow(option),
-              this.pickerFavoriteItems)['kind'] === 'remove' ? '取消收藏此设定' : '收藏此设定',
-            detail: agentLabel(this.selectedAgentKind) + ' · ' + this.modelEffortLabel(option, this.modelEffortForRow(option)) + (this.modelFastForRow(option) ? ' · Fast' : ''),
-            rowEnabled: this.pickerFavoritesReady && !this.pickerFavoritesBusy && !!option.providerId,
-            onRowClick: () => { void this.togglePickerFavorite(option); }
-          }).layoutWeight(1)
-        }.width('100%').padding({ left: 16 })
-        Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
-        Text('储存这组参数，方便下次从收藏清单直接使用。')
-          .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).padding(16)
       }
     }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
   }
@@ -4227,7 +4291,7 @@ export struct NewSessionPageContent {
   modelContextView() {
     Column() {
       if (this.pickerDetails === null) {
-        this.pickerSearchHeader()
+        this.pickerSourceHeader()
       } else {
         UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: harmonyV12String(this.getUIContext().getHostContext(), 'v138_models'),
           onAction: () => { this.pickerDetails = null; } })

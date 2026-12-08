@@ -168,7 +168,7 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 | 内容层 | 不使用材质。 |
 | 贴内容的悬浮元素 | 运行状态胶囊和跳底按钮各自使用 `COMPONENT_REGULAR`，仅在控件可见时绘制。 |
 | 常驻悬浮层 | 会话整片底部背板、批量操作栏用 `COMPONENT_THICK`。HDS 标题栏和 HdsTabs 底栏沿用原生 `systemMaterialEffect` 的 IMMERSIVE / ADAPTIVE，自定义浮动图标背板用 `COMPONENT_REGULAR`。 |
-| 临时弹层 | 自绘 UiPaneSheet 使用 `COMPONENT_ULTRA_THICK` 加语义半透明底色，保证正文可读。系统菜单和弹窗继续使用各自原生能力。 |
+| 临时弹层 | 自绘 UiPaneSheet 使用 `COMPONENT_ULTRA_THICK` 加语义半透明底色，保证正文可读。模型选择器例外，使用 `glass` 变体：`COMPONENT_THICK`，不加底色，配浮层阴影和发丝描边（用户决定，见 decision-log 2026-12-08）。系统菜单和弹窗继续使用各自原生能力。 |
 
 模拟器实测，贴内容悬浮的小胶囊和圆按钮使用 `BlurStyle.COMPONENT_REGULAR`，浅色下
 `COMPONENT_THIN` 几乎看不出。常驻悬浮层仍用 `COMPONENT_THICK`，自绘弹层仍用

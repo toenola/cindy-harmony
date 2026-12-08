@@ -295,7 +295,7 @@ export struct WorkerCreateSheet {
       ForEach(this.workerOptions(), (option: ComposerModelOption) => {
         ModelPickerListRow({
           modelName: option.label || option.id, providerName: option.providerName, providerKind: modelProviderKind(option),
-          harness: option.pickerHarness, showConfigure: false,
+          harness: option.pickerHarness, harnessBadge: true, showConfigure: false,
           selected: orcaWorkerOptionKey(option) === this.choiceKey,
           available: orcaWorkerOptionAvailable(option) && !this.submitting,
           onPick: (): void => this.pickModel(option),
