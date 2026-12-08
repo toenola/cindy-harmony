@@ -4,6 +4,7 @@ import { UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_CO
   UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, uiScaledMaxWidth } from './UiKit';
 import { ComposerPillChoice } from '../core/model-routing/ComposerPillChoices';
 import { RemoteSourceSignal } from './model-picker/RemoteSourceSignal';
+import { markInkFilter } from './common/MarkInk';
 
 const MODEL_ROW_TITLE_MARK_SPACE = 6;
 const MODEL_ROW_HARNESS_MARK = 14;
@@ -94,7 +95,8 @@ export struct ModelPickerListRow {
               .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
             if (agentHarnessMark(this.harness) !== '') {
               Image(agentHarnessMark(this.harness)).width(MODEL_ROW_HARNESS_MARK).height(MODEL_ROW_HARNESS_MARK)
-                .objectFit(ImageFit.Contain).fillColor($r('app.color.text_tertiary')).flexShrink(0).accessibilityLevel('no')
+                .objectFit(ImageFit.Contain).flexShrink(0).accessibilityLevel('no')
+                .colorFilter(markInkFilter(this.getUIContext().getHostContext(), $r('app.color.text_tertiary')))
             }
           }.flexShrink(1).alignItems(VerticalAlign.Center)
         }.width('100%').alignItems(VerticalAlign.Center)

@@ -307,6 +307,6 @@ Pura X Max 反馈协同图标发虚后，移除绘制在按钮前方的模糊描
 - **输入框胶囊**：Mobile `ComposerModelEffortPill` 保留了单独的思考强度点按区，因此鸿蒙输入框胶囊的强度菜单维持不变。
 - **真机反馈修正（2026-12-08，Pura X Max）**：
   - 弹层高度随内容变化：模型少时弹层变矮，模型多时最高到窗格的 78%，切换来源后重新计算，列表从顶部排起。这一点与 Mobile 不同：Mobile iOS 用系统的 medium／large 两档固定高度。用户要求模型少时不要留大片空白，以用户为准。
-  - 模型名后的 Harness 标记与 Mobile `UnifiedModelPickerView` 对齐：每一行都显示，不再只标其他 Harness 的行。图形与 Mobile `MobileAgentMark` 相同：Claude Code 用像素小人，Codex 用描边花形加 `>_`，Pi 用 π。尺寸 14vp，三级文字色，和模型名间距 6vp。原来 Codex 用的是 OpenAI 供应商标志，与左侧的模型图标重复。
-  - 其他电脑的来源标记与 Mobile `RemoteSourceMark` 对齐：在品牌图标右上角画一段信号弧加一个圆点，按图标尺寸等比缩放，来源栏和模型行都显示。原来只画了那段弧，而且贴在 40vp 底块的角上，看起来像一个来路不明的黑点。
+  - 模型名后的 Harness 标记与 Mobile `UnifiedModelPickerView` 对齐：每一行都显示，不再只标其他 Harness 的行。图形与 Mobile `MobileAgentMark` 相同：Claude Code 用像素小人，Codex 用描边花形加 `>_`，Pi 用 π。尺寸 14vp，三级文字色，和模型名间距 6vp。原来 Codex 用的是 OpenAI 供应商标志，与左侧的模型图标重复。标记是 svg 图片，用 `colorFilter`（SRC_IN 混合）染成三级文字色，不用 `fillColor`：`fillColor` 会把只有描边的路径填实，Codex 花形会变成一块实心灰团。
+  - 其他电脑的来源标记与 Mobile `RemoteSourceMark` 对齐：在品牌图标右上角画一段信号弧加一个圆点，按图标尺寸等比缩放，来源栏和模型行都显示。原来只画了那段弧，而且贴在 40vp 底块的角上，看起来像一个来路不明的黑点。第一版改用 `Shape` + `viewPort` 画，但鸿蒙 `Path` 的 `commands` 以 px 为单位，按屏幕密度缩小了约三倍，标记落在字形上像一个重音符。现在改为 16 单位视口的 svg 图片，尺寸为图标的 16/12.5，左上角对齐图标框，弧和点落在图标右上角之外，颜色同样用 `colorFilter` 设置。
   - 其他 Harness 的模型行也能改思考强度，与 Mobile 一致：选择只记在这一行上，点选这一行切换过去时生效，不会改到当前任务正在用的模型。速度档仍只给当前 Harness 的行：切换前拿不到对方 Harness 的快速模式能力，这是与 Mobile 的差异。
