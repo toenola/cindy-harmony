@@ -1,6 +1,6 @@
 import { window } from '@kit.ArkUI';
-import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE, UI_MOTION_FAST,
-  UI_RADIUS_PILL } from '../UiKit';
+import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_GLASS_BLUR_RADIUS, UI_GLASS_SATURATION, UI_MOTION_BASE,
+  UI_MOTION_FAST, UI_RADIUS_PILL } from '../UiKit';
 
 export enum UiPaneSheetDetent {
   Content,
@@ -134,9 +134,9 @@ export struct UiPaneSheet {
     .constraintSize({ maxHeight: this.maxExtent() })
     .background(this.surfaceBackdrop)
     .borderRadius(this.glass ? { topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 } : 0)
-    .backgroundBlurStyle(this.glass ? BlurStyle.COMPONENT_ULTRA_THICK : BlurStyle.NONE,
-      { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-    .backgroundColor(this.glass ? $r('app.color.glass_sheet_base') : Color.Transparent)
+    .backgroundEffect(this.glass
+      ? { radius: UI_GLASS_BLUR_RADIUS, saturation: UI_GLASS_SATURATION, color: $r('app.color.glass_sheet_base') }
+      : { radius: 0 })
     .border(this.glass ? { width: { top: 0.5, left: 0.5, right: 0.5, bottom: 0 }, color: $r('app.color.composer_hairline') }
       : { width: 0 })
     .shadow(this.glass ? ShadowStyle.OUTER_FLOATING_MD : { radius: 0 })

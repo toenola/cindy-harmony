@@ -5,7 +5,7 @@ import {
   PromptRecommendationInput, PromptRecommendationResult, PromptRecommendationController, PromptRecommendationVisibility,
   recommendationScope, requestPromptRecommendation,
 } from '../core/messages/PromptRecommendation';
-import { CHAT_COMPOSER_MAX_WIDTH, UI_RADIUS_PILL, UI_CLICK_EFFECT, uiAnimateFastState, uiFontSize, uiLineHeight } from './UiKit';
+import { CHAT_COMPOSER_MAX_WIDTH, UI_GLASS_BLUR_RADIUS, UI_GLASS_SATURATION, UI_RADIUS_PILL, UI_CLICK_EFFECT, uiAnimateFastState, uiFontSize, uiLineHeight } from './UiKit';
 import { HarmonySettingsGroup } from './SettingsRows';
 import { harmonyV12String } from '../core/HarmonyStrings';
 
@@ -91,8 +91,7 @@ export struct PromptRecommendationPanel {
         .type(ButtonType.Capsule).buttonStyle(ButtonStyleMode.TEXTUAL)
         .constraintSize({ minHeight: 44, maxWidth: '100%' })
         .padding({ left: 14, right: 14, top: 4, bottom: 4 })
-        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-        .backgroundColor($r('app.color.glass_floating_chip'))
+        .backgroundEffect({ radius: UI_GLASS_BLUR_RADIUS, saturation: UI_GLASS_SATURATION, color: $r('app.color.glass_floating_chip') })
         .border({ width: 1, color: $r('app.color.composer_dock_hairline') })
         .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         .borderRadius(UI_RADIUS_PILL).clip(true).clickEffect(UI_CLICK_EFFECT)

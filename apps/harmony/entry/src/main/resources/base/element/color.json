@@ -201,8 +201,8 @@
     {"name": "usage_chart_amber", "value": "#986018"},
     {"name": "project_symbol_brand_accent", "value": "#F70121"},
     {"name": "floating_control_rim", "value": "#00000000"},
-    {"name": "glass_sheet_base", "value": "#8CF9F9F7"},
-    {"name": "glass_content_card", "value": "#C7F9F9F6"},
-    {"name": "glass_floating_chip", "value": "#A6F9F9F6"}
+    {"name": "glass_sheet_base", "value": "#8CE6E6EA"},
+    {"name": "glass_content_card", "value": "#EBFFFFFF"},
+    {"name": "glass_floating_chip", "value": "#9EF9F9F6"}
   ]
 }

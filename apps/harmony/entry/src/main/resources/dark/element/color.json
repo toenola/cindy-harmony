@@ -202,6 +202,6 @@
     {"name": "floating_control_rim", "value": "#383838"},
     {"name": "glass_sheet_base", "value": "#8C2C2C2A"},
     {"name": "glass_content_card", "value": "#C7121212"},
-    {"name": "glass_floating_chip", "value": "#A61E1E1E"}
+    {"name": "glass_floating_chip", "value": "#9E1E1E1E"}
   ]
 }

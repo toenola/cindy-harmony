@@ -77,6 +77,8 @@ export const UI_ICON_SIZE_STANDARD = 24;
 export const UI_ICON_SIZE_COMPACT = 20;
 export const UI_ICON_CUSTOM_STROKE = 2; // 24vp 自绘操作图标的基线，不用于 HMSymbol
 export const UI_TOUCH_TARGET_MIN = 44;
+export const UI_GLASS_BLUR_RADIUS = 24;
+export const UI_GLASS_SATURATION = 1.6;
 
 /** ArkUI 默认转场优先，这些档位仅供应用自绘的局部场景使用。 */
 export const UI_MOTION_FEEDBACK_MS = 80;
