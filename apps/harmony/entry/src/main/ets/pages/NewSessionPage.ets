@@ -1,3 +1,5 @@
+import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
+import { GlassCardStyle } from '../components/common/UiSurfaceModifiers';
 import { LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { CreationAttachmentFiles } from '../core/attachments/CreationAttachmentFiles';
 import { NewSessionCreationIntent } from '../core/tasks/NewSessionCreationIntent';
@@ -3834,9 +3836,7 @@ export struct NewSessionPageContent {
     }
     .width('100%')
     .padding(6)
-    .backgroundColor($r('app.color.bg_card'))
-    .border({ width: 1, color: $r('app.color.border') })
-    .borderRadius(14)
+    .attributeModifier(new GlassCardStyle())
   }
 
   @Builder
@@ -4374,7 +4374,7 @@ export struct NewSessionPageContent {
             onOrdinary: (): void => { this.selectedRouteId = ''; this.selectedRouteDevice = ''; },
             onRefresh: (): void => { void this.loadRouting(true); },
           })
-          }.width('calc(100% - 24vp)').backgroundColor($r('app.color.bg_page')).borderRadius(12)
+          }.width('calc(100% - 24vp)').attributeModifier(new GlassCardStyle())
           }
           if (this.pickerGroups().length === 0) {
             Text('当前电脑未提供模型列表')
@@ -4472,6 +4472,7 @@ export struct NewSessionPageContent {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_card'))
+    .customProperty(UI_GLASS_SCOPE, true)
   }
 
   @Builder

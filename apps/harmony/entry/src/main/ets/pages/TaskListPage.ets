@@ -1,3 +1,4 @@
+import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { LocalControl } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
@@ -1540,13 +1541,17 @@ struct TaskListPage {
 
   @Builder
   projectFolderSheet() {
-    WorkdirBrowser({
-      device: this.projectFolderDevice,
-      workdir: this.projectFolderRoot,
-      deviceName: this.devices.find((peer: PresenceSnapshot): boolean =>
-        peer.deviceId === this.projectFolderDevice)?.deviceName ?? '',
-      close: (): void => { this.projectFolderOpen = false; },
-    })
+    Column() {
+      WorkdirBrowser({
+        device: this.projectFolderDevice,
+        workdir: this.projectFolderRoot,
+        deviceName: this.devices.find((peer: PresenceSnapshot): boolean =>
+          peer.deviceId === this.projectFolderDevice)?.deviceName ?? '',
+        close: (): void => { this.projectFolderOpen = false; },
+      })
+    }
+    .width('100%').height('100%')
+    .customProperty(UI_GLASS_SCOPE, true)
   }
 
   private openProjectSettings(group: TaskProjectGroup): void {

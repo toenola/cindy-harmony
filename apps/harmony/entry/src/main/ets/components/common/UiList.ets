@@ -1,13 +1,17 @@
 import { OperationType, SubHeader } from '@kit.ArkUI';
-import { UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_RADIUS_CARD, UI_RADIUS_CONTAINER,
+import { UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
   UI_RADIUS_CONTROL, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { uiAccessibleString } from './UiAccessibility';
+import { newCardSurfaceId, cardIsOnGlass } from './UiGlassScope';
+import { UiCardSurface } from './UiSurfaceModifiers';
 
 @Component
 export struct UiCard {
   @BuilderParam content: () => void = this.emptyContent;
   @Prop inset: number = UI_SPACE_PAGE;
   @Prop outlined: boolean = false;
+  @State private onGlass: boolean = false;
+  private readonly surfaceId: string = newCardSurfaceId();
 
   @Builder
   private emptyContent() {}
@@ -19,9 +23,9 @@ export struct UiCard {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding(this.inset)
-    .backgroundColor($r('app.color.bg_card'))
-    .border({ width: this.outlined ? 1 : 0, color: $r('app.color.border') })
-    .borderRadius(this.outlined ? UI_RADIUS_CONTAINER : UI_RADIUS_CARD)
+    .id(this.surfaceId)
+    .attributeModifier(new UiCardSurface(this.onGlass, this.outlined))
+    .onAttach((): void => { this.onGlass = cardIsOnGlass(this.getUIContext(), this.surfaceId); })
   }
 }
 

@@ -186,6 +186,8 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 - **动效与光环**：自绘 Sheet 入场 200ms EaseOut、退场 150ms EaseIn、遮罩显隐 150ms（C，保留现行绑定）。减弱动效时优先无位移缩放、至多 80ms 淡变（C，后续试点）。仅活动语义可用 Orca 光环约 6–10vp、24–66%、1050ms 单程 EaseInOut（B），离开/后台停动，减弱动效保持静态。原生转场仍交系统（A）。
 - **实现单一来源**：色板只改浅深 `color.json` 对应语义名；圆角、模糊、阴影几何、rim 宽、光泽停靠点及时间曲线只改 `components/common/UiSurfaceTokens.ets`；`UiSurfaceModifiers.ets` 应用配方，`GlassCard.ets` 提供内容槽。 `UiKit.ets` 复导出已有调用名。组件以语义选档，不在页面复制色值、几何或转场。贴底边、安全区、焦点、栏位及系统样式仍按场景，不由配方决定。
 
+弹窗内容里的通用列表和卡片（`UiListGroup`、`UiCard`）自动套用 L2 玻璃卡片配方，普通页面保持原样。
+
 ArkUI 通用 `systemMaterial` 生效面受组件和设备限制。给普通自绘 Stack 赋值不会生效；设备支持检查也不代表节点支持。HDS 使用原生 `systemMaterialEffect`；部分原生弹层接口虽支持，当前不主动启用，避免已观察到的闪烁及与自绘样式冲突。[华为沉浸光感适配](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/arkts-immersive-light-sense-component-adaptation/)
 
 会变化的样式状态（如 `backdropNeeded`、`jumpBackdropNeeded`、选中态和可用态）不要经

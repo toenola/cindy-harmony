@@ -1,5 +1,6 @@
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
-import { LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
+import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
+import { GlassCardStyle, LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { JumpToLatestButton } from '../components/task/JumpToLatestButton';
 import { orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
 import { canUseSideChats, sideChatMenuAction, sideChatErrorKey, sideChatVisibleMessages } from '../core/tasks/SideChatStore';
@@ -10252,6 +10253,7 @@ export struct TaskPageContent {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_card'))
+    .customProperty(UI_GLASS_SCOPE, true)
   }
 
   @Builder
@@ -10789,7 +10791,7 @@ export struct TaskPageContent {
             onUnbind: (): void => { void this.stopRouting(); },
             onOrdinary: (): void => { void this.stopRouting(); },
           })
-          }.width('calc(100% - 24vp)').backgroundColor($r('app.color.bg_page')).borderRadius(12)
+          }.width('calc(100% - 24vp)').attributeModifier(new GlassCardStyle())
           }
           if (this.pendingAgentSwitchIntent !== null) {
             Row({ space: 9 }) {

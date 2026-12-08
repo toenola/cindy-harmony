@@ -1,6 +1,7 @@
 import { workerSheetMaxHeight } from '../../core/tasks/WorkerSheetLayout';
 import { window } from '@kit.ArkUI';
 import { SheetBase } from './UiSurfaceModifiers';
+import { UI_GLASS_SCOPE } from './UiGlassScope';
 import { PANE_SHEET_HANDLE_EXTENT, paneSheetTallExtent } from './PaneSheetExtent';
 import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE,
   UI_MOTION_FAST, UI_RADIUS_PILL } from '../UiKit';
@@ -172,6 +173,7 @@ export struct UiPaneSheet {
     .height(this.panelExtent())
     .constraintSize({ maxHeight: this.maxExtent() })
     .attributeModifier(new SheetBase())
+    .customProperty(UI_GLASS_SCOPE, true)
     .clip(false)
     // 固定/auto 高度的组件无法向下 expandSafeArea；改由外层 Stack 延伸到底边，面板贴底并为指示条留白。
     .padding({ bottom: this.coversSystemBottom() ? this.systemBottomInset : 0 })

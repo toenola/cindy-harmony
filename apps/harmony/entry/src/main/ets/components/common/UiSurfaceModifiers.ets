@@ -68,6 +68,28 @@ export class GlassCardStyle implements AttributeModifier<CommonAttribute> {
   }
 }
 
+export class UiCardSurface implements AttributeModifier<CommonAttribute> {
+  private onGlass: boolean;
+  private outlined: boolean;
+
+  constructor(onGlass: boolean, outlined: boolean) {
+    this.onGlass = onGlass;
+    this.outlined = outlined;
+  }
+
+  applyNormalAttribute(target: CommonAttribute): void {
+    if (this.onGlass) {
+      target.backgroundColor(Color.Transparent);
+      new GlassCardStyle().applyNormalAttribute(target);
+      target.clip(true);
+    } else {
+      target.backgroundColor($r('app.color.bg_card'));
+      target.border({ width: this.outlined ? 1 : 0, color: $r('app.color.border') });
+      target.borderRadius(this.outlined ? UI_RADIUS_CONTENT : UI_RADIUS_CARD);
+    }
+  }
+}
+
 export function surfaceSelectionFill(selected: boolean): ResourceColor {
   if (!selected) return Color.Transparent;
   const brand = ColorMetrics.resourceColor($r('app.color.accent'));
