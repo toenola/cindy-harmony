@@ -1,4 +1,5 @@
 /** 系统卡只消费结构化 metadata，禁止把内部 JSON 当普通消息正文展示。 */
+import { readObj, TaskMove } from '../tasks/TaskModels';
 import { formatWorkDuration } from './MessageSourcePresentation';
 
 export class SystemCardRow {
@@ -8,15 +9,31 @@ export class SystemCardRow {
 
 export class SystemCardPresentation {
   title: string = '';
+  handoffNotice: string = '';
   subtitle: string = '';
   body: string = '';
   rows: SystemCardRow[] = [];
   danger: boolean = false;
 }
 
+export type TaskMoveLocalizer = (key: string, args: string[]) => string;
+
+export function taskMoveReadOnlyReason(move: TaskMove | undefined, text: TaskMoveLocalizer): string {
+  if (move === undefined) return '';
+  const deviceName = move.deviceName || text('v143_other_computer', []);
+  return text(move.state === 'moved' ? 'v143_task_moved_readonly' : 'v143_task_moving_readonly', [deviceName]);
+}
+
+function defaultTaskMoveText(key: string, args: string[]): string {
+  if (key === 'v143_task_move_title') return '已从 ' + args[0] + ' 移到 ' + args[1];
+  if (key === 'v143_task_move_model') return '这里没有 ' + args[0] + '，改用 ' + args[1] + ' 继续';
+  return '另一台电脑';
+}
+
 export function deriveSystemCardPresentation(
   type: string,
   data: Record<string, Object>,
+  text: TaskMoveLocalizer = defaultTaskMoveText,
 ): SystemCardPresentation {
   const out = new SystemCardPresentation();
   if (type === 'goal-complete') {
@@ -44,6 +61,14 @@ export function deriveSystemCardPresentation(
       : error === 'learn-busy' ? '已有技能学习正在进行' : '技能学习未启动';
     out.body = firstString(data, ['detail', 'message', 'input']);
     if (runId.length > 0) pushRow(out, '运行编号', runId.slice(0, 8));
+  } else if (type === 'task-move') {
+    const other = text('v143_other_computer', []);
+    out.title = text('v143_task_move_title', [readString(data, 'from').trim() || other,
+      readString(data, 'to').trim() || other]);
+    const model = readObj(data, 'model');
+    const from = readString(model, 'from').trim();
+    const to = readString(model, 'to').trim();
+    if (from && to) out.handoffNotice = text('v143_task_move_model', [from, to]);
   } else if (type === 'compact') {
     out.title = compactBoundaryTitle(data);
   } else if (type === 'help') {

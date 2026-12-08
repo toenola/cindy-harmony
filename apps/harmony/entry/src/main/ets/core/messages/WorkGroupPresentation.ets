@@ -38,11 +38,11 @@ class WorkExplorationCount {
   unsupported: boolean = false;
 }
 
-function appendWorkPreviewRows(children: RenderItem[], rows: WorkPreviewRow[]): void {
+function appendWorkPreviewRows(children: RenderItem[], rows: WorkPreviewRow[], waitingLabel: string): void {
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
     if (child.type === 'work_group') {
-      appendWorkPreviewRows((child as RenderWorkGroupItem).children, rows);
+      appendWorkPreviewRows((child as RenderWorkGroupItem).children, rows, waitingLabel);
     } else if (child.type === 'thinking') {
       const thinking = child as RenderThinkingItem;
       const row = new WorkPreviewRow();
@@ -56,7 +56,7 @@ function appendWorkPreviewRows(children: RenderItem[], rows: WorkPreviewRow[]): 
       const tools = (child as RenderToolGroupItem).tools;
       for (let j = 0; j < tools.length; j++) {
         const tool = tools[j];
-        const actions = projectToolUseActions(tool.toolName, tool.inputRaw, tool.inputText);
+        const actions = projectToolUseActions(tool.toolName, tool.inputRaw, tool.inputText, tool.hints, waitingLabel);
         for (let k = 0; k < actions.length; k++) {
           const action = actions[k];
           const row = new WorkPreviewRow();
@@ -118,9 +118,10 @@ export function historyWorkPreviewLines(lines: Record<string, Object>[]): Record
   return pickWorkPreview(lines, WORK_PREVIEW_LIMIT, isRunningHistoryWorkLine);
 }
 
-export function workPreviewRows(item: RenderWorkGroupItem, limit: number = WORK_PREVIEW_LIMIT): WorkPreviewRow[] {
+export function workPreviewRows(item: RenderWorkGroupItem, limit: number = WORK_PREVIEW_LIMIT,
+  waitingLabel: string = '等待'): WorkPreviewRow[] {
   const rawRows: WorkPreviewRow[] = [];
-  appendWorkPreviewRows(item.children, rawRows);
+  appendWorkPreviewRows(item.children, rawRows, waitingLabel);
   return pickWorkPreview(dedupeWorkRowsFromTail(rawRows), limit,
     (row: WorkPreviewRow): boolean => item.isStreaming && isRunningWorkPreviewRow(row));
 }

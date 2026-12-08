@@ -6,6 +6,8 @@
  * 回退“运行命令”，不能把可能有副作用的调用伪装成读取或搜索。
  */
 
+import { ToolPresentationHints } from './ToolPresentationHints';
+import { waitDuration } from './WaitDuration';
 import { readAny, readStr } from '../tasks/TaskModels';
 
 const LABEL_TEXT_LIMIT = 60;
@@ -16,6 +18,9 @@ export class ToolActionPresentation {
   /** 多 action exec 的稳定子序号。 */
   actionIndex: number = 0;
   label: string = '';
+  level: number = 3;
+  targetPath: string = '';
+  waitDuration: string | undefined = undefined;
   detail: string = '';
   /** read / search / list / other，供探索摘要和重复读取去重使用。 */
   explorationKind: string = 'other';
@@ -95,6 +100,7 @@ function makePresentation(
   out.detail = detail;
   out.explorationKind = explorationKind;
   out.readKey = readKey;
+  if (explorationKind !== 'other') out.level = 2;
   return out;
 }
 
@@ -103,14 +109,12 @@ function filePresentation(
   path: string,
   explorationKind: string = 'other',
 ): ToolActionPresentation {
-  const name = basename(path);
-  const detail = path !== name ? path : '';
-  return makePresentation(
-    `${verb} ${name}`,
-    detail,
-    explorationKind,
-    explorationKind === 'read' ? normalizedReadKey(path) : '',
-  );
+  const name = path ? basename(path) : '';
+  const out = makePresentation(name ? verb + ' ' + name : verb, path !== name ? path : '',
+    explorationKind, explorationKind === 'read' ? normalizedReadKey(path) : '');
+  out.targetPath = path;
+  out.level = explorationKind === 'other' ? 4 : 2;
+  return out;
 }
 
 function firstDetail(input: Record<string, Object> | null): string {
@@ -490,7 +494,11 @@ function commandPresentation(
   const simple = simpleCommandIntent(command);
   if (simple !== null) return [intentPresentation(simple, command)];
   const known = knownCommandLabel(command);
-  if (known.length > 0) return [makePresentation(known, truncate(command, DETAIL_TEXT_LIMIT))];
+  if (known.length > 0) {
+    const row = makePresentation(known, truncate(command, DETAIL_TEXT_LIMIT));
+    if (known.startsWith('查看') || known.startsWith('搜索') || known === '解析 Git 引用' || known === '获取远端更新') row.level = 2;
+    return [row];
+  }
   if (command.length === 0) return [makePresentation(toolName.length > 0 ? toolName : 'tool')];
   return [makePresentation('运行命令', truncate(command, DETAIL_TEXT_LIMIT))];
 }
@@ -557,19 +565,53 @@ export function projectToolUseActions(
   toolName: string,
   inputRaw: string,
   inputText: string,
+  hints: ToolPresentationHints = new ToolPresentationHints(),
+  waitingLabel: string = '等待',
 ): ToolActionPresentation[] {
   const input = toolInput(inputRaw, inputText);
+  if (hints.machineName) {
+    return [namespacedPresentation(hints.machineName, input) ?? makePresentation('调用 ' + toolName, firstDetail(input))];
+  }
   const namespaced = namespacedPresentation(toolName, input);
   if (namespaced !== null) return [namespaced];
 
-  if (toolName === 'Bash' || toolName === 'bash' || toolName === 'exec') {
-    return commandPresentation(toolName, input);
+  if (toolName === 'sleep') {
+    const duration = waitDuration(input);
+    const row = makePresentation(duration ? waitingLabel + ' ' + duration : waitingLabel);
+    row.waitDuration = duration;
+    row.level = 2;
+    return [row];
   }
-
   if (toolName === 'file_change') {
-    const fileChange = fileChangePresentation(input);
-    if (fileChange !== null) return [fileChange];
+    const change = fileChangePresentation(input);
+    if (change !== null) {
+      change.level = 4;
+      return [change];
+    }
   }
+  if (hints.kind || hints.path !== undefined) {
+    const path = hints.path ?? (readStr(input, 'file_path') || readStr(input, 'path')
+      || readStr(input, 'AbsolutePath') || readStr(input, 'TargetFile'));
+    if (hints.kind === 'read' || hints.kind === 'edit') {
+      const row = hints.kind === 'read' ? filePresentation('读取', path, 'read')
+        : filePresentation(toolName === 'Write' || toolName === 'write' ? '创建' : '编辑', path);
+      if (hints.kind === 'read' && hints.path) row.readKey = hints.path;
+      return [row];
+    }
+    if (hints.kind === 'search') {
+      const pattern = readStr(input, 'pattern') || readStr(input, 'query') || readStr(input, 'Query');
+      const row = makePresentation(pattern ? '搜索 ' + truncate(pattern, LABEL_TEXT_LIMIT) : '搜索', path, 'search');
+      row.targetPath = path;
+      return [row];
+    }
+    const preview = readStr(input, 'acpCommandPreview') || (hints.projected && input?.['acpCommandComplete'] !== true
+      ? readStr(input, 'command') : '');
+    if (preview && (hints.kind === 'execute' || toolName === 'exec' || toolName === 'Bash' || toolName === 'bash')) {
+      return [makePresentation('运行命令', preview)];
+    }
+    if (hints.kind === 'execute') return commandPresentation(toolName, input);
+  }
+  if (toolName === 'Bash' || toolName === 'bash' || toolName === 'exec') return commandPresentation(toolName, input);
 
   if (toolName === 'Read' || toolName === 'read' || toolName === 'ls') {
     const path = input === null ? '' : (readStr(input, 'file_path') || readStr(input, 'path'));
@@ -591,12 +633,15 @@ export function projectToolUseActions(
     }
   }
   if (toolName === 'WebFetch') {
-    const url = input === null ? '' : readStr(input, 'url');
-    if (url.length > 0) return [makePresentation(`访问 ${truncate(url, LABEL_TEXT_LIMIT)}`)];
+    const url = readStr(input, 'url');
+    const row = makePresentation(url ? '访问 ' + truncate(url, LABEL_TEXT_LIMIT) : '访问');
+    row.level = 2;
+    return [row];
   }
   if (toolName === 'WebSearch' || toolName === 'web_search') {
-    const query = input === null ? '' : readStr(input, 'query');
-    if (query.length > 0) return [makePresentation(`搜索 ${truncate(query, LABEL_TEXT_LIMIT)}`, '', 'search')];
+    const query = readStr(input, 'query');
+    const row = makePresentation(query ? '搜索 ' + truncate(query, LABEL_TEXT_LIMIT) : '搜索', '', 'search');
+    return [row];
   }
   if (toolName === 'TodoWrite' || toolName === 'update_plan') return [makePresentation('更新待办')];
   if (toolName === 'Task' || toolName === 'Agent') {

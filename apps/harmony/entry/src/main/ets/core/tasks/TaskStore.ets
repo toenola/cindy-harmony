@@ -64,6 +64,17 @@ export class TaskStore {
   private selfDeviceId: string = '';
   /** 冷启动快照种入、尚未被 REST / presence 权威设备状态对账的设备。 */
   private cachedDeviceIds: Set<string> = new Set();
+  private connectionDeviceEvidence: Set<string> = new Set();
+
+  clearConnectionDeviceEvidence(): void {
+    this.connectionDeviceEvidence.clear();
+  }
+
+  confirmedComputerOffline(deviceId: string): boolean {
+    const device = this.devices.get(deviceId);
+    return this.connectionDeviceEvidence.has(deviceId) && device?.online === false
+      && device.remoteControlEnabled;
+  }
 
   attach(client: DlClient): void {
     this.client = client;
@@ -120,7 +131,7 @@ export class TaskStore {
    * presence-changed 继续做增量补丁；这里的快照可能旧于在途 presence 补丁，
    * 用「presence 已见过的设备不降级」策略避免把刚上线的设备打回离线。
    */
-  mergeServerDevices(views: DeviceView[]): void {
+  mergeServerDevices(views: DeviceView[], connectionCurrent: boolean = false): void {
     this.sourceDeviceNames.clear();
     for (const view of views) {
       if (view.deviceId.length > 0) this.sourceDeviceNames.set(view.deviceId, view.name);
@@ -137,6 +148,11 @@ export class TaskStore {
       this.invalidateSessions(staleCachedDeviceIds[i]);
     }
     this.cachedDeviceIds.clear();
+    if (connectionCurrent) {
+      this.connectionDeviceEvidence.forEach((deviceId: string): void => {
+        if (!serverDeviceIds.has(deviceId)) this.connectionDeviceEvidence.delete(deviceId);
+      });
+    }
     for (let i = 0; i < views.length; i++) {
       const v = views[i];
       // 自己、非桌面平台（iOS/Android/Harmony 控制端）不进列表：
@@ -163,6 +179,8 @@ export class TaskStore {
       snap.remoteControlEnabled = v.remoteControlEnabled;
       snap.lastSeenAt = v.lastSeenAt;
       this.devices.set(v.deviceId, snap);
+      if (connectionCurrent) this.connectionDeviceEvidence.add(v.deviceId);
+      else this.connectionDeviceEvidence.delete(v.deviceId);
       if (!snap.remoteControlEnabled) {
         this.invalidateSessions(v.deviceId);
       }
@@ -179,6 +197,7 @@ export class TaskStore {
     }
     if (!snap.selfName) snap.selfName = this.devices.get(snap.deviceId)?.selfName ?? '';
     this.devices.set(snap.deviceId, snap);
+    this.connectionDeviceEvidence.add(snap.deviceId);
     if (!snap.remoteControlEnabled) {
       // 显式关闭远程控制立即丢弃任务镜像；短暂离线仍保留最近快照。
       this.invalidateSessions(snap.deviceId);
@@ -267,6 +286,7 @@ export class TaskStore {
   clearAll(): void {
     this.stateGeneration += 1;
     this.devices.clear();
+    this.clearConnectionDeviceEvidence();
     this.sourceDeviceNames.clear();
     this.messageSourceDirectoryLoaded = false;
     this.sessionsByDevice.clear();
@@ -907,6 +927,7 @@ export class TaskStore {
     const out: Record<string, Object> = {};
     out['id'] = s.id;
     out['userId'] = s.userId;
+    if (s.taskMove !== undefined) out['taskMove'] = s.taskMove;
     out['title'] = s.title;
     out['workingDir'] = s.workingDir;
     if (s.projectDir.length > 0) out['projectDir'] = s.projectDir;

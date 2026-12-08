@@ -1,3 +1,4 @@
+import { copyToolPresentationHints, mergeMissingToolPresentationHints } from './ToolPresentationHints';
 import { modelRequestRetry } from './SessionActivityPresentation';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
 import { RemoteReadRetries } from './RemoteReadRetries';
@@ -110,6 +111,7 @@ function hasTurnContinuation(event: Record<string, Object>): boolean {
 
 /** 流式 tool 行（maker:event tool_use 增量，落库后由真实行替代）。 */
 export class StreamingToolRow {
+  hints: Record<string, Object> = {};
   toolUseId: string = '';
   toolName: string = '';
   /** 原始结构化 input；工作步骤的人话摘要依赖 description / commandActions 等字段。 */
@@ -1988,6 +1990,7 @@ export class MessageStore {
         s.tools.push(row);
       }
       row.toolName = readStr(data, 'toolName');
+      copyToolPresentationHints(row.hints, data);
       row.settled = false;
       const rawInput = data['input'];
       if (rawInput !== undefined) {
@@ -2213,6 +2216,7 @@ export class MessageStore {
         content['toolName'] = tool.toolName;
         const emptyInput: Record<string, Object> = {};
         content['input'] = tool.input ?? emptyInput;
+        copyToolPresentationHints(content, tool.hints);
         use.content = content;
         list.push(use);
         this.rememberPendingStreamingProjection(sessionId, use);
@@ -2666,6 +2670,7 @@ export class MessageStore {
         content['toolName'] = t.toolName;
         const inputObj: Record<string, Object> = {};
         content['input'] = t.input ?? inputObj;
+        copyToolPresentationHints(content, t.hints);
         tm.content = content;
         tmp.push(tm);
       }
@@ -3154,13 +3159,18 @@ export class MessageStore {
     if (existingIndex >= 0) {
       let changed = false;
       if (preferIncomingCreatedMessage(list[existingIndex], message)) {
+        mergeToolMessageHints(message, list[existingIndex]);
         mergeAgentTaskTerminalStatus(list[existingIndex], message, true);
         carryOptimisticAsyncAnswer(list, list[existingIndex], message);
         list[existingIndex] = message;
         list.sort(sortMessagesAsc);
         this.setSessionMessages(sessionId, list);
         changed = true;
-      } else if (list[existingIndex].agentTaskStatus.length === 0
+      } else if (mergeToolMessageHints(list[existingIndex], message)) {
+        this.setSessionMessages(sessionId, list.slice());
+        changed = true;
+      }
+      if (list[existingIndex].agentTaskStatus.length === 0
         && message.agentTaskStatus.length > 0) {
         list[existingIndex].agentTaskStatus = message.agentTaskStatus;
         list[existingIndex].agentMeta['agentTaskStatus'] = message.agentTaskStatus;
@@ -3526,6 +3536,14 @@ export class MessageStore {
       if (current === undefined) {
         byId.set(key, m);
       } else {
+        if (current.role === 'tool_use' && m.role === 'tool_use' && preferCompleteToolMessage(m, current)) {
+          mergeToolMessageHints(m, current);
+          mergeAgentTaskTerminalStatus(m, current, false);
+          byId.set(key, m);
+          continue;
+        } else {
+          mergeToolMessageHints(current, m);
+        }
         const beforeStatus = current.agentTaskStatus;
         mergeAgentTaskTerminalStatus(current, m, false);
         if (beforeStatus.length === 0 && m.agentTaskStatus.length > 0) {
@@ -3810,6 +3828,19 @@ function isSyntheticMessageId(id: string): boolean {
 }
 
 /** created push 是权威行；唯一例外是不能让新截断占位覆盖已有完整行。 */
+function preferCompleteToolMessage(candidate: RemoteMessage, existing: RemoteMessage): boolean {
+  return readBool(existing.agentMeta, 'remoteContentTruncated', false)
+    && !readBool(candidate.agentMeta, 'remoteContentTruncated', false);
+}
+
+export function mergeToolMessageHints(primary: RemoteMessage, other: RemoteMessage): boolean {
+  if (primary.role !== 'tool_use' || other.role !== 'tool_use'
+    || !readBool(primary.agentMeta, 'remoteContentTruncated', false)
+      && !readBool(other.agentMeta, 'remoteContentTruncated', false)) return false;
+  if (!primary.content || typeof primary.content !== 'object' || Array.isArray(primary.content)) return false;
+  return mergeMissingToolPresentationHints(primary.content as Record<string, Object>, recordOrEmpty(other.content));
+}
+
 export function preferIncomingCreatedMessage(
   existing: RemoteMessage,
   incoming: RemoteMessage,

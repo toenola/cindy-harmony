@@ -1,3 +1,4 @@
+import { MinuteClock } from './messages/MinuteClock';
 import { SideChatStore } from './tasks/SideChatStore';
 import { ComposerAttachmentDraft } from './attachments/ComposerAttachmentDraftStore';
 import { TaskForkStore } from './tasks/TaskFork';
@@ -166,6 +167,7 @@ export class AppServices {
   private agentNetAnnouncedGeneration: number = -1;
   readonly pluginEngines: PluginEngineStore;
   appInForeground: boolean = true;
+  readonly minuteClock: MinuteClock = new MinuteClock();
   private readonly routingStore: ModelRoutingStore;
   readonly orca: OrcaCollaboration;
   readonly teammateRoster: TeammateRoster;
@@ -235,6 +237,7 @@ export class AppServices {
   private deviceLoadInFlightEpoch: number = -1;
 
   private encryptedSocket: AgentNetSocket | undefined;
+  localNetworkUnavailable: boolean = false;
 
   private constructor() {
     const opts = new DlClientOptions();
@@ -257,11 +260,18 @@ export class AppServices {
       };
       const encrypted = route.agentNet;
       if (encrypted) {
-        this.encryptedSocket = new AgentNetSocket(encrypted, guard);
+        this.encryptedSocket = new AgentNetSocket(encrypted, guard, (unavailable: boolean): void => {
+          this.localNetworkUnavailable = unavailable;
+          this.modulePushListeners.forEach((listener): void => listener('', 'app-network-unavailable', unavailable));
+        });
         route.socket = this.encryptedSocket;
         return this.encryptedSocket;
       }
       this.encryptedSocket = undefined;
+      if (this.localNetworkUnavailable) {
+        this.localNetworkUnavailable = false;
+        this.modulePushListeners.forEach((listener): void => listener('', 'app-network-unavailable', false));
+      }
       return membership ? new LegacyRelaySocket(membership, guard) : new HarmonyWsAdapter();
     };
     opts.events = this.buildEvents();
@@ -427,6 +437,8 @@ export class AppServices {
     this.messages.setSessionSnapshotResolver(
       (sessionId: string, deviceId: string) => this.tasks.findSessionById(sessionId, deviceId));
     this.inputQueue.setLinkOpener((deviceId: string) => this.openLink(deviceId));
+    this.inputQueue.setTaskMoveBlocked((deviceId: string, sessionId: string): boolean =>
+      this.tasks.findSessionById(sessionId, deviceId)?.taskMove !== undefined);
     this.inputQueue.onInputAccepted((deviceId: string, sessionId: string, clientId: string): void => {
       this.unarchiveAfterSend(deviceId, sessionId);
       this.newSessionCreations.noteInputAccepted(deviceId, sessionId, clientId);
@@ -1233,6 +1245,7 @@ export class AppServices {
   /** App 回到前台：已登录才立即重连（未登录不启动网络重试循环）。 */
   onAppForeground(): void {
     this.appInForeground = true;
+    this.minuteClock.setForeground(true);
     this.sharedRuntime?.setForeground(true);
     this.cloudChat.setForeground(true);
     void this.usageCards?.publishAll().catch((): void => {});
@@ -1253,6 +1266,7 @@ export class AppServices {
    */
   onAppBackground(): void {
     this.appInForeground = false;
+    this.minuteClock.setForeground(false);
     this.sharedRuntime?.setForeground(false);
     this.cloudChat.setForeground(false);
     this.modulePushListeners.forEach((listener): void => listener('', 'app-foreground', false));
@@ -1343,7 +1357,8 @@ export class AppServices {
         // relay 重连后旧 topic registry 已失效；让下一次 online 重新订阅。
         // link-open 也是连接级状态，不能沿用旧 socket 上的已建立标记。
         this.linkGeneration += 1;
-      this.queuePresence.clear();
+        this.tasks.clearConnectionDeviceEvidence();
+        this.queuePresence.clear();
         this.routingStore.setScope('', this.linkGeneration);
         this.linkedDevices.clear();
         this.taskProjectOrder.resetConnectionFence();
@@ -1484,6 +1499,8 @@ export class AppServices {
     try {
       await RelayRoute.instance.prepare(this.auth.cacheAccountId);
       const routeGeneration = RelayRoute.instance.generation;
+      const deviceConnection = this.linkGeneration;
+      const deviceConnectionOnline = this.client.getStatus() === 'online';
       for (;;) {
         const token = RelayRoute.instance.custom ? 'relay' : await this.auth.getAccessToken();
         RelayRoute.instance.assertGeneration(routeGeneration);
@@ -1574,7 +1591,8 @@ export class AppServices {
           }
         }
         const previousDevices = this.tasks.deviceList;
-        this.tasks.mergeServerDevices(views);
+        this.tasks.mergeServerDevices(views, deviceConnectionOnline && deviceConnection === this.linkGeneration
+          && this.client.getStatus() === 'online');
         const seenDeviceIds = new Set<string>();
         for (let i = 0; i < views.length; i++) seenDeviceIds.add(views[i].deviceId);
         for (const previous of previousDevices) {

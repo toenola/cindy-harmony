@@ -156,7 +156,28 @@ export class TaskCreationSource {
   messageClientId: string = '';
 }
 
+export type TaskMoveState = 'moving' | 'moved';
+
+export class TaskMove {
+  state: TaskMoveState;
+  deviceId: string;
+  deviceName: string;
+  sessionId: string;
+
+  constructor(state: TaskMoveState, deviceId: string, deviceName: string, sessionId: string) {
+    this.state = state;
+    this.deviceId = deviceId;
+    this.deviceName = deviceName;
+    this.sessionId = sessionId;
+  }
+}
+
+export function taskMoveReadOnly(session: RemoteSession | undefined): boolean {
+  return session?.taskMove !== undefined;
+}
+
 export class RemoteSession {
+  taskMove: TaskMove | undefined = undefined;
   id: string = '';
   userId: string = '';
   title: string = '';
@@ -225,6 +246,12 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   const s = new RemoteSession();
   s.id = readStr(raw, 'id');
   s.userId = readStr(raw, 'userId');
+  const taskMove = readObj(raw, 'taskMove');
+  const moveState = readStr(taskMove, 'state');
+  if (moveState === 'moving' || moveState === 'moved') {
+    s.taskMove = new TaskMove(moveState, readStr(taskMove, 'deviceId'), readStr(taskMove, 'deviceName'),
+      readStr(taskMove, 'sessionId'));
+  }
   s.title = readStr(raw, 'title');
   s.workingDir = readStr(raw, 'workingDir');
   s.projectDir = readStr(raw, 'projectDir');
@@ -395,6 +422,12 @@ export function parseMessage(raw: Record<string, Object>): RemoteMessage {
       data['kind'] = notice;
       m.systemCardData = data;
     }
+  }
+  const taskMove = readAny(agentMeta, 'taskMove');
+  if (m.systemCardType.length === 0 && m.role === 'assistant' && taskMove !== undefined
+    && typeof taskMove === 'object' && !Array.isArray(taskMove)) {
+    m.systemCardType = 'task-move';
+    m.systemCardData = taskMove as Record<string, Object>;
   }
   if (m.systemCardType.length === 0 && m.role === 'agent_switch') {
     m.systemCardType = 'agent-switch';
