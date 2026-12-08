@@ -156,6 +156,8 @@
     {"name": "relay_directory_empty", "value": "No relays available. Enable a relay on your computer."},
     {"name": "relay_retry", "value": "Retry"},
     {"name": "relay_joined", "value": "Relay joined"},
+    {"name": "relay_agent_net_rejected", "value": "This device was rejected. Rejoin or wait for an admin to approve it."},
+    {"name": "relay_rejoin", "value": "Rejoin"},
     {"name": "relay_joined_note", "value": "This phone now connects to your computer through this relay."},
     {"name": "relay_done", "value": "Done"},
     {"name": "relay_account_waiting", "value": "Requesting approval from your computer…"},

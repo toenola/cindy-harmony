@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { RemoteImageRef } from '../main/ets/core/attachments/AttachmentModels';
+import { agentNetRejectionNoticeShown, agentNetRejoinSheetMode } from '../main/ets/core/device-link/AgentNetRejectionPresentation';
 import { RenderItem, RenderMessageItem } from '../main/ets/core/messages/MessageRender';
 import { forwardedRequestPreviewText } from '../main/ets/core/messages/MessageSourcePresentation';
 import { QuestionEntry, currentQuestionClientId, deriveQuestionEntries, filterQuestionEntries, questionPreviewLine,
@@ -272,6 +273,24 @@ export default function v143VisualsBatch2Tests(): void {
       expect(settingsInitialCategory(false)).assertEqual('notifications');
       expect(settingsReturnsToCategory('voice')).assertTrue();
       expect(settingsReturnsToCategory('')).assertFalse();
+    });
+
+    it('showsAgentNetRejectionOnlyForIdentityCodes', 0, () => {
+      expect(agentNetRejectionNoticeShown('AGENT_NET_CLOSED_4401')).assertTrue();
+      expect(agentNetRejectionNoticeShown('AGENT_NET_CLOSED_4403')).assertTrue();
+      expect(agentNetRejectionNoticeShown('AGENT_NET_CLOSED_4410')).assertTrue();
+      expect(agentNetRejectionNoticeShown('AGENT_NET_UPGRADE_403')).assertTrue();
+      expect(agentNetRejectionNoticeShown('AGENT_NET_CLOSED_4409')).assertFalse();
+      expect(agentNetRejectionNoticeShown('AGENT_NET_CLOSED_1006')).assertFalse();
+      expect(agentNetRejectionNoticeShown('')).assertFalse();
+    });
+
+    it('reusesOpenJoinSheetForRejoin', 0, () => {
+      expect(agentNetRejoinSheetMode('', true)).assertEqual('offer');
+      expect(agentNetRejoinSheetMode('', false)).assertEqual('link');
+      expect(agentNetRejoinSheetMode('current', false)).assertEqual('link');
+      expect(agentNetRejoinSheetMode('link', true)).assertEqual('link');
+      expect(agentNetRejoinSheetMode('offer', false)).assertEqual('offer');
     });
   });
 }

@@ -156,6 +156,8 @@
     {"name": "relay_directory_empty", "value": "帳號下暫無可用中轉，請在電腦上開啟中轉服務。"},
     {"name": "relay_retry", "value": "重試"},
     {"name": "relay_joined", "value": "已加入中轉"},
+    {"name": "relay_agent_net_rejected", "value": "本機已被拒絕，請重新加入或等待管理員批准"},
+    {"name": "relay_rejoin", "value": "重新加入"},
     {"name": "relay_joined_note", "value": "這台手機現在透過此中轉連接你的電腦。"},
     {"name": "relay_done", "value": "完成"},
     {"name": "relay_account_waiting", "value": "正在請管理電腦放行…"},

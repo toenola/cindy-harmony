@@ -4,11 +4,12 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RelayAccountDirectory, RelayAccountOffer } from '../core/device-link/RelayAccountDirectory';
 import { AppServices } from '../core/AppServices';
 import { AppConfig } from '../AppConfig';
-import { RelayRoute } from '../core/device-link/RelayRoute';
+import { AgentNetRejection, RelayRoute } from '../core/device-link/RelayRoute';
 import { RelayEnrollment, RelayEnrollmentAccount } from '../core/device-link/RelayEnrollment';
 import { parseRelayJoinLink } from '../core/device-link/RelayJoinLink';
 import { harmonyV12String } from '../core/HarmonyStrings';
-import { UI_FONT_TITLE_S, UI_SPACE_PAGE, uiFontSize } from './UiKit';
+import { agentNetRejectionNoticeShown, agentNetRejoinSheetMode } from '../core/device-link/AgentNetRejectionPresentation';
+import { UI_FONT_TITLE_S, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN, uiFontSize } from './UiKit';
 
 const RELAY_SETTINGS_ROW_MIN_HEIGHT = 48;
 const RELAY_DIALOG_MAX_WIDTH = 440;
@@ -42,12 +43,15 @@ export struct RelaySettingsPanel {
   @State private custom: boolean = false;
   @State private offers: RelayAccountOffer[] = [];
   @State private phase: string = '';
+  @State private rejectionCode: string = '';
   private presetSeed: string = '';
   private epoch: number = -1;
   private mounted: boolean = false;
   private generation: number = 0;
   private enrollment: RelayEnrollment = new RelayEnrollment();
   private unsubscribe: (() => void) | undefined;
+  private unsubscribeRejection: (() => void) | undefined;
+  private unsubscribeRejoin: (() => void) | undefined;
 
   aboutToAppear(): void {
     this.mounted = true;
@@ -57,12 +61,20 @@ export struct RelaySettingsPanel {
     if (pendingLink) this.openLinkSheet(pendingLink);
     void this.loadOffers();
     this.unsubscribe = AppServices.instance.onStatus(() => this.sync());
+    const route = RelayRoute.instance;
+    this.rejectionCode = route.rejection?.code ?? '';
+    this.unsubscribeRejection = route.onRejectionChanged((state: AgentNetRejection | null): void => {
+      this.rejectionCode = state?.code ?? '';
+    });
+    this.unsubscribeRejoin = route.onRejoinRequested((): void => this.openRejoin());
   }
   aboutToDisappear(): void {
     this.closeRelayDialog();
     this.mounted = false;
     this.generation += 1;
     this.unsubscribe?.();
+    this.unsubscribeRejection?.();
+    this.unsubscribeRejoin?.();
     this.uri = '';
     this.presetSeed = '';
   }
@@ -240,6 +252,32 @@ export struct RelaySettingsPanel {
     void this.openRelayDialog();
   }
 
+  private rejectionShown(): boolean {
+    return agentNetRejectionNoticeShown(this.rejectionCode);
+  }
+
+  private rejoinOffer(): RelayAccountOffer | undefined {
+    const route = RelayRoute.instance;
+    const relayId = route.agentNet?.relayId ?? route.legacy?.relayId ?? '';
+    if (!relayId) return undefined;
+    return this.offers.find((offer: RelayAccountOffer): boolean => offer.relayId === relayId);
+  }
+
+  private openRejoin(): void {
+    const offer = this.rejoinOffer();
+    const mode = agentNetRejoinSheetMode(this.sheetOpen ? this.sheetMode : '', offer !== undefined);
+    if (!this.sheetOpen) {
+      if (mode === 'offer' && offer !== undefined) this.openOfferSheet(offer);
+      else this.openLinkSheet();
+      return;
+    }
+    if (this.busy || mode === this.sheetMode) return;
+    this.issue = '';
+    if (mode === 'offer' && offer !== undefined) this.selectedOffer = offer;
+    else this.uri = '';
+    this.sheetMode = mode;
+  }
+
   private finishSheet(): void {
     if (!this.sheetMode) return;
     this.cancel();
@@ -306,9 +344,33 @@ export struct RelaySettingsPanel {
   }
 
   @Builder
+  private rejectionNotice(withAction: boolean, inset: number) {
+    Row({ space: 8 }) {
+      SymbolGlyph($r('sys.symbol.exclamationmark_triangle')).fontSize(uiFontSize(16))
+        .fontColor([$r('app.color.warn')]).flexShrink(0)
+      Text(this.label('relay_agent_net_rejected')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary'))
+        .layoutWeight(1)
+      if (withAction) {
+        Button(this.label('relay_rejoin')).buttonStyle(ButtonStyleMode.TEXTUAL)
+          .fontSize(uiFontSize(14)).fontWeight(FontWeight.Medium)
+          .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding({ left: 8, right: 8 }).flexShrink(0)
+          .enabled(!this.busy)
+          .onClick(() => { RelayRoute.instance.rejoin(); })
+      }
+    }
+    .width('100%')
+    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .padding({ left: inset, right: withAction ? 4 : inset, top: 4, bottom: 4 })
+  }
+
+  @Builder
   settingsBody() {
     Column({ space: 20 }) {
       UiListGroup({ outlined: true, heading: this.label('relay_service'), footer: this.label(this.encrypted ? 'relay_encrypted' : 'relay_boundary') }) {
+        if (this.rejectionShown()) {
+          this.rejectionNotice(true, 16)
+          this.settingsDivider()
+        }
         if (this.custom) {
           UiListRow({ label: $r('app.string.settings_audit_relay_current'), rowMinHeight: RELAY_SETTINGS_ROW_MIN_HEIGHT, value: this.currentRelayName(),
             showChevron: true, onRowClick: () => this.openCurrentSheet() })
@@ -377,6 +439,13 @@ export struct RelaySettingsPanel {
         : this.sheetMode === 'link' ? $r('app.string.relay_share_join') : $r('app.string.relay_join_title'))
         .fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary')).width('100%').textAlign(TextAlign.Center)
+      if (this.rejectionShown() && this.sheetView() !== 'joined') {
+        if (this.sheetMode === 'current') {
+          this.rejectionNotice(true, 0)
+        } else {
+          this.rejectionNotice(false, 0)
+        }
+      }
       if (this.sheetMode === 'current' || (this.sheetMode === 'offer' && this.sheetView() !== 'joined')) {
         Column({ space: 4 }) {
           Text(this.sheetMode === 'current' ? this.detailName
