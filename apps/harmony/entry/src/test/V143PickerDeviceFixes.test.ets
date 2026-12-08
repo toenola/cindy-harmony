@@ -1,10 +1,23 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { paneSheetTallExtent } from '../main/ets/components/common/PaneSheetExtent';
+import { collapsedModelLabelWidth } from '../main/ets/components/ComposerModelPillLayout';
 import { modelRowEffortConfigurable, modelRowMemoryAgent, modelRowOffersSpeed, rememberedRowEffort,
   rememberedRowSpeed } from '../main/ets/core/model-routing/ComposerPillChoices';
 
 export default function v143PickerDeviceFixesTests() {
   describe('v143PickerDeviceFixes', () => {
+    it('keeps a model name alongside effort in the measured split-pane composer', 0, () => {
+      expect(collapsedModelLabelWidth(514, 1, 3, true, 72, 120)).assertEqual(112);
+      expect(collapsedModelLabelWidth(514, 1, 4, true, 72, 120)).assertEqual(64);
+      expect(collapsedModelLabelWidth(650, 1, 3, true, 72, 120)).assertEqual(120);
+    });
+
+    it('reserves room for the input and preserves the narrow and large-text icon mode', 0, () => {
+      expect(collapsedModelLabelWidth(400, 1, 3, true, 72, 120)).assertEqual(0);
+      expect(collapsedModelLabelWidth(514, 1.3, 3, true, 94, 156)).assertEqual(0);
+      expect(collapsedModelLabelWidth(400, 1, 3, false, 72, 176)).assertEqual(87);
+    });
+
     it('rowEffortPickedThisVisitWinsOverSavedRemotePreference', 0, () => {
       expect(rememberedRowEffort('high', 'low')).assertEqual('high');
       expect(rememberedRowEffort(undefined, 'low')).assertEqual('low');

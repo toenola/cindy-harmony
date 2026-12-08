@@ -10,6 +10,11 @@ import { PluginEngineMark } from './PluginEngineMark';
 import { composerEditingBodyLimit, composerEditorExpanded } from '../pages/TaskScrollState';
 import { UiIconButton } from './common/UiActions';
 import { ComposerPillChoice } from '../core/model-routing/ComposerPillChoices';
+import { collapsedModelLabelWidth, COMPOSER_COLLAPSED_ROW_GAP, COMPOSER_COLLAPSED_ROW_INSET,
+  COMPOSER_MODEL_ICON_WIDTH, COMPOSER_MODEL_CHEVRON_WIDTH, COMPOSER_MODEL_PILL_GAP,
+  COMPOSER_MODEL_LEFT_PADDING, COMPOSER_MODEL_SPLIT_RIGHT_PADDING, COMPOSER_EFFORT_LEFT_PADDING,
+  COMPOSER_EFFORT_RIGHT_PADDING, COMPOSER_MODEL_SINGLE_RIGHT_PADDING, COMPOSER_MODEL_DIVIDER_WIDTH,
+  COMPOSER_MODEL_ICON_ONLY_FONT_SCALE } from './ComposerModelPillLayout';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
 import { composerAttachmentRenderKey } from '../core/attachments/AttachmentModels';
@@ -36,7 +41,6 @@ const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in Tas
 const COMPOSER_HORIZONTAL_PADDING = 12;
 const VOICE_HOLD_INSET = UI_SPACE_PAGE - COMPOSER_HORIZONTAL_PADDING;
 const COMPOSER_SURFACE_RADIUS = COMPOSER_COLLAPSED_HEIGHT / 2;
-const COLLAPSED_MODEL_PILL_MIN_WIDTH = 560;
 
 export function composerPermissionSymbol(mode: string): Resource {
   if (mode === 'bypassPermissions') return $r('sys.symbol.lock_open');
@@ -321,42 +325,44 @@ export struct ConversationComposer {
   @Builder
   composerEngineMark() {
     if (this.pluginEngine) {
-      PluginEngineMark({ iconDataUrl: this.pluginEngineIcon, markSize: 16, monochrome: true })
+      PluginEngineMark({ iconDataUrl: this.pluginEngineIcon, markSize: COMPOSER_MODEL_ICON_WIDTH, monochrome: true })
     } else if (builtinEngineMark(this.agentKind || this.agentLabel.toLowerCase()) !== '') {
       Image(builtinEngineMark(this.agentKind || this.agentLabel.toLowerCase()))
-        .width(16).height(16).objectFit(ImageFit.Contain).fillColor($r('app.color.text_primary'))
+        .width(COMPOSER_MODEL_ICON_WIDTH).height(COMPOSER_MODEL_ICON_WIDTH)
+        .objectFit(ImageFit.Contain).fillColor($r('app.color.text_primary'))
     } else {
       Image($r('app.media.plugin_engine_puzzle'))
-        .width(16).height(16).objectFit(ImageFit.Contain).fillColor($r('app.color.text_secondary'))
+        .width(COMPOSER_MODEL_ICON_WIDTH).height(COMPOSER_MODEL_ICON_WIDTH)
+        .objectFit(ImageFit.Contain).fillColor($r('app.color.text_secondary'))
     }
   }
 
   /** 大字号时省略胶囊文案，保留引擎图标及完整读屏名称。 */
   @Builder
-  composerModelButton(iconOnly: boolean = false) {
-    if (iconOnly || getSystemFontSizeScale() >= 1.3) {
+  composerModelButton(iconOnly: boolean = false, collapsed: boolean = false) {
+    if (iconOnly || getSystemFontSizeScale() >= COMPOSER_MODEL_ICON_ONLY_FONT_SCALE) {
       this.composerModelSingleButton(true)
     } else if (this.pillChoices.length === 0) {
       Row() {
-        this.composerModelSingleButton(false)
+        this.composerModelSingleButton(false, collapsed)
       }
       .background(this.composerPillCapsule(), { align: Alignment.Center })
     } else {
       Row() {
         Button() {
-          Row({ space: 4 }) {
+          Row({ space: COMPOSER_MODEL_PILL_GAP }) {
             Stack() { this.composerEngineMark() }.accessibilityLevel('no-hide-descendants')
             Text(this.modelLabel)
               .fontSize(UI_FONT_CAPTION)
               .fontColor($r('app.color.text_secondary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: uiScaledMaxWidth(120, 180) })
+              .constraintSize({ maxWidth: collapsed ? this.collapsedModelLabelWidth() : uiScaledMaxWidth(120, 180) })
           }.alignItems(VerticalAlign.Center)
         }
         .type(ButtonType.Normal)
         .height(UI_TOUCH_TARGET_MIN)
-        .padding({ left: 12, right: 8 })
+        .padding({ left: COMPOSER_MODEL_LEFT_PADDING, right: COMPOSER_MODEL_SPLIT_RIGHT_PADDING })
         .backgroundColor(Color.Transparent)
         .enabled(this.modelControlsEnabled())
         .accessibilityText(this.agentLabel ? this.agentLabel + ' ' + this.modelLabel : this.modelLabel)
@@ -364,10 +370,10 @@ export struct ConversationComposer {
         Divider()
           .vertical(true)
           .height(12)
-          .strokeWidth(1)
+          .strokeWidth(COMPOSER_MODEL_DIVIDER_WIDTH)
           .color($r('app.color.border'))
         Button() {
-          Row({ space: 4 }) {
+          Row({ space: COMPOSER_MODEL_PILL_GAP }) {
             Text(this.effortLabel)
               .fontSize(UI_FONT_CAPTION)
               .fontColor($r('app.color.text_secondary'))
@@ -375,13 +381,13 @@ export struct ConversationComposer {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .constraintSize({ maxWidth: uiScaledMaxWidth(72, 108) })
             SymbolGlyph($r('sys.symbol.chevron_down'))
-              .fontSize(11)
+              .fontSize(COMPOSER_MODEL_CHEVRON_WIDTH)
               .fontColor([$r('app.color.text_tertiary')])
           }.alignItems(VerticalAlign.Center)
         }
         .type(ButtonType.Normal)
         .height(UI_TOUCH_TARGET_MIN)
-        .padding({ left: 8, right: 10 })
+        .padding({ left: COMPOSER_EFFORT_LEFT_PADDING, right: COMPOSER_EFFORT_RIGHT_PADDING })
         .backgroundColor(Color.Transparent)
         .enabled(this.modelControlsEnabled())
         .accessibilityText($r('app.string.v143_ui_effort'))
@@ -433,8 +439,17 @@ export struct ConversationComposer {
       .onClick(() => this.onPillChoice(choice))
   }
 
-  private collapsedShowsModelPill(): boolean {
-    return this.voiceContentWidth >= COLLAPSED_MODEL_PILL_MIN_WIDTH && getSystemFontSizeScale() < 1.3;
+  private collapsedModelLabelWidth(): number {
+    let adjacent = Number(this.showAddButton) + Number(this.toolbarReady && this.hasPermissionOptions)
+      + Number(this.voiceAvailable);
+    if (this.sending || this.streaming || this.canSend) {
+      if (this.streaming && !this.sending) adjacent++;
+      if (this.sending || !this.streaming || this.hasContent || this.canSend) adjacent++;
+    }
+    const split = this.pillChoices.length > 0;
+    const modelMax = split ? uiScaledMaxWidth(120, 180) : uiScaledMaxWidth(176, 264);
+    return collapsedModelLabelWidth(this.voiceContentWidth, getSystemFontSizeScale(), adjacent,
+      split, uiScaledMaxWidth(72, 108), modelMax);
   }
 
   private modelControlsEnabled(): boolean {
@@ -442,9 +457,9 @@ export struct ConversationComposer {
   }
 
   @Builder
-  composerModelSingleButton(iconOnly: boolean) {
+  composerModelSingleButton(iconOnly: boolean, collapsed: boolean = false) {
     Button() {
-      Row({ space: 4 }) {
+      Row({ space: COMPOSER_MODEL_PILL_GAP }) {
         Stack() { this.composerEngineMark() }.accessibilityLevel('no-hide-descendants')
         if (!iconOnly) {
           Text(this.effortLabel.length > 0
@@ -454,9 +469,9 @@ export struct ConversationComposer {
             .fontColor($r('app.color.text_secondary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: uiScaledMaxWidth(176, 264) })
+            .constraintSize({ maxWidth: collapsed ? this.collapsedModelLabelWidth() : uiScaledMaxWidth(176, 264) })
           SymbolGlyph($r('sys.symbol.chevron_down'))
-            .fontSize(11)
+            .fontSize(COMPOSER_MODEL_CHEVRON_WIDTH)
             .fontColor([$r('app.color.text_tertiary')])
         }
       }.alignItems(VerticalAlign.Center)
@@ -465,7 +480,7 @@ export struct ConversationComposer {
     .buttonStyle(ButtonStyleMode.TEXTUAL)
     .height(UI_TOUCH_TARGET_MIN)
     .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, maxWidth: uiScaledMaxWidth(208, 300) })
-    .padding({ left: 12, right: 10 })
+    .padding({ left: COMPOSER_MODEL_LEFT_PADDING, right: COMPOSER_MODEL_SINGLE_RIGHT_PADDING })
     .borderRadius(UI_RADIUS_PILL)
     .backgroundColor(Color.Transparent)
     .enabled(this.modelControlsEnabled())
@@ -1054,15 +1069,15 @@ export struct ConversationComposer {
           .height(44)
           .alignItems(VerticalAlign.Center)
         } else {
-          Row({ space: 4 }) {
+          Row({ space: COMPOSER_COLLAPSED_ROW_GAP }) {
             if (this.showAddButton) {
               Row() { this.composerAddButton() }.width(UI_TOUCH_TARGET_MIN).flexShrink(0)
             }
             if (this.toolbarReady && this.hasPermissionOptions) {
               Row() { this.composerPermissionButton() }.width(UI_TOUCH_TARGET_MIN).flexShrink(0)
             }
-            if (this.toolbarReady && this.hasModelChip() && this.collapsedShowsModelPill()) {
-              Row() { this.composerModelButton(false) }.flexShrink(1)
+            if (this.toolbarReady && this.hasModelChip() && this.collapsedModelLabelWidth() > 0) {
+              Row() { this.composerModelButton(false, true) }.flexShrink(1)
             } else if (this.toolbarReady && this.hasModelChip()) {
               Row() { this.composerModelButton(true) }.width(UI_TOUCH_TARGET_MIN).flexShrink(0)
             }
@@ -1088,8 +1103,8 @@ export struct ConversationComposer {
         .width('100%')
         .constraintSize({ minHeight: 36 })
         .padding({
-          left: 10,
-          right: 10,
+          left: COMPOSER_COLLAPSED_ROW_INSET,
+          right: COMPOSER_COLLAPSED_ROW_INSET,
           top: this.expanded() ? 8 : 0,
           bottom: this.expanded() ? 8 : 0,
         })
