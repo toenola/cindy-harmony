@@ -93,6 +93,7 @@ function attachmentNames(item: RenderMessageItem): string[] {
 
 export function deriveQuestionEntries(items: RenderItem[]): QuestionEntry[] {
   const questions: QuestionEntry[] = [];
+  const seen = new Set<string>();
   for (const raw of items) {
     if (raw.type !== 'message') continue;
     const item = raw as RenderMessageItem;
@@ -121,7 +122,8 @@ export function deriveQuestionEntries(items: RenderItem[]): QuestionEntry[] {
     entry.preview = preview.slice(0, QUESTION_PREVIEW_MAX_CHARS);
     if (entry.preview.length === 0 && count === 0) continue;
     if (entry.preview.length === 0) entry.attachmentCount = count;
-    if (entry.clientId.length === 0) continue;
+    if (entry.clientId.length === 0 || seen.has(entry.clientId)) continue;
+    seen.add(entry.clientId);
     questions.push(entry);
   }
   return questions;

@@ -145,7 +145,7 @@ export struct QuestionNavigatorSheet {
     Row({ space: UI_SPACE_INLINE }) {
       Column()
         .width(QUESTION_MARKER_WIDTH)
-        .height('100%')
+        .alignSelf(ItemAlign.Stretch)
         .borderRadius(UI_RADIUS_PILL)
         .backgroundColor(question.clientId === this.currentClientId ? $r('app.color.text_primary') : Color.Transparent)
       if (question.isOwn) {

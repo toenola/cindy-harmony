@@ -91,7 +91,7 @@ struct SettingsPage {
 
   @Builder
   readingAppearanceGroup() {
-    UiListGroup({ outlined: true, heading: $r('app.string.reading_appearance_section'),
+    UiListGroup({ outlined: true, heading: '', headingHidden: true,
       footer: $r('app.string.reading_appearance_local') }) {
       Column({ space: 8 }) {
         Text($r('app.string.reading_appearance_size')).fontSize(UI_FONT_BODY)
@@ -667,7 +667,7 @@ struct SettingsPage {
 
   @Builder
   private notificationsGroup() {
-    UiListGroup({ outlined: true, heading: '通知' }) {
+    UiListGroup({ outlined: true, heading: '', headingHidden: true }) {
       HarmonySettingsSwitchRow({
         label: $r('app.string.settings_audit_task_notifications'),
         detail: $r('app.string.settings_audit_task_notifications_detail'),
@@ -730,7 +730,7 @@ struct SettingsPage {
   @Builder
   private voiceGroup() {
     UiListGroup({ outlined: true,
-      heading: $r('app.string.settings_voice_section'), footer: $r('app.string.settings_voice_local'),
+      heading: '', headingHidden: true, footer: $r('app.string.settings_voice_local'),
     }) {
       VoiceSettingToggleRow({
         label: $r('app.string.settings_voice_input'), checkedValue: this.voiceInputEnabled,
@@ -917,18 +917,18 @@ struct SettingsPage {
   }
 
   @Builder
-  private categoryContent(category: string) {
+  private categoryContent() {
     Column({ space: 20 }) {
-      if (category === 'notifications') {
+      if (this.category === 'notifications') {
         this.notificationsGroup()
-      } else if (category === 'appearance') {
+      } else if (this.category === 'appearance') {
         this.readingAppearanceGroup()
-      } else if (category === 'voice') {
+      } else if (this.category === 'voice') {
         this.voiceGroup()
-      } else if (category === 'connection') {
+      } else if (this.category === 'connection') {
         RelaySettingsPanel({ hostsOtherSettings: false })
         this.deviceGroup()
-      } else if (category === 'about') {
+      } else if (this.category === 'about') {
         this.aboutGroup()
         this.debugGroup()
       }
@@ -942,7 +942,7 @@ struct SettingsPage {
     Column() {
       this.pageHeader(this.categoryTitle(this.category), () => { this.screen = 'main'; })
       Scroll() {
-        this.categoryContent(this.category)
+        this.categoryContent()
       }
       .width('100%')
       .layoutWeight(1)
@@ -984,7 +984,7 @@ struct SettingsPage {
               .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
               .accessibilityLevel('yes')
             Scroll() {
-              this.categoryContent(this.category)
+              this.categoryContent()
             }
             .width('100%')
             .layoutWeight(1)

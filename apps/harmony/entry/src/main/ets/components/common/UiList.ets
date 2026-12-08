@@ -123,6 +123,7 @@ export struct UiListGroup {
   @Require @Prop heading: ResourceStr = '';
   @Prop footer?: ResourceStr;
   @Prop outlined: boolean = false;
+  @Prop headingHidden: boolean = false;
   @Prop expanded: boolean = true;
   /** Localized action for the current state, e.g. “Expand devices” or “Collapse devices”. */
   @Prop toggleLabel?: ResourceStr;
@@ -140,7 +141,7 @@ export struct UiListGroup {
           operationType: OperationType.BUTTON,
           operationItem: [{ value: this.toggleLabel, action: () => this.onToggle?.() }],
         })
-      } else {
+      } else if (!this.headingHidden) {
         SubHeader({ primaryTitle: this.heading })
       }
       if (this.onToggle === undefined || this.toggleLabel === undefined || this.expanded) {

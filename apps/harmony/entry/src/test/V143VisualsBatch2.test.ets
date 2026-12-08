@@ -195,6 +195,17 @@ export default function v143VisualsBatch2Tests(): void {
       expect(questions[3].preview).assertEqual('shot.png');
     });
 
+    it('keepsQuestionKeysUnique', 0, () => {
+      const first = userItem('d1', 'first ask');
+      const replay = userItem('d2', 'same turn replayed');
+      if (replay.message !== undefined) replay.message.clientId = 'c-d1';
+      const items: RenderItem[] = questionFixture().concat([first, replay, userItem('d3', 'third ask')]);
+      const keys = deriveQuestionEntries(items).map((question: QuestionEntry): string => question.clientId);
+      expect(new Set<string>(keys).size).assertEqual(keys.length);
+      expect(keys.length).assertEqual(6);
+      expect(keys.indexOf('c-d1') >= 0 && keys.indexOf('c-d3') >= 0).assertTrue();
+    });
+
     it('stripsComposerQuoteMarker', 0, () => {
       expect(questionPreviewLine('> <!-- cindy-composer-quote -->\n> cited\nmine', true)).assertEqual('mine');
       expect(questionPreviewLine('> only quote', false)).assertEqual('only quote');
