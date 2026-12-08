@@ -14,6 +14,7 @@ const BACKGROUND_INVOKE_CHANNELS: string[] = [
   'git-context:pr-status',
   'maker:schedule:list-sidebar-index-runs',
   'maker:list-plugin-engines',
+  'local-db:orca-workflows:list-workers-by-lead',
   'maker:usage:device-rows',
   'maker:session-background-activity',
   'maker:session-background-tasks:list',

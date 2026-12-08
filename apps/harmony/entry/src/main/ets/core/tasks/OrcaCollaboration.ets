@@ -53,10 +53,18 @@ export function parseOrcaWorkers(value: Object | undefined, leadDevice: string):
   return workers;
 }
 
+class OrcaActivitySeed {
+  scope: string = '';
+  leads: Set<string> = new Set();
+}
+
 export class OrcaCollaboration {
   private readonly listeners: Set<(device: string, lead: string) => void> = new Set();
   private readonly reads: Map<string, Promise<OrcaWorker[]>> = new Map();
   private readonly selections: Map<string, OrcaWorker> = new Map();
+  private readonly activitySeeds: Map<string, OrcaActivitySeed> = new Map();
+  private readonly activityRefreshes: Map<string, Promise<void>> = new Map();
+  private readonly activityQueued: Set<string> = new Set();
 
   private readonly client: DlClient;
   private readonly openLink: (device: string) => Promise<void>;
@@ -134,12 +142,15 @@ export class OrcaCollaboration {
   }
 
   private readonly canWrite: (device: string) => boolean;
+  private readonly onTeamRunning: (device: string, lead: string, running: boolean) => void;
 
   constructor(client: DlClient, openLink: (device: string) => Promise<void>,
-    canWrite: (device: string) => boolean = (): boolean => false) {
+    canWrite: (device: string) => boolean = (): boolean => false,
+    onTeamRunning: (device: string, lead: string, running: boolean) => void = () => {}) {
     this.client = client;
     this.openLink = openLink;
     this.canWrite = canWrite;
+    this.onTeamRunning = onTeamRunning;
   }
 
   onChanged(listener: (device: string, lead: string) => void): () => void {
@@ -152,8 +163,57 @@ export class OrcaCollaboration {
     if (lead) this.listeners.forEach((listener: (device: string, lead: string) => void) => listener(device, lead));
   }
 
+  seedActivity(device: string, leads: string[], epoch: number): void {
+    const scope = this.client.connectionIdentity(device);
+    const owner = JSON.stringify([epoch, scope]);
+    let seed = this.activitySeeds.get(device);
+    if (!seed || seed.scope !== owner) {
+      seed = new OrcaActivitySeed();
+      seed.scope = owner;
+      this.activitySeeds.set(device, seed);
+    }
+    const current = seed;
+    const pending = leads.filter((lead: string): boolean => !current.leads.has(lead));
+    pending.forEach((lead: string): void => { current.leads.add(lead); });
+    let next = 0;
+    const load = async (): Promise<void> => {
+      while (next < pending.length && this.activitySeeds.get(device) === current
+        && this.client.connectionIdentity(device) === scope && this.canWrite(device)) {
+        await this.list(device, pending[next++], epoch).catch((): OrcaWorker[] => []);
+      }
+    };
+    if (pending.length > 0) { void load(); void load(); }
+  }
+
+  refreshActivity(device: string, lead: string, epoch: number): void {
+    const scope = this.client.connectionIdentity(device);
+    const key = JSON.stringify([epoch, device, scope, lead]);
+    if (this.activityRefreshes.has(key)) { this.activityQueued.add(key); return; }
+    const existing = this.reads.has(key);
+    const run = (async (): Promise<void> => {
+      if (existing) await this.list(device, lead, epoch).catch((): OrcaWorker[] => []);
+      if (scope !== this.client.connectionIdentity(device) || !this.canWrite(device)) return;
+      await this.list(device, lead, epoch).catch((): OrcaWorker[] => []);
+    })();
+    this.activityRefreshes.set(key, run);
+    void run.finally((): void => {
+      if (this.activityRefreshes.get(key) !== run) return;
+      this.activityRefreshes.delete(key);
+      if (this.activityQueued.delete(key) && scope === this.client.connectionIdentity(device)) {
+        this.refreshActivity(device, lead, epoch);
+      }
+    });
+  }
+
+  clearActivity(): void {
+    this.activitySeeds.clear();
+    this.activityRefreshes.clear();
+    this.activityQueued.clear();
+  }
+
   clear(): void {
     this.generation += 1;
+    this.clearActivity();
     this.reads.clear();
     this.selections.clear();
   }
@@ -173,10 +233,17 @@ export class OrcaCollaboration {
   }
 
   list(device: string, lead: string, epoch: number): Promise<OrcaWorker[]> {
-    const key = JSON.stringify([epoch, device, lead]);
+    const scope = this.client.connectionIdentity(device);
+    const key = JSON.stringify([epoch, device, scope, lead]);
     const current = this.reads.get(key);
     if (current) return current;
-    const read = this.readWorkers(device, lead);
+    const generation = this.generation;
+    const read = this.readWorkers(device, lead).then((workers: OrcaWorker[]): OrcaWorker[] => {
+      if (generation === this.generation && scope === this.client.connectionIdentity(device) && this.canWrite(device)) {
+        this.onTeamRunning(device, lead, workers.some((worker: OrcaWorker): boolean => worker.reachable && worker.status === 'running'));
+      }
+      return workers;
+    });
     this.reads.set(key, read);
     return read.finally(() => {
       if (this.reads.get(key) === read) this.reads.delete(key);

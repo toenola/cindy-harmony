@@ -67,6 +67,7 @@ import { QuestionNavigatorSheet } from '../components/task/QuestionNavigatorShee
 import { QuestionEntry, currentQuestionClientId, deriveQuestionEntries, filterQuestionEntries,
   questionSourcesMixed } from '../core/messages/QuestionNavigation';
 import { PlanStepLight } from '../components/task/PlanStepLight';
+import { OrcaWorkerHalo } from '../components/task/OrcaWorkerHalo';
 import { USER_IMAGE_TILE_GAP, UserImageNaturalSize, UserImageTileGeometry, resolveUserImageTileGeometry,
   userImageTileHeight } from '../core/messages/UserImageStrip';
 import { ORCA_DETAIL_MIN_WIDTH, orcaLeadPaneWidth } from './TaskSplitLayout';
@@ -761,6 +762,7 @@ export struct TaskPageContent {
   @Prop @Watch('onVoicePaneIdentityChanged') paneSessionId: string = '';
   @Prop collabModeEntry: boolean = false;
   @Prop collabPanelOpen: boolean = false;
+  @Prop collabWorkerRunning: boolean = false;
   @Prop collabRole: string = '';
   @Prop standaloneDetail: boolean = false;
   @Prop paneSurface: Resource = $r('app.color.task_detail_surface');
@@ -9093,17 +9095,23 @@ export struct TaskPageContent {
   @Builder
   collabRoleBadge() {
     if (this.collabModeEntry) {
-      UiIconButton({
-        glyph: $r('sys.symbol.person_line_turn_down_right_person'),
-        label: this.collabPanelOpen
-          ? `${this.collabRole} · ${this.v12String('v140_collab_panel_expanded')}` : this.collabRole,
-        actionEnabled: !this.shareSelectionActive,
-        floating: true,
-        floatingSelected: this.collabPanelOpen,
-        onAction: () => this.onCollab(),
-      })
-        .flexShrink(0)
-        .accessibilitySelected(this.collabPanelOpen)
+      Stack({ alignContent: Alignment.Center }) {
+        UiIconButton({
+          glyph: $r('sys.symbol.person_line_turn_down_right_person'),
+          label: this.collabPanelOpen
+            ? `${this.collabRole} · ${this.v12String('v140_collab_panel_expanded')}` : this.collabRole,
+          actionEnabled: !this.shareSelectionActive,
+          floating: true,
+          floatingSelected: this.collabPanelOpen,
+          onAction: () => this.onCollab(),
+        })
+          .accessibilitySelected(this.collabPanelOpen)
+        if (this.paneActive && this.collabWorkerRunning) {
+          OrcaWorkerHalo()
+        }
+      }
+      .flexShrink(0)
+      .clip(false)
     } else {
       this.collabBadgeText()
     }
@@ -17936,6 +17944,7 @@ export struct OrcaTaskDetail {
   private workerReadActive: boolean = false;
   private workerReadQueued: boolean = false;
   @State private workersNeedingInteraction: string[] = [];
+  @State private workerRunning: boolean = false;
   /** 插件引擎图标读到后递增，让标签重新取图标。 */
   @State private pluginIconRevision: number = 0;
   /** 本面板已为哪些电脑读过插件引擎目录；每台只读一次，不随 Worker 刷新重复读取。 */
@@ -17975,6 +17984,7 @@ export struct OrcaTaskDetail {
     }
     this.registerBack?.((): boolean => this.workerComposerBack?.() || this.leadComposerBack?.() || this.returnToLead());
     this.updateRole();
+    this.syncWorkerActivity();
     this.restoreSplitPresentation();
     this.registerSplitDetail?.(this);
   }
@@ -18050,6 +18060,7 @@ export struct OrcaTaskDetail {
     this.applyWorkerPaneIntentChange('task');
     this.readGeneration += 1;
     this.workers = [];
+    this.workerRunning = false;
     this.selected = [];
     this.loadState = '';
     if (this.mounted && !this.updateRole()) void this.refreshWorkers();
@@ -18258,6 +18269,10 @@ export struct OrcaTaskDetail {
   }
 
   private syncWorkerActivity(): void {
+    const services = AppServices.instance;
+    const lead = services.tasks.findSessionById(this.paneSessionId, this.paneDeviceId);
+    this.workerRunning = this.epoch === services.auth.sessionEpoch && lead !== undefined
+      && services.tasks.isOrcaLeadRunning(lead, this.paneDeviceId, services.tasks.orcaRunningLeadKeys());
     const pending = this.workers.filter((worker: OrcaWorker) =>
       AppServices.instance.tasks.getLiveActivity(worker.sessionId, worker.deviceId)?.phase === 'needs-interaction')
       .map((worker: OrcaWorker) => worker.id);
@@ -18612,6 +18627,7 @@ export struct OrcaTaskDetail {
           : (this.role === 'worker' ? this.label('v138_worker') : ''),
         collabModeEntry: this.role === 'lead',
         collabPanelOpen: this.workerVisible(),
+        collabWorkerRunning: this.workerRunning,
         onCollab: (): void => this.openWorkers(),
         resolveSourceTask: (target: TaskSourceTarget): TaskSourceTarget =>
           resolveWorkerTaskSource(target, this.paneDeviceId, this.workers),

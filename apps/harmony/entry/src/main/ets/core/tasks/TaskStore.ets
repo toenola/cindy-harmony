@@ -66,6 +66,31 @@ export class TaskStore {
   private cachedDeviceIds: Set<string> = new Set();
   private connectionDeviceEvidence: Set<string> = new Set();
   private orcaWorkerActivityHosts: Set<string> = new Set();
+  private orcaTeamActivity: Map<string, Set<string>> = new Map();
+  onOrcaLeadSnapshot: (device: string, leads: string[]) => void = () => {};
+
+  noteOrcaTeamActivity(device: string, lead: string, running: boolean): void {
+    const leads = this.orcaTeamActivity.get(device) ?? new Set<string>();
+    if (running === leads.has(lead)) return;
+    if (running) {
+      leads.add(lead);
+      this.orcaTeamActivity.set(device, leads);
+    } else {
+      leads.delete(lead);
+      if (leads.size === 0) this.orcaTeamActivity.delete(device);
+    }
+    this.notify(false);
+  }
+
+  clearOrcaTeamActivity(device: string = ''): void {
+    if (device) {
+      if (this.orcaTeamActivity.delete(device)) this.notify(false);
+    } else if (this.orcaTeamActivity.size > 0) {
+      this.orcaTeamActivity.clear();
+      this.notify(false);
+    }
+  }
+
 
   setOrcaWorkerActivityHost(deviceId: string, supported: boolean): void {
     if (supported) {
@@ -95,6 +120,9 @@ export class TaskStore {
 
   orcaRunningLeadKeys(): Set<string> {
     const leads = new Set<string>();
+    this.orcaTeamActivity.forEach((ids: Set<string>, deviceId: string): void => {
+      ids.forEach((id: string): void => { leads.add(liveActivityKey(deviceId, id)); });
+    });
     this.orcaWorkerActivityHosts.forEach((deviceId: string): void => {
       for (const session of this.getSessions(deviceId)) {
         if (session.status !== 'active' || (!session.orcaRemoteLead && session.orcaRole !== 'worker')) continue;
@@ -352,6 +380,7 @@ export class TaskStore {
     this.pendingActivityByDevice.clear();
     this.liveActivityBySession.clear();
     this.orcaWorkerActivityHosts.clear();
+    this.orcaTeamActivity.clear();
     this.metaWriteGenerations.clear();
     this.pendingTitles.clear();
     this.titleReadRevisions.clear();
@@ -454,6 +483,11 @@ export class TaskStore {
       sessions.sort(sortSessionsByUpdatedAt);
       this.applyPendingActivity(deviceId, sessions);
       this.sessionsByDevice.set(deviceId, sessions);
+      const leads = sessions.filter((session: RemoteSession): boolean => session.status === 'active' && session.orcaRole === 'lead')
+        .map((session: RemoteSession): string => session.id);
+      const runningLeads = this.orcaTeamActivity.get(deviceId);
+      runningLeads?.forEach((id: string): void => { if (!leads.includes(id)) runningLeads.delete(id); });
+      this.onOrcaLeadSnapshot(deviceId, leads);
       this.pendingActivityByDevice.delete(deviceId);
       this.notify();
       void this.refreshActiveSessions(deviceId);

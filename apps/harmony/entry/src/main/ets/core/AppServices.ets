@@ -65,7 +65,7 @@ import { TaskAccountTransition } from './tasks/ResidentTaskPanes';
 import { PROJECT_ALIASES_CHANGED, TaskProjectAliasStore } from './tasks/TaskProjectAliasStore';
 import { RemoteAgentCatalogStore } from './tasks/RemoteAgentCatalogs';
 import { snapshotDevices, TaskListSnapshotStore } from './tasks/TaskListSnapshotStore';
-import { DeviceView, parseDeviceView, readStr, readObj, recordOrEmpty, safeErrorMessage } from './tasks/TaskModels';
+import { DeviceView, RemoteSession, parseDeviceView, readStr, readObj, recordOrEmpty, safeErrorMessage } from './tasks/TaskModels';
 import { MessageStore } from './messages/MessageStore';
 import { InteractionStore } from './interactions/InteractionStore';
 import { GoalStore } from './goals/GoalStore';
@@ -361,7 +361,16 @@ export class AppServices {
         void this.incomingComposer?.setOwner(this.usageCardOwner, this.auth.sessionEpoch).catch((): void => { this.incomingShareError = true; });
       }
     });
-    this.orca = new OrcaCollaboration(this.client, (device: string): Promise<void> => this.openLink(device), routingPort.isOwner);
+    this.orca = new OrcaCollaboration(this.client, (device: string): Promise<void> => this.openLink(device), routingPort.isOwner,
+      (device: string, lead: string, running: boolean): void => {
+        if (!this.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
+          row.deviceId === device && row.online && row.remoteControlEnabled)) return;
+        const session = this.tasks.findSessionById(lead, device);
+        if (session?.orcaRole === 'lead' && session.status === 'active') this.tasks.noteOrcaTeamActivity(device, lead, running);
+      });
+    this.tasks.onOrcaLeadSnapshot = (device: string, leads: string[]): void => {
+      if (this.sessionSubscribedDevices.has(device)) this.orca.seedActivity(device, leads, this.auth.sessionEpoch);
+    };
     this.teammateRoster = new TeammateRoster(this.client, (device: string): Promise<void> => this.openLink(device));
     this.tasks.attach(this.client);
     this.taskSearch.attach(this.client, this.tasks, (deviceId: string) => this.openLink(deviceId));
@@ -1386,6 +1395,8 @@ export class AppServices {
         this.linkGeneration += 1;
         this.tasks.clearConnectionDeviceEvidence();
         this.tasks.clearOrcaWorkerActivityHosts();
+        this.tasks.clearOrcaTeamActivity();
+        this.orca.clearActivity();
         this.queuePresence.clear();
         this.routingStore.setScope('', this.linkGeneration);
         this.linkedDevices.clear();
@@ -1418,6 +1429,7 @@ export class AppServices {
     events.onLinkClosed = (deviceId: string, reason: string) => {
       this.linkedDevices.delete(deviceId);
       this.tasks.setOrcaWorkerActivityHost(deviceId, false);
+      this.tasks.clearOrcaTeamActivity(deviceId);
       this.queuePresence.delete(deviceId);
       this.routingStore.invalidateDevice(deviceId);
       if (reason === 'revoked') {
@@ -1455,6 +1467,7 @@ export class AppServices {
     };
     events.onPresence = (snap: PresenceSnapshot) => {
       this.tasks.handlePresence(snap);
+      if (!snap.online || !snap.remoteControlEnabled) this.tasks.clearOrcaTeamActivity(snap.deviceId);
       if (snap.remoteControlKnown && !snap.remoteControlEnabled) this.revokeCatalogAccess(snap.deviceId);
       else if (!snap.online) {
         this.pluginEngines.invalidate(snap.deviceId);
@@ -1756,9 +1769,15 @@ export class AppServices {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, payload));
     }
     switch (channel) {
-      case 'maker:orca:worker-changed':
+      case 'maker:orca:worker-changed': {
+        const lead = readStr(recordOrEmpty(payload), 'leadSessionId');
+        if (this.sessionSubscribedDevices.has(deviceId) && this.tasks.getSessions(deviceId)
+          .some((session: RemoteSession): boolean => session.id === lead && session.status === 'active' && session.orcaRole === 'lead')) {
+          this.orca.refreshActivity(deviceId, lead, this.auth.sessionEpoch);
+        }
         this.orca.changed(deviceId, payload);
         break;
+      }
       case 'maker:remote-resources:changed':
         this.teammateRoster.changed(deviceId, payload);
         break;

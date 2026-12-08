@@ -1,3 +1,5 @@
+import { OrcaCollaboration } from '../main/ets/core/tasks/OrcaCollaboration';
+import { resolveTaskRightStatus } from '../main/ets/pages/TaskListPresentation';
 import { TaskStore } from '../main/ets/core/tasks/TaskStore';
 import { parseSession } from '../main/ets/core/tasks/TaskModels';
 import { pruneQueuePresence, queuePresenceTransition } from '../main/ets/core/device-link/ReadPresence';
@@ -151,6 +153,43 @@ function clientSlots(client: DlClient, peerId: string): Promise<DlError>[] {
 
 export default function v132LinkTests(): void {
   describe('v132LinkAlignment', () => {
+    it('shows running from the authoritative Worker list without a modern activity capability', 0, async (): Promise<void> => {
+      const harness = new LinkHarness();
+      const socket = await harness.online();
+      const tasks = new TaskStore();
+      const lead = parseSession(JSON.parse('{"id":"lead","status":"active","orcaRole":"lead"}') as Record<string, Object>);
+      tasks.upsertSession('desktop', lead);
+      const orca = new OrcaCollaboration(harness.client, async (): Promise<void> => {}, (): boolean => true,
+        (device: string, id: string, running: boolean): void => tasks.noteOrcaTeamActivity(device, id, running));
+      const row = (): string => resolveTaskRightStatus('', false, 0,
+        tasks.isOrcaLeadRunning(lead, 'desktop', tasks.orcaRunningLeadKeys()));
+      const reply = (index: number, status: string): void => {
+        const request = socket.invocations()[index];
+        expect((request.payload as Record<string, Object>)['channel']).assertEqual('local-db:orca-workflows:list-workers-by-lead');
+        const response = JSON.parse('{"ok":true,"result":[{"id":"worker","sessionId":"worker-not-in-task-list","status":"'
+          + status + '"}]}') as Object;
+        socket.receive(EnvelopeKind.INVOKE_RESULT, response, request.id, request.dst);
+      };
+      try {
+        expect(row()).assertEqual('time');
+        orca.seedActivity('desktop', ['lead'], 1);
+        orca.seedActivity('desktop', ['lead'], 1);
+        await flushPromises();
+        expect(socket.invocations().length).assertEqual(1);
+        reply(0, 'running');
+        await flushPromises();
+        expect(row()).assertEqual('running');
+        expect(tasks.isOrcaLeadRunning(lead, 'different-desktop', tasks.orcaRunningLeadKeys())).assertFalse();
+        orca.refreshActivity('desktop', 'lead', 1);
+        await flushPromises();
+        reply(1, 'idle');
+        await flushPromises();
+        expect(row()).assertEqual('time');
+      } finally {
+        harness.client.stop();
+      }
+    });
+
     it('reuses only the matching read base and never retries a bad patch more than once', 0, async (): Promise<void> => {
       const harness = new LinkHarness();
       const socket = await harness.online();
