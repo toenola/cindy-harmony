@@ -91,7 +91,7 @@ import { LevelMode } from '@kit.ArkUI';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { TaskMoveDivider } from '../components/task/TaskMoveDivider';
 import { ModelSourceRail } from '../components/model-picker/ModelSourceRail';
-import { GLASS_RIM_WIDTH, glassCardSheen, glassRimColors, glassShadow } from '../components/common/GlassSurface';
+import { GlassCard } from '../components/common/GlassCard';
 import { ModelProviderGroupHeading } from '../components/model-picker/ModelProviderGroupHeading';
 import { pickerComputerSources, pickerPillPresentation, pickerSourceKey } from '../core/model-routing/ModelPickerPresentation';
 import { ComposerPillChoice, RememberedRowSpeed, composerPillChoices, modelRowEffortConfigurable, modelRowMemoryAgent,
@@ -10519,7 +10519,7 @@ export struct TaskPageContent {
     ModelProviderGroupHeading({ title: this.pickerProviderTitle(group),
       account: group.key !== 'picker:favorites' ? group.options[0]?.pickerProviderAccount ?? '' : '',
       computer: this.pickerProviderComputer(group) })
-    Column() {
+    GlassCard() {
       ForEach(group.options, (option: ComposerModelOption, index: number) => {
         if (index > 0) {
           Divider().color($r('app.color.border')).margin({ left: MODEL_ROW_DIVIDER_INSET, right: 12 })
@@ -10551,8 +10551,7 @@ export struct TaskPageContent {
         })
       }, (option: ComposerModelOption) => composerModelKey(option) + ':' + option.pickerHarness + ':' + option.pickerConfigurationId)
 
-    }.width('100%').linearGradient(glassCardSheen()).border({ width: GLASS_RIM_WIDTH, color: glassRimColors() })
-      .borderRadius(UI_RADIUS_CARD).shadow(glassShadow()).clip(true)
+    }
     }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
   }
 

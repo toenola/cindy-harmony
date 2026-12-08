@@ -70,18 +70,25 @@
 | `overlay / task_list_overlay` | `#66262626 / #73000000`、`#59262626 / #73000000` | 旧自绘遮罩，后续迁原生弹层遮罩，不按相近颜色改透明度 |
 | `message_action_surface / chat_header_surface` | `#F6F6F6 / #803B3B3B`、`#E6F8F8F6 / #CC1F1F1E` | 旧动作层和半透明标题底；页迁移时改系统材质而非冒充不透明卡色 |
 | `composer_glass_surface / composer_control_surface / composer_hairline` | `#E6FFFFFF / #E62C2C2A`、`#99FFFFFF / #993C3C3A`、`#59D7D7D4 / #593C3C3A` | 输入区现有玻璃材质的配对回退，保留 alpha 层次 |
-| `glass_sheet_base` | `#59F9F9F7 / #591E1E1E` | 两层玻璃的底层（模型选择器弹层），作为 `backgroundEffect`（半径 30、饱和度 1.6）的色层，中性色约 35%，不压暗也不偏灰 |
-| `glass_content_card / glass_content_card_sheen` | `#73F9F9F7 / #731E1E1E`、`#80FFFFFF / #802A2A2A` | 两层玻璃的上层（弹层里的分组卡片），不加模糊；和底层同一明度，只实一档，顶部到 45% 处有光泽渐变 |
-| `glass_floating_chip / glass_floating_chip_sheen` | `#8CF9F9F7 / #8C1E1E1E`、`#99FFFFFF / #992A2A2A` | AI 推荐回复胶囊，`backgroundEffect`（半径 30、饱和度 1.6）之上的渐变色层，约 55% |
+| `glass_l1_base_tint` | `#59F9F9F7 / #591E1E1E` | 两层玻璃的底层（模型选择器弹层），作为 `backgroundEffect`（半径 30、饱和度 1.6）的色层，中性色约 35%，不压暗也不偏灰 |
+| `glass_l2_card_tint / glass_l2_card_sheen` | `#73F9F9F7 / #731E1E1E`、`#80FFFFFF / #802A2A2A` | 两层玻璃的上层（弹层里的分组卡片），不加模糊；和底层同一明度，只实一档，顶部到 45% 处有光泽渐变 |
+| `glass_l1_float_tint / glass_l1_float_sheen` | `#8CF9F9F7 / #8C1E1E1E`、`#99FFFFFF / #992A2A2A` | AI 推荐回复胶囊，`backgroundEffect`（半径 30、饱和度 1.6）之上的渐变色层，约 55% |
 | `glass_rim_top / glass_rim_side / glass_rim_bottom` | `#CCFFFFFF / #40FFFFFF`、`#59FFFFFF / #1AFFFFFF`、`#26FFFFFF / #0DFFFFFF` | 玻璃面的 1px 高光边，上亮下暗，用于弹层、卡片和胶囊 |
 | `glass_shadow` | `#1F000000 / #66000000` | 玻璃面的柔和阴影，模糊半径 24、向下偏移 6 |
-| `glass_chip_rim_side / glass_chip_rim_bottom` | `#1A000000 / #1AFFFFFF`、`#26000000 / #0DFFFFFF` | AI 推荐回复胶囊的两侧和底边，浅色用淡黑细线勾出边界，深色与 `glass_rim_*` 相同 |
-| `glass_chip_shadow` | `#3D000000 / #66000000` | AI 推荐回复胶囊的阴影，浅色比 `glass_shadow` 深，模糊半径 24、向下偏移 6 |
+| `glass_l1_float_rim_side / glass_l1_float_rim_bottom` | `#1A000000 / #1AFFFFFF`、`#26000000 / #0DFFFFFF` | AI 推荐回复胶囊的两侧和底边，浅色用淡黑细线勾出边界，深色与 `glass_rim_*` 相同 |
+| `glass_l1_float_shadow` | `#3D000000 / #66000000` | AI 推荐回复胶囊的阴影，浅色比 `glass_shadow` 深，模糊半径 24、向下偏移 6 |
 | `chat_fab_surface / chat_fab_border` | `#CCFFFFFF / #CC2C2C2A`、`#59D7D7D4 / #593C3C3A` | 悬浮回退，待页面跟宿主材质收敛 |
 | `chat_overlay_surface / chat_overlay_text` | 两态 `#E6000000 / #FFFFFF`（底/前景） | 图片等媒体覆盖层保持深底配浅字，禁用作一般 UI |
 | `usage_chart_teal`、`usage_chart_pink`、`usage_chart_purple`、`usage_chart_other`、`usage_quota_plenty` | `#53a89d / #75bfb4`、`#df83b0 / #e79fc1`、`#ab7bc6`、`#969696`、`#14B8A6 / #2DD4BF` | 数据分类和额度刻度，不是操作色。分类与操作、警告语义分离 |
 | `usage_chart_blue`、`usage_chart_amber` | `#3568BA / #80ACF6`、`#986018 / #F4B75C` | R15 独立数据系列颜色，选择仍以勾选标记表达，不跟随系统 brand 或告警色 |
 | 文件批注墨色、品牌/来源图形 | 内容资产现有值，批注 `#ec4747` | 是输出内容/图形身份而非界面危险色，不随状态色替换 |
+
+各表面的颜色只在 `entry/src/main/resources/{base,dark}/element/color.json` 定义。以上模型弹层、分组卡、独立推荐胶囊为 **B**；来源标识见 §3.3。
+
+| 新增语义色 | 浅／深 | 用途 |
+| --- | --- | --- |
+| `glass_l3_control_tint / glass_l3_control_rim_top` | `#1FF9F9F7 / #1F1E1E1E`、`#40FFFFFF / #26FFFFFF` | 卡内小控件色膜约 12%，顶光 25/15%，C |
+| `glass_l3_control_shadow` | `#14000000 / #33000000` | 卡内局部影 8/20%，C |
 
 ### 2.2 字阶和间距
 
@@ -98,11 +105,13 @@
 | 用途 | 鸿蒙角色及 API 26 | 应用 Token / 回退与模式 |
 | --- | --- | --- |
 | 紧贴 / 行内 / 同组 / 页边 / 区块 | `sys.float.padding_level2/4/6/8/12` 类别 | `UI_SPACE_TIGHT/INLINE/GROUP/PAGE/SECTION` = 4/8/12/16/24vp。宽屏页边取栅格和栏宽约束；两态同值 |
-| 小控件 / 内容容器 / 卡片 | `sys.float.corner_radius_level4/6/10` 类别 | `UI_RADIUS_SMALL_CONTROL/CONTENT/CARD` = 8/12/20vp。原生组件不覆盖默认。旧 CONTROL、CONTAINER、PILL 保留为兼容别名；胶囊取控件半高，兼容常量 999vp 由边界夹限 |
+| 圆角档 | 鸿蒙同类一致、按层选择，A | 0/4/8/12/16/20/24/32vp 及全圆（短边一半）。只从 `UiSurfaceTokens.ets` 选；原生默认不覆盖 |
+| 圆角落位 | 小控件 8、常规输入和描边设置组 12（保留）、普通正文主卡可用 16、模型分组卡 20（B） | `UI_RADIUS_SMALL_CONTROL/CONTENT/CARD`。24 为自绘常规对话框候选（C），模型弹层上 32／贴底 0（B），原生菜单／对话框／Toast 仍由系统决定 |
+| 裁切圆角 | 胶囊／圆按钮为全圆，A | `UI_RADIUS_CAPSULE` 为现有 999vp 夹限写法；52vp 输入框 R26 保留（B）。仅真正等距内缩的同一形状每角按 `max(0, 外圆角−内缩)` 算（C），不同容器不强制同心 |
 | 深度与材质 | 系统深度 / HDS 材质，ArkUI `ShadowStyle` 与原生组件默认 | 不给常驻卡片套浮层阴影，仅真实浮层使用系统阴影；材质不可用时回退配对表面+分隔色，亮暗各验 |
 | 标准 / 紧凑操作图标 | 系统 HMSymbol（`sys.symbol.*`）优先 | `UI_ICON_SIZE_STANDARD/COMPACT` = 24/20vp 视觉目标。24vp 自绘操作基线 `UI_ICON_CUSTOM_STROKE` = 2vp，按比例缩放，不硬套到 HMSymbol、品牌图形或业务图表 |
 | 图标按钮热区 | 系统 Button 原生互动与辅助语义 | `UI_TOUCH_TARGET_MIN` = 44vp，常用按钮宽高均从这档起。glyph 不等于热区，扩展区不得抢相邻控件，带可朗读动作名、focus 与按压反馈。分隔把手例外需有等效操作 |
-| 动效 | 首选系统 Navigation、Menu、Sheet、原生按压和系统偏好 | 自绘反馈 80ms、轻量显隐 150ms、布局 200ms、加载循环 1000ms，两态同值；`UI_MOTION_*_MS` 在 UiKit，保留旧名称。入场 EaseOut、退场 EaseIn、布局 EaseInOut，跟手不补间，弹性复位单独核对。没有通用 250ms 档。减弱动效时用轻淡入或立即完成，不影响状态提交 |
+| 动效 | 首选系统 Navigation、Menu、Sheet、原生按压和系统偏好 | 自绘反馈 80ms、轻量显隐 150ms、布局 200ms、加载循环 1000ms，两态同值；`UI_MOTION_*_MS` 在 UiSurfaceTokens，UiKit 复导出现有名称。入场 EaseOut、退场 EaseIn、布局 EaseInOut，跟手不补间，弹性复位单独核对。没有通用 250ms 档。减弱动效时用轻淡入或立即完成，不影响状态提交 |
 
 ## 3. 组件选型表
 
@@ -161,25 +170,23 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 
 ### 3.3 材质与 Z 轴层级
 
-用户决定于 2026-11-29。华为官方文档对 ArkUI 沉浸光感的生效范围说明如下。
-[沉浸光感概述](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/arkts-immersive-light-sense-overview/)
+2026-12-08 确认以现行模型选择器为自绘表面基准，先执行、真机看效果后再调。**A** 是官方档位或原则，**B** 是 Cindy 已批准的实值或做法，**C** 是本次批准纳入的项目标准，实际迁移分批完成。来源和历史详见 [已确认草案](version/v1.5.0/表面圆角与玻璃材质-草案.md) 与 [决策记录](decision-log.md)。
 
-> 其他组件仅在Navigation/NavDestination标题栏或横向Tabs中barPosition为BarPosition.End的底部TabBar中生效。在其他区域中设置沉浸光感效果不生效。
-
-指定系统弹层和 Slider / Toggle / Select 可以在整个页面生效。自绘的 `UiPaneSheet` 是普通 Stack，
-不等同系统弹层。遇到材质不显示，先检查节点所在的生效范围，不要归因于模拟器或用
-`isImmersiveMaterialSupported()` 代替范围判断。该检查只代表设备支持，不能让普通容器生效。
-
-| 层级（从内容向上） | 材质规则 |
+| 层级 | 配方与来源 |
 | --- | --- |
-| 内容层 | 不使用材质。 |
-| 贴内容的悬浮元素 | 运行状态胶囊和跳底按钮各自使用 `COMPONENT_REGULAR`，仅在控件可见时绘制。AI 推荐回复胶囊会盖住正文和消息操作行，因此用 `backgroundEffect`（半径 30、饱和度 1.6）加 `glass_floating_chip` 渐变，配顶部白色高光、`glass_chip_rim_*` 两侧和底边细线以及 `glass_chip_shadow` 阴影（用户决定，见 decision-log 2026-12-08）。 |
-| 常驻悬浮层 | 会话整片底部背板、批量操作栏用 `COMPONENT_THICK`。HDS 标题栏和 HdsTabs 底栏沿用原生 `systemMaterialEffect` 的 IMMERSIVE / ADAPTIVE，自定义浮动图标背板用 `COMPONENT_REGULAR`。 |
-| 临时弹层 | 自绘 UiPaneSheet 使用 `COMPONENT_ULTRA_THICK` 加语义半透明底色，保证正文可读。模型选择器例外，使用 `glass` 变体，做成两层玻璃：面板直接设 `backgroundEffect`（半径 30、饱和度 1.6），色层为约 35% 的中性 `glass_sheet_base`；`COMPONENT_ULTRA_THICK` 会把背景抹成均匀色块，透不出内容，所以不用；分组卡片与底层同一明度、只实一档，不再加模糊，层次靠上亮下暗的高光边、柔和阴影和顶部光泽，不靠明暗差（用户决定，见 decision-log 2026-12-08）。模糊不要写在 `.background(@Builder)` 的子节点上，模拟器实测这样不会模糊背后内容。系统菜单和弹窗继续使用各自原生能力。 |
+| L0 正文和设置页 | 默认无玻璃、无投影；设置描边组保持 12vp，不为统一而改为半透明。 |
+| L1 弹层基座 `SheetBase` | 在宿主节点用 `backgroundEffect`，半径 30vp、饱和度 1.6、brightness 默认 1，35% 色膜（B）。标准 rim 仅顶和两侧，底贴屏不描；上角 32vp，底角 0。 |
+| L1 独立浮控 `FloatingGlass` | 直接盖正文的推荐胶囊才独立采样，30vp/1.6、55% 色膜，60% 顶端光泽到 60% 位置回底色，沿用独立浮控边与影（B）。此配方不套到卡内第三层。 |
+| L2 卡 `GlassCard` | 不采样背景，用 45% 同色相色膜；50% 顶端光泽到 45% 位置回底色，标准 rim 四边和阴影，圆角 20vp（B）。有实质分组才用卡，不给每行另加一层。 |
+| L3 卡内 `LocalControl` | 默认透明，确需区分局部小控件才用 12% 色膜、仅顶光、局部影；无 blur、无整面光泽（C）。不再做满宽卡或第四层。 |
+| 系统及既有例外 | HDS Navigation／Tabs 保留 IMMERSIVE / ADAPTIVE（A），系统菜单、确认、原生 `bindSheet` 仍由系统处理。非模型自绘 Sheet、输入区、跳底、语音与运行状态的现行外观暂不变，后续再做已授权的批次。 |
 
-模拟器实测，贴内容悬浮的小胶囊和圆按钮使用 `BlurStyle.COMPONENT_REGULAR`，浅色下
-`COMPONENT_THIN` 几乎看不出。常驻悬浮层仍用 `COMPONENT_THICK`，自绘弹层仍用
-`COMPONENT_ULTRA_THICK`。
+- **轮廓与高度**：rim 统一 1 个物理像素。标准浅／深顶 80/25%、侧 35/10%、底 15/5%。独立胶囊顶光同标准，浅色侧／底改黑 10/15%，深色沿用标准（B）。平面无影，局部影 radius 4、XY=(0,1)、黑 8/20%（C）；玻璃基座与分组卡 radius 24、XY=(0,6)、黑 12/40%，独立胶囊相同几何、浅色影加至 24%（B）。同一背景只由一层采样，层次用光泽、边光和阴影，不用明暗差。模糊设在宿主本身，不能放到 `.background(@Builder)` 的子节点。
+- **状态与遮罩**：按压 10%、悬停 8%（A 参考、C 应用），选择为 12% 品牌色膜加勾选或等价语义（C）；禁用前景 38%、必要时局部底 12%（A 参考、C 应用），不淡化整个玻璃表面。现行自绘模态遮罩浅／深 40/45%（C），非模态无幕（A）；不把遮罩当作玻璃色膜或高度。第 1 批不接入这些新状态样式。
+- **动效与光环**：自绘 Sheet 入场 200ms EaseOut、退场 150ms EaseIn、遮罩显隐 150ms（C，保留现行绑定）。减弱动效时优先无位移缩放、至多 80ms 淡变（C，后续试点）。仅活动语义可用 Orca 光环约 6–10vp、24–66%、1050ms 单程 EaseInOut（B），离开/后台停动，减弱动效保持静态。原生转场仍交系统（A）。
+- **实现单一来源**：色板只改浅深 `color.json` 对应语义名；圆角、模糊、阴影几何、rim 宽、光泽停靠点及时间曲线只改 `components/common/UiSurfaceTokens.ets`；`UiSurfaceModifiers.ets` 应用配方，`GlassCard.ets` 提供内容槽。 `UiKit.ets` 复导出已有调用名。组件以语义选档，不在页面复制色值、几何或转场。贴底边、安全区、焦点、栏位及系统样式仍按场景，不由配方决定。
+
+ArkUI 通用 `systemMaterial` 生效面受组件和设备限制。给普通自绘 Stack 赋值不会生效；设备支持检查也不代表节点支持。HDS 使用原生 `systemMaterialEffect`；部分原生弹层接口虽支持，当前不主动启用，避免已观察到的闪烁及与自绘样式冲突。[华为沉浸光感适配](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/arkts-immersive-light-sense-component-adaptation/)
 
 会变化的样式状态（如 `backdropNeeded`、`jumpBackdropNeeded`、选中态和可用态）不要经
 `.background(@Builder)` 或 `@Builder` 按值参数传入。这些路径可停留在首帧值，模拟器上已

@@ -1,0 +1,51 @@
+export const UI_RADIUS_NONE = 0;
+export const UI_RADIUS_XS = 4;
+export const UI_RADIUS_LARGE = 16;
+export const UI_RADIUS_DIALOG = 24;
+export const UI_RADIUS_SHEET_TOP = 32;
+export const UI_RADIUS_SMALL_CONTROL = 8;
+export const UI_RADIUS_CONTENT = 12;
+export const UI_RADIUS_CARD = 20;
+export const UI_RADIUS_CAPSULE = 999;
+export const UI_RADIUS_CONTROL = UI_RADIUS_SMALL_CONTROL;
+export const UI_RADIUS_CONTAINER = UI_RADIUS_CONTENT;
+export const UI_RADIUS_PILL = UI_RADIUS_CAPSULE;
+
+export const UI_GLASS_BLUR_RADIUS = 30;
+export const UI_GLASS_SATURATION = 1.6;
+
+export const UI_MOTION_FEEDBACK_MS = 80;
+export const UI_MOTION_REVEAL_MS = 150;
+export const UI_MOTION_LAYOUT_MS = 200;
+export const UI_MOTION_BUSY_CYCLE_MS = 1000;
+export const UI_MOTION_INSTANT = UI_MOTION_FEEDBACK_MS;
+export const UI_MOTION_FAST = UI_MOTION_REVEAL_MS;
+export const UI_MOTION_BASE = UI_MOTION_LAYOUT_MS;
+export const UI_MOTION_SPINNER_CYCLE = UI_MOTION_BUSY_CYCLE_MS;
+
+export const UI_CURVE_ENTER: Curve = Curve.EaseOut;
+export const UI_CURVE_EXIT: Curve = Curve.EaseIn;
+export const UI_CURVE_MOVE: Curve = Curve.EaseInOut;
+
+
+export const GLASS_RIM_WIDTH = '1px';
+export const GLASS_SHADOW_RADIUS = 24;
+export const GLASS_SHADOW_OFFSET_Y = 6;
+export const GLASS_CARD_SHEEN_STOP = 0.45;
+export const GLASS_FLOAT_SHEEN_STOP = 0.6;
+export const GLASS_LOCAL_SHADOW_RADIUS = 4;
+export const GLASS_LOCAL_SHADOW_OFFSET_Y = 1;
+export const SURFACE_HOVER_OPACITY = 0.08;
+export const SURFACE_PRESSED_OPACITY = 0.10;
+export const SURFACE_SELECTED_OPACITY = 0.12;
+export const SURFACE_DISABLED_CONTENT_OPACITY = 0.38;
+export const SURFACE_DISABLED_CONTAINER_OPACITY = 0.12;
+export const SURFACE_REDUCED_MOTION_MS = UI_MOTION_FEEDBACK_MS;
+
+export const ACTIVITY_HALO_RADIUS = 30;
+export const ACTIVITY_HALO_PEAK_OPACITY = 0.66;
+export const ACTIVITY_HALO_LOW_OPACITY = 0.24;
+export const ACTIVITY_HALO_LOW_SCALE = 0.87;
+export const ACTIVITY_HALO_HALF_PERIOD_MS = 1050;
+export const ACTIVITY_HALO_INNER_STOP = 0.77;
+export const ACTIVITY_HALO_PEAK_STOP = 0.84;

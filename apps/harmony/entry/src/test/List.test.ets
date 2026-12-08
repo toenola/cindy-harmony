@@ -1,3 +1,4 @@
+import uiSurfaceRecipesTests from './UiSurfaceRecipes.test';
 import workerSheetLayoutTests from './WorkerSheetLayout.test';
 import v143MessageStateTests from './V143MessageState.test';
 import v143VisualsTests from './V143Visuals.test';
@@ -68,6 +69,7 @@ export default function testsuite() {
   incomingComposerDraftBridgeTests();
   modelRoutingTests();
   modelPickerLogicTests();
+  uiSurfaceRecipesTests();
   workerSheetLayoutTests();
   modelRouteAcpTests();
   controllerCapabilitiesTests();

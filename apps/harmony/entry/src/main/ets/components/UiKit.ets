@@ -1,3 +1,9 @@
+import { UI_MOTION_INSTANT, UI_MOTION_FAST, UI_MOTION_BASE, UI_CURVE_ENTER, UI_CURVE_EXIT, UI_CURVE_MOVE } from './common/UiSurfaceTokens';
+export { UI_RADIUS_SMALL_CONTROL, UI_RADIUS_CONTENT, UI_RADIUS_CARD, UI_RADIUS_CAPSULE, UI_RADIUS_CONTROL,
+  UI_RADIUS_CONTAINER, UI_RADIUS_PILL, UI_MOTION_FEEDBACK_MS, UI_MOTION_REVEAL_MS, UI_MOTION_LAYOUT_MS,
+  UI_MOTION_BUSY_CYCLE_MS, UI_MOTION_INSTANT, UI_MOTION_FAST, UI_MOTION_BASE, UI_MOTION_SPINNER_CYCLE,
+  UI_CURVE_ENTER, UI_CURVE_EXIT, UI_CURVE_MOVE } from './common/UiSurfaceTokens';
+
 /** 共享 UI 角色与兼容桥接，见 apps/harmony/docs/harmony-ui-design.md。 */
 
 // ArkUI 的 fontSize 使用 fp，正文随系统字号，不在此另外乘 fontSizeScale。
@@ -65,36 +71,10 @@ export const UI_SPACE_GROUP = 12;
 export const UI_SPACE_PAGE = 16;
 export const UI_SPACE_SECTION = 24;
 
-export const UI_RADIUS_SMALL_CONTROL = 8;
-export const UI_RADIUS_CONTENT = 12;
-export const UI_RADIUS_CARD = 20;
-export const UI_RADIUS_CAPSULE = 999; // 由实际控件尺寸限制为半高
-export const UI_RADIUS_CONTROL = UI_RADIUS_SMALL_CONTROL;
-export const UI_RADIUS_CONTAINER = UI_RADIUS_CONTENT;
-export const UI_RADIUS_PILL = UI_RADIUS_CAPSULE;
-
 export const UI_ICON_SIZE_STANDARD = 24;
 export const UI_ICON_SIZE_COMPACT = 20;
 export const UI_ICON_CUSTOM_STROKE = 2; // 24vp 自绘操作图标的基线，不用于 HMSymbol
 export const UI_TOUCH_TARGET_MIN = 44;
-export const UI_GLASS_BLUR_RADIUS = 30;
-export const UI_GLASS_SATURATION = 1.6;
-
-/** ArkUI 默认转场优先，这些档位仅供应用自绘的局部场景使用。 */
-export const UI_MOTION_FEEDBACK_MS = 80;
-export const UI_MOTION_REVEAL_MS = 150;
-export const UI_MOTION_LAYOUT_MS = 200;
-export const UI_MOTION_BUSY_CYCLE_MS = 1000;
-export const UI_MOTION_INSTANT = UI_MOTION_FEEDBACK_MS;
-export const UI_MOTION_FAST = UI_MOTION_REVEAL_MS;
-export const UI_MOTION_BASE = UI_MOTION_LAYOUT_MS;
-export const UI_MOTION_SPINNER_CYCLE = UI_MOTION_BUSY_CYCLE_MS;
-
-/** 进入/展开使用的 ease-out 曲线；收起用 EaseIn，位移/尺寸用 EaseInOut。 */
-export const UI_CURVE_ENTER: Curve = Curve.EaseOut;
-export const UI_CURVE_EXIT: Curve = Curve.EaseIn;
-export const UI_CURVE_MOVE: Curve = Curve.EaseInOut;
-
 /** 列表行/卡片的统一按压反馈（HarmonyOS 推荐 spring 动效）。 */
 export const UI_CLICK_EFFECT: ClickEffect = {
   level: ClickEffectLevel.LIGHT,

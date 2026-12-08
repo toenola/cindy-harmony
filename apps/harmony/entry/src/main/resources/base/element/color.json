@@ -201,17 +201,20 @@
     {"name": "usage_chart_amber", "value": "#986018"},
     {"name": "project_symbol_brand_accent", "value": "#F70121"},
     {"name": "floating_control_rim", "value": "#00000000"},
-    {"name": "glass_sheet_base", "value": "#59F9F9F7"},
-    {"name": "glass_content_card", "value": "#73F9F9F7"},
-    {"name": "glass_content_card_sheen", "value": "#80FFFFFF"},
-    {"name": "glass_floating_chip", "value": "#8CF9F9F7"},
-    {"name": "glass_floating_chip_sheen", "value": "#99FFFFFF"},
+    {"name": "glass_l1_base_tint", "value": "#59F9F9F7"},
+    {"name": "glass_l2_card_tint", "value": "#73F9F9F7"},
+    {"name": "glass_l2_card_sheen", "value": "#80FFFFFF"},
+    {"name": "glass_l1_float_tint", "value": "#8CF9F9F7"},
+    {"name": "glass_l1_float_sheen", "value": "#99FFFFFF"},
     {"name": "glass_rim_top", "value": "#CCFFFFFF"},
     {"name": "glass_rim_side", "value": "#59FFFFFF"},
     {"name": "glass_rim_bottom", "value": "#26FFFFFF"},
     {"name": "glass_shadow", "value": "#1F000000"},
-    {"name": "glass_chip_rim_side", "value": "#1A000000"},
-    {"name": "glass_chip_rim_bottom", "value": "#26000000"},
-    {"name": "glass_chip_shadow", "value": "#3D000000"}
+    {"name": "glass_l1_float_rim_side", "value": "#1A000000"},
+    {"name": "glass_l1_float_rim_bottom", "value": "#26000000"},
+    {"name": "glass_l1_float_shadow", "value": "#3D000000"},
+    {"name": "glass_l3_control_tint", "value": "#1FF9F9F7"},
+    {"name": "glass_l3_control_rim_top", "value": "#40FFFFFF"},
+    {"name": "glass_l3_control_shadow", "value": "#14000000"}
   ]
 }

@@ -5,9 +5,9 @@ import {
   PromptRecommendationInput, PromptRecommendationResult, PromptRecommendationController, PromptRecommendationVisibility,
   recommendationScope, requestPromptRecommendation,
 } from '../core/messages/PromptRecommendation';
-import { CHAT_COMPOSER_MAX_WIDTH, UI_GLASS_BLUR_RADIUS, UI_GLASS_SATURATION, UI_RADIUS_PILL, UI_CLICK_EFFECT, uiAnimateFastState, uiFontSize, uiLineHeight } from './UiKit';
+import { CHAT_COMPOSER_MAX_WIDTH, UI_CLICK_EFFECT, uiAnimateFastState, uiFontSize, uiLineHeight } from './UiKit';
 import { HarmonySettingsGroup } from './SettingsRows';
-import { GLASS_RIM_WIDTH, glassChipRimColors, glassChipSheen, glassChipShadow } from './common/GlassSurface';
+import { FloatingGlass } from './common/UiSurfaceModifiers';
 import { harmonyV12String } from '../core/HarmonyStrings';
 
 @Component
@@ -92,11 +92,8 @@ export struct PromptRecommendationPanel {
         .type(ButtonType.Capsule).buttonStyle(ButtonStyleMode.TEXTUAL)
         .constraintSize({ minHeight: 44, maxWidth: '100%' })
         .padding({ left: 14, right: 14, top: 4, bottom: 4 })
-        .backgroundEffect({ radius: UI_GLASS_BLUR_RADIUS, saturation: UI_GLASS_SATURATION })
-        .linearGradient(glassChipSheen())
-        .border({ width: GLASS_RIM_WIDTH, color: glassChipRimColors() })
-        .shadow(glassChipShadow())
-        .borderRadius(UI_RADIUS_PILL).clip(true).clickEffect(UI_CLICK_EFFECT)
+        .attributeModifier(new FloatingGlass())
+        .clip(true).clickEffect(UI_CLICK_EFFECT)
         .accessibilityText(this.prompt).accessibilityDescription($r('app.string.prompt_recommendation_dismiss'))
         .translate({ x: this.dragX }).onClick(() => this.accept())
         .gesture(PanGesture({ direction: PanDirection.Horizontal, distance: 8 })

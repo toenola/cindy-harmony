@@ -1,15 +1,13 @@
 import { accessibility } from '@kit.AccessibilityKit';
 import { UI_APP_FOREGROUND_STORAGE_KEY } from '../UiKit';
 
-const HALO_RADIUS = 30;
-const HALO_PEAK_OPACITY = 0.66;
-const HALO_LOW_OPACITY = 0.24;
-const HALO_LOW_SCALE = 0.87;
+import { ACTIVITY_HALO_HALF_PERIOD_MS, ACTIVITY_HALO_INNER_STOP, ACTIVITY_HALO_LOW_OPACITY, ACTIVITY_HALO_LOW_SCALE,
+  ACTIVITY_HALO_PEAK_OPACITY, ACTIVITY_HALO_PEAK_STOP, ACTIVITY_HALO_RADIUS, UI_CURVE_MOVE } from '../common/UiSurfaceTokens';
 
 @Component
 export struct OrcaWorkerHalo {
   @StorageProp(UI_APP_FOREGROUND_STORAGE_KEY) @Watch('syncBreath') private appForeground: boolean = true;
-  @State private haloOpacity: number = HALO_PEAK_OPACITY;
+  @State private haloOpacity: number = ACTIVITY_HALO_PEAK_OPACITY;
   @State private haloScale: number = 1;
   private breathing: boolean = false;
   private visible: boolean = false;
@@ -30,21 +28,21 @@ export struct OrcaWorkerHalo {
     if (this.breathing === active) return;
     this.breathing = active;
     if (active) {
-      this.getUIContext().animateTo({ duration: 1050, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate },
-        (): void => { this.haloOpacity = HALO_LOW_OPACITY; this.haloScale = HALO_LOW_SCALE; });
+      this.getUIContext().animateTo({ duration: ACTIVITY_HALO_HALF_PERIOD_MS, curve: UI_CURVE_MOVE, iterations: -1, playMode: PlayMode.Alternate },
+        (): void => { this.haloOpacity = ACTIVITY_HALO_LOW_OPACITY; this.haloScale = ACTIVITY_HALO_LOW_SCALE; });
     } else {
-      this.getUIContext().animateTo({ duration: 0 }, (): void => { this.haloOpacity = HALO_PEAK_OPACITY; this.haloScale = 1; });
+      this.getUIContext().animateTo({ duration: 0 }, (): void => { this.haloOpacity = ACTIVITY_HALO_PEAK_OPACITY; this.haloScale = 1; });
     }
   }
 
   build() {
     Row() {}
-      .width(HALO_RADIUS * 2)
-      .height(HALO_RADIUS * 2)
+      .width(ACTIVITY_HALO_RADIUS * 2)
+      .height(ACTIVITY_HALO_RADIUS * 2)
       .radialGradient({
-        center: [HALO_RADIUS, HALO_RADIUS],
-        radius: HALO_RADIUS,
-        colors: [[Color.Transparent, 0], [Color.Transparent, 0.77], [$r('sys.color.brand'), 0.84], [Color.Transparent, 1]],
+        center: [ACTIVITY_HALO_RADIUS, ACTIVITY_HALO_RADIUS],
+        radius: ACTIVITY_HALO_RADIUS,
+        colors: [[Color.Transparent, 0], [Color.Transparent, ACTIVITY_HALO_INNER_STOP], [$r('sys.color.brand'), ACTIVITY_HALO_PEAK_STOP], [Color.Transparent, 1]],
       })
       .opacity(this.haloOpacity)
       .scale({ x: this.haloScale, y: this.haloScale })

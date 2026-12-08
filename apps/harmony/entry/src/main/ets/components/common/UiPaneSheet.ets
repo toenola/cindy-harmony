@@ -1,8 +1,8 @@
 import { workerSheetMaxHeight } from '../../core/tasks/WorkerSheetLayout';
 import { window } from '@kit.ArkUI';
-import { GLASS_RIM_WIDTH, glassRimColors, glassShadow } from './GlassSurface';
+import { SheetBase, sheetSurfaceCorners } from './UiSurfaceModifiers';
 import { PANE_SHEET_HANDLE_EXTENT, paneSheetTallExtent } from './PaneSheetExtent';
-import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_GLASS_BLUR_RADIUS, UI_GLASS_SATURATION, UI_MOTION_BASE,
+import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE,
   UI_MOTION_FAST, UI_RADIUS_PILL } from '../UiKit';
 
 export enum UiPaneSheetDetent {
@@ -12,7 +12,6 @@ export enum UiPaneSheetDetent {
   Large,
 }
 
-const PANE_SHEET_RADIUS = 32;
 const PANE_SHEET_DISMISS_DISTANCE = 72;
 
 /** Mount as the last overlay in the owning pane, above its content and below full-screen previews. */
@@ -125,7 +124,7 @@ export struct UiPaneSheet {
     if (!this.glass) {
       Row()
         .width('100%').height('100%')
-        .borderRadius({ topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 })
+        .borderRadius(sheetSurfaceCorners())
         .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
         .backgroundColor($r('app.color.composer_glass_surface'))
     }
@@ -185,13 +184,7 @@ export struct UiPaneSheet {
     .height(this.panelExtent())
     .constraintSize({ maxHeight: this.maxExtent() })
     .background(this.surfaceBackdrop)
-    .borderRadius(this.glass ? { topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 } : 0)
-    .backgroundEffect(this.glass
-      ? { radius: UI_GLASS_BLUR_RADIUS, saturation: UI_GLASS_SATURATION, color: $r('app.color.glass_sheet_base') }
-      : { radius: 0 })
-    .border(this.glass ? { width: { top: GLASS_RIM_WIDTH, left: GLASS_RIM_WIDTH, right: GLASS_RIM_WIDTH, bottom: 0 }, color: glassRimColors() }
-      : { width: 0 })
-    .shadow(this.glass ? glassShadow() : { radius: 0 })
+    .attributeModifier(new SheetBase(this.glass))
     .clip(false)
     // 固定/auto 高度的组件无法向下 expandSafeArea；改由外层 Stack 延伸到底边，面板贴底并为指示条留白。
     .padding({ bottom: this.coversSystemBottom() ? this.systemBottomInset : 0 })
