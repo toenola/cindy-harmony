@@ -14,7 +14,8 @@ import { UiActionButton, UiActionKind, UiIconButton } from '../components/common
 import { UiPanelHeading } from '../components/common/UiNavigation';
 import { UiEmptyState } from '../components/common/UiStatus';
 import { requestProjectSettingsClose } from '../components/projects/ProjectSettingsPanel';
-import { WorkdirBrowser, workdirBrowserSheetOptions } from './files/WorkdirBrowser';
+import { WorkdirBrowser } from './files/WorkdirBrowser';
+import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { ConfigurationConstant } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RelayRoute } from '../core/device-link/RelayRoute';
@@ -589,6 +590,7 @@ struct TaskListPage {
   }
 
   onBackPress(): boolean {
+    if (this.projectFolderOpen) { this.projectFolderOpen = false; return true; }
     if (this.bulkMoreOpen) { this.bulkMoreOpen = false; return true; }
     if (this.moduleRequest !== null) {
       if (this.moduleBack?.()) return true;
@@ -1545,6 +1547,7 @@ struct TaskListPage {
       WorkdirBrowser({
         device: this.projectFolderDevice,
         workdir: this.projectFolderRoot,
+        paneGlass: true,
         deviceName: this.devices.find((peer: PresenceSnapshot): boolean =>
           peer.deviceId === this.projectFolderDevice)?.deviceName ?? '',
         close: (): void => { this.projectFolderOpen = false; },
@@ -2812,13 +2815,6 @@ struct TaskListPage {
           [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
         .hitTestBehavior(HitTestMode.None)
       Stack() {
-        // Keep the project folder sheet mounted independently of search and list filters.
-        Column() {}
-          .width(0)
-          .height(0)
-          .bindSheet($$this.projectFolderOpen, this.projectFolderSheet(),
-            workdirBrowserSheetOptions((): void => { this.projectFolderOpen = false; }))
-
         Row() {
           this.taskListPane()
           if (this.foldGapWidth() > 0) { Blank().width(this.foldGapWidth()) }
@@ -2930,6 +2926,11 @@ struct TaskListPage {
 
         if (this.bulkMode) {
           this.bulkActionBar()
+        }
+        if (this.projectFolderOpen) {
+          UiPaneSheet({ detent: UiPaneSheetDetent.Large, ownHeader: true, scrollBody: false,
+            keyboardInset: this.foregroundKeyboardInset(), onRequestClose: (): void => { this.projectFolderOpen = false; },
+            content: (): void => { this.projectFolderSheet(); } }).zIndex(2)
         }
       }
       .width(this.viewportWidth > 0 ? this.foregroundWidth() : '100%')
@@ -3517,6 +3518,12 @@ struct TaskListPage {
           // Keep the same snapshot until the matching detail is ready; the detail applies it once.
           initialPresentation: this.initialPresentationForPane(pane),
           paneDeviceId: pane.deviceId,
+          onSelectSideChat: (device: string, sessionId: string): void => {
+            if (!this.paneSelected(pane)) return;
+            this.setSelectedTask(device, sessionId, '');
+            this.showSelectedTask();
+            this.routeSelectionKey = this.selectedTaskKey();
+          },
           allowSideBySide: this.splitLayoutEnabled() && !this.safeWindowMultiWindow,
           paneSessionId: pane.sessionId,
           paneMessageClientId: this.paneSelected(pane) ? this.selectedMessageClientId : '',

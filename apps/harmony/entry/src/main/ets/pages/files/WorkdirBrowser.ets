@@ -26,7 +26,7 @@ import { workdirDownloadPercent } from '../../core/files/WorkdirDownloadState';
 import { MermaidDiagramView } from '../../components/MermaidDiagramView';
 import { MdBlock, parseMarkdown } from '../../core/messages/MarkdownParser';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiSheetOptions, uiToast } from '../../components/common/UiOverlay';
+import { uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiToast } from '../../components/common/UiOverlay';
 import { UI_FONT_CHART_LABEL, UI_FONT_LIST_TITLE, UI_FONT_TITLE_S, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_ICON_SIZE_STANDARD, UI_TOUCH_TARGET_MIN, UI_RADIUS_CONTENT, UI_ICON_CLICK_EFFECT, UI_LIST_CLICK_EFFECT, UI_RADIUS_CONTROL, UI_RADIUS_PILL } from '../../components/UiKit';
 import { i18n } from '@kit.LocalizationKit';
 import { AppServices } from '../../core/AppServices';
@@ -37,17 +37,6 @@ import { WorkdirEntry, WorkdirReadFence, WorkdirRequest, WorkdirWatchDebounce, w
 const THUMB_WIDTH = 76;
 const THUMB_HEIGHT = 96;
 /** 标题栏左右两侧等宽（右侧胶囊放两个 44vp 图标按钮），保证标题居中。 */
-
-/**
- * 文件夹浏览页自带一层导航标题栏（返回 / 标题 / 搜索与更多），宿主 bindSheet 时不再显示系统标题和关闭按钮，
- * 避免两层标题（docs/overlay-standard.md §3.2 例外）。根目录时标题栏左侧按钮即「关闭」。
- */
-export function workdirBrowserSheetOptions(onDisappear: () => void): SheetOptions {
-  const options = uiSheetOptions('', onDisappear, SheetSize.LARGE);
-  options.title = undefined;
-  options.showClose = false;
-  return options;
-}
 
 /** 文件大小：与 iOS 一致，1 位小数（≥100 取整），如 2.1 KB、7.0 KB、128 KB。 */
 function workdirSizeLabel(bytes: number): string {

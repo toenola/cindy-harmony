@@ -29,6 +29,19 @@ class MutationClient extends DlClient {
   }
 }
 
+class OrdinaryListClient extends DlClient {
+  constructor() { super(new DlClientOptions()); }
+  async invoke(_device: string, options: DlInvokeOptions): Promise<Envelope> {
+    const env = new Envelope();
+    env.kind = 'invoke-result';
+    const result = options.channel === 'local-db:sessions:list'
+      ? '{"ok":true,"result":[{"id":"task","status":"active","agentKind":"acp","providerId":"plugin:pi"}]}'
+      : '{"ok":true,"result":[]}';
+    env.payload = JSON.parse(result) as Object;
+    return env;
+  }
+}
+
 function seed(store: TaskStore, enabled: boolean = true): void {
   const peer = new PresenceSnapshot(); peer.deviceId = 'host'; peer.platform = 'darwin'; peer.online = true; peer.remoteControlEnabled = enabled;
   store.handlePresence(peer);
@@ -38,6 +51,29 @@ function seed(store: TaskStore, enabled: boolean = true): void {
 
 export default function taskMutationOutcomeTests(): void {
   describe('TaskMutationOutcome', () => {
+    it('ordinary snapshot preserves the open Pi plugin side chat and does not restore it after close', 0, async () => {
+      const store = new TaskStore();
+      store.attach(new OrdinaryListClient());
+      seed(store);
+      const draft = new RemoteSession();
+      draft.id = 'child'; draft.parentSessionId = 'task'; draft.source = 'side-chat';
+      draft.agentKind = 'acp'; draft.providerId = 'plugin:pi'; draft.status = 'active';
+      draft.pendingLocalCreation = true;
+      store.upsertSession('host', draft);
+      expect(await store.loadSessions('host')).assertTrue();
+      expect(store.findSessionById('child', 'host')?.pendingLocalCreation).assertTrue();
+      draft.pendingLocalCreation = false;
+      store.upsertSession('host', draft);
+      expect(await store.loadSessions('host')).assertTrue();
+      const ready = store.findSessionById('child', 'host');
+      expect(ready?.parentSessionId).assertEqual('task');
+      expect(ready?.source).assertEqual('side-chat');
+      expect(ready?.pendingLocalCreation).assertFalse();
+      store.removeLocalSession('host', 'child');
+      expect(await store.loadSessions('host')).assertTrue();
+      expect(store.findSessionById('child', 'host') === undefined).assertTrue();
+    });
+
     it('unwraps a real IPC_ERROR archive refusal without moving the row', 0, async () => {
       const store = new TaskStore(), client = new MutationClient(); store.attach(client); seed(store);
       client.write = '{"ok":false,"error":{"code":"IPC_ERROR","message":"[PRECONDITION_FAILED] Task is still running or preparing to run and cannot be archived."}}';

@@ -246,3 +246,16 @@ test('discard removes the parent list receipt instead of retaining the old optim
  assert.deepEqual(api.mergeVisibleSideChats(previous,[...f.rows.values()],f.parent.id).map(row=>row.id),['sibling']);
  assert.deepEqual(await f.store.pending(f.parent,'pc'),[]);
 });
+
+test('resident Pi plugin detail delegates both child and parent selection to its pane host', async () => {
+ const Page=Function(stripTypeScriptTypes('class Page{'+extract('openSideChat')
+  +extract('navigateToSideChatParent')+'}')+';return Page;')();
+ const selected=[];
+ const scope={deviceId:'pc',sessionId:'p'};
+ const page=Object.assign(new Page(),{sessionId:'p',presentationScope:()=>scope,
+  collapseComposerSurface:()=>{},onSelectSideChat:(device,id)=>selected.push([device,id]),
+  getUIContext:()=>{throw Error('resident detail must not route');}});
+ await page.openSideChat(child({id:'pi-child',agentKind:'acp',providerId:'plugin:pi'}));
+ await page.navigateToSideChatParent({deviceId:'pc'},'p');
+ assert.deepEqual(selected,[['pc','pi-child'],['pc','p']]);
+});

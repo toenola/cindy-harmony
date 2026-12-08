@@ -466,24 +466,26 @@ export class TaskStore {
       if (!Array.isArray(result)) return false;
       const sessions = this.parseSessionList(result);
       const previous = this.sessionsByDevice.get(deviceId) ?? [];
-      const pendingById = new Map<string, RemoteSession>();
+      const retainedById = new Map<string, RemoteSession>();
       for (let i = 0; i < previous.length; i++) {
-        if (previous[i].pendingLocalCreation) pendingById.set(previous[i].id, previous[i]);
+        if (previous[i].pendingLocalCreation
+          || (previous[i].source === 'side-chat' && !previous[i].sideChatPromoted)) {
+          retainedById.set(previous[i].id, previous[i]);
+        }
       }
       for (let i = 0; i < sessions.length; i++) {
         sessions[i].title = this.pendingTitles.get(deviceId)?.get(sessions[i].id) ?? sessions[i].title;
-        if (pendingById.has(sessions[i].id)) {
-          const preview = pendingById.get(sessions[i].id);
-          if (preview?.source !== 'side-chat' || sessions[i].parentSessionId !== preview.parentSessionId
-            || (sessions[i].source !== 'side-chat' && !sessions[i].sideChatPromoted)) {
+        if (retainedById.has(sessions[i].id)) {
+          const preview = retainedById.get(sessions[i].id);
+          if (preview?.pendingLocalCreation && (preview.source !== 'side-chat'
+            || sessions[i].parentSessionId !== preview.parentSessionId
+            || (sessions[i].source !== 'side-chat' && !sessions[i].sideChatPromoted))) {
             sessions[i].pendingLocalCreation = true;
           }
-          pendingById.delete(sessions[i].id);
+          retainedById.delete(sessions[i].id);
         }
       }
-      // create-session 尚未在列表快照中可见时继续保留合成本地行；否则详情页会
-      // 在“立即跳转”后被一次应用级 sessions 刷新挖空。
-      pendingById.forEach((session: RemoteSession) => sessions.push(session));
+      retainedById.forEach((session: RemoteSession) => sessions.push(session));
       sessions.sort(sortSessionsByUpdatedAt);
       this.applyPendingActivity(deviceId, sessions);
       this.sessionsByDevice.set(deviceId, sessions);

@@ -778,6 +778,7 @@ export struct TaskPageContent {
   onCollab: () => void = (): void => {};
   resolveSourceTask: (target: TaskSourceTarget) => TaskSourceTarget = (target: TaskSourceTarget): TaskSourceTarget => target;
   onDetailBack: (() => void) | undefined = undefined;
+  onSelectSideChat?: (device: string, sessionId: string) => void;
   @Prop @Watch('tryRestoreSplitFocus') splitFocus?: TaskSplitDetailPresentation;
   registerSplitContent: ((content: TaskPageContent | undefined) => void) | undefined = undefined;
   private splitSelectionStart: number = 0;
@@ -8633,6 +8634,10 @@ export struct TaskPageContent {
     const scope = this.presentationScope();
     this.collapseComposerSurface();
     try {
+      if (this.onSelectSideChat !== undefined) {
+        this.onSelectSideChat(scope.deviceId, row.id);
+        return;
+      }
       await this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: {
         deviceId: scope.deviceId, sessionId: row.id,
       } });
@@ -8712,6 +8717,10 @@ export struct TaskPageContent {
 
   private async navigateToSideChatParent(scope: TaskPresentationScope, parentId: string): Promise<void> {
     this.collapseComposerSurface();
+    if (this.onSelectSideChat !== undefined) {
+      this.onSelectSideChat(scope.deviceId, parentId);
+      return;
+    }
     const navigation = this.getUIContext().getRouter();
     const url = 'pages/TaskPage';
     const currentIndex = navigation.getState().index;
@@ -9016,6 +9025,7 @@ export struct TaskPageContent {
       .onAppear(() => this.clearFocusForPaneSheet())
     } else if (this.activePaneSheet().length > 0) {
       UiPaneSheet({ heading: this.paneSheetTitle(), showHeaderClose: this.activePaneSheet() !== 'rename',
+        alignToKeyboardTop: this.activePaneSheet() === 'rename',
         detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
           || this.activePaneSheet() === 'questions'
@@ -18073,6 +18083,7 @@ export struct OrcaTaskDetail {
   @Prop paneKeyboardInset: number = 0;
   @Prop @Watch('syncVisibleWorkerSelection') allowSideBySide: boolean = false;
   onBack: (() => void) | undefined = undefined;
+  onSelectSideChat?: (device: string, sessionId: string) => void;
   registerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @Prop @Watch('restoreSplitPresentation') initialPresentation?: TaskSplitDetailPresentation;
   registerSplitDetail?: (detail: OrcaTaskDetail | undefined) => void;
@@ -18812,6 +18823,7 @@ export struct OrcaTaskDetail {
         onWorkerSheetCatalogChanged: (): void => this.refreshCollaborationWorkerSheet(),
         standaloneDetail: this.onBack !== undefined && !this.sideBySide(),
         onDetailBack: this.onBack,
+        onSelectSideChat: this.onSelectSideChat,
         registerComposerBack: (handler): void => { this.leadComposerBack = handler; },
         registerSplitContent: (content: TaskPageContent | undefined): void => { this.leadContent = content; },
         splitFocus: this.restoredPresentation?.focus === 'lead-composer' && this.leadVisible()
@@ -18858,6 +18870,7 @@ export struct OrcaTaskDetail {
               resolveSourceTask: (target: TaskSourceTarget): TaskSourceTarget =>
                 resolveWorkerTaskSource(target, this.paneDeviceId, this.workers),
               onDetailBack: (): void => { this.returnToLead(); },
+              onSelectSideChat: this.onSelectSideChat,
             }).width('100%').layoutWeight(1)
           }, (worker: OrcaWorker) => JSON.stringify([worker.deviceId, worker.sessionId]))
         }

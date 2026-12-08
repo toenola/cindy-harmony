@@ -27,13 +27,16 @@ export struct UiPaneSheet {
   @Prop canExpand: boolean = false;
   @Prop scrollBody: boolean = true;
   @Prop fitContentExtent: number = 0;
-  @Prop keyboardInset: number = 0;
+  @Prop @Watch('syncKeyboardGap') keyboardInset: number = 0;
+  @Prop alignToKeyboardTop: boolean = false;
   @Prop extendSystemBottom: boolean = true;
   @BuilderParam footer: () => void = this.emptyContent;
   @BuilderParam content: () => void = this.emptyContent;
   onRequestClose: () => void = (): void => {};
   onDismissed: () => void = (): void => {};
   @State private paneExtent: number = 0;
+  @State private keyboardGap: number = 0;
+  private paneBottom: number = 0;
   @State private atLargeDetent: boolean = false;
   @State private dragExtent: number = 0;
   @State private headingExtent: number = 0;
@@ -55,19 +58,20 @@ export struct UiPaneSheet {
     this.mounted = true;
     window.getLastWindow(this.getUIContext().getHostContext()).then((win: window.Window): void => {
       if (!this.mounted) return;
+      if (this.alignToKeyboardTop || this.cappedAtTwoThirds) this.hostWindow = win;
       if (this.cappedAtTwoThirds) {
-        this.hostWindow = win;
         this.syncWindowExtent();
         win.on('windowSizeChange', this.onWindowSize);
       }
       const area = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
       this.systemBottomInset = this.getUIContext().px2vp(area.bottomRect.height);
+      this.syncKeyboardGap();
     }).catch((): void => {});
   }
 
   aboutToDisappear(): void {
     this.mounted = false;
-    this.hostWindow?.off('windowSizeChange', this.onWindowSize);
+    if (this.cappedAtTwoThirds) this.hostWindow?.off('windowSizeChange', this.onWindowSize);
     this.hostWindow = undefined;
   }
 
@@ -75,6 +79,18 @@ export struct UiPaneSheet {
     if (!this.cappedAtTwoThirds || this.hostWindow === undefined) return;
     const value = this.getUIContext().px2vp(this.hostWindow.getWindowProperties().windowRect.height);
     if (value !== this.windowExtent) this.windowExtent = value;
+  }
+
+  private syncKeyboardGap(): void {
+    if (!this.alignToKeyboardTop || this.hostWindow === undefined) return;
+    if (this.keyboardInset <= 0 || this.paneBottom <= 0) {
+      this.keyboardGap = 0;
+      return;
+    }
+    const rect = this.hostWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD).bottomRect;
+    const keyboardTop = this.getUIContext().px2vp(rect.top);
+    this.keyboardGap = rect.height > 0
+      ? Math.max(0, Math.min(this.systemBottomInset, keyboardTop - this.paneBottom)) : 0;
   }
 
   private coversSystemBottom(): boolean {
@@ -176,6 +192,7 @@ export struct UiPaneSheet {
     .height(this.panelExtent())
     .constraintSize({ maxHeight: this.maxExtent() })
     .attributeModifier(new SheetBase())
+    .translate({ y: this.keyboardGap })
     .customProperty(UI_GLASS_SCOPE, true)
     .clip(false)
     // 固定/auto 高度的组件无法向下 expandSafeArea；改由外层 Stack 延伸到底边，面板贴底并为指示条留白。
@@ -208,6 +225,8 @@ export struct UiPaneSheet {
     .onAreaChange((_old: Area, area: Area) => {
       this.syncWindowExtent();
       const extent = Number(area.height);
+      this.paneBottom = Number(area.globalPosition.y) + extent;
+      this.syncKeyboardGap();
       if (extent > 0 && extent !== this.paneExtent) this.paneExtent = extent;
     })
     .onDisAppear(() => this.onDismissed())
