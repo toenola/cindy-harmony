@@ -198,6 +198,7 @@
     {"name": "usage_chart_other", "value": "#969696"},
     {"name": "usage_quota_plenty", "value": "#2DD4BF"},
     {"name": "usage_chart_blue", "value": "#80ACF6"},
-    {"name": "usage_chart_amber", "value": "#F4B75C"}
+    {"name": "usage_chart_amber", "value": "#F4B75C"},
+    {"name": "floating_control_rim", "value": "#383838"}
   ]
 }

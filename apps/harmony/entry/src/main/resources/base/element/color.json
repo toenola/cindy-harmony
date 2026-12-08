@@ -199,6 +199,7 @@
     {"name": "usage_quota_plenty", "value": "#14B8A6"},
     {"name": "usage_chart_blue", "value": "#3568BA"},
     {"name": "usage_chart_amber", "value": "#986018"},
-    {"name": "project_symbol_brand_accent", "value": "#F70121"}
+    {"name": "project_symbol_brand_accent", "value": "#F70121"},
+    {"name": "floating_control_rim", "value": "#00000000"}
   ]
 }

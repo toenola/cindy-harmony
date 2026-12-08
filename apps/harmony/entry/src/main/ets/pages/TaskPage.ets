@@ -103,6 +103,7 @@ import { WorkRhythmCountView, encodeWorkRhythm, workRhythmCountViews } from '../
 import { uiMenuOptions, uiOverlayTrace, uiOverlayBuildId, uiConfirm, uiConfirmCopy, uiToast, UiSheetActionRow } from '../components/common/UiOverlay';
 import {
   BlurStrategy,
+  BottomBuilderParams,
   HdsNavigation,
   HdsNavigationTitleMode,
   ScrollEffectType,
@@ -7422,9 +7423,6 @@ export struct TaskPageContent {
       if (this.searchOpen) {
         this.sessionSearchBar()
       }
-      if (this.shownTaskCreationSource !== undefined && !this.isTeammateConversation() && !this.shareSelectionActive) {
-        this.taskCreationSourceLink(this.shownTaskCreationSource as TaskSourceTarget)
-      }
       this.sideChatSummary()
       this.messageArea()
 
@@ -7689,6 +7687,7 @@ export struct TaskPageContent {
         content: {
           title: { mainTitle: '' },
           stackBuilder: (): void => this.titleBarContent(),
+          bottomBuilder: this.taskCreationSourceBar(),
         },
           })
           .hideBackButton(true)
@@ -9778,7 +9777,6 @@ export struct TaskPageContent {
         }
         .width('100%')
         .height('100%')
-        // 单行工具栏与完整输入卡都参与 Column 布局，列表只保留基础阅读留白。
         .padding({
           left: MESSAGE_LIST_HORIZONTAL_PADDING,
           right: MESSAGE_LIST_HORIZONTAL_PADDING,
@@ -13532,24 +13530,57 @@ export struct TaskPageContent {
     });
   }
 
+  private taskCreationSourceShown(): boolean {
+    return this.shownTaskCreationSource !== undefined && !this.isTeammateConversation() && !this.shareSelectionActive;
+  }
+
+  private taskCreationSourceLabel(): string {
+    const title = this.shownTaskCreationSource?.title ?? '';
+    return title ? this.v12String('v142_task_created_by_named', title) : this.v12String('v142_task_created_by');
+  }
+
+  private taskCreationSourceBar(): BottomBuilderParams | undefined {
+    if (!this.taskCreationSourceShown()) return undefined;
+    const bar: BottomBuilderParams = {
+      builder: (): void => this.taskCreationSourceLink(),
+      height: UI_TOUCH_TARGET_MIN,
+    };
+    return bar;
+  }
+
   @Builder
-  taskCreationSourceLink(source: TaskSourceTarget) {
-    Button() {
-      Row({ space: 6 }) {
-        Text(source.title ? this.v12String('v142_task_created_by_named', source.title)
-          : this.v12String('v142_task_created_by'))
-          .fontSize(uiFontSize(13)).fontColor($r('app.color.accent'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(uiFontSize(12))
-          .fontColor([$r('app.color.text_tertiary')])
+  taskCreationSourceLink() {
+    if (this.shownTaskCreationSource !== undefined) {
+      Row() {
+        Button() {
+          Row({ space: 6 }) {
+            Image($r('app.media.task_source_corner_down_right'))
+              .width(uiFontSize(14)).height(uiFontSize(14)).objectFit(ImageFit.Contain)
+              .fillColor($r('app.color.text_secondary'))
+              .flexShrink(0)
+            Text(this.taskCreationSourceLabel())
+              .fontSize(uiFontSize(13)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_secondary'))
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1)
+            SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(uiFontSize(14))
+              .fontColor([$r('app.color.text_tertiary')])
+              .flexShrink(0)
+          }
+        }
+        .type(ButtonType.Normal)
+        .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN, maxWidth: '100%' })
+        .padding({ left: 8, right: 8 })
+        .backgroundColor(Color.Transparent)
+        .borderRadius(UI_RADIUS_CONTROL)
+        .onClick(() => {
+          if (this.shownTaskCreationSource !== undefined) this.openTaskSource(this.shownTaskCreationSource);
+        })
       }
+      .width('100%')
+      .height(UI_TOUCH_TARGET_MIN)
+      .padding({ left: 8, right: 16 })
+      .justifyContent(FlexAlign.Start)
     }
-    .type(ButtonType.Normal)
-    .constraintSize({ minHeight: 44, maxWidth: '90%' })
-    .padding({ left: 12, right: 12 })
-    .backgroundColor(Color.Transparent)
-    .borderRadius(UI_RADIUS_CONTROL)
-    .onClick(() => this.openTaskSource(source))
   }
 
   private presentationSourceBadges(item: RenderMessageItem): MessageSourceBadge[] {

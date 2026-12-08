@@ -94,6 +94,7 @@ export struct UiIconButton {
           this.iconFace()
         }
         .width(40).height(40).borderRadius(20)
+        .border({ width: '1px', color: $r('app.color.floating_control_rim') })
         .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
         .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         .hitTestBehavior(HitTestMode.None)
