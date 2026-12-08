@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { NewSessionWorktreeInvoke, WorktreeReservation, cancelWorktreeReservation,
-  parseWorktreeTarget, requestWorktreePath, worktreeCreateOptions } from '../main/ets/core/tasks/NewSessionWorktree';
+  parseWorktreeTarget, requestWorktreePath, verifyWorktreeReservation, WorktreeTargetUnavailable, worktreeCreateOptions } from '../main/ets/core/tasks/NewSessionWorktree';
 
 export default function newSessionWorktreeTests(): void {
   describe('newSessionWorktree', (): void => {
@@ -32,6 +32,26 @@ export default function newSessionWorktreeTests(): void {
       expect(parseWorktreeTarget(row).supported).assertTrue();
       row['isGitRepo'] = false;
       expect(parseWorktreeTarget(row).supported).assertFalse();
+    });
+
+    it('rejects a changed repository before any worktree write', 0, async (): Promise<void> => {
+      const channels: string[] = [];
+      const invoke: NewSessionWorktreeInvoke = async (channel, args): Promise<Object | undefined> => {
+        channels.push(channel);
+        expect((args[0] as Record<string, Object>)['cwd']).assertEqual('/project');
+        const target: Record<string, Object> = {};
+        target['isGitRepo'] = true;
+        target['gitInstalled'] = true;
+        target['isInsideWorktree'] = false;
+        target['repoRoot'] = '/different-repository';
+        target['supportsRecoveryKeyDiscard'] = true;
+        return target;
+      };
+      let unavailable = false;
+      try { await verifyWorktreeReservation(invoke, '/project', '/selected'); }
+      catch (error) { unavailable = error instanceof WorktreeTargetUnavailable; }
+      expect(unavailable).assertTrue();
+      expect(channels.join(',')).assertEqual('worktree:detect-cwd');
     });
 
     // Unit: host reply validation and keyed cleanup contract. A mismatched key must not produce a usable path.

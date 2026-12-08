@@ -1,9 +1,13 @@
-import { ComposerImage } from '../../components/ConversationComposer';
-import { ComposerFile } from './ComposerFileQueue';
+import { CreationAttachmentFiles } from './CreationAttachmentFiles';
+import { ComposerImage, ComposerFile } from './ComposerAttachmentItems';
 import { RemoteImageRef, RemoteSerializedAttachment } from './AttachmentModels';
 import { buildImageCandidate } from './ImagePicker';
 import { uploadImage, uploadDocument } from './AttachmentUpload';
-import { AppServices } from '../AppServices';
+export class NewSessionAttachmentAccess {
+  token: () => Promise<string | null> = (): Promise<string | null> => Promise.resolve(null);
+  rememberImage: (deviceId: string, url: string, uri: string) => void =
+    (_deviceId: string, _url: string, _uri: string): void => {};
+}
 
 /** Owns the original picker objects and their in-flight uploads after the editor leaves. */
 export class NewSessionAttachments {
@@ -39,10 +43,51 @@ export class NewSessionAttachments {
       ref.id = file.localId; ref.path = file.uri; ref.name = file.name; ref.size = file.size; return ref;
     });
   }
-  async prepare(current: () => boolean): Promise<void> {
+  async copyForCreation(files: CreationAttachmentFiles, sessionId: string): Promise<NewSessionAttachments> {
+    const images: ComposerImage[] = [];
+    const documents: ComposerFile[] = [];
+    let index = 0;
+    for (const source of this.images) {
+      const image = new ComposerImage();
+      image.name = source.name; image.ref = source.ref;
+      image.status = image.ref === null ? 'failed' : 'ready';
+      image.uri = image.ref === null ? await files.copy(sessionId, index++, source.uri) : source.uri;
+      images.push(image);
+    }
+    for (const source of this.files) {
+      const document = new ComposerFile();
+      document.name = source.name; document.size = source.size; document.ref = source.ref;
+      document.status = document.ref === null ? 'failed' : 'ready';
+      document.uri = document.ref === null ? await files.copy(sessionId, index++, source.uri) : source.uri;
+      documents.push(document);
+    }
+    const result = new NewSessionAttachments(this.device, images, documents);
+    result.failureText = this.failureText;
+    return result;
+  }
+
+  static fromCreationPreview(deviceId: string, images: RemoteImageRef[], files: RemoteSerializedAttachment[]): NewSessionAttachments {
+    const imageRows = images.map((ref: RemoteImageRef): ComposerImage => {
+      const image = new ComposerImage();
+      image.name = ref.originalName; image.uri = ref.url;
+      image.status = ref.url.startsWith('file://') ? 'failed' : 'ready';
+      if (image.status === 'ready') image.ref = ref;
+      return image;
+    });
+    const fileRows = files.map((ref: RemoteSerializedAttachment): ComposerFile => {
+      const file = new ComposerFile();
+      file.name = ref.name; file.uri = ref.path; file.size = ref.size;
+      file.status = ref.path.startsWith('file://') ? 'failed' : 'ready';
+      if (file.status === 'ready') file.ref = ref;
+      return file;
+    });
+    return new NewSessionAttachments(deviceId, imageRows, fileRows);
+  }
+
+  async prepare(current: () => boolean, access: NewSessionAttachmentAccess): Promise<void> {
     if (this.images.some((image: ComposerImage): boolean => image.status === 'failed')
       || this.files.some((file: ComposerFile): boolean => file.status === 'failed')) {
-      const token = await AppServices.instance.auth.getAccessToken();
+      const token = await access.token();
       if (!current()) return;
       if (!token) throw new Error(this.failureText);
       for (let index = 0; index < this.images.length; index++) {
@@ -73,7 +118,7 @@ export class NewSessionAttachments {
     await Promise.allSettled(pending);
     if (!current()) return;
     for (const image of this.images) {
-      if (image.ref !== null) AppServices.instance.localAttachmentPreviews.remember(this.device, image.ref.url, image.uri);
+      if (image.ref !== null) access.rememberImage(this.device, image.ref.url, image.uri);
     }
     if (this.images.some((image: ComposerImage): boolean => image.status !== 'ready' || image.ref === null)
       || this.files.some((file: ComposerFile): boolean => file.status !== 'ready' || file.ref === null)) {

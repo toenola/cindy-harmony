@@ -1,4 +1,5 @@
-import { AppServices } from '../AppServices';
+import type { DlClient } from '../device-link/DlClient';
+import type { PluginEngineStore } from '../plugin-engines/PluginEngineStore';
 import { DlInvokeOptions } from '../device-link/DlClient';
 import { unwrapInvokeResult } from './TaskStore';
 import { recordOrEmpty } from './TaskModels';
@@ -9,20 +10,28 @@ import { RemoteAgentCatalog, remoteAgentModelOptions } from './RemoteAgentCatalo
 import { MODEL_SPEED_ULTRAFAST } from './ModelSpeed';
 import { ModelRoute } from '../model-routing/ModelRoutingModels';
 import { routedCreationRuntime, routedAcpEngine, routedAcpExecutionDevice } from '../model-routing/ModelRoutingCreation';
-import { NewSessionCreationParams } from './NewSessionCreationStore';
+import type { NewSessionCreationParams } from './NewSessionCreationStore';
+import { NewSessionModelUnavailable, isTransientNewSessionError } from './NewSessionCreationStore';
 type NewAgentKind = 'claude-code' | 'codex' | 'pi';
 
 /** All inputs are creation snapshots; leaving the editor does not invalidate the pipeline. */
 export class NewSessionRuntimePreparation {
   remoteCatalogs: RemoteAgentCatalog[] = [];
   unavailableText: string = '';
+  private client: DlClient;
+  private pluginEngines: PluginEngineStore;
+  constructor(client: DlClient, pluginEngines: PluginEngineStore) {
+    this.client = client;
+    this.pluginEngines = pluginEngines;
+  }
   async validateOrdinary(params: NewSessionCreationParams, current: () => boolean): Promise<void> {
     const request = new DlInvokeOptions(); request.channel = 'maker:provider:list';
     const options = new ProviderListOptions(); options.capabilities = ['provider-logo-kinds-v2']; request.args = [options];
     let raw: Object | undefined = undefined;
-    try { raw = unwrapInvokeResult(await AppServices.instance.client.invoke(params.deviceId, request)); }
+    try { raw = unwrapInvokeResult(await this.client.invoke(params.deviceId, request)); }
     catch (error) {
       if (providerCatalogUnavailable(String(error))) return;
+      if (params.intent !== null && error instanceof Error && isTransientNewSessionError(error)) throw error;
       throw new Error(this.unavailableText);
     }
     if (!current()) return;
@@ -33,14 +42,14 @@ export class NewSessionRuntimePreparation {
     const models = parseProviderModelOptions(raw, kind, parseModelVisibilityOverrides(raw), undefined);
     if (!models.some((model: ComposerModelOption): boolean => model.id === params.session.model
       && (!params.session.providerId || model.providerId === params.session.providerId)
-      && !model.suspended && model.availability !== 'requires_payment')) throw new Error(this.unavailableText);
+      && !model.suspended && model.availability !== 'requires_payment')) throw new NewSessionModelUnavailable(this.unavailableText);
   }
   async applyRoutingCreation(params: NewSessionCreationParams, route: ModelRoute, isCurrent: () => boolean): Promise<void> {
     if (route.agentKind === 'acp') {
       if (params.session.workspaceKind === 'project' && params.prepareWorktree !== undefined) throw new Error('MODEL_ROUTING_ENGINE_UNSUPPORTED');
       const executionDevice = routedAcpExecutionDevice(route.agentDeviceId, params.deviceId);
       const host = executionDevice || params.deviceId;
-      const engines = await AppServices.instance.pluginEngines.load(host);
+      const engines = await this.pluginEngines.load(host);
       if (!isCurrent()) throw new Error('MODEL_ROUTING_STALE');
       const engine = routedAcpEngine(route, engines, host !== params.deviceId);
       const data: Record<string, Object> = {};
@@ -66,7 +75,7 @@ export class NewSessionRuntimePreparation {
     }
     const kind: NewAgentKind = route.agentKind === 'codex' ? 'codex' : route.agentKind === 'pi' ? 'pi' : 'claude-code';
     const capabilitiesRequest = new DlInvokeOptions(); capabilitiesRequest.channel = 'maker:get-capabilities'; capabilitiesRequest.args = [kind];
-    const rawCapabilities = unwrapInvokeResult(await AppServices.instance.client.invoke(params.deviceId, capabilitiesRequest));
+    const rawCapabilities = unwrapInvokeResult(await this.client.invoke(params.deviceId, capabilitiesRequest));
     if (!isCurrent()) throw new Error('MODEL_ROUTING_STALE');
     const capabilities = recordOrEmpty(rawCapabilities);
     if (!Array.isArray(capabilities['permissionModes'])) throw new Error('MODEL_ROUTING_CAPABILITIES_UNAVAILABLE');
@@ -75,7 +84,7 @@ export class NewSessionRuntimePreparation {
       const providerRequest = new DlInvokeOptions(); providerRequest.channel = 'maker:provider:list';
       const providerOptions = new ProviderListOptions(); providerOptions.capabilities = ['provider-logo-kinds-v2']; providerRequest.args = [providerOptions];
       try {
-        const payload = unwrapInvokeResult(await AppServices.instance.client.invoke(params.deviceId, providerRequest));
+        const payload = unwrapInvokeResult(await this.client.invoke(params.deviceId, providerRequest));
         if (!isCurrent()) throw new Error('MODEL_ROUTING_STALE');
         if (!hasProviderCatalog(payload)) throw new Error('MODEL_ROUTING_CATALOG_INVALID');
         const rows = parseProviderModelOptions(payload, kind, parseModelVisibilityOverrides(payload), undefined);

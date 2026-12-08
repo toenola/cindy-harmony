@@ -765,6 +765,11 @@
     {"name": "v142_side_create_failed", "value": "追問準備失敗，草稿已保留，可重試或關閉"},
     {"name": "v142_side_load_failed", "value": "暫時無法讀取追問清單"},
     {"name": "v142_side_open_failed", "value": "追問已保留，暫時無法開啟，可從追問清單重試"},
-    {"name": "v142_side_close_failed", "value": "關閉未確認，請重新整理追問清單後重試"}
+    {"name": "v142_side_close_failed", "value": "關閉未確認，請重新整理追問清單後重試"},
+    {"name": "v143_pending_delete_title", "value": "刪除待發訊息？"},
+    {"name": "v143_pending_delete_local", "value": "此訊息將從本機待發列表移除，不會傳送。"},
+    {"name": "v143_pending_delete_host", "value": "將請求電腦取消這則待發訊息。已送出的訊息不會被收回。"},
+    {"name": "v143_pending_delete_cancel", "value": "取消"},
+    {"name": "v143_pending_delete_confirm", "value": "刪除"}
   ]
 }

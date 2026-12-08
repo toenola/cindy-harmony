@@ -1,4 +1,4 @@
-import { InputOutboxFilePort } from '../main/ets/core/messages/PersistentInputOutbox';
+import { InputOutboxFilePort, PersistentInputOutbox } from '../main/ets/core/messages/PersistentInputOutbox';
 import { describe, expect, it } from '@ohos/hypium';
 import { DlClient, DlClientOptions, DlError, DlInvokeOptions } from '../main/ets/core/device-link/DlClient';
 import { Envelope } from '../main/ets/core/device-link/DlProtocol';
@@ -122,7 +122,8 @@ class UsageWaitQueueClient extends DlClient {
       if (this.removeFailure !== undefined) return Promise.reject(this.removeFailure);
       return this.delayedRemove?.promise ?? Promise.resolve(this.projectionResponse);
     }
-    if (options.channel === 'maker:input:stop'
+    if (options.channel === 'maker:input:resume'
+      || options.channel === 'maker:input:stop'
       || options.channel === 'maker:input:clear-error'
       || options.channel === 'maker:input:retry-last-error') return Promise.resolve(this.projectionResponse);
     if (options.channel === 'maker:input:get-projection') {
@@ -173,6 +174,54 @@ function retainedProjection(generation: string, sessionId: string = 'session'): 
 
 export default function v132QueueTests(): void {
   describe('queuedMessageEdit', () => {
+    it('execution_pause_keeps_rows_paused_and_only_resumes_without_a_blocking_lock', 0, async () => {
+      const client = new UsageWaitQueueClient(), store = new InputQueueStore();
+      store.attach(client);
+      const projection = queueProjection('session', 0, '') as Record<string, Object>;
+      projection['pendingQueue'] = [queuedRow('{"clientId":"first"}')];
+      projection['queueInteractionLocks'] = ['execution-pause', 'session-rewind'];
+      store.handleProjectionPush(projection, 'device');
+      expect(store.getBubbles('session', 'device')[0].phase).assertEqual('paused');
+      await store.resume('device', 'session');
+      expect(client.calls.length).assertEqual(0);
+      projection['queueInteractionLocks'] = ['execution-pause'];
+      store.handleProjectionPush(projection, 'device');
+      await store.resume('device', 'session');
+      expect(client.calls[0].channel).assertEqual('maker:input:resume');
+      expect(JSON.stringify(client.calls[0].args)).assertEqual('["session",{"resumeExecution":true}]');
+    });
+
+    it('reopens_deferred_rows_in_submission_order_even_when_wall_clock_moves_back', 0, () => {
+      const files = new MemoryOutboxFiles();
+      const writer = new PersistentInputOutbox(files);
+      writer.initFilesDir('/fixture');
+      writer.setAccountScope('account');
+      const first = queuedRow('{"clientId":"one"}'), last = queuedRow('{"clientId":"two"}');
+      first['chatMessage'] = JSON.parse('{"createdAt":"2026-01-02"}') as Record<string, Object>;
+      last['chatMessage'] = JSON.parse('{"createdAt":"2026-01-01"}') as Record<string, Object>;
+      writer.put('device', 'session', first, false, true);
+      writer.put('device', 'session', last, false, true);
+      writer.put('device', 'session', first, true);
+      const reader = new PersistentInputOutbox(files);
+      reader.initFilesDir('/fixture');
+      reader.setAccountScope('account');
+      expect(reader.forSession('device', 'session').map(row => row.item['clientId']).join(',')).assertEqual('one,two');
+    });
+
+    it('confirms_deletion_using_the_latest_retained_generation', 0, async () => {
+      const client = new UsageWaitQueueClient(), store = new InputQueueStore();
+      store.attach(client);
+      store.setUnsentScope((device: string): boolean => device === 'device');
+      store.handleProjectionPush(retainedProjection('old'), 'device');
+      const intent = store.describePendingDeletion('device', 'session', 'held');
+      expect(intent?.effect).assertEqual('host');
+      if (intent === null) return;
+      store.handleProjectionPush(retainedProjection('new'), 'device');
+      const result = await store.confirmPendingDeletion(intent, (): boolean => true);
+      expect(result).assertEqual('submitted');
+      expect(JSON.stringify(client.calls[0].args)).assertEqual('["session",null,{"unsentInput":{"action":"delete","clientId":"held","generation":"new"}}]');
+    });
+
     // #9064 / unit: only the host-marked boundary and its successors wait, even though queuePaused is false.
     it('shows_the_host_stop_point_in_order_and_clears_it_on_a_legacy_projection', 0, () => {
       const store = new InputQueueStore();
