@@ -15,6 +15,8 @@ Cindy 是面向大众用户的开源 AI 助手，连接模型、工具与设备�
   不要为了本任务运行仓库根目录或其他目录的测试与验证。
 - 先读实际代码和测试，再决定实现；不要只依赖文档猜测现状。
 - 用户凭证、令牌、授权文件和密钥不得写入仓库、日志或任何可能被 Git 跟踪的路径。
+- 源码与测试零普通注释，靠命名与测试自证，仅留机器/CI 指令（`check:engineering-guards`）。
+- 全仓禁「主人」「主仆」「仆人」及 `master`/`your owner`；直呼姓名或用 `user`/用户（`check:brand-terminology` 拦 PR）。
 - 未经用户明确授权，不执行删除数据、覆盖改动、推送、发布、合并等外部或难以
   恢复的操作。
 - 发现任务会触及系统提示词、更新器／下载器、协议兼容、数据库 schema／migration、权限边界
@@ -123,7 +125,7 @@ Cindy 面向大众用户，让人以简单高效的方式用 AI 完成工作。�
 
 以代码和 CI 的适用门禁为准。下列入口适用于原仓库 CI 与相关跨端改动，不扩大本 Harmony 工作区的本地验证范围。
 
-- 架构、Electron 安全、IPC、SVG 动效、跨平台 inode 和 Memo 比较器：`pnpm check:engineering-guards`。
+- 架构、Electron 安全、IPC、SVG 动效、跨平台 inode、Memo 比较器和零普通注释：`pnpm check:engineering-guards`。
 - 单测卫生和性能基线：`pnpm check:test-hygiene`。
 - Desktop SQLite 迁移完整性、CJS、冻结、无 UDF 和零注释：`pnpm --filter desktop db:validate`。
 - Host 通道与设计盘点：`pnpm check:host-channels`、`pnpm check:design-inventory`。
