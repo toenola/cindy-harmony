@@ -23,6 +23,8 @@ import {
 } from './DlProtocol';
 import { safeErrorMessage } from '../tasks/TaskModels';
 import { ConnectionAttemptState } from './ConnectionAttemptState';
+import { gunzipInvokeResult } from './InvokeResultGunzip';
+import { createInvokeTransfers, InvokeTransfers, PreparedInvokeTransfer } from './portable/index';
 import { resolveInvokeTimeoutMs } from './InvokePolicy';
 import { InvokeScheduler, isBackgroundInvoke, bypassInvokeScheduling, invokePhysicalPeerId } from './InvokeScheduler';
 
@@ -147,6 +149,7 @@ export class DlEvents {
 
 export class DlClientOptions {
   readBufferBytes: number = 32 * 1024 * 1024;
+  invokeTransfers: InvokeTransfers = createInvokeTransfers(gunzipInvokeResult);
   subscriptionCapabilities: string[] = OWNER_CONTROLLER_CAPABILITIES.slice();
   getWsUrl: () => string = () => '';
   /** 每次(重)连前取新鲜 token；null = 无登录态，跳过本轮重连。 */
@@ -374,6 +377,7 @@ export class DlClient {
     this.connectGeneration += 1;
     const generation = this.connectGeneration;
     this.transportEpoch += 1;
+    this.opts.invokeTransfers.clear();
     this.clearTimer(this.handshakeTimer);
     this.handshakeTimer = -1;
     this.connectionAttempt.clear();
@@ -646,6 +650,7 @@ export class DlClient {
   }
 
   private clearReadBuffers(): void {
+    this.opts.invokeTransfers.clear();
     this.readReleases.forEach((release: () => void): void => release());
     this.readBuffered.clear();
   }
@@ -729,7 +734,7 @@ export class DlClient {
     }
     const owner = this.connectionIdentity(deviceId);
     const userId = this.userId;
-    const send = (): Promise<Envelope> => {
+    const send = async (): Promise<Envelope> => {
       const preSend = (): void => {
         if (lifecycle !== this.lifecycleEpoch || userId !== this.userId
           || owner !== this.connectionIdentity(deviceId) || this.status !== 'online') {
@@ -737,8 +742,35 @@ export class DlClient {
         }
         options.preSend?.();
       };
-      return this.requestEnvelope(EnvelopeKind.INVOKE, deviceId, options.channel,
-        options.args, timeout, preSend, options.traceRequest);
+      const key = JSON.stringify([userId, deviceId, owner]);
+      const prepared = deviceId.length <= 128 ? this.opts.invokeTransfers.prepare(key, options.channel, options.args, false) : undefined;
+      if (!prepared) {
+        return this.requestEnvelope(EnvelopeKind.INVOKE, deviceId, options.channel,
+          options.args, timeout, preSend, options.traceRequest);
+      }
+      const started = Date.now();
+      const deadline = started + Math.min(timeout, 30_000);
+      const decode = async (request: PreparedInvokeTransfer, budget: number): Promise<Envelope> => {
+        const env = await this.requestEnvelope(EnvelopeKind.INVOKE, deviceId, options.channel,
+          options.args, budget, preSend, options.traceRequest, request.transfer);
+        const response = this.payloadObj(env);
+        if (response['transfer'] !== undefined) {
+          env.payload = await request.decode(response);
+        }
+        if (lifecycle !== this.lifecycleEpoch || userId !== this.userId
+          || owner !== this.connectionIdentity(deviceId) || this.status !== 'online') {
+          env.releaseReadBuffer?.();
+          throw new DlError('LINK_NOT_OPEN', 'read superseded', true);
+        }
+        return env;
+      };
+      const result = await decode(prepared, timeout);
+      const remaining = deadline - Date.now();
+      if (!prepared.retryWithoutBase() || remaining < 100) return result;
+      result.releaseReadBuffer?.();
+      const full = this.opts.invokeTransfers.prepare(key, options.channel, options.args, true);
+      if (!full) return result;
+      return decode(full, remaining);
     };
     const dispatch = (): Promise<Envelope> => bypassInvokeScheduling(options.channel, options.args) ? send()
       : this.invokeScheduler.run<Envelope>(deviceId, isBackgroundInvoke(options.channel),
@@ -848,6 +880,7 @@ export class DlClient {
     timeoutMs: number,
     preSend: (() => void) | undefined = undefined,
     trace: ((phase: string, requestId: string) => void) | undefined = undefined,
+    transfer: Record<string, Object> | undefined = undefined,
   ): Promise<Envelope> {
     const doSend = (): Promise<Envelope> => {
       if (this.status !== 'online') {
@@ -863,6 +896,7 @@ export class DlClient {
         const ip = new InvokePayloadForSend();
         ip.channel = channel;
         ip.args = args;
+        ip.transfer = transfer;
         env.payload = ip;
       } else {
         env.payload = args.length > 0 ? args[0] : undefined;
@@ -873,7 +907,7 @@ export class DlClient {
       return new Promise<Envelope>((resolve, reject) => {
         const req = new PendingRequest();
         req.deviceId = dst;
-        req.boundedRead = kind === EnvelopeKind.INVOKE && (COALESCED_READ_CHANNELS.includes(channel) || channel === 'local-db:messages:view');
+        req.boundedRead = kind === EnvelopeKind.INVOKE && (COALESCED_READ_CHANNELS.includes(channel) || channel === 'local-db:messages:view' || transfer !== undefined);
         req.resolve = resolve;
         req.reject = reject;
         req.label = `${kind}:${channel}`;
@@ -1052,6 +1086,7 @@ export class DlClient {
 class InvokePayloadForSend {
   channel: string = '';
   args: Object[] = [];
+  transfer: Record<string, Object> | undefined = undefined;
 }
 
 /** device-link:subscribe / unsubscribe 的控制帧参数。 */

@@ -151,6 +151,48 @@ function clientSlots(client: DlClient, peerId: string): Promise<DlError>[] {
 
 export default function v132LinkTests(): void {
   describe('v132LinkAlignment', () => {
+    it('reuses only the matching read base and never retries a bad patch more than once', 0, async (): Promise<void> => {
+      const harness = new LinkHarness();
+      const socket = await harness.online();
+      try {
+        for (const channel of ['local-db:sessions:list', 'maker:remote-resources:list']) {
+          const options = invokeOptions(channel);
+          const start = socket.invocations().length;
+          const first = harness.client.invoke('desktop', options);
+          await flushPromises();
+          const seed = socket.invocations()[start];
+          const seedPayload = seed.payload as Record<string, Object>;
+          expect((seedPayload['transfer'] as Record<string, Object>)['delta']).assertEqual(1);
+          socket.receive(EnvelopeKind.INVOKE_RESULT,
+            JSON.parse('{"ok":true,"result":["seed"],"transfer":{"tag":"tag1"}}') as Object, seed.id, seed.dst);
+          expect(JSON.stringify((await first).payload)).assertEqual('{"ok":true,"result":["seed"]}');
+
+          const repeat = harness.client.invoke('desktop', options);
+          await flushPromises();
+          const second = socket.invocations()[start + 1];
+          const transfer = (second.payload as Record<string, Object>)['transfer'] as Record<string, Object>;
+          expect(transfer['ifNoneMatch']).assertEqual('tag1');
+          socket.receive(EnvelopeKind.INVOKE_RESULT,
+            JSON.parse('{"ok":true,"result":null,"transfer":{"tag":"tag1","notModified":true}}') as Object, second.id, second.dst);
+          expect(JSON.stringify((await repeat).payload)).assertEqual('{"ok":true,"result":["seed"]}');
+
+          const bad = harness.client.invoke('desktop', options);
+          await flushPromises();
+          const third = socket.invocations()[start + 2];
+          const failed = JSON.parse('{"ok":true,"result":null,"transfer":{"tag":"tag2","delta":{"base":"wrong","length":8,"sample":0,"patch":{"s":[]}}}}') as Object;
+          socket.receive(EnvelopeKind.INVOKE_RESULT, failed, third.id, third.dst);
+          await flushPromises();
+          const retry = socket.invocations()[start + 3];
+          expect(JSON.stringify((retry.payload as Record<string, Object>)['transfer'])).assertEqual('{"gzip":1}');
+          socket.receive(EnvelopeKind.INVOKE_RESULT, failed, retry.id, retry.dst);
+          expect(((await bad).payload as Record<string, Object>)['ok']).assertFalse();
+          expect(socket.invocations().length).assertEqual(start + 4);
+        }
+      } finally {
+        harness.client.stop();
+      }
+    });
+
     it('projects a running Worker only to its matching Lead with a capable host', 0, (): void => {
       const tasks = new TaskStore();
       const lead = parseSession(JSON.parse('{"id":"lead","status":"active","orcaRole":"lead"}') as Record<string, Object>);

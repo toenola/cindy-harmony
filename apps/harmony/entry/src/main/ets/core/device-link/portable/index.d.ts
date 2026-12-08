@@ -39,3 +39,13 @@ export function accountOffers(value: string): string;
 export function accountBoard(value: string, now: number): string;
 export function editAccountBoard(value: string, now: number, deviceId: string, requestId: string, request: string): string;
 export function installUrlParser(parse: (value: string) => string, query: (value: string) => string): void;
+export interface PreparedInvokeTransfer {
+  transfer: Record<string, Object>;
+  decode(result: Object): Promise<Object>;
+  retryWithoutBase(): boolean;
+}
+export interface InvokeTransfers {
+  clear(): void;
+  prepare(peer: string, channel: string, args: Object[], withoutBase: boolean): PreparedInvokeTransfer | undefined;
+}
+export function createInvokeTransfers(gunzip: (base64: string, maxChars: number) => Promise<string>): InvokeTransfers;

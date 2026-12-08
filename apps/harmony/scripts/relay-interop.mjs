@@ -1,6 +1,7 @@
 // Tier: integration. Exercises the shipped portable connection with the real Rust engine and relay.
 // Protects certificate-bound request authentication, encrypted peer traffic and encrypted attachments.
 import assert from 'node:assert/strict';
+import { fixtureEncoder, fixtureRows, fixtureValue, measureTransfers, transferChannels } from './invoke-transfer-fixture.mjs';
 import {createServer} from 'node:http';
 import {runInNewContext} from 'node:vm';
 import {mkdtemp,rm,readFile} from 'node:fs/promises';
@@ -31,8 +32,7 @@ const root=generateKeyPairSync('ed25519').privateKey,rootPublicKey=publicBytes(r
 const handles=new Set(),connections=[];
 const dataDir=await mkdtemp(path.join(tmpdir(),'cindy-harmony-interop-'));
 let relay,legacy,proxy;
-function host(deviceId) {
-  const seed=randomBytes(32).toString('base64url');
+function host(deviceId,seed=randomBytes(32).toString('base64url')) {
   const options=Buffer.from(JSON.stringify({seed,context:relayId,deviceId,legacySigning:true,udp:false}));
   let handle=nativeCreate(options,options.length);
   assert(handle);handles.add(handle);
@@ -82,13 +82,25 @@ try {
   const controller=await connect(config(phone,cert),phone);connections.push(controller);
   controller.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmony',appVersion:'test',remoteControlEnabled:false,busy:false}}));
   assert.equal(JSON.parse(await controller.directory()).length,2);
+  const encodeListing=fixtureEncoder();
   desktop.onMessage=frame=>{
     if(frame.kind==='link-open') owner.send(JSON.stringify({v:1,kind:'link-accept',id:frame.id,dst:frame.src,payload:{ok:true}}));
-    if(frame.kind==='invoke') owner.send(JSON.stringify({v:1,kind:'invoke-result',id:frame.id,dst:frame.src,payload:{ok:true,result:{text:'encrypted echo'}}}));
+    if(frame.kind==='invoke') {
+      const channel=frame.payload.channel;
+      const rows=fixtureRows(channel);
+      if (frame.payload.transfer?.ifNoneMatch && frame.id.endsWith('-delta')) rows[3].title += ' 更新';
+      const payload=transferChannels.includes(channel) ? encodeListing(frame,fixtureValue(channel,rows)) : {ok:true,result:{text:'encrypted echo'}};
+      owner.send(JSON.stringify({v:1,kind:'invoke-result',id:frame.id,dst:frame.src,payload}));
+    }
   };
-  function response(kind,frame){return new Promise(resolve=>{phone.onMessage=reply=>{if(reply.kind===kind&&reply.id===frame.id)resolve(reply)};controller.send(JSON.stringify(frame))})}
+  function response(kind,frame, client=controller, port=phone){return new Promise(resolve=>{port.onMessage=reply=>{if(reply.kind===kind&&reply.id===frame.id)resolve(reply)};client.send(JSON.stringify(frame))})}
   assert.equal((await response('link-accept',{v:1,kind:'link-open',id:'link',dst:'desktop',payload:{controllerName:'Harmony'}})).payload.ok,true);
   assert.equal((await response('invoke-result',{v:1,kind:'invoke',id:'invoke',dst:'desktop',payload:{channel:'test:echo',args:[]}})).payload.result.text,'encrypted echo');
+  let seq=0;
+  await measureTransfers(async payload=>{
+    const phase=['baseline','gzip','same','delta'][seq++%4];
+    return (await response('invoke-result',{v:1,kind:'invoke',id:randomUUID()+'-'+phase,dst:'desktop',payload})).payload;
+  },'agent-net');
   const plain=Buffer.from('encrypted attachment '.repeat(60000));
   const key=await controller.upload('desktop',plain.toString('base64url'),'image/png');
   const opened=await controller.download(key);
@@ -134,6 +146,16 @@ try {
   await dualApproval;assert.equal(joined.mode,'agent-net');
   const qualification=JSON.parse(await new RelayMembershipStore().read('cn',accountId,()=>{}));
   assert(qualification.membership.credential);assert(qualification.agentNet.certificate);assert.equal(qualification.membership.seed,qualification.agentNet.seed);
+  const mixedPhone=host('mixedphone',qualification.agentNet.seed);
+  const mixedController=await connect(config(mixedPhone,qualification.agentNet.certificate),mixedPhone);connections.push(mixedController);
+  mixedController.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmony',appVersion:'test',remoteControlEnabled:false,busy:false}}));
+  const mixedReply=(kind,frame)=>response(kind,frame,mixedController,mixedPhone);
+  assert.equal((await mixedReply('link-accept',{v:1,kind:'link-open',id:randomUUID(),dst:'desktop',payload:{controllerName:'Harmony'}})).payload.ok,true);
+  let mixedSeq=0;
+  await measureTransfers(async payload=>{
+    const phase=['baseline','gzip','same','delta'][mixedSeq++%4];
+    return (await mixedReply('invoke-result',{v:1,kind:'invoke',id:randomUUID()+'-'+phase,dst:'desktop',payload})).payload;
+  },'mixed-agent-net');
   console.log('PASS real relay approval, encrypted link and invoke, multi-block media to sender and recipient; dual V1/V2 enrollment');
 } finally {
   clearTimeout(timeout);

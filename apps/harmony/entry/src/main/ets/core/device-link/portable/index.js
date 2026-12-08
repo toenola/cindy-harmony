@@ -1069,7 +1069,91 @@ var codes = new Set(DESKTOP_KEY_CODES);
 
 // ../../packages/device-link/src/invokePolicy.ts
 var PROJECT_CLONE_INVOKE_TIMEOUT_MS = 61 * 6e4;
+var COALESCIBLE_LISTING_CHANNELS = /* @__PURE__ */ new Set([
+  "local-db:sessions:list",
+  "maker:get-capabilities",
+  "maker:provider:list",
+  "maker:git-safety:get",
+  "maker:schedule:list-sidebar-index-runs"
+]);
 var MAX_LISTING_KEY_CHARS = 4 * 1024;
+var SESSION_LIST_DEFAULT_LIMIT = 20;
+var SESSION_LIST_MAX_LIMIT = 1e3;
+function normalizeRemoteListingArgsKey(channel, args, options) {
+  const allowed = options?.allowedChannels ?? COALESCIBLE_LISTING_CHANNELS;
+  if (!channel || !allowed.has(channel)) return null;
+  const rawArgs = args ?? [];
+  if (channel === "maker:schedule:list-sidebar-index-runs") {
+    if (rawArgs.length === 0) {
+      return { key: `${channel}\0[]`, fresh: false };
+    }
+    const rawOptions2 = rawArgs[0];
+    const plainOptions2 = rawOptions2 === void 0 || rawOptions2 === null ? void 0 : typeof rawOptions2 === "object" && !Array.isArray(rawOptions2) ? rawOptions2 : null;
+    if (rawArgs.length === 1 && plainOptions2 !== null) {
+      const entries = [];
+      if (plainOptions2) {
+        for (const key5 of Object.keys(plainOptions2).sort()) {
+          const value = plainOptions2[key5];
+          if (value === void 0) continue;
+          if (key5 === "compact" && value === false) continue;
+          entries.push([key5, value]);
+        }
+      }
+      let serialized2;
+      try {
+        serialized2 = entries.length > 0 ? JSON.stringify([Object.fromEntries(entries)]) : "[]";
+      } catch {
+        return null;
+      }
+      const key4 = `${channel}\0${serialized2}`;
+      return key4.length <= MAX_LISTING_KEY_CHARS ? { key: key4, fresh: false } : null;
+    }
+  }
+  if (channel !== "local-db:sessions:list") {
+    let serialized2;
+    try {
+      serialized2 = JSON.stringify(rawArgs);
+    } catch {
+      return null;
+    }
+    const key4 = `${channel}\0${serialized2}`;
+    return key4.length <= MAX_LISTING_KEY_CHARS ? { key: key4, fresh: false } : null;
+  }
+  const rawLimit = rawArgs[0];
+  const rawStatus = rawArgs[1];
+  const rawOptions = rawArgs[2];
+  const validLimit = rawLimit === void 0 || rawLimit === null || typeof rawLimit === "number";
+  const validStatus = rawStatus === void 0 || rawStatus === null || typeof rawStatus === "string";
+  const plainOptions = rawOptions === void 0 || rawOptions === null ? void 0 : typeof rawOptions === "object" && !Array.isArray(rawOptions) ? rawOptions : null;
+  if (rawArgs.length > 3 || !validLimit || !validStatus || plainOptions === null) {
+    return null;
+  }
+  const limit = rawLimit === void 0 || rawLimit === null ? SESSION_LIST_DEFAULT_LIMIT : Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.max(Math.floor(rawLimit), 1), SESSION_LIST_MAX_LIMIT) : rawLimit;
+  const status = rawStatus === "active" || rawStatus === "archived" ? rawStatus : rawStatus === void 0 || rawStatus === null || rawStatus === "all" ? "all" : rawStatus;
+  const fresh = plainOptions?.fresh === true;
+  const includePinned = plainOptions?.includePinned === true;
+  const extraEntries = [];
+  if (plainOptions) {
+    for (const key4 of Object.keys(plainOptions).sort()) {
+      const value = plainOptions[key4];
+      if (value === void 0) continue;
+      if (key4 === "fresh" && typeof value === "boolean") continue;
+      if (key4 === "includePinned" && typeof value === "boolean") continue;
+      if (!options?.preserveWireEncodingFlags && key4 === "tagCatalog" && value === 1) continue;
+      extraEntries.push([key4, value]);
+    }
+  }
+  let serialized;
+  try {
+    serialized = JSON.stringify(
+      extraEntries.length > 0 ? [limit, status, includePinned, Object.fromEntries(extraEntries)] : [limit, status, includePinned]
+    );
+  } catch {
+    return null;
+  }
+  const key3 = `${channel}\0${serialized}`;
+  return key3.length <= MAX_LISTING_KEY_CHARS ? { key: key3, fresh } : null;
+}
 
 // ../../packages/device-link/src/metadataContinuity.ts
 var PROVIDER_METADATA_TRUST_MS = 30 * 6e4;
@@ -1095,13 +1179,280 @@ var TRANSPORT_RETRY_PASS_BUDGET = 8;
 var TRANSPORT_PENDING_PUSH_MAX_AGE_MS = 5 * 6e4;
 
 // ../../packages/device-link/src/invokeDelta.ts
+var INVOKE_DELTA_CHANNELS = /* @__PURE__ */ new Set([
+  "local-db:sessions:list",
+  "maker:remote-resources:list",
+  "maker:schedule:list-sidebar-index-runs"
+]);
+function isInvokeDeltaChannel(channel) {
+  return typeof channel === "string" && INVOKE_DELTA_CHANNELS.has(channel);
+}
+var MAX_DEPTH = 2;
+var isPlainObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+function apply(base, patch, depth, budget) {
+  if (patch === void 0) return base;
+  if (!isPlainObject(patch)) throw new Error("invalid delta patch");
+  if ("s" in patch) return patch.s;
+  if (depth >= MAX_DEPTH) throw new Error("delta patch too deep");
+  if ("a" in patch) {
+    if (!Array.isArray(base) || !Array.isArray(patch.a)) throw new Error("invalid array delta");
+    const lengths = /* @__PURE__ */ new Map();
+    return patch.a.map((entry) => {
+      if (typeof entry === "number") {
+        if (!Number.isInteger(entry) || entry < 0 || entry >= base.length) throw new Error("invalid array delta index");
+        let length = lengths.get(entry);
+        if (length === void 0) {
+          length = JSON.stringify(base[entry])?.length ?? 4;
+          lengths.set(entry, length);
+        }
+        budget.left -= length;
+        if (budget.left < 0) throw new Error("delta result too large");
+        return base[entry];
+      }
+      if (!Array.isArray(entry) || entry.length !== 1) throw new Error("invalid array delta element");
+      return entry[0];
+    });
+  }
+  if ("o" in patch) {
+    if (!isPlainObject(base) || !isPlainObject(patch.o)) throw new Error("invalid object delta");
+    for (const key3 of Object.keys(patch.o)) {
+      if (!Object.prototype.hasOwnProperty.call(base, key3)) throw new Error("invalid object delta key");
+    }
+    const result = {};
+    for (const key3 of Object.keys(base)) {
+      const child = Object.prototype.hasOwnProperty.call(patch.o, key3) ? patch.o[key3] : void 0;
+      result[key3] = apply(base[key3], child, depth + 1, budget);
+    }
+    return result;
+  }
+  throw new Error("invalid delta patch");
+}
+var SAMPLE_POINTS = 8192;
+function sampleInvokeResultText(text2) {
+  const step = Math.max(1, Math.floor(text2.length / SAMPLE_POINTS));
+  let hash = (2166136261 ^ text2.length) >>> 0;
+  for (let index = 0; index < text2.length; index += step) hash = Math.imul(hash ^ text2.charCodeAt(index), 16777619);
+  return Math.imul(hash ^ text2.charCodeAt(text2.length - 1), 16777619) >>> 0;
+}
+function applyInvokeResultPatchValue(baseText, patch, maxChars) {
+  const value = apply(JSON.parse(baseText), patch, 0, { left: maxChars });
+  const text2 = JSON.stringify(value);
+  if (typeof text2 !== "string" || text2.length > maxChars) throw new Error("delta result too large");
+  return { value, text: text2 };
+}
 var MAX_BASE_CHARS = 8 * 1024 * 1024;
 var MAX_BASE_CHARS_PER_PEER = MAX_BASE_CHARS / 2;
 
 // ../../packages/device-link/src/invokeTransfer.ts
+var MAX_UNVERIFIED_DELTAS = 8;
 var INVOKE_TRANSFER_MIN_CHARS = 4 * 1024;
 var INVOKE_TRANSFER_MAX_CHARS = 4 * 1024 * 1024;
+var MAX_TAG_CHARS = 128;
 var MAX_CACHE_KEY_CHARS = 4 * 1024;
+var MAX_CACHE_ENTRIES = 128;
+var MAX_CACHE_CHARS = INVOKE_TRANSFER_MAX_CHARS;
+function decodeClock() {
+  return globalThis.performance?.now?.() ?? Date.now();
+}
+var InvokeResultCache = class {
+  constructor(codec) {
+    __publicField(this, "codec", codec);
+    __publicField(this, "entries", /* @__PURE__ */ new Map());
+    __publicField(this, "chars", 0);
+    __publicField(this, "epoch", 0);
+  }
+  prepare(dst, payload, noResultCache = false) {
+    const key3 = noResultCache ? null : cacheKey(dst, payload);
+    const epoch = this.epoch;
+    const cached = key3 ? this.entries.get(key3) : void 0;
+    const transfer = {};
+    if (this.codec?.gunzipBase64) transfer.gzip = 1;
+    if (cached && (cached.unverified ?? 0) < MAX_UNVERIFIED_DELTAS) transfer.ifNoneMatch = cached.tag;
+    if (key3 && transfer.gzip && isInvokeDeltaChannel(payload.channel)) transfer.delta = 1;
+    const prepared = transfer.gzip || transfer.ifNoneMatch || transfer.delta ? { ...payload, transfer } : payload;
+    const state = { deltaFailed: false };
+    return {
+      payload: prepared,
+      decode: (result, observe) => this.decode(key3, epoch, cached, result, observe, state),
+      retryWithoutBase: () => state.deltaFailed
+    };
+  }
+  clear() {
+    this.entries.clear();
+    this.chars = 0;
+    this.epoch += 1;
+  }
+  fence() {
+    this.epoch += 1;
+  }
+  decode(key3, epoch, cached, result, observe, state) {
+    if (!result.ok || !result.transfer) return result;
+    const transfer = result.transfer;
+    const failed = (err) => ({
+      ok: false,
+      error: {
+        code: "IPC_ERROR",
+        message: `[INTERNAL] invalid invoke result transfer: ${err instanceof Error ? err.message : String(err)}`
+      }
+    });
+    const startedAt = decodeClock();
+    const parsed = (text3) => {
+      const inflatedAt = decodeClock();
+      let value;
+      try {
+        value = JSON.parse(text3);
+      } catch (err) {
+        return failed(err);
+      }
+      try {
+        observe?.({ inflateMs: inflatedAt - startedAt, parseMs: decodeClock() - inflatedAt });
+      } catch {
+      }
+      return this.finishDecode(key3, epoch, transfer, text3, value);
+    };
+    if (transfer.notModified) {
+      if (!cached || cached.tag !== transfer.tag) return failed(new Error("unexpected notModified"));
+      return this.finishDecodeParsed(parsed(cached.text), key3, cached.unverified);
+    }
+    if (transfer.delta) {
+      return this.decodeDelta(key3, cached, transfer, (text3, value, inflatedAt) => {
+        try {
+          observe?.({ inflateMs: inflatedAt - startedAt, parseMs: decodeClock() - inflatedAt });
+        } catch {
+        }
+        const unverified = this.codec?.contentTag ? 0 : (cached?.unverified ?? 0) + 1;
+        return this.finishDecode(key3, epoch, transfer, text3, value, unverified);
+      }, state);
+    }
+    if (typeof transfer.gzipBase64 === "string") {
+      if (this.codec?.gunzipBase64Async) {
+        return this.codec.gunzipBase64Async(transfer.gzipBase64, INVOKE_TRANSFER_MAX_CHARS).then(parsed, failed);
+      }
+      if (!this.codec?.gunzipBase64) return failed(new Error("unexpected gzip result"));
+      let text3;
+      try {
+        text3 = this.codec.gunzipBase64(transfer.gzipBase64, INVOKE_TRANSFER_MAX_CHARS);
+      } catch (err) {
+        return failed(err);
+      }
+      return parsed(text3);
+    }
+    let text2;
+    try {
+      text2 = JSON.stringify(result.result);
+    } catch (err) {
+      return failed(err);
+    }
+    return this.finishDecode(key3, epoch, transfer, text2, result.result, this.codec?.contentTag ? 0 : 1);
+  }
+  finishDecodeParsed(result, key3, unverified) {
+    if (result.ok && key3 && unverified) {
+      const entry = this.entries.get(key3);
+      if (entry) entry.unverified = unverified;
+    }
+    return result;
+  }
+  decodeDelta(key3, cached, transfer, finish, state) {
+    const delta = transfer.delta;
+    const failed = (err) => {
+      if (key3 && this.entries.get(key3) === cached) this.forget(key3);
+      if (state) state.deltaFailed = true;
+      return {
+        ok: false,
+        error: {
+          code: "IPC_ERROR",
+          message: `[INTERNAL] invalid invoke result delta: ${err instanceof Error ? err.message : String(err)}`
+        }
+      };
+    };
+    const rebuild = (patch, inflatedAt = decodeClock()) => {
+      try {
+        if (!cached || cached.tag !== delta.base) throw new Error("unexpected delta base");
+        const { text: text2, value } = applyInvokeResultPatchValue(cached.text, patch, INVOKE_TRANSFER_MAX_CHARS);
+        if (text2.length !== delta.length) throw new Error("delta length mismatch");
+        if (sampleInvokeResultText(text2) !== delta.sample) throw new Error("delta sample mismatch");
+        if (this.codec?.contentTag && this.codec.contentTag(text2) !== transfer.tag) throw new Error("delta tag mismatch");
+        return finish(text2, value, inflatedAt);
+      } catch (err) {
+        return failed(err);
+      }
+    };
+    if (typeof delta.gzipBase64 === "string") {
+      const parsePatch = (text3) => {
+        const inflatedAt = decodeClock();
+        try {
+          return rebuild(JSON.parse(text3), inflatedAt);
+        } catch (err) {
+          return failed(err);
+        }
+      };
+      if (this.codec?.gunzipBase64Async) {
+        return this.codec.gunzipBase64Async(delta.gzipBase64, INVOKE_TRANSFER_MAX_CHARS).then(parsePatch, failed);
+      }
+      if (!this.codec?.gunzipBase64) return failed(new Error("unexpected gzip delta"));
+      let text2;
+      try {
+        text2 = this.codec.gunzipBase64(delta.gzipBase64, INVOKE_TRANSFER_MAX_CHARS);
+      } catch (err) {
+        return failed(err);
+      }
+      return parsePatch(text2);
+    }
+    return rebuild(delta.patch);
+  }
+  forget(key3) {
+    const entry = this.entries.get(key3);
+    if (!entry) return;
+    this.chars -= entry.text.length;
+    this.entries.delete(key3);
+  }
+  finishDecode(key3, epoch, transfer, text2, value, unverified = 0) {
+    if (key3 && epoch === this.epoch) {
+      if (typeof transfer.tag === "string" && transfer.tag.length <= MAX_TAG_CHARS) {
+        this.remember(key3, { tag: transfer.tag, text: text2, ...unverified ? { unverified } : {} });
+      } else {
+        this.forget(key3);
+      }
+    }
+    return { ok: true, result: value };
+  }
+  remember(key3, entry) {
+    const previous = this.entries.get(key3);
+    if (previous) {
+      this.chars -= previous.text.length;
+      this.entries.delete(key3);
+    }
+    if (entry.text.length > MAX_CACHE_CHARS) return;
+    this.entries.set(key3, entry);
+    this.chars += entry.text.length;
+    while (this.entries.size > MAX_CACHE_ENTRIES || this.chars > MAX_CACHE_CHARS) {
+      const [oldestKey, oldest] = this.entries.entries().next().value;
+      this.chars -= oldest.text.length;
+      this.entries.delete(oldestKey);
+    }
+  }
+};
+function invokeRequestKey(payload) {
+  if (payload.channel === "local-db:sessions:list" || payload.channel === "maker:schedule:list-sidebar-index-runs") {
+    const normalized = normalizeRemoteListingArgsKey(payload.channel, payload.args, {
+      preserveWireEncodingFlags: true
+    });
+    if (normalized) return normalized.key.length <= MAX_CACHE_KEY_CHARS ? normalized.key : null;
+  }
+  let args;
+  try {
+    args = JSON.stringify(payload.args ?? []);
+  } catch {
+    return null;
+  }
+  const key3 = `${payload.channel}\0${args}`;
+  return key3.length <= MAX_CACHE_KEY_CHARS ? key3 : null;
+}
+function cacheKey(dst, payload) {
+  const request = invokeRequestKey(payload);
+  const key3 = request ? `${dst}\0${request}` : null;
+  return key3 && key3.length <= MAX_CACHE_KEY_CHARS ? key3 : null;
+}
 
 // ../../packages/device-link/src/pushTransferDictionary.ts
 var FRAGMENTS = [
@@ -8383,6 +8734,26 @@ function isIpv4Literal(address) {
 }
 
 // native/portable/host.ts
+function createInvokeTransfers(gunzip) {
+  const cache = new InvokeResultCache({
+    gunzipBase64() {
+      throw new Error("ASYNC_INVOKE_GUNZIP_REQUIRED");
+    },
+    gunzipBase64Async: gunzip
+  });
+  return {
+    clear: () => cache.clear(),
+    prepare(peer, channel, args, withoutBase) {
+      if (channel !== "local-db:sessions:list" && channel !== "maker:remote-resources:list") return void 0;
+      const request = cache.prepare(peer, { channel, args }, withoutBase);
+      return {
+        transfer: request.payload.transfer,
+        decode: async (result) => await request.decode(result),
+        retryWithoutBase: () => request.retryWithoutBase()
+      };
+    }
+  };
+}
 var sanitizeCandidateIps = (raw) => {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
@@ -8655,6 +9026,7 @@ export {
   accountBoard,
   accountOffers,
   connect,
+  createInvokeTransfers,
   editAccountBoard,
   installUrlParser,
   parseRelayAccountJoinBoard,

@@ -1,3 +1,4 @@
+import { fixtureEncoder, fixtureRows, fixtureValue, measureTransfers, transferChannels } from './invoke-transfer-fixture.mjs';
 import {accountOffers,accountBoard} from '../entry/src/main/ets/core/device-link/portable/index.js';
 /** Test value:
  * Production entry: RelayEnrollment/LegacyRelaySocket/RelayRoute, with a real V1 relay and Rust identity.
@@ -53,6 +54,7 @@ try {
  desktop=new WebSocket(relay.localUrl.replace(/^http/,'ws')+'/api/device-link/ws',{headers:{Authorization:'CindyRelay '+credential.credential}});
  await new Promise((resolve,reject)=>{desktop.once('open',resolve);desktop.once('error',reject)});
  desktop.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Owner',platform:'darwin',appVersion:'test',remoteControlEnabled:true,busy:false}}));
+ const encodeListing=fixtureEncoder();
  let response,received;
  const result=new Promise(resolve=>{response=resolve});
  const send=(kind,id,payload)=>{const frame={v:1,kind,id,dst:'phone',payload};frame.auth=auth.sign(frame);desktop.send(JSON.stringify(frame));return frame};
@@ -60,7 +62,13 @@ try {
    const frame=JSON.parse(data.toString());if(!frame.src)return;
    assert.equal(auth.verify(frame),'ok');
    if(frame.payload?.channel==='device-link:relay-auth')send('push',randomUUID(),{channel:'device-link:relay-auth',payload:{type:'response'}});
-   else if(frame.kind==='invoke')send('invoke-result',frame.id,{ok:true,result:'verified echo'});
+   else if(frame.kind==='invoke') {
+     const channel=frame.payload.channel;
+     const rows=fixtureRows(channel);
+     if (frame.payload.transfer?.ifNoneMatch && frame.id.endsWith('-delta')) rows[3].title += ' 更新';
+     const result=transferChannels.includes(channel) ? encodeListing(frame,fixtureValue(channel,rows)) : {ok:true,result:'verified echo'};
+     send('invoke-result',frame.id,result);
+   }
  });
  phone=new LegacyRelaySocket(stored.membership,()=>route.assertGeneration(route.generation));
  let opened;const open=new Promise(resolve=>{opened=resolve});
@@ -69,6 +77,17 @@ try {
  phone.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmony',appVersion:'test',remoteControlEnabled:false,busy:false}}));
  phone.send(JSON.stringify({v:1,kind:'invoke',id:'echo',dst:'desktop',payload:{channel:'echo',args:[]}}));
  assert.equal((await result).payload.result,'verified echo');
+ async function readListings(label) {
+   let seq=0;
+   await measureTransfers(async payload=>{
+     const phase=['baseline','gzip','same','delta'][seq++%4];
+     const id=randomUUID()+'-'+phase;
+     const reply=new Promise(resolve=>{ response=resolve; });
+     phone.send(JSON.stringify({v:1,kind:'invoke',id,dst:'desktop',payload}));
+     return (await reply).payload;
+   },label);
+ }
+ await readListings('traditional-v1');
  // Direct ingress is intentionally used for adversarial frames; their rejection must happen before UI delivery.
  let deliveries=0;phone.setCallbacks({onOpen(){},onClose(){},onError(){},onMessage(){deliveries++}});
  const forged={...received,id:'forged',payload:{ok:true,result:'forged'}};
@@ -144,6 +163,19 @@ try {
  assert(route.agentNet);assert.equal(route.legacy,undefined);assert.throws(()=>route.authorization('OFFICIAL_TOKEN'));
  await route.setEncryption(accountId,false);route.reset();await route.prepare(accountId);
  assert(route.legacy);assert.equal(route.agentNet,undefined);
+ phone.terminate();
+ const mixedGeneration=route.generation;
+ phone=new LegacyRelaySocket(route.legacy,()=>route.assertGeneration(mixedGeneration));
+ const mixedOpen=new Promise(resolve=>{
+   phone.setCallbacks({onOpen:resolve,onClose(){},onError:error=>{throw error},onMessage:message=>{
+     const frame=JSON.parse(message.toString());
+     if(frame.kind==='invoke-result')response(frame);
+   }});
+ });
+ phone.connect('',{});await mixedOpen;
+ phone.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmony',appVersion:'test',remoteControlEnabled:false,busy:false}}));
+ await readListings('mixed-v1');
+ phone.terminate();
  const old=route.generation;await route.official(accountId);await route.prepare(accountId);
  assert.equal(route.custom,false);assert.equal(route.authorization('OFFICIAL_TOKEN'),'Bearer OFFICIAL_TOKEN');
  assert.throws(()=>route.assertGeneration(old));

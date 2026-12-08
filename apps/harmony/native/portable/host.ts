@@ -8,6 +8,27 @@ import { agentNetStunServer, certificatePayload, certificatePolicyValid } from '
 import { fromBase64Url, toBase64Url } from '../../../../packages/agent-net/src/portableBytes';
 import { isIpv4Literal } from '../../../../packages/agent-net/src/doh';
 import { isUsableIpv6Candidate } from '../../../../packages/agent-net/src/types';
+import { InvokeResultCache } from '../../../../packages/device-link/src/invokeTransfer';
+
+export function createInvokeTransfers(gunzip) {
+  const cache = new InvokeResultCache({
+    gunzipBase64() { throw new Error('ASYNC_INVOKE_GUNZIP_REQUIRED'); },
+    gunzipBase64Async: gunzip,
+  });
+  return {
+    clear: () => cache.clear(),
+    prepare(peer, channel, args, withoutBase) {
+      if (channel !== 'local-db:sessions:list' && channel !== 'maker:remote-resources:list') return undefined;
+      const request = cache.prepare(peer, { channel, args }, withoutBase);
+      return {
+        transfer: request.payload.transfer,
+        decode: async result => await request.decode(result),
+        retryWithoutBase: () => request.retryWithoutBase(),
+      };
+    },
+  };
+}
+
 
 // Mobile's sanitizeCandidateIps (agentNetRuntime.ts): this phone's interface addresses as direct candidates.
 const sanitizeCandidateIps = raw => {
