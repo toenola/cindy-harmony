@@ -1,3 +1,5 @@
+import { glassListDividerColor } from '../common/GlassListDivider';
+import { SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../common/UiSurfaceTokens';
 import { GlassCard } from '../common/GlassCard';
 import { LocalControl, surfaceSelectionFill } from '../common/UiSurfaceModifiers';
 import { ModelProviderGroupHeading } from '../model-picker/ModelProviderGroupHeading';
@@ -223,6 +225,8 @@ export struct QuestionNavigatorSheet {
           .width('100%')
           .layoutWeight(1)
           .edgeEffect(EdgeEffect.None)
+          .divider({ strokeWidth: SURFACE_LIST_DIVIDER_WIDTH, color: glassListDividerColor(),
+            startMargin: SURFACE_LIST_DIVIDER_START, endMargin: SURFACE_LIST_DIVIDER_END })
           .scrollBar(BarState.Auto)
           .onAreaChange((_old: Area, next: Area) => {
             if (Number(next.height) > 0) this.positionAtCurrent();

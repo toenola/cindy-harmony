@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { REQUEST_TIMEOUT_MS } from '../device-link/DlProtocol';
 import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { RemoteSession, RemoteMessage, parseSession, readStr, recordOrEmpty } from './TaskModels';
 import { TaskStore, unwrapInvokeResult } from './TaskStore';
@@ -16,6 +17,22 @@ export function canUseSideChats(session: RemoteSession | undefined, device: stri
 export function sideChatMenuAction(session: RemoteSession | undefined): string {
   return session !== undefined && session.source !== 'side-chat' && session.status === 'active' ? 'create' : 'picker';
 }
+export function sideChatParentSessionId(row: RemoteSession | undefined, sessionId: string): string {
+  return row?.source === 'side-chat' ? row.parentSessionId : sessionId;
+}
+
+export function mergeVisibleSideChats(listed: RemoteSession[], cached: RemoteSession[], parentId: string): RemoteSession[] {
+  const rows = new Map<string, RemoteSession>();
+  for (const row of listed) {
+    if (!row.pendingLocalCreation && sideChatMatches(row, row.id, parentId)) rows.set(row.id, row);
+  }
+  for (const row of cached) {
+    if (sideChatMatches(row, row.id, parentId) && (row.pendingLocalCreation || rows.has(row.id)
+      || listed.some((listedRow: RemoteSession): boolean => listedRow.id === row.id))) rows.set(row.id, row);
+  }
+  return Array.from(rows.values()).filter((row: RemoteSession): boolean => row.status === 'active' || row.status === 'archived');
+}
+
 export function sideChatErrorKey(error: Object): string {
   const code = forkErrorCode(error);
   if (['CHANNEL_NOT_ALLOWED', 'UNSUPPORTED_CAPABILITY'].includes(code)) return 'v142_side_unsupported';
@@ -51,12 +68,14 @@ export class SideChatStore {
   private storage: WorkspacePreferenceStorage;
   private running: Set<string> = new Set();
   private discarded: Set<string> = new Set();
+  private creationTimeoutMs: number;
   private writes: Promise<void> = Promise.resolve();
   constructor(client: DlClient, tasks: TaskStore, scope: () => string, storageOwner: () => string,
     openLink: (device: string) => Promise<void>, clearLocal: (device: string, child: string) => Promise<void>,
-    storage: WorkspacePreferenceStorage = new WorkspacePreferenceStorage()) {
+    storage: WorkspacePreferenceStorage = new WorkspacePreferenceStorage(),
+    creationTimeoutMs: number = REQUEST_TIMEOUT_MS) {
     this.client = client; this.tasks = tasks; this.scope = scope; this.storageOwner = storageOwner;
-    this.openLink = openLink; this.clearLocal = clearLocal; this.storage = storage;
+    this.openLink = openLink; this.clearLocal = clearLocal; this.storage = storage; this.creationTimeoutMs = creationTimeoutMs;
   }
   async init(context: common.Context): Promise<void> { await this.storage.init(context); }
   private key(device: string, parent: string): string {
@@ -83,9 +102,25 @@ export class SideChatStore {
   }
   private async invoke(device: string, channel: string, args: Object[], owner: string): Promise<Object | undefined> {
     const options = new DlInvokeOptions(); options.channel = channel; options.args = args;
-    options.preSend = (): void => { if (owner !== this.scope()) throw new Error('[CANCELLED]'); };
-    await this.openLink(device); options.preSend();
-    return unwrapInvokeResult(await this.client.invoke(device, options));
+    let expired = false;
+    const preSend = (): void => {
+      if (expired || owner !== this.scope()) throw new Error('[CANCELLED]');
+    };
+    options.preSend = preSend;
+    const call = async (): Promise<Object | undefined> => {
+      await this.openLink(device); preSend();
+      return unwrapInvokeResult(await this.client.invoke(device, options));
+    };
+    if (channel !== 'maker:side-chat:v1') return call();
+    let timer = -1;
+    const deadline = new Promise<Object | undefined>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        expired = true;
+        reject(new Error('[INVOKE_TIMEOUT]'));
+      }, this.creationTimeoutMs);
+    });
+    try { return await Promise.race([call(), deadline]); }
+    finally { clearTimeout(timer); }
   }
   async create(parent: RemoteSession, device: string, supportsChildId: boolean): Promise<RemoteSession> {
     const owner = this.scope();
@@ -150,15 +185,21 @@ export class SideChatStore {
     const saved = new SavedSideChat(); saved.id = id;
     await this.update(this.key(device, parent), saved, false);
   }
+  private restoredPreview(parent: RemoteSession, device: string, saved: SavedSideChat, owner: string): RemoteSession {
+    const row = this.tasks.findSessionById(saved.id, device) ?? sideChatPreview(parent, saved);
+    if (row.pendingLocalCreation && !row.sideChatCreationError
+      && !this.running.has(JSON.stringify([owner, device, row.id]))) {
+      row.sideChatCreationError = 'v142_side_create_failed';
+    }
+    return row;
+  }
   async pending(parent: RemoteSession, device: string): Promise<RemoteSession[]> {
     const owner = this.scope();
     await this.writes;
     const saved = await this.saved(this.key(device, parent.id));
     if (owner !== this.scope()) throw new Error('[CANCELLED]');
     return saved.map((identity: SavedSideChat): RemoteSession => {
-      const cached = this.tasks.findSessionById(identity.id, device);
-      const row = cached ?? sideChatPreview(parent, identity);
-      if (cached === undefined) row.sideChatCreationError = 'v142_side_create_failed';
+      const row = this.restoredPreview(parent, device, identity, owner);
       this.tasks.upsertSession(device, row); return row;
     });
   }
@@ -175,9 +216,7 @@ export class SideChatStore {
     for (const pending of saved) {
       if (owner !== this.scope()) throw new Error('[CANCELLED]');
       if (children.some((child: RemoteSession): boolean => child.id === pending.id)) { await this.update(key, pending, false); continue; }
-      const cached = this.tasks.findSessionById(pending.id, device);
-      const child = cached ?? sideChatPreview(parent, pending);
-      if (cached === undefined) child.sideChatCreationError = 'v142_side_create_failed';
+      const child = this.restoredPreview(parent, device, pending, owner);
       children.push(child); this.tasks.upsertSession(device, child);
     }
     return children.filter((row: RemoteSession): boolean => sideChatMatches(row, row.id, parent.id)

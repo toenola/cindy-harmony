@@ -20,6 +20,7 @@ const PANE_SHEET_DISMISS_DISTANCE = 72;
 export struct UiPaneSheet {
   @Prop heading: ResourceStr = '';
   @Prop ownHeader: boolean = false;
+  @Prop showHeaderClose: boolean = true;
   @Prop cappedAtTwoThirds: boolean = false;
   @Prop hasFooter: boolean = false;
   @Prop detent: UiPaneSheetDetent = UiPaneSheetDetent.Content;
@@ -142,14 +143,16 @@ export struct UiPaneSheet {
         Row({ space: 8 }) {
           Text(this.heading).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(2)
-          Button({ type: ButtonType.Circle }) {
-            SymbolGlyph($r('sys.symbol.xmark')).fontSize(20)
-              .fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')
+          if (this.showHeaderClose) {
+            Button({ type: ButtonType.Circle }) {
+              SymbolGlyph($r('sys.symbol.xmark')).fontSize(20)
+                .fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')
+            }
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
+            .width(44).height(44).padding(0)
+            .accessibilityText($r('app.string.v131_close'))
+            .onClick(() => this.onRequestClose())
           }
-          .buttonStyle(ButtonStyleMode.TEXTUAL)
-          .width(44).height(44).padding(0)
-          .accessibilityText($r('app.string.v131_close'))
-          .onClick(() => this.onRequestClose())
         }
         .width('100%').padding({ left: 16, right: 12 })
         .onAreaChange((_old: Area, area: Area) => { this.headingExtent = Number(area.height); })

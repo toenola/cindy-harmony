@@ -51,3 +51,8 @@ export const ACTIVITY_HALO_LOW_SCALE = 0.87;
 export const ACTIVITY_HALO_HALF_PERIOD_MS = 1050;
 export const ACTIVITY_HALO_INNER_STOP = 0.77;
 export const ACTIVITY_HALO_PEAK_STOP = 0.84;
+
+export const SURFACE_GRID_GAP = 12;
+export const SURFACE_LIST_DIVIDER_START = 48;
+export const SURFACE_LIST_DIVIDER_END = 12;
+export const SURFACE_LIST_DIVIDER_WIDTH = 1;

@@ -120,6 +120,7 @@
     {"name": "turn_status_days", "value": "%d 天 %d 小時 %d 分"},
     {"name": "turn_status_tokens", "value": "%s tok"},
     {"name": "v139_home_back", "value": "返回"},
+    {"name": "v150_cancel_model_switch", "value": "取消切換"},
     {"name": "v139_home_cancel", "value": "取消"},
     {"name": "v139_home_confirm", "value": "繼續操作"},
     {"name": "v139_home_refresh", "value": "重新整理"},

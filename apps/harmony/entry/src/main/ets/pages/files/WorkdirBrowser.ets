@@ -1,3 +1,4 @@
+import { SURFACE_GRID_GAP } from '../../components/common/UiSurfaceTokens';
 import { GlassCard } from '../../components/common/GlassCard';
 import { ModelProviderGroupHeading } from '../../components/model-picker/ModelProviderGroupHeading';
 import { KeyCode } from '@kit.InputKit';
@@ -1125,6 +1126,8 @@ export struct WorkdirBrowser {
       Column() {
         if (compact) {
           this.listRow(row)
+        } else if (this.paneGlass) {
+          GlassCard() { this.gridCell(row) }
         } else {
           UiCard({ inset: UI_SPACE_TIGHT }) { this.gridCell(row) }
         }
@@ -1275,7 +1278,11 @@ export struct WorkdirBrowser {
                 this.thumbnailVisible(row, visible && ratio >= 0.25);
               })
         }, (row: WorkdirEntry): string => row.path + ':' + row.modified)
-      }.columnsTemplate('1fr '.repeat(this.columns).trim()).rowsGap(8).width('100%').layoutWeight(1).cachedCount(5)
+      }.columnsTemplate('1fr '.repeat(this.columns).trim())
+        .rowsGap(this.paneGlass ? SURFACE_GRID_GAP : 8)
+        .columnsGap(this.paneGlass ? SURFACE_GRID_GAP : 0)
+        .padding(this.paneGlass ? SURFACE_GRID_GAP : 0)
+        .clip(!this.paneGlass).width('100%').layoutWeight(1).cachedCount(5)
     }
     }.layoutWeight(1).width('100%')
       .onRefreshing((): void => { void this.pullRefresh(); })
@@ -1325,11 +1332,13 @@ export struct WorkdirBrowser {
         }
         if (this.paneGlass) {
           ModelProviderGroupHeading({ title: this.deviceName || this.device })
-          Column() {
-            GlassCard({ fillHeight: true }) {
-              this.directoryListing()
-            }
-          }.width('100%').layoutWeight(1)
+          if (this.listMode || this.searching) {
+            Column() {
+              GlassCard({ fillHeight: true }) { this.directoryListing() }
+            }.width('100%').layoutWeight(1)
+          } else {
+            this.directoryListing()
+          }
         } else {
           this.directoryListing()
         }

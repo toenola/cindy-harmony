@@ -9,9 +9,9 @@ class Memory{data=new Map();async get(k,d){return this.data.get(k)??d;}async set
 let ids=0;const warnings=[];
 const sources=['core/tasks/ModelSpeed.ets','core/tasks/TaskModels.ets','core/shared-tasks/SharedTaskModels.ets',
  'core/shared-tasks/SharedTaskScope.ets','core/tasks/TaskFork.ets','core/tasks/SideChatClose.ets','core/tasks/SideChatStore.ets'].map(strip).join('\n');
-const api=Function('util','WorkspacePreferenceStorage','DlInvokeOptions','unwrapInvokeResult','hilog',stripTypeScriptTypes(sources)+
- ';return {SideChatStore,SideChatCloseOptions,closeSideChat,deleteUnpromotedSideChat,RemoteSession,canUseSideChats,sideChatMenuAction,sideChatVisibleMessages,sideChatErrorKey,sharedTaskGuestPeerKey};')(
- {generateRandomUUID:()=>`child-${++ids}`},Memory,class{},x=>x,{warn:(...v)=>warnings.push(v)});
+const api=Function('util','WorkspacePreferenceStorage','DlInvokeOptions','unwrapInvokeResult','hilog','REQUEST_TIMEOUT_MS',stripTypeScriptTypes(sources)+
+ ';return {SideChatStore,SideChatCloseOptions,closeSideChat,deleteUnpromotedSideChat,RemoteSession,canUseSideChats,sideChatMenuAction,sideChatVisibleMessages,sideChatParentSessionId,mergeVisibleSideChats,sideChatErrorKey,sharedTaskGuestPeerKey};')(
+ {generateRandomUUID:()=>`child-${++ids}`},Memory,class{},x=>x,{warn:(...v)=>warnings.push(v)},30_000);
 const {SideChatStore,SideChatCloseOptions,closeSideChat,RemoteSession}=api;
 const child=extra=>Object.assign(new RemoteSession(),{id:'c',parentSessionId:'p',status:'active',source:'side-chat'},extra);
 function closing(extra={}){
@@ -75,12 +75,12 @@ test('exact missing session finalizes locally; missing channel error is not a mi
  }
 });
 const tick=()=>new Promise(r=>setImmediate(r));
-function fixture(memory=new Memory()){
+function fixture(memory=new Memory(), timeout){
  const rows=new Map(),calls=[],cleared=[];let owner='account/route/epoch',stable='account/route';
  let handler=async(c,args)=>({});
  const client={invoke:async(device,options)=>{options.preSend();calls.push([device,options.channel,options.args]);return handler(options.channel,options.args);}};
  const tasks={findSessionById:(id,device)=>rows.get(device+':'+id),upsertSession:(device,row)=>rows.set(device+':'+row.id,row),removeLocalSession:(device,id)=>rows.delete(device+':'+id)};
- const store=new SideChatStore(client,tasks,()=>owner,()=>stable,async()=>{},async(d,c)=>cleared.push([d,c]),memory);
+ const store=new SideChatStore(client,tasks,()=>owner,()=>stable,async()=>{},async(d,c)=>cleared.push([d,c]),memory,timeout);
  const parent=Object.assign(new RemoteSession(),{id:'p',title:'Main',status:'active',model:'model',agentKind:'codex'});
  return {store,rows,calls,cleared,parent,memory,setHandler:v=>handler=v,setOwner:v=>owner=v,setStable:v=>stable=v};
 }
@@ -131,7 +131,7 @@ test('eligibility, menu action and inherited history boundary follow Mobile',()=
 });
 function extract(name){const s=read('pages/TaskPage.ets'),start=s.search(new RegExp('  private (?:async )?'+name+'\\('));assert.notEqual(start,-1);return s.slice(start,s.indexOf('\n  }',start)+4);}
 test('actual page blocks all remote session startup until optimistic side chat is confirmed',()=>{
- let session=child({pendingLocalCreation:true}),starts=0;const app={newSessionCreations:{getTask:()=>undefined,shouldBlockSessionSync:()=>false}};
+ let session=child({pendingLocalCreation:true}),starts=0;const app={newSessionCreations:{getTask:()=>undefined,getRecoveryPresentation:()=>undefined,shouldBlockSessionSync:()=>false}};
  const Page=Function('AppServices',stripTypeScriptTypes('class Page{'+extract('refreshNewSessionCreation')+'}')+';return Page;')({instance:app});
  const page=Object.assign(new Page(),{sessionId:'c',session:()=>session,v12String:k=>k,startSessionSyncOnce:()=>starts++});
  page.refreshNewSessionCreation();assert.equal(starts,0);assert.equal(page.newSessionCreationStatus,'running');session.sideChatCreationError='failed';
@@ -167,4 +167,82 @@ test('corrupt saved follow-up identities do not block opening this parent again'
   assert.deepEqual(await f.store.pending(f.parent,'pc'),[]);
   assert.deepEqual(await f.store.list(f.parent,'pc'),[]);
  }
+});
+
+test('a silent host leaves creation pending with an explicit failure and no automatic retry', async () => {
+ const f=fixture(new Memory(), 10);
+ f.setHandler(async()=>new Promise(()=>{}));
+ const preview=await f.store.create(f.parent,'pc',true);
+ await new Promise(resolve=>setTimeout(resolve,30));
+ assert.equal(f.rows.get('pc:'+preview.id).sideChatCreationError,'v142_side_create_failed');
+ assert.equal(f.calls.length,1);
+ const {options}=closing();
+ options.row=preview;options.readLocal=id=>f.rows.get('pc:'+id);
+ options.discard=row=>f.store.discard(row,'pc');
+ assert.equal(await closeSideChat(options),true);
+ assert.deepEqual(await fixture(f.memory).store.pending(f.parent,'pc'),[]);
+});
+
+test('an interrupted close can restore a cached pending draft and close it again', async () => {
+ const f=fixture();
+ f.setHandler(async()=>{throw Error('[DEVICE_OFFLINE]');});
+ const preview=await f.store.create(f.parent,'pc',true);await tick();
+ const restarted=fixture(f.memory);
+ restarted.rows.set('pc:'+preview.id,child({id:preview.id,pendingLocalCreation:true}));
+ const [restored]=await restarted.store.pending(restarted.parent,'pc');
+ assert.equal(restored.sideChatCreationError,'v142_side_create_failed');
+ const {options}=closing();
+ options.row=restored;options.readLocal=id=>restarted.rows.get('pc:'+id);
+ options.discard=row=>restarted.store.discard(row,'pc');
+ assert.equal(await closeSideChat(options),true);
+ assert.equal(restarted.calls.length,0);
+ assert.deepEqual(await fixture(f.memory).store.pending(f.parent,'pc'),[]);
+});
+
+test('closing returns to the correct parent even when its route is absent', async () => {
+ const Page=Function('recordOrEmpty','readStr',stripTypeScriptTypes('class Page{'
+  +extract('navigateToSideChatParent')+'}')+';return Page;')(x=>x??{},(x,k)=>x[k]);
+ for (const states of [[],[{index:1,params:{deviceId:'pc',sessionId:'p'}}],
+  [{index:1,params:{deviceId:'other',sessionId:'p'}}]]) {
+  const calls=[];
+  const page=Object.assign(new Page(),{collapseComposerSurface:()=>{},
+   getUIContext:()=>({getRouter:()=>({getState:()=>({index:2}),getStateByUrl:()=>states,
+    back:i=>calls.push(i),replaceUrl:async r=>calls.push(r)})})});
+  await page.navigateToSideChatParent({deviceId:'pc'},'p');
+  assert.deepEqual(calls,states[0]?.params.deviceId==='pc'?[1]:
+   [{url:'pages/TaskPage',params:{deviceId:'pc',sessionId:'p'}}]);
+ }
+});
+
+test('confirmed side-chat startup restores and releases deferred input only after readiness', () => {
+ let row=child({pendingLocalCreation:true}),calls=[];
+ let queued=false;
+ const queue={activateSession:()=>{},restoreCreationFollowers:()=>calls.push('restore'),
+  shouldDeferNewInput:()=>queued,enableDeferredDispatch:(_device,session)=>calls.push(session.id),
+  refresh:async()=>{}};
+ const app={auth:{sessionEpoch:1},inputQueue:queue,interactions:{activateSession:()=>{},refreshPending:async()=>{}},
+  goals:{refresh:async()=>{}},newSessionCreations:{getTask:()=>undefined,getRecoveryPresentation:()=>undefined,shouldBlockSessionSync:()=>false}};
+ const Page=Function('AppServices',stripTypeScriptTypes('class Page{'+extract('refreshNewSessionCreation')
+  +extract('startSessionSyncOnce')+extract('shouldDeferComposerSend')+'}')+';return Page;')({instance:app});
+ const page=Object.assign(new Page(),{deviceId:'pc',sessionId:'c',paneActive:true,paneAccountEpoch:1,
+  session:()=>row,isCreationBlockingRemoteOps:()=>false,loadComposerCapabilities:async()=>{},invokeContextRpc:async()=>{},beginInitialLoad:()=>{}});
+ page.refreshNewSessionCreation();assert.deepEqual(calls,[]);
+ assert.equal(page.shouldDeferComposerSend(),true);
+ queued=true;
+ row=child();page.refreshNewSessionCreation();page.refreshNewSessionCreation();
+ assert.deepEqual(calls,['restore','c']);
+});
+
+test('discard removes the parent list receipt instead of retaining the old optimistic row', async () => {
+ const f=fixture();
+ f.setHandler(async()=>{throw Error('[DEVICE_OFFLINE]');});
+ const draft=await f.store.create(f.parent,'pc',true);await tick();
+ const sibling=child({id:'sibling'});
+ f.rows.set('pc:sibling',sibling);
+ const previous=api.mergeVisibleSideChats([sibling],[...f.rows.values()],f.parent.id);
+ assert.equal(previous.length,2);
+ assert.equal(api.sideChatParentSessionId(draft,draft.id),f.parent.id);
+ await f.store.discard(draft,'pc');
+ assert.deepEqual(api.mergeVisibleSideChats(previous,[...f.rows.values()],f.parent.id).map(row=>row.id),['sibling']);
+ assert.deepEqual(await f.store.pending(f.parent,'pc'),[]);
 });

@@ -1,3 +1,4 @@
+import { GlassListDivider } from '../common/GlassListDivider';
 import { GlassCard } from '../common/GlassCard';
 import { LocalControl } from '../common/UiSurfaceModifiers';
 import { ModelProviderGroupHeading } from '../model-picker/ModelProviderGroupHeading';
@@ -306,7 +307,8 @@ export struct WorkerCreateSheet {
   @Builder
   modelList() {
     Column() {
-      ForEach(this.workerOptions(), (option: ComposerModelOption) => {
+      ForEach(this.workerOptions(), (option: ComposerModelOption, index: number) => {
+        if (index > 0) GlassListDivider()
         ModelPickerListRow({
           modelName: option.label || option.id, providerName: option.providerName, providerKind: modelProviderKind(option),
           harness: option.pickerHarness, showConfigure: false,

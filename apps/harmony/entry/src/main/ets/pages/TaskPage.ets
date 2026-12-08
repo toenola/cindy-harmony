@@ -1,9 +1,12 @@
+import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
+import { SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
+import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { GlassCardStyle, LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { JumpToLatestButton } from '../components/task/JumpToLatestButton';
 import { orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
-import { canUseSideChats, sideChatMenuAction, sideChatErrorKey, sideChatVisibleMessages } from '../core/tasks/SideChatStore';
+import { canUseSideChats, sideChatMenuAction, sideChatErrorKey, sideChatVisibleMessages, mergeVisibleSideChats, sideChatParentSessionId } from '../core/tasks/SideChatStore';
 import { closeSideChat, SideChatCloseOptions } from '../core/tasks/SideChatClose';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
 import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, QUESTION_FILTER_MINE_KEY, READING_SIZE_KEY, readingFont, readingMultiplier,
@@ -42,7 +45,7 @@ import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../compon
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
 import { uiAccessibleString } from '../components/common/UiAccessibility';
 import { UI_FONT_TITLE_S, UI_FONT_CAPTION, UI_FONT_CAPTION_SMALL, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
-import { MODEL_ROW_DIVIDER_INSET, ModelPickerListRow } from '../components/ModelPickerListRow';
+import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { PluginEngine, PluginEngineModel, pluginChoiceKey, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption } from '../core/ComposerCatalog';
@@ -260,7 +263,7 @@ import {
   parsePiSessionTree,
 } from '../core/tasks/PiSessionTree';
 import {
-  SessionAgentSwitchIntent,
+  SessionAgentSwitchIntent, SessionModelPickAction, sessionModelPickAction, cancelPendingSessionModel, pendingRuntimeModelName,
   agentLocationLabel,
   effectiveAgentDeviceId,
   runtimeRouteNeedsRemoteCatalog,
@@ -1656,7 +1659,7 @@ export struct TaskPageContent {
     this.leavingDetailPage = false;
     this.creationDraftHandoffDone = false;
     this.leavingForCreationEdit = false;
-    this.sideChatClosed = false; this.sideChatPickerOpen = false; this.sideChatRows = [];
+    this.sideChatClosed = false; this.sideChatPending = false; this.sideChatPickerOpen = false; this.sideChatRows = [];
     this.workerCreateOpen = false;
     this.questionNavigatorOpen = false;
     this.sideChatBusy = false; this.sideChatLoading = false; this.sideChatError = '';
@@ -1762,6 +1765,7 @@ export struct TaskPageContent {
       this.syncSideChatRows();
     }));
     this.syncSessionTitle();
+    this.syncSideChatRows();
     this.deviceDisabled = this.checkDeviceDisabled();
     this.syncTaskMoveNotice();
     this.syncMessageCount();
@@ -1895,7 +1899,8 @@ export struct TaskPageContent {
     if (this.sideChatClosed) return;
     const task = AppServices.instance.newSessionCreations.getTask(this.sessionId);
     const side = this.session();
-    if (side?.source === 'side-chat' && side.pendingLocalCreation) {
+    this.sideChatPending = side?.source === 'side-chat' && side.pendingLocalCreation;
+    if (this.sideChatPending && side !== undefined) {
       this.newSessionCreationStatus = side.sideChatCreationError ? 'create-failed' : 'running';
       this.newSessionCreationError = side.sideChatCreationError ? this.v12String(side.sideChatCreationError) : '';
       return;
@@ -1988,8 +1993,15 @@ export struct TaskPageContent {
     if (!this.paneActive || this.sessionSyncStarted || this.deviceId.length === 0 || this.sessionId.length === 0
       || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) return;
     this.sessionSyncStarted = true;
-    AppServices.instance.inputQueue.activateSession(this.deviceId, this.sessionId);
+    const inputQueue = AppServices.instance.inputQueue;
+    inputQueue.activateSession(this.deviceId, this.sessionId);
     this.inputQueueActivated = true;
+    const row = this.session();
+    if (row !== undefined && (row.source === 'side-chat' || row.sideChatPromoted)
+      && !row.pendingLocalCreation) {
+      inputQueue.restoreCreationFollowers(this.deviceId, this.sessionId);
+      if (inputQueue.shouldDeferNewInput(this.sessionId)) inputQueue.enableDeferredDispatch(this.deviceId, row);
+    }
     AppServices.instance.interactions.activateSession(this.deviceId, this.sessionId);
     this.interactionSessionActivated = true;
     void AppServices.instance.inputQueue.refresh(this.deviceId, this.sessionId);
@@ -2523,7 +2535,9 @@ export struct TaskPageContent {
     try {
       const result = await this.invokeContextRpc('maker:get-session-agent-switch-intent', [session.id]);
       if (generation !== this.agentSwitchReadGeneration || this.sessionId !== session.id) return;
-      this.pendingAgentSwitchIntent = parseSessionAgentSwitchIntent(result);
+      const next = parseSessionAgentSwitchIntent(result);
+      this.pendingAgentSwitchIntent = next !== null && sessionAgentSwitchIntentApplied(this.session() ?? session, next)
+        ? null : next;
     } catch (e) {
       if (generation !== this.agentSwitchReadGeneration || this.sessionId !== session.id) return;
       // 旧被控端可能没有只读 intent RPC；入口能力仍由 capabilities 决定。
@@ -2909,10 +2923,14 @@ export struct TaskPageContent {
       return this.pendingModelSelectionKey === this.modelRuntimeKey(option);
     }
     const session = this.session();
-    if (!this.browsingCurrentAgent() || session === undefined
-      || option.id !== this.effectiveModelId(session)) return false;
-    if (this.optionAgentDeviceId(option) !== this.currentAgentDeviceId()) return false;
-    const providerId = this.effectiveProviderId(session);
+    if (session === undefined) return false;
+    const intent = this.pendingAgentSwitchIntent;
+    const runtimePending = pendingRuntimeModelName(session) ? session.runtimePending?.profile : undefined;
+    const agent = intent?.targetAgentKind || runtimePending?.agentKind || this.currentAgentTab();
+    if (this.composerAgentKind() !== modelAgentId(agent)
+      || option.id !== (intent?.model ?? runtimePending?.model ?? this.effectiveModelId(session))
+      || this.optionAgentDeviceId(option) !== this.nextAgentDeviceId()) return false;
+    const providerId = intent?.providerId ?? runtimePending?.providerId ?? this.effectiveProviderId(session);
     if (providerId.length > 0) return option.providerId === providerId;
     if (option.providerId.length === 0) return true;
     return option.selectedRoute;
@@ -3349,7 +3367,7 @@ export struct TaskPageContent {
   }
 
   private dismissActiveComposerPicker(): boolean {
-    if (this.composerModelPopupOpen && this.pickerDetails !== null) {
+    if ((this.composerModelPopupOpen || this.contextSheetOpen) && this.pickerDetails !== null) {
       this.pickerDetails = null;
       return true;
     }
@@ -3609,6 +3627,30 @@ export struct TaskPageContent {
     } finally { if (this.isCurrentPageLifecycle(lifecycle)) this.routingBusy = false; }
   }
 
+  private async cancelComposerModelSwitch(): Promise<void> {
+    const session = this.session();
+    if (session === undefined || this.contextRpcBusy || this.runtimeRouteLocked() || this.deviceDisabled
+      || this.isCreationBlockingRemoteOps() || pendingInteractionsBlockRemoteComposer(this.pendingInteractions)
+      || (this.pendingAgentSwitchIntent === null && !pendingRuntimeModelName(session))) return;
+    const scope = this.presentationScope();
+    const intent = this.pendingAgentSwitchIntent;
+    this.contextRpcBusy = true;
+    try {
+      await cancelPendingSessionModel((_host: string, channel: string, args: Object[]): Promise<Object | undefined> =>
+        this.invokeContextRpc(channel, args), scope.deviceId, session, this.currentAgentTab(), intent);
+      if (!this.isCurrentPresentationScope(scope)) return;
+      this.pendingModelSelectionKey = '';
+      await AppServices.instance.tasks.loadSession(scope.deviceId, session.id);
+      if (this.isCurrentPresentationScope(scope) && intent !== null) await this.loadPendingAgentSwitchIntent();
+    } catch (e) {
+      if (this.isCurrentPresentationScope(scope)) {
+        uiToast(this.getUIContext(), this.invokeFailureText(e, '无法取消模型切换，请重试'));
+      }
+    } finally {
+      if (this.isCurrentPresentationScope(scope)) this.contextRpcBusy = false;
+    }
+  }
+
   private async selectComposerModel(option: ComposerModelOption, windowConfirmed: boolean = false,
     locationConfirmed: boolean = false, ticket: ModelRoutingTicket | null = null, offer: ModelRoutingOffer | null = null): Promise<void> {
     if (this.creationModelRecovery) {
@@ -3650,6 +3692,17 @@ export struct TaskPageContent {
     const targetAgent = option.pickerHarness === 'acp' ? 'acp'
       : this.modelAgentTab.length > 0 ? this.modelAgentTab : this.currentAgentTab();
     const currentAgent = this.currentAgentTab();
+    const activeProvider = this.effectiveProviderId(session);
+    const selectsActive = targetAgent === currentAgent && option.id === this.effectiveModelId(session)
+      && this.optionAgentDeviceId(option) === this.currentAgentDeviceId()
+      && (activeProvider ? option.providerId === activeProvider : !option.providerId || option.selectedRoute);
+    const action = sessionModelPickAction(selectsActive, this.pendingAgentSwitchIntent !== null || !!pendingRuntimeModelName(session),
+      !option.pickerConfigurationId && ticket === null && offer === null);
+    if (action === SessionModelPickAction.CancelPending) {
+      this.returnToComposerAfterModelSheet();
+      await this.cancelComposerModelSwitch();
+      return;
+    }
     // 远程 Agent：选另一台电脑（或被控电脑）目录里的模型 = 把 Agent 挪过去，先确认，下一条消息生效；
     // 同一台电脑内换模型直接切（对齐 Mobile confirmAgentLocationForPick）。
     const pick = resolveAgentLocationPick(this.currentAgentDeviceId(), this.nextAgentDeviceId(),
@@ -3733,7 +3786,7 @@ export struct TaskPageContent {
         }).catch((): void => this.cancelRoutingSelection(ticket));
       return;
     }
-    if (!option.pickerConfigurationId && targetAgent !== 'acp' && this.modelOptionIsCurrent(option) && targetAgent === currentAgent && ticket === null && offer === null) {
+    if (action === SessionModelPickAction.Keep) {
       if (this.routingSession.binding !== null) await this.stopRouting();
       this.returnToComposerAfterModelSheet();
       return;
@@ -4032,6 +4085,11 @@ export struct TaskPageContent {
     return status.length > 0 ? status : '状态未知';
   }
 
+  private shouldDeferComposerSend(): boolean {
+    return this.sideChatPending || this.isCreationBlockingRemoteOps()
+      || AppServices.instance.inputQueue.shouldDeferNewInput(this.sessionId);
+  }
+
   private send(): void {
     if (this.session()?.taskMove !== undefined) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
@@ -4052,7 +4110,7 @@ export struct TaskPageContent {
     }
     if (!this.incomingDraftRestored || this.incomingBlocked || !this.incomingDocumentReady()) { void this.consumeIncomingShare(); return; }
     const learn = parseLearnCommand(text, this.selectedLearnRoute === 'agent-skill');
-    if (learn.matched && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
+    if (learn.matched && !this.sideChatPending && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
       this.sendLearnCommand(learn);
       return;
     }
@@ -4104,8 +4162,7 @@ export struct TaskPageContent {
     }
     this.imageSources = sentSources;
     const sentFileIds = this.fileQueue.files.map((file: ComposerFile) => file.localId);
-    const deferForCreation = this.isCreationBlockingRemoteOps()
-      || AppServices.instance.inputQueue.shouldDeferNewInput(this.sessionId);
+    const deferForCreation = this.shouldDeferComposerSend();
     let reservedClientId = '';
     let incomingClientId = '';
     const incoming = this.incomingDelivery;
@@ -7474,8 +7531,8 @@ export struct TaskPageContent {
       if (this.searchOpen) {
         this.sessionSearchBar()
       }
-      this.sideChatSummary()
       this.messageArea()
+      this.sideChatSummary()
 
       if (this.pendingInteractions.length > 0) {
         // 与 Mobile 一致只展开一张 active 卡；其它请求按桌面优先级排队切换。
@@ -8198,6 +8255,14 @@ export struct TaskPageContent {
         UiSheetActionRow({ label: $r('app.string.task_detail_folder'), symbol: $r('sys.symbol.folder'),
           onAction: (): void => this.openHeaderFolderFromMenu() })
       }
+      if (this.session()?.source === 'side-chat' && this.session()?.parentSessionId) {
+        UiSheetActionRow({ label: $r('app.string.v142_side_close'), symbol: $r('sys.symbol.xmark'),
+          actionEnabled: !this.sideChatBusy, onAction: (): void => {
+            this.closeSessionActions();
+            const row = this.session();
+            if (row !== undefined) void this.closeSideChatRow(row);
+          } })
+      }
       TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled })
     }
     .width('100%')
@@ -8436,36 +8501,11 @@ export struct TaskPageContent {
 
   @Builder
   sessionRenameSheet() {
-    Column({ space: 16 }) {
-      Row({ space: 8 }) {
-      TextInput({ placeholder: $r('app.string.task_detail_name'), text: this.sessionRenameDraft })
-        .layoutWeight(1)
-        .fontSize(UI_FONT_BODY)
-        .placeholderFont({ size: UI_FONT_BODY })
-        .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-        .cancelButton({ style: CancelButtonStyle.INPUT })
-        .defaultFocus(true)
-        .enableKeyboardOnFocus(true)
-        .enterKeyType(EnterKeyType.Done)
-        .accessibilityText(this.v12String('task_detail_name'))
-        .enabled(!this.sessionActionBusy)
-        .onChange((value: string) => this.sessionRenameDraft = value)
-        .onSubmit(() => this.saveSessionRename())
-      UiIconButton({ glyph: $r('sys.symbol.wand_and_stars'), label: this.v12String('task_detail_ai_title'),
-        loading: this.sessionTitleGenerating, loadingLabel: $r('app.string.task_detail_ai_title'),
-        actionEnabled: !this.sessionActionBusy, onAction: () => void this.generateSessionRename() })
-      }
-      .width('100%')
-      Row({ space: 12 }) {
-        UiActionButton({ label: $r('app.string.v139_home_cancel'), actionEnabled: !this.sessionActionBusy,
-          onAction: () => { this.sessionRenameMode = false; } })
-        UiActionButton({ label: this.sessionActionBusy ? $r('app.string.task_detail_saving') : $r('app.string.v139_home_save'),
-          kind: UiActionKind.Primary, actionEnabled: this.canSaveSessionRename(), onAction: () => this.saveSessionRename() })
-      }
-      .width('100%').justifyContent(FlexAlign.End)
-    }
-    .width('100%')
-    .padding({ left: 16, right: 16, top: 8, bottom: 20 })
+    UiSingleLineInput({ label: $r('app.string.task_detail_name'), value: this.sessionRenameDraft,
+      fieldEnabled: !this.sessionActionBusy, canSave: this.canSaveSessionRename(),
+      generating: this.sessionTitleGenerating, onChange: (value: string): void => { this.sessionRenameDraft = value; },
+      onCancel: (): void => { this.sessionRenameMode = false; }, onSave: (): void => { void this.saveSessionRename(); },
+      onGenerate: (): void => { void this.generateSessionRename(); } })
   }
 
   /** 移到项目：列表类底部表单（MEDIUM / LARGE 两档）。 */
@@ -8487,6 +8527,7 @@ export struct TaskPageContent {
             this.sessionActionOption('移出项目，作为普通任务', $r('sys.symbol.folder'), false,
               () => void this.moveSessionProject(null))
             ForEach(this.sessionActionProjects, (path: string) => {
+              GlassListDivider()
               this.sessionActionOption(path, $r('sys.symbol.folder'), false,
                 () => void this.moveSessionProject(path))
             }, (path: string) => path)
@@ -8515,6 +8556,7 @@ export struct TaskPageContent {
   @State private sideChatRows: RemoteSession[] = [];
   @State private sideChatLoading: boolean = false;
   @State private sideChatBusy: boolean = false;
+  @State private sideChatPending: boolean = false;
   @State private sideChatError: string = '';
   @State private sideChatSupportsChildId: boolean = false;
   private sideChatLoadGeneration: number = 0;
@@ -8522,36 +8564,32 @@ export struct TaskPageContent {
   private sideChatParent: RemoteSession | undefined = undefined;
 
   private sideChatParentId(): string {
-    const row = this.session();
-    return row?.source === 'side-chat' ? row.parentSessionId : this.sessionId;
+    return sideChatParentSessionId(this.session(), this.sessionId);
   }
 
-  private syncSideChatRows(): void {
-    const parent = this.sideChatParentId();
-    const rows = new Map<string, RemoteSession>();
-    for (const row of this.sideChatRows) rows.set(row.id, row);
-    for (const row of AppServices.instance.tasks.getSessions(this.deviceId)) {
-      if (row.parentSessionId === parent && (row.source === 'side-chat' || row.sideChatPromoted)
-        && (row.pendingLocalCreation || rows.has(row.id))) rows.set(row.id, row);
-    }
-    this.sideChatRows = Array.from(rows.values()).filter((row: RemoteSession): boolean => row.status === 'active' || row.status === 'archived');
+  private syncSideChatRows(listed: RemoteSession[] = this.sideChatRows): void {
+    const current = this.session();
+    const known = current?.source === 'side-chat' && !listed.some((row: RemoteSession): boolean => row.id === current.id)
+      ? listed.concat([current]) : listed;
+    this.sideChatRows = mergeVisibleSideChats(known, AppServices.instance.tasks.getSessions(this.deviceId),
+      this.sideChatParentId());
   }
 
   private async loadSideChats(): Promise<void> {
     const row = this.session();
-    if (!canUseSideChats(row, this.deviceId)) return;
+    if (!canUseSideChats(row, this.deviceId) && !(row?.source === 'side-chat' && row.pendingLocalCreation)) return;
     const scope = this.presentationScope(), generation = ++this.sideChatLoadGeneration;
     const parentId = this.sideChatParentId();
     const cachedParent = AppServices.instance.tasks.findSessionById(parentId, scope.deviceId);
     this.sideChatParent = cachedParent;
     this.sideChatLoading = true; this.sideChatError = '';
     try {
-      const parent = row?.id === parentId ? row : parseSession(recordOrEmpty(
+      const parent = row?.id === parentId ? row : cachedParent ?? parseSession(recordOrEmpty(
         await this.invokeForkRpc(scope, 'local-db:sessions:get', [parentId])));
       if (parent === undefined || !this.isCurrentPresentationScope(scope)) return;
       const rows = await AppServices.instance.sideChats.list(parent, scope.deviceId);
       if (!this.isCurrentPresentationScope(scope) || generation !== this.sideChatLoadGeneration) return;
-      this.sideChatParent = parent; this.sideChatRows = rows;
+      this.sideChatParent = parent; this.syncSideChatRows(rows);
     } catch (error) {
       if (this.isCurrentPresentationScope(scope) && generation === this.sideChatLoadGeneration) {
         this.sideChatError = this.v12String('v142_side_load_failed');
@@ -8579,9 +8617,14 @@ export struct TaskPageContent {
   }
 
   private async returnToSideChatParent(): Promise<void> {
-    const parent = this.sideChatParent ?? new RemoteSession();
-    if (!parent.id) parent.id = this.session()?.parentSessionId ?? '';
-    if (parent.id) await this.openSideChat(parent);
+    const parentId = this.session()?.parentSessionId ?? '';
+    if (!parentId) return;
+    const scope = this.presentationScope();
+    this.sideChatPickerOpen = false;
+    try { await this.navigateToSideChatParent(scope, parentId); }
+    catch (error) {
+      if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('v142_side_open_failed'));
+    }
   }
 
   private async openSideChat(row: RemoteSession): Promise<void> {
@@ -8616,10 +8659,7 @@ export struct TaskPageContent {
   private async retrySideChat(): Promise<void> {
     const row = this.session();
     if (!row || this.sideChatBusy) return;
-    const scope = this.presentationScope();
-    this.sideChatBusy = true;
-    try { await AppServices.instance.sideChats.retry(row, scope.deviceId); }
-    finally { if (this.isCurrentPresentationScope(scope)) this.sideChatBusy = false; }
+    await AppServices.instance.sideChats.retry(row, this.deviceId);
   }
 
   private async closeSideChatRow(row: RemoteSession): Promise<void> {
@@ -8653,11 +8693,15 @@ export struct TaskPageContent {
         closed.status = status; closed.sideChatPromoted = true; app.tasks.upsertSession(scope.deviceId, closed);
       }
     };
+    const isCurrentChild = row.id === scope.sessionId;
     try {
       const closed = await closeSideChat(options);
       if (!closed || !options.current()) return;
       this.sideChatRows = this.sideChatRows.filter((child: RemoteSession): boolean => child.id !== row.id);
-      if (row.id === this.sessionId) { this.sideChatPickerOpen = false; this.leaveDetailPage(); }
+      if (isCurrentChild) {
+        this.sideChatPickerOpen = false;
+        await this.navigateToSideChatParent(scope, row.parentSessionId);
+      }
     } catch (error) {
       if (options.current()) {
         this.sideChatClosed = false;
@@ -8666,32 +8710,43 @@ export struct TaskPageContent {
     } finally { if (options.current()) this.sideChatBusy = false; }
   }
 
+  private async navigateToSideChatParent(scope: TaskPresentationScope, parentId: string): Promise<void> {
+    this.collapseComposerSurface();
+    const navigation = this.getUIContext().getRouter();
+    const url = 'pages/TaskPage';
+    const currentIndex = navigation.getState().index;
+    const parent = navigation.getStateByUrl(url).filter((state: router.RouterState): boolean => {
+      const params = recordOrEmpty(state.params);
+      return state.index < currentIndex && readStr(params, 'deviceId') === scope.deviceId
+        && readStr(params, 'sessionId') === parentId;
+    }).pop();
+    if (parent !== undefined) navigation.back(parent.index);
+    else await navigation.replaceUrl({ url, params: { deviceId: scope.deviceId, sessionId: parentId } });
+  }
+
   @Builder
   sideChatSummary() {
-    if (this.session()?.source === 'side-chat' && this.session()?.pendingLocalCreation) {
-      Column({ space: 8 }) {
-        Text(this.session()?.sideChatCreationError ? this.v12String(this.session()?.sideChatCreationError ?? '')
-          : this.v12String('v142_side_preparing'))
-          .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
-        Row({ space: 12 }) {
-          if (this.session()?.sideChatCreationError) {
-            Button($r('app.string.v142_side_retry')).onClick(() => void this.retrySideChat()).enabled(!this.sideChatBusy)
-          }
-          Button($r('app.string.v142_side_close')).onClick(() => {
-            const row = this.session(); if (row) void this.closeSideChatRow(row);
-          }).enabled(!this.sideChatBusy)
+    if (this.sideChatPending || this.session()?.source === 'side-chat') {
+      Row({ space: 8 }) {
+        if (this.sideChatPending) {
+          Text(this.newSessionCreationError || this.v12String('v142_side_preparing'))
+            .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+        } else {
+          Blank()
         }
-      }.width('100%').padding(12)
-    } else if (this.session()?.source === 'side-chat' || this.sideChatRows.length > 0) {
-      Row({ space: 12 }) {
-        Button(this.v12String('v142_side_title') + ' · ' + this.sideChatRows.length)
-          .onClick(() => this.openSideChatPicker())
-        if (this.session()?.source === 'side-chat') {
-          Button($r('app.string.v142_side_return')).onClick(() => {
-            void this.returnToSideChatParent();
-          })
+        if (this.sideChatPending && this.newSessionCreationStatus === 'create-failed') {
+          UiActionButton({ label: $r('app.string.v142_side_retry'), actionEnabled: !this.sideChatBusy,
+            onAction: (): void => { void this.retrySideChat(); } })
         }
-      }.width('100%').padding({ left: 16, right: 16, top: 4, bottom: 4 })
+        UiActionButton({ label: $r('app.string.v142_side_return'), actionEnabled: !this.sideChatBusy,
+          onAction: (): void => { void this.returnToSideChatParent(); } })
+        UiActionButton({ label: $r('app.string.v142_side_close'), actionEnabled: !this.sideChatBusy,
+          onAction: (): void => {
+            const row = this.session();
+            if (row !== undefined) void this.closeSideChatRow(row);
+          } })
+      }
+      .width('100%').padding({ left: 12, right: 12 })
     }
   }
 
@@ -8716,6 +8771,7 @@ export struct TaskPageContent {
         ModelProviderGroupHeading({ title: this.v12String('v142_side_title') })
         GlassCard() {
           ForEach(this.sideChatRows, (row: RemoteSession, index: number) => {
+            if (index > 0) GlassListDivider()
             Row({ space: 8 }) {
               Button({ type: ButtonType.Normal, stateEffect: true }) {
                 Row({ space: 8 }) {
@@ -8959,7 +9015,7 @@ export struct TaskPageContent {
         content: (): void => { this.workdirBrowserSheet(); } })
       .onAppear(() => this.clearFocusForPaneSheet())
     } else if (this.activePaneSheet().length > 0) {
-      UiPaneSheet({ heading: this.paneSheetTitle(),
+      UiPaneSheet({ heading: this.paneSheetTitle(), showHeaderClose: this.activePaneSheet() !== 'rename',
         detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
           || this.activePaneSheet() === 'questions'
@@ -8983,13 +9039,16 @@ export struct TaskPageContent {
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('permission'),
         onDismissed: () => this.restoreComposerControlsFocus(),
         content: (): void => { this.permissionContextView(true); } })
+    } else if (this.composerModelPopupOpen && this.pickerDetails !== null) {
+      UiPaneSheet({ heading: this.pickerDetails.label, detent: UiPaneSheetDetent.Medium, canExpand: true,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.pickerDetails = null; },
+        content: (): void => { this.modelDetailsSheetContent(); } })
     } else if (this.composerModelPopupOpen) {
-      UiPaneSheet({ heading: this.pickerDetails?.label ?? '', ownHeader: this.pickerDetails === null,
-        detent: UiPaneSheetDetent.Tall, canExpand: true, scrollBody: false,
+      UiPaneSheet({ ownHeader: true, detent: UiPaneSheetDetent.Tall, canExpand: true, scrollBody: false,
         fitContentExtent: this.modelPickerContentExtent > 0 ? this.modelPickerHeaderExtent + this.modelPickerContentExtent : 0,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
         onDismissed: () => this.restoreComposerControlsFocus(),
-        content: (): void => { this.modelContextView(); } })
+        content: (): void => { this.modelContextView(false); } })
     } else if (this.composerAgentPopupOpen) {
       UiPaneSheet({ heading: $r('app.string.v12_search_agent'), detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('agent'),
@@ -9143,7 +9202,6 @@ export struct TaskPageContent {
                     }
                     .width('100%').constraintSize({ minHeight: 52 })
                     .padding({ left: 8 + Math.min(row.depth, 8) * 14, right: 8, top: 6, bottom: 6 })
-                    .border({ width: { bottom: 1 }, color: { bottom: $r('app.color.border') } })
                     .backgroundColor(surfaceSelectionFill(this.sessionTree?.leafId === row.node.id))
                     .accessibilitySelected(this.sessionTree?.leafId === row.node.id)
                     .enabled(!this.sessionStreaming && !this.isCreationBlockingRemoteOps()
@@ -9154,6 +9212,8 @@ export struct TaskPageContent {
                   }
                 }, (row: PiTreeRow) => row.node.id)
               }
+              .divider({ strokeWidth: SURFACE_LIST_DIVIDER_WIDTH, color: glassListDividerColor(),
+                startMargin: SURFACE_LIST_DIVIDER_START, endMargin: SURFACE_LIST_DIVIDER_END })
               .width('100%').layoutWeight(1)
             }
           }.width('100%').layoutWeight(1)
@@ -9323,6 +9383,11 @@ export struct TaskPageContent {
       }.layoutWeight(1).constraintSize({ minWidth: 80 }).alignItems(VerticalAlign.Center)
 
       Row({ space: 4 }) {
+        if (this.sideChatRows.length > 0 || this.sideChatPending || this.session()?.source === 'side-chat') {
+          UiIconButton({ glyph: $r('sys.symbol.ellipsis_message'),
+            label: this.v12String('v142_side_title') + ' · ' + this.sideChatRows.length,
+            onAction: (): void => this.openSideChatPicker(), floating: true })
+        }
         if (this.collabRole.length > 0) {
           this.collabRoleBadge()
         }
@@ -10361,7 +10426,8 @@ export struct TaskPageContent {
 
   @Builder
   permissionRows(glass: boolean) {
-      ForEach(this.permissionOptions, (option: ComposerChoiceOption) => {
+      ForEach(this.permissionOptions, (option: ComposerChoiceOption, index: number) => {
+        if (glass && index > 0) GlassListDivider()
         Row({ space: 8 }) {
           SymbolGlyph(composerPermissionSymbol(option.id))
             .fontSize(uiFontSize(16))
@@ -10457,7 +10523,8 @@ export struct TaskPageContent {
   @Builder
   agentContextView(glass: boolean = false) {
     Column({ space: 2 }) {
-      ForEach(MODEL_AGENT_KINDS, (kind: string) => {
+      ForEach(MODEL_AGENT_KINDS, (kind: string, index: number) => {
+        if (glass && index > 0) GlassListDivider()
         Row({ space: 10 }) {
           this.modelAgentMark(kind, false)
           Text(modelAgentLabel(kind))
@@ -10513,7 +10580,7 @@ export struct TaskPageContent {
     GlassCard() {
       ForEach(group.options, (option: ComposerModelOption, index: number) => {
         if (index > 0) {
-          Divider().color($r('app.color.border')).margin({ left: MODEL_ROW_DIVIDER_INSET, right: 12 })
+          GlassListDivider()
         }
         ModelPickerListRow({
           modelName: option.label, providerName: option.providerName, providerKind: modelProviderKind(option),
@@ -10535,7 +10602,9 @@ export struct TaskPageContent {
           onToggleFavorite: (): void => { void this.togglePickerFavorite(option); },
           onConfigure: (): void => {
             this.pickerDetails = option;
-            this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+            if (!this.composerModelPopupOpen) {
+              this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+            }
           },
         }).onAreaChange((_old: Area, area: Area) => {
           if (this.modelOptionIsCurrent(option) && !option.pickerConfigurationId) this.positionSelectedModel(area);
@@ -10756,10 +10825,15 @@ export struct TaskPageContent {
   }
 
   @Builder
-  modelContextView() {
+  modelDetailsSheetContent() {
+    if (this.pickerDetails !== null) this.pickerDetailsView(this.pickerDetails)
+  }
+
+  @Builder
+  modelContextView(inlineDetails: boolean = true) {
     Column() {
       Column() {
-        if (this.pickerDetails === null) {
+        if (!inlineDetails || this.pickerDetails === null) {
           this.pickerSourceHeader()
         } else {
           UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.v12String('v138_models'),
@@ -10770,7 +10844,7 @@ export struct TaskPageContent {
       .onAreaChange((_old: Area, area: Area) => { this.modelPickerHeaderExtent = Number(area.height); })
       Scroll(this.modelPickerScroller) {
         Column({ space: 12 }) {
-          if (this.pickerDetails !== null) {
+          if (inlineDetails && this.pickerDetails !== null) {
             this.pickerDetailsView(this.pickerDetails)
           } else {
           if (this.pickerAllProviders) { this.pickerPluginSections() }
@@ -10793,51 +10867,16 @@ export struct TaskPageContent {
           })
           }.width('calc(100% - 24vp)').attributeModifier(new GlassCardStyle())
           }
-          if (this.pendingAgentSwitchIntent !== null) {
+          if (this.pendingAgentSwitchIntent !== null || pendingRuntimeModelName(this.session())) {
             Row({ space: 9 }) {
               SymbolGlyph($r('sys.symbol.clock'))
-                .fontSize(uiFontSize(15))
-                .fontColor([$r('app.color.text_secondary')])
-              Column({ space: 2 }) {
-                Text('Agent 切换等待中')
-                  .fontSize(uiFontSize(13))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_primary'))
-                Text(`${modelAgentLabel(this.pendingAgentSwitchIntent.targetAgentKind)} · ${this.pendingAgentSwitchIntent.model}`)
-                  .fontSize(uiFontSize(12))
-                  .fontColor($r('app.color.text_secondary'))
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-            }
-            .width('calc(100% - 32vp)')
-            .padding({ left: 12, right: 12, top: 9, bottom: 9 })
-            .margin({ left: 16, right: 16 })
-            .backgroundColor($r('app.color.bg_chip'))
-            .borderRadius(UI_RADIUS_CONTROL)
-          }
-
-          if (this.session()?.runtimePending !== undefined
-            && this.session()?.runtimePending !== null) {
-            Row({ space: 9 }) {
-              SymbolGlyph($r('sys.symbol.clock'))
-                .fontSize(uiFontSize(15))
-                .fontColor([$r('app.color.text_secondary')])
-              Column({ space: 2 }) {
-                Text('运行时模型切换等待中')
-                  .fontSize(uiFontSize(13))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_primary'))
-                Text(`${this.session()?.runtimePending?.profile.model ?? ''}`)
-                  .fontSize(uiFontSize(12))
-                  .fontColor($r('app.color.text_secondary'))
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
+                .fontSize(uiFontSize(15)).fontColor([$r('app.color.text_secondary')])
+              Text(this.pendingAgentSwitchIntent?.model ?? pendingRuntimeModelName(this.session()))
+                .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+              UiActionButton({ label: $r('app.string.v150_cancel_model_switch'),
+                actionEnabled: !this.contextRpcBusy && !this.runtimeRouteLocked(),
+                onAction: (): void => { void this.cancelComposerModelSwitch(); } })
             }
             .width('calc(100% - 32vp)')
             .padding({ left: 12, right: 12, top: 9, bottom: 9 })

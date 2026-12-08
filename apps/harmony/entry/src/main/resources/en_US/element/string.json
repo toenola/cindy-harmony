@@ -120,6 +120,7 @@
     {"name": "turn_status_days", "value": "%dd %dh %dm"},
     {"name": "turn_status_tokens", "value": "%s tok"},
     {"name": "v139_home_back", "value": "Back"},
+    {"name": "v150_cancel_model_switch", "value": "Cancel switch"},
     {"name": "v139_home_cancel", "value": "Cancel"},
     {"name": "v139_home_confirm", "value": "Continue"},
     {"name": "v139_home_refresh", "value": "Refresh"},

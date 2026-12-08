@@ -1,3 +1,4 @@
+import { GlassListDivider } from './common/GlassListDivider';
 import { GlassCard } from './common/GlassCard';
 import { LocalControl } from './common/UiSurfaceModifiers';
 import { ModelProviderGroupHeading } from './model-picker/ModelProviderGroupHeading';
@@ -135,11 +136,6 @@ export struct TeammateSettingsPanel {
   }
 
   @Builder
-  divider(inset: number) {
-    Divider().strokeWidth(1).color($r('app.color.border')).margin({ left: inset, right: 12 })
-  }
-
-  @Builder
   menuItem(id: string, title: string, value: string) {
     UiListRow({ label: title, value: value || undefined, showChevron: true,
       rowEnabled: !this.busy && !this.deviceDisabled && !this.error,
@@ -156,13 +152,13 @@ export struct TeammateSettingsPanel {
       }
       if (this.forms.has('memory')) {
         if (this.forms.has('profile')) {
-          this.divider(46)
+          GlassListDivider()
         }
         this.menuItem('memory', this.label('v138_memory'), '')
       }
       if (this.forms.has('models')) {
         if (this.forms.has('profile') || this.forms.has('memory')) {
-          this.divider(46)
+          GlassListDivider()
         }
         this.menuItem('models', this.label('v138_models'), this.modelPreview())
       }
@@ -234,7 +230,7 @@ export struct TeammateSettingsPanel {
               this.saved = false;
             })
             if ((this.forms.get('models')?.summary ?? '').length > 0) {
-              this.divider(12)
+              GlassListDivider()
               Text(this.forms.get('models')?.summary ?? '').fontSize(uiFontSize(13))
                 .fontColor($r('app.color.text_secondary')).width('100%').padding(12)
             }

@@ -473,7 +473,11 @@ export class TaskStore {
       for (let i = 0; i < sessions.length; i++) {
         sessions[i].title = this.pendingTitles.get(deviceId)?.get(sessions[i].id) ?? sessions[i].title;
         if (pendingById.has(sessions[i].id)) {
-          sessions[i].pendingLocalCreation = true;
+          const preview = pendingById.get(sessions[i].id);
+          if (preview?.source !== 'side-chat' || sessions[i].parentSessionId !== preview.parentSessionId
+            || (sessions[i].source !== 'side-chat' && !sessions[i].sideChatPromoted)) {
+            sessions[i].pendingLocalCreation = true;
+          }
           pendingById.delete(sessions[i].id);
         }
       }

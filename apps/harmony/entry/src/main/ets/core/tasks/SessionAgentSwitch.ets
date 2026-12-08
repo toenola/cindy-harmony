@@ -108,6 +108,53 @@ export function pendingSessionModelLabel(active: string, intent: SessionAgentSwi
   return intent === null ? active : pendingLabel + ' · ' + intent.model;
 }
 
+export enum SessionModelPickAction {
+  Keep,
+  Select,
+  CancelPending,
+}
+
+export function sessionModelPickAction(selectsActive: boolean, pending: boolean,
+  plainSelection: boolean): SessionModelPickAction {
+  if (!selectsActive || !plainSelection) return SessionModelPickAction.Select;
+  return pending ? SessionModelPickAction.CancelPending : SessionModelPickAction.Keep;
+}
+
+export function pendingRuntimeModelName(session: RemoteSession | undefined): string {
+  const pending = session?.runtimePending?.profile;
+  if (session === undefined || pending === undefined) return '';
+  const active = session.runtimeEffective ?? session;
+  if (pending.model === active.model && pending.providerId === active.providerId
+    && pending.effort === active.effort
+    && sameFastSpeed(pending.fastMode, pending.fastModeTier, active.fastMode, active.fastModeTier)) return '';
+  return pending.model;
+}
+
+export async function cancelPendingSessionModel(send: SendSessionAgentIntent, host: string,
+  session: RemoteSession, agent: string, intent: SessionAgentSwitchIntent | null): Promise<void> {
+  const active = session.runtimeEffective ?? session;
+  if (intent !== null) {
+    const location = effectiveAgentDeviceId(session, null);
+    const args: Object[] = [session.id, agent, active.model, active.providerId, active.effort,
+      active.fastModeTier === 'ultrafast' ? 'ultrafast' : active.fastMode];
+    if (effectiveAgentDeviceId(session, intent) !== location) {
+      const target = new SwitchLocation();
+      target.agentDeviceId = location;
+      args.push(target);
+    }
+    const result = await send(host, 'maker:switch-session-agent', args);
+    const reply = result as Record<string, Object> | undefined;
+    if (reply?.['sameEngineSuperseded'] === true || reply?.['superseded'] === true
+      || reply?.['previousSettingsRetained'] === true || reply?.['accepted'] === false) {
+      throw new Error('MODEL_ROUTING_SWITCH_REJECTED');
+    }
+  }
+  if (intent === null || agent === 'acp') {
+    const args: Object[] = active.providerId ? [session.id, active.model, active.providerId] : [session.id, active.model];
+    await send(host, 'maker:set-model', args);
+  }
+}
+
 export function supportsAgentRelocation(session: RemoteSession | undefined, switchSupported: boolean,
   locationSupported: boolean, orcaRelocation: boolean, remoteWorkerRelocation: boolean): boolean {
   return session !== undefined && locationSupported && supportsSessionAgentSwitch(session, switchSupported)

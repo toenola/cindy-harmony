@@ -1,4 +1,6 @@
 import { UI_FONT_ACTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { LocalControl } from './UiSurfaceModifiers';
+import { SURFACE_DISABLED_CONTENT_OPACITY } from './UiSurfaceTokens';
 import { uiAccessibleString } from './UiAccessibility';
 
 export enum UiActionKind {
@@ -28,7 +30,7 @@ export struct UiActionButton {
 }
 
 /** Icon colors are selected by role, never passed as raw colors. */
-export type UiIconRole = 'normal' | 'danger' | 'onMedia';
+export type UiIconRole = 'normal' | 'danger' | 'onMedia' | 'accent';
 
 @Component
 export struct UiIconButton {
@@ -40,12 +42,14 @@ export struct UiIconButton {
   @Prop loading: boolean = false;
   @Prop loadingLabel: ResourceStr = $r('app.string.v140_companion_create_loading');
   @Prop floating: boolean = false;
+  @Prop localGlass: boolean = false;
   @Prop floatingSelected: boolean = false;
   @Prop faceText: string = '';
   @State private floatingPressed: boolean = false;
   onAction: () => void = () => {};
 
   private iconTint(): Resource {
+    if (this.iconRole === 'accent' && this.actionEnabled) return $r('app.color.accent');
     if (this.iconRole === 'danger') return $r('app.color.danger');
     if (this.iconRole === 'onMedia') return $r('app.color.chat_overlay_text');
     return $r('app.color.text_primary');
@@ -98,6 +102,12 @@ export struct UiIconButton {
         .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
         .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         .hitTestBehavior(HitTestMode.None)
+      } else if (this.localGlass) {
+        Stack({ alignContent: Alignment.Center }) {
+          Row().width(40).height(40).attributeModifier(new LocalControl(true, true))
+          Column() { this.iconFace() }
+            .opacity(!this.actionEnabled ? SURFACE_DISABLED_CONTENT_OPACITY : 1)
+        }.width(40).height(40).hitTestBehavior(HitTestMode.None)
       } else {
         this.iconFace()
       }

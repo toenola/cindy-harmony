@@ -1,5 +1,6 @@
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { GlassCardStyle } from '../components/common/UiSurfaceModifiers';
+import { GlassListDivider } from '../components/common/GlassListDivider';
 import { LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { CreationAttachmentFiles } from '../core/attachments/CreationAttachmentFiles';
 import { NewSessionCreationIntent } from '../core/tasks/NewSessionCreationIntent';
@@ -24,7 +25,7 @@ import { UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
-import { MODEL_ROW_DIVIDER_INSET, ModelPickerListRow } from '../components/ModelPickerListRow';
+import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { PluginEngine, PluginEngineModel, pluginEngineKey, pluginChoiceKey, pluginCreateOptions, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { ComposerModelOption, pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption, pickerConfiguredOption } from '../core/ComposerCatalog';
@@ -1450,7 +1451,7 @@ export struct NewSessionPageContent {
   }
 
   private dismissActiveComposerPicker(): boolean {
-    if (this.composerModelPopupOpen && this.pickerDetails !== null) {
+    if ((this.composerModelPopupOpen || this.contextSheetOpen) && this.pickerDetails !== null) {
       this.pickerDetails = null;
       return true;
     }
@@ -3495,13 +3496,16 @@ export struct NewSessionPageContent {
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('permission'),
         onDismissed: () => this.restoreComposerControlsFocus(),
         content: (): void => { this.permissionContextView(true); } })
+    } else if (this.composerModelPopupOpen && this.pickerDetails !== null) {
+      UiPaneSheet({ heading: this.pickerDetails.label, detent: UiPaneSheetDetent.Medium, canExpand: true,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.pickerDetails = null; },
+        content: (): void => { this.modelDetailsSheetContent(); } })
     } else if (this.composerModelPopupOpen) {
-      UiPaneSheet({ heading: this.pickerDetails?.label ?? '', ownHeader: this.pickerDetails === null,
-        detent: UiPaneSheetDetent.Tall, canExpand: true, scrollBody: false,
+      UiPaneSheet({ ownHeader: true, detent: UiPaneSheetDetent.Tall, canExpand: true, scrollBody: false,
         fitContentExtent: this.modelPickerContentExtent > 0 ? this.modelPickerHeaderExtent + this.modelPickerContentExtent : 0,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
         onDismissed: () => this.restoreComposerControlsFocus(),
-        content: (): void => { this.modelContextView(); } })
+        content: (): void => { this.modelContextView(false); } })
     } else if (this.composerAgentPopupOpen) {
       UiPaneSheet({ heading: $r('app.string.v12_search_agent'), detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('agent'),
@@ -3657,19 +3661,20 @@ export struct NewSessionPageContent {
   localPickerRows(title: string) {
     Column({ space: 2 }) {
       if (title === '电脑') {
-        ForEach(this.devices, (row: PresenceSnapshot) => {
-          if (this.canCreateOnDevice(row.deviceId)) {
+        ForEach(this.devices.filter((row: PresenceSnapshot): boolean => this.canCreateOnDevice(row.deviceId)),
+          (row: PresenceSnapshot, index: number) => {
+            if (index > 0) GlassListDivider()
             this.localPickerRow(row.deviceName || row.deviceId, $r('sys.symbol.computer'),
               row.deviceId === this.selectedDeviceId, (): void => {
                 this.deviceMenuOpen = false;
                 this.refreshDevices(row.deviceId);
               })
-          }
         }, (row: PresenceSnapshot) => row.deviceId)
       } else if (title === '项目') {
         this.localPickerRow('对话', $r('sys.symbol.ellipsis_message'), this.workspaceKind === 'dialogue',
           (): void => this.selectDialogue())
         ForEach(this.recentProjects(), (project: RecentProject) => {
+          GlassListDivider()
           this.localPickerRow(project.title, $r('sys.symbol.folder'),
             this.workspaceKind === 'project' && this.workingDir === project.path,
             (): void => this.selectProject(project.path))
@@ -3677,8 +3682,10 @@ export struct NewSessionPageContent {
         if (this.recentProjects().length === 0) {
           Text('还没有最近项目').fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).padding(12)
         }
+        GlassListDivider()
         this.localPickerRow('选择其他项目文件夹', $r('sys.symbol.folder'), false,
           (): void => this.openProjectBrowse())
+        GlassListDivider()
         this.localPickerRow($r('app.string.v140_project_create'), $r('sys.symbol.folder_badge_plus'), false,
           (): void => this.openProjectCreate())
       } else {
@@ -3686,7 +3693,8 @@ export struct NewSessionPageContent {
           .fontColor($r('app.color.text_primary')).attributeModifier(new LocalControl(true))
           .onChange((query: string) => { this.worktreeBranchQuery = query; })
         ForEach(this.worktreeBranches.filter((branch: string): boolean =>
-          branch.toLowerCase().includes(this.worktreeBranchQuery.trim().toLowerCase())), (name: string) => {
+          branch.toLowerCase().includes(this.worktreeBranchQuery.trim().toLowerCase())), (name: string, index: number) => {
+          if (index > 0) GlassListDivider()
           this.localPickerRow(name, $r('sys.symbol.split'), name === this.worktreeBranch,
             (): void => this.selectWorktreeBranch(name))
         }, (name: string) => name)
@@ -3697,7 +3705,8 @@ export struct NewSessionPageContent {
   @Builder
   agentPanel() {
     Column({ space: 2 }) {
-      ForEach(NEW_AGENT_OPTIONS, (kind: NewAgentKind) => {
+      ForEach(NEW_AGENT_OPTIONS, (kind: NewAgentKind, index: number) => {
+        if (index > 0) GlassListDivider()
         Row({ space: 10 }) {
           this.selectorIcon(agentMark(kind))
           Text(agentLabel(kind))
@@ -4034,7 +4043,8 @@ export struct NewSessionPageContent {
 
   @Builder
   permissionRows(glass: boolean) {
-      ForEach(this.permissionOptions, (option: RuntimeChoiceOption) => {
+      ForEach(this.permissionOptions, (option: RuntimeChoiceOption, index: number) => {
+        if (glass && index > 0) GlassListDivider()
         Row({ space: 8 }) {
           SymbolGlyph(composerPermissionSymbol(option.id))
             .fontSize(uiFontSize(16))
@@ -4120,7 +4130,7 @@ export struct NewSessionPageContent {
     GlassCard() {
       ForEach(group.options, (option: RuntimeModelOption, index: number) => {
         if (index > 0) {
-          Divider().color($r('app.color.border')).margin({ left: MODEL_ROW_DIVIDER_INSET, right: 12 })
+          GlassListDivider()
         }
         ModelPickerListRow({
           modelName: option.label, providerName: option.providerName, providerKind: modelProviderKind(option),
@@ -4142,7 +4152,9 @@ export struct NewSessionPageContent {
           onToggleFavorite: (): void => { void this.togglePickerFavorite(option); },
           onConfigure: (): void => {
             this.pickerDetails = option;
-            this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+            if (!this.composerModelPopupOpen) {
+              this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+            }
           },
         }).onAreaChange((_old: Area, area: Area) => {
           if (this.modelOptionIsCurrent(option) && !option.pickerConfigurationId) this.positionSelectedModel(area);
@@ -4327,10 +4339,15 @@ export struct NewSessionPageContent {
   }
 
   @Builder
-  modelContextView() {
+  modelDetailsSheetContent() {
+    if (this.pickerDetails !== null) this.pickerDetailsView(this.pickerDetails)
+  }
+
+  @Builder
+  modelContextView(inlineDetails: boolean = true) {
     Column() {
       Column() {
-        if (this.pickerDetails === null) {
+        if (!inlineDetails || this.pickerDetails === null) {
           this.pickerSourceHeader()
         } else {
           UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: harmonyV12String(this.getUIContext().getHostContext(), 'v138_models'),
@@ -4341,7 +4358,7 @@ export struct NewSessionPageContent {
       .onAreaChange((_old: Area, area: Area) => { this.modelPickerHeaderExtent = Number(area.height); })
       Scroll(this.modelPickerScroller) {
         Column() {
-          if (this.pickerDetails !== null) {
+          if (inlineDetails && this.pickerDetails !== null) {
             this.pickerDetailsView(this.pickerDetails)
           } else {
           if (this.pickerAllProviders) { this.pickerPluginSections() }

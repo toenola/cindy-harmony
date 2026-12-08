@@ -1,7 +1,7 @@
 import { PluginEngine } from '../main/ets/core/plugin-engines/PluginEngines';
 import { describe, expect, it } from '@ohos/hypium';
 import { RemoteSession, parseSession } from '../main/ets/core/tasks/TaskModels';
-import { agentLocationLabel, effectiveAgentDeviceId, parseSessionAgentSwitchIntent, runtimeRouteNeedsRemoteCatalog, sessionAgentSwitchIntentApplied, sessionSendNeedsModelReselection, supportsSessionAgentSwitch, supportsAgentRelocation, isOrcaAgentSession, sendSessionAgentIntent, usesSessionModelIntent, pendingSessionModelLabel } from '../main/ets/core/tasks/SessionAgentSwitch';
+import { cancelPendingSessionModel, sessionModelPickAction, SessionModelPickAction, pendingRuntimeModelName, agentLocationLabel, effectiveAgentDeviceId, parseSessionAgentSwitchIntent, runtimeRouteNeedsRemoteCatalog, sessionAgentSwitchIntentApplied, sessionSendNeedsModelReselection, supportsSessionAgentSwitch, supportsAgentRelocation, isOrcaAgentSession, sendSessionAgentIntent, usesSessionModelIntent, pendingSessionModelLabel } from '../main/ets/core/tasks/SessionAgentSwitch';
 import {
   RemoteAgentCatalog, RemoteAgentDevice, remoteAgentLocationSupported, remoteAgentModelOptions, remoteAgentProviderList,
   resolveAgentLocationPick, selectRemoteAgentDevices,
@@ -34,6 +34,35 @@ const REMOTE_CATALOG = '{"providers":['
 export default function v132SessionTests() {
   describe('V132Session', () => {
     // Unit: the production reset resolves a target before resolving effort and turns off Fast.
+    it('distinguishes a new model, a return to the active model, and a plain no-op', 0, () => {
+      expect(sessionModelPickAction(false, false, true)).assertEqual(SessionModelPickAction.Select);
+      expect(sessionModelPickAction(true, true, true)).assertEqual(SessionModelPickAction.CancelPending);
+      expect(sessionModelPickAction(true, false, true)).assertEqual(SessionModelPickAction.Keep);
+      expect(sessionModelPickAction(true, true, false)).assertEqual(SessionModelPickAction.Select);
+    });
+
+    it('cancel replaces the staged selection with the effective model and its settings on the task host', 0, async () => {
+      const session = parseSession(wireRecord('{"id":"s","agentKind":"codex","model":"stored","agentDeviceId":"original",'
+        + '"runtimeEffective":{"agentKind":"codex","model":"active","providerId":"provider","effort":"high","fastMode":"ultrafast"}}'));
+      const pending = parseSessionAgentSwitchIntent(wireRecord('{"targetAgentKind":"codex","model":"next","agentDeviceId":"other"}'));
+      const sent: string[] = [];
+      await cancelPendingSessionModel(async (host: string, channel: string, args: Object[]): Promise<Object | undefined> => {
+        sent.push(JSON.stringify([host, channel, args]));
+        return undefined;
+      }, 'host', session, 'codex', pending);
+      expect(sent[0]).assertEqual('["host","maker:switch-session-agent",["s","codex","active","provider","high","ultrafast",{"agentDeviceId":"original"}]]');
+      expect(sent.length).assertEqual(1);
+    });
+
+    it('a pending projection matching the effective settings is not a model switch', 0, () => {
+      const session = parseSession(wireRecord('{"model":"active","runtimePending":{"generation":1,"source":"user",'
+        + '"profile":{"agentKind":"codex","model":"active"}}}'));
+      expect(pendingRuntimeModelName(session)).assertEqual('');
+      const other = parseSession(wireRecord('{"model":"active","runtimePending":{"generation":1,"source":"user",'
+        + '"profile":{"agentKind":"codex","model":"next"}}}'));
+      expect(pendingRuntimeModelName(other)).assertEqual('next');
+    });
+
     it('prefers a matching protocol or family without requiring an explicit recommendation', 0, (): void => {
       const claude = new ComposerModelOption();
       claude.pickerHarness = 'claude-code';
