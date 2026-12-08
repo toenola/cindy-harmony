@@ -11,7 +11,6 @@ import { UiIconButton } from './common/UiActions';
 import { UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
 import { composerAttachmentRenderKey } from '../core/attachments/AttachmentModels';
 import { ComposerImage, ComposerFile } from '../core/attachments/ComposerAttachmentItems';
-export { ComposerImage } from '../core/attachments/ComposerAttachmentItems';
 import {
   ComposerAtomPresentation,
   LONG_PASTE_MAX_CHARS,
@@ -27,6 +26,7 @@ import {
   uiScaledMaxWidth,
   uiRevealTransition,
 } from './UiKit';
+export { ComposerImage } from '../core/attachments/ComposerAttachmentItems';
 
 /** Keep input chrome and its replacement panel on the same corner radius. */
 const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in TaskListPage.

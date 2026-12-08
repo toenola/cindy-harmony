@@ -8,8 +8,8 @@ import {
 } from './AttachmentModels';
 import { deleteUpload, uploadDocument, isUploadRevisionCurrent } from './AttachmentUpload';
 import { ComposerFile } from './ComposerAttachmentItems';
-export { ComposerFile } from './ComposerAttachmentItems';
 import { parseAttachmentOssRef } from './AttachmentOssRef';
+export { ComposerFile } from './ComposerAttachmentItems';
 
 export const MAX_COMPOSER_ATTACHMENTS = 20;
 
