@@ -984,6 +984,7 @@
     {"name": "v142_quota_remaining", "value": "剩余"},
     {"name": "v142_quota_resets", "value": "重置"},
     {"name": "v142_quota_account", "value": "账号"},
+    {"name": "v143_quota_enjoy", "value": "尽情用"},
     {"name": "v142_rewind_batch_preview", "value": "这几条消息是一起发送的。回退会移除整批消息和之后的对话。"},
     {"name": "v142_rewind_batch_no_text", "value": "无文本内容"},
     {"name": "v142_rewind_batch_preview_unavailable", "value": "暂时读不到整批消息，请重新预览后再回退。"},

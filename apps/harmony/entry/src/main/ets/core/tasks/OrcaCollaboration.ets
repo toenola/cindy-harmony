@@ -1,5 +1,6 @@
 import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { readObj, readStr, recordOrEmpty } from './TaskModels';
+import { OrcaWorkerDraft, OrcaWorkerEntry, parseOrcaWorkerRememberedModel, OrcaWorkerModelChoice, workerCreateArgs, workerRememberArgs } from './OrcaWorkerCreation';
 import { unwrapInvokeResult } from './TaskStore';
 
 export class OrcaWorker {
@@ -8,11 +9,8 @@ export class OrcaWorker {
   sessionId: string = '';
   leadSideSessionId: string = '';
   name: string = '';
-  /** 显示名：label 存在且不同于 role 时用 label，否则用 role（不带「role #」前缀）。 */
   displayName: string = '';
-  /** Worker 会话的 Agent：codex / claude-code / pi / acp（插件引擎）。 */
   agentKind: string = '';
-  /** 插件引擎 Worker 的引擎（acp-plugin:<插件>:<引擎>）。 */
   providerId: string = '';
   model: string = '';
   status: string = '';
@@ -63,10 +61,85 @@ export class OrcaCollaboration {
   private readonly client: DlClient;
   private readonly openLink: (device: string) => Promise<void>;
   private generation: number = 0;
+  private creating: Set<string> = new Set();
 
-  constructor(client: DlClient, openLink: (device: string) => Promise<void>) {
+  async readRememberedWorker(device: string, current: () => boolean): Promise<OrcaWorkerModelChoice | null> {
+    const generation = this.generation;
+    const active = (): boolean => generation === this.generation && current() && this.canWrite(device);
+    const raw = await this.invoke(device, 'maker:worker-roles:get', [], 15000, active);
+    if (!active()) throw new Error('ORCA_CREATE_SCOPE_CHANGED');
+    return parseOrcaWorkerRememberedModel(raw);
+  }
+
+  async readWorkerPermission(device: string, current: () => boolean): Promise<Object | undefined> {
+    const generation = this.generation;
+    const active = (): boolean => generation === this.generation && current() && this.canWrite(device);
+    const result = await this.invoke(device, 'maker:worker-permission-preference', [], 15000, active);
+    if (!active()) throw new Error('ORCA_CREATE_SCOPE_CHANGED');
+    return result;
+  }
+
+  async rememberCreatedWorker(device: string, draft: OrcaWorkerDraft, fallbackAgent: string,
+    current: () => boolean): Promise<void> {
+    const generation = this.generation;
+    const active = (): boolean => generation === this.generation && current() && this.canWrite(device);
+    const args = workerRememberArgs(draft, fallbackAgent);
+    if (args.length === 0) return;
+    await this.invoke(device, 'maker:worker-roles:apply', args, 15000, active);
+    if (!active()) throw new Error('ORCA_CREATE_SCOPE_CHANGED');
+  }
+
+  async createWorker(device: string, entry: OrcaWorkerEntry, draft: OrcaWorkerDraft, labels: string[],
+    current: () => boolean): Promise<string> {
+    const generation = this.generation;
+    const active = (): boolean => generation === this.generation && current() && this.canWrite(device);
+    if (!active() || !entry.eligible || !entry.leadSessionId || !entry.probeAgent || !draft.model.agent) {
+      throw new Error('ORCA_CREATE_UNAVAILABLE');
+    }
+    if (!draft.followPermissionDefault && draft.permissionMode === 'bypassPermissions' && !draft.fullAccessConfirmed) {
+      throw new Error('ORCA_FULL_ACCESS_CONFIRMATION_REQUIRED');
+    }
+    const dir = draft.workingDir.trim();
+    if (draft.executionDeviceId && dir && !/^(?:\/|[a-z]:[\\/]|\\\\)/i.test(dir)) {
+      throw new Error('ORCA_EXECUTION_DIRECTORY_NOT_ABSOLUTE');
+    }
+    const key = JSON.stringify([generation, device, entry.leadSessionId]);
+    if (this.creating.has(key)) throw new Error('ORCA_CREATE_IN_PROGRESS');
+    const args = workerCreateArgs(entry, draft, labels);
+    const needsModelGroup = !!draft.model.modelGroup;
+    const needsAgentDevice = draft.model.agentDeviceId !== undefined;
+    const channel = entry.isLead ? 'maker:worker:create' : 'maker:session:enable-orca';
+    this.creating.add(key);
+    try {
+      const capability = recordOrEmpty(await this.invoke(device, 'maker:get-capabilities', [entry.probeAgent], 15000, active));
+      if (capability['supportsOrcaWorkerPermissionMode'] !== true
+        || (needsModelGroup && capability['supportsOrcaWorkerModelGroup'] !== true)
+        || (needsAgentDevice && capability['supportsOrcaWorkerAgentDevice'] !== true)) {
+        throw new Error('ORCA_CREATE_UNSUPPORTED');
+      }
+      if (!entry.isLead) {
+        const policy = recordOrEmpty(await this.invoke(device, 'maker:plugins:get-state',
+          ['collab', entry.workingDir, entry.workspaceKind], 15000, active));
+        if (entry.workspaceKind === 'dialogue' && policy['collabWorkspaceKind'] !== 'dialogue') {
+          throw new Error('ORCA_CREATE_UNSUPPORTED');
+        }
+        if (policy['effectiveEnabled'] !== true) throw new Error('ORCA_COLLAB_DISABLED');
+      }
+      const result = recordOrEmpty(await this.invoke(device, channel, args, 15000, active));
+      if (!active()) throw new Error('ORCA_CREATE_SCOPE_CHANGED');
+      return readStr(result, 'workerSessionId');
+    } finally {
+      this.creating.delete(key);
+    }
+  }
+
+  private readonly canWrite: (device: string) => boolean;
+
+  constructor(client: DlClient, openLink: (device: string) => Promise<void>,
+    canWrite: (device: string) => boolean = (): boolean => false) {
     this.client = client;
     this.openLink = openLink;
+    this.canWrite = canWrite;
   }
 
   onChanged(listener: (device: string, lead: string) => void): () => void {
@@ -114,15 +187,15 @@ export class OrcaCollaboration {
     return parseOrcaWorkers(await this.invoke(device, 'local-db:orca-workflows:list-workers-by-lead', [lead]), device);
   }
 
-  private async invoke(device: string, channel: string, args: Object[], timeout: number = 15000): Promise<Object | undefined> {
+  private async invoke(device: string, channel: string, args: Object[], timeout: number = 15000, current: () => boolean = (): boolean => true): Promise<Object | undefined> {
     const generation = this.generation;
     await this.openLink(device);
-    if (generation !== this.generation) throw new Error('账号已切换');
+    if (generation !== this.generation || !current()) throw new Error('账号已切换');
     const opts = new DlInvokeOptions();
     opts.channel = channel;
     opts.args = args;
     opts.timeoutMs = timeout;
-    opts.preSend = (): void => { if (generation !== this.generation) throw new Error('账号已切换'); };
+    opts.preSend = (): void => { if (generation !== this.generation || !current()) throw new Error('账号已切换'); };
     return unwrapInvokeResult(await this.client.invoke(device, opts));
   }
 }
