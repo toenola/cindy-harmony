@@ -3,11 +3,14 @@ import { agentHarnessMark } from './BuiltinEngineMark';
 import { UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_LIST_CLICK_EFFECT,
   UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, uiScaledMaxWidth } from './UiKit';
 import { ComposerPillChoice } from '../core/model-routing/ComposerPillChoices';
-import { RemoteSourceSignal } from './model-picker/RemoteSourceSignal';
+import { RemoteSourceSignal, remoteSignalLeft, remoteSignalTop } from './model-picker/RemoteSourceSignal';
 import { markInkFilter } from './common/MarkInk';
 
 const MODEL_ROW_TITLE_MARK_SPACE = 6;
 const MODEL_ROW_HARNESS_MARK = 14;
+const MODEL_ROW_LEADING = 28;
+const MODEL_ROW_START_PADDING = 12;
+export const MODEL_ROW_DIVIDER_INSET = MODEL_ROW_START_PADDING + MODEL_ROW_LEADING + UI_SPACE_INLINE;
 
 @Component
 export struct ModelPickerListRow {
@@ -75,7 +78,7 @@ export struct ModelPickerListRow {
         : $r('app.media.usage_provider_anthropic'))
         .width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT).objectFit(ImageFit.Contain).fillColor($r('app.color.text_secondary'))
     } else {
-      Text(this.providerName.charAt(0).toUpperCase() || '•').width(22).textAlign(TextAlign.Center)
+      Text(this.providerName.charAt(0).toUpperCase() || '•').width(UI_ICON_SIZE_COMPACT).textAlign(TextAlign.Center)
         .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
     }
   }
@@ -84,12 +87,13 @@ export struct ModelPickerListRow {
     Row() {
       Button() {
         Row({ space: UI_SPACE_INLINE }) {
-          Stack({ alignContent: Alignment.Center }) {
+          Stack({ alignContent: Alignment.Start }) {
             this.providerMark()
             if (this.remote) {
-              RemoteSourceSignal({ glyph: UI_ICON_SIZE_COMPACT }).position({ x: 0, y: 0 })
+              RemoteSourceSignal({ glyph: UI_ICON_SIZE_COMPACT })
+                .position({ x: remoteSignalLeft(0, UI_ICON_SIZE_COMPACT), y: remoteSignalTop(0, UI_ICON_SIZE_COMPACT) })
             }
-          }.width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT).flexShrink(0)
+          }.width(MODEL_ROW_LEADING).height(UI_ICON_SIZE_COMPACT).flexShrink(0)
           Row({ space: MODEL_ROW_TITLE_MARK_SPACE }) {
             Text(this.modelName).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
               .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
@@ -101,7 +105,7 @@ export struct ModelPickerListRow {
           }.flexShrink(1).alignItems(VerticalAlign.Center)
         }.width('100%').alignItems(VerticalAlign.Center)
       }.type(ButtonType.Normal).layoutWeight(1).constraintSize({ minHeight: 48 })
-        .padding({ left: 12, right: 4, top: 4, bottom: 4 }).backgroundColor(Color.Transparent)
+        .padding({ left: MODEL_ROW_START_PADDING, right: 4, top: 4, bottom: 4 }).backgroundColor(Color.Transparent)
         .clickEffect(UI_LIST_CLICK_EFFECT).enabled(this.available)
         .accessibilityText([this.modelName, this.providerName, this.harness, this.effort].filter((part: string): boolean =>
           part.length > 0).join(' · '))

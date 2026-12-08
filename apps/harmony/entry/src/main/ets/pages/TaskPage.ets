@@ -37,7 +37,7 @@ import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../compon
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
 import { uiAccessibleString } from '../components/common/UiAccessibility';
 import { UI_FONT_TITLE_S, UI_FONT_CAPTION, UI_FONT_CAPTION_SMALL, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
-import { ModelPickerListRow } from '../components/ModelPickerListRow';
+import { MODEL_ROW_DIVIDER_INSET, ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { PluginEngine, PluginEngineModel, pluginChoiceKey, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption } from '../core/ComposerCatalog';
@@ -10473,7 +10473,7 @@ export struct TaskPageContent {
     Column() {
       ForEach(group.options, (option: ComposerModelOption, index: number) => {
         if (index > 0) {
-          Divider().color($r('app.color.border')).margin({ left: 44, right: 12 })
+          Divider().color($r('app.color.border')).margin({ left: MODEL_ROW_DIVIDER_INSET, right: 12 })
         }
         ModelPickerListRow({
           modelName: option.label, providerName: option.providerName, providerKind: modelProviderKind(option),

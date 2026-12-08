@@ -21,7 +21,7 @@ import { UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
-import { ModelPickerListRow } from '../components/ModelPickerListRow';
+import { MODEL_ROW_DIVIDER_INSET, ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { PluginEngine, PluginEngineModel, pluginEngineKey, pluginChoiceKey, pluginCreateOptions, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { ComposerModelOption, pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption, pickerConfiguredOption } from '../core/ComposerCatalog';
@@ -4099,7 +4099,7 @@ export struct NewSessionPageContent {
     Column() {
       ForEach(group.options, (option: RuntimeModelOption, index: number) => {
         if (index > 0) {
-          Divider().color($r('app.color.border')).margin({ left: 44, right: 12 })
+          Divider().color($r('app.color.border')).margin({ left: MODEL_ROW_DIVIDER_INSET, right: 12 })
         }
         ModelPickerListRow({
           modelName: option.label, providerName: option.providerName, providerKind: modelProviderKind(option),
