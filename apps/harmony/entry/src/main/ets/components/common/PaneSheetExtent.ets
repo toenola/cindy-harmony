@@ -5,3 +5,7 @@ export function paneSheetTallExtent(paneExtent: number, contentExtent: number, c
   if (contentExtent <= 0 || paneExtent <= 0) return `${PANE_SHEET_TALL_RATIO * 100}%`;
   return `${Math.min(chromeExtent + contentExtent, paneExtent * PANE_SHEET_TALL_RATIO) / paneExtent * 100}%`;
 }
+
+export function paneSheetScrimScale(paneExtent: number, keyboardGap: number): number {
+  return paneExtent > 0 ? (paneExtent + keyboardGap) / paneExtent : 1;
+}

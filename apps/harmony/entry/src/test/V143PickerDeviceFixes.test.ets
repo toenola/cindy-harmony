@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { paneSheetTallExtent } from '../main/ets/components/common/PaneSheetExtent';
+import { paneSheetTallExtent, paneSheetScrimScale } from '../main/ets/components/common/PaneSheetExtent';
 import { collapsedModelLabelWidth } from '../main/ets/components/ComposerModelPillLayout';
 import { modelRowEffortConfigurable, modelRowMemoryAgent, modelRowOffersSpeed, rememberedRowEffort,
   rememberedRowSpeed } from '../main/ets/core/model-routing/ComposerPillChoices';
@@ -16,6 +16,12 @@ export default function v143PickerDeviceFixesTests() {
       expect(collapsedModelLabelWidth(400, 1, 3, true, 72, 120)).assertEqual(0);
       expect(collapsedModelLabelWidth(514, 1.3, 3, true, 94, 156)).assertEqual(0);
       expect(collapsedModelLabelWidth(400, 1, 3, false, 72, 176)).assertEqual(87);
+    });
+
+    it('extends the scrim across the same measured keyboard gap as the sheet', 0, () => {
+      expect(400 * paneSheetScrimScale(400, 25)).assertEqual(425);
+      expect(paneSheetScrimScale(400, 0)).assertEqual(1);
+      expect(paneSheetScrimScale(0, 25)).assertEqual(1);
     });
 
     it('rowEffortPickedThisVisitWinsOverSavedRemotePreference', 0, () => {

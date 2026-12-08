@@ -2,7 +2,7 @@ import { workerSheetMaxHeight } from '../../core/tasks/WorkerSheetLayout';
 import { window } from '@kit.ArkUI';
 import { SheetBase } from './UiSurfaceModifiers';
 import { UI_GLASS_SCOPE } from './UiGlassScope';
-import { PANE_SHEET_HANDLE_EXTENT, paneSheetTallExtent } from './PaneSheetExtent';
+import { PANE_SHEET_HANDLE_EXTENT, paneSheetTallExtent, paneSheetScrimScale } from './PaneSheetExtent';
 import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE,
   UI_MOTION_FAST, UI_RADIUS_PILL } from '../UiKit';
 
@@ -211,6 +211,7 @@ export struct UiPaneSheet {
     Stack({ alignContent: Alignment.Bottom }) {
       Row().width('100%').height('100%')
         .backgroundColor($r('app.color.overlay'))
+        .scale({ y: paneSheetScrimScale(this.paneExtent, this.keyboardGap), centerY: 0 })
         .expandSafeArea([SafeAreaType.SYSTEM],
           this.extendSystemBottom && this.keyboardInset <= 0 ? [SafeAreaEdge.BOTTOM] : [])
         .accessibilityLevel('no')
