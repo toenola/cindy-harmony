@@ -209,6 +209,9 @@
     {"name": "glass_rim_top", "value": "#CCFFFFFF"},
     {"name": "glass_rim_side", "value": "#59FFFFFF"},
     {"name": "glass_rim_bottom", "value": "#26FFFFFF"},
-    {"name": "glass_shadow", "value": "#1F000000"}
+    {"name": "glass_shadow", "value": "#1F000000"},
+    {"name": "glass_chip_rim_side", "value": "#1A000000"},
+    {"name": "glass_chip_rim_bottom", "value": "#26000000"},
+    {"name": "glass_chip_shadow", "value": "#3D000000"}
   ]
 }

@@ -11,6 +11,19 @@ export function glassRimColors(): EdgeColors {
   };
 }
 
+export function glassChipRimColors(): EdgeColors {
+  return {
+    top: $r('app.color.glass_rim_top'),
+    left: $r('app.color.glass_chip_rim_side'),
+    right: $r('app.color.glass_chip_rim_side'),
+    bottom: $r('app.color.glass_chip_rim_bottom'),
+  };
+}
+
+export function glassChipShadow(): ShadowOptions {
+  return { radius: GLASS_SHADOW_RADIUS, offsetX: 0, offsetY: GLASS_SHADOW_OFFSET_Y, color: $r('app.color.glass_chip_shadow') };
+}
+
 export function glassShadow(): ShadowOptions {
   return { radius: GLASS_SHADOW_RADIUS, offsetX: 0, offsetY: GLASS_SHADOW_OFFSET_Y, color: $r('app.color.glass_shadow') };
 }
