@@ -200,6 +200,6 @@
     {"name": "usage_chart_blue", "value": "#80ACF6"},
     {"name": "usage_chart_amber", "value": "#F4B75C"},
     {"name": "floating_control_rim", "value": "#383838"},
-    {"name": "picker_glass_surface", "value": "#D9262624"}
+    {"name": "floating_glass_surface", "value": "#D9262624"}
   ]
 }

@@ -70,7 +70,7 @@
 | `overlay / task_list_overlay` | `#66262626 / #73000000`、`#59262626 / #73000000` | 旧自绘遮罩，后续迁原生弹层遮罩，不按相近颜色改透明度 |
 | `message_action_surface / chat_header_surface` | `#F6F6F6 / #803B3B3B`、`#E6F8F8F6 / #CC1F1F1E` | 旧动作层和半透明标题底；页迁移时改系统材质而非冒充不透明卡色 |
 | `composer_glass_surface / composer_control_surface / composer_hairline` | `#E6FFFFFF / #E62C2C2A`、`#99FFFFFF / #993C3C3A`、`#59D7D7D4 / #593C3C3A` | 输入区现有玻璃材质的配对回退，保留 alpha 层次 |
-| `picker_glass_surface` | `#DCF9F9F7 / #D9262624` | 模型选择器玻璃弹层叠在模糊下面的半透明色，浅色约 86%、深色约 85% |
+| `floating_glass_surface` | `#DCF9F9F7 / #D9262624` | 叠在 `COMPONENT_ULTRA_THICK` 模糊下面的共用玻璃底色（浅色约 86%、深色约 85%），用于模型选择器弹层和 AI 推荐回复胶囊 |
 | `chat_fab_surface / chat_fab_border` | `#CCFFFFFF / #CC2C2C2A`、`#59D7D7D4 / #593C3C3A` | 悬浮回退，待页面跟宿主材质收敛 |
 | `chat_overlay_surface / chat_overlay_text` | 两态 `#E6000000 / #FFFFFF`（底/前景） | 图片等媒体覆盖层保持深底配浅字，禁用作一般 UI |
 | `usage_chart_teal`、`usage_chart_pink`、`usage_chart_purple`、`usage_chart_other`、`usage_quota_plenty` | `#53a89d / #75bfb4`、`#df83b0 / #e79fc1`、`#ab7bc6`、`#969696`、`#14B8A6 / #2DD4BF` | 数据分类和额度刻度，不是操作色。分类与操作、警告语义分离 |
@@ -167,9 +167,9 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 | 层级（从内容向上） | 材质规则 |
 | --- | --- |
 | 内容层 | 不使用材质。 |
-| 贴内容的悬浮元素 | 运行状态胶囊和跳底按钮各自使用 `COMPONENT_REGULAR`，仅在控件可见时绘制。 |
+| 贴内容的悬浮元素 | 运行状态胶囊和跳底按钮各自使用 `COMPONENT_REGULAR`，仅在控件可见时绘制。AI 推荐回复胶囊会盖住正文和消息操作行，因此用 `COMPONENT_ULTRA_THICK` 加 `floating_glass_surface`，配 `composer_dock_hairline` 描边和 `OUTER_DEFAULT_XS` 阴影（用户决定，见 decision-log 2026-12-08）。 |
 | 常驻悬浮层 | 会话整片底部背板、批量操作栏用 `COMPONENT_THICK`。HDS 标题栏和 HdsTabs 底栏沿用原生 `systemMaterialEffect` 的 IMMERSIVE / ADAPTIVE，自定义浮动图标背板用 `COMPONENT_REGULAR`。 |
-| 临时弹层 | 自绘 UiPaneSheet 使用 `COMPONENT_ULTRA_THICK` 加语义半透明底色，保证正文可读。模型选择器例外，使用 `glass` 变体：模糊直接设在面板上，`COMPONENT_ULTRA_THICK` 加约 85% 的 `picker_glass_surface` 半透明色，配浮层阴影和发丝描边（用户决定，见 decision-log 2026-12-08）。模糊不要写在 `.background(@Builder)` 的子节点上，模拟器实测这样不会模糊背后内容。系统菜单和弹窗继续使用各自原生能力。 |
+| 临时弹层 | 自绘 UiPaneSheet 使用 `COMPONENT_ULTRA_THICK` 加语义半透明底色，保证正文可读。模型选择器例外，使用 `glass` 变体：模糊直接设在面板上，`COMPONENT_ULTRA_THICK` 加约 85% 的 `floating_glass_surface` 半透明色，配浮层阴影和发丝描边（用户决定，见 decision-log 2026-12-08）。模糊不要写在 `.background(@Builder)` 的子节点上，模拟器实测这样不会模糊背后内容。系统菜单和弹窗继续使用各自原生能力。 |
 
 模拟器实测，贴内容悬浮的小胶囊和圆按钮使用 `BlurStyle.COMPONENT_REGULAR`，浅色下
 `COMPONENT_THIN` 几乎看不出。常驻悬浮层仍用 `COMPONENT_THICK`，自绘弹层仍用

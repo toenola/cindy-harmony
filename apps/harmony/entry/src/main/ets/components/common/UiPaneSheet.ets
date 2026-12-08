@@ -136,7 +136,7 @@ export struct UiPaneSheet {
     .borderRadius(this.glass ? { topLeft: PANE_SHEET_RADIUS, topRight: PANE_SHEET_RADIUS, bottomLeft: 0, bottomRight: 0 } : 0)
     .backgroundBlurStyle(this.glass ? BlurStyle.COMPONENT_ULTRA_THICK : BlurStyle.NONE,
       { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-    .backgroundColor(this.glass ? $r('app.color.picker_glass_surface') : Color.Transparent)
+    .backgroundColor(this.glass ? $r('app.color.floating_glass_surface') : Color.Transparent)
     .border(this.glass ? { width: { top: 0.5, left: 0.5, right: 0.5, bottom: 0 }, color: $r('app.color.composer_hairline') }
       : { width: 0 })
     .shadow(this.glass ? ShadowStyle.OUTER_FLOATING_MD : { radius: 0 })
