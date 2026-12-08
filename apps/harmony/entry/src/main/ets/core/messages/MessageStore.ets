@@ -1299,16 +1299,7 @@ export class MessageStore {
     if (!this.sessionReadAllowed(sessionId, deviceId)) return false;
     if (this.runningBySession.get(sessionId) === true) return true;
     const s = this.streamingBySession.get(sessionId);
-    if (s !== undefined && !s.finished && (s.text.length > 0 || s.tools.length > 0)) return true;
-    // 历史/断线恢复可能只留下 agentMeta.isStreaming 投影；只检查最后一个 user
-    // 之后的尾部，避免旧 turn 的残留标记把整段历史当成正在运行。
-    const messages = this.messagesBySession.get(sessionId) ?? [];
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const message = messages[i];
-      if (message.role === 'user') break;
-      if (message.isStreaming && !message.turnCompleted) return true;
-    }
-    return false;
+    return s !== undefined && !s.finished && (s.text.length > 0 || s.tools.length > 0);
   }
 
   hasMore(sessionId: string, deviceId: string = ''): boolean {

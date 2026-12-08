@@ -1,7 +1,6 @@
 import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { unwrapInvokeResult } from '../tasks/TaskStore';
-import { recordOrEmpty, readStr } from '../tasks/TaskModels';
-/** Port of Mobile usePromptRecommendation: a historical view never starts a paid prediction. */
+import { recordOrEmpty, readStr, readBool } from '../tasks/TaskModels';
 export class PromptRecommendationInput {
   owner: string = '';
   deviceId: string = '';
@@ -10,6 +9,7 @@ export class PromptRecommendationInput {
   revision: number = 0;
   running: boolean = false;
   available: boolean = false;
+  completedReply: boolean | undefined = undefined;
   connectionEpoch: string = '';
   ready: boolean = false;
   enabled: boolean = false;
@@ -17,6 +17,15 @@ export class PromptRecommendationInput {
   displayBlocked: boolean = false;
   terminalError: boolean = false;
 }
+export class PromptRecommendationResult {
+  prompt: string;
+  retryable: boolean;
+  constructor(prompt: string = '', retryable: boolean = false) {
+    this.prompt = prompt;
+    this.retryable = retryable;
+  }
+}
+
 class PredictionAttempt {
   scope: string = '';
   revision: number = 0;
@@ -49,12 +58,12 @@ export class PromptRecommendationController {
   private result: string = '';
   private resultRevision: number = 0;
   private disposed: boolean = false;
-  private predict: (input: PromptRecommendationInput, cacheOnly: boolean) => Promise<string>;
+  private predict: (input: PromptRecommendationInput, cacheOnly: boolean) => Promise<PromptRecommendationResult>;
   private changed: () => void;
   private schedule: (callback: () => void, delay: number) => number;
   private cancel: (timer: number) => void;
   constructor(
-    predict: (input: PromptRecommendationInput, cacheOnly: boolean) => Promise<string>,
+    predict: (input: PromptRecommendationInput, cacheOnly: boolean) => Promise<PromptRecommendationResult>,
     changed: () => void,
     schedule: (callback: () => void, delay: number) => number =
       (callback: () => void, delay: number): number => setTimeout(callback, delay),
@@ -93,13 +102,13 @@ export class PromptRecommendationController {
       this.sawRunning = false; this.liveRevision = 0; rememberConsumed(scope, revision);
       this.clearTimer(); this.attempt = null; this.clearResult(); this.changed(); return;
     }
-    const blocked = input.hasDraft || input.displayBlocked;
-    if (blocked && this.attempt !== null && !this.attempt.started) {
+    const blocked = input.completedReply === false || input.hasDraft || input.displayBlocked;
+    if (this.attempt !== null && (input.completedReply === false || (blocked && !this.attempt.started))) {
       this.clearTimer(); this.attempt = null;
     }
     if (!input.ready || !input.enabled || !input.available || blocked
       || (this.resultRevision === revision && this.result.length > 0)) { this.changed(); return; }
-    const cacheOnly = this.liveRevision !== revision;
+    const cacheOnly = input.completedReply !== true && this.liveRevision !== revision;
     const previous = this.attempt;
     if (previous !== null && previous.scope === scope && previous.revision === revision
       && previous.cacheOnly === cacheOnly
@@ -117,7 +126,7 @@ export class PromptRecommendationController {
     const input = this.input;
     return !this.disposed && this.attempt === attempt && recommendationScope(input) === attempt.scope
       && input.revision === attempt.revision && input.ready && input.enabled && !input.running
-      && !input.terminalError && consumed.get(this.scope) !== attempt.revision;
+      && input.completedReply !== false && !input.terminalError && consumed.get(this.scope) !== attempt.revision;
   }
   private dispatch(attempt: PredictionAttempt): void {
     this.timer = -1;
@@ -126,24 +135,23 @@ export class PromptRecommendationController {
     attempt.started = true;
     if (!attempt.requestCacheOnly) { this.sawRunning = false; this.paidRevision = attempt.revision; }
     const request = this.input;
-    this.predict(request, attempt.requestCacheOnly).then((prompt: string): void => {
+    this.predict(request, attempt.requestCacheOnly).then((result: PromptRecommendationResult): void => {
       if (!this.current(attempt)) return;
-      if (prompt.length > 0) { this.result = prompt; this.resultRevision = attempt.revision; this.changed(); }
-      else if (attempt.requestCacheOnly && attempt.retry < 3) {
+      if (result.prompt.length > 0) { this.result = result.prompt; this.resultRevision = attempt.revision; this.changed(); }
+      else if ((attempt.requestCacheOnly || result.retryable) && attempt.retry < 3) {
         const delays = [1000, 3000, 5000];
         this.timer = this.schedule(() => this.dispatch(attempt), delays[attempt.retry++]);
       }
     }).catch((): void => {
       if (!this.current(attempt)) return;
       attempt.failed = true;
-      // Recovery may already have happened while the old request was in flight.
       this.update(this.input);
     });
   }
   prompt(): string {
     const input = this.input;
     return input.ready && input.enabled && !input.running && !input.displayBlocked
-      && !input.terminalError && this.resultRevision === input.revision
+      && input.completedReply !== false && !input.terminalError && this.resultRevision === input.revision
       && consumed.get(this.scope) !== input.revision ? this.result : '';
   }
   dismiss(): void {
@@ -171,10 +179,11 @@ export class PromptRecommendationVisibility {
 
 /** Existing Mobile business channel. The controlled computer owns generation and model access. */
 export async function requestPromptRecommendation(client: DlClient, input: PromptRecommendationInput,
-  cacheOnly: boolean): Promise<string> {
+  cacheOnly: boolean): Promise<PromptRecommendationResult> {
   const request: Record<string, Object> = {};
   request['sessionId'] = input.sessionId; request['agentKind'] = input.agentKind;
   request['turnGen'] = 0; request['completionRevision'] = input.revision; request['cacheOnly'] = cacheOnly;
   const options = new DlInvokeOptions(); options.channel = 'maker:predict-prompt'; options.args = [request];
-  return readStr(recordOrEmpty(unwrapInvokeResult(await client.invoke(input.deviceId, options))), 'prompt');
+  const result = recordOrEmpty(unwrapInvokeResult(await client.invoke(input.deviceId, options)));
+  return new PromptRecommendationResult(readStr(result, 'prompt'), readBool(result, 'retryable', false));
 }

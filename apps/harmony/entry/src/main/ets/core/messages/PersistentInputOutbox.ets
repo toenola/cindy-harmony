@@ -25,6 +25,21 @@ export class PersistedInput {
   sessionId: string = '';
   item: Record<string, Object> = {};
   sendStarted: boolean = false;
+  deferredOrdinal: number = 0;
+  creation: string = '';
+  firstAccepted: boolean = false;
+}
+
+class PersistedInputWire {
+  version: number = 1;
+  accountId: string = '';
+  deviceId: string = '';
+  sessionId: string = '';
+  item: Record<string, Object> = {};
+  sendStarted: boolean = false;
+  deferredOrdinal: number = 0;
+  creation: string = '';
+  firstAccepted: boolean = false;
 }
 
 function recordName(accountId: string, deviceId: string, sessionId: string, clientId: string): string {
@@ -108,6 +123,12 @@ export class PersistentInputOutbox {
         record.sessionId = parsed['sessionId'] as string;
         record.item = source;
         record.sendStarted = parsed['sendStarted'] === true;
+        record.creation = typeof parsed['creation'] === 'string' ? parsed['creation'] as string : '';
+        record.firstAccepted = parsed['firstAccepted'] === true;
+        const ordinal = parsed['deferredOrdinal'];
+        if (typeof ordinal === 'number' && Number.isSafeInteger(ordinal) && ordinal > 0) {
+          record.deferredOrdinal = ordinal;
+        }
         if (name !== recordName(accountId, record.deviceId, record.sessionId, source['clientId'] as string)) continue;
         this.records.set(name, record);
       } catch (_error) { }
@@ -122,6 +143,7 @@ export class PersistentInputOutbox {
       }
     });
     rows.sort((a: PersistedInput, b: PersistedInput) => {
+      if (a.deferredOrdinal > 0 || b.deferredOrdinal > 0) return a.deferredOrdinal - b.deferredOrdinal;
       const aChat = a.item['chatMessage'] as Record<string, Object>;
       const bChat = b.item['chatMessage'] as Record<string, Object>;
       return String(aChat?.['createdAt'] ?? '').localeCompare(String(bChat?.['createdAt'] ?? ''));
@@ -129,7 +151,8 @@ export class PersistentInputOutbox {
     return rows;
   }
 
-  put(deviceId: string, sessionId: string, item: Record<string, Object>, sendStarted: boolean): void {
+  put(deviceId: string, sessionId: string, item: Record<string, Object>, sendStarted: boolean,
+    deferred: boolean = false, creation: string = '', firstAccepted: boolean = false): void {
     // 独立的纯逻辑 Local Test 不启动 Ability，也不装配文件存储。
     // 正式 AppServices.init 总是先调用 init，落盘错误仍会阻止发送前清空输入。
     if (!this.directory) return;
@@ -143,10 +166,26 @@ export class PersistentInputOutbox {
     record.sessionId = sessionId;
     record.item = item;
     record.sendStarted = sendStarted;
-    const raw = JSON.stringify({ version: 1, accountId: record.accountId,
-      deviceId, sessionId, item, sendStarted });
+    const name = recordName(this.accountId, deviceId, sessionId, clientId);
+    const previous = this.records.get(name);
+    record.creation = creation || previous?.creation || '';
+    record.firstAccepted = firstAccepted || previous?.firstAccepted === true;
+    record.deferredOrdinal = previous?.deferredOrdinal ?? 0;
+    if (deferred && record.deferredOrdinal === 0) {
+      const rows = this.forSession(deviceId, sessionId);
+      record.deferredOrdinal = (rows[rows.length - 1]?.deferredOrdinal ?? 0) + 1;
+    }
+    const wire = new PersistedInputWire();
+    wire.accountId = record.accountId;
+    wire.deviceId = deviceId;
+    wire.sessionId = sessionId;
+    wire.item = item;
+    wire.sendStarted = sendStarted;
+    wire.creation = record.creation;
+    wire.firstAccepted = record.firstAccepted;
+    wire.deferredOrdinal = record.deferredOrdinal;
+    const raw = JSON.stringify(wire);
     if (utf8ByteLength(raw) > MAX_RECORD_BYTES) throw new Error('待发送内容过大，无法保存发件箱');
-    const name = recordName(this.accountId, deviceId, sessionId, clientId as string);
     const path = `${this.directory}/${name}`;
     const temp = `${path}.tmp`;
     try {
@@ -173,9 +212,21 @@ export class PersistentInputOutbox {
     this.records.delete(name);
   }
 
-  remove(deviceId: string, sessionId: string, clientId: string): void {
+  creationRecords(): PersistedInput[] {
+    return Array.from(this.records.values()).filter((record: PersistedInput): boolean => record.creation.length > 0);
+  }
+
+  acceptCreationFirst(deviceId: string, sessionId: string, clientId: string): void {
+    const row = this.records.get(recordName(this.accountId, deviceId, sessionId, clientId));
+    if (row !== undefined && row.creation && !row.firstAccepted) {
+      this.put(deviceId, sessionId, row.item, row.sendStarted, false, row.creation, true);
+    }
+  }
+
+  remove(deviceId: string, sessionId: string, clientId: string, releaseCreation: boolean = false): void {
     if (!this.accountId || !this.directory) return;
     const name = recordName(this.accountId, deviceId, sessionId, clientId);
+    if (this.records.get(name)?.creation && !releaseCreation) return;
     this.records.delete(name);
     try { this.files.unlink(`${this.directory}/${name}`); } catch (_error) { }
   }

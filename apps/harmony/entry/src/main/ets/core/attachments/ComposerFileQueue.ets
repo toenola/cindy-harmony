@@ -5,27 +5,13 @@ import { promptAction } from '@kit.ArkUI';
 import { AppServices } from '../AppServices';
 import {
   RemoteSerializedAttachment,
-  createComposerAttachmentLocalId,
 } from './AttachmentModels';
 import { deleteUpload, uploadDocument, isUploadRevisionCurrent } from './AttachmentUpload';
+import { ComposerFile } from './ComposerAttachmentItems';
+export { ComposerFile } from './ComposerAttachmentItems';
 import { parseAttachmentOssRef } from './AttachmentOssRef';
 
 export const MAX_COMPOSER_ATTACHMENTS = 20;
-
-export class ComposerFile {
-  creationOwned: boolean = false;
-  uploadTask: Promise<void> = Promise.resolve();
-  /** 跨 @Prop 深拷贝仍可定位父页面真实条目的本地 ID。 */
-  localId: string = createComposerAttachmentLocalId();
-  uri: string = '';
-  name: string = '';
-  size: number = 0;
-  status: string = 'uploading';
-  errorText: string = '';
-  ref: RemoteSerializedAttachment | null = null;
-  removed: boolean = false;
-  uploadRevision: number = 0;
-}
 
 export class ComposerFileQueue {
   files: ComposerFile[] = [];

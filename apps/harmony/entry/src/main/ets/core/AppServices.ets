@@ -1,3 +1,5 @@
+import { CreationAttachmentFiles } from './attachments/CreationAttachmentFiles';
+import { bindDurableCreation } from './tasks/NewSessionCreationBindings';
 import { SideChatStore } from './tasks/SideChatStore';
 import { ComposerAttachmentDraft } from './attachments/ComposerAttachmentDraftStore';
 import { TaskForkStore } from './tasks/TaskFork';
@@ -73,7 +75,7 @@ import { ComposerDraftStore } from './messages/ComposerDraftStore';
 import { TaskListPreferenceStore } from './tasks/TaskListPreferenceStore';
 import { NewSessionPreferenceStore } from './tasks/NewSessionPreferenceStore';
 import { RemoteModelPreferenceStore } from './tasks/RemoteModelPreferenceStore';
-import { NewSessionCreationStore } from './tasks/NewSessionCreationStore';
+import { NewSessionCreationParams, NewSessionCreationStore } from './tasks/NewSessionCreationStore';
 import { SessionDeepLinkIntent, parseSessionDeepLink } from './navigation/SessionDeepLink';
 import { TaskCompletionPushPreferenceStore } from './notifications/TaskCompletionPushPreferenceStore';
 import { TaskCompletionPushService } from './notifications/TaskCompletionPushService';
@@ -404,6 +406,7 @@ export class AppServices {
       this.newSessionCreations.clearAll(false);
       this.localAttachmentPreviews.clear();
       this.inputQueue.clearAll();
+      this.clearCreationAssets();
       this.inputQueue.clearPersistent();
       this.interactions.clearAll();
       await this.messages.clearAllCachedSessions();
@@ -433,12 +436,18 @@ export class AppServices {
     });
     this.interactions.setLinkOpener((deviceId: string) => this.openLink(deviceId));
     this.goals.setLinkOpener((deviceId: string) => this.openLink(deviceId));
+    this.newSessionCreations.attachmentAccess.token = (): Promise<string | null> => this.auth.getAccessToken();
+    this.newSessionCreations.attachmentAccess.rememberImage = (deviceId: string, url: string, uri: string): void =>
+      this.localAttachmentPreviews.remember(deviceId, url, uri);
     this.newSessionCreations.attach(
       this.client,
       this.tasks,
       this.inputQueue,
       this.messages,
       (deviceId: string) => this.openLink(deviceId),
+      (deviceId: string): boolean => this.client.getStatus() === 'online'
+        && this.tasks.deviceList.some((device: PresenceSnapshot): boolean =>
+          device.deviceId === deviceId && device.online && device.remoteControlEnabled),
     );
     this.sideChats = new SideChatStore(this.client, this.tasks, (): string => this.moduleScope,
       (): string => RelayRoute.instance.cacheScope(this.auth.cacheAccountId),
@@ -731,6 +740,19 @@ export class AppServices {
     await this.taskCompletionPush.init(context);
   }
 
+  private clearCreationAssets(): void {
+    const context = this.sharedContext;
+    if (context === null) return;
+    try { new CreationAttachmentFiles(context).clear(); } catch (_) {}
+  }
+
+  private restoreDurableCreations(): void {
+    const context = this.sharedContext;
+    if (context === null || !this.auth.isLoggedIn) return;
+    this.newSessionCreations.restoreDurableCreations((params: NewSessionCreationParams): void =>
+      bindDurableCreation(params, context, this));
+  }
+
   /** 登录态确认后、网络握手前恢复可丢弃的任务列表首屏快照。 */
   async restoreTaskListSnapshot(): Promise<void> {
     const epoch = this.auth.sessionEpoch;
@@ -748,6 +770,7 @@ export class AppServices {
     this.inputQueue.setAccountScope(routeScope, this.usageCardOwner);
     this.voiceDictionary.setAccountScope(accountId);
     this.tasks.hydrateTaskListSnapshot(this.taskListSnapshot.restore());
+    this.restoreDurableCreations();
   }
 
   async activateRelay(expectCustom: boolean = false): Promise<void> {
@@ -1334,6 +1357,7 @@ export class AppServices {
       if (status === 'stopped') this.parallelLegacy.stop();
       if (status === 'online') {
         // 重连成功：重新订阅已打开会话并 gap healing，刷新设备快照。
+        this.restoreDurableCreations();
         this.newSessionCreations.onRelayOnline();
         this.messages.resubscribeAll(true);
         void this.inputQueue.resyncActiveSessions(true);
@@ -1433,6 +1457,7 @@ export class AppServices {
       if (!snap.online || !snap.remoteControlEnabled) {
         this.inputQueue.invalidateDevice(snap.deviceId);
       } else {
+        this.newSessionCreations.onCreationTargetReady(snap.deviceId);
         void this.inputQueue.resyncDevice(snap.deviceId);
       }
     };
@@ -1598,6 +1623,7 @@ export class AppServices {
         this.syncSessionSubscriptions();
         for (let i = 0; i < views.length; i++) {
           if (views[i].online && views[i].remoteControlEnabled) {
+            this.newSessionCreations.onCreationTargetReady(views[i].deviceId);
             void this.messages.hydrateActiveSessions(views[i].deviceId);
           }
         }
@@ -1635,6 +1661,7 @@ export class AppServices {
       this.newSessionCreations.clearAll(false);
       this.localAttachmentPreviews.clear();
       this.inputQueue.clearAll();
+      this.clearCreationAssets();
       this.inputQueue.clearPersistent();
       this.interactions.clearAll();
       const teammateDisplayCleared = this.teammateDisplayCache.clear();
@@ -1656,6 +1683,7 @@ export class AppServices {
     this.messages.setCacheAccountScope(routeScope);
     this.inputQueue.setAccountScope(routeScope, this.usageCardOwner);
     this.voiceDictionary.setAccountScope(accountId);
+    this.restoreDurableCreations();
     // 换号后立即重绑观测身份，避免后续崩溃上报归到上一个账号。
     this.securityObservability.bindUser(accountId);
     await preferencesReady;

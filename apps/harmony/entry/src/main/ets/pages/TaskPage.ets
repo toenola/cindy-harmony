@@ -302,6 +302,7 @@ import {
   PendingQueueBubble,
   QueuedInputItem,
   pendingQueueBubbleRenderKey,
+  isExecutionPaused, isQueueEffectivelyPaused, hasBlockingQueueInteractionLock, shouldShowQueuePauseBanner,
 } from '../core/messages/InputQueueStore';
 import { shouldApplyComposerDraftRead } from '../core/messages/ComposerDraftStore';
 import { oldestMessageCursor, RewindPreview } from '../core/messages/MessageStore';
@@ -836,6 +837,8 @@ export struct TaskPageContent {
   /** Desktop 输入投影产生的排队/派发/失败气泡。 */
   @State queueBubbles: PendingQueueBubble[] = [];
   @State queuePaused: boolean = false;
+  @State queueExecutionPaused: boolean = false;
+  @State queuePauseBanner: boolean = false;
   @State queueProjectionError: string = '';
   @State queueNetworkRecoveryWaiting: string = '';
   @State queueErrorRetryText: string = '';
@@ -2013,7 +2016,9 @@ export struct TaskPageContent {
       this.selectedQueueClientId = '';
     }
     this.reconcileMessageEdit();
-    this.queuePaused = projection.queuePaused;
+    this.queueExecutionPaused = isExecutionPaused(projection);
+    this.queuePaused = isQueueEffectivelyPaused(projection);
+    this.queuePauseBanner = shouldShowQueuePauseBanner(projection);
     this.queueNetworkRecoveryWaiting = projection.networkRecoveryWaiting;
     const recovery = this.queueNetworkRecoveryWaiting.length > 0 || hasPendingModelRecovery(projection.autoResumePending);
     const contextOverflow = isAgentContextOverflow(projection.error, projection.errorReason);
@@ -2024,7 +2029,7 @@ export struct TaskPageContent {
     this.queueCredentialBlockedCount = projection.credentialSwitchBlockedBy.length;
     this.queueAbortPending = projection.queueAbortPending;
     this.usageLimitWaitState = AppServices.instance.inputQueue.getUsageLimitWaitState(this.sessionId, this.deviceId);
-    this.queueInteractionLocked = projection.queueInteractionLocks.length > 0;
+    this.queueInteractionLocked = hasBlockingQueueInteractionLock(projection);
   }
 
   private queueContextOverflow(): boolean {
@@ -4506,7 +4511,7 @@ export struct TaskPageContent {
   }
 
   private steerQueueItem(clientId: string): void {
-    if (this.queueActionBlocked() || !this.sessionStreaming) return;
+    if (this.queueActionBlocked() || this.queueExecutionPaused || !this.sessionStreaming) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
@@ -4716,7 +4721,7 @@ export struct TaskPageContent {
   }
 
   private abort(): void {
-    if (this.queueActionBlocked()) return;
+    if (this.queueActionBlocked() || this.queuePaused) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
@@ -5036,7 +5041,7 @@ export struct TaskPageContent {
   }
 
   private hasQueueStateBanner(): boolean {
-    return this.queuePaused || this.queueProjectionError.length > 0 || this.queueErrorRetryText.length > 0
+    return this.queuePauseBanner || this.queueProjectionError.length > 0 || this.queueErrorRetryText.length > 0
       || this.queueCredentialWaiting || this.queueAbortPending || this.queueNetworkRecoveryWaiting.length > 0;
   }
 
@@ -7196,11 +7201,24 @@ export struct TaskPageContent {
     state.deviceId = this.deviceId; state.sessionId = this.sessionId;
     state.agentKind = this.recommendationAgentKind;
     state.revision = this.recommendationRevision; state.running = this.sessionStreaming;
-    state.available = this.paneActive && this.initialLoadResolved && !this.deviceDisabled
+    const session = this.session();
+    if (session !== undefined && this.sessionOpenResolved && !this.loadFailed && session.lastTurnEndedAt > 0) {
+      const messages = AppServices.instance.messages.getMessages(this.sessionId, this.deviceId);
+      for (let i = messages.length - 1; i >= 0; i--) {
+        const row = messages[i];
+        if (row.localOnly || (row.role !== 'assistant' && row.role !== 'user' && row.role !== 'error')) continue;
+        state.completedReply = row.role === 'assistant' && session.activeTurnStartedAt < session.lastTurnEndedAt;
+        break;
+      }
+    }
+    state.available = this.paneActive && this.initialLoadResolved && this.incomingDraftRestored && !this.deviceDisabled
       && !this.leavingForCreationEdit && !this.isCreationBlockingRemoteOps();
     state.hasDraft = this.composerInputRevision >= 0 && composerDocumentHasContent(this.composerDocument);
     state.terminalError = this.tailPresentation() !== null || this.queueProjectionError.length > 0;
-    state.displayBlocked = this.composerImages.length > 0 || this.composerFiles.length > 0
+    const voiceBusy = this.voicePhase === VoicePhase.Preparing || this.voicePhase === VoicePhase.Listening
+      || this.voicePhase === VoicePhase.Stopping || this.voicePhase === VoicePhase.Transcribing
+      || this.voicePhase === VoicePhase.Refining;
+    state.displayBlocked = voiceBusy || this.composerImages.length > 0 || this.composerFiles.length > 0
       || this.composerDocument.nodes.some((node: ComposerNode): boolean => node.type === 'quote')
       || this.pickingImages || this.pickingFiles || this.editingQueueClientId.length > 0
       || this.editingMessageClientId.length > 0;
@@ -8929,6 +8947,7 @@ export struct TaskPageContent {
   private pendingQueueStatusText(item: PendingQueueBubble): string {
     if (item.phase === 'unsent') return this.v12String('v140_unsent_input');
     if (item.clientId === this.newSessionCreationClientId) {
+      if (this.newSessionCreationStatus === 'waiting-connection') return '等待连接恢复后创建任务…';
       if (this.newSessionCreationStatus === 'running') return '正在创建任务…';
       if (this.newSessionCreationStatus === 'create-failed') return '任务创建失败';
     }
@@ -9073,19 +9092,19 @@ export struct TaskPageContent {
             }
           } else if (item.phase === 'queued' || item.phase === 'paused') {
             TaskQueueInlineAction({ label: '上移', symbol: $r('sys.symbol.chevron_up'), cta: false,
-              actionEnabled: item.queueIndex > 1 && !this.queueBusy, action: () => this.moveQueueItem(item.clientId, -1) })
+              actionEnabled: item.queueIndex > 1 && !this.queueActionBlocked(), action: () => this.moveQueueItem(item.clientId, -1) })
             TaskQueueInlineAction({ label: '下移', symbol: $r('sys.symbol.chevron_down'), cta: false,
               actionEnabled: item.queueIndex < AppServices.instance.inputQueue
                 .getProjection(this.sessionId, this.deviceId).pendingQueue.length
-                && !this.queueBusy, action: () => this.moveQueueItem(item.clientId, 1) })
+                && !this.queueActionBlocked(), action: () => this.moveQueueItem(item.clientId, 1) })
             TaskQueueInlineAction({ label: '编辑', symbol: $r('sys.symbol.square_and_pencil'), cta: false,
-              actionEnabled: !this.queueBusy, action: () => this.beginQueueEdit(item.clientId) })
+              actionEnabled: !this.queueActionBlocked(), action: () => this.beginQueueEdit(item.clientId) })
             TaskQueueInlineAction({ label: '插话', symbol: $r('sys.symbol.arrow_up'), cta: true,
-              actionEnabled: this.sessionStreaming && !this.queueBusy, action: () => this.steerQueueItem(item.clientId) })
+              actionEnabled: this.sessionStreaming && !this.queueExecutionPaused && !this.queueActionBlocked(), action: () => this.steerQueueItem(item.clientId) })
           }
           if (!this.isCreateFailureBubble(item)) {
             TaskQueueInlineAction({ label: '删除消息', symbol: $r('sys.symbol.trash'), cta: false,
-              actionEnabled: !this.queueBusy, action: () => this.removeQueueItem(item.clientId) })
+              actionEnabled: !this.queueActionBlocked(), action: () => this.removeQueueItem(item.clientId) })
           }
         }
         .width('100%')
@@ -9178,7 +9197,7 @@ export struct TaskPageContent {
             .layoutWeight(1)
         }
         .width('100%')
-      } else if (this.queuePaused) {
+      } else if (this.queuePauseBanner) {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.clock'))
             .fontSize(uiFontSize(14))
@@ -9625,7 +9644,7 @@ export struct TaskPageContent {
         files: this.composerFiles,
         atoms: composerAtomPresentations(this.composerDocument),
         sending: this.sending,
-        streaming: this.sessionStreaming,
+        streaming: this.sessionStreaming && !this.queuePaused,
         hasContent: this.hasComposerContent(),
         canSend: this.canSend(),
         composerEnabled: this.composerEnabledForInput(),

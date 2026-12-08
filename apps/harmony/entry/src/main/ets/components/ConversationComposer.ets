@@ -9,12 +9,9 @@ import { PluginEngineMark } from './PluginEngineMark';
 import { composerEditingBodyLimit, composerEditorExpanded } from '../pages/TaskScrollState';
 import { UiIconButton } from './common/UiActions';
 import { UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
-import {
-  RemoteImageRef,
-  composerAttachmentRenderKey,
-  createComposerAttachmentLocalId,
-} from '../core/attachments/AttachmentModels';
-import { ComposerFile } from '../core/attachments/ComposerFileQueue';
+import { composerAttachmentRenderKey } from '../core/attachments/AttachmentModels';
+import { ComposerImage, ComposerFile } from '../core/attachments/ComposerAttachmentItems';
+export { ComposerImage } from '../core/attachments/ComposerAttachmentItems';
 import {
   ComposerAtomPresentation,
   LONG_PASTE_MAX_CHARS,
@@ -36,22 +33,6 @@ const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in Tas
 const COMPOSER_HORIZONTAL_PADDING = 12;
 const VOICE_HOLD_INSET = UI_SPACE_PAGE - COMPOSER_HORIZONTAL_PADDING;
 const COMPOSER_SURFACE_RADIUS = COMPOSER_COLLAPSED_HEIGHT / 2;
-
-/** 待发送图片（上传状态机：uploading → ready / failed）。 */
-export class ComposerImage {
-  creationOwned: boolean = false;
-  uploadTask: Promise<void> = Promise.resolve();
-  /** 跨 @Prop 深拷贝仍可定位父页面真实条目的本地 ID。 */
-  localId: string = createComposerAttachmentLocalId();
-  uri: string = '';
-  name: string = '';
-  status: string = 'uploading';
-  ref: RemoteImageRef | null = null;
-  /** 用户已移除；异步上传若稍后成功，立即回收中转对象。 */
-  removed: boolean = false;
-  /** 每次上传/重试/移除递增；旧异步回调不得覆盖新尝试。 */
-  uploadRevision: number = 0;
-}
 
 export function composerPermissionSymbol(mode: string): Resource {
   if (mode === 'bypassPermissions') return $r('sys.symbol.lock_open');

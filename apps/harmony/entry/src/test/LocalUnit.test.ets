@@ -4833,6 +4833,22 @@ export default function localUnitTest() {
       expect(rendered.images[0].originalName).assertEqual('inline.png');
     });
 
+    it('does_not_treat_a_saved_assistant_stream_flag_as_a_live_reply', 0, async () => {
+      const store = new MessageStore();
+      store.attach(new EmptyHistoryTestClient());
+      const device = 'history-device', session = 'history-stream';
+      expect(await store.openSession(device, session)).assertTrue();
+      const payload = JSON.parse('{"sessionId":"history-stream","message":{"id":"reply","clientId":"reply",'
+        + '"sessionId":"history-stream","role":"assistant","content":"previous reply","rowid":1,'
+        + '"createdAt":"2026-01-01T00:00:00Z","agentMeta":{"isStreaming":true}}}') as Record<string, Object>;
+      store.handleSessionPush(device, 'local-db:messages:created', payload);
+      const rows = store.getMessages(session, device);
+      expect(rows.length).assertEqual(1);
+      expect(rows[0].isStreaming).assertTrue();
+      expect(store.isSessionStreaming(session, device)).assertFalse();
+      await store.closeSession(session, device);
+    });
+
     it('closesRunningProjectionForActivityAndStatusBoundaries', 0, () => {
       const store = new MessageStore();
       let runningTransitions = 0;

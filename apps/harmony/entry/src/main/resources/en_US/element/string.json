@@ -750,6 +750,11 @@
     {"name": "v142_side_create_failed", "value": "Could not prepare the side chat. Your draft is kept. Retry or close it."},
     {"name": "v142_side_load_failed", "value": "Could not load side chats"},
     {"name": "v142_side_open_failed", "value": "The side chat is kept. Open it again from the side-chat list."},
-    {"name": "v142_side_close_failed", "value": "Closing was not confirmed. Refresh side chats and try again."}
+    {"name": "v142_side_close_failed", "value": "Closing was not confirmed. Refresh side chats and try again."},
+    {"name": "v143_pending_delete_title", "value": "Delete pending message?"},
+    {"name": "v143_pending_delete_local", "value": "This message will be removed from this device’s pending list and won’t be sent."},
+    {"name": "v143_pending_delete_host", "value": "Cindy will ask the computer to cancel this pending message. A message that has already been sent won’t be recalled."},
+    {"name": "v143_pending_delete_cancel", "value": "Cancel"},
+    {"name": "v143_pending_delete_confirm", "value": "Delete"}
   ]
 }

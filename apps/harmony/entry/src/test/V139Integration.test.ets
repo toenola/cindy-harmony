@@ -1,7 +1,9 @@
+import { InputOutboxFilePort } from '../main/ets/core/messages/PersistentInputOutbox';
+import { NewSessionCreationIntent } from '../main/ets/core/tasks/NewSessionCreationIntent';
 import { describe, expect, it } from '@ohos/hypium';
 import { registerScopedAttachments, rememberScopedUpload } from '../main/ets/core/attachments/ScopedAttachmentRoutes';
 import { uploadImage, uploadDocument, deleteUpload, putAttachmentWithRetry } from '../main/ets/core/attachments/AttachmentUpload';
-import { ImageAttachmentCandidate } from '../main/ets/core/attachments/AttachmentModels';
+import { ImageAttachmentCandidate, RemoteImageRef } from '../main/ets/core/attachments/AttachmentModels';
 import { sharedTaskHostPeerKey } from '../main/ets/core/shared-tasks/SharedTaskModels';
 import { InputQueueStore } from '../main/ets/core/messages/InputQueueStore';
 import { SerializedComposerDocument } from '../main/ets/core/messages/ComposerDocument';
@@ -12,8 +14,22 @@ import { MessageStore } from '../main/ets/core/messages/MessageStore';
 import { InteractionStore, AskUserDraft } from '../main/ets/core/interactions/InteractionStore';
 import { DlClient, DlClientOptions, DlInvokeOptions } from '../main/ets/core/device-link/DlClient';
 import { Envelope } from '../main/ets/core/device-link/DlProtocol';
+import { WorktreeTargetUnavailable } from '../main/ets/core/tasks/NewSessionWorktree';
 import { NewSessionCreationStore, NewSessionCreationParams } from '../main/ets/core/tasks/NewSessionCreationStore';
 import { TaskStore } from '../main/ets/core/tasks/TaskStore';
+
+class CreationOutboxFixture implements InputOutboxFilePort {
+  private files: Map<string, string> = new Map();
+  mkdir(_path: string): void {}
+  list(path: string): string[] {
+    const prefix = path + '/';
+    return Array.from(this.files.keys()).filter((entry: string): boolean => entry.startsWith(prefix))
+      .map((entry: string): string => entry.slice(prefix.length));
+  }
+  readText(path: string): string | undefined { return this.files.get(path); }
+  writeAtomic(_temp: string, path: string, raw: string): void { this.files.set(path, raw); }
+  unlink(path: string): void { this.files.delete(path); }
+}
 
 class CreationDispatchClient extends DlClient {
   started: boolean = false; wireCalls: number = 0;
@@ -126,6 +142,164 @@ export default function v139IntegrationTests(): void {
     });
     // Unit, #13735/#13731: existing owner-replacement coverage does not model
     // detaching a page observer while the same task and first input are alive.
+    it('keeps_failed_worktree_creation_held_until_cleanup_is_confirmed', 0, async () => {
+      const client = new FirstMessageTimelineClient(), queue = new InputQueueStore();
+      const store = new NewSessionCreationStore();
+      store.attach(client, new TaskStore(), queue, new MessageStore(), async (): Promise<void> => {});
+      const params = new NewSessionCreationParams();
+      params.deviceId = 'host'; params.session.id = 'timeline'; params.firstMessageClientId = 'first';
+      params.prepareWorktree = async (): Promise<string> => { throw new WorktreeTargetUnavailable('not-git'); };
+      params.finishWorktree = async (): Promise<void> => {};
+      let cleanupConfirmed = false;
+      params.discardWorktree = async (): Promise<void> => {
+        if (!cleanupConfirmed) throw new Error('Cleanup not confirmed');
+      };
+      store.start(params);
+      await timelineFlush();
+      expect(store.getRecoveryPresentation('timeline').canUseProjectDirectory).assertTrue();
+      expect(await store.useProjectDirectory('host', 'timeline')).assertFalse();
+      expect(client.creates).assertEqual(0);
+      cleanupConfirmed = true;
+      expect(await store.useProjectDirectory('host', 'timeline')).assertTrue();
+      await timelineFlush();
+      expect(client.creates).assertEqual(1);
+      store.clearAll(false);
+      client.createReply?.(client.reply('{"ok":true,"result":{"sessionId":"timeline"}}'));
+      await timelineFlush();
+    });
+
+    it('restores_the_same_creation_after_the_host_create_was_written_and_keeps_followers_behind_the_first_receipt',
+      0, async (): Promise<void> => {
+      const files = new CreationOutboxFixture();
+      const initialClient = new FirstMessageTimelineClient();
+      const queue = new InputQueueStore(files, '/fixture');
+      queue.setAccountScope('route-a'); queue.attach(initialClient);
+      const store = new NewSessionCreationStore();
+      store.attach(initialClient, new TaskStore(), queue, new MessageStore(), async (): Promise<void> => {});
+      const params = new NewSessionCreationParams();
+      params.deviceId = 'host'; params.session.id = 'timeline'; params.firstMessageClientId = 'first';
+      params.firstMessageText = 'first';
+      const intent = new NewSessionCreationIntent();
+      intent.session = params.session; intent.createOptions['id'] = 'timeline';
+      params.intent = intent; params.createOptions = intent.createOptions;
+      const first = new SerializedComposerDocument(); first.text = 'first';
+      queue.reserveDocument('host', params.session, first, [], [], 'first', JSON.stringify(intent));
+      store.start(params);
+      await timelineFlush();
+      expect(initialClient.creates).assertEqual(1);
+      const follower = new SerializedComposerDocument(); follower.text = 'second';
+      queue.deferDocument('host', params.session, follower, [], [], 'second');
+
+      const restoredQueue = new InputQueueStore(files, '/fixture');
+      restoredQueue.setAccountScope('route-b');
+      const client = new FirstMessageTimelineClient(), resumed = new NewSessionCreationStore();
+      let online = false;
+      restoredQueue.attach(client);
+      resumed.attach(client, new TaskStore(), restoredQueue, new MessageStore(), async (): Promise<void> => {},
+        (device: string): boolean => online && device === 'host');
+      resumed.restoreDurableCreations((_params: NewSessionCreationParams): void => {});
+      expect(resumed.getTask('timeline')).assertNull();
+      restoredQueue.setAccountScope('route-a');
+      resumed.restoreDurableCreations((_params: NewSessionCreationParams): void => {});
+      expect(resumed.getRecoveryPresentation('timeline').status).assertEqual('waiting-connection');
+      expect(client.creates).assertEqual(0); expect(client.enqueues).assertEqual(0);
+      online = true; resumed.onCreationTargetReady('host');
+      await timelineFlush();
+      expect(client.creates).assertEqual(0); expect(client.enqueues).assertEqual(1);
+      client.enqueueReply?.(client.reply('{"ok":true,"result":{"sessionId":"timeline","pendingQueue":[]}}'));
+      await timelineFlush();
+      expect(client.enqueues).assertEqual(2);
+      client.enqueueReply?.(client.reply('{"ok":true,"result":{"sessionId":"timeline","pendingQueue":[]}}'));
+      await timelineFlush();
+      expect(restoredQueue.creationRecords().length).assertEqual(0);
+      resumed.clearAll(false); store.clearAll(false);
+      initialClient.createReply?.(initialClient.reply('{"ok":true,"result":{"sessionId":"timeline"}}'));
+      await timelineFlush();
+    });
+
+    it('rebuilds_local_attachment_ownership_without_uploading_before_the_target_is_ready', 0, () => {
+      const files = new CreationOutboxFixture(), writer = new InputQueueStore(files, '/fixture');
+      writer.setAccountScope('route');
+      const session = new RemoteSession(); session.id = 'timeline';
+      const intent = new NewSessionCreationIntent();
+      intent.session = session; intent.createOptions['id'] = session.id;
+      const image = new RemoteImageRef();
+      image.url = 'file://fixture/pending-creation-files/local/0'; image.originalName = 'draft.png';
+      const doc = new SerializedComposerDocument(); doc.text = 'preserve';
+      writer.reserveDocument('host', session, doc, [image], [], 'first', JSON.stringify(intent));
+      const client = new FirstMessageTimelineClient(), store = new NewSessionCreationStore();
+      const reader = new InputQueueStore(files, '/fixture'); reader.setAccountScope('route');
+      store.attach(client, new TaskStore(), reader, new MessageStore(), async (): Promise<void> => {},
+        (_device: string): boolean => false);
+      store.restoreDurableCreations((params: NewSessionCreationParams): void => {
+        const attachments = params.attachments;
+        const staged = attachments === null ? undefined : attachments.images[0];
+        expect(staged?.uri).assertEqual(image.url);
+        expect(staged?.ref).assertNull();
+        expect(staged?.status).assertEqual('failed');
+      });
+      expect(store.getRecoveryPresentation('timeline').status).assertEqual('waiting-connection');
+      expect(client.creates).assertEqual(0); expect(client.enqueues).assertEqual(0);
+    });
+
+    it('adopts_a_recovered_worktree_task_without_recreating_it_or_resending_an_accepted_first_input',
+      0, async (): Promise<void> => {
+      const files = new CreationOutboxFixture(), outbox = new InputQueueStore(files, '/fixture');
+      outbox.setAccountScope('route');
+      const session = new RemoteSession(); session.id = 'timeline'; session.workingDir = '/project';
+      const intent = new NewSessionCreationIntent();
+      intent.session = session; intent.createOptions['id'] = session.id;
+      intent.createAttempted = true; intent.worktreePath = '/managed/timeline';
+      intent.worktree = {
+        sessionId: session.id, baseRepo: '/project', sourceBranch: 'main',
+        recoveryKey: 'recovery-key', name: 'managed-timeline',
+      };
+      const first = new SerializedComposerDocument(); first.text = 'first';
+      outbox.reserveDocument('host', session, first, [], [], 'first', JSON.stringify(intent));
+      outbox.acceptCreationFirst('host', session.id, 'first');
+      const reader = new InputQueueStore(files, '/fixture'); reader.setAccountScope('route');
+      const client = new FirstMessageTimelineClient(), store = new NewSessionCreationStore();
+      reader.attach(client); store.attach(client, new TaskStore(), reader, new MessageStore(), async (): Promise<void> => {});
+      let prepared = 0, claimed = 0;
+      store.restoreDurableCreations((params: NewSessionCreationParams): void => {
+        expect(params.intent?.worktree?.recoveryKey).assertEqual('recovery-key');
+        params.prepareWorktree = async (): Promise<string> => { prepared++; return '/managed/timeline'; };
+        params.finishWorktree = async (owned: boolean): Promise<void> => { if (owned) claimed++; };
+      });
+      await timelineFlush();
+      expect(prepared).assertEqual(0); expect(claimed).assertEqual(1);
+      expect(client.creates).assertEqual(0); expect(client.enqueues).assertEqual(0);
+      expect(reader.creationRecords().length).assertEqual(0);
+    });
+
+    it('waiting_creation_wakes_for_its_target_without_creating_twice', 0, async () => {
+      const client = new FirstMessageTimelineClient(), queue = new InputQueueStore();
+      const store = new NewSessionCreationStore();
+      let ready = false;
+      store.attach(client, new TaskStore(), queue, new MessageStore(), async (): Promise<void> => {},
+        (device: string): boolean => ready && device === 'host');
+      const params = new NewSessionCreationParams();
+      params.deviceId = 'host'; params.session.id = 'timeline';
+      params.firstMessageClientId = 'first'; params.firstMessageText = 'fixture';
+      store.start(params);
+      await timelineFlush();
+      expect(store.getRecoveryPresentation('timeline').status).assertEqual('waiting-connection');
+      expect(store.shouldBlockSessionSync('timeline')).assertTrue();
+      expect(client.creates).assertEqual(0);
+      ready = true;
+      store.onCreationTargetReady('other-host');
+      await timelineFlush();
+      expect(client.creates).assertEqual(0);
+      store.onCreationTargetReady('host');
+      store.onCreationTargetReady('host');
+      await timelineFlush();
+      expect(client.creates).assertEqual(1);
+      store.clearAll(false);
+      client.createReply?.(client.reply('{"ok":true,"result":{"sessionId":"timeline"}}'));
+      await timelineFlush();
+      expect(client.enqueues).assertEqual(0);
+    });
+
     it('reopening_observers_across_create_and_enqueue_receipts_keeps_one_intent', 0, async () => {
       const client = new FirstMessageTimelineClient(), queue = new InputQueueStore(), tasks = new TaskStore();
       const store = new NewSessionCreationStore();

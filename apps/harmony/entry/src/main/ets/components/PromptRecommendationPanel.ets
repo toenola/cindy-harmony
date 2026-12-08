@@ -2,7 +2,7 @@ import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { AppServices } from '../core/AppServices';
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import {
-  PromptRecommendationInput, PromptRecommendationController, PromptRecommendationVisibility,
+  PromptRecommendationInput, PromptRecommendationResult, PromptRecommendationController, PromptRecommendationVisibility,
   recommendationScope, requestPromptRecommendation,
 } from '../core/messages/PromptRecommendation';
 import { CHAT_COMPOSER_MAX_WIDTH, UI_RADIUS_PILL, UI_CLICK_EFFECT, uiAnimateFastState, uiFontSize, uiLineHeight } from './UiKit';
@@ -28,13 +28,13 @@ export struct PromptRecommendationPanel {
 
   aboutToAppear(): void {
     this.controller = new PromptRecommendationController(
-      async (input: PromptRecommendationInput, cacheOnly: boolean): Promise<string> => {
+      async (input: PromptRecommendationInput, cacheOnly: boolean): Promise<PromptRecommendationResult> => {
         const services = AppServices.instance;
         const route = RelayRoute.instance.generation;
-        if (input.owner !== JSON.stringify([services.auth.cacheAccountId, services.auth.sessionEpoch])) return '';
+        if (input.owner !== JSON.stringify([services.auth.cacheAccountId, services.auth.sessionEpoch])) return new PromptRecommendationResult();
         const prompt = await requestPromptRecommendation(services.client, input, cacheOnly);
         if (route !== RelayRoute.instance.generation) throw new Error('Recommendation route changed');
-        return input.owner === JSON.stringify([services.auth.cacheAccountId, services.auth.sessionEpoch]) ? prompt : '';
+        return input.owner === JSON.stringify([services.auth.cacheAccountId, services.auth.sessionEpoch]) ? prompt : new PromptRecommendationResult();
       }, () => this.syncResult());
     this.unsubs.push(AppServices.instance.promptRecommendationPreference.onChanged(() => this.reconcile()));
     this.unsubs.push(AppServices.instance.onStatus(() => { this.connectionEpoch++; this.reconcile(); }));
@@ -52,7 +52,7 @@ export struct PromptRecommendationPanel {
     const input = new PromptRecommendationInput();
     input.owner = JSON.stringify([services.auth.cacheAccountId, services.auth.sessionEpoch]);
     input.deviceId = args.deviceId; input.sessionId = args.sessionId; input.agentKind = args.agentKind;
-    input.revision = args.revision; input.running = args.running;
+    input.revision = args.revision; input.running = args.running; input.completedReply = args.completedReply;
     input.available = args.available && services.client.getStatus() === 'online' && args.owner === input.owner
       && services.tasks.deviceList.some((device: PresenceSnapshot): boolean => device.deviceId === args.deviceId
         && device.online && device.remoteControlEnabled);

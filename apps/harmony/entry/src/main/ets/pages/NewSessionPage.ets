@@ -1,3 +1,6 @@
+import { CreationAttachmentFiles } from '../core/attachments/CreationAttachmentFiles';
+import { NewSessionCreationIntent } from '../core/tasks/NewSessionCreationIntent';
+import { bindDurableCreation } from '../core/tasks/NewSessionCreationBindings';
 import { NewSessionRuntimePreparation } from '../core/tasks/NewSessionRuntimePreparation';
 import { NewSessionAttachments } from '../core/attachments/NewSessionAttachments';
 import { modelRouteQuotaHints, readModelRouteQuotas } from '../core/model-routing/ModelRouteQuota';
@@ -22,8 +25,8 @@ import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { PluginEngine, PluginEngineModel, pluginEngineKey, pluginChoiceKey, pluginCreateOptions, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { ComposerModelOption, pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption, pickerConfiguredOption } from '../core/ComposerCatalog';
-import { NewSessionWorktreeTarget, WorktreePreparation, parseWorktreeTarget,
-  worktreeReservation } from '../core/tasks/NewSessionWorktree';
+import { NewSessionWorktreeInvoke, NewSessionWorktreeTarget, WorktreePreparation, WorktreeRecoveryLedger, cancelWorktreeReservation, parseWorktreeTarget,
+  worktreeReservation, verifyWorktreeReservation, } from '../core/tasks/NewSessionWorktree';
 import { restoreIncomingNewSessionDraft } from '../core/incoming-share/IncomingNewSessionDrafts';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { MODEL_SPEED_ULTRAFAST, fastModeWireValue, ultrafastRestorable } from '../core/tasks/ModelSpeed';
@@ -58,7 +61,7 @@ import {
 import { IncomingComposerPagePort } from '../core/IncomingComposerPagePort';
 import { IncomingShareDestination } from '../core/incoming-share/IncomingShareStore';
 import { IncomingComposerDelivery, IncomingComposerFile, incomingComposerReceipts } from '../core/incoming-share/IncomingComposerDraftBridge';
-import { ModelRouteRow, buildModelRoutingNote } from '../core/model-routing/ModelRoutingModels';
+import { ModelRoute, ModelRouteRow, buildModelRoutingNote } from '../core/model-routing/ModelRoutingModels';
 import { routedAcpPermission } from '../core/model-routing/ModelRoutingCreation';
 import { AppServices } from '../core/AppServices';
 import { ModelRoutingContext, ModelRoutingSnapshot, ModelRoutingTicket } from '../core/model-routing/ModelRoutingStore';
@@ -1772,11 +1775,29 @@ export struct NewSessionPageContent {
     if (this.canSend()) void this.send();
   }
 
+  private canQueueOfflineCreation(): boolean {
+    if (this.planModeEnabled && !this.planModeNative) return false;
+    if (this.runtimeCatalogScope !== this.currentRuntimeScope() || !this.runtimeDefaultsSettled) return false;
+    const device = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === this.selectedDeviceId);
+    if (device === undefined || !device.remoteControlEnabled) return false;
+    if (this.workspaceKind === 'project' && (this.worktreeLoading
+      || (this.worktreeEnabled && !this.worktreeTarget.supported))) return false;
+    if (this.selectedRouteId && this.selectedRouteDevice === this.selectedDeviceId) return true;
+    if (this.hasPluginTarget()) return this.selectedPickerPlugin()?.availability === 'available';
+    const model = this.findModelOption(this.model, this.providerId);
+    return this.model.length > 0 && model !== undefined && !model.suspended && model.availability !== 'requires_payment'
+      && !this.hostModelNeedsReselection(this.selectedAgentKind);
+  }
+
   private canSend(): boolean {
     if (this.creating || !this.incomingRestored || this.incomingBusy || this.incomingBlocked || !this.incomingDraftMatchesTarget() || this.pickingImages || this.pickingFiles) return false;
     const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
     const plugin = this.selectedPickerPlugin();
     if (this.hasPluginTarget() && plugin?.availability !== 'available') return false;
+    if ((!this.canCreateOnDevice(this.selectedDeviceId) || AppServices.instance.client.getStatus() !== 'online')
+      && this.canQueueOfflineCreation()) {
+      return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && this.hasComposerContent();
+    }
     if (!this.canCreateOnDevice(this.selectedDeviceId) || this.runtimeCatalogScope !== this.currentRuntimeScope()
       || !this.runtimeDefaultsSettled || (!routeChosen && plugin?.availability !== 'available' && !newSessionRuntimeCanCreate(this.runtimeDefaultsSettled, this.runtimeCatalogReady,
         this.selectedAgentKind, this.currentRuntimeChoice(), this.modelVisibilityOverrides))) return false;
@@ -2900,7 +2921,8 @@ export struct NewSessionPageContent {
     const readyImages = attachments.previewImages();
     const readyFiles = attachments.previewFiles();
     if (text.length === 0 && readyImages.length === 0 && readyFiles.length === 0) return;
-    if (!this.canCreateOnDevice(this.selectedDeviceId)) {
+    const offline = !this.canCreateOnDevice(this.selectedDeviceId) || AppServices.instance.client.getStatus() !== 'online';
+    if (offline && !this.canQueueOfflineCreation()) {
       this.error = '请选择一台在线且允许远程控制的电脑';
       return;
     }
@@ -2919,7 +2941,7 @@ export struct NewSessionPageContent {
       return;
     }
     const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
-    if (!pluginChosen && !routeChosen && !this.runtimeCatalogReady) {
+    if (!offline && !pluginChosen && !routeChosen && !this.runtimeCatalogReady) {
       this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v131_catalog_retry');
       if (!this.runtimeToolbarLoadActive) void this.loadRuntimeDefaults(this.selectedDeviceId, this.selectedAgentKind);
       return;
@@ -2938,7 +2960,7 @@ export struct NewSessionPageContent {
       return;
     }
     this.creating = false;
-    if (!pluginChosen && !routeChosen && !this.runtimeCatalogReady) {
+    if (!offline && !pluginChosen && !routeChosen && !this.runtimeCatalogReady) {
       this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v131_catalog_retry');
       return;
     }
@@ -2998,15 +3020,34 @@ export struct NewSessionPageContent {
       params.session.fastMode = false;
       params.session.fastModeTier = '';
     }
-    if (worktreeRequested && worktreeContext !== undefined) {
+    if (worktreeRequested && worktreeContext !== undefined && !this.planModeNative && this.planModeEnabled) {
       const app = AppServices.instance;
-      const owner = app.usageCardOwner;
+      const ownerEpoch = app.auth.sessionEpoch;
       const reservation = worktreeReservation(sessionId, this.worktreeTarget.baseRepo, this.worktreeBranch);
-      const invoke = app.newSessionWorktree(params.deviceId, (): boolean => owner === app.usageCardOwner);
-      const preparation = new WorktreePreparation(worktreeContext, app.newSessionWorktreeLedgerKey(params.deviceId),
-        invoke, reservation);
-      params.prepareWorktree = (current: () => boolean): Promise<string> => preparation.prepare(current);
-      params.finishWorktree = (claimed: boolean): Promise<void> => preparation.finish(claimed);
+      const workingDir = this.workingDir.trim();
+      const ledgerKey = app.newSessionWorktreeLedgerKey(params.deviceId);
+      const currentOwner = (): boolean => ownerEpoch === app.auth.sessionEpoch
+        && ledgerKey === app.newSessionWorktreeLedgerKey(params.deviceId);
+      const invoke: NewSessionWorktreeInvoke = (channel, args): Promise<Object | undefined> =>
+        app.newSessionWorktree(params.deviceId, currentOwner)(channel, args);
+      let preparation: WorktreePreparation | undefined = undefined;
+      params.prepareWorktree = async (current: () => boolean): Promise<string> => {
+        await verifyWorktreeReservation(invoke, workingDir, reservation.baseRepo);
+        if (!current()) throw new Error('新任务创建已取消');
+        preparation = new WorktreePreparation(worktreeContext, ledgerKey, invoke, reservation);
+        return preparation.prepare(current);
+      };
+      params.finishWorktree = async (claimed: boolean): Promise<void> => {
+        if (preparation !== undefined) await preparation.finish(claimed);
+        preparation = undefined;
+      };
+      params.discardWorktree = async (): Promise<void> => {
+        const ledger = new WorktreeRecoveryLedger(worktreeContext, ledgerKey);
+        const latest = await ledger.read();
+        if (latest?.sessionId !== reservation.sessionId || latest.recoveryKey !== reservation.recoveryKey) return;
+        await cancelWorktreeReservation(invoke, latest, false);
+        await ledger.clear(latest);
+      };
     }
     params.firstMessageClientId = firstMessageClientId;
     params.firstMessageText = text;
@@ -3015,9 +3056,11 @@ export struct NewSessionPageContent {
     params.planModeArm = !pluginChosen && this.planModeNative && this.planModeEnabled;
     params.legacyPlanRestore = !pluginChosen && !this.planModeNative && this.planModeEnabled
       ? (this.permissionModeBeforePlan || this.permissionMode) : '';
-    const preparation = new NewSessionRuntimePreparation();
+    const preparation = new NewSessionRuntimePreparation(AppServices.instance.client, AppServices.instance.pluginEngines);
     preparation.remoteCatalogs = this.remoteAgentCatalogList.slice();
     preparation.unavailableText = harmonyV12String(this.getUIContext().getHostContext(), 'v131_catalog_retry');
+    params.prepareRecoveryModel = (selection: ModelRoute, current: () => boolean): Promise<void> =>
+      preparation.applyRoutingCreation(params, selection, current);
     const selectedRoute = this.selectedRouteDevice === deviceId ? this.selectedRouteId : '';
     const routeContext = new ModelRoutingContext(); routeContext.hasImages = readyImages.length > 0;
     routeContext.effort = this.routeTaskEffort;
@@ -3067,8 +3110,30 @@ export struct NewSessionPageContent {
     const bridge = AppServices.instance.incomingComposer, delivery = this.incomingDelivery;
     let incomingPrepared = false;
     let reservationAttempted = false;
+    let creationFiles: CreationAttachmentFiles | undefined;
     try {
       if (!isCurrent()) throw new Error('NEW_SESSION_STALE');
+      if (!params.legacyPlanRestore) {
+        if (worktreeContext === undefined) throw new Error('NEW_SESSION_STORAGE_UNAVAILABLE');
+        const intent = new NewSessionCreationIntent();
+        intent.session = params.session; intent.createOptions = params.createOptions; intent.planModeArm = params.planModeArm;
+        intent.routeId = selectedRoute; intent.routeEffort = routeContext.effort;
+        intent.routeFastMode = routeContext.fastMode; intent.keptModelName = keptModelName;
+        if (worktreeRequested) {
+          intent.worktree = worktreeReservation(sessionId, this.worktreeTarget.baseRepo, this.worktreeBranch);
+        }
+        params.intent = intent;
+        creationFiles = new CreationAttachmentFiles(worktreeContext);
+        const scope = AppServices.instance.newSessionWorktreeLedgerKey(deviceId);
+        const staged = await attachments.copyForCreation(creationFiles, sessionId);
+        if (!this.pageActive || ownerEpoch !== AppServices.instance.auth.sessionEpoch
+          || deviceId !== this.selectedDeviceId || agent !== this.selectedAgentKind
+          || scope !== AppServices.instance.newSessionWorktreeLedgerKey(deviceId)) throw new Error('NEW_SESSION_STALE');
+        params.attachments = staged;
+        params.firstMessageImages = staged.previewImages();
+        params.firstMessageFiles = staged.previewFiles();
+        bindDurableCreation(params, worktreeContext, AppServices.instance);
+      }
       if (bridge !== null && delivery !== null && delivery.batchIds.length > 0) {
         if (delivery.target.ownerKey !== AppServices.instance.usageCardOwner || delivery.target.deviceId !== params.deviceId) throw new Error('INCOMING_COMPOSER_STALE');
         delivery.document = this.newSessionDocument;
@@ -3077,9 +3142,14 @@ export struct NewSessionPageContent {
       const firstDocument = serializeComposerDocument(this.newSessionDocument);
       params.firstMessageText = firstDocument.text;
       reservationAttempted = true;
-      AppServices.instance.inputQueue.reserveDocument(params.deviceId, params.session, firstDocument, readyImages, readyFiles, firstMessageClientId);
+      AppServices.instance.inputQueue.reserveDocument(params.deviceId, params.session, firstDocument,
+        params.firstMessageImages, params.firstMessageFiles, firstMessageClientId,
+        params.intent === null ? '' : JSON.stringify(params.intent));
+      if ((params.intent !== null || incomingPrepared)
+        && !AppServices.instance.inputQueue.hasPersistedDocument(params.deviceId, sessionId, firstMessageClientId)) {
+        throw new Error('NEW_SESSION_RESERVATION_MISSING');
+      }
       if (incomingPrepared && bridge !== null && delivery !== null) {
-        if (!AppServices.instance.inputQueue.hasPersistedDocument(params.deviceId, sessionId, firstMessageClientId)) throw new Error('INCOMING_COMPOSER_RESERVATION_MISSING');
         // Commit owned synchronously before start() can dispatch. Garbage cleanup is independent.
         void bridge.reconcileInput(delivery.target, firstMessageClientId, 'owned');
       }
@@ -3097,6 +3167,7 @@ export struct NewSessionPageContent {
         try { void bridge.reconcileInput(delivery.target, firstMessageClientId, 'absent'); }
         catch { this.incomingBlocked = true; }
       }
+      if (reservationRemoved) { try { creationFiles?.remove(sessionId); } catch (_) {} }
       this.creating = false;
       this.error = incomingPrepared ? harmonyV12String(this.getUIContext().getHostContext(), 'incoming_share_failed')
         : `消息未保存：${error instanceof Error ? error.message : String(error)}`; return;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@ohos/hypium';
 import {
-  PromptRecommendationController, PromptRecommendationInput, PromptRecommendationVisibility,
+  PromptRecommendationController, PromptRecommendationInput, PromptRecommendationResult, PromptRecommendationVisibility,
 } from '../main/ets/core/messages/PromptRecommendation';
 import { PromptRecommendationPreference, PromptPreferenceStorage } from '../main/ets/core/messages/PromptRecommendationPreference';
 
@@ -53,8 +53,8 @@ export default function promptRecommendationTests(): void {
   describe('PromptRecommendation', () => {
     it('historical_navigation_only_reads_cache_with_three_bounded_cache_miss_retries', 0, async () => {
       const clock = new RecommendationClock(), modes: boolean[] = [];
-      const controller = new PromptRecommendationController(async (_state: PromptRecommendationInput, cacheOnly: boolean): Promise<string> => {
-        modes.push(cacheOnly); return '';
+      const controller = new PromptRecommendationController(async (_state: PromptRecommendationInput, cacheOnly: boolean): Promise<PromptRecommendationResult> => {
+        modes.push(cacheOnly); return new PromptRecommendationResult();
       }, (): void => {}, (fn: () => void, delay: number): number => clock.schedule(fn, delay),
       (id: number): void => clock.cancel(id));
       controller.update(input('history'));
@@ -63,10 +63,30 @@ export default function promptRecommendationTests(): void {
       expect(JSON.stringify(clock.delays)).assertEqual('[500,1000,3000,5000]');
       controller.update(input('history')); expect(clock.pending.size).assertEqual(0); controller.dispose();
     });
+    it('confirmed_historical_completion_can_generate_and_retry_while_host_seals_turn', 0, async () => {
+      const clock = new RecommendationClock(), modes: boolean[] = [];
+      const controller = new PromptRecommendationController(
+        async (_state: PromptRecommendationInput, cacheOnly: boolean): Promise<PromptRecommendationResult> => {
+          modes.push(cacheOnly);
+          return modes.length === 1 ? new PromptRecommendationResult('', true) : new PromptRecommendationResult('Next');
+        }, (): void => {}, (fn: () => void, delay: number): number => clock.schedule(fn, delay),
+        (id: number): void => clock.cancel(id));
+      const incomplete = input('completed-history');
+      incomplete.completedReply = false; controller.update(incomplete);
+      expect(clock.pending.size).assertEqual(0);
+      const complete = input('completed-history');
+      complete.completedReply = true; controller.update(complete);
+      clock.next(); await settle();
+      expect(JSON.stringify(clock.delays)).assertEqual('[500,1000]');
+      clock.next(); await settle();
+      expect(JSON.stringify(modes)).assertEqual('[false,false]');
+      expect(controller.prompt()).assertEqual('Next');
+      controller.dispose();
+    });
     it('observed_completion_waits_for_revision_and_empty_draft_then_generates_only_once', 0, async () => {
       const clock = new RecommendationClock(), modes: boolean[] = [];
-      const controller = new PromptRecommendationController(async (_state: PromptRecommendationInput, cacheOnly: boolean): Promise<string> => {
-        modes.push(cacheOnly); return 'Check the result';
+      const controller = new PromptRecommendationController(async (_state: PromptRecommendationInput, cacheOnly: boolean): Promise<PromptRecommendationResult> => {
+        modes.push(cacheOnly); return new PromptRecommendationResult('Check the result');
       }, (): void => {}, (fn: () => void, delay: number): number => clock.schedule(fn, delay),
       (id: number): void => clock.cancel(id));
       const running = input('live'); running.running = true; controller.update(running);
@@ -87,11 +107,11 @@ export default function promptRecommendationTests(): void {
     });
     it('recovery_reads_cache_after_lost_paid_response_and_rejects_old_task_response', 0, async () => {
       const clock = new RecommendationClock(), modes: boolean[] = [];
-      let complete: (value: string) => void = (_value: string): void => {};
-      const controller = new PromptRecommendationController(async (_state: PromptRecommendationInput, cacheOnly: boolean): Promise<string> => {
+      let complete: (value: PromptRecommendationResult) => void = (_value: PromptRecommendationResult): void => {};
+      const controller = new PromptRecommendationController(async (_state: PromptRecommendationInput, cacheOnly: boolean): Promise<PromptRecommendationResult> => {
         modes.push(cacheOnly);
         if (!cacheOnly) throw new Error('link lost');
-        return new Promise<string>((resolve) => { complete = resolve; });
+        return new Promise<PromptRecommendationResult>((resolve) => { complete = resolve; });
       }, (): void => {}, (fn: () => void, delay: number): number => clock.schedule(fn, delay),
       (id: number): void => clock.cancel(id));
       const running = input('recover'); running.running = true; controller.update(running);
@@ -99,13 +119,13 @@ export default function promptRecommendationTests(): void {
       controller.update(input('recover', 11)); expect(clock.pending.size).assertEqual(0);
       const restored = input('recover', 11); restored.connectionEpoch = '2'; controller.update(restored);
       clock.next(); await settle(); expect(JSON.stringify(modes)).assertEqual('[false,true]');
-      controller.update(input('other-task', 20)); complete('Old result'); await settle();
+      controller.update(input('other-task', 20)); complete(new PromptRecommendationResult('Old result')); await settle();
       expect(controller.prompt()).assertEqual(''); controller.dispose(); expect(clock.pending.size).assertEqual(0);
     });
     it('opt_out_cancels_pending_prediction_and_dismissal_survives_remount', 0, async () => {
       const clock = new RecommendationClock(); let calls = 0;
       const make = (): PromptRecommendationController => new PromptRecommendationController(
-        async (_state: PromptRecommendationInput, _cacheOnly: boolean): Promise<string> => { calls++; return 'Next'; },
+        async (_state: PromptRecommendationInput, _cacheOnly: boolean): Promise<PromptRecommendationResult> => { calls++; return new PromptRecommendationResult('Next'); },
         (): void => {}, (fn: () => void, delay: number): number => clock.schedule(fn, delay),
         (id: number): void => clock.cancel(id));
       const controller = make(); controller.update(input('dismiss'));

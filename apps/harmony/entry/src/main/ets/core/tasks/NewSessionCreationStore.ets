@@ -1,6 +1,9 @@
-import { NewSessionAttachments } from '../attachments/NewSessionAttachments';
+import { NewSessionCreationIntent, readNewSessionCreationIntent } from './NewSessionCreationIntent';
+import { PersistedInput } from '../messages/PersistentInputOutbox';
+import { ModelRoute } from '../model-routing/ModelRoutingModels';
+import { NewSessionAttachmentAccess, NewSessionAttachments } from '../attachments/NewSessionAttachments';
 import { pluginEngineKey } from '../plugin-engines/PluginEngines';
-import { worktreeCreateOptions } from './NewSessionWorktree';
+import { WorktreeTargetUnavailable, WorktreeUnavailableReason, worktreeCreateOptions } from './NewSessionWorktree';
 /**
  * 新任务乐观创建管线。
  *
@@ -11,10 +14,10 @@ import { worktreeCreateOptions } from './NewSessionWorktree';
 import { DlClient, DlError, DlInvokeOptions } from '../device-link/DlClient';
 import { DlChannels, sessionTopic } from '../device-link/DlProtocol';
 import { RemoteImageRef, RemoteSerializedAttachment } from '../attachments/AttachmentModels';
-import { InputQueueStore, QueuedInputItem } from '../messages/InputQueueStore';
+import { InputQueueStore, QueuedInputItem, parseQueuedInputItem } from '../messages/InputQueueStore';
 import { MessageStore } from '../messages/MessageStore';
 import { RemoteSession, parseSession, readStr, safeErrorMessage } from './TaskModels';
-import { TaskStore, unwrapInvokeResult } from './TaskStore';
+import { SessionMetaPatch, TaskStore, unwrapInvokeResult } from './TaskStore';
 
 const CREATE_ATTEMPTS = 3;
 const CREATE_RETRY_BASE_DELAY_MS = 800;
@@ -83,11 +86,13 @@ export function shouldBlockNewSessionRemoteOperation(
   pendingLocalCreation: boolean,
   status: string,
 ): boolean {
-  return pendingLocalCreation || status === 'running' || status === 'create-failed';
+  return pendingLocalCreation || status === 'running' || status === 'waiting-connection' || status === 'create-failed';
 }
 
 export class NewSessionCreationParams {
   attachments: NewSessionAttachments | null = null;
+  intent: NewSessionCreationIntent | null = null;
+  releaseAssets: (() => void) | undefined = undefined;
   cancelRuntime: (() => void) | undefined = undefined;
   prepareRuntime: ((current: () => boolean) => Promise<void>) | undefined = undefined;
   deviceId: string = '';
@@ -101,16 +106,46 @@ export class NewSessionCreationParams {
   legacyPlanRestore: string = '';
   prepareWorktree: ((current: () => boolean) => Promise<string>) | undefined = undefined;
   finishWorktree: ((claimed: boolean) => Promise<void>) | undefined = undefined;
+  discardWorktree: (() => Promise<void>) | undefined = undefined;
+  suspendWorktree: (() => void) | undefined = undefined;
+  prepareRecoveryModel: ((selection: ModelRoute, current: () => boolean) => Promise<void>) | undefined = undefined;
   /** In-memory route binding; never serialized with message payload or credentials. */
   beforeFirstInput: (() => Promise<void>) | undefined = undefined;
   onFirstInputAccepted: (() => Promise<void>) | undefined = undefined;
 }
 
+export type NewSessionCreationStatus = 'running' | 'waiting-connection' | 'create-failed' | 'enqueue-failed';
+
+export type NewSessionDeleteResult = 'confirmed' | 'rejected' | 'unknown' | 'unavailable';
+
+export type NewSessionFailureKind = 'none' | 'worktree' | 'model' | 'unknown' | 'create' | 'enqueue';
+
+export class NewSessionModelUnavailable extends Error {
+  constructor(message: string) { super(message); }
+}
+
+export class NewSessionRecoveryPresentation {
+  status: NewSessionCreationStatus | '' = '';
+  failureKind: NewSessionFailureKind = 'none';
+  worktreeUnavailableReason: WorktreeUnavailableReason | undefined = undefined;
+  error: string = '';
+  firstMessageClientId: string = '';
+  canRetry: boolean = false;
+  canReturnToEdit: boolean = false;
+  canUseProjectDirectory: boolean = false;
+  canDelete: boolean = false;
+  canChangeModel: boolean = false;
+}
+
 export class NewSessionCreationTask {
   hostCreateAttempted: boolean = false;
+  worktreeSettling: boolean = false;
+  deleteOutcomeUnknown: boolean = false;
+  failureKind: NewSessionFailureKind = 'none';
+  worktreeUnavailableReason: WorktreeUnavailableReason | undefined = undefined;
   sessionId: string = '';
   deviceId: string = '';
-  status: string = 'running'; // running | create-failed | enqueue-failed
+  status: NewSessionCreationStatus = 'running';
   error: string = '';
   firstMessageClientId: string = '';
   firstMessageText: string = '';
@@ -157,6 +192,7 @@ export class NewSessionCreationStore {
   private inputQueue: InputQueueStore | undefined = undefined;
   private messages: MessageStore | undefined = undefined;
   private linkOpener: ((deviceId: string) => Promise<void>) | undefined = undefined;
+  private targetReady: (deviceId: string) => boolean = (_deviceId: string): boolean => true;
   private tasks: Map<string, NewSessionCreationTask> = new Map();
   private listeners: Array<() => void> = [];
   private editDraft: NewSessionEditDraft | null = null;
@@ -187,13 +223,17 @@ export class NewSessionCreationStore {
     inputQueue: InputQueueStore,
     messages: MessageStore,
     linkOpener: (deviceId: string) => Promise<void>,
+    targetReady: (deviceId: string) => boolean = (_deviceId: string): boolean => true,
   ): void {
     this.client = client;
     this.tasksStore = tasksStore;
     this.inputQueue = inputQueue;
     this.messages = messages;
     this.linkOpener = linkOpener;
+    this.targetReady = targetReady;
   }
+
+  attachmentAccess: NewSessionAttachmentAccess = new NewSessionAttachmentAccess();
 
   onChanged(listener: () => void): () => void {
     this.listeners.push(listener);
@@ -211,14 +251,74 @@ export class NewSessionCreationStore {
     return this.tasks.get(sessionId) ?? null;
   }
 
+  getRecoveryPresentation(sessionId: string): NewSessionRecoveryPresentation {
+    const presentation = new NewSessionRecoveryPresentation();
+    const task = this.tasks.get(sessionId);
+    if (task === undefined) return presentation;
+    presentation.status = task.status;
+    presentation.failureKind = task.failureKind;
+    presentation.worktreeUnavailableReason = task.worktreeUnavailableReason;
+    presentation.error = task.error;
+    presentation.firstMessageClientId = task.firstMessageClientId;
+    presentation.canRetry = task.status === 'create-failed' && !task.deleteOutcomeUnknown && !task.worktreeSettling;
+    presentation.canReturnToEdit = presentation.canRetry;
+    presentation.canDelete = task.status === 'create-failed' && !task.worktreeSettling;
+    presentation.canUseProjectDirectory = presentation.canRetry && task.failureKind === 'worktree'
+      && !task.hostCreateAttempted;
+    presentation.canChangeModel = presentation.canRetry && task.failureKind === 'model'
+      && !task.hostCreateAttempted && task.params.prepareRecoveryModel !== undefined;
+    return presentation;
+  }
+
   shouldBlockSessionSync(sessionId: string): boolean {
     const status = this.tasks.get(sessionId)?.status ?? '';
-    return status === 'running' || status === 'create-failed';
+    return status === 'running' || status === 'waiting-connection' || status === 'create-failed';
+  }
+
+  restoreDurableCreations(bind: (params: NewSessionCreationParams) => void): void {
+    for (const row of this.inputQueue?.creationRecords() ?? []) {
+      if (this.tasks.has(row.sessionId)) continue;
+      const intent = readNewSessionCreationIntent(row.creation, row.sessionId);
+      const item = parseQueuedInputItem(row.item);
+      if (intent === null || item === null) continue;
+      const params = new NewSessionCreationParams();
+      params.intent = intent; params.deviceId = row.deviceId; params.session = intent.session;
+      params.createOptions = intent.createOptions; params.planModeArm = intent.planModeArm;
+      params.firstMessageClientId = item.clientId; params.firstMessageText = item.text;
+      params.firstMessageImages = item.images; params.firstMessageFiles = item.files;
+      if (!row.firstAccepted) {
+        const attachments = NewSessionAttachments.fromCreationPreview(row.deviceId, item.images, item.files);
+        attachments.failureText = '无法准备待发送的附件，请重试';
+        params.attachments = attachments;
+      }
+      bind(params);
+      this.inputQueue?.restoreCreationFollowers(row.deviceId, row.sessionId);
+      this.start(params);
+    }
+  }
+
+  private durableRecord(task: NewSessionCreationTask): PersistedInput | undefined {
+    return this.inputQueue?.creationRecord(task.deviceId, task.sessionId, task.firstMessageClientId);
+  }
+
+  private checkpoint(task: NewSessionCreationTask): void {
+    const intent = task.params.intent;
+    if (intent === null) return;
+    intent.session = task.session;
+    intent.createOptions = task.params.createOptions;
+    intent.planModeArm = task.params.planModeArm;
+    intent.failure = task.status === 'create-failed' ? task.failureKind : '';
+    intent.failureKind = task.failureKind;
+    intent.worktreeUnavailableReason = task.worktreeUnavailableReason;
+    intent.deletePending = task.deleteOutcomeUnknown;
+    this.inputQueue?.updateCreation(task.deviceId, task.sessionId, task.firstMessageClientId, JSON.stringify(intent));
   }
 
   start(params: NewSessionCreationParams): void {
     if (params.deviceId.length === 0 || params.session.id.length === 0
       || params.firstMessageClientId.length === 0 || this.tasks.has(params.session.id)) return;
+    if (params.intent !== null
+      && this.inputQueue?.creationRecord(params.deviceId, params.session.id, params.firstMessageClientId) === undefined) return;
     params.attachments?.claim();
     params.session.pendingLocalCreation = true;
     const task = new NewSessionCreationTask();
@@ -231,9 +331,25 @@ export class NewSessionCreationStore {
     task.session = params.session;
     task.params = params;
     task.lifecycleGeneration = this.lifecycleGeneration;
+    const intent = params.intent;
+    if (intent !== null) {
+      task.hostCreateAttempted = intent.createAttempted;
+      task.deleteOutcomeUnknown = intent.deletePending;
+      task.worktreeUnavailableReason = intent.worktreeUnavailableReason;
+      if (intent.failure || intent.deletePending) {
+        task.status = 'create-failed';
+        task.error = intent.deletePending ? '任务删除状态尚未确认'
+          : intent.failureKind === 'worktree' ? '无法为此项目创建 worktree'
+          : intent.failureKind === 'model' ? '所选模型不可用，请重新选择' : '任务创建尚未完成，请核对后重试';
+        const kind = intent.failureKind;
+        if (kind === 'worktree' || kind === 'model' || kind === 'unknown' || kind === 'create' || kind === 'enqueue') {
+          task.failureKind = kind;
+        }
+      }
+    }
     this.tasks.set(task.sessionId, task);
     this.tasksStore?.upsertSession(task.deviceId, task.session);
-    this.inputQueue?.seedOptimisticText(
+    if (this.durableRecord(task)?.firstAccepted !== true) this.inputQueue?.seedOptimisticText(
       task.deviceId,
       task.session,
       task.firstMessageText,
@@ -242,13 +358,151 @@ export class NewSessionCreationStore {
       false,
       task.firstMessageFiles,
     );
+    if (task.status === 'running' && task.params.legacyPlanRestore.length === 0 && !this.creationReady(task)) {
+      task.status = 'waiting-connection';
+    }
     this.notify();
-    void this.run(task);
+    if (task.status !== 'running') return;
+    if (task.hostCreateAttempted) void this.recoverAfterExactProbe(task, 'retry');
+    else void this.run(task);
+  }
+
+  private creationReady(task: NewSessionCreationTask): boolean {
+    const executionDevice = task.session.agentDeviceId;
+    return this.targetReady(task.deviceId)
+      && (task.params.intent === null || !executionDevice || executionDevice === task.deviceId || this.targetReady(executionDevice));
+  }
+
+  onCreationTargetReady(deviceId: string): void {
+    if (!this.targetReady(deviceId)) return;
+    this.tasks.forEach((task: NewSessionCreationTask): void => {
+      if ((task.deviceId !== deviceId && task.session.agentDeviceId !== deviceId)
+        || task.status !== 'waiting-connection' || !this.creationReady(task)) return;
+      this.beginRecovery(task);
+      void this.recoverAfterExactProbe(task, 'retry');
+    });
+  }
+
+  async useProjectDirectory(deviceId: string, sessionId: string): Promise<boolean> {
+    const task = this.tasks.get(sessionId);
+    if (task === undefined || task.deviceId !== deviceId || !this.getRecoveryPresentation(sessionId).canUseProjectDirectory) {
+      return false;
+    }
+    const reason = task.worktreeUnavailableReason;
+    this.beginRecovery(task);
+    try {
+      await task.params.discardWorktree?.();
+      if (!this.isCurrent(task)) return false;
+      if (task.params.intent !== null) {
+        if (task.params.intent.worktreePath) {
+          const previous = task.params.createOptions;
+          const options: Record<string, Object> = {};
+          for (const key of Object.keys(previous)) {
+            if (key !== 'projectDir') options[key] = previous[key];
+          }
+          options['workingDir'] = readStr(previous, 'projectDir');
+          task.params.createOptions = options;
+        }
+        task.params.intent.worktree = undefined; task.params.intent.worktreePath = '';
+      }
+      task.params.prepareWorktree = undefined;
+      task.params.finishWorktree = undefined;
+      task.params.discardWorktree = undefined;
+      task.params.cancelRuntime?.();
+      this.checkpoint(task);
+      void this.recoverAfterExactProbe(task, 'retry');
+      return true;
+    } catch (error) {
+      if (this.isCurrent(task)) {
+        task.status = 'create-failed';
+        task.failureKind = 'worktree';
+        task.worktreeUnavailableReason = reason;
+        task.error = safeErrorMessage(error);
+        this.notify();
+      }
+      return false;
+    }
+  }
+
+  async changeFailedCreationModel(deviceId: string, sessionId: string, selection: ModelRoute): Promise<boolean> {
+    const task = this.tasks.get(sessionId);
+    if (task === undefined || task.deviceId !== deviceId || !this.getRecoveryPresentation(sessionId).canChangeModel) {
+      return false;
+    }
+    const prepare = task.params.prepareRecoveryModel;
+    if (prepare === undefined) return false;
+    this.beginRecovery(task);
+    try {
+      await prepare(selection, (): boolean => this.isCurrent(task));
+      if (!this.isCurrent(task)) return false;
+      task.params.cancelRuntime?.();
+      task.params.prepareRuntime = undefined;
+      if (task.params.intent !== null) task.params.intent.routeId = '';
+      this.checkpoint(task);
+      void this.run(task);
+      return true;
+    } catch (error) {
+      if (this.isCurrent(task)) {
+        task.status = 'create-failed';
+        task.failureKind = 'model';
+        task.error = safeErrorMessage(error);
+        this.notify();
+      }
+      return false;
+    }
+  }
+
+  async deleteFailedCreation(deviceId: string, sessionId: string): Promise<NewSessionDeleteResult> {
+    const task = this.tasks.get(sessionId);
+    if (task === undefined || task.deviceId !== deviceId || !this.getRecoveryPresentation(sessionId).canDelete) {
+      return 'unavailable';
+    }
+    const failureKind = task.failureKind, error = task.error, worktreeReason = task.worktreeUnavailableReason;
+    this.beginRecovery(task);
+    let result: NewSessionDeleteResult = 'unknown';
+    try {
+      const probe = task.hostCreateAttempted ? await this.probeCreatedSessionForRecovery(task) : undefined;
+      if (!this.isCurrent(task)) return 'unavailable';
+      if (probe === undefined || probe.status === 'missing') {
+        await task.params.discardWorktree?.();
+        if (!this.isCurrent(task)) return 'unavailable';
+      } else if (probe.status === 'found' && this.tasksStore !== undefined) {
+        const patch = new SessionMetaPatch();
+        patch.status = 'deleted';
+        task.deleteOutcomeUnknown = true;
+        this.checkpoint(task);
+        const outcome = await this.tasksStore.patchSessionOutcome(deviceId, sessionId, patch);
+        if (!this.isCurrent(task)) return 'unavailable';
+        result = outcome.state;
+        if (result === 'rejected') task.deleteOutcomeUnknown = false;
+        if (result !== 'confirmed') return result;
+      } else {
+        return result;
+      }
+      if (result === 'confirmed') this.inputQueue?.releaseCreation(deviceId, sessionId, task.firstMessageClientId);
+      else this.inputQueue?.discardReserved(deviceId, sessionId, task.firstMessageClientId);
+      this.inputQueue?.takeDeferred(sessionId);
+      task.params.attachments?.cancel();
+      try { task.params.releaseAssets?.(); } catch (_) {}
+      this.dismiss(sessionId, true, false);
+      return 'confirmed';
+    } catch (_) {
+      return 'unknown';
+    } finally {
+      if (this.isCurrent(task)) {
+        task.status = 'create-failed';
+        task.failureKind = result === 'unknown' ? 'unknown' : failureKind;
+        task.worktreeUnavailableReason = worktreeReason;
+        task.error = error;
+        this.checkpoint(task);
+        this.notify();
+      }
+    }
   }
 
   retry(sessionId: string): void {
     const task = this.tasks.get(sessionId);
-    if (task === undefined || task.status !== 'create-failed') return;
+    if (task === undefined || !this.getRecoveryPresentation(sessionId).canRetry) return;
     task.params.cancelRuntime?.();
     this.beginRecovery(task);
     void this.recoverAfterExactProbe(task, 'retry');
@@ -262,7 +516,7 @@ export class NewSessionCreationStore {
     additionalFiles: RemoteSerializedAttachment[] = [],
   ): Promise<string> {
     const task = this.tasks.get(sessionId);
-    if (task === undefined || task.status !== 'create-failed') return 'cancelled';
+    if (task === undefined || !this.getRecoveryPresentation(sessionId).canReturnToEdit) return 'cancelled';
     this.beginRecovery(task);
     return this.recoverAfterExactProbe(
       task, 'edit', additionalText, additionalImages, additionalFiles);
@@ -270,6 +524,8 @@ export class NewSessionCreationStore {
 
   private beginRecovery(task: NewSessionCreationTask): void {
     task.status = 'running';
+    task.failureKind = 'none';
+    task.worktreeUnavailableReason = undefined;
     task.error = '';
     task.session.pendingLocalCreation = true;
     this.tasksStore?.upsertSession(task.deviceId, task.session);
@@ -288,9 +544,15 @@ export class NewSessionCreationStore {
     if (task.hostCreateAttempted) probe = await this.probeCreatedSessionForRecovery(task);
     else { probe = new NewSessionExactProbeResult(); probe.status = 'missing'; }
     if (!this.isCurrent(task)) return 'cancelled';
+    if (task.params.intent !== null && probe.status === 'unknown' && !this.creationReady(task)) {
+      task.status = 'waiting-connection';
+      this.notify();
+      return 'unknown';
+    }
     const action = decideNewSessionRecoveryAction(intent, probe.status);
     if (action === 'hold') {
       task.status = 'create-failed';
+      task.failureKind = 'unknown';
       task.error = '暂时无法确认电脑上是否已经创建该任务，请稍后重试';
       this.inputQueue?.markLocalFailure(
         task.sessionId, task.firstMessageClientId, task.error, task.deviceId);
@@ -298,10 +560,37 @@ export class NewSessionCreationStore {
       return 'unknown';
     }
     if (action === 'edit') {
+      try {
+        await task.params.discardWorktree?.();
+      } catch (_) {
+        if (!this.isCurrent(task)) return 'cancelled';
+        task.status = 'create-failed';
+        task.failureKind = 'unknown';
+        task.error = 'Worktree 清理尚未确认，草稿已保留';
+        this.notify();
+        return 'unknown';
+      }
+      if (!this.isCurrent(task)) return 'cancelled';
       this.foldDeferredIntoTask(task);
       this.stashTaskForEdit(task, additionalText, additionalImages, additionalFiles);
       this.dismiss(task.sessionId, true);
       return 'edit';
+    }
+    if (task.params.intent !== null && action === 'create') {
+      if (this.durableRecord(task)?.sendStarted || this.durableRecord(task)?.firstAccepted) {
+        task.status = 'create-failed'; task.failureKind = 'unknown';
+        task.error = '电脑上的任务已不存在，请核对后处理';
+        this.checkpoint(task);
+        this.notify();
+        return 'unknown';
+      }
+      task.hostCreateAttempted = false;
+      task.params.intent.createAttempted = false;
+      try { this.checkpoint(task); } catch (error) {
+        task.status = 'create-failed'; task.failureKind = 'unknown'; task.error = safeErrorMessage(error);
+        this.notify();
+        return 'unknown';
+      }
     }
     void this.run(task, action === 'resume' ? probe.session : undefined);
     return action;
@@ -346,7 +635,7 @@ export class NewSessionCreationStore {
   }
 
   /** create-failed 返回编辑：删除只存在于本地的任务与投影。 */
-  dismiss(sessionId: string, removeSyntheticSession: boolean): void {
+  dismiss(sessionId: string, removeSyntheticSession: boolean, discardFirst: boolean = true): void {
     const task = this.tasks.get(sessionId);
     if (task === undefined) return;
     task.params.cancelRuntime?.();
@@ -355,7 +644,7 @@ export class NewSessionCreationStore {
     if (removeSyntheticSession) {
       this.tasksStore?.removeLocalSession(task.deviceId, sessionId);
       this.inputQueue?.clearSession(sessionId, task.deviceId);
-      this.inputQueue?.discardReserved(task.deviceId, sessionId, task.firstMessageClientId);
+      if (discardFirst) this.inputQueue?.discardReserved(task.deviceId, sessionId, task.firstMessageClientId);
     }
     this.notify();
   }
@@ -430,8 +719,10 @@ export class NewSessionCreationStore {
     let worktreeStarted = false;
     let sessionClaimed = confirmedSession !== undefined;
     try {
-      if (task.params.attachments !== null) {
-        await task.params.attachments.prepare((): boolean => this.isCurrent(task));
+      const initial = this.durableRecord(task);
+      const alreadyAccepted = initial?.firstAccepted === true;
+      if (!alreadyAccepted && !initial?.sendStarted && task.params.attachments !== null) {
+        await task.params.attachments.prepare((): boolean => this.isCurrent(task), this.attachmentAccess);
         if (!this.isCurrent(task)) return;
         task.firstMessageImages = task.params.attachments.previewImages();
         task.firstMessageFiles = task.params.attachments.previewFiles();
@@ -444,7 +735,7 @@ export class NewSessionCreationStore {
       }
       if (this.linkOpener !== undefined) await this.linkOpener(task.deviceId);
       if (!this.isCurrent(task)) return;
-      if (task.params.prepareRuntime !== undefined) {
+      if (!alreadyAccepted && task.params.prepareRuntime !== undefined) {
         await task.params.prepareRuntime((): boolean => this.isCurrent(task));
         if (!this.isCurrent(task)) return;
 
@@ -453,9 +744,14 @@ export class NewSessionCreationStore {
       this.subscribeTemporaryTopic(task);
       if (!sessionClaimed && task.params.prepareWorktree !== undefined) {
         worktreeStarted = true;
+        task.worktreeSettling = true;
         const path = await task.params.prepareWorktree((): boolean => this.isCurrent(task));
         if (!this.isCurrent(task)) return;
-        task.params.createOptions = worktreeCreateOptions(task.params.createOptions, path);
+        if (task.params.intent !== null) task.params.intent.worktreePath = path;
+        if (task.params.createOptions['workingDir'] !== path) {
+          task.params.createOptions = worktreeCreateOptions(task.params.createOptions, path);
+        }
+        this.checkpoint(task);
       }
       if (task.session.workspaceKind === 'dialogue' && !task.session.agentDeviceId
         && task.session.agentKind !== 'acp' && task.params.prepareWorktree === undefined) {
@@ -464,19 +760,19 @@ export class NewSessionCreationStore {
       const created = confirmedSession ?? await this.createSessionIdempotent(task);
       sessionClaimed = true;
       task.params.prepareRuntime = undefined;
-      if (worktreeStarted && task.params.finishWorktree !== undefined) {
+      if ((worktreeStarted || task.params.intent?.worktree !== undefined) && task.params.finishWorktree !== undefined) {
         worktreeStarted = false;
         try { await task.params.finishWorktree(true); } catch (_) {
           // The host owns this worktree after session creation, regardless of local ledger availability.
-        }
+        } finally { task.worktreeSettling = false; }
       }
       if (!this.isCurrent(task)) return;
       await this.adoptCreatedSession(task, created, confirmedSession);
       if (!this.isCurrent(task)) return;
-      if (task.params.beforeFirstInput !== undefined) await task.params.beforeFirstInput();
+      if (!alreadyAccepted && !initial?.sendStarted && task.params.beforeFirstInput !== undefined) await task.params.beforeFirstInput();
       if (!this.isCurrent(task)) return;
 
-      if (task.params.planModeArm) {
+      if (!alreadyAccepted && !initial?.sendStarted && task.params.planModeArm) {
         try {
           await this.invoke(task, 'maker:set-plan-mode', [task.sessionId, true]);
         } catch (e) {
@@ -485,7 +781,7 @@ export class NewSessionCreationStore {
       }
       if (!this.isCurrent(task)) return;
 
-      this.inputQueue?.seedOptimisticText(
+      if (!alreadyAccepted) this.inputQueue?.seedOptimisticText(
         task.deviceId,
         task.session,
         task.firstMessageText,
@@ -495,22 +791,38 @@ export class NewSessionCreationStore {
         task.firstMessageFiles,
       );
       try {
-        await this.inputQueue?.retry(task.deviceId, task.sessionId, task.firstMessageClientId);
+        if (!alreadyAccepted) {
+          if (initial?.sendStarted && !this.inputQueue?.canRetryInputDelivery(
+            task.sessionId, task.firstMessageClientId, task.deviceId)) {
+            throw new Error('NEW_SESSION_FIRST_INPUT_UNCONFIRMED');
+          }
+          await this.inputQueue?.retry(task.deviceId, task.sessionId, task.firstMessageClientId);
+          if (task.params.intent !== null && this.durableRecord(task)?.firstAccepted !== true) {
+            throw new Error('NEW_SESSION_FIRST_INPUT_UNCONFIRMED');
+          }
+        }
         if (!this.isCurrent(task)) return;
       } catch (enqueueError) {
+        if (task.params.intent !== null && !this.creationReady(task)) {
+          throw new DlError('NOT_CONNECTED', '等待电脑连接后发送首条消息', false);
+        }
         const verdict = await this.probeFirstMessageDelivery(task);
         if (!this.isCurrent(task)) return;
         if (verdict === 'queued') {
           this.inputQueue?.clearLocalFailure(task.firstMessageClientId);
+          this.inputQueue?.acceptCreationFirst(task.deviceId, task.sessionId, task.firstMessageClientId);
           this.noteInputAccepted(task.deviceId, task.sessionId, task.firstMessageClientId);
         } else if (verdict === 'applied') {
           this.inputQueue?.resolveAppliedDelivery(
             task.sessionId, task.firstMessageClientId, task.deviceId);
+          this.inputQueue?.acceptCreationFirst(task.deviceId, task.sessionId, task.firstMessageClientId);
           this.noteInputAccepted(task.deviceId, task.sessionId, task.firstMessageClientId);
         } else {
-          await this.failEnqueue(task, verdict === 'missing'
+          const message = verdict === 'missing'
             ? '首条消息尚未送达，请先核对任务内容后再重新发送'
-            : '首条消息状态尚未确认，请先核对任务内容，避免重复发送');
+            : '首条消息状态尚未确认，请先核对任务内容，避免重复发送';
+          if (task.params.intent !== null) throw new Error(message);
+          await this.failEnqueue(task, message);
           return;
         }
       }
@@ -527,6 +839,10 @@ export class NewSessionCreationStore {
       if (!this.isCurrent(task)) return;
       // 远端任务已成立：把 topic 直接交给详情页正式 owner，避免补偿 unsubscribe
       // 在其 subscribe 之后晚到，误退掉仍在使用的同名 topic。
+      if (alreadyAccepted && this.inputQueue?.hasStartedCreationFollowers(task.deviceId, task.sessionId)) {
+        await this.inputQueue.refresh(task.deviceId, task.sessionId);
+        if (!this.isCurrent(task)) return;
+      }
       task.temporaryTopicHandedOff = true;
       task.session.pendingLocalCreation = false;
       this.tasksStore?.completeLocalCreation(task.deviceId, task.sessionId);
@@ -534,23 +850,45 @@ export class NewSessionCreationStore {
       this.notify();
       this.finishTemporaryTopicHandoff(task);
       this.inputQueue?.enableDeferredDispatch(task.deviceId, task.session);
+      if (task.params.intent !== null) {
+        try { task.params.releaseAssets?.(); } catch (_) {}
+        this.inputQueue?.releaseFinishedCreation(task.deviceId, task.sessionId, task.firstMessageClientId);
+      }
     } catch (error) {
       if (!this.isCurrent(task)) return;
       this.releaseTemporaryTopic(task);
+      if (task.params.legacyPlanRestore.length === 0
+        && (task.params.intent !== null || (!sessionClaimed && task.params.prepareWorktree === undefined))
+        && !this.creationReady(task)
+        && isTransientNewSessionError(error)) {
+        task.status = 'waiting-connection';
+        this.notify();
+        return;
+      }
       const message = safeErrorMessage(error);
-      if (sessionClaimed) {
+      if (sessionClaimed && task.params.intent === null) {
         await this.failEnqueue(task, message);
         return;
       }
       task.status = 'create-failed';
+      task.worktreeUnavailableReason = error instanceof WorktreeTargetUnavailable ? error.reason : undefined;
+      task.failureKind = error instanceof WorktreeTargetUnavailable ? 'worktree'
+        : error instanceof NewSessionModelUnavailable ? 'model' : task.hostCreateAttempted && isTransientNewSessionError(error) ? 'unknown' : 'create';
       task.error = message.length > 0 ? message : '新任务创建失败，请重试';
+      try { this.checkpoint(task); } catch (_) {}
       this.inputQueue?.markLocalFailure(
         task.sessionId, task.firstMessageClientId, task.error, task.deviceId);
       this.notify();
     } finally {
       if (worktreeStarted && task.params.finishWorktree !== undefined) {
-        try { await task.params.finishWorktree(sessionClaimed); } catch (_error) {
-          // 未收到电脑确认时保留磁盘记录，下一次同设备 worktree 创建前继续恢复。
+        try {
+          if (task.params.intent === null || !task.params.intent.worktreePath) {
+            await task.params.finishWorktree(sessionClaimed);
+          } else task.params.suspendWorktree?.();
+        } catch (_) {
+        } finally {
+          task.worktreeSettling = false;
+          if (this.isCurrent(task)) this.notify();
         }
       }
     }
@@ -575,7 +913,7 @@ export class NewSessionCreationStore {
       }
       if (!this.isCurrent(task)) throw new Error('新任务创建已取消');
       try {
-        task.hostCreateAttempted = true;
+        if (task.params.intent === null) task.hostCreateAttempted = true;
         const result = await this.invoke(
           task, DlChannels.MAKER_CREATE_SESSION, [task.params.createOptions]);
         if (!this.isCurrent(task)) throw new Error('新任务创建已取消');
@@ -589,7 +927,9 @@ export class NewSessionCreationStore {
       } catch (error) {
         const normalized = error instanceof Error ? error : new Error(safeErrorMessage(error));
         lastError = normalized;
-        if (!isTransientNewSessionError(normalized)) throw normalized;
+        if (task.params.intent !== null) throw normalized;
+        if ((task.params.legacyPlanRestore.length === 0 && !this.creationReady(task))
+          || !isTransientNewSessionError(normalized)) throw normalized;
       }
     }
     try {
@@ -664,6 +1004,7 @@ export class NewSessionCreationStore {
       const projectionLoaded = await this.inputQueue?.refresh(task.deviceId, task.sessionId) ?? false;
       if (!this.isCurrent(task)) return 'unknown';
       if (!projectionLoaded) continue;
+      if (this.durableRecord(task)?.firstAccepted === true) return 'queued';
       const projection = this.inputQueue?.getProjection(task.sessionId, task.deviceId);
       if (projection !== undefined && projection.pendingQueue.some((item) =>
         item.clientId === task.firstMessageClientId)) return 'queued';
@@ -683,6 +1024,7 @@ export class NewSessionCreationStore {
     if (!this.isCurrent(task)) return;
     this.foldDeferredIntoTask(task);
     task.status = 'enqueue-failed';
+    task.failureKind = 'enqueue';
     task.error = message;
     task.session.pendingLocalCreation = false;
     this.inputQueue?.discardProjection(task.sessionId, task.deviceId);
@@ -845,7 +1187,14 @@ export class NewSessionCreationStore {
     const options = new DlInvokeOptions();
     options.channel = channel;
     options.args = args;
-    options.preSend = (): void => { if (!this.isCurrent(task)) throw new Error('新任务创建已取消'); };
+    options.preSend = (): void => {
+      if (!this.isCurrent(task)) throw new Error('新任务创建已取消');
+      if (channel === DlChannels.MAKER_CREATE_SESSION && task.params.intent !== null) {
+        task.hostCreateAttempted = true;
+        task.params.intent.createAttempted = true;
+        this.checkpoint(task);
+      }
+    };
     const envelope = await this.client.invoke(task.deviceId, options);
     if (!this.isCurrent(task)) throw new Error('新任务创建已取消');
     return unwrapInvokeResult(envelope);

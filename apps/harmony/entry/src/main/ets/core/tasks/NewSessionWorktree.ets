@@ -33,6 +33,30 @@ export function parseWorktreeTarget(raw: Object | undefined): NewSessionWorktree
   return target;
 }
 
+export type WorktreeUnavailableReason = 'not-git' | 'inside-worktree' | 'git-unavailable' | 'cleanup-unsupported' | 'repository-changed';
+
+export class WorktreeTargetUnavailable extends Error {
+  reason: WorktreeUnavailableReason;
+  constructor(reason: WorktreeUnavailableReason) {
+    super('无法为此项目创建 worktree，请检查项目或改用项目目录');
+    this.reason = reason;
+  }
+}
+
+export async function verifyWorktreeReservation(invoke: NewSessionWorktreeInvoke, workingDir: string,
+  expectedRepo: string): Promise<void> {
+  const args: Record<string, Object> = {};
+  args['cwd'] = workingDir;
+  const row = recordOrEmpty(await invoke('worktree:detect-cwd', [args]));
+  if (row['isGitRepo'] === false) throw new WorktreeTargetUnavailable('not-git');
+  if (row['isInsideWorktree'] === true) throw new WorktreeTargetUnavailable('inside-worktree');
+  if (row['gitInstalled'] === false) throw new WorktreeTargetUnavailable('git-unavailable');
+  const target = parseWorktreeTarget(row);
+  if (target.baseRepo.length === 0) throw new Error('无法确认项目的 worktree 状态');
+  if (target.baseRepo !== expectedRepo) throw new WorktreeTargetUnavailable('repository-changed');
+  if (!target.supported) throw new WorktreeTargetUnavailable('cleanup-unsupported');
+}
+
 export interface WorktreeReservation {
   sessionId: string;
   recoveryKey: string;
@@ -150,6 +174,13 @@ export class WorktreePreparation {
       if (!current()) throw new Error('新任务创建已取消');
       return this.invoke(channel, args);
     }, this.record);
+  }
+
+  suspend(): void {
+    if (!this.active) return;
+    this.active = false;
+    this.finalized = true;
+    busyLedgers.delete(this.key);
   }
 
   async finish(claimed: boolean): Promise<void> {
