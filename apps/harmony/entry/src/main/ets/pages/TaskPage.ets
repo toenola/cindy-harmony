@@ -1,4 +1,5 @@
 import { JumpToLatestButton } from '../components/task/JumpToLatestButton';
+import { orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
 import { canUseSideChats, sideChatMenuAction, sideChatErrorKey, sideChatVisibleMessages } from '../core/tasks/SideChatStore';
 import { closeSideChat, SideChatCloseOptions } from '../core/tasks/SideChatClose';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
@@ -8885,10 +8886,10 @@ export struct TaskPageContent {
     this.workerCreateOpen = true;
   }
 
-  private workerCreateOptions(): ComposerModelOption[] {
+  private workerCreateOptions(lead: OrcaWorkerModelChoice | null): ComposerModelOption[] {
     const options: ComposerModelOption[] = [];
     for (const harness of MODEL_AGENT_KINDS) {
-      const rows = parseProviderModelOptions(this.pickerCatalogPayload, harness, this.modelVisibilityOverrides, undefined, false)
+      const rows = orcaWorkerHostModelOptions(this.pickerCatalogPayload, harness, this.modelVisibilityOverrides, lead)
         .concat(remoteAgentModelOptions(this.remoteAgentCatalogList, harness, undefined, null));
       for (const row of rows) {
         row.pickerHarness = harness;
@@ -8945,9 +8946,9 @@ export struct TaskPageContent {
       epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation
       && (active === undefined ? this.paneActive : active());
     result.isLead = this.workerEntry()?.isLead ?? false;
-    result.options = this.workerCreateOptions();
-    result.catalogReady = this.modelNameCatalogReady && this.pickerCatalogPayload !== undefined;
     result.leadChoice = this.workerLeadChoice();
+    result.options = this.workerCreateOptions(result.leadChoice);
+    result.catalogReady = this.modelNameCatalogReady && this.pickerCatalogPayload !== undefined;
     result.leadAgent = this.session()?.agentKind ?? '';
     result.loadRemembered = (): Promise<OrcaWorkerModelChoice | null> => AppServices.instance.orca.readRememberedWorker(device, current);
     result.loadPermission = (): Promise<Object | undefined> => AppServices.instance.orca.readWorkerPermission(device, current);

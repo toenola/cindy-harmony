@@ -1,4 +1,4 @@
-import { ComposerModelOption, composerModelKey } from '../ComposerCatalog';
+import { ComposerModelOption, ModelSelectionHint, composerModelKey, parseProviderModelOptions } from '../ComposerCatalog';
 import { recordOrEmpty, readBool, readStr } from './TaskModels';
 import { OrcaWorkerModelChoice } from './OrcaWorkerCreation';
 
@@ -43,6 +43,15 @@ export function orcaWorkerChoiceFromOption(option: ComposerModelOption): OrcaWor
 function sameAgent(left: string, right: string): boolean {
   const normalize = (value: string): string => value === 'cc' ? 'claude-code' : value;
   return normalize(left) === normalize(right);
+}
+
+export function orcaWorkerHostModelOptions(payload: Object | undefined, agent: string,
+  visibility: Map<string, boolean>, lead: OrcaWorkerModelChoice | null): ComposerModelOption[] {
+  let hint: ModelSelectionHint | undefined = undefined;
+  if (lead !== null && lead.model && !lead.agentDeviceId && sameAgent(agent, lead.agent)) {
+    hint = { model: lead.model, providerId: lead.providerId };
+  }
+  return parseProviderModelOptions(payload, agent, visibility, hint, false);
 }
 
 export function orcaWorkerOptionForChoice(options: ComposerModelOption[],

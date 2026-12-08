@@ -1,3 +1,6 @@
+import { GlassCard } from '../common/GlassCard';
+import { LocalControl } from '../common/UiSurfaceModifiers';
+import { ModelProviderGroupHeading } from '../model-picker/ModelProviderGroupHeading';
 import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
 import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import { ComposerModelOption, modelProviderKind } from '../../core/ComposerCatalog';
@@ -10,7 +13,7 @@ import { ORCA_PERMISSION_DEFAULT, ORCA_PRESET_ROLES, ORCA_ROLE_NAME_MAX_LENGTH, 
   orcaWorkerSubmittable, parseOrcaWorkerPermissionDefault } from '../../core/tasks/OrcaWorkerFormPresentation';
 import { ModelPickerListRow } from '../ModelPickerListRow';
 import { uiConfirm, uiConfirmCopy, uiToast } from '../common/UiOverlay';
-import { UI_CLICK_EFFECT, UI_FONT_ACTION, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_RADIUS_CONTENT, UI_RADIUS_PILL,
+import { UI_FONT_ACTION, UI_FONT_CAPTION, UI_FONT_SECONDARY,
   UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 
 const ROLE_CHIP_HEIGHT = 36;
@@ -184,33 +187,27 @@ export struct WorkerCreateSheet {
   }
 
   @Builder
-  sectionLabel(label: string) {
-    Text(label)
-      .width('100%')
-      .fontSize(UI_FONT_CAPTION)
-      .fontColor($r('app.color.text_secondary'))
-  }
-
-  @Builder
   roleChip(label: string, selected: boolean, glyph: Resource | undefined, action: () => void) {
-    Row({ space: UI_SPACE_TIGHT }) {
-      if (glyph !== undefined) {
-        SymbolGlyph(glyph)
-          .fontSize(14)
-          .fontColor([selected ? $r('app.color.chat_cta_text') : $r('app.color.text_secondary')])
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: UI_SPACE_TIGHT }) {
+        if (selected) {
+          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(14)
+            .fontColor([$r('app.color.accent')]).accessibilityLevel('no')
+        } else if (glyph !== undefined) {
+          SymbolGlyph(glyph).fontSize(14)
+            .fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
+        }
+        Text(label)
+          .fontSize(UI_FONT_SECONDARY)
+          .fontColor(selected ? $r('app.color.accent') : $r('app.color.text_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      Text(label)
-        .fontSize(UI_FONT_SECONDARY)
-        .fontColor(selected ? $r('app.color.chat_cta_text') : $r('app.color.text_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .height(ROLE_CHIP_HEIGHT)
     .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
-    .borderRadius(UI_RADIUS_PILL)
-    .backgroundColor(selected ? $r('app.color.chat_cta') : $r('app.color.bg_chip'))
+    .attributeModifier(new LocalControl(false, true, selected))
     .responseRegion({ x: 0, y: (ROLE_CHIP_HEIGHT - UI_TOUCH_TARGET_MIN) / 2, width: '100%', height: UI_TOUCH_TARGET_MIN })
-    .clickEffect(UI_CLICK_EFFECT)
     .enabled(!this.submitting)
     .accessibilityGroup(true)
     .accessibilityText(label)
@@ -220,26 +217,35 @@ export struct WorkerCreateSheet {
 
   @Builder
   roleSection() {
-    Column({ space: UI_SPACE_INLINE }) {
-      this.sectionLabel(this.text('v143_ui_worker_role_label'))
-      Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
-        ForEach(ORCA_PRESET_ROLES, (role: string) => {
-          this.roleChip(this.roleName(role), !this.customRole && this.role === role, undefined, (): void => this.selectRole(role))
-        }, (role: string) => role + (!this.customRole && this.role === role ? ':on' : ''))
-        this.roleChip(this.text('v143_ui_worker_add_role'), this.customRole, $r('sys.symbol.plus'),
-          (): void => this.startCustomRole())
-      }
-      .width('100%')
-      if (this.customRole) {
-        TextInput({ text: this.role, placeholder: this.text('v143_ui_worker_role_label') })
-          .maxLength(ORCA_ROLE_NAME_MAX_LENGTH)
-          .height(UI_TOUCH_TARGET_MIN)
-          .fontSize(UI_FONT_ACTION)
-          .borderRadius(UI_RADIUS_CONTENT)
-          .backgroundColor($r('app.color.bg_chip'))
-          .enabled(!this.submitting)
-          .defaultFocus(true)
-          .onChange((value: string) => { this.role = value; })
+    Column() {
+      ModelProviderGroupHeading({ title: this.text('v143_ui_worker_role_label') })
+      GlassCard() {
+        Column({ space: UI_SPACE_INLINE }) {
+          Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
+            ForEach(ORCA_PRESET_ROLES, (role: string) => {
+              this.roleChip(this.roleName(role), !this.customRole && this.role === role, undefined, (): void => this.selectRole(role))
+            }, (role: string) => role + (!this.customRole && this.role === role ? ':on' : ''))
+            if (this.customRole) {
+              this.roleChip(this.text('v143_ui_worker_add_role'), true, $r('sys.symbol.plus'),
+                (): void => this.startCustomRole())
+            } else {
+              this.roleChip(this.text('v143_ui_worker_add_role'), false, $r('sys.symbol.plus'),
+                (): void => this.startCustomRole())
+            }
+          }
+          .width('100%')
+          if (this.customRole) {
+            TextInput({ text: this.role, placeholder: this.text('v143_ui_worker_role_label') })
+              .maxLength(ORCA_ROLE_NAME_MAX_LENGTH)
+              .height(UI_TOUCH_TARGET_MIN)
+              .fontSize(UI_FONT_ACTION)
+              .attributeModifier(new LocalControl(true))
+              .enabled(!this.submitting)
+              .defaultFocus(true)
+              .onChange((value: string) => { this.role = value; })
+          }
+        }
+        .width('100%').padding(UI_SPACE_GROUP)
       }
     }
     .width('100%')
@@ -247,43 +253,48 @@ export struct WorkerCreateSheet {
 
   @Builder
   taskSection() {
-    Column({ space: UI_SPACE_INLINE }) {
-      this.sectionLabel(this.text('v143_ui_worker_task_label'))
-      TextArea({ text: this.initialTask, placeholder: this.text('v143_ui_worker_task_placeholder') })
-        .width('100%')
-        .constraintSize({ minHeight: TASK_MIN_HEIGHT, maxHeight: TASK_MAX_HEIGHT })
-        .fontSize(UI_FONT_ACTION)
-        .borderRadius(UI_RADIUS_CONTENT)
-        .backgroundColor($r('app.color.bg_chip'))
-        .enabled(!this.submitting)
-        .onChange((value: string) => {
-          this.initialTask = value;
-          this.taskEdited = true;
-        })
+    Column() {
+      ModelProviderGroupHeading({ title: this.text('v143_ui_worker_task_label') })
+      GlassCard() {
+        Column() {
+          TextArea({ text: this.initialTask, placeholder: this.text('v143_ui_worker_task_placeholder') })
+            .width('100%')
+            .constraintSize({ minHeight: TASK_MIN_HEIGHT, maxHeight: TASK_MAX_HEIGHT })
+            .fontSize(UI_FONT_ACTION)
+            .attributeModifier(new LocalControl(true))
+            .enabled(!this.submitting)
+            .onChange((value: string) => {
+              this.initialTask = value;
+              this.taskEdited = true;
+            })
+        }
+        .width('100%').padding(UI_SPACE_GROUP)
+      }
     }
     .width('100%')
   }
 
   @Builder
-  settingRow(label: ResourceStr, value: string, warn: boolean, glyph: Resource) {
+  settingRow(model: boolean) {
     Row({ space: UI_SPACE_INLINE }) {
-      Text(label)
+      Text(model ? $r('app.string.v138_models') : this.text('v143_ui_worker_permission'))
         .fontSize(UI_FONT_ACTION)
         .fontColor($r('app.color.text_primary'))
         .flexShrink(0)
-      if (this.modelState === 'loading' && value.length === 0) {
+      if (model && this.modelState === 'loading' && !this.choiceKey) {
         Blank().layoutWeight(1)
         LoadingProgress().width(20).height(20).color($r('app.color.text_tertiary'))
       } else {
-        Text(value)
+        Text(model ? this.modelLabel() : this.permissionLabel(this.permissionMode))
           .layoutWeight(1)
           .textAlign(TextAlign.End)
           .fontSize(UI_FONT_SECONDARY)
-          .fontColor(warn ? $r('app.color.warn') : $r('app.color.text_secondary'))
+          .fontColor((model ? this.modelState === 'unavailable' && !this.choiceKey : this.permissionMode === 'bypassPermissions')
+            ? $r('app.color.warn') : $r('app.color.text_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      SymbolGlyph(glyph)
+      SymbolGlyph(model && this.modelListOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
         .fontSize(14)
         .fontColor([$r('app.color.text_tertiary')])
     }
@@ -323,32 +334,30 @@ export struct WorkerCreateSheet {
   @Builder
   settingsCard() {
     Column() {
-      Button({ type: ButtonType.Normal, stateEffect: true }) {
-        this.settingRow($r('app.string.v138_models'), this.modelLabel(), this.modelState === 'unavailable' && this.choiceKey === '',
-          this.modelListOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+      ModelProviderGroupHeading({ title: this.text('v138_models') + ' · ' + this.text('v143_ui_worker_permission') })
+      GlassCard() {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          this.settingRow(true)
+        }
+        .width('100%')
+        .backgroundColor(Color.Transparent)
+        .enabled(!this.submitting && this.modelState !== 'loading')
+        .accessibilityText(this.text('v143_ui_worker_model_a11y', this.modelLabel()))
+        .onClick(() => { this.modelListOpen = !this.modelListOpen; })
+        if (this.modelListOpen) {
+          this.modelList()
+        }
+        Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: UI_SPACE_GROUP })
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          this.settingRow(false)
+        }
+        .width('100%')
+        .backgroundColor(Color.Transparent)
+        .enabled(!this.submitting)
+        .bindMenu(this.permissionMenu())
       }
-      .width('100%')
-      .backgroundColor(Color.Transparent)
-      .enabled(!this.submitting && this.modelState !== 'loading')
-      .accessibilityText(this.text('v143_ui_worker_model_a11y', this.modelLabel()))
-      .onClick(() => { this.modelListOpen = !this.modelListOpen; })
-      if (this.modelListOpen) {
-        this.modelList()
-      }
-      Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: UI_SPACE_GROUP })
-      Button({ type: ButtonType.Normal, stateEffect: true }) {
-        this.settingRow(this.text('v143_ui_worker_permission'), this.permissionLabel(this.permissionMode),
-          this.permissionMode === 'bypassPermissions', $r('sys.symbol.chevron_down'))
-      }
-      .width('100%')
-      .backgroundColor(Color.Transparent)
-      .enabled(!this.submitting)
-      .bindMenu(this.permissionMenu())
     }
     .width('100%')
-    .borderRadius(UI_RADIUS_CONTENT)
-    .backgroundColor($r('app.color.bg_chip'))
-    .clip(true)
   }
 
   @Builder
@@ -404,6 +413,7 @@ export struct WorkerCreateSheet {
   build() {
     UiPaneSheet({
       heading: this.text(this.isLead ? 'v143_ui_worker_create_title' : 'v143_ui_worker_enable_title'),
+      glass: true,
       detent: UiPaneSheetDetent.Medium,
       canExpand: true,
       cappedAtTwoThirds: true,

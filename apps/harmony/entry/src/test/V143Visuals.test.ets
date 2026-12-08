@@ -12,7 +12,7 @@ import { MODEL_SOURCE_ALL, MODEL_SOURCE_FAVORITES, MODEL_SOURCE_SMART, ModelSour
 import { PluginEngine } from '../main/ets/core/plugin-engines/PluginEngines';
 import { OrcaWorkerModelChoice } from '../main/ets/core/tasks/OrcaWorkerCreation';
 import { ORCA_PERMISSION_DEFAULT, orcaWorkerCatalogDefault, orcaWorkerChoiceFromOption, orcaWorkerErrorString,
-  orcaWorkerOptionAvailable, orcaWorkerOptionForChoice, orcaWorkerPermissionKeys, orcaWorkerRoleStarterTask,
+  orcaWorkerHostModelOptions, orcaWorkerOptionAvailable, orcaWorkerOptionForChoice, orcaWorkerPermissionKeys, orcaWorkerRoleStarterTask,
   orcaWorkerSubmittable, parseOrcaWorkerPermissionDefault } from '../main/ets/core/tasks/OrcaWorkerFormPresentation';
 
 function option(id: string, harness: string, providerId: string, agentDeviceId: string = ''): ComposerModelOption {
@@ -156,6 +156,35 @@ export default function v143VisualsTests(): void {
       expect(pillSpeedFromRow('standard')).assertEqual('normal');
       expect(rowSpeedFromPill('normal')).assertEqual('standard');
       expect(rowSpeedFromPill('fast')).assertEqual('fast');
+    });
+
+    it('keeps the Lead model in the Worker catalog without reopening unrelated hidden routes', 0, () => {
+      const payload = JSON.parse('{"modelVisibilityOverrides":{},"providers":[' +
+        '{"id":"anthropic","connected":true,"agents":["claude-code"],"models":{"claude-code":[' +
+        '{"id":"opus","name":"Opus 5.5","defaultEnabled":false},{"id":"other","defaultEnabled":false}] }},' +
+        '{"id":"other-provider","connected":true,"agents":["claude-code"],"models":{"claude-code":[' +
+        '{"id":"opus","defaultEnabled":false}]}}]}') as Object;
+      const visibility = new Map<string, boolean>();
+      const lead = new OrcaWorkerModelChoice();
+      lead.agent = 'cc';
+      lead.model = 'opus';
+      lead.providerId = 'anthropic';
+      expect(orcaWorkerHostModelOptions(payload, 'claude-code', visibility, null).length).assertEqual(0);
+      const options = orcaWorkerHostModelOptions(payload, 'claude-code', visibility, lead);
+      expect(options.length).assertEqual(1);
+      expect(orcaWorkerOptionForChoice(options, lead)?.label).assertEqual('Opus 5.5');
+      lead.agentDeviceId = 'another-device';
+      expect(orcaWorkerHostModelOptions(payload, 'claude-code', visibility, lead).length).assertEqual(0);
+    });
+
+    it('does not treat Lead selection as continued-session authorization for a disabled Worker model', 0, () => {
+      const payload = JSON.parse('{"modelVisibilityOverrides":{},"providers":[{"id":"anthropic","connected":true,' +
+        '"agents":["claude-code"],"models":{"claude-code":[{"id":"opus","disabled":true}]}}]}') as Object;
+      const lead = new OrcaWorkerModelChoice();
+      lead.agent = 'claude-code';
+      lead.model = 'opus';
+      lead.providerId = 'anthropic';
+      expect(orcaWorkerHostModelOptions(payload, 'claude-code', new Map<string, boolean>(), lead).length).assertEqual(0);
     });
 
     it('builds the Worker form defaults, availability and error copy', 0, () => {

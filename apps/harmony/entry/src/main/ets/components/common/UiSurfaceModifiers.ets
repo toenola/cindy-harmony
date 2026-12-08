@@ -1,7 +1,9 @@
+import { ColorMetrics } from '@kit.ArkUI';
 import { GLASS_CARD_SHEEN_STOP, GLASS_FLOAT_SHEEN_STOP, GLASS_LOCAL_SHADOW_OFFSET_Y, GLASS_LOCAL_SHADOW_RADIUS,
   GLASS_RIM_WIDTH, GLASS_SHADOW_OFFSET_Y, GLASS_SHADOW_RADIUS, UI_GLASS_BLUR_RADIUS, UI_GLASS_SATURATION,
   LOCAL_STATUS_BORDER_WIDTH, STATUS_CAPSULE_BORDER_WIDTH, SURFACE_DISABLED_CONTENT_OPACITY,
-  SURFACE_HOVER_OPACITY, SURFACE_PRESSED_OPACITY, UI_RADIUS_CARD, UI_RADIUS_CONTENT, UI_RADIUS_NONE, UI_RADIUS_PILL, UI_RADIUS_SHEET_TOP } from './UiSurfaceTokens';
+  SURFACE_HOVER_OPACITY, SURFACE_PRESSED_OPACITY, SURFACE_SELECTED_OPACITY,
+  UI_RADIUS_CARD, UI_RADIUS_CONTENT, UI_RADIUS_NONE, UI_RADIUS_PILL, UI_RADIUS_SHEET_TOP } from './UiSurfaceTokens';
 
 export function glassBackdrop(sheet: boolean): BackgroundEffectOptions {
   if (sheet) {
@@ -77,13 +79,31 @@ export class GlassCardStyle implements AttributeModifier<CommonAttribute> {
 }
 
 export class LocalControl implements AttributeModifier<CommonAttribute> {
+  private capsule: boolean;
+  private tinted: boolean;
+  private selected: boolean;
+
+  constructor(tinted: boolean = false, capsule: boolean = false, selected: boolean = false) {
+    this.tinted = tinted;
+    this.capsule = capsule;
+    this.selected = selected;
+  }
+
+  private fill(): ResourceColor {
+    if (this.selected) {
+      const brand = ColorMetrics.resourceColor($r('app.color.accent'));
+      return ColorMetrics.rgba(brand.red, brand.green, brand.blue, SURFACE_SELECTED_OPACITY).color;
+    }
+    return this.tinted ? $r('app.color.glass_l3_control_tint') : Color.Transparent;
+  }
+
   applyNormalAttribute(target: CommonAttribute): void {
-    target.backgroundColor($r('app.color.glass_l3_control_tint'));
+    target.backgroundColor(this.fill());
     target.border({ width: { top: GLASS_RIM_WIDTH, left: 0, right: 0, bottom: 0 },
       color: { top: $r('app.color.glass_l3_control_rim_top') } });
     target.shadow({ radius: GLASS_LOCAL_SHADOW_RADIUS, offsetX: 0, offsetY: GLASS_LOCAL_SHADOW_OFFSET_Y,
       color: $r('app.color.glass_l3_control_shadow') });
-    target.borderRadius(UI_RADIUS_CONTENT);
+    target.borderRadius(this.capsule ? UI_RADIUS_PILL : UI_RADIUS_CONTENT);
   }
 }
 
