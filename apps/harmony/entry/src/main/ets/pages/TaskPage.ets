@@ -9128,8 +9128,6 @@ export struct TaskPageContent {
       Stack({ alignContent: Alignment.Center }) {
         if (this.paneActive && this.collabWorkerRunning) {
           OrcaWorkerHalo()
-            .position({ x: '50%', y: '50%' })
-            .markAnchor({ x: '50%', y: '50%' })
         }
         UiIconButton({
           glyph: $r('sys.symbol.person_line_turn_down_right_person'),
