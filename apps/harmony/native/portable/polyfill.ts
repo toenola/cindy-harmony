@@ -1,4 +1,9 @@
-// Minimal Web APIs used by the shared portable transport on Harmony's JS runtime.
+if (typeof globalThis.queueMicrotask !== 'function') globalThis.queueMicrotask = callback => {
+  if (typeof callback !== 'function') throw new TypeError('Expected a microtask callback');
+  Promise.resolve().then(() => { callback(); }).catch(error => {
+    setTimeout(() => { throw error; }, 0);
+  });
+};
 if (typeof globalThis.TextEncoder !== 'function') globalThis.TextEncoder = class {
   encode(value = '') {
     const text = String(value), bytes = [];

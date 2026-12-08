@@ -3,6 +3,16 @@ var __defNormalProp = (obj, key3, value) => key3 in obj ? __defProp(obj, key3, {
 var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "symbol" ? key3 + "" : key3, value);
 
 // native/portable/polyfill.ts
+if (typeof globalThis.queueMicrotask !== "function") globalThis.queueMicrotask = (callback) => {
+  if (typeof callback !== "function") throw new TypeError("Expected a microtask callback");
+  Promise.resolve().then(() => {
+    callback();
+  }).catch((error) => {
+    setTimeout(() => {
+      throw error;
+    }, 0);
+  });
+};
 if (typeof globalThis.TextEncoder !== "function") globalThis.TextEncoder = class {
   encode(value = "") {
     const text2 = String(value), bytes = [];
