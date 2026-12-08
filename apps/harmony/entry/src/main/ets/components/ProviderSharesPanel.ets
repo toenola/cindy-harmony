@@ -4,7 +4,7 @@ import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { ProviderShareStore, ShareComputer, ShareQuotaReading } from '../core/provider-share/ProviderShareStore';
 import { OwnedProviderShare, ShareProvider, ShareRequest, ShareMember, ShareGroupMember, ShareQuotaAccount, ShareQuotaWindow } from '../core/provider-share/ProviderShareModels';
-import { UiListRow } from './common/UiList';
+import { UiListGroup, UiListRow } from './common/UiList';
 import { UiIconButton, UiActionButton } from './common/UiActions';
 import { UiEmptyState } from './common/UiStatus';
 import { uiFontSize, uiLineHeight, UI_SPACE_PAGE, UI_FONT_TITLE_S } from './UiKit';
@@ -79,31 +79,31 @@ export struct ProviderSharesPanel {
     return this.copy(member.state);
   }
   @Builder
-  private heading(text: string) {
-    Text(text).fontSize(uiFontSize(16)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%').padding({ top: 12 })
+  private divider() {
+    Divider().color($r('app.color.border')).margin({ left: UI_SPACE_PAGE })
   }
   @Builder
   private quotaBlock(key: string) {
-    if (this.quota(key) === undefined || this.quota(key)?.loading) { Text(this.copy('loading')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
-    else if (this.quota(key)?.error) { Text(this.copy(this.quota(key)?.error ?? 'failed')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
+    if (this.quota(key) === undefined || this.quota(key)?.loading) { Text(this.copy('loading')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: 12 }) }
+    else if (this.quota(key)?.error) { Text(this.copy(this.quota(key)?.error ?? 'failed')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: 12 }) }
     else {
       ForEach(this.quota(key)?.accounts ?? [], (account: ShareQuotaAccount, index: number) => {
         Column({ space: 6 }) {
-          if ((this.quota(key)?.accounts.length ?? 0) > 1) { Text(this.copy('account') + ` ${index + 1}`).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
-          if (account.state !== 'ready') { Text(this.copy(account.state.replace('-', '_'))).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
+          if ((this.quota(key)?.accounts.length ?? 0) > 1) { Text(this.copy('account') + ` ${index + 1}`).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }) }
+          if (account.state !== 'ready') { Text(this.copy(account.state.replace('-', '_'))).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }) }
           else {
             ForEach(account.windows, (window: ShareQuotaWindow) => {
               Column({ space: 4 }) {
                 UiListRow({ label: window.label || this.copy(window.kind), value: `${Math.round(window.remaining)}%` })
-                Progress({ value: window.remaining, total: 100, type: ProgressType.Linear }).width('100%')
+                Progress({ value: window.remaining, total: 100, type: ProgressType.Linear }).width('calc(100% - 32vp)').margin({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
                   .accessibilityText((window.label || this.copy(window.kind)) + ` ${Math.round(window.remaining)}%`)
-                if (window.resetsAt > 0) { Text(this.copy('resets') + ' · ' + this.date(window.resetsAt)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
+                if (window.resetsAt > 0) { Text(this.copy('resets') + ' · ' + this.date(window.resetsAt)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }) }
               }.width('100%')
             }, (window: ShareQuotaWindow) => JSON.stringify([window.kind, window.label, window.remaining, window.resetsAt]))
-            if (account.balance !== null) { Text(this.copy('balance') + ` ${account.currency} ${account.balance.toFixed(2)}`).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_primary')).width('100%') }
-            if (account.balance === null && account.windows.length === 0) { Text(this.copy('no_quota')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
+            if (account.balance !== null) { Text(this.copy('balance') + ` ${account.currency} ${account.balance.toFixed(2)}`).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_primary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }) }
+            if (account.balance === null && account.windows.length === 0) { Text(this.copy('no_quota')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }) }
           }
-        }.width('100%')
+        }.width('100%').padding({ bottom: 12 })
       }, (account: ShareQuotaAccount, index: number) => JSON.stringify([index, account]))
     }
   }
@@ -111,21 +111,22 @@ export struct ProviderSharesPanel {
   private overview() {
     if (this.view().computers.length === 0) { UiEmptyState({ heading: this.copy('no_computers') }) }
     ForEach(this.view().computers, (computer: ShareComputer) => {
-      Column({ space: 8 }) {
-        this.heading(computer.name)
-        if (!computer.online) { Text(this.copy('offline')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
+      UiListGroup({ outlined: true, heading: computer.name }) {
+        if (!computer.online) { Text(this.copy('offline')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 12 }) }
         else if (computer.error) { Row({ space: 12 }) {
-      Text(this.copy(computer.error)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
-      UiActionButton({ label: this.copy('retry'), onAction: (): void => { void this.store.loadComputer(computer.id); } })
-    }.width('100%').constraintSize({ minHeight: 44 }) }
-        else if (computer.loading) { Text(this.copy('loading')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
+          Text(this.copy(computer.error)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+          UiActionButton({ label: this.copy('retry'), onAction: (): void => { void this.store.loadComputer(computer.id); } })
+        }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }) }
+        else if (computer.loading) { Text(this.copy('loading')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 12 }) }
+        if (!computer.online || computer.error || computer.loading) { this.divider() }
         ForEach(this.store.rows(computer), (share: OwnedProviderShare) => {
           UiListRow({ label: share.label, value: share.requests.length ? this.copy('pending') + ` ${share.requests.length}` : `${share.members.length} ` + this.copy('members'),
             showChevron: true, onRowClick: (): void => this.open(computer.id, share.providerId, share.label) })
+          this.divider()
         }, (share: OwnedProviderShare) => JSON.stringify([share.id, share.requests.length, share.members.length, share.label]))
         UiListRow({ label: this.copy('other_provider'), rowEnabled: computer.online, showChevron: true,
           onRowClick: (): void => { this.copyNotice = ''; this.store.pick(computer.id); } })
-      }.width('100%')
+      }
     }, (computer: ShareComputer) => JSON.stringify([computer.id, computer.name, computer.online, computer.loading, computer.error, computer.shares]))
   }
   @Builder
@@ -136,82 +137,98 @@ export struct ProviderSharesPanel {
     }.width('100%').constraintSize({ minHeight: 44 }) }
     else if (!this.view().catalogReady) { Text(this.copy('loading')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
     else if (this.view().shareable().length === 0) { UiEmptyState({ heading: this.copy('no_providers'), message: this.copy('provider_hint') }) }
-    ForEach(this.view().shareable(), (provider: ShareProvider) => {
-      UiListRow({ label: provider.name, showChevron: true, onRowClick: (): void => this.open(this.store.device, provider.id, provider.name) })
-    }, (provider: ShareProvider) => provider.id)
-    if (this.view().shareable().length > 0) { Text(this.copy('provider_hint')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
+    if (this.view().shareable().length > 0) {
+      UiListGroup({ outlined: true, heading: '', headingHidden: true, footer: this.copy('provider_hint') }) {
+        ForEach(this.view().shareable(), (provider: ShareProvider, index: number) => {
+          if (index > 0) { this.divider() }
+          UiListRow({ label: provider.name, showChevron: true, onRowClick: (): void => this.open(this.store.device, provider.id, provider.name) })
+        }, (provider: ShareProvider, index: number) => `${index}:${provider.id}`)
+      }
+    }
   }
   @Builder
   private requests() {
-    if ((this.view().share?.requests.length ?? 0) > 0) { this.heading(this.copy('pending')) }
     if (this.view().sharesError) { Row({ space: 12 }) {
       Text(this.copy(this.view().sharesError)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
       UiActionButton({ label: this.copy('retry'), onAction: (): void => { void this.store.refreshDetail(); } })
     }.width('100%').constraintSize({ minHeight: 44 }) }
-    ForEach(this.view().share?.requests ?? [], (request: ShareRequest) => {
-      Column({ space: 8 }) {
-        Text(request.name + ' · ' + this.date(request.createdAt)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_primary')).width('100%')
-        Text(this.copy('pairing')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%')
-        Text(request.pairingCode).fontSize(uiFontSize(28)).fontWeight(FontWeight.Medium).fontFamily('monospace')
-          .fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice).width('100%')
-        Text(this.copy(this.grouped() ? 'approval_group' : 'approval')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%')
-        if (this.view().provider()?.claudeEmail) { Text(this.copy('claude_email')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
-        Row({ space: 12 }) {
-          UiActionButton({ label: this.copy('reject'), actionEnabled: !this.view().writing && this.view().available(),
-            onAction: (): void => { void this.store.decide(request, 'reject'); } })
-          UiActionButton({ label: this.copy('approve'), actionEnabled: !this.view().writing && this.view().available() && this.view().catalogReady && this.view().provider() !== undefined,
-            onAction: (): void => { void this.store.decide(request, 'approve'); } })
-        }.width('100%')
-      }.width('100%').padding({ top: 8, bottom: 8 })
-    }, (request: ShareRequest) => JSON.stringify([request.id, request.pairingCode, this.view().available(), this.view().provider() !== undefined, this.view().catalogReady, this.view().provider()?.claudeEmail, this.grouped(), this.view().writing]))
+    if ((this.view().share?.requests.length ?? 0) > 0) {
+      UiListGroup({ outlined: true, heading: this.copy('pending') }) {
+        ForEach(this.view().share?.requests ?? [], (request: ShareRequest, index: number) => {
+          if (index > 0) { this.divider() }
+          Column({ space: 8 }) {
+            Text(request.name + ' · ' + this.date(request.createdAt)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_primary')).width('100%')
+            Text(this.copy('pairing')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%')
+            Text(request.pairingCode).fontSize(uiFontSize(28)).fontWeight(FontWeight.Medium).fontFamily('monospace')
+              .fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice).width('100%')
+            Text(this.copy(this.grouped() ? 'approval_group' : 'approval')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%')
+            if (this.view().provider()?.claudeEmail) { Text(this.copy('claude_email')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
+            Row({ space: 12 }) {
+              UiActionButton({ label: this.copy('reject'), actionEnabled: !this.view().writing && this.view().available(),
+                onAction: (): void => { void this.store.decide(request, 'reject'); } })
+              UiActionButton({ label: this.copy('approve'), actionEnabled: !this.view().writing && this.view().available() && this.view().catalogReady && this.view().provider() !== undefined,
+                onAction: (): void => { void this.store.decide(request, 'approve'); } })
+            }.width('100%')
+          }.width('100%').padding(UI_SPACE_PAGE)
+        }, (request: ShareRequest, index: number) => JSON.stringify([index, request.id, request.pairingCode, this.view().available(), this.view().provider() !== undefined, this.view().catalogReady, this.view().provider()?.claudeEmail, this.grouped(), this.view().writing]))
+      }
+    }
   }
   @Builder
   private detail() {
     this.requests()
-    this.heading(this.copy('link'))
-    if (this.view().catalogError) { Row({ space: 12 }) {
-      Text(this.copy(this.view().catalogError)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
-      UiActionButton({ label: this.copy('retry'), onAction: (): void => { void this.store.loadCatalog(); } })
-    }.width('100%').constraintSize({ minHeight: 44 }) }
-    else if (this.view().gate() !== 'ready') {
-      ForEach([this.copy(this.view().gate())], (text: string) => { Text(text).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }, (text: string) => text)
+    UiListGroup({ outlined: true, heading: this.copy('link'), footer: this.copy('link_hint') }) {
+      Column({ space: 12 }) {
+        if (this.view().catalogError) { Row({ space: 12 }) {
+          Text(this.copy(this.view().catalogError)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+          UiActionButton({ label: this.copy('retry'), onAction: (): void => { void this.store.loadCatalog(); } })
+        }.width('100%').constraintSize({ minHeight: 44 }) }
+        else if (this.view().gate() !== 'ready') {
+          ForEach([this.copy(this.view().gate())], (text: string) => { Text(text).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }, (text: string) => text)
+        }
+        if (this.view().notice) { Text(this.copy(this.view().notice)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
+        if (this.view().link !== null && (this.view().link?.expiresAt ?? 0) > this.view().now) {
+          Text(this.view().link?.text ?? '').fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice).width('100%')
+          Text(this.copy('expires_in') + ' ' + this.countdown()).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
+          UiActionButton({ label: this.copy('copy_link'), onAction: (): void => { void this.copyLink(); } })
+          if (this.copyNotice) { Text(this.copy(this.copyNotice)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
+        } else {
+          if (this.view().link !== null) { Text(this.copy('expired')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
+          UiActionButton({ label: this.copy('create_link'), actionEnabled: !this.view().writing && this.view().gate() === 'ready',
+            onAction: (): void => { this.copyNotice = ''; void this.store.createLink(); } })
+        }
+      }.width('100%').padding(UI_SPACE_PAGE).alignItems(HorizontalAlign.Start)
     }
-    if (this.view().notice) { Text(this.copy(this.view().notice)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
-    if (this.view().link !== null && (this.view().link?.expiresAt ?? 0) > this.view().now) {
-      Text(this.view().link?.text ?? '').fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice).width('100%')
-      Text(this.copy('expires_in') + ' ' + this.countdown()).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
-      UiActionButton({ label: this.copy('copy_link'), onAction: (): void => { void this.copyLink(); } })
-      if (this.copyNotice) { Text(this.copy(this.copyNotice)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
-    } else {
-      if (this.view().link !== null) { Text(this.copy('expired')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
-      UiActionButton({ label: this.copy('create_link'), actionEnabled: !this.view().writing && this.view().gate() === 'ready',
-        onAction: (): void => { this.copyNotice = ''; void this.store.createLink(); } })
+    UiListGroup({ outlined: true, heading: this.copy('computers_quotas') }) {
+      if (this.view().groupError) { Row({ space: 12 }) {
+        Text(this.copy(this.view().groupError)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+        UiActionButton({ label: this.copy('retry'), onAction: (): void => { void this.store.refreshDetail(); } })
+      }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }) }
+      if (this.view().group === null) {
+        if (!this.view().groupError) { Text(this.copy('loading')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 12 }) }
+      } else if (this.view().group?.grouped) {
+        ForEach(this.view().group?.members ?? [], (member: ShareGroupMember, index: number) => {
+          if (index > 0) { this.divider() }
+          Column() {
+            UiListRow({ label: (member.kind === 'share' ? member.ownerName || this.copy('shared_computer') : member.label)
+              + (member.providerName ? ' · ' + member.providerName : ''), value: this.memberState(member) })
+            if (member.quotaDevice) { this.quotaBlock(member.key) }
+          }.width('100%')
+        }, (member: ShareGroupMember, index: number) => JSON.stringify([index, member, this.quota(member.key)]))
+      } else {
+        UiListRow({ label: this.view().computers.find((computer: ShareComputer): boolean => computer.id === this.store.device)?.name ?? '' })
+        this.quotaBlock('host')
+      }
     }
-    Text(this.copy('link_hint')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%')
-    this.heading(this.copy('computers_quotas'))
-    if (this.view().groupError) { Row({ space: 12 }) {
-      Text(this.copy(this.view().groupError)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
-      UiActionButton({ label: this.copy('retry'), onAction: (): void => { void this.store.refreshDetail(); } })
-    }.width('100%').constraintSize({ minHeight: 44 }) }
-    if (this.view().group === null) {
-      if (!this.view().groupError) { Text(this.copy('loading')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
-    } else if (this.view().group?.grouped) {
-      ForEach(this.view().group?.members ?? [], (member: ShareGroupMember) => {
-        Column({ space: 8 }) {
-          UiListRow({ label: (member.kind === 'share' ? member.ownerName || this.copy('shared_computer') : member.label)
-            + (member.providerName ? ' · ' + member.providerName : ''), value: this.memberState(member) })
-          if (member.quotaDevice) { this.quotaBlock(member.key) }
-        }.width('100%')
-      }, (member: ShareGroupMember) => JSON.stringify([member, this.quota(member.key)]))
-    } else {
-      Text(this.view().computers.find((computer: ShareComputer): boolean => computer.id === this.store.device)?.name ?? '').fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_primary')).width('100%')
-      this.quotaBlock('host')
+    UiListGroup({ outlined: true, heading: this.copy('members') }) {
+      ForEach(this.view().share?.members ?? [], (member: ShareMember, index: number) => {
+        if (index > 0) { this.divider() }
+        UiListRow({ label: member.note || member.name, value: this.copy(member.status), detail: member.running > 0 ? this.copy('running') + ` ${member.running}` : undefined })
+      }, (member: ShareMember, index: number) => JSON.stringify([index, member]))
+      if ((this.view().share?.members.length ?? 0) === 0) {
+        Text(this.copy(this.view().sharesLoaded ? 'no_members' : 'loading')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 12 })
+      }
     }
-    this.heading(this.copy('members'))
-    ForEach(this.view().share?.members ?? [], (member: ShareMember) => {
-      UiListRow({ label: member.note || member.name, value: this.copy(member.status), detail: member.running > 0 ? this.copy('running') + ` ${member.running}` : undefined })
-    }, (member: ShareMember) => JSON.stringify(member))
-    if (this.view().sharesLoaded && (this.view().share?.members.length ?? 0) === 0) { Text(this.copy('no_members')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
   }
   build() {
     Column() {
@@ -225,11 +242,11 @@ export struct ProviderSharesPanel {
         }.width('100%').constraintSize({ minHeight: 56 }).padding({ left: 4, right: UI_SPACE_PAGE })
       }
       Scroll() {
-        Column({ space: 12 }) {
+        Column({ space: 20 }) {
           if (this.view().providerId) { this.detail() }
           else if (this.view().device) { this.pick() }
           else { this.overview() }
-        }.width('100%').padding(UI_SPACE_PAGE).alignItems(HorizontalAlign.Start)
+        }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 32 }).alignItems(HorizontalAlign.Start)
       }.width('100%').layoutWeight(1).align(Alignment.TopStart)
     }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }
