@@ -1,3 +1,6 @@
+import { GlassCard } from '../common/GlassCard';
+import { LocalControl, surfaceSelectionFill } from '../common/UiSurfaceModifiers';
+import { ModelProviderGroupHeading } from '../model-picker/ModelProviderGroupHeading';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { QuestionEntry } from '../../core/messages/QuestionNavigation';
 import { UiSegmented } from '../common/UiSegmented';
@@ -113,6 +116,7 @@ export struct QuestionNavigatorSheet {
     .width('100%')
     .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
     .justifyContent(FlexAlign.Center)
+    .attributeModifier(new LocalControl())
     .opacity(this.loadingOlder ? 0.6 : 1)
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .accessibilityGroup(true)
@@ -152,7 +156,7 @@ export struct QuestionNavigatorSheet {
         Row() { this.previewLine(question) }
           .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
           .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN - 2 * UI_SPACE_TIGHT })
-          .backgroundColor($r('app.color.bg_card'))
+          .backgroundColor($r('app.color.glass_l3_control_tint'))
           .border({ width: 1, color: $r('app.color.chat_bubble_border') })
           .borderRadius(UI_RADIUS_CONTAINER)
           .flexShrink(1)
@@ -182,11 +186,13 @@ export struct QuestionNavigatorSheet {
       if (question.clientId === this.currentClientId) {
         Text(this.text('v143_ui_question_current'))
           .fontSize(UI_FONT_CAPTION)
-          .fontColor($r('app.color.text_tertiary'))
+          .fontColor($r('app.color.accent'))
+        SymbolGlyph($r('sys.symbol.checkmark')).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
       }
     }
     .width('100%')
     .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .backgroundColor(surfaceSelectionFill(question.clientId === this.currentClientId))
     .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
     .alignItems(VerticalAlign.Center)
     .clickEffect(UI_LIST_CLICK_EFFECT)
@@ -200,25 +206,31 @@ export struct QuestionNavigatorSheet {
   build() {
     Column() {
       this.header()
-      List({ scroller: this.listScroller }) {
-        ForEach(this.rowKeys(), (key: string) => {
-          ListItem() {
-            if (key === QUESTION_EARLIER_KEY) {
-              this.earlierRow()
-            } else if (this.questionFor(key) !== undefined) {
-              this.questionRow(this.questionFor(key) as QuestionEntry)
-            }
+      ModelProviderGroupHeading({ title: this.text('v143_ui_question_title') })
+      Column() {
+        GlassCard({ fillHeight: true }) {
+          List({ scroller: this.listScroller }) {
+            ForEach(this.rowKeys(), (key: string) => {
+              ListItem() {
+                if (key === QUESTION_EARLIER_KEY) {
+                  this.earlierRow()
+                } else if (this.questionFor(key) !== undefined) {
+                  this.questionRow(this.questionFor(key) as QuestionEntry)
+                }
+              }
+            }, (key: string): string => key)
           }
-        }, (key: string): string => key)
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .edgeEffect(EdgeEffect.None)
-      .scrollBar(BarState.Auto)
-      .onAreaChange((_old: Area, next: Area) => {
-        if (Number(next.height) > 0) this.positionAtCurrent();
-      })
-      .onScrollStart(() => { this.positioned = true; })
+          .width('100%')
+          .layoutWeight(1)
+          .edgeEffect(EdgeEffect.None)
+          .scrollBar(BarState.Auto)
+          .onAreaChange((_old: Area, next: Area) => {
+            if (Number(next.height) > 0) this.positionAtCurrent();
+          })
+          .onScrollStart(() => { this.positioned = true; })
+        }
+      }.width('100%').layoutWeight(1)
+
     }
     .width('100%')
     .height('100%')

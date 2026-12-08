@@ -1,3 +1,4 @@
+import { LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { JumpToLatestButton } from '../components/task/JumpToLatestButton';
 import { orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
 import { canUseSideChats, sideChatMenuAction, sideChatErrorKey, sideChatVisibleMessages } from '../core/tasks/SideChatStore';
@@ -8233,12 +8234,7 @@ export struct TaskPageContent {
         UiSheetActionRow({ label: $r('app.string.task_detail_folder'), symbol: $r('sys.symbol.folder'),
           onAction: (): void => this.openHeaderFolderFromMenu() })
       }
-      Column() {
-        TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled })
-      }
-      .width('100%')
-      .borderRadius(UI_RADIUS_CARD)
-      .border({ width: 1, color: $r('app.color.border') })
+      TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled })
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 8, bottom: 16 })
@@ -8522,19 +8518,21 @@ export struct TaskPageContent {
           Text(this.sessionActionProjectError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger'))
         }
         if (this.sessionActionProjectSupported) {
-          this.sessionActionOption('移出项目，作为普通任务', $r('sys.symbol.folder'), false,
-            () => void this.moveSessionProject(null))
-          ForEach(this.sessionActionProjects, (path: string) => {
-            this.sessionActionOption(path, $r('sys.symbol.folder'), false,
-              () => void this.moveSessionProject(path))
-          }, (path: string) => path)
+          ModelProviderGroupHeading({ title: this.v12String('task_detail_move') })
+          GlassCard() {
+            this.sessionActionOption('移出项目，作为普通任务', $r('sys.symbol.folder'), false,
+              () => void this.moveSessionProject(null))
+            ForEach(this.sessionActionProjects, (path: string) => {
+              this.sessionActionOption(path, $r('sys.symbol.folder'), false,
+                () => void this.moveSessionProject(path))
+            }, (path: string) => path)
+          }
         }
         TextInput({ text: this.sessionActionProjectPath, placeholder: '其他项目目录' })
           .width('100%')
           .onChange((value: string) => this.sessionActionProjectPath = value)
           .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
-          .backgroundColor($r('app.color.bg_chip'))
-          .borderRadius(UI_RADIUS_CONTROL).padding(10)
+          .attributeModifier(new LocalControl(true)).padding(10)
         Button(this.sessionActionBusy ? '迁移中…' : '移到此目录')
           .width('100%').height(44).fontSize(uiFontSize(14))
           .fontColor($r('app.color.chat_cta_text')).backgroundColor($r('app.color.chat_cta'))
@@ -8750,15 +8748,32 @@ export struct TaskPageContent {
         UiSheetActionRow({ label: $r('app.string.v142_side_return'), actionEnabled: !this.sideChatBusy, symbol: $r('sys.symbol.arrow_left'),
           onAction: (): void => { void this.returnToSideChatParent(); } })
       }
-      ForEach(this.sideChatRows, (row: RemoteSession, index: number) => {
-        Row({ space: 8 }) {
-          Button(this.v12String('v142_side_title') + ' ' + (index + 1)
-            + (row.status === 'archived' ? ' · ' + this.v12String('task_detail_archive') : ''))
-            .layoutWeight(1).onClick(() => void this.openSideChat(row)).enabled(!this.sideChatBusy && row.id !== this.sessionId)
-          UiIconButton({ glyph: $r('sys.symbol.xmark'), label: this.v12String('v142_side_close'),
-            onAction: (): void => { void this.closeSideChatRow(row); } })
-        }.width('100%')
-      }, (row: RemoteSession, index: number): string => row.id + ':' + row.status + ':' + index)
+      if (this.sideChatRows.length > 0) {
+        ModelProviderGroupHeading({ title: this.v12String('v142_side_title') })
+        GlassCard() {
+          ForEach(this.sideChatRows, (row: RemoteSession, index: number) => {
+            Row({ space: 8 }) {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 8 }) {
+                  Text(this.v12String('v142_side_title') + ' ' + (index + 1)
+                    + (row.status === 'archived' ? ' · ' + this.v12String('task_detail_archive') : ''))
+                    .fontColor($r('app.color.text_primary')).layoutWeight(1)
+                  if (row.id === this.sessionId) {
+                    SymbolGlyph($r('sys.symbol.checkmark')).fontColor([$r('app.color.accent')])
+                  }
+                }.width('100%')
+              }
+              .layoutWeight(1).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+              .backgroundColor(surfaceSelectionFill(row.id === this.sessionId))
+              .accessibilitySelected(row.id === this.sessionId)
+              .onClick(() => void this.openSideChat(row)).enabled(!this.sideChatBusy && row.id !== this.sessionId)
+              UiIconButton({ glyph: $r('sys.symbol.xmark'), label: this.v12String('v142_side_close'),
+                onAction: (): void => { void this.closeSideChatRow(row); } })
+                .attributeModifier(new LocalControl(false, true))
+            }.width('100%')
+          }, (row: RemoteSession, index: number): string => row.id + ':' + row.status + ':' + index)
+        }
+      }
     }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
   }
 
@@ -9003,9 +9018,9 @@ export struct TaskPageContent {
       UiPaneSheet({ heading: $r('app.string.composer_picker_permission'), detent: UiPaneSheetDetent.Content,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('permission'),
         onDismissed: () => this.restoreComposerControlsFocus(),
-        content: (): void => { this.permissionContextView(); } })
+        content: (): void => { this.permissionContextView(true); } })
     } else if (this.composerModelPopupOpen) {
-      UiPaneSheet({ heading: this.pickerDetails?.label ?? '', ownHeader: this.pickerDetails === null, glass: true,
+      UiPaneSheet({ heading: this.pickerDetails?.label ?? '', ownHeader: this.pickerDetails === null,
         detent: UiPaneSheetDetent.Tall, canExpand: true, scrollBody: false,
         fitContentExtent: this.modelPickerContentExtent > 0 ? this.modelPickerHeaderExtent + this.modelPickerContentExtent : 0,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
@@ -9026,7 +9041,12 @@ export struct TaskPageContent {
 
   @Builder
   composerAgentSheetBody() {
-    Scroll() { this.agentContextView() }
+    Scroll() {
+      Column() {
+        ModelProviderGroupHeading({ title: this.v12String('v12_search_agent') })
+        GlassCard() { this.agentContextView(true) }
+      }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
+    }
       .width('100%').layoutWeight(1)
       .edgeEffect(EdgeEffect.None)
       .scrollBar(BarState.Auto)
@@ -9131,38 +9151,48 @@ export struct TaskPageContent {
             .fontSize(uiFontSize(13)).fontColor($r('app.color.text_tertiary'))
             .height(120)
         } else {
-          List({ space: 0 }) {
-            ForEach(this.piTreeRows(), (row: PiTreeRow) => {
-              ListItem() {
-                Row({ space: 8 }) {
-                  Text(this.piRoleLabel(row.node.role))
-                    .fontSize(uiFontSize(11)).fontColor($r('app.color.text_tertiary')).width(42)
-                  Column({ space: 2 }) {
-                    Text(row.node.label.length > 0 ? row.node.label : row.node.preview)
-                      .fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary'))
-                      .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-                    if (this.sessionTree?.leafId === row.node.id) {
-                      Text('当前分支').fontSize(uiFontSize(11)).fontColor($r('app.color.accent'))
+          ModelProviderGroupHeading({ title: this.v12String('task_detail_tree') })
+          Column() {
+            GlassCard({ fillHeight: true }) {
+              List({ space: 0 }) {
+                ForEach(this.piTreeRows(), (row: PiTreeRow) => {
+                  ListItem() {
+                    Row({ space: 8 }) {
+                      Text(this.piRoleLabel(row.node.role))
+                        .fontSize(uiFontSize(11)).fontColor($r('app.color.text_tertiary')).width(42)
+                      Column({ space: 2 }) {
+                        Text(row.node.label.length > 0 ? row.node.label : row.node.preview)
+                          .fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary'))
+                          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+                        if (this.sessionTree?.leafId === row.node.id) {
+                          Row({ space: 4 }) {
+                            SymbolGlyph($r('sys.symbol.checkmark')).fontColor([$r('app.color.accent')])
+                            Text('当前分支').fontSize(uiFontSize(11)).fontColor($r('app.color.accent'))
+                          }
+                        }
+                      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+                      if (this.sessionTreeSwitchingId === row.node.id) {
+                        LoadingProgress().width(15).height(15)
+                      } else {
+                        this.disclosureChevron({ expanded: false, tint: $r('app.color.text_tertiary') })
+                      }
                     }
-                  }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-                  if (this.sessionTreeSwitchingId === row.node.id) {
-                    LoadingProgress().width(15).height(15)
-                  } else {
-                    this.disclosureChevron({ expanded: false, tint: $r('app.color.text_tertiary') })
+                    .width('100%').constraintSize({ minHeight: 52 })
+                    .padding({ left: 8 + Math.min(row.depth, 8) * 14, right: 8, top: 6, bottom: 6 })
+                    .border({ width: { bottom: 1 }, color: { bottom: $r('app.color.border') } })
+                    .backgroundColor(surfaceSelectionFill(this.sessionTree?.leafId === row.node.id))
+                    .accessibilitySelected(this.sessionTree?.leafId === row.node.id)
+                    .enabled(!this.sessionStreaming && !this.isCreationBlockingRemoteOps()
+                      && this.sessionTreeSwitchingId.length === 0
+                      && this.sessionTree?.leafId !== row.node.id)
+                    .clickEffect(UI_LIST_CLICK_EFFECT)
+                    .onClick(() => void this.navigateSessionTree(row.node.id))
                   }
-                }
-                .width('100%').constraintSize({ minHeight: 52 })
-                .padding({ left: 8 + Math.min(row.depth, 8) * 14, right: 8, top: 6, bottom: 6 })
-                .border({ width: { bottom: 1 }, color: { bottom: $r('app.color.border') } })
-                .enabled(!this.sessionStreaming && !this.isCreationBlockingRemoteOps()
-                  && this.sessionTreeSwitchingId.length === 0
-                  && this.sessionTree?.leafId !== row.node.id)
-                .clickEffect(UI_LIST_CLICK_EFFECT)
-                .onClick(() => void this.navigateSessionTree(row.node.id))
+                }, (row: PiTreeRow) => row.node.id)
               }
-            }, (row: PiTreeRow) => row.node.id)
-          }
-          .width('100%').layoutWeight(1)
+              .width('100%').layoutWeight(1)
+            }
+          }.width('100%').layoutWeight(1)
         }
       }
       .width('100%').height('100%').padding({ left: 16, right: 16, top: 8, bottom: 16 })
@@ -10351,9 +10381,21 @@ export struct TaskPageContent {
   }
 
   @Builder
-  permissionContextView() {
+  permissionContextView(glass: boolean = false) {
     Column() {
-    UiCard({ inset: 0 }) {
+      if (glass) {
+        ModelProviderGroupHeading({ title: this.v12String('composer_picker_permission') })
+        GlassCard() { this.permissionRows(true) }
+      } else {
+        UiCard({ inset: 0 }) { this.permissionRows(false) }
+      }
+    }
+    .width('100%')
+    .padding({ left: 10, right: 10, top: 2, bottom: 8 })
+  }
+
+  @Builder
+  permissionRows(glass: boolean) {
       ForEach(this.permissionOptions, (option: ComposerChoiceOption) => {
         Row({ space: 8 }) {
           SymbolGlyph(composerPermissionSymbol(option.id))
@@ -10385,8 +10427,8 @@ export struct TaskPageContent {
         .width('100%')
         .constraintSize({ minHeight: 44 })
         .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-        .backgroundColor(option.id === this.effectivePermissionMode()
-          ? $r('app.color.bg_chip') : Color.Transparent)
+        .backgroundColor(glass ? surfaceSelectionFill(option.id === this.effectivePermissionMode())
+          : option.id === this.effectivePermissionMode() ? $r('app.color.bg_chip') : Color.Transparent)
         .borderRadius(UI_RADIUS_CONTROL)
         .opacity(this.contextRpcBusy ? 0.55 : 1)
         .clickEffect(UI_LIST_CLICK_EFFECT)
@@ -10395,10 +10437,6 @@ export struct TaskPageContent {
         .accessibilitySelected(option.id === this.effectivePermissionMode())
         .onClick(() => this.requestPermissionMode(option))
       }, (option: ComposerChoiceOption) => option.id)
-    }
-    }
-    .width('100%')
-    .padding({ left: 10, right: 10, top: 2, bottom: 8 })
   }
 
   @Builder
@@ -10452,7 +10490,7 @@ export struct TaskPageContent {
   }
 
   @Builder
-  agentContextView() {
+  agentContextView(glass: boolean = false) {
     Column({ space: 2 }) {
       ForEach(MODEL_AGENT_KINDS, (kind: string) => {
         Row({ space: 10 }) {
@@ -10471,8 +10509,8 @@ export struct TaskPageContent {
         .width('100%')
         .height(48)
         .padding({ left: 14, right: 14 })
-        .backgroundColor(this.modelAgentIsActive(kind)
-          ? $r('app.color.bg_chip') : Color.Transparent)
+        .backgroundColor(glass ? surfaceSelectionFill(this.modelAgentIsActive(kind))
+          : this.modelAgentIsActive(kind) ? $r('app.color.bg_chip') : Color.Transparent)
         .borderRadius(UI_RADIUS_CONTROL)
         .enabled(!this.contextRpcBusy
           && (this.modelAgentIsActive(kind) || this.canSwitchSessionAgent()))
@@ -11527,61 +11565,61 @@ export struct TaskPageContent {
             .width('100%')
         }
 
-        Text($r('app.string.v12_subagent_content'))
-          .fontSize(uiFontSize(13))
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
+        ModelProviderGroupHeading({ title: this.v12String('v12_subagent_content') })
 
         ForEach(this.historyPresentations(item), (work: HistoryWorkPresentation) => {
           this.historyWorkContent(item, work)
         }, (work: HistoryWorkPresentation) => work.messageId + work.revision)
         this.historyArtifactButtons(item)
 
-        Scroll() {
-          Column({ space: 6 }) {
-            ForEach([this.subagentDetailKey], (key: string) => {
-              SubagentConversationPanel({ renderMessage: this.subagentConversationMarkdown, deviceId: this.deviceId, sessionId: this.sessionId,
-                provider: (this.currentSubagentDetail() as RenderSubagentGroupItem).provider,
-                alias: (this.currentSubagentDetail() as RenderSubagentGroupItem).runAlias,
-                onCapability: (full: boolean): void => { this.subagentFullTranscript = full; } })
-            }, (key: string) => key)
-            if (!this.subagentFullTranscript) {
-              if (item.children.length === 0 && item.summary.length === 0) {
-                Text($r('app.string.v12_no_displayable_content'))
-                  .fontSize(uiFontSize(13))
-                  .fontColor($r('app.color.text_tertiary'))
-                  .width('100%')
-                  .padding({ top: 12, bottom: 12 })
-              }
-              ForEach(item.children, (child: RenderItem) => {
-                this.workGroupChild(child)
-              }, (child: RenderItem) => this.renderItemNodeKey(child, `${item.key}-detail-`))
-              if (item.summary.length > 0) {
-                Column({ space: 4 }) {
-                  Text($r('app.string.v12_final_result'))
-                    .fontSize(uiFontSize(12))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.text_secondary'))
-                  Text(item.summary)
-                    .fontSize(uiFontSize(13))
-                    .lineHeight(uiLineHeight(20))
-                    .fontColor($r('app.color.text_primary'))
+        Column() {
+          GlassCard({ fillHeight: true }) {
+            Scroll() {
+              Column({ space: 6 }) {
+                ForEach([this.subagentDetailKey], (key: string) => {
+                  SubagentConversationPanel({ renderMessage: this.subagentConversationMarkdown, deviceId: this.deviceId, sessionId: this.sessionId,
+                    provider: (this.currentSubagentDetail() as RenderSubagentGroupItem).provider,
+                    alias: (this.currentSubagentDetail() as RenderSubagentGroupItem).runAlias,
+                    onCapability: (full: boolean): void => { this.subagentFullTranscript = full; } })
+                }, (key: string) => key)
+                if (!this.subagentFullTranscript) {
+                  if (item.children.length === 0 && item.summary.length === 0) {
+                    Text($r('app.string.v12_no_displayable_content'))
+                      .fontSize(uiFontSize(13))
+                      .fontColor($r('app.color.text_tertiary'))
+                      .width('100%')
+                      .padding({ top: 12, bottom: 12 })
+                  }
+                  ForEach(item.children, (child: RenderItem) => {
+                    this.workGroupChild(child)
+                  }, (child: RenderItem) => this.renderItemNodeKey(child, `${item.key}-detail-`))
+                  if (item.summary.length > 0) {
+                    Column({ space: 4 }) {
+                      Text($r('app.string.v12_final_result'))
+                        .fontSize(uiFontSize(12))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.text_secondary'))
+                      Text(item.summary)
+                        .fontSize(uiFontSize(13))
+                        .lineHeight(uiLineHeight(20))
+                        .fontColor($r('app.color.text_primary'))
+                        .width('100%')
+                        .copyOption(CopyOptions.LocalDevice)
+                    }
                     .width('100%')
-                    .copyOption(CopyOptions.LocalDevice)
+                    .padding({ top: 8, bottom: 8 })
+                    .border({ width: { top: 1 }, color: { top: $r('app.color.border') } })
+                  }
                 }
-                .width('100%')
-                .padding({ top: 8, bottom: 8 })
-                .border({ width: { top: 1 }, color: { top: $r('app.color.border') } })
               }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
             }
+            .width('100%')
+            .layoutWeight(1)
+            .scrollBar(BarState.Auto)
           }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .scrollBar(BarState.Auto)
+        }.width('100%').layoutWeight(1)
       }
       .width('100%')
       .height('100%')
@@ -16058,6 +16096,7 @@ export struct TaskPageContent {
   @Builder
   workdirBrowserSheet() {
     WorkdirBrowser({
+      paneGlass: true,
       device: this.deviceId,
       workdir: this.workdirBrowserRoot,
       deviceName: AppServices.instance.tasks.deviceList.find((peer: PresenceSnapshot): boolean =>

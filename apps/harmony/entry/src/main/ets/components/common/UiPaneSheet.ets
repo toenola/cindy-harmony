@@ -1,6 +1,6 @@
 import { workerSheetMaxHeight } from '../../core/tasks/WorkerSheetLayout';
 import { window } from '@kit.ArkUI';
-import { SheetBase, sheetSurfaceCorners } from './UiSurfaceModifiers';
+import { SheetBase } from './UiSurfaceModifiers';
 import { PANE_SHEET_HANDLE_EXTENT, paneSheetTallExtent } from './PaneSheetExtent';
 import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE,
   UI_MOTION_FAST, UI_RADIUS_PILL } from '../UiKit';
@@ -21,7 +21,6 @@ export struct UiPaneSheet {
   @Prop ownHeader: boolean = false;
   @Prop cappedAtTwoThirds: boolean = false;
   @Prop hasFooter: boolean = false;
-  @Prop glass: boolean = false;
   @Prop detent: UiPaneSheetDetent = UiPaneSheetDetent.Content;
   @Prop canExpand: boolean = false;
   @Prop scrollBody: boolean = true;
@@ -120,17 +119,6 @@ export struct UiPaneSheet {
   }
 
   @Builder
-  private surfaceBackdrop() {
-    if (!this.glass) {
-      Row()
-        .width('100%').height('100%')
-        .borderRadius(sheetSurfaceCorners())
-        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
-        .backgroundColor($r('app.color.composer_glass_surface'))
-    }
-  }
-
-  @Builder
   private panelBody() {
     Column() {
       Row() {
@@ -183,8 +171,7 @@ export struct UiPaneSheet {
     .width('100%')
     .height(this.panelExtent())
     .constraintSize({ maxHeight: this.maxExtent() })
-    .background(this.surfaceBackdrop)
-    .attributeModifier(new SheetBase(this.glass))
+    .attributeModifier(new SheetBase())
     .clip(false)
     // 固定/auto 高度的组件无法向下 expandSafeArea；改由外层 Stack 延伸到底边，面板贴底并为指示条留白。
     .padding({ bottom: this.coversSystemBottom() ? this.systemBottomInset : 0 })

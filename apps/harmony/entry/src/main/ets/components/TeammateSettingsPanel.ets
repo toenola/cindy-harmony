@@ -1,4 +1,7 @@
-import { UiCard, UiListRow } from './common/UiList';
+import { GlassCard } from './common/GlassCard';
+import { LocalControl } from './common/UiSurfaceModifiers';
+import { ModelProviderGroupHeading } from './model-picker/ModelProviderGroupHeading';
+import { UiListRow } from './common/UiList';
 import { UiActionButton, UiActionKind, UiIconButton } from './common/UiActions';
 import { UiPanelHeading } from './common/UiNavigation';
 import { UiInlineError } from './common/UiStatus';
@@ -6,7 +9,7 @@ import { harmonyV12String } from '../core/HarmonyStrings';
 import { AppServices } from '../core/AppServices';
 import { TeammateSettingForm } from '../core/tasks/TeammateRoster';
 import { readStr } from '../core/tasks/TaskModels';
-import { UI_RADIUS_CONTAINER, UI_RADIUS_CONTROL, uiFontSize } from './UiKit';
+import { uiFontSize } from './UiKit';
 
 @Component
 export struct TeammateSettingsPanel {
@@ -145,7 +148,8 @@ export struct TeammateSettingsPanel {
 
   @Builder
   settingsList() {
-    UiCard({ inset: 0 }) {
+    ModelProviderGroupHeading({ title: this.label('v138_settings') })
+    GlassCard() {
       if (this.forms.has('profile')) {
         this.menuItem('profile', this.label('v138_profile'),
           readStr(this.forms.get('profile')?.values, 'name'))
@@ -177,19 +181,21 @@ export struct TeammateSettingsPanel {
 
   @Builder
   profileForm() {
-    Column({ space: 8 }) {
-      Text(this.label('v138_name')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
-      TextInput({ text: this.name }).width('100%').height(44).maxLength(200)
-        .backgroundColor($r('app.color.bg_card')).fontColor($r('app.color.text_primary'))
-        .accessibilityText(this.label('v138_teammate_name')).enabled(!this.busy && !this.deviceDisabled && !this.error)
-        .onChange((value: string) => { this.name = value; this.saved = false; })
-      Text(this.label('v138_description')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
-      TextArea({ text: this.description }).width('100%').constraintSize({ minHeight: 76, maxHeight: 124 }).maxLength(12000)
-        .backgroundColor($r('app.color.bg_card')).fontColor($r('app.color.text_primary')).borderRadius(UI_RADIUS_CONTROL)
-        .accessibilityText(this.label('v138_teammate_description')).enabled(!this.busy && !this.deviceDisabled && !this.error)
-        .onChange((value: string) => { this.description = value; this.saved = false; })
-    }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
-      .backgroundColor($r('app.color.bg_page')).borderRadius(UI_RADIUS_CONTAINER)
+    ModelProviderGroupHeading({ title: this.label('v138_profile') })
+    GlassCard() {
+      Column({ space: 8 }) {
+        Text(this.label('v138_name')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
+        TextInput({ text: this.name }).width('100%').height(44).maxLength(200)
+          .attributeModifier(new LocalControl(true)).fontColor($r('app.color.text_primary'))
+          .accessibilityText(this.label('v138_teammate_name')).enabled(!this.busy && !this.deviceDisabled && !this.error)
+          .onChange((value: string) => { this.name = value; this.saved = false; })
+        Text(this.label('v138_description')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
+        TextArea({ text: this.description }).width('100%').constraintSize({ minHeight: 76, maxHeight: 124 }).maxLength(12000)
+          .attributeModifier(new LocalControl(true)).fontColor($r('app.color.text_primary'))
+          .accessibilityText(this.label('v138_teammate_description')).enabled(!this.busy && !this.deviceDisabled && !this.error)
+          .onChange((value: string) => { this.description = value; this.saved = false; })
+      }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
+    }
   }
 
   @Builder
@@ -213,14 +219,16 @@ export struct TeammateSettingsPanel {
         if (this.page === 'profile') {
           this.profileForm()
         } else if (this.page === 'memory') {
-          Column() {
+          ModelProviderGroupHeading({ title: this.label('v138_memory') })
+          GlassCard() {
             this.toggleRow(this.label('v138_memory_enabled'), 'memory', (value: boolean) => {
               this.memory = value;
               this.saved = false;
             })
-          }.width('100%').backgroundColor($r('app.color.bg_page')).borderRadius(UI_RADIUS_CONTAINER)
+          }
         } else if (this.page === 'models') {
-          Column() {
+          ModelProviderGroupHeading({ title: this.label('v138_models') })
+          GlassCard() {
             this.toggleRow(this.label('v138_follow_model'), 'follow-model', (value: boolean) => {
               this.followsDefault = value;
               this.saved = false;
@@ -230,7 +238,7 @@ export struct TeammateSettingsPanel {
               Text(this.forms.get('models')?.summary ?? '').fontSize(uiFontSize(13))
                 .fontColor($r('app.color.text_secondary')).width('100%').padding(12)
             }
-          }.width('100%').backgroundColor($r('app.color.bg_page')).borderRadius(UI_RADIUS_CONTAINER)
+          }
         } else if (this.forms.size > 0) {
           this.settingsList()
         }

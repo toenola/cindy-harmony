@@ -1,3 +1,4 @@
+import { LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { CreationAttachmentFiles } from '../core/attachments/CreationAttachmentFiles';
 import { NewSessionCreationIntent } from '../core/tasks/NewSessionCreationIntent';
 import { bindDurableCreation } from '../core/tasks/NewSessionCreationBindings';
@@ -3491,9 +3492,9 @@ export struct NewSessionPageContent {
       UiPaneSheet({ heading: $r('app.string.composer_picker_permission'), detent: UiPaneSheetDetent.Content,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('permission'),
         onDismissed: () => this.restoreComposerControlsFocus(),
-        content: (): void => { this.permissionContextView(); } })
+        content: (): void => { this.permissionContextView(true); } })
     } else if (this.composerModelPopupOpen) {
-      UiPaneSheet({ heading: this.pickerDetails?.label ?? '', ownHeader: this.pickerDetails === null, glass: true,
+      UiPaneSheet({ heading: this.pickerDetails?.label ?? '', ownHeader: this.pickerDetails === null,
         detent: UiPaneSheetDetent.Tall, canExpand: true, scrollBody: false,
         fitContentExtent: this.modelPickerContentExtent > 0 ? this.modelPickerHeaderExtent + this.modelPickerContentExtent : 0,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
@@ -3519,7 +3520,12 @@ export struct NewSessionPageContent {
 
   @Builder
   composerAgentSheetBody() {
-    Scroll() { this.agentPanel() }
+    Scroll() {
+      Column() {
+        ModelProviderGroupHeading({ title: harmonyV12String(this.getUIContext().getHostContext(), 'v12_search_agent') })
+        GlassCard() { this.agentPanel() }
+      }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
+    }
       .width('100%').layoutWeight(1)
       .edgeEffect(EdgeEffect.None)
       .scrollBar(BarState.Auto)
@@ -3632,13 +3638,21 @@ export struct NewSessionPageContent {
         }
       }.width('100%')
     }.type(ButtonType.Normal).constraintSize({ minHeight: 44 }).width('100%').padding({ left: 12, right: 12, top: 6, bottom: 6 })
-      .backgroundColor(selected ? $r('app.color.bg_chip') : Color.Transparent)
+      .backgroundColor(surfaceSelectionFill(selected))
       .borderRadius(UI_RADIUS_CONTROL).accessibilitySelected(selected)
       .clickEffect(UI_CLICK_EFFECT).onClick(action)
   }
 
   @Builder
   localPickerContent(title: string) {
+    Column() {
+      ModelProviderGroupHeading({ title: title })
+      GlassCard() { this.localPickerRows(title) }
+    }.width('100%').padding({ left: 8, right: 8, bottom: 8 })
+  }
+
+  @Builder
+  localPickerRows(title: string) {
     Column({ space: 2 }) {
       if (title === '电脑') {
         ForEach(this.devices, (row: PresenceSnapshot) => {
@@ -3667,7 +3681,7 @@ export struct NewSessionPageContent {
           (): void => this.openProjectCreate())
       } else {
         TextInput({ placeholder: '搜索分支', text: this.worktreeBranchQuery }).height(44).width('100%')
-          .fontColor($r('app.color.text_primary')).backgroundColor($r('app.color.bg_chip'))
+          .fontColor($r('app.color.text_primary')).attributeModifier(new LocalControl(true))
           .onChange((query: string) => { this.worktreeBranchQuery = query; })
         ForEach(this.worktreeBranches.filter((branch: string): boolean =>
           branch.toLowerCase().includes(this.worktreeBranchQuery.trim().toLowerCase())), (name: string) => {
@@ -3697,8 +3711,7 @@ export struct NewSessionPageContent {
         .width('100%')
         .height(44)
         .padding({ left: 10, right: 10 })
-        .backgroundColor(kind === this.selectedAgentKind
-          ? $r('app.color.bg_chip') : Color.Transparent)
+        .backgroundColor(surfaceSelectionFill(kind === this.selectedAgentKind))
         .borderRadius(UI_RADIUS_CONTROL)
         .clickEffect(UI_LIST_CLICK_EFFECT)
         .onClick(() => {
@@ -4006,9 +4019,21 @@ export struct NewSessionPageContent {
   }
 
   @Builder
-  permissionContextView() {
+  permissionContextView(glass: boolean = false) {
     Column() {
-    UiCard({ inset: 0 }) {
+      if (glass) {
+        ModelProviderGroupHeading({ title: harmonyV12String(this.getUIContext().getHostContext(), 'composer_picker_permission') })
+        GlassCard() { this.permissionRows(true) }
+      } else {
+        UiCard({ inset: 0 }) { this.permissionRows(false) }
+      }
+    }
+    .width('100%')
+    .padding({ left: 10, right: 10, top: 2, bottom: 8 })
+  }
+
+  @Builder
+  permissionRows(glass: boolean) {
       ForEach(this.permissionOptions, (option: RuntimeChoiceOption) => {
         Row({ space: 8 }) {
           SymbolGlyph(composerPermissionSymbol(option.id))
@@ -4039,8 +4064,8 @@ export struct NewSessionPageContent {
         .width('100%')
         .constraintSize({ minHeight: 44 })
         .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-        .backgroundColor(option.id === this.permissionMode
-          ? $r('app.color.bg_chip') : Color.Transparent)
+        .backgroundColor(glass ? surfaceSelectionFill(option.id === this.permissionMode)
+          : option.id === this.permissionMode ? $r('app.color.bg_chip') : Color.Transparent)
         .borderRadius(UI_RADIUS_CONTROL)
         .opacity(this.creating ? 0.55 : 1)
         .clickEffect(UI_LIST_CLICK_EFFECT)
@@ -4049,10 +4074,6 @@ export struct NewSessionPageContent {
         .accessibilitySelected(option.id === this.permissionMode)
         .onClick(() => this.selectContextPermission(option))
       }, (option: RuntimeChoiceOption) => option.id)
-    }
-    }
-    .width('100%')
-    .padding({ left: 10, right: 10, top: 2, bottom: 8 })
   }
 
   @Builder

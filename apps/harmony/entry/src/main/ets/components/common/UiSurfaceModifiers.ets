@@ -40,22 +40,12 @@ export function glassSurfaceSheen(floating: boolean): LinearGradientOptions {
 }
 
 export class SheetBase implements AttributeModifier<CommonAttribute> {
-  enabled: boolean;
-  constructor(enabled: boolean) { this.enabled = enabled; }
-
   applyNormalAttribute(target: CommonAttribute): void {
-    if (this.enabled) {
-      target.borderRadius(sheetSurfaceCorners());
-      target.backgroundEffect(glassBackdrop(true));
-      target.border({ width: { top: GLASS_RIM_WIDTH, left: GLASS_RIM_WIDTH,
-        right: GLASS_RIM_WIDTH, bottom: 0 }, color: glassRim(false) });
-      target.shadow(glassSurfaceShadow(false));
-    } else {
-      target.borderRadius(UI_RADIUS_NONE);
-      target.backgroundEffect({ radius: 0 });
-      target.border({ width: 0 });
-      target.shadow({ radius: 0 });
-    }
+    target.borderRadius(sheetSurfaceCorners());
+    target.backgroundEffect(glassBackdrop(true));
+    target.border({ width: { top: GLASS_RIM_WIDTH, left: GLASS_RIM_WIDTH,
+      right: GLASS_RIM_WIDTH, bottom: 0 }, color: glassRim(false) });
+    target.shadow(glassSurfaceShadow(false));
   }
 }
 
@@ -78,6 +68,12 @@ export class GlassCardStyle implements AttributeModifier<CommonAttribute> {
   }
 }
 
+export function surfaceSelectionFill(selected: boolean): ResourceColor {
+  if (!selected) return Color.Transparent;
+  const brand = ColorMetrics.resourceColor($r('app.color.accent'));
+  return ColorMetrics.rgba(brand.red, brand.green, brand.blue, SURFACE_SELECTED_OPACITY).color;
+}
+
 export class LocalControl implements AttributeModifier<CommonAttribute> {
   private capsule: boolean;
   private tinted: boolean;
@@ -90,10 +86,7 @@ export class LocalControl implements AttributeModifier<CommonAttribute> {
   }
 
   private fill(): ResourceColor {
-    if (this.selected) {
-      const brand = ColorMetrics.resourceColor($r('app.color.accent'));
-      return ColorMetrics.rgba(brand.red, brand.green, brand.blue, SURFACE_SELECTED_OPACITY).color;
-    }
+    if (this.selected) return surfaceSelectionFill(true);
     return this.tinted ? $r('app.color.glass_l3_control_tint') : Color.Transparent;
   }
 

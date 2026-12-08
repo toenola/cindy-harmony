@@ -413,7 +413,6 @@ export struct WorkerCreateSheet {
   build() {
     UiPaneSheet({
       heading: this.text(this.isLead ? 'v143_ui_worker_create_title' : 'v143_ui_worker_enable_title'),
-      glass: true,
       detent: UiPaneSheetDetent.Medium,
       canExpand: true,
       cappedAtTwoThirds: true,

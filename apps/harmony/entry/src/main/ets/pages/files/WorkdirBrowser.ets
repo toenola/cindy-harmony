@@ -1,3 +1,5 @@
+import { GlassCard } from '../../components/common/GlassCard';
+import { ModelProviderGroupHeading } from '../../components/model-picker/ModelProviderGroupHeading';
 import { KeyCode } from '@kit.InputKit';
 import { UiActionButton, UiIconButton } from '../../components/common/UiActions';
 import { UiCard } from '../../components/common/UiList';
@@ -75,6 +77,7 @@ function workdirDateLabel(modified: number): string {
 
 @Component
 export struct WorkdirBrowser {
+  @Prop paneGlass: boolean = false;
   @Prop device: string = '';
   @Prop workdir: string = '';
   @Prop deviceName: string = '';
@@ -1249,6 +1252,35 @@ export struct WorkdirBrowser {
     UiActionButton({ label: label, actionEnabled: enabled, onAction: action })
   }
 
+  @Builder
+  directoryListing() {
+    Refresh({ refreshing: this.pullRefreshing }) {
+    if (this.loading && this.entries.length === 0) {
+      Column() {
+        LoadingProgress().width(28).height(28)
+        Blank()
+      }.width('100%').height('100%')
+    } else if (this.listMode || this.searching) {
+      List() {
+        ForEach(this.rows(), (row: WorkdirEntry) => {
+          ListItem() { this.item(row, true) }
+        }, (row: WorkdirEntry): string => row.path + ':' + row.line + ':' + row.modified)
+      }.width('100%').layoutWeight(1).cachedCount(5)
+        .divider({ strokeWidth: 0.5, color: $r('app.color.border'), startMargin: 52 })
+    } else {
+      Grid() {
+        ForEach(this.rows(), (row: WorkdirEntry) => {
+          GridItem() { this.item(row, false) }
+              .onVisibleAreaChange([0, 0.25], (visible: boolean, ratio: number): void => {
+                this.thumbnailVisible(row, visible && ratio >= 0.25);
+              })
+        }, (row: WorkdirEntry): string => row.path + ':' + row.modified)
+      }.columnsTemplate('1fr '.repeat(this.columns).trim()).rowsGap(8).width('100%').layoutWeight(1).cachedCount(5)
+    }
+    }.layoutWeight(1).width('100%')
+      .onRefreshing((): void => { void this.pullRefresh(); })
+  }
+
   build() {
     Column({ space: 8 }) {
       this.header()
@@ -1291,31 +1323,16 @@ export struct WorkdirBrowser {
         if (this.error) {
           Text(this.error).fontColor($r('app.color.text_secondary')).onClick((): void => { void this.reload(); })
         }
-        Refresh({ refreshing: this.pullRefreshing }) {
-        if (this.loading && this.entries.length === 0) {
+        if (this.paneGlass) {
+          ModelProviderGroupHeading({ title: this.deviceName || this.device })
           Column() {
-            LoadingProgress().width(28).height(28)
-            Blank()
-          }.width('100%').height('100%')
-        } else if (this.listMode || this.searching) {
-          List() {
-            ForEach(this.rows(), (row: WorkdirEntry) => {
-              ListItem() { this.item(row, true) }
-            }, (row: WorkdirEntry): string => row.path + ':' + row.line + ':' + row.modified)
-          }.width('100%').layoutWeight(1).cachedCount(5)
-            .divider({ strokeWidth: 0.5, color: $r('app.color.border'), startMargin: 52 })
+            GlassCard({ fillHeight: true }) {
+              this.directoryListing()
+            }
+          }.width('100%').layoutWeight(1)
         } else {
-          Grid() {
-            ForEach(this.rows(), (row: WorkdirEntry) => {
-              GridItem() { this.item(row, false) }
-                  .onVisibleAreaChange([0, 0.25], (visible: boolean, ratio: number): void => {
-                    this.thumbnailVisible(row, visible && ratio >= 0.25);
-                  })
-            }, (row: WorkdirEntry): string => row.path + ':' + row.modified)
-          }.columnsTemplate('1fr '.repeat(this.columns).trim()).rowsGap(8).width('100%').layoutWeight(1).cachedCount(5)
+          this.directoryListing()
         }
-        }.layoutWeight(1).width('100%')
-          .onRefreshing((): void => { void this.pullRefresh(); })
         if (!this.searching) {
           Text(this.entries.filter((row: WorkdirEntry): boolean => row.folder).length + ' 个文件夹、' +
             this.entries.filter((row: WorkdirEntry): boolean => !row.folder).length + ' 个文件')
