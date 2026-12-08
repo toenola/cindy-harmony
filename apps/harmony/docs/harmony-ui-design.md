@@ -70,9 +70,11 @@
 | `overlay / task_list_overlay` | `#66262626 / #73000000`、`#59262626 / #73000000` | 旧自绘遮罩，后续迁原生弹层遮罩，不按相近颜色改透明度 |
 | `message_action_surface / chat_header_surface` | `#F6F6F6 / #803B3B3B`、`#E6F8F8F6 / #CC1F1F1E` | 旧动作层和半透明标题底；页迁移时改系统材质而非冒充不透明卡色 |
 | `composer_glass_surface / composer_control_surface / composer_hairline` | `#E6FFFFFF / #E62C2C2A`、`#99FFFFFF / #993C3C3A`、`#59D7D7D4 / #593C3C3A` | 输入区现有玻璃材质的配对回退，保留 alpha 层次 |
-| `glass_sheet_base` | `#8CE6E6EA / #8C2C2C2A` | 两层玻璃的底层：模型选择器弹层面板，作为 `backgroundEffect`（半径 24、饱和度 1.6）的色层，约 55%，浅色偏冷灰 |
-| `glass_content_card` | `#EBFFFFFF / #C7121212` | 两层玻璃的上层：弹层里的分组卡片，不加模糊；深色取 Mobile `surfaceTranslucent`（约 78%），浅色用更白的约 92%，与底层拉开 |
-| `glass_floating_chip` | `#9EF9F9F6 / #9E1E1E1E` | AI 推荐回复胶囊，作为 `backgroundEffect`（半径 24、饱和度 1.6）的色层，约 62% |
+| `glass_sheet_base` | `#59F9F9F7 / #591E1E1E` | 两层玻璃的底层（模型选择器弹层），作为 `backgroundEffect`（半径 30、饱和度 1.6）的色层，中性色约 35%，不压暗也不偏灰 |
+| `glass_content_card / glass_content_card_sheen` | `#73F9F9F7 / #731E1E1E`、`#80FFFFFF / #802A2A2A` | 两层玻璃的上层（弹层里的分组卡片），不加模糊；和底层同一明度，只实一档，顶部到 45% 处有光泽渐变 |
+| `glass_floating_chip / glass_floating_chip_sheen` | `#8CF9F9F7 / #8C1E1E1E`、`#99FFFFFF / #992A2A2A` | AI 推荐回复胶囊，`backgroundEffect`（半径 30、饱和度 1.6）之上的渐变色层，约 55% |
+| `glass_rim_top / glass_rim_side / glass_rim_bottom` | `#CCFFFFFF / #40FFFFFF`、`#59FFFFFF / #1AFFFFFF`、`#26FFFFFF / #0DFFFFFF` | 玻璃面的 1px 高光边，上亮下暗，用于弹层、卡片和胶囊 |
+| `glass_shadow` | `#1F000000 / #66000000` | 玻璃面的柔和阴影，模糊半径 24、向下偏移 6 |
 | `chat_fab_surface / chat_fab_border` | `#CCFFFFFF / #CC2C2C2A`、`#59D7D7D4 / #593C3C3A` | 悬浮回退，待页面跟宿主材质收敛 |
 | `chat_overlay_surface / chat_overlay_text` | 两态 `#E6000000 / #FFFFFF`（底/前景） | 图片等媒体覆盖层保持深底配浅字，禁用作一般 UI |
 | `usage_chart_teal`、`usage_chart_pink`、`usage_chart_purple`、`usage_chart_other`、`usage_quota_plenty` | `#53a89d / #75bfb4`、`#df83b0 / #e79fc1`、`#ab7bc6`、`#969696`、`#14B8A6 / #2DD4BF` | 数据分类和额度刻度，不是操作色。分类与操作、警告语义分离 |
@@ -169,9 +171,9 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 | 层级（从内容向上） | 材质规则 |
 | --- | --- |
 | 内容层 | 不使用材质。 |
-| 贴内容的悬浮元素 | 运行状态胶囊和跳底按钮各自使用 `COMPONENT_REGULAR`，仅在控件可见时绘制。AI 推荐回复胶囊会盖住正文和消息操作行，因此用 `backgroundEffect`（半径 24、饱和度 1.6）加 `glass_floating_chip`，配 `composer_dock_hairline` 描边和 `OUTER_DEFAULT_XS` 阴影（用户决定，见 decision-log 2026-12-08）。 |
+| 贴内容的悬浮元素 | 运行状态胶囊和跳底按钮各自使用 `COMPONENT_REGULAR`，仅在控件可见时绘制。AI 推荐回复胶囊会盖住正文和消息操作行，因此用 `backgroundEffect`（半径 30、饱和度 1.6）加 `glass_floating_chip` 渐变，配高光边和 `glass_shadow` 柔和阴影（用户决定，见 decision-log 2026-12-08）。 |
 | 常驻悬浮层 | 会话整片底部背板、批量操作栏用 `COMPONENT_THICK`。HDS 标题栏和 HdsTabs 底栏沿用原生 `systemMaterialEffect` 的 IMMERSIVE / ADAPTIVE，自定义浮动图标背板用 `COMPONENT_REGULAR`。 |
-| 临时弹层 | 自绘 UiPaneSheet 使用 `COMPONENT_ULTRA_THICK` 加语义半透明底色，保证正文可读。模型选择器例外，使用 `glass` 变体，做成两层玻璃：面板直接设 `backgroundEffect`（半径 24、饱和度 1.6），色层为约 55% 的 `glass_sheet_base`；`COMPONENT_ULTRA_THICK` 会把背景抹成均匀色块，透不出内容，所以不用；分组卡片用约 78% 的 `glass_content_card`、不再加模糊，配浮层阴影和发丝描边（用户决定，见 decision-log 2026-12-08）。模糊不要写在 `.background(@Builder)` 的子节点上，模拟器实测这样不会模糊背后内容。系统菜单和弹窗继续使用各自原生能力。 |
+| 临时弹层 | 自绘 UiPaneSheet 使用 `COMPONENT_ULTRA_THICK` 加语义半透明底色，保证正文可读。模型选择器例外，使用 `glass` 变体，做成两层玻璃：面板直接设 `backgroundEffect`（半径 30、饱和度 1.6），色层为约 35% 的中性 `glass_sheet_base`；`COMPONENT_ULTRA_THICK` 会把背景抹成均匀色块，透不出内容，所以不用；分组卡片与底层同一明度、只实一档，不再加模糊，层次靠上亮下暗的高光边、柔和阴影和顶部光泽，不靠明暗差（用户决定，见 decision-log 2026-12-08）。模糊不要写在 `.background(@Builder)` 的子节点上，模拟器实测这样不会模糊背后内容。系统菜单和弹窗继续使用各自原生能力。 |
 
 模拟器实测，贴内容悬浮的小胶囊和圆按钮使用 `BlurStyle.COMPONENT_REGULAR`，浅色下
 `COMPONENT_THIN` 几乎看不出。常驻悬浮层仍用 `COMPONENT_THICK`，自绘弹层仍用

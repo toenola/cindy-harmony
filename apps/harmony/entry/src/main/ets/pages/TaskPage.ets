@@ -90,6 +90,7 @@ import { LevelMode } from '@kit.ArkUI';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { TaskMoveDivider } from '../components/task/TaskMoveDivider';
 import { ModelSourceRail } from '../components/model-picker/ModelSourceRail';
+import { GLASS_RIM_WIDTH, glassCardSheen, glassRimColors, glassShadow } from '../components/common/GlassSurface';
 import { ModelProviderGroupHeading } from '../components/model-picker/ModelProviderGroupHeading';
 import { pickerComputerSources, pickerPillPresentation, pickerSourceKey } from '../core/model-routing/ModelPickerPresentation';
 import { ComposerPillChoice, composerPillChoices, pillSpeedFromRow, rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
@@ -10477,7 +10478,8 @@ export struct TaskPageContent {
         })
       }, (option: ComposerModelOption) => composerModelKey(option) + ':' + option.pickerHarness + ':' + option.pickerConfigurationId)
 
-    }.width('100%').backgroundColor($r('app.color.glass_content_card')).borderRadius(UI_RADIUS_CARD).clip(true)
+    }.width('100%').linearGradient(glassCardSheen()).border({ width: GLASS_RIM_WIDTH, color: glassRimColors() })
+      .borderRadius(UI_RADIUS_CARD).shadow(glassShadow()).clip(true)
     }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
   }
 

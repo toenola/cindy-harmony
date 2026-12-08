@@ -201,8 +201,14 @@
     {"name": "usage_chart_amber", "value": "#986018"},
     {"name": "project_symbol_brand_accent", "value": "#F70121"},
     {"name": "floating_control_rim", "value": "#00000000"},
-    {"name": "glass_sheet_base", "value": "#8CE6E6EA"},
-    {"name": "glass_content_card", "value": "#EBFFFFFF"},
-    {"name": "glass_floating_chip", "value": "#9EF9F9F6"}
+    {"name": "glass_sheet_base", "value": "#59F9F9F7"},
+    {"name": "glass_content_card", "value": "#73F9F9F7"},
+    {"name": "glass_content_card_sheen", "value": "#80FFFFFF"},
+    {"name": "glass_floating_chip", "value": "#8CF9F9F7"},
+    {"name": "glass_floating_chip_sheen", "value": "#99FFFFFF"},
+    {"name": "glass_rim_top", "value": "#CCFFFFFF"},
+    {"name": "glass_rim_side", "value": "#59FFFFFF"},
+    {"name": "glass_rim_bottom", "value": "#26FFFFFF"},
+    {"name": "glass_shadow", "value": "#1F000000"}
   ]
 }

@@ -285,19 +285,20 @@ Mobile 首页会把执行中的 Worker 投影到 Lead 行，详情标题与执�
   - 额度不再出现在行内。
 - **重名**：分组标题保留为一行轻量文字，格式为「来源 · 账号 · 电脑」，用来区分同名模型。同一分组里出现的其他 Harness 行，在模型名后加一个 14vp 的引擎标记，例如 π 下的 GPT-6.2-Sol。
 - **材质**：系统沉浸光感（`systemMaterial`）只在标题栏、底部 TabBar 和系统弹层中生效，菜单和弹层上会闪烁（见 overlay-standard §2）。因此用组件模糊做两层玻璃，参照 Mobile iOS 的「系统半透明弹层 + 半透明分组卡片」：
-  - 底层是弹层面板：直接在面板上设置 `backgroundEffect({ radius: 24, saturation: 1.6, color: glass_sheet_base })`。底色浅色 `#8CE6E6EA`（约 55%，偏冷灰），深色 `#8C2C2C2A`（约 55%），让背后内容以模糊的形状、颜色和明暗透出来。另加系统浮层阴影 `OUTER_FLOATING_MD` 和发丝描边。
-  - 上层是内容卡片：每组模型行放在圆角 20 的卡片里，卡片本身不再加模糊，分组标题在卡片上方。卡片底色 `glass_content_card`：深色取 Mobile `surfaceTranslucent` 的值 `rgba(18,18,18,0.78)`，即 `#C7121212`；浅色为了让卡片和偏灰的底层明显分开，用更白更实的 `#EBFFFFFF`（约 92%）。
+  - 底层是弹层面板：直接在面板上设置 `backgroundEffect({ radius: 30, saturation: 1.6, color: glass_sheet_base })`。底色是中性浅色 `#59F9F9F7` 或中性深色 `#591E1E1E`（约 35%），不压暗也不偏灰，主要靠背后模糊的内容出效果。面板顶边和两侧有一圈上亮下暗的高光边，并带一层柔和阴影，取值和卡片相同。
+  - 上层是内容卡片：每组模型行放在圆角 20 的卡片里，卡片本身不再加模糊，分组标题在卡片上方。卡片和底层属于同一明度：底色 `glass_content_card` 只比底层实一档（浅色 `#73F9F9F7`、深色 `#731E1E1E`，约 45%），顶部有一层从 `glass_content_card_sheen`（浅色 `#80FFFFFF`、深色 `#802A2A2A`）渐变到 45% 处的光泽。浮起感靠 1px 高光边：顶边 `glass_rim_top`（浅色 `#CCFFFFFF`、深色 `#40FFFFFF`），两侧 `glass_rim_side`（`#59FFFFFF` / `#1AFFFFFF`），底边 `glass_rim_bottom`（`#26FFFFFF` / `#0DFFFFFF`）；再加柔和阴影：模糊半径 24、向下偏移 6，颜色 `glass_shadow`（浅色 `#1F000000`、深色 `#66000000`）。这几组取值集中在 `components/common/GlassSurface.ets`。
   - 其他 `UiPaneSheet` 仍使用 `COMPONENT_ULTRA_THICK` 加语义底色。
   - 2026-12-08 的调整过程：
     - 最初模糊写在 `.background(@Builder)` 的子节点上，用的是 `COMPONENT_THICK`、没有底色，背后文字仍清晰可读。
     - 改成直接设在面板上、底色约 85% 后，用户反馈「看起来完全不透明」，并给出 iOS 截图作参照。
     - 第三版做成两层：底层约 55%、卡片约 78%，模糊仍为 `COMPONENT_ULTRA_THICK`。模拟器上深色层次清楚，但两种模式下底层都看不到背后的内容：最强一档组件模糊会把背景抹成一片均匀的颜色，只降底色没有用；浅色下卡片和底层也几乎分不开。
-    - 现改为 `backgroundEffect` 中等半径 24vp、饱和度 1.6，底层偏冷灰，浅色卡片更白，即上面的取值。
+    - 第四版改用 `backgroundEffect` 中等半径 24vp、饱和度 1.6，底层偏冷灰约 55%，浅色卡片约 92% 白。用户反馈模型行「像被高亮了」：靠明暗差做层次被否定，要求底层更透、不压暗，Z 轴用玻璃质感和光影表现。
+    - 现为第五版：底层和卡片明度接近，层次靠高光边、柔和阴影和顶部光泽，即上面的取值。
 - **高度与行**：弹层默认高度改为窗格的 78%（新增 `UiPaneSheetDetent.Tall`），仍可上拉到 92%；行高最小值从 52 降为 48。行尾菜单图标改用应用内统一的 `sys.symbol.ellipsis_circle`。
 - **来源栏的电脑名**：与 Mobile `UnifiedModelPickerView` 一致，本机来源不加标签；其他电脑的来源前面依次是一条竖分隔线和电脑名（小号三级文字），用来标出这些来源属于哪台电脑。
 - **AI 推荐回复胶囊**：用户真机反馈，悬浮在输入框上方的推荐回复胶囊盖住正文和消息操作行，可读性差。原来只有系统半透明色 `comp_background_tertiary`，没有模糊。
-  - 现在和弹层底层一样，直接在胶囊上设置 `backgroundEffect({ radius: 24, saturation: 1.6, color: glass_floating_chip })`，底色为浅色 `#9EF9F9F6`、深色 `#9E1E1E1E`（约 62%）。
-  - 另加 1vp `composer_dock_hairline` 描边（与输入框胶囊相同）和 `OUTER_DEFAULT_XS` 柔和阴影（与悬浮按钮相同）。
+  - 现在胶囊用和卡片同一套玻璃表现：直接在胶囊上设置 `backgroundEffect({ radius: 30, saturation: 1.6 })`，底色是从 `glass_floating_chip_sheen`（浅色 `#99FFFFFF`、深色 `#992A2A2A`）到 `glass_floating_chip`（浅色 `#8CF9F9F7`、深色 `#8C1E1E1E`，约 55%）的渐变，并带同样的高光边和柔和阴影。
+  - 胶囊没有底层衬托，又盖在会滚动的正文上，所以底色比卡片实一档，保证文字清楚。
   - Mobile 在支持的 iOS 上用 regular 液态玻璃，其他平台用不透明的 `surfaceElevated`。鸿蒙取接近 regular 液态玻璃的效果：背后正文糊成可辨的柔和形状，胶囊文字依然清楚。
   - 胶囊的位置、点按采用和横滑关闭都没有改。
 - **输入框胶囊**：Mobile `ComposerModelEffortPill` 保留了单独的思考强度点按区，因此鸿蒙输入框胶囊的强度菜单维持不变。
