@@ -145,6 +145,25 @@ function delegationScopeValid(value) {
   const s = value;
   return Object.keys(s).length === 3 && typeof s.memberId === "string" && ID_PATTERN.test(s.memberId) && typeof s.guestSubject === "string" && ID_PATTERN.test(s.guestSubject) && Number.isSafeInteger(s.memberVersion) && s.memberVersion >= 1;
 }
+var STUN_HOST_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+function isAgentNetStunHost(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 253) return false;
+  const labels = value.split(".");
+  if (!labels.every((label) => STUN_HOST_LABEL.test(label))) return false;
+  if (!labels.every((label) => /^\d+$/.test(label))) return true;
+  return labels.length === 4 && labels.every((label) => Number(label) <= 255 && (label === "0" || !label.startsWith("0")));
+}
+function agentNetStunServer(apiBase, info) {
+  if (!info || typeof info !== "object") return null;
+  const { udpPort, stunHost } = info;
+  if (typeof udpPort !== "number" || !Number.isInteger(udpPort) || udpPort < 1 || udpPort > 65535) return null;
+  if (isAgentNetStunHost(stunHost)) return stunHost + ":" + udpPort;
+  try {
+    return new URL(apiBase).hostname + ":" + udpPort;
+  } catch {
+    return null;
+  }
+}
 function certificatePayload(c) {
   return JSON.stringify([
     "cindy-agent-net/certificate/2",
@@ -349,6 +368,9 @@ function parseSharedTaskPeer(value) {
   }
 }
 
+// ../../packages/device-link/src/sessionDeletion.ts
+var SESSION_DELETE_STATUS_CHANNEL = "local-db:sessions:delete-status:v1";
+
 // ../../packages/device-link/src/filePeerRuntime.ts
 var RPC_BODY_MAX_BYTES = 1024 * 1024;
 
@@ -369,6 +391,157 @@ var MACHINE_STATUS_CHANNEL = "maker:machine:status";
 // ../../packages/device-link/src/agentNetSwitch.ts
 var AGENT_NET_SWITCH_CHANNEL = "device-link:agent-net-switch:v1";
 var AGENT_NET_SWITCH_TIMEOUT_MS = 15e3;
+
+// ../../packages/device-link/src/sshAccess.ts
+var SSH_ACCESS_CHANNEL = "device-link:ssh-access:v1";
+var SSH_ACCESS_MAX_KEY_TEXT_CHARS = 4096;
+var KEY_A = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7";
+var KEY_B = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaGP9ZBWsUOAER5H5Zf4eYmzMBURk1Zj2heBDSMKSOi";
+var ENDPOINT = {
+  user: "ubuntu",
+  port: 22,
+  addresses: [{ kind: "public", host: "203.0.113.7" }, { kind: "lan", host: "10.0.0.5" }, { kind: "mdns", host: "studio.local" }],
+  hostKeys: [KEY_B]
+};
+var SSH_ACCESS_EXAMPLES = {
+  publicKey: {
+    valid: [
+      { input: KEY_A, expected: { publicKey: KEY_A, comment: null } },
+      { input: `${KEY_A} dash@laptop
+`, expected: { publicKey: KEY_A, comment: "dash@laptop" } },
+      { input: `  ${KEY_B}	work key  `, expected: { publicKey: KEY_B, comment: "work key" } }
+    ],
+    invalid: [
+      "",
+      `from="10.0.0.1" ${KEY_A}`,
+      `command="/bin/true" ${KEY_A}`,
+      `${KEY_A}
+${KEY_B}`,
+      `${KEY_A}\r
+\r
+`,
+      `${KEY_A} bad\0comment`,
+      "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDP863DXU2kt+JxGl4OIGkm5niIiGGWywhJGTjR7FoN",
+      "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7",
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr",
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7==",
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAQJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7",
+      `${KEY_A} ${"x".repeat(SSH_ACCESS_MAX_KEY_TEXT_CHARS)}`
+    ]
+  },
+  request: {
+    valid: [
+      { input: { action: "status" }, expected: { action: "status" } },
+      { input: { action: "status", future: true }, expected: { action: "status" } },
+      { input: { action: "enroll", requestId: "enroll-0001", publicKey: KEY_A }, expected: { action: "enroll", requestId: "enroll-0001", publicKey: KEY_A } },
+      { input: { action: "withdraw", requestId: "withdraw_0001" }, expected: { action: "withdraw", requestId: "withdraw_0001" } }
+    ],
+    invalid: [
+      null,
+      [],
+      { action: "unknown" },
+      { action: "enroll", requestId: "short", publicKey: KEY_A },
+      { action: "enroll", requestId: "enroll-0001", publicKey: `${KEY_A} comment` },
+      { action: "enroll", requestId: "enroll-0001", publicKey: `${KEY_A}
+` },
+      { action: "enroll", requestId: "enroll-0001", publicKey: `no-pty ${KEY_A}` },
+      { action: "enroll", requestId: "enroll-0001" },
+      { action: "withdraw", requestId: "has space 0001" },
+      { action: "withdraw" }
+    ]
+  },
+  status: {
+    valid: [
+      {
+        input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 42, endpoint: ENDPOINT },
+        expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 42, endpoint: ENDPOINT }
+      },
+      {
+        input: {
+          version: 2,
+          enabled: true,
+          blocked: "NEW_REASON",
+          authorized: false,
+          revision: 0,
+          extra: { a: 1 },
+          endpoint: { ...ENDPOINT, addresses: [{ kind: "relay", host: "r.example.com" }, { kind: "lan", host: "fd00::5" }] }
+        },
+        expected: {
+          version: 2,
+          enabled: true,
+          blocked: "UNKNOWN",
+          authorized: false,
+          revision: 0,
+          endpoint: { ...ENDPOINT, addresses: [{ kind: "lan", host: "fd00::5" }] }
+        }
+      },
+      {
+        input: {
+          version: 1,
+          enabled: true,
+          blocked: null,
+          authorized: true,
+          revision: 7,
+          endpoint: { ...ENDPOINT, addresses: [{ kind: "lan", host: "a.local\nProxyCommand evil" }], hostKeys: [`${KEY_A}
+Host *`] }
+        },
+        expected: {
+          version: 1,
+          enabled: true,
+          blocked: null,
+          authorized: true,
+          revision: 7,
+          endpoint: { ...ENDPOINT, addresses: [], hostKeys: [] }
+        }
+      },
+      {
+        input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: { ...ENDPOINT, user: "root\nHost *" } },
+        expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: null }
+      },
+      {
+        input: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null },
+        expected: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null }
+      }
+    ],
+    invalid: [
+      null,
+      { enabled: "yes", blocked: null, authorized: true, revision: 1, endpoint: null },
+      { enabled: true, blocked: null, authorized: true, revision: -1, endpoint: null },
+      { enabled: true, blocked: null, authorized: true, revision: 1.5, endpoint: null },
+      { enabled: true, blocked: null, revision: 1, endpoint: null }
+    ]
+  },
+  announce: {
+    valid: [
+      { input: { version: 1, enabled: true, revision: 9, authorized: false }, expected: { version: 1, enabled: true, revision: 9, authorized: false } },
+      { input: { enabled: false, revision: 0, authorized: false, extra: "x" }, expected: { version: 1, enabled: false, revision: 0, authorized: false } }
+    ],
+    invalid: [null, { enabled: true, revision: "9", authorized: false }, { enabled: true, revision: 9 }]
+  }
+};
+
+// ../../packages/device-link/src/peerAppUpdate.ts
+var PEER_APP_UPDATE_CHANNEL = "device-link:peer-app-update:v1";
+var PEER_APP_UPDATE_TIMEOUT_MS = 2e4;
+
+// ../../packages/device-link/src/deviceRemoteSettings.ts
+var DEVICE_REMOTE_SETTINGS_CHANNEL = "device-link:remote-settings:v1";
+var DEVICE_REMOTE_SETTINGS_TIMEOUT_MS = 3e4;
+
+// ../../packages/device-link/src/wol.ts
+var WOL_WAKE_CHANNEL = "device-link:wol:wake:v1";
+var WOL_WAKE_TIMEOUT_MS = 15e3;
+var WOL_PEER_VERDICT_TTL_MS = 15 * 6e4;
+
+// ../../packages/device-link/src/voiceCall.ts
+var DL_VOICE_CALL_CHANNEL = "device-link:voice:call";
+
+// ../../packages/device-link/src/remoteTerminal.ts
+var DL_REMOTE_TERMINAL_CHANNEL = "device-link:remote-terminal:v1";
+var REMOTE_TERMINAL_MAX_INPUT_BYTES = 16 * 1024;
+var REMOTE_TERMINAL_MAX_PUSH_BYTES = 8 * 1024;
+var REMOTE_TERMINAL_PENDING_MAX_BYTES = 32 * 1024;
+var REMOTE_TERMINAL_RING_MAX_BYTES = 128 * 1024;
 
 // ../../packages/device-link/src/providerGroup.ts
 var PROVIDER_GROUP_REMOTE_CHANNEL = "provider-group:remote";
@@ -392,6 +565,7 @@ var READ_RESULT_ACCEPT_BYTES = 2 * 1024 * 1024;
 var ORCA_REMOTE_WORKER_CAPS_CHANNEL = "maker:orca:remote-worker:caps";
 var ORCA_REMOTE_WORKER_MODELS_CHANNEL = "maker:orca:remote-worker:models";
 var ORCA_REMOTE_WORKER_OPEN_CHANNEL = "maker:orca:remote-worker:open";
+var ORCA_REMOTE_WORKER_ARCHIVE_CHANNEL = "maker:orca:remote-worker:archive";
 var ORCA_REMOTE_WORKER_RELEASE_CHANNEL = "maker:orca:remote-worker:release";
 var ORCA_REMOTE_WORKER_BRIDGE_CHANNEL = "maker:orca:remote-worker:bridge";
 var ORCA_EXECUTION_DEVICES_CHANNEL = "maker:orca:execution-devices";
@@ -423,11 +597,15 @@ var SETUP_SNAPSHOT_LIMITS = {
 
 // ../../packages/device-link/src/setupTransfer.ts
 var SETUP_TRANSFER_CHANNEL = "maker:setup-transfer";
+var SETUP_TRANSFER_SKILL_CHUNK_BYTES = 700 * 1024;
+var SETUP_TRANSFER_SKILL_MAX_BYTES = 10 * 1024 * 1024;
 var SETUP_TRANSFER_TIMEOUT_MS = 5 * 6e4;
 var SETUP_TRANSFER_CONFIRM_MS = 2 * 6e4;
+var MAX_SKILL_CHUNK_BASE64_LEN = Math.ceil(SETUP_TRANSFER_SKILL_CHUNK_BYTES / 3) * 4;
 
 // ../../packages/device-link/src/companionCloud.ts
 var COMPANION_CLOUD_CAPS_CHANNEL = "maker:companion-cloud:caps";
+var COMPANION_CLOUD_LEGACY_SKILL_MAX_BODY_BYTES = 64 * 1024;
 var COMPANION_LIVE_CHANNEL = "maker:companion-live:read";
 var COMPANION_CLOUD_TARGETS_CHANNEL = "maker:companion-cloud:targets";
 var COMPANION_CLOUD_HAND_OVER_CHANNEL = "maker:companion-cloud:hand-over";
@@ -449,12 +627,14 @@ var REMOTE_RESOURCE_CHANNELS = [
 ];
 var MAX_ACTION_INPUT_BYTES = 64 * 1024;
 
+// ../../packages/device-link/src/topics.ts
+var TASK_ACTIVITY_SNAPSHOT = "agent-island:task-activity";
+
 // ../../packages/device-link/src/remoteDesktopIce.ts
 var REMOTE_DESKTOP_ICE_CONFIG_TIMEOUT_MS = 8e3;
 var REMOTE_DESKTOP_OFFER_BUDGET = {
   captureReadyMs: 1e4,
   platformStatusMs: 8e3,
-  // Windows Node-API probe: pipe open 3s, write 5s, and ready read 5s.
   platformHandshakeMs: 13e3,
   sourcesMs: 5e3,
   hostMs: 18e3
@@ -490,34 +670,25 @@ var DL_TELEGRAM_STATUS_CHANNEL = "device-link:telegram:status";
 var DL_TELEGRAM_SET_ONLINE_CHANNEL = "device-link:telegram:set-online";
 var DL_VOICE_DICTIONARY_LEARNING_CHANNEL = "device-link:voice:dictionary-learning";
 var DL_VOICE_DICTIONARY_GET_CHANNEL = "device-link:voice:dictionary:get";
+var DL_VOICE_DICTIONARY_MUTATE_CHANNEL = "device-link:voice:dictionary:mutate";
 var CORE_INVOKE_CHANNELS = [
-  // —— 会话生命周期 ——
   "maker:create-session",
   "maker:close-session",
   "maker:abort-session",
   "maker:send",
-  // Task-bound official MCP App bridge. No credentials or arbitrary endpoint selection.
   "maker:mcp-apps:v1",
+  "maker:answer-plugin-call:v1",
   DL_SESSION_HANDOFF_CHANNEL,
   "maker:steer",
-  // 控制端输入框开始打字时，请被控端提前启动该任务的 Agent。被控端只对普通任务、
-  // 本机运行的 Agent 生效，限量并空闲回收；旧被控端 CHANNEL_NOT_ALLOWED → 控制端静默忽略。
   "maker:session:prewarm",
   "maker:list-active",
   "maker:any-session-in-turn",
   "maker:session-in-turn",
-  // Review evidence and the Reviewer session are created on the data-owning
-  // device. The handler remains host-owned; this only permits the explicit
-  // start request to cross the device-link tunnel.
   "maker:review:start",
-  // —— 输入队列(input queue 全集,无本机副作用)——
   DL_SESSION_REFERENCE_CAPABILITY_CHANNEL,
   "maker:input:get-projection",
   "maker:input:enqueue",
   "maker:input:compact",
-  // 手动压缩(pi 原生 compact,capability-aware):上下文环 / 会话菜单对远程 pi 会话
-  // 隧道到被控端执行。业务 handler 无 sender / 本机 UI 副作用,真相在被控端。
-  // 长 LLM 摘要请求可能远超默认 30s → INVOKE_TIMEOUT_OVERRIDES_MS 覆盖(见下)。
   "maker:compact-session",
   "maker:input:steer",
   "maker:input:stop",
@@ -528,227 +699,121 @@ var CORE_INVOKE_CHANNELS = [
   "maker:input:cancel-usage-limit-wait",
   "maker:input:remove",
   "maker:input:update-text",
-  // 整条内容替换(文本+附件),手机端排队消息复用 composer 编辑;老被控端无 handler →
-  // CHANNEL_NOT_ALLOWED,控制端按「仅文本变化降级 update-text / 附件变化提示升级」处理。
   "maker:input:update-content",
   "maker:input:move",
   "maker:input:set-expanded",
   "maker:input:set-interaction-lock",
   "maker:input:set-edit-lock",
+  "maker:input:set-hold",
   "maker:input:clear-session",
-  // device-link:auth error 重试失败/放弃时控制端调此补落被控端 DB;被控端 main 执行无 sender 依赖。
   "maker:persist-turn-error-deferred",
-  // —— 交互审批(permission / ask / plan)——
   "maker:resolve-interaction",
-  // 打开/重连/刷新会话时拉当前挂起交互快照,重建可操作面板(只读)。
   "maker:get-pending-interactions",
-  // —— 运行时切换 ——
   "maker:set-model",
-  // 同一会话 Claude Code / Codex 切换采用 pending intent：写入口只登记意图，
-  // 只读入口供控制端重连后恢复 main 权威状态；两者都无 event.sender / 本机 UI 副作用。
   "maker:switch-session-agent",
   "maker:get-session-agent-switch-intent",
   "maker:set-effort",
   "maker:set-permission-mode",
   "maker:set-fast-mode",
-  // Pi 本机模型思考开关。runtime-only，无 session 列；老被控端无 handler →
-  // CHANNEL_NOT_ALLOWED，控制端按 capabilities.thinkingToggle 隐藏入口。
   "maker:set-thinking-enabled",
-  // 计划模式一级开关(runtime-only, 持久化经 dispatch persistRemoteSetting 回流)。
-  // 老被控端无 handler → CHANNEL_NOT_ALLOWED → 控制端 UI 本就按 capabilities.planMode 缺失隐藏入口。
   "maker:set-plan-mode",
-  // 任务级工作上下文窗口档位(会话级设置, 无本机 shell/UI 副作用; 控制端 DB 是被控端那份,
-  // 写本机不生效)。被控端落库并应用到活实例。老被控端无 handler → CHANNEL_NOT_ALLOWED
-  // → 控制端提示「该设备版本不支持」并保留原档位。
   "maker:set-context-window-budget",
-  // 任务级窗口边界的只读查询(路由默认/物理上限/该路由模型级上限):控制端打开远程档位
-  // 菜单时拉一次,才能给出「更大」的档位。无 event.sender / 无本机副作用,不写任何存储。
-  // 老被控端无 handler → CHANNEL_NOT_ALLOWED → 控制端退回「只允许收紧」。
   "maker:get-context-window-bounds",
+  "maker:model-context-limit:get",
   "maker:set-extra-dirs",
   "maker:set-writable-dirs",
-  // Pi 原生分支树:只读快照 + 当前会话内导航。导航业务 handler 在被控端原子同步
-  // SDK leaf 与 SQLite 可见时间线，不依赖 sender/窗口，真相也只在被控端。
   "maker:get-session-tree",
   "maker:navigate-session-tree",
-  // 会话「非选中模型」effort/fast 写穿(控制端 → 被控端):控制端纯显示,改非选中行的预设记忆时
-  // 通知被控端,被控端调它原来的本地 setter(setSessionModelEffort/Fast)写真实存储。选中模型仍走
-  // maker:set-model/effort/fast-mode + sessions:patched,不经此 channel。被控端转发给自身 renderer
-  // 执行(无 sender 依赖、无本机副作用)。老被控端无 handler → CHANNEL_NOT_ALLOWED → 控制端吞掉降级。
   "maker:set-session-model-pref",
-  // —— 能力查询 ——
+  "model-groups:get",
+  "model-groups:resolve",
+  "model-groups:commit",
+  "model-groups:bind-session",
+  "model-groups:unbind-session",
+  "model-groups:get-session-binding",
+  "model-groups:switch-offer",
+  "model-groups:route-note",
   "maker:get-capabilities",
   "maker:list-available-agents",
-  // 插件提供的执行引擎(docs/plans/acp-plugin-bridge.md，只读)：手机在被控电脑上新建 / 切换到插件
-  // 引擎时读那台的引擎列表(名称、图标、模型、思考深度、工作模式)；刷新只请那台的插件重新上报模型
-  // (插件各自冷却)。数据真相在被控端，无 sender 依赖、无本机 UI 副作用。老被控端无此准入 →
-  // CHANNEL_NOT_ALLOWED → 控制端按「没有插件引擎」隐藏入口。
   "maker:list-plugin-engines",
   "maker:refresh-plugin-engines",
   "maker:get-plugin-engine-usage",
-  // device-link 远程草稿镜像(只读):控制端为被控设备新建项目草稿时,读被控端**当前 New Maker
-  // 草稿**在该 vendor 的完整选择(model/effort/fast/permission/source),1:1 seed 控制端草稿。
-  // 数据真相在被控端(其 renderer 草稿),无 sender 依赖、无本机副作用 → 准入。老被控端无此 handler
-  // → 控制端收 CHANNEL_NOT_ALLOWED → 回退被控端 capabilities 默认。
   "maker:get-new-maker-defaults",
   "maker:model-favorites:get",
   "maker:model-favorites:apply",
-  // 协同创建 Worker 的角色清单与每个角色的记忆(任务文字、权限、模型路线):真相在被控端当前账号,
-  // 手机与远程控制的电脑只读写这一份。get 读被控端 renderer 镜像给 main 的快照;apply 只接受
-  // 「记下一次创建 / 移除一个角色」两种操作,由被控端转给自身 renderer 写回真源(无 sender 依赖、
-  // 无本机 UI 副作用)。老被控端无此 handler → 控制端收 CHANNEL_NOT_ALLOWED → 只显示内置角色、不记忆。
   "maker:worker-roles:get",
   "maker:worker-roles:apply",
-  // device-link 草稿「每个模型 effort/fast」写穿(控制端 → 被控端):控制端在远程项目草稿里改
-  // 选中 / 非选中模型的 effort/fast 时通知被控端,被控端调它原来的本地 setter(setEffortForModel /
-  // setFastModeForModel)写真实草稿;被控端 newMakerDraft 变更自动经既有 maker:sync-new-maker-draft
-  // re-mirror 回 main 并广播。被控端转发给自身 renderer 执行(无 sender 依赖、无本机副作用)。
-  // 老被控端无 handler → CHANNEL_NOT_ALLOWED → 控制端吞掉,退回一次性 pull 行为。
+  "maker:worker-permission-preference",
   "maker:apply-new-maker-draft-pref",
-  // device-link 草稿「新建会话默认启用 worktree」写穿(控制端 → 被控端):worktree 勾选记忆是
-  // 被控端 newMakerDraft 的 vendor 无关根字段,「这台工作端新建会话是否默认进 worktree」的真相
-  // 在被控端。被控端 handler 校验布尔后转发给自身 renderer 写真实草稿(无 sender 依赖、无本机
-  // UI 副作用);回读经 maker:get-new-maker-defaults + NEW_MAKER_DRAFT_CHANGED 回流。
-  // 老被控端无 handler → CHANNEL_NOT_ALLOWED → 控制端吞掉降级(勾选仅本次草稿生效)。
   "maker:apply-new-maker-worktree-pref",
-  // device-link 新建 worktree 源分支镜像:branch 选择属于被控端 canonical baseRepo,
-  // 控制端先按 repo 拉取、显式选择时写穿，被控端返回/广播带 revision 的权威 snapshot。
-  // GET 只读 main 内存镜像；APPLY 只更新该 repo 的 future-session 偏好，不执行 git/fs。
   "maker:get-new-maker-worktree-branch-pref",
   "maker:apply-new-maker-worktree-branch-pref",
-  // 被控端侧栏项目顺序(显示偏好,真相在被控端 Main)。GET 只读;APPLY 写被控端
-  // owner 作用域快照。不用 `:set` 后缀(全局设置写禁模式)。老被控端无 handler
-  // → CHANNEL_NOT_ALLOWED → 控制端吞掉,回退本机/按时间。
   "sidebar-settings:get-project-order",
   "sidebar-settings:apply-project-order",
-  // Host-owned project names are read-only on controllers. Local overrides and write channels stay local.
   "sidebar-settings:get-project-aliases",
   "sidebar-settings:set-project-info",
   "sidebar-settings:get-project-icon-image",
   "sidebar-settings:get-project-auto-icon",
-  // 模型供应商目录(只读):远程会话的模型选择器据此 1:1 镜像被控端的「供应商+模型」结构。
-  // 被控端 dispatch 在返回前剥离 routing 等执行字段(见 device-link/dispatch.ts),只回显示用字段。
   "maker:provider:list",
-  // 供应商分享(只读):被控电脑收到的、别人分享给它的供应商目录(经被控电脑代读，手机读不到
-  // 另一个账号的电脑)。只回显示用字段，供手机模型列表的远程供应商区域使用。
   "maker:provider-share:received-catalogs",
-  // PROVIDER_SHARE_RECEIVED_CATALOGS_CHANNEL
   "maker:model-catalog:read",
-  // Same-account task-host discovery + fixed read-only catalog/readiness operations.
-  // Git safety 设置(只读):远程 Codex Rewind 入口必须按被控端是否会创建 safety snapshot
-  // 决定显隐。SET/RESET 不放行,控制端不能改被控端全局偏好。
   "maker:git-safety:get",
-  // 会话标题旁的 Git / GitHub 上下文(分支、PR 引用与实时状态)必须在被控端查询,
-  // 因为控制端本地没有远端 session 的 DB、工作目录或 gh 登录态。
   "git-context:get-for-session",
   "git-context:pr-refs:list",
   "git-context:pr-refs:manage",
   "git-context:pr-status",
   "git-context:mr-status",
   "git-context:github-read",
-  // —— 通用远程资源面——
-  // 固定的 manifest / list / get / invoke 入口。业务模块只在被控端 provider
-  // registry 注册资源与动作，后续新增模块或动作不再扩张 device-link channel 表。
   ...REMOTE_RESOURCE_CHANNELS,
   "maker:settings:navigate",
-  // —— 读模型(被控端本地 DB 是数据真相)——
   "local-db:sessions:list",
   "local-db:task-tags:execute",
   "local-db:sessions:get",
-  // Bounded metadata reconciliation. Old hosts reject this; controllers fall back to GET.
+  SESSION_DELETE_STATUS_CHANNEL,
   "local-db:sessions:get-many",
-  // Read-only indexed task search for the remote Composer @ palette and the
-  // controller sidebar task search. Older controlled clients reject this
-  // channel and the controller falls back to the bounded legacy sessions:list
-  // projection.
   "local-db:conversations:search",
   DL_HISTORY_MESSAGES_CHANNEL,
   DL_HISTORY_QUERY_CHANNEL,
   "local-db:messages:list",
-  // Read-only visible history and recoverable work ranges; same session authorization as list.
   "local-db:messages:view",
   "local-db:messages:work-details",
   "local-db:messages:view-intent",
-  // 会话内搜索跳转定位(loadAroundMessage):只读,与 messages:list 同安全级。
   "local-db:messages:around",
-  // 以 message clientId 定位上下文,供移动端轻量跳转 / fork 来源定位；只读,与 messages:around 同安全级。
   "local-db:messages:around-client-id",
-  // 订阅形态会话「本会话价值」历史汇总(assistant agent_meta 估算值求和):只读聚合,
-  // 无 sender 依赖、无副作用,与 messages:list 同安全级。控制端底部 $ chip 的历史初值
-  // 必须查被控端(查本机是空库恒 0);老被控端无此 channel → CHANNEL_NOT_ALLOWED →
-  // 控制端吞错,仅靠已加载消息 + 实时 turn-cost 推送呈现部分值。
   "local-db:messages:estimatedSessionValue",
   "local-db:recent-workdirs:list",
-  // Host-owned project display names. No remote mutation of viewer preferences.
   "local-db:project-aliases:list",
-  // 窄口径写:从被控端「最近项目」列表移除一条(专用 handler,path 归一后按主键删,
-  // 幂等,不动 sessions / 磁盘)。控制端项目选择器的删除入口与本机语义对等;
-  // 老被控端无此 handler → CHANNEL_NOT_ALLOWED → 控制端隐藏/忽略删除能力即可。
   "local-db:recent-workdirs:remove",
-  // 窄口径元数据写:仅 status / title / pinnedAt(归档/删除/恢复/重命名/置顶)。专用
-  // handler、白名单字段、不是裸 update(update 写任意字段、不放行)。支撑远程删/归档/改名/置顶对等。
   "local-db:sessions:patch-meta",
   "local-db:sessions:project-archive",
-  // Atomic empty-task cleanup; older hosts reject the channel without deleting anything.
   "local-db:sessions:discard-unused",
-  // 只读:「疑似中断」(startedAt > endedAt)的 active 会话 id(错误红点数据源)。
-  // 与 sessions:list 同安全级。
   "local-db:sessions:interrupted-pending",
-  // 窄口径写:中断提示的「继续/忽略」—— 仅写 sessions.last_turn_ended_at = now
-  // (专用 handler,单字段幂等,不是裸 update)。远程会话的确认必须落被控端 DB,
-  // 否则重开会话提示复活。老被控端无此 handler → CHANNEL_NOT_ALLOWED → 控制端
-  // 吞错退化为本视图内存隐藏。
   "local-db:sessions:ack-interrupted",
-  // 窄口径写:error-tail-banner 的「关闭/忽略」——仅把 role='error' 行的 content
-  // merge dismissed:true(handler 内校验 role,原字段保留,不是裸 updateContent,
-  // updateContent 本身不放行)。远程会话的忽略必须落被控端 DB,否则重连/重拉后
-  // 红条复活。老被控端无此 handler → CHANNEL_NOT_ALLOWED → 控制端吞错退化为
-  // 本视图内存隐藏。
   "local-db:messages:dismiss-error",
-  // 消息菜单单条内容删除:在被控端清旧原生上下文并写 context rebuild handoff。
   "maker:message:delete",
-  // 订阅控制帧(push 驱动):被控端 dispatch 拦截执行,不落到 ipcMain handler。
-  // 列入 allowlist 作契约登记 + 老被控端不识别时回 CHANNEL_NOT_ALLOWED 供控制端探测能力(回退 poll)。
   DL_SUBSCRIBE_CHANNEL,
   DL_UNSUBSCRIBE_CHANNEL,
-  // 入方向媒体取件(被控端 dispatch 拦截执行,不落 ipcMain handler;契约登记 + 能力探测)。
   DL_MEDIA_FETCH_CHANNEL,
   FILE_PEER_CHANNEL,
   TASK_MIGRATION_CHANNEL,
-  // 新电脑设置(docs/product-rules/new-device-setup-migration.md):同账号新电脑读取这台电脑的
-  // 非秘密配置快照(只读，被控端 dispatch 拦截执行)。不含密钥、OAuth、IM 凭证、登录与系统授权，
-  // 不写被控端任何状态；共享任务访客与供应商分享受邀者在 dispatch 再拒一次。老版本无 handler →
-  // CHANNEL_NOT_ALLOWED，新电脑提示更新那台电脑。
   SETUP_SNAPSHOT_CHANNEL,
-  // 新电脑设置的密钥与 SSH 一步(同一规则页):新电脑请求复制指定连接的密钥、为它的新 SSH 公钥
-  // 在这台电脑能连上的服务器上授权。被控端必须由人在本机确认(显示请求电脑、逐项名称与校验码)
-  // 后才执行;密钥只以本次请求的临时公钥加密返回。OAuth 登录与私钥不经此通道。同样只给同账号电脑。
   SETUP_TRANSFER_CHANNEL,
-  // 远程切换连接方式(docs/product-rules/agent-net.md「远程切换其他电脑的连接方式」,2026-11-12 用户确认):
-  // 同账号电脑问这台电脑能不能打开 Agent-Net,并请它打开 / 关闭自己的「Agent-Net (Beta)」开关。
-  // 开了远程控制的电脑本来就能被远程跑 Agent,不多给权限;「仅使用 Agent-Net」从不远程改。被控端 dispatch
-  // 拦截执行，只给同账号电脑(共享任务访客与供应商分享受邀者再拒一次)。打开后必须在期限内经 Agent-Net
-  // 收到同一发起端的确认，否则被控端自己退回。老版本无 handler → CHANNEL_NOT_ALLOWED,发起端显示需要更新。
   AGENT_NET_SWITCH_CHANNEL,
-  // 远程 Agent(被控端 dispatch 拦截执行，不落 ipcMain handler)：在被控端用它自己的登录与
-  // 供应商运行 Agent，文件、命令与 Cindy 工具回到控制端执行。准入同 fs:list-dir 的论证：
-  // 同账号 + 被控端显式打开远程控制时，控制端本就能驱动被控端的 Agent；不进共享任务白名单。
+  SSH_ACCESS_CHANNEL,
+  PEER_APP_UPDATE_CHANNEL,
+  DEVICE_REMOTE_SETTINGS_CHANNEL,
+  WOL_WAKE_CHANNEL,
   REMOTE_AGENT_CHANNEL,
-  // 供应商组(被控端 dispatch 拦截执行，不落 ipcMain handler)：同账号电脑问组所在电脑该用组里哪台、
-  // 报告运行中的任务与需要冷却的电脑。只给同账号，分享受邀者与共享任务访客在 dispatch 再拒一次。
   PROVIDER_GROUP_REMOTE_CHANNEL,
-  // 出方向语音转写(被控端 dispatch 拦截执行,不落 ipcMain handler;复用被控端 ASR 配置)。
   DL_VOICE_TRANSCRIBE_CHANNEL,
-  // 临时 voice credential 同步(被控端 dispatch 拦截执行,不落 ipcMain handler;禁止泛化)。
   DL_VOICE_CREDENTIAL_SYNC_CHANNEL,
-  // voice dictionary learning evidence 回写(被控端 dispatch 拦截执行,不落 ipcMain handler)。
   DL_VOICE_DICTIONARY_LEARNING_CHANNEL,
-  // 手机拉取被控桌面的词典只读快照(被控端 dispatch 拦截执行,不落 ipcMain handler;
-  // 老被控端不识别时回 CHANNEL_NOT_ALLOWED,手机据此回退到「无词典」而不是报错)。
-  DL_VOICE_DICTIONARY_GET_CHANNEL
+  DL_VOICE_DICTIONARY_GET_CHANNEL,
+  DL_VOICE_DICTIONARY_MUTATE_CHANNEL,
+  DL_VOICE_CALL_CHANNEL,
+  DL_REMOTE_TERMINAL_CHANNEL
 ];
 var EXTENDED_INVOKE_CHANNELS = [
-  // —— Scheduler(读 + 改 schedule 都在被控端执行才有意义)——
   "maker:schedule:list",
   "maker:schedule:get",
   "maker:schedule:create",
@@ -769,33 +834,23 @@ var EXTENDED_INVOKE_CHANNELS = [
   "maker:schedule:mark-schedule-runs-read",
   "maker:schedule:list-templates",
   "maker:schedule:create-from-template",
-  // script 任务能力选择器的可用性探测:纯只读查询,意识状态在被控端才有意义
   "maker:schedule:script-capability-status",
-  // Status only: webhook-set-secret carries a credential and webhook-rotate-url replaces the
-  // address; both stay on the computer that runs the schedule.
   "maker:schedule:webhook-status",
   "maker:schedule:webhook-receiver",
-  // 同账号查看和释放云端地址；不携带密钥、不执行任务，不要求旧设备在线。
   "maker:schedule:webhook-account",
   "maker:schedule:webhook-release",
   "maker:schedule:webhook-restore",
-  // —— 会话未读已读回执(控制端真实展示会话内容后,把被控端的会话未读态清掉)——
-  // 准入:会话粒度状态操作(与 mark-run-read 同类),无 event.sender 依赖、无 shell/UI
-  // 副作用;语义在被控端执行才正确(灵动岛 / Dock 角标 / 侧栏红绿点的未读真相都在被控端
-  // main)。老被控端无此 channel → CHANNEL_NOT_ALLOWED → 控制端吞掉降级(仅本地清点)。
   "notification:clear-session-attention",
-  // Completed-card action, guarded by an owner-issued token before any mutation.
-  // Old hosts reject this channel; callers must not fall back to unguarded writes.
+  TASK_ACTIVITY_SNAPSHOT,
   "agent-island:completion-action",
-  // —— Project automation ——
   "maker:project-automation:reconcile",
   "maker:project-automation:pending-imports",
   "maker:project-automation:list-consents",
   "maker:project-automation:revoke-consent",
   "maker:project-automation:upsert-schedule",
   "maker:project-automation:remove-schedule",
-  // —— Orca 协同(Lead 控多 Worker;在被控端进程内编排)——
   "maker:worker:create",
+  "maker:worker:project-context",
   "maker:worker:dispatch-ui-assignment",
   "maker:worker:list",
   "maker:worker:switch-focus",
@@ -811,261 +866,102 @@ var EXTENDED_INVOKE_CHANNELS = [
   "local-db:orca-workflows:get-by-lead",
   "local-db:orca-workflows:get-by-worker-session",
   "local-db:orca-workflows:list-workers-by-lead",
-  // 协同远端 Worker：本机作为运行设备，承接另一台电脑上 Lead 派来的 Worker 任务。
-  // 准入同 maker:create-session：同账号 + 本机开启远程控制时控制端本就能在这里建任务；
-  // 业务 handler 不依赖 sender、无本机 UI 副作用；来源电脑取 server 盖章的 src。
-  // 老版本无 handler → CHANNEL_NOT_ALLOWED，控制端提示更新而不回退普通建任务。
   ORCA_REMOTE_WORKER_CAPS_CHANNEL,
   ORCA_REMOTE_WORKER_BRIDGE_CHANNEL,
   ORCA_REMOTE_WORKER_MODELS_CHANNEL,
   ORCA_REMOTE_WORKER_OPEN_CHANNEL,
+  ORCA_REMOTE_WORKER_ARCHIVE_CHANNEL,
   ORCA_REMOTE_WORKER_RELEASE_CHANNEL,
-  // 远程控制 Lead 所在电脑时，读取那台视角下可选的运行设备(只读，真相在被控端)。
   ORCA_EXECUTION_DEVICES_CHANNEL,
-  // 云端伙伴：交出伙伴前探测目标电脑是否支持接手(只读常量，无 sender 依赖、无本机 UI 副作用)。
-  // 老版本无 handler → CHANNEL_NOT_ALLOWED，交出方拒绝该目标。
-  // 这台电脑此刻的资源情况(只读，真相在被控端，无 sender 依赖、无 UI 副作用)。不进 sharedTask 访客白名单；
-  // 老版本无 handler → CHANNEL_NOT_ALLOWED，控制端显示需要更新。
   MACHINE_STATUS_CHANNEL,
   COMPANION_CLOUD_CAPS_CHANNEL,
-  // 插件「查看伙伴」跨电脑读取(只读)：主力电脑返回本机可见伙伴的插件视图(状态、工作阶段、当前步骤、
-  // 待处理请求标题、最新回复)。同账号且主力电脑开启远程控制时，控制端本就能经 sessions / messages 通道读到这些
-  // 对话内容，此处不扩大可见范围；handler 不依赖 sender、无本机 UI 副作用，不进 sharedTask 访客白名单。
-  // 老版本无 handler → CHANNEL_NOT_ALLOWED，查看端退回伙伴列表里的状态。
   COMPANION_LIVE_CHANNEL,
-  // 云端伙伴：在任一台电脑上更换伙伴的主力电脑。只读读取主力电脑视角的可接手电脑，以及请主力电脑
-  // 交出伙伴(写)。准入同本机伙伴设置的「主力电脑」一行：同账号 + 主力电脑开启远程控制时控制端本就
-  // 能远程改这个伙伴；交出走被控端同一业务流程(同步、忙碌检查、比较后改主力电脑)，handler 不依赖
-  // sender、无本机 UI 副作用。仅同账号远控，不进 sharedTask 访客白名单。老版本无 handler →
-  // CHANNEL_NOT_ALLOWED；控制端按 caps 版本隐藏入口。
   COMPANION_CLOUD_TARGETS_CHANNEL,
   COMPANION_CLOUD_HAND_OVER_CHANNEL,
-  // 云端伙伴：请保留的那个 Cindy 所在电脑合并其他 Cindy（写；同账号远控，准入同上，业务 handler 只在
-  // 本机运行保留的那个 Cindy 时执行）。合并前请各来源 Cindy 的主力电脑先同步（写，只上传、不改主力电脑）。
   COMPANION_CLOUD_MERGE_CHANNEL,
   COMPANION_CLOUD_FLUSH_CHANNEL,
-  // —— Rewind / Fork / Title / Context ——
   "maker:rewind:preview",
   "maker:rewind:commit",
-  // Shared action via dispatch injection; local IPC retains its trusted-renderer guard.
   "maker:turn-change-set:apply",
   "maker:fork",
-  // Independent history branch on the task's host; same authority as fork.
   "maker:side-chat:v1",
   "maker:side-chat:list:v1",
   "maker:fork-strip-encrypted",
   "maker:generate-title",
-  // 重命名输入框 Magic 按钮:被控端读自己 DB 里的最新对话素材、用自己的 provider 凭证
-  // 重生成标题(与 generate-title 同一 oneShot 通道)。老被控端无此 channel →
-  // CHANNEL_NOT_ALLOWED → 控制端按生成失败提示。
   "maker:regenerate-title",
-  // 输入框推荐提示词：在被控端读取会话素材并使用被控端模型凭证生成。
   "maker:predict-prompt",
   "maker:get-context-usage",
-  // workflow 逐 agent 进度树(只读):handler 纯 fs 读 Claude Code workflow 记录文件,
-  // 无 event.sender 依赖、无副作用;记录文件真相在被控端 HOME(控制端本机读必落空)。
-  // 老被控端无此 channel → CHANNEL_NOT_ALLOWED → 控制端降级为无数据(回退 workflow 级
-  // 卡片)。不进 INVOKE_TIMEOUT_OVERRIDES_MS:读小 JSON,默认 30s 足够。
   "maker:get-workflow-progress",
-  // 后台命令输出尾部(只读):入参 (sessionId, taskId),handler 按被控端活跃会话的
-  // 后台任务登记解析 SDK `.output` 路径并只读末尾一段,控制端无法指定路径;
-  // 无 event.sender 依赖、无副作用;输出文件真相在被控端(控制端本机读必落空)。
-  // 老被控端无此 channel → CHANNEL_NOT_ALLOWED → 控制端不显示「最近输出」。
   "maker:background-task:output-tail",
-  // 会话仍在运行的后台任务快照(只读):handler 只查活跃会话内存句柄的任务列表,
-  // 无 event.sender 依赖、无副作用;任务真身在被控端(控制端 main 无该会话 handle,
-  // 本机查必空)。后台任务面板挂载水合用。老被控端无此 channel → CHANNEL_NOT_ALLOWED
-  // → 控制端降级空表(面板退化为事件流 + 消息扫描两源)。
   "maker:session-background-tasks:list",
   "maker:session-background-activity",
-  // 后台任务停止(写):单个任务精确停止 / 会话级「全部停止」。handler 只按 sessionId
-  // (+ taskId)操作被控端活跃会话,无 event.sender 依赖、无本机 UI 副作用;任务真身在
-  // 被控端,控制端本机调用只会假成功。仅同账号远控,不进 sharedTask 访客白名单。
-  // 老被控端无此 channel → CHANNEL_NOT_ALLOWED → 控制端提示升级被控端。
   "maker:agent-task:stop",
   "maker:session-background-tasks:stop",
-  // Durable PI Subagent truth and process handles live on the data-owning device.
-  // Reads and exact controls must execute there; the controller must never fall
-  // back to its own pi-agent-home for a remote task.
   "local-db:subagent-runs:list",
   "local-db:subagent-runs:detail",
   "local-db:subagent-runs:transcript",
   "maker:pi-subagent:control",
-  // —— Goal(目标模式;goal 状态机在被控端 GoalController 执行才有意义)——
   "maker:goal:set",
   "maker:goal:clear",
   "maker:goal:get-status",
   "maker:goal:pause",
   "maker:goal:resume",
   "maker:goal:update",
-  // —— Agent 状态 / 用量(只读)——
   "maker:agent:status",
   "maker:agent:binary-version",
   "maker:auth:get-state",
   "maker:usage:today",
   "maker:usage:account",
-  // Codex app-server 官方控制面:额度/reset 次数读取 + 经 desktop 账号绑定 offer 的
-  // 人工 reset。mutation 不接收 creditId,不能泛化成任意账号/凭证控制入口。
   "maker:usage:codex-rate-limits",
-  // Owner-only native subscription profile management; no credentials cross this channel.
   "maker:subscription-accounts",
   "maker:subscription-pool:quota",
   "maker:usage:codex-rate-limit-reset",
   "maker:usage:codex-reset-auto-use",
-  // 桌面小组件快照（只读，被控端 dispatch 拦截；准入同上方用量只读通道）。
   DL_USAGE_WIDGET_SNAPSHOT_CHANNEL,
-  // Claude 订阅账号余量快照(只读,cached-first):控制端远程会话状态栏 chip 显示
-  // 被控端订阅的 5h/周/分模型窗口剩余(数据真相在被控端 —— turn 在被控端消耗其
-  // 订阅额度)。快照只含利用率百分比、reset 时间与账号归属指纹(单向 scrypt 哈希,
-  // 与本机 renderer 收到的广播 payload 同形),不含凭证材料。无 sender 依赖、无副
-  // 作用;老被控端无此 channel → CHANNEL_NOT_ALLOWED → 控制端降级为原「仅会话
-  // 金额」占位显示。
   "maker:usage:claude-subscription",
-  // xAI(SuperGrok)订阅周用量快照(只读):与 claude-subscription 同定位。该 channel
-  // 的 ipcMain handler 挂了 assertTrustedSender(合成 event 必然不可信,那道闸不为
-  // 远程放宽)—— 与 device-link:telegram:* 同先例,由被控端 dispatch 在通用 dispatch
-  // 前拦截、直读 usage reader,不进 ipcMain。列入 allowlist 作契约登记 + 老被控端
-  // CHANNEL_NOT_ALLOWED 供控制端探测降级。
   "maker:usage:xai-subscription",
-  // Same-account read-only Kimi quota; no secrets, arbitrary endpoints, shared-task or share guests.
-  // Old hosts reject the channel; callers never fall back to their local account.
+  "maker:usage:zhipu-coding-plan",
   "maker:usage:kimi-coding",
   "maker:usage:opencode-go",
-  // cc 默认路由会话的生效计费路由观察值(只读,'gateway' | 'subscription' | null):
-  // 控制端远程会话据此判定订阅 / 网关显示形态 —— 路由真值在被控端 proxy 的按请求
-  // 观察 registry 里,控制端拿本机凭证状态重算必然张冠李戴。入参 sessionId,无
-  // sender 依赖、无副作用;老被控端 CHANNEL_NOT_ALLOWED → 控制端对默认路由远程
-  // 会话维持「仅会话金额」占位(与旧行为一致)。
   "maker:claude-session-route:get",
-  // 模型单价表(只读,main 侧 Model Access model-groups 投影缓存):控制端模型选择器展示
-  // 被控端视角的单价(与被控端桌面 tooltip 同源)。无 sender 依赖、无副作用;老被控端无此 channel
-  // → CHANNEL_NOT_ALLOWED → 控制端隐藏价格(与桌面「无价不显示」口径一致)。
   "maker:usage:model-pricing",
-  // 用量历史跨设备合并(只读):同账号另一台电脑读取被控端 daily_spend / daily_model_usage
-  // 原始行,合并进它自己的「所有设备」用量历史。数据真相在被控端;只含按天 × 模型聚合的
-  // token 与金额,不含会话、消息或凭证。入参仅可选 sinceDay(YYYY-MM-DD),无 sender 依赖、
-  // 无副作用;响应 gzip 编码,超帧预算回结构化 oversize。老被控端无此 channel →
-  // CHANNEL_NOT_ALLOWED → 控制端把该设备标为「版本过旧」,不影响其它设备。
   "maker:usage:device-rows",
-  // 网关 API key **presence-only** 探测:只回 { present: boolean },不回、也永不扩展为读取
-  // 密钥材料 —— 这是「账号与密钥永不放行」大类下的窄口径例外(同 DL_VOICE_CREDENTIAL_SYNC
-  // 的例外定位,禁止泛化)。用途:控制端模型选择器判断折扣版(codex/)是否该置灰,判定依据
-  // 在被控端(key 存被控端 safeStorage、请求也从被控端发)。老被控端无此 channel →
-  // CHANNEL_NOT_ALLOWED → 控制端按 unknown 处理(不置灰)。
   "maker:api-key:present",
-  // —— Memory 读(写全局设置不放行)——
-  // Teammate directory: handlers explicitly recognize the authorized device-link
-  // context and return only identity/status/canonical task, without local paths,
-  // memory, prompts, configuration, or native UI/file mutations.
   "local-db:bots:list",
   "local-db:bots:get",
-  // Same-account opted-in controllers: private topic summaries and idempotent creation.
-  // Existing Bot/root ownership and permission inheritance apply; no sender, UI or shell use.
-  // Older hosts omit dmThreadsSupported; clients keep the canonical chat usable.
   "local-db:bots:dm-thread:list",
   "local-db:bots:dm-thread:ensure",
-  // 伙伴自主跟进的工作台「一眼」：只读宿主内存状态表的投影（任务标题、等你的一句话摘要、
-  // 分钟数、设备名），不含工作目录、提示词、工具入参或代输入值；handler 只放远程可见的伙伴。
-  // 放行标准：① 只读 ② 同账号已授权控制端本就能经 maker:list-active / sessions:get-many 看到
-  // 同样的任务标题与状态 ③ 没有任何写入或本机特权动作。设置读写（settings-*）不放行。
   "local-db:bots:autonomy:glance",
-  // Same-account opted-in controllers read a companion's old task cards (read-only; cancel stays
-  // for older controllers and answers UNSUPPORTED_CAPABILITY) and a participant-checked private
-  // thread. No profile mutation.
   "maker:bot-delegations:list",
   "maker:bot-delegation:cancel",
   "maker:bot-direct-message-thread:get",
   "maker:memory:get",
   "maker:memory:get-settings",
-  // —— 命令 / 技能 / at 资源 列举(只读)——
   "maker:list-desktop-commands",
   "maker:list-agent-commands",
   "maker:list-agent-skills",
   "maker:list-customizations",
   "maker:scan-at-resources",
-  // —— 插件列表(只读)——
-  // Public composer metadata only; no paths, secrets, lifecycle writes or shared guests.
   "ghosts:composer-list",
   "maker:plugins:list",
-  // 单个插件的启停状态(只读)。与 maker:plugins:list 同类,差别只在它不跳过
-  // HOSTED_ELSEWHERE 插件、且按 id 精确查。准入三条:handler 只读 settings + 项目
-  // `.cindy/plugins.json`,不依赖 event.sender、无 UI/shell 副作用;插件启停真相在
-  // 被控端(控制端拿被控端的路径查自己本机只会读到自己的用户级开关,判定可能与被控端
-  // main 的 assertCollabProjectEnabled 相反 —— issue #1170 的「入口能点但走不完」)。
-  // 用途:device-link 项目的协同入口按被控端的项目级 collab 开关置灰。老被控端无此
-  // channel → CHANNEL_NOT_ALLOWED → 控制端 fail-closed 置灰并提示设备版本过旧。
   "maker:plugins:get-state",
-  // —— 路径解析(被控端解析语义正确;新建会话选目录用)——
   "fs:resolve-path",
   "fs:resolve-path-batch",
-  // —— 本机目录浏览(「添加远程项目」逐级选被控端项目目录用)——
-  // 准入:只读目录枚举 + mkdir -p,**无**文件写/删/exec;且 device-link 已是同账号 +
-  // remoteControlEnabled 显式 opt-in,控制端本就能在 workingDir 跑 agent(可执行任意命令),
-  // 故列目录/建目录落在既有信任域内,不扩大攻击面。见 apps/desktop/src/main/fsBrowse/ipc.ts。
   "fs:list-dir",
   "fs:stat-path",
   "fs:mkdir-p",
-  // —— 远程文件浏览(右侧栏 / doc 模式,读写增删 + 文件名索引 + 非流式搜索)——
-  // 单聚合 channel:被控端专用 handler(见 apps/desktop/src/main/file-browser/device-op.ts),
-  // 不复用依赖 event.sender 的既有 file-browser handler。准入:
-  //  - workdir 参数先实时探测被控端本地可访问性,再结合 SSH session 归属解析
-  //    唯一执行端点；本地 / SSH 或多 SSH 歧义时 fail closed。路径穿越在
-  //    scanner 层拦(assertInsideWorkdir + realpath)。
-  //  - device-link 已是同账号 + remoteControlEnabled 显式 opt-in,控制端本就能在
-  //    workingDir 跑 agent(任意读写/exec),文件浏览不扩大攻击面(fs:list-dir 同款论证)。
-  //  - readFile 结果超帧限前被控端预判回结构化 oversize,不裸炸 FRAME_TOO_LARGE。
-  //  - 老被控端无此 channel → CHANNEL_NOT_ALLOWED,控制端渲染"设备版本过旧"占位。
   "file-browser:remote-op",
-  // —— 远程 git 审查(右侧栏审查面板,只读)——
-  // 单聚合 channel:被控端专用 handler(见 apps/desktop/src/main/git-review/device-op.ts),
-  // 不复用本机 renderer 的 git-review:* handler。准入:
-  //  - 只读 git 数据(status / diff / commit 列表 / 文件 diff / 图片与 Markdown 预览),
-  //    **不放行任何写 op**(stage / discard / commit / push 不在被控端 handler 实现)。
-  //  - 入参只有 sessionId + 结构化查询字段,不接受任何客户端路径:workdir 一律由被控端
-  //    resolveReviewScope 从它自己的 session 记录解析,路径越界在 fsPathGuard 层拦。
-  //  - device-link 已是同账号 + remoteControlEnabled 显式 opt-in,控制端本就能在
-  //    workingDir 跑 agent(任意读/exec),只读 git 数据不扩大攻击面(fs:list-dir 同款论证)。
-  //  - 响应超帧限前被控端预判:先 gzip,仍超回结构化 OVERSIZE,不裸炸 FRAME_TOO_LARGE。
-  //  - 老被控端无此 channel → CHANNEL_NOT_ALLOWED,控制端渲染"设备版本过旧"占位。
   "git-review:remote-op",
-  // —— 窄口径文本预览(消息附件 / tool 文件引用只读查看)——
-  // 不是裸文件读:handler 要求绝对路径,复用系统目录 blocklist,10MB 上限,
-  // 并用 reason 明确 oversize / not_found / forbidden。见 bootstrap-electron text-file:read-preview。
   "text-file:read-preview",
-  // —— /learn 远程(learn-host 全流程在被控端:证据查它自己的 DB、staging 在它的
-  // userData、skill 落它的 ~/.agents/skills;语义在被控端执行才正确)——
-  // learn:apply 写被控端 skill 目录的越权论证:提案由被控端 staging 校验 + redaction
-  // 双程扫描后生成,且 device-link 已是同账号 + remoteControlEnabled 显式 opt-in,
-  // 控制端本就能经 agent 会话在被控端写文件,不扩大攻击面。入参只有 runId / 结构化
-  // 请求体,不接受任何客户端路径(staging 路径全部由被控端生成)。
   "learn:start",
   "learn:list-runs",
   "learn:get-proposal-diff",
   "learn:apply",
   "learn:discard",
   "learn:cancel",
-  // —— /cmd 远程(远程会话的 shell 命令在被控端 workingDir 执行才是正确语义)——
-  // handler 对 cwd 走 remote-workdir-guard 实时可访问性探测,
-  // 准入论证同 fs:list-dir:同账号 + 显式 opt-in 下控制端本就能驱动 agent 执行任意命令。
   "desktop-cmd:run",
-  // —— Worktree(为被控端项目预建独立 git worktree;git/fs 语义在被控端执行才正确——
-  // 控制端本机 git 探测被控端路径必然误报"不是 git 仓库")——
-  // 准入:detect-cwd / list-branches / suggest-name 是只读 git 探测,无写副作用;
-  // create 只在 baseRepo/.cindy-worktrees/<name> 下派生新目录(name 经被控端
-  // validateWorktreeName 白名单校验,不接受任意路径),且 baseRepo 在被控端 dispatch
-  // 层过 remote-workdir-guard 同款收敛(见 dispatch.ts PATH_GUARDED)。device-link
-  // 已是同账号 + remoteControlEnabled 显式 opt-in,控制端本就能在项目目录跑 agent
-  // (任意 exec),不扩大攻击面。removal-preview 只读、用于删除前警告；通用删除路径仍不放行。
-  // discard-precreated 是唯一窄删除例外：常规收 sessionId + create 回包的精确 path；
-  // 若手机在 create 回包前退出，则收其在 create 前已持久化、并与被控端 worktree
-  // 元数据精确匹配的随机 recoveryKey。两路都重新核对 store 归属、无 DB/live
-  // session、无 dirty/keep/live-ref 后才删；recoveryKey create/discard 另按 sessionId
-  // 串行，且本口与 maker:create-session 共用 session 锁，专门补偿两步创建的失败窗口。
-  // 老被控端无这些 channel → CHANNEL_NOT_ALLOWED → 控制端按对应能力降级。
   "worktree:detect-cwd",
   "worktree:list-branches",
-  // Sync status is local-only; sync mutates only by explicit fetch + fast-forward.
-  // sync-branch baseRepo also passes dispatch PATH_GUARDED_CHANNELS.
   "worktree:checkout",
   "worktree:branch-sync-status",
   "worktree:sync-branch",
@@ -1074,79 +970,48 @@ var EXTENDED_INVOKE_CHANNELS = [
   "worktree:discard-precreated",
   "worktree:cancel-precreated",
   "worktree:removal-preview",
-  // —— 个人 Telegram bot 跨设备上下线(准入论证见上方 DL_TELEGRAM_* 常量注释)——
-  // 两条都由被控端 dispatch 拦截执行, 不是 ipcMain handler。
+  "worktree:restore-status",
+  "worktree:restore-for-session",
   DL_TELEGRAM_STATUS_CHANNEL,
   DL_TELEGRAM_SET_ONLINE_CHANNEL
 ];
 var REMOTE_INVOKE_ALLOWLIST = /* @__PURE__ */ new Set([
-  // Same-account owner controls only; guest task dispatch has its own deny-by-default gate.
   "maker:shared-task",
-  // Dedicated Host-only OAuth transaction. Args/replies are never forwarded to Renderer.
   "device-link:plugin-oauth:v3",
   "device-link:remote-desktop:v1",
   ...CORE_INVOKE_CHANNELS,
   ...EXTENDED_INVOKE_CHANNELS
 ]);
 var INVOKE_TIMEOUT_OVERRIDES_MS = {
-  // Evidence collection may include git diff and bounded artifact reads before
-  // the host can acknowledge the newly-created Reviewer session.
   "maker:review:start": 9e4,
-  // Two Git preflight/apply stages each allow 30s, plus snapshot and queue overhead.
   "maker:turn-change-set:apply": 9e4,
   [FILE_PEER_CHANNEL]: 3e4,
-  // Capture renderer readiness + source enumeration + offer, then reply delivery.
   "device-link:remote-desktop:v1": REMOTE_DESKTOP_INVOKE_MS,
-  // 被控端 CMD_TIMEOUT_MS(30s)+ CMD_KILL_GRACE_MS(5s)+ 5s 回程余量
   "desktop-cmd:run": 4e4,
-  // 被控端 worktree:create 原生路径含 git worktree add(--no-checkout)+ 白名单文件选择性
-  // checkout + .claude/.sivi 拷贝,数秒返回;仓库使用 Multibox 时同步克隆整个工作区与引擎
-  // 缓存才返回(2026-11-16 实测 Unity 项目 28 万文件 67–88s,Multibox 文档同规模最慢 103s,
-  // NTFS 复制模式更慢)。控制端在此期间显示创建中,给 5 分钟执行预算 + 回程余量。
-  // 旧控制端仍按 60s 超时,超时后走既有预创建补偿;被控端执行不受此值影响。
   "worktree:create": 3e5,
-  // 被控端 await agent.startSession:Codex app-server 冷启动 + thread/start 没有更短
-  // deadline,机器高负载时实测 41.6s / 42.4s(2026-11-18)。默认 30s 会让控制端先超时:
-  // 被控端照样建完任务,控制端却当失败处理,首条消息没发、用户重试又建一个新任务,
-  // 旧的空任务永久滞留。给 2 分钟执行预算;被控端执行不受此值影响。
+  "worktree:restore-for-session": 3e5,
   "maker:create-session": 12e4,
-  // User-triggered fetch (30s) plus local probes and process cleanup. Never replay.
   "worktree:sync-branch": 9e4,
-  // 可能先等待同 sessionId 的晚到 create 释放互斥锁，再执行 git worktree remove。
   "worktree:discard-precreated": 6e4,
   "worktree:cancel-precreated": 6e4,
-  // pi 手动压缩调 LLM 生成摘要,大上下文 + 网关排队可达分钟级(core 侧
-  // PI_COMPACT_TIMEOUT_MS = 10min);默认 30s 隧道超时会截断远程压缩请求,
-  // 用户在控制端看到的就是「无反馈失败」。给足执行预算 + 回程余量:
-  // 被控端在请求穿过 relay 后才开始跑 PI_COMPACT_TIMEOUT_MS,控制端若只给相同
-  // 10min,压缩恰好到预算上限时会先 INVOKE_TIMEOUT,被误判为「设备无响应」并
-  // 可能触发 peer-link 恢复(codex P2)——同 desktop-cmd:run 模式加 1min 余量。
   "maker:compact-session": 11 * 6e4,
-  // Persist drain + credentials refresh + 12s model request + return delivery.
-  // Shared by desktop/mobile; only this invoke gets the longer wait, no peer reset.
   "maker:predict-prompt": 45e3,
-  // 被控端先等 Lead history 最多 30s，再 resume/queue Worker；默认 30s 会与服务端
-  // deadline 对撞，把边沿成功误报成 DEVICE_LINK_TIMEOUT。留出派发和回程余量。
+  "maker:answer-plugin-call:v1": 5 * 6e4 + 3e4,
   "maker:worker:dispatch-ui-assignment": 65e3,
-  // 被控端要等目标任务的发送锁、必要时恢复 Agent（冷启动 / SSH 就绪）后才回执；默认 30s 会把
-  // 已经送达的慢恢复报成「结果未知」，调用方重发就成了重复消息。
   [DL_SESSION_HANDOFF_CHANNEL]: 65e3,
-  // 运行设备准备工作目录并启动 Worker 的 Agent，可能超过默认 30s。
   [ORCA_REMOTE_WORKER_OPEN_CHANNEL]: ORCA_REMOTE_WORKER_OPEN_TIMEOUT_MS,
-  // 交出伙伴先把积压对话与全部资料传到服务器，再改主力电脑。
   [COMPANION_CLOUD_HAND_OVER_CHANNEL]: COMPANION_CLOUD_HAND_OVER_TIMEOUT_MS,
   [COMPANION_CLOUD_MERGE_CHANNEL]: COMPANION_CLOUD_MERGE_TIMEOUT_MS,
   [COMPANION_CLOUD_FLUSH_CHANNEL]: COMPANION_CLOUD_HAND_OVER_TIMEOUT_MS,
-  // 设置快照要读插件、技能并等那台电脑的窗口回答界面偏好，可能超过默认 30s。
   [SETUP_SNAPSHOT_CHANNEL]: SETUP_SNAPSHOT_TIMEOUT_MS,
-  // 要等那台电脑上的人确认(最多 2 分钟),再逐台连接 SSH 服务器授权新公钥。
   [SETUP_TRANSFER_CHANNEL]: SETUP_TRANSFER_TIMEOUT_MS,
   [AGENT_NET_SWITCH_CHANNEL]: AGENT_NET_SWITCH_TIMEOUT_MS,
-  // listing tier 轻量 DB 读:毫秒级查询,12s 仍等不到只能是链路问题,快速失败喂给熔断器。
-  // 12s 同时覆盖被控端冷启动 DB 迁移的常见时长(那类失败是快速返回的 DbClient not ready,
-  // 不吃满超时),不会误伤首拉重试。
+  [PEER_APP_UPDATE_CHANNEL]: PEER_APP_UPDATE_TIMEOUT_MS,
+  [DEVICE_REMOTE_SETTINGS_CHANNEL]: DEVICE_REMOTE_SETTINGS_TIMEOUT_MS,
+  [WOL_WAKE_CHANNEL]: WOL_WAKE_TIMEOUT_MS,
   "local-db:sessions:list": 12e3,
   "local-db:sessions:get": 12e3,
+  [SESSION_DELETE_STATUS_CHANNEL]: 12e3,
   "local-db:sessions:get-many": 12e3
 };
 
@@ -1193,16 +1058,12 @@ var DESKTOP_KEY_CODES = [
 var codes = new Set(DESKTOP_KEY_CODES);
 
 // ../../packages/device-link/src/invokePolicy.ts
-var BOT_GROUP_SEND_TIMEOUT_MS = 18e4;
-var MCP_APP_OPEN_TIMEOUT_MS = 12e4;
-var ACTION_INVOKE_TIMEOUTS_MS = [
-  6 * 6e4,
-  // Project cloning (five-minute Git budget plus profile persistence).
-  BOT_GROUP_SEND_TIMEOUT_MS,
-  MCP_APP_OPEN_TIMEOUT_MS,
-  TASK_MIGRATION_ESTIMATE_TIMEOUT_MS,
-  TASK_MIGRATION_RECEIVE_TIMEOUT_MS
-];
+var PROJECT_CLONE_INVOKE_TIMEOUT_MS = 61 * 6e4;
+var MAX_LISTING_KEY_CHARS = 4 * 1024;
+
+// ../../packages/device-link/src/metadataContinuity.ts
+var PROVIDER_METADATA_TRUST_MS = 30 * 6e4;
+var SNAPSHOT_CHARACTER_BUDGET = 8 * 1024 * 1024;
 
 // ../../packages/device-link/src/sessionMessageReuse.ts
 var MAX_BYTES = 8 * 1024 * 1024;
@@ -1224,7 +1085,7 @@ var TRANSPORT_RETRY_PASS_BUDGET = 8;
 var TRANSPORT_PENDING_PUSH_MAX_AGE_MS = 5 * 6e4;
 
 // ../../packages/device-link/src/invokeDelta.ts
-var MAX_BASE_CHARS = 4 * 1024 * 1024;
+var MAX_BASE_CHARS = 8 * 1024 * 1024;
 var MAX_BASE_CHARS_PER_PEER = MAX_BASE_CHARS / 2;
 
 // ../../packages/device-link/src/invokeTransfer.ts
@@ -1234,7 +1095,6 @@ var MAX_CACHE_KEY_CHARS = 4 * 1024;
 
 // ../../packages/device-link/src/pushTransferDictionary.ts
 var FRAGMENTS = [
-  // 低频：其它 Agent 与投影标记。
   '"source":"pi"',
   '"source":"codex"',
   '"agentKind":"codex"',
@@ -1245,23 +1105,19 @@ var FRAGMENTS = [
   '"outputOmitted":true',
   '"inputSummary":"',
   '"processMedia":[',
-  // 任务列表与状态推送。
   '{"sessionId":"","patch":{"title":"","status":"archived"}}',
   '{"sessionId":"","activity":{"status":"idle","isRunning":false,"updatedAt":,"unread":false,"title":"","lastMessagePreview":""}}',
   '{"sessionId":"","status":"idle"}',
   '{"sessionId":"","status":"running"}',
   '{"sessionId":""}',
-  // 轮次收尾与用量。
   '{"type":"done","data":{"type":"result","subtype":"success","is_error":false,"duration_ms":,"num_turns":,"result":"","stop_reason":"end_turn","total_cost_usd":,"usage":{"input_tokens":,"output_tokens":,"cache_read_input_tokens":,"cache_creation_input_tokens":},"modelUsage":{},"requestUsage":{},"usageSegments":[],"usageSegmentsComplete":true},"source":"claude-code"}',
   '{"type":"status","data":{"status":"Done","tokenUsage":,"contextTokens":,"contextWindow":,"outputTokens":,"durationMs":,"tokenSpeed":,"generationReliable":false,"generationActive":false,"requestUsage":{"epoch":,"models":[{"model":"claude-","inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreateTokens":}]},"isRunning":false},"source":"claude-code"}',
   '{"type":"usage","data":{"inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreationTokens":,"contextTokens":,"contextWindow":}}',
-  // 消息行（local-db:messages:created）。
   '{"sessionId":"","message":{"id":"","rowid":,"clientId":"","sessionId":"","role":"tool_result","content":"","toolUseId":"toolu_","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"agentKind":"cc","createdAt":"2026-"}}',
   '"role":"user"',
   '"role":"thinking"',
   '"role":"tool_use","content":{"toolName":"","input":{}}',
   '"role":"assistant"',
-  // 工具事件。
   '{"type":"tool_result_full","data":{"toolUseId":"toolu_","fullText":""}}',
   '{"type":"tool_result","data":{"summary":"","toolUseIds":["toolu_"]}}',
   '{"type":"tool_result","data":{"toolUseId":"toolu_","content":"","isError":false},"source":"claude-code"}',
@@ -1271,7 +1127,6 @@ var FRAGMENTS = [
   '"toolName":"Grep","input":{"pattern":"","path":"","output_mode":"content","-n":true}',
   '"toolName":"Read","input":{"file_path":""}',
   '{"type":"tool_use","data":{"toolUseId":"toolu_","toolName":"Bash","input":{"command":"","description":""}},"source":"claude-code"}',
-  // 思考与正文增量（最常见，放在最后）。
   '{"type":"status","data":{"status":"Generating...","isRunning":true},"source":"claude-code"}',
   '{"type":"thinking","data":{"stage":"start","blockId":"thinking-","startedAt":}',
   '{"type":"thinking","data":{"stage":"final","blockId":"thinking-","text":"","durationMs":}',
@@ -1367,6 +1222,8 @@ var DIRECT_PATH_SIGNALING_GRACE_MS = 30 * 6e4;
 
 // ../../packages/device-link/src/client.ts
 var PROVIDER_SHARE_SIGNAL_ROUTE_TTL_MS = 2 * 6e4;
+var SLOW_PONG_STABLE_MS = 10 * 6e4;
+var SERVER_RETRY_MAX_WAIT_MS = 10 * 6e4;
 var SOCKET_DATA_HIGH_WATER_BYTES = 512 * 1024;
 var SOCKET_DATA_LOW_WATER_BYTES = 128 * 1024;
 var SOCKET_CONTROL_RESERVE_BYTES = 64 * 1024;
@@ -1374,12 +1231,12 @@ var SOCKET_SEND_CREDIT_BYTES = 64 * 1024;
 var RELIABLE_ACK_BATCH_BYTES = 256 * 1024;
 var RELIABLE_RETRY_BYTES_PER_INTERVAL = 16 * 1024;
 var MAX_LEGACY_INBOUND_BYTES = 16 * 1024 * 1024;
+var LINK_OPEN_LOST = "LINK_OPEN_LOST";
 var DEFAULT_TIMING = {
   reconnectBaseMs: 1e3,
   reconnectMaxMs: 3e4,
   reconnectStableResetMs: 1e4,
   pingIntervalMs: 2e4,
-  // 允许弱网在一个额外周期内恢复；真正无响应仍由连续 miss + 无入站流量判定。
   pongMissLimit: 3,
   requestTimeoutMs: 3e4,
   getTokenTimeoutMs: 15e3,
@@ -1391,8 +1248,16 @@ var DEFAULT_TIMING = {
   stalledLinkPendingMaxAgeMs: 6e4,
   congestionBackoffBaseMs: 5e3,
   congestionBackoffMaxMs: 3e4,
-  congestionStableResetMs: 15 * 6e4
+  congestionStableResetMs: 15 * 6e4,
+  duplicateIdentityCooldownBaseMs: 5e3,
+  duplicateIdentityCooldownMaxMs: 6e4,
+  duplicateIdentityStreakResetMs: 5 * 6e4
 };
+function computeDuplicateIdentityCooldownMs(input) {
+  const streak = Number.isFinite(input.streak) ? Math.max(0, Math.floor(input.streak)) : 0;
+  if (streak === 0) return 0;
+  return Math.min(input.baseMs * 2 ** (streak - 1), input.maxMs);
+}
 
 // ../../packages/device-link/src/attachmentOssRef.ts
 var ATTACH_OSS_SCHEME = "cindy-oss-attach";
@@ -1406,12 +1271,12 @@ var OSS_ATTACHMENT_MAX_BYTES = 2 * 1024 ** 3;
 // ../../packages/device-link/src/fileAccess.ts
 var FILE_INLINE_MAX_BYTES = 64 * 1024;
 
+// ../../packages/device-link/src/remoteDisabledCooldown.ts
+var REMOTE_DISABLED_COOLDOWN_BASE_MS = 5 * 6e4;
+var REMOTE_DISABLED_COOLDOWN_MAX_MS = 30 * 6e4;
+
 // ../../packages/device-link/src/providerShareInvitation.ts
 var PROVIDER_SHARE_LINK_TTL_MS = 5 * 6e4;
-
-// ../../packages/device-link/src/metadataContinuity.ts
-var PROVIDER_METADATA_TRUST_MS = 30 * 6e4;
-var SNAPSHOT_CHARACTER_BUDGET = 8 * 1024 * 1024;
 
 // ../../packages/device-link/src/selfHostedRelay.ts
 var RELAY_APPS = /* @__PURE__ */ new Set(["cindy", "cindycn", "cindydev"]);
@@ -1646,7 +1511,7 @@ async function uploadNativeMedia(api, engine, recipient, recipientKey, size, rea
     let batch = [fromBase64Url(session.header)], batchBytes = MEDIA_ENCRYPTED_HEADER_BYTES, written = 0;
     const flush = async () => {
       check(options, engine);
-      const response = await api.putMediaChunk(id, written, concatBytes(batch), options.signal);
+      const response = await api.putMediaChunk(id, written, concatBytes(batch), options.signal, () => check(options, engine));
       check(options, engine);
       written += batchBytes;
       if (response.received !== written) throw new Error("MEDIA_OFFSET_MISMATCH");
@@ -1897,7 +1762,80 @@ var AGENT_NET_SESSION_V1 = "agent-net-session-v1";
 var SESSION_LANE_KINDS = { control: 48, normal: 49, background: 50 };
 var SESSION_LANE_PRIORITY = { control: "interactive", normal: "normal", background: "background" };
 var MAX_EARLY_SESSION_BYTES = 16 * 1024 * 1024;
+var AGENT_NET_SESSION_V2 = "agent-net-session-v2";
+var SESSION_BODY_KIND = 51;
+var SESSION_BODY_HEADER_BYTES = 5;
+var EARLY_BODY_EVENT_BYTES = 64;
 var DRAIN_LOW_WATER_BYTES = 128 * 1024;
+function isPrivateCandidateAddress(address) {
+  if (address.includes(":")) return /^(::1?$|fe[89ab][0-9a-f]:|fc|fd)/i.test(address);
+  const [a, b] = address.split(".").map(Number);
+  return a === 10 || a === 127 || a === 172 && b >= 16 && b < 32 || a === 192 && b === 168 || a === 100 && b >= 64 && b < 128 || a === 169 && b === 254;
+}
+function isUsableIpv6Candidate(address) {
+  if (!address.includes(":") || address.includes("%")) return false;
+  if (address === "::" || address === "::1") return false;
+  if (/^(fe[89ab][0-9a-f]:|ff)/i.test(address)) return false;
+  return true;
+}
+function candidatePriorityRank(address) {
+  const priv = isPrivateCandidateAddress(address);
+  const v6 = address.includes(":");
+  if (!priv && !v6) return 0;
+  if (!priv && v6) return 1;
+  if (priv && !v6) return 2;
+  return 3;
+}
+function shortPeerLogRef(deviceId) {
+  const split = deviceId.lastIndexOf("-");
+  if (split > 0 && split <= 48) {
+    const tail = deviceId.slice(split + 1);
+    if (/^[a-f\d]{16,}$/i.test(tail)) return deviceId.slice(0, split + 1) + tail.slice(0, 8);
+  }
+  return deviceId.slice(0, 8);
+}
+function classifyNatMapping(observations, localPort, localPortV6) {
+  if (!observations.length) return { natMapping: "unknown", portPreserving: null };
+  const v4 = observations.filter((entry) => !entry.address.includes(":"));
+  const target = v4.length > 0 ? v4 : observations;
+  const expectedLocalPort = v4.length > 0 ? localPort : localPortV6 ?? localPort;
+  const ips = new Set(target.map((entry) => entry.address));
+  const ports = new Set(target.map((entry) => entry.port));
+  const portPreserving = typeof expectedLocalPort === "number" && expectedLocalPort > 0 ? target.every((entry) => entry.port === expectedLocalPort) : null;
+  if (target.length === 1) return { natMapping: "single-server", portPreserving };
+  if (ips.size > 1) return { natMapping: "multi-egress", portPreserving };
+  if (ports.size > 1) return { natMapping: "symmetric", portPreserving: false };
+  return { natMapping: "cone", portPreserving };
+}
+function formatTransportDiagnosticsLog(diagnostics) {
+  return `agent-net nat=${diagnostics.natMapping} portPreserving=${diagnostics.portPreserving === null ? "unknown" : String(diagnostics.portPreserving)} stun=${diagnostics.stunResponses} portMap=${diagnostics.portMapped ?? "none"} candidates=public:${diagnostics.publicCandidates},local:${diagnostics.localCandidates}`;
+}
+function formatPeerRouteEventLog(peer, event) {
+  const action = event.kind === "auto-switch" ? `auto-switch to=${event.to}` : `return-to-relay attempt=${event.attempt} offRelayMs=${Math.round(event.offRelayMs)}`;
+  const parts = [`agent-net peer ${shortPeerLogRef(peer)} ${action}`];
+  if (event.directRttMs !== null && Number.isFinite(event.directRttMs)) {
+    parts.push(`directRtt=${Math.round(event.directRttMs)}ms`);
+  }
+  if (event.relayRttMs !== null && Number.isFinite(event.relayRttMs)) {
+    parts.push(`relayRtt=${Math.round(event.relayRttMs)}ms`);
+  }
+  return parts.join(" ");
+}
+function formatPeerRelayDiagnosticsLog(info) {
+  const parts = [
+    `agent-net peer ${shortPeerLogRef(info.peer)} staying on relay`,
+    `(reason=${info.reason}`
+  ];
+  if (typeof info.directRttMs === "number" && Number.isFinite(info.directRttMs)) {
+    parts.push(`directRtt=${Math.round(info.directRttMs)}ms`);
+  }
+  if (typeof info.relayRttMs === "number" && Number.isFinite(info.relayRttMs)) {
+    parts.push(`relayRtt=${Math.round(info.relayRttMs)}ms`);
+  }
+  parts.push(`peerCandidates=public:${info.peerPublicCandidates},local:${info.peerLocalCandidates}`);
+  parts.push(`localCandidates=public:${info.localPublicCandidates},local:${info.localLocalCandidates})`);
+  return parts.join(" ");
+}
 var ChannelEvents = class {
   constructor() {
     __publicField(this, "dataHandler", null);
@@ -1908,15 +1846,15 @@ var ChannelEvents = class {
   }
   onData(handler) {
     this.dataHandler = handler;
-    for (const bytes of this.early.splice(0)) handler(bytes);
+    for (const [bytes, streamId] of this.early.splice(0)) handler(bytes, streamId);
   }
   onClose(handler) {
     this.closeHandler = handler;
     if (this.closedEarly) handler();
   }
-  data(bytes) {
-    if (this.dataHandler) this.dataHandler(bytes);
-    else this.early.push(bytes);
+  data(bytes, streamId) {
+    if (this.dataHandler) this.dataHandler(bytes, streamId);
+    else this.early.push([bytes, streamId]);
   }
   close() {
     if (this.closed) return;
@@ -1926,11 +1864,124 @@ var ChannelEvents = class {
   }
 };
 
+// ../../packages/agent-net/src/session/binarySegments.ts
+var BINARY_MIN_CHARS = 16 * 1024;
+var MAX_BINARY_SEGMENTS = 4096;
+var MARK = "\0b";
+var SEGMENT = MARK + "#";
+var ESCAPED = MARK + "=";
+var ALPHABET2 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+var INDEX = new Int16Array(128).fill(-1);
+for (let index = 0; index < ALPHABET2.length; index++) INDEX[ALPHABET2.charCodeAt(index)] = index;
+function isStrictBase64Chars(text2) {
+  const padding = text2.endsWith("==") ? 2 : text2.endsWith("=") ? 1 : 0;
+  const end = text2.length - padding;
+  for (let index = 0; index < end; index++) {
+    const code = text2.charCodeAt(index);
+    if (code >= 128 || INDEX[code] < 0) return false;
+  }
+  return true;
+}
+function base64Codec(platform) {
+  const { Buffer: NodeBuffer, atob: atobFn, btoa: btoaFn } = platform;
+  const canonicalBase64Bytes2 = (text2) => {
+    if (text2.length % 4 !== 0 || !isStrictBase64Chars(text2)) return null;
+    const padding = text2.endsWith("==") ? 2 : text2.endsWith("=") ? 1 : 0;
+    if (padding) {
+      const last = INDEX[text2.charCodeAt(text2.length - padding - 1)];
+      if ((last & (padding === 2 ? 15 : 3)) !== 0) return null;
+    }
+    if (NodeBuffer) {
+      const bytes = NodeBuffer.from(text2, "base64");
+      return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    }
+    const length = text2.length / 4 * 3 - padding, out = new Uint8Array(length);
+    if (atobFn) {
+      const binary = atobFn(text2);
+      for (let index = 0; index < length; index++) out[index] = binary.charCodeAt(index);
+      return out;
+    }
+    for (let at = 0, offset = 0; at < text2.length; at += 4) {
+      const value = INDEX[text2.charCodeAt(at)] << 18 | INDEX[text2.charCodeAt(at + 1)] << 12 | (INDEX[text2.charCodeAt(at + 2)] & 63) << 6 | INDEX[text2.charCodeAt(at + 3)] & 63;
+      out[offset++] = value >> 16;
+      if (offset < length) out[offset++] = value >> 8 & 255;
+      if (offset < length) out[offset++] = value & 255;
+    }
+    return out;
+  };
+  const base64Of2 = (bytes) => {
+    if (NodeBuffer) return NodeBuffer.from(bytes).toString("base64");
+    if (btoaFn) {
+      const parts2 = [];
+      for (let at = 0; at < bytes.length; at += 8192) parts2.push(String.fromCharCode.apply(null, bytes.subarray(at, at + 8192)));
+      return btoaFn(parts2.join(""));
+    }
+    const parts = [], codes2 = [];
+    for (let at = 0; at < bytes.length; at += 3) {
+      const a = bytes[at], b = bytes[at + 1], c = bytes[at + 2];
+      codes2.push(
+        ALPHABET2.charCodeAt(a >> 2),
+        ALPHABET2.charCodeAt((a & 3) << 4 | (b ?? 0) >> 4),
+        b === void 0 ? 61 : ALPHABET2.charCodeAt((b & 15) << 2 | (c ?? 0) >> 6),
+        c === void 0 ? 61 : ALPHABET2.charCodeAt(c & 63)
+      );
+      if (codes2.length >= 8192) {
+        parts.push(String.fromCharCode(...codes2));
+        codes2.length = 0;
+      }
+    }
+    if (codes2.length) parts.push(String.fromCharCode(...codes2));
+    return parts.join("");
+  };
+  return { canonicalBase64Bytes: canonicalBase64Bytes2, base64Of: base64Of2 };
+}
+var { canonicalBase64Bytes, base64Of } = base64Codec(globalThis);
+function hasBase64Run(text2) {
+  for (let index = 0, run = 0; index < text2.length; index++) {
+    const code = text2.charCodeAt(index);
+    if (code < 128 && INDEX[code] >= 0) {
+      if (++run >= BINARY_MIN_CHARS) return true;
+    } else run = 0;
+  }
+  return false;
+}
+function extractSegments(message, json) {
+  if (json.length < BINARY_MIN_CHARS || !hasBase64Run(json)) return { json, segments: [] };
+  const segments = [];
+  const out = JSON.stringify(message, (_key, value) => {
+    if (typeof value !== "string") return value;
+    if (value.length >= BINARY_MIN_CHARS && segments.length < MAX_BINARY_SEGMENTS) {
+      const bytes = canonicalBase64Bytes(value);
+      if (bytes) {
+        segments.push(bytes);
+        return SEGMENT + (segments.length - 1);
+      }
+    }
+    return value.startsWith(MARK) ? ESCAPED + value : value;
+  });
+  return segments.length ? { json: out, segments } : { json, segments: [] };
+}
+function restoreSegments(json, segments) {
+  return JSON.parse(json, (_key, value) => {
+    if (typeof value !== "string" || !value.startsWith(MARK)) return value;
+    if (value.startsWith(ESCAPED)) return value.slice(ESCAPED.length);
+    const index = value.startsWith(SEGMENT) ? Number(value.slice(SEGMENT.length)) : NaN;
+    if (!Number.isInteger(index) || index < 0 || index >= segments.length || String(index) !== value.slice(SEGMENT.length)) {
+      throw new Error("AGENT_NET_SESSION_FRAME_INVALID");
+    }
+    return base64Of(segments[index]);
+  });
+}
+
 // ../../packages/agent-net/src/session/lanes.ts
 var SESSION_LANES = ["control", "normal", "background"];
 var MAX_SESSION_MESSAGE_BYTES = 16 * 1024 * 1024;
 var BULK_REQUEST_BYTES = 256 * 1024;
 var MAX_SESSION_HELD_BYTES = 64 * 1024 * 1024;
+var BODY_STREAM_BYTES = 64 * 1024;
+var MAX_ABANDONABLE_BODIES = 256;
+var MAX_OPEN_BODIES = 1024;
+var MAX_ABANDONED_KEYS = 1024;
 var LANE_INDEX = { control: 0, normal: 1, background: 2 };
 var encoder = new TextEncoder();
 var decoder = new TextDecoder();
@@ -1939,8 +1990,9 @@ function isCount(value) {
 }
 function isFrame(value, lane) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const { c, p, r, b, o } = value;
-  return (c === "control" || c === "request" || c === "result" || c === "push") && (p === void 0 || Array.isArray(p) && p.length === SESSION_LANES.length && p.every(isCount)) && (r === void 0 || isCount(r)) && (b === void 0 || isCount(b)) && (o === void 0 || o === 1 && c === "request" && lane === "background");
+  const { m, c, p, r, b, o, z, i, x, y } = value;
+  if (x !== void 0) return c === "control" && lane === "control" && m === void 0 && z === void 0 && isCount(x) && x > 0;
+  return (c === "control" || c === "request" || c === "result" || c === "push") && (p === void 0 || Array.isArray(p) && p.length === SESSION_LANES.length && p.every(isCount)) && (r === void 0 || isCount(r)) && (b === void 0 || isCount(b)) && (o === void 0 || o === 1 && c === "request" && lane === "background") && (z === void 0 || m === void 0 && Array.isArray(z) && z.length === 2 && z.every(isCount) && z[1] <= MAX_SESSION_MESSAGE_BYTES) && (i === void 0 || z !== void 0 && c === "result" && typeof i === "string" && i.length <= 256) && (y === void 0 || z !== void 0 && Array.isArray(y) && y.length >= 2 && y.length <= MAX_BINARY_SEGMENTS + 1 && y.every(isCount) && y.reduce((total, part) => total + part, 0) === z[1]);
 }
 var SessionLanes = class {
   constructor(options) {
@@ -1954,10 +2006,13 @@ var SessionLanes = class {
     __publicField(this, "inbound", SESSION_LANES.map(() => ({ chunks: [], length: 0, queue: [], busy: false })));
     __publicField(this, "heldBytes", 0);
     __publicField(this, "closed", false);
+    __publicField(this, "nextBodyKey", 1 + Math.floor(Math.random() * 1073741823));
+    __publicField(this, "outgoingBodies", /* @__PURE__ */ new Map());
+    __publicField(this, "inboundBodies", /* @__PURE__ */ new Map());
+    __publicField(this, "abandonedKeys", /* @__PURE__ */ new Set());
     __publicField(this, "pumping", false);
     __publicField(this, "pumpAgain", false);
   }
-  /** Writes one message; returns the lane it actually went on (a bulk request moves to background, see BULK_REQUEST_BYTES). */
   send(lane, kind, message, options = {}) {
     if (this.closed) throw new Error("AGENT_NET_SESSION_CLOSED");
     const frame = { m: message, c: kind };
@@ -1965,7 +2020,9 @@ var SessionLanes = class {
     if (kind === "request" && lane === "control" || options.afterEarlier) frame.r = this.sentNormalRequests;
     const ordered = kind === "request" && lane !== "background" && !options.unordered || options.afterEarlier;
     if (ordered && this.sentMovedRequests > 0) frame.b = this.sentMovedRequests;
-    let body = encoder.encode(JSON.stringify(frame));
+    const json = JSON.stringify(message);
+    const encodeFrame = () => encoder.encode(json === void 0 ? JSON.stringify(frame) : `{"m":${json},${JSON.stringify({ ...frame, m: void 0 }).slice(1)}`);
+    let body = encodeFrame();
     let moved = false;
     if (kind === "request" && lane !== "background" && body.length > BULK_REQUEST_BYTES) {
       lane = "background";
@@ -1973,24 +2030,96 @@ var SessionLanes = class {
       frame.r = this.sentNormalRequests;
       delete frame.b;
       if (!options.unordered) frame.o = 1;
-      body = encoder.encode(JSON.stringify(frame));
+      body = encodeFrame();
     }
     const index = LANE_INDEX[lane];
     if (body.length > MAX_SESSION_MESSAGE_BYTES) throw new Error("PAYLOAD_TOO_LARGE");
+    if (body.length >= BODY_STREAM_BYTES && json !== void 0 && this.options.openBody) {
+      const key3 = this.nextBodyKey;
+      const writer = this.options.openBody(lane, key3);
+      if (writer) {
+        this.nextBodyKey = this.nextBodyKey >= 2147483647 ? 1 : this.nextBodyKey + 1;
+        const { json: text2, segments } = extractSegments(message, json);
+        const content = encoder.encode(text2);
+        const total = segments.reduce((sum, segment) => sum + segment.length, content.length);
+        const { m: _message, ...stamps } = frame;
+        const stub = {
+          ...stamps,
+          z: [key3, total],
+          ...kind === "result" && options.id ? { i: options.id } : {},
+          ...segments.length ? { y: [content.length, ...segments.map((segment) => segment.length)] } : {}
+        };
+        this.writeFrame(lane, encoder.encode(JSON.stringify(stub)));
+        writer.write(content);
+        for (const segment of segments) writer.write(segment);
+        writer.finish();
+        if (kind === "result" && options.id) {
+          if (this.outgoingBodies.size >= MAX_ABANDONABLE_BODIES) this.outgoingBodies.delete(this.outgoingBodies.keys().next().value);
+          this.outgoingBodies.set(options.id, { writer, key: key3 });
+        }
+        this.counted(kind, lane, index, moved, options);
+        return lane;
+      }
+    }
+    this.writeFrame(lane, body);
+    this.counted(kind, lane, index, moved, options);
+    return lane;
+  }
+  writeFrame(lane, body) {
     const bytes = new Uint8Array(4 + body.length);
     new DataView(bytes.buffer).setUint32(0, body.length, false);
     bytes.set(body, 4);
     this.options.write(lane, bytes);
+  }
+  counted(kind, lane, index, moved, options) {
     if (kind === "push") this.sentPushes[index]++;
     if (kind === "request" && lane === "normal") this.sentNormalRequests++;
     if (moved && !options.unordered) this.sentMovedRequests++;
-    return lane;
   }
-  /**
-   * Feed bytes read from the lane's core stream (any chunking). The lane keeps `bytes` until its frame is complete, so
-   * the caller must not reuse the array. Chunks are joined once per frame: a 512 KiB result arrives in hundreds of
-   * packet-sized chunks, and copying the partial frame on every chunk was a fifth of a CPU-bound transfer.
-   */
+  abandonResult(id) {
+    const body = this.outgoingBodies.get(id);
+    if (!body) return false;
+    this.outgoingBodies.delete(id);
+    body.writer.abandon();
+    if (!this.closed) this.writeFrame("control", encoder.encode(JSON.stringify({ c: "control", x: body.key })));
+    return true;
+  }
+  receiveBody(key3, bytes) {
+    if (this.closed || this.abandonedKeys.has(key3)) return;
+    let body = this.inboundBodies.get(key3);
+    if (!body) {
+      if (bytes === null) return;
+      if (this.inboundBodies.size >= MAX_OPEN_BODIES) {
+        this.fail(new Error("AGENT_NET_SESSION_BACKLOG"));
+        return;
+      }
+      body = { chunks: [], length: 0, ended: false };
+      this.inboundBodies.set(key3, body);
+    }
+    if (bytes === null) {
+      body.ended = true;
+      this.pump();
+      return;
+    }
+    if (body.ended) {
+      this.fail(new Error("AGENT_NET_SESSION_FRAME_INVALID"));
+      return;
+    }
+    if (!bytes.length) return;
+    body.chunks.push(bytes);
+    body.length += bytes.length;
+    this.heldBytes += bytes.length;
+    if (body.length > (body.total ?? MAX_SESSION_MESSAGE_BYTES)) {
+      this.fail(new Error("AGENT_NET_SESSION_FRAME_TOO_LARGE"));
+      return;
+    }
+    if (this.heldBytes > MAX_SESSION_HELD_BYTES) {
+      this.fail(new Error("AGENT_NET_SESSION_BACKLOG"));
+      return;
+    }
+    if (body.id !== void 0) this.options.onProgress?.(body.id, body.length, body.total);
+    if (body.length === body.total) this.pump();
+  }
   receive(lane, bytes) {
     if (this.closed) return;
     const state = this.inbound[LANE_INDEX[lane]];
@@ -2018,6 +2147,11 @@ var SessionLanes = class {
         this.fail(new Error("AGENT_NET_SESSION_FRAME_INVALID"));
         return;
       }
+      if (frame.x !== void 0) {
+        this.bodyAbandoned(frame.x);
+        continue;
+      }
+      if (frame.z && !this.expectBody(frame)) return;
       state.queue.push({ frame, bytes: length });
       this.heldBytes += length;
     }
@@ -2034,15 +2168,55 @@ var SessionLanes = class {
       state.chunks = [];
       state.length = 0;
     }
+    this.inboundBodies.clear();
+    this.outgoingBodies.clear();
+    this.abandonedKeys.clear();
     this.heldBytes = 0;
   }
+  bodyAbandoned(key3) {
+    if (this.abandonedKeys.size >= MAX_ABANDONED_KEYS) this.abandonedKeys.delete(this.abandonedKeys.values().next().value);
+    this.abandonedKeys.add(key3);
+    const body = this.inboundBodies.get(key3);
+    if (!body) return;
+    this.heldBytes -= body.length;
+    body.chunks = [];
+    body.length = 0;
+    body.ended = true;
+  }
+  expectBody(frame) {
+    const [key3, total] = frame.z;
+    let body = this.inboundBodies.get(key3);
+    if (!body) {
+      if (this.inboundBodies.size >= MAX_OPEN_BODIES) {
+        this.fail(new Error("AGENT_NET_SESSION_BACKLOG"));
+        return false;
+      }
+      body = { chunks: [], length: 0, ended: false };
+      this.inboundBodies.set(key3, body);
+    }
+    if (body.total !== void 0 || body.length > total) {
+      this.fail(new Error("AGENT_NET_SESSION_FRAME_INVALID"));
+      return false;
+    }
+    body.total = total;
+    if (this.abandonedKeys.has(key3)) {
+      body.ended = true;
+      return true;
+    }
+    body.id = frame.i;
+    if (body.id !== void 0 && body.length > 0) this.options.onProgress?.(body.id, body.length, total);
+    return true;
+  }
   ready(lane, frame) {
+    if (frame.z) {
+      const body = this.inboundBodies.get(frame.z[0]);
+      if (!body || !body.ended && body.length < frame.z[1]) return false;
+    }
     if (frame.p && frame.p.some((count, index) => index !== lane && this.deliveredPushes[index] < count)) return false;
     if (frame.r !== void 0 && this.deliveredNormalRequests < frame.r) return false;
     if (frame.b !== void 0 && this.deliveredMovedRequests < frame.b) return false;
     return true;
   }
-  /** Hands over every ready lane head. Iterative, so a long run of synchronous handlers does not grow the stack. */
   pump() {
     if (this.pumping) {
       this.pumpAgain = true;
@@ -2059,10 +2233,34 @@ var SessionLanes = class {
             if (!head || !this.ready(lane, head.frame)) break;
             state.queue.shift();
             this.heldBytes -= head.bytes;
+            let message = head.frame.m;
+            if (head.frame.z) {
+              const [key3, total] = head.frame.z;
+              const body = this.inboundBodies.get(key3);
+              this.inboundBodies.delete(key3);
+              this.heldBytes -= body.length;
+              if (body.length < total) {
+                this.delivered(lane, head.frame);
+                this.pumpAgain = true;
+                continue;
+              }
+              try {
+                const bytes = join(body.chunks, body.length), y = head.frame.y;
+                if (!y) message = JSON.parse(decoder.decode(bytes));
+                else {
+                  const segments = [];
+                  for (let index = 1, offset = y[0]; index < y.length; offset += y[index], index++) segments.push(bytes.subarray(offset, offset + y[index]));
+                  message = restoreSegments(decoder.decode(bytes.subarray(0, y[0])), segments);
+                }
+              } catch {
+                this.fail(new Error("AGENT_NET_SESSION_FRAME_INVALID"));
+                return;
+              }
+            }
             state.busy = true;
             let result = void 0;
             try {
-              result = this.options.deliver(head.frame.m, SESSION_LANES[lane]);
+              result = this.options.deliver(message, SESSION_LANES[lane]);
             } catch {
               result = void 0;
             }
@@ -2095,6 +2293,16 @@ var SessionLanes = class {
     this.options.onError(error);
   }
 };
+function join(chunks, length) {
+  if (chunks.length === 1) return chunks[0];
+  const out = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
 function peek(state, count) {
   const first = state.chunks[0];
   if (first.length >= count) return first.subarray(0, count);
@@ -2136,7 +2344,9 @@ var SENDS = {
   serve: /* @__PURE__ */ new Set(["accept", "reject", "result", "push", "close"])
 };
 var RECEIVES = { call: SENDS.serve, serve: SENDS.call };
+var RESULT_STALL_MS = 15e3;
 var MAX_CANCELLED_REQUESTS = 1024;
+var MAX_RESULT_CLOCK_ANCHOR_RTT_MS = 2e3;
 var nextId = 0;
 var newId = () => `s${Date.now().toString(36)}-${(++nextId).toString(36)}`;
 var SessionPeer = class {
@@ -2145,24 +2355,30 @@ var SessionPeer = class {
     __publicField(this, "lanes");
     __publicField(this, "pending", /* @__PURE__ */ new Map());
     __publicField(this, "opening", /* @__PURE__ */ new Map());
-    /** Lane each inbound request arrived on, so its result goes back on the same lane. */
     __publicField(this, "inboundLane", /* @__PURE__ */ new Map());
     __publicField(this, "broken", null);
     __publicField(this, "cancelled", /* @__PURE__ */ new Set());
-    /**
-     * Smallest (this side's clock when a request arrived − the sender's clock when it wrote it) on this session: the offset
-     * between the two clocks plus the fastest trip. How much later than that a request arrives is how long it was held up
-     * (a stalled path, a retransmission, a wait in this side's lane queue); neither clock has to agree with the other.
-     */
+    __publicField(this, "receivedAt", 0);
+    __publicField(this, "cancelledInFlight", /* @__PURE__ */ new Set());
     __publicField(this, "lagFloor", null);
-    /** Receiver clock minus sender clock, measured from an authenticated link acceptance. Travel time makes this a lower bound. */
     __publicField(this, "peerClockLowerBound");
+    const openBody = options.bodies ? options.wire.openBody?.bind(options.wire) : void 0;
     this.lanes = new SessionLanes({
       write: (lane, bytes) => options.wire.write(lane, bytes),
       deliver: (message, lane) => this.deliver(message, lane),
-      onError: (error) => this.dispose(error.message)
+      onError: (error) => this.dispose(error.message),
+      ...openBody ? { openBody } : {},
+      onProgress: (id, received, total) => this.progress(id, received >= total)
     });
-    options.wire.onData((lane, bytes) => this.lanes.receive(lane, bytes));
+    options.wire.onData((lane, bytes) => {
+      this.receivedAt = performance.now();
+      this.lanes.receive(lane, bytes);
+    });
+    options.wire.onBody?.((key3, bytes) => {
+      this.receivedAt = performance.now();
+      this.lanes.receiveBody(key3, bytes);
+    });
+    options.wire.onDrain?.(() => options.onDrain?.());
   }
   get bufferedAmount() {
     return this.options.wire.bufferedAmount;
@@ -2170,7 +2386,6 @@ var SessionPeer = class {
   get closedReason() {
     return this.broken;
   }
-  /** Ask the peer for its control link; resolves with its accept payload. */
   open(payload, timeoutMs, onSettled) {
     const fail = (error) => {
       onSettled?.({ error });
@@ -2188,12 +2403,19 @@ var SessionPeer = class {
         onSettled?.({ error });
         reject(error);
       };
+      const sentAt = performance.now();
       const timer = setTimeout(() => {
         this.opening.delete(id);
         refused(new SessionError("LINK_TIMEOUT", "no answer to session open"));
       }, timeoutMs);
-      this.opening.set(id, { resolve: accepted, reject: refused, timer });
-      this.send("control", "control", { t: "open", id, payload });
+      this.opening.set(id, { resolve: accepted, reject: refused, timer, sentAt });
+      try {
+        this.send("control", "control", { t: "open", id, payload });
+      } catch (error) {
+        if (!this.opening.delete(id)) return;
+        clearTimeout(timer);
+        refused(error instanceof Error ? error : new Error(String(error)));
+      }
     });
   }
   accept(id, payload) {
@@ -2208,13 +2430,6 @@ var SessionPeer = class {
   presence(payload) {
     if (!this.broken) this.send("control", "control", { t: "presence", payload });
   }
-  /**
-   * Calls a channel on the peer. A request that was never written fails with `NOT_SENT` and is safe to retry; one that was
-   * written and then lost to a timeout or a dropped connection may have run (`INVOKE_TIMEOUT` / `DEVICE_OFFLINE`).
-   * After a timeout the peer does not start it any more (docs/agent-net-session-plan.md §5.4): a cancel goes out on the
-   * control lane, and a request that reaches the peer later than its time limit is dropped there, which also covers a
-   * cancel overtaken by the request's own retransmission after a stall.
-   */
   request(channel, args, options = {}) {
     const settled = (result) => {
       options.onSettled?.(result);
@@ -2226,27 +2441,18 @@ var SessionPeer = class {
     if (this.pending.has(id)) return settled(failure("NOT_SENT", "request id already in flight on this session"));
     const lane = options.lane ?? this.options.laneFor(channel, options.background);
     return new Promise((done) => {
+      const now2 = performance.now();
       const resolve = (result) => {
         options.onSettled?.(result);
         done(result);
       };
-      const entry = { resolve, timer: null, written: false };
+      const entry = { resolve, timer: null, written: false, sentAt: now2 };
       const timeoutMs = options.timeoutMs;
       if (timeoutMs !== void 0) {
-        entry.timer = setTimeout(() => {
-          if (!this.pending.delete(id)) return;
-          if (entry.written && !this.broken) {
-            try {
-              this.send("control", "control", { t: "cancel", id });
-            } catch {
-            }
-          }
-          resolve(failure("INVOKE_TIMEOUT", `no result within ${timeoutMs}ms`));
-        }, timeoutMs);
+        entry.timer = setTimeout(() => this.expire(id, entry, `no result within ${timeoutMs}ms`), timeoutMs);
       }
       this.pending.set(id, entry);
       try {
-        const now2 = performance.now();
         const deadline = timeoutMs !== void 0 && this.peerClockLowerBound !== void 0 ? now2 + timeoutMs + this.peerClockLowerBound : void 0;
         this.send(
           lane,
@@ -2270,29 +2476,65 @@ var SessionPeer = class {
     });
   }
   respond(id, result) {
+    if (this.cancelledInFlight.delete(id)) {
+      this.inboundLane.delete(id);
+      return;
+    }
     const lane = this.inboundLane.get(id) ?? "normal";
-    this.send(lane, "result", { t: "result", id, result });
+    this.send(lane, "result", { t: "result", id, result, at: performance.now() }, { id });
     this.inboundLane.delete(id);
+  }
+  cancelRequest(id) {
+    const entry = this.pending.get(id);
+    if (entry) this.expire(id, entry, "request was cancelled");
+  }
+  expire(id, entry, message) {
+    if (this.pending.get(id) !== entry) return;
+    this.pending.delete(id);
+    if (entry.timer) clearTimeout(entry.timer);
+    if (entry.written && !this.broken) {
+      try {
+        this.send("control", "control", { t: "cancel", id });
+      } catch {
+      }
+    }
+    entry.resolve(failure("INVOKE_TIMEOUT", message));
+  }
+  progress(id, complete) {
+    const entry = this.pending.get(id);
+    if (!entry) return;
+    const first = entry.progressAt === void 0;
+    entry.progressAt = performance.now();
+    entry.complete || (entry.complete = complete);
+    if (!first || !entry.timer) return;
+    clearTimeout(entry.timer);
+    const check2 = () => {
+      const idle = performance.now() - (entry.complete ? Math.max(entry.progressAt, this.receivedAt) : entry.progressAt);
+      if (idle >= RESULT_STALL_MS) this.expire(id, entry, `result stalled for ${RESULT_STALL_MS}ms`);
+      else entry.timer = setTimeout(check2, RESULT_STALL_MS - idle);
+    };
+    entry.timer = setTimeout(check2, RESULT_STALL_MS);
   }
   push(channel, payload) {
     this.send("normal", "push", { t: "push", channel, payload });
   }
-  /** The connection is gone or unusable: fail everything still waiting. Idempotent. */
   dispose(code) {
     if (this.broken) return;
     this.broken = code;
     this.lanes.close();
+    const writtenCode = code === "SESSION_REPLACED" ? "SESSION_REPLACED" : "DEVICE_OFFLINE";
     for (const [id, entry] of this.pending) {
       if (entry.timer) clearTimeout(entry.timer);
       this.pending.delete(id);
-      entry.resolve(failure(entry.written ? "DEVICE_OFFLINE" : "NOT_SENT", `session ${code}`));
+      entry.resolve(failure(entry.written ? writtenCode : "NOT_SENT", `session ${code}`));
     }
     for (const [id, open] of this.opening) {
       clearTimeout(open.timer);
       this.opening.delete(id);
-      open.reject(new SessionError("DEVICE_OFFLINE", `session ${code}`));
+      open.reject(new SessionError(writtenCode, `session ${code}`));
     }
     this.inboundLane.clear();
+    this.cancelledInFlight.clear();
     this.options.onBroken?.(code);
   }
   send(lane, kind, message, options) {
@@ -2304,9 +2546,24 @@ var SessionPeer = class {
     const role = this.options.role ?? "both";
     return role === "both" || SENDS[role].has(type);
   }
-  /** The caller cancelled this request, or its time limit passed before it got here (see `lagFloor`). */
-  lateOrCancelled(message) {
-    if (this.cancelled.delete(message.id)) return true;
+  observePeerClock(source, peerAt, recvMono, sentMono) {
+    if (typeof peerAt !== "number" || !Number.isFinite(peerAt)) return;
+    const sampleLower = peerAt - recvMono;
+    const sampleUpper = sentMono !== void 0 ? peerAt - sentMono : void 0;
+    const tightSample = sentMono !== void 0 && recvMono - sentMono <= MAX_RESULT_CLOCK_ANCHOR_RTT_MS;
+    if (this.peerClockLowerBound !== void 0 && sampleUpper !== void 0 && this.peerClockLowerBound > sampleUpper) {
+      this.peerClockLowerBound = sampleLower;
+      return;
+    }
+    if (this.peerClockLowerBound === void 0) {
+      if (source === "accept" || tightSample) this.peerClockLowerBound = sampleLower;
+      return;
+    }
+    if (sampleLower > this.peerClockLowerBound) {
+      this.peerClockLowerBound = sampleLower;
+    }
+  }
+  isExpired(message) {
     if (typeof message.deadline === "number" && Number.isFinite(message.deadline)) {
       return performance.now() >= message.deadline;
     }
@@ -2328,14 +2585,31 @@ var SessionPeer = class {
     switch (message?.t) {
       case "invoke": {
         if (typeof message.id !== "string" || typeof message.channel !== "string" || !Array.isArray(message.args)) return;
-        if (this.lateOrCancelled(message)) return;
+        if (this.cancelled.delete(message.id)) return;
+        if (this.isExpired(message)) {
+          if (this.maySend("result") && !this.broken) {
+            try {
+              this.send(arrivedOn, "result", {
+                t: "result",
+                id: message.id,
+                result: failure("INVOKE_TIMEOUT", "request expired before delivery"),
+                at: performance.now()
+              });
+            } catch {
+            }
+          }
+          return;
+        }
         this.inboundLane.set(message.id, arrivedOn);
         const extra = message.x && typeof message.x === "object" && !Array.isArray(message.x) ? message.x : void 0;
         return this.options.onRequest?.({ id: message.id, channel: message.channel, args: message.args, lane: arrivedOn, ...extra ? { extra } : {} });
       }
-      case "result":
+      case "result": {
+        const entry = this.pending.get(message.id);
+        this.observePeerClock("result", message.at, performance.now(), entry?.sentAt);
         this.settle(message.id, message.result);
         return;
+      }
       case "push":
         return this.options.onPush?.(message.channel, message.payload);
       case "open":
@@ -2347,13 +2621,21 @@ var SessionPeer = class {
         this.opening.delete(message.id);
         clearTimeout(open.timer);
         if (message.t === "accept") {
-          this.peerClockLowerBound = typeof message.at === "number" && Number.isFinite(message.at) ? message.at - performance.now() : void 0;
+          this.observePeerClock("accept", message.at, performance.now(), open.sentAt);
           open.resolve(message.payload);
         } else open.reject(new SessionError(message.code, message.message));
         return;
       }
       case "cancel": {
-        if (typeof message.id !== "string" || this.inboundLane.has(message.id)) return;
+        if (typeof message.id !== "string") return;
+        if (this.lanes.abandonResult(message.id)) return;
+        if (this.inboundLane.has(message.id)) {
+          if (this.options.bodies) {
+            if (this.cancelledInFlight.size >= MAX_CANCELLED_REQUESTS) this.cancelledInFlight.delete(this.cancelledInFlight.values().next().value);
+            this.cancelledInFlight.add(message.id);
+          }
+          return;
+        }
         if (this.cancelled.size >= MAX_CANCELLED_REQUESTS) this.cancelled.delete(this.cancelled.values().next().value);
         this.cancelled.add(message.id);
         return;
@@ -2381,6 +2663,12 @@ var forbidden = (type) => new SessionError("FORBIDDEN", `this side of a one-way 
 var REDIAL_TAKEOVER_MS = 1e4;
 var REDIAL_FIRST_MS = 1e3;
 var REDIAL_MAX_MS = 3e4;
+var RELAY_STABLE_MS = 1e4;
+var LATE_DIAL_MS = 1e3;
+var EARLY_DATAGRAMS = 32;
+var REMEMBERED_CANDIDATE_DIAL_MS = 350;
+var RELAY_DIAL_TIMEOUT_LADDER_MS = [3e3, 6e3, 1e4];
+var RELAY_DIAL_HIGH_RTT_MS = 500;
 var SESSION_PRESENCE_FEATURE = "presence-v1";
 var PRESENCE_DECLARATION_WAIT_MS = 1500;
 var NOTIFY_QUEUE_LIMIT = 32;
@@ -2427,6 +2715,32 @@ var Frames = class {
     return merged.subarray(0, size);
   }
 };
+function isWsWireGuardAuthorized(guard) {
+  if (guard.isAuthorized && !guard.isAuthorized()) return false;
+  if (guard.epochs) {
+    for (const check2 of guard.epochs) {
+      if (Atomics.load(new Int32Array(check2.buffer), 0) !== check2.expected) return false;
+    }
+  }
+  return true;
+}
+function createChannelSendGuard(guard, replacement) {
+  const epochViews = guard.epochs?.map((check2) => ({ view: new Int32Array(check2.buffer), expected: check2.expected }));
+  const syncCheck = guard.isAuthorized;
+  return {
+    isAuthorized() {
+      if (syncCheck && !syncCheck()) return false;
+      if (epochViews) {
+        for (const check2 of epochViews) {
+          if (Atomics.load(check2.view, 0) !== check2.expected) return false;
+        }
+      }
+      return true;
+    },
+    replacement,
+    wireGuard: guard
+  };
+}
 var AgentNetSocket = class extends SocketEvents {
   constructor(options) {
     super();
@@ -2434,28 +2748,42 @@ var AgentNetSocket = class extends SocketEvents {
     __publicField(this, "transport");
     __publicField(this, "uplink", null);
     __publicField(this, "receiveDatagram", null);
+    __publicField(this, "early", []);
     __publicField(this, "roster", /* @__PURE__ */ new Map());
-    /** Which members of this account's directory this node accepts (restrictPeers); null: all of them. */
     __publicField(this, "peerRule", { allowed: null, refused: /* @__PURE__ */ new Set() });
     __publicField(this, "delegations", /* @__PURE__ */ new Map());
     __publicField(this, "ownDelegation", null);
     __publicField(this, "knownV2", /* @__PURE__ */ new Set());
     __publicField(this, "peers", /* @__PURE__ */ new Map());
+    __publicField(this, "drainingChannels", /* @__PURE__ */ new Set());
     __publicField(this, "dialing", /* @__PURE__ */ new Map());
     __publicField(this, "redials", /* @__PURE__ */ new Map());
     __publicField(this, "redialSteps", /* @__PURE__ */ new Map());
+    __publicField(this, "pendingRedialAttempts", /* @__PURE__ */ new Map());
+    __publicField(this, "pendingRecoveryPeers", /* @__PURE__ */ new Set());
     __publicField(this, "pending", /* @__PURE__ */ new Map());
     __publicField(this, "pendingBytes", 0);
     __publicField(this, "sentRequests", /* @__PURE__ */ new Map());
+    __publicField(this, "lastLinkOpens", /* @__PURE__ */ new Map());
+    __publicField(this, "connections", 0);
     __publicField(this, "closed", false);
     __publicField(this, "ready", false);
+    __publicField(this, "arriving", true);
     __publicField(this, "localHello", null);
     __publicField(this, "reconnect", null);
     __publicField(this, "generation", 0);
     __publicField(this, "retryMs", 500);
+    __publicField(this, "relayConnectAttempts", 0);
+    __publicField(this, "duplicateIdentityCooldown", false);
+    __publicField(this, "replacementStreak", 0);
+    __publicField(this, "replacedReconnectUntil", 0);
     __publicField(this, "rosterValidUntil", 0);
     __publicField(this, "lan", null);
     __publicField(this, "lanCandidates", /* @__PURE__ */ new Map());
+    __publicField(this, "rememberedCandidates", /* @__PURE__ */ new Set());
+    __publicField(this, "peerPathPreferences", /* @__PURE__ */ new Map());
+    __publicField(this, "openingRelay", null);
+    __publicField(this, "connectingRelay", null);
     __publicField(this, "directoryRevision", 0);
     __publicField(this, "directoryRefresh");
     __publicField(this, "refreshingDirectory", false);
@@ -2463,33 +2791,10 @@ var AgentNetSocket = class extends SocketEvents {
     __publicField(this, "notifying", false);
     __publicField(this, "notifyQueue", []);
     __publicField(this, "drainArmed", false);
-    /**
-     * Agent-Net sessions (docs/agent-net-session-plan.md §10.1), the independent upper layer that replaces Device Link
-     * frames between two new nodes. Off until `useSessions` is called. A session exists while the peer's encrypted
-     * connection does and the peer declared support. Between devices of one account it is keyed by the device; inside a
-     * delegation (a guest admitted to a shared task or provider share) by the scoped peer the delegation names, and one-way
-     * (`sessionScope`). Every message in either direction re-checks that the peer is still authorized for that same scope.
-     * Device Link frames on this socket are unaffected either way.
-     */
     __publicField(this, "sessionConfig", null);
-    /** By session key (see `SessionConfig.handlers`); `deviceId` is the connection it runs on. */
     __publicField(this, "sessions", /* @__PURE__ */ new Map());
-    /** Connection (directory or delegation id) → the key of the session on it. */
     __publicField(this, "sessionKeys", /* @__PURE__ */ new Map());
-    /**
-     * Signature checks are cached per certificate / delegation object. `authorized` runs for every datagram and every chunk
-     * read (one Ed25519 verify is ~50–100 µs, which capped loopback throughput); roster and grant objects are only replaced
-     * on directory updates, and a verified object stays valid until its own expiry, after which it is checked again.
-     * Only successes are cached, so a not-yet-valid certificate is re-checked.
-     */
     __publicField(this, "verified", /* @__PURE__ */ new WeakMap());
-    /**
-     * Transport key (hex) → the ids carrying it, in `peerIds` order, and each id's key. The phone's engine asks for every
-     * connection on every poll and once per admitted peer: going through the directory and converting every key each time
-     * was O(N²) per poll, most of a poll's cost with a few dozen devices (2026-11-20 on a phone, polls every 8 ms took
-     * 55–60% of the JS thread before, 22–33% after). Rebuilt whenever the directory changes; who is authorized is still
-     * checked on every lookup.
-     */
     __publicField(this, "keyIndex", null);
     __publicField(this, "resendWhenRelayBack", false);
   }
@@ -2497,15 +2802,51 @@ var AgentNetSocket = class extends SocketEvents {
     const socket = new this(options);
     socket.rosterValidUntil = options.directoryExpiresAt ?? 0;
     if (options.peerRule) socket.peerRule = peerRuleOf(options.peerRule);
-    socket.updateDirectory((options.cachedDirectory ?? []).map((view) => ({ ...view, online: false })), false);
-    try {
-      await socket.connectRelay();
-    } catch (error) {
-      if (socket.closed || socket.roster.size === 0) {
-        socket.close();
-        throw error;
+    if (options.initialPeerPathPreferences) {
+      for (const [id, pref] of Object.entries(options.initialPeerPathPreferences)) {
+        if (pref === "direct" || pref === "relay") socket.peerPathPreferences.set(id, pref);
       }
-      socket.scheduleReconnect();
+    }
+    socket.updateDirectory((options.cachedDirectory ?? []).map((view) => ({ ...view, online: false })), false);
+    for (const [id, address] of options.initialCandidates ?? []) {
+      if (socket.authorized(id)) {
+        socket.lanCandidates.set(id, address);
+        socket.rememberedCandidates.add(id);
+      }
+    }
+    let relayError;
+    let relayDone = null;
+    if (!options.deferRelay || socket.roster.size === 0) {
+      try {
+        await socket.connectRelay();
+      } catch (error) {
+        if (socket.closed || socket.roster.size === 0) {
+          socket.close();
+          throw error;
+        }
+        socket.scheduleReconnect();
+      }
+    } else {
+      let finishOpeningRelay;
+      socket.openingRelay = new Promise((resolve) => {
+        finishOpeningRelay = resolve;
+      });
+      relayDone = socket.connectRelay().then(() => {
+        socket.openingRelay = null;
+        finishOpeningRelay();
+      }, (error) => {
+        relayError = error;
+        socket.openingRelay = null;
+        finishOpeningRelay();
+        if (socket.ready && !socket.closed) {
+          for (const [id, view] of socket.roster) {
+            if (id !== socket.deviceId && !socket.peers.has(id) && !socket.dialing.has(id) && !socket.lanCandidates.has(id) && !(view.online && socket.memberAccepted(id))) {
+              socket.presence(id, false);
+            }
+          }
+        }
+        if (!socket.closed && socket.roster.size > 0) socket.scheduleReconnect();
+      });
     }
     try {
       socket.transport = await options.bindings.createTransport({
@@ -2523,9 +2864,18 @@ var AgentNetSocket = class extends SocketEvents {
         admissionVersion: () => socket.directoryRevision,
         relayIdOf: (key3) => socket.deviceForKey(key3),
         admittedPeers: () => socket.peerIds().filter((id) => socket.authorized(id)).map((id) => ({ id: socket.transportKeyHex(id), relayId: id })),
+        onLocalPortChanged: (port, reason) => {
+          const currentDial = socket.transport?.dial;
+          if (currentDial?.udp) currentDial.udp = { ...currentDial.udp, port };
+          socket.lan?.updatePort?.(port);
+          options.onUdpRebound?.(reason);
+        },
         onIncoming: (channel) => socket.adopt(channel, false)
       });
-      socket.uplink?.onDatagram((id, data) => socket.receiveDatagram?.(id, data));
+      socket.uplink?.onDatagram((id, data) => socket.receive(id, data));
+      const early = socket.early ?? [];
+      socket.early = null;
+      for (const { id, data } of early) socket.receiveDatagram?.(id, data);
       const dial = socket.transport.dial;
       if (options.bindings.createDiscovery && options.lanDiscovery !== false && dial.udp && !options.client.delegation) {
         socket.lan = options.bindings.createDiscovery({
@@ -2534,11 +2884,24 @@ var AgentNetSocket = class extends SocketEvents {
           certificateFor: (id) => socket.authorized(id) ? socket.roster.get(id)?.certificate : void 0,
           onCandidate(id, address) {
             if (!socket.authorized(id)) return;
+            socket.rememberedCandidates.delete(id);
             socket.lanCandidates.set(id, address);
+            options.onDirectAddress?.(id, address);
             if (socket.ready && !socket.peers.has(id)) void socket.dial(id).catch(() => void 0);
           }
         });
         socket.lan.start();
+      }
+      if (relayDone) {
+        if (relayError !== void 0 && socket.closed) {
+          socket.close();
+          throw relayError;
+        }
+        for (const id of socket.lanCandidates.keys()) {
+          if (!socket.peers.has(id)) void socket.dial(id).catch(() => {
+            if (!socket.openingRelay && !socket.peers.has(id) && !socket.roster.get(id)?.online) socket.presence(id, false);
+          });
+        }
       }
       socket.directoryRefresh = setInterval(() => {
         void socket.refreshDirectory().catch(() => void 0);
@@ -2558,11 +2921,6 @@ var AgentNetSocket = class extends SocketEvents {
     for (const peer of this.peers.values()) bytes += peer.channel.bufferedAmount ?? 0;
     return bytes;
   }
-  /**
-   * `bufferedAmount` fell back to {@link DRAIN_LOW_WATER_BYTES} or below after having been above it: an upper layer that
-   * stops writing above a watermark can resume right away instead of polling. Once per crossing, not per core write:
-   * per-write events cost the shared Main thread more than they saved (2026-11-14 bench, downloads 2.6x slower).
-   */
   onDrain(listener) {
     this.on("drain", listener);
   }
@@ -2570,44 +2928,36 @@ var AgentNetSocket = class extends SocketEvents {
     this.sessionConfig = config;
     for (const [deviceId, peer] of this.peers) this.attachSession(deviceId, peer);
   }
-  /** The live session for this key, if both sides support sessions and the connection is up. */
   session(key3) {
     return this.sessions.get(key3)?.session ?? null;
   }
-  /** The connection a session key's live session runs on. */
   sessionDevice(key3) {
     return this.sessions.get(key3)?.deviceId ?? null;
   }
   onSession(listener) {
     this.on("session", listener);
   }
-  /**
-   * Connects to the peer a session key names, for a caller that wants its session before the first message: a guest dials
-   * the resource's computer on demand; a device of this account is dialed when the directory says it is online now (only
-   * one side of a pair dials from the directory by itself, and a message to an unconnected peer would otherwise go out as a
-   * Device Link frame before the session exists). Resolves true once the connection is up (its session follows if the peer
-   * supports sessions), false if there is no such peer to dial from here, it is not online, or the dial failed. The
-   * resource's side never dials a guest.
-   */
   async connectSession(key3) {
     if (this.closed || !this.sessionConfig) return false;
-    const deviceId = this.sessions.get(key3)?.deviceId ?? (this.options.client.delegation ? this.scopedPeerTarget(key3)?.relayId : this.roster.has(key3) && this.sessionScope(key3) && (this.peers.has(key3) || this.roster.get(key3).online === true) ? key3 : void 0);
+    if (!this.options.client.delegation && this.roster.has(key3) && this.sessionScope(key3) && !this.peers.has(key3) && !this.dialing.has(key3) && !this.lanCandidates.has(key3)) {
+      if (!this.uplink && this.reconnect) this.reconnectRelayNow(false);
+      const pendingRelay = this.openingRelay ?? this.connectingRelay;
+      if (pendingRelay && (!this.uplink || this.roster.get(key3).online !== true)) {
+        await pendingRelay;
+        if (this.closed || !this.sessionConfig) return false;
+      }
+    }
+    const deviceId = this.sessions.get(key3)?.deviceId ?? (this.options.client.delegation ? this.scopedPeerTarget(key3)?.relayId : this.roster.has(key3) && this.sessionScope(key3) && (this.peers.has(key3) || this.dialing.has(key3) || this.lanCandidates.has(key3) || this.roster.get(key3).online === true) ? key3 : void 0);
     if (!deviceId) return false;
     if (!this.peers.has(deviceId)) {
       try {
         await this.dial(deviceId);
       } catch {
-        return false;
+        return this.peers.has(deviceId);
       }
     }
     return this.peers.has(deviceId);
   }
-  /**
-   * Whom a session on this connection is for, and which end of the control link this side may be. Between devices of one
-   * account: the device, both ends. Inside a delegation: the scoped peer it names (`delegatedPeerKey`); the guest only
-   * calls, the resource's computers only serve, as with scoped Device Link frames. Null: no session here (a delegation
-   * without a member scope, or `delegatedOnly` and not a delegation).
-   */
   sessionScope(deviceId) {
     if (this.options.client.delegation) {
       const own = this.ownDelegation;
@@ -2625,7 +2975,7 @@ var AgentNetSocket = class extends SocketEvents {
   attachSession(deviceId, peer) {
     const scope = this.sessionConfig ? this.sessionScope(deviceId) : null;
     if (!scope) return;
-    peer.channel.declareSessions?.(scope.role === "both" ? [SESSION_PRESENCE_FEATURE] : []);
+    peer.channel.declareSessions?.([...scope.role === "both" ? [SESSION_PRESENCE_FEATURE] : [], ...peer.channel.sessionBodies ? [AGENT_NET_SESSION_V2] : []]);
     peer.channel.onSessionCapable?.(() => {
       const config = this.sessionConfig, wire = peer.channel.sessionWire?.();
       if (!config || !wire || this.closed || this.peers.get(deviceId) !== peer || this.sessions.has(scope.key) || this.sessionScope(deviceId)?.key !== scope.key) return;
@@ -2639,28 +2989,47 @@ var AgentNetSocket = class extends SocketEvents {
         }
         return handler(...args);
       });
+      const unauthorized = () => {
+        queueMicrotask(() => session.dispose("UNAUTHORIZED"));
+        return new Error("UNAUTHORIZED");
+      };
       const checked = {
         write: (lane, bytes) => {
-          if (!current()) {
-            queueMicrotask(() => session.dispose("UNAUTHORIZED"));
-            throw new Error("UNAUTHORIZED");
-          }
+          if (!current()) throw unauthorized();
           wire.write(lane, bytes);
         },
         get bufferedAmount() {
           return wire.bufferedAmount;
         },
-        onData: (handler) => wire.onData(handler)
+        onData: (handler) => wire.onData(handler),
+        ...wire.openBody ? {
+          openBody: (lane, key3) => {
+            if (!current()) throw unauthorized();
+            const body = wire.openBody(lane, key3);
+            return body && {
+              write: (bytes) => {
+                if (!current()) throw unauthorized();
+                body.write(bytes);
+              },
+              finish: () => body.finish(),
+              abandon: () => body.abandon()
+            };
+          }
+        } : {},
+        ...wire.onBody ? { onBody: (handler) => wire.onBody(handler) } : {},
+        ...wire.onDrain ? { onDrain: (handler) => wire.onDrain(handler) } : {}
       };
+      const bodies = !!wire.openBody && peer.channel.sessionBodies === true && peer.channel.sessionFeatures?.().includes(AGENT_NET_SESSION_V2) === true;
       session = new SessionPeer({
         wire: checked,
         role: scope.role,
         laneFor: config.laneFor,
+        bodies,
         onOpen: guard(handlers.onOpen),
         onClose: guard(handlers.onClose),
         onRequest: guard(handlers.onRequest),
         onPush: guard(handlers.onPush),
-        // This socket keeps presence for its Device Link client: a peer's session presence becomes the same local event as its frame.
+        onDrain: guard(handlers.onDrain),
         onPresence: scope.role === "both" ? guard((payload) => this.peerPresence(peer, payload)) : guard(handlers.onPresence),
         onBroken: (code) => {
           if (this.sessions.get(scope.key)?.session === session) this.sessions.delete(scope.key);
@@ -2682,22 +3051,20 @@ var AgentNetSocket = class extends SocketEvents {
   get deviceId() {
     return this.options.client.identity.deviceId;
   }
-  /** A REST response cannot overwrite a newer WebSocket directory event. */
   async refreshDirectory() {
     const client = this.options.client, revision = this.directoryRevision, generation = this.generation;
-    if (this.closed || !this.uplink || this.refreshingDirectory || !client.directory) return;
+    if (this.closed || !this.uplink || this.refreshingDirectory || !client.directorySnapshot && !client.directory) return;
     this.refreshingDirectory = true;
     try {
-      const devices = await client.directory();
+      const snapshot = client.directorySnapshot ? await client.directorySnapshot() : { devices: await client.directory() };
       this.options.assertCurrent?.();
       if (!this.closed && this.uplink && this.options.client === client && this.generation === generation && this.directoryRevision === revision) {
-        this.updateDirectory(devices);
+        this.updateDirectory(snapshot.devices, true, snapshot.delegations);
       }
     } finally {
       this.refreshingDirectory = false;
     }
   }
-  /** Renew only the relay credential; existing authenticated direct streams keep running. */
   async replaceClient(next) {
     const previous = this.options.client;
     if (this.closed || next.base !== previous.base || next.rootPublicKey !== previous.rootPublicKey || next.certificate.networkId !== previous.certificate.networkId || next.certificate.subject !== previous.certificate.subject || next.identity.deviceId !== previous.identity.deviceId || next.identity.signingKey !== previous.identity.signingKey || next.identity.transportKey !== previous.identity.transportKey) throw new Error("AGENT_NET_IDENTITY_CHANGED");
@@ -2720,9 +3087,14 @@ var AgentNetSocket = class extends SocketEvents {
   supports(deviceId) {
     return this.authorized(deviceId) && (this.peers.has(deviceId) || this.roster.get(deviceId)?.online === true);
   }
-  /** A previously certified V2 peer must not silently downgrade when its relay session disappears. */
+  canConnectSession(deviceId) {
+    return this.supports(deviceId) || this.authorized(deviceId) && (this.dialing.has(deviceId) || this.lanCandidates.has(deviceId) || (this.openingRelay !== null || this.connectingRelay !== null) && this.roster.has(deviceId));
+  }
   knowsPeer(deviceId) {
     return this.knownV2.has(deviceId);
+  }
+  knownPeers() {
+    return [...this.knownV2];
   }
   certificateFor(deviceId) {
     return this.roster.get(deviceId)?.certificate;
@@ -2738,38 +3110,94 @@ var AgentNetSocket = class extends SocketEvents {
     }
     return null;
   }
-  /** `deviceId`: a device, or a session key (its session's connection). */
   pathTo(deviceId) {
     return this.peers.get(this.sessionDevice(deviceId) ?? deviceId)?.channel.path?.() ?? null;
   }
-  /** A local dial can be in progress even when the cached directory marks the peer offline. */
   isDialing(deviceId) {
     return this.dialing.has(deviceId) && this.authorized(deviceId);
   }
-  peerSnapshot(deviceId) {
-    const channel = this.peers.get(this.sessionDevice(deviceId) ?? deviceId)?.channel, path = channel?.path?.();
+  peerSnapshot(deviceId, mode) {
+    const resolvedId = this.sessionDevice(deviceId) ?? deviceId;
+    const channel = this.peers.get(resolvedId)?.channel, path = channel?.path?.();
     if (!channel || !path) return null;
+    const metrics = channel.pathMetrics?.(mode);
     const rtt = channel.stats?.()?.srttUs;
-    return { path, rttMs: typeof rtt === "number" && rtt > 0 ? rtt / 1e3 : null };
+    const rttMs = metrics?.webrtcRttMs !== void 0 ? metrics.webrtcRttMs : typeof rtt === "number" && rtt > 0 ? rtt / 1e3 : null;
+    const usesSharedRelay = channel.usesSharedRelay?.() ?? path === "relay";
+    return {
+      path,
+      rttMs,
+      usesSharedRelay,
+      ...metrics ? {
+        directRttMs: metrics.directRttMs,
+        relayRttMs: metrics.relayRttMs,
+        pathPreference: this.peerPathPreferences.get(resolvedId) ?? metrics.preference,
+        peerRelayVia: metrics.peerRelayVia ?? null,
+        ...metrics.directTransport ? { directTransport: metrics.directTransport } : {}
+      } : {}
+    };
+  }
+  setPeerPathPreference(deviceId, preference) {
+    if (preference === "auto") this.peerPathPreferences.delete(deviceId);
+    else this.peerPathPreferences.set(deviceId, preference);
+    this.peers.get(deviceId)?.channel.setPathPreference?.(preference);
+  }
+  relayDialTimeoutMs(deviceId) {
+    const step = this.redialSteps.get(deviceId) ?? 0;
+    const rtt = this.transport?.relayUdpRttMs?.() ?? this.transport?.relayRoute?.()?.rttMs;
+    const highRtt = typeof rtt === "number" && rtt >= RELAY_DIAL_HIGH_RTT_MS;
+    const tier = Math.min(RELAY_DIAL_TIMEOUT_LADDER_MS.length - 1, step + (highRtt ? 1 : 0));
+    return tier === 0 ? void 0 : RELAY_DIAL_TIMEOUT_LADDER_MS[tier];
   }
   async dial(deviceId) {
     if (this.closed || this.peers.has(deviceId)) return;
     const existing = this.dialing.get(deviceId);
     if (existing) return existing;
     const key3 = this.transportKey(deviceId);
-    if (!key3 || !this.authorized(deviceId)) throw new Error("UNAUTHORIZED_PEER");
+    if (!key3 || !this.authorized(deviceId)) {
+      if (this.pending.has(deviceId)) this.failPending(deviceId);
+      throw new Error("UNAUTHORIZED_PEER");
+    }
     const lan = this.lanCandidates.get(deviceId);
-    const entry = { id: keyHex(key3), dial: { relayId: deviceId, ...lan ? { udp: lan, preferUdp: true } : {} } };
+    const remembered = lan !== void 0 && this.rememberedCandidates.has(deviceId);
+    const relayTimeoutMs = this.relayDialTimeoutMs(deviceId);
+    const entry = { id: keyHex(key3), dial: {
+      relayId: deviceId,
+      ...lan ? { udp: lan, preferUdp: true, ...remembered ? { timeoutMs: REMEMBERED_CANDIDATE_DIAL_MS } : {} } : relayTimeoutMs !== void 0 ? { timeoutMs: relayTimeoutMs } : {}
+    } };
     const connect2 = async () => {
       try {
         return await this.transport.connect(entry);
       } catch (error) {
+        if (lan && this.lanCandidates.get(deviceId) === lan) {
+          this.lanCandidates.delete(deviceId);
+          this.rememberedCandidates.delete(deviceId);
+        }
+        if (lan && !this.uplink && this.openingRelay) await this.openingRelay;
         if (!lan || !this.uplink || !this.authorized(deviceId) || keyHex(this.transportKey(deviceId)) !== entry.id) throw error;
-        if (this.lanCandidates.get(deviceId) === lan) this.lanCandidates.delete(deviceId);
-        return this.transport.connect({ id: entry.id, dial: { relayId: deviceId } });
+        return this.transport.connect({ id: entry.id, dial: {
+          relayId: deviceId,
+          ...relayTimeoutMs !== void 0 ? { timeoutMs: relayTimeoutMs } : {}
+        } });
       }
     };
-    const dialing = connect2().then((channel) => this.adopt(channel, true));
+    const uplink = this.uplink;
+    const dialing = connect2().then(
+      (channel) => this.adopt(channel, true),
+      (error) => {
+        if (!this.closed && uplink === this.uplink && this.roster.get(deviceId)?.online && !this.peers.has(deviceId)) {
+          if (this.transport?.relayRoute?.()?.via === "udp") this.transport.relayStalled?.();
+          else uplink?.probeRelay?.();
+        }
+        throw error;
+      }
+    ).catch((error) => {
+      if (!this.closed && !this.peers.has(deviceId) && this.pending.has(deviceId)) {
+        if (this.pendingRecoveryPeers.has(deviceId)) this.onPendingDialFailure(deviceId);
+        else this.failPending(deviceId);
+      }
+      throw error;
+    });
     this.dialing.set(deviceId, dialing);
     try {
       await dialing;
@@ -2777,20 +3205,60 @@ var AgentNetSocket = class extends SocketEvents {
       if (this.dialing.get(deviceId) === dialing) this.dialing.delete(deviceId);
     }
   }
-  /** See REDIAL_FIRST_MS. Only devices of this account the directory has online; delegations dial on demand. */
+  failPending(deviceId, code = "DEVICE_OFFLINE") {
+    this.pendingRedialAttempts.delete(deviceId);
+    this.pendingRecoveryPeers.delete(deviceId);
+    const queue = this.pending.get(deviceId);
+    if (!queue) return;
+    this.pending.delete(deviceId);
+    for (const item of queue) {
+      this.pendingBytes -= item.bytes;
+      if (!item.resend) this.reject(item.frame, code);
+    }
+  }
+  onPendingDialFailure(deviceId) {
+    if (this.closed || this.peers.has(deviceId)) return;
+    if (!this.roster.get(deviceId)?.online || !this.authorized(deviceId)) {
+      this.failPending(deviceId);
+      return;
+    }
+    const attempts = (this.pendingRedialAttempts.get(deviceId) ?? 0) + 1;
+    if (attempts < 3) {
+      this.pendingRedialAttempts.set(deviceId, attempts);
+      this.scheduleRedial(deviceId);
+      return;
+    }
+    this.failPending(deviceId);
+    this.scheduleRedial(deviceId);
+  }
   scheduleRedial(deviceId) {
-    if (this.closed || this.redials.has(deviceId) || this.deviceId >= deviceId) return;
+    if (this.closed || this.redials.has(deviceId) || this.isSelfPeer(deviceId)) return;
     if (!this.roster.get(deviceId)?.online || !this.authorized(deviceId)) return;
     const step = this.redialSteps.get(deviceId) ?? 0;
     this.redialSteps.set(deviceId, step + 1);
-    const delay = Math.min(REDIAL_MAX_MS, REDIAL_FIRST_MS * 2 ** step) * (0.8 + Math.random() * 0.4);
+    const first = this.deviceId < deviceId ? REDIAL_FIRST_MS : LATE_DIAL_MS;
+    const delay = Math.min(REDIAL_MAX_MS, first * 2 ** step) * (0.8 + Math.random() * 0.4);
     const timer = setTimeout(() => {
       this.redials.delete(deviceId);
-      if (this.closed || this.peers.has(deviceId) || !this.roster.get(deviceId)?.online || !this.authorized(deviceId)) return;
-      void this.dial(deviceId).catch(() => this.scheduleRedial(deviceId));
+      if (this.closed || this.peers.has(deviceId)) return;
+      if (!this.roster.get(deviceId)?.online || !this.authorized(deviceId)) {
+        this.failPending(deviceId);
+        return;
+      }
+      void this.dial(deviceId).catch(() => {
+        if (!this.redials.has(deviceId)) this.scheduleRedial(deviceId);
+      });
     }, delay);
     timer.unref?.();
     this.redials.set(deviceId, timer);
+  }
+  isSelfPeer(deviceId) {
+    if (deviceId !== this.deviceId) return false;
+    const grant = this.ownDelegation;
+    if (!this.options.client.delegation || grant?.kind !== "provider-share" || !grant.scope || !this.delegationValid(grant)) return true;
+    const endpoint3 = delegationEndpointCertificate(grant, deviceId);
+    const identity = this.options.client.identity;
+    return !endpoint3 || endpoint3.signingKey === identity.signingKey || endpoint3.transportKey === identity.transportKey;
   }
   authorized(deviceId) {
     const delegate = this.delegations.get(deviceId);
@@ -2798,20 +3266,30 @@ var AgentNetSocket = class extends SocketEvents {
     const own = this.ownDelegation, endpoint3 = own && delegationEndpointCertificate(own, deviceId);
     if (this.options.client.delegation && (!own?.scope || !endpoint3 || !this.delegationValid(own))) return false;
     const view = this.roster.get(deviceId), c = view?.certificate;
-    return !this.closed && Date.now() < this.rosterValidUntil && !!c && c.deviceId !== this.deviceId && this.memberAccepted(deviceId) && this.verifiedUntil(c, () => this.options.bindings.verifyCertificate(this.options.client.rootPublicKey, c), () => c.expiresAt) && (!endpoint3 || endpoint3.signingKey === c.signingKey && endpoint3.transportKey === c.transportKey) && c.networkId === this.options.client.certificate.networkId && c.subject === this.options.client.certificate.subject;
+    return !this.closed && Date.now() < this.rosterValidUntil && !!c && !this.isSelfPeer(deviceId) && this.memberAccepted(deviceId) && this.verifiedWindow(
+      c,
+      () => this.options.bindings.verifyCertificate(this.options.client.rootPublicKey, c),
+      () => ({ notBefore: c.issuedAt - 3e4, expiresAt: c.expiresAt })
+    ) && (!endpoint3 || endpoint3.signingKey === c.signingKey && endpoint3.transportKey === c.transportKey) && c.networkId === this.options.client.certificate.networkId && c.subject === this.options.client.certificate.subject;
   }
-  verifiedUntil(value, check2, until) {
-    const cached = this.verified.get(value);
-    if (cached !== void 0 && Date.now() < cached) return true;
-    if (!check2()) return false;
-    this.verified.set(value, until());
+  verifiedWindow(value, check2, window) {
+    const cached = this.verified.get(value), now2 = Date.now();
+    if (cached !== void 0 && now2 >= cached.notBefore && now2 < cached.expiresAt) return true;
+    if (!check2()) {
+      this.verified.delete(value);
+      return false;
+    }
+    this.verified.set(value, window());
     return true;
   }
   delegationValid(d) {
-    return this.verifiedUntil(
+    return this.verifiedWindow(
       d,
       () => !!this.options.bindings.verifyDelegation?.(this.options.client.rootPublicKey, d),
-      () => Math.min(d.expiresAt, d.issuerCertificate.expiresAt)
+      () => ({
+        notBefore: Math.max(d.issuedAt, d.issuerCertificate.issuedAt) - 3e4,
+        expiresAt: Math.min(d.expiresAt, d.issuerCertificate.expiresAt)
+      })
     );
   }
   keys() {
@@ -2833,7 +3311,6 @@ var AgentNetSocket = class extends SocketEvents {
     for (const id of this.keys().byKey.get(hex) ?? []) if (this.authorized(id)) return id;
     return void 0;
   }
-  /** This peer's transport key in hex (see `keys`). */
   transportKeyHex(id) {
     return this.keys().byId.get(id);
   }
@@ -2854,13 +3331,22 @@ var AgentNetSocket = class extends SocketEvents {
       next.set(c.deviceId, view);
       this.knownV2.add(c.deviceId);
     }
+    const holders = /* @__PURE__ */ new Map(), ownKey = this.options.client.identity.transportKey;
+    for (const view of next.values()) {
+      const held = holders.get(view.certificate.transportKey);
+      if (!held || this.supersedes(view.certificate, held.certificate)) holders.set(view.certificate.transportKey, view);
+    }
+    for (const [id, view] of [...next]) {
+      const c = view.certificate;
+      if (holders.get(c.transportKey) !== view || c.transportKey === ownKey && id !== this.deviceId) next.delete(id);
+    }
     this.roster = next;
     this.keyIndex = null;
     if (grants) {
       this.delegations.clear();
-      if (this.options.client.delegation) this.ownDelegation = grants.find((d) => d.scope && delegationVisibleTo(d, this.options.client.identity, this.options.client.delegation) && this.options.bindings.verifyDelegation?.(this.options.client.rootPublicKey, d)) ?? null;
+      if (this.options.client.delegation) this.ownDelegation = grants.find((d) => d.scope && delegationVisibleTo(d, this.options.client.identity, this.options.client.delegation) && this.delegationValid(d)) ?? null;
       if (this.options.scoped && !this.options.client.delegation) for (const d of grants) {
-        if (d.scope && d.networkId === this.options.client.certificate.networkId && delegationVisibleTo(d, this.options.client.identity) && this.options.bindings.verifyDelegation?.(this.options.client.rootPublicKey, d)) this.delegations.set("guest:" + d.id, d);
+        if (d.scope && d.networkId === this.options.client.certificate.networkId && delegationVisibleTo(d, this.options.client.identity) && this.delegationValid(d)) this.delegations.set("guest:" + d.id, d);
       }
       const keys = /* @__PURE__ */ new Map();
       for (const id of this.peerIds()) {
@@ -2873,20 +3359,31 @@ var AgentNetSocket = class extends SocketEvents {
     }
     for (const [id, peer] of this.peers) if (peer.info && next.has(id)) {
       const view = next.get(id);
-      peer.info = {
-        ...peer.info,
-        app: view.app ?? peer.info.app,
-        deviceName: view.name,
-        selfName: view.selfName ?? peer.info.selfName
-      };
+      const nextApp = view.app ?? peer.info.app;
+      const nextSelfName = view.selfName ?? peer.info.selfName;
+      if (peer.info.app === nextApp && peer.info.deviceName === view.name && peer.info.selfName === nextSelfName) continue;
+      peer.info = { ...peer.info, app: nextApp, deviceName: view.name, selfName: nextSelfName };
       if (this.ready) this.deliver({ v: PROTOCOL_VERSION, kind: "presence-changed", payload: peer.info });
     }
+    this.transport?.admissionChanged?.();
     this.dropUnauthorizedPeers();
+    for (const id of [...this.pending.keys()]) {
+      if (!this.peers.has(id) && !this.dialing.has(id) && !this.lanCandidates.has(id) && !this.roster.get(id)?.online) {
+        this.failPending(id);
+      }
+    }
     if (live) this.options.onDirectory?.([...next.values()]);
     this.dialRoster();
   }
+  supersedes(a, b) {
+    if (a.deviceId === this.deviceId || b.deviceId === this.deviceId) return a.deviceId === this.deviceId;
+    return a.issuedAt !== b.issuedAt ? a.issuedAt > b.issuedAt : a.deviceId > b.deviceId;
+  }
   dropUnauthorizedPeers() {
-    for (const id of this.lanCandidates.keys()) if (!this.authorized(id)) this.lanCandidates.delete(id);
+    for (const id of this.lanCandidates.keys()) if (!this.authorized(id)) {
+      this.lanCandidates.delete(id);
+      this.rememberedCandidates.delete(id);
+    }
     for (const [id, peer] of this.peers) if (!this.authorized(id) || keyHex(this.transportKey(id)) !== peer.key) {
       this.peers.delete(id);
       peer.channel.close({ drain: false });
@@ -2894,6 +3391,8 @@ var AgentNetSocket = class extends SocketEvents {
     }
     for (const [id, queue] of [...this.pending]) if (!this.authorized(id)) {
       this.pending.delete(id);
+      this.pendingRedialAttempts.delete(id);
+      this.pendingRecoveryPeers.delete(id);
       for (const item of queue) {
         this.pendingBytes -= item.bytes;
         this.reject(item.frame, "DEVICE_OFFLINE");
@@ -2901,35 +3400,59 @@ var AgentNetSocket = class extends SocketEvents {
     }
   }
   dialRoster() {
-    if (this.ready) {
-      for (const [id, view] of this.roster) if (!this.peers.has(id)) {
+    if (!this.ready) return;
+    for (const [id, view] of this.roster) if (!this.peers.has(id)) {
+      if (!this.openingRelay && !this.dialing.has(id) && !this.lanCandidates.has(id) && !(view.online && this.memberAccepted(id))) {
         this.presence(id, false);
-        if (view.online && this.deviceId < id && this.memberAccepted(id)) void this.dial(id).catch(() => void 0);
       }
+      this.dialOnline(id, view);
     }
+    this.arrived();
+  }
+  dialOnline(id, view) {
+    if (!view.online || this.isSelfPeer(id) || !this.memberAccepted(id)) return;
+    const offlineIfUnconnected = () => {
+      if (!this.peers.has(id)) this.presence(id, false);
+    };
+    if (this.deviceId < id || this.arriving) void this.dial(id).catch(() => {
+      offlineIfUnconnected();
+      this.scheduleRedial(id);
+    });
+    else this.scheduleRedial(id);
+  }
+  arrived() {
+    if (this.uplink) this.arriving = false;
+  }
+  receive(id, data) {
+    if (this.receiveDatagram) this.receiveDatagram(id, data);
+    else if (this.early && this.early.length < EARLY_DATAGRAMS) this.early.push({ id, data });
   }
   memberAccepted(deviceId) {
     return !this.peerRule.refused.has(deviceId) && (this.peerRule.allowed === null || this.peerRule.allowed.has(deviceId));
   }
-  /**
-   * See Transport.networkChanged (the Desktop's network watcher, through the worker; the phone's network events). Without a
-   * relay connection, the reconnect may be waiting out a backoff that grew while the old network went away (0.5 s doubling
-   * to 15 s): it starts now, as Device Link's client does on a network hint, and an attempt already in flight is kept.
-   * Once the relay is back the transport is told again, so what it sent while the relay was down goes out at once.
-   */
   networkChanged() {
     if (this.closed) return;
     this.transport?.networkChanged?.();
     if (!this.uplink) this.reconnectRelayNow(false);
+    else this.uplink.probeRelay?.();
   }
-  /**
-   * This device's own route changed (the phone: Wi-Fi ↔ cellular, lost and back). Besides `networkChanged`, the relay
-   * connection is replaced: it may sit half-open on the old route without ever erroring (React Native's WebSocket cannot
-   * ping, and this socket answers Device Link's pings itself), while the encrypted connections and their sessions move by
-   * themselves and stay. Device Link replaces its own connections on the same evidence. An attempt in flight is kept.
-   */
+  setStunServers(servers) {
+    if (this.closed) return;
+    this.transport?.setStunServers?.(servers);
+  }
+  relayStalled(deviceId) {
+    if (this.closed) return;
+    if (deviceId) {
+      const resolvedId = this.sessionDevice(deviceId) ?? deviceId;
+      const peer = this.peers.get(resolvedId);
+      if (peer?.channel.usesSharedRelay?.() === false) return;
+    }
+    this.transport?.relayStalled?.();
+    if (this.transport?.relayRoute?.()?.via !== "udp") this.uplink?.probeRelay?.();
+  }
   replaceRelayConnection() {
     if (this.closed) return;
+    this.retryMs = 500;
     this.transport?.networkChanged?.();
     const old = this.uplink;
     if (old) {
@@ -2939,9 +3462,9 @@ var AgentNetSocket = class extends SocketEvents {
     }
     this.reconnectRelayNow(!!old);
   }
-  /** Connects the relay now instead of after the backoff; without `force` an attempt already in flight is kept. */
   reconnectRelayNow(force) {
     this.resendWhenRelayBack = true;
+    if (Date.now() < this.replacedReconnectUntil) return;
     if (!force && !this.reconnect) return;
     if (this.reconnect) {
       clearTimeout(this.reconnect);
@@ -2952,68 +3475,128 @@ var AgentNetSocket = class extends SocketEvents {
       if (generation === this.generation && !this.uplink) this.scheduleReconnect();
     });
   }
-  /** See Transport.relayRoute (the worker reports it to the Desktop with each status snapshot). */
+  restartRelay() {
+    if (this.closed) return;
+    const old = this.uplink;
+    if (old) {
+      this.uplink = null;
+      old.close();
+      if (this.ready) this.acknowledgeHello();
+    }
+    if (this.reconnect) {
+      clearTimeout(this.reconnect);
+      this.reconnect = null;
+    }
+    this.generation++;
+    this.resendWhenRelayBack = true;
+    this.scheduleReconnect();
+  }
   relayRoute() {
     return this.closed ? null : this.transport?.relayRoute?.() ?? null;
   }
-  /**
-   * Which members of this account's directory to accept although their certificates are valid: the host's own membership
-   * rule on top of the relay's (the Desktop accepts only devices in the account's Device Link device list, so a device
-   * removed there is refused until it signs in again). `allowed` null accepts every member except `refused`. The rule
-   * applies as each directory arrives, so a refused device is never dialed or accepted, not even briefly; connections open
-   * now that it refuses are closed, and members let back in are dialed again if they are online. Delegated (cross-account)
-   * peers are not affected.
-   */
+  relayConnected() {
+    return !this.closed && this.uplink !== null;
+  }
+  setDuplicateIdentityCooldown(active) {
+    this.duplicateIdentityCooldown = active;
+    if (!active) {
+      this.replacementStreak = 0;
+      this.replacedReconnectUntil = 0;
+    }
+  }
+  whenInitialRelaySettled() {
+    return this.openingRelay ?? Promise.resolve();
+  }
   restrictPeers(rule) {
     const next = peerRuleOf(rule);
     const same = (a, b) => a === b || !!a && !!b && a.size === b.size && [...a].every((id) => b.has(id));
     if (same(next.allowed, this.peerRule.allowed) && same(next.refused, this.peerRule.refused)) return;
     this.peerRule = next;
     this.directoryRevision++;
+    this.transport?.admissionChanged?.();
     this.dropUnauthorizedPeers();
     this.dialRoster();
   }
+  sanitizeRelayError(error) {
+    const code = error?.code;
+    if (typeof code === "string" && /^[A-Z0-9_]{1,80}$/.test(code)) return code;
+    const message = error instanceof Error ? error.message : "";
+    if (/^[A-Z][A-Z0-9_]{2,80}$/.test(message)) return message;
+    return "RELAY_CONNECT_FAILED";
+  }
   async connectRelay() {
     const generation = ++this.generation;
+    const attempt = ++this.relayConnectAttempts;
+    let finishConnecting;
+    const pending = new Promise((resolve) => {
+      finishConnecting = resolve;
+    });
+    this.connectingRelay = pending;
     let uplink;
     try {
-      uplink = await this.options.client.connect();
-    } catch (error) {
-      if (/^AGENT_NET_UPGRADE_(401|403)$/.test(error instanceof Error ? error.message : "")) this.close(4410);
-      throw error;
-    }
-    if (this.closed || generation !== this.generation) {
-      uplink.close();
-      return;
-    }
-    this.uplink = uplink;
-    this.retryMs = 500;
-    if (this.resendWhenRelayBack) {
-      this.resendWhenRelayBack = false;
-      this.transport?.networkChanged?.();
-    }
-    this.updateDirectory(uplink.devices, true, uplink.delegations ?? []);
-    this.options.onDelegationRequests?.(uplink.delegationRequests ?? []);
-    uplink.onDatagram((id, data) => this.receiveDatagram?.(id, data));
-    uplink.on("directory", () => {
-      this.updateDirectory(uplink.devices, true, uplink.delegations ?? []);
-      this.options.onDelegationRequests?.(uplink.delegationRequests ?? []);
-    });
-    uplink.once("close", (code) => {
-      if (this.uplink !== uplink || this.closed) return;
-      this.uplink = null;
-      if ([4410, 4401, 4403].includes(code)) {
-        this.close(4410);
+      try {
+        uplink = await this.options.client.connect();
+      } catch (error) {
+        if (this.closed || generation !== this.generation) return;
+        const message = error instanceof Error ? error.message : "";
+        if (/^AGENT_NET_UPGRADE_(401|403)$/.test(message)) {
+          this.options.onRelayConnectFailed?.(message, attempt, 0);
+          this.closeOnIdentityRefusal(message);
+        } else {
+          const nextRetryMs = this.roster.size > 0 ? Math.max(this.retryMs, this.replacedReconnectUntil - Date.now()) : 0;
+          this.options.onRelayConnectFailed?.(this.sanitizeRelayError(error), attempt, nextRetryMs);
+        }
+        throw error;
+      }
+      if (this.closed || generation !== this.generation) {
+        uplink.close();
         return;
       }
-      this.acknowledgeHello();
-      this.scheduleReconnect();
-    });
-    if (this.localHello && !this.options.client.delegation) uplink.presence(this.localHello.remoteControlEnabled, this.localHello.capabilities ?? [], this.localHello);
-    if (this.ready) this.acknowledgeHello();
+      this.openingRelay = null;
+      this.uplink = uplink;
+      this.relayConnectAttempts = 0;
+      this.replacedReconnectUntil = 0;
+      const connectedAt = Date.now();
+      this.options.onRelayConnected?.(attempt);
+      if (this.resendWhenRelayBack) {
+        this.resendWhenRelayBack = false;
+        this.transport?.networkChanged?.();
+      }
+      this.updateDirectory(uplink.devices, true, uplink.delegations ?? []);
+      this.options.onDelegationRequests?.(uplink.delegationRequests ?? []);
+      uplink.onDatagram((id, data) => this.receive(id, data));
+      uplink.on("directory", () => {
+        this.updateDirectory(uplink.devices, true, uplink.delegations ?? []);
+        this.options.onDelegationRequests?.(uplink.delegationRequests ?? []);
+      });
+      uplink.once("close", (code, serverReason, localReason) => {
+        if (this.uplink !== uplink || this.closed) return;
+        this.uplink = null;
+        if (Date.now() - connectedAt >= RELAY_STABLE_MS) this.retryMs = 500;
+        this.options.onRelayClosed?.(code, serverReason, localReason);
+        if ([4410, 4401, 4403].includes(code)) {
+          this.closeOnIdentityRefusal("AGENT_NET_CLOSED_" + code);
+          return;
+        }
+        if (code === 4409) {
+          this.options.onRelayReplaced?.();
+          if (this.duplicateIdentityCooldown) {
+            if (Date.now() - connectedAt >= 5 * 6e4) this.replacementStreak = 0;
+            const floor = computeDuplicateIdentityCooldownMs({ streak: ++this.replacementStreak, baseMs: 5e3, maxMs: 6e4 });
+            this.replacedReconnectUntil = Date.now() + Math.round(floor * (0.7 + Math.random() * 0.3));
+          }
+        }
+        if (code === 1006 && !localReason) this.resendWhenRelayBack = true;
+        this.acknowledgeHello();
+        this.scheduleReconnect();
+      });
+      if (this.localHello && !this.options.client.delegation) uplink.presence(this.localHello.remoteControlEnabled, this.localHello.capabilities ?? [], this.localHello);
+      if (this.ready) this.acknowledgeHello();
+    } finally {
+      if (this.connectingRelay === pending) this.connectingRelay = null;
+      finishConnecting();
+    }
   }
-  /** DeviceLinkClient accepts repeated acknowledgements to update capabilities
-   * on the same application socket, without resetting authenticated peers. */
   acknowledgeHello() {
     this.deliver({ v: PROTOCOL_VERSION, kind: "hello-ack", payload: {
       serverProtocolVersion: PROTOCOL_VERSION,
@@ -3031,12 +3614,55 @@ var AgentNetSocket = class extends SocketEvents {
       this.reconnect = null;
       if (this.uplink) return;
       void this.connectRelay().catch(() => this.scheduleReconnect());
-    }, this.retryMs);
+    }, Math.max(this.retryMs, this.replacedReconnectUntil - Date.now()));
     unrefTimer(this.reconnect);
     this.retryMs = Math.min(15e3, this.retryMs * 2);
   }
-  send(text2) {
+  send(text2, handoffOnClose = false) {
+    this.sendFrame(text2, void 0, handoffOnClose);
+  }
+  sendGuarded(text2, wireGuard) {
+    this.sendFrame(text2, wireGuard);
+  }
+  scrubUnauthorizedPending() {
+    if (this.closed) return;
+    for (const [id, queue] of [...this.pending]) {
+      for (let i = 0; i < queue.length; ) {
+        const item = queue[i];
+        if (item.wireGuard && !isWsWireGuardAuthorized(item.wireGuard)) {
+          this.pendingBytes -= item.bytes;
+          if (item.wireGuard.replacement !== null) {
+            try {
+              const replacement = JSON.parse(item.wireGuard.replacement);
+              const nextBytes = utf8(item.wireGuard.replacement).length;
+              queue[i] = { frame: replacement, bytes: nextBytes, ...item.resend ? { resend: true } : {}, handoffOnClose: true };
+              this.pendingBytes += nextBytes;
+              i += 1;
+              continue;
+            } catch {
+            }
+          }
+          queue.splice(i, 1);
+          continue;
+        }
+        i += 1;
+      }
+      if (queue.length === 0) this.pending.delete(id);
+    }
+    for (const peer of this.peers.values()) peer.channel.scrubPendingGuarded?.();
+    for (const channel of [...this.drainingChannels]) {
+      channel.scrubPendingGuarded?.();
+      if ((channel.bufferedAmount ?? 0) === 0) this.drainingChannels.delete(channel);
+    }
+  }
+  sendFrame(text2, wireGuard, handoffOnClose = false) {
     if (this.closed) throw new Error("AGENT_NET_SOCKET_CLOSED");
+    if (wireGuard && !isWsWireGuardAuthorized(wireGuard)) {
+      if (wireGuard.replacement === null) return;
+      text2 = wireGuard.replacement;
+      wireGuard = void 0;
+      handoffOnClose = true;
+    }
     if (utf8(text2).length > MAX_FRAME_BYTES2) throw new Error("PAYLOAD_TOO_LARGE");
     const frame = JSON.parse(text2);
     if (frame.v !== PROTOCOL_VERSION) throw new Error("VERSION_MISMATCH");
@@ -3046,15 +3672,22 @@ var AgentNetSocket = class extends SocketEvents {
       this.ready = true;
       if (!this.options.client.delegation) this.uplink?.presence(this.localHello.remoteControlEnabled, this.localHello.capabilities ?? [], this.localHello);
       this.acknowledgeHello();
-      for (const [id, view] of this.roster) if (id !== this.deviceId) {
-        this.presence(id, false);
-        if (view.online && this.deviceId < id) void this.dial(id).catch(() => void 0);
+      for (const [id, view] of this.roster) if (!this.isSelfPeer(id)) {
+        if (!this.openingRelay && !this.peers.has(id) && !this.dialing.has(id) && !this.lanCandidates.has(id) && !(view.online && this.memberAccepted(id))) {
+          this.presence(id, false);
+        }
+        this.dialOnline(id, view);
       }
+      this.arrived();
       for (const peer of this.peers.values()) {
         if (peer.info) this.deliver({ v: PROTOCOL_VERSION, kind: "presence-changed", payload: peer.info });
         this.sendPresence(peer);
       }
-      for (const id of this.lanCandidates.keys()) if (!this.peers.has(id)) void this.dial(id).catch(() => void 0);
+      for (const id of this.lanCandidates.keys()) if (!this.peers.has(id)) {
+        void this.dial(id).catch(() => {
+          if (!this.openingRelay && !this.peers.has(id) && !this.roster.get(id)?.online) this.presence(id, false);
+        });
+      }
       return;
     }
     if (frame.kind === "ping") {
@@ -3077,9 +3710,8 @@ var AgentNetSocket = class extends SocketEvents {
       return;
     }
     if (!ROUTED_KINDS.has(frame.kind)) return;
-    this.route(frame);
+    this.route(frame, wireGuard, handoffOnClose);
   }
-  /** Delivers queued pushes in order, one at a time (the relay's push pool is shared by every account). */
   async drainNotifications() {
     this.notifying = true;
     try {
@@ -3109,7 +3741,14 @@ var AgentNetSocket = class extends SocketEvents {
       if (!this.closed) this.reject(frame, "NOTIFICATION_DELIVERY_FAILED");
     }
   }
-  route(frame) {
+  route(frame, wireGuard, handoffOnClose = false) {
+    if (wireGuard && !isWsWireGuardAuthorized(wireGuard)) {
+      if (wireGuard.replacement === null) return;
+      frame = JSON.parse(wireGuard.replacement);
+      wireGuard = void 0;
+      handoffOnClose = true;
+    }
+    const unscoped = !this.options.client.delegation && frame.sharedTask === void 0 && frame.providerShare === void 0;
     let id = frame.dst;
     const own = this.ownDelegation;
     if (this.options.client.delegation) {
@@ -3134,35 +3773,36 @@ var AgentNetSocket = class extends SocketEvents {
       this.reject(frame, "DEVICE_OFFLINE");
       return;
     }
+    const resend = frame.kind === "link-open" && !!frame.id && this.sentRequests.has(frame.id);
     if (frame.id && ["invoke", "link-open"].includes(frame.kind)) {
       for (const [request, item] of this.sentRequests) if (performance.now() - item.at > 15 * 6e4) this.sentRequests.delete(request);
-      if (this.sentRequests.size >= 1e4) {
-        this.reject(frame, "BACKPRESSURE");
-        return;
+      for (const [peer2, last] of this.lastLinkOpens) if (!this.sentRequests.has(last.id)) this.lastLinkOpens.delete(peer2);
+      if (!resend) {
+        if (this.sentRequests.size >= 1e4) {
+          this.reject(frame, "BACKPRESSURE");
+          return;
+        }
+        this.sentRequests.set(frame.id, { peer: id, at: performance.now(), frame });
       }
-      this.sentRequests.set(frame.id, { peer: id, at: performance.now(), frame });
+      if (frame.kind === "link-open" && unscoped) this.lastLinkOpens.set(id, { id: frame.id });
     }
     const peer = this.peers.get(id);
     if (peer) {
-      this.write(peer, frame);
+      this.noteLinkOpenWrite(frame, peer);
+      this.write(peer, frame, resend, wireGuard, handoffOnClose);
       return;
     }
     const bytes = utf8(JSON.stringify(frame)).length;
     const queue = this.pending.get(id) ?? [];
     if (queue.length >= 64 || this.bufferedAmount + bytes > MAX_CHANNEL_PENDING_BYTES) {
-      this.reject(frame, "BACKPRESSURE");
+      if (!resend) this.reject(frame, "BACKPRESSURE");
       return;
     }
-    queue.push({ frame, bytes });
+    queue.push({ frame, bytes, resend, ...wireGuard ? { wireGuard } : {}, ...handoffOnClose ? { handoffOnClose: true } : {} });
     this.pending.set(id, queue);
     this.pendingBytes += bytes;
-    void this.dial(id).catch(() => {
-      for (const item of this.pending.get(id) ?? []) {
-        this.pendingBytes -= item.bytes;
-        this.reject(item.frame, "DEVICE_OFFLINE");
-      }
-      this.pending.delete(id);
-    });
+    if (this.dialing.has(id) || this.pendingRecoveryPeers.has(id) && this.redials.has(id)) return;
+    void this.dial(id).catch(() => void 0);
   }
   reject(frame, code) {
     if (frame.id && ["invoke", "link-open"].includes(frame.kind)) this.sentRequests.delete(frame.id);
@@ -3175,6 +3815,14 @@ var AgentNetSocket = class extends SocketEvents {
       payload: { code, message: code, ...frame.dst ? { dst: frame.dst } : {} }
     });
   }
+  trackDrainingChannel(channel) {
+    if (this.closed || (channel.bufferedAmount ?? 0) === 0 || this.drainingChannels.has(channel)) return;
+    this.drainingChannels.add(channel);
+    const dropDraining = setTimeout(() => {
+      this.drainingChannels.delete(channel);
+    }, 2500);
+    unrefTimer(dropDraining);
+  }
   adopt(channel, outbound) {
     const deviceId = this.deviceForKey(channel.remoteId);
     if (this.closed || !deviceId) {
@@ -3185,19 +3833,135 @@ var AgentNetSocket = class extends SocketEvents {
     const preferredOutbound = this.deviceId < deviceId;
     const now2 = performance.now();
     const peerRedialed = previous && !outbound && now2 - previous.since >= REDIAL_TAKEOVER_MS;
-    if (previous && previous.outbound !== outbound && outbound !== preferredOutbound && !peerRedialed) {
-      channel.close({ drain: false });
-      return;
+    const retired = previous && previous.outbound !== outbound && outbound !== preferredOutbound && !peerRedialed;
+    const peer = { deviceId, key: channel.remoteId, channel, outbound, since: now2, connection: ++this.connections };
+    let closed = false;
+    channel.onStreamReset?.((surviving) => {
+      if (this.closed) return;
+      const recovered = [];
+      for (const item of surviving) {
+        if (item.bytes.length <= 4) continue;
+        try {
+          const raw = decodeUtf8(item.bytes.subarray(4));
+          const frame = JSON.parse(raw);
+          recovered.push({
+            frame,
+            bytes: item.bytes.length - 4,
+            ...item.resend ? { resend: true } : {},
+            ...item.guard?.wireGuard ? { wireGuard: item.guard.wireGuard } : {},
+            ...item.handoffOnClose ? { handoffOnClose: true } : {}
+          });
+        } catch {
+        }
+      }
+      if (this.peers.get(deviceId) === peer) {
+        this.peers.delete(deviceId);
+        this.presence(deviceId, false);
+        this.options.onPathChanged?.(deviceId, null);
+        if (performance.now() - peer.since >= REDIAL_MAX_MS) this.redialSteps.delete(deviceId);
+        this.pendingRedialAttempts.delete(deviceId);
+        if (recovered.length > 0) {
+          if (this.authorized(deviceId)) {
+            const existing = this.pending.get(deviceId) ?? [];
+            let added = 0;
+            for (const entry of recovered) added += entry.bytes;
+            this.pending.set(deviceId, [...recovered, ...existing]);
+            this.pendingBytes += added;
+            this.pendingRecoveryPeers.add(deviceId);
+          } else {
+            for (const entry of recovered) {
+              if (!entry.resend) this.reject(entry.frame, "DEVICE_OFFLINE");
+            }
+          }
+        }
+        if (this.pending.has(deviceId)) {
+          if (this.dialing.has(deviceId)) {
+            void this.dialing.get(deviceId).catch(() => {
+              if (!this.closed && !this.peers.has(deviceId) && !this.pending.has(deviceId) && !this.redials.has(deviceId)) {
+                this.pendingRecoveryPeers.delete(deviceId);
+                this.scheduleRedial(deviceId);
+              }
+            });
+            return;
+          }
+          void this.dial(deviceId).catch(() => {
+            if (!this.closed && !this.peers.has(deviceId) && !this.pending.has(deviceId)) {
+              this.pendingRecoveryPeers.delete(deviceId);
+              if (!this.redials.has(deviceId)) this.scheduleRedial(deviceId);
+            }
+          });
+        } else {
+          this.pendingRecoveryPeers.delete(deviceId);
+          this.scheduleRedial(deviceId);
+        }
+      } else {
+        const live = this.peers.get(deviceId);
+        if (live) {
+          for (const entry of recovered) {
+            this.write(live, entry.frame, entry.resend, entry.wireGuard, entry.handoffOnClose);
+          }
+        } else if (recovered.length > 0) {
+          if (this.authorized(deviceId) && (this.roster.get(deviceId)?.online || this.dialing.has(deviceId))) {
+            const existing = this.pending.get(deviceId) ?? [];
+            let added = 0;
+            for (const entry of recovered) added += entry.bytes;
+            this.pending.set(deviceId, [...recovered, ...existing]);
+            this.pendingBytes += added;
+            this.pendingRecoveryPeers.add(deviceId);
+            if (!this.dialing.has(deviceId)) {
+              void this.dial(deviceId).catch(() => {
+                if (!this.pending.has(deviceId)) {
+                  this.pendingRecoveryPeers.delete(deviceId);
+                  if (!this.redials.has(deviceId)) this.scheduleRedial(deviceId);
+                }
+              });
+            }
+          } else {
+            for (const entry of recovered) {
+              if (!entry.resend) this.reject(entry.frame, "DEVICE_OFFLINE");
+            }
+          }
+        }
+      }
+    });
+    channel.onClose(() => {
+      closed = true;
+      this.trackDrainingChannel(channel);
+      const key3 = this.sessionKeys.get(deviceId), attached = key3 === void 0 ? void 0 : this.sessions.get(key3);
+      const replaced = this.peers.get(deviceId) !== void 0 && this.peers.get(deviceId) !== peer;
+      if (attached?.peer === peer) attached.session.dispose(replaced ? "SESSION_REPLACED" : "DEVICE_OFFLINE");
+      if (this.peers.get(deviceId) !== peer) return;
+      this.peers.delete(deviceId);
+      this.presence(deviceId, false);
+      this.options.onPathChanged?.(deviceId, null);
+      if (performance.now() - peer.since >= REDIAL_MAX_MS) this.redialSteps.delete(deviceId);
+      this.scheduleRedial(deviceId);
+    });
+    if (!retired && !closed) {
+      this.peers.set(deviceId, peer);
+      if (previous) {
+        previous.channel.close();
+        this.trackDrainingChannel(previous.channel);
+      }
+      const savedPreference = this.peerPathPreferences.get(deviceId);
+      if (savedPreference) channel.setPathPreference?.(savedPreference);
+      channel.onAdopted?.();
     }
-    const peer = { deviceId, key: channel.remoteId, channel, outbound, since: now2 };
-    this.peers.set(deviceId, peer);
-    previous?.channel.close();
-    const frames = new Frames();
-    channel.onData((bytes) => {
+    const framesByStream = /* @__PURE__ */ new Map();
+    channel.onData((bytes, streamId = 0) => {
       const current = this.peers.get(deviceId);
       if (!current || !this.authorized(deviceId) || current !== peer && this.deviceForKey(peer.key) !== deviceId) {
         channel.close();
         return;
+      }
+      let frames = framesByStream.get(streamId);
+      if (!frames) {
+        if (framesByStream.size >= 16) {
+          const oldest = framesByStream.keys().next().value;
+          if (oldest !== void 0) framesByStream.delete(oldest);
+        }
+        frames = new Frames();
+        framesByStream.set(streamId, frames);
       }
       try {
         frames.push(bytes, (frame) => {
@@ -3208,35 +3972,44 @@ var AgentNetSocket = class extends SocketEvents {
         channel.close();
       }
     });
-    channel.onClose(() => {
-      const key3 = this.sessionKeys.get(deviceId), attached = key3 === void 0 ? void 0 : this.sessions.get(key3);
-      if (attached?.peer === peer) attached.session.dispose("DEVICE_OFFLINE");
-      if (this.peers.get(deviceId) !== peer) return;
-      this.peers.delete(deviceId);
-      this.presence(deviceId, false);
-      this.options.onPathChanged?.(deviceId, null);
-      if (performance.now() - peer.since >= REDIAL_MAX_MS) this.redialSteps.delete(deviceId);
-      this.scheduleRedial(deviceId);
-    });
+    if (closed) {
+      if (outbound && !this.peers.has(deviceId)) throw new Error("CONNECTION_CLOSED");
+      return;
+    }
+    if (retired) {
+      channel.close();
+      return;
+    }
     channel.onDrain?.(() => {
       if (this.peers.get(deviceId) !== peer || !this.drainArmed || this.bufferedAmount > DRAIN_LOW_WATER_BYTES) return;
       this.drainArmed = false;
       this.emit("drain");
     });
+    this.pendingRedialAttempts.delete(deviceId);
+    this.pendingRecoveryPeers.delete(deviceId);
     this.attachSession(deviceId, peer);
     this.sendPresence(peer);
     for (const item of this.pending.get(deviceId) ?? []) {
       this.pendingBytes -= item.bytes;
-      this.write(peer, item.frame);
+      this.noteLinkOpenWrite(item.frame, peer);
+      this.write(peer, item.frame, item.resend, item.wireGuard, item.handoffOnClose);
     }
     this.pending.delete(deviceId);
+    if (previous && !outbound && (peerRedialed || !previous.outbound)) {
+      this.reportLostLinkOpen(deviceId, (connection) => connection === previous.connection);
+    } else if (!previous) {
+      this.reportLostLinkOpen(deviceId, (connection) => connection !== peer.connection);
+    }
+    const direct = channel.directAddress?.();
+    if (direct) this.options.onDirectAddress?.(deviceId, direct);
     this.options.onPathChanged?.(deviceId, channel.path?.() ?? null);
+    channel.onPathChange?.((path) => {
+      if (this.peers.get(deviceId) !== peer) return;
+      const updated = channel.directAddress?.();
+      if (updated) this.options.onDirectAddress?.(deviceId, updated);
+      this.options.onPathChanged?.(deviceId, path);
+    });
   }
-  /**
-   * Where this node's presence goes to a peer: on its session when both declared `SESSION_PRESENCE_FEATURE` (then nothing
-   * on this connection is a Device Link frame), otherwise as the Device Link `presence-changed` frame. A peer that may still
-   * declare sessions is waited for (`wait`) instead of being sent the frame first.
-   */
   presenceRoute(peer) {
     if (peer.presenceFrames || !this.sessionConfig || !peer.channel.declareSessions || this.sessionScope(peer.deviceId)?.role !== "both") return "frame";
     const key3 = this.sessionKeys.get(peer.deviceId), attached = key3 === void 0 ? void 0 : this.sessions.get(key3);
@@ -3265,7 +4038,6 @@ var AgentNetSocket = class extends SocketEvents {
     }
     this.write(peer, { v: PROTOCOL_VERSION, kind: "presence-changed", payload: this.info() });
   }
-  /** A peer's own presence, from its Device Link frame or its session; names come from the signed directory. */
   peerPresence(peer, value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return;
     const reported = value, view = this.roster.get(peer.deviceId);
@@ -3279,9 +4051,31 @@ var AgentNetSocket = class extends SocketEvents {
     };
     this.deliver({ v: PROTOCOL_VERSION, kind: "presence-changed", payload: peer.info });
   }
-  write(peer, frame) {
+  write(peer, frame, resend = false, wireGuard, handoffOnClose = false) {
+    if (wireGuard && !isWsWireGuardAuthorized(wireGuard)) {
+      if (wireGuard.replacement === null) return;
+      try {
+        frame = JSON.parse(wireGuard.replacement);
+      } catch {
+        return;
+      }
+      wireGuard = void 0;
+      handoffOnClose = true;
+    }
     const d = this.options.client.delegation ? this.ownDelegation : this.delegations.get(peer.deviceId);
     if (this.options.client.delegation && !d) return;
+    const encodeFramed = (candidate) => {
+      if (d) {
+        const projected = scopedFrame(d, candidate, this.options.client.delegation ? "guest" : "host", this.options.client.delegation ? peer.deviceId : this.deviceId);
+        if (!projected) return null;
+        candidate = projected;
+      }
+      const encoded = utf8(JSON.stringify(candidate));
+      if (encoded.length > MAX_FRAME_BYTES2) return null;
+      const len = new Uint8Array(4);
+      new DataView(len.buffer).setUint32(0, encoded.length, false);
+      return concatBytes([len, encoded]);
+    };
     if (d) {
       const projected = scopedFrame(d, frame, this.options.client.delegation ? "guest" : "host", this.options.client.delegation ? peer.deviceId : this.deviceId);
       if (!projected) return;
@@ -3293,20 +4087,50 @@ var AgentNetSocket = class extends SocketEvents {
       return;
     }
     if (this.bufferedAmount + body.length + 4 > MAX_CHANNEL_PENDING_BYTES) {
+      if (resend) return;
       if (frame.id) this.sentRequests.delete(frame.id);
       this.reject(frame, "BACKPRESSURE");
       return;
     }
     const prefix = new Uint8Array(4);
     new DataView(prefix.buffer).setUint32(0, body.length, false);
+    let channelGuard;
+    if (wireGuard) {
+      let replacementBytes = null;
+      if (wireGuard.replacement !== null) {
+        try {
+          replacementBytes = encodeFramed(JSON.parse(wireGuard.replacement));
+        } catch {
+          replacementBytes = null;
+        }
+      }
+      channelGuard = createChannelSendGuard(wireGuard, replacementBytes);
+    }
     try {
-      peer.channel.send(concatBytes([prefix, body]));
+      if (channelGuard || resend || handoffOnClose) peer.channel.send(concatBytes([prefix, body]), channelGuard, resend, handoffOnClose);
+      else peer.channel.send(concatBytes([prefix, body]));
       if (this.bufferedAmount > DRAIN_LOW_WATER_BYTES) this.drainArmed = true;
     } catch (error) {
       if (!(error instanceof Error) || !error.message.includes("BACKPRESSURE")) throw error;
+      if (resend) return;
       if (frame.id) this.sentRequests.delete(frame.id);
       this.reject(frame, "BACKPRESSURE");
     }
+  }
+  reportLostLinkOpen(deviceId, lost) {
+    const last = this.lastLinkOpens.get(deviceId);
+    if (!last || last.via === void 0 || !lost(last.via) || !this.sentRequests.has(last.id)) return;
+    this.lastLinkOpens.delete(deviceId);
+    this.deliver({
+      v: PROTOCOL_VERSION,
+      kind: "relay-error",
+      id: last.id,
+      payload: { code: LINK_OPEN_LOST, message: "link-open written to a replaced connection", dst: deviceId }
+    });
+  }
+  noteLinkOpenWrite(frame, peer) {
+    const last = this.lastLinkOpens.get(peer.deviceId);
+    if (last && frame.kind === "link-open" && frame.id === last.id) last.via = peer.connection;
   }
   info() {
     return {
@@ -3331,6 +4155,7 @@ var AgentNetSocket = class extends SocketEvents {
       selfName: view?.selfName,
       online,
       remoteControlEnabled: online && (view?.remoteControlEnabled ?? false),
+      ...online && typeof view?.remoteDesktopEnabled === "boolean" ? { remoteDesktopEnabled: view.remoteDesktopEnabled } : {},
       platform: view?.platform ?? "",
       app: view?.app,
       appVersion: view?.appVersion ?? "",
@@ -3378,7 +4203,7 @@ var AgentNetSocket = class extends SocketEvents {
     if (frame.sharedTask !== void 0 || frame.providerShare !== void 0) return;
     if (!ROUTED_KINDS.has(frame.kind) || frame.dst !== this.deviceId) return;
     if (CONTROL_KINDS.has(frame.kind) && !this.localHello?.remoteControlEnabled) {
-      this.write(peer, { v: PROTOCOL_VERSION, kind: "relay-error", id: frame.id, payload: {
+      this.route({ v: PROTOCOL_VERSION, kind: "relay-error", id: frame.id, dst: peer.deviceId, payload: {
         code: "REMOTE_DISABLED",
         message: "REMOTE_DISABLED",
         dst: this.deviceId
@@ -3391,6 +4216,10 @@ var AgentNetSocket = class extends SocketEvents {
   deliver(frame) {
     if (!this.closed && this.ready) this.emit("message", { toString: () => JSON.stringify(frame) });
   }
+  closeOnIdentityRefusal(reason) {
+    const fallback = this.options.onIdentityRefused?.(reason) === true;
+    this.close(fallback ? 1006 : 4410);
+  }
   close(code = 1e3) {
     if (this.closed) return;
     this.closed = true;
@@ -3402,10 +4231,14 @@ var AgentNetSocket = class extends SocketEvents {
     this.lan?.close();
     this.lan = null;
     this.lanCandidates.clear();
+    this.rememberedCandidates.clear();
+    this.openingRelay = null;
+    this.connectingRelay = null;
     if (this.directoryRefresh) clearInterval(this.directoryRefresh);
     this.directoryRefresh = void 0;
     if (this.reconnect) clearTimeout(this.reconnect);
     this.reconnect = null;
+    this.relayConnectAttempts = 0;
     this.uplink?.close();
     this.uplink = null;
     for (const peer of this.peers.values()) {
@@ -3413,7 +4246,10 @@ var AgentNetSocket = class extends SocketEvents {
       peer.channel.close();
     }
     this.peers.clear();
+    this.drainingChannels.clear();
     this.pending.clear();
+    this.pendingRedialAttempts.clear();
+    this.pendingRecoveryPeers.clear();
     this.pendingBytes = 0;
     this.sentRequests.clear();
     const transportClosed = this.transport?.close().catch(() => void 0) ?? Promise.resolve();
@@ -3432,24 +4268,56 @@ function udpCredentialsAllowed(wsUrl) {
 }
 function udpCredentials(value) {
   if (!value || typeof value !== "object") return null;
-  const { session, key: key3 } = value;
+  const { session, key: key3, probe } = value;
   if (typeof session !== "string" || typeof key3 !== "string") return null;
   try {
-    const credentials = { session: fromBase64Url(session), key: fromBase64Url(key3) };
-    return credentials.session.length === 8 && credentials.key.length === 32 ? credentials : null;
+    const sessionBytes = fromBase64Url(session), keyBytes = fromBase64Url(key3);
+    if (sessionBytes.length !== 8 || keyBytes.length !== 32) return null;
+    return probe === true ? { session: sessionBytes, key: keyBytes, probe: true } : { session: sessionBytes, key: keyBytes };
   } catch {
     return null;
   }
 }
 var PortableAgentNetClientError = class extends Error {
-  constructor(status, code) {
+  constructor(status, code, retryDelayMs) {
     super(code);
     __publicField(this, "status", status);
     __publicField(this, "code", code);
+    __publicField(this, "retryDelayMs", retryDelayMs);
   }
 };
+function requestError(response, result, fallback) {
+  const code = result?.error?.code;
+  const retryAfter = response.headers.get("retry-after")?.trim();
+  let delay;
+  if (retryAfter && (response.status === 429 || response.status === 503)) {
+    const serverTime = Date.parse(response.headers.get("date") ?? "");
+    const ms = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1e3 : Date.parse(retryAfter) - (Number.isFinite(serverTime) ? serverTime : Date.now());
+    if (Number.isFinite(ms)) delay = Math.min(1500, Math.max(200, ms));
+  }
+  return new PortableAgentNetClientError(response.status, typeof code === "string" && /^[A-Z0-9_]{1,80}$/.test(code) ? code : fallback, delay);
+}
+function waitForChunkRetry(delay, signal) {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(new Error("MEDIA_CANCELLED"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, delay);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+  });
+}
 var STORAGE_UNREACHABLE = /* @__PURE__ */ Symbol("storage unreachable");
 var DIRECT_STORAGE_RETRY_MS = 10 * 6e4;
+var RELAY_QUEUE_STALL_MS = 1e3;
+var RELAY_SEND_DEAD_MS = 45e3;
+var HANDSHAKE_TIMEOUT_MS = 1e4;
+var SLOW_HANDSHAKE_TIMEOUT_MS = 2e4;
+var SLOW_HANDSHAKE_AFTER_TIMEOUTS = 2;
 var PortableAgentNetClient = class {
   constructor(base, signer, certificate, rootPublicKey, options) {
     __publicField(this, "signer", signer);
@@ -3458,12 +4326,10 @@ var PortableAgentNetClient = class {
     __publicField(this, "base");
     __publicField(this, "identity");
     __publicField(this, "activeCertificate");
-    /** Uploads the relay granted direct transfer for (until complete). */
     __publicField(this, "directUploads", /* @__PURE__ */ new Set());
-    /** Presigned storage reads, reused until shortly before they expire. */
     __publicField(this, "directReads", /* @__PURE__ */ new Map());
-    /** Until then this client's network could not reach the storage, so media goes through the relay. */
     __publicField(this, "directUnreachableUntil", 0);
+    __publicField(this, "handshakeTimeoutStreak", 0);
     const url = new URL(base);
     if (url.username || url.password || url.search || url.hash || url.protocol !== "https:" && !(url.protocol === "http:" && (options.ownerPinnedHttp || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) {
       throw new Error("SECURE_AGENT_NET_URL_REQUIRED");
@@ -3482,8 +4348,6 @@ var PortableAgentNetClient = class {
   get certificate() {
     return this.activeCertificate;
   }
-  /** Refresh only a certificate/signer for the very same principal. Existing
-   * media requests retain this API object and continue with fresh credentials. */
   replaceCredentials(signer, certificate) {
     this.options.assertCurrent();
     if (!this.options.verifyCertificate(this.rootPublicKey, certificate) || certificate.networkId !== this.certificate.networkId || certificate.subject !== this.certificate.subject || certificate.deviceId !== this.identity.deviceId || certificate.signingKey !== this.identity.signingKey || certificate.transportKey !== this.identity.transportKey || signer.identity.deviceId !== this.identity.deviceId || signer.identity.signingKey !== this.identity.signingKey || signer.identity.transportKey !== this.identity.transportKey) {
@@ -3513,17 +4377,18 @@ var PortableAgentNetClient = class {
     const path = this.path(resource), body = input === void 0 ? "" : JSON.stringify(input);
     const authorization = await this.header(method, path, body);
     this.options.assertCurrent();
+    options?.assertCurrent?.();
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 1e4);
     const abort = () => controller.abort();
     if (options?.signal?.aborted) controller.abort();
     else options?.signal?.addEventListener("abort", abort, { once: true });
-    const readTransport = async (read, status) => {
+    const readTransport = async (read, response) => {
       try {
         return await read();
       } catch (error) {
         this.options.assertCurrent();
         if (!options?.signal?.aborted) {
-          if (status && status >= 400) throw new PortableAgentNetClientError(status, "AGENT_NET_REQUEST_FAILED");
+          if (response && !response.ok) throw requestError(response, void 0, "AGENT_NET_REQUEST_FAILED");
           if (controller.signal.aborted) throw new PortableAgentNetClientError(0, "AGENT_NET_REQUEST_TIMEOUT");
           if (error instanceof TypeError || error?.name === "AbortError") {
             throw new PortableAgentNetClientError(0, "AGENT_NET_NETWORK_ERROR");
@@ -3541,12 +4406,9 @@ var PortableAgentNetClient = class {
         signal: controller.signal
       }));
       this.options.assertCurrent();
-      const result = await readTransport(() => response.json(), response.status);
+      const result = await readTransport(() => response.json(), response);
       this.options.assertCurrent();
-      if (!response.ok) throw new PortableAgentNetClientError(
-        response.status,
-        typeof result.error?.code === "string" && /^[A-Z0-9_]{1,80}$/.test(result.error.code) ? result.error.code : "AGENT_NET_REQUEST_FAILED"
-      );
+      if (!response.ok) throw requestError(response, result, "AGENT_NET_REQUEST_FAILED");
       return result;
     } finally {
       clearTimeout(timer);
@@ -3557,14 +4419,8 @@ var PortableAgentNetClient = class {
     return devices.every((view) => {
       const c = view?.certificate;
       return c && this.options.verifyCertificate(this.rootPublicKey, c, c.issuedAt) && c.issuedAt <= Date.now() + 3e4 && c.networkId === this.certificate.networkId && c.subject === this.certificate.subject;
-    }) && delegations.every((delegation) => this.options.verifyDelegation?.(this.rootPublicKey, delegation) && delegation.networkId === this.certificate.networkId && delegationVisibleTo(delegation, this.identity, this.delegation)) && requests.length <= 128 && (!this.delegation || requests.length === 0) && requests.every((request) => delegationRequestPolicyValid(request, this.certificate));
+    }) && delegations.every((delegation) => this.options.verifyDelegation?.(this.rootPublicKey, delegation) && delegation.networkId === this.certificate.networkId && delegationVisibleTo(delegation, this.identity, this.delegation)) && requests.length <= 512 && (!this.delegation || requests.length === 0) && requests.every((request) => delegationRequestPolicyValid(request, this.certificate));
   }
-  /**
-   * Read the encrypted directory. `signal` carries the caller's own deadline so a
-   * bounded read does not leave this request running past it: the next retry would
-   * otherwise start a second physical directory read while this one is still in
-   * flight (Codex review #9360).
-   */
   async directory(signal) {
     const result = await this.request("GET", "/directory", void 0, signal ? { signal } : void 0);
     if (result.rootPublicKey !== this.rootPublicKey || !Array.isArray(result.devices) || !this.trustedDirectory(result.devices, [])) {
@@ -3572,9 +4428,10 @@ var PortableAgentNetClient = class {
     }
     return result.devices;
   }
-  async mediaRequest(method, resource, consume, body, range2, signal, extraHeaders = {}) {
+  async mediaRequest(method, resource, consume, body, range2, signal, extraHeaders = {}, beforeSend) {
     const path = this.path(resource), authorization = await this.header(method, path, body);
     this.options.assertCurrent();
+    beforeSend?.();
     const controller = new AbortController();
     let timer = setTimeout(() => controller.abort(), 6e4);
     const onByteProgress = (bytes) => {
@@ -3593,7 +4450,12 @@ var PortableAgentNetClient = class {
         ...extraHeaders
       }, ...body ? { body: new Uint8Array(body) } : {}, redirect: "error", signal: controller.signal });
       this.options.assertCurrent();
-      if (!response.ok) throw new PortableAgentNetClientError(response.status, "AGENT_NET_MEDIA_REQUEST_FAILED");
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => void 0);
+        this.options.assertCurrent();
+        if (signal?.aborted) throw new Error("MEDIA_CANCELLED");
+        throw requestError(response, errorBody, "AGENT_NET_MEDIA_REQUEST_FAILED");
+      }
       const result = await consume(response, onByteProgress);
       this.options.assertCurrent();
       return result;
@@ -3603,10 +4465,6 @@ var PortableAgentNetClient = class {
       controller.abort();
     }
   }
-  /**
-   * Starts an encrypted upload, offering direct transfer when an MD5 digest is available. A relay whose storage
-   * clients can reach grants it and the chunks go to the storage itself; any other relay ignores the offer.
-   */
   async createMedia(recipient, size, signal) {
     const created = await this.request("POST", "/media", {
       recipient,
@@ -3623,23 +4481,20 @@ var PortableAgentNetClient = class {
   directReachable() {
     return Date.now() >= this.directUnreachableUntil;
   }
-  /** A network that reaches the relay but not the storage (a firewall that allows only the relay, say) keeps
-   * working through the relay, which reads and writes the same storage. */
   directUnreachable() {
     this.directUnreachableUntil = Date.now() + DIRECT_STORAGE_RETRY_MS;
     this.directReads.clear();
   }
-  /** A storage request from the relay; plain HTTP only when the relay itself is reached over plain HTTP. */
   directRequest(value) {
     if (!directMediaRequestValid(value)) throw new Error("INVALID_DIRECT_MEDIA_REQUEST");
     if (new URL(value.url).protocol !== "https:" && new URL(this.base).protocol !== "http:") throw new Error("INSECURE_DIRECT_MEDIA_REQUEST");
     return value;
   }
-  /** One storage request under the same deadline/cancellation rules as relay media requests. */
   async storageRequest(target, consume, body, range2, signal) {
     this.options.assertCurrent();
     const controller = new AbortController();
-    let timer = setTimeout(() => controller.abort(), 6e4);
+    const reading = target.method === "GET" && !body;
+    let timer = setTimeout(() => controller.abort(), reading ? 6e3 : 6e4);
     const onByteProgress = (bytes) => {
       if (controller.signal.aborted || !Number.isFinite(bytes) || bytes <= 0) return;
       clearTimeout(timer);
@@ -3664,6 +4519,10 @@ var PortableAgentNetClient = class {
         return STORAGE_UNREACHABLE;
       }
       this.options.assertCurrent();
+      if (reading) {
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(), 6e4);
+      }
       const result = await consume(response, onByteProgress);
       this.options.assertCurrent();
       return result;
@@ -3673,15 +4532,23 @@ var PortableAgentNetClient = class {
       controller.abort();
     }
   }
-  async putDirectMediaChunk(id, offset, body, signal) {
+  async putDirectMediaChunk(id, offset, body, signal, guard) {
     const resource = "/media/" + encodeURIComponent(id);
     const md5 = toBase64Url(this.options.md5(body)).replace(/-/g, "+").replace(/_/g, "/") + "==";
-    const target = this.directRequest((await this.request("POST", resource + "/upload", { offset, size: body.length, md5 }, { signal })).request);
+    let target;
+    try {
+      const grant = await this.request("POST", resource + "/upload", { offset, size: body.length, md5 }, { signal, assertCurrent: guard });
+      target = this.directRequest(grant.request);
+    } catch (error) {
+      if (error instanceof PortableAgentNetClientError && (error.status === 429 || error.status === 503)) return error;
+      throw error;
+    }
+    guard();
     let rejected, unreachable = false;
     try {
       const stored = await this.storageRequest(target, async (response) => {
         await response.body?.cancel().catch(() => void 0);
-        return response.ok ? void 0 : response.status;
+        return response.ok ? void 0 : requestError(response, void 0, "MEDIA_STORAGE_REJECTED");
       }, body, void 0, signal);
       if (stored === STORAGE_UNREACHABLE) unreachable = true;
       else rejected = stored;
@@ -3689,29 +4556,57 @@ var PortableAgentNetClient = class {
       if (signal?.aborted) throw error;
       this.options.assertCurrent();
     }
-    const result = await this.request("POST", resource + "/commit", void 0, { signal });
+    guard();
+    const result = await this.request("POST", resource + "/commit", void 0, { signal, assertCurrent: guard });
+    guard();
     if (unreachable && result.received === offset) {
       this.directUploads.delete(id);
       this.directUnreachable();
-      return this.putMediaChunk(id, offset, body, signal);
+      return STORAGE_UNREACHABLE;
     }
-    if (result.received !== offset + body.length) throw new PortableAgentNetClientError(rejected ?? 0, rejected ? "MEDIA_STORAGE_REJECTED" : "MEDIA_OFFSET_MISMATCH");
+    if (result.received === offset && (rejected?.status === 429 || rejected?.status === 503)) return rejected;
+    if (result.received !== offset + body.length) throw rejected ?? new PortableAgentNetClientError(0, "MEDIA_OFFSET_MISMATCH");
     if (result.complete) this.directUploads.delete(id);
     return result;
   }
-  async putMediaChunk(id, offset, body, signal) {
+  async putMediaChunk(id, offset, body, signal, assertCurrent) {
     if (!Number.isSafeInteger(offset) || offset < 0 || body.length < 1 || body.length > MAX_MEDIA_BINARY_CHUNK_BYTES) throw new Error("INVALID_MEDIA_CHUNK");
-    if (this.directUploads.has(id)) return this.putDirectMediaChunk(id, offset, body, signal);
-    return this.mediaRequest(
-      "PUT",
-      "/media/" + encodeURIComponent(id) + "?offset=" + offset,
-      (response) => response.json(),
-      body,
-      void 0,
-      signal
-    );
+    const guard = () => {
+      this.options.assertCurrent();
+      assertCurrent?.();
+      if (signal?.aborted) throw new Error("MEDIA_CANCELLED");
+    };
+    const write = async () => {
+      guard();
+      if (this.directUploads.has(id)) {
+        const result = await this.putDirectMediaChunk(id, offset, body, signal, guard);
+        if (result !== STORAGE_UNREACHABLE) return result;
+      }
+      try {
+        return await this.mediaRequest(
+          "PUT",
+          "/media/" + encodeURIComponent(id) + "?offset=" + offset,
+          (response) => response.json(),
+          body,
+          void 0,
+          signal,
+          {},
+          guard
+        );
+      } catch (error) {
+        if (error instanceof PortableAgentNetClientError && (error.status === 429 && (error.code === "MEDIA_UPLOAD_BUSY" || error.code === "TOO_MANY_REQUESTS") || error.status === 503 && error.code === "SERVER_CLOSING")) return error;
+        throw error;
+      }
+    };
+    const first = await write();
+    guard();
+    if (!(first instanceof PortableAgentNetClientError)) return first;
+    await waitForChunkRetry(first.retryDelayMs ?? 200, signal);
+    const second = await write();
+    guard();
+    if (second instanceof PortableAgentNetClientError) throw second;
+    return second;
   }
-  /** Consume the body within this scope so abort/timeout outlive the headers. */
   async withMediaResponse(id, range2, consume, signal) {
     const refused = /* @__PURE__ */ Symbol("refused");
     const fromStorage = (target) => this.storageRequest(target, async (response, onByteProgress) => {
@@ -3754,9 +4649,28 @@ var PortableAgentNetClient = class {
     const url = this.base.replace(/^http/, "ws") + path, askUdp = this.options.relayUdpEnabled?.() === true && udpCredentialsAllowed(url);
     const ws = this.options.createWebSocket(url, { authorization: header, ...askUdp ? { [UDP_RELAY_HEADER]: UDP_RELAY_VERSION } : {} });
     ws.binaryType = "arraybuffer";
-    return PortableUplink.open(ws, this, askUdp);
+    const timeoutMs = this.handshakeTimeoutStreak >= SLOW_HANDSHAKE_AFTER_TIMEOUTS ? SLOW_HANDSHAKE_TIMEOUT_MS : HANDSHAKE_TIMEOUT_MS;
+    return PortableUplink.open(ws, this, askUdp, timeoutMs).then(
+      (uplink) => {
+        this.handshakeTimeoutStreak = 0;
+        return uplink;
+      },
+      (error) => {
+        if (error instanceof Error && error.message === "AGENT_NET_HANDSHAKE_TIMEOUT") {
+          this.handshakeTimeoutStreak += 1;
+        } else {
+          this.handshakeTimeoutStreak = 0;
+        }
+        throw error;
+      }
+    );
   }
 };
+function bufferedBytes(ws) {
+  return typeof ws.bufferedAmount === "number" && Number.isFinite(ws.bufferedAmount) && ws.bufferedAmount > 0 ? ws.bufferedAmount : 0;
+}
+var RELAY_PROBE_TIMEOUT_MS = 15e3;
+var RELAY_KEEPALIVE_INTERVAL_MS = 25e3;
 var PortableUplink = class _PortableUplink extends SocketEvents {
   constructor(ws) {
     super();
@@ -3766,7 +4680,11 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
     __publicField(this, "delegations", []);
     __publicField(this, "delegationRequests", []);
     __publicField(this, "notifications", false);
-    /** This session's relay UDP credentials when the relay offered them; null keeps every relayed datagram on the WebSocket. */
+    __publicField(this, "supportsRelayProbe", false);
+    __publicField(this, "probeTimer", null);
+    __publicField(this, "keepaliveTimer", null);
+    __publicField(this, "lastProbeAt", -Infinity);
+    __publicField(this, "lastInboundAt", -Infinity);
     __publicField(this, "udp", null);
     __publicField(this, "receiver", null);
     __publicField(this, "pending", []);
@@ -3774,17 +4692,90 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
     __publicField(this, "queues", /* @__PURE__ */ new Map());
     __publicField(this, "queuedBytes", 0);
     __publicField(this, "scheduled", null);
+    __publicField(this, "stallSince", null);
+    __publicField(this, "deadTimer", null);
     __publicField(this, "closed", false);
+    __publicField(this, "closeEmitted", false);
   }
-  static open(ws, client, askUdp = false) {
+  probeRelay() {
+    const now2 = performance.now();
+    if (!this.supportsRelayProbe || this.closed || this.probeTimer || now2 - this.lastProbeAt < RELAY_PROBE_TIMEOUT_MS) return;
+    this.lastProbeAt = now2;
+    this.probeTimer = setTimeout(() => {
+      this.probeTimer = null;
+      if (performance.now() - now2 > 2 * RELAY_PROBE_TIMEOUT_MS) return;
+      this.close();
+      this.emitClose(1006);
+    }, RELAY_PROBE_TIMEOUT_MS);
+    this.probeTimer.unref?.();
+    try {
+      this.ws.send('{"type":"relay-probe"}');
+    } catch {
+      this.close();
+      this.emitClose(1006);
+    }
+  }
+  clearProbe() {
+    if (this.probeTimer !== null) clearTimeout(this.probeTimer);
+    this.probeTimer = null;
+  }
+  startKeepalive() {
+    if (this.keepaliveTimer !== null || this.closed || !this.supportsRelayProbe) return;
+    this.keepaliveTimer = setInterval(() => {
+      if (this.closed) {
+        this.clearKeepalive();
+        return;
+      }
+      if (this.probeTimer !== null) return;
+      if (performance.now() - this.lastInboundAt < RELAY_KEEPALIVE_INTERVAL_MS) return;
+      this.probeRelay();
+    }, RELAY_KEEPALIVE_INTERVAL_MS);
+    this.keepaliveTimer.unref?.();
+  }
+  clearKeepalive() {
+    if (this.keepaliveTimer !== null) clearInterval(this.keepaliveTimer);
+    this.keepaliveTimer = null;
+  }
+  emitClose(code) {
+    if (this.closeEmitted) return;
+    this.closeEmitted = true;
+    this.emit("close", code);
+  }
+  clearStall() {
+    this.stallSince = null;
+    if (this.deadTimer) {
+      clearTimeout(this.deadTimer);
+      this.deadTimer = null;
+    }
+  }
+  armDeadCheck() {
+    if (this.deadTimer || this.closed) return;
+    this.deadTimer = setTimeout(() => {
+      this.deadTimer = null;
+      if (this.closed || this.stallSince === null) return;
+      if (bufferedBytes(this.ws) === 0) {
+        this.stallSince = null;
+        return;
+      }
+      const elapsed = performance.now() - this.stallSince;
+      if (elapsed >= RELAY_SEND_DEAD_MS) {
+        this.close();
+        this.emitClose(1006);
+        return;
+      }
+      this.armDeadCheck();
+    }, Math.max(50, RELAY_SEND_DEAD_MS - (this.stallSince === null ? 0 : performance.now() - this.stallSince)));
+  }
+  static open(ws, client, askUdp = false, handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS) {
     const uplink = new _PortableUplink(ws);
     return new Promise((resolve, reject) => {
       let established = false, receivedHello = false;
-      const timer = setTimeout(() => fail(new Error("AGENT_NET_HANDSHAKE_TIMEOUT")), 1e4);
+      const timer = setTimeout(() => fail(new Error("AGENT_NET_HANDSHAKE_TIMEOUT")), handshakeTimeoutMs);
       const fail = (error) => {
         clearTimeout(timer);
         if (!established) reject(error);
         uplink.close();
+        if (established) queueMicrotask(() => uplink.emitClose(1006));
       };
       let chain = Promise.resolve(), waiting = 0;
       ws.onerror = (event) => {
@@ -3794,11 +4785,15 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
       ws.onclose = (event) => {
         clearTimeout(timer);
         if (!established) reject(new Error("AGENT_NET_CLOSED_" + event.code));
+        uplink.clearProbe();
+        uplink.clearKeepalive();
         uplink.closed = true;
-        uplink.emit("close", event.code);
+        uplink.clearStall();
+        if (established) uplink.emitClose(event.code);
       };
       ws.onmessage = (event) => {
         if (uplink.closed) return;
+        if (bufferedBytes(ws) === 0) uplink.clearStall();
         if (++waiting > 512) {
           fail(new Error("AGENT_NET_RECEIVE_BACKPRESSURE"));
           return;
@@ -3809,6 +4804,11 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
           if (typeof event.data === "string") {
             if (utf8(event.data).length > MAX_CONTROL_BYTES) throw new Error("INVALID_CONTROL");
             const message = JSON.parse(event.data);
+            if (message.type === "relay-pong" && receivedHello && uplink.supportsRelayProbe) {
+              uplink.lastInboundAt = performance.now();
+              uplink.clearProbe();
+              return;
+            }
             const requests = message.delegationRequests ?? [];
             if (!["hello", "directory"].includes(message.type) || !Array.isArray(message.devices) || !Array.isArray(message.delegations) || !Array.isArray(requests) || !client.trustedDirectory(message.devices, message.delegations, requests)) throw new Error("UNTRUSTED_DIRECTORY");
             uplink.devices = message.devices;
@@ -3816,14 +4816,18 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
             uplink.delegationRequests = requests;
             if (message.type === "hello") {
               if (receivedHello || message.protocolVersion !== 2 || message.deviceId !== (client.delegation ? "guest:" + client.delegation.id : client.identity.deviceId)) throw new Error("INVALID_HELLO");
+              uplink.supportsRelayProbe = !client.delegation && message.relayProbe === true;
               uplink.notifications = message.notifications === true;
               uplink.udp = askUdp ? udpCredentials(message.udp) : null;
+              uplink.lastInboundAt = performance.now();
+              if (uplink.supportsRelayProbe) uplink.startKeepalive();
               receivedHello = true;
               established = true;
               clearTimeout(timer);
               resolve(uplink);
             } else {
               if (!receivedHello) throw new Error("INVALID_HELLO");
+              uplink.lastInboundAt = performance.now();
               uplink.emit("directory");
             }
             return;
@@ -3835,6 +4839,7 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
           else throw new Error("INVALID_DATAGRAM_FRAME");
           const frame = decodeDatagrams(bytes);
           if (!frame) throw new Error("INVALID_DATAGRAM_FRAME");
+          uplink.lastInboundAt = performance.now();
           for (const packet of frame.datagrams) {
             if (uplink.receiver) uplink.receiver(frame.deviceId, packet);
             else {
@@ -3871,10 +4876,27 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
       for (const [id, packets2] of queues) {
         let batch = [], size = 2 + id.length;
         const flush = () => {
-          if (batch.length && !this.closed && this.ws.readyState === 1 && this.ws.bufferedAmount <= 1024 * 1024) {
-            try {
-              this.ws.send(encodeDatagrams(id, batch));
-            } catch {
+          if (batch.length && !this.closed && this.ws.readyState === 1) {
+            const bufferedBefore = bufferedBytes(this.ws);
+            if (bufferedBefore === 0) this.clearStall();
+            else if (this.stallSince === null) {
+              this.stallSince = performance.now();
+              this.armDeadCheck();
+            } else if (performance.now() - this.stallSince >= RELAY_SEND_DEAD_MS) {
+              this.close();
+              this.emitClose(1006);
+              return;
+            }
+            const stalled = this.stallSince !== null && performance.now() - this.stallSince >= RELAY_QUEUE_STALL_MS;
+            if (!stalled && bufferedBefore <= 1024 * 1024) {
+              try {
+                this.ws.send(encodeDatagrams(id, batch));
+                if (bufferedBytes(this.ws) > 0 && this.stallSince === null) {
+                  this.stallSince = performance.now();
+                  this.armDeadCheck();
+                }
+              } catch {
+              }
             }
           }
           batch = [];
@@ -3898,12 +4920,16 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
       app: metadata.app,
       appVersion: metadata.appVersion,
       busy: metadata.busy,
-      deviceName: metadata.deviceName
+      deviceName: metadata.deviceName,
+      ...typeof metadata.remoteDesktopEnabled === "boolean" ? { remoteDesktopEnabled: metadata.remoteDesktopEnabled } : {}
     }));
   }
   close() {
+    this.clearProbe();
+    this.clearKeepalive();
     if (this.closed) return;
     this.closed = true;
+    this.clearStall();
     if (this.scheduled) clearTimeout(this.scheduled);
     this.scheduled = null;
     this.pending = [];
@@ -3914,18 +4940,1563 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
   }
 };
 
+// ../../packages/agent-net/src/pathRouter.ts
+var STANDBY_INITIAL_MEASURE_MS = 2e3;
+var PATH_RTT_STALE_MS = 12e4;
+var AUTO_RELAY_MIN_DELTA_MS = 25;
+var AUTO_RELAY_MAX_DELTA_MS = 50;
+var AUTO_RELAY_RATIO_MARGIN = 0.25;
+var AUTO_DIRECT_RECOVER_DELTA_MS = 15;
+var AUTO_SWITCH_COOLDOWN_MS = 3e4;
+var AUTO_EMERGENCY_RATIO = 2;
+var AUTO_EMERGENCY_DELTA_MS = 100;
+var AUTO_RELAY_RATIO = 1 + AUTO_RELAY_RATIO_MARGIN;
+var PROBES_PER_ROUND = 4;
+var REPROBE_BACKOFF_MULTIPLIERS = [1, 2, 4, 6];
+var FALLBACK_REPROBE_MS = 1e3;
+var FALLBACK_STREAK_RESET_MS = 6e4;
+var AUTO_BUSY_BYTES_PER_SEC = 64 * 1024;
+var AUTO_BUSY_WINDOW_MS = 5e3;
+var ACTIVE_RTT_WINDOW_MS = 3e4;
+var STANDBY_RTT_WINDOW_MS = 6e4;
+var AUTO_CONFIRM_MS = 5e3;
+var RETURN_TO_RELAY_WAITS_MS = [3e4, 6e4, 12e4, 3e5, 6e5];
+var RETURN_TO_RELAY_RESET_MS = 12e4;
+var RELAY_LEG_STABLE_MS = 3e4;
+var RTT_SAMPLE_MIN_GAP_MS = 1e3;
+function autoRelaySwitchMarginMs(relayRttMs) {
+  return Math.min(
+    AUTO_RELAY_MAX_DELTA_MS,
+    Math.max(AUTO_RELAY_MIN_DELTA_MS, relayRttMs * AUTO_RELAY_RATIO_MARGIN)
+  );
+}
+function decideAutoPreferRelay(input) {
+  const { currentPreferRelay, directRttMs, relayRttMs, msSinceLastSwitch } = input;
+  if (directRttMs === null || relayRttMs === null) return currentPreferRelay;
+  if (!currentPreferRelay) {
+    const severe2 = directRttMs >= relayRttMs * AUTO_EMERGENCY_RATIO && directRttMs - relayRttMs >= AUTO_EMERGENCY_DELTA_MS;
+    if (!severe2 && msSinceLastSwitch < AUTO_SWITCH_COOLDOWN_MS) return false;
+    return directRttMs - relayRttMs >= autoRelaySwitchMarginMs(relayRttMs);
+  }
+  const severe = relayRttMs >= directRttMs * AUTO_EMERGENCY_RATIO && relayRttMs - directRttMs >= AUTO_EMERGENCY_DELTA_MS;
+  if (!severe && msSinceLastSwitch < AUTO_SWITCH_COOLDOWN_MS) return true;
+  return !(directRttMs <= relayRttMs + AUTO_DIRECT_RECOVER_DELTA_MS);
+}
+function isPathPreference(value) {
+  return value === "auto" || value === "direct" || value === "relay";
+}
+var sameAddress = (a, b) => a !== null && b !== null && a.address === b.address && a.port === b.port;
+function isPeerRelayVia(value) {
+  return value === "udp" || value === "websocket" || value === "webrtc";
+}
+var PathRouter = class {
+  constructor(port, reprobeMs, now2 = () => performance.now(), random = () => Math.random()) {
+    __publicField(this, "port", port);
+    __publicField(this, "reprobeMs", reprobeMs);
+    __publicField(this, "now", now2);
+    __publicField(this, "random", random);
+    __publicField(this, "candidates", []);
+    __publicField(this, "nextCandidate", 0);
+    __publicField(this, "lastDirectAddress", null);
+    __publicField(this, "lastObservedPath", null);
+    __publicField(this, "measuredDirectRttMs", null);
+    __publicField(this, "measuredDirectAt", 0);
+    __publicField(this, "measuredRelayRttMs", null);
+    __publicField(this, "measuredRelayAt", 0);
+    __publicField(this, "localPreference", "auto");
+    __publicField(this, "peerPreference", "auto");
+    __publicField(this, "autoPreferRelay", false);
+    __publicField(this, "peerAutoPreferRelay", false);
+    __publicField(this, "lastAutoSwitchAt", Number.NEGATIVE_INFINITY);
+    __publicField(this, "announcedRelayVia", null);
+    __publicField(this, "peerRelayVia", null);
+    __publicField(this, "reprobe", null);
+    __publicField(this, "reprobeStep", 0);
+    __publicField(this, "lastRelayDegradeProbeAt", Number.NEGATIVE_INFINITY);
+    __publicField(this, "running", false);
+    __publicField(this, "reprobing", false);
+    __publicField(this, "fallbackReprobe", null);
+    __publicField(this, "fallbackStreak", 0);
+    __publicField(this, "directSince", Number.NEGATIVE_INFINITY);
+    __publicField(this, "pathChangePending", false);
+    __publicField(this, "standbyMeasure", null);
+    __publicField(this, "initialStandbyTimer", null);
+    __publicField(this, "probeRoundsAttempted", 0);
+    __publicField(this, "directProbeAnswered", false);
+    __publicField(this, "relayReprobeTicks", 0);
+    __publicField(this, "lastReportedBlocker", null);
+    __publicField(this, "samples", { direct: [], relay: [] });
+    __publicField(this, "trafficMark", null);
+    __publicField(this, "busy", false);
+    __publicField(this, "autoDecided", false);
+    __publicField(this, "pendingAutoFlip", null);
+    __publicField(this, "offRelaySince", null);
+    __publicField(this, "onRelaySince", null);
+    __publicField(this, "returnAttempts", 0);
+    __publicField(this, "relayLegChangedAt", Number.NEGATIVE_INFINITY);
+  }
+  start() {
+    this.running = true;
+    this.reprobeStep = 0;
+    this.scheduleReprobe();
+    const standbyMs = this.reprobeMs * 3;
+    this.initialStandbyTimer = setTimeout(() => {
+      this.initialStandbyTimer = null;
+      this.measureStandbyPath();
+    }, Math.min(STANDBY_INITIAL_MEASURE_MS, standbyMs));
+    this.initialStandbyTimer.unref?.();
+    this.standbyMeasure = setInterval(() => this.measureStandbyPath(), standbyMs);
+    this.standbyMeasure.unref?.();
+  }
+  stop() {
+    this.running = false;
+    if (this.reprobe) clearTimeout(this.reprobe);
+    this.reprobe = null;
+    if (this.standbyMeasure) clearInterval(this.standbyMeasure);
+    this.standbyMeasure = null;
+    if (this.initialStandbyTimer) clearTimeout(this.initialStandbyTimer);
+    this.initialStandbyTimer = null;
+    this.cancelFallbackReprobe();
+  }
+  observePath(active = this.port.path()) {
+    if (active === null || active === this.lastObservedPath) return false;
+    const previous = this.lastObservedPath;
+    this.lastObservedPath = active;
+    this.pathChangePending = true;
+    const now2 = this.now();
+    if (active === "direct") {
+      this.cancelFallbackReprobe();
+      this.directSince = now2;
+      const addr = this.port.closed() ? null : this.port.directAddress();
+      if (addr) this.lastDirectAddress = addr;
+    } else if (previous === "direct") {
+      this.scheduleFallbackReprobe(now2);
+    }
+    return true;
+  }
+  scheduleFallbackReprobe(now2) {
+    if (!this.running || this.reprobing || this.port.closed() || this.effectivePreferRelay() || this.fallbackReprobe) return;
+    if (now2 - this.directSince >= FALLBACK_STREAK_RESET_MS) this.fallbackStreak = 0;
+    const delay = Math.min(this.reprobeMs, FALLBACK_REPROBE_MS * 2 ** Math.min(this.fallbackStreak, 16));
+    this.fallbackStreak += 1;
+    this.fallbackReprobe = setTimeout(() => {
+      this.fallbackReprobe = null;
+      if (!this.running || this.port.closed() || this.port.path() !== "relay" || this.effectivePreferRelay()) return;
+      const targets = this.pickDirectTargets();
+      if (targets.length === 0) return;
+      const measureFirst = this.localPreference === "auto" && this.port.relayAddress() !== null;
+      for (const target of targets) {
+        if (measureFirst) this.port.measure(target);
+        else this.port.probe(target);
+      }
+      this.scheduleReprobe();
+    }, delay);
+    this.fallbackReprobe.unref?.();
+  }
+  cancelFallbackReprobe() {
+    if (this.fallbackReprobe) clearTimeout(this.fallbackReprobe);
+    this.fallbackReprobe = null;
+  }
+  scheduleReprobe() {
+    if (!this.running || this.port.closed()) return;
+    if (this.reprobe) clearTimeout(this.reprobe);
+    const multiplier = REPROBE_BACKOFF_MULTIPLIERS[Math.min(this.reprobeStep, REPROBE_BACKOFF_MULTIPLIERS.length - 1)];
+    const baseDelay = this.reprobeMs * multiplier;
+    const delay = this.reprobeStep > 0 ? Math.max(1, Math.round(baseDelay * (0.85 + this.random() * 0.3))) : baseDelay;
+    this.reprobe = setTimeout(() => {
+      this.reprobe = null;
+      if (!this.running || this.port.closed()) return;
+      this.reprobing = true;
+      try {
+        const probedOnDegrade = this.announceRelayVia();
+        const autoSwitchedToDirect = this.localPreference === "auto" && this.evaluateAutoRoute(true) && !this.effectivePreferRelay();
+        const current = this.port.path();
+        this.observePath(current);
+        if (current === "direct") {
+          this.resetRelayDiagnostics();
+          this.reprobeStep = 0;
+        } else if (current === "relay" && !this.effectivePreferRelay() && !probedOnDegrade && !autoSwitchedToDirect && this.candidates.length > 0) {
+          this.cancelFallbackReprobe();
+          this.probeCandidates();
+          this.reprobeStep = Math.min(this.reprobeStep + 1, REPROBE_BACKOFF_MULTIPLIERS.length - 1);
+        }
+        if (current === "relay") {
+          this.relayReprobeTicks += 1;
+          this.maybeReportRelayBlocker();
+        }
+      } finally {
+        this.reprobing = false;
+      }
+      this.keepOnPreferredRelay();
+      this.scheduleReprobe();
+    }, delay);
+    this.reprobe.unref?.();
+  }
+  keepOnPreferredRelay() {
+    const now2 = this.now();
+    const current = this.port.path();
+    if (!this.effectivePreferRelay() || current === null) {
+      this.offRelaySince = null;
+      this.onRelaySince = null;
+      return;
+    }
+    if (current === "relay") {
+      this.offRelaySince = null;
+      this.onRelaySince ?? (this.onRelaySince = now2);
+      if (now2 - this.onRelaySince >= RETURN_TO_RELAY_RESET_MS) this.returnAttempts = 0;
+      return;
+    }
+    this.onRelaySince = null;
+    if (this.offRelaySince === null) {
+      this.offRelaySince = now2;
+      return;
+    }
+    const wait = RETURN_TO_RELAY_WAITS_MS[Math.min(this.returnAttempts, RETURN_TO_RELAY_WAITS_MS.length - 1)];
+    const offRelayMs = now2 - this.offRelaySince;
+    if (offRelayMs < wait || now2 - this.relayLegChangedAt < RELAY_LEG_STABLE_MS) return;
+    const relay = this.port.relayAddress();
+    if (!relay) return;
+    this.returnAttempts += 1;
+    this.offRelaySince = now2;
+    const { directRttMs, relayRttMs } = this.pathMetrics("passive");
+    this.port.onRouteEvent?.({ kind: "return-to-relay", attempt: this.returnAttempts, offRelayMs, directRttMs, relayRttMs });
+    this.port.probe(relay);
+  }
+  onRelayDegradedToWebSocket() {
+    if (this.port.closed()) return false;
+    this.reprobeStep = 0;
+    this.lastAutoSwitchAt = Number.NEGATIVE_INFINITY;
+    if (this.running) this.scheduleReprobe();
+    if (this.port.path() !== "relay") return false;
+    const now2 = this.now();
+    if (now2 - this.lastRelayDegradeProbeAt < this.reprobeMs) return false;
+    if (this.effectivePreferRelay()) {
+      this.lastRelayDegradeProbeAt = now2;
+      this.measureStandbyPath();
+      return true;
+    }
+    if (this.candidates.length === 0) return false;
+    this.lastRelayDegradeProbeAt = now2;
+    this.probeCandidates();
+    return true;
+  }
+  setCandidates(candidates) {
+    this.candidates = candidates;
+    this.nextCandidate = 0;
+    this.probeRoundsAttempted = 0;
+    this.directProbeAnswered = false;
+    if (candidates.length > 0 && this.lastReportedBlocker === "no-peer-candidates") {
+      this.lastReportedBlocker = null;
+    }
+    this.reprobeStep = 0;
+    if (this.running) this.scheduleReprobe();
+    if (this.port.path() !== "direct" && this.lastDirectAddress && !this.candidates.some((c) => sameAddress(c, this.lastDirectAddress))) {
+      this.lastDirectAddress = null;
+    }
+    if (this.effectivePreferRelay()) this.measureStandbyPath();
+    else this.probeCandidates();
+  }
+  onPeerPreference(message) {
+    if (!isPathPreference(message.pathPreference) && typeof message.autoRelay !== "boolean") return;
+    if (isPathPreference(message.pathPreference)) this.peerPreference = message.pathPreference;
+    if (typeof message.autoRelay === "boolean") this.peerAutoPreferRelay = message.autoRelay;
+    this.applyRoutePreference(true);
+  }
+  onPeerRelayVia(message) {
+    if (!isPeerRelayVia(message.relayVia)) return;
+    const previous = this.peerRelayVia;
+    this.peerRelayVia = message.relayVia;
+    if (previous !== message.relayVia) this.relayLegChangedAt = this.now();
+    if (previous === "udp" && message.relayVia === "websocket") this.onRelayDegradedToWebSocket();
+  }
+  announceRelayVia() {
+    if (this.port.closed()) return false;
+    const via = this.port.localRelayVia?.() ?? null;
+    if (via === null || via === this.announcedRelayVia) return false;
+    const previous = this.announcedRelayVia;
+    this.announcedRelayVia = via;
+    this.relayLegChangedAt = this.now();
+    this.port.writeControl(`${JSON.stringify({ relayVia: via })}
+`);
+    if (previous === "udp" && via === "websocket") return this.onRelayDegradedToWebSocket();
+    return false;
+  }
+  announcePathPreference() {
+    if (this.port.closed()) return;
+    this.port.writeControl(`${JSON.stringify({ pathPreference: this.localPreference, autoRelay: this.autoPreferRelay })}
+`);
+  }
+  effectivePreferRelay() {
+    if (this.localPreference !== "auto") return this.localPreference === "relay";
+    if (this.peerPreference !== "auto") return this.peerPreference === "relay";
+    return this.autoPreferRelay || this.peerAutoPreferRelay;
+  }
+  effectivePreferDirect() {
+    if (this.localPreference !== "auto") return this.localPreference === "direct";
+    return this.peerPreference === "direct";
+  }
+  freshRtt(value, at, now2) {
+    return value !== null && now2 - at <= PATH_RTT_STALE_MS ? value : null;
+  }
+  observeTraffic(now2) {
+    const bytes = this.port.wireBytes?.() ?? null;
+    if (bytes === null || !Number.isFinite(bytes)) {
+      this.trafficMark = null;
+      this.busy = false;
+      return;
+    }
+    const mark = this.trafficMark;
+    if (!mark || bytes < mark.bytes || now2 < mark.at) {
+      this.trafficMark = { at: now2, bytes };
+      return;
+    }
+    const elapsed = now2 - mark.at;
+    if (elapsed < AUTO_BUSY_WINDOW_MS) return;
+    this.busy = (bytes - mark.bytes) * 1e3 / elapsed >= AUTO_BUSY_BYTES_PER_SEC;
+    this.trafficMark = { at: now2, bytes };
+  }
+  recordSample(path, rttMs, now2, active, address) {
+    const list = this.samples[path];
+    const busy = active && this.busy;
+    const last = list[list.length - 1];
+    const sameTarget = last ? last.address === null ? address === null : sameAddress(last.address, address) : false;
+    if (active && last?.active && sameTarget && now2 - last.at < RTT_SAMPLE_MIN_GAP_MS) {
+      last.rttMs = Math.min(last.rttMs, rttMs);
+      last.busy || (last.busy = busy);
+    } else {
+      list.push({ at: now2, rttMs, active, busy, address });
+    }
+    while (list.length > 0 && now2 - list[0].at > STANDBY_RTT_WINDOW_MS) list.shift();
+  }
+  bestIdleRtt(path, now2) {
+    let best = null;
+    for (const sample of this.samples[path]) {
+      if (sample.busy || now2 - sample.at > (sample.active ? ACTIVE_RTT_WINDOW_MS : STANDBY_RTT_WINDOW_MS)) continue;
+      if (path === "direct" && !sameAddress(sample.address, this.lastDirectAddress)) continue;
+      if (best === null || sample.rttMs < best) best = sample.rttMs;
+    }
+    return best;
+  }
+  decisionRtts() {
+    const metrics = this.pathMetrics();
+    const now2 = this.now();
+    const active = this.port.path();
+    const pick = (path, shown) => this.bestIdleRtt(path, now2) ?? (path === active && this.busy ? null : shown);
+    return { directRttMs: pick("direct", metrics.directRttMs), relayRttMs: pick("relay", metrics.relayRttMs) };
+  }
+  pathMetrics(mode) {
+    const now2 = this.now();
+    const active = this.port.path();
+    const activeRtt = this.port.activeRttMs();
+    if (mode !== "passive") this.observePath(active);
+    const pathChanged = mode !== "passive" && active !== null && this.pathChangePending;
+    if (pathChanged) this.pathChangePending = false;
+    const activeDirectAddress = mode !== "passive" && active === "direct" && !this.port.closed() ? this.port.directAddress() : null;
+    if (mode !== "passive" && active !== null) {
+      this.observeTraffic(now2);
+      if (activeRtt !== null) this.recordSample(active, activeRtt, now2, true, activeDirectAddress);
+    }
+    if (active === "direct") {
+      if (mode !== "passive") {
+        const addr = activeDirectAddress;
+        if (addr) this.lastDirectAddress = addr;
+        if (activeRtt !== null) {
+          this.measuredDirectRttMs = activeRtt;
+          this.measuredDirectAt = now2;
+        }
+      }
+      const relayRttMs = this.freshRtt(this.measuredRelayRttMs, this.measuredRelayAt, now2);
+      if (pathChanged && relayRttMs === null) this.measureStandbyPath();
+      return {
+        directRttMs: activeRtt ?? this.freshRtt(this.measuredDirectRttMs, this.measuredDirectAt, now2),
+        relayRttMs,
+        preference: this.localPreference,
+        peerRelayVia: this.peerRelayVia
+      };
+    }
+    if (active === "relay") {
+      if (mode !== "passive" && activeRtt !== null) {
+        this.measuredRelayRttMs = activeRtt;
+        this.measuredRelayAt = now2;
+      }
+      const directRttMs = this.freshRtt(this.measuredDirectRttMs, this.measuredDirectAt, now2);
+      if (pathChanged && this.effectivePreferRelay() && directRttMs === null) this.measureStandbyPath();
+      return {
+        directRttMs,
+        relayRttMs: activeRtt ?? this.freshRtt(this.measuredRelayRttMs, this.measuredRelayAt, now2),
+        preference: this.localPreference,
+        peerRelayVia: this.peerRelayVia
+      };
+    }
+    return {
+      directRttMs: this.freshRtt(this.measuredDirectRttMs, this.measuredDirectAt, now2),
+      relayRttMs: this.freshRtt(this.measuredRelayRttMs, this.measuredRelayAt, now2),
+      preference: this.localPreference,
+      peerRelayVia: this.peerRelayVia
+    };
+  }
+  setPathPreference(preference) {
+    if (this.port.closed()) return;
+    this.localPreference = preference;
+    this.lastAutoSwitchAt = Number.NEGATIVE_INFINITY;
+    this.pendingAutoFlip = null;
+    this.returnAttempts = 0;
+    this.offRelaySince = null;
+    if (preference !== "auto") {
+      this.autoPreferRelay = false;
+    } else {
+      this.evaluateAutoRoute(false, true);
+    }
+    this.announcePathPreference();
+    this.applyRoutePreference(true);
+  }
+  onLocalNetworkChanged() {
+    if (this.port.closed()) return;
+    this.lastAutoSwitchAt = Number.NEGATIVE_INFINITY;
+    this.measuredDirectRttMs = null;
+    this.measuredDirectAt = 0;
+    this.samples.direct = [];
+    this.autoDecided = false;
+    this.pendingAutoFlip = null;
+    this.returnAttempts = 0;
+    this.offRelaySince = null;
+    this.nextCandidate = 0;
+    this.resetRelayDiagnostics();
+    this.reprobeStep = 0;
+    this.cancelFallbackReprobe();
+    this.fallbackStreak = 0;
+    if (this.running) this.scheduleReprobe();
+    if (this.port.path() === "relay") {
+      if (this.effectivePreferRelay()) this.measureStandbyPath();
+      else this.probeCandidates();
+    }
+  }
+  onProbeRtt(address, relay, rttUs) {
+    if (this.port.closed()) return;
+    const now2 = this.now();
+    const rttMs = Math.max(0.1, rttUs / 1e3);
+    this.recordSample(relay ? "relay" : "direct", rttMs, now2, false, relay ? null : address);
+    if (relay) {
+      this.measuredRelayRttMs = rttMs;
+      this.measuredRelayAt = now2;
+    } else {
+      this.directProbeAnswered = true;
+      const direct = address;
+      const existingFresh = this.freshRtt(this.measuredDirectRttMs, this.measuredDirectAt, now2);
+      const keepExisting = this.lastDirectAddress !== null && !sameAddress(this.lastDirectAddress, direct) && existingFresh !== null && now2 - this.measuredDirectAt < this.reprobeMs && existingFresh < rttMs;
+      if (!keepExisting) {
+        this.lastDirectAddress = direct;
+        this.measuredDirectRttMs = rttMs;
+        this.measuredDirectAt = now2;
+      }
+    }
+    const autoChanged = this.evaluateAutoRoute(true);
+    if (!autoChanged && !relay && this.port.path() === "relay" && !this.effectivePreferRelay() && this.pendingAutoFlip?.preferRelay !== true) {
+      this.port.probe(this.lastDirectAddress ?? address);
+    }
+  }
+  evaluateAutoRoute(applyAndNotify, immediate = false) {
+    if (this.localPreference !== "auto") return false;
+    const { directRttMs, relayRttMs } = this.decisionRtts();
+    const now2 = this.now();
+    const next = decideAutoPreferRelay({
+      currentPreferRelay: this.autoPreferRelay,
+      directRttMs,
+      relayRttMs,
+      msSinceLastSwitch: now2 - this.lastAutoSwitchAt
+    });
+    if (next === this.autoPreferRelay) {
+      this.pendingAutoFlip = null;
+      if (directRttMs !== null && relayRttMs !== null) this.autoDecided = true;
+      return false;
+    }
+    if (this.busy && this.autoDecided && !immediate) {
+      this.pendingAutoFlip = null;
+      return false;
+    }
+    if (this.autoDecided && !immediate) {
+      const pending = this.pendingAutoFlip;
+      if (pending?.preferRelay !== next) {
+        this.pendingAutoFlip = { preferRelay: next, since: now2 };
+        return false;
+      }
+      if (now2 - pending.since < AUTO_CONFIRM_MS) return false;
+    }
+    this.pendingAutoFlip = null;
+    this.autoDecided = true;
+    this.autoPreferRelay = next;
+    this.lastAutoSwitchAt = now2;
+    this.port.onRouteEvent?.({ kind: "auto-switch", to: next ? "relay" : "direct", directRttMs, relayRttMs });
+    if (applyAndNotify) {
+      this.announcePathPreference();
+      this.applyRoutePreference(true);
+    }
+    return true;
+  }
+  pickDirectTargets() {
+    const now2 = this.now();
+    if (this.lastDirectAddress && this.freshRtt(this.measuredDirectRttMs, this.measuredDirectAt, now2) === null) {
+      this.lastDirectAddress = null;
+    }
+    const targets = [];
+    if (this.lastDirectAddress) targets.push(this.lastDirectAddress);
+    const total = this.candidates.length;
+    if (total > 0 && targets.length < PROBES_PER_ROUND) {
+      let checked = 0;
+      while (checked < total && targets.length < PROBES_PER_ROUND) {
+        const candidate = this.candidates[this.nextCandidate % total];
+        this.nextCandidate = (this.nextCandidate + 1) % total;
+        checked++;
+        if (!targets.some((item) => sameAddress(item, candidate))) targets.push(candidate);
+      }
+    }
+    return targets;
+  }
+  applyRoutePreference(triggerSwitch) {
+    if (this.port.closed()) return;
+    const preferRelay = this.effectivePreferRelay();
+    this.port.setPreferRelay(preferRelay);
+    if (!triggerSwitch) return;
+    const current = this.port.path();
+    if (preferRelay && current === "direct") {
+      const relay = this.port.relayAddress();
+      if (relay) this.port.probe(relay);
+      this.reportRelayBlocker(this.relayPreferenceReason());
+    } else if (preferRelay && current === "relay") {
+      this.reportRelayBlocker(this.relayPreferenceReason());
+    } else if (!preferRelay && current === "relay") {
+      for (const target of this.pickDirectTargets()) this.port.probe(target);
+    }
+  }
+  relayPreferenceReason() {
+    if (this.localPreference === "relay" || this.localPreference === "auto" && this.peerPreference === "relay") {
+      return "manual-prefer-relay";
+    }
+    return "auto-prefer-relay";
+  }
+  resetRelayDiagnostics() {
+    this.probeRoundsAttempted = 0;
+    this.directProbeAnswered = false;
+    this.relayReprobeTicks = 0;
+    this.lastReportedBlocker = null;
+  }
+  reportRelayBlocker(reason) {
+    if (!this.port.onRelayDiagnostics || this.port.closed() || this.lastReportedBlocker === reason) return;
+    this.lastReportedBlocker = reason;
+    let peerPublicCandidates = 0;
+    let peerLocalCandidates = 0;
+    for (const candidate of this.candidates) {
+      if (isPrivateCandidateAddress(candidate.address)) peerLocalCandidates += 1;
+      else peerPublicCandidates += 1;
+    }
+    const { directRttMs, relayRttMs } = this.pathMetrics();
+    this.port.onRelayDiagnostics({
+      reason,
+      peerPublicCandidates,
+      peerLocalCandidates,
+      directRttMs,
+      relayRttMs
+    });
+  }
+  maybeReportRelayBlocker() {
+    if (!this.port.onRelayDiagnostics || this.port.closed() || this.port.path() !== "relay") return;
+    if (this.effectivePreferRelay()) {
+      this.reportRelayBlocker(this.relayPreferenceReason());
+      return;
+    }
+    if (this.relayReprobeTicks < 2) return;
+    if (this.candidates.length === 0) {
+      this.reportRelayBlocker("no-peer-candidates");
+    } else if (this.probeRoundsAttempted >= 2 && !this.directProbeAnswered) {
+      this.reportRelayBlocker("probes-unanswered");
+    }
+  }
+  measureStandbyPath() {
+    if (this.port.closed()) return;
+    const current = this.port.path();
+    if (current === "direct") {
+      const relay = this.port.relayAddress();
+      if (relay) this.port.measure(relay);
+    } else if (current === "relay" && this.effectivePreferRelay()) {
+      for (const target of this.pickDirectTargets()) this.port.measure(target);
+    }
+  }
+  probeCandidates() {
+    if (this.port.closed()) return;
+    const count = Math.min(PROBES_PER_ROUND, this.candidates.length);
+    if (count > 0) this.probeRoundsAttempted += 1;
+    const measureFirst = this.localPreference === "auto" && this.port.path() === "relay" && this.port.relayAddress() !== null;
+    for (let i = 0; i < count; i++) {
+      const target = this.candidates[(this.nextCandidate + i) % this.candidates.length];
+      if (measureFirst) this.port.measure(target);
+      else this.port.probe(target);
+    }
+    this.nextCandidate = (this.nextCandidate + count) % Math.max(1, this.candidates.length);
+  }
+};
+
+// ../../packages/agent-net/src/webrtcOverlay.ts
+var AGENT_NET_WEBRTC_CAPABILITY = "webrtc-datagram-v1";
+var AGENT_NET_WEBRTC_RESPONDER_CAPABILITY = "webrtc-responder-v1";
+var AGENT_NET_WEBRTC_MAX_SDP_BYTES = 24576;
+var AGENT_NET_WEBRTC_CONTROL_MAX_BYTES = 32768;
+var MAX_OUTBOUND_SIGNAL_LINE_BYTES = AGENT_NET_WEBRTC_CONTROL_MAX_BYTES - 2048;
+var AGENT_NET_WEBRTC_MAX_DATAGRAM_BYTES = 16384;
+var textEncoder = new TextEncoder();
+var RTC_FRAME_DATAGRAM = 0;
+var RTC_FRAME_PING = 1;
+var RTC_FRAME_PONG = 2;
+var RTC_FRAME_ACTIVE = 3;
+function isNoiseHandshakeDatagram(datagram) {
+  const type = datagram[0];
+  return datagram.byteLength > 0 && (type === 129 || type === 130 || type === 131);
+}
+var DEFAULT_CLOUDFLARE_STUN_SERVERS = Object.freeze([
+  Object.freeze({ urls: ["stun:stun.cloudflare.com:3478"] })
+]);
+var ICE_URL_RE = /^(stun|turn|turns):([a-zA-Z0-9.-]+):(\d{1,5})(\?transport=(udp|tcp))?$/;
+var IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+var ATTEMPT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+var ALLOWED_EXACT_ICE_HOSTS = /* @__PURE__ */ new Set([
+  "stun.cloudflare.com",
+  "turn.cloudflare.com"
+]);
+var ALLOWED_ICE_HOST_SUFFIXES = [
+  ".turn.cloudflare.com",
+  ".cindy.app",
+  ".cindy.com.cn"
+];
+function isAllowedIceHostname(host) {
+  const lower = host.toLowerCase();
+  if (!lower || lower.length > 253 || IPV4_LITERAL_RE.test(lower)) return false;
+  if (lower.split(".").some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) {
+    return false;
+  }
+  if (ALLOWED_EXACT_ICE_HOSTS.has(lower)) return true;
+  return ALLOWED_ICE_HOST_SUFFIXES.some((suffix) => lower.endsWith(suffix));
+}
+function validateAgentNetIceServers(value) {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 4) return [];
+  const valid = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") return [];
+    const entry = raw;
+    const rawUrls = typeof entry.urls === "string" ? [entry.urls] : entry.urls;
+    if (!Array.isArray(rawUrls) || rawUrls.length === 0 || rawUrls.length > 8) return [];
+    const urls = [];
+    let needsAuth = false;
+    for (const item of rawUrls) {
+      if (typeof item !== "string" || item.length === 0 || item.length > 512) return [];
+      const match = ICE_URL_RE.exec(item);
+      if (!match) return [];
+      const scheme = match[1];
+      const host = match[2];
+      const port = Number(match[3]);
+      const query = match[4];
+      const transport = match[5];
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return [];
+      if (!isAllowedIceHostname(host)) return [];
+      if (scheme === "stun" && query) return [];
+      if (scheme === "turns" && query && transport !== "tcp") return [];
+      if (scheme === "turn" || scheme === "turns") needsAuth = true;
+      urls.push(item);
+    }
+    if (needsAuth) {
+      if (typeof entry.username !== "string" || entry.username.length === 0 || entry.username.length > 256 || typeof entry.credential !== "string" || entry.credential.length === 0 || entry.credential.length > 256) {
+        return [];
+      }
+      valid.push({ urls, username: entry.username, credential: entry.credential });
+    } else {
+      valid.push({ urls });
+    }
+  }
+  return valid;
+}
+function isTcpHostCandidateLine(line) {
+  if (!line.startsWith("a=candidate:")) return false;
+  const parts = line.slice("a=candidate:".length).trim().split(/\s+/);
+  if (parts.length < 8) return false;
+  return parts[2].toLowerCase() === "tcp" && parts[6].toLowerCase() === "typ" && parts[7].toLowerCase() === "host";
+}
+function stripTcpHostCandidatesFromSdp(sdp) {
+  if (!sdp.includes("a=candidate:")) return sdp;
+  const eol = sdp.includes("\r\n") ? "\r\n" : "\n";
+  const hasTrailingEol = sdp.endsWith("\n");
+  const lines = sdp.split(/\r?\n/);
+  if (hasTrailingEol) lines.pop();
+  let changed = false;
+  const filtered = [];
+  for (const line of lines) {
+    if (isTcpHostCandidateLine(line)) {
+      changed = true;
+      continue;
+    }
+    filtered.push(line);
+  }
+  if (!changed) return sdp;
+  return filtered.join(eol) + (hasTrailingEol ? eol : "");
+}
+function parseAgentNetRtcSignal(value) {
+  if (!value || typeof value !== "object") return null;
+  const v = value;
+  if (v.v !== 1 || typeof v.id !== "string" || !ATTEMPT_ID_RE.test(v.id)) return null;
+  if (v.action === "close") return { v: 1, id: v.id, action: "close" };
+  if (v.action === "answer") {
+    if (typeof v.sdp !== "string" || v.sdp.length === 0 || v.sdp.length > AGENT_NET_WEBRTC_MAX_SDP_BYTES) return null;
+    return { v: 1, id: v.id, action: "answer", sdp: v.sdp };
+  }
+  if (v.action === "offer") {
+    if (typeof v.sdp !== "string" || v.sdp.length === 0 || v.sdp.length > AGENT_NET_WEBRTC_MAX_SDP_BYTES) return null;
+    const iceServers = v.iceServers !== void 0 ? validateAgentNetIceServers(v.iceServers) : void 0;
+    return {
+      v: 1,
+      id: v.id,
+      action: "offer",
+      sdp: v.sdp,
+      ...iceServers && iceServers.length > 0 ? { iceServers } : {}
+    };
+  }
+  return null;
+}
+function encodeRtcFrame(kind, payload) {
+  const frame = new Uint8Array(1 + payload.byteLength);
+  frame[0] = kind;
+  frame.set(payload, 1);
+  return frame;
+}
+function encodeRtcPing(nonce) {
+  return encodeRtcFrame(RTC_FRAME_PING, nonce);
+}
+function encodeRtcPong(nonce) {
+  return encodeRtcFrame(RTC_FRAME_PONG, nonce);
+}
+function encodeRtcActive(active) {
+  const frame = new Uint8Array(2);
+  frame[0] = RTC_FRAME_ACTIVE;
+  frame[1] = active ? 1 : 0;
+  return frame;
+}
+function makePingNonce(seq) {
+  const buf = new Uint8Array(8);
+  const view = new DataView(buf.buffer);
+  view.setUint32(0, seq >>> 0, false);
+  view.setUint32(4, Math.floor(Math.random() * 4294967295) >>> 0, false);
+  return buf;
+}
+function nonceKey(bytes) {
+  if (bytes.byteLength !== 8) return "";
+  const view = new DataView(bytes.buffer, bytes.byteOffset, 8);
+  return `${view.getUint32(0, false)}:${view.getUint32(4, false)}`;
+}
+function unrefTimer2(timer) {
+  timer.unref?.();
+}
+var SLOW_WEBRTC_SIGNAL_MS = 1500;
+var SLOW_WEBRTC_CLOSE_MS = 200;
+var AgentNetWebRtcOverlay = class {
+  constructor(options) {
+    __publicField(this, "options", options);
+    __publicField(this, "peers", /* @__PURE__ */ new Map());
+    __publicField(this, "rttHysteresisMs");
+    __publicField(this, "negotiationTimeoutMs");
+    __publicField(this, "pingIntervalMs");
+    __publicField(this, "pingTimeoutMs");
+    __publicField(this, "retryBaseMs");
+    __publicField(this, "retryMaxMs");
+    __publicField(this, "slowerRetryMs");
+    __publicField(this, "stableResetMs");
+    __publicField(this, "now");
+    __publicField(this, "closed", false);
+    __publicField(this, "nextAttemptSeq", 0);
+    __publicField(this, "nextPingSeq", 0);
+    this.rttHysteresisMs = options.rttHysteresisMs ?? 15;
+    this.negotiationTimeoutMs = options.negotiationTimeoutMs ?? 15e3;
+    this.pingIntervalMs = options.pingIntervalMs ?? 5e3;
+    this.pingTimeoutMs = options.pingTimeoutMs ?? 3500;
+    this.retryBaseMs = options.retryBaseMs ?? 5e3;
+    this.retryMaxMs = options.retryMaxMs ?? 6e4;
+    this.slowerRetryMs = options.slowerRetryMs ?? 6e4;
+    this.stableResetMs = typeof options.stableResetMs === "number" && Number.isFinite(options.stableResetMs) ? Math.max(0, options.stableResetMs) : 3e4;
+    this.now = options.now ?? (() => performance.now());
+  }
+  capabilityMessage() {
+    return {
+      rtc: this.options.role === "responder" ? [AGENT_NET_WEBRTC_CAPABILITY, AGENT_NET_WEBRTC_RESPONDER_CAPABILITY] : [AGENT_NET_WEBRTC_CAPABILITY]
+    };
+  }
+  attachPeer(deviceId, port) {
+    if (this.closed) return;
+    const existing = this.peers.get(deviceId);
+    if (existing) this.cleanupPeer(existing, true);
+    const peer = {
+      deviceId,
+      port,
+      capable: false,
+      peerResponds: false,
+      relayPreferred: port.isRelayPreferred?.() === true,
+      active: false,
+      route: null,
+      rttMs: null,
+      failures: 0,
+      negotiationFailures: 0,
+      attempt: null,
+      retryTimer: null
+    };
+    this.peers.set(deviceId, peer);
+    try {
+      port.sendControl(this.capabilityMessage());
+    } catch {
+    }
+  }
+  detachPeer(deviceId, port) {
+    const peer = this.peers.get(deviceId);
+    if (!peer) return;
+    if (port && peer.port !== port) return;
+    this.peers.delete(deviceId);
+    this.cleanupPeer(peer, false);
+  }
+  setRelayPreferred(deviceId, preferred, port) {
+    const peer = this.peers.get(deviceId);
+    if (!peer || port && peer.port !== port || peer.relayPreferred === preferred) return;
+    peer.relayPreferred = preferred;
+    if (preferred) {
+      if (peer.retryTimer) {
+        clearTimeout(peer.retryTimer);
+        peer.retryTimer = null;
+      }
+      if (peer.attempt) {
+        this.teardownAttempt(peer, peer.attempt, true);
+      } else {
+        this.setPeerActive(peer, false, null, null);
+      }
+    } else if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.attempt) {
+      peer.failures = 0;
+      this.startOffer(peer);
+    }
+  }
+  setDirectPreferred(deviceId, preferred, port) {
+    const peer = this.peers.get(deviceId);
+    if (!peer || port && peer.port !== port || !preferred) return;
+    if (peer.relayPreferred || peer.port.isRelayPreferred?.() || peer.port.isDirectUdp?.()) return;
+    if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.attempt) {
+      if (peer.retryTimer) {
+        clearTimeout(peer.retryTimer);
+        peer.retryTimer = null;
+      }
+      peer.failures = 0;
+      this.startOffer(peer);
+    }
+  }
+  setDirectUdp(deviceId, directUdp, port) {
+    const peer = this.peers.get(deviceId);
+    if (!peer || port && peer.port !== port) return;
+    if (directUdp) {
+      if (peer.retryTimer) {
+        clearTimeout(peer.retryTimer);
+        peer.retryTimer = null;
+      }
+      if (peer.attempt) {
+        this.teardownAttempt(peer, peer.attempt, true);
+      } else if (peer.active) {
+        this.setPeerActive(peer, false, null, null);
+      }
+      return;
+    }
+    if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.port.isDirectUdp?.() && !peer.attempt && !peer.retryTimer) {
+      peer.failures = 0;
+      this.startOffer(peer);
+    }
+  }
+  isActive(deviceId) {
+    const peer = this.peers.get(deviceId);
+    return Boolean(peer?.active && peer.attempt?.open && !peer.attempt.closed);
+  }
+  webrtcRoute(deviceId) {
+    const peer = this.peers.get(deviceId);
+    return peer?.active ? peer.route : null;
+  }
+  rttMs(deviceId) {
+    const peer = this.peers.get(deviceId);
+    return peer?.active ? peer.rttMs : null;
+  }
+  send(deviceId, datagram) {
+    if (isNoiseHandshakeDatagram(datagram)) return false;
+    const peer = this.peers.get(deviceId);
+    if (!peer || peer.relayPreferred || peer.port.isRelayPreferred?.() === true || !peer.active || !peer.attempt || !peer.attempt.open || peer.attempt.closed) {
+      return false;
+    }
+    if (datagram.byteLength === 0 || datagram.byteLength + 1 > AGENT_NET_WEBRTC_MAX_DATAGRAM_BYTES) {
+      return false;
+    }
+    const attempt = peer.attempt;
+    try {
+      const sent = attempt.session.send(encodeRtcFrame(RTC_FRAME_DATAGRAM, datagram));
+      if (!sent && (attempt.closed || !attempt.open || !peer.active || peer.attempt !== attempt)) {
+        return false;
+      }
+      return true;
+    } catch {
+      this.failAttempt(peer, attempt, "send-failed");
+      return false;
+    }
+  }
+  onControl(deviceId, message, port) {
+    if (this.closed) return;
+    const peer = this.peers.get(deviceId);
+    if (!peer || port && peer.port !== port) return;
+    if (Array.isArray(message.rtc) && message.rtc.includes(AGENT_NET_WEBRTC_CAPABILITY)) {
+      const peerResponds = message.rtc.includes(AGENT_NET_WEBRTC_RESPONDER_CAPABILITY);
+      const newlyEligible = !peer.capable || !peer.peerResponds && peerResponds;
+      peer.capable = true;
+      if (peerResponds) peer.peerResponds = true;
+      if (newlyEligible && this.options.role === "initiator" && peer.peerResponds && !peer.attempt) {
+        this.startOffer(peer);
+      }
+    }
+    if (message.rtcSignal !== void 0) {
+      const signal = parseAgentNetRtcSignal(message.rtcSignal);
+      if (!signal) return;
+      this.handleSignal(peer, signal);
+    }
+  }
+  networkChanged() {
+    if (this.closed) return;
+    for (const peer of this.peers.values()) {
+      peer.failures = 0;
+      peer.negotiationFailures = 0;
+      if (peer.retryTimer) {
+        clearTimeout(peer.retryTimer);
+        peer.retryTimer = null;
+      }
+      if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.attempt) {
+        this.startOffer(peer);
+      }
+    }
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    for (const peer of this.peers.values()) {
+      this.cleanupPeer(peer, false);
+    }
+    this.peers.clear();
+  }
+  setPeerActive(peer, active, rttMs, route) {
+    const nextRoute = active ? route ?? "direct" : null;
+    const routeChanged = peer.active !== active || peer.route !== nextRoute;
+    peer.active = active;
+    peer.route = nextRoute;
+    peer.rttMs = active ? rttMs : null;
+    if (routeChanged) {
+      peer.port.onActiveChanged?.(active, peer.rttMs, peer.route);
+    }
+  }
+  handleSignal(peer, signal) {
+    if (signal.action === "close") {
+      if (peer.attempt && peer.attempt.id === signal.id) {
+        this.failAttempt(peer, peer.attempt, "peer-closed", false);
+      }
+      return;
+    }
+    if (signal.action === "offer") {
+      if (this.options.role !== "responder") return;
+      if (peer.relayPreferred || peer.port.isRelayPreferred?.() || peer.port.isDirectUdp?.()) {
+        this.sendSignal(peer, { v: 1, id: signal.id, action: "close" });
+        return;
+      }
+      peer.capable = true;
+      if (peer.attempt) this.teardownAttempt(peer, peer.attempt, false);
+      this.acceptOffer(peer, signal.id, signal.sdp, signal.iceServers);
+      return;
+    }
+    if (signal.action === "answer") {
+      if (this.options.role !== "initiator") return;
+      const attempt = peer.attempt;
+      if (!attempt || attempt.closed || attempt.id !== signal.id) return;
+      const answerStartedAt = this.now();
+      void attempt.session.answer(stripTcpHostCandidatesFromSdp(signal.sdp)).then(() => {
+        const elapsedMs = Math.max(0, Math.round(this.now() - answerStartedAt));
+        if (elapsedMs >= SLOW_WEBRTC_SIGNAL_MS) {
+          this.options.onLog?.(
+            "warn",
+            `agent-net webrtc slow answer peer=${peer.deviceId.slice(0, 8)} elapsedMs=${elapsedMs}`
+          );
+        }
+      }).catch(() => {
+        this.failAttempt(peer, attempt, "answer-failed");
+      });
+    }
+  }
+  startOffer(peer) {
+    if (this.closed || this.peers.get(peer.deviceId) !== peer || !peer.capable || !peer.peerResponds || peer.relayPreferred || peer.port.isRelayPreferred?.() || peer.port.isDirectUdp?.() || peer.attempt) {
+      return;
+    }
+    if (peer.retryTimer) {
+      clearTimeout(peer.retryTimer);
+      peer.retryTimer = null;
+    }
+    const id = `rtc-${++this.nextAttemptSeq}-${Math.random().toString(36).slice(2, 8)}`;
+    const attempt = this.createAttempt(peer, id);
+    if (!attempt) {
+      this.logNegotiationFailure(peer, "runtime-capacity", 0);
+      this.scheduleFailureRetry(peer, "runtime-capacity");
+      return;
+    }
+    peer.attempt = attempt;
+    void (async () => {
+      let iceServers = DEFAULT_CLOUDFLARE_STUN_SERVERS;
+      if (this.options.runtime.loadIceServers) {
+        try {
+          const loaded = await this.options.runtime.loadIceServers();
+          const sanitized = validateAgentNetIceServers(loaded);
+          if (sanitized.length > 0) iceServers = sanitized;
+        } catch {
+        }
+      }
+      if (attempt.closed || peer.attempt !== attempt || this.closed) return;
+      const offerStartedAt = this.now();
+      const sdp = stripTcpHostCandidatesFromSdp(await attempt.session.offer(iceServers));
+      const offerElapsedMs = Math.max(0, Math.round(this.now() - offerStartedAt));
+      if (offerElapsedMs >= SLOW_WEBRTC_SIGNAL_MS) {
+        this.options.onLog?.(
+          "warn",
+          `agent-net webrtc slow offer peer=${peer.deviceId.slice(0, 8)} elapsedMs=${offerElapsedMs}`
+        );
+      }
+      if (attempt.closed || peer.attempt !== attempt || this.closed) return;
+      const sent = this.sendSignal(peer, {
+        v: 1,
+        id,
+        action: "offer",
+        sdp,
+        iceServers: [...iceServers]
+      });
+      if (!sent) {
+        this.failAttempt(peer, attempt, "signal-oversized", false);
+      }
+    })().catch(() => {
+      this.failAttempt(peer, attempt, "offer-failed");
+    });
+  }
+  acceptOffer(peer, id, offerSdp, peerIceServers) {
+    const attempt = this.createAttempt(peer, id);
+    if (!attempt) {
+      this.sendSignal(peer, { v: 1, id, action: "close" });
+      return;
+    }
+    peer.attempt = attempt;
+    const iceServers = peerIceServers && peerIceServers.length > 0 ? peerIceServers : DEFAULT_CLOUDFLARE_STUN_SERVERS;
+    void attempt.session.accept(stripTcpHostCandidatesFromSdp(offerSdp), iceServers).then((answerSdp) => {
+      if (attempt.closed || peer.attempt !== attempt || this.closed) return;
+      const sent = this.sendSignal(peer, {
+        v: 1,
+        id,
+        action: "answer",
+        sdp: stripTcpHostCandidatesFromSdp(answerSdp)
+      });
+      if (!sent) {
+        this.failAttempt(peer, attempt, "signal-oversized", true);
+      }
+    }).catch(() => {
+      this.failAttempt(peer, attempt, "accept-failed");
+    });
+  }
+  createAttempt(peer, id) {
+    const startedAt = this.now();
+    const attempt = {
+      id,
+      session: null,
+      startedAt,
+      activatedAt: null,
+      open: false,
+      closed: false,
+      route: "direct",
+      verified: false,
+      negotiationTimer: null,
+      probeRetryTimer: null,
+      activeEchoTimer: null,
+      pingInterval: null,
+      pingTimeout: null,
+      responderIdleTimer: null,
+      pendingPings: /* @__PURE__ */ new Map(),
+      lastPongAt: this.now(),
+      probeStallSince: null,
+      baselineRelayRttMs: null,
+      recheckRouteMinSeq: null
+    };
+    try {
+      attempt.session = this.options.runtime.create(id, {
+        open: (info) => {
+          if (attempt.closed || peer.attempt !== attempt) return;
+          attempt.open = true;
+          attempt.route = info?.route === "turn" ? "turn" : "direct";
+          attempt.lastPongAt = this.now();
+          if (this.options.role === "initiator") {
+            this.sendPing(peer, attempt);
+            attempt.probeRetryTimer = setTimeout(() => {
+              if (!attempt.closed && attempt.open && !attempt.verified) {
+                this.sendPing(peer, attempt);
+              }
+            }, 400);
+            unrefTimer2(attempt.probeRetryTimer);
+          }
+        },
+        datagram: (frame) => {
+          if (attempt.closed || peer.attempt !== attempt) return;
+          this.handleDatagram(peer, attempt, frame);
+        },
+        routeChanged: (route) => {
+          if (attempt.closed || peer.attempt !== attempt) return;
+          const normalized = route === "turn" ? "turn" : "direct";
+          if (attempt.route === normalized) return;
+          attempt.route = normalized;
+          if (peer.active) {
+            this.setPeerActive(peer, true, peer.rttMs, normalized);
+            if (this.options.role === "initiator" && normalized === "turn") {
+              attempt.recheckRouteMinSeq = this.nextPingSeq + 1;
+              this.sendPing(peer, attempt);
+            } else if (normalized === "direct") {
+              attempt.recheckRouteMinSeq = null;
+            }
+          }
+        },
+        closed: (reason) => {
+          if (attempt.closed || peer.attempt !== attempt) return;
+          this.failAttempt(peer, attempt, reason ?? "channel-closed", true);
+        }
+      });
+    } catch {
+      attempt.closed = true;
+      return null;
+    }
+    attempt.negotiationTimer = setTimeout(() => {
+      if (!attempt.closed && !attempt.verified) {
+        this.failAttempt(peer, attempt, "negotiation-timeout");
+      }
+    }, this.negotiationTimeoutMs);
+    unrefTimer2(attempt.negotiationTimer);
+    return attempt;
+  }
+  handleDatagram(peer, attempt, frame) {
+    if (frame.byteLength < 1 || frame.byteLength > AGENT_NET_WEBRTC_MAX_DATAGRAM_BYTES) return;
+    const kind = frame[0];
+    if (kind === RTC_FRAME_DATAGRAM) {
+      if (frame.byteLength < 2) return;
+      if (this.options.role === "responder" && attempt.open && !peer.active && !peer.relayPreferred && !peer.port.isRelayPreferred?.()) {
+        attempt.verified = true;
+        peer.negotiationFailures = 0;
+        this.clearNegotiationTimers(attempt);
+        this.setPeerActive(peer, true, peer.rttMs, attempt.route);
+        this.armResponderWatchdog(peer, attempt);
+        if (!attempt.closed && peer.attempt === attempt && peer.active) {
+          this.options.onLog?.(
+            "info",
+            `agent-net webrtc(${attempt.route}) responder active peer=${peer.deviceId.slice(0, 8)}`
+          );
+        }
+      } else if (this.options.role === "responder" && peer.active) {
+        this.armResponderWatchdog(peer, attempt);
+      }
+      peer.port.deliverDatagram(frame.subarray(1));
+      return;
+    }
+    if (kind === RTC_FRAME_PING) {
+      if (frame.byteLength !== 9) return;
+      if (this.options.role === "responder" && peer.active) {
+        this.armResponderWatchdog(peer, attempt);
+      }
+      try {
+        attempt.session.send(encodeRtcPong(frame.subarray(1)));
+      } catch {
+        this.failAttempt(peer, attempt, "pong-send-failed");
+      }
+      return;
+    }
+    if (kind === RTC_FRAME_PONG) {
+      if (frame.byteLength !== 9) return;
+      const key3 = nonceKey(frame.subarray(1));
+      const pending = attempt.pendingPings.get(key3);
+      if (pending === void 0) return;
+      attempt.pendingPings.delete(key3);
+      const nowMs = this.now();
+      attempt.lastPongAt = nowMs;
+      attempt.probeStallSince = null;
+      if (attempt.pingTimeout) {
+        clearTimeout(attempt.pingTimeout);
+        attempt.pingTimeout = null;
+      }
+      const rttMs = Math.max(1, Math.round(nowMs - pending.sentAt));
+      if (!attempt.verified && this.options.role === "initiator") {
+        attempt.verified = true;
+        peer.negotiationFailures = 0;
+        this.clearNegotiationTimers(attempt);
+        if (peer.relayPreferred || peer.port.isRelayPreferred?.()) {
+          this.sendActiveAdvisory(attempt, false);
+          this.teardownAttempt(peer, attempt, true);
+          return;
+        }
+        const baseline = peer.port.relayRttMs();
+        attempt.baselineRelayRttMs = baseline;
+        const directPreferred = peer.port.isDirectPreferred?.() === true;
+        const shouldActivate = directPreferred && attempt.route === "direct" || baseline === null || rttMs <= baseline + this.rttHysteresisMs;
+        if (shouldActivate) {
+          attempt.activatedAt = nowMs;
+          if (this.stableResetMs === 0) {
+            peer.failures = 0;
+          }
+          this.setPeerActive(peer, true, rttMs, attempt.route);
+          this.sendActiveAdvisory(attempt, true);
+          this.startKeepalive(peer, attempt);
+          this.options.onLog?.(
+            "info",
+            `agent-net webrtc(${attempt.route}) active peer=${peer.deviceId.slice(0, 8)} rtt=${rttMs}ms baselineRelay=${baseline === null ? "n/a" : `${Math.round(baseline)}ms`}`
+          );
+        } else {
+          this.options.onLog?.(
+            "info",
+            `agent-net webrtc(${attempt.route}) skipped (slower than relay) peer=${peer.deviceId.slice(0, 8)} rtcRtt=${rttMs}ms relayRtt=${Math.round(baseline)}ms`
+          );
+          this.sendActiveAdvisory(attempt, false);
+          this.teardownAttempt(peer, attempt, true);
+          this.scheduleRetry(peer, this.slowerRetryMs);
+        }
+        return;
+      }
+      if (peer.active) {
+        if (attempt.recheckRouteMinSeq !== null && pending.seq >= attempt.recheckRouteMinSeq && this.options.role === "initiator") {
+          attempt.recheckRouteMinSeq = null;
+          const baseline = attempt.baselineRelayRttMs;
+          if (baseline !== null && rttMs > baseline + this.rttHysteresisMs) {
+            this.options.onLog?.(
+              "info",
+              `agent-net webrtc(${attempt.route}) downgraded to relay after route change peer=${peer.deviceId.slice(0, 8)} rtcRtt=${rttMs}ms relayBaseline=${Math.round(baseline)}ms`
+            );
+            this.sendActiveAdvisory(attempt, false);
+            this.teardownAttempt(peer, attempt, true);
+            this.scheduleRetry(peer, this.slowerRetryMs);
+            return;
+          }
+        }
+        if (this.options.role === "initiator" && peer.failures > 0 && attempt.activatedAt !== null && attempt.recheckRouteMinSeq === null && nowMs - attempt.activatedAt >= this.stableResetMs) {
+          peer.failures = 0;
+        }
+        peer.rttMs = rttMs;
+      }
+      return;
+    }
+    if (kind === RTC_FRAME_ACTIVE) {
+      if (frame.byteLength !== 2) return;
+      const active = frame[1] === 1 && !peer.relayPreferred && !peer.port.isRelayPreferred?.();
+      if (this.options.role === "responder") {
+        const wasActive = peer.active;
+        const prevRoute = peer.route;
+        attempt.verified = true;
+        peer.negotiationFailures = 0;
+        this.clearNegotiationTimers(attempt);
+        this.setPeerActive(peer, active, peer.rttMs, active ? attempt.route : null);
+        if (active) {
+          this.armResponderWatchdog(peer, attempt);
+          if (!attempt.closed && peer.attempt === attempt && peer.active && (!wasActive || prevRoute !== attempt.route)) {
+            this.options.onLog?.(
+              "info",
+              `agent-net webrtc(${attempt.route}) responder active peer=${peer.deviceId.slice(0, 8)}`
+            );
+          }
+        } else if (attempt.responderIdleTimer) {
+          clearTimeout(attempt.responderIdleTimer);
+          attempt.responderIdleTimer = null;
+        }
+      }
+    }
+  }
+  sendActiveAdvisory(attempt, active) {
+    try {
+      attempt.session.send(encodeRtcActive(active));
+    } catch {
+    }
+    if (active) {
+      attempt.activeEchoTimer = setTimeout(() => {
+        if (!attempt.closed && attempt.open) {
+          try {
+            attempt.session.send(encodeRtcActive(true));
+          } catch {
+          }
+        }
+      }, 150);
+      unrefTimer2(attempt.activeEchoTimer);
+    }
+  }
+  sendPing(peer, attempt) {
+    if (attempt.closed || !attempt.open) return;
+    const seq = ++this.nextPingSeq;
+    const nonce = makePingNonce(seq);
+    const key3 = nonceKey(nonce);
+    if (attempt.pendingPings.size >= 8) {
+      const oldest = attempt.pendingPings.keys().next().value;
+      if (oldest !== void 0) attempt.pendingPings.delete(oldest);
+    }
+    const sentAt = this.now();
+    attempt.pendingPings.set(key3, { sentAt, seq });
+    try {
+      const sent = attempt.session.send(encodeRtcPing(nonce));
+      if (!sent) {
+        attempt.pendingPings.delete(key3);
+        if (attempt.verified) {
+          attempt.probeStallSince ?? (attempt.probeStallSince = sentAt);
+          if (sentAt - attempt.lastPongAt >= this.pingIntervalMs + this.pingTimeoutMs || sentAt - attempt.probeStallSince >= this.pingTimeoutMs) {
+            this.failAttempt(peer, attempt, "ping-backpressure-stall");
+            return;
+          }
+          if (!attempt.pingTimeout) {
+            const stallAnchor = attempt.lastPongAt;
+            attempt.pingTimeout = setTimeout(() => {
+              attempt.pingTimeout = null;
+              if (!attempt.closed && attempt.lastPongAt <= stallAnchor) {
+                this.failAttempt(peer, attempt, "ping-backpressure-stall");
+              }
+            }, this.pingTimeoutMs);
+            unrefTimer2(attempt.pingTimeout);
+          }
+        }
+        return;
+      }
+    } catch {
+      this.failAttempt(peer, attempt, "ping-send-failed");
+      return;
+    }
+    if (attempt.verified && !attempt.pingTimeout) {
+      attempt.pingTimeout = setTimeout(() => {
+        attempt.pingTimeout = null;
+        if (!attempt.closed && attempt.lastPongAt < sentAt) {
+          this.failAttempt(peer, attempt, "ping-timeout");
+        }
+      }, this.pingTimeoutMs);
+      unrefTimer2(attempt.pingTimeout);
+    }
+  }
+  startKeepalive(peer, attempt) {
+    if (attempt.pingInterval) clearInterval(attempt.pingInterval);
+    attempt.pingInterval = setInterval(() => {
+      if (attempt.closed || peer.attempt !== attempt) return;
+      this.sendPing(peer, attempt);
+    }, this.pingIntervalMs);
+    unrefTimer2(attempt.pingInterval);
+  }
+  armResponderWatchdog(peer, attempt) {
+    if (attempt.responderIdleTimer) {
+      clearTimeout(attempt.responderIdleTimer);
+      attempt.responderIdleTimer = null;
+    }
+    if (attempt.closed || peer.attempt !== attempt || !peer.active) return;
+    const idleTimeoutMs = this.pingIntervalMs * 2 + this.pingTimeoutMs;
+    attempt.responderIdleTimer = setTimeout(() => {
+      attempt.responderIdleTimer = null;
+      if (!attempt.closed && peer.attempt === attempt && peer.active) {
+        this.failAttempt(peer, attempt, "responder-idle-timeout");
+      }
+    }, idleTimeoutMs);
+    unrefTimer2(attempt.responderIdleTimer);
+  }
+  clearNegotiationTimers(attempt) {
+    if (attempt.negotiationTimer) {
+      clearTimeout(attempt.negotiationTimer);
+      attempt.negotiationTimer = null;
+    }
+    if (attempt.probeRetryTimer) {
+      clearTimeout(attempt.probeRetryTimer);
+      attempt.probeRetryTimer = null;
+    }
+  }
+  teardownAttempt(peer, attempt, notifyPeer) {
+    if (attempt.closed) return;
+    attempt.closed = true;
+    attempt.open = false;
+    this.clearNegotiationTimers(attempt);
+    if (attempt.activeEchoTimer) {
+      clearTimeout(attempt.activeEchoTimer);
+      attempt.activeEchoTimer = null;
+    }
+    if (attempt.pingInterval) {
+      clearInterval(attempt.pingInterval);
+      attempt.pingInterval = null;
+    }
+    if (attempt.pingTimeout) {
+      clearTimeout(attempt.pingTimeout);
+      attempt.pingTimeout = null;
+    }
+    if (attempt.responderIdleTimer) {
+      clearTimeout(attempt.responderIdleTimer);
+      attempt.responderIdleTimer = null;
+    }
+    attempt.pendingPings.clear();
+    if (peer.attempt === attempt) peer.attempt = null;
+    this.setPeerActive(peer, false, null, null);
+    const closeStartedAt = this.now();
+    try {
+      attempt.session.close();
+    } catch {
+    }
+    const closeElapsedMs = Math.max(0, Math.round(this.now() - closeStartedAt));
+    if (closeElapsedMs >= SLOW_WEBRTC_CLOSE_MS) {
+      this.options.onLog?.(
+        "warn",
+        `agent-net webrtc slow close peer=${peer.deviceId.slice(0, 8)} elapsedMs=${closeElapsedMs}`
+      );
+    }
+    if (notifyPeer) {
+      this.sendSignal(peer, { v: 1, id: attempt.id, action: "close" });
+    }
+  }
+  scheduleFailureRetry(peer, _reason) {
+    if (this.options.role === "initiator" && !this.closed && this.peers.get(peer.deviceId) === peer && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.()) {
+      peer.failures += 1;
+      const delay = Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** Math.min(peer.failures - 1, 4));
+      this.scheduleRetry(peer, delay);
+    }
+  }
+  logNegotiationFailure(peer, reason, elapsedMs) {
+    peer.negotiationFailures += 1;
+    const count = peer.negotiationFailures;
+    if (count <= 3 || count % 5 === 0) {
+      this.options.onLog?.(
+        "warn",
+        `agent-net webrtc negotiation failed peer=${peer.deviceId.slice(0, 8)} role=${this.options.role} reason=${reason} elapsedMs=${elapsedMs} failures=${count}`
+      );
+    }
+  }
+  failAttempt(peer, attempt, reason, notifyPeer = true) {
+    if (attempt.closed) return;
+    const wasActive = peer.active;
+    const elapsedMs = Math.max(0, Math.round(this.now() - attempt.startedAt));
+    this.teardownAttempt(peer, attempt, notifyPeer);
+    if (wasActive) {
+      this.options.onLog?.("warn", `agent-net webrtc fallback to relay peer=${peer.deviceId.slice(0, 8)} reason=${reason}`);
+    } else {
+      this.logNegotiationFailure(peer, reason, elapsedMs);
+    }
+    this.scheduleFailureRetry(peer, reason);
+  }
+  scheduleRetry(peer, delayMs) {
+    if (this.closed || peer.retryTimer) return;
+    peer.retryTimer = setTimeout(() => {
+      peer.retryTimer = null;
+      if (!this.closed && this.peers.get(peer.deviceId) === peer && !peer.attempt && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.()) {
+        this.startOffer(peer);
+      }
+    }, delayMs);
+    unrefTimer2(peer.retryTimer);
+  }
+  cleanupPeer(peer, notifyPeer) {
+    if (peer.retryTimer) {
+      clearTimeout(peer.retryTimer);
+      peer.retryTimer = null;
+    }
+    if (peer.attempt) {
+      this.teardownAttempt(peer, peer.attempt, notifyPeer);
+    } else {
+      this.setPeerActive(peer, false, null, null);
+    }
+  }
+  sendSignal(peer, signal) {
+    if ((signal.action === "offer" || signal.action === "answer") && signal.sdp.length > AGENT_NET_WEBRTC_MAX_SDP_BYTES) {
+      this.options.onLog?.(
+        "warn",
+        `agent-net webrtc signaling sdp oversized peer=${peer.deviceId.slice(0, 8)} action=${signal.action} len=${signal.sdp.length}`
+      );
+      return false;
+    }
+    const payload = { rtcSignal: signal };
+    const encodedBytes = textEncoder.encode(`${JSON.stringify(payload)}
+`).byteLength;
+    if (encodedBytes > MAX_OUTBOUND_SIGNAL_LINE_BYTES) {
+      this.options.onLog?.(
+        "warn",
+        `agent-net webrtc signaling line oversized peer=${peer.deviceId.slice(0, 8)} action=${signal.action} bytes=${encodedBytes}`
+      );
+      return false;
+    }
+    try {
+      peer.port.sendControl(payload);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+};
+
 // ../../packages/agent-net/src/nativeTransport.ts
+function encodeNativeIo(header, parts = []) {
+  const json = utf8(JSON.stringify(header));
+  let size = 4 + json.length;
+  for (const part of parts) size += part.length;
+  const frame = new Uint8Array(size);
+  new DataView(frame.buffer).setUint32(0, json.length, true);
+  frame.set(json, 4);
+  let offset = 4 + json.length;
+  for (const part of parts) {
+    frame.set(part, offset);
+    offset += part.length;
+  }
+  return frame;
+}
+function decodeNativeIo(frame) {
+  if (frame.length < 4) throw new Error("INVALID_NATIVE_IO");
+  const length = new DataView(frame.buffer, frame.byteOffset, frame.byteLength).getUint32(0, true);
+  if (4 + length > frame.length) throw new Error("INVALID_NATIVE_IO");
+  const response = JSON.parse(decodeUtf8(frame.subarray(4, 4 + length)));
+  if (!response.ok) throw new Error(response.code || "AGENT_NET_NATIVE_COMMAND_FAILED");
+  return { value: response.value, payload: frame.subarray(4 + length) };
+}
+function readPoll(wire, payload) {
+  let cursor = 0;
+  const bytes = (item) => {
+    if (!payload) return fromBase64Url(item.data ?? "");
+    const length = item.len;
+    if (typeof length !== "number" || !Number.isInteger(length) || length < 0 || cursor + length > payload.length) throw new Error("INVALID_NATIVE_IO");
+    cursor += length;
+    return payload.subarray(cursor - length, cursor);
+  };
+  const packets = wire.packets.map((packet) => ({ link: packet.link, data: bytes(packet) }));
+  const connections = wire.connections.map((state) => ({ ...state, data: state.data.map((chunk) => ({ stream: chunk.stream, data: bytes(chunk) })) }));
+  if (payload && cursor !== payload.length) throw new Error("INVALID_NATIVE_IO");
+  return { ...wire, packets, connections };
+}
+var SUSPENSION_REASONS = /* @__PURE__ */ new Set(["data-silence", "request-timeouts", "unacked-sends", "probe-failed"]);
+var REBIND_REASONS = /* @__PURE__ */ new Set(["network-changed", "send-errors", "udp-blackhole"]);
+function readRebindReason(value) {
+  return typeof value === "string" && REBIND_REASONS.has(value) ? value : null;
+}
+function readRoute(value) {
+  if (!value || typeof value !== "object") return null;
+  const route = value;
+  const rttMs = typeof route.rttMs === "number" && Number.isFinite(route.rttMs) && route.rttMs >= 0 ? route.rttMs : null;
+  const suspension = route.udpSuspension;
+  const udpSuspension = suspension && SUSPENSION_REASONS.has(suspension.reason) && typeof suspension.cooldownMs === "number" ? { reason: suspension.reason, cooldownMs: suspension.cooldownMs } : void 0;
+  return route.via === "udp" ? { via: "udp", rttMs } : { via: "websocket", rttMs: null, ...udpSuspension ? { udpSuspension } : {} };
+}
 var MAX_PENDING = 16 * 1024 * 1024;
 var MAX_CANDIDATES = 16;
+var MAX_LOCAL_IPV6_PUBLIC_CANDIDATES = 2;
+var MAX_LOCAL_IPV6_PRIVATE_CANDIDATES = 1;
+var NATIVE_REPROBE_MS = 1e4;
 var MAX_STUN_SERVERS = 4;
+var UDP_SERVER_REFRESH_MS = 5 * 6e4;
 var DATA = 68;
 var CONTROL = 67;
 var LANE_BY_KIND = new Map(Object.entries(SESSION_LANE_KINDS).map(([lane, kind]) => [kind, lane]));
+var MAX_NATIVE_BODIES = 32;
 var WRITES_PER_STREAM = 8;
 var WRITE_CHUNK = 65536;
 var FAST_POLL_MS = 8;
 var IDLE_POLL_MS = 50;
 var ACTIVE_WINDOW_MS = 1e3;
+var IDLE_WAIT_MS = 250;
+var IDLE_FULL_POLL_MS = 1e3;
+var ADMISSION_RECHECK_MS = 1e3;
+var MAX_IO_BYTES = 1024 * 1024;
+var MAX_IO_WRITES = 512;
+var MAX_RELAYED = 512;
+var RELAY_UDP_DIAL_WAIT_MS = 200;
 var now = () => performance.now();
 var NativeTransport = class _NativeTransport {
   constructor(engine, options, identity, addresses, readAddresses, enhanced) {
@@ -3938,12 +6509,25 @@ var NativeTransport = class _NativeTransport {
     __publicField(this, "dial");
     __publicField(this, "closed", false);
     __publicField(this, "timer", null);
-    /** The delay the pending poll was scheduled with. */
     __publicField(this, "timerDelay", 0);
-    /** Poll fast until then (a new transport starts out connecting). */
     __publicField(this, "activeUntil", now() + ACTIVE_WINDOW_MS);
+    __publicField(this, "waits", false);
+    __publicField(this, "binary");
+    __publicField(this, "bodies");
+    __publicField(this, "resting", false);
+    __publicField(this, "parked", []);
+    __publicField(this, "relayed", []);
+    __publicField(this, "mustRead", true);
+    __publicField(this, "polling", false);
+    __publicField(this, "again", false);
+    __publicField(this, "waitRound", 0);
+    __publicField(this, "polledAt", 0);
+    __publicField(this, "wokeAt", Number.NEGATIVE_INFINITY);
+    __publicField(this, "mirroredVersion");
+    __publicField(this, "admissionAt", Number.NEGATIVE_INFINITY);
     __publicField(this, "channels", /* @__PURE__ */ new Map());
     __publicField(this, "waiting", /* @__PURE__ */ new Map());
+    __publicField(this, "remoteKeys", /* @__PURE__ */ new Map());
     __publicField(this, "links", /* @__PURE__ */ new Map());
     __publicField(this, "deviceForLink", /* @__PURE__ */ new Map());
     __publicField(this, "lastAdmission", "");
@@ -3952,25 +6536,74 @@ var NativeTransport = class _NativeTransport {
     __publicField(this, "features");
     __publicField(this, "localAddresses");
     __publicField(this, "mapped", []);
+    __publicField(this, "stunObservations", null);
+    __publicField(this, "portMapped", null);
+    __publicField(this, "portMapper", null);
+    __publicField(this, "portMapPort", null);
+    __publicField(this, "lastLoggedDiagnostics", "");
     __publicField(this, "candidateList", []);
-    /** The relay UDP credentials last given to the engine (`undefined`: none given yet). */
     __publicField(this, "relayCredentials");
+    __publicField(this, "relaySyncedServer");
     __publicField(this, "relayUdpUp", false);
+    __publicField(this, "relayUdpFor", null);
+    __publicField(this, "relayUdpSince", now());
+    __publicField(this, "relayUdpWaiters", []);
     __publicField(this, "relayUdpServer");
+    __publicField(this, "relayUdpName");
+    __publicField(this, "stunServers");
+    __publicField(this, "stunGeneration", 0);
+    __publicField(this, "udpRefresh", null);
+    __publicField(this, "route", null);
+    __publicField(this, "lastRebindGen", 0);
     __publicField(this, "refreshingAddresses", false);
+    __publicField(this, "webrtcOverlay");
+    __publicField(this, "webrtcRevision", 0);
+    __publicField(this, "mirroredWebRtcRevision", 0);
     this.id = keyHex(identity.transportKey);
     this.dial = identity.udpPort ? { udp: { address: "0.0.0.0", port: identity.udpPort } } : {};
     this.features = new Set(Array.isArray(identity.features) ? identity.features : []);
-    this.relayUdpServer = options.relayUdpServer;
+    this.waits = enhanced && this.features.has("native-wait") && typeof engine.wait === "function";
+    this.binary = enhanced && this.features.has("binary-io") && typeof engine.io === "function";
+    this.bodies = enhanced && this.features.has("probe-grants");
+    const canUseRelayUdp = options.relayUdpServer || this.features.has("relay-udp-v2") && identity.udpPort && options.relay?.udpCredentials;
+    const canRouteWebRtc = !enhanced || !canUseRelayUdp || this.features.has("relay-udp-outbound-control");
+    this.webrtcOverlay = options.webrtcRuntime && canRouteWebRtc ? new AgentNetWebRtcOverlay({
+      runtime: options.webrtcRuntime,
+      role: options.webrtcRole ?? "responder",
+      onLog: options.onLog
+    }) : null;
+    this.relayUdpServer = options.resolveUdpServer ? void 0 : options.relayUdpServer;
+    this.relayUdpName = options.relayUdpServer;
+    this.stunServers = (options.stunServers ?? []).slice(0, MAX_STUN_SERVERS);
     this.localAddresses = addresses;
+    if (enhanced && identity.udpPort && !options.publicCandidatesOnly && options.createPortMap) {
+      this.portMapper = options.createPortMap((mapping) => {
+        if (this.closed) return;
+        this.portMapped = mapping;
+        this.updateCandidates();
+      });
+    }
     this.candidateList = this.computeCandidates();
     options.relay?.uplink.onDatagram((deviceId, bytes) => {
-      if (this.closed) return;
-      const link = this.links.get(deviceId);
-      if (!link) return;
-      void this.call({ op: "datagram", from: { link }, data: toBase64Url(bytes) }).catch(() => void 0);
-      this.wake();
+      this.deliverLinkDatagram(deviceId, bytes);
     });
+  }
+  deliverLinkDatagram(deviceId, bytes) {
+    if (this.closed) return;
+    const link = this.links.get(deviceId);
+    if (!link) return;
+    if (this.binary) {
+      if (this.relayed.length >= MAX_RELAYED) this.relayed.shift();
+      this.relayed.push({ link, bytes });
+    } else void this.call({ op: "datagram", from: { link }, data: toBase64Url(bytes) }).catch(() => void 0);
+    this.wake();
+  }
+  relayIdFor(remoteId) {
+    return this.options.relayIdOf?.(remoteId);
+  }
+  noteWebRtcStateChanged() {
+    this.webrtcRevision += 1;
+    this.wake();
   }
   static async create(engine, options, addresses = [], enhanced = true) {
     if (!options.admittedPeers) throw new Error("NATIVE_PEER_LIST_REQUIRED");
@@ -3980,8 +6613,11 @@ var NativeTransport = class _NativeTransport {
       const initial = typeof addresses === "function" ? await addresses().catch(() => []) : addresses;
       const transport = new _NativeTransport(engine, options, identity, initial, enhanced ? read : null, enhanced);
       await transport.synchronizeAdmission();
-      await transport.startStun();
-      transport.schedule();
+      if (options.resolveUdpServer) void transport.resolveUdpServers();
+      else await transport.startStun(transport.stunServers);
+      if (identity.udpPort) transport.refreshPortMap(identity.udpPort, true);
+      if (transport.waits) transport.drive();
+      else transport.schedule();
       return transport;
     } catch (error) {
       await engine.destroy().catch(() => void 0);
@@ -3999,53 +6635,205 @@ var NativeTransport = class _NativeTransport {
   supports(feature) {
     return this.features.has(feature);
   }
-  /** Relayed datagrams go over UDP right now (both directions acknowledged by the relay). */
   get relayOverUdp() {
     return this.relayUdpUp;
   }
-  /** Local addresses and STUN answers, public first, as the Desktop driver orders them. */
   candidates() {
     return this.candidateList;
   }
+  get publicOnly() {
+    return this.options.publicCandidatesOnly === true;
+  }
+  linkOf(remoteId) {
+    const deviceId = this.options.relayIdOf?.(remoteId);
+    return deviceId && this.links.get(deviceId) || null;
+  }
+  refreshPortMap(port, force = false) {
+    if (!port || !this.portMapper) return false;
+    const portChanged = this.portMapPort !== port;
+    if (!force && !portChanged) return false;
+    this.portMapPort = port;
+    const cleared = portChanged && this.portMapped !== null;
+    if (portChanged) this.portMapped = null;
+    this.portMapper.refresh(port);
+    return cleared;
+  }
+  logPeerRelayDiagnostics(remoteId, info) {
+    if (!this.options.onLog) return;
+    const peer = this.options.relayIdOf?.(remoteId) ?? remoteId;
+    const local = this.diagnostics();
+    this.options.onLog("info", formatPeerRelayDiagnosticsLog({
+      peer,
+      reason: info.reason,
+      peerPublicCandidates: info.peerPublicCandidates,
+      peerLocalCandidates: info.peerLocalCandidates,
+      localPublicCandidates: local.publicCandidates,
+      localLocalCandidates: local.localCandidates,
+      directRttMs: info.directRttMs,
+      relayRttMs: info.relayRttMs
+    }));
+  }
+  logPeerRouteEvent(remoteId, event) {
+    if (!this.options.onLog) return;
+    this.options.onLog("info", formatPeerRouteEventLog(this.options.relayIdOf?.(remoteId) ?? remoteId, event));
+  }
   computeCandidates() {
     const port = this.identity.udpPort;
-    if (!port) return [];
-    const local = this.localAddresses.filter((address) => address.length <= 128).map((address) => ({ address, port }));
-    if (!this.enhanced) return local.slice(0, MAX_CANDIDATES);
+    const portV6 = typeof this.identity.udpPortV6 === "number" && this.identity.udpPortV6 > 0 ? this.identity.udpPortV6 : null;
+    if (!port && !portV6) return [];
+    const allowed = (address) => address.length <= 128 && (!this.options.publicCandidatesOnly || !isPrivate(address));
+    const localV4 = [];
+    const localV6Public = [];
+    const localV6Private = [];
+    for (const address of this.localAddresses) {
+      if (!allowed(address)) continue;
+      if (address.includes(":")) {
+        if (!portV6 || !isUsableIpv6Candidate(address)) continue;
+        if (isPrivate(address)) {
+          if (localV6Private.length < MAX_LOCAL_IPV6_PRIVATE_CANDIDATES) localV6Private.push({ address, port: portV6 });
+        } else if (localV6Public.length < MAX_LOCAL_IPV6_PUBLIC_CANDIDATES) {
+          localV6Public.push({ address, port: portV6 });
+        }
+      } else if (port) {
+        localV4.push({ address, port });
+      }
+    }
+    if (!this.enhanced) return [...localV4, ...localV6Public, ...localV6Private].slice(0, MAX_CANDIDATES);
     const seen = /* @__PURE__ */ new Set();
-    return [...local, ...this.mapped].filter((candidate) => {
-      const key3 = `${candidate.address}:${candidate.port}`;
+    const portMapped = this.portMapped && allowed(this.portMapped.address) ? [{ address: this.portMapped.address, port: this.portMapped.port }] : [];
+    return [...localV4, ...localV6Public, ...localV6Private, ...this.mapped.filter((candidate) => allowed(candidate.address)), ...portMapped].filter((candidate) => {
+      const key3 = `${candidate.address}|${candidate.port}`;
       if (seen.has(key3)) return false;
       seen.add(key3);
       return true;
-    }).sort((a, b) => Number(isPrivate(a.address)) - Number(isPrivate(b.address))).slice(0, MAX_CANDIDATES);
+    }).sort((a, b) => candidatePriorityRank(a.address) - candidatePriorityRank(b.address)).slice(0, MAX_CANDIDATES);
+  }
+  diagnostics() {
+    const observations = this.stunObservations ?? this.mapped;
+    const { natMapping, portPreserving } = classifyNatMapping(observations, this.identity.udpPort, this.identity.udpPortV6);
+    let localCandidates = 0;
+    let publicCandidates = 0;
+    for (const candidate of this.candidateList) {
+      if (isPrivate(candidate.address)) localCandidates += 1;
+      else publicCandidates += 1;
+    }
+    return {
+      natMapping,
+      portPreserving,
+      stunResponses: observations.length,
+      portMapped: this.portMapped?.protocol ?? null,
+      localCandidates,
+      publicCandidates
+    };
+  }
+  maybeLogDiagnostics() {
+    const hasStun = (this.stunObservations ?? this.mapped).length > 0;
+    if (!this.options.onLog || !hasStun && !this.portMapped) return;
+    const snapshot = this.diagnostics();
+    const line = formatTransportDiagnosticsLog(snapshot);
+    if (line === this.lastLoggedDiagnostics) return;
+    this.lastLoggedDiagnostics = line;
+    const level = snapshot.natMapping === "symmetric" || snapshot.natMapping === "multi-egress" ? "warn" : "info";
+    this.options.onLog(level, line);
   }
   updateCandidates() {
     const next = this.computeCandidates();
-    if (JSON.stringify(next) === JSON.stringify(this.candidateList)) return;
-    this.candidateList = next;
-    for (const channel of this.channels.values()) channel.announceCandidates();
+    if (JSON.stringify(next) !== JSON.stringify(this.candidateList)) {
+      this.candidateList = next;
+      for (const channel of this.channels.values()) channel.announceCandidates();
+    }
+    this.maybeLogDiagnostics();
   }
-  async configureUdpServer(server) {
+  async configureUdpServer(server, extraStunServers = []) {
     if (this.closed || !this.enhanced) return;
-    this.relayUdpServer = server;
-    await this.startStun([server]);
+    this.relayUdpName = server;
+    this.relayUdpServer = await this.resolveUdpServer(server);
+    if (this.closed) return;
+    this.wake();
+    await this.configureStunServers([this.relayUdpServer, ...extraStunServers]);
   }
-  async startStun(servers = (this.options.stunServers ?? []).slice(0, MAX_STUN_SERVERS)) {
+  async configureStunServers(servers) {
+    if (this.closed || !this.enhanced) return;
+    const unique = [...new Set(servers.map((s) => s.trim()).filter(Boolean))].slice(0, MAX_STUN_SERVERS);
+    if (!unique.length) return;
+    const generation = ++this.stunGeneration;
+    const resolved = this.options.resolveUdpServer ? await Promise.all(unique.map((server) => this.resolveUdpServer(server))) : unique;
+    if (this.closed || generation !== this.stunGeneration) return;
+    this.stunServers = [...new Set(resolved)].slice(0, MAX_STUN_SERVERS);
+    await this.startStun(this.stunServers);
+  }
+  async resolveUdpServers() {
+    if (!this.options.resolveUdpServer) return;
+    const generation = this.stunGeneration;
+    const [relay, stun] = await Promise.all([
+      this.relayUdpName ? this.resolveUdpServer(this.relayUdpName) : void 0,
+      Promise.all(this.stunServers.map((server) => this.resolveUdpServer(server)))
+    ]);
+    if (this.closed) return;
+    this.relayUdpServer ?? (this.relayUdpServer = relay);
+    this.wake();
+    if (generation === this.stunGeneration) {
+      this.stunServers = stun;
+      await this.startStun(this.stunServers);
+    }
+    if (!this.udpRefresh && this.relayUdpName && !this.closed) {
+      this.udpRefresh = setInterval(() => {
+        void this.refreshUdpServer();
+      }, UDP_SERVER_REFRESH_MS);
+      this.udpRefresh.unref?.();
+    }
+  }
+  resolveUdpServer(server) {
+    const resolve = this.options.resolveUdpServer;
+    return resolve ? resolve(server).catch(() => server) : Promise.resolve(server);
+  }
+  async refreshUdpServer() {
+    if (this.closed || !this.relayUdpName || !this.options.resolveUdpServer) return;
+    const next = await this.resolveUdpServer(this.relayUdpName);
+    if (this.closed || next === this.relayUdpServer) return;
+    const previous = this.relayUdpServer;
+    this.relayUdpServer = next;
+    this.wake();
+    const stun = [next, ...this.stunServers.filter((server) => server !== previous && server !== next)].slice(0, MAX_STUN_SERVERS);
+    this.stunServers = stun;
+    await this.startStun(stun);
+  }
+  async startStun(servers = this.stunServers) {
     if (!servers.length || !this.identity.udpPort || !this.supports("stun")) return;
     await this.call({ op: "stun", servers }).catch(() => void 0);
   }
-  /**
-   * The relay's UDP path follows the relay WebSocket's session: new credentials on every reconnect, none when it offered
-   * none (an older relay, plain http). Until the relay acknowledges a registration, datagrams stay on the WebSocket.
-   */
   async synchronizeRelayUdp() {
     const server = this.relayUdpServer, read = this.options.relay?.udpCredentials;
     if (!server || !read || !this.identity.udpPort || !this.supports("relay-udp-v2")) return;
     const credentials = read() ?? null;
-    if (credentials === this.relayCredentials) return;
+    this.noteRelayCredentials(credentials);
+    if (credentials === this.relayCredentials && server === this.relaySyncedServer) return;
     this.relayCredentials = credentials;
-    await this.call({ op: "relayUdp", server, ...credentials ? { session: toBase64Url(credentials.session), key: toBase64Url(credentials.key) } : { session: null } });
+    this.relaySyncedServer = server;
+    await this.call({ op: "relayUdp", server, ...credentials ? { session: toBase64Url(credentials.session), key: toBase64Url(credentials.key), ...credentials.probe === true ? { probe: true } : {} } : { session: null } });
+  }
+  noteRelayCredentials(credentials) {
+    if (credentials === this.relayUdpFor) return;
+    this.relayUdpFor = credentials;
+    this.relayUdpUp = false;
+    this.relayUdpSince = now();
+  }
+  relayUdpSettled() {
+    const credentials = this.options.relay?.udpCredentials?.() ?? null;
+    if (!credentials || this.closed || !this.enhanced || !this.identity.udpPort || !this.supports("relay-udp-v2")) return Promise.resolve();
+    this.noteRelayCredentials(credentials);
+    const remaining = this.relayUdpSince + RELAY_UDP_DIAL_WAIT_MS - now();
+    if (this.relayUdpUp || remaining <= 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.relayUdpWaiters = this.relayUdpWaiters.filter((waiter) => waiter !== done);
+        resolve();
+      };
+      const timer = setTimeout(done, remaining);
+      this.relayUdpWaiters.push(done);
+      this.wake();
+    });
   }
   linkFor(deviceId) {
     const existing = this.links.get(deviceId);
@@ -4057,15 +6845,27 @@ var NativeTransport = class _NativeTransport {
     return link;
   }
   async synchronizeAdmission() {
+    const version = this.options.admissionVersion?.();
+    const rtcRev = this.webrtcRevision;
     const entries = this.options.admittedPeers().map((peer) => {
       if (!/^[a-f0-9]{64}$/.test(peer.id) || !this.options.admit(peer.id)) throw new Error("INVALID_NATIVE_PEER");
       const key3 = Uint8Array.from(peer.id.match(/../g), (part) => parseInt(part, 16));
-      return { key: toBase64Url(key3), link: this.linkFor(peer.relayId), ...this.enhanced ? { relayId: peer.relayId } : {} };
+      const suppressOutboundRelayUdp = this.enhanced && this.supports("relay-udp-outbound-control") && this.webrtcOverlay?.isActive(peer.relayId) === true;
+      return {
+        key: toBase64Url(key3),
+        link: this.linkFor(peer.relayId),
+        ...this.enhanced ? { relayId: peer.relayId } : {},
+        ...suppressOutboundRelayUdp ? { relayUdpSend: false } : {}
+      };
     }).sort((a, b) => a.link - b.link);
     const serialized = JSON.stringify(entries);
-    if (serialized === this.lastAdmission) return;
-    await this.call({ op: "admit", peers: entries });
-    this.lastAdmission = serialized;
+    if (serialized !== this.lastAdmission) {
+      await this.call({ op: "admit", peers: entries });
+      this.lastAdmission = serialized;
+    }
+    this.admissionAt = now();
+    this.mirroredVersion = version;
+    this.mirroredWebRtcRevision = rtcRev;
   }
   async connect(entry) {
     if (!this.options.admit(entry.id)) throw new Error("UNAUTHORIZED_PEER");
@@ -4074,25 +6874,55 @@ var NativeTransport = class _NativeTransport {
     const expected = this.options.relayIdOf?.(entry.id);
     if (!expected || dial.relayId !== expected) throw new Error("PEER_ADDRESS_MISMATCH");
     const address = dial.preferUdp && dial.udp ? dial.udp : { link: this.linkFor(expected) };
+    if ("link" in address) await this.relayUdpSettled();
     const key3 = toBase64Url(Uint8Array.from(entry.id.match(/../g), (part) => parseInt(part, 16)));
     const id = await this.call({ op: "connect", key: key3, address });
+    const budgetMs = typeof dial.timeoutMs === "number" && Number.isFinite(dial.timeoutMs) && dial.timeoutMs > 0 ? Math.min(12e3, Math.max(100, Math.round(dial.timeoutMs))) : 3e3;
     return new Promise((resolve, reject) => {
       if (this.closed) {
         reject(new Error("NATIVE_TRANSPORT_CLOSED"));
         return;
       }
-      this.waiting.set(id, { resolve, reject, deadline: now() + 3e3 });
+      this.waiting.set(id, { resolve, reject, deadline: now() + budgetMs });
       this.wake();
     });
   }
-  /**
-   * The phone changed networks: connections send from the new address now (the peer follows), STUN asks again, and the
-   * local addresses are read again for the candidates.
-   */
+  relayRoute() {
+    if (!this.options.relay || this.closed) return null;
+    if (this.relayUdpUp) return { via: "udp", rttMs: this.route?.via === "udp" ? this.route.rttMs : null };
+    const suspension = this.route?.udpSuspension;
+    return suspension ? { via: "websocket", rttMs: null, udpSuspension: suspension } : { via: "websocket", rttMs: null };
+  }
+  relayStalled() {
+    if (this.closed || !this.supports("relay-udp-health")) return;
+    void this.call({ op: "relayStalled" }).catch(() => void 0);
+    this.wake();
+  }
   networkChanged() {
     if (this.closed || !this.enhanced) return;
-    void this.call({ op: "migrate" }).catch(() => void 0);
+    this.webrtcOverlay?.networkChanged();
+    const genBeforeMigrate = this.lastRebindGen;
+    const migrate = this.call({ op: "migrate" });
+    if (this.supports("udp-rebind")) {
+      void migrate.then((res) => {
+        if (this.closed) return;
+        const nextPort = typeof res?.udpPort === "number" && Number.isInteger(res.udpPort) && res.udpPort > 0 && res.udpPort <= 65535 ? res.udpPort : this.identity.udpPort;
+        if (res?.rebound === true && nextPort) {
+          const forceSamePort = nextPort === this.portMapPort && this.lastRebindGen === genBeforeMigrate;
+          if (this.refreshPortMap(nextPort, forceSamePort)) this.updateCandidates();
+        } else if (nextPort) {
+          this.refreshPortMap(nextPort, true);
+        }
+      }).catch(() => {
+        if (!this.closed && this.identity.udpPort) this.refreshPortMap(this.identity.udpPort, true);
+      });
+    } else {
+      void migrate.catch(() => void 0);
+      if (this.identity.udpPort) this.refreshPortMap(this.identity.udpPort, true);
+    }
+    for (const channel of this.channels.values()) channel.onLocalNetworkChanged();
     this.wake();
+    void this.refreshUdpServer();
     if (!this.readAddresses || this.refreshingAddresses) return;
     this.refreshingAddresses = true;
     void this.readAddresses().then((addresses) => {
@@ -4107,51 +6937,334 @@ var NativeTransport = class _NativeTransport {
     if (this.pendingBytes + bytes > MAX_PENDING) throw new Error("NATIVE_TRANSPORT_BACKPRESSURE");
     this.pendingBytes += bytes;
   }
+  reserveUnchecked(bytes) {
+    this.pendingBytes += bytes;
+  }
   release(bytes) {
     this.pendingBytes = Math.max(0, this.pendingBytes - bytes);
   }
   schedule(delay = now() < this.activeUntil ? FAST_POLL_MS : IDLE_POLL_MS) {
-    if (this.closed || this.timer) return;
+    if (this.closed || this.timer || this.polling) return;
     this.timerDelay = delay;
     this.timer = setTimeout(() => {
       this.timer = null;
-      void this.poll().then(() => this.schedule(), () => this.close());
+      this.drive();
     }, delay);
   }
-  /**
-   * Something to move: poll fast for a while, and at once if the next poll was an idle one. A poll under way is left alone;
-   * the next follows FAST_POLL_MS after it, as it always did.
-   */
   wake() {
     this.activeUntil = now() + ACTIVE_WINDOW_MS;
-    if (this.closed || !this.timer || this.timerDelay <= FAST_POLL_MS) return;
-    clearTimeout(this.timer);
-    this.timer = null;
-    this.schedule(0);
+    if (this.closed) return;
+    if (!this.waits && !this.polling && now() - this.wokeAt < FAST_POLL_MS) {
+      if (this.timer && this.timerDelay > FAST_POLL_MS) {
+        clearTimeout(this.timer);
+        this.timer = null;
+      }
+      this.schedule(FAST_POLL_MS);
+      return;
+    }
+    this.wokeAt = now();
+    this.drive();
+  }
+  admissionChanged() {
+    this.wake();
+  }
+  drive(read = false) {
+    if (read) this.mustRead = true;
+    if (this.closed) return;
+    if (this.polling) {
+      this.again = true;
+      return;
+    }
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.polling = true;
+    void (async () => {
+      try {
+        if (this.binary) {
+          await this.exchange();
+          if (this.again && !this.closed) {
+            this.again = false;
+            await this.exchange();
+          }
+        } else {
+          await this.writeFirst();
+          await this.poll();
+          if (this.again && !this.closed) {
+            this.again = false;
+            await this.writeFirst();
+            await this.poll();
+          }
+        }
+      } catch {
+        this.polling = false;
+        await this.close();
+        return;
+      }
+      this.polling = false;
+      this.again = false;
+      if (this.closed) return;
+      if (this.parked.length) {
+        this.drive();
+        return;
+      }
+      if (!this.waits) this.schedule();
+      else if (!this.binary) this.rest();
+      else if (!this.resting) this.restBinary();
+      else if (this.busy()) this.kickRest();
+    })();
+  }
+  busy() {
+    return this.waiting.size > 0 || [...this.channels.values()].some((channel) => channel.moving);
+  }
+  async io(input, waitMs, kick) {
+    if (this.closed) throw new Error("NATIVE_TRANSPORT_CLOSED");
+    this.engine.assertCurrent?.();
+    const output = await this.engine.io(input, waitMs, kick);
+    this.engine.assertCurrent?.();
+    if (this.closed) throw new Error("NATIVE_TRANSPORT_CLOSED");
+    return output instanceof Uint8Array ? output : new Uint8Array(output);
+  }
+  async exchange() {
+    await this.applyParked();
+    if (this.closed) return;
+    const version = this.options.admissionVersion?.();
+    const changed = version === void 0 || version !== this.mirroredVersion || this.webrtcRevision !== this.mirroredWebRtcRevision;
+    if (changed) await this.synchronizeAdmission();
+    await this.synchronizeRelayUdp();
+    const datagrams = [], parts = [];
+    for (let bytes = 0; this.relayed.length && bytes + this.relayed[0].bytes.length <= MAX_IO_BYTES; ) {
+      const { link, bytes: data } = this.relayed.shift();
+      datagrams.push([link, data.length]);
+      parts.push(data);
+      bytes += data.length;
+    }
+    const writes = [], planned = [], budget = { bytes: MAX_IO_BYTES, writes: MAX_IO_WRITES };
+    for (const channel of [...this.channels.values()]) {
+      if (!channel.moving || !this.options.admit(channel.remoteId)) continue;
+      planned.push(channel);
+      try {
+        await channel.prepareStreams();
+      } catch (error) {
+        this.closeChannelOnError(channel, error);
+        this.engine.assertCurrent?.();
+      }
+    }
+    if (this.closed) return;
+    for (const channel of planned) {
+      if (!channel.moving || !this.options.admit(channel.remoteId)) continue;
+      try {
+        writes.push(...channel.plan(budget));
+      } catch (error) {
+        this.closeChannelOnError(channel, error);
+        this.engine.assertCurrent?.();
+      }
+    }
+    for (const write of writes) parts.push(write.bytes);
+    const read = !this.resting && (!this.waits || this.mustRead || parts.length > 0 || this.waiting.size > 0);
+    if (read || parts.length) {
+      if (read) {
+        this.mustRead = false;
+        this.polledAt = now();
+      }
+      const waitingAtPoll = new Map(this.waiting);
+      const header = { datagrams, writes: writes.map((write) => [write.channel.connectionId, write.outgoing.stream, write.bytes.length]), poll: read };
+      const { value, payload } = decodeNativeIo(await this.io(encodeNativeIo(header, parts), 0, this.resting));
+      if (!Array.isArray(value.written) || value.written.length !== writes.length) throw new Error("INVALID_NATIVE_IO");
+      writes.forEach((write, index) => write.channel.consume(write.outgoing, value.written[index], write.bytes.length));
+      await this.applyParked();
+      if (value.poll) await this.applyPoll(readPoll(value.poll, payload), waitingAtPoll, false);
+    }
+    for (const channel of planned) {
+      if (this.closed) return;
+      try {
+        await channel.afterWrites();
+      } catch (error) {
+        this.closeChannelOnError(channel, error);
+        this.engine.assertCurrent?.();
+      }
+    }
+    if (!changed && now() - this.admissionAt >= ADMISSION_RECHECK_MS) await this.synchronizeAdmission();
+  }
+  async applyParked() {
+    while (this.parked.length && !this.closed) {
+      const { poll, waitingAtPoll } = this.parked.shift();
+      await this.applyPoll(poll, waitingAtPoll, false);
+    }
+  }
+  restBinary() {
+    if (this.closed || this.resting) return;
+    this.resting = true;
+    const waitingAtPoll = new Map(this.waiting);
+    void this.io(encodeNativeIo({ poll: true }), this.busy() ? FAST_POLL_MS : IDLE_WAIT_MS, false).then((output) => {
+      this.resting = false;
+      if (this.closed) return;
+      if (output.length) {
+        const { value, payload } = decodeNativeIo(output);
+        if (value.poll) {
+          this.polledAt = now();
+          this.parked.push({ poll: readPoll(value.poll, payload), waitingAtPoll });
+        }
+      }
+      if (this.polling) {
+        this.again = true;
+        return;
+      }
+      if (this.parked.length) this.drive();
+      else if (this.busy() || this.mirrorChanged() || now() - this.polledAt >= IDLE_FULL_POLL_MS) this.drive(true);
+      else this.restBinary();
+    }).catch(() => {
+      this.resting = false;
+      if (!this.closed) void this.close();
+    });
+  }
+  kickRest() {
+    if (this.engine.kick) {
+      try {
+        this.engine.kick();
+        return;
+      } catch {
+      }
+    }
+    if (!this.timer) this.timer = setTimeout(() => {
+      this.timer = null;
+      this.drive(true);
+    }, FAST_POLL_MS);
+  }
+  async writeFirst() {
+    if (this.options.admissionVersion?.() === void 0 || this.mirrorChanged()) return;
+    for (const channel of [...this.channels.values()]) {
+      if (!channel.moving || !this.options.admit(channel.remoteId)) continue;
+      try {
+        await channel.flush();
+      } catch (error) {
+        this.closeChannelOnError(channel, error);
+        this.engine.assertCurrent?.();
+      }
+    }
+  }
+  rest() {
+    if (this.closed) return;
+    const round = ++this.waitRound;
+    const busy = this.waiting.size > 0 || [...this.channels.values()].some((channel) => channel.moving);
+    void this.engine.wait(busy ? FAST_POLL_MS : IDLE_WAIT_MS).then((work) => {
+      if (this.closed) return;
+      if (work) {
+        this.drive();
+        return;
+      }
+      if (round !== this.waitRound) return;
+      if (busy || this.mirrorChanged() || now() - this.polledAt >= IDLE_FULL_POLL_MS) this.drive();
+      else this.rest();
+    }, () => {
+      if (this.closed || !this.waits) return;
+      this.waits = false;
+      this.schedule(0);
+    });
+  }
+  remoteKey(state) {
+    const known = this.remoteKeys.get(state.id);
+    if (known?.raw === state.remoteKey) return known.hex;
+    const hex = keyHex(state.remoteKey);
+    this.remoteKeys.set(state.id, { raw: state.remoteKey, hex });
+    return hex;
+  }
+  mirrorChanged() {
+    return this.options.admissionVersion?.() !== this.mirroredVersion || this.webrtcRevision !== this.mirroredWebRtcRevision || (this.options.relay?.udpCredentials?.() ?? null) !== (this.relayCredentials ?? null) || this.relayUdpServer !== void 0 && this.relayUdpServer !== this.relaySyncedServer;
   }
   async poll() {
-    await this.synchronizeAdmission();
+    this.polledAt = now();
+    const version = this.options.admissionVersion?.();
+    if (version === void 0 || version !== this.mirroredVersion || this.webrtcRevision !== this.mirroredWebRtcRevision || this.polledAt - this.admissionAt >= ADMISSION_RECHECK_MS) {
+      await this.synchronizeAdmission();
+    }
     await this.synchronizeRelayUdp();
     const waitingAtPoll = new Map(this.waiting);
-    const result = await this.call({ op: "poll" });
+    await this.applyPoll(readPoll(await this.call({ op: "poll" }), null), waitingAtPoll, true);
+  }
+  async applyPoll(result, waitingAtPoll, flush) {
     for (const packet of result.packets) {
       const deviceId = this.deviceForLink.get(packet.link);
-      if (deviceId) this.options.relay?.uplink.send(deviceId, fromBase64Url(packet.data));
+      if (deviceId && !this.webrtcOverlay?.send(deviceId, packet.data)) {
+        this.options.relay?.uplink.send(deviceId, packet.data);
+      }
     }
-    this.relayUdpUp = result.relayUdp === true;
-    if (Array.isArray(result.mapped)) {
-      const mapped = result.mapped.filter((value) => value && typeof value.address === "string" && value.address.length <= 128 && Number.isInteger(value.port) && value.port > 0 && value.port <= 65535).slice(0, MAX_STUN_SERVERS);
-      if (JSON.stringify(mapped) !== JSON.stringify(this.mapped)) {
-        this.mapped = mapped;
+    this.relayUdpUp = result.relayUdp === true && this.relayUdpFor === this.relayCredentials;
+    if (this.relayUdpUp) for (const done of [...this.relayUdpWaiters]) done();
+    if (result.relayRoute !== void 0) this.route = readRoute(result.relayRoute);
+    const traffic = this.options.udpTraffic;
+    if (traffic && Array.isArray(result.udpTraffic) && result.udpTraffic.every((value) => Number.isSafeInteger(value) && value >= 0)) {
+      Atomics.store(traffic, 0, BigInt(result.udpTraffic[0]));
+      Atomics.store(traffic, 1, BigInt(result.udpTraffic[1]));
+    }
+    const rebind = result.udpRebind;
+    const validPort = (value) => typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 65535 ? value : null;
+    const nextPortV6 = validPort(rebind?.portV6) ?? validPort(result.udpPortV6);
+    if (rebind && Number.isInteger(rebind.gen) && rebind.gen > this.lastRebindGen && Number.isInteger(rebind.port) && rebind.port > 0 && rebind.port <= 65535) {
+      const reason = readRebindReason(rebind.reason);
+      if (reason) {
+        this.lastRebindGen = rebind.gen;
+        this.identity.udpPort = rebind.port;
+        if (nextPortV6 !== null || result.udpPortV6 === null) this.identity.udpPortV6 = nextPortV6;
+        this.dial.udp = { address: "0.0.0.0", port: rebind.port };
+        this.mapped = [];
+        this.stunObservations = [];
+        this.lastLoggedDiagnostics = "";
+        this.refreshPortMap(rebind.port, false);
+        this.updateCandidates();
+        for (const channel of this.channels.values()) channel.onLocalNetworkChanged();
+        this.options.onLocalPortChanged?.(rebind.port, reason);
+      }
+    } else {
+      const nextPort = validPort(result.udpPort);
+      const portChanged = nextPort !== null && nextPort !== this.identity.udpPort;
+      const portV6Changed = result.udpPortV6 !== void 0 && nextPortV6 !== (this.identity.udpPortV6 ?? null);
+      if (portChanged || portV6Changed) {
+        if (portChanged && nextPort !== null) {
+          this.identity.udpPort = nextPort;
+          this.dial.udp = { address: "0.0.0.0", port: nextPort };
+          this.mapped = [];
+          this.stunObservations = [];
+          this.lastLoggedDiagnostics = "";
+          this.refreshPortMap(nextPort, false);
+        }
+        if (portV6Changed) this.identity.udpPortV6 = nextPortV6;
         this.updateCandidates();
       }
     }
+    const readAddresses = (raw) => raw.filter((value) => value && typeof value.address === "string" && value.address.length <= 128 && Number.isInteger(value.port) && value.port > 0 && value.port <= 65535).slice(0, MAX_STUN_SERVERS);
+    let diagnosticsChanged = false;
+    if (Array.isArray(result.stunObservations)) {
+      const observations = readAddresses(result.stunObservations);
+      if (JSON.stringify(observations) !== JSON.stringify(this.stunObservations)) {
+        this.stunObservations = observations;
+        diagnosticsChanged = true;
+      }
+    }
+    if (Array.isArray(result.mapped)) {
+      const mapped = readAddresses(result.mapped);
+      if (JSON.stringify(mapped) !== JSON.stringify(this.mapped)) {
+        this.mapped = mapped;
+        this.updateCandidates();
+        diagnosticsChanged = false;
+      }
+    }
+    if (diagnosticsChanged) this.maybeLogDiagnostics();
     const alive = new Set(result.connections.map((connection) => connection.id));
+    for (const id of this.remoteKeys.keys()) if (!alive.has(id)) this.remoteKeys.delete(id);
     for (const state of result.connections) {
       let channel = this.channels.get(state.id);
-      const key3 = keyHex(state.remoteKey);
-      if (state.dead || state.closedByPeer || !this.options.admit(key3)) {
+      const key3 = this.remoteKey(state);
+      if (!this.options.admit(key3)) {
         channel?.close({ drain: false });
+        this.waiting.get(state.id)?.reject(new Error("NATIVE_CONNECTION_CLOSED"));
+        this.waiting.delete(state.id);
+        if (!channel) void this.call({ op: "close", id: state.id }).catch(() => void 0);
+        continue;
+      }
+      if (state.dead || state.closedByPeer) {
+        channel?.closeFromUnderlying();
         this.waiting.get(state.id)?.reject(new Error("NATIVE_CONNECTION_CLOSED"));
         this.waiting.delete(state.id);
         if (!channel) void this.call({ op: "close", id: state.id }).catch(() => void 0);
@@ -4171,22 +7284,38 @@ var NativeTransport = class _NativeTransport {
         }
         if (channel) {
           channel.receive(state);
-          await channel.flush();
+          if (flush && channel.moving) await channel.flush();
         }
       } catch (error) {
-        channel?.close({ drain: false });
+        if (channel) this.closeChannelOnError(channel, error);
         this.waiting.get(state.id)?.reject(error instanceof Error ? error : new Error("NATIVE_CONNECTION_CLOSED"));
         this.waiting.delete(state.id);
         this.engine.assertCurrent?.();
       }
     }
-    for (const [id, channel] of this.channels) if (!alive.has(id)) channel.close({ drain: false });
+    for (const [id, channel] of this.channels) {
+      if (!alive.has(id)) {
+        if (this.options.admit(channel.remoteId)) channel.closeFromUnderlying();
+        else channel.close({ drain: false });
+      }
+    }
     for (const [id, waiting] of this.waiting) if (now() >= waiting.deadline || waitingAtPoll.get(id) === waiting && !alive.has(id)) {
       this.waiting.delete(id);
       waiting.reject(new Error("NATIVE_CONNECT_TIMEOUT"));
       void this.call({ op: "close", id }).catch(() => void 0);
     }
     if (this.waiting.size > 0 || [...this.channels.values()].some((channel) => channel.moving) || result.connections.some((state) => !state.established || state.unacked || state.data.length > 0 || state.events.length > 0 || state.buffered?.some(([, bytes]) => bytes > 0))) this.activeUntil = now() + ACTIVE_WINDOW_MS;
+  }
+  admits(remoteId) {
+    return this.options.admit(remoteId);
+  }
+  closeChannelOnError(channel, error) {
+    const message = error instanceof Error ? error.message : String(error ?? "");
+    if (message === "CONNECTION_CLOSED" && this.options.admit(channel.remoteId)) {
+      channel.closeFromUnderlying();
+      return;
+    }
+    channel.close({ drain: false });
   }
   detach(id) {
     this.channels.delete(id);
@@ -4197,19 +7326,30 @@ var NativeTransport = class _NativeTransport {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.udpRefresh) clearInterval(this.udpRefresh);
+    this.udpRefresh = null;
+    await this.portMapper?.close().catch(() => void 0);
     const ids = [...this.channels.keys(), ...this.waiting.keys()];
     for (const pending of this.waiting.values()) pending.reject(new Error("NATIVE_TRANSPORT_CLOSED"));
     this.waiting.clear();
-    for (const channel of [...this.channels.values()]) channel.close({ drain: false });
-    this.channels.clear();
+    this.parked = [];
+    this.relayed = [];
+    for (const done of [...this.relayUdpWaiters]) done();
     if (this.enhanced && ids.length) {
       try {
         this.engine.assertCurrent?.();
         for (const id of ids) await this.engine.command({ op: "close", id });
-        await this.engine.command({ op: "poll" });
+        const polled = readPoll(await this.engine.command({ op: "poll" }), null);
+        for (const packet of polled.packets) {
+          const deviceId = this.deviceForLink.get(packet.link);
+          if (deviceId) this.webrtcOverlay?.send(deviceId, packet.data);
+        }
       } catch {
       }
     }
+    for (const channel of [...this.channels.values()]) channel.close({ drain: false });
+    this.channels.clear();
+    this.webrtcOverlay?.close();
     await this.engine.destroy();
   }
 };
@@ -4220,12 +7360,26 @@ var Outgoing = class {
     __publicField(this, "stream", null);
     __publicField(this, "items", []);
     __publicField(this, "queued", 0);
-    /** Bytes in the core's send buffer for this stream at the last poll (0 on builds without `stream-buffered`). */
     __publicField(this, "core", 0);
+    __publicField(this, "short", false);
   }
-  push(bytes) {
-    this.items.push({ bytes, offset: 0 });
+  push(bytes, guard, resend, handoffOnDispose) {
+    this.items.push({
+      bytes,
+      offset: 0,
+      ...guard ? { guard } : {},
+      ...resend ? { resend: true } : {},
+      ...handoffOnDispose ? { handoffOnDispose: true } : {}
+    });
     this.queued += bytes.length;
+  }
+};
+var Body = class extends Outgoing {
+  constructor() {
+    super(...arguments);
+    __publicField(this, "closing", false);
+    __publicField(this, "ended", false);
+    __publicField(this, "abandoned", false);
   }
 };
 var NativeChannel = class {
@@ -4235,9 +7389,10 @@ var NativeChannel = class {
     __publicField(this, "remoteId", remoteId);
     __publicField(this, "events", new ChannelEvents());
     __publicField(this, "data", new Outgoing("normal", true));
+    __publicField(this, "guardedData", new Outgoing("normal", true));
     __publicField(this, "control", new Outgoing("interactive", false));
-    /** Session lanes, opened on first use after the peer declared session support (as the Desktop's CoreChannel). */
     __publicField(this, "lanes", null);
+    __publicField(this, "bodies", []);
     __publicField(this, "streams", /* @__PURE__ */ new Map());
     __publicField(this, "state", null);
     __publicField(this, "candidates", []);
@@ -4253,41 +7408,251 @@ var NativeChannel = class {
     __publicField(this, "sessionHandler", null);
     __publicField(this, "earlySession", []);
     __publicField(this, "earlySessionBytes", 0);
+    __publicField(this, "bodyHandler", null);
+    __publicField(this, "earlyBodies", []);
+    __publicField(this, "bodiesDeclared", false);
     __publicField(this, "drainHandlers", []);
+    __publicField(this, "pathHandlers", []);
+    __publicField(this, "streamResetHandlers", []);
+    __publicField(this, "peerDataResetState", "unknown");
+    __publicField(this, "pendingGuarded", []);
+    __publicField(this, "pendingGuardedBytes", 0);
+    __publicField(this, "peerControlEnded", false);
+    __publicField(this, "peerDrainDeadline", 0);
+    __publicField(this, "endedInboundData", /* @__PURE__ */ new Set());
+    __publicField(this, "expectedCloseDataStreams", null);
+    __publicField(this, "closeBoundarySent", false);
+    __publicField(this, "dataNeedsPrefix", false);
+    __publicField(this, "guardedDataNeedsPrefix", true);
+    __publicField(this, "reportedPath", "");
+    __publicField(this, "webrtcDeviceId", null);
+    __publicField(this, "webrtcPort", null);
+    __publicField(this, "lastUnderlyingDirectUdp", false);
+    __publicField(this, "controlReady", false);
+    __publicField(this, "adopted", false);
+    __publicField(this, "earlyRtcControls", []);
+    __publicField(this, "router");
+    __publicField(this, "plannedFrom", 0);
+    const fire = (command) => {
+      void owner.call({ ...command, id }).catch(() => void 0);
+    };
+    this.router = owner.enhanced && owner.supports("path-routing") ? new PathRouter({
+      closed: () => this.events.closed || this.disposed,
+      path: () => this.events.closed || !this.state?.path ? null : "link" in this.state.path ? "relay" : "direct",
+      directAddress: () => this.directAddress(),
+      activeRttMs: () => this.state?.path && "link" in this.state.path && this.webrtcDeviceId && this.owner.webrtcOverlay?.isActive(this.webrtcDeviceId) ? null : (this.state?.rttUs ?? 0) > 0 ? this.state.rttUs / 1e3 : null,
+      relayAddress: () => {
+        const link = owner.linkOf(remoteId);
+        return link ? { link } : null;
+      },
+      probe: (address) => fire({ op: "probe", address }),
+      measure: (address) => fire({ op: "measure", address }),
+      setPreferRelay: (prefer) => fire({ op: "preferRelay", prefer }),
+      writeControl: (line) => {
+        this.control.push(utf8(line));
+        owner.wake();
+      },
+      localRelayVia: () => owner.relayRoute()?.via ?? null,
+      onRelayDiagnostics: (info) => owner.logPeerRelayDiagnostics(remoteId, info),
+      wireBytes: () => this.state ? this.state.sent + this.state.received : null,
+      onRouteEvent: (event) => owner.logPeerRouteEvent(remoteId, event)
+    }, NATIVE_REPROBE_MS) : null;
+    this.router?.start();
+  }
+  get peerDataReset() {
+    return this.peerDataResetState === "supported";
   }
   async initialize() {
     this.data.stream = await this.owner.call({ op: "openStream", id: this.id });
     await this.owner.call({ op: "write", id: this.id, stream: this.data.stream, data: toBase64Url(Uint8Array.of(DATA)) });
     this.control.stream = await this.owner.call({ op: "openStream", id: this.id, priority: "interactive" });
-    const bytes = concatBytes([Uint8Array.of(CONTROL), utf8(JSON.stringify({ candidates: this.owner.candidates() }) + "\n")]);
+    const bytes = concatBytes([Uint8Array.of(CONTROL), utf8(JSON.stringify({ candidates: this.owner.candidates(), dataReset: true }) + "\n")]);
     await this.owner.call({ op: "write", id: this.id, stream: this.control.stream, data: toBase64Url(bytes) });
+    this.controlReady = true;
+    this.router?.announceRelayVia();
+    if (this.adopted) this.attachWebRtc();
   }
-  /** This side's candidates changed (STUN answered, another network): tell the peer, as the Desktop re-announces. */
+  onAdopted() {
+    this.adopted = true;
+    if (this.controlReady) this.attachWebRtc();
+  }
+  attachWebRtc() {
+    const overlay = this.owner.webrtcOverlay;
+    if (!overlay || this.webrtcPort || this.events.closed || this.disposed) return;
+    const deviceId = this.owner.relayIdFor(this.remoteId);
+    if (!deviceId) return;
+    this.webrtcDeviceId = deviceId;
+    const port = {
+      sendControl: (message) => {
+        if (this.events.closed || this.disposed) return;
+        this.control.push(utf8(`${JSON.stringify(message)}
+`));
+        this.owner.wake();
+      },
+      deliverDatagram: (datagram) => this.owner.deliverLinkDatagram(deviceId, datagram),
+      relayRttMs: () => (this.state?.rttUs ?? 0) > 0 ? this.state.rttUs / 1e3 : null,
+      isDirectUdp: () => Boolean(this.state?.path && !("link" in this.state.path)),
+      isRelayPreferred: () => this.router?.effectivePreferRelay() === true,
+      isDirectPreferred: () => this.router?.effectivePreferDirect() === true,
+      onActiveChanged: () => {
+        this.owner.noteWebRtcStateChanged();
+        if (!this.events.closed && !this.disposed) {
+          const current = this.path();
+          const rtcRoute = this.owner.webrtcOverlay?.webrtcRoute(deviceId) ?? null;
+          const tag = rtcRoute ? `webrtc:${rtcRoute}` : this.state?.path ? "link" in this.state.path ? "relay" : `${this.state.path.address}:${this.state.path.port}` : "";
+          if (tag !== this.reportedPath) {
+            this.reportedPath = tag;
+            for (const handler of this.pathHandlers) handler(current);
+          }
+        }
+      }
+    };
+    this.webrtcPort = port;
+    overlay.attachPeer(deviceId, port);
+    for (const queued of this.earlyRtcControls.splice(0)) {
+      overlay.onControl(deviceId, queued, port);
+    }
+  }
   announceCandidates() {
     if (this.events.closed || !this.owner.candidates().length) return;
     this.control.push(utf8(JSON.stringify({ candidates: this.owner.candidates() }) + "\n"));
     this.owner.wake();
   }
-  send(bytes) {
+  onLocalNetworkChanged() {
+    this.router?.onLocalNetworkChanged();
+  }
+  scrubPendingGuarded() {
+    if (this.disposed || this.pendingGuarded.length === 0) return;
+    let moved = false;
+    for (let i = 0; i < this.pendingGuarded.length; ) {
+      const entry = this.pendingGuarded[i];
+      if (!entry.guard.isAuthorized()) {
+        this.pendingGuarded.splice(i, 1);
+        this.pendingGuardedBytes -= entry.bytes.length;
+        this.owner.release(entry.bytes.length);
+        const replacement = entry.guard.replacement;
+        if (replacement && replacement.length > 0) {
+          this.owner.reserveUnchecked(replacement.length);
+          this.enqueueData(replacement, void 0, entry.resend, true);
+        }
+        moved = true;
+        continue;
+      }
+      i += 1;
+    }
+    if (moved) this.owner.wake();
+  }
+  handoffUnstartedPendingGuarded(handoffReplacements = false, extraHandoff = []) {
+    const handoff = [...extraHandoff];
+    const queued = this.pendingGuarded.splice(0);
+    this.pendingGuardedBytes = 0;
+    for (const entry of queued) {
+      this.owner.release(entry.bytes.length);
+      if (!entry.guard.isAuthorized()) {
+        const replacement = entry.guard.replacement;
+        if (replacement && replacement.length > 0) {
+          if (!handoffReplacements && !this.disposed) {
+            this.owner.reserveUnchecked(replacement.length);
+            this.enqueueData(replacement, void 0, entry.resend, true);
+          } else {
+            handoff.push({ bytes: replacement, ...entry.resend ? { resend: true } : {}, handoffOnClose: true });
+          }
+        }
+        continue;
+      }
+      handoff.push({ bytes: entry.bytes, guard: entry.guard, ...entry.resend ? { resend: true } : {} });
+    }
+    if (handoff.length > 0) {
+      for (const handler of this.streamResetHandlers) handler(handoff);
+    }
+  }
+  flushPendingGuarded(state) {
+    if (this.peerDataResetState === "unknown") this.peerDataResetState = state;
+    if (this.disposed || this.pendingGuarded.length === 0) return;
+    if (this.closeDeadline > 0 && !this.peerDataReset) {
+      this.handoffUnstartedPendingGuarded();
+      this.owner.wake();
+      return;
+    }
+    const queued = this.pendingGuarded.splice(0);
+    this.pendingGuardedBytes = 0;
+    for (const entry of queued) {
+      if (!entry.guard.isAuthorized()) {
+        this.owner.release(entry.bytes.length);
+        const replacement = entry.guard.replacement;
+        if (replacement && replacement.length > 0) {
+          this.owner.reserveUnchecked(replacement.length);
+          this.enqueueData(replacement, void 0, entry.resend, true);
+        }
+        continue;
+      }
+      if (this.peerDataReset) {
+        this.enqueueGuardedData(entry.bytes, entry.guard, entry.resend);
+      } else {
+        this.enqueueData(entry.bytes, entry.guard, entry.resend);
+      }
+    }
+    this.owner.wake();
+  }
+  enqueueData(bytes, guard, resend, handoffOnDispose) {
+    if (this.dataNeedsPrefix) {
+      this.dataNeedsPrefix = false;
+      this.owner.reserveUnchecked(1);
+      this.data.push(Uint8Array.of(DATA));
+    }
+    this.data.push(bytes, guard, resend, handoffOnDispose);
+  }
+  enqueueGuardedData(bytes, guard, resend) {
+    if (this.guardedDataNeedsPrefix) {
+      this.guardedDataNeedsPrefix = false;
+      this.owner.reserveUnchecked(1);
+      this.guardedData.push(Uint8Array.of(DATA));
+    }
+    this.guardedData.push(bytes, guard, resend);
+  }
+  send(bytes, guard, resend, handoffOnDispose = false) {
     if (this.events.closed) throw new Error("NATIVE_CONNECTION_CLOSED");
+    if (guard && !guard.isAuthorized()) {
+      if (!guard.replacement || guard.replacement.length === 0) return;
+      bytes = guard.replacement;
+      guard = void 0;
+      handoffOnDispose = true;
+    }
     this.owner.reserve(bytes.length);
-    this.data.push(bytes.slice());
+    if (guard) {
+      if (this.peerDataResetState === "supported") {
+        this.enqueueGuardedData(bytes.slice(), guard, resend);
+      } else if (this.peerDataResetState === "legacy") {
+        this.enqueueData(bytes.slice(), guard, resend);
+      } else {
+        this.pendingGuarded.push({ bytes: bytes.slice(), guard, ...resend ? { resend: true } : {} });
+        this.pendingGuardedBytes += bytes.length;
+        return;
+      }
+    } else {
+      this.enqueueData(bytes.slice(), void 0, resend, handoffOnDispose);
+    }
     this.owner.wake();
   }
   get bufferedAmount() {
-    return this.data.queued + this.control.queued;
+    return this.data.queued + this.guardedData.queued + this.pendingGuardedBytes + this.control.queued;
   }
-  /** Bytes still waiting here for the engine, or a close still draining: the transport keeps polling fast. */
   get moving() {
-    return !this.disposed && (this.closeDeadline > 0 || this.data.queued > 0 || this.control.queued > 0 || this.lanes !== null && (this.lanes.control.queued > 0 || this.lanes.normal.queued > 0 || this.lanes.background.queued > 0));
+    return !this.disposed && (this.closeDeadline > 0 || this.peerDrainDeadline > 0 || this.data.queued > 0 || this.guardedData.queued > 0 || this.pendingGuardedBytes > 0 || this.control.queued > 0 || this.lanes !== null && (this.lanes.control.queued > 0 || this.lanes.normal.queued > 0 || this.lanes.background.queued > 0) || this.bodies.some((body) => body.queued > 0 || body.closing && !body.ended));
+  }
+  get sessionBodies() {
+    return this.owner.bodies;
   }
   onDrain(handler) {
     this.drainHandlers.push(handler);
   }
-  /** See CoreChannel.declareSessions (transport.ts): once per connection, on the control stream older nodes read only for candidates. */
+  onStreamReset(handler) {
+    this.streamResetHandlers.push(handler);
+  }
   declareSessions(features = []) {
     if (!this.owner.enhanced || this.sessionsDeclared || this.events.closed) return;
     this.sessionsDeclared = true;
+    this.bodiesDeclared = features.includes(AGENT_NET_SESSION_V2);
     this.control.push(utf8(`${JSON.stringify({ session: [AGENT_NET_SESSION_V1, ...features] })}
 `));
     this.owner.wake();
@@ -4309,7 +7674,7 @@ var NativeChannel = class {
       };
       this.lanes = { control: open("control"), normal: open("normal"), background: open("background") };
     }
-    const lanes = this.lanes;
+    const lanes = this.lanes, channel = this;
     return {
       write: (lane, bytes) => {
         if (!this.events.closed) {
@@ -4317,18 +7682,77 @@ var NativeChannel = class {
           this.owner.wake();
         }
       },
-      // As the Desktop (transport.ts): control and normal lanes count what the core still buffers, so a slow line pushes
-      // back before a megabyte of pushes queues ahead of interactive replies; the background lane (file blocks) counts
-      // only what waits here, so a download does not hold back task text.
       get bufferedAmount() {
-        return lanes.control.queued + lanes.control.core + lanes.normal.queued + lanes.normal.core + lanes.background.queued;
+        return lanes.control.queued + lanes.control.core + lanes.normal.queued + lanes.normal.core + lanes.background.queued + channel.bodiesBuffered();
       },
       onData: (handler) => {
         this.sessionHandler = handler;
         for (const [lane, bytes] of this.earlySession.splice(0)) handler(lane, bytes);
         this.earlySessionBytes = 0;
-      }
+      },
+      openBody: (lane, key3) => this.openBody(lane, key3),
+      onBody: (handler) => {
+        this.bodyHandler = handler;
+        for (const [key3, bytes] of this.earlyBodies.splice(0)) handler(key3, bytes);
+      },
+      onDrain: (handler) => this.onDrain(handler)
     };
+  }
+  bodiesBuffered() {
+    let total = 0;
+    for (const body of this.bodies) total += body.queued + (body.priority === "background" ? 0 : body.core);
+    return total;
+  }
+  openBody(lane, key3) {
+    if (!this.owner.bodies || this.events.closed || this.bodies.length >= MAX_NATIVE_BODIES) return null;
+    const body = new Body(SESSION_LANE_PRIORITY[lane], false);
+    const head = new Uint8Array(SESSION_BODY_HEADER_BYTES);
+    head[0] = SESSION_BODY_KIND;
+    new DataView(head.buffer).setUint32(1, key3, false);
+    body.push(head);
+    this.bodies.push(body);
+    this.owner.wake();
+    return {
+      write: (bytes) => {
+        if (!this.events.closed && !body.closing) {
+          body.push(bytes);
+          this.owner.wake();
+        }
+      },
+      finish: () => {
+        if (!body.closing) {
+          body.closing = true;
+          this.owner.wake();
+        }
+      },
+      abandon: () => this.abandonBody(body)
+    };
+  }
+  abandonBody(body) {
+    if (body.abandoned || this.disposed) return;
+    body.abandoned = true;
+    body.closing = true;
+    body.items = [];
+    body.queued = 0;
+    if (!body.ended) {
+      this.owner.wake();
+      return;
+    }
+    if (body.stream !== null) {
+      void this.owner.call({ op: "abandon", id: this.id, stream: body.stream }).catch(() => void 0);
+    }
+  }
+  sessionBody(key3, bytes) {
+    if (this.bodyHandler) {
+      this.bodyHandler(key3, bytes);
+      return;
+    }
+    this.earlySessionBytes += (bytes?.length ?? 0) + EARLY_BODY_EVENT_BYTES;
+    if (this.earlySessionBytes > MAX_EARLY_SESSION_BYTES) {
+      this.close({ drain: false });
+      return;
+    }
+    this.earlyBodies.push([key3, bytes && bytes.slice()]);
   }
   sessionData(lane, bytes) {
     if (this.sessionHandler) {
@@ -4342,29 +7766,249 @@ var NativeChannel = class {
     }
     this.earlySession.push([lane, bytes.slice()]);
   }
-  /** Hands queued bytes to the engine: control first, then the interactive lane, normal traffic, and the background lane last. */
+  order() {
+    if (!this.owner.enhanced) return [this.data, this.guardedData];
+    const bodies = (priority) => this.bodies.filter((body) => body.priority === priority && !body.ended);
+    return [
+      this.control,
+      ...this.lanes ? [this.lanes.control] : [],
+      ...bodies("interactive"),
+      ...this.lanes ? [this.lanes.normal] : [],
+      ...bodies("normal"),
+      this.data,
+      this.guardedData,
+      ...this.lanes ? [this.lanes.background] : [],
+      ...bodies("background")
+    ];
+  }
+  get connectionId() {
+    return this.id;
+  }
   async flush() {
+    if (this.disposed) return;
+    if (this.closeDeadline && now() >= this.closeDeadline) {
+      this.dispose(true);
+      return;
+    }
+    this.scrubPendingGuarded();
+    if (this.peerDrainDeadline && now() >= this.peerDrainDeadline) {
+      this.peerDrainDeadline = 0;
+      this.close();
+    }
+    const before = this.bufferedAmount;
+    for (const outgoing of this.order()) {
+      if (this.disposed) return;
+      if (outgoing.items.length) await this.flushStream(outgoing);
+    }
+    await this.drained(before);
+  }
+  async drained(before) {
+    if (this.disposed) return;
+    if (this.owner.enhanced && this.bufferedAmount < before) for (const handler of this.drainHandlers) handler();
+    for (const body of [...this.bodies]) {
+      if (!body.closing || body.ended || body.items.length || this.disposed) continue;
+      body.ended = true;
+      if (body.stream !== null) await this.owner.call({ op: body.abandoned ? "abandon" : "finish", id: this.id, stream: body.stream });
+    }
+    if (this.disposed) return;
+    const order = this.order();
+    if (this.closeDeadline && !this.finished && this.pendingGuarded.length === 0 && order.every((outgoing) => !outgoing.items.length)) {
+      if (!this.closeBoundarySent && this.control.stream !== null) {
+        this.closeBoundarySent = true;
+        const closeDataStreams = [this.data.stream, this.guardedData.stream].filter((s) => s !== null);
+        this.control.push(utf8(JSON.stringify({ closeDataStreams }) + "\n"));
+        this.owner.wake();
+        return;
+      }
+      this.finished = true;
+      for (const outgoing of order) if (outgoing.stream !== null) await this.owner.call({ op: "finish", id: this.id, stream: outgoing.stream });
+    }
+  }
+  resolveGuardedItems(outgoing) {
+    if ((outgoing === this.data || outgoing === this.guardedData) && outgoing.items.length > 0 && outgoing.items[0].offset > 0 && outgoing.items[0].guard && !outgoing.items[0].guard.isAuthorized()) {
+      const head = outgoing.items[0];
+      const surviving = [];
+      if (head.guard.replacement && head.guard.replacement.length > 0) {
+        surviving.push({ bytes: head.guard.replacement, ...head.resend ? { resend: true } : {}, handoffOnClose: true });
+      }
+      for (let i = 1; i < outgoing.items.length; i++) {
+        const item = outgoing.items[i];
+        if (item.guard && !item.guard.isAuthorized()) {
+          if (item.guard.replacement && item.guard.replacement.length > 0) {
+            surviving.push({ bytes: item.guard.replacement, ...item.resend ? { resend: true } : {}, handoffOnClose: true });
+          }
+        } else {
+          surviving.push({
+            bytes: item.bytes,
+            ...item.guard ? { guard: item.guard } : {},
+            ...item.resend ? { resend: true } : {},
+            ...item.handoffOnDispose ? { handoffOnClose: true } : {}
+          });
+        }
+      }
+      if (outgoing.reserved && outgoing.queued > 0) this.owner.release(outgoing.queued);
+      outgoing.items.length = 0;
+      outgoing.queued = 0;
+      outgoing.short = false;
+      const stream = outgoing.stream;
+      outgoing.stream = null;
+      if (stream !== null) {
+        void this.owner.call({ op: "abandon", id: this.id, stream }).catch(() => void 0);
+      }
+      if (this.peerDataReset && outgoing === this.guardedData) {
+        this.guardedDataNeedsPrefix = true;
+        for (const entry of surviving) {
+          if (!entry.guard) {
+            if (this.dataNeedsPrefix) {
+              this.dataNeedsPrefix = false;
+              this.owner.reserveUnchecked(1);
+              this.data.push(Uint8Array.of(DATA));
+            }
+            this.owner.reserveUnchecked(entry.bytes.length);
+            this.data.push(entry.bytes, void 0, entry.resend, true);
+          } else {
+            if (this.guardedDataNeedsPrefix) {
+              this.guardedDataNeedsPrefix = false;
+              this.owner.reserveUnchecked(1);
+              this.guardedData.push(Uint8Array.of(DATA));
+            }
+            this.owner.reserveUnchecked(entry.bytes.length);
+            this.guardedData.push(entry.bytes, entry.guard, entry.resend);
+          }
+        }
+        if (surviving.length > 0) this.owner.wake();
+        return false;
+      }
+      for (const handler of this.streamResetHandlers) handler(surviving);
+      this.close({ drain: false });
+      return true;
+    }
+    for (let i = 0; i < outgoing.items.length; ) {
+      const item = outgoing.items[i];
+      if (item.offset === 0 && item.guard && !item.guard.isAuthorized()) {
+        outgoing.queued -= item.bytes.length;
+        if (outgoing.reserved) this.owner.release(item.bytes.length);
+        const replacement = item.guard.replacement;
+        if (replacement && replacement.length > 0) {
+          item.bytes = replacement;
+          item.guard = void 0;
+          item.handoffOnDispose = true;
+          outgoing.queued += replacement.length;
+          if (outgoing.reserved) this.owner.reserveUnchecked(replacement.length);
+          i += 1;
+        } else {
+          outgoing.items.splice(i, 1);
+        }
+        continue;
+      }
+      i += 1;
+    }
+    return false;
+  }
+  async prepareStreams() {
+    if (this.disposed) return;
+    if (this.closeDeadline && now() >= this.closeDeadline) {
+      this.dispose(true);
+      return;
+    }
+    this.scrubPendingGuarded();
+    if (this.peerDrainDeadline && now() >= this.peerDrainDeadline) {
+      this.peerDrainDeadline = 0;
+      this.close();
+    }
+    for (const outgoing of this.order()) {
+      while (outgoing.items.length && outgoing.items[0].offset >= outgoing.items[0].bytes.length) outgoing.items.shift();
+      if (this.resolveGuardedItems(outgoing)) return;
+      if (!outgoing.items.length || outgoing.stream !== null) continue;
+      await this.open(outgoing);
+      if (this.disposed) return;
+    }
+  }
+  plan(budget) {
+    if (this.disposed) return [];
+    if (this.closeDeadline && now() >= this.closeDeadline) {
+      this.dispose();
+      return [];
+    }
+    this.plannedFrom = this.bufferedAmount;
+    const writes = [];
+    for (const outgoing of this.order()) {
+      while (outgoing.items.length && outgoing.items[0].offset >= outgoing.items[0].bytes.length) outgoing.items.shift();
+      if (this.resolveGuardedItems(outgoing)) return [];
+      if (!outgoing.items.length || outgoing.stream === null || budget.bytes <= 0 || budget.writes <= 0) continue;
+      let index = 0, offset = outgoing.items[0].offset;
+      for (let turn = 0; turn < (outgoing.short ? 1 : WRITES_PER_STREAM) && index < outgoing.items.length && budget.bytes > 0 && budget.writes > 0; turn++) {
+        const item = outgoing.items[index];
+        const bytes = item.bytes.subarray(offset, offset + Math.min(WRITE_CHUNK, budget.bytes));
+        if (bytes.length) {
+          writes.push({ channel: this, outgoing, bytes });
+          budget.bytes -= bytes.length;
+          budget.writes -= 1;
+        }
+        offset += bytes.length;
+        if (offset >= item.bytes.length) {
+          index++;
+          offset = 0;
+        }
+      }
+    }
+    return writes;
+  }
+  consume(outgoing, written, planned) {
+    if (this.disposed) return;
+    if (written === -1 && this.owner.admits(this.remoteId)) {
+      this.closeFromUnderlying();
+      return;
+    }
+    if (!Number.isInteger(written) || written < 0 || written > planned) {
+      this.close({ drain: false });
+      return;
+    }
+    outgoing.short = written < planned;
+    for (let left = written; outgoing.items.length; ) {
+      const item = outgoing.items[0], taken = Math.min(left, item.bytes.length - item.offset);
+      item.offset += taken;
+      left -= taken;
+      outgoing.queued -= taken;
+      if (outgoing.reserved) this.owner.release(taken);
+      if (item.offset < item.bytes.length) break;
+      outgoing.items.shift();
+    }
+  }
+  async afterWrites() {
     if (this.disposed) return;
     if (this.closeDeadline && now() >= this.closeDeadline) {
       this.dispose();
       return;
     }
-    const before = this.bufferedAmount;
-    const order = this.owner.enhanced ? [this.control, ...this.lanes ? [this.lanes.control, this.lanes.normal] : [], this.data, ...this.lanes ? [this.lanes.background] : []] : [this.data];
-    for (const outgoing of order) {
-      if (this.disposed) return;
-      await this.flushStream(outgoing);
+    await this.drained(this.plannedFrom);
+  }
+  async open(outgoing) {
+    if (!(outgoing instanceof Body)) {
+      outgoing.stream = await this.owner.call({ op: "openStream", id: this.id, priority: outgoing.priority });
+      return true;
     }
-    if (this.owner.enhanced && before > DRAIN_LOW_WATER_BYTES && this.bufferedAmount <= DRAIN_LOW_WATER_BYTES) for (const handler of this.drainHandlers) handler();
-    if (this.closeDeadline && !this.finished && order.every((outgoing) => !outgoing.items.length)) {
-      this.finished = true;
-      for (const outgoing of order) if (outgoing.stream !== null) await this.owner.call({ op: "finish", id: this.id, stream: outgoing.stream });
+    try {
+      outgoing.stream = await this.owner.call({ op: "openStream", id: this.id, priority: outgoing.priority });
+    } catch (error) {
+      if (error?.message === "STREAM_LIMIT") return false;
+      throw error;
     }
+    return true;
   }
   async flushStream(outgoing) {
+    if (this.resolveGuardedItems(outgoing)) return;
     if (!outgoing.items.length) return;
-    if (outgoing.stream === null) outgoing.stream = await this.owner.call({ op: "openStream", id: this.id, priority: outgoing.priority });
+    if (outgoing.stream === null && !await this.open(outgoing)) return;
     for (let turn = 0; turn < WRITES_PER_STREAM && outgoing.items.length && !this.disposed; turn++) {
+      if (this.resolveGuardedItems(outgoing)) return;
+      if (!outgoing.items.length) break;
+      if (outgoing.stream === null) {
+        if (!await this.open(outgoing)) return;
+        if (this.disposed) return;
+        if (this.resolveGuardedItems(outgoing)) return;
+        if (!outgoing.items.length || outgoing.stream === null) break;
+      }
       const item = outgoing.items[0], part = item.bytes.subarray(item.offset, item.offset + WRITE_CHUNK);
       const written = await this.owner.call({ op: "write", id: this.id, stream: outgoing.stream, data: toBase64Url(part) });
       if (!Number.isInteger(written) || written < 0 || written > part.length) throw new Error("INVALID_NATIVE_WRITE");
@@ -4377,13 +8021,34 @@ var NativeChannel = class {
   }
   receive(state) {
     this.state = state;
-    if (Array.isArray(state.buffered)) {
-      const core = new Map(state.buffered);
-      for (const outgoing of [this.data, this.control, ...this.lanes ? Object.values(this.lanes) : []]) {
-        outgoing.core = outgoing.stream === null ? 0 : core.get(outgoing.stream) ?? 0;
+    if (!this.events.closed && state.path) {
+      const isLink = "link" in state.path;
+      const isDirectUdp = !isLink;
+      if (isDirectUdp !== this.lastUnderlyingDirectUdp) {
+        this.lastUnderlyingDirectUdp = isDirectUdp;
+        if (this.webrtcDeviceId && this.webrtcPort) {
+          this.owner.webrtcOverlay?.setDirectUdp(this.webrtcDeviceId, isDirectUdp, this.webrtcPort);
+        }
+      }
+      const rtcRoute = isLink && this.webrtcDeviceId ? this.owner.webrtcOverlay?.webrtcRoute(this.webrtcDeviceId) ?? null : null;
+      const tag = rtcRoute ? `webrtc:${rtcRoute}` : "link" in state.path ? "relay" : `${state.path.address}:${state.path.port}`;
+      if (tag !== this.reportedPath) {
+        this.reportedPath = tag;
+        const current = this.path();
+        this.router?.observePath(current);
+        for (const handler of this.pathHandlers) handler(current);
       }
     }
+    const core = Array.isArray(state.buffered) ? new Map(state.buffered.map(([stream, bytes]) => [stream, bytes])) : null;
+    for (const outgoing of [this.data, this.guardedData, this.control, ...this.lanes ? Object.values(this.lanes) : [], ...this.bodies]) {
+      outgoing.core = outgoing.stream === null || !core ? 0 : core.get(outgoing.stream) ?? 0;
+    }
+    if (this.bodies.some((body) => body.ended && body.core === 0)) this.bodies = this.bodies.filter((body) => !body.ended || body.core > 0);
     if (this.disposed) return;
+    if (this.peerDrainDeadline && now() >= this.peerDrainDeadline) {
+      this.peerDrainDeadline = 0;
+      this.close();
+    }
     if (this.closeDeadline && now() >= this.closeDeadline) {
       this.dispose();
       return;
@@ -4401,13 +8066,28 @@ var NativeChannel = class {
         this.close({ drain: false });
         return;
       }
-      let data = fromBase64Url(chunk.data);
+      let data = chunk.data;
       if (stream.kind === null && data.length) {
         stream.kind = data[0];
         data = data.subarray(1);
       }
       if (stream.kind === DATA) {
-        if (data.length) this.events.data(data);
+        if (data.length) this.events.data(data, chunk.stream);
+        continue;
+      }
+      if (stream.kind === SESSION_BODY_KIND && this.owner.enhanced) {
+        if (!this.bodiesDeclared) {
+          this.close({ drain: false });
+          return;
+        }
+        stream.head ?? (stream.head = []);
+        while (stream.key == null && data.length) {
+          stream.head.push(data[0]);
+          data = data.subarray(1);
+          if (stream.head.length === 4) stream.key = new DataView(Uint8Array.from(stream.head).buffer).getUint32(0, false);
+        }
+        if (stream.key != null && data.length) this.sessionBody(stream.key, data);
+        if (this.disposed) return;
         continue;
       }
       const lane = !this.owner.enhanced || stream.kind === null ? void 0 : LANE_BY_KIND.get(stream.kind);
@@ -4417,14 +8097,23 @@ var NativeChannel = class {
         continue;
       }
       if (stream.kind === CONTROL) {
-        stream.text += decodeUtf8(data);
-        if (stream.text.length > 8192) {
+        if (data.length > AGENT_NET_WEBRTC_CONTROL_MAX_BYTES * 4) {
           this.close({ drain: false });
           return;
         }
+        stream.text += decodeUtf8(data);
         for (let end = stream.text.indexOf("\n"); end >= 0; end = stream.text.indexOf("\n")) {
+          if (end > AGENT_NET_WEBRTC_CONTROL_MAX_BYTES) {
+            this.close({ drain: false });
+            return;
+          }
           this.onControl(stream.text.slice(0, end));
           stream.text = stream.text.slice(end + 1);
+          if (this.disposed) return;
+        }
+        if (stream.text.length > AGENT_NET_WEBRTC_CONTROL_MAX_BYTES) {
+          this.close({ drain: false });
+          return;
         }
       } else if (stream.kind !== null) {
         this.close({ drain: false });
@@ -4432,13 +8121,38 @@ var NativeChannel = class {
       }
     }
     for (const event of state.events) if (event.kind === "finish") {
-      if (this.streams.get(event.stream)?.kind === DATA) {
-        this.close();
-        return;
-      }
+      const stream = this.streams.get(event.stream);
       this.streams.delete(event.stream);
+      if (stream?.kind === DATA) {
+        this.endedInboundData.add(event.stream);
+        if (!this.peerDataReset) {
+          this.close();
+          return;
+        }
+        if (this.peerControlEnded && !this.hasPendingInboundData()) {
+          this.peerDrainDeadline = 0;
+          this.close();
+          return;
+        }
+      } else if (stream?.kind === CONTROL && this.peerDataReset) {
+        this.peerControlEnded = true;
+        if (!this.hasPendingInboundData()) {
+          this.peerDrainDeadline = 0;
+          this.close();
+          return;
+        }
+        this.peerDrainDeadline || (this.peerDrainDeadline = now() + 2e3);
+        this.owner.wake();
+      }
+      if (stream?.kind === SESSION_BODY_KIND && stream.key != null && this.owner.enhanced) {
+        this.sessionBody(stream.key, null);
+        if (this.disposed) return;
+      }
     }
-    if (!this.events.closed && now() >= this.nextProbe && this.candidates.length) {
+    for (const [address, rttUs] of state.probeRtts ?? []) {
+      if (this.router && address && typeof rttUs === "number") this.router.onProbeRtt(address, "link" in address, rttUs);
+    }
+    if (!this.router && !this.events.closed && now() >= this.nextProbe && this.candidates.length) {
       this.nextProbe = now() + 1e4;
       const count = Math.min(4, this.candidates.length);
       for (let index = 0; index < count; index++) {
@@ -4448,6 +8162,17 @@ var NativeChannel = class {
       this.candidateCursor = (this.candidateCursor + count) % this.candidates.length;
     }
   }
+  hasPendingInboundData() {
+    for (const stream of this.streams.values()) {
+      if (stream.kind === DATA || stream.kind === null) return true;
+    }
+    if (this.expectedCloseDataStreams) {
+      for (const id of this.expectedCloseDataStreams) {
+        if (!this.endedInboundData.has(id)) return true;
+      }
+    }
+    return false;
+  }
   onControl(line) {
     let value;
     try {
@@ -4455,17 +8180,84 @@ var NativeChannel = class {
     } catch {
       return;
     }
+    if (value?.dataReset === true) {
+      this.flushPendingGuarded("supported");
+    } else if (this.peerDataResetState === "unknown" && value && typeof value === "object") {
+      this.flushPendingGuarded("legacy");
+    }
+    if (Array.isArray(value?.closeDataStreams)) {
+      this.expectedCloseDataStreams = new Set(
+        value.closeDataStreams.filter((id) => typeof id === "number" && Number.isInteger(id) && id > 0).slice(0, 16)
+      );
+    }
     if (this.owner.enhanced && Array.isArray(value?.session) && value.session.includes(AGENT_NET_SESSION_V1) && !this.sessionCapable) {
       this.sessionCapable = true;
       this.peerSessionFeatures = value.session.filter((feature) => typeof feature === "string" && feature !== AGENT_NET_SESSION_V1 && feature.length <= 64).slice(0, 16);
       for (const handler of this.sessionCapableHandlers.splice(0)) handler();
     }
     if (Array.isArray(value?.candidates)) {
-      const candidates = value.candidates.filter((a) => a && typeof a.address === "string" && a.address.length <= 128 && Number.isInteger(a.port) && a.port > 0 && a.port <= 65535);
-      if (this.owner.enhanced) candidates.sort((a, b) => Number(isPrivate(a.address)) - Number(isPrivate(b.address)));
+      const candidates = value.candidates.filter((a) => a && typeof a.address === "string" && a.address.length <= 128 && Number.isInteger(a.port) && a.port > 0 && a.port <= 65535 && (!this.owner.publicOnly || !isPrivate(a.address)));
+      if (this.owner.enhanced) candidates.sort((a, b) => candidatePriorityRank(a.address) - candidatePriorityRank(b.address));
       this.candidates = candidates.slice(0, MAX_CANDIDATES);
       this.candidateCursor = 0;
       this.nextProbe = 0;
+      this.router?.setCandidates(this.candidates);
+    }
+    if (value) {
+      this.router?.onPeerPreference(value);
+      if (!this.events.closed && this.webrtcDeviceId && this.webrtcPort && this.router) {
+        this.owner.webrtcOverlay?.setRelayPreferred(
+          this.webrtcDeviceId,
+          this.router.effectivePreferRelay(),
+          this.webrtcPort
+        );
+        this.owner.webrtcOverlay?.setDirectPreferred(
+          this.webrtcDeviceId,
+          this.router.effectivePreferDirect(),
+          this.webrtcPort
+        );
+      }
+    }
+    if (value && typeof value === "object") {
+      this.router?.onPeerRelayVia(value);
+      const record = value;
+      if (record.rtc !== void 0 || record.rtcSignal !== void 0) {
+        if (!this.events.closed && this.webrtcDeviceId && this.webrtcPort) {
+          this.owner.webrtcOverlay?.onControl(this.webrtcDeviceId, record, this.webrtcPort);
+        } else if (!this.events.closed && this.earlyRtcControls.length < 8) {
+          this.earlyRtcControls.push(record);
+        }
+      }
+    }
+  }
+  pathMetrics(mode) {
+    const isLink = Boolean(this.state?.path && "link" in this.state.path);
+    const rtcRoute = isLink && this.webrtcDeviceId ? this.owner.webrtcOverlay?.webrtcRoute(this.webrtcDeviceId) ?? null : null;
+    const webrtcRttMs = rtcRoute && this.webrtcDeviceId ? this.owner.webrtcOverlay?.rttMs(this.webrtcDeviceId) ?? null : null;
+    const path = this.path();
+    const coreRtt = (this.state?.rttUs ?? 0) > 0 ? this.state.rttUs / 1e3 : null;
+    const base = this.router?.pathMetrics(mode) ?? {
+      directRttMs: path === "direct" && !rtcRoute ? coreRtt : null,
+      relayRttMs: path === "relay" && !rtcRoute ? coreRtt : null,
+      preference: "auto"
+    };
+    if (rtcRoute === "direct") return { ...base, directRttMs: webrtcRttMs, directTransport: "webrtc", webrtcRttMs };
+    if (rtcRoute === "turn") return { ...base, peerRelayVia: "webrtc", webrtcRttMs };
+    return base;
+  }
+  setPathPreference(preference) {
+    this.router?.setPathPreference(preference);
+    if (!this.events.closed && this.webrtcDeviceId && this.webrtcPort && this.router) {
+      this.owner.webrtcOverlay?.setRelayPreferred(
+        this.webrtcDeviceId,
+        this.router.effectivePreferRelay(),
+        this.webrtcPort
+      );
+      this.owner.webrtcOverlay?.setDirectPreferred(
+        this.webrtcDeviceId,
+        this.router.effectivePreferDirect(),
+        this.webrtcPort
+      );
     }
   }
   onData(handler) {
@@ -4475,63 +8267,94 @@ var NativeChannel = class {
     this.events.onClose(handler);
   }
   path() {
-    return this.events.closed || !this.state?.path ? null : "link" in this.state.path ? "relay" : "direct";
+    if (this.events.closed || !this.state?.path) return null;
+    if ("link" in this.state.path) {
+      return this.webrtcDeviceId && this.owner.webrtcOverlay?.webrtcRoute(this.webrtcDeviceId) === "direct" ? "direct" : "relay";
+    }
+    return "direct";
+  }
+  usesSharedRelay() {
+    if (this.events.closed || !this.state?.path || !("link" in this.state.path)) return false;
+    return !(this.webrtcDeviceId && this.owner.webrtcOverlay?.isActive(this.webrtcDeviceId));
+  }
+  directAddress() {
+    return this.events.closed || !this.state?.path || "link" in this.state.path ? null : this.state.path;
+  }
+  onPathChange(handler) {
+    this.pathHandlers.push(handler);
   }
   stats() {
     return this.events.closed || !this.state ? null : { srttUs: this.state.rttUs, sent: this.state.sent, received: this.state.received, rotations: this.state.rotations };
   }
   close(options) {
     if (this.disposed) return;
+    if (options?.drain !== false) {
+      this.scrubPendingGuarded();
+    }
     this.events.close();
     if (options?.drain !== false) {
       this.closeDeadline || (this.closeDeadline = now() + 2e3);
       this.owner.wake();
       return;
     }
-    this.dispose();
+    this.dispose(false);
   }
-  dispose() {
+  closeFromUnderlying() {
     if (this.disposed) return;
+    this.dispose(true);
+  }
+  dispose(handoff = true) {
+    if (this.disposed) return;
+    const incompleteReplacements = [];
+    if (handoff) {
+      for (const outgoing of [this.data, this.guardedData]) {
+        for (const item of outgoing.items) {
+          if (item.offset >= item.bytes.length) continue;
+          if (item.handoffOnDispose) {
+            incompleteReplacements.push({ bytes: item.bytes, ...item.resend ? { resend: true } : {}, handoffOnClose: true });
+          } else if (item.guard && !item.guard.isAuthorized()) {
+            const replacement = item.guard.replacement;
+            if (replacement && replacement.length > 0) {
+              incompleteReplacements.push({ bytes: replacement, ...item.resend ? { resend: true } : {}, handoffOnClose: true });
+            }
+          }
+        }
+      }
+    }
+    const shouldHandoff = handoff && (this.pendingGuarded.length > 0 || incompleteReplacements.length > 0);
     this.disposed = true;
+    this.router?.stop();
+    if (this.webrtcDeviceId && this.webrtcPort) {
+      this.owner.webrtcOverlay?.detachPeer(this.webrtcDeviceId, this.webrtcPort);
+      this.webrtcPort = null;
+    }
     for (const item of this.data.items) this.owner.release(item.bytes.length - item.offset);
-    for (const outgoing of [this.data, this.control, ...this.lanes ? Object.values(this.lanes) : []]) {
+    for (const item of this.guardedData.items) this.owner.release(item.bytes.length - item.offset);
+    if (shouldHandoff) {
+      this.handoffUnstartedPendingGuarded(true, incompleteReplacements);
+    } else {
+      if (this.pendingGuardedBytes > 0) {
+        this.owner.release(this.pendingGuardedBytes);
+        this.pendingGuardedBytes = 0;
+      }
+      this.pendingGuarded.length = 0;
+    }
+    for (const outgoing of [this.data, this.guardedData, this.control, ...this.lanes ? Object.values(this.lanes) : [], ...this.bodies]) {
       outgoing.items = [];
       outgoing.queued = 0;
     }
+    this.bodies = [];
     this.streams.clear();
     this.earlySession = [];
+    this.earlyBodies = [];
     this.events.close();
     this.owner.detach(this.id);
   }
 };
-function isPrivate(address) {
-  if (address.includes(":")) return /^(fe80:|fc|fd)/i.test(address);
-  const [a, b] = address.split(".").map(Number);
-  return a === 10 || a === 127 || a === 172 && b >= 16 && b < 32 || a === 192 && b === 168 || a === 100 && b >= 64 && b < 128 || a === 169 && b === 254;
-}
+var isPrivate = isPrivateCandidateAddress;
 
-// ../../packages/agent-net-protocol/src/index.ts (agentNetStunServer)
-var STUN_HOST_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
-function isAgentNetStunHost(value) {
-  if (typeof value !== "string" || value.length === 0 || value.length > 253) return false;
-  const labels = value.split(".");
-  if (!labels.every((label) => STUN_HOST_LABEL.test(label))) return false;
-  if (!labels.every((label) => /^\d+$/.test(label))) return true;
-  return labels.length === 4 && labels.every((label) => Number(label) <= 255 && (label === "0" || !label.startsWith("0")));
-}
-function agentNetStunServer(apiBase, info) {
-  if (!info || typeof info !== "object") return null;
-  const { udpPort, stunHost } = info;
-  if (typeof udpPort !== "number" || !Number.isInteger(udpPort) || udpPort < 1 || udpPort > 65535) return null;
-  if (isAgentNetStunHost(stunHost)) return stunHost + ":" + udpPort;
-  try {
-    return new URL(apiBase).hostname + ":" + udpPort;
-  } catch {
-    return null;
-  }
-}
-
-// ../../packages/agent-net/src/doh.ts (isIpv4Literal)
+// ../../packages/agent-net/src/doh.ts
+var MAX_DOH_BODY_BYTES = 16 * 1024;
 function isIpv4Literal(address) {
   const parts = address.split(".");
   if (parts.length !== 4) return false;
@@ -4549,16 +8372,7 @@ function isIpv4Literal(address) {
   return true;
 }
 
-// ../../packages/agent-net/src/types.ts (isUsableIpv6Candidate)
-function isUsableIpv6Candidate(address) {
-  if (!address.includes(":") || address.includes("%")) return false;
-  if (address === "::" || address === "::1") return false;
-  if (/^(fe[89ab][0-9a-f]:|ff)/i.test(address)) return false;
-  return true;
-}
-
 // native/portable/host.ts
-// Mobile's sanitizeCandidateIps (agentNetRuntime.ts): this phone's interface addresses as direct candidates.
 var sanitizeCandidateIps = (raw) => {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
@@ -4696,10 +8510,9 @@ async function connect(configText, host) {
           );
           const created = transport;
           if (created.supports("stun") || created.supports("relay-udp-v2")) {
-            void host.request(config.baseUrl + "/api/agent-net/info", "GET", "{}", "").then((text) => {
+            void host.request(config.baseUrl + "/api/agent-net/info", "GET", "{}", "").then((text2) => {
               guard();
-              const reply = JSON.parse(text);
-              // host.request hands the response body back as text.
+              const reply = JSON.parse(text2);
               const server = reply.status === 200 && reply.body ? agentNetStunServer(config.baseUrl, JSON.parse(reply.body)) : null;
               if (server) return created.configureUdpServer(server);
             }).catch(() => void 0);
