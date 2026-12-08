@@ -83,10 +83,13 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
   private lastConnectedType: number | undefined;
   private networkPathChanged: boolean = false;
   private networkRevision: number = 0;
+  private onLocalNetworkChanged: (unavailable: boolean) => void;
 
-  constructor(config: AgentNetSocketConfig, guard: () => void) {
+  constructor(config: AgentNetSocketConfig, guard: () => void,
+    onLocalNetworkChanged: (unavailable: boolean) => void = () => {}) {
     this.config = config;
     this.guard = guard;
+    this.onLocalNetworkChanged = onLocalNetworkChanged;
   }
   setCallbacks(callbacks: WsCallbacks): void { this.callbacks = callbacks; }
   connect(_url: string, _headers: Record<string, string>): void {
@@ -158,6 +161,7 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     const urgent = previous !== undefined && (previous.type !== next.type || previous.connected !== next.connected
       || previous.reachable !== next.reachable);
     this.previousNetwork = next;
+    if (previous?.connected !== connected) this.onLocalNetworkChanged(!connected);
     if (!connected) this.networkPathChanged = true;
     else if (next.type !== -1) {
       if (this.lastConnectedType !== undefined && this.lastConnectedType !== next.type) this.networkPathChanged = true;

@@ -1,3 +1,4 @@
+import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
 import { FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
 import { UiListRow } from '../components/common/UiList';
@@ -310,6 +311,7 @@ struct TaskListPage {
   private preferencesHydrated: boolean = false;
   private selectedDeviceNameHint: string = '';
   @State connectionStatus: string = 'connecting';
+  @State private networkUnavailable: boolean = false;
   @State now: number = Date.now();
   @State viewportWidth: number = 0;
   @State viewportHeight: number = 0;
@@ -341,7 +343,6 @@ struct TaskListPage {
 
   private routeParamsInitialized: boolean = false;
   private unsubs: Array<() => void> = [];
-  private clockTimer: number = -1;
   private taskListReconcileTimer: number = -1;
   private taskListLoadInFlight: Map<string, Promise<boolean>> = new Map();
   private taskListReconcileBackoff: TaskListReconcileBackoff = new TaskListReconcileBackoff();
@@ -428,6 +429,7 @@ struct TaskListPage {
     this.hydratePreferences();
     this.initialListTabIndex = this.listTabIndex(this.activeListTab);
     this.connectionStatus = AppServices.instance.client.getStatus();
+    this.networkUnavailable = AppServices.instance.localNetworkUnavailable;
     this.restoreTeammateView();
     this.updateTeammateProjection(true);
     this.refreshTeammates();
@@ -486,6 +488,7 @@ struct TaskListPage {
     }));
     this.unsubs.push(AppServices.instance.onModulePush((_device: string, channel: string,
       payload: Object | undefined): void => {
+      if (channel === 'app-network-unavailable') this.networkUnavailable = payload === true;
       if (channel !== 'app-foreground') return;
       this.pluginIconTargets = '';
       this.pluginIconGeneration++;
@@ -503,9 +506,7 @@ struct TaskListPage {
     AppServices.instance.syncSessionSubscriptions();
     // Mobile 同源语义：进入列表先做一轮权威对账；push 仍是实时主路径。
     void this.refreshTaskList(false);
-    this.clockTimer = setInterval(() => {
-      this.now = Date.now();
-    }, 60_000);
+    this.unsubs.push(AppServices.instance.minuteClock.subscribe((now: number): void => { this.now = now; }));
     // best-effort push 可能在弱网/订阅恢复窗口丢失；前台可见时低频补拉最终收敛。
     this.taskListReconcileTimer = setInterval(() => {
       this.reconcileTaskLists();
@@ -558,10 +559,6 @@ struct TaskListPage {
       unsubscribe();
     }
     this.unsubs = [];
-    if (this.clockTimer >= 0) {
-      clearInterval(this.clockTimer);
-      this.clockTimer = -1;
-    }
     if (this.taskListReconcileTimer >= 0) {
       clearInterval(this.taskListReconcileTimer);
       this.taskListReconcileTimer = -1;
@@ -2945,7 +2942,7 @@ struct TaskListPage {
     Stack() {
     HdsNavigation() {
       Column() {
-      if (this.connectionStatus !== 'online') {
+      if (this.selectedConnectionNotice().kind === 'computer-offline') {
         this.connectionBanner()
       }
       if (this.searchOpen && (!this.usageOpen || this.splitLayoutEnabled())) {
@@ -3296,9 +3293,9 @@ struct TaskListPage {
 
   private teammateOfflineDeviceIds(): string[] {
     // A restored task device starts with online=false, but it is not live presence.
-    if (this.connectionStatus !== 'online' || !this.teammateDirectoryKnown) return [];
+    if (this.connectionStatus !== 'online' || this.networkUnavailable || !this.teammateDirectoryKnown) return [];
     return this.devices.filter((device: PresenceSnapshot): boolean =>
-      device.remoteControlEnabled && !device.online).map((device: PresenceSnapshot): string => device.deviceId);
+      AppServices.instance.tasks.confirmedComputerOffline(device.deviceId)).map((device: PresenceSnapshot): string => device.deviceId);
   }
 
   private teammateRunning(row: TeammateRosterEntry): boolean {
@@ -3613,6 +3610,13 @@ struct TaskListPage {
       uiMenuOptions((): void => { this.sortMenuOpen = false; }, Placement.BottomRight, 'sort-menu'))
   }
 
+  private selectedConnectionNotice(): HomeConnectionNotice {
+    const id = this.selectedDeviceId;
+    const device = this.devices.find((peer: PresenceSnapshot): boolean => peer.deviceId === id);
+    return homeConnectionNotice(this.connectionStatus, this.networkUnavailable, id, device?.deviceName ?? '',
+      AppServices.instance.tasks.confirmedComputerOffline(id));
+  }
+
   @Builder
   connectionBanner() {
     Row({ space: 8 }) {
@@ -3622,7 +3626,8 @@ struct TaskListPage {
         .fill(this.connectionStatus === 'connecting'
           ? readingStatusColor('attention', this.friendlyStatus, $r('app.color.warn'))
           : readingStatusColor('error', this.friendlyStatus, $r('app.color.text_tertiary')))
-      Text(this.connectionStatus === 'connecting' ? '正在连接电脑…' : '连接已断开，任务可能不是最新状态')
+      Text(this.v12String('v143_computer_offline', this.selectedConnectionNotice().deviceName
+        || this.v12String('v134_unnamed_computer')))
         .fontSize(12)
         .fontColor($r('app.color.text_secondary'))
         .maxLines(1)
@@ -4928,7 +4933,9 @@ struct TaskListPage {
             MenuItem({
               symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.display')),
               content: this.displayDeviceName(device.deviceId, device.deviceName),
-              labelInfo: this.deviceCanOpen(device) ? undefined : this.v12String('v131_offline'),
+              labelInfo: homeConnectionNotice(this.connectionStatus, this.networkUnavailable, device.deviceId,
+                device.deviceName, AppServices.instance.tasks.confirmedComputerOffline(device.deviceId)).kind
+                === 'computer-offline' ? this.v12String('v131_offline') : undefined,
             })
               .selected(this.selectedDeviceId === device.deviceId)
               .selectIcon(true)

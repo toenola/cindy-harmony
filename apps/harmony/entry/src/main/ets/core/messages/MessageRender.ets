@@ -12,6 +12,7 @@
  * 供消息动作（复制/Fork/Rewind）与媒体识别使用。
  */
 
+import { ToolPresentationHints, toolPresentationHints } from './ToolPresentationHints';
 import {
   RemoteMessage, readStr, readObj, readAny,
 } from '../tasks/TaskModels';
@@ -581,6 +582,7 @@ function hasSubagentPlanOwner(message: RemoteMessage): boolean {
 
 /** 单个工具调用（含配对结果）。 */
 export class RenderToolItem {
+  hints: ToolPresentationHints = new ToolPresentationHints();
   seq: number = 0;
   toolUseId: string = '';
   toolName: string = '';
@@ -786,6 +788,7 @@ export function contentPreview(content: Object | undefined): string {
 
 /** 解析结果：tool_use 消息的结构化提取。 */
 export class ToolUseInfo {
+  hints: ToolPresentationHints = new ToolPresentationHints();
   toolUseId: string = '';
   toolName: string = '';
   /** 完整 input JSON（todo/plan 解析用，不截断）。 */
@@ -799,6 +802,7 @@ export function parseToolUse(message: RemoteMessage): ToolUseInfo {
   const content = message.content;
   const info = new ToolUseInfo();
   info.toolUseId = message.toolUseId;
+  info.hints = toolPresentationHints(content);
   let input: Object | undefined = undefined;
   if (content !== undefined && typeof content === 'object' && !Array.isArray(content)) {
     const record = content as Record<string, Object>;
@@ -862,6 +866,13 @@ function hasStructuredToolFailure(record: Record<string, Object>): boolean {
       : Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null) return true;
   }
   return false;
+}
+
+function toolFailureClassificationName(tool: ToolUseInfo): string {
+  if (tool.hints.machineName) return 'mcp__' + tool.hints.machineName;
+  if (tool.hints.kind === 'read') return 'Read';
+  if (tool.hints.kind === 'search') return 'Grep';
+  return tool.toolName;
 }
 
 export function toolResultHasError(message: RemoteMessage, toolName: string = ''): boolean {
@@ -1810,6 +1821,7 @@ function buildLinearRenderItems(
   // 结果必须只作为 tool_use 的 secondary body 消费。之前把 tool_result 再建成一个
   // tool_group，导致同一条 Bash 在鸿蒙端出现两次，正是截图里“重复调用 bash”的来源。
   const toolNameByUseId = new Map<string, string>();
+  const toolFailureNameByUseId = new Map<string, string>();
   const resultByUseId = new Map<string, string>();
   const resultAtByUseId = new Map<string, string>();
   const resultErrorByUseId = new Map<string, boolean>();
@@ -1837,6 +1849,7 @@ function buildLinearRenderItems(
       const tool = parseToolUse(m);
       if (tool.toolUseId.length > 0) {
         toolNameByUseId.set(tool.toolUseId, tool.toolName);
+        toolFailureNameByUseId.set(tool.toolUseId, toolFailureClassificationName(tool));
       }
     }
   }
@@ -1848,7 +1861,7 @@ function buildLinearRenderItems(
     settledUseIds.add(useId);
     resultAtByUseId.set(useId, m.createdAt);
     const fullResult = readToolResult(`use:${useId}`, contentPreview(m.content));
-    if (toolResultHasError(m, toolNameByUseId.get(useId) ?? '')) resultErrorByUseId.set(useId, true);
+    if (toolResultHasError(m, toolFailureNameByUseId.get(useId) ?? '')) resultErrorByUseId.set(useId, true);
     const media = extractToolResultImages(fullResult);
     const richMedia = extractToolResultMedia(fullResult);
     if (media.length > 0) mediaByUseId.set(useId, media);
@@ -1865,7 +1878,7 @@ function buildLinearRenderItems(
     if (use.role !== 'tool_use' || result.role !== 'tool_result') continue;
     const useInfo = parseToolUse(use);
     adjacentSettledMessageIds.add(use.id);
-    if (toolResultHasError(result, useInfo.toolName)) adjacentErrorMessageIds.add(use.id);
+    if (toolResultHasError(result, toolFailureClassificationName(useInfo))) adjacentErrorMessageIds.add(use.id);
     const fullResult = readToolResult(`adjacent:${use.id}`, contentPreview(result.content));
     const media = extractToolResultImages(fullResult);
     const richMedia = extractToolResultMedia(fullResult);
@@ -1950,6 +1963,7 @@ function buildLinearRenderItems(
         task.toolUseId = tool.toolUseId;
         task.toolName = tool.toolName;
         task.inputRaw = tool.inputRaw;
+        task.hints = tool.hints;
         task.inputText = tool.inputText;
         task.createdAt = m.createdAt;
         task.agentTaskStatus = m.agentTaskStatus;
@@ -2000,6 +2014,7 @@ function buildLinearRenderItems(
       item.toolUseId = tool.toolUseId;
       item.toolName = tool.toolName;
       item.inputRaw = tool.inputRaw;
+      item.hints = tool.hints;
       item.inputText = tool.inputText.length > 0 ? summarizeText(tool.inputText) : '';
       item.diff = buildToolDiff(tool.toolName, tool.inputRaw);
       if (item.toolUseId.length > 0 && settledUseIds.has(item.toolUseId)) {

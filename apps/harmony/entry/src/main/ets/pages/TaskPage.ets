@@ -317,6 +317,7 @@ import {
   SystemCardRow,
   compactBoundaryTitle,
   deriveSystemCardPresentation,
+  taskMoveReadOnlyReason,
 } from '../core/messages/SystemCardPresentation';
 import {
   LearnCommandMatch,
@@ -1212,7 +1213,9 @@ export struct TaskPageContent {
   @State armedPermissionFingerprint: string = '';
   /** 当前设备是否关闭远程控制（只读提示）。 */
   @State deviceDisabled: boolean = false;
+  @State private moveReadOnlyNotice: string = '';
   /** 活动工作组的实时计时基准；与 Mobile 每 500ms 刷新一次。 */
+  @State messageClockNowMs: number = Date.now();
   @State workClockNowMs: number = Date.now();
   private workClockTimer: number = -1;
   /** 服务端生成指标；只有明确可靠且仍在生成时才显示 tok/s。 */
@@ -1506,6 +1509,7 @@ export struct TaskPageContent {
     this.unsubs.push(AppServices.instance.onCatalogRevoked((device: string): void => {
       if (device === this.deviceId) this.retireCatalogs();
     }));
+    this.unsubs.push(AppServices.instance.minuteClock.subscribe((now: number): void => { this.messageClockNowMs = now; }));
     let catalogOwner = AppServices.instance.catalogOwnerScope;
     this.unsubs.push(AppServices.instance.onStatus((status: string): void => {
       if (catalogOwner !== AppServices.instance.catalogOwnerScope) {
@@ -1747,6 +1751,7 @@ export struct TaskPageContent {
       this.syncTeammate();
       this.syncMessagePresentationSources();
       this.deviceDisabled = this.checkDeviceDisabled();
+      this.syncTaskMoveNotice();
       this.syncCatalogPresence();
       this.syncMessageCount();
       this.syncComposerContextState();
@@ -1755,6 +1760,7 @@ export struct TaskPageContent {
     }));
     this.syncSessionTitle();
     this.deviceDisabled = this.checkDeviceDisabled();
+    this.syncTaskMoveNotice();
     this.syncMessageCount();
     this.syncComposerContextState();
 
@@ -3903,6 +3909,7 @@ export struct TaskPageContent {
   }
 
   private send(): void {
+    if (this.session()?.taskMove !== undefined) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const serialized: SerializedComposerDocument = serializeComposerDocument(this.composerDocument);
     const text = serialized.text;
@@ -4050,7 +4057,7 @@ export struct TaskPageContent {
   private canSendRichMessage(): boolean {
     return this.paneActive && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch
       && !this.sending && !this.deviceDisabled && !this.leavingDetailPage
-      && !this.isCreationBlockingRemoteOps() && this.session() !== undefined
+      && !this.isCreationBlockingRemoteOps() && this.session() !== undefined && this.session()?.taskMove === undefined
       && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions);
   }
 
@@ -6575,8 +6582,14 @@ export struct TaskPageContent {
     return -1;
   }
 
+  private syncTaskMoveNotice(): void {
+    this.moveReadOnlyNotice = taskMoveReadOnlyReason(this.session()?.taskMove,
+      (key: string, args: string[]): string => this.v12String(key, ...args));
+  }
+
   private headerNotice(): string {
     if (this.deviceDisabled) return '设备已关闭远程控制，仅可查看';
+    if (this.moveReadOnlyNotice) return this.moveReadOnlyNotice;
     if (!this.initialLoadResolved && this.showInitialSync) return '正在同步';
     if (this.loadFailed) return '同步失败';
     if (this.pendingInteractions.length > 0) return `待处理 ${this.pendingInteractions.length}`;
@@ -6758,6 +6771,7 @@ export struct TaskPageContent {
 
   private composerEnabledForInput(): boolean {
     return this.incomingDraftRestored && !this.incomingImportBusy && !this.incomingHandoff && !this.deviceDisabled && !this.leavingForCreationEdit
+      && !this.moveReadOnlyNotice
       && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions);
   }
 
@@ -6766,7 +6780,8 @@ export struct TaskPageContent {
   }
 
   private canSend(): boolean {
-    if (this.sending || this.incomingImportBusy || this.deviceDisabled || this.pickingImages || this.pickingFiles) return false;
+    if (this.sending || this.incomingImportBusy || this.deviceDisabled || this.pickingImages || this.pickingFiles
+      || this.session()?.taskMove !== undefined) return false;
     if (!this.incomingDraftRestored || ((this.incomingBlocked || !this.incomingDocumentReady()) && !this.editingQueueClientId && !this.editingMessageClientId)) return false;
     if (pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) return false;
     if (!this.imageQueue.allSettled() || !this.fileQueue.allSettled()) return false;
@@ -10587,7 +10602,7 @@ export struct TaskPageContent {
   @Builder
   renderItem(item: RenderItem) {
     if (item.type === 'message') {
-      if (!(item as RenderMessageItem).hidden) {
+      if (!(item as RenderMessageItem).hidden && (item as RenderMessageItem).message?.systemCardType !== 'task-move') {
         if ((item as RenderMessageItem).kind === 'ask_user') {
           this.askHistoryBlock(item as RenderMessageItem)
         } else if ((item as RenderMessageItem).orcaCard !== null) {
@@ -11304,7 +11319,7 @@ export struct TaskPageContent {
         && this.historyPreviewLines(item).length > 0) {
         this.hostedWorkPreview(this.historyPreviewLines(item), item.key)
       } else if (item.isStreaming && !this.isIn(this.expandedWorkGroups, item.key)) {
-        this.localWorkPreview(workPreviewRows(item), item.key)
+        this.localWorkPreview(workPreviewRows(item, undefined, this.v12String('v143_tool_wait')), item.key)
       }
 
       if (this.isIn(this.expandedWorkGroups, item.key)) {
@@ -11677,6 +11692,7 @@ export struct TaskPageContent {
     return deriveSystemCardPresentation(
       item.message.systemCardType,
       item.message.systemCardData,
+      (key: string, args: string[]): string => this.v12String(key, ...args),
     );
   }
 
@@ -14147,7 +14163,7 @@ export struct TaskPageContent {
 
   @Builder
   projectedToolRows(t: RenderToolItem) {
-    ForEach(projectToolUseActions(t.toolName, t.inputRaw, t.inputText),
+    ForEach(projectToolUseActions(t.toolName, t.inputRaw, t.inputText, t.hints, this.v12String('v143_tool_wait')),
       (action: ToolActionPresentation) => {
         this.toolRow(t, action)
       },
@@ -15348,7 +15364,7 @@ export struct TaskPageContent {
   private timeLabel(iso: string): string {
     const timestamp = new Date(iso).getTime();
     if (!Number.isFinite(timestamp)) return '';
-    const now = Date.now();
+    const now = this.messageClockNowMs;
     const diff = Math.max(0, now - timestamp);
     if (diff < 60000) return '刚刚';
     if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`;

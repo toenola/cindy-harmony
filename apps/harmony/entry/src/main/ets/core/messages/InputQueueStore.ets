@@ -1,3 +1,4 @@
+import { taskMoveReadOnly } from '../tasks/TaskModels';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
 import { RemoteReadRetries } from './RemoteReadRetries';
 import { common } from '@kit.AbilityKit';
@@ -545,6 +546,12 @@ export class InputQueueStore {
     this.client = client;
   }
 
+  private taskMoveBlocked: (deviceId: string, sessionId: string) => boolean = () => false;
+
+  setTaskMoveBlocked(resolve: (deviceId: string, sessionId: string) => boolean): void {
+    this.taskMoveBlocked = resolve;
+  }
+
   setLinkOpener(fn: (deviceId: string) => Promise<void>): void {
     this.linkOpener = fn;
   }
@@ -694,6 +701,7 @@ export class InputQueueStore {
   }
 
   private canSendInputDelivery(deviceId: string, sessionId: string, clientId: string): boolean {
+    if (this.taskMoveBlocked(deviceId, sessionId)) return false;
     if ((this.remoteEvidenceBySession.get(sessionId)?.get(clientId) ?? 0) !== 0) return false;
     const delivery = this.localDeliveries.get(sessionId)?.get(clientId);
     if (delivery === undefined || delivery.deviceId !== deviceId) {
@@ -1575,6 +1583,7 @@ export class InputQueueStore {
   /** Composer 清空前同步取得本机所有权；失败时页面仍保留输入与附件。 */
   reserveDocument(deviceId: string, session: RemoteSession, serialized: SerializedComposerDocument,
     images: RemoteImageRef[], files: RemoteSerializedAttachment[], stableClientId: string = ''): string {
+    if (this.taskMoveBlocked(deviceId, session.id) || taskMoveReadOnly(session)) return '';
     const item = this.buildQueuedMessage(session, serialized, images, files, stableClientId);
     this.outbox(deviceId).put(deviceId, session.id, item.raw, false);
     return item.clientId;
@@ -1625,6 +1634,7 @@ export class InputQueueStore {
   ): Promise<string> {
     this.rememberSessionDevice(deviceId, session.id);
     if (!this.sessionDeviceMatches(session.id, deviceId)) return '';
+    if (this.taskMoveBlocked(deviceId, session.id) || taskMoveReadOnly(session)) return '';
     if (stableClientId.length > 0) {
       const existing = this.findItem(session.id, stableClientId, deviceId);
       if (existing !== null) {
@@ -2974,6 +2984,9 @@ export class InputQueueStore {
       delivery.sendingAttempts += 1;
     }
     const guardedPreSend = (): void => {
+      if (channel === 'maker:input:enqueue' && this.taskMoveBlocked(deviceId, sessionId)) {
+        throw new DlError('CANCELLED', 'Input delivery scope changed', false);
+      }
       if (preSend !== undefined) preSend();
       if (delivery !== undefined && (scopeGeneration !== this.usageLimitScopeGeneration
         || client !== this.client || client.connectionIdentity(deviceId) !== connection

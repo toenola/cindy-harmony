@@ -1,3 +1,4 @@
+import { waitDuration } from './WaitDuration';
 import { readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
 
 function shortHistoryTarget(target: string): string {
@@ -46,6 +47,11 @@ function formatHistoryDescriptor(descriptor: Record<string, Object>, toolName: s
   if (kind === 'web') {
     return historyActionLabel(readStr(descriptor, 'mode') === 'fetch' ? 'fetch' : 'search',
       shortHistoryTarget(readStr(descriptor, 'target')), text);
+  }
+  if (kind === 'wait') {
+    const duration = waitDuration(descriptor);
+    const label = text('v143_tool_wait', []);
+    return duration ? label + ' ' + duration : label;
   }
   if (kind === 'todo') return text('v132_history_action_update_todos', []);
   if (kind === 'task') return readStr(descriptor, 'description') || toolName;
