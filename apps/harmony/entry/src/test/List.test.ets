@@ -1,4 +1,5 @@
 import v143MessageStateTests from './V143MessageState.test';
+import v143VisualsTests from './V143Visuals.test';
 import voiceRefinementTests from './VoiceRefinement.test';
 import voiceHoldFeedbackTests from './VoiceHoldFeedback.test';
 import voiceAsrFrameTests from './VoiceAsrFrame.test';
@@ -42,6 +43,7 @@ import v133PresentationTests from './V133Presentation.test';
 
 export default function testsuite() {
   v143MessageStateTests();
+  v143VisualsTests();
   voiceHoldFeedbackTests();
   voiceAsrFrameTests();
   voiceRefinementTests();

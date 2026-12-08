@@ -60,6 +60,8 @@ import { TeammateAvatar } from '../components/TeammateAvatar';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 import { TeammateSettingsPanel } from '../components/TeammateSettingsPanel';
 import { OrcaWorker } from '../core/tasks/OrcaCollaboration';
+import { OrcaWorkerDraft, OrcaWorkerEntry, OrcaWorkerModelChoice, orcaWorkerEntry } from '../core/tasks/OrcaWorkerCreation';
+import { WorkerCreateSheet } from '../components/task/WorkerCreateSheet';
 import { ORCA_DETAIL_MIN_WIDTH, orcaLeadPaneWidth } from './TaskSplitLayout';
 import { providerCatalogUnavailable } from '../core/ComposerCatalog';
 /**
@@ -78,6 +80,19 @@ import { providerCatalogUnavailable } from '../core/ComposerCatalog';
 import { KeyboardAvoidMode, LengthMetrics, router, window, display } from '@kit.ArkUI';
 import { LevelMode } from '@kit.ArkUI';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { TaskMoveDivider } from '../components/task/TaskMoveDivider';
+import { ModelSourceRail } from '../components/model-picker/ModelSourceRail';
+import { ModelProviderGroupHeading } from '../components/model-picker/ModelProviderGroupHeading';
+import { pickerComputerSources, pickerPillPresentation, pickerSourceKey } from '../core/model-routing/ModelPickerPresentation';
+import { ComposerPillChoice, composerPillChoices, pillSpeedFromRow, rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
+import {
+  MODEL_SOURCE_ALL, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource, filterPluginsBySource,
+  modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
+} from '../core/model-routing/ModelSourceRail';
+import { ModelQuotaPresentation } from '../core/messages/ModelQuotaPool';
+import { WorkRhythmBar, WorkRhythmOverview } from '../components/task/WorkRhythmBar';
+import { WorkRhythmPresentation, projectWorkRhythm } from '../core/messages/WorkRhythmPresentation';
+import { WorkRhythmCountView, encodeWorkRhythm, workRhythmCountViews } from '../core/messages/WorkRhythmEncoding';
 import { uiMenuOptions, uiOverlayTrace, uiOverlayBuildId, uiConfirm, uiConfirmCopy, uiToast, UiSheetActionRow } from '../components/common/UiOverlay';
 import {
   BlurStrategy,
@@ -100,7 +115,9 @@ import {
 import { PluginEngineMark } from '../components/PluginEngineMark';
 import { isPluginEngineSession, pluginEngineKey } from '../core/plugin-engines/PluginEngines';
 import { AccountUsageSummary, AccountUsageWindow, projectAccountUsage } from '../core/messages/AccountUsage';
-import { modelQuotaCopy, ModelPickerQuota, modelQuotaKey, modelQuotaLine, readModelPickerQuotas } from '../core/messages/ModelPickerQuota';
+import {
+  modelQuotaCopy, ModelPickerQuota, modelQuotaKey, modelQuotaLine, presentModelQuota, projectModelQuota, readModelPickerQuotas,
+} from '../core/messages/ModelPickerQuota';
 import { HistoryWorkPresentation } from '../core/messages/HistoryWorkPresentation';
 import { formatHistoryWorkLine } from '../core/messages/HistoryLinePresentation';
 import { harmonyV12String } from '../core/HarmonyStrings';
@@ -202,8 +219,10 @@ import { SessionMetaPatch, unwrapInvokeResult } from '../core/tasks/TaskStore';
 import { RemoteMessage, RemoteSession, parseSession, readBool, readNum, readObj, readStr, recordOrEmpty } from '../core/tasks/TaskModels';
 import {
   NewSessionCreationTask,
+  NewSessionRecoveryPresentation,
   shouldBlockNewSessionRemoteOperation,
 } from '../core/tasks/NewSessionCreationStore';
+import { PendingInputDeleteIntent } from '../core/messages/InputQueueStore';
 import {
   handoffTaskSplitRouteSelection,
   cancelTaskSplitRouteSelection,
@@ -536,6 +555,7 @@ struct TaskQueueInlineAction {
   @Prop label: string = '';
   @Prop symbol: Resource = $r('sys.symbol.xmark');
   @Prop cta: boolean = false;
+  @Prop danger: boolean = false;
   @Prop actionEnabled: boolean = false;
   action: () => void = (): void => {};
 
@@ -546,13 +566,13 @@ struct TaskQueueInlineAction {
           .fontSize(uiFontSize(14))
           .fontColor([this.cta
             ? $r('app.color.chat_cta_text')
-            : $r('app.color.text_secondary')])
+            : this.danger ? $r('app.color.danger') : $r('app.color.text_secondary')])
         Text(this.label)
           .fontSize(uiFontSize(12))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.cta
             ? $r('app.color.chat_cta_text')
-            : $r('app.color.text_primary'))
+            : this.danger ? $r('app.color.danger') : $r('app.color.text_primary'))
       }
       .alignItems(VerticalAlign.Center)
     }
@@ -853,6 +873,8 @@ export struct TaskPageContent {
   @State newSessionCreationStatus: string = '';
   @State newSessionCreationError: string = '';
   @State newSessionCreationClientId: string = '';
+  @State newSessionRecovery: NewSessionRecoveryPresentation = new NewSessionRecoveryPresentation();
+  @State creationModelRecovery: boolean = false;
   @State selectedQueueClientId: string = '';
   @State editingQueueClientId: string = '';
   /** 全屏查看中的 Mermaid 图表源码；空 = 未打开（v1.3.5 D1）。 */
@@ -1076,6 +1098,7 @@ export struct TaskPageContent {
   /** 详情页任务菜单沿用列表页同一套受控操作，不依赖系统 ActionSheet 的不透明状态。 */
   @State @Watch('onAccountUsageMenuChanged') sessionActionOpen: boolean = false;
   @State sourceBadgeSheetOpen: boolean = false;
+  @State workerCreateOpen: boolean = false;
   @State sourceBadgeSheetTitle: string = '';
   @State sourceBadgeSheetMessage: string = '';
   @State sourceBadgeSheetSettings: boolean = false;
@@ -1661,11 +1684,14 @@ export struct TaskPageContent {
     this.creationDraftHandoffDone = false;
     this.leavingForCreationEdit = false;
     this.sideChatClosed = false; this.sideChatPickerOpen = false; this.sideChatRows = [];
+    this.workerCreateOpen = false;
     this.sideChatBusy = false; this.sideChatLoading = false; this.sideChatError = '';
     this.sideChatParent = undefined; this.sideChatSupportsChildId = false; this.sideChatLoadGeneration++;
     this.newSessionCreationStatus = '';
     this.newSessionCreationError = '';
     this.newSessionCreationClientId = '';
+    this.newSessionRecovery = new NewSessionRecoveryPresentation();
+    this.creationModelRecovery = false;
     this.initialScrolled = false;
     this.initialScrollSettling = true;
     this.initialScrollGeneration += 1;
@@ -1903,6 +1929,7 @@ export struct TaskPageContent {
     this.newSessionCreationStatus = task?.status ?? '';
     this.newSessionCreationError = task?.error ?? '';
     this.newSessionCreationClientId = task?.firstMessageClientId ?? '';
+    this.newSessionRecovery = AppServices.instance.newSessionCreations.getRecoveryPresentation(this.sessionId);
     if (task?.status === 'enqueue-failed' && !this.creationDraftHandoffDone) {
       this.handoffFailedFirstMessage(task);
     }
@@ -2705,7 +2732,8 @@ export struct TaskPageContent {
     return this.browsingCurrentAgent() ? this.fastModeCapability : this.alternateFastModeCapability;
   }
 
-  @State private pickerAllProviders: boolean = false;
+  @State private pickerAllProviders: boolean = true;
+  @State private pickerSourceFilter: string = MODEL_SOURCE_ALL;
   @State private pickerModelSearch: string = '';
   @State private pickerDetails: ComposerModelOption | null = null;
   @State private pickerCatalogPayload: Object | undefined = undefined;
@@ -2767,6 +2795,61 @@ export struct TaskPageContent {
   private pickerGroups(): ComposerModelGroup[] {
     if (!this.pickerAllProviders) return pickerVisibleGroups(this.groupedModelOptions(),
       this.pickerCurrentProvider()?.key ?? '', false, this.pickerModelSearch);
+    return filterGroupsBySource(pickerFavorites(pickerVisibleGroups(groupComposerModelOptions(this.pickerAllOptions()), '', true,
+      this.pickerModelSearch), this.pickerFavoriteItems), this.pickerEffectiveSource(), this.deviceId);
+  }
+
+  private pickerHostName(): string {
+    return AppServices.instance.tasks.deviceList.find((device: PresenceSnapshot): boolean =>
+      device.deviceId === this.deviceId)?.deviceName ?? '';
+  }
+
+  private currentPickerSourceKey(): string {
+    if (isPluginEngineSession(this.composerEngineKind(), this.composerEngineProvider())) {
+      const engine = new PluginEngine();
+      engine.providerId = this.composerEngineProvider();
+      engine.deviceId = this.currentAgentDeviceId() ?? '';
+      return pluginSourceKey(engine, this.deviceId);
+    }
+    const current = this.pickerCurrentProvider()?.options.find((option: ComposerModelOption): boolean =>
+      this.modelOptionIsCurrent(option));
+    if (current === undefined) return MODEL_SOURCE_ALL;
+    return current.providerId || current.pickerHarness ? pickerSourceKey(current, this.deviceId)
+      : JSON.stringify([current.agentDeviceId || this.deviceId, this.composerAgentKind(), current.pickerProviderAccount]);
+  }
+
+  private pickerSourceTiles(): ModelSourceTile[] {
+    const labels = new ModelSourceRailLabels();
+    labels.all = this.v12String('v143_ui_source_all');
+    labels.favorites = this.v12String('v143_ui_source_favorites');
+    labels.smart = this.v12String('v143_ui_source_smart');
+    return modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.deviceId, this.pickerHostName()),
+      this.pickerPluginRows, this.deviceId, this.pickerHostName(),
+      this.pickerFavoritesReady && this.pickerFavoriteItems.length > 0,
+      (this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0,
+      labels);
+  }
+
+  private pickerEffectiveSource(): string {
+    return this.pickerSourceFilter;
+  }
+
+  private pickerSourceQuota(tile: ModelSourceTile): ModelQuotaPresentation {
+    if (tile.kind !== 'provider') return new ModelQuotaPresentation();
+    const option = this.pickerAllOptions().find((row: ComposerModelOption): boolean =>
+      pickerSourceKey(row, this.deviceId) === tile.key && (row.subscription || row.openAiSubscription));
+    return option === undefined ? new ModelQuotaPresentation()
+      : presentModelQuota(projectModelQuota(option, this.deviceId, this.modelQuotaValues, Date.now(), [],
+        modelQuotaCopy(this.getUIContext().getHostContext())));
+  }
+
+  private selectPickerSource(key: string): void {
+    this.pickerAllProviders = true;
+    this.pickerSourceFilter = key;
+    this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+  }
+
+  private pickerAllOptions(): ComposerModelOption[] {
     const options: ComposerModelOption[] = [];
     for (const harness of MODEL_AGENT_KINDS) {
       if (harness !== this.composerAgentKind() && !this.canSwitchSessionAgent()) continue;
@@ -2778,8 +2861,7 @@ export struct TaskPageContent {
         options.push(row);
       }
     }
-    return pickerFavorites(pickerVisibleGroups(groupComposerModelOptions(options), '', true, this.pickerModelSearch),
-      this.pickerFavoriteItems);
+    return options;
   }
 
   private async togglePickerFavorite(option: ComposerModelOption): Promise<void> {
@@ -2803,36 +2885,22 @@ export struct TaskPageContent {
 
   @Builder
   pickerSearchHeader() {
-    Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(4) } }) {
+    Column({ space: 4 }) {
       TextInput({ placeholder: '搜索模型…', text: this.pickerModelSearch })
-        .height(44).constraintSize({ minWidth: 152, maxWidth: '100%' }).flexBasis(152).flexGrow(2).fontColor($r('app.color.text_primary'))
+        .height(44).width('100%').fontColor($r('app.color.text_primary'))
         .placeholderColor($r('app.color.text_secondary')).backgroundColor($r('app.color.bg_chip'))
         .onChange((value: string) => { this.pickerModelSearch = value; })
-      Button() {
-        Row({ space: 6 }) {
-        if (!this.pickerAllProviders && (this.pickerCurrentProvider()?.options[0]?.providerId === 'openai'
-          || this.pickerCurrentProvider()?.options[0]?.providerId === 'anthropic')) {
-          Image(this.pickerCurrentProvider()?.options[0]?.providerId === 'openai' ? $r('app.media.usage_provider_openai')
-            : $r('app.media.usage_provider_anthropic'))
-            .width(16).height(16).objectFit(ImageFit.Contain).fillColor($r('app.color.text_secondary'))
-        } else {
-          SymbolGlyph($r('sys.symbol.square_grid_2x2')).fontSize(15).fontColor([$r('app.color.text_secondary')])
-        }
-        Text(this.pickerAllProviders ? '全部模型' : (this.pickerProviderTitle(this.pickerCurrentProvider()) || '全部模型'))
-          .fontColor($r('app.color.text_primary'))
-          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .flexShrink(1).textAlign(TextAlign.End)
-        }.justifyContent(FlexAlign.End)
-      }
-      .type(ButtonType.Normal).constraintSize({ minWidth: 128, maxWidth: '100%', minHeight: 44 })
-      .flexBasis(128).flexGrow(1)
-      .padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent)
-      .accessibilityText(this.pickerAllProviders ? '全部模型' : (this.pickerProviderTitle(this.pickerCurrentProvider()) || '全部模型'))
-      .onClick(() => {
-        this.pickerAllProviders = !this.pickerAllProviders;
-        this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+        .margin({ left: 12, right: 12 })
+        .constraintSize({ maxWidth: 'calc(100% - 24vp)' })
+      ModelSourceRail({
+        tiles: this.pickerSourceTiles(),
+        selectedKey: this.pickerEffectiveSource(),
+        quotaFor: (tile: ModelSourceTile): ModelQuotaPresentation => this.pickerSourceQuota(tile),
+        railLabel: this.v12String('v143_ui_source_rail'),
+        railEnabled: !this.contextRpcBusy,
+        onSelect: (key: string): void => this.selectPickerSource(key),
       })
-    }.width('100%').padding({ left: 12, right: 12, bottom: 4 })
+    }.width('100%').padding({ bottom: 4 })
   }
 
   private groupedModelOptions(): ComposerModelGroup[] {
@@ -3014,6 +3082,29 @@ export struct TaskPageContent {
     }
   }
 
+  private composerPillChoices(): ComposerPillChoice[] {
+    if (this.pendingAgentSwitchIntent !== null || this.runtimeRouteLocked() || !this.browsingCurrentAgent()) return [];
+    const option = this.currentModelOption();
+    if (option === null) return [];
+    const pill = pickerPillPresentation(option, this.modelEffortForRow(option), pillSpeedFromRow(this.modelSpeedForRow(option)));
+    const speeds: string[] = [];
+    if (this.visibleFastModeCapability() && option.supportsFastMode) {
+      speeds.push('normal', 'fast');
+      if (this.modelRowSupportsUltrafast(option)) speeds.push('ultrafast');
+    }
+    return composerPillChoices(pill, speeds,
+      (id: string): string => option.effortDisplayNames[id] ?? this.effortOptionLabel(id, id),
+      (id: string): string => this.v12String(id === 'ultrafast' ? 'v133_speed_ultrafast'
+        : id === 'fast' ? 'v133_speed_fast' : 'v133_speed_standard'));
+  }
+
+  private applyPillChoice(choice: ComposerPillChoice): void {
+    const option = this.currentModelOption();
+    if (option === null) return;
+    if (choice.group === 'effort') this.setModelRowEffortById(option, choice.id);
+    else this.setModelRowSpeed(option, rowSpeedFromPill(choice.id));
+  }
+
   private currentModelOption(): ComposerModelOption | null {
     const source = this.visibleModelOptions();
     for (let i = 0; i < source.length; i++) {
@@ -3127,10 +3218,14 @@ export struct TaskPageContent {
       return;
     }
     if (this.sending || this.contextRpcBusy || this.deviceDisabled
-      || this.isCreationBlockingRemoteOps()) return;
+      || (this.isCreationBlockingRemoteOps() && !(page === 'model' && this.creationModelRecovery))) {
+      this.creationModelRecovery = false;
+      return;
+    }
     if (this.modelAgentTab.length === 0) this.modelAgentTab = this.currentAgentTab();
     if (page === 'model') {
-      this.pickerAllProviders = isPluginEngineSession(this.composerEngineKind(), this.composerEngineProvider());
+      this.pickerAllProviders = true;
+      this.pickerSourceFilter = this.currentPickerSourceKey();
       this.pickerModelSearch = '';
       this.modelPickerPositionPending = true;
       this.modelPickerUserMoved = false;
@@ -3252,6 +3347,7 @@ export struct TaskPageContent {
     if (page === 'model') {
       this.composerModelPopupOpen = false;
       this.modelEffortPickerKey = '';
+      this.creationModelRecovery = false;
     }
   }
 
@@ -3497,6 +3593,11 @@ export struct TaskPageContent {
 
   private async selectComposerModel(option: ComposerModelOption, windowConfirmed: boolean = false,
     locationConfirmed: boolean = false, ticket: ModelRoutingTicket | null = null, offer: ModelRoutingOffer | null = null): Promise<void> {
+    if (this.creationModelRecovery) {
+      this.cancelRoutingSelection(ticket);
+      await this.applyCreationRecoveryModel(option);
+      return;
+    }
     if (this.runtimeRouteLocked() || this.deviceDisabled || this.isCreationBlockingRemoteOps()
       || pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) {
       this.cancelRoutingSelection(ticket);
@@ -4475,22 +4576,100 @@ export struct TaskPageContent {
     void this.consumeIncomingShare();
   }
 
-  private removeQueueItem(clientId: string): void {
-    if (!this.ownsSharedInput(clientId)) return;
+  private async confirmPendingDelete(item: PendingQueueBubble): Promise<void> {
     if (this.queueActionBlocked()) return;
-    const lifecycleGeneration = this.pageLifecycleGeneration;
+    if (item.phase !== 'unsent' && !this.ownsSharedInput(item.clientId)) return;
+    const queue = AppServices.instance.inputQueue;
+    const lifecycle = this.pageLifecycleGeneration;
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
-    this.queueBusy = true;
-    this.selectedQueueClientId = '';
-    if (this.editingQueueClientId === clientId) this.cancelQueueEdit();
-    AppServices.instance.inputQueue.remove(deviceId, sessionId, clientId).catch(() => {
-      if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
-        uiToast(this.getUIContext(), '队列消息未删除，请重试');
+    const clientId = item.clientId;
+    const current = (): boolean => this.isCurrentPageLifecycle(lifecycle)
+      && deviceId === this.deviceId && sessionId === this.sessionId;
+    let intent: PendingInputDeleteIntent | null = queue.describePendingDeletion(deviceId, sessionId, clientId);
+    while (intent !== null) {
+      const confirmed = await uiConfirm(this.getUIContext(), uiConfirmCopy(
+        this.v12String('v143_pending_delete_title'),
+        this.v12String(intent.effect === 'local' ? 'v143_pending_delete_local' : 'v143_pending_delete_host'),
+        this.v12String('v143_pending_delete_confirm'), this.v12String('v143_pending_delete_cancel'), true));
+      if (!confirmed || !current() || this.queueActionBlocked()) return;
+      this.queueBusy = true;
+      this.selectedQueueClientId = '';
+      if (this.editingQueueClientId === clientId) this.cancelQueueEdit();
+      let changed = false;
+      try {
+        changed = await queue.confirmPendingDeletion(intent, current) === 'changed';
+      } catch (error) {
+        if (current()) {
+          uiToast(this.getUIContext(), this.invokeFailureText(error, this.v12String('v143_ui_pending_delete_failed')));
+        }
+      } finally {
+        if (current()) this.queueBusy = false;
       }
-    }).finally(() => {
-      if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.queueBusy = false;
-    });
+      if (!changed || !current()) return;
+      intent = queue.describePendingDeletion(deviceId, sessionId, clientId);
+    }
+  }
+
+  private recoveryFailureText(): string {
+    const recovery = this.newSessionRecovery;
+    if (recovery.failureKind === 'unknown') return this.v12String('v143_ui_creation_unknown');
+    if (recovery.failureKind === 'worktree') {
+      const reason = recovery.worktreeUnavailableReason;
+      const detail = reason === undefined ? recovery.error
+        : this.v12String('v143_ui_worktree_' + reason.replace('-', '_'));
+      return this.v12String('v143_ui_worktree_failed', detail || recovery.error);
+    }
+    return recovery.error;
+  }
+
+  private beginCreationModelChange(): void {
+    if (!this.newSessionRecovery.canChangeModel) return;
+    this.creationModelRecovery = true;
+    this.openComposerControlPopup('model');
+  }
+
+  private async applyCreationRecoveryModel(option: ComposerModelOption): Promise<void> {
+    const lifecycle = this.pageLifecycleGeneration;
+    const deviceId = this.deviceId;
+    const sessionId = this.sessionId;
+    const route = new ModelRoute();
+    route.agentKind = option.pickerHarness || this.composerAgentKind();
+    route.providerId = option.providerId;
+    route.model = option.id;
+    route.agentDeviceId = option.agentDeviceId;
+    if (route.agentKind !== 'acp') {
+      route.effort = this.modelEffortForRow(option);
+      route.fastMode = this.modelSpeedForRow(option) === 'ultrafast' ? MODEL_SPEED_ULTRAFAST : this.modelFastForRow(option);
+    }
+    this.creationModelRecovery = false;
+    this.dismissComposerControlPopup('model');
+    const changed = await AppServices.instance.newSessionCreations.changeFailedCreationModel(deviceId, sessionId, route);
+    if (!changed && this.isCurrentPageLifecycle(lifecycle) && sessionId === this.sessionId) {
+      uiToast(this.getUIContext(), this.v12String('v143_ui_model_change_failed'));
+    }
+  }
+
+  private useCreationProjectFolder(): void {
+    void AppServices.instance.newSessionCreations.useProjectDirectory(this.deviceId, this.sessionId);
+  }
+
+  private async confirmDeleteFailedCreation(): Promise<void> {
+    if (!this.newSessionRecovery.canDelete) return;
+    const lifecycle = this.pageLifecycleGeneration;
+    const deviceId = this.deviceId;
+    const sessionId = this.sessionId;
+    const confirmed = await uiConfirm(this.getUIContext(), uiConfirmCopy(
+      this.v12String('v143_ui_creation_delete_title'), this.v12String('v143_ui_creation_delete_body'),
+      this.v12String('v143_pending_delete_confirm'), this.v12String('v143_pending_delete_cancel'), true));
+    if (!confirmed || !this.isCurrentPageLifecycle(lifecycle) || sessionId !== this.sessionId) return;
+    const result = await AppServices.instance.newSessionCreations.deleteFailedCreation(deviceId, sessionId);
+    if (!this.isCurrentPageLifecycle(lifecycle) || sessionId !== this.sessionId) return;
+    if (result === 'confirmed') {
+      if (!this.isEmbedded()) this.leaveDetailPage();
+    } else if (result === 'rejected' || result === 'unknown') {
+      uiToast(this.getUIContext(), this.v12String('v143_ui_creation_delete_failed'));
+    }
   }
 
   private moveQueueItem(clientId: string, direction: number): void {
@@ -6532,6 +6711,32 @@ export struct TaskPageContent {
     return historyWorkPreviewLines(lines);
   }
 
+  private workRhythm(item: RenderWorkGroupItem): WorkRhythmPresentation {
+    return projectWorkRhythm(item, (phase: RenderWorkGroupItem): Record<string, Object>[] => {
+      const lines: Record<string, Object>[] = [];
+      for (const work of this.historyPresentations(phase)) lines.push(...work.lines);
+      return lines;
+    });
+  }
+
+  private workDetailsPending(item: RenderWorkGroupItem): boolean {
+    return this.historyPresentations(item).some((work: HistoryWorkPresentation): boolean => work.awaitingDetails);
+  }
+
+  private workRhythmCounts(item: RenderWorkGroupItem): WorkRhythmCountView[] {
+    const rhythm = this.workRhythm(item);
+    return workRhythmCountViews(rhythm.counts, rhythm.failedCount, [this.v12String('v143_rhythm_thinking'),
+      this.v12String('v143_rhythm_looking'), this.v12String('v143_rhythm_acting'),
+      this.v12String('v143_rhythm_editing'), this.v12String('v143_rhythm_failed')]);
+  }
+
+  private workRhythmAccessibility(item: RenderWorkGroupItem): string {
+    const rhythm = this.workRhythm(item);
+    const title = this.workGroupTitle(item);
+    if (!rhythm.showRhythm) return title;
+    return title + ' ' + this.v12String('v143_rhythm_steps', String(rhythm.totalSteps));
+  }
+
   private canExpandWorkGroup(item: RenderWorkGroupItem): boolean {
     return workGroupHasHiddenRows(item)
       || this.historyPresentations(item).some((work: HistoryWorkPresentation): boolean => work.awaitingDetails);
@@ -8000,6 +8205,10 @@ export struct TaskPageContent {
         }
         this.sessionMenuItem($r('app.string.v12_interaction_rename_label'), $r('sys.symbol.square_and_pencil'), false,
           () => { this.sessionActionOpen = false; this.sessionRenameMode = true; })
+        if (!this.collabEmbedded && (this.workerEntry()?.eligible ?? false)) {
+          this.sessionMenuItem(this.v12String(this.workerEntry()?.isLead ? 'v143_ui_worker_create_title' : 'v143_ui_worker_enable_title'),
+            $r('sys.symbol.person_badge_plus'), false, () => this.openWorkerCreate())
+        }
         MenuItem({ content: $r('app.string.v12_share'),
           symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.share')),
           builder: (): void => this.sessionShareSubmenu() })
@@ -8490,6 +8699,7 @@ export struct TaskPageContent {
   }
 
   private activePaneSheet(): string {
+    if (this.workerCreateOpen) return 'worker-create';
     if (this.sideChatPickerOpen) return 'side-chats';
     if (this.workdirBrowserOpen) return 'folder';
     if (this.sessionRenameMode) return 'rename';
@@ -8513,6 +8723,7 @@ export struct TaskPageContent {
     }
     switch (this.activePaneSheet()) {
       case 'side-chats': this.sideChatPickerOpen = false; break;
+      case 'worker-create': this.workerCreateOpen = false; break;
       case 'folder': this.workdirBrowserOpen = false; break;
       case 'rename': this.sessionRenameMode = false; break;
       case 'project': this.sessionActionProjectMode = false; break;
@@ -8530,6 +8741,7 @@ export struct TaskPageContent {
   private paneSheetTitle(): ResourceStr {
     switch (this.activePaneSheet()) {
       case 'side-chats': return $r('app.string.v142_side_title');
+      case 'worker-create': return this.v12String(this.workerEntry()?.isLead ? 'v143_ui_worker_create_title' : 'v143_ui_worker_enable_title');
       case 'rename': return $r('app.string.v12_interaction_rename_label');
       case 'project': return $r('app.string.task_detail_move');
       case 'teammate': return $r('app.string.v138_settings');
@@ -8540,6 +8752,84 @@ export struct TaskPageContent {
       case 'source': return this.sourceBadgeSheetTitle;
       default: return '';
     }
+  }
+
+  private workerEntry(): OrcaWorkerEntry | undefined {
+    const session = this.session();
+    return session === undefined ? undefined : orcaWorkerEntry(session, session.agentKind);
+  }
+
+  openWorkerCreate(): void {
+    if (!(this.workerEntry()?.eligible ?? false)) return;
+    this.sessionActionOpen = false;
+    this.workerCreateOpen = true;
+  }
+
+  private workerCreateOptions(): ComposerModelOption[] {
+    const options: ComposerModelOption[] = [];
+    for (const harness of MODEL_AGENT_KINDS) {
+      const rows = parseProviderModelOptions(this.pickerCatalogPayload, harness, this.modelVisibilityOverrides, undefined, false)
+        .concat(remoteAgentModelOptions(this.remoteAgentCatalogList, harness, undefined, null));
+      for (const row of rows) {
+        row.pickerHarness = harness;
+        options.push(row);
+      }
+    }
+    return options;
+  }
+
+  private workerLeadChoice(): OrcaWorkerModelChoice | null {
+    const session = this.session();
+    if (session === undefined || !session.model || session.agentKind === 'acp') return null;
+    const choice = new OrcaWorkerModelChoice();
+    choice.agent = session.agentKind;
+    choice.model = session.model;
+    choice.providerId = session.providerId;
+    choice.effort = session.effort;
+    choice.fast = session.fastMode;
+    const agentDevice = this.currentAgentDeviceId();
+    choice.agentDeviceId = agentDevice === null ? undefined : agentDevice;
+    return choice;
+  }
+
+  private workerCreateScope(): () => boolean {
+    const lifecycle = this.pageLifecycleGeneration;
+    const device = this.deviceId;
+    const sessionId = this.sessionId;
+    return (): boolean => this.isCurrentPageLifecycle(lifecycle) && this.deviceId === device && this.sessionId === sessionId;
+  }
+
+  private async submitWorker(draft: OrcaWorkerDraft): Promise<string> {
+    const entry = this.workerEntry();
+    if (entry === undefined) throw new Error('ORCA_CREATE_UNAVAILABLE');
+    const services = AppServices.instance;
+    const current = this.workerCreateScope();
+    let labels: string[] = [];
+    if (entry.isLead) {
+      const workers = await services.orca.list(this.deviceId, this.sessionId, services.auth.sessionEpoch);
+      labels = workers.map((worker: OrcaWorker): string => worker.displayName);
+    }
+    if (!current()) throw new Error('ORCA_CREATE_SCOPE_CHANGED');
+    return services.orca.createWorker(this.deviceId, entry, draft, labels, current);
+  }
+
+  @Builder
+  workerCreateBody() {
+    WorkerCreateSheet({
+      isLead: this.workerEntry()?.isLead ?? false,
+      options: this.workerCreateOptions(),
+      catalogReady: this.modelNameCatalogReady && this.pickerCatalogPayload !== undefined,
+      leadChoice: this.workerLeadChoice(),
+      leadAgent: this.session()?.agentKind ?? '',
+      loadRemembered: (): Promise<OrcaWorkerModelChoice | null> =>
+        AppServices.instance.orca.readRememberedWorker(this.deviceId, this.workerCreateScope()),
+      loadPermission: (): Promise<Object | undefined> =>
+        AppServices.instance.orca.readWorkerPermission(this.deviceId, this.workerCreateScope()),
+      submit: (draft: OrcaWorkerDraft): Promise<string> => this.submitWorker(draft),
+      remember: (draft: OrcaWorkerDraft): Promise<void> => AppServices.instance.orca.rememberCreatedWorker(
+        this.deviceId, draft, this.session()?.agentKind ?? '', this.workerCreateScope()),
+      onCreated: (_workerSessionId: string): void => { this.workerCreateOpen = false; },
+    })
   }
 
   private clearFocusForPaneSheet(): void {
@@ -8558,14 +8848,16 @@ export struct TaskPageContent {
     } else if (this.activePaneSheet().length > 0) {
       UiPaneSheet({ heading: this.paneSheetTitle(),
         detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
-          || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats' ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
+          || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
+          || this.activePaneSheet() === 'worker-create' ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
         canExpand: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
-          || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats',
+          || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
+          || this.activePaneSheet() === 'worker-create',
         scrollBody: this.activePaneSheet() !== 'project',
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
         content: (): void => { this.paneSheetContent(); } })
       .onAppear(() => {
-        if (this.activePaneSheet() !== 'rename') this.clearFocusForPaneSheet();
+        if (this.activePaneSheet() !== 'rename' && this.activePaneSheet() !== 'worker-create') this.clearFocusForPaneSheet();
       })
     }
   }
@@ -8608,6 +8900,8 @@ export struct TaskPageContent {
   paneSheetContent() {
     if (this.activePaneSheet() === 'side-chats') {
       this.sideChatPickerBody()
+    } else if (this.activePaneSheet() === 'worker-create') {
+      this.workerCreateBody()
     } else if (this.activePaneSheet() === 'rename') {
       this.sessionRenameSheet()
     } else if (this.activePaneSheet() === 'project') {
@@ -9069,6 +9363,18 @@ export struct TaskPageContent {
           .width('100%')
       }
 
+      if (this.isCreateFailureBubble(item) && this.recoveryFailureText().length > 0
+        && this.recoveryFailureText() !== item.errorText) {
+        Text(this.recoveryFailureText())
+          .fontSize(uiFontSize(12))
+          .lineHeight(uiLineHeight(18))
+          .fontColor(this.newSessionRecovery.failureKind === 'unknown'
+            ? $r('app.color.text_secondary') : $r('app.color.danger'))
+          .maxLines(3)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+
       if (item.phase === 'failed' && !this.isCreateFailureBubble(item) && !item.deliveryRetryAllowed) {
         Text(this.v12String('v132_delivery_unknown'))
           .fontSize(uiFontSize(12))
@@ -9085,7 +9391,7 @@ export struct TaskPageContent {
             action: () => void this.mutateUnsentBubble(item, 'retry') })
           TaskQueueInlineAction({ label: this.v12String('v140_unsent_discard'), symbol: $r('sys.symbol.trash'),
             cta: false, actionEnabled: !this.queueActionBlocked(),
-            action: () => void this.mutateUnsentBubble(item, 'delete') })
+            action: () => void this.confirmPendingDelete(item) })
         }.width('100%')
       }
       if (this.isCreateFailureBubble(item)
@@ -9093,10 +9399,29 @@ export struct TaskPageContent {
           && item.phase !== 'unsent' && (this.selectedQueueClientId === item.clientId || item.phase === 'failed'))) {
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End }) {
           if (this.isCreateFailureBubble(item)) {
-            TaskQueueInlineAction({ label: '重试创建', symbol: $r('sys.symbol.arrow_clockwise'), cta: true,
-              actionEnabled: !this.queueBusy, action: () => this.retryNewSessionCreation() })
-            TaskQueueInlineAction({ label: '返回编辑', symbol: $r('sys.symbol.square_and_pencil'), cta: false,
-              actionEnabled: !this.queueBusy, action: () => void this.returnNewSessionToEdit() })
+            if (this.newSessionRecovery.canUseProjectDirectory) {
+              TaskQueueInlineAction({ label: this.v12String('v143_ui_use_project_folder'), symbol: $r('sys.symbol.folder'),
+                cta: true, actionEnabled: !this.queueBusy, action: () => this.useCreationProjectFolder() })
+            }
+            if (this.newSessionRecovery.canChangeModel) {
+              TaskQueueInlineAction({ label: this.v12String('v143_ui_change_model'), symbol: $r('sys.symbol.square_stack_3d'),
+                cta: !this.newSessionRecovery.canUseProjectDirectory, actionEnabled: !this.queueBusy,
+                action: () => this.beginCreationModelChange() })
+            }
+            if (this.newSessionRecovery.canRetry) {
+              TaskQueueInlineAction({ label: this.v12String('v143_ui_retry'), symbol: $r('sys.symbol.arrow_clockwise'),
+                cta: !this.newSessionRecovery.canUseProjectDirectory && !this.newSessionRecovery.canChangeModel,
+                actionEnabled: !this.queueBusy, action: () => this.retryNewSessionCreation() })
+            }
+            if (this.newSessionRecovery.canReturnToEdit) {
+              TaskQueueInlineAction({ label: this.v12String('v143_ui_back_to_edit'), symbol: $r('sys.symbol.square_and_pencil'),
+                cta: false, actionEnabled: !this.queueBusy, action: () => void this.returnNewSessionToEdit() })
+            }
+            if (this.newSessionRecovery.canDelete) {
+              TaskQueueInlineAction({ label: this.v12String('v143_ui_delete'), symbol: $r('sys.symbol.trash'),
+                cta: false, danger: true, actionEnabled: !this.queueBusy,
+                action: () => void this.confirmDeleteFailedCreation() })
+            }
           } else if (item.phase === 'failed') {
             if (item.deliveryRetryAllowed) {
               TaskQueueInlineAction({ label: this.v12String('v132_delivery_retry'), symbol: $r('sys.symbol.arrow_clockwise'), cta: true,
@@ -9118,8 +9443,8 @@ export struct TaskPageContent {
               actionEnabled: this.sessionStreaming && !this.queueExecutionPaused && !this.queueActionBlocked(), action: () => this.steerQueueItem(item.clientId) })
           }
           if (!this.isCreateFailureBubble(item)) {
-            TaskQueueInlineAction({ label: '删除消息', symbol: $r('sys.symbol.trash'), cta: false,
-              actionEnabled: !this.queueActionBlocked(), action: () => this.removeQueueItem(item.clientId) })
+            TaskQueueInlineAction({ label: this.v12String('v143_ui_delete_message'), symbol: $r('sys.symbol.trash'), cta: false, danger: true,
+              actionEnabled: !this.queueActionBlocked(), action: () => void this.confirmPendingDelete(item) })
           }
         }
         .width('100%')
@@ -9684,6 +10009,7 @@ export struct TaskPageContent {
         modelLabel: pendingSessionModelLabel(this.currentModelLabel(), this.pendingAgentSwitchIntent,
           this.v12String('v139_model_pending_send')),
         effortLabel: this.pendingAgentSwitchIntent === null ? this.currentModelEffortLabel() : '',
+        pillChoices: this.composerPillChoices(),
         showAddButton: true,
         showStreamingStatus: false,
         floatingGlass: true,
@@ -9717,6 +10043,7 @@ export struct TaskPageContent {
         onPermission: (): void => this.openComposerControlPopup('permission'),
         onAgent: (): void => this.openComposerControlPopup('agent'),
         onModel: (): void => this.openComposerControlPopup('model'),
+        onPillChoice: (choice: ComposerPillChoice): void => this.applyPillChoice(choice),
         onPlanToggle: (): void => {
           void this.togglePlanMode();
         },
@@ -10045,23 +10372,9 @@ export struct TaskPageContent {
   @Builder
   modelProviderGroup(group: ComposerModelGroup) {
     Column() {
-    Column({ space: 2 }) {
-      Text(this.pickerProviderTitle(group))
-        .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_primary')).width('100%')
-      if (group.key !== 'picker:favorites' && group.options[0]?.pickerProviderAccount) {
-        Text(group.options[0].pickerProviderAccount)
-          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-          .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .wordBreak(WordBreak.BREAK_WORD)
-      }
-      if (this.pickerProviderComputer(group)) {
-        Text(this.pickerProviderComputer(group))
-          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-          .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .wordBreak(WordBreak.BREAK_WORD)
-      }
-    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 12, right: 12, top: 8, bottom: 6 })
+    ModelProviderGroupHeading({ title: this.pickerProviderTitle(group),
+      account: group.key !== 'picker:favorites' ? group.options[0]?.pickerProviderAccount ?? '' : '',
+      computer: this.pickerProviderComputer(group) })
     UiCard({ inset: 0 }) {
       ForEach(group.options, (option: ComposerModelOption, index: number) => {
         if (index > 0) {
@@ -10072,6 +10385,8 @@ export struct TaskPageContent {
           harness: option.pickerHarness || this.composerAgentKind(),
           effort: this.effortOptionLabel(option.pickerEffort || this.modelEffortForRow(option), option.pickerEffort || this.modelEffortForRow(option)),
           quota: modelQuotaLine(option, this.deviceId, this.modelQuotaValues, Date.now(), modelQuotaCopy(this.getUIContext().getHostContext())),
+          quotaView: presentModelQuota(projectModelQuota(option, this.deviceId, this.modelQuotaValues, Date.now(), [],
+            modelQuotaCopy(this.getUIContext().getHostContext()))),
           selected: this.modelOptionIsCurrent(option) && (!option.pickerHarness || option.pickerHarness === this.composerAgentKind())
             && (!option.pickerConfigurationId || (option.pickerEffort === this.modelEffortForRow(option)
               && option.pickerFast === this.modelFastForRow(option))),
@@ -10151,7 +10466,7 @@ export struct TaskPageContent {
 
   private filteredPickerPluginRows(): PluginEngine[] {
     const query = this.pickerModelSearch.trim().toLowerCase();
-    return this.pickerPluginRows.filter((engine: PluginEngine): boolean =>
+    return filterPluginsBySource(this.pickerPluginRows, this.pickerEffectiveSource(), this.deviceId).filter((engine: PluginEngine): boolean =>
       engine.name.toLowerCase().includes(query) || engine.providerId.toLowerCase().includes(query)
       || engine.deviceName.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
         model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query)));
@@ -10285,7 +10600,7 @@ export struct TaskPageContent {
             this.pickerDetailsView(this.pickerDetails)
           } else {
           if (this.pickerAllProviders) { this.pickerPluginSections() }
-          if (this.pickerAllProviders && !this.pickerModelSearch.trim()
+          if (this.pickerAllProviders && !this.pickerModelSearch.trim() && sourceShowsRoutes(this.pickerEffectiveSource())
             && ((this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0)) {
           Column() {
           ModelRoutingPanel({
@@ -10621,8 +10936,11 @@ export struct TaskPageContent {
   @Builder
   renderItem(item: RenderItem) {
     if (item.type === 'message') {
-      if (!(item as RenderMessageItem).hidden && (item as RenderMessageItem).message?.systemCardType !== 'task-move') {
-        if ((item as RenderMessageItem).kind === 'ask_user') {
+      if (!(item as RenderMessageItem).hidden) {
+        if ((item as RenderMessageItem).message?.systemCardType === 'task-move') {
+          TaskMoveDivider({ title: this.systemCardPresentation(item as RenderMessageItem).title,
+            detail: this.systemCardPresentation(item as RenderMessageItem).handoffNotice })
+        } else if ((item as RenderMessageItem).kind === 'ask_user') {
           this.askHistoryBlock(item as RenderMessageItem)
         } else if ((item as RenderMessageItem).orcaCard !== null) {
           this.orcaCollabBlock(item as RenderMessageItem)
@@ -11316,7 +11634,12 @@ export struct TaskPageContent {
           .fontSize(uiFontSize(14))
           .lineHeight(uiLineHeight(20))
           .fontColor($r('app.color.chat_text_secondary'))
-          .layoutWeight(1)
+          .flexShrink(1)
+          .accessibilityText(this.workRhythmAccessibility(item))
+        if (this.workRhythm(item).showRhythm) {
+          WorkRhythmBar({ rhythm: encodeWorkRhythm(this.workRhythm(item).clusters) })
+        }
+        Blank().layoutWeight(1)
         if (item.isStreaming) {
           Text(this.formatDuration(this.workElapsedMs(item)))
             .fontSize(uiFontSize(12))
@@ -11343,6 +11666,10 @@ export struct TaskPageContent {
 
       if (this.isIn(this.expandedWorkGroups, item.key)) {
         Column({ space: 4 }) {
+          if (this.workRhythm(item).showOverview(true, this.workDetailsPending(item))) {
+            WorkRhythmOverview({ total: this.v12String('v143_rhythm_steps', String(this.workRhythm(item).totalSteps)),
+              counts: this.workRhythmCounts(item) })
+          }
           ForEach(item.children, (child: RenderItem) => {
             // 与 Mobile 一致保留内层工作组自己的展开入口。
             this.focusableWorkChild(child)
@@ -18090,6 +18417,11 @@ export struct OrcaTaskDetail {
    * 并排时通过分隔条调整或展开，系统返回恢复分栏。
    * 单栏没有并排的主控，保留左侧返回图标回到主控（系统返回手势同样有效）。
    */
+  private createWorkerFromPanel(): void {
+    if (!this.sideBySide()) this.returnToLead();
+    this.leadContent?.openWorkerCreate();
+  }
+
   @Builder
   collabBar() {
     Row({ space: 4 }) {
@@ -18110,6 +18442,10 @@ export struct OrcaTaskDetail {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
+      if (this.role === 'lead') {
+        UiIconButton({ glyph: $r('sys.symbol.person_badge_plus'), label: this.label('v143_ui_worker_create_title'),
+          floating: true, onAction: () => this.createWorkerFromPanel() })
+      }
     }
     .width('100%')
     .height(this.workerTabHeight())
@@ -18124,6 +18460,9 @@ export struct OrcaTaskDetail {
         if (this.loadState === 'error' && this.workers.length === 0) {
           UiInlineError({ message: this.summary(), actionLabel: this.label('v138_workers_retry'),
             onAction: (): void => { void this.refreshWorkers(); } })
+        } else if (this.role === 'lead' && this.workers.length === 0 && this.loadState !== 'loading') {
+          UiActionButton({ label: this.label('v143_ui_worker_create_title'), kind: UiActionKind.Primary,
+            onAction: (): void => this.createWorkerFromPanel() })
         }
       }
       .width('100%')

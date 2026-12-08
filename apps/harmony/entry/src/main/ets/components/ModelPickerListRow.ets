@@ -1,6 +1,8 @@
 import { builtinEngineMark } from './BuiltinEngineMark';
 import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_LIST_CLICK_EFFECT, UI_SPACE_INLINE } from './UiKit';
 import { UiIconButton } from './common/UiActions';
+import { ModelQuotaPresentation } from '../core/messages/ModelQuotaPool';
+import { ModelQuotaBar } from './model-picker/ModelQuotaBar';
 
 @Component
 export struct ModelPickerListRow {
@@ -12,6 +14,7 @@ export struct ModelPickerListRow {
   @Prop harness: string = '';
   @Prop effort: string = '';
   @Prop quota: string = '';
+  @Prop quotaView: ModelQuotaPresentation = new ModelQuotaPresentation();
   @Prop selected: boolean = false;
   @Prop available: boolean = true;
   @Prop canConfigure: boolean = true;
@@ -35,7 +38,7 @@ export struct ModelPickerListRow {
           Column({ space: 3 }) {
             Text(this.modelName).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
               .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-            if (this.harness || this.effort || this.quota) {
+            if (this.harness || this.effort || this.quota || this.quotaView.state === 'ready') {
               Row({ space: 4 }) {
                 if (builtinEngineMark(this.harness) !== '') {
                   Image(builtinEngineMark(this.harness)).width(16).height(16).objectFit(ImageFit.Contain)
@@ -45,8 +48,10 @@ export struct ModelPickerListRow {
                 }
                 Text(this.effort && this.quota ? this.effort + ' · ' + this.quota : this.effort || this.quota)
                   .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+                  .fontFeature('"tnum" 1')
                   .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-              }.width('100%')
+                ModelQuotaBar({ quota: this.quotaView })
+              }.width('100%').alignItems(VerticalAlign.Center)
             }
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           Stack() {

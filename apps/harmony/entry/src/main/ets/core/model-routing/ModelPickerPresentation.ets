@@ -18,6 +18,10 @@ export class PickerComputerPresentation {
   sources: PickerSourcePresentation[] = [];
 }
 
+export function pickerSourceKey(row: ComposerModelOption, hostDeviceId: string): string {
+  return JSON.stringify([row.agentDeviceId || hostDeviceId, row.providerId || row.pickerHarness, row.pickerProviderAccount]);
+}
+
 export function pickerComputerSources(rows: ComposerModelOption[], hostDeviceId: string, hostName: string,
   query: string = ''): PickerComputerPresentation[] {
   const computers = new Map<string, PickerComputerPresentation>();
@@ -36,7 +40,7 @@ export function pickerComputerSources(rows: ComposerModelOption[], hostDeviceId:
       computer.name = deviceName;
       computers.set(deviceId, computer);
     }
-    const key = JSON.stringify([deviceId, row.providerId || row.pickerHarness, row.pickerProviderAccount]);
+    const key = pickerSourceKey(row, hostDeviceId);
     let source = sources.get(key);
     if (source === undefined) {
       source = new PickerSourcePresentation();

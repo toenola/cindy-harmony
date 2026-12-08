@@ -29,6 +29,15 @@ import { NewSessionWorktreeInvoke, NewSessionWorktreeTarget, WorktreePreparation
   worktreeReservation, verifyWorktreeReservation, } from '../core/tasks/NewSessionWorktree';
 import { restoreIncomingNewSessionDraft } from '../core/incoming-share/IncomingNewSessionDrafts';
 import { harmonyV12String } from '../core/HarmonyStrings';
+import { ModelSourceRail } from '../components/model-picker/ModelSourceRail';
+import { ModelProviderGroupHeading } from '../components/model-picker/ModelProviderGroupHeading';
+import { pickerComputerSources, pickerPillPresentation, pickerSourceKey } from '../core/model-routing/ModelPickerPresentation';
+import { ComposerPillChoice, composerPillChoices, pillSpeedFromRow, rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
+import {
+  MODEL_SOURCE_ALL, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource, filterPluginsBySource,
+  modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
+} from '../core/model-routing/ModelSourceRail';
+import { ModelQuotaPresentation } from '../core/messages/ModelQuotaPool';
 import { MODEL_SPEED_ULTRAFAST, fastModeWireValue, ultrafastRestorable } from '../core/tasks/ModelSpeed';
 import { providerCatalogUnavailable } from '../core/ComposerCatalog';
 /**
@@ -103,7 +112,9 @@ import { RemoteImageRef, RemoteSerializedAttachment } from '../core/attachments/
 import { ComposerFile, ComposerFileQueue } from '../core/attachments/ComposerFileQueue';
 import { parseAttachmentOssRef } from '../core/attachments/AttachmentOssRef';
 import { DlInvokeOptions } from '../core/device-link/DlClient';
-import { modelQuotaCopy, ModelPickerQuota, modelQuotaKey, modelQuotaLine, readModelPickerQuotas } from '../core/messages/ModelPickerQuota';
+import {
+  modelQuotaCopy, ModelPickerQuota, modelQuotaKey, modelQuotaLine, presentModelQuota, projectModelQuota, readModelPickerQuotas,
+} from '../core/messages/ModelPickerQuota';
 import { DlChannels, PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { unwrapInvokeResult } from '../core/tasks/TaskStore';
 import { RemoteSession, readBool, readObj, readStr, recordOrEmpty, sessionProjectDirectory } from '../core/tasks/TaskModels';
@@ -1346,7 +1357,8 @@ export struct NewSessionPageContent {
     this.modelEffortPickerKey = '';
     if (page === 'model') this.pendingPopupModelSelection = null;
     if (page === 'model') {
-      this.pickerAllProviders = false;
+      this.pickerAllProviders = true;
+      this.pickerSourceFilter = this.currentPickerSourceKey();
       this.pickerModelSearch = '';
       this.modelPickerPositionPending = true;
       this.modelPickerUserMoved = false;
@@ -2172,7 +2184,8 @@ export struct NewSessionPageContent {
     return this.remoteOptionsCache;
   }
 
-  @State private pickerAllProviders: boolean = false;
+  @State private pickerAllProviders: boolean = true;
+  @State private pickerSourceFilter: string = MODEL_SOURCE_ALL;
   @State private pickerModelSearch: string = '';
   @State private pickerDetails: ComposerModelOption | null = null;
   @State private pickerCatalogPayload: Object | undefined = undefined;
@@ -2269,6 +2282,71 @@ export struct NewSessionPageContent {
   private pickerGroups(): ComposerModelGroup[] {
     if (!this.pickerAllProviders) return pickerVisibleGroups(this.groupedModelOptions(),
       this.pickerCurrentProvider()?.key ?? '', false, this.pickerModelSearch);
+    return filterGroupsBySource(pickerFavorites(pickerVisibleGroups(groupComposerModelOptions(this.pickerAllOptions()), '', true,
+      this.pickerModelSearch), this.pickerFavoriteItems), this.pickerSourceFilter, this.selectedDeviceId);
+  }
+
+  private pickerProviderTitle(group: ComposerModelGroup): string {
+    if (group.key === 'picker:favorites') return group.name;
+    const option = group.options[0];
+    return option?.pickerProviderTitle || option?.providerName || group.name;
+  }
+
+  private pickerProviderComputer(group: ComposerModelGroup): string {
+    const option = group.options[0];
+    if (option === undefined || group.key === 'picker:favorites') return '';
+    const id = option.agentDeviceId || this.selectedDeviceId;
+    return option.agentDeviceName || this.devices.find((device: PresenceSnapshot): boolean =>
+      device.deviceId === id)?.deviceName || '';
+  }
+
+  private pickerHostName(): string {
+    return this.devices.find((device: PresenceSnapshot): boolean => device.deviceId === this.selectedDeviceId)?.deviceName ?? '';
+  }
+
+  private currentPickerSourceKey(): string {
+    if (this.hasPluginTarget() && this.pickerPluginProvider) {
+      const engine = new PluginEngine();
+      engine.providerId = this.pickerPluginProvider;
+      engine.deviceId = this.pickerPluginExecution;
+      return pluginSourceKey(engine, this.selectedDeviceId);
+    }
+    const current = this.pickerCurrentProvider()?.options.find((option: ComposerModelOption): boolean =>
+      this.modelOptionIsCurrent(option));
+    if (current === undefined) return MODEL_SOURCE_ALL;
+    return current.providerId || current.pickerHarness ? pickerSourceKey(current, this.selectedDeviceId)
+      : JSON.stringify([current.agentDeviceId || this.selectedDeviceId, this.selectedAgentKind, current.pickerProviderAccount]);
+  }
+
+  private pickerSourceTiles(): ModelSourceTile[] {
+    const labels = new ModelSourceRailLabels();
+    const context = this.getUIContext().getHostContext();
+    labels.all = harmonyV12String(context, 'v143_ui_source_all');
+    labels.favorites = harmonyV12String(context, 'v143_ui_source_favorites');
+    labels.smart = harmonyV12String(context, 'v143_ui_source_smart');
+    return modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.selectedDeviceId, this.pickerHostName()),
+      this.pickerPluginRows, this.selectedDeviceId, this.pickerHostName(),
+      this.pickerFavoritesReady && this.pickerFavoriteItems.length > 0,
+      (this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0,
+      labels);
+  }
+
+  private pickerSourceQuota(tile: ModelSourceTile): ModelQuotaPresentation {
+    if (tile.kind !== 'provider') return new ModelQuotaPresentation();
+    const option = this.pickerAllOptions().find((row: ComposerModelOption): boolean =>
+      pickerSourceKey(row, this.selectedDeviceId) === tile.key && (row.subscription || row.openAiSubscription));
+    return option === undefined ? new ModelQuotaPresentation()
+      : presentModelQuota(projectModelQuota(option, this.selectedDeviceId, this.modelQuotaValues, Date.now(), [],
+        modelQuotaCopy(this.getUIContext().getHostContext())));
+  }
+
+  private selectPickerSource(key: string): void {
+    this.pickerAllProviders = true;
+    this.pickerSourceFilter = key;
+    this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+  }
+
+  private pickerAllOptions(): ComposerModelOption[] {
     const options: ComposerModelOption[] = [];
     for (const harness of NEW_AGENT_OPTIONS) {
       if (harness !== this.selectedAgentKind && false) continue;
@@ -2280,8 +2358,7 @@ export struct NewSessionPageContent {
         options.push(row);
       }
     }
-    return pickerFavorites(pickerVisibleGroups(groupComposerModelOptions(options), '', true, this.pickerModelSearch),
-      this.pickerFavoriteItems);
+    return options;
   }
 
   private async togglePickerFavorite(option: ComposerModelOption): Promise<void> {
@@ -2305,32 +2382,22 @@ export struct NewSessionPageContent {
 
   @Builder
   pickerSearchHeader() {
-    Row({ space: 8 }) {
+    Column({ space: 4 }) {
       TextInput({ placeholder: '搜索模型…', text: this.pickerModelSearch })
-        .height(44).layoutWeight(1).fontColor($r('app.color.text_primary'))
+        .height(44).width('100%').fontColor($r('app.color.text_primary'))
         .placeholderColor($r('app.color.text_secondary')).backgroundColor($r('app.color.bg_chip'))
         .onChange((value: string) => { this.pickerModelSearch = value; })
-      Button() {
-        Row({ space: 6 }) {
-        if (!this.pickerAllProviders && (this.pickerCurrentProvider()?.options[0]?.providerId === 'openai'
-          || this.pickerCurrentProvider()?.options[0]?.providerId === 'anthropic')) {
-          Image(this.pickerCurrentProvider()?.options[0]?.providerId === 'openai' ? $r('app.media.usage_provider_openai')
-            : $r('app.media.usage_provider_anthropic'))
-            .width(16).height(16).objectFit(ImageFit.Contain).fillColor($r('app.color.text_secondary'))
-        } else {
-          SymbolGlyph($r('sys.symbol.square_grid_2x2')).fontSize(15).fontColor([$r('app.color.text_secondary')])
-        }
-        Text(this.pickerAllProviders ? '全部模型' : this.pickerCurrentProvider()?.name ?? '全部模型')
-          .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 119 }).textAlign(TextAlign.End)
-        }.justifyContent(FlexAlign.End)
-      }
-      .type(ButtonType.Normal).height(44).constraintSize({ minWidth: 44, maxWidth: 164 })
-      .padding({ left: 0, right: 0 }).backgroundColor(Color.Transparent)
-      .onClick(() => {
-        this.pickerAllProviders = !this.pickerAllProviders;
-        this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+        .margin({ left: 12, right: 12 })
+        .constraintSize({ maxWidth: 'calc(100% - 24vp)' })
+      ModelSourceRail({
+        tiles: this.pickerSourceTiles(),
+        selectedKey: this.pickerSourceFilter,
+        quotaFor: (tile: ModelSourceTile): ModelQuotaPresentation => this.pickerSourceQuota(tile),
+        railLabel: harmonyV12String(this.getUIContext().getHostContext(), 'v143_ui_source_rail'),
+        railEnabled: !this.creating,
+        onSelect: (key: string): void => this.selectPickerSource(key),
       })
-    }.width('100%').padding({ left: 12, right: 12, bottom: 4 })
+    }.width('100%').padding({ bottom: 4 })
   }
 
   private groupedModelOptions(): ComposerModelGroup[] {
@@ -2509,6 +2576,29 @@ export struct NewSessionPageContent {
     const name = model !== undefined && (model.label !== model.id || !pending) ? model.label : '';
     return AppServices.instance.modelDisplayNames.display(this.agentDeviceId || this.selectedDeviceId,
       this.providerId, this.selectedAgentKind, this.model, name, pending) || '选择模型';
+  }
+
+  private composerPillChoices(): ComposerPillChoice[] {
+    if (this.hasPluginTarget() || this.selectedDraftRoute() !== undefined) return [];
+    const option = this.findModelOption(this.model, this.providerId);
+    if (option === undefined) return [];
+    const pill = pickerPillPresentation(option, this.modelEffortForRow(option), pillSpeedFromRow(this.modelSpeedForRow(option)));
+    const speeds: string[] = [];
+    if (this.fastModeCapability && option.supportsFastMode) {
+      speeds.push('normal', 'fast');
+      if (this.modelRowSupportsUltrafast(option)) speeds.push('ultrafast');
+    }
+    const context = this.getUIContext().getHostContext();
+    return composerPillChoices(pill, speeds, (id: string): string => this.modelEffortLabel(option, id),
+      (id: string): string => harmonyV12String(context, id === 'ultrafast' ? 'v133_speed_ultrafast'
+        : id === 'fast' ? 'v133_speed_fast' : 'v133_speed_standard'));
+  }
+
+  private applyPillChoice(choice: ComposerPillChoice): void {
+    const option = this.findModelOption(this.model, this.providerId);
+    if (option === undefined) return;
+    if (choice.group === 'effort') this.selectModelRowEffort(option, choice.id);
+    else this.setModelRowSpeed(option, rowSpeedFromPill(choice.id));
   }
 
   private selectedDraftRoute(): ModelRouteRow | undefined {
@@ -3957,7 +4047,10 @@ export struct NewSessionPageContent {
   @Builder
   modelProviderGroup(group: ComposerModelGroup) {
     Column() {
-    UiListGroup({ heading: group.name }) {
+    ModelProviderGroupHeading({ title: this.pickerProviderTitle(group),
+      account: group.key !== 'picker:favorites' ? group.options[0]?.pickerProviderAccount ?? '' : '',
+      computer: this.pickerProviderComputer(group) })
+    UiCard({ inset: 0 }) {
       ForEach(group.options, (option: RuntimeModelOption, index: number) => {
         if (index > 0) {
           Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
@@ -3967,6 +4060,8 @@ export struct NewSessionPageContent {
           harness: option.pickerHarness || this.selectedAgentKind,
           effort: this.modelEffortLabel(option, option.pickerEffort || this.modelEffortForRow(option)),
           quota: modelQuotaLine(option, this.selectedDeviceId, this.modelQuotaValues, Date.now(), modelQuotaCopy(this.getUIContext().getHostContext())),
+          quotaView: presentModelQuota(projectModelQuota(option, this.selectedDeviceId, this.modelQuotaValues, Date.now(), [],
+            modelQuotaCopy(this.getUIContext().getHostContext()))),
           selected: this.modelOptionIsCurrent(option) && (!option.pickerHarness || option.pickerHarness === this.selectedAgentKind)
             && (!option.pickerConfigurationId || (option.pickerEffort === this.modelEffortForRow(option)
               && option.pickerFast === this.modelFastForRow(option))),
@@ -4007,7 +4102,7 @@ export struct NewSessionPageContent {
 
   private filteredPickerPluginRows(): PluginEngine[] {
     const query = this.pickerModelSearch.trim().toLowerCase();
-    return this.pickerPluginRows.filter((engine: PluginEngine): boolean =>
+    return filterPluginsBySource(this.pickerPluginRows, this.pickerSourceFilter, this.selectedDeviceId).filter((engine: PluginEngine): boolean =>
       engine.name.toLowerCase().includes(query) || engine.providerId.toLowerCase().includes(query)
       || engine.deviceName.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
         model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query)));
@@ -4144,7 +4239,7 @@ export struct NewSessionPageContent {
             this.pickerDetailsView(this.pickerDetails)
           } else {
           if (this.pickerAllProviders) { this.pickerPluginSections() }
-          if (this.pickerAllProviders && !this.pickerModelSearch.trim()
+          if (this.pickerAllProviders && !this.pickerModelSearch.trim() && sourceShowsRoutes(this.pickerSourceFilter)
             && ((this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0)) {
           Column() {
           ModelRoutingPanel({
@@ -4345,6 +4440,7 @@ export struct NewSessionPageContent {
         agentLabel: this.hasPluginTarget() ? (this.selectedPickerPlugin()?.name ?? this.pickerPluginProvider) : agentLabel(this.selectedAgentKind),
         modelLabel: this.hasPluginTarget() ? this.pickerPluginModelLabel : this.currentModelLabel(),
         effortLabel: this.currentEffortLabel(),
+        pillChoices: this.composerPillChoices(),
         showAddButton: true,
         showStreamingStatus: false,
         floatingGlass: true,
@@ -4366,6 +4462,7 @@ export struct NewSessionPageContent {
         onPermission: (): void => this.openComposerControlPopup('permission'),
         onAgent: (): void => this.openComposerControlPopup('agent'),
         onModel: (): void => this.openComposerControlPopup('model'),
+        onPillChoice: (choice: ComposerPillChoice): void => this.applyPillChoice(choice),
         onPlanToggle: (): void => this.togglePlanMode(),
         onExpand: (): void => this.expandComposerForEditing(),
         onSend: (): void => this.submitComposer(),

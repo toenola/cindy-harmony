@@ -8,6 +8,8 @@ import { builtinEngineMark } from './BuiltinEngineMark';
 import { PluginEngineMark } from './PluginEngineMark';
 import { composerEditingBodyLimit, composerEditorExpanded } from '../pages/TaskScrollState';
 import { UiIconButton } from './common/UiActions';
+import { ComposerPillChoice } from '../core/model-routing/ComposerPillChoices';
+import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
 import { composerAttachmentRenderKey } from '../core/attachments/AttachmentModels';
 import { ComposerImage, ComposerFile } from '../core/attachments/ComposerAttachmentItems';
@@ -87,6 +89,7 @@ export struct ConversationComposer {
   @Prop stopEnabled: boolean = true;
   @Prop modelLabel: string = '';
   @Prop effortLabel: string = '';
+  @Prop pillChoices: ComposerPillChoice[] = [];
   @Prop showAddButton: boolean = true;
   @Prop showStreamingStatus: boolean = true;
   /** 会话详情与新建任务共用华为官方浮动操作栏同款组件材质。 */
@@ -104,6 +107,7 @@ export struct ConversationComposer {
   onPermission: () => void = () => {};
   onAgent: () => void = () => {};
   onModel: () => void = () => {};
+  onPillChoice: (choice: ComposerPillChoice) => void = () => {};
   onPlanToggle: () => void = () => {};
   onExpand: () => void = () => {};
   onSend: () => void = () => {};
@@ -328,10 +332,115 @@ export struct ConversationComposer {
   /** 大字号时省略胶囊文案，保留引擎图标及完整读屏名称。 */
   @Builder
   composerModelButton(iconOnly: boolean = false) {
+    if (iconOnly || getSystemFontSizeScale() >= 1.3) {
+      this.composerModelSingleButton(true)
+    } else if (this.pillChoices.length === 0) {
+      Row() {
+        this.composerModelSingleButton(false)
+      }
+      .background(this.composerPillCapsule(), { align: Alignment.Center })
+    } else {
+      Row() {
+        Button() {
+          Row({ space: 4 }) {
+            Stack() { this.composerEngineMark() }.accessibilityLevel('no-hide-descendants')
+            Text(this.modelLabel)
+              .fontSize(UI_FONT_CAPTION)
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: uiScaledMaxWidth(120, 180) })
+          }.alignItems(VerticalAlign.Center)
+        }
+        .type(ButtonType.Normal)
+        .height(UI_TOUCH_TARGET_MIN)
+        .padding({ left: 12, right: 8 })
+        .backgroundColor(Color.Transparent)
+        .enabled(this.modelControlsEnabled())
+        .accessibilityText(this.agentLabel ? this.agentLabel + ' ' + this.modelLabel : this.modelLabel)
+        .onClick(() => this.onModel())
+        Divider()
+          .vertical(true)
+          .height(12)
+          .strokeWidth(1)
+          .color($r('app.color.border'))
+        Button() {
+          Row({ space: 4 }) {
+            Text(this.effortLabel)
+              .fontSize(UI_FONT_CAPTION)
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: uiScaledMaxWidth(72, 108) })
+            SymbolGlyph($r('sys.symbol.chevron_down'))
+              .fontSize(11)
+              .fontColor([$r('app.color.text_tertiary')])
+          }.alignItems(VerticalAlign.Center)
+        }
+        .type(ButtonType.Normal)
+        .height(UI_TOUCH_TARGET_MIN)
+        .padding({ left: 8, right: 10 })
+        .backgroundColor(Color.Transparent)
+        .enabled(this.modelControlsEnabled())
+        .accessibilityText($r('app.string.v143_ui_effort'))
+        .accessibilityDescription(this.effortLabel)
+        .bindMenu(this.composerPillMenu())
+      }
+      .alignItems(VerticalAlign.Center)
+      .background(this.composerPillCapsule(), { align: Alignment.Center })
+    }
+  }
+
+  @Builder
+  composerPillCapsule() {
+    Column()
+      .width('100%')
+      .height(34)
+      .borderRadius(UI_RADIUS_PILL)
+      .border({ width: 1, color: $r('app.color.border') })
+  }
+
+  @Builder
+  composerPillMenu() {
+    Menu() {
+      if (this.pillChoices.some((choice: ComposerPillChoice): boolean => choice.group === 'effort')) {
+        MenuItemGroup({ header: $r('app.string.v143_ui_effort') }) {
+          ForEach(this.pillChoices.filter((choice: ComposerPillChoice): boolean => choice.group === 'effort'),
+            (choice: ComposerPillChoice) => {
+              this.composerPillMenuItem(choice)
+            }, (choice: ComposerPillChoice) => 'effort:' + choice.id + (choice.selected ? ':on' : ''))
+        }
+      }
+      if (this.pillChoices.some((choice: ComposerPillChoice): boolean => choice.group === 'speed')) {
+        MenuItemGroup({ header: $r('app.string.v133_speed_label') }) {
+          ForEach(this.pillChoices.filter((choice: ComposerPillChoice): boolean => choice.group === 'speed'),
+            (choice: ComposerPillChoice) => {
+              this.composerPillMenuItem(choice)
+            }, (choice: ComposerPillChoice) => 'speed:' + choice.id + (choice.selected ? ':on' : ''))
+        }
+      }
+    }
+  }
+
+  @Builder
+  composerPillMenuItem(choice: ComposerPillChoice) {
+    MenuItem({
+      content: choice.label,
+      symbolEndIcon: choice.selected ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
+    })
+      .onClick(() => this.onPillChoice(choice))
+  }
+
+  private modelControlsEnabled(): boolean {
+    return this.hasModelOptions && !this.runtimeRouteLocked && this.composerEnabled && !this.sending && !this.contextBusy;
+  }
+
+  @Builder
+  composerModelSingleButton(iconOnly: boolean) {
     Button() {
       Row({ space: 4 }) {
         Stack() { this.composerEngineMark() }.accessibilityLevel('no-hide-descendants')
-        if (!iconOnly && getSystemFontSizeScale() < 1.3) {
+        if (!iconOnly) {
           Text(this.effortLabel.length > 0
             ? `${this.modelLabel} · ${this.effortLabel}`
             : this.modelLabel)
@@ -339,7 +448,6 @@ export struct ConversationComposer {
             .fontColor($r('app.color.text_secondary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            // 上限随系统字号放大，避免放大字体后模型名 / 强度被截成省略号。
             .constraintSize({ maxWidth: uiScaledMaxWidth(176, 264) })
           SymbolGlyph($r('sys.symbol.chevron_down'))
             .fontSize(11)
@@ -354,8 +462,7 @@ export struct ConversationComposer {
     .padding({ left: 12, right: 10 })
     .borderRadius(UI_RADIUS_PILL)
     .backgroundColor(Color.Transparent)
-    // 读屏播报完整元信息：视觉可能省略，但强度不能只靠看。
-    .enabled(this.hasModelOptions && !this.runtimeRouteLocked && this.composerEnabled && !this.sending && !this.contextBusy)
+    .enabled(this.modelControlsEnabled())
     .accessibilityText(this.modelAccessibilityLabel())
     .onClick(() => this.onModel())
   }
