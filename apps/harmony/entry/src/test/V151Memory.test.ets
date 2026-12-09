@@ -1,3 +1,4 @@
+import { DlError } from '../main/ets/core/device-link/DlProtocol';
 import { MessageStore } from '../main/ets/core/messages/MessageStore';
 import { describe, expect, it } from '@ohos/hypium';
 import { buildRenderItems, RenderItem, RenderMessageItem } from '../main/ets/core/messages/MessageRender';
@@ -84,6 +85,18 @@ export default function v151MemoryTests(): void {
         (): Promise<Object> => Promise.reject(new Error('[NOT_FOUND] Collection not registered')),
         (): boolean => true,
       );
+      const wrappedUnsupported = new MakerMemoryRemote(
+        (): Promise<Object> => Promise.reject(new Error('[IPC_ERROR] [NOT_FOUND] Collection not registered')),
+        (): boolean => true,
+      );
+      const codedUnsupported = new MakerMemoryRemote(
+        (): Promise<Object> => Promise.reject(new DlError('UNSUPPORTED_CAPABILITY', 'Collection not registered')),
+        (): boolean => true,
+      );
+      const transportFailure = new MakerMemoryRemote(
+        (): Promise<Object> => Promise.reject(new DlError('NOT_CONNECTED', 'Connection unavailable')),
+        (): boolean => true,
+      );
       const missing = new MakerMemoryRemote(
         (): Promise<Object> => Promise.resolve(wire('{"result":{"ok":false,"code":"NOT_FOUND","message":"Missing file"}}')),
         (): boolean => true,
@@ -93,14 +106,15 @@ export default function v151MemoryTests(): void {
         (): boolean => true,
       );
       const errors: string[] = [];
-      for (const remote of [unsupported, missing, changed]) {
+      for (const remote of [unsupported, wrappedUnsupported, codedUnsupported, transportFailure, missing, changed]) {
         try {
           await remote.read(target);
         } catch (error) {
           if (error instanceof MakerMemoryError) errors.push(error.message + ':' + error.conflict);
         }
       }
-      expect(errors.join(',')).assertEqual('UNSUPPORTED_CAPABILITY:false,NOT_FOUND:false,PRECONDITION_FAILED:true');
+      expect(errors.join(',')).assertEqual('UNSUPPORTED_CAPABILITY:false,UNSUPPORTED_CAPABILITY:false,UNSUPPORTED_CAPABILITY:false'
+        + ',REQUEST_FAILED:false,NOT_FOUND:false,PRECONDITION_FAILED:true');
     });
 
     it('checks the UTF-8 body budget and does not dispatch once the panel is closed', 0, async () => {

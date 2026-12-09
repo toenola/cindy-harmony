@@ -1,3 +1,4 @@
+import { invokeErrorCode } from '../device-link/InvokeError';
 import { readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
 
 export class MemoryReceipt {
@@ -127,10 +128,9 @@ export class MakerMemoryRemote {
     try {
       raw = await this.invoke('maker:remote-resources:invoke', [request], this.current);
     } catch (error) {
-      const text = error instanceof Error ? error.message : '';
-      const code = /^\[([A-Z0-9_]+)\]/.exec(text)?.[1] ?? '';
+      const code = error instanceof Error ? invokeErrorCode(error) : '';
       if (code === 'NOT_FOUND' || code === 'UNSUPPORTED_CAPABILITY'
-        || /(^|\s)(NOT_FOUND|UNSUPPORTED_CAPABILITY)(\s|:|$)/.test(text)) {
+        || (!code && error instanceof Error && /(^|\s)(NOT_FOUND|UNSUPPORTED_CAPABILITY)(\s|:|$)/.test(error.message))) {
         throw new MakerMemoryError('UNSUPPORTED_CAPABILITY');
       }
       throw new MakerMemoryError('REQUEST_FAILED');
