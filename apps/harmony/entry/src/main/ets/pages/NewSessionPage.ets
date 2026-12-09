@@ -1100,6 +1100,7 @@ export struct NewSessionPageContent {
         this.closeDraftSync();
         this.newSessionDocument = emptyComposerDocument();
         this.input = '';
+        this.voiceDictation = false;
         this.newSessionInputRevision++;
         this.composerImages = [];
         this.fileQueue.swapTray([]);
