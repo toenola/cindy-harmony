@@ -1,5 +1,7 @@
+import { normalizePluginUsage } from '../main/ets/core/plugin-engines/PluginEngines';
+import { selectSessionAntigravityQuota } from '../main/ets/core/plugin-engines/PluginQuotaSelection';
 import { describe, expect, it } from '@ohos/hypium';
-import { ComposerModelOption } from '../main/ets/core/ComposerCatalog';
+import { ComposerModelOption, orderEffortsForDisplay, parseProviderModelOptions } from '../main/ets/core/ComposerCatalog';
 import { ModelPickerQuota, modelQuotaKey, presentModelQuota, projectModelQuota } from '../main/ets/core/messages/ModelPickerQuota';
 import { ModelRoute, ModelRouteRow, ModelRoutingCatalog } from '../main/ets/core/model-routing/ModelRoutingModels';
 import { projectModelRouteQuota } from '../main/ets/core/model-routing/ModelRouteQuota';
@@ -50,6 +52,39 @@ function account(id: string, plan: string, cycleUsed: number, shortUsed: number)
 
 export default function modelPickerLogicTests(): void {
   describe('modelPickerLogic', (): void => {
+    it('displays descending standard efforts low first without replacing the catalogue order', 0, (): void => {
+      const efforts = ['xhigh', 'high', 'medium', 'low'];
+      expect(orderEffortsForDisplay(efforts).join(',')).assertEqual('low,medium,high,xhigh');
+      expect(efforts[0]).assertEqual('xhigh');
+      expect(orderEffortsForDisplay(['high', 'custom', 'low']).join(',')).assertEqual('high,custom,low');
+    });
+
+    it('flags only custom Pi models without a verified or overridden context window', 0, (): void => {
+      const raw = JSON.parse('{"providers":[{"id":"custom","source":"user","connected":true,"agents":["pi"],"models":{"pi":[{"id":"unknown","contextWindow":100000},{"id":"verified","contextWindowVerified":true},{"id":"override","contextWindowOverride":8000}]}}]}') as Object;
+      const rows = parseProviderModelOptions(raw, 'pi', new Map<string, boolean>(), undefined);
+      expect(rows.find((row: ComposerModelOption): boolean => row.id === 'unknown')?.piContextUnverified).assertTrue();
+      expect(rows.find((row: ComposerModelOption): boolean => row.id === 'verified')?.piContextUnverified).assertFalse();
+      expect(rows.find((row: ComposerModelOption): boolean => row.id === 'override')?.piContextUnverified).assertFalse();
+    });
+
+    it('does not show a lone exhausted legacy Claude and GPT window for Gemini', 0, (): void => {
+      const raw = JSON.parse('{"updatedAt":1000,"windows":[{"label":"Claude and GPT models · weekly","remainingPercent":0}]}') as Object;
+      const windows = normalizePluginUsage(raw)?.windows ?? [];
+      expect(windows.length).assertEqual(1);
+      const provider = 'acp-plugin:_root__agy:agy';
+      expect(selectSessionAntigravityQuota(windows, provider, 'gemini-3-pro', 'Gemini 3 Pro').length).assertEqual(0);
+      expect(selectSessionAntigravityQuota(windows, provider, 'claude-opus', 'Claude Opus')[0].remainingPercent).assertEqual(0);
+    });
+
+    it('uses explicit Antigravity model ids while retaining shared quota windows', 0, (): void => {
+      const raw = JSON.parse('{"updatedAt":1000,"windows":[{"label":"First · weekly","remainingPercent":80,"models":["opaque"]},{"label":"Other · 5h","remainingPercent":0,"models":["other"]},{"label":"daily","remainingPercent":90}]}') as Object;
+      const windows = normalizePluginUsage(raw)?.windows ?? [];
+      const selected = selectSessionAntigravityQuota(windows, 'acp-plugin:agy:agy', 'opaque', 'Gemini');
+      expect(selected.length).assertEqual(2);
+      expect(selected[0].remainingPercent).assertEqual(80);
+      expect(selected[1].remainingPercent).assertEqual(90);
+    });
+
     it('weights healthy cycle balances and only projects a recovery line when every member is blocked', 0, (): void => {
       const row = claude();
       const data = new ModelPickerQuota();

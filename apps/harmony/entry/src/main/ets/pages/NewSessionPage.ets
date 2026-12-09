@@ -1,3 +1,4 @@
+import { orderEffortsForDisplay } from '../core/ComposerCatalog';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { GlassCardStyle } from '../components/common/UiSurfaceModifiers';
 import { GlassListDivider } from '../components/common/GlassListDivider';
@@ -30,7 +31,7 @@ import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { PluginEngine, PluginEngineModel, pluginEngineKey, pluginChoiceKey, pluginCreateOptions, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { ComposerModelOption, pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption, pickerConfiguredOption } from '../core/ComposerCatalog';
 import { NewSessionWorktreeInvoke, NewSessionWorktreeTarget, WorktreePreparation, WorktreeRecoveryLedger, cancelWorktreeReservation, parseWorktreeTarget,
-  worktreeReservation, verifyWorktreeReservation, } from '../core/tasks/NewSessionWorktree';
+  NewSessionWorktreeBranches, displayWorktreeBranch, parseNewSessionWorktreeBranches, worktreeReservation, verifyWorktreeReservation, } from '../core/tasks/NewSessionWorktree';
 import { restoreIncomingNewSessionDraft } from '../core/incoming-share/IncomingNewSessionDrafts';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { ModelSourceRail } from '../components/model-picker/ModelSourceRail';
@@ -265,7 +266,7 @@ export struct NewSessionPageContent {
   @State private worktreeEnabled: boolean = false;
   @State private worktreeTarget: NewSessionWorktreeTarget = new NewSessionWorktreeTarget();
   @State private worktreeLoading: boolean = false;
-  @State private worktreeBranches: string[] = [];
+  @State private worktreeBranches: NewSessionWorktreeBranches = new NewSessionWorktreeBranches();
   @State private worktreeBranchOpen: boolean = false;
   @State private deviceMenuOpen: boolean = false;
   @State private worktreeBranchQuery: string = '';
@@ -273,7 +274,7 @@ export struct NewSessionPageContent {
   private worktreeGeneration: number = 0;
   private worktreeKey: string = '';
   private worktreeOwner: string = '';
-  private worktreeBranchCache: Map<string, string[]> = new Map();
+  private worktreeBranchCache: Map<string, NewSessionWorktreeBranches> = new Map();
   private worktreeDeviceChoices: Map<string, boolean> = new Map();
   @State private selectedRouteId: string = '';
   @State private routeTaskEffort: string = '';
@@ -582,6 +583,8 @@ export struct NewSessionPageContent {
     this.fileQueue.occupiedByOtherAttachments = (): number => this.composerImages.length;
     this.fileQueue.cancelPicking();
     const params = (router.getParams() ?? {}) as Record<string, Object>;
+    this.selectedDeviceId = '';
+    this.deviceMenuOpen = false;
     this.routeDeviceId = this.paneDeviceId.length > 0
       ? this.paneDeviceId : readStr(params, 'deviceId');
     const editDraft = AppServices.instance.newSessionCreations.consumeEditDraft();
@@ -1011,28 +1014,12 @@ export struct NewSessionPageContent {
     this.syncCatalogOwner();
     this.devices = AppServices.instance.tasks.deviceList;
     this.taskRevision += 1;
-    let nextDeviceId = requested;
-    if (this.routeDeviceId && AppServices.instance.incomingComposer?.pendingTargets().some((target: IncomingShareDestination): boolean =>
-      target.ownerKey === AppServices.instance.usageCardOwner && target.deviceId === this.routeDeviceId && target.sessionId === '') === true) {
-      nextDeviceId = this.routeDeviceId;
-    }
-    if (nextDeviceId.length === 0 && this.routeDeviceId.length > 0) {
-      nextDeviceId = this.routeDeviceId;
-    }
-    const incomingPinned = AppServices.instance.incomingComposer?.pendingTargets().some((target: IncomingShareDestination): boolean =>
-      target.ownerKey === AppServices.instance.usageCardOwner && target.deviceId === nextDeviceId && target.sessionId === '') === true;
-    const previous = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === nextDeviceId);
-    const keepOffline = nextDeviceId === this.selectedDeviceId && previous && !previous.online
-      && (!previous.remoteControlKnown || previous.remoteControlEnabled);
-    const keepRecovered = this.recoveredPluginDraft?.deviceId === nextDeviceId;
-    if (!this.canCreateOnDevice(nextDeviceId) && !incomingPinned && !keepOffline && !keepRecovered) {
-      nextDeviceId = '';
-      for (let i = 0; i < this.devices.length; i++) {
-        if (this.canCreateOnDevice(this.devices[i].deviceId)) {
-          nextDeviceId = this.devices[i].deviceId;
-          break;
-        }
-      }
+    const incomingPinned = this.routeDeviceId.length > 0
+      && AppServices.instance.incomingComposer?.pendingTargets().some((target: IncomingShareDestination): boolean =>
+        target.ownerKey === AppServices.instance.usageCardOwner && target.deviceId === this.routeDeviceId && target.sessionId === '') === true;
+    let nextDeviceId = incomingPinned ? this.routeDeviceId : requested || this.routeDeviceId;
+    if (!nextDeviceId && !this.deviceMenuOpen) {
+      nextDeviceId = this.devices.find((row: PresenceSnapshot): boolean => this.canCreateOnDevice(row.deviceId))?.deviceId ?? '';
     }
     if (nextDeviceId !== this.selectedDeviceId) {
       this.selectedDeviceId = nextDeviceId;
@@ -1246,17 +1233,15 @@ export struct NewSessionPageContent {
     const current = (): boolean => this.pageActive && this.worktreeKey === key && this.worktreeGeneration === generation;
     this.worktreeBranchQuery = '';
     this.openLocalPicker('branch');
-    this.worktreeBranches = this.worktreeBranchCache.get(cacheKey) ?? [];
+    this.worktreeBranches = this.worktreeBranchCache.get(cacheKey) ?? new NewSessionWorktreeBranches();
     if (this.worktreeBranchCache.has(cacheKey)) return;
     try {
       const invoke = AppServices.instance.newSessionWorktree(this.selectedDeviceId, current);
       const branchesArgs: Record<string, Object> = {};
       branchesArgs['baseRepo'] = baseRepo;
-      const rows = recordOrEmpty(await invoke('worktree:list-branches', [branchesArgs]))['branches'];
-      if (!current() || !Array.isArray(rows)) return;
-      const unique = (rows as Object[]).filter((row: Object): boolean => typeof row === 'string' && String(row).trim().length > 0)
-        .map((row: Object): string => String(row).trim());
-      this.worktreeBranches = Array.from(new Set(unique));
+      const raw = await invoke('worktree:list-branches', [branchesArgs]);
+      if (!current()) return;
+      this.worktreeBranches = parseNewSessionWorktreeBranches(raw);
       this.worktreeBranchCache.set(cacheKey, this.worktreeBranches);
     } catch (_) {
       if (current()) uiToast(this.getUIContext(), '暂时无法读取分支，请重试');
@@ -1457,7 +1442,9 @@ export struct NewSessionPageContent {
     }
     if (this.localPickerTitle()) {
       this.getUIContext().getFocusController().clearFocus();
+      const needsDefaultDevice = this.deviceMenuOpen && !this.selectedDeviceId;
       this.deviceMenuOpen = false;
+      if (needsDefaultDevice) this.refreshDevices();
       this.workspacePopupOpen = false;
       this.worktreeBranchOpen = false;
       return true;
@@ -2504,8 +2491,7 @@ export struct NewSessionPageContent {
 
   private modelEffortMenuItems(option: RuntimeModelOption): MenuElement[] {
     const items: MenuElement[] = [];
-    for (let i = 0; i < option.efforts.length; i++) {
-      const effort = option.efforts[i];
+    for (const effort of orderEffortsForDisplay(option.efforts)) {
       items.push({
         value: this.modelEffortLabel(option, effort),
         action: (): void => this.selectModelRowEffort(option, effort),
@@ -2584,8 +2570,7 @@ export struct NewSessionPageContent {
     const model = this.findModelOption(this.model, this.providerId);
     if (model === undefined || model.efforts.length === 0) return this.effortOptions;
     const out: RuntimeChoiceOption[] = [];
-    for (let i = 0; i < model.efforts.length; i++) {
-      const id = model.efforts[i];
+    for (const id of orderEffortsForDisplay(model.efforts)) {
       let matched: RuntimeChoiceOption | undefined;
       for (let j = 0; j < this.effortOptions.length; j++) {
         if (this.effortOptions[j].id === id) {
@@ -3549,11 +3534,22 @@ export struct NewSessionPageContent {
     .height(24)
   }
 
+  private newSessionDeviceOptions(): PresenceSnapshot[] {
+    return this.devices.filter((row: PresenceSnapshot): boolean => row.deviceId === this.selectedDeviceId
+      || (row.online && row.remoteControlEnabled));
+  }
+
+  private selectedDeviceMissing(): boolean {
+    return this.selectedDeviceId.length > 0
+      && !this.devices.some((row: PresenceSnapshot): boolean => row.deviceId === this.selectedDeviceId);
+  }
+
   private localPickerDetent(): UiPaneSheetDetent {
     // Keep the branch search stable while its query filters the displayed rows.
-    let rows = this.worktreeBranches.length + 1;
+    let rows = this.worktreeBranches.local.length + this.worktreeBranches.remote.length + 1
+      + (this.worktreeBranches.remote.length > 0 ? 1 : 0) + (this.worktreeBranches.local.length > 0 ? 1 : 0);
     if (this.deviceMenuOpen) {
-      rows = this.devices.filter((device: PresenceSnapshot): boolean => this.canCreateOnDevice(device.deviceId)).length;
+      rows = this.newSessionDeviceOptions().length + (this.selectedDeviceMissing() ? 1 : 0);
     } else if (this.workspacePopupOpen) {
       rows = Math.max(1, this.recentProjects().length) + 3;
     }
@@ -3591,7 +3587,7 @@ export struct NewSessionPageContent {
     Column() {
       Button() {
         this.optionLabel($r('sys.symbol.computer'), this.devices.find((row: PresenceSnapshot): boolean =>
-          row.deviceId === this.selectedDeviceId)?.deviceName || '选择电脑')
+          row.deviceId === this.selectedDeviceId)?.deviceName || this.selectedDeviceId.slice(0, 8) || '选择电脑')
       }.type(ButtonType.Normal).height(44).padding({ left: 8, right: 8 })
         .backgroundColor(Color.Transparent).enabled(!this.creating && !this.incomingBusy && this.incomingDelivery === null)
         .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('device'))
@@ -3604,7 +3600,7 @@ export struct NewSessionPageContent {
       if (this.workspaceKind === 'project' && this.worktreeTarget.supported) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
           Button() {
-            this.optionLabel($r('sys.symbol.split'), this.worktreeBranch)
+            this.optionLabel($r('sys.symbol.split'), displayWorktreeBranch(this.worktreeBranch))
           }.type(ButtonType.Normal).height(44).padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent)
             .enabled(!this.creating && !this.worktreeLoading).clickEffect(UI_CLICK_EFFECT)
             .onClick(() => { void this.openWorktreeBranches(); })
@@ -3661,7 +3657,12 @@ export struct NewSessionPageContent {
   localPickerRows(title: string) {
     Column({ space: 2 }) {
       if (title === '电脑') {
-        ForEach(this.devices.filter((row: PresenceSnapshot): boolean => this.canCreateOnDevice(row.deviceId)),
+        if (this.selectedDeviceMissing()) {
+          this.localPickerRow(this.selectedDeviceId.slice(0, 8), $r('sys.symbol.computer'), true, (): void => {
+            this.deviceMenuOpen = false;
+          })
+        }
+        ForEach(this.newSessionDeviceOptions(),
           (row: PresenceSnapshot, index: number) => {
             if (index > 0) GlassListDivider()
             this.localPickerRow(row.deviceName || row.deviceId, $r('sys.symbol.computer'),
@@ -3692,14 +3693,29 @@ export struct NewSessionPageContent {
         TextInput({ placeholder: '搜索分支', text: this.worktreeBranchQuery }).height(44).width('100%')
           .fontColor($r('app.color.text_primary')).attributeModifier(new LocalControl(true))
           .onChange((query: string) => { this.worktreeBranchQuery = query; })
-        ForEach(this.worktreeBranches.filter((branch: string): boolean =>
-          branch.toLowerCase().includes(this.worktreeBranchQuery.trim().toLowerCase())), (name: string, index: number) => {
-          if (index > 0) GlassListDivider()
-          this.localPickerRow(name, $r('sys.symbol.split'), name === this.worktreeBranch,
-            (): void => this.selectWorktreeBranch(name))
-        }, (name: string) => name)
+        if (this.worktreeBranches.remote.length > 0) {
+          Text($r('app.string.v151_worktree_remote_branches')).fontSize(uiFontSize(13))
+            .fontColor($r('app.color.text_secondary')).padding(8)
+          this.worktreeBranchRows(this.worktreeBranches.remote)
+        }
+        if (this.worktreeBranches.local.length > 0) {
+          Text($r('app.string.v151_worktree_local_branches')).fontSize(uiFontSize(13))
+            .fontColor($r('app.color.text_secondary')).padding(8)
+          this.worktreeBranchRows(this.worktreeBranches.local)
+        }
       }
     }.width('100%').padding({ left: 8, right: 8, bottom: 8 })
+  }
+
+  @Builder
+  worktreeBranchRows(branches: string[]) {
+    ForEach(branches.filter((ref: string): boolean =>
+      displayWorktreeBranch(ref).toLowerCase().includes(this.worktreeBranchQuery.trim().toLowerCase())),
+    (ref: string, index: number) => {
+      if (index > 0) GlassListDivider()
+      this.localPickerRow(displayWorktreeBranch(ref), $r('sys.symbol.split'), ref === this.worktreeBranch,
+        (): void => this.selectWorktreeBranch(ref))
+    }, (ref: string) => ref)
   }
 
   @Builder
@@ -4133,7 +4149,7 @@ export struct NewSessionPageContent {
           GlassListDivider()
         }
         ModelPickerListRow({
-          modelName: option.label, providerName: option.providerName, providerKind: modelProviderKind(option),
+          modelName: option.label, contextUnverified: option.piContextUnverified, providerName: option.providerName, providerKind: modelProviderKind(option),
           remote: !!option.agentDeviceId && option.agentDeviceId !== this.selectedDeviceId,
           harness: option.pickerHarness || this.selectedAgentKind,
           effort: this.modelEffortLabel(option, option.pickerEffort || this.modelEffortForRow(option)),
@@ -4274,9 +4290,9 @@ export struct NewSessionPageContent {
             }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 16, right: 16, top: 8, bottom: 8 })
             .accessibilityGroup(true)
           }
-          if (option.contextWindow > 0) {
+          if (option.piContextUnverified || option.contextWindow > 0) {
             Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
-            UiListRow({ label: this.pickerString('v143_ui_model_context'), value: formatCompactTokens(option.contextWindow) })
+            UiListRow({ label: this.pickerString('v143_ui_model_context'), value: option.piContextUnverified ? $r('app.string.v151_pi_context_unverified') : formatCompactTokens(option.contextWindow) })
           }
         }
       }.width('100%').borderRadius(UI_RADIUS_CARD).border({ width: 1, color: $r('app.color.border') })
@@ -4294,7 +4310,7 @@ export struct NewSessionPageContent {
               rowEnabled: option.efforts.length > 0,
               onRowClick: () => { this.modelEffortPickerKey = this.modelEffortPickerKey ? '' : this.modelOptionKey(option); } })
             if (this.modelEffortPickerKey === this.modelOptionKey(option)) {
-              ForEach(option.efforts, (level: string) => {
+              ForEach(orderEffortsForDisplay(option.efforts), (level: string) => {
                 UiListRow({ label: this.modelEffortLabel(option, level),
                   onRowClick: () => { this.selectModelRowEffort(option, level); this.modelEffortPickerKey = ''; } })
                   .accessibilitySelected(level === this.modelEffortForRow(option))

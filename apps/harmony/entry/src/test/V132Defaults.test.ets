@@ -40,6 +40,21 @@ function modelOption(model: string, providerId: string = ''): ComposerModelOptio
 
 export default function v132DefaultsTest(): void {
   describe('V132Defaults', () => {
+    it('only uses Grok as an automatic fallback, but preserves an explicit Grok choice', 0, (): void => {
+      const grok = modelOption('grok', 'xai');
+      grok.newSessionDefaultAgents = ['pi'];
+      const other = modelOption('gemini', 'google');
+      const visibility = new Map<string, boolean>();
+      const preferred = new NewSessionRuntime();
+      preferred.providerId = grok.providerId;
+      preferred.model = grok.id;
+      preferred.modelChosenByUser = false;
+      expect(pickNewSessionRuntime('pi', preferred, [grok, other], visibility).model).assertEqual('gemini');
+      expect(pickNewSessionRuntime('pi', null, [grok], visibility).model).assertEqual('grok');
+      preferred.modelChosenByUser = true;
+      expect(pickNewSessionRuntime('pi', preferred, [grok, other], visibility).model).assertEqual('grok');
+    });
+
     it('reads_explicit_host_model_effort_provider_and_fast', 0, () => {
       const runtime = hostDraftRuntimeFromDefaults(defaultsRecord(
         '{"model":" chosen ","providerId":"source","effort":" low ","fastMode":true,"modelChosenByUser":true}'));

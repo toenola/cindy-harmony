@@ -17,6 +17,36 @@ export const NEW_SESSION_WORKTREE_CHANNELS: NewSessionWorktreeChannel[] = [
 export type NewSessionWorktreeInvoke =
   (channel: NewSessionWorktreeChannel, args: Object[]) => Promise<Object | undefined>;
 
+export class NewSessionWorktreeBranches {
+  local: string[] = [];
+  remote: string[] = [];
+}
+
+export function displayWorktreeBranch(ref: string): string {
+  return ref.replace(/^refs\/remotes\//, '');
+}
+
+export function parseNewSessionWorktreeBranches(value: Object | undefined): NewSessionWorktreeBranches {
+  const raw = recordOrEmpty(value);
+  const result = new NewSessionWorktreeBranches();
+  const local = raw['branches'];
+  if (Array.isArray(local)) {
+    result.local = Array.from(new Set((local as Object[]).filter((ref: Object): boolean =>
+      typeof ref === 'string' && String(ref).trim().length > 0).map((ref: Object): string => String(ref).trim())));
+  }
+  const remote = new Set<string>();
+  const preferred = readStr(raw, 'remoteDefaultBranch');
+  if (preferred) remote.add(preferred);
+  const fetched = raw['remoteBranches'];
+  if (Array.isArray(fetched)) {
+    for (const ref of fetched as Object[]) {
+      if (typeof ref === 'string' && ref.startsWith('refs/remotes/')) remote.add(ref);
+    }
+  }
+  result.remote = Array.from(remote);
+  return result;
+}
+
 export class NewSessionWorktreeTarget {
   baseRepo: string = '';
   sourceBranch: string = 'HEAD';

@@ -10,6 +10,7 @@ import { fastModeWireValue, readFastEnabled, readFastTier, ultrafastRestorable }
 export class NewSessionRuntime {
   model: string = '';
   providerId: string = '';
+  modelChosenByUser: boolean = true;
   effort: string = '';
   fastMode: boolean = false;
   /** `'ultrafast'` 表示超快（仅 Codex 且模型声明支持时保留）。 */
@@ -29,6 +30,7 @@ export function hostDraftRuntimeFromDefaults(value: Object | undefined): NewSess
   const runtime = new NewSessionRuntime();
   runtime.model = model;
   runtime.providerId = providerId;
+  runtime.modelChosenByUser = record['modelChosenByUser'] !== false;
   runtime.effort = readStr(record, 'effort').trim();
   runtime.fastMode = readFastEnabled(record);
   runtime.fastModeTier = readFastTier(record);
@@ -64,7 +66,7 @@ export async function readNewSessionRuntimeDefaults(
 
 export function pickNewSessionRuntime(
   agent: string,
-  preferred: NewSessionRuntime | null,
+  requested: NewSessionRuntime | null,
   models: ComposerModelOption[],
   visibility: Map<string, boolean>,
 ): NewSessionRuntime {
@@ -72,6 +74,14 @@ export function pickNewSessionRuntime(
   const usable = models.filter((option: ComposerModelOption): boolean =>
     option.availability !== 'requires_payment' && !option.suspended
       && !modelNeedsReselection(visibility, agent, option.id, option.providerId));
+  const primary = usable.filter((option: ComposerModelOption): boolean =>
+    option.providerId !== 'xai' && !option.fallbackOnlyDefaultProvider);
+  const defaults = primary.length > 0 ? primary : usable;
+  const preferredProvider = requested?.providerId ?? '';
+  const replaceAutomaticGrok = requested !== null && !requested.modelChosenByUser && primary.length > 0
+    && (preferredProvider === 'xai' || models.some((option: ComposerModelOption): boolean =>
+      option.providerId === preferredProvider && option.fallbackOnlyDefaultProvider));
+  const preferred = replaceAutomaticGrok ? null : requested;
   let selected: ComposerModelOption | undefined = undefined;
   if (preferred !== null) {
     const hidden = modelNeedsReselection(visibility, agent, preferred.model, preferred.providerId);
@@ -96,7 +106,7 @@ export function pickNewSessionRuntime(
     }
   }
   if (selected === undefined) {
-    selected = preferred === null ? resolveNewSessionDefaultModel(usable, agent) ?? usable[0] : usable[0];
+    selected = preferred === null ? resolveNewSessionDefaultModel(defaults, agent) ?? defaults[0] : defaults[0];
   }
   if (selected === undefined) return runtime;
   runtime.model = selected.id;

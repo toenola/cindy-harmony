@@ -1,5 +1,9 @@
 {
   "string": [
+    {"name":"v151_pi_context_unverified","value":"上下文視窗未核實"},
+    {"name":"v151_pi_context_reselect","value":"請選擇視窗大小已核實的型號，或在執行任務的電腦上設定該型號的視窗大小，再重新選擇該型號並傳送原訊息。"},
+    {"name":"v151_worktree_remote_branches","value":"遠端分支"},
+    {"name":"v151_worktree_local_branches","value":"本機分支"},
     {"name":"v143_tool_wait","value":"等待"},
     {"name":"v143_other_computer","value":"另一台電腦"},
     {"name":"v143_task_move_title","value":"已從 %s 移到 %s"},

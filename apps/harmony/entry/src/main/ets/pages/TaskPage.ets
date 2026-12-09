@@ -1,3 +1,6 @@
+import { invokeErrorCode } from '../core/device-link/InvokeError';
+import { selectSessionAntigravityQuota } from '../core/plugin-engines/PluginQuotaSelection';
+import { orderEffortsForDisplay } from '../core/ComposerCatalog';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
 import { SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
@@ -2043,7 +2046,8 @@ export struct TaskPageContent {
     const recovery = this.queueNetworkRecoveryWaiting.length > 0 || hasPendingModelRecovery(projection.autoResumePending);
     const contextOverflow = isAgentContextOverflow(projection.error, projection.errorReason);
     this.queueProjectionError = recovery ? '' : contextOverflow ? this.v12String('v142_context_overflow')
-      : isRemoteBusyMessage(projection.error) ? this.v12String('v132_remote_busy') : projection.error;
+      : this.piContextReselectionError(projection.error, projection.errorReason)
+        ? this.v12String('v151_pi_context_reselect') : isRemoteBusyMessage(projection.error) ? this.v12String('v132_remote_busy') : projection.error;
     this.queueErrorRetryText = recovery || contextOverflow ? '' : projection.errorRetryText;
     this.queueCredentialWaiting = projection.credentialSwitchWaiting;
     this.queueCredentialBlockedCount = projection.credentialSwitchBlockedBy.length;
@@ -2602,6 +2606,9 @@ export struct TaskPageContent {
   }
 
   private invokeFailureText(error: Object | undefined, fallback: string): string {
+    if (error instanceof Error && invokeErrorCode(error) === 'MODEL_WINDOW_TARGET_CONTEXT_UNKNOWN') {
+      return this.v12String('v151_pi_context_reselect');
+    }
     return isRemoteBusyError(error) ? this.v12String('v132_remote_busy') : fallback;
   }
 
@@ -3016,8 +3023,7 @@ export struct TaskPageContent {
   private modelEffortOptions(option: ComposerModelOption): ComposerChoiceOption[] {
     const effortSource = this.browsingCurrentAgent() ? this.effortOptions : this.alternateEffortOptions;
     const out: ComposerChoiceOption[] = [];
-    for (let i = 0; i < option.efforts.length; i++) {
-      const id = option.efforts[i];
+    for (const id of orderEffortsForDisplay(option.efforts)) {
       let label = option.effortDisplayNames[id] ?? '';
       let description = '';
       for (let j = 0; j < effortSource.length; j++) {
@@ -3192,8 +3198,7 @@ export struct TaskPageContent {
     if (model === null || model.efforts.length === 0) return [];
     const effortSource = this.browsingCurrentAgent() ? this.effortOptions : this.alternateEffortOptions;
     const out: ComposerChoiceOption[] = [];
-    for (let i = 0; i < model.efforts.length; i++) {
-      const id = model.efforts[i];
+    for (const id of orderEffortsForDisplay(model.efforts)) {
       let matched: ComposerChoiceOption | null = null;
       for (let j = 0; j < effortSource.length; j++) {
         if (effortSource[j].id === id) {
@@ -4689,8 +4694,14 @@ export struct TaskPageContent {
     }
   }
 
+  private piContextReselectionError(message: string, reason: string = ''): boolean {
+    return reason === 'MODEL_WINDOW_TARGET_CONTEXT_UNKNOWN'
+      || message === 'MODEL_WINDOW_TARGET_CONTEXT_UNKNOWN' || message.includes('[MODEL_WINDOW_TARGET_CONTEXT_UNKNOWN]');
+  }
+
   private recoveryFailureText(): string {
     const recovery = this.newSessionRecovery;
+    if (this.piContextReselectionError(recovery.error)) return this.v12String('v151_pi_context_reselect');
     if (recovery.failureKind === 'unknown') return this.v12String('v143_ui_creation_unknown');
     if (recovery.failureKind === 'worktree') {
       const reason = recovery.worktreeUnavailableReason;
@@ -7979,7 +7990,7 @@ export struct TaskPageContent {
         const summary = new AccountUsageSummary();
         summary.source = 'plugin';
         summary.updatedAt = usage.updatedAt;
-        for (const window of usage.windows) {
+        for (const window of selectSessionAntigravityQuota(usage.windows, provider, model, this.currentModelLabel())) {
           const row = new AccountUsageWindow();
           row.label = window.label;
           row.remaining = window.remainingPercent;
@@ -10593,7 +10604,7 @@ export struct TaskPageContent {
           GlassListDivider()
         }
         ModelPickerListRow({
-          modelName: option.label, providerName: option.providerName, providerKind: modelProviderKind(option),
+          modelName: option.label, contextUnverified: option.piContextUnverified, providerName: option.providerName, providerKind: modelProviderKind(option),
           remote: !!option.agentDeviceId && option.agentDeviceId !== this.deviceId,
           harness: option.pickerHarness || this.composerAgentKind(),
           effort: this.modelRowEffortLabel(option),
@@ -10770,9 +10781,9 @@ export struct TaskPageContent {
             }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 16, right: 16, top: 8, bottom: 8 })
             .accessibilityGroup(true)
           }
-          if (option.contextWindow > 0) {
+          if (option.piContextUnverified || option.contextWindow > 0) {
             Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
-            UiListRow({ label: this.v12String('v143_ui_model_context'), value: formatCompactTokens(option.contextWindow) })
+            UiListRow({ label: this.v12String('v143_ui_model_context'), value: option.piContextUnverified ? $r('app.string.v151_pi_context_unverified') : formatCompactTokens(option.contextWindow) })
           }
         }
       }.width('100%').borderRadius(UI_RADIUS_CARD).border({ width: 1, color: $r('app.color.border') })
@@ -10790,7 +10801,7 @@ export struct TaskPageContent {
               rowEnabled: option.efforts.length > 0,
               onRowClick: () => { this.modelEffortPickerKey = this.modelEffortPickerKey ? '' : composerModelKey(option); } })
             if (this.modelEffortPickerKey === composerModelKey(option)) {
-              ForEach(option.efforts, (level: string) => {
+              ForEach(orderEffortsForDisplay(option.efforts), (level: string) => {
                 UiListRow({ label: this.effortOptionLabel(level, level),
                   onRowClick: () => { this.setModelRowEffortById(option, level); this.modelEffortPickerKey = ''; } })
                   .accessibilitySelected(level === this.modelEffortForRow(option))
