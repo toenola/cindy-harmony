@@ -279,6 +279,12 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     this.check();
     return JSON.stringify(found);
   }
+  async resolveRelayAddresses(address: string): Promise<string[]> {
+    this.check();
+    const resolved = await connection.getAddressesByName(address);
+    this.check();
+    return resolved.map((entry: connection.NetAddress): string => entry.address);
+  }
   socket(address: string, headers: string, callbacks: WireCallbacks): WireSocket {
     this.check();
     if (!address.startsWith(this.config.baseUrl.replace(/^http/, 'ws') + '/api/agent-net/')) {

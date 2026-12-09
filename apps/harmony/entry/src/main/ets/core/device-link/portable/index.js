@@ -381,6 +381,25 @@ function parseSharedTaskPeer(value) {
 // ../../packages/device-link/src/sessionDeletion.ts
 var SESSION_DELETE_STATUS_CHANNEL = "local-db:sessions:delete-status:v1";
 
+// ../../packages/device-link/src/attachmentOssRef.ts
+var ATTACH_OSS_SCHEME = "cindy-oss-attach";
+var LEGACY_ATTACH_OSS_SCHEME = "xdt-oss-attach";
+var ATTACH_OSS_PREFIX = `${ATTACH_OSS_SCHEME}://m/`;
+var LEGACY_ATTACH_OSS_PREFIX = `${LEGACY_ATTACH_OSS_SCHEME}://m/`;
+
+// ../../packages/device-link/src/peerAttachment.ts
+var OSS_ATTACHMENT_MAX_BYTES = 2 * 1024 ** 3;
+
+// ../../packages/device-link/src/composerDraft.ts
+var COMPOSER_DRAFT_GET_CHANNEL = "maker:composer-draft:get";
+var COMPOSER_DRAFT_LIST_CHANNEL = "maker:composer-draft:list";
+var COMPOSER_DRAFT_MUTATE_CHANNEL = "maker:composer-draft:mutate";
+var COMPOSER_DRAFT_MAX_TEXT_BYTES = 512 * 1024;
+var COMPOSER_DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1e3;
+var COMPOSER_DRAFT_ATTACHMENT_PREUPLOAD_MAX_BYTES = 20 * 1024 * 1024;
+var COMPOSER_DRAFT_MUTATE_TIMEOUT_MS = 3e4;
+var COMPOSER_DRAFT_UNSUPPORTED_PEER_TTL_MS = 15 * 6e4;
+
 // ../../packages/device-link/src/filePeerRuntime.ts
 var RPC_BODY_MAX_BYTES = 1024 * 1024;
 
@@ -749,6 +768,9 @@ var CORE_INVOKE_CHANNELS = [
   "maker:refresh-plugin-engines",
   "maker:get-plugin-engine-usage",
   "maker:get-new-maker-defaults",
+  COMPOSER_DRAFT_GET_CHANNEL,
+  COMPOSER_DRAFT_LIST_CHANNEL,
+  COMPOSER_DRAFT_MUTATE_CHANNEL,
   "maker:model-favorites:get",
   "maker:model-favorites:apply",
   "maker:worker-roles:get",
@@ -996,6 +1018,7 @@ var INVOKE_TIMEOUT_OVERRIDES_MS = {
   "maker:review:start": 9e4,
   "maker:turn-change-set:apply": 9e4,
   [FILE_PEER_CHANNEL]: 3e4,
+  [COMPOSER_DRAFT_MUTATE_CHANNEL]: COMPOSER_DRAFT_MUTATE_TIMEOUT_MS,
   "device-link:remote-desktop:v1": REMOTE_DESKTOP_INVOKE_MS,
   "desktop-cmd:run": 4e4,
   "worktree:create": 3e5,
@@ -1619,15 +1642,6 @@ function computeDuplicateIdentityCooldownMs(input) {
   if (streak === 0) return 0;
   return Math.min(input.baseMs * 2 ** (streak - 1), input.maxMs);
 }
-
-// ../../packages/device-link/src/attachmentOssRef.ts
-var ATTACH_OSS_SCHEME = "cindy-oss-attach";
-var LEGACY_ATTACH_OSS_SCHEME = "xdt-oss-attach";
-var ATTACH_OSS_PREFIX = `${ATTACH_OSS_SCHEME}://m/`;
-var LEGACY_ATTACH_OSS_PREFIX = `${LEGACY_ATTACH_OSS_SCHEME}://m/`;
-
-// ../../packages/device-link/src/peerAttachment.ts
-var OSS_ATTACHMENT_MAX_BYTES = 2 * 1024 ** 3;
 
 // ../../packages/device-link/src/fileAccess.ts
 var FILE_INLINE_MAX_BYTES = 64 * 1024;
@@ -3030,6 +3044,8 @@ var EARLY_DATAGRAMS = 32;
 var REMEMBERED_CANDIDATE_DIAL_MS = 350;
 var RELAY_DIAL_TIMEOUT_LADDER_MS = [3e3, 6e3, 1e4];
 var RELAY_DIAL_HIGH_RTT_MS = 500;
+var RELAY_DIAL_SLOW_CONNECT_MS = 1e3;
+var INITIAL_ONLINE_DIAL_OFFLINE_AFTER_FAILURES = 2;
 var SESSION_PRESENCE_FEATURE = "presence-v1";
 var PRESENCE_DECLARATION_WAIT_MS = 1500;
 var NOTIFY_QUEUE_LIMIT = 32;
@@ -3122,6 +3138,9 @@ var AgentNetSocket = class extends SocketEvents {
     __publicField(this, "redialSteps", /* @__PURE__ */ new Map());
     __publicField(this, "pendingRedialAttempts", /* @__PURE__ */ new Map());
     __publicField(this, "pendingRecoveryPeers", /* @__PURE__ */ new Set());
+    __publicField(this, "initialDialFailures", /* @__PURE__ */ new Map());
+    __publicField(this, "pendingInitialRetryPeers", /* @__PURE__ */ new Set());
+    __publicField(this, "lastRelayConnectMs", null);
     __publicField(this, "pending", /* @__PURE__ */ new Map());
     __publicField(this, "pendingBytes", 0);
     __publicField(this, "sentRequests", /* @__PURE__ */ new Map());
@@ -3432,6 +3451,7 @@ var AgentNetSocket = class extends SocketEvents {
     this.options.client = next;
     const old = this.uplink;
     this.uplink = null;
+    this.lastRelayConnectMs = null;
     old?.close();
     if (this.ready) this.acknowledgeHello();
     if (this.reconnect) {
@@ -3505,8 +3525,8 @@ var AgentNetSocket = class extends SocketEvents {
   }
   relayDialTimeoutMs(deviceId) {
     const step = this.redialSteps.get(deviceId) ?? 0;
-    const rtt = this.transport?.relayUdpRttMs?.() ?? this.transport?.relayRoute?.()?.rttMs;
-    const highRtt = typeof rtt === "number" && rtt >= RELAY_DIAL_HIGH_RTT_MS;
+    const rtt = this.transport?.relayUdpRttMs?.() ?? this.transport?.relayRoute?.()?.rttMs ?? this.uplink?.relayRttMs;
+    const highRtt = typeof rtt === "number" ? rtt >= RELAY_DIAL_HIGH_RTT_MS : this.lastRelayConnectMs !== null && this.lastRelayConnectMs >= RELAY_DIAL_SLOW_CONNECT_MS;
     const tier = Math.min(RELAY_DIAL_TIMEOUT_LADDER_MS.length - 1, step + (highRtt ? 1 : 0));
     return tier === 0 ? void 0 : RELAY_DIAL_TIMEOUT_LADDER_MS[tier];
   }
@@ -3547,15 +3567,40 @@ var AgentNetSocket = class extends SocketEvents {
       (channel) => this.adopt(channel, true),
       (error) => {
         if (!this.closed && uplink === this.uplink && this.roster.get(deviceId)?.online && !this.peers.has(deviceId)) {
-          if (this.transport?.relayRoute?.()?.via === "udp") this.transport.relayStalled?.();
+          if (this.transport?.relayRoute?.()?.via === "udp") this.transport.relayStalled?.(deviceId);
           else uplink?.probeRelay?.();
         }
         throw error;
       }
     ).catch((error) => {
-      if (!this.closed && !this.peers.has(deviceId) && this.pending.has(deviceId)) {
-        if (this.pendingRecoveryPeers.has(deviceId)) this.onPendingDialFailure(deviceId);
-        else this.failPending(deviceId);
+      if (!this.closed && !this.peers.has(deviceId)) {
+        const onlineInDirectory = this.uplink !== null && this.roster.get(deviceId)?.online === true && this.authorized(deviceId);
+        const initialFailures = this.initialDialFailures.get(deviceId);
+        let retryInitialOnlineDial = false;
+        if (initialFailures !== void 0 && initialFailures < INITIAL_ONLINE_DIAL_OFFLINE_AFTER_FAILURES) {
+          if (!onlineInDirectory) {
+            this.initialDialFailures.delete(deviceId);
+            this.pendingInitialRetryPeers.delete(deviceId);
+            this.presence(deviceId, false);
+          } else {
+            const nextFailures = initialFailures + 1;
+            this.initialDialFailures.set(deviceId, nextFailures);
+            if (nextFailures < INITIAL_ONLINE_DIAL_OFFLINE_AFTER_FAILURES) {
+              retryInitialOnlineDial = true;
+              this.scheduleRedial(deviceId);
+            } else {
+              this.pendingInitialRetryPeers.delete(deviceId);
+              this.presence(deviceId, false);
+            }
+          }
+        }
+        if (this.pending.has(deviceId)) {
+          if (this.pendingRecoveryPeers.has(deviceId)) this.onPendingDialFailure(deviceId);
+          else if (retryInitialOnlineDial) {
+            this.pendingInitialRetryPeers.add(deviceId);
+            this.scheduleRedial(deviceId);
+          } else this.failPending(deviceId);
+        }
       }
       throw error;
     });
@@ -3569,6 +3614,7 @@ var AgentNetSocket = class extends SocketEvents {
   failPending(deviceId, code = "DEVICE_OFFLINE") {
     this.pendingRedialAttempts.delete(deviceId);
     this.pendingRecoveryPeers.delete(deviceId);
+    this.pendingInitialRetryPeers.delete(deviceId);
     const queue = this.pending.get(deviceId);
     if (!queue) return;
     this.pending.delete(deviceId);
@@ -3616,7 +3662,7 @@ var AgentNetSocket = class extends SocketEvents {
   isSelfPeer(deviceId) {
     if (deviceId !== this.deviceId) return false;
     const grant = this.ownDelegation;
-    if (!this.options.client.delegation || grant?.kind !== "provider-share" || !grant.scope || !this.delegationValid(grant)) return true;
+    if (!this.options.client.delegation || !grant?.scope || !this.delegationValid(grant)) return true;
     const endpoint3 = delegationEndpointCertificate(grant, deviceId);
     const identity = this.options.client.identity;
     return !endpoint3 || endpoint3.signingKey === identity.signingKey || endpoint3.transportKey === identity.transportKey;
@@ -3733,6 +3779,12 @@ var AgentNetSocket = class extends SocketEvents {
         this.failPending(id);
       }
     }
+    for (const id of [...this.initialDialFailures.keys()]) {
+      if (!this.dialing.has(id) && (!this.roster.get(id)?.online || !this.authorized(id))) {
+        this.initialDialFailures.delete(id);
+        this.pendingInitialRetryPeers.delete(id);
+      }
+    }
     if (live) this.options.onDirectory?.([...next.values()]);
     this.dialRoster();
   }
@@ -3754,10 +3806,15 @@ var AgentNetSocket = class extends SocketEvents {
       this.pending.delete(id);
       this.pendingRedialAttempts.delete(id);
       this.pendingRecoveryPeers.delete(id);
+      this.pendingInitialRetryPeers.delete(id);
       for (const item of queue) {
         this.pendingBytes -= item.bytes;
         this.reject(item.frame, "DEVICE_OFFLINE");
       }
+    }
+    for (const id of [...this.initialDialFailures.keys()]) if (!this.authorized(id)) {
+      this.initialDialFailures.delete(id);
+      this.pendingInitialRetryPeers.delete(id);
     }
   }
   dialRoster() {
@@ -3772,11 +3829,10 @@ var AgentNetSocket = class extends SocketEvents {
   }
   dialOnline(id, view) {
     if (!view.online || this.isSelfPeer(id) || !this.memberAccepted(id)) return;
-    const offlineIfUnconnected = () => {
-      if (!this.peers.has(id)) this.presence(id, false);
-    };
+    if (!this.peers.has(id) && !this.initialDialFailures.has(id)) {
+      this.initialDialFailures.set(id, 0);
+    }
     if (this.deviceId < id || this.arriving) void this.dial(id).catch(() => {
-      offlineIfUnconnected();
       this.scheduleRedial(id);
     });
     else this.scheduleRedial(id);
@@ -3803,12 +3859,14 @@ var AgentNetSocket = class extends SocketEvents {
   }
   relayStalled(deviceId) {
     if (this.closed) return;
+    let peerId;
     if (deviceId) {
       const resolvedId = this.sessionDevice(deviceId) ?? deviceId;
       const peer = this.peers.get(resolvedId);
       if (peer?.channel.usesSharedRelay?.() === false) return;
+      peerId = resolvedId;
     }
-    this.transport?.relayStalled?.();
+    this.transport?.relayStalled?.(peerId);
     if (this.transport?.relayRoute?.()?.via !== "udp") this.uplink?.probeRelay?.();
   }
   replaceRelayConnection() {
@@ -3818,6 +3876,7 @@ var AgentNetSocket = class extends SocketEvents {
     const old = this.uplink;
     if (old) {
       this.uplink = null;
+      this.lastRelayConnectMs = null;
       old.close();
       if (this.ready) this.acknowledgeHello();
     }
@@ -3841,6 +3900,7 @@ var AgentNetSocket = class extends SocketEvents {
     const old = this.uplink;
     if (old) {
       this.uplink = null;
+      this.lastRelayConnectMs = null;
       old.close();
       if (this.ready) this.acknowledgeHello();
     }
@@ -3893,6 +3953,7 @@ var AgentNetSocket = class extends SocketEvents {
       finishConnecting = resolve;
     });
     this.connectingRelay = pending;
+    const connectStartedAt = performance.now();
     let uplink;
     try {
       try {
@@ -3915,6 +3976,9 @@ var AgentNetSocket = class extends SocketEvents {
       }
       this.openingRelay = null;
       this.uplink = uplink;
+      this.lastRelayConnectMs = Math.max(0, Math.round(performance.now() - connectStartedAt));
+      this.initialDialFailures.clear();
+      this.pendingInitialRetryPeers.clear();
       this.relayConnectAttempts = 0;
       this.replacedReconnectUntil = 0;
       const connectedAt = Date.now();
@@ -3933,6 +3997,7 @@ var AgentNetSocket = class extends SocketEvents {
       uplink.once("close", (code, serverReason, localReason) => {
         if (this.uplink !== uplink || this.closed) return;
         this.uplink = null;
+        this.lastRelayConnectMs = null;
         if (Date.now() - connectedAt >= RELAY_STABLE_MS) this.retryMs = 500;
         this.options.onRelayClosed?.(code, serverReason, localReason);
         if ([4410, 4401, 4403].includes(code)) {
@@ -4162,7 +4227,7 @@ var AgentNetSocket = class extends SocketEvents {
     queue.push({ frame, bytes, resend, ...wireGuard ? { wireGuard } : {}, ...handoffOnClose ? { handoffOnClose: true } : {} });
     this.pending.set(id, queue);
     this.pendingBytes += bytes;
-    if (this.dialing.has(id) || this.pendingRecoveryPeers.has(id) && this.redials.has(id)) return;
+    if (this.dialing.has(id) || (this.pendingRecoveryPeers.has(id) || this.pendingInitialRetryPeers.has(id)) && this.redials.has(id)) return;
     void this.dial(id).catch(() => void 0);
   }
   reject(frame, code) {
@@ -4217,6 +4282,8 @@ var AgentNetSocket = class extends SocketEvents {
       }
       if (this.peers.get(deviceId) === peer) {
         this.peers.delete(deviceId);
+        this.initialDialFailures.set(deviceId, INITIAL_ONLINE_DIAL_OFFLINE_AFTER_FAILURES);
+        this.pendingInitialRetryPeers.delete(deviceId);
         this.presence(deviceId, false);
         this.options.onPathChanged?.(deviceId, null);
         if (performance.now() - peer.since >= REDIAL_MAX_MS) this.redialSteps.delete(deviceId);
@@ -4293,6 +4360,8 @@ var AgentNetSocket = class extends SocketEvents {
       if (attached?.peer === peer) attached.session.dispose(replaced ? "SESSION_REPLACED" : "DEVICE_OFFLINE");
       if (this.peers.get(deviceId) !== peer) return;
       this.peers.delete(deviceId);
+      this.initialDialFailures.set(deviceId, INITIAL_ONLINE_DIAL_OFFLINE_AFTER_FAILURES);
+      this.pendingInitialRetryPeers.delete(deviceId);
       this.presence(deviceId, false);
       this.options.onPathChanged?.(deviceId, null);
       if (performance.now() - peer.since >= REDIAL_MAX_MS) this.redialSteps.delete(deviceId);
@@ -4348,6 +4417,8 @@ var AgentNetSocket = class extends SocketEvents {
     });
     this.pendingRedialAttempts.delete(deviceId);
     this.pendingRecoveryPeers.delete(deviceId);
+    this.initialDialFailures.delete(deviceId);
+    this.pendingInitialRetryPeers.delete(deviceId);
     this.attachSession(deviceId, peer);
     this.sendPresence(peer);
     for (const item of this.pending.get(deviceId) ?? []) {
@@ -4600,6 +4671,7 @@ var AgentNetSocket = class extends SocketEvents {
     if (this.reconnect) clearTimeout(this.reconnect);
     this.reconnect = null;
     this.relayConnectAttempts = 0;
+    this.lastRelayConnectMs = null;
     this.uplink?.close();
     this.uplink = null;
     for (const peer of this.peers.values()) {
@@ -4611,6 +4683,8 @@ var AgentNetSocket = class extends SocketEvents {
     this.pending.clear();
     this.pendingRedialAttempts.clear();
     this.pendingRecoveryPeers.clear();
+    this.initialDialFailures.clear();
+    this.pendingInitialRetryPeers.clear();
     this.pendingBytes = 0;
     this.sentRequests.clear();
     const transportClosed = this.transport?.close().catch(() => void 0) ?? Promise.resolve();
@@ -5041,6 +5115,7 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
     __publicField(this, "delegations", []);
     __publicField(this, "delegationRequests", []);
     __publicField(this, "notifications", false);
+    __publicField(this, "relayRttMs", null);
     __publicField(this, "supportsRelayProbe", false);
     __publicField(this, "probeTimer", null);
     __publicField(this, "keepaliveTimer", null);
@@ -5166,7 +5241,11 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
             if (utf8(event.data).length > MAX_CONTROL_BYTES) throw new Error("INVALID_CONTROL");
             const message = JSON.parse(event.data);
             if (message.type === "relay-pong" && receivedHello && uplink.supportsRelayProbe) {
-              uplink.lastInboundAt = performance.now();
+              const now2 = performance.now();
+              uplink.lastInboundAt = now2;
+              if (uplink.probeTimer !== null) {
+                uplink.relayRttMs = Math.max(0, Math.round(now2 - uplink.lastProbeAt));
+              }
               uplink.clearProbe();
               return;
             }
@@ -5300,6 +5379,189 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
     this.ws.close();
   }
 };
+
+// ../../packages/agent-net/src/doh.ts
+var DOH_TIMEOUT_MS = 2e3;
+var SYSTEM_LOOKUP_TIMEOUT_MS = 3e3;
+var MAX_DOH_BODY_BYTES = 16 * 1024;
+var FETCH_DOH_ENDPOINTS = [
+  { url: (host) => `https://223.5.5.5/resolve?name=${encodeURIComponent(host)}&type=A` },
+  {
+    url: (host) => `https://1.1.1.1/dns-query?name=${encodeURIComponent(host)}&type=A`,
+    headers: { accept: "application/dns-json" }
+  }
+];
+var inFlightFetchDoh = /* @__PURE__ */ new Map();
+function isIpv4Literal(address) {
+  const parts = address.split(".");
+  if (parts.length !== 4) return false;
+  for (const part of parts) {
+    if (part.length === 0 || part.length > 3) return false;
+    if (part.length > 1 && part.charCodeAt(0) === 48) return false;
+    let value = 0;
+    for (let i = 0; i < part.length; i++) {
+      const code = part.charCodeAt(i);
+      if (code < 48 || code > 57) return false;
+      value = value * 10 + (code - 48);
+    }
+    if (value > 255) return false;
+  }
+  return true;
+}
+function isFakeIp(address) {
+  if (!isIpv4Literal(address)) return false;
+  const first = address.indexOf(".");
+  const second = address.indexOf(".", first + 1);
+  if (Number(address.slice(0, first)) !== 198) return false;
+  const octet = Number(address.slice(first + 1, second));
+  return octet === 18 || octet === 19;
+}
+function splitHostPort(server) {
+  if (server.startsWith("[")) {
+    const close = server.indexOf("]:");
+    if (close > 1) return [server.slice(1, close), Number(server.slice(close + 2))];
+    return ["", Number.NaN];
+  }
+  const index = server.lastIndexOf(":");
+  if (index <= 0) return ["", Number.NaN];
+  return [server.slice(0, index), Number(server.slice(index + 1))];
+}
+function parseDohIpv4All(body) {
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  if (parsed.Status !== 0 || !Array.isArray(parsed.Answer)) return [];
+  const addresses = [];
+  for (const record of parsed.Answer) {
+    if (!record || typeof record !== "object") continue;
+    const { type, data } = record;
+    if (type === 1 && typeof data === "string" && isIpv4Literal(data) && !isFakeIp(data) && !addresses.includes(data)) {
+      addresses.push(data);
+    }
+  }
+  return addresses;
+}
+function selectRelayServerAddress(current, candidates, preferAlternate = false) {
+  if (candidates.length === 0) return null;
+  if (current === null || !candidates.includes(current)) return candidates[0] ?? null;
+  if (!preferAlternate) return current;
+  const ordered = [...new Set(candidates)].sort();
+  const idx = ordered.indexOf(current);
+  return ordered[(idx + 1) % ordered.length] ?? current;
+}
+function resolveHostsViaFetchDoh(host, options = {}) {
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchFn !== "function") return Promise.resolve([]);
+  const timeoutMs = options.timeoutMs ?? DOH_TIMEOUT_MS;
+  return new Promise((resolve) => {
+    const controllers = [];
+    let remaining = FETCH_DOH_ENDPOINTS.length;
+    let settled = false;
+    const settle = (value) => {
+      if (settled) return;
+      settled = true;
+      for (const controller of controllers) {
+        try {
+          controller.abort();
+        } catch {
+        }
+      }
+      resolve(value);
+    };
+    for (const endpoint3 of FETCH_DOH_ENDPOINTS) {
+      const controller = new AbortController();
+      controllers.push(controller);
+      const timer = setTimeout(() => {
+        try {
+          controller.abort();
+        } catch {
+        }
+      }, timeoutMs);
+      timer.unref?.();
+      void (async () => {
+        try {
+          const response = await fetchFn(endpoint3.url(host), {
+            method: "GET",
+            headers: endpoint3.headers,
+            signal: controller.signal
+          });
+          if (!response.ok) return [];
+          const body = await response.text();
+          if (body.length > MAX_DOH_BODY_BYTES) return [];
+          return parseDohIpv4All(body);
+        } catch {
+          return [];
+        } finally {
+          clearTimeout(timer);
+        }
+      })().then((addresses) => {
+        if (addresses.length > 0) {
+          settle(addresses);
+          return;
+        }
+        remaining -= 1;
+        if (remaining === 0) settle([]);
+      });
+    }
+  });
+}
+function resolveFetchDohAllDeduplicated(host, options) {
+  if (options.fetchImpl) return resolveHostsViaFetchDoh(host, options);
+  const existing = inFlightFetchDoh.get(host);
+  if (existing) return existing;
+  const pending = resolveHostsViaFetchDoh(host, options).catch(() => []).finally(() => {
+    if (inFlightFetchDoh.get(host) === pending) inFlightFetchDoh.delete(host);
+  });
+  inFlightFetchDoh.set(host, pending);
+  return pending;
+}
+function formatHostPort(address, port) {
+  return address.includes(":") ? `[${address}]:${port}` : `${address}:${port}`;
+}
+async function resolveUdpServerCandidatesPortable(server, options) {
+  const [host, port] = splitHostPort(server);
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return [server];
+  if (isIpv4Literal(host) || host.includes(":")) return [server];
+  const timeoutMs = options.timeoutMs ?? SYSTEM_LOOKUP_TIMEOUT_MS;
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+    timer.unref?.();
+  });
+  let rawAddresses;
+  try {
+    const lookupPromise = options.systemLookupAll ? Promise.resolve(options.systemLookupAll(host)).catch(() => []) : Promise.resolve(options.systemLookup(host)).then((addr) => addr ? [addr] : []).catch(() => []);
+    rawAddresses = await Promise.race([lookupPromise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+  const addresses = [];
+  for (const addr of rawAddresses ?? []) {
+    if (typeof addr === "string" && addr.length > 0 && !addresses.includes(addr)) addresses.push(addr);
+  }
+  if (addresses.length === 0) return [server];
+  if (!addresses.every((addr) => isFakeIp(addr))) {
+    return addresses.filter((addr) => !isFakeIp(addr)).map((addr) => formatHostPort(addr, port));
+  }
+  let realRaw;
+  if (options.resolveAllReal) {
+    realRaw = await Promise.resolve(options.resolveAllReal(host)).catch(() => []);
+  } else if (options.resolveReal) {
+    const one = await Promise.resolve(options.resolveReal(host)).catch(() => null);
+    realRaw = one ? [one] : [];
+  } else {
+    realRaw = await resolveFetchDohAllDeduplicated(host, { fetchImpl: options.fetchImpl, timeoutMs: options.dohTimeoutMs });
+  }
+  const real = [];
+  for (const addr of realRaw) {
+    if (typeof addr === "string" && isIpv4Literal(addr) && !isFakeIp(addr) && !real.includes(addr)) real.push(addr);
+  }
+  const chosen = real.length > 0 ? real : addresses;
+  return chosen.map((addr) => formatHostPort(addr, port));
+}
 
 // ../../packages/agent-net/src/pathRouter.ts
 var STANDBY_INITIAL_MEASURE_MS = 2e3;
@@ -6906,6 +7168,7 @@ var NativeTransport = class _NativeTransport {
     __publicField(this, "relayCredentials");
     __publicField(this, "relaySyncedServer");
     __publicField(this, "relayUdpUp", false);
+    __publicField(this, "relayUdpPreferAlternate", false);
     __publicField(this, "relayUdpFor", null);
     __publicField(this, "relayUdpSince", now());
     __publicField(this, "relayUdpWaiters", []);
@@ -6933,7 +7196,8 @@ var NativeTransport = class _NativeTransport {
       role: options.webrtcRole ?? "responder",
       onLog: options.onLog
     }) : null;
-    this.relayUdpServer = options.resolveUdpServer ? void 0 : options.relayUdpServer;
+    const hasUdpResolver = Boolean(options.resolveUdpServer || options.resolveUdpServerCandidates);
+    this.relayUdpServer = hasUdpResolver ? void 0 : options.relayUdpServer;
     this.relayUdpName = options.relayUdpServer;
     this.stunServers = (options.stunServers ?? []).slice(0, MAX_STUN_SERVERS);
     this.localAddresses = addresses;
@@ -6974,7 +7238,7 @@ var NativeTransport = class _NativeTransport {
       const initial = typeof addresses === "function" ? await addresses().catch(() => []) : addresses;
       const transport = new _NativeTransport(engine, options, identity, initial, enhanced ? read : null, enhanced);
       await transport.synchronizeAdmission();
-      if (options.resolveUdpServer) void transport.resolveUdpServers();
+      if (options.resolveUdpServer || options.resolveUdpServerCandidates) void transport.resolveUdpServers();
       else await transport.startStun(transport.stunServers);
       if (identity.udpPort) transport.refreshPortMap(identity.udpPort, true);
       if (transport.waits) transport.drive();
@@ -7107,9 +7371,13 @@ var NativeTransport = class _NativeTransport {
   }
   async configureUdpServer(server, extraStunServers = []) {
     if (this.closed || !this.enhanced) return;
+    const sameName = this.relayUdpName === server;
     this.relayUdpName = server;
-    this.relayUdpServer = await this.resolveUdpServer(server);
+    const candidates = await this.resolveUdpServerCandidates(server);
     if (this.closed) return;
+    const next = selectRelayServerAddress(sameName ? this.relayUdpServer ?? null : null, candidates, false) ?? server;
+    if (!sameName || next !== this.relayUdpServer) this.relayUdpPreferAlternate = false;
+    this.relayUdpServer = next;
     this.wake();
     await this.configureStunServers([this.relayUdpServer, ...extraStunServers]);
   }
@@ -7118,19 +7386,20 @@ var NativeTransport = class _NativeTransport {
     const unique = [...new Set(servers.map((s) => s.trim()).filter(Boolean))].slice(0, MAX_STUN_SERVERS);
     if (!unique.length) return;
     const generation = ++this.stunGeneration;
-    const resolved = this.options.resolveUdpServer ? await Promise.all(unique.map((server) => this.resolveUdpServer(server))) : unique;
+    const resolved = this.options.resolveUdpServer || this.options.resolveUdpServerCandidates ? await Promise.all(unique.map((server) => this.resolveUdpServer(server))) : unique;
     if (this.closed || generation !== this.stunGeneration) return;
     this.stunServers = [...new Set(resolved)].slice(0, MAX_STUN_SERVERS);
     await this.startStun(this.stunServers);
   }
   async resolveUdpServers() {
-    if (!this.options.resolveUdpServer) return;
+    if (!this.options.resolveUdpServer && !this.options.resolveUdpServerCandidates) return;
     const generation = this.stunGeneration;
-    const [relay, stun] = await Promise.all([
-      this.relayUdpName ? this.resolveUdpServer(this.relayUdpName) : void 0,
+    const [relayCandidates, stun] = await Promise.all([
+      this.relayUdpName ? this.resolveUdpServerCandidates(this.relayUdpName) : void 0,
       Promise.all(this.stunServers.map((server) => this.resolveUdpServer(server)))
     ]);
     if (this.closed) return;
+    const relay = relayCandidates ? selectRelayServerAddress(this.relayUdpServer ?? null, relayCandidates, false) ?? void 0 : void 0;
     this.relayUdpServer ?? (this.relayUdpServer = relay);
     this.wake();
     if (generation === this.stunGeneration) {
@@ -7139,21 +7408,50 @@ var NativeTransport = class _NativeTransport {
     }
     if (!this.udpRefresh && this.relayUdpName && !this.closed) {
       this.udpRefresh = setInterval(() => {
-        void this.refreshUdpServer();
+        void this.refreshUdpServer(false);
       }, UDP_SERVER_REFRESH_MS);
       this.udpRefresh.unref?.();
     }
   }
-  resolveUdpServer(server) {
-    const resolve = this.options.resolveUdpServer;
-    return resolve ? resolve(server).catch(() => server) : Promise.resolve(server);
+  async resolveUdpServer(server) {
+    if (this.options.resolveUdpServer) {
+      return this.options.resolveUdpServer(server).catch(() => server);
+    }
+    if (this.options.resolveUdpServerCandidates) {
+      const candidates = await this.resolveUdpServerCandidates(server);
+      return candidates[0] ?? server;
+    }
+    return server;
   }
-  async refreshUdpServer() {
-    if (this.closed || !this.relayUdpName || !this.options.resolveUdpServer) return;
-    const next = await this.resolveUdpServer(this.relayUdpName);
-    if (this.closed || next === this.relayUdpServer) return;
+  async resolveUdpServerCandidates(server) {
+    const resolveAll = this.options.resolveUdpServerCandidates;
+    if (resolveAll) {
+      const raw = await resolveAll(server).catch(() => []);
+      const unique = [...new Set(raw.map((entry) => entry.trim()).filter(Boolean))];
+      if (unique.length > 0) return unique;
+      return this.options.resolveUdpServer ? [await this.options.resolveUdpServer(server).catch(() => server)] : [server];
+    }
+    return [await this.resolveUdpServer(server)];
+  }
+  async refreshUdpServer(networkChange = false) {
+    if (this.closed || !this.relayUdpName || !this.options.resolveUdpServer && !this.options.resolveUdpServerCandidates) return;
+    let next;
+    if (this.options.resolveUdpServerCandidates) {
+      const candidates = await this.resolveUdpServerCandidates(this.relayUdpName);
+      if (this.closed) return;
+      if (!networkChange && this.relayUdpUp && this.relayUdpServer && candidates.length === 1) return;
+      const staleDown = !this.relayUdpUp && this.relayCredentials !== null && now() - this.relayUdpSince >= RELAY_UDP_DIAL_WAIT_MS;
+      const preferAlternate = !this.relayUdpUp && (this.relayUdpPreferAlternate || staleDown);
+      next = selectRelayServerAddress(this.relayUdpServer ?? null, candidates, preferAlternate);
+    } else {
+      if (!networkChange && this.relayUdpUp && this.relayUdpServer) return;
+      next = await this.resolveUdpServer(this.relayUdpName);
+    }
+    if (this.closed || !next || next === this.relayUdpServer) return;
     const previous = this.relayUdpServer;
     this.relayUdpServer = next;
+    this.relayUdpPreferAlternate = false;
+    this.relayUdpSince = now();
     this.wake();
     const stun = [next, ...this.stunServers.filter((server) => server !== previous && server !== next)].slice(0, MAX_STUN_SERVERS);
     this.stunServers = stun;
@@ -7254,9 +7552,9 @@ var NativeTransport = class _NativeTransport {
     const suspension = this.route?.udpSuspension;
     return suspension ? { via: "websocket", rttMs: null, udpSuspension: suspension } : { via: "websocket", rttMs: null };
   }
-  relayStalled() {
+  relayStalled(peerId) {
     if (this.closed || !this.supports("relay-udp-health")) return;
-    void this.call({ op: "relayStalled" }).catch(() => void 0);
+    void this.call({ op: "relayStalled", ...peerId ? { peer: peerId } : {} }).catch(() => void 0);
     this.wake();
   }
   networkChanged() {
@@ -7283,7 +7581,7 @@ var NativeTransport = class _NativeTransport {
     }
     for (const channel of this.channels.values()) channel.onLocalNetworkChanged();
     this.wake();
-    void this.refreshUdpServer();
+    void this.refreshUdpServer(true);
     if (!this.readAddresses || this.refreshingAddresses) return;
     this.refreshingAddresses = true;
     void this.readAddresses().then((addresses) => {
@@ -7551,9 +7849,18 @@ var NativeTransport = class _NativeTransport {
         this.options.relay?.uplink.send(deviceId, packet.data);
       }
     }
-    this.relayUdpUp = result.relayUdp === true && this.relayUdpFor === this.relayCredentials;
+    const nextRelayUdpUp = result.relayUdp === true && this.relayUdpFor === this.relayCredentials;
+    if (this.relayUdpUp && !nextRelayUdpUp && this.relayUdpFor === this.relayCredentials) {
+      this.relayUdpPreferAlternate = true;
+    } else if (nextRelayUdpUp) {
+      this.relayUdpPreferAlternate = false;
+    }
+    this.relayUdpUp = nextRelayUdpUp;
     if (this.relayUdpUp) for (const done of [...this.relayUdpWaiters]) done();
-    if (result.relayRoute !== void 0) this.route = readRoute(result.relayRoute);
+    if (result.relayRoute !== void 0) {
+      this.route = readRoute(result.relayRoute);
+      if (this.route?.udpSuspension) this.relayUdpPreferAlternate = true;
+    }
     const traffic = this.options.udpTraffic;
     if (traffic && Array.isArray(result.udpTraffic) && result.udpTraffic.every((value) => Number.isSafeInteger(value) && value >= 0)) {
       Atomics.store(traffic, 0, BigInt(result.udpTraffic[0]));
@@ -8714,25 +9021,6 @@ var NativeChannel = class {
 };
 var isPrivate = isPrivateCandidateAddress;
 
-// ../../packages/agent-net/src/doh.ts
-var MAX_DOH_BODY_BYTES = 16 * 1024;
-function isIpv4Literal(address) {
-  const parts = address.split(".");
-  if (parts.length !== 4) return false;
-  for (const part of parts) {
-    if (part.length === 0 || part.length > 3) return false;
-    if (part.length > 1 && part.charCodeAt(0) === 48) return false;
-    let value = 0;
-    for (let i = 0; i < part.length; i++) {
-      const code = part.charCodeAt(i);
-      if (code < 48 || code > 57) return false;
-      value = value * 10 + (code - 48);
-    }
-    if (value > 255) return false;
-  }
-  return true;
-}
-
 // native/portable/host.ts
 function createInvokeTransfers(gunzip) {
   const cache = new InvokeResultCache({
@@ -8889,7 +9177,13 @@ async function connect(configText, host) {
         createTransport: async (options) => {
           transport = await NativeTransport.create(
             engine,
-            options,
+            {
+              ...options,
+              resolveUdpServerCandidates: (server) => resolveUdpServerCandidatesPortable(server, {
+                systemLookup: async (address) => (await host.resolveRelayAddresses(address))[0] ?? null,
+                systemLookupAll: (address) => host.resolveRelayAddresses(address)
+              })
+            },
             async () => sanitizeCandidateIps(JSON.parse(await host.localAddresses())),
             true
           );
