@@ -8,6 +8,7 @@ import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
 import { resourceIssueText } from '../../core/resources/ResourceIssueStrings';
 import { isExplicitProjectRepositoryAddress, parseProjectRepository, projectCreationFolderName } from '../../core/projects/ProjectCreation';
 import { hostProjectSymbolNames, parseProjectSymbolIcon } from '../../core/projects/ProjectSymbolPaths';
+import { projectIconColorId, projectIconColors, projectIconForeground } from '../../core/projects/ProjectIconPalette';
 import { ProjectSymbol } from './ProjectSymbol';
 import { ProjectStore, ProjectProfile, ProjectDirectory, ProjectAutomaticIcon, projectLocation } from '../../core/projects/ProjectStore';
 import { UI_RADIUS_CONTAINER, UI_RADIUS_CONTROL, UI_FONT_BODY, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_FONT_TITLE_M, UI_FONT_TITLE_S, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
@@ -234,6 +235,28 @@ export struct ProjectSettingsPanel {
     return this.icon?.startsWith('data:') || this.icon?.startsWith('cindy-media:') ? '' : this.icon ?? '';
   }
 
+  private setProjectIconColor(color: string): void {
+    const icon = this.icon ?? '';
+    const parts = icon.split(':');
+    if (parts.length < 2) return;
+    this.icon = parts[0] + ':' + parts[1] + (color === 'default' ? '' : ':' + color);
+  }
+
+  @Builder
+  iconColorOption(color: string) {
+    Button({ type: ButtonType.Normal }) {
+      if (this.icon?.startsWith('text:')) {
+        Text(this.iconText()).fontSize(UI_FONT_BODY).fontColor(projectIconForeground(color))
+      } else {
+        ProjectSymbol({ name: this.icon?.split(':')[1] ?? 'Folder', symbolColor: color })
+      }
+    }.width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).padding(0)
+      .backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CONTROL)
+      .border({ width: (projectIconColorId(this.icon ?? '') || 'default') === color ? 2 : 0, color: $r('app.color.text_primary') })
+      .accessibilityText(color).accessibilitySelected((projectIconColorId(this.icon ?? '') || 'default') === color)
+      .enabled(!this.store.saving).onClick((): void => this.setProjectIconColor(color))
+  }
+
   @Builder
   sectionDivider() {
     Divider().color($r('app.color.border')).width('100%')
@@ -355,7 +378,7 @@ export struct ProjectSettingsPanel {
                     } else if (this.icon?.startsWith('symbol:')) {
                       ProjectSymbol({ name: this.icon.split(':')[1], symbolColor: parseProjectSymbolIcon(this.icon)?.color ?? '' })
                     } else if (this.iconText()) {
-                      Text(this.iconText()).fontSize(UI_FONT_TITLE_M).fontColor($r('app.color.text_primary'))
+                      Text(this.iconText()).fontSize(UI_FONT_TITLE_M).fontColor(projectIconForeground(projectIconColorId(this.icon ?? '')))
                     } else {
                       ProjectSymbol({ name: 'Folder' })
                     }
@@ -382,6 +405,13 @@ export struct ProjectSettingsPanel {
                   .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontSize(UI_FONT_BODY).width('100%').backgroundColor($r('app.color.bg_chip'))
                   .fontColor($r('app.color.text_primary')).borderRadius(UI_RADIUS_CONTROL)
                   .onChange((value: string): void => { this.letters = value; if (/^[\p{L}\p{N}]{1,2}$/u.test(value)) { this.icon = 'text:' + value; this.image = ''; } })
+                if (this.icon?.startsWith('symbol:') || this.icon?.startsWith('text:')) {
+                  UiPanelHeading({ heading: $r('app.string.v151_project_icon_colors') })
+                  Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
+                    ForEach(projectIconColors(this.settingsVersion, this.icon?.startsWith('text:') === true),
+                      (color: string) => { this.iconColorOption(color) }, (color: string): string => color)
+                  }.width('100%')
+                }
                 this.sectionDivider()
                 Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
                   UiActionButton({ label: this.labels.upload, actionEnabled: !!this.onPickImage && !this.store.saving && !this.picking, onAction: (): void => { void this.pickImage(); } })

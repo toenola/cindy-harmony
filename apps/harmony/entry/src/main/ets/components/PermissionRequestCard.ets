@@ -15,6 +15,9 @@ export struct PermissionRequestCard {
   @Prop @Watch('resetScroll') error: string = '';
   @Prop code: string = '';
   @Prop alwaysAvailable: boolean = false;
+  @Prop trustLabel: string = '';
+  @Prop trustArmed: boolean = false;
+  onTrust: () => void = () => {};
   @Prop armed: boolean = false;
   @Prop busy: boolean = false;
   onDeny: () => void = () => {};
@@ -31,7 +34,7 @@ export struct PermissionRequestCard {
   }
 
   private hasEvidence(): boolean {
-    return !!(this.code || this.source || this.reviewNotice || this.warning || this.error || this.longDescription());
+    return !!(this.code || this.source || this.reviewNotice || this.warning || this.error || this.trustLabel || this.longDescription());
   }
 
   // Keep verbose host explanations available in full without expanding the fixed header.
@@ -81,6 +84,11 @@ export struct PermissionRequestCard {
             if (this.reviewNotice) {
               Text(this.reviewNotice).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
             }
+            if (this.trustLabel) {
+              Text(this.trustLabel).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
+              Text($r('app.string.v151_trust_share_scope')).fontSize(UI_FONT_CAPTION)
+                .fontColor($r('app.color.text_secondary'))
+            }
             if (this.code) {
               Text(this.code).fontFamily('monospace').fontSize(UI_FONT_CAPTION).lineHeight(uiLineHeight(18))
                 .fontColor($r('app.color.code_text')).copyOption(CopyOptions.LocalDevice)
@@ -94,6 +102,10 @@ export struct PermissionRequestCard {
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End,
         space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(4) } }) {
         UiActionButton({ label: $r('app.string.permission_card_deny'), actionEnabled: !this.busy, onAction: this.onDeny })
+        if (this.trustLabel) {
+          UiActionButton({ label: this.trustArmed ? $r('app.string.v151_trust_share_confirm')
+            : $r('app.string.v151_trust_share_action'), actionEnabled: !this.busy, onAction: this.onTrust })
+        }
         if (this.alwaysAvailable) {
           UiActionButton({ label: $r('app.string.permission_card_always'), actionEnabled: !this.busy, onAction: this.onAlways })
         }

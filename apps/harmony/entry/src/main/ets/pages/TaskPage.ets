@@ -182,6 +182,7 @@ import {
   interactionKindLabel,
   pendingInteractionsBlockRemoteComposer,
   permissionCanAlwaysAllow,
+  providerShareTrustLabel,
   permissionRequestFingerprint,
   permissionRiskSummary,
   permissionAutoReviewUnavailableNotice,
@@ -1393,6 +1394,18 @@ export struct TaskPageContent {
   private askVoiceStarted: boolean = false;
   @State private canRetryVoice: boolean = false;
   @State private canUndoVoice: boolean = false;
+  private voiceDictation: boolean = false;
+  private voiceEditDictation: boolean = false;
+
+  private editingComposerMessage(): boolean {
+    return !!(this.editingQueueClientId || this.editingMessageClientId);
+  }
+
+  private noteComposerDictation(value: boolean): void {
+    if (this.editingComposerMessage()) this.voiceEditDictation = value;
+    else this.voiceDictation = value;
+  }
+
   private readonly voiceRun: VoicePageRun = new VoicePageRun();
   private voiceLearning?: VoiceDictionaryLearningTracker;
   private voiceLearningCurrent?: () => boolean;
@@ -1481,10 +1494,12 @@ export struct TaskPageContent {
         if (send && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
       }, (text: string): void => {
         const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
+        const beforeVoiceInsert = this.input;
         const result = replacement.insert(text);
         this.applyComposerTextChange(result);
         this.expandComposerForEditing(false);
         if (this.input !== result) return;
+        if (text.trim() && result !== beforeVoiceInsert) this.noteComposerDictation(true);
         insertion.draft = result;
         insertion.refinedText = text;
         insertion.start = replacement.insertionStart(text);
@@ -1707,6 +1722,7 @@ export struct TaskPageContent {
     this.composerToolbarReady = false;
     this.composerDocument = emptyComposerDocument();
     this.input = '';
+    this.voiceDictation = false;
     this.composerFocused = false;
     this.composerSurfaceVisible = false;
     this.composerBlurGeneration += 1;
@@ -2015,9 +2031,11 @@ export struct TaskPageContent {
     void AppServices.instance.interactions.refreshPending(this.deviceId, this.sessionId);
     void AppServices.instance.goals.refresh(this.deviceId, this.sessionId);
     void this.loadComposerCapabilities();
-    void this.invokeContextRpc('notification:clear-session-attention', [this.sessionId, 'explicit']).catch(() => {
-      // 已读清除是幂等增强；旧被控端不支持时不阻塞详情页。
-    });
+    if (AppServices.instance.client.hasScopedPeer(this.deviceId)) {
+      void this.invokeContextRpc('notification:clear-session-attention', [this.sessionId, 'explicit']).catch(() => {});
+    } else {
+      AppServices.instance.markTaskRead(this.deviceId, this.sessionId);
+    }
     if (this.paneResumePending) this.resumeResidentSession();
     else this.beginInitialLoad();
   }
@@ -4113,6 +4131,7 @@ export struct TaskPageContent {
     if (this.session()?.taskMove !== undefined) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const serialized: SerializedComposerDocument = serializeComposerDocument(this.composerDocument);
+    serialized.voiceDictation = this.voiceDictation;
     const text = serialized.text;
     if (this.sending || this.incomingImportBusy || this.pickingImages || this.pickingFiles) return;
     if (pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) {
@@ -4223,6 +4242,7 @@ export struct TaskPageContent {
     // 点发送后当帧清空 composer；同一个 clientId 的 pending 气泡立即进入消息流。
     this.composerDocument = emptyComposerDocument();
     this.input = '';
+    this.voiceDictation = false;
     this.composerInputRevision += 1;
     AppServices.instance.composerDrafts.clear(this.sessionId, this.deviceId);
     this.imageQueue.removeSent(sentImageIds);
@@ -4387,6 +4407,7 @@ export struct TaskPageContent {
     if (this.editingMessageClientId.length === 0) this.messageEditStash = this.composerDocument;
     this.messageEditSeq += 1;
     this.editingMessageClientId = clientId;
+    this.voiceEditDictation = false;
     this.messageEditHint = new MessageEditRollbackHint();
     this.messageEditImages = item.images.slice();
     this.messageEditFiles = item.files.slice();
@@ -4453,6 +4474,7 @@ export struct TaskPageContent {
     }
     const document = this.composerDocument;
     const serialized = serializeComposerDocument(document);
+    serialized.voiceDictation = this.voiceEditDictation;
     const trayImages = this.imageQueue.readyImages();
     const trayFiles = this.fileQueue.readyFiles();
     const images = this.messageEditImages.concat(trayImages);
@@ -4575,6 +4597,7 @@ export struct TaskPageContent {
     const revision = ++this.queueEditRevision;
     this.stashedComposerDocument = this.composerDocument;
     this.editingQueueClientId = clientId;
+    this.voiceEditDictation = false;
     this.stashedQueueEditImages = this.imageQueue.swapTray([]);
     this.stashedQueueEditFiles = this.fileQueue.swapTray([]);
     this.imageQueue.restoreReady(item.images, true);
@@ -4602,6 +4625,7 @@ export struct TaskPageContent {
     if (clientId.length === 0 || this.queueActionBlocked()
       || !this.imageQueue.allSettled() || !this.fileQueue.allSettled()) return;
     const serialized = serializeComposerDocument(this.composerDocument);
+    serialized.voiceDictation = this.voiceEditDictation;
     const images = this.imageQueue.readyImages();
     const files = this.fileQueue.readyFiles();
     if (serialized.text.length === 0 && images.length === 0 && files.length === 0) return;
@@ -7385,6 +7409,7 @@ export struct TaskPageContent {
   private setComposerDocument(document: ComposerDocument, persist: boolean = true): void {
     this.composerDocument = document;
     this.input = composerDocumentProjectedText(document);
+    if (!this.input.trim()) this.noteComposerDictation(false);
     this.voiceLearning?.inspectDraft(this.input);
     this.voiceRun.inspectDraft(this.input);
     this.composerInputRevision += 1;
@@ -12809,6 +12834,10 @@ export struct TaskPageContent {
         ? this.v12String('permission_card_armed') : this.permissionRiskText($$.item),
       error: this.interactionResolveError($$.item), busy: this.interactionBusy($$.item), armed: this.permissionIsArmed($$.item),
       alwaysAvailable: this.permissionCanAlwaysAllow($$.item),
+      trustLabel: AppServices.instance.isSharedTaskPeer(this.deviceId) || AppServices.instance.client.hasScopedPeer(this.deviceId) ? '' : providerShareTrustLabel($$.item.raw),
+      trustArmed: this.armedPermissionAction === 'trust-share'
+        && this.armedPermissionFingerprint === permissionRequestFingerprint($$.item.raw, 'trust-share'),
+      onTrust: () => this.handlePermissionDecision($$.item, 'trust-share'),
       onDeny: () => this.handlePermissionDecision($$.item, 'deny'),
       onAlways: () => this.handlePermissionDecision($$.item, 'always-allow'),
       onAllow: () => this.handlePermissionDecision($$.item, 'allow-once'),
@@ -17334,7 +17363,10 @@ export struct TaskPageContent {
       this.resolveInteraction(item, this.permissionDecision(item, action));
       return;
     }
-    if (this.permissionRiskText(item).length > 0
+    if (action === 'trust-share' && (AppServices.instance.isSharedTaskPeer(this.deviceId)
+      || AppServices.instance.client.hasScopedPeer(this.deviceId)
+      || !providerShareTrustLabel(item.raw))) return;
+    if ((action === 'trust-share' || this.permissionRiskText(item).length > 0)
       && this.armedPermissionFingerprint !== permissionRequestFingerprint(item.raw, action)) {
       this.armedPermissionRequestId = item.requestId;
       this.armedPermissionAction = action;

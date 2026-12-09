@@ -141,7 +141,7 @@ class ActualSharedTasksHost implements SharedTasksHost {
     let transport: SharedTaskReadyTransport;
     if (agent?.owns(detail.sharedTaskId)) transport = await agent.open(detail);
     else {
-      if (this.options.allowOfficial?.() === false) throw new SharedTaskFault('unsupported');
+      if (this.options.allowOfficial?.() === false) throw new SharedTaskFault('AGENT_NET_SHARING_ROUTE_REQUIRED');
       const member = detail.guests.find((guest): boolean => guest.accountId === this.options.accountId());
       if (!member) throw new SharedTaskFault('ACCESS_REVOKED');
       sharedTaskId(member.memberId);

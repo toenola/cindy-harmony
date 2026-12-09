@@ -98,6 +98,12 @@ export function parseSharedTaskDetail(raw: Object | undefined, expectedId: strin
 export function sharedTaskFailure(error: Object): string {
   const row = recordOrEmpty(error), code = sharedCommandCode(error), status = readNum(row, 'status', 0);
   if ((status === 404 && code === 'NOT_FOUND') || /^(DEVICE_LINK_)?ACCESS_REVOKED$/.test(code) || code === 'SHARED_TASK_CLOSED') return 'ended';
+  if (code === 'DEVICE_OFFLINE') return 'host-offline';
+  if (code === 'AGENT_NET_ENGINE_REQUIRED') return 'agent-net-update';
+  if (code === 'AGENT_NET_SHARING_RETIRED') return 'agent-net-required';
+  if (code === 'AGENT_NET_SHARING_ROUTE_REQUIRED') return 'legacy-blocked';
+  if (code === 'AGENT_NET_ENCRYPTED_IDENTITY_REQUIRED' || code === 'AGENT_NET_IDENTITY_REFUSED'
+    || code === 'AGENT_NET_SHARING_MEMBER_UNAVAILABLE' || code === 'AGENT_NET_SHARING_SEED_UNAVAILABLE') return 'agent-net-identity';
   if (sharedRemoteRefusal(error)) return 'remote-disabled';
   if (code === 'SHARED_TASK_SELF_JOIN') return 'self';
   if (/LIMIT|FULL/.test(code)) return 'full';

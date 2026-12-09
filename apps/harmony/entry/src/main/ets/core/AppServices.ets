@@ -58,7 +58,8 @@ import {
   HelloPayload, HelloAckPayload, PresenceSnapshot, DlChannels, SESSIONS_TOPIC,
   OWNER_CONTROLLER_CAPABILITIES, UNSENT_INPUTS_CAPABILITY, ORCA_WORKER_ACTIVITY_CAPABILITY, MAKER_EVENT_BATCH_CHANNEL, expandMakerEventBatchPayload,
 } from './device-link/DlProtocol';
-import { SessionMetaPatch, TaskStore, unwrapInvokeResult } from './tasks/TaskStore';
+import { taskReadCanReplay } from './tasks/TaskReadState';
+import { SessionLiveActivity, SessionMetaPatch, TaskStore, unwrapInvokeResult } from './tasks/TaskStore';
 import { TaskSearchStore } from './tasks/TaskSearchStore';
 import { TaskProjectOrderStore } from './tasks/TaskProjectOrderStore';
 import { TaskAccountTransition } from './tasks/ResidentTaskPanes';
@@ -113,6 +114,11 @@ function delay(ms: number): Promise<void> {
   return new Promise<void>((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+class TaskReadReceipt {
+  epoch: number = -1;
+  activity: SessionLiveActivity | undefined = undefined;
 }
 
 export class AppServices {
@@ -264,6 +270,7 @@ export class AppServices {
       if (encrypted) {
         const socket = new AgentNetSocket(encrypted, guard, (unavailable: boolean): void => {
           this.localNetworkUnavailable = unavailable;
+          if (!unavailable) this.pendingTaskReads.forEach((_rows, device: string): void => this.flushTaskReads(device));
           this.modulePushListeners.forEach((listener): void => listener('', 'app-network-unavailable', unavailable));
         }, (reason: string): void => route.noteAgentNetIdentity(socket, generation, reason));
         this.encryptedSocket = socket;
@@ -372,6 +379,8 @@ export class AppServices {
       if (this.sessionSubscribedDevices.has(device)) this.orca.seedActivity(device, leads, this.auth.sessionEpoch);
     };
     this.teammateRoster = new TeammateRoster(this.client, (device: string): Promise<void> => this.openLink(device));
+    this.tasks.isReadAttentionPending = (deviceId: string, sessionId: string): boolean =>
+      this.pendingTaskReads.get(deviceId)?.get(sessionId)?.epoch === this.auth.sessionEpoch;
     this.tasks.attach(this.client);
     this.tasks.captureActiveSnapshot = (device: string) => this.messages.captureDeviceActiveSnapshot(device);
     this.taskSearch.attach(this.client, this.tasks, (deviceId: string) => this.openLink(deviceId));
@@ -408,6 +417,7 @@ export class AppServices {
       this.taskAccountTransition.begin(accountEpoch);
       this.routingStore.setScope('', accountEpoch);
       this.resetSessionSubscriptions();
+      this.pendingTaskReads.clear();
       this.tasks.clearAll();
       // 登出**开始**即清空观测身份，避免强杀 / 崩溃上报误归到上一个账号。
       this.securityObservability.clearUser();
@@ -650,6 +660,77 @@ export class AppServices {
     }
   }
 
+  private pendingTaskReads: Map<string, Map<string, TaskReadReceipt>> = new Map();
+  private taskReadsInFlight: Set<string> = new Set();
+
+  markTaskRead(deviceId: string, sessionId: string): void {
+    if (!this.auth.isLoggedIn || this.isSharedTaskPeer(deviceId) || this.client.hasScopedPeer(deviceId)
+      || this.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === deviceId
+        && row.remoteControlKnown && !row.remoteControlEnabled)) return;
+    const pending = this.pendingTaskReads.get(deviceId) ?? new Map<string, TaskReadReceipt>();
+    if (!pending.has(sessionId)) {
+      const receipt = new TaskReadReceipt();
+      receipt.epoch = this.auth.sessionEpoch;
+      pending.set(sessionId, receipt);
+      this.pendingTaskReads.set(deviceId, pending);
+      receipt.activity = this.tasks.clearReadAttention(deviceId, sessionId);
+    }
+    this.flushTaskReads(deviceId);
+  }
+
+  private flushTaskReads(deviceId: string): void {
+    const pending = this.pendingTaskReads.get(deviceId);
+    if (!pending || !this.appInForeground || !this.linkedDevices.has(deviceId)
+      || this.localNetworkUnavailable || this.client.getStatus() !== 'online') return;
+    const epoch = this.auth.sessionEpoch;
+    pending.forEach((receipt: TaskReadReceipt, sessionId: string): void => {
+      if (receipt.epoch !== epoch || !this.auth.isLoggedIn) { pending.delete(sessionId); return; }
+      const key = JSON.stringify([deviceId, sessionId, epoch]);
+      if (this.taskReadsInFlight.has(key)) return;
+      this.taskReadsInFlight.add(key);
+      const generation = this.linkGeneration;
+      const options = new DlInvokeOptions();
+      options.channel = 'notification:clear-session-attention';
+      options.args = [sessionId, 'explicit'];
+      options.preSend = (): void => {
+        if (epoch !== this.auth.sessionEpoch || generation !== this.linkGeneration
+          || this.pendingTaskReads.get(deviceId) !== pending || pending.get(sessionId) !== receipt) throw new Error('TASK_READ_SUPERSEDED');
+      };
+      void this.client.invoke(deviceId, options).then((reply): void => {
+        unwrapInvokeResult(reply);
+        if (pending.get(sessionId) === receipt) pending.delete(sessionId);
+      }).catch((error: Error): void => {
+        if (this.pendingTaskReads.get(deviceId) !== pending || pending.get(sessionId) !== receipt) return;
+        if (epoch !== this.auth.sessionEpoch || taskReadCanReplay(error)) return;
+        pending.delete(sessionId);
+        this.tasks.restoreReadAttention(deviceId, sessionId, receipt.activity);
+      }).finally((): void => {
+        this.taskReadsInFlight.delete(key);
+        if (pending.size === 0 && this.pendingTaskReads.get(deviceId) === pending) this.pendingTaskReads.delete(deviceId);
+        if (generation !== this.linkGeneration || (pending.has(sessionId) && pending.get(sessionId) !== receipt)) {
+          this.flushTaskReads(deviceId);
+        }
+      });
+    });
+  }
+
+  private acceptTaskReadActivity(deviceId: string, payload: Object | undefined): boolean {
+    const activity = recordOrEmpty(payload);
+    const sessionId = readStr(activity, 'sessionId');
+    const pending = this.pendingTaskReads.get(deviceId);
+    const receipt = pending?.get(sessionId);
+    if (!receipt || !pending) return true;
+    const phase = readStr(activity, 'phase');
+    const token = readStr(activity, 'completionToken');
+    const readToken = receipt.activity?.completionToken ?? '';
+    if (phase === 'running' || phase === 'needs-interaction' || (readToken && token && token !== readToken)) {
+      pending.delete(sessionId);
+      if (!pending.size) this.pendingTaskReads.delete(deviceId);
+      return true;
+    }
+    return activity['attention'] !== true;
+  }
+
   async openLink(deviceId: string): Promise<void> {
     if (deviceId.length > 128) {
       if (!this.client.hasScopedPeer(deviceId) || this.client.getStatus(deviceId) !== 'online') {
@@ -701,6 +782,7 @@ export class AppServices {
         || this.client.getStatus() !== 'online'
         || !this.auth.isLoggedIn) return;
       this.linkedDevices.add(deviceId);
+      this.flushTaskReads(deviceId);
       this.tasks.setOrcaWorkerActivityHost(deviceId, this.client.hasPeerCapability(deviceId, ORCA_WORKER_ACTIVITY_CAPABILITY));
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'openLink failed: %{public}s', safeErrorMessage(e));
@@ -1292,6 +1374,7 @@ export class AppServices {
       if (this.parallelLegacy.getStatus() !== 'stopped') this.parallelLegacy.connectNow('foreground', true, true);
       this.sessionSubscribedDevices.forEach((deviceId: string): void => this.taskProjectAliases.refresh(deviceId));
       if (resumed && this.client.getStatus() === 'online') {
+        this.pendingTaskReads.forEach((_rows, device: string): void => this.flushTaskReads(device));
         this.syncSessionSubscriptions();
         const generation = this.sessionSubscriptionGeneration;
         void this.tasks.resumeSessionSnapshots(this.sessionSubscribedDevices,
@@ -1441,6 +1524,7 @@ export class AppServices {
       this.queuePresence.delete(deviceId);
       this.routingStore.invalidateDevice(deviceId);
       if (reason === 'revoked') {
+        this.pendingTaskReads.delete(deviceId);
         this.messages.invalidatePeerLiveTailTrust(deviceId);
         void this.usageCards?.invalidateDevice(deviceId).catch((): void => {});
         hilog.warn(DOMAIN, TAG, 'access revoked by device %{public}s', deviceId.slice(0, 8));
@@ -1476,7 +1560,10 @@ export class AppServices {
     events.onPresence = (snap: PresenceSnapshot) => {
       this.tasks.handlePresence(snap);
       if (!snap.online || !snap.remoteControlEnabled) this.tasks.clearOrcaTeamActivity(snap.deviceId);
-      if (snap.remoteControlKnown && !snap.remoteControlEnabled) this.revokeCatalogAccess(snap.deviceId);
+      if (snap.remoteControlKnown && !snap.remoteControlEnabled) {
+        this.pendingTaskReads.delete(snap.deviceId);
+        this.revokeCatalogAccess(snap.deviceId);
+      }
       else if (!snap.online) {
         this.pluginEngines.invalidate(snap.deviceId);
         this.remoteAgentCatalogs.markStale(snap.deviceId);
@@ -1498,6 +1585,7 @@ export class AppServices {
       if (!snap.online || !snap.remoteControlEnabled) {
         this.inputQueue.invalidateDevice(snap.deviceId);
       } else {
+        this.flushTaskReads(snap.deviceId);
         this.newSessionCreations.onCreationTargetReady(snap.deviceId);
         void this.inputQueue.resyncDevice(snap.deviceId);
       }
@@ -1690,6 +1778,7 @@ export class AppServices {
       this.queuePresence.clear();
       this.linkedDevices.clear();
       this.resetSessionSubscriptions();
+      this.pendingTaskReads.clear();
       this.tasks.clearAll();
     }
     const preferencesReady = this.newSessionPreferences.setAccountScope(accountId);
@@ -1798,7 +1887,9 @@ export class AppServices {
       case DlChannels.SESSIONS_PATCHED:
       case DlChannels.SESSION_ACTIVITY:
       case DlChannels.SESSION_ERROR_PERSISTED:
-        this.tasks.handleSessionsPush(deviceId, channel, payload);
+        if (channel !== DlChannels.SESSION_ACTIVITY || this.acceptTaskReadActivity(deviceId, payload)) {
+          this.tasks.handleSessionsPush(deviceId, channel, payload);
+        }
         if (channel === DlChannels.SESSION_ACTIVITY) {
           this.messages.handleSessionActivity(payload, deviceId);
         } else if (channel === DlChannels.SESSIONS_PATCHED) {

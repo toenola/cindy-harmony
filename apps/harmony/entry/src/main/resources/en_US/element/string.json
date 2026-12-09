@@ -869,6 +869,19 @@
     {"name": "v143_ui_model_menu", "value": "Model options"},
     {"name": "v143_ui_model_account", "value": "Account and computer"},
     {"name": "v143_ui_model_quota", "value": "Remaining quota"},
-    {"name": "v143_ui_model_context", "value": "Context length"}
+    {"name": "v143_ui_model_context", "value": "Context length"},
+    {"name": "v151_official_feedback", "value": "Cindy Official Feedback Group"},
+    {"name": "v151_official_feedback_hint", "value": "Share feedback, ask questions, or meet other Cindy users."},
+    {"name": "v151_trust_share_scope", "value": "Future sensitive actions from this share will not prompt again. This applies only to this share."},
+    {"name": "v151_trust_share_action", "value": "Trust this share"},
+    {"name": "v151_trust_share_confirm", "value": "Confirm trust"},
+    {"name": "v151_shared_host_offline", "value": "The host computer is offline. Try again when it is back online."},
+    {"name": "v151_shared_update", "value": "This shared task uses Agent-Net. Update the app to enter it."},
+    {"name": "v151_shared_required", "value": "This task requires Agent-Net. Check Connection Settings and try again."},
+    {"name": "v151_shared_legacy_blocked", "value": "Your current connection settings or relay block the legacy channel used by this task."},
+    {"name": "v151_shared_identity", "value": "This phone does not have the Agent-Net identity required for this task."},
+    {"name": "v151_shared_connection_settings", "value": "Open Connection Settings"},
+    {"name": "v151_partner_task_workspace", "value": "Collaboration tasks"},
+    {"name": "v151_project_icon_colors", "value": "Icon colors"}
   ]
 }

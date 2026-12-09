@@ -1273,6 +1273,19 @@
     {"name": "v143_ui_model_menu", "value": "模型选项"},
     {"name": "v143_ui_model_account", "value": "账号与电脑"},
     {"name": "v143_ui_model_quota", "value": "剩余额度"},
-    {"name": "v143_ui_model_context", "value": "上下文长度"}
+    {"name": "v143_ui_model_context", "value": "上下文长度"},
+    {"name": "v151_official_feedback", "value": "Cindy 官方反馈交流群"},
+    {"name": "v151_official_feedback_hint", "value": "分享反馈、提问，或和其他 Cindy 用户交流。"},
+    {"name": "v151_trust_share_scope", "value": "信任后，此分享的敏感操作将不再逐次询问。仅限当前分享。"},
+    {"name": "v151_trust_share_action", "value": "信任此分享"},
+    {"name": "v151_trust_share_confirm", "value": "确认信任"},
+    {"name": "v151_shared_host_offline", "value": "分享者的电脑目前离线。请等它上线后再试。"},
+    {"name": "v151_shared_update", "value": "此共享任务使用 Agent-Net。请更新应用后再进入。"},
+    {"name": "v151_shared_required", "value": "此共享任务需要 Agent-Net。请检查连接设置后再试。"},
+    {"name": "v151_shared_legacy_blocked", "value": "当前连接设置或中转阻止了此任务使用旧版通道。"},
+    {"name": "v151_shared_identity", "value": "当前手机尚未完成此任务所需的 Agent-Net 身份连接。"},
+    {"name": "v151_shared_connection_settings", "value": "前往连接设置"},
+    {"name": "v151_partner_task_workspace", "value": "协作任务"},
+    {"name": "v151_project_icon_colors", "value": "图标颜色"}
   ]
 }

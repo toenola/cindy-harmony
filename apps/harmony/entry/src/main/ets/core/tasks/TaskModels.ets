@@ -151,6 +151,8 @@ function parseRuntimeProfile(value: Object | undefined): RemoteSessionRuntimePro
 }
 
 export class TaskCreationSource {
+  deviceId: string = '';
+  botId: string = '';
   sessionId: string = '';
   title: string = '';
   messageClientId: string = '';
@@ -221,6 +223,9 @@ export class RemoteSession {
   orcaRemoteLeadSessionId: string = '';
   orcaRemoteLeadReleased: boolean = false;
   canonicalDeviceId: string = '';
+  companionId: string = '';
+  groupSourced: boolean = false;
+  taskTeammateId: string = '';
   createdBySession: TaskCreationSource | undefined;
   sideChatPromoted: boolean = false;
   sideChatCreationError: string = '';
@@ -320,11 +325,18 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   s.canonicalDeviceId = readStr(raw, 'canonicalDeviceId');
   s.orcaRemoteLead = raw['orcaRemoteLead'] === true
     || (readStr(remoteLead, 'leadDeviceId').length > 0 && readStr(remoteLead, 'leadSessionId').length > 0);
+  const companion = readObj(raw, 'companion');
+  s.groupSourced = readStr(companion, 'role') === 'group' || raw['groupSourced'] === true;
+  s.companionId = readStr(companion, 'id');
+  s.taskTeammateId = readStr(readObj(raw, 'taskTeammate'), 'id');
   const createdBy = readObj(raw, 'createdBySession');
+  s.groupSourced = s.groupSourced || !!readStr(createdBy, 'groupId');
   const sourceSessionId = readStr(createdBy, 'sessionId');
   if (sourceSessionId) {
     const source = new TaskCreationSource();
     source.sessionId = sourceSessionId;
+    source.deviceId = readStr(createdBy, 'deviceId');
+    source.botId = readStr(createdBy, 'botId');
     source.title = readStr(createdBy, 'title');
     source.messageClientId = readStr(createdBy, 'messageClientId');
     s.createdBySession = source;

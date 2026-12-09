@@ -424,6 +424,7 @@ export struct NewSessionPageContent {
   @State private voicePermissionDenied: boolean = false;
   @State private canRetryVoice: boolean = false;
   @State private canUndoVoice: boolean = false;
+  private voiceDictation: boolean = false;
   private readonly voiceRun: VoicePageRun = new VoicePageRun();
   private voiceLearning?: VoiceDictionaryLearningTracker;
   private voiceLearningCurrent?: () => boolean;
@@ -504,10 +505,12 @@ export struct NewSessionPageContent {
         if (send && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
       }, (text: string): void => {
         const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
+        const beforeVoiceInsert = this.input;
         const result = replacement.insert(text);
         this.applyNewSessionInput(result);
         this.composerSurfaceVisible = true;
         if (this.input !== result) return;
+        if (text.trim() && result !== beforeVoiceInsert) this.voiceDictation = true;
         insertion.draft = result;
         insertion.refinedText = text;
         insertion.start = replacement.insertionStart(text);
@@ -558,7 +561,7 @@ export struct NewSessionPageContent {
     }));
     this.pageActive = true;
     this.incomingRestored = false;
-    this.newSessionDocument = emptyComposerDocument(); this.input = '';
+    this.newSessionDocument = emptyComposerDocument(); this.input = ''; this.voiceDictation = false;
     this.newSessionDraftDevice = '';
     this.newSessionDraftOwner = AppServices.instance.usageCardOwner;
     this.incomingGeneration++;
@@ -597,6 +600,7 @@ export struct NewSessionPageContent {
       this.workspaceKind = editDraft.workspaceKind === 'project' ? 'project' : 'dialogue';
       this.workingDir = editDraft.workingDir;
       this.applyNewSessionInput(editDraft.text);
+      this.voiceDictation = editDraft.voiceDictation;
       this.composerImages = this.editDraftImages(editDraft.images, editDraft.attachments !== null);
       this.fileQueue.files = [];
       this.composerFiles = [];
@@ -714,6 +718,7 @@ export struct NewSessionPageContent {
   private applyNewSessionInput(value: string): void {
     this.newSessionDocument = reconcileComposerProjectedText(this.newSessionDocument, value);
     this.input = composerDocumentProjectedText(this.newSessionDocument);
+    if (!this.input.trim()) this.voiceDictation = false;
     this.voiceLearning?.inspectDraft(this.input);
     this.voiceRun.inspectDraft(this.input);
     this.newSessionInputRevision++;
@@ -757,7 +762,7 @@ export struct NewSessionPageContent {
           this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v132_delivery_unknown'); return;
         }
         AppServices.instance.composerDrafts.clear(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDraftDevice);
-        this.newSessionDocument = emptyComposerDocument(); this.input = '';
+        this.newSessionDocument = emptyComposerDocument(); this.input = ''; this.voiceDictation = false;
         this.onSessionStarted(target.deviceId, recovered.sessionId); return;
       }
       for (const pending of bridge.pendingInputs(target)) {
@@ -773,7 +778,7 @@ export struct NewSessionPageContent {
               this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v132_delivery_unknown'); return;
             }
             AppServices.instance.composerDrafts.clear(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDraftDevice);
-            this.newSessionDocument = emptyComposerDocument(); this.input = '';
+            this.newSessionDocument = emptyComposerDocument(); this.input = ''; this.voiceDictation = false;
           }
           this.onSessionStarted(target.deviceId, pending.sessionId); return;
         }
@@ -3264,6 +3269,7 @@ export struct NewSessionPageContent {
         bridge.prepareInput(delivery, firstMessageClientId, sessionId); incomingPrepared = true;
       }
       const firstDocument = serializeComposerDocument(this.newSessionDocument);
+      firstDocument.voiceDictation = this.voiceDictation;
       params.firstMessageText = firstDocument.text;
       reservationAttempted = true;
       AppServices.instance.inputQueue.reserveDocument(params.deviceId, params.session, firstDocument,
@@ -3299,7 +3305,7 @@ export struct NewSessionPageContent {
     AppServices.instance.newSessionCreations.start(params);
     this.cancelNewSessionDraftCheckpoint();
     AppServices.instance.composerDrafts.clear(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDraftDevice);
-    this.newSessionDocument = emptyComposerDocument(); this.input = '';
+    this.newSessionDocument = emptyComposerDocument(); this.input = ''; this.voiceDictation = false;
     this.incomingDelivery = null; this.incomingConsumedKey = ''; this.incomingBlocked = false;
     this.attachmentsHandedOff = true;
     // creation store 已持有首条附件的独立引用；从页面镜像移除但不调用回收，

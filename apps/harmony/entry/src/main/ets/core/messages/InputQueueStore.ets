@@ -899,6 +899,7 @@ export class InputQueueStore {
     serialized.text = text.trim();
     const reserved = this.outbox(deviceId).forSession(deviceId, session.id).find((row): boolean => row.item['clientId'] === stableClientId);
     const source = existing?.raw ?? reserved?.item;
+    serialized.voiceDictation = source?.['voiceDictation'] === true;
     if (source !== undefined && typeof source['persistedContent'] === 'string') {
       try {
         const content = recordOrEmpty(JSON.parse(source['persistedContent'] as string) as Object);
@@ -2964,6 +2965,7 @@ export class InputQueueStore {
     const raw: Record<string, Object> = {};
     raw['clientId'] = clientId;
     raw['text'] = trimmed;
+    if (serialized.voiceDictation) raw['voiceDictation'] = true;
     const persisted: Record<string, Object> = {};
     persisted['text'] = trimmed;
     if (serialized.quotesEncoded) persisted['quotesEncoded'] = true;
@@ -3087,6 +3089,7 @@ export class InputQueueStore {
   ): QueuedInputItem {
     const raw = JSON.parse(JSON.stringify(item.raw)) as Record<string, Object>;
     raw['text'] = serialized.text;
+    if (serialized.voiceDictation) raw['voiceDictation'] = true;
     let persisted: Record<string, Object> = {};
     try {
       const decoded = JSON.parse(item.persistedContent) as Object;

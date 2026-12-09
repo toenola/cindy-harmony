@@ -1,3 +1,4 @@
+import v151HomeTests from './V151Home.test';
 import uiSurfaceRecipesTests from './UiSurfaceRecipes.test';
 import workerSheetLayoutTests from './WorkerSheetLayout.test';
 import v143MessageStateTests from './V143MessageState.test';
@@ -92,4 +93,5 @@ export default function testsuite() {
   v133RichAnswerTests();
   v133SpeedTests();
   v133PresentationTests();
+  v151HomeTests();
 }

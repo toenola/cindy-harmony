@@ -31,6 +31,7 @@ export class SessionLiveActivity {
   phase: string = '';
   attention: boolean = false;
   compactDetail: string = '';
+  completionToken: string = '';
   interactionKind: string = '';
 }
 
@@ -73,6 +74,25 @@ export class TaskStore {
     this.activeRefreshOperations.clear();
     this.activeRefreshEvents.clear();
   }
+  isReadAttentionPending: (deviceId: string, sessionId: string) => boolean = (): boolean => false;
+
+  restoreReadAttention(deviceId: string, sessionId: string, activity: SessionLiveActivity | undefined): void {
+    const key = liveActivityKey(deviceId, sessionId);
+    if (activity === undefined || this.liveActivityBySession.has(key)) return;
+    this.liveActivityBySession.set(key, activity);
+    this.notify(false);
+  }
+
+  clearReadAttention(deviceId: string, sessionId: string): SessionLiveActivity | undefined {
+    const key = liveActivityKey(deviceId, sessionId);
+    const current = this.liveActivityBySession.get(key);
+    if (current?.phase !== 'completed' && current?.phase !== 'error') return undefined;
+    this.activeRefreshEvents.get(deviceId)?.add(sessionId);
+    this.liveActivityBySession.delete(key);
+    this.notify(false);
+    return current;
+  }
+
   private pendingActivityByDevice: Map<string, Map<string, string>> = new Map();
   /** sessionId 可能跨设备重复；运行态投影使用 deviceId + sessionId 复合键。 */
   private liveActivityBySession: Map<string, SessionLiveActivity> = new Map();
@@ -649,7 +669,7 @@ export class TaskStore {
         const key = liveActivityKey(deviceId, sessionId);
         const previous = this.liveActivityBySession.get(key);
         const phase = readStr(row, 'activityPhase');
-        const attention = row['activityAttention'] === true;
+        const attention = row['activityAttention'] === true && !this.isReadAttentionPending(deviceId, sessionId);
         if (phase === 'needs-interaction' || ((phase === 'completed' || phase === 'error') && attention)) {
           if (previous?.phase === phase && previous.attention === attention) continue;
           const activity = new SessionLiveActivity();
@@ -1012,11 +1032,13 @@ export class TaskStore {
       activityChanged = this.liveActivityBySession.delete(activityKey);
     } else if ((phase === 'running' || phase === 'needs-interaction' || phase === 'completed' || phase === 'error')
       && (previous === undefined || previous.phase !== phase || previous.attention !== attention
-        || previous.compactDetail !== detail || previous.interactionKind !== interactionKind)) {
+        || previous.compactDetail !== detail || previous.interactionKind !== interactionKind
+        || previous.completionToken !== readStr(p, 'completionToken'))) {
       const activity = new SessionLiveActivity();
       activity.phase = phase;
       activity.attention = attention;
       activity.compactDetail = detail;
+      activity.completionToken = readStr(p, 'completionToken');
       activity.interactionKind = interactionKind;
       this.liveActivityBySession.set(activityKey, activity);
       activityChanged = true;
@@ -1110,6 +1132,17 @@ export class TaskStore {
       out['orcaRemoteLead'] = s.orcaRemoteLead;
     }
     if (s.createdBySession !== undefined) out['createdBySession'] = s.createdBySession;
+    if (s.groupSourced) out['groupSourced'] = true;
+    if (s.companionId) {
+      const companion: Record<string, Object> = {};
+      companion['id'] = s.companionId;
+      out['companion'] = companion;
+    }
+    if (s.taskTeammateId) {
+      const teammate: Record<string, Object> = {};
+      teammate['id'] = s.taskTeammateId;
+      out['taskTeammate'] = teammate;
+    }
     out['sideChatPromoted'] = s.sideChatPromoted;
     out['sideChatCreationError'] = s.sideChatCreationError;
     out['parentSessionId'] = s.parentSessionId;

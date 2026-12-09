@@ -18,6 +18,7 @@ export class TeammateRosterEntry {
   timestamp: number = 0;
   replyAt: number = 0;
   readAt: number = -1;
+  followingSessionRefs: string[] = [];
 }
 
 function teammateConversationId(row: Record<string, Object>): string {
@@ -56,6 +57,17 @@ export function parseTeammateRoster(value: Object | undefined, device: string): 
     entry.deviceId = device;
     entry.session.id = sessionId;
     entry.session.source = 'bot';
+    const links = row['links'];
+    if (Array.isArray(links)) {
+      for (const item of links as Object[]) {
+        const link = recordOrEmpty(item);
+        const target = readObj(link, 'target');
+        const sessionRef = readStr(target, 'sessionId');
+        if (readStr(link, 'rel') === 'following' && readStr(target, 'kind') === 'session' && sessionRef) {
+          entry.followingSessionRefs.push(sessionRef);
+        }
+      }
+    }
     entry.name = readStr(display, 'title') || id;
     entry.session.title = entry.name;
     const avatar = readObj(display, 'avatar');
