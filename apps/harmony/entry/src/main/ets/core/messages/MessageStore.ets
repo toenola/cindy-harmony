@@ -3347,6 +3347,7 @@ export class MessageStore {
     thumbnail: boolean = true,
     skipCache: boolean = false,
     assertCurrent?: () => void,
+    logFailure: boolean = true,
   ): Promise<RemoteMediaFetchResult> {
     const client = this.client;
     if (!client) {
@@ -3385,8 +3386,10 @@ export class MessageStore {
       return out;
     } catch (e) {
       const message = safeErrorMessage(e);
-      const scheme = url.split('://')[0];
-      hilog.warn(DOMAIN, TAG, 'media fetch failed scheme=%{public}s err=%{public}s', scheme, message);
+      if (logFailure) {
+        const scheme = url.split('://')[0];
+        hilog.warn(DOMAIN, TAG, 'media fetch failed scheme=%{public}s err=%{public}s', scheme, message);
+      }
       if (e instanceof Error) {
         throw e;
       }

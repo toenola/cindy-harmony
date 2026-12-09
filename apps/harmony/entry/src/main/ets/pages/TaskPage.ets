@@ -6,6 +6,8 @@ import { MemoryReceiptsFooter } from '../components/task/MemoryReceiptsFooter';
 import { MemoryEntryTarget, MemoryReceipt, canOpenMemoryReceipt, visibleMemoryReceipts } from '../core/messages/MakerMemoryEntry';
 import { OrcaDispatchTarget, ORCA_DISPATCH_NAME_LIMIT, resolveOrcaDispatchTargets,
   truncateOrcaDispatchName } from '../core/messages/OrcaDispatchPresentation';
+import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, validDraftKey } from '../core/messages/ComposerDraftSync';
+import { draftAttachments, fileDraftId, imageDraftId, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
 import { SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
@@ -835,6 +837,8 @@ export struct TaskPageContent {
   @State private incomingDraftRestored: boolean = false;
   @State private incomingImportBusy: boolean = false;
   private composerDraftGeneration: number = 0;
+  private syncedDraft: DraftSyncBinding | null = null;
+  private draftComposing: boolean = false;
   /** 返回动作跨一帧提交 Composer 收起态时，防止连续点击重复 pop 路由。 */
   private leavingDetailPage: boolean = false;
   private detailMounted: boolean = false;
@@ -1282,9 +1286,13 @@ export struct TaskPageContent {
       this.initialScrolled = false;
       this.refreshNewSessionCreation();
       this.incomingHandoff = false; this.incomingImportBusy = false;
-      if (!this.incomingDraftRestored) this.restoreComposerDraft(); else void this.consumeIncomingShare();
+      if (!this.incomingDraftRestored) this.restoreComposerDraft(); else {
+        this.updateDraftSync();
+        void this.consumeIncomingShare();
+      }
       return;
     }
+    this.closeDraftSync();
     this.saveReadingPosition();
     this.pageLifecycleGeneration += 1;
     this.itemsRefreshGeneration += 1;
@@ -1646,6 +1654,7 @@ export struct TaskPageContent {
       (): void => this.cancelConversationShare());
     this.imageQueue.onChanged = (images: ComposerImage[]): void => {
       this.composerImages = images;
+      this.syncDraftTray();
       this.persistComposerAttachments();
     };
     this.imageQueue.onPickingChanged = (picking: boolean): void => {
@@ -1653,10 +1662,12 @@ export struct TaskPageContent {
     };
     this.imageQueue.targetDevice = () => this.deviceId;
     this.fileQueue.targetDevice = () => this.deviceId;
+    this.fileQueue.deferLargeUploads = (): boolean => this.syncedDraft?.established === true;
     this.imageQueue.isBusy = (): boolean => this.sending;
     this.imageQueue.occupiedByOtherAttachments = (): number => this.fileQueue.files.length;
     this.fileQueue.onChanged = (files: ComposerFile[]): void => {
       this.composerFiles = files;
+      this.syncDraftTray();
       this.persistComposerAttachments();
     };
     this.fileQueue.onPickingChanged = (picking: boolean): void => {
@@ -1759,6 +1770,7 @@ export struct TaskPageContent {
     this.syncTeammate();
     this.unsubs.push(AppServices.instance.onStatus(() => {
       if (this.memoryEntry !== undefined && !this.memoryEntryScopeActive()) this.memoryEntry = undefined;
+      this.updateDraftSync();
       this.syncMessagePresentationSources();
       this.syncTeammate();
     }));
@@ -1767,6 +1779,7 @@ export struct TaskPageContent {
         this.memoryEntry = undefined;
         this.retireCatalogs();
         this.invalidatePageVoice();
+        this.closeDraftSync();
       }
       this.syncMessagePresentationSources();
       this.syncTeammate();
@@ -1804,6 +1817,7 @@ export struct TaskPageContent {
       this.syncTeammate();
       this.syncMessagePresentationSources();
       this.deviceDisabled = this.checkDeviceDisabled();
+      this.updateDraftSync();
       this.syncTaskMoveNotice();
       this.syncCatalogPresence();
       this.syncMessageCount();
@@ -1837,6 +1851,7 @@ export struct TaskPageContent {
   }
 
   aboutToDisappear(): void {
+    this.closeDraftSync();
     if (this.paneActive) this.saveReadingPosition();
     this.invalidatePageVoice();
     this.voiceBackgroundRelease?.();
@@ -4196,6 +4211,15 @@ export struct TaskPageContent {
       uiToast(this.getUIContext(), '请重试或移除上传失败的图片');
       return;
     }
+    if (this.fileQueue.hasDeferredFiles()) {
+      this.sending = true;
+      void this.fileQueue.uploadDeferredFiles().then((ready: boolean): void => {
+        if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
+        this.sending = false;
+        if (ready) this.send();
+      });
+      return;
+    }
     if (this.fileQueue.hasUploading()) {
       uiToast(this.getUIContext(), '文件上传中，请稍候');
       return;
@@ -4277,6 +4301,7 @@ export struct TaskPageContent {
     this.voiceDictation = false;
     this.composerInputRevision += 1;
     AppServices.instance.composerDrafts.clear(this.sessionId, this.deviceId);
+    this.syncedDraft?.clear('sent');
     this.imageQueue.removeSent(sentImageIds);
     this.fileQueue.removeSent(sentFileIds);
     this.error = '';
@@ -4382,6 +4407,7 @@ export struct TaskPageContent {
       this.incomingDelivery = null; this.incomingBlocked = false;
       this.setComposerDocument(emptyComposerDocument(), false);
       AppServices.instance.composerDrafts.clear(sessionId, deviceId);
+      this.syncedDraft?.clear('sent');
       this.selectedLearnRoute = ''; this.takeOverTailAfterSend();
     }).catch((e: Error) => {
       if (epoch !== AppServices.instance.auth.sessionEpoch) return;
@@ -4480,7 +4506,7 @@ export struct TaskPageContent {
     const stash = this.messageEditStash;
     this.finishMessageEdit();
     this.messageEditStash = new ComposerDocument();
-    this.setComposerDocument(stash); void this.consumeIncomingShare();
+    this.setComposerDocument(stash); this.syncedDraft?.resume(); void this.consumeIncomingShare();
   }
 
   /** 编辑期间出现了更新的用户消息或排队内容：本条不再能编辑，退出编辑（对齐 Mobile）。 */
@@ -4716,6 +4742,7 @@ export struct TaskPageContent {
     this.editingQueueClientId = '';
     this.setComposerDocument(this.stashedComposerDocument, false);
     this.stashedComposerDocument = emptyComposerDocument();
+    this.syncedDraft?.resume();
     this.composerInputRevision += 1;
     const lock = this.queueEditLockReady;
     const write = this.queueEditWrite;
@@ -7242,10 +7269,10 @@ export struct TaskPageContent {
       || this.session()?.taskMove !== undefined) return false;
     if (!this.incomingDraftRestored || ((this.incomingBlocked || !this.incomingDocumentReady()) && !this.editingQueueClientId && !this.editingMessageClientId)) return false;
     if (pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) return false;
-    if (!this.imageQueue.allSettled() || !this.fileQueue.allSettled()) return false;
+    if (!this.imageQueue.allSettled() || !this.fileQueue.canPrepareToSend()) return false;
     if (this.composerNeedsModelReselection()) return false;
     return composerDocumentHasContent(this.composerDocument)
-      || this.imageQueue.readyImages().length > 0 || this.fileQueue.readyFiles().length > 0;
+      || this.imageQueue.readyImages().length > 0 || this.fileQueue.files.length > 0;
   }
 
   private composerModelReselectionExempt(text: string, allowLearn: boolean): boolean {
@@ -7298,6 +7325,10 @@ export struct TaskPageContent {
     const file = delivery?.files.find((row: IncomingComposerFile): boolean => row.uri === uri);
     try {
       if (file && delivery) void AppServices.instance.incomingComposer?.removeFile(delivery.target, file.id);
+      const imageItem = image ? this.imageQueue.images.find((row: ComposerImage): boolean => row.localId === localId) : undefined;
+      const fileItem = !image ? this.fileQueue.files.find((row: ComposerFile): boolean => row.localId === localId) : undefined;
+      if (imageItem !== undefined) this.syncedDraft?.removeAttachment(imageDraftId(imageItem));
+      if (fileItem !== undefined) this.syncedDraft?.removeAttachment(fileDraftId(fileItem));
       if (image) this.imageQueue.remove(localId); else this.fileQueue.remove(localId);
     } catch { this.error = this.v12String('incoming_share_failed'); return; }
     void this.consumeIncomingShare();
@@ -7499,11 +7530,69 @@ export struct TaskPageContent {
       if (!this.isCurrentPageLifecycle(lifecycle)) return Promise.resolve();
       return this.restoreComposerAttachments(lifecycle, generation).then((): Promise<void> => {
         if (!this.isCurrentPageLifecycle(lifecycle) || generation !== this.composerDraftGeneration) return Promise.resolve();
-        this.incomingDraftRestored = true; this.tryRestoreSplitFocus(); return this.consumeIncomingShare();
+        this.incomingDraftRestored = true; this.updateDraftSync(); this.tryRestoreSplitFocus(); return this.consumeIncomingShare();
       });
     }).catch((): void => {
       if (this.isCurrentPageLifecycle(lifecycle)) { this.incomingBlocked = true; this.error = this.v12String('incoming_share_failed'); }
     });
+  }
+
+  private closeDraftSync(): void {
+    this.syncedDraft?.close();
+    this.syncedDraft = null;
+    this.draftComposing = false;
+  }
+
+  private syncDraftTray(): void {
+    this.syncedDraft?.changedAttachments(draftAttachments(this.composerImages, this.composerFiles));
+  }
+
+  private updateDraftSync(): void {
+    const app = AppServices.instance;
+    const owner = app.composerDraftOwner;
+    const device = this.deviceId;
+    const session = this.sessionId;
+    if (!owner || this.paneAccountEpoch !== app.auth.sessionEpoch || app.isSharedTaskPeer(device)
+      || !this.detailMounted || !this.paneActive || !this.incomingDraftRestored || !validDraftKey(session)) return;
+    if (this.syncedDraft !== null && this.syncedDraft.owner !== owner) this.closeDraftSync();
+    if (this.syncedDraft === null) {
+      const epoch = app.auth.sessionEpoch;
+      const ports = new DraftComposerPorts();
+      ports.text = (): string => this.input;
+      ports.paused = (): boolean => !!this.editingQueueClientId || !!this.editingMessageClientId
+        || this.sideChatClosed || this.isCreationBlockingRemoteOps() || this.incomingImportBusy || this.incomingHandoff
+        || this.incomingDelivery !== null || incomingComposerReceipts(this.composerDocument).length > 0;
+      ports.composing = (): boolean => this.draftComposing;
+      ports.applyText = (text: string): void => {
+        this.setComposerDocument(reconcileComposerProjectedText(this.composerDocument, text), false);
+      };
+      ports.applyAttachments = (attachments: DraftAttachment[], previous: string[]): void => {
+        const tray = mergeDraftTray(this.imageQueue.images, this.fileQueue.files, attachments, previous);
+        this.imageQueue.swapTray(tray.images);
+        this.fileQueue.swapTray(tray.files);
+        for (const image of tray.images) {
+          if (image.uri || !image.draftId || image.ref === null || image.draftPreviewPending) continue;
+          image.draftPreviewPending = true;
+          const current = (): boolean => this.detailMounted && this.paneActive && this.deviceId === device
+            && this.sessionId === session && app.composerDraftOwner === owner && this.imageQueue.images.includes(image);
+          void app.readComposerDraftImage(device, image.ref.url, current).then((source: string): void => {
+            if (!source || !current()) return;
+            image.uri = source;
+            image.uploadRevision++;
+            this.imageQueue.swapTray(this.imageQueue.images);
+          }).catch((): void => {}).finally((): void => { image.draftPreviewPending = false; });
+        }
+      };
+      ports.cleared = (): void => {
+        this.setComposerDocument(emptyComposerDocument(), false);
+        app.composerDrafts.clear(session, device);
+        this.imageQueue.swapTray([]);
+        this.fileQueue.swapTray([]);
+      };
+      this.syncedDraft = app.composerDraftSync.bind(owner, device, session,
+        (): boolean => app.auth.sessionEpoch === epoch && app.composerDraftOwner === owner, ports);
+    }
+    this.syncedDraft.updateConnection(app.composerDraftConnection(device));
   }
 
   private setComposerDocument(document: ComposerDocument, persist: boolean = true): void {
@@ -7515,6 +7604,7 @@ export struct TaskPageContent {
     this.composerInputRevision += 1;
     if (persist && !this.sideChatClosed && this.editingQueueClientId.length === 0 && this.editingMessageClientId.length === 0) {
       AppServices.instance.composerDrafts.save(this.sessionId, document, this.deviceId);
+      this.syncedDraft?.committedText(this.input);
     }
   }
 
@@ -10418,12 +10508,15 @@ export struct TaskPageContent {
           }
         },
         onInputTouch: (): void => { this.splitInputKeyboardOnFocus = true; },
+        onComposingChange: (composing: boolean): void => { this.draftComposing = composing; },
         onInputChange: (value: string): void => {
           if (this.leavingForCreationEdit) return;
           this.applyComposerTextChange(value);
+          this.syncedDraft?.resume();
         },
         onFocusChange: (focused: boolean): void => {
           this.handleComposerFocusChange(focused);
+          if (!focused) this.syncedDraft?.resume();
         },
         onAdd: (): void => this.openContextSheet(),
         onPermission: (): void => this.openComposerControlPopup('permission'),

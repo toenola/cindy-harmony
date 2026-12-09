@@ -108,6 +108,7 @@ export struct ConversationComposer {
   @Prop placeholder: string = '输入远程消息';
 
   onInputChange: (value: string) => void = () => {};
+  onComposingChange: (composing: boolean) => void = (_composing: boolean): void => {};
   onFocusChange: (focused: boolean) => void = () => {};
   onAdd: () => void = () => {};
   onPermission: () => void = () => {};
@@ -1031,8 +1032,18 @@ export struct ConversationComposer {
                       .constraintSize({ minHeight: Math.min(this.editingBodyLimit(), Math.max(52, this.editorDragHeight)), maxHeight: Math.min(this.editingBodyLimit(), Math.max(this.inputMaxHeight, this.editorDragHeight)) })
                       .onAppear(() => this.focusInputAfterAppear())
                       .onFocus(() => this.onFocusChange(true))
-                      .onBlur(() => this.onFocusChange(false))
-                      .onChange((value: string) => this.onInputChange(value))
+                      .onBlur(() => {
+                        this.onComposingChange(false);
+                        this.onFocusChange(false);
+                      })
+                      .onChange((value: string, preview?: PreviewText) => {
+                        if (preview !== undefined && preview.value.length > 0) {
+                          this.onComposingChange(true);
+                          return;
+                        }
+                        this.onComposingChange(false);
+                        this.onInputChange(value);
+                      })
                   }
                   .layoutWeight(1)
                   .backgroundColor(Color.Transparent)

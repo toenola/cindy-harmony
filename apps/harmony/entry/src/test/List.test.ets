@@ -1,5 +1,6 @@
 import v151HomeTests from './V151Home.test';
 import v151MemoryTests from './V151Memory.test';
+import composerDraftSyncTests from './ComposerDraftSync.test';
 import uiSurfaceRecipesTests from './UiSurfaceRecipes.test';
 import workerSheetLayoutTests from './WorkerSheetLayout.test';
 import v143MessageStateTests from './V143MessageState.test';
@@ -48,6 +49,7 @@ import v133SpeedTests from './V133Speed.test';
 import v133PresentationTests from './V133Presentation.test';
 
 export default function testsuite() {
+  composerDraftSyncTests();
   v143MessageStateTests();
   v151MemoryTests();
   v143VisualsTests();
