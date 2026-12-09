@@ -168,7 +168,8 @@ struct SettingsPage {
   aboutToAppear(): void {
     this.syncPageState();
     const services = AppServices.instance;
-    if (services.hasPendingRelayLink()) {
+    const args = router.getParams() as Record<string, Object> | undefined;
+    if (services.hasPendingRelayLink() || args?.['connection'] === true) {
       this.category = settingsInitialCategory(true);
       this.screen = 'category';
     }
@@ -464,6 +465,15 @@ struct SettingsPage {
     context.startAbility({ action: 'ohos.want.action.viewData', uri: url }).catch(() => {
       uiToast(this.getUIContext(), '无法打开链接');
     });
+  }
+
+  private openOfficialFeedback(): void {
+    if (AppServices.instance.auth.isLoggedIn) {
+      if (AppServices.instance.acceptDeepLinkUri('cindy://public-group/cindy')) router.back();
+      return;
+    }
+    this.openExternal(AppConfig.region === 'global'
+      ? 'https://share.cindy.app/g/cindy' : 'https://share.cindy.com.cn/g/cindy');
   }
 
   private privacyPolicyUrl(): string {
@@ -831,6 +841,10 @@ struct SettingsPage {
         label: $r('app.string.settings_audit_agreement'), showChevron: true,
         onRowClick: () => this.openExternal(this.userAgreementUrl()),
       })
+      this.settingsDivider()
+      UiListRow({ label: $r('app.string.v151_official_feedback'),
+        detail: $r('app.string.v151_official_feedback_hint'), showChevron: true,
+        onRowClick: (): void => this.openOfficialFeedback() })
       if (AppConfig.region !== 'global') {
         this.settingsDivider()
         UiListRow({ label: $r('app.string.settings_audit_registration'), value: '沪ICP备11033765号-89A' })

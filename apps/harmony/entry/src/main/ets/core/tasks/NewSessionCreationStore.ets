@@ -167,6 +167,7 @@ class NewSessionExactProbeResult {
 
 /** create-failed 返回新建页时的一次性草稿；不落盘，也不改变远端状态。 */
 export class NewSessionEditDraft {
+  voiceDictation: boolean = false;
   attachments: NewSessionAttachments | null = null;
   deviceId: string = '';
   agentKind: string = 'claude-code';
@@ -619,6 +620,7 @@ export class NewSessionCreationStore {
     draft.fastMode = task.session.fastMode;
     draft.fastModeTier = task.session.fastModeTier;
     draft.text = task.firstMessageText;
+    draft.voiceDictation = this.durableRecord(task)?.item['voiceDictation'] === true;
     const extra = additionalText.trim();
     if (extra.length > 0) {
       draft.text = draft.text.length > 0 ? `${draft.text}\n\n${extra}` : extra;

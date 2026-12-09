@@ -362,6 +362,22 @@ export function permissionCanAlwaysAllow(request: Record<string, Object>): boole
     && sessionScopedPermissionSuggestions(request).length > 0;
 }
 
+export function providerShareTrustLabel(request: Record<string, Object>): string {
+  const metadata = readRecord(request, 'metadata');
+  if (request['toolName'] === 'cindy.plugin.install') return '';
+  if (metadata['hostOwnedConfirmation'] !== 'shared_provider_credential') return '';
+  const suggestions = request['suggestions'];
+  if (!Array.isArray(suggestions) || !(suggestions as Object[]).some((raw: Object): boolean => {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return false;
+    const row = raw as Record<string, Object>;
+    return Object.keys(row).length === 2 && row['type'] === 'providerShareCredentialTrustShare'
+      && row['destination'] === 'localSettings';
+  })) return '';
+  const name = readString(metadata, 'sharedProviderOwnerName').trim();
+  const provider = readString(metadata, 'sharedProviderLabel').trim();
+  return name && provider ? name + ' · ' + provider : name;
+}
+
 export function buildPermissionDecision(
   request: Record<string, Object>,
   action: string,
@@ -374,6 +390,12 @@ export function buildPermissionDecision(
     return decision;
   }
   decision['behavior'] = 'allow';
+  if (action === 'trust-share' && providerShareTrustLabel(request)) {
+    const update: Record<string, Object> = {};
+    update['type'] = 'providerShareCredentialTrustShare';
+    update['destination'] = 'localSettings';
+    decision['permissionUpdates'] = [update];
+  }
   if (action === 'always-allow') {
     const suggestions = sessionScopedPermissionSuggestions(request);
     if (suggestions.length > 0) decision['permissionUpdates'] = suggestions;

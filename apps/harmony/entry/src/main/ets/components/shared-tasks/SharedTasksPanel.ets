@@ -1,3 +1,4 @@
+import { router } from '@kit.ArkUI';
 import { UiActionButton, UiIconButton } from '../common/UiActions';
 import { UiSegmented } from '../common/UiSegmented';
 import { UiEmptyState, UiInlineError } from '../common/UiStatus';
@@ -19,6 +20,21 @@ export struct SharedTasksPanel {
   onClose: () => void = (): void => {};
   onOpenGuest: (access: SharedTaskAccess) => void = (): void => {};
   onCopy: (invitation: string) => Promise<void> = async (): Promise<void> => {};
+  private transportIssue(): Resource | string {
+    switch (this.issue) {
+      case 'host-offline': return $r('app.string.v151_shared_host_offline');
+      case 'agent-net-update': return $r('app.string.v151_shared_update');
+      case 'agent-net-required': return $r('app.string.v151_shared_required');
+      case 'legacy-blocked': return $r('app.string.v151_shared_legacy_blocked');
+      case 'agent-net-identity': return $r('app.string.v151_shared_identity');
+      default: return this.labels.issue(this.issue);
+    }
+  }
+
+  private needsConnectionSettings(): boolean {
+    return this.issue === 'agent-net-required' || this.issue === 'legacy-blocked' || this.issue === 'agent-net-identity';
+  }
+
   @State private loading: boolean = false;
   @State private loaded: boolean = false;
   @State private busy: boolean = false;
@@ -93,9 +109,15 @@ export struct SharedTasksPanel {
           }).width('100%')
         }
         if (this.issue) {
-          UiInlineError({ message: this.labels.issue(this.issue),
-            actionLabel: this.labels.refresh,
-            onAction: !this.loading && !this.busy ? (): void => { void this.store.refresh(true); } : undefined,
+          UiInlineError({ message: this.transportIssue(),
+            actionLabel: this.needsConnectionSettings() ? $r('app.string.v151_shared_connection_settings') : this.labels.refresh,
+            onAction: !this.loading && !this.busy ? (): void => {
+              if (this.needsConnectionSettings()) {
+                router.pushUrl({ url: 'pages/SettingsPage', params: { connection: true } });
+              } else {
+                void this.store.refresh(true);
+              }
+            } : undefined,
           })
         }
         if (this.loading || this.busy) {

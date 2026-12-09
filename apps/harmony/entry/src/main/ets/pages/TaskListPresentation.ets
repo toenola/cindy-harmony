@@ -29,6 +29,44 @@ export function homeTeammateTask(row: TeammateRosterEntry, session: RemoteSessio
   return entry;
 }
 
+export function homePartnerWorkspace(entries: TaskListEntry[], roster: TeammateRosterEntry[]): Map<string, TaskListEntry[]> {
+  const workspaces = new Map<string, TaskListEntry[]>();
+  const mainTasks = new Set<string>();
+  const byId = new Map<string, TeammateRosterEntry>();
+  const byFolder = new Map<string, TeammateRosterEntry>();
+  const following = new Map<string, TeammateRosterEntry>();
+  for (const row of roster) {
+    mainTasks.add(JSON.stringify([row.deviceId, row.session.id]));
+    byId.set(JSON.stringify([row.deviceId, row.id]), row);
+    const folder = row.id.trim().replace(/[^A-Za-z0-9._-]/g, '-').replace(/^\.+/, '');
+    byFolder.set(JSON.stringify([row.deviceId, folder]), row);
+    for (const ref of row.followingSessionRefs) {
+      const colon = ref.indexOf('::');
+      const key = colon > 0 && colon + 2 < ref.length ? JSON.stringify([ref.slice(0, colon), ref.slice(colon + 2)])
+        : JSON.stringify([row.deviceId, ref]);
+      if (!following.has(key)) following.set(key, row);
+    }
+  }
+  for (const entry of entries) {
+    if (entry.session.groupSourced || !taskVisibleInTaskList(entry.session, false)) continue;
+    const session = entry.session;
+    const identity = JSON.stringify([entry.deviceId, session.id]);
+    if (mainTasks.has(identity)) continue;
+    const folder = /[\\/]owners[\\/][^\\/]+[\\/]bots[\\/]([^\\/]+)[\\/]workspace[\\/]*$/.exec(sessionProjectDirectory(session))?.[1];
+    const id = session.taskTeammateId || session.companionId || session.createdBySession?.botId || '';
+    const device = session.createdBySession?.deviceId || entry.deviceId;
+    const owner = (session.source === 'bot' ? byId.get(JSON.stringify([entry.deviceId, session.companionId])) : undefined)
+      ?? byFolder.get(JSON.stringify([entry.deviceId, folder])) ?? following.get(identity)
+      ?? byId.get(JSON.stringify([device, id])) ?? byId.get(JSON.stringify([entry.deviceId, id]));
+    if (!owner) continue;
+    const key = homeTeammateKey(owner);
+    const bucket = workspaces.get(key) ?? [];
+    bucket.push(entry);
+    workspaces.set(key, bucket);
+  }
+  return workspaces;
+}
+
 const DEFAULT_DRAFT_TITLE = 'New Maker';
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;

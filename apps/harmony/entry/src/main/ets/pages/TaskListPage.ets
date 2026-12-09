@@ -22,6 +22,7 @@ import { RelayRoute } from '../core/device-link/RelayRoute';
 import { PluginEngineMark } from '../components/PluginEngineMark';
 import { PluginEngine, findPluginEngine, isPluginEngineSession } from '../core/plugin-engines/PluginEngines';
 import { ProjectSymbol } from '../components/projects/ProjectSymbol';
+import { projectIconColorId, projectIconForeground } from '../core/projects/ProjectIconPalette';
 import { parseProjectSymbolIcon } from '../core/projects/ProjectSymbolPaths';
 import { IncomingShareSurface } from '../components/IncomingShareSurface';
 import { IncomingShareDestination } from '../core/incoming-share/IncomingShareStore';
@@ -126,7 +127,7 @@ import { taskViewportSideInset } from './TaskWindowSideInsets';
 import {
   compareTaskListLabels,
   compareTaskSessionsForList,
-  projectTaskListEntries, taskEntriesForDeviceScope, homeTeammates, homeTeammateKey, homeTeammateTask,
+  projectTaskListEntries, taskEntriesForDeviceScope, homeTeammates, homeTeammateKey, homeTeammateTask, homePartnerWorkspace,
   resolveTaskRightStatus,
   taskActivityAt,
   taskDisplayTitle,
@@ -289,6 +290,9 @@ struct TaskListPage {
   private rosterDraining: boolean = false;
   @State private teammateDirectoryKnown: boolean = false;
   @State private visibleTeammates: TeammateRosterEntry[] = [];
+  @State private partnerTaskGroups: Map<string, TaskListEntry[]> = new Map();
+  @State private expandedPartnerTasks: string = '';
+  private partnerClaimedTasks: Set<string> = new Set();
   @State private visibleTeammateKeys: string[] = [];
   @State private visibleTeammateByKey: Map<string, TeammateRosterEntry> = new Map();
   private teammateDevicesKey: string = '';
@@ -725,8 +729,8 @@ struct TaskListPage {
       if (entry !== undefined) stable.push(entry);
     }
     this.devices = devices;
-    this.updateTeammateProjection();
     this.entries = stable;
+    this.updateTeammateProjection(true);
     this.prefetchPluginIcons(stable, devices);
     const groups = this.projectGroupsFrom(stable);
     this.displayProjectKeys = groups.map((group: TaskProjectGroup) => group.key);
@@ -2569,7 +2573,7 @@ struct TaskListPage {
     const out: TaskListEntry[] = [];
     const scoped = this.scopedEntries();
     for (let i = 0; i < scoped.length; i++) {
-      if (scoped[i].session.pinnedAt.length === 0) out.push(scoped[i]);
+      if (scoped[i].session.pinnedAt.length === 0 && !this.partnerClaimedTasks.has(scoped[i].key)) out.push(scoped[i]);
     }
     return out;
   }
@@ -3284,8 +3288,19 @@ struct TaskListPage {
       keys.some((id: string, index: number): boolean => id !== this.visibleTeammateKeys[index])) this.visibleTeammateKeys = keys;
     this.visibleTeammateByKey = byKey;
     this.visibleTeammates = rows;
+    this.updatePartnerTasks();
     hilog.debug(0, 'CindyCompanionPerf', 'projection count=%{public}d rows=%{public}d ms=%{public}d',
       ++this.teammateProjectionCount, rows.length, Date.now() - start);
+  }
+
+  private updatePartnerTasks(): void {
+    const groups = homePartnerWorkspace(this.scopedEntries(), this.visibleTeammates);
+    const claimed = new Set<string>();
+    groups.forEach((rows: TaskListEntry[]): void => {
+      rows.forEach((row: TaskListEntry): void => { if (!row.session.pinnedAt) claimed.add(row.key); });
+    });
+    this.partnerClaimedTasks = claimed;
+    this.partnerTaskGroups = groups;
   }
 
   private scopedTeammates(): TeammateRosterEntry[] { return this.visibleTeammates; }
@@ -3784,6 +3799,21 @@ struct TaskListPage {
         }.transition(uiRevealTransition())
       }, (key: string): string => key)
     }
+    ForEach(this.visibleTeammateKeys.filter((key: string): boolean => this.partnerTaskGroups.has(key)), (key: string) => {
+      ListItem() {
+        UiListRow({ label: this.visibleTeammateByKey.get(key)?.name ?? '',
+          detail: $r('app.string.v151_partner_task_workspace'), showChevron: true,
+          onRowClick: (): void => { this.expandedPartnerTasks = this.expandedPartnerTasks === key ? '' : key; } })
+      }
+      if (this.expandedPartnerTasks === key) {
+        ForEach(this.partnerTaskGroups.get(key) ?? [], (entry: TaskListEntry) => {
+          ListItem() {
+            UiListRow({ label: taskDisplayTitle(entry.session), detail: entry.deviceName, showChevron: true,
+              onRowClick: (): void => this.openSession(entry) })
+          }
+        }, (entry: TaskListEntry): string => JSON.stringify([entry.key, entry.session.title]))
+      }
+    }, (key: string): string => key + ':' + this.expandedPartnerTasks)
   }
 
   @Builder
@@ -4413,6 +4443,7 @@ struct TaskListPage {
           symbolColor: parseProjectSymbolIcon(this.projectIcon(group))?.color ?? '' }).width(24).height(24)
       } else if (this.projectIcon(group).startsWith('text:')) {
         Text(this.projectIcon(group).split(':')[1]).width(24).fontSize(19).textAlign(TextAlign.Center)
+          .fontColor(projectIconForeground(projectIconColorId(this.projectIcon(group))))
       } else {
         SymbolGlyph($r('sys.symbol.folder')).fontSize(20).fontColor([$r('app.color.text_secondary')]).width(24)
       }

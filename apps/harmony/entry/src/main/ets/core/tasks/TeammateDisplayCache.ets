@@ -38,7 +38,8 @@ export function mergeTeammateDisplay(
     next.set(key, prior && prior.session.id === row.session.id && prior.name === row.name &&
       prior.preview === row.preview && prior.avatarKind === row.avatarKind && prior.avatarValue === row.avatarValue &&
       prior.avatarFallback === row.avatarFallback && prior.timestamp === row.timestamp && prior.running === row.running &&
-      prior.replyAt === row.replyAt && prior.readAt === row.readAt ? prior : row);
+      prior.replyAt === row.replyAt && prior.readAt === row.readAt
+      && JSON.stringify(prior.followingSessionRefs) === JSON.stringify(row.followingSessionRefs) ? prior : row);
   }
   const rows = Array.from(next.values()).sort(compareTeammateDisplay);
   return rows.length === previous.length && rows.every((row: TeammateRosterEntry, i: number): boolean => row === previous[i])

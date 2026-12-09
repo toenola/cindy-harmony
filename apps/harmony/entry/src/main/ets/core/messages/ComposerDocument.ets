@@ -37,6 +37,7 @@ export class ComposerDocument {
 }
 
 export class SerializedComposerDocument {
+  voiceDictation: boolean = false;
   text: string = '';
   quotesEncoded: boolean = false;
   agentReferences: Object[] = [];

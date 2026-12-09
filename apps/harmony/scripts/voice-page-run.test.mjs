@@ -269,7 +269,9 @@ for (const [phase, transcript, requested, expected] of [
 for (const pageName of ['NewSessionPage', 'TaskPage']) {
   test(pageName + ' submits the inserted draft once through send(), and retains it when disabled', () => {
     const pageSource = readFileSync(new URL('../../pages/' + pageName + '.ets', pageRunUrl), 'utf8')
-    const methods = ['startComposerVoice', 'submitComposer'].map(name => {
+    const names = ['startComposerVoice', 'submitComposer']
+    if (pageName === 'TaskPage') names.push('noteComposerDictation', 'editingComposerMessage')
+    const methods = names.map(name => {
       const start = pageSource.indexOf('  private ' + name + '(')
       assert.notEqual(start, -1)
       return pageSource.slice(start, pageSource.indexOf('\n  }', start) + 4)
@@ -301,6 +303,7 @@ for (const pageName of ['NewSessionPage', 'TaskPage']) {
       service.emit(1, VoicePhase.Done)
       service.emit(1, VoicePhase.Done)
       assert.equal(page.input, 'draft final')
+      assert.equal(page.voiceDictation, true)
       assert.deepEqual(sent, allowed ? ['draft final'] : [])
     }
   })
