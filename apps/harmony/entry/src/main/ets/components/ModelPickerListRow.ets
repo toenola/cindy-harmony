@@ -5,6 +5,7 @@ import { UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_CO
 import { ComposerPillChoice } from '../core/model-routing/ComposerPillChoices';
 import { RemoteSourceSignal, remoteSignalLeft, remoteSignalTop } from './model-picker/RemoteSourceSignal';
 import { markInkFilter } from './common/MarkInk';
+import { uiAccessibleString } from './common/UiAccessibility';
 
 const MODEL_ROW_TITLE_MARK_SPACE = 6;
 const MODEL_ROW_HARNESS_MARK = 14;
@@ -115,7 +116,8 @@ export struct ModelPickerListRow {
         .clickEffect(UI_LIST_CLICK_EFFECT).enabled(this.available)
         .accessibilityText([this.modelName, this.providerName, this.harness, this.effort].filter((part: string): boolean =>
           part.length > 0).join(' · '))
-        .accessibilityDescription(this.contextUnverified ? $r('app.string.v151_pi_context_unverified') : '')
+        .accessibilityDescription(uiAccessibleString(this.getUIContext(),
+          this.contextUnverified ? $r('app.string.v151_pi_context_unverified') : undefined))
         .accessibilitySelected(this.selected).onClick(() => this.onPick())
       if (this.effort && this.effortMenuReady()) {
         Button() {

@@ -5490,7 +5490,7 @@ export struct TaskPageContent {
     if (height <= Math.max(120, this.messageAreaHeight - 16)) return false;
     this.anchoredReplyKey = key;
     this.initialScrollSettling = false;
-    this.listScroller.scrollToIndex(listIndex, false, ScrollAlign.START, -16);
+    this.listScroller.scrollToIndex(listIndex, false, ScrollAlign.START, { extraOffset: LengthMetrics.vp(-16) });
     return true;
   }
 

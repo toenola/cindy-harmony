@@ -332,35 +332,38 @@ export struct MakerMemoryEntrySheet {
     }
   }
 
+  @Builder
+  sheetBody() {
+    Column({ space: UI_SPACE_GROUP }) {
+      if (this.mode === 'loading') {
+        LoadingProgress()
+          .width(24)
+          .height(24)
+          .color($r('app.color.text_secondary'))
+          .accessibilityText($r('app.string.v151_memory_loading'))
+      } else if (this.mode === 'unsupported') {
+        this.note($r('app.string.v151_memory_unsupported'))
+      } else if (this.mode === 'missing') {
+        this.note($r('app.string.v151_memory_missing'))
+      } else if (this.mode === 'error') {
+        this.note($r('app.string.v151_memory_load_failed'), true)
+        UiActionButton({ label: $r('app.string.v151_memory_retry'), actionEnabled: this.online,
+          onAction: () => { void this.load(); } })
+      } else if (this.mode === 'edit') {
+        this.editBody()
+      } else {
+        this.detailBody()
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
+  }
+
   build() {
     UiPaneSheet({ heading: this.heading(), detent: UiPaneSheetDetent.Large, canExpand: true,
       alignToKeyboardTop: true, keyboardInset: this.keyboardInset, showHeaderClose: this.mode !== 'edit',
       onRequestClose: () => this.dismiss(),
-      content: (): void => {
-        Column({ space: UI_SPACE_GROUP }) {
-          if (this.mode === 'loading') {
-            LoadingProgress()
-              .width(24)
-              .height(24)
-              .color($r('app.color.text_secondary'))
-              .accessibilityText($r('app.string.v151_memory_loading'))
-          } else if (this.mode === 'unsupported') {
-            this.note($r('app.string.v151_memory_unsupported'))
-          } else if (this.mode === 'missing') {
-            this.note($r('app.string.v151_memory_missing'))
-          } else if (this.mode === 'error') {
-            this.note($r('app.string.v151_memory_load_failed'), true)
-            UiActionButton({ label: $r('app.string.v151_memory_retry'), actionEnabled: this.online,
-              onAction: () => { void this.load(); } })
-          } else if (this.mode === 'edit') {
-            this.editBody()
-          } else {
-            this.detailBody()
-          }
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
-        .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
-      } })
+      content: (): void => { this.sheetBody(); } })
   }
 }
