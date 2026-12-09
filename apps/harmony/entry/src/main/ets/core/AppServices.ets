@@ -708,8 +708,10 @@ export class AppServices {
         this.tasks.restoreReadAttention(deviceId, sessionId, receipt.activity);
       }).finally((): void => {
         this.taskReadsInFlight.delete(key);
-        if (pending.size === 0 && this.pendingTaskReads.get(deviceId) === pending) this.pendingTaskReads.delete(deviceId);
-        if (generation !== this.linkGeneration || (pending.has(sessionId) && pending.get(sessionId) !== receipt)) {
+        const current = this.pendingTaskReads.get(deviceId);
+        if (current?.size === 0) this.pendingTaskReads.delete(deviceId);
+        const next = current?.get(sessionId);
+        if (generation !== this.linkGeneration || (next !== undefined && next !== receipt)) {
           this.flushTaskReads(deviceId);
         }
       });
