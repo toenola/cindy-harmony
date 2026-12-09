@@ -116,6 +116,88 @@ export default function composerDraftSyncTests(): void {
       binding.close();
     });
 
+    it('clears the sent draft after the composer closes with a text write in flight', 0, async () => {
+      const service = new ComposerDraftSync();
+      const started = new DraftGate<boolean>();
+      const textReply = new DraftGate<Object | undefined>();
+      const ops: string[] = [];
+      service.invoke = (_device: string, channel: string, args: Object[]): Promise<Object | undefined> => {
+        if (channel === DRAFT_GET) return Promise.resolve(wire('{"sessionKey":"task","revision":1,"draft":null}'));
+        const op = (args[0] as Record<string, Object>)['op'] as string;
+        ops.push(op);
+        if (op === 'setText') {
+          started.resolve(true);
+          return textReply.promise;
+        }
+        return Promise.resolve(wire('{"revision":3,"applied":true,"draft":null}'));
+      };
+      const binding = service.bind('account', 'host', 'task', (): boolean => true, new DraftComposerPorts());
+      binding.updateConnection('link');
+      binding.committedText('sent text');
+      binding.flush();
+      await started.promise;
+      binding.clear('sent');
+      binding.close();
+      textReply.resolve(wire('{"revision":2,"applied":true,"draft":null}'));
+      await settleDraft();
+      expect(ops.join(',')).assertEqual('setText,clear');
+    });
+
+    it('retries a failed capability read on resume without disabling the peer', 0, async () => {
+      const service = new ComposerDraftSync();
+      const calls: string[] = [];
+      service.invoke = (_device: string, channel: string): Promise<Object | undefined> => {
+        calls.push(channel);
+        if (calls.length === 1) return Promise.reject(new Error('[UNSUPPORTED_CAPABILITY] not available'));
+        return Promise.resolve(channel === DRAFT_GET ? wire('{"sessionKey":"task","revision":1,"draft":null}')
+          : wire('{"revision":2,"applied":true,"draft":null}'));
+      };
+      const binding = service.bind('account', 'host', 'task', (): boolean => true, new DraftComposerPorts());
+      binding.updateConnection('link');
+      await settleDraft();
+      expect(calls.join(',')).assertEqual(DRAFT_GET);
+      binding.committedText('kept local');
+      binding.flush();
+      await settleDraft();
+      expect(calls.join(',')).assertEqual(DRAFT_GET + ',' + DRAFT_GET + ',' + DRAFT_MUTATE);
+      binding.close();
+    });
+
+    it('does not let a deferred read tombstone erase newly committed IME text', 0, async () => {
+      const service = new ComposerDraftSync();
+      const ports = new DraftComposerPorts();
+      let composing = false;
+      let clears = 0;
+      let text = '';
+      let baseRevision: Object | undefined = undefined;
+      ports.composing = (): boolean => composing;
+      ports.cleared = (): void => { clears++; };
+      service.invoke = (_device: string, channel: string, args: Object[]): Promise<Object | undefined> => {
+        if (channel === DRAFT_GET) return Promise.resolve(wire('{"sessionKey":"task","revision":2,"clearedAt":100,"draft":null}'));
+        const request = args[0] as Record<string, Object>;
+        text = request['text'] as string;
+        baseRevision = request['baseRevision'];
+        return Promise.resolve(wire('{"revision":3,"applied":true,"draft":null}'));
+      };
+      const binding = service.bind('account', 'host', 'task', (): boolean => true, ports);
+      binding.updateConnection('first');
+      service.receive('host', wire('{"sessionKey":"task","op":"setText","revision":1,'
+        + '"draft":{"sessionKey":"task","text":"old","attachments":[]}}'));
+      await settleDraft();
+      composing = true;
+      binding.updateConnection('second');
+      await settleDraft();
+      composing = false;
+      binding.committedText('选词');
+      binding.resume();
+      binding.flush();
+      await settleDraft();
+      expect(clears).assertEqual(0);
+      expect(text).assertEqual('选词');
+      expect(baseRevision).assertEqual(2);
+      binding.close();
+    });
+
     it('uses a host materialized path for sending without discarding local-only files', 0, () => {
       const local = new ComposerFile();
       local.name = 'large.txt';

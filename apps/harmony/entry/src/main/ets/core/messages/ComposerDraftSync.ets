@@ -103,8 +103,7 @@ function unsupportedDraftError(error: Object): boolean {
   const row = recordOrEmpty(error);
   const code = readStr(row, 'code');
   const message = error instanceof Error ? error.message : '';
-  return code === 'CHANNEL_NOT_ALLOWED' || code === 'UNSUPPORTED_CAPABILITY'
-    || message.includes('CHANNEL_NOT_ALLOWED') || message.includes('UNSUPPORTED_CAPABILITY')
+  return code === 'CHANNEL_NOT_ALLOWED' || message.includes('CHANNEL_NOT_ALLOWED')
     || message.includes('No handler registered');
 }
 
@@ -267,7 +266,7 @@ export class DraftSyncBinding {
   private persist(immediate: boolean = false): void {
     if (this.storageTimer >= 0) clearTimeout(this.storageTimer);
     this.storageTimer = -1;
-    if (immediate) this.service.save(this.cacheKey, this.state);
+    if (immediate || !this.active) this.service.save(this.cacheKey, this.state);
     else this.storageTimer = setTimeout(() => {
       this.storageTimer = -1;
       if (this.owned()) this.service.save(this.cacheKey, this.state);
@@ -396,7 +395,13 @@ export class DraftSyncBinding {
     if (op === 'clear') {
       if (this.clearing || revision <= this.clearRevision || this.state.clear !== null) return;
       const updatedAt = raw['updatedAt'];
-      if (this.state.dirty !== null && typeof updatedAt === 'number' && this.state.dirty.updatedAt >= updatedAt) return;
+      const dirty = this.state.dirty;
+      if (dirty !== null && raw['clearedAt'] !== undefined && updatedAt === undefined) {
+        dirty.revision = Math.max(dirty.revision, revision);
+        this.persist();
+        return;
+      }
+      if (dirty !== null && typeof updatedAt === 'number' && dirty.updatedAt >= updatedAt) return;
       this.contentEpoch++;
       this.state = new DraftState();
       this.state.revision = revision;
@@ -426,7 +431,8 @@ export class DraftSyncBinding {
   }
 
   private drive(): void {
-    if (!this.active || !this.owned() || !this.connection || this.ports.paused()) return;
+    if (!this.owned() || !this.connection || (this.active && this.ports.paused())) return;
+    if (!this.active && this.state.clear === null && this.state.dirty === null && this.state.removals.length === 0) return;
     if (this.service.isUnsupported(this.peerKey)) return;
     if (this.busy) { this.rerun = true; return; }
     this.busy = true;
@@ -439,7 +445,7 @@ export class DraftSyncBinding {
     }).finally((): void => {
       this.busy = false;
       if (this.rerun) { this.rerun = false; this.drive(); }
-      this.service.settled(this);
+      if (!this.busy) this.service.settled(this);
     });
   }
 
@@ -453,12 +459,12 @@ export class DraftSyncBinding {
     await this.loaded;
     if (!this.canApply(identity)) return;
     if (this.needsRead && !this.supported) {
-      this.needsRead = false;
       const before = this.contentEpoch;
       const result = recordOrEmpty(await this.service.invoke(this.device, DRAFT_GET, [this.session]));
       if (!this.canApply(identity) || result['sessionKey'] !== this.session || draftRevision(result) < 0) return;
       if (result['draft'] !== undefined && result['draft'] !== null
         && readObj(result, 'draft')['sessionKey'] !== this.session) return;
+      this.needsRead = false;
       this.supported = true;
       if (before === this.contentEpoch && this.state.clear === null) {
         if (result['draft'] !== null && result['draft'] !== undefined) {
