@@ -3926,6 +3926,34 @@ export default function localUnitTest() {
       expect(todos?.[1].status).assertEqual('pending');
     });
 
+    it('settles explicitly identified stale ACP plans without stopping the new turn', 0, () => {
+      for (const terminal of ['done', 'error']) {
+        const store = new MessageStore();
+        const session = 'acp-plan-session';
+        store.handleMakerEvent(session, JSON.parse(
+          '{"type":"status","hostTurn":{"runtime":"acp","seq":1},"data":{"isRunning":true}}') as Object);
+        store.handleMakerEvent(session, JSON.parse(
+          '{"type":"tool_use","data":{"toolName":"update_plan","toolUseId":"plan:old",'
+          + '"input":{"plan":[{"step":"Old step","status":"in_progress"}]}}}') as Object, 'old-plan');
+        store.handleMakerEvent(session, JSON.parse(
+          '{"type":"status","hostTurn":{"runtime":"acp","seq":2},"data":{"isRunning":true}}') as Object);
+        expect(store.handleMakerEvent(session, JSON.parse(
+          '{"type":"' + terminal + '","hostTurn":{"runtime":"acp","seq":1},'
+          + '"data":{"acpPlanTurnId":"old","stopReason":"end_turn","isTerminal":true}}') as Object)).assertFalse();
+        store.handleSessionPush('device-1', 'local-db:messages:created', JSON.parse(
+          '{"sessionId":"acp-plan-session","message":{"id":"old-plan","clientId":"old-plan","role":"tool_use",'
+          + '"toolUseId":"plan:old","content":{"toolName":"update_plan","toolUseId":"plan:old",'
+          + '"input":{"plan":[{"step":"Old step","status":"in_progress"}]}}}}') as Object);
+        const plan = store.getMessages(session).find((row: RemoteMessage): boolean => row.toolUseId === 'plan:old');
+        if (terminal === 'done') expect(planRowSealed(plan)).assertTrue();
+        else {
+          expect(plan?.hasTurnCompleted).assertTrue();
+          expect(plan?.turnCompleted).assertFalse();
+        }
+        expect(store.isSessionRunning(session)).assertTrue();
+      }
+    });
+
     it('keepsTheTerminalPlanSnapshotWhenTheInitialDatabaseRowArrivesLate', 0, () => {
       const store = new MessageStore();
       const initialStep: Record<string, Object> = {};

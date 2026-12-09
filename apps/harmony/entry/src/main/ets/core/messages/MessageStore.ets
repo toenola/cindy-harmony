@@ -1952,13 +1952,18 @@ export class MessageStore {
     }
     const background = readStr(ev, 'turnScope') === 'background';
     const continuing = hasTurnContinuation(ev);
+    const acpPlanTurnId = ev['source'] == null && !background ? readStr(data, 'acpPlanTurnId') : '';
     const terminalError = type === 'error' && readBool(data, 'isTerminal', !readBool(data, 'willRetry', false));
     const turn = background ? 'unstamped' : this.hostTurns.observe(sessionId, type, ev,
       type === 'status' && data['isRunning'] === true,
       !continuing && (type === 'done' || terminalError || (type === 'status' && data['isRunning'] === false)));
     if (turn === 'stale') {
-      if (type === 'done' && eventSource === 'codex' && !continuing && readStr(readObj(data, 'raw'), 'id')) {
-        this.applyCodexDonePlan(sessionId, data);
+      if (!continuing && type === 'done' && (acpPlanTurnId.length > 0
+        || (eventSource === 'codex' && readStr(readObj(data, 'raw'), 'id').length > 0))) {
+        this.applyCodexDonePlan(sessionId, data, acpPlanTurnId);
+        this.notify();
+      } else if (!continuing && terminalError && acpPlanTurnId.length > 0 && data['isTerminal'] === true) {
+        this.applyAcpInterruptedPlan(sessionId, acpPlanTurnId);
         this.notify();
       }
       return false;
@@ -2122,7 +2127,6 @@ export class MessageStore {
       this.notify();
       return true;
     }
-    const acpPlanTurnId = ev['source'] == null && !background ? readStr(data, 'acpPlanTurnId') : '';
     if (type === 'done') {
       this.consumePendingTextDeltaNotification(sessionId);
       const s = this.streamingBySession.get(sessionId);
@@ -2162,11 +2166,7 @@ export class MessageStore {
           this.terminalErrorsBySession.delete(sessionId);
         }
         if (acpPlanTurnId.length > 0 && data['isTerminal'] === true) {
-          this.completeLivePlanSnapshotOnDone(sessionId, undefined, acpPlanTurnId, 'interrupted', 0, false, true);
-          const messages = this.messagesBySession.get(sessionId) ?? [];
-          if (applyCodexPlanSnapshotOnDone(messages, undefined, acpPlanTurnId, 'interrupted', 0, false, true)) {
-            this.setSessionMessages(sessionId, messages);
-          }
+          this.applyAcpInterruptedPlan(sessionId, acpPlanTurnId);
         }
         if (eventSource === 'codex') {
           const active = this.streamingBySession.get(sessionId);
@@ -2196,6 +2196,14 @@ export class MessageStore {
       this.notify();
     }
     return true;
+  }
+
+  private applyAcpInterruptedPlan(sessionId: string, turnId: string): void {
+    this.completeLivePlanSnapshotOnDone(sessionId, undefined, turnId, 'interrupted', 0, false, true);
+    const messages = this.messagesBySession.get(sessionId) ?? [];
+    if (applyCodexPlanSnapshotOnDone(messages, undefined, turnId, 'interrupted', 0, false, true)) {
+      this.setSessionMessages(sessionId, messages);
+    }
   }
 
   private applyCodexDonePlan(sessionId: string, data: Record<string, Object>, acpPlanTurnId: string = ''): void {
