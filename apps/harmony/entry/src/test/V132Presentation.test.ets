@@ -59,6 +59,15 @@ function presentationOrcaMessage(direction: string, body: Object, serialized: bo
 export default function v132PresentationTests() {
   describe('V132Presentation', () => {
     // Unit, #15769: source display metadata from a new or old Host determines the navigation route.
+    it('uses the effective Worker model instead of the session setting', 0, () => {
+      const rows = JSON.parse('[{"id":"worker","sessionId":"child","session":{"agentKind":"codex","model":"previous","providerId":"old"},"modelIdentity":{"agentKind":"acp","model":"actual","effort":"high","providerId":"acp-plugin:engine:id"},"executionDevice":{"deviceId":"runner","deviceName":"Runner","remoteSessionId":"remote-child"}}]') as Object;
+      const worker = parseOrcaWorkers(rows, 'lead')[0];
+      expect(worker.agentKind).assertEqual('acp');
+      expect(worker.providerId).assertEqual('acp-plugin:engine:id');
+      expect(worker.deviceId).assertEqual('runner');
+      expect(worker.model).assertEqual('actual · high · Runner');
+    });
+
     it('projects_task_source_anchors_and_keeps_an_old_source_openable', 0, () => {
       const stamped = presentationRecord('{"origin":{"kind":"session","senderSessionId":"computer-b::origin","senderMessageClientId":"msg-1"}}');
       const target = messageTaskSource(stamped, 'computer-a', false) as TaskSourceTarget;

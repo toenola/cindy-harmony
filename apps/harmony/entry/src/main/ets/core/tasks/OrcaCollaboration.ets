@@ -13,6 +13,10 @@ export class OrcaWorker {
   agentKind: string = '';
   providerId: string = '';
   model: string = '';
+  modelId: string = '';
+  modelRouteName: string = '';
+  effort: string = '';
+  executionDeviceName: string = '';
   status: string = '';
   reachable: boolean = true;
 }
@@ -42,9 +46,18 @@ export function parseOrcaWorkers(value: Object | undefined, leadDevice: string):
     const role = readStr(row, 'role') || 'developer';
     worker.name = label && label !== role ? role + ' #' + label : role;
     worker.displayName = label && label !== role ? label : role;
-    worker.agentKind = readStr(session, 'agentKind');
-    worker.providerId = readStr(session, 'providerId');
-    worker.model = [readStr(session, 'agentKind'), readStr(session, 'model'), readStr(execution, 'deviceName')]
+    const identity = readObj(row, 'modelIdentity');
+    const activeAgent = readStr(identity, 'agentKind');
+    const model = ['claude-code', 'codex', 'pi', 'acp'].includes(activeAgent)
+      && typeof identity['model'] === 'string'
+      && (identity['effort'] === null || typeof identity['effort'] === 'string') ? identity : session;
+    worker.agentKind = readStr(model, 'agentKind');
+    worker.providerId = readStr(model, 'providerId');
+    worker.modelId = readStr(model, 'model').trim();
+    worker.modelRouteName = readStr(model, 'modelGroupRouteName').trim();
+    worker.effort = readStr(model, 'effort').trim();
+    worker.executionDeviceName = readStr(execution, 'deviceName');
+    worker.model = [worker.modelRouteName, worker.modelId, worker.effort, worker.executionDeviceName]
       .filter((part: string) => part.length > 0).join(' · ');
     worker.status = readStr(row, 'status');
     workers.push(worker);

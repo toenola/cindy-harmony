@@ -951,19 +951,25 @@ export class MessageStore {
   private overlayLivePlanSnapshot(sessionId: string, message: RemoteMessage): void {
     if (message.role !== 'tool_use') return;
     const sessionSnapshots = this.livePlanSnapshotsBySession.get(sessionId);
-    if (sessionSnapshots === undefined) return;
     let content: Record<string, Object> = {};
     if (message.content !== undefined && typeof message.content === 'object'
       && !Array.isArray(message.content)) {
       content = message.content as Record<string, Object>;
     }
     const contentToolUseId = readStr(content, 'toolUseId');
-    const snapshot = sessionSnapshots.get(`persist:${message.id}`)
-      ?? sessionSnapshots.get(`persist:${message.clientId}`)
-      ?? (message.toolUseId.length > 0
-        ? sessionSnapshots.get(`tool:${message.toolUseId}`) : undefined)
-      ?? (contentToolUseId.length > 0
-        ? sessionSnapshots.get(`tool:${contentToolUseId}`) : undefined);
+    const toolUseId = message.toolUseId || contentToolUseId;
+    if (toolUseId.startsWith('plan:') && readStr(content, 'toolName') === 'update_plan'
+      && (content['terminalPlanSnapshot'] === true || content['turnCompleted'] === false)) {
+      const terminal = new LivePlanSnapshot();
+      terminal.content = content;
+      terminal.toolUseId = toolUseId;
+      terminal.persistId = message.clientId || message.id;
+      this.rememberLivePlanSnapshot(sessionId, terminal);
+      return;
+    }
+    const snapshot = sessionSnapshots?.get(`persist:${message.id}`)
+      ?? sessionSnapshots?.get(`persist:${message.clientId}`)
+      ?? (toolUseId.length > 0 ? sessionSnapshots?.get(`tool:${toolUseId}`) : undefined);
     if (snapshot === undefined) return;
     message.content = snapshot.content;
     message.toolUseId = snapshot.toolUseId;
@@ -1906,6 +1912,7 @@ export class MessageStore {
     terminalStatus: string,
     planUpdatedAtMs: number,
     cancelled: boolean,
+    preserveTerminalStamp: boolean = false,
   ): void {
     if (turnId.length === 0) return;
     const toolUseId = `plan:${turnId}`;
@@ -1916,7 +1923,7 @@ export class MessageStore {
     row.toolUseId = toolUseId;
     row.content = live.content;
     if (!applyCodexPlanSnapshotOnDone(
-      [row], plan, turnId, terminalStatus, planUpdatedAtMs, cancelled)) return;
+      [row], plan, turnId, terminalStatus, planUpdatedAtMs, cancelled, preserveTerminalStamp)) return;
     if (row.content === undefined || typeof row.content !== 'object'
       || Array.isArray(row.content)) return;
     this.rememberLivePlanContent(sessionId, toolUseId, row.content as Record<string, Object>);
@@ -1937,6 +1944,12 @@ export class MessageStore {
     const type = readStr(ev, 'type');
     const data = readObj(ev, 'data');
     const eventSource = readStr(ev, 'source');
+    if (type === 'tool_use' && ev['source'] == null && data['toolName'] === 'update_plan'
+      && data['runtimeActivity'] === 'snapshot') {
+      const toolUseId = readStr(data, 'toolUseId');
+      const previous = this.livePlanSnapshotsBySession.get(sessionId)?.get(`tool:${toolUseId}`)?.content;
+      if (previous?.['terminalPlanSnapshot'] === true || previous?.['turnCompleted'] === false) return false;
+    }
     const background = readStr(ev, 'turnScope') === 'background';
     const continuing = hasTurnContinuation(ev);
     const terminalError = type === 'error' && readBool(data, 'isTerminal', !readBool(data, 'willRetry', false));
@@ -2109,6 +2122,7 @@ export class MessageStore {
       this.notify();
       return true;
     }
+    const acpPlanTurnId = ev['source'] == null && !background ? readStr(data, 'acpPlanTurnId') : '';
     if (type === 'done') {
       this.consumePendingTextDeltaNotification(sessionId);
       const s = this.streamingBySession.get(sessionId);
@@ -2117,12 +2131,12 @@ export class MessageStore {
           t.settled = true;
         });
       }
-      if (eventSource === 'codex' && !hasTurnContinuation(ev)) {
+      if ((eventSource === 'codex' || acpPlanTurnId.length > 0) && !hasTurnContinuation(ev)) {
         if (s !== undefined) {
           this.materializeStreamingProjection(sessionId, s);
           this.streamingBySession.delete(sessionId);
         }
-        this.applyCodexDonePlan(sessionId, data);
+        this.applyCodexDonePlan(sessionId, data, acpPlanTurnId);
       }
       if (hasTurnContinuation(ev)) {
         // SDK segment 结束但产品 turn 仍会继续，不能把 Composer 切回停止态。
@@ -2146,6 +2160,13 @@ export class MessageStore {
           this.terminalErrorsBySession.set(sessionId, identity);
         } else {
           this.terminalErrorsBySession.delete(sessionId);
+        }
+        if (acpPlanTurnId.length > 0 && data['isTerminal'] === true) {
+          this.completeLivePlanSnapshotOnDone(sessionId, undefined, acpPlanTurnId, 'interrupted', 0, false, true);
+          const messages = this.messagesBySession.get(sessionId) ?? [];
+          if (applyCodexPlanSnapshotOnDone(messages, undefined, acpPlanTurnId, 'interrupted', 0, false, true)) {
+            this.setSessionMessages(sessionId, messages);
+          }
         }
         if (eventSource === 'codex') {
           const active = this.streamingBySession.get(sessionId);
@@ -2177,28 +2198,32 @@ export class MessageStore {
     return true;
   }
 
-  private applyCodexDonePlan(sessionId: string, data: Record<string, Object>): void {
+  private applyCodexDonePlan(sessionId: string, data: Record<string, Object>, acpPlanTurnId: string = ''): void {
     const raw = readObj(data, 'raw');
-    const turnId = readStr(raw, 'id');
-    const terminalStatus = readStr(raw, 'status');
+    const turnId = acpPlanTurnId || readStr(raw, 'id');
+    const terminalStatus = acpPlanTurnId
+      ? (data['stopReason'] === 'end_turn' ? 'completed' : 'interrupted') : readStr(raw, 'status');
+    const snapshot = acpPlanTurnId ? undefined : data['plan'];
     const planUpdatedAtMs = readNum(data, 'planUpdatedAtMs', 0);
     const cancelled = readBool(data, 'cancelled', false);
     this.completeLivePlanSnapshotOnDone(
       sessionId,
-      data['plan'],
+      snapshot,
       turnId,
       terminalStatus,
       planUpdatedAtMs,
       cancelled,
+      acpPlanTurnId.length > 0,
     );
     const messages = this.messagesBySession.get(sessionId) ?? [];
     if (applyCodexPlanSnapshotOnDone(
       messages,
-      data['plan'],
+      snapshot,
       turnId,
       terminalStatus,
       planUpdatedAtMs,
       cancelled,
+      acpPlanTurnId.length > 0,
     )) this.setSessionMessages(sessionId, messages);
   }
 
@@ -3228,9 +3253,21 @@ export class MessageStore {
         list.sort(sortMessagesAsc);
         this.setSessionMessages(sessionId, list);
         changed = true;
-      } else if (mergeToolMessageHints(list[existingIndex], message)) {
-        this.setSessionMessages(sessionId, list.slice());
-        changed = true;
+      } else {
+        const existing = list[existingIndex];
+        let receiptChanged = false;
+        if (existing.role === 'assistant' && message.role === 'assistant') {
+          for (const key of ['memoryReads', 'botLearning']) {
+            const incoming = message.agentMeta[key];
+            if (incoming === undefined || JSON.stringify(existing.agentMeta[key]) === JSON.stringify(incoming)) continue;
+            existing.agentMeta[key] = incoming;
+            receiptChanged = true;
+          }
+        }
+        if (mergeToolMessageHints(existing, message) || receiptChanged) {
+          this.setSessionMessages(sessionId, list.slice());
+          changed = true;
+        }
       }
       if (list[existingIndex].agentTaskStatus.length === 0
         && message.agentTaskStatus.length > 0) {

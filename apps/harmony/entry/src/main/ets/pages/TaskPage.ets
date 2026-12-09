@@ -1,6 +1,11 @@
 import { invokeErrorCode } from '../core/device-link/InvokeError';
 import { selectSessionAntigravityQuota } from '../core/plugin-engines/PluginQuotaSelection';
 import { orderEffortsForDisplay } from '../core/ComposerCatalog';
+import { MakerMemoryEntrySheet } from '../components/task/MakerMemoryEntrySheet';
+import { MemoryReceiptsFooter } from '../components/task/MemoryReceiptsFooter';
+import { MemoryEntryTarget, MemoryReceipt, canOpenMemoryReceipt, visibleMemoryReceipts } from '../core/messages/MakerMemoryEntry';
+import { OrcaDispatchTarget, ORCA_DISPATCH_NAME_LIMIT, resolveOrcaDispatchTargets,
+  truncateOrcaDispatchName } from '../core/messages/OrcaDispatchPresentation';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
 import { SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
@@ -376,6 +381,8 @@ import {
   CONTINUE_AFTER_ERROR_PROMPT,
   SessionTailPresentation,
   deriveSessionTailPresentation,
+  agentErrorGuidance,
+  externalErrorProviderName,
   isAgentContextOverflow,
   isContinuationText,
 } from '../core/messages/SessionTailPresentation';
@@ -397,6 +404,7 @@ import {
   INITIAL_HISTORY_AUTOFILL_PAGES,
   isNearHistoryStart,
   messageListBottomIndex,
+  latestTurnReplyIndex,
   messageListItemPresentationState,
   messageListRenderNodeKey,
   shouldAutoLoadEarlier,
@@ -780,6 +788,13 @@ export struct TaskPageContent {
   @Prop collabEmbedded: boolean = false;
   @BuilderParam collabHeader: () => void = emptyCollabHeader;
   onCollab: () => void = (): void => {};
+  @Prop dispatchWorkers: OrcaWorker[] = [];
+  onOpenDispatchWorker: (id: string) => void = (_id: string): void => {};
+  @State private expandedDispatchReplies: string[] = [];
+  @State private memoryEntry: MemoryEntryTarget | undefined = undefined;
+  @State private memoryEntryCloseSignal: number = 0;
+  private memoryEntryScope?: TaskPresentationScope;
+  private memoryEntryRoute: number = 0;
   resolveSourceTask: (target: TaskSourceTarget) => TaskSourceTarget = (target: TaskSourceTarget): TaskSourceTarget => target;
   onDetailBack: (() => void) | undefined = undefined;
   onSelectSideChat?: (device: string, sessionId: string) => void;
@@ -901,6 +916,8 @@ export struct TaskPageContent {
   @State imageDeliveryRetryState: Map<string, string> = new Map();
   /** 用户是否仍明确跟随消息尾部。 */
   @State followingLatest: boolean = true;
+  @State private anchoredReplyKey: string = '';
+  private explicitReplyBottomKey: string = '';
   /** 离底期间收到尾部更新时，在回到底部浮标上显示提示点。 */
   @State hasNewMessages: boolean = false;
   /** Composer 焦点态切换为多行卡片几何。 */
@@ -1252,6 +1269,7 @@ export struct TaskPageContent {
 
   private onPaneActiveChanged(): void {
     if (!this.paneActive) {
+      this.memoryEntry = undefined;
       this.sideChatBusy = false; this.sideChatPickerOpen = false; this.sideChatLoadGeneration++; this.sideChatLoading = false;
       this.invalidatePageVoice();
     }
@@ -1702,6 +1720,10 @@ export struct TaskPageContent {
     this.initialLoadResolved = false;
     this.showInitialSync = false;
     this.followingLatest = true;
+    this.anchoredReplyKey = '';
+    this.explicitReplyBottomKey = '';
+    this.expandedDispatchReplies = [];
+    this.memoryEntry = undefined;
     this.hasNewMessages = false;
     this.visibleStartIndex = 0;
     this.visibleEndIndex = -1;
@@ -1736,11 +1758,13 @@ export struct TaskPageContent {
     this.syncMessagePresentationSources();
     this.syncTeammate();
     this.unsubs.push(AppServices.instance.onStatus(() => {
+      if (this.memoryEntry !== undefined && !this.memoryEntryScopeActive()) this.memoryEntry = undefined;
       this.syncMessagePresentationSources();
       this.syncTeammate();
     }));
     this.unsubs.push(AppServices.instance.auth.onChanged(() => {
       if (this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) {
+        this.memoryEntry = undefined;
         this.retireCatalogs();
         this.invalidatePageVoice();
       }
@@ -1856,6 +1880,7 @@ export struct TaskPageContent {
     this.shareSelectionCount = 0;
     this.shareSelectionBusy = false;
     this.subagentDetailKey = '';
+    this.memoryEntry = undefined;
     this.imageQueue.cancelPicking();
     this.fileQueue.cancelPicking();
     this.remoteFileService.release();
@@ -2066,14 +2091,19 @@ export struct TaskPageContent {
     this.queueNetworkRecoveryWaiting = projection.networkRecoveryWaiting;
     const recovery = this.queueNetworkRecoveryWaiting.length > 0 || hasPendingModelRecovery(projection.autoResumePending);
     const contextOverflow = isAgentContextOverflow(projection.error, projection.errorReason);
+    const guidance = agentErrorGuidance(projection.error, projection.errorReason);
+    const session = this.session();
     this.queueProjectionError = recovery ? '' : contextOverflow ? this.v12String('v142_context_overflow')
       : projection.piRestoreTimeoutQueued ? this.v12String('v151_pi_restore_timeout_queued')
       : this.piContextReselectionError(projection.error, projection.errorReason)
-        ? this.v12String('v151_pi_context_reselect') : isRemoteBusyMessage(projection.error) ? this.v12String('v132_remote_busy') : projection.error;
-    this.queueErrorRetryText = recovery || contextOverflow ? '' : projection.errorRetryText;
+        ? this.v12String('v151_pi_context_reselect')
+      : guidance ? this.agentErrorGuidanceText(guidance, session === undefined ? '' : this.effectiveProviderId(session))
+      : isRemoteBusyMessage(projection.error) ? this.v12String('v132_remote_busy') : projection.error;
+    this.queueErrorRetryText = recovery || contextOverflow || guidance === 'v151_companion_model_required'
+      ? '' : projection.errorRetryText;
     this.queueTailRecoveryId = projection.tailRecoveryId;
     this.queueTailRecoveryAction = projection.tailRecoveryAction;
-    this.queueCanContinueError = !recovery && !contextOverflow && projection.error.length > 0
+    this.queueCanContinueError = !recovery && !contextOverflow && guidance !== 'v151_companion_model_required' && projection.error.length > 0
       && projection.errorRetryText.length === 0 && projection.tailRecoveryAction === 'continue'
       && projection.pendingQueue.length === 0 && !projection.queueAbortPending
       && !projection.credentialSwitchWaiting
@@ -2602,7 +2632,8 @@ export struct TaskPageContent {
     return false;
   }
 
-  private async invokeContextRpc(channel: string, args: Object[], capabilityDevice: string | undefined = undefined): Promise<Object | undefined> {
+  private async invokeContextRpc(channel: string, args: Object[], capabilityDevice: string | undefined = undefined,
+    stillActive?: () => boolean): Promise<Object | undefined> {
     if (this.isCreationBlockingRemoteOps()) {
       throw new Error('任务创建完成后才能修改任务设置');
     }
@@ -2620,6 +2651,7 @@ export struct TaskPageContent {
         || this.sessionId !== sessionId || RelayRoute.instance.generation !== route || AppServices.instance.auth.cacheAccountId !== accountId) {
         throw new DlError('CANCELLED', 'Task scope changed');
       }
+      if (stillActive !== undefined && !stillActive()) throw new DlError('CANCELLED', 'Panel closed');
       if (isRuntimeRouteMutation(channel) && this.runtimeRouteLocked()) {
         throw new DlError('CANCELLED', this.v12String('v132_remote_runtime_read_only'));
       }
@@ -5077,6 +5109,9 @@ export struct TaskPageContent {
     this.initialLoadResolved = false;
     this.showInitialSync = false;
     this.followingLatest = true;
+    this.anchoredReplyKey = '';
+    this.explicitReplyBottomKey = '';
+    this.expandedDispatchReplies = [];
     this.hasNewMessages = false;
     this.visibleStartIndex = 0;
     this.visibleEndIndex = -1;
@@ -5187,7 +5222,15 @@ export struct TaskPageContent {
       this.positionOpeningMessages();
       return;
     }
-    if (!tailChanged || this.loadingOlder || this.routeMessageClientId) return;
+    if (this.loadingOlder || this.routeMessageClientId) return;
+    if (this.anchoredReplyKey && !this.listTouchActive) {
+      const index = this.latestAnchorableReply();
+      if (index < 0 || this.items[index].key !== this.anchoredReplyKey) {
+        this.anchoredReplyKey = '';
+        this.followLatestSoon();
+      }
+    }
+    if (!tailChanged) return;
     if (this.followingLatest) {
       this.followLatestSoon();
     } else {
@@ -5230,7 +5273,7 @@ export struct TaskPageContent {
     if (item.type === 'message') {
       const message = item as RenderMessageItem;
       const streaming = message.message !== undefined && message.message.isStreaming ? '1' : '0';
-      return `${item.key}:message:${message.body.length}:${message.images.length}:${streaming}`;
+      return `${item.key}:message:${message.body.length}:${message.images.length}:${message.orcaDispatch.length}:${streaming}`;
     }
     if (item.type === 'work_group') {
       const work = item as RenderWorkGroupItem;
@@ -5390,6 +5433,40 @@ export struct TaskPageContent {
     );
   }
 
+  private latestAnchorableReply(): number {
+    if (this.queueBubbles.length > 0 || this.queueInteractionLocked || this.queueProjectionError
+      || this.focusedSearchItemKey || this.routeMessageClientId || this.editingMessageClientId) return -1;
+    return latestTurnReplyIndex(this.items);
+  }
+
+  private holdOrAnchorLatestReply(): boolean {
+    const replyIndex = this.latestAnchorableReply();
+    if (replyIndex < 0) {
+      this.anchoredReplyKey = '';
+      return false;
+    }
+    const key = this.items[replyIndex].key;
+    if (this.anchoredReplyKey === key) return true;
+    this.anchoredReplyKey = '';
+    if (this.explicitReplyBottomKey === key || this.messageAreaHeight <= 0) return false;
+    this.explicitReplyBottomKey = '';
+    const listIndex = this.renderListIndex(replyIndex);
+    const top = this.listScroller.getItemRect(listIndex);
+    let height = top.height;
+    for (let i = replyIndex + 1; i < this.items.length; i++) {
+      const item = this.items[i];
+      if (item.type !== 'message' || (item as RenderMessageItem).kind !== 'assistant'
+        || (item as RenderMessageItem).message?.systemCardType) break;
+      const rect = this.listScroller.getItemRect(this.renderListIndex(i));
+      height += rect.height;
+    }
+    if (height <= Math.max(120, this.messageAreaHeight - 16)) return false;
+    this.anchoredReplyKey = key;
+    this.initialScrollSettling = false;
+    this.listScroller.scrollToIndex(listIndex, false, ScrollAlign.START, -16);
+    return true;
+  }
+
   /** 贴底态的流式补滚；不在用户回看历史或 prepend 期间抢阅读位置。 */
   private followLatestSoon(): void {
     if (!residentPaneAllowsPositioning(this.paneActive, this.paneResumePending)) return;
@@ -5415,7 +5492,9 @@ export struct TaskPageContent {
         || followGeneration !== this.followScrollGeneration
         || !canFollowLatest(this.followingLatest, this.listTouchActive, this.loadingOlder,
           this.items.length > 0 || this.queueBubbles.length > 0)) return;
-      this.listScroller.scrollToIndex(this.bottomSentinelListIndex(), false, ScrollAlign.END);
+      if (!this.holdOrAnchorLatestReply()) {
+        this.listScroller.scrollToIndex(this.bottomSentinelListIndex(), false, ScrollAlign.END);
+      }
     };
     for (let i = 0; i < FOLLOW_LATEST_RETRY_DELAYS.length; i++) {
       const isLast = i === FOLLOW_LATEST_RETRY_DELAYS.length - 1;
@@ -5434,6 +5513,7 @@ export struct TaskPageContent {
    * 仍是关闭跟随的来源，这里不做任何长期锁定。
    */
   private takeOverTailAfterSend(): void {
+    this.anchoredReplyKey = '';
     this.followingLatest = true;
     this.hasNewMessages = false;
     // 恢复默认尾窗，用户自己的新消息重新接管列表跟随意图。
@@ -6104,6 +6184,9 @@ export struct TaskPageContent {
 
   private jumpToLatest(): void {
     if (!this.paneActive) return;
+    const reply = this.latestAnchorableReply();
+    this.explicitReplyBottomKey = reply >= 0 ? this.items[reply].key : '';
+    this.anchoredReplyKey = '';
     this.cachedReadingAnchor = '';
     this.restoreReadingPending = false;
     this.readingPosition.anchor = '';
@@ -6130,6 +6213,16 @@ export struct TaskPageContent {
       this.sessionId, this.deviceId);
     if (projection.pendingQueue.some((item: QueuedInputItem) => isContinuationText(item.text))) return true;
     return this.queueBubbles.some((item: PendingQueueBubble) => isContinuationText(item.text));
+  }
+
+  private agentErrorGuidanceText(guidance: string, providerId: string): string {
+    if (guidance === 'v151_upstream_server_error') {
+      const providerName = providerId ? this.providerModelOptions.find((option: ComposerModelOption): boolean =>
+        option.providerId === providerId)?.providerName ?? '' : '';
+      const provider = externalErrorProviderName(providerId, providerName);
+      if (provider) return this.v12String('v151_upstream_server_error_provider', provider);
+    }
+    return this.v12String(guidance);
   }
 
   private tailPresentation(): SessionTailPresentation | null {
@@ -6360,7 +6453,14 @@ export struct TaskPageContent {
     }
     if (event.type === TouchType.Move) {
       const deltaY = point.displayY - this.listTouchStartY;
-      if (Math.abs(deltaY) > 8) this.cachedReadingAnchor = '';
+      if (Math.abs(deltaY) > 8) {
+        this.cachedReadingAnchor = '';
+        if (this.anchoredReplyKey) {
+          this.explicitReplyBottomKey = this.anchoredReplyKey;
+          this.anchoredReplyKey = '';
+          this.followingLatest = this.visibleEndIndex >= this.bottomSentinelListIndex();
+        }
+      }
       // 手指向下超过 8vp 代表明确回看历史。长列表立即解除贴底，后续流式
       // content change 不再把用户拽回末尾；短列表不解除，避免 bounce 误判。
       if (deltaY > 8) {
@@ -8877,6 +8977,7 @@ export struct TaskPageContent {
   }
 
   private activePaneSheet(): string {
+    if (this.memoryEntry !== undefined) return 'memory-entry';
     if (this.workerCreateOpen) return 'worker-create';
     if (this.questionNavigatorOpen) return 'questions';
     if (this.sideChatPickerOpen) return 'side-chats';
@@ -8901,6 +9002,7 @@ export struct TaskPageContent {
       return;
     }
     switch (this.activePaneSheet()) {
+      case 'memory-entry': this.memoryEntryCloseSignal += 1; break;
       case 'side-chats': this.sideChatPickerOpen = false; break;
       case 'worker-create': this.workerCreateOpen = false; break;
       case 'questions': this.questionNavigatorOpen = false; break;
@@ -9083,7 +9185,16 @@ export struct TaskPageContent {
 
   @Builder
   sessionPaneSheets() {
-    if (this.activePaneSheet() === 'composer') {
+    if (this.memoryEntry !== undefined) {
+      MakerMemoryEntrySheet({ target: this.memoryEntry, closeSignal: this.memoryEntryCloseSignal,
+        online: !this.deviceDisabled && AppServices.instance.client.getStatus(this.deviceId) === 'online',
+        keyboardInset: this.paneKeyboardInset,
+        invoke: (channel: string, args: Object[], active: () => boolean): Promise<Object | undefined> =>
+          this.invokeContextRpc(channel, args, undefined, active),
+        scopeActive: (): boolean => this.memoryEntryScopeActive(),
+        onClose: (): void => { this.memoryEntry = undefined; } })
+        .onAppear(() => this.clearFocusForPaneSheet())
+    } else if (this.activePaneSheet() === 'composer') {
       this.composerControlsSheet()
     } else if (this.activePaneSheet() === 'worker-create') {
       BoundWorkerSheet({ binding: this.workerSheetBinding((): void => { this.workerCreateOpen = false; }),
@@ -9857,7 +9968,8 @@ export struct TaskPageContent {
     if (this.tailPresentation() !== null) {
       Column({ space: 9 }) {
         Text(this.tailPresentation()?.contextOverflow === true
-          ? $r('app.string.v142_context_overflow') : this.tailPresentation()?.text ?? '')
+          ? $r('app.string.v142_context_overflow') : this.tailPresentation()?.guidance
+            ? this.agentErrorGuidanceText(this.tailPresentation()?.guidance ?? '', this.tailPresentation()?.providerId ?? '') : this.tailPresentation()?.text ?? '')
           .fontSize(uiFontSize(12))
           .lineHeight(uiLineHeight(18))
           .fontColor(this.tailPresentation()?.interrupted === true
@@ -10072,7 +10184,7 @@ export struct TaskPageContent {
       }
 
       Column({ space: 8 }) {
-        if ((this.items.length > 0 || this.queueBubbles.length > 0) && !this.followingLatest) {
+        if ((this.items.length > 0 || this.queueBubbles.length > 0) && (!this.followingLatest || this.anchoredReplyKey.length > 0)) {
           JumpToLatestButton({ hasNewMessages: this.hasNewMessages, actionEnabled: this.paneActive,
             onAction: () => this.jumpToLatest() })
         }
@@ -13725,7 +13837,11 @@ export struct TaskPageContent {
 
   @Builder
   messageBodyContent(item: RenderMessageItem) {
-    if (item.kind === 'user' && item.segments.length > 1) {
+    if (item.errorGuidance) {
+      Text(this.agentErrorGuidanceText(item.errorGuidance, item.errorProviderId))
+        .fontSize(UI_FONT_BODY)
+        .fontColor($r('app.color.text_primary'))
+    } else if (item.kind === 'user' && item.segments.length > 1) {
       ForEach(item.segments, (seg: RenderTextSegment) => {
         if (seg.isPasted) {
           this.pastedChip(item, seg)
@@ -14502,6 +14618,16 @@ export struct TaskPageContent {
         })
       }
 
+      if (!reserveSelectionSpace && item.orcaDispatch.length > 0
+        && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
+        this.orcaDispatchLine(item.key, this.dispatchTargets(item))
+      }
+
+      if (!reserveSelectionSpace && item.kind === 'assistant' && item.body.trim()
+        && (item.memoryReads.length > 0 || item.memoryWrites.length > 0)) {
+        this.messageMemoryReceipts(item)
+      }
+
       // iOS 操作栏顺序：user 为时间→复制→分叉→更多，assistant 为复制→分叉→更多→时间→用量。
       if (!reserveSelectionSpace && this.hasMessageActions(item)) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center,
@@ -14545,6 +14671,117 @@ export struct TaskPageContent {
     .onClick(() => {
       if (reserveSelectionSpace) this.toggleShareSelection(item);
     })
+  }
+
+  private companionMemoryReceipts(): boolean {
+    return this.isTeammateConversation() || this.session()?.source === 'bot';
+  }
+
+  private memoryEntryScopeActive(): boolean {
+    return this.memoryEntry !== undefined && this.memoryEntryScope !== undefined
+      && this.isCurrentPresentationScope(this.memoryEntryScope)
+      && RelayRoute.instance.generation === this.memoryEntryRoute
+      && !AppServices.instance.isSharedTaskPeer(this.deviceId);
+  }
+
+  private openMemoryEntry(receipt: MemoryReceipt): void {
+    if (!this.paneActive || this.shareSelectionActive || this.activePaneSheet()
+      || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch
+      || !canOpenMemoryReceipt(receipt, AppServices.instance.isSharedTaskPeer(this.deviceId),
+        this.companionMemoryReceipts())) return;
+    const session = this.session();
+    const entry = new MemoryEntryTarget();
+    entry.filename = receipt.filename;
+    entry.title = receipt.title;
+    entry.scope = receipt.scope;
+    entry.workingDir = session?.workingDir ?? '';
+    entry.remoteHostId = session?.remoteHostId ?? '';
+    this.memoryEntryScope = this.presentationScope();
+    this.memoryEntryRoute = RelayRoute.instance.generation;
+    this.memoryEntry = entry;
+  }
+
+  @Builder
+  messageMemoryReceipts(item: RenderMessageItem) {
+    MemoryReceiptsFooter({
+      reads: visibleMemoryReceipts(item.memoryReads, AppServices.instance.isSharedTaskPeer(this.deviceId)),
+      writes: visibleMemoryReceipts(item.memoryWrites, AppServices.instance.isSharedTaskPeer(this.deviceId)),
+      guest: AppServices.instance.isSharedTaskPeer(this.deviceId), companion: this.companionMemoryReceipts(),
+      onOpen: (receipt: MemoryReceipt): void => this.openMemoryEntry(receipt),
+    })
+  }
+
+  private dispatchTargets(item: RenderMessageItem): OrcaDispatchTarget[] {
+    return resolveOrcaDispatchTargets(item.orcaDispatch, this.dispatchWorkers);
+  }
+
+  private namedDispatchTargets(key: string, targets: OrcaDispatchTarget[]): OrcaDispatchTarget[] {
+    const named = targets.filter((target: OrcaDispatchTarget): boolean => target.title.length > 0);
+    return this.expandedDispatchReplies.includes(key) ? named : named.slice(0, ORCA_DISPATCH_NAME_LIMIT);
+  }
+
+  private unnamedDispatchText(key: string, targets: OrcaDispatchTarget[]): string {
+    const unnamed = targets.filter((target: OrcaDispatchTarget): boolean => !target.title).length;
+    const named = targets.length - unnamed;
+    if (unnamed === 0 || (named > ORCA_DISPATCH_NAME_LIMIT && !this.expandedDispatchReplies.includes(key))) return '';
+    return (named > 0 ? this.v12String('v151_dispatch_and') : '')
+      + this.v12String(unnamed === 1 ? 'v151_dispatch_unnamed' : 'v151_dispatch_unnamed_plural', unnamed);
+  }
+
+  private toggleDispatchReply(key: string): void {
+    this.expandedDispatchReplies = this.expandedDispatchReplies.includes(key)
+      ? this.expandedDispatchReplies.filter((value: string): boolean => value !== key)
+      : [...this.expandedDispatchReplies, key];
+  }
+
+  private openDispatchTarget(target: OrcaDispatchTarget): void {
+    if (!this.paneActive || this.shareSelectionActive || AppServices.instance.isSharedTaskPeer(this.deviceId)) return;
+    if (target.workerId) {
+      this.onOpenDispatchWorker(target.workerId);
+    } else if (target.sessionId) {
+      const link = this.normalizedSessionLink(target.sessionId);
+      if (parseSessionDeepLink(link) !== null) {
+        this.openUrl(link);
+        return;
+      }
+      const source = new TaskSourceTarget();
+      source.deviceId = this.deviceId;
+      source.sessionId = target.sessionId;
+      this.openTaskSource(source);
+    }
+  }
+
+  @Builder
+  orcaDispatchLine(key: string, targets: OrcaDispatchTarget[]) {
+    Text() {
+      Span('↳ ' + this.v12String('v151_dispatch_handed_to') + ' ')
+      ForEach(this.namedDispatchTargets(key, targets), (target: OrcaDispatchTarget, index: number) => {
+        if (index > 0) {
+          Span(this.v12String('v151_dispatch_separator'))
+        }
+        if (target.sessionId) {
+          Span(truncateOrcaDispatchName(target.title))
+            .fontColor($r('app.color.text_primary'))
+            .fontWeight(FontWeight.Medium)
+            .accessibilityText(this.v12String('v151_dispatch_open', target.title))
+            .onClick(() => this.openDispatchTarget(target))
+        } else {
+          Span(truncateOrcaDispatchName(target.title))
+            .fontColor($r('app.color.text_primary'))
+            .fontWeight(FontWeight.Medium)
+        }
+      }, (target: OrcaDispatchTarget): string => JSON.stringify(target))
+      Span(this.unnamedDispatchText(key, targets))
+      if (targets.filter((target: OrcaDispatchTarget): boolean => !!target.title).length > ORCA_DISPATCH_NAME_LIMIT) {
+        Span(' ' + (this.expandedDispatchReplies.includes(key) ? this.v12String('v151_dispatch_collapse')
+          : this.v12String('v151_dispatch_more', targets.length) + ' ›'))
+          .fontColor($r('app.color.accent'))
+          .onClick(() => this.toggleDispatchReply(key))
+      }
+    }
+    .width('100%')
+    .fontSize(UI_FONT_CAPTION)
+    .fontColor($r('app.color.text_secondary'))
   }
 
   private recordUserImageSize(url: string, width: number, height: number): void {
@@ -18504,6 +18741,12 @@ export struct OrcaTaskDetail {
     AppServices.instance.orca.select(this.paneDeviceId, this.paneSessionId, worker);
   }
 
+  private openDispatchedWorker(id: string): void {
+    if (this.role !== 'lead') return;
+    this.workerPaneOpen = true;
+    this.selectWorker(id);
+  }
+
   private openWorkers(): void {
     if (this.role !== 'lead' || this.returnToLead()) return;
     this.getUIContext().getFocusController().clearFocus();
@@ -18559,6 +18802,16 @@ export struct OrcaTaskDetail {
 
   private workerSelected(worker: OrcaWorker): boolean {
     return this.selected[0]?.id === worker.id;
+  }
+
+  private workerModelSummary(worker: OrcaWorker): string {
+    if (!isPluginEngineSession(worker.agentKind, worker.providerId)) return worker.model || worker.agentKind;
+    const engine = AppServices.instance.pluginEngines.find(worker.deviceId, worker.providerId);
+    if (engine === undefined) return worker.model || worker.agentKind;
+    const model = worker.modelId === 'default' ? '' : engine.models.find((entry: PluginEngineModel): boolean =>
+      entry.id === worker.modelId)?.label || worker.modelId;
+    return [engine.name, worker.modelRouteName, model, worker.effort, worker.executionDeviceName]
+      .filter((part: string): boolean => !!part).join(' · ');
   }
 
   private pluginIconUrl(worker: OrcaWorker): string {
@@ -18662,7 +18915,8 @@ export struct OrcaTaskDetail {
       const textExtent = measure.measureTextSize({
         textContent: this.workerTabName(worker), fontSize: UI_FONT_SECONDARY, fontWeight: FontWeight.Medium,
       });
-      const labelWidth = Math.ceil(context.px2vp(Number(textExtent.width)));
+      const modelExtent = measure.measureTextSize({ textContent: this.workerModelSummary(worker), fontSize: UI_FONT_CAPTION });
+      const labelWidth = Math.ceil(context.px2vp(Math.max(Number(textExtent.width), Number(modelExtent.width))));
       return Math.min(WORKER_TAB_MAX_WIDTH, Math.max(UI_TOUCH_TARGET_MIN, 36 + labelWidth));
     });
     const total = preferred.reduce((sum: number, value: number): number => sum + value, 0)
@@ -18695,7 +18949,7 @@ export struct OrcaTaskDetail {
   workerOverflowMenu() {
     Menu() {
       ForEach(this.hiddenWorkerTabIndexes(), (index: number) => {
-        MenuItem({ content: this.workerTabName(this.workers[index]), labelInfo: this.workerStatus(this.workers[index]) })
+        MenuItem({ content: this.workerTabName(this.workers[index]), labelInfo: this.workerModelSummary(this.workers[index]) || this.workerStatus(this.workers[index]) })
           .onClick(() => this.selectWorker(this.workers[index].id))
       }, (index: number): string => this.workerTabKey(this.workers[index], index))
     }
@@ -18703,11 +18957,11 @@ export struct OrcaTaskDetail {
 
   private workerTabKey(worker: OrcaWorker, index: number): string {
     return JSON.stringify([worker.id, index, this.workerTabName(worker), worker.agentKind, worker.providerId,
-      worker.reachable, this.workerStatus(worker), this.workerSelected(worker), this.pluginIconRevision]);
+      worker.reachable, this.workerModelSummary(worker), this.workerStatus(worker), this.workerSelected(worker), this.pluginIconRevision]);
   }
 
   private workerTabHeight(): number {
-    return Math.max(44, Math.ceil(22 * getSystemFontSizeScale() + 12));
+    return Math.max(44, Math.ceil(32 * getSystemFontSizeScale() + 8));
   }
 
   @Builder
@@ -18716,14 +18970,25 @@ export struct OrcaTaskDetail {
       Row({ space: 6 }) {
         this.workerMark(this.workers[index], this.workerSelected(this.workers[index]))
         if (chipWidth >= 40) {
-          Text(this.workerTabName(this.workers[index]))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-            .fontSize(UI_FONT_SECONDARY)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.workerSelected(this.workers[index])
-              ? $r('app.color.chat_cta_text') : $r('app.color.text_primary'))
+          Column({ space: 1 }) {
+            Text(this.workerTabName(this.workers[index]))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .fontSize(UI_FONT_SECONDARY)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.workerSelected(this.workers[index])
+                ? $r('app.color.chat_cta_text') : $r('app.color.text_primary'))
+            if (this.workerModelSummary(this.workers[index])) {
+              Text(this.workerModelSummary(this.workers[index]))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .fontSize(UI_FONT_CAPTION)
+                .fontColor(this.workerSelected(this.workers[index])
+                  ? $r('app.color.chat_cta_text') : $r('app.color.text_secondary'))
+            }
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
         }
       }
       .width('100%')
@@ -18740,7 +19005,7 @@ export struct OrcaTaskDetail {
     .borderRadius(UI_RADIUS_PILL)
     .clip(true)
     .accessibilityGroup(true)
-    .accessibilityText(this.workerTabName(this.workers[index]) + ', ' + this.workerStatus(this.workers[index]))
+    .accessibilityText([this.workerTabName(this.workers[index]), this.workerModelSummary(this.workers[index]), this.workerStatus(this.workers[index])].join(', '))
     .accessibilityLevel('yes')
     .accessibilitySelected(this.workerSelected(this.workers[index]))
     .onClick(() => this.selectWorker(this.workers[index].id))
@@ -18915,6 +19180,8 @@ export struct OrcaTaskDetail {
         collabPanelOpen: this.workerVisible(),
         collabWorkerRunning: this.workerRunning,
         onCollab: (): void => this.openWorkers(),
+        dispatchWorkers: this.workers,
+        onOpenDispatchWorker: (id: string): void => this.openDispatchedWorker(id),
         resolveSourceTask: (target: TaskSourceTarget): TaskSourceTarget =>
           resolveWorkerTaskSource(target, this.paneDeviceId, this.workers),
       })

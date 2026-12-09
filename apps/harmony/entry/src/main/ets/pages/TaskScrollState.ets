@@ -331,7 +331,10 @@ export function messageListItemPresentationState(item: RenderItem): string {
     return [message.kind, textRevision(message.body), String(message.message?.isStreaming === true),
       String(message.isTurnFinalAssistant), String(message.hidden), textRevision(message.message?.sessionId ?? ''),
       textRevision(message.message?.createdAt ?? ''), textRevision(JSON.stringify(message.images)),
-      textRevision(JSON.stringify(message.files)), textRevision(JSON.stringify(message.message?.systemCardData ?? null))].join(':');
+      textRevision(JSON.stringify(message.files)), message.errorGuidance, message.errorProviderId,
+      message.orcaDispatch.length > 0 ? textRevision(JSON.stringify(message.orcaDispatch)) : '',
+      message.memoryReads.length > 0 ? textRevision(JSON.stringify(message.memoryReads)) : '',
+      message.memoryWrites.length > 0 ? textRevision(JSON.stringify(message.memoryWrites)) : '', textRevision(JSON.stringify(message.message?.systemCardData ?? null))].join(':');
   }
   if (item.type === 'subagent_group') {
     const group = item as RenderSubagentGroupItem;
@@ -407,4 +410,26 @@ export function composerEditorExpanded(paneHeight: number, requested: boolean): 
 /** The supplied pane height already excludes IME; reserve chrome and bottom safe inset once. */
 export function composerEditingBodyLimit(paneHeight: number, bottomInset: number, chrome: number): number {
   return Math.max(1, paneHeight - Math.max(0, bottomInset) - Math.max(0, chrome));
+}
+
+export function latestTurnReplyIndex(items: RenderItem[]): number {
+  let reply = -1;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item.type === 'work_group' || item.type === 'tool_group' || item.type === 'subagent_group'
+      || item.type === 'agent_task' || item.type === 'thinking' || item.type === 'todo'
+      || (item.type === 'tool_media' && !item.key.startsWith('turn-end-media-'))) break;
+    if (item.type !== 'message') continue;
+    const row = item as RenderMessageItem;
+    const message = row.message;
+    if (row.kind === 'error') return -1;
+    if (row.kind === 'user' || message?.role === 'user' || message?.isSyntheticTrigger === true
+      || message?.role === 'ask_user' || message?.role === 'plan_review'
+      || message?.agentMeta?.['assistantPhase'] === 'commentary') break;
+    if (row.kind !== 'assistant' || row.hidden || row.orcaCard !== null || message?.systemCardType
+      || message?.failedSamplingAttempt || !row.body.trim()) continue;
+    if (reply >= 0 && (message?.turnCompleted === true || row.isTurnFinalAssistant)) break;
+    reply = i;
+  }
+  return reply;
 }
