@@ -17,6 +17,7 @@ export interface PortableHost {
   binaryRequest(url: string, method: string, headers: string, body: string, binary: boolean): Promise<string>;
   request(url: string, method: string, headers: string, body: string): Promise<string>;
   localAddresses(): Promise<string>;
+  resolveRelayAddresses(address: string): Promise<string[]>;
   socket(url: string, headers: string, callbacks: WireCallbacks): WireSocket;
   message(text: string): void;
   close(code: number): void;

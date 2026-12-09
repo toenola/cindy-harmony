@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name":"v151_pi_restore_timeout_queued","value":"Pi 恢复任务超时。消息未发送，仍在队列。"},
     {"name":"v143_tool_wait","value":"等待"},
     {"name":"v143_other_computer","value":"另一台电脑"},
     {"name":"v143_task_move_title","value":"已从 %s 移到 %s"},

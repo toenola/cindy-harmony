@@ -354,6 +354,42 @@ export default function v132QueueTests(): void {
       store.clearAll();
     });
 
+    it('guards retry and clear with the displayed failure and preserves legacy request shape', 0, async () => {
+      const client = new UsageWaitQueueClient();
+      const store = new InputQueueStore();
+      store.attach(client);
+      const old = queueProjection('session') as Record<string, Object>;
+      const newFailure = queueProjection('session') as Record<string, Object>;
+      const first: Record<string, Object> = { 'id': 'first', 'action': 'retry', 'targetClientId': 'q' };
+      const second: Record<string, Object> = { 'id': 'second', 'action': 'dismiss' };
+      old['tailRecovery'] = first;
+      newFailure['tailRecovery'] = second;
+      store.handleProjectionPush(old, 'device');
+      const displayed = store.getProjection('session', 'device');
+      expect(displayed.tailRecoveryAction).assertEqual('retry');
+      store.handleProjectionPush(newFailure, 'device');
+      client.projectionResponse = queueResponse(newFailure);
+      await store.retryLastError('device', 'session', displayed.tailRecoveryId);
+      await store.clearError('device', 'session', displayed.tailRecoveryId);
+      await store.clearError('device', 'session');
+      expect(JSON.stringify(client.calls[0].args)).assertEqual('["session",{"expectedTailRecoveryId":"first"}]');
+      expect(JSON.stringify(client.calls[1].args)).assertEqual('["session",{"expectedTailRecoveryId":"first"}]');
+      expect(JSON.stringify(client.calls[2].args)).assertEqual('["session"]');
+      expect(store.getProjection('session', 'device').tailRecoveryId).assertEqual('second');
+      store.clearAll();
+    });
+
+    it('labels a Pi resume timeout only while its original message remains first', 0, () => {
+      const raw = queueProjection(
+        'session', 0, 'LAZY_CREATE_FAILED: pi rpc timeout after 1000ms: switch_session') as Record<string, Object>;
+      raw['pendingQueue'] = [queuedRow('{}')];
+      const recovery: Record<string, Object> = { 'kind': 'queue-head', 'clientId': 'q' };
+      raw['recovery'] = recovery;
+      expect(parseInputProjection(raw, 'session').piRestoreTimeoutQueued).assertTrue();
+      raw['pendingQueue'] = [queuedRow('{"clientId":"another"}'), queuedRow('{}')];
+      expect(parseInputProjection(raw, 'session').piRestoreTimeoutQueued).assertFalse();
+    });
+
     it('retained_parser_skips_bad_rows_and_limits_valid_generations_to_four', 0, () => {
       const raw: Record<string, Object> = {};
       raw['sessionId'] = 'session';

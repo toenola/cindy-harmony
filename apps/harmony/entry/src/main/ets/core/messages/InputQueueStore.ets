@@ -130,6 +130,9 @@ export class InputProjectionState {
   queueAbortPending: boolean = false;
   error: string = '';
   errorRetryText: string = '';
+  tailRecoveryId: string = '';
+  tailRecoveryAction: string = '';
+  piRestoreTimeoutQueued: boolean = false;
   errorReason: string = '';
   networkRecoveryWaiting: string = '';
   credentialSwitchWaiting: boolean = false;
@@ -398,6 +401,20 @@ export function parseInputProjection(
   state.error = readStr(raw, 'error');
   state.errorReason = readStr(raw, 'errorReason');
   state.errorRetryText = readStr(raw, 'errorRetryText');
+  const tailRecovery = readObj(raw, 'tailRecovery');
+  const tailId = readStr(tailRecovery, 'id');
+  const tailAction = readStr(tailRecovery, 'action');
+  if (tailId.length > 0 && tailId.length <= 128 && tailId.trim() === tailId
+    && (tailAction === 'continue' || tailAction === 'dismiss'
+      || (tailAction === 'retry' && readStr(tailRecovery, 'targetClientId').length > 0))) {
+    state.tailRecoveryId = tailId;
+    state.tailRecoveryAction = tailAction;
+  }
+  const recovery = readObj(raw, 'recovery');
+  const headClientId = state.pendingQueue[0]?.clientId ?? '';
+  state.piRestoreTimeoutQueued = headClientId.length > 0 && recovery['kind'] === 'queue-head'
+    && recovery['clientId'] === headClientId
+    && /^LAZY_CREATE_FAILED: pi rpc timeout after \d+ms: switch_session$/.test(state.error);
   state.usageLimitWait = readUsageLimitWait(raw['usageLimitWait']);
   const recoveryWait = readObj(raw, 'networkRecoveryWait');
   const expiresAt = recoveryWait['expiresAt'];
@@ -2288,21 +2305,31 @@ export class InputQueueStore {
     }
   }
 
-  async retryLastError(deviceId: string, sessionId: string): Promise<void> {
+  async retryLastError(deviceId: string, sessionId: string, expectedTailRecoveryId: string = ''): Promise<void> {
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     const dispatchEpoch = this.captureDispatchEpoch(sessionId);
     const expectedEpoch = this.captureAuthorityEpoch(sessionId);
-    const result = await this.invoke(deviceId, 'maker:input:retry-last-error', [sessionId]);
+    const args: Object[] = [sessionId];
+    if (expectedTailRecoveryId.length > 0) {
+      const guard: Record<string, Object> = { 'expectedTailRecoveryId': expectedTailRecoveryId };
+      args.push(guard);
+    }
+    const result = await this.invoke(deviceId, 'maker:input:retry-last-error', args);
     if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)) return;
     this.applyProjectionResultIfCurrent(sessionId, result, expectedEpoch, '', deviceId);
     this.notify();
   }
 
-  async clearError(deviceId: string, sessionId: string): Promise<void> {
+  async clearError(deviceId: string, sessionId: string, expectedTailRecoveryId: string = ''): Promise<void> {
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     const dispatchEpoch = this.captureDispatchEpoch(sessionId);
     const expectedEpoch = this.captureAuthorityEpoch(sessionId);
-    const result = await this.invoke(deviceId, 'maker:input:clear-error', [sessionId]);
+    const args: Object[] = [sessionId];
+    if (expectedTailRecoveryId.length > 0) {
+      const guard: Record<string, Object> = { 'expectedTailRecoveryId': expectedTailRecoveryId };
+      args.push(guard);
+    }
+    const result = await this.invoke(deviceId, 'maker:input:clear-error', args);
     if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)) return;
     this.applyProjectionResultIfCurrent(sessionId, result, expectedEpoch, '', deviceId);
     this.notify();
