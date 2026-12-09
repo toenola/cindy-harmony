@@ -1,3 +1,4 @@
+import { ComposerDraftSync, DRAFT_CHANGED, DRAFT_GET, DRAFT_MUTATE } from './messages/ComposerDraftSync';
 import { MinuteClock } from './messages/MinuteClock';
 import { CreationAttachmentFiles } from './attachments/CreationAttachmentFiles';
 import { bindDurableCreation } from './tasks/NewSessionCreationBindings';
@@ -132,6 +133,7 @@ export class AppServices {
   readonly inputQueue: InputQueueStore = new InputQueueStore();
   readonly composerAttachmentDrafts: ComposerAttachmentDraftStore = new ComposerAttachmentDraftStore();
   readonly composerDrafts: ComposerDraftStore = new ComposerDraftStore();
+  readonly composerDraftSync: ComposerDraftSync = new ComposerDraftSync();
   private readonly richAnswerStorage: SecureStoreRichStateStorage = new SecureStoreRichStateStorage();
   /** 富组件回答的本机视图值；键已包含账号，退出登录无需清理。 */
   readonly richAnswerMemory: RichInteractionMemory = new RichInteractionMemory(this.richAnswerStorage);
@@ -650,6 +652,55 @@ export class AppServices {
     }
   }
 
+  get composerDraftOwner(): string {
+    return this.usageCardOwner ? JSON.stringify([this.usageCardOwner,
+      RelayRoute.instance.cacheScope(this.auth.cacheAccountId)]) : '';
+  }
+
+  composerDraftConnection(device: string): string {
+    const peer = this.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === device);
+    return !device || this.taskAccountTransition.active || this.isSharedTaskPeer(device) || !this.composerDraftOwner
+      || this.client.getStatus() !== 'online' || peer?.online !== true || !peer.remoteControlEnabled
+      ? '' : JSON.stringify([this.moduleScope, this.client.connectionIdentity(device)]);
+  }
+
+  private async invokeComposerDraft(device: string, channel: string, args: Object[]): Promise<Object | undefined> {
+    const scope = this.moduleScope;
+    if (!this.composerDraftConnection(device) || (channel !== DRAFT_GET && channel !== DRAFT_MUTATE)) {
+      throw new Error('REMOTE_DISABLED');
+    }
+    await this.openLink(device);
+    const identity = this.composerDraftConnection(device);
+    const verify = (): void => {
+      if (!identity || !this.linkedDevices.has(device) || scope !== this.moduleScope
+        || identity !== this.composerDraftConnection(device)) throw new Error('OWNER_CHANGED');
+    };
+    verify();
+    const opts = new DlInvokeOptions();
+    opts.channel = channel;
+    opts.args = args;
+    opts.preSend = verify;
+    if (channel === DRAFT_MUTATE) opts.timeoutMs = 30000;
+    const result = await this.client.invoke(device, opts);
+    verify();
+    return unwrapInvokeResult(result);
+  }
+
+  async readComposerDraftImage(device: string, reference: string, current: () => boolean): Promise<string> {
+    const identity = this.composerDraftConnection(device);
+    const verify = (): void => {
+      if (!identity || !current() || identity !== this.composerDraftConnection(device)) throw new Error('OWNER_CHANGED');
+    };
+    const media = await this.messages.fetchRemoteMedia(device, reference, true, false, verify, false);
+    if (media.inlineBase64 && /^image\/[a-z0-9.+-]+$/i.test(media.mimeType)) {
+      return `data:${media.mimeType};base64,${media.inlineBase64}`;
+    }
+    if (!media.ossKey) return '';
+    const token = await this.auth.getAccessToken();
+    verify();
+    return token ? presignGet(media.ossKey, token) : '';
+  }
+
   async openLink(deviceId: string): Promise<void> {
     if (deviceId.length > 128) {
       if (!this.client.hasScopedPeer(deviceId) || this.client.getStatus(deviceId) !== 'online') {
@@ -735,9 +786,12 @@ export class AppServices {
     if (this.usageCards === null) this.usageCards = createHarmonyUsageCardStore(context);
     await this.ensureIncomingShare(context);
     this.inputQueue.initPersistence(context);
+    this.composerDraftSync.invoke = (device: string, channel: string, args: Object[]): Promise<Object | undefined> =>
+      this.invokeComposerDraft(device, channel, args);
     await Promise.all([
       this.auth.init(context),
       this.composerDrafts.init(context),
+      this.composerDraftSync.init(context),
       this.composerAttachmentDrafts.init(context),
       this.richAnswerStorage.init(context),
       this.taskListPreferences.init(context),
@@ -1308,6 +1362,7 @@ export class AppServices {
    */
   onAppBackground(): void {
     this.appInForeground = false;
+    this.composerDraftSync.flushAll();
     this.minuteClock.setForeground(false);
     this.sharedRuntime?.setForeground(false);
     this.cloudChat.setForeground(false);
@@ -1776,6 +1831,9 @@ export class AppServices {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, payload));
     }
     switch (channel) {
+      case DRAFT_CHANGED:
+        if (this.composerDraftConnection(deviceId)) this.composerDraftSync.receive(deviceId, payload);
+        break;
       case 'maker:orca:worker-changed': {
         const lead = readStr(recordOrEmpty(payload), 'leadSessionId');
         if (this.sessionSubscribedDevices.has(deviceId) && this.tasks.getSessions(deviceId)

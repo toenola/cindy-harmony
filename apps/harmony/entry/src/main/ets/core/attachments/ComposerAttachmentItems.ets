@@ -2,6 +2,8 @@ import { RemoteImageRef, RemoteSerializedAttachment, createComposerAttachmentLoc
 
 export class ComposerImage {
   creationOwned: boolean = false;
+  draftId: string = '';
+  draftPreviewPending: boolean = false;
   uploadTask: Promise<void> = Promise.resolve();
   localId: string = createComposerAttachmentLocalId();
   uri: string = '';
@@ -14,6 +16,7 @@ export class ComposerImage {
 
 export class ComposerFile {
   creationOwned: boolean = false;
+  draftId: string = '';
   uploadTask: Promise<void> = Promise.resolve();
   localId: string = createComposerAttachmentLocalId();
   uri: string = '';

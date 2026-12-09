@@ -1,6 +1,6 @@
 /** 普通文件附件：DocumentViewPicker → 校验 → OSS 上传 → 可重试/回收。 */
 import { common } from '@kit.AbilityKit';
-import { picker } from '@kit.CoreFileKit';
+import { fileIo, picker } from '@kit.CoreFileKit';
 import { promptAction } from '@kit.ArkUI';
 import { AppServices } from '../AppServices';
 import {
@@ -8,6 +8,7 @@ import {
 } from './AttachmentModels';
 import { deleteUpload, uploadDocument, isUploadRevisionCurrent } from './AttachmentUpload';
 import { ComposerFile } from './ComposerAttachmentItems';
+import { DRAFT_FILE_LIMIT } from '../messages/ComposerDraftSync';
 import { parseAttachmentOssRef } from './AttachmentOssRef';
 export { ComposerFile } from './ComposerAttachmentItems';
 
@@ -20,6 +21,7 @@ export class ComposerFileQueue {
   onPickingChanged: (picking: boolean) => void = () => {};
   targetDevice: () => string = () => '';
   isBusy: () => boolean = () => false;
+  deferLargeUploads: () => boolean = (): boolean => false;
   /** 图片与文件共用每条消息 20 个的上限。 */
   occupiedByOtherAttachments: () => number = () => 0;
 
@@ -81,6 +83,22 @@ export class ComposerFileQueue {
     this.files = next;
     this.emit();
     return restored;
+  }
+
+  canPrepareToSend(): boolean {
+    return this.files.every((file: ComposerFile): boolean =>
+      file.status === 'local' || (file.status === 'ready' && file.ref !== null));
+  }
+
+  async uploadDeferredFiles(): Promise<boolean> {
+    const rows = this.files.filter((file: ComposerFile): boolean => file.status === 'local');
+    for (const file of rows) this.startUpload(file);
+    await Promise.allSettled(rows.map((file: ComposerFile): Promise<void> => file.uploadTask));
+    return rows.every((file: ComposerFile): boolean => file.status === 'ready');
+  }
+
+  hasDeferredFiles(): boolean {
+    return this.files.some((file: ComposerFile): boolean => file.status === 'local');
   }
 
   allSettled(): boolean {
@@ -166,7 +184,23 @@ export class ComposerFileQueue {
     file.uri = uri;
     file.name = this.fileName(uri);
     this.files = this.files.concat([file]);
+    if (this.deferLargeUploads() && this.deferIfLarge(file)) {
+      this.emit();
+      return;
+    }
     this.startUpload(file);
+  }
+
+  private deferIfLarge(file: ComposerFile): boolean {
+    try {
+      const opened = fileIo.openSync(file.uri, fileIo.OpenMode.READ_ONLY);
+      try { file.size = fileIo.statSync(opened.fd).size; } finally { fileIo.closeSync(opened.fd); }
+      if (file.size > DRAFT_FILE_LIMIT) {
+        file.status = 'local';
+        return true;
+      }
+    } catch {}
+    return false;
   }
 
   private isCurrentUpload(file: ComposerFile, revision: number): boolean {

@@ -86,7 +86,7 @@ export class NewSessionAttachments {
 
   async prepare(current: () => boolean, access: NewSessionAttachmentAccess): Promise<void> {
     if (this.images.some((image: ComposerImage): boolean => image.status === 'failed')
-      || this.files.some((file: ComposerFile): boolean => file.status === 'failed')) {
+      || this.files.some((file: ComposerFile): boolean => file.status === 'failed' || file.status === 'local')) {
       const token = await access.token();
       if (!current()) return;
       if (!token) throw new Error(this.failureText);
@@ -104,7 +104,7 @@ export class NewSessionAttachments {
         }, (error: Error): void => { image.status = 'failed'; throw error; });
       }
       for (const file of this.files) {
-        if (file.status !== 'failed') continue;
+        if (file.status !== 'failed' && file.status !== 'local') continue;
         file.status = 'uploading';
         file.uploadTask = uploadDocument(file.uri, file.name, token, this.device).then((ref: RemoteSerializedAttachment): void => {
           if (!current()) return;

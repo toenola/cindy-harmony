@@ -1,3 +1,5 @@
+import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, DRAFT_NEW } from '../core/messages/ComposerDraftSync';
+import { draftAttachments, fileDraftId, imageDraftId, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { GlassCardStyle } from '../components/common/UiSurfaceModifiers';
 import { GlassListDivider } from '../components/common/GlassListDivider';
@@ -391,6 +393,9 @@ export struct NewSessionPageContent {
   private agentTouched: boolean = false;
   /** create-failed 返回编辑后，等待 capabilities 回包再恢复一次运行参数。 */
   private pendingEditDraft: NewSessionEditDraft | null = null;
+  private syncedDraft: DraftSyncBinding | null = null;
+  private draftComposing: boolean = false;
+  private draftSyncExcluded: boolean = false;
   /** 首条消息附件一旦交给 creation store，页面销毁时不得再回收。 */
   private attachmentsHandedOff: boolean = false;
   private attachmentsDisposed: boolean = false;
@@ -538,6 +543,7 @@ export struct NewSessionPageContent {
       }
     }));
     this.unsubs.push(AppServices.instance.onStatus((status: string): void => {
+      this.updateDraftSync();
       this.syncCatalogOwner();
       if (status !== 'online') this.markCatalogOffline();
       else if (this.catalogWasOffline) {
@@ -573,11 +579,13 @@ export struct NewSessionPageContent {
     this.pickingFiles = false;
     this.fileQueue.onChanged = (files: ComposerFile[]): void => {
       this.composerFiles = files;
+      this.syncDraftTray();
     };
     this.fileQueue.onPickingChanged = (picking: boolean): void => {
       this.pickingFiles = picking;
     };
     this.fileQueue.targetDevice = () => this.selectedDeviceId;
+    this.fileQueue.deferLargeUploads = (): boolean => this.syncedDraft?.established === true;
     this.fileQueue.isBusy = (): boolean => this.creating || !this.pageActive || this.attachmentsDisposed;
     this.fileQueue.occupiedByOtherAttachments = (): number => this.composerImages.length;
     this.fileQueue.cancelPicking();
@@ -586,6 +594,7 @@ export struct NewSessionPageContent {
       ? this.paneDeviceId : readStr(params, 'deviceId');
     const editDraft = AppServices.instance.newSessionCreations.consumeEditDraft();
     this.preserveWorkspaceDraft = editDraft !== null;
+    this.draftSyncExcluded = editDraft !== null;
     if (editDraft !== null) {
       this.pendingEditDraft = editDraft;
       this.routeDeviceId = editDraft.deviceId;
@@ -627,6 +636,7 @@ export struct NewSessionPageContent {
       if (this.voiceEpoch !== AppServices.instance.auth.sessionEpoch) {
         this.invalidatePageVoice();
       }
+      if (this.newSessionDraftOwner !== AppServices.instance.usageCardOwner) this.closeDraftSync();
       this.incomingGeneration++; this.incomingConsumedKey = ''; this.incomingDelivery = null;
       void this.consumeIncomingDraft();
       if (this.runtimeCatalogScope !== this.currentRuntimeScope()) {
@@ -643,6 +653,8 @@ export struct NewSessionPageContent {
   }
 
   aboutToDisappear(): void {
+    const materializingAttachmentId = this.syncedDraft?.materializingAttachmentId ?? '';
+    this.closeDraftSync();
     this.invalidatePageVoice();
     this.voiceBackgroundRelease?.();
     this.voiceBackgroundRelease = undefined;
@@ -670,7 +682,7 @@ export struct NewSessionPageContent {
     this.browseLoading = false;
     this.runtimeToolbarLoadActive = false;
     this.composerToolbarReady = false;
-    if (!this.attachmentsHandedOff) this.disposeUnsentAttachments();
+    if (!this.attachmentsHandedOff) this.disposeUnsentAttachments(materializingAttachmentId);
     for (const unsubscribe of this.unsubs) {
       unsubscribe();
     }
@@ -699,7 +711,7 @@ export struct NewSessionPageContent {
       if (!isCurrent()) return;
       this.newSessionDraftDevice = restored.deviceId;
       if (restored.document !== null) { this.newSessionDocument = restored.document; this.input = composerDocumentProjectedText(restored.document); }
-      this.incomingRestored = true; void this.consumeIncomingDraft();
+      this.incomingRestored = true; this.updateDraftSync(); void this.consumeIncomingDraft();
     } catch {
       if (isCurrent()) {
         this.incomingRestored = false; this.incomingBlocked = true;
@@ -708,13 +720,69 @@ export struct NewSessionPageContent {
     }
   }
 
-  private applyNewSessionInput(value: string): void {
+  private closeDraftSync(): void {
+    this.syncedDraft?.close();
+    this.syncedDraft = null;
+    this.draftComposing = false;
+  }
+
+  private syncDraftTray(): void {
+    this.syncedDraft?.changedAttachments(draftAttachments(this.composerImages, this.composerFiles));
+  }
+
+  private updateDraftSync(): void {
+    const app = AppServices.instance;
+    const owner = app.composerDraftOwner;
+    const device = this.selectedDeviceId;
+    if (!this.pageActive || !this.incomingRestored || !owner || !device || this.draftSyncExcluded
+      || this.newSessionDraftOwner !== app.usageCardOwner || app.isSharedTaskPeer(device)) return;
+    if (this.syncedDraft !== null && this.syncedDraft.owner !== owner) this.closeDraftSync();
+    if (this.syncedDraft === null) {
+      const epoch = app.auth.sessionEpoch;
+      const ports = new DraftComposerPorts();
+      ports.text = (): string => this.input;
+      ports.paused = (): boolean => this.draftSyncExcluded || this.incomingBusy || this.incomingDelivery !== null
+        || incomingComposerReceipts(this.newSessionDocument).length > 0;
+      ports.composing = (): boolean => this.draftComposing;
+      ports.applyText = (text: string): void => { this.applyNewSessionInput(text, false); };
+      ports.applyAttachments = (attachments: DraftAttachment[], previous: string[]): void => {
+        const tray = mergeDraftTray(this.composerImages, this.fileQueue.files, attachments, previous);
+        this.composerImages = tray.images;
+        this.fileQueue.swapTray(tray.files);
+        for (const image of tray.images) {
+          if (image.uri || !image.draftId || image.ref === null || image.draftPreviewPending) continue;
+          image.draftPreviewPending = true;
+          const current = (): boolean => this.pageActive && this.selectedDeviceId === device
+            && app.composerDraftOwner === owner && this.composerImages.includes(image);
+          void app.readComposerDraftImage(device, image.ref.url, current).then((source: string): void => {
+            if (!source || !current()) return;
+            image.uri = source;
+            image.uploadRevision++;
+            this.syncComposerImages();
+          }).catch((): void => {}).finally((): void => { image.draftPreviewPending = false; });
+        }
+      };
+      ports.cleared = (): void => {
+        this.applyNewSessionInput('', false);
+        app.composerDrafts.clear(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDraftDevice);
+        this.composerImages = [];
+        this.fileQueue.swapTray([]);
+      };
+      this.syncedDraft = app.composerDraftSync.bind(owner, device, DRAFT_NEW,
+        (): boolean => app.auth.sessionEpoch === epoch && app.composerDraftOwner === owner, ports);
+    }
+    this.syncedDraft.updateConnection(app.composerDraftConnection(device));
+  }
+
+  private applyNewSessionInput(value: string, persist: boolean = true): void {
     this.newSessionDocument = reconcileComposerProjectedText(this.newSessionDocument, value);
     this.input = composerDocumentProjectedText(this.newSessionDocument);
     this.voiceLearning?.inspectDraft(this.input);
     this.voiceRun.inspectDraft(this.input);
     this.newSessionInputRevision++;
+    if (!persist) return;
     AppServices.instance.composerDrafts.save(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDocument, this.newSessionDraftDevice);
+    this.syncedDraft?.committedText(this.input);
     this.scheduleNewSessionDraftCheckpoint();
   }
 
@@ -851,7 +919,7 @@ export struct NewSessionPageContent {
   }
 
   /** 直接返回时使在途上传失效，并回收所有仍由新建页持有的 OSS 引用。 */
-  private disposeUnsentAttachments(): void {
+  private disposeUnsentAttachments(materializingAttachmentId: string = ''): void {
     if (this.attachmentsDisposed) return;
     this.attachmentsDisposed = true;
     const images = this.composerImages.slice();
@@ -863,12 +931,13 @@ export struct NewSessionPageContent {
     for (let i = 0; i < images.length; i++) {
       images[i].uploadRevision += 1;
       images[i].removed = true;
-      this.recycleComposerImage(images[i]);
+      if (imageDraftId(images[i]) !== materializingAttachmentId) this.recycleComposerImage(images[i]);
     }
     for (let i = 0; i < files.length; i++) {
       files[i].uploadRevision += 1;
       files[i].removed = true;
-      if (files[i].ref !== null) this.recycleComposerFileRef(files[i].ref as RemoteSerializedAttachment);
+      const ref = files[i].ref;
+      if (ref !== null && fileDraftId(files[i]) !== materializingAttachmentId) this.recycleComposerFileRef(ref);
     }
   }
 
@@ -1035,6 +1104,14 @@ export struct NewSessionPageContent {
       }
     }
     if (nextDeviceId !== this.selectedDeviceId) {
+      if (this.syncedDraft !== null) {
+        this.closeDraftSync();
+        this.newSessionDocument = emptyComposerDocument();
+        this.input = '';
+        this.newSessionInputRevision++;
+        this.composerImages = [];
+        this.fileQueue.swapTray([]);
+      }
       this.selectedDeviceId = nextDeviceId;
       this.invalidatePluginVerification();
       this.catalogPeerOnline = undefined;
@@ -1061,6 +1138,7 @@ export struct NewSessionPageContent {
       void this.loadRuntimeDefaults(nextDeviceId, this.selectedAgentKind);
     }
     this.syncCatalogPresence();
+    this.updateDraftSync();
   }
 
   private canCreateOnDevice(deviceId: string): boolean {
@@ -1750,6 +1828,7 @@ export struct NewSessionPageContent {
 
   private syncComposerImages(): void {
     this.composerImages = this.composerImages.slice();
+    this.syncDraftTray();
   }
 
   private removeComposerImage(localId: string): void {
@@ -1757,11 +1836,13 @@ export struct NewSessionPageContent {
     const image = this.composerImages.find((item: ComposerImage) => item.localId === localId);
     if (image === undefined) return;
     if (!this.forgetIncomingFile(image.uri)) return;
+    this.syncedDraft?.removeAttachment(imageDraftId(image));
     image.uploadRevision += 1;
     image.removed = true;
     this.composerImages = this.composerImages.filter(
       (item: ComposerImage) => item.localId !== localId);
     this.recycleComposerImage(image);
+    this.syncDraftTray();
   }
 
   private recycleComposerImage(image: ComposerImage): void {
@@ -1831,6 +1912,7 @@ export struct NewSessionPageContent {
     if (this.creating || this.incomingBusy) return;
     const file = this.fileQueue.files.find((item: ComposerFile): boolean => item.localId === localId);
     if (file && !this.forgetIncomingFile(file.uri)) return;
+    if (file) this.syncedDraft?.removeAttachment(fileDraftId(file));
     this.fileQueue.remove(localId);
   }
 
@@ -3314,6 +3396,7 @@ export struct NewSessionPageContent {
     AppServices.instance.newSessionCreations.start(params);
     this.cancelNewSessionDraftCheckpoint();
     AppServices.instance.composerDrafts.clear(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDraftDevice);
+    this.syncedDraft?.clear('sent');
     this.newSessionDocument = emptyComposerDocument(); this.input = '';
     this.incomingDelivery = null; this.incomingConsumedKey = ''; this.incomingBlocked = false;
     this.attachmentsHandedOff = true;
@@ -4577,12 +4660,15 @@ export struct NewSessionPageContent {
           this.voiceSelectionStart = start;
           this.voiceSelectionEnd = end;
         },
+        onComposingChange: (composing: boolean): void => { this.draftComposing = composing; },
         onInputChange: (value: string): void => {
           this.applyNewSessionInput(value);
+          this.syncedDraft?.resume();
           this.error = '';
         },
         onFocusChange: (focused: boolean): void => {
           this.handleComposerFocusChange(focused);
+          if (!focused) this.syncedDraft?.resume();
         },
         onAdd: (): void => this.openContextSheet(),
         onPermission: (): void => this.openComposerControlPopup('permission'),

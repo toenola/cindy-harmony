@@ -1,0 +1,137 @@
+import { describe, expect, it } from '@ohos/hypium';
+import { ComposerDraftSync, DraftAttachment, DraftComposerPorts, DRAFT_GET, DRAFT_MUTATE } from '../main/ets/core/messages/ComposerDraftSync';
+import { mergeDraftTray } from '../main/ets/core/attachments/ComposerDraftTray';
+import { ComposerFile } from '../main/ets/core/attachments/ComposerAttachmentItems';
+
+class DraftGate<T> {
+  readonly promise: Promise<T>;
+  resolve: (value: T) => void = (_value: T): void => {};
+  constructor() {
+    this.promise = new Promise<T>((resolve) => { this.resolve = resolve; });
+  }
+}
+
+function wire(text: string): Record<string, Object> {
+  return JSON.parse(text) as Record<string, Object>;
+}
+
+async function settleDraft(): Promise<void> {
+  for (let index = 0; index < 12; index++) await Promise.resolve();
+}
+
+export default function composerDraftSyncTests(): void {
+  describe('composerDraftSync', () => {
+    it('does not send cached text to an unsupported peer, including a second composer', 0, async () => {
+      const service = new ComposerDraftSync();
+      const probe = new DraftGate<Object | undefined>();
+      const started = new DraftGate<boolean>();
+      const calls: string[] = [];
+      service.invoke = (_device: string, channel: string): Promise<Object | undefined> => {
+        calls.push(channel);
+        started.resolve(true);
+        return probe.promise.then(() => { throw new Error('[CHANNEL_NOT_ALLOWED] old host'); });
+      };
+      const first = service.bind('account', 'old', 'task', (): boolean => true, new DraftComposerPorts());
+      first.committedText('private draft');
+      first.updateConnection('old-link');
+      first.flush();
+      await started.promise;
+      expect(calls.join(',')).assertEqual(DRAFT_GET);
+      probe.resolve(undefined);
+      await settleDraft();
+      first.close();
+      const second = service.bind('account', 'old', 'another', (): boolean => true, new DraftComposerPorts());
+      second.updateConnection('new-link');
+      second.committedText('different private draft');
+      second.flush();
+      await settleDraft();
+      expect(calls.join(',')).assertEqual(DRAFT_GET);
+      second.close();
+    });
+
+    it('replays an offline clear before a newer local edit, after the host proves support', 0, async () => {
+      const service = new ComposerDraftSync();
+      const probe = new DraftGate<Object | undefined>();
+      const getStarted = new DraftGate<boolean>();
+      const mutation = new DraftGate<Record<string, Object>>();
+      const subsequentText = new DraftGate<Record<string, Object>>();
+      const calls: string[] = [];
+      service.invoke = (_device: string, channel: string, args: Object[]): Promise<Object | undefined> => {
+        calls.push(channel);
+        if (channel === DRAFT_GET) {
+          getStarted.resolve(true);
+          return probe.promise;
+        }
+        const options = args[0] as Record<string, Object>;
+        if (options['op'] === 'clear') mutation.resolve(options);
+        else subsequentText.resolve(options);
+        const reply: Record<string, Object> = { 'revision': options['op'] === 'clear' ? 9 : 10, 'applied': true };
+        return Promise.resolve(reply);
+      };
+      const first = service.bind('account', 'host', 'task', (): boolean => true, new DraftComposerPorts());
+      first.clear('sent');
+      first.committedText('next draft');
+      first.close();
+      const next = service.bind('account', 'host', 'task', (): boolean => true, new DraftComposerPorts());
+      next.updateConnection('link');
+      await getStarted.promise;
+      expect(calls.join(',')).assertEqual(DRAFT_GET);
+      probe.resolve(wire('{"sessionKey":"task","revision":8,"draft":null}'));
+      const request = await mutation.promise;
+      expect(calls.slice(0, 2).join(',')).assertEqual(DRAFT_GET + ',' + DRAFT_MUTATE);
+      expect(request['op']).assertEqual('clear');
+      expect(request['reason']).assertEqual('sent');
+      expect(request['sessionKey']).assertEqual('task');
+      const updated = await subsequentText.promise;
+      expect(updated['baseRevision']).assertEqual(9);
+      expect(updated['text']).assertEqual('next draft');
+      next.close();
+    });
+
+    it('leaves equal text untouched and does not apply pushes from another peer or during composition', 0, async () => {
+      const service = new ComposerDraftSync();
+      service.invoke = async (): Promise<Object | undefined> => wire('{"sessionKey":"task","revision":0,"draft":null}');
+      const ports = new DraftComposerPorts();
+      let composing = false;
+      let current = '中文';
+      let replacements = 0;
+      ports.composing = (): boolean => composing;
+      ports.text = (): string => current;
+      ports.applyText = (text: string): void => { current = text; replacements++; };
+      const binding = service.bind('account', 'host', 'task', (): boolean => true, ports);
+      binding.updateConnection('link');
+      await settleDraft();
+      service.receive('host', wire('{"sessionKey":"task","op":"setText","revision":1,'
+        + '"draft":{"sessionKey":"task","text":"中文","revision":1,"attachments":[]}}'));
+      expect(replacements).assertEqual(0);
+      composing = true;
+      service.receive('other', wire('{"sessionKey":"task","op":"clear","revision":4}'));
+      service.receive('host', wire('{"sessionKey":"task","op":"setText","revision":2,'
+        + '"draft":{"sessionKey":"task","text":"远端","revision":2,"attachments":[]}}'));
+      expect(current).assertEqual('中文');
+      composing = false;
+      binding.resume();
+      expect(current).assertEqual('远端');
+      expect(replacements).assertEqual(1);
+      binding.close();
+    });
+
+    it('uses a host materialized path for sending without discarding local-only files', 0, () => {
+      const local = new ComposerFile();
+      local.name = 'large.txt';
+      local.status = 'local';
+      const old = new ComposerFile();
+      old.draftId = 'old';
+      const incoming = new DraftAttachment();
+      incoming.id = 'new';
+      incoming.category = 'text';
+      incoming.name = 'on-host.txt';
+      incoming.stagedPath = '/host/chat-attachments/drafts/on-host.txt';
+      const next = mergeDraftTray([], [old, local], [incoming], ['old']);
+      expect(next.files.length).assertEqual(2);
+      expect(next.files[0].ref?.path).assertEqual(incoming.stagedPath);
+      expect(next.files[0].status).assertEqual('ready');
+      expect(next.files[1]).assertEqual(local);
+    });
+  });
+}
