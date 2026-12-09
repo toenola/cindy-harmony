@@ -3887,6 +3887,24 @@ export default function localUnitTest() {
       expect(group.tools[0].hasResult).assertEqual(true);
     });
 
+    it('preserves unfinished ACP plan steps after a completed turn and a late runtime snapshot', 0, () => {
+      const store = new MessageStore();
+      store.handleMakerEvent('acp-plan-session', JSON.parse(
+        '{"type":"tool_use","data":{"toolName":"update_plan","toolUseId":"plan:acp-turn","input":{"plan":[{"step":"First","status":"completed"},{"step":"Second","status":"pending"}]}}}') as Object, 'acp-plan');
+      store.handleMakerEvent('acp-plan-session', JSON.parse(
+        '{"type":"done","data":{"acpPlanTurnId":"acp-turn","stopReason":"end_turn"}}') as Object);
+      store.handleMakerEvent('acp-plan-session', JSON.parse(
+        '{"type":"tool_use","data":{"toolName":"update_plan","toolUseId":"plan:acp-turn","runtimeActivity":"snapshot","input":{"plan":[{"step":"Stale","status":"in_progress"}]}}}') as Object);
+      expect(store.isSessionStreaming('acp-plan-session')).assertEqual(false);
+      store.handleSessionPush('device-1', 'local-db:messages:created', JSON.parse(
+        '{"sessionId":"acp-plan-session","message":{"id":"acp-plan","clientId":"acp-plan","sessionId":"acp-plan-session","role":"tool_use","toolUseId":"plan:acp-turn","content":{"toolName":"update_plan","toolUseId":"plan:acp-turn","input":{"plan":[{"step":"Stale","status":"in_progress"}]}}}}') as Object);
+      const plan = store.getMessages('acp-plan-session').find((row: RemoteMessage): boolean => row.toolUseId === 'plan:acp-turn');
+      expect(planRowSealed(plan)).assertEqual(true);
+      const todos = findTodoPlanInsertions(plan === undefined ? [] : [plan]).get(0)?.todos;
+      expect(todos?.length).assertEqual(2);
+      expect(todos?.[1].status).assertEqual('pending');
+    });
+
     it('keepsTheTerminalPlanSnapshotWhenTheInitialDatabaseRowArrivesLate', 0, () => {
       const store = new MessageStore();
       const initialStep: Record<string, Object> = {};

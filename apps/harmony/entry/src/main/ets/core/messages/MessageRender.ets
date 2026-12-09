@@ -1,3 +1,4 @@
+import { OrcaDispatchCall, OrcaDispatchTask, collectOrcaDispatchTasks, dispatchCall } from './OrcaDispatchPresentation';
 /**
  * 消息渲染模型构建器（ArkTS 精简版）。
  *
@@ -47,6 +48,8 @@ import {
   CONTINUE_AFTER_APP_EXIT_PROMPT,
   CONTINUE_AFTER_ERROR_PROMPT,
   findErrorTailClientId,
+  agentErrorGuidance,
+  errorContent,
 } from './SessionTailPresentation';
 
 const MAX_MARKDOWN_PARSE_CACHE_ENTRIES = 2048;
@@ -197,6 +200,9 @@ export class RenderMessageItem extends RenderItem {
   /** 旧历史缺 turn seal 时，由用户轮次边界推导出的最终 assistant。 */
   isTurnFinalAssistant: boolean = false;
   orcaCard: OrcaCollabPresentation | null = null;
+  orcaDispatch: OrcaDispatchTask[] = [];
+  errorGuidance: string = '';
+  errorProviderId: string = '';
   /** 提问历史的结构化分类；页面据此绘制卡片，不重新解析 JSON 或 Markdown。 */
   askHistoryCard: AskUserHistoryCard | null = null;
 }
@@ -1108,6 +1114,7 @@ export function applyCodexPlanSnapshotOnDone(
   terminalStatus: string,
   planUpdatedAtMs: number,
   cancelled: boolean,
+  preserveTerminalStamp: boolean = false,
 ): boolean {
   const authoritative = Array.isArray(snapshot) ? snapshot as Object[] : null;
   const success = terminalStatus === 'completed' && !cancelled;
@@ -1123,6 +1130,8 @@ export function applyCodexPlanSnapshotOnDone(
     const content = message.content as Record<string, Object>;
     const input = readObj(content, 'input');
     if (!Array.isArray(input['plan'])) continue;
+    if (preserveTerminalStamp && (message.terminalPlanSnapshot || content['terminalPlanSnapshot'] === true
+      || (message.hasTurnCompleted && !message.turnCompleted) || content['turnCompleted'] === false)) return false;
     if (authoritative !== null) input['plan'] = authoritative;
     content['input'] = input;
     if (turnId.length > 0 && success) {
@@ -2035,6 +2044,15 @@ function buildLinearRenderItems(
         item.processMedia = processMediaByKey.get(`adjacent:${m.id}`) ?? [];
         item.failedImageDeliveryId = failedImageByKey.get(`adjacent:${m.id}`) ?? '';
       }
+      if (item.toolName === 'generate_image' && item.richMedia.length === 0 && item.media.length === 0) {
+        const generated = item.processMedia.filter((ref: ProcessMediaRef): boolean => ref.kind === 'image');
+        item.media = generated.map((ref: ProcessMediaRef): RemoteImageRef => {
+          const image = new RemoteImageRef();
+          image.url = ref.url;
+          return image;
+        });
+        item.processMedia = item.processMedia.filter((ref: ProcessMediaRef): boolean => ref.kind !== 'image');
+      }
       item.createdAt = m.createdAt;
       if (pendingTools.length > 0 && shouldSplitToolGroup(pendingToolEndAt, item.createdAt)) {
         flushTools();
@@ -2177,6 +2195,11 @@ function buildLinearRenderItems(
     if (item.kind === 'assistant') {
       item.isTurnFinalAssistant = rawIdentity.length > 0 && finalAssistantIds.has(rawIdentity);
     }
+    if (item.kind === 'error') {
+      const error = errorContent(m.content);
+      item.errorGuidance = agentErrorGuidance(error.text, error.reason);
+      item.errorProviderId = error.providerId || readStr(m.agentMeta, 'errorProviderId').trim();
+    }
     if (item.kind === 'error' && errorTailClientId.length > 0
       && (m.clientId === errorTailClientId || m.id === errorTailClientId)) item.hidden = true;
     items.push(item);
@@ -2198,6 +2221,69 @@ function buildLinearRenderItems(
   }
   scopeUnsettledToolsToActiveTail(items);
   return groupMessageWorkRuns(items, isSessionStreaming);
+}
+
+function attachOrcaDispatch(items: RenderItem[], messages: RemoteMessage[]): RenderItem[] {
+  const calls = new Map<string, OrcaDispatchCall>();
+  for (const message of messages) {
+    if (message.role !== 'tool_use') continue;
+    const data = renderRecord(message.content);
+    const name = readStr(data, 'mcpToolName') || readStr(data, 'toolName');
+    if (!name.startsWith('mcp:cindy_orca:') && !name.startsWith('mcp__cindy_orca__')) continue;
+    const tool = parseToolUse(message);
+    if (!tool.toolUseId) continue;
+    const call = dispatchCall(name, tool.inputRaw);
+    if (call !== undefined) calls.set(tool.toolUseId, call);
+  }
+  if (!calls.size) return items;
+  const results = new Map<string, Object>();
+  for (const message of messages) {
+    if (message.role !== 'tool_result' || message.content === undefined) continue;
+    const id = toolResultUseId(message);
+    if (calls.has(id)) results.set(id, message.content);
+  }
+  if (!results.size) return items;
+  const replies = new Map<RemoteMessage, RenderMessageItem>();
+  for (const item of items) {
+    if (item.type !== 'message') continue;
+    const row = item as RenderMessageItem;
+    const message = row.message;
+    if (!row.hidden && row.kind === 'assistant' && message !== undefined
+      && !message.failedSamplingAttempt && !message.systemCardType && row.orcaCard === null) replies.set(message, row);
+  }
+  const pending = new Set<string>();
+  const tasks = new Map<string, OrcaDispatchTask>();
+  let reply: RenderMessageItem | undefined = undefined;
+  const finish = (): void => {
+    if (reply !== undefined && tasks.size > 0) reply.orcaDispatch = Array.from(tasks.values());
+    reply = undefined;
+    tasks.clear();
+    pending.clear();
+  };
+  for (const message of messages) {
+    if (message.role === 'user' && !message.systemCardType
+      && !message.clientId.startsWith(ASYNC_QUESTION_ANSWERED_CLIENT_ID_PREFIX)
+      && projectOrcaPersistedMessage(message) === null
+      && readStr(message.agentMeta, 'delivery') !== 'steer') finish();
+    if (message.role === 'tool_use') {
+      const useId = parseToolUse(message).toolUseId;
+      const call = calls.get(useId);
+      if (call !== undefined) {
+        for (const task of collectOrcaDispatchTasks(call, results.get(useId), pending)) {
+          const key = (task.workerRef ? 'ref:' : '') + task.sessionId;
+          task.title = task.title || tasks.get(key)?.title || '';
+          tasks.set(key, task);
+        }
+      }
+    }
+    const visibleReply = replies.get(message);
+    if (visibleReply !== undefined) {
+      reply = visibleReply;
+      if (message.turnCompleted) finish();
+    }
+  }
+  finish();
+  return items;
 }
 
 const MAX_SUBAGENT_NEST_DEPTH = 5;
@@ -2263,10 +2349,10 @@ export function buildRenderItems(
     if (id.length > 0) presentAgentIds.add(id);
   }
   if (!hasAgent) {
-    return buildLinearRenderItems(
+    return attachOrcaDispatch(buildLinearRenderItems(
       messages, isSessionStreaming, taskUpdates, renderOrphanTaskUpdates,
       continuationTurnClientId, continuationCapability, makerTurnRunning, lastUserInputClientId,
-      taskHistoryMayBeIncomplete);
+      taskHistoryMayBeIncomplete), messages);
   }
 
   const byParent = new Map<string, RemoteMessage[]>();
@@ -2304,7 +2390,7 @@ export function buildRenderItems(
   if (renderOrphanTaskUpdates && taskUpdates !== undefined) {
     appendUnrenderedTaskUpdates(out, taskUpdates);
   }
-  return out;
+  return attachOrcaDispatch(out, messages);
 }
 
 function rawToolUseId(message: RemoteMessage): string {

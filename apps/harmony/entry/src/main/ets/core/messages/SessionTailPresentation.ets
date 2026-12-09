@@ -1,4 +1,4 @@
-import { RemoteMessage, RemoteSession } from '../tasks/TaskModels';
+import { readStr, RemoteMessage, RemoteSession } from '../tasks/TaskModels';
 
 export const CONTINUE_AFTER_APP_EXIT_PROMPT =
   '[UI_ACTION_TRIGGER] The previous turn was interrupted because the app exited mid-run.'
@@ -18,6 +18,8 @@ export class SessionTailPresentation {
   kind: string = '';
   clientId: string = '';
   text: string = '';
+  guidance: string = '';
+  providerId: string = '';
   interrupted: boolean = false;
   retryable: boolean = true;
   contextOverflow: boolean = false;
@@ -62,10 +64,12 @@ export function deriveSessionTailPresentation(
     out.kind = 'error-tail';
     out.clientId = clientId;
     out.text = content.text;
+    out.guidance = agentErrorGuidance(content.text, content.reason);
+    out.providerId = content.providerId || readStr(message.agentMeta, 'errorProviderId').trim();
     out.interrupted = content.reason === 'app-exit-interrupted';
     out.contextOverflow = isAgentContextOverflow(content.text, content.reason);
-    out.retryable = !out.contextOverflow && !isNonRetryableError(content.text);
-    if (!out.retryable && !out.contextOverflow) out.text = nonRetryableGuidance(content.text);
+    out.retryable = !out.contextOverflow && !isNonRetryableError(content.text) && out.guidance !== 'v151_companion_model_required';
+    if (!out.retryable && !out.contextOverflow && !out.guidance) out.text = nonRetryableGuidance(content.text);
     return out;
   }
   if (interruptAcked || session === undefined || session.activeTurnStartedAt <= 0) return null;
@@ -81,13 +85,14 @@ export function deriveSessionTailPresentation(
   return null;
 }
 
-class ErrorTailContent {
+export class ErrorTailContent {
   text: string = '';
   reason: string = '';
+  providerId: string = '';
   dismissed: boolean = false;
 }
 
-function errorContent(value: Object | undefined): ErrorTailContent {
+export function errorContent(value: Object | undefined): ErrorTailContent {
   const out = new ErrorTailContent();
   let record: Record<string, Object> | null = null;
   if (typeof value === 'string') {
@@ -107,6 +112,7 @@ function errorContent(value: Object | undefined): ErrorTailContent {
   if (typeof record['message'] === 'string') out.text = record['message'] as string;
   else if (typeof record['text'] === 'string') out.text = record['text'] as string;
   if (typeof record['reason'] === 'string') out.reason = record['reason'] as string;
+  out.providerId = readStr(record, 'providerId').trim();
   out.dismissed = record['dismissed'] === true;
   return out;
 }
@@ -126,4 +132,18 @@ function nonRetryableGuidance(text: string): string {
   if (/thread not found/i.test(text)) return '原有 Codex 线程已失效，请回到电脑端新建任务继续。';
   if (/invalid_encrypted_content/i.test(text)) return '当前加密内容无法由新供应商继续，请回到电脑端处理。';
   return '电脑端 Agent 尚未完成登录，请先在电脑上完成授权。';
+}
+
+export function agentErrorGuidance(message: string, reason: string): string {
+  const refusal = '[PRECONDITION_FAILED] 请先选择已开启的伙伴模型';
+  const text = message.trim();
+  if (text === refusal || text === '[IPC_ERROR] ' + refusal) return 'v151_companion_model_required';
+  return reason === 'upstream-server-error' ? 'v151_upstream_server_error' : '';
+}
+
+export function externalErrorProviderName(providerId: string, providerName: string): string {
+  if (providerId === 'xd') return '';
+  if (providerId === 'openai') return 'OpenAI';
+  if (providerId === 'anthropic') return 'Anthropic';
+  return /^cindy(?:\s+ai)?(?:\s*·.*)?$/i.test(providerName.trim()) ? '' : providerName.trim();
 }

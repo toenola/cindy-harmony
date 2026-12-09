@@ -1,9 +1,10 @@
+import { latestTurnReplyIndex } from '../main/ets/pages/TaskScrollState';
 import { generationOutputLabel, generationRateLabel, SessionGenerationStatus } from '../main/ets/core/messages/GenerationStatus';
 import { describe, expect, it } from '@ohos/hypium';
 import {
   buildRenderItems, isRenderContinuation, OrcaCollabPresentation, orcaCollabCanExpand,
   orcaCollabExpansionKey, projectOrcaDispatchCard, projectOrcaPersistedMessage,
-  RenderItem, RenderMessageItem, RenderWorkGroupItem, turnFinalAssistantIds,
+  RenderItem, RenderMessageItem, RenderToolGroupItem, RenderToolMediaItem, RenderWorkGroupItem, turnFinalAssistantIds,
 } from '../main/ets/core/messages/MessageRender';
 import {
   formatSessionActivityElapsed, modelRequestRetry, sessionActivityElapsedMs, sessionActivityRetry,
@@ -80,6 +81,99 @@ export default function v132RenderingTests() {
   describe('V132Rendering', () => {
     // 测试价值：真实 buildRenderItems 历史入口；Mobile v1.3.6 的已答问题仅在卡片显示一次。
     // 旧覆盖未测该 clientId，最小输入是一条 answered 回复和一条旧格式补充；tier: unit。
+    it('anchors the first visible reply after the latest work, not commentary or a prior turn', 0, () => {
+      const commentary = renderingMessage('commentary', 'assistant', 'Starting', 1);
+      commentary.agentMeta['assistantPhase'] = 'commentary';
+      const rows = buildRenderItems([
+        renderingMessage('user', 'user', 'Start'),
+        commentary,
+        renderingTool('check', 2),
+        renderingResult('checked', 'check', 3),
+        renderingMessage('reply-start', 'assistant', 'The first part of the answer', 4),
+        renderingMessage('reply-end', 'assistant', 'The rest of the answer', 5, true),
+      ], true);
+      expect(rows.findIndex((row: RenderItem): boolean => row.key === 'reply-start') >= 0).assertEqual(true);
+      expect(rows[latestTurnReplyIndex(rows)]?.key).assertEqual('reply-start');
+    });
+
+    it('attaches confirmed Worker deliveries to the same turn reply across a steer input', 0, () => {
+      const steer = renderingMessage('steer', 'user', 'Keep going', 5);
+      steer.agentMeta['delivery'] = 'steer';
+      const confirm = renderingMessage('result', 'tool_result',
+        renderingRecord('{"ok":true,"target_session_id":"worker-1","target_title":"Worker · Review"}'), 2);
+      confirm.toolUseId = 'dispatch';
+      const rejected = renderingMessage('rejected', 'tool_result',
+        renderingRecord('{"ok":false,"errorCode":"REFUSED","target_session_id":"worker-2"}'), 4);
+      rejected.toolUseId = 'attempt';
+      const rows = buildRenderItems([
+        renderingMessage('user', 'user', 'Delegate'),
+        renderingTool('dispatch', 1, 'mcp__cindy_orca__send_to_worker'), confirm,
+        renderingTool('attempt', 3, 'mcp__cindy_orca__send_to_worker'), rejected,
+        steer, renderingMessage('reply', 'assistant', 'Work is assigned.', 6, true),
+        renderingMessage('next-user', 'user', 'Next', 7),
+        renderingMessage('next-reply', 'assistant', 'Next reply', 8, true),
+      ]);
+      expect(rootRenderingMessage(rows, 'reply')?.orcaDispatch.length).assertEqual(1);
+      expect(rootRenderingMessage(rows, 'reply')?.orcaDispatch[0].sessionId).assertEqual('worker-1');
+      expect(rootRenderingMessage(rows, 'next-reply')?.orcaDispatch.length).assertEqual(0);
+    });
+
+    it('only attributes a batch wait to a reply when creation happened in the same turn', 0, () => {
+      const creating = renderingMessage('creating', 'tool_result',
+        renderingRecord('{"ok":true,"status":"in_progress","batch_id":"batch-1"}'), 2);
+      creating.toolUseId = 'create';
+      const batch = renderingRecord('{"ok":true,"creation_batches":[{"batch_id":"batch-1","status":"completed","results":[{"status":"created","initial_task_state":"queued","worker_session_id":"sent","label":"Review"},{"status":"created","initial_task_state":"not_requested","worker_session_id":"not-sent"}]}]}');
+      const confirmed = renderingMessage('confirmed', 'tool_result', batch, 4);
+      confirmed.toolUseId = 'wait';
+      const foreign = renderingMessage('foreign', 'tool_result', batch, 8);
+      foreign.toolUseId = 'wait-again';
+      const args = renderingRecord('{"wait_for_batch":"batch-1"}');
+      const rows = buildRenderItems([
+        renderingMessage('user', 'user', 'Start Workers'),
+        renderingTool('create', 1, 'mcp:cindy_orca:create_workers'), creating,
+        renderingTool('wait', 3, 'mcp:cindy_orca:list_workers', args), confirmed,
+        renderingMessage('reply', 'assistant', 'Started.', 5, true),
+        renderingMessage('next-user', 'user', 'Next', 6),
+        renderingTool('wait-again', 7, 'mcp:cindy_orca:list_workers', args), foreign,
+        renderingMessage('next-reply', 'assistant', 'No new dispatch.', 9, true),
+      ]);
+      expect(rootRenderingMessage(rows, 'reply')?.orcaDispatch.length).assertEqual(1);
+      expect(rootRenderingMessage(rows, 'reply')?.orcaDispatch[0].sessionId).assertEqual('sent');
+      expect(rootRenderingMessage(rows, 'next-reply')?.orcaDispatch.length).assertEqual(0);
+    });
+
+    it('shows generated images outside the fold while leaving process video in the step', 0, () => {
+      const result = renderingMessage('result', 'tool_result', renderingRecord(
+        '{"text":"image done","cindy_process_media":[{"kind":"image","url":"https://example.com/out.png"},{"kind":"video","url":"https://example.com/process.mp4"}]}'), 2);
+      result.toolUseId = 'generate';
+      const rows = buildRenderItems([
+        renderingTool('generate', 1, 'generate_image'), result,
+        renderingMessage('reply', 'assistant', 'Here is the image.', 3, true),
+      ]);
+      const media = rows.find((row: RenderItem): boolean => row.type === 'tool_media') as RenderToolMediaItem;
+      expect(media?.images[0].url).assertEqual('https://example.com/out.png');
+      const work = rows.find((row: RenderItem): boolean => row.type === 'work_group') as RenderWorkGroupItem;
+      const tools = work.children[0] as RenderToolGroupItem;
+      expect(tools.tools[0].processMedia.length).assertEqual(1);
+      expect(tools.tools[0].processMedia[0].kind).assertEqual('video');
+    });
+
+    it('selects model guidance only for the explicit terminal reason or exact companion refusal', 0, () => {
+      const upstream = renderingMessage('error', 'error',
+        renderingRecord('{"reason":"upstream-server-error","message":"Turn interrupted"}'));
+      const refusal = renderingMessage('refused', 'error',
+        '[IPC_ERROR] [PRECONDITION_FAILED] 请先选择已开启的伙伴模型');
+      const unconfirmed = renderingMessage('unconfirmed', 'error', 'server_error');
+      const explain = (row: RemoteMessage) => deriveSessionTailPresentation(
+        [row], undefined, '', false, false, false, false, []);
+      expect(explain(upstream)?.guidance).assertEqual('v151_upstream_server_error');
+      const historical = buildRenderItems([upstream, renderingMessage('later', 'user', 'Next')]);
+      expect(rootRenderingMessage(historical, 'error')?.errorGuidance).assertEqual('v151_upstream_server_error');
+      expect(explain(unconfirmed)?.guidance).assertEqual('');
+      expect(explain(refusal)?.guidance).assertEqual('v151_companion_model_required');
+      expect(explain(refusal)?.retryable).assertEqual(false);
+    });
+
     it('keeps_answered_async_question_in_timeline_without_duplicate_bubble', 0, () => {
       const answered = renderingMessage('answered', 'user', 'already on card');
       answered.clientId = 'question-reply:answered:r';

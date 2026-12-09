@@ -1,5 +1,16 @@
 {
   "string": [
+    {"name":"v151_companion_model_required","value":"夥伴的主要電腦上沒有可用的夥伴模型。請在那台電腦的「設定 → 模型供應商 → 智慧路由 → 夥伴的模型」中選一個已啟用的模型，再重試原訊息。"},
+    {"name":"v151_upstream_server_error","value":"模型供應商服務回傳異常（server_error），本次回覆未完成。"},
+    {"name":"v151_upstream_server_error_provider","value":"%s 服務回傳異常（server_error），本次回覆未完成。"},
+    {"name":"v151_dispatch_handed_to","value":"已交給"},
+    {"name":"v151_dispatch_separator","value":"、"},
+    {"name":"v151_dispatch_and","value":" 和 "},
+    {"name":"v151_dispatch_unnamed","value":"%s 位未命名 Worker"},
+    {"name":"v151_dispatch_unnamed_plural","value":"%s 位未命名 Worker"},
+    {"name":"v151_dispatch_more","value":"等 %s 位 Worker"},
+    {"name":"v151_dispatch_collapse","value":"收合"},
+    {"name":"v151_dispatch_open","value":"開啟任務「%s」"},
     {"name":"v143_tool_wait","value":"等待"},
     {"name":"v143_other_computer","value":"另一台電腦"},
     {"name":"v143_task_move_title","value":"已從 %s 移到 %s"},

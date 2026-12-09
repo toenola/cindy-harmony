@@ -943,19 +943,25 @@ export class MessageStore {
   private overlayLivePlanSnapshot(sessionId: string, message: RemoteMessage): void {
     if (message.role !== 'tool_use') return;
     const sessionSnapshots = this.livePlanSnapshotsBySession.get(sessionId);
-    if (sessionSnapshots === undefined) return;
     let content: Record<string, Object> = {};
     if (message.content !== undefined && typeof message.content === 'object'
       && !Array.isArray(message.content)) {
       content = message.content as Record<string, Object>;
     }
     const contentToolUseId = readStr(content, 'toolUseId');
-    const snapshot = sessionSnapshots.get(`persist:${message.id}`)
-      ?? sessionSnapshots.get(`persist:${message.clientId}`)
-      ?? (message.toolUseId.length > 0
-        ? sessionSnapshots.get(`tool:${message.toolUseId}`) : undefined)
-      ?? (contentToolUseId.length > 0
-        ? sessionSnapshots.get(`tool:${contentToolUseId}`) : undefined);
+    const toolUseId = message.toolUseId || contentToolUseId;
+    if (toolUseId.startsWith('plan:') && readStr(content, 'toolName') === 'update_plan'
+      && (content['terminalPlanSnapshot'] === true || content['turnCompleted'] === false)) {
+      const terminal = new LivePlanSnapshot();
+      terminal.content = content;
+      terminal.toolUseId = toolUseId;
+      terminal.persistId = message.clientId || message.id;
+      this.rememberLivePlanSnapshot(sessionId, terminal);
+      return;
+    }
+    const snapshot = sessionSnapshots?.get(`persist:${message.id}`)
+      ?? sessionSnapshots?.get(`persist:${message.clientId}`)
+      ?? (toolUseId.length > 0 ? sessionSnapshots?.get(`tool:${toolUseId}`) : undefined);
     if (snapshot === undefined) return;
     message.content = snapshot.content;
     message.toolUseId = snapshot.toolUseId;
@@ -1897,6 +1903,7 @@ export class MessageStore {
     terminalStatus: string,
     planUpdatedAtMs: number,
     cancelled: boolean,
+    preserveTerminalStamp: boolean = false,
   ): void {
     if (turnId.length === 0) return;
     const toolUseId = `plan:${turnId}`;
@@ -1907,7 +1914,7 @@ export class MessageStore {
     row.toolUseId = toolUseId;
     row.content = live.content;
     if (!applyCodexPlanSnapshotOnDone(
-      [row], plan, turnId, terminalStatus, planUpdatedAtMs, cancelled)) return;
+      [row], plan, turnId, terminalStatus, planUpdatedAtMs, cancelled, preserveTerminalStamp)) return;
     if (row.content === undefined || typeof row.content !== 'object'
       || Array.isArray(row.content)) return;
     this.rememberLivePlanContent(sessionId, toolUseId, row.content as Record<string, Object>);
@@ -1928,6 +1935,12 @@ export class MessageStore {
     const type = readStr(ev, 'type');
     const data = readObj(ev, 'data');
     const eventSource = readStr(ev, 'source');
+    if (type === 'tool_use' && ev['source'] == null && data['toolName'] === 'update_plan'
+      && data['runtimeActivity'] === 'snapshot') {
+      const toolUseId = readStr(data, 'toolUseId');
+      const previous = this.livePlanSnapshotsBySession.get(sessionId)?.get(`tool:${toolUseId}`)?.content;
+      if (previous?.['terminalPlanSnapshot'] === true || previous?.['turnCompleted'] === false) return;
+    }
     this.bumpRunningStateRevision(sessionId);
 
     const generation = this.generationStatusBySession.get(sessionId);
@@ -2078,6 +2091,7 @@ export class MessageStore {
       this.notify();
       return;
     }
+    const acpPlanTurnId = ev['source'] == null && !background ? readStr(data, 'acpPlanTurnId') : '';
     if (type === 'done') {
       this.consumePendingTextDeltaNotification(sessionId);
       const s = this.streamingBySession.get(sessionId);
@@ -2086,32 +2100,36 @@ export class MessageStore {
           t.settled = true;
         });
       }
-      if (eventSource === 'codex' && !hasTurnContinuation(ev)) {
+      if ((eventSource === 'codex' || acpPlanTurnId.length > 0) && !hasTurnContinuation(ev)) {
         if (s !== undefined) {
           this.materializeStreamingProjection(sessionId, s);
           this.streamingBySession.delete(sessionId);
         }
         const raw = readObj(data, 'raw');
-        const turnId = readStr(raw, 'id');
-        const terminalStatus = readStr(raw, 'status');
+        const turnId = acpPlanTurnId || readStr(raw, 'id');
+        const terminalStatus = acpPlanTurnId.length > 0
+          ? (data['stopReason'] === 'end_turn' ? 'completed' : 'interrupted') : readStr(raw, 'status');
         const planUpdatedAtMs = readNum(data, 'planUpdatedAtMs', 0);
         const cancelled = readBool(data, 'cancelled', false);
+        const snapshot = acpPlanTurnId.length > 0 ? undefined : data['plan'];
         this.completeLivePlanSnapshotOnDone(
           sessionId,
-          data['plan'],
+          snapshot,
           turnId,
           terminalStatus,
           planUpdatedAtMs,
           cancelled,
+          acpPlanTurnId.length > 0,
         );
         const messages = this.messagesBySession.get(sessionId) ?? [];
         if (applyCodexPlanSnapshotOnDone(
           messages,
-          data['plan'],
+          snapshot,
           turnId,
           terminalStatus,
           planUpdatedAtMs,
           cancelled,
+          acpPlanTurnId.length > 0,
         )) this.setSessionMessages(sessionId, messages);
       }
       if (hasTurnContinuation(ev)) {
@@ -2137,6 +2155,13 @@ export class MessageStore {
           this.terminalErrorsBySession.set(sessionId, identity);
         } else {
           this.terminalErrorsBySession.delete(sessionId);
+        }
+        if (acpPlanTurnId.length > 0 && data['isTerminal'] === true) {
+          this.completeLivePlanSnapshotOnDone(sessionId, undefined, acpPlanTurnId, 'interrupted', 0, false, true);
+          const messages = this.messagesBySession.get(sessionId) ?? [];
+          if (applyCodexPlanSnapshotOnDone(messages, undefined, acpPlanTurnId, 'interrupted', 0, false, true)) {
+            this.setSessionMessages(sessionId, messages);
+          }
         }
         if (eventSource === 'codex') {
           const active = this.streamingBySession.get(sessionId);
