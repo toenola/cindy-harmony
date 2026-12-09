@@ -222,7 +222,7 @@ export class AppServices {
   private linkedDevices: Set<string> = new Set();
   /** 应用级 sessions topic 订阅；不能绑在任务列表页面，否则离开页面就漏实时更新。 */
   private sessionSubscribedDevices: Set<string> = new Set();
-  private sessionSubscriptionOperations: Set<string> = new Set();
+  private sessionSubscriptionOperations: Map<string, number> = new Map();
   private sessionSubscriptionRetryCounts: Map<string, number> = new Map();
   private sessionSubscriptionRetryTimers: Map<string, number> = new Map();
   private sessionSnapshotRetryCounts: Map<string, number> = new Map();
@@ -373,6 +373,7 @@ export class AppServices {
     };
     this.teammateRoster = new TeammateRoster(this.client, (device: string): Promise<void> => this.openLink(device));
     this.tasks.attach(this.client);
+    this.tasks.captureActiveSnapshot = (device: string) => this.messages.captureDeviceActiveSnapshot(device);
     this.taskSearch.attach(this.client, this.tasks, (deviceId: string) => this.openLink(deviceId));
     this.taskProjectOrder.attach(
       this.client,
@@ -1278,6 +1279,7 @@ export class AppServices {
 
   /** App 回到前台：已登录才立即重连（未登录不启动网络重试循环）。 */
   onAppForeground(): void {
+    const resumed = !this.appInForeground;
     this.appInForeground = true;
     this.minuteClock.setForeground(true);
     this.sharedRuntime?.setForeground(true);
@@ -1289,6 +1291,12 @@ export class AppServices {
       this.client.connectNow('foreground', true, true);
       if (this.parallelLegacy.getStatus() !== 'stopped') this.parallelLegacy.connectNow('foreground', true, true);
       this.sessionSubscribedDevices.forEach((deviceId: string): void => this.taskProjectAliases.refresh(deviceId));
+      if (resumed && this.client.getStatus() === 'online') {
+        this.syncSessionSubscriptions();
+        const generation = this.sessionSubscriptionGeneration;
+        void this.tasks.resumeSessionSnapshots(this.sessionSubscribedDevices,
+          (deviceId: string): Promise<void> => this.retrySessionSnapshot(deviceId, generation));
+      }
     }
   }
 
@@ -1355,7 +1363,7 @@ export class AppServices {
         continue;
       }
       const generation = this.sessionSubscriptionGeneration;
-      this.sessionSubscriptionOperations.add(deviceId);
+      this.sessionSubscriptionOperations.set(deviceId, generation);
       void this.subscribeSessions(deviceId, generation);
     }
   }
@@ -1660,7 +1668,6 @@ export class AppServices {
         for (let i = 0; i < views.length; i++) {
           if (views[i].online && views[i].remoteControlEnabled) {
             this.newSessionCreations.onCreationTargetReady(views[i].deviceId);
-            void this.messages.hydrateActiveSessions(views[i].deviceId);
           }
         }
         return true;
@@ -1828,7 +1835,9 @@ export class AppServices {
         if (payload !== undefined && typeof payload === 'object' && !Array.isArray(payload)) {
           const statusPayload = payload as Record<string, Object>;
           if (readStr(statusPayload, 'status') === 'closed') {
-            this.inputQueue.noteTurnTerminal(readStr(statusPayload, 'sessionId'), deviceId);
+            const sessionId = readStr(statusPayload, 'sessionId');
+            this.tasks.noteSessionTurnEnded(deviceId, sessionId);
+            this.inputQueue.noteTurnTerminal(sessionId, deviceId);
           }
         }
         break;
@@ -1865,6 +1874,9 @@ export class AppServices {
     this.messages.handleMakerEvent(
       sessionId, record['event'], readStr(record, 'persistId'), deviceId);
     if (isTerminalMakerInputEvent(record['event'])) {
+      if (readStr(recordOrEmpty(record['event']), 'turnScope') !== 'background') {
+        this.tasks.noteSessionTurnEnded(deviceId, sessionId);
+      }
       this.inputQueue.noteTurnTerminal(sessionId, deviceId);
     }
   }
@@ -1873,28 +1885,29 @@ export class AppServices {
     try {
       await this.openLink(deviceId);
       if (!this.sessionSubscriptionStillNeeded(deviceId, generation)) return;
+      if (!this.linkedDevices.has(deviceId)) {
+        this.scheduleSessionSubscriptionRetry(deviceId, generation);
+        return;
+      }
       this.taskProjectAliases.refresh(deviceId);
       await this.client.subscribe(deviceId, [SESSIONS_TOPIC]);
       if (!this.sessionSubscriptionStillNeeded(deviceId, generation)) {
-        await this.unsubscribeSessions(deviceId);
+        if (generation === this.sessionSubscriptionGeneration) await this.unsubscribeSessions(deviceId);
         return;
       }
       this.sessionSubscribedDevices.add(deviceId);
       this.taskProjectAliases.refresh(deviceId);
       this.clearSessionSubscriptionRetry(deviceId);
-      const loaded = await this.tasks.loadSessions(deviceId);
-      if (loaded) {
-        this.clearSessionSnapshotRetry(deviceId);
-      } else if (this.sessionSubscriptionStillNeeded(deviceId, generation)) {
-        this.scheduleSessionSnapshotRetry(deviceId, generation);
-      }
+      await this.retrySessionSnapshot(deviceId, generation);
     } catch (e) {
       if (this.sessionSubscriptionStillNeeded(deviceId, generation)) {
         this.scheduleSessionSubscriptionRetry(deviceId, generation);
       }
     } finally {
-      this.sessionSubscriptionOperations.delete(deviceId);
-      this.syncSessionSubscriptions();
+      if (this.sessionSubscriptionOperations.get(deviceId) === generation) {
+        this.sessionSubscriptionOperations.delete(deviceId);
+        this.syncSessionSubscriptions();
+      }
     }
   }
 
@@ -1939,7 +1952,9 @@ export class AppServices {
   }
 
   private async retrySessionSnapshot(deviceId: string, generation: number): Promise<void> {
+    if (!this.sessionSubscriptionStillNeeded(deviceId, generation) || !this.sessionSubscribedDevices.has(deviceId)) return;
     const loaded = await this.tasks.loadSessions(deviceId);
+    if (!this.sessionSubscriptionStillNeeded(deviceId, generation) || !this.sessionSubscribedDevices.has(deviceId)) return;
     if (loaded) {
       this.clearSessionSnapshotRetry(deviceId);
     } else if (this.sessionSubscriptionStillNeeded(deviceId, generation)) {
@@ -1980,6 +1995,8 @@ export class AppServices {
 
   private resetSessionSubscriptions(): void {
     this.sessionSubscriptionGeneration += 1;
+    this.sessionSubscriptionOperations.clear();
+    this.tasks.resetSessionReads();
     this.sessionSubscribedDevices.clear();
     this.sessionSubscriptionRetryTimers.forEach((timer: number) => clearTimeout(timer));
     this.sessionSnapshotRetryTimers.forEach((timer: number) => clearTimeout(timer));

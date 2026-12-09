@@ -153,6 +153,54 @@ function clientSlots(client: DlClient, peerId: string): Promise<DlError>[] {
 
 export default function v132LinkTests(): void {
   describe('v132LinkAlignment', () => {
+    it('resumes a subscribed task list once and settles running after a complete active snapshot', 0, async (): Promise<void> => {
+      const harness = new LinkHarness();
+      const socket = await harness.online();
+      const tasks = new TaskStore();
+      tasks.attach(harness.client);
+      const lead = parseSession(JSON.parse('{"id":"task","title":"old","status":"active"}') as Record<string, Object>);
+      tasks.upsertSession('desktop', lead);
+      const channel = 'local-db:sessions:activity';
+      const start = JSON.parse('{"sessionId":"task","phase":"running"}') as Object;
+      tasks.handleSessionsPush('desktop', channel, start);
+      const status = (): string => resolveTaskRightStatus(tasks.getLiveActivity('task', 'desktop')?.phase ?? '', false, 0, false);
+      const snapshot = JSON.parse('{"ok":true,"result":{"format":"active-sessions-v2","sessions":[]}}') as Object;
+      const refresh = async (device: string): Promise<void> => { await tasks.loadSessions(device); };
+      try {
+        expect(status()).assertEqual('running');
+        const first = tasks.resumeSessionSnapshots(new Set<string>(['desktop']), refresh);
+        const second = tasks.resumeSessionSnapshots(new Set<string>(['desktop']), refresh);
+        await flushPromises();
+        expect(socket.invocations().length).assertEqual(1);
+        const list = socket.invocations()[0];
+        socket.receive(EnvelopeKind.INVOKE_RESULT,
+          JSON.parse('{"ok":true,"result":[{"id":"task","title":"new","status":"active"}]}') as Object, list.id, list.dst);
+        await flushPromises();
+        const active = socket.invocations()[1];
+        expect((active.payload as Record<string,Object>)['channel']).assertEqual('maker:list-active');
+        const settled = tasks.refreshActiveSessions('desktop');
+        socket.receive(EnvelopeKind.INVOKE_RESULT, snapshot, active.id, active.dst);
+        await settled;
+        await Promise.all([first, second]);
+        expect(tasks.getSessions('desktop')[0].title).assertEqual('new');
+        expect(status()).assertEqual('time');
+        expect(socket.invocations().length).assertEqual(2);
+
+        tasks.handleSessionsPush('desktop', channel, start);
+        expect(status()).assertEqual('running');
+        const stale = tasks.refreshActiveSessions('desktop');
+        await flushPromises();
+        const late = socket.invocations()[2];
+        tasks.noteSessionTurnEnded('desktop', 'task');
+        socket.receive(EnvelopeKind.INVOKE_RESULT,
+          JSON.parse('{"ok":true,"result":[{"sessionId":"task","isTurnRunning":true}]}') as Object, late.id, late.dst);
+        await stale;
+        expect(status()).assertEqual('time');
+      } finally {
+        harness.client.stop();
+      }
+    });
+
     it('shows running from the authoritative Worker list without a modern activity capability', 0, async (): Promise<void> => {
       const harness = new LinkHarness();
       const socket = await harness.online();

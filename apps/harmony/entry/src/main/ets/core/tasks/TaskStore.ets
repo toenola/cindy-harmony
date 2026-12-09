@@ -17,7 +17,7 @@ import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { PresenceSnapshot, DlChannels, Envelope } from '../device-link/DlProtocol';
 import {
   RemoteSession, RemoteSessionRuntimeProfile, DeviceView, parseDeviceView, parseSession, sortSessionsByUpdatedAt,
-  readStr, readObj,
+  readStr, readObj, recordOrEmpty,
 } from './TaskModels';
 import { CachedTaskListDevice } from './TaskListSnapshotStore';
 
@@ -48,6 +48,31 @@ export class TaskStore {
   private sessionLoadOperations: Map<string, Promise<boolean>> = new Map();
   /** 同一设备的运行态补快照 single-flight；撤权/重连通过 sessionLoadRevisions 使旧结果失效。 */
   private activeRefreshOperations: Map<string, Promise<void>> = new Map();
+  private activeRefreshEvents: Map<string, Set<string>> = new Map();
+  captureActiveSnapshot: (device: string) => (running: Map<string, boolean>, complete: boolean) => void =
+    () => () => {};
+
+  resumeSessionSnapshots(subscribed: Set<string>, refresh: (device: string) => Promise<void>): Promise<void[]> {
+    const reads: Promise<void>[] = [];
+    if (this.client?.getStatus() !== 'online') return Promise.all(reads);
+    subscribed.forEach((device: string): void => { reads.push(refresh(device)); });
+    return Promise.all(reads);
+  }
+
+  noteSessionTurnEnded(deviceId: string, sessionId: string): void {
+    this.activeRefreshEvents.get(deviceId)?.add(sessionId);
+    const key = liveActivityKey(deviceId, sessionId);
+    const phase = this.liveActivityBySession.get(key)?.phase;
+    if (phase !== 'running' && phase !== 'needs-interaction') return;
+    this.liveActivityBySession.delete(key);
+    this.notify(false);
+  }
+
+  resetSessionReads(): void {
+    this.sessionLoadOperations.clear();
+    this.activeRefreshOperations.clear();
+    this.activeRefreshEvents.clear();
+  }
   private pendingActivityByDevice: Map<string, Map<string, string>> = new Map();
   /** sessionId 可能跨设备重复；运行态投影使用 deviceId + sessionId 复合键。 */
   private liveActivityBySession: Map<string, SessionLiveActivity> = new Map();
@@ -295,6 +320,7 @@ export class TaskStore {
     this.sessionLoadRevisions.set(deviceId, revision);
     this.sessionLoadOperations.delete(deviceId);
     this.activeRefreshOperations.delete(deviceId);
+    this.activeRefreshEvents.delete(deviceId);
     const activityPrefix = liveActivityKeyPrefix(deviceId);
     const ownedActivityKeys: string[] = [];
     this.liveActivityBySession.forEach((_activity: SessionLiveActivity, key: string) => {
@@ -375,8 +401,7 @@ export class TaskStore {
     this.sessionsByDevice.clear();
     this.botSessionDetails.clear();
     this.sessionLoadRevisions.clear();
-    this.sessionLoadOperations.clear();
-    this.activeRefreshOperations.clear();
+    this.resetSessionReads();
     this.pendingActivityByDevice.clear();
     this.liveActivityBySession.clear();
     this.orcaWorkerActivityHosts.clear();
@@ -447,6 +472,7 @@ export class TaskStore {
     const stateGeneration = this.stateGeneration;
     const revision = (this.sessionLoadRevisions.get(deviceId) ?? 0) + 1;
     const titleRevision = this.titleReadRevisions.get(deviceId) ?? 0;
+    const connection = client.connectionIdentity(deviceId);
     this.sessionLoadRevisions.set(deviceId, revision);
     try {
       const opts = new DlInvokeOptions();
@@ -456,6 +482,7 @@ export class TaskStore {
       opts.args = [200, 'all', includePinned];
       const env = await client.invoke(deviceId, opts);
       if (stateGeneration !== this.stateGeneration
+        || client.connectionIdentity(deviceId) !== connection
         || this.sessionLoadRevisions.get(deviceId) !== revision
         || titleRevision !== (this.titleReadRevisions.get(deviceId) ?? 0)) return false;
       const device = this.devices.get(deviceId);
@@ -590,59 +617,71 @@ export class TaskStore {
     const client = this.client;
     if (!client) return;
     const stateGeneration = this.stateGeneration;
-    const revision = this.sessionLoadRevisions.get(deviceId) ?? 0;
     const device = this.devices.get(deviceId);
     if (device !== undefined && !device.remoteControlEnabled) return;
+    const connection = client.connectionIdentity(deviceId);
+    const events = new Set<string>();
+    this.activeRefreshEvents.set(deviceId, events);
+    const publish = this.captureActiveSnapshot(deviceId);
     try {
       const opts = new DlInvokeOptions();
-      opts.channel = 'maker:list-active';
-      opts.args = [];
+      opts.channel = DlChannels.MAKER_LIST_ACTIVE;
+      const request: Record<string, Object> = {};
+      request['summary'] = true;
+      request['snapshotVersion'] = 2;
+      opts.args = [request];
       const result = unwrapInvokeResult(await client.invoke(deviceId, opts));
-      if (stateGeneration !== this.stateGeneration
-        || revision !== (this.sessionLoadRevisions.get(deviceId) ?? 0)) return;
-      const currentDevice = this.devices.get(deviceId);
-      if (currentDevice !== undefined && !currentDevice.remoteControlEnabled) return;
-      if (!Array.isArray(result)) return;
-      const rows = result as Object[];
+      if (stateGeneration !== this.stateGeneration || connection !== client.connectionIdentity(deviceId)
+        || this.activeRefreshEvents.get(deviceId) !== events) return;
+      const payload = recordOrEmpty(result);
+      const complete = payload['format'] === 'active-sessions-v2' && Array.isArray(payload['sessions']);
+      const rows = complete ? payload['sessions'] : result;
+      if (!Array.isArray(rows)) return;
+      const running = new Map<string, boolean>();
       let changed = false;
-      const activeIds = new Set<string>();
-      for (let i = 0; i < rows.length; i++) {
-        const raw = rows[i];
-        if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue;
-        const row = raw as Record<string, Object>;
+      for (const item of rows as Object[]) {
+        const row = recordOrEmpty(item);
         const sessionId = readStr(row, 'sessionId');
-        const rawRunning = row['isTurnRunning'];
-        if (sessionId.length === 0 || typeof rawRunning !== 'boolean') continue;
-        const activityKey = liveActivityKey(deviceId, sessionId);
-        const current = this.liveActivityBySession.get(activityKey);
-        if (rawRunning) {
-          activeIds.add(sessionId);
-          const activity = current ?? new SessionLiveActivity();
-          if (current === undefined || current.phase !== 'running') {
-            activity.phase = 'running';
-            this.liveActivityBySession.set(activityKey, activity);
-            changed = true;
-          }
-        } else if (current !== undefined && current.phase === 'running') {
-          this.liveActivityBySession.delete(activityKey);
+        const current = row['isTurnRunning'];
+        if (!sessionId || typeof current !== 'boolean') continue;
+        running.set(sessionId, current);
+        if (events.has(sessionId)) continue;
+        const key = liveActivityKey(deviceId, sessionId);
+        const previous = this.liveActivityBySession.get(key);
+        const phase = readStr(row, 'activityPhase');
+        const attention = row['activityAttention'] === true;
+        if (phase === 'needs-interaction' || ((phase === 'completed' || phase === 'error') && attention)) {
+          if (previous?.phase === phase && previous.attention === attention) continue;
+          const activity = new SessionLiveActivity();
+          activity.phase = phase;
+          activity.attention = attention;
+          this.liveActivityBySession.set(key, activity);
+          changed = true;
+        } else if (current || phase === 'running') {
+          if (previous?.phase === 'running') continue;
+          const activity = new SessionLiveActivity();
+          activity.phase = 'running';
+          this.liveActivityBySession.set(key, activity);
+          changed = true;
+        } else if (previous?.phase === 'running' || (complete && previous?.phase === 'needs-interaction')) {
+          this.liveActivityBySession.delete(key);
           changed = true;
         }
       }
-      // Desktop 的结果可能只包含当前活动任务；省略项同样代表该设备已不在运行。
-      // 只清理自己设备、明确属于 running 的投影，避免抹掉 needs-interaction 等状态。
-      const knownSessions = this.sessionsByDevice.get(deviceId) ?? [];
-      for (let i = 0; i < knownSessions.length; i++) {
-        const sessionId = knownSessions[i].id;
-        const activityKey = liveActivityKey(deviceId, sessionId);
-        const current = this.liveActivityBySession.get(activityKey);
-        if (current !== undefined && current.phase === 'running' && !activeIds.has(sessionId)) {
-          this.liveActivityBySession.delete(activityKey);
+      for (const session of this.getSessions(deviceId)) {
+        if (running.has(session.id) || events.has(session.id)) continue;
+        const key = liveActivityKey(deviceId, session.id);
+        const phase = this.liveActivityBySession.get(key)?.phase;
+        if (phase === 'running' || (complete && phase === 'needs-interaction')) {
+          this.liveActivityBySession.delete(key);
           changed = true;
         }
       }
-      if (changed) this.notify();
+      publish(running, complete);
+      if (changed) this.notify(false);
     } catch (_error) {
-      // 老被控端没有可选快照时继续依赖 sessions activity push。
+    } finally {
+      if (this.activeRefreshEvents.get(deviceId) === events) this.activeRefreshEvents.delete(deviceId);
     }
   }
 
@@ -965,9 +1004,11 @@ export class TaskStore {
     const phase = readStr(p, 'phase');
     const attention = p['attention'] === true;
     const interactionKind = readStr(p, 'interactionKind');
+    this.activeRefreshEvents.get(deviceId)?.add(sessionId);
     const previous = this.liveActivityBySession.get(activityKey);
     let activityChanged = false;
-    if ((phase === 'completed' || phase === 'error') && !attention) {
+    if (((phase === 'completed' || phase === 'error') && !attention) || phase === 'idle'
+      || (!phase && p['isRunning'] === false)) {
       activityChanged = this.liveActivityBySession.delete(activityKey);
     } else if ((phase === 'running' || phase === 'needs-interaction' || phase === 'completed' || phase === 'error')
       && (previous === undefined || previous.phase !== phase || previous.attention !== attention

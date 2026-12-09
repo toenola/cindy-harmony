@@ -1681,7 +1681,7 @@ export class MessageStore {
     const devices = new Set<string>();
     this.subscribed.forEach((deviceId: string, sessionId: string) => {
       if (ownerOnly && invokePhysicalPeerId(deviceId) !== deviceId) return;
-      devices.add(deviceId);
+      if (!ownerOnly) devices.add(deviceId);
       void this.resubscribeAndHeal(deviceId, sessionId);
     });
     devices.forEach((deviceId: string) => {
@@ -1752,6 +1752,38 @@ export class MessageStore {
       generationChanged = true;
     });
     if (generationChanged) this.notify();
+  }
+
+  captureDeviceActiveSnapshot(deviceId: string): (running: Map<string, boolean>, complete: boolean) => void {
+    const leases = new Map<string, number>();
+    const revisions = new Map<string, number>();
+    this.subscribed.forEach((owner: string, sessionId: string): void => {
+      if (owner !== deviceId) return;
+      leases.set(sessionId, this.sessionLeaseRevisions.get(sessionId) ?? -1);
+      revisions.set(sessionId, this.runningStateRevisions.get(sessionId) ?? 0);
+    });
+    return (running: Map<string, boolean>, complete: boolean): void => {
+      let changed = false;
+      leases.forEach((lease: number, sessionId: string): void => {
+        if (this.subscribed.get(sessionId) !== deviceId || this.sessionLeaseRevisions.get(sessionId) !== lease
+          || (this.runningStateRevisions.get(sessionId) ?? 0) !== revisions.get(sessionId)) return;
+        const active = running.get(sessionId);
+        if (active === undefined && !complete) return;
+        this.bumpRunningStateRevision(sessionId);
+        if (active === true) {
+          if (this.runningBySession.get(sessionId) !== true) {
+            this.markSessionRunning(sessionId, true);
+            changed = true;
+          }
+        } else if (this.runningBySession.get(sessionId) === true) {
+          this.consumePendingTextDeltaNotification(sessionId);
+          this.makerTurnRunningBySession.delete(sessionId);
+          this.finalizeSessionStreaming(sessionId);
+          changed = true;
+        }
+      });
+      if (changed) this.notify();
+    };
   }
 
   /** 从被控端 active 快照恢复已存在的运行态；终态清理仍由显式 session 探针负责。 */
@@ -2422,7 +2454,7 @@ export class MessageStore {
       if (phase === 'needs-interaction') {
         this.finishStreamingProjection(sessionId);
       }
-    } else if (phase === 'completed' || phase === 'error') {
+    } else if (phase === 'completed' || phase === 'error' || phase === 'idle') {
       this.makerTurnRunningBySession.delete(sessionId);
       this.finalizeSessionStreaming(sessionId);
     } else if (rawRunning === true) {

@@ -192,6 +192,33 @@ async function historySettle(): Promise<void> {
 
 export default function v132HistoryTests(): void {
   describe('v132History', () => {
+    it('settles the open task from the same complete snapshot without overriding a later turn', 0, async (): Promise<void> => {
+      const client = new HistoryMockDlClient();
+      const store = new MessageStore();
+      store.attach(client);
+      await store.openSession('device', 'session');
+      await historySettle();
+      const running = JSON.parse('{"sessionId":"session","phase":"running"}') as Object;
+      const done = JSON.parse('{"sessionId":"session","phase":"completed"}') as Object;
+      const statuses = new Map<string, boolean>();
+      try {
+        store.handleSessionActivity(running, 'device');
+        expect(store.isSessionRunning('session', 'device')).assertTrue();
+        store.captureDeviceActiveSnapshot('device')(statuses, true);
+        expect(store.isSessionRunning('session', 'device')).assertFalse();
+        const old = store.captureDeviceActiveSnapshot('device');
+        store.handleSessionActivity(running, 'device');
+        old(statuses, true);
+        expect(store.isSessionRunning('session', 'device')).assertTrue();
+        const staleRunning = store.captureDeviceActiveSnapshot('device');
+        store.handleSessionActivity(done, 'device');
+        statuses.set('session', true);
+        staleRunning(statuses, true);
+        expect(store.isSessionRunning('session', 'device')).assertFalse();
+      } finally {
+        await store.closeSession('session', 'device');
+      }
+    });
     it('does_not_follow_latest_after_touch_release_while_reading_older_history', 0, () => {
       expect(canFollowLatest(false, false, false, true)).assertFalse();
     });

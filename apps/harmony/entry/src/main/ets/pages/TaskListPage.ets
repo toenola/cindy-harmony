@@ -512,8 +512,7 @@ struct TaskListPage {
     this.refreshProjection();
     void this.refreshProjectOrderForScope();
     AppServices.instance.syncSessionSubscriptions();
-    // Mobile 同源语义：进入列表先做一轮权威对账；push 仍是实时主路径。
-    void this.refreshTaskList(false);
+    if (AppServices.instance.client.getStatus() === 'online') void this.refreshTaskList(false);
     this.unsubs.push(AppServices.instance.minuteClock.subscribe((now: number): void => { this.now = now; }));
     // best-effort push 可能在弱网/订阅恢复窗口丢失；前台可见时低频补拉最终收敛。
     this.taskListReconcileTimer = setInterval(() => {
@@ -2259,7 +2258,7 @@ struct TaskListPage {
 
   /** 10 秒 anti-entropy：每设备 single-flight，失败指数退避到最多 2 分钟。 */
   private reconcileTaskLists(): void {
-    if (this.connectionStatus !== 'online') return;
+    if (!this.pageActive || !AppServices.instance.appInForeground || this.connectionStatus !== 'online') return;
     const devices = AppServices.instance.tasks.deviceList;
     const eligibleDeviceIds: Set<string> = new Set();
     for (let i = 0; i < devices.length; i++) {
