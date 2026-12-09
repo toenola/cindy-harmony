@@ -1378,7 +1378,7 @@ export class AppServices {
     // 鸿蒙端是控制端，不接受被远程控制。
     hello.remoteControlEnabled = false;
     hello.busy = false;
-    hello.capabilities = [ORCA_WORKER_ACTIVITY_CAPABILITY];
+    hello.capabilities = [ORCA_WORKER_ACTIVITY_CAPABILITY, 'shared-task-v2', 'shared-task-extended-guests-v1'];
     return hello;
   }
 
@@ -1801,6 +1801,11 @@ export class AppServices {
         this.tasks.handleSessionsPush(deviceId, channel, payload);
         if (channel === DlChannels.SESSION_ACTIVITY) {
           this.messages.handleSessionActivity(payload, deviceId);
+        } else if (channel === DlChannels.SESSIONS_PATCHED) {
+          const sessionPatch = recordOrEmpty(payload);
+          if (readStr(readObj(sessionPatch, 'patch'), 'status') === 'deleted') {
+            this.messages.forgetHostTurn(deviceId, readStr(sessionPatch, 'sessionId'));
+          }
         } else if (channel === DlChannels.SESSION_ERROR_PERSISTED) {
           this.messages.handleSessionPush(deviceId, channel, payload);
         }
@@ -1871,9 +1876,9 @@ export class AppServices {
     const record = payload as Record<string, Object>;
     const sessionId = readStr(record, 'sessionId');
     if (sessionId.length === 0) return;
-    this.messages.handleMakerEvent(
+    const currentTurn = this.messages.handleMakerEvent(
       sessionId, record['event'], readStr(record, 'persistId'), deviceId);
-    if (isTerminalMakerInputEvent(record['event'])) {
+    if (currentTurn && isTerminalMakerInputEvent(record['event'])) {
       if (readStr(recordOrEmpty(record['event']), 'turnScope') !== 'background') {
         this.tasks.noteSessionTurnEnded(deviceId, sessionId);
       }

@@ -74,6 +74,23 @@ function renderNodeKey(item: RenderItem): string {
 
 export default function v143MessageStateTests(): void {
   describe('v143MessageState', () => {
+    it('keeps the next turn running when an old terminal arrives after its first status', 0, () => {
+      const store = new MessageStore();
+      store.handleMakerEvent('s', wire('{"type":"status","hostTurn":{"runtime":"r","seq":1},'
+        + '"data":{"isRunning":true,"tokenUsage":900,"outputTokens":800}}'));
+      store.handleMakerEvent('s', wire('{"type":"text","data":{"text":"new reply"}}'), 'new');
+      store.handleMakerEvent('s', wire('{"type":"status","hostTurn":{"runtime":"r","seq":2},"data":{"isRunning":true}}'));
+      expect(store.handleMakerEvent('s', wire('{"type":"done","hostTurn":{"runtime":"r","seq":1}}'))).assertFalse();
+      expect(store.getGenerationStatus('s').isRunning).assertTrue();
+      expect(store.getGenerationStatus('s').tokenUsage).assertEqual(0);
+      expect(store.getStreaming('s')?.text).assertEqual('new reply');
+      expect(store.getStreaming('s')?.finished).assertFalse();
+      store.handleMakerEvent('s', wire('{"type":"status","hostTurn":{"runtime":"new","seq":1},"data":{"isRunning":true}}'));
+      expect(store.handleMakerEvent('s', wire('{"type":"error","hostTurn":{"runtime":"r","seq":2}}'))).assertFalse();
+      expect(store.getGenerationStatus('s').isRunning).assertTrue();
+      store.handleMakerEvent('s', wire('{"type":"done","hostTurn":{"runtime":"new","seq":1}}'));
+    });
+
     it('updates streaming tail rows without reloading settled rows or a prepended reading anchor', 0, () => {
       const source = new RenderItemDataSource();
       const events = new RenderListEvents();

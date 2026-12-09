@@ -6,7 +6,7 @@ import { PortableAgentNetClient } from '../../../../packages/agent-net/src/porta
 import { NativeTransport } from '../../../../packages/agent-net/src/nativeTransport';
 import { agentNetStunServer, certificatePayload, certificatePolicyValid } from '../../../../packages/agent-net-protocol/src/index';
 import { fromBase64Url, toBase64Url } from '../../../../packages/agent-net/src/portableBytes';
-import { isIpv4Literal } from '../../../../packages/agent-net/src/doh';
+import { isIpv4Literal, resolveUdpServerCandidatesPortable } from '../../../../packages/agent-net/src/doh';
 import { isUsableIpv6Candidate } from '../../../../packages/agent-net/src/types';
 import { InvokeResultCache } from '../../../../packages/device-link/src/invokeTransfer';
 
@@ -120,7 +120,13 @@ export async function connect(configText, host) {
         // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
         // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.
         createTransport: async options => {
-          transport = await NativeTransport.create(engine,options,
+          transport = await NativeTransport.create(engine, {
+            ...options,
+            resolveUdpServerCandidates: server => resolveUdpServerCandidatesPortable(server, {
+              systemLookup: async address => (await host.resolveRelayAddresses(address))[0] ?? null,
+              systemLookupAll: address => host.resolveRelayAddresses(address),
+            }),
+          },
             async () => sanitizeCandidateIps(JSON.parse(await host.localAddresses())),true);
           const created = transport;
           if (created.supports('stun') || created.supports('relay-udp-v2')) {

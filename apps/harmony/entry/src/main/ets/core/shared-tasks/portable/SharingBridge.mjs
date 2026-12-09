@@ -1,4 +1,3 @@
-// Entry bundled from the fixed 91179cedad package snapshot by build.mjs. Never executes repo JS in a WebView.
 import { AgentNetSharingClient } from '../../../../../../../../../packages/agent-net/src/sharingClient.ts';
 import { AgentNetSharingTransport } from '../../../../../../../../../packages/agent-net/src/sharingTransport.ts';
 import { parseAgentNetSharingInvitation, buildAgentNetSharingInvitation } from '../../../../../../../../../packages/agent-net/src/sharingInvitation.ts';

@@ -1,3 +1,4 @@
+import { HostTurnTracker } from './HostTurnTracker';
 import { copyToolPresentationHints, mergeMissingToolPresentationHints } from './ToolPresentationHints';
 import { modelRequestRetry } from './SessionActivityPresentation';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
@@ -542,6 +543,7 @@ export class MessageStore {
   private runStartedAtBySession: Map<string, number> = new Map();
   /** 远程运行态查询的代次，防止旧快照覆盖在途 maker 事件。 */
   private runningStateRevisions: Map<string, number> = new Map();
+  private hostTurns: HostTurnTracker = new HostTurnTracker();
   /** maker status 的真实 turn 边界；孤儿 Agent 卡只能在本边界内显示。 */
   private makerTurnRunningBySession: Map<string, boolean> = new Map();
   private terminalErrorsBySession: Map<string, TerminalErrorIdentity> = new Map();
@@ -707,6 +709,7 @@ export class MessageStore {
     this.runningBySession.clear();
     this.runStartedAtBySession.clear();
     this.makerTurnRunningBySession.clear();
+    this.hostTurns.clear();
     this.terminalErrorsBySession.clear();
     this.generationStatusBySession.clear();
     this.taskUpdatesBySession.clear();
@@ -846,7 +849,12 @@ export class MessageStore {
     this.evictMemorySession(sessionId); this.notify();
   }
 
+  forgetHostTurn(deviceId: string, sessionId: string): void {
+    if (this.sessionReadAllowed(sessionId, deviceId)) this.hostTurns.forget(sessionId);
+  }
+
   private clearSessionProjectionForDeviceSwitch(sessionId: string): void {
+    this.hostTurns.forget(sessionId);
     const previousSubscribedDeviceId = this.subscribed.get(sessionId);
     this.nextSessionLease(sessionId);
     // 同一个 sessionId 在另一台 Desktop 上重新打开时，先撤销旧设备的 relay 订阅。
@@ -1059,6 +1067,7 @@ export class MessageStore {
   }
 
   private evictMemorySession(sessionId: string): void {
+    this.hostTurns.forget(sessionId);
     this.consumePendingTextDeltaNotification(sessionId);
     this.projectedHistoryGaps.delete(sessionId);
     this.messagesBySession.delete(sessionId);
@@ -1926,11 +1935,11 @@ export class MessageStore {
     event: Object | undefined,
     persistId: string = '',
     deviceId: string = '',
-  ): void {
-    if (event === undefined || typeof event !== 'object') {
-      return;
+  ): boolean {
+    if (event === undefined || event === null || typeof event !== 'object') {
+      return false;
     }
-    if (!this.acceptDeviceScopedSessionEvent(sessionId, deviceId)) return;
+    if (!this.acceptDeviceScopedSessionEvent(sessionId, deviceId)) return true;
     const ev = event as Record<string, Object>;
     const type = readStr(ev, 'type');
     const data = readObj(ev, 'data');
@@ -1939,12 +1948,34 @@ export class MessageStore {
       && data['runtimeActivity'] === 'snapshot') {
       const toolUseId = readStr(data, 'toolUseId');
       const previous = this.livePlanSnapshotsBySession.get(sessionId)?.get(`tool:${toolUseId}`)?.content;
-      if (previous?.['terminalPlanSnapshot'] === true || previous?.['turnCompleted'] === false) return;
+      if (previous?.['terminalPlanSnapshot'] === true || previous?.['turnCompleted'] === false) return false;
+    }
+    const background = readStr(ev, 'turnScope') === 'background';
+    const continuing = hasTurnContinuation(ev);
+    const terminalError = type === 'error' && readBool(data, 'isTerminal', !readBool(data, 'willRetry', false));
+    const turn = background ? 'unstamped' : this.hostTurns.observe(sessionId, type, ev,
+      type === 'status' && data['isRunning'] === true,
+      !continuing && (type === 'done' || terminalError || (type === 'status' && data['isRunning'] === false)));
+    if (turn === 'stale') {
+      if (type === 'done' && eventSource === 'codex' && !continuing && readStr(readObj(data, 'raw'), 'id')) {
+        this.applyCodexDonePlan(sessionId, data);
+        this.notify();
+      }
+      return false;
     }
     this.bumpRunningStateRevision(sessionId);
-
+    const previousTurnEndSeen = this.makerTurnRunningBySession.get(sessionId) !== true;
+    const newTurn = turn === 'next' || turn === 'replaced';
+    if (newTurn) {
+      this.generationStatusBySession.set(sessionId, resetGenerationMetricsForNewTurn(
+        this.generationStatusBySession.get(sessionId) ?? new SessionGenerationStatus()));
+      this.terminalErrorsBySession.delete(sessionId);
+      if (!previousTurnEndSeen && turn === 'replaced') {
+        this.runStartedAtBySession.delete(sessionId);
+        if (!continuing) this.makerTurnRunningBySession.delete(sessionId);
+      }
+    }
     const generation = this.generationStatusBySession.get(sessionId);
-    const background = readStr(ev, 'turnScope') === 'background';
     const resumed = type === 'compact_boundary'
       || ((type === 'text' || type === 'thinking') && readStr(data, 'text').trim().length > 0)
       || (type === 'tool_use' && !readStr(data, 'toolName').startsWith('collab:'));
@@ -1956,7 +1987,7 @@ export class MessageStore {
     if (type === 'status' && background) {
       // A previous turn's background compaction must not overwrite current usage or stop its clock.
       this.notify();
-      return;
+      return true;
     }
 
     if (type === 'agent_task_update') {
@@ -1971,7 +2002,7 @@ export class MessageStore {
         this.taskUpdatesBySession.set(sessionId, next);
         this.notify();
       }
-      return;
+      return true;
     }
 
     if (type === 'compact_boundary') {
@@ -1980,13 +2011,13 @@ export class MessageStore {
       this.consumePendingTextDeltaNotification(sessionId);
       if (!background) this.markSessionRunning(sessionId, true);
       this.appendCompactBoundary(sessionId, data, background);
-      return;
+      return true;
     }
     if (type === 'text') {
       this.markSessionRunning(sessionId, true);
       const delta = readStr(data, 'text');
       if (delta.length === 0) {
-        return;
+        return true;
       }
       const active = this.streamingBySession.get(sessionId);
       const startsNewProjection = active !== undefined && (active.finished
@@ -1997,14 +2028,14 @@ export class MessageStore {
       s.text += delta;
       if (startsNewProjection) this.notify();
       else this.scheduleTextDeltaNotification(sessionId);
-      return;
+      return true;
     }
     if (type === 'tool_use') {
       this.markSessionRunning(sessionId, true);
       this.applyLivePlanToolUse(sessionId, data, persistId);
       const toolUseId = readStr(data, 'toolUseId');
       if (toolUseId.length === 0) {
-        return;
+        return true;
       }
       this.consumePendingTextDeltaNotification(sessionId);
       const active = this.streamingBySession.get(sessionId);
@@ -2034,7 +2065,7 @@ export class MessageStore {
         row.inputText = summarizeText(JSON.stringify(rawInput));
       }
       this.notify();
-      return;
+      return true;
     }
     if (type === 'tool_result' || type === 'tool_result_full') {
       this.consumePendingTextDeltaNotification(sessionId);
@@ -2043,7 +2074,7 @@ export class MessageStore {
       const s = this.streamingBySession.get(sessionId);
       if (s === undefined) {
         this.notify();
-        return;
+        return true;
       }
       const toolUseId = readStr(data, 'toolUseId');
       if (toolUseId.length > 0) {
@@ -2055,14 +2086,14 @@ export class MessageStore {
         }
       }
       this.notify();
-      return;
+      return true;
     }
     if (type === 'thinking') {
       this.consumePendingTextDeltaNotification(sessionId);
       this.markSessionRunning(sessionId, true);
       // thinking 不增量；由落库行（role=thinking）驱动正文渲染。
       this.notify();
-      return;
+      return true;
     }
     if (type === 'status') {
       this.consumePendingTextDeltaNotification(sessionId);
@@ -2070,8 +2101,8 @@ export class MessageStore {
         ? data['isRunning'] as boolean
         : undefined;
       if (isRunning === true) {
-        const isTurnStart = this.makerTurnRunningBySession.get(sessionId) !== true;
-        if (isTurnStart) {
+        const isTurnStart = newTurn || previousTurnEndSeen;
+        if (previousTurnEndSeen) {
           this.sweepTaskUpdatesAtTurnStart(sessionId);
         }
         this.makerTurnRunningBySession.set(sessionId, true);
@@ -2089,7 +2120,7 @@ export class MessageStore {
         }
       }
       this.notify();
-      return;
+      return true;
     }
     const acpPlanTurnId = ev['source'] == null && !background ? readStr(data, 'acpPlanTurnId') : '';
     if (type === 'done') {
@@ -2105,32 +2136,7 @@ export class MessageStore {
           this.materializeStreamingProjection(sessionId, s);
           this.streamingBySession.delete(sessionId);
         }
-        const raw = readObj(data, 'raw');
-        const turnId = acpPlanTurnId || readStr(raw, 'id');
-        const terminalStatus = acpPlanTurnId.length > 0
-          ? (data['stopReason'] === 'end_turn' ? 'completed' : 'interrupted') : readStr(raw, 'status');
-        const planUpdatedAtMs = readNum(data, 'planUpdatedAtMs', 0);
-        const cancelled = readBool(data, 'cancelled', false);
-        const snapshot = acpPlanTurnId.length > 0 ? undefined : data['plan'];
-        this.completeLivePlanSnapshotOnDone(
-          sessionId,
-          snapshot,
-          turnId,
-          terminalStatus,
-          planUpdatedAtMs,
-          cancelled,
-          acpPlanTurnId.length > 0,
-        );
-        const messages = this.messagesBySession.get(sessionId) ?? [];
-        if (applyCodexPlanSnapshotOnDone(
-          messages,
-          snapshot,
-          turnId,
-          terminalStatus,
-          planUpdatedAtMs,
-          cancelled,
-          acpPlanTurnId.length > 0,
-        )) this.setSessionMessages(sessionId, messages);
+        this.applyCodexDonePlan(sessionId, data, acpPlanTurnId);
       }
       if (hasTurnContinuation(ev)) {
         // SDK segment 结束但产品 turn 仍会继续，不能把 Composer 切回停止态。
@@ -2140,12 +2146,11 @@ export class MessageStore {
         this.finalizeSessionStreaming(sessionId);
       }
       this.notify();
-      return;
+      return true;
     }
     if (type === 'error') {
       this.consumePendingTextDeltaNotification(sessionId);
-      const terminal = readBool(data, 'isTerminal', !readBool(data, 'willRetry', false));
-      if (terminal && !hasTurnContinuation(ev)) {
+      if (terminalError && !continuing) {
         // 终止事件带落库身份：错误条展示同一条错误时，历史里按这个身份隐藏（对齐 Mobile terminalError）。
         const errorMessage = readStr(data, 'message');
         if (persistId.length > 0 && errorMessage.length > 0) {
@@ -2176,7 +2181,11 @@ export class MessageStore {
       } else if (!background) {
         const retry = modelRequestRetry(data);
         // A late retry event cannot reopen a turn the host already ended.
-        if (retry !== null && generation?.isRunning === false) return;
+        if (!newTurn && retry !== null && generation?.isRunning === false) return true;
+        if (newTurn || turn === 'first') {
+          this.makerTurnRunningBySession.set(sessionId, true);
+          if (newTurn && previousTurnEndSeen) this.sweepTaskUpdatesAtTurnStart(sessionId);
+        }
         this.markSessionRunning(sessionId, true);
         const status = this.generationStatusBySession.get(sessionId);
         if (status !== undefined && retry !== null) {
@@ -2186,6 +2195,36 @@ export class MessageStore {
       }
       this.notify();
     }
+    return true;
+  }
+
+  private applyCodexDonePlan(sessionId: string, data: Record<string, Object>, acpPlanTurnId: string = ''): void {
+    const raw = readObj(data, 'raw');
+    const turnId = acpPlanTurnId || readStr(raw, 'id');
+    const terminalStatus = acpPlanTurnId
+      ? (data['stopReason'] === 'end_turn' ? 'completed' : 'interrupted') : readStr(raw, 'status');
+    const snapshot = acpPlanTurnId ? undefined : data['plan'];
+    const planUpdatedAtMs = readNum(data, 'planUpdatedAtMs', 0);
+    const cancelled = readBool(data, 'cancelled', false);
+    this.completeLivePlanSnapshotOnDone(
+      sessionId,
+      snapshot,
+      turnId,
+      terminalStatus,
+      planUpdatedAtMs,
+      cancelled,
+      acpPlanTurnId.length > 0,
+    );
+    const messages = this.messagesBySession.get(sessionId) ?? [];
+    if (applyCodexPlanSnapshotOnDone(
+      messages,
+      snapshot,
+      turnId,
+      terminalStatus,
+      planUpdatedAtMs,
+      cancelled,
+      acpPlanTurnId.length > 0,
+    )) this.setSessionMessages(sessionId, messages);
   }
 
   private sweepTaskUpdatesAtTurnStart(sessionId: string): void {

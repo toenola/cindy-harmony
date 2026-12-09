@@ -598,7 +598,7 @@ export default function v132RenderingTests() {
     it('keeps_composer_retry_through_heartbeats_and_clears_on_main_output_or_end', 0, () => {
       const store = new MessageStore();
       const session = 'retry-test';
-      const emit = (event: string): void => store.handleMakerEvent(session, renderingRecord(event));
+      const emit = (event: string): void => { store.handleMakerEvent(session, renderingRecord(event)); };
       emit('{"type":"status","data":{"isRunning":true}}');
       const rateLimit = '{"type":"error","data":{"willRetry":true,"reason":"terminal-rate-limit-retry","retryAttempt":2,"maxRetries":4}}';
       emit(rateLimit);

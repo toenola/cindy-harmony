@@ -3145,6 +3145,27 @@ export default function localUnitTest() {
       expect(store.getMessages(`cached-session-${MAX_CACHED_MESSAGE_SESSIONS}`).length).assertEqual(1);
     });
 
+    it('restores the cached question before its reply at the same host timestamp', 0, () => {
+      const entry = new CachedSessionMessages();
+      entry.deviceId = 'device';
+      entry.sessionId = 'session';
+      const reply = new RemoteMessage();
+      reply.id = 'reply';
+      reply.role = 'assistant';
+      reply.createdAt = '2026-12-10T00:00:00.000Z';
+      reply.rowid = 42;
+      const question = new RemoteMessage();
+      question.id = 'question';
+      question.role = 'user';
+      question.createdAt = reply.createdAt;
+      question.rowid = 41;
+      entry.messages = [reply, question];
+      const snapshot = serializeSessionMessageSnapshot('account', [entry]) ?? '';
+      const restored = parseSessionMessageSnapshot(snapshot, 'account');
+      expect(restored[0].messages.map((message: RemoteMessage): string => message.id).join(','))
+        .assertEqual('question,reply');
+    });
+
     it('roundTripsStructuredRecentMessageCacheAndStripsHeavyMediaBytes', 0, () => {
       const messages: RemoteMessage[] = [];
       for (let i = 0; i < MAX_CACHED_SESSION_MESSAGES + 2; i++) {
