@@ -1,3 +1,6 @@
+import { MakerMemoryEntrySheet } from '../components/task/MakerMemoryEntrySheet';
+import { MemoryReceiptsFooter } from '../components/task/MemoryReceiptsFooter';
+import { MemoryEntryTarget, MemoryReceipt, canOpenMemoryReceipt, visibleMemoryReceipts } from '../core/messages/MakerMemoryEntry';
 import { OrcaDispatchTarget, ORCA_DISPATCH_NAME_LIMIT, resolveOrcaDispatchTargets,
   truncateOrcaDispatchName } from '../core/messages/OrcaDispatchPresentation';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
@@ -784,6 +787,10 @@ export struct TaskPageContent {
   @Prop dispatchWorkers: OrcaWorker[] = [];
   onOpenDispatchWorker: (id: string) => void = (_id: string): void => {};
   @State private expandedDispatchReplies: string[] = [];
+  @State private memoryEntry: MemoryEntryTarget | undefined = undefined;
+  @State private memoryEntryCloseSignal: number = 0;
+  private memoryEntryScope?: TaskPresentationScope;
+  private memoryEntryRoute: number = 0;
   resolveSourceTask: (target: TaskSourceTarget) => TaskSourceTarget = (target: TaskSourceTarget): TaskSourceTarget => target;
   onDetailBack: (() => void) | undefined = undefined;
   onSelectSideChat?: (device: string, sessionId: string) => void;
@@ -1258,6 +1265,7 @@ export struct TaskPageContent {
 
   private onPaneActiveChanged(): void {
     if (!this.paneActive) {
+      this.memoryEntry = undefined;
       this.sideChatBusy = false; this.sideChatPickerOpen = false; this.sideChatLoadGeneration++; this.sideChatLoading = false;
       this.invalidatePageVoice();
     }
@@ -1697,6 +1705,7 @@ export struct TaskPageContent {
     this.anchoredReplyKey = '';
     this.explicitReplyBottomKey = '';
     this.expandedDispatchReplies = [];
+    this.memoryEntry = undefined;
     this.hasNewMessages = false;
     this.visibleStartIndex = 0;
     this.visibleEndIndex = -1;
@@ -1730,11 +1739,13 @@ export struct TaskPageContent {
     this.syncMessagePresentationSources();
     this.syncTeammate();
     this.unsubs.push(AppServices.instance.onStatus(() => {
+      if (this.memoryEntry !== undefined && !this.memoryEntryScopeActive()) this.memoryEntry = undefined;
       this.syncMessagePresentationSources();
       this.syncTeammate();
     }));
     this.unsubs.push(AppServices.instance.auth.onChanged(() => {
       if (this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) {
+        this.memoryEntry = undefined;
         this.retireCatalogs();
         this.invalidatePageVoice();
       }
@@ -1850,6 +1861,7 @@ export struct TaskPageContent {
     this.shareSelectionCount = 0;
     this.shareSelectionBusy = false;
     this.subagentDetailKey = '';
+    this.memoryEntry = undefined;
     this.imageQueue.cancelPicking();
     this.fileQueue.cancelPicking();
     this.remoteFileService.release();
@@ -2597,7 +2609,8 @@ export struct TaskPageContent {
     return false;
   }
 
-  private async invokeContextRpc(channel: string, args: Object[], capabilityDevice: string | undefined = undefined): Promise<Object | undefined> {
+  private async invokeContextRpc(channel: string, args: Object[], capabilityDevice: string | undefined = undefined,
+    stillActive?: () => boolean): Promise<Object | undefined> {
     if (this.isCreationBlockingRemoteOps()) {
       throw new Error('任务创建完成后才能修改任务设置');
     }
@@ -2615,6 +2628,7 @@ export struct TaskPageContent {
         || this.sessionId !== sessionId || RelayRoute.instance.generation !== route || AppServices.instance.auth.cacheAccountId !== accountId) {
         throw new DlError('CANCELLED', 'Task scope changed');
       }
+      if (stillActive !== undefined && !stillActive()) throw new DlError('CANCELLED', 'Panel closed');
       if (isRuntimeRouteMutation(channel) && this.runtimeRouteLocked()) {
         throw new DlError('CANCELLED', this.v12String('v132_remote_runtime_read_only'));
       }
@@ -8926,6 +8940,7 @@ export struct TaskPageContent {
   }
 
   private activePaneSheet(): string {
+    if (this.memoryEntry !== undefined) return 'memory-entry';
     if (this.workerCreateOpen) return 'worker-create';
     if (this.questionNavigatorOpen) return 'questions';
     if (this.sideChatPickerOpen) return 'side-chats';
@@ -8950,6 +8965,7 @@ export struct TaskPageContent {
       return;
     }
     switch (this.activePaneSheet()) {
+      case 'memory-entry': this.memoryEntryCloseSignal += 1; break;
       case 'side-chats': this.sideChatPickerOpen = false; break;
       case 'worker-create': this.workerCreateOpen = false; break;
       case 'questions': this.questionNavigatorOpen = false; break;
@@ -9132,7 +9148,16 @@ export struct TaskPageContent {
 
   @Builder
   sessionPaneSheets() {
-    if (this.activePaneSheet() === 'composer') {
+    if (this.memoryEntry !== undefined) {
+      MakerMemoryEntrySheet({ target: this.memoryEntry, closeSignal: this.memoryEntryCloseSignal,
+        online: !this.deviceDisabled && AppServices.instance.client.getStatus(this.deviceId) === 'online',
+        keyboardInset: this.paneKeyboardInset,
+        invoke: (channel: string, args: Object[], active: () => boolean): Promise<Object | undefined> =>
+          this.invokeContextRpc(channel, args, undefined, active),
+        scopeActive: (): boolean => this.memoryEntryScopeActive(),
+        onClose: (): void => { this.memoryEntry = undefined; } })
+        .onAppear(() => this.clearFocusForPaneSheet())
+    } else if (this.activePaneSheet() === 'composer') {
       this.composerControlsSheet()
     } else if (this.activePaneSheet() === 'worker-create') {
       BoundWorkerSheet({ binding: this.workerSheetBinding((): void => { this.workerCreateOpen = false; }),
@@ -14557,6 +14582,11 @@ export struct TaskPageContent {
         this.orcaDispatchLine(item.key, this.dispatchTargets(item))
       }
 
+      if (!reserveSelectionSpace && item.kind === 'assistant' && item.body.trim()
+        && (item.memoryReads.length > 0 || item.memoryWrites.length > 0)) {
+        this.messageMemoryReceipts(item)
+      }
+
       // iOS 操作栏顺序：user 为时间→复制→分叉→更多，assistant 为复制→分叉→更多→时间→用量。
       if (!reserveSelectionSpace && this.hasMessageActions(item)) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center,
@@ -14599,6 +14629,44 @@ export struct TaskPageContent {
     .clickEffect(reserveSelectionSpace ? UI_LIST_CLICK_EFFECT : undefined)
     .onClick(() => {
       if (reserveSelectionSpace) this.toggleShareSelection(item);
+    })
+  }
+
+  private companionMemoryReceipts(): boolean {
+    return this.isTeammateConversation() || this.session()?.source === 'bot';
+  }
+
+  private memoryEntryScopeActive(): boolean {
+    return this.memoryEntry !== undefined && this.memoryEntryScope !== undefined
+      && this.isCurrentPresentationScope(this.memoryEntryScope)
+      && RelayRoute.instance.generation === this.memoryEntryRoute
+      && !AppServices.instance.isSharedTaskPeer(this.deviceId);
+  }
+
+  private openMemoryEntry(receipt: MemoryReceipt): void {
+    if (!this.paneActive || this.shareSelectionActive || this.activePaneSheet()
+      || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch
+      || !canOpenMemoryReceipt(receipt, AppServices.instance.isSharedTaskPeer(this.deviceId),
+        this.companionMemoryReceipts())) return;
+    const session = this.session();
+    const entry = new MemoryEntryTarget();
+    entry.filename = receipt.filename;
+    entry.title = receipt.title;
+    entry.scope = receipt.scope;
+    entry.workingDir = session?.workingDir ?? '';
+    entry.remoteHostId = session?.remoteHostId ?? '';
+    this.memoryEntryScope = this.presentationScope();
+    this.memoryEntryRoute = RelayRoute.instance.generation;
+    this.memoryEntry = entry;
+  }
+
+  @Builder
+  messageMemoryReceipts(item: RenderMessageItem) {
+    MemoryReceiptsFooter({
+      reads: visibleMemoryReceipts(item.memoryReads, AppServices.instance.isSharedTaskPeer(this.deviceId)),
+      writes: visibleMemoryReceipts(item.memoryWrites, AppServices.instance.isSharedTaskPeer(this.deviceId)),
+      guest: AppServices.instance.isSharedTaskPeer(this.deviceId), companion: this.companionMemoryReceipts(),
+      onOpen: (receipt: MemoryReceipt): void => this.openMemoryEntry(receipt),
     })
   }
 

@@ -332,7 +332,9 @@ export function messageListItemPresentationState(item: RenderItem): string {
       String(message.isTurnFinalAssistant), String(message.hidden), textRevision(message.message?.sessionId ?? ''),
       textRevision(message.message?.createdAt ?? ''), textRevision(JSON.stringify(message.images)),
       textRevision(JSON.stringify(message.files)), message.errorGuidance, message.errorProviderId,
-      message.orcaDispatch.length > 0 ? textRevision(JSON.stringify(message.orcaDispatch)) : '', textRevision(JSON.stringify(message.message?.systemCardData ?? null))].join(':');
+      message.orcaDispatch.length > 0 ? textRevision(JSON.stringify(message.orcaDispatch)) : '',
+      message.memoryReads.length > 0 ? textRevision(JSON.stringify(message.memoryReads)) : '',
+      message.memoryWrites.length > 0 ? textRevision(JSON.stringify(message.memoryWrites)) : '', textRevision(JSON.stringify(message.message?.systemCardData ?? null))].join(':');
   }
   if (item.type === 'subagent_group') {
     const group = item as RenderSubagentGroupItem;

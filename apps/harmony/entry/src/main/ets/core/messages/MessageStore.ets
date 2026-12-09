@@ -3253,9 +3253,21 @@ export class MessageStore {
         list.sort(sortMessagesAsc);
         this.setSessionMessages(sessionId, list);
         changed = true;
-      } else if (mergeToolMessageHints(list[existingIndex], message)) {
-        this.setSessionMessages(sessionId, list.slice());
-        changed = true;
+      } else {
+        const existing = list[existingIndex];
+        let receiptChanged = false;
+        if (existing.role === 'assistant' && message.role === 'assistant') {
+          for (const key of ['memoryReads', 'botLearning']) {
+            const incoming = message.agentMeta[key];
+            if (incoming === undefined || JSON.stringify(existing.agentMeta[key]) === JSON.stringify(incoming)) continue;
+            existing.agentMeta[key] = incoming;
+            receiptChanged = true;
+          }
+        }
+        if (mergeToolMessageHints(existing, message) || receiptChanged) {
+          this.setSessionMessages(sessionId, list.slice());
+          changed = true;
+        }
       }
       if (list[existingIndex].agentTaskStatus.length === 0
         && message.agentTaskStatus.length > 0) {

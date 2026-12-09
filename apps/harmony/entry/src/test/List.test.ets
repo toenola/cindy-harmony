@@ -1,3 +1,4 @@
+import v151MemoryTests from './V151Memory.test';
 import uiSurfaceRecipesTests from './UiSurfaceRecipes.test';
 import workerSheetLayoutTests from './WorkerSheetLayout.test';
 import v143MessageStateTests from './V143MessageState.test';
@@ -47,6 +48,7 @@ import v133PresentationTests from './V133Presentation.test';
 
 export default function testsuite() {
   v143MessageStateTests();
+  v151MemoryTests();
   v143VisualsTests();
   v143VisualsBatch2Tests();
   v143PickerDeviceFixesTests();

@@ -1,3 +1,4 @@
+import { MemoryReceipt, projectMemoryReceipts } from './MakerMemoryEntry';
 import { OrcaDispatchCall, OrcaDispatchTask, collectOrcaDispatchTasks, dispatchCall } from './OrcaDispatchPresentation';
 /**
  * 消息渲染模型构建器（ArkTS 精简版）。
@@ -201,6 +202,8 @@ export class RenderMessageItem extends RenderItem {
   isTurnFinalAssistant: boolean = false;
   orcaCard: OrcaCollabPresentation | null = null;
   orcaDispatch: OrcaDispatchTask[] = [];
+  memoryReads: MemoryReceipt[] = [];
+  memoryWrites: MemoryReceipt[] = [];
   errorGuidance: string = '';
   errorProviderId: string = '';
   /** 提问历史的结构化分类；页面据此绘制卡片，不重新解析 JSON 或 Markdown。 */
@@ -2193,6 +2196,8 @@ function buildLinearRenderItems(
       ? richPartMarkdownBlocks(item.richParts) : parseMessageMarkdown(identity, item.body);
     item.message = m;
     if (item.kind === 'assistant') {
+      if (m.agentMeta['memoryReads'] !== undefined) item.memoryReads = projectMemoryReceipts(m.agentMeta['memoryReads'], false);
+      if (m.agentMeta['botLearning'] !== undefined) item.memoryWrites = projectMemoryReceipts(m.agentMeta['botLearning'], true);
       item.isTurnFinalAssistant = rawIdentity.length > 0 && finalAssistantIds.has(rawIdentity);
     }
     if (item.kind === 'error') {
