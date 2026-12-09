@@ -1,6 +1,10 @@
 {
   "string": [
     {"name":"v151_pi_restore_timeout_queued","value":"Pi timed out while resuming this task. Your message hasn’t been sent and is still queued."},
+    {"name":"v151_pi_context_unverified","value":"Context window unverified"},
+    {"name":"v151_pi_context_reselect","value":"Choose a model with a known context window, or set this model’s window on the task computer and select it again. Then resend your message."},
+    {"name":"v151_worktree_remote_branches","value":"Remote branches"},
+    {"name":"v151_worktree_local_branches","value":"Local branches"},
     {"name":"v143_tool_wait","value":"Waited"},
     {"name":"v143_other_computer","value":"another computer"},
     {"name":"v143_task_move_title","value":"Moved from %s to %s"},

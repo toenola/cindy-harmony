@@ -1,9 +1,33 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { NewSessionWorktreeInvoke, WorktreeReservation, cancelWorktreeReservation,
-  parseWorktreeTarget, requestWorktreePath, verifyWorktreeReservation, WorktreeTargetUnavailable, worktreeCreateOptions } from '../main/ets/core/tasks/NewSessionWorktree';
+  displayWorktreeBranch, parseNewSessionWorktreeBranches, worktreeReservation, parseWorktreeTarget, requestWorktreePath, verifyWorktreeReservation, WorktreeTargetUnavailable, worktreeCreateOptions } from '../main/ets/core/tasks/NewSessionWorktree';
 
 export default function newSessionWorktreeTests(): void {
   describe('newSessionWorktree', (): void => {
+    it('keeps fetched branch refs distinct from local branches and sends the full remote ref', 0, async (): Promise<void> => {
+      const raw = JSON.parse('{"branches":["main"],"remoteDefaultBranch":"refs/remotes/origin/main","remoteBranches":["refs/remotes/origin/main","refs/remotes/upstream/main","main"]}') as Object;
+      const branches = parseNewSessionWorktreeBranches(raw);
+      expect(branches.local.join(',')).assertEqual('main');
+      expect(branches.remote.join(',')).assertEqual('refs/remotes/origin/main,refs/remotes/upstream/main');
+      expect(displayWorktreeBranch(branches.remote[1])).assertEqual('upstream/main');
+      const record = worktreeReservation('session', '/repo', branches.remote[1]);
+      const invoke: NewSessionWorktreeInvoke = async (channel, args): Promise<Object | undefined> => {
+        expect(channel).assertEqual('worktree:create');
+        expect((args[0] as WorktreeReservation).sourceBranch).assertEqual('refs/remotes/upstream/main');
+        const meta: Record<string, Object> = {};
+        meta['path'] = '/worktrees/task';
+        meta['sessionId'] = record.sessionId;
+        meta['baseRepo'] = record.baseRepo;
+        meta['sourceBranch'] = record.sourceBranch;
+        meta['recoveryKey'] = record.recoveryKey;
+        const reply: Record<string, Object> = {};
+        reply['ok'] = true;
+        reply['meta'] = meta;
+        return reply;
+      };
+      expect(await requestWorktreePath(invoke, record)).assertEqual('/worktrees/task');
+    });
+
     // Unit: production wire projection, absent from ordinary creation tests.
     // Minimal gap: a precreated path must not replace the original project or leak into dialogue.
     it('projects a confirmed worktree path only for project creation', 0, (): void => {

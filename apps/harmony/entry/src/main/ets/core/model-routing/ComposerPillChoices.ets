@@ -1,3 +1,4 @@
+import { orderEffortsForDisplay } from '../ComposerCatalog';
 import { PickerPillPresentation } from './ModelPickerPresentation';
 import { MODEL_SPEED_ULTRAFAST } from '../tasks/ModelSpeed';
 
@@ -20,7 +21,7 @@ export function composerPillChoices(pill: PickerPillPresentation, allowedSpeeds:
   effortLabel: (id: string) => string, speedLabel: (id: string) => string): ComposerPillChoice[] {
   const choices: ComposerPillChoice[] = [];
   if (pill.efforts.length > 1) {
-    for (const id of pill.efforts) {
+    for (const id of orderEffortsForDisplay(pill.efforts)) {
       const choice = new ComposerPillChoice();
       choice.group = 'effort';
       choice.id = id;

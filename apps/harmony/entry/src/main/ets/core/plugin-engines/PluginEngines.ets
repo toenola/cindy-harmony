@@ -101,6 +101,7 @@ export class PluginUsageWindow {
   label: string = '';
   remainingPercent: number = 0;
   resetsAt: number = 0;
+  models: string[] | undefined = undefined;
 }
 
 export class PluginUsageBalance {
@@ -138,6 +139,10 @@ export function normalizePluginUsage(value: Object | undefined): PluginUsage | n
         || window.remainingPercent < 0 || window.remainingPercent > 100
         || (row['resetsAt'] !== undefined && !validTimestamp(resetsAt))) return null;
       window.resetsAt = Number.isFinite(resetsAt) ? resetsAt : 0;
+      if (Array.isArray(row['models'])) {
+        window.models = (row['models'] as Object[]).filter((model: Object): boolean => typeof model === 'string')
+          .map((model: Object): string => String(model));
+      }
       usage.windows.push(window);
     }
   }

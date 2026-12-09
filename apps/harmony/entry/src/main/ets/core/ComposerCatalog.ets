@@ -7,6 +7,14 @@
 
 import { readBool, readNum, readObj, readStr, recordOrEmpty } from './tasks/TaskModels';
 
+const DISPLAY_EFFORT_ORDER: string[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+
+export function orderEffortsForDisplay(efforts: string[]): string[] {
+  if (efforts.some((effort: string): boolean => !DISPLAY_EFFORT_ORDER.includes(effort))) return efforts;
+  return efforts.slice().sort((a: string, b: string): number =>
+    DISPLAY_EFFORT_ORDER.indexOf(a) - DISPLAY_EFFORT_ORDER.indexOf(b));
+}
+
 export class ComposerChoiceOption {
   id: string = '';
   label: string = '';
@@ -16,6 +24,8 @@ export class ComposerChoiceOption {
 export class ComposerModelOption {
   id: string = '';
   pickerHarness: string = '';
+  piContextUnverified: boolean = false;
+  fallbackOnlyDefaultProvider: boolean = false;
   pickerConfigurationId: string = '';
   pickerEffort: string = '';
   pickerFast: boolean = false;
@@ -437,6 +447,10 @@ export function parseProviderModelOptions(
       option.suspended = suspended || readBool(model, 'disabled', false) || readStr(model, 'status') === 'retired';
       option.selectedRoute = isSelected;
       const auth = readObj(provider, 'auth');
+      option.fallbackOnlyDefaultProvider = providerId === 'xai' || readStr(auth, 'native') === 'xai';
+      const override = readNum(model, 'contextWindowOverride', 0);
+      option.piContextUnverified = agent === 'pi' && provider['source'] === 'user'
+        && model['contextWindowVerified'] !== true && !(Number.isFinite(override) && override > 0);
       option.openAiSubscription = readStr(auth, 'method') === 'oauth'
         && (providerId === 'openai' || readStr(auth, 'native') === 'codex');
       const rawEfforts = model['efforts'];
@@ -574,6 +588,8 @@ export function pickerConfiguredOption(option: ComposerModelOption, id: string, 
   const configured = new ComposerModelOption();
   configured.id = option.id;
   configured.pickerHarness = option.pickerHarness;
+  configured.piContextUnverified = option.piContextUnverified;
+  configured.fallbackOnlyDefaultProvider = option.fallbackOnlyDefaultProvider;
   configured.pickerRecommendedHarness = option.pickerRecommendedHarness;
   configured.pickerNativeApi = option.pickerNativeApi;
   configured.pickerOutboundApi = option.pickerOutboundApi;

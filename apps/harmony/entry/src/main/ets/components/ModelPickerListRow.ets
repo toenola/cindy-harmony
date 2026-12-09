@@ -14,6 +14,7 @@ const MODEL_ROW_START_PADDING = 12;
 @Component
 export struct ModelPickerListRow {
   @Prop modelName: string = '';
+  @Prop contextUnverified: boolean = false;
   @Prop providerName: string = '';
   @Prop providerIconUrl: string = '';
   @Prop showConfigure: boolean = true;
@@ -93,21 +94,28 @@ export struct ModelPickerListRow {
                 .position({ x: remoteSignalLeft(0, UI_ICON_SIZE_COMPACT), y: remoteSignalTop(0, UI_ICON_SIZE_COMPACT) })
             }
           }.width(MODEL_ROW_LEADING).height(UI_ICON_SIZE_COMPACT).flexShrink(0)
-          Row({ space: MODEL_ROW_TITLE_MARK_SPACE }) {
-            Text(this.modelName).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
-              .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-            if (agentHarnessMark(this.harness) !== '') {
-              Image(agentHarnessMark(this.harness)).width(MODEL_ROW_HARNESS_MARK).height(MODEL_ROW_HARNESS_MARK)
-                .objectFit(ImageFit.Contain).flexShrink(0).accessibilityLevel('no')
-                .colorFilter(markInkFilter(this.getUIContext().getHostContext(), $r('app.color.text_tertiary')))
+          Column({ space: 2 }) {
+            Row({ space: MODEL_ROW_TITLE_MARK_SPACE }) {
+              Text(this.modelName).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
+                .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+              if (agentHarnessMark(this.harness) !== '') {
+                Image(agentHarnessMark(this.harness)).width(MODEL_ROW_HARNESS_MARK).height(MODEL_ROW_HARNESS_MARK)
+                  .objectFit(ImageFit.Contain).flexShrink(0).accessibilityLevel('no')
+                  .colorFilter(markInkFilter(this.getUIContext().getHostContext(), $r('app.color.text_tertiary')))
+              }
+            }.alignItems(VerticalAlign.Center)
+            if (this.contextUnverified) {
+              Text($r('app.string.v151_pi_context_unverified')).fontSize(UI_FONT_CAPTION)
+                .fontColor($r('app.color.text_secondary'))
             }
-          }.flexShrink(1).alignItems(VerticalAlign.Center)
+          }.flexShrink(1).alignItems(HorizontalAlign.Start)
         }.width('100%').alignItems(VerticalAlign.Center)
       }.type(ButtonType.Normal).layoutWeight(1).constraintSize({ minHeight: 48 })
         .padding({ left: MODEL_ROW_START_PADDING, right: 4, top: 4, bottom: 4 }).backgroundColor(Color.Transparent)
         .clickEffect(UI_LIST_CLICK_EFFECT).enabled(this.available)
         .accessibilityText([this.modelName, this.providerName, this.harness, this.effort].filter((part: string): boolean =>
           part.length > 0).join(' · '))
+        .accessibilityDescription(this.contextUnverified ? $r('app.string.v151_pi_context_unverified') : '')
         .accessibilitySelected(this.selected).onClick(() => this.onPick())
       if (this.effort && this.effortMenuReady()) {
         Button() {
