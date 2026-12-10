@@ -24,6 +24,7 @@ import { SharedTaskReadyTransport } from './shared-tasks/SharedTaskGuestClient';
 import { parseSession } from './tasks/TaskModels';
 import { IncomingComposerDraftBridge } from './incoming-share/IncomingComposerDraftBridge';
 import { createHarmonyIncomingComposerBridge } from './incoming-share/HarmonyIncomingComposer';
+import { CompanionReplyTargetPreference } from './messages/CompanionReplyTargetPreference';
 import { PromptRecommendationPreference } from './messages/PromptRecommendationPreference';
 import { parseRelayJoinLink } from './device-link/RelayJoinLink';
 import { AgentNetSocket } from './device-link/AgentNetSocket';
@@ -149,6 +150,7 @@ export class AppServices {
   readonly richAnswerMemory: RichInteractionMemory = new RichInteractionMemory(this.richAnswerStorage);
   readonly richAnswerSubmissions: RichSubmissionController = new RichSubmissionController(this.richAnswerMemory);
   readonly taskListPreferences: TaskListPreferenceStore = new TaskListPreferenceStore();
+  readonly companionReplyTargetPreference: CompanionReplyTargetPreference = new CompanionReplyTargetPreference();
   readonly promptRecommendationPreference: PromptRecommendationPreference = new PromptRecommendationPreference();
   readonly sideChats: SideChatStore;
   readonly taskForks: TaskForkStore = new TaskForkStore();
@@ -953,6 +955,7 @@ export class AppServices {
       this.taskForks.init(context),
       this.sideChats.init(context),
       this.promptRecommendationPreference.init(context),
+      this.companionReplyTargetPreference.init(context),
       this.remoteModelPreferences.init(context),
       this.modelDisplayNames.init(context),
       this.taskListSnapshot.init(context),
@@ -1255,7 +1258,7 @@ export class AppServices {
       'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task',
       'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript',
       'maker:schedule:list', 'maker:schedule:get', 'maker:schedule:list-runs',
-      'maker:provider:list', 'provider-group:remote'];
+      'maker:provider:list', 'provider-group:remote', 'maker:bot-delegations:list'];
     const scope = this.moduleScope;
     const authorized = (): boolean => scope.length > 0 && this.moduleScope === scope
       && (current === undefined || current()) && this.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
@@ -1984,7 +1987,8 @@ export class AppServices {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, outcome));
       return;
     }
-    if (channel === 'maker:schedule:event' || channel === 'maker:remote-resources:changed' || channel === PROJECT_ALIASES_CHANGED
+    if (channel === 'maker:schedule:event' || channel === 'maker:remote-resources:changed'
+      || channel === 'maker:bot-delegation:changed' || channel === PROJECT_ALIASES_CHANGED
       || channel === 'maker:model-favorites:changed' || channel === 'maker:provider:changed'
       || channel === 'maker:model-catalog:changed') {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, payload));

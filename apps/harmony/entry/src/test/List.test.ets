@@ -1,3 +1,4 @@
+import v151CompanionSettingsTests from './V151CompanionSettings.test';
 import v151HomeTests from './V151Home.test';
 import v151MemoryTests from './V151Memory.test';
 import composerDraftSyncTests from './ComposerDraftSync.test';
@@ -52,6 +53,8 @@ export default function testsuite() {
   composerDraftSyncTests();
   v143MessageStateTests();
   v151MemoryTests();
+  v151CompanionSettingsTests();
+
   v143VisualsTests();
   v143VisualsBatch2Tests();
   v143PickerDeviceFixesTests();

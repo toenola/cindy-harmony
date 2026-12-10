@@ -333,6 +333,7 @@ export function messageListItemPresentationState(item: RenderItem): string {
       textRevision(message.message?.createdAt ?? ''), textRevision(JSON.stringify(message.images)),
       textRevision(JSON.stringify(message.files)), message.errorGuidance, message.errorProviderId,
       message.orcaDispatch.length > 0 ? textRevision(JSON.stringify(message.orcaDispatch)) : '',
+      message.companionReplyQuote === null ? '' : textRevision(JSON.stringify(message.companionReplyQuote)),
       message.memoryReads.length > 0 ? textRevision(JSON.stringify(message.memoryReads)) : '',
       message.memoryWrites.length > 0 ? textRevision(JSON.stringify(message.memoryWrites)) : '', textRevision(JSON.stringify(message.message?.systemCardData ?? null))].join(':');
   }

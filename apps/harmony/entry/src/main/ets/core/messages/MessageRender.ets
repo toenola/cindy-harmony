@@ -1,3 +1,4 @@
+import type { CompanionReplyQuote } from './CompanionReplyQuote';
 import { MemoryReceipt, projectMemoryReceipts } from './MakerMemoryEntry';
 import { OrcaDispatchCall, OrcaDispatchTask, collectOrcaDispatchTasks, dispatchCall } from './OrcaDispatchPresentation';
 /**
@@ -202,6 +203,7 @@ export class RenderMessageItem extends RenderItem {
   isTurnFinalAssistant: boolean = false;
   orcaCard: OrcaCollabPresentation | null = null;
   orcaDispatch: OrcaDispatchTask[] = [];
+  companionReplyQuote: CompanionReplyQuote | null = null;
   memoryReads: MemoryReceipt[] = [];
   memoryWrites: MemoryReceipt[] = [];
   errorGuidance: string = '';

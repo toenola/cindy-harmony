@@ -154,6 +154,7 @@ export class StreamingMessage {
   sessionId: string = '';
   /** maker:event 顶层持久消息身份；用于只清理真正对应的 live 投影。 */
   persistId: string = '';
+  replyToClientId: string = '';
   /** 正文 delta 累积。 */
   text: string = '';
   /** 流式 tool 行（tool_use 事件增量，按 toolUseId 去重）。 */
@@ -2041,6 +2042,8 @@ export class MessageStore {
           && active.persistId !== persistId));
       if (startsNewProjection) this.consumePendingTextDeltaNotification(sessionId);
       const s = this.ensureStreaming(sessionId, persistId);
+      const replyToClientId = readStr(readObj(ev, 'agentMeta'), 'replyToClientId');
+      if (replyToClientId) s.replyToClientId = replyToClientId;
       s.text += delta;
       if (startsNewProjection) this.notify();
       else this.scheduleTextDeltaNotification(sessionId);
@@ -2356,6 +2359,7 @@ export class MessageStore {
       assistant.role = 'assistant';
       assistant.createdAt = streaming.createdAt;
       assistant.content = sanitizeInternalOutput(streaming.text);
+      if (streaming.replyToClientId) assistant.agentMeta['replyToClientId'] = streaming.replyToClientId;
       assistant.isStreaming = false;
       if (index >= 0) list[index] = assistant;
       else list.push(assistant);
@@ -2806,6 +2810,8 @@ export class MessageStore {
       tm.createdAt = known?.createdAt ?? s.createdAt;
       tm.rowid = known?.rowid ?? 0;
       tm.content = sanitizeStreamingOutput(s.text);
+      const replyToClientId = s.replyToClientId || readStr(known?.agentMeta, 'replyToClientId');
+      if (replyToClientId) tm.agentMeta['replyToClientId'] = replyToClientId;
       tm.isStreaming = isStreaming;
       tmp.push(tm);
     }
