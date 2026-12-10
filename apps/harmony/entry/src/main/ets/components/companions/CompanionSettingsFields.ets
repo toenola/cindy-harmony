@@ -66,6 +66,7 @@ export struct CompanionSettingsFields {
         } else if (field.kind === 'select') {
           Select(field.options.map((item: ProfileOption): SelectOption => ({ value: item.label })))
             .selected(field.options.findIndex((item: ProfileOption): boolean => item.value === this.values[field.id]))
+            .value(field.options.find((item: ProfileOption): boolean => item.value === this.values[field.id])?.label ?? '')
             .enabled(!this.blocked).onSelect((index: number) => this.onChange(field.id, field.options[index].value))
         } else if (field.kind === 'multiline') {
           TextArea({ text: readStr(this.values, field.id) }).constraintSize({ minHeight: 80, maxHeight: 180 }).width('100%')
