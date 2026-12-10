@@ -1,3 +1,4 @@
+import companionMemoryTests from './CompanionMemory.test';
 import v151CompanionSettingsTests from './V151CompanionSettings.test';
 import companionProfileTests from './CompanionProfile.test';
 import v151HomeTests from './V151Home.test';
@@ -51,6 +52,8 @@ import v133SpeedTests from './V133Speed.test';
 import v133PresentationTests from './V133Presentation.test';
 
 export default function testsuite() {
+  companionMemoryTests();
+
   composerDraftSyncTests();
   v143MessageStateTests();
   v151MemoryTests();
