@@ -2359,6 +2359,7 @@ export function buildRenderItems(
   continuationCapability: string = 'unknown',
   makerTurnRunning: boolean = false,
   taskHistoryMayBeIncomplete: boolean = false,
+  keepHiddenDispatchBoundaries: boolean = false,
 ): RenderItem[] {
   collapseConsecutiveAutoResumeCards(sourceMessages);
   const messages = placeAnsweredAsyncQuestionsAtReplies(sourceMessages);
@@ -2380,7 +2381,7 @@ export function buildRenderItems(
     return attachOrcaDispatch(buildLinearRenderItems(
       messages, isSessionStreaming, taskUpdates, renderOrphanTaskUpdates,
       continuationTurnClientId, continuationCapability, makerTurnRunning, lastUserInputClientId,
-      taskHistoryMayBeIncomplete, true), messages);
+      taskHistoryMayBeIncomplete, keepHiddenDispatchBoundaries), messages);
   }
 
   const byParent = new Map<string, RemoteMessage[]>();
@@ -2401,7 +2402,7 @@ export function buildRenderItems(
   const out = buildSubagentLevel(
     topLevel, byParent, resultMeta, isSessionStreaming, taskUpdates, 0, consumed,
     continuationTurnClientId, continuationCapability, makerTurnRunning, lastUserInputClientId,
-    taskHistoryMayBeIncomplete);
+    taskHistoryMayBeIncomplete, keepHiddenDispatchBoundaries);
 
   const leftover: RemoteMessage[] = [];
   byParent.forEach((bucket: RemoteMessage[], parent: string) => {
@@ -2412,7 +2413,7 @@ export function buildRenderItems(
     const flat = buildLinearRenderItems(
       leftover, isSessionStreaming, taskUpdates, false,
       continuationTurnClientId, continuationCapability, makerTurnRunning, lastUserInputClientId,
-      false, true);
+      false, keepHiddenDispatchBoundaries);
     for (let i = 0; i < flat.length; i++) out.push(flat[i]);
   }
   if (renderOrphanTaskUpdates && taskUpdates !== undefined) {
@@ -2470,6 +2471,7 @@ function buildSubagentLevel(
   makerTurnRunning: boolean,
   lastUserInputClientId: string,
   taskHistoryMayBeIncomplete: boolean,
+  keepHiddenDispatchBoundaries: boolean = false,
 ): RenderItem[] {
   const out: RenderItem[] = [];
   let run: RemoteMessage[] = [];
@@ -2478,7 +2480,7 @@ function buildSubagentLevel(
     const built = buildLinearRenderItems(
       run, streaming, taskUpdates, false,
       continuationTurnClientId, continuationCapability, makerTurnRunning, lastUserInputClientId,
-      taskHistoryMayBeIncomplete, depth === 0);
+      taskHistoryMayBeIncomplete, keepHiddenDispatchBoundaries);
     for (let i = 0; i < built.length; i++) out.push(built[i]);
     run = [];
   };

@@ -5233,6 +5233,7 @@ export struct TaskPageContent {
       projection.continuationInFlightProjectionCapability,
       AppServices.instance.messages.isMakerTurnRunning(this.sessionId, this.deviceId),
       this.hasOlderMessages,
+      this.isTeammateConversation() || this.session()?.source === 'bot',
     );
     // 错误条已展示这条终止错误：历史里不再重复显示（错误后跟隐藏续跑行时它不在末尾，末尾规则管不到）。
     const nextItems = withoutActiveErrorRow(builtItems,
