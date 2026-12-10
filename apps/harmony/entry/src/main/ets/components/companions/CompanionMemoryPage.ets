@@ -164,16 +164,16 @@ export struct CompanionMemoryPage {
   private details() {
     GlassCard() {
       Column({ space: UI_SPACE_INLINE }) {
-        Text(this.state.detail!.title).fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
-        if (this.state.detail!.kind) {
-          Text(this.state.detail!.kind).width('100%').fontSize(UI_FONT_SECONDARY)
+        Text(this.state.detail?.title ?? '').fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
+        if (this.state.detail?.kind) {
+          Text(this.state.detail?.kind ?? '').width('100%').fontSize(UI_FONT_SECONDARY)
             .fontColor($r('app.color.text_secondary'))
         }
-        if (Number.isFinite(this.state.detail!.timestamp)) {
-          Text($r('app.string.companion_mem_updated', this.date(this.state.detail!.timestamp, true)))
+        if (Number.isFinite(this.state.detail?.timestamp ?? NaN)) {
+          Text($r('app.string.companion_mem_updated', this.date(this.state.detail?.timestamp, true)))
             .width('100%').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         }
-        Text(this.state.detail!.body).width('100%').fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+        Text(this.state.detail?.body ?? '').width('100%').fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
           .copyOption(CopyOptions.LocalDevice)
       }
       .width('100%').alignItems(HorizontalAlign.Start).padding(UI_SPACE_PAGE)
@@ -181,16 +181,16 @@ export struct CompanionMemoryPage {
     if (this.state.deleteFailed) {
       this.note($r('app.string.companion_mem_delete_failed'), true)
     }
-    if (this.state.detail!.form?.action !== undefined || this.state.detail!.remove?.action !== undefined) {
+    if (this.state.detail?.form?.action !== undefined || this.state.detail?.remove?.action !== undefined) {
       UiListGroup({ heading: '', headingHidden: true }) {
-        if (this.state.detail!.form?.action !== undefined) {
+        if (this.state.detail?.form?.action !== undefined) {
           UiListRow({ label: $r('app.string.companion_mem_edit'),
-            rowEnabled: !this.state.busy && this.online && !this.state.detail!.form?.action?.disabled,
+            rowEnabled: !this.state.busy && this.online && this.state.detail?.form?.action?.disabled === false,
             onRowClick: (): void => this.controller?.edit() })
         }
-        if (this.state.detail!.remove?.action !== undefined) {
-          UiListRow({ label: this.state.detail!.remove?.action?.label ?? '', destructive: true,
-            rowEnabled: !this.state.busy && this.online && !this.state.detail!.remove?.action?.disabled,
+        if (this.state.detail?.remove?.action !== undefined) {
+          UiListRow({ label: this.state.detail?.remove?.action?.label ?? '', destructive: true,
+            rowEnabled: !this.state.busy && this.online && this.state.detail?.remove?.action?.disabled === false,
             onRowClick: (): void => { void this.confirmRemove(); } })
         }
       }
