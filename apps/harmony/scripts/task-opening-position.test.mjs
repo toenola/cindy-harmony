@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const dir = new URL('../entry/src/main/ets/pages/', import.meta.url)
 const source = readFileSync(new URL('TaskPage.ets', dir),'utf8')
-const methods = ['positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch'].map(name => {
+const methods = ['positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon'].map(name => {
   const i = source.indexOf('  private ' + name + '(')
   assert.notEqual(i,-1)
   return source.slice(i,source.indexOf('\n  }',i)+4)
@@ -96,4 +96,45 @@ test('a gesture on the cached view wins over the late opening refresh',()=>{
   Object.assign(p,{sessionOpenResolved:true,items:[...history,'new']});p.positionMessagesAfterRefresh(true)
   p.handleListTouch({type:'up',changedTouches:[{displayY:70}]})
   assert.deepEqual(moves,['old']);assert.equal(p.hasNewMessages,true)
+})
+
+test('latest-reply retries skip stale panes and can recover when either geometry read loses its controller', () => {
+  const callbacks = []
+  const FollowPage = Function('residentPaneAllowsPositioning', 'canFollowLatest', 'ScrollAlign', 'LengthMetrics',
+    'setTimeout', 'FOLLOW_LATEST_RETRY_DELAYS',
+    stripTypeScriptTypes('class FollowPage {' + methods + '}') + ';return FollowPage')(
+    (active, pending) => active && !pending, (following, touching, loading, hasContent) =>
+      following && !touching && !loading && hasContent, { START: 'start', END: 'end' },
+    { vp: value => value }, callback => callbacks.push(callback), [24, 80, 180])
+  const pane = new FollowPage(), moves = []
+  let reads = 0, detachOn = 1
+  Object.assign(pane, { paneActive: true, paneResumePending: false, pageLifecycleGeneration: 1,
+    initialScrollGeneration: 1, followScrollGeneration: 1, followingLatest: true, messageAreaHeight: 400,
+    readMessageListMounted: true, items: [
+      { type: 'message', kind: 'assistant', key: 'first' }, { type: 'message', kind: 'assistant', key: 'second' },
+    ], queueBubbles: [], latestAnchorableReply: () => 0, renderListIndex: i => i, bottomSentinelListIndex: () => 2,
+    listScroller: { getItemRect: () => {
+      reads += 1
+      if (reads === detachOn) throw new Error('Controller not bound to component.')
+      return { height: 250 }
+    }, scrollToIndex: (_index, _animation, align) => moves.push(align) },
+  })
+  pane.followLatestSoon()
+  callbacks.shift()()
+  assert.deepEqual(moves, ['end'])
+  assert.equal(pane.anchoredReplyKey, '')
+  detachOn = 3
+  callbacks.shift()()
+  assert.deepEqual(moves, ['end', 'end'])
+  assert.equal(pane.anchoredReplyKey, '')
+  callbacks.shift()()
+  assert.deepEqual(moves, ['end', 'end', 'start'])
+  assert.equal(pane.anchoredReplyKey, 'first')
+  pane.anchoredReplyKey = ''
+  pane.followLatestSoon()
+  pane.pageLifecycleGeneration += 1
+  const priorReads = reads
+  callbacks.splice(0).forEach(callback => callback())
+  assert.equal(reads, priorReads)
+  assert.deepEqual(moves, ['end', 'end', 'start'])
 })

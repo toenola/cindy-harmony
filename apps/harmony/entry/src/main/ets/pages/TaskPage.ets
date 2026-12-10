@@ -5502,6 +5502,7 @@ export struct TaskPageContent {
   }
 
   private holdOrAnchorLatestReply(): boolean {
+    if (!this.readMessageListMounted) return false;
     const replyIndex = this.latestAnchorableReply();
     if (replyIndex < 0) {
       this.anchoredReplyKey = '';
@@ -5513,15 +5514,16 @@ export struct TaskPageContent {
     if (this.explicitReplyBottomKey === key || this.messageAreaHeight <= 0) return false;
     this.explicitReplyBottomKey = '';
     const listIndex = this.renderListIndex(replyIndex);
-    const top = this.listScroller.getItemRect(listIndex);
-    let height = top.height;
-    for (let i = replyIndex + 1; i < this.items.length; i++) {
-      const item = this.items[i];
-      if (item.type !== 'message' || (item as RenderMessageItem).kind !== 'assistant'
-        || (item as RenderMessageItem).message?.systemCardType) break;
-      const rect = this.listScroller.getItemRect(this.renderListIndex(i));
-      height += rect.height;
-    }
+    let height = 0;
+    try {
+      height = this.listScroller.getItemRect(listIndex).height;
+      for (let i = replyIndex + 1; i < this.items.length; i++) {
+        const item = this.items[i];
+        if (item.type !== 'message' || (item as RenderMessageItem).kind !== 'assistant'
+          || (item as RenderMessageItem).message?.systemCardType) break;
+        height += this.listScroller.getItemRect(this.renderListIndex(i)).height;
+      }
+    } catch (_) { return false; }
     if (height <= Math.max(120, this.messageAreaHeight - 16)) return false;
     this.anchoredReplyKey = key;
     this.initialScrollSettling = false;
@@ -5540,10 +5542,12 @@ export struct TaskPageContent {
     }
     this.followScrollScheduled = true;
     this.followScrollTrailingRequested = false;
+    const lifecycle = this.pageLifecycleGeneration;
     const sessionGeneration = this.initialScrollGeneration;
     const followGeneration = this.followScrollGeneration;
     const scroll = (isLast: boolean): void => {
-      if (isLast && followGeneration === this.followScrollGeneration) {
+      if (!this.isCurrentPageLifecycle(lifecycle) || followGeneration !== this.followScrollGeneration) return;
+      if (isLast) {
         this.followScrollScheduled = false;
         if (this.followScrollTrailingRequested) {
           this.followScrollTrailingRequested = false;
@@ -5551,7 +5555,7 @@ export struct TaskPageContent {
         }
       }
       if (sessionGeneration !== this.initialScrollGeneration
-        || followGeneration !== this.followScrollGeneration
+        || !residentPaneAllowsPositioning(this.paneActive, this.paneResumePending)
         || !canFollowLatest(this.followingLatest, this.listTouchActive, this.loadingOlder,
           this.items.length > 0 || this.queueBubbles.length > 0)) return;
       if (!this.holdOrAnchorLatestReply()) {
