@@ -927,6 +927,9 @@
     {"name": "v151_shared_identity", "value": "This phone does not have the Agent-Net identity required for this task."},
     {"name": "v151_shared_connection_settings", "value": "Open Connection Settings"},
     {"name": "v151_partner_task_workspace", "value": "Collaboration tasks"},
+    {"name": "v151_partner_task_count", "value": "Task count %d"},
+    {"name": "v151_partner_task_expand", "value": "Expand collaboration tasks"},
+    {"name": "v151_partner_task_more", "value": "More (%d)"},
     {"name": "v151_project_icon_colors", "value": "Icon colors"}
   ]
 }

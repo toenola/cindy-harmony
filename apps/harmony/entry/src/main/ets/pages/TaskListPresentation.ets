@@ -67,6 +67,10 @@ export function homePartnerWorkspace(entries: TaskListEntry[], roster: TeammateR
   return workspaces;
 }
 
+export function partnerTaskVisibleCount(total: number, more: boolean): number {
+  return Math.min(total, more ? 20 : 4);
+}
+
 const DEFAULT_DRAFT_TITLE = 'New Maker';
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
