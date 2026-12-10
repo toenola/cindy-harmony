@@ -391,6 +391,18 @@ export default function v132QueueTests(): void {
       expect(parseInputProjection(raw, 'session').hostCanContinueAfterError).assertFalse();
     });
 
+    it('does not continue legacy errors that require configuration changes', 0, () => {
+      const raw = queueProjection('session') as Record<string, Object>;
+      raw['errorRetryText'] = '';
+      raw['errorCanContinue'] = true;
+      raw['error'] = '[IPC_ERROR] LAZY_CREATE_FAILED: [DEVICE_LINK_CONTROL_DISABLED] Turn on remote control';
+      expect(parseInputProjection(raw, 'session').canContinueAfterError).assertFalse();
+      raw['error'] = '[REMOTE_AGENT_INVALID] this conversation cannot be resumed on this computer.';
+      expect(parseInputProjection(raw, 'session').canContinueAfterError).assertFalse();
+      raw['error'] = 'Temporary upstream failure';
+      expect(parseInputProjection(raw, 'session').canContinueAfterError).assertTrue();
+    });
+
     it('labels a Pi resume timeout only while its original message remains first', 0, () => {
       const raw = queueProjection(
         'session', 0, 'LAZY_CREATE_FAILED: pi rpc timeout after 1000ms: switch_session') as Record<string, Object>;

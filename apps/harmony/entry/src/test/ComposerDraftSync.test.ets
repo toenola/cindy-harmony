@@ -265,6 +265,69 @@ export default function composerDraftSyncTests(): void {
       }
     });
 
+    it('restores deferred text together with a newer attachment snapshot', 0, async () => {
+      const service = new ComposerDraftSync();
+      service.invoke = async (): Promise<Object | undefined> => wire('{"sessionKey":"task","revision":1,"draft":null}');
+      const ports = new DraftComposerPorts();
+      let composing = true;
+      let text = 'old';
+      let attachments = '';
+      ports.composing = (): boolean => composing;
+      ports.text = (): string => text;
+      ports.applyText = (value: string): void => { text = value; };
+      ports.applyAttachments = (items: DraftAttachment[]): void => {
+        attachments = items.map((item: DraftAttachment): string => item.id).join(',');
+      };
+      const binding = service.bind('account', 'host', 'task', (): boolean => true, ports);
+      binding.updateConnection('link');
+      await settleDraft();
+      service.receive('host', wire('{"sessionKey":"task","op":"setText","revision":2,'
+        + '"draft":{"sessionKey":"task","text":"revised","attachments":[]}}'));
+      service.receive('host', wire('{"sessionKey":"task","op":"addAttachment","revision":3,'
+        + '"draft":{"sessionKey":"task","text":"revised","attachments":[{"id":"file","name":"a.txt",'
+        + '"category":"text","size":2,"stagedPath":"/host/a.txt"}]}}'));
+      expect(text).assertEqual('old');
+      composing = false;
+      binding.resume();
+      expect(text).assertEqual('revised');
+      expect(attachments).assertEqual('file');
+      binding.close();
+    });
+
+    it('keeps a valid initial read received during editing and resumes without a second read', 0, async () => {
+      const service = new ComposerDraftSync();
+      const response = new DraftGate<Object | undefined>();
+      const requested = new DraftGate<boolean>();
+      const ports = new DraftComposerPorts();
+      let paused = false;
+      let text = '';
+      const calls: string[] = [];
+      ports.paused = (): boolean => paused;
+      ports.applyText = (value: string): void => { text = value; };
+      service.invoke = (_device: string, channel: string): Promise<Object | undefined> => {
+        calls.push(channel);
+        if (channel !== DRAFT_GET) return Promise.resolve(wire('{"revision":2,"applied":true}'));
+        requested.resolve(true);
+        return response.promise;
+      };
+      const binding = service.bind('account', 'host', 'task', (): boolean => true, ports);
+      binding.updateConnection('link');
+      await requested.promise;
+      paused = true;
+      response.resolve(wire('{"sessionKey":"task","revision":1,'
+        + '"draft":{"sessionKey":"task","text":"remote","attachments":[]}}'));
+      await settleDraft();
+      expect(text).assertEqual('');
+      paused = false;
+      binding.resume();
+      expect(text).assertEqual('remote');
+      binding.committedText('new local');
+      binding.flush();
+      await settleDraft();
+      expect(calls.join(',')).assertEqual(DRAFT_GET + ',' + DRAFT_MUTATE);
+      binding.close();
+    });
+
     it('uses a host materialized path for sending without discarding local-only files', 0, () => {
       const local = new ComposerFile();
       local.name = 'large.txt';

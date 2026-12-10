@@ -1,3 +1,4 @@
+import { requiresAgentErrorConfigurationChange } from './SessionTailPresentation';
 import { taskMoveReadOnly } from '../tasks/TaskModels';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
 import { RemoteReadRetries } from './RemoteReadRetries';
@@ -148,6 +149,11 @@ export class InputProjectionState {
 
   get hostCanContinueAfterError(): boolean {
     return this.tailRecoveryId ? this.tailRecoveryAction === 'continue' : this.errorCanContinue;
+  }
+
+  get canContinueAfterError(): boolean {
+    return this.error.length > 0 && this.errorRetryText.length === 0 && this.hostCanContinueAfterError
+      && !requiresAgentErrorConfigurationChange(this.error);
   }
 }
 

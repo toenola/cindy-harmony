@@ -1,3 +1,4 @@
+import { invokeErrorCode } from '../device-link/InvokeError';
 import { readStr, RemoteMessage, RemoteSession } from '../tasks/TaskModels';
 
 export const CONTINUE_AFTER_APP_EXIT_PROMPT =
@@ -132,6 +133,21 @@ function nonRetryableGuidance(text: string): string {
   if (/thread not found/i.test(text)) return '原有 Codex 线程已失效，请回到电脑端新建任务继续。';
   if (/invalid_encrypted_content/i.test(text)) return '当前加密内容无法由新供应商继续，请回到电脑端处理。';
   return '电脑端 Agent 尚未完成登录，请先在电脑上完成授权。';
+}
+
+export function requiresAgentErrorConfigurationChange(message: string): boolean {
+  const prefix = /(?:^|: Error: )(?:\[IPC_ERROR\]\s*)?(?:(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED):\s*)?(?=\[)/.exec(message);
+  if (prefix === null) return false;
+  const error = message.slice(prefix.index + prefix[0].length);
+  const code = invokeErrorCode(new Error(error));
+  return code === 'REMOTE_LOCAL_ATTACHMENT_UNSUPPORTED'
+    || code === 'REMOTE_COMPAT_MODE_UNSUPPORTED'
+    || code === 'REMOTE_LOCAL_ONLY_PROVIDER'
+    || code === 'REMOTE_CODEX_SOURCE_UNSUPPORTED'
+    || code === 'DEVICE_LINK_CONTROL_DISABLED'
+    || code === 'REMOTE_AGENT_RESUME_UNAVAILABLE'
+    || (code === 'REMOTE_AGENT_INVALID'
+      && /^this conversation cannot be resumed on this computer\.?$/i.test(error.slice(error.indexOf(']') + 1).trim()));
 }
 
 export function agentErrorGuidance(message: string, reason: string): string {

@@ -392,7 +392,8 @@ export class DraftSyncBinding {
   private defer(raw: Record<string, Object>, op: string): void {
     const revision = draftRevision(raw);
     if (revision < this.state.revision || (this.deferred !== null && revision < draftRevision(this.deferred))) return;
-    raw['op'] = op;
+    const previous = readStr(this.deferred ?? {}, 'op');
+    raw['op'] = (op === 'addAttachment' || op === 'removeAttachment') && previous === 'setText' ? 'setText' : op;
     this.deferred = raw;
   }
 
@@ -470,17 +471,18 @@ export class DraftSyncBinding {
       this.needsRead = false;
       const before = this.contentEpoch;
       const result = recordOrEmpty(await this.service.invoke(this.device, DRAFT_GET, [this.session]));
-      if (!this.canApply(identity) || result['sessionKey'] !== this.session || draftRevision(result) < 0) return;
+      if (!this.owned() || identity !== this.connection || result['sessionKey'] !== this.session || draftRevision(result) < 0) return;
       if (result['draft'] !== undefined && result['draft'] !== null
         && readObj(result, 'draft')['sessionKey'] !== this.session) return;
       this.supported = true;
       if (before === this.contentEpoch && this.state.clear === null) {
+        const deferResult = this.active && (this.ports.paused() || this.ports.composing());
         if (result['draft'] !== null && result['draft'] !== undefined) {
-          if (!this.active || !this.ports.composing()) this.apply(result, 'hydrate');
-          else this.defer(result, 'setText');
+          if (deferResult) this.defer(result, 'setText');
+          else this.apply(result, 'hydrate');
         } else if (result['clearedAt'] !== undefined && this.state.revision > 0 && this.state.dirty === null) {
-          if (!this.active || !this.ports.composing()) this.apply(result, 'clear');
-          else this.defer(result, 'clear');
+          if (deferResult) this.defer(result, 'clear');
+          else this.apply(result, 'clear');
         } else this.state.revision = Math.max(this.state.revision, draftRevision(result));
       }
       if (this.active) this.changedAttachments(this.latestAttachments);

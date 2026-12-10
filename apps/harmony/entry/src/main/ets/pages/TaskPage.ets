@@ -2148,8 +2148,8 @@ export struct TaskPageContent {
     this.queueTailRecoveryId = projection.tailRecoveryId;
     this.queueRecoveryClientId = projection.recoveryClientId;
     this.queueTailRecoveryAction = projection.tailRecoveryAction;
-    this.queueCanContinueError = !recovery && !contextOverflow && guidance !== 'v151_companion_model_required' && projection.error.length > 0
-      && projection.errorRetryText.length === 0 && projection.hostCanContinueAfterError
+    this.queueCanContinueError = !recovery && !contextOverflow && guidance !== 'v151_companion_model_required'
+      && projection.canContinueAfterError
       && projection.pendingQueue.length === 0 && !projection.queueAbortPending
       && !projection.credentialSwitchWaiting
       && !this.queueBubbles.some((item: PendingQueueBubble): boolean => item.phase === 'settling');
