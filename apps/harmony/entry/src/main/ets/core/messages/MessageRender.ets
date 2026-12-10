@@ -1810,6 +1810,7 @@ function buildLinearRenderItems(
   makerTurnRunning: boolean = false,
   lastUserInputClientId: string = '',
   taskHistoryMayBeIncomplete: boolean = false,
+  keepHiddenDispatchBoundaries: boolean = false,
 ): RenderItem[] {
   const items: RenderItem[] = [];
   const errorTailClientId = findErrorTailClientId(messages);
@@ -2225,10 +2226,20 @@ function buildLinearRenderItems(
     });
   }
   scopeUnsettledToolsToActiveTail(items);
-  return groupMessageWorkRuns(items, isSessionStreaming);
+  return groupMessageWorkRuns(items, isSessionStreaming, keepHiddenDispatchBoundaries);
+}
+
+function isHiddenOrcaDispatchBoundary(item: RenderItem): boolean {
+  if (item.type !== 'message') return false;
+  const row = item as RenderMessageItem;
+  const message = row.message;
+  return row.hidden && row.kind === 'user' && message !== undefined && message.isSyntheticTrigger
+    && !message.systemCardType && !message.clientId.startsWith(ASYNC_QUESTION_ANSWERED_CLIENT_ID_PREFIX)
+    && readStr(message.agentMeta, 'delivery') !== 'steer' && !isRenderContinuation(message);
 }
 
 function attachOrcaDispatch(items: RenderItem[], messages: RemoteMessage[]): RenderItem[] {
+  const visible = items.filter((item: RenderItem): boolean => !isHiddenOrcaDispatchBoundary(item));
   const calls = new Map<string, OrcaDispatchCall>();
   for (const message of messages) {
     if (message.role !== 'tool_use') continue;
@@ -2240,14 +2251,14 @@ function attachOrcaDispatch(items: RenderItem[], messages: RemoteMessage[]): Ren
     const call = dispatchCall(name, tool.inputRaw);
     if (call !== undefined) calls.set(tool.toolUseId, call);
   }
-  if (!calls.size) return items;
+  if (!calls.size) return visible;
   const results = new Map<string, Object>();
   for (const message of messages) {
     if (message.role !== 'tool_result' || message.content === undefined) continue;
     const id = toolResultUseId(message);
     if (calls.has(id)) results.set(id, message.content);
   }
-  if (!results.size) return items;
+  if (!results.size) return visible;
   const pending = new Set<string>();
   const tasks = new Map<string, OrcaDispatchTask>();
   let reply: RenderMessageItem | undefined = undefined;
@@ -2269,7 +2280,7 @@ function attachOrcaDispatch(items: RenderItem[], messages: RemoteMessage[]): Ren
   let previousEnd = 0;
   for (const item of items) {
     const row = item.type === 'message' ? item as RenderMessageItem : undefined;
-    if (row?.hidden) continue;
+    if (row?.hidden && !isHiddenOrcaDispatchBoundary(item)) continue;
     const message = row?.message;
     const group = item.type === 'work_group' ? item as RenderWorkGroupItem : undefined;
     const start = group !== undefined && group.startedAtMs > 0 ? group.startedAtMs : itemStartTimestamp(item);
@@ -2287,7 +2298,7 @@ function attachOrcaDispatch(items: RenderItem[], messages: RemoteMessage[]): Ren
     }
   }
   finish();
-  return items;
+  return visible;
 }
 
 function collectVisibleOrcaDispatch(item: RenderItem, addReceipt: (useId: string) => void): void {
@@ -2369,7 +2380,7 @@ export function buildRenderItems(
     return attachOrcaDispatch(buildLinearRenderItems(
       messages, isSessionStreaming, taskUpdates, renderOrphanTaskUpdates,
       continuationTurnClientId, continuationCapability, makerTurnRunning, lastUserInputClientId,
-      taskHistoryMayBeIncomplete), messages);
+      taskHistoryMayBeIncomplete, true), messages);
   }
 
   const byParent = new Map<string, RemoteMessage[]>();
@@ -2401,7 +2412,7 @@ export function buildRenderItems(
     const flat = buildLinearRenderItems(
       leftover, isSessionStreaming, taskUpdates, false,
       continuationTurnClientId, continuationCapability, makerTurnRunning, lastUserInputClientId,
-      false);
+      false, true);
     for (let i = 0; i < flat.length; i++) out.push(flat[i]);
   }
   if (renderOrphanTaskUpdates && taskUpdates !== undefined) {
@@ -2467,7 +2478,7 @@ function buildSubagentLevel(
     const built = buildLinearRenderItems(
       run, streaming, taskUpdates, false,
       continuationTurnClientId, continuationCapability, makerTurnRunning, lastUserInputClientId,
-      taskHistoryMayBeIncomplete);
+      taskHistoryMayBeIncomplete, depth === 0);
     for (let i = 0; i < built.length; i++) out.push(built[i]);
     run = [];
   };
@@ -2617,7 +2628,9 @@ const MARKDOWN_TABLE_DIVIDER_RE = /^[ \t]{0,3}\|?[ \t]*:?-{3,}:?[ \t]*\|[-:| \t]
 const MARKDOWN_LIST_ITEM_RE = /^[ \t]{0,3}(?:[-*+][ \t]+|\d{1,3}[.)][ \t]+)\S/gm;
 
 /** 与 packages/maker-shared/src/messageRender.ts 同口径：user / 空洞是 turn 边界。 */
-function groupMessageWorkRuns(items: RenderItem[], isSessionStreaming: boolean): RenderItem[] {
+function groupMessageWorkRuns(
+  items: RenderItem[], isSessionStreaming: boolean, keepHiddenDispatchBoundaries: boolean,
+): RenderItem[] {
   const out: RenderItem[] = [];
   let currentTurn: RenderItem[] = [];
   let prevEndMs = 0;
@@ -2665,7 +2678,8 @@ function groupMessageWorkRuns(items: RenderItem[], isSessionStreaming: boolean):
     }
     if (isWorkRunUserBoundary(item)) {
       flushTurn(false, isRenderContinuation((item as RenderMessageItem).message));
-      if (!(item as RenderMessageItem).hidden) out.push(item);
+      if (!(item as RenderMessageItem).hidden
+        || (keepHiddenDispatchBoundaries && isHiddenOrcaDispatchBoundary(item))) out.push(item);
       const userEnd = itemEndTimestamp(item);
       if (userEnd > 0) {
         prevEndMs = hasPrevEnd ? Math.max(prevEndMs, userEnd) : userEnd;
