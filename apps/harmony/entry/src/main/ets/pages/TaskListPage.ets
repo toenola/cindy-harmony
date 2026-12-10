@@ -2203,7 +2203,10 @@ struct TaskListPage {
       this.searchOpen = nextOpen;
       if (!nextOpen) this.searchQuery = '';
     });
-    if (!nextOpen) this.cancelTaskSearch();
+    if (!nextOpen) {
+      this.updatePartnerTasks();
+      this.cancelTaskSearch();
+    }
     this.ensureWideSelection();
     this.persistPreferences();
   }
@@ -3715,6 +3718,7 @@ struct TaskListPage {
         .onBlur((): void => { this.listSearchFocused = false; })
         .onChange((value: string) => {
           this.searchQuery = value;
+          this.updatePartnerTasks();
           if (value.length === 0) {
             this.cancelTaskSearch();
           } else {
