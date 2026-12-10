@@ -696,7 +696,7 @@ export class TaskStore {
         const suppressed = (typeof row['activityAttention'] === 'boolean' || current) &&
           this.reconcileReadAttention(deviceId, sessionId, current ? 'running' : phase, hasAttention, token, marker);
         const attention = hasAttention && !suppressed;
-        if (phase === 'needs-interaction' || (phase === 'error' && !suppressed) || (phase === 'completed' && attention)) {
+        if (phase === 'needs-interaction' || ((phase === 'error' || phase === 'completed') && attention)) {
           if (previous?.phase === phase && previous.attention === attention && previous.completionToken === token) continue;
           const activity = new SessionLiveActivity();
           activity.phase = phase;
@@ -1056,7 +1056,7 @@ export class TaskStore {
     this.activeRefreshEvents.get(deviceId)?.add(sessionId);
     const previous = this.liveActivityBySession.get(activityKey);
     let activityChanged = false;
-    if ((phase === 'completed' && !attention) || phase === 'idle'
+    if (((phase === 'completed' || phase === 'error') && !attention) || phase === 'idle'
       || (!phase && p['isRunning'] === false)) {
       activityChanged = this.liveActivityBySession.delete(activityKey);
     } else if ((phase === 'running' || phase === 'needs-interaction' || phase === 'completed' || phase === 'error')

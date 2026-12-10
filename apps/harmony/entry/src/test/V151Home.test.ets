@@ -119,19 +119,30 @@ export default function v151HomeTests(): void {
       expect(aggregatePartnerTaskStatus('error', ['waiting'])).assertEqual('waiting');
     });
 
-    it('keeps a read partner error visible and prioritizes pending authorization', 0, (): void => {
+    it('clears a read partner error on push without changing authorization priority', 0, (): void => {
       const store = new TaskStore();
+      const deviceId = 'partner-device';
       const session = new RemoteSession();
       session.id = 'partner-task';
-      store.upsertSession('partner-device', session);
+      store.upsertSession(deviceId, session);
       const raw: Record<string, Object> = {};
       raw['sessionId'] = session.id;
       raw['phase'] = 'error';
+      raw['attention'] = true;
+      store.handleSessionsPush(deviceId, DlChannels.SESSION_ACTIVITY, raw);
+      const unread = store.getLiveActivity(session.id, deviceId);
+      const status = resolvePartnerTaskStatus(unread?.phase ?? '', unread?.attention === true, 0, false);
+      expect(status).assertEqual('error');
+      expect(aggregatePartnerTaskStatus('time', [status])).assertEqual('error');
+      expect(resolvePartnerTaskStatus(unread?.phase ?? '', unread?.attention === true, 1, false)).assertEqual('waiting');
+      store.clearReadAttention(deviceId, session.id);
       raw['attention'] = false;
-      store.handleSessionsPush('partner-device', DlChannels.SESSION_ACTIVITY, raw);
-      const activity = store.getLiveActivity(session.id, 'partner-device');
-      expect(resolvePartnerTaskStatus(activity?.phase ?? '', activity?.attention === true, 0, false)).assertEqual('error');
-      expect(resolvePartnerTaskStatus('error', true, 1, false)).assertEqual('waiting');
+      store.handleSessionsPush(deviceId, DlChannels.SESSION_ACTIVITY, raw);
+      const read = store.getLiveActivity(session.id, deviceId);
+      const readStatus = resolvePartnerTaskStatus(read?.phase ?? '', read?.attention === true, 0, false);
+      expect(read === null).assertTrue();
+      expect(readStatus).assertEqual('time');
+      expect(aggregatePartnerTaskStatus('time', [readStatus])).assertEqual('time');
     });
 
     it('only submits the explicit host-provided share-trust update', 0, (): void => {

@@ -5226,6 +5226,34 @@ export default function localUnitTest() {
       expect(store.getLiveActivity(session.id, device.deviceId) === null).assertEqual(true);
     });
 
+    it('does not restore acknowledged error activity from a snapshot', 0, async () => {
+      const store = new TaskStore();
+      const client = new ActiveSnapshotTestClient();
+      store.attach(client);
+      const deviceId = 'snapshot-device';
+      const session = new RemoteSession();
+      session.id = 'partner-task';
+      store.upsertSession(deviceId, session);
+      const activity: Record<string, Object> = {};
+      activity['sessionId'] = session.id;
+      activity['phase'] = 'error';
+      activity['attention'] = true;
+      store.handleSessionsPush(deviceId, DlChannels.SESSION_ACTIVITY, activity);
+      expect(store.getLiveActivity(session.id, deviceId)?.attention).assertTrue();
+      store.clearReadAttention(deviceId, session.id);
+      const row: Record<string, Object> = {};
+      row['sessionId'] = session.id;
+      row['isTurnRunning'] = false;
+      row['activityPhase'] = 'error';
+      row['activityAttention'] = false;
+      const response: Record<string, Object> = {};
+      response['format'] = 'active-sessions-v2';
+      response['sessions'] = [row];
+      client.activeResponse.resolve(successfulInvokeEnvelope(response));
+      await store.refreshActiveSessions(deviceId);
+      expect(store.getLiveActivity(session.id, deviceId) === null).assertTrue();
+    });
+
     it('drops missing terminal attention only for a complete snapshot and preserves newer activity', 0, async () => {
       const store = new TaskStore();
       const client = new ActiveSnapshotTestClient();
