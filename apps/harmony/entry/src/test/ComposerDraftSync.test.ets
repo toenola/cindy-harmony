@@ -294,6 +294,82 @@ export default function composerDraftSyncTests(): void {
       binding.close();
     });
 
+    it('applies a deferred clear before restoring the latest attachment snapshot', 0, async () => {
+      const service = new ComposerDraftSync();
+      service.invoke = async (): Promise<Object | undefined> => wire('{"sessionKey":"task","revision":1,"draft":null}');
+      const ports = new DraftComposerPorts();
+      let composing = true;
+      let text = 'old draft';
+      const local = new ComposerFile();
+      local.name = 'local.txt';
+      local.status = 'local';
+      let files: ComposerFile[] = [local];
+      ports.composing = (): boolean => composing;
+      ports.text = (): string => text;
+      ports.applyText = (value: string): void => { text = value; };
+      ports.applyAttachments = (items: DraftAttachment[], previous: string[]): void => {
+        files = mergeDraftTray([], files, items, previous).files;
+      };
+      ports.cleared = (): void => {
+        text = '';
+        files = [];
+      };
+      const binding = service.bind('account', 'host', 'task', (): boolean => true, ports);
+      binding.updateConnection('link');
+      await settleDraft();
+      service.receive('host', wire('{"sessionKey":"task","op":"clear","revision":2,"updatedAt":2,"draft":null}'));
+      service.receive('host', wire('{"sessionKey":"task","op":"addAttachment","revision":3,'
+        + '"draft":{"sessionKey":"task","text":"","attachments":[{"id":"new","name":"new.txt",'
+        + '"category":"text","size":2,"stagedPath":"/host/new.txt"}]}}'));
+      expect(text).assertEqual('old draft');
+      expect(files[0].name).assertEqual('local.txt');
+      composing = false;
+      binding.resume();
+      expect(text).assertEqual('');
+      expect(files.map((file: ComposerFile): string => file.name).join(',')).assertEqual('new.txt');
+      binding.close();
+    });
+
+    it('hydrates the newest deferred attachment snapshot when the initial read returns an older draft', 0, async () => {
+      const service = new ComposerDraftSync();
+      const response = new DraftGate<Object | undefined>();
+      const requested = new DraftGate<boolean>();
+      const ports = new DraftComposerPorts();
+      let paused = false;
+      let text = 'old';
+      let files = '';
+      const calls: string[] = [];
+      ports.paused = (): boolean => paused;
+      ports.text = (): string => text;
+      ports.applyText = (value: string): void => { text = value; };
+      ports.applyAttachments = (items: DraftAttachment[]): void => {
+        files = items.map((item: DraftAttachment): string => item.id).join(',');
+      };
+      service.invoke = (_device: string, channel: string): Promise<Object | undefined> => {
+        calls.push(channel);
+        requested.resolve(true);
+        return response.promise;
+      };
+      const binding = service.bind('account', 'host', 'task', (): boolean => true, ports);
+      binding.updateConnection('link');
+      await requested.promise;
+      paused = true;
+      service.receive('host', wire('{"sessionKey":"task","op":"addAttachment","revision":3,'
+        + '"draft":{"sessionKey":"task","text":"newest","attachments":[{"id":"new","name":"new.txt",'
+        + '"category":"text","size":2,"stagedPath":"/host/new.txt"}]}}'));
+      response.resolve(wire('{"sessionKey":"task","revision":2,'
+        + '"draft":{"sessionKey":"task","text":"outdated","attachments":[]}}'));
+      await settleDraft();
+      expect(text).assertEqual('old');
+      paused = false;
+      binding.resume();
+      await settleDraft();
+      expect(text).assertEqual('newest');
+      expect(files).assertEqual('new');
+      expect(calls.join(',')).assertEqual(DRAFT_GET);
+      binding.close();
+    });
+
     it('keeps a valid initial read received during editing and resumes without a second read', 0, async () => {
       const service = new ComposerDraftSync();
       const response = new DraftGate<Object | undefined>();
