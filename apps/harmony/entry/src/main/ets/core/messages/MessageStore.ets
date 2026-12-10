@@ -2179,9 +2179,8 @@ export class MessageStore {
         this.makerTurnRunningBySession.delete(sessionId);
         this.finalizeSessionStreaming(sessionId);
       } else if (!background) {
+        if (!newTurn && generation?.isRunning === false) return true;
         const retry = modelRequestRetry(data);
-        // A late retry event cannot reopen a turn the host already ended.
-        if (!newTurn && retry !== null && generation?.isRunning === false) return true;
         if (newTurn || turn === 'first') {
           this.makerTurnRunningBySession.set(sessionId, true);
           if (newTurn && previousTurnEndSeen) this.sweepTaskUpdatesAtTurnStart(sessionId);
@@ -2428,6 +2427,9 @@ export class MessageStore {
 
   /** 终态收口：保留临时正文用于最终渲染，但去掉所有运行标记。 */
   private finalizeSessionStreaming(sessionId: string): void {
+    if (!this.generationStatusBySession.has(sessionId)) {
+      this.generationStatusBySession.set(sessionId, new SessionGenerationStatus());
+    }
     this.markSessionRunning(sessionId, false);
     this.finishStreamingProjection(sessionId);
     const protectedProjectionKeys = this.pendingStreamingProjectionKeysBySession.get(sessionId)

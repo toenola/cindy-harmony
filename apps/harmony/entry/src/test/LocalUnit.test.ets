@@ -2806,6 +2806,7 @@ export default function localUnitTest() {
       const errorEvent: Record<string, Object> = {};
       errorEvent['type'] = 'error';
       errorEvent['data'] = errorData;
+      errorEvent['hostTurn'] = JSON.parse('{"runtime":"r","seq":1}') as Object;
       store.handleMakerEvent('err-session', errorEvent, 'client-3');
       expect(store.activeErrorClientId('err-session', '', 'No capacity')).assertEqual('client-3');
       expect(store.activeErrorClientId('err-session', '', 'Other failure')).assertEqual('');
@@ -2833,7 +2834,6 @@ export default function localUnitTest() {
       visit(items);
       expect(errors.join(',')).assertEqual('client-1');
 
-      // 新一轮开始（可重试错误让任务回到运行中），上一轮的错误不再是当前错误。
       const retryData: Record<string, Object> = {};
       retryData['message'] = 'Retrying';
       retryData['willRetry'] = true;
@@ -2841,6 +2841,9 @@ export default function localUnitTest() {
       retryEvent['type'] = 'error';
       retryEvent['data'] = retryData;
       store.handleMakerEvent('err-session', retryEvent, 'retry-1');
+      expect(store.activeErrorClientId('err-session', '', 'No capacity')).assertEqual('client-3');
+      retryEvent['hostTurn'] = JSON.parse('{"runtime":"r","seq":2}') as Object;
+      store.handleMakerEvent('err-session', retryEvent, 'retry-2');
       expect(store.activeErrorClientId('err-session', '', 'No capacity')).assertEqual('');
     });
 

@@ -363,20 +363,32 @@ export default function v132QueueTests(): void {
       const first: Record<string, Object> = { 'id': 'first', 'action': 'retry', 'targetClientId': 'q' };
       const second: Record<string, Object> = { 'id': 'second', 'action': 'dismiss' };
       old['tailRecovery'] = first;
+      old['recovery'] = JSON.parse('{"kind":"active-turn","item":{"clientId":" original "}}') as Object;
       newFailure['tailRecovery'] = second;
+      newFailure['recovery'] = JSON.parse('{"kind":"queue-head","clientId":"next"}') as Object;
       store.handleProjectionPush(old, 'device');
       const displayed = store.getProjection('session', 'device');
       expect(displayed.tailRecoveryAction).assertEqual('retry');
       store.handleProjectionPush(newFailure, 'device');
       client.projectionResponse = queueResponse(newFailure);
-      await store.retryLastError('device', 'session', displayed.tailRecoveryId);
+      await store.retryLastError('device', 'session', displayed.tailRecoveryId, displayed.recoveryClientId);
       await store.clearError('device', 'session', displayed.tailRecoveryId);
       await store.clearError('device', 'session');
-      expect(JSON.stringify(client.calls[0].args)).assertEqual('["session",{"expectedTailRecoveryId":"first"}]');
+      expect(JSON.stringify(client.calls[0].args)).assertEqual('["session",{"expectedTailRecoveryId":"first","ownerConfirmed":true,"confirmedRecoveryClientId":"original"}]');
       expect(JSON.stringify(client.calls[1].args)).assertEqual('["session",{"expectedTailRecoveryId":"first"}]');
       expect(JSON.stringify(client.calls[2].args)).assertEqual('["session"]');
       expect(store.getProjection('session', 'device').tailRecoveryId).assertEqual('second');
       store.clearAll();
+    });
+
+    it('honors legacy continue only when the host has not declared a tail action', 0, () => {
+      const raw = queueProjection('session') as Record<string, Object>;
+      raw['errorRetryText'] = '';
+      raw['errorCanContinue'] = true;
+      expect(parseInputProjection(raw, 'session').hostCanContinueAfterError).assertTrue();
+      const dismiss: Record<string, Object> = { 'id': 'tail', 'action': 'dismiss' };
+      raw['tailRecovery'] = dismiss;
+      expect(parseInputProjection(raw, 'session').hostCanContinueAfterError).assertFalse();
     });
 
     it('labels a Pi resume timeout only while its original message remains first', 0, () => {

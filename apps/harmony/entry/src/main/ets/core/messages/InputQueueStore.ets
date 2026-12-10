@@ -130,6 +130,8 @@ export class InputProjectionState {
   queueAbortPending: boolean = false;
   error: string = '';
   errorRetryText: string = '';
+  errorCanContinue: boolean = false;
+  recoveryClientId: string = '';
   tailRecoveryId: string = '';
   tailRecoveryAction: string = '';
   piRestoreTimeoutQueued: boolean = false;
@@ -143,6 +145,10 @@ export class InputProjectionState {
   usageLimitWait: UsageLimitWait | undefined = undefined;
   inputDeliveryVersion: number | undefined = undefined;
   deliveryReceipts: InputDeliveryReceipt[] = [];
+
+  get hostCanContinueAfterError(): boolean {
+    return this.tailRecoveryId ? this.tailRecoveryAction === 'continue' : this.errorCanContinue;
+  }
 }
 
 export function shouldShowQueuePauseBanner(projection: InputProjectionState): boolean {
@@ -401,6 +407,7 @@ export function parseInputProjection(
   state.error = readStr(raw, 'error');
   state.errorReason = readStr(raw, 'errorReason');
   state.errorRetryText = readStr(raw, 'errorRetryText');
+  state.errorCanContinue = readBool(raw, 'errorCanContinue', false);
   const tailRecovery = readObj(raw, 'tailRecovery');
   const tailId = readStr(tailRecovery, 'id');
   const tailAction = readStr(tailRecovery, 'action');
@@ -411,6 +418,8 @@ export function parseInputProjection(
     state.tailRecoveryAction = tailAction;
   }
   const recovery = readObj(raw, 'recovery');
+  if (recovery['kind'] === 'active-turn') state.recoveryClientId = readStr(readObj(recovery, 'item'), 'clientId').trim();
+  else if (recovery['kind'] === 'queue-head') state.recoveryClientId = readStr(recovery, 'clientId').trim();
   const headClientId = state.pendingQueue[0]?.clientId ?? '';
   state.piRestoreTimeoutQueued = headClientId.length > 0 && recovery['kind'] === 'queue-head'
     && recovery['clientId'] === headClientId
@@ -2306,13 +2315,19 @@ export class InputQueueStore {
     }
   }
 
-  async retryLastError(deviceId: string, sessionId: string, expectedTailRecoveryId: string = ''): Promise<void> {
+  async retryLastError(deviceId: string, sessionId: string, expectedTailRecoveryId: string = '',
+    confirmedRecoveryClientId: string = ''): Promise<void> {
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     const dispatchEpoch = this.captureDispatchEpoch(sessionId);
     const expectedEpoch = this.captureAuthorityEpoch(sessionId);
     const args: Object[] = [sessionId];
-    if (expectedTailRecoveryId.length > 0) {
-      const guard: Record<string, Object> = { 'expectedTailRecoveryId': expectedTailRecoveryId };
+    if (expectedTailRecoveryId.length > 0 || confirmedRecoveryClientId.length > 0) {
+      const guard: Record<string, Object> = {};
+      if (expectedTailRecoveryId.length > 0) guard['expectedTailRecoveryId'] = expectedTailRecoveryId;
+      if (confirmedRecoveryClientId.length > 0) {
+        guard['ownerConfirmed'] = true;
+        guard['confirmedRecoveryClientId'] = confirmedRecoveryClientId;
+      }
       args.push(guard);
     }
     const result = await this.invoke(deviceId, 'maker:input:retry-last-error', args);

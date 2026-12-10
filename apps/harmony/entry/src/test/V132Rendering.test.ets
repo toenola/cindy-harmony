@@ -594,6 +594,21 @@ export default function v132RenderingTests() {
       expect(sessionActivityRetry('Running command', '').phase).assertEqual('');
     });
 
+    it('does not reopen an ended host turn for a nonterminal error without retry copy', 0, () => {
+      const store = new MessageStore();
+      const session = 'ended';
+      const stamp = '"hostTurn":{"runtime":"r","seq":1}';
+      store.handleMakerEvent(session, renderingRecord('{"type":"done",' + stamp + '}'));
+      store.handleMakerEvent(session, renderingRecord('{"type":"error",' + stamp
+        + ',"data":{"isTerminal":false,"message":"Authentication required"}}'));
+      expect(store.isSessionRunning(session)).assertFalse();
+      expect(store.getSessionRunStartedAt(session)).assertEqual(0);
+      store.handleMakerEvent(session, renderingRecord(
+        '{"type":"error","hostTurn":{"runtime":"r","seq":2},"data":{"isTerminal":false}}'));
+      expect(store.isSessionRunning(session)).assertTrue();
+      store.handleMakerEvent(session, renderingRecord('{"type":"done"}'));
+    });
+
     // #15777 / unit: a status heartbeat, background output and an SDK continuation are not main-turn recovery.
     it('keeps_composer_retry_through_heartbeats_and_clears_on_main_output_or_end', 0, () => {
       const store = new MessageStore();

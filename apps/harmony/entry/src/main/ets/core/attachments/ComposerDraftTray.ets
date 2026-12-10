@@ -9,11 +9,11 @@ export class DraftTray {
 }
 
 export function imageDraftId(image: ComposerImage): string {
-  return image.draftId || image.ref?.sha256 || image.localId;
+  return image.draftId || image.localId;
 }
 
 export function fileDraftId(file: ComposerFile): string {
-  return file.draftId || file.ref?.sha256 || file.localId;
+  return file.draftId || file.localId;
 }
 
 export function draftAttachments(images: ComposerImage[], files: ComposerFile[]): DraftAttachment[] {
