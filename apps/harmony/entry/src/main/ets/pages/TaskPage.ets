@@ -796,6 +796,7 @@ export struct TaskPageContent {
   onOpenDispatchWorker: (id: string) => void = (_id: string): void => {};
   @State private expandedDispatchReplies: string[] = [];
   @State private memoryEntry: MemoryEntryTarget | undefined = undefined;
+  @State private teammateSettingsBackSignal: number = 0;
   @State private teammateSettingsCloseSignal: number = 0;
   @State private memoryEntryCloseSignal: number = 0;
   @State private memoryEntryOnline: boolean = false;
@@ -803,6 +804,7 @@ export struct TaskPageContent {
   private memoryEntryRoute: number = 0;
   resolveSourceTask: (target: TaskSourceTarget) => TaskSourceTarget = (target: TaskSourceTarget): TaskSourceTarget => target;
   onDetailBack: (() => void) | undefined = undefined;
+  onCompanionDeleted?: () => void;
   onSelectSideChat?: (device: string, sessionId: string) => void;
   @Prop @Watch('tryRestoreSplitFocus') splitFocus?: TaskSplitDetailPresentation;
   registerSplitContent: ((content: TaskPageContent | undefined) => void) | undefined = undefined;
@@ -1628,7 +1630,8 @@ export struct TaskPageContent {
         return true;
       }
       if (this.activePaneSheet().length > 0) {
-        this.closePaneSheet();
+        if (this.activePaneSheet() === 'teammate') this.teammateSettingsBackSignal += 1;
+        else this.closePaneSheet();
         return true;
       }
       return this.dismissActiveComposerPicker();
@@ -7220,6 +7223,16 @@ export struct TaskPageContent {
     next?.();
   }
 
+  private leaveDeletedCompanionAfterSettings(): void {
+    const scope = this.presentationScope();
+    this.companionOpenAfterSettings = (): void => {
+      if (!this.isCurrentPresentationScope(scope)) return;
+      if (!this.isEmbedded()) this.leaveDetailPage();
+      else this.onCompanionDeleted?.();
+    };
+    this.closeSessionActions();
+  }
+
   private openCompanionResourceAfterSettings(device: string, session: string, path: string = ''): void {
     const scope = this.presentationScope();
     this.companionOpenAfterSettings = (): void => {
@@ -8616,7 +8629,8 @@ export struct TaskPageContent {
           } })
       }
       TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled,
-        closeSignal: this.teammateSettingsCloseSignal, onClose: () => { this.closeSessionActions(); },
+        closeSignal: this.teammateSettingsCloseSignal, backSignal: this.teammateSettingsBackSignal,
+        onDeleted: () => this.leaveDeletedCompanionAfterSettings(), onClose: () => { this.closeSessionActions(); },
         onOpenSearch: () => this.openCompanionMessageSearch(),
         onOpenTask: (device: string, session: string) => this.openCompanionResourceAfterSettings(device, session),
         onOpenFile: (device: string, session: string, path: string) => this.openCompanionResourceAfterSettings(device, session, path) })
@@ -18629,6 +18643,7 @@ export struct OrcaTaskDetail {
   @Prop paneKeyboardInset: number = 0;
   @Prop @Watch('syncVisibleWorkerSelection') allowSideBySide: boolean = false;
   onBack: (() => void) | undefined = undefined;
+  onCompanionDeleted?: () => void;
   onSelectSideChat?: (device: string, sessionId: string) => void;
   registerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @Prop @Watch('restoreSplitPresentation') initialPresentation?: TaskSplitDetailPresentation;
@@ -19397,6 +19412,7 @@ export struct OrcaTaskDetail {
         onWorkerSheetCatalogChanged: (): void => this.refreshCollaborationWorkerSheet(),
         standaloneDetail: this.onBack !== undefined && !this.sideBySide(),
         onDetailBack: this.onBack,
+        onCompanionDeleted: this.onCompanionDeleted,
         onSelectSideChat: this.onSelectSideChat,
         registerComposerBack: (handler): void => { this.leadComposerBack = handler; },
         registerSplitContent: (content: TaskPageContent | undefined): void => { this.leadContent = content; },

@@ -28,3 +28,15 @@ export function companionActionFailure(error: Object, deleting: boolean): string
   if (code === 'ALREADY_EXISTS') return 'name-taken';
   return 'failed';
 }
+
+export function companionSettingsExit(submitting: boolean, dirty: boolean, canSave: boolean): string {
+  if (submitting) return 'blocked';
+  if (!dirty) return 'leave';
+  return canSave ? 'save' : 'discard';
+}
+
+export function companionAutomationRollback(panel: ProfilePanel): ProfileValues {
+  const values: ProfileValues = {};
+  for (const id of Object.keys(panel.values)) values[id] = panel.values[id];
+  return values;
+}

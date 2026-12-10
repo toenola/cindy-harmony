@@ -3545,6 +3545,11 @@ struct TaskListPage {
           // Keep the same snapshot until the matching detail is ready; the detail applies it once.
           initialPresentation: this.initialPresentationForPane(pane),
           paneDeviceId: pane.deviceId,
+          onCompanionDeleted: (): void => {
+            if (!this.paneSelected(pane)) return;
+            this.compactDetailOpen = false;
+            this.setSelectedTask('', '', '');
+          },
           onSelectSideChat: (device: string, sessionId: string): void => {
             if (!this.paneSelected(pane)) return;
             this.setSelectedTask(device, sessionId, '');

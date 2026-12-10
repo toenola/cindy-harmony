@@ -40,7 +40,7 @@ export struct CompanionSettingsFields {
   @Builder
   avatar() {
     Flex({ wrap: FlexWrap.Wrap }) {
-      ForEach(this.portraits, (row: ProfilePortrait) => { this.portrait(row.uri, row.value) }, (row: ProfilePortrait) => row.value)
+      ForEach(this.portraits, (row: ProfilePortrait) => { this.portrait(row.uri, row.value) }, (row: ProfilePortrait) => JSON.stringify(row))
       ForEach(companionPortraits(this.getUIContext().getHostContext()), (value: string) => {
         this.portrait('data:image/jpeg;base64,' + value, value)
       }, (value: string, index: number) => String(index))
@@ -81,6 +81,6 @@ export struct CompanionSettingsFields {
   }
 
   build() {
-    Column() { ForEach(this.fields, (field: ProfileField) => { this.field(field) }, (field: ProfileField) => field.id) }.width('100%')
+    Column() { ForEach(this.fields, (field: ProfileField) => { this.field(field) }, (field: ProfileField) => JSON.stringify(field)) }.width('100%')
   }
 }

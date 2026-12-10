@@ -1,4 +1,4 @@
-import { companionActionConfirmed, companionActionFailure, companionSettingsConflict, companionSettingsInput } from '../main/ets/core/tasks/CompanionSettingsPolicy';
+import { companionActionConfirmed, companionActionFailure, companionSettingsConflict, companionSettingsInput, companionSettingsExit, companionAutomationRollback } from '../main/ets/core/tasks/CompanionSettingsPolicy';
 import { DlError } from '../main/ets/core/device-link/DlProtocol';
 import { ProfileAction, ProfileField, ProfilePanel } from '../main/ets/core/tasks/CompanionProfile';
 import { describe, expect, it } from '@ohos/hypium';
@@ -7,6 +7,24 @@ import { readObj, readStr, recordOrEmpty } from '../main/ets/core/tasks/TaskMode
 
 export default function companionProfileTests(): void {
   describe('companionProfile', (): void => {
+    it('leaves a clean page without waiting for a read but blocks a write in flight', 0, (): void => {
+      expect(companionSettingsExit(false, false, false)).assertEqual('leave');
+      expect(companionSettingsExit(true, false, false)).assertEqual('blocked');
+    });
+    it('offers discard for a failed dirty save without selecting another submit', 0, (): void => {
+      expect(companionSettingsExit(false, true, true)).assertEqual('save');
+      expect(companionSettingsExit(false, true, false)).assertEqual('discard');
+    });
+    it('restores the acknowledged automation value without making departure submit again', 0, (): void => {
+      const panel = new ProfilePanel(); panel.id = 'automations'; panel.action = new ProfileAction();
+      const field = new ProfileField(); field.id = 'routine'; panel.action.fields.push(field);
+      panel.values['routine'] = true;
+      const draft = companionAutomationRollback(panel); draft['routine'] = false;
+      expect(profileFormDirty(panel, draft)).assertTrue();
+      const restored = companionAutomationRollback(panel);
+      expect(restored['routine']).assertEqual(true);
+      expect(companionSettingsExit(false, profileFormDirty(panel, restored), true)).assertEqual('leave');
+    });
     it('submits changed declared fields, including an explicitly cleared string', 0, (): void => {
       const panel = new ProfilePanel(); panel.action = new ProfileAction();
       const field = new ProfileField(); field.id = 'identity'; panel.action.fields.push(field);
