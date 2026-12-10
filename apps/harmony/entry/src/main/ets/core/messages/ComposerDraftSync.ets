@@ -46,6 +46,13 @@ class DraftState {
   removals: string[] = [];
 }
 
+class DeferredDraft {
+  snapshot: Record<string, Object> = {};
+  op: string = '';
+  clear: Record<string, Object> | null = null;
+  hydrate: boolean = false;
+}
+
 export class DraftComposerPorts {
   text: () => string = (): string => '';
   applyText: (text: string) => void = (_text: string): void => {};
@@ -211,7 +218,7 @@ export class DraftSyncBinding {
   private inFlightAdd: string = '';
   private contentEpoch: number = 0;
   private applying: boolean = false;
-  private deferred: Record<string, Object> | null = null;
+  private deferred: DeferredDraft | null = null;
 
   private readonly service: ComposerDraftSync;
   readonly owner: string;
@@ -354,7 +361,11 @@ export class DraftSyncBinding {
     const deferred = this.deferred;
     if (deferred !== null && !this.ports.paused() && !this.ports.composing()) {
       this.deferred = null;
-      this.push(deferred, readStr(deferred, 'op'));
+      if (this.active && this.owned() && this.connection) {
+        this.supported = true;
+        if (deferred.clear !== null) this.apply(deferred.clear, 'clear');
+        if (deferred.op !== 'clear') this.apply(deferred.snapshot, deferred.hydrate ? 'hydrate' : deferred.op);
+      }
     }
     this.drive();
   }
@@ -391,10 +402,15 @@ export class DraftSyncBinding {
 
   private defer(raw: Record<string, Object>, op: string): void {
     const revision = draftRevision(raw);
-    if (revision < this.state.revision || (this.deferred !== null && revision < draftRevision(this.deferred))) return;
-    const previous = readStr(this.deferred ?? {}, 'op');
-    raw['op'] = (op === 'addAttachment' || op === 'removeAttachment') && previous === 'setText' ? 'setText' : op;
-    this.deferred = raw;
+    const deferred = this.deferred;
+    if (deferred !== null && op === 'hydrate') deferred.hydrate = true;
+    if (revision < this.state.revision || (deferred !== null && revision < draftRevision(deferred.snapshot))) return;
+    const next = deferred ?? new DeferredDraft();
+    next.snapshot = raw;
+    next.op = op;
+    if (op === 'clear') next.clear = raw;
+    if (op === 'clear' || op === 'setText' || op === 'hydrate') next.hydrate = true;
+    this.deferred = next;
   }
 
   private apply(raw: Record<string, Object>, op: string): void {
@@ -478,7 +494,7 @@ export class DraftSyncBinding {
       if (before === this.contentEpoch && this.state.clear === null) {
         const deferResult = this.active && (this.ports.paused() || this.ports.composing());
         if (result['draft'] !== null && result['draft'] !== undefined) {
-          if (deferResult) this.defer(result, 'setText');
+          if (deferResult) this.defer(result, 'hydrate');
           else this.apply(result, 'hydrate');
         } else if (result['clearedAt'] !== undefined && this.state.revision > 0 && this.state.dirty === null) {
           if (deferResult) this.defer(result, 'clear');
