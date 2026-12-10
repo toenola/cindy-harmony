@@ -48,11 +48,20 @@ export default function v132DefaultsTest(): void {
       const preferred = new NewSessionRuntime();
       preferred.providerId = grok.providerId;
       preferred.model = grok.id;
-      preferred.modelChosenByUser = false;
-      expect(pickNewSessionRuntime('pi', preferred, [grok, other], visibility).model).assertEqual('gemini');
+      expect(pickNewSessionRuntime('pi', null, [grok, other], visibility).model).assertEqual('gemini');
       expect(pickNewSessionRuntime('pi', null, [grok], visibility).model).assertEqual('grok');
-      preferred.modelChosenByUser = true;
       expect(pickNewSessionRuntime('pi', preferred, [grok, other], visibility).model).assertEqual('grok');
+    });
+
+    it('keeps an exact available xAI host default and its effort and fast mode', 0, (): void => {
+      const preferred = hostDraftRuntimeFromDefaults(defaultsRecord(
+        '{"model":"grok","providerId":"xai","effort":"low","fastMode":true,"modelChosenByUser":false}'));
+      const result = pickNewSessionRuntime('pi', preferred, [modelOption('gemini', 'google'), modelOption('grok', 'xai')],
+        new Map<string, boolean>());
+      expect(result.model).assertEqual('grok');
+      expect(result.providerId).assertEqual('xai');
+      expect(result.effort).assertEqual('low');
+      expect(result.fastMode).assertTrue();
     });
 
     it('reads_explicit_host_model_effort_provider_and_fast', 0, () => {
