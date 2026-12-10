@@ -149,7 +149,7 @@ export struct MakerMemoryEntrySheet {
 
   private async resolveConflict(keepDraft: boolean): Promise<void> {
     const base = this.loaded;
-    if (base === null || this.busy || this.leaving || !this.online || !this.active()) return;
+    if (base === null || this.busy || this.leaving || (keepDraft && !this.online) || !this.active()) return;
     this.busy = true;
     const latest = this.latest ?? await this.readLatest(base);
     if (!this.active()) return;
@@ -294,7 +294,7 @@ export struct MakerMemoryEntrySheet {
         this.note(this.latest?.detail.body ?? '')
       }
       Flex({ wrap: FlexWrap.Wrap }) {
-        UiActionButton({ label: $r('app.string.v151_memory_use_latest'), actionEnabled: this.online && !this.busy,
+        UiActionButton({ label: $r('app.string.v151_memory_use_latest'), actionEnabled: !this.busy,
           onAction: () => { void this.resolveConflict(false); } })
         UiActionButton({ label: $r('app.string.v151_memory_keep_mine'),
           actionEnabled: this.online && !this.busy && !this.validation(),
@@ -307,7 +307,7 @@ export struct MakerMemoryEntrySheet {
       .maxLength(MEMORY_TITLE_MAX)
       .borderRadius(UI_RADIUS_CONTROL)
       .attributeModifier(new LocalControl(true))
-      .enabled(!this.busy)
+      .enabled(!this.busy && this.online && !this.conflict())
       .onChange((value: string) => { this.draftTitle = value; })
     this.note($r('app.string.v151_memory_body'))
     TextArea({ text: this.draftBody, placeholder: $r('app.string.v151_memory_body') })
@@ -316,7 +316,7 @@ export struct MakerMemoryEntrySheet {
       .fontSize(UI_FONT_BODY)
       .borderRadius(UI_RADIUS_CONTROL)
       .attributeModifier(new LocalControl(true))
-      .enabled(!this.busy)
+      .enabled(!this.busy && this.online && !this.conflict())
       .onChange((value: string) => { this.draftBody = value; })
     if (this.validation()) {
       this.note(this.validation() === 'required' ? $r('app.string.v151_memory_required') : $r('app.string.v151_memory_too_long'))

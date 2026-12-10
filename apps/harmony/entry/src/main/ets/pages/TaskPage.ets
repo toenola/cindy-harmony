@@ -795,6 +795,7 @@ export struct TaskPageContent {
   @State private expandedDispatchReplies: string[] = [];
   @State private memoryEntry: MemoryEntryTarget | undefined = undefined;
   @State private memoryEntryCloseSignal: number = 0;
+  @State private memoryEntryOnline: boolean = false;
   private memoryEntryScope?: TaskPresentationScope;
   private memoryEntryRoute: number = 0;
   resolveSourceTask: (target: TaskSourceTarget) => TaskSourceTarget = (target: TaskSourceTarget): TaskSourceTarget => target;
@@ -1770,6 +1771,7 @@ export struct TaskPageContent {
     this.syncTeammate();
     this.unsubs.push(AppServices.instance.onStatus(() => {
       if (this.memoryEntry !== undefined && !this.memoryEntryScopeActive()) this.memoryEntry = undefined;
+      if (this.memoryEntry !== undefined) this.syncMemoryEntryOnline();
       this.updateDraftSync();
       this.syncMessagePresentationSources();
       this.syncTeammate();
@@ -1817,6 +1819,7 @@ export struct TaskPageContent {
       this.syncTeammate();
       this.syncMessagePresentationSources();
       this.deviceDisabled = this.checkDeviceDisabled();
+      if (this.memoryEntry !== undefined) this.syncMemoryEntryOnline();
       this.updateDraftSync();
       this.syncTaskMoveNotice();
       this.syncCatalogPresence();
@@ -9277,7 +9280,7 @@ export struct TaskPageContent {
   sessionPaneSheets() {
     if (this.memoryEntry !== undefined) {
       MakerMemoryEntrySheet({ target: this.memoryEntry, closeSignal: this.memoryEntryCloseSignal,
-        online: !this.deviceDisabled && AppServices.instance.client.getStatus(this.deviceId) === 'online',
+        online: this.memoryEntryOnline,
         keyboardInset: this.paneKeyboardInset,
         invoke: (channel: string, args: Object[], active: () => boolean): Promise<Object | undefined> =>
           this.invokeContextRpc(channel, args, undefined, active),
@@ -14777,6 +14780,12 @@ export struct TaskPageContent {
       && !AppServices.instance.isSharedTaskPeer(this.deviceId);
   }
 
+  private syncMemoryEntryOnline(): void {
+    const app = AppServices.instance;
+    const device = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === this.deviceId);
+    this.memoryEntryOnline = !this.deviceDisabled && device?.online !== false && app.client.getStatus(this.deviceId) === 'online';
+  }
+
   private openMemoryEntry(receipt: MemoryReceipt): void {
     if (!this.paneActive || this.shareSelectionActive || this.activePaneSheet()
       || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch
@@ -14791,6 +14800,7 @@ export struct TaskPageContent {
     entry.remoteHostId = session?.remoteHostId ?? '';
     this.memoryEntryScope = this.presentationScope();
     this.memoryEntryRoute = RelayRoute.instance.generation;
+    this.syncMemoryEntryOnline();
     this.memoryEntry = entry;
   }
 

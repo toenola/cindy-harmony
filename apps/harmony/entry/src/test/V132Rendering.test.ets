@@ -118,6 +118,20 @@ export default function v132RenderingTests() {
       expect(rootRenderingMessage(rows, 'next-reply')?.orcaDispatch.length).assertEqual(0);
     });
 
+    it('does not carry dispatches without a reply across a visible history gap', 0, () => {
+      for (const gapSeconds of [1800, 1801]) {
+        const confirm = renderingMessage('result', 'tool_result',
+          renderingRecord('{"ok":true,"target_session_id":"worker-1","target_title":"Review"}'), 2);
+        confirm.toolUseId = 'dispatch';
+        const rows = buildRenderItems([
+          renderingMessage('user', 'user', 'Delegate'),
+          renderingTool('dispatch', 1, 'mcp__cindy_orca__send_to_worker'), confirm,
+          renderingMessage('reply', 'assistant', 'An unrelated reply.', 1 + gapSeconds, true),
+        ]);
+        expect(rootRenderingMessage(rows, 'reply')?.orcaDispatch.length).assertEqual(gapSeconds === 1800 ? 1 : 0);
+      }
+    });
+
     it('only attributes a batch wait to a reply when creation happened in the same turn', 0, () => {
       const creating = renderingMessage('creating', 'tool_result',
         renderingRecord('{"ok":true,"status":"in_progress","batch_id":"batch-1"}'), 2);

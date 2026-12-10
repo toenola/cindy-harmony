@@ -2248,14 +2248,6 @@ function attachOrcaDispatch(items: RenderItem[], messages: RemoteMessage[]): Ren
     if (calls.has(id)) results.set(id, message.content);
   }
   if (!results.size) return items;
-  const replies = new Map<RemoteMessage, RenderMessageItem>();
-  for (const item of items) {
-    if (item.type !== 'message') continue;
-    const row = item as RenderMessageItem;
-    const message = row.message;
-    if (!row.hidden && row.kind === 'assistant' && message !== undefined
-      && !message.failedSamplingAttempt && !message.systemCardType && row.orcaCard === null) replies.set(message, row);
-  }
   const pending = new Set<string>();
   const tasks = new Map<string, OrcaDispatchTask>();
   let reply: RenderMessageItem | undefined = undefined;
@@ -2265,30 +2257,50 @@ function attachOrcaDispatch(items: RenderItem[], messages: RemoteMessage[]): Ren
     tasks.clear();
     pending.clear();
   };
-  for (const message of messages) {
-    if (message.role === 'user' && !message.systemCardType
-      && !message.clientId.startsWith(ASYNC_QUESTION_ANSWERED_CLIENT_ID_PREFIX)
-      && projectOrcaPersistedMessage(message) === null
-      && readStr(message.agentMeta, 'delivery') !== 'steer') finish();
-    if (message.role === 'tool_use') {
-      const useId = parseToolUse(message).toolUseId;
-      const call = calls.get(useId);
-      if (call !== undefined) {
-        for (const task of collectOrcaDispatchTasks(call, results.get(useId), pending)) {
-          const key = (task.workerRef ? 'ref:' : '') + task.sessionId;
-          task.title = task.title || tasks.get(key)?.title || '';
-          tasks.set(key, task);
-        }
-      }
+  const addReceipt = (useId: string): void => {
+    const call = calls.get(useId);
+    if (call === undefined) return;
+    for (const task of collectOrcaDispatchTasks(call, results.get(useId), pending)) {
+      const key = (task.workerRef ? 'ref:' : '') + task.sessionId;
+      task.title = task.title || tasks.get(key)?.title || '';
+      tasks.set(key, task);
     }
-    const visibleReply = replies.get(message);
-    if (visibleReply !== undefined) {
-      reply = visibleReply;
+  };
+  let previousEnd = 0;
+  for (const item of items) {
+    const row = item.type === 'message' ? item as RenderMessageItem : undefined;
+    if (row?.hidden) continue;
+    const message = row?.message;
+    const group = item.type === 'work_group' ? item as RenderWorkGroupItem : undefined;
+    const start = group !== undefined && group.startedAtMs > 0 ? group.startedAtMs : itemStartTimestamp(item);
+    const boundary = message?.role === 'user' && !message.systemCardType
+      && !message.clientId.startsWith(ASYNC_QUESTION_ANSWERED_CLIENT_ID_PREFIX)
+      && row?.orcaCard === null && readStr(message.agentMeta, 'delivery') !== 'steer';
+    if (boundary || (start > 0 && previousEnd > 0 && start - previousEnd > HISTORY_GAP_SPLIT_MS)) finish();
+    const groupEnd = group !== undefined && start > 0 && group.durationMs >= 0 ? start + group.durationMs : 0;
+    previousEnd = Math.max(previousEnd, itemEndTimestamp(item), groupEnd);
+    collectVisibleOrcaDispatch(item, addReceipt);
+    if (row !== undefined && row.kind === 'assistant' && message !== undefined
+      && !message.failedSamplingAttempt && !message.systemCardType && row.orcaCard === null) {
+      reply = row;
       if (message.turnCompleted) finish();
     }
   }
   finish();
   return items;
+}
+
+function collectVisibleOrcaDispatch(item: RenderItem, addReceipt: (useId: string) => void): void {
+  if (item.type === 'message') {
+    const message = (item as RenderMessageItem).message;
+    if (message?.role === 'tool_use') addReceipt(rawToolUseId(message));
+  } else if (item.type === 'tool_group') {
+    for (const tool of (item as RenderToolGroupItem).tools) addReceipt(tool.toolUseId);
+  } else if (item.type === 'work_group') {
+    for (const child of (item as RenderWorkGroupItem).children) collectVisibleOrcaDispatch(child, addReceipt);
+  } else if (item.type === 'subagent_group') {
+    for (const child of (item as RenderSubagentGroupItem).children) collectVisibleOrcaDispatch(child, addReceipt);
+  }
 }
 
 const MAX_SUBAGENT_NEST_DEPTH = 5;
