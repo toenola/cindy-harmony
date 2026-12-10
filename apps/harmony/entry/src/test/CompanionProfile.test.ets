@@ -15,6 +15,10 @@ export default function companionProfileTests(): void {
       expect(companionSettingsExit(false, true, true)).assertEqual('save');
       expect(companionSettingsExit(false, true, false)).assertEqual('discard');
     });
+    it('discards rather than opening a save confirmation when leaving a dirty permissions form', 0, (): void => {
+      expect(companionSettingsExit(false, true, true, true)).assertEqual('discard');
+      expect(companionSettingsExit(false, false, true, true)).assertEqual('leave');
+    });
     it('restores the acknowledged automation value without making departure submit again', 0, (): void => {
       const panel = new ProfilePanel(); panel.id = 'automations'; panel.action = new ProfileAction();
       const field = new ProfileField(); field.id = 'routine'; panel.action.fields.push(field);

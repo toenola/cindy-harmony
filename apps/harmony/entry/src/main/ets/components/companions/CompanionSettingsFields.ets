@@ -29,20 +29,19 @@ export struct CompanionSettingsFields {
   }
 
   @Builder
-  portrait(uri: string, value: string) {
+  portrait(uri: string, value: string, fieldId: string) {
     Button({ type: ButtonType.Normal }) {
       Image(uri).width(42).height(42).borderRadius(21)
     }.width(48).height(48).padding(2)
-      .backgroundColor(this.values['avatarImageBase64'] === value ? $r('app.color.accent') : Color.Transparent)
-      .enabled(!this.blocked && !this.avatarBusy).onClick(() => this.onChange('avatarImageBase64', value))
+      .backgroundColor(this.values[fieldId] === value ? $r('app.color.accent') : Color.Transparent)
+      .enabled(!this.blocked && !this.avatarBusy).onClick(() => this.onChange(fieldId, value))
   }
 
   @Builder
   avatar() {
     Flex({ wrap: FlexWrap.Wrap }) {
-      ForEach(this.portraits, (row: ProfilePortrait) => { this.portrait(row.uri, row.value) }, (row: ProfilePortrait) => JSON.stringify(row))
       ForEach(companionPortraits(this.getUIContext().getHostContext()), (value: string) => {
-        this.portrait('data:image/jpeg;base64,' + value, value)
+        this.portrait('data:image/jpeg;base64,' + value, value, 'avatarImageBase64')
       }, (value: string, index: number) => String(index))
     }
     UiActionButton({ label: $r('app.string.v140_companion_create_upload'), actionEnabled: !this.blocked && !this.avatarBusy,
@@ -63,6 +62,11 @@ export struct CompanionSettingsFields {
         Text(field.label).fontSize(uiFontSize(14)).fontColor($r('app.color.text_secondary'))
         if (field.id === 'avatarImageBase64') {
           this.avatar()
+        } else if (field.id === 'portrait' && this.portraits.length > 0) {
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(this.portraits, (row: ProfilePortrait) => { this.portrait(row.uri, row.value, 'portrait') },
+              (row: ProfilePortrait) => JSON.stringify(row))
+          }
         } else if (field.kind === 'select') {
           Select(field.options.map((item: ProfileOption): SelectOption => ({ value: item.label })))
             .selected(field.options.findIndex((item: ProfileOption): boolean => item.value === this.values[field.id]))

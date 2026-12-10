@@ -55,7 +55,6 @@ export struct TeammateSettingsPanel {
   @State private modelSelection: boolean = false;
   @State private deleteUnconfirmed: boolean = false;
   private editorIds: string[] = [];
-  private afterConfirmation?: () => void;
   private editorFrom: string = 'home';
   private epoch: number = -1;
   private generation: number = 0;
@@ -177,14 +176,15 @@ export struct TeammateSettingsPanel {
       });
       if (!this.current(generation)) return false;
       this.confirmation = undefined;
-      const next = this.afterConfirmation;
-      this.afterConfirmation = undefined;
       const toast = effects.map((item: Object): Record<string, Object> => recordOrEmpty(item))
         .find((effect: Record<string, Object>): boolean => readStr(effect, 'kind') === 'toast');
       const message = companionRemoteText(toast?.['message'], this.locale);
       if (message) uiToast(this.getUIContext(), message);
       this.submitting = false;
       if (panel.id === 'delete') { this.onDeleted(); return true; }
+      const accepted = this.clone(panel.values);
+      for (const key of Object.keys(input)) accepted[key] = input[key];
+      panel.values = accepted;
       this.updateTarget(this.target);
       if (panel.id === 'remove' || profile.ref['id'] === this.editorIds[this.editorIds.length - 1]
         && readStr(profile.ref, 'id').endsWith('/skills/new')) this.editorIds.pop();
@@ -192,17 +192,20 @@ export struct TeammateSettingsPanel {
       const reloadGeneration = this.generation;
       await read;
       if (!this.current(reloadGeneration)) return false;
-      next?.();
       return true;
     } catch (error) {
       if (!this.current(generation)) return false;
       this.confirmation = undefined;
-      this.afterConfirmation = undefined;
       this.submitting = false;
       if (panel.id === 'automations') this.values = companionAutomationRollback(panel);
       this.saveFailed = this.dirty();
       const failure = companionActionFailure(error, panel.id === 'delete');
-      if (failure === 'conflict') await this.read();
+      if (panel.id === 'automations') {
+        const reread = this.read();
+        const refreshGeneration = this.generation;
+        await reread;
+        if (this.current(refreshGeneration) && !this.notice) this.notice = 'v138_save_unconfirmed';
+      } else if (failure === 'conflict') await this.read();
       else if (failure === 'unconfirmed') { this.deleteUnconfirmed = true; this.notice = 'companion_settings_delete_unknown'; }
       else if (failure === 'delete-failed') this.notice = 'companion_settings_delete_failed';
       else this.notice = failure === 'name-taken' ? 'v140_companion_create_name_taken' : 'v138_save_unconfirmed';
@@ -221,7 +224,7 @@ export struct TeammateSettingsPanel {
     if (this.confirmation !== undefined) {
       if (this.confirmation.id === 'automations') this.values = companionAutomationRollback(this.confirmation);
       else if (this.confirmation !== this.target) this.updateTarget(this.target);
-      this.confirmation = undefined; this.afterConfirmation = undefined;
+      this.confirmation = undefined;
       if (!close) return;
     }
     await this.settle((): void => {
@@ -238,10 +241,10 @@ export struct TeammateSettingsPanel {
   private async settle(next: () => void): Promise<void> {
     if (this.confirmation !== undefined) return;
     const panel = this.target;
-    const action = companionSettingsExit(this.submitting, this.dirty(), panel !== undefined && !this.saveFailed && this.canSubmit(panel));
+    const action = companionSettingsExit(this.submitting, this.dirty(), panel !== undefined && !this.saveFailed && this.canSubmit(panel),
+      panel?.action?.confirmation !== undefined);
     if (action === 'blocked') return;
     if (action === 'save' && panel !== undefined) {
-      if (panel.action?.confirmation !== undefined) { this.afterConfirmation = next; this.confirm(panel); return; }
       if (!await this.submit(panel)) return;
     } else if (action === 'discard' && !await this.discard()) return;
     next();
@@ -367,8 +370,11 @@ export struct TeammateSettingsPanel {
           blocked: this.submitting || this.deviceDisabled || this.target.action.disabled, onChange: (key: string, value: Object) => this.change(key, value) })
       }
       if (!this.headerSaveVisible() && this.modelPickerIndex < 0) {
-        UiListRow({ label: $r('app.string.v138_save'), rowEnabled: this.canSubmit(this.target) && this.dirty(),
-          onRowClick: () => { if (this.target !== undefined) void this.submit(this.target); } })
+        Row() {
+          UiActionButton({ label: $r('app.string.v138_save'), kind: UiActionKind.Primary,
+            actionEnabled: this.canSubmit(this.target) && this.dirty(),
+            onAction: () => { if (this.target !== undefined) void this.submit(this.target); } })
+        }.width('100%').justifyContent(FlexAlign.End).padding(12)
       }
     }
   }
@@ -405,21 +411,27 @@ export struct TeammateSettingsPanel {
         onOpenTask: (device: string, session: string) => { void this.settle(() => this.onOpenTask(device, session)); },
         onOpenFile: (device: string, session: string, path: string) => { void this.settle(() => this.onOpenFile(device, session, path)); } })
     } else if (this.page === 'skills') {
-      this.rootEntries(['skills', 'connections'])
+      GlassCard() { this.rootEntries(['skills', 'connections']) }
     } else if (this.target !== undefined || this.page === 'memory') {
       if (this.page === 'memory') {
-        UiListRow({ label: $r('app.string.companion_mem_entries'), showChevron: true, rowEnabled: !this.submitting,
-          onRowClick: () => { void this.settle(() => this.open('saved-memory')); } })
+        GlassCard() {
+          UiListRow({ label: $r('app.string.companion_mem_entries'), showChevron: true, rowEnabled: !this.submitting,
+            onRowClick: () => { void this.settle(() => this.open('saved-memory')); } })
+        }
       }
-      if (this.page === 'profile' && (this.rootPanel('avatar')?.entries.length ?? 0) > 0) this.rootEntries(['avatar'])
+      if (this.page === 'profile' && (this.rootPanel('avatar')?.entries.length ?? 0) > 0) {
+        GlassCard() { this.rootEntries(['avatar']) }
+      }
       if (this.target !== undefined) {
         GlassCard() { this.form() }
       }
       if (this.page === 'editor') {
         ForEach(this.editor?.panels.filter((panel: ProfilePanel): boolean => panel.id === 'remove' && panel.action !== undefined) ?? [],
           (panel: ProfilePanel) => {
-            UiListRow({ label: panel.action?.label ?? '', destructive: true, rowEnabled: !this.submitting && !this.deviceDisabled && !panel.action?.disabled,
-              onRowClick: () => { void this.settle(() => this.confirm(panel)); } })
+            GlassCard() {
+              UiListRow({ label: panel.action?.label ?? '', destructive: true, rowEnabled: !this.submitting && !this.deviceDisabled && !panel.action?.disabled,
+                onRowClick: () => { void this.settle(() => this.confirm(panel)); } })
+            }
           }, (panel: ProfilePanel) => JSON.stringify(panel))
       }
     } else if (this.editor !== undefined) {
@@ -476,7 +488,7 @@ export struct TeammateSettingsPanel {
       if (this.submitting || this.reading) LoadingProgress().width(24).height(24)
       if (this.notice) {
         this.note(this.copy(this.notice))
-        if (!this.deleteUnconfirmed) UiActionButton({ label: $r('app.string.v138_workers_retry'),
+        UiActionButton({ label: $r('app.string.v138_workers_retry'),
           actionEnabled: !this.submitting && !this.reading && !this.deviceDisabled, onAction: () => { void this.read(); } })
         if (this.dirty()) UiActionButton({ label: $r('app.string.v140_companion_create_discard'),
           actionEnabled: !this.submitting, onAction: () => { void this.discard().then((discarded: boolean) => {
