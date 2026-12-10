@@ -1,5 +1,16 @@
 {
   "string": [
+    {"name": "companion_settings_skills", "value": "技能與連線"},
+    {"name": "companion_settings_permissions", "value": "操作權限"},
+    {"name": "companion_settings_upgrade", "value": "請更新 {{deviceName}} 上的 Cindy 後重試，或在那台電腦上編輯夥伴設定。"},
+    {"name": "companion_settings_reload", "value": "放棄編輯並重新載入"},
+    {"name": "companion_settings_delete_unknown", "value": "未收到刪除回覆，夥伴可能已刪除。"},
+    {"name": "companion_settings_delete_failed", "value": "未能刪除夥伴"},
+    {"name": "companion_settings_add_model", "value": "新增備用模型"},
+    {"name": "companion_settings_back", "value": "返回"},
+    {"name": "companion_settings_pick_model", "value": "選擇模型"},
+    {"name": "companion_settings_remove_model", "value": "移除備用模型"},
+
     {"name":"v151_memory_write","value":"已記住：%s"},
     {"name":"v151_memory_read_one","value":"讀取了 %s 條記憶"},
     {"name":"v151_memory_read_many","value":"讀取了 %s 條記憶"},

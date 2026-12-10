@@ -1,5 +1,16 @@
 {
   "string": [
+    {"name": "companion_settings_skills", "value": "Skills & Connections"},
+    {"name": "companion_settings_permissions", "value": "Operation Permissions"},
+    {"name": "companion_settings_upgrade", "value": "Update Cindy on {{deviceName}} and retry, or edit this buddy’s settings there."},
+    {"name": "companion_settings_reload", "value": "Discard edits and reload"},
+    {"name": "companion_settings_delete_unknown", "value": "The computer hasn’t confirmed the deletion. The buddy may already be deleted."},
+    {"name": "companion_settings_delete_failed", "value": "Couldn’t delete the buddy"},
+    {"name": "companion_settings_add_model", "value": "Add fallback model"},
+    {"name": "companion_settings_back", "value": "Back"},
+    {"name": "companion_settings_pick_model", "value": "Choose Model"},
+    {"name": "companion_settings_remove_model", "value": "Remove Backup Model"},
+
     {"name":"v151_memory_write","value":"Remembered: %s"},
     {"name":"v151_memory_read_one","value":"Read %s memory"},
     {"name":"v151_memory_read_many","value":"Read %s memories"},

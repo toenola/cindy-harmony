@@ -1,3 +1,4 @@
+import { CompanionProfileData, companionProfileClient, loadCompanionProfile } from './CompanionProfile';
 import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { RemoteSession, readNum, readObj, readStr, recordOrEmpty } from './TaskModels';
 import { unwrapInvokeResult } from './TaskStore';
@@ -32,12 +33,6 @@ function teammateConversationId(row: Record<string, Object>): string {
     }
   }
   return '';
-}
-
-export class TeammateSettingForm {
-  actionId: string = '';
-  values: Record<string, Object> = {};
-  summary: string = '';
 }
 
 export function parseTeammateRoster(value: Object | undefined, device: string): TeammateRosterEntry[] {
@@ -154,52 +149,23 @@ export class TeammateRoster {
     return this.entriesByDevice.get(device)?.find((row: TeammateRosterEntry) => row.session.id === session);
   }
 
-  async settings(row: TeammateRosterEntry): Promise<Map<string, TeammateSettingForm>> {
-    const request = this.request(true, false);
-    request['ref'] = this.resourceRef(row.id);
-    const raw = recordOrEmpty(await this.invoke(row.deviceId, 'maker:remote-resources:get', request));
-    const ref = readObj(raw, 'ref');
-    if (readStr(ref, 'id') !== row.id || readStr(ref, 'collectionId') !== 'teammates'
-      || readStr(ref, 'kind') !== 'bot' || teammateConversationId(raw) !== row.session.id) {
-      throw new Error('伙伴主对话已变更');
-    }
-    const forms = new Map<string, TeammateSettingForm>();
-    const blocks = raw['blocks'];
-    const actions = raw['actions'];
-    if (!Array.isArray(blocks) || !Array.isArray(actions)) return forms;
-    for (const item of blocks as Object[]) {
-      const block = recordOrEmpty(item);
-      const id = readStr(block, 'id');
-      if (!['profile', 'memory', 'models'].includes(id) || readStr(block, 'primitive') !== 'form') continue;
-      const data = readObj(block, 'data');
-      const actionId = readStr(data, 'actionId');
-      if (id === 'models' && data['acceptsModelSelection'] !== true) continue;
-      if (!actionId || !(actions as Object[]).some((value: Object) => {
-        const action = recordOrEmpty(value);
-        return readStr(action, 'id') === actionId && action['disabled'] !== true;
-      })) continue;
-      const form = new TeammateSettingForm();
-      form.actionId = actionId;
-      const values = readObj(data, 'values');
-      if (id === 'profile' && typeof values['name'] !== 'string') continue;
-      if (id === 'memory' && typeof values['memory'] !== 'boolean') continue;
-      if (id === 'models' && typeof values['followsDefault'] !== 'boolean') continue;
-      form.values = values;
-      form.summary = readStr(block, 'fallbackMarkdown');
-      forms.set(id, form);
-    }
-    return forms;
+  async settings(row: TeammateRosterEntry, locale: string, resourceId: string = row.id): Promise<CompanionProfileData> {
+    return loadCompanionProfile((device: string, channel: string, request: Record<string, Object>): Promise<Object | undefined> =>
+      this.invoke(device, channel, request), row.deviceId, this.resourceRef(resourceId), locale);
   }
 
-  async saveSettings(row: TeammateRosterEntry, actionId: string, input: Record<string, Object>,
-    preSend: () => void): Promise<void> {
-    const request = this.request(true);
-    request['resourceRef'] = this.resourceRef(row.id);
+  async saveSettings(row: TeammateRosterEntry, profile: CompanionProfileData, locale: string, actionId: string,
+    input: Record<string, Object>, preSend: () => void): Promise<Object[]> {
+    const request: Record<string, Object> = {};
+    request['client'] = companionProfileClient(locale);
+    request['collectionId'] = 'teammates';
+    request['resourceRef'] = profile.ref;
     request['actionId'] = actionId;
     request['input'] = input;
     const receipt = recordOrEmpty(await this.invoke(row.deviceId, 'maker:remote-resources:invoke', request, preSend));
-    if (!Array.isArray(receipt['effects'])) throw new Error('电脑未确认保存');
+    if (!Array.isArray(receipt['effects'])) throw new Error('[REMOTE_RESULT_UNKNOWN]');
     this.changed(row.deviceId, request);
+    return receipt['effects'] as Object[];
   }
 
   /** 已读到的该电脑伙伴名（规范化后），用于提交前的重名提示；电脑端仍会拒绝列表外的重名。 */

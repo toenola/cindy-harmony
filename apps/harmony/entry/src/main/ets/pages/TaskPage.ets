@@ -795,6 +795,7 @@ export struct TaskPageContent {
   onOpenDispatchWorker: (id: string) => void = (_id: string): void => {};
   @State private expandedDispatchReplies: string[] = [];
   @State private memoryEntry: MemoryEntryTarget | undefined = undefined;
+  @State private teammateSettingsCloseSignal: number = 0;
   @State private memoryEntryCloseSignal: number = 0;
   @State private memoryEntryOnline: boolean = false;
   private memoryEntryScope?: TaskPresentationScope;
@@ -8563,7 +8564,8 @@ export struct TaskPageContent {
             if (row !== undefined) void this.closeSideChatRow(row);
           } })
       }
-      TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled })
+      TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled,
+        closeSignal: this.teammateSettingsCloseSignal, onClose: () => { this.closeSessionActions(); } })
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 8, bottom: 16 })
@@ -9138,7 +9140,7 @@ export struct TaskPageContent {
       case 'folder': this.workdirBrowserOpen = false; break;
       case 'rename': this.sessionRenameMode = false; break;
       case 'project': this.sessionActionProjectMode = false; break;
-      case 'teammate': this.sessionActionOpen = false; break;
+      case 'teammate': this.teammateSettingsCloseSignal += 1; break;
       case 'subagent': this.closeSubagentDetail(); break;
       case 'tree': this.sessionTreeOpen = false; break;
       case 'share': this.cancelConversationShare(); break;
