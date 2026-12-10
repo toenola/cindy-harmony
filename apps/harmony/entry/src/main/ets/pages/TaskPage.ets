@@ -9980,7 +9980,7 @@ export struct TaskPageContent {
               actionEnabled: !this.queueActionBlocked(), action: () => this.continueQueueError() })
           } else if (!this.queueContextOverflow() && (this.queueTailRecoveryAction.length === 0 || this.queueRetryAvailable())) {
             TaskQueueBannerAction({ label: this.v12String('v132_delivery_retry'),
-              actionEnabled: !this.queueActionBlocked(), action: () => this.retryQueueError() })
+              actionEnabled: this.queueRetryAvailable() && !this.queueActionBlocked(), action: () => this.retryQueueError() })
           }
           TaskQueueBannerAction({ label: '忽略错误',
             actionEnabled: !this.queueActionBlocked(), action: () => this.clearQueueError() })
