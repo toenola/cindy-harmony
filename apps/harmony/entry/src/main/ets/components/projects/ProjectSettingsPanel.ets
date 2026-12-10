@@ -8,7 +8,7 @@ import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
 import { resourceIssueText } from '../../core/resources/ResourceIssueStrings';
 import { isExplicitProjectRepositoryAddress, parseProjectRepository, projectCreationFolderName } from '../../core/projects/ProjectCreation';
 import { hostProjectSymbolNames, parseProjectSymbolIcon } from '../../core/projects/ProjectSymbolPaths';
-import { projectIconColorId, projectIconColors, projectIconForeground } from '../../core/projects/ProjectIconPalette';
+import { projectIconColorId, projectIconColors, projectIconForeground, projectIconWithSelection } from '../../core/projects/ProjectIconPalette';
 import { ProjectSymbol } from './ProjectSymbol';
 import { ProjectStore, ProjectProfile, ProjectDirectory, ProjectAutomaticIcon, projectLocation } from '../../core/projects/ProjectStore';
 import { UI_RADIUS_CONTAINER, UI_RADIUS_CONTROL, UI_FONT_BODY, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_FONT_TITLE_M, UI_FONT_TITLE_S, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
@@ -274,13 +274,13 @@ export struct ProjectSettingsPanel {
     .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).padding(0)
     .backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CONTROL)
     .border({
-      width: this.icon === (symbol ? 'symbol:' + value : value) ? 2 : 0,
+      width: (symbol ? this.icon?.startsWith('symbol:') && this.icon?.split(':')[1] === value : this.icon === value) ? 2 : 0,
       color: $r('app.color.text_primary'),
     })
     .accessibilityText(value)
     .enabled(!this.store.saving)
     .onClick((): void => {
-      this.icon = symbol ? 'symbol:' + value : value;
+      this.icon = symbol ? projectIconWithSelection('symbol', value, projectIconColorId(this.icon ?? ''), this.settingsVersion) : value;
       this.image = '';
       if (collapse) this.symbolsOpen = false;
     })
@@ -404,8 +404,9 @@ export struct ProjectSettingsPanel {
                 TextInput({ text: this.letters, placeholder: this.labels.letters }).maxLength(2).enabled(!this.store.saving)
                   .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontSize(UI_FONT_BODY).width('100%').backgroundColor($r('app.color.bg_chip'))
                   .fontColor($r('app.color.text_primary')).borderRadius(UI_RADIUS_CONTROL)
-                  .onChange((value: string): void => { this.letters = value; if (/^[\p{L}\p{N}]{1,2}$/u.test(value)) { this.icon = 'text:' + value; this.image = ''; } })
-                if (this.icon?.startsWith('symbol:') || this.icon?.startsWith('text:')) {
+                  .onChange((value: string): void => { this.letters = value; if (/^[\p{L}\p{N}]{1,2}$/u.test(value)) { this.icon = projectIconWithSelection('text', value, projectIconColorId(this.icon ?? ''), this.settingsVersion); this.image = ''; } })
+                if ((this.icon?.startsWith('symbol:') || this.icon?.startsWith('text:'))
+                  && projectIconColors(this.settingsVersion, this.icon?.startsWith('text:') === true).length > 0) {
                   UiPanelHeading({ heading: $r('app.string.v151_project_icon_colors') })
                   Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
                     ForEach(projectIconColors(this.settingsVersion, this.icon?.startsWith('text:') === true),

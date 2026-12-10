@@ -59,7 +59,7 @@ import {
   HelloPayload, HelloAckPayload, PresenceSnapshot, DlChannels, SESSIONS_TOPIC,
   OWNER_CONTROLLER_CAPABILITIES, UNSENT_INPUTS_CAPABILITY, ORCA_WORKER_ACTIVITY_CAPABILITY, MAKER_EVENT_BATCH_CHANNEL, expandMakerEventBatchPayload,
 } from './device-link/DlProtocol';
-import { taskReadCanReplay } from './tasks/TaskReadState';
+import { taskReadActivityMatches, taskReadFailure } from './tasks/TaskReadState';
 import { SessionLiveActivity, SessionMetaPatch, TaskStore, unwrapInvokeResult } from './tasks/TaskStore';
 import { TaskSearchStore } from './tasks/TaskSearchStore';
 import { TaskProjectOrderStore } from './tasks/TaskProjectOrderStore';
@@ -120,6 +120,10 @@ function delay(ms: number): Promise<void> {
 class TaskReadReceipt {
   epoch: number = -1;
   activity: SessionLiveActivity | undefined = undefined;
+  marker: string = '';
+  connection: string = '';
+  needsSnapshot: boolean = false;
+  confirmed: boolean = false;
 }
 
 export class AppServices {
@@ -272,7 +276,9 @@ export class AppServices {
       if (encrypted) {
         const socket = new AgentNetSocket(encrypted, guard, (unavailable: boolean): void => {
           this.localNetworkUnavailable = unavailable;
-          if (!unavailable) this.pendingTaskReads.forEach((_rows, device: string): void => this.flushTaskReads(device));
+          if (unavailable) this.pendingTaskReads.forEach((rows: Map<string, TaskReadReceipt>): void => {
+            rows.forEach((receipt: TaskReadReceipt): void => { receipt.needsSnapshot = true; });
+          });
           this.modulePushListeners.forEach((listener): void => listener('', 'app-network-unavailable', unavailable));
         }, (reason: string): void => route.noteAgentNetIdentity(socket, generation, reason));
         this.encryptedSocket = socket;
@@ -381,8 +387,13 @@ export class AppServices {
       if (this.sessionSubscribedDevices.has(device)) this.orca.seedActivity(device, leads, this.auth.sessionEpoch);
     };
     this.teammateRoster = new TeammateRoster(this.client, (device: string): Promise<void> => this.openLink(device));
-    this.tasks.isReadAttentionPending = (deviceId: string, sessionId: string): boolean =>
-      this.pendingTaskReads.get(deviceId)?.get(sessionId)?.epoch === this.auth.sessionEpoch;
+    this.tasks.reconcileReadAttention = (deviceId, sessionId, phase, attention, token, marker): boolean =>
+      this.reconcileTaskReadSnapshot(deviceId, sessionId, phase, attention, token, marker);
+    this.tasks.needsReadAttentionMarker = (deviceId: string, sessionId: string): boolean => {
+      const receipt = this.pendingTaskReads.get(deviceId)?.get(sessionId);
+      return !!receipt?.activity && !receipt.confirmed && !!receipt.marker;
+    };
+    this.tasks.onReadAttentionSnapshot = (deviceId: string): void => this.flushTaskReads(deviceId);
     this.tasks.attach(this.client);
     this.tasks.captureActiveSnapshot = (device: string) => this.messages.captureDeviceActiveSnapshot(device);
     this.taskSearch.attach(this.client, this.tasks, (deviceId: string) => this.openLink(deviceId));
@@ -673,6 +684,9 @@ export class AppServices {
     if (!pending.has(sessionId)) {
       const receipt = new TaskReadReceipt();
       receipt.epoch = this.auth.sessionEpoch;
+      receipt.marker = this.tasks.readActivityMarker(this.tasks.findSessionById(sessionId, deviceId));
+      receipt.connection = this.client.connectionIdentity(deviceId);
+      receipt.needsSnapshot = !this.linkedDevices.has(deviceId) || this.localNetworkUnavailable;
       pending.set(sessionId, receipt);
       this.pendingTaskReads.set(deviceId, pending);
       receipt.activity = this.tasks.clearReadAttention(deviceId, sessionId);
@@ -687,23 +701,37 @@ export class AppServices {
     const epoch = this.auth.sessionEpoch;
     pending.forEach((receipt: TaskReadReceipt, sessionId: string): void => {
       if (receipt.epoch !== epoch || !this.auth.isLoggedIn) { pending.delete(sessionId); return; }
+      if (receipt.confirmed || receipt.needsSnapshot || receipt.connection !== this.client.connectionIdentity(deviceId)) return;
       const key = JSON.stringify([deviceId, sessionId, epoch]);
       if (this.taskReadsInFlight.has(key)) return;
       this.taskReadsInFlight.add(key);
       const generation = this.linkGeneration;
+      const connection = receipt.connection;
       const options = new DlInvokeOptions();
       options.channel = 'notification:clear-session-attention';
       options.args = [sessionId, 'explicit'];
       options.preSend = (): void => {
         if (epoch !== this.auth.sessionEpoch || generation !== this.linkGeneration
+          || connection !== this.client.connectionIdentity(deviceId) || receipt.needsSnapshot
           || this.pendingTaskReads.get(deviceId) !== pending || pending.get(sessionId) !== receipt) throw new Error('TASK_READ_SUPERSEDED');
       };
       void this.client.invoke(deviceId, options).then((reply): void => {
         unwrapInvokeResult(reply);
-        if (pending.get(sessionId) === receipt) pending.delete(sessionId);
+        if (connection === this.client.connectionIdentity(deviceId) && pending.get(sessionId) === receipt) {
+          this.confirmTaskRead(pending, sessionId, receipt);
+        }
       }).catch((error: Error): void => {
         if (this.pendingTaskReads.get(deviceId) !== pending || pending.get(sessionId) !== receipt) return;
-        if (epoch !== this.auth.sessionEpoch || taskReadCanReplay(error)) return;
+        if (epoch !== this.auth.sessionEpoch || connection !== this.client.connectionIdentity(deviceId)) return;
+        const failure = taskReadFailure(error);
+        if (failure === 'replay') {
+          receipt.needsSnapshot = true;
+          return;
+        }
+        if (failure === 'confirm') {
+          this.confirmTaskRead(pending, sessionId, receipt);
+          return;
+        }
         pending.delete(sessionId);
         this.tasks.restoreReadAttention(deviceId, sessionId, receipt.activity);
       }).finally((): void => {
@@ -711,11 +739,33 @@ export class AppServices {
         const current = this.pendingTaskReads.get(deviceId);
         if (current?.size === 0) this.pendingTaskReads.delete(deviceId);
         const next = current?.get(sessionId);
-        if (generation !== this.linkGeneration || (next !== undefined && next !== receipt)) {
+        if (generation !== this.linkGeneration || (next !== undefined && (next !== receipt || next.connection !== connection))) {
           this.flushTaskReads(deviceId);
         }
       });
     });
+  }
+
+  private confirmTaskRead(pending: Map<string, TaskReadReceipt>, sessionId: string, receipt: TaskReadReceipt): void {
+    if (receipt.activity) receipt.confirmed = true;
+    else pending.delete(sessionId);
+  }
+
+  private reconcileTaskReadSnapshot(deviceId: string, sessionId: string, phase: string, attention: boolean,
+    token: string, marker: string): boolean {
+    const pending = this.pendingTaskReads.get(deviceId);
+    const receipt = pending?.get(sessionId);
+    if (!receipt || !pending) return false;
+    const previous = receipt.activity;
+    if (attention && previous && taskReadActivityMatches(previous.phase, phase, previous.completionToken,
+      token, receipt.confirmed ? '' : receipt.marker, marker)) {
+      receipt.connection = this.client.connectionIdentity(deviceId);
+      receipt.needsSnapshot = false;
+      return true;
+    }
+    pending.delete(sessionId);
+    if (!pending.size) this.pendingTaskReads.delete(deviceId);
+    return false;
   }
 
   private acceptTaskReadActivity(deviceId: string, payload: Object | undefined): boolean {
@@ -726,13 +776,13 @@ export class AppServices {
     if (!receipt || !pending) return true;
     const phase = readStr(activity, 'phase');
     const token = readStr(activity, 'completionToken');
-    const readToken = receipt.activity?.completionToken ?? '';
-    if (phase === 'running' || phase === 'needs-interaction' || (readToken && token && token !== readToken)) {
-      pending.delete(sessionId);
-      if (!pending.size) this.pendingTaskReads.delete(deviceId);
-      return true;
-    }
-    return activity['attention'] !== true;
+    const previous = receipt.activity;
+    const detail = readStr(activity, 'compactDetail');
+    if (activity['attention'] === true && previous && previous.phase === phase &&
+      (previous.completionToken || token ? previous.completionToken === token : previous.compactDetail === detail)) return false;
+    pending.delete(sessionId);
+    if (!pending.size) this.pendingTaskReads.delete(deviceId);
+    return true;
   }
 
   get composerDraftOwner(): string {
@@ -835,7 +885,6 @@ export class AppServices {
         || this.client.getStatus() !== 'online'
         || !this.auth.isLoggedIn) return;
       this.linkedDevices.add(deviceId);
-      this.flushTaskReads(deviceId);
       this.tasks.setOrcaWorkerActivityHost(deviceId, this.client.hasPeerCapability(deviceId, ORCA_WORKER_ACTIVITY_CAPABILITY));
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'openLink failed: %{public}s', safeErrorMessage(e));
@@ -1430,7 +1479,6 @@ export class AppServices {
       if (this.parallelLegacy.getStatus() !== 'stopped') this.parallelLegacy.connectNow('foreground', true, true);
       this.sessionSubscribedDevices.forEach((deviceId: string): void => this.taskProjectAliases.refresh(deviceId));
       if (resumed && this.client.getStatus() === 'online') {
-        this.pendingTaskReads.forEach((_rows, device: string): void => this.flushTaskReads(device));
         this.syncSessionSubscriptions();
         const generation = this.sessionSubscriptionGeneration;
         void this.tasks.resumeSessionSnapshots(this.sessionSubscribedDevices,
@@ -1642,7 +1690,6 @@ export class AppServices {
       if (!snap.online || !snap.remoteControlEnabled) {
         this.inputQueue.invalidateDevice(snap.deviceId);
       } else {
-        this.flushTaskReads(snap.deviceId);
         this.newSessionCreations.onCreationTargetReady(snap.deviceId);
         void this.inputQueue.resyncDevice(snap.deviceId);
       }

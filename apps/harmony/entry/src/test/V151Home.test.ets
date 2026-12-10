@@ -1,10 +1,11 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { DlError } from '../main/ets/core/device-link/DlProtocol';
-import { taskReadCanReplay } from '../main/ets/core/tasks/TaskReadState';
+import { taskReadFailure, taskReadActivityMatches, TaskReadDwell } from '../main/ets/core/tasks/TaskReadState';
 import { parseSession } from '../main/ets/core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
-import { homePartnerWorkspace, homeTeammateKey, TaskListEntry } from '../main/ets/pages/TaskListPresentation';
+import { aggregatePartnerTaskStatus, homePartnerWorkspace, homeTeammateKey, TaskListEntry } from '../main/ets/pages/TaskListPresentation';
 import { buildPermissionDecision, providerShareTrustLabel } from '../main/ets/core/interactions/InteractionPresentation';
+import { projectIconColors, projectIconWithSelection } from '../main/ets/core/projects/ProjectIconPalette';
 import { hostSupportsProjectIcon } from '../main/ets/core/projects/ProjectSymbolPaths';
 import { SharedTaskFault, sharedTaskFailure } from '../main/ets/core/shared-tasks/SharedTaskModels';
 
@@ -27,10 +28,63 @@ export default function v151HomeTests(): void {
       expect(groups.has(homeTeammateKey(first))).assertFalse();
     });
 
-    it('keeps transport errors replayable but never schedules a permanent denial', 0, (): void => {
-      expect(taskReadCanReplay(new DlError('LINK_NOT_OPEN', 'read superseded'))).assertTrue();
-      expect(taskReadCanReplay(new DlError('ACCESS_REVOKED', 'was DEVICE_OFFLINE'))).assertFalse();
-      expect(taskReadCanReplay(new Error('[DEVICE_UNRESPONSIVE] INVOKE_TIMEOUT'))).assertFalse();
+    it('reconciles the same activity but never clears a newer completion after reconnect', 0, (): void => {
+      expect(taskReadActivityMatches('completed', 'completed', 'old', 'new', 'same', 'same')).assertFalse();
+      expect(taskReadActivityMatches('completed', 'completed', 'old', 'old', '', '')).assertTrue();
+      expect(taskReadActivityMatches('completed', 'completed', '', '', 'old', 'new')).assertFalse();
+      expect(taskReadActivityMatches('completed', 'completed', '', '', 'old', 'old')).assertTrue();
+      expect(taskReadActivityMatches('completed', 'completed', 'old-push-token', '', 'old', 'old')).assertTrue();
+    });
+
+    it('waits for recovery after a circuit break and confirms unsupported reads only locally', 0, (): void => {
+      expect(taskReadFailure(new DlError('LINK_NOT_OPEN', 'read superseded'))).assertEqual('replay');
+      expect(taskReadFailure(new DlError('ACCESS_REVOKED', 'was DEVICE_OFFLINE'))).assertEqual('rollback');
+      expect(taskReadFailure(new Error('[DEVICE_UNRESPONSIVE] INVOKE_TIMEOUT'))).assertEqual('replay');
+      expect(taskReadFailure(new Error('[IPC_ERROR] [CHANNEL_NOT_ALLOWED]'))).assertEqual('confirm');
+    });
+
+    it('cancels a read before dwell and acknowledges each new visible completion once', 0, (): void => {
+      const actions = new Map<number, () => void>();
+      let id = 0;
+      let cleared = 0;
+      const dwell = new TaskReadDwell((action: () => void, ms: number): number => {
+        expect(ms).assertEqual(200);
+        actions.set(++id, action);
+        return id;
+      }, (timer: number): void => { actions.delete(timer); });
+      const acknowledge = (): void => { cleared++; };
+      const first = new Object();
+      dwell.update(false, first, acknowledge);
+      expect(actions.size).assertEqual(0);
+      dwell.update(true, first, acknowledge);
+      dwell.update(false, first, acknowledge);
+      expect(actions.size).assertEqual(0);
+      dwell.update(true, first, acknowledge);
+      actions.get(id)?.(); actions.delete(id);
+      dwell.update(true, first, acknowledge);
+      expect(actions.size).assertEqual(0);
+      dwell.update(true, new Object(), acknowledge);
+      actions.get(id)?.();
+      expect(cleared).assertEqual(2);
+    });
+
+    it('uses the host version for the symbol and initials palettes', 0, (): void => {
+      expect(projectIconColors(2, false).length).assertEqual(0);
+      expect(projectIconColors(3, false).includes('red')).assertTrue();
+      expect(projectIconColors(4, true).length).assertEqual(0);
+      expect(projectIconColors(5, true).includes('red')).assertTrue();
+    });
+
+    it('keeps icon color across edits unless initials cannot use the selected gradient', 0, (): void => {
+      expect(projectIconWithSelection('symbol', 'Folder', 'gradient-ocean', 11)).assertEqual('symbol:Folder:gradient-ocean');
+      expect(projectIconWithSelection('text', 'XY', 'peach', 11)).assertEqual('text:XY:peach');
+      expect(projectIconWithSelection('text', 'XY', 'gradient-ocean', 11)).assertEqual('text:XY');
+    });
+
+    it('surfaces activity from a collaboration when the partner conversation is quiet', 0, (): void => {
+      expect(aggregatePartnerTaskStatus('time', ['running'])).assertEqual('running');
+      expect(aggregatePartnerTaskStatus('time', ['running', 'error'])).assertEqual('error');
+      expect(aggregatePartnerTaskStatus('error', ['waiting'])).assertEqual('waiting');
     });
 
     it('only submits the explicit host-provided share-trust update', 0, (): void => {

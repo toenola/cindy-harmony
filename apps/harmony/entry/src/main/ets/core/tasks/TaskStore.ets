@@ -74,7 +74,14 @@ export class TaskStore {
     this.activeRefreshOperations.clear();
     this.activeRefreshEvents.clear();
   }
-  isReadAttentionPending: (deviceId: string, sessionId: string) => boolean = (): boolean => false;
+  reconcileReadAttention: (deviceId: string, sessionId: string, phase: string, attention: boolean,
+    token: string, marker: string) => boolean = (): boolean => false;
+  needsReadAttentionMarker: (deviceId: string, sessionId: string) => boolean = (): boolean => false;
+  onReadAttentionSnapshot: (deviceId: string) => void = (): void => {};
+
+  readActivityMarker(session: RemoteSession | undefined): string {
+    return session?.updatedAt ? JSON.stringify([session.updatedAt, session.messageCount]) : '';
+  }
 
   restoreReadAttention(deviceId: string, sessionId: string, activity: SessionLiveActivity | undefined): void {
     const key = liveActivityKey(deviceId, sessionId);
@@ -651,12 +658,24 @@ export class TaskStore {
       request['snapshotVersion'] = 2;
       opts.args = [request];
       const result = unwrapInvokeResult(await client.invoke(deviceId, opts));
-      if (stateGeneration !== this.stateGeneration || connection !== client.connectionIdentity(deviceId)
-        || this.activeRefreshEvents.get(deviceId) !== events) return;
+      const snapshotCurrent = (): boolean => stateGeneration === this.stateGeneration
+        && connection === client.connectionIdentity(deviceId) && this.activeRefreshEvents.get(deviceId) === events;
+      if (!snapshotCurrent()) return;
       const payload = recordOrEmpty(result);
       const complete = payload['format'] === 'active-sessions-v2' && Array.isArray(payload['sessions']);
       const rows = complete ? payload['sessions'] : result;
       if (!Array.isArray(rows)) return;
+      const markers = new Map<string, string>();
+      for (const item of rows as Object[]) {
+        const row = recordOrEmpty(item);
+        const sessionId = readStr(row, 'sessionId');
+        if (!sessionId || events.has(sessionId) || row['isTurnRunning'] !== false || row['activityAttention'] !== true
+          || readStr(row, 'activityCompletionToken') || readStr(row, 'completionToken')
+          || !this.needsReadAttentionMarker(deviceId, sessionId)) continue;
+        const session = await this.loadSession(deviceId, sessionId);
+        if (!snapshotCurrent()) return;
+        markers.set(sessionId, this.readActivityMarker(session));
+      }
       const running = new Map<string, boolean>();
       let changed = false;
       for (const item of rows as Object[]) {
@@ -669,12 +688,18 @@ export class TaskStore {
         const key = liveActivityKey(deviceId, sessionId);
         const previous = this.liveActivityBySession.get(key);
         const phase = readStr(row, 'activityPhase');
-        const attention = row['activityAttention'] === true && !this.isReadAttentionPending(deviceId, sessionId);
+        const token = readStr(row, 'activityCompletionToken') || readStr(row, 'completionToken');
+        const hasAttention = row['activityAttention'] === true;
+        const marker = markers.get(sessionId) ?? '';
+        const suppressed = (typeof row['activityAttention'] === 'boolean' || current) &&
+          this.reconcileReadAttention(deviceId, sessionId, current ? 'running' : phase, hasAttention, token, marker);
+        const attention = hasAttention && !suppressed;
         if (phase === 'needs-interaction' || ((phase === 'completed' || phase === 'error') && attention)) {
-          if (previous?.phase === phase && previous.attention === attention) continue;
+          if (previous?.phase === phase && previous.attention === attention && previous.completionToken === token) continue;
           const activity = new SessionLiveActivity();
           activity.phase = phase;
           activity.attention = attention;
+          activity.completionToken = token;
           this.liveActivityBySession.set(key, activity);
           changed = true;
         } else if (current || phase === 'running') {
@@ -683,7 +708,8 @@ export class TaskStore {
           activity.phase = 'running';
           this.liveActivityBySession.set(key, activity);
           changed = true;
-        } else if (previous?.phase === 'running' || (complete && previous?.phase === 'needs-interaction')) {
+        } else if (previous?.phase === 'running' || (complete && previous?.phase === 'needs-interaction')
+          || (typeof row['activityAttention'] === 'boolean' && (previous?.phase === 'completed' || previous?.phase === 'error'))) {
           this.liveActivityBySession.delete(key);
           changed = true;
         }
@@ -699,6 +725,7 @@ export class TaskStore {
       }
       publish(running, complete);
       if (changed) this.notify(false);
+      this.onReadAttentionSnapshot(deviceId);
     } catch (_error) {
     } finally {
       if (this.activeRefreshEvents.get(deviceId) === events) this.activeRefreshEvents.delete(deviceId);

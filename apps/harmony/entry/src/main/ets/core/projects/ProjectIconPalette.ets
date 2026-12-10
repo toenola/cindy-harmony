@@ -4,12 +4,18 @@ const SOLID: string[] = ["red", "orange", "yellow", "green", "teal", "blue", "pu
 const GRADIENT: string[] = ["gradient-sunset", "gradient-glow", "gradient-grape", "gradient-ocean", "gradient-forest", "gradient-lime", "gradient-rainbow", "gradient-holo", "gradient-polar", "gradient-tropic"];
 
 export function projectIconColors(version: number, letters: boolean): string[] {
+  if (version < (letters ? 5 : 3)) return [];
   const rich = version >= PROJECT_ICON_RICH_COLORS_VERSION;
   return ['default'].concat(rich ? SOFT : [], SOLID, rich && !letters ? GRADIENT : []);
 }
 
 export function projectIconColorId(icon: string): string {
   return icon.split(':')[2] ?? '';
+}
+
+export function projectIconWithSelection(kind: string, name: string, color: string, version: number): string {
+  return kind + ':' + name + (color && color !== 'default' && projectIconColors(version, kind === 'text').includes(color)
+    ? ':' + color : '');
 }
 
 export function projectIconForeground(color: string): Resource {
