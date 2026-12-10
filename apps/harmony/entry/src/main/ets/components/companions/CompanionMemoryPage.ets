@@ -1,7 +1,7 @@
 import { i18n } from '@kit.LocalizationKit';
 import { AppServices } from '../../core/AppServices';
 import { companionLocale } from '../../core/tasks/CompanionCreate';
-import { CompanionMemoryController, CompanionMemoryDetail, CompanionMemoryHandle,
+import { CompanionMemoryController, CompanionMemoryHandle,
   CompanionMemoryState } from '../../core/tasks/CompanionMemory';
 import { ProfileEntry, ProfileField, ProfilePanel } from '../../core/tasks/CompanionProfile';
 import { MEMORY_TITLE_MAX, validateMemoryDraft } from '../../core/messages/MakerMemoryEntry';
@@ -95,7 +95,9 @@ export struct CompanionMemoryPage {
     return withTime ? `${day} ${date.toLocaleTimeString(this.locale, { hour: '2-digit', minute: '2-digit' })}` : day;
   }
 
-  private async confirmRemove(detail: CompanionMemoryDetail): Promise<void> {
+  private async confirmRemove(): Promise<void> {
+    const detail = this.state.detail;
+    if (detail === null) return;
     const controller = this.controller;
     const action = detail.remove?.action;
     if (controller === undefined || action === undefined) return;
@@ -159,17 +161,19 @@ export struct CompanionMemoryPage {
   }
 
   @Builder
-  private details(detail: CompanionMemoryDetail) {
+  private details() {
     GlassCard() {
       Column({ space: UI_SPACE_INLINE }) {
-        Text(detail.title).fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
-        if (detail.kind) {
-          this.note(detail.kind)
+        Text(this.state.detail!.title).fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
+        if (this.state.detail!.kind) {
+          Text(this.state.detail!.kind).width('100%').fontSize(UI_FONT_SECONDARY)
+            .fontColor($r('app.color.text_secondary'))
         }
-        if (Number.isFinite(detail.timestamp)) {
-          this.note($r('app.string.companion_mem_updated', this.date(detail.timestamp, true)))
+        if (Number.isFinite(this.state.detail!.timestamp)) {
+          Text($r('app.string.companion_mem_updated', this.date(this.state.detail!.timestamp, true)))
+            .width('100%').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         }
-        Text(detail.body).width('100%').fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+        Text(this.state.detail!.body).width('100%').fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
           .copyOption(CopyOptions.LocalDevice)
       }
       .width('100%').alignItems(HorizontalAlign.Start).padding(UI_SPACE_PAGE)
@@ -177,17 +181,17 @@ export struct CompanionMemoryPage {
     if (this.state.deleteFailed) {
       this.note($r('app.string.companion_mem_delete_failed'), true)
     }
-    if (detail.form?.action !== undefined || detail.remove?.action !== undefined) {
+    if (this.state.detail!.form?.action !== undefined || this.state.detail!.remove?.action !== undefined) {
       UiListGroup({ heading: '', headingHidden: true }) {
-        if (detail.form?.action !== undefined) {
+        if (this.state.detail!.form?.action !== undefined) {
           UiListRow({ label: $r('app.string.companion_mem_edit'),
-            rowEnabled: !this.state.busy && this.online && !detail.form?.action?.disabled,
+            rowEnabled: !this.state.busy && this.online && !this.state.detail!.form?.action?.disabled,
             onRowClick: (): void => this.controller?.edit() })
         }
-        if (detail.remove?.action !== undefined) {
-          UiListRow({ label: detail.remove?.action?.label ?? '', destructive: true,
-            rowEnabled: !this.state.busy && this.online && !detail.remove?.action?.disabled,
-            onRowClick: (): void => { void this.confirmRemove(detail); } })
+        if (this.state.detail!.remove?.action !== undefined) {
+          UiListRow({ label: this.state.detail!.remove?.action?.label ?? '', destructive: true,
+            rowEnabled: !this.state.busy && this.online && !this.state.detail!.remove?.action?.disabled,
+            onRowClick: (): void => { void this.confirmRemove(); } })
         }
       }
     }
@@ -208,7 +212,7 @@ export struct CompanionMemoryPage {
     } else if (this.state.detail === null) {
       this.loading()
     } else {
-      this.details(this.state.detail)
+      this.details()
     }
   }
 
