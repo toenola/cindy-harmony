@@ -276,6 +276,7 @@ export class DraftSyncBinding {
   updateConnection(identity: string): void {
     if (this.connection !== identity) {
       this.connection = identity;
+      this.deferred = null;
       this.needsRead = identity.length > 0;
       this.supported = false;
       if (this.state.dirty !== null) this.textReady = true;
@@ -377,15 +378,22 @@ export class DraftSyncBinding {
     if (!this.active || !this.owned() || !this.connection) return;
     const revision = draftRevision(raw);
     if (revision < 0 || revision < this.state.revision) return;
-    if (this.ports.paused() || this.ports.composing()) {
-      if (this.deferred === null || revision >= draftRevision(this.deferred)) this.deferred = raw;
-      return;
-    }
     const draft = readObj(raw, 'draft');
     if (raw['draft'] !== undefined && raw['draft'] !== null && draft['sessionKey'] !== this.session) return;
+    if (this.ports.paused() || this.ports.composing()) {
+      this.defer(raw, op);
+      return;
+    }
     this.supported = true;
     this.apply(raw, op);
     this.drive();
+  }
+
+  private defer(raw: Record<string, Object>, op: string): void {
+    const revision = draftRevision(raw);
+    if (revision < this.state.revision || (this.deferred !== null && revision < draftRevision(this.deferred))) return;
+    raw['op'] = op;
+    this.deferred = raw;
   }
 
   private apply(raw: Record<string, Object>, op: string): void {
@@ -459,20 +467,20 @@ export class DraftSyncBinding {
     await this.loaded;
     if (!this.canApply(identity)) return;
     if (this.needsRead && !this.supported) {
+      this.needsRead = false;
       const before = this.contentEpoch;
       const result = recordOrEmpty(await this.service.invoke(this.device, DRAFT_GET, [this.session]));
       if (!this.canApply(identity) || result['sessionKey'] !== this.session || draftRevision(result) < 0) return;
       if (result['draft'] !== undefined && result['draft'] !== null
         && readObj(result, 'draft')['sessionKey'] !== this.session) return;
-      this.needsRead = false;
       this.supported = true;
       if (before === this.contentEpoch && this.state.clear === null) {
         if (result['draft'] !== null && result['draft'] !== undefined) {
           if (!this.active || !this.ports.composing()) this.apply(result, 'hydrate');
-          else { result['op'] = 'setText'; this.deferred = result; }
+          else this.defer(result, 'setText');
         } else if (result['clearedAt'] !== undefined && this.state.revision > 0 && this.state.dirty === null) {
           if (!this.active || !this.ports.composing()) this.apply(result, 'clear');
-          else { result['op'] = 'clear'; this.deferred = result; }
+          else this.defer(result, 'clear');
         } else this.state.revision = Math.max(this.state.revision, draftRevision(result));
       }
       if (this.active) this.changedAttachments(this.latestAttachments);
@@ -510,15 +518,12 @@ export class DraftSyncBinding {
       this.textReady = false;
       const opts: Record<string, Object> = { 'text': dirty.text };
       const result = await this.mutate('setText', opts, dirty.updatedAt, dirty.revision);
-      if (this.active && this.ports.composing() && result['applied'] === false) {
-        result['op'] = 'setText';
-        this.deferred = result;
-      }
       if (!this.canApply(identity) || epoch !== this.contentEpoch || draftRevision(result) < 0) return;
       if (this.state.dirty === dirty) {
         this.state.dirty = null;
         if (result['applied'] === true) this.state.text = dirty.text;
-        else if (!this.active || !this.ports.composing()) this.apply(result, 'setText');
+        else if (this.active && this.ports.composing()) this.defer(result, 'setText');
+        else this.apply(result, 'setText');
       } else if (this.state.dirty !== null && result['applied'] === true) {
         this.state.dirty.revision = Math.max(this.state.dirty.revision, draftRevision(result));
       }

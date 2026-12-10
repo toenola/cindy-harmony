@@ -1,6 +1,7 @@
+import { RemoteSerializedAttachment } from '../main/ets/core/attachments/AttachmentModels';
 import { describe, expect, it } from '@ohos/hypium';
 import { ComposerDraftSync, DraftAttachment, DraftComposerPorts, DRAFT_GET, DRAFT_MUTATE } from '../main/ets/core/messages/ComposerDraftSync';
-import { mergeDraftTray } from '../main/ets/core/attachments/ComposerDraftTray';
+import { fileDraftId, mergeDraftTray } from '../main/ets/core/attachments/ComposerDraftTray';
 import { ComposerFile } from '../main/ets/core/attachments/ComposerAttachmentItems';
 
 class DraftGate<T> {
@@ -143,7 +144,7 @@ export default function composerDraftSyncTests(): void {
       expect(ops.join(',')).assertEqual('setText,clear');
     });
 
-    it('retries a failed capability read on resume without disabling the peer', 0, async () => {
+    it('retries a failed capability read only after reconnecting without disabling the peer', 0, async () => {
       const service = new ComposerDraftSync();
       const calls: string[] = [];
       service.invoke = (_device: string, channel: string): Promise<Object | undefined> => {
@@ -156,8 +157,14 @@ export default function composerDraftSyncTests(): void {
       binding.updateConnection('link');
       await settleDraft();
       expect(calls.join(',')).assertEqual(DRAFT_GET);
-      binding.committedText('kept local');
-      binding.flush();
+      for (const text of ['kept', 'kept local']) {
+        binding.committedText(text);
+        binding.resume();
+        binding.flush();
+        await settleDraft();
+      }
+      expect(calls.join(',')).assertEqual(DRAFT_GET);
+      binding.updateConnection('new-link');
       await settleDraft();
       expect(calls.join(',')).assertEqual(DRAFT_GET + ',' + DRAFT_GET + ',' + DRAFT_MUTATE);
       binding.close();
@@ -196,6 +203,66 @@ export default function composerDraftSyncTests(): void {
       expect(text).assertEqual('选词');
       expect(baseRevision).assertEqual(2);
       binding.close();
+    });
+
+    it('retains different names for two files with the same content when one is materialized', 0, () => {
+      const first = new ComposerFile();
+      first.name = 'one.txt';
+      first.ref = new RemoteSerializedAttachment();
+      first.ref.sha256 = 'same-content';
+      first.ref.path = 'uploaded-one';
+      const second = new ComposerFile();
+      second.name = 'two.txt';
+      second.ref = new RemoteSerializedAttachment();
+      second.ref.sha256 = 'same-content';
+      second.ref.path = 'uploaded-two';
+      const incoming = new DraftAttachment();
+      incoming.id = fileDraftId(first);
+      incoming.category = 'text';
+      incoming.name = first.name;
+      incoming.stagedPath = '/host/chat-attachments/drafts/one.txt';
+      const tray = mergeDraftTray([], [first, second], [incoming], []);
+      expect(tray.files.map((file: ComposerFile): string => file.name).join(',')).assertEqual('one.txt,two.txt');
+      expect(tray.files[0].ref?.path).assertEqual(incoming.stagedPath);
+      expect(tray.files[1].ref?.path).assertEqual('uploaded-two');
+    });
+
+    it('keeps the newest deferred draft over a late hydration or a rejected write', 0, async () => {
+      for (const lateRead of [true, false]) {
+        const service = new ComposerDraftSync();
+        const ports = new DraftComposerPorts();
+        const late = new DraftGate<Object | undefined>();
+        const requestStarted = new DraftGate<boolean>();
+        let composing = false;
+        let applied = '';
+        ports.composing = (): boolean => composing;
+        ports.applyText = (text: string): void => { applied = text; };
+        service.invoke = (_device: string, channel: string): Promise<Object | undefined> => {
+          if (channel === DRAFT_GET && !lateRead) {
+            return Promise.resolve(wire('{"sessionKey":"task","revision":1,"draft":null}'));
+          }
+          requestStarted.resolve(true);
+          return late.promise;
+        };
+        const binding = service.bind('account', 'host', 'task', (): boolean => true, ports);
+        binding.updateConnection('link');
+        if (!lateRead) {
+          await settleDraft();
+          binding.committedText('edited');
+          binding.flush();
+        }
+        await requestStarted.promise;
+        composing = true;
+        service.receive('host', wire('{"sessionKey":"task","op":"setText","revision":3,'
+          + '"draft":{"sessionKey":"task","text":"newest","attachments":[]}}'));
+        late.resolve(wire('{"sessionKey":"task","revision":2,"applied":false,'
+          + '"draft":{"sessionKey":"task","text":"older","attachments":[]}}'));
+        await settleDraft();
+        composing = false;
+        binding.resume();
+        expect(applied).assertEqual('newest');
+        binding.close();
+      }
     });
 
     it('uses a host materialized path for sending without discarding local-only files', 0, () => {

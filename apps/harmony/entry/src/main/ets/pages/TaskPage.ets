@@ -858,6 +858,7 @@ export struct TaskPageContent {
   @State queueNetworkRecoveryWaiting: string = '';
   @State queueErrorRetryText: string = '';
   @State queueTailRecoveryId: string = '';
+  @State queueRecoveryClientId: string = '';
   @State queueTailRecoveryAction: string = '';
   @State queueCanContinueError: boolean = false;
   @State queueCredentialWaiting: boolean = false;
@@ -2120,9 +2121,10 @@ export struct TaskPageContent {
     this.queueErrorRetryText = recovery || contextOverflow || guidance === 'v151_companion_model_required'
       ? '' : projection.errorRetryText;
     this.queueTailRecoveryId = projection.tailRecoveryId;
+    this.queueRecoveryClientId = projection.recoveryClientId;
     this.queueTailRecoveryAction = projection.tailRecoveryAction;
     this.queueCanContinueError = !recovery && !contextOverflow && guidance !== 'v151_companion_model_required' && projection.error.length > 0
-      && projection.errorRetryText.length === 0 && projection.tailRecoveryAction === 'continue'
+      && projection.errorRetryText.length === 0 && projection.hostCanContinueAfterError
       && projection.pendingQueue.length === 0 && !projection.queueAbortPending
       && !projection.credentialSwitchWaiting
       && !this.queueBubbles.some((item: PendingQueueBubble): boolean => item.phase === 'settling');
@@ -3642,6 +3644,7 @@ export struct TaskPageContent {
     if (offer === null || this.queueActionBlocked() || !this.queueErrorRetryText || this.contextRpcBusy || this.routingBusy || this.runtimeRouteLocked()) return;
     const lifecycle = this.pageLifecycleGeneration, session = this.sessionId;
     const expectedTailRecoveryId = this.queueTailRecoveryId;
+    const confirmedRecoveryClientId = this.queueRecoveryClientId;
     if (offer.route.agentKind !== 'acp' && (offer.route.agentDeviceId || null) !== this.nextAgentDeviceId()) {
       uiToast(this.getUIContext(), this.v12String('v139_route_engine')); return;
     }
@@ -3651,7 +3654,7 @@ export struct TaskPageContent {
       if (offer.route.agentKind === 'acp') {
         const option = await this.routedPluginOption(offer.route);
         if (!this.isCurrentPageLifecycle(lifecycle) || session !== this.sessionId) return;
-        await this.selectComposerModel(option, false, false, null, offer, expectedTailRecoveryId);
+        await this.selectComposerModel(option, false, false, null, offer, expectedTailRecoveryId, confirmedRecoveryClientId);
         return;
       }
       await this.loadProviderModelOptions(this.modelAgentTab, this.composerCapabilitiesGeneration);
@@ -3659,7 +3662,7 @@ export struct TaskPageContent {
       const option = this.visibleModelOptions().find((row: ComposerModelOption): boolean => row.id === offer.route.model
         && row.providerId === offer.route.providerId && row.agentDeviceId === offer.route.agentDeviceId);
       if (!option) throw new Error('MODEL_ROUTING_UNAVAILABLE');
-      await this.selectComposerModel(option, false, false, null, offer, expectedTailRecoveryId);
+      await this.selectComposerModel(option, false, false, null, offer, expectedTailRecoveryId, confirmedRecoveryClientId);
     } catch (failure) {
       if (this.isCurrentPageLifecycle(lifecycle)) uiToast(this.getUIContext(), this.routingFailureCopy(failure as Object));
     } finally { if (this.isCurrentPageLifecycle(lifecycle)) this.routingBusy = false; }
@@ -3739,7 +3742,8 @@ export struct TaskPageContent {
 
   private async selectComposerModel(option: ComposerModelOption, windowConfirmed: boolean = false,
     locationConfirmed: boolean = false, ticket: ModelRoutingTicket | null = null, offer: ModelRoutingOffer | null = null,
-    expectedTailRecoveryId: string = this.queueTailRecoveryId): Promise<void> {
+    expectedTailRecoveryId: string = this.queueTailRecoveryId,
+    confirmedRecoveryClientId: string = this.queueRecoveryClientId): Promise<void> {
     if (this.creationModelRecovery) {
       this.cancelRoutingSelection(ticket);
       await this.applyCreationRecoveryModel(option);
@@ -3824,7 +3828,7 @@ export struct TaskPageContent {
             if (ticket !== null) await this.completeRoutingSelection(ticket);
             else if (offer !== null) {
               await AppServices.instance.modelRouting.bindOfferAfterSwitch(host, session.id, offer);
-              this.retryQueueError(expectedTailRecoveryId, true);
+              this.retryQueueError(expectedTailRecoveryId, true, confirmedRecoveryClientId);
             }
           });
       } catch (e) {
@@ -3850,7 +3854,7 @@ export struct TaskPageContent {
             this.cancelRoutingSelection(ticket);
             return Promise.resolve();
           }
-          return this.selectComposerModel(option, windowConfirmed, true, ticket, offer, expectedTailRecoveryId);
+          return this.selectComposerModel(option, windowConfirmed, true, ticket, offer, expectedTailRecoveryId, confirmedRecoveryClientId);
         }).catch((): void => this.cancelRoutingSelection(ticket));
       return;
     }
@@ -3869,7 +3873,7 @@ export struct TaskPageContent {
             return Promise.resolve();
           }
           this.agentSwitchConfirmed = true;
-          return this.selectComposerModel(option, windowConfirmed, locationConfirmed, ticket, offer, expectedTailRecoveryId);
+          return this.selectComposerModel(option, windowConfirmed, locationConfirmed, ticket, offer, expectedTailRecoveryId, confirmedRecoveryClientId);
         }).catch((): void => this.cancelRoutingSelection(ticket));
       return;
     }
@@ -3897,7 +3901,7 @@ export struct TaskPageContent {
             this.cancelRoutingSelection(ticket);
             return Promise.resolve();
           }
-          return this.selectComposerModel(option, true, locationConfirmed, ticket, offer, expectedTailRecoveryId);
+          return this.selectComposerModel(option, true, locationConfirmed, ticket, offer, expectedTailRecoveryId, confirmedRecoveryClientId);
         }).catch((): void => this.cancelRoutingSelection(ticket));
       return;
     }
@@ -3978,7 +3982,7 @@ export struct TaskPageContent {
       if (ticket !== null) await this.completeRoutingSelection(ticket);
       else if (offer !== null) {
         await AppServices.instance.modelRouting.bindOfferAfterSwitch(this.deviceId, this.sessionId, offer);
-        this.retryQueueError(expectedTailRecoveryId, true);
+        this.retryQueueError(expectedTailRecoveryId, true, confirmedRecoveryClientId);
       } else if (this.routingSession.binding !== null) await this.stopRouting();
       if (result !== undefined && result !== null && typeof result === 'object' && !Array.isArray(result)
         && readBool(result as Record<string, Object>, 'deferred', false)) {
@@ -4995,13 +4999,13 @@ export struct TaskPageContent {
   }
 
   private retryQueueError(expectedTailRecoveryId: string = this.queueTailRecoveryId,
-    afterModelSwitch: boolean = false): void {
+    afterModelSwitch: boolean = false, confirmedRecoveryClientId: string = this.queueRecoveryClientId): void {
     if (this.queueActionBlocked() || (afterModelSwitch ? !this.queueErrorRetryText : !this.queueRetryAvailable())) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
     this.queueBusy = true;
-    AppServices.instance.inputQueue.retryLastError(deviceId, sessionId, expectedTailRecoveryId).catch(() => {
+    AppServices.instance.inputQueue.retryLastError(deviceId, sessionId, expectedTailRecoveryId, confirmedRecoveryClientId).catch(() => {
       if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
         uiToast(this.getUIContext(), '重试失败，请检查电脑端状态');
       }
@@ -9974,12 +9978,12 @@ export struct TaskPageContent {
           .fontColor($r('app.color.danger'))
           .width('100%')
         Row({ space: 8 }) {
-          if (!this.queueContextOverflow() && (this.queueTailRecoveryAction.length === 0 || this.queueRetryAvailable())) {
-            TaskQueueBannerAction({ label: this.v12String('v132_delivery_retry'),
-              actionEnabled: this.queueRetryAvailable() && !this.queueActionBlocked(), action: () => this.retryQueueError() })
-          } else if (this.queueCanContinueError && !this.sessionStreaming) {
+          if (this.queueCanContinueError && !this.sessionStreaming) {
             TaskQueueBannerAction({ label: this.v12String('v131_continue'),
               actionEnabled: !this.queueActionBlocked(), action: () => this.continueQueueError() })
+          } else if (!this.queueContextOverflow() && (this.queueTailRecoveryAction.length === 0 || this.queueRetryAvailable())) {
+            TaskQueueBannerAction({ label: this.v12String('v132_delivery_retry'),
+              actionEnabled: this.queueRetryAvailable() && !this.queueActionBlocked(), action: () => this.retryQueueError() })
           }
           TaskQueueBannerAction({ label: '忽略错误',
             actionEnabled: !this.queueActionBlocked(), action: () => this.clearQueueError() })
