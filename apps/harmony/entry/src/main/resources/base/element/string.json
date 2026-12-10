@@ -1351,6 +1351,9 @@
     {"name": "v151_shared_identity", "value": "当前手机尚未完成此任务所需的 Agent-Net 身份连接。"},
     {"name": "v151_shared_connection_settings", "value": "前往连接设置"},
     {"name": "v151_partner_task_workspace", "value": "协作任务"},
+    {"name": "v151_partner_task_count", "value": "任务数 %d"},
+    {"name": "v151_partner_task_expand", "value": "展开协作任务"},
+    {"name": "v151_partner_task_more", "value": "更多（%d）"},
     {"name": "v151_project_icon_colors", "value": "图标颜色"}
   ]
 }

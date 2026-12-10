@@ -947,6 +947,9 @@
     {"name": "v151_shared_identity", "value": "目前手機尚未完成此任務所需的 Agent-Net 身分連線。"},
     {"name": "v151_shared_connection_settings", "value": "前往連線設定"},
     {"name": "v151_partner_task_workspace", "value": "協作任務"},
+    {"name": "v151_partner_task_count", "value": "任務數 %d"},
+    {"name": "v151_partner_task_expand", "value": "展開協作任務"},
+    {"name": "v151_partner_task_more", "value": "更多（%d）"},
     {"name": "v151_project_icon_colors", "value": "圖示顏色"}
   ]
 }

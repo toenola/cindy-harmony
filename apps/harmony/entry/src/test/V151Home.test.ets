@@ -4,7 +4,7 @@ import { DlChannels, DlError } from '../main/ets/core/device-link/DlProtocol';
 import { taskReadFailure, taskReadActivityMatches, taskReadSnapshotDecision, TaskReadDwell } from '../main/ets/core/tasks/TaskReadState';
 import { parseSession, RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
-import { aggregatePartnerTaskStatus, resolvePartnerTaskStatus, homePartnerWorkspace, homeTeammateKey, TaskListEntry } from '../main/ets/pages/TaskListPresentation';
+import { aggregatePartnerTaskStatus, resolvePartnerTaskStatus, homePartnerWorkspace, homeTeammateKey, partnerTaskVisibleCount, taskEntriesForDeviceScope, TaskListEntry } from '../main/ets/pages/TaskListPresentation';
 import { buildPermissionDecision, providerShareTrustLabel } from '../main/ets/core/interactions/InteractionPresentation';
 import { projectIconColors, projectIconWithSelection } from '../main/ets/core/projects/ProjectIconPalette';
 import { hostSupportsProjectIcon } from '../main/ets/core/projects/ProjectSymbolPaths';
@@ -27,6 +27,40 @@ export default function v151HomeTests(): void {
       const groups = homePartnerWorkspace([entry], [first, second]);
       expect(groups.get(homeTeammateKey(second))?.[0].key).assertEqual('first:collab');
       expect(groups.has(homeTeammateKey(first))).assertFalse();
+    });
+
+    it('keeps both hosts in the partner workspace while the ordinary list is scoped to one', 0, (): void => {
+      const roster: TeammateRosterEntry[] = [];
+      const entries: TaskListEntry[] = [];
+      for (const deviceId of ['first', 'second']) {
+        const partner = new TeammateRosterEntry();
+        partner.deviceId = deviceId; partner.id = 'partner'; partner.session.id = 'inbox';
+        roster.push(partner);
+        const task = new TaskListEntry();
+        task.deviceId = deviceId;
+        task.key = deviceId + ':collab';
+        task.session.id = 'collab';
+        task.session.status = 'active';
+        task.session.taskTeammateId = partner.id;
+        entries.push(task);
+      }
+      const archived = new TaskListEntry();
+      archived.deviceId = 'second'; archived.key = 'second:archived';
+      archived.session.id = 'archived'; archived.session.status = 'archived'; archived.session.taskTeammateId = 'partner';
+      entries.push(archived);
+      const scoped = taskEntriesForDeviceScope(entries, 'first');
+      expect(scoped.map((entry: TaskListEntry): string => entry.key).join(',')).assertEqual('first:collab');
+      const workspace = homePartnerWorkspace(entries, roster);
+      expect(workspace.get(homeTeammateKey(roster[0]))?.[0].deviceId).assertEqual('first');
+      expect(workspace.get(homeTeammateKey(roster[1]))?.[0].deviceId).assertEqual('second');
+      expect(workspace.get(homeTeammateKey(roster[1]))?.length).assertEqual(1);
+    });
+
+    it('shows four partner tasks initially and caps the expanded list at twenty', 0, (): void => {
+      expect(partnerTaskVisibleCount(3, false)).assertEqual(3);
+      expect(partnerTaskVisibleCount(25, false)).assertEqual(4);
+      expect(partnerTaskVisibleCount(5, true)).assertEqual(5);
+      expect(partnerTaskVisibleCount(25, true)).assertEqual(20);
     });
 
     it('reconciles the same activity but never clears a newer completion after reconnect', 0, (): void => {
