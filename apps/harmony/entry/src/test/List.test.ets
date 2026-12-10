@@ -1,4 +1,5 @@
 import v151CompanionSettingsTests from './V151CompanionSettings.test';
+import companionProfileTests from './CompanionProfile.test';
 import v151HomeTests from './V151Home.test';
 import v151MemoryTests from './V151Memory.test';
 import composerDraftSyncTests from './ComposerDraftSync.test';
@@ -62,6 +63,7 @@ export default function testsuite() {
   voiceAsrFrameTests();
   voiceRefinementTests();
   workdirFilesTests();
+  companionProfileTests();
   newSessionWorktreeTests();
   localUnitTest();
   pluginEnginesTests();
