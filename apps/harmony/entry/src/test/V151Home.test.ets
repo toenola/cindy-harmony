@@ -1,9 +1,10 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { DlError } from '../main/ets/core/device-link/DlProtocol';
-import { taskReadFailure, taskReadActivityMatches, TaskReadDwell } from '../main/ets/core/tasks/TaskReadState';
-import { parseSession } from '../main/ets/core/tasks/TaskModels';
+import { TaskStore } from '../main/ets/core/tasks/TaskStore';
+import { DlChannels, DlError } from '../main/ets/core/device-link/DlProtocol';
+import { taskReadFailure, taskReadActivityMatches, taskReadSnapshotDecision, TaskReadDwell } from '../main/ets/core/tasks/TaskReadState';
+import { parseSession, RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
-import { aggregatePartnerTaskStatus, homePartnerWorkspace, homeTeammateKey, TaskListEntry } from '../main/ets/pages/TaskListPresentation';
+import { aggregatePartnerTaskStatus, resolvePartnerTaskStatus, homePartnerWorkspace, homeTeammateKey, TaskListEntry } from '../main/ets/pages/TaskListPresentation';
 import { buildPermissionDecision, providerShareTrustLabel } from '../main/ets/core/interactions/InteractionPresentation';
 import { projectIconColors, projectIconWithSelection } from '../main/ets/core/projects/ProjectIconPalette';
 import { hostSupportsProjectIcon } from '../main/ets/core/projects/ProjectSymbolPaths';
@@ -54,17 +55,48 @@ export default function v151HomeTests(): void {
       }, (timer: number): void => { actions.delete(timer); });
       const acknowledge = (): void => { cleared++; };
       const first = new Object();
-      dwell.update(false, first, acknowledge);
+      dwell.update(false, 'first', first, acknowledge);
       expect(actions.size).assertEqual(0);
-      dwell.update(true, first, acknowledge);
-      dwell.update(false, first, acknowledge);
+      dwell.update(true, 'first', first, acknowledge);
+      dwell.update(false, 'first', first, acknowledge);
       expect(actions.size).assertEqual(0);
-      dwell.update(true, first, acknowledge);
+      dwell.update(true, 'first', first, acknowledge);
       actions.get(id)?.(); actions.delete(id);
-      dwell.update(true, first, acknowledge);
+      dwell.update(true, 'first', first, acknowledge);
       expect(actions.size).assertEqual(0);
-      dwell.update(true, new Object(), acknowledge);
+      dwell.update(true, 'first', new Object(), acknowledge);
       actions.get(id)?.();
+      expect(cleared).assertEqual(2);
+    });
+
+    it('holds a legacy receipt while recovery metadata is unavailable', 0, (): void => {
+      expect(taskReadSnapshotDecision('completed', 'completed', '', '', 'original', '', true, false)).assertEqual('hold');
+      expect(taskReadSnapshotDecision('completed', 'completed', '', '', 'original', 'original', true, false)).assertEqual('verified');
+      expect(taskReadSnapshotDecision('completed', 'completed', '', '', 'original', 'newer', true, false)).assertEqual('discard');
+    });
+
+    it('does not supersede an in-flight read when a routine snapshot lacks a token', 0, (): void => {
+      expect(taskReadSnapshotDecision('completed', 'completed', '', '', 'original', '', false, false)).assertEqual('hold');
+      expect(taskReadSnapshotDecision('completed', 'completed', 'old', 'new', '', '', false, false)).assertEqual('discard');
+    });
+
+    it('acknowledges once after each synchronized connection even without local attention', 0, (): void => {
+      const actions = new Map<number, () => void>();
+      let id = 0;
+      let cleared = 0;
+      const dwell = new TaskReadDwell((action: () => void, _ms: number): number => {
+        actions.set(++id, action);
+        return id;
+      }, (timer: number): void => { actions.delete(timer); });
+      const acknowledge = (): void => { cleared++; };
+      dwell.update(true, 'first', null, acknowledge);
+      actions.get(id)?.(); actions.delete(id);
+      dwell.update(false, 'second', null, acknowledge);
+      expect(actions.size).assertEqual(0);
+      dwell.update(true, 'second', null, acknowledge);
+      actions.get(id)?.(); actions.delete(id);
+      dwell.update(true, 'second', null, acknowledge);
+      expect(actions.size).assertEqual(0);
       expect(cleared).assertEqual(2);
     });
 
@@ -85,6 +117,21 @@ export default function v151HomeTests(): void {
       expect(aggregatePartnerTaskStatus('time', ['running'])).assertEqual('running');
       expect(aggregatePartnerTaskStatus('time', ['running', 'error'])).assertEqual('error');
       expect(aggregatePartnerTaskStatus('error', ['waiting'])).assertEqual('waiting');
+    });
+
+    it('keeps a read partner error visible and prioritizes pending authorization', 0, (): void => {
+      const store = new TaskStore();
+      const session = new RemoteSession();
+      session.id = 'partner-task';
+      store.upsertSession('partner-device', session);
+      const raw: Record<string, Object> = {};
+      raw['sessionId'] = session.id;
+      raw['phase'] = 'error';
+      raw['attention'] = false;
+      store.handleSessionsPush('partner-device', DlChannels.SESSION_ACTIVITY, raw);
+      const activity = store.getLiveActivity(session.id, 'partner-device');
+      expect(resolvePartnerTaskStatus(activity?.phase ?? '', activity?.attention === true, 0, false)).assertEqual('error');
+      expect(resolvePartnerTaskStatus('error', true, 1, false)).assertEqual('waiting');
     });
 
     it('only submits the explicit host-provided share-trust update', 0, (): void => {

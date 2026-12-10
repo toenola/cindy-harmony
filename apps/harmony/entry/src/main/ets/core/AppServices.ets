@@ -59,7 +59,7 @@ import {
   HelloPayload, HelloAckPayload, PresenceSnapshot, DlChannels, SESSIONS_TOPIC,
   OWNER_CONTROLLER_CAPABILITIES, UNSENT_INPUTS_CAPABILITY, ORCA_WORKER_ACTIVITY_CAPABILITY, MAKER_EVENT_BATCH_CHANNEL, expandMakerEventBatchPayload,
 } from './device-link/DlProtocol';
-import { taskReadActivityMatches, taskReadFailure } from './tasks/TaskReadState';
+import { taskMissingFromActiveSnapshot, taskReadSnapshotDecision, taskReadFailure } from './tasks/TaskReadState';
 import { SessionLiveActivity, SessionMetaPatch, TaskStore, unwrapInvokeResult } from './tasks/TaskStore';
 import { TaskSearchStore } from './tasks/TaskSearchStore';
 import { TaskProjectOrderStore } from './tasks/TaskProjectOrderStore';
@@ -391,9 +391,18 @@ export class AppServices {
       this.reconcileTaskReadSnapshot(deviceId, sessionId, phase, attention, token, marker);
     this.tasks.needsReadAttentionMarker = (deviceId: string, sessionId: string): boolean => {
       const receipt = this.pendingTaskReads.get(deviceId)?.get(sessionId);
-      return !!receipt?.activity && !receipt.confirmed && !!receipt.marker;
+      return !!receipt?.activity && !receipt.confirmed && !!receipt.marker
+        && this.taskReadNeedsSnapshot(deviceId, receipt);
     };
-    this.tasks.onReadAttentionSnapshot = (deviceId: string): void => this.flushTaskReads(deviceId);
+    this.tasks.onReadAttentionSnapshot = (deviceId: string, running: Map<string, boolean>, complete: boolean,
+      events: Set<string>): void => {
+      const pending = this.pendingTaskReads.get(deviceId);
+      pending?.forEach((_receipt: TaskReadReceipt, sessionId: string): void => {
+        if (taskMissingFromActiveSnapshot(complete, running.has(sessionId), events.has(sessionId))) pending.delete(sessionId);
+      });
+      if (pending?.size === 0) this.pendingTaskReads.delete(deviceId);
+      this.flushTaskReads(deviceId);
+    };
     this.tasks.attach(this.client);
     this.tasks.captureActiveSnapshot = (device: string) => this.messages.captureDeviceActiveSnapshot(device);
     this.taskSearch.attach(this.client, this.tasks, (deviceId: string) => this.openLink(deviceId));
@@ -681,11 +690,13 @@ export class AppServices {
       || this.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === deviceId
         && row.remoteControlKnown && !row.remoteControlEnabled)) return;
     const pending = this.pendingTaskReads.get(deviceId) ?? new Map<string, TaskReadReceipt>();
-    if (!pending.has(sessionId)) {
+    const previous = pending.get(sessionId);
+    const connection = this.client.connectionIdentity(deviceId);
+    if (!previous || (previous.confirmed && previous.connection !== connection)) {
       const receipt = new TaskReadReceipt();
       receipt.epoch = this.auth.sessionEpoch;
       receipt.marker = this.tasks.readActivityMarker(this.tasks.findSessionById(sessionId, deviceId));
-      receipt.connection = this.client.connectionIdentity(deviceId);
+      receipt.connection = connection;
       receipt.needsSnapshot = !this.linkedDevices.has(deviceId) || this.localNetworkUnavailable;
       pending.set(sessionId, receipt);
       this.pendingTaskReads.set(deviceId, pending);
@@ -701,7 +712,7 @@ export class AppServices {
     const epoch = this.auth.sessionEpoch;
     pending.forEach((receipt: TaskReadReceipt, sessionId: string): void => {
       if (receipt.epoch !== epoch || !this.auth.isLoggedIn) { pending.delete(sessionId); return; }
-      if (receipt.confirmed || receipt.needsSnapshot || receipt.connection !== this.client.connectionIdentity(deviceId)) return;
+      if (receipt.confirmed || this.taskReadNeedsSnapshot(deviceId, receipt)) return;
       const key = JSON.stringify([deviceId, sessionId, epoch]);
       if (this.taskReadsInFlight.has(key)) return;
       this.taskReadsInFlight.add(key);
@@ -751,17 +762,27 @@ export class AppServices {
     else pending.delete(sessionId);
   }
 
+  private taskReadNeedsSnapshot(deviceId: string, receipt: TaskReadReceipt): boolean {
+    return receipt.needsSnapshot || receipt.connection !== this.client.connectionIdentity(deviceId);
+  }
+
   private reconcileTaskReadSnapshot(deviceId: string, sessionId: string, phase: string, attention: boolean,
     token: string, marker: string): boolean {
     const pending = this.pendingTaskReads.get(deviceId);
     const receipt = pending?.get(sessionId);
     if (!receipt || !pending) return false;
     const previous = receipt.activity;
-    if (attention && previous && taskReadActivityMatches(previous.phase, phase, previous.completionToken,
-      token, receipt.confirmed ? '' : receipt.marker, marker)) {
-      receipt.connection = this.client.connectionIdentity(deviceId);
-      receipt.needsSnapshot = false;
-      return true;
+    if (attention && previous) {
+      const decision = taskReadSnapshotDecision(previous.phase, phase, previous.completionToken, token,
+        receipt.confirmed ? '' : receipt.marker, marker, this.taskReadNeedsSnapshot(deviceId, receipt), receipt.confirmed);
+      if (decision === 'hold') return true;
+      if (decision === 'verified') {
+        if (!receipt.confirmed) {
+          receipt.connection = this.client.connectionIdentity(deviceId);
+          receipt.needsSnapshot = false;
+        }
+        return true;
+      }
     }
     pending.delete(sessionId);
     if (!pending.size) this.pendingTaskReads.delete(deviceId);

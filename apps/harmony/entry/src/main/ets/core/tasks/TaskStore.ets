@@ -1,3 +1,4 @@
+import { taskMissingFromActiveSnapshot } from './TaskReadState';
 import { TaskMutationOutcome, taskMutationError, taskMutationReceipt, mutationAccessLost, unwrapTaskMutation } from './TaskMutationOutcome';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
@@ -77,7 +78,8 @@ export class TaskStore {
   reconcileReadAttention: (deviceId: string, sessionId: string, phase: string, attention: boolean,
     token: string, marker: string) => boolean = (): boolean => false;
   needsReadAttentionMarker: (deviceId: string, sessionId: string) => boolean = (): boolean => false;
-  onReadAttentionSnapshot: (deviceId: string) => void = (): void => {};
+  onReadAttentionSnapshot: (deviceId: string, running: Map<string, boolean>, complete: boolean,
+    events: Set<string>) => void = (): void => {};
 
   readActivityMarker(session: RemoteSession | undefined): string {
     return session?.updatedAt ? JSON.stringify([session.updatedAt, session.messageCount]) : '';
@@ -93,7 +95,7 @@ export class TaskStore {
   clearReadAttention(deviceId: string, sessionId: string): SessionLiveActivity | undefined {
     const key = liveActivityKey(deviceId, sessionId);
     const current = this.liveActivityBySession.get(key);
-    if (current?.phase !== 'completed' && current?.phase !== 'error') return undefined;
+    if (!current?.attention || (current.phase !== 'completed' && current.phase !== 'error')) return undefined;
     this.activeRefreshEvents.get(deviceId)?.add(sessionId);
     this.liveActivityBySession.delete(key);
     this.notify(false);
@@ -694,7 +696,7 @@ export class TaskStore {
         const suppressed = (typeof row['activityAttention'] === 'boolean' || current) &&
           this.reconcileReadAttention(deviceId, sessionId, current ? 'running' : phase, hasAttention, token, marker);
         const attention = hasAttention && !suppressed;
-        if (phase === 'needs-interaction' || ((phase === 'completed' || phase === 'error') && attention)) {
+        if (phase === 'needs-interaction' || (phase === 'error' && !suppressed) || (phase === 'completed' && attention)) {
           if (previous?.phase === phase && previous.attention === attention && previous.completionToken === token) continue;
           const activity = new SessionLiveActivity();
           activity.phase = phase;
@@ -714,18 +716,18 @@ export class TaskStore {
           changed = true;
         }
       }
-      for (const session of this.getSessions(deviceId)) {
-        if (running.has(session.id) || events.has(session.id)) continue;
-        const key = liveActivityKey(deviceId, session.id);
-        const phase = this.liveActivityBySession.get(key)?.phase;
-        if (phase === 'running' || (complete && phase === 'needs-interaction')) {
+      const prefix = liveActivityKeyPrefix(deviceId);
+      this.liveActivityBySession.forEach((_activity: SessionLiveActivity, key: string): void => {
+        if (!key.startsWith(prefix)) return;
+        const sessionId = key.slice(prefix.length);
+        if (taskMissingFromActiveSnapshot(complete, running.has(sessionId), events.has(sessionId))) {
           this.liveActivityBySession.delete(key);
           changed = true;
         }
-      }
+      });
       publish(running, complete);
       if (changed) this.notify(false);
-      this.onReadAttentionSnapshot(deviceId);
+      this.onReadAttentionSnapshot(deviceId, running, complete, events);
     } catch (_error) {
     } finally {
       if (this.activeRefreshEvents.get(deviceId) === events) this.activeRefreshEvents.delete(deviceId);
@@ -1054,7 +1056,7 @@ export class TaskStore {
     this.activeRefreshEvents.get(deviceId)?.add(sessionId);
     const previous = this.liveActivityBySession.get(activityKey);
     let activityChanged = false;
-    if (((phase === 'completed' || phase === 'error') && !attention) || phase === 'idle'
+    if ((phase === 'completed' && !attention) || phase === 'idle'
       || (!phase && p['isRunning'] === false)) {
       activityChanged = this.liveActivityBySession.delete(activityKey);
     } else if ((phase === 'running' || phase === 'needs-interaction' || phase === 'completed' || phase === 'error')

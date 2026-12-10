@@ -142,7 +142,7 @@ import {
   TaskRightStatusKind,
   TaskRowRightSlots,
   resolveTaskRowRightSlots,
-  taskRightStatusLabelKey, aggregatePartnerTaskStatus,
+  taskRightStatusLabelKey, aggregatePartnerTaskStatus, resolvePartnerTaskStatus,
   TaskListSortMode,
   taskPreviewText,
   taskProjectName,
@@ -3315,8 +3315,12 @@ struct TaskListPage {
   }
 
   private teammateAvatarOnline(row: TeammateRosterEntry): boolean {
+    return this.teammateAvatarOnlineForDevice(row.deviceId);
+  }
+
+  private teammateAvatarOnlineForDevice(deviceId: string): boolean {
     return this.connectionStatus === 'online' && this.devices.some((device: PresenceSnapshot) =>
-      device.deviceId === row.deviceId && device.online && device.remoteControlEnabled);
+      device.deviceId === deviceId && device.online && device.remoteControlEnabled);
   }
 
   private teammateOfflineDeviceIds(): string[] {
@@ -3752,12 +3756,12 @@ struct TaskListPage {
     let base: TaskRightStatusKind = 'time';
     if (this.teammateAvatarOnline(row)) {
       const activity = AppServices.instance.tasks.getLiveActivity(row.session.id, row.deviceId);
-      base = resolveTaskRightStatus(activity?.phase ?? '', activity?.attention === true,
+      base = resolvePartnerTaskStatus(activity?.phase ?? '', activity?.attention === true,
         AppServices.instance.interactions.getPending(row.session.id, row.deviceId).length,
-        row.running || AppServices.instance.messages.isSessionRunning(row.session.id, row.deviceId));
+        activity?.phase === 'running' || row.running || AppServices.instance.messages.isSessionRunning(row.session.id, row.deviceId));
     }
     return aggregatePartnerTaskStatus(base, (this.partnerTaskGroups.get(homeTeammateKey(row)) ?? [])
-      .map((entry: TaskListEntry): TaskRightStatusKind => this.taskRightStatusKind(entry)));
+      .map((entry: TaskListEntry): TaskRightStatusKind => this.partnerTaskStatusKind(entry)));
   }
 
   private teammateDot(row: TeammateRosterEntry): Resource | null {
@@ -3819,7 +3823,7 @@ struct TaskListPage {
             UiListRow({ label: taskDisplayTitle(entry.session), detail: entry.deviceName, showChevron: true,
               value: this.partnerTaskStatusLabel(entry), onRowClick: (): void => this.openSession(entry) })
           }
-        }, (entry: TaskListEntry): string => JSON.stringify([entry.key, entry.session.title, this.taskRightStatusKind(entry)]))
+        }, (entry: TaskListEntry): string => JSON.stringify([entry.key, entry.session.title, this.partnerTaskStatusKind(entry)]))
       }
     }, (key: string): string => key + ':' + this.expandedPartnerTasks)
   }
@@ -4364,8 +4368,17 @@ struct TaskListPage {
   }
 
   private partnerTaskStatusLabel(entry: TaskListEntry): string {
-    const key = taskRightStatusLabelKey(this.taskRightStatusKind(entry));
+    const key = taskRightStatusLabelKey(this.partnerTaskStatusKind(entry));
     return key ? this.v12String(key) : '';
+  }
+
+  private partnerTaskStatusKind(entry: TaskListEntry): TaskRightStatusKind {
+    const app = AppServices.instance;
+    const activity = app.tasks.getLiveActivity(entry.session.id, entry.deviceId);
+    const online = this.teammateAvatarOnlineForDevice(entry.deviceId);
+    return resolvePartnerTaskStatus(activity?.phase ?? '', activity?.attention === true,
+      app.interactions.getPending(entry.session.id, entry.deviceId).length,
+      online && (activity?.phase === 'running' || entry.running || app.messages.isSessionRunning(entry.session.id, entry.deviceId)));
   }
 
   private taskRightStatusKind(entry: TaskListEntry): TaskRightStatusKind {
