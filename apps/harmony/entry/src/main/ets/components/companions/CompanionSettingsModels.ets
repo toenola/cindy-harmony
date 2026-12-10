@@ -13,7 +13,7 @@ export struct CompanionSettingsModels {
   @Prop panel: ProfilePanel = new ProfilePanel();
   @Prop values: ProfileValues = {};
   @Prop blocked: boolean = false;
-  @State private index: number = -1;
+  @Link @Watch('pickerChanged') index: number;
   @State private rows: ComposerModelOption[] = [];
   @State private loading: boolean = false;
   @State private failed: boolean = false;
@@ -21,6 +21,9 @@ export struct CompanionSettingsModels {
   onChange: (values: ProfileValues) => void = () => {};
 
   aboutToDisappear(): void { this.generation++; }
+  private pickerChanged(): void {
+    if (this.index < 0) { this.generation++; this.loading = false; }
+  }
   private chain(): Record<string, Object>[] {
     try {
       const rows = JSON.parse(readStr(this.values, 'modelChain')) as Object;
@@ -117,9 +120,6 @@ export struct CompanionSettingsModels {
         }
         if (!this.panel.acceptsModelSelection) Text($r('app.string.companion_settings_upgrade')).fontColor($r('app.color.text_secondary')).padding(12)
       } else {
-        UiListRow({ label: $r('app.string.companion_settings_back'), onRowClick: () => {
-          this.generation++; this.index = -1; this.loading = false;
-        } })
         if (this.loading) LoadingProgress().width(24).height(24)
         if (this.failed) UiListRow({ label: $r('app.string.v138_load_failed'), value: $r('app.string.v138_workers_retry'),
           rowEnabled: !this.blocked, onRowClick: () => { void this.pick(this.index); } })

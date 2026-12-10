@@ -8614,29 +8614,30 @@ export struct TaskPageContent {
   }
 
   @Builder
-  sessionActionLayer() {
-    Column() {
-      if (this.headerFolderInMenu() && this.headerFolderVisible()) {
-        UiSheetActionRow({ label: $r('app.string.task_detail_folder'), symbol: $r('sys.symbol.folder'),
-          onAction: (): void => this.openHeaderFolderFromMenu() })
-      }
-      if (this.session()?.source === 'side-chat' && this.session()?.parentSessionId) {
-        UiSheetActionRow({ label: $r('app.string.v142_side_close'), symbol: $r('sys.symbol.xmark'),
-          actionEnabled: !this.sideChatBusy, onAction: (): void => {
-            this.closeSessionActions();
-            const row = this.session();
-            if (row !== undefined) void this.closeSideChatRow(row);
-          } })
-      }
-      TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled,
+  teammateSettingsTaskActions() {
+    if (this.headerFolderInMenu() && this.headerFolderVisible()) {
+      UiSheetActionRow({ label: $r('app.string.task_detail_folder'), symbol: $r('sys.symbol.folder'),
+        onAction: (): void => this.openHeaderFolderFromMenu() })
+    }
+    if (this.session()?.source === 'side-chat' && this.session()?.parentSessionId) {
+      UiSheetActionRow({ label: $r('app.string.v142_side_close'), symbol: $r('sys.symbol.xmark'),
+        actionEnabled: !this.sideChatBusy, onAction: (): void => {
+          this.closeSessionActions();
+          const row = this.session();
+          if (row !== undefined) void this.closeSideChatRow(row);
+        } })
+    }
+  }
+
+  @Builder
+  teammateSettingsBody() {
+    TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled,
+        taskActions: (): void => { this.teammateSettingsTaskActions(); },
         closeSignal: this.teammateSettingsCloseSignal, backSignal: this.teammateSettingsBackSignal,
         onDeleted: () => this.leaveDeletedCompanionAfterSettings(), onClose: () => { this.closeSessionActions(); },
         onOpenSearch: () => this.openCompanionMessageSearch(),
         onOpenTask: (device: string, session: string) => this.openCompanionResourceAfterSettings(device, session),
         onOpenFile: (device: string, session: string, path: string) => this.openCompanionResourceAfterSettings(device, session, path) })
-    }
-    .width('100%')
-    .padding({ left: 16, right: 16, top: 8, bottom: 16 })
   }
 
   @Builder
@@ -9403,16 +9404,22 @@ export struct TaskPageContent {
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.workdirBrowserOpen = false; },
         content: (): void => { this.workdirBrowserSheet(); } })
       .onAppear(() => this.clearFocusForPaneSheet())
+    } else if (this.activePaneSheet() === 'teammate') {
+      UiPaneSheet({ ownHeader: true, scrollBody: false, detent: UiPaneSheetDetent.Medium, canExpand: true,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
+        onDismissed: () => this.finishCompanionSettingsClose(),
+        content: (): void => { this.teammateSettingsBody(); } })
+      .onAppear(() => this.clearFocusForPaneSheet())
     } else if (this.activePaneSheet().length > 0) {
       UiPaneSheet({ heading: this.paneSheetTitle(), showHeaderClose: this.activePaneSheet() !== 'rename',
         alignToKeyboardTop: this.activePaneSheet() === 'rename',
         detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
-          || this.activePaneSheet() === 'questions' || this.activePaneSheet() === 'teammate'
+          || this.activePaneSheet() === 'questions'
           ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
         canExpand: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
-          || this.activePaneSheet() === 'questions' || this.activePaneSheet() === 'teammate',
+          || this.activePaneSheet() === 'questions',
         scrollBody: this.activePaneSheet() !== 'project' && this.activePaneSheet() !== 'questions',
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
         onDismissed: (): void => this.finishCompanionSettingsClose(),
@@ -9476,8 +9483,6 @@ export struct TaskPageContent {
       this.sessionRenameSheet()
     } else if (this.activePaneSheet() === 'project') {
       this.sessionProjectSheet()
-    } else if (this.activePaneSheet() === 'teammate') {
-      this.sessionActionLayer()
     } else if (this.activePaneSheet() === 'subagent') {
       this.subagentDetailLayer()
     } else if (this.activePaneSheet() === 'tree') {

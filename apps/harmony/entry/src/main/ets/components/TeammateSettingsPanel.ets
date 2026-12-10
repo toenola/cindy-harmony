@@ -1,3 +1,4 @@
+import { UI_FONT_TITLE_S, UI_SPACE_PAGE } from './UiKit';
 import { CompanionProfileArtifacts } from './companions/CompanionProfileArtifacts';
 import { CompanionChannelTasks } from './companions/CompanionChannelTasks';
 import { CompanionMessageSearchEntry } from './companions/CompanionMessageSearchEntry';
@@ -9,7 +10,7 @@ import { i18n } from '@kit.LocalizationKit';
 import { GlassCard } from './common/GlassCard';
 import { GlassListDivider } from './common/GlassListDivider';
 import { UiListRow } from './common/UiList';
-import { UiActionButton } from './common/UiActions';
+import { UiActionButton, UiActionKind, UiIconButton } from './common/UiActions';
 import { uiConfirm, uiConfirmCopy, uiToast } from './common/UiOverlay';
 import { TeammateAvatar } from './TeammateAvatar';
 import { CompanionSettingsFields } from './companions/CompanionSettingsFields';
@@ -30,6 +31,7 @@ export struct TeammateSettingsPanel {
   @Prop @Watch('connectionChanged') deviceDisabled: boolean = false;
   @Prop @Watch('backRequested') backSignal: number = 0;
   @Prop @Watch('closeRequested') closeSignal: number = 0;
+  @BuilderParam taskActions: () => void = this.emptyContent;
   onClose: () => void = () => {};
   onDeleted: () => void = () => {};
   onOpenTask: (device: string, session: string) => void = () => {};
@@ -49,6 +51,7 @@ export struct TeammateSettingsPanel {
   @State private submitting: boolean = false;
   @State private saveFailed: boolean = false;
   @State private notice: string = '';
+  @State private modelPickerIndex: number = -1;
   @State private modelSelection: boolean = false;
   @State private deleteUnconfirmed: boolean = false;
   private editorIds: string[] = [];
@@ -57,6 +60,9 @@ export struct TeammateSettingsPanel {
   private epoch: number = -1;
   private generation: number = 0;
   private locale: string = companionLocale(i18n.System.getSystemLocale());
+
+  @Builder
+  private emptyContent() {}
 
   aboutToAppear(): void {
     this.epoch = AppServices.instance.auth.sessionEpoch;
@@ -129,6 +135,7 @@ export struct TeammateSettingsPanel {
 
   private open(page: string): void {
     this.cancelRead();
+    this.modelPickerIndex = -1;
     this.page = page; this.editorIds = []; this.editor = undefined; this.notice = ''; this.conflict = undefined;
     this.updateTarget(this.rootPanel(page));
   }
@@ -205,6 +212,7 @@ export struct TeammateSettingsPanel {
 
   private async leave(close: boolean): Promise<void> {
     if (this.submitting) return;
+    if (!close && this.modelPickerIndex >= 0) { this.modelPickerIndex = -1; return; }
     if (this.page === 'saved-memory') {
       if (close) { if (this.memoryHandle === undefined || await this.memoryHandle.flush()) { this.cancelRead(); this.onClose(); } }
       else if (this.memoryHandle === undefined || !await this.memoryHandle.back()) this.open('memory');
@@ -290,11 +298,11 @@ export struct TeammateSettingsPanel {
     if (this.root !== undefined) {
       GlassCard() {
         this.settingsRow('profile')
-        GlassListDivider()
+        GlassListDivider({ start: UI_SPACE_PAGE })
         this.settingsRow('memory')
-        GlassListDivider()
+        GlassListDivider({ start: UI_SPACE_PAGE })
         this.settingsRow('models')
-        GlassListDivider()
+        GlassListDivider({ start: UI_SPACE_PAGE })
         this.settingsRow('skills')
       }
       GlassCard() { CompanionReplyTargetSetting() }
@@ -304,13 +312,13 @@ export struct TeammateSettingsPanel {
         }, (panel: ProfilePanel) => JSON.stringify(panel))
       GlassCard() {
         this.settingsRow('channels')
-        GlassListDivider()
+        GlassListDivider({ start: UI_SPACE_PAGE })
         this.settingsRow('artifacts')
         if (this.onOpenSearch !== undefined) {
-          GlassListDivider()
+          GlassListDivider({ start: UI_SPACE_PAGE })
           CompanionMessageSearchEntry({ onOpenSearch: () => { void this.settle(() => this.onOpenSearch?.()); } })
         }
-        GlassListDivider()
+        GlassListDivider({ start: UI_SPACE_PAGE })
         this.settingsRow('permissions')
       }
       GlassCard() {
@@ -351,29 +359,37 @@ export struct TeammateSettingsPanel {
     } else if (this.target !== undefined && this.target.action !== undefined) {
       if (['capability', 'follow-up', 'project', 'automation'].includes(this.target.id) && this.target.text) this.note(this.target.text)
       if (this.target.id === 'models') {
-        CompanionSettingsModels({ deviceId: this.deviceId, panel: this.target, values: this.values,
+        CompanionSettingsModels({ deviceId: this.deviceId, panel: this.target, values: this.values, index: $modelPickerIndex,
           blocked: this.submitting || this.deviceDisabled || this.target.action.disabled,
           onChange: (values: ProfileValues) => { this.values = values; this.modelSelection = true; } })
       } else {
         CompanionSettingsFields({ fields: this.target.action.fields, portraits: this.target.portraits, values: this.values,
           blocked: this.submitting || this.deviceDisabled || this.target.action.disabled, onChange: (key: string, value: Object) => this.change(key, value) })
       }
-      UiListRow({ label: $r('app.string.v138_save'), rowEnabled: this.canSubmit(this.target) && this.dirty(),
-        onRowClick: () => { if (this.target !== undefined) void this.submit(this.target); } })
+      if (!this.headerSaveVisible() && this.modelPickerIndex < 0) {
+        UiListRow({ label: $r('app.string.v138_save'), rowEnabled: this.canSubmit(this.target) && this.dirty(),
+          onRowClick: () => { if (this.target !== undefined) void this.submit(this.target); } })
+      }
     }
   }
   @Builder
   content() {
     if (this.confirmation !== undefined) {
-      this.note(this.confirmation.action?.confirmation?.title ?? '')
-      this.note(this.confirmation.action?.confirmation?.body || this.confirmation.action?.label || '')
-      CompanionSettingsFields({ fields: this.confirmation.action?.fields ?? [], values: this.values,
-        blocked: this.submitting || this.deviceDisabled, onChange: (key: string, value: Object) => this.change(key, value) })
-      UiListRow({ label: this.confirmation.action?.confirmation?.confirmLabel || this.confirmation.action?.label || '',
-        destructive: this.confirmation.action?.tone === 'destructive', rowEnabled: this.canSubmit(this.confirmation),
-        onRowClick: () => { if (this.confirmation !== undefined) void this.submit(this.confirmation, true); } })
-      UiListRow({ label: $r('app.string.v140_companion_create_cancel'), onRowClick: () => { void this.leave(false); } })
+      GlassCard() {
+        this.note(this.confirmation.action?.confirmation?.body || this.confirmation.action?.label || '')
+        CompanionSettingsFields({ fields: this.confirmation.action?.fields ?? [], values: this.values,
+          blocked: this.submitting || this.deviceDisabled, onChange: (key: string, value: Object) => this.change(key, value) })
+        Row({ space: 8 }) {
+          UiActionButton({ label: $r('app.string.v140_companion_create_cancel'), actionEnabled: !this.submitting,
+            onAction: () => { void this.leave(false); } })
+          UiActionButton({ label: this.confirmation.action?.confirmation?.confirmLabel || this.confirmation.action?.label || '',
+            kind: this.confirmation.action?.tone === 'destructive' ? UiActionKind.Danger : UiActionKind.Primary,
+            actionEnabled: this.canSubmit(this.confirmation),
+            onAction: () => { if (this.confirmation !== undefined) void this.submit(this.confirmation, true); } })
+        }.width('100%').justifyContent(FlexAlign.End).padding(12)
+      }
     } else if (this.page === 'home') {
+      this.taskActions()
       this.home()
     } else if (this.page === 'saved-memory') {
       if (this.memoryList()) CompanionMemoryPage({ deviceId: this.deviceId, listResourceId: this.memoryList(), botName: this.name(),
@@ -396,7 +412,9 @@ export struct TeammateSettingsPanel {
           onRowClick: () => { void this.settle(() => this.open('saved-memory')); } })
       }
       if (this.page === 'profile' && (this.rootPanel('avatar')?.entries.length ?? 0) > 0) this.rootEntries(['avatar'])
-      if (this.target !== undefined) this.form()
+      if (this.target !== undefined) {
+        GlassCard() { this.form() }
+      }
       if (this.page === 'editor') {
         ForEach(this.editor?.panels.filter((panel: ProfilePanel): boolean => panel.id === 'remove' && panel.action !== undefined) ?? [],
           (panel: ProfilePanel) => {
@@ -420,12 +438,40 @@ export struct TeammateSettingsPanel {
     } else if (!this.submitting && !this.reading && !this.notice) this.note(this.copy('companion_settings_upgrade'))
   }
 
-  build() {
-    Column({ space: 10 }) {
-      if (this.page !== 'home') {
-        UiListRow({ label: this.pageName(this.page), value: $r('app.string.companion_settings_back'),
-          rowEnabled: !this.submitting, onRowClick: () => { void this.leave(false); } })
+  private headerSaveVisible(): boolean {
+    return this.confirmation === undefined && this.modelPickerIndex < 0 && this.target?.action !== undefined
+      && (['profile', 'memory', 'models', 'permissions'].includes(this.page)
+        || (this.page === 'editor' && this.target.id === 'avatar'));
+  }
+
+  private heading(): string {
+    if (this.confirmation !== undefined) return this.confirmation.action?.confirmation?.title || this.confirmation.action?.label || '';
+    if (this.modelPickerIndex >= 0) return this.copy('companion_settings_pick_model');
+    return this.pageName(this.page);
+  }
+
+  @Builder
+  header() {
+    Row({ space: 4 }) {
+      if (this.page !== 'home' || this.confirmation !== undefined) {
+        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.copy('companion_settings_back'),
+          actionEnabled: !this.submitting, onAction: () => { void this.leave(false); } })
       }
+      Text(this.heading()).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(2)
+      if (this.headerSaveVisible() && this.target !== undefined) {
+        UiActionButton({ label: $r('app.string.v138_save'), kind: UiActionKind.Primary,
+          actionEnabled: this.canSubmit(this.target) && this.dirty(),
+          onAction: () => { if (this.target !== undefined) void this.submit(this.target); } })
+      }
+      UiIconButton({ glyph: $r('sys.symbol.xmark'), label: this.copy('v131_close'), actionEnabled: !this.submitting,
+        onAction: () => { void this.leave(true); } })
+    }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: UI_SPACE_PAGE, right: 12 })
+  }
+
+  @Builder
+  body() {
+    Column({ space: 10 }) {
       if (this.deviceDisabled) this.note(this.copy('v138_offline'))
       if (this.submitting || this.reading) LoadingProgress().width(24).height(24)
       if (this.notice) {
@@ -442,6 +488,14 @@ export struct TeammateSettingsPanel {
         UiActionButton({ label: $r('app.string.companion_settings_reload'), onAction: () => { void this.discard(); } })
       }
       this.content()
-    }.width('100%').alignItems(HorizontalAlign.Start)
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 8, bottom: 16 })
+  }
+
+  build() {
+    Column() {
+      this.header()
+      Scroll() { this.body() }
+        .width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
+    }.width('100%').layoutWeight(1)
   }
 }
