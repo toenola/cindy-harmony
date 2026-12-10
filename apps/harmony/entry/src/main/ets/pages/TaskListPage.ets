@@ -142,7 +142,7 @@ import {
   TaskRightStatusKind,
   TaskRowRightSlots,
   resolveTaskRowRightSlots,
-  taskRightStatusLabelKey, aggregatePartnerTaskStatus, resolvePartnerTaskStatus,
+  taskRightStatusLabelKey, aggregatePartnerTaskStatus, resolvePartnerTaskStatus, partnerTaskVisibleCount,
   TaskListSortMode,
   taskPreviewText,
   taskProjectName,
@@ -152,6 +152,11 @@ import {
 import {
   UI_COLOR_MODE_STORAGE_KEY,
   UI_FONT_ACTION_SMALL,
+  UI_FONT_BODY,
+  UI_FONT_HINT,
+  UI_SPACE_TIGHT,
+  UI_SPACE_INLINE,
+  UI_SPACE_GROUP,
   UI_FONT_CAPTION,
   UI_FONT_LIST_TITLE,
   UI_FONT_SECONDARY,
@@ -292,6 +297,7 @@ struct TaskListPage {
   @State private visibleTeammates: TeammateRosterEntry[] = [];
   @State private partnerTaskGroups: Map<string, TaskListEntry[]> = new Map();
   @State private expandedPartnerTasks: string = '';
+  @State private partnerTasksShowMore: boolean = false;
   private partnerClaimedTasks: Set<string> = new Set();
   @State private visibleTeammateKeys: string[] = [];
   @State private visibleTeammateByKey: Map<string, TeammateRosterEntry> = new Map();
@@ -1922,7 +1928,10 @@ struct TaskListPage {
   }
 
   private scopedEntries(): TaskListEntry[] {
-    const source = this.deviceScopedEntries();
+    return this.filterVisibleEntries(this.deviceScopedEntries());
+  }
+
+  private filterVisibleEntries(source: TaskListEntry[]): TaskListEntry[] {
     const out: TaskListEntry[] = [];
     for (let i = 0; i < source.length; i++) {
       const entry = source[i];
@@ -3294,7 +3303,7 @@ struct TaskListPage {
   }
 
   private updatePartnerTasks(): void {
-    const groups = homePartnerWorkspace(this.scopedEntries(), this.visibleTeammates);
+    const groups = homePartnerWorkspace(this.filterVisibleEntries(this.entries), this.visibleTeammates);
     const claimed = new Set<string>();
     groups.forEach((rows: TaskListEntry[]): void => {
       rows.forEach((row: TaskListEntry): void => { if (!row.session.pinnedAt) claimed.add(row.key); });
@@ -3812,20 +3821,89 @@ struct TaskListPage {
       }, (key: string): string => key)
     }
     ForEach(this.visibleTeammateKeys.filter((key: string): boolean => this.partnerTaskGroups.has(key)), (key: string) => {
-      ListItem() {
-        UiListRow({ label: this.visibleTeammateByKey.get(key)?.name ?? '',
-          detail: $r('app.string.v151_partner_task_workspace'), showChevron: true,
-          onRowClick: (): void => { this.expandedPartnerTasks = this.expandedPartnerTasks === key ? '' : key; } })
-      }
+      ListItem() { this.partnerTaskHeader(key) }
       if (this.expandedPartnerTasks === key) {
-        ForEach(this.partnerTaskGroups.get(key) ?? [], (entry: TaskListEntry) => {
-          ListItem() {
-            UiListRow({ label: taskDisplayTitle(entry.session), detail: entry.deviceName, showChevron: true,
-              value: this.partnerTaskStatusLabel(entry), onRowClick: (): void => this.openSession(entry) })
-          }
-        }, (entry: TaskListEntry): string => JSON.stringify([entry.key, entry.session.title, this.partnerTaskStatusKind(entry)]))
+        ForEach(this.visiblePartnerTasks(key), (entry: TaskListEntry) => {
+          ListItem() { this.partnerTaskRow(entry) }
+        }, (entry: TaskListEntry): string => JSON.stringify([entry.key, entry.session.title, entry.deviceName,
+          taskActivityAt(entry.session), this.partnerTaskStatusKind(entry)]))
+        if (this.partnerTaskCount(key) > partnerTaskVisibleCount(this.partnerTaskCount(key), false)) {
+          ListItem() { this.partnerTaskMoreButton(key) }
+        }
       }
-    }, (key: string): string => key + ':' + this.expandedPartnerTasks)
+    }, (key: string): string => key)
+  }
+
+  private partnerTaskCount(key: string): number {
+    return this.partnerTaskGroups.get(key)?.length ?? 0;
+  }
+
+  private visiblePartnerTasks(key: string): TaskListEntry[] {
+    const tasks = this.partnerTaskGroups.get(key) ?? [];
+    return tasks.slice(0, partnerTaskVisibleCount(tasks.length, this.partnerTasksShowMore));
+  }
+
+  private partnerTaskHeading(key: string): string {
+    return (this.visibleTeammateByKey.get(key)?.name ?? '') + ' · ' + this.v12String('v151_partner_task_workspace');
+  }
+
+  @Builder
+  partnerTaskHeader(key: string) {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: UI_SPACE_INLINE }) {
+        Text(this.partnerTaskHeading(key)).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Text(this.partnerTaskCount(key).toString()).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
+        SymbolGlyph($r('sys.symbol.chevron_forward')).fontSize(UI_ICON_SIZE_COMPACT)
+          .fontColor([$r('app.color.text_secondary')]).width(UI_ICON_SIZE_COMPACT)
+          .rotate({ angle: this.expandedPartnerTasks === key ? this.projectFolderExpandedAngle() : 0 })
+          .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
+      }.width('100%')
+    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+      .padding({ left: LIST_INSET, right: LIST_INSET }).backgroundColor(Color.Transparent)
+      .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT)
+      .accessibilityText(this.partnerTaskHeading(key) + ', ' + this.v12String('v151_partner_task_count', this.partnerTaskCount(key)))
+      .accessibilityDescription(this.v12String(this.expandedPartnerTasks === key ? 'v138_collapse' : 'v151_partner_task_expand'))
+      .onClick((): void => {
+        this.expandedPartnerTasks = this.expandedPartnerTasks === key ? '' : key;
+        this.partnerTasksShowMore = false;
+      })
+  }
+
+  @Builder
+  partnerTaskRow(entry: TaskListEntry) {
+    Button({ type: ButtonType.Normal }) {
+      Column({ space: UI_SPACE_TIGHT }) {
+        Row({ space: UI_SPACE_INLINE }) {
+          Circle().width(UI_SPACE_INLINE).height(UI_SPACE_INLINE).fill(this.partnerTaskDotColor(entry))
+          Text(taskDisplayTitle(entry.session)).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Regular)
+            .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+          Text(taskRelativeTime(taskActivityAt(entry.session), this.now)).fontSize(UI_FONT_HINT)
+            .fontColor($r('app.color.text_secondary')).maxLines(1)
+        }.width('100%')
+        Text(entry.deviceName).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ left: UI_SPACE_INLINE * 2 })
+      }.width('100%').alignItems(HorizontalAlign.Start)
+    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+      .padding({ left: LIST_INSET + UI_SPACE_GROUP, right: LIST_INSET, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
+      .backgroundColor(this.entrySelected(entry) ? $r('app.color.bg_chip') : Color.Transparent)
+      .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT)
+      .accessibilitySelected(this.entrySelected(entry)).accessibilityText(this.partnerTaskAccessibility(entry))
+      .onClick((): void => this.openSession(entry))
+  }
+
+  @Builder
+  partnerTaskMoreButton(key: string) {
+    Button({ type: ButtonType.Normal }) {
+      Text(this.partnerTasksShowMore ? $r('app.string.v138_collapse') : $r('app.string.v151_partner_task_more',
+        partnerTaskVisibleCount(this.partnerTaskCount(key), true) - partnerTaskVisibleCount(this.partnerTaskCount(key), false)))
+        .fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary')).maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').textAlign(TextAlign.Start)
+    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+      .padding({ left: LIST_INSET + UI_SPACE_GROUP + UI_SPACE_INLINE * 2, right: LIST_INSET })
+      .backgroundColor(Color.Transparent).borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT)
+      .onClick((): void => { this.partnerTasksShowMore = !this.partnerTasksShowMore; })
   }
 
   @Builder
@@ -4367,9 +4445,17 @@ struct TaskListPage {
     })
   }
 
-  private partnerTaskStatusLabel(entry: TaskListEntry): string {
+  private partnerTaskAccessibility(entry: TaskListEntry): string {
     const key = taskRightStatusLabelKey(this.partnerTaskStatusKind(entry));
-    return key ? this.v12String(key) : '';
+    return [taskDisplayTitle(entry.session), entry.deviceName, key ? this.v12String(key) : '',
+      taskRelativeTime(taskActivityAt(entry.session), this.now)].filter((label: string): boolean => !!label).join(', ');
+  }
+
+  private partnerTaskDotColor(entry: TaskListEntry): ResourceColor {
+    const status = this.partnerTaskStatusKind(entry);
+    if (status === 'time') return $r('app.color.text_tertiary');
+    if (status === 'running') return readingStatusColor('attention', this.friendlyStatus, $r('app.color.text_secondary'));
+    return this.taskStatusTint(status);
   }
 
   private partnerTaskStatusKind(entry: TaskListEntry): TaskRightStatusKind {

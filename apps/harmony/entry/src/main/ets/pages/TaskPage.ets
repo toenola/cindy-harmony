@@ -1,3 +1,4 @@
+import { attachCompanionReplyQuotes } from '../core/messages/CompanionReplyQuote';
 import { invokeErrorCode } from '../core/device-link/InvokeError';
 import { selectSessionAntigravityQuota } from '../core/plugin-engines/PluginQuotaSelection';
 import { orderEffortsForDisplay } from '../core/ComposerCatalog';
@@ -935,6 +936,7 @@ export struct TaskPageContent {
   /** 仅描述用户浏览消息时临时隐藏底部 Composer，不参与草稿和焦点生命周期。 */
   private composerBlurGeneration: number = 0;
   /** 会话内本地搜索；Header 搜索按钮展开紧凑搜索栏。 */
+  private companionSearchAfterSettings: number = -1;
   @State searchOpen: boolean = false;
   @State searchQuery: string = '';
   @State searchActiveIndex: number = 0;
@@ -1814,6 +1816,9 @@ export struct TaskPageContent {
       }
       this.syncMessagePresentationSources();
       this.syncTeammate();
+    }));
+    this.unsubs.push(AppServices.instance.companionReplyTargetPreference.onChanged((): void => {
+      if (this.isTeammateConversation() || this.session()?.source === 'bot') this.scheduleItemsRefresh();
     }));
     this.unsubs.push(AppServices.instance.teammateRoster.onSnapshotChanged((device: string) => {
       if (device === this.deviceId) this.syncTeammate();
@@ -5239,6 +5244,8 @@ export struct TaskPageContent {
     // 错误条已展示这条终止错误：历史里不再重复显示（错误后跟隐藏续跑行时它不在末尾，末尾规则管不到）。
     const nextItems = withoutActiveErrorRow(builtItems,
       AppServices.instance.messages.activeErrorClientId(this.sessionId, this.deviceId, projection.error));
+    if (AppServices.instance.companionReplyTargetPreference.enabled
+      && (this.isTeammateConversation() || this.session()?.source === 'bot')) attachCompanionReplyQuotes(nextItems);
     const nextTailToken = this.renderTailToken(nextItems);
     const tailChanged = previousTailToken.length > 0 && previousTailToken !== nextTailToken;
     this.sessionStreaming = streaming;
@@ -7194,6 +7201,18 @@ export struct TaskPageContent {
       this.searchActiveSourceKey = '';
       this.focusedSearchItemKey = '';
     });
+  }
+
+  openCompanionMessageSearch(): void {
+    if (!this.sessionActionOpen || this.sessionActionBusy) return;
+    this.companionSearchAfterSettings = this.pageLifecycleGeneration;
+    this.closeSessionActions();
+  }
+
+  private finishCompanionSettingsClose(): void {
+    const lifecycle = this.companionSearchAfterSettings;
+    this.companionSearchAfterSettings = -1;
+    if (lifecycle >= 0 && this.isCurrentPageLifecycle(lifecycle)) this.openSearch();
   }
 
   private openSearch(): void {
@@ -9347,6 +9366,7 @@ export struct TaskPageContent {
           || this.activePaneSheet() === 'questions',
         scrollBody: this.activePaneSheet() !== 'project' && this.activePaneSheet() !== 'questions',
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
+        onDismissed: (): void => this.finishCompanionSettingsClose(),
         content: (): void => { this.paneSheetContent(); } })
       .onAppear(() => {
         if (this.activePaneSheet() !== 'rename') this.clearFocusForPaneSheet();
@@ -14631,6 +14651,33 @@ export struct TaskPageContent {
       })
   }
 
+  private replyQuoteSummary(item: RenderMessageItem): ResourceStr {
+    const quote = item.companionReplyQuote;
+    if (quote === null) return '';
+    if (quote.excerpt) return quote.excerpt;
+    return quote.attachmentCount > 1
+      ? $r('app.string.companion_reply_quote_attachments', quote.attachmentName, quote.attachmentCount)
+      : quote.attachmentName;
+  }
+
+  @Builder
+  companionReplyQuoteBar(item: RenderMessageItem) {
+    Button() {
+      Column({ space: 2 }) {
+        Text($r('app.string.companion_reply_quote_you')).fontSize(UI_FONT_CAPTION).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_secondary')).maxLines(1)
+        Text(this.replyQuoteSummary(item)).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+      .border({ width: { left: 2 }, color: $r('app.color.border') })
+    }
+    .type(ButtonType.Normal).buttonStyle(ButtonStyleMode.TEXTUAL).backgroundColor(Color.Transparent)
+    .constraintSize({ maxWidth: '100%', minHeight: 44 }).padding(0)
+    .onClick((): void => this.jumpToMessageClientId(item.companionReplyQuote?.clientId ?? ''))
+  }
+
   @Builder
   messageBlockContent(item: RenderMessageItem, reserveSelectionSpace: boolean) {
     Column({ space: 2 }) {
@@ -14656,6 +14703,9 @@ export struct TaskPageContent {
         .alignSelf(ItemAlign.End)
       }
 
+      if (!reserveSelectionSpace && item.companionReplyQuote !== null) {
+        this.companionReplyQuoteBar(item)
+      }
       if (item.kind === 'assistant' && item.message !== undefined && item.message.failedSamplingAttempt) {
         Text($r('app.string.v133_failed_sampling_attempt'))
           .fontSize(uiFontSize(13))
