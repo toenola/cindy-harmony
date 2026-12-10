@@ -1447,8 +1447,10 @@ struct TaskListPage {
   private restoreFocusAfterDivider(): void {
     setTimeout((): void => {
       if (this.pageActive && !this.newSessionDraftOpen && this.moduleRequest === null && !this.usageOpen) {
-        this.getUIContext().getFocusController().requestFocus(
-          this.listPaneShown() ? 'home-task-scope' : 'home-task-detail');
+        try {
+          this.getUIContext().getFocusController().requestFocus(
+            this.listPaneShown() ? 'home-task-scope' : 'home-task-detail');
+        } catch (_err) {}
       }
     }, 0);
   }
