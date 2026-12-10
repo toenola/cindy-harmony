@@ -118,7 +118,7 @@ export default function v132RenderingTests() {
       expect(rootRenderingMessage(rows, 'next-reply')?.orcaDispatch.length).assertEqual(0);
     });
 
-    it('separates dispatch attribution at a hidden new turn without rendering the trigger', 0, () => {
+    it('separates dispatch attribution at a hidden new companion turn without rendering the trigger', 0, () => {
       for (const continuation of [false, true]) {
         const confirm = renderingMessage('result', 'tool_result',
           renderingRecord('{"ok":true,"target_session_id":"worker-1","target_title":"Review"}'), 2);
@@ -129,10 +129,24 @@ export default function v132RenderingTests() {
           renderingMessage('user', 'user', 'Delegate'),
           renderingTool('dispatch', 1, 'mcp__cindy_orca__send_to_worker'), confirm, trigger,
           renderingMessage('reply', 'assistant', 'Next reply.', 4, true),
-        ]);
+        ], false, undefined, false, '', 'unknown', false, false, true);
         expect(rootRenderingMessage(rows, 'trigger') === undefined).assertEqual(true);
         expect(rootRenderingMessage(rows, 'reply')?.orcaDispatch.length).assertEqual(continuation ? 1 : 0);
       }
+    });
+
+    it('keeps dispatch attribution across a hidden trigger in an ordinary task', 0, () => {
+      const confirm = renderingMessage('result', 'tool_result',
+        renderingRecord('{"ok":true,"target_session_id":"worker-1","target_title":"Review"}'), 2);
+      confirm.toolUseId = 'dispatch';
+      const rows = buildRenderItems([
+        renderingMessage('user', 'user', 'Delegate'),
+        renderingTool('dispatch', 1, 'mcp__cindy_orca__send_to_worker'), confirm,
+        renderingMessage('trigger', 'user', '[UI_ACTION_TRIGGER] Start a new turn', 3),
+        renderingMessage('reply', 'assistant', 'Next reply.', 4, true),
+      ]);
+      expect(rootRenderingMessage(rows, 'trigger') === undefined).assertEqual(true);
+      expect(rootRenderingMessage(rows, 'reply')?.orcaDispatch[0]?.sessionId).assertEqual('worker-1');
     });
 
     it('does not carry dispatches without a reply across a visible history gap', 0, () => {
