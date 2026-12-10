@@ -67,6 +67,15 @@ export function homePartnerWorkspace(entries: TaskListEntry[], roster: TeammateR
   return workspaces;
 }
 
+export function partnerWorkspaceContains(
+  groups: Map<string, TaskListEntry[]>, deviceId: string, sessionId: string,
+): boolean {
+  for (const entries of groups.values()) {
+    if (entries.some((entry: TaskListEntry): boolean => entry.deviceId === deviceId && entry.session.id === sessionId)) return true;
+  }
+  return false;
+}
+
 export function partnerTaskVisibleCount(total: number, more: boolean): number {
   return Math.min(total, more ? 20 : 4);
 }

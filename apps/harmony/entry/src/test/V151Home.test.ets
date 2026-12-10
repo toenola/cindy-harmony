@@ -4,7 +4,7 @@ import { DlChannels, DlError } from '../main/ets/core/device-link/DlProtocol';
 import { taskReadFailure, taskReadActivityMatches, taskReadSnapshotDecision, TaskReadDwell } from '../main/ets/core/tasks/TaskReadState';
 import { parseSession, RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
-import { aggregatePartnerTaskStatus, resolvePartnerTaskStatus, homePartnerWorkspace, homeTeammateKey, partnerTaskVisibleCount, taskEntriesForDeviceScope, TaskListEntry } from '../main/ets/pages/TaskListPresentation';
+import { aggregatePartnerTaskStatus, resolvePartnerTaskStatus, homePartnerWorkspace, homeTeammateKey, partnerTaskVisibleCount, partnerWorkspaceContains, taskEntriesForDeviceScope, TaskListEntry } from '../main/ets/pages/TaskListPresentation';
 import { buildPermissionDecision, providerShareTrustLabel } from '../main/ets/core/interactions/InteractionPresentation';
 import { projectIconColors, projectIconWithSelection } from '../main/ets/core/projects/ProjectIconPalette';
 import { hostSupportsProjectIcon } from '../main/ets/core/projects/ProjectSymbolPaths';
@@ -54,6 +54,8 @@ export default function v151HomeTests(): void {
       expect(workspace.get(homeTeammateKey(roster[0]))?.[0].deviceId).assertEqual('first');
       expect(workspace.get(homeTeammateKey(roster[1]))?.[0].deviceId).assertEqual('second');
       expect(workspace.get(homeTeammateKey(roster[1]))?.length).assertEqual(1);
+      expect(partnerWorkspaceContains(workspace, 'second', 'collab')).assertTrue();
+      expect(partnerWorkspaceContains(workspace, 'first', 'missing')).assertFalse();
     });
 
     it('shows four partner tasks initially and caps the expanded list at twenty', 0, (): void => {

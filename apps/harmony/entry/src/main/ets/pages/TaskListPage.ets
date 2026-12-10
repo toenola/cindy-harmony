@@ -143,6 +143,7 @@ import {
   TaskRowRightSlots,
   resolveTaskRowRightSlots,
   taskRightStatusLabelKey, aggregatePartnerTaskStatus, resolvePartnerTaskStatus, partnerTaskVisibleCount,
+  partnerWorkspaceContains,
   TaskListSortMode,
   taskPreviewText,
   taskProjectName,
@@ -798,6 +799,10 @@ struct TaskListPage {
     }
     if (AppServices.instance.client.hasScopedPeer(this.selectedSessionDeviceId)) return;
     if (this.teammateSessionKeys.has(this.selectedTaskKey())) {
+      this.rememberSelectedTask();
+      return;
+    }
+    if (partnerWorkspaceContains(this.partnerTaskGroups, this.selectedSessionDeviceId, this.selectedSessionId)) {
       this.rememberSelectedTask();
       return;
     }
