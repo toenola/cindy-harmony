@@ -29,10 +29,10 @@ export function companionActionFailure(error: Object, deleting: boolean): string
   return 'failed';
 }
 
-export function companionSettingsExit(submitting: boolean, dirty: boolean, canSave: boolean): string {
+export function companionSettingsExit(submitting: boolean, dirty: boolean, canSave: boolean, requiresConfirmation: boolean = false): string {
   if (submitting) return 'blocked';
   if (!dirty) return 'leave';
-  return canSave ? 'save' : 'discard';
+  return canSave && !requiresConfirmation ? 'save' : 'discard';
 }
 
 export function companionAutomationRollback(panel: ProfilePanel): ProfileValues {

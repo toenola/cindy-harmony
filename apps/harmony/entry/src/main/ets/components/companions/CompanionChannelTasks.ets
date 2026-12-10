@@ -1,3 +1,4 @@
+import { GlassCard } from '../common/GlassCard';
 import { AppServices } from '../../core/AppServices';
 import { COMPANION_CHANNEL_INVOKE, COMPANION_CHANNEL_LANES, COMPANION_CHANNEL_LIST,
   CompanionChannelConnection, CompanionChannelLane, companionChannelConnections, companionChannelLanes,
@@ -138,7 +139,7 @@ export struct CompanionChannelTasks {
   @Builder
   private note(label: ResourceStr) {
     Text(label).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+      .width('100%').padding(UI_SPACE_PAGE)
   }
 
   @Builder
@@ -161,17 +162,21 @@ export struct CompanionChannelTasks {
   build() {
     Column({ space: UI_SPACE_GROUP }) {
       if (!this.online) {
-        this.note($r('app.string.companion_host_offline'))
+        GlassCard() { this.note($r('app.string.companion_host_offline')) }
       } else {
-        if (this.state === 'unsupported') {
-          this.note($r('app.string.companion_channel_host_upgrade', this.deviceName))
-        } else if (this.state === 'failed') {
-          this.note($r('app.string.companion_profile_read_failed'))
-          UiListRow({ label: $r('app.string.v151_memory_retry'), onRowClick: (): void => { void this.reload(); } })
-        } else if (this.state === 'loading') {
-          this.note($r('app.string.v151_memory_loading'))
-        } else if (this.rows.length === 0) {
-          this.note($r('app.string.companion_channels_empty'))
+        if (this.state === 'unsupported' || this.state === 'failed' || this.state === 'loading' || this.rows.length === 0) {
+          GlassCard() {
+            if (this.state === 'unsupported') {
+              this.note($r('app.string.companion_channel_host_upgrade', this.deviceName))
+            } else if (this.state === 'failed') {
+              this.note($r('app.string.companion_profile_read_failed'))
+              UiListRow({ label: $r('app.string.v151_memory_retry'), onRowClick: (): void => { void this.reload(); } })
+            } else if (this.state === 'loading') {
+              this.note($r('app.string.v151_memory_loading'))
+            } else {
+              this.note($r('app.string.companion_channels_empty'))
+            }
+          }
         }
         ForEach(this.rows, (connection: CompanionChannelConnection) => {
           UiCard({ inset: 0 }) {

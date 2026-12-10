@@ -1,3 +1,4 @@
+import { GlassCard } from '../common/GlassCard';
 import { AppServices } from '../../core/AppServices';
 import { CompanionArtifactRow, companionArtifactRows } from '../../core/tasks/CompanionArtifacts';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
@@ -83,13 +84,13 @@ export struct CompanionProfileArtifacts {
   @Builder
   private note(label: ResourceStr) {
     Text(label).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+      .width('100%').padding(UI_SPACE_PAGE)
   }
 
   build() {
     Column({ space: UI_SPACE_GROUP }) {
       if (!this.online) {
-        this.note($r('app.string.companion_host_offline'))
+        GlassCard() { this.note($r('app.string.companion_host_offline')) }
       } else {
         ForEach(this.rows, (row: CompanionArtifactRow) => {
           UiListGroup({ heading: row.title, headingHidden: row.title.length === 0 }) {
@@ -104,14 +105,19 @@ export struct CompanionProfileArtifacts {
           }
         }, (row: CompanionArtifactRow): string => JSON.stringify(row))
       }
-      if (this.state === 'failed') {
-        this.note($r('app.string.companion_profile_read_failed'))
-        UiListRow({ label: $r('app.string.v151_memory_retry'), rowEnabled: this.online,
-          onRowClick: (): void => { void this.load(); } })
-      } else if (this.online && this.state === 'loaded' && this.rows.length === 0) {
-        this.note($r('app.string.companion_artifacts_empty'))
-      } else if (this.online && this.state === 'loading') {
-        this.note($r('app.string.v151_memory_loading'))
+      if (this.state === 'failed' || (this.online && (this.state === 'loading'
+        || (this.state === 'loaded' && this.rows.length === 0)))) {
+        GlassCard() {
+          if (this.state === 'failed') {
+            this.note($r('app.string.companion_profile_read_failed'))
+            UiListRow({ label: $r('app.string.v151_memory_retry'), rowEnabled: this.online,
+              onRowClick: (): void => { void this.load(); } })
+          } else if (this.state === 'loading') {
+            this.note($r('app.string.v151_memory_loading'))
+          } else {
+            this.note($r('app.string.companion_artifacts_empty'))
+          }
+        }
       }
     }
     .width('100%').alignItems(HorizontalAlign.Start)
