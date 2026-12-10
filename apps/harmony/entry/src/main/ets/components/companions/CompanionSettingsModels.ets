@@ -6,7 +6,6 @@ import { recordOrEmpty, readStr } from '../../core/tasks/TaskModels';
 import { unwrapInvokeResult } from '../../core/tasks/TaskStore';
 import { UiListRow } from '../common/UiList';
 import { ModelPickerListRow } from '../ModelPickerListRow';
-import { PluginEngine, PluginEngineModel } from '../../core/plugin-engines/PluginEngines';
 
 @Component
 export struct CompanionSettingsModels {

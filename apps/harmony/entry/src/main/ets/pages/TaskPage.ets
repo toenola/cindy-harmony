@@ -937,6 +937,7 @@ export struct TaskPageContent {
   private composerBlurGeneration: number = 0;
   /** 会话内本地搜索；Header 搜索按钮展开紧凑搜索栏。 */
   private companionSearchAfterSettings: number = -1;
+  private companionOpenAfterSettings?: () => void;
   @State searchOpen: boolean = false;
   @State searchQuery: string = '';
   @State searchActiveIndex: number = 0;
@@ -1086,6 +1087,7 @@ export struct TaskPageContent {
   private itemsRefreshGeneration: number = 0;
   /** Composer 加号的原生上下文 Sheet。 */
   @State private workdirChipMenu: number = -1;
+  @State private workdirBrowserDevice: string = '';
   @State private workdirBrowserFile: string = '';
   private workdirLinkRead: number = 0;
   @State workdirBrowserOpen: boolean = false;
@@ -7213,6 +7215,36 @@ export struct TaskPageContent {
     const lifecycle = this.companionSearchAfterSettings;
     this.companionSearchAfterSettings = -1;
     if (lifecycle >= 0 && this.isCurrentPageLifecycle(lifecycle)) this.openSearch();
+    const next = this.companionOpenAfterSettings;
+    this.companionOpenAfterSettings = undefined;
+    next?.();
+  }
+
+  private openCompanionResourceAfterSettings(device: string, session: string, path: string = ''): void {
+    const scope = this.presentationScope();
+    this.companionOpenAfterSettings = (): void => {
+      if (!this.isCurrentPresentationScope(scope)) return;
+      if (path) void this.previewCompanionArtifact(scope, device, session, path);
+      else void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: { deviceId: device, sessionId: session } });
+    };
+    this.closeSessionActions();
+  }
+
+  private async previewCompanionArtifact(scope: TaskPresentationScope, device: string, session: string, path: string): Promise<void> {
+    const app = AppServices.instance;
+    try {
+      const target = app.tasks.findSessionById(session, device) ?? await app.tasks.loadSession(device, session);
+      if (!this.isCurrentPresentationScope(scope)) return;
+      const directory = target?.workingDir ?? '';
+      if (!app.canReadWorkdir(device, directory)) throw new Error('Artifact unavailable');
+      this.workdirBrowserDevice = device;
+      this.workdirBrowserRoot = directory;
+      this.workdirBrowserPath = workdirParent(path);
+      this.workdirBrowserFile = path;
+      this.workdirBrowserOpen = true;
+    } catch (_) {
+      if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('v142_task_source_unavailable'));
+    }
   }
 
   private openSearch(): void {
@@ -8584,7 +8616,10 @@ export struct TaskPageContent {
           } })
       }
       TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled,
-        closeSignal: this.teammateSettingsCloseSignal, onClose: () => { this.closeSessionActions(); } })
+        closeSignal: this.teammateSettingsCloseSignal, onClose: () => { this.closeSessionActions(); },
+        onOpenSearch: () => this.openCompanionMessageSearch(),
+        onOpenTask: (device: string, session: string) => this.openCompanionResourceAfterSettings(device, session),
+        onOpenFile: (device: string, session: string, path: string) => this.openCompanionResourceAfterSettings(device, session, path) })
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 8, bottom: 16 })
@@ -9359,11 +9394,11 @@ export struct TaskPageContent {
         alignToKeyboardTop: this.activePaneSheet() === 'rename',
         detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
-          || this.activePaneSheet() === 'questions'
+          || this.activePaneSheet() === 'questions' || this.activePaneSheet() === 'teammate'
           ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
         canExpand: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
-          || this.activePaneSheet() === 'questions',
+          || this.activePaneSheet() === 'questions' || this.activePaneSheet() === 'teammate',
         scrollBody: this.activePaneSheet() !== 'project' && this.activePaneSheet() !== 'questions',
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
         onDismissed: (): void => this.finishCompanionSettingsClose(),
@@ -16604,10 +16639,10 @@ export struct TaskPageContent {
   workdirBrowserSheet() {
     WorkdirBrowser({
       paneGlass: true,
-      device: this.deviceId,
+      device: this.workdirBrowserDevice || this.deviceId,
       workdir: this.workdirBrowserRoot,
       deviceName: AppServices.instance.tasks.deviceList.find((peer: PresenceSnapshot): boolean =>
-        peer.deviceId === this.deviceId)?.deviceName ?? '',
+        peer.deviceId === (this.workdirBrowserDevice || this.deviceId))?.deviceName ?? '',
       close: (): void => { this.workdirBrowserOpen = false; },
       initialPath: this.workdirBrowserPath,
       initialFile: this.workdirBrowserFile,
@@ -16620,6 +16655,7 @@ export struct TaskPageContent {
     if (this.isCreationBlockingRemoteOps()) return;
     const workingDir = this.session()?.workingDir ?? '';
     if (!AppServices.instance.canReadWorkdir(this.deviceId, workingDir)) return;
+    this.workdirBrowserDevice = '';
     this.workdirBrowserRoot = workingDir;
     this.workdirBrowserPath = initialPath;
     this.workdirBrowserFile = initialFile;
@@ -16627,7 +16663,7 @@ export struct TaskPageContent {
   }
 
   private attachWorkdirAnnotation(bytes: ArrayBuffer): boolean {
-    if (!this.workdirBrowserOpen || this.workdirBrowserRoot !== (this.session()?.workingDir ?? '') ||
+    if (!this.workdirBrowserOpen || this.workdirBrowserDevice || this.workdirBrowserRoot !== (this.session()?.workingDir ?? '') ||
       !AppServices.instance.canReadWorkdir(this.deviceId, this.workdirBrowserRoot) ||
       this.imageQueue.remainingSlots() <= 0 || this.imageQueue.isBusy()) return false;
     const context = getContext(this) as common.UIAbilityContext;
@@ -16647,7 +16683,7 @@ export struct TaskPageContent {
   }
 
   private referenceWorkdirItem(path: string, folder: boolean): void {
-    if (!this.workdirBrowserOpen || this.workdirBrowserRoot !== (this.session()?.workingDir ?? '') ||
+    if (!this.workdirBrowserOpen || this.workdirBrowserDevice || this.workdirBrowserRoot !== (this.session()?.workingDir ?? '') ||
       !AppServices.instance.canReadWorkdir(this.deviceId, this.workdirBrowserRoot)) return;
     const item = new ComposerPaletteItem();
     item.kind = folder ? 'dir' : 'file';

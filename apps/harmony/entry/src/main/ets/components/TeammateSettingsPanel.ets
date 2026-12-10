@@ -1,3 +1,10 @@
+import { CompanionProfileArtifacts } from './companions/CompanionProfileArtifacts';
+import { CompanionChannelTasks } from './companions/CompanionChannelTasks';
+import { CompanionMessageSearchEntry } from './companions/CompanionMessageSearchEntry';
+import { CompanionReplyTargetSetting } from './companions/CompanionReplyTargetSetting';
+import { CompanionMemoryPage } from './companions/CompanionMemoryPage';
+import { CompanionMemoryHandle } from '../core/tasks/CompanionMemory';
+import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { i18n } from '@kit.LocalizationKit';
 import { GlassCard } from './common/GlassCard';
 import { GlassListDivider } from './common/GlassListDivider';
@@ -23,12 +30,17 @@ export struct TeammateSettingsPanel {
   @Prop @Watch('connectionChanged') deviceDisabled: boolean = false;
   @Prop @Watch('closeRequested') closeSignal: number = 0;
   onClose: () => void = () => {};
-  @State private row?: TeammateRosterEntry;
-  @State private root?: CompanionProfileData;
-  @State private editor?: CompanionProfileData;
-  @State private conflict?: CompanionProfileData;
-  @State private target?: ProfilePanel;
-  @State private confirmation?: ProfilePanel;
+  onOpenTask: (device: string, session: string) => void = () => {};
+  onOpenFile: (device: string, session: string, path: string) => void = () => {};
+  onOpenSearch?: () => void;
+  private memoryHandle?: CompanionMemoryHandle;
+
+  @State private row: TeammateRosterEntry | undefined = undefined;
+  @State private root: CompanionProfileData | undefined = undefined;
+  @State private editor: CompanionProfileData | undefined = undefined;
+  @State private conflict: CompanionProfileData | undefined = undefined;
+  @State private target: ProfilePanel | undefined = undefined;
+  @State private confirmation: ProfilePanel | undefined = undefined;
   @State private values: ProfileValues = {};
   @State private page: string = 'home';
   @State private busy: boolean = false;
@@ -36,6 +48,7 @@ export struct TeammateSettingsPanel {
   @State private modelSelection: boolean = false;
   @State private deleteUnconfirmed: boolean = false;
   private editorIds: string[] = [];
+  private afterConfirmation?: () => void;
   private editorFrom: string = 'home';
   private epoch: number = -1;
   private generation: number = 0;
@@ -55,6 +68,10 @@ export struct TeammateSettingsPanel {
       && this.row?.deviceId === this.deviceId && this.row?.session.id === this.sessionId;
   }
   private name(): string { return companionRemoteText(this.root?.display['title'], this.locale) ?? this.row?.name ?? ''; }
+  private memoryList(): string { return this.rootPanel('memories')?.entries[0]?.resourceId ?? ''; }
+  private deviceName(): string {
+    return AppServices.instance.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === this.deviceId)?.deviceName ?? '';
+  }
   private rootPanel(id: string): ProfilePanel | undefined {
     return this.root?.panels.find((panel: ProfilePanel): boolean => panel.id === id);
   }
@@ -144,6 +161,8 @@ export struct TeammateSettingsPanel {
       });
       if (!this.current(generation)) return false;
       this.confirmation = undefined;
+      const next = this.afterConfirmation;
+      this.afterConfirmation = undefined;
       const toast = effects.map((item: Object): Record<string, Object> => recordOrEmpty(item))
         .find((effect: Record<string, Object>): boolean => readStr(effect, 'kind') === 'toast');
       const message = companionRemoteText(toast?.['message'], this.locale);
@@ -153,10 +172,12 @@ export struct TeammateSettingsPanel {
       if (panel.id === 'remove' || profile.ref['id'] === this.editorIds[this.editorIds.length - 1]
         && readStr(profile.ref, 'id').endsWith('/skills/new')) this.editorIds.pop();
       await this.read();
+      if (this.epoch === AppServices.instance.auth.sessionEpoch && this.row?.session.id === this.sessionId) next?.();
       return true;
     } catch (error) {
       if (!this.current(generation)) return false;
       this.confirmation = undefined;
+      this.afterConfirmation = undefined;
       const failure = companionActionFailure(error, panel.id === 'delete');
       if (failure === 'conflict') await this.read();
       else if (failure === 'unconfirmed') { this.deleteUnconfirmed = true; this.notice = 'companion_settings_delete_unknown'; }
@@ -168,9 +189,14 @@ export struct TeammateSettingsPanel {
 
   private async leave(close: boolean): Promise<void> {
     if (this.busy) return;
+    if (this.page === 'saved-memory') {
+      if (close) { if (this.memoryHandle === undefined || await this.memoryHandle.flush()) this.onClose(); }
+      else if (this.memoryHandle === undefined || !await this.memoryHandle.back()) this.open('memory');
+      return;
+    }
     if (this.confirmation !== undefined) {
       if (this.confirmation !== this.target) this.updateTarget(this.target);
-      this.confirmation = undefined; return;
+      this.confirmation = undefined; this.afterConfirmation = undefined; return;
     }
     await this.settle((): void => {
       if (close) this.onClose();
@@ -186,6 +212,7 @@ export struct TeammateSettingsPanel {
     const panel = this.target;
     if (panel !== undefined && this.dirty()) {
       if (this.canSubmit(panel)) {
+        if (panel.action?.confirmation !== undefined) { this.afterConfirmation = next; this.confirm(panel); return; }
         if (!await this.submit(panel)) return;
       } else if (!await this.discard()) return;
     }
@@ -206,6 +233,9 @@ export struct TeammateSettingsPanel {
     this.values = this.clone(panel.values); this.change(id, checked); this.confirm(panel);
   }
   private pageName(page: string): string {
+    if (page === 'saved-memory') return this.copy('companion_mem_entries');
+    if (page === 'artifacts') return this.copy('companion_artifacts_title');
+    if (page === 'channels') return this.copy('companion_channels_title');
     if (page === 'profile') return this.copy('v138_profile');
     if (page === 'memory') return this.copy('v138_memory');
     if (page === 'models') return this.copy('v138_models');
@@ -244,11 +274,22 @@ export struct TeammateSettingsPanel {
         GlassListDivider()
         this.settingsRow('skills')
       }
+      GlassCard() { CompanionReplyTargetSetting() }
       ForEach(this.root.panels.filter((panel: ProfilePanel): boolean => ['projects', 'automations', 'followUp'].includes(panel.id)),
         (panel: ProfilePanel) => {
           ForEach(panel.entries, (entry: ProfileEntry) => { GlassCard() { this.entry(entry) } }, (entry: ProfileEntry) => entry.id)
         }, (panel: ProfilePanel) => panel.id)
-      GlassCard() { this.settingsRow('permissions') }
+      GlassCard() {
+        this.settingsRow('channels')
+        GlassListDivider()
+        this.settingsRow('artifacts')
+        if (this.onOpenSearch !== undefined) {
+          GlassListDivider()
+          CompanionMessageSearchEntry({ onOpenSearch: () => { void this.settle(() => this.onOpenSearch?.()); } })
+        }
+        GlassListDivider()
+        this.settingsRow('permissions')
+      }
       GlassCard() {
         ForEach(this.root.panels.filter((panel: ProfilePanel): boolean => ['restart', 'resume', 'delete'].includes(panel.id)
           && panel.action !== undefined), (panel: ProfilePanel) => {
@@ -306,12 +347,29 @@ export struct TeammateSettingsPanel {
       UiListRow({ label: $r('app.string.v140_companion_create_cancel'), onRowClick: () => { void this.leave(false); } })
     } else if (this.page === 'home') {
       this.home()
+    } else if (this.page === 'saved-memory') {
+      if (this.memoryList()) CompanionMemoryPage({ deviceId: this.deviceId, listResourceId: this.memoryList(), botName: this.name(),
+        binding: JSON.stringify([this.epoch, this.deviceId, this.row?.id ?? '']), online: !this.deviceDisabled,
+        memoryEnabled: this.rootPanel('memory')?.values['memory'] !== false,
+        registerHandle: (handle: CompanionMemoryHandle | undefined) => { this.memoryHandle = handle; } })
+      else this.note(this.copy('companion_settings_upgrade'))
+    } else if (this.page === 'channels' && this.row !== undefined) {
+      CompanionChannelTasks({ deviceId: this.deviceId, botId: this.row.id, deviceName: this.deviceName(), online: !this.deviceDisabled,
+        onOpenTask: (device: string, session: string) => { void this.settle(() => this.onOpenTask(device, session)); } })
+    } else if (this.page === 'artifacts' && this.row !== undefined) {
+      CompanionProfileArtifacts({ deviceId: this.deviceId, botId: this.row.id, sessionId: this.sessionId, online: !this.deviceDisabled,
+        onOpenTask: (device: string, session: string) => { void this.settle(() => this.onOpenTask(device, session)); },
+        onOpenFile: (device: string, session: string, path: string) => { void this.settle(() => this.onOpenFile(device, session, path)); } })
     } else if (this.page === 'skills') {
       if (this.rootPanel('skills') !== undefined) this.entries(this.rootPanel('skills')!)
       if (this.rootPanel('connections') !== undefined) this.entries(this.rootPanel('connections')!)
-    } else if (this.target !== undefined) {
+    } else if (this.target !== undefined || this.page === 'memory') {
+      if (this.page === 'memory') {
+        UiListRow({ label: $r('app.string.companion_mem_entries'), showChevron: true, rowEnabled: !this.busy,
+          onRowClick: () => { void this.settle(() => this.open('saved-memory')); } })
+      }
       if (this.page === 'profile' && (this.rootPanel('avatar')?.entries.length ?? 0) > 0) this.entries(this.rootPanel('avatar')!)
-      this.form(this.target)
+      if (this.target !== undefined) this.form(this.target)
       if (this.page === 'editor') {
         ForEach(this.editor?.panels.filter((panel: ProfilePanel): boolean => panel.id === 'remove' && panel.action !== undefined) ?? [],
           (panel: ProfilePanel) => {
