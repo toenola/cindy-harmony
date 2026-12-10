@@ -5216,11 +5216,49 @@ export default function localUnitTest() {
       store.handleSessionsPush(device.deviceId, DlChannels.SESSION_ACTIVITY, activity);
       expect(store.getLiveActivity(session.id, device.deviceId) === null).assertEqual(false);
 
-      client.activeResponse.resolve(successfulInvokeEnvelope([]));
+      const response: Record<string, Object> = {};
+      response['format'] = 'active-sessions-v2';
+      response['sessions'] = new Array<Object>();
+      client.activeResponse.resolve(successfulInvokeEnvelope(response));
       await store.refreshActiveSessions(device.deviceId);
 
       expect(client.activeCalls).assertEqual(1);
       expect(store.getLiveActivity(session.id, device.deviceId) === null).assertEqual(true);
+    });
+
+    it('drops missing terminal attention only for a complete snapshot and preserves newer activity', 0, async () => {
+      const store = new TaskStore();
+      const client = new ActiveSnapshotTestClient();
+      store.attach(client);
+      const device = 'snapshot-device';
+      const ids = ['omitted', 'newer'];
+      for (const id of ids) {
+        const session = new RemoteSession();
+        session.id = id;
+        store.upsertSession(device, session);
+      }
+      const announce = (sessionId: string): void => {
+        const raw: Record<string, Object> = {};
+        raw['sessionId'] = sessionId;
+        raw['phase'] = 'completed';
+        raw['attention'] = true;
+        store.handleSessionsPush(device, DlChannels.SESSION_ACTIVITY, raw);
+      };
+      announce('omitted');
+      client.activeResponse.resolve(successfulInvokeEnvelope([]));
+      await store.refreshActiveSessions(device);
+      expect(store.getLiveActivity('omitted', device)?.attention).assertTrue();
+      const completeClient = new ActiveSnapshotTestClient();
+      store.attach(completeClient);
+      const response: Record<string, Object> = {};
+      response['format'] = 'active-sessions-v2';
+      response['sessions'] = [];
+      const refresh = store.refreshActiveSessions(device);
+      announce('newer');
+      completeClient.activeResponse.resolve(successfulInvokeEnvelope(response));
+      await refresh;
+      expect(store.getLiveActivity('omitted', device) === null).assertTrue();
+      expect(store.getLiveActivity('newer', device)?.attention).assertTrue();
     });
 
     it('keepsIdenticalSessionIdsAndActivityScopedAcrossDevices', 0, () => {

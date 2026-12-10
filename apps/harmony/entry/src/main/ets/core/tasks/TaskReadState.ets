@@ -15,7 +15,21 @@ export function taskReadActivityMatches(readPhase: string, phase: string, readTo
   return !!readMarker && readMarker === marker;
 }
 
+export function taskReadSnapshotDecision(readPhase: string, phase: string, readToken: string, token: string,
+  readMarker: string, marker: string, recovering: boolean, confirmed: boolean): string {
+  if (phase !== readPhase) return 'discard';
+  if (!token && !confirmed) {
+    if (!recovering || (readMarker && !marker)) return 'hold';
+  }
+  return taskReadActivityMatches(readPhase, phase, readToken, token, readMarker, marker) ? 'verified' : 'discard';
+}
+
+export function taskMissingFromActiveSnapshot(complete: boolean, present: boolean, newerActivity: boolean): boolean {
+  return complete && !present && !newerActivity;
+}
+
 export class TaskReadDwell {
+  private connection: string = '';
   private attempted: boolean = false;
   private lastActivity: Object | null = null;
   private timer: number = -1;
@@ -29,7 +43,11 @@ export class TaskReadDwell {
   private schedule: (action: () => void, ms: number) => number;
   private cancel: (timer: number) => void;
 
-  update(ready: boolean, activity: Object | null, acknowledge: () => void): void {
+  update(ready: boolean, connection: string, activity: Object | null, acknowledge: () => void): void {
+    if (ready && connection !== this.connection) {
+      this.reset();
+      this.connection = connection;
+    }
     if (!ready || (this.attempted && (activity === null || activity === this.lastActivity))) {
       this.stop();
       return;

@@ -1026,7 +1026,7 @@ export struct TaskPageContent {
       && !this.deviceDisabled && this.readMessageListMounted && this.items.length > 0
       && app.messages.historySyncedForRead(this.deviceId, this.sessionId);
     const activity = app.tasks.getLiveActivity(this.sessionId, this.deviceId);
-    this.taskReadDwell.update(ready, activity?.attention && (activity.phase === 'completed' || activity.phase === 'error')
+    this.taskReadDwell.update(ready, app.client.connectionIdentity(this.deviceId), activity?.attention && (activity.phase === 'completed' || activity.phase === 'error')
       ? activity : null, (): void => {
       if (app.client.hasScopedPeer(this.deviceId)) {
         void this.invokeContextRpc('notification:clear-session-attention', [this.sessionId, 'explicit']).catch(() => {});
