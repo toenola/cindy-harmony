@@ -62,20 +62,20 @@ export struct CompanionMemoryPage {
     this.controller?.onOnline();
   }
 
-  private get groups(): ProfilePanel[] {
+  private groups(): ProfilePanel[] {
     return this.state.list?.panels.filter((panel: ProfilePanel): boolean =>
       panel.primitive === 'list' && panel.entries.length > 0) ?? [];
   }
 
-  private get searchPanel(): ProfilePanel | undefined {
+  private searchPanel(): ProfilePanel | undefined {
     return this.state.list?.panels.find((panel: ProfilePanel): boolean => panel.primitive === 'search');
   }
 
-  private get editBlocked(): boolean {
+  private editBlocked(): boolean {
     return this.state.busy || !this.online || this.state.saveState === 'conflict';
   }
 
-  private get validation(): string {
+  private validation(): string {
     return validateMemoryDraft(this.state.title, this.state.body);
   }
 
@@ -131,8 +131,8 @@ export struct CompanionMemoryPage {
     if (this.state.receipt) {
       this.note(this.state.receipt)
     }
-    if (this.searchPanel !== undefined && (this.groups.length > 0 || this.state.query.length > 0)) {
-      Search({ value: this.state.query, placeholder: this.searchPanel?.placeholder || $r('app.string.companion_mem_search') })
+    if (this.searchPanel() !== undefined && (this.groups().length > 0 || this.state.query.length > 0)) {
+      Search({ value: this.state.query, placeholder: this.searchPanel()?.placeholder || $r('app.string.companion_mem_search') })
         .accessibilityText($r('app.string.companion_mem_search')).width('100%')
         .onChange((query: string): void => this.controller?.setQuery(query))
     }
@@ -142,8 +142,8 @@ export struct CompanionMemoryPage {
       if (this.online) {
         this.loading()
       }
-    } else if (this.groups.length > 0) {
-      ForEach(this.groups, (group: ProfilePanel) => {
+    } else if (this.groups().length > 0) {
+      ForEach(this.groups(), (group: ProfilePanel) => {
         UiListGroup({ heading: `${group.title} ${group.count ?? group.entries.length}` }) {
           ForEach(group.entries, (entry: ProfileEntry) => {
             UiListRow({ label: entry.title, value: this.date(entry.timestamp), detail: entry.subtitle || undefined,
@@ -218,16 +218,16 @@ export struct CompanionMemoryPage {
       }
     }
     Text(this.fieldLabel('title')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-    TextInput({ text: this.state.title }).maxLength(MEMORY_TITLE_MAX).width('100%').enabled(!this.editBlocked)
+    TextInput({ text: this.state.title }).maxLength(MEMORY_TITLE_MAX).width('100%').enabled(!this.editBlocked())
       .accessibilityText(this.fieldLabel('title'))
       .onChange((title: string): void => this.controller?.change(title, this.state.body))
     Text(this.fieldLabel('body')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
     TextArea({ text: this.state.body }).width('100%').constraintSize({ minHeight: 144, maxHeight: 384 })
-      .enabled(!this.editBlocked).accessibilityText(this.fieldLabel('body'))
+      .enabled(!this.editBlocked()).accessibilityText(this.fieldLabel('body'))
       .onChange((body: string): void => this.controller?.change(this.state.title, body))
-    if (this.validation === 'too-long') {
+    if (this.validation() === 'too-long') {
       this.note($r('app.string.companion_mem_too_long'), true)
-    } else if (this.validation === 'required') {
+    } else if (this.validation() === 'required') {
       this.note($r('app.string.companion_mem_required'))
     }
     if (this.state.saveState === 'saving') {
@@ -238,7 +238,7 @@ export struct CompanionMemoryPage {
       this.note($r('app.string.companion_mem_save_failed'), true)
     }
     UiListRow({ label: $r('app.string.companion_mem_done'),
-      rowEnabled: !this.editBlocked && (!(this.controller?.dirty ?? false) || !this.validation),
+      rowEnabled: !this.editBlocked() && (!(this.controller?.dirty ?? false) || !this.validation()),
       onRowClick: (): void => { void this.controller?.done(); } })
   }
 
