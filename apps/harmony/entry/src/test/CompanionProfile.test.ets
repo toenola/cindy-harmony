@@ -1,9 +1,36 @@
+import { companionActionConfirmed, companionActionFailure, companionSettingsConflict, companionSettingsInput } from '../main/ets/core/tasks/CompanionSettingsPolicy';
+import { DlError } from '../main/ets/core/device-link/DlProtocol';
+import { ProfileAction, ProfileField, ProfilePanel } from '../main/ets/core/tasks/CompanionProfile';
 import { describe, expect, it } from '@ohos/hypium';
 import { companionEditorSections, loadCompanionProfile, parseCompanionProfileData, profileFormDirty } from '../main/ets/core/tasks/CompanionProfile';
 import { readObj, readStr, recordOrEmpty } from '../main/ets/core/tasks/TaskModels';
 
 export default function companionProfileTests(): void {
   describe('companionProfile', (): void => {
+    it('submits changed declared fields, including an explicitly cleared string', 0, (): void => {
+      const panel = new ProfilePanel(); panel.action = new ProfileAction();
+      const field = new ProfileField(); field.id = 'identity'; panel.action.fields.push(field);
+      panel.values['identity'] = 'previous';
+      const draft: Record<string, Object> = {}; draft['identity'] = ''; draft['unlisted'] = 'not sent';
+      const input = companionSettingsInput(panel, draft);
+      expect(Object.keys(input).join(',')).assertEqual('identity');
+      expect(input['identity']).assertEqual('');
+    });
+    it('requires an exact delete name and separates an unconfirmed operation from rejection', 0, (): void => {
+      const panel = new ProfilePanel(); panel.id = 'delete';
+      const draft: Record<string, Object> = {}; draft['confirmName'] = 'Buddy ';
+      expect(companionActionConfirmed(panel, draft, 'Buddy')).assertFalse();
+      draft['confirmName'] = 'Buddy';
+      expect(companionActionConfirmed(panel, draft, 'Buddy')).assertTrue();
+      expect(companionActionFailure(new DlError('INVOKE_TIMEOUT', 'Timeout', true), true)).assertEqual('unconfirmed');
+      expect(companionActionFailure(new DlError('PERMISSION_DENIED', 'Denied'), true)).assertEqual('delete-failed');
+    });
+    it('keeps edits scoped to the old revision after an action conflict', 0, (): void => {
+      expect(companionActionFailure(new Error('[PRECONDITION_FAILED] changed'), false)).assertEqual('conflict');
+      expect(companionSettingsConflict(true, 'r1', 'r2')).assertTrue();
+      expect(companionSettingsConflict(false, 'r1', 'r2')).assertFalse();
+      expect(companionSettingsConflict(true, 'r1', 'r1')).assertFalse();
+    });
     it('reads a queried editor and preserves only typed declared form values and editor entries', 0, async (): Promise<void> => {
       const raw = recordOrEmpty(JSON.parse('{' +
         '"ref":{"collectionId":"teammates","kind":"bot","id":"settings:one/skills"},"display":{"title":"Skills"},"revision":"rev1",' +

@@ -1,5 +1,16 @@
 {
   "string": [
+    {"name": "companion_settings_skills", "value": "技能与连接"},
+    {"name": "companion_settings_permissions", "value": "操作权限"},
+    {"name": "companion_settings_upgrade", "value": "请更新 {{deviceName}} 上的 Cindy 后重试，或在那台电脑上编辑伙伴设置。"},
+    {"name": "companion_settings_reload", "value": "放弃编辑并重新加载"},
+    {"name": "companion_settings_delete_unknown", "value": "未收到删除回执，伙伴可能已删除。"},
+    {"name": "companion_settings_delete_failed", "value": "未能删除伙伴"},
+    {"name": "companion_settings_add_model", "value": "添加备用模型"},
+    {"name": "companion_settings_back", "value": "返回"},
+    {"name": "companion_settings_pick_model", "value": "选择模型"},
+    {"name": "companion_settings_remove_model", "value": "移除备用模型"},
+
     {"name": "companion_mem_entries", "value": "已存记忆"},
     {"name": "companion_mem_search", "value": "搜索记忆"},
     {"name": "companion_mem_empty", "value": "还没有记忆"},
