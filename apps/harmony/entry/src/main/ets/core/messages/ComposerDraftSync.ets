@@ -402,14 +402,17 @@ export class DraftSyncBinding {
 
   private defer(raw: Record<string, Object>, op: string): void {
     const revision = draftRevision(raw);
-    const deferred = this.deferred;
-    if (deferred !== null && op === 'hydrate') deferred.hydrate = true;
-    if (revision < this.state.revision || (deferred !== null && revision < draftRevision(deferred.snapshot))) return;
-    const next = deferred ?? new DeferredDraft();
+    const next = this.deferred ?? new DeferredDraft();
+    if (op === 'hydrate') next.hydrate = true;
+    if (revision < this.state.revision) return;
+    if (op === 'clear' && (next.clear === null || revision >= draftRevision(next.clear))) {
+      next.clear = raw;
+      next.hydrate = true;
+    }
+    if (revision < draftRevision(next.snapshot)) return;
     next.snapshot = raw;
     next.op = op;
-    if (op === 'clear') next.clear = raw;
-    if (op === 'clear' || op === 'setText' || op === 'hydrate') next.hydrate = true;
+    if (op === 'setText') next.hydrate = true;
     this.deferred = next;
   }
 
