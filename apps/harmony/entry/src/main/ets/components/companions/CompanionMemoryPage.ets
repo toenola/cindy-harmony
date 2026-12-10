@@ -5,6 +5,8 @@ import { CompanionMemoryController, CompanionMemoryDetail, CompanionMemoryHandle
   CompanionMemoryState } from '../../core/tasks/CompanionMemory';
 import { ProfileEntry, ProfileField, ProfilePanel } from '../../core/tasks/CompanionProfile';
 import { MEMORY_TITLE_MAX, validateMemoryDraft } from '../../core/messages/MakerMemoryEntry';
+import { GlassCard } from '../common/GlassCard';
+import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { UiListGroup, UiListRow } from '../common/UiList';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
 import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE } from '../UiKit';
@@ -158,27 +160,36 @@ export struct CompanionMemoryPage {
 
   @Builder
   private details(detail: CompanionMemoryDetail) {
-    Text(detail.title).fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
-    if (detail.kind) {
-      this.note(detail.kind)
+    GlassCard() {
+      Column({ space: UI_SPACE_INLINE }) {
+        Text(detail.title).fontSize(UI_FONT_TITLE_S).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
+        if (detail.kind) {
+          this.note(detail.kind)
+        }
+        if (Number.isFinite(detail.timestamp)) {
+          this.note($r('app.string.companion_mem_updated', this.date(detail.timestamp, true)))
+        }
+        Text(detail.body).width('100%').fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+          .copyOption(CopyOptions.LocalDevice)
+      }
+      .width('100%').alignItems(HorizontalAlign.Start).padding(UI_SPACE_PAGE)
     }
-    if (Number.isFinite(detail.timestamp)) {
-      this.note($r('app.string.companion_mem_updated', this.date(detail.timestamp, true)))
-    }
-    Text(detail.body).width('100%').fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
-      .copyOption(CopyOptions.LocalDevice)
     if (this.state.deleteFailed) {
       this.note($r('app.string.companion_mem_delete_failed'), true)
     }
-    if (detail.form?.action !== undefined) {
-      UiListRow({ label: $r('app.string.companion_mem_edit'),
-        rowEnabled: !this.state.busy && this.online && !detail.form?.action?.disabled,
-        onRowClick: (): void => this.controller?.edit() })
-    }
-    if (detail.remove?.action !== undefined) {
-      UiListRow({ label: detail.remove?.action?.label ?? '', destructive: true,
-        rowEnabled: !this.state.busy && this.online && !detail.remove?.action?.disabled,
-        onRowClick: (): void => { void this.confirmRemove(detail); } })
+    if (detail.form?.action !== undefined || detail.remove?.action !== undefined) {
+      UiListGroup({ heading: '', headingHidden: true }) {
+        if (detail.form?.action !== undefined) {
+          UiListRow({ label: $r('app.string.companion_mem_edit'),
+            rowEnabled: !this.state.busy && this.online && !detail.form?.action?.disabled,
+            onRowClick: (): void => this.controller?.edit() })
+        }
+        if (detail.remove?.action !== undefined) {
+          UiListRow({ label: detail.remove?.action?.label ?? '', destructive: true,
+            rowEnabled: !this.state.busy && this.online && !detail.remove?.action?.disabled,
+            onRowClick: (): void => { void this.confirmRemove(detail); } })
+        }
+      }
     }
   }
 
@@ -217,29 +228,35 @@ export struct CompanionMemoryPage {
           onRowClick: (): void => { void this.controller?.keepMine(); } })
       }
     }
-    Text(this.fieldLabel('title')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-    TextInput({ text: this.state.title }).maxLength(MEMORY_TITLE_MAX).width('100%').enabled(!this.editBlocked())
-      .accessibilityText(this.fieldLabel('title'))
-      .onChange((title: string): void => this.controller?.change(title, this.state.body))
-    Text(this.fieldLabel('body')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-    TextArea({ text: this.state.body }).width('100%').constraintSize({ minHeight: 144, maxHeight: 384 })
-      .enabled(!this.editBlocked()).accessibilityText(this.fieldLabel('body'))
-      .onChange((body: string): void => this.controller?.change(this.state.title, body))
-    if (this.validation() === 'too-long') {
-      this.note($r('app.string.companion_mem_too_long'), true)
-    } else if (this.validation() === 'required') {
-      this.note($r('app.string.companion_mem_required'))
+    GlassCard() {
+      Column({ space: UI_SPACE_INLINE }) {
+        Text(this.fieldLabel('title')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        TextInput({ text: this.state.title }).maxLength(MEMORY_TITLE_MAX).width('100%').enabled(!this.editBlocked())
+          .accessibilityText(this.fieldLabel('title'))
+          .onChange((title: string): void => this.controller?.change(title, this.state.body))
+        Text(this.fieldLabel('body')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        TextArea({ text: this.state.body }).width('100%').constraintSize({ minHeight: 144, maxHeight: 384 })
+          .enabled(!this.editBlocked()).accessibilityText(this.fieldLabel('body'))
+          .onChange((body: string): void => this.controller?.change(this.state.title, body))
+        if (this.validation() === 'too-long') {
+          this.note($r('app.string.companion_mem_too_long'), true)
+        } else if (this.validation() === 'required') {
+          this.note($r('app.string.companion_mem_required'))
+        }
+        if (this.state.saveState === 'saving') {
+          this.loading()
+        } else if (this.state.saveState === 'saved') {
+          this.note(this.state.receipt || $r('app.string.companion_mem_saved'))
+        } else if (this.state.saveState === 'error') {
+          this.note($r('app.string.companion_mem_save_failed'), true)
+        }
+      }
+      .width('100%').alignItems(HorizontalAlign.Start).padding(UI_SPACE_PAGE)
     }
-    if (this.state.saveState === 'saving') {
-      this.loading()
-    } else if (this.state.saveState === 'saved') {
-      this.note(this.state.receipt || $r('app.string.companion_mem_saved'))
-    } else if (this.state.saveState === 'error') {
-      this.note($r('app.string.companion_mem_save_failed'), true)
-    }
-    UiListRow({ label: $r('app.string.companion_mem_done'),
-      rowEnabled: !this.editBlocked() && (!(this.controller?.dirty ?? false) || !this.validation()),
-      onRowClick: (): void => { void this.controller?.done(); } })
+    UiActionButton({ label: $r('app.string.companion_mem_done'), kind: UiActionKind.Primary,
+      actionEnabled: !this.editBlocked() && (!(this.controller?.dirty ?? false) || !this.validation()),
+      onAction: (): void => { void this.controller?.done(); } })
+      .alignSelf(ItemAlign.End)
   }
 
   build() {
