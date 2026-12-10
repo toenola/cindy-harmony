@@ -715,6 +715,7 @@ export class MessageStore {
     this.taskUpdatesBySession.clear();
     this.parkedTaskUpdatesBySession.clear();
     this.loadFailedBySession.clear();
+    this.latestHistorySyncedLeases.clear();
     this.consideredHistoryGaps.clear();
     this.historyCoverageBySession.clear();
     this.subscriptionAckedSessions.clear();
@@ -1013,6 +1014,7 @@ export class MessageStore {
   }
 
   private nextSessionLease(sessionId: string): number {
+    this.latestHistorySyncedLeases.delete(sessionId);
     const next = (this.sessionLeaseRevisions.get(sessionId) ?? 0) + 1;
     this.sessionLeaseRevisions.set(sessionId, next);
     return next;
@@ -1344,6 +1346,13 @@ export class MessageStore {
   }
 
   /** 该会话历史是否加载失败（页面据此显示重试）。 */
+  historySyncedForRead(deviceId: string, sessionId: string): boolean {
+    const lease = this.currentSessionLease(deviceId, sessionId);
+    return lease >= 0 && this.latestHistorySyncedLeases.get(sessionId) === lease;
+  }
+
+  private latestHistorySyncedLeases: Map<string, number> = new Map();
+
   loadFailed(sessionId: string, deviceId: string = ''): boolean {
     if (!this.sessionReadAllowed(sessionId, deviceId)) return false;
     return this.loadFailedBySession.get(sessionId) ?? false;
@@ -1568,6 +1577,8 @@ export class MessageStore {
           this.authoritativeMessageRevisions.get(sessionId) ?? 0,
         ));
       const merged = this.applyLatestWindow(sessionId, page);
+      this.latestHistorySyncedLeases.set(sessionId, lease);
+      this.loadFailedBySession.delete(sessionId);
       this.setOlderAvailability(
         sessionId, this.hasMoreAfterPage(sessionId, page, merged));
       this.notify();
@@ -2868,6 +2879,7 @@ export class MessageStore {
           this.authoritativeMessageRevisions.get(sessionId) ?? 0,
         ));
       const merged = this.applyLatestWindow(sessionId, page);
+      this.latestHistorySyncedLeases.set(sessionId, expectedLease);
       this.setOlderAvailability(
         sessionId, this.hasMoreAfterPage(sessionId, page, merged));
       this.historyRetries.cancel(sessionId);

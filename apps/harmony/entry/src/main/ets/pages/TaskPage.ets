@@ -248,6 +248,7 @@ import {
   reconcileModelEffort,
   selectedPermissionModeLabel,
 } from '../core/ComposerCatalog';
+import { TaskReadDwell } from '../core/tasks/TaskReadState';
 import { SessionMetaPatch, unwrapInvokeResult } from '../core/tasks/TaskStore';
 import { RemoteMessage, RemoteSession, parseSession, readBool, readNum, readObj, readStr, recordOrEmpty } from '../core/tasks/TaskModels';
 import {
@@ -1013,6 +1014,25 @@ export struct TaskPageContent {
   private followScrollScheduled: boolean = false;
   private followScrollTrailingRequested: boolean = false;
   private initialLoadGeneration: number = 0;
+  private readonly taskReadDwell: TaskReadDwell = new TaskReadDwell();
+  private readMessageListMounted: boolean = false;
+
+  private syncTaskRead(): void {
+    const app = AppServices.instance;
+    const ready = this.isCurrentPageLifecycle(this.pageLifecycleGeneration) && this.detailMounted && app.appInForeground
+      && this.paneAccountEpoch === app.auth.sessionEpoch && this.sessionOpenResolved && !this.loadFailed
+      && !this.deviceDisabled && this.readMessageListMounted && this.items.length > 0
+      && app.messages.historySyncedForRead(this.deviceId, this.sessionId);
+    const activity = app.tasks.getLiveActivity(this.sessionId, this.deviceId);
+    this.taskReadDwell.update(ready, activity?.attention && (activity.phase === 'completed' || activity.phase === 'error')
+      ? activity : null, (): void => {
+      if (app.client.hasScopedPeer(this.deviceId)) {
+        void this.invokeContextRpc('notification:clear-session-attention', [this.sessionId, 'explicit']).catch(() => {});
+      } else {
+        app.markTaskRead(this.deviceId, this.sessionId);
+      }
+    });
+  }
   private sessionOpenResolved: boolean = false;
   private sessionSyncStarted: boolean = false;
   private routeMessageClientId: string = '';
@@ -1273,6 +1293,7 @@ export struct TaskPageContent {
 
   private onPaneActiveChanged(): void {
     if (!this.paneActive) {
+      this.taskReadDwell.stop();
       this.memoryEntry = undefined;
       this.sideChatBusy = false; this.sideChatPickerOpen = false; this.sideChatLoadGeneration++; this.sideChatLoading = false;
       this.invalidatePageVoice();
@@ -1555,7 +1576,10 @@ export struct TaskPageContent {
   }
 
   aboutToAppear(): void {
-    this.voiceBackgroundRelease = AppServices.instance.registerBackgroundRelease(() => this.invalidatePageVoice());
+    this.voiceBackgroundRelease = AppServices.instance.registerBackgroundRelease(() => {
+      this.taskReadDwell.stop();
+      this.invalidatePageVoice();
+    });
     this.unsubs.push(AppServices.instance.onCatalogRevoked((device: string): void => {
       if (device === this.deviceId) this.retireCatalogs();
     }));
@@ -1573,6 +1597,7 @@ export struct TaskPageContent {
     }));
     this.pickerFavoriteUnsubscribe = AppServices.instance.onModulePush((device: string, channel: string,
       payload: Object | undefined): void => {
+      if (channel === 'app-foreground' && payload === true) this.syncTaskRead();
       if (device === this.deviceId && (channel === 'maker:model-catalog:changed' || channel === 'maker:provider:changed')) {
         this.requestCatalogRefresh();
       }
@@ -1726,6 +1751,7 @@ export struct TaskPageContent {
     this.followScrollGeneration += 1;
     this.followScrollScheduled = false;
     this.followScrollTrailingRequested = false;
+    this.taskReadDwell.reset();
     this.initialLoadGeneration += 1;
     this.sessionOpenResolved = false;
     this.initialLoadResolved = false;
@@ -1773,6 +1799,7 @@ export struct TaskPageContent {
       this.updateDraftSync();
       this.syncMessagePresentationSources();
       this.syncTeammate();
+      this.syncTaskRead();
     }));
     this.unsubs.push(AppServices.instance.auth.onChanged(() => {
       if (this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) {
@@ -1824,6 +1851,7 @@ export struct TaskPageContent {
       this.syncComposerContextState();
       this.refreshNewSessionCreation();
       this.syncSideChatRows();
+      this.syncTaskRead();
     }));
     this.syncSessionTitle();
     this.syncSideChatRows();
@@ -1851,6 +1879,8 @@ export struct TaskPageContent {
   }
 
   aboutToDisappear(): void {
+    this.taskReadDwell.stop();
+    this.readMessageListMounted = false;
     this.closeDraftSync();
     if (this.paneActive) this.saveReadingPosition();
     this.invalidatePageVoice();
@@ -2071,11 +2101,6 @@ export struct TaskPageContent {
     void AppServices.instance.interactions.refreshPending(this.deviceId, this.sessionId);
     void AppServices.instance.goals.refresh(this.deviceId, this.sessionId);
     void this.loadComposerCapabilities();
-    if (AppServices.instance.client.hasScopedPeer(this.deviceId)) {
-      void this.invokeContextRpc('notification:clear-session-attention', [this.sessionId, 'explicit']).catch(() => {});
-    } else {
-      AppServices.instance.markTaskRead(this.deviceId, this.sessionId);
-    }
     if (this.paneResumePending) this.resumeResidentSession();
     else this.beginInitialLoad();
   }
@@ -5131,6 +5156,7 @@ export struct TaskPageContent {
     this.initialScrolled = false;
     this.initialScrollSettling = true;
     this.initialScrollGeneration += 1;
+    this.taskReadDwell.reset();
     this.initialLoadGeneration += 1;
     this.sessionOpenResolved = false;
     this.initialLoadResolved = false;
@@ -5228,6 +5254,7 @@ export struct TaskPageContent {
     this.loadFailed = AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
     this.ensureImageUrls();
     this.positionMessagesAfterRefresh(tailChanged);
+    this.syncTaskRead();
   }
 
   private positionMessagesAfterRefresh(tailChanged: boolean): void {
@@ -10244,6 +10271,8 @@ export struct TaskPageContent {
         .id(this.sourceFocusNodeId(''))
         .cachedCount(3, true)
         .maintainVisibleContentPosition(true)
+        .onAppear((): void => { this.readMessageListMounted = true; this.syncTaskRead(); })
+        .onDisAppear((): void => { this.readMessageListMounted = false; this.taskReadDwell.stop(); })
         .onScrollIndex((start: number, end: number, _center: number) => {
           if (!this.paneActive) return;
           this.visibleStartIndex = start;

@@ -138,6 +138,11 @@ export function resolveTaskRowRightSlots(rightStatus: TaskRightStatusKind, hasPr
   return slots;
 }
 
+export function aggregatePartnerTaskStatus(base: TaskRightStatusKind, tasks: TaskRightStatusKind[]): TaskRightStatusKind {
+  const priority: TaskRightStatusKind[] = ['waiting', 'error', 'running', 'done', 'time'];
+  return priority.find((status: TaskRightStatusKind): boolean => status === base || tasks.includes(status)) ?? 'time';
+}
+
 export function taskRightStatusLabelKey(rightStatus: TaskRightStatusKind): string {
   if (rightStatus === 'running') return 'v143_ui_status_running';
   if (rightStatus === 'waiting') return 'v143_ui_status_waiting';

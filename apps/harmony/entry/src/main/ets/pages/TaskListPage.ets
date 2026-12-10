@@ -142,7 +142,7 @@ import {
   TaskRightStatusKind,
   TaskRowRightSlots,
   resolveTaskRowRightSlots,
-  taskRightStatusLabelKey,
+  taskRightStatusLabelKey, aggregatePartnerTaskStatus,
   TaskListSortMode,
   taskPreviewText,
   taskProjectName,
@@ -3749,26 +3749,34 @@ struct TaskListPage {
    * 不支持新建伙伴的旧版电脑由表单里的提示说明。
    */
   private teammateStatus(row: TeammateRosterEntry): TaskRightStatusKind {
-    if (!this.teammateAvatarOnline(row)) return 'time';
-    const activity = AppServices.instance.tasks.getLiveActivity(row.session.id, row.deviceId);
-    return resolveTaskRightStatus(activity?.phase ?? '', activity?.attention === true,
-      AppServices.instance.interactions.getPending(row.session.id, row.deviceId).length,
-      row.running || AppServices.instance.messages.isSessionRunning(row.session.id, row.deviceId));
+    let base: TaskRightStatusKind = 'time';
+    if (this.teammateAvatarOnline(row)) {
+      const activity = AppServices.instance.tasks.getLiveActivity(row.session.id, row.deviceId);
+      base = resolveTaskRightStatus(activity?.phase ?? '', activity?.attention === true,
+        AppServices.instance.interactions.getPending(row.session.id, row.deviceId).length,
+        row.running || AppServices.instance.messages.isSessionRunning(row.session.id, row.deviceId));
+    }
+    return aggregatePartnerTaskStatus(base, (this.partnerTaskGroups.get(homeTeammateKey(row)) ?? [])
+      .map((entry: TaskListEntry): TaskRightStatusKind => this.taskRightStatusKind(entry)));
   }
 
   private teammateDot(row: TeammateRosterEntry): Resource | null {
     const status = this.teammateStatus(row);
     if (status === 'error') return readingStatusColor('error', this.friendlyStatus, $r('app.color.danger'));
-    if (status === 'waiting' || row.replyAt > Math.max(0, row.readAt)) {
+    if (status === 'waiting') {
       return readingStatusColor('awaiting', this.friendlyStatus, $r('app.color.accent'));
     }
-    return status === 'running' ? readingStatusColor('attention', this.friendlyStatus, $r('app.color.text_secondary')) : null;
+    if (status === 'running') return readingStatusColor('attention', this.friendlyStatus, $r('app.color.text_secondary'));
+    if (status === 'done') return readingStatusColor('positive', this.friendlyStatus, $r('app.color.success'));
+    return row.replyAt > Math.max(0, row.readAt)
+      ? readingStatusColor('awaiting', this.friendlyStatus, $r('app.color.accent')) : null;
   }
 
   private teammateStatusLabel(row: TeammateRosterEntry): string {
     if (this.teammateOfflineDeviceIds().includes(row.deviceId)) return ', ' + this.v12String('v138_offline');
+    const status = taskRightStatusLabelKey(this.teammateStatus(row));
+    if (status) return ', ' + this.v12String(status);
     if (row.replyAt > Math.max(0, row.readAt)) return ', ' + this.v12String('v138_unread');
-    if (this.teammateStatus(row) === 'running') return ', ' + this.v12String('teammate_activity_running');
     return '';
   }
 
@@ -3809,9 +3817,9 @@ struct TaskListPage {
         ForEach(this.partnerTaskGroups.get(key) ?? [], (entry: TaskListEntry) => {
           ListItem() {
             UiListRow({ label: taskDisplayTitle(entry.session), detail: entry.deviceName, showChevron: true,
-              onRowClick: (): void => this.openSession(entry) })
+              value: this.partnerTaskStatusLabel(entry), onRowClick: (): void => this.openSession(entry) })
           }
-        }, (entry: TaskListEntry): string => JSON.stringify([entry.key, entry.session.title]))
+        }, (entry: TaskListEntry): string => JSON.stringify([entry.key, entry.session.title, this.taskRightStatusKind(entry)]))
       }
     }, (key: string): string => key + ':' + this.expandedPartnerTasks)
   }
@@ -4353,6 +4361,11 @@ struct TaskListPage {
     .onClick(() => {
       void this.archiveOrRestore(entry);
     })
+  }
+
+  private partnerTaskStatusLabel(entry: TaskListEntry): string {
+    const key = taskRightStatusLabelKey(this.taskRightStatusKind(entry));
+    return key ? this.v12String(key) : '';
   }
 
   private taskRightStatusKind(entry: TaskListEntry): TaskRightStatusKind {
