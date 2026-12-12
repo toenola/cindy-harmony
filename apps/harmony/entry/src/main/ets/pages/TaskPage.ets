@@ -1,3 +1,8 @@
+import { operationHaptic } from '../components/common/OperationHaptics';
+import { CodexResetPanel } from '../components/CodexResetPanel';
+import { canControlCodexReset } from '../core/usage/CodexResetStore';
+import { SessionExtraDirs } from '../components/task/SessionExtraDirs';
+import { WorktreeRestoreBanner } from '../components/task/WorktreeRestoreBanner';
 import { ComposerImagePaste } from '../components/ComposerImagePaste';
 import { discardComposerImage } from '../core/attachments/ComposerImageFiles';
 import { buildMobileSessionDeepLink, buildMobileSessionMessageDeepLink } from '../core/messages/portable/sessionReferences';
@@ -1118,6 +1123,7 @@ export struct TaskPageContent {
   @State workdirBrowserOpen: boolean = false;
   @State workdirBrowserRoot: string = '';
   @State workdirBrowserPath: string = '';
+  @State private taskDetailSection: string = '';
   @State private usageDetailsOpen: boolean = false;
   @State private costMessage: RemoteMessage | undefined = undefined;
   private usageScope: TaskPresentationScope = new TaskPresentationScope();
@@ -2414,7 +2420,7 @@ export struct TaskPageContent {
     this.providerCatalogGeneration++;
   }
 
-  private catalogPeerOnline: boolean | undefined = undefined;
+  @State private catalogPeerOnline: boolean | undefined = undefined;
 
   private syncCatalogPresence(): void {
     const device = AppServices.instance.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === this.deviceId);
@@ -8032,6 +8038,12 @@ export struct TaskPageContent {
       if (this.searchOpen) {
         this.sessionSearchBar()
       }
+      if (this.session()?.worktreePath && this.catalogPeerOnline && !this.deviceDisabled
+        && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
+        ForEach([this.sessionId], (id: string) => {
+          WorktreeRestoreBanner({ device: this.deviceId, task: id })
+        }, (id: string): string => JSON.stringify([this.deviceId, id, this.session()?.worktreePath]))
+      }
       this.messageArea()
       this.sideChatSummary()
 
@@ -8338,7 +8350,7 @@ export struct TaskPageContent {
       .width('100%').height('100%')
       .accessibilityLevel(this.activePaneSheet().length > 0 ? 'no-hide-descendants' : 'auto')
         .bindSheet($$this.usageDetailsOpen, this.usageDetailsView(),
-          uiSheetOptions(this.costMessage ? '本次回复费用' : '上下文占用', (): void => {
+          uiSheetOptions(this.taskDetailSection || (this.costMessage ? '本次回复费用' : '上下文占用'), (): void => {
             this.usageDetailsOpen = false;
             this.costMessage = undefined;
           }, SheetSize.MEDIUM))
@@ -8781,7 +8793,27 @@ export struct TaskPageContent {
         onOpenFile: (device: string, session: string, path: string) => this.openCompanionResourceAfterSettings(device, session, path) })
   }
 
-  private showUsageDetails(message?: RemoteMessage): void {
+  private resetProvider(): string {
+    const session = this.session();
+    if (!session || AppServices.instance.isSharedTaskPeer(this.deviceId)) return '';
+    const provider = this.effectiveProviderId(session).trim();
+    const model = this.effectiveModelId(session);
+    const option = this.providerModelOptions.find((row: ComposerModelOption): boolean =>
+      row.id === model && (provider ? row.providerId === provider : row.selectedRoute));
+    const id = provider || option?.providerId || 'openai';
+    if (option?.subscriptionPool) return '';
+    return canControlCodexReset(session.agentKind, model, id, session.remoteHostId,
+      !!session.agentDeviceId && session.agentDeviceId !== this.deviceId, option?.openAiSubscription === true) ? id : '';
+  }
+
+  private canManageTaskDirs(): boolean {
+    const session = this.session();
+    return !!session && ['cc', 'claude-code', 'acp'].includes(session.agentKind) && session.workspaceKind === 'project'
+      && !!session.workingDir && session.orcaRole !== 'worker' && !AppServices.instance.isSharedTaskPeer(this.deviceId);
+  }
+
+  private showUsageDetails(message?: RemoteMessage, section: string = ''): void {
+    this.taskDetailSection = section;
     this.usageScope = this.presentationScope();
     this.costMessage = message;
     this.usageDetailsOpen = true;
@@ -8789,20 +8821,51 @@ export struct TaskPageContent {
 
   @Builder
   usageDetailsView() {
-    TaskUsageDetails({
-      device: this.deviceId,
-      session: this.session() ?? new RemoteSession(),
-      messageId: this.costMessage?.sessionId ?? '',
-      clientId: this.costMessage?.clientId ?? '',
-      current: (): boolean => this.usageDetailsOpen && this.isCurrentPresentationScope(this.usageScope),
-      onRefresh: (): void => { void this.loadAccountUsage(); },
-    })
+    if (this.taskDetailSection === '附加目录') {
+      SessionExtraDirs({ device: this.deviceId, session: this.session() ?? new RemoteSession() })
+    } else if (this.taskDetailSection === 'Codex 额度重置') {
+      if (this.resetProvider()) {
+        Scroll() {
+          CodexResetPanel({ deviceId: this.deviceId, sessionId: this.sessionId, providerId: this.resetProvider(),
+            onLimits: (raw: Record<string, Object>): void => {
+              const session = this.session();
+              if (session && this.isCurrentPresentationScope(this.usageScope)) {
+                this.accountUsage = projectAccountUsage(raw, 'chatgpt', this.effectiveModelId(session),
+                  Date.now(), (key: string, args: string[]): string => key === 'v131_usage_minutes'
+                    ? this.sessionMenuQuotaDuration(Number(args[0])) : this.v12String(key, ...args),
+                  (resetAt: number): string => this.sessionMenuResetTime(resetAt));
+              }
+            } })
+        }.width('100%').height('100%').align(Alignment.Top).padding(16)
+      }
+    } else {
+      TaskUsageDetails({
+        device: this.deviceId,
+        session: this.session() ?? new RemoteSession(),
+        messageId: this.costMessage?.sessionId ?? '',
+        clientId: this.costMessage?.clientId ?? '',
+        current: (): boolean => this.usageDetailsOpen && this.isCurrentPresentationScope(this.usageScope),
+        onRefresh: (): void => { void this.loadAccountUsage(); },
+      })
+    }
   }
 
   @Builder
   ordinarySessionActionMenu() {
     Menu() {
       MenuItemGroup({ header: this.sessionMenuHeader() }) {
+        if (this.resetProvider()) {
+          this.sessionMenuItem('Codex 额度重置', $r('sys.symbol.info_circle'), false, () => {
+            this.closeSessionActions();
+            this.showUsageDetails(undefined, 'Codex 额度重置');
+          })
+        }
+        if (this.canManageTaskDirs()) {
+          this.sessionMenuItem('附加目录', $r('sys.symbol.folder'), false, () => {
+            this.closeSessionActions();
+            this.showUsageDetails(undefined, '附加目录');
+          })
+        }
         this.sessionMenuItem('上下文占用', $r('sys.symbol.info_circle'), false, () => {
           this.closeSessionActions();
           this.showUsageDetails();
@@ -11234,6 +11297,7 @@ export struct TaskPageContent {
         return option.effortDisplayNames[effort] ?? this.effortOptionLabel(effort, effort);
       },
       onSelect: (): void => {
+        operationHaptic('selection');
         void this.selectComposerModel(option);
       },
       onToggleEffortPicker: (): void => {
@@ -11455,7 +11519,7 @@ export struct TaskPageContent {
             onFallback: (): void => { void this.acceptRoutingOffer(); },
             labels: modelRoutingLabels(this.getUIContext().getHostContext()),
             busy: this.routingBusy || this.contextRpcBusy || this.runtimeRouteLocked(),
-            onSelect: (id: string): void => { void this.selectRouting(id); },
+            onSelect: (id: string): void => { operationHaptic('selection'); void this.selectRouting(id); },
             onRefresh: (): void => { void this.loadRouting(true); },
             onUnbind: (): void => { void this.stopRouting(); },
             onOrdinary: (): void => { void this.stopRouting(); },
@@ -18021,6 +18085,7 @@ export struct TaskPageContent {
         || decision['updatedInput'] !== undefined) return;
     }
     this.clearArmedPermission();
+    operationHaptic('commit');
     AppServices.instance.interactions.resolve(
       deviceId, item.sessionId, item.requestId, decision).then((accepted: boolean) => {
       // 回执到落库之间先把作答留在时间线上，不让卡片消失后再在别处出现。

@@ -1326,7 +1326,7 @@ export class AppServices {
       const options = new DlInvokeOptions();
       options.channel = channel;
       options.args = args;
-      options.timeoutMs = channel === 'worktree:create' ? 300000
+      options.timeoutMs = channel === 'worktree:create' || channel === 'worktree:restore-for-session' ? 300000
         : channel === 'worktree:cancel-precreated' || channel === 'worktree:discard-precreated' ? 60000 : 10000;
       options.preSend = requireOwner;
       const reply = await this.client.invoke(device, options);
@@ -2095,6 +2095,7 @@ export class AppServices {
     }
     if (channel === 'device-link:remote-terminal:event' || channel === 'maker:schedule:event' || channel === 'maker:remote-resources:changed'
       || channel === 'maker:bot-delegation:changed' || channel === PROJECT_ALIASES_CHANGED
+      || channel === 'maker:new-maker-draft:changed' || channel === 'maker:new-maker-worktree-branch:changed'
       || channel === 'maker:model-favorites:changed' || channel === 'maker:provider:changed'
       || channel === 'maker:model-catalog:changed') {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, payload));

@@ -1,3 +1,4 @@
+import { BranchPreference, pushedWorktreeToggle, restoreVariant, checkoutState, runCheckout } from '../main/ets/core/tasks/WorktreeActions';
 import { prepareMobileQueuedSessionReferences, buildMobileSessionMessageDeepLink } from '../main/ets/core/messages/portable/sessionReferences';
 import { describe, expect, it } from '@ohos/hypium';
 import { contextDetails, costDetails, resultCards, turnPrice } from '../main/ets/core/tasks/portable/details';
@@ -7,6 +8,41 @@ import { searchedRoutes } from '../main/ets/core/model-routing/ModelPickerSearch
 
 export default function v160TaskDetailsTests(): void {
   describe('V160TaskDetails', () => {
+    it('isolates branch changes by repository and revision', 0, () => {
+      const pref = new BranchPreference();
+      expect(pref.accept('a', JSON.parse('{"baseRepo":"a","revision":2,"sourceBranch":"main"}'))).assertTrue();
+      expect(pref.accept('a', JSON.parse('{"baseRepo":"b","revision":3,"sourceBranch":"other"}'))).assertFalse();
+      expect(pref.accept('a', JSON.parse('{"baseRepo":"a","revision":1,"sourceBranch":"old"}'))).assertFalse();
+      expect(pref.branch).assertEqual('main');
+      expect(pushedWorktreeToggle(JSON.parse('{"codex":{"worktreeEnabled":false}}'))).assertFalse();
+    });
+
+    it('shows remaining changes and suppresses automatic restoration in progress', 0, () => {
+      expect(restoreVariant(JSON.parse('{"worktreePath":"a","state":"present","hasSnapshot":true}'))).assertEqual('pending');
+      expect(restoreVariant(JSON.parse('{"worktreePath":"a","state":"restorable","autoRestoreFailed":false}'))).assertEqual('');
+      expect(restoreVariant(JSON.parse('{"worktreePath":"a","state":"restorable","autoRestoreFailed":true}'))).assertEqual('missing');
+    });
+
+    it('keeps occupied branches blocked even with local edits', 0, () => {
+      const state = checkoutState(JSON.parse('{"status":{"files":["a"],"blocked":"occupied"}}'), 'b');
+      expect(state.branch).assertEqual('');
+      expect(state.blocked.length > 0).assertTrue();
+    });
+
+    it('queries pending checkout without submitting the switch twice', 0, async () => {
+      const actions: string[] = [];
+      const state = checkoutState(JSON.parse('{"status":{"current":"main","files":["a"],"fingerprint":"f"}}'), 'b');
+      const result = await runCheckout(async (channel: string, args: Object[]): Promise<Object> => {
+        const arg = args[0] as Record<string, Object>;
+        actions.push(arg['action'] as string);
+        if (actions.length === 1) return JSON.parse('{"pending":true,"operationId":"pending-id"}');
+        expect(arg['operationId']).assertEqual('pending-id');
+        return JSON.parse('{"receipt":{"id":"receipt","to":"b"}}');
+      }, 'repo', 'switch', state, 'stash', () => true);
+      expect(actions.join(',')).assertEqual('switch,result');
+      expect(result.receipt).assertEqual('receipt');
+    });
+
     it('fetches the referenced anchor from its own computer once', 0, async () => {
       const link = buildMobileSessionMessageDeepLink('s', 'm', { deviceId: 'source' });
       const raw: Record<string, Object> = { 'text': link + ' ' + link };
