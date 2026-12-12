@@ -5,7 +5,7 @@ import {
   AccountDeletionAvailability, AccountDeletionChallenge, AccountDeletionStatus,
   AuthApi, AuthApiError, LoginOutcome,
 } from './AuthApi';
-import { AccountVault, SavedAccount } from './AccountVault';
+import { AccountSecrets, AccountVault, SavedAccount } from './AccountVault';
 import { SecureStore } from '../storage/SecureStore';
 
 const DOMAIN = 0x0000;
@@ -20,9 +20,40 @@ const KEY_ACCOUNT_EMAIL = 'auth.accountEmail';
 const KEY_ACCOUNT_DELETION_RECEIPT = 'auth.accountDeletionReceipt';
 
 export class AuthStore {
-  private api: AuthApi = new AuthApi();
-  private store: SecureStore = new SecureStore();
-  private vault: AccountVault = new AccountVault(this.store);
+  private api: AuthApi;
+  private store: SecureStore;
+  private secrets: AccountSecrets;
+  private vault: AccountVault;
+  private loggingOut: boolean = false;
+  private resumeAccount?: () => Promise<void>;
+
+  constructor(store: SecureStore = new SecureStore(), secrets: AccountSecrets = new AccountSecrets(), api: AuthApi = new AuthApi()) {
+    this.api = api;
+    this.store = store;
+    this.secrets = secrets;
+    this.vault = new AccountVault(store, secrets);
+  }
+
+  get endingSession(): boolean { return this.loggingOut; }
+
+  setResumeAccount(action: () => Promise<void>): void { this.resumeAccount = action; }
+
+  private async migrateSecret(key: string): Promise<string> {
+    const saved = await this.secrets.read(key);
+    const legacy = await this.store.get(key, '');
+    if (legacy) {
+      if (!saved) await this.secrets.write(key, legacy);
+      await this.store.remove(key).catch((): void => {});
+    }
+    return saved || legacy;
+  }
+
+  private async removeLegacy(): Promise<void> {
+    for (const key of [KEY_ACCESS, KEY_REFRESH, KEY_RELAY_USER_ID, KEY_ACCOUNT_NAME, KEY_ACCOUNT_EMAIL]) {
+      await this.store.remove(key).catch((): void => {});
+    }
+    for (const key of [KEY_ACCESS, KEY_REFRESH]) await this.secrets.remove(key).catch((): void => {});
+  }
   private writing: Promise<void> = Promise.resolve();
   private switching: boolean = false;
   private deviceId: string = '';
@@ -117,19 +148,20 @@ export class AuthStore {
     await this.ensureDeviceId();
     const saved = await this.vault.restore();
     if (saved) {
+      await this.removeLegacy();
       this.refreshToken = saved;
       this.restoreProfile();
-      this.accountDeletionReceipt = await this.store.get(KEY_ACCOUNT_DELETION_RECEIPT, '');
+      this.accountDeletionReceipt = await this.migrateSecret(KEY_ACCOUNT_DELETION_RECEIPT);
       this.authEpoch++;
       this.notifyChanged();
       return true;
     }
-    const access = await this.store.get(KEY_ACCESS, '');
-    const refresh = await this.store.get(KEY_REFRESH, '');
+    const access = await this.migrateSecret(KEY_ACCESS);
+    const refresh = await this.migrateSecret(KEY_REFRESH);
     this.relayUserId = await this.store.get(KEY_RELAY_USER_ID, '');
     this.accountName = await this.store.get(KEY_ACCOUNT_NAME, '');
     this.accountEmail = await this.store.get(KEY_ACCOUNT_EMAIL, '');
-    this.accountDeletionReceipt = await this.store.get(KEY_ACCOUNT_DELETION_RECEIPT, '');
+    this.accountDeletionReceipt = await this.migrateSecret(KEY_ACCOUNT_DELETION_RECEIPT);
     // access 可能在上次进程退出前已被清空，但 refresh 仍然有效；必须恢复它，
     // 否则冷启动后的第一次 Device Link 会被误判为未登录。
     this.accessToken = access;
@@ -160,7 +192,7 @@ export class AuthStore {
 
   async prepareAdditionalLogin(): Promise<void> {
     if (this.activeMembership || !this.isLoggedIn) return;
-    if (!await this.forceRefreshToken()) throw new Error('SAVED_ACCOUNT_REAUTH_REQUIRED');
+    if (!this.refreshToken || !await this.obtainRefresh() || !this.activeMembership) throw new Error('SAVED_ACCOUNT_REAUTH_REQUIRED');
   }
 
   async refreshAccounts(): Promise<void> {
@@ -168,7 +200,8 @@ export class AuthStore {
   }
 
   async switchAccount(id: string): Promise<void> {
-    if (id === this.activeMembership || this.switching) return;
+    if (this.switching || this.loggingOut) throw new Error('AUTH_SWITCH_IN_PROGRESS');
+    if (id === this.activeMembership) return;
     const epoch = this.authEpoch;
     this.switching = true;
     try {
@@ -180,7 +213,7 @@ export class AuthStore {
   }
 
   async acceptLogin(pair: LoginOutcome, epoch: number): Promise<void> {
-    if (pair.status !== 'ok' || this.switching) throw new Error('INVALID_AUTH_ACTION');
+    if (pair.status !== 'ok' || this.switching || this.loggingOut) throw new Error('INVALID_AUTH_ACTION');
     this.switching = true;
     try {
       await this.serialize((): Promise<void> => this.activate(pair, epoch));
@@ -190,17 +223,26 @@ export class AuthStore {
   private async activate(pair: LoginOutcome, epoch: number): Promise<void> {
     if (epoch !== this.authEpoch) throw new Error('AUTH_FLOW_SUPERSEDED');
     const switching = this.isLoggedIn;
-    await this.vault.save(pair, '');
+    try {
+      if (switching) await this.logoutCleanup?.(true);
+      if (this.loggingOut || epoch !== this.authEpoch) throw new Error('AUTH_FLOW_SUPERSEDED');
+      await this.vault.save(pair, '');
+    } catch (error) {
+      if (switching && !this.loggingOut) {
+        this.authEpoch++;
+        this.notifyChanged();
+        await this.resumeAccount?.();
+      }
+      throw error as Error;
+    }
     this.authEpoch++;
-    this.accessToken = '';
-    this.refreshToken = '';
-    this.relayUserId = '';
-    if (switching) await this.logoutCleanup?.(true);
     this.accessToken = pair.accessToken;
     this.refreshToken = pair.refreshToken;
     this.restoreProfile();
     this.accountDeletionReceipt = '';
-    await this.store.remove(KEY_ACCOUNT_DELETION_RECEIPT);
+    await this.removeLegacy();
+    await this.secrets.remove(KEY_ACCOUNT_DELETION_RECEIPT).catch((): void => {});
+    await this.store.remove(KEY_ACCOUNT_DELETION_RECEIPT).catch((): void => {});
     this.notifyChanged();
   }
 
@@ -212,6 +254,10 @@ export class AuthStore {
       return null;
     }
 
+    return this.obtainRefresh();
+  }
+
+  private async obtainRefresh(): Promise<string | null> {
     const epoch = this.authEpoch;
     const existing = this.refreshInFlight;
     if (existing !== undefined && this.refreshInFlightEpoch === epoch) {
@@ -232,25 +278,16 @@ export class AuthStore {
 
   private async refreshAccessToken(refreshToken: string, epoch: number): Promise<string | null> {
     try {
-      const outcome = await this.api.refresh(refreshToken, await this.ensureDeviceId());
-      // refresh 响应是 tokenPair（accessToken/refreshToken/membership），没有 status 字段，
-      // 与登录响应不同——成功只看 accessToken 非空。旧账号代次的回包不得写入新会话。
-      if (this.authEpoch !== epoch || this.refreshToken !== refreshToken) {
-        return null;
-      }
       await this.serialize(async (): Promise<void> => {
-        if (this.authEpoch !== epoch || this.refreshToken !== refreshToken) return;
+        if (this.authEpoch !== epoch || this.refreshToken !== refreshToken || this.loggingOut) return;
+        const outcome = await this.api.refresh(refreshToken, await this.ensureDeviceId());
         if (this.activeMembership && outcome.membershipId !== this.activeMembership) throw new Error('SAVED_ACCOUNT_MISMATCH');
         const migrating = !this.activeMembership;
         await this.vault.save(outcome, this.relayUserId);
         this.accessToken = outcome.accessToken;
         this.refreshToken = outcome.refreshToken;
         this.restoreProfile();
-        if (migrating) {
-          for (const key of [KEY_ACCESS, KEY_REFRESH, KEY_RELAY_USER_ID, KEY_ACCOUNT_NAME, KEY_ACCOUNT_EMAIL]) {
-            await this.store.remove(key);
-          }
-        }
+        if (migrating) await this.removeLegacy();
       });
       return this.authEpoch === epoch ? this.accessToken : null;
     } catch (e) {
@@ -279,7 +316,7 @@ export class AuthStore {
     if (token === null || token.length === 0) throw new AuthApiError('UNAUTHENTICATED', 'not signed in');
     const challenge = await this.api.requestAccountDeletionChallenge(token);
     this.accountDeletionReceipt = challenge.receiptToken;
-    await this.store.set(KEY_ACCOUNT_DELETION_RECEIPT, this.accountDeletionReceipt);
+    await this.secrets.write(KEY_ACCOUNT_DELETION_RECEIPT, this.accountDeletionReceipt);
     this.notifyChanged();
     return challenge;
   }
@@ -301,6 +338,7 @@ export class AuthStore {
 
   async clearAccountDeletionReceipt(): Promise<void> {
     this.accountDeletionReceipt = '';
+    await this.secrets.remove(KEY_ACCOUNT_DELETION_RECEIPT);
     await this.store.remove(KEY_ACCOUNT_DELETION_RECEIPT);
     this.notifyChanged();
   }
@@ -328,12 +366,16 @@ export class AuthStore {
   }
 
   async logout(): Promise<void> {
-    await this.serialize(async (): Promise<void> => {
-      const actions = await this.vault.revocations(this.api, this.deviceId, this.accessToken)
-        .catch((): Array<() => Promise<void>> => []);
-      await this.clearSession(false);
-      for (const revoke of actions) void revoke().catch((): void => {});
-    });
+    if (this.loggingOut) throw new Error('AUTH_LOGOUT_IN_PROGRESS');
+    this.loggingOut = true;
+    try {
+      await this.serialize(async (): Promise<void> => {
+        const actions = await this.vault.revocations(this.api, this.deviceId, this.accessToken)
+          .catch((): Array<() => Promise<void>> => []);
+        try { await this.clearSession(false); }
+        finally { for (const revoke of actions) void revoke().catch((): void => {}); }
+      });
+    } finally { this.loggingOut = false; }
   }
 
   private async clearSession(preserveDeletionReceipt: boolean): Promise<void> {
@@ -344,20 +386,18 @@ export class AuthStore {
     this.accountName = '';
     this.accountEmail = '';
     if (!preserveDeletionReceipt) this.accountDeletionReceipt = '';
-    if (this.logoutCleanup !== undefined) {
-      await this.logoutCleanup(false);
-    }
-    // 只清 token 等敏感信息，保留 deviceId（设备身份与服务端一致）。
-    await this.vault.clear();
-    if (preserveDeletionReceipt) {
-      await this.store.remove(KEY_ACCESS);
-      await this.store.remove(KEY_REFRESH);
-      await this.store.remove(KEY_RELAY_USER_ID);
-      await this.store.remove(KEY_ACCOUNT_NAME);
-      await this.store.remove(KEY_ACCOUNT_EMAIL);
-    } else {
-      await this.store.clearSensitive();
+    let failed = false;
+    try { await this.logoutCleanup?.(false); } catch (_) { failed = true; }
+    try { await this.vault.clear(); } catch (_) { failed = true; }
+    const keys = [KEY_ACCESS, KEY_REFRESH, KEY_RELAY_USER_ID, KEY_ACCOUNT_NAME, KEY_ACCOUNT_EMAIL];
+    if (!preserveDeletionReceipt) keys.push(KEY_ACCOUNT_DELETION_RECEIPT);
+    for (const key of keys) {
+      try { await this.store.remove(key); } catch (_) { failed = true; }
+      if (key === KEY_ACCESS || key === KEY_REFRESH || key === KEY_ACCOUNT_DELETION_RECEIPT) {
+        try { await this.secrets.remove(key); } catch (_) { failed = true; }
+      }
     }
     this.notifyChanged();
+    if (failed) throw new Error('ACCOUNT_CLEANUP_FAILED');
   }
 }

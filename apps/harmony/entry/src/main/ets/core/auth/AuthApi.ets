@@ -95,7 +95,11 @@ export class AuthApi {
       error.retryAt = res.retryAt ?? 0;
       throw error;
     }
-    return JSON.parse(res.body) as Record<string, Object>;
+    try {
+      const value = JSON.parse(res.body) as Record<string, Object>;
+      if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+    } catch (_) {}
+    throw new AuthApiError('INVALID_RESPONSE', 'Invalid authentication response');
   }
 
   async providers(): Promise<LoginProviders> {
@@ -106,6 +110,7 @@ export class AuthApi {
     providers.phone = raw['phone'] === true;
     providers.email = raw['email'] === true;
     const captcha = raw['captcha'] as Record<string, Object>;
+    if (captcha && !Array.isArray(captcha['requiredFor'])) throw new AuthApiError('INVALID_RESPONSE', 'Invalid captcha');
     if (captcha) providers.required = captcha['requiredFor'] as string[];
     return providers;
   }
@@ -113,6 +118,7 @@ export class AuthApi {
   async discoverEmail(email: string): Promise<void> {
     const result = await this.request('discovery', { 'email': email });
     const methods = result['methods'] as Record<string, Object>[];
+    if (!Array.isArray(methods)) throw new AuthApiError('INVALID_RESPONSE', 'Invalid login methods');
     if (!methods.some((item: Record<string, Object>): boolean => item['type'] === 'email_code')) {
       throw new AuthApiError('EMAIL_UNAVAILABLE', '此邮箱不支持验证码登录');
     }
@@ -258,6 +264,7 @@ export class AuthApi {
 
   parseLoginOutcome(obj: Record<string, Object>): LoginOutcome {
     const outcome = new LoginOutcome();
+    if (obj['accounts'] !== undefined && !Array.isArray(obj['accounts'])) throw new AuthApiError('INVALID_RESPONSE', 'Invalid accounts');
     outcome.accounts = (obj['accounts'] as LoginMember[]) ?? [];
     outcome.accountToken = this.readString(obj, 'accountToken');
     outcome.accountRefreshToken = this.readString(obj, 'accountRefreshToken');

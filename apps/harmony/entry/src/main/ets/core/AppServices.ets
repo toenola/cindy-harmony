@@ -451,6 +451,11 @@ export class AppServices {
         (deviceId: string) => this.tasks.getSessions(deviceId),
       ));
     });
+    this.auth.setResumeAccount(async (): Promise<void> => {
+      const epoch = this.auth.sessionEpoch;
+      await this.restoreTaskListSnapshot();
+      if (epoch === this.auth.sessionEpoch && this.auth.isLoggedIn && !this.auth.endingSession) this.client.start();
+    });
     this.auth.setLogoutCleanup(async (switching: boolean): Promise<void> => {
       if (switching) this.client.stop();
       else await this.composerAttachmentDrafts.clearAll();

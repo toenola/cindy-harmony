@@ -17,6 +17,7 @@ export class SavedAccount {
 }
 
 class Directory {
+  clearing: boolean = false;
   active: string = '';
   accounts: SavedAccount[] = [];
 }
@@ -74,8 +75,26 @@ export class AccountVault {
   async restore(): Promise<string> {
     const raw = await this.store.get(this.key, '');
     if (!raw) return '';
-    this.directory = JSON.parse(raw) as Directory;
-    return this.active ? this.secrets.read('member.' + this.active) : '';
+    let directory: Directory;
+    try { directory = JSON.parse(raw) as Directory; }
+    catch (_) { throw new Error('INVALID_ACCOUNT_DIRECTORY'); }
+    if (!directory || typeof directory.active !== 'string' || !Array.isArray(directory.accounts) ||
+      directory.accounts.some((row: SavedAccount): boolean => !row || typeof row.id !== 'string' || !row.id ||
+        typeof row.resource !== 'boolean' || typeof row.passport !== 'string')) throw new Error('INVALID_ACCOUNT_DIRECTORY');
+    this.directory = directory;
+    if (directory.clearing === true) {
+      await this.clear();
+      return '';
+    }
+    if (!this.active) return '';
+    const active = this.accounts.find((row: SavedAccount): boolean => row.id === this.active && row.resource);
+    const token = active ? await this.secrets.read('member.' + this.active) : '';
+    if (!token) {
+      directory.active = '';
+      if (active) active.resource = false;
+      await this.store.set(this.key, JSON.stringify(directory));
+    }
+    return token;
   }
 
   async save(pair: LoginOutcome, relay: string): Promise<void> {
@@ -135,9 +154,11 @@ export class AccountVault {
     const secret = await this.secrets.read('passport.' + passport);
     if (!secret) throw new Error('SAVED_ACCOUNT_REAUTH_REQUIRED');
     const pair = await api.outcome('account/refresh', { 'accountRefreshToken': secret, 'deviceId': device });
+    if (!pair.accountToken || !pair.accountRefreshToken) throw new AuthApiError('INVALID_RESPONSE', 'Invalid passport');
     await this.secrets.write('passport.' + passport, pair.accountRefreshToken);
     const result = await api.request('account', undefined, pair.accountToken);
     const members = result['memberships'] as LoginMember[];
+    if (!Array.isArray(members)) throw new AuthApiError('INVALID_RESPONSE', 'Invalid memberships');
     const next = new Directory();
     next.active = this.active;
     next.accounts = this.accounts.filter((row: SavedAccount): boolean => row.resource || row.passport !== passport);
@@ -189,19 +210,30 @@ export class AccountVault {
         if (!(error instanceof AuthApiError) || ![401, 403].includes(error.statusCode)
           || !['INVALID_REFRESH_TOKEN', 'REFRESH_TOKEN_EXPIRED', 'ACCOUNT_NOT_FOUND', 'ACCOUNT_DISABLED',
             'ACCOUNT_UNAVAILABLE', 'MEMBERSHIP_DISABLED'].includes(error.code)) throw error as Error;
+        await this.secrets.remove('member.' + id);
+        row.resource = false;
+        await this.store.set(this.key, JSON.stringify(this.directory));
       }
     }
     if (!pair) {
       const secret = row.passport ? await this.secrets.read('passport.' + row.passport) : '';
       if (!secret) throw new Error('SAVED_ACCOUNT_REAUTH_REQUIRED');
       const passport = await api.outcome('account/refresh', { 'accountRefreshToken': secret, 'deviceId': device });
+      if (!passport.accountToken || !passport.accountRefreshToken) throw new AuthApiError('INVALID_RESPONSE', 'Invalid passport');
       await this.secrets.write('passport.' + row.passport, passport.accountRefreshToken);
       const result = await api.request('account', undefined, passport.accountToken);
       const members = result['memberships'] as LoginMember[];
+      if (!Array.isArray(members)) throw new AuthApiError('INVALID_RESPONSE', 'Invalid memberships');
       if (!members.some((member: LoginMember): boolean => member.id === id)) throw new Error('MEMBERSHIP_DISABLED');
       pair = await api.outcome('account/exchange', { 'membershipId': id }, passport.accountToken);
     }
     if (pair.membershipId !== id) throw new Error('SAVED_ACCOUNT_MISMATCH');
+    if (!pair.accessToken || !pair.refreshToken) throw new AuthApiError('INVALID_RESPONSE', 'Invalid session');
+    await this.secrets.write('member.' + id, pair.refreshToken);
+    if (!row.resource) {
+      row.resource = true;
+      await this.store.set(this.key, JSON.stringify(this.directory));
+    }
     return pair;
   }
 
@@ -211,8 +243,17 @@ export class AccountVault {
       if (row.resource) keys.add('member.' + row.id);
       if (row.passport) keys.add('passport.' + row.passport);
     }
+    if (keys.size > 0 && !this.directory.clearing) {
+      this.directory.clearing = true;
+      this.directory.active = '';
+      await this.store.set(this.key, JSON.stringify(this.directory));
+    }
+    let failed = false;
+    for (const key of keys) {
+      try { await this.secrets.remove(key); } catch (_) { failed = true; }
+    }
+    if (failed) throw new Error('ACCOUNT_CLEANUP_FAILED');
     await this.store.remove(this.key);
     this.directory = new Directory();
-    for (const key of keys) await this.secrets.remove(key);
   }
 }

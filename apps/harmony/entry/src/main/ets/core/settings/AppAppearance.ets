@@ -22,14 +22,29 @@ export class AppAppearance {
 
   initialize(context: common.Context): void {
     this.app = context.getApplicationContext();
-    this.store = preferences.getPreferencesSync(context, { name: 'cindy_display' });
-    this.theme = this.store.getSync('theme', 0) as number;
-    this.language = this.store.getSync('language', 'system') as string;
-    this.style = this.store.getSync('classical', 'prose') as string;
-    if (!isClassicalReplyStyle(this.style)) this.style = 'prose';
-    AppStorage.setOrCreate('cindyUserBubble', parseUserBubblePreference(this.store.getSync('userBubble', 'default') as string));
+    let bubble = 'default';
+    try {
+      this.store = preferences.getPreferencesSync(context, { name: 'cindy_display' });
+      const theme = this.store.getSync('theme', 0) as number;
+      this.theme = [0, 1, 2].includes(theme) ? theme : 0;
+      const language = this.store.getSync('language', 'system') as string;
+      this.language = (LANGUAGES.includes(language) && language !== 'classical') ||
+        ['zh-Hans-x-lzh', 'zh-Hant-x-lzh'].includes(language) ? language : 'system';
+      const style = this.store.getSync('classical', 'prose') as string;
+      this.style = isClassicalReplyStyle(style) ? style : 'prose';
+      bubble = parseUserBubblePreference(this.store.getSync('userBubble', 'default') as string);
+    } catch (_) {}
+    AppStorage.setOrCreate('cindyUserBubble', bubble);
     this.applyTheme();
     this.syncSystemLanguage();
+    if (this.language !== 'system') this.applyLanguage(this.language);
+  }
+
+  private applyLanguage(language: string): void {
+    const tag = language === 'system' ? 'default' : language === 'zh-Hans-x-lzh' ? 'lzh-Hans' :
+      language === 'zh-Hant-x-lzh' ? 'lzh-Hant' : language;
+    i18n.System.setAppPreferredLanguage(tag);
+    this.app?.setLanguage(language === 'system' ? i18n.System.getSystemLanguage() : tag);
   }
 
   syncSystemLanguage(): void {
@@ -62,10 +77,7 @@ export class AppAppearance {
       this.applyTheme();
     } else if (key === 'language') {
       const language = value as string;
-      const tag = language === 'system' ? 'default' : language === 'zh-Hans-x-lzh' ? 'lzh-Hans' :
-        language === 'zh-Hant-x-lzh' ? 'lzh-Hant' : language;
-      i18n.System.setAppPreferredLanguage(tag);
-      this.app?.setLanguage(language === 'system' ? i18n.System.getSystemLanguage() : tag);
+      this.applyLanguage(language);
       this.language = language;
       this.syncSystemLanguage();
     } else {

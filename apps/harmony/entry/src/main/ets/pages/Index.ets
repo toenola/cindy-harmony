@@ -16,6 +16,8 @@ struct Index {
   }
 
   private async bootstrap(): Promise<void> {
+    this.booting = true;
+    this.bootError = '';
     try {
       await AppServices.instance.init(getContext(this));
       const restored = await AppServices.instance.auth.restoreSession();
@@ -45,6 +47,7 @@ struct Index {
           .height(40)
       }
       if (this.bootError.length > 0) {
+        Button('重试').onClick(() => { void this.bootstrap(); })
         Text(this.bootError)
           .fontSize(14)
           .fontColor($r('app.color.danger'))

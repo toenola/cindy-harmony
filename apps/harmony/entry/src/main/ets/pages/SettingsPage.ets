@@ -910,7 +910,7 @@ struct SettingsPage {
   private homeList() {
     Column({ space: 20 }) {
       this.accountHeader()
-      AccountControls()
+      AccountControls({ loggingOut: this.loggingOut })
       UiCard({ inset: 0, outlined: true }) {
         UiListRow({ label: '设备管理', onRowClick: () => { void router.pushUrl({ url: 'pages/DevicePage' }); } })
         this.settingsDivider()

@@ -1,7 +1,19 @@
+import { url } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
 import { ConfigurationConstant } from '@kit.AbilityKit';
 import { AppConfig } from '../../AppConfig';
 import { captchaNavigation, captchaResponse, captchaUrl } from '../../core/auth/LoginFlow';
+
+function challengePermission(): string {
+  const endpoint = url.URL.parseURL(AppConfig.authApiBaseUrl);
+  const rule: Record<string, string> = {
+    'scheme': endpoint.protocol.slice(0, -1), 'host': endpoint.hostname,
+    'port': endpoint.port, 'path': '/captcha/turnstile'
+  };
+  const permission: Record<string, Record<string, string>[]> = { 'urlPermissionList': [rule] };
+  const policy: Record<string, Object> = { 'javascriptProxyPermission': permission };
+  return JSON.stringify(policy);
+}
 
 class ChallengeBridge {
   postMessage: (raw: string) => void = () => {};
@@ -14,7 +26,7 @@ struct ChallengePage {
   private bridge: ChallengeBridge = new ChallengeBridge();
   private controller: webview.WebviewController = new webview.WebviewController();
   private timeout: number = -1;
-  private permission: string = `{"javascriptProxyPermission":{"urlPermissionList":[{"scheme":"https","host":"${AppConfig.authApiBaseUrl.split('/')[2]}","port":443,"path":"/captcha/turnstile"}]}}`;
+  private permission: string = challengePermission();
 
   aboutToAppear(): void {
     this.timeout = setTimeout(() => this.complete(''), 120000);
