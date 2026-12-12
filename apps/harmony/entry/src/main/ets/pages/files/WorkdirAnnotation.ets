@@ -1,6 +1,7 @@
-import { UiActionButton, UiActionKind } from '../../components/common/UiActions';
+import { UiIconButton } from '../../components/common/UiActions';
+import { uiAccessibleString } from '../../components/common/UiAccessibility';
 import { uiToast } from '../../components/common/UiOverlay';
-import { UI_FONT_BODY, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../../components/UiKit';
+import { UI_FONT_BODY, UI_ICON_SIZE_COMPACT, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../../components/UiKit';
 import { LengthMetricsUnit, window } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 
@@ -25,8 +26,8 @@ export struct WorkdirAnnotation {
   private canvas: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private strokes: InkPoint[][] = [];
   private stroke: InkPoint[] | null = null;
-  private viewportWidth: number = 0;
-  private viewportHeight: number = 0;
+  @State private viewportWidth: number = 0;
+  @State private viewportHeight: number = 0;
   private live: boolean = true;
 
   aboutToAppear(): void {
@@ -46,13 +47,6 @@ export struct WorkdirAnnotation {
 
   aboutToDisappear(): void { this.live = false; }
 
-  private fitted(): number[] {
-    const scale = Math.min(this.viewportWidth / Math.max(1, this.pixelWidth), this.viewportHeight / Math.max(1, this.pixelHeight));
-    const w = this.pixelWidth * scale;
-    const h = this.pixelHeight * scale;
-    return [(this.viewportWidth - w) / 2, (this.viewportHeight - h) / 2, w, h];
-  }
-
   private draw(context: CanvasRenderer, left: number, top: number, w: number, h: number): void {
     context.strokeStyle = '#ec4747';
     context.lineWidth = Math.max(2, Math.min(w, h) * 0.012);
@@ -70,8 +64,7 @@ export struct WorkdirAnnotation {
 
   private redraw(): void {
     this.canvas.clearRect(0, 0, this.viewportWidth, this.viewportHeight);
-    const box = this.fitted();
-    this.draw(this.canvas, box[0], box[1], box[2], box[3]);
+    this.draw(this.canvas, 0, 0, this.viewportWidth, this.viewportHeight);
   }
 
   private touch(event: TouchEvent): void {
@@ -79,11 +72,10 @@ export struct WorkdirAnnotation {
     if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.stroke = null; return; }
     const touch = event.touches[0];
     if (!touch || event.touches.length !== 1) return;
-    const box = this.fitted();
-    if (box[2] <= 0 || box[3] <= 0) return;
+    if (this.viewportWidth <= 0 || this.viewportHeight <= 0) return;
     const point = new InkPoint();
-    point.x = (touch.x - box[0]) / box[2];
-    point.y = (touch.y - box[1]) / box[3];
+    point.x = touch.x / this.viewportWidth;
+    point.y = touch.y / this.viewportHeight;
     if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) return;
     if (event.type === TouchType.Down && this.strokes.length < 128) {
       this.stroke = [];
@@ -121,37 +113,47 @@ export struct WorkdirAnnotation {
 
   build() {
     Column() {
-      Row({ space: UI_SPACE_INLINE }) {
-        Button($r('app.string.v160_detail_ink_cancel')).buttonStyle(ButtonStyleMode.TEXTUAL)
-          .fontSize(UI_FONT_BODY).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-          .enabled(!this.busy).onClick(() => this.cancel())
-        Text($r('app.string.v160_detail_ink_title')).layoutWeight(1).textAlign(TextAlign.Center)
-          .fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).maxLines(1)
-        UiActionButton({ label: this.busy ? $r('app.string.v160_detail_ink_busy') : this.submitLabel, kind: UiActionKind.Primary,
-          actionEnabled: !this.busy && (this.hasInk || !!this.savedInk), onAction: () => void this.finish() })
-      }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
+      Text($r('app.string.v160_detail_ink_title')).width('100%')
+        .fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).maxLines(1)
+        .padding({ top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
       Stack() {
         if (this.source !== null) {
           Image(this.source).objectFit(ImageFit.Contain).width('100%').height('100%')
         }
-        Canvas(this.canvas).width('100%').height('100%')
+        Canvas(this.canvas).width(this.viewportWidth).height(this.viewportHeight)
           .onReady((): void => this.redraw())
-          .onAreaChange((_old: Area, area: Area): void => {
-            this.viewportWidth = Number(area.width);
-            this.viewportHeight = Number(area.height);
-            this.redraw();
+          .onTouch((event: TouchEvent): void => {
+            event.stopPropagation();
+            this.touch(event);
           })
-          .onTouch((event: TouchEvent): void => this.touch(event))
+          .priorityGesture(PanGesture({ direction: PanDirection.All, distance: 1 }))
       }.width('100%').layoutWeight(1)
+      .onAreaChange((_old: Area, area: Area): void => {
+        const scale = Math.min(Number(area.width) / Math.max(1, this.pixelWidth), Number(area.height) / Math.max(1, this.pixelHeight));
+        this.viewportWidth = this.pixelWidth * scale;
+        this.viewportHeight = this.pixelHeight * scale;
+      })
       Row({ space: UI_SPACE_INLINE }) {
+        UiIconButton({ glyph: $r('sys.symbol.xmark'), label: uiAccessibleString(this.getUIContext(), $r('app.string.v160_detail_ink_cancel')),
+          actionEnabled: !this.busy, onAction: () => this.cancel() })
+        Blank()
         SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(22).fontColor([$r('app.color.danger')])
-        UiActionButton({ label: $r('app.string.v160_detail_ink_undo'), actionEnabled: !this.busy && this.hasInk, onAction: (): void => {
-          this.strokes.pop();
-          this.hasInk = this.strokes.length > 0;
-          this.redraw();
-        } })
-      }.width('100%').justifyContent(FlexAlign.Center)
+          .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).accessibilityText($r('app.string.v160_detail_ink_mark'))
+        UiIconButton({ glyph: $r('sys.symbol.undo'), label: uiAccessibleString(this.getUIContext(), $r('app.string.v160_detail_ink_undo')),
+          actionEnabled: !this.busy && this.hasInk, onAction: (): void => {
+            this.strokes.pop();
+            this.hasInk = this.strokes.length > 0;
+            this.redraw();
+          } })
+        Blank()
+        Button() {
+          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.chat_cta_text')])
+        }.type(ButtonType.Circle).width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).padding(0)
+        .backgroundColor($r('app.color.accent')).enabled(!this.busy && (this.hasInk || !!this.savedInk))
+        .accessibilityText(uiAccessibleString(this.getUIContext(), this.busy ? $r('app.string.v160_detail_ink_busy') : this.submitLabel))
+        .onClick(() => void this.finish())
+      }.width(this.viewportWidth).constraintSize({ minWidth: UI_TOUCH_TARGET_MIN * 4 + UI_SPACE_INLINE * 5 })
       .padding({ top: UI_SPACE_INLINE, bottom: this.bottomInset + UI_SPACE_INLINE })
-    }.width('100%').height('100%')
+    }.width('100%').height('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
   }
 }
