@@ -14,6 +14,7 @@ export class WorkdirRequest {
     this.relPath = relPath;
   }
 
+  maxEntries?: number;
   showIgnoredDirs?: boolean;
   query?: string;
   cap?: number;

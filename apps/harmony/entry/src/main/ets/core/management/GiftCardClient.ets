@@ -32,7 +32,9 @@ export class GiftCardClient {
     const response = await new HarmonyHttp().requestJson(base + '/api/gift-cards/' + (redeem ? 'redeem' : 'preview'),
       'POST', { 'Authorization': 'Bearer ' + token }, JSON.stringify({ code: code }), undefined, true);
     if (!this.current()) throw new Error('OWNER_CHANGED');
-    const data = JSON.parse(response.body) as Record<string, Object>;
+    let data: Record<string, Object>;
+    try { data = JSON.parse(response.body) as Record<string, Object>; }
+    catch (_) { throw new Error('FAILED'); }
     if (response.statusCode >= 300) {
       const nested = data['error'] as Record<string, Object>;
       const reason = giftCardFailureForError((nested?.['code'] ?? data['code']) as string, response.statusCode);

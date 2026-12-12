@@ -16,6 +16,7 @@ export struct WorkdirHtmlReader {
     response.setResponseCode(asset ? 200 : 404);
     response.setReasonMessage(asset ? 'OK' : 'Not Found');
     response.setResponseMimeType(asset?.mime ?? 'text/plain');
+    if (!asset?.bytes) response.setResponseEncoding('utf-8');
     response.setResponseHeader([
       { headerKey: 'Content-Security-Policy', headerValue: HTML_SNAPSHOT_CSP + '; sandbox allow-scripts allow-same-origin' },
       { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' },

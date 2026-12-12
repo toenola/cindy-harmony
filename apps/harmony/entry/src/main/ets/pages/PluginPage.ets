@@ -33,27 +33,51 @@ struct PluginPage {
   private directory: Directory = new Directory();
   private session?: PluginSession;
   private active: boolean = false;
+  private ownerOff?: () => void;
 
   aboutToAppear(): void {
     this.active = true;
+    this.ownerOff = Directory.observe(() => this.refreshOwner());
     void this.loadDirectory();
+  }
+
+  onPageShow(): void { this.refreshOwner(); }
+
+  private refreshOwner(): void {
+    if (!this.active || this.directory.current()) return;
+    if (!this.directory.sameAccount()) { router.back(); return; }
+    const host = this.host;
+    this.session?.leave();
+    this.session = undefined;
+    this.directory = new Directory();
+    this.settingsOpen = false;
+    this.settingsRow = undefined;
+    this.host = '';
+    this.devices = [];
+    this.snapshot = null;
+    this.items = [];
+    this.detail = '';
+    this.market = false;
+    void this.loadDirectory(host);
   }
 
   aboutToDisappear(): void {
     this.active = false;
+    this.ownerOff?.();
     this.session?.leave();
   }
 
-  private async loadDirectory(): Promise<void> {
+  private async loadDirectory(host: string = ''): Promise<void> {
+    const directory = this.directory;
     this.busy = true;
     this.error = '';
     try {
-      this.devices = (await this.directory.list()).filter((row: ManagedDevice): boolean => computer(row));
-      const id = (router.getParams() as Record<string, string>)?.['deviceId'];
+      this.devices = (await directory.list()).filter((row: ManagedDevice): boolean => computer(row));
+      const id = host || (router.getParams() as Record<string, string>)?.['deviceId'];
       const row = this.devices.find((item: ManagedDevice): boolean => item.deviceId === id);
       if (row && this.active) await this.chooseHost(row);
-    } catch (_) { this.error = harmonyV12String(getContext(this), 'v160_plugin_directory'); }
-    finally { this.busy = false; }
+    } catch (_) { if (directory.current()) this.error = harmonyV12String(getContext(this), 'v160_plugin_directory'); }
+    finally { if (directory.current()) this.busy = false; }
   }
 
   private async chooseHost(row: ManagedDevice): Promise<void> {
@@ -67,9 +91,12 @@ struct PluginPage {
     this.items = [];
     this.detail = '';
     this.snapshot = null;
-    this.session = pluginSession(row.deviceId, this.directory.invoke,
-      () => this.active && this.directory.current() && this.host === row.deviceId,
-      () => util.generateRandomUUID(), () => this.changed());
+    const directory = this.directory;
+    this.session = pluginSession(row.deviceId, directory.invoke,
+      () => this.active && directory.current() && this.host === row.deviceId,
+      () => util.generateRandomUUID(), () => this.changed(), (key: string, count?: string): string =>
+        count === undefined ? harmonyV12String(getContext(this), 'v160_plugin_' + key) :
+          harmonyV12String(getContext(this), 'v160_plugin_' + key, count));
     this.changed();
     if (!this.session.state().open) await this.run('refresh');
   }
@@ -97,11 +124,14 @@ struct PluginPage {
         this.market = true;
         if (kind === 'search') { this.cursor = ''; this.items = []; }
         const page = await session.catalog(SCOPES[this.filter], this.query, this.cursor);
+        if (session !== this.session) return;
         this.cursor = page.cursor;
         this.items = this.items.concat(page.items);
         if (page.error) this.error = harmonyV12String(getContext(this), 'v160_plugin_partial');
       } else if (row) {
-        this.detail = await session.select(row);
+        const detail = await session.select(row);
+        if (session !== this.session) return;
+        this.detail = detail;
         this.installLabel = row.installState === 'update-available' ? harmonyV12String(getContext(this), 'v160_plugin_update') : row.installState === 'not-installed' ? harmonyV12String(getContext(this), 'v160_plugin_install') : '';
       } else if (kind === 'install') await session.install();
       else {
@@ -110,13 +140,15 @@ struct PluginPage {
         if (kind === 'yes' && id.includes('"runningEngineTurnCount"') &&
           !await uiConfirm(this.getUIContext(), uiConfirmCopy(harmonyV12String(getContext(this), 'v160_plugin_interrupt'),
             harmonyV12String(getContext(this), 'v160_plugin_warning'), harmonyV12String(getContext(this), 'v160_plugin_continue'), harmonyV12String(getContext(this), 'v160_plugin_cancel')))) return;
-        await session.act(kind, id);
+        if (session === this.session) await session.act(kind, id);
       }
     } catch (e) {
-      this.error = (e as Error).message.includes('CHANGED') ? harmonyV12String(getContext(this), 'v160_plugin_changed') : harmonyV12String(getContext(this), 'v160_plugin_error');
+      if (session === this.session) this.error = (e as Error).message.includes('CHANGED') ? harmonyV12String(getContext(this), 'v160_plugin_changed') : harmonyV12String(getContext(this), 'v160_plugin_error');
     } finally {
-      this.busy = false;
-      this.changed();
+      if (session === this.session) {
+        this.busy = false;
+        this.changed();
+      }
     }
   }
 
@@ -152,8 +184,8 @@ struct PluginPage {
       Button($r('app.string.acct_common_skillhub_detail_back_market')).onClick(() => { this.detail = ''; })
     } else {
       Row({ space: 8 }) {
-        Select(TITLES.map((v: string): SelectOption => ({ value: harmonyV12String(getContext(this), v) }))).value(harmonyV12String(getContext(this), TITLES[this.filter]))
-          .onSelect((i: number) => { this.filter = i; void this.run('search'); })
+        Select(TITLES.map((v: string): SelectOption => ({ value: harmonyV12String(getContext(this), v) }))).selected(this.filter).value(harmonyV12String(getContext(this), TITLES[this.filter]))
+          .onSelect((i: number) => { if (i !== this.filter) { this.filter = i; void this.run('search'); } })
         TextInput({ text: this.query, placeholder: $r('app.string.acct_plugins_search') }).layoutWeight(1).maxLength(100)
           .onChange((v: string) => { this.query = v; this.cursor = ''; })
           .onSubmit(() => { void this.run('search'); })
@@ -188,8 +220,12 @@ struct PluginPage {
       Scroll() {
         Column({ space: 14 }) {
           Select(this.devices.map((row: ManagedDevice): SelectOption => ({ value: row.name + (row.online ? '' : harmonyV12String(getContext(this), 'v160_plugin_suffix')) })))
+            .selected(this.devices.findIndex((row: ManagedDevice): boolean => row.deviceId === this.host))
             .value(this.devices.find((row: ManagedDevice): boolean => row.deviceId === this.host)?.name || harmonyV12String(getContext(this), 'v160_plugin_select'))
-            .enabled(!this.busy && !this.snapshot?.open).onSelect((i: number) => { void this.chooseHost(this.devices[i]); })
+            .enabled(!this.busy && !this.snapshot?.open).onSelect((i: number) => {
+              const row = this.devices[i];
+              if (row && row.deviceId !== this.host) void this.chooseHost(row);
+            })
           if (this.busy || this.snapshot?.busy) { LoadingProgress().width(32).height(32) }
           if (this.error) { Text(this.error).fontColor($r('app.color.danger')) }
           if (!this.devices.length && !this.busy) {

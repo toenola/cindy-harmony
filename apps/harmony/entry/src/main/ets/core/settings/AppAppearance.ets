@@ -72,6 +72,9 @@ export class AppAppearance {
   }
 
   async change(key: string, value: number | string): Promise<void> {
+    if (key === 'language' && value === 'system') this.store?.deleteSync(key);
+    else this.store?.putSync(key, value);
+    await this.store?.flush();
     if (key === 'theme') {
       this.theme = value as number;
       this.applyTheme();
@@ -84,8 +87,5 @@ export class AppAppearance {
       this.style = value as string;
       this.syncSystemLanguage();
     }
-    if (key === 'language' && value === 'system') this.store?.deleteSync(key);
-    else this.store?.putSync(key, value);
-    await this.store?.flush();
   }
 }

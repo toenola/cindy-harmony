@@ -315,6 +315,7 @@ struct LoginPage {
         code === 'REGION_MISMATCH' ? harmonyV12String(getContext(this), 'v160_login_qr_region') :
         code === 'QR_LOGIN_DENIED' ? harmonyV12String(getContext(this), 'v160_login_qr_denied') : harmonyV12String(getContext(this), 'v160_login_qr_failed');
     } finally {
+      this.activating = false;
       this.waiting = '';
       this.qr = undefined;
       this.submitting = false;
