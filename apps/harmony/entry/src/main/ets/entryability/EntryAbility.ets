@@ -1,5 +1,6 @@
 import { BackgroundUpload } from '../core/attachments/BackgroundUpload';
 import { BackgroundSendWindow } from '../core/messages/BackgroundSendWindow';
+import { AppAppearance } from '../core/settings/AppAppearance';
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { router, window } from '@kit.ArkUI';
@@ -26,7 +27,7 @@ export default class EntryAbility extends UIAbility {
     this.acceptDeepLinkWant(want);
     AppServices.instance.taskCompletionPush.attachAbility(this);
     try {
-      this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+      AppAppearance.instance.initialize(this.context);
     } catch (err) {
       hilog.error(DOMAIN, 'CindyHarmony', 'Failed to set colorMode. Cause: %{public}s', safeErrorMessage(err));
     }
@@ -97,6 +98,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onConfigurationUpdate(configuration: Configuration): void {
+    AppAppearance.instance.syncSystemLanguage();
     // 运行时切换深浅色：同步刷新系统状态栏/导航栏配色，避免图标与背景同色不可见。
     if (this.mainWindowStage !== null) {
       void this.applySystemBarAppearance(this.mainWindowStage, configuration.colorMode);

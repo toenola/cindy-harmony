@@ -1,21 +1,25 @@
-/**
- * 认证 API（对齐 packages/auth-client/src/client.ts 的接口语义）。
- *
- * 一期只实现手机验证码登录路径：
- *   POST /api/auth/phone/request-code   → { status: 'sent' }
- *   POST /api/auth/phone/verify-code    → LoginOutcome
- *   POST /api/auth/refresh              → LoginOutcome（token 刷新）
- *
- * LoginOutcome 完整形态见 auth-client types.ts：
- *   ok → { accessToken, refreshToken, membership, ... }
- *   select_account / binding_required / sso_verification_required 一期
- *   按「需人工介入」处理（抛 AuthApiError 带 code，UI 层决定提示）。
- */
-
 import { HarmonyHttp } from '../../network/HarmonyHttp';
 import { AppConfig } from '../../AppConfig';
 
-/** verify-code 的完整响应（非 ok 时只填 status 与附带字段）。 */
+export function authLocale(): string {
+  return AppConfig.locale.startsWith('zh') ? 'zh-CN' : 'en';
+}
+
+export class LoginProviders {
+  region: string = '';
+  phone: boolean = false;
+  email: boolean = false;
+  required: string[] = [];
+}
+
+export class LoginMember {
+  id: string = '';
+  displayName: string = '';
+  email: string = '';
+  orgName: string = '';
+  passportId: string = '';
+}
+
 export class LoginOutcome {
   status: string = ''; // 'ok' | 'select_account' | 'binding_required' | 'sso_verification_required'
   accessToken: string = '';
@@ -24,6 +28,15 @@ export class LoginOutcome {
   displayName: string = '';
   email: string = '';
   /** 后续登录需要确认账号时服务端给的票据 */
+  accounts: LoginMember[] = [];
+  passportId: string = '';
+  orgName: string = '';
+  accountToken: string = '';
+  accountRefreshToken: string = '';
+  signupTicket: string = '';
+  targetMasked: string = '';
+  bindType: string = '';
+  bindTicket: string = '';
   loginTicket: string = '';
 }
 
@@ -55,71 +68,75 @@ export class AuthApiError extends Error {
   /** 认证服务返回的状态码或错误类型；'ok' 以外的 outcome 也算「需介入」。 */
   readonly code: string;
 
-  constructor(code: string, message: string) {
+  readonly statusCode: number;
+
+  constructor(code: string, message: string, statusCode: number = 0) {
     super(message);
     this.name = 'AuthApiError';
     this.code = code;
+    this.statusCode = statusCode;
   }
 }
 
 export class AuthApi {
-  private http: HarmonyHttp = new HarmonyHttp();
+  private http: HarmonyHttp;
 
-  /** 发送手机验证码。返回后服务端已发出短信。 */
-  async requestPhoneCode(phone: string): Promise<void> {
-    const body = JSON.stringify({
-      phone: phone,
-      locale: AppConfig.locale,
-    });
-    const res = await this.http.requestJson(
-      `${AppConfig.authApiBaseUrl}/api/auth/phone/request-code`,
-      'POST',
-      {},
-      body,
-    );
-    if (res.statusCode >= 300) {
-      throw new AuthApiError(`HTTP_${res.statusCode}`, `request-code ${res.statusCode}`);
+  constructor(http: HarmonyHttp = new HarmonyHttp()) { this.http = http; }
+
+  async request(path: string, body?: Record<string, Object>, token?: string): Promise<Record<string, Object>> {
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    const res = await this.http.requestJson(AppConfig.authApiBaseUrl + '/api/auth/' + path,
+      body === undefined ? 'GET' : 'POST', headers, JSON.stringify(body), undefined, true);
+    if (res.statusCode >= 300) throw this.responseError(res.body, res.statusCode, path);
+    return JSON.parse(res.body) as Record<string, Object>;
+  }
+
+  async providers(): Promise<LoginProviders> {
+    const raw = await this.request('providers');
+    if (raw['region'] !== AppConfig.region) throw new AuthApiError('REGION_MISMATCH', '登录区域不匹配');
+    const providers = new LoginProviders();
+    providers.region = AppConfig.region;
+    providers.phone = raw['phone'] === true;
+    providers.email = raw['email'] === true;
+    const captcha = raw['captcha'] as Record<string, Object>;
+    if (captcha) providers.required = captcha['requiredFor'] as string[];
+    return providers;
+  }
+
+  async discoverEmail(email: string): Promise<void> {
+    const result = await this.request('discovery', { 'email': email });
+    const methods = result['methods'] as Record<string, Object>[];
+    if (!methods.some((item: Record<string, Object>): boolean => item['type'] === 'email_code')) {
+      throw new AuthApiError('EMAIL_UNAVAILABLE', '此邮箱不支持验证码登录');
     }
   }
 
-  /** 校验手机验证码并换取登录结果。 */
-  async verifyPhoneCode(phone: string, code: string, deviceId: string): Promise<LoginOutcome> {
-    const body = JSON.stringify({
-      phone: phone,
-      code: code,
-      deviceId: deviceId,
-      clientType: AppConfig.clientType,
-      locale: AppConfig.locale,
-    });
-    const res = await this.http.requestJson(
-      `${AppConfig.authApiBaseUrl}/api/auth/phone/verify-code`,
-      'POST',
-      {},
-      body,
-    );
-    if (res.statusCode >= 300) {
-      throw new AuthApiError(`HTTP_${res.statusCode}`, `verify-code ${res.statusCode}`);
-    }
-    return this.parseLoginOutcome(res.body);
+  async sent(path: string, input: Record<string, Object>): Promise<void> {
+    const raw = await this.request(path, input);
+    if (raw['status'] !== 'sent') throw new AuthApiError('INVALID_RESPONSE', '验证码发送未确认');
   }
 
-  /** 用 refresh token 刷新 access token（桌面端 token 轮换语义相同）。 */
+  async requestCode(kind: string, identifier: string, captchaToken: string): Promise<void> {
+    const input: Record<string, Object> = { 'locale': authLocale() };
+    input[kind] = identifier;
+    if (captchaToken) input['captchaToken'] = captchaToken;
+    await this.sent(kind + '/request-code', input);
+  }
+
+  async verifyCode(kind: string, identifier: string, code: string, device: string): Promise<LoginOutcome> {
+    const input: Record<string, Object> = { 'code': code, 'deviceId': device, 'clientType': AppConfig.clientType,
+      'locale': authLocale(), 'capabilities': ['signup_confirmation_v1'] };
+    input[kind] = identifier;
+    return this.outcome(kind + '/verify-code', input);
+  }
+
+  async outcome(path: string, input: Record<string, Object>, token?: string): Promise<LoginOutcome> {
+    return this.parseLoginOutcome(await this.request(path, input, token));
+  }
+
   async refresh(refreshToken: string, deviceId: string): Promise<LoginOutcome> {
-    const body = JSON.stringify({
-      refreshToken: refreshToken,
-      deviceId: deviceId,
-      clientType: AppConfig.clientType,
-    });
-    const res = await this.http.requestJson(
-      `${AppConfig.authApiBaseUrl}/api/auth/refresh`,
-      'POST',
-      {},
-      body,
-    );
-    if (res.statusCode >= 300) {
-      throw new AuthApiError(`HTTP_${res.statusCode}`, `refresh ${res.statusCode}`);
-    }
-    return this.parseLoginOutcome(res.body);
+    return this.outcome('refresh', { 'refreshToken': refreshToken, 'deviceId': deviceId });
   }
 
   async getAccountDeletionAvailability(accessToken: string): Promise<AccountDeletionAvailability> {
@@ -233,14 +250,15 @@ export class AuthApi {
     return this.parseAccountDeletionStatus(obj);
   }
 
-  private parseLoginOutcome(rawBody: string): LoginOutcome {
+  private parseLoginOutcome(obj: Record<string, Object>): LoginOutcome {
     const outcome = new LoginOutcome();
-    let obj: Record<string, Object> = {};
-    try {
-      obj = JSON.parse(rawBody) as Record<string, Object>;
-    } catch (e) {
-      throw new AuthApiError('INVALID_RESPONSE', 'login outcome is not valid json');
-    }
+    outcome.accounts = (obj['accounts'] as LoginMember[]) ?? [];
+    outcome.accountToken = this.readString(obj, 'accountToken');
+    outcome.accountRefreshToken = this.readString(obj, 'accountRefreshToken');
+    outcome.signupTicket = this.readString(obj, 'signupTicket');
+    outcome.targetMasked = this.readString(obj, 'targetMasked');
+    outcome.bindType = this.readString(obj, 'bindType');
+    outcome.bindTicket = this.readString(obj, 'bindTicket');
     const status = this.readString(obj, 'status');
     outcome.status = status;
     outcome.accessToken = this.readString(obj, 'accessToken');
@@ -250,6 +268,8 @@ export class AuthApi {
     const membership = obj['membership'];
     if (membership && typeof membership === 'object') {
       const m = membership as Record<string, Object>;
+      outcome.passportId = this.readString(m, 'passportId');
+      outcome.orgName = this.readString(m, 'orgName');
       outcome.membershipId = this.readString(m, 'id');
       outcome.displayName = this.readString(m, 'displayName');
       outcome.email = this.readString(m, 'email');
@@ -292,7 +312,7 @@ export class AuthApi {
       }
     } catch (_) {
     }
-    return new AuthApiError(code, message);
+    return new AuthApiError(code, message, statusCode);
   }
 
   private readString(obj: Record<string, Object>, key: string): string {

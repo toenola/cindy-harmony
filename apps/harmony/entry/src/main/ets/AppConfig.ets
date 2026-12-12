@@ -43,7 +43,7 @@ export class AppConfig {
   static readonly deviceLinkPlatform: string = 'ios';
 
   /** 认证接口 locale 参数。 */
-  static readonly locale: string = 'zh-CN';
+  static locale: string = 'zh-CN';
 
   /**
    * 本应用版本（hello appVersion / link-open appVersion）。

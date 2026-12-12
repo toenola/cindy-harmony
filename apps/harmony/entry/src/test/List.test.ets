@@ -1,5 +1,6 @@
 import v160TaskDetailsTests from './V160TaskDetails.test';
 import homeTaskProjectionTests from './HomeTaskProjection.test';
+import v160AccountTests from './V160Account.test';
 import v152FeatureTests from './V152Features.test';
 import companionMemoryTests from './CompanionMemory.test';
 import v151CompanionSettingsTests from './V151CompanionSettings.test';
@@ -72,6 +73,7 @@ export default function testsuite() {
   voiceRefinementTests();
   workdirFilesTests();
   companionProfileTests();
+  v160AccountTests();
   v152FeatureTests();
   newSessionWorktreeTests();
   localUnitTest();

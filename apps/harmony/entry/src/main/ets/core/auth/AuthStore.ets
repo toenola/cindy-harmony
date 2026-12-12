@@ -1,13 +1,3 @@
-/**
- * 认证 Store：登录状态机 + token 生命周期。
- *
- * - token 持久化走 SecureStore（preferences，应用沙箱内）。
- * - deviceId 首次生成后持久化，verify-code 与 relay 都按它标识本设备
- *   （对齐 apps/mobile/src/auth/deviceId.ts 的语义）。
- * - getAccessToken() 在 access token 可能过期时自动用 refresh token 刷新，
- *   Device Link 每次重连前都会调它取新鲜 token。
- */
-
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -15,8 +5,8 @@ import {
   AccountDeletionAvailability, AccountDeletionChallenge, AccountDeletionStatus,
   AuthApi, AuthApiError, LoginOutcome,
 } from './AuthApi';
+import { AccountVault, SavedAccount } from './AccountVault';
 import { SecureStore } from '../storage/SecureStore';
-import { safeErrorMessage } from '../tasks/TaskModels';
 
 const DOMAIN = 0x0000;
 const TAG = 'CindyAuth';
@@ -32,6 +22,9 @@ const KEY_ACCOUNT_DELETION_RECEIPT = 'auth.accountDeletionReceipt';
 export class AuthStore {
   private api: AuthApi = new AuthApi();
   private store: SecureStore = new SecureStore();
+  private vault: AccountVault = new AccountVault(this.store);
+  private writing: Promise<void> = Promise.resolve();
+  private switching: boolean = false;
   private deviceId: string = '';
   private accessToken: string = '';
   private refreshToken: string = '';
@@ -50,7 +43,7 @@ export class AuthStore {
   private refreshInFlightEpoch: number = -1;
   /** 登录状态（UI 订阅用）。 */
   private listeners: Array<() => void> = [];
-  private logoutCleanup: (() => Promise<void>) | undefined = undefined;
+  private logoutCleanup: ((switching: boolean) => Promise<void>) | undefined = undefined;
 
   async init(context: common.Context): Promise<void> {
     await this.store.init(context);
@@ -73,7 +66,7 @@ export class AuthStore {
     }
   }
 
-  setLogoutCleanup(cleanup: () => Promise<void>): void {
+  setLogoutCleanup(cleanup: (switching: boolean) => Promise<void>): void {
     this.logoutCleanup = cleanup;
   }
 
@@ -122,6 +115,15 @@ export class AuthStore {
   /** 启动时恢复本地会话；返回 true = 有可恢复的登录凭据。 */
   async restoreSession(): Promise<boolean> {
     await this.ensureDeviceId();
+    const saved = await this.vault.restore();
+    if (saved) {
+      this.refreshToken = saved;
+      this.restoreProfile();
+      this.accountDeletionReceipt = await this.store.get(KEY_ACCOUNT_DELETION_RECEIPT, '');
+      this.authEpoch++;
+      this.notifyChanged();
+      return true;
+    }
     const access = await this.store.get(KEY_ACCESS, '');
     const refresh = await this.store.get(KEY_REFRESH, '');
     this.relayUserId = await this.store.get(KEY_RELAY_USER_ID, '');
@@ -140,43 +142,68 @@ export class AuthStore {
     return false;
   }
 
-  async requestCode(phone: string): Promise<void> {
-    await this.api.requestPhoneCode(phone);
+  get savedAccounts(): SavedAccount[] { return this.vault.accounts; }
+  get activeMembership(): string { return this.vault.active; }
+
+  private restoreProfile(): void {
+    const row = this.savedAccounts.find((item: SavedAccount): boolean => item.id === this.activeMembership);
+    this.relayUserId = row?.relay ?? '';
+    this.accountName = row?.name ?? '';
+    this.accountEmail = row?.email ?? '';
   }
 
-  /** 验证码登录。非 ok 的 outcome 抛 AuthApiError（UI 提示需人工介入）。 */
-  async loginWithCode(phone: string, code: string): Promise<void> {
-    const deviceId = await this.ensureDeviceId();
-    const outcome = await this.api.verifyPhoneCode(phone, code, deviceId);
-    this.applyOutcome(outcome);
+  private serialize(action: () => Promise<void>): Promise<void> {
+    const next = this.writing.then(action);
+    this.writing = next.catch((): void => {});
+    return next;
   }
 
-  private applyOutcome(outcome: LoginOutcome): void {
-    if (outcome.status !== 'ok' || outcome.accessToken.length === 0) {
-      throw new AuthApiError(outcome.status.length > 0 ? outcome.status : 'UNKNOWN', 'login needs manual handling');
-    }
-    this.accessToken = outcome.accessToken;
-    this.refreshToken = outcome.refreshToken;
-    this.accountName = outcome.displayName.trim();
-    this.accountEmail = outcome.email.trim();
-    // 新登录已经进入正常会话，旧账号的注销状态不应泄露到新账号。
+  async prepareAdditionalLogin(): Promise<void> {
+    if (this.activeMembership || !this.isLoggedIn) return;
+    if (!await this.forceRefreshToken()) throw new Error('SAVED_ACCOUNT_REAUTH_REQUIRED');
+  }
+
+  async refreshAccounts(): Promise<void> {
+    await this.serialize((): Promise<void> => this.vault.refreshMembers(this.api, this.deviceId));
+  }
+
+  async switchAccount(id: string): Promise<void> {
+    if (id === this.activeMembership || this.switching) return;
+    const epoch = this.authEpoch;
+    this.switching = true;
+    try {
+      await this.serialize(async (): Promise<void> => {
+        const pair = await this.vault.resolve(this.api, id, this.deviceId);
+        await this.activate(pair, epoch);
+      });
+    } finally { this.switching = false; }
+  }
+
+  async acceptLogin(pair: LoginOutcome, epoch: number): Promise<void> {
+    if (pair.status !== 'ok' || this.switching) throw new Error('INVALID_AUTH_ACTION');
+    this.switching = true;
+    try {
+      await this.serialize((): Promise<void> => this.activate(pair, epoch));
+    } finally { this.switching = false; }
+  }
+
+  private async activate(pair: LoginOutcome, epoch: number): Promise<void> {
+    if (epoch !== this.authEpoch) throw new Error('AUTH_FLOW_SUPERSEDED');
+    const switching = this.isLoggedIn;
+    await this.vault.save(pair, '');
+    this.authEpoch++;
+    this.accessToken = '';
+    this.refreshToken = '';
+    this.relayUserId = '';
+    if (switching) await this.logoutCleanup?.(true);
+    this.accessToken = pair.accessToken;
+    this.refreshToken = pair.refreshToken;
+    this.restoreProfile();
     this.accountDeletionReceipt = '';
-    this.authEpoch += 1;
-    // 持久化；写入失败不阻断内存会话（下次启动重新登录即可）。
-    void this.store.set(KEY_ACCESS, this.accessToken);
-    void this.store.set(KEY_REFRESH, this.refreshToken);
-    if (this.accountName.length > 0) void this.store.set(KEY_ACCOUNT_NAME, this.accountName);
-    else void this.store.remove(KEY_ACCOUNT_NAME);
-    if (this.accountEmail.length > 0) void this.store.set(KEY_ACCOUNT_EMAIL, this.accountEmail);
-    else void this.store.remove(KEY_ACCOUNT_EMAIL);
-    void this.store.remove(KEY_ACCOUNT_DELETION_RECEIPT);
+    await this.store.remove(KEY_ACCOUNT_DELETION_RECEIPT);
     this.notifyChanged();
   }
 
-  /**
-   * 取当前 access token；本地缺失时尝试用 refresh token 换新。
-   * 返回 null 表示无有效登录态（调用方按未登录处理）。
-   */
   async getAccessToken(): Promise<string | null> {
     if (this.accessToken.length > 0) {
       return this.accessToken;
@@ -211,30 +238,23 @@ export class AuthStore {
       if (this.authEpoch !== epoch || this.refreshToken !== refreshToken) {
         return null;
       }
-      if (outcome.accessToken.length > 0) {
+      await this.serialize(async (): Promise<void> => {
+        if (this.authEpoch !== epoch || this.refreshToken !== refreshToken) return;
+        if (this.activeMembership && outcome.membershipId !== this.activeMembership) throw new Error('SAVED_ACCOUNT_MISMATCH');
+        const migrating = !this.activeMembership;
+        await this.vault.save(outcome, this.relayUserId);
         this.accessToken = outcome.accessToken;
-        if (outcome.displayName.trim().length > 0) {
-          this.accountName = outcome.displayName.trim();
-          void this.store.set(KEY_ACCOUNT_NAME, this.accountName);
+        this.refreshToken = outcome.refreshToken;
+        this.restoreProfile();
+        if (migrating) {
+          for (const key of [KEY_ACCESS, KEY_REFRESH, KEY_RELAY_USER_ID, KEY_ACCOUNT_NAME, KEY_ACCOUNT_EMAIL]) {
+            await this.store.remove(key);
+          }
         }
-        if (outcome.email.trim().length > 0) {
-          this.accountEmail = outcome.email.trim();
-          void this.store.set(KEY_ACCOUNT_EMAIL, this.accountEmail);
-        }
-        if (outcome.refreshToken.length > 0) {
-          this.refreshToken = outcome.refreshToken;
-          void this.store.set(KEY_REFRESH, this.refreshToken);
-        }
-        void this.store.set(KEY_ACCESS, this.accessToken);
-        return this.accessToken;
-      }
-      // 刷新失败（token 已失效）→ 清会话；只清理仍属于同一代次的会话。
-      if (this.authEpoch === epoch && this.refreshToken === refreshToken) {
-        await this.logout();
-      }
-      return null;
+      });
+      return this.authEpoch === epoch ? this.accessToken : null;
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'refresh failed: %{public}s', safeErrorMessage(e));
+      hilog.warn(DOMAIN, TAG, 'refresh failed');
       return null;
     }
   }
@@ -287,7 +307,7 @@ export class AuthStore {
 
   /** 注销确认成功后清理本地会话，但保留 receipt 供登录页展示服务端状态。 */
   async completeAccountDeletion(): Promise<void> {
-    await this.clearSession(true);
+    await this.serialize((): Promise<void> => this.clearSession(true));
   }
 
   /**
@@ -298,12 +318,22 @@ export class AuthStore {
     if (userId.length === 0 || userId === this.relayUserId) return false;
     this.relayUserId = userId;
     this.authEpoch += 1;
-    void this.store.set(KEY_RELAY_USER_ID, userId);
+    if (this.activeMembership) {
+      const owner = this.activeMembership;
+      void this.serialize(async (): Promise<void> => {
+        if (owner === this.activeMembership) await this.vault.rememberRelay(userId);
+      });
+    } else void this.store.set(KEY_RELAY_USER_ID, userId);
     return true;
   }
 
   async logout(): Promise<void> {
-    await this.clearSession(false);
+    await this.serialize(async (): Promise<void> => {
+      const actions = await this.vault.revocations(this.api, this.deviceId, this.accessToken)
+        .catch((): Array<() => Promise<void>> => []);
+      await this.clearSession(false);
+      for (const revoke of actions) void revoke().catch((): void => {});
+    });
   }
 
   private async clearSession(preserveDeletionReceipt: boolean): Promise<void> {
@@ -315,9 +345,10 @@ export class AuthStore {
     this.accountEmail = '';
     if (!preserveDeletionReceipt) this.accountDeletionReceipt = '';
     if (this.logoutCleanup !== undefined) {
-      await this.logoutCleanup();
+      await this.logoutCleanup(false);
     }
     // 只清 token 等敏感信息，保留 deviceId（设备身份与服务端一致）。
+    await this.vault.clear();
     if (preserveDeletionReceipt) {
       await this.store.remove(KEY_ACCESS);
       await this.store.remove(KEY_REFRESH);

@@ -1,20 +1,30 @@
-/**
- * 登录页：手机验证码登录。
- * 流程：输手机号 → 获取验证码 → 输验证码 → 登录 → 启动 Device Link → 首页。
- */
-
+import { common } from '@kit.AbilityKit';
+import { preferences } from '@kit.ArkData';
+import { enterAccount } from '../components/auth/AccountControls';
+import { LoginCaptcha } from '../components/auth/LoginCaptcha';
+import { uiConfirm, uiConfirmCopy, uiSheetOptions, uiToast } from '../components/common/UiOverlay';
+import { LoginFlow, legalLink, loginIdentifier, phoneDigits } from '../core/auth/LoginFlow';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
-import { AccountDeletionStatus, AuthApiError } from '../core/auth/AuthApi';
+import { AccountDeletionStatus, AuthApiError, LoginMember, LoginOutcome } from '../core/auth/AuthApi';
 import { UI_RADIUS_CONTAINER, uiFontSize, uiLineHeight } from '../components/UiKit';
 
 @Entry
 @Component
 struct LoginPage {
-  @State phone: string = '';
+  @State contact: string = '';
   @State code: string = '';
   @State codeSent: boolean = false;
-  @State sending: boolean = false;
+  @State private kind: string = '';
+  @State private accepted: boolean = false;
+  @State private challengeOpen: boolean = false;
+  @State private previous: LoginOutcome = new LoginOutcome();
+  private flow: LoginFlow = new LoginFlow();
+  private resolveCaptcha?: (value: string) => void;
+  private active: boolean = false;
+  private adding: boolean = false;
+  private activating: boolean = false;
+  private primary: string = '';
   @State submitting: boolean = false;
   @State error: string = '';
   @State countdown: number = 0;
@@ -24,11 +34,16 @@ struct LoginPage {
   private deletionPollInFlight: boolean = false;
 
   aboutToAppear(): void {
+    this.active = true;
+    this.adding = AppServices.instance.auth.isLoggedIn;
+    void this.loadMethods();
     void this.refreshAccountDeletionStatus();
     this.deletionPollTimer = setInterval(() => void this.refreshAccountDeletionStatus(), 30000);
   }
 
   aboutToDisappear(): void {
+    this.active = false;
+    this.endChallenge('');
     if (this.timer >= 0) {
       clearInterval(this.timer);
       this.timer = -1;
@@ -96,43 +111,151 @@ struct LoginPage {
     });
   }
 
-  private sendCode(): void {
-    if (this.phone.length < 6 || this.sending) {
+
+  onBackPress(): boolean {
+    if (this.activating) return true;
+    if (this.challengeOpen) {
+      this.endChallenge('');
+      return true;
+    }
+    if (!this.submitting && (this.codeSent || this.previous.status)) {
+      this.goBack();
+      return true;
+    }
+    return false;
+  }
+
+  private goBack(): void {
+    this.error = '';
+    this.code = '';
+    if (this.codeSent) {
+      this.codeSent = false;
       return;
     }
-    this.sending = true;
+    this.previous = new LoginOutcome();
+    this.kind = this.primary;
+    this.contact = '';
+    this.flow.reset();
+  }
+
+  private async loadMethods(): Promise<void> {
+    this.submitting = true;
     this.error = '';
-    AppServices.instance.auth.requestCode(this.phone).then(() => {
-      this.sending = false;
-      this.codeSent = true;
-      this.countdown = 60;
-      this.timer = setInterval(() => {
-        this.countdown -= 1;
-        if (this.countdown <= 0) {
-          clearInterval(this.timer);
-          this.timer = -1;
-        }
-      }, 1000);
-    }).catch((e: Error) => {
-      this.sending = false;
-      this.error = `发送失败：${e.message}`;
+    try {
+      this.primary = await this.flow.initialize();
+      this.kind = this.primary;
+      if (!this.kind) this.error = '当前区域没有可用的验证码登录方式';
+    } catch (_) {
+      this.error = '无法获取登录方式，请检查网络';
+    } finally { this.submitting = false; }
+  }
+
+  private openLegal(privacy: boolean): void {
+    const context = getContext(this) as common.UIAbilityContext;
+    context.startAbility({ action: 'ohos.want.action.viewData', uri: legalLink(privacy) }).catch(() => {
+      uiToast(this.getUIContext(), '无法打开链接');
     });
   }
 
-  private login(): void {
-    if (this.phone.length < 6 || this.code.length < 4 || this.submitting) {
-      return;
+  private accept(value: boolean): void {
+    this.accepted = value;
+    if (value) {
+      const store = preferences.getPreferencesSync(getContext(this), { name: 'privacy_consent' });
+      store.putSync('accepted', true);
+      void store.flush().catch((): void => {});
     }
+  }
+
+  private challenge(): Promise<string> {
+    return new Promise<string>((resolve) => {
+      this.resolveCaptcha = resolve;
+      this.challengeOpen = true;
+    });
+  }
+
+  private endChallenge(value: string): void {
+    this.challengeOpen = false;
+    const resolve = this.resolveCaptcha;
+    this.resolveCaptcha = undefined;
+    resolve?.(value);
+  }
+
+  private showFailure(error: Object): void {
+    const code = error instanceof AuthApiError ? error.code : '';
+    if (code === 'ACCOUNT_DELETION_PENDING') this.error = '账号正在等待注销，请重新登录以撤销注销';
+    else if (code === 'ACCOUNT_DELETION_PROCESSING') this.error = '账号注销处理中，暂时无法登录';
+    else if (code === 'RATE_LIMITED' || code === 'HTTP_429') this.error = '操作过于频繁，请稍后再试';
+    else if (code === 'EMAIL_UNAVAILABLE') this.error = '此邮箱不支持验证码登录';
+    else if (code.startsWith('CAPTCHA_')) this.error = '人机验证失败，请重新验证';
+    else if (code.includes('CODE') || code === 'HTTP_400') this.error = '验证码错误或已过期';
+    else this.error = '登录请求失败，请稍后再试';
+  }
+
+  private async sendCode(): Promise<void> {
+    const identifier = loginIdentifier(this.kind, this.contact);
+    if (!identifier || this.submitting || (this.codeSent && this.countdown > 0)) return;
     this.submitting = true;
     this.error = '';
-    AppServices.instance.auth.loginWithCode(this.phone, this.code).then(() => {
-      // 登录成功：连接 relay 并进入首页。
-      AppServices.instance.client.start();
-      router.replaceUrl({ url: 'pages/TaskListPage' });
-    }).catch((e: Error) => {
+    const epoch = AppServices.instance.auth.sessionEpoch;
+    const current = (): boolean => this.active && epoch === AppServices.instance.auth.sessionEpoch;
+    try {
+      if (!this.accepted) {
+        const agree = await uiConfirm(this.getUIContext(), uiConfirmCopy('服务协议与隐私政策',
+          '请阅读并同意《服务协议》和《隐私政策》后继续。', '同意并继续', '取消'));
+        if (!agree || !current()) return;
+        this.accept(true);
+      }
+      if (this.previous.status === 'binding_required') await this.flow.binding(this.previous, identifier);
+      else if (!await this.flow.send(this.kind, identifier, !this.codeSent, () => this.challenge(), current)) return;
+      if (!current()) return;
+      this.codeSent = true;
+      this.code = '';
+      this.countdown = 60;
+      const until = Date.now() + 60000;
+      clearInterval(this.timer);
+      this.timer = setInterval(() => {
+        this.countdown = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+        if (!this.countdown) clearInterval(this.timer);
+      }, 1000);
+    } catch (error) {
+      if (current()) this.showFailure(error as Error);
+    } finally { this.submitting = false; }
+  }
+
+  private async submitCode(selected: string = ''): Promise<void> {
+    if (this.submitting) return;
+    this.submitting = true;
+    this.error = '';
+    const auth = AppServices.instance.auth;
+    const epoch = auth.sessionEpoch;
+    try {
+      const next = await this.flow.submit(this.previous, this.kind, loginIdentifier(this.kind, this.contact),
+        this.code, await auth.ensureDeviceId(), selected);
+      if (!this.active || epoch !== auth.sessionEpoch) return;
+      if (next.status === 'ok') {
+        this.activating = true;
+        await auth.acceptLogin(next, epoch);
+        await enterAccount();
+      } else if (['select_account', 'signup_required', 'binding_required'].includes(next.status)) {
+        this.previous = next;
+        this.code = '';
+        this.codeSent = false;
+        if (next.status === 'binding_required') {
+          this.contact = '';
+          this.kind = next.bindType;
+        }
+      } else this.error = '此账号需要当前版本不支持的登录方式';
+    } catch (error) {
+      this.showFailure(error as Error);
+    } finally {
+      this.activating = false;
       this.submitting = false;
-      this.error = `登录失败：${e.message}`;
-    });
+    }
+  }
+
+  @Builder
+  private captchaSheet() {
+    LoginCaptcha({ kind: this.kind, finish: (value: string) => this.endChallenge(value) })
   }
 
   build() {
@@ -144,6 +267,7 @@ struct LoginPage {
         .objectFit(ImageFit.Contain)
         .position({ x: 0, y: 12 })
 
+      Scroll() {
       Column({ space: 16 }) {
         Image($r('app.media.login_wordmark'))
           .width(160)
@@ -181,49 +305,71 @@ struct LoginPage {
         }
 
         Column({ space: 16 }) {
-          TextInput({ placeholder: '手机号', text: this.phone })
-            .type(InputType.PhoneNumber)
-            .onChange((v: string) => {
-              this.phone = v;
-            })
-            .width('100%')
-
-          Row({ space: 8 }) {
-            TextInput({ placeholder: '验证码', text: this.code })
-              .type(InputType.Number)
-              .onChange((v: string) => {
-                this.code = v;
-              })
-              .layoutWeight(1)
-            Button(this.codeSent && this.countdown > 0 ? `${this.countdown}s` : '获取验证码')
-              .enabled(!this.sending && this.countdown <= 0)
-              .onClick(() => this.sendCode())
+          if (!this.kind) {
+            if (this.submitting) {
+              LoadingProgress().width(32).height(32)
+            } else {
+              Button('重新加载').onClick(() => { void this.loadMethods(); })
+            }
+          } else if (this.previous.status === 'select_account') {
+            Text('选择账号').fontColor($r('app.color.text_primary'))
+            ForEach(this.previous.accounts, (row: LoginMember) => {
+              Button((row.displayName || row.email) + (row.orgName ? ' · ' + row.orgName : ''))
+                .enabled(!this.submitting).width('100%').onClick(() => { void this.submitCode(row.id); })
+            }, (row: LoginMember): string => JSON.stringify(row))
+          } else if (this.previous.status === 'signup_required') {
+            Text('使用 ' + this.previous.targetMasked + ' 注册新账号？').fontColor($r('app.color.text_primary'))
+            Button('确认注册').enabled(!this.submitting).onClick(() => { void this.submitCode(); })
+          } else if (!this.codeSent) {
+            if (this.previous.status === 'binding_required') {
+              Text(this.kind === 'phone' ? '绑定手机号' : '绑定邮箱').fontColor($r('app.color.text_primary'))
+            }
+            TextInput({ placeholder: this.kind === 'phone' ? '+86 手机号' : '邮箱', text: this.contact })
+              .type(this.kind === 'phone' ? InputType.PhoneNumber : InputType.Email).enabled(!this.submitting)
+              .onChange((v: string) => { this.contact = this.kind === 'phone' ? phoneDigits(v) : v; })
+            Button('获取验证码').width('100%').enabled(!this.submitting && !!loginIdentifier(this.kind, this.contact))
+              .onClick(() => { void this.sendCode(); })
+            Row() {
+              Checkbox().select(this.accepted).onChange((v: boolean) => this.accept(v))
+              Text() {
+                Span('已阅读并同意')
+                Span('《服务协议》').fontColor($r('sys.color.ohos_id_color_emphasize')).onClick(() => this.openLegal(false))
+                Span('和')
+                Span('《隐私政策》').fontColor($r('sys.color.ohos_id_color_emphasize')).onClick(() => this.openLegal(true))
+              }.fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+            }.enabled(!this.submitting)
+          } else {
+            Text('验证码已发送至 ' + this.contact).fontColor($r('app.color.text_secondary'))
+            Row({ space: 8 }) {
+              TextInput({ placeholder: '六位验证码', text: this.code }).type(InputType.Number).maxLength(6)
+                .enabled(!this.submitting).onChange((v: string) => { this.code = v.replace(/\D/g, ''); }).layoutWeight(1)
+              Button(this.countdown ? this.countdown + 's' : '重新发送')
+                .enabled(!this.submitting && !this.countdown).onClick(() => { void this.sendCode(); })
+            }
+            Button(this.previous.status === 'binding_required' ? '确认绑定' : '登录')
+              .enabled(!this.submitting && this.code.length === 6).width('100%').onClick(() => { void this.submitCode(); })
           }
-          .width('100%')
-
-          if (this.error.length > 0) {
-            Text(this.error)
-              .fontSize(12)
-              .fontColor($r('app.color.danger'))
-              .width('100%')
+          if (this.error) {
+            Text(this.error).fontSize(uiFontSize(13)).fontColor($r('app.color.danger'))
           }
-
-          Button(this.submitting ? '登录中…' : '登录')
-            .enabled(!this.submitting && this.phone.length >= 6 && this.code.length >= 4)
-            .width('100%')
-            .onClick(() => this.login())
+          if (this.codeSent || this.previous.status) {
+            Button('返回上一步').enabled(!this.submitting).onClick(() => this.goBack())
+          } else if (this.adding) {
+            Button('取消添加').enabled(!this.activating).onClick(() => router.back())
+          }
         }
         .width('85%')
         .constraintSize({ maxWidth: 540 })
         .margin({ top: 32 })
       }
       .width('100%')
-      .height('100%')
       .alignItems(HorizontalAlign.Center)
       .padding({ top: 136, left: 16, right: 16, bottom: 24 })
+      }.width('100%').height('100%')
     }
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_page'))
+    .bindSheet($$this.challengeOpen, this.captchaSheet(), uiSheetOptions('人机验证', () => this.endChallenge('')))
   }
 }
