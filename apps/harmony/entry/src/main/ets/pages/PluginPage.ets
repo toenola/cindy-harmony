@@ -1,3 +1,4 @@
+import { harmonyV12String } from '../core/HarmonyStrings';
 import { util } from '@kit.ArkTS';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
@@ -6,9 +7,9 @@ import { Directory, ManagedDevice } from '../core/management/Directory';
 import { computer, pluginSession, PluginSession, PluginState, MarketItem, PluginRow } from '../core/management/portable';
 
 const SCOPES: string[] = ['all', 'official', 'community', 'organization', 'custom'];
-const TITLES: string[] = ['全部', '官方', '社区', '组织', '自定义'];
-const PHASE: Record<string, string> = { 'unknown': '结果未知，请查询原操作', 'running': '正在执行',
-  'confirmation': '需要确认', 'failed': '操作失败', 'succeeded': '操作成功', 'cancelled': '操作已取消' };
+const TITLES: string[] = ['v160_plugin_all', 'v160_plugin_official', 'v160_plugin_community', 'v160_plugin_organization', 'v160_plugin_custom'];
+const PHASE: Record<string, string> = { 'unknown': 'v160_plugin_unknown', 'running': 'v160_plugin_running',
+  'confirmation': 'v160_plugin_confirmation', 'failed': 'v160_plugin_failed', 'succeeded': 'v160_plugin_success', 'cancelled': 'v160_plugin_cancelled' };
 
 @Entry
 @Component
@@ -47,13 +48,13 @@ struct PluginPage {
       const id = (router.getParams() as Record<string, string>)?.['deviceId'];
       const row = this.devices.find((item: ManagedDevice): boolean => item.deviceId === id);
       if (row && this.active) await this.chooseHost(row);
-    } catch (_) { this.error = '无法读取电脑目录'; }
+    } catch (_) { this.error = harmonyV12String(getContext(this), 'v160_plugin_directory'); }
     finally { this.busy = false; }
   }
 
   private async chooseHost(row: ManagedDevice): Promise<void> {
     if (!row.online || !row.remoteControlEnabled) {
-      this.error = row.online ? '电脑未授权远程控制' : '电脑已离线';
+      this.error = row.online ? harmonyV12String(getContext(this), 'v160_plugin_denied') : harmonyV12String(getContext(this), 'v160_plugin_offline');
       return;
     }
     this.session?.leave();
@@ -94,21 +95,21 @@ struct PluginPage {
         const page = await session.catalog(SCOPES[this.filter], this.query, this.cursor);
         this.cursor = page.cursor;
         this.items = this.items.concat(page.items);
-        if (page.error) this.error = '部分来源暂不可用';
+        if (page.error) this.error = harmonyV12String(getContext(this), 'v160_plugin_partial');
       } else if (row) {
         this.detail = await session.select(row);
-        this.installLabel = row.installState === 'update-available' ? '更新' : row.installState === 'not-installed' ? '安装' : '';
+        this.installLabel = row.installState === 'update-available' ? harmonyV12String(getContext(this), 'v160_plugin_update') : row.installState === 'not-installed' ? harmonyV12String(getContext(this), 'v160_plugin_install') : '';
       } else if (kind === 'install') await session.install();
       else {
-        if (kind === 'remove' && !await uiConfirm(this.getUIContext(), uiConfirmCopy('卸载插件',
-          '确认从这台电脑卸载 ' + id + '？', '卸载', '取消'))) return;
+        if (kind === 'remove' && !await uiConfirm(this.getUIContext(), uiConfirmCopy(harmonyV12String(getContext(this), 'v160_plugin_remove'),
+          harmonyV12String(getContext(this), 'v160_plugin_confirm', id), harmonyV12String(getContext(this), 'v160_plugin_uninstall'), harmonyV12String(getContext(this), 'v160_plugin_cancel')))) return;
         if (kind === 'yes' && id.includes('"runningEngineTurnCount"') &&
-          !await uiConfirm(this.getUIContext(), uiConfirmCopy('中断运行中的任务',
-            '此操作将中断正在使用插件引擎的任务。', '中断并继续', '取消'))) return;
+          !await uiConfirm(this.getUIContext(), uiConfirmCopy(harmonyV12String(getContext(this), 'v160_plugin_interrupt'),
+            harmonyV12String(getContext(this), 'v160_plugin_warning'), harmonyV12String(getContext(this), 'v160_plugin_continue'), harmonyV12String(getContext(this), 'v160_plugin_cancel')))) return;
         await session.act(kind, id);
       }
     } catch (e) {
-      this.error = (e as Error).message.includes('CHANGED') ? '插件或来源已变化，请刷新' : '请求失败，请检查电脑和插件来源';
+      this.error = (e as Error).message.includes('CHANGED') ? harmonyV12String(getContext(this), 'v160_plugin_changed') : harmonyV12String(getContext(this), 'v160_plugin_error');
     } finally {
       this.busy = false;
       this.changed();
@@ -122,7 +123,7 @@ struct PluginPage {
       Column({ space: 10 }) {
         Text(row.name + ' · ' + row.version).fontWeight(FontWeight.Medium)
         Row({ space: 8 }) {
-          Button(row.enabled ? '停用' : '启用').onClick(() => { void this.run(row.enabled ? 'disable' : 'enable', row.id); })
+          Button(row.enabled ? harmonyV12String(getContext(this), 'v160_plugin_disable') : harmonyV12String(getContext(this), 'v160_plugin_enable')).onClick(() => { void this.run(row.enabled ? 'disable' : 'enable', row.id); })
           if (!row.builtin) { Button($r('app.string.acct_plugins_management_uninstall')).onClick(() => { void this.run('remove', row.id); }) }
         }
         if (row.ui) {
@@ -143,7 +144,7 @@ struct PluginPage {
       Button($r('app.string.acct_common_skillhub_detail_back_market')).onClick(() => { this.detail = ''; })
     } else {
       Row({ space: 8 }) {
-        Select(TITLES.map((v: string): SelectOption => ({ value: v }))).value(TITLES[this.filter])
+        Select(TITLES.map((v: string): SelectOption => ({ value: harmonyV12String(getContext(this), v) }))).value(harmonyV12String(getContext(this), TITLES[this.filter]))
           .onSelect((i: number) => { this.filter = i; void this.run('search'); })
         TextInput({ text: this.query, placeholder: $r('app.string.acct_plugins_search') }).layoutWeight(1).maxLength(100)
           .onChange((v: string) => { this.query = v; this.cursor = ''; })
@@ -153,8 +154,8 @@ struct PluginPage {
       ForEach(this.items, (item: MarketItem) => {
         Column({ space: 6 }) {
           Text(item.name + ' · ' + item.version).fontWeight(FontWeight.Medium)
-          Text(item.installState === 'conflict' ? '同名冲突' : item.sourceType !== 'server' && !item.sourceIdentity ?
-            '无法验证来源' : item.installState === 'update-available' ? '可更新' : item.installState === 'installed' ? '已安装' : '查看详情')
+          Text(item.installState === 'conflict' ? harmonyV12String(getContext(this), 'v160_plugin_conflict') : item.sourceType !== 'server' && !item.sourceIdentity ?
+            harmonyV12String(getContext(this), 'v160_plugin_unverified') : item.installState === 'update-available' ? harmonyV12String(getContext(this), 'v160_plugin_available') : item.installState === 'installed' ? harmonyV12String(getContext(this), 'v160_plugin_installed') : harmonyV12String(getContext(this), 'v160_plugin_details'))
         }.padding(16).width('100%').alignItems(HorizontalAlign.Start).backgroundColor($r('app.color.bg_card')).borderRadius(16)
           .onClick(() => { void this.run('select', '', item); })
       }, (item: MarketItem): string => JSON.stringify(item))
@@ -167,8 +168,8 @@ struct PluginPage {
     Navigation() {
       Scroll() {
         Column({ space: 14 }) {
-          Select(this.devices.map((row: ManagedDevice): SelectOption => ({ value: row.name + (row.online ? '' : '（离线）') })))
-            .value(this.devices.find((row: ManagedDevice): boolean => row.deviceId === this.host)?.name || '选择电脑')
+          Select(this.devices.map((row: ManagedDevice): SelectOption => ({ value: row.name + (row.online ? '' : harmonyV12String(getContext(this), 'v160_plugin_suffix')) })))
+            .value(this.devices.find((row: ManagedDevice): boolean => row.deviceId === this.host)?.name || harmonyV12String(getContext(this), 'v160_plugin_select'))
             .enabled(!this.busy && !this.snapshot?.open).onSelect((i: number) => { void this.chooseHost(this.devices[i]); })
           if (this.busy || this.snapshot?.busy) { LoadingProgress().width(32).height(32) }
           if (this.error) { Text(this.error).fontColor($r('app.color.danger')) }
@@ -177,8 +178,8 @@ struct PluginPage {
             Button($r('app.string.acct_mcpApps_retry')).onClick(() => { void this.loadDirectory(); })
           }
           if (this.snapshot) {
-            if (this.snapshot.error) { Text('电脑返回错误  ' + this.snapshot.error) }
-            if (this.snapshot.outcome !== 'idle') { Text(PHASE[this.snapshot.outcome]) }
+            if (this.snapshot.error) { Text(harmonyV12String(getContext(this), 'v160_plugin_host_error') + this.snapshot.error) }
+            if (this.snapshot.outcome !== 'idle') { Text(harmonyV12String(getContext(this), PHASE[this.snapshot.outcome])) }
             if (this.snapshot.open) {
               if (this.snapshot.consent) {
                 Text(this.snapshot.message).lineHeight(24)
@@ -196,7 +197,7 @@ struct PluginPage {
               }
               if (this.market) { this.catalog() } else { this.installedList() }
             } else {
-              Text(this.snapshot.capability === 'unsupported' ? '请更新电脑端以使用插件管理' : '未能读取插件')
+              Text(this.snapshot.capability === 'unsupported' ? harmonyV12String(getContext(this), 'v160_plugin_upgrade') : harmonyV12String(getContext(this), 'v160_plugin_load'))
               Button($r('app.string.acct_devices_management_liveStatus_refreshShort')).onClick(() => { void this.run('refresh'); })
             }
           }

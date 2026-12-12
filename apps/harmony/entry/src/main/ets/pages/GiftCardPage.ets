@@ -1,12 +1,13 @@
+import { harmonyV12String } from '../core/HarmonyStrings';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import { GiftCardClient } from '../core/management/GiftCardClient';
 import { GiftResult } from '../core/management/portable';
 
 const ERRORS: Record<string, string> = {
-  'INVALID': '请检查兑换码或礼品卡链接', 'NOT_FOUND': '找不到这张礼品卡', 'WRONG_REGION': '礼品卡所属地区不同',
-  'PERSONAL_REQUIRED': '请切换到个人账号兑换', 'CLAIMED': '已被他人领取', 'ALREADY_CLAIMED': '已被他人领取',
-  'EXPIRED': '礼品卡已过期', 'VOIDED': '礼品卡已作废', 'RATE_LIMITED': '操作频繁，请稍后再试'
+  'INVALID': 'v160_giftcard_invalid', 'NOT_FOUND': 'v160_giftcard_missing', 'WRONG_REGION': 'v160_giftcard_region',
+  'PERSONAL_REQUIRED': 'v160_giftcard_personal', 'CLAIMED': 'v160_giftcard_claimed', 'ALREADY_CLAIMED': 'v160_giftcard_claimed',
+  'EXPIRED': 'v160_giftcard_expired', 'VOIDED': 'v160_giftcard_voided', 'RATE_LIMITED': 'v160_giftcard_rate'
 };
 
 @Entry
@@ -37,7 +38,7 @@ struct GiftCardPage {
       this.result = await this.client.send(this.input, redeem);
     } catch (e) {
       const reason = ERRORS[(e as Error).message];
-      this.error = reason || '请求失败，请重试';
+      this.error = reason ? harmonyV12String(getContext(this), reason) : harmonyV12String(getContext(this), 'v160_giftcard_error');
       if (reason || !redeem) this.result = null;
     } finally { this.busy = false; }
   }
@@ -46,17 +47,17 @@ struct GiftCardPage {
     Navigation() {
       Column({ space: 16 }) {
         if (this.result) {
-          Text(this.result.card.amount + (this.result.card.destination === 'PROMOTIONAL' ? ' 赠送额度' : ' 购买额度'))
+          Text(this.result.card.amount + (this.result.card.destination === 'PROMOTIONAL' ? harmonyV12String(getContext(this), 'v160_giftcard_bonus') : harmonyV12String(getContext(this), 'v160_giftcard_paid')))
             .fontSize(26).fontWeight(FontWeight.Bold)
-          Text('来自 ' + this.result.card.senderName)
+          Text(harmonyV12String(getContext(this), 'v160_giftcard_from') + this.result.card.senderName)
           if (this.result.card.message) { Text(this.result.card.message) }
-          if (this.result.card.validityDays) { Text('有效期 ' + this.result.card.validityDays + ' 天') }
+          if (this.result.card.validityDays) { Text(harmonyV12String(getContext(this), 'v160_giftcard_valid', String(this.result.card.validityDays))) }
           if (this.result.card.status === 'AVAILABLE') {
-            if (this.result.card.claimDeadline) { Text('领取截止 ' + this.result.card.claimDeadline) }
+            if (this.result.card.claimDeadline) { Text(harmonyV12String(getContext(this), 'v160_giftcard_deadline') + this.result.card.claimDeadline) }
             Button($r('app.string.acct_giftCard_confirmAction')).enabled(!this.busy).onClick(() => { void this.readGift(true); })
           } else {
-            Text(this.result.credit?.state === 'PENDING' ? '已领取，等待到账' : '已领取')
-            if (this.result.credit?.expiresAt) { Text('到期时间 ' + this.result.credit.expiresAt) }
+            Text(this.result.credit?.state === 'PENDING' ? harmonyV12String(getContext(this), 'v160_giftcard_pending') : harmonyV12String(getContext(this), 'v160_giftcard_done'))
+            if (this.result.credit?.expiresAt) { Text(harmonyV12String(getContext(this), 'v160_giftcard_expires') + this.result.credit.expiresAt) }
           }
         } else {
           TextInput({ text: this.input, placeholder: $r('app.string.acct_gift_input') }).enabled(!this.busy)

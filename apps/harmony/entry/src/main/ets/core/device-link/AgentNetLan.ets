@@ -8,6 +8,7 @@ const TYPE = '_cindy-agentnet._udp';
 export class AgentNetLan implements NativeLan {
   private context: common.Context;
   private browser?: mdns.DiscoveryService;
+  private publishing: Promise<void> = Promise.resolve();
   private published?: mdns.LocalServiceInfo;
   private name: string = '';
   private port: number = 0;
@@ -63,12 +64,18 @@ export class AgentNetLan implements NativeLan {
     }
   }
 
-  async updateLan(id: string, txt: string): Promise<void> {
+  updateLan(id: string, txt: string): Promise<void> {
+    const next = this.publishing.then((): Promise<void> => this.publish(id, txt));
+    this.publishing = next.catch((): void => {});
+    return next;
+  }
+
+  private async publish(id: string, txt: string): Promise<void> {
     if (id !== this.name) return;
     if (this.published) {
       const previous = this.published;
-      this.published = undefined;
       await mdns.removeLocalService(this.context, previous);
+      this.published = undefined;
     }
     if (id !== this.name) return;
     const fields = JSON.parse(txt) as Record<string, string>;
@@ -90,14 +97,17 @@ export class AgentNetLan implements NativeLan {
     this.peers.clear();
     const browser = this.browser;
     this.browser = undefined;
-    const previous = this.published;
-    this.published = undefined;
     try {
       browser?.off('serviceFound');
       browser?.off('serviceLost');
       browser?.stopSearchingMDNS();
     } finally {
-      if (previous) await mdns.removeLocalService(this.context, previous);
+      const removal = this.publishing.then(async (): Promise<void> => {
+        if (this.published) await mdns.removeLocalService(this.context, this.published);
+        this.published = undefined;
+      });
+      this.publishing = removal.catch((): void => {});
+      await removal;
     }
   }
 }
