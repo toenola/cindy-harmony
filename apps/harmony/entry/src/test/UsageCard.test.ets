@@ -20,6 +20,46 @@ function snapshot(): UsageSnapshot {
 }
 export default function usageCardTests(): void {
   describe('UsageCard', () => {
+    it('quota_order_hidden_priority_and_daily_series_are_isolated_per_form', 0, async () => {
+      const publisher = new CardPublisher();
+      const store = new UsageCardStore(new CardStorage(), (id: string, data: UsageCardData): Promise<void> => publisher.publish(id, data));
+      await store.setOwner('owner', 1);
+      store.register('quota', '', 4); store.register('daily', '', 3, true);
+      const value = snapshot(); value.sources[0].id = 'a';
+      const other = new UsageSource(); other.kind = 'subscription'; other.id = 'b'; other.name = 'B';
+      value.sources.push(other);
+      const earlier = new UsageDay(); earlier.tokens = [3000]; value.days.unshift(earlier);
+      await store.sync('owner', 1, value, 'pc', 'Computer');
+      await store.configureAccounts('quota', 'owner', ['b', 'b'], []);
+      expect(store.data('quota').source1).assertEqual('B');
+      expect(store.data('quota').accounts.length).assertEqual(2);
+      expect(store.data('quota').dimension).assertEqual(4);
+      await store.configureAccounts('quota', 'owner', ['b'], ['b']);
+      expect(store.data('quota').source1).assertEqual('Subscription');
+      expect(store.data('quota').accounts.length).assertEqual(1);
+      await store.configureAccounts('quota', 'owner', ['b'], ['a', 'b']);
+      expect(store.data('quota').source1).assertEqual('B');
+      expect(store.data('daily').trend.join(',')).assertEqual('50,100');
+      expect(store.data('daily').accounts.length).assertEqual(0);
+      expect(store.data('daily').paid).assertEqual('$0.50');
+    });
+    it('late_snapshot_keeps_newer_values_and_unsupported_computer_can_recover', 0, async () => {
+      const publisher = new CardPublisher();
+      const store = new UsageCardStore(new CardStorage(), (id: string, data: UsageCardData): Promise<void> => publisher.publish(id, data));
+      await store.setOwner('owner', 1); store.register('p', 'pc');
+      const fresh = snapshot(); fresh.updatedAtMs = 3000;
+      await store.sync('owner', 1, fresh, 'pc', 'New');
+      await store.sync('owner', 1, snapshot(), 'pc', 'Old');
+      expect(store.data('p').deviceName).assertEqual('New');
+      await store.markPinnedUnsupported('owner', 1, 'pc');
+      expect(store.data('p').status).assertEqual('unsupported');
+      await store.sync('owner', 1, fresh, 'pc', 'New');
+      expect(store.data('p').status).assertEqual('snapshot');
+      await store.setOwner('other', 2);
+      expect(store.accountOptions('p', 'owner').length).assertEqual(0);
+      store.remove('p');
+      expect(store.refreshTargets().instances.length).assertEqual(0);
+    });
     it('real_snapshot_projects_quota_reset_and_today_usage_without_credentials', 0, async () => {
       const publisher = new CardPublisher(), store = new UsageCardStore(new CardStorage(), (id: string, data: UsageCardData): Promise<void> => publisher.publish(id, data), (): number => 2000);
       await store.setOwner('owner', 1); store.register('form'); await store.sync('owner', 1, snapshot(), 'computer', 'My Computer');

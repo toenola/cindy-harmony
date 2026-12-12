@@ -80,6 +80,12 @@
     ],
     "extensionAbilities": [
       {
+        "name": "UsageWorkSchedulerExtensionAbility",
+        "srcEntry": "./ets/usagework/UsageWorkSchedulerExtensionAbility.ets",
+        "type": "workScheduler",
+        "exported": false
+      },
+      {
         "name": "UsageFormExtensionAbility",
         "srcEntry": "./ets/usageformextension/UsageFormExtensionAbility.ets",
         "type": "form",

@@ -1035,6 +1035,8 @@
     {"name": "usage_tab", "value": "用量"},
     {"name": "usage_title", "value": "用量概览"},
     {"name": "usage_plans", "value": "方案剩余额度"},
+    {"name": "usage_daily_card", "value": "每日用量"},
+    {"name": "usage_daily_trend", "value": "每日 Token 用量趋势与今日费用"},
     {"name": "usage_today", "value": "今天"},
     {"name": "usage_only_device", "value": "仅 %s"},
     {"name": "usage_all_devices", "value": "全部电脑"},
