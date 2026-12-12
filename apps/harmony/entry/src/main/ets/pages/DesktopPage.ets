@@ -1,3 +1,4 @@
+import { DesktopVideo } from '../core/device-link/DesktopVideo';
 import { router } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { AppServices } from '../core/AppServices';
@@ -25,6 +26,11 @@ struct DesktopPage {
   private padWidth: number = 1;
   private padHeight: number = 1;
   private session?: DesktopSession;
+  private video = new DesktopVideo();
+  @State private quality: number = 0;
+  @State private highRate: boolean = false;
+  @State private sound: boolean = false;
+  @State private routeIndex: number = 0;
   private active: boolean = false;
   private unsub: Array<() => void> = [];
 
@@ -43,6 +49,9 @@ struct DesktopPage {
       this.view = JSON.parse(JSON.stringify(state)) as DesktopState;
       if (!state.controlling) this.draft = '';
     });
+    this.video.bind(this.session, device, () => app.auth.getAccessToken(),
+      () => current() && this.active && app.appInForeground && !RelayRoute.instance.custom);
+    this.session.onVideo = (config?: Record<string, Object>): void => this.video.configure(config);
     this.unsub.push(app.onModulePush((id: string, channel: string, payload: Object | undefined) => {
       if (channel === 'app-foreground' && payload === false) void this.session?.stop();
       if (id === device && channel === 'link-closed') void this.session?.stop('电脑连接已断开');
@@ -77,13 +86,54 @@ struct DesktopPage {
     }
   }
 
+  private updateVideo(): void {
+    this.session?.configureVideo(['auto', 'saver', 'hd'][this.quality], this.highRate ? 60 : 30, this.sound,
+      ['auto', 'direct', 'relay'][this.routeIndex]);
+  }
+
+  @Builder
+  mediaOptions() {
+    Scroll() {
+      Row({ space: 8 }) {
+        Text(!this.view.streaming ? '按帧' : this.view.videoPath === 'relay' ? '视频中转' :
+          this.view.videoPath === 'direct' ? '视频直连' : '视频').fontColor($r('app.color.text_secondary'))
+        if (this.view.routing) {
+          Select(this.view.turn || this.routeIndex === 2 ?
+            [{ value: '自动选路' }, { value: '直连' }, { value: '中转' }] :
+            [{ value: '自动选路' }, { value: '直连' }])
+            .selected(this.routeIndex).value(['自动选路', '直连', '中转'][this.routeIndex])
+            .onSelect((index: number) => { this.routeIndex = index; this.updateVideo(); })
+        }
+        if (this.view.videoSettings) {
+          Select([{ value: '自动画质' }, { value: '省流' }, { value: '高清' }])
+            .selected(this.quality).value(['自动画质', '省流', '高清'][this.quality])
+            .onSelect((index: number) => { this.quality = index; this.updateVideo(); })
+          Button(this.highRate ? '60 fps' : '30 fps').onClick(() => { this.highRate = !this.highRate; this.updateVideo(); })
+          if (this.view.systemAudio) {
+            Button(this.sound ? '关闭声音' : '开启声音').onClick(() => { this.sound = !this.sound; this.updateVideo(); })
+          }
+        }
+      }
+    }.width('100%').scrollable(ScrollDirection.Horizontal)
+  }
+
   @Builder
   viewer() {
     Stack() {
-      if (this.view.jpeg) {
+      Web({ src: $rawfile('desktop/video.html'), controller: this.video.controller, incognitoMode: true })
+        .javaScriptAccess(true).fileAccess(false).domStorageAccess(false).geolocationAccess(false)
+        .onlineImageAccess(false).multiWindowAccess(false).mediaPlayGestureAccess(false)
+        .javaScriptProxy({ object: this.video, name: 'CindyVideo', methodList: ['postMessage'], controller: this.video.controller })
+        .onLoadIntercept((event: OnLoadInterceptEvent) => event.data.getRequestUrl() !== 'resource://rawfile/desktop/video.html')
+        .onPermissionRequest((event: OnPermissionRequestEvent) => event.request.deny())
+        .onPageEnd(() => this.video.loaded()).onRenderExited(() => this.video.exited())
+        .width('100%').height('100%').hitTestBehavior(HitTestMode.None)
+        .scale({ x: this.zoom, y: this.zoom }).translate({ x: this.panX, y: this.panY })
+        .opacity(this.view.streaming ? 1 : 0)
+      if (!this.view.streaming && this.view.jpeg) {
         Image(this.view.jpeg).width('100%').height('100%').objectFit(ImageFit.Contain)
           .scale({ x: this.zoom, y: this.zoom }).translate({ x: this.panX, y: this.panY })
-      } else {
+      } else if (!this.view.streaming) {
         Column({ space: 12 }) {
           Text(this.view.phase).fontColor($r('app.color.text_secondary'))
           if (this.view.phase !== '正在连接' && this.view.phase !== '等待画面') {
@@ -171,6 +221,7 @@ struct DesktopPage {
             .selected(this.idleIndex).value(this.idleIndex ? '空闲 ' + MINUTES[this.idleIndex] + ' 分钟' : '不自动断开')
             .onSelect((index: number) => { this.idleIndex = index; this.session?.touch(MINUTES[index]); })
         }.width('100%')
+        this.mediaOptions()
         if (this.view.controlling) { this.touchpad() }
         else if (!this.view.canControl) {
           Text('仅查看，请在电脑上确认输入控制权限').fontColor($r('app.color.text_secondary'))

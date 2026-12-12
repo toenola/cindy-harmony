@@ -63,6 +63,24 @@ export default function desktopTests(): void {
       expect(host.calls.join(',')).assertEqual('capabilities,start,stop');
       expect(session.state.jpeg).assertEqual('');
     });
+    it('video_requires_active_lease_and_never_tunnels_input', 0, async () => {
+      const host = new DesktopHost();
+      const session = host.session();
+      await session.connect();
+      let refused = 0;
+      try { await session.signal({ 'op': 'input', 'lease': 'active' }); } catch (_) { refused++; }
+      try { await session.signal({ 'op': 'ice', 'lease': 'other' }); } catch (_) { refused++; }
+      expect(refused).assertEqual(2);
+      await session.signal({ 'op': 'offer', 'lease': 'active', 'sdp': 'offer' });
+      expect(host.calls.includes('offer')).assertTrue();
+      session.videoActive(true);
+      expect(session.state.streaming).assertTrue();
+      session.videoActive(false);
+      expect(session.state.streaming).assertFalse();
+      await session.stop();
+      session.videoActive(true);
+      expect(session.state.streaming).assertFalse();
+    });
     it('quick_requests_only_accept_navigation_and_are_consumed_once', 0, () => {
       expect(quickRequest('send', '1') === undefined).assertTrue();
       QuickActions.accept('open', '123');
