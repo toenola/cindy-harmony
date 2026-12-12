@@ -1,3 +1,5 @@
+import { UiActionButton, UiActionKind } from './common/UiActions';
+import { UiListRow } from './common/UiList';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import { Candidate, ImportStore, SessionJob, SessionItem, SessionScan, ImportGroup, groupCandidates, importConfirmation } from '../core/tasks/ImportStore';
@@ -16,7 +18,7 @@ export struct SessionImportControl {
     } })
   }
   build() {
-    Button($r('app.string.vh_sessions')).enabled(this.online).onClick(() => { this.shown = true; })
+    UiListRow({ label: $r('app.string.vh_sessions'), rowEnabled: this.online, showChevron: true, onRowClick: () => { this.shown = true; } })
       .bindSheet($$this.shown, this.panel(), uiSheetOptions($r('app.string.vh_sessions'), () => { this.shown = false; }, SheetSize.LARGE))
   }
 }
@@ -111,15 +113,14 @@ struct SessionImportPanel {
       if (this.error) { Text($r('app.string.vh_error')) }
       if (this.busy) { LoadingProgress().width(32) }
       if (this.job?.status === 'running') {
-        Button($r('app.string.vh_cancel')).enabled(this.online && !this.busy).onClick(() => { void this.action(true); })
+        UiActionButton({ label: $r('app.string.vh_cancel'), actionEnabled: this.online && !this.busy, onAction: () => { void this.action(true); } })
       } else {
         TextInput({ placeholder: $r('app.string.vh_search'), text: this.query }).onChange((v: string) => { this.query = v; })
         if (this.confirm) { Text($r('app.string.vh_confirm_many')) }
         Row({ space: 8 }) {
-          Button($r('app.string.vh_refresh')).enabled(this.online && !this.busy).onClick(() => { void this.scan(true); })
+          UiActionButton({ label: $r('app.string.vh_refresh'), actionEnabled: this.online && !this.busy, onAction: () => { void this.scan(true); } })
           Text(this.selected.length + ' / 400')
-          Button(this.confirm ? $r('app.string.vh_confirm') : $r('app.string.vh_submit'))
-            .enabled(this.online && !this.busy && this.selected.length > 0).onClick(() => { void this.action(false); })
+          UiActionButton({ label: this.confirm ? $r('app.string.vh_confirm') : $r('app.string.vh_submit'), kind: UiActionKind.Primary, actionEnabled: this.online && !this.busy && this.selected.length > 0, onAction: () => { void this.action(false); } })
         }
       }
       List({ space: 8 }) {
@@ -131,7 +132,7 @@ struct SessionImportPanel {
                 Text(this.status(item))
                 Text(item.status === 'ready' ? item.harnessLabel || item.harness : String(item.messagesWritten))
                 if (item.status === 'ready' && item.sessionId && this.job?.status !== 'running') {
-                  Button($r('app.string.vh_open')).onClick(() => this.open(item.sessionId))
+                  UiActionButton({ label: $r('app.string.vh_open'), onAction: () => this.open(item.sessionId) })
                 }
               }
             }.alignItems(HorizontalAlign.Start)

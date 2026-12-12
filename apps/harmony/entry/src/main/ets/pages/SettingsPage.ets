@@ -1,6 +1,7 @@
+import { SettingsHeader } from '../components/common/SettingsHeader';
 import { WallpaperControl } from '../components/WallpaperLayer';
 import { AppIconChoice } from '../components/auth/AppIconChoice';
-import { UserBubblePanel } from '../components/auth/UserBubblePanel';
+import { UserBubblePanel, UserBubbleEditor } from '../components/auth/UserBubblePanel';
 import { AppearanceControls } from '../components/auth/AppearanceControls';
 import { AccountControls } from '../components/auth/AccountControls';
 import { legalLink } from '../core/auth/LoginFlow';
@@ -96,7 +97,7 @@ struct SettingsPage {
 
   @Builder
   readingAppearanceGroup() {
-    UiListGroup({ outlined: true, heading: '', headingHidden: true,
+    UiListGroup({ outlined: true, heading: $r('app.string.appearance_group_reading'),
       footer: $r('app.string.reading_appearance_local') }) {
       Column({ space: 8 }) {
         Text($r('app.string.reading_appearance_size')).fontSize(UI_FONT_BODY)
@@ -600,15 +601,7 @@ struct SettingsPage {
 
   @Builder
   private pageHeader(title: Resource | null, onBack: () => void) {
-    Row({ space: 4 }) {
-      UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: getContext(this).resourceManager.getStringSync($r('app.string.acct_remoteDesktop_back').id), onAction: onBack })
-      Text(title ?? this.categoryTitle(this.category)).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
-        .fontColor($r('sys.color.font_primary')).layoutWeight(1).accessibilityGroup(true)
-    }
-    .width('100%')
-    .alignItems(VerticalAlign.Center)
-    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-    .padding({ left: 8, right: 16 })
+    SettingsHeader({ heading: title ?? this.categoryTitle(this.category), goBack: onBack })
   }
 
   @Builder
@@ -911,13 +904,14 @@ struct SettingsPage {
   private homeList() {
     Column({ space: 20 }) {
       this.accountHeader()
-      AccountControls({ loggingOut: this.loggingOut })
       UiCard({ inset: 0, outlined: true }) {
-        UiListRow({ label: $r('app.string.acct_devices_management_title'), onRowClick: () => { void router.pushUrl({ url: 'pages/DevicePage' }); } })
+        AccountControls({ loggingOut: this.loggingOut })
         this.settingsDivider()
-        UiListRow({ label: $r('app.string.acct_plugins'), onRowClick: () => { void router.pushUrl({ url: 'pages/PluginPage' }); } })
+        UiListRow({ label: $r('app.string.acct_devices_management_title'), showChevron: true, onRowClick: () => { void router.pushUrl({ url: 'pages/DevicePage' }); } })
         this.settingsDivider()
-        UiListRow({ label: $r('app.string.acct_giftCard_action'), onRowClick: () => { void router.pushUrl({ url: 'pages/GiftCardPage' }); } })
+        UiListRow({ label: $r('app.string.acct_plugins'), showChevron: true, onRowClick: () => { void router.pushUrl({ url: 'pages/PluginPage' }); } })
+        this.settingsDivider()
+        UiListRow({ label: $r('app.string.acct_giftCard_action'), showChevron: true, onRowClick: () => { void router.pushUrl({ url: 'pages/GiftCardPage' }); } })
       }
 
       UiCard({ inset: 0, outlined: true }) {
@@ -941,9 +935,13 @@ struct SettingsPage {
       if (this.category === 'notifications') {
         this.notificationsGroup()
       } else if (this.category === 'appearance') {
-        AppearanceControls()
-        WallpaperControl()
-        UserBubblePanel()
+        UiListGroup({ outlined: true, heading: $r('app.string.appearance_group_display') }) {
+          AppearanceControls()
+        }
+        WallpaperControl({ inlineChoices: true })
+        UiListGroup({ outlined: true, heading: $r('app.string.appearance_group_bubble') }) {
+          UserBubblePanel({ showEditor: () => { this.bubbleOpen = true; } })
+        }
         AppIconChoice()
         this.readingAppearanceGroup()
       } else if (this.category === 'voice') {
@@ -1286,7 +1284,10 @@ struct SettingsPage {
     .backgroundColor($r('app.color.bg_page'))
   }
 
+  @State private bubbleOpen: boolean = false;
+
   onBackPress(): boolean {
+    if (this.bubbleOpen) { this.bubbleOpen = false; return true; }
     if (this.screen === 'main' && this.settingsSplit() && settingsCategoryOwnsScroll(this.category)) {
       return this.providerShareBack?.() ?? false;
     }
@@ -1312,6 +1313,9 @@ struct SettingsPage {
     Stack() {
       if (this.pageWidth > 0) {
         this.activeScreen()
+      }
+      if (this.bubbleOpen) {
+        UserBubbleEditor({ close: () => { this.bubbleOpen = false; } })
       }
     }
     .width('100%')

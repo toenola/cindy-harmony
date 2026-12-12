@@ -1,3 +1,7 @@
+import { SettingsHeader } from '../components/common/SettingsHeader';
+import { UiCard } from '../components/common/UiList';
+import { UiActionButton, UiActionKind } from '../components/common/UiActions';
+import { UI_SPACE_PAGE, UI_SPACE_GROUP, UI_FONT_TITLE_M, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
@@ -44,29 +48,36 @@ struct GiftCardPage {
   }
 
   build() {
-    Navigation() {
-      Column({ space: 16 }) {
-        if (this.result) {
-          Text(this.result.card.amount + (this.result.card.destination === 'PROMOTIONAL' ? harmonyV12String(getContext(this), 'v160_giftcard_bonus') : harmonyV12String(getContext(this), 'v160_giftcard_paid')))
-            .fontSize(26).fontWeight(FontWeight.Bold)
-          Text(harmonyV12String(getContext(this), 'v160_giftcard_from') + this.result.card.senderName)
-          if (this.result.card.message) { Text(this.result.card.message) }
-          if (this.result.card.validityDays) { Text(harmonyV12String(getContext(this), 'v160_giftcard_valid', String(this.result.card.validityDays))) }
-          if (this.result.card.status === 'AVAILABLE') {
-            if (this.result.card.claimDeadline) { Text(harmonyV12String(getContext(this), 'v160_giftcard_deadline') + this.result.card.claimDeadline) }
-            Button($r('app.string.acct_giftCard_confirmAction')).enabled(!this.busy).onClick(() => { void this.readGift(true); })
-          } else {
-            Text(this.result.credit?.state === 'PENDING' ? harmonyV12String(getContext(this), 'v160_giftcard_pending') : harmonyV12String(getContext(this), 'v160_giftcard_done'))
-            if (this.result.credit?.expiresAt) { Text(harmonyV12String(getContext(this), 'v160_giftcard_expires') + this.result.credit.expiresAt) }
+    Column() {
+      SettingsHeader({ heading: $r('app.string.acct_giftCard_action'), goBack: () => router.back() })
+      Scroll() {
+        Column({ space: UI_SPACE_PAGE }) {
+          UiCard({ outlined: true }) {
+            Column({ space: UI_SPACE_GROUP }) {
+              if (this.result) {
+                Text(this.result.card.amount + (this.result.card.destination === 'PROMOTIONAL' ? harmonyV12String(getContext(this), 'v160_giftcard_bonus') : harmonyV12String(getContext(this), 'v160_giftcard_paid')))
+                  .fontSize(UI_FONT_TITLE_M).fontWeight(FontWeight.Bold)
+                Text(harmonyV12String(getContext(this), 'v160_giftcard_from') + this.result.card.senderName)
+                if (this.result.card.message) { Text(this.result.card.message) }
+                if (this.result.card.validityDays) { Text(harmonyV12String(getContext(this), 'v160_giftcard_valid', String(this.result.card.validityDays))) }
+                if (this.result.card.status === 'AVAILABLE') {
+                  if (this.result.card.claimDeadline) { Text(harmonyV12String(getContext(this), 'v160_giftcard_deadline') + this.result.card.claimDeadline) }
+                  UiActionButton({ label: $r('app.string.acct_giftCard_confirmAction'), kind: UiActionKind.Primary, actionEnabled: !this.busy, onAction: () => { void this.readGift(true); } }).width('100%')
+                } else {
+                  Text(this.result.credit?.state === 'PENDING' ? harmonyV12String(getContext(this), 'v160_giftcard_pending') : harmonyV12String(getContext(this), 'v160_giftcard_done'))
+                  if (this.result.credit?.expiresAt) { Text(harmonyV12String(getContext(this), 'v160_giftcard_expires') + this.result.credit.expiresAt) }
+                }
+              } else {
+                TextInput({ text: this.input, placeholder: $r('app.string.acct_gift_input') }).enabled(!this.busy)
+                  .onChange((v: string) => { this.input = v; })
+                UiActionButton({ label: $r('app.string.acct_gift_view'), kind: UiActionKind.Primary, actionEnabled: !this.busy && !!this.input.trim(), onAction: () => { void this.readGift(false); } }).width('100%')
+              }
+              if (this.error) { Text(this.error).fontColor($r('app.color.danger')) }
+              if (this.busy) { LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN) }
+            }.width('100%').alignItems(HorizontalAlign.Start)
           }
-        } else {
-          TextInput({ text: this.input, placeholder: $r('app.string.acct_gift_input') }).enabled(!this.busy)
-            .onChange((v: string) => { this.input = v; })
-          Button($r('app.string.acct_gift_view')).enabled(!this.busy && !!this.input.trim()).onClick(() => { void this.readGift(false); })
-        }
-        if (this.error) { Text(this.error).fontColor($r('app.color.danger')) }
-        if (this.busy) { LoadingProgress().width(32).height(32) }
-      }.padding(16).width('100%')
-    }.title($r('app.string.acct_giftCard_action')).titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
+        }.padding(UI_SPACE_PAGE).width('100%')
+      }.align(Alignment.Top).width('100%').layoutWeight(1)
+    }.width('100%').height('100%')
   }
 }

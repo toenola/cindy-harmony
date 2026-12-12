@@ -1,3 +1,4 @@
+import { UiListRow } from '../common/UiList';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../../core/AppServices';
@@ -87,9 +88,8 @@ export struct AccountControls {
   }
 
   build() {
-    Button($r('app.string.acct_switch')).enabled(!this.loggingOut && !this.busy).width('100%')
-      .backgroundColor($r('app.color.bg_card')).fontColor($r('app.color.text_primary'))
-      .onClick(() => { void this.openAccounts(); })
+    UiListRow({ label: $r('app.string.acct_switch'), showChevron: true, rowEnabled: !this.loggingOut && !this.busy,
+      onRowClick: () => { void this.openAccounts(); } })
       .bindSheet($$this.visible, this.accountSheet(), uiSheetOptions($r('app.string.v160_accounts_switch'), () => { this.visible = false; }))
   }
 }

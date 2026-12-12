@@ -1877,6 +1877,9 @@
     {"name": "v160_plugin_requested", "value": "請求"},
     {"name": "v160_plugin_added_label", "value": "新增"},
     {"name": "v160_plugin_removed_label", "value": "移除"},
-    {"name": "v160_plugin_permissions_label", "value": "權限"}
+    {"name": "v160_plugin_permissions_label", "value": "權限"},
+    {"name": "appearance_group_display", "value": "顯示"},
+    {"name": "appearance_group_bubble", "value": "訊息氣泡"},
+    {"name": "appearance_group_reading", "value": "閱讀"}
   ]
 }

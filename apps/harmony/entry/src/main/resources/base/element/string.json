@@ -2279,6 +2279,9 @@
     {"name": "v160_plugin_requested", "value": "请求"},
     {"name": "v160_plugin_added_label", "value": "新增"},
     {"name": "v160_plugin_removed_label", "value": "移除"},
-    {"name": "v160_plugin_permissions_label", "value": "权限"}
+    {"name": "v160_plugin_permissions_label", "value": "权限"},
+    {"name": "appearance_group_display", "value": "显示"},
+    {"name": "appearance_group_bubble", "value": "消息气泡"},
+    {"name": "appearance_group_reading", "value": "阅读"}
   ]
 }

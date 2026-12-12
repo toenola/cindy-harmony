@@ -28,6 +28,10 @@ export const UI_CURVE_EXIT: Curve = Curve.EaseIn;
 export const UI_CURVE_MOVE: Curve = Curve.EaseInOut;
 
 
+export const WALLPAPER_GRID_BREAKPOINT = '480vp';
+export const SELECTION_OUTLINE_WIDTH = 2;
+export const SHEET_PRIMARY_ACTION_HEIGHT = 50;
+export const SHEET_DISABLED_OPACITY = 0.45;
 export const GLASS_RIM_WIDTH = '1px';
 export const STATUS_CAPSULE_BORDER_WIDTH = 0.5;
 export const LOCAL_STATUS_BORDER_WIDTH = 1;

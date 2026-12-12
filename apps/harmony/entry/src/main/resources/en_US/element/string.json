@@ -1877,6 +1877,9 @@
     {"name": "v160_plugin_requested", "value": "Requested"},
     {"name": "v160_plugin_added_label", "value": "Added"},
     {"name": "v160_plugin_removed_label", "value": "Removed"},
-    {"name": "v160_plugin_permissions_label", "value": "Permissions"}
+    {"name": "v160_plugin_permissions_label", "value": "Permissions"},
+    {"name": "appearance_group_display", "value": "Display"},
+    {"name": "appearance_group_bubble", "value": "Message bubbles"},
+    {"name": "appearance_group_reading", "value": "Reading"}
   ]
 }
