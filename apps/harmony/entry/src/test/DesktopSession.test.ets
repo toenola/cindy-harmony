@@ -28,6 +28,14 @@ class DesktopHost {
 
 export default function desktopTests(): void {
   describe('DesktopSession', () => {
+    it('missing_display_list_reports_missing_screen_before_capture', 0, async () => {
+      const session = new DesktopSession(async (): Promise<Object> => {
+        const caps: Record<string, Object> = { 'enabled': true, 'version': 1 };
+        return caps;
+      }, (_state: DesktopState): void => {});
+      await session.connect();
+      expect(session.state.phase).assertEqual('missing');
+    });
     it('disabled_host_never_starts_capture', 0, async () => {
       const host = new DesktopHost();
       host.enabled = false;

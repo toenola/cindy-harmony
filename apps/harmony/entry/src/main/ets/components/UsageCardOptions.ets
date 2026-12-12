@@ -53,13 +53,18 @@ export struct UsageCardOptions {
           Select([{ value: $r('app.string.sys_auto') } as SelectOption].concat(this.devices.map((row: PresenceSnapshot): SelectOption =>
             ({ value: row.selfName || row.deviceName } as SelectOption))))
             .selected(this.devices.findIndex((row: PresenceSnapshot): boolean => row.deviceId === this.device) + 1)
-            .onSelect((index: number) => { this.onDevice(index ? this.devices[index - 1].deviceId : ''); })
+            .onSelect((index: number) => {
+              const next = index ? this.devices[index - 1]?.deviceId : '';
+              if (next !== undefined && next !== this.device) this.onDevice(next);
+            })
         }.width('100%')
         ForEach(this.accounts, (row: CardAccount) => {
           Row() {
             Text(row.name).layoutWeight(1).fontColor($r('app.color.text_secondary'))
             Select([{ value: $r('app.string.sys_default') }, { value: $r('app.string.sys_pin') }, { value: $r('app.string.sys_hide') }]).selected(this.mode(row.id))
-              .onSelect((index: number) => { void this.choose(row.id, index); })
+              .onSelect((index: number) => {
+                if (index !== this.mode(row.id)) void this.choose(row.id, index);
+              })
           }.width('100%')
         }, (row: CardAccount) => JSON.stringify([row.id, row.name, this.mode(row.id)]))
       }

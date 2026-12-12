@@ -91,6 +91,7 @@ export class DesktopSession {
       if (epoch !== this.generation) return;
       if (caps['version'] !== 1) throw new Error('CHANNEL_NOT_ALLOWED');
       if (!caps['enabled']) throw new Error('DESKTOP_DISABLED');
+      if (!Array.isArray(caps['displays'])) throw new Error('DESKTOP_DISPLAY_MISSING');
       const displays = caps['displays'] as DesktopDisplay[];
       const display = displays.find((row: DesktopDisplay): boolean => row.id === displayId) ?? displays[0];
       if (!display) throw new Error('DESKTOP_DISPLAY_MISSING');

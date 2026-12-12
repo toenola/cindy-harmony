@@ -52,7 +52,8 @@ struct DesktopPage {
 
   aboutToAppear(): void {
     const app = AppServices.instance;
-    const device = (router.getParams() as Record<string, string>)['deviceId'];
+    const device = (router.getParams() as Record<string, string>)?.['deviceId'];
+    if (!device) { router.back(); return; }
     const epoch = app.auth.sessionEpoch;
     const route = RelayRoute.instance.generation;
     const current = (): boolean => epoch === app.auth.sessionEpoch && route === RelayRoute.instance.generation;
@@ -118,12 +119,20 @@ struct DesktopPage {
             [{ value: $r('app.string.sys_route') }, { value: $r('app.string.sys_direct') }, { value: $r('app.string.sys_relay') }] :
             [{ value: $r('app.string.sys_route') }, { value: $r('app.string.sys_direct') }])
             .selected(this.routeIndex).value([$r('app.string.sys_route'), $r('app.string.sys_direct'), $r('app.string.sys_relay')][this.routeIndex])
-            .onSelect((index: number) => { this.routeIndex = index; this.updateVideo(); })
+            .onSelect((index: number) => {
+              if (index === this.routeIndex) return;
+              this.routeIndex = index;
+              this.updateVideo();
+            })
         }
         if (this.view.videoSettings) {
           Select([{ value: $r('app.string.sys_quality') }, { value: $r('app.string.sys_saver') }, { value: $r('app.string.sys_hd') }])
             .selected(this.quality).value([$r('app.string.sys_quality'), $r('app.string.sys_saver'), $r('app.string.sys_hd')][this.quality])
-            .onSelect((index: number) => { this.quality = index; this.updateVideo(); })
+            .onSelect((index: number) => {
+              if (index === this.quality) return;
+              this.quality = index;
+              this.updateVideo();
+            })
           Button(this.highRate ? '60 fps' : '30 fps').onClick(() => { this.highRate = !this.highRate; this.updateVideo(); })
           if (this.view.systemAudio) {
             Button(this.sound ? $r('app.string.sys_mute_sound') : $r('app.string.sys_sound')).onClick(() => { this.sound = !this.sound; this.updateVideo(); })
@@ -186,6 +195,7 @@ struct DesktopPage {
             }),
           PanGesture({ fingers: 1 }).onActionStart(() => { this.lastX = 0; this.lastY = 0; })
             .onActionUpdate((event: GestureEvent) => {
+              if (this.padWidth <= 0 || this.padHeight <= 0) return;
               this.session?.move((event.offsetX - this.lastX) / this.padWidth, (event.offsetY - this.lastY) / this.padHeight);
               this.lastX = event.offsetX; this.lastY = event.offsetY;
             }),
@@ -235,7 +245,11 @@ struct DesktopPage {
             })
           Select(MINUTES.map((n: number): SelectOption => ({ value: n ? $r('app.string.sys_minutes', n) : $r('app.string.sys_never') })))
             .selected(this.idleIndex).value(this.idleIndex ? $r('app.string.sys_minutes', MINUTES[this.idleIndex]) : $r('app.string.sys_never'))
-            .onSelect((index: number) => { this.idleIndex = index; this.session?.touch(MINUTES[index]); })
+            .onSelect((index: number) => {
+              if (index === this.idleIndex) return;
+              this.idleIndex = index;
+              this.session?.touch(MINUTES[index]);
+            })
         }.width('100%')
         this.mediaOptions()
         if (this.view.controlling) { this.touchpad() }

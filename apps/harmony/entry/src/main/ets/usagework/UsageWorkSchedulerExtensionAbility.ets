@@ -45,7 +45,8 @@ class UsageJob {
     if (!current()) return;
     if (app.client.getStatus() === 'online') {
       if (await app.loadDevices() && current()) {
-        await refreshUsageCards(store, app.client, app.tasks.deviceList, state.owner, state.generation, current);
+        await refreshUsageCards(store, app.client, app.tasks.deviceList, state.owner, state.generation, current,
+          (device: string): Promise<void> => app.openLink(device));
       }
       return;
     }
@@ -115,8 +116,8 @@ export default class UsageWorkSchedulerExtensionAbility extends WorkSchedulerExt
   private job?: UsageJob;
 
   onWorkStart(_work: workScheduler.WorkInfo): void {
-    const store = createHarmonyUsageCardStore(this.context);
     const app = AppServices.instance;
+    const store = app.usageCards ?? createHarmonyUsageCardStore(this.context);
     const auth = app.usageCards ? app.auth : new AuthStore();
     const job = new UsageJob();
     this.job = job;

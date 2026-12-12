@@ -55,7 +55,23 @@ export struct VoiceCallPanel {
 
   aboutToAppear(): void {
     this.unsubscribe = AppServices.instance.voiceCall.subscribe((state: VoiceState): void => {
-      this.snapshot = JSON.parse(JSON.stringify(state)) as VoiceState;
+      const snapshot = new VoiceState();
+      snapshot.target = state.target;
+      snapshot.phase = state.phase;
+      snapshot.messageId = state.messageId;
+      snapshot.draft = state.draft;
+      snapshot.muted = state.muted;
+      snapshot.changing = state.changing;
+      snapshot.remaining = state.remaining;
+      snapshot.error = state.error;
+      snapshot.model = state.model;
+      snapshot.started = state.started;
+      snapshot.record.callId = state.record.callId;
+      snapshot.record.startedAt = state.record.startedAt;
+      snapshot.record.endedAt = state.record.endedAt;
+      snapshot.record.turns = state.record.turns.slice();
+      snapshot.record.handoffs = state.record.handoffs.slice();
+      this.snapshot = snapshot;
       if (state.phase === 'idle') this.expanded = false;
       if (state.phase === 'idle' || state.phase === 'paused' || state.phase === 'error') {
         clearInterval(this.timer); this.timer = -1;
