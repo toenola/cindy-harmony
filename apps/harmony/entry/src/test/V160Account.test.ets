@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@ohos/hypium';
+import { AuthStore } from '../main/ets/core/auth/AuthStore';
 import { AccountSecrets, AccountVault } from '../main/ets/core/auth/AccountVault';
 import { AuthApi, AuthApiError, LoginOutcome } from '../main/ets/core/auth/AuthApi';
 import { captchaNavigation, captchaResponse, captchaUrl, legalLink, loginIdentifier, loginMethod, LoginFlow,
@@ -26,6 +27,21 @@ class Secrets extends AccountSecrets {
   async remove(key: string): Promise<void> { this.data.delete(key); }
 }
 
+class AuthPreferences extends SecureStore {
+  values: Map<string, string> = new Map();
+  async get(key: string, fallback: string): Promise<string> { return this.values.get(key) ?? fallback; }
+  async set(key: string, value: string): Promise<void> { this.values.set(key, value); }
+  async remove(key: string): Promise<void> { this.values.delete(key); }
+}
+
+class LockedSecrets extends Secrets {
+  locked: string = '';
+  async remove(key: string): Promise<void> {
+    if (key === this.locked) throw new Error('locked');
+    await super.remove(key);
+  }
+}
+
 class Requests extends HarmonyHttp {
   paths: string[] = [];
   inputs: string[] = [];
@@ -41,6 +57,7 @@ class Requests extends HarmonyHttp {
 
 function loginPair(id: string): LoginOutcome {
   const pair = new LoginOutcome();
+  pair.status = 'ok';
   pair.membershipId = id;
   pair.refreshToken = 'mock-refresh-' + id;
   pair.accessToken = 'mock-access-' + id;
@@ -49,6 +66,72 @@ function loginPair(id: string): LoginOutcome {
 
 export default function v160AccountTests(): void {
   describe('V160Account', () => {
+    it('keeps prior session and resumes the original owner when switching cleanup fails', 0, async () => {
+      const store = new AuthPreferences();
+      const secrets = new Secrets();
+      const auth = new AuthStore(store, secrets);
+      await auth.acceptLogin(loginPair('A'), 0);
+      let resumed = '';
+      auth.setResumeAccount(async (): Promise<void> => { resumed = auth.activeMembership; });
+      auth.setLogoutCleanup(async (): Promise<void> => { throw new Error('disk'); });
+      let failed = false;
+      try { await auth.acceptLogin(loginPair('B'), auth.sessionEpoch); } catch (_) { failed = true; }
+      expect(failed).assertTrue();
+      expect(resumed).assertEqual('A');
+      expect(await auth.getAccessToken()).assertEqual('mock-access-A');
+      expect(await new AccountVault(store, secrets).restore()).assertEqual('mock-refresh-A');
+    });
+    it('moves legacy credentials on cold start without losing an access-only session', 0, async () => {
+      const store = new AuthPreferences();
+      const secrets = new Secrets();
+      await store.set('auth.deviceId', 'mock-device');
+      await store.set('auth.accessToken', 'mock-access');
+      const auth = new AuthStore(store, secrets);
+      expect(await auth.restoreSession()).assertTrue();
+      expect(store.values.has('auth.accessToken')).assertFalse();
+      let rejected = false;
+      try { await auth.prepareAdditionalLogin(); } catch (_) { rejected = true; }
+      expect(rejected).assertTrue();
+      expect(await auth.getAccessToken()).assertEqual('mock-access');
+      await auth.acceptLogin(loginPair('B'), auth.sessionEpoch);
+      expect(secrets.data.has('auth.accessToken')).assertFalse();
+    });
+    it('keeps a cleanup index until every secret is removed without restoring the signed-out owner', 0, async () => {
+      const store = new AuthPreferences();
+      const secrets = new LockedSecrets();
+      const vault = new AccountVault(store, secrets);
+      await vault.save(loginPair('A'), '');
+      await vault.save(loginPair('B'), '');
+      secrets.locked = 'member.B';
+      let rejected = false;
+      try { await vault.clear(); } catch (_) { rejected = true; }
+      expect(rejected).assertTrue();
+      expect(secrets.data.has('member.A')).assertFalse();
+      expect(vault.active).assertEqual('');
+      secrets.locked = '';
+      expect(await new AccountVault(store, secrets).restore()).assertEqual('');
+      expect(secrets.data.size).assertEqual(0);
+    });
+    it('rejects a second switch while an activation is queued', 0, async () => {
+      const auth = new AuthStore(new AuthPreferences(), new Secrets());
+      const activation = auth.acceptLogin(loginPair('B'), 0);
+      let reason = '';
+      try { await auth.switchAccount('A'); } catch (error) { reason = (error as Error).message; }
+      await activation;
+      expect(reason).assertEqual('AUTH_SWITCH_IN_PROGRESS');
+    });
+    it('clears a dangling active reference and rejects malformed directory data', 0, async () => {
+      const store = new DirectoryStore();
+      const vault = new AccountVault(store, new Secrets());
+      await vault.save(loginPair('A'), '');
+      const restored = new AccountVault(store, new Secrets());
+      expect(await restored.restore()).assertEqual('');
+      expect(restored.active).assertEqual('');
+      store.value = '{}';
+      let reason = '';
+      try { await restored.restore(); } catch (error) { reason = (error as Error).message; }
+      expect(reason).assertEqual('INVALID_ACCOUNT_DIRECTORY');
+    });
     it('regionsChooseOnlyOfferedMethods', 0, () => {
       expect(loginMethod('global', true, true)).assertEqual('email');
       expect(loginMethod('cn', true, true)).assertEqual('phone');

@@ -2,6 +2,22 @@ import { AppAppearance, LANGUAGES, STYLES } from '../../core/settings/AppAppeara
 import { uiToast } from '../common/UiOverlay';
 
 @Component
+struct AppearanceChoice {
+  @Prop label: string;
+  @Prop options: string[];
+  @Prop currentIndex: number;
+  onPick: (i: number) => void = () => {};
+
+  build() {
+    Row() {
+      Text(this.label).fontColor($r('app.color.text_primary')).layoutWeight(1)
+      Select(this.options.map((title: string): SelectOption => ({ value: title })))
+        .selected(this.currentIndex).value(this.options[this.currentIndex]).onSelect((i: number) => this.onPick(i))
+    }.width('100%').constraintSize({ minHeight: 48 })
+  }
+}
+
+@Component
 export struct AppearanceControls {
   @State private themeIndex: number = AppAppearance.instance.theme;
   @State private language: string = AppAppearance.instance.language;
@@ -20,30 +36,21 @@ export struct AppearanceControls {
     this.styleId = AppAppearance.instance.style;
   }
 
-  @Builder
-  private choiceRow(label: string, options: string[], index: number, select: (i: number) => void) {
-    Row() {
-      Text(label).fontColor($r('app.color.text_primary')).layoutWeight(1)
-      Select(options.map((title: string): SelectOption => ({ value: title })))
-        .selected(index).value(options[index]).onSelect((i: number) => select(i))
-    }.width('100%').constraintSize({ minHeight: 48 })
-  }
-
   build() {
     Column({ space: 4 }) {
-      this.choiceRow(this.label('theme'), ['system', 'light', 'dark'].map((k: string) => this.label(k)), this.themeIndex,
-        (i: number) => { void this.choose('theme', i); })
-      this.choiceRow(this.label('language'), LANGUAGES.map((k: string) => this.label('lang_' + k)), LANGUAGES.indexOf(this.language.endsWith('-x-lzh') ? 'classical' : this.language),
-        (i: number) => {
+      AppearanceChoice({ label: this.label('theme'), options: ['system', 'light', 'dark'].map((k: string) => this.label(k)), currentIndex: this.themeIndex,
+        onPick: (i: number) => { void this.choose('theme', i); } })
+      AppearanceChoice({ label: this.label('language'), options: LANGUAGES.map((k: string) => this.label('lang_' + k)), currentIndex: LANGUAGES.indexOf(this.language.endsWith('-x-lzh') ? 'classical' : this.language),
+        onPick: (i: number) => {
           if (LANGUAGES[i] !== 'classical') void this.choose('language', LANGUAGES[i]);
           else if (!this.language.endsWith('-x-lzh')) void this.choose('language',
             this.effective === 'zh-TW' ? 'zh-Hant-x-lzh' : 'zh-Hans-x-lzh');
-        })
+        } })
       if (this.language.endsWith('-x-lzh')) {
-        this.choiceRow(this.label('script'), [this.label('hans'), this.label('hant')], this.language === 'zh-Hans-x-lzh' ? 0 : 1,
-          (i: number) => { void this.choose('language', i === 0 ? 'zh-Hans-x-lzh' : 'zh-Hant-x-lzh'); })
-        this.choiceRow(this.label('style'), STYLES.map((k: string) => this.label('style_' + k)), STYLES.indexOf(this.styleId),
-          (i: number) => { void this.choose('classical', STYLES[i]); })
+        AppearanceChoice({ label: this.label('script'), options: [this.label('hans'), this.label('hant')], currentIndex: this.language === 'zh-Hans-x-lzh' ? 0 : 1,
+          onPick: (i: number) => { void this.choose('language', i === 0 ? 'zh-Hans-x-lzh' : 'zh-Hant-x-lzh'); } })
+        AppearanceChoice({ label: this.label('style'), options: STYLES.map((k: string) => this.label('style_' + k)), currentIndex: STYLES.indexOf(this.styleId),
+          onPick: (i: number) => { void this.choose('classical', STYLES[i]); } })
       }
     }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 8 })
   }

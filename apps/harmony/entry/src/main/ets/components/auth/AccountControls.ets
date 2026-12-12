@@ -4,8 +4,11 @@ import { SavedAccount } from '../../core/auth/AccountVault';
 import { AuthApiError } from '../../core/auth/AuthApi';
 import { uiConfirm, uiConfirmCopy, uiSheetOptions, uiToast } from '../common/UiOverlay';
 
-export async function enterAccount(): Promise<void> {
+export async function enterAccount(epoch: number): Promise<void> {
+  const auth = AppServices.instance.auth;
+  if (!auth.isLoggedIn || auth.endingSession || auth.sessionEpoch !== epoch) return;
   await AppServices.instance.restoreTaskListSnapshot();
+  if (!auth.isLoggedIn || auth.endingSession || auth.sessionEpoch !== epoch) return;
   AppServices.instance.client.start();
   router.clear();
   await router.replaceUrl({ url: 'pages/TaskListPage' });
@@ -25,6 +28,7 @@ function runningTasks(): boolean {
 @Component
 export struct AccountControls {
   @State private visible: boolean = false;
+  @Prop loggingOut: boolean = false;
   @State private busy: boolean = false;
   @State private rows: SavedAccount[] = [];
   @State private currentId: string = '';
@@ -54,7 +58,7 @@ export struct AccountControls {
       this.visible = false;
       if (id) {
         await AppServices.instance.auth.switchAccount(id);
-        await enterAccount();
+        await enterAccount(AppServices.instance.auth.sessionEpoch);
       } else {
         await router.pushUrl({ url: 'pages/LoginPage' });
       }
@@ -72,17 +76,17 @@ export struct AccountControls {
       Column({ space: 10 }) {
         ForEach(this.rows, (row: SavedAccount) => {
           Button((row.name || row.email) + (row.org ? ' · ' + row.org : '') + (row.id === this.currentId ? '（当前）' : ''))
-            .width('100%').enabled(!this.busy && row.id !== this.currentId)
+            .width('100%').enabled(!this.loggingOut && !this.busy && row.id !== this.currentId)
             .backgroundColor($r('app.color.bg_chip')).fontColor($r('app.color.text_primary'))
             .onClick(() => { void this.chooseAccount(row.id); })
         }, (row: SavedAccount): string => JSON.stringify(row))
-        Button('添加账号').width('100%').enabled(!this.busy).onClick(() => { void this.chooseAccount(''); })
+        Button('添加账号').width('100%').enabled(!this.loggingOut && !this.busy).onClick(() => { void this.chooseAccount(''); })
       }.padding(16).width('100%')
     }.constraintSize({ maxHeight: 420 })
   }
 
   build() {
-    Button('切换或添加账号').enabled(!this.busy).width('100%')
+    Button('切换或添加账号').enabled(!this.loggingOut && !this.busy).width('100%')
       .backgroundColor($r('app.color.bg_card')).fontColor($r('app.color.text_primary'))
       .onClick(() => { void this.openAccounts(); })
       .bindSheet($$this.visible, this.accountSheet(), uiSheetOptions('切换账号', () => { this.visible = false; }))

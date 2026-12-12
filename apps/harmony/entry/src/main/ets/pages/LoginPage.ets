@@ -135,6 +135,9 @@ struct LoginPage {
   }
 
   private goBack(): void {
+    clearInterval(this.timer);
+    this.timer = -1;
+    this.countdown = 0;
     this.error = '';
     this.code = '';
     if (this.codeSent) {
@@ -169,9 +172,11 @@ struct LoginPage {
   private accept(value: boolean): void {
     this.accepted = value;
     if (value) {
-      const store = preferences.getPreferencesSync(getContext(this), { name: 'privacy_consent' });
-      store.putSync('accepted', true);
-      void store.flush().catch((): void => {});
+      try {
+        const store = preferences.getPreferencesSync(getContext(this), { name: 'privacy_consent' });
+        store.putSync('accepted', true);
+        void store.flush().catch((): void => {});
+      } catch (_) {}
     }
   }
 
@@ -240,7 +245,11 @@ struct LoginPage {
     try {
       const next = await this.flow.submit(this.previous, this.kind, loginIdentifier(this.kind, this.contact),
         this.code, await auth.ensureDeviceId(), selected);
-      if (!this.active || epoch !== auth.sessionEpoch) return;
+      if (!this.active) return;
+      if (epoch !== auth.sessionEpoch) {
+        this.error = '登录状态已变化，请重试';
+        return;
+      }
       await this.completeLogin(next, epoch);
     } catch (error) {
       this.showFailure(error as Error);
@@ -255,7 +264,7 @@ struct LoginPage {
       if (next.status === 'ok') {
         this.activating = true;
         await auth.acceptLogin(next, epoch);
-        await enterAccount();
+        await enterAccount(auth.sessionEpoch);
       } else if (['select_account', 'signup_required', 'binding_required'].includes(next.status)) {
         this.previous = next;
         this.code = '';
