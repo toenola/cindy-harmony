@@ -1,4 +1,4 @@
-import { PluginEngine, PluginEngineModel } from '../plugin-engines/PluginEngines';
+import { PluginEngine, PluginEngineModel, findPluginEngine, acceptsPluginModel } from '../plugin-engines/PluginEngines';
 import { ComposerModelOption } from '../ComposerCatalog';
 import { readBool, readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
 import { ModelRoute } from './ModelRoutingModels';
@@ -50,10 +50,10 @@ export function routedCreationRuntime(route: ModelRoute, capabilities: Record<st
 
 /** Never substitute a same-name provider or model on a different execution computer. */
 export function routedAcpEngine(route: ModelRoute, engines: PluginEngine[], remote: boolean): PluginEngine {
-  const engine = engines.find((entry: PluginEngine): boolean => entry.providerId === route.providerId
-    && entry.availability === 'available' && (!remote || entry.remoteEnabled));
-  if (route.agentKind !== 'acp' || !engine) throw new Error('MODEL_ROUTING_ENGINE_UNSUPPORTED');
-  if (!engine.models.some((model: PluginEngineModel): boolean => model.id === route.model)
+  const engine = findPluginEngine(engines, route.providerId);
+  if (route.agentKind !== 'acp' || !engine || engine.availability !== 'available' || (remote && !engine.remoteEnabled)) throw new Error('MODEL_ROUTING_ENGINE_UNSUPPORTED');
+  if (engine.providerId.includes('@') ? !acceptsPluginModel(engine, route.model)
+    : !engine.models.some((model: PluginEngineModel): boolean => model.id === route.model)
     && !(engine.models.length === 0 && route.model === 'default')) throw new Error('MODEL_ROUTING_SOURCE_UNAVAILABLE');
   return engine;
 }

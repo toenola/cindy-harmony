@@ -1,3 +1,4 @@
+import { extractPayloadToolCardIds } from '../plugin-view/view';
 import type { CompanionReplyQuote } from './CompanionReplyQuote';
 import { MemoryReceipt, projectMemoryReceipts } from './MakerMemoryEntry';
 import { OrcaDispatchCall, OrcaDispatchTask, collectOrcaDispatchTasks, dispatchCall } from './OrcaDispatchPresentation';
@@ -47,8 +48,7 @@ import {
   classifyAskUserContent,
 } from '../interactions/AskUserQuestions';
 import {
-  CONTINUE_AFTER_APP_EXIT_PROMPT,
-  CONTINUE_AFTER_ERROR_PROMPT,
+  isContinuationText,
   findErrorTailClientId,
   agentErrorGuidance,
   errorContent,
@@ -415,9 +415,7 @@ export function isRenderContinuation(message: RemoteMessage | undefined): boolea
   const record = renderRecord(message.content);
   const text = readStr(record, 'text')
     || (typeof message.content === 'string' ? message.content as string : '');
-  return text === CONTINUE_AFTER_APP_EXIT_PROMPT || text === CONTINUE_AFTER_ERROR_PROMPT
-    || text.startsWith(CONTINUE_AFTER_APP_EXIT_PROMPT + '\n\n[CINDY_RECOVERY_CHECKPOINT v1]')
-    || text.startsWith(CONTINUE_AFTER_ERROR_PROMPT + '\n\n[CINDY_RECOVERY_CHECKPOINT v1]');
+  return isContinuationText(text);
 }
 
 function isWorkRunUserBoundary(item: RenderItem): boolean {
@@ -631,6 +629,7 @@ export class RenderToolGroupItem extends RenderItem {
 
 /** 工具产出的独立图片媒体项；与 tool_group 分离，避免生成结果被折叠。 */
 export class RenderToolMediaItem extends RenderItem {
+  cardIds: string[] = [];
   tools: RenderToolItem[] = [];
   images: RemoteImageRef[] = [];
   media: RenderMediaPayload[] = [];
@@ -1904,6 +1903,7 @@ function buildLinearRenderItems(
     }
   }
 
+  const turnCards = new Set<string>();
   let pendingTools: RenderToolItem[] = [];
   let pendingToolEndAt = '';
   // 工具仍在流式追加时，必须保持 tool_group 的 key 不变，否则 ArkUI
@@ -1925,6 +1925,12 @@ function buildLinearRenderItems(
       const tool = pendingTools[i];
       const inline = inlineMediaByTool.get(tool);
       let shown = false;
+      for (const id of extractPayloadToolCardIds(tool.resultText)) {
+        if (turnCards.has(id)) continue;
+        turnCards.add(id);
+        media.cardIds.push(id);
+        shown = true;
+      }
       for (let j = 0; j < tool.media.length; j++) {
         const ref = tool.media[j];
         if (inline?.has(ref.url)) continue;
@@ -1955,6 +1961,10 @@ function buildLinearRenderItems(
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     const role = m.role;
+    if (role === 'user' && !m.isSyntheticTrigger && readStr(m.agentMeta, 'delivery') !== 'steer') {
+      flushTools();
+      turnCards.clear();
+    }
 
     if (role === 'tool_use') {
       const tool = parseToolUse(m);

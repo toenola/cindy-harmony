@@ -1,3 +1,4 @@
+import { REENROLLMENT_APPROVAL } from './AgentNetRejectionPresentation';
 import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
@@ -169,6 +170,9 @@ export class AgentNetPairing {
     assertCurrent();
     if (response.statusCode === 429) throw new Error('AGENT_NET_RATE_LIMITED');
     if (response.statusCode === 403) {
+      let reason = '';
+      try { reason = readStr(readObj(readJson(response.body), 'error'), 'code'); } catch (_) {}
+      if (reason === REENROLLMENT_APPROVAL) throw new Error(reason);
       throw new Error(path === '/join' ? 'AGENT_NET_CODE_INVALID' : 'AGENT_NET_EXPIRED');
     }
     if (response.statusCode >= 300) throw new Error('AGENT_NET_PAIRING_FAILED');

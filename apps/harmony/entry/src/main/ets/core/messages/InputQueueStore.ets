@@ -137,6 +137,8 @@ export class InputProjectionState {
   tailRecoveryAction: string = '';
   piRestoreTimeoutQueued: boolean = false;
   errorReason: string = '';
+  errorInstanceId: string = '';
+  errorPersistId: string = '';
   networkRecoveryWaiting: string = '';
   credentialSwitchWaiting: boolean = false;
   credentialSwitchBlockedBy: string[] = [];
@@ -412,6 +414,8 @@ export function parseInputProjection(
   state.queueAbortPending = readBool(raw, 'queueAbortPending', false);
   state.error = readStr(raw, 'error');
   state.errorReason = readStr(raw, 'errorReason');
+  state.errorInstanceId = readStr(raw, 'errorInstanceId');
+  state.errorPersistId = readStr(raw, 'errorPersistId');
   state.errorRetryText = readStr(raw, 'errorRetryText');
   state.errorCanContinue = readBool(raw, 'errorCanContinue', false);
   const tailRecovery = readObj(raw, 'tailRecovery');

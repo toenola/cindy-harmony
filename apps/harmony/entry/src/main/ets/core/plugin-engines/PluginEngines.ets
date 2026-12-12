@@ -9,7 +9,19 @@ export class PluginEngineModel {
   efforts: string[] = [];
 }
 
+export class HostModelRouting {
+  protocols: string[] = [];
+  providers: string[] = [];
+}
+
 export class PluginEngine {
+  hostModelRouting?: HostModelRouting;
+  hostModelRoutingDeclared: boolean = false;
+  hasAccounts: boolean = false;
+  standaloneProvider: boolean = false;
+  hidden: boolean = false;
+  defaultModelAllowed: boolean = true;
+  hostAccount: string = '';
   providerId: string = '';
   deviceId: string = '';
   deviceName: string = '';
@@ -26,7 +38,11 @@ export class PluginEngine {
 
 export function pluginEngineKey(providerId: string): string {
   if (!providerId.startsWith(PREFIX)) return '';
-  const key = providerId.slice(PREFIX.length);
+  const raw = providerId.slice(PREFIX.length);
+  const at = raw.indexOf('@');
+  const key = at < 0 ? raw : raw.slice(0, at);
+  if (at >= 0 && (!/^[^\s\u0000-\u001f\u007f@]{1,128}$/.test(raw.slice(at + 1))
+    || key.slice(key.lastIndexOf(':') + 1).includes('~'))) return '';
   const separator = key.lastIndexOf(':');
   return separator > 0 && separator < key.length - 1 ? key : '';
 }
@@ -37,7 +53,14 @@ export function isPluginEngineSession(agentKind: string, providerId: string): bo
 }
 
 export function findPluginEngine(engines: PluginEngine[], providerId: string): PluginEngine | undefined {
-  return engines.find((engine: PluginEngine): boolean => engine.providerId === providerId);
+  const exact = engines.find((engine: PluginEngine): boolean => engine.providerId === providerId);
+  if (exact || !providerId.includes('@')) return exact;
+  const base = engines.find((engine: PluginEngine): boolean => engine.providerId === PREFIX + pluginEngineKey(providerId));
+  if (!base?.hostModelRouting) return undefined;
+  const routed = remotePluginRows([base], base.deviceId, base.deviceName)[0];
+  routed.providerId = providerId;
+  routed.models = [];
+  return routed;
 }
 
 export function normalizePluginEngines(value: Object | undefined): PluginEngine[] {
@@ -54,6 +77,26 @@ export function normalizePluginEngines(value: Object | undefined): PluginEngine[
     const engine = new PluginEngine();
     engine.providerId = providerId;
     engine.name = name;
+    engine.hidden = raw['hidden'] === true;
+    engine.defaultModelAllowed = raw['defaultModelAllowed'] !== false;
+    engine.hostModelRoutingDeclared = raw['hostModelRoutingDeclared'] === true;
+    engine.hasAccounts = !!raw['accounts'] && typeof raw['accounts'] === 'object';
+    const disabled = raw['disabledModels'];
+    engine.standaloneProvider = raw['standaloneProvider'] === true || (Array.isArray(disabled) && disabled.length > 0);
+    const routing = readObj(raw, 'hostModelRouting');
+    const protocols = routing['protocols'];
+    const providers = routing['providers'];
+    if (Array.isArray(protocols)) {
+      const host = new HostModelRouting();
+      host.protocols = ['openai-responses', 'openai-chat', 'anthropic-messages', 'google-generative-ai']
+        .filter((api: string): boolean => protocols.includes(api));
+      if (Array.isArray(providers)) {
+        for (const slug of providers as Object[]) {
+          if (typeof slug === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(slug)) host.providers.push(slug);
+        }
+      }
+      if (host.protocols.length) engine.hostModelRouting = host;
+    }
     const remoteUse = readObj(raw, 'remoteUse');
     engine.remoteEnabled = remoteUse['supported'] === true && remoteUse['enabled'] === true;
     const state = readStr(readObj(raw, 'availability'), 'state');
@@ -160,7 +203,25 @@ export function normalizePluginUsage(value: Object | undefined): PluginUsage | n
   return usage.windows.length || usage.balances.length ? usage : null;
 }
 
+export function pureHostEngine(engine: PluginEngine): boolean {
+  return !engine.hasAccounts && !engine.standaloneProvider && !engine.models.length
+    && (engine.hostModelRoutingDeclared || engine.hostModelRouting !== undefined);
+}
+
+export function acceptsPluginModel(engine: PluginEngine, model: string): boolean {
+  if (engine.providerId.includes('@')) return !!engine.hostModelRouting && !!model && model !== 'default';
+  return !pureHostEngine(engine) && ((model === 'default' && engine.defaultModelAllowed) || engine.models.some((row: PluginEngineModel): boolean => row.id === model));
+}
+
 export function pluginPickerModels(engine: PluginEngine, activeModel: string): PluginEngineModel[] {
+  if (engine.providerId.includes('@') && !engine.models.length && acceptsPluginModel(engine, activeModel)) {
+    const model = new PluginEngineModel();
+    model.id = activeModel;
+    model.label = activeModel;
+    return [model];
+  }
+  if (pureHostEngine(engine)) return [];
+  if (!engine.defaultModelAllowed) return engine.models;
   if (engine.models.length === 0) return [new PluginEngineModel()];
   if (activeModel === 'default' && !engine.models.some((model: PluginEngineModel): boolean => model.id === 'default')) {
     return [new PluginEngineModel()].concat(engine.models);
@@ -177,6 +238,12 @@ export function remotePluginRows(remote: PluginEngine[], device: string, name: s
       const row = new PluginEngine();
       row.providerId = engine.providerId;
       row.name = engine.name;
+      row.hostModelRouting = engine.hostModelRouting;
+      row.hostModelRoutingDeclared = engine.hostModelRoutingDeclared;
+      row.hasAccounts = engine.hasAccounts;
+      row.standaloneProvider = engine.standaloneProvider;
+      row.hidden = engine.hidden;
+      row.defaultModelAllowed = engine.defaultModelAllowed;
       row.iconDataUrl = engine.iconDataUrl;
       row.availability = engine.availability;
       row.models = engine.models;

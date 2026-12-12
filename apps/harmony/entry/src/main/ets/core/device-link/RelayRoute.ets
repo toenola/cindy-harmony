@@ -1,3 +1,4 @@
+import { agentNetRejectionNoticeShown } from './AgentNetRejectionPresentation';
 import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { AgentNetSocket, AgentNetSocketConfig } from './AgentNetSocket';
@@ -13,11 +14,6 @@ export interface AgentNetRejection {
   code: string;
   message?: string;
 }
-
-const AGENT_NET_IDENTITY_REJECTION_CODES: string[] = [
-  'AGENT_NET_UPGRADE_401', 'AGENT_NET_UPGRADE_403',
-  'AGENT_NET_CLOSED_4401', 'AGENT_NET_CLOSED_4403', 'AGENT_NET_CLOSED_4410',
-];
 
 export class RelayRoute {
   static readonly instance: RelayRoute = new RelayRoute();
@@ -57,7 +53,7 @@ export class RelayRoute {
 
   noteAgentNetIdentity(socket: AgentNetSocket, generation: number, code: string): void {
     if (this.socket !== socket || this.revision !== generation || !this.encrypted) return;
-    if (code && !AGENT_NET_IDENTITY_REJECTION_CODES.includes(code)) return;
+    if (code && !agentNetRejectionNoticeShown(code)) return;
     this.setRejection(code);
   }
 

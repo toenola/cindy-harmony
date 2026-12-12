@@ -1,3 +1,4 @@
+import { ErrorAttention, errorDeadline, reconcileErrorDeadline } from './ErrorAttention';
 import { taskMissingFromActiveSnapshot } from './TaskReadState';
 import { TaskMutationOutcome, taskMutationError, taskMutationReceipt, mutationAccessLost, unwrapTaskMutation } from './TaskMutationOutcome';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -18,7 +19,7 @@ import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { PresenceSnapshot, DlChannels, Envelope } from '../device-link/DlProtocol';
 import {
   RemoteSession, RemoteSessionRuntimeProfile, DeviceView, parseDeviceView, parseSession, sortSessionsByUpdatedAt,
-  readStr, readObj, recordOrEmpty,
+  readStr, readObj, readNum, recordOrEmpty,
 } from './TaskModels';
 import { CachedTaskListDevice } from './TaskListSnapshotStore';
 
@@ -29,6 +30,7 @@ export class SessionMetaPatch {
 }
 
 export class SessionLiveActivity {
+  errorAttention?: ErrorAttention;
   phase: string = '';
   attention: boolean = false;
   compactDetail: string = '';
@@ -442,6 +444,23 @@ export class TaskStore {
     this.notify();
   }
 
+  nextErrorExpiry(now: number): number {
+    let earliest = 0;
+    this.liveActivityBySession.forEach((row: SessionLiveActivity): void => {
+      const at = row.errorAttention?.expiresAt ?? 0;
+      if (at > now && (!earliest || at < earliest)) earliest = at;
+    });
+    return earliest;
+  }
+
+  private reconcileErrorTurn(deviceId: string, session: RemoteSession): void {
+    const activity = this.liveActivityBySession.get(liveActivityKey(deviceId, session.id));
+    if (activity?.errorAttention) {
+      activity.errorAttention = reconcileErrorDeadline(activity.errorAttention,
+        session.activeTurnStartedAt, session.lastTurnEndedAt);
+    }
+  }
+
   getLiveActivity(sessionId: string, deviceId: string = ''): SessionLiveActivity | null {
     if (deviceId.length > 0) {
       return this.liveActivityBySession.get(liveActivityKey(deviceId, sessionId)) ?? null;
@@ -462,6 +481,7 @@ export class TaskStore {
       this.removeSession(deviceId, session.id);
       return;
     }
+    this.reconcileErrorTurn(deviceId, session);
     const list = this.sessionsByDevice.get(deviceId) ?? [];
     for (let i = 0; i < list.length; i++) {
       if (list[i].id === session.id) {
@@ -544,6 +564,7 @@ export class TaskStore {
       retainedById.forEach((session: RemoteSession) => sessions.push(session));
       sessions.sort(sortSessionsByUpdatedAt);
       this.applyPendingActivity(deviceId, sessions);
+      for (const session of sessions) this.reconcileErrorTurn(deviceId, session);
       this.sessionsByDevice.set(deviceId, sessions);
       const leads = sessions.filter((session: RemoteSession): boolean => session.status === 'active' && session.orcaRole === 'lead')
         .map((session: RemoteSession): string => session.id);
@@ -697,11 +718,16 @@ export class TaskStore {
           this.reconcileReadAttention(deviceId, sessionId, current ? 'running' : phase, hasAttention, token, marker);
         const attention = hasAttention && !suppressed;
         if (phase === 'needs-interaction' || ((phase === 'error' || phase === 'completed') && attention)) {
-          if (previous?.phase === phase && previous.attention === attention && previous.completionToken === token) continue;
+          if (phase !== 'error' && previous?.phase === phase && previous.attention === attention && previous.completionToken === token) continue;
           const activity = new SessionLiveActivity();
           activity.phase = phase;
           activity.attention = attention;
           activity.completionToken = token;
+          if (phase === 'error') {
+            activity.errorAttention = errorDeadline(row['worktreeProvisioningStatus'] === 'failed'
+              ? 0 : readNum(row, 'activityLastActivityAtMs', 0), readNum(row, 'activityStartedAtMs',
+              this.findSessionById(sessionId, deviceId)?.activeTurnStartedAt ?? 0), previous?.errorAttention);
+          }
           this.liveActivityBySession.set(key, activity);
           changed = true;
         } else if (current || phase === 'running') {
@@ -1031,6 +1057,7 @@ export class TaskStore {
       const next = this.mergeSession(previous, patch);
       if (pendingTitle !== undefined) next.title = pendingTitle;
       list[index] = next;
+      this.reconcileErrorTurn(deviceId, next);
       if (next.updatedAt !== previous.updatedAt) list.sort(sortSessionsByUpdatedAt);
     }
     if (index >= 0 || detail !== undefined) {
@@ -1060,7 +1087,7 @@ export class TaskStore {
       || (!phase && p['isRunning'] === false)) {
       activityChanged = this.liveActivityBySession.delete(activityKey);
     } else if ((phase === 'running' || phase === 'needs-interaction' || phase === 'completed' || phase === 'error')
-      && (previous === undefined || previous.phase !== phase || previous.attention !== attention
+      && (phase === 'error' || previous === undefined || previous.phase !== phase || previous.attention !== attention
         || previous.compactDetail !== detail || previous.interactionKind !== interactionKind
         || previous.completionToken !== readStr(p, 'completionToken'))) {
       const activity = new SessionLiveActivity();
@@ -1069,6 +1096,10 @@ export class TaskStore {
       activity.compactDetail = detail;
       activity.completionToken = readStr(p, 'completionToken');
       activity.interactionKind = interactionKind;
+      if (phase === 'error') {
+        activity.errorAttention = errorDeadline(readNum(p, 'lastActivityAtMs', 0),
+          this.findSessionById(sessionId, deviceId)?.activeTurnStartedAt ?? 0, previous?.errorAttention);
+      }
       this.liveActivityBySession.set(activityKey, activity);
       activityChanged = true;
     }

@@ -1,3 +1,4 @@
+import v152FeatureTests from './V152Features.test';
 import companionMemoryTests from './CompanionMemory.test';
 import v151CompanionSettingsTests from './V151CompanionSettings.test';
 import companionProfileTests from './CompanionProfile.test';
@@ -67,6 +68,7 @@ export default function testsuite() {
   voiceRefinementTests();
   workdirFilesTests();
   companionProfileTests();
+  v152FeatureTests();
   newSessionWorktreeTests();
   localUnitTest();
   pluginEnginesTests();

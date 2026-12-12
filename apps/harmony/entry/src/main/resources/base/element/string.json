@@ -260,6 +260,7 @@
     {"name": "relay_directory_empty", "value": "账号下暂无可用中转，请在电脑上开启中转服务。"},
     {"name": "relay_retry", "value": "重试"},
     {"name": "relay_joined", "value": "已加入中转"},
+    {"name": "relay_reenrollment", "value": "请先在电脑端移除此手机的旧身份，再重新加入"},
     {"name": "relay_agent_net_rejected", "value": "本机已被拒绝，请重新加入或等待管理员批准"},
     {"name": "relay_rejoin", "value": "重新加入"},
     {"name": "relay_joined_note", "value": "这台手机现在通过此中转连接你的电脑。"},

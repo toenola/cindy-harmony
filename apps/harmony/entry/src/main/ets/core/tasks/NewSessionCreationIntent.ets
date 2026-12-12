@@ -43,6 +43,7 @@ export function readNewSessionCreationIntent(text: string, sessionId: string): N
         sessionId, recoveryKey: readStr(tree, 'recoveryKey'), baseRepo: readStr(tree, 'baseRepo'),
         sourceBranch: readStr(tree, 'sourceBranch'), name: readStr(tree, 'name'),
       };
+      if (readStr(tree, 'sparseProfile')) reservation.sparseProfile = readStr(tree, 'sparseProfile');
       intent.worktree = reservation;
     }
     return intent;
