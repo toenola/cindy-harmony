@@ -1,3 +1,4 @@
+import { harmonyV12String } from '../core/HarmonyStrings';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { decodeLogin, QrLogin } from '../core/auth/QrLogin';
 import { common } from '@kit.AbilityKit';
@@ -156,16 +157,16 @@ struct LoginPage {
     try {
       this.primary = await this.flow.initialize();
       this.kind = this.primary;
-      if (!this.kind) this.error = '当前区域没有可用的验证码登录方式';
+      if (!this.kind) this.error = harmonyV12String(getContext(this), 'v160_login_unavailable');
     } catch (_) {
-      this.error = '无法获取登录方式，请检查网络';
+      this.error = harmonyV12String(getContext(this), 'v160_login_network');
     } finally { this.submitting = false; }
   }
 
   private openLegal(privacy: boolean): void {
     const context = getContext(this) as common.UIAbilityContext;
     context.startAbility({ action: 'ohos.want.action.viewData', uri: legalLink(privacy) }).catch(() => {
-      uiToast(this.getUIContext(), '无法打开链接');
+      uiToast(this.getUIContext(), harmonyV12String(getContext(this), 'v160_login_link'));
     });
   }
 
@@ -196,13 +197,13 @@ struct LoginPage {
 
   private showFailure(error: Object): void {
     const code = error instanceof AuthApiError ? error.code : '';
-    if (code === 'ACCOUNT_DELETION_PENDING') this.error = '账号正在等待注销，请重新登录以撤销注销';
-    else if (code === 'ACCOUNT_DELETION_PROCESSING') this.error = '账号注销处理中，暂时无法登录';
-    else if (code === 'RATE_LIMITED' || code === 'HTTP_429') this.error = '操作过于频繁，请稍后再试';
-    else if (code === 'EMAIL_UNAVAILABLE') this.error = '此邮箱不支持验证码登录';
-    else if (code.startsWith('CAPTCHA_')) this.error = '人机验证失败，请重新验证';
-    else if (code.includes('CODE') || code === 'HTTP_400') this.error = '验证码错误或已过期';
-    else this.error = '登录请求失败，请稍后再试';
+    if (code === 'ACCOUNT_DELETION_PENDING') this.error = harmonyV12String(getContext(this), 'v160_login_pending');
+    else if (code === 'ACCOUNT_DELETION_PROCESSING') this.error = harmonyV12String(getContext(this), 'v160_login_processing');
+    else if (code === 'RATE_LIMITED' || code === 'HTTP_429') this.error = harmonyV12String(getContext(this), 'v160_login_rate');
+    else if (code === 'EMAIL_UNAVAILABLE') this.error = harmonyV12String(getContext(this), 'v160_login_email');
+    else if (code.startsWith('CAPTCHA_')) this.error = harmonyV12String(getContext(this), 'v160_login_challenge');
+    else if (code.includes('CODE') || code === 'HTTP_400') this.error = harmonyV12String(getContext(this), 'v160_login_expired');
+    else this.error = harmonyV12String(getContext(this), 'v160_login_failed');
   }
 
   private async sendCode(): Promise<void> {
@@ -214,8 +215,8 @@ struct LoginPage {
     const current = (): boolean => this.active && epoch === AppServices.instance.auth.sessionEpoch;
     try {
       if (!this.accepted) {
-        const agree = await uiConfirm(this.getUIContext(), uiConfirmCopy('服务协议与隐私政策',
-          '请阅读并同意《服务协议》和《隐私政策》后继续。', '同意并继续', '取消'));
+        const agree = await uiConfirm(this.getUIContext(), uiConfirmCopy(harmonyV12String(getContext(this), 'v160_login_legal'),
+          harmonyV12String(getContext(this), 'v160_login_read'), harmonyV12String(getContext(this), 'v160_login_agree'), harmonyV12String(getContext(this), 'v160_login_cancel')));
         if (!agree || !current()) return;
         this.accept(true);
       }
@@ -247,7 +248,7 @@ struct LoginPage {
         this.code, await auth.ensureDeviceId(), selected);
       if (!this.active) return;
       if (epoch !== auth.sessionEpoch) {
-        this.error = '登录状态已变化，请重试';
+        this.error = harmonyV12String(getContext(this), 'v160_login_changed');
         return;
       }
       await this.completeLogin(next, epoch);
@@ -273,7 +274,7 @@ struct LoginPage {
           this.contact = '';
           this.kind = next.bindType;
         }
-      } else this.error = '此账号需要当前版本不支持的登录方式';
+      } else this.error = harmonyV12String(getContext(this), 'v160_login_unsupported');
   }
 
   private openLoginLink(): void {
@@ -291,8 +292,8 @@ struct LoginPage {
     const current = (): boolean => this.active && epoch === app.auth.sessionEpoch;
     try {
       if (!this.accepted || link) {
-        if (!await uiConfirm(this.getUIContext(), uiConfirmCopy('扫码登录',
-          '请阅读并同意服务协议和隐私政策，继续向电脑请求登录。', '同意并继续', '取消')) || !current()) return;
+        if (!await uiConfirm(this.getUIContext(), uiConfirmCopy(harmonyV12String(getContext(this), 'v160_login_qr'),
+          harmonyV12String(getContext(this), 'v160_login_qr_consent'), harmonyV12String(getContext(this), 'v160_login_agree'), harmonyV12String(getContext(this), 'v160_login_cancel'))) || !current()) return;
         this.accept(true);
       }
       let raw = link;
@@ -304,15 +305,15 @@ struct LoginPage {
       if (!current()) return;
       const row = decodeLogin(raw);
       if (!row) throw new Error('INVALID_QR_LOGIN');
-      this.waiting = row.n || '电脑';
+      this.waiting = row.n || harmonyV12String(getContext(this), 'v160_login_computer');
       this.qr = new QrLogin();
       const next = await this.qr.run(row, await app.auth.ensureDeviceId(), app.getSelfDeviceName(), current);
       if (next && current()) await this.completeLogin(next, epoch);
     } catch (error) {
       const code = error instanceof AuthApiError ? error.code : (error as Error).message;
-      if (current()) this.error = code === 'QR_LOGIN_EXPIRED' ? '二维码已过期，请重新扫码' :
-        code === 'REGION_MISMATCH' ? '此二维码属于其他登录区域' :
-        code === 'QR_LOGIN_DENIED' ? '电脑已拒绝登录' : '扫码登录未完成，请重新扫码';
+      if (current()) this.error = code === 'QR_LOGIN_EXPIRED' ? harmonyV12String(getContext(this), 'v160_login_qr_expired') :
+        code === 'REGION_MISMATCH' ? harmonyV12String(getContext(this), 'v160_login_qr_region') :
+        code === 'QR_LOGIN_DENIED' ? harmonyV12String(getContext(this), 'v160_login_qr_denied') : harmonyV12String(getContext(this), 'v160_login_qr_failed');
     } finally {
       this.waiting = '';
       this.qr = undefined;
@@ -373,7 +374,7 @@ struct LoginPage {
 
         Column({ space: 16 }) {
           if (this.waiting) {
-            Text('请在' + this.waiting + '上确认登录').fontColor($r('app.color.text_primary'))
+            Text(harmonyV12String(getContext(this), 'v160_login_qr_wait', this.waiting)).fontColor($r('app.color.text_primary'))
             Button($r('app.string.acct_automations_actions_cancel')).enabled(!this.activating).onClick(() => this.qr?.cancel())
           } else if (!this.kind) {
             if (this.submitting) {
@@ -388,7 +389,7 @@ struct LoginPage {
                 .enabled(!this.submitting).width('100%').onClick(() => { void this.submitCode(row.id); })
             }, (row: LoginMember): string => JSON.stringify(row))
           } else if (this.previous.status === 'signup_required') {
-            Text('使用 ' + this.previous.targetMasked + ' 注册新账号？').fontColor($r('app.color.text_primary'))
+            Text(harmonyV12String(getContext(this), 'v160_login_signup', this.previous.targetMasked)).fontColor($r('app.color.text_primary'))
             Button($r('app.string.acct_signup')).enabled(!this.submitting).onClick(() => { void this.submitCode(); })
           } else if (!this.codeSent) {
             if (this.previous.status === 'binding_required') {
@@ -402,14 +403,14 @@ struct LoginPage {
             Row() {
               Checkbox().select(this.accepted).onChange((v: boolean) => this.accept(v))
               Text() {
-                Span('已阅读并同意')
-                Span('《服务协议》').fontColor($r('sys.color.ohos_id_color_emphasize')).onClick(() => this.openLegal(false))
-                Span('和')
-                Span('《隐私政策》').fontColor($r('sys.color.ohos_id_color_emphasize')).onClick(() => this.openLegal(true))
+                Span(harmonyV12String(getContext(this), 'v160_login_consent'))
+                Span(harmonyV12String(getContext(this), 'v160_login_terms')).fontColor($r('sys.color.ohos_id_color_emphasize')).onClick(() => this.openLegal(false))
+                Span(harmonyV12String(getContext(this), 'v160_login_and'))
+                Span(harmonyV12String(getContext(this), 'v160_login_privacy')).fontColor($r('sys.color.ohos_id_color_emphasize')).onClick(() => this.openLegal(true))
               }.fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
             }.enabled(!this.submitting)
           } else {
-            Text('验证码已发送至 ' + this.contact).fontColor($r('app.color.text_secondary'))
+            Text(harmonyV12String(getContext(this), 'v160_login_sent', this.contact)).fontColor($r('app.color.text_secondary'))
             Row({ space: 8 }) {
               TextInput({ placeholder: $r('app.string.acct_common_settings_contactChange_codePlaceholder'), text: this.code }).type(InputType.Number).maxLength(6)
                 .enabled(!this.submitting).onChange((v: string) => { this.code = v.replace(/\D/g, ''); }).layoutWeight(1)
@@ -443,6 +444,6 @@ struct LoginPage {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_page'))
-    .bindSheet($$this.challengeOpen, this.captchaSheet(), uiSheetOptions('人机验证', () => this.endChallenge('')))
+    .bindSheet($$this.challengeOpen, this.captchaSheet(), uiSheetOptions(harmonyV12String(getContext(this), 'v160_login_verify'), () => this.endChallenge('')))
   }
 }

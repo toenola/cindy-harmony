@@ -1,3 +1,4 @@
+import { harmonyV12String } from '../core/HarmonyStrings';
 import { router, FrameCallback } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { AppServices } from '../core/AppServices';
@@ -7,10 +8,10 @@ import { uiToast } from '../components/common/UiOverlay';
 
 const TONES: Record<string, string> = { 'default': '#EBEFF4', 'muted': '#9DA8B8', 'red': '#FF8787', 'green': '#80DBA2',
   'yellow': '#FFD66B', 'blue': '#89B9FF', 'magenta': '#E4A3FC', 'cyan': '#85E4E2' };
-const ERRORS: Record<string, string> = { 'disabled': '请在电脑端启用远程终端', 'remote-control-disabled': '远程控制未开启',
-  'upgrade-required': '请更新电脑端', 'limit': '电脑端终端会话数量已达上限', 'offline': '连接已断开',
-  'revoked': '远程控制授权已撤销', 'too-large': '单次输入不能超过 16 KiB', 'idle-timeout': '会话空闲超时',
-  'closed': '终端已关闭', 'host-shutdown': '电脑端已退出', 'generic': '终端请求失败' };
+const ERRORS: Record<string, string> = { 'disabled': 'v160_terminal_disabled', 'remote-control-disabled': 'v160_terminal_control',
+  'upgrade-required': 'v160_terminal_upgrade', 'limit': 'v160_terminal_limit', 'offline': 'v160_terminal_offline',
+  'revoked': 'v160_terminal_revoked', 'too-large': 'v160_terminal_large', 'idle-timeout': 'v160_terminal_timeout',
+  'closed': 'v160_terminal_closed', 'host-shutdown': 'v160_terminal_shutdown', 'generic': 'v160_terminal_error' };
 const KEYS: string[] = ['ctrlC', 'tab', 'esc', 'up', 'down', 'left', 'right', 'backspace', 'clear'];
 const LABELS: string[] = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', '←', '→', '⌫', 'Ctrl+L'];
 
@@ -93,17 +94,17 @@ struct TerminalPage {
     try {
       const value = (await pasteboard.getSystemPasteboard().getData()).getPrimaryText();
       if (this.active && value && this.session?.write(this.draft + value)) this.draft = '';
-    } catch (_) { uiToast(this.getUIContext(), '无法读取剪贴板'); }
+    } catch (_) { uiToast(this.getUIContext(), harmonyV12String(getContext(this), 'v160_terminal_clipboard')); }
   }
 
   build() {
     Navigation() {
       Column({ space: 8 }) {
-        Text(this.frame.title || '远程终端').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (this.frame.error) { Text(ERRORS[this.frame.error]).fontColor($r('app.color.danger')) }
+        Text(this.frame.title || harmonyV12String(getContext(this), 'v160_terminal_title')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.frame.error) { Text(harmonyV12String(getContext(this), ERRORS[this.frame.error])).fontColor($r('app.color.danger')) }
         if (this.frame.truncated) { Text($r('app.string.acct_truncated')) }
         if (this.frame.phase === 'connecting') { Text($r('app.string.acct_common_settings_providers_pill_connecting')) }
-        if (this.frame.phase === 'exited') { Text('进程已退出  ' + this.frame.exit) }
+        if (this.frame.phase === 'exited') { Text(harmonyV12String(getContext(this), 'v160_terminal_exit') + this.frame.exit) }
         List({ scroller: this.scroll }) {
           ForEach(this.frame.lines, (line: TerminalLine) => {
             ListItem() {
@@ -136,14 +137,14 @@ struct TerminalPage {
             }
           }.scrollable(ScrollDirection.Horizontal).width('100%')
           Row({ space: 6 }) {
-            Button(this.secure ? '显示' : '隐藏').onClick(() => { this.secure = !this.secure; })
+            Button(this.secure ? harmonyV12String(getContext(this), 'v160_terminal_show') : harmonyV12String(getContext(this), 'v160_terminal_hide')).onClick(() => { this.secure = !this.secure; })
             TextInput({ text: this.draft, placeholder: $r('app.string.acct_terminal_input') }).layoutWeight(1)
               .type(this.secure ? InputType.Password : InputType.Normal).enableAutoFill(false)
               .onChange((v: string) => this.changeDraft(v)).onSubmit(() => this.sendKey('enter'))
             Button($r('app.string.acct_enter')).onClick(() => this.sendKey('enter'))
           }
         } else if (this.frame.phase !== 'connecting') {
-          Button(this.frame.phase === 'exited' ? '重新启动' : '重新连接')
+          Button(this.frame.phase === 'exited' ? harmonyV12String(getContext(this), 'v160_terminal_restart') : harmonyV12String(getContext(this), 'v160_terminal_reconnect'))
             .onClick(() => { void this.session?.connect(this.shell, this.frame.phase === 'exited'); })
         }
       }.padding(12).width('100%').height('100%')

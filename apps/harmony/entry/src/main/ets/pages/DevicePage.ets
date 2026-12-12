@@ -1,3 +1,4 @@
+import { harmonyV12String } from '../core/HarmonyStrings';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import { Directory, ManagedDevice } from '../core/management/Directory';
@@ -7,33 +8,37 @@ import { readObj } from '../core/tasks/TaskModels';
 import { uiConfirm, uiConfirmCopy } from '../components/common/UiOverlay';
 
 const SHELLS: string[] = ['auto', 'zsh', 'bash', 'fish', 'sh', 'pwsh', 'powershell', 'cmd', 'gitbash', 'wsl'];
-const LABELS: Record<string, string> = { 'checking': '检查中', 'up-to-date': '已是最新版本',
-  'unsupported': '暂不支持更新', 'unavailable': '无法检查更新', 'available': '有可用更新',
-  'downloading': '下载中', 'relaunching': '正在重启' };
-
-function spaceText(bytes: Object): string {
-  return typeof bytes === 'number' ? (bytes / 1073741824).toFixed(1) + ' GB' : '未知';
-}
-
-function statusText(value: Machine): string {
-  if (value.kind === 'update-required') return '请更新电脑端以查看实时状态';
-  const data = value.status;
-  if (!data) return '暂时无法读取状态';
-  const cpu = readObj(data, 'cpu');
-  const memory = readObj(data, 'memory');
-  const disk = readObj(data, 'disk');
-  const lines = ['CPU  ' + cpu['logicalCores'] + ' 核  ' + (cpu['busyPercent'] ?? '—') + '%',
-    '内存可用  ' + spaceText(memory['availableBytes']) + ' / ' + spaceText(memory['totalBytes'])];
-  if (disk['totalBytes']) lines.push('磁盘可用  ' + spaceText(disk['freeBytes']) + ' / ' + spaceText(disk['totalBytes']));
-  if (data['idleSeconds'] != null) lines.push('空闲  ' + data['idleSeconds'] + ' 秒');
-  if (data['onBattery'] != null) lines.push(data['onBattery'] ? '电池供电' : '外接电源');
-  if (data['runningTasks'] != null) lines.push('运行任务  ' + data['runningTasks']);
-  return lines.join('\n');
-}
+const LABELS: Record<string, string> = { 'checking': 'v160_device_checking', 'up-to-date': 'v160_device_latest',
+  'unsupported': 'v160_device_unsupported', 'unavailable': 'v160_device_unavailable', 'available': 'v160_device_available',
+  'downloading': 'v160_device_downloading', 'relaunching': 'v160_device_restarting' };
 
 @Entry
 @Component
 struct DevicePage {
+  private updateLabel(phase: string): string {
+    return LABELS[phase] ? harmonyV12String(getContext(this), LABELS[phase]) : '';
+  }
+
+  private spaceText(bytes: Object): string {
+    return typeof bytes === 'number' ? (bytes / 1073741824).toFixed(1) + ' GB' : harmonyV12String(getContext(this), 'v160_device_unknown');
+  }
+
+  private statusText(value: Machine): string {
+    if (value.kind === 'update-required') return harmonyV12String(getContext(this), 'v160_device_upgrade');
+    const data = value.status;
+    if (!data) return harmonyV12String(getContext(this), 'v160_device_unreadable');
+    const cpu = readObj(data, 'cpu');
+    const memory = readObj(data, 'memory');
+    const disk = readObj(data, 'disk');
+    const lines = [harmonyV12String(getContext(this), 'v160_device_cores', String(cpu['logicalCores'])) + '  ' + (cpu['busyPercent'] ?? '—') + '%',
+      harmonyV12String(getContext(this), 'v160_device_memory') + this.spaceText(memory['availableBytes']) + ' / ' + this.spaceText(memory['totalBytes'])];
+    if (disk['totalBytes']) lines.push(harmonyV12String(getContext(this), 'v160_device_disk') + this.spaceText(disk['freeBytes']) + ' / ' + this.spaceText(disk['totalBytes']));
+    if (data['idleSeconds'] != null) lines.push(harmonyV12String(getContext(this), 'v160_device_idle', String(data['idleSeconds'])));
+    if (data['onBattery'] != null) lines.push(data['onBattery'] ? harmonyV12String(getContext(this), 'v160_device_battery') : harmonyV12String(getContext(this), 'v160_device_power'));
+    if (data['runningTasks'] != null) lines.push(harmonyV12String(getContext(this), 'v160_device_running') + data['runningTasks']);
+    return lines.join('\n');
+  }
+
   @State private rows: ManagedDevice[] = [];
   @State private target: ManagedDevice | null = null;
   @State private busy: boolean = false;
@@ -102,10 +107,10 @@ struct DevicePage {
       if (id) {
         const item = this.rows.find((v: ManagedDevice): boolean => v.deviceId === id);
         if (item) this.openDevice(item);
-        else { this.target = null; this.error = '找不到此设备'; }
+        else { this.target = null; this.error = harmonyV12String(getContext(this), 'v160_device_missing'); }
       }
       if (this.foreground) void this.probe(false);
-    } catch (_) { this.error = '设备目录加载失败，请重试'; }
+    } catch (_) { this.error = harmonyV12String(getContext(this), 'v160_device_directory'); }
     finally { this.busy = false; }
   }
 
@@ -135,7 +140,7 @@ struct DevicePage {
     if (!row || !this.allowed(row)) return;
     const result = await machine(this.directory.invoke, row.deviceId, force);
     if (!this.visible || !this.foreground || row.deviceId !== this.target?.deviceId || !this.allowed(row)) return;
-    this.summary = statusText(result);
+    this.summary = this.statusText(result);
     this.unsupported = result.kind === 'update-required';
     if (this.unsupported) clearInterval(this.timer);
   }
@@ -153,7 +158,7 @@ struct DevicePage {
     this.error = '';
     try {
       if (action === 'remove') {
-        if (!await uiConfirm(this.getUIContext(), uiConfirmCopy('移除设备', '确认移除 ' + row.name + '？', '移除', '取消'))) return;
+        if (!await uiConfirm(this.getUIContext(), uiConfirmCopy(harmonyV12String(getContext(this), 'v160_device_remove_title'), harmonyV12String(getContext(this), 'v160_device_confirm', row.name), harmonyV12String(getContext(this), 'v160_device_remove'), harmonyV12String(getContext(this), 'v160_device_cancel')))) return;
         await this.directory.remove(row);
         this.target = null;
         this.monitor();
@@ -164,12 +169,12 @@ struct DevicePage {
       } else {
         const update = this.update;
         if (!update.targetVersion || !update.currentVersion) return;
-        if (!await uiConfirm(this.getUIContext(), uiConfirmCopy('更新并重启电脑端',
+        if (!await uiConfirm(this.getUIContext(), uiConfirmCopy(harmonyV12String(getContext(this), 'v160_device_restart'),
           row.name + '  ' + update.currentVersion + ' → ' + update.targetVersion +
-          (update.busy ? '\n电脑有任务运行，更新可能中断任务。' : ''), '更新', '取消'))) return;
+          (update.busy ? '\n' + harmonyV12String(getContext(this), 'v160_device_busy') : ''), harmonyV12String(getContext(this), 'v160_device_update'), harmonyV12String(getContext(this), 'v160_device_cancel')))) return;
         if (!this.allowed(row)) return;
         const error = await installUpdate(this.directory.invoke, row.deviceId, update.targetVersion, update.currentVersion);
-        if (error) this.error = error === 'PEER_APP_UPDATE_VERSION_CHANGED' ? '目标版本已变化，请重新检查' : '更新请求未完成';
+        if (error) this.error = error === 'PEER_APP_UPDATE_VERSION_CHANGED' ? harmonyV12String(getContext(this), 'v160_device_changed') : harmonyV12String(getContext(this), 'v160_device_incomplete');
         return;
       }
       this.busy = false;
@@ -178,31 +183,31 @@ struct DevicePage {
       if ((e as Error).message === 'ALREADY_EXISTS') {
         this.busy = false;
         await this.reload();
-        if (!this.error) this.error = this.target?.online ? '在线设备不能移除' : '电脑拒绝移除';
-      } else this.error = '操作失败，请重试';
+        if (!this.error) this.error = this.target?.online ? harmonyV12String(getContext(this), 'v160_device_online_remove') : harmonyV12String(getContext(this), 'v160_device_refused');
+      } else this.error = harmonyV12String(getContext(this), 'v160_device_failed');
     } finally { this.busy = false; }
   }
 
   @Builder
   private detail() {
     Text(this.target!.name).fontSize(22).fontWeight(FontWeight.Bold)
-    Text(this.target!.platform + '  ' + this.target!.appVersion + '  ' + (this.target!.online ? '在线' : '离线'))
+    Text(this.target!.platform + '  ' + this.target!.appVersion + '  ' + (this.target!.online ? harmonyV12String(getContext(this), 'v160_device_online') : harmonyV12String(getContext(this), 'v160_device_offline')))
     Text(this.target!.specs)
     Text(this.target!.deviceId).copyOption(CopyOptions.LocalDevice)
     if (computer(this.target!) && !this.target!.remoteControlEnabled) { Text($r('app.string.acct_no_control')) }
     if (this.allowed(this.target!)) {
-      Text(this.summary || '正在读取电脑状态…').lineHeight(24)
+      Text(this.summary || harmonyV12String(getContext(this), 'v160_device_loading')).lineHeight(24)
       Button($r('app.string.acct_cloud_cloudSettings_instance_refresh')).onClick(() => { void this.measure(true); })
       if (updatable(this.target!)) {
-        Text((this.update.ready ? '已下载' : LABELS[this.update.phase || this.update.kind] || '') + ' ' + (this.update.targetVersion || ''))
+        Text((this.update.ready ? harmonyV12String(getContext(this), 'v160_device_downloaded') : this.updateLabel(this.update.phase || this.update.kind)) + ' ' + (this.update.targetVersion || ''))
         if (this.update.kind === 'available') {
           Button($r('app.string.acct_update')).onClick(() => { void this.perform('update'); })
         }
         Button($r('app.string.acct_deviceLink_piKernel_check')).enabled(this.update.kind !== 'updating').onClick(() => { void this.probe(true); })
       }
       Row({ space: 8 }) {
-        Select(SHELLS.map((v: string): SelectOption => ({ value: v === 'auto' ? '默认 Shell' : v })))
-          .selected(this.shellIndex).value(this.shellIndex ? SHELLS[this.shellIndex] : '默认 Shell')
+        Select(SHELLS.map((v: string): SelectOption => ({ value: v === 'auto' ? harmonyV12String(getContext(this), 'v160_device_shell') : v })))
+          .selected(this.shellIndex).value(this.shellIndex ? SHELLS[this.shellIndex] : harmonyV12String(getContext(this), 'v160_device_shell'))
           .onSelect((index: number) => { this.shellIndex = index; })
         Button($r('app.string.acct_remoteTerminal_title')).onClick(() => {
           void router.pushUrl({ url: 'pages/TerminalPage', params: {
@@ -219,8 +224,8 @@ struct DevicePage {
     TextInput({ text: this.draft, placeholder: $r('app.string.acct_devices_list_renameDevice_placeholder') }).maxLength(64).onChange((v: string) => { this.draft = v; })
     Button($r('app.string.acct_settings_projectInfo_saveName')).enabled(!!this.draft.trim() && this.draft.trim() !== this.target!.name)
       .onClick(() => { void this.perform('rename'); })
-    Select(['自动'].concat(DEVICE_PRESET_ICON_IDS).map((v: string): SelectOption => ({ value: v })))
-      .value(this.target!.icon || '自动').onSelect((i: number) => { void this.perform('icon', DEVICE_PRESET_ICON_IDS[i - 1] || ''); })
+    Select([harmonyV12String(getContext(this), 'v160_device_auto')].concat(DEVICE_PRESET_ICON_IDS).map((v: string): SelectOption => ({ value: v })))
+      .value(this.target!.icon || harmonyV12String(getContext(this), 'v160_device_auto')).onSelect((i: number) => { void this.perform('icon', DEVICE_PRESET_ICON_IDS[i - 1] || ''); })
     if (!this.target!.isSelf) {
       Button($r('app.string.acct_remove')).fontColor($r('app.color.danger')).backgroundColor($r('app.color.bg_card'))
         .onClick(() => { void this.perform('remove'); })
@@ -240,8 +245,8 @@ struct DevicePage {
             ForEach(this.rows, (row: ManagedDevice) => {
               Row({ space: 8 }) {
                 Text(row.icon || (computer(row) ? '💻' : '📱'))
-                Text(row.name + (row.isSelf ? '（本机）' : '')).layoutWeight(1)
-                Text(row.online ? (LABELS[row.update] || '在线') : '离线')
+                Text(row.name + (row.isSelf ? harmonyV12String(getContext(this), 'v160_device_self') : '')).layoutWeight(1)
+                Text(row.online ? (this.updateLabel(row.update) || harmonyV12String(getContext(this), 'v160_device_online')) : harmonyV12String(getContext(this), 'v160_device_offline'))
               }.padding(16).width('100%').backgroundColor($r('app.color.bg_card')).borderRadius(16)
                 .onClick(() => this.openDevice(row))
             }, (row: ManagedDevice): string => JSON.stringify(row))
