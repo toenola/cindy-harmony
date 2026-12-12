@@ -497,6 +497,10 @@ export struct NewSessionPageContent {
     this.voiceLevel = 0;
   }
 
+  private taskCopy(key: string): string {
+    return this.getUIContext().getHostContext()!.resourceManager.getStringByNameSync(key);
+  }
+
   private consumeShortcutVoice(): void {
     if (this.pageActive && this.voicePageVisible && this.incomingRestored && this.selectedDeviceId && QuickActions.consumeVoiceDraft()) {
       this.startComposerVoice();
@@ -1239,12 +1243,12 @@ export struct NewSessionPageContent {
 
   @Builder
   removeProjectButton(project: RecentProject) {
-    UiActionButton({ label: '移除', onAction: () => this.removeProject(project) })
+    UiActionButton({ label: this.taskCopy('v160_task_remove'), onAction: () => this.removeProject(project) })
   }
 
   @Builder
   removeProjectMenu(project: RecentProject) {
-    Menu() { MenuItem({ content: '移除' }).onClick(() => this.removeProject(project)) }
+    Menu() { MenuItem({ content: this.taskCopy('v160_task_remove') }).onClick(() => this.removeProject(project)) }
   }
 
   private recentProjects(): RecentProject[] {
@@ -1487,7 +1491,7 @@ export struct NewSessionPageContent {
       }
     } catch (error) {
       if (current()) {
-        uiToast(this.getUIContext(), '无法确认工作树选择，正在重新读取');
+        uiToast(this.getUIContext(), this.taskCopy('v160_task_recheck'));
         this.worktreeKey = '';
         void this.loadWorktreeTarget();
       }
@@ -1529,6 +1533,7 @@ export struct NewSessionPageContent {
       if (action === 'status' && !target && next.current === this.checkoutBranch) {
         next.receipt = this.checkout.receipt;
         next.notice = this.checkout.notice;
+        next.suffix = this.checkout.suffix;
       }
       if (!this.actualBranchMode()) next.branch = '';
       this.checkout = next;
@@ -1544,18 +1549,18 @@ export struct NewSessionPageContent {
   @Builder
   checkoutActions() {
     if (this.checkoutBusy) {
-      Text('正在检查或切换分支…').fontColor($r('app.color.text_secondary')).fontSize(UI_FONT_SECONDARY)
+      Text(this.taskCopy('v160_task_switching')).fontColor($r('app.color.text_secondary')).fontSize(UI_FONT_SECONDARY)
     } else if (this.checkout.branch) {
-      Text('切换到 ' + displayWorktreeBranch(this.checkout.branch) + ' 前，请处理以下改动')
+      Text(this.taskCopy('v160_task_switch_to') + displayWorktreeBranch(this.checkout.branch) + this.taskCopy('v160_task_before_switch'))
         .fontColor($r('app.color.text_primary')).fontSize(UI_FONT_SECONDARY)
       Scroll() {
         Text(this.checkout.files.join('\n')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
       }.constraintSize({ maxHeight: 140 })
       Flex({ wrap: FlexWrap.Wrap }) {
-        UiActionButton({ label: '携带改动', actionEnabled: this.checkout.carryAllowed,
+        UiActionButton({ label: this.taskCopy('v160_task_carry'), actionEnabled: this.checkout.carryAllowed,
           onAction: () => { void this.checkoutAction('switch', 'carry'); } })
-        UiActionButton({ label: '暂存并切换', onAction: () => { void this.checkoutAction('switch', 'stash'); } })
-        UiActionButton({ label: '改用工作树', onAction: () => {
+        UiActionButton({ label: this.taskCopy('v160_task_stash'), onAction: () => { void this.checkoutAction('switch', 'stash'); } })
+        UiActionButton({ label: this.taskCopy('v160_task_use_tree'), onAction: () => {
           const branch = this.checkout.branch;
           const request = this.worktreeRequest;
           this.checkout = new CheckoutState();
@@ -1563,17 +1568,18 @@ export struct NewSessionPageContent {
             if (this.pageActive && request === this.worktreeRequest && this.worktreeEnabled) void this.saveWorktreePreference(branch);
           });
         } })
-        UiActionButton({ label: '取消', onAction: () => { this.checkout = new CheckoutState(); } })
+        UiActionButton({ label: this.taskCopy('v160_task_cancel'), onAction: () => { this.checkout = new CheckoutState(); } })
       }
     } else {
       if (this.checkout.blocked || this.checkout.notice) {
-        Text(this.checkout.blocked || this.checkout.notice).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
+        Text(this.checkout.blocked ? this.taskCopy(this.checkout.blocked) : this.taskCopy('v160_task_switched')
+          + this.checkout.notice + (this.checkout.suffix ? this.taskCopy(this.checkout.suffix) : '')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
       }
       if (this.checkout.receipt) {
-        UiActionButton({ label: '撤销切换', onAction: () => { void this.checkoutAction('undo', ''); } })
+        UiActionButton({ label: this.taskCopy('v160_task_undo_switch'), onAction: () => { void this.checkoutAction('undo', ''); } })
       }
       ForEach(this.checkout.stashes, (stash: CheckoutStash) => {
-        UiActionButton({ label: '恢复暂存 · ' + stash.branch, onAction: () => { void this.checkoutAction('restore', stash.id); } })
+        UiActionButton({ label: this.taskCopy('v160_task_restore_stash') + stash.branch, onAction: () => { void this.checkoutAction('restore', stash.id); } })
       }, (stash: CheckoutStash): string => stash.id)
     }
   }
@@ -2735,7 +2741,7 @@ export struct NewSessionPageContent {
   @Builder
   pickerSourceHeader() {
     Column() {
-      Search({ value: this.pickerModelSearch, placeholder: '搜索模型' })
+      Search({ value: this.pickerModelSearch, placeholder: this.taskCopy('v160_task_search') })
         .width('calc(100% - 32vp)').height(40).margin({ bottom: 8 })
         .onChange((text: string): void => {
           this.pickerModelSearch = text;
@@ -3953,7 +3959,7 @@ export struct NewSessionPageContent {
   private localPickerTitle(): string {
     if (this.deviceMenuOpen) return '电脑';
     if (this.workspacePopupOpen) return '项目';
-    return this.worktreeBranchOpen ? (this.actualBranchMode() ? '切换原仓库分支' : '来源分支') : '';
+    return this.worktreeBranchOpen ? (this.actualBranchMode() ? this.taskCopy('v160_task_switch_repo') : this.taskCopy('v160_task_branch')) : '';
   }
 
   private openLocalPicker(kind: string): void {
@@ -3996,7 +4002,7 @@ export struct NewSessionPageContent {
         .backgroundColor(Color.Transparent).enabled(!this.creating)
         .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('workspace'))
       if (this.collabAllowed) {
-        UiActionButton({ label: this.collabDraft ? '关闭协同 · ' + this.collabDraft.role : '配置协同',
+        UiActionButton({ label: this.collabDraft ? this.taskCopy('v160_task_disable_team') + this.collabDraft.role : this.taskCopy('v160_task_configure'),
           actionEnabled: !this.creating, onAction: () => {
             if (this.collabDraft) this.collabDraft = undefined;
             else this.collabForm = true;
@@ -4098,7 +4104,7 @@ export struct NewSessionPageContent {
           GlassListDivider()
           if (!project.exists) {
             Row() {
-              Text(project.title + ' · 目录不存在').layoutWeight(1).fontColor($r('app.color.text_secondary'))
+              Text(project.title + this.taskCopy('v160_task_missing_dir')).layoutWeight(1).fontColor($r('app.color.text_secondary'))
               if (project.removable) { this.removeProjectButton(project) }
             }.width('100%').padding(12)
           } else if (project.removable) {
@@ -4870,7 +4876,7 @@ export struct NewSessionPageContent {
           if (this.pickerGroups().length === 0 && !this.filteredPickerPluginRows().length
               && !(this.pickerAllProviders && sourceShowsRoutes(this.pickerEffectiveSource())
                 && hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch))) {
-            Text(this.pickerModelSearch.trim() ? '没有匹配的模型' : '当前电脑未提供模型列表')
+            Text(this.pickerModelSearch.trim() ? this.taskCopy('v160_task_no_match') : this.taskCopy('v160_task_no_list'))
               .fontSize(uiFontSize(14))
               .fontColor($r('app.color.text_secondary'))
               .width('100%')

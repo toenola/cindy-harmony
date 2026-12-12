@@ -284,8 +284,8 @@ export class OrcaCollaboration {
       if (action === 'idle' || action === 'archive') {
         const rows = await this.readWorkers(device, lead);
         const found = rows.find((row: OrcaWorker): boolean => row.id === worker.id);
-        if (action === 'idle' ? found?.status !== 'idle' : !!found) throw new Error('操作结果尚未确认');
-      } else throw new Error('操作结果尚未确认');
+        if (action === 'idle' ? found?.status !== 'idle' : !!found) throw new Error('v160_task_unknown');
+      } else throw new Error('v160_task_unknown');
     }
     if (active()) this.changed(device, request);
   }

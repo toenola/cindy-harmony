@@ -1,3 +1,8 @@
+import { SessionPrStrip } from '../components/SessionPrStrip';
+import { SessionPrLinks } from '../components/SessionPrLinks';
+import { TaskArchiveUndoNotice } from '../components/TaskArchiveUndoNotice';
+import { enterArchiveTask, taskArchiveMachine, taskArchiveKey } from '../core/tasks/TaskAutoArchive';
+import { lastUserAuthoredClientId } from '../core/tasks/prTasks';
 import { searchedPluginModels } from '../core/plugin-engines/PluginEngines';
 import { readTaskDetail } from '../core/tasks/TaskDetails';
 import { ownBubble, bubbleColors } from '../core/settings/UserBubble';
@@ -851,6 +856,42 @@ export struct TaskPageContent {
   @Prop @Watch('onPaneMessageChanged') paneMessageClientId: string = '';
   /** 父页面每次选择任务递增；同一条消息再次选择时也要重新定位。 */
   @Prop @Watch('onPaneMessageChanged') paneMessageRevision: number = 0;
+  @Prop @Watch('syncArchiveSelection') archiveSelected: boolean = true;
+  @Prop archiveUndoInList: boolean = false;
+  private archiveLeave?: () => void;
+  private archiveIdentity: string = '';
+
+  private endArchiveSelection(): void {
+    const leave = this.archiveLeave;
+    this.archiveLeave = undefined;
+    this.archiveIdentity = '';
+    leave?.();
+  }
+
+  private syncArchiveSelection(): void {
+    if (!this.archiveSelected || !this.detailMounted || this.leavingDetailPage) {
+      this.endArchiveSelection();
+      return;
+    }
+    const session = this.session();
+    if (!session || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) return;
+    const key = taskArchiveKey(this.deviceId, this.sessionId);
+    if (key !== this.archiveIdentity && this.paneActive && session.status === 'active') {
+      this.endArchiveSelection();
+      this.archiveIdentity = key;
+      this.archiveLeave = enterArchiveTask(this.deviceId, session, session.source === 'bot'
+        || AppServices.instance.isSharedTaskPeer(this.deviceId));
+    }
+    if (this.archiveIdentity === key && this.sessionOpenResolved && !this.loadFailed) {
+      taskArchiveMachine.noteUserMessage(key, lastUserAuthoredClientId(
+        AppServices.instance.messages.getMessages(this.sessionId, this.deviceId)));
+    }
+  }
+
+  private cancelArchiveForSend(): void {
+    taskArchiveMachine.cancelPending(taskArchiveKey(this.deviceId, this.sessionId));
+  }
+
   @Prop @Watch('onPaneActiveChanged') paneActive: boolean = true;
   /** 双栏父页面：任务列表是否已收起，决定标题栏最左侧按钮的图标与读屏文字。 */
   /** 双栏父页面提供；存在时标题栏最左侧显示收起 / 展开任务列表按钮（D-015）。 */
@@ -1446,6 +1487,10 @@ export struct TaskPageContent {
       ? m.clientId : '';
   }
 
+  private taskCopy(key: string): string {
+    return this.getUIContext().getHostContext()!.resourceManager.getStringByNameSync(key);
+  }
+
   private onPaneActiveChanged(): void {
     if (!this.paneActive) { this.closeUsageDetails(); this.leaveCallTarget(); }
     else { this.refreshCall(); this.syncCallQuestion(); }
@@ -1456,6 +1501,7 @@ export struct TaskPageContent {
       this.invalidatePageVoice();
     }
     if (!this.detailMounted || this.leavingDetailPage) return;
+    this.syncArchiveSelection();
     this.paneActivationRevision += 1;
     if (AppServices.instance.isSharedTaskPeer(this.deviceId)) AppServices.instance.sharedTasks?.setTaskVisible(this.paneActive);
     if (this.paneActive) {
@@ -2074,6 +2120,7 @@ export struct TaskPageContent {
     this.accountUsageRefreshTimer = -1;
     this.pageLifecycleGeneration += 1;
     this.leavingDetailPage = true;
+    this.endArchiveSelection();
     this.sending = false;
     this.queueBusy = false;
     this.contextRpcBusy = false;
@@ -2167,7 +2214,7 @@ export struct TaskPageContent {
   private refreshNewSessionCreation(): void {
     if (this.sideChatClosed) return;
     const failure = AppServices.instance.newSessionCreations.takeOrcaFailure(this.deviceId, this.sessionId);
-    if (failure) uiToast(this.getUIContext(), '协同启动失败 · ' + failure);
+    if (failure) uiToast(this.getUIContext(), this.taskCopy('v160_task_team_failure') + failure);
     const task = AppServices.instance.newSessionCreations.getTask(this.sessionId);
     const side = this.session();
     this.sideChatPending = side?.source === 'side-chat' && side.pendingLocalCreation;
@@ -2464,6 +2511,7 @@ export struct TaskPageContent {
 
   /** 把任务列表的服务端消息总数交给分页 Store，供首窗落地前乐观推断。 */
   private syncMessageCount(): void {
+    this.syncArchiveSelection();
     const session = this.session();
     if (session !== undefined && session.messageCount > 0) {
       AppServices.instance.messages.setMessageCount(this.sessionId, session.messageCount, this.deviceId);
@@ -3238,7 +3286,7 @@ export struct TaskPageContent {
   @Builder
   pickerSourceHeader() {
     Column() {
-      Search({ value: this.pickerModelSearch, placeholder: '搜索模型' })
+      Search({ value: this.pickerModelSearch, placeholder: this.taskCopy('v160_task_search') })
         .width('calc(100% - 32vp)').height(40).margin({ bottom: 8 })
         .onChange((text: string): void => {
           this.pickerModelSearch = text;
@@ -4544,6 +4592,7 @@ export struct TaskPageContent {
         incoming.document = this.composerDocument;
         bridge.prepareInput(incoming, reservedClientId);
       }
+      this.cancelArchiveForSend();
       if (batch) {
         AppServices.instance.inputQueue.adoptUploads(this.deviceId, s, serialized, reservedClientId, batch, this.shouldDeferComposerSend());
       } else if (deferForCreation) {
@@ -4595,6 +4644,7 @@ export struct TaskPageContent {
       return;
     }
     this.sending = true;
+    this.cancelArchiveForSend();
     const dispatch = AppServices.instance.inputQueue.enqueueDocument(
       this.deviceId, s, serialized, readyImages, readyFiles, reservedClientId);
     // The store publishes its optimistic bubble before awaiting the remote enqueue.
@@ -4639,6 +4689,7 @@ export struct TaskPageContent {
     const tracked = queue.getInputDeliveryClientIds(scope.sessionId, scope.deviceId).includes(clientId)
       || queue.isLocallyFailed(clientId);
     if (tracked && !queue.canRetryInputDelivery(scope.sessionId, clientId, scope.deviceId)) return false;
+    this.cancelArchiveForSend();
     this.sending = true;
     try {
       if (queue.shouldDeferNewInput(scope.sessionId)) {
@@ -4671,6 +4722,7 @@ export struct TaskPageContent {
         this.incomingBlocked = true;
       }
     } catch { this.error = this.v12String('incoming_share_failed'); return; }
+    this.cancelArchiveForSend();
     this.sending = true; this.incomingHandoff = incoming !== null;
     const request = buildLearnStartRequest(command, sessionId);
     this.invokeContextRpc('learn:start', [request]).then((result: Object | undefined) => {
@@ -4886,6 +4938,7 @@ export struct TaskPageContent {
       }
       const target = this.session() ?? session;
       try {
+        this.cancelArchiveForSend();
         await AppServices.instance.inputQueue.enqueueDocument(deviceId, target, serialized, images, files);
         if (onPage()) this.takeOverTailAfterSend();
       } catch (e) {
@@ -5212,6 +5265,7 @@ export struct TaskPageContent {
     }
     const scope = this.presentationScope();
     this.queueBusy = true;
+    this.cancelArchiveForSend();
     AppServices.instance.inputQueue.retry(scope.deviceId, scope.sessionId, clientId).catch((error: Error) => {
       if (this.isCurrentPresentationScope(scope)) {
         const safe = AppServices.instance.inputQueue.canRetryInputDelivery(scope.sessionId, clientId, scope.deviceId);
@@ -5291,6 +5345,7 @@ export struct TaskPageContent {
     const document = new SerializedComposerDocument();
     document.text = CONTINUE_AFTER_ERROR_PROMPT;
     this.queueBusy = true;
+    this.cancelArchiveForSend();
     AppServices.instance.inputQueue.enqueueDocument(this.deviceId, session, document, [], [], '', false).catch(() => {
       if (this.isCurrentPageLifecycle(lifecycle)) uiToast(this.getUIContext(), '任务未能继续，请检查连接后重试');
     }).finally(() => {
@@ -5305,6 +5360,7 @@ export struct TaskPageContent {
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
     this.queueBusy = true;
+    this.cancelArchiveForSend();
     AppServices.instance.inputQueue.retryLastError(deviceId, sessionId, expectedTailRecoveryId, confirmedRecoveryClientId).catch(() => {
       if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
         uiToast(this.getUIContext(), '重试失败，请检查电脑端状态');
@@ -6607,6 +6663,7 @@ export struct TaskPageContent {
     } else {
       this.tailInterruptAcked = true;
     }
+    this.cancelArchiveForSend();
     AppServices.instance.inputQueue.enqueueDocument(
       deviceId, session, serialized, [], [], '', false,
     ).catch(() => {
@@ -7657,6 +7714,7 @@ export struct TaskPageContent {
     if (this.leavingDetailPage) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     this.leavingDetailPage = true;
+    this.endArchiveSelection();
     this.collapseComposerSurface();
     setTimeout(() => {
       if (lifecycleGeneration !== this.pageLifecycleGeneration || !this.leavingDetailPage) return;
@@ -8323,6 +8381,14 @@ export struct TaskPageContent {
               },
             })
             Column() {
+              if (this.paneActive && !this.archiveUndoInList) { TaskArchiveUndoNotice() }
+              if (this.paneActive && !this.paneKeyboardInset && !this.composerFocused && !this.sending && !this.queueBusy
+                && !this.editingQueueClientId && !this.editingMessageClientId && !this.shareSelectionActive
+                && !this.pendingInteractions.length && !this.composerPaletteMode && !this.deviceDisabled
+                && !this.isTeammateConversation() && this.session()?.source !== 'bot' && this.session()?.orcaRole !== 'worker'
+                && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
+                SessionPrStrip({ deviceId: this.deviceId, sessionId: this.sessionId, updatedAt: this.session()?.updatedAt ?? '' })
+              }
               this.composerBar()
             }
             .width('100%')
@@ -9006,14 +9072,18 @@ export struct TaskPageContent {
 
   @Builder
   usageDetailsView() {
-    if (this.taskDetailSection === '协同成员') {
+    if (this.taskDetailSection === 'v160_pr_links') {
+      Scroll() {
+        SessionPrLinks({ deviceId: this.deviceId, sessionId: this.sessionId, readOnly: this.session()?.source === 'review' })
+      }.width('100%').height('100%').align(Alignment.Top)
+    } else if (this.taskDetailSection === 'v160_task_members') {
       OrcaMemberSheet({ device: this.deviceId, session: this.session() ?? new RemoteSession(),
         closePanel: () => this.closeUsageDetails() })
-    } else if (this.taskDetailSection === '任务标签') {
+    } else if (this.taskDetailSection === 'v160_task_tags') {
       TaskTagsPanel({ deviceId: this.deviceId, sessionId: this.sessionId })
-    } else if (this.taskDetailSection === '附加目录') {
+    } else if (this.taskDetailSection === 'v160_task_dirs') {
       SessionExtraDirs({ device: this.deviceId, session: this.session() ?? new RemoteSession() })
-    } else if (this.taskDetailSection === 'Codex 额度重置') {
+    } else if (this.taskDetailSection === 'v160_task_codex_reset') {
       if (this.resetProvider()) {
         Scroll() {
           CodexResetPanel({ deviceId: this.deviceId, sessionId: this.sessionId, providerId: this.resetProvider(),
@@ -9046,24 +9116,28 @@ export struct TaskPageContent {
       MenuItemGroup({ header: this.sessionMenuHeader() }) {
         if (!AppServices.instance.isSharedTaskPeer(this.deviceId)) {
           if (this.session()?.orcaRole === 'lead' || (this.session()?.orcaLeadSessionId && !this.session()?.orcaRemoteLead)) {
-            this.sessionMenuItem('协同成员', $r('sys.symbol.person_badge_plus'), false, () => this.showUsageDetails(undefined, '协同成员'))
+            this.sessionMenuItem(this.taskCopy('v160_task_members'), $r('sys.symbol.person_badge_plus'), false, () => this.showUsageDetails(undefined, 'v160_task_members'))
           }
-          this.sessionMenuItem('任务标签', $r('sys.symbol.list_bullet'), false, () => this.showUsageDetails(undefined, '任务标签'))
+          this.sessionMenuItem($r('app.string.v160_pr_links'), $r('sys.symbol.link'), false, () => {
+            this.closeSessionActions();
+            this.showUsageDetails(undefined, 'v160_pr_links');
+          })
+          this.sessionMenuItem(this.taskCopy('v160_task_tags'), $r('sys.symbol.list_bullet'), false, () => this.showUsageDetails(undefined, 'v160_task_tags'))
         }
         if (this.resetProvider()) {
-          this.sessionMenuItem('Codex 额度重置', $r('sys.symbol.info_circle'), false, () => {
+          this.sessionMenuItem(this.taskCopy('v160_task_codex_reset'), $r('sys.symbol.info_circle'), false, () => {
             this.closeSessionActions();
-            this.showUsageDetails(undefined, 'Codex 额度重置');
+            this.showUsageDetails(undefined, 'v160_task_codex_reset');
           })
         }
         if (this.canManageTaskDirs()) {
-          this.sessionMenuItem('附加目录', $r('sys.symbol.folder'), false, () => {
+          this.sessionMenuItem(this.taskCopy('v160_task_dirs'), $r('sys.symbol.folder'), false, () => {
             this.closeSessionActions();
-            this.showUsageDetails(undefined, '附加目录');
+            this.showUsageDetails(undefined, 'v160_task_dirs');
           })
         }
         if (this.session()?.source !== 'bot') {
-          this.sessionMenuItem('上下文占用', $r('sys.symbol.info_circle'), false, () => {
+          this.sessionMenuItem(this.taskCopy('v160_task_context'), $r('sys.symbol.info_circle'), false, () => {
           this.closeSessionActions();
             this.showUsageDetails();
           })
@@ -9813,7 +9887,7 @@ export struct TaskPageContent {
   @Builder
   sessionPaneSheets() {
     if (this.usageDetailsOpen) {
-      UiPaneSheet({ heading: this.taskDetailSection || (this.costMessage ? '本次回复费用' : '上下文占用'),
+      UiPaneSheet({ heading: this.taskDetailSection ? this.taskCopy(this.taskDetailSection) : (this.costMessage ? this.taskCopy('v160_task_cost') : this.taskCopy('v160_task_context')),
         detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false, keyboardInset: this.paneKeyboardInset,
         onRequestClose: () => this.closeUsageDetails(), content: (): void => { this.usageDetailsView(); } })
         .onAppear(() => this.clearFocusForPaneSheet())
@@ -11763,7 +11837,7 @@ export struct TaskPageContent {
             if (this.pickerGroups().length === 0 && !this.filteredPickerPluginRows().length
               && !(this.pickerAllProviders && sourceShowsRoutes(this.pickerEffectiveSource())
                 && hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch))) {
-              Text(this.contextRpcBusy ? '正在加载模型...' : this.pickerModelSearch.trim() ? '没有匹配的模型' : '没有可用模型')
+              Text(this.contextRpcBusy ? this.taskCopy('v160_task_models_loading') : this.pickerModelSearch.trim() ? this.taskCopy('v160_task_no_match') : this.taskCopy('v160_task_no_models'))
                 .fontSize(uiFontSize(14))
                 .fontColor($r('app.color.text_secondary'))
                 .width('100%')
@@ -15146,6 +15220,7 @@ export struct TaskPageContent {
     this.askFollowUpBusyKey = item.key;
     let sent = '';
     try {
+      this.cancelArchiveForSend();
       sent = await AppServices.instance.inputQueue.enqueueText(deviceId, session, text, [],
         askUserFollowUpClientId(card.requestId, questions, answers));
     } finally {
@@ -17779,7 +17854,7 @@ export struct TaskPageContent {
   messageActionSheet() {
     Column() {
           if (this.readableId()) {
-            this.messageActionOption(this.readingReply === this.readableId() ? '停止朗读' : '朗读', $r('sys.symbol.play'), false, () => {
+            this.messageActionOption(this.readingReply === this.readableId() ? this.taskCopy('v160_task_stop_read') : this.taskCopy('v160_task_read'), $r('sys.symbol.play'), false, () => {
               const id = this.readableId();
               const target = this.callTarget();
               this.selectMessageAction(() => {
@@ -18867,6 +18942,7 @@ export struct TaskPageContent {
         : readable.join('\n\n');
       if (!this.sessionStreaming) text += '\n\n<cindy_question_context>\nThis is a delayed answer to an earlier question. Check the current task state and whether the question still applies before acting; do not repeat work already completed. This context is added by Cindy, not part of the user\'s answer or new authorization.\n</cindy_question_context>';
       const clientId = `question-reply:${item.requestId}`;
+      this.cancelArchiveForSend();
       const sent = await AppServices.instance.inputQueue.enqueueText(item.deviceId, session, text, [], clientId);
       if (!current()) return;
       if (!sent) throw new Error('queue unavailable');
@@ -19304,6 +19380,8 @@ export struct OrcaTaskDetail {
   @Prop @Watch('taskChanged') paneSessionId: string = '';
   @Prop paneMessageClientId: string = '';
   @Prop paneMessageRevision: number = 0;
+  @Prop archiveSelected: boolean = true;
+  @Prop archiveUndoInList: boolean = false;
   @Prop @Watch('activationChanged') paneActive: boolean = true;
   @Prop paneComposerBottomInset: number = 16;
   @Prop paneKeyboardInset: number = 0;
@@ -20074,6 +20152,7 @@ export struct OrcaTaskDetail {
       TaskPageContent({
         paneDeviceId: this.paneDeviceId, paneSessionId: this.paneSessionId,
         paneMessageClientId: this.paneMessageClientId, paneMessageRevision: this.paneMessageRevision,
+        archiveSelected: this.archiveSelected, archiveUndoInList: this.archiveUndoInList,
         paneActive: this.paneActive && (this.leadVisible() || this.collaborationWorkerSheet !== undefined),
         onWorkerSheetCatalogChanged: (): void => this.refreshCollaborationWorkerSheet(),
         standaloneDetail: this.onBack !== undefined && !this.sideBySide(),
@@ -20108,6 +20187,7 @@ export struct OrcaTaskDetail {
           ForEach(this.selected, (worker: OrcaWorker) => {
             TaskPageContent({
               paneDeviceId: worker.deviceId, paneSessionId: worker.sessionId,
+              archiveUndoInList: true, archiveSelected: false,
               paneActive: this.paneActive && this.workerVisible(),
               standaloneDetail: !this.sideBySide(),
               collabEmbedded: true,

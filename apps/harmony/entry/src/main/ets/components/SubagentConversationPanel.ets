@@ -67,40 +67,44 @@ export struct SubagentConversationPanel {
     try {
       const reply = recordOrEmpty(await app.invokeOwnedModule(this.deviceId, 'maker:pi-subagent:control', [arg], undefined, current));
       if (!current()) return;
-      if (reply['ok'] !== true || readNum(reply, 'controlled', 0) <= 0) throw new Error('未找到可控制的子任务');
+      if (reply['ok'] !== true || readNum(reply, 'controlled', 0) <= 0) throw new Error(this.taskCopy('v160_task_no_target'));
       if (action !== 'stop') { this.draft = ''; this.drafts.delete(this.child); }
       await this.store?.refresh();
     } catch (error) {
       const message = (error as Error).message;
-      if (current()) this.notice = message.includes('CHANNEL_NOT_ALLOWED') ? '此电脑需升级才能控制子任务'
+      if (current()) this.notice = message.includes('CHANNEL_NOT_ALLOWED') ? this.taskCopy('v160_task_upgrade_pi')
         : action === 'stop' && /INVOKE_TIMEOUT|BACKPRESSURE|LINK_NOT_OPEN|PEER_RESET|NOT_CONNECTED|DEVICE_OFFLINE|DEVICE_LINK_TIMEOUT|DEVICE_LINK_BUSY|DbClient not ready/.test(message)
-          ? '无法连接电脑，停止结果未确认' : message;
+          ? this.taskCopy('v160_task_stop_error') : message;
     } finally { this.sending = false; }
   }
 
   @Builder
   controls() {
     Flex({ wrap: FlexWrap.Wrap }) {
-      UiActionButton({ label: this.child ? '总览' : '✓ 总览', actionEnabled: !this.sending, onAction: () => this.pickChild('') })
+      UiActionButton({ label: this.child ? this.taskCopy('v160_task_overview') : this.taskCopy('v160_task_selected_overview'), actionEnabled: !this.sending, onAction: () => this.pickChild('') })
       ForEach(this.childrenList(), (entry: PiChild) => {
         UiActionButton({ label: (this.child === entry.id ? '✓ ' : '') + (entry.title || entry.id),
           actionEnabled: !this.sending, onAction: () => this.pickChild(entry.id) })
       }, (entry: PiChild) => JSON.stringify(entry))
-      UiActionButton({ label: '刷新', actionEnabled: !this.state.loading, onAction: () => { void this.store?.refresh(); } })
+      UiActionButton({ label: this.taskCopy('v160_task_refresh'), actionEnabled: !this.state.loading, onAction: () => { void this.store?.refresh(); } })
     }
     if (this.notice) { Text(this.notice).fontColor($r('app.color.warn')) }
     if (this.actions().some((action: string): boolean => action !== 'stop')) {
-      TextArea({ text: this.draft, placeholder: '给子任务的消息' }).enabled(!this.sending)
+      TextArea({ text: this.draft, placeholder: this.taskCopy('v160_task_message') }).enabled(!this.sending)
         .onChange((text: string) => { this.drafts.set(this.child, text); this.draft = text; })
     }
     Flex({ wrap: FlexWrap.Wrap }) {
       ForEach(this.actions(), (action: string) => {
-        UiActionButton({ label: action === 'steer' ? '插话' : action === 'follow_up' ? '追加' : action === 'resume' ? '恢复' : '停止',
+        UiActionButton({ label: action === 'steer' ? this.taskCopy('v160_task_steer') : action === 'follow_up' ? this.taskCopy('v160_task_follow') : action === 'resume' ? this.taskCopy('v160_task_restore') : this.taskCopy('v160_task_stop'),
           actionEnabled: !this.sending && (action === 'stop' || !!this.draft.trim()), onAction: () => { void this.control(action); } })
       }, (action: string) => action)
     }
   }
   private epoch: number = 0;
+  private taskCopy(key: string): string {
+    return this.getUIContext().getHostContext()!.resourceManager.getStringByNameSync(key);
+  }
+
   aboutToAppear(): void {
     this.alive = true;
     const services = AppServices.instance;

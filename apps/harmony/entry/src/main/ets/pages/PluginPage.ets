@@ -1,4 +1,6 @@
 import { harmonyV12String } from '../core/HarmonyStrings';
+import { PluginSettingsSheet } from '../components/PluginSettingsSheet';
+import { uiSheetOptions } from '../components/common/UiOverlay';
 import { util } from '@kit.ArkTS';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
@@ -26,6 +28,8 @@ struct PluginPage {
   @State private filter: number = 0;
   @State private detail: string = '';
   @State private installLabel: string = '';
+  @State private settingsOpen: boolean = false;
+  @State private settingsRow: PluginRow | undefined = undefined;
   private directory: Directory = new Directory();
   private session?: PluginSession;
   private active: boolean = false;
@@ -126,6 +130,10 @@ struct PluginPage {
           Button(row.enabled ? harmonyV12String(getContext(this), 'v160_plugin_disable') : harmonyV12String(getContext(this), 'v160_plugin_enable')).onClick(() => { void this.run(row.enabled ? 'disable' : 'enable', row.id); })
           if (!row.builtin) { Button($r('app.string.acct_plugins_management_uninstall')).onClick(() => { void this.run('remove', row.id); }) }
         }
+        if (row.enabled && !this.snapshot?.open) {
+          Button($r('app.string.v160_task_plugin')).enabled(!this.busy && !this.snapshot?.busy)
+            .onClick(() => { this.settingsRow = row; this.settingsOpen = true; })
+        }
         if (row.ui) {
           Row({ space: 8 }) {
             Button($r('app.string.acct_permit')).onClick(() => { void this.run('approve', row.id); })
@@ -161,6 +169,17 @@ struct PluginPage {
       }, (item: MarketItem): string => JSON.stringify(item))
       if (this.cursor) { Button($r('app.string.acct_plugins_market_loadMore')).onClick(() => { void this.run('more'); }) }
       else if (!this.items.length && !this.busy) { Text($r('app.string.acct_no_plugins')) }
+    }
+  }
+
+  @Builder
+  settingsBody() {
+    if (this.settingsRow) {
+      PluginSettingsSheet({ device: this.host, plugin: this.settingsRow.id, approval: this.settingsRow.approval,
+        approved: this.settingsRow.approved, settingsPage: this.settingsRow.settingsPage,
+        valid: () => this.active && this.directory.current() && this.settingsOpen && !this.snapshot?.open
+          && !!this.snapshot?.rows.some((row: PluginRow) => row.id === this.settingsRow?.id && row.enabled
+            && row.approval === this.settingsRow?.approval) })
     }
   }
 
@@ -203,6 +222,8 @@ struct PluginPage {
           }
         }.enabled(!this.busy && !this.snapshot?.busy).padding(16).width('100%').alignItems(HorizontalAlign.Start)
       }.height('100%').width('100%')
-    }.title($r('app.string.acct_plugins')).titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
+    }.bindSheet($$this.settingsOpen, this.settingsBody(), uiSheetOptions($r('app.string.v160_task_plugin'),
+      () => { this.settingsOpen = false; this.settingsRow = undefined; }, SheetSize.LARGE))
+    .title($r('app.string.acct_plugins')).titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
   }
 }

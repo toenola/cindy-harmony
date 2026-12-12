@@ -34,11 +34,11 @@ export function restoreVariant(status: Record<string, Object>): string {
 }
 
 export function restoreFailure(reason: string): string {
-  if (reason === 'gone') return '工作树已不存在，无法恢复';
-  if (reason === 'no-worktree') return '此任务没有可恢复的工作树';
-  if (reason === 'references-unverified') return '暂时无法确认工作树引用，请稍后重试';
-  if (reason === 'git-error') return 'Git 无法恢复工作树，请检查电脑上的仓库';
-  return '恢复工作树失败';
+  if (reason === 'gone') return 'v160_task_gone';
+  if (reason === 'no-worktree') return 'v160_task_no_tree';
+  if (reason === 'references-unverified') return 'v160_task_refs';
+  if (reason === 'git-error') return 'v160_task_git_restore';
+  return 'v160_task_restore_error';
 }
 
 export class CheckoutStash {
@@ -57,6 +57,7 @@ export class CheckoutState {
   blocked: string = '';
   receipt: string = '';
   notice: string = '';
+  suffix: string = '';
 }
 
 export function checkoutState(reply: Record<string, Object>, branch: string): CheckoutState {
@@ -74,18 +75,18 @@ export function checkoutState(reply: Record<string, Object>, branch: string): Ch
   const receipt = readObj(reply, 'receipt');
   state.receipt = readStr(receipt, 'id');
   if (state.receipt) {
-    state.notice = '已切换到 ' + readStr(receipt, 'to');
-    if (receipt['hadChanges']) state.notice += receipt['strategy'] === 'stash' ? '，改动已暂存' : '，已携带改动';
+    state.notice = readStr(receipt, 'to');
+    if (receipt['hadChanges']) state.suffix = receipt['strategy'] === 'stash' ? 'v160_task_stashed' : 'v160_task_carried';
   } else if (branch && state.files.length && (!blocked || ['changed', 'dirty', 'conflict'].includes(blocked))
     && !status['ignoredCollision']) {
     state.branch = branch;
   } else if (blocked) {
     const messages: Record<string, string> = {
-      'busy': '仓库正在使用中', 'operation': '请先完成正在进行的 Git 操作', 'occupied': '该分支已被其他工作树使用',
-      'changed': '仓库状态已改变，请重新选择', 'conflict': '切换会覆盖现有文件', 'dirty': '请先处理本地改动',
-      'diverged': '本地与远端分支已分叉', 'missing': '未找到目标分支', 'git': 'Git 操作失败'
+      'busy': 'v160_task_repo_busy', 'operation': 'v160_task_operation', 'occupied': 'v160_task_occupied',
+      'changed': 'v160_task_repo_changed', 'conflict': 'v160_task_overwrite', 'dirty': 'v160_task_dirty',
+      'diverged': 'v160_task_diverged', 'missing': 'v160_task_no_branch', 'git': 'v160_task_git_error'
     };
-    state.blocked = messages[blocked] || '无法切换分支';
+    state.blocked = messages[blocked] || 'v160_task_blocked';
   }
   return state;
 }
