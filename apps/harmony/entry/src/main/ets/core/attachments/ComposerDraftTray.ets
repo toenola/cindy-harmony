@@ -12,6 +12,10 @@ export function imageDraftId(image: ComposerImage): string {
   return image.draftId || image.localId;
 }
 
+export function markedImageIndex(images: ComposerImage[], draftId: string): number {
+  return images.findIndex((row: ComposerImage): boolean => imageDraftId(row) === draftId && row.status === 'ready');
+}
+
 export function fileDraftId(file: ComposerFile): string {
   return file.draftId || file.localId;
 }

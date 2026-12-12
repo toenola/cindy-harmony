@@ -1,8 +1,8 @@
-import { RemoteSerializedAttachment } from '../main/ets/core/attachments/AttachmentModels';
+import { RemoteImageRef, RemoteSerializedAttachment } from '../main/ets/core/attachments/AttachmentModels';
 import { describe, expect, it } from '@ohos/hypium';
 import { ComposerDraftSync, DraftAttachment, DraftComposerPorts, DRAFT_GET, DRAFT_MUTATE } from '../main/ets/core/messages/ComposerDraftSync';
-import { fileDraftId, mergeDraftTray } from '../main/ets/core/attachments/ComposerDraftTray';
-import { ComposerFile } from '../main/ets/core/attachments/ComposerAttachmentItems';
+import { fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../main/ets/core/attachments/ComposerDraftTray';
+import { ComposerFile, ComposerImage } from '../main/ets/core/attachments/ComposerAttachmentItems';
 
 class DraftGate<T> {
   readonly promise: Promise<T>;
@@ -22,6 +22,25 @@ async function settleDraft(): Promise<void> {
 
 export default function composerDraftSyncTests(): void {
   describe('composerDraftSync', () => {
+    it('finds the image being annotated after draft sync changes its local upload identity', 0, () => {
+      const original = new ComposerImage();
+      original.status = 'ready';
+      original.uri = 'file://image.jpg';
+      const ref = new RemoteImageRef();
+      ref.url = 'https://example.invalid/image.jpg';
+      original.ref = ref;
+      const target = imageDraftId(original);
+      const incoming = new DraftAttachment();
+      incoming.id = target;
+      incoming.category = 'image';
+      incoming.mediaUrl = 'cindy-media://blobs/' + 'a'.repeat(64) + '.jpg';
+      const tray = mergeDraftTray([original], [], [incoming], []);
+      expect(tray.images.length).assertEqual(1);
+      expect(tray.images[0].localId === original.localId).assertFalse();
+      expect(markedImageIndex(tray.images, target)).assertEqual(0);
+      expect(markedImageIndex([new ComposerImage()], target)).assertEqual(-1);
+    });
+
     it('does not send cached text to an unsupported peer, including a second composer', 0, async () => {
       const service = new ComposerDraftSync();
       const probe = new DraftGate<Object | undefined>();

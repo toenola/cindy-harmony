@@ -1,8 +1,12 @@
-import { fileIo } from '@kit.CoreFileKit';
+import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
 import { http } from '@kit.NetworkKit';
 import { readFileBytes } from './ImagePreprocess';
+
+export function composerImageSource(uri: string): string {
+  return uri.startsWith('/') ? fileUri.getUriFromPath(uri) : uri;
+}
 
 export function saveComposerImage(directory: string, bytes: ArrayBuffer, extension: string): string {
   const path = directory + '/cindy-composer-' + util.generateRandomUUID() + '.' + extension;

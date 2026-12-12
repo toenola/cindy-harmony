@@ -1,6 +1,7 @@
 import { UiActionButton, UiActionKind } from '../../components/common/UiActions';
-import { UiInlineError } from '../../components/common/UiStatus';
-import { LengthMetricsUnit } from '@kit.ArkUI';
+import { uiToast } from '../../components/common/UiOverlay';
+import { UI_FONT_BODY, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../../components/UiKit';
+import { LengthMetricsUnit, window } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 
 class InkPoint {
@@ -14,11 +15,12 @@ export struct WorkdirAnnotation {
   @Prop pixelWidth: number = 0;
   @Prop pixelHeight: number = 0;
   savedInk: string = '';
+  replacingImage: boolean = false;
   submitLabel: ResourceStr = $r('app.string.v160_detail_ink_add');
   attach: (bytes: ArrayBuffer, ink: string) => boolean = (_bytes: ArrayBuffer): boolean => false;
   cancel: () => void = (): void => {};
   @State private busy: boolean = false;
-  @State private error: ResourceStr = '';
+  @State private bottomInset: number = 0;
   @State private hasInk: boolean = false;
   private canvas: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private strokes: InkPoint[][] = [];
@@ -28,6 +30,10 @@ export struct WorkdirAnnotation {
   private live: boolean = true;
 
   aboutToAppear(): void {
+    window.getLastWindow(this.getUIContext().getHostContext()).then((win: window.Window) => {
+      const area = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+      if (this.live) this.bottomInset = this.getUIContext().px2vp(area.bottomRect.height);
+    }).catch(() => {});
     if (!this.savedInk) return;
     try {
       const strokes = JSON.parse(this.savedInk) as InkPoint[][];
@@ -92,7 +98,6 @@ export struct WorkdirAnnotation {
   private async finish(): Promise<void> {
     if (!this.source || (!this.hasInk && !this.savedInk) || this.busy) return;
     this.busy = true;
-    this.error = '';
     const packer = image.createImagePacker();
     let merged: image.PixelMap | null = null;
     try {
@@ -102,9 +107,11 @@ export struct WorkdirAnnotation {
       this.draw(output, 0, 0, this.pixelWidth, this.pixelHeight);
       merged = output.getPixelMap(0, 0, this.pixelWidth, this.pixelHeight);
       const bytes = await packer.packing(merged, { format: 'image/jpeg', quality: 92 });
-      if (this.live && !this.attach(bytes, JSON.stringify(this.strokes))) this.error = $r('app.string.v160_detail_ink_attach');
+      if (this.live && !this.attach(bytes, JSON.stringify(this.strokes))) {
+        uiToast(this.getUIContext(), this.replacingImage ? $r('app.string.v160_detail_ink_failed') : $r('app.string.v160_detail_ink_attach'));
+      }
     } catch (_error) {
-      if (this.live) this.error = $r('app.string.v160_detail_ink_failed');
+      if (this.live) uiToast(this.getUIContext(), $r('app.string.v160_detail_ink_failed'));
     } finally {
       if (merged) void merged.release();
       void packer.release();
@@ -114,6 +121,15 @@ export struct WorkdirAnnotation {
 
   build() {
     Column() {
+      Row({ space: UI_SPACE_INLINE }) {
+        Button($r('app.string.v160_detail_ink_cancel')).buttonStyle(ButtonStyleMode.TEXTUAL)
+          .fontSize(UI_FONT_BODY).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+          .enabled(!this.busy).onClick(() => this.cancel())
+        Text($r('app.string.v160_detail_ink_title')).layoutWeight(1).textAlign(TextAlign.Center)
+          .fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).maxLines(1)
+        UiActionButton({ label: this.busy ? $r('app.string.v160_detail_ink_busy') : this.submitLabel, kind: UiActionKind.Primary,
+          actionEnabled: !this.busy && (this.hasInk || !!this.savedInk), onAction: () => void this.finish() })
+      }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
       Stack() {
         if (this.source !== null) {
           Image(this.source).objectFit(ImageFit.Contain).width('100%').height('100%')
@@ -127,17 +143,15 @@ export struct WorkdirAnnotation {
           })
           .onTouch((event: TouchEvent): void => this.touch(event))
       }.width('100%').layoutWeight(1)
-      if (this.error) { UiInlineError({ message: this.error }) }
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-        UiActionButton({ label: $r('app.string.v160_detail_ink_cancel'), onAction: () => this.cancel() })
+      Row({ space: UI_SPACE_INLINE }) {
+        SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(22).fontColor([$r('app.color.danger')])
         UiActionButton({ label: $r('app.string.v160_detail_ink_undo'), actionEnabled: !this.busy && this.hasInk, onAction: (): void => {
           this.strokes.pop();
           this.hasInk = this.strokes.length > 0;
           this.redraw();
         } })
-        UiActionButton({ label: this.busy ? $r('app.string.v160_detail_ink_busy') : this.submitLabel, kind: UiActionKind.Primary,
-          actionEnabled: !this.busy && (this.hasInk || !!this.savedInk), onAction: () => void this.finish() })
-      }.width('100%')
+      }.width('100%').justifyContent(FlexAlign.Center)
+      .padding({ top: UI_SPACE_INLINE, bottom: this.bottomInset + UI_SPACE_INLINE })
     }.width('100%').height('100%')
   }
 }

@@ -1,8 +1,9 @@
+import { imageDraftId } from '../core/attachments/ComposerDraftTray';
 import { fileIo as markingFiles } from '@kit.CoreFileKit';
 import { image as imageKit } from '@kit.ImageKit';
 import { WorkdirAnnotation } from '../pages/files/WorkdirAnnotation';
 import { uiSheetOptions, uiToast } from './common/UiOverlay';
-import { annotationSource, discardComposerImage, saveComposerImage } from '../core/attachments/ComposerImageFiles';
+import { composerImageSource, annotationSource, discardComposerImage, saveComposerImage } from '../core/attachments/ComposerImageFiles';
 import { StatusSurface } from './common/UiSurfaceModifiers';
 import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
@@ -124,7 +125,7 @@ export struct ConversationComposer {
   onExpand: () => void = () => {};
   onSend: () => void = () => {};
   onAbort: () => void = () => {};
-  onAnnotateImage?: (localId: string, path: string) => boolean;
+  onAnnotateImage?: (draftId: string, path: string) => boolean;
   @State private marking: boolean = false;
   private markingTarget: string = '';
   private markingInk: string = '';
@@ -217,10 +218,11 @@ export struct ConversationComposer {
   private async startMarking(item: ComposerImage): Promise<void> {
     const generation = ++this.markingGeneration;
     try {
+      const target = imageDraftId(item);
       const original = this.markedSources.get(item.uri) ?? item.uri;
       const pixels = await annotationSource(original);
       const info = await pixels.getImageInfo();
-      if (generation !== this.markingGeneration || !this.images.some((row: ComposerImage) => row.localId === item.localId)) {
+      if (generation !== this.markingGeneration || !this.images.some((row: ComposerImage) => imageDraftId(row) === target)) {
         void pixels.release();
         return;
       }
@@ -230,7 +232,7 @@ export struct ConversationComposer {
       this.markingInk = this.markedStrokes.get(item.uri) ?? '';
       this.markingWidth = info.size.width;
       this.markingHeight = info.size.height;
-      this.markingTarget = item.localId;
+      this.markingTarget = target;
       this.marking = true;
     } catch (_) {
       if (generation === this.markingGeneration) uiToast(this.getUIContext(), $r('app.string.v160_detail_ink_read'));
@@ -260,11 +262,21 @@ export struct ConversationComposer {
     return true;
   }
 
+  private markingSheetOptions(): SheetOptions {
+    const options = uiSheetOptions($r('app.string.v160_detail_ink_title'), (): void => {
+      this.marking = false;
+      this.clearMarking();
+    }, SheetSize.LARGE);
+    options.showClose = false;
+    options.title = undefined;
+    return options;
+  }
+
   @Builder
   markingEditor() {
     WorkdirAnnotation({
       source: this.markingSource, pixelWidth: this.markingWidth, pixelHeight: this.markingHeight,
-      savedInk: this.markingInk, submitLabel: $r('app.string.v160_detail_ink_save'),
+      savedInk: this.markingInk, replacingImage: true, submitLabel: $r('app.string.v160_detail_ink_save'),
       attach: (bytes: ArrayBuffer, ink: string): boolean => this.saveMarking(bytes, ink),
       cancel: (): void => { this.marking = false; },
     })
@@ -274,7 +286,7 @@ export struct ConversationComposer {
   composerImageItem(image: ComposerImage) {
     Column({ space: 3 }) {
       Row() {
-        Image(image.uri)
+        Image(composerImageSource(image.uri))
           .width(56)
           .height(56)
           .borderRadius(UI_RADIUS_CONTROL)
@@ -306,6 +318,7 @@ export struct ConversationComposer {
           .padding(0).onClick(() => this.onRetryImage(image.localId))
       } else if (this.onAnnotateImage) {
         Button($r('app.string.v160_detail_ink_mark')).buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(UI_FONT_CAPTION)
+          .width(56).padding(0).alignSelf(ItemAlign.Start).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
           .enabled(this.composerEnabled && !this.sending)
           .onClick(() => { void this.startMarking(image); })
       } else {
@@ -1264,10 +1277,7 @@ export struct ConversationComposer {
     Column() {
       this.composerInputSurface()
     }
-    .bindSheet($$this.marking, this.markingEditor(), uiSheetOptions($r('app.string.v160_detail_ink_title'), (): void => {
-      this.marking = false;
-      this.clearMarking();
-    }, SheetSize.LARGE))
+    .bindSheet($$this.marking, this.markingEditor(), this.markingSheetOptions())
     .width('100%')
     .constraintSize({ maxWidth: this.maxContentWidth > 0 ? this.maxContentWidth : (this.floatingGlass ? 720 : 760) })
     .alignSelf(ItemAlign.Center)

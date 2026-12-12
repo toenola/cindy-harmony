@@ -8,11 +8,11 @@ import { SessionPrLinks } from '../components/SessionPrLinks';
 import { SessionPrStrip } from '../components/SessionPrStrip';
 import { TaskArchiveUndoNotice } from '../components/TaskArchiveUndoNotice';
 import { VoiceCallPanel } from '../components/VoiceCallPanel';
-import { TaskTagDots, TaskTagsPanel, tagName } from '../components/TaskTagsPanel';
+import { TaskTagDots, TaskTagsPanel, TaskTagShortcuts } from '../components/TaskTagsPanel';
 import { TaskSnoozePanel } from '../components/TaskSnoozePanel';
 import { OfflineInboxStore } from '../core/tasks/OfflineInboxStore';
-import { TaskTag, taskTagErrorKey } from '../core/tasks/homeActions';
-import { acceptTags, tagCatalog, runTags, tagColor } from '../core/tasks/TaskTagStore';
+import { TaskTag } from '../core/tasks/homeActions';
+import { acceptTags, tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { changeProjectArchive } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
@@ -695,6 +695,7 @@ struct TaskListPage {
   }
 
   onBackPress(): boolean {
+    if (this.tagSheetOpen) { this.tagSheetOpen = false; return true; }
     if (this.projectFolderOpen) { this.projectFolderOpen = false; return true; }
     if (this.bulkMoreOpen) { this.bulkMoreOpen = false; return true; }
     if (this.moduleRequest !== null) {
@@ -3203,6 +3204,11 @@ struct TaskListPage {
         if (this.bulkMode) {
           this.bulkActionBar()
         }
+        if (this.tagSheetOpen) {
+          UiPaneSheet({ heading: $r('app.string.v160_action_tags'), detent: UiPaneSheetDetent.Medium,
+            canExpand: true, scrollBody: false, keyboardInset: this.foregroundKeyboardInset(),
+            onRequestClose: (): void => { this.tagSheetOpen = false; }, content: (): void => { this.tagSheet(); } }).zIndex(2)
+        }
         if (this.projectFolderOpen) {
           UiPaneSheet({ detent: UiPaneSheetDetent.Large, ownHeader: true, scrollBody: false,
             keyboardInset: this.foregroundKeyboardInset(), onRequestClose: (): void => { this.projectFolderOpen = false; },
@@ -3969,8 +3975,7 @@ struct TaskListPage {
       () => { this.cloudHistoryOpen = false; }, SheetSize.LARGE))
     .bindSheet($$this.prSheetOpen, this.prSheet(), uiSheetOptions($r('app.string.v160_pr_links'),
       (): void => { this.prSheetOpen = false; }, SheetSize.LARGE))
-    .bindSheet($$this.tagSheetOpen, this.tagSheet(), uiSheetOptions($r('app.string.v160_action_tags'),
-      (): void => { this.tagSheetOpen = false; }, SheetSize.LARGE))
+
     .bindSheet($$this.timeSheetOpen, this.snoozeSheet(), uiSheetOptions($r('app.string.v160_action_snooze'),
       (): void => { this.timeSheetOpen = false; }, SheetSize.LARGE))
     .bindSheet($$this.homeOptionsOpen, this.homeOptionsSheet(), this.homeSheetOptions())
@@ -4770,13 +4775,6 @@ struct TaskListPage {
       if (current()) this.shortcuts = tagCatalog(entry.deviceId).tags;
     }).catch((): void => {});
   }
-  private async flipTag(entry: TaskListEntry, tag: TaskTag): Promise<void> {
-    this.taskMenuKey = '';
-    const action = entry.session.tags.some((row: TaskTag): boolean => row.id === tag.id) ? 'detach' : 'attach';
-    const request: Record<string, Object> = { 'action': action, 'tagIds': [tag.id], 'sessionIds': [entry.session.id] };
-    try { await runTags(entry.deviceId, request, (): boolean => this.pageActive); }
-    catch (err) { uiToast(this.getUIContext(), this.v12String('v160_action_' + taskTagErrorKey(err as Error, action))); }
-  }
   @Builder
   prSheet() {
     Scroll() {
@@ -4851,14 +4849,9 @@ struct TaskListPage {
       }
       if (this.shortcuts.length) {
         MenuItem() {
-          Row() {
-          ForEach(this.shortcuts.slice(0, 6), (tag: TaskTag) => {
-            Circle().width(22).height(22).margin(6).fill(tagColor(tag.color))
-              .stroke(entry.session.tags.some((item: TaskTag): boolean => item.id === tag.id) ? $r('app.color.accent') : $r('app.color.border'))
-              .strokeWidth(2).accessibilityText(tagName(this.getUIContext(), tag)).enabled(this.connected(entry))
-              .onClick((): void => { void this.flipTag(entry, tag); })
-          }, (tag: TaskTag) => JSON.stringify(tag))
-          }
+          TaskTagShortcuts({ shortcuts: this.shortcuts, selected: entry.session.tags, online: this.connected(entry),
+            deviceId: entry.deviceId, sessionId: entry.session.id, dismiss: () => { this.taskMenuKey = ''; },
+            current: (): boolean => this.pageActive })
         }
       }
       MenuItem({ content: $r('app.string.v160_action_tags') }).onClick((): void => {
