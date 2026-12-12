@@ -1,3 +1,4 @@
+import { searchedRoutes, hasPickerRoutes } from '../core/model-routing/ModelPickerSearch';
 import { orderEffortsForDisplay } from '../core/ComposerCatalog';
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, DRAFT_NEW } from '../core/messages/ComposerDraftSync';
 import { draftAttachments, fileDraftId, imageDraftId, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
@@ -2431,7 +2432,7 @@ export struct NewSessionPageContent {
     if (!this.pickerAllProviders) return pickerVisibleGroups(this.groupedModelOptions(),
       this.pickerCurrentProvider()?.key ?? '', false, this.pickerModelSearch);
     return filterGroupsBySource(pickerFavorites(pickerVisibleGroups(groupComposerModelOptions(this.pickerAllOptions()), '', true,
-      this.pickerModelSearch), this.pickerFavoriteItems), this.pickerSourceFilter, this.selectedDeviceId);
+      this.pickerModelSearch), this.pickerFavoriteItems), this.pickerEffectiveSource(), this.selectedDeviceId);
   }
 
   private pickerProviderTitle(group: ComposerModelGroup): string {
@@ -2489,8 +2490,13 @@ export struct NewSessionPageContent {
         modelQuotaCopy(this.getUIContext().getHostContext())));
   }
 
+  private pickerEffectiveSource(): string {
+    return this.pickerModelSearch.trim() ? MODEL_SOURCE_ALL : this.pickerSourceFilter;
+  }
+
   private selectPickerSource(key: string): void {
     this.pickerAllProviders = true;
+    this.pickerModelSearch = '';
     this.pickerSourceFilter = key;
     this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
   }
@@ -2561,9 +2567,15 @@ export struct NewSessionPageContent {
   @Builder
   pickerSourceHeader() {
     Column() {
+      Search({ value: this.pickerModelSearch, placeholder: '搜索模型' })
+        .width('calc(100% - 32vp)').height(40).margin({ bottom: 8 })
+        .onChange((text: string): void => {
+          this.pickerModelSearch = text;
+          this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+        })
       ModelSourceRail({
         tiles: this.pickerSourceTiles(),
-        selectedKey: this.pickerSourceFilter,
+        selectedKey: this.pickerEffectiveSource(),
         quotaFor: (tile: ModelSourceTile): ModelQuotaPresentation => this.pickerSourceQuota(tile),
         railLabel: harmonyV12String(this.getUIContext().getHostContext(), 'v143_ui_source_rail'),
         railEnabled: !this.creating,
@@ -4383,7 +4395,7 @@ export struct NewSessionPageContent {
 
   private filteredPickerPluginRows(): PluginEngine[] {
     const query = this.pickerModelSearch.trim().toLowerCase();
-    return filterPluginsBySource(pickerEngines(this.pickerPluginRows, this.pickerAllOptions()), this.pickerSourceFilter, this.selectedDeviceId).filter((engine: PluginEngine): boolean =>
+    return filterPluginsBySource(pickerEngines(this.pickerPluginRows, this.pickerAllOptions()), this.pickerEffectiveSource(), this.selectedDeviceId).filter((engine: PluginEngine): boolean =>
       engine.name.toLowerCase().includes(query) || engine.providerId.toLowerCase().includes(query)
       || engine.deviceName.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
         model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query)));
@@ -4561,11 +4573,11 @@ export struct NewSessionPageContent {
             this.pickerDetailsView(this.pickerDetails)
           } else {
           if (this.pickerAllProviders) { this.pickerPluginSections() }
-          if (this.pickerAllProviders && !this.pickerModelSearch.trim() && sourceShowsRoutes(this.pickerSourceFilter)
-            && ((this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0)) {
+          if (this.pickerAllProviders && sourceShowsRoutes(this.pickerEffectiveSource())
+            && hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch)) {
           Column() {
           ModelRoutingPanel({
-            snapshot: this.routingSnapshot,
+            snapshot: searchedRoutes(this.routingSnapshot, this.pickerModelSearch),
             quotaHints: modelRouteQuotaHints(this.routingSnapshot.catalog, this.selectedDeviceId, this.modelQuotaValues, modelQuotaCopy(this.getUIContext().getHostContext())),
             labels: modelRoutingLabels(this.getUIContext().getHostContext()),
             activeId: this.selectedRouteDevice === this.selectedDeviceId ? this.selectedRouteId : '',
@@ -4592,8 +4604,9 @@ export struct NewSessionPageContent {
           })
           }.width('calc(100% - 24vp)').attributeModifier(new GlassCardStyle())
           }
-          if (this.pickerGroups().length === 0) {
-            Text('当前电脑未提供模型列表')
+          if (this.pickerGroups().length === 0 && (!this.pickerModelSearch.trim()
+              || (!this.filteredPickerPluginRows().length && !hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch)))) {
+            Text(this.pickerModelSearch.trim() ? '没有匹配的模型' : '当前电脑未提供模型列表')
               .fontSize(uiFontSize(14))
               .fontColor($r('app.color.text_secondary'))
               .width('100%')
@@ -4602,7 +4615,7 @@ export struct NewSessionPageContent {
           } else {
             ForEach(this.pickerGroups(), (group: ComposerModelGroup) => {
               this.modelProviderGroup(group)
-            }, (group: ComposerModelGroup) => group.key)
+            }, (group: ComposerModelGroup) => group.key + ':' + this.pickerModelSearch)
           }
           }
         }

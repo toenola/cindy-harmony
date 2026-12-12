@@ -1,3 +1,7 @@
+import { resultCards, ResultCard, turnPrice } from '../core/tasks/portable/details';
+import { TaskUsageDetails } from '../components/task/TaskUsageDetails';
+import { CompanionTaskResultCard } from '../components/task/CompanionTaskResultCard';
+import { searchedRoutes, hasPickerRoutes } from '../core/model-routing/ModelPickerSearch';
 import { PluginResultCard } from '../components/PluginResultCard';
 import { PluginViewCard } from '../components/PluginViewCard';
 import { SafetyRetry, isProviderSafetyRefusalError } from '../core/messages/portable/safety';
@@ -130,7 +134,7 @@ import { ModelQuotaBar } from '../components/model-picker/ModelQuotaBar';
 import { WorkRhythmBar, WorkRhythmOverview } from '../components/task/WorkRhythmBar';
 import { WorkRhythmPresentation, projectWorkRhythm } from '../core/messages/WorkRhythmPresentation';
 import { WorkRhythmCountView, encodeWorkRhythm, workRhythmCountViews } from '../core/messages/WorkRhythmEncoding';
-import { uiMenuOptions, uiOverlayTrace, uiOverlayBuildId, uiConfirm, uiConfirmCopy, uiToast, UiSheetActionRow } from '../components/common/UiOverlay';
+import { uiSheetOptions, uiMenuOptions, uiOverlayTrace, uiOverlayBuildId, uiConfirm, uiConfirmCopy, uiToast, UiSheetActionRow } from '../components/common/UiOverlay';
 import {
   BlurStrategy,
   BottomBuilderParams,
@@ -1111,6 +1115,9 @@ export struct TaskPageContent {
   @State workdirBrowserOpen: boolean = false;
   @State workdirBrowserRoot: string = '';
   @State workdirBrowserPath: string = '';
+  @State private usageDetailsOpen: boolean = false;
+  @State private costMessage: RemoteMessage | undefined = undefined;
+  private usageScope: TaskPresentationScope = new TaskPresentationScope();
   @State contextSheetOpen: boolean = false;
   /** 分栏详情栏内的 Composer 选择层；不能使用窗口级 bindSheet 覆盖左侧任务列表。 */
   @State detailComposerSheetOpen: boolean = false;
@@ -1914,6 +1921,7 @@ export struct TaskPageContent {
   }
 
   aboutToDisappear(): void {
+    this.usageDetailsOpen = false;
     this.taskReadDwell.stop();
     this.readMessageListMounted = false;
     this.closeDraftSync();
@@ -3013,7 +3021,7 @@ export struct TaskPageContent {
   }
 
   private pickerEffectiveSource(): string {
-    return this.pickerSourceFilter;
+    return this.pickerModelSearch.trim() ? MODEL_SOURCE_ALL : this.pickerSourceFilter;
   }
 
   private pickerSourceQuota(tile: ModelSourceTile): ModelQuotaPresentation {
@@ -3027,6 +3035,7 @@ export struct TaskPageContent {
 
   private selectPickerSource(key: string): void {
     this.pickerAllProviders = true;
+    this.pickerModelSearch = '';
     this.pickerSourceFilter = key;
     this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
   }
@@ -3093,6 +3102,12 @@ export struct TaskPageContent {
   @Builder
   pickerSourceHeader() {
     Column() {
+      Search({ value: this.pickerModelSearch, placeholder: '搜索模型' })
+        .width('calc(100% - 32vp)').height(40).margin({ bottom: 8 })
+        .onChange((text: string): void => {
+          this.pickerModelSearch = text;
+          this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+        })
       ModelSourceRail({
         tiles: this.pickerSourceTiles(),
         selectedKey: this.pickerEffectiveSource(),
@@ -8323,6 +8338,11 @@ export struct TaskPageContent {
       }
       .width('100%').height('100%')
       .accessibilityLevel(this.activePaneSheet().length > 0 ? 'no-hide-descendants' : 'auto')
+        .bindSheet($$this.usageDetailsOpen, this.usageDetailsView(),
+          uiSheetOptions(this.costMessage ? '本次回复费用' : '上下文占用', (): void => {
+            this.usageDetailsOpen = false;
+            this.costMessage = undefined;
+          }, SheetSize.MEDIUM))
       this.sessionPaneSheets()
       if (this.sharedManagementOpen) {
         HomeModulePanel({ request: this.sharedManagementRequest(),
@@ -8762,10 +8782,32 @@ export struct TaskPageContent {
         onOpenFile: (device: string, session: string, path: string) => this.openCompanionResourceAfterSettings(device, session, path) })
   }
 
+  private showUsageDetails(message?: RemoteMessage): void {
+    this.usageScope = this.presentationScope();
+    this.costMessage = message;
+    this.usageDetailsOpen = true;
+  }
+
+  @Builder
+  usageDetailsView() {
+    TaskUsageDetails({
+      device: this.deviceId,
+      session: this.session() ?? new RemoteSession(),
+      messageId: this.costMessage?.sessionId ?? '',
+      clientId: this.costMessage?.clientId ?? '',
+      current: (): boolean => this.usageDetailsOpen && this.isCurrentPresentationScope(this.usageScope),
+      onRefresh: (): void => { void this.loadAccountUsage(); },
+    })
+  }
+
   @Builder
   ordinarySessionActionMenu() {
     Menu() {
       MenuItemGroup({ header: this.sessionMenuHeader() }) {
+        this.sessionMenuItem('上下文占用', $r('sys.symbol.info_circle'), false, () => {
+          this.closeSessionActions();
+          this.showUsageDetails();
+        })
         if (this.questionNavigatorAvailable()) {
           this.sessionMenuItem(this.v12String('v143_ui_question_menu', this.questionEntries().length), $r('sys.symbol.list_bullet'),
             false, () => this.openQuestionNavigator())
@@ -11396,11 +11438,11 @@ export struct TaskPageContent {
             this.pickerDetailsView(this.pickerDetails)
           } else {
           if (this.pickerAllProviders) { this.pickerPluginSections() }
-          if (this.pickerAllProviders && !this.pickerModelSearch.trim() && sourceShowsRoutes(this.pickerEffectiveSource())
-            && ((this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0)) {
+          if (this.pickerAllProviders && sourceShowsRoutes(this.pickerEffectiveSource())
+            && hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch)) {
           Column() {
           ModelRoutingPanel({
-            snapshot: this.routingSnapshot,
+            snapshot: searchedRoutes(this.routingSnapshot, this.pickerModelSearch),
             quotaHints: modelRouteQuotaHints(this.routingSnapshot.catalog, this.deviceId, this.modelQuotaValues, modelQuotaCopy(this.getUIContext().getHostContext())),
             binding: this.routingSession.binding,
             sessionError: this.routingSession.error ? this.v12String('v139_route_unavailable') : '',
@@ -11434,8 +11476,9 @@ export struct TaskPageContent {
           }
 
           Column() {
-            if (this.pickerGroups().length === 0) {
-              Text(this.contextRpcBusy ? '正在加载模型...' : '没有可用模型')
+            if (this.pickerGroups().length === 0 && (!this.pickerModelSearch.trim()
+              || (!this.filteredPickerPluginRows().length && !hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch)))) {
+              Text(this.contextRpcBusy ? '正在加载模型...' : this.pickerModelSearch.trim() ? '没有匹配的模型' : '没有可用模型')
                 .fontSize(uiFontSize(14))
                 .fontColor($r('app.color.text_secondary'))
                 .width('100%')
@@ -11444,7 +11487,7 @@ export struct TaskPageContent {
             } else {
               ForEach(this.pickerGroups(), (group: ComposerModelGroup) => {
                 this.modelProviderGroup(group)
-              }, (group: ComposerModelGroup) => group.key)
+              }, (group: ComposerModelGroup) => group.key + ':' + this.pickerModelSearch)
             }
           }
           .width('100%')
@@ -15129,6 +15172,18 @@ export struct TaskPageContent {
       }
 
       if (!reserveSelectionSpace && item.kind === 'assistant' && item.body.trim()
+        && item.message?.turnCompleted && this.companionMemoryReceipts()) {
+        ForEach(resultCards(item.message.agentMeta['botTaskResults']), (card: ResultCard) => {
+          CompanionTaskResultCard({
+            card: card, device: this.deviceId, parentSession: this.sessionId,
+            renderBody: (): void => this.richAnswerMarkdown(card.body, card.key),
+            openFile: (child: string, path: string): void => {
+              void this.previewCompanionArtifact(this.presentationScope(), this.deviceId, child, path);
+            },
+          })
+        }, (card: ResultCard): string => JSON.stringify(card))
+      }
+      if (!reserveSelectionSpace && item.kind === 'assistant' && item.body.trim()
         && (item.memoryReads.length > 0 || item.memoryWrites.length > 0)) {
         this.messageMemoryReceipts(item)
       }
@@ -15159,7 +15214,11 @@ export struct TaskPageContent {
               .fontSize(UI_FONT_CAPTION)
               .fontColor($r('app.color.chat_text_secondary'))
               .margin({ left: 2 })
-            if (this.turnTokensLabel(item).length > 0) {
+            if (item.message && turnPrice(item.message.agentMeta)) {
+              Text(turnPrice(item.message.agentMeta))
+                .fontSize(UI_FONT_CAPTION).fontColor($r('sys.color.font_emphasize'))
+                .onClick(() => this.showUsageDetails(item.message))
+            } else if (this.turnTokensLabel(item).length > 0) {
               Text(this.turnTokensLabel(item))
                 .fontSize(UI_FONT_CAPTION)
                 .fontColor($r('app.color.chat_text_secondary'))
