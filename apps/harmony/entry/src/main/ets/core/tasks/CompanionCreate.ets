@@ -14,6 +14,7 @@ import { resourceText } from '../resources/ResourceModels';
  * 电脑端报告没有可用默认模型（creationModelChain 为空数组）时禁止提交。
  */
 export class CompanionCreateForm {
+  canImport: boolean = false;
   /** 电脑端 action id；为空表示这台电脑不能新建伙伴（旧版或已禁用）。 */
   actionId: string = '';
   nameLabel: string = '';
@@ -81,6 +82,7 @@ export function parseCompanionCreateForm(value: Object | undefined, locale: stri
   const blocks = raw['blocks'];
   const actions = raw['actions'];
   if (!Array.isArray(blocks) || !Array.isArray(actions)) return form;
+  form.canImport = (actions as Object[]).some((item: Object) => readStr(recordOrEmpty(item), 'id') === 'open-agent-import');
   for (const item of blocks as Object[]) {
     const block = recordOrEmpty(item);
     if (readStr(block, 'id') !== 'create' || readStr(block, 'primitive') !== 'form') continue;

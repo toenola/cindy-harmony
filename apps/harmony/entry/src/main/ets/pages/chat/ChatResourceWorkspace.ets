@@ -1,3 +1,5 @@
+import { HostMessageCards } from '../../components/chat/HostMessageCards';
+import { ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
 import { UiActionButton, UiActionKind, UiIconButton } from '../../components/common/UiActions';
 import { UiPanelHeading } from '../../components/common/UiNavigation';
 import { UiInlineError } from '../../components/common/UiStatus';
@@ -18,6 +20,7 @@ import { ChatDraftText, consumeChatDraftText } from '../../core/chat/ChatDraftHa
 @Component
 export struct ChatResourceWorkspace {
   store: ChatResourceStore | null = null;
+  onTask: (target: ChatOwnedTaskTarget) => void = () => {};
   @Prop locale: string = 'zh-CN';
   @Prop @Watch('foregroundChanged') foreground: boolean = true;
   resolveHostMedia: ChatHostMediaResolver = async (_device: string, _reference: string, _thumbnail: boolean): Promise<string> => '';
@@ -100,13 +103,18 @@ export struct ChatResourceWorkspace {
               if (message.deleted || message.content) {
                 Text(message.deleted ? chatStrings(this.locale).removed : message.content).fontSize(15).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
               }
+              if (message.card && this.store && (message.card.kind === 'plan' || message.card.task || message.card.liveTask ||
+                message.card.liveTasks?.length || message.card.process?.startedTasks?.length)) {
+                HostMessageCards({ store: this.store, card: message.card, foreground: this.foreground, onTask: this.onTask })
+              }
               ForEach(message.attachments, (attachment: ChatHostAttachment) => {
                 ChatHostAttachmentRow({ attachment, deviceId: this.store?.adapter.deviceId ?? '', locale: this.locale,
                   foreground: this.foreground, queue: this.media, onOpen: this.onHostMedia })
               }, (attachment: ChatHostAttachment): string => JSON.stringify([attachment.id, attachment.reference, attachment.state, attachment.category]))
             }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
           }.onVisibleAreaChange([0,0.5,1], (visible: boolean, ratio: number): void => { if (visible && ratio>=0.5) this.visibleIds.add(message.id); else this.visibleIds.delete(message.id); this.readVisible(); })
-        }, (message: ChatHostMessage): string => message.id)
+        }, (message: ChatHostMessage): string => message.id + JSON.stringify(message.card) +
+          (message.card?.kind === 'plan' ? String(this.version) : ''))
       }.onScrollIndex((_start: number,end: number): void => { this.atEnd=end >= (this.store?.messages.filter((m: ChatHostMessage): boolean => !m.threadRootId).length ?? 0)-1; this.readVisible(); }).layoutWeight(1).width('100%')
       if (this.attachmentsAllowed()) {
         Flex({ wrap: FlexWrap.Wrap }) {
@@ -125,6 +133,6 @@ export struct ChatResourceWorkspace {
           actionEnabled: !this.sending && (!!this.draft.trim() || !!this.files.length || !!this.images.length),
           onAction: (): void => { this.send(); } })
       }.width('100%')
-    }.padding(12).width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
+    }.padding(12).width('100%').height('100%').backgroundColor(Color.Transparent)
   }
 }

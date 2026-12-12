@@ -1,3 +1,4 @@
+import { HostCard } from './HostCards';
 import { RemoteSerializedAttachment } from '../attachments/AttachmentModels';
 import { parseAttachmentOssRef } from '../attachments/AttachmentOssRef';
 import { ChatResourceAdapter, ChatResource, ChatResourceBlock } from './ChatResourceAdapter';
@@ -6,6 +7,7 @@ import { chatError } from './ChatModels';
 import { ChatHostAttachment, chatHostAttachments } from './ChatHostMedia';
 
 export interface ChatHostMessage {
+  card?: HostCard;
   id: string; sequence: number; serverSequence?: string; authorName: string; authorBotId: string;
   authorKind: string; content: string; deleted: boolean; createdAt: number; threadRootId: string;
   attachments: ChatHostAttachment[];
@@ -46,6 +48,7 @@ export function chatHostMessages(resource: ChatResource): ChatHostMessage[] {
       || !['message', 'round-end', 'notice', 'plan', 'plan-end'].includes(r['kind'] as string)
       || !['user', 'bot', 'system'].includes(r['authorKind'] as string)) return;
     result.push({ id: (r['id'] as string).slice(0, 256), sequence: r['sequence'] as number,
+      card: r['deleted'] === true ? undefined : raw as HostCard,
       serverSequence: typeof r['serverSequence'] === 'string' ? r['serverSequence'] as string : undefined,
       authorName: typeof r['authorName'] === 'string' ? (r['authorName'] as string).slice(0, 512) : '',
       authorBotId: typeof r['authorBotId'] === 'string' ? r['authorBotId'] as string : '', authorKind: r['authorKind'] as string,

@@ -27,3 +27,25 @@ export function chatListRows(actors: ChatActor[], rooms: ChatRoom[], summaries: 
   return rows.filter((r: ChatListRow): boolean => !needle || `${r.title}\n${r.summary}`.normalize('NFKC').toLowerCase().includes(needle))
     .sort((a: ChatListRow, b: ChatListRow): number => b.timestamp - a.timestamp || a.key.localeCompare(b.key));
 }
+
+export function homeCloudRows(rows: TeammateRosterEntry[], actors: ChatActor[]): TeammateRosterEntry[] {
+  const homes = new Map<string, ChatActor>();
+  for (const actor of actors) {
+    if (!actor.disabled && actor.kind === 'bot' && actor.homeDeviceId && actor.externalId) homes.set(actor.externalId, actor);
+  }
+  const result = rows.filter((row: TeammateRosterEntry): boolean =>
+    !homes.has(row.id) || homes.get(row.id)?.homeDeviceId === row.deviceId);
+  for (const actor of homes.values()) {
+    if (result.some((row: TeammateRosterEntry): boolean => row.id === actor.externalId && row.deviceId === actor.homeDeviceId)) continue;
+    const row = new TeammateRosterEntry();
+    row.id = actor.externalId;
+    row.cloudActorId = actor.id;
+    row.name = actor.name;
+    row.deviceId = actor.homeDeviceId!;
+    row.avatarFallback = Array.from(actor.name)[0] ?? '';
+    row.avatarValue = actor.avatar ?? '';
+    row.avatarKind = row.avatarValue.startsWith('cindy://avatar/') ? 'asset' : row.avatarValue && !/^https?:/.test(row.avatarValue) ? 'emoji' : 'text';
+    result.push(row);
+  }
+  return result;
+}
