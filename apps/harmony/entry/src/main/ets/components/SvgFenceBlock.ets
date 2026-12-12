@@ -1,5 +1,5 @@
 import { util } from '@kit.ArkTS';
-import { sanitizeSvgFence, SvgFenceResult } from '../core/messages/SvgFence';
+import { SvgFenceCache, SvgFenceResult } from '../core/messages/SvgFence';
 import { UI_FONT_CAPTION, UI_RADIUS_CONTAINER, UI_TOUCH_TARGET_MIN } from './UiKit';
 
 const SVG_FENCE_MAX_HEIGHT = 480;
@@ -13,8 +13,7 @@ export struct SvgFenceBlock {
   onCopy: (source: string) => void = (_source: string): void => {};
   @State showSource: boolean = false;
   @State imageFailed: boolean = false;
-  private resultSource: string = '';
-  private result: SvgFenceResult = new SvgFenceResult();
+  private cache: SvgFenceCache = new SvgFenceCache();
   private dataUriSource: string = '';
   private dataUri: string = '';
 
@@ -24,11 +23,7 @@ export struct SvgFenceBlock {
   }
 
   private sanitized(): SvgFenceResult {
-    if (this.resultSource !== this.source) {
-      this.resultSource = this.source;
-      this.result = this.closed ? sanitizeSvgFence(this.source) : new SvgFenceResult();
-    }
-    return this.result;
+    return this.cache.read(this.source, this.closed);
   }
 
   private imageSource(): string {
@@ -104,24 +99,23 @@ export struct SvgFenceBlock {
       }
       if (this.drawable()) {
         Row({ space: 16 }) {
-          this.action(this.showSource ? $r('app.string.v152_svg_view_image') : $r('app.string.v152_svg_view_source'),
-            (): void => { this.showSource = !this.showSource; })
-          this.action($r('app.string.v152_svg_copy'), (): void => this.onCopy(this.source))
+          Text(this.showSource ? $r('app.string.v152_svg_view_image') : $r('app.string.v152_svg_view_source'))
+            .fontSize(UI_FONT_CAPTION)
+            .fontColor($r('app.color.text_secondary'))
+            .constraintSize({ minHeight: 28 })
+            .responseRegion({ x: -8, y: -8, width: '100%', height: UI_TOUCH_TARGET_MIN })
+            .onClick((): void => { this.showSource = !this.showSource; })
+          Text($r('app.string.v152_svg_copy'))
+            .fontSize(UI_FONT_CAPTION)
+            .fontColor($r('app.color.text_secondary'))
+            .constraintSize({ minHeight: 28 })
+            .responseRegion({ x: -8, y: -8, width: '100%', height: UI_TOUCH_TARGET_MIN })
+            .onClick((): void => this.onCopy(this.source))
         }
       }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding({ top: 2, bottom: 2 })
-  }
-
-  @Builder
-  action(label: Resource, onAction: () => void) {
-    Text(label)
-      .fontSize(UI_FONT_CAPTION)
-      .fontColor($r('app.color.text_secondary'))
-      .constraintSize({ minHeight: 28 })
-      .responseRegion({ x: -8, y: -8, width: '100%', height: UI_TOUCH_TARGET_MIN })
-      .onClick(onAction)
   }
 }

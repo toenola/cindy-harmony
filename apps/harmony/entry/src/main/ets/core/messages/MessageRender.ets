@@ -483,25 +483,26 @@ export function turnFinalAssistantIds(
   const result = new Set<string>();
   const suppressTailFinalAssistant = isSessionStreaming && hasActiveLoadedTail(messages);
   let candidate = '';
-  let sealedAnswerFound = false;
+  let sealed: string[] = [];
+  const settleTurn = (): void => {
+    if (sealed.length > 0) sealed.forEach((id: string): void => { result.add(id); });
+    else if (candidate.length > 0) result.add(candidate);
+  };
   for (let i = 0; i < messages.length; i++) {
     const message = messages[i];
     if (isTurnUserBoundary(message)) {
-      if (!sealedAnswerFound && candidate.length > 0) result.add(candidate);
+      settleTurn();
       candidate = '';
-      sealedAnswerFound = false;
+      sealed = [];
       continue;
     }
     if (message.role !== 'assistant' || message.systemCardType.length > 0
       || isSubagentChildRow(message)
       || assistantDisplayBody(message).trim().length === 0) continue;
     candidate = message.id.length > 0 ? message.id : message.clientId;
-    if (message.turnCompleted && candidate.length > 0) {
-      result.add(candidate);
-      sealedAnswerFound = true;
-    }
+    if (message.turnCompleted && candidate.length > 0) sealed.push(candidate);
   }
-  if (!sealedAnswerFound && !suppressTailFinalAssistant && candidate.length > 0) result.add(candidate);
+  if (!suppressTailFinalAssistant) settleTurn();
   return result;
 }
 
@@ -558,7 +559,7 @@ function hasActiveLoadedTail(messages: RemoteMessage[]): boolean {
     const message = messages[i];
     if (message.role === 'system' || message.systemCardType.length > 0) continue;
     if (message.role !== 'assistant' || contentPreview(message.content).trim().length === 0
-      || isSubagentChildRow(message)) return true;
+      || isSubagentChildRow(message) || message.liveProjection) return true;
     if (message.turnCompleted) return false;
     for (let j = tailStart; j < messages.length; j++) {
       const other = messages[j];

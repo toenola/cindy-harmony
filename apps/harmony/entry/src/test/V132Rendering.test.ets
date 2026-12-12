@@ -429,22 +429,26 @@ export default function v132RenderingTests() {
       expect((rootRenderingMessage(items, 'progress') as RenderMessageItem).isTurnFinalAssistant).assertTrue();
     });
 
-    it('seals_completed_work_before_an_active_tail_without_hiding_its_answer_actions', 0, () => {
+    it('seals_completed_work_before_an_active_tail_but_hides_its_answer_actions_until_the_turn_settles', 0, () => {
       const final = renderingMessage('sealed', 'assistant', 'Delivered', 5, true);
       const active = renderingMessage('active', 'thinking', 'Next step', 6);
       active.isStreaming = true;
-      const items = buildRenderItems([
+      const rows = [
         renderingMessage('user', 'user', 'Work'), renderingMessage('thought', 'thinking', 'Plan', 1),
         renderingMessage('progress', 'assistant', 'Checking', 2),
         renderingTool('read', 3), renderingResult('result', 'read', 4), final, active,
-      ], true);
+      ];
+      const items = buildRenderItems(rows, true);
       expect(renderingTypes(items)).assertEqual('message|work_group|message|work_group');
       expect((items[1] as RenderWorkGroupItem).isStreaming).assertFalse();
       expect((items[3] as RenderWorkGroupItem).isStreaming).assertTrue();
       const answer = rootRenderingMessage(items, 'sealed') as RenderMessageItem;
-      expect(answer.isTurnFinalAssistant).assertTrue();
+      expect(answer.isTurnFinalAssistant).assertFalse();
       expect(answer.message === final).assertTrue();
       expect(answer.message?.clientId).assertEqual('sealed');
+      active.isStreaming = false;
+      expect((rootRenderingMessage(buildRenderItems(rows, false), 'sealed') as RenderMessageItem).isTurnFinalAssistant)
+        .assertTrue();
     });
 
     it('archives_short_earlier_seals_but_keeps_last_seal_like_shared_workrun_grouping', 0, () => {
@@ -525,7 +529,7 @@ export default function v132RenderingTests() {
         renderingMessage('delivery', 'assistant', '## Delivered\nKeep this report', 2, true), renderingTool('pending', 3),
         recovery, renderingMessage('next', 'thinking', 'Continue', 5),
       ], true);
-      expect((rootRenderingMessage(items, 'delivery') as RenderMessageItem).isTurnFinalAssistant).assertTrue();
+      expect((rootRenderingMessage(items, 'delivery') as RenderMessageItem).isTurnFinalAssistant).assertFalse();
       expect(rootRenderingMessage(items, 'recovery') !== undefined).assertTrue();
       expect((items[items.length - 1] as RenderWorkGroupItem).isStreaming).assertTrue();
       expect(isRenderContinuation(recovery)).assertTrue();

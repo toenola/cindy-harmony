@@ -41,10 +41,10 @@ export class NewSessionAttachments {
       .concat(this.files.map((file: ComposerFile): string => file.ref?.path ?? ''));
     const token = await access.token();
     if (!token) return;
-    for (const ref of refs) {
+    await Promise.allSettled(refs.map((ref: string): Promise<void> => {
       const parsed = parseAttachmentOssRef(ref);
-      if (parsed?.ossKey) await deleteUpload(parsed.ossKey, token);
-    }
+      return parsed?.ossKey ? deleteUpload(parsed.ossKey, token) : Promise.resolve();
+    }));
   }
 
   previewImages(): RemoteImageRef[] {
