@@ -1284,6 +1284,11 @@ export class AppServices {
       'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task',
       'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript',
       'maker:schedule:list', 'maker:schedule:get', 'maker:schedule:list-runs',
+      'maker:schedule:mark-run-read', 'maker:schedule:mark-schedule-runs-read', 'maker:schedule:delete-run',
+      'maker:schedule:create', 'maker:schedule:update', 'maker:schedule:get-inflight-count',
+      'maker:schedule:pause', 'maker:schedule:resume', 'maker:schedule:run-now', 'maker:schedule:delete',
+      'maker:project-automation:remove-schedule', 'maker:usage:codex-rate-limits',
+      'maker:usage:codex-rate-limit-reset', 'maker:usage:codex-reset-auto-use',
       'maker:provider:list', 'provider-group:remote', 'maker:bot-delegations:list', 'local-db:recent-workdirs:list'];
     const scope = this.moduleScope;
     const authorized = (): boolean => scope.length > 0 && this.moduleScope === scope

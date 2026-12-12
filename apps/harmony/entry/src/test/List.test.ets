@@ -1,3 +1,4 @@
+import automationWritesTests from './AutomationWrites.test';
 import v160TaskDetailsTests from './V160TaskDetails.test';
 import homeTaskProjectionTests from './HomeTaskProjection.test';
 import v160AccountTests from './V160Account.test';
@@ -115,5 +116,6 @@ export default function testsuite() {
   v133PresentationTests();
   v151HomeTests();
   homeTaskProjectionTests();
+  automationWritesTests();
   v152DisplayHomeTests();
 }
