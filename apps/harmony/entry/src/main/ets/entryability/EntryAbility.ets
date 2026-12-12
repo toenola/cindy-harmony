@@ -1,3 +1,5 @@
+import { BackgroundUpload } from '../core/attachments/BackgroundUpload';
+import { BackgroundSendWindow } from '../core/messages/BackgroundSendWindow';
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { router, window } from '@kit.ArkUI';
@@ -14,9 +16,11 @@ import { formInfo } from '@kit.FormKit';
 const DOMAIN = 0x0000;
 
 export default class EntryAbility extends UIAbility {
+  private sendWindow: BackgroundSendWindow = new BackgroundSendWindow();
   private mainWindowStage: window.WindowStage | null = null;
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    BackgroundUpload.context = this.context.getApplicationContext();
     void AppServices.instance.receiveSystemShare(this.context, want);
     this.acceptUsageCardWant(want);
     this.acceptDeepLinkWant(want);
@@ -47,6 +51,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    this.sendWindow.end();
     AppServices.instance.taskCompletionPush.detachAbility();
     hilog.info(DOMAIN, 'CindyHarmony', '%{public}s', 'Ability onDestroy');
   }
@@ -79,6 +84,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
+    this.sendWindow.end();
     // Ability has brought to foreground
     hilog.info(DOMAIN, 'CindyHarmony', '%{public}s', 'Ability onForeground');
     if (this.mainWindowStage !== null) {
@@ -106,6 +112,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onBackground(): void {
+    this.sendWindow.begin(AppServices.instance.inputQueue, AppServices.instance.newSessionCreations);
     // Ability has back to background
     hilog.info(DOMAIN, 'CindyHarmony', '%{public}s', 'Ability onBackground');
     // 富组件视图值与 Mobile 一致：离开前台时落盘。

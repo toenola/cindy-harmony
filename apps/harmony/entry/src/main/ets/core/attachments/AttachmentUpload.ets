@@ -1,3 +1,4 @@
+import { BackgroundUpload } from './BackgroundUpload';
 import { scopedAttachments, rememberScopedUpload, deleteScopedUpload } from './ScopedAttachmentRoutes';
 import { requiresScopedMediaCleanup } from '../shared-tasks/SharedTaskMediaKey';
 import { RelayRoute } from '../device-link/RelayRoute';
@@ -138,11 +139,19 @@ export async function putAttachmentWithRetry(send: () => Promise<number>, assert
 }
 
 /** PUT 字节到 presign URL，不让切换前的旧地址在新会话下补发。 */
-async function putUpload(putUrl: string, bytes: ArrayBuffer, mimeType: string, generation: number): Promise<void> {
+async function putUpload(presigned: AttachmentPresignResult, bytes: ArrayBuffer, mimeType: string,
+  generation: number, transferId: string, digest: string): Promise<void> {
+  const putUrl = presigned.putUrl;
   const http = new HarmonyHttp();
   const headers: Record<string, string> = {};
   headers['Content-Type'] = mimeType.length > 0 ? mimeType : 'application/octet-stream';
   headers['x-oss-object-acl'] = 'private';
+  if (transferId && BackgroundUpload.context && !RelayRoute.instance.legacy) {
+    const status = await BackgroundUpload.put(transferId, putUrl, headers, bytes, presigned.key, digest,
+      (): void => RelayRoute.instance.assertGeneration(generation));
+    if (status < 200 || status >= 300) throw new AttachmentUploadError('upload failed: ' + status);
+    return;
+  }
   return putAttachmentWithRetry((): Promise<number> => http.uploadBytes(putUrl, 'PUT', headers, bytes),
     (): void => RelayRoute.instance.assertGeneration(generation));
 }
@@ -234,6 +243,7 @@ export async function uploadImage(
   candidate: ImageAttachmentCandidate,
   token: string,
   deviceId: string = '',
+  transferId: string = '',
 ): Promise<RemoteImageRef> {
   const scoped = scopedAttachments(deviceId);
   if (scoped !== null) {
@@ -272,7 +282,10 @@ export async function uploadImage(
     ref.mimeType = processed.mimeType; ref.size = processed.size; ref.sha256 = sha;
     return ref;
   }
-  const presigned = await presignUpload(
+  const recovered = RelayRoute.instance.legacy ? '' : await BackgroundUpload.recover(transferId, sha,
+    (): void => RelayRoute.instance.assertGeneration(generation));
+  RelayRoute.instance.assertGeneration(generation);
+  const presigned = recovered ? new AttachmentPresignResult() : await presignUpload(
     processed.size,
     processed.mimeType,
     uploadExtForName(processed.name),
@@ -280,7 +293,8 @@ export async function uploadImage(
   );
   try {
     RelayRoute.instance.assertGeneration(generation);
-    await putUpload(presigned.putUrl, processed.bytes, processed.mimeType, generation);
+    if (recovered) presigned.key = recovered;
+    else await putUpload(presigned, processed.bytes, processed.mimeType, generation, transferId, sha);
   } catch (e) {
     // 上传失败：回收中转对象（best-effort）。
     try {
@@ -352,6 +366,7 @@ export async function uploadDocument(
   name: string,
   token: string,
   deviceId: string = '',
+  transferId: string = '',
 ): Promise<RemoteSerializedAttachment> {
   const scoped = scopedAttachments(deviceId);
   if (scoped !== null) {
@@ -387,10 +402,14 @@ export async function uploadDocument(
     attachment.size = bytes.byteLength; attachment.sha256 = sha; attachment.category = category; attachment.mimeType = mimeType;
     return attachment;
   }
-  const presigned = await presignUpload(bytes.byteLength, mimeType, uploadExtForName(name), token);
+  const recovered = RelayRoute.instance.legacy ? '' : await BackgroundUpload.recover(transferId, sha,
+    (): void => RelayRoute.instance.assertGeneration(generation));
+  RelayRoute.instance.assertGeneration(generation);
+  const presigned = recovered ? new AttachmentPresignResult() : await presignUpload(bytes.byteLength, mimeType, uploadExtForName(name), token);
   try {
     RelayRoute.instance.assertGeneration(generation);
-    await putUpload(presigned.putUrl, bytes, mimeType, generation);
+    if (recovered) presigned.key = recovered;
+    else await putUpload(presigned, bytes, mimeType, generation, transferId, sha);
   } catch (e) {
     try { RelayRoute.instance.assertGeneration(generation); await deleteUpload(presigned.key, token); } catch (e2) {}
     if (e instanceof Error) throw e;

@@ -1,3 +1,4 @@
+import { BackgroundUpload } from './BackgroundUpload';
 /** 普通文件附件：DocumentViewPicker → 校验 → OSS 上传 → 可重试/回收。 */
 import { common } from '@kit.AbilityKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
@@ -220,7 +221,7 @@ export class ComposerFileQueue {
     file.uploadTask = AppServices.instance.auth.getAccessToken().then((token: string | null) => {
       if (!this.isCurrentUpload(file, revision)) throw new Error('stale file upload');
       if (token === null || token.length === 0) throw new Error('未登录');
-      return uploadDocument(file.uri, file.name, token, device);
+      return uploadDocument(file.uri, file.name, token, device, file.localId);
     }).then((attachment: RemoteSerializedAttachment) => {
       if (!this.isCurrentUpload(file, revision)) {
         this.recycleAttachment(attachment);
@@ -244,7 +245,7 @@ export class ComposerFileQueue {
     if (index < 0) return;
     const file = this.files[index];
     file.uploadRevision += 1;
-    file.removed = true;
+    BackgroundUpload.cancel(file.localId); file.removed = true;
     this.files = this.files.filter((item: ComposerFile) => item.localId !== localId);
     this.emit();
     this.recycle(file);
@@ -273,7 +274,7 @@ export class ComposerFileQueue {
       if (!sent.has(this.files[i].localId)) {
         remaining.push(this.files[i]);
       } else {
-        this.files[i].removed = true;
+        BackgroundUpload.cancel(this.files[i].localId); this.files[i].removed = true;
         this.files[i].uploadRevision += 1;
       }
     }

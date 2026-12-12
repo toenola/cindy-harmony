@@ -251,6 +251,13 @@ export class NewSessionCreationStore {
     for (let i = 0; i < this.listeners.length; i++) this.listeners[i]();
   }
 
+  hasBackgroundCreation(): boolean {
+    for (const task of this.tasks.values()) {
+      if (task.status === 'running') return true;
+    }
+    return false;
+  }
+
   getTask(sessionId: string): NewSessionCreationTask | null {
     return this.tasks.get(sessionId) ?? null;
   }
