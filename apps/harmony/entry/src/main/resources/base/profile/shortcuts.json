@@ -2,8 +2,8 @@
   "shortcuts": [
     {
       "shortcutId": "voice",
-      "label": "语音新任务",
-      "icon": "$media:mobile_app_icon",
+      "label": "$string:quick_voice_task",
+      "icon": "$media:shortcut_voice",
       "wants": [
         {
           "bundleName": "com.eno.cindy",
@@ -17,8 +17,8 @@
     },
     {
       "shortcutId": "call",
-      "label": "语音通话",
-      "icon": "$media:mobile_app_icon",
+      "label": "$string:sys_call",
+      "icon": "$media:shortcut_call",
       "wants": [
         {
           "bundleName": "com.eno.cindy",
@@ -32,8 +32,8 @@
     },
     {
       "shortcutId": "new",
-      "label": "文字新任务",
-      "icon": "$media:mobile_app_icon",
+      "label": "$string:quick_text_task",
+      "icon": "$media:shortcut_new",
       "wants": [
         {
           "bundleName": "com.eno.cindy",
@@ -47,8 +47,8 @@
     },
     {
       "shortcutId": "open",
-      "label": "快速打开",
-      "icon": "$media:mobile_app_icon",
+      "label": "$string:sys_open",
+      "icon": "$media:shortcut_open",
       "wants": [
         {
           "bundleName": "com.eno.cindy",
