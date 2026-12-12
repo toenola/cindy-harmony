@@ -53,7 +53,7 @@ export struct WorkerCreateSheet {
       const reply = recordOrEmpty(await readTaskDetail(this.ownerDevice, 'maker:orca:execution-devices', [], () => this.alive));
       if (this.alive && Array.isArray(reply['devices'])) this.devices = reply['devices'] as ExecutionDevice[];
     } catch (error) {
-      if (this.alive && !(error as Error).message.includes('CHANNEL_NOT_ALLOWED')) this.errorText = '无法读取执行电脑';
+      if (this.alive && !(error as Error).message.includes('CHANNEL_NOT_ALLOWED')) this.errorText = this.taskCopy('v160_task_devices_error');
     }
   }
 
@@ -86,7 +86,7 @@ export struct WorkerCreateSheet {
         this.remoteOptions = options;
       }
     } catch (_) {
-      if (current()) this.errorText = '无法读取执行电脑的模型或权限';
+      if (current()) this.errorText = this.taskCopy('v160_task_permission_error');
     } finally {
       if (current()) { this.loadingRemote = false; this.resolveModel(); }
     }
@@ -96,16 +96,16 @@ export struct WorkerCreateSheet {
   executionSection() {
     if (this.devices.length) {
       Column({ space: UI_SPACE_INLINE }) {
-        Text('执行电脑').fontColor($r('app.color.text_secondary')).fontSize(UI_FONT_SECONDARY)
-        UiActionButton({ label: (this.execution ? '' : '✓ ') + '主控电脑', onAction: () => { void this.chooseExecution(''); } })
+        Text(this.taskCopy('v160_task_execution')).fontColor($r('app.color.text_secondary')).fontSize(UI_FONT_SECONDARY)
+        UiActionButton({ label: (this.execution ? '' : '✓ ') + this.taskCopy('v160_task_lead_device'), onAction: () => { void this.chooseExecution(''); } })
         ForEach(this.devices, (device: ExecutionDevice) => {
-          UiActionButton({ label: (this.execution === device.deviceId ? '✓ ' : '') + device.name + (device.supported ? '' : ' · 需升级'),
+          UiActionButton({ label: (this.execution === device.deviceId ? '✓ ' : '') + device.name + (device.supported ? '' : this.taskCopy('v160_task_upgrade')),
             actionEnabled: device.supported, onAction: () => { void this.chooseExecution(device.deviceId); } })
         }, (device: ExecutionDevice) => JSON.stringify(device))
         if (this.execution) {
-          UiActionButton({ label: this.manualDir ? '使用默认目录' : '指定工作目录', onAction: () => { this.manualDir = !this.manualDir; } })
+          UiActionButton({ label: this.manualDir ? this.taskCopy('v160_task_default_dir') : this.taskCopy('v160_task_set_dir'), onAction: () => { this.manualDir = !this.manualDir; } })
           if (this.manualDir) {
-            TextInput({ text: this.remoteDir, placeholder: '执行电脑上的绝对路径' }).onChange((value: string) => { this.remoteDir = value; })
+            TextInput({ text: this.remoteDir, placeholder: this.taskCopy('v160_task_path') }).onChange((value: string) => { this.remoteDir = value; })
           }
         }
       }.alignItems(HorizontalAlign.Start).width('100%')
@@ -143,6 +143,10 @@ export struct WorkerCreateSheet {
   private taskEdited: boolean = false;
   private userPickedModel: boolean = false;
   private alive: boolean = false;
+
+  private taskCopy(key: string): string {
+    return this.getUIContext().getHostContext()!.resourceManager.getStringByNameSync(key);
+  }
 
   aboutToAppear(): void {
     this.alive = true;
@@ -262,10 +266,10 @@ export struct WorkerCreateSheet {
       const target = this.devices.find((device: ExecutionDevice): boolean => device.deviceId === this.execution);
       if (!target?.supported || (choice.modelGroup && !target.supportsModelGroup)
         || (choice.agentDeviceId !== undefined && !target.supportsAgentDevice)) {
-        this.errorText = '执行电脑不支持当前模型设置，请升级'; return;
+        this.errorText = this.taskCopy('v160_task_upgrade_model'); return;
       }
       if (this.manualDir && !/^(?:\/|[a-z]:[\\/]|\\\\)/i.test(this.remoteDir.trim())) {
-        this.errorText = '请输入绝对路径'; return;
+        this.errorText = this.taskCopy('v160_task_absolute'); return;
       }
       if (this.manualDir) draft.workingDir = this.remoteDir.trim();
     }
@@ -471,7 +475,7 @@ export struct WorkerCreateSheet {
         if (this.submitting) {
           LoadingProgress().width(20).height(20).color($r('app.color.chat_cta_text'))
         }
-        Text(this.draftOnly ? '保存协同配置' : this.text(this.isLead ? 'v143_ui_worker_create_submit' : 'v143_ui_worker_enable_title'))
+        Text(this.draftOnly ? this.taskCopy('v160_task_save_team') : this.text(this.isLead ? 'v143_ui_worker_create_submit' : 'v143_ui_worker_enable_title'))
           .fontSize(UI_FONT_ACTION)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.chat_cta_text'))

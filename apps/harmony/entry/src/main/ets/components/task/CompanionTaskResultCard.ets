@@ -22,6 +22,10 @@ export struct CompanionTaskResultCard {
   private active: boolean = false;
   private preview: string = '';
 
+  private taskCopy(key: string): string {
+    return this.getUIContext().getHostContext()!.resourceManager.getStringByNameSync(key);
+  }
+
   aboutToAppear(): void {
     this.active = true;
     this.preview = tokenizeInline(this.card.body).map((token: InlineToken): string => token.value)
@@ -56,13 +60,13 @@ export struct CompanionTaskResultCard {
     Column({ space: 10 }) {
       Column({ space: 6 }) {
         Row() {
-          Text('伙伴任务结果').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+          Text(this.taskCopy('v160_task_result')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
           Text(this.card.status).fontSize(UI_FONT_SECONDARY)
             .fontColor(this.card.failed ? $r('app.color.danger') : $r('app.color.text_secondary'))
           SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
             .fontSize(14).fontColor([$r('app.color.text_secondary')]).margin({ left: 6 })
         }.width('100%')
-        Text(this.card.title || this.title || this.card.objective || '后台任务')
+        Text(this.card.title || this.title || this.card.objective || this.taskCopy('v160_task_background'))
           .fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (!this.expanded && this.preview) {
           Text(this.preview).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
@@ -79,7 +83,7 @@ export struct CompanionTaskResultCard {
         if (this.card.body) {
           this.renderBody()
         } else {
-          Text('没有文字结果').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          Text(this.taskCopy('v160_task_no_text')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         }
         ForEach(this.card.paths, (path: string) => {
           Text(workdirName(path)).fontSize(UI_FONT_SECONDARY)
@@ -89,7 +93,7 @@ export struct CompanionTaskResultCard {
             .onClick(() => this.openFile(this.card.child, path))
         }, (path: string): string => path + this.files.includes(path))
         if (this.card.error) {
-          Text('错误详情').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          Text(this.taskCopy('v160_task_errors')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
             .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).clickEffect(UI_CLICK_EFFECT)
             .onClick(() => { this.showError = !this.showError; })
           if (this.showError) {

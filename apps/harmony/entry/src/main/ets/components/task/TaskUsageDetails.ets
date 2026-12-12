@@ -19,6 +19,10 @@ export struct TaskUsageDetails {
   @State private rows: DetailRow[] = [];
   private active: boolean = false;
 
+  private taskCopy(key: string): string {
+    return this.getUIContext().getHostContext()!.resourceManager.getStringByNameSync(key);
+  }
+
   aboutToAppear(): void {
     this.active = true;
     void this.load();
@@ -41,7 +45,7 @@ export struct TaskUsageDetails {
         if (!valid()) return;
         const breakdown = recordOrEmpty(raw)['costBreakdown'];
         this.rows = Array.isArray(breakdown) ? costDetails(breakdown) : [];
-        if (!this.rows.length) this.problem = '这条记录暂无明细。';
+        if (!this.rows.length) this.problem = this.taskCopy('v160_task_no_cost');
       } else {
         const raw = await readTaskDetail(this.device, 'maker:get-context-usage',
           [this.session.id, contextOptions(this.session)], valid);
@@ -51,7 +55,7 @@ export struct TaskUsageDetails {
         this.rows = usage.rows;
       }
     } catch (e) {
-      if (valid()) this.problem = this.cost ? '这条记录暂无明细。' : safeErrorMessage(e) || '无法读取上下文占用';
+      if (valid()) this.problem = this.cost ? this.taskCopy('v160_task_no_cost') : safeErrorMessage(e) || this.taskCopy('v160_task_context_error');
     } finally {
       if (valid()) this.loading = false;
     }
@@ -63,7 +67,7 @@ export struct TaskUsageDetails {
         if (!this.cost) {
           Row() {
             Text(this.session.runtimeEffective?.model ?? this.session.model).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
-            UiActionButton({ label: '刷新', actionEnabled: !this.loading, onAction: (): void => {
+            UiActionButton({ label: this.taskCopy('v160_task_refresh'), actionEnabled: !this.loading, onAction: (): void => {
               this.onRefresh();
               void this.load();
             } })
@@ -91,7 +95,7 @@ export struct TaskUsageDetails {
           }.width('100%').alignItems(HorizontalAlign.Start)
         }, (row: DetailRow, index: number): string => index + JSON.stringify(row))
         if (this.cost && !this.loading) {
-          Text('按模型和渠道汇总。订阅价值是估算，不是额外扣费。仅包含已记录的费用，历史记录的明细可能不完整。')
+          Text(this.taskCopy('v160_task_explanation'))
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         }
       }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, bottom: 28 })

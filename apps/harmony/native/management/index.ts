@@ -3,7 +3,7 @@ import { probeMachineStatus } from '../../../mobile/src/device-link/machineStatu
 import { canProbeMobilePeerUpdate, probeMobilePeerUpdates, startMobilePeerUpdate, peerAppUpdateStore } from '../../../mobile/src/device-link/peerAppUpdateStore';
 import { createPluginManagementClient } from '../../../mobile/src/plugins/pluginManagementClient';
 import { pluginMarketRequest, pluginMarketMatchesFilter, pluginMarketSourceUnverified, pluginMarketTools } from '../../../mobile/src/plugins/pluginMarketCatalog';
-import { pluginNeedsUiApproval, marketItemMatchesPlugin, samePluginMarketSourceIdentity } from '../../../mobile/src/plugins/pluginManagementTypes';
+import { pluginApprovalToken, pluginNeedsUiApproval, marketItemMatchesPlugin, samePluginMarketSourceIdentity } from '../../../mobile/src/plugins/pluginManagementTypes';
 import { isSharedTaskPeer, isProviderSharePeer } from './link';
 import { isCindyApp, isMobilePlatform } from '../../../../packages/maker-shared/src/deviceList';
 export { DEVICE_PRESET_ICON_IDS } from '../../../../packages/maker-shared/src/deviceIcons';
@@ -82,7 +82,8 @@ function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,
       const s=ctl.getState(), c=s.receipt?.consent;
       return {busy:s.busy,open:ctl.hasOpenOperation(),outcome:s.outcome,error:s.errorCode,capability:s.capability,
         cancel:ctl.canCancelNow(),message:consentText(c),consent:s.outcome==='confirmation'&&c ? JSON.stringify(c):'',
-        rows:ghosts().map(g=>({id:g.instanceKey,name:g.manifest.name,version:g.manifest.version,
+        rows:ghosts().map(g=>({id:g.instanceKey,approval:pluginApprovalToken(g),approved:g.approval.state==='approved',
+          settingsPage:s.snapshot?.settingsPage===true,name:g.manifest.name,version:g.manifest.version,
           enabled:g.enabled,builtin:!!g.builtin,ui:!!s.snapshot?.uiCapabilityApproval&&pluginNeedsUiApproval(g)}))};
     },
     async refresh(){await ctl.refresh(); if(ctl.getState().snapshot) paged=await client.catalogPaging()},

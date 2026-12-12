@@ -15,6 +15,10 @@ export struct WorktreeRestoreBanner {
   private path: string = '';
   private active: boolean = false;
 
+  private taskCopy(key: string): string {
+    return this.getUIContext().getHostContext()!.resourceManager.getStringByNameSync(key);
+  }
+
   aboutToAppear(): void {
     this.active = true;
     void this.probe();
@@ -43,7 +47,7 @@ export struct WorktreeRestoreBanner {
       }
       this.path = readStr(status, 'worktreePath');
       if (status['autoRestoreFailed'] === true) {
-        this.feedback = restoreFailure(readStr(status, 'autoRestoreFailureReason') || 'git-error');
+        this.feedback = this.taskCopy(restoreFailure(readStr(status, 'autoRestoreFailureReason') || 'git-error'));
       } else if (this.dismissal() === variant + ':' + this.path) return;
       this.variant = variant;
     } catch (_) { return; }
@@ -58,18 +62,18 @@ export struct WorktreeRestoreBanner {
     try {
       const result = recordOrEmpty(await invoke('worktree:restore-for-session', [this.task]));
       if (!this.active) return;
-      if (!result['ok']) this.feedback = restoreFailure(readStr(result, 'reason'));
+      if (!result['ok']) this.feedback = this.taskCopy(restoreFailure(readStr(result, 'reason')));
       else if (result['snapshotApplied'] === false) {
         this.variant = 'pending';
-        this.feedback = '工作树已恢复，快照尚未应用';
+        this.feedback = this.taskCopy('v160_task_partial');
       } else {
         this.variant = '';
         this.dismissal('');
         await app.tasks.loadSession(this.device, this.task);
       }
     } catch (error) {
-      if (this.active) this.feedback = restoreFailure((error as Error).message.includes('WORKTREE_REFERENCES_UNVERIFIED')
-        ? 'references-unverified' : 'unknown');
+      if (this.active) this.feedback = this.taskCopy(restoreFailure((error as Error).message.includes('WORKTREE_REFERENCES_UNVERIFIED')
+        ? 'references-unverified' : 'unknown'));
     } finally {
       if (this.active) this.restoring = false;
     }
@@ -78,14 +82,14 @@ export struct WorktreeRestoreBanner {
   build() {
     if (this.variant) {
       Column({ space: 4 }) {
-        Text(this.feedback || (this.variant === 'pending' ? '有待应用的工作树快照' : '工作树已移除，可以恢复'))
+        Text(this.feedback || (this.variant === 'pending' ? this.taskCopy('v160_task_pending') : this.taskCopy('v160_task_missing')))
           .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
         Row() {
           Text(this.path).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
-          UiActionButton({ label: this.restoring ? '恢复中…' : this.variant === 'pending' ? '应用快照' : '恢复',
+          UiActionButton({ label: this.restoring ? this.taskCopy('v160_task_restoring') : this.variant === 'pending' ? this.taskCopy('v160_task_apply_snapshot') : this.taskCopy('v160_task_restore'),
             actionEnabled: !this.restoring, onAction: () => { void this.restore(); } })
-          UiActionButton({ label: '关闭', actionEnabled: !this.restoring, onAction: () => {
+          UiActionButton({ label: this.taskCopy('v160_task_close'), actionEnabled: !this.restoring, onAction: () => {
             this.dismissal(this.variant + ':' + this.path);
             this.variant = '';
           } })

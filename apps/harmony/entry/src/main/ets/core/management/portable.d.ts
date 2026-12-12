@@ -20,7 +20,7 @@ export function checkUpdates(invoke:RemoteInvoke,rows:Object[],force:boolean,cur
 export function installUpdate(invoke:RemoteInvoke,id:string,target:string,current:string):Promise<string>;
 export interface Machine {kind:string;status?:Record<string,Object>}
 export function machine(invoke:RemoteInvoke,id:string,force:boolean):Promise<Machine>;
-export interface PluginRow {id:string;name:string;version:string;enabled:boolean;builtin:boolean;ui:boolean}
+export interface PluginRow {id:string;approval:string;approved:boolean;settingsPage:boolean;name:string;version:string;enabled:boolean;builtin:boolean;ui:boolean}
 export interface MarketItem {pluginId:string;name:string;version:string;installState:string;sourceType:string;sourceIdentity?:Object}
 export interface MarketPage {items:MarketItem[];cursor:string;error:string}
 export interface PluginState {message:string;busy:boolean;open:boolean;outcome:string;error:string;capability:string;cancel:boolean;consent:string;rows:PluginRow[]}

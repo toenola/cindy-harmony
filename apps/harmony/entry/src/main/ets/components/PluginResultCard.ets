@@ -1,3 +1,5 @@
+import { TaskArchiveCardHint } from './TaskArchiveUndoNotice';
+import { readObj, readStr, recordOrEmpty } from '../core/tasks/TaskModels';
 import { AppServices } from '../core/AppServices';
 import { PluginLink, pluginTaskTarget } from '../core/plugin-view/PluginLink';
 import { PluginActions, PluginAction } from '../core/plugin-view/view';
@@ -15,6 +17,41 @@ export struct PluginResultCard {
   @State private content: string = '';
   @State private notice: string = '';
   @State private sending: boolean = false;
+  @State private liveCard: boolean = false;
+  @State private armed: boolean = false;
+  @State private observedMerge: boolean = false;
+  private openPulls: Set<string> = new Set();
+
+  private observeCard(value: Object | undefined): void {
+    const resource = recordOrEmpty(value);
+    const ref = readObj(resource, 'ref');
+    if (ref['id'] !== JSON.stringify([this.session, this.callId]) || ref['kind'] !== 'card'
+      || ref['collectionId'] !== 'plugin-results' || !Array.isArray(resource['blocks'])) return;
+    const blocks = resource['blocks'] as Record<string, Object>[];
+    const block = blocks.find((row: Record<string, Object>) => row['primitive'] === 'plugin-card-actions');
+    if (!block) { this.armed = false; return; }
+    const data = readObj(block, 'data');
+    const history = !!data['supersededBy'] || !!readObj(data, 'mail')['supersededBy'];
+    const armed = !history && readObj(data, 'taskArchive')['auto'] === true;
+    let merged = false;
+    if (Array.isArray(data['prStatus'])) {
+      for (const slot of (data['prStatus'] as Record<string, Object>[]).slice(0, 4)) {
+        const key = readStr(slot, 'key');
+        if (!key || !Array.isArray(slot['fallback'])) continue;
+        const status = readStr(readObj(slot, 'status'), 'status');
+        if (status === 'open' || status === 'draft') this.openPulls.add(key);
+        else if (status === 'closed') this.openPulls.delete(key);
+        else if (status === 'merged' && this.openPulls.has(key)) merged = true;
+      }
+    }
+    if (!this.liveCard || armed !== this.armed) {
+      this.observedMerge = armed && merged;
+      if (armed) this.openPulls.clear();
+      this.armed = armed;
+    }
+    if (!history) this.liveCard = true;
+  }
+
   private actions?: PluginActions;
   private link?: PluginLink;
 
@@ -22,6 +59,8 @@ export struct PluginResultCard {
 
   aboutToAppear(): void {
     this.unsubscribe = AppServices.instance.onModulePush((_peer: string, channel: string, payload: Object | undefined): void => {
+      if (_peer === this.device && channel === 'maker:remote-resources:changed'
+        && recordOrEmpty(payload)['collectionId'] === 'plugin-results' && this.active) this.reload();
       if (channel !== 'app-foreground') return;
       if (payload === true) this.reload();
       else this.stop();
@@ -59,7 +98,11 @@ export struct PluginResultCard {
       await link.start(this.device, false, (): void => { if (this.link === link) this.stop(); });
       if (this.link !== link) return;
       this.actions = new PluginActions(this.session, this.callId,
-        (channel: string, input: Object): Promise<Object | undefined> => link.invoke(channel, [input]),
+        async (channel: string, input: Object): Promise<Object | undefined> => {
+          const value = await link.invoke(channel, [input]);
+          if (channel === 'maker:remote-resources:get' && this.link === link && link.current()) this.observeCard(value);
+          return value;
+        },
         (message: string): void => { if (this.link === link && link.current()) this.notice = message; });
       const card = await this.actions.load();
       if (this.link !== link || !card) return;
@@ -91,6 +134,10 @@ export struct PluginResultCard {
 
   build() {
     Column({ space: 8 }) {
+      if (this.liveCard) {
+        TaskArchiveCardHint({ deviceId: this.device, sessionId: this.session, callId: this.callId,
+          armed: this.armed, observedMerge: this.observedMerge })
+      }
       if (this.content) { Text(this.content).fontColor($r('app.color.text_primary')) }
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(this.rows, (row: PluginAction) => {

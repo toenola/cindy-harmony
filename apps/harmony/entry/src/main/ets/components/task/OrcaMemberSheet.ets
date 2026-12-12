@@ -24,6 +24,10 @@ export struct OrcaMemberSheet {
   private used: Set<number> = new Set();
   private unsubscribe?: () => void;
 
+  private taskCopy(key: string): string {
+    return this.getUIContext().getHostContext()!.resourceManager.getStringByNameSync(key);
+  }
+
   aboutToAppear(): void {
     this.alive = true;
     this.epoch = AppServices.instance.auth.sessionEpoch;
@@ -48,9 +52,9 @@ export struct OrcaMemberSheet {
       this.members = rows.filter((row: OrcaWorker): boolean => this.session.orcaRole === 'lead' || row.sessionId === this.session.id);
       if (this.selected && !this.members.some((row: OrcaWorker) => row.id === this.selected)) {
         this.selected = '';
-        this.notice = '成员已移除';
+        this.notice = this.taskCopy('v160_task_removed');
       }
-    } catch (error) { if (this.current()) this.notice = (error as Error).message; }
+    } catch (error) { if (this.current()) this.notice = (error as Error).message === 'v160_task_unknown' ? this.taskCopy('v160_task_unknown') : (error as Error).message; }
   }
 
   private select(row: OrcaWorker): void {
@@ -82,9 +86,9 @@ export struct OrcaMemberSheet {
         patch['task'] = task;
         patch['snapshot'] = this.snapshot;
       } else if (action !== 'update') {
-        const title = action === 'end' ? '结束团队' : action === 'archive' ? '归档成员' : '设为空闲';
-        if (!await uiConfirm(this.getUIContext(), uiConfirmCopy(title, action === 'end' ? '确认结束当前协同团队？' : row.name,
-          title, '取消', true))) return;
+        const title = action === 'end' ? this.taskCopy('v160_task_end') : action === 'archive' ? this.taskCopy('v160_task_archive') : this.taskCopy('v160_task_idle');
+        if (!await uiConfirm(this.getUIContext(), uiConfirmCopy(title, action === 'end' ? this.taskCopy('v160_task_confirm_end') : row.name,
+          title, this.taskCopy('v160_task_cancel'), true))) return;
       }
       if (!this.current()) return;
       await app.orca.manage(this.device, this.leadId(), row, action, patch, () => this.current());
@@ -98,7 +102,7 @@ export struct OrcaMemberSheet {
       this.selected = '';
       await this.reload();
     } catch (error) {
-      if (this.current()) this.notice = (error as Error).message;
+      if (this.current()) this.notice = (error as Error).message === 'v160_task_unknown' ? this.taskCopy('v160_task_unknown') : (error as Error).message;
     } finally { this.busy = false; }
   }
 
@@ -112,23 +116,23 @@ export struct OrcaMemberSheet {
             UiActionButton({ label: row.name + ' · ' + row.status, actionEnabled: !this.busy, onAction: () => this.select(row) })
           } else if (this.selected === row.id) {
             Text(row.name + ' · ' + row.model + ' ' + row.executionDeviceName).fontColor($r('app.color.text_primary'))
-            TextInput({ text: this.role, placeholder: '角色' }).onChange((text: string) => { this.role = text; })
-            TextInput({ text: this.label, placeholder: '成员标识' }).onChange((text: string) => { this.label = text; })
-            UiActionButton({ label: '保存修改', actionEnabled: !this.busy && !!Object.keys(memberPatch(this.role, this.label, row.role, row.label)).length,
+            TextInput({ text: this.role, placeholder: this.taskCopy('v160_task_role') }).onChange((text: string) => { this.role = text; })
+            TextInput({ text: this.label, placeholder: this.taskCopy('v160_task_member_label') }).onChange((text: string) => { this.label = text; })
+            UiActionButton({ label: this.taskCopy('v160_task_save'), actionEnabled: !this.busy && !!Object.keys(memberPatch(this.role, this.label, row.role, row.label)).length,
               onAction: () => { void this.apply('update', row); } })
             if (this.session.orcaRole === 'lead') {
-              TextArea({ text: this.assignment, placeholder: '给成员派发任务' }).enabled(!this.busy)
+              TextArea({ text: this.assignment, placeholder: this.taskCopy('v160_task_assignment') }).enabled(!this.busy)
                 .onChange((text: string) => { this.assignment = text; })
-              UiActionButton({ label: '派发', actionEnabled: !this.busy && !!this.assignment.trim() && row.reachable,
+              UiActionButton({ label: this.taskCopy('v160_task_dispatch'), actionEnabled: !this.busy && !!this.assignment.trim() && row.reachable,
                 onAction: () => { void this.apply('dispatch', row); } })
             }
-            UiActionButton({ label: '设为空闲', actionEnabled: !this.busy && row.status !== 'idle', onAction: () => { void this.apply('idle', row); } })
-            UiActionButton({ label: '归档成员', actionEnabled: !this.busy, onAction: () => { void this.apply('archive', row); } })
-            UiActionButton({ label: '返回', actionEnabled: !this.busy, onAction: () => { this.selected = ''; } })
+            UiActionButton({ label: this.taskCopy('v160_task_idle'), actionEnabled: !this.busy && row.status !== 'idle', onAction: () => { void this.apply('idle', row); } })
+            UiActionButton({ label: this.taskCopy('v160_task_archive'), actionEnabled: !this.busy, onAction: () => { void this.apply('archive', row); } })
+            UiActionButton({ label: this.taskCopy('v160_task_back'), actionEnabled: !this.busy, onAction: () => { this.selected = ''; } })
           }
         }, (row: OrcaWorker) => JSON.stringify(row))
         if (this.session.orcaRole === 'lead' && !this.selected) {
-          UiActionButton({ label: '结束团队', actionEnabled: !this.busy, onAction: () => { void this.apply('end', new OrcaWorker()); } })
+          UiActionButton({ label: this.taskCopy('v160_task_end'), actionEnabled: !this.busy, onAction: () => { void this.apply('end', new OrcaWorker()); } })
         }
       }.width('100%').padding(16)
     }.height('100%').align(Alignment.Top)

@@ -3809,6 +3809,8 @@ struct TaskListPage {
           paneSessionId: pane.sessionId,
           paneMessageClientId: this.paneSelected(pane) ? this.selectedMessageClientId : '',
           paneMessageRevision: this.paneSelected(pane) ? this.selectedMessageRevision : 0,
+          archiveSelected: this.paneSelected(pane) && (this.splitLayoutEnabled() || this.compactDetailOpen),
+          archiveUndoInList: this.splitLayoutEnabled() && !this.compactDetailOpen,
           paneActive: this.paneSelected(pane) && !this.usageOpen && !this.listPaneFullscreen
             && (this.splitLayoutEnabled() || this.compactDetailOpen),
           paneComposerBottomInset: this.detailComposerBottomInset(),

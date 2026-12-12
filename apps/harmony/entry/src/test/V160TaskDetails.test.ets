@@ -1,3 +1,4 @@
+import { CallbackRequest, callbackValue } from '../main/ets/core/plugin-view/PluginOAuth';
 import { contextOptions } from '../main/ets/core/tasks/TaskDetails';
 import { RemoteSessionRuntimeProfile } from '../main/ets/core/tasks/TaskModels';
 import { PluginEngine, PluginEngineModel, searchedPluginModels } from '../main/ets/core/plugin-engines/PluginEngines';
@@ -14,6 +15,19 @@ import { searchedRoutes } from '../main/ets/core/model-routing/ModelPickerSearch
 
 export default function v160TaskDetailsTests(): void {
   describe('V160TaskDetails', () => {
+    it('accepts only the current callback path and state before expiry', 0, () => {
+      const request = new CallbackRequest();
+      request.callbackUrl = 'http://127.0.0.1:55000/callback';
+      request.state = 'valid-state';
+      request.expiresAt = 10;
+      const line = 'GET /callback?state=valid-state&code=hello%2Bworld HTTP/1.1';
+      expect(callbackValue(request, line, 9)?.['code']).assertEqual('hello+world');
+      expect(callbackValue(request, line, 10) === undefined).assertTrue();
+      expect(callbackValue(request, line.replace('valid-state', 'other'), 9) === undefined).assertTrue();
+      expect(callbackValue(request, line.replace('/callback', '/different'), 9) === undefined).assertTrue();
+      expect(callbackValue(request, line.replace('code=', 'state=other&code='), 9) === undefined).assertTrue();
+    });
+
     it('keeps effective context and ultrafast mode together', 0, () => {
       const session = new RemoteSession();
       session.model = 'old';
