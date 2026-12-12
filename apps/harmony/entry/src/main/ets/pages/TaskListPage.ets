@@ -113,10 +113,10 @@ import {
 import { formatCompactTokens } from '../core/messages/SystemCardPresentation';
 import { AutomationReadStore } from '../core/scheduler/AutomationReadStore';
 import {
-  homeCost, homeFollowers, homeHarness, homeMatches, homeProject, inboxActivity, InboxSection, inboxSections, InboxSignals,
+  homeCost, homeCreatorDevice, pinKey, homeFollowers, homeHarness, homeMatches, homeProject, inboxActivity, InboxSection, inboxSections, InboxSignals,
   movePin, orderedPins, snoozeUntil, toggleHomeOption
 } from './HomeTaskProjection';
-import { TaskListPreferences } from '../core/tasks/TaskListPreferenceStore';
+import { TaskListPreferences, scopedHomeFilters } from '../core/tasks/TaskListPreferenceStore';
 import {
   TASK_LIST_RECONCILE_INTERVAL_MS,
   TaskListReconcileBackoff,
@@ -334,6 +334,7 @@ struct TaskListPage {
   @State inboxFilters: string[] = [];
   @State homeOptionsOpen: boolean = false;
   @State pinnedView: string = 'list';
+  @State projectBadgeRevision: number = 0;
   @State pinnedSort: string = 'manual';
   @State pinOrder: string[] = [];
   @State inboxClosed: string[] = ['working', 'snoozed', 'archived'];
@@ -342,6 +343,7 @@ struct TaskListPage {
   @State followerRows: Map<string, TeammateRosterEntry[]> = new Map();
   private snoozeTimer: number = -1;
   private pinOwner: string = '';
+  private draggedPin: string = '';
   private inboxSchedules: AutomationReadStore = new AutomationReadStore(
     (device: string, channel: string, args: Object[]): Promise<Object | undefined> =>
       AppServices.instance.invokeOwnedModule(device, channel, args), (): void => this.updateFollowUps());
@@ -534,7 +536,7 @@ struct TaskListPage {
     this.unsubs.push(AppServices.instance.teammateRoster.onChanged((device: string): void => {
       this.scheduleTeammateRead(device);
     }));
-    this.unsubs.push(AppServices.instance.taskProjectAliases.onChanged(() => this.refreshProjection()));
+    this.unsubs.push(AppServices.instance.taskProjectAliases.onChanged(() => { this.projectBadgeRevision++; this.refreshProjection(); }));
     this.unsubs.push(AppServices.instance.auth.onChanged(() => {
       this.syncResidentAccount();
       this.syncPinOwner();
@@ -743,8 +745,9 @@ struct TaskListPage {
     this.savedOpenProjectKeys = prefs.openProjectKeys.slice();
     this.expandedProjectKeys = prefs.fullyExpandedProjectKeys.slice();
     this.pinnedCollapsed = prefs.pinnedCollapsed;
-    this.taskFilters = prefs.taskFilters;
-    this.inboxFilters = prefs.inboxFilters;
+    const account = AppServices.instance.auth.cacheAccountId;
+    this.taskFilters = scopedHomeFilters(prefs.taskFilters, prefs.filterOwner, account);
+    this.inboxFilters = scopedHomeFilters(prefs.inboxFilters, prefs.filterOwner, account);
     this.inboxMode = prefs.inboxMode;
     this.pinnedView = prefs.pinnedView;
     this.pinnedSort = prefs.pinnedSort;
@@ -771,13 +774,22 @@ struct TaskListPage {
     }
     prefs.fullyExpandedProjectKeys = this.expandedProjectKeys.slice();
     prefs.pinnedCollapsed = this.pinnedCollapsed;
+    prefs.filterOwner = this.pinOwner;
     prefs.taskFilters = this.taskFilters;
     prefs.inboxFilters = this.inboxFilters;
     prefs.inboxMode = this.inboxMode;
     prefs.pinnedView = this.pinnedView;
     prefs.pinnedSort = this.pinnedSort;
-    prefs.pinnedOrders = AppServices.instance.taskListPreferences.read().pinnedOrders;
-    if (this.pinOwner && this.pinOrder.length) prefs.pinnedOrders[this.pinOwner] = this.pinOrder;
+    const orders = AppServices.instance.taskListPreferences.read().pinnedOrders;
+    for (const owner of Object.keys(orders)) {
+      if (owner !== this.pinOwner) prefs.pinnedOrders[owner] = orders[owner].slice();
+    }
+    if (this.pinOwner && this.pinOrder.length) {
+      prefs.pinnedOrders[this.pinOwner] = this.pinOrder.filter((key: string): boolean => {
+        const entry = this.entryForKey(key.split('\u0000')[0]);
+        return !entry || pinKey(entry) === key;
+      });
+    }
     AppServices.instance.taskListPreferences.save(prefs);
   }
 
@@ -2178,6 +2190,7 @@ struct TaskListPage {
       entry.deviceId = result.deviceId;
       entry.key = result.deviceId + ':' + result.session.id;
       const inbox = category === 'projects' && this.inboxMode;
+      if (inbox && this.isTeammateConversation(entry)) continue;
       if ((inbox || taskListCategory(result.session) === category) &&
         this.matchesHome(entry, inbox ? this.inboxFilters : this.taskFilters)) out.push(result);
     }
@@ -2446,7 +2459,6 @@ struct TaskListPage {
       for (let i = 0; i < outcomes.length; i++) {
         if (outcomes[i]) loadedCount += 1;
       }
-      this.inboxLoaded = deviceSnapshotLoaded && eligibleCount === loadedCount;
       const success = deviceSnapshotLoaded && (eligibleCount === 0 || loadedCount === eligibleCount);
       if (visible && success) {
         this.resetDisplayOrder();
@@ -2778,10 +2790,12 @@ struct TaskListPage {
 
   private pinnedEntries(category: TaskListCategory): TaskListEntry[] {
     const out: TaskListEntry[] = [];
-    const scoped = this.scopedEntries();
+    const inbox = category === 'projects' && this.inboxMode;
+    const scoped = inbox ? this.deviceScopedEntries().filter((row: TaskListEntry): boolean =>
+      this.entryVisibleInList(row) && !this.isTeammateConversation(row) && this.matchesHome(row, this.inboxFilters)) : this.scopedEntries();
     for (let i = 0; i < scoped.length; i++) {
       if (scoped[i].session.pinnedAt.length > 0
-        && taskListCategory(scoped[i].session) === category
+        && (inbox || taskListCategory(scoped[i].session) === category)
         && (category !== 'dialogues' || !this.isTeammateConversation(scoped[i]))) {
         out.push(scoped[i]);
       }
@@ -2901,7 +2915,7 @@ struct TaskListPage {
   private sessionEntryRenderKey(prefix: string, entry: TaskListEntry): string {
     const state = taskListEntryPresentationState(entry.session, this.taskRightStatusKind(entry));
     const mark = this.taskMark(entry);
-    return JSON.stringify([prefix, entry.key, state, entry.session.tags, this.offlineInbox.find(entry.deviceId, entry.session.id)?.createdAt, entry.session.snoozedUntil, entry.session.archivedAt,
+    return JSON.stringify([prefix, entry.key, this.projectBadgeRevision, state, entry.session.tags, this.offlineInbox.find(entry.deviceId, entry.session.id)?.createdAt, entry.session.snoozedUntil, entry.session.archivedAt,
       this.inboxMode, this.currentHomeFilters(), this.pinnedView, this.pinnedSort, mark?.name, mark?.avatarValue,
       this.followerNames(entry), entry.deviceName, entry.session.projectDir, entry.session.totalTokenUsage,
       entry.session.totalMoney, entry.session.totalCostUsd, entry.session.workingDir, entry.session.userSendAt]);
@@ -2920,7 +2934,7 @@ struct TaskListPage {
   /** 当前分类可见的任务；置顶任务只出现在自身所属分类。 */
   private activeListEntries(): TaskListEntry[] {
     if (this.showInbox()) {
-      const rows: TaskListEntry[] = [];
+      const rows = this.pinnedEntries('projects');
       for (const section of this.inboxGroups()) rows.push(...section.rows);
       return rows;
     }
@@ -3637,7 +3651,7 @@ struct TaskListPage {
         Row({ space: 6 }) {
           ForEach([false, true], (inbox: boolean) => {
             Button(inbox ? $r('app.string.v160_home_inbox') : $r('app.string.v160_home_tasks'))
-              .layoutWeight(1).height(36).fontSize(UI_FONT_SECONDARY)
+              .layoutWeight(1).height(44).fontSize(UI_FONT_SECONDARY)
               .backgroundColor(this.inboxMode === inbox ? $r('app.color.bg_chip') : Color.Transparent)
               .fontColor(this.inboxMode === inbox ? $r('app.color.accent') : $r('app.color.text_secondary'))
               .accessibilitySelected(this.inboxMode === inbox)
@@ -4142,7 +4156,7 @@ struct TaskListPage {
           Circle().width(UI_SPACE_INLINE).height(UI_SPACE_INLINE).fill(this.partnerTaskDotColor(entry))
           Text(taskDisplayTitle(entry.session)).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Regular)
             .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-          Text(taskRelativeTime(this.showInbox() ? inboxActivity(entry.session) : taskActivityAt(entry.session), this.now)).fontSize(UI_FONT_HINT)
+          Text(taskRelativeTime(taskActivityAt(entry.session), this.now)).fontSize(UI_FONT_HINT)
             .fontColor($r('app.color.text_secondary')).maxLines(1)
         }.width('100%')
         Text(entry.deviceName).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
@@ -4251,14 +4265,13 @@ struct TaskListPage {
     // 滑动只负责露出操作按钮；不要配置 actionAreaDistance / onAction，
     // 避免长距离滑动松手时直接置顶或归档，所有操作都必须由按钮点击触发。
     List({ scroller: this.scrollerForCategory(scrollCategory) }) {
-      if (category === 'projects' && this.inboxMode) {
-        this.inboxRows()
-      } else {
+      if (category !== 'projects' || !this.inboxMode) {
         this.teammateSection()
         if (category === 'dialogues') {
           ListItem() { this.communicationSectionTitle(this.v12String('v138_chats')) }
         }
-        if (this.pinnedEntries(category).length > 0) {
+      }
+      if (this.pinnedEntries(category).length > 0) {
           ListItem() {
             Row() {
               Column() {
@@ -4276,7 +4289,7 @@ struct TaskListPage {
               }.layoutWeight(1)
               Button({ type: ButtonType.Circle }) {
                 SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(20).fontColor([$r('app.color.text_secondary')])
-              }.width(40).height(40).backgroundColor(Color.Transparent)
+              }.width(44).height(44).backgroundColor(Color.Transparent)
               .accessibilityText($r('app.string.v160_home_pins')).bindMenu(this.pinSettings(),
                 uiMenuOptions((): void => {}, Placement.BottomRight, 'pin-settings'))
             }.padding({ right: LIST_INSET })
@@ -4300,11 +4313,21 @@ struct TaskListPage {
                 edgeEffect: SwipeEdgeEffect.Spring,
               })
             }, (entry: TaskListEntry) => this.sessionEntryRenderKey('pinned', entry))
-            .onMove(this.pinnedSort === 'manual' ? (from: number, to: number): void => this.movePinned(category, from, to) : undefined,
-              { onDragStart: (): void => operationHaptic('selection') })
+            .onMove(this.pinnedSort === 'manual' && !this.bulkMode ? (from: number, to: number): void => {
+              const row = this.pinnedEntries(category)[from];
+              if (row && pinKey(row) === this.draggedPin) this.movePinned(category, from, to);
+              this.draggedPin = '';
+            } : undefined, { onDragStart: (index: number): void => {
+              const row = this.pinnedEntries(category)[index];
+              this.draggedPin = row ? pinKey(row) : '';
+              operationHaptic('selection');
+            } })
           }
         }
 
+      if (category === 'projects' && this.inboxMode) {
+        this.inboxRows()
+      } else {
         if (category === 'dialogues') {
           this.taskCategoryRows({ category: category, entries: this.dialogueEntries() })
         } else {
@@ -4602,8 +4625,11 @@ struct TaskListPage {
       } else if (this.currentHomeFilters().includes('info:agent') || entry.session.source === 'plugin-page') {
         this.agentMark(entry.session, entry.deviceId, this.taskRightStatusKind(entry) === 'running')
       } else if (!this.currentHomeFilters().includes('info:noProject')) {
-        SymbolGlyph(entry.session.workspaceKind === 'dialogue' ? $r('sys.symbol.ellipsis_message') : $r('sys.symbol.folder'))
-          .fontSize(20).fontColor([$r('app.color.text_secondary')]).width(24)
+        if (sessionProjectDirectory(entry.session)) {
+          this.projectBadge(entry.deviceId, this.rowProjectKey(entry), 24)
+        } else if (!inGroup && entry.session.workspaceKind === 'dialogue') {
+          SymbolGlyph($r('sys.symbol.ellipsis_message')).fontSize(20).fontColor([$r('app.color.text_secondary')]).width(24)
+        }
       }
       Column({ space: 4 }) {
         Row({ space: 10 }) {
@@ -4617,13 +4643,10 @@ struct TaskListPage {
             .layoutWeight(1)
           if (this.currentHomeFilters().includes('info:agent') && !this.currentHomeFilters().includes('info:noProject')
             && entry.session.workspaceKind !== 'dialogue' && sessionProjectDirectory(entry.session)) {
-            SymbolGlyph($r('sys.symbol.folder')).fontSize(16).fontColor([$r('app.color.text_secondary')])
+            this.projectBadge(entry.deviceId, this.rowProjectKey(entry), 16)
           }
           if (entry.session.tags.length) { TaskTagDots({ tags: entry.session.tags }) }
-          if (this.taskMark(entry)) {
-            TeammateAvatar({ teammate: this.taskMark(entry)!, online: this.teammateAvatarOnline(this.taskMark(entry)!), diameter: 20 })
-              .accessibilityText(this.creator(entry)?.name ?? (this.v12String('v160_home_follows') + ' ' + this.followerNames(entry)))
-          }
+          this.taskMarkAvatar(entry, this.taskMark(entry))
           if (this.rowSlots(entry).showTitleTime && !this.currentHomeFilters().includes('info:noTime')) {
             this.taskRowTime(entry)
           }
@@ -4682,7 +4705,7 @@ struct TaskListPage {
     .borderRadius(UI_RADIUS_CONTAINER)
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .gesture(
-      LongPressGesture({ repeat: false })
+      entry.session.pinnedAt && this.pinnedSort === 'manual' && !this.bulkMode ? undefined : LongPressGesture({ repeat: false })
         .onAction(() => this.beginBulkSelection(entry)),
     )
     .onClick(() => this.openSession(entry))
@@ -4795,9 +4818,9 @@ struct TaskListPage {
       MenuItem({ content: $r('app.string.v160_action_tags') }).onClick((): void => {
         this.taskMenuKey = ''; this.actionTarget = entry; this.tagSheetOpen = true;
       })
-      if (entry.session.pinnedAt && !this.showInbox() && this.pinnedSort === 'manual') {
-        MenuItem({ content: $r('app.string.v160_home_up') }).onClick(() => this.stepPinned(entry, -1))
-        MenuItem({ content: $r('app.string.v160_home_down') }).onClick(() => this.stepPinned(entry, 1))
+      if (entry.session.pinnedAt && this.pinnedSort === 'manual') {
+        MenuItem({ content: $r('app.string.v160_home_up') }).enabled(this.canStepPin(entry, -1)).onClick(() => this.stepPinned(entry, -1))
+        MenuItem({ content: $r('app.string.v160_home_down') }).enabled(this.canStepPin(entry, 1)).onClick(() => this.stepPinned(entry, 1))
       }
       if (this.canListFork(entry)) {
         MenuItem({ content: $r('app.string.v142_fork_latest') })
@@ -4915,7 +4938,7 @@ struct TaskListPage {
 
   @Builder
   taskRowTime(entry: TaskListEntry) {
-    Text(taskRelativeTime(taskActivityAt(entry.session), this.now))
+    Text(taskRelativeTime(this.showInbox() ? inboxActivity(entry.session) : taskActivityAt(entry.session), this.now))
       .fontSize(11)
       .lineHeight(16)
       .fontColor($r('app.color.text_tertiary'))
@@ -4964,27 +4987,36 @@ struct TaskListPage {
     const remote = group.entries[0]?.session.remoteHostId ?? '';
     return remote ? 'remote:' + encodeURIComponent(remote) + ':' + group.workingDir : 'local:' + group.workingDir;
   }
-  private projectIcon(group: TaskProjectGroup): string {
-    return AppServices.instance.taskProjectAliases.icon(group.deviceId, this.projectNativeKey(group));
+  private rowProjectKey(entry: TaskListEntry): string {
+    const remote = entry.session.remoteHostId;
+    return (remote ? 'remote:' + encodeURIComponent(remote) + ':' : 'local:') + sessionProjectDirectory(entry.session);
   }
-  private projectIconImage(group: TaskProjectGroup): string {
-    return AppServices.instance.taskProjectAliases.image(group.deviceId, this.projectNativeKey(group));
+
+  @Builder
+  projectBadge(device: string, key: string, size: number) {
+    this.projectBadgeContent(AppServices.instance.taskProjectAliases.icon(device, key),
+      AppServices.instance.taskProjectAliases.image(device, key), size)
+  }
+
+  @Builder
+  projectBadgeContent(icon: string, image: string, size: number) {
+    if (image) {
+      Image(image).width(size).height(size).objectFit(ImageFit.Contain).borderRadius(6)
+    } else if (icon.startsWith('symbol:')) {
+      ProjectSymbol({ name: icon.split(':')[1],
+        symbolColor: parseProjectSymbolIcon(icon)?.color ?? '' }).width(size).height(size)
+    } else if (icon.startsWith('text:')) {
+      Text(icon.split(':')[1]).width(size).fontSize(size * 0.8).textAlign(TextAlign.Center)
+        .fontColor(projectIconForeground(projectIconColorId(icon)))
+    } else {
+      SymbolGlyph($r('sys.symbol.folder')).fontSize(size * 0.84).fontColor([$r('app.color.text_secondary')]).width(size)
+    }
   }
 
   @Builder
   projectGroupHeader(group: TaskProjectGroup, category: TaskListCategory) {
     Row({ space: 8 }) {
-      if (this.projectIconImage(group)) {
-        Image(this.projectIconImage(group)).width(24).height(24).objectFit(ImageFit.Contain).borderRadius(6)
-      } else if (this.projectIcon(group).startsWith('symbol:')) {
-        ProjectSymbol({ name: this.projectIcon(group).split(':')[1],
-          symbolColor: parseProjectSymbolIcon(this.projectIcon(group))?.color ?? '' }).width(24).height(24)
-      } else if (this.projectIcon(group).startsWith('text:')) {
-        Text(this.projectIcon(group).split(':')[1]).width(24).fontSize(19).textAlign(TextAlign.Center)
-          .fontColor(projectIconForeground(projectIconColorId(this.projectIcon(group))))
-      } else {
-        SymbolGlyph($r('sys.symbol.folder')).fontSize(20).fontColor([$r('app.color.text_secondary')]).width(24)
-      }
+      this.projectBadge(group.deviceId, this.projectNativeKey(group), 24)
       Column({ space: 2 }) {
         Text(AppServices.instance.taskProjectAliases.alias(group.deviceId, this.projectNativeKey(group)) || group.title)
           .fontSize(UI_FONT_LIST_TITLE)
@@ -5291,7 +5323,10 @@ struct TaskListPage {
     const owner = AppServices.instance.auth.cacheAccountId;
     if (this.pinOwner === owner) return;
     this.pinOwner = owner;
-    this.pinOrder = AppServices.instance.taskListPreferences.read().pinnedOrders[owner] ?? [];
+    const stored = AppServices.instance.taskListPreferences.read();
+    this.pinOrder = stored.pinnedOrders[owner] ?? [];
+    this.taskFilters = scopedHomeFilters(stored.taskFilters, stored.filterOwner, owner);
+    this.inboxFilters = scopedHomeFilters(stored.inboxFilters, stored.filterOwner, owner);
     this.inboxLoaded = false;
   }
 
@@ -5313,6 +5348,7 @@ struct TaskListPage {
 
   private configureInbox(): void {
     const app = AppServices.instance;
+    this.inboxLoaded = app.tasks.inboxReady(this.selectedDeviceId);
     this.offlineInbox.configure(app.auth.cacheAccountId, this.pageActive && app.appInForeground &&
       this.connectionStatus === 'online' && !app.localNetworkUnavailable, app.tasks.deviceList);
     this.inboxSchedules.configure(String(app.auth.sessionEpoch),
@@ -5350,7 +5386,7 @@ struct TaskListPage {
     const s = entry.session;
     const id = s.taskTeammateId || s.companionId || s.createdBySession?.botId;
     if (!id) return undefined;
-    const device = s.createdBySession?.deviceId || entry.deviceId;
+    const device = homeCreatorDevice(entry);
     return this.visibleTeammates.find((row: TeammateRosterEntry) => row.id === id && row.deviceId === device);
   }
 
@@ -5359,8 +5395,17 @@ struct TaskListPage {
       ? this.followerRows.get(entry.key)?.[0] : undefined);
   }
 
+  @Builder
+  taskMarkAvatar(entry: TaskListEntry, mark: TeammateRosterEntry | undefined) {
+    if (mark) {
+      TeammateAvatar({ teammate: mark, online: this.teammateAvatarOnline(mark), diameter: 20 })
+        .accessibilityText(this.creator(entry)?.name ?? (this.v12String('v160_home_follows') + ' ' + this.followerNames(entry)))
+    }
+  }
+
   private followerNames(entry: TaskListEntry): string {
-    return (this.followerRows.get(entry.key) ?? []).map((row: TeammateRosterEntry) => row.name).join('、');
+    const separator = (this.getUIContext().getHostContext() as common.UIAbilityContext).config.language?.startsWith('en') ? ', ' : '、';
+    return (this.followerRows.get(entry.key) ?? []).map((row: TeammateRosterEntry) => row.name).join(separator);
   }
 
   private matchesHome(entry: TaskListEntry, filters: string[]): boolean {
@@ -5374,10 +5419,12 @@ struct TaskListPage {
   private inboxGroups(): InboxSection[] {
     const app = AppServices.instance;
     const rows = this.deviceScopedEntries().filter((row: TaskListEntry): boolean =>
-      !this.isTeammateConversation(row) && this.entryMatchesSearch(row) && this.matchesHome(row, this.inboxFilters));
+      (!row.session.pinnedAt || row.session.status === 'archived') && !this.isTeammateConversation(row) && this.entryMatchesSearch(row) && this.matchesHome(row, this.inboxFilters));
     return inboxSections(rows, this.now, (row: TaskListEntry): InboxSignals => {
       const facts = new InboxSignals();
       facts.status = this.taskRightStatusKind(row);
+      if (facts.status === 'error' && !app.interactions.getPending(row.session.id, row.deviceId).length &&
+        (row.running || app.messages.isSessionRunning(row.session.id, row.deviceId))) facts.status = 'running';
       facts.following = this.follows.has(row.key) || this.follows.has(row.session.canonicalDeviceId + ':' + row.session.id);
       facts.muted = app.taskProjectAliases.notificationsMuted(row.deviceId, row.session);
       facts.policy = app.tasks.getLiveActivity(row.session.id, row.deviceId)?.turnInboxPolicy ?? '';
@@ -5391,9 +5438,15 @@ struct TaskListPage {
     this.persistPreferences();
   }
 
+  private canStepPin(entry: TaskListEntry, step: number): boolean {
+    const visible = this.pinnedEntries(this.showInbox() ? 'projects' : taskListCategory(entry.session));
+    const index = visible.findIndex((row: TaskListEntry): boolean => row.key === entry.key);
+    return index >= 0 && index + step >= 0 && index + step < visible.length;
+  }
+
   private stepPinned(entry: TaskListEntry, step: number): void {
     this.taskMenuKey = '';
-    const category = taskListCategory(entry.session);
+    const category = this.showInbox() ? 'projects' : taskListCategory(entry.session);
     const from = this.pinnedEntries(category).findIndex((row: TaskListEntry) => row.key === entry.key);
     this.movePinned(category, from, from + step);
   }
@@ -5423,12 +5476,13 @@ struct TaskListPage {
     const choices = new Map<string, string>();
     for (const row of this.deviceScopedEntries()) {
       const session = row.session;
+      if (this.isTeammateConversation(row) || !taskVisibleInTaskList(session, this.showInbox())) continue;
       if (group === 'project') {
         const key = homeProject(row);
         choices.set(key, key === 'dialogue' ? this.v12String('v160_home_dialogue')
-          : taskProjectName(sessionProjectDirectory(session)) + ' · ' + row.deviceName);
+          : (AppServices.instance.taskProjectAliases.resolve(row.deviceId, [session]) || taskProjectName(sessionProjectDirectory(session))) + ' · ' + row.deviceName);
       } else if (group === 'plugin' && session.pluginInstanceId) {
-        choices.set('id:' + session.pluginInstanceId, session.title || session.pluginInstanceId);
+        choices.set('id:' + session.pluginInstanceId, session.pluginSessionName || session.pluginInstanceId);
       } else if (group === 'agent') {
         const agent = homeHarness(session);
         if (agent) choices.set(agent, agent === 'cc' ? 'Claude Code' : agent === 'codex' ? 'Codex' : agent === 'pi' ? 'Pi' : agent);
@@ -5452,10 +5506,12 @@ struct TaskListPage {
 
   @Builder
   homeOption(key: string, label: string, inverse: boolean = false) {
-    this.taskSearchFilterOption({
-      label: label, count: '', selected: this.currentHomeFilters().includes(key) !== inverse,
-      action: (): void => this.changeHomeFilters(toggleHomeOption(this.currentHomeFilters(), key))
-    })
+    ForEach([this.currentHomeFilters().includes(key) !== inverse], (selected: boolean) => {
+      this.taskSearchFilterOption({
+        label: label, count: '', selected: selected,
+        action: (): void => this.changeHomeFilters(toggleHomeOption(this.currentHomeFilters(), key))
+      })
+    }, (selected: boolean) => key + label + String(selected))
   }
 
   @Builder
@@ -5469,11 +5525,13 @@ struct TaskListPage {
   homeOptionsSheet() {
     Scroll() {
       Column({ space: 4 }) {
-        Button($r('app.string.v12_reset')).onClick(() => this.changeHomeFilters([]))
+        UiActionButton({ label: $r('app.string.v12_reset'),
+          actionEnabled: this.currentHomeFilters().some((key: string): boolean => !key.startsWith('info:')),
+          onAction: (): void => this.changeHomeFilters(this.currentHomeFilters().filter((key: string): boolean => key.startsWith('info:'))) })
         this.homeOption('hide:automation', this.v12String('v160_home_hide_auto'))
         this.homeOption('hide:im', this.v12String('v160_home_hide_im'))
         this.homeOption('hide:created', this.v12String('v160_home_hide_created'))
-        this.taskSearchFilterSectionTitle(this.v12String('v12_search_time'))
+        this.taskSearchFilterSectionTitle(this.v12String('v160_home_time'))
         ForEach(['1', '3', '7', '30'], (days: string) => {
           this.homeOption('days:' + days, this.v12String('v160_home_day' + days))
         }, (days: string) => days + JSON.stringify(this.currentHomeFilters()))
@@ -5523,6 +5581,12 @@ struct TaskListPage {
   }
 
   @Builder
+  inboxChevron(section: string) {
+    SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor([$r('app.color.text_secondary')])
+      .rotate({ angle: this.inboxClosed.includes(section) ? 0 : 90 })
+  }
+
+  @Builder
   inboxRows() {
     ForEach(this.inboxGroups(), (section: InboxSection) => {
       ListItemGroup() {
@@ -5531,7 +5595,7 @@ struct TaskListPage {
             Text(this.v12String('v160_home_' + section.id)).fontSize(UI_FONT_ACTION_SMALL)
               .fontColor($r('app.color.text_primary')).layoutWeight(1)
             Text(String(section.rows.length)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary'))
-            this.collapseChevron(this.inboxClosed.includes(section.id))
+            this.inboxChevron(section.id)
           }.width('100%').height(44).padding({ left: LIST_INSET, right: LIST_INSET }).clickEffect(UI_LIST_CLICK_EFFECT)
           .onClick((): void => {
             this.inboxClosed = this.inboxClosed.includes(section.id)
@@ -5541,7 +5605,7 @@ struct TaskListPage {
         if (!this.inboxClosed.includes(section.id)) {
           if (section.id === 'pending' && !section.rows.length && this.inboxLoaded) {
             ListItem() {
-              Text(this.inboxFilters.some((v: string) => !v.startsWith('info:')) || this.searchQuery.trim()
+              Text(this.inboxFilters.some((v: string) => !v.startsWith('info:'))
                 ? $r('app.string.v160_home_no_matches') : $r('app.string.v160_home_cleared'))
                 .fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Center).padding(20)
             }
@@ -5557,7 +5621,7 @@ struct TaskListPage {
           }, (entry: TaskListEntry) => this.sessionEntryRenderKey(section.id, entry))
         }
       }
-    }, (section: InboxSection): string => section.id + JSON.stringify(section.rows.map((row: TaskListEntry) =>
+    }, (section: InboxSection): string => section.id + String(this.inboxClosed.includes(section.id)) + String(this.inboxLoaded) + JSON.stringify(section.rows.map((row: TaskListEntry) =>
       this.sessionEntryRenderKey(section.id, row))))
   }
 

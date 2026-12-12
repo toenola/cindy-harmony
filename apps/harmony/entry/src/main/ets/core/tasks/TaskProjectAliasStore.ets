@@ -135,15 +135,15 @@ export class TaskProjectAliasStore {
       const muted = (raw as Record<string, Object>)['mutedProjects'];
       const platform = readStr(raw as Record<string, Object>, 'platform');
       this.platforms.set(deviceId, platform);
-      const muteKeys = new Set<string>();
+      const mutedKeys = new Set<string>();
       if (Array.isArray(muted)) {
         for (const value of muted as Object[]) {
           if (typeof value !== 'string') continue;
           const key = projectAliasComparisonKey(value, platform);
-          if (key) muteKeys.add(key);
+          if (key) mutedKeys.add(key);
         }
       }
-      this.mutedProjects.set(deviceId, muteKeys);
+      this.mutedProjects.set(deviceId, mutedKeys);
       this.profiles.set(deviceId, profile);
       for (const listener of this.listeners) listener();
       const keys = Object.keys(profile.icons).filter((key: string): boolean => profile.icons[key].startsWith('cindy-media:')).slice(0, 64);

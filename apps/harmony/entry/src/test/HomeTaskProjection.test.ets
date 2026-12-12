@@ -1,10 +1,12 @@
+import { projectAliasComparisonKey } from '../main/ets/core/tasks/homeActions';
+import { snapshotInboxPolicy, SessionLiveActivity } from '../main/ets/core/tasks/TaskStore';
 import { describe, expect, it } from '@ohos/hypium';
 import { TaskListEntry } from '../main/ets/pages/TaskListPresentation';
-import { homeCost, homeFollowers, homeMatches, inboxGroup, inboxSections, InboxSignals, movePin, orderedPins,
+import { homeCreatorDevice, homeCost, homeFollowers, homeMatches, inboxGroup, inboxSections, InboxSignals, movePin, orderedPins,
   snoozeUntil, toggleHomeOption } from '../main/ets/pages/HomeTaskProjection';
 import { parseSession } from '../main/ets/core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
-import { parseTaskListPreferences, serializeTaskListPreferences } from '../main/ets/core/tasks/TaskListPreferenceStore';
+import { scopedHomeFilters, parseTaskListPreferences, serializeTaskListPreferences } from '../main/ets/core/tasks/TaskListPreferenceStore';
 
 function row(id: string, date: string): TaskListEntry {
   const entry = new TaskListEntry();
@@ -17,6 +19,32 @@ function row(id: string, date: string): TaskListEntry {
 
 export default function homeTaskProjectionTests(): void {
   describe('HomeTaskProjection', (): void => {
+    it('isolates host filter choices across accounts and discards damaged pin maps', 0, (): void => {
+      const prefs = parseTaskListPreferences('{"filterOwner":"a","pinnedOrders":[["x"]]}');
+      expect(Object.keys(prefs.pinnedOrders).length).assertEqual(0);
+      const keys = ['info:cost', 'project:p', 'partner:none', 'partner:abc', 'plugin:id:xyz', 'days:3'];
+      expect(scopedHomeFilters(keys, prefs.filterOwner, 'a').length).assertEqual(6);
+      expect(scopedHomeFilters(keys, prefs.filterOwner, 'b').join(',')).assertEqual('info:cost,partner:none,days:3');
+    });
+    it('compares muted Windows projects without changing remote path case', 0, (): void => {
+      expect(projectAliasComparisonKey('local:C:\\App\\', 'win32')).assertEqual('local:c:/app');
+      expect(projectAliasComparisonKey('remote:PC:/App/', 'win32')).assertEqual('remote:PC:/App');
+    });
+    it('uses the local teammate source and hides it even before roster load', 0, (): void => {
+      const entry = row('a', '2026-01-01');
+      entry.session = parseSession(JSON.parse('{"id":"a","taskTeammate":{"id":"bot"},"createdBySession":{"deviceId":"elsewhere","sessionId":"b","botId":"other"},"pluginSession":{"instanceId":"p","name":"Plugin"}}'));
+      expect(homeCreatorDevice(entry)).assertEqual('pc');
+      expect(homeMatches(entry, ['partner:none'], 0, '', 'time')).assertFalse();
+      expect(entry.session.pluginSessionName).assertEqual('Plugin');
+    });
+    it('keeps the policy of a completed turn but clears it for a different completion', 0, (): void => {
+      const activity = new SessionLiveActivity();
+      activity.phase = 'completed'; activity.completionToken = 'old'; activity.turnInboxPolicy = 'silent';
+      expect(snapshotInboxPolicy('completed', 'old', '', activity)).assertEqual('silent');
+      expect(snapshotInboxPolicy('completed', 'next', '', activity)).assertEqual('');
+      expect(snapshotInboxPolicy('completed', 'next', 'notify', activity)).assertEqual('notify');
+      expect(snapshotInboxPolicy('running', '', '', activity)).assertEqual('');
+    });
     it('distinguishes an absent handled marker from explicit null and reopens a pin after new activity', 0, (): void => {
       const raw: Record<string, Object> = JSON.parse('{"pinnedAt":"2026-01-01","lastActivityAt":"2026-01-02"}');
       const signals = new InboxSignals();
