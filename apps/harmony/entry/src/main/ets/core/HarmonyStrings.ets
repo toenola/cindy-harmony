@@ -1,3 +1,4 @@
+import { i18n } from '@kit.LocalizationKit';
 import { common } from '@kit.AbilityKit';
 
 /**
@@ -16,5 +17,23 @@ export function harmonyV12String(
     return context.resourceManager.getStringByNameSync(name, ...args);
   } catch (_error) {
     return '';
+  }
+}
+
+export function localDateLabel(timestamp: number, withTime: boolean = false): string {
+  if (!(timestamp > 0)) return '';
+  const date = new Date(timestamp);
+  const locale = i18n.System.getSystemLocale();
+  try {
+    const sameYear = date.getFullYear() === new Date().getFullYear();
+    const format = sameYear
+      ? new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' })
+      : new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' });
+    const day = format.format(date);
+    if (!withTime) return day;
+    const clock = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+    return day + ' ' + clock.format(date);
+  } catch (_error) {
+    return date.toLocaleDateString();
   }
 }

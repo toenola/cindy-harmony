@@ -76,8 +76,42 @@ export function partnerWorkspaceContains(
   return false;
 }
 
-export function partnerTaskVisibleCount(total: number, more: boolean): number {
-  return Math.min(total, more ? 8 : 3);
+export const PARTNER_PANEL_ROWS = 'homePartnerPanelRows';
+
+export class PartnerPanelRow {
+  owner: string = '';
+  deviceId: string = '';
+  sessionId: string = '';
+  title: string = '';
+  deviceName: string = '';
+  activityAt: string = '';
+  status: TaskRightStatusKind = 'time';
+}
+
+export function partnerNeedsAction(status: TaskRightStatusKind): boolean {
+  return status === 'waiting' || status === 'error';
+}
+
+export function partnerPanelRows(owner: string, entries: TaskListEntry[],
+  statusOf: (entry: TaskListEntry) => TaskRightStatusKind): PartnerPanelRow[] {
+  const statuses = new Map<string, TaskRightStatusKind>();
+  const active = entries.filter((entry: TaskListEntry): boolean => {
+    const status = statusOf(entry);
+    statuses.set(entry.key, status);
+    return entry.session.status === 'active' && status !== 'done';
+  });
+  return sortPartnerWorkspaceTasks(active, (entry: TaskListEntry): TaskRightStatusKind =>
+    statuses.get(entry.key) as TaskRightStatusKind).map((entry: TaskListEntry): PartnerPanelRow => {
+    const row = new PartnerPanelRow();
+    row.owner = owner;
+    row.deviceId = entry.deviceId;
+    row.sessionId = entry.session.id;
+    row.title = taskDisplayTitle(entry.session);
+    row.deviceName = entry.deviceName;
+    row.activityAt = taskActivityAt(entry.session);
+    row.status = statuses.get(entry.key) as TaskRightStatusKind;
+    return row;
+  });
 }
 
 function partnerTaskRank(status: TaskRightStatusKind): number {

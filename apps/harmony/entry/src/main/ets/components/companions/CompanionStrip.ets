@@ -56,7 +56,7 @@ export struct CompanionStrip {
   }
   @Prop offlineDeviceIds: string[] = [];
   online: (row: TeammateRosterEntry) => boolean = (_row: TeammateRosterEntry): boolean => false;
-  status: (row: TeammateRosterEntry) => Resource | null = (_row: TeammateRosterEntry): Resource | null => null;
+  @Prop alerts: string[] = [];
   statusLabel: (row: TeammateRosterEntry) => string = (_row: TeammateRosterEntry): string => '';
   open: (row: TeammateRosterEntry) => void = (_row: TeammateRosterEntry): void => {};
 
@@ -77,13 +77,13 @@ export struct CompanionStrip {
   }
 
   @Builder
-  cell($$: CompanionCellBinding) {
+  cell($$: CompanionCellBinding, key: string) {
     Column({ space: 5 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
         TeammateAvatar({ teammate: $$.row, online: this.online($$.row), diameter: COMPANION_AVATAR_SIZE })
           .opacity(this.offlineDeviceIds.includes($$.row.deviceId) ? 0.55 : 1)
-        if (this.status($$.row) !== null) {
-          Circle().width(10).height(10).fill(this.status($$.row) ?? $r('app.color.text_tertiary'))
+        if (this.alerts.includes(key)) {
+          Circle().width(10).height(10).fill($r('app.color.project_icon_yellow'))
             .stroke($r('app.color.bg_page')).strokeWidth(1.5)
         }
       }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
@@ -105,7 +105,7 @@ export struct CompanionStrip {
     Scroll() {
       Row({ space: 8 }) {
         ForEach(this.renderKeys(), (key: string) => {
-          if (this.byKey.has(key)) this.cell({ row: this.byKey.get(key) as TeammateRosterEntry })
+          if (this.byKey.has(key)) this.cell({ row: this.byKey.get(key) as TeammateRosterEntry }, key)
         }, (key: string): string => key)
       }.justifyContent(FlexAlign.Start).alignItems(VerticalAlign.Top).padding({ left: 16, right: 16 })
     }.width('100%').align(Alignment.Start).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)

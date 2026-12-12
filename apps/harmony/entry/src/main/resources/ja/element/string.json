@@ -1,5 +1,15 @@
 {
   "string": [
+    {"name": "v160_mode_switch", "value": "モード切替"},
+    {"name": "v160_mode_display", "value": "表示"},
+    {"name": "v160_mode_view", "value": "表示モード"},
+    {"name": "v160_mode_title", "value": "タイトルのみ"},
+    {"name": "v160_mode_preview", "value": "タイトルと最初の行"},
+    {"name": "v160_mode_hide", "value": "非表示"},
+    {"name": "v160_mode_all", "value": "すべて表示"},
+    {"name": "v160_mode_recent", "value": "新しい順"},
+    {"name": "v160_mode_alpha", "value": "アルファベット順"},
+    {"name": "v160_mode_default", "value": "既定の順序"},
     {
       "name": "v12_project_order",
       "value": "プロジェクトの順序"

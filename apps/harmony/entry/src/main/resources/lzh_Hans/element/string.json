@@ -1,5 +1,15 @@
 {
   "string": [
+    {"name": "v160_mode_switch", "value": "易模式"},
+    {"name": "v160_mode_display", "value": "显示"},
+    {"name": "v160_mode_view", "value": "显示之式"},
+    {"name": "v160_mode_title", "value": "仅示题名"},
+    {"name": "v160_mode_preview", "value": "兼示题名与首行"},
+    {"name": "v160_mode_hide", "value": "隐藏"},
+    {"name": "v160_mode_all", "value": "尽显"},
+    {"name": "v160_mode_recent", "value": "近者在先"},
+    {"name": "v160_mode_alpha", "value": "依字母序"},
+    {"name": "v160_mode_default", "value": "依常序"},
     {
       "name": "v12_project_order",
       "value": "项目次序"

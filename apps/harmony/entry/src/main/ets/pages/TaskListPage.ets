@@ -20,7 +20,8 @@ import { LocalControl } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
 import { FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
-import { UiListRow } from '../components/common/UiList';
+import { GlassListDivider } from '../components/common/GlassListDivider';
+import { UiListGroup, UiListRow } from '../components/common/UiList';
 import { generateTaskTitle, taskAllowsAiRename, taskTitleGenerationCanApply, taskTitleFailureKey } from '../core/tasks/TaskTitleGeneration';
 import { DlInvokeOptions } from '../core/device-link/DlClient';
 import { i18n } from '@kit.LocalizationKit';
@@ -117,7 +118,7 @@ import { formatCompactTokens } from '../core/messages/SystemCardPresentation';
 import { AutomationReadStore } from '../core/scheduler/AutomationReadStore';
 import {
   homeCost, homeCreatorDevice, pinKey, homeFollowers, homeHarness, homeMatches, homeProject, inboxActivity, InboxSection, inboxSections, InboxSignals,
-  movePin, orderedPins, snoozeUntil, toggleHomeOption
+  homeProjectChoices, homeTitleOnly, movePin, orderedPins, snoozeUntil, toggleHomeOption
 } from './HomeTaskProjection';
 import { TaskListPreferences, scopedHomeFilters } from '../core/tasks/TaskListPreferenceStore';
 import {
@@ -165,8 +166,8 @@ import {
   TaskRightStatusKind,
   TaskRowRightSlots,
   resolveTaskRowRightSlots,
-  taskRightStatusLabelKey, aggregatePartnerTaskStatus, resolvePartnerTaskStatus, partnerTaskVisibleCount,
-  partnerWorkspaceContains, sortPartnerWorkspaceTasks,
+  taskRightStatusLabelKey, aggregatePartnerTaskStatus, resolvePartnerTaskStatus, partnerNeedsAction,
+  partnerWorkspaceContains, partnerPanelRows, PartnerPanelRow, PARTNER_PANEL_ROWS,
   TaskListSortMode,
   taskPreviewText,
   taskProjectName,
@@ -178,6 +179,7 @@ import {
   UI_FONT_ACTION_SMALL,
   UI_FONT_BODY,
   UI_FONT_HINT,
+  UI_SPACE_PAGE,
   UI_SPACE_TIGHT,
   UI_SPACE_INLINE,
   UI_SPACE_GROUP,
@@ -320,8 +322,7 @@ struct TaskListPage {
   @State private teammateDirectoryKnown: boolean = false;
   @State private visibleTeammates: TeammateRosterEntry[] = [];
   @State private partnerTaskGroups: Map<string, TaskListEntry[]> = new Map();
-  @State private expandedPartnerTasks: string = '';
-  @State private partnerTasksShowMore: boolean = false;
+  @State private partnerAlerts: string[] = [];
   private partnerClaimedTasks: Set<string> = new Set();
   @State private prSheetOpen: boolean = false;
   @State private tagSheetOpen: boolean = false;
@@ -335,6 +336,8 @@ struct TaskListPage {
   @State inboxMode: boolean = false;
   @State taskFilters: string[] = [];
   @State inboxFilters: string[] = [];
+  @State private allFilterProjects: boolean = false;
+  @State private displayChoice: string = '';
   @State homeOptionsOpen: boolean = false;
   @State pinnedView: string = 'list';
   @State projectBadgeRevision: number = 0;
@@ -425,6 +428,7 @@ struct TaskListPage {
       this.nextErrorAt = 0;
       this.errorExpiryTimer = -1;
       this.now = Date.now();
+      this.updatePartnerTasks();
       this.scheduleErrorExpiry();
     }, next - now) : -1;
   }
@@ -2153,7 +2157,8 @@ struct TaskListPage {
   }
 
   private deviceScopedEntries(): TaskListEntry[] {
-    return taskEntriesForDeviceScope(this.entries, this.selectedDeviceId);
+    return taskEntriesForDeviceScope(this.entries, this.selectedDeviceId).filter((entry: TaskListEntry): boolean =>
+      !this.partnerClaimedTasks.has(entry.key));
   }
 
   private scopedEntries(): TaskListEntry[] {
@@ -2210,7 +2215,7 @@ struct TaskListPage {
       entry.deviceId = result.deviceId;
       entry.key = result.deviceId + ':' + result.session.id;
       const inbox = category === 'projects' && this.inboxMode;
-      if (inbox && this.isTeammateConversation(entry)) continue;
+      if (this.partnerClaimedTasks.has(entry.key) || (inbox && this.isTeammateConversation(entry))) continue;
       if ((inbox || taskListCategory(result.session) === category) &&
         this.matchesHome(entry, inbox ? this.inboxFilters : this.taskFilters)) out.push(result);
     }
@@ -2436,7 +2441,6 @@ struct TaskListPage {
       if (!nextOpen) this.searchQuery = '';
     });
     if (!nextOpen) {
-      this.updatePartnerTasks();
       this.cancelTaskSearch();
     }
     this.ensureWideSelection();
@@ -3209,6 +3213,12 @@ struct TaskListPage {
             canExpand: true, scrollBody: false, keyboardInset: this.foregroundKeyboardInset(),
             onRequestClose: (): void => { this.tagSheetOpen = false; }, content: (): void => { this.tagSheet(); } }).zIndex(2)
         }
+        if (this.homeOptionsOpen) {
+          UiPaneSheet({ heading: $r('app.string.v160_home_display'), detent: UiPaneSheetDetent.Large,
+            headerAction: (): void => { this.homeReset(); },
+            onRequestClose: (): void => { this.homeOptionsOpen = false; },
+            content: (): void => { this.homeOptionsSheet(); } }).zIndex(2)
+        }
         if (this.projectFolderOpen) {
           UiPaneSheet({ detent: UiPaneSheetDetent.Large, ownHeader: true, scrollBody: false,
             keyboardInset: this.foregroundKeyboardInset(), onRequestClose: (): void => { this.projectFolderOpen = false; },
@@ -3590,11 +3600,19 @@ struct TaskListPage {
   }
 
   private updatePartnerTasks(): void {
-    const groups = homePartnerWorkspace(this.filterVisibleEntries(this.entries), this.visibleTeammates);
+    const groups = homePartnerWorkspace(this.entries, this.visibleTeammates);
     const claimed = new Set<string>();
-    groups.forEach((rows: TaskListEntry[]): void => {
-      rows.forEach((row: TaskListEntry): void => { if (!row.session.pinnedAt) claimed.add(row.key); });
+    const panel: PartnerPanelRow[] = [];
+    const alerts: string[] = [];
+    groups.forEach((rows: TaskListEntry[], owner: string): void => {
+      rows.forEach((row: TaskListEntry): void => { claimed.add(row.key); });
+      const tasks = partnerPanelRows(owner, rows, (entry: TaskListEntry): TaskRightStatusKind =>
+        this.partnerTaskStatusKind(entry));
+      if (rows.some((entry: TaskListEntry): boolean => partnerNeedsAction(this.taskRightStatusKind(entry)))) alerts.push(owner);
+      panel.push(...tasks);
     });
+    AppStorage.setOrCreate(PARTNER_PANEL_ROWS, panel);
+    this.partnerAlerts = alerts;
     this.partnerClaimedTasks = claimed;
     this.partnerTaskGroups = groups;
   }
@@ -3695,31 +3713,6 @@ struct TaskListPage {
   @Builder
   taskListTabPage(category: TaskListCategory, scrollCategory: TaskListCategory = category) {
     Column() {
-      if (category === 'projects' && !this.taskSearchActive()) {
-        Row({ space: 6 }) {
-          ForEach([false, true], (inbox: boolean) => {
-            Button(inbox ? $r('app.string.v160_home_inbox') : $r('app.string.v160_home_tasks'))
-              .layoutWeight(1).height(44).fontSize(UI_FONT_SECONDARY)
-              .backgroundColor(this.inboxMode === inbox ? $r('app.color.bg_chip') : Color.Transparent)
-              .fontColor(this.inboxMode === inbox ? $r('app.color.accent') : $r('app.color.text_secondary'))
-              .accessibilitySelected(this.inboxMode === inbox)
-              .onClick((): void => {
-                this.inboxMode = inbox;
-                this.now = Date.now();
-                this.configureInbox();
-                this.persistPreferences();
-                this.ensureWideSelection();
-              })
-          }, (inbox: boolean) => String(inbox) + String(this.inboxMode))
-        }.width('100%').padding({ left: LIST_INSET, right: LIST_INSET })
-      }
-      if (category === 'automations' && !this.taskSearchActive()) {
-        UiListRow({ label: $r('app.string.v142_automation_plans'), detail: $r('app.string.v142_automation_directory_hint'), showChevron: true,
-          onRowClick: (): void => {
-            const request = new HomeModuleRequest(); request.kind = 'automations';
-            this.newSessionDraftOpen = false; this.moduleRequest = request;
-          } })
-      }
     Refresh({ refreshing: this.refreshing && this.activeListTab === category }) {
       if (this.taskSearchActive()) {
         if (this.taskSearchStatus === 'searching') {
@@ -3978,7 +3971,6 @@ struct TaskListPage {
 
     .bindSheet($$this.timeSheetOpen, this.snoozeSheet(), uiSheetOptions($r('app.string.v160_action_snooze'),
       (): void => { this.timeSheetOpen = false; }, SheetSize.LARGE))
-    .bindSheet($$this.homeOptionsOpen, this.homeOptionsSheet(), this.homeSheetOptions())
     .bindMenu(this.sortMenuOpen, this.sortMenuContent(),
       uiMenuOptions((): void => { this.sortMenuOpen = false; }, Placement.BottomRight, 'sort-menu'))
   }
@@ -4029,7 +4021,6 @@ struct TaskListPage {
         .onBlur((): void => { this.listSearchFocused = false; })
         .onChange((value: string) => {
           this.searchQuery = value;
-          this.updatePartnerTasks();
           if (value.length === 0) {
             this.cancelTaskSearch();
           } else {
@@ -4100,18 +4091,6 @@ struct TaskListPage {
       .map((entry: TaskListEntry): TaskRightStatusKind => this.partnerTaskStatusKind(entry)));
   }
 
-  private teammateDot(row: TeammateRosterEntry): Resource | null {
-    const status = this.teammateStatus(row);
-    if (status === 'error') return readingStatusColor('error', this.friendlyStatus, $r('app.color.danger'));
-    if (status === 'waiting') {
-      return readingStatusColor('awaiting', this.friendlyStatus, $r('app.color.accent'));
-    }
-    if (status === 'running') return readingStatusColor('attention', this.friendlyStatus, $r('app.color.text_secondary'));
-    if (status === 'done') return readingStatusColor('positive', this.friendlyStatus, $r('app.color.success'));
-    return row.replyAt > Math.max(0, row.readAt)
-      ? readingStatusColor('awaiting', this.friendlyStatus, $r('app.color.accent')) : null;
-  }
-
   private teammateStatusLabel(row: TeammateRosterEntry): string {
     if (this.teammateOfflineDeviceIds().includes(row.deviceId)) return ', ' + this.v12String('v138_offline');
     const status = taskRightStatusLabelKey(this.teammateStatus(row));
@@ -4128,7 +4107,7 @@ struct TaskListPage {
         CompanionStrip({
           online: (row: TeammateRosterEntry): boolean => this.teammateAvatarOnline(row),
           offlineDeviceIds: this.teammateOfflineDeviceIds(),
-          status: (row: TeammateRosterEntry): Resource | null => this.teammateDot(row),
+          alerts: this.partnerAlerts,
           statusLabel: (row: TeammateRosterEntry): string => this.teammateStatusLabel(row),
           open: (row: TeammateRosterEntry): void => this.openTeammate(row),
           keys: this.visibleTeammateKeys,
@@ -4147,91 +4126,6 @@ struct TaskListPage {
         }.transition(uiRevealTransition())
       }, (key: string): string => key)
     }
-    ForEach(this.visibleTeammateKeys.filter((key: string): boolean => this.partnerTaskGroups.has(key)), (key: string) => {
-      ListItem() { this.partnerTaskHeader(key) }
-      if (this.expandedPartnerTasks === key) {
-        ForEach(this.visiblePartnerTasks(key), (entry: TaskListEntry) => {
-          ListItem() { this.partnerTaskRow(entry) }
-        }, (entry: TaskListEntry): string => JSON.stringify([entry.key, entry.session.title, entry.deviceName,
-          taskActivityAt(entry.session), this.partnerTaskStatusKind(entry)]))
-        if (this.partnerTaskCount(key) > partnerTaskVisibleCount(this.partnerTaskCount(key), false)) {
-          ListItem() { this.partnerTaskMoreButton(key) }
-        }
-      }
-    }, (key: string): string => key)
-  }
-
-  private partnerTaskCount(key: string): number {
-    return this.partnerTaskGroups.get(key)?.length ?? 0;
-  }
-
-  private visiblePartnerTasks(key: string): TaskListEntry[] {
-    const tasks = sortPartnerWorkspaceTasks(this.partnerTaskGroups.get(key) ?? [],
-      (entry: TaskListEntry): TaskRightStatusKind => this.partnerTaskStatusKind(entry));
-    return tasks.slice(0, partnerTaskVisibleCount(tasks.length, this.partnerTasksShowMore));
-  }
-
-  private partnerTaskHeading(key: string): string {
-    return (this.visibleTeammateByKey.get(key)?.name ?? '') + ' · ' + this.v12String('v151_partner_task_workspace');
-  }
-
-  @Builder
-  partnerTaskHeader(key: string) {
-    Button({ type: ButtonType.Normal }) {
-      Row({ space: UI_SPACE_INLINE }) {
-        Text(this.partnerTaskHeading(key)).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-        Text(this.partnerTaskCount(key).toString()).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
-        SymbolGlyph($r('sys.symbol.chevron_forward')).fontSize(UI_ICON_SIZE_COMPACT)
-          .fontColor([$r('app.color.text_secondary')]).width(UI_ICON_SIZE_COMPACT)
-          .rotate({ angle: this.expandedPartnerTasks === key ? this.projectFolderExpandedAngle() : 0 })
-          .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
-      }.width('100%')
-    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-      .padding({ left: LIST_INSET, right: LIST_INSET }).backgroundColor(Color.Transparent)
-      .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT)
-      .accessibilityText(this.partnerTaskHeading(key) + ', ' + this.v12String('v151_partner_task_count', this.partnerTaskCount(key)))
-      .accessibilityDescription(this.v12String(this.expandedPartnerTasks === key ? 'v138_collapse' : 'v151_partner_task_expand'))
-      .onClick((): void => {
-        this.expandedPartnerTasks = this.expandedPartnerTasks === key ? '' : key;
-        this.partnerTasksShowMore = false;
-      })
-  }
-
-  @Builder
-  partnerTaskRow(entry: TaskListEntry) {
-    Button({ type: ButtonType.Normal }) {
-      Column({ space: UI_SPACE_TIGHT }) {
-        Row({ space: UI_SPACE_INLINE }) {
-          Circle().width(UI_SPACE_INLINE).height(UI_SPACE_INLINE).fill(this.partnerTaskDotColor(entry))
-          Text(taskDisplayTitle(entry.session)).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Regular)
-            .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-          Text(taskRelativeTime(taskActivityAt(entry.session), this.now)).fontSize(UI_FONT_HINT)
-            .fontColor($r('app.color.text_secondary')).maxLines(1)
-        }.width('100%')
-        Text(entry.deviceName).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ left: UI_SPACE_INLINE * 2 })
-      }.width('100%').alignItems(HorizontalAlign.Start)
-    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-      .padding({ left: LIST_INSET + UI_SPACE_GROUP, right: LIST_INSET, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
-      .backgroundColor(this.entrySelected(entry) ? $r('app.color.bg_chip') : Color.Transparent)
-      .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT)
-      .accessibilitySelected(this.entrySelected(entry)).accessibilityText(this.partnerTaskAccessibility(entry))
-      .onClick((): void => this.openSession(entry))
-  }
-
-  @Builder
-  partnerTaskMoreButton(key: string) {
-    Button({ type: ButtonType.Normal }) {
-      Text(this.partnerTasksShowMore ? $r('app.string.v138_collapse') : $r('app.string.v151_partner_task_more',
-        partnerTaskVisibleCount(this.partnerTaskCount(key), true) - partnerTaskVisibleCount(this.partnerTaskCount(key), false)))
-        .fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary')).maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').textAlign(TextAlign.Start)
-    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-      .padding({ left: LIST_INSET + UI_SPACE_GROUP + UI_SPACE_INLINE * 2, right: LIST_INSET })
-      .backgroundColor(Color.Transparent).borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT)
-      .onClick((): void => { this.partnerTasksShowMore = !this.partnerTasksShowMore; })
   }
 
   @Builder
@@ -4275,8 +4169,14 @@ struct TaskListPage {
   @Builder
   teammateRow($$: TaskTeammateRowBinding) {
     Row({ space: 10 }) {
-      TeammateAvatar({ teammate: $$.row, online: this.teammateAvatarOnline($$.row), diameter: 44 })
-        .opacity(this.teammateOfflineDeviceIds().includes($$.row.deviceId) ? 0.55 : 1)
+      Stack({ alignContent: Alignment.TopEnd }) {
+        TeammateAvatar({ teammate: $$.row, online: this.teammateAvatarOnline($$.row), diameter: 44 })
+          .opacity(this.teammateOfflineDeviceIds().includes($$.row.deviceId) ? 0.55 : 1)
+        if (this.partnerAlerts.includes(homeTeammateKey($$.row))) {
+          Circle().width(10).height(10).fill($r('app.color.project_icon_yellow'))
+            .stroke($r('app.color.bg_page')).strokeWidth(1.5).accessibilityText(this.teammateStatusLabel($$.row))
+        }
+      }
       Column({ space: 4 }) {
         Text($$.row.name)
           .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
@@ -4293,10 +4193,6 @@ struct TaskListPage {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      if (this.teammateDot($$.row) !== null) {
-        Circle().width(8).height(8).fill(this.teammateDot($$.row) ?? $r('app.color.text_tertiary'))
-          .accessibilityText(this.teammateStatusLabel($$.row))
-      }
       SymbolGlyph($r('sys.symbol.chevron_right'))
         .fontSize(UI_FONT_SECONDARY)
         .fontColor([$r('app.color.text_tertiary')])
@@ -4316,11 +4212,18 @@ struct TaskListPage {
     // 滑动只负责露出操作按钮；不要配置 actionAreaDistance / onAction，
     // 避免长距离滑动松手时直接置顶或归档，所有操作都必须由按钮点击触发。
     List({ scroller: this.scrollerForCategory(scrollCategory) }) {
-      if (category !== 'projects' || !this.inboxMode) {
+      if (category === 'projects') {
         this.teammateSection()
-        if (category === 'dialogues') {
-          ListItem() { this.communicationSectionTitle(this.v12String('v138_chats')) }
+      } else if (category === 'automations') {
+        ListItem() {
+          UiListRow({ label: $r('app.string.v142_automation_plans'), detail: $r('app.string.v142_automation_directory_hint'), showChevron: true,
+            onRowClick: (): void => {
+              const request = new HomeModuleRequest(); request.kind = 'automations';
+              this.newSessionDraftOpen = false; this.moduleRequest = request;
+            } })
         }
+      } else if (category === 'dialogues') {
+        ListItem() { this.communicationSectionTitle(this.v12String('v138_chats')) }
       }
       if (this.pinnedEntries(category).length > 0) {
           ListItem() {
@@ -4390,7 +4293,7 @@ struct TaskListPage {
     .layoutWeight(1)
     .expandSafeArea([SafeAreaType.SYSTEM], this.listExtendsIntoBottomSystemArea() ? [SafeAreaEdge.BOTTOM] : [])
     .contentEndOffset(this.floatingBarContentInset())
-    .padding({ top: 8 })
+    .contentStartOffset(UI_SPACE_PAGE)
     .clip(false)
     .cachedCount(3, true)
     .scrollBar(BarState.Off)
@@ -4507,7 +4410,7 @@ struct TaskListPage {
     .layoutWeight(1)
     .expandSafeArea([SafeAreaType.SYSTEM], this.listExtendsIntoBottomSystemArea() ? [SafeAreaEdge.BOTTOM] : [])
     .contentEndOffset(this.floatingBarContentInset())
-    .padding({ top: 8 })
+    .contentStartOffset(UI_SPACE_PAGE)
     .clip(false)
     .cachedCount(3, true)
     .scrollBar(BarState.Off)
@@ -4933,26 +4836,14 @@ struct TaskListPage {
     })
   }
 
-  private partnerTaskAccessibility(entry: TaskListEntry): string {
-    const key = taskRightStatusLabelKey(this.partnerTaskStatusKind(entry));
-    return [taskDisplayTitle(entry.session), entry.deviceName, key ? this.v12String(key) : '',
-      taskRelativeTime(taskActivityAt(entry.session), this.now)].filter((label: string): boolean => !!label).join(', ');
-  }
-
-  private partnerTaskDotColor(entry: TaskListEntry): ResourceColor {
-    const status = this.partnerTaskStatusKind(entry);
-    if (status === 'time') return $r('app.color.text_tertiary');
-    if (status === 'running') return readingStatusColor('attention', this.friendlyStatus, $r('app.color.text_secondary'));
-    return this.taskStatusTint(status);
-  }
-
   private partnerTaskStatusKind(entry: TaskListEntry): TaskRightStatusKind {
     const app = AppServices.instance;
     const activity = app.tasks.getLiveActivity(entry.session.id, entry.deviceId);
     const online = this.teammateAvatarOnlineForDevice(entry.deviceId);
-    return resolvePartnerTaskStatus(activity?.phase ?? '', activity?.attention === true,
+    const status = resolvePartnerTaskStatus(activity?.phase ?? '', activity?.attention === true,
       app.interactions.getPending(entry.session.id, entry.deviceId).length,
       online && (activity?.phase === 'running' || entry.running || app.messages.isSessionRunning(entry.session.id, entry.deviceId)));
+    return status === 'time' && activity?.phase === 'completed' ? 'done' : status;
   }
 
   private taskRightStatusKind(entry: TaskListEntry): TaskRightStatusKind {
@@ -5320,13 +5211,15 @@ struct TaskListPage {
             .onClick((): void => { this.closeSortMenu(); this.openSettings(); })
         }
       }
-      MenuItemGroup() {
-        this.sortMenuItem('最近优先', 'recency')
-        this.sortMenuItem('字母排序', 'alphabetic')
-        this.sortMenuItem('默认排序', 'default')
+      if (!this.showInbox()) {
+        MenuItemGroup() {
+          this.sortMenuItem(this.v12String('v160_mode_recent'), 'recency')
+          this.sortMenuItem(this.v12String('v160_mode_alpha'), 'alphabetic')
+          this.sortMenuItem(this.v12String('v160_mode_default'), 'default')
+        }
       }
       MenuItem({ content: $r('app.string.v160_home_display') })
-        .onClick((): void => { this.closeSortMenu(); this.homeOptionsOpen = true; })
+        .onClick((): void => { this.closeSortMenu(); this.allFilterProjects = false; this.displayChoice = ''; this.homeOptionsOpen = true; })
       if (this.activeListTab === 'projects' && !this.inboxMode) {
         if (this.projectOrderMenuHasFooter()) {
           MenuItemGroup({ header: $r('app.string.v12_project_order'), footer: this.projectOrderMenuFooter() }) {
@@ -5491,7 +5384,7 @@ struct TaskListPage {
   }
 
   private homeCompact(entry: TaskListEntry): boolean {
-    return !this.showInbox() && !!entry.session.pinnedAt ? this.pinnedView === 'text' : this.currentHomeFilters().includes('info:text');
+    return homeTitleOnly(this.currentHomeFilters(), this.showInbox(), !!entry.session.pinnedAt, this.pinnedView);
   }
 
   private homeMeta(entry: TaskListEntry): string {
@@ -5513,13 +5406,15 @@ struct TaskListPage {
 
   private homeChoices(group: string): string[] {
     const choices = new Map<string, string>();
+    const details = new Map<string, string>();
     for (const row of this.deviceScopedEntries()) {
       const session = row.session;
       if (this.isTeammateConversation(row) || !taskVisibleInTaskList(session, this.showInbox())) continue;
       if (group === 'project') {
         const key = homeProject(row);
         choices.set(key, key === 'dialogue' ? this.v12String('v160_home_dialogue')
-          : (AppServices.instance.taskProjectAliases.resolve(row.deviceId, [session]) || taskProjectName(sessionProjectDirectory(session))) + ' · ' + row.deviceName);
+          : (AppServices.instance.taskProjectAliases.resolve(row.deviceId, [session]) || taskProjectName(sessionProjectDirectory(session))));
+        if (key !== 'dialogue') details.set(key, row.deviceName);
       } else if (group === 'plugin' && session.pluginInstanceId) {
         choices.set('id:' + session.pluginInstanceId, session.pluginSessionName || session.pluginInstanceId);
       } else if (group === 'agent') {
@@ -5531,74 +5426,148 @@ struct TaskListPage {
       for (const row of this.visibleTeammates) choices.set(homeTeammateKey(row), row.name);
     }
     const rows: string[] = [];
-    choices.forEach((label: string, key: string) => { rows.push(JSON.stringify([group + ':' + key, label])); });
+    choices.forEach((label: string, key: string) => { rows.push(JSON.stringify([group + ':' + key, label, details.get(key) ?? ''])); });
     return rows;
   }
 
-  private homeSheetOptions(): SheetOptions {
-    const extras = new UiSheetExtras();
-    extras.detents = [SheetSize.MEDIUM, SheetSize.LARGE];
-    extras.traceTag = 'home-options';
-    return uiSheetOptions($r('app.string.v160_home_display'), (): void => { this.homeOptionsOpen = false; },
-      SheetSize.FIT_CONTENT, extras);
+  @Builder
+  homeReset() {
+    Button($r('app.string.v12_reset')).buttonStyle(ButtonStyleMode.TEXTUAL)
+      .enabled(this.currentHomeFilters().some((key: string): boolean => !key.startsWith('info:')))
+      .onClick(() => this.changeHomeFilters(this.currentHomeFilters().filter((key: string): boolean => key.startsWith('info:'))))
   }
 
   @Builder
-  homeOption(key: string, label: string, inverse: boolean = false) {
-    ForEach([this.currentHomeFilters().includes(key) !== inverse], (selected: boolean) => {
-      this.taskSearchFilterOption({
-        label: label, count: '', selected: selected,
-        action: (): void => this.changeHomeFilters(toggleHomeOption(this.currentHomeFilters(), key))
-      })
-    }, (selected: boolean) => key + label + String(selected))
+  homeOption(key: string, label: string, detail: string = '') {
+    UiListRow({ label: label, detail: detail || undefined, checkedRow: this.currentHomeFilters().includes(key),
+      onRowClick: (): void => this.changeHomeFilters(toggleHomeOption(this.currentHomeFilters(), key)) })
+  }
+
+  @Builder
+  homeSwitch(key: string, label: string, inverse: boolean = false) {
+    UiListRow({ label: label, switchValue: this.currentHomeFilters().includes(key) !== inverse,
+      onRowClick: (): void => this.changeHomeFilters(toggleHomeOption(this.currentHomeFilters(), key)) })
   }
 
   @Builder
   homeChoiceRows(group: string) {
-    ForEach(this.homeChoices(group), (row: string) => {
-      this.homeOption((JSON.parse(row) as string[])[0], (JSON.parse(row) as string[])[1])
-    }, (row: string): string => row + JSON.stringify(this.currentHomeFilters()))
+    ForEach(group === 'project' ? homeProjectChoices(this.homeChoices(group), this.allFilterProjects) : this.homeChoices(group),
+      (row: string, index: number) => {
+        if (index > 0 || group === 'plugin' || group === 'partner') GlassListDivider()
+        this.homeOption((JSON.parse(row) as string[])[0], (JSON.parse(row) as string[])[1], (JSON.parse(row) as string[])[2])
+      }, (row: string, index: number): string => row + String(index) + JSON.stringify(this.currentHomeFilters()))
+  }
+
+  @Builder
+  displayOption(compact: boolean) {
+    UiListRow({ label: compact ? $r('app.string.v160_mode_title') : $r('app.string.v160_mode_preview'),
+      checkedRow: this.currentHomeFilters().includes('info:text') === compact,
+      onRowClick: (): void => {
+        if (this.currentHomeFilters().includes('info:text') !== compact) {
+          this.changeHomeFilters(toggleHomeOption(this.currentHomeFilters(), 'info:text'));
+        }
+        this.displayChoice = '';
+      } })
+  }
+
+  @Builder
+  displaySort(mode: TaskListSortMode, label: Resource) {
+    UiListRow({ label: label, checkedRow: this.sortMode === mode, onRowClick: (): void => {
+      this.displayChoice = '';
+      if (this.sortMode !== mode) this.selectSortMode(mode);
+    } })
   }
 
   @Builder
   homeOptionsSheet() {
-    Scroll() {
-      Column({ space: 4 }) {
-        UiActionButton({ label: $r('app.string.v12_reset'),
-          actionEnabled: this.currentHomeFilters().some((key: string): boolean => !key.startsWith('info:')),
-          onAction: (): void => this.changeHomeFilters(this.currentHomeFilters().filter((key: string): boolean => key.startsWith('info:'))) })
-        this.homeOption('hide:automation', this.v12String('v160_home_hide_auto'))
-        this.homeOption('hide:im', this.v12String('v160_home_hide_im'))
-        this.homeOption('hide:created', this.v12String('v160_home_hide_created'))
-        this.taskSearchFilterSectionTitle(this.v12String('v160_home_time'))
+    Column({ space: UI_SPACE_INLINE }) {
+      UiListGroup({ heading: $r('app.string.v160_mode_display') }) {
+        UiListRow({ label: $r('app.string.v160_mode_view'), showChevron: true,
+          value: this.currentHomeFilters().includes('info:text') ? $r('app.string.v160_mode_title') : $r('app.string.v160_mode_preview'),
+          onRowClick: () => { this.displayChoice = this.displayChoice === 'view' ? '' : 'view'; } })
+        if (this.displayChoice === 'view') {
+          GlassListDivider()
+          this.displayOption(true)
+          GlassListDivider()
+          this.displayOption(false)
+        }
+        if (!this.showInbox()) {
+          GlassListDivider()
+          UiListRow({ label: $r('app.string.v138_sort'), showChevron: true,
+            value: this.sortMode === 'recency' ? $r('app.string.v160_mode_recent') :
+              this.sortMode === 'alphabetic' ? $r('app.string.v160_mode_alpha') : $r('app.string.v160_mode_default'),
+            onRowClick: () => { this.displayChoice = this.displayChoice === 'sort' ? '' : 'sort'; } })
+          if (this.displayChoice === 'sort') {
+            GlassListDivider()
+            this.displaySort('recency', $r('app.string.v160_mode_recent'))
+            GlassListDivider()
+            this.displaySort('alphabetic', $r('app.string.v160_mode_alpha'))
+            GlassListDivider()
+            this.displaySort('default', $r('app.string.v160_mode_default'))
+          }
+        }
+      }
+      UiListGroup({ heading: $r('app.string.v160_mode_hide') }) {
+        this.homeSwitch('hide:automation', this.v12String('v160_home_hide_auto'))
+        GlassListDivider()
+        this.homeSwitch('hide:im', this.v12String('v160_home_hide_im'))
+        GlassListDivider()
+        this.homeSwitch('hide:created', this.v12String('v160_home_hide_created'))
+      }
+      UiListGroup({ heading: $r('app.string.v160_home_time') }) {
         ForEach(['1', '3', '7', '30'], (days: string) => {
+          if (days !== '1') GlassListDivider()
           this.homeOption('days:' + days, this.v12String('v160_home_day' + days))
         }, (days: string) => days + JSON.stringify(this.currentHomeFilters()))
-        this.taskSearchFilterSectionTitle(this.v12String('v160_home_project'))
-        this.homeChoiceRows('project')
-        this.taskSearchFilterSectionTitle(this.v12String('v160_home_partners'))
+      }
+      if (this.homeChoices('project').length > 0) {
+        UiListGroup({ heading: $r('app.string.v160_home_project') }) {
+          this.homeChoiceRows('project')
+          if (!this.allFilterProjects && this.homeChoices('project').length > 6) {
+            GlassListDivider()
+            UiListRow({ label: $r('app.string.v160_mode_all'), showChevron: true,
+              onRowClick: () => { this.allFilterProjects = true; } })
+          }
+        }
+      }
+      UiListGroup({ heading: $r('app.string.v160_home_partners') }) {
         this.homeOption('partner:none', this.v12String('v152_hide_partner_tasks'))
         this.homeChoiceRows('partner')
-        this.taskSearchFilterSectionTitle(this.v12String('v160_home_agent'))
-        this.homeChoiceRows('agent')
-        this.taskSearchFilterSectionTitle(this.v12String('v160_home_source'))
+      }
+      if (this.homeChoices('agent').length > 0) {
+        UiListGroup({ heading: $r('app.string.v160_home_agent') }) {
+          this.homeChoiceRows('agent')
+        }
+      }
+      UiListGroup({ heading: $r('app.string.v160_home_source') }) {
         this.homeOption('plugin:ordinary', this.v12String('v160_home_ordinary'))
+        GlassListDivider()
         this.homeOption('plugin:plugins', this.v12String('v160_home_plugins'))
         this.homeChoiceRows('plugin')
-        this.taskSearchFilterSectionTitle(this.v12String('v160_home_info'))
-        this.homeOption('info:text', this.v12String('v160_home_compact'))
-        this.homeOption('info:noTime', this.v12String('v160_home_time'), true)
-        this.homeOption('info:noProject', this.v12String('v160_home_project'), true)
-        this.homeOption('info:projectName', this.v12String('v160_home_project_name'))
-        this.homeOption('info:pr', 'PR')
-        this.homeOption('info:automation', this.v12String('v160_home_automation'))
-        this.homeOption('info:cost', this.v12String('v160_home_cost'))
-        this.homeOption('info:partner', this.v12String('v160_home_partners'))
-        this.homeOption('info:agent', this.v12String('v160_home_agent'))
-        this.homeOption('info:device', this.v12String('v160_home_device'))
-        this.homeOption('info:tokens', 'Tokens')
-      }.width('100%').padding({ left: 16, right: 16, bottom: 24 })
-    }.width('100%').id(uiOverlayBuildId('home-options'))
+      }
+      UiListGroup({ heading: $r('app.string.v160_home_info') }) {
+        this.homeSwitch('info:noTime', this.v12String('v160_home_time'), true)
+        GlassListDivider()
+        this.homeSwitch('info:noProject', this.v12String('v160_home_project'), true)
+        GlassListDivider()
+        this.homeSwitch('info:projectName', this.v12String('v160_home_project_name'))
+        GlassListDivider()
+        this.homeSwitch('info:pr', 'PR')
+        GlassListDivider()
+        this.homeSwitch('info:automation', this.v12String('v160_home_automation'))
+        GlassListDivider()
+        this.homeSwitch('info:cost', this.v12String('v160_home_cost'))
+        GlassListDivider()
+        this.homeSwitch('info:partner', this.v12String('v160_home_partners'))
+        GlassListDivider()
+        this.homeSwitch('info:agent', this.v12String('v160_home_agent'))
+        GlassListDivider()
+        this.homeSwitch('info:device', this.v12String('v160_home_device'))
+        GlassListDivider()
+        this.homeSwitch('info:tokens', 'Tokens')
+      }
+    }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
+      .id(uiOverlayBuildId('home-options'))
   }
 
   @Builder
@@ -5888,9 +5857,29 @@ struct TaskListPage {
    * 「所有任务 ⌄」电脑范围菜单：系统 Menu（bindMenu）承载，阴影、背景、点外部关闭由系统处理，
    * 不再自画只盖住应用窗口的遮罩。分组：范围（所有任务 / 资源）与电脑列表。
    */
+  private switchHomeMode(inbox: boolean): void {
+    this.closeScopeMenu();
+    if (this.inboxMode === inbox) return;
+    this.inboxMode = inbox;
+    this.now = Date.now();
+    this.configureInbox();
+    this.persistPreferences();
+    this.ensureWideSelection();
+  }
+
   @Builder
   scopeMenuContent() {
     Menu() {
+      if (this.activeListTab === 'projects') {
+        MenuItemGroup({ header: $r('app.string.v160_mode_switch') }) {
+          MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.list_bullet')),
+            content: $r('app.string.v160_home_tasks') })
+            .selectIcon(true).selected(!this.inboxMode).onClick(() => this.switchHomeMode(false))
+          MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.envelope')),
+            content: $r('app.string.v160_home_inbox') })
+            .selectIcon(true).selected(this.inboxMode).onClick(() => this.switchHomeMode(true))
+        }
+      }
       MenuItemGroup() {
         MenuItem({
           symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.rectangle_stack')),
@@ -5902,7 +5891,7 @@ struct TaskListPage {
         MenuItem({
           symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.person_2')),
           content: this.v12String('v139_home_shared'),
-        })
+        }).selectIcon(true).selected(false)
           .onClick(() => {
             this.scopeMenuOpen = false;
             this.openSharedManagement();
