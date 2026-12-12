@@ -209,6 +209,9 @@ struct DevicePage {
             deviceId: this.target!.deviceId, shell: SHELLS[this.shellIndex] } });
         })
       }
+      Button('远程桌面').onClick(() => {
+        void router.pushUrl({ url: 'pages/DesktopPage', params: { deviceId: this.target!.deviceId } });
+      })
       Button('管理插件').onClick(() => {
         void router.pushUrl({ url: 'pages/PluginPage', params: { deviceId: this.target!.deviceId } });
       })

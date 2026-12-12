@@ -1,3 +1,6 @@
+import { QuickActions, QuickRequest, QuickSettings, quickPriority } from '../core/shortcuts/QuickAction';
+import { QuickActionOptions } from '../components/QuickActionOptions';
+import { VoiceTarget } from '../core/voice-call/VoiceCallController';
 import { VoiceCallPanel } from '../components/VoiceCallPanel';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
@@ -18,7 +21,7 @@ import { UiEmptyState } from '../components/common/UiStatus';
 import { requestProjectSettingsClose } from '../components/projects/ProjectSettingsPanel';
 import { WorkdirBrowser } from './files/WorkdirBrowser';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
-import { ConfigurationConstant } from '@kit.AbilityKit';
+import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import { PluginEngineMark } from '../components/PluginEngineMark';
@@ -1376,7 +1379,76 @@ struct TaskListPage {
     void AppServices.instance.usageCards?.configure(this.activeUsageCardId, device).catch((): void => {});
   }
 
+  @State private quickOpen: boolean = false;
+  @State private quickCall: boolean = false;
+  @State private quickSettings: QuickSettings = new QuickSettings();
+  private quickKey: string = '';
+
+  private async openQuick(request: QuickRequest): Promise<void> {
+    const app = AppServices.instance;
+    const epoch = app.auth.sessionEpoch;
+    const key = 'quick-card-' + JSON.stringify([app.usageCardOwner, request.formId]);
+    const json = request.formId ? await app.privateClientStorage.get(key, '') : '';
+    if (!this.pageActive || epoch !== app.auth.sessionEpoch || !app.auth.isLoggedIn) return;
+    const options = json ? JSON.parse(json) as QuickSettings : new QuickSettings();
+    const action = request.action === 'open' ? options.destination : request.action;
+    if (action === 'configure' || action === 'call') {
+      this.quickKey = key; this.quickSettings = options; this.quickCall = action === 'call'; this.quickOpen = true;
+      return;
+    }
+    if (action === 'pending' && !this.entries.length) await this.refreshTaskList(false);
+    if (action === 'desktop' && !this.devices.length) await app.loadDevices();
+    if (!this.pageActive || epoch !== app.auth.sessionEpoch) return;
+    const computer = app.tasks.deviceList.find((row: PresenceSnapshot) => this.deviceCanOpen(row) &&
+      (!options.device || row.deviceId === options.device));
+    if (action === 'new' || action === 'voice') {
+      this.selectedDeviceId = options.device || computer?.deviceId || '';
+      QuickActions.setVoiceDraft(action === 'voice');
+      this.openNewSession();
+    } else if (action === 'desktop') {
+      const device = options.device || computer?.deviceId;
+      if (device) void router.pushUrl({ url: 'pages/DesktopPage', params: { deviceId: device } });
+    } else if (action === 'usage') this.openUsage();
+    else if (action === 'automations') {
+      const module = new HomeModuleRequest(); module.kind = 'automations'; module.deviceId = this.moduleDevice();
+      this.moduleRequest = module;
+    } else if (action === 'pending') {
+      let best: TaskListEntry | undefined;
+      let score = 0;
+      for (const entry of this.entries) {
+        const session = entry.session;
+        if (session.status !== 'active' || session.pendingLocalCreation) continue;
+        const activity = app.tasks.getLiveActivity(session.id, entry.deviceId);
+        if (!activity) continue;
+        const rank = quickPriority(activity.phase, activity.attention);
+        if (rank > score || (rank === score && best && Date.parse(session.updatedAt) > Date.parse(best.session.updatedAt))) {
+          best = entry; score = rank;
+        }
+      }
+      if (best) this.openSession(best);
+    }
+  }
+
+  @Builder
+  quickSheet() {
+    QuickActionOptions({ settings: this.quickSettings, storageKey: this.quickKey, calling: this.quickCall,
+      devices: this.devices.filter((row: PresenceSnapshot) => row.remoteControlEnabled),
+      buddies: this.visibleTeammates.filter((row: TeammateRosterEntry) => this.teammateAvatarOnline(row)),
+      onDone: (row?: TeammateRosterEntry): void => {
+        this.quickOpen = false;
+        if (!row || !this.visibleTeammateByKey.has(this.teammateKey(row))) return;
+        this.openTeammate(row);
+        const target = new VoiceTarget();
+        target.deviceId = row.deviceId; target.botId = row.id; target.sessionId = row.session.id; target.title = row.name;
+        void AppServices.instance.voiceCall.start(target, this.getUIContext().getHostContext() as common.UIAbilityContext);
+      } })
+  }
+
   private tryOpenPendingDeepLink(): void {
+    if (!AppServices.instance.taskAccountTransition.active && this.pageActive && AppServices.instance.usageCardOwner) {
+      const quick = QuickActions.take();
+      if (quick) { void this.openQuick(quick); return; }
+    }
     if (AppServices.instance.hasGiftUri()) {
       void router.pushUrl({ url: 'pages/GiftCardPage' });
       return;
@@ -3031,6 +3103,9 @@ struct TaskListPage {
         }
 
         Column() { VoiceCallPanel() }.align(Alignment.Top).width('100%')
+        Column().width(0).height(0)
+          .bindSheet($$this.quickOpen, this.quickSheet(), uiSheetOptions(this.quickCall ? '语音通话' : '快捷操作',
+            (): void => { this.quickOpen = false; }))
         IncomingShareSurface({
           activeDeviceId: this.newSessionDraftOpen ? this.newSessionDraftDeviceId
             : (this.splitLayoutEnabled() || this.compactDetailOpen) && !this.listPaneFullscreen
