@@ -1,0 +1,79 @@
+import { describe, expect, it } from '@ohos/hypium';
+import { AutomationSchedule, parseAutomationRuns } from '../main/ets/core/scheduler/AutomationReadStore';
+import { AutomationWriteStore } from '../main/ets/core/scheduler/AutomationWriteStore';
+import { buildValidatedAutomationWriteInput, createInitialAutomationFormState, FormRequest,
+  isHydratedScheduleFresh } from '../main/ets/core/scheduler/automationPortable';
+import { canControlCodexReset, CodexResetStore, resetPatch } from '../main/ets/core/usage/CodexResetStore';
+
+export default function automationWritesTests(): void {
+  describe('AutomationWrites', (): void => {
+    it('keeps one shot timing until cadence changes and rejects invalid clocks', 0, (): void => {
+      const raw: Record<string, Object> = { 'id': 'a', 'name': 'A', 'prompt': 'p', 'manual': false, 'recurring': false,
+        'timezone': 'UTC', 'cronExpr': '0 9 * * *', 'updatedAt': 2 };
+      const state = createInitialAutomationFormState(raw);
+      const input: FormRequest = { draft: state.draft, cadence: state.cadence, cadenceTouched: false, invalidClockMessage: 'clock' };
+      const result = buildValidatedAutomationWriteInput(input);
+      expect(result.ok).assertTrue();
+      expect(result.payload['recurring']).assertEqual(false);
+      expect(result.payload['manual']).assertEqual(false);
+      input.cadenceTouched = true; input.cadence.preset = 'daily'; input.cadence.clock = '25:00';
+      expect(buildValidatedAutomationWriteInput(input).message).assertEqual('clock');
+      const old: Record<string, Object> = { 'id': 'a', 'updatedAt': 1 };
+      expect(isHydratedScheduleFresh(raw, old)).assertFalse();
+    });
+    it('keeps legacy and running history and excludes future events from unread', 0, (): void => {
+      const runs = parseAutomationRuns(JSON.parse('[{"id":"legacy-session:a","scheduleId":"a","status":"success","firedAt":5},{"id":"b","scheduleId":"a","status":"running","firedAt":4},{"id":"c","scheduleId":"a","status":"failed","firedAt":3},{"id":"d","scheduleId":"a","status":"success","firedAt":9999999999999}]'));
+      expect(runs.find((row) => row.id === 'legacy-session:a')?.canDelete).assertFalse();
+      expect(runs.find((row) => row.id === 'legacy-session:a')?.canMarkRead).assertFalse();
+      expect(runs.find((row) => row.id === 'b')?.canDelete).assertFalse();
+      expect(runs.find((row) => row.id === 'c')?.canMarkRead).assertTrue();
+      expect(runs.find((row) => row.id === 'd')?.unread).assertFalse();
+    });
+    it('previews unique tasks and removes only the project configuration', 0, async (): Promise<void> => {
+      const plan = new AutomationSchedule();
+      plan.id = 'x'; plan.targetSessionId = 'a'; plan.projectManaged = true; plan.raw['projectConfigId'] = 'config'; plan.workingDir = '/p';
+      const writes: string[] = [];
+      const store = new AutomationWriteStore(async (device: string, channel: string, args: Object[]): Promise<Object | undefined> => {
+        if (channel.endsWith('list-runs')) return JSON.parse('[{"sessionId":"a"},{"sessionId":"b"},{"sessionId":"b"}]');
+        if (channel.endsWith('get-inflight-count')) return 2;
+        writes.push(channel); return undefined;
+      });
+      const pending = store.change('pc', plan, 'delete', async (running: number, tasks: number): Promise<boolean> =>
+        running === 2 && tasks === 1, (): boolean => true);
+      expect(store.busy('pc', 'x')).assertTrue();
+      expect(await pending).assertTrue();
+      expect(writes.join(',')).assertEqual('maker:project-automation:remove-schedule');
+      expect(store.busy('pc', 'x')).assertFalse();
+      expect(await store.change('pc', plan, 'pause', async (): Promise<boolean> => false, (): boolean => true)).assertFalse();
+      expect(writes.length).assertEqual(1);
+    });
+    it('updates reset conditions together and filters nonlocal accounts', 0, (): void => {
+      const settings: Record<string, Object> = { 'lowQuota': false, 'expiring': false };
+      expect(resetPatch(settings, 'enabled', true)['lowQuota']).assertEqual(true);
+      settings['lowQuota'] = true;
+      expect(resetPatch(settings, 'lowQuota', false)['enabled']).assertEqual(false);
+      expect(canControlCodexReset('codex', 'codex/x', 'openai', '', false, true)).assertFalse();
+      expect(canControlCodexReset('codex', 'm', 'openai', '', true, true)).assertFalse();
+      expect(canControlCodexReset('codex', 'm', 'openai', '', false, true)).assertTrue();
+    });
+    it('rejects wrong accounts and consumes a confirmation once', 0, async (): Promise<void> => {
+      const keys: string[] = [];
+      const store = new CodexResetStore('openai', async (channel: string, args: Object[]): Promise<Object> => {
+        if (channel.endsWith('auto-use')) return JSON.parse('{"providerId":"openai","autoUse":{"accountKey":"other"}}');
+        if (channel.endsWith('limit-reset')) {
+          keys.push(String(args[0])); return JSON.parse('{"outcome":"reset","rateLimits":{"account":{}}}');
+        }
+        return JSON.parse('{"rateLimitResetCredits":{"availableCount":1},"resetOffer":{"idempotencyKey":"k"},"autoUse":{"accountKey":"me"}}');
+      }, (): void => {});
+      await store.load();
+      let rejected = false;
+      try { await store.save(null); } catch { rejected = true; }
+      expect(rejected).assertTrue();
+      expect(store.snapshot?.accountKey).assertEqual('me');
+      const first = store.reset('k');
+      expect(await store.reset('k')).assertEqual('');
+      expect(await first).assertEqual('reset');
+      expect(keys.join(',')).assertEqual('k');
+    });
+  });
+}

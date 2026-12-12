@@ -1,0 +1,25 @@
+export interface Cadence {
+  preset: string
+  clock: string
+  intervalMinutes: string
+  cronExpr: string
+}
+export interface FormState {
+  draft: Record<string, Object>
+  cadence: Cadence
+}
+export interface FormRequest extends FormState {
+  cadenceTouched: boolean
+  invalidClockMessage: string
+}
+export interface Validation {
+  ok: boolean
+  message: string
+  payload: Record<string, Object>
+}
+export function createInitialAutomationFormState(schedule?: Object): FormState
+export function buildValidatedAutomationWriteInput(input: FormRequest): Validation
+export function isHydratedScheduleFresh(summary: Object, detail: Object): boolean
+export function collectGeneratedSessionIds(runs: Object[], known: string[], target: string): string[]
+export function isUnreadScheduleRun(run: Object): boolean
+export const ALL_INTERVAL_OPTION_MINUTES: number[]

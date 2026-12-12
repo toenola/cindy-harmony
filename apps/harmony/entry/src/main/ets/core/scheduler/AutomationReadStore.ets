@@ -1,3 +1,4 @@
+import { isUnreadScheduleRun } from './automationPortable';
 import { invokeErrorCode } from '../device-link/InvokeError';
 import { readStr, readNum, readObj, recordOrEmpty } from '../tasks/TaskModels';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
@@ -9,6 +10,8 @@ export function automationMillis(value: Object | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 export class AutomationSchedule {
+  raw: Record<string, Object> = {};
+  projectManaged: boolean = false;
   id: string = '';
   name: string = '';
   status: string = 'active';
@@ -39,6 +42,8 @@ export function parseAutomationSchedules(value: Object | undefined): AutomationS
     const id = readStr(row, 'id');
     if (!id) continue;
     const schedule = new AutomationSchedule();
+    schedule.raw = row;
+    schedule.projectManaged = row['source'] === 'project';
     schedule.id = id; schedule.name = readStr(row, 'name') || id;
     const status = readStr(row, 'status');
     schedule.status = status === 'paused' || status === 'expired' ? status : 'active';
@@ -59,6 +64,9 @@ export function parseAutomationSchedules(value: Object | undefined): AutomationS
     || b.lastFiredAt - a.lastFiredAt || b.updatedAt - a.updatedAt);
 }
 export class AutomationRun {
+  unread: boolean = false;
+  canDelete: boolean = false;
+  canMarkRead: boolean = false;
   id: string = '';
   scheduleId: string = '';
   sessionId: string = '';
@@ -95,6 +103,10 @@ export function parseAutomationRuns(value: Object | undefined): AutomationRun[] 
     const status = readStr(row, 'status');
     run.status = ['running', 'success', 'failed', 'aborted', 'interrupted', 'skipped'].includes(status) ? status : 'failed';
     run.firedAt = automationMillis(row['firedAt']); run.finishedAt = automationMillis(row['finishedAt']);
+    const legacy = id.startsWith('legacy-session:');
+    run.unread = isUnreadScheduleRun(row) && run.firedAt > 0 && run.firedAt <= Date.now();
+    run.canDelete = !legacy && status !== 'running';
+    run.canMarkRead = !legacy && run.unread;
     run.errorMsg = readStr(row, 'errorMsg'); run.resultText = readStr(row, 'resultText');
     const hook = recordOrEmpty(row['preRunHookResult']);
     if (!run.errorMsg) run.errorMsg = readStr(hook, 'stderr');

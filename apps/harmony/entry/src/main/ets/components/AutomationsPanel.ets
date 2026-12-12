@@ -1,3 +1,7 @@
+import { uiConfirm, uiConfirmCopy, uiToast } from './common/UiOverlay';
+import { AutomationFormPanel } from './AutomationFormPanel';
+import { AutomationWriteStore } from '../core/scheduler/AutomationWriteStore';
+import { isHydratedScheduleFresh } from '../core/scheduler/automationPortable';
 import { AppServices } from '../core/AppServices';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { readStr, recordOrEmpty } from '../core/tasks/TaskModels';
@@ -11,6 +15,7 @@ import { uiFontSize, uiLineHeight, UI_FONT_TITLE_S, UI_SPACE_PAGE } from './UiKi
 
 class AutomationDirectoryRow {
   key: string = '';
+  busy: boolean = false;
   kind: string = '';
   device: string = '';
   schedule: string = '';
@@ -31,7 +36,6 @@ class AutomationDirectoryData implements IDataSource {
   replace(rows: AutomationDirectoryRow[]): void { this.rows = rows; this.listeners.forEach((listener: DataChangeListener): void => listener.onDataReloaded()); }
 }
 
-/** Cross-computer, read-only schedules. Home keeps the existing run-task directory. */
 @Component
 export struct AutomationsPanel {
   registerBack: (handler: (() => boolean) | undefined) => void = () => {};
@@ -40,6 +44,13 @@ export struct AutomationsPanel {
   @State private revision: number = 0;
   @State private computerFilter: string = '';
   @State private statusFilter: string = '';
+  @State private editing: boolean = false;
+  @State private saving: boolean = false;
+  private owner: string = '';
+  private editSchedule: AutomationSchedule | null = null;
+  private writes: AutomationWriteStore = new AutomationWriteStore(
+    (device: string, channel: string, args: Object[]): Promise<Object | undefined> =>
+      AppServices.instance.invokeOwnedModule(device, channel, args));
   private data: AutomationDirectoryData = new AutomationDirectoryData();
   private alive: boolean = false;
   private off: Array<() => void> = [];
@@ -50,11 +61,12 @@ export struct AutomationsPanel {
     (device: string, channel: string, args: Object[]): Promise<Object | undefined> =>
       AppServices.instance.invokeOwnedModule(device, channel, args),
     (): void => { if (this.alive) { this.revision++; this.rebuildDirectory(); } });
-  private copy(key: string): string { return harmonyV12String(this.getUIContext().getHostContext(), 'v142_automation_' + key); }
+  private copy(key: string): string { return harmonyV12String(this.getUIContext().getHostContext(), 'v142_automation_' + key.replace('-', '_')); }
   private view(): AutomationReadStore { this.revision; return this.store; }
   aboutToAppear(): void {
     this.alive = true;
     this.registerBack((): boolean => {
+      if (this.editing) { if (!this.saving) this.editing = false; return true; }
       if (!this.store.selectedId) return false;
       this.store.closeDetail(); return true;
     });
@@ -76,6 +88,9 @@ export struct AutomationsPanel {
   private configure(): void {
     if (!this.alive) return;
     const services = AppServices.instance;
+    if (this.owner !== services.moduleScope) {
+      this.owner = services.moduleScope; this.editing = false; this.saving = false;
+    }
     const devices = services.tasks.deviceList.map((row: PresenceSnapshot): PresenceSnapshot => {
       const target = new PresenceSnapshot(); target.deviceId = row.deviceId;
       target.deviceName = row.deviceName; target.selfName = row.selfName; target.platform = row.platform;
@@ -99,7 +114,8 @@ export struct AutomationsPanel {
         const row = new AutomationDirectoryRow(); row.kind = 'schedule'; row.device = computer.id;
         row.schedule = schedule.id; row.title = schedule.name; row.status = schedule.status;
         row.nextFireAt = schedule.nextFireAt;
-        row.key = JSON.stringify([computer.id, schedule.id, row.title, row.status, row.nextFireAt]); rows.push(row);
+        row.online = computer.online; row.busy = this.writes.busy(row.device, row.schedule);
+        row.key = JSON.stringify([computer.id, schedule.id, row.online, row.busy, row.title, row.status, row.nextFireAt]); rows.push(row);
       }
       if (!schedules.length && !computer.loading && !computer.error && computer.online) {
         const empty = new AutomationDirectoryRow(); empty.kind = 'empty'; empty.key = computer.id + ':empty'; rows.push(empty);
@@ -114,7 +130,11 @@ export struct AutomationsPanel {
   private onScheduleEvent(device: string, payload: Object | undefined): void {
     if (!this.alive || !AppServices.instance.appInForeground || !this.store.computers.some((row: AutomationComputer): boolean => row.id === device)) return;
     const event = recordOrEmpty(payload), type = readStr(event, 'type');
-    if (['runtime-state', 'silenced', 'notified', 'read', 'all-read'].includes(type)) return;
+    if (['runtime-state', 'silenced', 'notified'].includes(type)) return;
+    if (type === 'read' || type === 'all-read') {
+      if (this.store.selectedDevice === device) void this.store.loadRuns(false, true);
+      return;
+    }
     const scheduleId = readStr(event, 'scheduleId');
     const skipKey = JSON.stringify([device, scheduleId]);
     if (type === 'skipped' && readStr(event, 'sessionId') === ''
@@ -141,6 +161,98 @@ export struct AutomationsPanel {
       if (intent === 'list') void this.store.loadComputer(device, true);
       if (this.store.selectedDevice === device) { void this.store.loadDetail(true); void this.store.loadRuns(false, true); }
     }, 1200));
+  }
+  private online(device: string): boolean {
+    return this.view().computers.some((row: AutomationComputer): boolean => row.id === device && row.online);
+  }
+  private selected(device: string, id: string): boolean {
+    return this.store.selectedDevice === device && this.store.selectedId === id;
+  }
+  private summary(device: string, id: string): AutomationSchedule | undefined {
+    return this.store.computers.find((row: AutomationComputer): boolean => row.id === device)
+      ?.schedules.find((row: AutomationSchedule): boolean => row.id === id);
+  }
+  private async edit(): Promise<void> {
+    const device = this.store.selectedDevice, id = this.store.selectedId, scope = this.owner;
+    const summary = this.summary(device, id);
+    if (!summary || !this.store.detail || !isHydratedScheduleFresh(summary.raw, this.store.detail.raw)) {
+      await this.store.loadDetail();
+    }
+    if (!this.alive || this.owner !== scope || !this.selected(device, id)) return;
+    const latest = this.summary(device, id), detail = this.store.detail;
+    if (!detail || detail.summaryOnly || (latest && !isHydratedScheduleFresh(latest.raw, detail.raw))) {
+      uiToast(this.getUIContext(), this.copy('stale')); return;
+    }
+    if (detail.projectManaged) return;
+    this.editSchedule = detail; this.editing = true;
+  }
+  private async change(device: string, id: string, action: string): Promise<void> {
+    const scope = this.owner;
+    const current = (): boolean => this.alive && scope === this.owner && this.online(device);
+    const schedule = this.selected(device, id) ? this.store.detail : this.summary(device, id);
+    if (!schedule || this.writes.busy(device, id)) return;
+    const deleting = action === 'delete';
+    const request = this.writes.change(device, schedule, action, (running: number, generated: number): Promise<boolean> => {
+      const message = (deleting ? this.copy('generated').replace('{n}', String(generated)) : this.copy('stop_future')) +
+        (running ? ' ' + this.copy('stop_now').replace('{n}', String(running)) : '');
+      return uiConfirm(this.getUIContext(), uiConfirmCopy(schedule.name, message, this.copy(action), this.copy('cancel'), true));
+    }, current);
+    this.revision++; this.rebuildDirectory();
+    try {
+      if (!await request || !current()) return;
+      void this.store.loadComputer(device, true);
+      if (this.selected(device, id)) {
+        if (deleting) this.store.closeDetail();
+        else {
+          void this.store.loadDetail(true);
+          if (action === 'run-now') void this.store.loadRuns(false, true);
+        }
+      }
+    } catch (err) {
+      if (current()) uiToast(this.getUIContext(), (err as Error).message || this.copy('write_error'));
+    } finally {
+      if (this.alive) { this.revision++; this.rebuildDirectory(); }
+    }
+  }
+  private async history(action: string, target: string): Promise<void> {
+    const device = this.store.selectedDevice, id = this.store.selectedId, scope = this.owner;
+    if (!this.online(device)) return;
+    try {
+      await AppServices.instance.invokeOwnedModule(device, 'maker:schedule:' + action, [target]);
+      if (this.alive && scope === this.owner && this.selected(device, id)) void this.store.loadRuns(false, true);
+    } catch { return; }
+  }
+  private openRun(run: AutomationRun): void {
+    if (run.canMarkRead) void this.history('mark-run-read', run.id);
+    this.openRun(run);
+  }
+  private actionable(): boolean {
+    return this.online(this.store.selectedDevice) && !this.writes.busy(this.store.selectedDevice, this.store.selectedId);
+  }
+  @Builder
+  private controls() {
+    Flex({ wrap: FlexWrap.Wrap }) {
+      ForEach(['run-now', this.view().detail?.status === 'paused' ? 'resume' : 'pause', 'edit', 'delete'], (action: string) => {
+        if ((action !== 'edit' || !this.view().detail?.projectManaged) &&
+          (action !== 'pause' || this.view().detail?.status !== 'expired')) {
+          UiActionButton({ label: this.copy(action), actionEnabled: this.actionable() && !this.view().detailLoading,
+            onAction: (): void => {
+              if (action === 'edit') void this.edit();
+              else void this.change(this.store.selectedDevice, this.store.selectedId, action);
+            } })
+        }
+      }, (action: string) => action + String(this.actionable()) + String(this.view().detailLoading) +
+        String(this.view().detail?.projectManaged) + this.view().detail?.status)
+    }.width('100%')
+  }
+  @Builder
+  private swipe(row: AutomationDirectoryRow) {
+    Row() {
+      ForEach(['run-now', 'delete'], (action: string) => {
+        UiActionButton({ label: this.copy(action), actionEnabled: row.online && !row.busy,
+          onAction: (): void => { void this.change(row.device, row.schedule, action); } })
+      })
+    }
   }
   private deviceOptions(): SelectOption[] {
     const options: SelectOption[] = [{ value: this.copy('all_computers') }];
@@ -196,74 +308,116 @@ export struct AutomationsPanel {
         } else if (row.loading) { Text(this.copy('loading')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%') }
       }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 16, bottom: 8 })
     } else if (row.kind === 'schedule') {
-      UiListRow({ label: row.title, value: this.copy(row.status), detail: this.copy('next_run') + ' · ' + this.date(row.nextFireAt),
+      Row() {
+        Column() {
+          UiListRow({ label: row.title, value: this.copy(row.status), detail: this.copy('next_run') + ' · ' + this.date(row.nextFireAt),
         showChevron: true, onRowClick: (): void => this.store.openDetail(row.device, row.schedule) })
+        }.layoutWeight(1)
+        if (row.status !== 'expired') {
+          Toggle({ type: ToggleType.Switch, isOn: row.status === 'active' }).enabled(row.online && !row.busy)
+            .onChange((on: boolean): void => { void this.change(row.device, row.schedule, on ? 'resume' : 'pause'); })
+        }
+      }.width('100%').padding({ right: UI_SPACE_PAGE })
     } else {
       Text(this.copy('empty')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%').padding(UI_SPACE_PAGE)
     }
   }
   @Builder
+  private runRow(run: AutomationRun) {
+    Column({ space: 6 }) {
+      UiListRow({ label: (run.unread ? '● ' : '') + this.copy(run.status), detail: this.date(run.firedAt), showChevron: run.sessionId.length > 0,
+        onRowClick: run.sessionId ? (): void => this.openRun(run) : undefined })
+      if (run.errorMsg || ['failed', 'interrupted'].includes(run.status)) { this.prose(this.reason(run)) }
+      if (run.resultText) { this.prose(run.resultText) }
+    }.width('100%')
+  }
+  @Builder
   private detailView() {
-    Scroll() {
-      Column({ space: 12 }) {
-        Text(this.deviceName()).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
-        if (this.failure() !== undefined) {
-          Text(this.copy('failure_reason')).fontSize(uiFontSize(16)).fontWeight(FontWeight.Medium).fontColor($r('app.color.danger')).width('100%')
-          ForEach([this.reason(this.failure() as AutomationRun)], (text: string) => { this.prose(text) }, (text: string) => text)
-        }
-        if (this.view().detailError) {
-          this.readError(this.copy(this.view().detailError), (): void => { void this.store.loadDetail(); })
-        } else if (this.view().detailLoading && this.view().detail === null) {
-          Text(this.copy('loading')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
-        }
-        if (this.view().detail !== null) {
-          UiListRow({ label: this.copy('status'), value: this.copy(this.view().detail?.status ?? 'active') })
-          UiListRow({ label: this.copy('next_run'), value: this.date(this.view().detail?.nextFireAt ?? 0) })
-          UiListRow({ label: this.copy('timing'), detail: this.timing() })
-          if ((this.view().detail?.expireAt ?? 0) > 0) { UiListRow({ label: this.copy('expires'), value: this.date(this.view().detail?.expireAt ?? 0) }) }
-          UiListRow({ label: this.copy('engine'), detail: [this.view().detail?.agentKind ?? '', this.view().detail?.model ?? ''].filter((text: string): boolean => text.length > 0).join(' · ') })
-          if (this.view().detail?.workingDir) { UiListRow({ label: this.copy('folder'), detail: this.view().detail?.workingDir }) }
-          if (this.view().detail?.targetSessionId) {
-            UiListRow({ label: this.copy('bound_task'), showChevron: true,
-              onRowClick: (): void => this.onOpenTask(this.store.selectedDevice, this.store.detail?.targetSessionId ?? '') })
+    List({ space: 12 }) {
+      ListItem() {
+        Column({ space: 12 }) {
+          Text(this.deviceName()).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
+          if (this.failure() !== undefined) {
+            Text(this.copy('failure_reason')).fontSize(uiFontSize(16)).fontWeight(FontWeight.Medium).fontColor($r('app.color.danger')).width('100%')
+            ForEach([this.reason(this.failure() as AutomationRun)], (text: string) => { this.prose(text) }, (text: string) => text)
           }
-          Text(this.copy(this.view().detail?.executionMode === 'script' ? 'script_task' : 'prompt')).fontSize(uiFontSize(16)).fontColor($r('app.color.text_secondary')).width('100%')
-          ForEach(this.view().detail?.prompt ? [this.view().detail?.prompt ?? ''] : [], (text: string) => { this.prose(text) }, (text: string) => text)
-          if (this.view().detail?.hook) {
-            Text(this.copy('precheck')).fontSize(uiFontSize(16)).fontColor($r('app.color.text_secondary')).width('100%')
-            ForEach([this.view().detail?.hook ?? ''], (text: string) => { this.prose(text) }, (text: string) => text)
+          if (this.view().detailError) {
+            this.readError(this.copy(this.view().detailError), (): void => { void this.store.loadDetail(); })
+          } else if (this.view().detailLoading && this.view().detail === null) {
+            Text(this.copy('loading')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
           }
+          if (this.view().detail !== null) {
+            this.controls()
+            UiListRow({ label: this.copy('status'), value: this.copy(this.view().detail?.status ?? 'active') })
+            UiListRow({ label: this.copy('next_run'), value: this.date(this.view().detail?.nextFireAt ?? 0) })
+            UiListRow({ label: this.copy('timing'), detail: this.timing() })
+            if ((this.view().detail?.expireAt ?? 0) > 0) { UiListRow({ label: this.copy('expires'), value: this.date(this.view().detail?.expireAt ?? 0) }) }
+            UiListRow({ label: this.copy('engine'), detail: [this.view().detail?.agentKind ?? '', this.view().detail?.model ?? ''].filter((text: string): boolean => text.length > 0).join(' · ') })
+            if (this.view().detail?.workingDir) { UiListRow({ label: this.copy('folder'), detail: this.view().detail?.workingDir }) }
+            if (this.view().detail?.targetSessionId) {
+              UiListRow({ label: this.copy('bound_task'), showChevron: true,
+                onRowClick: (): void => this.onOpenTask(this.store.selectedDevice, this.store.detail?.targetSessionId ?? '') })
+            }
+            Text(this.copy(this.view().detail?.executionMode === 'script' ? 'script_task' : 'prompt')).fontSize(uiFontSize(16)).fontColor($r('app.color.text_secondary')).width('100%')
+            ForEach(this.view().detail?.prompt ? [this.view().detail?.prompt ?? ''] : [], (text: string) => { this.prose(text) }, (text: string) => text)
+            if (this.view().detail?.hook) {
+              Text(this.copy('precheck')).fontSize(uiFontSize(16)).fontColor($r('app.color.text_secondary')).width('100%')
+              ForEach([this.view().detail?.hook ?? ''], (text: string) => { this.prose(text) }, (text: string) => text)
+            }
+          }
+          Text(this.copy('runs')).fontSize(uiFontSize(16)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
+          if (this.online(this.view().selectedDevice) && this.view().runs.some((row: AutomationRun): boolean => row.unread)) {
+            UiActionButton({ label: this.copy('mark_all'), onAction: (): void => {
+              void this.history('mark-schedule-runs-read', this.store.selectedId);
+            } })
+          }
+          if (this.view().runsError) {
+            this.readError(this.copy(this.view().runsError), (): void => { void this.store.loadRuns(); })
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start)
+      }
+      ForEach(displayAutomationRuns(this.view().runs), (run: AutomationRun) => {
+        if (run.canDelete && this.online(this.view().selectedDevice)) {
+          ListItem() { this.runRow(run) }.swipeAction({ end: { builder: () => {
+            UiActionButton({ label: this.copy('delete_run'), onAction: (): void => { void this.history('delete-run', run.id); } })
+          } } })
+        } else {
+          ListItem() { this.runRow(run) }
         }
-        Text(this.copy('runs')).fontSize(uiFontSize(16)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
-        if (this.view().runsError) {
-          this.readError(this.copy(this.view().runsError), (): void => { void this.store.loadRuns(); })
-        }
-        ForEach(displayAutomationRuns(this.view().runs), (run: AutomationRun) => {
-          Column({ space: 6 }) {
-            UiListRow({ label: this.copy(run.status), detail: this.date(run.firedAt), showChevron: run.sessionId.length > 0,
-              onRowClick: run.sessionId ? (): void => this.onOpenTask(this.store.selectedDevice, run.sessionId) : undefined })
-            if (run.errorMsg || ['failed', 'interrupted'].includes(run.status)) { this.prose(this.reason(run)) }
-            if (run.resultText) { this.prose(run.resultText) }
-          }.width('100%')
-        }, (run: AutomationRun) => JSON.stringify([run.id, run.status, run.errorMsg, run.resultText]))
-        if (this.view().runsLoading) { Text(this.copy('loading')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')) }
-        else if (!this.view().runs.length && !this.view().runsError) { Text(this.copy('no_runs')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')) }
-        if (this.view().hasMore) {
-          UiActionButton({ label: this.copy('more'), actionEnabled: !this.view().runsLoading, onAction: (): void => { void this.store.loadRuns(true); } })
-        }
-      }.width('100%').padding(UI_SPACE_PAGE).alignItems(HorizontalAlign.Start)
-    }.width('100%').layoutWeight(1)
+      }, (run: AutomationRun) => JSON.stringify([this.online(this.view().selectedDevice), this.view().selectedDevice, run.unread, run.sessionId, run.firedAt, run.id, run.status, run.errorMsg, run.resultText]))
+      ListItem() {
+        Column() {
+          if (this.view().runsLoading) { Text(this.copy('loading')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')) }
+          else if (!this.view().runs.length && !this.view().runsError) { Text(this.copy('no_runs')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')) }
+          if (this.view().hasMore) {
+            UiActionButton({ label: this.copy('more'), actionEnabled: !this.view().runsLoading, onAction: (): void => { void this.store.loadRuns(true); } })
+          }
+        }.width('100%')
+      }
+    }.width('100%').layoutWeight(1).padding(UI_SPACE_PAGE)
   }
   build() {
     Column() {
       Row({ space: 8 }) {
         UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.copy('back'), onAction: (): void => {
+          if (this.editing) { if (!this.saving) this.editing = false; return; }
           if (this.store.selectedId) this.store.closeDetail(); else this.onClose();
         } })
-        Text(this.view().selectedId ? this.name() : this.copy('plans')).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Medium)
+        Text(this.editing ? this.copy(this.editSchedule ? 'edit' : 'create') : this.view().selectedId ? this.name() : this.copy('plans')).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (!this.editing && !this.view().selectedId) {
+          UiActionButton({ label: this.copy('create'), actionEnabled: this.view().computers.some((row: AutomationComputer): boolean => row.online),
+            onAction: (): void => { this.editSchedule = null; this.editing = true; } })
+        }
       }.width('100%').constraintSize({ minHeight: 56 }).padding({ left: 4, right: UI_SPACE_PAGE })
-      if (this.view().selectedId) { this.detailView() }
+      if (this.editing) {
+        AutomationFormPanel({ computers: this.view().computers.filter((row: AutomationComputer): boolean => row.online),
+          original: this.editSchedule, initialDevice: this.store.selectedDevice || this.computerFilter,
+          saving: $saving, saved: (device: string): void => {
+            this.editing = false; void this.store.loadComputer(device, true);
+            if (this.store.selectedId) void this.store.loadDetail(true);
+          } })
+      } else if (this.view().selectedId) { this.detailView() }
       else {
         Row() {
           Select(this.deviceOptions()).value(this.computerFilter ? this.view().computers.find((row: AutomationComputer): boolean => row.id === this.computerFilter)?.name ?? this.copy('all_computers') : this.copy('all_computers'))
@@ -274,7 +428,11 @@ export struct AutomationsPanel {
         if (!this.view().computers.length) { UiEmptyState({ heading: this.copy('no_computers'), message: this.copy('no_computers_detail') }) }
         List() {
           LazyForEach(this.data, (row: AutomationDirectoryRow) => {
-            ListItem() { this.directoryRow(row) }
+            if (row.kind === 'schedule') {
+              ListItem() { this.directoryRow(row) }.swipeAction({ end: { builder: () => { this.swipe(row) } } })
+            } else {
+              ListItem() { this.directoryRow(row) }
+            }
           }, (row: AutomationDirectoryRow) => row.key)
         }.width('100%').layoutWeight(1).cachedCount(4)
       }
