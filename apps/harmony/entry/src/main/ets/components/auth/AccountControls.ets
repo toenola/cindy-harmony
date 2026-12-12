@@ -80,13 +80,13 @@ export struct AccountControls {
             .backgroundColor($r('app.color.bg_chip')).fontColor($r('app.color.text_primary'))
             .onClick(() => { void this.chooseAccount(row.id); })
         }, (row: SavedAccount): string => JSON.stringify(row))
-        Button('添加账号').width('100%').enabled(!this.loggingOut && !this.busy).onClick(() => { void this.chooseAccount(''); })
+        Button($r('app.string.acct_common_subscriptionAccounts_add')).width('100%').enabled(!this.loggingOut && !this.busy).onClick(() => { void this.chooseAccount(''); })
       }.padding(16).width('100%')
     }.constraintSize({ maxHeight: 420 })
   }
 
   build() {
-    Button('切换或添加账号').enabled(!this.loggingOut && !this.busy).width('100%')
+    Button($r('app.string.acct_switch')).enabled(!this.loggingOut && !this.busy).width('100%')
       .backgroundColor($r('app.color.bg_card')).fontColor($r('app.color.text_primary'))
       .onClick(() => { void this.openAccounts(); })
       .bindSheet($$this.visible, this.accountSheet(), uiSheetOptions('切换账号', () => { this.visible = false; }))

@@ -356,7 +356,7 @@ struct LoginPage {
               .lineHeight(uiLineHeight(17))
               .fontColor($r('app.color.text_secondary'))
             if (this.accountDeletionStatus.status === 'completed') {
-              Button('关闭')
+              Button($r('app.string.acct_devices_list_a11y_close'))
                 .fontSize(uiFontSize(13))
                 .fontColor($r('app.color.text_primary'))
                 .backgroundColor($r('app.color.bg_chip'))
@@ -374,30 +374,30 @@ struct LoginPage {
         Column({ space: 16 }) {
           if (this.waiting) {
             Text('请在' + this.waiting + '上确认登录').fontColor($r('app.color.text_primary'))
-            Button('取消').enabled(!this.activating).onClick(() => this.qr?.cancel())
+            Button($r('app.string.acct_automations_actions_cancel')).enabled(!this.activating).onClick(() => this.qr?.cancel())
           } else if (!this.kind) {
             if (this.submitting) {
               LoadingProgress().width(32).height(32)
             } else {
-              Button('重新加载').onClick(() => { void this.loadMethods(); })
+              Button($r('app.string.acct_mcpApps_retry')).onClick(() => { void this.loadMethods(); })
             }
           } else if (this.previous.status === 'select_account') {
-            Text('选择账号').fontColor($r('app.color.text_primary'))
+            Text($r('app.string.acct_choose')).fontColor($r('app.color.text_primary'))
             ForEach(this.previous.accounts, (row: LoginMember) => {
               Button((row.displayName || row.email) + (row.orgName ? ' · ' + row.orgName : ''))
                 .enabled(!this.submitting).width('100%').onClick(() => { void this.submitCode(row.id); })
             }, (row: LoginMember): string => JSON.stringify(row))
           } else if (this.previous.status === 'signup_required') {
             Text('使用 ' + this.previous.targetMasked + ' 注册新账号？').fontColor($r('app.color.text_primary'))
-            Button('确认注册').enabled(!this.submitting).onClick(() => { void this.submitCode(); })
+            Button($r('app.string.acct_signup')).enabled(!this.submitting).onClick(() => { void this.submitCode(); })
           } else if (!this.codeSent) {
             if (this.previous.status === 'binding_required') {
-              Text(this.kind === 'phone' ? '绑定手机号' : '绑定邮箱').fontColor($r('app.color.text_primary'))
+              Text(this.kind === 'phone' ? $r('app.string.acct_bind_phone') : $r('app.string.acct_bind_email')).fontColor($r('app.color.text_primary'))
             }
-            TextInput({ placeholder: this.kind === 'phone' ? '+86 手机号' : '邮箱', text: this.contact })
+            TextInput({ placeholder: this.kind === 'phone' ? $r('app.string.acct_phone') : $r('app.string.acct_email'), text: this.contact })
               .type(this.kind === 'phone' ? InputType.PhoneNumber : InputType.Email).enabled(!this.submitting)
               .onChange((v: string) => { this.contact = this.kind === 'phone' ? phoneDigits(v) : v; })
-            Button('获取验证码').width('100%').enabled(!this.submitting && !!loginIdentifier(this.kind, this.contact))
+            Button($r('app.string.acct_send')).width('100%').enabled(!this.submitting && !!loginIdentifier(this.kind, this.contact))
               .onClick(() => { void this.sendCode(); })
             Row() {
               Checkbox().select(this.accepted).onChange((v: boolean) => this.accept(v))
@@ -411,24 +411,24 @@ struct LoginPage {
           } else {
             Text('验证码已发送至 ' + this.contact).fontColor($r('app.color.text_secondary'))
             Row({ space: 8 }) {
-              TextInput({ placeholder: '六位验证码', text: this.code }).type(InputType.Number).maxLength(6)
+              TextInput({ placeholder: $r('app.string.acct_common_settings_contactChange_codePlaceholder'), text: this.code }).type(InputType.Number).maxLength(6)
                 .enabled(!this.submitting).onChange((v: string) => { this.code = v.replace(/\D/g, ''); }).layoutWeight(1)
-              Button(this.countdown ? this.countdown + 's' : '重新发送')
+              Button(this.countdown ? this.countdown + 's' : $r('app.string.acct_resend'))
                 .enabled(!this.submitting && !this.countdown).onClick(() => { void this.sendCode(); })
             }
-            Button(this.previous.status === 'binding_required' ? '确认绑定' : '登录')
+            Button(this.previous.status === 'binding_required' ? $r('app.string.acct_bind') : $r('app.string.acct_login'))
               .enabled(!this.submitting && this.code.length === 6).width('100%').onClick(() => { void this.submitCode(); })
           }
           if (!this.waiting && !this.previous.status && !this.codeSent && canIUse('SystemCapability.Multimedia.Camera.Core')) {
-            Button('扫码登录').enabled(!this.submitting).onClick(() => { void this.scan(); })
+            Button($r('app.string.acct_settings_qrLogin_scanTitle')).enabled(!this.submitting).onClick(() => { void this.scan(); })
           }
           if (this.error) {
             Text(this.error).fontSize(uiFontSize(13)).fontColor($r('app.color.danger'))
           }
           if (this.codeSent || this.previous.status) {
-            Button('返回上一步').enabled(!this.submitting).onClick(() => this.goBack())
+            Button($r('app.string.acct_devices_companionImport_back')).enabled(!this.submitting).onClick(() => this.goBack())
           } else if (this.adding) {
-            Button('取消添加').enabled(!this.activating).onClick(() => router.back())
+            Button($r('app.string.acct_automations_actions_cancel')).enabled(!this.activating).onClick(() => router.back())
           }
         }
         .width('85%')

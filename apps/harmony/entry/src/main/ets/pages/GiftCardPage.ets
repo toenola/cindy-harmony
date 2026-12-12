@@ -53,19 +53,19 @@ struct GiftCardPage {
           if (this.result.card.validityDays) { Text('有效期 ' + this.result.card.validityDays + ' 天') }
           if (this.result.card.status === 'AVAILABLE') {
             if (this.result.card.claimDeadline) { Text('领取截止 ' + this.result.card.claimDeadline) }
-            Button('确认兑换').enabled(!this.busy).onClick(() => { void this.readGift(true); })
+            Button($r('app.string.acct_giftCard_confirmAction')).enabled(!this.busy).onClick(() => { void this.readGift(true); })
           } else {
             Text(this.result.credit?.state === 'PENDING' ? '已领取，等待到账' : '已领取')
             if (this.result.credit?.expiresAt) { Text('到期时间 ' + this.result.credit.expiresAt) }
           }
         } else {
-          TextInput({ text: this.input, placeholder: '兑换码或礼品卡链接' }).enabled(!this.busy)
+          TextInput({ text: this.input, placeholder: $r('app.string.acct_gift_input') }).enabled(!this.busy)
             .onChange((v: string) => { this.input = v; })
-          Button('查看礼品卡').enabled(!this.busy && !!this.input.trim()).onClick(() => { void this.readGift(false); })
+          Button($r('app.string.acct_gift_view')).enabled(!this.busy && !!this.input.trim()).onClick(() => { void this.readGift(false); })
         }
         if (this.error) { Text(this.error).fontColor($r('app.color.danger')) }
         if (this.busy) { LoadingProgress().width(32).height(32) }
       }.padding(16).width('100%')
-    }.title('兑换礼品卡').titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
+    }.title($r('app.string.acct_giftCard_action')).titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
   }
 }
