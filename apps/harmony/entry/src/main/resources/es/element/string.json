@@ -7466,6 +7466,8 @@
     {"name": "v160_detail_context_estimate_tools", "value": "Definiciones de herramientas"},
     {"name": "v160_detail_context_estimate_messages", "value": "Texto de la conversación"},
     {"name": "v160_detail_context_estimate_other", "value": "Otras instrucciones"},
-    {"name": "v160_detail_context_estimate_note", "value": "Estimación del texto actual, sin la tokenización del modelo. Excluye imágenes y formato del proveedor; la suma difiere del total nativo."}
+    {"name": "v160_detail_context_estimate_note", "value": "Estimación del texto actual, sin la tokenización del modelo. Excluye imágenes y formato del proveedor; la suma difiere del total nativo."},
+    {"name": "v160_reset_load_failed", "value": "No se pudo cargar la información de restablecimiento."},
+    {"name": "v160_reset_empty", "value": "No hay información de restablecimiento para esta cuenta."}
   ]
 }

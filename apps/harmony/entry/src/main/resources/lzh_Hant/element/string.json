@@ -7466,6 +7466,8 @@
     {"name": "v160_detail_context_estimate_tools", "value": "工具定義"},
     {"name": "v160_detail_context_estimate_messages", "value": "言談正文"},
     {"name": "v160_detail_context_estimate_other", "value": "其餘指令"},
-    {"name": "v160_detail_context_estimate_note", "value": "依當前文字粗估，非模型分詞之數。不計圖片與供方格式耗用，分項之和不等於原生總數。"}
+    {"name": "v160_detail_context_estimate_note", "value": "依當前文字粗估，非模型分詞之數。不計圖片與供方格式耗用，分項之和不等於原生總數。"},
+    {"name": "v160_reset_load_failed", "value": "無法讀取額度重設資訊"},
+    {"name": "v160_reset_empty", "value": "目前帳號暫無額度重設資訊"}
   ]
 }

@@ -7466,6 +7466,8 @@
     {"name": "v160_detail_context_estimate_tools", "value": "ツール定義"},
     {"name": "v160_detail_context_estimate_messages", "value": "会話本文"},
     {"name": "v160_detail_context_estimate_other", "value": "その他の指示"},
-    {"name": "v160_detail_context_estimate_note", "value": "現在のテキストからの概算で、モデルのトークン分割結果ではありません。画像やプロバイダーの形式による追加分を含まず、合計は Pi の値と一致しません。"}
+    {"name": "v160_detail_context_estimate_note", "value": "現在のテキストからの概算で、モデルのトークン分割結果ではありません。画像やプロバイダーの形式による追加分を含まず、合計は Pi の値と一致しません。"},
+    {"name": "v160_reset_load_failed", "value": "リセット情報を読み込めませんでした。"},
+    {"name": "v160_reset_empty", "value": "このアカウントにはリセット情報がありません。"}
   ]
 }
