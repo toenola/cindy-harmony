@@ -1,3 +1,4 @@
+import { applyInputLanguage } from '../messages/InputLanguage';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { NewSessionCreationIntent, readNewSessionCreationIntent } from './NewSessionCreationIntent';
 import { PersistedInput } from '../messages/PersistentInputOutbox';
@@ -1012,6 +1013,7 @@ export class NewSessionCreationStore {
     const opts: Record<string, Object> = first['createOpts'] as Record<string, Object> ?? {};
     opts['planMode'] = task.params.planModeArm;
     first['createOpts'] = opts;
+    applyInputLanguage(first);
     first['durableDelivery'] = true;
     if (task.params.orcaEnable && !task.params.intent?.collabApplied) request['orcaEnable'] = task.params.orcaEnable;
     request['id'] = task.sessionId;

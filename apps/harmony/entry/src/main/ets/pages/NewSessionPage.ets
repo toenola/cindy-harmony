@@ -1,3 +1,5 @@
+import { searchedPluginModels } from '../core/plugin-engines/PluginEngines';
+import { QuickActions } from '../core/shortcuts/QuickAction';
 import { OrcaWorkerEntry, OrcaWorkerDraft, workerCreateArgs } from '../core/tasks/OrcaWorkerCreation';
 import { WorkerCreateSheet } from '../components/task/WorkerCreateSheet';
 import { orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
@@ -259,6 +261,7 @@ export struct NewSessionPageContent {
   @Prop @Watch('onVoicePageVisibilityChanged') voicePageVisible: boolean = true;
 
   private onVoicePageVisibilityChanged(): void {
+    this.consumeShortcutVoice();
     if (!this.voicePageVisible) {
       this.invalidatePageVoice();
     }
@@ -494,6 +497,12 @@ export struct NewSessionPageContent {
     this.voiceLevel = 0;
   }
 
+  private consumeShortcutVoice(): void {
+    if (this.pageActive && this.voicePageVisible && this.incomingRestored && this.selectedDeviceId && QuickActions.consumeVoiceDraft()) {
+      this.startComposerVoice();
+    }
+  }
+
   private startComposerVoice(): void {
     if (this.voiceRun.active()) return;
     const app = AppServices.instance;
@@ -711,6 +720,7 @@ export struct NewSessionPageContent {
     void this.restoreWorkspacePreference();
     this.applyPendingEditRuntime(this.routeDeviceId, this.selectedAgentKind, false);
     if (this.incomingRestored) void this.consumeIncomingDraft();
+    this.consumeShortcutVoice();
   }
 
   aboutToDisappear(): void {
@@ -774,6 +784,7 @@ export struct NewSessionPageContent {
       this.newSessionDraftDevice = restored.deviceId;
       if (restored.document !== null) { this.newSessionDocument = restored.document; this.input = composerDocumentProjectedText(restored.document); }
       this.incomingRestored = true; this.updateDraftSync(); void this.consumeIncomingDraft();
+      this.consumeShortcutVoice();
     } catch {
       if (isCurrent()) {
         this.incomingRestored = false; this.incomingBlocked = true;
@@ -1167,6 +1178,7 @@ export struct NewSessionPageContent {
         this.fileQueue.swapTray([]);
       }
       this.selectedDeviceId = nextDeviceId;
+      this.consumeShortcutVoice();
       this.invalidatePluginVerification();
       this.catalogPeerOnline = undefined;
       this.incomingGeneration++; this.incomingConsumedKey = ''; this.incomingDelivery = null;
@@ -1748,7 +1760,8 @@ export struct NewSessionPageContent {
     if (page === 'permission') this.composerPermissionPopupOpen = false;
     if (page === 'agent') this.composerAgentPopupOpen = false;
     if (page === 'model') {
-      this.composerModelPopupOpen = false;
+      if (this.composerModelPopupOpen) this.getUIContext().getFocusController().clearFocus();
+    this.composerModelPopupOpen = false;
       this.modelEffortPickerKey = '';
       pendingModelSelection = this.pendingPopupModelSelection;
       this.pendingPopupModelSelection = null;
@@ -1794,6 +1807,7 @@ export struct NewSessionPageContent {
     this.contextSheetOpen = false;
     this.composerPermissionPopupOpen = false;
     this.composerAgentPopupOpen = false;
+    if (this.composerModelPopupOpen) this.getUIContext().getFocusController().clearFocus();
     this.composerModelPopupOpen = false;
     this.modelEffortPickerKey = '';
     this.composerBlurGeneration += 1;
@@ -4609,6 +4623,7 @@ export struct NewSessionPageContent {
           onChooseEffort: (choice: ComposerPillChoice): void => this.applyModelRowChoice(option, choice),
           onToggleFavorite: (): void => { void this.togglePickerFavorite(option); },
           onConfigure: (): void => {
+            this.getUIContext().getFocusController().clearFocus();
             this.pickerDetails = option;
             if (!this.composerModelPopupOpen) {
               this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
@@ -4664,7 +4679,7 @@ export struct NewSessionPageContent {
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('calc(100% - 36vp)').margin({ left: 18, right: 18, bottom: 4 })
         }
-          ForEach(pluginPickerModels(engine, this.pickerPluginProvider === engine.providerId && this.pickerPluginExecution === engine.deviceId ? this.pickerPluginModel : ''), (model: PluginEngineModel, index: number) => {
+          ForEach(searchedPluginModels(engine, this.pickerPluginProvider === engine.providerId && this.pickerPluginExecution === engine.deviceId ? this.pickerPluginModel : '', this.pickerModelSearch), (model: PluginEngineModel, index: number) => {
             if (index > 0) {
               Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
             }
@@ -4852,8 +4867,9 @@ export struct NewSessionPageContent {
           })
           }.width('calc(100% - 24vp)').attributeModifier(new GlassCardStyle())
           }
-          if (this.pickerGroups().length === 0 && (!this.pickerModelSearch.trim()
-              || (!this.filteredPickerPluginRows().length && !hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch)))) {
+          if (this.pickerGroups().length === 0 && !this.filteredPickerPluginRows().length
+              && !(this.pickerAllProviders && sourceShowsRoutes(this.pickerEffectiveSource())
+                && hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch))) {
             Text(this.pickerModelSearch.trim() ? '没有匹配的模型' : '当前电脑未提供模型列表')
               .fontSize(uiFontSize(14))
               .fontColor($r('app.color.text_secondary'))

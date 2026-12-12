@@ -1,4 +1,4 @@
-import { RemoteSession, recordOrEmpty } from '../../core/tasks/TaskModels';
+import { RemoteSession, recordOrEmpty, safeErrorMessage } from '../../core/tasks/TaskModels';
 import { contextOptions, readTaskDetail } from '../../core/tasks/TaskDetails';
 import { contextDetails, costDetails, DetailRow } from '../../core/tasks/portable/details';
 import { UI_FONT_BODY, UI_FONT_SECONDARY } from '../UiKit';
@@ -8,7 +8,8 @@ import { UiActionButton } from '../common/UiActions';
 export struct TaskUsageDetails {
   device: string = '';
   session: RemoteSession = new RemoteSession();
-  messageId: string = '';
+  cost: boolean = false;
+  private loadSeq: number = 0;
   clientId: string = '';
   current: () => boolean = () => false;
   onRefresh: () => void = () => {};
@@ -28,18 +29,19 @@ export struct TaskUsageDetails {
   }
 
   private async load(): Promise<void> {
-    const valid = (): boolean => this.active && this.current();
+    const seq = ++this.loadSeq;
+    const valid = (): boolean => this.active && seq === this.loadSeq && this.current();
     this.loading = true;
     this.problem = '';
     try {
-      if (this.messageId) {
+      if (this.cost) {
         const params: Record<string, Object> = { 'includeBreakdown': true, 'clientId': this.clientId };
         const raw = await readTaskDetail(this.device, 'local-db:messages:estimatedSessionValue',
-          [this.messageId, params], valid);
+          [this.session.id, params], valid);
         if (!valid()) return;
         const breakdown = recordOrEmpty(raw)['costBreakdown'];
-        if (Array.isArray(breakdown)) this.rows = costDetails(breakdown);
-        else this.problem = '暂无费用明细';
+        this.rows = Array.isArray(breakdown) ? costDetails(breakdown) : [];
+        if (!this.rows.length) this.problem = '这条记录暂无明细。';
       } else {
         const raw = await readTaskDetail(this.device, 'maker:get-context-usage',
           [this.session.id, contextOptions(this.session)], valid);
@@ -49,7 +51,7 @@ export struct TaskUsageDetails {
         this.rows = usage.rows;
       }
     } catch (e) {
-      if (valid()) this.problem = this.messageId ? '暂无费用明细' : (e as Error).message;
+      if (valid()) this.problem = this.cost ? '这条记录暂无明细。' : safeErrorMessage(e) || '无法读取上下文占用';
     } finally {
       if (valid()) this.loading = false;
     }
@@ -58,9 +60,9 @@ export struct TaskUsageDetails {
   build() {
     Scroll() {
       Column({ space: 14 }) {
-        if (!this.messageId) {
+        if (!this.cost) {
           Row() {
-            Text(this.session.model).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
+            Text(this.session.runtimeEffective?.model ?? this.session.model).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
             UiActionButton({ label: '刷新', actionEnabled: !this.loading, onAction: (): void => {
               this.onRefresh();
               void this.load();
@@ -88,6 +90,10 @@ export struct TaskUsageDetails {
             }
           }.width('100%').alignItems(HorizontalAlign.Start)
         }, (row: DetailRow, index: number): string => index + JSON.stringify(row))
+        if (this.cost && !this.loading) {
+          Text('按模型和渠道汇总。订阅价值是估算，不是额外扣费。仅包含已记录的费用，历史记录的明细可能不完整。')
+            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        }
       }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, bottom: 28 })
     }.width('100%').height('100%').align(Alignment.Top)
   }

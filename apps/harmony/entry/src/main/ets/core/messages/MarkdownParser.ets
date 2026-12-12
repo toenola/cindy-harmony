@@ -16,6 +16,8 @@ import { findBareHttpAutolinkAt } from './UrlTextBoundary';
 let inlineSeq = 0;
 
 export class InlineToken {
+  resultSession?: string;
+  resultRoot?: string;
   seq: number = 0;
   kind: string = ''; // text | code | strong | emphasis | strikethrough | math | link | image
   value: string = '';

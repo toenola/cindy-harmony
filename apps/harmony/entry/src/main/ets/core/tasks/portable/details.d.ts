@@ -17,6 +17,7 @@ export interface ResultCard {
   error: string;
   root: string;
   status: string;
+  failed: boolean;
   paths: string[];
 }
 export function contextDetails(value: Object | undefined): ContextDetails;
