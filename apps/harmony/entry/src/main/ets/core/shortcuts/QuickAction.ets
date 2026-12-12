@@ -1,5 +1,8 @@
 export const QUICK_DESTINATIONS: string[] = ['pending', 'new', 'desktop', 'usage', 'automations', 'home'];
-export const QUICK_LABELS: string[] = ['待办', '新任务', '远程桌面', '用量', '自动化', '首页'];
+export const QUICK_LABELS: Resource[] = [
+  $r('app.string.quick_pending'), $r('app.string.incoming_share_newTask'), $r('app.string.sys_desktop'),
+  $r('app.string.usage_tab'), $r('app.string.v160_home_automation'), $r('app.string.quick_home')
+];
 
 export class QuickSettings {
   destination: string = 'pending';

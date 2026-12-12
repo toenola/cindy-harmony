@@ -1424,6 +1424,8 @@
     {"name": "sys_default", "value": "預設"},
     {"name": "sys_pin", "value": "置頂"},
     {"name": "sys_hide", "value": "隱藏"},
+    {"name": "quick_pending", "value": "待辦"},
+    {"name": "quick_home", "value": "首頁"},
     {"name": "quick_actions", "value": "快捷操作"},
     {"name": "quick_actions_desc", "value": "新增任務、發起語音通話或開啟常用頁面"},
     {"name": "usage_daily_card", "value": "每日用量"},
