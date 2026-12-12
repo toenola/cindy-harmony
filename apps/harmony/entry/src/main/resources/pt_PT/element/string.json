@@ -7468,6 +7468,9 @@
     {"name": "v160_detail_context_estimate_other", "value": "Outras instruções"},
     {"name": "v160_detail_context_estimate_note", "value": "Estimativa baseada no texto atual, não na tokenização do modelo. Exclui imagens e a formatação do fornecedor; a soma não corresponde ao total nativo."},
     {"name": "v160_reset_load_failed", "value": "Não foi possível carregar as informações de reposição."},
-    {"name": "v160_reset_empty", "value": "Não há informações de reposição para esta conta."}
+    {"name": "v160_reset_empty", "value": "Não há informações de reposição para esta conta."},
+    {"name": "appearance_group_display", "value": "Ecrã"},
+    {"name": "appearance_group_bubble", "value": "Balões de mensagens"},
+    {"name": "appearance_group_reading", "value": "Leitura"}
   ]
 }

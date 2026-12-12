@@ -7468,6 +7468,9 @@
     {"name": "v160_detail_context_estimate_other", "value": "Weitere Anweisungen"},
     {"name": "v160_detail_context_estimate_note", "value": "Schätzung des aktuellen Texts, keine Modell-Tokenisierung. Ohne Bilder und Anbieterformatierung; die Summe weicht vom nativen Gesamtwert ab."},
     {"name": "v160_reset_load_failed", "value": "Informationen zum Zurücksetzen konnten nicht geladen werden."},
-    {"name": "v160_reset_empty", "value": "Für dieses Konto sind keine Informationen zum Zurücksetzen verfügbar."}
+    {"name": "v160_reset_empty", "value": "Für dieses Konto sind keine Informationen zum Zurücksetzen verfügbar."},
+    {"name": "appearance_group_display", "value": "Anzeige"},
+    {"name": "appearance_group_bubble", "value": "Nachrichtenblasen"},
+    {"name": "appearance_group_reading", "value": "Lesen"}
   ]
 }

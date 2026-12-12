@@ -7468,6 +7468,9 @@
     {"name": "v160_detail_context_estimate_other", "value": "Autres instructions"},
     {"name": "v160_detail_context_estimate_note", "value": "Estimation du texte actuel, sans tokenisation du modèle. Hors images et formatage du fournisseur ; la somme diffère du total natif."},
     {"name": "v160_reset_load_failed", "value": "Impossible de charger les informations de réinitialisation."},
-    {"name": "v160_reset_empty", "value": "Aucune information de réinitialisation pour ce compte."}
+    {"name": "v160_reset_empty", "value": "Aucune information de réinitialisation pour ce compte."},
+    {"name": "appearance_group_display", "value": "Affichage"},
+    {"name": "appearance_group_bubble", "value": "Bulles de messages"},
+    {"name": "appearance_group_reading", "value": "Lecture"}
   ]
 }

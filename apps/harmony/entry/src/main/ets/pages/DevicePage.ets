@@ -1,3 +1,7 @@
+import { SettingsHeader } from '../components/common/SettingsHeader';
+import { UiListGroup, UiListRow, UiCard } from '../components/common/UiList';
+import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
+import { UI_SPACE_PAGE, UI_SPACE_INLINE, UI_FONT_TITLE_S, UI_FONT_SECONDARY, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { SessionImportControl } from '../components/SessionImportPanel';
 import { router } from '@kit.ArkUI';
@@ -213,77 +217,95 @@ struct DevicePage {
 
   @Builder
   private detail() {
-    Text(this.target!.name).fontSize(22).fontWeight(FontWeight.Bold)
-    Text(this.target!.platform + '  ' + this.target!.appVersion + '  ' + (this.target!.online ? harmonyV12String(getContext(this), 'v160_device_online') : harmonyV12String(getContext(this), 'v160_device_offline')))
-    Text(this.target!.specs)
-    Text(this.target!.deviceId).copyOption(CopyOptions.LocalDevice)
-    if (computer(this.target!) && !this.target!.remoteControlEnabled) { Text($r('app.string.acct_no_control')) }
-    if (this.allowed(this.target!)) {
-      Text(this.summary || harmonyV12String(getContext(this), 'v160_device_loading')).lineHeight(24)
-      Button($r('app.string.acct_cloud_cloudSettings_instance_refresh')).onClick(() => { void this.measure(true); })
-      if (updatable(this.target!)) {
-        Text((this.update.ready ? harmonyV12String(getContext(this), 'v160_device_downloaded') : this.updateLabel(this.update.phase || this.update.kind)) + ' ' + (this.update.targetVersion || ''))
-        if (this.update.kind === 'available') {
-          Button($r('app.string.acct_update')).onClick(() => { void this.perform('update'); })
+    UiCard({ outlined: true }) {
+      Column({ space: UI_SPACE_INLINE }) {
+        Text(this.target!.name).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+        Text(this.target!.platform + '  ' + this.target!.appVersion + '  ' + (this.target!.online ? harmonyV12String(getContext(this), 'v160_device_online') : harmonyV12String(getContext(this), 'v160_device_offline')))
+        Text(this.target!.specs)
+        Text(this.target!.deviceId).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).copyOption(CopyOptions.LocalDevice)
+        if (computer(this.target!) && !this.target!.remoteControlEnabled) { Text($r('app.string.acct_no_control')) }
+        if (this.allowed(this.target!)) {
+          Text(this.summary || harmonyV12String(getContext(this), 'v160_device_loading')).fontColor($r('app.color.text_secondary'))
+          UiActionButton({ label: $r('app.string.acct_cloud_cloudSettings_instance_refresh'), onAction: () => { void this.measure(true); } })
+          if (updatable(this.target!)) {
+            Text((this.update.ready ? harmonyV12String(getContext(this), 'v160_device_downloaded') : this.updateLabel(this.update.phase || this.update.kind)) + ' ' + (this.update.targetVersion || ''))
+            if (this.update.kind === 'available') {
+              UiActionButton({ label: $r('app.string.acct_update'), onAction: () => { void this.perform('update'); } })
+            }
+            UiActionButton({ label: $r('app.string.acct_deviceLink_piKernel_check'), actionEnabled: this.update.kind !== 'updating', onAction: () => { void this.probe(true); } })
+          }
         }
-        Button($r('app.string.acct_deviceLink_piKernel_check')).enabled(this.update.kind !== 'updating').onClick(() => { void this.probe(true); })
-      }
-      Row({ space: 8 }) {
-        Select(SHELLS.map((v: string): SelectOption => ({ value: v === 'auto' ? harmonyV12String(getContext(this), 'v160_device_shell') : v })))
-          .selected(this.shellIndex).value(this.shellIndex ? SHELLS[this.shellIndex] : harmonyV12String(getContext(this), 'v160_device_shell'))
-          .onSelect((index: number) => { if (index !== this.shellIndex) this.shellIndex = index; })
-        Button($r('app.string.acct_remoteTerminal_title')).onClick(() => {
-          void router.pushUrl({ url: 'pages/TerminalPage', params: {
-            deviceId: this.target!.deviceId, shell: SHELLS[this.shellIndex] } });
-        })
-      }
-      Button($r('app.string.acct_remoteDesktop_title')).onClick(() => {
-        void router.pushUrl({ url: 'pages/DesktopPage', params: { deviceId: this.target!.deviceId } });
-      })
-      SessionImportControl({ deviceId: this.target!.deviceId, online: this.target!.online })
-      Button($r('app.string.acct_mcpApps_sessionPluginDetails')).onClick(() => {
-        void router.pushUrl({ url: 'pages/PluginPage', params: { deviceId: this.target!.deviceId } });
-      })
+      }.width('100%').alignItems(HorizontalAlign.Start)
     }
-    TextInput({ text: this.draft, placeholder: $r('app.string.acct_devices_list_renameDevice_placeholder') }).maxLength(64).onChange((v: string) => { this.draft = v; })
-    Button($r('app.string.acct_settings_projectInfo_saveName')).enabled(!!this.draft.trim() && this.draft.trim() !== this.target!.name)
-      .onClick(() => { void this.perform('rename'); })
-    Select([harmonyV12String(getContext(this), 'v160_device_auto')].concat(DEVICE_PRESET_ICON_IDS).map((v: string): SelectOption => ({ value: v })))
-      .selected(DEVICE_PRESET_ICON_IDS.indexOf(this.target!.icon) + 1)
-      .value(this.target!.icon || harmonyV12String(getContext(this), 'v160_device_auto'))
-      .onSelect((i: number) => {
-        const icon = i === 0 ? '' : DEVICE_PRESET_ICON_IDS[i - 1];
-        if (icon !== undefined && icon !== this.target!.icon) void this.perform('icon', icon);
-      })
+    if (this.allowed(this.target!)) {
+      UiListGroup({ heading: '', headingHidden: true, outlined: true }) {
+        Row({ space: UI_SPACE_INLINE }) {
+          Select(SHELLS.map((v: string): SelectOption => ({ value: v === 'auto' ? harmonyV12String(getContext(this), 'v160_device_shell') : v })))
+            .selected(this.shellIndex).value(this.shellIndex ? SHELLS[this.shellIndex] : harmonyV12String(getContext(this), 'v160_device_shell'))
+            .onSelect((index: number) => { if (index !== this.shellIndex) this.shellIndex = index; })
+          UiListRow({ label: $r('app.string.acct_remoteTerminal_title'), showChevron: true, onRowClick: () => {
+            void router.pushUrl({ url: 'pages/TerminalPage', params: {
+              deviceId: this.target!.deviceId, shell: SHELLS[this.shellIndex] } });
+          } }).layoutWeight(1)
+        }.padding({ left: UI_SPACE_PAGE })
+        UiListRow({ label: $r('app.string.acct_remoteDesktop_title'), showChevron: true, onRowClick: () => {
+          void router.pushUrl({ url: 'pages/DesktopPage', params: { deviceId: this.target!.deviceId } });
+        } })
+        SessionImportControl({ deviceId: this.target!.deviceId, online: this.target!.online })
+        UiListRow({ label: $r('app.string.acct_mcpApps_sessionPluginDetails'), showChevron: true, onRowClick: () => {
+          void router.pushUrl({ url: 'pages/PluginPage', params: { deviceId: this.target!.deviceId } });
+        } })
+      }
+    }
+    UiCard({ outlined: true }) {
+      Column({ space: UI_SPACE_INLINE }) {
+        TextInput({ text: this.draft, placeholder: $r('app.string.acct_devices_list_renameDevice_placeholder') }).maxLength(64).onChange((v: string) => { this.draft = v; })
+        UiActionButton({ label: $r('app.string.acct_settings_projectInfo_saveName'),
+          actionEnabled: !!this.draft.trim() && this.draft.trim() !== this.target!.name, onAction: () => { void this.perform('rename'); } })
+        Select([harmonyV12String(getContext(this), 'v160_device_auto')].concat(DEVICE_PRESET_ICON_IDS).map((v: string): SelectOption => ({ value: v })))
+          .selected(DEVICE_PRESET_ICON_IDS.indexOf(this.target!.icon) + 1)
+          .value(this.target!.icon || harmonyV12String(getContext(this), 'v160_device_auto'))
+          .onSelect((i: number) => {
+            const icon = i === 0 ? '' : DEVICE_PRESET_ICON_IDS[i - 1];
+            if (icon !== undefined && icon !== this.target!.icon) void this.perform('icon', icon);
+          })
+      }.width('100%').alignItems(HorizontalAlign.Start)
+    }
     if (!this.target!.isSelf) {
-      Button($r('app.string.acct_remove')).fontColor($r('app.color.danger')).backgroundColor($r('app.color.bg_card'))
-        .onClick(() => { void this.perform('remove'); })
+      UiActionButton({ label: $r('app.string.acct_remove'), kind: UiActionKind.Danger, onAction: () => { void this.perform('remove'); } })
     }
-    Button($r('app.string.acct_list')).onClick(() => { this.onBackPress(); })
+    UiActionButton({ label: $r('app.string.acct_list'), onAction: () => { this.onBackPress(); } })
   }
 
   build() {
-    Navigation() {
+    Column() {
+      SettingsHeader({ heading: this.target ? $r('app.string.acct_devices_management_details') : $r('app.string.acct_devices_management_title'),
+        goBack: () => { if (!this.onBackPress()) router.back(); } }) {
+        UiIconButton({ glyph: $r('sys.symbol.arrow_clockwise'), label: harmonyV12String(getContext(this), 'acct_refresh_list'),
+          actionEnabled: !this.busy, onAction: () => { void this.reload(); } })
+      }
       Scroll() {
-        Column({ space: 14 }) {
+        Column({ space: UI_SPACE_PAGE }) {
           if (this.error) { Text(this.error).fontColor($r('app.color.danger')) }
-          if (this.busy) { LoadingProgress().width(32).height(32) }
+          if (this.busy) { LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN) }
           if (this.target) {
             this.detail()
           } else {
-            ForEach(this.rows, (row: ManagedDevice) => {
-              Row({ space: 8 }) {
-                Text(row.icon || (computer(row) ? '💻' : '📱'))
-                Text(row.name + (row.isSelf ? harmonyV12String(getContext(this), 'v160_device_self') : '')).layoutWeight(1)
-                Text(row.online ? (this.updateLabel(row.update) || harmonyV12String(getContext(this), 'v160_device_online')) : harmonyV12String(getContext(this), 'v160_device_offline'))
-              }.padding(16).width('100%').backgroundColor($r('app.color.bg_card')).borderRadius(16)
-                .onClick(() => this.openDevice(row))
-            }, (row: ManagedDevice): string => JSON.stringify(row))
+            if (this.rows.length) {
+              UiListGroup({ heading: '', headingHidden: true, outlined: true }) {
+                ForEach(this.rows, (row: ManagedDevice, index: number) => {
+                  if (index > 0) { Divider().color($r('app.color.border')).margin({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }) }
+                  UiListRow({ label: (row.icon || (computer(row) ? '💻' : '📱')) + '  ' + row.name +
+                    (row.isSelf ? harmonyV12String(getContext(this), 'v160_device_self') : ''),
+                    value: row.online ? (this.updateLabel(row.update) || harmonyV12String(getContext(this), 'v160_device_online')) :
+                      harmonyV12String(getContext(this), 'v160_device_offline'), showChevron: true, onRowClick: () => this.openDevice(row) })
+                }, (row: ManagedDevice, index: number): string => JSON.stringify([index, row]))
+              }
+            }
             if (!this.rows.length && !this.busy && !this.error) { Text($r('app.string.acct_empty')) }
           }
-          Button($r('app.string.acct_refresh_list')).onClick(() => { void this.reload(); })
-        }.width('100%').padding(16).enabled(!this.busy).alignItems(HorizontalAlign.Start)
-      }.width('100%').height('100%')
-    }.title(this.target ? $r('app.string.acct_devices_management_details') : $r('app.string.acct_devices_management_title')).titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
+        }.width('100%').padding(UI_SPACE_PAGE).enabled(!this.busy).alignItems(HorizontalAlign.Start)
+      }.width('100%').layoutWeight(1).align(Alignment.Top)
+    }.width('100%').height('100%').backgroundColor($r('app.color.bg_card'))
   }
 }

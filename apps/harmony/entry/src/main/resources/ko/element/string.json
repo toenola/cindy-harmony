@@ -7468,6 +7468,9 @@
     {"name": "v160_detail_context_estimate_other", "value": "기타 지침"},
     {"name": "v160_detail_context_estimate_note", "value": "현재 텍스트의 대략적인 추정치이며 모델의 토큰화 결과가 아닙니다. 이미지와 제공자 형식의 추가 사용량은 제외되므로 합계가 Pi 총량과 일치하지 않습니다."},
     {"name": "v160_reset_load_failed", "value": "재설정 정보를 불러올 수 없습니다."},
-    {"name": "v160_reset_empty", "value": "이 계정에는 재설정 정보가 없습니다."}
+    {"name": "v160_reset_empty", "value": "이 계정에는 재설정 정보가 없습니다."},
+    {"name": "appearance_group_display", "value": "화면"},
+    {"name": "appearance_group_bubble", "value": "말풍선"},
+    {"name": "appearance_group_reading", "value": "읽기"}
   ]
 }

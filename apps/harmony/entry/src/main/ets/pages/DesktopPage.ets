@@ -1,3 +1,5 @@
+import { SettingsHeader } from '../components/common/SettingsHeader';
+import { UiActionButton, UiActionKind } from '../components/common/UiActions';
 import { DesktopVideo } from '../core/device-link/DesktopVideo';
 import { router } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -133,9 +135,9 @@ struct DesktopPage {
               this.quality = index;
               this.updateVideo();
             })
-          Button(this.highRate ? '60 fps' : '30 fps').onClick(() => { this.highRate = !this.highRate; this.updateVideo(); })
+          UiActionButton({ label: this.highRate ? '60 fps' : '30 fps', onAction: () => { this.highRate = !this.highRate; this.updateVideo(); } })
           if (this.view.systemAudio) {
-            Button(this.sound ? $r('app.string.sys_mute_sound') : $r('app.string.sys_sound')).onClick(() => { this.sound = !this.sound; this.updateVideo(); })
+            UiActionButton({ label: this.sound ? $r('app.string.sys_mute_sound') : $r('app.string.sys_sound'), onAction: () => { this.sound = !this.sound; this.updateVideo(); } })
           }
         }
       }
@@ -162,7 +164,7 @@ struct DesktopPage {
         Column({ space: 12 }) {
           Text(PHASES[this.view.phase] ?? '').fontColor($r('app.color.text_secondary'))
           if (this.view.phase !== 'connecting' && this.view.phase !== 'waiting') {
-            Button($r('app.string.sys_reconnect')).onClick(() => { void this.session?.connect(); })
+            UiActionButton({ label: $r('app.string.sys_reconnect'), kind: UiActionKind.Primary, onAction: () => { void this.session?.connect(); } })
           }
         }
       }
@@ -203,34 +205,31 @@ struct DesktopPage {
         ))
       Scroll() {
         Row({ space: 8 }) {
-          Button($r('app.string.sys_right')).onClick(() => this.session?.click(2))
+          UiActionButton({ label: $r('app.string.sys_right'), onAction: () => this.session?.click(2) })
           ForEach(KEYS, (key: string) => {
-            Button(key).onClick(() => this.session?.key(key))
+            UiActionButton({ label: key, onAction: () => this.session?.key(key) })
           })
           if (this.view.clipboard) {
-            Button($r('app.string.sys_copy')).onClick(() => { void this.clipboard(false); })
-            Button($r('app.string.sys_paste')).onClick(() => { void this.clipboard(true); })
+            UiActionButton({ label: $r('app.string.sys_copy'), onAction: () => { void this.clipboard(false); } })
+            UiActionButton({ label: $r('app.string.sys_paste'), onAction: () => { void this.clipboard(true); } })
           }
         }
       }.scrollable(ScrollDirection.Horizontal).width('100%')
       Row({ space: 8 }) {
         TextInput({ text: this.draft, placeholder: $r('app.string.sys_placeholder') }).maxLength(4096).layoutWeight(1)
           .onChange((value: string) => { this.draft = value; })
-        Button($r('app.string.sys_type')).enabled(!!this.draft).onClick(() => { this.session?.text(this.draft); this.draft = ''; })
+        UiActionButton({ label: $r('app.string.sys_type'), kind: UiActionKind.Primary, actionEnabled: !!this.draft, onAction: () => { this.session?.text(this.draft); this.draft = ''; } })
       }
     }.width('100%').layoutWeight(1).enabled(!this.view.pending)
   }
 
   build() {
     Column({ space: 10 }) {
-      Row({ space: 8 }) {
-        Button($r('app.string.sys_exit')).onClick(() => router.back())
-        Text(this.view.display.name || $r('app.string.sys_desktop')).layoutWeight(1).maxLines(1).fontColor($r('app.color.text_primary'))
+      SettingsHeader({ heading: this.view.display.name || $r('app.string.sys_desktop'), goBack: () => router.back() }) {
         if (this.view.displays.length) {
-          Button(this.view.controlling ? $r('app.string.sys_view') : $r('app.string.sys_control')).enabled(this.view.canControl && !this.view.pending)
-            .onClick(() => { void this.session?.toggleControl(); })
+          UiActionButton({ label: this.view.controlling ? $r('app.string.sys_view') : $r('app.string.sys_control'), actionEnabled: this.view.canControl && !this.view.pending, onAction: () => { void this.session?.toggleControl(); } })
         }
-      }.width('100%')
+      }
       this.viewer()
       if (this.view.displays.length) {
         Row({ space: 8 }) {
@@ -257,6 +256,6 @@ struct DesktopPage {
           Text($r('app.string.sys_readonly')).fontColor($r('app.color.text_secondary'))
         }
       }
-    }.padding(12).width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
+    }.padding({ bottom: 12 }).width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }
 }

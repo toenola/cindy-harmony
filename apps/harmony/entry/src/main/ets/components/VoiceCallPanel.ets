@@ -1,3 +1,4 @@
+import { UiActionButton, UiActionKind } from './common/UiActions';
 import { uiAccessibleString } from './common/UiAccessibility';
 import { common } from '@kit.AbilityKit';
 import { AppServices } from '../core/AppServices';
@@ -39,9 +40,9 @@ export struct VoiceCallEntry {
   @Prop target: VoiceTarget = new VoiceTarget();
   @Prop available: boolean = false;
   build() {
-    Button($r('app.string.sys_call')).enabled(this.available).onClick(() => {
+    UiActionButton({ label: $r('app.string.sys_call'), kind: UiActionKind.Primary, actionEnabled: this.available, onAction: () => {
       void AppServices.instance.voiceCall.start(this.target, this.getUIContext().getHostContext() as common.UIAbilityContext);
-    })
+    } })
   }
 }
 
@@ -109,23 +110,22 @@ export struct VoiceCallPanel {
         }.width('100%')
       }.layoutWeight(1).width('100%')
       if (this.snapshot.remaining) {
-        Button($r('app.string.sys_continue')).onClick(() => AppServices.instance.voiceCall.cancelExit())
+        UiActionButton({ label: $r('app.string.sys_continue'), onAction: () => AppServices.instance.voiceCall.cancelExit() })
       }
       Row({ space: 8 }) {
         if (this.snapshot.phase === 'paused') {
-          Button($r('app.string.sys_resume')).onClick(() => {
+          UiActionButton({ label: $r('app.string.sys_resume'), onAction: () => {
             void AppServices.instance.voiceCall.start(this.snapshot.target,
               this.getUIContext().getHostContext() as common.UIAbilityContext);
-          })
+          } })
         } else if (!this.snapshot.error && this.snapshot.phase !== 'starting') {
-          Button(this.snapshot.muted ? $r('app.string.sys_unmute') : $r('app.string.sys_mute')).enabled(!this.snapshot.changing)
-            .onClick(() => { void AppServices.instance.voiceCall.toggleMute(); })
-          Button(this.snapshot.phase === 'listening' ? $r('app.string.sys_finished') : $r('app.string.sys_interrupt')).onClick(() => {
+          UiActionButton({ label: this.snapshot.muted ? $r('app.string.sys_unmute') : $r('app.string.sys_mute'), actionEnabled: !this.snapshot.changing, onAction: () => { void AppServices.instance.voiceCall.toggleMute(); } })
+          UiActionButton({ label: this.snapshot.phase === 'listening' ? $r('app.string.sys_finished') : $r('app.string.sys_interrupt'), onAction: () => {
             if (this.snapshot.phase === 'listening') AppServices.instance.voiceCall.finishUtterance();
             else AppServices.instance.voiceCall.interrupt();
-          })
+          } })
         }
-        Button($r('app.string.sys_end')).onClick(() => { void AppServices.instance.voiceCall.end(); })
+        UiActionButton({ label: $r('app.string.sys_end'), kind: UiActionKind.Danger, onAction: () => { void AppServices.instance.voiceCall.end(); } })
       }
     }.width('100%').height('100%').padding(16)
   }
@@ -135,8 +135,7 @@ export struct VoiceCallPanel {
       Row({ space: 10 }) {
         Text(this.label()).layoutWeight(1).maxLines(2).fontColor($r('app.color.text_primary'))
           .onClick(() => { if (!this.snapshot.messageId) this.expanded = true; })
-        Button(this.snapshot.error ? $r('app.string.sys_close') : this.snapshot.messageId ? $r('app.string.sys_stop') : $r('app.string.sys_end'))
-          .onClick(() => { void AppServices.instance.voiceCall.end(); })
+        UiActionButton({ label: this.snapshot.error ? $r('app.string.sys_close') : this.snapshot.messageId ? $r('app.string.sys_stop') : $r('app.string.sys_end'), kind: UiActionKind.Danger, onAction: () => { void AppServices.instance.voiceCall.end(); } })
       }.width('100%').padding(8).backgroundColor($r('app.color.bg_card'))
       .bindSheet($$this.expanded, this.transcript(), uiSheetOptions($r('app.string.sys_transcript'), (): void => {
         this.expanded = false;

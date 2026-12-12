@@ -7468,6 +7468,9 @@
     {"name": "v160_detail_context_estimate_other", "value": "其余指令"},
     {"name": "v160_detail_context_estimate_note", "value": "依当前文字粗估，非模型分词之数。不计图片与供方格式耗用，分项之和不等于原生总数。"},
     {"name": "v160_reset_load_failed", "value": "无法读取额度重置信息"},
-    {"name": "v160_reset_empty", "value": "当前账号暂无额度重置信息"}
+    {"name": "v160_reset_empty", "value": "当前账号暂无额度重置信息"},
+    {"name": "appearance_group_display", "value": "显示"},
+    {"name": "appearance_group_bubble", "value": "消息气泡"},
+    {"name": "appearance_group_reading", "value": "阅读"}
   ]
 }

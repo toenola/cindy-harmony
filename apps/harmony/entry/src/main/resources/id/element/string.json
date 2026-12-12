@@ -7468,6 +7468,9 @@
     {"name": "v160_detail_context_estimate_other", "value": "Instruksi lain"},
     {"name": "v160_detail_context_estimate_note", "value": "Perkiraan kasar dari teks saat ini, bukan hasil tokenisasi model. Tidak termasuk gambar dan overhead format penyedia; jumlah tiap bagian tidak sama dengan total asli."},
     {"name": "v160_reset_load_failed", "value": "Tidak dapat memuat informasi reset."},
-    {"name": "v160_reset_empty", "value": "Tidak ada informasi reset untuk akun ini."}
+    {"name": "v160_reset_empty", "value": "Tidak ada informasi reset untuk akun ini."},
+    {"name": "appearance_group_display", "value": "Tampilan"},
+    {"name": "appearance_group_bubble", "value": "Gelembung pesan"},
+    {"name": "appearance_group_reading", "value": "Bacaan"}
   ]
 }

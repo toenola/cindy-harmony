@@ -1,3 +1,7 @@
+import { UiListGroup } from '../common/UiList';
+import { surfaceSelectionFill } from '../common/UiSurfaceModifiers';
+import { SELECTION_OUTLINE_WIDTH } from '../common/UiSurfaceTokens';
+import { UI_SPACE_PAGE, UI_RADIUS_CONTENT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { bundleManager } from '@kit.AbilityKit';
 import { uiToast } from '../common/UiOverlay';
 
@@ -32,21 +36,30 @@ export struct AppIconChoice {
       name === 'mark' ? $r('app.string.app_icon_mark') : $r('app.string.sys_default');
   }
 
+  @Builder
+  selectionTint(name: string) {
+    Row().width('100%').height('100%').borderRadius(UI_RADIUS_CONTENT)
+      .backgroundColor(surfaceSelectionFill(this.current === name)).hitTestBehavior(HitTestMode.None)
+  }
+
   build() {
     if (this.available.length > 1) {
-      Column() {
+      UiListGroup({ outlined: true, heading: $r('app.string.app_icon_title') }) {
         Row() {
-          Text($r('app.string.app_icon_title')).fontColor($r('app.color.text_primary')).layoutWeight(1)
+          Text($r('app.string.v160_pr_current')).fontColor($r('app.color.text_primary')).layoutWeight(1)
           Text(this.label(this.current)).fontColor($r('app.color.text_secondary'))
           SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down')).fontSize(16)
-        }.width('100%').constraintSize({ minHeight: 48 }).onClick(() => { this.expanded = !this.expanded; })
+        }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick(() => { this.expanded = !this.expanded; })
         if (this.expanded) {
           Row() {
             ForEach(this.available, (name: string) => {
               Column({ space: 5 }) {
                 Image(name === 'cat' ? $r('app.media.icon_cat') : name === 'wordmark' ? $r('app.media.icon_wordmark') :
                   name === 'mark' ? $r('app.media.icon_mark') : $r('app.media.mobile_app_icon'))
-                  .width(44).height(44).borderRadius(12)
+                  .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).borderRadius(UI_RADIUS_CONTENT)
+                  .overlay(this.selectionTint(name))
+                  .outline({ width: this.current === name ? SELECTION_OUTLINE_WIDTH : 0,
+                    color: $r('app.color.accent'), radius: UI_RADIUS_CONTENT })
                 Text(this.label(name)).fontSize(13).fontColor(this.current === name ?
                   $r('app.color.accent') : $r('app.color.text_secondary'))
               }.layoutWeight(1).padding({ top: 8, bottom: 8 }).accessibilitySelected(this.current === name)
@@ -54,7 +67,7 @@ export struct AppIconChoice {
             }, (name: string) => name + String(this.current === name))
           }.width('100%').enabled(!this.busy)
         }
-      }.width('100%')
+      }
     }
   }
 }

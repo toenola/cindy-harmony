@@ -1,3 +1,5 @@
+import { SettingsHeader } from '../components/common/SettingsHeader';
+import { UiActionButton, UiActionKind } from '../components/common/UiActions';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { router, FrameCallback } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -98,7 +100,8 @@ struct TerminalPage {
   }
 
   build() {
-    Navigation() {
+    Column() {
+      SettingsHeader({ heading: $r('app.string.acct_remoteTerminal_title'), goBack: () => router.back() })
       Column({ space: 8 }) {
         Text(this.frame.title || harmonyV12String(getContext(this), 'v160_terminal_title')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.frame.error) { Text(harmonyV12String(getContext(this), ERRORS[this.frame.error])).fontColor($r('app.color.danger')) }
@@ -125,30 +128,29 @@ struct TerminalPage {
         if (this.frame.phase === 'running') {
           Scroll() {
             Row({ space: 6 }) {
-              Button(this.ctrl ? 'Ctrl ✓' : 'Ctrl').onClick(() => { this.ctrl = !this.ctrl; })
+              UiActionButton({ label: this.ctrl ? 'Ctrl ✓' : 'Ctrl', onAction: () => { this.ctrl = !this.ctrl; } })
               ForEach(KEYS, (key: string, i: number) => {
-                Button(LABELS[i]).onClick(() => this.sendKey(key))
+                UiActionButton({ label: LABELS[i], onAction: () => this.sendKey(key) })
               }, (key: string): string => key)
               PasteButton().onClick((event: ClickEvent, result: PasteButtonOnClickResult) => {
                 if (result === PasteButtonOnClickResult.SUCCESS) void this.pasteInput();
               })
-              Button($r('app.string.acct_remoteTerminal_keys_clear')).onClick(() => this.session?.clear())
-              Button($r('app.string.acct_terminal_close')).onClick(() => { this.session?.close(); this.draft = ''; })
+              UiActionButton({ label: $r('app.string.acct_remoteTerminal_keys_clear'), onAction: () => this.session?.clear() })
+              UiActionButton({ label: $r('app.string.acct_terminal_close'), kind: UiActionKind.Danger, onAction: () => { this.session?.close(); this.draft = ''; } })
             }
           }.scrollable(ScrollDirection.Horizontal).width('100%')
           Row({ space: 6 }) {
-            Button(this.secure ? harmonyV12String(getContext(this), 'v160_terminal_show') : harmonyV12String(getContext(this), 'v160_terminal_hide')).onClick(() => { this.secure = !this.secure; })
+            UiActionButton({ label: this.secure ? harmonyV12String(getContext(this), 'v160_terminal_show') : harmonyV12String(getContext(this), 'v160_terminal_hide'), onAction: () => { this.secure = !this.secure; } })
             TextInput({ text: this.draft, placeholder: $r('app.string.acct_terminal_input') }).layoutWeight(1)
               .type(this.secure ? InputType.Password : InputType.Normal).enableAutoFill(false)
               .onChange((v: string) => this.changeDraft(v)).onSubmit(() => this.sendKey('enter'))
-            Button($r('app.string.acct_enter')).onClick(() => this.sendKey('enter'))
+            UiActionButton({ label: $r('app.string.acct_enter'), kind: UiActionKind.Primary, onAction: () => this.sendKey('enter') })
           }
         } else if (this.frame.phase !== 'connecting') {
-          Button(this.frame.phase === 'exited' ? harmonyV12String(getContext(this), 'v160_terminal_restart') : harmonyV12String(getContext(this), 'v160_terminal_reconnect'))
-            .onClick(() => { void this.session?.connect(this.shell, this.frame.phase === 'exited'); })
+          UiActionButton({ label: this.frame.phase === 'exited' ? harmonyV12String(getContext(this), 'v160_terminal_restart') : harmonyV12String(getContext(this), 'v160_terminal_reconnect'), kind: UiActionKind.Primary, onAction: () => { void this.session?.connect(this.shell, this.frame.phase === 'exited'); } })
         }
-      }.padding(12).width('100%').height('100%')
-    }.title($r('app.string.acct_remoteTerminal_title')).titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
+      }.padding(12).width('100%').layoutWeight(1)
+    }.width('100%').height('100%')
   }
 }
 

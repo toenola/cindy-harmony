@@ -7468,6 +7468,9 @@
     {"name": "v160_detail_context_estimate_other", "value": "その他の指示"},
     {"name": "v160_detail_context_estimate_note", "value": "現在のテキストからの概算で、モデルのトークン分割結果ではありません。画像やプロバイダーの形式による追加分を含まず、合計は Pi の値と一致しません。"},
     {"name": "v160_reset_load_failed", "value": "リセット情報を読み込めませんでした。"},
-    {"name": "v160_reset_empty", "value": "このアカウントにはリセット情報がありません。"}
+    {"name": "v160_reset_empty", "value": "このアカウントにはリセット情報がありません。"},
+    {"name": "appearance_group_display", "value": "表示"},
+    {"name": "appearance_group_bubble", "value": "吹き出し"},
+    {"name": "appearance_group_reading", "value": "閲覧"}
   ]
 }
