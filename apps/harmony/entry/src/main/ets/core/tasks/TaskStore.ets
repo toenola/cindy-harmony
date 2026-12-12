@@ -100,7 +100,11 @@ export class TaskStore {
     const current = this.liveActivityBySession.get(key);
     if (!current?.attention || (current.phase !== 'completed' && current.phase !== 'error')) return undefined;
     this.activeRefreshEvents.get(deviceId)?.add(sessionId);
-    this.liveActivityBySession.delete(key);
+    if (current.turnInboxPolicy) {
+      const kept = new SessionLiveActivity();
+      kept.phase = current.phase; kept.turnInboxPolicy = current.turnInboxPolicy; kept.completionToken = current.completionToken;
+      this.liveActivityBySession.set(key, kept);
+    } else this.liveActivityBySession.delete(key);
     this.notify(false);
     return current;
   }
@@ -120,6 +124,16 @@ export class TaskStore {
   /** 本机 deviceId（hello-ack 返回）；presence / REST 里的自己一律不进列表。 */
   private selfDeviceId: string = '';
   /** 冷启动快照种入、尚未被 REST / presence 权威设备状态对账的设备。 */
+  private loadedDevices: Set<string> = new Set();
+  inboxReady(scope: string): boolean {
+    let ready = false;
+    for (const row of this.deviceList) {
+      if (!row.remoteControlEnabled || (scope && scope !== row.deviceId)) continue;
+      if (this.loadedDevices.has(row.deviceId) || (!row.online && this.cachedDeviceIds.has(row.deviceId))) ready = true;
+      else if (row.online) return false;
+    }
+    return ready;
+  }
   private cachedDeviceIds: Set<string> = new Set();
   private connectionDeviceEvidence: Set<string> = new Set();
   private orcaWorkerActivityHosts: Set<string> = new Set();
@@ -370,6 +384,7 @@ export class TaskStore {
     for (let i = 0; i < ownedActivityKeys.length; i++) {
       this.liveActivityBySession.delete(ownedActivityKeys[i]);
     }
+    this.loadedDevices.delete(deviceId);
     this.sessionsByDevice.delete(deviceId);
     this.botSessionDetails.delete(deviceId);
     this.pendingTitles.delete(deviceId);
@@ -439,6 +454,7 @@ export class TaskStore {
     this.clearConnectionDeviceEvidence();
     this.sourceDeviceNames.clear();
     this.messageSourceDirectoryLoaded = false;
+    this.loadedDevices.clear();
     this.sessionsByDevice.clear();
     this.botSessionDetails.clear();
     this.sessionLoadRevisions.clear();
@@ -575,6 +591,7 @@ export class TaskStore {
       sessions.sort(sortSessionsByUpdatedAt);
       this.applyPendingActivity(deviceId, sessions);
       for (const session of sessions) this.reconcileErrorTurn(deviceId, session);
+      this.loadedDevices.add(deviceId);
       this.sessionsByDevice.set(deviceId, sessions);
       const leads = sessions.filter((session: RemoteSession): boolean => session.status === 'active' && session.orcaRole === 'lead')
         .map((session: RemoteSession): string => session.id);
@@ -727,12 +744,13 @@ export class TaskStore {
         const suppressed = (typeof row['activityAttention'] === 'boolean' || current) &&
           this.reconcileReadAttention(deviceId, sessionId, current ? 'running' : phase, hasAttention, token, marker);
         const attention = hasAttention && !suppressed;
-        if (phase === 'needs-interaction' || ((phase === 'error' || phase === 'completed') && attention)) {
-          if (phase !== 'error' && previous?.phase === phase && previous.attention === attention && previous.completionToken === token) continue;
+        const policy = snapshotInboxPolicy(phase, token, readStr(row, 'turnInboxPolicy'), previous);
+        if (phase === 'needs-interaction' || (phase === 'error' && attention) || (phase === 'completed' && (attention || policy))) {
+          if (phase !== 'error' && previous?.phase === phase && previous.attention === attention && previous.completionToken === token && previous.turnInboxPolicy === policy) continue;
           const activity = new SessionLiveActivity();
           activity.phase = phase;
           activity.attention = attention;
-          activity.completionToken = token;
+          activity.completionToken = token; activity.turnInboxPolicy = policy;
           if (phase === 'error') {
             activity.errorAttention = errorDeadline(row['worktreeProvisioningStatus'] === 'failed'
               ? 0 : readNum(row, 'activityLastActivityAtMs', 0), readNum(row, 'activityStartedAtMs',
@@ -1220,7 +1238,7 @@ export class TaskStore {
     if (s.inboxHandledAt !== undefined) out['inboxHandledAt'] = s.inboxHandledAt;
     if (s.pluginInstanceId) {
       const plugin: Record<string, Object> = {};
-      plugin['instanceId'] = s.pluginInstanceId;
+      plugin['instanceId'] = s.pluginInstanceId; plugin['name'] = s.pluginSessionName;
       out['pluginSession'] = plugin;
     }
     if (s.companionId || s.companionRole) {
@@ -1322,4 +1340,10 @@ export function unwrapInvokeResult(env: Envelope): Object | undefined {
   const code = err !== undefined ? readStr(err, 'code') : 'IPC_ERROR';
   const message = err !== undefined ? readStr(err, 'message') : 'invoke failed';
   throw new Error(`[${code}] ${message}`);
+}
+
+export function snapshotInboxPolicy(phase: string, token: string, policy: string, previous?: SessionLiveActivity): string {
+  if (phase !== 'completed') return '';
+  if (policy === 'silent' || policy === 'notify') return policy;
+  return previous?.phase === phase && (!token || previous.completionToken === token) ? previous.turnInboxPolicy : '';
 }

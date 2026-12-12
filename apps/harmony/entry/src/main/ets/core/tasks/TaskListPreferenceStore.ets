@@ -19,6 +19,7 @@ export class TaskListPreferences {
   pinnedCollapsed: boolean = true;
   hidePartnerTasks: boolean = false;
   inboxMode: boolean = false;
+  filterOwner: string = '';
   taskFilters: string[] = [];
   inboxFilters: string[] = [];
   pinnedView: string = 'list';
@@ -70,6 +71,7 @@ export function parseTaskListPreferences(raw: string): TaskListPreferences {
     out.fullyExpandedProjectKeys = safeKeys(record['fullyExpandedProjectKeys']);
     if (typeof record['pinnedCollapsed'] === 'boolean') out.pinnedCollapsed = record['pinnedCollapsed'] as boolean;
     out.hidePartnerTasks = record['hidePartnerTasks'] === true;
+    out.filterOwner = safeString(record, 'filterOwner', 256);
     out.taskFilters = safeKeys(record['taskFilters']);
     if (out.hidePartnerTasks && !out.taskFilters.includes('partner:none')) out.taskFilters.push('partner:none');
     out.inboxFilters = safeKeys(record['inboxFilters']);
@@ -78,7 +80,7 @@ export function parseTaskListPreferences(raw: string): TaskListPreferences {
     if (view === 'text' || view === 'card') out.pinnedView = view as string;
     if (record['pinnedSort'] === 'activity') out.pinnedSort = 'activity';
     const orders = record['pinnedOrders'] as Record<string, Object>;
-    if (orders) for (const owner of Object.keys(orders)) out.pinnedOrders[owner] = safeKeys(orders[owner]);
+    if (orders && typeof orders === 'object' && !Array.isArray(orders)) for (const owner of Object.keys(orders)) out.pinnedOrders[owner] = safeKeys(orders[owner]);
   } catch (e) {
     return new TaskListPreferences();
   }
@@ -98,6 +100,7 @@ export function serializeTaskListPreferences(value: TaskListPreferences): string
   if (value.fullyExpandedProjectKeys.length > 0) out['fullyExpandedProjectKeys'] = value.fullyExpandedProjectKeys;
   if (!value.pinnedCollapsed) out['pinnedCollapsed'] = false;
   if (value.hidePartnerTasks) out['hidePartnerTasks'] = true;
+  if (value.filterOwner) out['filterOwner'] = value.filterOwner;
   if (value.taskFilters.length) out['taskFilters'] = value.taskFilters;
   if (value.inboxFilters.length) out['inboxFilters'] = value.inboxFilters;
   if (value.inboxMode) out['inboxMode'] = true;
@@ -141,4 +144,10 @@ export class TaskListPreferenceStore {
     if (serialized === '{}') await this.store.remove(KEY);
     else await this.store.set(KEY, serialized);
   }
+}
+
+export function scopedHomeFilters(values: string[], stored: string, owner: string): string[] {
+  if (owner && stored === owner) return values.slice();
+  return values.filter((key: string): boolean => !key.startsWith('project:') &&
+    (!key.startsWith('partner:') || key === 'partner:none') && !key.startsWith('plugin:id:'));
 }
