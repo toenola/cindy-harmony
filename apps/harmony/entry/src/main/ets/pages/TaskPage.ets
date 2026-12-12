@@ -1,3 +1,7 @@
+import { WallpaperControl, WallpaperLayer } from '../components/WallpaperLayer';
+import { WallpaperStore, wallpaperKey } from '../core/settings/WallpaperStore';
+import { CloudHomeControl } from '../components/companions/CloudHome';
+import { ChatActor } from '../core/chat/ChatModels';
 import { SessionPrStrip } from '../components/SessionPrStrip';
 import { SessionPrLinks } from '../components/SessionPrLinks';
 import { TaskArchiveUndoNotice } from '../components/TaskArchiveUndoNotice';
@@ -906,6 +910,13 @@ export struct TaskPageContent {
   @Prop paneKeyboardInset: number = 0;
   @State items: RenderItem[] = [];
   @State private teammate: TeammateRosterEntry | undefined = undefined;
+  @State private wallForeground: boolean = AppServices.instance.appInForeground;
+  @StorageProp('wallRevision') @Watch('refreshWallMotion') wallRevision: number = 0;
+  @State private taskWallKey: string = '';
+  @State private wallMotion: boolean = false;
+  @State private cloudHomeBot: string = '';
+  @State private isCloudHome: boolean = false;
+  @State private cloudHomeStalled: boolean = false;
   @State private teammateOnline: boolean = false;
   @State private teammateDeviceName: string = '';
   private messageDataSource: RenderItemDataSource = new RenderItemDataSource();
@@ -1802,7 +1813,12 @@ export struct TaskPageContent {
     }));
     this.pickerFavoriteUnsubscribe = AppServices.instance.onModulePush((device: string, channel: string,
       payload: Object | undefined): void => {
-      if (channel === 'app-foreground' && payload === true) this.syncTaskRead();
+      if (channel === 'app-foreground') {
+        this.wallForeground = payload === true;
+        if (this.wallForeground) this.syncTaskRead();
+      }
+      if (channel === 'app-network-unavailable' || (device === this.deviceId &&
+        (channel === 'link-opened' || channel === 'link-closed'))) this.syncCloudStall();
       if (device === this.deviceId && (channel === 'maker:model-catalog:changed' || channel === 'maker:provider:changed')) {
         this.requestCatalogRefresh();
       }
@@ -2007,6 +2023,8 @@ export struct TaskPageContent {
     this.sentInlineTokenSeq = -1;
     this.syncMessagePresentationSources();
     this.syncTeammate();
+    this.refreshWallMotion();
+    this.unsubs.push(AppServices.instance.cloudChat.onChanged(() => this.syncCloudHome()));
     this.unsubs.push(AppServices.instance.onStatus(() => {
       if (this.memoryEntry !== undefined && !this.memoryEntryScopeActive()) this.memoryEntry = undefined;
       if (this.memoryEntry !== undefined) this.syncMemoryEntryOnline();
@@ -2347,6 +2365,7 @@ export struct TaskPageContent {
   private refreshQueueState(): void {
     const projection = AppServices.instance.inputQueue.getProjection(this.sessionId, this.deviceId);
     this.queueBubbles = AppServices.instance.inputQueue.getBubbles(this.sessionId, this.deviceId);
+    this.syncCloudStall();
     if (this.selectedQueueClientId && !this.queueBubbles.some((row: PendingQueueBubble): boolean =>
       row.clientId === this.selectedQueueClientId && (row.phase === 'queued' || row.phase === 'paused'))) {
       this.selectedQueueClientId = '';
@@ -8282,6 +8301,8 @@ export struct TaskPageContent {
   taskPageBody() {
     Stack({ alignContent: Alignment.Bottom }) {
           HdsNavigation() {
+            Stack() {
+              WallpaperLayer({ buddyKey: this.taskWallKey, active: this.paneActive && this.wallForeground && this.wallMotion })
             Column() {
       if (this.searchOpen) {
         this.sessionSearchBar()
@@ -8293,6 +8314,13 @@ export struct TaskPageContent {
         }, (id: string): string => JSON.stringify([this.deviceId, id, this.session()?.worktreePath]))
       }
       this.messageArea()
+      if (this.cloudHomeBot && this.paneActive) {
+        CloudHomeControl({ botId: this.cloudHomeBot, deviceId: this.deviceId, available: this.isCloudHome, guide: true, stalled: this.cloudHomeStalled,
+          onArrived: (row: TeammateRosterEntry): void => {
+            void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage',
+              params: { deviceId: row.deviceId, sessionId: row.session.id } });
+          } })
+      }
       this.sideChatSummary()
 
       if (this.pendingInteractions.length > 0) {
@@ -8542,6 +8570,8 @@ export struct TaskPageContent {
               const height = Number(area.height);
               if (height > 0) this.interactionViewportHeight = height;
             })
+            }
+            .width('100%').height('100%')
             .backgroundColor(this.paneSurface)
           }
           .titleBar({
@@ -9019,6 +9049,13 @@ export struct TaskPageContent {
 
   @Builder
   teammateSettingsTaskActions() {
+    if (this.taskWallKey) {
+      WallpaperControl({ buddyKey: this.taskWallKey })
+    }
+    if (this.cloudHomeBot) {
+      CloudHomeControl({ botId: this.cloudHomeBot, deviceId: this.deviceId, available: this.isCloudHome,
+        onArrived: (row: TeammateRosterEntry) => this.openCompanionResourceAfterSettings(row.deviceId, row.session.id) })
+    }
     if (this.headerFolderInMenu() && this.headerFolderVisible()) {
       UiSheetActionRow({ label: $r('app.string.task_detail_folder'), symbol: $r('sys.symbol.folder'),
         onAction: (): void => this.openHeaderFolderFromMenu() })
@@ -17448,6 +17485,32 @@ export struct TaskPageContent {
     return workdirRelative(workdir, this.absoluteRemoteFilePath(raw));
   }
 
+  private refreshWallMotion(): void {
+    this.wallMotion = new WallpaperStore(getContext(this)).effective(this.taskWallKey).motion;
+  }
+
+  private syncCloudHome(): void {
+    const cloud = AppServices.instance.cloudChat.store;
+    const bot = this.teammate?.id ?? '';
+    const actor = bot && cloud?.me?.capabilities?.['companionHome'] === true
+      ? cloud.actors.find((item: ChatActor) => item.kind === 'bot' && item.externalId === bot) : undefined;
+    const key = wallpaperKey(bot, this.deviceId, !!actor);
+    if (key !== this.taskWallKey) {
+      this.taskWallKey = key;
+      this.refreshWallMotion();
+    }
+    this.cloudHomeBot = actor ? bot : '';
+    this.isCloudHome = !!actor && actor.homeDeviceId === this.deviceId;
+    this.syncCloudStall();
+  }
+
+  private syncCloudStall(): void {
+    const app = AppServices.instance;
+    this.cloudHomeStalled = this.isCloudHome && !app.localNetworkUnavailable && app.client.getStatus() === 'online'
+      && (!this.teammateOnline || !app.hasDeviceLink(this.deviceId))
+      && app.inputQueue.waitingForCloudHome(this.deviceId, this.sessionId);
+  }
+
   private syncTeammate(): void {
     const services = AppServices.instance;
     const current = this.paneAccountEpoch === services.auth.sessionEpoch;
@@ -17455,6 +17518,7 @@ export struct TaskPageContent {
     this.teammateOnline = current && services.client.getStatus(this.deviceId) === 'online'
       && services.tasks.deviceList.some((device: PresenceSnapshot) =>
         device.deviceId === this.deviceId && device.online && device.remoteControlEnabled);
+    this.syncCloudHome();
     this.refreshCall();
     const presenceNames = new Map<string, string>();
     for (const device of services.tasks.deviceList) presenceNames.set(device.deviceId, device.deviceName);

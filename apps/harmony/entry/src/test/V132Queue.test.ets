@@ -285,6 +285,23 @@ export default function v132QueueTests(): void {
       store.clearAll();
     });
 
+    it('limits cloud home guidance to the original pending outbox until removal', 0, async () => {
+      const store = new InputQueueStore(new MemoryOutboxFiles(), '/fixture');
+      store.setAccountScope('owner');
+      store.attach(new UsageWaitQueueClient());
+      const task = new RemoteSession();
+      task.id = 'session';
+      task.workingDir = '/w';
+      task.model = 'm';
+      await store.enqueueText('device', task, 'waiting', [], 'queued-home');
+      expect(store.waitingForCloudHome('device', 'session')).assertTrue();
+      expect(store.waitingForCloudHome('other', 'session')).assertFalse();
+      expect(store.waitingForCloudHome('device', 'other')).assertFalse();
+      await store.remove('device', 'session', 'queued-home');
+      expect(store.waitingForCloudHome('device', 'session')).assertFalse();
+      store.clearAll();
+    });
+
     // Unit #14119: a sent marker survives a new store and only the host may claim/retry it.
     it('restarts after lost enqueue receipt and clears disk on an exact retained input', 0, async () => {
       const files = new MemoryOutboxFiles();
