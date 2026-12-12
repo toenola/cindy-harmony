@@ -2,9 +2,9 @@ import { ResultCard } from '../../core/tasks/portable/details';
 import { delegationTitle, readTaskDetail } from '../../core/tasks/TaskDetails';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { InlineToken, tokenizeInline } from '../../core/messages/MarkdownParser';
-import { workdirName, workdirRelative } from '../../core/files/WorkdirFiles';
+import { workdirName } from '../../core/files/WorkdirFiles';
 import { GlassCardStyle } from '../common/UiSurfaceModifiers';
-import { UI_FONT_BODY, UI_FONT_SECONDARY } from '../UiKit';
+import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_TOUCH_TARGET_MIN, UI_CLICK_EFFECT } from '../UiKit';
 
 @Component
 export struct CompanionTaskResultCard {
@@ -17,6 +17,8 @@ export struct CompanionTaskResultCard {
   @State private showError: boolean = false;
   @State private title: string = '';
   @State private files: string[] = [];
+  current: () => boolean = () => false;
+  private verification: number = 0;
   private active: boolean = false;
   private preview: string = '';
 
@@ -25,8 +27,8 @@ export struct CompanionTaskResultCard {
     this.preview = tokenizeInline(this.card.body).map((token: InlineToken): string => token.value)
       .join('').replace(/\s+/g, ' ').trim();
     if (!this.card.title) {
-      delegationTitle(this.device, this.parentSession, this.card.id, (): boolean => this.active)
-        .then((title: string): void => { if (this.active) this.title = title; })
+      delegationTitle(this.device, this.parentSession, this.card.id, (): boolean => this.active && this.current())
+        .then((title: string): void => { if (this.active && this.current()) this.title = title; })
         .catch((): void => {});
     }
   }
@@ -36,11 +38,13 @@ export struct CompanionTaskResultCard {
   }
 
   private async verify(path: string): Promise<void> {
-    if (!this.card.child || !workdirRelative(this.card.root, path)) return;
+    if (!this.card.child) return;
+    const generation = this.verification;
+    const valid = (): boolean => this.active && this.expanded && generation === this.verification && this.current();
     const params: Record<string, Object> = { 'path': path };
     try {
-      const raw = await readTaskDetail(this.device, 'fs:stat-path', [params], (): boolean => this.active && this.expanded);
-      if (this.active && this.expanded && readStr(recordOrEmpty(raw), 'kind') === 'file') {
+      const raw = await readTaskDetail(this.device, 'fs:stat-path', [params], valid);
+      if (valid() && !this.files.includes(path) && readStr(recordOrEmpty(raw), 'kind') === 'file') {
         this.files = this.files.concat([path]);
       }
     } catch (_) {
@@ -53,7 +57,8 @@ export struct CompanionTaskResultCard {
       Column({ space: 6 }) {
         Row() {
           Text('伙伴任务结果').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
-          Text(this.card.status).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          Text(this.card.status).fontSize(UI_FONT_SECONDARY)
+            .fontColor(this.card.failed ? $r('app.color.danger') : $r('app.color.text_secondary'))
           SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
             .fontSize(14).fontColor([$r('app.color.text_secondary')]).margin({ left: 6 })
         }.width('100%')
@@ -64,6 +69,7 @@ export struct CompanionTaskResultCard {
             .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }.width('100%').alignItems(HorizontalAlign.Start).onClick(() => {
+        this.verification++;
         this.expanded = !this.expanded;
         this.files = [];
         if (this.expanded) this.card.paths.forEach((path: string) => { void this.verify(path); });
@@ -79,10 +85,12 @@ export struct CompanionTaskResultCard {
           Text(workdirName(path)).fontSize(UI_FONT_SECONDARY)
             .fontColor(this.files.includes(path) ? $r('sys.color.font_emphasize') : $r('app.color.text_secondary'))
             .enabled(this.files.includes(path))
-            .onClick(() => this.openFile(this.card.child, workdirRelative(this.card.root, path) ?? ''))
+            .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).clickEffect(UI_CLICK_EFFECT)
+            .onClick(() => this.openFile(this.card.child, path))
         }, (path: string): string => path + this.files.includes(path))
         if (this.card.error) {
           Text('错误详情').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+            .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).clickEffect(UI_CLICK_EFFECT)
             .onClick(() => { this.showError = !this.showError; })
           if (this.showError) {
             Text(this.card.error).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)

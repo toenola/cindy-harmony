@@ -1,3 +1,7 @@
+import { searchedPluginModels } from '../core/plugin-engines/PluginEngines';
+import { readTaskDetail } from '../core/tasks/TaskDetails';
+import { ownBubble, bubbleColors } from '../core/settings/UserBubble';
+import { BubbleColors } from '../core/settings/display';
 import { OrcaMemberSheet } from '../components/task/OrcaMemberSheet';
 import { VoiceCallEntry, VoiceCallHistoryCard } from '../components/VoiceCallPanel';
 import { VoiceTarget, VoiceState, VoiceRecord } from '../core/voice-call/VoiceCallController';
@@ -1129,7 +1133,23 @@ export struct TaskPageContent {
   @State workdirBrowserRoot: string = '';
   @State workdirBrowserPath: string = '';
   @State private taskDetailSection: string = '';
+  @StorageProp('cindyUserBubble') private bubblePreference: string = 'default';
+  @StorageProp('cindyColorMode') private bubbleMode: number = -1;
   @State private usageDetailsOpen: boolean = false;
+
+  private userColors(item: RenderMessageItem): BubbleColors | null {
+    if (item.kind !== 'user' || item.message?.systemCardType) return null;
+    const author = readObj(item.message?.agentMeta ?? {}, 'sharedTaskAuthor');
+    return ownBubble(readStr(author, 'accountId').trim(), readStr(author, 'displayName').trim(),
+      AppServices.instance.auth.cacheAccountId, AppServices.instance.isSharedTaskPeer(this.deviceId))
+      ? bubbleColors(this.bubblePreference, this.bubbleMode) : null;
+  }
+
+  private closeUsageDetails(): void {
+    this.usageDetailsOpen = false;
+    this.costMessage = undefined;
+    this.taskDetailSection = '';
+  }
   @State private costMessage: RemoteMessage | undefined = undefined;
   private usageScope: TaskPresentationScope = new TaskPresentationScope();
   @State contextSheetOpen: boolean = false;
@@ -1427,7 +1447,7 @@ export struct TaskPageContent {
   }
 
   private onPaneActiveChanged(): void {
-    if (!this.paneActive) this.leaveCallTarget();
+    if (!this.paneActive) { this.closeUsageDetails(); this.leaveCallTarget(); }
     else { this.refreshCall(); this.syncCallQuestion(); }
     if (!this.paneActive) {
       this.taskReadDwell.stop();
@@ -1542,6 +1562,7 @@ export struct TaskPageContent {
     this.sourceViewerDeviceId = AppServices.instance.client.getDeviceId();
     const accountKey = JSON.stringify([AppServices.instance.auth.cacheAccountId, AppServices.instance.auth.sessionEpoch]);
     if (this.presentationAccountKey !== accountKey) {
+      this.closeUsageDetails();
       this.presentationAccountKey = accountKey;
       this.expandedOrcaCards = [];
       this.messageActionItemKey = '';
@@ -2031,7 +2052,7 @@ export struct TaskPageContent {
   }
 
   aboutToDisappear(): void {
-    this.usageDetailsOpen = false;
+    this.closeUsageDetails();
     this.taskReadDwell.stop();
     this.readMessageListMounted = false;
     this.closeDraftSync();
@@ -3562,6 +3583,7 @@ export struct TaskPageContent {
     this.detailComposerSheetOpen = false;
     this.composerPermissionPopupOpen = false;
     this.composerAgentPopupOpen = false;
+    if (this.composerModelPopupOpen) this.getUIContext().getFocusController().clearFocus();
     this.composerModelPopupOpen = false;
     this.modelEffortPickerKey = '';
   }
@@ -3701,7 +3723,8 @@ export struct TaskPageContent {
     if (page === 'agent') this.composerAgentPopupOpen = false;
     if (page === 'model') {
       this.safetyRetry.cancel();
-      this.composerModelPopupOpen = false;
+      if (this.composerModelPopupOpen) this.getUIContext().getFocusController().clearFocus();
+    this.composerModelPopupOpen = false;
       this.modelEffortPickerKey = '';
       this.creationModelRecovery = false;
     }
@@ -7484,13 +7507,13 @@ export struct TaskPageContent {
     const scope = this.presentationScope();
     this.companionOpenAfterSettings = (): void => {
       if (!this.isCurrentPresentationScope(scope)) return;
-      if (path) void this.previewCompanionArtifact(scope, device, session, path);
+      if (path) void this.previewSettingsArtifact(scope, device, session, path);
       else void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: { deviceId: device, sessionId: session } });
     };
     this.closeSessionActions();
   }
 
-  private async previewCompanionArtifact(scope: TaskPresentationScope, device: string, session: string, path: string): Promise<void> {
+  private async previewSettingsArtifact(scope: TaskPresentationScope, device: string, session: string, path: string): Promise<void> {
     const app = AppServices.instance;
     try {
       const target = app.tasks.findSessionById(session, device) ?? await app.tasks.loadSession(device, session);
@@ -7505,6 +7528,67 @@ export struct TaskPageContent {
     } catch (_) {
       if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('v142_task_source_unavailable'));
     }
+  }
+
+  private resultGuard(): () => boolean {
+    const scope = this.presentationScope();
+    return (): boolean => this.isCurrentPresentationScope(scope);
+  }
+
+  private resultBody(card: ResultCard): MdBlock[] {
+    const blocks = parseMarkdown(card.body);
+    const mark = (tokens: InlineToken[]): void => {
+      for (const token of tokens) {
+        if (token.kind === 'link' && this.isLocalReference(token.url)) {
+          token.resultSession = card.child;
+          token.resultRoot = card.root;
+        }
+      }
+    };
+    for (const block of blocks) {
+      mark(block.inlineTokens);
+      block.itemTokens.forEach(mark);
+      block.headerTokens.forEach(mark);
+      block.rowTokens.forEach((row: InlineToken[][]): void => row.forEach(mark));
+    }
+    return blocks;
+  }
+
+  private async openResultLink(token: InlineToken): Promise<void> {
+    if (token.resultSession === undefined) {
+      await this.openChatWorkdirLink(token.url, token.value);
+      return;
+    }
+    if (!token.resultSession || !token.resultRoot) return;
+    const scope = this.presentationScope();
+    const device = this.deviceId;
+    const root = token.resultRoot;
+    const raw = this.absoluteRemoteFilePath(token.url) || token.url;
+    const path = /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(raw) ? raw : root.replace(/[\\/]+$/, '') + '/' + raw;
+    const args: Record<string, Object> = { 'path': path };
+    try {
+      const result = recordOrEmpty(await readTaskDetail(device, 'fs:stat-path', [args], () => this.isCurrentPresentationScope(scope)));
+      if (result['kind'] === 'file' || result['kind'] === 'directory') {
+        this.previewCompanionArtifact(scope, device, token.resultSession, path, root, result['kind'] === 'directory');
+      }
+    } catch (_) {
+      if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('v142_task_source_unavailable'));
+    }
+  }
+
+  private previewCompanionArtifact(scope: TaskPresentationScope, device: string, session: string,
+    path: string, root: string, directory: boolean = false): void {
+    if (!session || !this.isCurrentPresentationScope(scope)) return;
+    const relative = workdirRelative(root, path);
+    const parent = path.substring(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+    const base = relative === null ? parent : root;
+    const file = relative ?? workdirName(path);
+    if (!AppServices.instance.canReadWorkdir(device, base)) return;
+    this.workdirBrowserDevice = device;
+    this.workdirBrowserRoot = base;
+    this.workdirBrowserPath = directory ? file : workdirParent(file);
+    this.workdirBrowserFile = directory ? '' : file;
+    this.workdirBrowserOpen = true;
   }
 
   private openSearch(): void {
@@ -8455,11 +8539,6 @@ export struct TaskPageContent {
       }
       .width('100%').height('100%')
       .accessibilityLevel(this.activePaneSheet().length > 0 ? 'no-hide-descendants' : 'auto')
-        .bindSheet($$this.usageDetailsOpen, this.usageDetailsView(),
-          uiSheetOptions(this.taskDetailSection || (this.costMessage ? '本次回复费用' : '上下文占用'), (): void => {
-            this.usageDetailsOpen = false;
-            this.costMessage = undefined;
-          }, SheetSize.MEDIUM))
       this.sessionPaneSheets()
       if (this.sharedManagementOpen) {
         HomeModulePanel({ request: this.sharedManagementRequest(),
@@ -8929,7 +9008,7 @@ export struct TaskPageContent {
   usageDetailsView() {
     if (this.taskDetailSection === '协同成员') {
       OrcaMemberSheet({ device: this.deviceId, session: this.session() ?? new RemoteSession(),
-        closePanel: () => { this.usageDetailsOpen = false; } })
+        closePanel: () => this.closeUsageDetails() })
     } else if (this.taskDetailSection === '任务标签') {
       TaskTagsPanel({ deviceId: this.deviceId, sessionId: this.sessionId })
     } else if (this.taskDetailSection === '附加目录') {
@@ -8953,7 +9032,7 @@ export struct TaskPageContent {
       TaskUsageDetails({
         device: this.deviceId,
         session: this.session() ?? new RemoteSession(),
-        messageId: this.costMessage?.sessionId ?? '',
+        cost: this.costMessage !== undefined,
         clientId: this.costMessage?.clientId ?? '',
         current: (): boolean => this.usageDetailsOpen && this.isCurrentPresentationScope(this.usageScope),
         onRefresh: (): void => { void this.loadAccountUsage(); },
@@ -8983,10 +9062,12 @@ export struct TaskPageContent {
             this.showUsageDetails(undefined, '附加目录');
           })
         }
-        this.sessionMenuItem('上下文占用', $r('sys.symbol.info_circle'), false, () => {
+        if (this.session()?.source !== 'bot') {
+          this.sessionMenuItem('上下文占用', $r('sys.symbol.info_circle'), false, () => {
           this.closeSessionActions();
-          this.showUsageDetails();
-        })
+            this.showUsageDetails();
+          })
+        }
         if (this.questionNavigatorAvailable()) {
           this.sessionMenuItem(this.v12String('v143_ui_question_menu', this.questionEntries().length), $r('sys.symbol.list_bullet'),
             false, () => this.openQuestionNavigator())
@@ -9520,6 +9601,7 @@ export struct TaskPageContent {
   }
 
   private activePaneSheet(): string {
+    if (this.usageDetailsOpen) return 'usage';
     if (this.memoryEntry !== undefined) return 'memory-entry';
     if (this.workerCreateOpen) return 'worker-create';
     if (this.questionNavigatorOpen) return 'questions';
@@ -9548,6 +9630,7 @@ export struct TaskPageContent {
       case 'memory-entry': this.memoryEntryCloseSignal += 1; break;
       case 'side-chats': this.sideChatPickerOpen = false; break;
       case 'worker-create': this.workerCreateOpen = false; break;
+      case 'usage': this.closeUsageDetails(); break;
       case 'questions': this.questionNavigatorOpen = false; break;
       case 'folder': this.workdirBrowserOpen = false; break;
       case 'rename': this.sessionRenameMode = false; break;
@@ -9729,7 +9812,12 @@ export struct TaskPageContent {
 
   @Builder
   sessionPaneSheets() {
-    if (this.memoryEntry !== undefined) {
+    if (this.usageDetailsOpen) {
+      UiPaneSheet({ heading: this.taskDetailSection || (this.costMessage ? '本次回复费用' : '上下文占用'),
+        detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false, keyboardInset: this.paneKeyboardInset,
+        onRequestClose: () => this.closeUsageDetails(), content: (): void => { this.usageDetailsView(); } })
+        .onAppear(() => this.clearFocusForPaneSheet())
+    } else if (this.memoryEntry !== undefined) {
       MakerMemoryEntrySheet({ target: this.memoryEntry, closeSignal: this.memoryEntryCloseSignal,
         online: this.memoryEntryOnline,
         keyboardInset: this.paneKeyboardInset,
@@ -11385,6 +11473,7 @@ export struct TaskPageContent {
           onChooseEffort: (choice: ComposerPillChoice): void => this.applyModelRowChoice(option, choice),
           onToggleFavorite: (): void => { void this.togglePickerFavorite(option); },
           onConfigure: (): void => {
+            this.getUIContext().getFocusController().clearFocus();
             this.pickerDetails = option;
             if (!this.composerModelPopupOpen) {
               this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
@@ -11475,7 +11564,7 @@ export struct TaskPageContent {
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('calc(100% - 36vp)').margin({ left: 18, right: 18, bottom: 4 })
         }
-          ForEach(pluginPickerModels(engine, this.session()?.providerId === engine.providerId && (this.currentAgentDeviceId() ?? '') === engine.deviceId ? this.session()?.model ?? '' : ''), (model: PluginEngineModel, index: number) => {
+          ForEach(searchedPluginModels(engine, this.session()?.providerId === engine.providerId && (this.currentAgentDeviceId() ?? '') === engine.deviceId ? this.session()?.model ?? '' : '', this.pickerModelSearch), (model: PluginEngineModel, index: number) => {
             if (index > 0) {
               Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
             }
@@ -11671,8 +11760,9 @@ export struct TaskPageContent {
           }
 
           Column() {
-            if (this.pickerGroups().length === 0 && (!this.pickerModelSearch.trim()
-              || (!this.filteredPickerPluginRows().length && !hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch)))) {
+            if (this.pickerGroups().length === 0 && !this.filteredPickerPluginRows().length
+              && !(this.pickerAllProviders && sourceShowsRoutes(this.pickerEffectiveSource())
+                && hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch))) {
               Text(this.contextRpcBusy ? '正在加载模型...' : this.pickerModelSearch.trim() ? '没有匹配的模型' : '没有可用模型')
                 .fontSize(uiFontSize(14))
                 .fontColor($r('app.color.text_secondary'))
@@ -15347,11 +15437,11 @@ export struct TaskPageContent {
           ? this.userMessageBubbleMaxWidth() : 'auto')
         .alignItems(HorizontalAlign.Start)
         .alignSelf(item.kind === 'user' ? ItemAlign.End : ItemAlign.Start)
-        .backgroundColor(item.kind === 'user' ? $r('app.color.bg_card') : Color.Transparent)
+        .backgroundColor(item.kind === 'user' ? this.userColors(item)?.background ?? $r('app.color.bg_card') : Color.Transparent)
         .borderRadius(item.kind === 'user' ? UI_RADIUS_CONTAINER : 0)
         .border({
           width: item.kind === 'user' ? 1 : 0,
-          color: $r('app.color.chat_bubble_border'),
+          color: this.userColors(item)?.border ?? $r('app.color.chat_bubble_border'),
         })
         // 最后一层视觉兜底：即使某个 Markdown 子节点仍返回过大的测量值，也不能越过气泡。
         .clip(item.kind === 'user')
@@ -15373,9 +15463,10 @@ export struct TaskPageContent {
         ForEach(resultCards(item.message.agentMeta['botTaskResults']), (card: ResultCard) => {
           CompanionTaskResultCard({
             card: card, device: this.deviceId, parentSession: this.sessionId,
-            renderBody: (): void => this.richAnswerMarkdown(card.body, card.key),
+            current: this.resultGuard(),
+            renderBody: (): void => this.mdBlocks(this.resultBody(card), true, true),
             openFile: (child: string, path: string): void => {
-              void this.previewCompanionArtifact(this.presentationScope(), this.deviceId, child, path);
+              this.previewCompanionArtifact(this.presentationScope(), this.deviceId, child, path, card.root);
             },
           })
         }, (card: ResultCard): string => JSON.stringify(card))
@@ -15414,6 +15505,8 @@ export struct TaskPageContent {
             if (item.message && turnPrice(item.message.agentMeta)) {
               Text(turnPrice(item.message.agentMeta))
                 .fontSize(UI_FONT_CAPTION).fontColor($r('sys.color.font_emphasize'))
+                .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN, minWidth: UI_TOUCH_TARGET_MIN })
+                .padding({ left: 6, right: 6 }).clickEffect(UI_CLICK_EFFECT)
                 .onClick(() => this.showUsageDetails(item.message))
             } else if (this.turnTokensLabel(item).length > 0) {
               Text(this.turnTokensLabel(item))
@@ -16526,11 +16619,12 @@ export struct TaskPageContent {
           .fontFamily('monospace').fontColor($r('app.color.code_text'))
           .textBackgroundStyle({ color: $r('app.color.bg_chip') })
           .decoration({ type: TextDecorationType.Underline })
-          .onClick(() => void this.openChatWorkdirLink(t.url, t.value))
+          .onClick(() => void this.openResultLink(t))
           .gesture(LongPressGesture().onAction((): void => {
+            if (t.resultSession !== undefined) { void this.openResultLink(t); return; }
             if (this.fileBrowserRelative(t.url) !== null) this.workdirChipMenu = t.seq;
           }))
-          .bindMenu(this.workdirChipMenu >= 0 && this.workdirChipMenu === t.seq, this.workdirChipActions(t.url),
+          .bindMenu(t.resultSession === undefined && this.workdirChipMenu >= 0 && this.workdirChipMenu === t.seq, this.workdirChipActions(t.url),
             uiMenuOptions((): void => { if (this.workdirChipMenu === t.seq) this.workdirChipMenu = -1; }))
       } else if (t.kind === 'link') {
         Span(t.value)
@@ -16918,11 +17012,12 @@ export struct TaskPageContent {
             .fontColor($r('app.color.code_text'))
             .textBackgroundStyle({ color: $r('app.color.bg_chip') })
             .decoration({ type: TextDecorationType.Underline })
-            .onClick(() => void this.openChatWorkdirLink(t.url, t.value))
+            .onClick(() => void this.openResultLink(t))
           .gesture(LongPressGesture().onAction((): void => {
+            if (t.resultSession !== undefined) { void this.openResultLink(t); return; }
             if (this.fileBrowserRelative(t.url) !== null) this.workdirChipMenu = t.seq;
           }))
-          .bindMenu(this.workdirChipMenu >= 0 && this.workdirChipMenu === t.seq, this.workdirChipActions(t.url),
+          .bindMenu(t.resultSession === undefined && this.workdirChipMenu >= 0 && this.workdirChipMenu === t.seq, this.workdirChipActions(t.url),
             uiMenuOptions((): void => { if (this.workdirChipMenu === t.seq) this.workdirChipMenu = -1; }))
         } else if (t.kind === 'link') {
           Span(t.value)

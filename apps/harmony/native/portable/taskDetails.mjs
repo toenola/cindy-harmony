@@ -2,10 +2,10 @@ import { readTurnCost } from '../../../../packages/maker-shared/src/remoteTurnCo
 import { messageCostParts, normalizeUsageCostRows, usageCostTotals } from '../../../../packages/maker-shared/src/usageCostDetails.ts'
 import { readBotTaskResults, botTaskResultKey } from '../../../../packages/maker-shared/src/botCollaboration.ts'
 import { summarizeContextUsage } from '../../../../packages/maker-shared/src/sessionControls.ts'
-import zh from '../../../mobile/src/i18n/locales/zh-CN/session.json'
+
 
 export function contextDetails(value) {
-  const labels = zh.presentation.controls.context
+  const labels = CONTEXT_LABELS
   return summarizeContextUsage(value, { translate(key, fallback) {
     return key.split('.').slice(4).reduce((obj, part) => obj?.[part], labels) ?? fallback
   } })
@@ -49,7 +49,7 @@ export function costDetails(value) {
         const source = sources[row.billingSource ?? 'unknown']
         const name = row.providerName || (row.providerId !== 'xd' ? row.providerId : '')
         const note = [name !== source && name, source, row.money.kind === 'value-estimate' ? '估值' : '实际计费']
-        return { label: row.model, value: amount(row.money), note: note.filter(Boolean).join(' · ') }
+        return { label: row.model || '未记录模型', value: amount(row.money), note: note.filter(Boolean).join(' · ') }
       })]
   })
 }
@@ -60,6 +60,7 @@ export function resultCards(value) {
     title: card.result.title?.trim() ?? '', objective: card.objective.trim().split('\n')[0],
     body: card.result.text, error: card.result.error ?? '', root: card.result.workingDir ?? '',
     status: { completed: '已完成', failed: '失败', cancelled: '已取消', 'timed-out': '超时' }[card.result.status],
-    paths: card.result.artifacts.map(file => file.absolutePath)
+    failed: ['failed', 'timed-out'].includes(card.result.status),
+    paths: [...new Set(card.result.artifacts.map(file => file.absolutePath))]
   }))
 }

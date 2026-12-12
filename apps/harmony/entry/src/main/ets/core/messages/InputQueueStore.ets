@@ -1,3 +1,4 @@
+import { applyInputLanguage } from './InputLanguage';
 import { requiresAgentErrorConfigurationChange } from './SessionTailPresentation';
 import { taskMoveReadOnly } from '../tasks/TaskModels';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
@@ -3024,6 +3025,7 @@ export class InputQueueStore {
     if (session.providerId.length > 0) createOpts['providerId'] = session.providerId;
     if (session.remoteHostId.length > 0) createOpts['remoteHostId'] = session.remoteHostId;
     if (session.sdkSessionId.length > 0) createOpts['resumeSessionId'] = session.sdkSessionId;
+    applyInputLanguage(raw);
     raw['createOpts'] = createOpts;
     item.raw = raw;
   }
@@ -3197,6 +3199,7 @@ export class InputQueueStore {
     raw['permissionMode'] = session.permissionMode.length > 0 ? session.permissionMode : 'ask';
     raw['workingDir'] = session.workingDir;
     raw['chatMessage'] = chat;
+    applyInputLanguage(raw);
     raw['createOpts'] = createOpts;
 
     const item = new QueuedInputItem();
@@ -3418,6 +3421,7 @@ export class InputQueueStore {
     if (channel === 'maker:input:enqueue' || channel === 'maker:input:steer' || channel === 'maker:input:update-content') {
       const index = channel === 'maker:input:update-content' ? 2 : 1;
       const raw = args[index] as Record<string, Object>;
+      if (channel !== 'maker:input:update-content') applyInputLanguage(raw);
       if (readStr(raw, 'text').includes('://session/') || raw['sessionRefs'] || raw['sessionRefDevices']
         || raw['trustedSessionReferenceContexts']) {
         options.args = args.slice();

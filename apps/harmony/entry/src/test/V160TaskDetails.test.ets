@@ -1,3 +1,6 @@
+import { contextOptions } from '../main/ets/core/tasks/TaskDetails';
+import { RemoteSessionRuntimeProfile } from '../main/ets/core/tasks/TaskModels';
+import { PluginEngine, PluginEngineModel, searchedPluginModels } from '../main/ets/core/plugin-engines/PluginEngines';
 import { dispatchSnapshot, memberPatch } from '../main/ets/core/tasks/OrcaAssignment';
 import { RemoteMessage, RemoteSession, parseMessage } from '../main/ets/core/tasks/TaskModels';
 import { PiChild, piActions } from '../main/ets/core/messages/SubagentConversation';
@@ -11,6 +14,38 @@ import { searchedRoutes } from '../main/ets/core/model-routing/ModelPickerSearch
 
 export default function v160TaskDetailsTests(): void {
   describe('V160TaskDetails', () => {
+    it('keeps effective context and ultrafast mode together', 0, () => {
+      const session = new RemoteSession();
+      session.model = 'old';
+      const effective = new RemoteSessionRuntimeProfile();
+      effective.model = 'current';
+      effective.agentKind = 'codex';
+      effective.fastModeTier = 'ultrafast';
+      session.runtimeEffective = effective;
+      const args = contextOptions(session);
+      expect(args['model']).assertEqual('current');
+      expect(args['fastMode']).assertEqual('ultrafast');
+    });
+
+    it('filters plugin models unless the engine itself matched', 0, () => {
+      const engine = new PluginEngine();
+      engine.name = 'vendor';
+      engine.defaultModelAllowed = false;
+      const first = new PluginEngineModel();
+      first.id = 'alpha';
+      const second = new PluginEngineModel();
+      second.id = 'beta';
+      engine.models = [first, second];
+      expect(searchedPluginModels(engine, '', 'ALPHA').length).assertEqual(1);
+      expect(searchedPluginModels(engine, '', 'vendor').length).assertEqual(2);
+    });
+
+    it('handles empty and unnamed cost rows', 0, () => {
+      expect(costDetails([]).length).assertEqual(0);
+      expect(costDetails(JSON.parse('[{"model":"","category":"conversation","money":{"amount":0,"currency":"USD","kind":"actual-cost"}}]'))[1].label)
+        .assertEqual('未记录模型');
+    });
+
     it('keeps spoken turns in history but omits empty calls', 0, () => {
       const data: Record<string, Object> = JSON.parse('{"role":"system","agentMeta":{"voiceCall":{"turns":[{"text":"你好"}],"handoffs":[]}}}');
       expect(parseMessage(data).voiceCall?.turns[0].text).assertEqual('你好');

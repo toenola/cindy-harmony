@@ -5,26 +5,33 @@ import { unwrapInvokeResult } from './TaskStore';
 
 export function contextOptions(session: RemoteSession): Record<string, Object> {
   const args: Record<string, Object> = {};
-  args['agentKind'] = session.agentKind === 'codex' || session.agentKind === 'pi' ? session.agentKind : 'claude-code';
+  const runtime = session.runtimeEffective ?? session;
+  args['agentKind'] = runtime.agentKind === 'codex' || runtime.agentKind === 'pi' ? runtime.agentKind : 'claude-code';
   args['workingDir'] = session.workingDir;
-  args['model'] = session.model;
-  args['effort'] = session.effort;
+  args['model'] = runtime.model;
+  args['effort'] = runtime.effort;
   args['permissionMode'] = session.permissionMode;
-  args['fastMode'] = session.fastModeTier === 'ultrafast' ? 'ultrafast' : session.fastMode;
+  args['fastMode'] = runtime.fastModeTier === 'ultrafast' ? 'ultrafast' : runtime.fastMode;
   return args;
 }
 
 export async function readTaskDetail(device: string, channel: string, args: Object[],
   current: () => boolean): Promise<Object | undefined> {
   const app = AppServices.instance;
+  const scope = app.moduleScope;
+  const check = (): void => {
+    if (!scope || scope !== app.moduleScope || !current()) throw new Error('OWNER_CHANGED');
+  };
+  check();
   await app.openLink(device);
+  check();
   const options = new DlInvokeOptions();
   options.channel = channel;
   options.args = args;
-  options.preSend = (): void => {
-    if (!current()) throw new Error('OWNER_CHANGED');
-  };
-  return unwrapInvokeResult(await app.client.invoke(device, options));
+  options.preSend = check;
+  const reply = await app.client.invoke(device, options);
+  check();
+  return unwrapInvokeResult(reply);
 }
 
 export async function delegationTitle(device: string, session: string, id: string, current: () => boolean): Promise<string> {

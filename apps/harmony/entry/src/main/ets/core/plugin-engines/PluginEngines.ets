@@ -274,3 +274,10 @@ export function pluginCreateOptions(previous: Record<string, Object>, engine: Pl
   if (executionDevice) options['agentDeviceId'] = executionDevice;
   return options;
 }
+
+export function searchedPluginModels(engine: PluginEngine, active: string, search: string): PluginEngineModel[] {
+  const query = search.trim().toLowerCase();
+  const models = pluginPickerModels(engine, active);
+  if (!query || [engine.name, engine.providerId, engine.deviceName].some((name: string) => name.toLowerCase().includes(query))) return models;
+  return models.filter((model: PluginEngineModel): boolean => model.id.toLowerCase().includes(query) || model.label.toLowerCase().includes(query));
+}
