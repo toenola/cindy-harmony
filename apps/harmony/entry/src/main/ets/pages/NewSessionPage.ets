@@ -1205,7 +1205,7 @@ export struct NewSessionPageContent {
         out.push(project);
       }
     }
-    return mergeProjectCatalog(out, this.projectCatalogView).slice(0, 8).map((item: CatalogProject): RecentProject => {
+    return mergeProjectCatalog(out, this.projectCatalogView).map((item: CatalogProject): RecentProject => {
       const project = new RecentProject();
       project.path = item.path;
       project.title = this.projectDisplayTitle(item.path, this.projectAliasRevision);
