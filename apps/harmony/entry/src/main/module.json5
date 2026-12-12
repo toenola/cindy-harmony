@@ -29,6 +29,7 @@
     "abilities": [
       {
         "name": "EntryAbility",
+        "metadata": [{ "name": "ohos.ability.shortcuts", "resource": "$profile:shortcuts" }],
         "srcEntry": "./ets/entryability/EntryAbility.ets",
         "description": "$string:EntryAbility_desc",
         "icon": "$media:layered_image",
@@ -91,6 +92,13 @@
       }
     ],
     "extensionAbilities": [
+      {
+        "name": "QuickFormExtensionAbility",
+        "srcEntry": "./ets/usageformextension/QuickFormExtensionAbility.ets",
+        "type": "form",
+        "exported": true,
+        "metadata": [{ "name": "ohos.extension.form", "resource": "$profile:quick_form_config" }]
+      },
       {
         "name": "UsageWorkSchedulerExtensionAbility",
         "srcEntry": "./ets/usagework/UsageWorkSchedulerExtensionAbility.ets",

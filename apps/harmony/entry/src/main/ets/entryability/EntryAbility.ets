@@ -1,3 +1,4 @@
+import { QuickActions } from '../core/shortcuts/QuickAction';
 import { BackgroundUpload } from '../core/attachments/BackgroundUpload';
 import { BackgroundSendWindow } from '../core/messages/BackgroundSendWindow';
 import { AppAppearance } from '../core/settings/AppAppearance';
@@ -58,6 +59,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   private acceptUsageCardWant(want: Want): boolean {
+    if (QuickActions.accept(want.parameters?.['quickAction'], want.parameters?.['quickForm'])) return true;
     const raw = want.parameters?.['usageCardId'] ?? want.parameters?.[formInfo.FormParam.IDENTITY_KEY];
     return typeof raw === 'string' && AppServices.instance.acceptUsageCard(raw);
   }

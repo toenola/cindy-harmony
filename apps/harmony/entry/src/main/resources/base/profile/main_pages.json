@@ -8,6 +8,7 @@
     "pages/GiftCardPage",
     "pages/DevicePage",
     "pages/TerminalPage",
+    "pages/DesktopPage",
     "pages/PluginPage",
     "pages/SettingsPage"
   ]

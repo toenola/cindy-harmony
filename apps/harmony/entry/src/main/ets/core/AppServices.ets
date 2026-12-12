@@ -1341,7 +1341,7 @@ export class AppServices {
       'maker:schedule:list-sidebar-index-runs', 'notification:clear-session-attention', 'worktree:removal-preview',
       'sidebar-settings:get-project-aliases', 'sidebar-settings:set-project-info',
       'sidebar-settings:get-project-icon-image', 'sidebar-settings:get-project-auto-icon',
-      'device-link:remote-terminal:v1', 'maker:machine:status', 'device-link:peer-app-update:v1',
+      'device-link:remote-desktop:v1', 'device-link:remote-terminal:v1', 'maker:machine:status', 'device-link:peer-app-update:v1',
       'maker:remote-resources:manifest', 'maker:remote-resources:list',
       'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task',
       'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript',
@@ -1353,9 +1353,9 @@ export class AppServices {
       'maker:usage:codex-rate-limit-reset', 'maker:usage:codex-reset-auto-use',
       'maker:provider:list', 'provider-group:remote', 'maker:bot-delegations:list', 'local-db:recent-workdirs:list'];
     const scope = this.moduleScope;
-    const authorized = (): boolean => scope.length > 0 && this.moduleScope === scope
-      && (current === undefined || current()) && this.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
-        row.deviceId === device && row.remoteControlEnabled);
+    const ownsDevice = (): boolean => scope.length > 0 && this.moduleScope === scope
+      && this.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === device && row.remoteControlEnabled);
+    const authorized = (): boolean => ownsDevice() && (current === undefined || current());
     if (allowed.indexOf(channel) < 0 || !authorized()) throw new Error('REMOTE_DISABLED');
     await this.openLink(device);
     if (!authorized()) throw new Error('OWNER_CHANGED');
@@ -1363,7 +1363,8 @@ export class AppServices {
     options.channel = channel; options.args = args; options.timeoutMs = timeoutMs;
     options.preSend = (): void => { if (!authorized()) throw new Error('OWNER_CHANGED'); };
     const response = await this.client.invoke(device, options);
-    if (!authorized()) throw new Error('OWNER_CHANGED');
+    const desktopStart = channel === 'device-link:remote-desktop:v1' && recordOrEmpty(args[0])['op'] === 'start';
+    if (!(desktopStart ? ownsDevice() : authorized())) throw new Error('OWNER_CHANGED');
     return unwrapInvokeResult(response);
   }
 

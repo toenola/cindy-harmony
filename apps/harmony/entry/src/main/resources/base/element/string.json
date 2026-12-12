@@ -1150,6 +1150,8 @@
     {"name": "usage_tab", "value": "用量"},
     {"name": "usage_title", "value": "用量概览"},
     {"name": "usage_plans", "value": "方案剩余额度"},
+    {"name": "quick_actions", "value": "快捷操作"},
+    {"name": "quick_actions_desc", "value": "新建任务、发起语音通话或打开常用页面"},
     {"name": "usage_daily_card", "value": "每日用量"},
     {"name": "usage_daily_trend", "value": "每日 Token 用量趋势与今日费用"},
     {"name": "usage_today", "value": "今天"},

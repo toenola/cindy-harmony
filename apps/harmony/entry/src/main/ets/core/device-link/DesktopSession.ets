@@ -1,0 +1,230 @@
+import { readStr, recordOrEmpty } from '../tasks/TaskModels';
+
+export class DesktopDisplay {
+  id: string = '';
+  name: string = '';
+  width: number = 0;
+  height: number = 0;
+}
+
+export class DesktopState {
+  displays: DesktopDisplay[] = [];
+  display: DesktopDisplay = new DesktopDisplay();
+  controlling: boolean = false;
+  canControl: boolean = false;
+  clipboard: boolean = false;
+  pending: boolean = false;
+  phase: string = '正在连接';
+  jpeg: string = '';
+}
+
+export type DesktopRpc = (request: Record<string, Object>, timeout: number,
+  current: () => boolean) => Promise<Object | undefined>;
+
+export function desktopError(cause: string): string {
+  if (cause.includes('DESKTOP_DISABLED')) return '请先在电脑上开启远程桌面';
+  if (cause.includes('CHANNEL_NOT_ALLOWED')) return '请更新电脑端';
+  if (cause.includes('DESKTOP_SCREEN_PERMISSION_REQUIRED')) return '请在电脑上允许录屏';
+  if (cause.includes('DESKTOP_DISPLAY_MISSING')) return '电脑没有可用屏幕';
+  if (cause.includes('DESKTOP_LEASE_EXPIRED')) return '桌面连接已过期';
+  if (cause.includes('DESKTOP_BUSY')) return '这台电脑已有远程桌面连接';
+  if (cause.includes('DESKTOP_INPUT')) return '请在电脑上确认输入控制权限';
+  if (cause.includes('REMOTE_DISABLED') || cause.includes('ACCESS_REVOKED')) return '远程控制授权已关闭';
+  return '远程桌面连接中断';
+}
+
+export function desktopPoint(value: number): number { return Math.min(1, Math.max(0, value)); }
+
+export class DesktopSession {
+  state = new DesktopState();
+  private request: DesktopRpc;
+  private publish: (state: DesktopState) => void;
+  private generation: number = 0;
+  private lease: string = '';
+  private sequence: number = 0;
+  private inputChain: Promise<void> = Promise.resolve();
+  private frames: number = -1;
+  private heartbeat: number = -1;
+  private idle: number = -1;
+  private minutes: number = 5;
+  private hostIdle: boolean = false;
+  private idleLock: boolean = false;
+  private controlEpoch: number = 0;
+  private x: number = 0.5;
+  private y: number = 0.5;
+
+  constructor(request: DesktopRpc, publish: (state: DesktopState) => void) {
+    this.request = request;
+    this.publish = publish;
+  }
+
+  private async invoke(epoch: number, request: Record<string, Object>): Promise<Record<string, Object>> {
+    const op = request['op'];
+    if (op !== 'start' && op !== 'capabilities') request['lease'] = this.lease;
+    if (op === 'start' || op === 'heartbeat') {
+      request['lockOnExit'] = false;
+      if (this.idleLock) request['idleTimeoutMinutes'] = this.minutes;
+    }
+    return recordOrEmpty(await this.request(request, op === 'heartbeat' ? 5000 : 30000,
+      (): boolean => this.generation === epoch));
+  }
+
+  async connect(displayId: string = ''): Promise<void> {
+    const closing = this.stop('正在连接');
+    const epoch = this.generation;
+    try {
+      await closing;
+      if (epoch !== this.generation) return;
+      const caps = await this.invoke(epoch, { 'op': 'capabilities' });
+      if (epoch !== this.generation) return;
+      if (caps['version'] !== 1) throw new Error('CHANNEL_NOT_ALLOWED');
+      if (!caps['enabled']) throw new Error('DESKTOP_DISABLED');
+      const displays = caps['displays'] as DesktopDisplay[];
+      const display = displays.find((row: DesktopDisplay): boolean => row.id === displayId) ?? displays[0];
+      if (!display) throw new Error('DESKTOP_DISPLAY_MISSING');
+      this.hostIdle = caps['hostIdle'] === true;
+      this.idleLock = caps['idleLock'] === true;
+      const start: Record<string, Object> = { 'op': 'start', 'displayId': display.id };
+      if (caps['autoControl'] && caps['canControl']) start['control'] = true;
+      const result = await this.invoke(epoch, start);
+      const lease = readStr(result, 'lease');
+      if (epoch !== this.generation) { if (lease) await this.closeLease(lease); return; }
+      if (!lease) throw new Error('DESKTOP_LEASE_EXPIRED');
+      this.lease = lease;
+      this.state.displays = displays;
+      this.state.display = result['display'] as DesktopDisplay;
+      this.state.canControl = caps['canControl'] === true;
+      this.state.controlling = result['controlling'] === true;
+      this.state.clipboard = caps['clipboardText'] === true;
+      this.state.phase = '等待画面';
+      this.publish(this.state);
+      this.touch();
+      let frameBusy = false;
+      let pingBusy = false;
+      const frame = async (): Promise<void> => {
+        if (frameBusy || epoch !== this.generation) return;
+        frameBusy = true;
+        try {
+          const response = await this.invoke(epoch, { 'op': 'frame' });
+          if (epoch !== this.generation) return;
+          const jpeg = readStr(response, 'jpeg');
+          if (jpeg && jpeg.length <= 240000) {
+            this.state.jpeg = 'data:image/jpeg;base64,' + jpeg;
+            this.state.phase = '';
+            this.publish(this.state);
+          }
+        } catch (e) { if (epoch === this.generation) void this.stop(desktopError(String(e))); }
+        finally { frameBusy = false; }
+      };
+      this.frames = setInterval(() => { void frame(); }, 350);
+      this.heartbeat = setInterval(async (): Promise<void> => {
+        if (pingBusy || epoch !== this.generation) return;
+        pingBusy = true;
+        const control = this.controlEpoch;
+        try {
+          const ping = await this.invoke(epoch, { 'op': 'heartbeat' });
+          if (epoch === this.generation && control === this.controlEpoch && !this.state.pending &&
+            this.state.controlling && ping['controlling'] === false) this.setControl(false);
+        } catch (e) {
+          if (epoch === this.generation && !String(e).includes('INVOKE_TIMEOUT')) void this.stop(desktopError(String(e)));
+        } finally { pingBusy = false; }
+      }, 3000);
+      void frame();
+    } catch (e) { if (epoch === this.generation) void this.stop(desktopError(String(e))); }
+  }
+
+  touch(minutes: number = this.minutes): void {
+    this.minutes = minutes;
+    clearTimeout(this.idle);
+    if (this.lease && minutes && !this.hostIdle) {
+      this.idle = setTimeout(() => { void this.stop('空闲时间已到'); }, minutes * 60000);
+    }
+  }
+
+  private setControl(value: boolean): void {
+    this.controlEpoch++;
+    this.state.controlling = value;
+    this.state.pending = false;
+    this.publish(this.state);
+  }
+
+  async toggleControl(): Promise<void> {
+    if (!this.lease || !this.state.canControl || this.state.pending) return;
+    const epoch = this.generation;
+    this.touch();
+    this.state.pending = true;
+    this.publish(this.state);
+    try {
+      const response = await this.invoke(epoch, { 'op': 'control', 'enabled': !this.state.controlling });
+      if (epoch === this.generation) this.setControl(response['controlling'] === true);
+    } catch (e) { if (epoch === this.generation) void this.stop(desktopError(String(e))); }
+  }
+
+  private input(events: Record<string, Object>[]): void {
+    if (!this.lease || !this.state.controlling || this.state.pending) return;
+    const epoch = this.generation, control = this.controlEpoch;
+    this.touch();
+    this.inputChain = this.inputChain.then(async (): Promise<void> => {
+      if (epoch !== this.generation || control !== this.controlEpoch || this.state.pending) return;
+      try {
+        await this.invoke(epoch, { 'op': 'input', 'sequence': ++this.sequence, 'events': events });
+      } catch (e) {
+        if (epoch !== this.generation || control !== this.controlEpoch) return;
+        if (String(e).includes('DESKTOP_INPUT_YIELDED')) this.setControl(false);
+        else void this.stop(desktopError(String(e)));
+      }
+    });
+  }
+
+  move(dx: number, dy: number): void {
+    this.x = desktopPoint(this.x + dx);
+    this.y = desktopPoint(this.y + dy);
+    this.input([{ 'kind': 'move', 'x': this.x, 'y': this.y }]);
+  }
+
+  click(button: number): void {
+    this.input([{ 'kind': 'button', 'x': this.x, 'y': this.y, 'button': button, 'down': true },
+      { 'kind': 'button', 'x': this.x, 'y': this.y, 'button': button, 'down': false }]);
+  }
+
+  scroll(dy: number): void { this.input([{ 'kind': 'scroll', 'dx': 0, 'dy': Math.max(-2000, Math.min(2000, dy)) }]); }
+
+  key(code: string): void {
+    this.input([{ 'kind': 'key', 'code': code, 'down': true }, { 'kind': 'key', 'code': code, 'down': false }]);
+  }
+
+  text(value: string): void { if (value && value.length <= 4096) this.input([{ 'kind': 'text', 'text': value }]); }
+
+  async clipboard(paste: boolean, text: string = ''): Promise<string> {
+    if (!this.lease || !this.state.controlling || !this.state.clipboard) throw new Error('CLIPBOARD_DISABLED');
+    this.touch();
+    const epoch = this.generation;
+    const request: Record<string, Object> = { 'op': 'clipboard', 'action': paste ? 'paste' : 'copy' };
+    if (paste) {
+      if (!text || text.length > 16384) throw new Error('CLIPBOARD_INVALID');
+      request['text'] = text;
+    }
+    const response = await this.invoke(epoch, request);
+    const result = readStr(response, 'text');
+    if (epoch !== this.generation || (!paste && (!result || result.length > 16384))) throw new Error('CLIPBOARD_INVALID');
+    return result;
+  }
+
+  private async closeLease(lease: string): Promise<void> {
+    await this.request({ 'op': 'stop', 'lease': lease }, 5000, (): boolean => true).catch((): void => {});
+  }
+
+  async stop(reason: string = '已断开连接'): Promise<void> {
+    this.generation++;
+    clearInterval(this.heartbeat);
+    clearInterval(this.frames);
+    clearTimeout(this.idle);
+    const lease = this.lease;
+    this.lease = '';
+    this.inputChain = Promise.resolve();
+    this.state = new DesktopState();
+    this.state.phase = reason;
+    this.publish(this.state);
+    if (lease) await this.closeLease(lease);
+  }
+}

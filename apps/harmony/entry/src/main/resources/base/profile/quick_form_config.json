@@ -1,0 +1,18 @@
+{
+  "forms": [
+    {
+      "name": "CindyQuickActions",
+      "displayName": "$string:quick_actions",
+      "description": "$string:quick_actions_desc",
+      "src": "./ets/usageformextension/QuickActionsCard.ets",
+      "uiSyntax": "arkts",
+      "isDefault": true,
+      "updateEnabled": false,
+      "defaultDimension": "2*4",
+      "supportDimensions": [
+        "2*4"
+      ],
+      "isDynamic": true
+    }
+  ]
+}

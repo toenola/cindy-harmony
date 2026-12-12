@@ -1,0 +1,64 @@
+{
+  "shortcuts": [
+    {
+      "shortcutId": "voice",
+      "label": "语音新任务",
+      "icon": "$media:mobile_app_icon",
+      "wants": [
+        {
+          "bundleName": "com.eno.cindy",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "quickAction": "voice"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "call",
+      "label": "语音通话",
+      "icon": "$media:mobile_app_icon",
+      "wants": [
+        {
+          "bundleName": "com.eno.cindy",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "quickAction": "call"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "new",
+      "label": "文字新任务",
+      "icon": "$media:mobile_app_icon",
+      "wants": [
+        {
+          "bundleName": "com.eno.cindy",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "quickAction": "new"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "open",
+      "label": "快速打开",
+      "icon": "$media:mobile_app_icon",
+      "wants": [
+        {
+          "bundleName": "com.eno.cindy",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "quickAction": "open"
+          }
+        }
+      ]
+    }
+  ]
+}

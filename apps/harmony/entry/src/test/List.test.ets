@@ -1,3 +1,4 @@
+import desktopTests from './DesktopSession.test';
 import voiceCallTests from './VoiceCall.test';
 import homeActionsTests from './HomeActions.test';
 import automationWritesTests from './AutomationWrites.test';
@@ -62,6 +63,7 @@ import v133SpeedTests from './V133Speed.test';
 import v133PresentationTests from './V133Presentation.test';
 
 export default function testsuite() {
+  desktopTests();
   voiceCallTests();
   v160TaskDetailsTests();
   companionMemoryTests();
