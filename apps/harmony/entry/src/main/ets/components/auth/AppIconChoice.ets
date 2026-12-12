@@ -22,20 +22,21 @@ export struct AppIconChoice {
     if (this.busy || name === this.current) return;
     this.busy = true;
     try { await bundleManager.setAlternateIcon(name); }
-    catch (_) { uiToast(this.getUIContext(), '应用图标更换失败'); }
+    catch (_) { uiToast(this.getUIContext(), $r('app.string.app_icon_change_failed')); }
     await this.read();
     this.busy = false;
   }
 
-  private label(name: string): string {
-    return name === 'cat' ? '小猫' : name === 'wordmark' ? '字标' : name === 'mark' ? '标记' : '默认';
+  private label(name: string): Resource {
+    return name === 'cat' ? $r('app.string.app_icon_cat') : name === 'wordmark' ? $r('app.string.app_icon_wordmark') :
+      name === 'mark' ? $r('app.string.app_icon_mark') : $r('app.string.sys_default');
   }
 
   build() {
     if (this.available.length > 1) {
       Column() {
         Row() {
-          Text('应用图标').fontColor($r('app.color.text_primary')).layoutWeight(1)
+          Text($r('app.string.app_icon_title')).fontColor($r('app.color.text_primary')).layoutWeight(1)
           Text(this.label(this.current)).fontColor($r('app.color.text_secondary'))
           SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down')).fontSize(16)
         }.width('100%').constraintSize({ minHeight: 48 }).onClick(() => { this.expanded = !this.expanded; })
