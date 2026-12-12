@@ -45,7 +45,7 @@ export struct QuickActionOptions {
       if (!this.calling) {
         Row() {
           Text($r('app.string.sys_open')).layoutWeight(1).fontColor($r('app.color.text_primary'))
-          Select(QUICK_LABELS.map((name: string): SelectOption => ({ value: name })))
+          Select(QUICK_LABELS.map((name: Resource): SelectOption => ({ value: name })))
             .selected(this.destination).value(QUICK_LABELS[this.destination])
             .onSelect((index: number) => { this.destination = index; })
         }.width('100%')

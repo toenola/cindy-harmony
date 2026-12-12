@@ -1323,6 +1323,8 @@
     {"name": "sys_default", "value": "Default"},
     {"name": "sys_pin", "value": "Pin"},
     {"name": "sys_hide", "value": "Hide"},
+    {"name": "quick_pending", "value": "To-do"},
+    {"name": "quick_home", "value": "Home"},
     {"name": "quick_actions", "value": "Quick actions"},
     {"name": "quick_actions_desc", "value": "Create a task, start a voice call, or open a favorite page"},
     {"name": "usage_daily_card", "value": "Daily usage"},
