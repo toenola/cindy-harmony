@@ -2,7 +2,7 @@ import { UsageSnapshot, UsageDay, UsageSource, usageCompact, usageSum } from '..
 import { recordOrEmpty } from '../tasks/TaskModels';
 export class CardAccount {
   id: string = ''; name: string = ''; value: string = ''; reset: string = ''; fill: number = 0;
-  resetsAt: number = 0;
+  resetsAt: number = 0; resetMinutes?: number;
 }
 export class UsageCardData {
   daily: boolean = false;
@@ -66,9 +66,7 @@ function arrangeAccounts(rows: CardAccount[], card: UsageCardInstance, now: numb
   const ordered = first.concat(available.filter((row: CardAccount): boolean => !first.includes(row)));
   for (const row of ordered) {
     if (!row.resetsAt) continue;
-    const minutes = Math.max(1, Math.floor((row.resetsAt - now) / 60000));
-    const hours = Math.floor(minutes / 60);
-    row.reset = row.resetsAt <= now ? '等待重置' : (hours ? hours + '小时' : '') + (minutes % 60 || !hours ? minutes % 60 + '分钟' : '') + '后重置';
+    row.resetMinutes = row.resetsAt <= now ? 0 : Math.max(1, Math.floor((row.resetsAt - now) / 60000));
   }
   return ordered;
 }

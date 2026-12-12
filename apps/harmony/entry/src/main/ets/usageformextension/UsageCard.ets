@@ -26,8 +26,17 @@ struct UsageCard {
   @LocalStorageProp('fill2') fill2: number = 0;
   @LocalStorageProp('tokens') tokens: string = '';
   @LocalStorageProp('paid') paid: string = '';
+  private resetLabel(minutes: number | undefined, text: string): ResourceStr {
+    if (minutes === undefined) return text;
+    if (!minutes) return $r('app.string.card_reset_wait');
+    const hours = Math.floor(minutes / 60);
+    if (!hours) return $r('app.string.card_reset_minutes', minutes);
+    if (minutes % 60 === 0) return $r('app.string.card_reset_hours', hours);
+    return $r('app.string.card_reset_duration', hours, minutes % 60);
+  }
+
   @Builder
-  private quota(name: string, value: string, reset: string, fill: number) {
+  private quota(name: string, value: string, reset: ResourceStr, fill: number) {
     Column({ space: 3 }) {
       Row({ space: 4 }) {
         Text(name).fontSize(12).fontColor($r('app.color.text_secondary')).maxLines(1).layoutWeight(1)
@@ -57,7 +66,7 @@ struct UsageCard {
               Row({ space: 4 }) {
                 Text(row.name).layoutWeight(1).fontSize(11).maxLines(1).fontColor($r('app.color.text_primary'))
                 if (this.dimension !== 2) {
-                  Text(row.reset).fontSize(10).maxLines(1).fontColor($r('app.color.text_secondary'))
+                  Text(this.resetLabel(row.resetMinutes, row.reset)).fontSize(10).maxLines(1).fontColor($r('app.color.text_secondary'))
                 }
                 Text(row.value).fontSize(11).fontColor($r('app.color.accent')).maxLines(1)
               }.width('100%')
@@ -68,10 +77,10 @@ struct UsageCard {
           }.width('100%').layoutWeight(1).justifyContent(FlexAlign.SpaceEvenly)
         } else if (this.dimension === 3 && this.source2) {
           Row({ space: 12 }) {
-            Column() { this.quota(this.source1, this.value1, this.reset1, this.fill1) }.layoutWeight(1)
-            Column() { this.quota(this.source2, this.value2, this.reset2, this.fill2) }.layoutWeight(1)
+            Column() { this.quota(this.source1, this.value1, this.resetLabel(this.accounts[0]?.resetMinutes, this.reset1), this.fill1) }.layoutWeight(1)
+            Column() { this.quota(this.source2, this.value2, this.resetLabel(this.accounts[1]?.resetMinutes, this.reset2), this.fill2) }.layoutWeight(1)
           }.width('100%')
-        } else if (this.source1) { this.quota(this.source1, this.value1, this.reset1, this.fill1) }
+        } else if (this.source1) { this.quota(this.source1, this.value1, this.resetLabel(this.accounts[0]?.resetMinutes, this.reset1), this.fill1) }
         if (this.daily || this.accounts.length < 4 || this.dimension === 4) {
         Row({ space: 4 }) {
           Text($r('app.string.usage_today')).fontSize(11).fontColor($r('app.color.text_tertiary'))

@@ -1,3 +1,4 @@
+import { bundleManager } from '@kit.AbilityKit';
 import { workScheduler } from '@kit.BackgroundTasksKit';
 import { DlClient } from '../device-link/DlClient';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
@@ -13,7 +14,8 @@ export async function scheduleUsageRefresh(store: UsageCardStore): Promise<void>
   if (!state.owner || !state.instances.length) {
     if (work) workScheduler.stopWork(work, true);
   } else if (!work) {
-    workScheduler.startWork({ workId: WORK_ID, bundleName: 'com.eno.cindy', abilityName: 'UsageWorkSchedulerExtensionAbility',
+    const bundleName = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).name;
+    workScheduler.startWork({ workId: WORK_ID, bundleName: bundleName, abilityName: 'UsageWorkSchedulerExtensionAbility',
       networkType: workScheduler.NetworkType.NETWORK_TYPE_ANY, isRepeat: true, repeatCycleTime: 20 * 60 * 1000 });
   }
 }

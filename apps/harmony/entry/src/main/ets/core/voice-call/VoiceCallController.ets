@@ -208,6 +208,7 @@ export class VoiceCallController {
     const id = readStr(frame, 'itemId');
     const done = frame['done'] === true;
     const rate = readNum(frame, 'sampleRate', 0);
+    if (!Number.isFinite(rate) || rate <= 0) return;
     const seq = readNum(frame, 'seq', -1);
     const encoded = readStr(frame, 'pcmBase64');
     const bytes = encoded ? this.codec.decodeSync(encoded) : new Uint8Array(0);

@@ -20,6 +20,22 @@ function snapshot(): UsageSnapshot {
 }
 export default function usageCardTests(): void {
   describe('UsageCard', () => {
+    it('quota_countdown_projects_minutes_until_reset_then_waits', 0, async () => {
+      let now = 2000;
+      const publisher = new CardPublisher();
+      const store = new UsageCardStore(new CardStorage(),
+        (id: string, data: UsageCardData): Promise<void> => publisher.publish(id, data), (): number => now);
+      await store.setOwner('owner', 1);
+      store.register('quota', 'pc');
+      const value = snapshot();
+      value.sources[0].resetsAtMs = now + 61 * 60000;
+      await store.sync('owner', 1, value, 'pc', 'Computer');
+      expect(store.data('quota').accounts[0].resetMinutes).assertEqual(61);
+      now = value.sources[0].resetsAtMs - 1;
+      expect(store.data('quota').accounts[0].resetMinutes).assertEqual(1);
+      now++;
+      expect(store.data('quota').accounts[0].resetMinutes).assertEqual(0);
+    });
     it('quota_order_hidden_priority_and_daily_series_are_isolated_per_form', 0, async () => {
       const publisher = new CardPublisher();
       const store = new UsageCardStore(new CardStorage(), (id: string, data: UsageCardData): Promise<void> => publisher.publish(id, data));

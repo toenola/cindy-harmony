@@ -1436,7 +1436,17 @@ struct TaskListPage {
     const key = 'quick-card-' + JSON.stringify([app.usageCardOwner, request.formId]);
     const json = request.formId ? await app.privateClientStorage.get(key, '') : '';
     if (!this.pageActive || epoch !== app.auth.sessionEpoch || !app.auth.isLoggedIn) return;
-    const options = json ? JSON.parse(json) as QuickSettings : new QuickSettings();
+    let options = new QuickSettings();
+    if (json) {
+      try {
+        options = JSON.parse(json) as QuickSettings;
+      } catch (_) {
+        if (request.action !== 'configure') {
+          uiToast(this.getUIContext(), $r('app.string.quick_invalid_settings'));
+          return;
+        }
+      }
+    }
     const action = request.action === 'open' ? options.destination : request.action;
     if (action === 'configure' || action === 'call') {
       this.quickKey = key; this.quickSettings = options; this.quickCall = action === 'call'; this.quickOpen = true;
@@ -3169,7 +3179,7 @@ struct TaskListPage {
         }
         Column() { VoiceCallPanel() }.align(Alignment.Top).width('100%')
         Column().width(0).height(0)
-          .bindSheet($$this.quickOpen, this.quickSheet(), uiSheetOptions(this.quickCall ? '语音通话' : '快捷操作',
+          .bindSheet($$this.quickOpen, this.quickSheet(), uiSheetOptions(this.quickCall ? $r('app.string.sys_call') : $r('app.string.quick_actions'),
             (): void => { this.quickOpen = false; }))
         IncomingShareSurface({
           activeDeviceId: this.newSessionDraftOpen ? this.newSessionDraftDeviceId

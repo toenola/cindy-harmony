@@ -1199,7 +1199,8 @@ export class AppServices {
     const epoch = this.auth.sessionEpoch;
     const revision = RelayRoute.instance.generation;
     void refreshUsageCards(this.usageCards, this.client, this.tasks.deviceList, this.usageCardOwner, epoch,
-      (): boolean => this.appInForeground && epoch === this.auth.sessionEpoch && revision === RelayRoute.instance.generation)
+      (): boolean => this.appInForeground && epoch === this.auth.sessionEpoch && revision === RelayRoute.instance.generation,
+      (device: string): Promise<void> => this.openLink(device))
       .catch((): void => {});
   }
 

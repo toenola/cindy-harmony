@@ -17,7 +17,8 @@ export struct QuickActionOptions {
   @State private buddy: string = '';
 
   aboutToAppear(): void {
-    this.destination = QUICK_DESTINATIONS.indexOf(this.settings.destination);
+    const index = QUICK_DESTINATIONS.indexOf(this.settings.destination);
+    if (index >= 0) this.destination = index;
     this.device = this.settings.device;
     this.buddy = this.settings.buddy;
   }
