@@ -81,6 +81,7 @@ struct HomeTargets {
       const devices = this.app.tasks.deviceList;
       const self = await this.app.auth.ensureDeviceId();
       if (this.cloudOnly) {
+        if (!this.actor) { this.note = $r('app.string.vh_conflict'); return; }
         this.targets = devices.filter((d: PresenceSnapshot) => d.deviceId !== self && d.online && d.remoteControlEnabled && d.deviceId !== this.deviceId &&
           !['android','ios','harmony','harmonyos'].includes(d.platform.toLowerCase())).map((d: PresenceSnapshot): Target =>
             ({ deviceId: d.deviceId, name: d.selfName || d.deviceName, online: d.online }));
@@ -102,9 +103,11 @@ struct HomeTargets {
     this.note = '';
     this.phase = '';
     try {
-      const api = this.app.cloudChat.api!;
       if (this.cloudOnly) {
-        await api.moveHome(this.actor!, target);
+        const api = this.app.cloudChat.api;
+        const actor = this.app.cloudChat.store?.actors.find((a: ChatActor) => a.id === this.actor?.id);
+        if (!api || !actor || actor.homeDeviceId !== this.deviceId) { this.note = $r('app.string.vh_conflict'); return; }
+        await api.moveHome(actor, target);
       } else {
         const args: Object[] = [this.botId, target];
         if (mode) { const option: Record<string, Object> = {}; option['whenBusy'] = mode; args.push(option); }
@@ -163,7 +166,7 @@ struct HomeTargets {
         } else {
           ForEach(this.targets, (item: Target) => {
             Button(item.name || item.deviceId).onClick(() => { this.selected = item; })
-          })
+          }, (item: Target) => JSON.stringify([item.deviceId, item.name, item.outdated]))
         }
       }.enabled(!this.busy).width('100%').padding(16)
     }
@@ -208,9 +211,15 @@ export struct CloudHistory {
       const cloud = AppServices.instance.cloudChat;
       const store = await cloud.prepare();
       this.actor = store.actors.find((a: ChatActor) => a.id === this.actorId) ?? null;
-      if (!this.room) this.room = await cloud.api!.companionRoom(this.actorId, this.actor!.name);
+      const api = cloud.api;
+      if (!this.actor || !api) {
+        this.rows = [];
+        this.failed = true;
+        return;
+      }
+      if (!this.room) this.room = await api.companionRoom(this.actorId, this.actor.name);
       if (cloud.store !== store) return;
-      const items = await cloud.api!.messages(this.room, '', this.before);
+      const items = await api.messages(this.room, '', this.before);
       if (cloud.store !== store) return;
       this.rows = mergeChatMessages(this.rows, items).filter((msg: ChatMessage) =>
         !msg.deleted && !msg.threadRootId && msg.origin !== 'system' &&
@@ -228,7 +237,9 @@ export struct CloudHistory {
         if (this.actor) {
           Text(this.actor.name).fontSize(18)
           WallpaperControl({ buddyKey: wallpaperKey(this.actor.externalId) })
-          CloudHomeControl({ cloudOnly: true, botId: this.actor.externalId, deviceId: this.actor.homeDeviceId!, onArrived: this.onArrived })
+          if (this.actor.homeDeviceId) {
+            CloudHomeControl({ cloudOnly: true, botId: this.actor.externalId, deviceId: this.actor.homeDeviceId, onArrived: this.onArrived })
+          }
         }
         if (this.busy) { LoadingProgress().width(32) }
         else if (this.failed || this.more) {
@@ -242,10 +253,10 @@ export struct CloudHistory {
                 if (this.textFor(msg)) { Text(this.textFor(msg)).copyOption(CopyOptions.LocalDevice) }
                 ForEach(msg.content.filter((block: ChatBlock) => !!block.mediaId), (block: ChatBlock) => {
                   Button($r('app.string.vh_media_open')).onClick(() => { void this.openMedia(block.mediaId!); })
-                })
+                }, (block: ChatBlock, index: number) => JSON.stringify([block.mediaId, index]))
               }.alignItems(HorizontalAlign.Start)
             }
-          }, (msg: ChatMessage) => msg.id)
+          }, (msg: ChatMessage) => JSON.stringify([msg.id, msg.revision]))
         }.layoutWeight(1).width('100%').onAreaChange(() => {
           if (this.firstPage && this.rows.length) {
             this.firstPage = false;

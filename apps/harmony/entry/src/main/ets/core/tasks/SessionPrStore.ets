@@ -1,7 +1,7 @@
 import { AppServices } from '../AppServices';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
 import { readStr, recordOrEmpty } from './TaskModels';
-import { PrRow, PR_STATUS_REFRESH_INTERVAL_MS, readPulls } from './prTasks';
+import { PrRow, PR_STATUS_REFRESH_INTERVAL_MS, createPrReader, readPulls } from './prTasks';
 
 type Subscriber = (rows: PrRow[]) => void;
 
@@ -20,6 +20,7 @@ class PrEntry {
 }
 
 class SessionPrStore {
+  private read = createPrReader();
   private owner: string = '';
   private entries: Map<string, PrEntry> = new Map();
   private off: Array<() => void> = [];
@@ -33,6 +34,13 @@ class SessionPrStore {
       clearTimeout(row.timer); row.subscribers.forEach((_detail: boolean, fn: Subscriber): void => fn([]));
     });
     this.entries.clear();
+  }
+  private trim(): void {
+    if (this.entries.size <= 300) return;
+    for (const key of this.entries.keys()) {
+      if (!this.entries.get(key)?.subscribers.size) this.entries.delete(key);
+      if (this.entries.size <= 300) break;
+    }
   }
   private watch(): void {
     if (this.off.length) return;
@@ -57,14 +65,16 @@ class SessionPrStore {
     this.scope(); this.watch();
     const key = JSON.stringify([device, session]);
     const entry = this.entries.get(key) ?? new PrEntry(device, session);
+    this.entries.delete(key);
     this.entries.set(key, entry);
     entry.subscribers.set(fn, detail);
+    this.trim();
     fn(entry.rows);
     if (detail && !entry.detailed) entry.started = 0;
     this.schedule(entry, detail && !entry.detailed);
     return (): void => {
       entry.subscribers.delete(fn);
-      if (!entry.subscribers.size) { clearTimeout(entry.timer); entry.timer = -1; }
+      if (!entry.subscribers.size) { clearTimeout(entry.timer); entry.timer = -1; this.trim(); }
       let active = false;
       this.entries.forEach((row: PrEntry): void => { if (row.subscribers.size) active = true; });
       if (!active) { this.off.forEach((off: () => void): void => off()); this.off = []; }
@@ -93,14 +103,15 @@ class SessionPrStore {
   }
   private async load(row: PrEntry): Promise<void> {
     const app = AppServices.instance, owner = this.owner, revision = row.revision;
-    const current = (): boolean => owner === this.owner && revision === row.revision;
+    const current = (): boolean => owner === this.owner && revision === row.revision && row.subscribers.size > 0;
     row.started = Date.now(); row.loading = true;
     let detail = false;
     row.subscribers.forEach((flag: boolean): void => { if (flag) detail = true; });
     try {
       const rows = await readPulls(row.device, row.session, detail, row.rows,
         (device: string, channel: string, args: Object[]): Promise<Object | undefined> =>
-          app.invokeOwnedModule(device, channel, args, undefined, current));
+          this.read(device, JSON.stringify([owner, app.client.connectionIdentity(device)]), channel,
+            () => app.invokeOwnedModule(device, channel, args, undefined, current)));
       if (!current()) return;
       row.rows = rows; row.detailed = detail;
       row.subscribers.forEach((_flag: boolean, fn: Subscriber): void => fn(rows));

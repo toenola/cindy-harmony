@@ -1,5 +1,7 @@
 {
   "string": [
+    {"name": "v12_project_order", "value": "專案順序"},
+    {"name": "v12_reset", "value": "重設"},
     {"name": "v160_settings_title", "value": "設定"},
     {"name": "v160_settings_online", "value": "Relay 已連線"},
     {"name": "v160_settings_connecting", "value": "正在連線至 Relay"},

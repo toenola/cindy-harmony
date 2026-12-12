@@ -1,3 +1,4 @@
+import { safeErrorMessage } from '../../core/tasks/TaskModels';
 import { AppServices } from '../../core/AppServices';
 import { ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
 import { ChatResourceStore } from '../../core/chat/ChatResourceStore';
@@ -47,7 +48,7 @@ export struct HostMessageCards {
     this.pending = true;
     try { await this.store.perform(step ? 'plan-edit' : 'plan-' + action, input); }
     catch (err) {
-      if (/CONFLICT|REVISION/.test((err as Error).message)) await this.store.refresh();
+      if (/CONFLICT|REVISION/.test(safeErrorMessage(err))) await this.store.refresh();
       this.failed = true;
     } finally { this.pending = false; }
   }
@@ -130,15 +131,15 @@ export struct HostMessageCards {
             ForEach(this.candidates(), (member: GroupMember) => {
               Button(member.name).enabled(member.botId !== step.botId && this.online() && !this.pending)
                 .onClick(() => { void this.act(plan, 'reassign', step, member.botId); })
-            })
+            }, (member: GroupMember) => JSON.stringify([member.botId, member.name]))
           }
         }.alignItems(HorizontalAlign.Start)
-      })
+      }, (step: GroupStep) => JSON.stringify([plan.id, step.position, step]))
       if (this.allowed(plan, 'auto-continue')) {
         Row({ space: 10 }) {
           Text($r('app.string.vh_auto'))
           Toggle({ type: ToggleType.Switch, isOn: plan.autoContinue }).enabled(!this.pending && this.online())
-            .onChange(() => { void this.act(plan, 'auto-continue'); })
+            .onChange((on: boolean) => { if (on !== plan.autoContinue) void this.act(plan, 'auto-continue'); })
         }
       }
       Row({ space: 8 }) {
@@ -159,8 +160,10 @@ export struct HostMessageCards {
         this.planRow(messagePlan(this.store.resource, this.card)!)
       }
       if (this.card.task) { this.taskRow(this.card.task, false) }
-      ForEach(liveTasks(this.card), (task: LiveTask) => { this.taskRow(task, false) })
-      ForEach(privateTasks(this.card, this.store.groupId), (task: LiveTask) => { this.taskRow(task, true) })
+      ForEach(liveTasks(this.card), (task: LiveTask) => { this.taskRow(task, false) },
+        (task: LiveTask) => JSON.stringify([task.taskId, task]))
+      ForEach(privateTasks(this.card, this.store.groupId), (task: LiveTask) => { this.taskRow(task, true) },
+        (task: LiveTask) => JSON.stringify([task.taskId, task]))
     }.width('100%')
   }
 }

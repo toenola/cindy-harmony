@@ -106,7 +106,14 @@ export class WallpaperStore {
     const file = await fs.open(uri, fs.OpenMode.READ_ONLY);
     const choice = new Wall();
     try {
-      const ext = uri.split('.').pop()!.toLowerCase();
+      const path = uri.split(/[?#]/)[0];
+      let ext = /\.([a-z0-9]+)$/i.exec(path)?.[1].toLowerCase() ?? '';
+      if (!['jpg','jpeg','png','webp','gif','heic','heif','bmp','avif','mp4','mov','m4v'].includes(ext)) {
+        const source = image.createImageSource(file.fd);
+        try { ext = (await source.getImageInfo()).mimeType.split('/')[1]; }
+        finally { await source.release(); }
+        if (!/^[a-z0-9]+$/.test(ext)) throw new Error('media');
+      }
       choice.video = ['mp4','mov','m4v'].includes(ext);
       const size = (await fs.stat(file.fd)).size;
       if (size > (choice.video ? 100 : 20) * 1048576) throw new Error('large');

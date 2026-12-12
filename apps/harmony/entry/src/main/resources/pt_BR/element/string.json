@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v12_project_order", "value": "Ordem dos projetos"},
     {"name": "v142_automation_create", "value": "Nova"},
     {"name": "v142_automation_edit", "value": "Editar"},
     {"name": "v142_automation_save", "value": "Salvar"},
