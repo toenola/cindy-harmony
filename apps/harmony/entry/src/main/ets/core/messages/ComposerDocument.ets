@@ -224,6 +224,21 @@ function validNode(node: ComposerNode): boolean {
 }
 
 /** TextArea 的普通文本变化只替换变化区；区外原子节点继续保留。 */
+export function applyRemoteSyncedDraftText(document: ComposerDocument, text: string): ComposerDocument {
+  const projected = composerDocumentProjectedText(document);
+  if (projected === text) return document;
+  if (!projected.trim()) {
+    const quotes = document.nodes.filter((node: ComposerNode): boolean => node.type === 'quote');
+    if (quotes.length > 0) {
+      if (!text.trim()) return document;
+      const next = new ComposerDocument();
+      next.nodes = quotes.concat([textNode(text)]);
+      return normalizeComposerDocument(next);
+    }
+  }
+  return textComposerDocument(text);
+}
+
 export function reconcileComposerProjectedText(document: ComposerDocument, nextText: string,
   detectLongPaste: boolean = false): ComposerDocument {
   if (nextText.length === 0) {

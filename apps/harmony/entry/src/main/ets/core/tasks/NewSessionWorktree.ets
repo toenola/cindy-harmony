@@ -92,6 +92,7 @@ export interface WorktreeReservation {
   recoveryKey: string;
   baseRepo: string;
   sourceBranch: string;
+  sparseProfile?: string;
   name: string;
 }
 

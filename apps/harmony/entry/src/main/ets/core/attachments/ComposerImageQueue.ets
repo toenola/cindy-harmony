@@ -169,6 +169,12 @@ export class ComposerImageQueue {
    * 这里故意只接收稳定 localId，而不是依赖 @Prop 传递的对象引用；ArkUI
    * 可能在一帧之间复制附件对象，引用相等不能证明它仍是队列中的真实条目。
    */
+  handOffUploads(): void {
+    for (const item of this.swapTray([])) {
+      void item.uploadTask.finally((): void => this.releaseManaged(item.uri));
+    }
+  }
+
   removeSent(sentLocalIds: string[]): void {
     const sent = new Set<string>();
     for (let i = 0; i < sentLocalIds.length; i++) {
@@ -317,7 +323,7 @@ export class ComposerImageQueue {
 
   private isCurrentUpload(image: ComposerImage, revision: number): boolean {
     return isUploadRevisionCurrent(
-      image.uploadRevision, revision, image.removed, this.images.indexOf(image) >= 0);
+      image.uploadRevision, revision, image.removed, image.creationOwned || this.images.indexOf(image) >= 0);
   }
 
   private startUpload(image: ComposerImage, index: number, preserveName: boolean = false): void {
@@ -328,14 +334,15 @@ export class ComposerImageQueue {
     image.uploadRevision += 1;
     const revision = image.uploadRevision;
     this.emit();
-    buildImageCandidate(image.uri, index).then((candidate) => {
+    const device = this.targetDevice();
+    image.uploadTask = buildImageCandidate(image.uri, index).then((candidate) => {
       if (!this.isCurrentUpload(image, revision)) throw new Error('stale image upload');
       if (previousName.length > 0) candidate.name = previousName;
       image.name = candidate.name;
       return AppServices.instance.auth.getAccessToken().then((token: string | null) => {
         if (!this.isCurrentUpload(image, revision)) throw new Error('stale image upload');
         if (token === null || token.length === 0) throw new Error('未登录');
-        return uploadImage(candidate, token, this.targetDevice());
+        return uploadImage(candidate, token, device);
       });
     }).then((ref: RemoteImageRef) => {
       if (!this.isCurrentUpload(image, revision)) {

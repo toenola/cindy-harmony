@@ -2,7 +2,8 @@ import { CreationAttachmentFiles } from './CreationAttachmentFiles';
 import { ComposerImage, ComposerFile } from './ComposerAttachmentItems';
 import { RemoteImageRef, RemoteSerializedAttachment } from './AttachmentModels';
 import { buildImageCandidate } from './ImagePicker';
-import { uploadImage, uploadDocument } from './AttachmentUpload';
+import { parseAttachmentOssRef } from './AttachmentOssRef';
+import { deleteUpload, uploadImage, uploadDocument } from './AttachmentUpload';
 export class NewSessionAttachmentAccess {
   token: () => Promise<string | null> = (): Promise<string | null> => Promise.resolve(null);
   rememberImage: (deviceId: string, url: string, uri: string) => void =
@@ -14,22 +15,38 @@ export class NewSessionAttachments {
   images: ComposerImage[];
   files: ComposerFile[];
   private device: string;
+  private original?: NewSessionAttachments;
   failureText: string = '';
   constructor(device: string, images: ComposerImage[], files: ComposerFile[]) {
     this.device = device; this.images = images.slice(); this.files = files.slice();
   }
   claim(): void {
+    this.original?.claim();
     for (const image of this.images) image.creationOwned = true;
     for (const file of this.files) file.creationOwned = true;
   }
   release(): void {
+    this.original?.release();
     for (const image of this.images) image.creationOwned = false;
     for (const file of this.files) file.creationOwned = false;
   }
   cancel(): void {
+    this.original?.cancel();
     for (const image of this.images) { image.removed = true; image.uploadRevision += 1; }
     for (const file of this.files) { file.removed = true; file.uploadRevision += 1; }
   }
+  async discardUploads(access: NewSessionAttachmentAccess): Promise<void> {
+    this.cancel();
+    const refs = this.images.map((image: ComposerImage): string => image.ref?.url ?? '')
+      .concat(this.files.map((file: ComposerFile): string => file.ref?.path ?? ''));
+    const token = await access.token();
+    if (!token) return;
+    for (const ref of refs) {
+      const parsed = parseAttachmentOssRef(ref);
+      if (parsed?.ossKey) await deleteUpload(parsed.ossKey, token);
+    }
+  }
+
   previewImages(): RemoteImageRef[] {
     return this.images.map((image: ComposerImage): RemoteImageRef => {
       if (image.ref !== null) return image.ref;
@@ -52,6 +69,14 @@ export class NewSessionAttachments {
       image.name = source.name; image.ref = source.ref;
       image.status = image.ref === null ? 'failed' : 'ready';
       image.uri = image.ref === null ? await files.copy(sessionId, index++, source.uri) : source.uri;
+      if (source.status === 'uploading' || source.ref !== null) {
+        image.status = 'uploading';
+        image.uploadTask = source.uploadTask.then((): void => {
+          image.ref = source.ref;
+          image.status = source.status;
+          image.name = source.name;
+        });
+      }
       images.push(image);
     }
     for (const source of this.files) {
@@ -59,10 +84,19 @@ export class NewSessionAttachments {
       document.name = source.name; document.size = source.size; document.ref = source.ref;
       document.status = document.ref === null ? 'failed' : 'ready';
       document.uri = document.ref === null ? await files.copy(sessionId, index++, source.uri) : source.uri;
+      if (source.status === 'uploading' || source.ref !== null) {
+        document.status = 'uploading';
+        document.uploadTask = source.uploadTask.then((): void => {
+          document.ref = source.ref;
+          document.status = source.status;
+          document.name = source.name;
+        });
+      }
       documents.push(document);
     }
     const result = new NewSessionAttachments(this.device, images, documents);
     result.failureText = this.failureText;
+    result.original = this;
     return result;
   }
 
@@ -99,7 +133,11 @@ export class NewSessionAttachments {
           if (image.name) candidate.name = image.name;
           return uploadImage(candidate, token, this.device);
         }).then((ref: RemoteImageRef): void => {
-          if (!current()) return;
+          if (!current()) {
+            const parsed = parseAttachmentOssRef(ref.url);
+            if (parsed?.ossKey) void deleteUpload(parsed.ossKey, token).catch((): void => {});
+            return;
+          }
           image.ref = ref; image.status = 'ready';
         }, (error: Error): void => { image.status = 'failed'; throw error; });
       }
@@ -107,7 +145,11 @@ export class NewSessionAttachments {
         if (file.status !== 'failed' && file.status !== 'local') continue;
         file.status = 'uploading';
         file.uploadTask = uploadDocument(file.uri, file.name, token, this.device).then((ref: RemoteSerializedAttachment): void => {
-          if (!current()) return;
+          if (!current()) {
+            const parsed = parseAttachmentOssRef(ref.path);
+            if (parsed?.ossKey) void deleteUpload(parsed.ossKey, token).catch((): void => {});
+            return;
+          }
           file.ref = ref; file.status = 'ready';
         }, (error: Error): void => { file.status = 'failed'; throw error; });
       }
@@ -116,6 +158,7 @@ export class NewSessionAttachments {
       .concat(this.files.map((file: ComposerFile): Promise<void> => file.uploadTask));
     // Wait for every original upload before offering an editable recovery tray.
     await Promise.allSettled(pending);
+    this.original = undefined;
     if (!current()) return;
     for (const image of this.images) {
       if (image.ref !== null) access.rememberImage(this.device, image.ref.url, image.uri);

@@ -188,6 +188,7 @@ export class NewSessionEditDraft {
 }
 
 export class NewSessionCreationStore {
+  private unsupportedAtomicEpochs: Map<string, string> = new Map();
   private client: DlClient | undefined = undefined;
   private tasksStore: TaskStore | undefined = undefined;
   private inputQueue: InputQueueStore | undefined = undefined;
@@ -226,6 +227,7 @@ export class NewSessionCreationStore {
     linkOpener: (deviceId: string) => Promise<void>,
     targetReady: (deviceId: string) => boolean = (_deviceId: string): boolean => true,
   ): void {
+    if (this.client !== client) this.unsupportedAtomicEpochs.clear();
     this.client = client;
     this.tasksStore = tasksStore;
     this.inputQueue = inputQueue;
@@ -722,7 +724,22 @@ export class NewSessionCreationStore {
     let sessionClaimed = confirmedSession !== undefined;
     try {
       const initial = this.durableRecord(task);
-      const alreadyAccepted = initial?.firstAccepted === true;
+      let alreadyAccepted = initial?.firstAccepted === true;
+      if (!alreadyAccepted && confirmedSession && task.params.intent?.atomicAttempted) {
+        const status = readStr(confirmedSession, 'status');
+        if (status === 'archived' || status === 'deleted') {
+          this.finishInactiveCreation(task, confirmedSession);
+          return;
+        }
+        const verdict = await this.probeFirstMessageDelivery(task);
+        if (!this.isCurrent(task)) return;
+        if (verdict === 'unknown') throw new Error('首条消息状态尚未确认，请核对任务内容');
+        if (verdict !== 'missing') {
+          alreadyAccepted = true;
+          this.inputQueue?.acceptCreationFirst(task.deviceId, task.sessionId, task.firstMessageClientId);
+          this.noteInputAccepted(task.deviceId, task.sessionId, task.firstMessageClientId);
+        }
+      }
       if (!alreadyAccepted && !initial?.sendStarted && task.params.attachments !== null) {
         await task.params.attachments.prepare((): boolean => this.isCurrent(task), this.attachmentAccess);
         if (!this.isCurrent(task)) return;
@@ -759,7 +776,18 @@ export class NewSessionCreationStore {
         && task.session.agentKind !== 'acp' && task.params.prepareWorktree === undefined) {
         task.params.createOptions['deferRuntimeStart'] = true;
       }
-      const created = confirmedSession ?? await this.createSessionIdempotent(task);
+      const atomic = !alreadyAccepted && !initial?.sendStarted && initial !== undefined && !task.params.beforeFirstInput
+        && !task.params.legacyPlanRestore && !confirmedSession ? await this.createAndEnqueue(task) : undefined;
+      if (!this.isCurrent(task)) return;
+      if (atomic !== undefined) {
+        const status = readStr(atomic, 'status');
+        if (status === 'deleted' || status === 'archived') {
+          this.finishInactiveCreation(task, exactNewSessionRecord(atomic['session'], task.sessionId));
+          return;
+        }
+        alreadyAccepted = true;
+      }
+      const created = confirmedSession ?? atomic ?? await this.createSessionIdempotent(task);
       sessionClaimed = true;
       task.params.prepareRuntime = undefined;
       if ((worktreeStarted || task.params.intent?.worktree !== undefined) && task.params.finishWorktree !== undefined) {
@@ -769,7 +797,7 @@ export class NewSessionCreationStore {
         } finally { task.worktreeSettling = false; }
       }
       if (!this.isCurrent(task)) return;
-      await this.adoptCreatedSession(task, created, confirmedSession);
+      await this.adoptCreatedSession(task, created, confirmedSession ?? exactNewSessionRecord(created['session'], task.sessionId));
       if (!this.isCurrent(task)) return;
       if (!alreadyAccepted && !initial?.sendStarted && task.params.beforeFirstInput !== undefined) await task.params.beforeFirstInput();
       if (!this.isCurrent(task)) return;
@@ -894,6 +922,52 @@ export class NewSessionCreationStore {
         }
       }
     }
+  }
+
+  private finishInactiveCreation(task: NewSessionCreationTask, session?: Record<string, Object>): void {
+    this.inputQueue?.releaseCreation(task.deviceId, task.sessionId, task.firstMessageClientId);
+    this.dismiss(task.sessionId, true, false);
+    if (session && readStr(session, 'status') === 'archived') this.tasksStore?.upsertSession(task.deviceId, parseSession(session));
+    task.params.releaseAssets?.();
+  }
+
+  private async createAndEnqueue(task: NewSessionCreationTask): Promise<Record<string, Object> | undefined> {
+    const epoch = this.client?.connectionIdentity(task.deviceId);
+    if (epoch === undefined || this.unsupportedAtomicEpochs.get(task.deviceId) === epoch) return undefined;
+    const record = this.durableRecord(task);
+    if (!record || !this.inputQueue) throw new Error('NEW_SESSION_RESERVATION_MISSING');
+    const request = JSON.parse(JSON.stringify(task.params.createOptions)) as Record<string, Object>;
+    const first = JSON.parse(JSON.stringify(record.item)) as Record<string, Object>;
+    const opts: Record<string, Object> = first['createOpts'] as Record<string, Object> ?? {};
+    opts['planMode'] = task.params.planModeArm;
+    first['createOpts'] = opts;
+    first['durableDelivery'] = true;
+    request['id'] = task.sessionId;
+    request['deferRuntimeStart'] = true;
+    if (task.params.planModeArm) request['planMode'] = true;
+    request['firstMessage'] = first;
+    const enqueue: Record<string, Object> = { 'sendAtMs': Date.now() };
+    request['enqueueOpts'] = enqueue;
+    const authority = this.inputQueue.captureAuthorityEpoch(task.sessionId);
+    let response: Record<string, Object>;
+    try {
+      response = await this.invoke(task, DlChannels.CREATE_AND_ENQUEUE, [request]) as Record<string, Object>;
+    } catch (error) {
+      const message = safeErrorMessage(error);
+      if (/CHANNEL_NOT_ALLOWED|UNKNOWN_CHANNEL|no local IPC handler/.test(message)) {
+        this.unsupportedAtomicEpochs.set(task.deviceId, epoch);
+        return undefined;
+      }
+      if (message.includes('UNSUPPORTED_CAPABILITY')) return undefined;
+      throw error as Error;
+    }
+    if (!response || readStr(response, 'sessionId') !== task.sessionId) throw new Error('电脑返回了不匹配的任务信息');
+    const status = readStr(response, 'status');
+    if (status === 'accepted') {
+      this.inputQueue.acceptAtomicCreation(task.deviceId, task.sessionId, task.firstMessageClientId, response['projection'], authority);
+      this.noteInputAccepted(task.deviceId, task.sessionId, task.firstMessageClientId);
+    } else if (status !== 'deleted' && status !== 'archived') throw new Error('NEW_SESSION_FIRST_INPUT_UNCONFIRMED');
+    return response;
   }
 
   private async createSessionIdempotent(
@@ -1191,9 +1265,10 @@ export class NewSessionCreationStore {
     options.args = args;
     options.preSend = (): void => {
       if (!this.isCurrent(task)) throw new Error('新任务创建已取消');
-      if (channel === DlChannels.MAKER_CREATE_SESSION && task.params.intent !== null) {
+      if ((channel === DlChannels.MAKER_CREATE_SESSION || channel === DlChannels.CREATE_AND_ENQUEUE) && task.params.intent !== null) {
         task.hostCreateAttempted = true;
         task.params.intent.createAttempted = true;
+        task.params.intent.atomicAttempted = channel === DlChannels.CREATE_AND_ENQUEUE;
         this.checkpoint(task);
       }
     };

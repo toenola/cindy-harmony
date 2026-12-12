@@ -1,3 +1,4 @@
+import { resolveInvokePriority } from './portable/index';
 import { DlError } from './DlProtocol';
 
 const MAX_ACTIVE = 12;
@@ -5,23 +6,8 @@ const MAX_BACKGROUND_ACTIVE = 4;
 const MAX_QUEUED = 128;
 const MAX_BACKGROUND_QUEUED = 96;
 
-const BACKGROUND_INVOKE_CHANNELS: string[] = [
-  'local-db:project-aliases:list',
-  'sidebar-settings:get-project-aliases',
-  'sidebar-settings:get-project-icon-image',
-  'sidebar-settings:get-project-auto-icon',
-  'git-context:pr-refs:list',
-  'git-context:pr-status',
-  'maker:schedule:list-sidebar-index-runs',
-  'maker:list-plugin-engines',
-  'local-db:orca-workflows:list-workers-by-lead',
-  'maker:usage:device-rows',
-  'maker:session-background-activity',
-  'maker:session-background-tasks:list',
-];
-
-export function isBackgroundInvoke(channel: string): boolean {
-  return BACKGROUND_INVOKE_CHANNELS.indexOf(channel) >= 0;
+export function isBackgroundInvoke(channel: string, args: Object[] = []): boolean {
+  return resolveInvokePriority(channel, undefined, args) === 'background';
 }
 
 export function bypassInvokeScheduling(channel: string, args: Object[]): boolean {
@@ -59,12 +45,14 @@ export function invokePhysicalPeerId(peerId: string): string {
 class InvokeJob {
   peerId: string = '';
   background: boolean = false;
+  interactive: boolean = false;
   start: () => void = () => {};
   cancel: (error: DlError) => void = (_error: DlError) => {};
 }
 
 class PeerQueue {
   active: number = 0;
+  interactive: number = 0;
   background: number = 0;
   jobs: InvokeJob[] = [];
 }
@@ -77,7 +65,12 @@ export class InvokeScheduler {
     this.now = now;
   }
 
-  run<T>(peerId: string, background: boolean, waitMs: number, run: () => Promise<T>): Promise<T> {
+  hasForegroundBacklog(peerId: string): boolean {
+    const state = this.peers.get(invokePhysicalPeerId(peerId));
+    return state !== undefined && (state.interactive > 0 || state.jobs.some((job: InvokeJob) => !job.background));
+  }
+
+  run<T>(peerId: string, background: boolean, waitMs: number, run: () => Promise<T>, interactive: boolean = false): Promise<T> {
     const deviceId = invokePhysicalPeerId(peerId);
     let peer = this.peers.get(deviceId);
     if (peer === undefined) {
@@ -85,7 +78,7 @@ export class InvokeScheduler {
       this.peers.set(deviceId, peer);
     }
     const state = peer;
-    if (state.jobs.length >= (background ? MAX_BACKGROUND_QUEUED : MAX_QUEUED)) {
+    if (state.jobs.length >= (background ? MAX_BACKGROUND_QUEUED : MAX_QUEUED) && !(interactive && state.active < MAX_ACTIVE + 2)) {
       return Promise.reject(new DlError('BACKPRESSURE', 'local remote invoke queue is full'));
     }
     return new Promise<T>((resolve, reject) => {
@@ -94,6 +87,7 @@ export class InvokeScheduler {
       let timer: number = -1;
       job.peerId = peerId;
       job.background = background;
+      job.interactive = interactive;
       job.cancel = (error: DlError): void => {
         if (timer >= 0) clearTimeout(timer);
         reject(new DlError(error.code, error.message));
@@ -105,6 +99,7 @@ export class InvokeScheduler {
           return;
         }
         state.active += 1;
+        if (interactive) state.interactive += 1;
         if (background) state.background += 1;
         let result: Promise<T>;
         try {
@@ -114,6 +109,7 @@ export class InvokeScheduler {
         }
         void result.then(resolve, reject).finally(() => {
           state.active -= 1;
+          if (interactive) state.interactive -= 1;
           if (background) state.background -= 1;
           this.drain(deviceId, state);
         });
@@ -158,8 +154,10 @@ export class InvokeScheduler {
   }
 
   private drain(peerId: string, state: PeerQueue): void {
-    while (state.active < MAX_ACTIVE && state.jobs.length > 0) {
-      let index = state.jobs.findIndex((job: InvokeJob) => !job.background);
+    while (state.active < MAX_ACTIVE + 2 && state.jobs.length > 0) {
+      let index = state.jobs.findIndex((job: InvokeJob) => job.interactive);
+      if (index < 0 && state.active >= MAX_ACTIVE) break;
+      if (index < 0) index = state.jobs.findIndex((job: InvokeJob) => !job.background);
       if (index < 0) {
         if (state.background >= MAX_BACKGROUND_ACTIVE) break;
         index = 0;

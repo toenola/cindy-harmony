@@ -158,6 +158,7 @@ import {
   serializeComposerDocument,
   composerDocumentProjectedText,
   composerDocumentToStorage,
+  applyRemoteSyncedDraftText,
   reconcileComposerProjectedText,
   emptyComposerDocument,
 } from '../core/messages/ComposerDocument';
@@ -751,7 +752,10 @@ export struct NewSessionPageContent {
       ports.paused = (): boolean => this.draftSyncExcluded || this.incomingBusy || this.incomingDelivery !== null
         || incomingComposerReceipts(this.newSessionDocument).length > 0;
       ports.composing = (): boolean => this.draftComposing;
-      ports.applyText = (text: string): void => { this.applyNewSessionInput(text, false); };
+      ports.applyText = (text: string): void => {
+        this.newSessionDocument = applyRemoteSyncedDraftText(this.newSessionDocument, text);
+        this.applyNewSessionInput(text, false);
+      };
       ports.applyAttachments = (attachments: DraftAttachment[], previous: string[]): void => {
         const tray = mergeDraftTray(this.composerImages, this.fileQueue.files, attachments, previous);
         this.composerImages = tray.images;

@@ -6,7 +6,7 @@ import { REQUEST_TIMEOUT_MS } from './DlProtocol';
  */
 export function resolveInvokeTimeoutMs(channel: string, explicit: number | undefined): number {
   if (explicit !== undefined && Number.isFinite(explicit) && explicit > 0) return explicit;
-  if (channel === 'maker:create-session') return 120_000;
+  if (channel === 'maker:create-session' || channel === 'maker:session:create-and-enqueue') return 120_000;
   if (channel === 'maker:compact-session') return 660_000;
   if (channel === 'maker:predict-prompt') return 45_000;
   return REQUEST_TIMEOUT_MS;

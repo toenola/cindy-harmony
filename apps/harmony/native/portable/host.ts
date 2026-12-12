@@ -211,3 +211,11 @@ export function installUrlParser(parse, query) {
     constructor(value) { Object.assign(this, JSON.parse(parse(value))); }
   };
 }
+
+import { CONTROLLER_COALESCIBLE_LISTING_CHANNELS, normalizeRemoteListingArgsKey } from '../../../../packages/device-link/src/invokePolicy';
+export { isControllerCoalescibleListingChannel, resolveInvokePriority, isViewPackageBlockRequest } from '../../../../packages/device-link/src/invokePolicy';
+
+export function listingFlightKey(channel: string, args: unknown[]): string {
+  const normalized = normalizeRemoteListingArgsKey(channel, args, { allowedChannels: CONTROLLER_COALESCIBLE_LISTING_CHANNELS });
+  return normalized && !normalized.fresh ? normalized.key : '';
+}

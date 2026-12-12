@@ -493,6 +493,7 @@ export class AppServices {
     });
     this.interactions.setLinkOpener((deviceId: string) => this.openLink(deviceId));
     this.goals.setLinkOpener((deviceId: string) => this.openLink(deviceId));
+    this.inputQueue.attachmentAccess = this.newSessionCreations.attachmentAccess;
     this.newSessionCreations.attachmentAccess.token = (): Promise<string | null> => this.auth.getAccessToken();
     this.newSessionCreations.attachmentAccess.rememberImage = (deviceId: string, url: string, uri: string): void =>
       this.localAttachmentPreviews.remember(deviceId, url, uri);
