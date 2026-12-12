@@ -425,8 +425,9 @@ export class AppServices {
         (deviceId: string) => this.tasks.getSessions(deviceId),
       ));
     });
-    this.auth.setLogoutCleanup(async (): Promise<void> => {
-      await this.composerAttachmentDrafts.clearAll();
+    this.auth.setLogoutCleanup(async (switching: boolean): Promise<void> => {
+      if (switching) this.client.stop();
+      else await this.composerAttachmentDrafts.clearAll();
       this.accountClientsRestored = true;
       this.teammateDisplayEpoch = -1;
       const teammateDisplayCleared = this.teammateDisplayCache.clear();
@@ -461,8 +462,11 @@ export class AppServices {
       this.newSessionCreations.clearAll(false);
       this.localAttachmentPreviews.clear();
       this.inputQueue.clearAll();
-      this.clearCreationAssets();
-      this.inputQueue.clearPersistent();
+      if (switching) this.inputQueue.setAccountScope('');
+      else {
+        this.clearCreationAssets();
+        this.inputQueue.clearPersistent();
+      }
       this.interactions.clearAll();
       await this.messages.clearAllCachedSessions();
       await this.taskListSnapshot.clear();

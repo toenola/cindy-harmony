@@ -1,3 +1,6 @@
+import { AppearanceControls } from '../components/auth/AppearanceControls';
+import { AccountControls } from '../components/auth/AccountControls';
+import { legalLink } from '../core/auth/LoginFlow';
 import { ProviderSharesPanel } from '../components/ProviderSharesPanel';
 import { UiSegmented } from '../components/common/UiSegmented';
 import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, READING_SIZE_KEY, readingFont, readingStatusColor, StatusTone } from '../core/settings/ReadingAppearance';
@@ -476,17 +479,7 @@ struct SettingsPage {
       ? 'https://share.cindy.app/g/cindy' : 'https://share.cindy.com.cn/g/cindy');
   }
 
-  private privacyPolicyUrl(): string {
-    return AppConfig.region === 'global'
-      ? 'https://protocol.xd.com/cindy/privacy.html'
-      : 'https://protocol.xd.cn/cindy/privacy-1.0.html';
-  }
 
-  private userAgreementUrl(): string {
-    return AppConfig.region === 'global'
-      ? 'https://protocol.xd.com/cindy/agreement-1.0.html'
-      : 'https://protocol.xd.cn/cindy/agreement.html';
-  }
 
   private relayLabel(): string {
     if (this.relayStatus === 'online') return 'Relay 已连接';
@@ -561,6 +554,7 @@ struct SettingsPage {
       );
       await AppServices.instance.auth.completeAccountDeletion();
       uiToast(this.getUIContext(), '账号注销已提交');
+      router.clear();
       router.replaceUrl({ url: 'pages/LoginPage' });
     } catch (e) {
       this.deletionError = this.errorText(e, '操作未完成，请稍后重试。');
@@ -591,6 +585,7 @@ struct SettingsPage {
     AppServices.instance.client.stop();
     AppServices.instance.auth.logout().then(() => {
       uiToast(this.getUIContext(), '已退出登录');
+      router.clear();
       router.replaceUrl({ url: 'pages/LoginPage' });
     }).catch(() => {
       this.loggingOut = false;
@@ -834,12 +829,12 @@ struct SettingsPage {
       this.settingsDivider()
       UiListRow({
         label: $r('app.string.settings_audit_privacy'), showChevron: true,
-        onRowClick: () => this.openExternal(this.privacyPolicyUrl()),
+        onRowClick: () => this.openExternal(legalLink(true)),
       })
       this.settingsDivider()
       UiListRow({
         label: $r('app.string.settings_audit_agreement'), showChevron: true,
-        onRowClick: () => this.openExternal(this.userAgreementUrl()),
+        onRowClick: () => this.openExternal(legalLink(false)),
       })
       this.settingsDivider()
       UiListRow({ label: $r('app.string.v151_official_feedback'),
@@ -870,7 +865,7 @@ struct SettingsPage {
         .fontColor($r('app.color.text_secondary'))
         .width('100%')
         .padding({ left: 12, right: 12 })
-      UiActionButton({ label: this.loggingOut ? '退出中' : '退出登录', kind: UiActionKind.Danger, actionEnabled: !this.loggingOut, onAction: () => this.logout() }).width('100%')
+      UiActionButton({ label: this.loggingOut ? '退出中' : '退出所有账号', kind: UiActionKind.Danger, actionEnabled: !this.loggingOut, onAction: () => this.logout() }).width('100%')
     }
   }
 
@@ -913,6 +908,7 @@ struct SettingsPage {
   private homeList() {
     Column({ space: 20 }) {
       this.accountHeader()
+      AccountControls()
 
       UiCard({ inset: 0, outlined: true }) {
         ForEach(SETTINGS_CATEGORIES, (category: string, index: number) => {
@@ -935,6 +931,7 @@ struct SettingsPage {
       if (this.category === 'notifications') {
         this.notificationsGroup()
       } else if (this.category === 'appearance') {
+        AppearanceControls()
         this.readingAppearanceGroup()
       } else if (this.category === 'voice') {
         this.voiceGroup()
