@@ -1344,7 +1344,7 @@ export class AppServices {
       'device-link:remote-terminal:v1', 'maker:machine:status', 'device-link:peer-app-update:v1',
       'maker:remote-resources:manifest', 'maker:remote-resources:list',
       'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task',
-      'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript',
+      'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript', 'maker:pi-subagent:control',
       'maker:schedule:list', 'maker:schedule:get', 'maker:schedule:list-runs',
       'maker:schedule:mark-run-read', 'maker:schedule:mark-schedule-runs-read', 'maker:schedule:delete-run',
       'maker:schedule:create', 'maker:schedule:update', 'maker:schedule:get-inflight-count',

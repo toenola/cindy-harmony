@@ -1,3 +1,6 @@
+import { dispatchSnapshot, memberPatch } from '../main/ets/core/tasks/OrcaAssignment';
+import { RemoteMessage, RemoteSession, parseMessage } from '../main/ets/core/tasks/TaskModels';
+import { PiChild, piActions } from '../main/ets/core/messages/SubagentConversation';
 import { BranchPreference, pushedWorktreeToggle, restoreVariant, checkoutState, runCheckout } from '../main/ets/core/tasks/WorktreeActions';
 import { prepareMobileQueuedSessionReferences, buildMobileSessionMessageDeepLink } from '../main/ets/core/messages/portable/sessionReferences';
 import { describe, expect, it } from '@ohos/hypium';
@@ -8,6 +11,47 @@ import { searchedRoutes } from '../main/ets/core/model-routing/ModelPickerSearch
 
 export default function v160TaskDetailsTests(): void {
   describe('V160TaskDetails', () => {
+    it('keeps spoken turns in history but omits empty calls', 0, () => {
+      const data: Record<string, Object> = JSON.parse('{"role":"system","agentMeta":{"voiceCall":{"turns":[{"text":"你好"}],"handoffs":[]}}}');
+      expect(parseMessage(data).voiceCall?.turns[0].text).assertEqual('你好');
+      data['agentMeta'] = JSON.parse('{"voiceCall":{"endedAt":100,"turns":[],"handoffs":[]}}');
+      expect(parseMessage(data).voiceCall === undefined).assertTrue();
+    });
+
+    it('keeps assignment snapshots distinct and before the recent history boundary', 0, () => {
+      const rows: RemoteMessage[] = [];
+      for (let i = 1; i <= 9; i++) {
+        const row = new RemoteMessage();
+        row.role = 'user';
+        row.createdAt = new Date(i * 2000).toISOString();
+        rows.push(row);
+      }
+      const used = new Set<number>();
+      const first = dispatchSnapshot(rows, new RemoteSession(), true, used, 20000, 1);
+      used.add(first);
+      const next = dispatchSnapshot(rows, new RemoteSession(), true, used, 20000, 1);
+      expect(next !== first && next > 2000 && next <= 4000).assertTrue();
+    });
+
+    it('submits only changed nonempty member fields', 0, () => {
+      const patch = memberPatch(' ', ' Tester ', 'developer', 'old');
+      expect(JSON.stringify(patch)).assertEqual('{"label":"tester"}');
+      expect(Object.keys(memberPatch('developer', 'DEV', 'developer', 'dev')).length).assertEqual(0);
+    });
+
+    it('does not steer a child with output or control a completed child', 0, () => {
+      const run: Record<string, Object> = JSON.parse('{"provider":"pi","status":"running","capabilities":{"steer":true,"stop":true,"resume":true}}');
+      const child = new PiChild();
+      child.status = 'running';
+      child.output = 'done';
+      expect(piActions(run, child, true).join(',')).assertEqual('follow_up,stop');
+      child.status = 'completed';
+      expect(piActions(run, child, true).length).assertEqual(0);
+      run['status'] = 'completed';
+      expect(piActions(run, child, false).length).assertEqual(0);
+      expect(piActions(run, child, true).join(',')).assertEqual('resume');
+    });
+
     it('isolates branch changes by repository and revision', 0, () => {
       const pref = new BranchPreference();
       expect(pref.accept('a', JSON.parse('{"baseRepo":"a","revision":2,"sourceBranch":"main"}'))).assertTrue();

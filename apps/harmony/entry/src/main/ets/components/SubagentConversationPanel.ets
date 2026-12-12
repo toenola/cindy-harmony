@@ -1,3 +1,6 @@
+import { PiChild, piActions } from '../core/messages/SubagentConversation';
+import { recordOrEmpty, readStr, readNum } from '../core/tasks/TaskModels';
+import { UiActionButton } from './common/UiActions';
 import { AppServices } from '../core/AppServices';
 import { SubagentConversationState, SubagentConversationStore, SubagentConversationRow, SubagentEntry } from '../core/messages/SubagentConversation';
 import { uiFontSize, uiLineHeight, UI_RADIUS_CONTROL } from './UiKit';
@@ -17,7 +20,86 @@ export struct SubagentConversationPanel {
   private timer: number = -1;
   private unsubscribe?: () => void;
   private pollGeneration: number = 0;
+  @State private child: string = '';
+  @State private draft: string = '';
+  @State private sending: boolean = false;
+  @State private notice: string = '';
+  private drafts: Map<string, string> = new Map();
   private alive: boolean = false;
+
+  private childrenList(): PiChild[] {
+    return (this.state.run['children'] as PiChild[]) ?? [];
+  }
+
+  private chosen(): PiChild | undefined {
+    return this.childrenList().find((entry: PiChild) => entry.id === this.child);
+  }
+
+  private pickChild(id: string): void {
+    this.child = id;
+    this.draft = this.drafts.get(id) ?? '';
+    this.notice = '';
+  }
+
+  private visibleRows(): SubagentConversationRow[] {
+    const aliases = this.chosen()?.identityAliases ?? [];
+    return this.state.rows.filter((row: SubagentConversationRow): boolean => !this.child || !row.childId
+      || row.childId === this.child || aliases.includes(row.childId));
+  }
+
+  private actions(): string[] {
+    if (this.child && !this.chosen()) return [];
+    const parent = AppServices.instance.tasks.findSessionById(this.sessionId, this.deviceId);
+    return piActions(this.state.run, this.chosen(), parent?.agentKind === 'pi');
+  }
+
+  private async control(action: string): Promise<void> {
+    const app = AppServices.instance;
+    const current = (): boolean => this.alive && app.appInForeground && this.epoch === app.auth.sessionEpoch;
+    if (!current() || this.sending || !this.actions().includes(action) || (action !== 'stop' && !this.draft.trim())) return;
+    const run = this.state.run;
+    const arg: Record<string, Object> = { 'sessionId': this.sessionId, 'action': action,
+      'taskId': run['parentToolUseId'] ?? run['logicalAgentId'] };
+    if (this.child) arg['childId'] = this.child;
+    if (action !== 'stop') arg['message'] = this.draft.trim();
+    this.sending = true;
+    this.notice = '';
+    try {
+      const reply = recordOrEmpty(await app.invokeOwnedModule(this.deviceId, 'maker:pi-subagent:control', [arg], undefined, current));
+      if (!current()) return;
+      if (reply['ok'] !== true || readNum(reply, 'controlled', 0) <= 0) throw new Error('未找到可控制的子任务');
+      if (action !== 'stop') { this.draft = ''; this.drafts.delete(this.child); }
+      await this.store?.refresh();
+    } catch (error) {
+      const message = (error as Error).message;
+      if (current()) this.notice = message.includes('CHANNEL_NOT_ALLOWED') ? '此电脑需升级才能控制子任务'
+        : action === 'stop' && /INVOKE_TIMEOUT|BACKPRESSURE|LINK_NOT_OPEN|PEER_RESET|NOT_CONNECTED|DEVICE_OFFLINE|DEVICE_LINK_TIMEOUT|DEVICE_LINK_BUSY|DbClient not ready/.test(message)
+          ? '无法连接电脑，停止结果未确认' : message;
+    } finally { this.sending = false; }
+  }
+
+  @Builder
+  controls() {
+    Flex({ wrap: FlexWrap.Wrap }) {
+      UiActionButton({ label: this.child ? '总览' : '✓ 总览', actionEnabled: !this.sending, onAction: () => this.pickChild('') })
+      ForEach(this.childrenList(), (entry: PiChild) => {
+        UiActionButton({ label: (this.child === entry.id ? '✓ ' : '') + (entry.title || entry.id),
+          actionEnabled: !this.sending, onAction: () => this.pickChild(entry.id) })
+      }, (entry: PiChild) => JSON.stringify(entry))
+      UiActionButton({ label: '刷新', actionEnabled: !this.state.loading, onAction: () => { void this.store?.refresh(); } })
+    }
+    if (this.notice) { Text(this.notice).fontColor($r('app.color.warn')) }
+    if (this.actions().some((action: string): boolean => action !== 'stop')) {
+      TextArea({ text: this.draft, placeholder: '给子任务的消息' }).enabled(!this.sending)
+        .onChange((text: string) => { this.drafts.set(this.child, text); this.draft = text; })
+    }
+    Flex({ wrap: FlexWrap.Wrap }) {
+      ForEach(this.actions(), (action: string) => {
+        UiActionButton({ label: action === 'steer' ? '插话' : action === 'follow_up' ? '追加' : action === 'resume' ? '恢复' : '停止',
+          actionEnabled: !this.sending && (action === 'stop' || !!this.draft.trim()), onAction: () => { void this.control(action); } })
+      }, (action: string) => action)
+    }
+  }
   private epoch: number = 0;
   aboutToAppear(): void {
     this.alive = true;
@@ -70,8 +152,13 @@ export struct SubagentConversationPanel {
         Button($r('app.string.v142_subagent_retry')).onClick(() => { void this.store?.refresh(); })
       }
       if (this.state.full) {
-        ForEach(this.state.assignment ? [this.state.assignment] : [], (text: string) => { this.prose(text, true) }, (text: string) => text)
-        ForEach(this.state.rows, (row: SubagentConversationRow) => {
+        if (this.provider === 'pi' && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
+          this.controls()
+          if (this.chosen()?.task) { this.prose(this.chosen()?.task ?? '', true) }
+          if (this.chosen()?.output) { this.prose(this.chosen()?.output ?? '') }
+        }
+        ForEach(!this.child && this.state.assignment ? [this.state.assignment] : [], (text: string) => { this.prose(text, true) }, (text: string) => text)
+        ForEach(this.visibleRows(), (row: SubagentConversationRow) => {
           if (row.childTitle) {
             Text(row.childTitle).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary')).width('100%')
           }
@@ -89,7 +176,7 @@ export struct SubagentConversationPanel {
             }.width('100%')
           }
         }, (row: SubagentConversationRow) => JSON.stringify([row.id, row.content, row.input, row.result, row.isError, row.done, row.childTitle]))
-        ForEach(this.state.result ? [this.state.result] : [], (text: string) => { this.prose(text) }, (text: string) => text)
+        ForEach(!this.child && this.state.result ? [this.state.result] : [], (text: string) => { this.prose(text) }, (text: string) => text)
         if (this.state.hasMore) {
           Button($r('app.string.v142_subagent_more')).enabled(!this.state.loading)
             .onClick(() => { void this.store?.refresh(); })

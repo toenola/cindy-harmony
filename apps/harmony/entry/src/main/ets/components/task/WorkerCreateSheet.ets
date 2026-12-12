@@ -1,3 +1,8 @@
+import { AppServices } from '../../core/AppServices';
+import { readTaskDetail } from '../../core/tasks/TaskDetails';
+import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
+import { orcaWorkerHostModelOptions } from '../../core/tasks/OrcaWorkerFormPresentation';
+import { UiActionButton } from '../common/UiActions';
 import { GlassListDivider } from '../common/GlassListDivider';
 import { GlassCard } from '../common/GlassCard';
 import { LocalControl } from '../common/UiSurfaceModifiers';
@@ -22,8 +27,91 @@ const SUBMIT_HEIGHT = 50;
 const TASK_MIN_HEIGHT = 88;
 const TASK_MAX_HEIGHT = 160;
 
+class ExecutionDevice {
+  deviceId: string = '';
+  name: string = '';
+  supported: boolean = false;
+  supportsModelGroup: boolean = false;
+  supportsAgentDevice: boolean = false;
+}
+
 @Component
 export struct WorkerCreateSheet {
+  @Prop ownerDevice: string = '';
+  @Prop draftOnly: boolean = false;
+  @State private devices: ExecutionDevice[] = [];
+  @State private execution: string = '';
+  @State private remoteOptions: ComposerModelOption[] = [];
+  @State private remoteDir: string = '';
+  @State private manualDir: boolean = false;
+  @State private loadingRemote: boolean = false;
+  private targetRevision: number = 0;
+
+  private async listDevices(): Promise<void> {
+    if (!this.ownerDevice) return;
+    try {
+      const reply = recordOrEmpty(await readTaskDetail(this.ownerDevice, 'maker:orca:execution-devices', [], () => this.alive));
+      if (this.alive && Array.isArray(reply['devices'])) this.devices = reply['devices'] as ExecutionDevice[];
+    } catch (error) {
+      if (this.alive && !(error as Error).message.includes('CHANNEL_NOT_ALLOWED')) this.errorText = '无法读取执行电脑';
+    }
+  }
+
+  private async chooseExecution(id: string): Promise<void> {
+    if (this.submitting || this.execution === id) return;
+    const revision = ++this.targetRevision;
+    const current = (): boolean => this.alive && revision === this.targetRevision;
+    this.execution = id;
+    this.errorText = '';
+    this.remoteDir = '';
+    this.manualDir = false;
+    this.permissionMode = ORCA_PERMISSION_DEFAULT;
+    this.userPickedModel = false;
+    this.choiceKey = '';
+    this.choice = null;
+    this.remoteOptions = [];
+    this.loadingRemote = true;
+    this.modelState = 'loading';
+    try {
+      const app = AppServices.instance;
+      const data = id ? await readTaskDetail(id, 'maker:provider:list', [], current) : undefined;
+      const permission = id ? await app.orca.readWorkerPermission(id, current) : await this.loadPermission();
+      if (!current()) return;
+      this.permissionDefault = parseOrcaWorkerPermissionDefault(permission);
+      if (id) {
+        const options: ComposerModelOption[] = [];
+        for (const agent of ['claude-code', 'codex', 'pi']) {
+          options.push(...orcaWorkerHostModelOptions(data, agent, new Map<string, boolean>(), null));
+        }
+        this.remoteOptions = options;
+      }
+    } catch (_) {
+      if (current()) this.errorText = '无法读取执行电脑的模型或权限';
+    } finally {
+      if (current()) { this.loadingRemote = false; this.resolveModel(); }
+    }
+  }
+
+  @Builder
+  executionSection() {
+    if (this.devices.length) {
+      Column({ space: UI_SPACE_INLINE }) {
+        Text('执行电脑').fontColor($r('app.color.text_secondary')).fontSize(UI_FONT_SECONDARY)
+        UiActionButton({ label: (this.execution ? '' : '✓ ') + '主控电脑', onAction: () => { void this.chooseExecution(''); } })
+        ForEach(this.devices, (device: ExecutionDevice) => {
+          UiActionButton({ label: (this.execution === device.deviceId ? '✓ ' : '') + device.name + (device.supported ? '' : ' · 需升级'),
+            actionEnabled: device.supported, onAction: () => { void this.chooseExecution(device.deviceId); } })
+        }, (device: ExecutionDevice) => JSON.stringify(device))
+        if (this.execution) {
+          UiActionButton({ label: this.manualDir ? '使用默认目录' : '指定工作目录', onAction: () => { this.manualDir = !this.manualDir; } })
+          if (this.manualDir) {
+            TextInput({ text: this.remoteDir, placeholder: '执行电脑上的绝对路径' }).onChange((value: string) => { this.remoteDir = value; })
+          }
+        }
+      }.alignItems(HorizontalAlign.Start).width('100%')
+    }
+  }
+
   @Prop keyboardInset: number = 0;
   onClose: () => void = (): void => {};
   @Prop isLead: boolean = false;
@@ -59,6 +147,7 @@ export struct WorkerCreateSheet {
   aboutToAppear(): void {
     this.alive = true;
     void this.loadDefaults();
+    void this.listDevices();
   }
 
   aboutToDisappear(): void {
@@ -73,7 +162,8 @@ export struct WorkerCreateSheet {
     const remembered = this.loadRemembered().catch((): OrcaWorkerModelChoice | null => null);
     const permission = this.loadPermission().catch((): Object | undefined => undefined);
     this.remembered = await remembered;
-    this.permissionDefault = parseOrcaWorkerPermissionDefault(await permission);
+    const initialPermission = await permission;
+    if (!this.execution) this.permissionDefault = parseOrcaWorkerPermissionDefault(initialPermission);
     if (!this.alive) return;
     this.rememberedLoaded = true;
     this.resolveModel();
@@ -84,7 +174,7 @@ export struct WorkerCreateSheet {
   }
 
   private workerOptions(): ComposerModelOption[] {
-    return this.options.filter((option: ComposerModelOption): boolean => option.pickerHarness !== 'acp');
+    return (this.execution ? this.remoteOptions : this.options).filter((option: ComposerModelOption): boolean => option.pickerHarness !== 'acp');
   }
 
   private resolveModel(): void {
@@ -93,8 +183,8 @@ export struct WorkerCreateSheet {
       const option = orcaWorkerOptionForChoice(options, choice);
       return option !== undefined && orcaWorkerOptionAvailable(option);
     };
-    const state: OrcaWorkerFormState = resolveOrcaWorkerFormModel(this.catalogReady && this.rememberedLoaded,
-      this.remembered, this.leadChoice, orcaWorkerCatalogDefault(options, this.leadAgent), available);
+    const state: OrcaWorkerFormState = resolveOrcaWorkerFormModel((this.execution ? !this.loadingRemote : this.catalogReady) && this.rememberedLoaded,
+      this.execution ? null : this.remembered, this.execution ? null : this.leadChoice, orcaWorkerCatalogDefault(options, this.leadAgent), available);
     const firstResolution = this.modelState === 'loading' && state.state !== 'loading';
     this.modelState = state.state;
     const option = state.state === 'ready' ? orcaWorkerOptionForChoice(options, state.choice) : undefined;
@@ -167,6 +257,18 @@ export struct WorkerCreateSheet {
     draft.role = this.role.trim();
     draft.initialTask = this.initialTask;
     draft.model = choice;
+    draft.executionDeviceId = this.execution;
+    if (this.execution) {
+      const target = this.devices.find((device: ExecutionDevice): boolean => device.deviceId === this.execution);
+      if (!target?.supported || (choice.modelGroup && !target.supportsModelGroup)
+        || (choice.agentDeviceId !== undefined && !target.supportsAgentDevice)) {
+        this.errorText = '执行电脑不支持当前模型设置，请升级'; return;
+      }
+      if (this.manualDir && !/^(?:\/|[a-z]:[\\/]|\\\\)/i.test(this.remoteDir.trim())) {
+        this.errorText = '请输入绝对路径'; return;
+      }
+      if (this.manualDir) draft.workingDir = this.remoteDir.trim();
+    }
     draft.followPermissionDefault = this.permissionMode === ORCA_PERMISSION_DEFAULT;
     draft.permissionMode = draft.followPermissionDefault ? '' : this.permissionMode;
     draft.fullAccessConfirmed = this.permissionMode === 'bypassPermissions';
@@ -369,7 +471,7 @@ export struct WorkerCreateSheet {
         if (this.submitting) {
           LoadingProgress().width(20).height(20).color($r('app.color.chat_cta_text'))
         }
-        Text(this.text(this.isLead ? 'v143_ui_worker_create_submit' : 'v143_ui_worker_enable_title'))
+        Text(this.draftOnly ? '保存协同配置' : this.text(this.isLead ? 'v143_ui_worker_create_submit' : 'v143_ui_worker_enable_title'))
           .fontSize(UI_FONT_ACTION)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.chat_cta_text'))
@@ -392,6 +494,7 @@ export struct WorkerCreateSheet {
           .fontSize(UI_FONT_SECONDARY)
           .fontColor($r('app.color.text_secondary'))
       }
+      this.executionSection()
       this.roleSection()
       this.taskSection()
       this.settingsCard()

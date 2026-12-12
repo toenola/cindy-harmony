@@ -28,6 +28,7 @@ export function parseSubagentEntries(value: Object): SubagentEntry[] {
   });
 }
 export class SubagentConversationRow {
+  childId: string = '';
   childTitle: string = '';
   id: string = '';
   role: string = '';
@@ -56,6 +57,7 @@ export function projectSubagentConversation(entries: SubagentEntry[]): SubagentC
       }
     }
     const row = new SubagentConversationRow();
+    row.childId = entry.childId;
     row.childTitle = entry.childTitle; row.id = entry.id; row.role = entry.role; row.content = entry.content;
     row.isError = entry.isError;
     if (entry.role === 'tool') {
@@ -71,7 +73,32 @@ export function projectSubagentConversation(entries: SubagentEntry[]): SubagentC
   return rows;
 }
 export type SubagentRead = (channel: string, args: Object[]) => Promise<Object | undefined>;
+export class PiChild {
+  id: string = '';
+  title: string = '';
+  task: string = '';
+  status: string = '';
+  output: string = '';
+  resultReady?: boolean;
+  identityAliases?: string[];
+}
+
+export function piActions(run: Record<string, Object>, child: PiChild | undefined, parentPi: boolean): string[] {
+  if (run['provider'] !== 'pi') return [];
+  const caps = recordOrEmpty(run['capabilities']);
+  if (run['status'] !== 'running') return caps['resume'] && parentPi ? ['resume'] : [];
+  if (child && !['running', 'queued'].includes(child.status)) return [];
+  const actions: string[] = [];
+  if (caps['steer']) {
+    if (!(child?.resultReady ?? !!child?.output?.trim())) actions.push('steer');
+    actions.push('follow_up');
+  }
+  if (caps['stop']) actions.push('stop');
+  return actions;
+}
+
 export class SubagentConversationState {
+  run: Record<string, Object> = {};
   full: boolean = false;
   loading: boolean = false;
   running: boolean = false;
@@ -114,6 +141,7 @@ export class SubagentConversationStore {
       this.state.full = reply['supported'] === true && readStr(run, 'provider') === this.provider
         && readStr(run, 'parentSessionId') === this.session
         && recordOrEmpty(run['capabilities'])['viewFullTranscript'] === true;
+      this.state.run = this.state.full ? run : {};
       this.state.running = readStr(run, 'status') === 'running';
       this.state.error = '';
       if (!this.state.full) return;
@@ -174,6 +202,7 @@ export class SubagentConversationStore {
   }
   private publish(): void {
     const next = new SubagentConversationState();
+    next.run = this.state.run;
     next.running = this.state.running; next.full = this.state.full; next.loading = this.state.loading; next.error = this.state.error;
     next.assignment = this.state.assignment; next.result = this.state.result;
     next.rows = this.state.rows; next.system = this.state.system; next.hasMore = this.state.hasMore;

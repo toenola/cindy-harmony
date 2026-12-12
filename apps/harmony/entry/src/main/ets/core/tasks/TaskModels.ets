@@ -1,3 +1,4 @@
+import { VoiceRecord, VoiceTurn } from '../voice-call/VoiceCallController';
 import { TaskTag, normalizeTaskTags } from './homeActions';
 import { pluginHistory } from '../plugin-view/view';
 /**
@@ -384,6 +385,7 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
 // ─── 消息 ────────────────────────────────────────────────────────────────────
 
 export class RemoteMessage {
+  voiceCall?: VoiceRecord;
   id: string = '';
   clientId: string = '';
   sessionId: string = '';
@@ -441,6 +443,11 @@ export function parseMessage(raw: Record<string, Object>): RemoteMessage {
   // readAutomationOrigin 同源；其它 origin 不能误用自动化的 4 行收起阈值。
   const agentMeta = readObj(raw, 'agentMeta');
   m.agentMeta = agentMeta;
+  const call = agentMeta['voiceCall'] as VoiceRecord;
+  if (call && (call.turns?.some((turn: VoiceTurn): boolean => !!turn.text.trim()) || call.handoffs?.length)) {
+    m.voiceCall = call;
+    m.systemCardType = 'voice-call';
+  }
   if (m.role === 'assistant' && agentMeta['mcpApp'] === true) {
     const history = pluginHistory(m.content);
     if (history) {

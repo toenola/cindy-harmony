@@ -1,3 +1,7 @@
+import { OrcaMemberSheet } from '../components/task/OrcaMemberSheet';
+import { VoiceCallEntry, VoiceCallHistoryCard } from '../components/VoiceCallPanel';
+import { VoiceTarget, VoiceState, VoiceRecord } from '../core/voice-call/VoiceCallController';
+import { TaskTagDots, TaskTagsPanel } from '../components/TaskTagsPanel';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { CodexResetPanel } from '../components/CodexResetPanel';
 import { canControlCodexReset } from '../core/usage/CodexResetStore';
@@ -218,7 +222,7 @@ import {
   sortPendingInteractions,
 } from '../core/interactions/InteractionPresentation';
 import {
-  AskQuestionHistoryItem, AskUserFollowUpEntry, AskUserHistoryCard, RecommendedOptionLabel,
+  AskQuestionHistoryItem, AskUserFollowUpEntry, AskUserHistoryCard, RecommendedOptionLabel, parseRecommendedOptionLabel,
   askUserFollowUpClientId, buildAskUserFollowUpIndex, formatAsyncQuestionSupplement, presentAskAnswerItem,
 } from '../core/interactions/AskUserQuestions';
 import { DlError, DlInvokeOptions } from '../core/device-link/DlClient';
@@ -570,6 +574,7 @@ const QUEUE_BANNER_ACTION_TOUCH_INSET: number =
   (QUEUE_INLINE_ACTION_MIN_TOUCH_HEIGHT - QUEUE_BANNER_ACTION_VISUAL_HEIGHT) / 2;
 
 class WorkerSheetBinding {
+  ownerDevice: string = '';
   isLead: boolean = false;
   options: ComposerModelOption[] = [];
   catalogReady: boolean = false;
@@ -589,7 +594,7 @@ struct BoundWorkerSheet {
 
   build() {
     WorkerCreateSheet({
-      isLead: this.binding.isLead, options: this.binding.options, catalogReady: this.binding.catalogReady,
+      ownerDevice: this.binding.ownerDevice, isLead: this.binding.isLead, options: this.binding.options, catalogReady: this.binding.catalogReady,
       leadChoice: this.binding.leadChoice, leadAgent: this.binding.leadAgent, keyboardInset: this.keyboardInset,
       loadRemembered: this.binding.loadRemembered, loadPermission: this.binding.loadPermission,
       submit: this.binding.submit, remember: this.binding.remember, onClose: this.binding.close,
@@ -1332,7 +1337,98 @@ export struct TaskPageContent {
     if (this.paneActive && this.sessionOpenResolved) this.focusMessageTarget();
   }
 
+  @State private callAvailable: boolean = false;
+  @State private replyReadable: boolean = false;
+  @State private readingReply: string = '';
+  private callKey: string = '';
+  private questionBridge: string = '';
+
+  private callTarget(): VoiceTarget {
+    const target = new VoiceTarget();
+    target.deviceId = this.deviceId;
+    target.sessionId = this.sessionId;
+    target.botId = this.teammate?.id ?? this.session()?.companionId ?? '';
+    target.title = this.sessionTitle();
+    return target;
+  }
+
+  private refreshCall(): void {
+    const target = this.callTarget();
+    const key = this.detailMounted && this.paneActive && !this.deviceDisabled && this.teammateOnline
+      && !AppServices.instance.isSharedTaskPeer(this.deviceId) && !this.session()?.groupSourced
+      ? JSON.stringify([target.deviceId, target.sessionId, target.botId]) : '';
+    if (key === this.callKey) return;
+    this.callKey = key;
+    this.callAvailable = false;
+    this.replyReadable = false;
+    if (!key) return;
+    void AppServices.instance.voiceCall.probe(target).then((data: Record<string, Object>) => {
+      if (this.callKey !== key) return;
+      this.callAvailable = data['available'] === true;
+      this.replyReadable = data['readAloud'] === true;
+    }).catch(() => {});
+  }
+
+  private matchesCall(state: VoiceState): boolean {
+    return state.target.deviceId === this.deviceId && state.target.sessionId === this.sessionId;
+  }
+
+  private leaveCallTarget(): void {
+    const call = AppServices.instance.voiceCall;
+    this.callKey = '';
+    if (this.matchesCall(call.state)) {
+      if (this.questionBridge) call.setQuestion();
+      if (call.state.messageId) void call.end();
+    }
+    this.questionBridge = '';
+  }
+
+  private syncCallQuestion(): void {
+    const call = AppServices.instance.voiceCall;
+    const item = this.pendingInteractions[this.activeInteractionIndex()];
+    if (!this.matchesCall(call.state) || call.state.messageId || !this.paneActive || !this.detailMounted) {
+      this.questionBridge = '';
+      return;
+    }
+    const key = item?.kind === 'ask_user_question' ? item.requestId : '';
+    if (this.questionBridge === key) return;
+    this.questionBridge = key;
+    if (!key) { call.setQuestion(); return; }
+    call.setQuestion((text: string): void => {
+      const question = this.pendingInteractions[this.activeInteractionIndex()];
+      if (question?.requestId !== key || this.interactionBusy(question) || this.protectedAskBusyId === key || !text.trim()) return;
+      const options = this.askOptions(question);
+      if (!options.length) this.updateAskCustomInput(question, text.trim());
+      else {
+        const normalize = (value: string): string => value.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+        const value = normalize(text);
+        const exact = options.filter((option: string): boolean => normalize(option) === value);
+        const matches = exact.length ? exact : options.filter((option: string): boolean =>
+          normalize(parseRecommendedOptionLabel(option).displayLabel) === value);
+        if (matches.length > 1) return;
+        const ordinal = /^(?:选|選|选择|選擇)?第?([一二三四五六七八九十]|\d+)(?:个|個|项|項)?$/.exec(value);
+        const index = ordinal ? Number(ordinal[1]) || '一二三四五六七八九十'.indexOf(ordinal[1]) + 1 : 0;
+        const answer = matches[0] || options[index - 1];
+        if (!answer) return;
+        const draft = this.mutableAskDraft(question);
+        if (!this.askMultiSelect(question)) { draft.selectedLabels = [answer]; draft.customInput = ''; }
+        else if (!draft.selectedLabels.includes(answer)) draft.selectedLabels.push(answer);
+        this.saveAskDraft(question, draft);
+        this.onAskAnswerEdited(question);
+      }
+      this.submitAskQuestion(question);
+    });
+  }
+
+  private readableId(): string {
+    const m = this.messageActionItem()?.message;
+    return m?.role === 'assistant' && m.turnCompleted && !m.isStreaming && (this.replyReadable || this.readingReply === m.clientId)
+      ? m.clientId : '';
+  }
+
   private onPaneActiveChanged(): void {
+    if (!this.paneActive) this.leaveCallTarget();
+    else { this.refreshCall(); this.syncCallQuestion(); }
     if (!this.paneActive) {
       this.taskReadDwell.stop();
       this.memoryEntry = undefined;
@@ -1759,6 +1855,11 @@ export struct TaskPageContent {
     this.registerSplitContent?.(this);
     this.composerInputId = taskComposerInputId(this.paneAccountEpoch, this.deviceId, this.sessionId);
     this.detailMounted = true;
+    this.unsubs.push(AppServices.instance.voiceCall.subscribe((state: VoiceState): void => {
+      this.readingReply = this.matchesCall(state) ? state.messageId : '';
+      this.syncCallQuestion();
+    }));
+    this.refreshCall();
     if (this.isEmbeddedDetailPane()) {
       this.residentCacheLease = AppServices.instance.messages.retainResidentSession(this.deviceId, this.sessionId);
     }
@@ -1944,6 +2045,7 @@ export struct TaskPageContent {
     this.registerSplitContent?.(undefined);
     this.registerComposerBack?.(undefined);
     this.detailMounted = false;
+    this.leaveCallTarget();
     if (AppServices.instance.isSharedTaskPeer(this.deviceId)) AppServices.instance.sharedTasks?.setTaskVisible(false);
     if (this.routingTicket !== null) AppServices.instance.modelRouting.cancel(this.routingTicket);
     this.routingTicket = null;
@@ -2043,6 +2145,8 @@ export struct TaskPageContent {
 
   private refreshNewSessionCreation(): void {
     if (this.sideChatClosed) return;
+    const failure = AppServices.instance.newSessionCreations.takeOrcaFailure(this.deviceId, this.sessionId);
+    if (failure) uiToast(this.getUIContext(), '协同启动失败 · ' + failure);
     const task = AppServices.instance.newSessionCreations.getTask(this.sessionId);
     const side = this.session();
     this.sideChatPending = side?.source === 'side-chat' && side.pendingLocalCreation;
@@ -2094,6 +2198,7 @@ export struct TaskPageContent {
     if (!activeExists) {
       this.activeInteractionRequestId = sorted.length > 0 ? sorted[0].requestId : '';
     }
+    this.syncCallQuestion();
   }
 
   private activeInteractionIndex(): number {
@@ -2106,6 +2211,7 @@ export struct TaskPageContent {
   private selectPendingInteraction(requestId: string): void {
     if (requestId === this.activeInteractionRequestId) return;
     this.activeInteractionRequestId = requestId;
+    this.syncCallQuestion();
     this.clearArmedPermission();
   }
 
@@ -8821,7 +8927,12 @@ export struct TaskPageContent {
 
   @Builder
   usageDetailsView() {
-    if (this.taskDetailSection === '附加目录') {
+    if (this.taskDetailSection === '协同成员') {
+      OrcaMemberSheet({ device: this.deviceId, session: this.session() ?? new RemoteSession(),
+        closePanel: () => { this.usageDetailsOpen = false; } })
+    } else if (this.taskDetailSection === '任务标签') {
+      TaskTagsPanel({ deviceId: this.deviceId, sessionId: this.sessionId })
+    } else if (this.taskDetailSection === '附加目录') {
       SessionExtraDirs({ device: this.deviceId, session: this.session() ?? new RemoteSession() })
     } else if (this.taskDetailSection === 'Codex 额度重置') {
       if (this.resetProvider()) {
@@ -8854,6 +8965,12 @@ export struct TaskPageContent {
   ordinarySessionActionMenu() {
     Menu() {
       MenuItemGroup({ header: this.sessionMenuHeader() }) {
+        if (!AppServices.instance.isSharedTaskPeer(this.deviceId)) {
+          if (this.session()?.orcaRole === 'lead' || (this.session()?.orcaLeadSessionId && !this.session()?.orcaRemoteLead)) {
+            this.sessionMenuItem('协同成员', $r('sys.symbol.person_badge_plus'), false, () => this.showUsageDetails(undefined, '协同成员'))
+          }
+          this.sessionMenuItem('任务标签', $r('sys.symbol.list_bullet'), false, () => this.showUsageDetails(undefined, '任务标签'))
+        }
         if (this.resetProvider()) {
           this.sessionMenuItem('Codex 额度重置', $r('sys.symbol.info_circle'), false, () => {
             this.closeSessionActions();
@@ -9587,6 +9704,7 @@ export struct TaskPageContent {
       && this.deviceId === device && this.sessionId === sessionId &&
       epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation
       && (active === undefined ? this.paneActive : active());
+    result.ownerDevice = this.session()?.remoteHostId || AppServices.instance.isSharedTaskPeer(device) ? '' : device;
     result.isLead = this.workerEntry()?.isLead ?? false;
     result.leadChoice = this.workerLeadChoice();
     result.options = this.workerCreateOptions(result.leadChoice);
@@ -9988,12 +10106,15 @@ export struct TaskPageContent {
           TeammateAvatar({ teammate: this.teammate, online: this.teammateOnline, diameter: this.headerFolderInMenu() ? 24 : 32 })
         }
         Column() {
-          Text(this.sessionTitle())
+          Row({ space: 6 }) {
+            TaskTagDots({ tags: this.session()?.tags ?? [] })
+          Text(this.sessionTitle()).flexShrink(1)
             .fontSize(UI_FONT_TITLE_S)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
           if (!this.headerFolderInMenu() && this.headerNotice().length > 0) {
             Text(this.headerNotice())
               .fontSize(UI_FONT_CAPTION)
@@ -10768,6 +10889,11 @@ export struct TaskPageContent {
   @Builder
   composerBar() {
     Column({ space: 4 }) {
+      if (this.callAvailable) {
+        VoiceCallEntry({ target: this.callTarget(), available: this.paneActive && !this.deviceDisabled
+          && !this.sending && !this.editingMessageClientId && !this.editingQueueClientId && !this.messageEditSubmitting
+          && !this.moveReadOnlyNotice && !this.sideChatClosed })
+      }
       if (this.editingMessageClientId.length > 0) {
         this.messageEditBanner()
       } else if (this.editingQueueClientId.length > 0) {
@@ -11812,7 +11938,9 @@ export struct TaskPageContent {
   renderItem(item: RenderItem) {
     if (item.type === 'message') {
       if (!(item as RenderMessageItem).hidden) {
-        if ((item as RenderMessageItem).message?.systemCardType === 'task-move') {
+        if ((item as RenderMessageItem).message?.voiceCall) {
+          VoiceCallHistoryCard({ record: (item as RenderMessageItem).message?.voiceCall as VoiceRecord })
+        } else if ((item as RenderMessageItem).message?.systemCardType === 'task-move') {
           TaskMoveDivider({ title: this.systemCardPresentation(item as RenderMessageItem).title,
             detail: this.systemCardPresentation(item as RenderMessageItem).handoffNotice })
         } else if ((item as RenderMessageItem).kind === 'ask_user') {
@@ -17157,6 +17285,7 @@ export struct TaskPageContent {
     this.teammateOnline = current && services.client.getStatus(this.deviceId) === 'online'
       && services.tasks.deviceList.some((device: PresenceSnapshot) =>
         device.deviceId === this.deviceId && device.online && device.remoteControlEnabled);
+    this.refreshCall();
     const presenceNames = new Map<string, string>();
     for (const device of services.tasks.deviceList) presenceNames.set(device.deviceId, device.deviceName);
     this.teammateDeviceName = this.teammate === undefined ? ''
@@ -17554,6 +17683,18 @@ export struct TaskPageContent {
   @Builder
   messageActionSheet() {
     Column() {
+          if (this.readableId()) {
+            this.messageActionOption(this.readingReply === this.readableId() ? '停止朗读' : '朗读', $r('sys.symbol.play'), false, () => {
+              const id = this.readableId();
+              const target = this.callTarget();
+              this.selectMessageAction(() => {
+                const call = AppServices.instance.voiceCall;
+                if (!id || !this.detailMounted || !this.paneActive) return;
+                if (this.matchesCall(call.state) && call.state.messageId === id) void call.end();
+                else void call.readReply(target, id);
+              });
+            })
+          }
           this.messageActionOption('添加到对话', $r('sys.symbol.ellipsis_message'), false, () => {
             const item = this.messageActionItem();
             if (item !== null) this.selectMessageAction(() => this.addMessageToComposer(item));

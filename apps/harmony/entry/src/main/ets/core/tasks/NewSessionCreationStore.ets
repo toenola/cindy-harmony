@@ -98,6 +98,7 @@ export class NewSessionCreationParams {
   prepareRuntime: ((current: () => boolean) => Promise<void>) | undefined = undefined;
   deviceId: string = '';
   session: RemoteSession = new RemoteSession();
+  orcaEnable?: Record<string, Object>;
   createOptions: Record<string, Object> = {};
   firstMessageClientId: string = '';
   firstMessageText: string = '';
@@ -258,6 +259,15 @@ export class NewSessionCreationStore {
     return false;
   }
 
+  private orcaFailures: Map<string, string> = new Map();
+
+  takeOrcaFailure(device: string, session: string): string {
+    const key = JSON.stringify([device, session]);
+    const error = this.orcaFailures.get(key) ?? '';
+    this.orcaFailures.delete(key);
+    return error;
+  }
+
   getTask(sessionId: string): NewSessionCreationTask | null {
     return this.tasks.get(sessionId) ?? null;
   }
@@ -294,6 +304,7 @@ export class NewSessionCreationStore {
       if (intent === null || item === null) continue;
       const params = new NewSessionCreationParams();
       params.intent = intent; params.deviceId = row.deviceId; params.session = intent.session;
+      params.orcaEnable = intent.orcaEnable;
       params.createOptions = intent.createOptions; params.planModeArm = intent.planModeArm;
       params.firstMessageClientId = item.clientId; params.firstMessageText = item.text;
       params.firstMessageImages = item.images; params.firstMessageFiles = item.files;
@@ -824,6 +835,29 @@ export class NewSessionCreationStore {
       if (!this.isCurrent(task)) return;
       await this.adoptCreatedSession(task, created, confirmedSession ?? exactNewSessionRecord(created['session'], task.sessionId));
       if (!this.isCurrent(task)) return;
+      if (task.params.orcaEnable && !task.params.intent?.collabApplied) {
+        let failure = atomic ? readStr(atomic, 'orcaError') : '';
+        if (!atomic && task.session.orcaRole !== 'lead') {
+          try {
+            await this.invoke(task, 'maker:session:enable-orca', [task.sessionId, task.params.orcaEnable]);
+          } catch (error) {
+            if (!this.isCurrent(task)) return;
+            if (!this.creationReady(task)) throw error as Error;
+            failure = safeErrorMessage(error);
+            if (/TIMEOUT|timed out/i.test(failure)) {
+              const workers = await this.invoke(task, 'local-db:orca-workflows:list-workers-by-lead', [task.sessionId]);
+              if (Array.isArray(workers) && workers.length > 0) failure = '';
+            }
+          }
+        }
+        if (!this.isCurrent(task)) return;
+        if (failure) this.orcaFailures.set(JSON.stringify([task.deviceId, task.sessionId]), failure);
+        if (task.params.intent) {
+          task.params.intent.collabApplied = true;
+          this.checkpoint(task);
+        }
+        this.notify();
+      }
       if (!alreadyAccepted && !initial?.sendStarted && task.params.beforeFirstInput !== undefined) await task.params.beforeFirstInput();
       if (!this.isCurrent(task)) return;
 
@@ -979,6 +1013,7 @@ export class NewSessionCreationStore {
     opts['planMode'] = task.params.planModeArm;
     first['createOpts'] = opts;
     first['durableDelivery'] = true;
+    if (task.params.orcaEnable && !task.params.intent?.collabApplied) request['orcaEnable'] = task.params.orcaEnable;
     request['id'] = task.sessionId;
     request['deferRuntimeStart'] = true;
     if (task.params.planModeArm) request['planMode'] = true;
