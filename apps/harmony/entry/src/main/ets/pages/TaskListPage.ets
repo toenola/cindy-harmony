@@ -1,4 +1,10 @@
 import { VoiceCallPanel } from '../components/VoiceCallPanel';
+import { TaskTagDots, TaskTagsPanel, tagName } from '../components/TaskTagsPanel';
+import { TaskSnoozePanel } from '../components/TaskSnoozePanel';
+import { OfflineInboxStore } from '../core/tasks/OfflineInboxStore';
+import { TaskTag, taskTagErrorKey } from '../core/tasks/homeActions';
+import { acceptTags, tagCatalog, runTags, tagColor } from '../core/tasks/TaskTagStore';
+import { changeProjectArchive } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { LocalControl } from '../components/common/UiSurfaceModifiers';
@@ -308,6 +314,14 @@ struct TaskListPage {
   @State private expandedPartnerTasks: string = '';
   @State private partnerTasksShowMore: boolean = false;
   private partnerClaimedTasks: Set<string> = new Set();
+  @State private tagSheetOpen: boolean = false;
+  @State private timeSheetOpen: boolean = false;
+  @State private actionTarget: TaskListEntry = new TaskListEntry();
+  @State private shortcuts: TaskTag[] = [];
+  private offlineInbox: OfflineInboxStore = new OfflineInboxStore(
+    (): void => { if (this.pageActive) this.refreshProjection(); },
+    (reason: string, title: string): void => uiToast(this.getUIContext(), title + ' ' + this.v12String('v160_action_' + reason)),
+    (): void => operationHaptic('read'));
   @State inboxMode: boolean = false;
   @State taskFilters: string[] = [];
   @State inboxFilters: string[] = [];
@@ -498,7 +512,12 @@ struct TaskListPage {
     this.updateKeyboardAvoidance();
     void this.observeKeyboardHeight();
 
-    this.unsubs.push(AppServices.instance.onModulePush((device: string, channel: string): void => {
+    this.unsubs.push(AppServices.instance.onModulePush((device: string, channel: string, value: Object | undefined): void => {
+      if (channel === 'local-db:task-tags:changed') {
+        const next = acceptTags(device, value);
+        if (this.actionTarget.deviceId === device) this.shortcuts = next.tags;
+      }
+      if (channel === 'app-foreground' || channel === 'app-network-unavailable') this.configureInbox();
       if (channel === 'maker:schedule:event') void this.inboxSchedules.loadComputer(device, true);
     }));
     this.unsubs.push(AppServices.instance.tasks.onChanged(() => {
@@ -512,6 +531,7 @@ struct TaskListPage {
     this.unsubs.push(AppServices.instance.auth.onChanged(() => {
       this.syncResidentAccount();
       this.syncPinOwner();
+      this.configureInbox();
       this.resetPluginIconOwner();
       this.prefetchPluginIcons(this.entries, this.devices);
     }));
@@ -532,6 +552,7 @@ struct TaskListPage {
     }));
     this.unsubs.push(AppServices.instance.onStatus((status: string) => {
       this.connectionStatus = status;
+      this.configureInbox();
       if (status !== 'online') {
         this.pluginIconTargets = '';
         this.pluginIconGeneration++;
@@ -539,7 +560,6 @@ struct TaskListPage {
         this.prefetchPluginIcons(this.entries, this.devices);
       }
       if (status === 'online') {
-        this.configureInbox();
         if (this.selectedDeviceId.length > 0) void this.refreshProjectOrderForScope();
         this.refreshTeammates();
       } else {
@@ -615,6 +635,7 @@ struct TaskListPage {
   }
 
   aboutToDisappear(): void {
+    this.offlineInbox.configure('', false, []);
     this.inboxSchedules.configure('', false, []);
     if (this.snoozeTimer >= 0) clearTimeout(this.snoozeTimer);
     this.pageLifecycleGeneration += 1;
@@ -785,7 +806,7 @@ struct TaskListPage {
         entry.key = `${device.deviceId}:${session.id}`;
         entry.deviceId = device.deviceId;
         entry.deviceName = deviceName;
-        entry.session = session;
+        entry.session = this.offlineInbox.project(device.deviceId, session);
         entry.running = AppServices.instance.tasks.isOrcaLeadRunning(session, device.deviceId, runningLeads);
         next.push(entry);
       }
@@ -1631,6 +1652,15 @@ struct TaskListPage {
           this.projectFolderOpen = true;
         })
       }
+      if (group.workingDir && !group.entries[0]?.session.remoteHostId && !group.workingDir.startsWith('remote:')) {
+        MenuItem({ content: this.taskSearchStatusFilter === 'archived' ? $r('app.string.v160_action_restore') : $r('app.string.v160_action_archive') })
+          .enabled(!this.sessionActionBusy).onClick((): void => {
+            this.projectFolderMenuKey = ''; this.sessionActionBusy = true;
+            void changeProjectArchive(this.getUIContext(), group.deviceId, group.workingDir,
+              this.taskSearchStatusFilter === 'archived', (): boolean => this.pageActive)
+              .finally((): void => { this.sessionActionBusy = false; });
+          })
+      }
       MenuItem({ content: '项目设置' }).onClick((): void => {
         this.projectFolderMenuKey = '';
         this.openProjectSettings(group);
@@ -1656,6 +1686,7 @@ struct TaskListPage {
 
   private openProjectSettings(group: TaskProjectGroup): void {
     const request = new HomeModuleRequest();
+    request.restoreProject = this.taskSearchStatusFilter === 'archived';
     request.kind = 'project'; request.deviceId = group.deviceId; request.title = group.title;
     const remoteHost = group.entries[0]?.session.remoteHostId ?? '';
     request.projectKey = remoteHost
@@ -2063,8 +2094,11 @@ struct TaskListPage {
     for (let i = 0; i < this.taskSearchResults.length; i++) {
       const result = this.taskSearchResults[i];
       if (this.selectedDeviceId.length > 0 && result.deviceId !== this.selectedDeviceId) continue;
+      const latest = this.entries.find((item: TaskListEntry): boolean =>
+        item.deviceId === result.deviceId && item.session.id === result.session.id);
+      if (latest && this.taskSearchStatusFilter !== 'all' && latest.session.status !== this.taskSearchStatusFilter) continue;
       const entry = new TaskListEntry();
-      entry.session = result.session;
+      entry.session = latest?.session ?? result.session;
       entry.deviceId = result.deviceId;
       entry.key = result.deviceId + ':' + result.session.id;
       const inbox = category === 'projects' && this.inboxMode;
@@ -2791,7 +2825,7 @@ struct TaskListPage {
   private sessionEntryRenderKey(prefix: string, entry: TaskListEntry): string {
     const state = taskListEntryPresentationState(entry.session, this.taskRightStatusKind(entry));
     const mark = this.taskMark(entry);
-    return JSON.stringify([prefix, entry.key, state, entry.session.snoozedUntil, entry.session.archivedAt,
+    return JSON.stringify([prefix, entry.key, state, entry.session.tags, this.offlineInbox.find(entry.deviceId, entry.session.id)?.createdAt, entry.session.snoozedUntil, entry.session.archivedAt,
       this.inboxMode, this.currentHomeFilters(), this.pinnedView, this.pinnedSort, mark?.name, mark?.avatarValue,
       this.followerNames(entry), entry.deviceName, entry.session.projectDir, entry.session.totalTokenUsage,
       entry.session.totalMoney, entry.session.totalCostUsd, entry.session.workingDir, entry.session.userSendAt]);
@@ -3790,6 +3824,10 @@ struct TaskListPage {
       floating: true,
       onAction: () => this.openSortMenu(),
     })
+    .bindSheet($$this.tagSheetOpen, this.tagSheet(), uiSheetOptions($r('app.string.v160_action_tags'),
+      (): void => { this.tagSheetOpen = false; }, SheetSize.LARGE))
+    .bindSheet($$this.timeSheetOpen, this.snoozeSheet(), uiSheetOptions($r('app.string.v160_action_snooze'),
+      (): void => { this.timeSheetOpen = false; }, SheetSize.LARGE))
     .bindSheet($$this.homeOptionsOpen, this.homeOptionsSheet(), this.homeSheetOptions())
     .bindMenu(this.sortMenuOpen, this.sortMenuContent(),
       uiMenuOptions((): void => { this.sortMenuOpen = false; }, Placement.BottomRight, 'sort-menu'))
@@ -4177,7 +4215,8 @@ struct TaskListPage {
                 edgeEffect: SwipeEdgeEffect.Spring,
               })
             }, (entry: TaskListEntry) => this.sessionEntryRenderKey('pinned', entry))
-            .onMove(this.pinnedSort === 'manual' ? (from: number, to: number): void => this.movePinned(category, from, to) : undefined)
+            .onMove(this.pinnedSort === 'manual' ? (from: number, to: number): void => this.movePinned(category, from, to) : undefined,
+              { onDragStart: (): void => operationHaptic('selection') })
           }
         }
 
@@ -4330,6 +4369,17 @@ struct TaskListPage {
     .padding({ left: LIST_INSET, right: LIST_INSET })
   }
 
+  private searchProject(result: TaskSearchResult): TaskProjectGroup {
+    const group = new TaskProjectGroup(), entry = new TaskListEntry();
+    entry.deviceId = result.deviceId; entry.session = result.session;
+    group.deviceId = result.deviceId; group.workingDir = sessionProjectDirectory(result.session);
+    group.title = group.workingDir; group.key = result.deviceId + ':' + result.session.id;
+    group.entries = [entry]; return group;
+  }
+  private searchTags(result: TaskSearchResult): TaskTag[] {
+    return this.entries.find((entry: TaskListEntry): boolean => entry.deviceId === result.deviceId &&
+      entry.session.id === result.session.id)?.session.tags ?? result.session.tags;
+  }
   @Builder
   taskSearchResultRow(result: TaskSearchResult) {
     Row({ space: 10 }) {
@@ -4345,6 +4395,7 @@ struct TaskListPage {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
+          if (this.searchTags(result).length) { TaskTagDots({ tags: this.searchTags(result) }) }
           if (taskRelativeTime(taskActivityAt(result.session), this.now).length > 0) {
             Text(taskRelativeTime(taskActivityAt(result.session), this.now))
               .fontSize(UI_FONT_CAPTION)
@@ -4370,6 +4421,12 @@ struct TaskListPage {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
+      if (this.taskSearchStatusFilter === 'archived' && sessionProjectDirectory(result.session) && !result.session.remoteHostId) {
+        UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: this.v12String('v160_action_restore'),
+          onAction: (): void => { this.projectFolderMenuKey = this.searchProject(result).key; } })
+          .bindMenu(this.projectFolderMenuKey === this.searchProject(result).key, this.projectFolderMenu(this.searchProject(result)),
+            uiMenuOptions((): void => { this.projectFolderMenuKey = ''; }, Placement.BottomRight))
+      }
     }
     .width('auto')
     .constraintSize({ minHeight: result.contentPreview.length > 0 ? 78 : 62 })
@@ -4395,7 +4452,7 @@ struct TaskListPage {
   }
 
   private taskSearchResultRenderKey(result: TaskSearchResult): string {
-    return JSON.stringify([result.deviceId, result.session.id, result.matchKind,
+    return JSON.stringify([result.deviceId, result.session.id, this.searchTags(result), this.taskSearchStatusFilter, result.matchKind,
       result.contentMessageClientId, this.taskSearchResultSubtitle(result)]);
   }
 
@@ -4477,6 +4534,7 @@ struct TaskListPage {
             && entry.session.workspaceKind !== 'dialogue' && sessionProjectDirectory(entry.session)) {
             SymbolGlyph($r('sys.symbol.folder')).fontSize(16).fontColor([$r('app.color.text_secondary')])
           }
+          if (entry.session.tags.length) { TaskTagDots({ tags: entry.session.tags }) }
           if (this.taskMark(entry)) {
             TeammateAvatar({ teammate: this.taskMark(entry)!, online: this.teammateAvatarOnline(this.taskMark(entry)!), diameter: 20 })
               .accessibilityText(this.creator(entry)?.name ?? (this.v12String('v160_home_follows') + ' ' + this.followerNames(entry)))
@@ -4490,6 +4548,9 @@ struct TaskListPage {
         }
         .width('100%')
 
+        if (this.offlineInbox.find(entry.deviceId, entry.session.id)) {
+          Text($r('app.string.v160_action_sync')).fontSize(12).fontColor($r('app.color.text_secondary'))
+        }
         if (this.homeMeta(entry)) {
           Text(this.homeMeta(entry)).fontSize(12).fontColor($r('app.color.text_tertiary'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -4513,7 +4574,7 @@ struct TaskListPage {
         UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: this.v12String('v142_home_task_actions'),
           loading: this.titleGeneratingKey === entry.key,
           loadingLabel: $r('app.string.v142_ai_title_generating'),
-          onAction: (): void => { this.taskMenuKey = entry.key; void this.loadListForkCapability(entry); } })
+          onAction: (): void => { this.taskMenuKey = entry.key; this.loadShortcuts(entry); void this.loadListForkCapability(entry); } })
           .bindMenu(this.taskMenuKey === entry.key, this.taskActionMenu(entry),
             uiMenuOptions((): void => { if (this.taskMenuKey === entry.key) this.taskMenuKey = ''; }, Placement.BottomRight))
       }
@@ -4538,9 +4599,99 @@ struct TaskListPage {
     .onClick(() => this.openSession(entry))
   }
 
+  private connected(entry: TaskListEntry): boolean {
+    return this.connectionStatus === 'online' && !AppServices.instance.localNetworkUnavailable &&
+      this.devices.some((row: PresenceSnapshot): boolean => row.deviceId === entry.deviceId && row.online && row.remoteControlEnabled);
+  }
+  private loadShortcuts(entry: TaskListEntry): void {
+    this.actionTarget = entry; this.shortcuts = tagCatalog(entry.deviceId).tags;
+    if (!this.connected(entry)) return;
+    const req: Record<string, Object> = { 'action': 'get', 'sessionIds': [entry.session.id] };
+    const current = (): boolean => this.pageActive && this.actionTarget.key === entry.key;
+    void runTags(entry.deviceId, req, current).then((): void => {
+      if (current()) this.shortcuts = tagCatalog(entry.deviceId).tags;
+    }).catch((): void => {});
+  }
+  private async flipTag(entry: TaskListEntry, tag: TaskTag): Promise<void> {
+    this.taskMenuKey = '';
+    const action = entry.session.tags.some((row: TaskTag): boolean => row.id === tag.id) ? 'detach' : 'attach';
+    const request: Record<string, Object> = { 'action': action, 'tagIds': [tag.id], 'sessionIds': [entry.session.id] };
+    try { await runTags(entry.deviceId, request, (): boolean => this.pageActive); }
+    catch (err) { uiToast(this.getUIContext(), this.v12String('v160_action_' + taskTagErrorKey(err as Error, action))); }
+  }
+  @Builder
+  tagSheet() {
+    TaskTagsPanel({ deviceId: this.actionTarget.deviceId, sessionId: this.actionTarget.session.id })
+  }
+  @Builder
+  snoozeSheet() {
+    TaskSnoozePanel({ confirm: (until: string): void => {
+      this.timeSheetOpen = false; void this.inboxAction(this.actionTarget, 'snooze', until);
+    } })
+  }
+  private async inboxAction(entry: TaskListEntry, action: string, until: string | null = null): Promise<void> {
+    if (this.sessionActionBusy) return;
+    this.taskMenuKey = '';
+    if (action === 'snooze' && !until) { this.actionTarget = entry; this.timeSheetOpen = true; return; }
+    const app = AppServices.instance, device = entry.deviceId, id = entry.session.id, scope = app.moduleScope;
+    const current = (): boolean => this.pageActive && scope === app.moduleScope;
+    const session = app.tasks.findSessionById(id, device) ?? entry.session;
+    const pending = this.inboxGroups().find((section: InboxSection): boolean => section.id === 'pending')?.rows ?? [];
+    const index = pending.findIndex((row: TaskListEntry): boolean => row.key === entry.key);
+    const next = index >= 0 ? pending[index + 1] : undefined;
+    const advance = this.splitLayoutEnabled() && this.selectedTaskKey() === entry.key;
+    this.sessionActionBusy = true;
+    try {
+      if (action === 'undo' || !this.connected(entry) || this.offlineInbox.find(device, id)) {
+        await this.offlineInbox.queue(device, session, action, until);
+      } else if (action !== 'complete') {
+        await this.offlineInbox.snooze(device, id, until, current);
+      } else if (session.pinnedAt || this.follows.has(entry.key) || this.follows.has(session.canonicalDeviceId + ':' + id)
+        || (session.orcaRole === 'lead' && await this.offlineInbox.leadBound(device, id, current))) {
+        await this.offlineInbox.markRead(device, id, session, current);
+      } else {
+        const patch = new SessionMetaPatch(); patch.status = 'archived'; patch.pinnedAt = null;
+        if (!current() || !await this.applySessionPatch(entry, patch)) return;
+        operationHaptic('commit');
+      }
+      if (current() && advance && next && action === 'complete' && this.taskRightStatusKind(entry) !== 'waiting'
+        && snoozeUntil(entry.session) <= this.now) this.setSelectedTask(next.deviceId, next.session.id, '');
+    } catch (err) {
+      if (current()) uiToast(this.getUIContext(), this.v12String(action === 'complete' ? 'v160_action_failed' : 'v160_action_snoozeFailed'));
+    } finally { if (current()) this.sessionActionBusy = false; }
+  }
+  @Builder
+  inboxSwipe(entry: TaskListEntry, action: string) {
+    UiActionButton({ label: this.v12String('v160_action_' + action), actionEnabled: !this.sessionActionBusy,
+      onAction: (): void => { void this.inboxAction(entry, action); } })
+  }
   @Builder
   taskActionMenu(entry: TaskListEntry) {
     Menu() {
+      if (this.offlineInbox.find(entry.deviceId, entry.session.id)?.kind === 'complete') {
+        MenuItem({ content: $r('app.string.v160_action_undo') }).onClick((): void => { void this.inboxAction(entry, 'undo'); })
+      } else if (this.showInbox() && entry.session.status !== 'archived') {
+        MenuItem({ content: $r('app.string.v160_action_complete') }).onClick((): void => { void this.inboxAction(entry, 'complete'); })
+        MenuItem({ content: $r('app.string.v160_action_snooze') }).onClick((): void => { void this.inboxAction(entry, 'snooze'); })
+        if (snoozeUntil(entry.session) > this.now) {
+          MenuItem({ content: $r('app.string.v160_action_wake') }).onClick((): void => { void this.inboxAction(entry, 'wake'); })
+        }
+      }
+      if (this.shortcuts.length) {
+        MenuItem() {
+          Row() {
+          ForEach(this.shortcuts.slice(0, 6), (tag: TaskTag) => {
+            Circle().width(22).height(22).margin(6).fill(tagColor(tag.color))
+              .stroke(entry.session.tags.some((item: TaskTag): boolean => item.id === tag.id) ? $r('app.color.accent') : $r('app.color.border'))
+              .strokeWidth(2).accessibilityText(tagName(this.getUIContext(), tag)).enabled(this.connected(entry))
+              .onClick((): void => { void this.flipTag(entry, tag); })
+          }, (tag: TaskTag) => JSON.stringify(tag))
+          }
+        }
+      }
+      MenuItem({ content: $r('app.string.v160_action_tags') }).onClick((): void => {
+        this.taskMenuKey = ''; this.actionTarget = entry; this.tagSheetOpen = true;
+      })
       if (entry.session.pinnedAt && !this.showInbox() && this.pinnedSort === 'manual') {
         MenuItem({ content: $r('app.string.v160_home_up') }).onClick(() => this.stepPinned(entry, -1))
         MenuItem({ content: $r('app.string.v160_home_down') }).onClick(() => this.stepPinned(entry, 1))
@@ -5059,6 +5210,8 @@ struct TaskListPage {
 
   private configureInbox(): void {
     const app = AppServices.instance;
+    this.offlineInbox.configure(app.auth.cacheAccountId, this.pageActive && app.appInForeground &&
+      this.connectionStatus === 'online' && !app.localNetworkUnavailable, app.tasks.deviceList);
     this.inboxSchedules.configure(String(app.auth.sessionEpoch),
       this.showInbox() && this.pageActive && app.appInForeground && this.connectionStatus === 'online', this.devices);
     this.scheduleSnooze();
@@ -5290,7 +5443,13 @@ struct TaskListPage {
             }
           }
           ForEach(section.rows, (entry: TaskListEntry) => {
-            ListItem() { this.sessionEntry(entry, false) }
+            if (section.id === 'pending' || section.id === 'snoozed') {
+              ListItem() { this.sessionEntry(entry, false) }
+                .swipeAction({ start: { builder: () => { this.inboxSwipe(entry, 'complete') } },
+                  end: { builder: () => { this.inboxSwipe(entry, section.id === 'pending' ? 'snooze' : 'wake') } } })
+            } else {
+              ListItem() { this.sessionEntry(entry, false) }
+            }
           }, (entry: TaskListEntry) => this.sessionEntryRenderKey(section.id, entry))
         }
       }

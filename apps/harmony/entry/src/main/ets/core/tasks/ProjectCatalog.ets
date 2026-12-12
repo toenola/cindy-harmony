@@ -18,6 +18,8 @@ export class ProjectCatalogRow {
 }
 
 export class CatalogProject {
+  removable: boolean = false;
+  exists: boolean = true;
   path: string = '';
   lastActivityAt: string = '';
 }
@@ -115,17 +117,18 @@ export function mergeProjectCatalog(sessionProjects: CatalogProject[], view: Pro
     copy.lastActivityAt = project.lastActivityAt;
     byPath.set(normalizeTaskProjectPath(project.path), copy);
   }
-  for (const row of view.rows) {
+  for (const row of view.authoritative ? view.hostRows : view.rows) {
     const path = row.path.trim();
     if (path.length === 0 || isTeammateProjectPath(path)) continue;
     const key = normalizeTaskProjectPath(path);
     const current = byPath.get(key);
     if (current !== undefined) {
+      current.removable = view.authoritative; current.exists = row.exists;
       if (row.lastUsedAt > current.lastActivityAt) current.lastActivityAt = row.lastUsedAt;
       continue;
     }
     const project = new CatalogProject();
-    project.path = path;
+    project.path = path; project.removable = view.authoritative; project.exists = row.exists;
     project.lastActivityAt = row.lastUsedAt;
     byPath.set(key, project);
   }
@@ -214,6 +217,19 @@ export class ProjectCatalogStore {
 
   retry(): void {
     this.requestRead(true);
+  }
+
+  removed(device: string, path: string): void {
+    if (device !== this.deviceId) return;
+    const state = this.state;
+    if (state && state.deviceId === device) {
+      const keep = (row: ProjectCatalogRow): boolean => normalizeTaskProjectPath(row.path) !== normalizeTaskProjectPath(path);
+      state.rows = state.rows.filter(keep); state.hostRows = state.hostRows.filter(keep);
+      const snapshot = this.lastComplete.get(device);
+      if (snapshot) { snapshot.rows = state.rows; snapshot.hostRows = state.hostRows; }
+      this.changed();
+    }
+    this.refresh();
   }
 
   refresh(): void {

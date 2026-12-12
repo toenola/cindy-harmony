@@ -1,3 +1,6 @@
+import { AppServices } from '../../core/AppServices';
+import { changeProjectArchive, removeRecentDirectory } from './ProjectActions';
+import { parseProjectCatalog, ProjectCatalogRow } from '../../core/tasks/ProjectCatalog';
 import { UiListRow } from '../common/UiList';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { UiPanelHeading } from '../common/UiNavigation';
@@ -71,6 +74,27 @@ export struct ProjectSettingsPanel {
   @State @Watch('logSaveState') private picking: boolean = false;
   private initialized: boolean = false;
   private ownerIdentity: string = '';
+  deviceId: string = '';
+  restoreProject: boolean = false;
+  @State private recentPath: string = '';
+  @State private acting: boolean = false;
+  private async loadRecent(): Promise<void> {
+    const path = this.projectKey.slice(6);
+    try {
+      const result = await AppServices.instance.invokeOwnedModule(this.deviceId, 'local-db:recent-workdirs:list', []);
+      if (this.alive && parseProjectCatalog(result)?.some((row: ProjectCatalogRow): boolean => row.path === path)) this.recentPath = path;
+    } catch { return; }
+  }
+  private async projectAction(remove: boolean): Promise<void> {
+    if (this.acting) return;
+    this.acting = true;
+    try {
+      if (remove) await removeRecentDirectory(this.getUIContext(), this.deviceId, this.recentPath,
+        (): boolean => this.alive, (): void => { this.recentPath = ''; });
+      else await changeProjectArchive(this.getUIContext(), this.deviceId, this.projectKey.slice(6), this.restoreProject,
+        (): boolean => this.alive);
+    } finally { if (this.alive) this.acting = false; }
+  }
   private alive: boolean = false;
   private closeOwner: (() => void) | null = null;
   private readonly closeHandler: () => void = (): void => this.close();
@@ -79,6 +103,7 @@ export struct ProjectSettingsPanel {
   private draft(): string { return JSON.stringify([this.name.trim(), this.directory, this.repository.trim(), this.icon, this.directories]); }
   aboutToAppear(): void {
     this.alive = true;
+    if (!this.create && this.projectKey.startsWith('local:')) void this.loadRecent();
     this.closeOwner = this.onClose;
     projectCloseHandlers.set(this.onClose, this.closeHandler);
     this.name = this.title;
@@ -422,6 +447,14 @@ export struct ProjectSettingsPanel {
                 .backgroundColor($r('app.color.bg_card')).borderRadius(UI_RADIUS_CONTAINER)
                 .border({ width: 1, color: $r('app.color.border') })
             }.width('100%').alignItems(HorizontalAlign.Start)
+            if (!this.create && this.projectKey.startsWith('local:')) {
+              UiActionButton({ label: this.restoreProject ? $r('app.string.v160_action_restore') : $r('app.string.v160_action_archive'),
+                actionEnabled: !this.acting && !this.store.saving, onAction: (): void => { void this.projectAction(false); } })
+              if (this.recentPath) {
+                UiActionButton({ label: $r('app.string.v160_action_remove'), actionEnabled: !this.acting && !this.store.saving,
+                  onAction: (): void => { void this.projectAction(true); } })
+              }
+            }
           }.width('100%').constraintSize({ maxWidth: 640 }).alignItems(HorizontalAlign.Start)
             .padding({ left: 16, right: 16, top: 8, bottom: 24 })
         }.layoutWeight(1).width('100%').align(Alignment.Top).scrollBar(BarState.Auto)

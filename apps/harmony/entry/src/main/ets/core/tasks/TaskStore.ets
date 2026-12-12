@@ -1041,6 +1041,11 @@ export class TaskStore {
     }
   }
 
+  applyHomePatch(deviceId: string, sessionId: string, patch: Record<string, Object>): void {
+    const payload: Record<string, Object> = { 'sessionId': sessionId, 'patch': patch };
+    this.applySessionPatch(deviceId, payload);
+  }
+
   private applySessionPatch(deviceId: string, payload: Object | undefined): void {
     if (payload === undefined || typeof payload !== 'object') return;
     const p = payload as Record<string, Object>;
@@ -1207,6 +1212,7 @@ export class TaskStore {
     }
     if (s.createdBySession !== undefined) out['createdBySession'] = s.createdBySession;
     if (s.groupSourced) out['groupSourced'] = true;
+    out['tags'] = s.tags;
     if (s.snoozedAt) out['snoozedAt'] = s.snoozedAt;
     if (s.snoozedUntil) out['snoozedUntil'] = s.snoozedUntil;
     if (s.archivedAt) out['archivedAt'] = s.archivedAt;

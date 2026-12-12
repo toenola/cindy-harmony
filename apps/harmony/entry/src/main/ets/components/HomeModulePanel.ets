@@ -34,6 +34,7 @@ import { OwnedHostMedia } from '../core/attachments/OwnedHostMedia';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 
 export class HomeModuleRequest {
+  restoreProject: boolean = false;
   kind: string = ''; // chat/shared/project
   deviceId: string = '';
   sessionId: string = '';
@@ -305,7 +306,7 @@ export struct HomeModulePanel {
         onCloudVisibility: (visible: boolean, list: boolean): void => AppServices.instance.cloudChat.setVisible(visible, list),
       })
     } else if (this.request.kind === 'project') {
-      ProjectSettingsPanel({ store: this.projects, projectKey: this.request.projectKey, title: this.request.title,
+      ProjectSettingsPanel({ deviceId: this.request.deviceId, restoreProject: this.request.restoreProject, store: this.projects, projectKey: this.request.projectKey, title: this.request.title,
         create: this.request.create, deviceName: AppServices.instance.tasks.getDeviceName(this.request.deviceId),
         labels: createProjectLabels(this.locale),
         onChooseDirectory: this.request.projectKey.startsWith('remote:') ? undefined : (): Promise<string> => this.chooseDirectory(),
