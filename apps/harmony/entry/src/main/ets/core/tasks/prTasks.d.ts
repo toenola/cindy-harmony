@@ -49,3 +49,4 @@ export interface ArchivePorts {
 }
 export function createGhostCardTaskAutoArchive(): ArchiveMachine
 export function checkLeave(machine: ArchiveMachine, key: string, disable: () => boolean, ports: ArchivePorts): void
+export function createPrReader(): (device: string, generation: string, channel: string, read: () => Promise<Object | undefined>) => Promise<Object | undefined>

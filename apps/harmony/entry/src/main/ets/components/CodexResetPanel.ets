@@ -1,3 +1,4 @@
+import { safeErrorMessage } from '../core/tasks/TaskModels';
 import { AppServices } from '../core/AppServices';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { CodexResetSnapshot, CodexResetStore, resetPatch } from '../core/usage/CodexResetStore';
@@ -65,7 +66,7 @@ export struct CodexResetPanel {
         if (store === this.store && !key) this.custom = false;
       }
     } catch (err) {
-      if (store === this.store) this.errorText = (err as Error).message || this.copy('failed');
+      if (store === this.store) this.errorText = safeErrorMessage(err) || this.copy('failed');
     } finally { if (store === this.store) this.pending = false; }
   }
   private checked(key: string): boolean { return this.info?.settings[key] === true; }
@@ -80,7 +81,7 @@ export struct CodexResetPanel {
       Text(this.copy(key)).fontColor($r('app.color.text_primary')).layoutWeight(1)
       Toggle({ type: ToggleType.Switch, isOn: this.checked(key) })
         .enabled(!this.pending && !!this.info?.accountKey)
-        .onChange((on: boolean): void => { void this.submit(key, on); })
+        .onChange((on: boolean): void => { if (on !== this.checked(key)) void this.submit(key, on); })
     }.width('100%')
   }
   @Builder
@@ -89,8 +90,10 @@ export struct CodexResetPanel {
       const item: SelectOption = { value: n === -1 ? this.copy('custom') : this.unit(key, n) }; return item;
     })).value(key === 'minimumDays' && this.customDays() ? this.copy('custom') : this.unit(key, Number(this.info?.settings[key])))
       .onSelect((i: number): void => {
+        const current = Number(this.info?.settings[key]);
+        if (values[i] === (key === 'minimumDays' && this.customDays() ? -1 : current)) return;
         if (key === 'minimumDays') this.custom = values[i] === -1;
-        if (values[i] !== -1) void this.submit(key, values[i]);
+        if (values[i] !== -1 && values[i] !== current) void this.submit(key, values[i]);
       })
   }
   build() {

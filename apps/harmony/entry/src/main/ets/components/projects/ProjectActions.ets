@@ -1,3 +1,4 @@
+import { safeErrorMessage } from '../../core/tasks/TaskModels';
 import { AppServices } from '../../core/AppServices';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { applyRemoteProjectArchive, previewRemoteProjectArchive, ProjectArgs, ProjectCounts } from '../../core/tasks/homeActions';
@@ -52,5 +53,5 @@ export async function removeRecentDirectory(context: UIContext, device: string, 
   try {
     await app.invokeOwnedModule(device, 'local-db:recent-workdirs:remove', [request], undefined, current);
     if (current()) removed();
-  } catch (err) { if (current()) uiToast(context, (err as Error).message || copy(context, 'failed')); }
+  } catch (err) { if (current()) uiToast(context, safeErrorMessage(err) || copy(context, 'failed')); }
 }

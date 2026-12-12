@@ -148,6 +148,7 @@ struct SessionImportPanel {
                 Row({ space: 8 }) {
                   Checkbox().select(this.selected.includes(item.key)).enabled(!this.busy && !item.unsupported &&
                     (this.selected.length < 400 || this.selected.includes(item.key))).onChange((on: boolean) => {
+                      if (on === this.selected.includes(item.key)) return;
                       this.confirm = false;
                       this.selected = on ? this.selected.concat(item.key) : this.selected.filter((key: string) => key !== item.key);
                     })
@@ -160,8 +161,8 @@ struct SessionImportPanel {
                   Text(item.source)
                 }.constraintSize({ minHeight: 44 })
               }
-            })
-          })
+            }, (item: Candidate) => JSON.stringify([item.key, item]))
+          }, (group: ImportGroup) => JSON.stringify([group.id, group.rows]))
         }
       }.width('100%').layoutWeight(1)
     }.padding(16).height('100%')

@@ -150,7 +150,7 @@ export struct AutomationFormPanel {
       this.titleLine(key)
       Blank()
       Toggle({ type: ToggleType.Switch, isOn: this.form.draft[field] === true })
-        .onChange((on: boolean): void => { this.form.draft[field] = on; })
+        .onChange((on: boolean): void => { if (on !== (this.form.draft[field] === true)) this.form.draft[field] = on; })
     }.width('100%')
   }
   build() {
@@ -182,15 +182,28 @@ export struct AutomationFormPanel {
             .onChange((value: string): void => { this.form.cadence.cronExpr = value; this.touched = true; })
         } else if (this.preset === 'interval') {
           Select(this.options(this.intervals())).value((this.form.cadence.intervalMinutes || '15') + ' min')
-            .onSelect((i: number): void => { this.form.cadence.intervalMinutes = this.intervals()[i].split(' ')[0]; this.touched = true; })
+            .onSelect((i: number): void => {
+              const value = this.intervals()[i].split(' ')[0];
+              if (value === (this.form.cadence.intervalMinutes || '15')) return;
+              this.form.cadence.intervalMinutes = value;
+              this.touched = true;
+            })
         }
         if (this.preset !== 'interval' && this.preset !== 'manual') {
           this.titleLine('timezone')
           Select(this.options(this.zones())).value(readStr(this.form.draft, 'timezone'))
-            .onSelect((i: number): void => { this.form.draft['timezone'] = this.zones()[i]; })
+            .onSelect((i: number): void => {
+              const value = this.zones()[i];
+              if (value !== this.form.draft['timezone']) this.form.draft['timezone'] = value;
+            })
         }
         Select(this.options([this.copy('dialogue'), this.copy('project')])).value(this.copy(this.workspace))
-          .onSelect((i: number): void => { this.workspace = i ? 'project' : 'dialogue'; this.form.draft['workspaceKind'] = this.workspace; })
+          .onSelect((i: number): void => {
+            const value = i ? 'project' : 'dialogue';
+            if (value === this.workspace) return;
+            this.workspace = value;
+            this.form.draft['workspaceKind'] = value;
+          })
         if (this.workspace === 'project') {
           TextInput({ text: readStr(this.form.draft, 'workingDir'), placeholder: this.copy('folder') })
             .onChange((value: string): void => { this.form.draft['workingDir'] = value; })
@@ -198,7 +211,15 @@ export struct AutomationFormPanel {
         if (this.form.draft['executionMode'] !== 'script') {
           this.titleLine('engine')
           Select(this.options([this.copy('default_model')].concat(this.models.map((row: ComposerModelOption): string => this.modelLabel(row)))))
-            .value(this.modelName || this.copy('default_model')).onSelect((i: number): void => this.choose(i === 0 ? undefined : this.models[i - 1]))
+            .value(this.modelName || this.copy('default_model')).onSelect((i: number): void => {
+              const row = i === 0 ? undefined : this.models[i - 1];
+              const draft = this.form.draft;
+              if (!row && !this.modelName) return;
+              if (row && row.id === draft['model'] && row.pickerHarness === (draft['modelAgentKind'] || draft['agentKind']) &&
+                (row.providerId ?? '') === readStr(draft, 'providerId') &&
+                (row.agentDeviceId ?? '') === readStr(draft, 'modelAgentDeviceId')) return;
+              this.choose(row);
+            })
         }
         this.flag('persistentSession', 'persistent')
         this.flag('silentWhenIdle', 'silent')

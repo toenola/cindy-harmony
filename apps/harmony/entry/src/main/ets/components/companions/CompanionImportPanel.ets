@@ -154,7 +154,7 @@ struct CompanionImportPanel {
           if (!this.busy) {
             if (this.outstanding().length) {
               Text($r('app.string.vh_attention'))
-              ForEach(this.outstanding(), (item: ImportItem) => { Text(item.name) })
+              ForEach(this.outstanding(), (item: ImportItem) => { Text(item.name) }, (item: ImportItem) => JSON.stringify([item.id, item.name]))
             }
             if (this.result.canonicalSessionId) {
               Button($r('app.string.vh_open')).onClick(() => this.onCreated(this.result!.botId))
@@ -168,7 +168,7 @@ struct CompanionImportPanel {
           }
           ForEach(this.sources, (source: ImportSource) => {
             Button(source.name).enabled(this.online && !this.busy).onClick(() => { void this.load(source.id); })
-          })
+          }, (source: ImportSource) => JSON.stringify([source.id, source.name]))
         } else if (this.category) {
           Button($r('app.string.vh_confirm')).onClick(() => { this.category = ''; })
           TextInput({ text: this.query, placeholder: $r('app.string.vh_search') }).onChange((v: string) => { this.query = v; this.page = 0; })
@@ -176,6 +176,7 @@ struct CompanionImportPanel {
             Text($r('app.string.vh_all')).layoutWeight(1)
             Toggle({ type: ToggleType.Switch, isOn: areCompanionImportEntriesSelected(this.items(this.category), this.selected) })
               .enabled(this.online && !this.locked).onChange((value: boolean) => {
+                if (value === areCompanionImportEntriesSelected(this.items(this.category), this.selected)) return;
                 this.selected = toggleCompanionImportEntries(this.preview!.entries, this.selected,
                   this.items(this.category).map((item: ImportItem) => item.id), value);
               })
@@ -183,6 +184,7 @@ struct CompanionImportPanel {
           ForEach(this.matches().slice(this.page * 20, (this.page + 1) * 20), (item: ImportItem) => {
             Row() {
               Checkbox().select(this.selected.includes(item.id)).enabled(this.online && !this.locked).onChange((on: boolean) => {
+                if (on === this.selected.includes(item.id)) return;
                 this.selected = toggleCompanionImportEntries(this.preview!.entries, this.selected, [item.id], on);
               })
               Column() {
@@ -191,7 +193,7 @@ struct CompanionImportPanel {
                 if (item.enabled === false) { Text($r('app.string.vh_paused')) }
               }.layoutWeight(1).alignItems(HorizontalAlign.Start)
             }.constraintSize({ minHeight: 44 })
-          })
+          }, (item: ImportItem) => JSON.stringify([this.preview?.id, item.id, item.name, item.description, item.enabled]))
           if (this.matches().length > 20) {
             Row({ space: 6 }) {
               Button($r('app.string.vh_prev')).enabled(this.page > 0).onClick(() => { this.page--; })
@@ -220,7 +222,7 @@ struct CompanionImportPanel {
             } else if (this.hasAutomation()) {
               Row() {
                 Text($r('app.string.vh_takeover')).layoutWeight(1)
-                Toggle({ type: ToggleType.Switch, isOn: this.takeover }).onChange((v: boolean) => { this.takeover = v; })
+                Toggle({ type: ToggleType.Switch, isOn: this.takeover }).onChange((v: boolean) => { if (v !== this.takeover) this.takeover = v; })
               }
             }
           }.enabled(this.online && !this.locked && !this.busy)

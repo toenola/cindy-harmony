@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v12_project_order", "value": "Urutan proyek"},
     {"name": "v142_automation_create", "value": "Baru"},
     {"name": "v142_automation_edit", "value": "Edit"},
     {"name": "v142_automation_save", "value": "Simpan"},

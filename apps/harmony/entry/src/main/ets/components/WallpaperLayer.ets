@@ -1,4 +1,5 @@
-import { common } from '@kit.AbilityKit';
+import { safeErrorMessage } from '../core/tasks/TaskModels';
+import { UI_COLOR_MODE_STORAGE_KEY } from './UiKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { AppServices } from '../core/AppServices';
 import { Wall, WallpaperStore, scenes } from '../core/settings/WallpaperStore';
@@ -21,6 +22,7 @@ export struct WallpaperLayer {
 
 @Component
 struct WallPreview {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private colorMode: number = -1;
   @Prop choice: Wall = new Wall();
   @Prop active: boolean = true;
   @State visible: boolean = false;
@@ -49,7 +51,7 @@ struct WallPreview {
       }
     }.width('100%').height('100%').hitTestBehavior(HitTestMode.None)
     .onVisibleAreaChange([0], (_visible: boolean, ratio: number) => { this.visible = ratio > 0; })
-    .blur(this.choice.blur).opacity(this.choice.light < 0 ? ((getContext(this) as common.UIAbilityContext).config.colorMode === 0 ? 0.16 : 0.22) : this.choice.light / 100)
+    .blur(this.choice.blur).opacity(this.choice.light < 0 ? (this.colorMode === 0 ? 0.16 : 0.22) : this.choice.light / 100)
   }
 }
 
@@ -70,6 +72,7 @@ export struct WallpaperControl {
 
 @Component
 struct WallEditor {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private colorMode: number = -1;
   buddyKey: string = '';
   close: () => void = () => {};
   private store: WallpaperStore = new WallpaperStore(getContext(this));
@@ -93,7 +96,7 @@ struct WallEditor {
         file.blur = this.draft.blur;
         this.draft = file;
       }
-    } catch (e) { this.error = (e as Error).message === 'large' ? $r('app.string.vh_large') : $r('app.string.vh_media'); }
+    } catch (e) { this.error = safeErrorMessage(e) === 'large' ? $r('app.string.vh_large') : $r('app.string.vh_media'); }
     finally { this.busy = false; if (this.closed) this.store.discard(this.staged); }
   }
   private async save(): Promise<void> {
@@ -102,7 +105,7 @@ struct WallEditor {
       await this.store.save(this.buddyKey, this.draft);
       this.staged = '';
       this.close();
-    } catch (e) { this.error = (e as Error).message === 'limit' ? $r('app.string.vh_limit') : $r('app.string.vh_failed'); }
+    } catch (e) { this.error = safeErrorMessage(e) === 'limit' ? $r('app.string.vh_limit') : $r('app.string.vh_failed'); }
     finally { this.busy = false; if (this.closed) this.store.discard(this.staged); }
   }
   build() {
@@ -144,7 +147,7 @@ struct WallEditor {
             }
           }
           Text($r('app.string.vh_light'))
-          Slider({ min: 0, max: 100, value: this.draft.light < 0 ? ((getContext(this) as common.UIAbilityContext).config.colorMode === 0 ? 16 : 22) : this.draft.light }).onChange((v: number) => { this.draft.light = v; })
+          Slider({ min: 0, max: 100, value: this.draft.light < 0 ? (this.colorMode === 0 ? 16 : 22) : this.draft.light }).onChange((v: number) => { this.draft.light = v; })
           Text($r('app.string.vh_blur'))
           Slider({ min: 0, max: 20, value: this.draft.blur }).onChange((v: number) => { this.draft.blur = v; })
         }

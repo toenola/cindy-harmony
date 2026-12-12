@@ -1,4 +1,4 @@
-import { i18n } from '@kit.LocalizationKit';
+import { AppConfig } from '../../AppConfig';
 import { AppServices } from '../AppServices';
 import { DlInvokeOptions } from '../device-link/DlClient';
 import { unwrapInvokeResult } from './TaskStore';
@@ -50,7 +50,7 @@ export class ImportStore {
     const data: Record<string, Object> = {};
     const client: Record<string, Object> = {};
     client['protocolVersion'] = 1;
-    client['locale'] = i18n.System.getSystemLanguage();
+    client['locale'] = AppConfig.locale;
     client['primitives'] = this.collection === 'session-import' ? ['session-import','session-import-sources-v2'] :
       ['companion-import','companion-import-chunks-v1','companion-import-bots-v1','companion-import-grok-bot-v1'];
     data['client'] = client;

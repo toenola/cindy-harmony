@@ -4,7 +4,7 @@ import { AutomationWriteStore } from '../core/scheduler/AutomationWriteStore';
 import { isHydratedScheduleFresh } from '../core/scheduler/automationPortable';
 import { AppServices } from '../core/AppServices';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
-import { readStr, recordOrEmpty } from '../core/tasks/TaskModels';
+import { readStr, recordOrEmpty, safeErrorMessage } from '../core/tasks/TaskModels';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { AutomationReadStore, AutomationSchedule, AutomationRun, AutomationComputer,
   displayAutomationRuns, activeAutomationFailure } from '../core/scheduler/AutomationReadStore';
@@ -209,7 +209,7 @@ export struct AutomationsPanel {
         }
       }
     } catch (err) {
-      if (current()) uiToast(this.getUIContext(), (err as Error).message || this.copy('write_error'));
+      if (current()) uiToast(this.getUIContext(), safeErrorMessage(err) || this.copy('write_error'));
     } finally {
       if (this.alive) { this.revision++; this.rebuildDirectory(); }
     }
@@ -224,7 +224,7 @@ export struct AutomationsPanel {
   }
   private openRun(run: AutomationRun): void {
     if (run.canMarkRead) void this.history('mark-run-read', run.id);
-    this.openRun(run);
+    this.onOpenTask(this.store.selectedDevice, run.sessionId);
   }
   private actionable(): boolean {
     return this.online(this.store.selectedDevice) && !this.writes.busy(this.store.selectedDevice, this.store.selectedId);

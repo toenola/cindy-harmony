@@ -42,6 +42,7 @@ export struct SessionPrLinks {
     if (link && action === 'reorder') {
       const ids = this.group(link.group).map((row: PrLink): string => row.id);
       const index = ids.indexOf(link.id);
+      if (index <= 0) return;
       ids.splice(index - 1, 0, ids.splice(index, 1)[0]); request['ids'] = ids;
     } else if (link) request['id'] = link.id;
     this.busy = true; this.errorText = '';

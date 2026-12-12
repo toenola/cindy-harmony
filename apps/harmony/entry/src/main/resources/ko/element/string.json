@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v12_project_order", "value": "프로젝트 순서"},
     {"name": "v142_automation_create", "value": "새로 만들기"},
     {"name": "v142_automation_edit", "value": "편집"},
     {"name": "v142_automation_save", "value": "저장"},

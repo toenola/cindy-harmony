@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v12_project_order", "value": "プロジェクトの順序"},
     {"name": "v142_automation_create", "value": "新規"},
     {"name": "v142_automation_edit", "value": "編集"},
     {"name": "v142_automation_save", "value": "保存"},

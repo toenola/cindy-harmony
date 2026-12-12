@@ -156,3 +156,13 @@ export function checkLeave(machine: ReturnType<typeof createGhostCardTaskAutoArc
     }
   })
 }
+
+import { createPrReadSupport } from '../../../../packages/maker-shared/src/prReadSupport'
+import { createLowPriorityReadGate } from '../../../mobile/src/device-link/lowPriorityReadGate'
+
+export function createPrReader() {
+  const support = createPrReadSupport()
+  const gate = createLowPriorityReadGate()
+  return (device: string, generation: string, channel: string, read: () => Promise<unknown>) =>
+    gate.run(null, () => support.guard(device, generation, channel, read))
+}
