@@ -59,7 +59,6 @@ import {
 import { useCompanionCloud } from './companionCloudStore';
 import { cloudCompanionAt, withoutShadowedBots } from './companionCloudPresentation';
 import { BotHomeComputerSetting } from './BotHomeComputerSetting';
-import { CindyMergeSetting } from './CindyMergeSetting';
 import { BotLifecycleSettings } from './BotLifecycleSettings';
 import { BotInvitationWelcome } from './BotInvitationWelcome';
 import { BotModelChainEditor } from './BotModelChainEditor';
@@ -196,7 +195,7 @@ export function BotSettings({
   const [selectedSkills, setSelectedSkills] = useState<string[]>(bot.skills);
   const [capabilities, setCapabilities] = useState<BotCapabilities>(bot.capabilities);
   const hiddenVendors = target.useHiddenVendors();
-  const defaultModelChain = target.useDefaultModelChain();
+  const { modelChain: defaultModelChain, modelGroups: hostModelGroups } = target.useModelDefaults();
   const shownModelChain = displayedModelChain(capabilities, defaultModelChain);
   const [page, setPage] = useState<
     | 'home'
@@ -599,15 +598,9 @@ export function BotSettings({
               ))}
             </div>
             {!isRemote ? (
-              <>
-                <BotHomeComputerSetting bot={bot} cloudSync />
-                <CindyMergeSetting bot={bot} />
-              </>
+              <BotHomeComputerSetting bot={bot} cloudSync />
             ) : cloudCompanionAt(cloud, target.deviceId!, bot.id) ? (
-              <>
-                <BotHomeComputerSetting bot={{ id: bot.id, name: bot.name }} />
-                <CindyMergeSetting bot={{ id: bot.id, name: bot.name }} />
-              </>
+              <BotHomeComputerSetting bot={{ id: bot.id, name: bot.name }} />
             ) : (
               <p className="mt-4 truncate text-12 text-[var(--text-tertiary)]">{target.deviceName}</p>
             )}
@@ -695,6 +688,7 @@ export function BotSettings({
               <BotModelChainEditor
                 hiddenVendors={hiddenVendors}
                 deviceId={target.deviceId}
+                hostModelGroups={hostModelGroups}
                 value={shownModelChain}
                 disabled
                 onChange={() => undefined}
@@ -703,7 +697,11 @@ export function BotSettings({
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <span className="min-w-0 flex-1 text-13 leading-[1.5] text-[var(--text-secondary)]">{t('bots.model.managedInSettings')}</span>
               <Button variant="secondary" size="md" compact type="button" className="shrink-0"
-                onClick={() => navigate('/settings?tab=model-groups&section=buddies')}>
+                onClick={() => {
+                  const query = new URLSearchParams({ tab: 'model-groups', section: 'buddies' });
+                  if (target.deviceId) query.set('buddyDevice', target.deviceId);
+                  navigate(`/settings?${query}`);
+                }}>
                 {t('bots.model.openSettings')}
               </Button>
             </div>
