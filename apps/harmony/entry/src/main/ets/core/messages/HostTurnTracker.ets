@@ -33,6 +33,7 @@ export class HostTurnTracker {
         if (retired.includes(runtime)) return 'stale';
         if (!starts) return 'unordered';
         retired.push(current.runtime);
+        if (retired.length > 64) retired.shift();
         this.retired.set(sessionId, retired);
       }
     }

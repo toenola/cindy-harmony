@@ -1,3 +1,7 @@
+import { HostTurnTracker } from '../main/ets/core/messages/HostTurnTracker';
+import { NewSessionAttachments } from '../main/ets/core/attachments/NewSessionAttachments';
+import { ComposerImage } from '../main/ets/core/attachments/ComposerAttachmentItems';
+import { applyRemoteSyncedDraftText, composerDocumentProjectedText, emptyComposerDocument, quoteNode } from '../main/ets/core/messages/ComposerDocument';
 import { InputOutboxFilePort } from '../main/ets/core/messages/PersistentInputOutbox';
 import { NewSessionCreationIntent } from '../main/ets/core/tasks/NewSessionCreationIntent';
 import { describe, expect, it } from '@ohos/hypium';
@@ -52,6 +56,8 @@ class CreationDispatchClient extends DlClient {
 }
 
 class FirstMessageTimelineClient extends DlClient {
+  atomic: boolean = false;
+  requests: Record<string, Object>[] = [];
   creates: number = 0;
   enqueues: number = 0;
   createReply?: (value: Envelope) => void;
@@ -70,6 +76,11 @@ class FirstMessageTimelineClient extends DlClient {
   }
   invoke(_device: string, options: DlInvokeOptions): Promise<Envelope> {
     options.preSend?.();
+    if (options.channel === 'maker:session:create-and-enqueue') {
+      this.requests.push(options.args[0] as Record<string, Object>);
+      if (this.atomic) return Promise.resolve(this.reply('{"ok":true,"result":{"sessionId":"timeline","status":"accepted","session":{"id":"timeline"},"projection":{"sessionId":"timeline","pendingQueue":[]}}}'));
+      return Promise.resolve(this.reply('{"ok":false,"error":{"code":"UNKNOWN_CHANNEL","message":"legacy"}}'));
+    }
     if (options.channel === 'maker:create-session') {
       this.creates++;
       return new Promise<Envelope>((resolve) => { this.createReply = resolve; });
@@ -108,6 +119,69 @@ function inlineMedia(): RemoteMediaFetchResult {
 // can regress independently of the sharing module's own transport tests.
 export default function v139IntegrationTests(): void {
   describe('V139Integration', () => {
+    it('uses one durable first message and consumes the atomic receipt', 0, async () => {
+      const client = new FirstMessageTimelineClient();
+      client.atomic = true;
+      const queue = new InputQueueStore(new CreationOutboxFixture(), '/fixture');
+      queue.setAccountScope('owner'); queue.attach(client);
+      const store = new NewSessionCreationStore();
+      store.attach(client, new TaskStore(), queue, new MessageStore(), async (): Promise<void> => {});
+      const params = new NewSessionCreationParams();
+      params.deviceId = 'host'; params.session.id = 'timeline'; params.firstMessageClientId = 'first';
+      params.firstMessageText = 'hello';
+      const intent = new NewSessionCreationIntent();
+      intent.session = params.session; intent.createOptions['id'] = 'timeline';
+      params.intent = intent; params.createOptions = intent.createOptions;
+      const first = new SerializedComposerDocument(); first.text = 'hello';
+      queue.reserveDocument('host', params.session, first, [], [], 'first', JSON.stringify(intent));
+      store.start(params);
+      await timelineFlush();
+      expect(client.requests.length).assertEqual(1);
+      const message = client.requests[0]['firstMessage'] as Record<string, Object>;
+      expect(message['clientId']).assertEqual('first');
+      expect(message['durableDelivery']).assertTrue();
+      expect(client.creates + client.enqueues).assertEqual(0);
+      expect(store.getTask('timeline')).assertNull();
+      expect(queue.hasPersistedDocument('host', 'timeline', 'first')).assertFalse();
+      queue.clearAll();
+    });
+
+    it('keeps the last 64 replaced host runtimes and ignores a late completion', 0, () => {
+      const tracker = new HostTurnTracker();
+      const event = (i: number): Record<string, Object> => fixture('{"hostTurn":{"runtime":"r' + i + '","seq":1}}');
+      for (let i = 0; i <= 65; i++) tracker.observe('task', 'status', event(i), true, false);
+      expect(tracker.observe('task', 'done', event(1), false, true)).assertEqual('stale');
+      expect(tracker.observe('task', 'status', event(65), true, false)).assertEqual('current');
+      expect(tracker.observe('task', 'status', event(0), true, false)).assertEqual('replaced');
+    });
+
+    it('retains a local quote when reconnecting to a remote body', 0, () => {
+      const document = emptyComposerDocument();
+      document.nodes.push(quoteNode('quoted'));
+      const merged = applyRemoteSyncedDraftText(document, 'body');
+      expect(merged.nodes[0].type).assertEqual('quote');
+      expect(composerDocumentProjectedText(merged)).assertEqual('body');
+    });
+
+    it('holds a pending image in the outbox until the original upload settles', 0, async () => {
+      const queue = new InputQueueStore(new CreationOutboxFixture(), '/fixture');
+      queue.setAccountScope('owner');
+      const session = new RemoteSession(); session.id = 'upload';
+      const image = new ComposerImage(); image.uri = 'file://local'; image.status = 'uploading';
+      let release: () => void = (): void => {};
+      image.uploadTask = new Promise<void>((resolve) => { release = resolve; });
+      const batch = new NewSessionAttachments('host', [image], []);
+      queue.adoptUploads('host', session, new SerializedComposerDocument(), 'upload-id', batch);
+      expect(queue.getBubbles(session.id, 'host')[0].phase).assertEqual('sending');
+      image.ref = new RemoteImageRef(); image.ref.url = 'sealed'; image.status = 'ready';
+      release();
+      await timelineFlush();
+      const bubbles = queue.getBubbles(session.id, 'host');
+      expect(bubbles.length).assertEqual(1);
+      expect(bubbles[0].images[0].url).assertEqual('sealed');
+      queue.clearAll();
+    });
+
     // Unit: switch away while a signed PUT fails; the old URL must not receive another body.
     it('does_not_repeat_a_signed_upload_after_the_original_route_is_retired', 0, async () => {
       let sent = 0;

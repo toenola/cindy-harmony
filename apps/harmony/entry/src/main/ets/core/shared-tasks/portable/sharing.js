@@ -1,9 +1,9 @@
-// Generated from fixed upstream 1fa4df2dd3; source: core/shared-tasks/portable/SharingBridge.mjs
+// Generated from fixed upstream 1954c9cf68; source: core/shared-tasks/portable/SharingBridge.mjs
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key3, value) => key3 in obj ? __defProp(obj, key3, { enumerable: true, configurable: true, writable: true, value }) : obj[key3] = value;
 var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "symbol" ? key3 + "" : key3, value);
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net-protocol/src/sharingOrigins.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net-protocol/src/sharingOrigins.ts
 function stripTrailingSlashes(value) {
   let end = value.length;
   while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
@@ -13,11 +13,7 @@ function agentNetSharingSubject(accountId, accountRegion, networkRegion) {
   return accountRegion === networkRegion ? accountId : "x:" + accountRegion + ":" + accountId;
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net-protocol/src/index.ts
-var MAX_FRAME_BYTES = 64 * 1024;
-var MAX_CONTROL_BYTES = 1024 * 1024;
-var MAX_MEDIA_OBJECT_BYTES = 2 * 1024 * 1024 * 1024 + MAX_FRAME_BYTES;
-var MAX_MEDIA_BINARY_CHUNK_BYTES = 8 * 1024 * 1024;
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net-protocol/src/mediaRoute.ts
 var MEDIA_PLAINTEXT_CHUNK_BYTES = 1024 * 1024;
 var MEDIA_ENCRYPTED_HEADER_BYTES = 221;
 var MEDIA_TRANSFER_DIRECT = "direct-v1";
@@ -35,6 +31,114 @@ function directMediaRequestValid(value) {
     return false;
   }
 }
+var DIRECT_ACCELERATE_PREFERENCE_TTL_MS = 30 * 6e4;
+var DIRECT_READ_HEDGE_DELAY_MS = 1500;
+var DIRECT_UPLOAD_DEFAULT_TIMEOUT_MS = 6e5;
+var DIRECT_UPLOAD_FALLBACK_TIMEOUT_MS = 6e4;
+var DIRECT_UPLOAD_PRIMARY_CUTOFF_MIN_MS = 6e3;
+var DIRECT_UPLOAD_PRIMARY_CUTOFF_MAX_MS = 15e3;
+var DIRECT_UPLOAD_SLOW_FLOOR_BYTES_PER_SEC = 128 * 1024;
+var DIRECT_UPLOAD_SLOW_SAMPLE_MIN_MS = 2500;
+var DIRECT_UPLOAD_PROBE_THRESHOLD_BYTES = 2 * MEDIA_PLAINTEXT_CHUNK_BYTES;
+var DIRECT_UPLOAD_PROBE_CHUNK_BYTES = MEDIA_ENCRYPTED_HEADER_BYTES + MEDIA_PLAINTEXT_CHUNK_BYTES + 16;
+function isAllowedDirectProtocol(url, allowHttp) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || allowHttp && parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+function parseDirectMediaGrant(value, allowHttp) {
+  const envelope = value && typeof value === "object" ? value : null;
+  if (!envelope || !directMediaRequestValid(envelope.request)) throw new Error("INVALID_DIRECT_MEDIA_REQUEST");
+  if (!isAllowedDirectProtocol(envelope.request.url, allowHttp)) throw new Error("INSECURE_DIRECT_MEDIA_REQUEST");
+  const request = envelope.request;
+  const candidate = envelope.accelerate;
+  if (directMediaRequestValid(candidate) && isAllowedDirectProtocol(candidate.url, allowHttp) && candidate.method === request.method && candidate.url !== request.url) {
+    return {
+      request,
+      accelerate: candidate,
+      ...envelope.preferAccelerate === true ? { preferAccelerate: true } : {}
+    };
+  }
+  return { request };
+}
+function directUploadPrimaryCutoffMs(bytes) {
+  const scaled = Math.ceil(Math.max(1, bytes) / DIRECT_UPLOAD_SLOW_FLOOR_BYTES_PER_SEC) * 1e3;
+  return Math.min(DIRECT_UPLOAD_PRIMARY_CUTOFF_MAX_MS, Math.max(DIRECT_UPLOAD_PRIMARY_CUTOFF_MIN_MS, scaled));
+}
+function isSlowDirectUpload(bytes, elapsedMs) {
+  if (elapsedMs < DIRECT_UPLOAD_SLOW_SAMPLE_MIN_MS) return false;
+  return bytes * 1e3 / elapsedMs < DIRECT_UPLOAD_SLOW_FLOOR_BYTES_PER_SEC;
+}
+var DirectMediaRouteState = class {
+  constructor(now2 = Date.now) {
+    __publicField(this, "now", now2);
+    __publicField(this, "accelerateUntil", 0);
+    __publicField(this, "suppressAccelerateUntil", 0);
+    __publicField(this, "primaryCalibrated", false);
+    __publicField(this, "resetGeneration", 0);
+  }
+  get generation() {
+    return this.resetGeneration;
+  }
+  prefersAccelerate(serverHint = false) {
+    const current = this.now();
+    if (current < this.suppressAccelerateUntil) return false;
+    if (current < this.accelerateUntil) return true;
+    return serverHint === true;
+  }
+  shouldProbeFirstChunk(serverHint = false) {
+    return !this.primaryCalibrated && !this.prefersAccelerate(serverHint);
+  }
+  preferAccelerate() {
+    this.accelerateUntil = this.now() + DIRECT_ACCELERATE_PREFERENCE_TTL_MS;
+    this.suppressAccelerateUntil = 0;
+    this.primaryCalibrated = false;
+  }
+  noteAccelerateHealthy() {
+    const current = this.now();
+    if (current < this.accelerateUntil) {
+      this.accelerateUntil = current + DIRECT_ACCELERATE_PREFERENCE_TTL_MS;
+    }
+    this.suppressAccelerateUntil = 0;
+  }
+  notePrimaryHealthy() {
+    this.primaryCalibrated = true;
+    this.accelerateUntil = 0;
+  }
+  notePrimarySlow() {
+    if (this.now() < this.suppressAccelerateUntil) {
+      this.primaryCalibrated = true;
+      return;
+    }
+    this.preferAccelerate();
+  }
+  notePrimaryUploadOutcome(bytes, elapsedMs, hasAccelerate) {
+    if (hasAccelerate && isSlowDirectUpload(bytes, elapsedMs)) {
+      this.notePrimarySlow();
+      return;
+    }
+    this.notePrimaryHealthy();
+  }
+  clearAccelerate() {
+    this.accelerateUntil = 0;
+    this.suppressAccelerateUntil = this.now() + DIRECT_ACCELERATE_PREFERENCE_TTL_MS;
+  }
+  reset() {
+    this.accelerateUntil = 0;
+    this.suppressAccelerateUntil = 0;
+    this.primaryCalibrated = false;
+    this.resetGeneration += 1;
+  }
+};
+
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net-protocol/src/index.ts
+var MAX_FRAME_BYTES = 64 * 1024;
+var MAX_CONTROL_BYTES = 1024 * 1024;
+var MAX_MEDIA_OBJECT_BYTES = 2 * 1024 * 1024 * 1024 + MAX_FRAME_BYTES;
+var MAX_MEDIA_BINARY_CHUNK_BYTES = 8 * 1024 * 1024;
 function agentNetMediaBinding(slot) {
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(slot)) throw new Error("INVALID_MEDIA_SCOPE");
   return "cindy-agent-net/media-scope/3/" + slot;
@@ -210,7 +314,7 @@ function decodeDatagrams(frame) {
   return datagrams.length ? { deviceId, datagrams } : null;
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/device-link-protocol/src/sharedTask.ts
+// .cache/shared-task-portable-1954c9cf68/packages/device-link-protocol/src/sharedTask.ts
 var SHARED_TASK_RELAY_CAPABILITY = "shared-task-v2";
 function sharedTaskDeviceId(value) {
   if (typeof value !== "string" || value.length < 1 || value.length > 128) throw new Error("Invalid sharedTask device identifier");
@@ -242,7 +346,7 @@ function parseSharedTaskScope(value, withSource = false) {
   }
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/device-link-protocol/src/providerShare.ts
+// .cache/shared-task-portable-1954c9cf68/packages/device-link-protocol/src/providerShare.ts
 var PROVIDER_SHARE_RELAY_CAPABILITY = "provider-share-v1";
 function providerShareIdentifier(value) {
   if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value)) throw new Error("Invalid providerShare identifier");
@@ -270,7 +374,7 @@ function parseProviderShareScope(value, withSource = false) {
   }
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/device-link-protocol/src/protocol.ts
+// .cache/shared-task-portable-1954c9cf68/packages/device-link-protocol/src/protocol.ts
 var PROTOCOL_VERSION = 1;
 var MAX_FRAME_BYTES2 = 2 * 1024 * 1024;
 var WS_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
@@ -285,7 +389,7 @@ var ROUTED_KINDS = /* @__PURE__ */ new Set([
 var CONTROL_KINDS = /* @__PURE__ */ new Set(["link-open", "invoke"]);
 var SERVER_CAPABILITY_NOTIFY = "notify";
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/device-link/src/sharedTaskPeer.ts
+// .cache/shared-task-portable-1954c9cf68/packages/device-link/src/sharedTaskPeer.ts
 function key(peer) {
   return JSON.stringify([peer.sharedTaskId, peer.role, peer.role === "guest" ? peer.memberId : null, peer.deviceId]).padEnd(129, "~");
 }
@@ -313,7 +417,7 @@ function parseSharedTaskPeer(value) {
   }
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/device-link/src/providerSharePeer.ts
+// .cache/shared-task-portable-1954c9cf68/packages/device-link/src/providerSharePeer.ts
 var TAG = "provider-share";
 function key2(peer) {
   return JSON.stringify([TAG, peer.shareId, peer.role, peer.role === "guest" ? peer.memberId : null, peer.deviceId]).padEnd(129, "~");
@@ -342,7 +446,7 @@ function parseProviderSharePeer(value) {
   }
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/device-link/src/selfHostedRelayAuth.ts
+// .cache/shared-task-portable-1954c9cf68/packages/device-link/src/selfHostedRelayAuth.ts
 var RELAY_FRAME_MAX_SKEW_MS = 10 * 60 * 1e3;
 var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 var ALPHABET_INDEX = new Int16Array(128).fill(-1);
@@ -399,7 +503,7 @@ function utf8Bytes(text) {
   return Uint8Array.from(out);
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/peers.ts
+// .cache/shared-task-portable-1954c9cf68/peers.ts
 function computeDuplicateIdentityCooldownMs(input) {
   const streak = Number.isFinite(input.streak) ? Math.max(0, Math.floor(input.streak)) : 0;
   if (streak === 0) return 0;
@@ -407,7 +511,7 @@ function computeDuplicateIdentityCooldownMs(input) {
 }
 var LINK_OPEN_LOST = "LINK_OPEN_LOST";
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/portableBytes.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/portableBytes.ts
 function fromBase64Url(text) {
   const result = decodeBase64Url(text);
   if (result === null) throw new Error("INVALID_BASE64URL");
@@ -461,7 +565,7 @@ function concatBytes(parts) {
   return result;
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/sharingClient.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/sharingClient.ts
 var AgentNetSharingError = class extends Error {
   constructor(status, code, retryAt) {
     super(code);
@@ -470,7 +574,35 @@ var AgentNetSharingError = class extends Error {
     __publicField(this, "retryAt", retryAt);
   }
 };
-function cardLifetimeMs(card) {
+async function readBoundedSharingText(response, afterChunk = () => {
+}) {
+  const length = response.headers.get("content-length");
+  if (length && /^\d+$/.test(length) && Number(length) > MAX_CONTROL_BYTES) throw new Error("SHARING_RESPONSE_TOO_LARGE");
+  let text;
+  if (response.body?.getReader) {
+    const reader = response.body.getReader(), parts = [];
+    let size = 0;
+    try {
+      for (; ; ) {
+        const next = await reader.read();
+        afterChunk();
+        if (next.done) break;
+        size += next.value.length;
+        if (size > MAX_CONTROL_BYTES) {
+          await reader.cancel();
+          throw new Error("SHARING_RESPONSE_TOO_LARGE");
+        }
+        parts.push(next.value);
+      }
+      text = decodeUtf8(concatBytes(parts));
+    } finally {
+      reader.releaseLock();
+    }
+  } else text = await response.text();
+  if (utf8(text).length > MAX_CONTROL_BYTES) throw new Error("SHARING_RESPONSE_TOO_LARGE");
+  return text;
+}
+function sharingCardLifetimeMs(card) {
   const parts = card.split(".");
   if (parts.length !== 3) return;
   let claims;
@@ -483,7 +615,7 @@ function cardLifetimeMs(card) {
   if (typeof iat !== "number" || typeof exp !== "number" || !Number.isFinite(iat) || !Number.isFinite(exp) || exp <= iat || exp - iat > 300) return;
   return (exp - iat) * 1e3;
 }
-function retryDeadline(headers) {
+function sharingRetryDeadline(headers) {
   const value = headers.get("retry-after")?.trim();
   if (!value) return;
   const now2 = Date.now();
@@ -518,7 +650,7 @@ var AgentNetSharingClient = class {
     const requestedAt = Date.now();
     this.cardRequest = this.options.getIdentityCard(nonce).then((value) => {
       this.current();
-      const lifetime = typeof value.card === "string" && value.card.length <= 8192 ? cardLifetimeMs(value.card) : void 0;
+      const lifetime = typeof value.card === "string" && value.card.length <= 8192 ? sharingCardLifetimeMs(value.card) : void 0;
       if (lifetime === void 0) throw new Error("INVALID_AGENT_NET_IDENTITY_CARD");
       this.cached = { card: value.card, expiresAt: requestedAt + lifetime };
       return value.card;
@@ -583,30 +715,9 @@ var AgentNetSharingClient = class {
         signal: controller.signal
       });
       if (!options.observeResponse) this.current(options.isCurrent);
-      const length = response.headers.get("content-length");
-      if (length && /^\d+$/.test(length) && Number(length) > MAX_CONTROL_BYTES) throw new Error("SHARING_RESPONSE_TOO_LARGE");
-      let text;
-      if (response.body?.getReader) {
-        const reader = response.body.getReader(), parts = [];
-        let size = 0;
-        try {
-          for (; ; ) {
-            const next = await reader.read();
-            if (!options.observeResponse) this.current(options.isCurrent);
-            if (next.done) break;
-            size += next.value.length;
-            if (size > MAX_CONTROL_BYTES) {
-              await reader.cancel();
-              throw new Error("SHARING_RESPONSE_TOO_LARGE");
-            }
-            parts.push(next.value);
-          }
-          text = decodeUtf8(concatBytes(parts));
-        } finally {
-          reader.releaseLock();
-        }
-      } else text = await response.text();
-      if (utf8(text).length > MAX_CONTROL_BYTES) throw new Error("SHARING_RESPONSE_TOO_LARGE");
+      const text = await readBoundedSharingText(response, () => {
+        if (!options.observeResponse) this.current(options.isCurrent);
+      });
       let value;
       try {
         value = JSON.parse(text);
@@ -616,7 +727,7 @@ var AgentNetSharingClient = class {
       if (!response.ok) {
         this.current(options.isCurrent);
         if (response.status === 401) this.cached = null;
-        throw new AgentNetSharingError(response.status, typeof value?.error?.code === "string" && /^[A-Z0-9_]{1,80}$/.test(value.error.code) ? value.error.code : "AGENT_NET_SHARING_FAILED", response.status === 429 ? retryDeadline(response.headers) : void 0);
+        throw new AgentNetSharingError(response.status, typeof value?.error?.code === "string" && /^[A-Z0-9_]{1,80}$/.test(value.error.code) ? value.error.code : "AGENT_NET_SHARING_FAILED", response.status === 429 ? sharingRetryDeadline(response.headers) : void 0);
       }
       options.observeResponse?.(value);
       this.current(options.isCurrent);
@@ -636,7 +747,7 @@ var AgentNetSharingClient = class {
   }
 };
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/sharingTransport.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/sharingTransport.ts
 var AgentNetSharingTransport = class {
   constructor(options) {
     __publicField(this, "options", options);
@@ -738,7 +849,7 @@ var AgentNetSharingTransport = class {
   }
 };
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/sharingInvitation.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/sharingInvitation.ts
 var prefix = "an2.";
 function server(value) {
   try {
@@ -815,7 +926,7 @@ function parseAgentNetSharingInvitation(input, expectedKind) {
   }
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/socketEvents.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/socketEvents.ts
 var SocketEvents = class {
   constructor() {
     __publicField(this, "listeners", /* @__PURE__ */ new Map());
@@ -852,7 +963,7 @@ var SocketEvents = class {
   }
 };
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/portableClient.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/portableClient.ts
 var UDP_RELAY_HEADER = "x-agent-net-udp";
 var UDP_RELAY_VERSION = "2";
 function udpCredentialsAllowed(wsUrl) {
@@ -904,12 +1015,79 @@ function waitForChunkRetry(delay, signal) {
   });
 }
 var STORAGE_UNREACHABLE = /* @__PURE__ */ Symbol("storage unreachable");
+function fetchBody(body) {
+  if (body.buffer instanceof ArrayBuffer && body.byteOffset === 0 && body.byteLength === body.buffer.byteLength) {
+    return body;
+  }
+  return new Uint8Array(body);
+}
 var DIRECT_STORAGE_RETRY_MS = 10 * 6e4;
+var DIRECT_READ_HEADER_TIMEOUT_MS = 6e3;
+var DIRECT_READ_BODY_IDLE_TIMEOUT_MS = 6e4;
 var RELAY_QUEUE_STALL_MS = 1e3;
 var RELAY_SEND_DEAD_MS = 45e3;
 var HANDSHAKE_TIMEOUT_MS = 1e4;
 var SLOW_HANDSHAKE_TIMEOUT_MS = 2e4;
 var SLOW_HANDSHAKE_AFTER_TIMEOUTS = 2;
+function isRetryableDirectStatus(status) {
+  return status === 408 || status === 429 || status !== void 0 && status >= 500;
+}
+function isNonRetryableReadError(error) {
+  const message = error instanceof Error ? error.message : "";
+  return message === "INVALID_MEDIA_RANGE" || message === "INVALID_MEDIA_CHUNK" || message === "INVALID_MEDIA_HEADER" || message === "MEDIA_CANCELLED" || message === "MEDIA_CLOSED" || message === "AGENT_NET_OWNER_CHANGED";
+}
+function readChunkWithSignal(reader, abortSignal) {
+  if (abortSignal.aborted) return Promise.reject(abortSignal.reason ?? new Error("ABORTED"));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortSignal.reason ?? new Error("ABORTED"));
+    abortSignal.addEventListener("abort", onAbort, { once: true });
+    reader.read().then(
+      (chunk) => {
+        abortSignal.removeEventListener("abort", onAbort);
+        resolve(chunk);
+      },
+      (error) => {
+        abortSignal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+function prependFirstChunkResponse(response, firstChunk, reader, controller) {
+  let pendingFirst = firstChunk;
+  let activeReader = reader;
+  const stream = new ReadableStream({
+    pull: async (streamController) => {
+      if (pendingFirst !== null) {
+        const chunk = pendingFirst;
+        pendingFirst = null;
+        if (chunk.byteLength > 0) {
+          streamController.enqueue(chunk);
+          return;
+        }
+      }
+      if (!activeReader) {
+        streamController.close();
+        return;
+      }
+      const next = await readChunkWithSignal(activeReader, controller.signal);
+      if (next.done) {
+        activeReader = null;
+        streamController.close();
+        return;
+      }
+      streamController.enqueue(next.value);
+    },
+    cancel: async () => {
+      pendingFirst = null;
+      controller.abort();
+      const current = activeReader;
+      activeReader = null;
+      if (current) await current.cancel().catch(() => void 0);
+    }
+  });
+  return new Response(stream, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
 var PortableAgentNetClient = class {
   constructor(base, signer, certificate, rootPublicKey, options) {
     __publicField(this, "signer", signer);
@@ -918,8 +1096,10 @@ var PortableAgentNetClient = class {
     __publicField(this, "base");
     __publicField(this, "identity");
     __publicField(this, "activeCertificate");
-    __publicField(this, "directUploads", /* @__PURE__ */ new Set());
+    __publicField(this, "directUploads", /* @__PURE__ */ new Map());
     __publicField(this, "directReads", /* @__PURE__ */ new Map());
+    __publicField(this, "mediaRoute");
+    __publicField(this, "seenRouteGeneration");
     __publicField(this, "directUnreachableUntil", 0);
     __publicField(this, "handshakeTimeoutStreak", 0);
     const url = new URL(base);
@@ -927,6 +1107,8 @@ var PortableAgentNetClient = class {
       throw new Error("SECURE_AGENT_NET_URL_REQUIRED");
     }
     this.base = stripTrailingSlashes(base);
+    this.mediaRoute = options.mediaRoute ?? new DirectMediaRouteState(options.now ?? Date.now);
+    this.seenRouteGeneration = this.mediaRoute.generation;
     this.identity = signer.identity;
     const d = options.delegation;
     if (!options.verifyCertificate(rootPublicKey, certificate) || !d && (certificate.deviceId !== this.identity.deviceId || certificate.signingKey !== this.identity.signingKey || certificate.transportKey !== this.identity.transportKey) || d && (!options.verifyDelegation?.(rootPublicKey, d) || d.guestDeviceId !== this.identity.deviceId || d.guestSigningKey !== this.identity.signingKey || d.guestTransportKey !== this.identity.transportKey || d.issuerCertificate.signature !== certificate.signature)) {
@@ -1040,7 +1222,7 @@ var PortableAgentNetClient = class {
         ...body ? { "content-type": "application/octet-stream", "x-agent-net-content-sha256": this.options.sha256(body) } : {},
         ...range2 ? { range: range2 } : {},
         ...extraHeaders
-      }, ...body ? { body: new Uint8Array(body) } : {}, redirect: "error", signal: controller.signal });
+      }, ...body ? { body: fetchBody(body) } : {}, redirect: "error", signal: controller.signal });
       this.options.assertCurrent();
       if (!response.ok) {
         const errorBody = await response.json().catch(() => void 0);
@@ -1065,33 +1247,67 @@ var PortableAgentNetClient = class {
       ...this.options.md5 && this.directReachable() ? { transfer: MEDIA_TRANSFER_DIRECT } : {}
     }, { signal });
     if (created.transfer === MEDIA_TRANSFER_DIRECT && this.options.md5) {
-      if (this.directUploads.size >= 64) this.directUploads.delete(this.directUploads.values().next().value);
-      this.directUploads.add(created.id);
+      if (this.directUploads.size >= 64) this.directUploads.delete(this.directUploads.keys().next().value);
+      this.directUploads.set(created.id, { preferAccelerate: created.preferAccelerate === true });
     }
     return { id: created.id, chunkBytes: created.chunkBytes };
   }
+  nowMs() {
+    return this.options.now ? this.options.now() : Date.now();
+  }
+  syncRouteGeneration() {
+    const generation = this.mediaRoute.generation;
+    if (generation !== this.seenRouteGeneration) {
+      this.seenRouteGeneration = generation;
+      this.directUnreachableUntil = 0;
+      this.directReads.clear();
+    }
+  }
   directReachable() {
-    return Date.now() >= this.directUnreachableUntil;
+    this.syncRouteGeneration();
+    return this.nowMs() >= this.directUnreachableUntil;
   }
   directUnreachable() {
-    this.directUnreachableUntil = Date.now() + DIRECT_STORAGE_RETRY_MS;
+    this.directUnreachableUntil = this.nowMs() + DIRECT_STORAGE_RETRY_MS;
     this.directReads.clear();
   }
-  directRequest(value) {
-    if (!directMediaRequestValid(value)) throw new Error("INVALID_DIRECT_MEDIA_REQUEST");
-    if (new URL(value.url).protocol !== "https:" && new URL(this.base).protocol !== "http:") throw new Error("INSECURE_DIRECT_MEDIA_REQUEST");
-    return value;
+  resetMediaRoutes() {
+    this.mediaRoute.reset();
+    this.seenRouteGeneration = this.mediaRoute.generation;
+    this.directUnreachableUntil = 0;
+    this.directReads.clear();
   }
-  async storageRequest(target, consume, body, range2, signal) {
+  directUploadChunkLimit(id, chunkBytes, totalSize, written) {
+    const upload = this.directUploads.get(id);
+    if (written === 0 && totalSize > DIRECT_UPLOAD_PROBE_THRESHOLD_BYTES && upload && this.mediaRoute.shouldProbeFirstChunk(upload.preferAccelerate)) {
+      return Math.min(chunkBytes, DIRECT_UPLOAD_PROBE_CHUNK_BYTES);
+    }
+    return chunkBytes;
+  }
+  directGrant(value) {
+    return parseDirectMediaGrant(value, new URL(this.base).protocol === "http:");
+  }
+  async sendDirectUpload(target, body, timeoutMs, signal) {
     this.options.assertCurrent();
+    const startedAt = this.nowMs();
+    if (this.options.directUpload) {
+      let result;
+      try {
+        result = await this.options.directUpload(target, body, { timeoutMs, signal });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        this.options.assertCurrent();
+        return { ok: false, unreachable: true, retryable: true };
+      }
+      this.options.assertCurrent();
+      if (result.status >= 200 && result.status < 300) {
+        return { ok: true, elapsedMs: Math.max(0, this.nowMs() - startedAt) };
+      }
+      const rejected = new PortableAgentNetClientError(result.status, "MEDIA_STORAGE_REJECTED");
+      return { ok: false, rejected, unreachable: false, retryable: isRetryableDirectStatus(result.status) };
+    }
     const controller = new AbortController();
-    const reading = target.method === "GET" && !body;
-    let timer = setTimeout(() => controller.abort(), reading ? 6e3 : 6e4);
-    const onByteProgress = (bytes) => {
-      if (controller.signal.aborted || !Number.isFinite(bytes) || bytes <= 0) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => controller.abort(), 6e4);
-    };
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     const abort = () => controller.abort();
     if (signal?.aborted) controller.abort();
     else signal?.addEventListener("abort", abort, { once: true });
@@ -1100,24 +1316,21 @@ var PortableAgentNetClient = class {
       try {
         response = await (this.options.fetch ?? fetch)(target.url, {
           method: target.method,
-          headers: { ...target.headers, ...range2 ? { range: range2 } : {} },
-          ...body ? { body: new Uint8Array(body) } : {},
+          headers: target.headers,
+          body: fetchBody(body),
           redirect: "error",
           signal: controller.signal
         });
       } catch (error) {
         if (signal?.aborted) throw error;
         this.options.assertCurrent();
-        return STORAGE_UNREACHABLE;
+        return { ok: false, unreachable: true, retryable: true };
       }
       this.options.assertCurrent();
-      if (reading) {
-        clearTimeout(timer);
-        timer = setTimeout(() => controller.abort(), 6e4);
-      }
-      const result = await consume(response, onByteProgress);
-      this.options.assertCurrent();
-      return result;
+      await response.body?.cancel().catch(() => void 0);
+      if (response.ok) return { ok: true, elapsedMs: Math.max(0, this.nowMs() - startedAt) };
+      const rejected = requestError(response, void 0, "MEDIA_STORAGE_REJECTED");
+      return { ok: false, rejected, unreachable: false, retryable: isRetryableDirectStatus(response.status) };
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
@@ -1125,37 +1338,57 @@ var PortableAgentNetClient = class {
     }
   }
   async putDirectMediaChunk(id, offset, body, signal, guard) {
+    this.syncRouteGeneration();
     const resource = "/media/" + encodeURIComponent(id);
     const md5 = toBase64Url(this.options.md5(body)).replace(/-/g, "+").replace(/_/g, "/") + "==";
-    let target;
+    let grant;
     try {
-      const grant = await this.request("POST", resource + "/upload", { offset, size: body.length, md5 }, { signal, assertCurrent: guard });
-      target = this.directRequest(grant.request);
+      const response = await this.request("POST", resource + "/upload", { offset, size: body.length, md5 }, { signal, assertCurrent: guard });
+      grant = this.directGrant(response);
     } catch (error) {
       if (error instanceof PortableAgentNetClientError && (error.status === 429 || error.status === 503)) return error;
       throw error;
     }
     guard();
-    let rejected, unreachable = false;
-    try {
-      const stored = await this.storageRequest(target, async (response) => {
-        await response.body?.cancel().catch(() => void 0);
-        return response.ok ? void 0 : requestError(response, void 0, "MEDIA_STORAGE_REJECTED");
-      }, body, void 0, signal);
-      if (stored === STORAGE_UNREACHABLE) unreachable = true;
-      else rejected = stored;
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      this.options.assertCurrent();
+    const noAccelerateTimeoutMs = this.options.directUploadTimeoutMs ?? DIRECT_UPLOAD_DEFAULT_TIMEOUT_MS;
+    const fallbackTimeoutMs = this.options.directUploadTimeoutMs ?? DIRECT_UPLOAD_FALLBACK_TIMEOUT_MS;
+    const primaryCutoffMs = this.options.directUploadPrimaryCutoffMs ? this.options.directUploadPrimaryCutoffMs(body.length) : directUploadPrimaryCutoffMs(body.length);
+    const useAccelerateFirst = !!grant.accelerate && this.mediaRoute.prefersAccelerate(grant.preferAccelerate);
+    const firstTarget = useAccelerateFirst ? grant.accelerate : grant.request;
+    const firstTimeoutMs = !grant.accelerate ? noAccelerateTimeoutMs : useAccelerateFirst ? fallbackTimeoutMs : primaryCutoffMs;
+    const firstAttempt = await this.sendDirectUpload(firstTarget, body, firstTimeoutMs, signal);
+    guard();
+    let result = await this.request("POST", resource + "/commit", void 0, { signal, assertCurrent: guard });
+    guard();
+    if (result.received === offset + body.length) {
+      if (useAccelerateFirst) this.mediaRoute.noteAccelerateHealthy();
+      else this.mediaRoute.notePrimaryUploadOutcome(body.length, firstAttempt.ok ? firstAttempt.elapsedMs : 0, !!grant.accelerate);
+      if (result.complete) this.directUploads.delete(id);
+      return result;
     }
-    guard();
-    const result = await this.request("POST", resource + "/commit", void 0, { signal, assertCurrent: guard });
-    guard();
-    if (unreachable && result.received === offset) {
+    let primaryAttempt = useAccelerateFirst ? void 0 : firstAttempt;
+    if (result.received === offset && grant.accelerate && !firstAttempt.ok && (useAccelerateFirst || firstAttempt.retryable)) {
+      const secondTarget = useAccelerateFirst ? grant.request : grant.accelerate;
+      if (useAccelerateFirst) this.mediaRoute.clearAccelerate();
+      const secondAttempt = await this.sendDirectUpload(secondTarget, body, fallbackTimeoutMs, signal);
+      if (useAccelerateFirst) primaryAttempt = secondAttempt;
+      guard();
+      result = await this.request("POST", resource + "/commit", void 0, { signal, assertCurrent: guard });
+      guard();
+      if (result.received === offset + body.length) {
+        if (useAccelerateFirst) this.mediaRoute.notePrimaryHealthy();
+        else this.mediaRoute.preferAccelerate();
+        if (result.complete) this.directUploads.delete(id);
+        return result;
+      }
+    }
+    const finalAttempt = primaryAttempt ?? firstAttempt;
+    if (!finalAttempt.ok && finalAttempt.unreachable && result.received === offset) {
       this.directUploads.delete(id);
       this.directUnreachable();
       return STORAGE_UNREACHABLE;
     }
+    const rejected = !finalAttempt.ok ? finalAttempt.rejected : void 0;
     if (result.received === offset && (rejected?.status === 429 || rejected?.status === 503)) return rejected;
     if (result.received !== offset + body.length) throw rejected ?? new PortableAgentNetClientError(0, "MEDIA_OFFSET_MISMATCH");
     if (result.complete) this.directUploads.delete(id);
@@ -1199,22 +1432,301 @@ var PortableAgentNetClient = class {
     if (second instanceof PortableAgentNetClientError) throw second;
     return second;
   }
-  async withMediaResponse(id, range2, consume, signal) {
-    const refused = /* @__PURE__ */ Symbol("refused");
-    const fromStorage = (target) => this.storageRequest(target, async (response, onByteProgress) => {
+  async fetchDirectReadHeaders(target, range2, signal, timeoutMs, options = {}) {
+    this.options.assertCurrent();
+    const callerSignal = options.callerSignal ?? signal;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const abort = () => controller.abort();
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+    let keepAliveReader;
+    try {
+      let response;
+      try {
+        response = await (this.options.fetch ?? fetch)(target.url, {
+          method: target.method,
+          headers: { ...target.headers, range: range2 },
+          redirect: "error",
+          signal: controller.signal
+        });
+      } catch (error) {
+        controller.abort();
+        if (callerSignal?.aborted) throw error;
+        this.options.assertCurrent();
+        return { outcome: { kind: "unreachable" }, controller };
+      }
+      this.options.assertCurrent();
       if (response.status === 403) {
         await response.body?.cancel().catch(() => void 0);
-        return refused;
+        controller.abort();
+        return { outcome: { kind: "refused", response }, controller };
       }
       if (!response.ok && response.status !== 206) {
         await response.body?.cancel().catch(() => void 0);
-        throw new PortableAgentNetClientError(response.status, "MEDIA_STORAGE_READ_FAILED");
+        controller.abort();
+        return { outcome: { kind: "httpError", status: response.status }, controller };
       }
-      return consume(response, onByteProgress);
-    }, void 0, range2, signal);
+      if (!options.awaitFirstChunk || typeof response.body?.getReader !== "function") {
+        return { outcome: { kind: "ok", response }, controller };
+      }
+      const reader = response.body.getReader();
+      keepAliveReader = reader;
+      let first;
+      try {
+        first = await readChunkWithSignal(reader, controller.signal);
+      } catch (error) {
+        await reader.cancel().catch(() => void 0);
+        controller.abort();
+        keepAliveReader = void 0;
+        if (callerSignal?.aborted) throw error;
+        this.options.assertCurrent();
+        return { outcome: { kind: "unreachable" }, controller };
+      }
+      keepAliveReader = void 0;
+      if (first.done) {
+        return {
+          outcome: {
+            kind: "ok",
+            response: new Response(null, { status: response.status, statusText: response.statusText, headers: response.headers })
+          },
+          controller
+        };
+      }
+      return {
+        outcome: { kind: "ok", response: prependFirstChunkResponse(response, first.value, reader, controller) },
+        controller
+      };
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      if (keepAliveReader) void keepAliveReader.cancel().catch(() => void 0);
+    }
+  }
+  async consumeDirectRead(response, controller, consume, signal) {
+    const startedAt = this.nowMs();
+    const idleTimeoutMs = this.options.directReadBodyTimeoutMs ?? DIRECT_READ_BODY_IDLE_TIMEOUT_MS;
+    let totalBytes = 0;
+    let timer = setTimeout(() => controller.abort(), idleTimeoutMs);
+    const onByteProgress = (bytes) => {
+      if (controller.signal.aborted || !Number.isFinite(bytes) || bytes <= 0) return;
+      totalBytes += bytes;
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(), idleTimeoutMs);
+    };
+    const abort = () => controller.abort();
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+    try {
+      const value = await consume(response, onByteProgress);
+      this.options.assertCurrent();
+      const declaredLength = Number(response.headers.get("content-length") ?? "");
+      const measuredBytes = totalBytes > 0 ? totalBytes : Number.isFinite(declaredLength) && declaredLength > 0 ? declaredLength : 0;
+      return { value, bytes: measuredBytes, elapsedMs: Math.max(0, this.nowMs() - startedAt) };
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      controller.abort();
+    }
+  }
+  hedgedDirectReadHeaders(primary, accelerate, range2, signal, timeoutMs) {
+    const hedgeDelayMs = this.options.directReadHedgeDelayMs ?? DIRECT_READ_HEDGE_DELAY_MS;
+    return new Promise((resolve, reject) => {
+      const primaryAbort = new AbortController();
+      const accelerateAbort = new AbortController();
+      let settled = false;
+      let accelerateStarted = false;
+      let primaryOutcome;
+      let accelerateOutcome;
+      let hedgeTimer;
+      const cleanup = () => {
+        if (hedgeTimer !== void 0) {
+          clearTimeout(hedgeTimer);
+          hedgeTimer = void 0;
+        }
+        signal?.removeEventListener("abort", onCallerAbort);
+      };
+      const finishResolve = (value) => {
+        if (settled) {
+          if (value.outcome.kind === "ok") void value.outcome.response.body?.cancel().catch(() => void 0);
+          value.controller?.abort();
+          return;
+        }
+        settled = true;
+        cleanup();
+        resolve(value);
+      };
+      const finishReject = (error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        primaryAbort.abort();
+        accelerateAbort.abort();
+        reject(error);
+      };
+      const onCallerAbort = () => {
+        primaryAbort.abort();
+        accelerateAbort.abort();
+        finishReject(signal?.reason ?? new Error("MEDIA_CANCELLED"));
+      };
+      if (signal?.aborted) {
+        onCallerAbort();
+        return;
+      }
+      signal?.addEventListener("abort", onCallerAbort, { once: true });
+      const maybeFinishAfterBoth = () => {
+        if (settled || !primaryOutcome || !accelerateStarted || !accelerateOutcome) return;
+        if (primaryOutcome.kind === "refused") {
+          finishResolve({ outcome: primaryOutcome, viaAccelerate: false });
+          return;
+        }
+        if (primaryOutcome.kind === "httpError" && !isRetryableDirectStatus(primaryOutcome.status)) {
+          finishResolve({ outcome: primaryOutcome, viaAccelerate: false });
+          return;
+        }
+        if (primaryOutcome.kind === "httpError") {
+          finishResolve({ outcome: primaryOutcome, viaAccelerate: false });
+          return;
+        }
+        finishResolve({ outcome: { kind: "unreachable" }, viaAccelerate: false });
+      };
+      const startAccelerate = () => {
+        if (settled || accelerateStarted) return;
+        accelerateStarted = true;
+        if (hedgeTimer !== void 0) {
+          clearTimeout(hedgeTimer);
+          hedgeTimer = void 0;
+        }
+        void this.fetchDirectReadHeaders(accelerate, range2, accelerateAbort.signal, timeoutMs, {
+          awaitFirstChunk: true,
+          callerSignal: signal
+        }).then(({ outcome, controller }) => {
+          if (settled) {
+            if (outcome.kind === "ok") void outcome.response.body?.cancel().catch(() => void 0);
+            controller.abort();
+            return;
+          }
+          accelerateOutcome = outcome;
+          if (outcome.kind === "ok") {
+            primaryAbort.abort();
+            finishResolve({ outcome, controller, viaAccelerate: true });
+            return;
+          }
+          maybeFinishAfterBoth();
+        }, (error) => {
+          if (signal?.aborted) finishReject(error);
+          else {
+            accelerateOutcome = { kind: "unreachable" };
+            maybeFinishAfterBoth();
+          }
+        });
+      };
+      hedgeTimer = setTimeout(startAccelerate, hedgeDelayMs);
+      void this.fetchDirectReadHeaders(primary, range2, primaryAbort.signal, timeoutMs, {
+        awaitFirstChunk: true,
+        callerSignal: signal
+      }).then(({ outcome, controller }) => {
+        if (settled) {
+          if (outcome.kind === "ok") void outcome.response.body?.cancel().catch(() => void 0);
+          controller.abort();
+          return;
+        }
+        primaryOutcome = outcome;
+        if (outcome.kind === "ok") {
+          accelerateAbort.abort();
+          finishResolve({ outcome, controller, viaAccelerate: false });
+          return;
+        }
+        if ((outcome.kind === "refused" || outcome.kind === "httpError" && !isRetryableDirectStatus(outcome.status)) && !accelerateStarted) {
+          finishResolve({ outcome, viaAccelerate: false });
+          return;
+        }
+        if (!accelerateStarted) startAccelerate();
+        else maybeFinishAfterBoth();
+      }, (error) => {
+        if (signal?.aborted) finishReject(error);
+        else {
+          primaryOutcome = { kind: "unreachable" };
+          if (!accelerateStarted) startAccelerate();
+          else maybeFinishAfterBoth();
+        }
+      });
+    });
+  }
+  async withMediaResponse(id, range2, consume, signal) {
+    this.syncRouteGeneration();
+    const refused = /* @__PURE__ */ Symbol("refused");
+    const headerTimeoutMs = this.options.directReadHeaderTimeoutMs ?? DIRECT_READ_HEADER_TIMEOUT_MS;
+    const consumeTarget = async (target) => {
+      const fetched = await this.fetchDirectReadHeaders(target, range2, signal, headerTimeoutMs, { awaitFirstChunk: true, callerSignal: signal });
+      if (fetched.outcome.kind === "refused") return refused;
+      if (fetched.outcome.kind === "unreachable") return STORAGE_UNREACHABLE;
+      if (fetched.outcome.kind === "httpError") throw new PortableAgentNetClientError(fetched.outcome.status, "MEDIA_STORAGE_READ_FAILED");
+      return this.consumeDirectRead(fetched.outcome.response, fetched.controller, consume, signal);
+    };
+    const fromGrant = async (grant) => {
+      if (!grant.accelerate) {
+        const { outcome, controller } = await this.fetchDirectReadHeaders(grant.request, range2, signal, headerTimeoutMs);
+        if (outcome.kind === "refused") return refused;
+        if (outcome.kind === "unreachable") return STORAGE_UNREACHABLE;
+        if (outcome.kind === "httpError") throw new PortableAgentNetClientError(outcome.status, "MEDIA_STORAGE_READ_FAILED");
+        this.mediaRoute.notePrimaryHealthy();
+        return (await this.consumeDirectRead(outcome.response, controller, consume, signal)).value;
+      }
+      if (this.mediaRoute.prefersAccelerate(grant.preferAccelerate)) {
+        const first = await this.fetchDirectReadHeaders(grant.accelerate, range2, signal, headerTimeoutMs, { awaitFirstChunk: true, callerSignal: signal });
+        if (first.outcome.kind === "ok") {
+          try {
+            const consumed = await this.consumeDirectRead(first.outcome.response, first.controller, consume, signal);
+            this.mediaRoute.noteAccelerateHealthy();
+            return consumed.value;
+          } catch (error) {
+            if (signal?.aborted || isNonRetryableReadError(error)) throw error;
+          }
+        }
+        this.mediaRoute.clearAccelerate();
+        const fallback = await consumeTarget(grant.request);
+        if (fallback === refused || fallback === STORAGE_UNREACHABLE) return fallback;
+        this.mediaRoute.notePrimaryHealthy();
+        return fallback.value;
+      }
+      const raced = await this.hedgedDirectReadHeaders(grant.request, grant.accelerate, range2, signal, headerTimeoutMs);
+      if (raced.outcome.kind === "refused") return refused;
+      if (raced.outcome.kind === "unreachable") return STORAGE_UNREACHABLE;
+      if (raced.outcome.kind === "httpError") throw new PortableAgentNetClientError(raced.outcome.status, "MEDIA_STORAGE_READ_FAILED");
+      if (raced.viaAccelerate) {
+        try {
+          const consumed = await this.consumeDirectRead(raced.outcome.response, raced.controller, consume, signal);
+          this.mediaRoute.preferAccelerate();
+          return consumed.value;
+        } catch (error) {
+          if (signal?.aborted || isNonRetryableReadError(error)) throw error;
+          this.mediaRoute.clearAccelerate();
+          const fallback = await consumeTarget(grant.request);
+          if (fallback === refused || fallback === STORAGE_UNREACHABLE) return fallback;
+          this.mediaRoute.notePrimaryHealthy();
+          return fallback.value;
+        }
+      }
+      try {
+        const consumed = await this.consumeDirectRead(raced.outcome.response, raced.controller, consume, signal);
+        if (consumed.bytes > 0 && isSlowDirectUpload(consumed.bytes, consumed.elapsedMs)) {
+          this.mediaRoute.notePrimarySlow();
+        } else {
+          this.mediaRoute.notePrimaryHealthy();
+        }
+        return consumed.value;
+      } catch (error) {
+        if (signal?.aborted || isNonRetryableReadError(error)) throw error;
+        const retried = await consumeTarget(grant.accelerate);
+        if (retried === refused || retried === STORAGE_UNREACHABLE) throw error;
+        this.mediaRoute.preferAccelerate();
+        return retried.value;
+      }
+    };
     const cached = this.directReachable() ? this.directReads.get(id) : void 0;
-    if (cached && cached.until > Date.now()) {
-      const result2 = await fromStorage(cached.request);
+    if (cached && cached.until > this.nowMs()) {
+      const result2 = await fromGrant(cached.grant);
       if (result2 !== refused && result2 !== STORAGE_UNREACHABLE) return result2;
       if (result2 === STORAGE_UNREACHABLE) this.directUnreachable();
       else this.directReads.delete(id);
@@ -1222,12 +1734,13 @@ var PortableAgentNetClient = class {
     const direct = this.directReachable();
     const granted = await this.mediaRequest("GET", "/media/" + encodeURIComponent(id), async (response, onByteProgress) => {
       if (response.headers.get(MEDIA_TRANSFER_HEADER) !== MEDIA_TRANSFER_DIRECT) return { relayed: await consume(response, onByteProgress) };
-      return { target: this.directRequest((await response.json()).request) };
+      return { grant: this.directGrant(await response.json()) };
     }, void 0, range2, signal, direct ? { [MEDIA_TRANSFER_HEADER]: MEDIA_TRANSFER_DIRECT } : {});
     if ("relayed" in granted) return granted.relayed;
+    const minExpiry = granted.grant.accelerate ? Math.min(granted.grant.request.expiresAt, granted.grant.accelerate.expiresAt) : granted.grant.request.expiresAt;
     if (this.directReads.size >= 64) this.directReads.delete(this.directReads.keys().next().value);
-    this.directReads.set(id, { request: granted.target, until: Math.min(granted.target.expiresAt - 3e4, Date.now() + 10 * 6e4) });
-    const result = await fromStorage(granted.target);
+    this.directReads.set(id, { grant: granted.grant, until: Math.min(minExpiry - 3e4, this.nowMs() + 10 * 6e4) });
+    const result = await fromGrant(granted.grant);
     if (result === STORAGE_UNREACHABLE) {
       this.directUnreachable();
       return this.withMediaResponse(id, range2, consume, signal);
@@ -1537,7 +2050,7 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
   }
 };
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/scopedRoutes.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/scopedRoutes.ts
 function delegatedPeerKey(d, remote, deviceId) {
   try {
     if (remote === "host") return d.kind === "shared-task" ? sharedTaskHostPeer(d.resourceId, deviceId) : providerShareHostPeer(d.resourceId, deviceId);
@@ -1587,7 +2100,7 @@ function frameMatchesDelegation(delegation, frame) {
   return !!delegation.scope && !!scope && (delegation.kind === "provider-share" ? scope.shareId : scope.sharedTaskId) === delegation.resourceId && scope.target.role === "guest" && scope.target.memberId === delegation.scope.memberId && frame.dst === delegation.guestDeviceId;
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/types.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/types.ts
 var MAX_CHANNEL_PENDING_BYTES = 8 * 1024 * 1024;
 var AGENT_NET_SESSION_V1 = "agent-net-session-v1";
 var SESSION_LANE_KINDS = { control: 48, normal: 49, background: 50 };
@@ -1695,7 +2208,7 @@ var ChannelEvents = class {
   }
 };
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/session/binarySegments.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/session/binarySegments.ts
 var BINARY_MIN_CHARS = 16 * 1024;
 var MAX_BINARY_SEGMENTS = 4096;
 var MARK = "\0b";
@@ -1804,7 +2317,7 @@ function restoreSegments(json, segments) {
   });
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/session/lanes.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/session/lanes.ts
 var SESSION_LANES = ["control", "normal", "background"];
 var MAX_SESSION_MESSAGE_BYTES = 16 * 1024 * 1024;
 var BULK_REQUEST_BYTES = 256 * 1024;
@@ -2043,7 +2556,7 @@ var SessionLanes = class {
       const body = this.inboundBodies.get(frame.z[0]);
       if (!body || !body.ended && body.length < frame.z[1]) return false;
     }
-    if (frame.p && frame.p.some((count, index) => index !== lane && this.deliveredPushes[index] < count)) return false;
+    if (frame.p && frame.p.some((count, index) => this.deliveredPushes[index] < count)) return false;
     if (frame.r !== void 0 && this.deliveredNormalRequests < frame.r) return false;
     if (frame.b !== void 0 && this.deliveredMovedRequests < frame.b) return false;
     return true;
@@ -2060,9 +2573,18 @@ var SessionLanes = class {
         for (let lane = 0; lane < this.inbound.length && !this.closed; lane++) {
           const state = this.inbound[lane];
           while (!state.busy && !this.closed) {
-            const head = state.queue[0];
-            if (!head || !this.ready(lane, head.frame)) break;
-            state.queue.shift();
+            let pick = -1;
+            for (let index = 0; index < state.queue.length; index++) {
+              const entry = state.queue[index];
+              if (index > 0 && entry.frame.c !== "result") break;
+              if (this.ready(lane, entry.frame)) {
+                pick = index;
+                break;
+              }
+              if (entry.frame.c !== "result" || !entry.frame.z) break;
+            }
+            if (pick < 0) break;
+            const head = pick === 0 ? state.queue.shift() : state.queue.splice(pick, 1)[0];
             this.heldBytes -= head.bytes;
             let message = head.frame.m;
             if (head.frame.z) {
@@ -2169,7 +2691,7 @@ function take(state, count) {
   return out;
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/session/peer.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/session/peer.ts
 var SENDS = {
   call: /* @__PURE__ */ new Set(["open", "invoke", "cancel", "close"]),
   serve: /* @__PURE__ */ new Set(["accept", "reject", "result", "push", "close"])
@@ -2490,7 +3012,7 @@ var SessionError = class extends Error {
 var failure = (code, message) => ({ ok: false, error: { code, message } });
 var forbidden = (type) => new SessionError("FORBIDDEN", `this side of a one-way session does not send ${type}`);
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/portableSocket.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/portableSocket.ts
 var REDIAL_TAKEOVER_MS = 1e4;
 var REDIAL_FIRST_MS = 1e3;
 var REDIAL_MAX_MS = 3e4;
@@ -2708,6 +3230,11 @@ var AgentNetSocket = class extends SocketEvents {
         },
         onIncoming: (channel) => socket.adopt(channel, false)
       });
+      if (socket.closed) {
+        await socket.transport.close();
+        await relayDone;
+        throw relayError ?? new Error("AGENT_NET_SOCKET_CLOSED");
+      }
       socket.uplink?.onDatagram((id, data) => socket.receive(id, data));
       const early = socket.early ?? [];
       socket.early = null;
@@ -2729,10 +3256,6 @@ var AgentNetSocket = class extends SocketEvents {
         socket.lan.start();
       }
       if (relayDone) {
-        if (relayError !== void 0 && socket.closed) {
-          socket.close();
-          throw relayError;
-        }
         for (const id of socket.lanCandidates.keys()) {
           if (!socket.peers.has(id)) void socket.dial(id).catch(() => {
             if (!socket.openingRelay && !socket.peers.has(id) && !socket.roster.get(id)?.online) socket.presence(id, false);
@@ -3305,9 +3828,13 @@ var AgentNetSocket = class extends SocketEvents {
   }
   networkChanged() {
     if (this.closed) return;
+    this.options.client.resetMediaRoutes?.();
     this.transport?.networkChanged?.();
     if (!this.uplink) this.reconnectRelayNow(false);
     else this.uplink.probeRelay?.();
+  }
+  refreshLocalCandidates() {
+    if (!this.closed) this.transport?.refreshLocalCandidates?.();
   }
   setStunServers(servers) {
     if (this.closed) return;
@@ -3328,6 +3855,7 @@ var AgentNetSocket = class extends SocketEvents {
   replaceRelayConnection() {
     if (this.closed) return;
     this.retryMs = 500;
+    this.options.client.resetMediaRoutes?.();
     this.transport?.networkChanged?.();
     const old = this.uplink;
     if (old) {
@@ -3419,6 +3947,12 @@ var AgentNetSocket = class extends SocketEvents {
         const message = error instanceof Error ? error.message : "";
         if (/^AGENT_NET_UPGRADE_(401|403)$/.test(message)) {
           this.options.onRelayConnectFailed?.(message, attempt, 0);
+          if (this.options.verifyUpgradeRefusal) {
+            const revoked = this.confirmRevocation();
+            this.closeWithCode(revoked.then((confirmed) => confirmed ? this.identityRefusalCode("AGENT_NET_CLOSED_4410") : 1006));
+            if (await revoked) throw Object.assign(new Error("DEVICE_REVOKED"), { code: "DEVICE_REVOKED" });
+            throw new Error("AGENT_NET_UPGRADE_UNCONFIRMED", { cause: error });
+          }
           this.closeOnIdentityRefusal(message);
         } else {
           const nextRetryMs = this.roster.size > 0 ? Math.max(this.retryMs, this.replacedReconnectUntil - Date.now()) : 0;
@@ -4105,10 +4639,23 @@ var AgentNetSocket = class extends SocketEvents {
     if (!this.closed && this.ready) this.emit("message", { toString: () => JSON.stringify(frame) });
   }
   closeOnIdentityRefusal(reason) {
-    const fallback = this.options.onIdentityRefused?.(reason) === true;
-    this.close(fallback ? 1006 : 4410);
+    this.close(this.identityRefusalCode(reason));
+  }
+  identityRefusalCode(reason) {
+    return this.options.onIdentityRefused?.(reason) === true ? 1006 : 4410;
+  }
+  async confirmRevocation() {
+    try {
+      await this.options.client.directory?.(AbortSignal.timeout(3e3));
+    } catch (error) {
+      return error?.code === "DEVICE_REVOKED";
+    }
+    return false;
   }
   close(code = 1e3) {
+    this.closeWithCode(code);
+  }
+  closeWithCode(code) {
     if (this.closed) return;
     this.closed = true;
     this.generation++;
@@ -4144,14 +4691,14 @@ var AgentNetSocket = class extends SocketEvents {
     this.pendingBytes = 0;
     this.sentRequests.clear();
     const transportClosed = this.transport?.close().catch(() => void 0) ?? Promise.resolve();
-    void transportClosed.then(() => this.emit("close", code, ""));
+    void Promise.all([transportClosed, code]).then(([, status]) => this.emit("close", status, ""));
   }
   terminate() {
     this.close(1006);
   }
 };
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/doh.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/doh.ts
 var MAX_DOH_BODY_BYTES = 16 * 1024;
 function selectRelayServerAddress(current, candidates, preferAlternate = false) {
   if (candidates.length === 0) return null;
@@ -4162,7 +4709,7 @@ function selectRelayServerAddress(current, candidates, preferAlternate = false) 
   return ordered[(idx + 1) % ordered.length] ?? current;
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/pathRouter.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/pathRouter.ts
 var STANDBY_INITIAL_MEASURE_MS = 2e3;
 var PATH_RTT_STALE_MS = 12e4;
 var AUTO_RELAY_MIN_DELTA_MS = 25;
@@ -4757,7 +5304,7 @@ var PathRouter = class {
   }
 };
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/webrtcOverlay.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/webrtcOverlay.ts
 var AGENT_NET_WEBRTC_CAPABILITY = "webrtc-datagram-v1";
 var AGENT_NET_WEBRTC_RESPONDER_CAPABILITY = "webrtc-responder-v1";
 var AGENT_NET_WEBRTC_MAX_SDP_BYTES = 24576;
@@ -4928,6 +5475,7 @@ var AgentNetWebRtcOverlay = class {
     __publicField(this, "slowerRetryMs");
     __publicField(this, "stableResetMs");
     __publicField(this, "now");
+    __publicField(this, "offAvailability");
     __publicField(this, "closed", false);
     __publicField(this, "nextAttemptSeq", 0);
     __publicField(this, "nextPingSeq", 0);
@@ -4940,6 +5488,9 @@ var AgentNetWebRtcOverlay = class {
     this.slowerRetryMs = options.slowerRetryMs ?? 6e4;
     this.stableResetMs = typeof options.stableResetMs === "number" && Number.isFinite(options.stableResetMs) ? Math.max(0, options.stableResetMs) : 3e4;
     this.now = options.now ?? (() => performance.now());
+    this.offAvailability = options.runtime.onAvailabilityChanged?.((available) => {
+      this.handleAvailabilityChanged(available);
+    }) ?? null;
   }
   capabilityMessage() {
     return {
@@ -5095,9 +5646,31 @@ var AgentNetWebRtcOverlay = class {
       }
     }
   }
+  isRuntimeAvailable() {
+    return this.options.runtime.isAvailable?.() !== false;
+  }
+  handleAvailabilityChanged(available) {
+    if (this.closed) return;
+    if (!available) {
+      for (const peer of this.peers.values()) {
+        if (peer.retryTimer) {
+          clearTimeout(peer.retryTimer);
+          peer.retryTimer = null;
+        }
+      }
+      return;
+    }
+    for (const peer of this.peers.values()) {
+      if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.port.isDirectUdp?.() && !peer.attempt && !peer.retryTimer) {
+        peer.failures = 0;
+        this.startOffer(peer);
+      }
+    }
+  }
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.offAvailability?.();
     for (const peer of this.peers.values()) {
       this.cleanupPeer(peer, false);
     }
@@ -5157,13 +5730,24 @@ var AgentNetWebRtcOverlay = class {
       clearTimeout(peer.retryTimer);
       peer.retryTimer = null;
     }
+    if (!this.isRuntimeAvailable()) {
+      if (this.offAvailability === null) this.scheduleRetry(peer, this.retryBaseMs);
+      return;
+    }
     const id = `rtc-${++this.nextAttemptSeq}-${Math.random().toString(36).slice(2, 8)}`;
-    const attempt = this.createAttempt(peer, id);
-    if (!attempt) {
+    const created = this.createAttempt(peer, id);
+    if (created === "unavailable") {
+      if (this.isRuntimeAvailable() || this.offAvailability === null) {
+        this.scheduleRetry(peer, this.retryBaseMs);
+      }
+      return;
+    }
+    if (created === "capacity") {
       this.logNegotiationFailure(peer, "runtime-capacity", 0);
       this.scheduleFailureRetry(peer, "runtime-capacity");
       return;
     }
+    const attempt = created;
     peer.attempt = attempt;
     void (async () => {
       let iceServers = DEFAULT_CLOUDFLARE_STUN_SERVERS;
@@ -5196,16 +5780,22 @@ var AgentNetWebRtcOverlay = class {
       if (!sent) {
         this.failAttempt(peer, attempt, "signal-oversized", false);
       }
-    })().catch(() => {
-      this.failAttempt(peer, attempt, "offer-failed");
+    })().catch((error) => {
+      const unavailable = !this.isRuntimeAvailable() || error instanceof Error && error.message === "RTC_UNAVAILABLE";
+      this.failAttempt(peer, attempt, unavailable ? "suspended" : "offer-failed", !unavailable);
     });
   }
   acceptOffer(peer, id, offerSdp, peerIceServers) {
-    const attempt = this.createAttempt(peer, id);
-    if (!attempt) {
+    if (!this.isRuntimeAvailable()) {
       this.sendSignal(peer, { v: 1, id, action: "close" });
       return;
     }
+    const created = this.createAttempt(peer, id);
+    if (typeof created === "string") {
+      this.sendSignal(peer, { v: 1, id, action: "close" });
+      return;
+    }
+    const attempt = created;
     peer.attempt = attempt;
     const iceServers = peerIceServers && peerIceServers.length > 0 ? peerIceServers : DEFAULT_CLOUDFLARE_STUN_SERVERS;
     void attempt.session.accept(stripTcpHostCandidatesFromSdp(offerSdp), iceServers).then((answerSdp) => {
@@ -5287,9 +5877,12 @@ var AgentNetWebRtcOverlay = class {
           this.failAttempt(peer, attempt, reason ?? "channel-closed", true);
         }
       });
-    } catch {
+    } catch (error) {
       attempt.closed = true;
-      return null;
+      if (!this.isRuntimeAvailable() || error instanceof Error && error.message === "RTC_UNAVAILABLE") {
+        return "unavailable";
+      }
+      return "capacity";
     }
     attempt.negotiationTimer = setTimeout(() => {
       if (!attempt.closed && !attempt.verified) {
@@ -5590,7 +6183,15 @@ var AgentNetWebRtcOverlay = class {
     if (attempt.closed) return;
     const wasActive = peer.active;
     const elapsedMs = Math.max(0, Math.round(this.now() - attempt.startedAt));
+    const suspended = reason === "suspended" || !this.isRuntimeAvailable();
     this.teardownAttempt(peer, attempt, notifyPeer);
+    if (suspended) {
+      if ((this.isRuntimeAvailable() || this.offAvailability === null) && this.options.role === "initiator" && !this.closed && this.peers.get(peer.deviceId) === peer && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.port.isDirectUdp?.()) {
+        peer.failures = 0;
+        this.scheduleRetry(peer, this.retryBaseMs);
+      }
+      return;
+    }
     if (wasActive) {
       this.options.onLog?.("warn", `agent-net webrtc fallback to relay peer=${peer.deviceId.slice(0, 8)} reason=${reason}`);
     } else {
@@ -5646,7 +6247,7 @@ var AgentNetWebRtcOverlay = class {
   }
 };
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/nativeTransport.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/nativeTransport.ts
 function encodeNativeIo(header, parts = []) {
   const json = utf8(JSON.stringify(header));
   let size = 4 + json.length;
@@ -5699,7 +6300,7 @@ function readRoute(value) {
 var MAX_PENDING = 16 * 1024 * 1024;
 var MAX_CANDIDATES = 16;
 var MAX_LOCAL_IPV6_PUBLIC_CANDIDATES = 2;
-var MAX_LOCAL_IPV6_PRIVATE_CANDIDATES = 1;
+var MAX_LOCAL_IPV6_PRIVATE_CANDIDATES = 2;
 var NATIVE_REPROBE_MS = 1e4;
 var MAX_STUN_SERVERS = 4;
 var UDP_SERVER_REFRESH_MS = 5 * 6e4;
@@ -5778,7 +6379,7 @@ var NativeTransport = class _NativeTransport {
     __publicField(this, "udpRefresh", null);
     __publicField(this, "route", null);
     __publicField(this, "lastRebindGen", 0);
-    __publicField(this, "refreshingAddresses", false);
+    __publicField(this, "addressRefreshGeneration", 0);
     __publicField(this, "webrtcOverlay");
     __publicField(this, "webrtcRevision", 0);
     __publicField(this, "mirroredWebRtcRevision", 0);
@@ -6181,15 +6782,16 @@ var NativeTransport = class _NativeTransport {
     for (const channel of this.channels.values()) channel.onLocalNetworkChanged();
     this.wake();
     void this.refreshUdpServer(true);
-    if (!this.readAddresses || this.refreshingAddresses) return;
-    this.refreshingAddresses = true;
+    this.refreshLocalCandidates();
+  }
+  refreshLocalCandidates() {
+    if (this.closed || !this.readAddresses) return;
+    const generation = ++this.addressRefreshGeneration;
     void this.readAddresses().then((addresses) => {
-      if (this.closed) return;
+      if (this.closed || generation !== this.addressRefreshGeneration) return;
       this.localAddresses = addresses;
       this.updateCandidates();
-    }).catch(() => void 0).finally(() => {
-      this.refreshingAddresses = false;
-    });
+    }).catch(() => void 0);
   }
   reserve(bytes) {
     if (this.pendingBytes + bytes > MAX_PENDING) throw new Error("NATIVE_TRANSPORT_BACKPRESSURE");
@@ -6781,7 +7383,7 @@ var NativeChannel = class {
     }
   }
   announceCandidates() {
-    if (this.events.closed || !this.owner.candidates().length) return;
+    if (this.events.closed) return;
     this.control.push(utf8(JSON.stringify({ candidates: this.owner.candidates() }) + "\n"));
     this.owner.wake();
   }
@@ -7620,7 +8222,7 @@ var NativeChannel = class {
 };
 var isPrivate = isPrivateCandidateAddress;
 
-// .cache/shared-task-portable-1fa4df2dd3/packages/agent-net/src/nativeMedia.ts
+// .cache/shared-task-portable-1954c9cf68/packages/agent-net/src/nativeMedia.ts
 function check(options, engine) {
   if (options.binding !== void 0 && !/^[\x21-\x7e]{1,256}$/.test(options.binding)) throw new Error("INVALID_MEDIA_BINDING");
   if (options.signal?.aborted) throw new Error("MEDIA_CANCELLED");
@@ -7642,31 +8244,62 @@ async function uploadNativeMedia(api, engine, recipient, recipientKey, size, rea
     id = created.id;
     check(options, engine);
     if (!/^[a-f0-9-]{36}$/.test(id) || !Number.isSafeInteger(created.chunkBytes) || created.chunkBytes < MEDIA_PLAINTEXT_CHUNK_BYTES + 16 || created.chunkBytes > MAX_MEDIA_BINARY_CHUNK_BYTES) throw new Error("MEDIA_STREAM_UNSUPPORTED");
-    let batch = [fromBase64Url(session.header)], batchBytes = MEDIA_ENCRYPTED_HEADER_BYTES, written = 0;
+    let batch = [fromBase64Url(session.header)], batchBytes = MEDIA_ENCRYPTED_HEADER_BYTES, queued = 0, written = 0;
+    let inFlight = null;
+    let inFlightError = null;
+    const drainInFlight = async () => {
+      if (!inFlight) return;
+      const pending = inFlight;
+      inFlight = null;
+      await pending;
+      if (inFlightError !== null) {
+        const error = inFlightError;
+        inFlightError = null;
+        throw error;
+      }
+    };
     const flush = async () => {
+      await drainInFlight();
       check(options, engine);
-      const response = await api.putMediaChunk(id, written, concatBytes(batch), options.signal, () => check(options, engine));
-      check(options, engine);
-      written += batchBytes;
-      if (response.received !== written) throw new Error("MEDIA_OFFSET_MISMATCH");
+      const body = concatBytes(batch);
+      const offset = queued;
+      queued += batchBytes;
       batch = [];
       batchBytes = 0;
+      const pending = (async () => {
+        const response = await api.putMediaChunk(id, offset, body, options.signal, () => check(options, engine));
+        check(options, engine);
+        written += body.length;
+        if (response.received !== written) throw new Error("MEDIA_OFFSET_MISMATCH");
+      })();
+      inFlight = pending.catch((error) => {
+        inFlightError = error;
+      });
     };
-    for (let offset = 0; offset < size; offset += MEDIA_PLAINTEXT_CHUNK_BYTES) {
-      check(options, engine);
-      const plain = await read(offset, Math.min(MEDIA_PLAINTEXT_CHUNK_BYTES, size - offset));
-      check(options, engine);
-      if (plain.length !== Math.min(MEDIA_PLAINTEXT_CHUNK_BYTES, size - offset)) throw new Error("MEDIA_SOURCE_CHANGED");
-      const encoded = await engine.command({ op: "mediaEncrypt", id: session.id, data: toBase64Url(plain) });
-      check(options, engine);
-      const cipher = fromBase64Url(encoded);
-      if (cipher.length !== plain.length + 16) throw new Error("INVALID_MEDIA_CHUNK");
-      if (batchBytes + cipher.length > created.chunkBytes) await flush();
-      batch.push(cipher);
-      batchBytes += cipher.length;
-      options.onProgress?.(Math.min(size, offset + plain.length), size);
+    try {
+      for (let offset = 0; offset < size; offset += MEDIA_PLAINTEXT_CHUNK_BYTES) {
+        check(options, engine);
+        if (inFlightError !== null) await drainInFlight();
+        const plain = await read(offset, Math.min(MEDIA_PLAINTEXT_CHUNK_BYTES, size - offset));
+        check(options, engine);
+        if (plain.length !== Math.min(MEDIA_PLAINTEXT_CHUNK_BYTES, size - offset)) throw new Error("MEDIA_SOURCE_CHANGED");
+        const encoded = await engine.command({ op: "mediaEncrypt", id: session.id, data: toBase64Url(plain) });
+        check(options, engine);
+        const cipher = fromBase64Url(encoded);
+        if (cipher.length !== plain.length + 16) throw new Error("INVALID_MEDIA_CHUNK");
+        const limit = api.directUploadChunkLimit ? api.directUploadChunkLimit(id, created.chunkBytes, session.encryptedSize, queued) : created.chunkBytes;
+        if (batchBytes + cipher.length > limit) await flush();
+        batch.push(cipher);
+        batchBytes += cipher.length;
+        options.onProgress?.(Math.min(size, offset + plain.length), size);
+      }
+      if (batchBytes) await flush();
+      await drainInFlight();
+    } catch (error) {
+      const pending = inFlight;
+      if (pending) await pending.catch(() => void 0);
+      throw error;
     }
-    if (batchBytes) await flush();
     if (written !== session.encryptedSize) throw new Error("MEDIA_SIZE_MISMATCH");
     const finished = await engine.command({ op: "mediaFinish", id: session.id });
     check(options, engine);
@@ -7811,7 +8444,7 @@ async function readNativeMedia(api, engine, id, headerSha256, write, options = {
   }
 }
 
-// .cache/shared-task-portable-1fa4df2dd3/apps/harmony/native/portable/polyfill.ts
+// .cache/shared-task-portable-1954c9cf68/apps/harmony/native/portable/polyfill.ts
 if (typeof globalThis.queueMicrotask !== "function") globalThis.queueMicrotask = (callback) => {
   if (typeof callback !== "function") throw new TypeError("Expected a microtask callback");
   Promise.resolve().then(() => {
@@ -7865,7 +8498,7 @@ if (typeof globalThis.AbortController !== "function") globalThis.AbortController
   }
 };
 
-// .cache/shared-task-portable-1fa4df2dd3/apps/harmony/entry/src/main/ets/core/shared-tasks/portable/SharingBridge.mjs
+// .cache/shared-task-portable-1954c9cf68/apps/harmony/entry/src/main/ets/core/shared-tasks/portable/SharingBridge.mjs
 function parseSharingInvitation(input) {
   const parsed = parseAgentNetSharingInvitation(input, "shared-task");
   return parsed ? JSON.stringify(parsed) : "";

@@ -123,7 +123,7 @@ export class LinkHarness {
   }
 }
 
-function invokeOptions(channel: string = 'maker:send'): DlInvokeOptions {
+function invokeOptions(channel: string = 'maker:input:update-content'): DlInvokeOptions {
   const options = new DlInvokeOptions();
   options.channel = channel;
   return options;
@@ -713,6 +713,38 @@ export default function v132LinkTests(): void {
         await Promise.all(pending);
         expect(started).assertEqual(activeLimit);
       }
+    });
+
+    it('normalizes ordinary reads but isolates forced refreshes and live provider probes', 0, async () => {
+      const harness = new LinkHarness();
+      const socket = await harness.online();
+      const plain = invokeOptions('maker:list-agent-skills');
+      plain.args = ['codex'];
+      const forced = invokeOptions('maker:list-agent-skills');
+      const flags: Record<string, Object> = { 'forceReload': true };
+      forced.args = ['codex', flags];
+      const probe = invokeOptions('maker:provider:list');
+      const live: Record<string, Object> = { 'liveShareCatalog': true };
+      probe.args = [live];
+      const requests: Promise<DlError>[] = [];
+      for (const options of [plain, forced, probe]) {
+        requests.push(failure(harness.client.invoke('a', options)));
+        requests.push(failure(harness.client.invoke('a', options)));
+      }
+      expect(socket.invocations().length).assertEqual(5);
+      harness.client.stop();
+      await Promise.all(requests);
+    });
+
+    it('reserves two interactive slots when ordinary invocations saturate a peer', 0, async () => {
+      const harness = new LinkHarness();
+      await harness.online();
+      const pending = clientSlots(harness.client, 'a');
+      for (let i = 0; i < 3; i++) pending.push(failure(harness.client.invoke('a', invokeOptions('maker:send'))));
+      expect(harness.sockets[0].invocations().length).assertEqual(14);
+      harness.client.stop();
+      const results = await Promise.all(pending);
+      expect(results[14].inFlight).assertFalse();
     });
 
     it('uses_the_exact_upstream_background_list_and_control_exemptions', 0, () => {

@@ -2,13 +2,17 @@ import { common } from '@kit.AbilityKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { MAX_ATTACHMENT_BYTES } from './AttachmentModels';
 
+function validAssetKey(key: string): boolean {
+  return /^(?:[0-9a-f-]{36}|harmony-[a-z0-9]+-[a-z0-9]+-[a-z0-9]+)$/i.test(key);
+}
+
 export class CreationAttachmentFiles {
   private root: string;
 
   constructor(context: common.Context) { this.root = context.filesDir + '/pending-creation-files'; }
 
   private directory(sessionId: string): string {
-    if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('NEW_SESSION_INVALID_ASSET_KEY');
+    if (!validAssetKey(sessionId)) throw new Error('NEW_SESSION_INVALID_ASSET_KEY');
     return this.root + '/' + sessionId;
   }
 
@@ -36,7 +40,7 @@ export class CreationAttachmentFiles {
   clear(): void {
     if (!fileIo.accessSync(this.root)) return;
     for (const sessionId of fileIo.listFileSync(this.root)) {
-      if (/^[0-9a-f-]{36}$/i.test(sessionId)) this.remove(sessionId);
+      if (validAssetKey(sessionId)) this.remove(sessionId);
     }
   }
 

@@ -2,6 +2,8 @@ import { requiresAgentErrorConfigurationChange } from './SessionTailPresentation
 import { taskMoveReadOnly } from '../tasks/TaskModels';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
 import { RemoteReadRetries } from './RemoteReadRetries';
+import { CreationAttachmentFiles } from '../attachments/CreationAttachmentFiles';
+import { NewSessionAttachments, NewSessionAttachmentAccess } from '../attachments/NewSessionAttachments';
 import { common } from '@kit.AbilityKit';
 import { InputOutboxFilePort, PersistedInput, PersistentInputOutbox } from './PersistentInputOutbox';
 /**
@@ -17,6 +19,7 @@ import { RemoteImageRef, RemoteSerializedAttachment } from '../attachments/Attac
 import { RemoteSession, readBool, readObj, readStr, recordOrEmpty, safeErrorMessage } from '../tasks/TaskModels';
 import { unwrapInvokeResult } from '../tasks/TaskStore';
 import { buildPersistedUserContent } from './MessageStore';
+import { parseSessionDeepLink } from '../navigation/SessionDeepLink';
 import { SerializedComposerDocument } from './ComposerDocument';
 import { forwardedRequestDisplayText } from './MessageSourcePresentation';
 import {
@@ -464,14 +467,25 @@ export class InputQueueStore {
   }
   private outbox(device: string): PersistentInputOutbox { return invokePhysicalPeerId(device) !== device ? this.sharedPersistentOutbox : this.persistentOutbox; }
 
+  private uploadFiles?: CreationAttachmentFiles;
+  private uploads: Map<string, NewSessionAttachments> = new Map();
+  private preparingUploads: Set<string> = new Set();
+  attachmentAccess: NewSessionAttachmentAccess = new NewSessionAttachmentAccess();
+
   initPersistence(context: common.Context): void {
+    this.uploadFiles = new CreationAttachmentFiles(context);
     this.persistentOutbox.init(context); this.sharedPersistentOutbox.init(context);
   }
 
   private creationAccountId: string = '';
 
   setAccountScope(accountId: string, sharedAccountId: string = accountId): void {
-    if (accountId !== this.creationAccountId) this.finishedCreations.clear();
+    if (accountId !== this.creationAccountId) {
+      this.finishedCreations.clear();
+      this.uploads.forEach((batch: NewSessionAttachments): void => batch.cancel());
+      this.uploads.clear();
+      this.preparingUploads.clear();
+    }
     this.creationAccountId = accountId;
     this.persistentOutbox.setAccountScope(accountId);
     this.sharedPersistentOutbox.setAccountScope(sharedAccountId);
@@ -1061,8 +1075,8 @@ export class InputQueueStore {
       bubble.text = queuedInputDisplayText(item);
       bubble.images = item.images;
       bubble.files = item.files;
-      bubble.phase = 'failed';
-      bubble.errorText = '发送状态待核对，请连接原电脑后重试或移除';
+      bubble.phase = this.preparingUploads.has(item.clientId) ? 'sending' : 'failed';
+      bubble.errorText = this.failedByClientId.get(item.clientId) ?? '发送状态待核对，请连接原电脑后重试或移除';
       bubbles.push(bubble);
     }
     const ownerDeviceId = deviceId || this.sessionDevices.get(sessionId) || '';
@@ -1610,6 +1624,9 @@ export class InputQueueStore {
 
   /** 全局登出/账号切换使用的代次地板；旧请求不能给重建后的同名任务灌回数据。 */
   clearAll(): void {
+    this.uploads.forEach((batch: NewSessionAttachments): void => batch.cancel());
+    this.uploads.clear();
+    this.preparingUploads.clear();
     this.localDeliveries.clear();
     this.usageLimitScopeGeneration += 1;
     this.usageLimitCancelUnsupportedScopes.clear();
@@ -1700,6 +1717,14 @@ export class InputQueueStore {
     this.outbox(deviceId).put(deviceId, sessionId, row.item, row.sendStarted, false, creation);
   }
 
+  acceptAtomicCreation(deviceId: string, sessionId: string, clientId: string, projection: Object | undefined,
+    expectedEpoch: number): void {
+    this.acceptCreationFirst(deviceId, sessionId, clientId);
+    this.failedByClientId.delete(clientId);
+    this.applyProjectionResultIfCurrent(sessionId, projection, expectedEpoch, clientId, deviceId);
+    this.notify();
+  }
+
   acceptCreationFirst(deviceId: string, sessionId: string, clientId: string): void {
     this.outbox(deviceId).acceptCreationFirst(deviceId, sessionId, clientId);
   }
@@ -1742,7 +1767,7 @@ export class InputQueueStore {
     if (record === undefined) return;
     if (record.sendStarted) throw new Error('INPUT_RESERVATION_DISPATCH_UNKNOWN');
     const raw: Record<string, Object> = {};
-    for (const key of Object.keys(record.item)) raw[key] = record.item[key];
+    for (const key of Object.keys(record.item)) if (key !== 'pendingUpload') raw[key] = record.item[key];
     const persisted = recordOrEmpty(JSON.parse(readStr(raw, 'persistedContent')) as Object);
     const chat: Record<string, Object> = {};
     const previousChat = readObj(raw, 'chatMessage');
@@ -1762,6 +1787,11 @@ export class InputQueueStore {
     }
     // Disk first: a failed deletion must leave all in-memory ownership intact.
     this.outbox(deviceId).removeReservedStrict(deviceId, sessionId, clientId);
+    const batch = this.uploads.get(clientId);
+    if (batch) void batch.discardUploads(this.attachmentAccess).catch((): void => {});
+    this.uploads.delete(clientId);
+    this.preparingUploads.delete(clientId);
+    if (record?.item['pendingUpload'] === true) this.uploadFiles?.remove(clientId);
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     this.deferredBySession.set(sessionId, (this.deferredBySession.get(sessionId) ?? []).filter((item: QueuedInputItem): boolean => item.clientId !== clientId));
     this.connectionWaitingBySession.set(sessionId, (this.connectionWaitingBySession.get(sessionId) ?? []).filter((item: QueuedInputItem): boolean => item.clientId !== clientId));
@@ -1861,7 +1891,89 @@ export class InputQueueStore {
     }
   }
 
+  maintenanceDraft(deviceId: string, sessionId: string, clientId: string): QueuedInputItem | null {
+    if (!this.failedByClientId.get(clientId)?.startsWith('[PRECONDITION_FAILED] MAINTENANCE_RETRY:')
+      || !this.canRetryInputDelivery(sessionId, clientId, deviceId)) return null;
+    const record = this.outbox(deviceId).forSession(deviceId, sessionId).find((row: PersistedInput): boolean =>
+      row.item['clientId'] === clientId);
+    if (!record || record.sendStarted || record.creation || record.firstAccepted) return null;
+    return this.findItem(sessionId, clientId, deviceId);
+  }
+
+  saveMaintenanceDraft(deviceId: string, sessionId: string, item: QueuedInputItem,
+    serialized: SerializedComposerDocument): void {
+    if (this.maintenanceDraft(deviceId, sessionId, item.clientId) !== item) throw new Error('OUTBOX_STALE_WRITE');
+    if (!serialized.text.trim() && !item.images.length && !item.files.length) throw new Error('EMPTY_MESSAGE');
+    const next = this.cloneItemWithDocument(item, serialized, item.images, item.files);
+    const refs: Record<string, Object>[] = [];
+    for (const link of serialized.text.match(/cindy:\/\/session\/[A-Za-z0-9%~_-]+(?:\?[A-Za-z0-9%&=~._-]*)?/gi) ?? []) {
+      const target = parseSessionDeepLink(link);
+      if (!target || refs.some((ref: Record<string, Object>): boolean =>
+        ref['sessionId'] === target.sessionId && (ref['messageClientId'] ?? '') === target.messageClientId)) continue;
+      const ref: Record<string, Object> = { 'sessionId': target.sessionId };
+      if (target.messageClientId) ref['messageClientId'] = target.messageClientId;
+      refs.push(ref);
+      if (refs.length === 8) break;
+    }
+    next.raw['sessionRefs'] = refs;
+    this.outbox(deviceId).put(deviceId, sessionId, next.raw, false);
+    const projection = this.getProjection(sessionId, deviceId);
+    projection.pendingQueue = projection.pendingQueue.map((row: QueuedInputItem): QueuedInputItem => row === item ? next : row);
+    this.bumpAuthorityEpoch(sessionId);
+    this.notify();
+  }
+
+  adoptUploads(deviceId: string, session: RemoteSession, serialized: SerializedComposerDocument,
+    clientId: string, batch: NewSessionAttachments): void {
+    this.rememberSessionDevice(deviceId, session.id);
+    const item = this.buildQueuedMessage(session, serialized, batch.previewImages(), batch.previewFiles(), clientId);
+    item.raw['pendingUpload'] = true;
+    this.outbox(deviceId).put(deviceId, session.id, item.raw, false);
+    batch.claim();
+    this.uploads.set(clientId, batch);
+    void this.prepareUpload(deviceId, session.id, clientId, batch).then((ready: boolean): void => {
+      if (ready && this.hasPersistedDocument(deviceId, session.id, clientId)) void this.enqueueDocument(deviceId, session, serialized, batch.previewImages(), batch.previewFiles(), clientId)
+        .catch((): void => {});
+    });
+  }
+
+  private async prepareUpload(deviceId: string, sessionId: string, clientId: string,
+    batch: NewSessionAttachments): Promise<boolean> {
+    const scope = this.usageLimitScopeGeneration;
+    const account = this.creationAccountId;
+    const current = (): boolean => scope === this.usageLimitScopeGeneration && account === this.creationAccountId
+      && this.uploads.get(clientId) === batch && this.hasPersistedDocument(deviceId, sessionId, clientId)
+      && this.sessionDeviceMatches(sessionId, deviceId);
+    this.preparingUploads.add(clientId);
+    this.failedByClientId.delete(clientId);
+    this.notify();
+    try {
+      await batch.prepare(current, this.attachmentAccess);
+      if (!current()) return false;
+      this.updateReservedAttachments(deviceId, sessionId, clientId, batch.previewImages(), batch.previewFiles());
+      this.uploads.delete(clientId);
+      try { this.uploadFiles?.remove(clientId); } catch (_) {}
+      return true;
+    } catch (_) {
+      if (current()) this.failedByClientId.set(clientId, '附件上传失败，请重试或移除');
+      return false;
+    } finally {
+      this.preparingUploads.delete(clientId);
+      this.notify();
+    }
+  }
+
   async retry(deviceId: string, sessionId: string, clientId: string): Promise<void> {
+    if (this.preparingUploads.has(clientId)) return;
+    const pending = this.outbox(deviceId).forSession(deviceId, sessionId)
+      .find((row: PersistedInput): boolean => row.item['clientId'] === clientId && row.item['pendingUpload'] === true);
+    if (pending) {
+      const preview = parseQueuedInputItem(pending.item);
+      if (!preview || !this.sessionDeviceMatches(sessionId, deviceId)) return;
+      const batch = this.uploads.get(clientId) ?? NewSessionAttachments.fromCreationPreview(deviceId, preview.images, preview.files);
+      this.uploads.set(clientId, batch);
+      if (!await this.prepareUpload(deviceId, sessionId, clientId, batch) || !this.hasPersistedDocument(deviceId, sessionId, clientId)) return;
+    }
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     this.recoveredInputs(deviceId, sessionId);
     if (!this.canSendInputDelivery(deviceId, sessionId, clientId)) return;
@@ -2122,11 +2234,21 @@ export class InputQueueStore {
     sessionId: string,
     clientId: string,
     targetIndex: number,
+    anchor?: Record<string, Object>,
   ): Promise<void> {
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     const dispatchEpoch = this.captureDispatchEpoch(sessionId);
     const expectedEpoch = this.captureAuthorityEpoch(sessionId);
-    const result = await this.invoke(deviceId, 'maker:input:move', [sessionId, clientId, targetIndex]);
+    const args: Object[] = [sessionId, clientId, targetIndex];
+    if (anchor) args.push(anchor);
+    let result: Object | undefined;
+    try {
+      result = await this.invoke(deviceId, 'maker:input:move', args);
+    } catch (error) {
+      if (!anchor || !(error as Error).message.includes('QUEUE_MOVE_ANCHOR_STALE')) throw error as Error;
+      await this.refresh(deviceId, sessionId, dispatchEpoch);
+      return;
+    }
     if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)) return;
     this.applyProjectionResultIfCurrent(sessionId, result, expectedEpoch, '', deviceId);
     this.notify();
@@ -2321,15 +2443,15 @@ export class InputQueueStore {
     }
   }
 
-  async retryLastError(deviceId: string, sessionId: string, expectedTailRecoveryId: string = '',
+  async retryLastError(deviceId: string, sessionId: string, expectedTailRecoveryId?: string | null,
     confirmedRecoveryClientId: string = ''): Promise<void> {
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     const dispatchEpoch = this.captureDispatchEpoch(sessionId);
     const expectedEpoch = this.captureAuthorityEpoch(sessionId);
     const args: Object[] = [sessionId];
-    if (expectedTailRecoveryId.length > 0 || confirmedRecoveryClientId.length > 0) {
-      const guard: Record<string, Object> = {};
-      if (expectedTailRecoveryId.length > 0) guard['expectedTailRecoveryId'] = expectedTailRecoveryId;
+    if (expectedTailRecoveryId !== undefined || confirmedRecoveryClientId.length > 0) {
+      const guard: Record<string, Object | null> = {};
+      if (expectedTailRecoveryId !== undefined) guard['expectedTailRecoveryId'] = expectedTailRecoveryId || null;
       if (confirmedRecoveryClientId.length > 0) {
         guard['ownerConfirmed'] = true;
         guard['confirmedRecoveryClientId'] = confirmedRecoveryClientId;
@@ -2342,13 +2464,13 @@ export class InputQueueStore {
     this.notify();
   }
 
-  async clearError(deviceId: string, sessionId: string, expectedTailRecoveryId: string = ''): Promise<void> {
+  async clearError(deviceId: string, sessionId: string, expectedTailRecoveryId?: string | null): Promise<void> {
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     const dispatchEpoch = this.captureDispatchEpoch(sessionId);
     const expectedEpoch = this.captureAuthorityEpoch(sessionId);
     const args: Object[] = [sessionId];
-    if (expectedTailRecoveryId.length > 0) {
-      const guard: Record<string, Object> = { 'expectedTailRecoveryId': expectedTailRecoveryId };
+    if (expectedTailRecoveryId !== undefined) {
+      const guard: Record<string, Object | null> = { 'expectedTailRecoveryId': expectedTailRecoveryId || null };
       args.push(guard);
     }
     const result = await this.invoke(deviceId, 'maker:input:clear-error', args);
@@ -2928,6 +3050,9 @@ export class InputQueueStore {
       this.projections.set(sessionId, projection);
     }
     this.enqueueingClientIds.delete(clientId);
+    if (message.startsWith('[PRECONDITION_FAILED] MAINTENANCE_RETRY:') && recovered !== null) {
+      this.outbox(deviceId).put(deviceId, sessionId, recovered.raw, false);
+    }
     this.failedByClientId.set(clientId, message);
     this.notify();
   }

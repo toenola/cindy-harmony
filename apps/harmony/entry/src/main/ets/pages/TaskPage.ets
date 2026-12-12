@@ -168,6 +168,8 @@ import {
   RemoteSerializedAttachment,
 } from '../core/attachments/AttachmentModels';
 import { parseAttachmentOssRef } from '../core/attachments/AttachmentOssRef';
+import { CreationAttachmentFiles } from '../core/attachments/CreationAttachmentFiles';
+import { NewSessionAttachments } from '../core/attachments/NewSessionAttachments';
 import { ComposerImageQueue, MAX_COMPOSER_IMAGES, createRecentPickerOptions } from '../core/attachments/ComposerImageQueue';
 import { ComposerFile, ComposerFileQueue } from '../core/attachments/ComposerFileQueue';
 import {
@@ -444,6 +446,7 @@ import {
   composerAtomPresentations,
   emptyComposerDocument,
   mentionNode,
+  applyRemoteSyncedDraftText,
   reconcileComposerProjectedText,
   removeComposerNode,
   replaceComposerTextRange,
@@ -878,6 +881,9 @@ export struct TaskPageContent {
   @State newSessionCreationClientId: string = '';
   @State newSessionRecovery: NewSessionRecoveryPresentation = new NewSessionRecoveryPresentation();
   @State creationModelRecovery: boolean = false;
+  @State maintenanceEditId: string = '';
+  @State maintenanceText: string = '';
+  private maintenanceItem: QueuedInputItem | null = null;
   @State selectedQueueClientId: string = '';
   @State editingQueueClientId: string = '';
   /** 全屏查看中的 Mermaid 图表源码；空 = 未打开（v1.3.5 D1）。 */
@@ -1373,6 +1379,7 @@ export struct TaskPageContent {
     this.fileQueue.cancelPicking();
     // 隐藏不等于离开：编辑锁会阻止 Host 派发这条排队消息，必须像离页一样释放；
     // 同时恢复编辑前的草稿，让下面的收起逻辑照常保存它。
+    this.editMaintenance('');
     this.cancelQueueEdit();
     this.collapseComposerSurface();
     // 恢复时 refreshItems 会按流式状态重新启动计时。
@@ -1980,6 +1987,7 @@ export struct TaskPageContent {
     if (this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
       void AppServices.instance.composerDrafts.flush(this.sessionId, this.deviceId);
     }
+    this.editMaintenance('');
     this.cancelQueueEdit();
     if (this.inputQueueActivated && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
       AppServices.instance.inputQueue.deactivateSession(this.deviceId, this.sessionId);
@@ -4217,7 +4225,7 @@ export struct TaskPageContent {
       || AppServices.instance.inputQueue.shouldDeferNewInput(this.sessionId);
   }
 
-  private send(): void {
+  private async send(): Promise<void> {
     if (this.session()?.taskMove !== undefined) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const serialized: SerializedComposerDocument = serializeComposerDocument(this.composerDocument);
@@ -4246,25 +4254,13 @@ export struct TaskPageContent {
       uiToast(this.getUIContext(), '设备已关闭远程控制，仅可查看');
       return;
     }
-    if (this.imageQueue.hasUploading()) {
-      uiToast(this.getUIContext(), '图片上传中，请稍候');
+    const adopting = this.imageQueue.hasUploading() || this.fileQueue.hasUploading() || this.fileQueue.hasDeferredFiles();
+    if (adopting && this.shouldDeferComposerSend()) {
+      uiToast(this.getUIContext(), '附件上传中，请稍候');
       return;
     }
     if (this.imageQueue.hasFailed()) {
       uiToast(this.getUIContext(), '请重试或移除上传失败的图片');
-      return;
-    }
-    if (this.fileQueue.hasDeferredFiles()) {
-      this.sending = true;
-      void this.fileQueue.uploadDeferredFiles().then((ready: boolean): void => {
-        if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
-        this.sending = false;
-        if (ready) this.send();
-      });
-      return;
-    }
-    if (this.fileQueue.hasUploading()) {
-      uiToast(this.getUIContext(), '文件上传中，请稍候');
       return;
     }
     if (this.fileQueue.hasFailed()) {
@@ -4273,7 +4269,7 @@ export struct TaskPageContent {
     }
     const readyImages = this.imageQueue.readyImages();
     const readyFiles = this.fileQueue.readyFiles();
-    if (text.length === 0 && readyImages.length === 0 && readyFiles.length === 0) return;
+    if (!adopting && text.length === 0 && readyImages.length === 0 && readyFiles.length === 0) return;
     const s = this.session();
     if (s === undefined) {
       this.error = '任务信息缺失，请返回列表重新进入';
@@ -4305,15 +4301,36 @@ export struct TaskPageContent {
     const incoming = this.incomingDelivery;
     const bridge = AppServices.instance.incomingComposer;
     this.incomingHandoff = true;
+    let storage: CreationAttachmentFiles | undefined;
     try {
-      if (incoming !== null && bridge !== null) {
+      let batch: NewSessionAttachments | undefined;
+      if (adopting) {
+        this.sending = true;
+        const attachments = new NewSessionAttachments(this.deviceId, this.imageQueue.images, this.fileQueue.files);
+        const revision = this.composerInputRevision;
+        storage = new CreationAttachmentFiles(this.getUIContext().getHostContext() as common.UIAbilityContext);
         reservedClientId = AppServices.instance.inputQueue.createDocumentClientId();
+        batch = await attachments.copyForCreation(storage, reservedClientId);
+        if (!this.isCurrentPageLifecycle(lifecycleGeneration) || revision !== this.composerInputRevision
+          || this.imageQueue.images.length !== sentImageIds.length || this.fileQueue.files.length !== sentFileIds.length
+          || this.imageQueue.images.some((image: ComposerImage, index: number): boolean => image.localId !== sentImageIds[index])
+          || this.fileQueue.files.some((file: ComposerFile, index: number): boolean => file.localId !== sentFileIds[index])
+          || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch || this.shouldDeferComposerSend()
+          || this.session()?.id !== s.id) {
+          storage.remove(reservedClientId);
+          return;
+        }
+      }
+      if (incoming !== null && bridge !== null) {
+        if (!reservedClientId) reservedClientId = AppServices.instance.inputQueue.createDocumentClientId();
         incomingClientId = reservedClientId;
         if (!this.incomingDocumentReady()) throw new Error('INCOMING_COMPOSER_STALE');
         incoming.document = this.composerDocument;
         bridge.prepareInput(incoming, reservedClientId);
       }
-      if (deferForCreation) {
+      if (batch) {
+        AppServices.instance.inputQueue.adoptUploads(this.deviceId, s, serialized, reservedClientId, batch);
+      } else if (deferForCreation) {
         reservedClientId = AppServices.instance.inputQueue.deferDocument(
           this.deviceId, s, serialized, readyImages, readyFiles, reservedClientId);
       } else {
@@ -4322,8 +4339,6 @@ export struct TaskPageContent {
       }
       if (!reservedClientId) throw new Error('任务输入队列未就绪');
       if (incoming !== null && bridge !== null) {
-        // Both attachment queues contain sealed remote refs at this boundary. The
-        // existing durable outbox now owns them; local imported files are no longer required.
         if (!AppServices.instance.inputQueue.hasPersistedDocument(this.deviceId, this.sessionId, reservedClientId)) throw new Error('INCOMING_COMPOSER_RESERVATION_MISSING');
         void bridge.reconcileInput(incoming.target, reservedClientId, 'owned');
         this.incomingDelivery = null;
@@ -4335,9 +4350,13 @@ export struct TaskPageContent {
           void bridge.reconcileInput(incoming.target, incomingClientId, 'absent');
         } catch { this.incomingBlocked = true; }
       }
+      if (storage && reservedClientId) storage.remove(reservedClientId);
       this.error = `消息未保存：${e instanceof Error ? e.message : String(e)}`;
       return;
-    } finally { this.incomingHandoff = false; }
+    } finally {
+      this.incomingHandoff = false;
+      if (adopting && this.isCurrentPageLifecycle(lifecycleGeneration)) this.sending = false;
+    }
     // 点发送后当帧清空 composer；同一个 clientId 的 pending 气泡立即进入消息流。
     this.composerDocument = emptyComposerDocument();
     this.input = '';
@@ -4345,11 +4364,16 @@ export struct TaskPageContent {
     this.composerInputRevision += 1;
     AppServices.instance.composerDrafts.clear(this.sessionId, this.deviceId);
     this.syncedDraft?.clear('sent');
-    this.imageQueue.removeSent(sentImageIds);
-    this.fileQueue.removeSent(sentFileIds);
+    if (adopting) {
+      this.imageQueue.handOffUploads();
+      this.fileQueue.swapTray([]);
+    } else {
+      this.imageQueue.removeSent(sentImageIds);
+      this.fileQueue.removeSent(sentFileIds);
+    }
     this.error = '';
     this.collapseComposerAfterSend();
-    if (deferForCreation) {
+    if (deferForCreation || adopting) {
       this.refreshQueueState();
       this.takeOverTailAfterSend();
       return;
@@ -4680,6 +4704,27 @@ export struct TaskPageContent {
     return !AppServices.instance.isSharedTaskPeer(this.deviceId)
       || AppServices.instance.inputQueue.isLocallyOwnedInput(this.deviceId, this.sessionId, clientId);
   }
+  private editMaintenance(clientId: string): void {
+    const item = AppServices.instance.inputQueue.maintenanceDraft(this.deviceId, this.sessionId, clientId);
+    this.maintenanceItem = item;
+    this.maintenanceEditId = item?.clientId ?? '';
+    this.maintenanceText = item ? composerDocumentProjectedText(
+      composerDocumentFromPersistedContent(item.persistedContent) ?? textComposerDocument(item.text)) : '';
+  }
+
+  private saveMaintenance(): void {
+    const item = this.maintenanceItem;
+    if (!item) return;
+    const before = composerDocumentFromPersistedContent(item.persistedContent) ?? textComposerDocument(item.text);
+    const edited = serializeComposerDocument(reconcileComposerProjectedText(before, this.maintenanceText, true));
+    try {
+      AppServices.instance.inputQueue.saveMaintenanceDraft(this.deviceId, this.sessionId, item, edited);
+      this.editMaintenance('');
+    } catch (_) {
+      uiToast(this.getUIContext(), '消息未保存，请核对内容和发送状态');
+    }
+  }
+
   private beginQueueEdit(clientId: string): void {
     if (!this.ownsSharedInput(clientId)) return;
     if (this.queueActionBlocked() || this.sending || this.pickingImages || this.pickingFiles
@@ -4913,8 +4958,11 @@ export struct TaskPageContent {
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
     this.queueBusy = true;
+    const anchor: Record<string, Object> = {};
+    if (direction < 0) anchor['beforeClientId'] = queue[index - 1].clientId;
+    else anchor['afterClientId'] = queue[index + 1].clientId;
     AppServices.instance.inputQueue.move(
-      deviceId, sessionId, clientId, targetIndex,
+      deviceId, sessionId, clientId, targetIndex, anchor,
     ).catch(() => {
       if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
         uiToast(this.getUIContext(), '队列顺序未更新，请重试');
@@ -7373,10 +7421,12 @@ export struct TaskPageContent {
       || this.session()?.taskMove !== undefined) return false;
     if (!this.incomingDraftRestored || ((this.incomingBlocked || !this.incomingDocumentReady()) && !this.editingQueueClientId && !this.editingMessageClientId)) return false;
     if (pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) return false;
-    if (!this.imageQueue.allSettled() || !this.fileQueue.canPrepareToSend()) return false;
+    if ((this.editingQueueClientId || this.editingMessageClientId || this.shouldDeferComposerSend())
+      && (!this.imageQueue.allSettled() || !this.fileQueue.canPrepareToSend())) return false;
+    if (this.imageQueue.hasFailed() || this.fileQueue.hasFailed()) return false;
     if (this.composerNeedsModelReselection()) return false;
     return composerDocumentHasContent(this.composerDocument)
-      || this.imageQueue.readyImages().length > 0 || this.fileQueue.files.length > 0;
+      || this.imageQueue.images.length > 0 || this.fileQueue.files.length > 0;
   }
 
   private composerModelReselectionExempt(text: string, allowLearn: boolean): boolean {
@@ -7668,7 +7718,7 @@ export struct TaskPageContent {
         || this.incomingDelivery !== null || incomingComposerReceipts(this.composerDocument).length > 0;
       ports.composing = (): boolean => this.draftComposing;
       ports.applyText = (text: string): void => {
-        this.setComposerDocument(reconcileComposerProjectedText(this.composerDocument, text), false);
+        this.setComposerDocument(applyRemoteSyncedDraftText(this.composerDocument, text), false);
       };
       ports.applyAttachments = (attachments: DraftAttachment[], previous: string[]): void => {
         const tray = mergeDraftTray(this.imageQueue.images, this.fileQueue.files, attachments, previous);
@@ -9996,7 +10046,17 @@ export struct TaskPageContent {
             action: () => void this.confirmPendingDelete(item) })
         }.width('100%')
       }
-      if (this.isCreateFailureBubble(item)
+      if (item.phase === 'failed' && this.maintenanceEditId === item.clientId) {
+        TextArea({ text: this.maintenanceText })
+          .onChange((text: string) => { this.maintenanceText = text; })
+        Row({ space: 12 }) {
+          TaskQueueInlineAction({ label: '取消', symbol: $r('sys.symbol.xmark'), cta: false,
+            actionEnabled: true, action: () => this.editMaintenance('') })
+          TaskQueueInlineAction({ label: '保存', symbol: $r('sys.symbol.checkmark'), cta: true,
+            actionEnabled: !!this.maintenanceText.trim() || item.images.length > 0 || item.files.length > 0,
+            action: () => this.saveMaintenance() })
+        }
+      } else if (this.isCreateFailureBubble(item)
         || (!this.isCreationBlockingRemoteOps()
           && item.phase !== 'unsent' && (this.selectedQueueClientId === item.clientId || item.phase === 'failed'))) {
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End }) {
@@ -10025,6 +10085,10 @@ export struct TaskPageContent {
                 action: () => void this.confirmDeleteFailedCreation() })
             }
           } else if (item.phase === 'failed') {
+            if (AppServices.instance.inputQueue.maintenanceDraft(this.deviceId, this.sessionId, item.clientId) !== null) {
+              TaskQueueInlineAction({ label: '编辑', symbol: $r('sys.symbol.square_and_pencil'), cta: false,
+                actionEnabled: !this.queueBusy, action: () => this.editMaintenance(item.clientId) })
+            }
             if (item.deliveryRetryAllowed) {
               TaskQueueInlineAction({ label: this.v12String('v132_delivery_retry'), symbol: $r('sys.symbol.arrow_clockwise'), cta: true,
                 actionEnabled: !this.queueBusy, action: () => this.retryQueueItem(item.clientId) })

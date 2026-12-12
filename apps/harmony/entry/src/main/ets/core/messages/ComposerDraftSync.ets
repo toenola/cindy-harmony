@@ -38,6 +38,7 @@ class DraftClear {
 }
 
 class DraftState {
+  clearRevision: number = -1;
   revision: number = 0;
   text: string = '';
   attachments: DraftAttachment[] = [];
@@ -214,7 +215,6 @@ export class DraftSyncBinding {
   private latestAttachments: DraftAttachment[] = [];
   private additions: Map<string, DraftAttachment> = new Map();
   private clearing: boolean = false;
-  private clearRevision: number = -1;
   private inFlightAdd: string = '';
   private contentEpoch: number = 0;
   private applying: boolean = false;
@@ -252,6 +252,7 @@ export class DraftSyncBinding {
     if (pendingClear !== null) return;
     const removals = this.state.removals;
     this.state = saved;
+    this.state.clearRevision = saved.clearRevision ?? -1;
     if (removals.length > 0) this.state.removals = Array.from(new Set(saved.removals.concat(removals)));
     if (dirty !== null) {
       this.state.dirty = dirty;
@@ -418,20 +419,20 @@ export class DraftSyncBinding {
 
   private apply(raw: Record<string, Object>, op: string): void {
     const revision = draftRevision(raw);
-    if (revision < this.state.revision) return;
+    if (revision < this.state.revision || revision <= this.state.clearRevision) return;
     this.state.revision = revision;
     if (op === 'clear') {
-      if (this.clearing || revision <= this.clearRevision || this.state.clear !== null) return;
-      const updatedAt = raw['updatedAt'];
+      if (this.clearing || this.state.clear !== null) return;
+      const updatedAt = raw['updatedAt'] ?? raw['clearedAt'];
       const dirty = this.state.dirty;
-      if (dirty !== null && raw['clearedAt'] !== undefined && updatedAt === undefined) {
+      if (dirty !== null && (dirty.revision >= revision || (typeof updatedAt === 'number' && dirty.updatedAt >= updatedAt))) {
         dirty.revision = Math.max(dirty.revision, revision);
         this.persist();
         return;
       }
-      if (dirty !== null && typeof updatedAt === 'number' && dirty.updatedAt >= updatedAt) return;
       this.contentEpoch++;
       this.state = new DraftState();
+      this.state.clearRevision = revision;
       this.state.revision = revision;
       this.additions.clear();
       this.latestAttachments = [];
@@ -499,7 +500,7 @@ export class DraftSyncBinding {
         if (result['draft'] !== null && result['draft'] !== undefined) {
           if (deferResult) this.defer(result, 'hydrate');
           else this.apply(result, 'hydrate');
-        } else if (result['clearedAt'] !== undefined && this.state.revision > 0 && this.state.dirty === null) {
+        } else if (result['clearedAt'] !== undefined && (this.state.revision > 0 || this.state.dirty !== null)) {
           if (deferResult) this.defer(result, 'clear');
           else this.apply(result, 'clear');
         } else this.state.revision = Math.max(this.state.revision, draftRevision(result));
@@ -516,8 +517,8 @@ export class DraftSyncBinding {
         if (!this.canApply(identity) || draftRevision(result) < 0 || this.state.clear !== clear) return;
         this.state.clear = null;
         this.state.revision = Math.max(this.state.revision, draftRevision(result));
-        if (result['applied'] === true) {
-          this.clearRevision = this.state.revision;
+        if (result['applied'] === true || clear.reason === 'sent') {
+          this.state.clearRevision = draftRevision(result);
           if (this.state.dirty !== null) this.state.dirty.revision = this.state.revision;
         } else if (result['draft'] !== null && result['draft'] !== undefined && this.state.dirty === null) {
           this.apply(result, 'hydrate');
@@ -544,8 +545,8 @@ export class DraftSyncBinding {
         this.state.dirty = null;
         if (result['applied'] === true) this.state.text = dirty.text;
         else if (this.active && this.ports.composing()) this.defer(result, 'setText');
-        else this.apply(result, 'setText');
-      } else if (this.state.dirty !== null && result['applied'] === true) {
+        else this.apply(result, result['clearedAt'] !== undefined && !result['draft'] ? 'clear' : 'setText');
+      } else if (this.state.dirty !== null && (result['applied'] === true || result['clearedAt'] !== undefined)) {
         this.state.dirty.revision = Math.max(this.state.dirty.revision, draftRevision(result));
       }
       this.state.revision = Math.max(this.state.revision, draftRevision(result));

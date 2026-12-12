@@ -24,9 +24,9 @@ import {
 import { safeErrorMessage } from '../tasks/TaskModels';
 import { ConnectionAttemptState } from './ConnectionAttemptState';
 import { gunzipInvokeResult } from './InvokeResultGunzip';
-import { createInvokeTransfers, InvokeTransfers, PreparedInvokeTransfer } from './portable/index';
+import { listingFlightKey, isControllerCoalescibleListingChannel, isViewPackageBlockRequest, resolveInvokePriority, createInvokeTransfers, InvokeTransfers, PreparedInvokeTransfer } from './portable/index';
 import { resolveInvokeTimeoutMs } from './InvokePolicy';
-import { InvokeScheduler, isBackgroundInvoke, bypassInvokeScheduling, invokePhysicalPeerId } from './InvokeScheduler';
+import { InvokeScheduler, bypassInvokeScheduling, invokePhysicalPeerId } from './InvokeScheduler';
 
 export { DlError } from './DlProtocol';
 
@@ -163,9 +163,8 @@ export class DlClientOptions {
   events: DlEvents = new DlEvents();
 }
 
-const COALESCED_READ_CHANNELS: string[] = [
-  'local-db:sessions:list', 'local-db:sessions:get', 'local-db:history:messages',
-  'local-db:messages:list', 'maker:input:get-projection', 'maker:list-active',
+const SESSION_READS: string[] = [
+  'local-db:sessions:get', 'local-db:history:messages', 'local-db:messages:list', 'maker:input:get-projection', 'maker:list-active',
 ];
 const READ_BUFFER_BYTES = 32 * 1024 * 1024;
 
@@ -703,6 +702,25 @@ export class DlClient {
   /** 向目标设备发 invoke，返回原始响应帧（调用方解析 invoke-result payload）。 */
   async invoke(deviceId: string, options: DlInvokeOptions): Promise<Envelope> {
     const timeout = resolveInvokeTimeoutMs(options.channel, options.timeoutMs);
+    const block = isViewPackageBlockRequest(options.channel, options.args);
+    const priority = resolveInvokePriority(options.channel, undefined, options.args);
+    const deadlineMs = Date.now() + Math.min(timeout, 30_000);
+    const checkBlock = (): void => {
+      if (block && (Date.now() >= deadlineMs || this.invokeScheduler.hasForegroundBacklog(deviceId))) {
+        throw new DlError('BACKPRESSURE', 'view package block deferred for foreground traffic');
+      }
+    };
+    const waitForBlock = async (): Promise<number> => {
+      let delay = 16;
+      while (this.invokeScheduler.hasForegroundBacklog(deviceId) && Date.now() < deadlineMs) {
+        options.preSend?.();
+        const wait = Math.min(deadlineMs - Date.now(), delay + Math.floor(Math.random() * 16));
+        await new Promise<void>((resolve) => { setTimeout(resolve, wait); });
+        delay = Math.min(delay * 2, 128);
+      }
+      checkBlock();
+      return deadlineMs - Date.now();
+    };
     const scoped = this.scopedPort(deviceId);
     if (scoped !== undefined) {
       const identity = scoped.identity();
@@ -711,17 +729,19 @@ export class DlClient {
           throw new DlError('ACCESS_REVOKED', 'shared task identity changed');
         }
         const preSend = (): void => {
+          checkBlock();
           if (this.scopedPort(deviceId) !== scoped || identity !== scoped.identity()) throw new DlError('ACCESS_REVOKED', 'shared task identity changed');
           options.preSend?.();
         };
+        const budget = block ? await waitForBlock() : timeout;
         preSend();
-        const result = await scoped.invoke(options.channel, options.args, timeout, preSend);
+        const result = await scoped.invoke(options.channel, options.args, budget, preSend);
         if (this.scopedPort(deviceId) !== scoped || identity !== scoped.identity()) {
           throw new DlError('ACCESS_REVOKED', 'shared task identity changed');
         }
         return this.scopedResponse(result);
       };
-      return this.invokeScheduler.run<Envelope>(deviceId, isBackgroundInvoke(options.channel), Math.min(timeout, 30_000), send);
+      return this.invokeScheduler.run<Envelope>(deviceId, priority === 'background', Math.min(timeout, 30_000), send, priority === 'interactive');
     }
     const lifecycle = this.lifecycleEpoch;
     const account = this.userId;
@@ -740,8 +760,13 @@ export class DlClient {
           || owner !== this.connectionIdentity(deviceId) || this.status !== 'online') {
           throw new DlError('NOT_CONNECTED', 'invoke owner changed before dispatch');
         }
+        checkBlock();
         options.preSend?.();
       };
+      if (block) {
+        const budget = await waitForBlock();
+        return this.requestEnvelope(EnvelopeKind.INVOKE, deviceId, options.channel, options.args, budget, preSend, options.traceRequest);
+      }
       const key = JSON.stringify([userId, deviceId, owner]);
       const prepared = deviceId.length <= 128 ? this.opts.invokeTransfers.prepare(key, options.channel, options.args, false) : undefined;
       if (!prepared) {
@@ -773,11 +798,14 @@ export class DlClient {
       return decode(full, remaining);
     };
     const dispatch = (): Promise<Envelope> => bypassInvokeScheduling(options.channel, options.args) ? send()
-      : this.invokeScheduler.run<Envelope>(deviceId, isBackgroundInvoke(options.channel),
-        Math.min(timeout, 30_000), send);
+      : this.invokeScheduler.run<Envelope>(deviceId, priority === 'background',
+        Math.min(timeout, 30_000), send, priority === 'interactive');
     // Per-call fences and trace hooks belong to the caller, never to a coalesced operation.
-    if (!COALESCED_READ_CHANNELS.includes(options.channel) || options.preSend || options.traceRequest) return dispatch();
-    const key = JSON.stringify([userId, deviceId, owner, options.channel, options.args, timeout]);
+    if (options.preSend || options.traceRequest) return dispatch();
+    const listing = SESSION_READS.includes(options.channel) ? JSON.stringify([options.channel, options.args])
+      : listingFlightKey(options.channel, options.args);
+    if (!listing) return dispatch();
+    const key = JSON.stringify([userId, deviceId, owner, listing, timeout]);
     const existing = this.readFlights.get(key);
     if (existing !== undefined) return existing;
     const flight = dispatch().then((env: Envelope): Envelope => {
@@ -907,7 +935,7 @@ export class DlClient {
       return new Promise<Envelope>((resolve, reject) => {
         const req = new PendingRequest();
         req.deviceId = dst;
-        req.boundedRead = kind === EnvelopeKind.INVOKE && (COALESCED_READ_CHANNELS.includes(channel) || channel === 'local-db:messages:view' || transfer !== undefined);
+        req.boundedRead = kind === EnvelopeKind.INVOKE && (SESSION_READS.includes(channel) || isControllerCoalescibleListingChannel(channel) || channel === 'local-db:messages:view' || transfer !== undefined);
         req.resolve = resolve;
         req.reject = reject;
         req.label = `${kind}:${channel}`;

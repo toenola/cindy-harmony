@@ -12,6 +12,7 @@ export class NewSessionCreationIntent {
   worktree: WorktreeReservation | undefined = undefined;
   worktreePath: string = '';
   createAttempted: boolean = false;
+  atomicAttempted: boolean = false;
   failure: string = '';
   failureKind: string = '';
   worktreeUnavailableReason: WorktreeUnavailableReason | undefined = undefined;
@@ -31,6 +32,7 @@ export function readNewSessionCreationIntent(text: string, sessionId: string): N
     intent.routeId = readStr(row, 'routeId'); intent.routeEffort = readStr(row, 'routeEffort');
     intent.routeFastMode = row['routeFastMode'] === 'ultrafast' ? 'ultrafast' : row['routeFastMode'] === true;
     intent.keptModelName = readStr(row, 'keptModelName');
+    intent.atomicAttempted = row['atomicAttempted'] === true;
     intent.worktreePath = readStr(row, 'worktreePath'); intent.createAttempted = row['createAttempted'] === true;
     intent.failure = readStr(row, 'failure'); intent.failureKind = readStr(row, 'failureKind');
     intent.deletePending = row['deletePending'] === true;
@@ -43,6 +45,7 @@ export function readNewSessionCreationIntent(text: string, sessionId: string): N
         sessionId, recoveryKey: readStr(tree, 'recoveryKey'), baseRepo: readStr(tree, 'baseRepo'),
         sourceBranch: readStr(tree, 'sourceBranch'), name: readStr(tree, 'name'),
       };
+      if (readStr(tree, 'sparseProfile')) reservation.sparseProfile = readStr(tree, 'sparseProfile');
       intent.worktree = reservation;
     }
     return intent;

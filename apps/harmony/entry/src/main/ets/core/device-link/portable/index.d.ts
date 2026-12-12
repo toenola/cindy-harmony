@@ -50,3 +50,8 @@ export interface InvokeTransfers {
   prepare(peer: string, channel: string, args: Object[], withoutBase: boolean): PreparedInvokeTransfer | undefined;
 }
 export function createInvokeTransfers(gunzip: (base64: string, maxChars: number) => Promise<string>): InvokeTransfers;
+
+export function listingFlightKey(channel: string, args: Object[]): string;
+export function isControllerCoalescibleListingChannel(channel: string): boolean;
+export function resolveInvokePriority(channel: string, background: boolean | undefined, args: Object[]): string;
+export function isViewPackageBlockRequest(channel: string, args: Object[]): boolean;

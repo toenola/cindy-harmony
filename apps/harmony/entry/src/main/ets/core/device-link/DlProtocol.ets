@@ -315,6 +315,7 @@ export class DlChannels {
   /** 标题 + 消息正文的只读索引搜索；旧被控端由调用方回退到 sessions:list。 */
   static readonly CONVERSATIONS_SEARCH = 'local-db:conversations:search';
   /** 新建任务与远端项目目录浏览（沿用 Device Link 既有 allowlist 契约）。 */
+  static readonly CREATE_AND_ENQUEUE = 'maker:session:create-and-enqueue';
   static readonly MAKER_CREATE_SESSION = 'maker:create-session';
   static readonly FS_LIST_DIR = 'fs:list-dir';
   /** 历史消息（分页）。 */
