@@ -1,3 +1,8 @@
+import { OrcaWorkerEntry, OrcaWorkerDraft, workerCreateArgs } from '../core/tasks/OrcaWorkerCreation';
+import { WorkerCreateSheet } from '../components/task/WorkerCreateSheet';
+import { orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
+import { readTaskDetail } from '../core/tasks/TaskDetails';
+import { removeRecentDirectory } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { BranchPreference, pushedWorktreeToggle, CheckoutState, CheckoutStash, runCheckout } from '../core/tasks/WorktreeActions';
 import { ComposerImagePaste } from '../components/ComposerImagePaste';
@@ -189,6 +194,8 @@ type NewAgentKind = 'claude-code' | 'codex' | 'pi';
 type WorkspaceKind = 'dialogue' | 'project';
 
 class RecentProject {
+  removable: boolean = false;
+  exists: boolean = true;
   path: string = '';
   title: string = '';
   lastActivityAt: string = '';
@@ -1212,6 +1219,22 @@ export struct NewSessionPageContent {
     return false;
   }
 
+  private removeProject(project: RecentProject): void {
+    const device = this.selectedDeviceId;
+    void removeRecentDirectory(this.getUIContext(), device, project.path,
+      (): boolean => this.pageActive && this.selectedDeviceId === device, () => this.projectCatalog.removed(device, project.path));
+  }
+
+  @Builder
+  removeProjectButton(project: RecentProject) {
+    UiActionButton({ label: '移除', onAction: () => this.removeProject(project) })
+  }
+
+  @Builder
+  removeProjectMenu(project: RecentProject) {
+    Menu() { MenuItem({ content: '移除' }).onClick(() => this.removeProject(project)) }
+  }
+
   private recentProjects(): RecentProject[] {
     // 与 Mobile 新建页一致：项目目录来自当前被控电脑最近使用过的任务。
     const sessions = AppServices.instance.tasks.getSessions(this.selectedDeviceId);
@@ -1238,6 +1261,8 @@ export struct NewSessionPageContent {
     return mergeProjectCatalog(out, this.projectCatalogView).map((item: CatalogProject): RecentProject => {
       const project = new RecentProject();
       project.path = item.path;
+      project.removable = item.removable;
+      project.exists = item.exists;
       project.title = this.projectDisplayTitle(item.path, this.projectAliasRevision);
       project.lastActivityAt = item.lastActivityAt;
       return project;
@@ -1258,6 +1283,7 @@ export struct NewSessionPageContent {
     this.pickerPluginProvider = '';
     this.agentTouched = true;
     this.selectedAgentKind = kind;
+    void this.probeCollab();
     this.error = '';
     void this.loadRuntimeDefaults(this.selectedDeviceId, kind);
   }
@@ -1326,6 +1352,7 @@ export struct NewSessionPageContent {
   }
 
   private async loadWorktreeTarget(): Promise<void> {
+    void this.probeCollab();
     const app = AppServices.instance;
     const device = this.selectedDeviceId;
     const cwd = this.workspaceKind === 'project' ? this.workingDir.trim() : '';
@@ -3260,6 +3287,52 @@ export struct NewSessionPageContent {
     this.contextSheetOpen = false;
   }
 
+  @State private collabForm: boolean = false;
+  @State private collabDraft: OrcaWorkerDraft | undefined = undefined;
+  @State private collabAllowed: boolean = false;
+  private collabKey: string = '';
+
+  private async probeCollab(): Promise<void> {
+    const device = this.selectedDeviceId;
+    const agent = this.selectedAgentKind;
+    const cwd = this.workspaceKind === 'project' ? this.workingDir.trim() : '';
+    const key = JSON.stringify([AppServices.instance.moduleScope, device, agent, cwd, this.workspaceKind]);
+    if (this.collabKey === key) return;
+    this.collabKey = key;
+    this.collabDraft = undefined;
+    this.collabForm = false;
+    this.collabAllowed = false;
+    const current = (): boolean => this.pageActive && key === this.collabKey;
+    if (!device || (this.workspaceKind === 'project' && !cwd) || AppServices.instance.isSharedTaskPeer(device)) return;
+    try {
+      const policy = recordOrEmpty(await readTaskDetail(device, 'maker:plugins:get-state',
+        ['collab', cwd, this.workspaceKind], current));
+      if (!current() || policy['effectiveEnabled'] !== true ||
+        (this.workspaceKind === 'dialogue' && policy['collabWorkspaceKind'] !== 'dialogue')) return;
+      const cap = recordOrEmpty(await readTaskDetail(device, 'maker:get-capabilities', [agent], current));
+      if (current()) this.collabAllowed = cap['supportsOrcaWorkerPermissionMode'] === true;
+    } catch (_) {}
+  }
+
+  private collabModels(): ComposerModelOption[] {
+    const options: ComposerModelOption[] = [];
+    for (const agent of NEW_AGENT_OPTIONS) {
+      options.push(...orcaWorkerHostModelOptions(this.pickerCatalogPayload, agent, this.modelVisibilityOverrides, null));
+    }
+    return options;
+  }
+
+  private async saveCollab(draft: OrcaWorkerDraft): Promise<string> {
+    const key = this.collabKey;
+    const current = (): boolean => this.pageActive && key === this.collabKey && this.collabForm;
+    const cap = recordOrEmpty(await readTaskDetail(this.selectedDeviceId, 'maker:get-capabilities', [this.selectedAgentKind], current));
+    if (!current() || cap['supportsOrcaWorkerPermissionMode'] !== true ||
+      (draft.model.modelGroup && !cap['supportsOrcaWorkerModelGroup']) ||
+      (draft.model.agentDeviceId !== undefined && !cap['supportsOrcaWorkerAgentDevice'])) throw new Error('ORCA_CREATE_UNSUPPORTED');
+    this.collabDraft = draft;
+    return '';
+  }
+
   private createOptions(sessionId: string = ''): Record<string, Object> {
     const options: Record<string, Object> = {};
     options['agentKind'] = this.selectedAgentKind;
@@ -3417,6 +3490,9 @@ export struct NewSessionPageContent {
     params.attachments = attachments;
     params.session = this.buildOptimisticSession(sessionId, text, readyImages, readyFiles);
     params.createOptions = this.createOptions(sessionId);
+    if (this.collabAllowed && this.collabDraft) {
+      params.orcaEnable = workerCreateArgs(new OrcaWorkerEntry(), this.collabDraft, [])[1] as Record<string, Object>;
+    }
     if (pluginChosen && plugin !== undefined) {
       params.createOptions = pluginCreateOptions(params.createOptions, plugin, this.pickerPluginModel,
         this.pickerPluginExecution);
@@ -3533,6 +3609,7 @@ export struct NewSessionPageContent {
       if (!params.legacyPlanRestore) {
         if (worktreeContext === undefined) throw new Error('NEW_SESSION_STORAGE_UNAVAILABLE');
         const intent = new NewSessionCreationIntent();
+        intent.orcaEnable = params.orcaEnable;
         intent.session = params.session; intent.createOptions = params.createOptions; intent.planModeArm = params.planModeArm;
         intent.routeId = selectedRoute; intent.routeEffort = routeContext.effort;
         intent.routeFastMode = routeContext.fastMode; intent.keptModelName = keptModelName;
@@ -3751,6 +3828,14 @@ export struct NewSessionPageContent {
         .backgroundColor($r('app.color.chat_overlay_surface'))
         .transition(uiOverlayTransition())
       }
+      if (this.collabForm) {
+        WorkerCreateSheet({ draftOnly: true, ownerDevice: this.selectedDeviceId, leadAgent: this.selectedAgentKind,
+          options: this.collabModels(), catalogReady: this.pickerCatalogPayload !== undefined, keyboardInset: this.paneKeyboardInset,
+          loadRemembered: () => AppServices.instance.orca.readRememberedWorker(this.selectedDeviceId, () => this.collabForm),
+          loadPermission: () => AppServices.instance.orca.readWorkerPermission(this.selectedDeviceId, () => this.collabForm),
+          submit: (draft: OrcaWorkerDraft) => this.saveCollab(draft), onCreated: () => { this.collabForm = false; },
+          onClose: () => { this.collabForm = false; } }).zIndex(101)
+      }
     }
     .width('100%')
     .height('100%')
@@ -3896,6 +3981,13 @@ export struct NewSessionPageContent {
       }.type(ButtonType.Normal).height(44).padding({ left: 8, right: 8 })
         .backgroundColor(Color.Transparent).enabled(!this.creating)
         .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('workspace'))
+      if (this.collabAllowed) {
+        UiActionButton({ label: this.collabDraft ? '关闭协同 · ' + this.collabDraft.role : '配置协同',
+          actionEnabled: !this.creating, onAction: () => {
+            if (this.collabDraft) this.collabDraft = undefined;
+            else this.collabForm = true;
+          } })
+      }
       if (this.workspaceKind === 'project' && this.worktreeTarget.supported) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
           Button() {
@@ -3990,10 +4082,27 @@ export struct NewSessionPageContent {
           (): void => this.selectDialogue())
         ForEach(this.recentProjects(), (project: RecentProject) => {
           GlassListDivider()
-          this.localPickerRow(project.title, $r('sys.symbol.folder'),
-            this.workspaceKind === 'project' && this.workingDir === project.path,
-            (): void => this.selectProject(project.path))
-        }, (project: RecentProject) => project.path + '\n' + project.title)
+          if (!project.exists) {
+            Row() {
+              Text(project.title + ' · 目录不存在').layoutWeight(1).fontColor($r('app.color.text_secondary'))
+              if (project.removable) { this.removeProjectButton(project) }
+            }.width('100%').padding(12)
+          } else if (project.removable) {
+            List() {
+              ListItem() {
+                Row() {
+                  this.localPickerRow(project.title, $r('sys.symbol.folder'),
+                    this.workspaceKind === 'project' && this.workingDir === project.path,
+                    (): void => this.selectProject(project.path))
+                }.bindContextMenu(this.removeProjectMenu(project), ResponseType.LongPress)
+              }.swipeAction({ end: this.removeProjectButton(project) })
+            }.width('100%').height(48)
+          } else {
+            this.localPickerRow(project.title, $r('sys.symbol.folder'),
+              this.workspaceKind === 'project' && this.workingDir === project.path,
+              (): void => this.selectProject(project.path))
+          }
+        }, (project: RecentProject) => JSON.stringify([this.selectedDeviceId, project]))
         if (this.recentProjects().length === 0) {
           Text('还没有最近项目').fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).padding(12)
         }
@@ -4521,6 +4630,7 @@ export struct NewSessionPageContent {
     const device = this.selectedDeviceId;
     if (this.selectedAgentKind !== kind) {
       this.selectedAgentKind = kind;
+    void this.probeCollab();
       await this.loadRuntimeDefaults(device, kind);
     }
     if (!this.composerModelPopupOpen || device !== this.selectedDeviceId || kind !== this.selectedAgentKind) return;

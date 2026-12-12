@@ -3,6 +3,8 @@ import { RemoteSession, parseSession, readStr, recordOrEmpty } from './TaskModel
 
 export class NewSessionCreationIntent {
   session: RemoteSession = new RemoteSession();
+  orcaEnable?: Record<string, Object>;
+  collabApplied: boolean = false;
   createOptions: Record<string, Object> = {};
   planModeArm: boolean = false;
   routeId: string = '';
@@ -28,6 +30,8 @@ export function readNewSessionCreationIntent(text: string, sessionId: string): N
     const intent = new NewSessionCreationIntent();
     intent.session = parseSession(session);
     intent.createOptions = options;
+    if (row['orcaEnable']) intent.orcaEnable = recordOrEmpty(row['orcaEnable']);
+    intent.collabApplied = row['collabApplied'] === true;
     intent.planModeArm = row['planModeArm'] === true;
     intent.routeId = readStr(row, 'routeId'); intent.routeEffort = readStr(row, 'routeEffort');
     intent.routeFastMode = row['routeFastMode'] === 'ultrafast' ? 'ultrafast' : row['routeFastMode'] === true;

@@ -4,6 +4,8 @@ import { OrcaWorkerDraft, OrcaWorkerEntry, parseOrcaWorkerRememberedModel, OrcaW
 import { unwrapInvokeResult } from './TaskStore';
 
 export class OrcaWorker {
+  role: string = '';
+  label: string = '';
   id: string = '';
   deviceId: string = '';
   sessionId: string = '';
@@ -44,6 +46,8 @@ export function parseOrcaWorkers(value: Object | undefined, leadDevice: string):
     worker.reachable = execution['reachable'] !== false;
     const label = readStr(row, 'label');
     const role = readStr(row, 'role') || 'developer';
+    worker.role = role;
+    worker.label = label;
     worker.name = label && label !== role ? role + ' #' + label : role;
     worker.displayName = label && label !== role ? label : role;
     const identity = readObj(row, 'modelIdentity');
@@ -261,6 +265,29 @@ export class OrcaCollaboration {
     return read.finally(() => {
       if (this.reads.get(key) === read) this.reads.delete(key);
     });
+  }
+
+  async manage(device: string, lead: string, worker: OrcaWorker, action: string, patch: Record<string, Object>,
+    current: () => boolean): Promise<void> {
+    const active = (): boolean => current() && this.canWrite(device);
+    const request: Record<string, Object> = { 'leadSessionId': lead, 'workerId': worker.id };
+    if (action === 'update') {
+      for (const key of Object.keys(patch)) request[key] = patch[key];
+    }
+    try {
+      if (action === 'end') await this.invoke(device, 'maker:session:disable-orca', [lead], 15000, active);
+      else if (action === 'dispatch') await this.invoke(device, 'maker:worker:dispatch-ui-assignment',
+        [lead, worker.leadSideSessionId, patch['task'], patch['snapshot'], false], 65000, active);
+      else await this.invoke(device, 'maker:worker:' + action, [request], 15000, active);
+    } catch (error) {
+      if (!active() || !/TIMEOUT|timed out/i.test((error as Error).message)) throw error as Error;
+      if (action === 'idle' || action === 'archive') {
+        const rows = await this.readWorkers(device, lead);
+        const found = rows.find((row: OrcaWorker): boolean => row.id === worker.id);
+        if (action === 'idle' ? found?.status !== 'idle' : !!found) throw new Error('操作结果尚未确认');
+      } else throw new Error('操作结果尚未确认');
+    }
+    if (active()) this.changed(device, request);
   }
 
   private async readWorkers(device: string, lead: string): Promise<OrcaWorker[]> {
