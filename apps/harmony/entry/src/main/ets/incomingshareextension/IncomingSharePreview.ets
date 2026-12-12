@@ -1,4 +1,4 @@
-import { IncomingShareBatch, IncomingShareItem } from '../core/incoming-share/IncomingShareStore';
+import { incomingDraftText, IncomingShareBatch, IncomingShareItem } from '../core/incoming-share/IncomingShareStore';
 import { UI_RADIUS_PILL, uiFontSize, uiLineHeight } from '../components/UiKit';
 export class IncomingShareTarget {
   id: string = ''; label: string = ''; detail: string = ''; deviceId: string = ''; sessionId: string = ''; enabled: boolean = true;
@@ -26,7 +26,10 @@ export struct IncomingSharePreview {
         .fontColor($r('app.color.text_primary')).width('100%')
       Scroll() {
         Column({ space: 12 }) {
-          ForEach(this.batch.items, (item: IncomingShareItem) => {
+          if (incomingDraftText(this.batch)) {
+            Text(incomingDraftText(this.batch)).fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary')).width('100%')
+          }
+          ForEach(this.batch.items.filter((row: IncomingShareItem): boolean => row.file !== null), (item: IncomingShareItem) => {
             Text(item.file !== null ? item.file.name + ' · ' + item.file.mime : item.text)
               .fontSize(uiFontSize(14)).lineHeight(uiLineHeight(20)).fontColor($r('app.color.text_primary'))
               .maxLines(6).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')

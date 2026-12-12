@@ -39,12 +39,15 @@ export function incomingShareText(batch: IncomingShareBatch): string {
   return batch.items.filter((item: IncomingShareItem): boolean => item.kind === 'text' || item.kind === 'url')
     .map((item: IncomingShareItem): string => item.text).join('\n\n');
 }
-function incomingDraftText(batch: IncomingShareBatch): string {
-  return batch.items.filter((item: IncomingShareItem): boolean => item.kind === 'text' || item.kind === 'url')
-    .map((item: IncomingShareItem): string => {
-      if (item.kind === 'url' && /^https?:\/\//i.test(item.text) && item.name && item.name !== item.text) return item.name + '\n\n' + item.text;
-      return item.text;
-    }).join('\n\n');
+export function incomingDraftText(batch: IncomingShareBatch): string {
+  const parts = new Set<string>();
+  for (const item of batch.items) {
+    if (item.kind !== 'text' && item.kind !== 'url') continue;
+    const text = item.text.trim();
+    if (item.kind === 'url' && /^https?:\/\//i.test(text) && item.name.trim()) parts.add(item.name.trim());
+    if (text) parts.add(text);
+  }
+  return Array.from(parts).join('\n\n');
 }
 export function incomingShareFiles(batch: IncomingShareBatch): IncomingShareFile[] {
   const files: IncomingShareFile[] = [];
@@ -134,7 +137,7 @@ export class IncomingShareStore {
         for (const raw of items) {
           const item = new IncomingShareItem(); item.kind = raw.kind; item.text = raw.text; item.name = raw.name; item.mime = raw.mime;
           if (raw.kind === 'text' || raw.kind === 'url') {
-            if (!raw.text || raw.text.length > 200000) throw new Error('INCOMING_SHARE_TEXT_TOO_LARGE');
+            if (!raw.text || raw.text.length + (raw.kind === 'url' ? raw.name.length : 0) > 200000) throw new Error('INCOMING_SHARE_TEXT_TOO_LARGE');
           } else {
             item.file = await this.staging.stage(raw.uri, raw.name, raw.mime);
           }

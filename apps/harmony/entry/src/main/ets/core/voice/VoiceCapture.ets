@@ -16,7 +16,7 @@ export class VoiceCapture {
   private device?: audio.AudioCapturer
   private closed: boolean = false
 
-  async start(onFrame: (pcm: ArrayBuffer) => void): Promise<void> {
+  async start(onFrame: (pcm: ArrayBuffer) => void, interrupted?: () => void): Promise<void> {
     const options: audio.AudioCapturerOptions = {
       streamInfo: {
         samplingRate: audio.AudioSamplingRate.SAMPLE_RATE_16000,
@@ -24,9 +24,13 @@ export class VoiceCapture {
         sampleFormat: audio.AudioSampleFormat.SAMPLE_FORMAT_S16LE,
         encodingType: audio.AudioEncodingType.ENCODING_TYPE_RAW
       },
-      capturerInfo: { source: audio.SourceType.SOURCE_TYPE_MIC, capturerFlags: 0 }
+      capturerInfo: { source: interrupted ? audio.SourceType.SOURCE_TYPE_VOICE_COMMUNICATION : audio.SourceType.SOURCE_TYPE_MIC, capturerFlags: 0 }
     }
     const device = await audio.createAudioCapturer(options)
+    if (interrupted) device.on('audioInterrupt', (event: audio.InterruptEvent): void => {
+      if (event.hintType === audio.InterruptHint.INTERRUPT_HINT_PAUSE ||
+        event.hintType === audio.InterruptHint.INTERRUPT_HINT_STOP) interrupted()
+    })
     device.on('stateChange', (state: audio.AudioState) => { if (state === audio.AudioState.STATE_RELEASED) this.closed = true })
     try {
       const actual = await device.getStreamInfo()

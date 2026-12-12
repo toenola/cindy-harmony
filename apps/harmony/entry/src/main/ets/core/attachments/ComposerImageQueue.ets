@@ -113,8 +113,8 @@ export class ComposerImageQueue {
         ? `data:${ref.mimeType.length > 0 ? ref.mimeType : 'image/png'};base64,${ref.base64}`
         : ref.url;
       image.name = ref.originalName.length > 0 ? ref.originalName : `image-${next.length + 1}`;
-      image.status = 'ready';
-      image.ref = ref;
+      image.status = ref.url.startsWith('file://') ? 'failed' : 'ready';
+      if (image.status === 'ready') image.ref = ref;
       next.push(image);
       remaining -= 1;
       restored += 1;

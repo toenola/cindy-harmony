@@ -14,12 +14,21 @@ export function uploadConfig(url: string, headers: Record<string, string>, path:
   };
 }
 
+class Transfer {
+  tid: string = '';
+  cancelled: boolean = false;
+}
+
 export class BackgroundUpload {
+  static readonly verifiedRawPut: boolean = false;
   static context?: common.Context;
-  private static active: Map<string, string> = new Map();
+  private static active: Map<string, Transfer> = new Map();
 
   static cancel(id: string): void {
-    const tid = BackgroundUpload.active.get(id);
+    const transfer = BackgroundUpload.active.get(id);
+    if (!transfer) return;
+    transfer.cancelled = true;
+    const tid = transfer.tid;
     if (tid) void request.agent.remove(tid).catch((): void => {});
   }
 
@@ -28,21 +37,29 @@ export class BackgroundUpload {
     return BackgroundUpload.context.cacheDir + '/' + id;
   }
 
-  private static clear(path: string, id: string): void {
+  private static clear(path: string, id: string, transfer: Transfer): void {
+    if (BackgroundUpload.active.get(id) !== transfer) return;
     BackgroundUpload.active.delete(id);
     try { fileIo.unlinkSync(path); } catch (_) {}
     try { fileIo.unlinkSync(path + '.tid'); } catch (_) {}
   }
 
-  private static async follow(task: request.agent.Task, id: string, current: () => void): Promise<number> {
-    BackgroundUpload.active.set(id, task.tid);
+  private static check(id: string, transfer: Transfer, current: () => void): void {
+    current();
+    if (transfer.cancelled || BackgroundUpload.active.get(id) !== transfer) throw new Error('UPLOAD_CANCELLED');
+  }
+
+  private static async follow(task: request.agent.Task, current: () => void, start: boolean): Promise<number> {
     let code = 0;
     const response = (value: request.agent.HttpResponse): void => { code = value.statusCode; };
     task.on('response', response);
     try {
+      current();
+      if (start) await task.start();
       for (;;) {
         current();
         const info = await request.agent.show(task.tid);
+        current();
         const state = info.progress.state;
         if (state === request.agent.State.COMPLETED) return code || 200;
         if (state === request.agent.State.FAILED || state === request.agent.State.REMOVED ||
@@ -60,14 +77,27 @@ export class BackgroundUpload {
     if (!context || !id) return '';
     const path = BackgroundUpload.path(id);
     if (!fileIo.accessSync(path + '.tid')) return '';
+    const transfer = new Transfer();
+    BackgroundUpload.active.set(id, transfer);
+    const check = (): void => BackgroundUpload.check(id, transfer, current);
     try {
-      const task = await request.agent.getTask(context, fileIo.readTextSync(path + '.tid'));
-      const extras = task.config.extras as Record<string, string>;
-      if (extras['digest'] !== digest || !extras['object']) return '';
-      const code = await BackgroundUpload.follow(task, id, current);
+      let task: request.agent.Task;
+      try {
+        const tid = fileIo.readTextSync(path + '.tid').trim();
+        if (!tid) return '';
+        task = await request.agent.getTask(context, tid);
+      } catch (_) { check(); return ''; }
+      transfer.tid = task.tid;
+      const extras = task.config.extras;
+      if (!extras || extras['digest'] !== digest || !extras['object']) {
+        await request.agent.remove(task.tid).catch((): void => {});
+        check();
+        return '';
+      }
+      const code = await BackgroundUpload.follow(task, check, false);
       return code >= 200 && code < 300 ? extras['object'] : '';
     } finally {
-      BackgroundUpload.clear(path, id);
+      BackgroundUpload.clear(path, id, transfer);
     }
   }
 
@@ -76,25 +106,38 @@ export class BackgroundUpload {
     const context = BackgroundUpload.context;
     if (!context) throw new Error('UPLOAD_NOT_READY');
     const path = BackgroundUpload.path(id);
+    const transfer = new Transfer();
+    BackgroundUpload.active.set(id, transfer);
+    const check = (): void => BackgroundUpload.check(id, transfer, current);
     try {
       const fd = await fileIo.open(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
       try {
+        check();
         if (await fileIo.write(fd.fd, bytes) !== bytes.byteLength) throw new Error('UPLOAD_COPY_INCOMPLETE');
       } finally { await fileIo.close(fd); }
-      current();
-      const task = await request.agent.create(context, uploadConfig(url, headers, path, key, digest));
-      try {
-        current();
-        const receipt = fileIo.openSync(path + '.tid', fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
-        try { fileIo.writeSync(receipt.fd, task.tid); } finally { fileIo.closeSync(receipt); }
-        await task.start();
-      } catch (error) {
-        await request.agent.remove(task.tid).catch((): void => {});
-        throw error instanceof Error ? error : new Error('UPLOAD_START_FAILED');
+      for (let attempt = 0; ; attempt++) {
+        check();
+        const task = await request.agent.create(context, uploadConfig(url, headers, path, key, digest));
+        transfer.tid = task.tid;
+        try {
+          check();
+          const receipt = fileIo.openSync(path + '.tid', fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
+          try { fileIo.writeSync(receipt.fd, task.tid); } finally { fileIo.closeSync(receipt); }
+        } catch (error) {
+          await request.agent.remove(task.tid).catch((): void => {});
+          throw error as Error;
+        }
+        let status = 0;
+        try { status = await BackgroundUpload.follow(task, check, true); }
+        catch (error) {
+          check();
+          if (attempt) throw error as Error;
+        }
+        check();
+        if (attempt || (status !== 0 && status !== 408 && status !== 429 && status < 500)) return status;
       }
-      return await BackgroundUpload.follow(task, id, current);
     } finally {
-      BackgroundUpload.clear(path, id);
+      BackgroundUpload.clear(path, id, transfer);
     }
   }
 }

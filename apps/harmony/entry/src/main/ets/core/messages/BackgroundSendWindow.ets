@@ -3,7 +3,7 @@ import { InputQueueStore } from './InputQueueStore';
 import { NewSessionCreationStore } from '../tasks/NewSessionCreationStore';
 
 export function backgroundSendBudget(grantMs: number): number {
-  return Math.min(25000, grantMs);
+  return Number.isFinite(grantMs) ? Math.max(0, Math.min(25000, grantMs)) : 0;
 }
 
 export class BackgroundSendWindow {

@@ -75,8 +75,8 @@ export class ComposerFileQueue {
       file.uri = ref.path;
       file.name = ref.name.length > 0 ? ref.name : `attachment-${next.length + 1}`;
       file.size = ref.size;
-      file.status = 'ready';
-      file.ref = ref;
+      file.status = ref.path.startsWith('file://') ? 'failed' : 'ready';
+      if (file.status === 'ready') file.ref = ref;
       next.push(file);
       remaining -= 1;
       restored += 1;

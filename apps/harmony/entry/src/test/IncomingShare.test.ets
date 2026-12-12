@@ -49,9 +49,9 @@ export default function incomingShareTests(): void {
       const storage = new ShareStorage();
       const store = new IncomingShareStore(storage, new ShareStaging());
       await store.setOwner('owner');
-      const link = shareText('https://example.org/page'); link.kind = 'url'; link.name = 'Title';
+      const link = shareText('https://example.org/page'); link.kind = 'url'; link.name = ' Title ';
       const plain = shareText('https://example.org'); plain.kind = 'url'; plain.name = plain.text;
-      await store.receive('page', 'receipt', [link, shareText('Selected'), plain]);
+      await store.receive('page', 'receipt', [link, shareText('Title'), shareText(link.text), shareText(' Selected '), plain]);
       const restored = new IncomingShareStore(storage, new ShareStaging());
       await restored.setOwner('owner');
       const target = new IncomingShareDestination(); target.deviceId = 'computer';

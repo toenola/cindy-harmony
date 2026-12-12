@@ -1,3 +1,4 @@
+import { VoiceCallController } from './voice-call/VoiceCallController';
 import { ComposerDraftSync, DRAFT_CHANGED, DRAFT_GET, DRAFT_MUTATE } from './messages/ComposerDraftSync';
 import { MinuteClock } from './messages/MinuteClock';
 import { CreationAttachmentFiles } from './attachments/CreationAttachmentFiles';
@@ -177,6 +178,7 @@ export class AppServices {
   private backgroundReleaseHandlers: Array<() => void> = [];
   readonly newSessionCreations: NewSessionCreationStore = new NewSessionCreationStore();
   readonly client: DlClient;
+  readonly voiceCall: VoiceCallController;
   /** Mobile's parallel Device Link connection while Agent-Net is on; only carries the Agent-Net link-open statement. */
   private readonly parallelLegacy: DlClient;
   /** Peers already told "Agent-Net on" over parallelLegacy in this link generation. */
@@ -298,6 +300,20 @@ export class AppServices {
     };
     opts.events = this.buildEvents();
     this.client = new DlClient(opts);
+    this.voiceCall = new VoiceCallController(async (device: string, request: Record<string, Object>,
+      timeout: number): Promise<Record<string, Object>> => {
+      const epoch = this.auth.sessionEpoch;
+      const revision = RelayRoute.instance.generation;
+      if (request['op'] === 'probe' || request['op'] === 'start' || request['op'] === 'open-reply') await this.openLink(device);
+      const options = new DlInvokeOptions();
+      options.channel = 'device-link:voice:call';
+      options.args = [request];
+      options.timeoutMs = timeout;
+      options.preSend = (): void => {
+        if (epoch !== this.auth.sessionEpoch || revision !== RelayRoute.instance.generation) throw new Error('VOICE_OWNER_CHANGED');
+      };
+      return recordOrEmpty(unwrapInvokeResult(await this.client.invoke(device, options)));
+    });
     const parallel = new DlClientOptions();
     parallel.getWsUrl = () => (RelayRoute.instance.parallelLegacy?.baseUrl ?? '').replace(/^http/, 'ws') + '/api/device-link/ws';
     parallel.getToken = async (): Promise<string | null> => RelayRoute.instance.parallelLegacy ? 'relay' : null;
@@ -365,7 +381,12 @@ export class AppServices {
         && this.tasks.deviceList.some((device: PresenceSnapshot): boolean =>
           device.deviceId === deviceId && device.remoteControlEnabled);
     this.routingStore = new ModelRoutingStore(routingPort);
+    let voiceEpoch = this.auth.sessionEpoch;
     this.auth.onChanged((): void => {
+      if (voiceEpoch !== this.auth.sessionEpoch) {
+        voiceEpoch = this.auth.sessionEpoch;
+        this.voiceCall.reset();
+      }
       this.cloudChat.syncIdentity();
       if (this.moduleInvitationOwner && this.moduleInvitationOwner !== this.usageCardOwner) this.pendingModuleInvitation = null;
       else if (this.pendingModuleInvitation && this.usageCardOwner) this.moduleInvitationOwner = this.usageCardOwner;
@@ -1587,6 +1608,7 @@ export class AppServices {
    */
   onAppBackground(): void {
     this.appInForeground = false;
+    this.voiceCall.background();
     clearInterval(this.usageInterval);
     this.composerDraftSync.flushAll();
     this.minuteClock.setForeground(false);
@@ -1666,6 +1688,7 @@ export class AppServices {
   private buildEvents(): DlEvents {
     const events = new DlEvents();
     events.onStatus = (status: string) => {
+      if (status !== 'online') this.voiceCall.disconnected();
       hilog.info(DOMAIN, TAG, 'device-link status=%{public}s', status);
       // The parallel Device Link connection follows the primary one on the same prepared route.
       if (status === 'online' && RelayRoute.instance.parallelLegacy) this.parallelLegacy.start();
@@ -1716,6 +1739,7 @@ export class AppServices {
       }
     };
     events.onLinkClosed = (deviceId: string, reason: string) => {
+      this.voiceCall.disconnected(deviceId);
       this.pluginEngines.invalidate(deviceId);
       this.linkedDevices.delete(deviceId);
       this.tasks.setOrcaWorkerActivityHost(deviceId, false);
@@ -2038,6 +2062,10 @@ export class AppServices {
     payload: Object | undefined,
     ownerStamp: Object | undefined = undefined,
   ): void {
+    if (channel === 'device-link:voice:call:event') {
+      this.voiceCall.receive(deviceId, recordOrEmpty(payload));
+      return;
+    }
     if (channel === 'maker:file-browser:event') {
       const workdir = readStr(recordOrEmpty(payload), 'workdir');
       if (workdir && this.canReadWorkdir(deviceId, workdir)) {

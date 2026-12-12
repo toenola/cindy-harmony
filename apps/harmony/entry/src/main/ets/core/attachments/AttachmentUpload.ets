@@ -146,7 +146,7 @@ async function putUpload(presigned: AttachmentPresignResult, bytes: ArrayBuffer,
   const headers: Record<string, string> = {};
   headers['Content-Type'] = mimeType.length > 0 ? mimeType : 'application/octet-stream';
   headers['x-oss-object-acl'] = 'private';
-  if (transferId && BackgroundUpload.context && !RelayRoute.instance.legacy) {
+  if (BackgroundUpload.verifiedRawPut && transferId && BackgroundUpload.context && !RelayRoute.instance.legacy) {
     const status = await BackgroundUpload.put(transferId, putUrl, headers, bytes, presigned.key, digest,
       (): void => RelayRoute.instance.assertGeneration(generation));
     if (status < 200 || status >= 300) throw new AttachmentUploadError('upload failed: ' + status);

@@ -1,3 +1,4 @@
+import { VoiceCallPanel } from '../components/VoiceCallPanel';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { LocalControl } from '../components/common/UiSurfaceModifiers';
@@ -3029,6 +3030,7 @@ struct TaskListPage {
           this.splitDivider()
         }
 
+        Column() { VoiceCallPanel() }.align(Alignment.Top).width('100%')
         IncomingShareSurface({
           activeDeviceId: this.newSessionDraftOpen ? this.newSessionDraftDeviceId
             : (this.splitLayoutEnabled() || this.compactDetailOpen) && !this.listPaneFullscreen
