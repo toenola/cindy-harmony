@@ -1,3 +1,6 @@
+import { ComposerImagePaste } from '../components/ComposerImagePaste';
+import { discardComposerImage } from '../core/attachments/ComposerImageFiles';
+import { buildMobileSessionDeepLink, buildMobileSessionMessageDeepLink } from '../core/messages/portable/sessionReferences';
 import { resultCards, ResultCard, turnPrice } from '../core/tasks/portable/details';
 import { TaskUsageDetails } from '../components/task/TaskUsageDetails';
 import { CompanionTaskResultCard } from '../components/task/CompanionTaskResultCard';
@@ -4337,10 +4340,6 @@ export struct TaskPageContent {
       return;
     }
     const adopting = this.imageQueue.hasUploading() || this.fileQueue.hasUploading() || this.fileQueue.hasDeferredFiles();
-    if (adopting && this.shouldDeferComposerSend()) {
-      uiToast(this.getUIContext(), '附件上传中，请稍候');
-      return;
-    }
     if (this.imageQueue.hasFailed()) {
       uiToast(this.getUIContext(), '请重试或移除上传失败的图片');
       return;
@@ -4397,7 +4396,7 @@ export struct TaskPageContent {
           || this.imageQueue.images.length !== sentImageIds.length || this.fileQueue.files.length !== sentFileIds.length
           || this.imageQueue.images.some((image: ComposerImage, index: number): boolean => image.localId !== sentImageIds[index])
           || this.fileQueue.files.some((file: ComposerFile, index: number): boolean => file.localId !== sentFileIds[index])
-          || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch || this.shouldDeferComposerSend()
+          || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch
           || this.session()?.id !== s.id) {
           storage.remove(reservedClientId);
           return;
@@ -4411,7 +4410,7 @@ export struct TaskPageContent {
         bridge.prepareInput(incoming, reservedClientId);
       }
       if (batch) {
-        AppServices.instance.inputQueue.adoptUploads(this.deviceId, s, serialized, reservedClientId, batch);
+        AppServices.instance.inputQueue.adoptUploads(this.deviceId, s, serialized, reservedClientId, batch, this.shouldDeferComposerSend());
       } else if (deferForCreation) {
         reservedClientId = AppServices.instance.inputQueue.deferDocument(
           this.deviceId, s, serialized, readyImages, readyFiles, reservedClientId);
@@ -7509,7 +7508,7 @@ export struct TaskPageContent {
       || this.session()?.taskMove !== undefined) return false;
     if (!this.incomingDraftRestored || ((this.incomingBlocked || !this.incomingDocumentReady()) && !this.editingQueueClientId && !this.editingMessageClientId)) return false;
     if (pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) return false;
-    if ((this.editingQueueClientId || this.editingMessageClientId || this.shouldDeferComposerSend())
+    if ((this.editingQueueClientId || this.editingMessageClientId)
       && (!this.imageQueue.allSettled() || !this.fileQueue.canPrepareToSend())) return false;
     if (this.imageQueue.hasFailed() || this.fileQueue.hasFailed()) return false;
     if (this.composerNeedsModelReselection()) return false;
@@ -8852,7 +8851,7 @@ export struct TaskPageContent {
       this.sessionMenuItem(this.v12String('v139_home_shared'), $r('sys.symbol.person_2'), false,
         () => { this.closeSessionActions(); this.sharedManagementOpen = true; })
       this.sessionMenuItem($r('app.string.task_detail_copy_link'), $r('sys.symbol.link'), false, () => {
-        this.copyPlainText(`cindy://session/${encodeURIComponent(this.sessionId)}`, this.v12String('task_detail_copied'));
+        this.copyPlainText(buildMobileSessionDeepLink(this.sessionId, { deviceId: this.linkSourceDevice() }), this.v12String('task_detail_copied'));
       })
       if (this.items.length > 0) {
         this.sessionMenuItem(this.v12String('v12_select_messages_share'), $r('sys.symbol.checkmark_circle'), false, () => {
@@ -10831,6 +10830,7 @@ export struct TaskPageContent {
         onExpand: (): void => this.expandComposerForEditing(true),
         onSend: (): void => this.submitComposer(),
         onAbort: (): void => this.abort(),
+        onAnnotateImage: (localId: string, path: string): boolean => this.replaceMarkedImage(localId, path),
         onPreviewImage: (image: ComposerImage): void => {
           if (image.status !== 'ready' || image.uri.length === 0) return;
           uiAnimateFastState(this.getUIContext(), () => {
@@ -10985,6 +10985,11 @@ export struct TaskPageContent {
           },
         )
         Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
+        ComposerImagePaste({
+          slots: (): number => this.imageQueue.remainingSlots(),
+          insert: (path: string): boolean => !this.sending && this.imageQueue.enqueueManaged(path, () => discardComposerImage(path)),
+          finish: (): void => this.closeContextSheet(),
+        })
         this.contextActionRow($r('sys.symbol.picture'), '照片', '', () => this.pickImages())
         Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
         this.contextActionRow($r('sys.symbol.snapshot'), '截图', '', () => this.pickScreenshots())
@@ -16753,6 +16758,10 @@ export struct TaskPageContent {
 
   // ─── 样式/工具 ──────────────────────────────────────────────────────────────
 
+  private linkSourceDevice(): string {
+    return AppServices.instance.isSharedTaskPeer(this.deviceId) ? this.deviceId : this.session()?.canonicalDeviceId || this.deviceId;
+  }
+
   private normalizedSessionLink(url: string): string {
     return url.replace(/^xdt-maker:\/\//i, 'cindy://');
   }
@@ -17011,6 +17020,14 @@ export struct TaskPageContent {
     this.workdirBrowserPath = initialPath;
     this.workdirBrowserFile = initialFile;
     this.workdirBrowserOpen = true;
+  }
+
+  private replaceMarkedImage(localId: string, path: string): boolean {
+    const index = this.imageQueue.images.findIndex((row: ComposerImage): boolean => row.localId === localId);
+    if (index < 0 || this.imageQueue.isBusy() || this.imageQueue.images[index].status !== 'ready') return false;
+    this.removeIncomingAttachment(localId, true);
+    if (this.imageQueue.images.some((row: ComposerImage): boolean => row.localId === localId)) return false;
+    return this.imageQueue.enqueueManaged(path, () => discardComposerImage(path), index);
   }
 
   private attachWorkdirAnnotation(bytes: ArrayBuffer): boolean {
@@ -17406,7 +17423,7 @@ export struct TaskPageContent {
       uiToast(this.getUIContext(), '无法定位消息');
       return;
     }
-    const link = `cindy://session/${encodeURIComponent(this.sessionId)}?message=${encodeURIComponent(clientId)}`;
+    const link = buildMobileSessionMessageDeepLink(this.sessionId, clientId, { deviceId: this.linkSourceDevice() });
     this.copyPlainText(link, '已复制消息链接');
   }
 

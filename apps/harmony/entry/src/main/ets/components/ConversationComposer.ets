@@ -1,3 +1,8 @@
+import { fileIo as markingFiles } from '@kit.CoreFileKit';
+import { image as imageKit } from '@kit.ImageKit';
+import { WorkdirAnnotation } from '../pages/files/WorkdirAnnotation';
+import { uiSheetOptions, uiToast } from './common/UiOverlay';
+import { annotationSource, discardComposerImage, saveComposerImage } from '../core/attachments/ComposerImageFiles';
 import { StatusSurface } from './common/UiSurfaceModifiers';
 import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
@@ -67,7 +72,7 @@ export struct ConversationComposer {
   @Prop focused: boolean = false;
   /** 父页面在选择层打开期间保留完整 Composer，避免清焦后退回收起态。 */
   @Prop surfaceExpanded: boolean = false;
-  @Prop images: ComposerImage[] = [];
+  @Prop @Watch('trimMarkingSources') images: ComposerImage[] = [];
   @Prop files: ComposerFile[] = [];
   @Prop atoms: ComposerAtomPresentation[] = [];
   @Prop sending: boolean = false;
@@ -119,6 +124,17 @@ export struct ConversationComposer {
   onExpand: () => void = () => {};
   onSend: () => void = () => {};
   onAbort: () => void = () => {};
+  onAnnotateImage?: (localId: string, path: string) => boolean;
+  @State private marking: boolean = false;
+  private markingTarget: string = '';
+  private markingInk: string = '';
+  private markingOriginal: string = '';
+  private markedSources: Map<string, string> = new Map();
+  private markedStrokes: Map<string, string> = new Map();
+  private markingSource: imageKit.PixelMap | null = null;
+  private markingWidth: number = 0;
+  private markingHeight: number = 0;
+  private markingGeneration: number = 0;
   onPreviewImage: (image: ComposerImage) => void = () => {};
   onRemoveImage: (localId: string) => void = () => {};
   onRetryImage: (localId: string) => void = () => {};
@@ -182,6 +198,70 @@ export struct ConversationComposer {
     setTimeout(() => focusControl.requestFocus(this.inputId), 0);
   }
 
+  private trimMarkingSources(): void {
+    this.markedSources.forEach((original: string, path: string) => {
+      if (this.images.some((item: ComposerImage): boolean => item.uri === path)) return;
+      this.markedSources.delete(path);
+      this.markedStrokes.delete(path);
+      if (original.startsWith(getContext(this).cacheDir + '/cindy-ink-')) discardComposerImage(original);
+    });
+  }
+
+  private clearMarking(): void {
+    ++this.markingGeneration;
+    if (this.markingSource) void this.markingSource.release();
+    this.markingSource = null;
+    this.markingTarget = '';
+  }
+
+  private async startMarking(item: ComposerImage): Promise<void> {
+    const generation = ++this.markingGeneration;
+    try {
+      const original = this.markedSources.get(item.uri) ?? item.uri;
+      const pixels = await annotationSource(original);
+      const info = await pixels.getImageInfo();
+      if (generation !== this.markingGeneration || !this.images.some((row: ComposerImage) => row.localId === item.localId)) {
+        void pixels.release();
+        return;
+      }
+      this.markingSource = pixels;
+      this.markingOriginal = original;
+      this.markingInk = this.markedStrokes.get(item.uri) ?? '';
+      this.markingWidth = info.size.width;
+      this.markingHeight = info.size.height;
+      this.markingTarget = item.localId;
+      this.marking = true;
+    } catch (_) {
+      if (generation === this.markingGeneration) uiToast(this.getUIContext(), '无法读取标注原图，请检查图片是否可用且不超过 30 MB');
+    }
+  }
+
+  private saveMarking(bytes: ArrayBuffer, ink: string): boolean {
+    const path = saveComposerImage(getContext(this).cacheDir, bytes, 'jpg');
+    const local = this.markingOriginal.startsWith(getContext(this).cacheDir + '/cindy-');
+    const original = local ? path.replace('/cindy-composer-', '/cindy-ink-') : this.markingOriginal;
+    if (local) markingFiles.copyFileSync(this.markingOriginal, original);
+    if (!this.onAnnotateImage?.(this.markingTarget, path)) {
+      if (local) discardComposerImage(original);
+      discardComposerImage(path);
+      return false;
+    }
+    this.markedSources.set(path, original);
+    this.markedStrokes.set(path, ink);
+    this.marking = false;
+    return true;
+  }
+
+  @Builder
+  markingEditor() {
+    WorkdirAnnotation({
+      source: this.markingSource, pixelWidth: this.markingWidth, pixelHeight: this.markingHeight,
+      savedInk: this.markingInk, submitLabel: '保存',
+      attach: (bytes: ArrayBuffer, ink: string): boolean => this.saveMarking(bytes, ink),
+      cancel: (): void => { this.marking = false; },
+    })
+  }
+
   @Builder
   composerImageItem(image: ComposerImage) {
     Column({ space: 3 }) {
@@ -216,6 +296,10 @@ export struct ConversationComposer {
         Button('重试').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(UI_FONT_CAPTION)
           .fontColor($r('app.color.danger')).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
           .padding(0).onClick(() => this.onRetryImage(image.localId))
+      } else if (this.onAnnotateImage) {
+        Button('标注').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(UI_FONT_CAPTION)
+          .enabled(this.composerEnabled && !this.sending)
+          .onClick(() => { void this.startMarking(image); })
       } else {
         SymbolGlyph($r('sys.symbol.checkmark'))
           .fontSize(11)
@@ -594,6 +678,12 @@ export struct ConversationComposer {
   }
 
   aboutToDisappear(): void {
+    this.clearMarking();
+    this.markedSources.forEach((original: string) => {
+      if (original.startsWith(getContext(this).cacheDir + '/cindy-ink-')) discardComposerImage(original);
+    });
+    this.markedSources.clear();
+    this.markedStrokes.clear();
     this.nativeVoiceFeedback?.invalidate();
     this.nativeVoiceFeedback = undefined;
     this.voiceFeedbackTiming = new VoiceFeedbackTiming();
@@ -974,7 +1064,7 @@ export struct ConversationComposer {
                 }
                 .listDirection(Axis.Horizontal)
                 .width('100%')
-                .height(this.images.some((image: ComposerImage): boolean => image.status === 'failed')
+                .height(this.onAnnotateImage || this.images.some((image: ComposerImage): boolean => image.status === 'failed')
                   ? 106 : Math.max(76, 62 + 16 * getSystemFontSizeScale()))
                 .transition(uiRevealTransition())
               }
@@ -1166,6 +1256,10 @@ export struct ConversationComposer {
     Column() {
       this.composerInputSurface()
     }
+    .bindSheet($$this.marking, this.markingEditor(), uiSheetOptions('标注图片', (): void => {
+      this.marking = false;
+      this.clearMarking();
+    }, SheetSize.LARGE))
     .width('100%')
     .constraintSize({ maxWidth: this.maxContentWidth > 0 ? this.maxContentWidth : (this.floatingGlass ? 720 : 760) })
     .alignSelf(ItemAlign.Center)

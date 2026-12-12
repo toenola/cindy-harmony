@@ -19,7 +19,8 @@ import { RemoteImageRef, RemoteSerializedAttachment } from '../attachments/Attac
 import { RemoteSession, readBool, readObj, readStr, recordOrEmpty, safeErrorMessage } from '../tasks/TaskModels';
 import { unwrapInvokeResult } from '../tasks/TaskStore';
 import { buildPersistedUserContent } from './MessageStore';
-import { parseSessionDeepLink } from '../navigation/SessionDeepLink';
+import { extractMobileSessionReferences, prepareMobileQueuedSessionReferences,
+  prepareMobileQueuedSessionReferencesForSteer, SessionDeviceLookup } from './portable/sessionReferences';
 import { SerializedComposerDocument } from './ComposerDocument';
 import { forwardedRequestDisplayText } from './MessageSourcePresentation';
 import {
@@ -1926,17 +1927,8 @@ export class InputQueueStore {
     if (this.maintenanceDraft(deviceId, sessionId, item.clientId) !== item) throw new Error('OUTBOX_STALE_WRITE');
     if (!serialized.text.trim() && !item.images.length && !item.files.length) throw new Error('EMPTY_MESSAGE');
     const next = this.cloneItemWithDocument(item, serialized, item.images, item.files);
-    const refs: Record<string, Object>[] = [];
-    for (const link of serialized.text.match(/cindy:\/\/session\/[A-Za-z0-9%~_-]+(?:\?[A-Za-z0-9%&=~._-]*)?/gi) ?? []) {
-      const target = parseSessionDeepLink(link);
-      if (!target || refs.some((ref: Record<string, Object>): boolean =>
-        ref['sessionId'] === target.sessionId && (ref['messageClientId'] ?? '') === target.messageClientId)) continue;
-      const ref: Record<string, Object> = { 'sessionId': target.sessionId };
-      if (target.messageClientId) ref['messageClientId'] = target.messageClientId;
-      refs.push(ref);
-      if (refs.length === 8) break;
-    }
-    next.raw['sessionRefs'] = refs;
+    next.raw['sessionRefs'] = extractMobileSessionReferences(serialized.text, this.referenceDevice,
+      item.raw['sessionRefs'], item.raw['sessionRefDevices']);
     this.outbox(deviceId).put(deviceId, sessionId, next.raw, false);
     const projection = this.getProjection(sessionId, deviceId);
     projection.pendingQueue = projection.pendingQueue.map((row: QueuedInputItem): QueuedInputItem => row === item ? next : row);
@@ -3168,6 +3160,7 @@ export class InputQueueStore {
     this.writeQueuedAttachments(raw, chat, persisted, clientId, images, files);
     raw['persistedContent'] = JSON.stringify(persisted);
     if (serialized.agentReferences.length > 0) raw['agentReferences'] = serialized.agentReferences;
+    if (trimmed.includes('://session/')) raw['sessionRefs'] = extractMobileSessionReferences(trimmed, this.referenceDevice);
     raw['model'] = session.model;
     raw['effort'] = session.effort;
     raw['permissionMode'] = session.permissionMode.length > 0 ? session.permissionMode : 'ask';
@@ -3343,6 +3336,26 @@ export class InputQueueStore {
     }
   }
 
+  referenceDevice: SessionDeviceLookup = () => undefined;
+
+  async prepareReferences(device: string, raw: Record<string, Object>, steer: boolean = false): Promise<Record<string, Object>> {
+    const generation = this.usageLimitScopeGeneration;
+    const client = this.client;
+    const current = (): void => {
+      if (generation !== this.usageLimitScopeGeneration || client !== this.client) {
+        throw new DlError('CANCELLED', 'Input delivery scope changed', false);
+      }
+    };
+    const invoke = (peer: string, channel: string, args: Object[]): Promise<Object | undefined> => {
+      current();
+      return this.invokeOnce(peer, channel, args, current);
+    };
+    const prepared = steer ? await prepareMobileQueuedSessionReferencesForSteer(raw, invoke, this.referenceDevice, device)
+      : await prepareMobileQueuedSessionReferences(raw, invoke, this.referenceDevice, device);
+    current();
+    return prepared;
+  }
+
   private async invokeOnce(
     deviceId: string,
     channel: string,
@@ -3371,6 +3384,15 @@ export class InputQueueStore {
     const options = new DlInvokeOptions();
     options.channel = channel;
     options.args = args;
+    if (channel === 'maker:input:enqueue' || channel === 'maker:input:steer' || channel === 'maker:input:update-content') {
+      const index = channel === 'maker:input:update-content' ? 2 : 1;
+      const raw = args[index] as Record<string, Object>;
+      if (readStr(raw, 'text').includes('://session/') || raw['sessionRefs'] || raw['sessionRefDevices']
+        || raw['trustedSessionReferenceContexts']) {
+        options.args = args.slice();
+        options.args[index] = await this.prepareReferences(deviceId, raw, channel === 'maker:input:steer');
+      }
+    }
     const connection = client.connectionIdentity(deviceId);
     const wasProvenUnsent = delivery?.locallyProvenUnsent ?? false;
     const wasConfirmedAbsent = delivery?.hostConfirmedAbsent ?? false;

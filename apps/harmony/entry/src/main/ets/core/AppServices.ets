@@ -491,6 +491,9 @@ export class AppServices {
     // 消息驻留分类只认任务快照的权威 `source` 字段，不用标题猜测 scheduler。
     this.messages.setSessionSnapshotResolver(
       (sessionId: string, deviceId: string) => this.tasks.findSessionById(sessionId, deviceId));
+    this.inputQueue.referenceDevice = (id: string): string | undefined =>
+      this.tasks.deviceList.find((device: PresenceSnapshot): boolean =>
+        this.tasks.findSessionById(id, device.deviceId) !== undefined)?.deviceId;
     this.inputQueue.setLinkOpener((deviceId: string) => this.openLink(deviceId));
     this.inputQueue.setTaskMoveBlocked((deviceId: string, sessionId: string): boolean =>
       this.tasks.findSessionById(sessionId, deviceId)?.taskMove !== undefined);

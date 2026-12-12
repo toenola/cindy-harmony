@@ -302,10 +302,10 @@ export class ComposerImageQueue {
     }
   }
 
-  enqueueManaged(uri: string, release: () => void): boolean {
+  enqueueManaged(uri: string, release: () => void, index: number = this.images.length): boolean {
     if (this.isBusy() || this.remainingSlots() <= 0) return false;
     this.managedFiles.set(uri, release);
-    this.upload(uri, this.images.length);
+    this.upload(uri, index);
     return true;
   }
 
@@ -318,7 +318,7 @@ export class ComposerImageQueue {
     const image = new ComposerImage();
     image.uri = uri;
     image.name = `image-${index + 1}`;
-    this.images = this.images.concat([image]);
+    this.images = this.images.slice(0, index).concat([image], this.images.slice(index));
     this.startUpload(image, index);
   }
 

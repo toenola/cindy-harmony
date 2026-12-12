@@ -1,3 +1,5 @@
+import { ComposerImagePaste } from '../components/ComposerImagePaste';
+import { discardComposerImage } from '../core/attachments/ComposerImageFiles';
 import { searchedRoutes, hasPickerRoutes } from '../core/model-routing/ModelPickerSearch';
 import { orderEffortsForDisplay } from '../core/ComposerCatalog';
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, DRAFT_NEW } from '../core/messages/ComposerDraftSync';
@@ -1823,11 +1825,20 @@ export struct NewSessionPageContent {
     }
   }
 
+  private replaceMarkedImage(localId: string, path: string): boolean {
+    const index = this.composerImages.findIndex((row: ComposerImage): boolean => row.localId === localId);
+    if (index < 0 || this.composerImages[index].status !== 'ready') return false;
+    this.removeComposerImage(localId);
+    if (this.composerImages.some((row: ComposerImage): boolean => row.localId === localId)) return false;
+    this.uploadComposerImage(path, index);
+    return true;
+  }
+
   private uploadComposerImage(uri: string, index: number): void {
     const image = new ComposerImage();
     image.uri = uri;
     image.name = `image-${index + 1}`;
-    this.composerImages = this.composerImages.concat([image]);
+    this.composerImages = this.composerImages.slice(0, index).concat([image], this.composerImages.slice(index));
     this.startComposerImageUpload(image, index);
   }
 
@@ -1899,6 +1910,7 @@ export struct NewSessionPageContent {
   }
 
   private recycleComposerImage(image: ComposerImage): void {
+    if (image.uri.startsWith(getContext(this).cacheDir + '/cindy-composer-')) discardComposerImage(image.uri);
     if (image.ref !== null) this.recycleComposerImageRef(image.ref);
   }
 
@@ -4223,6 +4235,15 @@ export struct NewSessionPageContent {
           Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
         }
 
+        ComposerImagePaste({
+          slots: (): number => this.remainingImageSlots(),
+          insert: (path: string): boolean => {
+            if (this.creating || this.remainingImageSlots() <= 0) return false;
+            this.uploadComposerImage(path, this.composerImages.length);
+            return true;
+          },
+          finish: (): void => { this.contextSheetOpen = false; },
+        })
         this.contextActionRow($r('sys.symbol.picture'), '照片', () => this.pickImages())
         Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
         this.contextActionRow($r('sys.symbol.snapshot'), '截图', () => this.pickScreenshots())
@@ -4807,6 +4828,7 @@ export struct NewSessionPageContent {
         onPlanToggle: (): void => this.togglePlanMode(),
         onExpand: (): void => this.expandComposerForEditing(),
         onSend: (): void => this.submitComposer(),
+        onAnnotateImage: (localId: string, path: string): boolean => this.replaceMarkedImage(localId, path),
         onPreviewImage: (image: ComposerImage): void => {
           if (image.status === 'ready' && image.uri.length > 0) {
             this.previewImageUrl = image.uri;

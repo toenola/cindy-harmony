@@ -967,7 +967,8 @@ export class NewSessionCreationStore {
     request['id'] = task.sessionId;
     request['deferRuntimeStart'] = true;
     if (task.params.planModeArm) request['planMode'] = true;
-    request['firstMessage'] = first;
+    request['firstMessage'] = readStr(first, 'text').includes('://session/')
+      ? await this.inputQueue.prepareReferences(task.deviceId, first) : first;
     const enqueue: Record<string, Object> = { 'sendAtMs': Date.now() };
     request['enqueueOpts'] = enqueue;
     const authority = this.inputQueue.captureAuthorityEpoch(task.sessionId);
