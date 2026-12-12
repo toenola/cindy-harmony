@@ -77,7 +77,35 @@ export function partnerWorkspaceContains(
 }
 
 export function partnerTaskVisibleCount(total: number, more: boolean): number {
-  return Math.min(total, more ? 20 : 4);
+  return Math.min(total, more ? 8 : 3);
+}
+
+function partnerTaskRank(status: TaskRightStatusKind): number {
+  if (status === 'waiting' || status === 'error') return 0;
+  if (status === 'running') return 1;
+  return status === 'done' ? 2 : 3;
+}
+
+export function sortPartnerWorkspaceTasks(
+  entries: TaskListEntry[], statusOf: (entry: TaskListEntry) => TaskRightStatusKind,
+): TaskListEntry[] {
+  const ranked = entries.map((entry: TaskListEntry): PartnerTaskRanking => {
+    const ranking = new PartnerTaskRanking();
+    ranking.entry = entry;
+    ranking.rank = partnerTaskRank(statusOf(entry));
+    const activity = Date.parse(taskActivityAt(entry.session));
+    ranking.activityMs = Number.isFinite(activity) ? activity : 0;
+    return ranking;
+  });
+  ranked.sort((left: PartnerTaskRanking, right: PartnerTaskRanking): number =>
+    left.rank - right.rank || right.activityMs - left.activityMs);
+  return ranked.map((ranking: PartnerTaskRanking): TaskListEntry => ranking.entry);
+}
+
+class PartnerTaskRanking {
+  entry: TaskListEntry = new TaskListEntry();
+  rank: number = 3;
+  activityMs: number = 0;
 }
 
 const DEFAULT_DRAFT_TITLE = 'New Maker';

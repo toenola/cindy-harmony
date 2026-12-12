@@ -2,6 +2,7 @@ import companionMemoryTests from './CompanionMemory.test';
 import v151CompanionSettingsTests from './V151CompanionSettings.test';
 import companionProfileTests from './CompanionProfile.test';
 import v151HomeTests from './V151Home.test';
+import v152DisplayHomeTests from './V152DisplayHome.test';
 import v151MemoryTests from './V151Memory.test';
 import composerDraftSyncTests from './ComposerDraftSync.test';
 import uiSurfaceRecipesTests from './UiSurfaceRecipes.test';
@@ -106,4 +107,5 @@ export default function testsuite() {
   v133SpeedTests();
   v133PresentationTests();
   v151HomeTests();
+  v152DisplayHomeTests();
 }

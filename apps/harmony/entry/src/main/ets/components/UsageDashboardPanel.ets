@@ -13,7 +13,7 @@ import { AppServices } from '../core/AppServices';
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import {
-  UsageSnapshot, UsageSource, UsageSeries, UsageDay, UsageWindow, UsageTotals, usageCompact, usageSeries, usageTotals, usageRangeStart, usageHasModels,
+  UsageSnapshot, UsageSource, UsageSeries, UsageDay, UsageWindow, UsageTotals, usageCompact, usageEstimateLabel, usageSeries, usageTotals, usageRangeStart, usageHasModels,
   usageResetLabel, readUsageDashboard, usageCandidates,
 } from '../core/usage/UsageDashboard';
 import { AllComputersUsageView, USAGE_ALL_SCOPE, UsageBalanceItem, UsageComputer, UsageComputerPlanSection,
@@ -965,7 +965,9 @@ export struct UsageDashboardPanel {
             Text(usageCompact(this.summary.tokens) + ' token').fontSize(UI_FONT_TITLE_L).fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary'))
             if (this.summary.estimated !== null) {
-              Text(this.text('usage_estimated') + ' ' + this.money(this.summary.estimated))
+              Text(this.text('usage_estimated') + ' ' + usageEstimateLabel(this.summary,
+                (value: number): string => this.money(value), this.text('v152_usage_estimate_unavailable'),
+                this.text('v152_usage_partial_estimate')))
                 .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
             }
             if (this.summary.paid !== null) {

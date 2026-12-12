@@ -1258,7 +1258,7 @@ export class AppServices {
       'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task',
       'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript',
       'maker:schedule:list', 'maker:schedule:get', 'maker:schedule:list-runs',
-      'maker:provider:list', 'provider-group:remote', 'maker:bot-delegations:list'];
+      'maker:provider:list', 'provider-group:remote', 'maker:bot-delegations:list', 'local-db:recent-workdirs:list'];
     const scope = this.moduleScope;
     const authorized = (): boolean => scope.length > 0 && this.moduleScope === scope
       && (current === undefined || current()) && this.tasks.deviceList.some((row: PresenceSnapshot): boolean =>

@@ -62,6 +62,8 @@ export class UsageDay {
   tokens: number[] = [];
   money: number[] = [];
   paid: number = 0;
+  acpEstimate: number | null = null;
+  acpMissingPrice: boolean = false;
   modelTokens: number[] = [];
   modelMoney: number[] = [];
 }
@@ -144,6 +146,10 @@ export function parseUsageSnapshot(value: Object | undefined): UsageSnapshot | n
     day.tokens = numbers(raw['tokens']); day.money = numbers(raw['money'], true);
     day.paid = readNum(raw, 'paid', 0);
     if (!Number.isFinite(day.paid)) day.paid = 0;
+    const quote = raw['acpEstimate'];
+    day.acpEstimate = typeof quote === 'number' && Number.isFinite(quote) && quote >= 0 ? quote : null;
+    day.acpMissingPrice = typeof raw['acpMissingPrice'] === 'boolean' ? raw['acpMissingPrice'] === true
+      : day.acpEstimate === null && (day.tokens[4] ?? 0) > 0;
     day.modelTokens = numbers(raw['modelTokens']); day.modelMoney = numbers(raw['models'], true);
     out.days.push(day);
   }
@@ -189,6 +195,8 @@ export class UsageTotals {
   tokens: number = 0;
   estimated: number | null = null;
   paid: number | null = null;
+  estimateQuoted: boolean = false;
+  estimateMissing: boolean = false;
   average: number = 0;
 }
 export function usageTotals(snapshot: UsageSnapshot, start: number, end: number,
@@ -201,8 +209,12 @@ export function usageTotals(snapshot: UsageSnapshot, start: number, end: number,
   if (filter !== undefined) {
     totals.estimated = filter.hasEstimate ? filter.estimated : null;
   } else {
-    if (days.some((day: UsageDay): boolean => day.money.some((value: number): boolean => value !== 0))) {
-      totals.estimated = days.reduce((sum: number, day: UsageDay): number => sum + usageSum(day.money), 0);
+    totals.estimateQuoted = days.some((day: UsageDay): boolean => day.acpEstimate !== null);
+    totals.estimateMissing = days.some((day: UsageDay): boolean => day.acpMissingPrice);
+    if (totals.estimateQuoted || totals.estimateMissing
+      || days.some((day: UsageDay): boolean => day.money.some((value: number): boolean => value !== 0))) {
+      totals.estimated = days.reduce((sum: number, day: UsageDay): number =>
+        sum + usageSum(day.money) + (day.acpEstimate ?? 0), 0);
     }
     if (days.some((day: UsageDay): boolean => day.paid !== 0)) {
       totals.paid = days.reduce((sum: number, day: UsageDay): number => sum + day.paid, 0);
@@ -210,6 +222,13 @@ export function usageTotals(snapshot: UsageSnapshot, start: number, end: number,
   }
   totals.average = days.length > 0 ? totals.tokens / days.length : 0;
   return totals;
+}
+export function usageEstimateLabel(totals: UsageTotals, money: (value: number) => string,
+  unavailable: string, partial: string): string {
+  const value = totals.estimated ?? 0;
+  if (totals.estimateMissing && !totals.estimateQuoted && value === 0) return unavailable;
+  const formatted = value > 0 && value < 0.01 ? '<' + money(0.01) : money(value);
+  return totals.estimateMissing ? formatted + ' · ' + partial : formatted;
 }
 export function usageCompact(value: number): string {
   const n = nonnegative(value);

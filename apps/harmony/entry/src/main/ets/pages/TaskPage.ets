@@ -77,6 +77,7 @@ import { PromptRecommendationPanel } from '../components/PromptRecommendationPan
 import { PromptRecommendationInput } from '../core/messages/PromptRecommendation';
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import { TeammateAvatar } from '../components/TeammateAvatar';
+import { knownDeviceName } from '../core/tasks/DeviceDisplayName';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 import { TeammateSettingsPanel } from '../components/TeammateSettingsPanel';
 import { OrcaWorker } from '../core/tasks/OrcaCollaboration';
@@ -155,7 +156,7 @@ import { HistoryWorkPresentation } from '../core/messages/HistoryWorkPresentatio
 import { formatHistoryWorkLine } from '../core/messages/HistoryLinePresentation';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { ModelRoutingContext, ModelRoutingSnapshot, ModelRoutingSession, ModelRoutingTicket } from '../core/model-routing/ModelRoutingStore';
-import { ModelRoutingOffer, ModelRoute, buildModelRoutingNote } from '../core/model-routing/ModelRoutingModels';
+import { ModelRoutingOffer, ModelRoute, buildModelRoutingNote, modelRoutingReason } from '../core/model-routing/ModelRoutingModels';
 import { ModelRoutingPanel } from '../components/model-routing/ModelRoutingPanel';
 import { modelRoutingLabels } from '../components/ModelRoutingCopy';
 import { HarmonyHttp } from '../network/HarmonyHttp';
@@ -386,12 +387,16 @@ import {
   SessionTailPresentation,
   deriveSessionTailPresentation,
   agentErrorGuidance,
+  errorContent,
   externalErrorProviderName,
   isAgentContextOverflow,
   isContinuationText,
+  pluginPoolRetryAtMs,
 } from '../core/messages/SessionTailPresentation';
 import { TurnStatusBar } from '../components/TurnStatusBar';
 import { ImageViewer } from '../components/ImageViewer';
+import { SvgFenceBlock } from '../components/SvgFenceBlock';
+import { svgFenceLanguage } from '../core/messages/SvgFence';
 import {
   generationOutputLabel, generationRateLabel,
   generationStatusLabel,
@@ -833,6 +838,7 @@ export struct TaskPageContent {
   @State items: RenderItem[] = [];
   @State private teammate: TeammateRosterEntry | undefined = undefined;
   @State private teammateOnline: boolean = false;
+  @State private teammateDeviceName: string = '';
   private messageDataSource: RenderItemDataSource = new RenderItemDataSource();
   @State input: string = '';
   /** TextArea 只是这一语义文档的投影。 */
@@ -2152,7 +2158,8 @@ export struct TaskPageContent {
       : projection.piRestoreTimeoutQueued ? this.v12String('v151_pi_restore_timeout_queued')
       : this.piContextReselectionError(projection.error, projection.errorReason)
         ? this.v12String('v151_pi_context_reselect')
-      : guidance ? this.agentErrorGuidanceText(guidance, session === undefined ? '' : this.effectiveProviderId(session))
+      : guidance ? this.agentErrorGuidanceText(guidance, session === undefined ? '' : this.effectiveProviderId(session),
+        projection.error)
       : isRemoteBusyMessage(projection.error) ? this.v12String('v132_remote_busy') : projection.error;
     this.queueErrorRetryText = recovery || contextOverflow || guidance === 'v151_companion_model_required'
       ? '' : projection.errorRetryText;
@@ -3634,7 +3641,7 @@ export struct TaskPageContent {
 
   private async completeRoutingSelection(ticket: ModelRoutingTicket): Promise<void> {
     const store = AppServices.instance.modelRouting;
-    try { await store.accepted(ticket, this.sessionId, buildModelRoutingNote(ticket.result, this.session()?.model ?? '', '', (id: string): string => AppServices.instance.tasks.deviceList.find((device): boolean => device.deviceId === id)?.deviceName || id)); }
+    try { await store.accepted(ticket, this.sessionId, buildModelRoutingNote(ticket.result, this.session()?.model ?? '', modelRoutingReason(ticket.result, (key: string, args: string[]): string => this.v12String(key, ...args)), (id: string): string => AppServices.instance.tasks.deviceList.find((device): boolean => device.deviceId === id)?.deviceName || id)); }
     catch (_error) { uiToast(this.getUIContext(), this.v12String('v139_route_unavailable')); }
     finally {
       store.release(ticket);
@@ -6294,12 +6301,16 @@ export struct TaskPageContent {
     return this.queueBubbles.some((item: PendingQueueBubble) => isContinuationText(item.text));
   }
 
-  private agentErrorGuidanceText(guidance: string, providerId: string): string {
+  private agentErrorGuidanceText(guidance: string, providerId: string, message: string): string {
     if (guidance === 'v151_upstream_server_error') {
       const providerName = providerId ? this.providerModelOptions.find((option: ComposerModelOption): boolean =>
         option.providerId === providerId)?.providerName ?? '' : '';
       const provider = externalErrorProviderName(providerId, providerName);
       if (provider) return this.v12String('v151_upstream_server_error_provider', provider);
+    }
+    const retryAt = pluginPoolRetryAtMs(guidance, message, Date.now());
+    if (retryAt > 0) {
+      return this.v12String(guidance) + ' ' + this.v12String('v152_pool_retry_until', new Date(retryAt).toLocaleString());
     }
     return this.v12String(guidance);
   }
@@ -7131,8 +7142,9 @@ export struct TaskPageContent {
     if (this.loadFailed) return '同步失败';
     if (this.pendingInteractions.length > 0) return `待处理 ${this.pendingInteractions.length}`;
     // 协同角色不再占标题下的第二行，改为标题栏右侧原分支标签位置的小标签（collabRoleBadge）。
-    if (this.sessionStreaming) return '运行中';
-    return '';
+    const location = this.teammateLocationText();
+    if (this.sessionStreaming) return location.length > 0 ? '运行中 · ' + location : '运行中';
+    return location;
   }
 
   private searchHits(): MessageSearchHit[] {
@@ -7807,7 +7819,6 @@ export struct TaskPageContent {
           if (seen.has(key)) continue;
           seen.add(key);
           if (query.length === 0 || nameKey.startsWith(query.toLowerCase())) items.push(merged[i]);
-          if (items.length >= 8) break;
         }
       } else {
         const options: Record<string, Object> = {};
@@ -10174,7 +10185,8 @@ export struct TaskPageContent {
       Column({ space: 9 }) {
         Text(this.tailPresentation()?.contextOverflow === true
           ? $r('app.string.v142_context_overflow') : this.tailPresentation()?.guidance
-            ? this.agentErrorGuidanceText(this.tailPresentation()?.guidance ?? '', this.tailPresentation()?.providerId ?? '') : this.tailPresentation()?.text ?? '')
+            ? this.agentErrorGuidanceText(this.tailPresentation()?.guidance ?? '', this.tailPresentation()?.providerId ?? '',
+              this.tailPresentation()?.text ?? '') : this.tailPresentation()?.text ?? '')
           .fontSize(uiFontSize(12))
           .lineHeight(uiLineHeight(18))
           .fontColor(this.tailPresentation()?.interrupted === true
@@ -14048,7 +14060,7 @@ export struct TaskPageContent {
   @Builder
   messageBodyContent(item: RenderMessageItem) {
     if (item.errorGuidance) {
-      Text(this.agentErrorGuidanceText(item.errorGuidance, item.errorProviderId))
+      Text(this.agentErrorGuidanceText(item.errorGuidance, item.errorProviderId, errorContent(item.message?.content).text))
         .fontSize(UI_FONT_BODY)
         .fontColor($r('app.color.text_primary'))
     } else if (item.kind === 'user' && item.segments.length > 1) {
@@ -14732,17 +14744,122 @@ export struct TaskPageContent {
     .onClick((): void => this.jumpToMessageClientId(item.companionReplyQuote?.clientId ?? ''))
   }
 
+  private showsAutomationOriginLabel(item: RenderMessageItem): boolean {
+    return item.kind === 'user' && item.message !== undefined && item.message.automationOrigin
+      && !this.presentationSourceBadges(item).some((badge: MessageSourceBadge) =>
+        badge.kind === 'plugin' || badge.kind === 'mcpApp' || badge.kind === 'session');
+  }
+
+  private isCollapsedAutomationRequest(item: RenderMessageItem): boolean {
+    const message = item.message;
+    return message !== undefined && this.showsAutomationOriginLabel(item)
+      && !message.presentedAsAgent && item.orcaCard === null && message.systemCardType.length === 0
+      && (this.editingMessageClientId.length === 0 || this.editingMessageClientId !== message.clientId);
+  }
+
+  private messageUsesUserAlignment(item: RenderMessageItem): boolean {
+    return item.kind === 'user' && !this.isCollapsedAutomationRequest(item);
+  }
+
+  private automationRequestExpandKey(item: RenderMessageItem): string {
+    return `automation-${this.deviceId}-${item.key}`;
+  }
+
+  private automationRequestIdKey(item: RenderMessageItem): string {
+    return `automation-id-${this.deviceId}-${item.key}`;
+  }
+
+  private automationRequestExpanded(item: RenderMessageItem): boolean {
+    return this.isIn(this.expandedTextBlocks, this.automationRequestExpandKey(item));
+  }
+
+  private automationRequestLabel(item: RenderMessageItem): string {
+    const name = item.message?.automationScheduleName ?? '';
+    return name.length > 0 ? this.v12String('v152_automation_request_named', name)
+      : this.v12String('v152_automation_request');
+  }
+
+  private automationRequestIdText(item: RenderMessageItem): string {
+    const id = item.message?.automationScheduleId ?? '';
+    return id.length > 0 ? this.v12String('v152_automation_request_id', id) : '';
+  }
+
+  private toggleAutomationRequest(item: RenderMessageItem): void {
+    if (this.shareSelectionActive) return;
+    this.toggleTextBlock(this.automationRequestExpandKey(item));
+  }
+
+  private toggleAutomationRequestId(item: RenderMessageItem): void {
+    if (this.shareSelectionActive || this.automationRequestIdText(item).length === 0) return;
+    this.toggleTextBlock(this.automationRequestIdKey(item));
+  }
+
+  @Builder
+  automationRequestCaption(item: RenderMessageItem) {
+    Column({ space: 4 }) {
+      Row({ space: 4 }) {
+        SymbolGlyph($r('sys.symbol.timer'))
+          .fontSize(uiFontSize(12))
+          .fontColor([$r('app.color.text_tertiary')])
+        Text(this.automationRequestLabel(item))
+          .fontSize(uiFontSize(12))
+          .lineHeight(uiLineHeight(16))
+          .fontColor($r('app.color.text_tertiary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1)
+        this.disclosureChevron({
+          expanded: this.automationRequestExpanded(item),
+          tint: $r('app.color.text_tertiary'),
+        })
+      }
+      .constraintSize({ maxWidth: '100%', minHeight: 32 })
+      .responseRegion({ x: 0, y: -6, width: '100%', height: 44 })
+      .clickEffect(UI_LIST_CLICK_EFFECT)
+      .accessibilityGroup(true)
+      .accessibilityText(this.automationRequestLabel(item))
+      .accessibilityDescription(this.automationRequestIdText(item))
+      .gesture(LongPressGesture().onAction((): void => this.toggleAutomationRequestId(item)))
+      .onClick((): void => this.toggleAutomationRequest(item))
+
+      if (this.automationRequestExpanded(item)) {
+        Column({ space: 4 }) {
+          this.messageBodyContent(item)
+          if (this.automationRequestIdText(item).length > 0) {
+            Text(this.automationRequestIdText(item))
+              .fontSize(UI_FONT_CAPTION)
+              .fontColor($r('app.color.text_tertiary'))
+              .copyOption(CopyOptions.LocalDevice)
+          }
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .padding({ left: 12 })
+        .border({ width: { left: 2 }, color: $r('app.color.border') })
+      } else if (this.automationRequestIdText(item).length > 0
+        && this.isIn(this.expandedTextBlocks, this.automationRequestIdKey(item))) {
+        Text(this.automationRequestIdText(item))
+          .fontSize(UI_FONT_CAPTION)
+          .fontColor($r('app.color.text_tertiary'))
+          .copyOption(CopyOptions.LocalDevice)
+      }
+      if (item.images.length > 0 || item.files.length > 0) {
+        this.userBubbleAttachments(item.images, item.files, false)
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
   @Builder
   messageBlockContent(item: RenderMessageItem, reserveSelectionSpace: boolean) {
     Column({ space: 2 }) {
       if (!reserveSelectionSpace && this.presentationSourceBadges(item).length > 0) {
         this.messageSourceLabels(item)
       }
-      if (item.kind === 'user'
-        && item.message !== undefined
-        && item.message.automationOrigin
-        && !this.presentationSourceBadges(item).some((badge: MessageSourceBadge) =>
-          badge.kind === 'plugin' || badge.kind === 'mcpApp' || badge.kind === 'session')) {
+      if (this.isCollapsedAutomationRequest(item)) {
+        this.automationRequestCaption(item)
+      } else if (this.showsAutomationOriginLabel(item)) {
         Row({ space: 4 }) {
           SymbolGlyph($r('sys.symbol.timer'))
             .fontSize(uiFontSize(12))
@@ -14789,7 +14906,8 @@ export struct TaskPageContent {
         .alignSelf(ItemAlign.Start)
       }
 
-      if (this.hasVisibleMessageBody(item) || (item.kind === 'user' && (item.images.length > 0 || item.files.length > 0))) {
+      if (!this.isCollapsedAutomationRequest(item) && (this.hasVisibleMessageBody(item)
+        || (item.kind === 'user' && (item.images.length > 0 || item.files.length > 0)))) {
         Column({ space: 4 }) {
           if (item.kind === 'user' && (item.images.length > 0 || item.files.length > 0)) {
             this.userBubbleAttachments(item.images, item.files, false)
@@ -14869,9 +14987,10 @@ export struct TaskPageContent {
       }
 
       // iOS 操作栏顺序：user 为时间→复制→分叉→更多，assistant 为复制→分叉→更多→时间→用量。
-      if (!reserveSelectionSpace && this.hasMessageActions(item)) {
+      if (!reserveSelectionSpace && this.hasMessageActions(item)
+        && (!this.isCollapsedAutomationRequest(item) || this.automationRequestExpanded(item))) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center,
-          justifyContent: item.kind === 'user' ? FlexAlign.End : FlexAlign.Start,
+          justifyContent: this.messageUsesUserAlignment(item) ? FlexAlign.End : FlexAlign.Start,
           space: { main: LengthMetrics.vp(2), cross: LengthMetrics.vp(2) } }) {
           if (item.kind === 'user') {
             Text(this.timeLabel(item.message !== undefined ? item.message.createdAt : ''))
@@ -14902,11 +15021,11 @@ export struct TaskPageContent {
         }
         .width('100%')
         .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-        .alignSelf(item.kind === 'user' ? ItemAlign.End : ItemAlign.Start)
+        .alignSelf(this.messageUsesUserAlignment(item) ? ItemAlign.End : ItemAlign.Start)
       }
     }
     .width(reserveSelectionSpace ? 'calc(100% - 38vp)' : '100%')
-    .alignItems(item.kind === 'user' ? HorizontalAlign.End : HorizontalAlign.Start)
+    .alignItems(this.messageUsesUserAlignment(item) ? HorizontalAlign.End : HorizontalAlign.Start)
     .clickEffect(reserveSelectionSpace ? UI_LIST_CLICK_EFFECT : undefined)
     .onClick(() => {
       if (reserveSelectionSpace) this.toggleShareSelection(item);
@@ -16088,6 +16207,13 @@ export struct TaskPageContent {
       this.richSourceBlock('公式', b.code, 'math')
     } else if (b.type === 'code' && b.lang.toLowerCase() === 'mermaid') {
       this.mermaidBlock(b.code)
+    } else if (b.type === 'code' && svgFenceLanguage(b.lang)) {
+      SvgFenceBlock({
+        source: b.code,
+        closed: b.fenceClosed,
+        codeFontSize: readingFont(UI_FONT_SECONDARY, this.readingSize),
+        onCopy: (source: string): void => this.copyPlainText(source, this.v12String('v152_svg_copied')),
+      })
     } else if (b.type === 'code'
       && (b.lang.toLowerCase() === 'math'
         || b.lang.toLowerCase() === 'latex' || b.lang.toLowerCase() === 'tex'
@@ -16744,6 +16870,17 @@ export struct TaskPageContent {
     this.teammateOnline = current && services.client.getStatus(this.deviceId) === 'online'
       && services.tasks.deviceList.some((device: PresenceSnapshot) =>
         device.deviceId === this.deviceId && device.online && device.remoteControlEnabled);
+    const presenceNames = new Map<string, string>();
+    for (const device of services.tasks.deviceList) presenceNames.set(device.deviceId, device.deviceName);
+    this.teammateDeviceName = this.teammate === undefined ? ''
+      : knownDeviceName(this.deviceId, '', [services.tasks.messageSourceDeviceNames, presenceNames]);
+  }
+
+  private teammateLocationText(): string {
+    if (this.teammate === undefined) return '';
+    const connection = this.teammateOnline ? '' : this.v12String('companion_host_offline');
+    const device = this.teammateDeviceName || this.v12String('v134_unnamed_computer');
+    return connection.length > 0 ? connection + ' · ' + device : device;
   }
 
   private isTeammateConversation(): boolean {

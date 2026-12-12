@@ -218,6 +218,12 @@ export function implicitModelRoute(catalog: ModelRoutingCatalog, current: ModelR
   }
   return '';
 }
+export function modelRoutingReason(result: ModelRoutingResult,
+  text: (key: string, args: string[]) => string): string {
+  if (result.outcome !== 'routed' || result.why !== 'creditsFallback') return '';
+  return result.sourceName ? text('v152_routing_credits_fallback_source', [result.sourceName])
+    : text('v152_routing_credits_fallback', []);
+}
 /** Uses the existing model-group note schema; reason must be localized by the presentation owner. */
 export function buildModelRoutingNote(result: ModelRoutingResult, keptModelName: string,
   reason: string, deviceName: (deviceId: string) => string): Record<string, Object> | null {
