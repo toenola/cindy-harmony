@@ -14,7 +14,7 @@ export class DesktopState {
   canControl: boolean = false;
   clipboard: boolean = false;
   pending: boolean = false;
-  phase: string = '正在连接';
+  phase: string = 'connecting';
   jpeg: string = '';
   streaming: boolean = false;
   videoPath: string = '';
@@ -28,15 +28,15 @@ export type DesktopRpc = (request: Record<string, Object>, timeout: number,
   current: () => boolean) => Promise<Object | undefined>;
 
 export function desktopError(cause: string): string {
-  if (cause.includes('DESKTOP_DISABLED')) return '请先在电脑上开启远程桌面';
-  if (cause.includes('CHANNEL_NOT_ALLOWED')) return '请更新电脑端';
-  if (cause.includes('DESKTOP_SCREEN_PERMISSION_REQUIRED')) return '请在电脑上允许录屏';
-  if (cause.includes('DESKTOP_DISPLAY_MISSING')) return '电脑没有可用屏幕';
-  if (cause.includes('DESKTOP_LEASE_EXPIRED')) return '桌面连接已过期';
-  if (cause.includes('DESKTOP_BUSY')) return '这台电脑已有远程桌面连接';
-  if (cause.includes('DESKTOP_INPUT')) return '请在电脑上确认输入控制权限';
-  if (cause.includes('REMOTE_DISABLED') || cause.includes('ACCESS_REVOKED')) return '远程控制授权已关闭';
-  return '远程桌面连接中断';
+  if (cause.includes('DESKTOP_DISABLED')) return 'disabled';
+  if (cause.includes('CHANNEL_NOT_ALLOWED')) return 'update';
+  if (cause.includes('DESKTOP_SCREEN_PERMISSION_REQUIRED')) return 'capture';
+  if (cause.includes('DESKTOP_DISPLAY_MISSING')) return 'missing';
+  if (cause.includes('DESKTOP_LEASE_EXPIRED')) return 'expired';
+  if (cause.includes('DESKTOP_BUSY')) return 'busy';
+  if (cause.includes('DESKTOP_INPUT')) return 'permission';
+  if (cause.includes('REMOTE_DISABLED') || cause.includes('ACCESS_REVOKED')) return 'revoked';
+  return 'lost';
 }
 
 export function desktopPoint(value: number): number { return Math.min(1, Math.max(0, value)); }
@@ -82,7 +82,7 @@ export class DesktopSession {
   }
 
   async connect(displayId: string = ''): Promise<void> {
-    const closing = this.stop('正在连接');
+    const closing = this.stop('connecting');
     const epoch = this.generation;
     try {
       await closing;
@@ -112,7 +112,7 @@ export class DesktopSession {
       this.state.videoSettings = caps['videoSettings'] === true;
       this.state.systemAudio = caps['systemAudio'] === true;
       this.state.routing = caps['iceTransportPolicy'] === true;
-      this.state.phase = '等待画面';
+      this.state.phase = 'waiting';
       this.publish(this.state);
       this.touch();
       let frameBusy = false;
@@ -191,7 +191,7 @@ export class DesktopSession {
     this.minutes = minutes;
     clearTimeout(this.idle);
     if (this.lease && minutes && !this.hostIdle) {
-      this.idle = setTimeout(() => { void this.stop('空闲时间已到'); }, minutes * 60000);
+      this.idle = setTimeout(() => { void this.stop('idle'); }, minutes * 60000);
     }
   }
 
@@ -268,7 +268,7 @@ export class DesktopSession {
     await this.request({ 'op': 'stop', 'lease': lease }, 5000, (): boolean => true).catch((): void => {});
   }
 
-  async stop(reason: string = '已断开连接'): Promise<void> {
+  async stop(reason: string = 'disconnected'): Promise<void> {
     this.generation++;
     clearInterval(this.heartbeat);
     clearInterval(this.frames);
