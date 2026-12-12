@@ -1308,7 +1308,6 @@ export struct NewSessionPageContent {
       this.worktreeBranchCache.clear();
       this.worktreeDeviceChoices.clear();
     }
-    this.sparseRows = [];
     this.worktreeTarget = new NewSessionWorktreeTarget();
     this.worktreeBranch = 'HEAD';
     this.worktreeBranchOpen = false;
@@ -1332,12 +1331,19 @@ export struct NewSessionPageContent {
       }
       const repo = JSON.stringify([app.catalogOwnerScope, device, target.baseRepo]);
       const retained = this.sparseRepo === repo;
-      this.sparseRepo = repo;
-      if (!retained) this.sparseSelection = '';
-      const profiles = await sparseProfiles(invoke, target.baseRepo).catch((): SparseProfile[] => []);
+      if (!retained) {
+        this.sparseRepo = '';
+        this.sparseSelection = '';
+        this.sparseRows = [];
+      }
+      const profiles = await sparseProfiles(invoke, target.baseRepo).catch((error: Error): SparseProfile[] | undefined =>
+        error.message.includes('CHANNEL_NOT_ALLOWED') ? [] : undefined);
       if (!current()) return;
-      this.sparseRows = profiles;
-      if (!retained) this.sparseSelection = profiles.find((row: SparseProfile): boolean => row.recommended)?.id ?? '';
+      if (profiles !== undefined) {
+        this.sparseRepo = repo;
+        this.sparseRows = profiles;
+        if (!retained) this.sparseSelection = profiles.find((row: SparseProfile): boolean => row.recommended)?.id ?? '';
+      }
       try {
         const defaults = recordOrEmpty(await invoke('maker:get-new-maker-defaults', [this.selectedAgentKind]));
         if (current() && !this.worktreeDeviceChoices.has(device)) {

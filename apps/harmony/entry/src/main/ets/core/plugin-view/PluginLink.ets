@@ -1,4 +1,5 @@
 import { AppServices } from '../AppServices';
+import { InvokeSignal } from '../device-link/portable/index';
 import { DlInvokeOptions } from '../device-link/DlClient';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
 import { unwrapInvokeResult } from '../tasks/TaskStore';
@@ -59,7 +60,7 @@ export class PluginLink {
     if (!this.current()) throw new Error('LINK_NOT_OPEN');
   }
 
-  async invoke(channel: string, args: Object[], timeout?: number): Promise<Object | undefined> {
+  async invoke(channel: string, args: Object[], timeout?: number, signal?: InvokeSignal): Promise<Object | undefined> {
     const cleanup = channel === 'maker:mcp-apps:v1'
       ? ['cancel-open', 'teardown'].includes(readStr(recordOrEmpty(args[1]), 'op'))
       : channel === 'maker:remote-resources:invoke' && readStr(recordOrEmpty(args[0]), 'actionId') === 'close'
@@ -73,6 +74,7 @@ export class PluginLink {
     options.channel = channel;
     options.args = args;
     options.timeoutMs = timeout;
+    options.cancelBeforeWrite = signal;
     options.preSend = guard;
     const reply = await AppServices.instance.client.invoke(this.device, options);
     guard();

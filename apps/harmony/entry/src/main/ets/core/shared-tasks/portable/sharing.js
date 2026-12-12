@@ -8490,9 +8490,10 @@ if (typeof globalThis.AbortController !== "function") globalThis.AbortController
       }
     });
   }
-  abort() {
+  abort(reason) {
     if (this.signal.aborted) return;
     this.signal.aborted = true;
+    this.signal.reason = reason;
     this.signal.listeners.forEach((fn) => fn());
     this.signal.listeners.clear();
   }

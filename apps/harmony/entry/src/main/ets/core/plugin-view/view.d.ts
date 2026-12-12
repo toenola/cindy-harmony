@@ -1,3 +1,4 @@
+import { InvokeSignal } from '../device-link/portable/index';
 export interface PluginAsset {
   mime: string;
   body?: string;
@@ -13,10 +14,11 @@ export function pluginHistory(content: Object | undefined): Record<string, Objec
 export function extractPayloadToolCardIds(text: string): string[];
 export function assertMobileViewPackage(value: Object): void;
 export class PluginView {
-  constructor(device: string, session: string, client: string, key: string,
-    invoke: (input: Object, timeout?: number) => Promise<Object | undefined>, inject: (script: string) => void,
+  constructor(owner: string, device: string, session: string, client: string, key: string,
+    invoke: (input: Object, timeout?: number, signal?: InvokeSignal) => Promise<Object | undefined>, inject: (script: string) => void,
     fail: (update: boolean) => void, resize: (height: number) => void, openLink: (url: string) => void);
   open(proxy: string, origin: string, theme: string, locale: string): Promise<void>;
+  context(theme: string, locale: string): void;
   file(url: string): PluginAsset | undefined;
   receive(raw: string): void;
   close(): void;

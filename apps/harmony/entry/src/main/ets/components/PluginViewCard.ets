@@ -3,6 +3,7 @@ import { util } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
 import { i18n } from '@kit.LocalizationKit';
 import { PluginLink, pluginTaskTarget } from '../core/plugin-view/PluginLink';
+import { InvokeSignal } from '../core/device-link/portable/index';
 import { PluginView } from '../core/plugin-view/view';
 import { TaskSourceTarget } from '../core/messages/MessageSourcePresentation';
 import { readStr, recordOrEmpty } from '../core/tasks/TaskModels';
@@ -21,7 +22,7 @@ export struct PluginViewCard {
   fallback: string = '';
   @Prop @Watch('visibilityChanged') active: boolean = false;
   navigate: (target: TaskSourceTarget) => void = () => {};
-  @StorageProp('cindyColorMode') colorMode: number = -1;
+  @StorageProp('cindyColorMode') @Watch('themeChanged') colorMode: number = -1;
   @State private proxy: string = '';
   @State private measured: number = 320;
   initialHeight: number = 320;
@@ -51,6 +52,10 @@ export struct PluginViewCard {
     this.stop();
   }
 
+  private themeChanged(): void {
+    this.view?.context(this.colorMode === 0 ? 'dark' : 'light', i18n.System.getSystemLanguage());
+  }
+
   private stop(): void {
     const link = this.link;
     this.link = undefined;
@@ -73,7 +78,7 @@ export struct PluginViewCard {
     const fail = (update: boolean = false): void => {
       if (this.link !== link) return;
       this.stop();
-      this.failure = update ? '请更新电脑端或系统 Web 内核后查看插件' : '插件视图不可用';
+      this.failure = update ? '请更新电脑端或系统 Web 内核后查看插件' : '应用加载失败。请检查连接后重新加载。';
     };
     try {
       if (!canIUse('SystemCapability.Web.Webview.Core')) { fail(true); return; }
@@ -82,11 +87,11 @@ export struct PluginViewCard {
       const proxy = 'https://' + util.generateRandomUUID() + '.invalid/proxy.html';
       const origin = 'https://' + util.generateRandomUUID() + '.invalid';
       const current = (): boolean => this.link === link && link.current();
-      const view = new PluginView(this.device, this.session, this.client, util.generateRandomUUID(),
-        (input: Object, timeout?: number): Promise<Object | undefined> => {
+      const view = new PluginView(AppServices.instance.catalogOwnerScope, this.device, this.session, this.client, util.generateRandomUUID(),
+        (input: Object, timeout?: number, signal?: InvokeSignal): Promise<Object | undefined> => {
           const op = readStr(recordOrEmpty(input), 'op');
           if (!current() && op !== 'teardown' && op !== 'cancel-open') return Promise.reject(new Error('LINK_NOT_OPEN'));
-          return link.invoke('maker:mcp-apps:v1', [this.session, input], timeout);
+          return link.invoke('maker:mcp-apps:v1', [this.session, input], timeout, signal);
         }, (script: string): void => {
           if (current()) this.controller.runJavaScript(script).catch(() => fail(true));
         }, (update: boolean) => fail(update), (height: number): void => {
@@ -103,6 +108,12 @@ export struct PluginViewCard {
     } catch (error) {
       fail(/UPDATE_REQUIRED|CHANNEL_NOT_ALLOWED|UNSUPPORTED/.test(String(error)));
     }
+  }
+
+  private webFailed(): void {
+    if (!this.proxy) return;
+    this.stop();
+    this.failure = '应用加载失败。请检查连接后重新加载。';
   }
 
   private intercept(request: WebResourceRequest): WebResourceResponse {
@@ -131,7 +142,14 @@ export struct PluginViewCard {
           .javaScriptAccess(true).fileAccess(false).blockNetwork(true).multiWindowAccess(false)
           .geolocationAccess(false).domStorageAccess(true)
           .javaScriptProxy({ object: this.bridge, name: 'ReactNativeWebView', methodList: ['postMessage'], controller: this.controller })
-          .onShowFileSelector((): boolean => true)
+          .onShowFileSelector((event: OnShowFileSelectorEvent): boolean => {
+            event.result.handleFileList([]);
+            return true;
+          })
+          .onRenderExited(() => this.webFailed())
+          .onErrorReceive((event: OnErrorReceiveEvent): void => {
+            if (event.request.isMainFrame() && event.request.getRequestUrl() === this.proxy) this.webFailed();
+          })
           .onPermissionRequest((event: OnPermissionRequestEvent): void => event.request.deny())
           .onLoadIntercept((event: OnLoadInterceptEvent): boolean => {
             const raw = event.data.getRequestUrl();

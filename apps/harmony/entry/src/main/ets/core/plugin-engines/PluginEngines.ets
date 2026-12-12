@@ -52,10 +52,11 @@ export function isPluginEngineSession(agentKind: string, providerId: string): bo
   return agentKind === 'acp' || pluginEngineKey(providerId).length > 0;
 }
 
-export function findPluginEngine(engines: PluginEngine[], providerId: string): PluginEngine | undefined {
+export function findPluginEngine(engines: PluginEngine[], providerId: string, remote: boolean = false): PluginEngine | undefined {
+  if (remote && providerId.includes('@')) return undefined;
   const exact = engines.find((engine: PluginEngine): boolean => engine.providerId === providerId);
   if (exact || !providerId.includes('@')) return exact;
-  const base = engines.find((engine: PluginEngine): boolean => engine.providerId === PREFIX + pluginEngineKey(providerId));
+  const base = engines.find((engine: PluginEngine): boolean => !engine.deviceId && engine.providerId === PREFIX + pluginEngineKey(providerId));
   if (!base?.hostModelRouting) return undefined;
   const routed = remotePluginRows([base], base.deviceId, base.deviceName)[0];
   routed.providerId = providerId;
@@ -250,6 +251,7 @@ export function remotePluginRows(remote: PluginEngine[], device: string, name: s
       row.permissionModes = engine.permissionModes;
       row.defaultPermissionMode = engine.defaultPermissionMode;
       row.remoteEnabled = engine.remoteEnabled;
+      row.reportsUsage = engine.reportsUsage;
       row.availabilityMessage = engine.availabilityMessage;
       row.deviceId = device;
       row.deviceName = name;

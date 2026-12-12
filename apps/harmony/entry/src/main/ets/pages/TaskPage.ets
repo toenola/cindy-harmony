@@ -1873,6 +1873,7 @@ export struct TaskPageContent {
 
     // 撤权检查：设备关闭远程控制时只读。
     this.unsubs.push(AppServices.instance.tasks.onChanged(() => {
+      this.syncSafetyRetry();
       this.syncSessionTitle();
       this.syncTeammate();
       this.syncMessagePresentationSources();
@@ -2985,6 +2986,10 @@ export struct TaskPageContent {
       const engine = new PluginEngine();
       engine.providerId = this.composerEngineProvider();
       engine.deviceId = this.currentAgentDeviceId() ?? '';
+      if (engine.providerId.includes('@')) {
+        engine.hostAccount = pickerEngines(this.pickerPluginRows, this.pickerAllOptions())
+          .find((row: PluginEngine): boolean => row.providerId === engine.providerId)?.hostAccount ?? '';
+      }
       return pluginSourceKey(engine, this.deviceId);
     }
     const current = this.pickerCurrentProvider()?.options.find((option: ComposerModelOption): boolean =>
@@ -3933,6 +3938,7 @@ export struct TaskPageContent {
           });
       } catch (e) {
         if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
+          this.safetyRetry.cancel();
           this.cancelRoutingSelection(ticket);
           uiToast(this.getUIContext(), this.invokeFailureText(e, '模型切换失败，请重试'));
         }
@@ -4101,6 +4107,7 @@ export struct TaskPageContent {
     } catch (e) {
       if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
         this.pendingModelSelectionKey = '';
+        this.safetyRetry.cancel();
         this.cancelRoutingSelection(ticket);
         uiToast(this.getUIContext(), this.invokeFailureText(e, '模型切换失败，请重试'));
       }

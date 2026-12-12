@@ -1,3 +1,4 @@
+import { InvokeSignal } from '../main/ets/core/device-link/portable/index';
 import { OrcaCollaboration } from '../main/ets/core/tasks/OrcaCollaboration';
 import { resolveTaskRightStatus } from '../main/ets/pages/TaskListPresentation';
 import { TaskStore } from '../main/ets/core/tasks/TaskStore';
@@ -127,6 +128,14 @@ function invokeOptions(channel: string = 'maker:input:update-content'): DlInvoke
   const options = new DlInvokeOptions();
   options.channel = channel;
   return options;
+}
+
+class BlockSignal implements InvokeSignal {
+  aborted: boolean = false;
+  callback?: () => void;
+  addEventListener(_name: string, callback: () => void): void { this.callback = callback; }
+  removeEventListener(_name: string, _callback: () => void): void { this.callback = undefined; }
+  abort(): void { this.aborted = true; this.callback?.(); }
 }
 
 class SharedScopeTestPort implements ScopedPeerPort {
@@ -394,6 +403,51 @@ export default function v132LinkTests(): void {
       expect((await Promise.all(activeA)).every((error: DlError) => error.code === 'ACCESS_REVOKED')).assertTrue();
       expect((await queuedB).code).assertEqual('NONE'); expect(portB.calls).assertEqual(1); expect(portB.closed).assertEqual(0);
       expect(socket.invocations().length).assertEqual(0); harness.client.clearScopedPeers(); harness.client.stop();
+    });
+    it('removes an offscreen package read before busy background slots reopen', 0, async () => {
+      const scheduler = new InvokeScheduler();
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const active: Promise<void>[] = [];
+      for (let i = 0; i < 4; i++) active.push(scheduler.run<void>('peer', true, 2600, () => gate));
+      let sent = false;
+      const signal = new BlockSignal();
+      const pending = scheduler.run<void>('peer', true, 2600, async (): Promise<void> => {
+        sent = true;
+      }, false, signal).then(() => false, () => true);
+      signal.abort();
+      release();
+      await Promise.all(active);
+      expect(await pending).assertTrue();
+      expect(sent).assertFalse();
+      expect(signal.callback === undefined).assertTrue();
+    });
+    it('releases background capacity while a package block yields to an interactive request', 0, async () => {
+      const client = new DlClient(new DlClientOptions());
+      const peer = '["shared-1","host",null,"host-a"]'.padEnd(129, '~');
+      const port = new SharedScopeTestPort();
+      const held = new Deferred<Object | undefined>();
+      port.result = held.promise;
+      client.registerScopedPeer(peer, port);
+      const active = [client.invoke(peer, invokeOptions('maker:send'))];
+      const opts = invokeOptions('maker:mcp-apps:v1');
+      opts.args = ['s', JSON.parse('{"op":"package-read"}') as Object];
+      const signal = new BlockSignal();
+      opts.cancelBeforeWrite = signal;
+      const waiting = failure(client.invoke(peer, opts));
+      for (let i = 0; i < 4; i++) active.push(client.invoke(peer, invokeOptions('maker:list-plugin-engines')));
+      const dispatched = port.calls;
+      signal.abort();
+      held.resolve('done');
+      await Promise.all(active);
+      expect(dispatched).assertEqual(5);
+      expect((await waiting).code).assertEqual('NOT_CONNECTED');
+      expect(port.calls).assertEqual(5);
+      opts.cancelBeforeWrite = undefined;
+      opts.timeoutMs = 0.5;
+      expect((await failure(client.invoke(peer, opts))).code).assertEqual('BACKPRESSURE');
+      expect(port.calls).assertEqual(5);
+      client.clearScopedPeers();
     });
     it('discards_in_flight_shared_results_after_membership_changes', 0, async () => {
       const client = new DlClient(new DlClientOptions());
