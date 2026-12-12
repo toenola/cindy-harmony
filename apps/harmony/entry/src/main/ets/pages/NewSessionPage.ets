@@ -8,11 +8,11 @@ import { removeRecentDirectory } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { BranchPreference, pushedWorktreeToggle, CheckoutState, CheckoutStash, runCheckout } from '../core/tasks/WorktreeActions';
 import { ComposerImagePaste } from '../components/ComposerImagePaste';
-import { discardComposerImage } from '../core/attachments/ComposerImageFiles';
+import { composerImageSource, discardComposerImage } from '../core/attachments/ComposerImageFiles';
 import { searchedRoutes, hasPickerRoutes } from '../core/model-routing/ModelPickerSearch';
 import { orderEffortsForDisplay } from '../core/ComposerCatalog';
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, DRAFT_NEW } from '../core/messages/ComposerDraftSync';
-import { draftAttachments, fileDraftId, imageDraftId, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
+import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { GlassCardStyle } from '../components/common/UiSurfaceModifiers';
 import { GlassListDivider } from '../components/common/GlassListDivider';
@@ -1987,9 +1987,10 @@ export struct NewSessionPageContent {
     }
   }
 
-  private replaceMarkedImage(localId: string, path: string): boolean {
-    const index = this.composerImages.findIndex((row: ComposerImage): boolean => row.localId === localId);
-    if (index < 0 || this.composerImages[index].status !== 'ready') return false;
+  private replaceMarkedImage(draftId: string, path: string): boolean {
+    const index = markedImageIndex(this.composerImages, draftId);
+    if (index < 0) return false;
+    const localId = this.composerImages[index].localId;
     this.removeComposerImage(localId);
     if (this.composerImages.some((row: ComposerImage): boolean => row.localId === localId)) return false;
     this.uploadComposerImage(path, index);
@@ -5077,10 +5078,10 @@ export struct NewSessionPageContent {
         onPlanToggle: (): void => this.togglePlanMode(),
         onExpand: (): void => this.expandComposerForEditing(),
         onSend: (): void => this.submitComposer(),
-        onAnnotateImage: (localId: string, path: string): boolean => this.replaceMarkedImage(localId, path),
+        onAnnotateImage: (draftId: string, path: string): boolean => this.replaceMarkedImage(draftId, path),
         onPreviewImage: (image: ComposerImage): void => {
           if (image.status === 'ready' && image.uri.length > 0) {
-            this.previewImageUrl = image.uri;
+            this.previewImageUrl = composerImageSource(image.uri);
           }
         },
         onRemoveImage: (localId: string): void => this.removeComposerImage(localId),

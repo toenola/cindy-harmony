@@ -1,10 +1,12 @@
+import { GlassCard } from './common/GlassCard';
+import { UI_FONT_BODY, UI_SPACE_PAGE, UI_SPACE_GROUP, UI_TOUCH_TARGET_MIN } from './UiKit';
 import { AppServices } from '../core/AppServices';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { TaskTag, taskTagEditRevision, taskTagErrorKey, taskTagNameKey } from '../core/tasks/homeActions';
 import { TagCatalog, tagCatalog, runTags, tagColor } from '../core/tasks/TaskTagStore';
 import { readObj, readStr } from '../core/tasks/TaskModels';
 import { UiActionButton } from './common/UiActions';
-import { uiConfirm, uiConfirmCopy } from './common/UiOverlay';
+import { uiConfirm, uiConfirmCopy, uiToast } from './common/UiOverlay';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 
 export function tagName(context: UIContext, tag: TaskTag): string {
@@ -26,6 +28,45 @@ export struct TaskTagDots {
 }
 
 @Component
+export struct TaskTagShortcuts {
+  @Prop shortcuts: TaskTag[] = [];
+  @Prop selected: TaskTag[] = [];
+  @Prop online: boolean = false;
+  deviceId: string = '';
+  sessionId: string = '';
+  dismiss: () => void = () => {};
+  current: () => boolean = () => false;
+
+  private chosen(tag: TaskTag): boolean {
+    return this.selected.some((item: TaskTag) => item.id === tag.id);
+  }
+
+  private async flip(tag: TaskTag): Promise<void> {
+    const context = this.getUIContext();
+    const current = this.current;
+    const device = this.deviceId;
+    const action = this.chosen(tag) ? 'detach' : 'attach';
+    const request: Record<string, Object> = { 'action': action, 'tagIds': [tag.id], 'sessionIds': [this.sessionId] };
+    this.dismiss();
+    try { await runTags(device, request, current); }
+    catch (err) {
+      if (current()) uiToast(context, harmonyV12String(context.getHostContext(), 'v160_action_' + taskTagErrorKey(err as Error, action)));
+    }
+  }
+
+  build() {
+    Row() {
+      ForEach(this.shortcuts.slice(0, 6), (tag: TaskTag) => {
+        Circle().width(22).height(22).margin(6).fill(tagColor(tag.color))
+          .stroke(this.chosen(tag) ? $r('app.color.accent') : $r('app.color.border'))
+          .strokeWidth(2).accessibilityText(tagName(this.getUIContext(), tag)).enabled(this.online)
+          .onClick((): void => { void this.flip(tag); })
+      }, (tag: TaskTag) => JSON.stringify([tag, this.chosen(tag)]))
+    }
+  }
+}
+
+@Component
 export struct TaskTagsPanel {
   deviceId: string = '';
   sessionId: string = '';
@@ -33,6 +74,7 @@ export struct TaskTagsPanel {
   @State private chosen: TaskTag[] = [];
   @State private nameText: string = '';
   @State private tint: string = '';
+  @State private sorting: boolean = false;
   @State private editor: boolean = false;
   @State private busy: boolean = false;
   @State private online: boolean = false;
@@ -90,9 +132,10 @@ export struct TaskTagsPanel {
     const req: Record<string, Object> = { 'action': remove ? 'detach' : 'attach', 'sessionIds': [this.sessionId], 'tagIds': [id] };
     return !!await this.run(req);
   }
-  private move(index: number, offset: number): void {
+  private move(index: number, to: number): void {
+    if (index === to) return;
     const original = this.catalog.tags.map((tag: TaskTag): string => tag.id), order = original.slice();
-    order.splice(index + offset, 0, order.splice(index, 1)[0]);
+    order.splice(to, 0, order.splice(index, 1)[0]);
     const request: Record<string, Object> = { 'action': 'reorder', 'tagIds': order, 'expectedOrder': original };
     void this.run(request);
   }
@@ -159,20 +202,44 @@ export struct TaskTagsPanel {
                 || (this.original?.color === 'none' && this.tint === 'white')), onAction: (): void => { void this.save(); } })
           }
         } else {
-          ForEach(this.catalog.tags, (tag: TaskTag, i: number) => {
-            Row({ space: 6 }) {
-              Circle().width(13).height(13).fill(tagColor(tag.color)).stroke($r('app.color.border')).strokeWidth(1)
-              Text((this.selected(tag) ? '✓ ' : '') + tagName(this.getUIContext(), tag)).fontColor($r('app.color.text_primary'))
-                .layoutWeight(1).onClick((): void => { void this.attach(tag.id, this.selected(tag)); })
-              UiActionButton({ label: '↑', actionEnabled: i > 0, onAction: (): void => this.move(i, -1) })
-              UiActionButton({ label: '↓', actionEnabled: i + 1 < this.catalog.tags.length, onAction: (): void => this.move(i, 1) })
-              UiActionButton({ label: this.copy('edit'), onAction: (): void => this.edit(tag) })
-            }.width('100%').enabled(this.online && !this.busy)
-          }, (tag: TaskTag, i: number) => JSON.stringify([tag, i, this.catalog.tags.length, this.selected(tag)]))
-          UiActionButton({ label: this.copy('create'), actionEnabled: this.online && !this.busy && this.failure !== 'unavailable',
-            onAction: (): void => this.edit(null) })
+          Row() {
+            if (this.catalog.tags.length > 1) {
+              Button(this.sorting ? $r('app.string.relay_done') : $r('app.string.v138_sort'))
+                .buttonStyle(ButtonStyleMode.TEXTUAL).enabled(!this.busy && (this.sorting || this.online))
+                .onClick(() => { this.sorting = !this.sorting; })
+            }
+            Blank()
+            if (!this.sorting) {
+              Button(this.copy('create')).buttonStyle(ButtonStyleMode.TEXTUAL)
+                .enabled(this.online && !this.busy && this.failure !== 'unavailable').onClick(() => this.edit(null))
+            }
+          }.width('100%')
+          if (this.catalog.tags.length) {
+            GlassCard() {
+              List() {
+                ForEach(this.catalog.tags, (tag: TaskTag) => {
+                  ListItem() {
+                    Row({ space: UI_SPACE_GROUP }) {
+                      Circle().width(16).height(16).fill(tagColor(tag.color)).stroke($r('app.color.border')).strokeWidth(1)
+                      Text(tagName(this.getUIContext(), tag)).fontColor($r('app.color.text_primary')).fontSize(UI_FONT_BODY)
+                        .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                      if (this.sorting) {
+                        SymbolGlyph($r('sys.symbol.list_bullet')).fontSize(18).fontColor([$r('app.color.text_secondary')])
+                      } else if (this.selected(tag)) {
+                        SymbolGlyph($r('sys.symbol.checkmark')).fontSize(16).fontColor([$r('app.color.accent')])
+                      }
+                    }.width('100%').height(UI_TOUCH_TARGET_MIN).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+                    .onClick(() => { if (!this.sorting) this.edit(tag); })
+                  }
+                }, (tag: TaskTag) => JSON.stringify([tag, this.selected(tag)]))
+                .onMove(this.sorting ? (from: number, to: number): void => this.move(from, to) : undefined)
+              }.width('100%').height(this.catalog.tags.length * UI_TOUCH_TARGET_MIN)
+              .divider({ strokeWidth: 0.5, color: $r('app.color.border'), startMargin: UI_SPACE_PAGE })
+              .enabled(this.online && !this.busy)
+            }
+          }
         }
-      }.width('100%').padding(16)
+      }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
     }.width('100%')
   }
 }

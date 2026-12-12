@@ -1,3 +1,5 @@
+import { TaskTag } from '../core/tasks/homeActions';
+import { tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { WallpaperControl, WallpaperLayer } from '../components/WallpaperLayer';
 import { WallpaperStore, wallpaperKey } from '../core/settings/WallpaperStore';
 import { CloudHomeControl } from '../components/companions/CloudHome';
@@ -14,14 +16,14 @@ import { BubbleColors } from '../core/settings/display';
 import { OrcaMemberSheet } from '../components/task/OrcaMemberSheet';
 import { VoiceCallEntry, VoiceCallHistoryCard } from '../components/VoiceCallPanel';
 import { VoiceTarget, VoiceState, VoiceRecord } from '../core/voice-call/VoiceCallController';
-import { TaskTagDots, TaskTagsPanel } from '../components/TaskTagsPanel';
+import { TaskTagDots, TaskTagsPanel, TaskTagShortcuts } from '../components/TaskTagsPanel';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { CodexResetPanel } from '../components/CodexResetPanel';
 import { canControlCodexReset } from '../core/usage/CodexResetStore';
 import { SessionExtraDirs } from '../components/task/SessionExtraDirs';
 import { WorktreeRestoreBanner } from '../components/task/WorktreeRestoreBanner';
 import { ComposerImagePaste } from '../components/ComposerImagePaste';
-import { discardComposerImage } from '../core/attachments/ComposerImageFiles';
+import { composerImageSource, discardComposerImage } from '../core/attachments/ComposerImageFiles';
 import { buildMobileSessionDeepLink, buildMobileSessionMessageDeepLink } from '../core/messages/portable/sessionReferences';
 import { resultCards, ResultCard, turnPrice } from '../core/tasks/portable/details';
 import { TaskUsageDetails } from '../components/task/TaskUsageDetails';
@@ -40,7 +42,7 @@ import { MemoryEntryTarget, MemoryReceipt, canOpenMemoryReceipt, visibleMemoryRe
 import { OrcaDispatchTarget, ORCA_DISPATCH_NAME_LIMIT, resolveOrcaDispatchTargets,
   truncateOrcaDispatchName } from '../core/messages/OrcaDispatchPresentation';
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, validDraftKey } from '../core/messages/ComposerDraftSync';
-import { draftAttachments, fileDraftId, imageDraftId, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
+import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
 import { SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
@@ -8016,7 +8018,7 @@ export struct TaskPageContent {
     this.fileQueue.restoreReady(draft.files);
     this.attachmentDraftHydrated = true;
     if (draft.interrupted > 0) {
-      this.error = this.v12String('composer_attachment_draft_interrupted');
+      uiToast(this.getUIContext(), this.v12String('composer_attachment_draft_interrupted'));
       this.persistComposerAttachments();
     }
   }
@@ -9162,7 +9164,15 @@ export struct TaskPageContent {
             this.closeSessionActions();
             this.showUsageDetails(undefined, 'v160_pr_links');
           })
-          this.sessionMenuItem(this.taskCopy('v160_task_tags'), $r('sys.symbol.list_bullet'), false, () => {
+          if (this.tagShortcuts.length) {
+            MenuItem() {
+              TaskTagShortcuts({ shortcuts: this.tagShortcuts, selected: this.detailTaskTags, online: this.tagsOnline(),
+                deviceId: this.deviceId, sessionId: this.sessionId, dismiss: () => this.closeSessionActions(),
+                current: (): boolean => this.detailMounted && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch })
+                .margin({ left: 39 })
+            }
+          }
+          this.sessionMenuItem($r('app.string.v160_action_tags'), $r('sys.symbol.label'), false, () => {
             this.closeSessionActions();
             this.showUsageDetails(undefined, 'v160_task_tags');
           })
@@ -10312,7 +10322,7 @@ export struct TaskPageContent {
         }
         Column() {
           Row({ space: 6 }) {
-            TaskTagDots({ tags: this.session()?.tags ?? [] })
+            TaskTagDots({ tags: this.detailTaskTags })
           Text(this.sessionTitle()).flexShrink(1)
             .fontSize(UI_FONT_TITLE_S)
             .fontWeight(FontWeight.Bold)
@@ -11224,11 +11234,11 @@ export struct TaskPageContent {
         onExpand: (): void => this.expandComposerForEditing(true),
         onSend: (): void => this.submitComposer(),
         onAbort: (): void => this.abort(),
-        onAnnotateImage: (localId: string, path: string): boolean => this.replaceMarkedImage(localId, path),
+        onAnnotateImage: (draftId: string, path: string): boolean => this.replaceMarkedImage(draftId, path),
         onPreviewImage: (image: ComposerImage): void => {
           if (image.status !== 'ready' || image.uri.length === 0) return;
           uiAnimateFastState(this.getUIContext(), () => {
-            this.previewImageUrl = image.uri;
+            this.previewImageUrl = composerImageSource(image.uri);
           });
         },
         onRemoveImage: (localId: string): void => this.removeIncomingAttachment(localId, true),
@@ -17322,9 +17332,13 @@ export struct TaskPageContent {
     return this.projectedSessionTitle || '任务';
   }
 
+  @State private detailTaskTags: TaskTag[] = [];
+
   private syncSessionTitle(): void {
     const session = this.session();
     const title = session?.title ?? '';
+    const tags = session?.tags ?? [];
+    if (JSON.stringify(this.detailTaskTags) !== JSON.stringify(tags)) this.detailTaskTags = tags.slice();
     if (this.projectedSessionTitle !== title) this.projectedSessionTitle = title;
     const source = taskCreationSource(session, this.deviceId, AppServices.instance.isSharedTaskPeer(this.deviceId));
     if (JSON.stringify(this.shownTaskCreationSource) !== JSON.stringify(source)) this.shownTaskCreationSource = source;
@@ -17427,9 +17441,10 @@ export struct TaskPageContent {
     this.workdirBrowserOpen = true;
   }
 
-  private replaceMarkedImage(localId: string, path: string): boolean {
-    const index = this.imageQueue.images.findIndex((row: ComposerImage): boolean => row.localId === localId);
-    if (index < 0 || this.imageQueue.isBusy() || this.imageQueue.images[index].status !== 'ready') return false;
+  private replaceMarkedImage(draftId: string, path: string): boolean {
+    const index = markedImageIndex(this.imageQueue.images, draftId);
+    if (index < 0 || this.imageQueue.isBusy()) return false;
+    const localId = this.imageQueue.images[index].localId;
     this.removeIncomingAttachment(localId, true);
     if (this.imageQueue.images.some((row: ComposerImage): boolean => row.localId === localId)) return false;
     return this.imageQueue.enqueueManaged(path, () => discardComposerImage(path), index);
@@ -17548,6 +17563,25 @@ export struct TaskPageContent {
     if (!AppServices.instance.isSharedTaskPeer(this.deviceId)) { request.deviceId = this.deviceId; request.sessionId = this.sessionId; }
     return request;
   }
+  @State private tagShortcuts: TaskTag[] = [];
+
+  private tagsOnline(): boolean {
+    const app = AppServices.instance;
+    return app.client.getStatus() === 'online' && !app.localNetworkUnavailable && app.tasks.deviceList.some(
+      (row: PresenceSnapshot): boolean => row.deviceId === this.deviceId && row.online && row.remoteControlEnabled);
+  }
+
+  private loadTagShortcuts(): void {
+    const scope = this.presentationScope();
+    this.tagShortcuts = tagCatalog(scope.deviceId).tags;
+    if (!this.tagsOnline()) return;
+    const req: Record<string, Object> = { 'action': 'get', 'sessionIds': [scope.sessionId] };
+    const current = (): boolean => this.sessionActionOpen && this.isCurrentPresentationScope(scope);
+    void runTags(scope.deviceId, req, current).then(() => {
+      if (current()) this.tagShortcuts = tagCatalog(scope.deviceId).tags;
+    }).catch(() => {});
+  }
+
   private showSessionActions(): void {
     if (AppServices.instance.isSharedTaskPeer(this.deviceId)) { this.sharedManagementOpen = true; return; }
     if (this.isCreationBlockingRemoteOps()) return;
@@ -17557,6 +17591,7 @@ export struct TaskPageContent {
     uiOverlayTrace('session-menu', 'open');
     // isShow 不能包在 animateTo 里（overlay-standard §3.1）：直接赋值。
     this.sessionActionOpen = true;
+    if (!this.isTeammateConversation()) this.loadTagShortcuts();
   }
 
   private sessionAllowsProjectMove(): boolean {
