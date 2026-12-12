@@ -101,8 +101,8 @@ struct TerminalPage {
       Column({ space: 8 }) {
         Text(this.frame.title || '远程终端').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.frame.error) { Text(ERRORS[this.frame.error]).fontColor($r('app.color.danger')) }
-        if (this.frame.truncated) { Text('部分早期输出已截断') }
-        if (this.frame.phase === 'connecting') { Text('正在连接…') }
+        if (this.frame.truncated) { Text($r('app.string.acct_truncated')) }
+        if (this.frame.phase === 'connecting') { Text($r('app.string.acct_common_settings_providers_pill_connecting')) }
         if (this.frame.phase === 'exited') { Text('进程已退出  ' + this.frame.exit) }
         List({ scroller: this.scroll }) {
           ForEach(this.frame.lines, (line: TerminalLine) => {
@@ -131,23 +131,23 @@ struct TerminalPage {
               PasteButton().onClick((event: ClickEvent, result: PasteButtonOnClickResult) => {
                 if (result === PasteButtonOnClickResult.SUCCESS) void this.pasteInput();
               })
-              Button('清屏').onClick(() => this.session?.clear())
-              Button('关闭终端').onClick(() => { this.session?.close(); this.draft = ''; })
+              Button($r('app.string.acct_remoteTerminal_keys_clear')).onClick(() => this.session?.clear())
+              Button($r('app.string.acct_terminal_close')).onClick(() => { this.session?.close(); this.draft = ''; })
             }
           }.scrollable(ScrollDirection.Horizontal).width('100%')
           Row({ space: 6 }) {
             Button(this.secure ? '显示' : '隐藏').onClick(() => { this.secure = !this.secure; })
-            TextInput({ text: this.draft, placeholder: '终端输入' }).layoutWeight(1)
+            TextInput({ text: this.draft, placeholder: $r('app.string.acct_terminal_input') }).layoutWeight(1)
               .type(this.secure ? InputType.Password : InputType.Normal).enableAutoFill(false)
               .onChange((v: string) => this.changeDraft(v)).onSubmit(() => this.sendKey('enter'))
-            Button('回车').onClick(() => this.sendKey('enter'))
+            Button($r('app.string.acct_enter')).onClick(() => this.sendKey('enter'))
           }
         } else if (this.frame.phase !== 'connecting') {
           Button(this.frame.phase === 'exited' ? '重新启动' : '重新连接')
             .onClick(() => { void this.session?.connect(this.shell, this.frame.phase === 'exited'); })
         }
       }.padding(12).width('100%').height('100%')
-    }.title('远程终端').titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
+    }.title($r('app.string.acct_remoteTerminal_title')).titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
   }
 }
 

@@ -82,8 +82,8 @@ export struct LoginCaptcha {
   build() {
     Column({ space: 12 }) {
       if (this.failed) {
-        Text('验证未完成，请重试').fontColor($r('app.color.text_primary'))
-        Button('重试').onClick(() => { this.failed = false; })
+        Text($r('app.string.acct_captcha')).fontColor($r('app.color.text_primary'))
+        Button($r('app.string.acct_automations_actions_retry')).onClick(() => { this.failed = false; })
       } else {
         ForEach([captchaUrl(this.kind, this.mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK)], (url: string) => {
           ChallengePage({ url: url, finish: (token: string) => {
@@ -92,7 +92,7 @@ export struct LoginCaptcha {
           } })
         }, (url: string): string => url)
       }
-      Button('取消').onClick(() => this.finish(''))
+      Button($r('app.string.acct_automations_actions_cancel')).onClick(() => this.finish(''))
     }.width('100%').padding(12)
   }
 }

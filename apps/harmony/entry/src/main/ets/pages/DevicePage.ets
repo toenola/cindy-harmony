@@ -189,43 +189,43 @@ struct DevicePage {
     Text(this.target!.platform + '  ' + this.target!.appVersion + '  ' + (this.target!.online ? '在线' : '离线'))
     Text(this.target!.specs)
     Text(this.target!.deviceId).copyOption(CopyOptions.LocalDevice)
-    if (computer(this.target!) && !this.target!.remoteControlEnabled) { Text('未授权远程控制') }
+    if (computer(this.target!) && !this.target!.remoteControlEnabled) { Text($r('app.string.acct_no_control')) }
     if (this.allowed(this.target!)) {
       Text(this.summary || '正在读取电脑状态…').lineHeight(24)
-      Button('刷新状态').onClick(() => { void this.measure(true); })
+      Button($r('app.string.acct_cloud_cloudSettings_instance_refresh')).onClick(() => { void this.measure(true); })
       if (updatable(this.target!)) {
         Text((this.update.ready ? '已下载' : LABELS[this.update.phase || this.update.kind] || '') + ' ' + (this.update.targetVersion || ''))
         if (this.update.kind === 'available') {
-          Button('更新电脑端').onClick(() => { void this.perform('update'); })
+          Button($r('app.string.acct_update')).onClick(() => { void this.perform('update'); })
         }
-        Button('检查更新').enabled(this.update.kind !== 'updating').onClick(() => { void this.probe(true); })
+        Button($r('app.string.acct_deviceLink_piKernel_check')).enabled(this.update.kind !== 'updating').onClick(() => { void this.probe(true); })
       }
       Row({ space: 8 }) {
         Select(SHELLS.map((v: string): SelectOption => ({ value: v === 'auto' ? '默认 Shell' : v })))
           .selected(this.shellIndex).value(this.shellIndex ? SHELLS[this.shellIndex] : '默认 Shell')
           .onSelect((index: number) => { this.shellIndex = index; })
-        Button('远程终端').onClick(() => {
+        Button($r('app.string.acct_remoteTerminal_title')).onClick(() => {
           void router.pushUrl({ url: 'pages/TerminalPage', params: {
             deviceId: this.target!.deviceId, shell: SHELLS[this.shellIndex] } });
         })
       }
-      Button('远程桌面').onClick(() => {
+      Button($r('app.string.acct_remoteDesktop_title')).onClick(() => {
         void router.pushUrl({ url: 'pages/DesktopPage', params: { deviceId: this.target!.deviceId } });
       })
-      Button('管理插件').onClick(() => {
+      Button($r('app.string.acct_mcpApps_sessionPluginDetails')).onClick(() => {
         void router.pushUrl({ url: 'pages/PluginPage', params: { deviceId: this.target!.deviceId } });
       })
     }
-    TextInput({ text: this.draft, placeholder: '设备名称' }).maxLength(64).onChange((v: string) => { this.draft = v; })
-    Button('保存名称').enabled(!!this.draft.trim() && this.draft.trim() !== this.target!.name)
+    TextInput({ text: this.draft, placeholder: $r('app.string.acct_devices_list_renameDevice_placeholder') }).maxLength(64).onChange((v: string) => { this.draft = v; })
+    Button($r('app.string.acct_settings_projectInfo_saveName')).enabled(!!this.draft.trim() && this.draft.trim() !== this.target!.name)
       .onClick(() => { void this.perform('rename'); })
     Select(['自动'].concat(DEVICE_PRESET_ICON_IDS).map((v: string): SelectOption => ({ value: v })))
       .value(this.target!.icon || '自动').onSelect((i: number) => { void this.perform('icon', DEVICE_PRESET_ICON_IDS[i - 1] || ''); })
     if (!this.target!.isSelf) {
-      Button('移除设备').fontColor($r('app.color.danger')).backgroundColor($r('app.color.bg_card'))
+      Button($r('app.string.acct_remove')).fontColor($r('app.color.danger')).backgroundColor($r('app.color.bg_card'))
         .onClick(() => { void this.perform('remove'); })
     }
-    Button('返回设备列表').onClick(() => { this.onBackPress(); })
+    Button($r('app.string.acct_list')).onClick(() => { this.onBackPress(); })
   }
 
   build() {
@@ -245,11 +245,11 @@ struct DevicePage {
               }.padding(16).width('100%').backgroundColor($r('app.color.bg_card')).borderRadius(16)
                 .onClick(() => this.openDevice(row))
             }, (row: ManagedDevice): string => JSON.stringify(row))
-            if (!this.rows.length && !this.busy && !this.error) { Text('暂无设备') }
+            if (!this.rows.length && !this.busy && !this.error) { Text($r('app.string.acct_empty')) }
           }
-          Button('刷新目录').onClick(() => { void this.reload(); })
+          Button($r('app.string.acct_refresh_list')).onClick(() => { void this.reload(); })
         }.width('100%').padding(16).enabled(!this.busy).alignItems(HorizontalAlign.Start)
       }.width('100%').height('100%')
-    }.title(this.target ? '设备详情' : '设备管理').titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
+    }.title(this.target ? $r('app.string.acct_devices_management_details') : $r('app.string.acct_devices_management_title')).titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
   }
 }

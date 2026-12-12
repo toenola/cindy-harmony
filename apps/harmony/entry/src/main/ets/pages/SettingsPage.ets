@@ -600,7 +600,7 @@ struct SettingsPage {
   @Builder
   private pageHeader(title: ResourceStr, onBack: () => void) {
     Row({ space: 4 }) {
-      UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: '返回', onAction: onBack })
+      UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: getContext(this).resourceManager.getStringSync($r('app.string.acct_remoteDesktop_back').id), onAction: onBack })
       Text(title).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
         .fontColor($r('sys.color.font_primary')).layoutWeight(1).accessibilityGroup(true)
     }
@@ -710,7 +710,7 @@ struct SettingsPage {
               .borderRadius(UI_RADIUS_CONTROL)
               .wordBreak(WordBreak.BREAK_ALL)
             Row({ space: 10 }) {
-              Button('复制')
+              Button($r('app.string.acct_groupChat_thread_copy'))
                 .fontSize(uiFontSize(13))
                 .fontColor($r('app.color.text_primary'))
                 .backgroundColor($r('app.color.bg_chip'))
@@ -790,14 +790,14 @@ struct SettingsPage {
   private debugGroup() {
     UiListGroup({ outlined: true, heading: '', headingHidden: true }) {
       UiListRow({
-        label: '用户 ID',
+        label: $r('app.string.acct_settings_debug_userId'),
         value: this.accountUserId(),
         showChevron: false,
         onRowClick: () => this.copyText(this.accountUserId()),
       })
       this.settingsDivider()
       UiListRow({
-        label: '设备 ID',
+        label: $r('app.string.acct_devices_management_fields_deviceId'),
         value: this.deviceId.length > 0 ? this.deviceId : '初始化中',
         showChevron: false,
         onRowClick: () => this.copyText(this.deviceId),
@@ -810,7 +810,7 @@ struct SettingsPage {
         onRowClick: () => this.copyText(AppConfig.authApiBaseUrl),
       })
       this.settingsDivider()
-      UiListRow({ label: '登录区域', value: AppConfig.region === 'global' ? 'Global' : 'CN' })
+      UiListRow({ label: $r('app.string.acct_settings_debug_authRegion'), value: AppConfig.region === 'global' ? 'Global' : 'CN' })
       this.settingsDivider()
       UiListRow({
         label: 'Device Link',
@@ -912,11 +912,11 @@ struct SettingsPage {
       this.accountHeader()
       AccountControls({ loggingOut: this.loggingOut })
       UiCard({ inset: 0, outlined: true }) {
-        UiListRow({ label: '设备管理', onRowClick: () => { void router.pushUrl({ url: 'pages/DevicePage' }); } })
+        UiListRow({ label: $r('app.string.acct_devices_management_title'), onRowClick: () => { void router.pushUrl({ url: 'pages/DevicePage' }); } })
         this.settingsDivider()
-        UiListRow({ label: '插件市场与管理', onRowClick: () => { void router.pushUrl({ url: 'pages/PluginPage' }); } })
+        UiListRow({ label: $r('app.string.acct_plugins'), onRowClick: () => { void router.pushUrl({ url: 'pages/PluginPage' }); } })
         this.settingsDivider()
-        UiListRow({ label: '兑换礼品卡', onRowClick: () => { void router.pushUrl({ url: 'pages/GiftCardPage' }); } })
+        UiListRow({ label: $r('app.string.acct_giftCard_action'), onRowClick: () => { void router.pushUrl({ url: 'pages/GiftCardPage' }); } })
       }
 
       UiCard({ inset: 0, outlined: true }) {
@@ -1195,7 +1195,7 @@ struct SettingsPage {
                 .fontColor($r('app.color.text_secondary'))
                 .width('100%')
                 .padding({ left: 16, right: 16, top: 14 })
-              TextInput({ placeholder: '6 位验证码', text: this.deletionCode })
+              TextInput({ placeholder: $r('app.string.acct_common_settings_contactChange_codePlaceholder'), text: this.deletionCode })
                 .type(InputType.Number)
                 .fontSize(uiFontSize(17))
                 .fontColor($r('app.color.text_primary'))
@@ -1229,7 +1229,7 @@ struct SettingsPage {
             .padding({ left: 16, right: 16 })
             .onClick(() => this.deletionAcknowledged = !this.deletionAcknowledged)
             UiActionButton({ label: this.deletionBusy ? '确认中' : '确认注销账号', kind: UiActionKind.Danger, actionEnabled: !this.deletionBusy && this.deletionCode.length === 6 && this.deletionAcknowledged, onAction: () => void this.confirmDeletion() }).margin({ left: 16, top: 12 })
-            UiActionButton({ label: '重新发送验证码', actionEnabled: !this.deletionBusy, onAction: () => void this.requestDeletionChallenge() }).margin({ left: 16 })
+            UiActionButton({ label: $r('app.string.acct_common_settings_contactChange_resend'), actionEnabled: !this.deletionBusy, onAction: () => void this.requestDeletionChallenge() }).margin({ left: 16 })
           } else {
             UiListGroup({ outlined: true, heading: '注销前请确认' }) {
               Text('确认后，这台手机立即退出；其他客户端会在登录状态失效后退出。')
