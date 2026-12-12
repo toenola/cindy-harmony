@@ -1,5 +1,12 @@
 {
   "string": [
+    {"name": "v160_settings_title", "value": "設定"},
+    {"name": "v160_settings_online", "value": "Relay 已連線"},
+    {"name": "v160_settings_connecting", "value": "正在連線至 Relay"},
+    {"name": "v160_settings_offline", "value": "Relay 未連線"},
+    {"name": "v160_settings_sync", "value": "可以同步遠端任務。"},
+    {"name": "v160_settings_resubscribe", "value": "網路恢復後會自動重新訂閱遠端任務。"},
+    {"name": "v160_settings_reconnect", "value": "回到前景或重新登入後會恢復連線。"},
     {"name": "vh_back", "value": "返回"},
     {"name": "vh_next", "value": "下一頁"},
     {"name": "vh_prev", "value": "上一頁"},

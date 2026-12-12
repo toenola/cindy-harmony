@@ -12,7 +12,10 @@ struct AppearanceChoice {
     Row() {
       Text(this.label).fontColor($r('app.color.text_primary')).layoutWeight(1)
       Select(this.options.map((title: string): SelectOption => ({ value: title })))
-        .selected(this.currentIndex).value(this.options[this.currentIndex]).onSelect((i: number) => this.onPick(i))
+        .selected(this.currentIndex).value(this.options[this.currentIndex])
+        .onSelect((i: number) => {
+          if (i !== this.currentIndex) this.onPick(i);
+        })
     }.width('100%').constraintSize({ minHeight: 48 })
   }
 }
