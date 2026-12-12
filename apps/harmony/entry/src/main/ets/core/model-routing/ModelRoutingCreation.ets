@@ -50,7 +50,7 @@ export function routedCreationRuntime(route: ModelRoute, capabilities: Record<st
 
 /** Never substitute a same-name provider or model on a different execution computer. */
 export function routedAcpEngine(route: ModelRoute, engines: PluginEngine[], remote: boolean): PluginEngine {
-  const engine = findPluginEngine(engines, route.providerId);
+  const engine = findPluginEngine(engines, route.providerId, remote);
   if (route.agentKind !== 'acp' || !engine || engine.availability !== 'available' || (remote && !engine.remoteEnabled)) throw new Error('MODEL_ROUTING_ENGINE_UNSUPPORTED');
   if (engine.providerId.includes('@') ? !acceptsPluginModel(engine, route.model)
     : !engine.models.some((model: PluginEngineModel): boolean => model.id === route.model)

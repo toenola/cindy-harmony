@@ -57,6 +57,7 @@ class CreationDispatchClient extends DlClient {
 
 class FirstMessageTimelineClient extends DlClient {
   atomic: boolean = false;
+  inactive: string = '';
   requests: Record<string, Object>[] = [];
   creates: number = 0;
   enqueues: number = 0;
@@ -78,6 +79,8 @@ class FirstMessageTimelineClient extends DlClient {
     options.preSend?.();
     if (options.channel === 'maker:session:create-and-enqueue') {
       this.requests.push(options.args[0] as Record<string, Object>);
+      if (this.inactive) return Promise.resolve(this.reply('{"ok":true,"result":{"sessionId":"timeline","status":"'
+        + this.inactive + '","session":{"id":"timeline","workingDir":"/tree","status":"' + this.inactive + '"}}}'));
       if (this.atomic) return Promise.resolve(this.reply('{"ok":true,"result":{"sessionId":"timeline","status":"accepted","session":{"id":"timeline"},"projection":{"sessionId":"timeline","pendingQueue":[]}}}'));
       return Promise.resolve(this.reply('{"ok":false,"error":{"code":"UNKNOWN_CHANNEL","message":"legacy"}}'));
     }
@@ -144,6 +147,35 @@ export default function v139IntegrationTests(): void {
       expect(store.getTask('timeline')).assertNull();
       expect(queue.hasPersistedDocument('host', 'timeline', 'first')).assertFalse();
       queue.clearAll();
+    });
+
+    it('settles precreated worktrees on deleted and archived receipts', 0, async () => {
+      for (const status of ['deleted', 'archived']) {
+        const client = new FirstMessageTimelineClient();
+        client.inactive = status;
+        const queue = new InputQueueStore(new CreationOutboxFixture(), '/fixture');
+        queue.setAccountScope('owner'); queue.attach(client);
+        const store = new NewSessionCreationStore();
+        store.attach(client, new TaskStore(), queue, new MessageStore(), async (): Promise<void> => {});
+        const params = new NewSessionCreationParams();
+        params.deviceId = 'host'; params.session.id = 'timeline'; params.firstMessageClientId = 'first';
+        params.firstMessageText = 'hello';
+        const intent = new NewSessionCreationIntent();
+        intent.session = params.session; intent.createOptions['id'] = 'timeline';
+        params.intent = intent; params.createOptions = intent.createOptions;
+        const settled: boolean[] = [];
+        params.prepareWorktree = async (): Promise<string> => '/tree';
+        params.finishWorktree = async (claimed: boolean): Promise<void> => { settled.push(claimed); };
+        const first = new SerializedComposerDocument(); first.text = 'hello';
+        queue.reserveDocument('host', params.session, first, [], [], 'first', JSON.stringify(intent));
+        store.start(params);
+        await timelineFlush();
+        expect(client.requests.length).assertEqual(1);
+        expect(settled.length).assertEqual(1);
+        expect(settled[0]).assertEqual(status === 'archived');
+        expect(store.getTask('timeline')).assertNull();
+        queue.clearAll();
+      }
     });
 
     it('keeps the last 64 replaced host runtimes and ignores a late completion', 0, () => {

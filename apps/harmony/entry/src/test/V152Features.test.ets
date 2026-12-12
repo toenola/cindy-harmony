@@ -1,3 +1,7 @@
+import { RenderToolMediaItem } from '../main/ets/core/messages/MessageRender';
+import { RenderMediaPayload } from '../main/ets/core/messages/MessagePayload';
+import { RemoteImageRef } from '../main/ets/core/attachments/AttachmentModels';
+import { messageListItemPresentationState } from '../main/ets/pages/TaskScrollState';
 import { describe, expect, it } from '@ohos/hypium';
 import { MessageStore } from '../main/ets/core/messages/MessageStore';
 import { CONTINUE_AFTER_REMOTE_RUN_ENDED_PROMPT, isContinuationText } from '../main/ets/core/messages/SessionTailPresentation';
@@ -14,6 +18,28 @@ import { agentNetRejectionNoticeShown } from '../main/ets/core/device-link/Agent
 
 export default function v152FeatureTests(): void {
   describe('V152Features', () => {
+    it('invalidates a stable tool group media key as later outputs arrive', 0, () => {
+      const item = new RenderToolMediaItem();
+      item.type = 'tool_media';
+      item.key = 'media-group';
+      item.cardIds.push('first');
+      const first = messageListItemPresentationState(item);
+      item.cardIds.push('next');
+      const cards = messageListItemPresentationState(item);
+      item.images.push(new RemoteImageRef());
+      const images = messageListItemPresentationState(item);
+      item.media.push(new RenderMediaPayload());
+      expect(new Set<string>([first, cards, images, messageListItemPresentationState(item)]).size).assertEqual(4);
+    });
+    it('never synthesizes a remote host route and preserves usage in the picker', 0, () => {
+      const engines = normalizePluginEngines(JSON.parse('[{"name":"Gem","providerId":"acp-plugin:g:a","reportsUsage":true,'
+        + '"hostModelRouting":{"protocols":["google-generative-ai"]},"availability":{"state":"available"}}]') as Object);
+      engines[0].remoteEnabled = true;
+      const rows = remotePluginRows(engines, 'other', 'B');
+      expect(rows[0].reportsUsage).assertTrue();
+      expect(findPluginEngine(rows, 'acp-plugin:g:a@api') === undefined).assertTrue();
+      expect(findPluginEngine(engines, 'acp-plugin:g:a@api', true) === undefined).assertTrue();
+    });
     it('rejects package traversal and preserves explicit computer links', 0, () => {
       const hash = 'a'.repeat(64);
       const descriptor = JSON.parse('{"entry":"../escape.html","ticket":"' + 'a'.repeat(36)

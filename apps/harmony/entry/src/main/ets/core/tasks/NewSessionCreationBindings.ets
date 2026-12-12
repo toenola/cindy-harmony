@@ -39,7 +39,7 @@ export function bindDurableCreation(params: NewSessionCreationParams, context: c
         const host = params.session.agentDeviceId || device;
         const engines = await app.pluginEngines.load(host);
         if (!current()) return;
-        const engine = findPluginEngine(engines, params.session.providerId);
+        const engine = findPluginEngine(engines, params.session.providerId, !!params.session.agentDeviceId);
         if (engine === undefined || engine.availability !== 'available' || (params.session.agentDeviceId && !engine.remoteEnabled)
           || (engine.providerId.includes('@') ? !acceptsPluginModel(engine, params.session.model)
             : !engine.models.some((model: PluginEngineModel): boolean => model.id === params.session.model))) {
@@ -94,7 +94,7 @@ export function bindDurableCreation(params: NewSessionCreationParams, context: c
       await handled.finish(claimed);
     } else if (claimed) {
       if (ownerCurrent()) await ledger.clear(reservation);
-    }
+    } else await params.discardWorktree?.();
   };
   params.suspendWorktree = (): void => { worktree?.suspend(); worktree = undefined; };
   params.discardWorktree = async (): Promise<void> => {

@@ -1,3 +1,10 @@
+export interface InvokeSignal {
+  aborted: boolean;
+  reason?: Error;
+  addEventListener(name: string, callback: () => void): void;
+  removeEventListener(name: string, callback: () => void): void;
+}
+
 export interface WireCallbacks {
   open(): void;
   message(data: string, binary: boolean): void;

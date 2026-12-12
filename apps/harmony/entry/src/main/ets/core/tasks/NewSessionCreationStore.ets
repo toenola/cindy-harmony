@@ -730,7 +730,7 @@ export class NewSessionCreationStore {
       if (!alreadyAccepted && confirmedSession && task.params.intent?.atomicAttempted) {
         const status = readStr(confirmedSession, 'status');
         if (status === 'archived' || status === 'deleted') {
-          this.finishInactiveCreation(task, confirmedSession);
+          await this.finishInactiveCreation(task, status, confirmedSession);
           return;
         }
         const verdict = await this.probeFirstMessageDelivery(task);
@@ -784,7 +784,8 @@ export class NewSessionCreationStore {
       if (atomic !== undefined) {
         const status = readStr(atomic, 'status');
         if (status === 'deleted' || status === 'archived') {
-          this.finishInactiveCreation(task, exactNewSessionRecord(atomic['session'], task.sessionId));
+          worktreeStarted = false;
+          await this.finishInactiveCreation(task, status, exactNewSessionRecord(atomic['session'], task.sessionId));
           return;
         }
         alreadyAccepted = true;
@@ -928,7 +929,17 @@ export class NewSessionCreationStore {
     }
   }
 
-  private finishInactiveCreation(task: NewSessionCreationTask, session?: Record<string, Object>): void {
+  private async finishInactiveCreation(task: NewSessionCreationTask, status: string, session?: Record<string, Object>): Promise<void> {
+    if (task.params.finishWorktree) {
+      const path = task.params.intent?.worktreePath;
+      const claimed = status === 'archived' && !!path && !!session && readStr(session, 'workingDir') === path;
+      try {
+        await task.params.finishWorktree(claimed);
+      } finally {
+        task.worktreeSettling = false;
+      }
+      if (!this.isCurrent(task)) return;
+    }
     this.inputQueue?.releaseCreation(task.deviceId, task.sessionId, task.firstMessageClientId);
     this.dismiss(task.sessionId, true, false);
     if (session && readStr(session, 'status') === 'archived') this.tasksStore?.upsertSession(task.deviceId, parseSession(session));

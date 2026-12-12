@@ -24,9 +24,9 @@ import {
 import { safeErrorMessage } from '../tasks/TaskModels';
 import { ConnectionAttemptState } from './ConnectionAttemptState';
 import { gunzipInvokeResult } from './InvokeResultGunzip';
-import { listingFlightKey, isControllerCoalescibleListingChannel, isViewPackageBlockRequest, resolveInvokePriority, createInvokeTransfers, InvokeTransfers, PreparedInvokeTransfer } from './portable/index';
+import { InvokeSignal, listingFlightKey, isControllerCoalescibleListingChannel, isViewPackageBlockRequest, resolveInvokePriority, createInvokeTransfers, InvokeTransfers, PreparedInvokeTransfer } from './portable/index';
 import { resolveInvokeTimeoutMs } from './InvokePolicy';
-import { InvokeScheduler, bypassInvokeScheduling, invokePhysicalPeerId } from './InvokeScheduler';
+import { InvokeScheduler, invokeCancelled, bypassInvokeScheduling, invokePhysicalPeerId } from './InvokeScheduler';
 
 export { DlError } from './DlProtocol';
 
@@ -88,6 +88,7 @@ function delay(ms: number): Promise<void> {
 
 /** invoke 参数。 */
 export class DlInvokeOptions {
+  cancelBeforeWrite?: InvokeSignal;
   channel: string = '';
   args: Object[] = [];
   /** 0/缺省 = 使用默认 30s 超时。 */
@@ -705,21 +706,36 @@ export class DlClient {
     const block = isViewPackageBlockRequest(options.channel, options.args);
     const priority = resolveInvokePriority(options.channel, undefined, options.args);
     const deadlineMs = Date.now() + Math.min(timeout, 30_000);
+    const signal = options.cancelBeforeWrite;
+    const remainingPackageMs = (): number => Math.floor(deadlineMs - Date.now());
     const checkBlock = (): void => {
-      if (block && (Date.now() >= deadlineMs || this.invokeScheduler.hasForegroundBacklog(deviceId))) {
+      if (signal?.aborted) throw invokeCancelled(signal);
+      if (block && (remainingPackageMs() <= 0 || this.invokeScheduler.hasForegroundBacklog(deviceId))) {
         throw new DlError('BACKPRESSURE', 'view package block deferred for foreground traffic');
       }
     };
     const waitForBlock = async (): Promise<number> => {
       let delay = 16;
-      while (this.invokeScheduler.hasForegroundBacklog(deviceId) && Date.now() < deadlineMs) {
+      while (this.invokeScheduler.hasForegroundBacklog(deviceId) && remainingPackageMs() > 0) {
+        if (signal?.aborted) throw invokeCancelled(signal);
         options.preSend?.();
         const wait = Math.min(deadlineMs - Date.now(), delay + Math.floor(Math.random() * 16));
-        await new Promise<void>((resolve) => { setTimeout(resolve, wait); });
+        await new Promise<void>((resolve, reject) => {
+          const abort = (): void => {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', abort);
+            if (signal) reject(invokeCancelled(signal));
+          };
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', abort);
+            resolve();
+          }, wait);
+          signal?.addEventListener('abort', abort);
+        });
         delay = Math.min(delay * 2, 128);
       }
       checkBlock();
-      return deadlineMs - Date.now();
+      return remainingPackageMs();
     };
     const scoped = this.scopedPort(deviceId);
     if (scoped !== undefined) {
@@ -733,7 +749,7 @@ export class DlClient {
           if (this.scopedPort(deviceId) !== scoped || identity !== scoped.identity()) throw new DlError('ACCESS_REVOKED', 'shared task identity changed');
           options.preSend?.();
         };
-        const budget = block ? await waitForBlock() : timeout;
+        const budget = block ? remainingPackageMs() : timeout;
         preSend();
         const result = await scoped.invoke(options.channel, options.args, budget, preSend);
         if (this.scopedPort(deviceId) !== scoped || identity !== scoped.identity()) {
@@ -741,7 +757,8 @@ export class DlClient {
         }
         return this.scopedResponse(result);
       };
-      return this.invokeScheduler.run<Envelope>(deviceId, priority === 'background', Math.min(timeout, 30_000), send, priority === 'interactive');
+      const wait = block ? await waitForBlock() : Math.min(timeout, 30_000);
+      return this.invokeScheduler.run<Envelope>(deviceId, priority === 'background', wait, send, priority === 'interactive', signal);
     }
     const lifecycle = this.lifecycleEpoch;
     const account = this.userId;
@@ -764,7 +781,7 @@ export class DlClient {
         options.preSend?.();
       };
       if (block) {
-        const budget = await waitForBlock();
+        const budget = remainingPackageMs();
         return this.requestEnvelope(EnvelopeKind.INVOKE, deviceId, options.channel, options.args, budget, preSend, options.traceRequest);
       }
       const key = JSON.stringify([userId, deviceId, owner]);
@@ -797,9 +814,10 @@ export class DlClient {
       if (!full) return result;
       return decode(full, remaining);
     };
+    const wait = block ? await waitForBlock() : Math.min(timeout, 30_000);
     const dispatch = (): Promise<Envelope> => bypassInvokeScheduling(options.channel, options.args) ? send()
       : this.invokeScheduler.run<Envelope>(deviceId, priority === 'background',
-        Math.min(timeout, 30_000), send, priority === 'interactive');
+        wait, send, priority === 'interactive', signal);
     // Per-call fences and trace hooks belong to the caller, never to a coalesced operation.
     if (options.preSend || options.traceRequest) return dispatch();
     const listing = SESSION_READS.includes(options.channel) ? JSON.stringify([options.channel, options.args])

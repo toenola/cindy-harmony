@@ -1,4 +1,4 @@
-import { resolveInvokePriority } from './portable/index';
+import { InvokeSignal, resolveInvokePriority } from './portable/index';
 import { DlError } from './DlProtocol';
 
 const MAX_ACTIVE = 12;
@@ -42,6 +42,10 @@ export function invokePhysicalPeerId(peerId: string): string {
   }
 }
 
+export function invokeCancelled(signal: InvokeSignal): Error {
+  return signal.reason ?? new DlError('NOT_CONNECTED', 'view package transfer cancelled');
+}
+
 class InvokeJob {
   peerId: string = '';
   background: boolean = false;
@@ -70,7 +74,9 @@ export class InvokeScheduler {
     return state !== undefined && (state.interactive > 0 || state.jobs.some((job: InvokeJob) => !job.background));
   }
 
-  run<T>(peerId: string, background: boolean, waitMs: number, run: () => Promise<T>, interactive: boolean = false): Promise<T> {
+  run<T>(peerId: string, background: boolean, waitMs: number, run: () => Promise<T>, interactive: boolean = false,
+    signal?: InvokeSignal): Promise<T> {
+    if (signal?.aborted) return Promise.reject(invokeCancelled(signal));
     const deviceId = invokePhysicalPeerId(peerId);
     let peer = this.peers.get(deviceId);
     if (peer === undefined) {
@@ -88,11 +94,23 @@ export class InvokeScheduler {
       job.peerId = peerId;
       job.background = background;
       job.interactive = interactive;
+      const abort = (): void => {
+        const index = state.jobs.indexOf(job);
+        if (index < 0 || !signal) return;
+        state.jobs.splice(index, 1);
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+        reject(invokeCancelled(signal));
+        this.drain(deviceId, state);
+      };
+      signal?.addEventListener('abort', abort);
       job.cancel = (error: DlError): void => {
+        signal?.removeEventListener('abort', abort);
         if (timer >= 0) clearTimeout(timer);
         reject(new DlError(error.code, error.message));
       };
       job.start = (): void => {
+        signal?.removeEventListener('abort', abort);
         if (timer >= 0) clearTimeout(timer);
         if (this.now() - queuedAt >= waitMs) {
           reject(new DlError('BACKPRESSURE', 'remote invoke expired before dispatch'));

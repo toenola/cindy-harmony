@@ -140,7 +140,7 @@ export class PluginEngineStore {
     const scope = this.syncScope();
     const rows = await this.load(device, true);
     if (scope !== this.owner() || !this.fresh.has(device) || this.engines.get(device) !== rows) return false;
-    const engine = findPluginEngine(rows, provider);
+    const engine = findPluginEngine(rows, provider, remote);
     return engine?.availability === 'available' && (!remote || engine.remoteEnabled)
       && acceptsPluginModel(engine, model);
   }

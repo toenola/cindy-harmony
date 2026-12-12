@@ -11,6 +11,7 @@ import {
   RenderThinkingItem,
   RenderTodoCardItem,
   RenderToolGroupItem,
+  RenderToolMediaItem,
   RenderToolItem,
   RenderWorkGroupItem,
 } from '../core/messages/MessageRender';
@@ -297,6 +298,10 @@ export function messageListItemPresentationState(item: RenderItem): string {
   }
   if (item.type === 'agent_task') {
     return `agent:${agentTaskPresentationState(item as RenderAgentTaskItem)}`;
+  }
+  if (item.type === 'tool_media') {
+    const media = item as RenderToolMediaItem;
+    return 'media:' + textRevision(JSON.stringify([media.cardIds, media.images, media.media]));
   }
   if (item.type === 'tool_group') {
     const group = item as RenderToolGroupItem;

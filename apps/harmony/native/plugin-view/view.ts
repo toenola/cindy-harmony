@@ -21,15 +21,20 @@ function localFile(value: unknown, depth = 0): boolean {
     || Object.values(obj).some(child => localFile(child, depth + 1));
 }
 
+let packageOwner = { scope: '' };
+
 export class PluginView {
+  private owner: object;
   private controller: McpAppController;
   private abort = new AbortController();
   private files = new Map<string,{mime:string,body?:string,bytes?:ArrayBuffer,policy:string}>();
   private resource = '';
   private height = new McpAppHeightGuard(() => {});
-  constructor(private device: string, session: string, client: string, private key: string,
-    private invoke: (input: object, timeout?: number) => Promise<unknown>, inject: (script: string) => void,
+  constructor(scope: string, private device: string, session: string, client: string, private key: string,
+    private invoke: (input: object, timeout?: number, signal?: AbortSignal) => Promise<unknown>, inject: (script: string) => void,
     private fail: (update:boolean) => void, resize: (height: number) => void, openLink: (url: string) => void) {
+    if (packageOwner.scope !== scope) packageOwner = { scope };
+    this.owner = packageOwner;
     this.controller = new McpAppController((_id, request) =>
       invoke(request.op === 'open' ? {...request,viewPackage:1} : request),
       session, client, message => {
@@ -41,14 +46,20 @@ export class PluginView {
         const value = message.params?.height;
         if (message.method === 'ui/notifications/size-changed' && typeof value === 'number' && value > 0 && Number.isFinite(value))
           resize(this.height.accept(value));
-      }, error => fail(/MCP_APP_(WEBVIEW_UPDATE_REQUIRED|INITIALIZATION_TIMEOUT)/.test(String(error))), async (url,current) => {
+      }, error => fail(/MCP_APP_WEBVIEW_UPDATE_REQUIRED/.test(String(error))), async (url,current) => {
         if (!current?.() || this.abort.signal.aborted || !url.startsWith('cindy://session/')) throw Error('MCP_APP_LINK_NOT_AUTHORIZED');
         openLink(url);
       });
   }
+  private hostContext(theme: string, locale: string) {
+    return { platform: 'mobile', theme, locale, 'cindy/open-link': true,
+      deviceCapabilities:{touch:true,hover:false}, containerDimensions:{maxHeight:MCP_APP_MAX_HEIGHT} };
+  }
+  context(theme: string, locale: string) {
+    void this.controller.context(this.hostContext(theme, locale)).catch(() => {});
+  }
   async open(proxy: string, origin: string, theme: string, locale: string) {
-    const doc = await this.controller.open({ platform: 'mobile', theme, locale, 'cindy/open-link': true,
-      deviceCapabilities:{touch:true,hover:false}, containerDimensions:{maxHeight:MCP_APP_MAX_HEIGHT} });
+    const doc = await this.controller.open(this.hostContext(theme, locale));
     if (!doc || doc.transport === 'sandbox' || this.abort.signal.aborted) throw Error('MCP_APP_INVALID_DOCUMENT');
     const descriptor = doc.viewPackage;
     let html = doc.html;
@@ -58,9 +69,9 @@ export class PluginView {
       assertMobileViewPackage(descriptor);
       if (html) throw Error('MCP_APP_INVALID_VIEW_PACKAGE');
       const fields = {viewId: doc.viewId, ticket: descriptor.ticket};
-      const content = await mobileViewPackages.get(this, this.device, descriptor, this.abort.signal,
-        (offset, timeout) => this.invoke({op:'package-read',...fields,offset},timeout));
-      if (this.abort.signal.aborted || (await this.invoke({op:'package-ready',...fields},2600) as {ok?:boolean})?.ok !== true
+      const content = await mobileViewPackages.get(this.owner, this.device, descriptor, this.abort.signal,
+        (offset, timeout, signal) => this.invoke({op:'package-read',...fields,offset},timeout,signal));
+      if (this.abort.signal.aborted || (await this.invoke({op:'package-ready',...fields},2600,this.abort.signal) as {ok?:boolean})?.ok !== true
         || this.abort.signal.aborted) throw Error('MCP_APP_VIEW_UNAVAILABLE');
       const path = (name:string) => origin + '/__cindy/assets/' + name.split('/').map(encodeURIComponent).join('/');
       this.resource = path(content.entry);
@@ -149,8 +160,11 @@ export class PluginActions {
       if (this.closed || epoch !== this.epoch || pageId !== this.pageId) return;
       const latest = result?.notifications?.map((row:any) => typeof row?.text === 'string' ? row.text.trim() : '').filter(Boolean).pop();
       if (latest) this.notice(latest);
-    }).catch(() => {}).finally(() => {
-      if (!this.closed && epoch === this.epoch) this.timer = setTimeout(() => this.poll(epoch),1000);
+    }).catch(error => {
+      if (!this.closed && this.pageId === pageId && error instanceof Error && error.message.startsWith('[NOT_FOUND] '))
+        this.pageId = '';
+    }).finally(() => {
+      if (!this.closed && this.pageId && epoch === this.epoch) this.timer = setTimeout(() => this.poll(epoch),1000);
     });
   }
   async select(id:string) {

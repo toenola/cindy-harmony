@@ -30,9 +30,10 @@ if (typeof globalThis.AbortController !== 'function') globalThis.AbortController
   signal = { aborted: false, listeners: new Set(),
     addEventListener(name, fn) { if (name === 'abort') this.listeners.add(fn); },
     removeEventListener(name, fn) { this.listeners.delete(fn); } };
-  abort() {
+  abort(reason) {
     if (this.signal.aborted) return;
     this.signal.aborted = true;
+    this.signal.reason = reason;
     this.signal.listeners.forEach(fn => fn());
     this.signal.listeners.clear();
   }
