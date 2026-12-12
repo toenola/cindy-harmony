@@ -8,7 +8,7 @@ import { AgentNetRejection, RelayRoute } from '../core/device-link/RelayRoute';
 import { RelayEnrollment, RelayEnrollmentAccount } from '../core/device-link/RelayEnrollment';
 import { parseRelayJoinLink } from '../core/device-link/RelayJoinLink';
 import { harmonyV12String } from '../core/HarmonyStrings';
-import { agentNetRejectionNoticeShown, agentNetRejoinSheetMode } from '../core/device-link/AgentNetRejectionPresentation';
+import { REENROLLMENT_APPROVAL, agentNetRejectionNoticeShown, agentNetRejoinSheetMode } from '../core/device-link/AgentNetRejectionPresentation';
 import { UI_FONT_TITLE_S, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN, uiFontSize } from './UiKit';
 
 const RELAY_SETTINGS_ROW_MIN_HEIGHT = 48;
@@ -183,7 +183,7 @@ export struct RelaySettingsPanel {
     const message = error instanceof Error ? error.message : '';
     const safe = /^[A-Z][A-Z0-9_]{2,100}$/.test(message) ? message : (error instanceof Error ? error.name : 'UNKNOWN');
     hilog.warn(0, 'CindyRelay', 'join stage=%{public}s code=%{public}s', this.phase, safe);
-    this.issue = this.label(relayJoinErrorKey(safe, this.sheetMode === 'offer'));
+    this.issue = this.label(safe === REENROLLMENT_APPROVAL ? 'relay_reenrollment' : relayJoinErrorKey(safe, this.sheetMode === 'offer'));
   }
   private cancel(): void {
     this.generation += 1;
@@ -348,7 +348,7 @@ export struct RelaySettingsPanel {
     Row({ space: 8 }) {
       SymbolGlyph($r('sys.symbol.exclamationmark_triangle')).fontSize(uiFontSize(16))
         .fontColor([$r('app.color.warn')]).flexShrink(0)
-      Text(this.label('relay_agent_net_rejected')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary'))
+      Text(this.label(this.rejectionCode === REENROLLMENT_APPROVAL ? 'relay_reenrollment' : 'relay_agent_net_rejected')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary'))
         .layoutWeight(1)
       if (withAction) {
         Button(this.label('relay_rejoin')).buttonStyle(ButtonStyleMode.TEXTUAL)

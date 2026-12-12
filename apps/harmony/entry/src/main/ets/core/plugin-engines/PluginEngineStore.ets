@@ -1,7 +1,7 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { DlError } from '../device-link/DlProtocol';
 import {
-  PluginEngine, PluginEngineModel, PluginUsage, findPluginEngine, remotePluginRows, normalizePluginEngines, normalizePluginUsage, pluginEngineKey,
+  PluginEngine, PluginEngineModel, PluginUsage, acceptsPluginModel, findPluginEngine, remotePluginRows, normalizePluginEngines, normalizePluginUsage, pluginEngineKey,
 } from './PluginEngines';
 
 export class PluginPickerPeer {
@@ -142,7 +142,7 @@ export class PluginEngineStore {
     if (scope !== this.owner() || !this.fresh.has(device) || this.engines.get(device) !== rows) return false;
     const engine = findPluginEngine(rows, provider);
     return engine?.availability === 'available' && (!remote || engine.remoteEnabled)
-      && (model === 'default' || engine.models.some((row: PluginEngineModel): boolean => row.id === model));
+      && acceptsPluginModel(engine, model);
   }
 
   async loadPicker(host: string, peers: PluginPickerPeer[], current: () => boolean,

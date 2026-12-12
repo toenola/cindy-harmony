@@ -155,6 +155,7 @@ export class StreamingMessage {
   /** maker:event 顶层持久消息身份；用于只清理真正对应的 live 投影。 */
   persistId: string = '';
   replyToClientId: string = '';
+  textFinal: boolean = false;
   /** 正文 delta 累积。 */
   text: string = '';
   /** 流式 tool 行（tool_use 事件增量，按 toolUseId 去重）。 */
@@ -2036,6 +2037,13 @@ export class MessageStore {
       if (delta.length === 0) {
         return true;
       }
+      const final = data['isFinal'] === true;
+      const snapshot = data['isFinal'] === false && data['isFullText'] === true;
+      const truncated = ev['__deviceLinkTruncated'] === true || data['__deviceLinkTruncated'] === true;
+      if (snapshot && truncated) return true;
+      if ((snapshot || final) && persistId && this.messagesBySession.get(sessionId)?.some((row: RemoteMessage): boolean =>
+        row.role === 'assistant' && !row.localOnly && !row.isStreaming && row.agentMeta['remoteContentTruncated'] !== true
+          && (row.id === persistId || row.clientId === persistId))) return true;
       const active = this.streamingBySession.get(sessionId);
       const startsNewProjection = active !== undefined && (active.finished
         || (persistId.length > 0 && active.persistId.length > 0
@@ -2044,7 +2052,12 @@ export class MessageStore {
       const s = this.ensureStreaming(sessionId, persistId);
       const replyToClientId = readStr(readObj(ev, 'agentMeta'), 'replyToClientId');
       if (replyToClientId) s.replyToClientId = replyToClientId;
-      s.text += delta;
+      s.textFinal = final;
+      if (final) {
+        if (!s.text || (!truncated && (data['isFullText'] === true || delta.startsWith(s.text)))) s.text = delta;
+      } else {
+        s.text = snapshot ? delta : s.text + delta;
+      }
       if (startsNewProjection) this.notify();
       else this.scheduleTextDeltaNotification(sessionId);
       return true;
@@ -2812,7 +2825,7 @@ export class MessageStore {
       tm.content = sanitizeStreamingOutput(s.text);
       const replyToClientId = s.replyToClientId || readStr(known?.agentMeta, 'replyToClientId');
       if (replyToClientId) tm.agentMeta['replyToClientId'] = replyToClientId;
-      tm.isStreaming = isStreaming;
+      tm.isStreaming = isStreaming && !s.textFinal;
       tmp.push(tm);
     }
     return base.concat(tmp).sort(sortMessagesAsc);

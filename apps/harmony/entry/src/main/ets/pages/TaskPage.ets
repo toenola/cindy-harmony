@@ -1,3 +1,6 @@
+import { PluginResultCard } from '../components/PluginResultCard';
+import { PluginViewCard } from '../components/PluginViewCard';
+import { SafetyRetry, isProviderSafetyRefusalError } from '../core/messages/portable/safety';
 import { attachCompanionReplyQuotes } from '../core/messages/CompanionReplyQuote';
 import { invokeErrorCode } from '../core/device-link/InvokeError';
 import { selectSessionAntigravityQuota } from '../core/plugin-engines/PluginQuotaSelection';
@@ -58,6 +61,7 @@ import { uiAccessibleString } from '../components/common/UiAccessibility';
 import { UI_FONT_TITLE_S, UI_FONT_CAPTION, UI_FONT_CAPTION_SMALL, UI_TOUCH_TARGET_MIN } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
+import { pickerEngines } from '../core/plugin-engines/HostPluginPicker';
 import { PluginEngine, PluginEngineModel, pluginChoiceKey, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption } from '../core/ComposerCatalog';
 import { SPLIT_HANDLE_THRESHOLD_VP } from '../components/common/SplitHandleInteraction';
@@ -1618,6 +1622,8 @@ export struct TaskPageContent {
         this.requestCatalogRefresh();
       }
       if (device !== this.deviceId) return;
+      if (channel === 'link-closed') this.markCatalogOffline();
+      if (channel === 'link-opened' && this.catalogWasOffline) this.requestCatalogRefresh();
       if (channel === 'maker:model-favorites:changed' && this.composerModelPopupOpen && !this.pickerFavoritesBusy) {
         void this.refreshPickerFavorites();
       }
@@ -2177,6 +2183,42 @@ export struct TaskPageContent {
     this.queueAbortPending = projection.queueAbortPending;
     this.usageLimitWaitState = AppServices.instance.inputQueue.getUsageLimitWaitState(this.sessionId, this.deviceId);
     this.queueInteractionLocked = hasBlockingQueueInteractionLock(projection);
+    this.syncSafetyRetry();
+  }
+
+  private safetyRetry: SafetyRetry = new SafetyRetry();
+  @State private safetyStatus: string = '';
+
+  private syncSafetyRetry(): void {
+    const projection = AppServices.instance.inputQueue.getProjection(this.sessionId, this.deviceId);
+    const live = !!projection.error && isProviderSafetyRefusalError(projection.error, projection.errorReason);
+    const tail = projection.error ? null : this.tailPresentation();
+    const session = this.session();
+    const binding = this.routingSession.binding;
+    const surface = this.sessionStreaming || this.tailContinuationInFlight() ? ''
+      : live ? 'live' : tail?.safetyRefusal ? 'tail' : '';
+    this.safetyStatus = this.safetyRetry.sync(JSON.stringify([this.deviceId, this.sessionId, this.pageLifecycleGeneration,
+      session?.activeTurnStartedAt]), session?.model ?? '', surface, live ? projection.errorInstanceId : '',
+      live ? projection.errorPersistId : tail?.clientId ?? '', projection.recoveryClientId, projection.tailRecoveryId,
+      binding?.pendingSwitch ? binding.routeId : '', this.contextRpcBusy || this.routingBusy);
+  }
+
+  private chooseSafetyModel(): void {
+    this.syncSafetyRetry();
+    if (this.safetyStatus !== 'refused' || this.queueActionBlocked()) return;
+    this.openComposerControlPopup('model');
+    if (this.composerModelPopupOpen) this.safetyRetry.arm();
+  }
+
+  private finishSafetySwitch(captured: Object | null, model: string, ticket: ModelRoutingTicket | null): void {
+    if (!captured) return;
+    this.syncSafetyRetry();
+    const surface = this.safetyRetry.accept(captured, model, ticket?.routeId ?? '');
+    this.syncSafetyRetry();
+    if (!surface || this.queueActionBlocked() || this.sessionStreaming) return;
+    if (surface === 'tail') this.continueSessionTail();
+    else if (this.queueErrorRetryText) this.retryQueueError(this.queueTailRecoveryId, true, this.queueRecoveryClientId);
+    else this.continueQueueError();
   }
 
   private queueContextOverflow(): boolean {
@@ -2345,6 +2387,7 @@ export struct TaskPageContent {
 
   private markCatalogOffline(): void {
     this.catalogWasOffline = true;
+    this.pluginPickerGeneration++;
     this.catalogRefresh.reset();
     this.capabilityLease.retain();
     this.providerLease.retain();
@@ -2370,7 +2413,9 @@ export struct TaskPageContent {
   private requestCatalogRefresh(): void {
     this.catalogRefresh.request(async (): Promise<void> => {
       if (this.detailMounted && this.paneActive && this.catalogPeerOnline !== false && !this.deviceDisabled && AppServices.instance.client.getStatus() === 'online') {
+        const reconnect = this.catalogWasOffline;
         this.catalogWasOffline = false;
+        if (reconnect && this.composerModelPopupOpen) this.openPickerExtras();
         await this.loadComposerCapabilities();
       }
     });
@@ -2948,7 +2993,8 @@ export struct TaskPageContent {
     labels.favorites = this.v12String('v143_ui_source_favorites');
     labels.smart = this.v12String('v143_ui_source_smart');
     return modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.deviceId, this.pickerHostName()),
-      this.pickerPluginRows, this.deviceId, this.pickerHostName(),
+      pickerEngines(this.pickerPluginRows, this.pickerAllOptions()).filter((engine: PluginEngine): boolean =>
+        !engine.providerId.includes('@')), this.deviceId, this.pickerHostName(),
       this.pickerFavoritesReady && this.pickerFavoriteItems.length > 0,
       (this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0,
       labels);
@@ -3379,7 +3425,7 @@ export struct TaskPageContent {
   }
 
   private openComposerControlPopup(page: string): void {
-    if (page === 'model') void this.loadRouting();
+    if (page === 'model') { this.safetyRetry.cancel(); void this.loadRouting(); }
     if ((page === 'model' || page === 'agent') && this.runtimeRouteLocked()) {
       uiToast(this.getUIContext(), this.v12String('v132_remote_runtime_read_only'));
       return;
@@ -3512,6 +3558,7 @@ export struct TaskPageContent {
     if (page === 'permission') this.composerPermissionPopupOpen = false;
     if (page === 'agent') this.composerAgentPopupOpen = false;
     if (page === 'model') {
+      this.safetyRetry.cancel();
       this.composerModelPopupOpen = false;
       this.modelEffortPickerKey = '';
       this.creationModelRecovery = false;
@@ -3667,9 +3714,8 @@ export struct TaskPageContent {
     const executionDevice = routedAcpExecutionDevice(route.agentDeviceId, this.deviceId);
     const host = executionDevice || this.deviceId;
     const engines = await AppServices.instance.pluginEngines.load(host);
-    assertAcpSwitchCapabilities(route.providerId, engines.find((entry: PluginEngine): boolean =>
-      entry.providerId === route.providerId) ?? null);
     const engine = routedAcpEngine(route, engines, executionDevice.length > 0);
+    assertAcpSwitchCapabilities(route.providerId, engine);
     const option = new ComposerModelOption();
     option.id = route.model;
     const model = engine.models.find((candidate: PluginEngineModel): boolean => candidate.id === route.model);
@@ -3824,6 +3870,8 @@ export struct TaskPageContent {
       uiToast(this.getUIContext(), this.v12String('v139_route_unavailable')); return;
     }
     const lifecycleGeneration = this.pageLifecycleGeneration;
+    this.syncSafetyRetry();
+    const refusal = this.safetyRetry.capture();
     const targetAgent = option.pickerHarness === 'acp' ? 'acp'
       : this.modelAgentTab.length > 0 ? this.modelAgentTab : this.currentAgentTab();
     const currentAgent = this.currentAgentTab();
@@ -3874,6 +3922,7 @@ export struct TaskPageContent {
               await AppServices.instance.modelRouting.bindOfferAfterSwitch(host, session.id, offer);
               this.retryQueueError(expectedTailRecoveryId, true, confirmedRecoveryClientId);
             }
+            if (!offer) this.finishSafetySwitch(refusal, option.id, ticket);
           });
       } catch (e) {
         if (this.isCurrentPageLifecycle(lifecycleGeneration)) {
@@ -4028,6 +4077,10 @@ export struct TaskPageContent {
         await AppServices.instance.modelRouting.bindOfferAfterSwitch(this.deviceId, this.sessionId, offer);
         this.retryQueueError(expectedTailRecoveryId, true, confirmedRecoveryClientId);
       } else if (this.routingSession.binding !== null) await this.stopRouting();
+      const receipt = recordOrEmpty(result);
+      if (!offer && receipt['accepted'] !== false && receipt['superseded'] !== true && receipt['previousSettingsRetained'] !== true) {
+        this.finishSafetySwitch(refusal, option.id, ticket);
+      }
       if (result !== undefined && result !== null && typeof result === 'object' && !Array.isArray(result)
         && readBool(result as Record<string, Object>, 'deferred', false)) {
         if (!staged) uiToast(this.getUIContext(), '将在当前运行结束后切换模型');
@@ -5302,6 +5355,7 @@ export struct TaskPageContent {
     const nextTailToken = this.renderTailToken(nextItems);
     const tailChanged = previousTailToken.length > 0 && previousTailToken !== nextTailToken;
     this.sessionStreaming = streaming;
+    this.syncSafetyRetry();
     this.syncGenerationStatus();
     if (streaming) this.tailInterruptAcked = true;
     this.syncWorkClock(streaming);
@@ -5410,7 +5464,7 @@ export struct TaskPageContent {
     }
     if (item.type === 'tool_media') {
       const media = item as RenderToolMediaItem;
-      return `${item.key}:media:${media.images.length}`;
+      return `${item.key}:media:${media.images.length}:${JSON.stringify(media.cardIds)}`;
     }
     if (item.type === 'agent_task') {
       const task = item as RenderAgentTaskItem;
@@ -6372,7 +6426,7 @@ export struct TaskPageContent {
     const presentation = this.tailPresentation();
     const session = this.session();
     if (presentation === null || session === undefined || this.tailBannerBusy
-      || (!presentation.retryable && !presentation.interrupted)) return;
+      || (!presentation.retryable && !presentation.interrupted && !(presentation.safetyRefusal && this.safetyStatus === 'switched'))) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
@@ -10150,7 +10204,10 @@ export struct TaskPageContent {
           .fontColor($r('app.color.danger'))
           .width('100%')
         Row({ space: 8 }) {
-          if (this.queueCanContinueError && !this.sessionStreaming) {
+          if (this.safetyStatus === 'refused') {
+            TaskQueueBannerAction({ label: '换模型并重试', actionEnabled: !this.queueActionBlocked() && !this.contextRpcBusy
+              && !this.routingBusy && !this.runtimeRouteLocked(), action: () => this.chooseSafetyModel() })
+          } else if (this.queueCanContinueError && !this.sessionStreaming) {
             TaskQueueBannerAction({ label: this.v12String('v131_continue'),
               actionEnabled: !this.queueActionBlocked(), action: () => this.continueQueueError() })
           } else if (!this.queueContextOverflow() && (this.queueTailRecoveryAction.length === 0 || this.queueRetryAvailable())) {
@@ -10245,7 +10302,10 @@ export struct TaskPageContent {
             ? $r('app.color.text_secondary') : $r('app.color.danger'))
           .width('100%')
         Row({ space: 8 }) {
-          if (this.tailPresentation()?.retryable === true
+          if (this.tailPresentation()?.safetyRefusal && this.safetyStatus === 'refused') {
+            TaskQueueBannerAction({ label: '换模型并重试', actionEnabled: !this.tailBannerBusy && !this.deviceDisabled
+              && !this.contextRpcBusy && !this.routingBusy && !this.runtimeRouteLocked(), action: () => this.chooseSafetyModel() })
+          } else if (this.tailPresentation()?.retryable === true || this.safetyStatus === 'switched'
             || this.tailPresentation()?.interrupted === true) {
             TaskQueueBannerAction({ label: this.tailPresentation()?.interrupted === true ? '继续任务' : '重试',
               actionEnabled: !this.tailBannerBusy && !this.deviceDisabled, action: () => this.continueSessionTail() })
@@ -11142,7 +11202,7 @@ export struct TaskPageContent {
 
   private filteredPickerPluginRows(): PluginEngine[] {
     const query = this.pickerModelSearch.trim().toLowerCase();
-    return filterPluginsBySource(this.pickerPluginRows, this.pickerEffectiveSource(), this.deviceId).filter((engine: PluginEngine): boolean =>
+    return filterPluginsBySource(pickerEngines(this.pickerPluginRows, this.pickerAllOptions()), this.pickerEffectiveSource(), this.deviceId).filter((engine: PluginEngine): boolean =>
       engine.name.toLowerCase().includes(query) || engine.providerId.toLowerCase().includes(query)
       || engine.deviceName.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
         model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query)));
@@ -11173,7 +11233,7 @@ export struct TaskPageContent {
       }
       }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
         .opacity(engine.availability === 'available' ? 1 : 0.6)
-    }, (engine: PluginEngine) => pluginChoiceKey(engine))
+    }, (engine: PluginEngine) => pluginChoiceKey(engine) + JSON.stringify(engine.models) + engine.availability)
   }
 
   private pickerCompatibleHarnesses(option: ComposerModelOption): ComposerModelOption[] {
@@ -11325,7 +11385,7 @@ export struct TaskPageContent {
             quotaHints: modelRouteQuotaHints(this.routingSnapshot.catalog, this.deviceId, this.modelQuotaValues, modelQuotaCopy(this.getUIContext().getHostContext())),
             binding: this.routingSession.binding,
             sessionError: this.routingSession.error ? this.v12String('v139_route_unavailable') : '',
-            offer: this.queueErrorRetryText && !this.queueActionBlocked() ? this.routingSession.offer : null,
+            offer: !this.safetyStatus && this.queueErrorRetryText && !this.queueActionBlocked() ? this.routingSession.offer : null,
             onFallback: (): void => { void this.acceptRoutingOffer(); },
             labels: modelRoutingLabels(this.getUIContext().getHostContext()),
             busy: this.routingBusy || this.contextRpcBusy || this.runtimeRouteLocked(),
@@ -11635,6 +11695,15 @@ export struct TaskPageContent {
         } else if ((item as RenderMessageItem).message !== undefined
           && (item as RenderMessageItem).message?.systemCardType === 'auto-resume') {
           this.autoResumeBlock(item as RenderMessageItem)
+        } else if ((item as RenderMessageItem).message?.systemCardType === 'mcp-app') {
+          PluginViewCard({
+            device: this.deviceId, session: this.sessionId, active: this.paneActive,
+            client: (item as RenderMessageItem).message?.clientId ?? '',
+            title: readStr((item as RenderMessageItem).message?.systemCardData, 'title'),
+            fallback: readStr((item as RenderMessageItem).message?.systemCardData, 'fallbackText'),
+            initialHeight: readNum((item as RenderMessageItem).message?.systemCardData, 'initialHeight', 320),
+            navigate: (target: TaskSourceTarget): void => this.openTaskSource(target)
+          })
         } else if ((item as RenderMessageItem).message?.systemCardType.length) {
           this.systemCardBlock(item as RenderMessageItem)
         } else {
@@ -12182,9 +12251,16 @@ export struct TaskPageContent {
   @Builder
   toolMediaBlock(item: RenderToolMediaItem) {
     Column({ space: 6 }) {
-      Text('媒体结果')
-        .fontSize(uiFontSize(12))
-        .fontColor($r('app.color.text_tertiary'))
+      ForEach(item.cardIds, (id: string) => {
+        PluginResultCard({ device: this.deviceId, session: this.sessionId, callId: id, active: this.paneActive,
+          navigate: (target: TaskSourceTarget): void => this.openTaskSource(target),
+          external: (url: string): void => this.openUrl(url) })
+      }, (id: string): string => JSON.stringify([this.deviceId, this.sessionId, id]))
+      if (item.images.length || item.media.length) {
+        Text('媒体结果')
+          .fontSize(uiFontSize(12))
+          .fontColor($r('app.color.text_tertiary'))
+      }
       if (item.images.length > 0) {
         List({ space: 8 }) {
           ForEach(item.images, (ref: RemoteImageRef) => {

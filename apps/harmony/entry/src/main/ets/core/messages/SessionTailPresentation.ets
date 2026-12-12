@@ -1,19 +1,32 @@
+import { isProviderSafetyRefusalError } from './portable/safety';
 import { invokeErrorCode } from '../device-link/InvokeError';
 import { readStr, RemoteMessage, RemoteSession } from '../tasks/TaskModels';
 
+const CONTINUE_COMMON =
+  ' Review the conversation above to determine how far the task progressed,' +
+  ' then continue from where it left off.' +
+  ' Do not repeat steps that already completed and had external effects' +
+  ' (messages or comments already sent, commits already pushed, files already written).';
+
+export const INTERRUPTED_TOOL_RESULT_GUIDANCE =
+  'If the interruption left the last tool call marked as failed, interrupted, canceled, or \'rejected by user\',' +
+  ' that result came from the interruption, not from the user: check what actually took effect,' +
+  ' then continue without asking the user about it.';
+
 export const CONTINUE_AFTER_APP_EXIT_PROMPT =
-  '[UI_ACTION_TRIGGER] The previous turn was interrupted because the app exited mid-run.'
-  + ' Review the conversation above to determine how far the task progressed,'
-  + ' then continue from where it left off.'
-  + ' Do not repeat steps that already completed and had external effects'
-  + ' (messages or comments already sent, commits already pushed, files already written).';
+  `[UI_ACTION_TRIGGER] The previous turn was interrupted because the app exited mid-run.` +
+  CONTINUE_COMMON;
 
 export const CONTINUE_AFTER_ERROR_PROMPT =
-  '[UI_ACTION_TRIGGER] The previous turn errored partway through.'
-  + ' Review the conversation above to determine how far the task progressed,'
-  + ' then continue from where it left off.'
-  + ' Do not repeat steps that already completed and had external effects'
-  + ' (messages or comments already sent, commits already pushed, files already written).';
+  `[UI_ACTION_TRIGGER] The previous turn errored partway through.` +
+  CONTINUE_COMMON;
+
+const REMOTE_RUN_ENDED_CONTINUATION_BASE =
+  `[UI_ACTION_TRIGGER] The connection to the device executing this task was interrupted and the remote run has ended. The previous turn may or may not have completed.` +
+  CONTINUE_COMMON;
+
+export const CONTINUE_AFTER_REMOTE_RUN_ENDED_PROMPT =
+  `${REMOTE_RUN_ENDED_CONTINUATION_BASE} ${INTERRUPTED_TOOL_RESULT_GUIDANCE}`;
 
 export class SessionTailPresentation {
   kind: string = '';
@@ -22,12 +35,15 @@ export class SessionTailPresentation {
   guidance: string = '';
   providerId: string = '';
   interrupted: boolean = false;
+  safetyRefusal: boolean = false;
   retryable: boolean = true;
   contextOverflow: boolean = false;
 }
 
 export function isContinuationText(text: string): boolean {
-  return text === CONTINUE_AFTER_APP_EXIT_PROMPT || text === CONTINUE_AFTER_ERROR_PROMPT;
+  return [CONTINUE_AFTER_APP_EXIT_PROMPT, CONTINUE_AFTER_ERROR_PROMPT,
+    REMOTE_RUN_ENDED_CONTINUATION_BASE, CONTINUE_AFTER_REMOTE_RUN_ENDED_PROMPT]
+    .some((prompt: string): boolean => text === prompt || text.startsWith(prompt + '\n\n[CINDY_RECOVERY_CHECKPOINT v1]'));
 }
 
 export function findErrorTailClientId(messages: RemoteMessage[]): string {
@@ -65,12 +81,13 @@ export function deriveSessionTailPresentation(
     out.kind = 'error-tail';
     out.clientId = clientId;
     out.text = content.text;
+    out.safetyRefusal = isProviderSafetyRefusalError(content.text, content.reason);
     out.guidance = agentErrorGuidance(content.text, content.reason);
     out.providerId = content.providerId || readStr(message.agentMeta, 'errorProviderId').trim();
     out.interrupted = content.reason === 'app-exit-interrupted';
     out.contextOverflow = isAgentContextOverflow(content.text, content.reason);
-    out.retryable = !out.contextOverflow && !isNonRetryableError(content.text) && out.guidance !== 'v151_companion_model_required';
-    if (!out.retryable && !out.contextOverflow && !out.guidance) out.text = nonRetryableGuidance(content.text);
+    out.retryable = !out.safetyRefusal && !out.contextOverflow && !isNonRetryableError(content.text) && out.guidance !== 'v151_companion_model_required';
+    if (!out.safetyRefusal && !out.retryable && !out.contextOverflow && !out.guidance) out.text = nonRetryableGuidance(content.text);
     return out;
   }
   if (interruptAcked || session === undefined || session.activeTurnStartedAt <= 0) return null;

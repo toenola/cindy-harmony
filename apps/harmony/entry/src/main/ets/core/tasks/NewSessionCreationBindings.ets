@@ -1,4 +1,4 @@
-import { PluginEngine, PluginEngineModel, pluginEngineKey } from '../plugin-engines/PluginEngines';
+import { findPluginEngine, PluginEngineModel, acceptsPluginModel } from '../plugin-engines/PluginEngines';
 import { common } from '@kit.AbilityKit';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
 import type { AppServices } from '../AppServices';
@@ -38,11 +38,10 @@ export function bindDurableCreation(params: NewSessionCreationParams, context: c
         const host = params.session.agentDeviceId || device;
         const engines = await app.pluginEngines.load(host);
         if (!current()) return;
-        const engine = engines.find((row: PluginEngine): boolean =>
-          pluginEngineKey(row.providerId) === pluginEngineKey(params.session.providerId)
-          && (!params.session.agentDeviceId || row.remoteEnabled));
-        if (engine === undefined || engine.availability !== 'available'
-          || !engine.models.some((model: PluginEngineModel): boolean => model.id === params.session.model)) {
+        const engine = findPluginEngine(engines, params.session.providerId);
+        if (engine === undefined || engine.availability !== 'available' || (params.session.agentDeviceId && !engine.remoteEnabled)
+          || (engine.providerId.includes('@') ? !acceptsPluginModel(engine, params.session.model)
+            : !engine.models.some((model: PluginEngineModel): boolean => model.id === params.session.model))) {
           throw new NewSessionModelUnavailable(preparation.unavailableText);
         }
       }

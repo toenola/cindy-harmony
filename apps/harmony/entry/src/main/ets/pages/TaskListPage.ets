@@ -362,6 +362,23 @@ struct TaskListPage {
 
   private routeParamsInitialized: boolean = false;
   private unsubs: Array<() => void> = [];
+  private errorExpiryTimer: number = -1;
+  private nextErrorAt: number = 0;
+
+  private scheduleErrorExpiry(): void {
+    const now = Date.now();
+    const next = this.pageActive && AppServices.instance.appInForeground ? AppServices.instance.tasks.nextErrorExpiry(now) : 0;
+    if (this.nextErrorAt === next) return;
+    if (this.errorExpiryTimer >= 0) clearTimeout(this.errorExpiryTimer);
+    this.nextErrorAt = next;
+    this.errorExpiryTimer = next ? setTimeout((): void => {
+      this.nextErrorAt = 0;
+      this.errorExpiryTimer = -1;
+      this.now = Date.now();
+      this.scheduleErrorExpiry();
+    }, next - now) : -1;
+  }
+
   private taskListReconcileTimer: number = -1;
   private taskListLoadInFlight: Map<string, Promise<boolean>> = new Map();
   private taskListReconcileBackoff: TaskListReconcileBackoff = new TaskListReconcileBackoff();
@@ -458,6 +475,7 @@ struct TaskListPage {
     void this.observeKeyboardHeight();
 
     this.unsubs.push(AppServices.instance.tasks.onChanged(() => {
+      this.scheduleErrorExpiry();
       this.refreshProjection();
     }));
     this.unsubs.push(AppServices.instance.teammateRoster.onChanged((device: string): void => {
@@ -509,6 +527,8 @@ struct TaskListPage {
       payload: Object | undefined): void => {
       if (channel === 'app-network-unavailable') this.networkUnavailable = payload === true;
       if (channel !== 'app-foreground') return;
+      if (payload === true) this.now = Date.now();
+      this.scheduleErrorExpiry();
       this.pluginIconTargets = '';
       this.pluginIconGeneration++;
       if (payload === true) {
@@ -532,6 +552,8 @@ struct TaskListPage {
   }
 
   onPageShow(): void {
+    this.now = Date.now();
+    this.scheduleErrorExpiry();
     this.adoptSplitRouteSelection();
   }
 
@@ -564,6 +586,7 @@ struct TaskListPage {
   aboutToDisappear(): void {
     this.pageLifecycleGeneration += 1;
     this.pageActive = false;
+    this.scheduleErrorExpiry();
     this.taskMenuKey = '';
     this.titleGeneratingKey = '';
     this.routePresentation = undefined;
@@ -4487,7 +4510,7 @@ struct TaskListPage {
     const activity = AppServices.instance.tasks.getLiveActivity(entry.session.id, entry.deviceId);
     return resolveTaskRightStatus(
       activity?.phase ?? '',
-      activity?.attention === true,
+      activity?.attention === true && (!activity.errorAttention || activity.errorAttention.expiresAt > Math.max(this.now, Date.now())),
       AppServices.instance.interactions.getPending(entry.session.id, entry.deviceId).length,
       entry.running || AppServices.instance.messages.isSessionRunning(entry.session.id, entry.deviceId),
     );

@@ -1,3 +1,4 @@
+import { pluginHistory } from '../plugin-view/view';
 /**
  * 远程会话 / 消息模型（ArkTS 版）。
  *
@@ -416,6 +417,13 @@ export function parseMessage(raw: Record<string, Object>): RemoteMessage {
   // readAutomationOrigin 同源；其它 origin 不能误用自动化的 4 行收起阈值。
   const agentMeta = readObj(raw, 'agentMeta');
   m.agentMeta = agentMeta;
+  if (m.role === 'assistant' && agentMeta['mcpApp'] === true) {
+    const history = pluginHistory(m.content);
+    if (history) {
+      m.systemCardType = 'mcp-app';
+      m.systemCardData = history;
+    }
+  }
   const metadataAgentTaskStatus = readStr(agentMeta, 'agentTaskStatus');
   const rawAgentTaskStatus = readStr(raw, 'agentTaskStatus');
   m.agentTaskStatus = isAgentTaskTerminalStatus(metadataAgentTaskStatus)

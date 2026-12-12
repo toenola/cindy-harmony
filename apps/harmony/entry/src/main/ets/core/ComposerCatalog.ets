@@ -22,6 +22,9 @@ export class ComposerChoiceOption {
 }
 
 export class ComposerModelOption {
+  hostProxyAllowed: boolean = false;
+  xaiNative: boolean = false;
+  wireModelId: string = '';
   id: string = '';
   pickerHarness: string = '';
   piContextUnverified: boolean = false;
@@ -447,6 +450,9 @@ export function parseProviderModelOptions(
       option.suspended = suspended || readBool(model, 'disabled', false) || readStr(model, 'status') === 'retired';
       option.selectedRoute = isSelected;
       const auth = readObj(provider, 'auth');
+      option.xaiNative = readStr(auth, 'native') === 'xai';
+      option.hostProxyAllowed = option.xaiNative || (provider['source'] === 'user' && !readStr(auth, 'native'));
+      option.wireModelId = readStr(model, 'wireModelId') || id;
       option.fallbackOnlyDefaultProvider = providerId === 'xai' || readStr(auth, 'native') === 'xai';
       const override = readNum(model, 'contextWindowOverride', 0);
       option.piContextUnverified = agent === 'pi' && provider['source'] === 'user'

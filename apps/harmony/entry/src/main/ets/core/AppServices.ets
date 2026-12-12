@@ -320,7 +320,7 @@ export class AppServices {
         row.deviceId === deviceId && row.online && row.remoteControlEnabled));
     this.pluginEngines = new PluginEngineStore(
       (): string => this.auth.isLoggedIn && !this.taskAccountTransition.active
-        ? JSON.stringify([this.auth.sessionEpoch, RelayRoute.instance.generation]) : '',
+        ? JSON.stringify([this.auth.sessionEpoch, RelayRoute.instance.generation, this.linkGeneration]) : '',
       async (deviceId: string, channel: string, args: Object[], current: () => boolean): Promise<Object | undefined> => {
         const options = new DlInvokeOptions();
         options.channel = channel;
@@ -909,6 +909,7 @@ export class AppServices {
         || this.client.getStatus() !== 'online'
         || !this.auth.isLoggedIn) return;
       this.linkedDevices.add(deviceId);
+      this.modulePushListeners.forEach((listener): void => listener(deviceId, 'link-opened', undefined));
       this.tasks.setOrcaWorkerActivityHost(deviceId, this.client.hasPeerCapability(deviceId, ORCA_WORKER_ACTIVITY_CAPABILITY));
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'openLink failed: %{public}s', safeErrorMessage(e));
@@ -1648,6 +1649,7 @@ export class AppServices {
       }
     };
     events.onLinkClosed = (deviceId: string, reason: string) => {
+      this.pluginEngines.invalidate(deviceId);
       this.linkedDevices.delete(deviceId);
       this.tasks.setOrcaWorkerActivityHost(deviceId, false);
       this.tasks.clearOrcaTeamActivity(deviceId);

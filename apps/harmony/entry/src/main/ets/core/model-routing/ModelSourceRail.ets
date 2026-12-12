@@ -27,6 +27,8 @@ export class ModelSourceRailLabels {
 }
 
 export function pluginSourceKey(engine: PluginEngine, hostDeviceId: string): string {
+  if (engine.providerId.includes('@')) return JSON.stringify([engine.deviceId || hostDeviceId,
+    engine.providerId.split('@')[1], engine.hostAccount]);
   return JSON.stringify(['plugin', engine.deviceId || hostDeviceId, engine.providerId]);
 }
 

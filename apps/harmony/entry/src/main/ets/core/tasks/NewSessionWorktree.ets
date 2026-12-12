@@ -1,21 +1,50 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
-import { readObj, readStr, recordOrEmpty } from './TaskModels';
+import { readNum, readObj, readStr, recordOrEmpty } from './TaskModels';
 
-export type NewSessionWorktreeChannel = 'worktree:detect-cwd' | 'worktree:list-branches' | 'worktree:create'
+export type NewSessionWorktreeChannel = 'worktree:detect-cwd' | 'worktree:list-branches' | 'worktree:list-sparse-profiles' | 'worktree:create'
   | 'worktree:discard-precreated' | 'worktree:cancel-precreated' | 'maker:get-new-maker-defaults'
   | 'maker:apply-new-maker-worktree-pref' | 'maker:get-new-maker-worktree-branch-pref'
   | 'maker:apply-new-maker-worktree-branch-pref';
 
 export const NEW_SESSION_WORKTREE_CHANNELS: NewSessionWorktreeChannel[] = [
-  'worktree:detect-cwd', 'worktree:list-branches', 'worktree:create', 'worktree:discard-precreated',
+  'worktree:detect-cwd', 'worktree:list-branches', 'worktree:list-sparse-profiles', 'worktree:create', 'worktree:discard-precreated',
   'worktree:cancel-precreated', 'maker:get-new-maker-defaults', 'maker:apply-new-maker-worktree-pref',
   'maker:get-new-maker-worktree-branch-pref', 'maker:apply-new-maker-worktree-branch-pref',
 ];
 
 export type NewSessionWorktreeInvoke =
   (channel: NewSessionWorktreeChannel, args: Object[]) => Promise<Object | undefined>;
+
+export class SparseProfile {
+  id: string = '';
+  label: string = '';
+  summary: string = '';
+  pathCount: number = 0;
+  recommended: boolean = false;
+}
+
+export async function sparseProfiles(invoke: NewSessionWorktreeInvoke, baseRepo: string): Promise<SparseProfile[]> {
+  const args: Record<string, Object> = {};
+  args['baseRepo'] = baseRepo;
+  const raw = recordOrEmpty(await invoke('worktree:list-sparse-profiles', [args]));
+  const rows = raw['profiles'];
+  if (!Array.isArray(rows)) return [];
+  const profiles: SparseProfile[] = [];
+  for (const item of rows as Object[]) {
+    const row = recordOrEmpty(item);
+    const profile = new SparseProfile();
+    profile.id = readStr(row, 'id');
+    if (!profile.id) continue;
+    profile.label = readStr(row, 'label') || profile.id;
+    profile.summary = readStr(row, 'summary');
+    profile.pathCount = readNum(row, 'pathCount', 0);
+    profile.recommended = readStr(raw, 'defaultProfile') === profile.id;
+    profiles.push(profile);
+  }
+  return profiles;
+}
 
 export class NewSessionWorktreeBranches {
   local: string[] = [];
@@ -96,9 +125,11 @@ export interface WorktreeReservation {
   name: string;
 }
 
-export function worktreeReservation(sessionId: string, baseRepo: string, sourceBranch: string): WorktreeReservation {
-  return { sessionId, baseRepo, sourceBranch, recoveryKey: util.generateRandomUUID(),
+export function worktreeReservation(sessionId: string, baseRepo: string, sourceBranch: string, sparseProfile: string = ''): WorktreeReservation {
+  const reservation: WorktreeReservation = { sessionId, baseRepo, sourceBranch, recoveryKey: util.generateRandomUUID(),
     name: 'auto-' + Date.now().toString(36).slice(-6) };
+  if (sparseProfile) reservation.sparseProfile = sparseProfile;
+  return reservation;
 }
 
 export function worktreeCreateOptions(options: Record<string, Object>, path: string): Record<string, Object> {

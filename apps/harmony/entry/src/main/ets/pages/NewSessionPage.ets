@@ -30,9 +30,10 @@ import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
-import { PluginEngine, PluginEngineModel, pluginEngineKey, pluginChoiceKey, pluginCreateOptions, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
+import { pickerEngines } from '../core/plugin-engines/HostPluginPicker';
+import { PluginEngine, PluginEngineModel, acceptsPluginModel, pluginEngineKey, pluginChoiceKey, pluginCreateOptions, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { ComposerModelOption, pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption, pickerConfiguredOption } from '../core/ComposerCatalog';
-import { NewSessionWorktreeInvoke, NewSessionWorktreeTarget, WorktreePreparation, WorktreeRecoveryLedger, cancelWorktreeReservation, parseWorktreeTarget,
+import { SparseProfile, sparseProfiles, NewSessionWorktreeInvoke, NewSessionWorktreeTarget, WorktreePreparation, WorktreeRecoveryLedger, cancelWorktreeReservation, parseWorktreeTarget,
   NewSessionWorktreeBranches, displayWorktreeBranch, parseNewSessionWorktreeBranches, worktreeReservation, verifyWorktreeReservation, } from '../core/tasks/NewSessionWorktree';
 import { restoreIncomingNewSessionDraft } from '../core/incoming-share/IncomingNewSessionDrafts';
 import { harmonyV12String } from '../core/HarmonyStrings';
@@ -274,7 +275,11 @@ export struct NewSessionPageContent {
   @State private deviceMenuOpen: boolean = false;
   @State private worktreeBranchQuery: string = '';
   @State private worktreeBranch: string = 'HEAD';
+  @State private sparseRows: SparseProfile[] = [];
+  @State private sparseSelection: string = '';
+  private sparseRepo: string = '';
   private worktreeGeneration: number = 0;
+  private worktreeRequest: number = 0;
   private worktreeKey: string = '';
   private worktreeOwner: string = '';
   private worktreeBranchCache: Map<string, NewSessionWorktreeBranches> = new Map();
@@ -559,6 +564,8 @@ export struct NewSessionPageContent {
       if (device === this.selectedDeviceId && (channel === 'maker:model-catalog:changed' || channel === 'maker:provider:changed')) {
         this.requestCatalogRefresh();
       }
+      if (device === this.selectedDeviceId && channel === 'link-closed') this.markCatalogOffline();
+      if (device === this.selectedDeviceId && channel === 'link-opened' && this.catalogWasOffline) this.requestCatalogRefresh();
       if (channel === 'maker:model-favorites:changed' && this.composerModelPopupOpen && !this.pickerFavoritesBusy
         && device === this.selectedDeviceId) void this.refreshPickerFavorites();
     });
@@ -1266,18 +1273,20 @@ export struct NewSessionPageContent {
     const key = JSON.stringify([app.moduleScope, device, cwd]);
     if (key === this.worktreeKey) return;
     this.worktreeKey = key;
+    const request = ++this.worktreeRequest;
     if (this.worktreeOwner !== app.moduleScope) {
       this.worktreeOwner = app.moduleScope;
       this.worktreeBranchCache.clear();
       this.worktreeDeviceChoices.clear();
     }
+    this.sparseRows = [];
     this.worktreeTarget = new NewSessionWorktreeTarget();
     this.worktreeBranch = 'HEAD';
     this.worktreeBranchOpen = false;
     this.worktreeEnabled = this.worktreeDeviceChoices.get(device) ?? false;
     this.worktreeLoading = cwd.length > 0 && device.length > 0;
     if (!this.worktreeLoading) return;
-    const current = (): boolean => this.pageActive && this.worktreeKey === key
+    const current = (): boolean => this.pageActive && this.worktreeKey === key && request === this.worktreeRequest
       && device === this.selectedDeviceId && this.workspaceKind === 'project'
       && cwd === this.workingDir.trim();
     const invoke = app.newSessionWorktree(device, current);
@@ -1292,6 +1301,14 @@ export struct NewSessionPageContent {
         this.worktreeEnabled = false;
         return;
       }
+      const repo = JSON.stringify([app.catalogOwnerScope, device, target.baseRepo]);
+      const retained = this.sparseRepo === repo;
+      this.sparseRepo = repo;
+      if (!retained) this.sparseSelection = '';
+      const profiles = await sparseProfiles(invoke, target.baseRepo).catch((): SparseProfile[] => []);
+      if (!current()) return;
+      this.sparseRows = profiles;
+      if (!retained) this.sparseSelection = profiles.find((row: SparseProfile): boolean => row.recommended)?.id ?? '';
       try {
         const defaults = recordOrEmpty(await invoke('maker:get-new-maker-defaults', [this.selectedAgentKind]));
         if (current() && !this.worktreeDeviceChoices.has(device)) {
@@ -1882,7 +1899,7 @@ export struct NewSessionPageContent {
     const device = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === this.selectedDeviceId);
     if (device === undefined || !device.remoteControlEnabled) return false;
     if (this.workspaceKind === 'project' && (this.worktreeLoading
-      || (this.worktreeEnabled && !this.worktreeTarget.supported))) return false;
+      || (this.worktreeEnabled && (!this.worktreeTarget.supported || this.sparseMissing())))) return false;
     if (this.selectedRouteId && this.selectedRouteDevice === this.selectedDeviceId) return true;
     if (this.hasPluginTarget()) return this.selectedPickerPlugin()?.availability === 'available';
     const model = this.findModelOption(this.model, this.providerId);
@@ -2067,6 +2084,7 @@ export struct NewSessionPageContent {
 
   private markCatalogOffline(): void {
     this.catalogWasOffline = true;
+    this.pluginPickerGeneration++;
     this.catalogRefresh.reset();
     this.capabilityLease.retain();
     this.providerLease.retain();
@@ -2099,7 +2117,9 @@ export struct NewSessionPageContent {
   private requestCatalogRefresh(): void {
     this.catalogRefresh.request(async (): Promise<void> => {
       if (this.pageActive && this.canCreateOnDevice(this.selectedDeviceId) && AppServices.instance.client.getStatus() === 'online') {
+        const reconnect = this.catalogWasOffline;
         this.catalogWasOffline = false;
+        if (reconnect && this.composerModelPopupOpen) this.openPickerExtras();
         await this.loadRuntimeDefaults(this.selectedDeviceId, this.selectedAgentKind);
       }
     });
@@ -2298,7 +2318,7 @@ export struct NewSessionPageContent {
       peer.deviceId === this.pickerPluginExecution && peer.online && peer.remoteControlEnabled)) return undefined;
     const engine = app.pluginEngines.find(this.pickerPluginExecution || this.selectedDeviceId, this.pickerPluginProvider);
     if (this.recoveredPluginDraft && engine && ((this.pickerPluginExecution && !engine.remoteEnabled) ||
-      (this.pickerPluginModel !== 'default' && !engine.models.some((row: PluginEngineModel): boolean => row.id === this.pickerPluginModel)))) return undefined;
+      !acceptsPluginModel(engine, this.pickerPluginModel))) return undefined;
     return engine;
   }
 
@@ -2415,7 +2435,8 @@ export struct NewSessionPageContent {
     labels.favorites = harmonyV12String(context, 'v143_ui_source_favorites');
     labels.smart = harmonyV12String(context, 'v143_ui_source_smart');
     return modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.selectedDeviceId, this.pickerHostName()),
-      this.pickerPluginRows, this.selectedDeviceId, this.pickerHostName(),
+      pickerEngines(this.pickerPluginRows, this.pickerAllOptions()).filter((engine: PluginEngine): boolean =>
+        !engine.providerId.includes('@')), this.selectedDeviceId, this.pickerHostName(),
       this.pickerFavoritesReady && this.pickerFavoriteItems.length > 0,
       (this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0,
       labels);
@@ -3206,7 +3227,7 @@ export struct NewSessionPageContent {
       this.creating = false;
       return;
     }
-    if (worktreeRequested && (!this.worktreeTarget.supported || this.worktreeLoading || worktreeContext === undefined)) {
+    if (worktreeRequested && (!this.worktreeTarget.supported || this.sparseMissing() || this.worktreeLoading || worktreeContext === undefined)) {
       this.error = '当前项目暂不能创建 worktree';
       this.creating = false;
       return;
@@ -3239,7 +3260,7 @@ export struct NewSessionPageContent {
     if (worktreeRequested && worktreeContext !== undefined && !this.planModeNative && this.planModeEnabled) {
       const app = AppServices.instance;
       const ownerEpoch = app.auth.sessionEpoch;
-      const reservation = worktreeReservation(sessionId, this.worktreeTarget.baseRepo, this.worktreeBranch);
+      const reservation = worktreeReservation(sessionId, this.worktreeTarget.baseRepo, this.worktreeBranch, this.sparseSelection);
       const workingDir = this.workingDir.trim();
       const ledgerKey = app.newSessionWorktreeLedgerKey(params.deviceId);
       const currentOwner = (): boolean => ownerEpoch === app.auth.sessionEpoch
@@ -3336,7 +3357,7 @@ export struct NewSessionPageContent {
         intent.routeId = selectedRoute; intent.routeEffort = routeContext.effort;
         intent.routeFastMode = routeContext.fastMode; intent.keptModelName = keptModelName;
         if (worktreeRequested) {
-          intent.worktree = worktreeReservation(sessionId, this.worktreeTarget.baseRepo, this.worktreeBranch);
+          intent.worktree = worktreeReservation(sessionId, this.worktreeTarget.baseRepo, this.worktreeBranch, this.sparseSelection);
         }
         params.intent = intent;
         creationFiles = new CreationAttachmentFiles(worktreeContext);
@@ -3676,6 +3697,10 @@ export struct NewSessionPageContent {
     }
   }
 
+  private sparseMissing(): boolean {
+    return !!this.sparseSelection && !this.sparseRows.some((row: SparseProfile): boolean => row.id === this.sparseSelection);
+  }
+
   @Builder
   worktreeOptions() {
     Column() {
@@ -3717,6 +3742,20 @@ export struct NewSessionPageContent {
           })
         }
         .width('100%')
+        if (this.worktreeEnabled && !this.worktreeLoading && (this.sparseRows.length || this.sparseSelection)) {
+          if (this.sparseMissing()) {
+            Text('稀疏检出配置已失效，请重新选择').fontColor($r('app.color.warn')).fontSize(UI_FONT_SECONDARY)
+          }
+          Select([{ value: '完整检出' } as SelectOption].concat(this.sparseRows.map((row: SparseProfile): SelectOption =>
+            ({ value: row.label + (row.recommended ? '（默认）' : '') + ' · ' + row.pathCount + ' 条路径' }))))
+            .selected(this.sparseRows.findIndex((row: SparseProfile): boolean => row.id === this.sparseSelection) + 1)
+            .value(this.sparseMissing() ? this.sparseSelection : this.sparseRows.find((row: SparseProfile): boolean =>
+              row.id === this.sparseSelection)?.label ?? '完整检出')
+            .enabled(!this.creating)
+            .onSelect((index: number): void => { this.sparseSelection = this.sparseRows[index - 1]?.id ?? ''; })
+          Text(this.sparseRows.find((row: SparseProfile): boolean => row.id === this.sparseSelection)?.summary ?? '')
+            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        }
       }
     }.width('100%').constraintSize({ maxWidth: 720 }).padding({ left: 12, right: 12, bottom: 2 })
       .alignItems(HorizontalAlign.Start)
@@ -4294,7 +4333,7 @@ export struct NewSessionPageContent {
 
   private filteredPickerPluginRows(): PluginEngine[] {
     const query = this.pickerModelSearch.trim().toLowerCase();
-    return filterPluginsBySource(this.pickerPluginRows, this.pickerSourceFilter, this.selectedDeviceId).filter((engine: PluginEngine): boolean =>
+    return filterPluginsBySource(pickerEngines(this.pickerPluginRows, this.pickerAllOptions()), this.pickerSourceFilter, this.selectedDeviceId).filter((engine: PluginEngine): boolean =>
       engine.name.toLowerCase().includes(query) || engine.providerId.toLowerCase().includes(query)
       || engine.deviceName.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
         model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query)));
@@ -4329,7 +4368,7 @@ export struct NewSessionPageContent {
       }
       }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
         .opacity(engine.availability === 'available' ? 1 : 0.6)
-    }, (engine: PluginEngine) => pluginChoiceKey(engine))
+    }, (engine: PluginEngine) => pluginChoiceKey(engine) + JSON.stringify(engine.models) + engine.availability)
   }
 
   private pickerCompatibleHarnesses(option: ComposerModelOption): ComposerModelOption[] {
