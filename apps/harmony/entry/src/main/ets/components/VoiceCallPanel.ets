@@ -1,3 +1,4 @@
+import { uiAccessibleString } from './common/UiAccessibility';
 import { common } from '@kit.AbilityKit';
 import { AppServices } from '../core/AppServices';
 import { VoiceTarget, VoiceState, VoiceRecord, VoiceTurn, VoiceHandoff } from '../core/voice-call/VoiceCallController';
@@ -14,19 +15,19 @@ export struct VoiceCallHistoryCard {
   build() {
     Column({ space: 10 }) {
       if (this.record.endedAt) {
-        Text('语音通话  ' + elapsed(this.record.startedAt, this.record.endedAt)).fontWeight(FontWeight.Medium)
+        Text(uiAccessibleString(this.getUIContext(), $r('app.string.sys_call')) + '  ' + elapsed(this.record.startedAt, this.record.endedAt)).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
       }
       ForEach(this.record.turns, (turn: VoiceTurn) => {
         Column({ space: 4 }) {
-          Text((turn.role === 'user' ? '我' : '助手') + (turn.failed ? ' · 失败' : ''))
+          Text((turn.role === 'user' ? uiAccessibleString(this.getUIContext(), $r('app.string.sys_me')) : uiAccessibleString(this.getUIContext(), $r('app.string.sys_assistant'))) + (turn.failed ? ' · ' + uiAccessibleString(this.getUIContext(), $r('app.string.sys_failed')) : ''))
             .fontSize(12).fontColor($r('app.color.text_secondary'))
           Text(turn.text).fontSize(15).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
         }.alignItems(HorizontalAlign.Start).width('100%')
       }, (turn: VoiceTurn) => JSON.stringify(turn))
       ForEach(this.record.handoffs, (row: VoiceHandoff) => {
-        Text((row.state === 'failed' ? '交接失败' : row.state === 'completed' ? '已完成' :
-          row.state === 'accepted' ? '已接收' : '交接中') + ' · ' + row.text)
+        Text((row.state === 'failed' ? uiAccessibleString(this.getUIContext(), $r('app.string.sys_handoff_failed')) : row.state === 'completed' ? uiAccessibleString(this.getUIContext(), $r('app.string.sys_completed')) :
+          row.state === 'accepted' ? uiAccessibleString(this.getUIContext(), $r('app.string.sys_accepted')) : uiAccessibleString(this.getUIContext(), $r('app.string.sys_handoff'))) + ' · ' + row.text)
           .fontSize(13).fontColor($r('app.color.text_secondary'))
       }, (row: VoiceHandoff) => JSON.stringify(row))
     }.width('100%').alignItems(HorizontalAlign.Start)
@@ -38,7 +39,7 @@ export struct VoiceCallEntry {
   @Prop target: VoiceTarget = new VoiceTarget();
   @Prop available: boolean = false;
   build() {
-    Button('语音通话').enabled(this.available).onClick(() => {
+    Button($r('app.string.sys_call')).enabled(this.available).onClick(() => {
       void AppServices.instance.voiceCall.start(this.target, this.getUIContext().getHostContext() as common.UIAbilityContext);
     })
   }
@@ -67,14 +68,14 @@ export struct VoiceCallPanel {
 
   aboutToDisappear(): void { this.unsubscribe?.(); clearInterval(this.timer); }
 
-  private label(): string {
+  private label(): ResourceStr {
     if (this.snapshot.error) return this.snapshot.error;
-    if (this.snapshot.messageId) return '正在朗读';
-    if (this.snapshot.remaining) return this.snapshot.remaining + ' 秒后结束';
+    if (this.snapshot.messageId) return $r('app.string.sys_reading');
+    if (this.snapshot.remaining) return $r('app.string.sys_remaining', this.snapshot.remaining);
     const phase = this.snapshot.phase;
-    return (phase === 'starting' ? '正在连接' : phase === 'paused' ? '通话已暂停' :
-      phase === 'reconnecting' ? '正在重连' : phase === 'speaking' ? '正在说话' :
-      phase === 'thinking' ? '正在思考' : this.snapshot.muted ? '已静音' : '正在听') +
+    return (phase === 'starting' ? uiAccessibleString(this.getUIContext(), $r('app.string.sys_connecting')) : phase === 'paused' ? uiAccessibleString(this.getUIContext(), $r('app.string.sys_paused')) :
+      phase === 'reconnecting' ? uiAccessibleString(this.getUIContext(), $r('app.string.sys_reconnecting')) : phase === 'speaking' ? uiAccessibleString(this.getUIContext(), $r('app.string.sys_speaking')) :
+      phase === 'thinking' ? uiAccessibleString(this.getUIContext(), $r('app.string.sys_thinking')) : this.snapshot.muted ? uiAccessibleString(this.getUIContext(), $r('app.string.sys_muted')) : uiAccessibleString(this.getUIContext(), $r('app.string.sys_listening'))) +
       (this.snapshot.started ? '  ' + elapsed(this.snapshot.started, this.now) : '');
   }
 
@@ -92,23 +93,23 @@ export struct VoiceCallPanel {
         }.width('100%')
       }.layoutWeight(1).width('100%')
       if (this.snapshot.remaining) {
-        Button('继续通话').onClick(() => AppServices.instance.voiceCall.cancelExit())
+        Button($r('app.string.sys_continue')).onClick(() => AppServices.instance.voiceCall.cancelExit())
       }
       Row({ space: 8 }) {
         if (this.snapshot.phase === 'paused') {
-          Button('恢复').onClick(() => {
+          Button($r('app.string.sys_resume')).onClick(() => {
             void AppServices.instance.voiceCall.start(this.snapshot.target,
               this.getUIContext().getHostContext() as common.UIAbilityContext);
           })
         } else if (!this.snapshot.error && this.snapshot.phase !== 'starting') {
-          Button(this.snapshot.muted ? '取消静音' : '静音').enabled(!this.snapshot.changing)
+          Button(this.snapshot.muted ? $r('app.string.sys_unmute') : $r('app.string.sys_mute')).enabled(!this.snapshot.changing)
             .onClick(() => { void AppServices.instance.voiceCall.toggleMute(); })
-          Button(this.snapshot.phase === 'listening' ? '说完了' : '打断').onClick(() => {
+          Button(this.snapshot.phase === 'listening' ? $r('app.string.sys_finished') : $r('app.string.sys_interrupt')).onClick(() => {
             if (this.snapshot.phase === 'listening') AppServices.instance.voiceCall.finishUtterance();
             else AppServices.instance.voiceCall.interrupt();
           })
         }
-        Button('结束').onClick(() => { void AppServices.instance.voiceCall.end(); })
+        Button($r('app.string.sys_end')).onClick(() => { void AppServices.instance.voiceCall.end(); })
       }
     }.width('100%').height('100%').padding(16)
   }
@@ -118,10 +119,10 @@ export struct VoiceCallPanel {
       Row({ space: 10 }) {
         Text(this.label()).layoutWeight(1).maxLines(2).fontColor($r('app.color.text_primary'))
           .onClick(() => { if (!this.snapshot.messageId) this.expanded = true; })
-        Button(this.snapshot.error ? '关闭' : this.snapshot.messageId ? '停止' : '结束')
+        Button(this.snapshot.error ? $r('app.string.sys_close') : this.snapshot.messageId ? $r('app.string.sys_stop') : $r('app.string.sys_end'))
           .onClick(() => { void AppServices.instance.voiceCall.end(); })
       }.width('100%').padding(8).backgroundColor($r('app.color.bg_card'))
-      .bindSheet($$this.expanded, this.transcript(), uiSheetOptions('通话记录', (): void => {
+      .bindSheet($$this.expanded, this.transcript(), uiSheetOptions($r('app.string.sys_transcript'), (): void => {
         this.expanded = false;
       }, SheetSize.LARGE))
     }

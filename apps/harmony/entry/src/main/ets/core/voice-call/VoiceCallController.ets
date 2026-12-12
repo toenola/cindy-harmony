@@ -44,7 +44,7 @@ export class VoiceState {
   changing: boolean = false;
   record: VoiceRecord = new VoiceRecord();
   remaining: number = 0;
-  error: string = '';
+  error: ResourceStr = '';
   model: string = '';
   started: number = 0;
 }
@@ -115,7 +115,7 @@ export class VoiceCallController {
       if (run === this.active) this.background();
     });
     if (!VoiceAudioOwner.acquire(run)) {
-      this.state.error = '正在录音，请先结束录音';
+      this.state.error = $r('app.string.sys_recording');
       this.state.phase = 'error'; this.emit(); return undefined;
     }
     this.active = run;
@@ -131,7 +131,7 @@ export class VoiceCallController {
     try {
       const allowed = await new VoiceMicrophonePermission(context).request();
       if (run !== this.active) return;
-      if (!allowed) { this.fail(run, '请允许使用麦克风'); return; }
+      if (!allowed) { this.fail(run, $r('app.string.sys_mic')); return; }
       const result = await this.send(run, 'start', this.scope(target, 'start'));
       if (run !== this.active) { await this.send(run, 'end'); return; }
       run.opened = true;
@@ -145,12 +145,12 @@ export class VoiceCallController {
       this.emit();
       if (this.question) this.control(run, 'set-question', { 'pending': true });
       else if (result['openingGreeting'] === true) this.control(run, 'play-opening-greeting');
-    } catch (_) { this.fail(run, run.opened ? '麦克风启动失败' : '通话启动失败，请检查电脑连接与语音设置'); }
+    } catch (_) { this.fail(run, run.opened ? $r('app.string.sys_mic_failed') : $r('app.string.sys_call_failed')); }
   }
 
   private capture(run: Run, data: ArrayBuffer): void {
     if (run !== this.active || run.state.muted || run.state.changing || run.state.phase === 'reconnecting') return;
-    if (run.pending.length + data.byteLength > 32000) { this.fail(run, '语音上传中断'); return; }
+    if (run.pending.length + data.byteLength > 32000) { this.fail(run, $r('app.string.sys_upload')); return; }
     const bytes = new Uint8Array(run.pending.length + data.byteLength);
     bytes.set(run.pending);
     bytes.set(new Uint8Array(data), run.pending.length);
@@ -166,7 +166,7 @@ export class VoiceCallController {
         run.pending = new Uint8Array(0);
         await this.send(run, 'audio', { 'pcmBase64': this.codec.encodeToStringSync(data), 'inputGeneration': run.generation });
       }
-    } catch (_) { this.fail(run, '语音上传中断'); }
+    } catch (_) { this.fail(run, $r('app.string.sys_upload')); }
     finally { run.sending = false; }
   }
 
@@ -176,7 +176,7 @@ export class VoiceCallController {
       try {
         await this.send(run, 'ping');
         if (run === this.active) this.heartbeat(run);
-      } catch (_) { this.fail(run, '电脑连接已断开'); }
+      } catch (_) { this.fail(run, $r('app.string.sys_offline')); }
     }, 15000);
   }
 
@@ -194,13 +194,13 @@ export class VoiceCallController {
       if (!Number.isSafeInteger(run.count) || run.count < 1) throw new Error('INVALID_AUDIO');
       this.heartbeat(run);
       this.nextSegment(run);
-    } catch (_) { this.fail(run, '无法朗读这条回复'); }
+    } catch (_) { this.fail(run, $r('app.string.sys_read_failed')); }
   }
 
   private nextSegment(run: Run): void {
     if (run.index === run.count) { void this.end(); return; }
     run.segment = new ReplySegment();
-    run.deadline = setTimeout(() => this.fail(run, '朗读音频接收超时'), 45000);
+    run.deadline = setTimeout(() => this.fail(run, $r('app.string.sys_receive_timeout')), 45000);
     this.control(run, 'read-segment', { 'index': run.index });
   }
 
@@ -216,7 +216,7 @@ export class VoiceCallController {
       const pcm = run.segment.append(seq, bytes, done);
       if (!pcm) return;
       clearTimeout(run.deadline);
-      run.deadline = setTimeout(() => this.fail(run, '朗读播放超时'), 15000 + pcm.length * 500 / rate);
+      run.deadline = setTimeout(() => this.fail(run, $r('app.string.sys_play_timeout')), 15000 + pcm.length * 500 / rate);
       await run.audio.play(id, pcm, rate, true);
       if (run !== this.active) return;
       clearTimeout(run.deadline);
@@ -241,9 +241,9 @@ export class VoiceCallController {
     const frame = readObj(payload, 'event');
     const type = readStr(frame, 'type');
     if (type === 'ended') { void this.end(); return; }
-    if (type === 'error') { this.fail(run, readStr(frame, 'text') || '语音连接失败'); return; }
+    if (type === 'error') { this.fail(run, readStr(frame, 'text') || $r('app.string.sys_voice_failed')); return; }
     if (type === 'realtime-audio-chunk') {
-      void this.play(run, frame).catch(() => this.fail(run, '音频播放中断'));
+      void this.play(run, frame).catch(() => this.fail(run, $r('app.string.sys_interrupted')));
       return;
     }
     if (run.state.messageId) return;
@@ -277,7 +277,7 @@ export class VoiceCallController {
   }
 
   private control(run: Run, op: string, fields: Record<string, Object> = {}): void {
-    void this.send(run, op, fields).catch(() => this.fail(run, '语音请求失败'));
+    void this.send(run, op, fields).catch(() => this.fail(run, $r('app.string.sys_request_failed')));
   }
 
   setQuestion(receive?: (text: string) => void): void {
@@ -307,7 +307,7 @@ export class VoiceCallController {
       run.state.muted = !run.state.muted;
       run.state.changing = false;
       this.emit();
-    } catch (_) { this.fail(run, '静音切换失败'); }
+    } catch (_) { this.fail(run, $r('app.string.sys_mute_failed')); }
   }
 
   interrupt(through?: number): void {
@@ -327,7 +327,7 @@ export class VoiceCallController {
   }
 
   disconnected(device: string = ''): void {
-    if (this.active && (!device || device === this.state.target.deviceId)) this.fail(this.active, '电脑连接已断开');
+    if (this.active && (!device || device === this.state.target.deviceId)) this.fail(this.active, $r('app.string.sys_offline'));
   }
 
   reset(): void {
@@ -340,11 +340,11 @@ export class VoiceCallController {
     void this.end(this.state.messageId ? 'idle' : 'paused');
   }
 
-  private fail(run: Run, message: string): void {
+  private fail(run: Run, message: ResourceStr): void {
     if (this.active === run) void this.end('error', message);
   }
 
-  async end(phase: string = 'idle', error: string = ''): Promise<void> {
+  async end(phase: string = 'idle', error: ResourceStr = ''): Promise<void> {
     const run = this.active;
     this.active = undefined;
     if (run) {

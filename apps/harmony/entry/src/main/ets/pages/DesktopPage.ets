@@ -6,6 +6,22 @@ import { DesktopDisplay, DesktopSession, DesktopState } from '../core/device-lin
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import { uiToast } from '../components/common/UiOverlay';
 
+const PHASES: Record<string, Resource> = {
+  'connecting': $r('app.string.sys_connecting'),
+  'disabled': $r('app.string.sys_disabled'),
+  'update': $r('app.string.sys_update'),
+  'capture': $r('app.string.sys_capture'),
+  'missing': $r('app.string.sys_missing'),
+  'expired': $r('app.string.sys_expired'),
+  'busy': $r('app.string.sys_busy'),
+  'permission': $r('app.string.sys_permission'),
+  'revoked': $r('app.string.sys_revoked'),
+  'lost': $r('app.string.sys_lost'),
+  'waiting': $r('app.string.sys_waiting'),
+  'idle': $r('app.string.sys_idle'),
+  'disconnected': $r('app.string.sys_disconnected'),
+  'offline': $r('app.string.sys_offline')
+};
 const MINUTES: number[] = [0, 1, 5, 10, 15, 30];
 const KEYS: string[] = ['Enter', 'Backspace', 'Escape', 'Tab', 'Space', 'Delete', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'];
 
@@ -54,7 +70,7 @@ struct DesktopPage {
     this.session.onVideo = (config?: Record<string, Object>): void => this.video.configure(config);
     this.unsub.push(app.onModulePush((id: string, channel: string, payload: Object | undefined) => {
       if (channel === 'app-foreground' && payload === false) void this.session?.stop();
-      if (id === device && channel === 'link-closed') void this.session?.stop('电脑连接已断开');
+      if (id === device && channel === 'link-closed') void this.session?.stop('offline');
     }));
     this.unsub.push(app.auth.onChanged(() => { if (!current()) router.back(); }));
     this.unsub.push(app.onStatus((status: string) => { if (status !== 'online') void this.session?.stop(); }));
@@ -82,7 +98,7 @@ struct DesktopPage {
         await board.setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, result));
       }
     } catch (_) {
-      if (this.active) uiToast(this.getUIContext(), '无法传送剪贴板，请检查文本内容和权限');
+      if (this.active) uiToast(this.getUIContext(), $r('app.string.sys_clipboard'));
     }
   }
 
@@ -95,22 +111,22 @@ struct DesktopPage {
   mediaOptions() {
     Scroll() {
       Row({ space: 8 }) {
-        Text(!this.view.streaming ? '按帧' : this.view.videoPath === 'relay' ? '视频中转' :
-          this.view.videoPath === 'direct' ? '视频直连' : '视频').fontColor($r('app.color.text_secondary'))
+        Text(!this.view.streaming ? $r('app.string.sys_frames') : this.view.videoPath === 'relay' ? $r('app.string.sys_video_relay') :
+          this.view.videoPath === 'direct' ? $r('app.string.sys_video_direct') : $r('app.string.sys_video')).fontColor($r('app.color.text_secondary'))
         if (this.view.routing) {
           Select(this.view.turn || this.routeIndex === 2 ?
-            [{ value: '自动选路' }, { value: '直连' }, { value: '中转' }] :
-            [{ value: '自动选路' }, { value: '直连' }])
-            .selected(this.routeIndex).value(['自动选路', '直连', '中转'][this.routeIndex])
+            [{ value: $r('app.string.sys_route') }, { value: $r('app.string.sys_direct') }, { value: $r('app.string.sys_relay') }] :
+            [{ value: $r('app.string.sys_route') }, { value: $r('app.string.sys_direct') }])
+            .selected(this.routeIndex).value([$r('app.string.sys_route'), $r('app.string.sys_direct'), $r('app.string.sys_relay')][this.routeIndex])
             .onSelect((index: number) => { this.routeIndex = index; this.updateVideo(); })
         }
         if (this.view.videoSettings) {
-          Select([{ value: '自动画质' }, { value: '省流' }, { value: '高清' }])
-            .selected(this.quality).value(['自动画质', '省流', '高清'][this.quality])
+          Select([{ value: $r('app.string.sys_quality') }, { value: $r('app.string.sys_saver') }, { value: $r('app.string.sys_hd') }])
+            .selected(this.quality).value([$r('app.string.sys_quality'), $r('app.string.sys_saver'), $r('app.string.sys_hd')][this.quality])
             .onSelect((index: number) => { this.quality = index; this.updateVideo(); })
           Button(this.highRate ? '60 fps' : '30 fps').onClick(() => { this.highRate = !this.highRate; this.updateVideo(); })
           if (this.view.systemAudio) {
-            Button(this.sound ? '关闭声音' : '开启声音').onClick(() => { this.sound = !this.sound; this.updateVideo(); })
+            Button(this.sound ? $r('app.string.sys_mute_sound') : $r('app.string.sys_sound')).onClick(() => { this.sound = !this.sound; this.updateVideo(); })
           }
         }
       }
@@ -135,9 +151,9 @@ struct DesktopPage {
           .scale({ x: this.zoom, y: this.zoom }).translate({ x: this.panX, y: this.panY })
       } else if (!this.view.streaming) {
         Column({ space: 12 }) {
-          Text(this.view.phase).fontColor($r('app.color.text_secondary'))
-          if (this.view.phase !== '正在连接' && this.view.phase !== '等待画面') {
-            Button('重新连接').onClick(() => { void this.session?.connect(); })
+          Text(PHASES[this.view.phase] ?? '').fontColor($r('app.color.text_secondary'))
+          if (this.view.phase !== 'connecting' && this.view.phase !== 'waiting') {
+            Button($r('app.string.sys_reconnect')).onClick(() => { void this.session?.connect(); })
           }
         }
       }
@@ -159,7 +175,7 @@ struct DesktopPage {
   @Builder
   touchpad() {
     Column({ space: 8 }) {
-      Text('滑动移动指针 · 轻点左键 · 双指滚动')
+      Text($r('app.string.sys_touch'))
         .fontSize(13).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
         .width('100%').layoutWeight(1).backgroundColor($r('app.color.bg_card')).borderRadius(16)
         .onAreaChange((_old: Area, area: Area) => { this.padWidth = Number(area.width); this.padHeight = Number(area.height); })
@@ -177,20 +193,20 @@ struct DesktopPage {
         ))
       Scroll() {
         Row({ space: 8 }) {
-          Button('右键').onClick(() => this.session?.click(2))
+          Button($r('app.string.sys_right')).onClick(() => this.session?.click(2))
           ForEach(KEYS, (key: string) => {
             Button(key).onClick(() => this.session?.key(key))
           })
           if (this.view.clipboard) {
-            Button('复制到手机').onClick(() => { void this.clipboard(false); })
-            Button('粘贴到电脑').onClick(() => { void this.clipboard(true); })
+            Button($r('app.string.sys_copy')).onClick(() => { void this.clipboard(false); })
+            Button($r('app.string.sys_paste')).onClick(() => { void this.clipboard(true); })
           }
         }
       }.scrollable(ScrollDirection.Horizontal).width('100%')
       Row({ space: 8 }) {
-        TextInput({ text: this.draft, placeholder: '输入到电脑' }).maxLength(4096).layoutWeight(1)
+        TextInput({ text: this.draft, placeholder: $r('app.string.sys_placeholder') }).maxLength(4096).layoutWeight(1)
           .onChange((value: string) => { this.draft = value; })
-        Button('输入').enabled(!!this.draft).onClick(() => { this.session?.text(this.draft); this.draft = ''; })
+        Button($r('app.string.sys_type')).enabled(!!this.draft).onClick(() => { this.session?.text(this.draft); this.draft = ''; })
       }
     }.width('100%').layoutWeight(1).enabled(!this.view.pending)
   }
@@ -198,10 +214,10 @@ struct DesktopPage {
   build() {
     Column({ space: 10 }) {
       Row({ space: 8 }) {
-        Button('退出').onClick(() => router.back())
-        Text(this.view.display.name || '远程桌面').layoutWeight(1).maxLines(1).fontColor($r('app.color.text_primary'))
+        Button($r('app.string.sys_exit')).onClick(() => router.back())
+        Text(this.view.display.name || $r('app.string.sys_desktop')).layoutWeight(1).maxLines(1).fontColor($r('app.color.text_primary'))
         if (this.view.displays.length) {
-          Button(this.view.controlling ? '仅查看' : '开启控制').enabled(this.view.canControl && !this.view.pending)
+          Button(this.view.controlling ? $r('app.string.sys_view') : $r('app.string.sys_control')).enabled(this.view.canControl && !this.view.pending)
             .onClick(() => { void this.session?.toggleControl(); })
         }
       }.width('100%')
@@ -217,14 +233,14 @@ struct DesktopPage {
                 void this.session?.connect(display.id);
               }
             })
-          Select(MINUTES.map((n: number): SelectOption => ({ value: n ? '空闲 ' + n + ' 分钟' : '不自动断开' })))
-            .selected(this.idleIndex).value(this.idleIndex ? '空闲 ' + MINUTES[this.idleIndex] + ' 分钟' : '不自动断开')
+          Select(MINUTES.map((n: number): SelectOption => ({ value: n ? $r('app.string.sys_minutes', n) : $r('app.string.sys_never') })))
+            .selected(this.idleIndex).value(this.idleIndex ? $r('app.string.sys_minutes', MINUTES[this.idleIndex]) : $r('app.string.sys_never'))
             .onSelect((index: number) => { this.idleIndex = index; this.session?.touch(MINUTES[index]); })
         }.width('100%')
         this.mediaOptions()
         if (this.view.controlling) { this.touchpad() }
         else if (!this.view.canControl) {
-          Text('仅查看，请在电脑上确认输入控制权限').fontColor($r('app.color.text_secondary'))
+          Text($r('app.string.sys_readonly')).fontColor($r('app.color.text_secondary'))
         }
       }
     }.padding(12).width('100%').height('100%').backgroundColor($r('app.color.bg_page'))

@@ -34,7 +34,7 @@ export default function desktopTests(): void {
       const session = host.session();
       await session.connect();
       expect(host.calls.join(',')).assertEqual('capabilities');
-      expect(session.state.phase).assertEqual('请先在电脑上开启远程桌面');
+      expect(session.state.phase).assertEqual('disabled');
     });
     it('only_send_input_after_control_and_clear_picture_on_stop', 0, async () => {
       const host = new DesktopHost();
