@@ -485,15 +485,15 @@ struct SettingsPage {
 
 
   private relayLabel(): string {
-    if (this.relayStatus === 'online') return 'Relay 已连接';
-    if (this.relayStatus === 'connecting') return '正在连接 Relay';
-    return 'Relay 未连接';
+    if (this.relayStatus === 'online') return harmonyV12String(this.getUIContext().getHostContext(), 'v160_settings_online');
+    if (this.relayStatus === 'connecting') return harmonyV12String(this.getUIContext().getHostContext(), 'v160_settings_connecting');
+    return harmonyV12String(this.getUIContext().getHostContext(), 'v160_settings_offline');
   }
 
   private relayDetail(): string {
-    if (this.relayStatus === 'online') return '可以同步远程任务。';
-    if (this.relayStatus === 'connecting') return '网络恢复后会自动重新订阅远程任务。';
-    return '回到前台或重新登录后会恢复连接。';
+    if (this.relayStatus === 'online') return harmonyV12String(this.getUIContext().getHostContext(), 'v160_settings_sync');
+    if (this.relayStatus === 'connecting') return harmonyV12String(this.getUIContext().getHostContext(), 'v160_settings_resubscribe');
+    return harmonyV12String(this.getUIContext().getHostContext(), 'v160_settings_reconnect');
   }
 
   private accountNameLabel(): string {
@@ -599,10 +599,10 @@ struct SettingsPage {
   // ─── 页面 ───────────────────────────────────────────────────────────────────
 
   @Builder
-  private pageHeader(title: ResourceStr, onBack: () => void) {
+  private pageHeader(title: Resource | null, onBack: () => void) {
     Row({ space: 4 }) {
       UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: getContext(this).resourceManager.getStringSync($r('app.string.acct_remoteDesktop_back').id), onAction: onBack })
-      Text(title).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+      Text(title ?? this.categoryTitle(this.category)).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
         .fontColor($r('sys.color.font_primary')).layoutWeight(1).accessibilityGroup(true)
     }
     .width('100%')
@@ -966,7 +966,7 @@ struct SettingsPage {
   @Builder
   private categoryScreen() {
     Column() {
-      this.pageHeader(this.categoryTitle(this.category), () => { this.screen = 'main'; })
+      this.pageHeader(null, () => { this.screen = 'main'; })
       Scroll() {
         this.categoryContent()
       }
@@ -986,7 +986,7 @@ struct SettingsPage {
       if (this.settingsSplit()) {
         Row() {
           Column() {
-            this.pageHeader('设置', () => router.back())
+            this.pageHeader($r('app.string.v160_settings_title'), () => router.back())
             Scroll() {
               this.homeList()
             }
@@ -1032,7 +1032,7 @@ struct SettingsPage {
         .height('100%')
         .alignItems(VerticalAlign.Top)
       } else {
-        this.pageHeader('设置', () => router.back())
+        this.pageHeader($r('app.string.v160_settings_title'), () => router.back())
         Scroll() {
           this.homeList()
         }

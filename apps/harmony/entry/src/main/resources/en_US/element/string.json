@@ -1,5 +1,12 @@
 {
   "string": [
+    {"name": "v160_settings_title", "value": "Settings"},
+    {"name": "v160_settings_online", "value": "Relay connected"},
+    {"name": "v160_settings_connecting", "value": "Connecting to relay"},
+    {"name": "v160_settings_offline", "value": "Relay disconnected"},
+    {"name": "v160_settings_sync", "value": "Remote tasks can sync."},
+    {"name": "v160_settings_resubscribe", "value": "Remote task subscriptions will resume when the network is back."},
+    {"name": "v160_settings_reconnect", "value": "Return to the app or sign in again to reconnect."},
     {"name": "vh_back", "value": "Back"},
     {"name": "vh_next", "value": "Next"},
     {"name": "vh_prev", "value": "Previous"},
