@@ -45,7 +45,7 @@ export struct SvgFenceBlock {
     return this.closed && this.sanitized().ok && !this.imageFailed;
   }
 
-  private aspectRatio(): number {
+  private imageAspectRatio(): number {
     const result = this.sanitized();
     return result.width > 0 && result.height > 0 ? result.width / result.height : 0;
   }
@@ -54,11 +54,11 @@ export struct SvgFenceBlock {
     Column({ space: 4 }) {
       if (this.drawable() && !this.showSource) {
         Stack() {
-          if (this.aspectRatio() > 0) {
+          if (this.imageAspectRatio() > 0) {
             Image(this.imageSource())
               .objectFit(ImageFit.Contain)
               .width('100%')
-              .aspectRatio(this.aspectRatio())
+              .aspectRatio(this.imageAspectRatio())
               .constraintSize({ maxHeight: SVG_FENCE_MAX_HEIGHT })
               .draggable(false)
               .onError((): void => { this.imageFailed = true; })
