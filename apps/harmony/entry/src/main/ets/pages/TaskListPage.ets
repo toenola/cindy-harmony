@@ -1,3 +1,6 @@
+import { homeCloudRows } from '../core/chat/ChatListPresentation';
+import { CloudHistory } from '../components/companions/CloudHome';
+import { WallpaperLayer } from '../components/WallpaperLayer';
 import { QuickActions, QuickRequest, QuickSettings, quickPriority } from '../core/shortcuts/QuickAction';
 import { QuickActionOptions } from '../components/QuickActionOptions';
 import { VoiceTarget } from '../core/voice-call/VoiceCallController';
@@ -515,6 +518,12 @@ struct TaskListPage {
     this.networkUnavailable = AppServices.instance.localNetworkUnavailable;
     this.restoreTeammateView();
     this.updateTeammateProjection(true);
+    this.unsubs.push(AppServices.instance.cloudChat.onChanged(() => {
+      const store = AppServices.instance.cloudChat.store;
+      const signature = JSON.stringify([store?.me?.capabilities?.['companionHome'], store?.actors]);
+      if (!store) this.cloudHistoryOpen = false;
+      if (this.cloudSignature !== signature) { this.cloudSignature = signature; this.updateTeammateProjection(true); }
+    }));
     this.refreshTeammates();
     // KeyboardAvoidMode 是 UIContext 级状态；从新建页等单栏页面返回时，
     // 必须按当前主从布局重新声明，不能沿用上一页的 OFFSET。
@@ -3209,6 +3218,7 @@ struct TaskListPage {
     // HdsNavigation 保持百分比尺寸，由百分比包裹层延伸到底部系统区。
     Column() {
     Stack() {
+    WallpaperLayer({ active: this.pageActive && !this.compactDetailOpen && !this.moduleRequest && !this.cloudHistoryOpen })
     HdsNavigation() {
       Column() {
       if (this.selectedConnectionNotice().kind === 'computer-offline') {
@@ -3273,12 +3283,12 @@ struct TaskListPage {
       .layoutWeight(1)
       .width('100%')
       .clip(false)
-      .backgroundColor(this.splitLayoutEnabled() ? Color.Transparent : $r('app.color.bg_page'))
+      .backgroundColor(Color.Transparent)
       .onAppear(() => this.handleListTabsAppear())
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(this.splitLayoutEnabled() ? Color.Transparent : $r('app.color.bg_page'))
+      .backgroundColor(Color.Transparent)
     }
     .titleBar({
       enableComponentSafeArea: true,
@@ -3324,7 +3334,7 @@ struct TaskListPage {
     .bindToScrollable([this.scrollerForCategory(this.activeListTab)])
     .width('100%')
     .height('100%')
-    .backgroundColor(this.splitLayoutEnabled() ? Color.Transparent : $r('app.color.bg_page'))
+    .backgroundColor(Color.Transparent)
     }
     .width('100%')
     .height('100%')
@@ -3428,7 +3438,20 @@ struct TaskListPage {
     this.rosterEligible = online;
   }
 
+  @State cloudHistoryOpen: boolean = false;
+  @State cloudHistoryId: string = '';
+  private cloudSignature: string = '';
+
+  @Builder
+  cloudHistorySheet() {
+    CloudHistory({ actorId: this.cloudHistoryId, onArrived: (row: TeammateRosterEntry) => {
+      this.cloudHistoryOpen = false;
+      this.companionCreated(row.deviceId, row.id);
+    } })
+  }
+
   private refreshTeammates(): void {
+    void AppServices.instance.cloudChat.prepare().then(store => store.loadConversations()).catch((): void => {});
     void this.drainTeammateReads();
     for (const device of AppServices.instance.tasks.deviceList) {
       if (device.online && device.remoteControlEnabled) this.scheduleTeammateRead(device.deviceId);
@@ -3528,7 +3551,9 @@ struct TaskListPage {
     const start = Date.now();
     cache?.prune(allowed, known, directoryLoaded);
     if (cache) this.teammateRoster = cache.read();
-    const rows = homeTeammates(this.teammateRoster, allowed, known, directoryLoaded);
+    const cloud = services.cloudChat.store;
+    const rows = homeCloudRows(homeTeammates(this.teammateRoster, allowed, known, directoryLoaded),
+      cloud?.me?.capabilities?.['companionHome'] === true ? cloud.actors : []);
     const byKey = new Map<string, TeammateRosterEntry>();
     this.teammateSessionKeys = new Set<string>();
     for (const row of rows) {
@@ -3609,6 +3634,11 @@ struct TaskListPage {
     const start = Date.now();
     const epoch = services.auth.sessionEpoch;
     const lifecycle = this.pageLifecycleGeneration;
+    if (row.cloudActorId) {
+      this.cloudHistoryId = row.cloudActorId;
+      this.cloudHistoryOpen = true;
+      return;
+    }
     hilog.info(0, 'CindyCompanionPerf', 'open_start');
     if (!services.tasks.seedTeammateSession(row.deviceId, row.session) ||
       epoch !== services.auth.sessionEpoch || lifecycle !== this.pageLifecycleGeneration) {
@@ -3693,7 +3723,7 @@ struct TaskListPage {
     // List 已 clip(false)，但外层 Refresh 会裁掉超出自身范围的内容，导致列表无法
     // 绘制到标题栏玻璃和底部导航条下方；与 TaskPage 消息列表一致，这里不裁剪。
     .clip(false)
-    .backgroundColor(this.splitLayoutEnabled() ? Color.Transparent : $r('app.color.bg_page'))
+    .backgroundColor(Color.Transparent)
     }.width('100%').height('100%')
   }
 
@@ -3921,6 +3951,8 @@ struct TaskListPage {
       floating: true,
       onAction: () => this.openSortMenu(),
     })
+    .bindSheet($$this.cloudHistoryOpen, this.cloudHistorySheet(), uiSheetOptions($r('app.string.vh_history'),
+      () => { this.cloudHistoryOpen = false; }, SheetSize.LARGE))
     .bindSheet($$this.prSheetOpen, this.prSheet(), uiSheetOptions($r('app.string.v160_pr_links'),
       (): void => { this.prSheetOpen = false; }, SheetSize.LARGE))
     .bindSheet($$this.tagSheetOpen, this.tagSheet(), uiSheetOptions($r('app.string.v160_action_tags'),

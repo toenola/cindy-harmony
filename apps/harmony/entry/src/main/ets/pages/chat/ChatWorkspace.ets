@@ -258,6 +258,6 @@ export struct ChatWorkspace {
         }
         .onRefreshing((): void => { void this.pullRefresh(); }).layoutWeight(1).width('100%')
       }
-    }.width('100%').height('100%').padding(this.version >= 0 && !!this.store?.page ? 12 : 0).backgroundColor($r('app.color.bg_page'))
+    }.width('100%').height('100%').padding(this.version >= 0 && !!this.store?.page ? 12 : 0).backgroundColor(Color.Transparent)
   }
 }

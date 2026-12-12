@@ -1,3 +1,4 @@
+import { CompanionImportControl } from './CompanionImportPanel';
 import { i18n } from '@kit.LocalizationKit';
 import { util } from '@kit.ArkTS';
 import { AppServices } from '../../core/AppServices';
@@ -281,6 +282,10 @@ export struct CompanionCreateSheet {
             .height(28)
             .color($r('app.color.text_secondary'))
             .accessibilityText(this.copy('v140_companion_create_loading'))
+        }
+        if (this.form?.canImport) {
+          CompanionImportControl({ deviceId: this.deviceId, online: this.online && !this.busy && !this.unconfirmed,
+            portrait: this.avatar, onCreated: this.onCreated })
         }
         if (this.form !== null) {
           Column({ space: 8 }) {

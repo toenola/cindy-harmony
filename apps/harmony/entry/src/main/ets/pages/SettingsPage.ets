@@ -1,3 +1,4 @@
+import { WallpaperControl } from '../components/WallpaperLayer';
 import { AppIconChoice } from '../components/auth/AppIconChoice';
 import { UserBubblePanel } from '../components/auth/UserBubblePanel';
 import { AppearanceControls } from '../components/auth/AppearanceControls';
@@ -941,6 +942,7 @@ struct SettingsPage {
         this.notificationsGroup()
       } else if (this.category === 'appearance') {
         AppearanceControls()
+        WallpaperControl()
         UserBubblePanel()
         AppIconChoice()
         this.readingAppearanceGroup()

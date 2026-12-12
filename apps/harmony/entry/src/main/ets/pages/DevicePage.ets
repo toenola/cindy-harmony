@@ -1,4 +1,5 @@
 import { harmonyV12String } from '../core/HarmonyStrings';
+import { SessionImportControl } from '../components/SessionImportPanel';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import { Directory, ManagedDevice } from '../core/management/Directory';
@@ -217,6 +218,7 @@ struct DevicePage {
       Button($r('app.string.acct_remoteDesktop_title')).onClick(() => {
         void router.pushUrl({ url: 'pages/DesktopPage', params: { deviceId: this.target!.deviceId } });
       })
+      SessionImportControl({ deviceId: this.target!.deviceId, online: this.target!.online })
       Button($r('app.string.acct_mcpApps_sessionPluginDetails')).onClick(() => {
         void router.pushUrl({ url: 'pages/PluginPage', params: { deviceId: this.target!.deviceId } });
       })

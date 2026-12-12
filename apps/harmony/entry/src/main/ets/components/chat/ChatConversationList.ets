@@ -73,6 +73,6 @@ export struct ChatConversationList {
         }, (row: ChatListRow): string => row.key)
       }.layoutWeight(1).width('100%').scrollBar(BarState.Off)
       .divider({ strokeWidth: 0.5, color: $r('app.color.border'), startMargin: 72, endMargin: 16 })
-    }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
+    }.width('100%').height('100%').backgroundColor(Color.Transparent)
   }
 }

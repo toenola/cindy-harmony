@@ -49,6 +49,13 @@ export class ChatServerApi {
     }
     return chatId(room['id'] as string);
   }
+  async moveHome(actor: ChatActor, target: string): Promise<void> {
+    const body: Record<string, Object> = {};
+    body['expectedHomeDeviceId'] = actor.homeDeviceId!;
+    body['homeDeviceId'] = target;
+    const response = await this.request('/v1/actors/' + chatId(actor.id), 'PATCH', body) as ChatActor;
+    if (response?.homeDeviceId !== target) throw new Error('HOME_CONFLICT');
+  }
   async actors(): Promise<ChatActor[]> {
     const rows = await this.request('/v1/actors', 'GET') as ChatActor[];
     if (!Array.isArray(rows)) throw new Error('INVALID_CHAT_ACTORS');

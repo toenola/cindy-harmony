@@ -1,3 +1,4 @@
+import { WallpaperLayer } from '../WallpaperLayer';
 import { UiPanelHeading } from '../common/UiNavigation';
 import { UiListRow } from '../common/UiList';
 import { UiInlineError } from '../common/UiStatus';
@@ -292,6 +293,8 @@ export struct ChatHomePanel {
   }
 
   build(){
+    Stack(){
+    WallpaperLayer({active:this.foreground})
     Column(){
       if(!this.inCloudConversation()&&this.mode!=='host'){
         if(this.mode==='invite'){this.headerBar({
@@ -360,7 +363,7 @@ export struct ChatHomePanel {
           if(this.hostAction('dissolve')){Button(chatActionStrings(this.locale).dissolve).height(44).enabled(!this.hostBusy).onClick(():void=>{this.hostAct('dissolve');})}
         }.width('100%').padding({left:16,right:16})
       }else if(this.mode==='host'){
-        ChatResourceWorkspace({store:this.host,locale:this.locale,foreground:this.foreground,
+        ChatResourceWorkspace({store:this.host,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
           resolveHostMedia:(device:string,reference:string,thumbnail:boolean):Promise<string>=>this.hostThumbnail(device,reference,thumbnail),
           onHostMedia:(device:string,reference:string,name:string,mime:string):void=>this.openHostMedia(device,reference,name,mime),
           onBack:():void=>{this.showHostList();},onSettings:(resource:ChatResource):void=>{const name=resource.blocks.find((b:ChatResourceBlock):boolean=>b.primitive==='bot-group-chat')?.data['name'];this.hostName=typeof name==='string'?name:'';this.mode='host-settings';}}).layoutWeight(1)
@@ -369,6 +372,7 @@ export struct ChatHomePanel {
           listLeading:this.cloudTabs,
           onBack:():void=>this.cloudBack(),onLocalCompanion:this.onLocalCompanion,deviceName:this.deviceName,canControlDevice:this.canControlDevice,onOwnedTask:this.onOwnedTask,onMedia:this.onMedia,onSettings:():void=>{this.mode='settings';this.syncCloudVisibility();}}).layoutWeight(1)
       }
+    }.width('100%').height('100%')
     }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }
 }

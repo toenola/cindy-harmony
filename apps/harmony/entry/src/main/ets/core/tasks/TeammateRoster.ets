@@ -7,6 +7,7 @@ import {
 } from './CompanionCreate';
 
 export class TeammateRosterEntry {
+  cloudActorId: string = "";
   id: string = '';
   deviceId: string = '';
   session: RemoteSession = new RemoteSession();

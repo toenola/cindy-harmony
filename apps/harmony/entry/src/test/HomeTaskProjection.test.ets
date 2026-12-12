@@ -1,3 +1,11 @@
+import { wallpaperKey, parseWall } from '../main/ets/core/settings/WallpaperStore';
+import { homeCloudRows } from '../main/ets/core/chat/ChatListPresentation';
+import { ChatActor } from '../main/ets/core/chat/ChatModels';
+import { GroupPlan, GroupStep, nextPlanAction } from '../main/ets/core/chat/groupCards';
+import { HostCard, privateTasks, planAllowed } from '../main/ets/core/chat/HostCards';
+import { ChatResource } from '../main/ets/core/chat/ChatResourceAdapter';
+import { Candidate, groupCandidates, importConfirmation } from '../main/ets/core/tasks/ImportStore';
+import { ImportItem, toggleCompanionImportEntries } from '../main/ets/core/tasks/importActions';
 import { projectAliasComparisonKey } from '../main/ets/core/tasks/homeActions';
 import { snapshotInboxPolicy, SessionLiveActivity } from '../main/ets/core/tasks/TaskStore';
 import { describe, expect, it } from '@ohos/hypium';
@@ -19,6 +27,53 @@ function row(id: string, date: string): TaskListEntry {
 
 export default function homeTaskProjectionTests(): void {
   describe('HomeTaskProjection', (): void => {
+    it('uses the current host and replaces a cloud placeholder only with its real conversation', 0, (): void => {
+      const actor: ChatActor = { id: 'a', externalId: 'b', kind: 'bot', name: 'Twin', homeDeviceId: 'new' };
+      const old = new TeammateRosterEntry();
+      old.id = 'b';
+      old.deviceId = 'old';
+      expect(homeCloudRows([old], [actor])[0].cloudActorId).assertEqual('a');
+      old.deviceId = 'new';
+      expect(homeCloudRows([old], [actor]).length).assertEqual(1);
+      expect(homeCloudRows([old], [actor])[0].cloudActorId).assertEqual('');
+    });
+    it('separates remote wallpapers and recovers damaged choices', 0, (): void => {
+      expect(wallpaperKey('b', 'd')).assertEqual('remote:d:b');
+      expect(wallpaperKey('b', 'd', true)).assertEqual('b');
+      expect(wallpaperKey('__proto__')).assertEqual('');
+      expect(parseWall('{', true).selected).assertEqual('follow');
+      expect(parseWall('{}', false).selected).assertEqual('none');
+    });
+    it('uses strict import thresholds and lists dialogue last', 0, (): void => {
+      const item = JSON.parse('{"title":"One","group":"dialogue","groupName":"","sizeBytes":1073741824}') as Candidate;
+      const other = JSON.parse('{"title":"Two","group":"p","groupName":"App","sizeBytes":1}') as Candidate;
+      expect(importConfirmation([item])).assertFalse();
+      expect(importConfirmation([item, other])).assertTrue();
+      expect(importConfirmation(new Array<Candidate>(50).fill(other))).assertFalse();
+      expect(importConfirmation(new Array<Candidate>(51).fill(other))).assertTrue();
+      expect(groupCandidates([item, other], '')[0].id).assertEqual('p');
+      expect(groupCandidates([item, other], 'APP').length).assertEqual(1);
+    });
+    it('clears mutually exclusive imports when changing a selection', 0, (): void => {
+      const items = JSON.parse('[{"id":"a"},{"id":"b","exclusiveWith":["a"]}]') as ImportItem[];
+      expect(toggleCompanionImportEntries(items, ['a'], ['b'], true).join(',')).assertEqual('b');
+    });
+    it('prevents historical plan edits and skips only eligible queued turns', 0, (): void => {
+      const resource = JSON.parse('{"blocks":[{"primitive":"bot-group-chat","data":{"openPlan":{"id":"p"}}}],"actions":[{"id":"plan-edit"}]}') as ChatResource;
+      const step: GroupStep = { position: 0, status: 'running', botId: 'b', botName: 'B', task: '', executionStatus: 'queued', executionId: 'e', canStop: true };
+      const plan: GroupPlan = { id: 'p', status: 'running', kind: 'talk', steps: [step], currentStep: 0, canManage: true };
+      expect(planAllowed(resource, plan, 'skip', step)).assertTrue();
+      plan.id = 'old';
+      expect(planAllowed(resource, plan, 'skip', step)).assertFalse();
+      plan.status = 'waiting';
+      step.status = 'failed';
+      expect(nextPlanAction(plan)).assertEqual('retry');
+    });
+    it('does not expose private task references from other groups or duplicate public cards', 0, (): void => {
+      const card = JSON.parse('{"liveTask":{"taskId":"x"},"process":{"groupId":"g","startedTasks":[{"taskId":"x"},{"taskId":"y"}]}}') as HostCard;
+      expect(privateTasks(card, 'other').length).assertEqual(0);
+      expect(privateTasks(card, 'g')[0].taskId).assertEqual('y');
+    });
     it('isolates host filter choices across accounts and discards damaged pin maps', 0, (): void => {
       const prefs = parseTaskListPreferences('{"filterOwner":"a","pinnedOrders":[["x"]]}');
       expect(Object.keys(prefs.pinnedOrders).length).assertEqual(0);
