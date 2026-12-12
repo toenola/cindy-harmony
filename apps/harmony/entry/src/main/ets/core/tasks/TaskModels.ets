@@ -390,6 +390,8 @@ export class RemoteMessage {
   agentTaskStatus: string = '';
   /** 自动化任务注入的消息（agentMeta.origin 非空）——折叠阈值更紧。 */
   automationOrigin: boolean = false;
+  automationScheduleId: string = '';
+  automationScheduleName: string = '';
   /** 自动续跑注入行属于 UI 指令；保留 turn 边界，但不能退化成普通用户气泡。 */
   isSyntheticTrigger: boolean = false;
   /** 同一次中断的旧状态行只参与 turn 边界，不进入最终可见列表。 */
@@ -539,6 +541,10 @@ export function parseMessage(raw: Record<string, Object>): RemoteMessage {
   const origin = readObj(agentMeta, 'origin');
   m.automationOrigin = readStr(origin, 'kind') === 'scheduler'
     && readStr(origin, 'scheduleId').length > 0;
+  if (m.automationOrigin) {
+    m.automationScheduleId = readStr(origin, 'scheduleId');
+    m.automationScheduleName = readStr(origin, 'scheduleName').trim();
+  }
   // createdAt 两种形态都要兼容：
   // - history:messages 返回 DB 原始 integer（unix ms，见 desktop chatHistoryReader
   //   `createdAt: r.m.createdAt`）；

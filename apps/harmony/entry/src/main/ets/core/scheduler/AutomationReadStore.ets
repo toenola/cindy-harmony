@@ -1,5 +1,5 @@
 import { invokeErrorCode } from '../device-link/InvokeError';
-import { readStr, readNum, recordOrEmpty } from '../tasks/TaskModels';
+import { readStr, readNum, readObj, recordOrEmpty } from '../tasks/TaskModels';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
 
 export function automationMillis(value: Object | undefined): number {
@@ -74,6 +74,14 @@ export class AutomationRun {
   diagnosis: string = '';
   costAttribution: string = '';
   hasHook: boolean = false;
+  mergedPrFollowEnded: boolean = false;
+}
+const PR_MERGED_FOLLOW_END_PREFIX = 'PR merged; follow-up ended: ';
+const ALL_PRS_MERGED_FOLLOW_END_PREFIX = 'All followed PRs merged; follow-up ended: ';
+function isMergedPrFollowEndedRun(run: AutomationRun, hook: Record<string, Object>): boolean {
+  if (run.status !== 'skipped') return false;
+  if (run.hasHook && !(readObj(hook, 'automationHost')['hostOnly'] === true && hook['decision'] === 'run')) return false;
+  return run.resultText.startsWith(PR_MERGED_FOLLOW_END_PREFIX) || run.resultText.startsWith(ALL_PRS_MERGED_FOLLOW_END_PREFIX);
 }
 export function parseAutomationRuns(value: Object | undefined): AutomationRun[] {
   if (!Array.isArray(value)) return [];
@@ -98,6 +106,7 @@ export function parseAutomationRuns(value: Object | undefined): AutomationRun[] 
     run.failureRecovered = row['failureRecovered'] === true; run.checkSucceeded = hook['checkSucceeded'] === true;
     run.missingPlugin = readStr(recordOrEmpty(row['missingPlugin'] ?? hook['missingPlugin']), 'name');
     run.diagnosis = readStr(recordOrEmpty(row['prCheckDiagnosis'] ?? hook['prCheckDiagnosis']), 'kind');
+    run.mergedPrFollowEnded = isMergedPrFollowEndedRun(run, hook);
     result.push(run);
   }
   return result.sort((a: AutomationRun, b: AutomationRun): number => b.firedAt - a.firedAt || b.id.localeCompare(a.id));
@@ -117,7 +126,8 @@ export function activeAutomationFailure(runs: AutomationRun[]): AutomationRun | 
       && run.errorMsg === 'app restarted' && !run.sessionId && !run.hasHook && run.costAttribution === 'unavailable');
     return !runs.some((other: AutomationRun): boolean => other.scheduleId === run.scheduleId
       && (other.firedAt > run.firedAt || (other.firedAt === run.firedAt && other.id > run.id))
-      && (other.status === 'success' || (recoverByCheck && other.checkSucceeded && ['success', 'failed', 'skipped'].includes(other.status))));
+      && (other.status === 'success' || (recoverByCheck && ((other.checkSucceeded
+        && ['success', 'failed', 'skipped'].includes(other.status)) || other.mergedPrFollowEnded))));
   });
 }
 export function automationError(error: Error): string {

@@ -171,7 +171,26 @@ export function agentErrorGuidance(message: string, reason: string): string {
   const refusal = '[PRECONDITION_FAILED] 请先选择已开启的伙伴模型';
   const text = message.trim();
   if (text === refusal || text === '[IPC_ERROR] ' + refusal) return 'v151_companion_model_required';
+  if (reason === 'request_budget_exceeded') return 'v152_request_budget_exceeded';
+  if (message.includes('[MODEL_IMAGE_INPUT_UNSUPPORTED]')) return 'v152_model_image_input_unsupported';
+  const coded = /(?:^|: Error: )(?:\[IPC_ERROR\]\s*)?(?:(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED):\s*)?\[([A-Z0-9_]+)\]\s*([\s\S]*)$/.exec(message);
+  if (coded !== null && coded[1] === 'PLUGIN_ENGINE_RESUME_TIMEOUT') return 'v152_plugin_engine_resume_timeout';
+  if (coded !== null && coded[1] === 'PLUGIN_ENGINE_POOL_UNAVAILABLE') {
+    const rejection = coded[2].split('\n', 1)[0];
+    if (rejection === 'login') return 'v152_pool_login_required';
+    if (rejection === 'verification') return 'v152_pool_verification';
+    if (rejection === 'quota') return 'v152_pool_model_limited';
+    if (rejection === 'cooling') return 'v152_pool_cooling';
+    return 'v152_pool_unavailable';
+  }
   return reason === 'upstream-server-error' ? 'v151_upstream_server_error' : '';
+}
+
+export function pluginPoolRetryAtMs(guidance: string, message: string, now: number): number {
+  if (guidance !== 'v152_pool_model_limited' && guidance !== 'v152_pool_cooling') return 0;
+  const match = /(?:^|\n)resetAtMs=(\d{1,16})(?:\n|$)/.exec(message);
+  const reset = match === null ? NaN : Number(match[1]);
+  return Number.isSafeInteger(reset) && reset > now && reset <= 8.64e15 ? reset : 0;
 }
 
 export function externalErrorProviderName(providerId: string, providerName: string): string {

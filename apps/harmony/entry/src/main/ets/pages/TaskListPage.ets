@@ -143,7 +143,7 @@ import {
   TaskRowRightSlots,
   resolveTaskRowRightSlots,
   taskRightStatusLabelKey, aggregatePartnerTaskStatus, resolvePartnerTaskStatus, partnerTaskVisibleCount,
-  partnerWorkspaceContains,
+  partnerWorkspaceContains, sortPartnerWorkspaceTasks,
   TaskListSortMode,
   taskPreviewText,
   taskProjectName,
@@ -300,6 +300,7 @@ struct TaskListPage {
   @State private expandedPartnerTasks: string = '';
   @State private partnerTasksShowMore: boolean = false;
   private partnerClaimedTasks: Set<string> = new Set();
+  @State private hidePartnerTasks: boolean = false;
   @State private visibleTeammateKeys: string[] = [];
   @State private visibleTeammateByKey: Map<string, TeammateRosterEntry> = new Map();
   private teammateDevicesKey: string = '';
@@ -678,6 +679,7 @@ struct TaskListPage {
     this.savedOpenProjectKeys = prefs.openProjectKeys.slice();
     this.expandedProjectKeys = prefs.fullyExpandedProjectKeys.slice();
     this.pinnedCollapsed = prefs.pinnedCollapsed;
+    this.hidePartnerTasks = prefs.hidePartnerTasks;
   }
 
   private persistPreferences(): void {
@@ -700,6 +702,7 @@ struct TaskListPage {
     }
     prefs.fullyExpandedProjectKeys = this.expandedProjectKeys.slice();
     prefs.pinnedCollapsed = this.pinnedCollapsed;
+    prefs.hidePartnerTasks = this.hidePartnerTasks;
     AppServices.instance.taskListPreferences.save(prefs);
   }
 
@@ -2615,7 +2618,8 @@ struct TaskListPage {
     const out: TaskListEntry[] = [];
     const scoped = this.scopedEntries();
     for (let i = 0; i < scoped.length; i++) {
-      if (scoped[i].session.pinnedAt.length === 0 && !this.partnerClaimedTasks.has(scoped[i].key)) out.push(scoped[i]);
+      if (scoped[i].session.pinnedAt.length === 0
+        && !(this.hidePartnerTasks && this.partnerClaimedTasks.has(scoped[i].key))) out.push(scoped[i]);
     }
     return out;
   }
@@ -3878,7 +3882,8 @@ struct TaskListPage {
   }
 
   private visiblePartnerTasks(key: string): TaskListEntry[] {
-    const tasks = this.partnerTaskGroups.get(key) ?? [];
+    const tasks = sortPartnerWorkspaceTasks(this.partnerTaskGroups.get(key) ?? [],
+      (entry: TaskListEntry): TaskRightStatusKind => this.partnerTaskStatusKind(entry));
     return tasks.slice(0, partnerTaskVisibleCount(tasks.length, this.partnerTasksShowMore));
   }
 
@@ -4867,6 +4872,17 @@ struct TaskListPage {
         this.sortMenuItem('字母排序', 'alphabetic')
         this.sortMenuItem('默认排序', 'default')
       }
+      if (this.activeListTab !== 'automations' && (this.scopedTeammates().length > 0 || this.hidePartnerTasks)) {
+        MenuItemGroup() {
+          MenuItem({
+            symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.person_2')),
+            content: $r('app.string.v152_hide_partner_tasks'),
+          })
+            .selected(this.hidePartnerTasks)
+            .selectIcon(true)
+            .onClick((): void => this.toggleHidePartnerTasks())
+        }
+      }
       if (this.activeListTab === 'projects') {
         if (this.projectOrderMenuHasFooter()) {
           MenuItemGroup({ header: $r('app.string.v12_project_order'), footer: this.projectOrderMenuFooter() }) {
@@ -4892,6 +4908,13 @@ struct TaskListPage {
       }
     }
     .id(uiOverlayBuildId('sort-menu'))
+  }
+
+  private toggleHidePartnerTasks(): void {
+    this.closeSortMenu();
+    this.hidePartnerTasks = !this.hidePartnerTasks;
+    this.resetDisplayOrder(this.displayOrderScope);
+    this.persistPreferences();
   }
 
   @Builder

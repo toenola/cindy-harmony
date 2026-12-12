@@ -17,6 +17,7 @@ export class TaskListPreferences {
   openProjectKeys: string[] = [];
   fullyExpandedProjectKeys: string[] = [];
   pinnedCollapsed: boolean = true;
+  hidePartnerTasks: boolean = false;
 }
 
 function safeString(record: Record<string, Object>, key: string, max: number): string {
@@ -62,6 +63,7 @@ export function parseTaskListPreferences(raw: string): TaskListPreferences {
     out.openProjectKeys = safeKeys(record['openProjectKeys']);
     out.fullyExpandedProjectKeys = safeKeys(record['fullyExpandedProjectKeys']);
     if (typeof record['pinnedCollapsed'] === 'boolean') out.pinnedCollapsed = record['pinnedCollapsed'] as boolean;
+    out.hidePartnerTasks = record['hidePartnerTasks'] === true;
   } catch (e) {
     return new TaskListPreferences();
   }
@@ -80,6 +82,7 @@ export function serializeTaskListPreferences(value: TaskListPreferences): string
   if (value.openProjectKeys.length > 0) out['openProjectKeys'] = value.openProjectKeys;
   if (value.fullyExpandedProjectKeys.length > 0) out['fullyExpandedProjectKeys'] = value.fullyExpandedProjectKeys;
   if (!value.pinnedCollapsed) out['pinnedCollapsed'] = false;
+  if (value.hidePartnerTasks) out['hidePartnerTasks'] = true;
   return JSON.stringify(out);
 }
 

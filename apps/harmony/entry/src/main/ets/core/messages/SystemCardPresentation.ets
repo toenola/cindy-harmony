@@ -52,7 +52,7 @@ export function deriveSystemCardPresentation(
     if (to.length > 0) pushRow(out, '当前 Agent', agentLabel(to));
     const model = firstString(data, ['toModel', 'model']);
     if (model.length > 0) pushRow(out, '模型', model);
-    out.subtitle = data['resumed'] === true ? '已接续原任务上下文' : '';
+    out.subtitle = agentSwitchHistoryNotice(data, text);
   } else if (type === 'learn') {
     const runId = readString(data, 'runId');
     const error = readString(data, 'error');
@@ -97,6 +97,24 @@ export function deriveSystemCardPresentation(
     }
   }
   return out;
+}
+
+export function handoffCoverageKey(data: Record<string, Object>): string {
+  const coverage = readString(data, 'handoffCoverage');
+  if (data['resumed'] === true && data['nativeHistory'] !== 'fallback') {
+    if (coverage === 'complete') return 'v152_handoff_resumed_complete';
+    if (coverage === 'condensed') return 'v152_handoff_resumed_condensed';
+  }
+  if (coverage === 'complete') return 'v152_handoff_coverage_complete';
+  if (coverage === 'condensed') return 'v152_handoff_coverage_condensed';
+  return '';
+}
+
+function agentSwitchHistoryNotice(data: Record<string, Object>, text: TaskMoveLocalizer): string {
+  const coverage = handoffCoverageKey(data);
+  if (coverage.length > 0) return text(coverage, []);
+  if (data['nativeHistory'] === 'fallback') return text('v152_handoff_fallback', []);
+  return data['resumed'] === true ? text('v152_handoff_resumed', []) : '';
 }
 
 /** 从小到大命中第一个四舍五入后仍不满 1000 的单位；999.95 起进位到上一档（对齐 shared formatCompactTokens）。 */

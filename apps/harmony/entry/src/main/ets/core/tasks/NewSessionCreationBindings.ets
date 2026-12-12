@@ -3,7 +3,8 @@ import { common } from '@kit.AbilityKit';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
 import type { AppServices } from '../AppServices';
 import { CreationAttachmentFiles } from '../attachments/CreationAttachmentFiles';
-import { ModelRoute, buildModelRoutingNote } from '../model-routing/ModelRoutingModels';
+import { ModelRoute, buildModelRoutingNote, modelRoutingReason } from '../model-routing/ModelRoutingModels';
+import { harmonyV12String } from '../HarmonyStrings';
 import { ModelRoutingContext, ModelRoutingTicket } from '../model-routing/ModelRoutingStore';
 import type { NewSessionCreationParams } from './NewSessionCreationStore';
 import { NewSessionModelUnavailable } from './NewSessionCreationStore';
@@ -63,7 +64,8 @@ export function bindDurableCreation(params: NewSessionCreationParams, context: c
       throw new Error('原路由模型已变更，请核对电脑上的任务后重试');
     }
     if (!current()) { app.modelRouting.cancel(selected); return; }
-    const note = buildModelRoutingNote(selected.result, intent.keptModelName, '', (id: string): string =>
+    const note = buildModelRoutingNote(selected.result, intent.keptModelName, modelRoutingReason(selected.result,
+      (key: string, args: string[]): string => harmonyV12String(context, key, ...args)), (id: string): string =>
       app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === id)?.deviceName || id);
     params.beforeFirstInput = (): Promise<void> => app.modelRouting.bindBeforeFirstInput(selected, sessionId);
     params.onFirstInputAccepted = (): Promise<void> => app.modelRouting.accepted(selected, sessionId, note)

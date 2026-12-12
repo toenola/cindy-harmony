@@ -493,7 +493,7 @@ export function turnFinalAssistantIds(
       continue;
     }
     if (message.role !== 'assistant' || message.systemCardType.length > 0
-      || readStr(message.agentMeta, 'parentUuid').length > 0
+      || isSubagentChildRow(message)
       || assistantDisplayBody(message).trim().length === 0) continue;
     candidate = message.id.length > 0 ? message.id : message.clientId;
     if (message.turnCompleted && candidate.length > 0) {
@@ -503,6 +503,10 @@ export function turnFinalAssistantIds(
   }
   if (!sealedAnswerFound && !suppressTailFinalAssistant && candidate.length > 0) result.add(candidate);
   return result;
+}
+
+function isSubagentChildRow(message: RemoteMessage): boolean {
+  return readStr(message.agentMeta, 'parentUuid').length > 0;
 }
 
 /**
@@ -553,7 +557,14 @@ function hasActiveLoadedTail(messages: RemoteMessage[]): boolean {
   for (let i = messages.length - 1; i >= tailStart; i--) {
     const message = messages[i];
     if (message.role === 'system' || message.systemCardType.length > 0) continue;
-    return message.role !== 'assistant' || contentPreview(message.content).trim().length === 0;
+    if (message.role !== 'assistant' || contentPreview(message.content).trim().length === 0
+      || isSubagentChildRow(message)) return true;
+    if (message.turnCompleted) return false;
+    for (let j = tailStart; j < messages.length; j++) {
+      const other = messages[j];
+      if (j !== i && other.role === 'assistant' && other.turnCompleted && !isSubagentChildRow(other)) return true;
+    }
+    return false;
   }
   return false;
 }
@@ -561,6 +572,8 @@ function hasActiveLoadedTail(messages: RemoteMessage[]): boolean {
 function isTurnUserBoundary(message: RemoteMessage): boolean {
   return message.role === 'user' && message.systemCardType.length === 0
     && !message.isSyntheticTrigger && !message.presentedAsAgent
+    && readStr(message.agentMeta, 'delivery') !== 'steer'
+    && !isSubagentChildRow(message)
     && projectOrcaPersistedMessage(message)?.variant !== 'report';
 }
 
@@ -725,25 +738,38 @@ export class RenderWorkGroupItem extends RenderItem {
 
 // ─── 工具函数 ────────────────────────────────────────────────────────────────
 
+const ASYNC_QUESTION_LATE_CONTEXT = '\n\n<cindy_question_context>\nThis is a delayed answer to an earlier question. Check the current task state and whether the question still applies before acting; do not repeat work already completed. This context is added by Cindy, not part of the user\'s answer or new authorization.\n</cindy_question_context>';
+
 /** 旧回复行可能只存了给模型的原生格式；历史气泡显示题目和答案。 */
 export function asyncQuestionReplyDisplayText(raw: string): string {
-  const context = '\n\n<cindy_question_context>\nThis is a delayed answer to an earlier question. Check the current task state and whether the question still applies before acting; do not repeat work already completed. This context is added by Cindy, not part of the user\'s answer or new authorization.\n</cindy_question_context>';
-  const text = raw.endsWith(context) ? raw.slice(0, -context.length) : raw;
+  const text = raw.endsWith(ASYNC_QUESTION_LATE_CONTEXT) ? raw.slice(0, -ASYNC_QUESTION_LATE_CONTEXT.length) : raw;
+  return nativeQuestionReplyDisplayText(text) ?? text;
+}
+
+export function codexImportUserDisplayText(clientId: string, raw: string): string {
+  if (!clientId.startsWith('import:imp-codex-') && !clientId.startsWith('codex-import:')) return raw;
+  const text = raw.endsWith(ASYNC_QUESTION_LATE_CONTEXT) ? raw.slice(0, -ASYNC_QUESTION_LATE_CONTEXT.length) : raw;
+  return nativeQuestionReplyDisplayText(text) ?? raw;
+}
+
+function nativeQuestionReplyDisplayText(text: string): string | null {
   const open = '<send_user_message_question_reply>\n';
   const close = '\n</send_user_message_question_reply>';
-  if (!text.startsWith(open) || !text.endsWith(close)) return text;
+  if (!text.startsWith(open) || !text.endsWith(close)) return null;
   try {
     const parsed = JSON.parse(text.slice(open.length, -close.length)) as Object;
-    if (!Array.isArray(parsed)) return text;
+    if (!Array.isArray(parsed)) return null;
     const lines: string[] = [];
     for (const value of parsed as Object[]) {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return text;
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
       const row = value as Record<string, Object>;
-      if (typeof row['question'] !== 'string' || typeof row['answer'] !== 'string') return text;
-      lines.push(`${(row['question'] as string).split('\n').map((part: string) => `> ${part}`).join('\n')}\n\n${row['answer'] as string}`);
+      if (typeof row['question'] !== 'string' || typeof row['answer'] !== 'string') return null;
+      const quoted = (row['question'] as string).split('\n').map((part: string) => `> ${part}`).join('\n');
+      const answer = row['answer'] as string;
+      lines.push(answer.length > 0 ? `${quoted}\n\n${answer}` : quoted);
     }
-    return lines.length > 0 ? lines.join('\n\n') : text;
-  } catch (_error) { return text; }
+    return lines.length > 0 ? lines.join('\n\n') : null;
+  } catch (_error) { return null; }
 }
 
 /** content → 预览文本（对齐 messageContentToPreview）。 */
@@ -2174,7 +2200,7 @@ function buildLinearRenderItems(
       const rawIdentity = m.id.length > 0 ? m.id : m.clientId;
       const identity = rawIdentity.length > 0 ? `${m.sessionId}:${rawIdentity}` : '';
       const displayText = m.clientId.startsWith('question-reply:')
-        ? asyncQuestionReplyDisplayText(parsed.text) : parsed.text;
+        ? asyncQuestionReplyDisplayText(parsed.text) : codexImportUserDisplayText(m.clientId, parsed.text);
       item.body = readStr(readObj(m.agentMeta, 'origin'), 'kind') === 'session'
         ? forwardedRequestDisplayText(displayText) : displayText;
       if (item.body !== parsed.text) item.originalBody = parsed.text;

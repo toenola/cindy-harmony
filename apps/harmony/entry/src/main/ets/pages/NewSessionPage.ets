@@ -24,7 +24,7 @@ import { VoiceDraftRange, VoicePageRun, VoiceRecoveryCallbacks } from '../core/v
 import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory, replaceVoiceHistory } from '../core/voice/VoiceDictionaryContext';
 import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { ComposerDockBackdrop } from '../components/ComposerDockBackdrop';
-import { UiIconButton } from '../components/common/UiActions';
+import { UiActionButton, UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
@@ -83,7 +83,7 @@ import {
 import { IncomingComposerPagePort } from '../core/IncomingComposerPagePort';
 import { IncomingShareDestination } from '../core/incoming-share/IncomingShareStore';
 import { IncomingComposerDelivery, IncomingComposerFile, incomingComposerReceipts } from '../core/incoming-share/IncomingComposerDraftBridge';
-import { ModelRoute, ModelRouteRow, buildModelRoutingNote } from '../core/model-routing/ModelRoutingModels';
+import { ModelRoute, ModelRouteRow, buildModelRoutingNote, modelRoutingReason } from '../core/model-routing/ModelRoutingModels';
 import { routedAcpPermission } from '../core/model-routing/ModelRoutingCreation';
 import { AppServices } from '../core/AppServices';
 import { ModelRoutingContext, ModelRoutingSnapshot, ModelRoutingTicket } from '../core/model-routing/ModelRoutingStore';
@@ -132,6 +132,9 @@ import { DlChannels, PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { unwrapInvokeResult } from '../core/tasks/TaskStore';
 import { RemoteSession, readBool, readObj, readStr, recordOrEmpty, sessionProjectDirectory } from '../core/tasks/TaskModels';
 import { normalizeTaskProjectPath } from '../core/tasks/TaskProjectOrderStore';
+import {
+  CatalogProject, PROJECT_CATALOG_CHANNEL, ProjectCatalogStore, ProjectCatalogView, mergeProjectCatalog,
+} from '../core/tasks/ProjectCatalog';
 import {
   NewSessionDirectoryDrive,
   NewSessionDraftPrefWriter,
@@ -317,7 +320,14 @@ export struct NewSessionPageContent {
   @State private composerDockHeight: number = 0;
   registerComposerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @State contextSheetOpen: boolean = false;
-  @State workspacePopupOpen: boolean = false;
+  @State @Watch('onWorkspacePopupChanged') workspacePopupOpen: boolean = false;
+  @State projectCatalogView: ProjectCatalogView = new ProjectCatalogView();
+  private projectCatalogScope: string = '';
+  private projectCatalog: ProjectCatalogStore = new ProjectCatalogStore(
+    (deviceId: string): Promise<Object | undefined> =>
+      AppServices.instance.invokeOwnedModule(deviceId, PROJECT_CATALOG_CHANNEL, []),
+    (): number => Date.now(),
+    (): void => { this.projectCatalogView = this.projectCatalog.view(); });
   @State composerPermissionPopupOpen: boolean = false;
   @State composerAgentPopupOpen: boolean = false;
   @State composerModelPopupOpen: boolean = false;
@@ -555,6 +565,7 @@ export struct NewSessionPageContent {
     this.unsubs.push(AppServices.instance.onStatus((status: string): void => {
       this.updateDraftSync();
       this.syncCatalogOwner();
+      this.syncProjectCatalog();
       if (status !== 'online') this.markCatalogOffline();
       else if (this.catalogWasOffline) {
         this.requestCatalogRefresh();
@@ -648,6 +659,7 @@ export struct NewSessionPageContent {
     }));
     this.unsubs.push(AppServices.instance.auth.onChanged(() => {
       this.syncCatalogOwner();
+      this.syncProjectCatalog();
       if (this.voiceEpoch !== AppServices.instance.auth.sessionEpoch) {
         this.invalidatePageVoice();
       }
@@ -692,6 +704,7 @@ export struct NewSessionPageContent {
     this.cancelNewSessionDraftCheckpoint();
     void AppServices.instance.composerDrafts.flush(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDraftDevice).catch(() => {});
     this.retireCatalogs();
+    this.projectCatalog.dispose();
     this.runtimeLoadGeneration += 1;
     this.browseGeneration += 1;
     this.browseLoading = false;
@@ -1143,6 +1156,21 @@ export struct NewSessionPageContent {
     }
     this.syncCatalogPresence();
     this.updateDraftSync();
+    this.syncProjectCatalog();
+  }
+
+  private syncProjectCatalog(): void {
+    const scope = AppServices.instance.moduleScope;
+    if (scope !== this.projectCatalogScope) {
+      this.projectCatalogScope = scope;
+      this.projectCatalog.reset();
+    }
+    this.projectCatalog.sync(this.selectedDeviceId,
+      AppServices.instance.client.getStatus() === 'online' && this.canCreateOnDevice(this.selectedDeviceId));
+  }
+
+  onWorkspacePopupChanged(): void {
+    if (this.workspacePopupOpen) this.projectCatalog.refreshOnOpen();
   }
 
   private canCreateOnDevice(deviceId: string): boolean {
@@ -1157,7 +1185,7 @@ export struct NewSessionPageContent {
   private recentProjects(): RecentProject[] {
     // 与 Mobile 新建页一致：项目目录来自当前被控电脑最近使用过的任务。
     const sessions = AppServices.instance.tasks.getSessions(this.selectedDeviceId);
-    const out: RecentProject[] = [];
+    const out: CatalogProject[] = [];
     for (let i = 0; i < sessions.length; i++) {
       const session = sessions[i];
       const path = sessionProjectDirectory(session);
@@ -1171,18 +1199,19 @@ export struct NewSessionPageContent {
         }
       }
       if (!found) {
-        const project = new RecentProject();
+        const project = new CatalogProject();
         project.path = path;
-        project.title = this.projectDisplayTitle(path, this.projectAliasRevision);
         project.lastActivityAt = session.updatedAt;
         out.push(project);
       }
     }
-    out.sort((a: RecentProject, b: RecentProject) => {
-      if (a.lastActivityAt === b.lastActivityAt) return a.path < b.path ? -1 : 1;
-      return a.lastActivityAt > b.lastActivityAt ? -1 : 1;
+    return mergeProjectCatalog(out, this.projectCatalogView).slice(0, 8).map((item: CatalogProject): RecentProject => {
+      const project = new RecentProject();
+      project.path = item.path;
+      project.title = this.projectDisplayTitle(item.path, this.projectAliasRevision);
+      project.lastActivityAt = item.lastActivityAt;
+      return project;
     });
-    return out.slice(0, 8);
   }
 
   private projectDisplayTitle(path: string, _revision: number): string {
@@ -3058,6 +3087,7 @@ export struct NewSessionPageContent {
     const device = parts[0];
     const path = parts.slice(1, parts.length - 1).join('\n');
     if (device.length === 0 || device !== this.selectedDeviceId || path.trim().length === 0) return;
+    this.projectCatalog.refresh();
     this.selectProject(path);
   }
 
@@ -3332,7 +3362,9 @@ export struct NewSessionPageContent {
         else await preparation.validateOrdinary(params, current);
         if (!current()) { routing.cancel(ticket); return; }
         const ready = ticket;
-        const note = buildModelRoutingNote(ready.result, keptModelName, '', (id: string): string =>
+        const hostContext = this.getUIContext().getHostContext();
+        const note = buildModelRoutingNote(ready.result, keptModelName, modelRoutingReason(ready.result,
+          (key: string, args: string[]): string => harmonyV12String(hostContext, key, ...args)), (id: string): string =>
           deviceNames.find((device: PresenceSnapshot): boolean => device.deviceId === id)?.deviceName || id);
         params.beforeFirstInput = (): Promise<void> => routing.bindBeforeFirstInput(ready, sessionId);
         params.onFirstInputAccepted = (): Promise<void> => routing.accepted(ready, sessionId, note)
@@ -3812,9 +3844,18 @@ export struct NewSessionPageContent {
           this.localPickerRow(project.title, $r('sys.symbol.folder'),
             this.workspaceKind === 'project' && this.workingDir === project.path,
             (): void => this.selectProject(project.path))
-        }, (project: RecentProject) => project.path)
+        }, (project: RecentProject) => project.path + '\n' + project.title)
         if (this.recentProjects().length === 0) {
           Text('还没有最近项目').fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).padding(12)
+        }
+        if (this.projectCatalogView.incomplete) {
+          Row({ space: 8 }) {
+            Text($r('app.string.v152_project_list_incomplete')).fontSize(uiFontSize(13))
+              .fontColor($r('app.color.text_secondary')).layoutWeight(1)
+            UiActionButton({ label: $r('app.string.v152_project_list_retry'),
+              actionEnabled: !this.projectCatalogView.refreshing,
+              onAction: (): void => this.projectCatalog.retry() })
+          }.width('100%').padding({ left: 12, right: 4 })
         }
         GlassListDivider()
         this.localPickerRow('选择其他项目文件夹', $r('sys.symbol.folder'), false,

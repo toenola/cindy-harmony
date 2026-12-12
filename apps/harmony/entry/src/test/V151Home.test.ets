@@ -58,11 +58,11 @@ export default function v151HomeTests(): void {
       expect(partnerWorkspaceContains(workspace, 'first', 'missing')).assertFalse();
     });
 
-    it('shows four partner tasks initially and caps the expanded list at twenty', 0, (): void => {
+    it('shows three partner tasks initially and caps the expanded list at eight', 0, (): void => {
       expect(partnerTaskVisibleCount(3, false)).assertEqual(3);
-      expect(partnerTaskVisibleCount(25, false)).assertEqual(4);
+      expect(partnerTaskVisibleCount(25, false)).assertEqual(3);
       expect(partnerTaskVisibleCount(5, true)).assertEqual(5);
-      expect(partnerTaskVisibleCount(25, true)).assertEqual(20);
+      expect(partnerTaskVisibleCount(25, true)).assertEqual(8);
     });
 
     it('reconciles the same activity but never clears a newer completion after reconnect', 0, (): void => {

@@ -352,6 +352,7 @@ export class MdBlock {
   ordered: boolean = false;
   lang: string = '';
   code: string = '';
+  fenceClosed: boolean = false;
   headers: string[] = [];
   headerTokens: InlineToken[][] = [];
   rows: string[][] = [];
@@ -557,6 +558,7 @@ export function parseMarkdown(text: string): MdBlock[] {
         codeLines.push(lines[i]);
         i += 1;
       }
+      block.fenceClosed = i < lines.length;
       i += 1; // 跳过结束围栏
       block.code = codeLines.join('\n');
       blocks.push(block);
