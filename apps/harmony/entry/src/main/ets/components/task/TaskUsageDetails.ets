@@ -44,13 +44,13 @@ export struct TaskUsageDetails {
           [this.session.id, params], valid);
         if (!valid()) return;
         const breakdown = recordOrEmpty(raw)['costBreakdown'];
-        this.rows = Array.isArray(breakdown) ? costDetails(breakdown) : [];
+        this.rows = Array.isArray(breakdown) ? costDetails(breakdown, (key: string) => this.taskCopy(key)) : [];
         if (!this.rows.length) this.problem = this.taskCopy('v160_task_no_cost');
       } else {
         const raw = await readTaskDetail(this.device, 'maker:get-context-usage',
           [this.session.id, contextOptions(this.session)], valid);
         if (!valid()) return;
-        const usage = contextDetails(raw);
+        const usage = contextDetails(raw, (key: string) => this.taskCopy(key));
         this.summary = usage.detail;
         this.rows = usage.rows;
       }

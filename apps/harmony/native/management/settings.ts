@@ -29,6 +29,7 @@ export class SettingsHost {
   private closed=false
   private files=new Map<string,any>()
   private timer:any
+  private polling=false
   private after=0
   private authorizing=false
   constructor(private p:any){}
@@ -102,6 +103,11 @@ export class SettingsHost {
     if(!this.closed&&this.p.current())this.p.inject(settingsInjection('__cindySettingsReceive',result))
   }
   async start(){
+    if(this.closed||this.polling)return
+    this.polling=true
+    await this.poll()
+  }
+  private async poll(){
     try{
       this.check()
       if(!this.authorizing&&this.p.foreground()){
@@ -123,7 +129,7 @@ export class SettingsHost {
           }
         }
       }
-      if(!this.closed)this.timer=setTimeout(()=>this.start(),800)
+      if(!this.closed)this.timer=setTimeout(()=>this.poll(),800)
     }catch(e){if(!this.closed)this.p.failure(String((e as Error).message))}
   }
   async close(){this.closed=true;clearTimeout(this.timer);this.files.clear();await this.client?.close()}

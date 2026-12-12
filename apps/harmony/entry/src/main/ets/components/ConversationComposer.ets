@@ -224,6 +224,7 @@ export struct ConversationComposer {
         void pixels.release();
         return;
       }
+      if (this.markingSource) void this.markingSource.release();
       this.markingSource = pixels;
       this.markingOriginal = original;
       this.markingInk = this.markedStrokes.get(item.uri) ?? '';
@@ -232,7 +233,7 @@ export struct ConversationComposer {
       this.markingTarget = item.localId;
       this.marking = true;
     } catch (_) {
-      if (generation === this.markingGeneration) uiToast(this.getUIContext(), '无法读取标注原图，请检查图片是否可用且不超过 30 MB');
+      if (generation === this.markingGeneration) uiToast(this.getUIContext(), $r('app.string.v160_detail_ink_read'));
     }
   }
 
@@ -240,7 +241,14 @@ export struct ConversationComposer {
     const path = saveComposerImage(getContext(this).cacheDir, bytes, 'jpg');
     const local = this.markingOriginal.startsWith(getContext(this).cacheDir + '/cindy-');
     const original = local ? path.replace('/cindy-composer-', '/cindy-ink-') : this.markingOriginal;
-    if (local) markingFiles.copyFileSync(this.markingOriginal, original);
+    if (local) {
+      try { markingFiles.copyFileSync(this.markingOriginal, original); }
+      catch (_) {
+        discardComposerImage(original);
+        discardComposerImage(path);
+        return false;
+      }
+    }
     if (!this.onAnnotateImage?.(this.markingTarget, path)) {
       if (local) discardComposerImage(original);
       discardComposerImage(path);
@@ -256,7 +264,7 @@ export struct ConversationComposer {
   markingEditor() {
     WorkdirAnnotation({
       source: this.markingSource, pixelWidth: this.markingWidth, pixelHeight: this.markingHeight,
-      savedInk: this.markingInk, submitLabel: '保存',
+      savedInk: this.markingInk, submitLabel: $r('app.string.v160_detail_ink_save'),
       attach: (bytes: ArrayBuffer, ink: string): boolean => this.saveMarking(bytes, ink),
       cancel: (): void => { this.marking = false; },
     })
@@ -297,7 +305,7 @@ export struct ConversationComposer {
           .fontColor($r('app.color.danger')).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
           .padding(0).onClick(() => this.onRetryImage(image.localId))
       } else if (this.onAnnotateImage) {
-        Button('标注').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(UI_FONT_CAPTION)
+        Button($r('app.string.v160_detail_ink_mark')).buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(UI_FONT_CAPTION)
           .enabled(this.composerEnabled && !this.sending)
           .onClick(() => { void this.startMarking(image); })
       } else {
@@ -1256,7 +1264,7 @@ export struct ConversationComposer {
     Column() {
       this.composerInputSurface()
     }
-    .bindSheet($$this.marking, this.markingEditor(), uiSheetOptions('标注图片', (): void => {
+    .bindSheet($$this.marking, this.markingEditor(), uiSheetOptions($r('app.string.v160_detail_ink_title'), (): void => {
       this.marking = false;
       this.clearMarking();
     }, SheetSize.LARGE))

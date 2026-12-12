@@ -1,5 +1,5 @@
 import { PiChild, piActions } from '../core/messages/SubagentConversation';
-import { recordOrEmpty, readStr, readNum } from '../core/tasks/TaskModels';
+import { safeErrorMessage, recordOrEmpty, readStr, readNum } from '../core/tasks/TaskModels';
 import { UiActionButton } from './common/UiActions';
 import { AppServices } from '../core/AppServices';
 import { SubagentConversationState, SubagentConversationStore, SubagentConversationRow, SubagentEntry } from '../core/messages/SubagentConversation';
@@ -71,7 +71,7 @@ export struct SubagentConversationPanel {
       if (action !== 'stop') { this.draft = ''; this.drafts.delete(this.child); }
       await this.store?.refresh();
     } catch (error) {
-      const message = (error as Error).message;
+      const message = safeErrorMessage(error);
       if (current()) this.notice = message.includes('CHANNEL_NOT_ALLOWED') ? this.taskCopy('v160_task_upgrade_pi')
         : action === 'stop' && /INVOKE_TIMEOUT|BACKPRESSURE|LINK_NOT_OPEN|PEER_RESET|NOT_CONNECTED|DEVICE_OFFLINE|DEVICE_LINK_TIMEOUT|DEVICE_LINK_BUSY|DbClient not ready/.test(message)
           ? this.taskCopy('v160_task_stop_error') : message;

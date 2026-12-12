@@ -61,7 +61,7 @@ export struct CompanionTaskResultCard {
       Column({ space: 6 }) {
         Row() {
           Text(this.taskCopy('v160_task_result')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
-          Text(this.card.status).fontSize(UI_FONT_SECONDARY)
+          Text(this.taskCopy(this.card.status)).fontSize(UI_FONT_SECONDARY)
             .fontColor(this.card.failed ? $r('app.color.danger') : $r('app.color.text_secondary'))
           SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
             .fontSize(14).fontColor([$r('app.color.text_secondary')]).margin({ left: 6 })

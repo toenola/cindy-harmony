@@ -1,6 +1,6 @@
 import { AppServices } from '../../core/AppServices';
 import { OrcaWorker } from '../../core/tasks/OrcaCollaboration';
-import { RemoteSession } from '../../core/tasks/TaskModels';
+import { safeErrorMessage, RemoteSession } from '../../core/tasks/TaskModels';
 import { dispatchSnapshot, memberPatch } from '../../core/tasks/OrcaAssignment';
 import { UiActionButton } from '../common/UiActions';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
@@ -54,7 +54,7 @@ export struct OrcaMemberSheet {
         this.selected = '';
         this.notice = this.taskCopy('v160_task_removed');
       }
-    } catch (error) { if (this.current()) this.notice = (error as Error).message === 'v160_task_unknown' ? this.taskCopy('v160_task_unknown') : (error as Error).message; }
+    } catch (error) { if (this.current()) this.notice = safeErrorMessage(error) === 'v160_task_unknown' ? this.taskCopy('v160_task_unknown') : safeErrorMessage(error); }
   }
 
   private select(row: OrcaWorker): void {
@@ -102,7 +102,7 @@ export struct OrcaMemberSheet {
       this.selected = '';
       await this.reload();
     } catch (error) {
-      if (this.current()) this.notice = (error as Error).message === 'v160_task_unknown' ? this.taskCopy('v160_task_unknown') : (error as Error).message;
+      if (this.current()) this.notice = safeErrorMessage(error) === 'v160_task_unknown' ? this.taskCopy('v160_task_unknown') : safeErrorMessage(error);
     } finally { this.busy = false; }
   }
 

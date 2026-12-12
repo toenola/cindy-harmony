@@ -14,11 +14,11 @@ export struct WorkdirAnnotation {
   @Prop pixelWidth: number = 0;
   @Prop pixelHeight: number = 0;
   savedInk: string = '';
-  submitLabel: string = '添加到任务';
+  submitLabel: ResourceStr = $r('app.string.v160_detail_ink_add');
   attach: (bytes: ArrayBuffer, ink: string) => boolean = (_bytes: ArrayBuffer): boolean => false;
   cancel: () => void = (): void => {};
   @State private busy: boolean = false;
-  @State private error: string = '';
+  @State private error: ResourceStr = '';
   @State private hasInk: boolean = false;
   private canvas: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private strokes: InkPoint[][] = [];
@@ -29,8 +29,13 @@ export struct WorkdirAnnotation {
 
   aboutToAppear(): void {
     if (!this.savedInk) return;
-    this.strokes = JSON.parse(this.savedInk) as InkPoint[][];
-    this.hasInk = this.strokes.length > 0;
+    try {
+      const strokes = JSON.parse(this.savedInk) as InkPoint[][];
+      if (!Array.isArray(strokes) || !strokes.every((stroke: InkPoint[]) => Array.isArray(stroke) &&
+        stroke.every((point: InkPoint) => Number.isFinite(point?.x) && Number.isFinite(point?.y)))) return;
+      this.strokes = strokes;
+      this.hasInk = strokes.length > 0;
+    } catch (_) { return; }
   }
 
   aboutToDisappear(): void { this.live = false; }
@@ -97,9 +102,9 @@ export struct WorkdirAnnotation {
       this.draw(output, 0, 0, this.pixelWidth, this.pixelHeight);
       merged = output.getPixelMap(0, 0, this.pixelWidth, this.pixelHeight);
       const bytes = await packer.packing(merged, { format: 'image/jpeg', quality: 92 });
-      if (this.live && !this.attach(bytes, JSON.stringify(this.strokes))) this.error = '当前任务无法接收图片，请检查附件数量后重试';
+      if (this.live && !this.attach(bytes, JSON.stringify(this.strokes))) this.error = $r('app.string.v160_detail_ink_attach');
     } catch (_error) {
-      if (this.live) this.error = '无法生成标注图片';
+      if (this.live) this.error = $r('app.string.v160_detail_ink_failed');
     } finally {
       if (merged) void merged.release();
       void packer.release();
@@ -124,13 +129,13 @@ export struct WorkdirAnnotation {
       }.width('100%').layoutWeight(1)
       if (this.error) { UiInlineError({ message: this.error }) }
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-        UiActionButton({ label: '取消', onAction: () => this.cancel() })
-        UiActionButton({ label: '撤销', actionEnabled: !this.busy && this.hasInk, onAction: (): void => {
+        UiActionButton({ label: $r('app.string.v160_detail_ink_cancel'), onAction: () => this.cancel() })
+        UiActionButton({ label: $r('app.string.v160_detail_ink_undo'), actionEnabled: !this.busy && this.hasInk, onAction: (): void => {
           this.strokes.pop();
           this.hasInk = this.strokes.length > 0;
           this.redraw();
         } })
-        UiActionButton({ label: this.busy ? '正在合成…' : this.submitLabel, kind: UiActionKind.Primary,
+        UiActionButton({ label: this.busy ? $r('app.string.v160_detail_ink_busy') : this.submitLabel, kind: UiActionKind.Primary,
           actionEnabled: !this.busy && (this.hasInk || !!this.savedInk), onAction: () => void this.finish() })
       }.width('100%')
     }.width('100%').height('100%')

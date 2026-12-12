@@ -1,5 +1,5 @@
 import { AppServices } from '../../core/AppServices';
-import { readNum, readStr, recordOrEmpty, RemoteSession } from '../../core/tasks/TaskModels';
+import { safeErrorMessage, readNum, readStr, recordOrEmpty, RemoteSession } from '../../core/tasks/TaskModels';
 import { readTaskDetail } from '../../core/tasks/TaskDetails';
 import { UiActionButton } from '../common/UiActions';
 import { UI_FONT_SECONDARY } from '../UiKit';
@@ -56,7 +56,7 @@ export struct SessionExtraDirs {
         (readStr(recordOrEmpty(entry), 'kind') || 'dir') === 'dir').slice(0, 30)
         .map((entry: Object): string => readStr(recordOrEmpty(entry), 'path')) : [];
     } catch (error) {
-      if (this.active) this.notice = (error as Error).message;
+      if (this.active) this.notice = safeErrorMessage(error);
     } finally { if (this.active) this.busy = false; }
   }
 
@@ -75,7 +75,7 @@ export struct SessionExtraDirs {
       const updated = await AppServices.instance.tasks.loadSession(this.device, this.session.id);
       if (this.active) this.dirs = Array.isArray(result) ? result as string[] : updated?.extraDirs ?? this.dirs;
     } catch (error) {
-      if (this.active) this.notice = (error as Error).message;
+      if (this.active) this.notice = safeErrorMessage(error);
     } finally { if (this.active) this.busy = false; }
   }
 

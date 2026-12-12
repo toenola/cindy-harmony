@@ -20,7 +20,7 @@ export interface ResultCard {
   failed: boolean;
   paths: string[];
 }
-export function contextDetails(value: Object | undefined): ContextDetails;
-export function turnPrice(meta: Record<string, Object>): string;
-export function costDetails(value: Object | undefined): DetailRow[];
+export function contextDetails(value: Object | undefined, copy: (key: string) => string): ContextDetails;
+export function turnPrice(meta: Record<string, Object>, copy: (key: string) => string): string;
+export function costDetails(value: Object | undefined, copy: (key: string) => string): DetailRow[];
 export function resultCards(value: Object | undefined): ResultCard[];

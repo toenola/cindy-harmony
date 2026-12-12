@@ -9153,13 +9153,19 @@ export struct TaskPageContent {
       MenuItemGroup({ header: this.sessionMenuHeader() }) {
         if (!AppServices.instance.isSharedTaskPeer(this.deviceId)) {
           if (this.session()?.orcaRole === 'lead' || (this.session()?.orcaLeadSessionId && !this.session()?.orcaRemoteLead)) {
-            this.sessionMenuItem(this.taskCopy('v160_task_members'), $r('sys.symbol.person_badge_plus'), false, () => this.showUsageDetails(undefined, 'v160_task_members'))
+            this.sessionMenuItem(this.taskCopy('v160_task_members'), $r('sys.symbol.person_badge_plus'), false, () => {
+              this.closeSessionActions();
+              this.showUsageDetails(undefined, 'v160_task_members');
+            })
           }
           this.sessionMenuItem($r('app.string.v160_pr_links'), $r('sys.symbol.link'), false, () => {
             this.closeSessionActions();
             this.showUsageDetails(undefined, 'v160_pr_links');
           })
-          this.sessionMenuItem(this.taskCopy('v160_task_tags'), $r('sys.symbol.list_bullet'), false, () => this.showUsageDetails(undefined, 'v160_task_tags'))
+          this.sessionMenuItem(this.taskCopy('v160_task_tags'), $r('sys.symbol.list_bullet'), false, () => {
+            this.closeSessionActions();
+            this.showUsageDetails(undefined, 'v160_task_tags');
+          })
         }
         if (this.resetProvider()) {
           this.sessionMenuItem(this.taskCopy('v160_task_codex_reset'), $r('sys.symbol.info_circle'), false, () => {
@@ -15614,8 +15620,8 @@ export struct TaskPageContent {
               .fontSize(UI_FONT_CAPTION)
               .fontColor($r('app.color.chat_text_secondary'))
               .margin({ left: 2 })
-            if (item.message && turnPrice(item.message.agentMeta)) {
-              Text(turnPrice(item.message.agentMeta))
+            if (item.message && turnPrice(item.message.agentMeta, (key: string) => this.taskCopy(key))) {
+              Text(turnPrice(item.message.agentMeta, (key: string) => this.taskCopy(key)))
                 .fontSize(UI_FONT_CAPTION).fontColor($r('sys.color.font_emphasize'))
                 .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN, minWidth: UI_TOUCH_TARGET_MIN })
                 .padding({ left: 6, right: 6 }).clickEffect(UI_CLICK_EFFECT)
