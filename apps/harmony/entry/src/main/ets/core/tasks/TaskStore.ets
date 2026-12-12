@@ -31,6 +31,7 @@ export class SessionMetaPatch {
 
 export class SessionLiveActivity {
   errorAttention?: ErrorAttention;
+  turnInboxPolicy: string = '';
   phase: string = '';
   attention: boolean = false;
   compactDetail: string = '';
@@ -1082,17 +1083,19 @@ export class TaskStore {
     const interactionKind = readStr(p, 'interactionKind');
     this.activeRefreshEvents.get(deviceId)?.add(sessionId);
     const previous = this.liveActivityBySession.get(activityKey);
+    const policy = phase === 'completed' ? readStr(p, 'turnInboxPolicy') : '';
     let activityChanged = false;
-    if (((phase === 'completed' || phase === 'error') && !attention) || phase === 'idle'
+    if (((phase === 'completed' || phase === 'error') && !attention && !policy) || phase === 'idle'
       || (!phase && p['isRunning'] === false)) {
       activityChanged = this.liveActivityBySession.delete(activityKey);
     } else if ((phase === 'running' || phase === 'needs-interaction' || phase === 'completed' || phase === 'error')
       && (phase === 'error' || previous === undefined || previous.phase !== phase || previous.attention !== attention
-        || previous.compactDetail !== detail || previous.interactionKind !== interactionKind
+        || previous.turnInboxPolicy !== policy || previous.compactDetail !== detail || previous.interactionKind !== interactionKind
         || previous.completionToken !== readStr(p, 'completionToken'))) {
       const activity = new SessionLiveActivity();
       activity.phase = phase;
       activity.attention = attention;
+      activity.turnInboxPolicy = policy;
       activity.compactDetail = detail;
       activity.completionToken = readStr(p, 'completionToken');
       activity.interactionKind = interactionKind;
@@ -1173,6 +1176,8 @@ export class TaskStore {
       out['runtimePending'] = pending;
     }
     out['sdkSessionId'] = s.sdkSessionId;
+    if (s.totalMoney) out['totalMoney'] = s.totalMoney;
+    out['totalCostUsd'] = s.totalCostUsd;
     out['totalTokenUsage'] = s.totalTokenUsage;
     out['contextTokens'] = s.contextTokens;
     out['contextWindow'] = s.contextWindow;
@@ -1193,9 +1198,20 @@ export class TaskStore {
     }
     if (s.createdBySession !== undefined) out['createdBySession'] = s.createdBySession;
     if (s.groupSourced) out['groupSourced'] = true;
-    if (s.companionId) {
+    if (s.snoozedAt) out['snoozedAt'] = s.snoozedAt;
+    if (s.snoozedUntil) out['snoozedUntil'] = s.snoozedUntil;
+    if (s.archivedAt) out['archivedAt'] = s.archivedAt;
+    if (s.imChannel) out['imChannel'] = s.imChannel;
+    if (s.inboxHandledAt !== undefined) out['inboxHandledAt'] = s.inboxHandledAt;
+    if (s.pluginInstanceId) {
+      const plugin: Record<string, Object> = {};
+      plugin['instanceId'] = s.pluginInstanceId;
+      out['pluginSession'] = plugin;
+    }
+    if (s.companionId || s.companionRole) {
       const companion: Record<string, Object> = {};
       companion['id'] = s.companionId;
+      companion['role'] = s.companionRole;
       out['companion'] = companion;
     }
     if (s.taskTeammateId) {
