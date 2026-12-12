@@ -238,6 +238,7 @@ export class RemoteSession {
   inboxHandledAt?: string;
   companionRole: string = '';
   pluginInstanceId: string = '';
+  pluginSessionName: string = '';
   snoozedAt: string = '';
   snoozedUntil: string = '';
   archivedAt: string = '';
@@ -361,6 +362,7 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   s.parentSessionId = readStr(raw, 'parentSessionId');
   if (raw['inboxHandledAt'] !== undefined) s.inboxHandledAt = readStr(raw, 'inboxHandledAt');
   s.companionRole = readStr(companion, 'role');
+  s.pluginSessionName = readStr(readObj(raw, 'pluginSession'), 'name');
   s.pluginInstanceId = readStr(readObj(raw, 'pluginSession'), 'instanceId');
   s.snoozedAt = readStr(raw, 'snoozedAt');
   s.snoozedUntil = readStr(raw, 'snoozedUntil');

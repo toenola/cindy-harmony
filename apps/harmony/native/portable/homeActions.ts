@@ -6,3 +6,4 @@ export { taskSnoozeOptions } from '../../../../packages/maker-shared/src/taskSno
 export { INDEFINITE_SNOOZE_UNTIL } from '../../../../packages/maker-shared/src/liveTaskPriority'
 export { isTransientRemoteError, isDeviceUnresponsiveRemoteError, isTaskBusyArchiveBlockedError } from '../../../../packages/maker-shared/src/deviceLinkContract'
 export { isExplicitRemoteNotFoundError, isWorktreeChannelNotAllowedError } from '../../../mobile/src/session/newSessionWorktree'
+export { projectAliasComparisonKey } from '../../../../packages/maker-shared/src/projectAliasSync'

@@ -1,3 +1,4 @@
+import { projectAliasComparisonKey } from './homeActions';
 import { ProjectSnapshot, parseProjectSnapshot, validProjectImage } from '../projects/ProjectStore';
 import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { RemoteSession, readStr, safeErrorMessage, sessionProjectDirectory } from './TaskModels';
@@ -43,13 +44,15 @@ export class TaskProjectAliasStore {
   private client: DlClient | undefined = undefined;
   private openLink: ((deviceId: string) => Promise<void>) | undefined = undefined;
   private account: () => string = (): string => '';
+  private platforms: Map<string, string> = new Map();
   private mutedProjects: Map<string, Set<string>> = new Map();
 
   notificationsMuted(device: string, session: RemoteSession): boolean {
     const dir = sessionProjectDirectory(session);
     if (!dir || session.workspaceKind === 'dialogue') return false;
     const prefix = session.remoteHostId ? 'remote:' + encodeURIComponent(session.remoteHostId) + ':' : 'local:';
-    return this.mutedProjects.get(device)?.has(prefix + dir) === true;
+    const key = projectAliasComparisonKey(prefix + dir, this.platforms.get(device) ?? '');
+    return key !== null && this.mutedProjects.get(device)?.has(key) === true;
   }
 
   private snapshots: Map<string, Map<string, string>> = new Map();
@@ -118,7 +121,7 @@ export class TaskProjectAliasStore {
 
   clearAll(): void {
     this.resetConnection();
-    this.mutedProjects.clear();
+    this.mutedProjects.clear(); this.platforms.clear();
     this.snapshots.clear(); this.profiles.clear(); this.images.clear();
     for (const listener of this.listeners) listener();
   }
@@ -130,7 +133,17 @@ export class TaskProjectAliasStore {
       const profile = parseProjectSnapshot(raw), old = this.profiles.get(deviceId);
       if (old) for (const key of Object.keys(old.icons)) this.images.delete(JSON.stringify([deviceId, key]));
       const muted = (raw as Record<string, Object>)['mutedProjects'];
-      this.mutedProjects.set(deviceId, new Set<string>(Array.isArray(muted) ? muted as string[] : []));
+      const platform = readStr(raw as Record<string, Object>, 'platform');
+      this.platforms.set(deviceId, platform);
+      const keys = new Set<string>();
+      if (Array.isArray(muted)) {
+        for (const value of muted as Object[]) {
+          if (typeof value !== 'string') continue;
+          const key = projectAliasComparisonKey(value, platform);
+          if (key) keys.add(key);
+        }
+      }
+      this.mutedProjects.set(deviceId, keys);
       this.profiles.set(deviceId, profile);
       for (const listener of this.listeners) listener();
       const keys = Object.keys(profile.icons).filter((key: string): boolean => profile.icons[key].startsWith('cindy-media:')).slice(0, 64);
