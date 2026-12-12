@@ -1,3 +1,4 @@
+import { CardAccount } from '../core/usage-card/UsageCardStore';
 class UsageCardRouteParams { usageCardId: string = ''; }
 class UsageCardRouteAction {
   action: string = 'router'; abilityName: string = 'EntryAbility'; params: UsageCardRouteParams = new UsageCardRouteParams();
@@ -6,6 +7,9 @@ class UsageCardRouteAction {
 @Entry
 @Component
 struct UsageCard {
+  @LocalStorageProp('daily') daily: boolean = false;
+  @LocalStorageProp('accounts') accounts: CardAccount[] = [];
+  @LocalStorageProp('trend') trend: number[] = [];
   @LocalStorageProp('dimension') dimension: number = 2;
   @LocalStorageProp('formId') formId: string = '';
   @LocalStorageProp('deviceName') deviceName: string = '';
@@ -35,23 +39,46 @@ struct UsageCard {
     }.width('100%')
   }
   build() {
-    Column({ space: 7 }) {
+    Column({ space: 4 }) {
       Row({ space: 4 }) {
-        Text($r('app.string.usage_tab')).fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        Text(this.daily ? $r('app.string.usage_daily_card') : $r('app.string.usage_plans')).fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
         Text(this.deviceName).fontSize(11).fontColor($r('app.color.text_secondary')).maxLines(1).layoutWeight(1)
       }.width('100%')
       if (this.status === 'snapshot') {
-        if (this.dimension === 3 && this.source2) {
+        if (this.daily) {
+          Row({ space: 2 }) {
+            ForEach(this.trend, (amount: number) => {
+              Column().height(amount + '%').layoutWeight(1).borderRadius(2).backgroundColor($r('app.color.accent'))
+            }, (amount: number, index: number) => index + ':' + amount)
+          }.layoutWeight(1).width('100%').alignItems(VerticalAlign.Bottom)
+        } else if (this.accounts.length > 1) {
+          Column({ space: 3 }) {
+            ForEach(this.accounts, (row: CardAccount) => {
+              Row({ space: 4 }) {
+                Text(row.name).layoutWeight(1).fontSize(11).maxLines(1).fontColor($r('app.color.text_primary'))
+                if (this.dimension !== 2) {
+                  Text(row.reset).fontSize(10).maxLines(1).fontColor($r('app.color.text_secondary'))
+                }
+                Text(row.value).fontSize(11).fontColor($r('app.color.accent')).maxLines(1)
+              }.width('100%')
+              if (this.dimension === 4) {
+                Progress({ value: row.fill, total: 100, type: ProgressType.Linear }).height(3).color($r('app.color.accent'))
+              }
+            }, (row: CardAccount) => JSON.stringify(row))
+          }.width('100%').layoutWeight(1).justifyContent(FlexAlign.SpaceEvenly)
+        } else if (this.dimension === 3 && this.source2) {
           Row({ space: 12 }) {
             Column() { this.quota(this.source1, this.value1, this.reset1, this.fill1) }.layoutWeight(1)
             Column() { this.quota(this.source2, this.value2, this.reset2, this.fill2) }.layoutWeight(1)
           }.width('100%')
         } else if (this.source1) { this.quota(this.source1, this.value1, this.reset1, this.fill1) }
+        if (this.daily || this.accounts.length < 4 || this.dimension === 4) {
         Row({ space: 4 }) {
           Text($r('app.string.usage_today')).fontSize(11).fontColor($r('app.color.text_tertiary'))
           Text(this.tokens).fontSize(12).fontColor($r('app.color.text_primary')).layoutWeight(1)
           Text(this.paid).fontSize(12).fontColor($r('app.color.text_secondary'))
         }.width('100%')
+        }
         if (this.stale) {
           Text($r('app.string.usage_stale')).fontSize(10).fontColor($r('app.color.text_tertiary')).width('100%')
         }

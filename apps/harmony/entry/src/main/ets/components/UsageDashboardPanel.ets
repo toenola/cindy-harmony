@@ -1,3 +1,4 @@
+import { UsageCardOptions } from './UsageCardOptions';
 import { BlurStrategy, HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { builtinEngineMark } from './BuiltinEngineMark';
 import { CapsuleSegmentButtonV2, SegmentButtonV2ItemOptions, SegmentButtonV2Items, LengthMetrics } from '@kit.ArkUI';
@@ -75,6 +76,8 @@ function quotaWindowOrder(label: string): number {
 @Component
 export struct UsageDashboardPanel {
   @Prop @Watch('contextChanged') active: boolean = false;
+  @Prop formId: string = '';
+  onCardDevice: (device: string) => void = () => {};
   @Prop @Watch('contextChanged') pinnedDeviceId: string = '';
   @Prop splitPane: boolean = false;
   @Prop backLabel: string = '';
@@ -494,6 +497,10 @@ export struct UsageDashboardPanel {
       Refresh({ refreshing: this.pullRefreshing }) {
         Scroll(this.scroller) {
           Column({ space: 18 }) {
+            if (this.formId) {
+              UsageCardOptions({ formId: this.formId, device: this.pinnedDeviceId,
+                updated: this.snapshot?.updatedAtMs ?? 0, onDevice: this.onCardDevice })
+            }
             if (this.multiComputer()) {
               this.scopeSwitcher()
             }

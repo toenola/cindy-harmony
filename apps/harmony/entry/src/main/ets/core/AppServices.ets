@@ -88,6 +88,7 @@ import { SecureStore } from './storage/SecureStore';
 import { ModelRoutingPort, ModelRoutingStore } from './model-routing/ModelRoutingStore';
 import { CloudChatRuntime } from './CloudChatRuntime';
 import { createHarmonyUsageCardStore } from './usage-card/HarmonyUsageCards';
+import { scheduleUsageRefresh, refreshUsageCards } from './usage-card/UsageRefresh';
 import { UsageCardStore } from './usage-card/UsageCardStore';
 import { UsageSnapshot } from './usage/UsageDashboard';
 import { invokePhysicalPeerId } from './device-link/InvokeScheduler';
@@ -209,6 +210,7 @@ export class AppServices {
   private readonly settingsStore: SecureStore = new SecureStore();
   readonly cloudChat: CloudChatRuntime = new CloudChatRuntime(this.auth, this.settingsStore);
   usageCards: UsageCardStore | null = null;
+  private usageInterval: number = -1;
   incomingShare: IncomingShareStore | null = null;
   incomingComposer: IncomingComposerDraftBridge | null = null;
   incomingShareError: boolean = false;
@@ -436,6 +438,7 @@ export class AppServices {
       this.client.clearScopedPeers();
       await this.cloudChat.shutdown();
       await this.usageCards?.setOwner('', this.auth.sessionEpoch);
+      if (this.usageCards) void scheduleUsageRefresh(this.usageCards).catch((): void => {});
       await this.incomingShare?.setOwner('');
       await this.incomingComposer?.setOwner('', this.auth.sessionEpoch);
       const accountEpoch = this.auth.sessionEpoch;
@@ -1118,6 +1121,23 @@ export class AppServices {
 
   private async syncUsageCardOwner(): Promise<void> {
     await this.usageCards?.setOwner(this.usageCardOwner, this.auth.sessionEpoch);
+    if (this.usageCards) void scheduleUsageRefresh(this.usageCards).catch((): void => {});
+    this.startUsageRefresh();
+  }
+
+  private startUsageRefresh(): void {
+    clearInterval(this.usageInterval);
+    if (!this.appInForeground || !this.usageCardOwner) return;
+    this.usageInterval = setInterval(() => this.refreshCards(), 5 * 60 * 1000);
+  }
+
+  private refreshCards(): void {
+    if (!this.usageCards || this.client.getStatus() !== 'online' || !this.appInForeground) return;
+    const epoch = this.auth.sessionEpoch;
+    const revision = RelayRoute.instance.generation;
+    void refreshUsageCards(this.usageCards, this.client, this.tasks.deviceList, this.usageCardOwner, epoch,
+      (): boolean => this.appInForeground && epoch === this.auth.sessionEpoch && revision === RelayRoute.instance.generation)
+      .catch((): void => {});
   }
 
   usageAutomaticDevice(): string {
@@ -1499,6 +1519,8 @@ export class AppServices {
     const resumed = !this.appInForeground;
     this.appInForeground = true;
     this.minuteClock.setForeground(true);
+    this.startUsageRefresh();
+    if (resumed) this.refreshCards();
     this.sharedRuntime?.setForeground(true);
     this.cloudChat.setForeground(true);
     void this.usageCards?.publishAll().catch((): void => {});
@@ -1525,6 +1547,7 @@ export class AppServices {
    */
   onAppBackground(): void {
     this.appInForeground = false;
+    clearInterval(this.usageInterval);
     this.composerDraftSync.flushAll();
     this.minuteClock.setForeground(false);
     this.sharedRuntime?.setForeground(false);
@@ -1614,7 +1637,7 @@ export class AppServices {
         this.messages.resubscribeAll(true);
         void this.inputQueue.resyncActiveSessions(true);
         void this.interactions.resyncActiveSessions(true);
-        void this.loadDevices();
+        void this.loadDevices().then((loaded: boolean): void => { if (loaded) this.refreshCards(); });
       } else {
         // relay 重连后旧 topic registry 已失效；让下一次 online 重新订阅。
         // link-open 也是连接级状态，不能沿用旧 socket 上的已建立标记。

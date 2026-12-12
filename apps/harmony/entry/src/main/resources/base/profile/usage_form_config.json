@@ -10,7 +10,22 @@
       "updateEnabled": true,
       "updateDuration": 1,
       "defaultDimension": "2*2",
-      "supportDimensions": ["2*2", "2*4"],
+      "supportDimensions": ["2*2", "2*4", "4*4"],
+      "isDynamic": true,
+      "formConfigAbility": "ability://EntryAbility",
+      "metadata": []
+    },
+    {
+      "name": "CindyDailyUsage",
+      "displayName": "$string:usage_daily_card",
+      "description": "$string:usage_daily_trend",
+      "src": "./ets/usageformextension/UsageCard.ets",
+      "uiSyntax": "arkts",
+      "isDefault": false,
+      "updateEnabled": true,
+      "updateDuration": 1,
+      "defaultDimension": "2*2",
+      "supportDimensions": ["2*2", "2*4", "4*4"],
       "isDynamic": true,
       "formConfigAbility": "ability://EntryAbility",
       "metadata": []

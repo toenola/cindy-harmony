@@ -1,3 +1,4 @@
+import { scheduleUsageRefresh } from '../core/usage-card/UsageRefresh';
 import { Want } from '@kit.AbilityKit';
 import { formBindingData, FormExtensionAbility, formInfo } from '@kit.FormKit';
 import { createHarmonyUsageCardStore } from '../core/usage-card/HarmonyUsageCards';
@@ -10,10 +11,15 @@ export default class UsageFormExtensionAbility extends FormExtensionAbility {
     const id = typeof rawId === 'string' ? rawId : '';
     const rawDevice = want.parameters?.['usageDeviceId'];
     const device = typeof rawDevice === 'string' ? rawDevice : '';
+    const daily = want.parameters?.[formInfo.FormParam.NAME_KEY] === 'CindyDailyUsage';
     const rawDimension = want.parameters?.[formInfo.FormParam.DIMENSION_KEY];
     const dimension = typeof rawDimension === 'number' ? rawDimension : 2;
     const store = createHarmonyUsageCardStore(this.context);
-    try { return formBindingData.createFormBindingData(JSON.stringify(store.register(id, device, dimension))); }
+    try {
+      const card = store.register(id, device, dimension, daily);
+      void scheduleUsageRefresh(store).catch((): void => {});
+      return formBindingData.createFormBindingData(JSON.stringify(card));
+    }
     catch { return formBindingData.createFormBindingData(JSON.stringify(new UsageCardData())); }
   }
   onUpdateForm(_formId: string): void {
@@ -23,6 +29,10 @@ export default class UsageFormExtensionAbility extends FormExtensionAbility {
   onSizeChanged(formId: string, dimension: formInfo.FormDimension, _rect: formInfo.Rect): void {
     void createHarmonyUsageCardStore(this.context).resize(formId, dimension).catch(() => {});
   }
-  onRemoveForm(formId: string): void { createHarmonyUsageCardStore(this.context).remove(formId); }
+  onRemoveForm(formId: string): void {
+    const store = createHarmonyUsageCardStore(this.context);
+    store.remove(formId);
+    void scheduleUsageRefresh(store).catch((): void => {});
+  }
   onAcquireFormState(_want: Want): formInfo.FormState { return formInfo.FormState.READY; }
 }

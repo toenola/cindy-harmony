@@ -1,0 +1,59 @@
+import { bundleManager } from '@kit.AbilityKit';
+import { uiToast } from '../common/UiOverlay';
+
+@Component
+export struct AppIconChoice {
+  @State private available: string[] = [];
+  @State private current: string = '';
+  @State private busy: boolean = false;
+  @State private expanded: boolean = false;
+
+  aboutToAppear(): void { void this.read(); }
+
+  private async read(): Promise<void> {
+    try {
+      const list = await bundleManager.getAlternateIcons();
+      this.available = [''].concat(list.map((icon: bundleManager.AlternateIconInfo): string => icon.iconName));
+      this.current = list.find((icon: bundleManager.AlternateIconInfo): boolean => icon.enabled)?.iconName ?? '';
+    } catch (_) { this.available = []; }
+  }
+
+  private async choose(name: string): Promise<void> {
+    if (this.busy || name === this.current) return;
+    this.busy = true;
+    try { await bundleManager.setAlternateIcon(name); }
+    catch (_) { uiToast(this.getUIContext(), '应用图标更换失败'); }
+    await this.read();
+    this.busy = false;
+  }
+
+  private label(name: string): string {
+    return name === 'cat' ? '小猫' : name === 'wordmark' ? '字标' : name === 'mark' ? '标记' : '默认';
+  }
+
+  build() {
+    if (this.available.length > 1) {
+      Column() {
+        Row() {
+          Text('应用图标').fontColor($r('app.color.text_primary')).layoutWeight(1)
+          Text(this.label(this.current)).fontColor($r('app.color.text_secondary'))
+          SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down')).fontSize(16)
+        }.width('100%').constraintSize({ minHeight: 48 }).onClick(() => { this.expanded = !this.expanded; })
+        if (this.expanded) {
+          Row() {
+            ForEach(this.available, (name: string) => {
+              Column({ space: 5 }) {
+                Image(name === 'cat' ? $r('app.media.icon_cat') : name === 'wordmark' ? $r('app.media.icon_wordmark') :
+                  name === 'mark' ? $r('app.media.icon_mark') : $r('app.media.mobile_app_icon'))
+                  .width(44).height(44).borderRadius(12)
+                Text(this.label(name)).fontSize(13).fontColor(this.current === name ?
+                  $r('app.color.accent') : $r('app.color.text_secondary'))
+              }.layoutWeight(1).padding({ top: 8, bottom: 8 }).accessibilitySelected(this.current === name)
+              .onClick(() => { void this.choose(name); })
+            }, (name: string) => name + String(this.current === name))
+          }.width('100%').enabled(!this.busy)
+        }
+      }.width('100%')
+    }
+  }
+}

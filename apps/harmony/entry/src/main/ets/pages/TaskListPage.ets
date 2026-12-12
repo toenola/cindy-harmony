@@ -1,3 +1,4 @@
+import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { LocalControl } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
@@ -1728,6 +1729,7 @@ struct TaskListPage {
   }
 
   private openSortMenu(): void {
+    if (!this.sortMenuOpen) operationHaptic('commit');
     uiOverlayTrace('sort-menu', 'open');
     this.scopeMenuOpen = false;
     this.sortMenuOpen = true;
@@ -1911,6 +1913,7 @@ struct TaskListPage {
       const groups = this.projectGroups();
       const index = groups.findIndex((value: TaskProjectGroup) => value.key === group.key);
       if (index < 0) return;
+      operationHaptic('selection');
       this.projectDragStartY = point.displayY;
       this.projectDragStartIndex = index;
       this.projectDragStartOrder = reconcileTaskProjectOrder(
@@ -2542,10 +2545,11 @@ struct TaskListPage {
       patch.status = 'archived';
       patch.pinnedAt = null;
     }
-    await this.applySessionPatch(entry, patch);
+    if (await this.applySessionPatch(entry, patch)) operationHaptic(patch.status === 'archived' ? 'archive' : 'success');
   }
 
   private beginBulkSelection(entry: TaskListEntry): void {
+    operationHaptic('selection');
     this.bulkMode = true;
     if (this.selectedEntryKeys.indexOf(entry.key) < 0) {
       this.selectedEntryKeys = this.selectedEntryKeys.concat([entry.key]);
@@ -3498,6 +3502,7 @@ struct TaskListPage {
   usageDestination() {
     UsageDashboardPanel({ active: this.usageOpen, splitPane: this.splitLayoutEnabled(),
       backLabel: this.v12String('v139_home_back'), onBack: (): void => this.closeUsage(),
+      formId: this.activeUsageCardId, onCardDevice: (device: string): void => { this.selectedDeviceId = device; },
       pinnedDeviceId: this.activeUsageCardId ? this.selectedDeviceId : '', scroller: this.usageScroller })
       .width('100%').height('100%').clip(false)
   }
