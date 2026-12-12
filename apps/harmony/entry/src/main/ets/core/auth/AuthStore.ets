@@ -231,7 +231,7 @@ export class AuthStore {
       if (switching && !this.loggingOut) {
         this.authEpoch++;
         this.notifyChanged();
-        await this.resumeAccount?.();
+        try { await this.resumeAccount?.(); } catch (_) {}
       }
       throw error as Error;
     }

@@ -104,7 +104,7 @@ export class AuthApi {
 
   async providers(): Promise<LoginProviders> {
     const raw = await this.request('providers');
-    if (raw['region'] !== AppConfig.region) throw new AuthApiError('REGION_MISMATCH', '登录区域不匹配');
+    if (raw['region'] !== AppConfig.region) throw new AuthApiError('REGION_MISMATCH', 'REGION_MISMATCH');
     const providers = new LoginProviders();
     providers.region = AppConfig.region;
     providers.phone = raw['phone'] === true;
@@ -120,13 +120,13 @@ export class AuthApi {
     const methods = result['methods'] as Record<string, Object>[];
     if (!Array.isArray(methods)) throw new AuthApiError('INVALID_RESPONSE', 'Invalid login methods');
     if (!methods.some((item: Record<string, Object>): boolean => item['type'] === 'email_code')) {
-      throw new AuthApiError('EMAIL_UNAVAILABLE', '此邮箱不支持验证码登录');
+      throw new AuthApiError('EMAIL_UNAVAILABLE', 'EMAIL_UNAVAILABLE');
     }
   }
 
   async sent(path: string, input: Record<string, Object>): Promise<void> {
     const raw = await this.request(path, input);
-    if (raw['status'] !== 'sent') throw new AuthApiError('INVALID_RESPONSE', '验证码发送未确认');
+    if (raw['status'] !== 'sent') throw new AuthApiError('INVALID_RESPONSE', 'INVALID_RESPONSE');
   }
 
   async requestCode(kind: string, identifier: string, captchaToken: string): Promise<void> {

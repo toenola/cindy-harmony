@@ -69,7 +69,7 @@ export default function v160Management(): void {
         opts?.preSend?.();
         if (JSON.stringify(args).includes('management:begin')) writes++;
         return JSON.parse('{"result":' + raw + '}') as Object;
-      }, () => true, () => 'sample', () => {});
+      }, () => true, () => 'sample', () => {}, (key: string): string => key);
       let error = '';
       try { await session.select(JSON.parse(raw.replace('"releaseId":"b"', '"releaseId":"a"')) as MarketItem); }
       catch (e) { error = (e as Error).message; }

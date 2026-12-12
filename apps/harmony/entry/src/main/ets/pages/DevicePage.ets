@@ -54,10 +54,14 @@ struct DevicePage {
   private timer: number = -1;
   private stop?: () => void;
   private deviceOff?: () => void;
+  private ownerOff?: () => void;
   private statusOff?: () => void;
   private unsupported: boolean = false;
 
   aboutToAppear(): void {
+    this.ownerOff = Directory.observe(() => {
+      if (this.visible && !this.directory.current()) this.onPageShow();
+    });
     this.stop = watchUpdates(() => {
       if (!this.directory.current()) return;
       if (this.target) this.update = updateEntry(this.target.deviceId);
@@ -83,12 +87,23 @@ struct DevicePage {
 
   onPageShow(): void {
     this.visible = true;
+    if (!this.directory.current()) {
+      if (!this.directory.sameAccount()) { router.back(); return; }
+      const deviceId = this.target?.deviceId;
+      this.directory = new Directory();
+      this.busy = false;
+      this.target = null;
+      this.rows = [];
+      this.monitor();
+      void this.reload(deviceId);
+      return;
+    }
     void this.reload();
   }
 
   onPageHide(): void { this.visible = false; clearInterval(this.timer); }
 
-  aboutToDisappear(): void { this.onPageHide(); this.stop?.(); this.statusOff?.(); this.deviceOff?.(); }
+  aboutToDisappear(): void { this.onPageHide(); this.ownerOff?.(); this.stop?.(); this.statusOff?.(); this.deviceOff?.(); }
 
   onBackPress(): boolean {
     if (!this.target) return false;
@@ -98,21 +113,22 @@ struct DevicePage {
     return true;
   }
 
-  private async reload(): Promise<void> {
+  private async reload(deviceId?: string): Promise<void> {
     if (this.busy) return;
     this.error = '';
     this.busy = true;
+    const directory = this.directory;
     try {
-      this.rows = await this.directory.list();
-      const id = this.target?.deviceId || ((router.getParams() as Record<string, string>)?.['deviceId'] ?? '');
+      this.rows = await directory.list();
+      const id = deviceId || this.target?.deviceId || ((router.getParams() as Record<string, string>)?.['deviceId'] ?? '');
       if (id) {
         const item = this.rows.find((v: ManagedDevice): boolean => v.deviceId === id);
         if (item) this.openDevice(item);
         else { this.target = null; this.error = harmonyV12String(getContext(this), 'v160_device_missing'); }
       }
       if (this.foreground) void this.probe(false);
-    } catch (_) { this.error = harmonyV12String(getContext(this), 'v160_device_directory'); }
-    finally { this.busy = false; }
+    } catch (_) { if (directory.current()) this.error = harmonyV12String(getContext(this), 'v160_device_directory'); }
+    finally { if (directory.current()) this.busy = false; }
   }
 
   private openDevice(row: ManagedDevice): void {
@@ -139,54 +155,60 @@ struct DevicePage {
   private async measure(force: boolean): Promise<void> {
     const row = this.target;
     if (!row || !this.allowed(row)) return;
-    const result = await machine(this.directory.invoke, row.deviceId, force);
-    if (!this.visible || !this.foreground || row.deviceId !== this.target?.deviceId || !this.allowed(row)) return;
+    const directory = this.directory;
+    const result = await machine(directory.invoke, row.deviceId, force);
+    if (!directory.current() || !this.visible || !this.foreground || row.deviceId !== this.target?.deviceId || !this.allowed(row)) return;
     this.summary = this.statusText(result);
     this.unsupported = result.kind === 'update-required';
     if (this.unsupported) clearInterval(this.timer);
   }
 
   private async probe(force: boolean): Promise<void> {
+    const directory = this.directory;
     const targets = force && this.target ? [this.target] : this.rows;
-    await checkUpdates(this.directory.invoke, targets, force, () => this.visible && this.foreground &&
-      this.directory.current() && AppServices.instance.client.getStatus() === 'online');
+    await checkUpdates(directory.invoke, targets, force, () => this.visible && this.foreground &&
+      directory.current() && AppServices.instance.client.getStatus() === 'online');
   }
 
   private async perform(action: string, value: string = ''): Promise<void> {
     const row = this.target;
     if (!row || this.busy) return;
+    const directory = this.directory;
     this.busy = true;
     this.error = '';
     try {
       if (action === 'remove') {
         if (!await uiConfirm(this.getUIContext(), uiConfirmCopy(harmonyV12String(getContext(this), 'v160_device_remove_title'), harmonyV12String(getContext(this), 'v160_device_confirm', row.name), harmonyV12String(getContext(this), 'v160_device_remove'), harmonyV12String(getContext(this), 'v160_device_cancel')))) return;
-        await this.directory.remove(row);
+        await directory.remove(row);
+        if (!directory.current()) return;
         this.target = null;
         this.monitor();
       } else if (action === 'rename') {
-        await this.directory.rename(row, this.draft.trim());
+        await directory.rename(row, this.draft.trim());
       } else if (action === 'icon') {
-        await this.directory.icon(row.deviceId, value);
+        await directory.icon(row.deviceId, value);
       } else {
         const update = this.update;
         if (!update.targetVersion || !update.currentVersion) return;
         if (!await uiConfirm(this.getUIContext(), uiConfirmCopy(harmonyV12String(getContext(this), 'v160_device_restart'),
           row.name + '  ' + update.currentVersion + ' → ' + update.targetVersion +
           (update.busy ? '\n' + harmonyV12String(getContext(this), 'v160_device_busy') : ''), harmonyV12String(getContext(this), 'v160_device_update'), harmonyV12String(getContext(this), 'v160_device_cancel')))) return;
-        if (!this.allowed(row)) return;
-        const error = await installUpdate(this.directory.invoke, row.deviceId, update.targetVersion, update.currentVersion);
-        if (error) this.error = error === 'PEER_APP_UPDATE_VERSION_CHANGED' ? harmonyV12String(getContext(this), 'v160_device_changed') : harmonyV12String(getContext(this), 'v160_device_incomplete');
+        if (!directory.current() || !this.allowed(row)) return;
+        const error = await installUpdate(directory.invoke, row.deviceId, update.targetVersion, update.currentVersion);
+        if (directory.current() && error) this.error = error === 'PEER_APP_UPDATE_VERSION_CHANGED' ? harmonyV12String(getContext(this), 'v160_device_changed') : harmonyV12String(getContext(this), 'v160_device_incomplete');
         return;
       }
+      if (!directory.current()) return;
       this.busy = false;
       await this.reload();
     } catch (e) {
+      if (!directory.current()) return;
       if ((e as Error).message === 'ALREADY_EXISTS') {
         this.busy = false;
         await this.reload();
         if (!this.error) this.error = this.target?.online ? harmonyV12String(getContext(this), 'v160_device_online_remove') : harmonyV12String(getContext(this), 'v160_device_refused');
       } else this.error = harmonyV12String(getContext(this), 'v160_device_failed');
-    } finally { this.busy = false; }
+    } finally { if (directory.current()) this.busy = false; }
   }
 
   @Builder
@@ -209,7 +231,7 @@ struct DevicePage {
       Row({ space: 8 }) {
         Select(SHELLS.map((v: string): SelectOption => ({ value: v === 'auto' ? harmonyV12String(getContext(this), 'v160_device_shell') : v })))
           .selected(this.shellIndex).value(this.shellIndex ? SHELLS[this.shellIndex] : harmonyV12String(getContext(this), 'v160_device_shell'))
-          .onSelect((index: number) => { this.shellIndex = index; })
+          .onSelect((index: number) => { if (index !== this.shellIndex) this.shellIndex = index; })
         Button($r('app.string.acct_remoteTerminal_title')).onClick(() => {
           void router.pushUrl({ url: 'pages/TerminalPage', params: {
             deviceId: this.target!.deviceId, shell: SHELLS[this.shellIndex] } });
@@ -227,7 +249,12 @@ struct DevicePage {
     Button($r('app.string.acct_settings_projectInfo_saveName')).enabled(!!this.draft.trim() && this.draft.trim() !== this.target!.name)
       .onClick(() => { void this.perform('rename'); })
     Select([harmonyV12String(getContext(this), 'v160_device_auto')].concat(DEVICE_PRESET_ICON_IDS).map((v: string): SelectOption => ({ value: v })))
-      .value(this.target!.icon || harmonyV12String(getContext(this), 'v160_device_auto')).onSelect((i: number) => { void this.perform('icon', DEVICE_PRESET_ICON_IDS[i - 1] || ''); })
+      .selected(DEVICE_PRESET_ICON_IDS.indexOf(this.target!.icon) + 1)
+      .value(this.target!.icon || harmonyV12String(getContext(this), 'v160_device_auto'))
+      .onSelect((i: number) => {
+        const icon = i === 0 ? '' : DEVICE_PRESET_ICON_IDS[i - 1];
+        if (icon !== undefined && icon !== this.target!.icon) void this.perform('icon', icon);
+      })
     if (!this.target!.isSelf) {
       Button($r('app.string.acct_remove')).fontColor($r('app.color.danger')).backgroundColor($r('app.color.bg_card'))
         .onClick(() => { void this.perform('remove'); })

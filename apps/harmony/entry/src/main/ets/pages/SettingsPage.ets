@@ -868,7 +868,7 @@ struct SettingsPage {
         .fontColor($r('app.color.text_secondary'))
         .width('100%')
         .padding({ left: 12, right: 12 })
-      UiActionButton({ label: this.loggingOut ? '退出中' : '退出所有账号', kind: UiActionKind.Danger, actionEnabled: !this.loggingOut, onAction: () => this.logout() }).width('100%')
+      UiActionButton({ label: this.loggingOut ? $r('app.string.v160_accounts_out') : $r('app.string.v160_accounts_all'), kind: UiActionKind.Danger, actionEnabled: !this.loggingOut, onAction: () => this.logout() }).width('100%')
     }
   }
 

@@ -1,3 +1,4 @@
+import { harmonyV12String } from '../../core/HarmonyStrings';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../../core/AppServices';
 import { SavedAccount } from '../../core/auth/AccountVault';
@@ -45,7 +46,7 @@ export struct AccountControls {
       await auth.refreshAccounts();
       this.rows = auth.savedAccounts.slice();
     } catch (_) {
-      uiToast(this.getUIContext(), '账号列表刷新失败');
+      uiToast(this.getUIContext(), $r('app.string.v160_accounts_load'));
     } finally { this.busy = false; }
   }
 
@@ -53,8 +54,8 @@ export struct AccountControls {
     if (this.busy || (id && id === this.currentId)) return;
     this.busy = true;
     try {
-      if (runningTasks() && !await uiConfirm(this.getUIContext(), uiConfirmCopy('仍有任务运行中',
-        '切换后，需切回当前账号才能查看这些任务。', '继续', '取消'))) return;
+      if (runningTasks() && !await uiConfirm(this.getUIContext(), uiConfirmCopy($r('app.string.v160_accounts_running'),
+        $r('app.string.v160_accounts_return'), $r('app.string.v160_accounts_continue'), $r('app.string.v160_login_cancel')))) return;
       this.visible = false;
       if (id) {
         await AppServices.instance.auth.switchAccount(id);
@@ -64,9 +65,9 @@ export struct AccountControls {
       }
     } catch (error) {
       const code = error instanceof AuthApiError ? error.code : (error as Error).message;
-      uiToast(this.getUIContext(), code === 'MEMBERSHIP_DISABLED' ? '此成员已停用' :
-        code === 'DEVICE_MISMATCH' ? '当前设备与登录设备不符' :
-        code === 'SAVED_ACCOUNT_REAUTH_REQUIRED' ? '请通过添加账号重新登录' : '切换账号失败');
+      uiToast(this.getUIContext(), code === 'MEMBERSHIP_DISABLED' ? $r('app.string.v160_accounts_disabled') :
+        code === 'DEVICE_MISMATCH' ? $r('app.string.v160_accounts_mismatch') :
+        code === 'SAVED_ACCOUNT_REAUTH_REQUIRED' ? $r('app.string.v160_accounts_login') : $r('app.string.v160_accounts_failed'));
     } finally { this.busy = false; }
   }
 
@@ -75,7 +76,7 @@ export struct AccountControls {
     Scroll() {
       Column({ space: 10 }) {
         ForEach(this.rows, (row: SavedAccount) => {
-          Button((row.name || row.email) + (row.org ? ' · ' + row.org : '') + (row.id === this.currentId ? '（当前）' : ''))
+          Button((row.name || row.email) + (row.org ? ' · ' + row.org : '') + (row.id === this.currentId ? harmonyV12String(getContext(this), 'v160_accounts_current') : ''))
             .width('100%').enabled(!this.loggingOut && !this.busy && row.id !== this.currentId)
             .backgroundColor($r('app.color.bg_chip')).fontColor($r('app.color.text_primary'))
             .onClick(() => { void this.chooseAccount(row.id); })
@@ -89,6 +90,6 @@ export struct AccountControls {
     Button($r('app.string.acct_switch')).enabled(!this.loggingOut && !this.busy).width('100%')
       .backgroundColor($r('app.color.bg_card')).fontColor($r('app.color.text_primary'))
       .onClick(() => { void this.openAccounts(); })
-      .bindSheet($$this.visible, this.accountSheet(), uiSheetOptions('切换账号', () => { this.visible = false; }))
+      .bindSheet($$this.visible, this.accountSheet(), uiSheetOptions($r('app.string.v160_accounts_switch'), () => { this.visible = false; }))
   }
 }

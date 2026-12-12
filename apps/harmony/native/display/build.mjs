@@ -3,6 +3,7 @@ import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 await build({absWorkingDir:root,bundle:true,platform:'neutral',target:'es2020',format:'esm',minify:true,legalComments:'none',
   stdin:{loader:'ts',resolveDir:root,contents:`
+export { HTML_SNAPSHOT_MAX_ENTRIES } from '../mobile/src/session/htmlDirectorySnapshot';
 import { collectHtmlSnapshot } from '../mobile/src/session/htmlDirectorySnapshot';
 export async function snapshotFiles(entry, base, list, active) {
   const files = await collectHtmlSnapshot(entry, async directory => {

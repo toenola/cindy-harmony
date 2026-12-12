@@ -453,6 +453,7 @@ export class AppServices {
     });
     this.auth.setResumeAccount(async (): Promise<void> => {
       const epoch = this.auth.sessionEpoch;
+      await this.accountClientsReady();
       await this.restoreTaskListSnapshot();
       if (epoch === this.auth.sessionEpoch && this.auth.isLoggedIn && !this.auth.endingSession) this.client.start();
     });

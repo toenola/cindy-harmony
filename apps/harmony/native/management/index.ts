@@ -18,22 +18,23 @@ export function owner(id:string) {
   setMobileAuthOwner(id);
 }
 export function pluginBusy(device:string){return pending.get(device)?.state().open??false}
-export function pluginSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,changed:()=>void) {
+type Localize = (key:string, count?:string)=>string;
+export function pluginSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,changed:()=>void,t:Localize) {
   const previous=pending.get(id);
-  if(previous?.state().open){previous.attach(invoke,current,changed);return previous}
+  if(previous?.state().open){previous.attach(invoke,current,changed,t);return previous}
   previous?.dispose();
-  const session=createSession(id,invoke,current,uuid,changed);
+  const session=createSession(id,invoke,current,uuid,changed,t);
   pending.set(id,session);
   return session;
 }
-function consentText(c:any){
+function consentText(c:any,t:Localize){
   if(!c)return '';
   const f=c.facts;
-  const lines=[f.name+' · '+f.version,'来源  '+(c.originLabel||c.origin), '可信状态  '+(c.trust||'未验证')];
-  if(c.runningEngineTurnCount!==undefined)lines.push('将中断 '+c.runningEngineTurnCount+' 个引擎任务');
-  if(c.purpose==='ui-capability')lines.push('允许插件显示交互界面');
-  if(f.builtinOauthClientChanged)lines.push('内置授权客户端已变更');
-  for(const [label,list] of [['请求',f.permissions],['新增',f.added],['移除',f.removed]] as const){
+  const lines=[f.name+' · '+f.version,t('source')+'  '+(c.originLabel||c.origin), t('trust')+'  '+(c.trust||t('unverified_label'))];
+  if(c.runningEngineTurnCount!==undefined)lines.push(t('interrupt_count',String(c.runningEngineTurnCount)));
+  if(c.purpose==='ui-capability')lines.push(t('interactive'));
+  if(f.builtinOauthClientChanged)lines.push(t('oauth_change'));
+  for(const [label,list] of [[t('requested'),f.permissions],[t('added_label'),f.added],[t('removed_label'),f.removed]] as const){
     for(const p of list??[])lines.push(label+'  '+[p.kind,p.detail||p.key,...Object.values(p.labelArgs??{}),
       ...Object.values(p.detailArgs??{}),...(p.pageBrowserFeatures??[]).map((b:any)=>b.uri+' '+b.features.join('、'))].join(' · '));
   }
@@ -58,7 +59,7 @@ export async function machine(invoke:any,id:string,force:boolean) {
 }
 import { createPluginManagementController } from '../../../mobile/src/plugins/pluginManagementController';
 
-function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,changed:()=>void) {
+function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,changed:()=>void,t:Localize) {
 
   const client=createPluginManagementClient({deviceId:id,invoke:(...args)=>invoke(...args),isCurrent:()=>current()});
   const ctl=createPluginManagementController(client,{onChange:()=>changed(),createOperationId:uuid});
@@ -72,16 +73,16 @@ function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,
       b.installState==='conflict' || a.installState!==b.installState) throw Error('PLUGIN_INSTALL_CHANGED');
   }
   return {
-    attach(next:any,valid:()=>boolean,notify:()=>void){invoke=next;current=valid;changed=notify;ctl.setOnline(true);},
+    attach(next:any,valid:()=>boolean,notify:()=>void,translate:Localize){t=translate;invoke=next;current=valid;changed=notify;ctl.setOnline(true);},
     leave(){
-      changed=()=>{};
+      changed=()=>{};t=()=>'';
       if(ctl.hasOpenOperation()){ctl.setOnline(false);current=()=>false;invoke=undefined;}
       else {ctl.dispose();pending.delete(id)}
     },
     state(){
       const s=ctl.getState(), c=s.receipt?.consent;
       return {busy:s.busy,open:ctl.hasOpenOperation(),outcome:s.outcome,error:s.errorCode,capability:s.capability,
-        cancel:ctl.canCancelNow(),message:consentText(c),consent:s.outcome==='confirmation'&&c ? JSON.stringify(c):'',
+        cancel:ctl.canCancelNow(),message:consentText(c,t),consent:s.outcome==='confirmation'&&c ? JSON.stringify(c):'',
         rows:ghosts().map(g=>({id:g.instanceKey,approval:pluginApprovalToken(g),approved:g.approval.state==='approved',
           settingsPage:s.snapshot?.settingsPage===true,name:g.manifest.name,version:g.manifest.version,
           enabled:g.enabled,builtin:!!g.builtin,ui:!!s.snapshot?.uiCapabilityApproval&&pluginNeedsUiApproval(g)}))};
@@ -102,9 +103,9 @@ function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,
       const match=ghosts().find(g=>marketItemMatchesPlugin(row,g));
       if((row.installState==='not-installed')!==!match)throw Error('PLUGIN_INSTALL_CHANGED');
       detail=row; installed=match;
-      return [row.name+' · '+row.version,row.description,'来源  '+(row.sourceMarketName||row.sourceType),
+      return [row.name+' · '+row.version,row.description,t('source')+'  '+(row.sourceMarketName||row.sourceType),
         row.sourceIdentity?.repository, ...pluginMarketTools(row.manifest).map(t=>t.name+'  '+t.description),
-        row.manifest.permissions?'权限  '+JSON.stringify(row.manifest.permissions):''].filter(Boolean).join('\n');
+        row.manifest.permissions?t('permissions_label')+'  '+JSON.stringify(row.manifest.permissions):''].filter(Boolean).join('\n');
     },
     async install(){
       active();

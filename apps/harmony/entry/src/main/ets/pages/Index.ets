@@ -1,3 +1,4 @@
+import { harmonyV12String } from '../core/HarmonyStrings';
 /**
  * 入口页：初始化服务 + 会话恢复 → 路由到登录页或首页。
  */
@@ -31,7 +32,7 @@ struct Index {
         router.replaceUrl({ url: 'pages/LoginPage' });
       }
     } catch (e) {
-      this.bootError = '启动失败，请重试';
+      this.bootError = harmonyV12String(getContext(this), 'v160_boot_failed');
       this.booting = false;
     }
   }
@@ -47,7 +48,7 @@ struct Index {
           .height(40)
       }
       if (this.bootError.length > 0) {
-        Button('重试').onClick(() => { void this.bootstrap(); })
+        Button($r('app.string.v160_action_retry')).onClick(() => { void this.bootstrap(); })
         Text(this.bootError)
           .fontSize(14)
           .fontColor($r('app.color.danger'))

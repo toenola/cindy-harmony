@@ -35,4 +35,4 @@ export interface PluginSession {
   dispose():void;
 }
 export function pluginBusy(device:string):boolean;
-export function pluginSession(id:string,invoke:RemoteInvoke,current:()=>boolean,uuid:()=>string,changed:()=>void):PluginSession;
+export function pluginSession(id:string,invoke:RemoteInvoke,current:()=>boolean,uuid:()=>string,changed:()=>void,t:(key:string,count?:string)=>string):PluginSession;

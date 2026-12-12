@@ -12,7 +12,7 @@ export function terminal(invoke:(input:object)=>Promise<unknown>, changed:(frame
   const buffer=new AnsiTerminalBuffer();
   let sid='', generation='', cursor=0, target=0, phase='connecting', error='', title='', epoch=0;
   let replaying=false, tail=false, truncated=false, exit=null, pending=[], timer, resizeTimer;
-  let cols=80, rows=24;
+  let cols=80, rows=24, shellPreference='auto';
   function publish(){
     const frame=buffer.snapshot();
     changed({phase,error,title,lines:frame.lines,truncated:truncated||frame.truncated,
@@ -118,6 +118,7 @@ export function terminal(invoke:(input:object)=>Promise<unknown>, changed:(frame
     }catch(e){if(token===epoch)fail(e)}
   }
   async function connect(shell:string,restart:boolean){
+    shellPreference=shell;
     const token=++epoch;
     clearInterval(timer);
     replaying=false;pending=[];phase='connecting';error='';publish();
@@ -168,7 +169,7 @@ export function terminal(invoke:(input:object)=>Promise<unknown>, changed:(frame
     },
     clear(){buffer.clear();truncated=false;publish()},
     disconnect(reason:string){if(phase==='running'||phase==='connecting')stop(reason)},
-    resume(){if(phase==='running')void replay();else if(phase==='disconnected'&&sid&&error==='offline')void connect('auto',false)},
+    resume(){if(phase==='running')void replay();else if(phase==='disconnected'&&sid&&error==='offline')void connect(shellPreference,false)},
     close(){
       const sessionId=sid;
       sid='';stop('closed');

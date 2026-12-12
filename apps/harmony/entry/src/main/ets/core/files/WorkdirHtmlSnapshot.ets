@@ -1,7 +1,7 @@
 import { util } from '@kit.ArkTS';
 import { readStr, recordOrEmpty } from '../tasks/TaskModels';
 import { safeWorkdirRelative, WorkdirRequest } from './WorkdirFiles';
-import { snapshotFiles, withSnapshotHtmlCsp } from '../settings/display';
+import { HTML_SNAPSHOT_MAX_ENTRIES, snapshotFiles, withSnapshotHtmlCsp } from '../settings/display';
 
 const MIME: Record<string, string> = {
   'html': 'text/html', 'htm': 'text/html', 'css': 'text/css', 'js': 'text/javascript', 'mjs': 'text/javascript',
@@ -64,9 +64,12 @@ export class WorkdirHtmlSnapshot {
   active(): boolean { return !this.closed && this.current(); }
 
   async prepare(entry: string): Promise<void> {
+    const caps = recordOrEmpty(await this.read(new WorkdirRequest('caps', this.root)));
+    if (caps['ok'] !== true || caps['completeDirectoryListing'] !== true) throw new Error('COMPLETE_DIRECTORY_LISTING_UNSUPPORTED');
     const paths = await snapshotFiles(entry.slice(this.base.length), this.base, (directory: string) => {
       const request = new WorkdirRequest('listDir', this.root, directory ? this.base + directory : this.base.slice(0, -1));
       request.showIgnoredDirs = true;
+      request.maxEntries = HTML_SNAPSHOT_MAX_ENTRIES;
       return this.read(request);
     }, () => this.active());
     this.files = new Set(paths);
@@ -93,7 +96,10 @@ export class WorkdirHtmlSnapshot {
     if (!this.files.has(relative) || !this.active()) throw new Error('NOT_FOUND');
     let task = this.pending.get(relative);
     if (!task) {
-      task = this.materialize(relative);
+      task = this.materialize(relative).catch((error: Error): WorkdirHtmlAsset => {
+        this.pending.delete(relative);
+        throw error;
+      });
       this.pending.set(relative, task);
     }
     return task;

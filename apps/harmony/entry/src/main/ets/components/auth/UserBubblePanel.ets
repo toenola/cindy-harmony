@@ -1,6 +1,6 @@
 import { AppAppearance } from '../../core/settings/AppAppearance';
 import { USER_BUBBLE_PRESETS, bubbleHueColor, userBubbleSeed } from '../../core/settings/display';
-import { bubbleColors, validBubbleHex } from '../../core/settings/UserBubble';
+import { bubbleColors, bubbleHexHue, validBubbleHex } from '../../core/settings/UserBubble';
 import { uiSheetOptions } from '../common/UiOverlay';
 
 @Component
@@ -52,7 +52,10 @@ export struct UserBubblePanel {
           TextInput({ text: this.hex, placeholder: '#RRGGBB' }).layoutWeight(1).maxLength(7)
             .onChange((value: string) => {
               this.hex = value;
-              if (validBubbleHex(value)) this.selected = value;
+              if (validBubbleHex(value)) {
+                this.selected = value;
+                this.hue = bubbleHexHue(value);
+              }
             })
         }
         Slider({ min: 0, max: 359, value: this.hue }).accessibilityText(this.label('hue'))
@@ -85,6 +88,7 @@ export struct UserBubblePanel {
         this.failed = false;
         this.selected = this.preference;
         this.hex = this.preference.startsWith('#') ? this.preference : '';
+        if (this.hex) this.hue = bubbleHexHue(this.hex);
         this.open = true;
       })
       .bindSheet($$this.open, this.editor(), uiSheetOptions(this.label('title'), () => { this.open = false; }))

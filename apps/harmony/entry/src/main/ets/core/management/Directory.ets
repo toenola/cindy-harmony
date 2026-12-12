@@ -34,6 +34,8 @@ export function deviceRow(raw: Record<string, Object>): ManagedDevice {
 
 export class Directory {
   private app = AppServices.instance;
+  private membership = this.app.auth.activeMembership;
+  private relayUser = this.app.auth.cacheAccountId;
   private epoch = this.app.auth.sessionEpoch;
   private route = RelayRoute.instance.generation;
   private key = 'device.icon.' + RelayRoute.instance.cacheScope(this.app.auth.cacheAccountId) + '.';
@@ -43,6 +45,18 @@ export class Directory {
 
   current(): boolean {
     return this.epoch === this.app.auth.sessionEpoch && this.route === RelayRoute.instance.generation;
+  }
+
+  sameAccount(): boolean {
+    return this.app.auth.isLoggedIn && this.membership === this.app.auth.activeMembership &&
+      (!this.relayUser || this.relayUser === this.app.auth.cacheAccountId);
+  }
+
+  static observe(changed: () => void): () => void {
+    const app = AppServices.instance;
+    const offAuth = app.auth.onChanged(changed);
+    const offStatus = app.onStatus(() => { void Promise.resolve().then(changed); });
+    return () => { offAuth(); offStatus(); };
   }
 
   private check(): void { if (!this.current()) throw new Error('OWNER_CHANGED'); }
@@ -64,7 +78,9 @@ export class Directory {
       const text = await this.app.encryptedDirectoryRequest(method, path, body);
       this.check();
       if (method === 'GET') {
-        const rows = JSON.parse(text) as Record<string, Object>[];
+        let rows: Record<string, Object>[];
+        try { rows = JSON.parse(text) as Record<string, Object>[]; }
+        catch (_) { throw new Error('INVALID_RESPONSE'); }
         for (const row of rows) {
           row['deviceId'] = readStr(readObj(row, 'certificate'), 'deviceId');
           row['isSelf'] = row['deviceId'] === route.agentNet.deviceId;
@@ -81,7 +97,9 @@ export class Directory {
     const res = await new HarmonyHttp().requestJson((legacy?.baseUrl ?? route.apiBase) + '/api/device-link' + path,
       method, headers, body || undefined, 8000, true);
     this.check();
-    const value = JSON.parse(res.body) as Record<string, Object>;
+    let value: Record<string, Object>;
+    try { value = JSON.parse(res.body) as Record<string, Object>; }
+    catch (_) { throw new Error('INVALID_RESPONSE'); }
     if (res.statusCode >= 300) {
       const code = readStr(readObj(value, 'error'), 'code') || readStr(value, 'code');
       if (route.agentNet && res.statusCode === 404 && code === 'NOT_FOUND') return { 'deleted': true };

@@ -72,11 +72,11 @@ export default function v160AccountTests(): void {
       const auth = new AuthStore(store, secrets);
       await auth.acceptLogin(loginPair('A'), 0);
       let resumed = '';
-      auth.setResumeAccount(async (): Promise<void> => { resumed = auth.activeMembership; });
+      auth.setResumeAccount(async (): Promise<void> => { resumed = auth.activeMembership; throw new Error('resume'); });
       auth.setLogoutCleanup(async (): Promise<void> => { throw new Error('disk'); });
-      let failed = false;
-      try { await auth.acceptLogin(loginPair('B'), auth.sessionEpoch); } catch (_) { failed = true; }
-      expect(failed).assertTrue();
+      let failure = '';
+      try { await auth.acceptLogin(loginPair('B'), auth.sessionEpoch); } catch (error) { failure = (error as Error).message; }
+      expect(failure).assertEqual('disk');
       expect(resumed).assertEqual('A');
       expect(await auth.getAccessToken()).assertEqual('mock-access-A');
       expect(await new AccountVault(store, secrets).restore()).assertEqual('mock-refresh-A');

@@ -9,4 +9,5 @@ export function resolveUserBubbleColors(value:string,mode:string,roles:string[])
 export function resolveSystemLocale(tag:string):string;
 export function isClassicalReplyStyle(style:string):boolean;
 export function defaultClassicalReplyStyleFor(locale:string):string;
+export const HTML_SNAPSHOT_MAX_ENTRIES:number;
 export function snapshotFiles(entry:string,base:string,list:(path:string)=>Promise<Object|undefined>,active:()=>boolean):Promise<string[]>;

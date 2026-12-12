@@ -72,11 +72,7 @@ export class AgentNetLan implements NativeLan {
 
   private async publish(id: string, txt: string): Promise<void> {
     if (id !== this.name) return;
-    if (this.published) {
-      const previous = this.published;
-      await mdns.removeLocalService(this.context, previous);
-      this.published = undefined;
-    }
+    if (this.published) await this.unpublish();
     if (id !== this.name) return;
     const fields = JSON.parse(txt) as Record<string, string>;
     const attrs: mdns.ServiceAttribute[] = [];
@@ -88,6 +84,12 @@ export class AgentNetLan implements NativeLan {
     });
     if (id === this.name) this.published = service;
     else await mdns.removeLocalService(this.context, service);
+  }
+
+  private async unpublish(): Promise<void> {
+    const previous = this.published;
+    this.published = undefined;
+    if (previous) await mdns.removeLocalService(this.context, previous);
   }
 
   async stopLan(id: string): Promise<void> {
@@ -103,8 +105,7 @@ export class AgentNetLan implements NativeLan {
       browser?.stopSearchingMDNS();
     } finally {
       const removal = this.publishing.then(async (): Promise<void> => {
-        if (this.published) await mdns.removeLocalService(this.context, this.published);
-        this.published = undefined;
+        await this.unpublish();
       });
       this.publishing = removal.catch((): void => {});
       await removal;
