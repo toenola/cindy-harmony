@@ -210,6 +210,8 @@ export class RemoteSession {
   runtimePending: RemoteSessionRuntimePending | null | undefined = undefined;
   /** Desktop SDK thread id；输入队列 lazy-create 时必须透传以保留上下文。 */
   sdkSessionId: string = '';
+  totalMoney?: Record<string, Object>;
+  totalCostUsd: number = 0;
   totalTokenUsage: number = 0;
   contextTokens: number = 0;
   contextWindow: number = 0;
@@ -231,6 +233,13 @@ export class RemoteSession {
   sideChatPromoted: boolean = false;
   sideChatCreationError: string = '';
   parentSessionId: string = '';
+  inboxHandledAt?: string;
+  companionRole: string = '';
+  pluginInstanceId: string = '';
+  snoozedAt: string = '';
+  snoozedUntil: string = '';
+  archivedAt: string = '';
+  imChannel: string = '';
   pinnedAt: string = '';
   userSendAt: string = '';
   lastActivityAt: string = '';
@@ -310,6 +319,8 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
     }
   }
   s.sdkSessionId = readStr(raw, 'sdkSessionId');
+  if (raw['totalMoney']) s.totalMoney = readObj(raw, 'totalMoney');
+  s.totalCostUsd = readNum(raw, 'totalCostUsd', 0);
   s.totalTokenUsage = readNum(raw, 'totalTokenUsage', 0);
   s.contextTokens = readNum(raw, 'contextTokens', 0);
   s.contextWindow = readNum(raw, 'contextWindow', 0);
@@ -345,6 +356,13 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   s.sideChatPromoted = readBool(raw, 'sideChatPromoted', false);
   s.sideChatCreationError = readStr(raw, 'sideChatCreationError');
   s.parentSessionId = readStr(raw, 'parentSessionId');
+  if (raw['inboxHandledAt'] !== undefined) s.inboxHandledAt = readStr(raw, 'inboxHandledAt');
+  s.companionRole = readStr(companion, 'role');
+  s.pluginInstanceId = readStr(readObj(raw, 'pluginSession'), 'instanceId');
+  s.snoozedAt = readStr(raw, 'snoozedAt');
+  s.snoozedUntil = readStr(raw, 'snoozedUntil');
+  s.archivedAt = readStr(raw, 'archivedAt');
+  s.imChannel = readStr(raw, 'imChannel');
   s.pinnedAt = readStr(raw, 'pinnedAt');
   s.userSendAt = readStr(raw, 'userSendAt');
   s.lastActivityAt = readStr(raw, 'lastActivityAt');

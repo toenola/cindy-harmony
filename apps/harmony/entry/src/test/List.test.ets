@@ -1,3 +1,4 @@
+import homeTaskProjectionTests from './HomeTaskProjection.test';
 import v152FeatureTests from './V152Features.test';
 import companionMemoryTests from './CompanionMemory.test';
 import v151CompanionSettingsTests from './V151CompanionSettings.test';
@@ -109,5 +110,6 @@ export default function testsuite() {
   v133SpeedTests();
   v133PresentationTests();
   v151HomeTests();
+  homeTaskProjectionTests();
   v152DisplayHomeTests();
 }

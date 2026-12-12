@@ -43,6 +43,15 @@ export class TaskProjectAliasStore {
   private client: DlClient | undefined = undefined;
   private openLink: ((deviceId: string) => Promise<void>) | undefined = undefined;
   private account: () => string = (): string => '';
+  private mutedProjects: Map<string, Set<string>> = new Map();
+
+  notificationsMuted(device: string, session: RemoteSession): boolean {
+    const dir = sessionProjectDirectory(session);
+    if (!dir || session.workspaceKind === 'dialogue') return false;
+    const prefix = session.remoteHostId ? 'remote:' + encodeURIComponent(session.remoteHostId) + ':' : 'local:';
+    return this.mutedProjects.get(device)?.has(prefix + dir) === true;
+  }
+
   private snapshots: Map<string, Map<string, string>> = new Map();
   private profiles: Map<string, ProjectSnapshot> = new Map();
   private images: Map<string, string> = new Map();
@@ -109,6 +118,7 @@ export class TaskProjectAliasStore {
 
   clearAll(): void {
     this.resetConnection();
+    this.mutedProjects.clear();
     this.snapshots.clear(); this.profiles.clear(); this.images.clear();
     for (const listener of this.listeners) listener();
   }
@@ -119,6 +129,8 @@ export class TaskProjectAliasStore {
       const raw = unwrapInvokeResult(await client.invoke(deviceId, request)); if (!current()) return;
       const profile = parseProjectSnapshot(raw), old = this.profiles.get(deviceId);
       if (old) for (const key of Object.keys(old.icons)) this.images.delete(JSON.stringify([deviceId, key]));
+      const muted = (raw as Record<string, Object>)['mutedProjects'];
+      this.mutedProjects.set(deviceId, new Set<string>(Array.isArray(muted) ? muted as string[] : []));
       this.profiles.set(deviceId, profile);
       for (const listener of this.listeners) listener();
       const keys = Object.keys(profile.icons).filter((key: string): boolean => profile.icons[key].startsWith('cindy-media:')).slice(0, 64);

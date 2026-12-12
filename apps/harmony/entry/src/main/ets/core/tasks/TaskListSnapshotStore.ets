@@ -33,6 +33,34 @@ function truncated(value: string): string {
 
 function sessionRecord(session: RemoteSession): Record<string, Object | null> {
   const out: Record<string, Object | null> = {};
+  if (session.snoozedAt) out['snoozedAt'] = session.snoozedAt;
+  if (session.snoozedUntil) out['snoozedUntil'] = session.snoozedUntil;
+  if (session.archivedAt) out['archivedAt'] = session.archivedAt;
+  if (session.imChannel) out['imChannel'] = session.imChannel;
+  if (session.inboxHandledAt !== undefined) out['inboxHandledAt'] = session.inboxHandledAt;
+  if (session.pluginInstanceId) {
+    const plugin: Record<string, Object> = {};
+    plugin['instanceId'] = session.pluginInstanceId;
+    out['pluginSession'] = plugin;
+  }
+  if (session.companionRole || session.companionId) {
+    const companion: Record<string, Object> = {};
+    companion['id'] = session.companionId;
+    companion['role'] = session.companionRole;
+    out['companion'] = companion;
+  }
+  if (session.createdBySession) out['createdBySession'] = session.createdBySession;
+  if (session.groupSourced) out['groupSourced'] = true;
+  if (session.taskTeammateId) {
+    const teammate: Record<string, Object> = {};
+    teammate['id'] = session.taskTeammateId;
+    out['taskTeammate'] = teammate;
+  }
+  if (session.remoteHostId) out['remoteHostId'] = session.remoteHostId;
+  if (session.totalMoney) out['totalMoney'] = session.totalMoney;
+  if (session.totalCostUsd) out['totalCostUsd'] = session.totalCostUsd;
+  if (session.totalTokenUsage) out['totalTokenUsage'] = session.totalTokenUsage;
+  if (session.providerId) out['providerId'] = session.providerId;
   out['id'] = session.id;
   if (session.title.length > 0) out['title'] = truncated(session.title);
   if (session.workingDir.length > 0) out['workingDir'] = truncated(session.workingDir);

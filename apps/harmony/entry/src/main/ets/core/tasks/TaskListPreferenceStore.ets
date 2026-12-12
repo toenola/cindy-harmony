@@ -18,6 +18,12 @@ export class TaskListPreferences {
   fullyExpandedProjectKeys: string[] = [];
   pinnedCollapsed: boolean = true;
   hidePartnerTasks: boolean = false;
+  inboxMode: boolean = false;
+  taskFilters: string[] = [];
+  inboxFilters: string[] = [];
+  pinnedView: string = 'list';
+  pinnedSort: string = 'manual';
+  pinnedOrders: Record<string, string[]> = {};
 }
 
 function safeString(record: Record<string, Object>, key: string, max: number): string {
@@ -64,6 +70,15 @@ export function parseTaskListPreferences(raw: string): TaskListPreferences {
     out.fullyExpandedProjectKeys = safeKeys(record['fullyExpandedProjectKeys']);
     if (typeof record['pinnedCollapsed'] === 'boolean') out.pinnedCollapsed = record['pinnedCollapsed'] as boolean;
     out.hidePartnerTasks = record['hidePartnerTasks'] === true;
+    out.taskFilters = safeKeys(record['taskFilters']);
+    if (out.hidePartnerTasks && !out.taskFilters.includes('partner:none')) out.taskFilters.push('partner:none');
+    out.inboxFilters = safeKeys(record['inboxFilters']);
+    out.inboxMode = record['inboxMode'] === true;
+    const view = record['pinnedView'];
+    if (view === 'text' || view === 'card') out.pinnedView = view as string;
+    if (record['pinnedSort'] === 'activity') out.pinnedSort = 'activity';
+    const orders = record['pinnedOrders'] as Record<string, Object>;
+    if (orders) for (const owner of Object.keys(orders)) out.pinnedOrders[owner] = safeKeys(orders[owner]);
   } catch (e) {
     return new TaskListPreferences();
   }
@@ -83,6 +98,12 @@ export function serializeTaskListPreferences(value: TaskListPreferences): string
   if (value.fullyExpandedProjectKeys.length > 0) out['fullyExpandedProjectKeys'] = value.fullyExpandedProjectKeys;
   if (!value.pinnedCollapsed) out['pinnedCollapsed'] = false;
   if (value.hidePartnerTasks) out['hidePartnerTasks'] = true;
+  if (value.taskFilters.length) out['taskFilters'] = value.taskFilters;
+  if (value.inboxFilters.length) out['inboxFilters'] = value.inboxFilters;
+  if (value.inboxMode) out['inboxMode'] = true;
+  if (value.pinnedView !== 'list') out['pinnedView'] = value.pinnedView;
+  if (value.pinnedSort !== 'manual') out['pinnedSort'] = value.pinnedSort;
+  if (Object.keys(value.pinnedOrders).length) out['pinnedOrders'] = value.pinnedOrders;
   return JSON.stringify(out);
 }
 
