@@ -6,6 +6,7 @@ import { checkUpdates, computer, DEVICE_PRESET_ICON_IDS, installUpdate, machine,
 import { readObj } from '../core/tasks/TaskModels';
 import { uiConfirm, uiConfirmCopy } from '../components/common/UiOverlay';
 
+const SHELLS: string[] = ['auto', 'zsh', 'bash', 'fish', 'sh', 'pwsh', 'powershell', 'cmd', 'gitbash', 'wsl'];
 const LABELS: Record<string, string> = { 'checking': '检查中', 'up-to-date': '已是最新版本',
   'unsupported': '暂不支持更新', 'unavailable': '无法检查更新', 'available': '有可用更新',
   'downloading': '下载中', 'relaunching': '正在重启' };
@@ -36,6 +37,7 @@ struct DevicePage {
   @State private rows: ManagedDevice[] = [];
   @State private target: ManagedDevice | null = null;
   @State private busy: boolean = false;
+  @State private shellIndex: number = 0;
   @State private draft: string = '';
   @State private error: string = '';
   @State private summary: string = '';
@@ -197,6 +199,15 @@ struct DevicePage {
           Button('更新电脑端').onClick(() => { void this.perform('update'); })
         }
         Button('检查更新').enabled(this.update.kind !== 'updating').onClick(() => { void this.probe(true); })
+      }
+      Row({ space: 8 }) {
+        Select(SHELLS.map((v: string): SelectOption => ({ value: v === 'auto' ? '默认 Shell' : v })))
+          .selected(this.shellIndex).value(this.shellIndex ? SHELLS[this.shellIndex] : '默认 Shell')
+          .onSelect((index: number) => { this.shellIndex = index; })
+        Button('远程终端').onClick(() => {
+          void router.pushUrl({ url: 'pages/TerminalPage', params: {
+            deviceId: this.target!.deviceId, shell: SHELLS[this.shellIndex] } });
+        })
       }
       Button('管理插件').onClick(() => {
         void router.pushUrl({ url: 'pages/PluginPage', params: { deviceId: this.target!.deviceId } });

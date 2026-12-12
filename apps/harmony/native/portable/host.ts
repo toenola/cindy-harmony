@@ -1,3 +1,4 @@
+import { discovery } from "../../entry/src/main/ets/core/device-link/portable/discovery.js";
 import './polyfill';
 import { uploadNativeMedia, openNativeMediaReader } from '../../../../packages/agent-net/src/nativeMedia';
 import { buildAgentNetMediaKey, parseAgentNetMediaKey } from '../../../../packages/agent-net-protocol/src/index';
@@ -112,10 +113,11 @@ export async function connect(configText, host) {
   let socket;
   try {
     socket = await AgentNetSocket.openWithBindings({
-      client,userId:config.accountId,assertCurrent:guard,lanDiscovery:false,
+      client,userId:config.accountId,assertCurrent:guard,lanDiscovery:!!host.createLan,
       onIdentityRefused: reason => { host.identityRefused?.(reason); },
       onRelayConnected: () => host.relayConnected?.(),
       bindings: {
+        createDiscovery: (options) => discovery(options, command, guard, host.createLan),
         verifyCertificate,
         // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
         // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.

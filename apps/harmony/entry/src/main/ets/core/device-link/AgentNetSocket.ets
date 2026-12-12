@@ -1,3 +1,4 @@
+import { NativeLan } from './portable/discovery';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { webSocket, http, connection } from '@kit.NetworkKit';
 import { util, url } from '@kit.ArkTS';
@@ -72,6 +73,7 @@ class AgentNetWire implements WireSocket {
 }
 
 export class AgentNetSocket implements WsAdapter, PortableHost {
+  createLan?: () => NativeLan;
   private config: AgentNetSocketConfig;
   private guard: () => void;
   private callbacks: WsCallbacks = new WsCallbacks();
