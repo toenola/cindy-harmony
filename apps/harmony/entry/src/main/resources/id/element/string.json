@@ -1,5 +1,15 @@
 {
   "string": [
+    {"name": "v160_mode_switch", "value": "Ganti mode"},
+    {"name": "v160_mode_display", "value": "Tampilan"},
+    {"name": "v160_mode_view", "value": "Mode tampilan"},
+    {"name": "v160_mode_title", "value": "Judul saja"},
+    {"name": "v160_mode_preview", "value": "Judul dan baris pertama"},
+    {"name": "v160_mode_hide", "value": "Sembunyikan"},
+    {"name": "v160_mode_all", "value": "Tampilkan semua"},
+    {"name": "v160_mode_recent", "value": "Terbaru dahulu"},
+    {"name": "v160_mode_alpha", "value": "Alfabetis"},
+    {"name": "v160_mode_default", "value": "Urutan default"},
     {
       "name": "v12_project_order",
       "value": "Urutan proyek"

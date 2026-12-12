@@ -1,19 +1,21 @@
+import { pasteboard } from '@kit.BasicServicesKit';
 import { uiConfirm, uiConfirmCopy, uiToast } from './common/UiOverlay';
 import { AutomationFormPanel } from './AutomationFormPanel';
 import { AutomationWriteStore } from '../core/scheduler/AutomationWriteStore';
-import { isHydratedScheduleFresh } from '../core/scheduler/automationPortable';
+import { createInitialAutomationFormState, isHydratedScheduleFresh } from '../core/scheduler/automationPortable';
 import { AppServices } from '../core/AppServices';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { readStr, recordOrEmpty, safeErrorMessage } from '../core/tasks/TaskModels';
-import { harmonyV12String } from '../core/HarmonyStrings';
+import { harmonyV12String, localDateLabel } from '../core/HarmonyStrings';
 import { AutomationReadStore, AutomationSchedule, AutomationRun, AutomationComputer,
   displayAutomationRuns, activeAutomationFailure } from '../core/scheduler/AutomationReadStore';
-import { UiListRow } from './common/UiList';
+import { UiCard, UiListGroup, UiListRow } from './common/UiList';
 import { UiIconButton, UiActionButton } from './common/UiActions';
 import { UiEmptyState } from './common/UiStatus';
-import { uiFontSize, uiLineHeight, UI_FONT_TITLE_S, UI_SPACE_PAGE } from './UiKit';
+import { uiFontSize, uiLineHeight, UI_FONT_TITLE_S, UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_INLINE, UI_SPACE_PAGE } from './UiKit';
 
 class AutomationDirectoryRow {
+  children: AutomationDirectoryRow[] = [];
   key: string = '';
   busy: boolean = false;
   kind: string = '';
@@ -44,6 +46,7 @@ export struct AutomationsPanel {
   @State private revision: number = 0;
   @State private computerFilter: string = '';
   @State private statusFilter: string = '';
+  @State private expandedText: string[] = [];
   @State private editing: boolean = false;
   @State private saving: boolean = false;
   private owner: string = '';
@@ -115,11 +118,12 @@ export struct AutomationsPanel {
         row.schedule = schedule.id; row.title = schedule.name; row.status = schedule.status;
         row.nextFireAt = schedule.nextFireAt;
         row.online = computer.online; row.busy = this.writes.busy(row.device, row.schedule);
-        row.key = JSON.stringify([computer.id, schedule.id, row.online, row.busy, row.title, row.status, row.nextFireAt]); rows.push(row);
+        row.key = JSON.stringify([computer.id, schedule.id, row.online, row.busy, row.title, row.status, row.nextFireAt]); header.children.push(row);
       }
       if (!schedules.length && !computer.loading && !computer.error && computer.online) {
-        const empty = new AutomationDirectoryRow(); empty.kind = 'empty'; empty.key = computer.id + ':empty'; rows.push(empty);
+        const empty = new AutomationDirectoryRow(); empty.kind = 'empty'; empty.key = computer.id + ':empty'; header.children.push(empty);
       }
+      header.key += JSON.stringify(header.children.map((child: AutomationDirectoryRow) => child.key));
     }
     this.data.replace(rows);
   }
@@ -229,22 +233,81 @@ export struct AutomationsPanel {
   private actionable(): boolean {
     return this.online(this.store.selectedDevice) && !this.writes.busy(this.store.selectedDevice, this.store.selectedId);
   }
-  @Builder
-  private controls() {
-    Flex({ wrap: FlexWrap.Wrap }) {
-      ForEach(['run-now', this.view().detail?.status === 'paused' ? 'resume' : 'pause', 'edit', 'delete'], (action: string) => {
-        if ((action !== 'edit' || !this.view().detail?.projectManaged) &&
-          (action !== 'pause' || this.view().detail?.status !== 'expired')) {
-          UiActionButton({ label: this.copy(action), actionEnabled: this.actionable() && !this.view().detailLoading,
-            onAction: (): void => {
-              if (action === 'edit') void this.edit();
-              else void this.change(this.store.selectedDevice, this.store.selectedId, action);
-            } })
-        }
-      }, (action: string) => action + String(this.actionable()) + String(this.view().detailLoading) +
-        String(this.view().detail?.projectManaged) + this.view().detail?.status)
-    }.width('100%')
+  private async copyValue(value: string): Promise<void> {
+    try {
+      await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, value));
+      uiToast(this.getUIContext(), harmonyV12String(getContext(this), 'task_detail_copied'));
+    } catch {
+      uiToast(this.getUIContext(), harmonyV12String(getContext(this), 'v142_share_copy_failed'));
+    }
   }
+
+  @Builder
+  private field(label: string, value: string, path: boolean = false, raw: string = '') {
+    Row({ space: UI_SPACE_INLINE }) {
+      Text(label).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).constraintSize({ maxWidth: '40%' })
+      Column({ space: UI_SPACE_INLINE }) {
+        Text(value).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).textAlign(TextAlign.End)
+          .maxLines(path ? 1 : 3).textOverflow({ overflow: TextOverflow.Ellipsis }).ellipsisMode(path ? EllipsisMode.CENTER : EllipsisMode.END)
+        if (raw) {
+          Text(raw).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.End)
+        }
+      }.layoutWeight(1).alignItems(HorizontalAlign.End)
+    }.width('100%').constraintSize({ minHeight: 44 }).padding({ top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
+      .onClick(() => { void this.copyValue(raw || value); })
+  }
+
+  @Builder
+  private longContent(key: string, value: string) {
+    UiListGroup({ heading: this.copy(key), outlined: true }) {
+      Column({ space: UI_SPACE_INLINE }) {
+        Text(value).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
+          .maxLines(this.expandedText.includes(key) ? undefined : 4).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+        if (value.trim().length > 120 || value.trim().split('\n').length > 4) {
+          Button(this.expandedText.includes(key) ? $r('app.string.companion_collapse_channels') : $r('app.string.companion_expand_channels'))
+            .buttonStyle(ButtonStyleMode.TEXTUAL).onClick(() => {
+              this.expandedText = this.expandedText.includes(key) ? this.expandedText.filter((v: string) => v !== key) : this.expandedText.concat([key]);
+            })
+        }
+      }.padding(UI_SPACE_PAGE).width('100%').alignItems(HorizontalAlign.Start)
+    }
+  }
+
+  @Builder
+  private scheduleInfo() {
+    UiCard({ outlined: true }) {
+      this.field(this.copy('next_run'), this.date(this.view().detail?.nextFireAt ?? 0))
+      this.field(this.copy('timing'), this.timing(), false, this.view().detail?.manual ? '' : this.view().detail?.cronExpr ?? '')
+      if ((this.view().detail?.expireAt ?? 0) > 0) {
+        this.field(this.copy('expires'), this.date(this.view().detail?.expireAt ?? 0))
+      }
+    }
+    UiCard({ outlined: true }) {
+      this.field(this.copy('engine'), [this.view().detail?.agentKind ?? '', this.view().detail?.model ?? ''].filter((text: string): boolean => text.length > 0).join(' · '))
+      if (this.view().detail?.workingDir) { this.field(this.copy('folder'), this.view().detail?.workingDir ?? '', true) }
+    }
+    UiCard({ outlined: true, inset: 0 }) {
+      if (this.view().detail?.targetSessionId) {
+        UiListRow({ label: this.copy('bound_task'), showChevron: true,
+          onRowClick: (): void => this.onOpenTask(this.store.selectedDevice, this.store.detail?.targetSessionId ?? '') })
+      }
+      if (this.view().detail?.status === 'active' || this.view().detail?.status === 'paused') {
+        UiListRow({ label: $r('app.string.v160_plugin_enable'), switchValue: this.view().detail?.status === 'active',
+          rowEnabled: this.actionable() && !this.view().detailLoading,
+          onRowClick: () => { void this.change(this.store.selectedDevice, this.store.selectedId, this.store.detail?.status === 'active' ? 'pause' : 'resume'); } })
+      }
+      if (!this.view().detail?.projectManaged) {
+        UiListRow({ label: this.copy('edit'), rowEnabled: this.actionable() && !this.view().detailLoading,
+          onRowClick: () => { void this.edit(); } })
+      }
+    }
+    if (this.view().detail?.prompt) {
+      this.longContent(this.view().detail?.executionMode === 'script' ? 'script_task' : 'prompt', this.view().detail?.prompt ?? '')
+    }
+    if (this.view().detail?.hook) { this.longContent('precheck', this.view().detail?.hook ?? '') }
+  }
+
   @Builder
   private swipe(row: AutomationDirectoryRow) {
     Row() {
@@ -264,14 +327,16 @@ export struct AutomationsPanel {
     for (const key of ['all_states', 'active', 'paused', 'expired']) { const option: SelectOption = { value: this.copy(key) }; options.push(option); }
     return options;
   }
-  private date(value: number): string { return value > 0 ? new Date(value).toLocaleString() : this.copy('not_scheduled'); }
+  private date(value: number): string { return value > 0 ? localDateLabel(value, true) : this.copy('not_scheduled'); }
   private timing(): string {
     const schedule = this.view().detail;
     if (schedule === null) return '';
+    const cadence = createInitialAutomationFormState(schedule.raw).cadence;
     const timing = schedule.manual ? this.copy(schedule.webhook ? 'webhook' : 'manual')
       : schedule.intervalMs > 0 ? this.copy('interval') + ` ${schedule.intervalMs / 1000} s`
       : !schedule.recurring ? this.copy('once')
-      : schedule.cronExpr ? 'cron ' + schedule.cronExpr : this.copy('recurring');
+      : schedule.cronExpr && (cadence.preset === 'daily' || cadence.preset === 'weekdays')
+        ? this.copy(cadence.preset) + ' ' + cadence.clock : this.copy(schedule.cronExpr ? 'custom' : 'recurring');
     return schedule.timezone ? timing + ' · ' + schedule.timezone : timing;
   }
   private name(): string {
@@ -301,7 +366,6 @@ export struct AutomationsPanel {
   private directoryRow(row: AutomationDirectoryRow) {
     if (row.kind === 'computer') {
       Column({ space: 4 }) {
-        Text(row.title).fontSize(uiFontSize(16)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
         if (!row.online) { Text(this.copy('offline')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%') }
         else if (row.error) {
           this.readError(this.copy(row.error), (): void => { void this.store.loadComputer(row.device); })
@@ -310,12 +374,12 @@ export struct AutomationsPanel {
     } else if (row.kind === 'schedule') {
       Row() {
         Column() {
-          UiListRow({ label: row.title, value: this.copy(row.status), detail: this.copy('next_run') + ' · ' + this.date(row.nextFireAt),
-        showChevron: true, onRowClick: (): void => this.store.openDetail(row.device, row.schedule) })
+          UiListRow({ label: row.title, value: row.status === 'active' || row.status === 'paused' ? undefined : this.copy(row.status), detail: this.copy('next_run') + ' · ' + this.date(row.nextFireAt),
+            onRowClick: (): void => { this.expandedText = []; this.store.openDetail(row.device, row.schedule); } })
         }.layoutWeight(1)
-        if (row.status !== 'expired') {
+        if (row.status === 'active' || row.status === 'paused') {
           Toggle({ type: ToggleType.Switch, isOn: row.status === 'active' }).enabled(row.online && !row.busy)
-            .onChange((on: boolean): void => { void this.change(row.device, row.schedule, on ? 'resume' : 'pause'); })
+            .onChange((on: boolean): void => { if (on !== (row.status === 'active')) void this.change(row.device, row.schedule, on ? 'resume' : 'pause'); })
         }
       }.width('100%').padding({ right: UI_SPACE_PAGE })
     } else {
@@ -340,7 +404,17 @@ export struct AutomationsPanel {
     List({ space: 12 }) {
       ListItem() {
         Column({ space: 12 }) {
-          Text(this.deviceName()).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
+          UiCard({ outlined: true }) {
+            Text(this.name()).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+            Row({ space: UI_SPACE_INLINE }) {
+              Text(this.deviceName()).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+              if (this.view().detail) {
+                Circle().width(UI_SPACE_INLINE).height(UI_SPACE_INLINE)
+                  .fill(this.view().detail?.status === 'active' ? $r('app.color.success') : $r('app.color.text_secondary'))
+                Text(this.copy(this.view().detail?.status ?? '')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
+              }
+            }.width('100%').margin({ top: UI_SPACE_INLINE })
+          }
           if (this.failure() !== undefined) {
             Text(this.copy('failure_reason')).fontSize(uiFontSize(16)).fontWeight(FontWeight.Medium).fontColor($r('app.color.danger')).width('100%')
             ForEach([this.reason(this.failure() as AutomationRun)], (text: string) => { this.prose(text) }, (text: string) => text)
@@ -351,23 +425,7 @@ export struct AutomationsPanel {
             Text(this.copy('loading')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
           }
           if (this.view().detail !== null) {
-            this.controls()
-            UiListRow({ label: this.copy('status'), value: this.copy(this.view().detail?.status ?? 'active') })
-            UiListRow({ label: this.copy('next_run'), value: this.date(this.view().detail?.nextFireAt ?? 0) })
-            UiListRow({ label: this.copy('timing'), detail: this.timing() })
-            if ((this.view().detail?.expireAt ?? 0) > 0) { UiListRow({ label: this.copy('expires'), value: this.date(this.view().detail?.expireAt ?? 0) }) }
-            UiListRow({ label: this.copy('engine'), detail: [this.view().detail?.agentKind ?? '', this.view().detail?.model ?? ''].filter((text: string): boolean => text.length > 0).join(' · ') })
-            if (this.view().detail?.workingDir) { UiListRow({ label: this.copy('folder'), detail: this.view().detail?.workingDir }) }
-            if (this.view().detail?.targetSessionId) {
-              UiListRow({ label: this.copy('bound_task'), showChevron: true,
-                onRowClick: (): void => this.onOpenTask(this.store.selectedDevice, this.store.detail?.targetSessionId ?? '') })
-            }
-            Text(this.copy(this.view().detail?.executionMode === 'script' ? 'script_task' : 'prompt')).fontSize(uiFontSize(16)).fontColor($r('app.color.text_secondary')).width('100%')
-            ForEach(this.view().detail?.prompt ? [this.view().detail?.prompt ?? ''] : [], (text: string) => { this.prose(text) }, (text: string) => text)
-            if (this.view().detail?.hook) {
-              Text(this.copy('precheck')).fontSize(uiFontSize(16)).fontColor($r('app.color.text_secondary')).width('100%')
-              ForEach([this.view().detail?.hook ?? ''], (text: string) => { this.prose(text) }, (text: string) => text)
-            }
+            this.scheduleInfo()
           }
           Text(this.copy('runs')).fontSize(uiFontSize(16)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
           if (this.online(this.view().selectedDevice) && this.view().runs.some((row: AutomationRun): boolean => row.unread)) {
@@ -396,6 +454,14 @@ export struct AutomationsPanel {
           }
         }.width('100%')
       }
+      if (this.view().detail) {
+        ListItem() {
+          UiCard({ outlined: true, inset: 0 }) {
+            UiListRow({ label: this.copy('delete'), destructive: true, rowEnabled: this.actionable() && !this.view().detailLoading,
+              onRowClick: () => { void this.change(this.store.selectedDevice, this.store.selectedId, 'delete'); } })
+          }
+        }
+      }
     }.width('100%').layoutWeight(1).padding(UI_SPACE_PAGE)
   }
   build() {
@@ -408,8 +474,12 @@ export struct AutomationsPanel {
         Text(this.editing ? this.copy(this.editSchedule ? 'edit' : 'create') : this.view().selectedId ? this.name() : this.copy('plans')).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (!this.editing && !this.view().selectedId) {
-          UiActionButton({ label: this.copy('create'), actionEnabled: this.view().computers.some((row: AutomationComputer): boolean => row.online),
+          UiIconButton({ glyph: $r('sys.symbol.plus'), label: this.copy('create'),
+            actionEnabled: this.view().computers.some((row: AutomationComputer): boolean => row.online),
             onAction: (): void => { this.editSchedule = null; this.editing = true; } })
+        } else if (!this.editing && this.view().detail) {
+          Button(this.copy('run-now')).buttonStyle(ButtonStyleMode.TEXTUAL).enabled(this.actionable() && !this.view().detailLoading)
+            .onClick(() => { void this.change(this.store.selectedDevice, this.store.selectedId, 'run-now'); })
         }
       }.width('100%').constraintSize({ minHeight: 56 }).padding({ left: 4, right: UI_SPACE_PAGE })
       if (this.editing) {
@@ -421,22 +491,33 @@ export struct AutomationsPanel {
           } })
       } else if (this.view().selectedId) { this.detailView() }
       else {
-        Row() {
+        Row({ space: UI_SPACE_INLINE }) {
           Select(this.deviceOptions()).value(this.computerFilter ? this.view().computers.find((row: AutomationComputer): boolean => row.id === this.computerFilter)?.name ?? this.copy('all_computers') : this.copy('all_computers'))
-            .onSelect((index: number): void => { this.computerFilter = index === 0 ? '' : this.store.computers[index - 1].id; this.rebuildDirectory(); }).layoutWeight(1)
+            .onSelect((index: number): void => { this.computerFilter = index === 0 ? '' : this.store.computers[index - 1].id; this.rebuildDirectory(); }).constraintSize({ maxWidth: '55%' })
           Select(this.statusOptions()).value(this.copy(this.statusFilter || 'all_states'))
             .onSelect((index: number): void => { this.statusFilter = ['', 'active', 'paused', 'expired'][index]; this.rebuildDirectory(); })
         }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
         if (!this.view().computers.length) { UiEmptyState({ heading: this.copy('no_computers'), message: this.copy('no_computers_detail') }) }
         List() {
           LazyForEach(this.data, (row: AutomationDirectoryRow) => {
-            if (row.kind === 'schedule') {
-              ListItem() { this.directoryRow(row) }.swipeAction({ end: { builder: () => { this.swipe(row) } } })
-            } else {
-              ListItem() { this.directoryRow(row) }
+            ListItem() {
+              UiListGroup({ heading: row.title, outlined: true }) {
+                if (!row.online || row.loading || row.error) { this.directoryRow(row) }
+                if (row.children.length) {
+                  List() {
+                    ForEach(row.children, (child: AutomationDirectoryRow) => {
+                      if (child.kind === 'schedule') {
+                        ListItem() { this.directoryRow(child) }.swipeAction({ end: { builder: () => { this.swipe(child) } } })
+                      } else {
+                        ListItem() { this.directoryRow(child) }
+                      }
+                    }, (child: AutomationDirectoryRow): string => child.key)
+                  }.width('100%').enableScrollInteraction(false)
+                }
+              }
             }
           }, (row: AutomationDirectoryRow) => row.key)
-        }.width('100%').layoutWeight(1).cachedCount(4)
+        }.width('100%').layoutWeight(1).cachedCount(4).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
       }
     }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }

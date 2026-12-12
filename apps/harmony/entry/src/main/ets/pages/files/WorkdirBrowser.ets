@@ -28,7 +28,7 @@ import { MdBlock, parseMarkdown } from '../../core/messages/MarkdownParser';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiToast } from '../../components/common/UiOverlay';
 import { UI_FONT_CHART_LABEL, UI_FONT_LIST_TITLE, UI_FONT_TITLE_S, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_ICON_SIZE_STANDARD, UI_TOUCH_TARGET_MIN, UI_RADIUS_CONTENT, UI_ICON_CLICK_EFFECT, UI_LIST_CLICK_EFFECT, UI_RADIUS_CONTROL, UI_RADIUS_PILL } from '../../components/UiKit';
-import { i18n } from '@kit.LocalizationKit';
+import { localDateLabel } from '../../core/HarmonyStrings';
 import { AppServices } from '../../core/AppServices';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { WorkdirEntry, WorkdirReadFence, WorkdirRequest, WorkdirWatchDebounce, workdirEntries, workdirListRequest, workdirName, workdirParent } from '../../core/files/WorkdirFiles';
@@ -47,22 +47,6 @@ function workdirSizeLabel(bytes: number): string {
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
-}
-
-/** 修改日期：按系统语言本地化，同年只显示月日（中文「11月12日」），跨年带年份。 */
-function workdirDateLabel(modified: number): string {
-  if (!(modified > 0)) return '';
-  const date = new Date(modified);
-  const locale = i18n.System.getSystemLocale();
-  try {
-    const sameYear = date.getFullYear() === new Date().getFullYear();
-    const format = sameYear
-      ? new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' })
-      : new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' });
-    return format.format(date);
-  } catch (_error) {
-    return date.toLocaleDateString();
-  }
 }
 
 @Component
@@ -992,7 +976,7 @@ export struct WorkdirBrowser {
   /** 元信息与 iOS 一致：文件「大小 · 日期」，文件夹只显示日期；搜索命中显示「路径:行号」。 */
   private meta(row: WorkdirEntry): string {
     if (row.line > 0) return row.path + ':' + row.line;
-    const date = workdirDateLabel(row.modified);
+    const date = localDateLabel(row.modified);
     if (row.folder) return date;
     const size = row.size > 0 ? workdirSizeLabel(row.size) : '';
     if (size && date) return size + ' · ' + date;

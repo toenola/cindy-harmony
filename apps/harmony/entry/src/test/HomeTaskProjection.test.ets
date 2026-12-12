@@ -11,7 +11,7 @@ import { snapshotInboxPolicy, SessionLiveActivity } from '../main/ets/core/tasks
 import { describe, expect, it } from '@ohos/hypium';
 import { TaskListEntry } from '../main/ets/pages/TaskListPresentation';
 import { homeCreatorDevice, homeCost, homeFollowers, homeMatches, inboxGroup, inboxSections, InboxSignals, movePin, orderedPins,
-  snoozeUntil, toggleHomeOption } from '../main/ets/pages/HomeTaskProjection';
+  homeProjectChoices, homeTitleOnly, snoozeUntil, toggleHomeOption } from '../main/ets/pages/HomeTaskProjection';
 import { parseSession } from '../main/ets/core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
 import { scopedHomeFilters, parseTaskListPreferences, serializeTaskListPreferences } from '../main/ets/core/tasks/TaskListPreferenceStore';
@@ -112,7 +112,22 @@ export default function homeTaskProjectionTests(): void {
       session.lastActivityAt = '2026-02-02';
       expect(inboxGroup(session, signals, 0)).assertEqual('pending');
     });
-    it('expires snoozes after user input, orders timed before indefinite, and puts archive first', 0, (): void => {
+    it('defaults to a preview and separates list, inbox and pinned display preferences', 0, (): void => {
+      const tasks = toggleHomeOption([], 'info:text');
+      expect(homeTitleOnly([], true, false, 'list')).assertFalse();
+      expect(homeTitleOnly(tasks, false, false, 'list')).assertTrue();
+      expect(homeTitleOnly(tasks, false, true, 'card')).assertFalse();
+      expect(homeTitleOnly(tasks, true, true, 'card')).assertTrue();
+      expect(homeTitleOnly(toggleHomeOption(tasks, 'info:text'), false, false, 'list')).assertFalse();
+    });
+
+    it('shows the first six projects until expanded', 0, (): void => {
+      const rows = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+      expect(homeProjectChoices(rows, false).join()).assertEqual('a,b,c,d,e,f');
+      expect(homeProjectChoices(rows, true).join()).assertEqual(rows.join());
+    });
+
+    it('expires snoozes after user input, orders by latest activity, and puts archive first', 0, (): void => {
       const a = row('a', '2026-01-03');
       const b = row('b', '2026-01-01');
       a.session.snoozedUntil = '9999-12-31T23:59:59.999Z';
@@ -120,7 +135,7 @@ export default function homeTaskProjectionTests(): void {
       const signals = new InboxSignals();
       signals.status = 'waiting';
       const groups = inboxSections([a, b], 0, () => signals);
-      expect(groups[2].rows[0].key).assertEqual('pc:b');
+      expect(groups[2].rows[0].key).assertEqual('pc:a');
       expect(inboxGroup(b.session, signals, Date.parse('2026-01-06'))).assertEqual('pending');
       a.session.snoozedAt = '2026-01-01';
       a.session.userSendAt = '2026-01-02';

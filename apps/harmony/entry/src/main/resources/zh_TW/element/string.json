@@ -1,5 +1,15 @@
 {
   "string": [
+    {"name": "v160_mode_switch", "value": "切換模式"},
+    {"name": "v160_mode_display", "value": "顯示"},
+    {"name": "v160_mode_view", "value": "顯示模式"},
+    {"name": "v160_mode_title", "value": "只顯示標題"},
+    {"name": "v160_mode_preview", "value": "顯示標題和第一行內容"},
+    {"name": "v160_mode_hide", "value": "隱藏"},
+    {"name": "v160_mode_all", "value": "顯示全部"},
+    {"name": "v160_mode_recent", "value": "最近優先"},
+    {"name": "v160_mode_alpha", "value": "依字母排序"},
+    {"name": "v160_mode_default", "value": "預設排序"},
     {"name": "v160_reset_load_failed", "value": "無法讀取額度重設資訊"},
     {"name": "v160_reset_empty", "value": "目前帳號暫無額度重設資訊"},
     {"name": "v12_project_order", "value": "專案順序"},

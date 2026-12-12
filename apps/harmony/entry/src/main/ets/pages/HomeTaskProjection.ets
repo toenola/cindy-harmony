@@ -30,6 +30,14 @@ export function homeHarness(session: RemoteSession): string {
   return session.providerId.startsWith('acp-plugin:') ? session.providerId : 'acp';
 }
 
+export function homeTitleOnly(filters: string[], inbox: boolean, pinned: boolean, pinnedView: string): boolean {
+  return !inbox && pinned ? pinnedView === 'text' : filters.includes('info:text');
+}
+
+export function homeProjectChoices(rows: string[], expanded: boolean): string[] {
+  return expanded ? rows : rows.slice(0, 6);
+}
+
 export function toggleHomeOption(filters: string[], key: string): string[] {
   if (filters.includes(key)) return filters.filter((value: string): boolean => value !== key);
   const group = key.split(':')[0];
@@ -130,9 +138,8 @@ export function inboxSections(entries: TaskListEntry[], now: number, signals: (e
     sections.find((section: InboxSection) => section.id === id)?.rows.push(entry);
   }
   for (const section of sections) {
-    section.rows.sort((a: TaskListEntry, b: TaskListEntry): number => section.id === 'snoozed'
-      ? snoozeUntil(a.session) - snoozeUntil(b.session)
-      : (Date.parse(inboxActivity(b.session)) || 0) - (Date.parse(inboxActivity(a.session)) || 0)
+    section.rows.sort((a: TaskListEntry, b: TaskListEntry): number =>
+      (Date.parse(inboxActivity(b.session)) || 0) - (Date.parse(inboxActivity(a.session)) || 0)
         || a.session.id.localeCompare(b.session.id));
   }
   return sections;

@@ -4,7 +4,7 @@ import { DlChannels, DlError } from '../main/ets/core/device-link/DlProtocol';
 import { taskReadFailure, taskReadActivityMatches, taskReadSnapshotDecision, TaskReadDwell } from '../main/ets/core/tasks/TaskReadState';
 import { parseSession, RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
-import { aggregatePartnerTaskStatus, resolvePartnerTaskStatus, homePartnerWorkspace, homeTeammateKey, partnerTaskVisibleCount, partnerWorkspaceContains, taskEntriesForDeviceScope, TaskListEntry } from '../main/ets/pages/TaskListPresentation';
+import { aggregatePartnerTaskStatus, resolvePartnerTaskStatus, homePartnerWorkspace, homeTeammateKey, partnerPanelRows, partnerNeedsAction, resolveTaskRightStatus, TaskRightStatusKind, partnerWorkspaceContains, taskEntriesForDeviceScope, TaskListEntry } from '../main/ets/pages/TaskListPresentation';
 import { buildPermissionDecision, providerShareTrustLabel } from '../main/ets/core/interactions/InteractionPresentation';
 import { projectIconColors, projectIconWithSelection } from '../main/ets/core/projects/ProjectIconPalette';
 import { hostSupportsProjectIcon } from '../main/ets/core/projects/ProjectSymbolPaths';
@@ -58,11 +58,32 @@ export default function v151HomeTests(): void {
       expect(partnerWorkspaceContains(workspace, 'first', 'missing')).assertFalse();
     });
 
-    it('shows three partner tasks initially and caps the expanded list at eight', 0, (): void => {
-      expect(partnerTaskVisibleCount(3, false)).assertEqual(3);
-      expect(partnerTaskVisibleCount(25, false)).assertEqual(3);
-      expect(partnerTaskVisibleCount(5, true)).assertEqual(5);
-      expect(partnerTaskVisibleCount(25, true)).assertEqual(8);
+    it('lists all unfinished collaborations across devices without a display cap', 0, (): void => {
+      const entries: TaskListEntry[] = [];
+      for (let i = 0; i < 27; i++) {
+        const entry = new TaskListEntry();
+        entry.deviceId = i % 2 === 0 ? 'first' : 'second';
+        entry.session.id = i.toString();
+        entry.key = entry.deviceId + ':' + entry.session.id;
+        if (i === 26) entry.session.status = 'archived';
+        entries.push(entry);
+      }
+      const rows = partnerPanelRows('owner', entries, (entry: TaskListEntry): TaskRightStatusKind =>
+        entry.session.id === '25' ? 'done' : entry.session.id === '1' ? 'error' : 'running');
+      expect(rows.length).assertEqual(25);
+      expect(rows[0].deviceId).assertEqual('second');
+      expect(rows[0].sessionId).assertEqual('1');
+      expect(rows[0].status).assertEqual('error');
+    });
+
+    it('lights the partner avatar for authorization, replies and errors only', 0, (): void => {
+      expect(partnerNeedsAction(resolveTaskRightStatus('', false, 1, true))).assertTrue();
+      expect(partnerNeedsAction(resolveTaskRightStatus('needs-interaction', true, 0, false))).assertTrue();
+      expect(partnerNeedsAction(resolveTaskRightStatus('error', true, 0, false))).assertTrue();
+      expect(partnerNeedsAction(resolveTaskRightStatus('error', false, 0, false))).assertFalse();
+      expect(partnerNeedsAction(resolveTaskRightStatus('running', false, 0, true))).assertFalse();
+      expect(partnerNeedsAction(resolveTaskRightStatus('completed', true, 0, false))).assertFalse();
+      expect(partnerNeedsAction(resolveTaskRightStatus('', false, 0, false))).assertFalse();
     });
 
     it('reconciles the same activity but never clears a newer completion after reconnect', 0, (): void => {

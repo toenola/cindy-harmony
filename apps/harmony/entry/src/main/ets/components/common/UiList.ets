@@ -3,7 +3,7 @@ import { UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_CO
   UI_RADIUS_CONTROL, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { uiAccessibleString } from './UiAccessibility';
 import { newCardSurfaceId, cardIsOnGlass } from './UiGlassScope';
-import { UiCardSurface } from './UiSurfaceModifiers';
+import { UiCardSurface, surfaceSelectionFill } from './UiSurfaceModifiers';
 
 @Component
 export struct UiCard {
@@ -36,6 +36,9 @@ export struct UiListRow {
   @Prop value?: ResourceStr;
   @Prop detail?: ResourceStr;
   @Prop destructive: boolean = false;
+  @Prop leadingDot?: ResourceColor;
+  @Prop checkedRow: boolean = false;
+  @Prop switchValue?: boolean;
   @Prop showChevron: boolean = false;
   @Prop showUnselectedIndicator: boolean = false;
   @Prop rowMinHeight: number = UI_TOUCH_TARGET_MIN;
@@ -56,6 +59,9 @@ export struct UiListRow {
   @Builder
   private rowContent() {
     Row({ space: UI_SPACE_INLINE }) {
+      if (this.leadingDot !== undefined) {
+        Circle().width(UI_SPACE_INLINE).height(UI_SPACE_INLINE).fill(this.leadingDot)
+      }
       Column({ space: UI_SPACE_TIGHT }) {
         Text(this.label)
           .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
@@ -75,7 +81,12 @@ export struct UiListRow {
           .constraintSize({ maxWidth: '45%' })
           .textAlign(TextAlign.End).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      if (this.showChevron) {
+      if (this.switchValue !== undefined) {
+        Toggle({ type: ToggleType.Switch, isOn: this.switchValue })
+          .hitTestBehavior(HitTestMode.None).focusable(false)
+      } else if (this.checkedRow) {
+        SymbolGlyph($r('sys.symbol.checkmark')).fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.accent')])
+      } else if (this.showChevron) {
         SymbolGlyph($r('sys.symbol.chevron_right'))
           .fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')])
           .flexShrink(0)
@@ -99,7 +110,8 @@ export struct UiListRow {
       }
       .type(ButtonType.Normal)
       .buttonStyle(ButtonStyleMode.TEXTUAL)
-      .backgroundColor(Color.Transparent)
+      .backgroundColor(surfaceSelectionFill(this.checkedRow))
+      .accessibilitySelected(this.checkedRow || this.switchValue === true)
       .borderRadius(UI_RADIUS_CONTROL)
       .width('100%')
       .constraintSize({ minHeight: this.rowMinHeight })

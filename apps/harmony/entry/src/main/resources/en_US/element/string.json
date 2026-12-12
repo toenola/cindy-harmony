@@ -1,5 +1,15 @@
 {
   "string": [
+    {"name": "v160_mode_switch", "value": "Switch mode"},
+    {"name": "v160_mode_display", "value": "Display"},
+    {"name": "v160_mode_view", "value": "Display mode"},
+    {"name": "v160_mode_title", "value": "Title only"},
+    {"name": "v160_mode_preview", "value": "Title and first line"},
+    {"name": "v160_mode_hide", "value": "Hide"},
+    {"name": "v160_mode_all", "value": "Show all"},
+    {"name": "v160_mode_recent", "value": "Most recent first"},
+    {"name": "v160_mode_alpha", "value": "Alphabetical"},
+    {"name": "v160_mode_default", "value": "Default order"},
     {"name": "v160_reset_load_failed", "value": "Could not load reset information."},
     {"name": "v160_reset_empty", "value": "No reset information is available for this account."},
     {"name": "v12_project_order", "value": "Project order"},

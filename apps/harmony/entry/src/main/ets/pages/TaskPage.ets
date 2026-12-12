@@ -1,3 +1,5 @@
+import { UI_SPACE_PAGE } from '../components/UiKit';
+import { PARTNER_PANEL_ROWS, PartnerPanelRow, homeTeammateKey, taskRelativeTime, taskRightStatusLabelKey } from './TaskListPresentation';
 import { WallpaperControl, WallpaperLayer } from '../components/WallpaperLayer';
 import { WallpaperStore, wallpaperKey } from '../core/settings/WallpaperStore';
 import { CloudHomeControl } from '../components/companions/CloudHome';
@@ -9100,6 +9102,39 @@ export struct TaskPageContent {
       && !!session.workingDir && session.orcaRole !== 'worker' && !AppServices.instance.isSharedTaskPeer(this.deviceId);
   }
 
+  @StorageProp(PARTNER_PANEL_ROWS) private partnerRows: PartnerPanelRow[] = [];
+
+  private collaborationRows(): PartnerPanelRow[] {
+    if (!this.teammate) return [];
+    const owner = homeTeammateKey(this.teammate);
+    return this.partnerRows.filter((row: PartnerPanelRow): boolean => row.owner === owner);
+  }
+
+  private collaborationColor(row: PartnerPanelRow): ResourceColor {
+    if (row.status === 'error') return readingStatusColor('error', this.friendlyStatus, $r('app.color.danger'));
+    if (row.status === 'waiting') return readingStatusColor('awaiting', this.friendlyStatus, $r('app.color.accent'));
+    if (row.status === 'running') return readingStatusColor('attention', this.friendlyStatus, $r('app.color.text_secondary'));
+    return $r('app.color.text_tertiary');
+  }
+
+  @Builder
+  collaborationList() {
+    Scroll() {
+      UiCard({ inset: 0 }) {
+        ForEach(this.collaborationRows(), (row: PartnerPanelRow, index: number) => {
+          if (index > 0) GlassListDivider()
+          UiListRow({ label: row.title, detail: row.deviceName, leadingDot: this.collaborationColor(row),
+            value: taskRelativeTime(row.activityAt, this.messageClockNowMs),
+            status: row.status === 'time' ? '' : this.taskCopy(taskRightStatusLabelKey(row.status)),
+            onRowClick: (): void => {
+              this.closeUsageDetails();
+              void this.openRelatedSession(row.deviceId, row.sessionId);
+            } })
+        }, (row: PartnerPanelRow, index: number): string => JSON.stringify([index, row]))
+      }
+    }.width('100%').height('100%').align(Alignment.Top).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+  }
+
   private showUsageDetails(message?: RemoteMessage, section: string = ''): void {
     this.taskDetailSection = section;
     this.usageScope = this.presentationScope();
@@ -9113,6 +9148,8 @@ export struct TaskPageContent {
       Scroll() {
         SessionPrLinks({ deviceId: this.deviceId, sessionId: this.sessionId, readOnly: this.session()?.source === 'review' })
       }.width('100%').height('100%').align(Alignment.Top)
+    } else if (this.taskDetailSection === 'v151_partner_task_workspace') {
+      this.collaborationList()
     } else if (this.taskDetailSection === 'v160_task_members') {
       OrcaMemberSheet({ device: this.deviceId, session: this.session() ?? new RemoteSession(),
         closePanel: () => this.closeUsageDetails() })
@@ -9542,15 +9579,19 @@ export struct TaskPageContent {
   private async openSideChat(row: RemoteSession): Promise<void> {
     this.sideChatPickerOpen = false;
     if (row.id === this.sessionId) return;
+    await this.openRelatedSession(this.deviceId, row.id);
+  }
+
+  private async openRelatedSession(deviceId: string, sessionId: string): Promise<void> {
     const scope = this.presentationScope();
     this.collapseComposerSurface();
     try {
       if (this.onSelectSideChat !== undefined) {
-        this.onSelectSideChat(scope.deviceId, row.id);
+        this.onSelectSideChat(deviceId, sessionId);
         return;
       }
       await this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: {
-        deviceId: scope.deviceId, sessionId: row.id,
+        deviceId: deviceId, sessionId: sessionId,
       } });
     } catch (error) {
       if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('v142_side_open_failed'));
@@ -10338,6 +10379,10 @@ export struct TaskPageContent {
         }
         if (this.collabRole.length > 0) {
           this.collabRoleBadge()
+        }
+        if (this.collaborationRows().length > 0) {
+          UiIconButton({ glyph: $r('sys.symbol.person_2'), label: this.taskCopy('v151_partner_task_workspace'),
+            onAction: () => this.showUsageDetails(undefined, 'v151_partner_task_workspace'), floating: true })
         }
         if (!this.headerFolderInMenu() && this.headerFolderVisible()) {
           UiIconButton({ glyph: $r('sys.symbol.folder'), label: '项目文件夹',

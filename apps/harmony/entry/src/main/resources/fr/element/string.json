@@ -1,5 +1,15 @@
 {
   "string": [
+    {"name": "v160_mode_switch", "value": "Changer de mode"},
+    {"name": "v160_mode_display", "value": "Affichage"},
+    {"name": "v160_mode_view", "value": "Mode d’affichage"},
+    {"name": "v160_mode_title", "value": "Titre seul"},
+    {"name": "v160_mode_preview", "value": "Titre et première ligne"},
+    {"name": "v160_mode_hide", "value": "Masquer"},
+    {"name": "v160_mode_all", "value": "Tout afficher"},
+    {"name": "v160_mode_recent", "value": "Plus récents d’abord"},
+    {"name": "v160_mode_alpha", "value": "Ordre alphabétique"},
+    {"name": "v160_mode_default", "value": "Ordre par défaut"},
     {
       "name": "v12_project_order",
       "value": "Ordre des projets"

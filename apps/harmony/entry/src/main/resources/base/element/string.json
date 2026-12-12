@@ -1,5 +1,15 @@
 {
   "string": [
+    {"name": "v160_mode_switch", "value": "切换模式"},
+    {"name": "v160_mode_display", "value": "显示"},
+    {"name": "v160_mode_view", "value": "显示模式"},
+    {"name": "v160_mode_title", "value": "只显示标题"},
+    {"name": "v160_mode_preview", "value": "显示标题和第一行内容"},
+    {"name": "v160_mode_hide", "value": "隐藏"},
+    {"name": "v160_mode_all", "value": "显示全部"},
+    {"name": "v160_mode_recent", "value": "最近优先"},
+    {"name": "v160_mode_alpha", "value": "字母排序"},
+    {"name": "v160_mode_default", "value": "默认排序"},
     {"name": "v160_reset_load_failed", "value": "无法读取额度重置信息"},
     {"name": "v160_reset_empty", "value": "当前账号暂无额度重置信息"},
     {"name": "v160_settings_title", "value": "设置"},

@@ -30,6 +30,7 @@ export struct UiPaneSheet {
   @Prop @Watch('syncKeyboardGap') keyboardInset: number = 0;
   @Prop alignToKeyboardTop: boolean = false;
   @Prop extendSystemBottom: boolean = true;
+  @BuilderParam headerAction: () => void = this.emptyContent;
   @BuilderParam footer: () => void = this.emptyContent;
   @BuilderParam content: () => void = this.emptyContent;
   onRequestClose: () => void = (): void => {};
@@ -159,6 +160,7 @@ export struct UiPaneSheet {
         Row({ space: 8 }) {
           Text(this.heading).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(2)
+          this.headerAction()
           if (this.showHeaderClose) {
             Button({ type: ButtonType.Circle }) {
               SymbolGlyph($r('sys.symbol.xmark')).fontSize(20)
