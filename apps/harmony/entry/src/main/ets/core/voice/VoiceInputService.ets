@@ -1,3 +1,4 @@
+import { VoiceAudioOwner } from '../voice-call/VoiceAudioOwner';
 import { hilog } from '@kit.PerformanceAnalysisKit'
 import { AdaptiveVoicedDetector } from './portable/AdaptiveVoicedDetector'
 import { VoicePauseRefinement } from './VoicePauseRefinement'
@@ -71,7 +72,7 @@ export class VoiceInputService implements VoiceService {
     return () => { this.listeners.delete(listener) }
   }
   start(options: VoiceStartOptions): number {
-    if (this.run) return 0
+    if (this.run || !VoiceAudioOwner.acquire(this)) return 0
     const run = new VoiceRun(++this.next, options)
     this.run = run
     this.publish(run, VoicePhase.Preparing)
@@ -245,6 +246,7 @@ export class VoiceInputService implements VoiceService {
     run.capture.close().catch(() => {})
     run.provider.stop().catch(() => {})
     this.run = undefined
+    VoiceAudioOwner.release(this)
     this.publish(run, phase)
   }
   private publish(run: VoiceRun, phase: VoicePhase): void {

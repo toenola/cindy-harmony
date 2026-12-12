@@ -29,8 +29,12 @@ export class NewSessionAttachments {
   restoreTransferIds(ids: Object | undefined): void {
     if (!Array.isArray(ids)) return;
     let index = 0;
-    for (const image of this.images) image.localId = ids[index++] as string;
-    for (const file of this.files) file.localId = ids[index++] as string;
+    const next = (original: string): string => {
+      const id = (ids as Object[])[index++];
+      return typeof id === 'string' && /^composer-[a-z0-9]+-[a-z0-9]+$/.test(id) ? id : original;
+    };
+    for (const image of this.images) image.localId = next(image.localId);
+    for (const file of this.files) file.localId = next(file.localId);
   }
 
   claim(): void {
@@ -131,7 +135,8 @@ export class NewSessionAttachments {
     return new NewSessionAttachments(deviceId, imageRows, fileRows);
   }
 
-  async prepare(current: () => boolean, access: NewSessionAttachmentAccess): Promise<void> {
+  async prepare(current: () => boolean, access: NewSessionAttachmentAccess, save?: () => void): Promise<void> {
+    const jobs: (() => Promise<void>)[] = [];
     if (this.images.some((image: ComposerImage): boolean => image.status === 'failed')
       || this.files.some((file: ComposerFile): boolean => file.status === 'failed' || file.status === 'local')) {
       const token = await access.token();
@@ -140,37 +145,55 @@ export class NewSessionAttachments {
       for (let index = 0; index < this.images.length; index++) {
         const image = this.images[index];
         if (image.status !== 'failed') continue;
-        image.status = 'uploading';
-        image.uploadTask = buildImageCandidate(image.uri, index).then((candidate) => {
-          if (!current()) throw new Error('NEW_SESSION_PREPARATION_CANCELLED');
-          if (image.name) candidate.name = image.name;
-          return uploadImage(candidate, token, this.device, image.localId);
-        }).then((ref: RemoteImageRef): void => {
-          if (!current()) {
-            const parsed = parseAttachmentOssRef(ref.url);
-            if (parsed?.ossKey) void deleteUpload(parsed.ossKey, token).catch((): void => {});
-            return;
-          }
-          image.ref = ref; image.status = 'ready';
-        }, (error: Error): void => { image.status = 'failed'; throw error; });
+        jobs.push(async (): Promise<void> => {
+          image.status = 'uploading';
+          image.uploadTask = buildImageCandidate(image.uri, index).then((candidate) => {
+            if (!current()) throw new Error('NEW_SESSION_PREPARATION_CANCELLED');
+            if (image.name) candidate.name = image.name;
+            return uploadImage(candidate, token, this.device, image.localId);
+          }).then((ref: RemoteImageRef): void => {
+            if (!current()) {
+              const parsed = parseAttachmentOssRef(ref.url);
+              if (parsed?.ossKey) void deleteUpload(parsed.ossKey, token).catch((): void => {});
+              return;
+            }
+            image.ref = ref; image.status = 'ready';
+          }, (error: Error): void => { image.status = 'failed'; throw error; });
+          await image.uploadTask;
+        });
       }
       for (const file of this.files) {
         if (file.status !== 'failed' && file.status !== 'local') continue;
-        file.status = 'uploading';
-        file.uploadTask = uploadDocument(file.uri, file.name, token, this.device, file.localId).then((ref: RemoteSerializedAttachment): void => {
-          if (!current()) {
-            const parsed = parseAttachmentOssRef(ref.path);
-            if (parsed?.ossKey) void deleteUpload(parsed.ossKey, token).catch((): void => {});
-            return;
-          }
-          file.ref = ref; file.status = 'ready';
-        }, (error: Error): void => { file.status = 'failed'; throw error; });
+        jobs.push(async (): Promise<void> => {
+          file.status = 'uploading';
+          file.uploadTask = uploadDocument(file.uri, file.name, token, this.device, file.localId).then((ref: RemoteSerializedAttachment): void => {
+            if (!current()) {
+              const parsed = parseAttachmentOssRef(ref.path);
+              if (parsed?.ossKey) void deleteUpload(parsed.ossKey, token).catch((): void => {});
+              return;
+            }
+            file.ref = ref; file.status = 'ready';
+          }, (error: Error): void => { file.status = 'failed'; throw error; });
+          await file.uploadTask;
+        });
       }
     }
-    const pending = this.images.map((image: ComposerImage): Promise<void> => image.uploadTask)
-      .concat(this.files.map((file: ComposerFile): Promise<void> => file.uploadTask));
-    // Wait for every original upload before offering an editable recovery tray.
-    await Promise.allSettled(pending);
+    const active: Promise<void>[] = [];
+    for (const image of this.images) if (image.status === 'uploading') active.push(image.uploadTask);
+    for (const file of this.files) if (file.status === 'uploading') active.push(file.uploadTask);
+    const checkpoint = (): void => { if (current()) save?.(); };
+    const worker = async (): Promise<void> => {
+      while (current() && jobs.length) {
+        const job = jobs.shift();
+        if (!job) return;
+        await job();
+        checkpoint();
+      }
+    };
+    const pending = active.map((task: Promise<void>): Promise<void> => task.then(checkpoint));
+    for (let i = 0, count = Math.min(3, jobs.length); i < count; i++) pending.push(worker());
+    const results = await Promise.allSettled(pending);
+    if (current() && results.some((result) => result.status === 'rejected')) throw new Error(this.failureText);
     this.original = undefined;
     if (!current()) return;
     for (const image of this.images) {

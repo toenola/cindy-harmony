@@ -197,6 +197,8 @@ export default function v139IntegrationTests(): void {
     });
 
     it('caps background work at the granted time and preserves the first send time after recovery', 0, () => {
+      expect(backgroundSendBudget(-1)).assertEqual(0);
+      expect(backgroundSendBudget(Number.NaN)).assertEqual(0);
       expect(backgroundSendBudget(8000)).assertEqual(8000);
       expect(backgroundSendBudget(180000)).assertEqual(25000);
       const files = new CreationOutboxFixture();

@@ -62,7 +62,14 @@ export async function receiveHarmonyShare(want: Want, receiptId: string, store: 
   const items: IncomingShareItem[] = [];
   for (const record of records) {
     const item = new IncomingShareItem(); item.name = record.title ?? '';
-    if (record.content && !record.uri) {
+    if (record.utd === 'general.hyperlink' && /^https?:\/\//i.test(record.uri ?? '')) {
+      item.kind = 'url'; item.text = record.uri ?? '';
+      if (record.content && record.content !== item.text) {
+        items.push(item);
+        const selection = new IncomingShareItem(); selection.kind = 'text'; selection.text = record.content;
+        items.push(selection); continue;
+      }
+    } else if (record.content && (!record.uri || record.utd === 'general.hyperlink')) {
       const descriptor = uniformTypeDescriptor.getTypeDescriptor(record.utd);
       if (record.utd !== 'general.hyperlink' && !descriptor.belongsTo('general.text')) throw new Error('INCOMING_SHARE_TYPE_UNSUPPORTED');
       item.kind = record.utd === 'general.hyperlink' ? 'url' : 'text'; item.text = record.content;

@@ -475,8 +475,13 @@ export class InputQueueStore {
   private uploadFiles?: CreationAttachmentFiles;
   private uploads: Map<string, NewSessionAttachments> = new Map();
   hasBackgroundSend(): boolean {
-    return this.preparingUploads.size > 0 || this.enqueueingClientIds.size > 0 ||
-      this.connectionWaitingBySession.size > 0;
+    if (this.preparingUploads.size || this.enqueueingClientIds.size || this.settlingBySession.size) return true;
+    for (const rows of [this.connectionWaitingBySession, this.deferredBySession]) {
+      for (const items of rows.values()) {
+        if (items.some((item: QueuedInputItem): boolean => !this.failedByClientId.has(item.clientId))) return true;
+      }
+    }
+    return false;
   }
 
   private preparingUploads: Set<string> = new Set();
@@ -1000,8 +1005,7 @@ export class InputQueueStore {
     const deviceId = this.sessionDevices.get(sessionId) ?? '';
     for (const item of items) {
       this.outbox(deviceId).remove(deviceId, sessionId, item.clientId);
-      this.uploads.get(item.clientId)?.cancel();
-      this.uploads.delete(item.clientId);
+      this.releaseUpload(item.clientId, false);
     }
     if (items.length > 0) this.notify();
     return items;
@@ -1721,6 +1725,14 @@ export class InputQueueStore {
     this.finishedCreations.delete(scope);
   }
 
+  creationSendTime(deviceId: string, sessionId: string, clientId: string): number {
+    const outbox = this.outbox(deviceId);
+    const time = outbox.sendTime(deviceId, sessionId, clientId);
+    const row = this.creationRecord(deviceId, sessionId, clientId);
+    if (row && !row.sendAtMs) outbox.put(deviceId, sessionId, row.item, row.sendStarted, false, row.creation, false, time);
+    return time;
+  }
+
   creationRecord(deviceId: string, sessionId: string, clientId: string): PersistedInput | undefined {
     return this.outbox(deviceId).forSession(deviceId, sessionId).find((row: PersistedInput): boolean =>
       row.item['clientId'] === clientId && row.creation.length > 0);
@@ -1776,13 +1788,17 @@ export class InputQueueStore {
 
   /** Replace local attachment previews on disk before the creation pipeline can dispatch. */
   updateReservedAttachments(deviceId: string, sessionId: string, clientId: string,
-    images: RemoteImageRef[], files: RemoteSerializedAttachment[]): void {
+    images: RemoteImageRef[], files: RemoteSerializedAttachment[], transferIds?: string[]): void {
     const outbox = this.outbox(deviceId);
     const record = outbox.forSession(deviceId, sessionId).find((row): boolean => row.item['clientId'] === clientId);
     if (record === undefined) return;
     if (record.sendStarted) throw new Error('INPUT_RESERVATION_DISPATCH_UNKNOWN');
     const raw: Record<string, Object> = {};
     for (const key of Object.keys(record.item)) if (key !== 'pendingUpload' && key !== 'uploadIds') raw[key] = record.item[key];
+    if (transferIds) {
+      raw['uploadIds'] = transferIds;
+      if (!record.creation) raw['pendingUpload'] = true;
+    }
     const persisted = recordOrEmpty(JSON.parse(readStr(raw, 'persistedContent')) as Object);
     const chat: Record<string, Object> = {};
     const previousChat = readObj(raw, 'chatMessage');
@@ -1797,6 +1813,16 @@ export class InputQueueStore {
       if (next !== null) this.deferredBySession.set(sessionId, waiting.map((item: QueuedInputItem): QueuedInputItem =>
         item.clientId === clientId ? next : item));
     }
+  }
+
+  private releaseUpload(clientId: string, discard: boolean): void {
+    const batch = this.uploads.get(clientId);
+    if (discard) {
+      if (batch) void batch.discardUploads(this.attachmentAccess).catch((): void => {});
+      this.uploadFiles?.remove(clientId);
+    } else batch?.cancel();
+    this.uploads.delete(clientId);
+    this.preparingUploads.delete(clientId);
   }
 
   discardReserved(deviceId: string, sessionId: string, clientId: string): void {
@@ -1971,7 +1997,9 @@ export class InputQueueStore {
     this.failedByClientId.delete(clientId);
     this.notify();
     try {
-      await batch.prepare(current, this.attachmentAccess);
+      await batch.prepare(current, this.attachmentAccess, (): void => {
+        this.updateReservedAttachments(deviceId, sessionId, clientId, batch.previewImages(), batch.previewFiles(), batch.transferIds());
+      });
       if (!current()) return false;
       this.updateReservedAttachments(deviceId, sessionId, clientId, batch.previewImages(), batch.previewFiles());
       this.uploads.delete(clientId);
@@ -2186,6 +2214,7 @@ export class InputQueueStore {
       if ((next.length > 0) && this.deferredDispatchTargets.has(sessionId)) {
         this.deferredPumpRestartSessions.add(sessionId);
       }
+      if (deferred[deferredIndex].raw['pendingUpload'] === true) this.releaseUpload(clientId, true);
       this.clearTransientClient(clientId);
       this.outbox(deviceId).remove(deviceId, sessionId, clientId);
       this.notify();
@@ -2732,6 +2761,7 @@ export class InputQueueStore {
     this.settlingBySession.delete(sessionId);
     const deferred = this.deferredBySession.get(sessionId) ?? [];
     for (let i = 0; i < deferred.length; i++) {
+      this.releaseUpload(deferred[i].clientId, false);
       this.clearTransientClient(deferred[i].clientId);
     }
     this.deferredBySession.delete(sessionId);
@@ -2841,10 +2871,11 @@ export class InputQueueStore {
         const remoteEvidenceAtRequestStart = this.captureRemoteEvidenceEpoch(sessionId);
         try {
           const expectedEpoch = this.captureAuthorityEpoch(sessionId);
-          this.outbox(currentTarget.deviceId).put(currentTarget.deviceId, sessionId, item.raw, true, false, '', false,
-            sendOptions['sendAtMs'] as number);
           const result = await this.invoke(currentTarget.deviceId,
-            'maker:input:enqueue', [sessionId, item.raw, sendOptions]);
+            'maker:input:enqueue', [sessionId, item.raw, sendOptions], (): void => {
+              this.outbox(currentTarget.deviceId).put(currentTarget.deviceId, sessionId, item.raw, true, false, '', false,
+                sendOptions['sendAtMs'] as number);
+            });
           if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)
             || this.connectionPumps.get(sessionId) !== pumpToken) {
             this.releaseEnqueueingForItemIfCurrent(sessionId, item);

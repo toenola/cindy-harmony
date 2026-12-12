@@ -1,3 +1,4 @@
+import voiceCallTests from './VoiceCall.test';
 import automationWritesTests from './AutomationWrites.test';
 import v160Management from './V160Management.test';
 import v160TaskDetailsTests from './V160TaskDetails.test';
@@ -59,6 +60,7 @@ import v133SpeedTests from './V133Speed.test';
 import v133PresentationTests from './V133Presentation.test';
 
 export default function testsuite() {
+  voiceCallTests();
   v160TaskDetailsTests();
   companionMemoryTests();
 

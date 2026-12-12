@@ -299,6 +299,7 @@ export class NewSessionCreationStore {
       params.firstMessageImages = item.images; params.firstMessageFiles = item.files;
       if (!row.firstAccepted) {
         const attachments = NewSessionAttachments.fromCreationPreview(row.deviceId, item.images, item.files);
+        attachments.restoreTransferIds(row.item['uploadIds']);
         attachments.failureText = '无法准备待发送的附件，请重试';
         params.attachments = attachments;
       }
@@ -638,6 +639,16 @@ export class NewSessionCreationStore {
     }
     draft.images = task.firstMessageImages.slice(task.params.attachments?.images.length ?? 0).concat(additionalImages);
     draft.files = task.firstMessageFiles.slice(task.params.attachments?.files.length ?? 0).concat(additionalFiles);
+    if (draft.images.some((ref: RemoteImageRef): boolean => ref.url.startsWith('file://')) ||
+      draft.files.some((ref: RemoteSerializedAttachment): boolean => ref.path.startsWith('file://'))) {
+      const tray = NewSessionAttachments.fromCreationPreview(task.deviceId, draft.images, draft.files);
+      if (draft.attachments) {
+        tray.images = draft.attachments.images.concat(tray.images);
+        tray.files = draft.attachments.files.concat(tray.files);
+      }
+      draft.attachments = tray;
+      draft.images = []; draft.files = [];
+    }
     this.editDraft = draft;
   }
 
@@ -750,7 +761,11 @@ export class NewSessionCreationStore {
         }
       }
       if (!alreadyAccepted && !initial?.sendStarted && task.params.attachments !== null) {
-        await task.params.attachments.prepare((): boolean => this.isCurrent(task), this.attachmentAccess);
+        const batch = task.params.attachments;
+        const save = (): void => this.inputQueue?.updateReservedAttachments(task.deviceId, task.sessionId,
+          task.firstMessageClientId, batch.previewImages(), batch.previewFiles(), batch.transferIds());
+        save();
+        await batch.prepare((): boolean => this.isCurrent(task), this.attachmentAccess, save);
         if (!this.isCurrent(task)) return;
         task.firstMessageImages = task.params.attachments.previewImages();
         task.firstMessageFiles = task.params.attachments.previewFiles();
@@ -969,7 +984,7 @@ export class NewSessionCreationStore {
     if (task.params.planModeArm) request['planMode'] = true;
     request['firstMessage'] = readStr(first, 'text').includes('://session/')
       ? await this.inputQueue.prepareReferences(task.deviceId, first) : first;
-    const enqueue: Record<string, Object> = { 'sendAtMs': Date.now() };
+    const enqueue: Record<string, Object> = { 'sendAtMs': this.inputQueue.creationSendTime(task.deviceId, task.sessionId, task.firstMessageClientId) };
     request['enqueueOpts'] = enqueue;
     const authority = this.inputQueue.captureAuthorityEpoch(task.sessionId);
     let response: Record<string, Object>;
