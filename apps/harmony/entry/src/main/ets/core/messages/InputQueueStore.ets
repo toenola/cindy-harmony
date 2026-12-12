@@ -519,6 +519,19 @@ export class InputQueueStore {
       record.item['clientId'] === clientId);
   }
 
+  waitingForCloudHome(deviceId: string, sessionId: string): boolean {
+    for (const record of this.outbox(deviceId).forSession(deviceId, sessionId)) {
+      const id = readStr(record.item, 'clientId');
+      const delivery = this.localDeliveries.get(sessionId)?.get(id);
+      const state = this.getInputDeliveryState(sessionId, id, deviceId);
+      if (record.firstAccepted || delivery?.hostObserved || delivery?.historyConfirmed || state === 'accepted' || state === 'removed') continue;
+      if (delivery?.cancelled || this.failedByClientId.has(id) || record.item['held'] === true) return false;
+      return this.enqueueingClientIds.has(id) || (delivery?.sendingAttempts ?? 0) > 0 ||
+        (this.connectionWaitingBySession.get(sessionId) ?? []).some((item: QueuedInputItem): boolean => item.clientId === id);
+    }
+    return false;
+  }
+
   private recoveredInputs(deviceId: string, sessionId: string): QueuedInputItem[] {
     const rows: QueuedInputItem[] = [];
     for (const record of this.outbox(deviceId).forSession(deviceId, sessionId)) {

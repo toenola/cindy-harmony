@@ -1574,6 +1574,10 @@ export class AppServices {
     this.catalogRevocations.forEach((listener) => listener(device));
   }
 
+  hasDeviceLink(deviceId: string): boolean {
+    return this.linkedDevices.has(deviceId);
+  }
+
   onStatus(listener: (status: string) => void): () => void {
     this.statusListeners.push(listener);
     return () => {

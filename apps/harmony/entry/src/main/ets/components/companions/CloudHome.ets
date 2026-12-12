@@ -20,6 +20,7 @@ export struct CloudHomeControl {
   @Prop cloudOnly: boolean = false;
   @Prop @Watch('delayGuide') stalled: boolean = false;
   @Prop guide: boolean = false;
+  @Prop available: boolean = true;
   onArrived: (row: TeammateRosterEntry) => void = () => {};
   @State shown: boolean = false;
   @State prompted: boolean = false;
@@ -37,7 +38,7 @@ export struct CloudHomeControl {
       onArrived: (row: TeammateRosterEntry) => { this.shown = false; this.onArrived(row); } })
   }
   build() {
-    if (!this.guide || this.prompted) {
+    if (this.shown || (this.available && (!this.guide || this.prompted))) {
       Button($r('app.string.vh_home')).onClick(() => { this.shown = true; })
         .bindSheet($$this.shown, this.panel(), uiSheetOptions($r('app.string.vh_home'), () => { this.shown = false; }, SheetSize.LARGE))
     }
