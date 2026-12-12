@@ -1,3 +1,4 @@
+import v160TaskDetailsTests from './V160TaskDetails.test';
 import v152FeatureTests from './V152Features.test';
 import companionMemoryTests from './CompanionMemory.test';
 import v151CompanionSettingsTests from './V151CompanionSettings.test';
@@ -54,6 +55,7 @@ import v133SpeedTests from './V133Speed.test';
 import v133PresentationTests from './V133Presentation.test';
 
 export default function testsuite() {
+  v160TaskDetailsTests();
   companionMemoryTests();
 
   composerDraftSyncTests();

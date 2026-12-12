@@ -1,0 +1,25 @@
+export interface DetailRow {
+  label: string;
+  value: string;
+  note?: string;
+}
+export interface ContextDetails {
+  detail: string;
+  rows: DetailRow[];
+}
+export interface ResultCard {
+  key: string;
+  id: string;
+  child: string;
+  title: string;
+  objective: string;
+  body: string;
+  error: string;
+  root: string;
+  status: string;
+  paths: string[];
+}
+export function contextDetails(value: Object | undefined): ContextDetails;
+export function turnPrice(meta: Record<string, Object>): string;
+export function costDetails(value: Object | undefined): DetailRow[];
+export function resultCards(value: Object | undefined): ResultCard[];
