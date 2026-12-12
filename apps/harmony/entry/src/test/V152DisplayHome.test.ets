@@ -300,7 +300,9 @@ export default function v152DisplayHomeTests(): void {
       expect(mergeProjectCatalog(sessions, view).length).assertEqual(2);
       await settle();
       const merged = mergeProjectCatalog(sessions, harness.store.view());
-      expect(merged.map((item: CatalogProject): string => item.path).join(',')).assertEqual('/w/new,/w/app/');
+      expect(merged.map((item: CatalogProject): string => item.path).join(',')).assertEqual('/w/new,/w/gone,/w/app/');
+      expect(merged[1].exists).assertFalse();
+      expect(merged[1].removable).assertTrue();
       expect(harness.store.view().incomplete).assertFalse();
     });
 

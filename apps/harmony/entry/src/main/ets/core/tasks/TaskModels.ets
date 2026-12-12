@@ -1,3 +1,4 @@
+import { TaskTag, normalizeTaskTags } from './homeActions';
 import { pluginHistory } from '../plugin-view/view';
 /**
  * 远程会话 / 消息模型（ArkTS 版）。
@@ -180,6 +181,7 @@ export function taskMoveReadOnly(session: RemoteSession | undefined): boolean {
 }
 
 export class RemoteSession {
+  tags: TaskTag[] = [];
   taskMove: TaskMove | undefined = undefined;
   id: string = '';
   userId: string = '';
@@ -328,6 +330,7 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   if (s.status.length === 0) s.status = 'active';
   s.agentKind = readStr(raw, 'agentKind');
   s.source = readStr(raw, 'source');
+  s.tags = normalizeTaskTags(raw['tags']);
   s.orcaRole = readStr(raw, 'orcaRole');
   const remoteLead = readObj(raw, 'orcaRemoteLead');
   s.orcaLeadSessionId = readStr(raw, 'orcaLeadSessionId');
