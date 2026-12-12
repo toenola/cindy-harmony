@@ -1,6 +1,7 @@
+import { RelayRoute } from '../../core/device-link/RelayRoute';
 import { preferences } from '@kit.ArkData';
 import { AppServices } from '../../core/AppServices';
-import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
+import { safeErrorMessage, readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { restoreFailure, restoreVariant } from '../../core/tasks/WorktreeActions';
 import { UiActionButton } from '../common/UiActions';
 import { UI_FONT_SECONDARY } from '../UiKit';
@@ -13,6 +14,7 @@ export struct WorktreeRestoreBanner {
   @State private feedback: string = '';
   @State private restoring: boolean = false;
   private path: string = '';
+  private dismissalKey: string = '';
   private active: boolean = false;
 
   private taskCopy(key: string): string {
@@ -21,18 +23,22 @@ export struct WorktreeRestoreBanner {
 
   aboutToAppear(): void {
     this.active = true;
+    const owner = AppServices.instance.auth.cacheAccountId;
+    if (owner) this.dismissalKey = JSON.stringify([RelayRoute.instance.cacheScope(owner), this.device, this.task]);
     void this.probe();
   }
 
   aboutToDisappear(): void { this.active = false; }
 
   private dismissal(value?: string): string {
-    const prefs = preferences.getPreferencesSync(getContext(this), { name: 'worktree_restore' });
-    const key = this.device + ':' + this.task;
-    if (value === undefined) return prefs.getSync(key, '') as string;
-    prefs.putSync(key, value);
-    void prefs.flush();
-    return value;
+    if (!this.dismissalKey) return '';
+    try {
+      const prefs = preferences.getPreferencesSync(getContext(this), { name: 'worktree_restore' });
+      if (value === undefined) return prefs.getSync(this.dismissalKey, '') as string;
+      prefs.putSync(this.dismissalKey, value);
+      void prefs.flush().catch(() => {});
+      return value;
+    } catch (_) { return ''; }
   }
 
   private async probe(): Promise<void> {
@@ -72,7 +78,7 @@ export struct WorktreeRestoreBanner {
         await app.tasks.loadSession(this.device, this.task);
       }
     } catch (error) {
-      if (this.active) this.feedback = this.taskCopy(restoreFailure((error as Error).message.includes('WORKTREE_REFERENCES_UNVERIFIED')
+      if (this.active) this.feedback = this.taskCopy(restoreFailure(safeErrorMessage(error).includes('WORKTREE_REFERENCES_UNVERIFIED')
         ? 'references-unverified' : 'unknown'));
     } finally {
       if (this.active) this.restoring = false;

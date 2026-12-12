@@ -329,6 +329,13 @@ export struct PluginSettingsSheet {
     } finally { this.busy = false; }
   }
 
+  private bridgePermission(): string {
+    const rule: Record<string, string> = { 'scheme': 'https', 'host': this.origin.slice(8, -1), 'port': '', 'path': '/' };
+    const permission: Record<string, Record<string, string>[]> = { 'urlPermissionList': [rule] };
+    const policy: Record<string, Object> = { 'javascriptProxyPermission': permission };
+    return JSON.stringify(policy);
+  }
+
   private intercept(request: WebResourceRequest): WebResourceResponse {
     const url = request.getRequestUrl().split(/[?#]/)[0];
     const file = this.current() && url.startsWith(this.origin) && (!request.isMainFrame() || url === this.url)
@@ -337,7 +344,9 @@ export struct PluginSettingsSheet {
     response.setResponseCode(file ? 200 : 403);
     response.setReasonMessage(file ? 'OK' : 'Forbidden');
     response.setResponseMimeType(file?.mime ?? 'text/plain');
+    response.setResponseEncoding('utf-8');
     response.setResponseHeader([{ headerKey: 'Content-Security-Policy', headerValue: file?.policy ?? "default-src 'none'" },
+      { headerKey: 'Permissions-Policy', headerValue: 'camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=()' },
       { headerKey: 'Cache-Control', headerValue: 'no-store' }, { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' }]);
     if (file?.bytes) response.setResponseData(file.bytes);
     else response.setResponseData(file?.body ?? '');
@@ -362,8 +371,8 @@ export struct PluginSettingsSheet {
       }
       if (this.url) {
         Web({ src: this.url, controller: this.controller, incognitoMode: true })
-          .javaScriptAccess(true).fileAccess(false).blockNetwork(true).multiWindowAccess(false)
-          .javaScriptProxy({ object: this.bridge, name: 'ReactNativeWebView', methodList: ['postMessage'], controller: this.controller })
+          .javaScriptAccess(true).geolocationAccess(false).fileAccess(false).blockNetwork(true).multiWindowAccess(false)
+          .javaScriptProxy({ object: this.bridge, name: 'ReactNativeWebView', methodList: ['postMessage'], controller: this.controller, permission: this.bridgePermission() })
           .onLoadIntercept((event: OnLoadInterceptEvent): boolean => !this.current() || event.data.getRequestUrl() !== this.url)
           .onInterceptRequest((event: OnInterceptRequestEvent): WebResourceResponse => this.intercept(event.request))
           .onPermissionRequest((event: OnPermissionRequestEvent) => event.request.deny())

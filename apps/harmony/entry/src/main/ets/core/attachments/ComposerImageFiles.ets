@@ -28,7 +28,7 @@ export async function annotationSource(uri: string): Promise<image.PixelMap> {
     const request = http.createHttp();
     try {
       const response = await request.request(uri, { expectDataType: http.HttpDataType.ARRAY_BUFFER, maxLimit: limit });
-      if (response.responseCode !== 200) throw new Error('无法下载原图');
+      if (response.responseCode !== 200) throw new Error('ANNOTATION_DOWNLOAD_FAILED');
       bytes = response.result as ArrayBuffer;
     } finally {
       request.destroy();
@@ -36,7 +36,7 @@ export async function annotationSource(uri: string): Promise<image.PixelMap> {
   } else {
     bytes = await readFileBytes(uri);
   }
-  if (bytes.byteLength > limit) throw new Error('标注原图不能超过 30 MB');
+  if (bytes.byteLength > limit) throw new Error('ANNOTATION_IMAGE_TOO_LARGE');
   const source = image.createImageSource(bytes);
   try { return await source.createPixelMap(); } finally { await source.release(); }
 }

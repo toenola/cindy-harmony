@@ -13,6 +13,8 @@ import { ModelRouteRow, ModelRoutingCatalog } from '../main/ets/core/model-routi
 import { ModelRoutingSnapshot } from '../main/ets/core/model-routing/ModelRoutingStore';
 import { searchedRoutes } from '../main/ets/core/model-routing/ModelPickerSearch';
 
+function detailKey(key: string): string { return key; }
+
 export default function v160TaskDetailsTests(): void {
   describe('V160TaskDetails', () => {
     it('accepts only the current callback path and state before expiry', 0, () => {
@@ -26,6 +28,8 @@ export default function v160TaskDetailsTests(): void {
       expect(callbackValue(request, line.replace('valid-state', 'other'), 9) === undefined).assertTrue();
       expect(callbackValue(request, line.replace('/callback', '/different'), 9) === undefined).assertTrue();
       expect(callbackValue(request, line.replace('code=', 'state=other&code='), 9) === undefined).assertTrue();
+      request.state = '';
+      expect(callbackValue(request, line.replace('valid-state', ''), 9) === undefined).assertTrue();
     });
 
     it('keeps effective context and ultrafast mode together', 0, () => {
@@ -55,9 +59,9 @@ export default function v160TaskDetailsTests(): void {
     });
 
     it('handles empty and unnamed cost rows', 0, () => {
-      expect(costDetails([]).length).assertEqual(0);
-      expect(costDetails(JSON.parse('[{"model":"","category":"conversation","money":{"amount":0,"currency":"USD","kind":"actual-cost"}}]'))[1].label)
-        .assertEqual('未记录模型');
+      expect(costDetails([], detailKey).length).assertEqual(0);
+      expect(costDetails(JSON.parse('[{"model":"","category":"conversation","money":{"amount":0,"currency":"USD","kind":"actual-cost"}}]'), detailKey)[1].label)
+        .assertEqual('v160_detail_unnamed');
     });
 
     it('keeps spoken turns in history but omits empty calls', 0, () => {
@@ -168,13 +172,13 @@ export default function v160TaskDetailsTests(): void {
       expect(searchedRoutes(snapshot, '').catalog?.expandedRoutes.length).assertEqual(1);
     });
     it('uses raw context capacity and fractional percentages', 0, () => {
-      expect(contextDetails(JSON.parse('{"totalTokens":3,"rawMaxTokens":20,"maxTokens":10,"percent":0.15}')).detail)
+      expect(contextDetails(JSON.parse('{"totalTokens":3,"rawMaxTokens":20,"maxTokens":10,"percent":0.15}'), detailKey).detail)
         .assertEqual('3 / 20 tokens · 15%');
     });
     it('prefers the user turn price and retains explicit zero cost rows', 0, () => {
-      expect(turnPrice(JSON.parse('{"turnCostUsd":4,"userTurnCostUsd":0.002,"userTurnCostIsEstimate":true}')))
-        .assertEqual('价值 $0.002');
-      expect(costDetails(JSON.parse('[{"model":"m","category":"conversation","money":{"amount":0,"currency":"USD","kind":"actual-cost"}}]'))[1].value)
+      expect(turnPrice(JSON.parse('{"turnCostUsd":4,"userTurnCostUsd":0.002,"userTurnCostIsEstimate":true}'), detailKey))
+        .assertEqual('v160_detail_value $0.002');
+      expect(costDetails(JSON.parse('[{"model":"m","category":"conversation","money":{"amount":0,"currency":"USD","kind":"actual-cost"}}]'), detailKey)[1].value)
         .assertEqual('$0.00');
     });
     it('deduplicates companion results by delegation and run', 0, () => {

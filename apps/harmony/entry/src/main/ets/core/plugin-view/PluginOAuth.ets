@@ -11,7 +11,7 @@ export class CallbackRequest {
 export function callbackValue(request: CallbackRequest, line: string, now: number): Record<string, Object> | undefined {
   const prefix = request.callbackUrl.substring(request.callbackUrl.indexOf('/', 8));
   const target = line.split(' ');
-  if (now >= request.expiresAt || target[0] !== 'GET' || !target[1]?.startsWith(prefix + '?')) return undefined;
+  if (!request.state || now >= request.expiresAt || target[0] !== 'GET' || !target[1]?.startsWith(prefix + '?')) return undefined;
   const values = new Map<string, string>();
   for (const item of target[1].substring(prefix.length + 1).split('&')) {
     const index = item.indexOf('=');
@@ -44,10 +44,18 @@ export class PluginCallbackListener {
     this.server = server;
     this.result = undefined;
     server.on('connect', (connection: socket.TCPSocketConnection): void => {
+      if (this.server !== server || this.result) {
+        void connection.close().catch(() => {});
+        return;
+      }
       this.sockets.add(connection);
       let input = '';
       connection.on('message', (info: socket.SocketMessageInfo): void => {
-        if (this.server !== server || this.result) return;
+        if (this.server !== server || this.result) {
+          this.sockets.delete(connection);
+          void connection.close().catch(() => {});
+          return;
+        }
         input += util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(info.message));
         if (!input.includes('\r\n') && input.length < 32768) return;
         let result: Record<string, Object> | undefined;
@@ -63,7 +71,12 @@ export class PluginCallbackListener {
         });
       });
     });
-    await server.listen({ address: '127.0.0.1', port: Number(match[1]), family: 1 });
+    try {
+      await server.listen({ address: '127.0.0.1', port: Number(match[1]), family: 1 });
+    } catch (error) {
+      if (this.server === server) await this.close(request.id).catch(() => {});
+      throw error as Error;
+    }
   }
 
   wait(id: string): Promise<Record<string, Object>> {

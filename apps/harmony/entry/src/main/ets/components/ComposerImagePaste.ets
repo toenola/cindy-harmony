@@ -45,7 +45,7 @@ export struct ComposerImagePaste {
       let added = 0;
       for (let i = 0; this.active && i < data.getRecordCount(); i++) {
         if (this.slots() <= 0) {
-          uiToast(this.getUIContext(), '每条消息最多添加 20 个附件');
+          uiToast(this.getUIContext(), $r('app.string.v160_detail_paste_limit'));
           return;
         }
         const path = await this.materialize(data.getRecord(i), getContext(this).cacheDir);
@@ -57,9 +57,9 @@ export struct ComposerImagePaste {
         added++;
       }
       if (this.active && added > 0) this.finish();
-      else if (this.active) uiToast(this.getUIContext(), '剪贴板中没有可粘贴的图片');
+      else if (this.active) uiToast(this.getUIContext(), $r('app.string.v160_detail_paste_empty'));
     } catch (_) {
-      if (this.active) uiToast(this.getUIContext(), '无法读取剪贴板图片');
+      if (this.active) uiToast(this.getUIContext(), $r('app.string.v160_detail_paste_error'));
     } finally {
       if (this.active) this.loading = false;
     }
@@ -70,7 +70,7 @@ export struct ComposerImagePaste {
       PasteButton().onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
         if (result === PasteButtonOnClickResult.SUCCESS && !this.loading) void this.pasteImages();
       })
-      Text(this.loading ? '正在读取图片…' : '剪贴板图片').fontColor($r('app.color.text_primary')).fontSize('16fp')
+      Text(this.loading ? $r('app.string.v160_detail_paste_loading') : $r('app.string.v160_detail_paste_title')).fontColor($r('app.color.text_primary')).fontSize('16fp')
     }.width('100%').padding({ left: 16, top: 8, bottom: 8 })
   }
 }
