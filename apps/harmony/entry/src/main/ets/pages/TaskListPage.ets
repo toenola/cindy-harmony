@@ -3114,7 +3114,9 @@ struct TaskListPage {
             onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
             onChooseComputer: (): void => this.openDeviceScopeMenu(),
             onOpenTask: (device: string, session: string, message?: string): void => {
+              const fromAutomation = this.moduleRequest?.kind === 'automations';
               this.setSelectedTask(device, session, message ?? '');
+              if (fromAutomation) this.routeSelectionKey = this.selectedTaskKey();
               this.showSelectedTask();
             },
             onProjectSaved: (device: string, key: string): void => {

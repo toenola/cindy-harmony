@@ -48,7 +48,7 @@ export struct CodexResetPanel {
         this.info = this.store?.snapshot ?? null;
         this.days = String(this.info?.settings['minimumDays'] ?? 0); this.onLimits(raw);
       });
-    this.store.load().catch((err: Error): void => { if (current()) this.errorText = err.message; });
+    this.store.load().catch((): void => { if (current()) this.errorText = this.copy('load_failed'); });
   }
   private async submit(key: string, value: number | boolean): Promise<void> {
     if (this.pending || !this.store || !this.info) return;
@@ -99,6 +99,9 @@ export struct CodexResetPanel {
   build() {
     Column({ space: 8 }) {
       if (this.info) {
+        if (!this.info.account && !this.info.counted && !this.info.auto && !this.info.expires) {
+          Text(this.copy('empty')).fontColor($r('app.color.text_secondary'))
+        }
         if (this.info.account) { UiListRow({ label: this.copy('account'), detail: this.info.account }) }
         if (this.info.counted) { UiListRow({ label: this.copy('count'), value: String(this.info.count) }) }
         if (this.info.expires > 0) { UiListRow({ label: this.copy('expires'), detail: new Date(this.info.expires * 1000).toLocaleString() }) }
@@ -131,6 +134,8 @@ export struct CodexResetPanel {
         if (this.info.key) {
           UiActionButton({ label: this.copy('consume'), actionEnabled: !this.pending, onAction: (): void => { void this.submit('reset', true); } })
         }
+      } else if (!this.errorText) {
+        Text($r('app.string.v131_usage_loading')).fontColor($r('app.color.text_secondary'))
       }
       if (this.errorText) { Text(this.errorText).fontColor($r('app.color.danger')) }
     }.width('100%')

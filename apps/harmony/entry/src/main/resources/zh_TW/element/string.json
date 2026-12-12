@@ -1,5 +1,7 @@
 {
   "string": [
+    {"name": "v160_reset_load_failed", "value": "無法讀取額度重設資訊"},
+    {"name": "v160_reset_empty", "value": "目前帳號暫無額度重設資訊"},
     {"name": "v12_project_order", "value": "專案順序"},
     {"name": "v12_reset", "value": "重設"},
     {"name": "v160_settings_title", "value": "設定"},

@@ -332,6 +332,10 @@ export struct AutomationsPanel {
     }.width('100%')
   }
   @Builder
+  private deleteRunAction(run: AutomationRun) {
+    UiActionButton({ label: this.copy('delete_run'), onAction: (): void => { void this.history('delete-run', run.id); } })
+  }
+  @Builder
   private detailView() {
     List({ space: 12 }) {
       ListItem() {
@@ -378,9 +382,7 @@ export struct AutomationsPanel {
       }
       ForEach(displayAutomationRuns(this.view().runs), (run: AutomationRun) => {
         if (run.canDelete && this.online(this.view().selectedDevice)) {
-          ListItem() { this.runRow(run) }.swipeAction({ end: { builder: () => {
-            UiActionButton({ label: this.copy('delete_run'), onAction: (): void => { void this.history('delete-run', run.id); } })
-          } } })
+          ListItem() { this.runRow(run) }.swipeAction({ end: this.deleteRunAction(run) })
         } else {
           ListItem() { this.runRow(run) }
         }

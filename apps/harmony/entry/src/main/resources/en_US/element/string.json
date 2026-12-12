@@ -1,5 +1,7 @@
 {
   "string": [
+    {"name": "v160_reset_load_failed", "value": "Could not load reset information."},
+    {"name": "v160_reset_empty", "value": "No reset information is available for this account."},
     {"name": "v12_project_order", "value": "Project order"},
     {"name": "v12_reset", "value": "Reset"},
     {"name": "v160_settings_title", "value": "Settings"},
