@@ -1375,6 +1375,10 @@ struct TaskListPage {
   }
 
   private tryOpenPendingDeepLink(): void {
+    if (AppServices.instance.hasGiftUri()) {
+      void router.pushUrl({ url: 'pages/GiftCardPage' });
+      return;
+    }
     const shared = AppServices.instance.consumeSharedTaskOpen();
     if (shared !== null) {
       this.moduleRequest = null; this.newSessionDraftOpen = false;

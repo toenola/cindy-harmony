@@ -270,6 +270,15 @@ export class TaskStore {
    * presence-changed 继续做增量补丁；这里的快照可能旧于在途 presence 补丁，
    * 用「presence 已见过的设备不降级」策略避免把刚上线的设备打回离线。
    */
+  forgetManagedDevice(id: string): void {
+    this.sourceDeviceNames.delete(id);
+    this.connectionDeviceEvidence.delete(id);
+    this.cachedDeviceIds.delete(id);
+    this.devices.delete(id);
+    this.invalidateSessions(id);
+    this.notify();
+  }
+
   mergeServerDevices(views: DeviceView[], connectionCurrent: boolean = false): void {
     this.sourceDeviceNames.clear();
     for (const view of views) {
