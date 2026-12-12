@@ -13,7 +13,9 @@ export struct WorkdirAnnotation {
   source: image.PixelMap | null = null;
   @Prop pixelWidth: number = 0;
   @Prop pixelHeight: number = 0;
-  attach: (bytes: ArrayBuffer) => boolean = (_bytes: ArrayBuffer): boolean => false;
+  savedInk: string = '';
+  submitLabel: string = '添加到任务';
+  attach: (bytes: ArrayBuffer, ink: string) => boolean = (_bytes: ArrayBuffer): boolean => false;
   cancel: () => void = (): void => {};
   @State private busy: boolean = false;
   @State private error: string = '';
@@ -24,6 +26,12 @@ export struct WorkdirAnnotation {
   private viewportWidth: number = 0;
   private viewportHeight: number = 0;
   private live: boolean = true;
+
+  aboutToAppear(): void {
+    if (!this.savedInk) return;
+    this.strokes = JSON.parse(this.savedInk) as InkPoint[][];
+    this.hasInk = this.strokes.length > 0;
+  }
 
   aboutToDisappear(): void { this.live = false; }
 
@@ -77,7 +85,7 @@ export struct WorkdirAnnotation {
   }
 
   private async finish(): Promise<void> {
-    if (!this.source || !this.hasInk || this.busy) return;
+    if (!this.source || (!this.hasInk && !this.savedInk) || this.busy) return;
     this.busy = true;
     this.error = '';
     const packer = image.createImagePacker();
@@ -89,7 +97,7 @@ export struct WorkdirAnnotation {
       this.draw(output, 0, 0, this.pixelWidth, this.pixelHeight);
       merged = output.getPixelMap(0, 0, this.pixelWidth, this.pixelHeight);
       const bytes = await packer.packing(merged, { format: 'image/jpeg', quality: 92 });
-      if (this.live && !this.attach(bytes)) this.error = '当前任务无法接收图片，请检查附件数量后重试';
+      if (this.live && !this.attach(bytes, JSON.stringify(this.strokes))) this.error = '当前任务无法接收图片，请检查附件数量后重试';
     } catch (_error) {
       if (this.live) this.error = '无法生成标注图片';
     } finally {
@@ -122,8 +130,8 @@ export struct WorkdirAnnotation {
           this.hasInk = this.strokes.length > 0;
           this.redraw();
         } })
-        UiActionButton({ label: this.busy ? '正在合成…' : '添加到任务', kind: UiActionKind.Primary,
-          actionEnabled: !this.busy && this.hasInk, onAction: () => void this.finish() })
+        UiActionButton({ label: this.busy ? '正在合成…' : this.submitLabel, kind: UiActionKind.Primary,
+          actionEnabled: !this.busy && (this.hasInk || !!this.savedInk), onAction: () => void this.finish() })
       }.width('100%')
     }.width('100%').height('100%')
   }

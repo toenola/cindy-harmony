@@ -1,3 +1,4 @@
+import { prepareMobileQueuedSessionReferences, buildMobileSessionMessageDeepLink } from '../main/ets/core/messages/portable/sessionReferences';
 import { describe, expect, it } from '@ohos/hypium';
 import { contextDetails, costDetails, resultCards, turnPrice } from '../main/ets/core/tasks/portable/details';
 import { ModelRouteRow, ModelRoutingCatalog } from '../main/ets/core/model-routing/ModelRoutingModels';
@@ -6,6 +7,26 @@ import { searchedRoutes } from '../main/ets/core/model-routing/ModelPickerSearch
 
 export default function v160TaskDetailsTests(): void {
   describe('V160TaskDetails', () => {
+    it('fetches the referenced anchor from its own computer once', 0, async () => {
+      const link = buildMobileSessionMessageDeepLink('s', 'm', { deviceId: 'source' });
+      const raw: Record<string, Object> = { 'text': link + ' ' + link };
+      const calls: string[] = [];
+      const result = await prepareMobileQueuedSessionReferences(raw, async (device: string, channel: string): Promise<Object> => {
+        calls.push(device);
+        if (channel === 'maker:input:session-reference-capability') return JSON.parse('{"supported":true,"version":1}');
+        if (channel === 'local-db:sessions:get') return JSON.parse('{"id":"s"}');
+        return JSON.parse('[{"sessionId":"s","role":"user","clientId":"m","content":"hello"}]');
+      }, () => undefined, 'target');
+      expect(calls.join(',')).assertEqual('target,source,source');
+      expect(JSON.stringify(result['trustedSessionReferenceContexts']).includes('hello')).assertTrue();
+    });
+    it('preserves a plain cross-device link without fetching messages', 0, async () => {
+      const raw: Record<string, Object> = { 'text': 'cindy://session/task?device=other' };
+      const result = await prepareMobileQueuedSessionReferences(raw, async (): Promise<Object> => {
+        throw new Error('unexpected fetch');
+      }, () => undefined, 'target');
+      expect(JSON.stringify(result['sessionRefDevices'])).assertEqual('{"task":"other"}');
+    });
     it('searches expanded routes without changing the original catalog', 0, () => {
       const snapshot = new ModelRoutingSnapshot();
       const catalog = new ModelRoutingCatalog();

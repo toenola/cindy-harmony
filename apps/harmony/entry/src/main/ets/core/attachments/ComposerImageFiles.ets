@@ -1,0 +1,42 @@
+import { fileIo } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
+import { image } from '@kit.ImageKit';
+import { http } from '@kit.NetworkKit';
+import { readFileBytes } from './ImagePreprocess';
+
+export function saveComposerImage(directory: string, bytes: ArrayBuffer, extension: string): string {
+  const path = directory + '/cindy-composer-' + util.generateRandomUUID() + '.' + extension;
+  const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY);
+  try {
+    fileIo.writeSync(file.fd, bytes);
+  } finally {
+    fileIo.closeSync(file);
+  }
+  return path;
+}
+
+export function discardComposerImage(path: string): void {
+  try { fileIo.unlinkSync(path); } catch (_) {}
+}
+
+export async function annotationSource(uri: string): Promise<image.PixelMap> {
+  let bytes: ArrayBuffer;
+  const limit = 30 * 1024 * 1024;
+  if (uri.startsWith('data:')) {
+    bytes = new util.Base64Helper().decodeSync(uri.substring(uri.indexOf(',') + 1)).buffer as ArrayBuffer;
+  } else if (/^https?:\/\//.test(uri)) {
+    const request = http.createHttp();
+    try {
+      const response = await request.request(uri, { expectDataType: http.HttpDataType.ARRAY_BUFFER, maxLimit: limit });
+      if (response.responseCode !== 200) throw new Error('无法下载原图');
+      bytes = response.result as ArrayBuffer;
+    } finally {
+      request.destroy();
+    }
+  } else {
+    bytes = await readFileBytes(uri);
+  }
+  if (bytes.byteLength > limit) throw new Error('标注原图不能超过 30 MB');
+  const source = image.createImageSource(bytes);
+  try { return await source.createPixelMap(); } finally { await source.release(); }
+}
