@@ -13,7 +13,6 @@ import { createSharedTaskLabels } from './shared-tasks/SharedTaskStrings';
 import { fileIo } from '@kit.CoreFileKit';
 import { readStr, recordOrEmpty } from '../core/tasks/TaskModels';
 import { common } from '@kit.AbilityKit';
-import { i18n } from '@kit.LocalizationKit';
 import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
 import { AppServices } from '../core/AppServices';
@@ -81,7 +80,7 @@ export struct HomeModulePanel {
   private foreground: boolean = true;
   private configuration: string = '';
   private off: Array<() => void> = [];
-  private locale: string = i18n.System.getSystemLanguage();
+  @StorageProp('cindyLanguage') private locale: string = 'zh-CN';
   private projects: ProjectStore = new ProjectStore((device: string, channel: string, args: Object[], timeout?: number): Promise<Object | undefined> =>
     AppServices.instance.invokeOwnedModule(device, channel, args, timeout));
   private copy(key: string): string { return harmonyV12String(this.getUIContext().getHostContext(), 'v139_home_' + key); }

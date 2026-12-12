@@ -1,9 +1,15 @@
+import { util } from '@kit.ArkTS';
 import { readStr, recordOrEmpty } from '../tasks/TaskModels';
 import { safeWorkdirRelative, WorkdirRequest } from './WorkdirFiles';
+import { snapshotFiles, withSnapshotHtmlCsp } from '../settings/display';
 
-export const WORKDIR_HTML_ORIGIN: string = 'https://cindy-file-preview.invalid/';
-const LIMIT_BYTES: number = 4 * 1024 * 1024;
-const LIMIT_FILES: number = 24;
+const MIME: Record<string, string> = {
+  'html': 'text/html', 'htm': 'text/html', 'css': 'text/css', 'js': 'text/javascript', 'mjs': 'text/javascript',
+  'json': 'application/json', 'wasm': 'application/wasm', 'svg': 'image/svg+xml', 'png': 'image/png',
+  'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'gif': 'image/gif', 'webp': 'image/webp', 'ico': 'image/x-icon',
+  'woff': 'font/woff', 'woff2': 'font/woff2', 'ttf': 'font/ttf', 'otf': 'font/otf',
+  'mp4': 'video/mp4', 'webm': 'video/webm', 'mp3': 'audio/mpeg', 'wav': 'audio/wav', 'txt': 'text/plain'
+};
 
 export class WorkdirHtmlAsset {
   mime: string = '';
@@ -11,81 +17,93 @@ export class WorkdirHtmlAsset {
   bytes: ArrayBuffer | null = null;
 }
 
-export class WorkdirHtmlSnapshot {
-  entry: string = '';
-  resources: Map<string, WorkdirHtmlAsset> = new Map();
-}
-
-export function workdirHtmlUrl(path: string): string {
-  return WORKDIR_HTML_ORIGIN + path.split('/').map((part: string): string => encodeURIComponent(part)).join('/');
-}
-
-function mimeFor(path: string): string {
-  if (/\.html?$/i.test(path)) return 'text/html';
-  if (/\.css$/i.test(path)) return 'text/css';
-  if (/\.png$/i.test(path)) return 'image/png';
-  if (/\.jpe?g$/i.test(path)) return 'image/jpeg';
-  if (/\.gif$/i.test(path)) return 'image/gif';
-  if (/\.webp$/i.test(path)) return 'image/webp';
-  if (/\.woff2?$/i.test(path)) return 'font/woff2';
-  return '';
-}
-
-export function htmlAssetPath(directory: string, relative: string): string {
-  const raw = relative.trim().split(/[?#]/, 1)[0];
-  if (!raw || raw.startsWith('/') || raw.includes(':') || raw.includes('\\')) return '';
+export function snapshotPath(origin: string, raw: string, document: boolean): string {
+  if (!raw.startsWith(origin)) return '';
+  const path = raw.slice(origin.length).split(/[?#]/, 1)[0];
   try {
-    const decoded = decodeURIComponent(raw).replace(/^\.\//, '');
-    if (!decoded || !safeWorkdirRelative(decoded)) return '';
-    return directory ? directory + '/' + decoded : decoded;
-  } catch (_error) {
-    return '';
+    const parts = path.split('/').map((item: string): string => decodeURIComponent(item));
+    if (!parts[parts.length - 1]) parts[parts.length - 1] = 'index.html';
+    if (parts.some((part: string): boolean => !part || part.startsWith('.') || /[\/\\:\0\r\n]/.test(part))) return '';
+    const decoded = parts.join('/');
+    if (document && !/\.html?$/i.test(decoded)) return '';
+    return decoded;
+  } catch (_) { return ''; }
+}
+
+type Reader = (request: WorkdirRequest) => Promise<Object | undefined>;
+
+export class WorkdirHtmlSnapshot {
+  origin: string = 'https://' + util.generateRandomUUID() + '.cindy-file-preview.invalid/';
+  entry: string = '';
+  private root: string;
+  private base: string;
+  private read: Reader;
+  private binary: (path: string) => Promise<ArrayBuffer>;
+  private current: () => boolean;
+  private closed: boolean = false;
+  private pending: Map<string, Promise<WorkdirHtmlAsset>> = new Map();
+  private files: Set<string> = new Set();
+
+  constructor(root: string, entry: string, read: Reader, binary: (path: string) => Promise<ArrayBuffer>,
+    current: () => boolean) {
+    this.root = root;
+    this.read = read;
+    this.binary = binary;
+    this.current = current;
+    const start = entry.lastIndexOf('/') + 1;
+    this.base = entry.slice(0, start);
+    this.entry = this.origin + encodeURIComponent(entry.slice(start));
+  }
+
+  close(): void {
+    this.closed = true;
+    this.pending.clear();
+    this.files.clear();
+  }
+
+  active(): boolean { return !this.closed && this.current(); }
+
+  async prepare(entry: string): Promise<void> {
+    const paths = await snapshotFiles(entry.slice(this.base.length), this.base, (directory: string) => {
+      const request = new WorkdirRequest('listDir', this.root, directory ? this.base + directory : this.base.slice(0, -1));
+      request.showIgnoredDirs = true;
+      return this.read(request);
+    }, () => this.active());
+    this.files = new Set(paths);
+    await this.resource(this.entry, true);
+  }
+
+  private async materialize(relative: string): Promise<WorkdirHtmlAsset> {
+    const path = this.base + relative;
+    const asset = new WorkdirHtmlAsset();
+    asset.mime = MIME[path.slice(path.lastIndexOf('.') + 1).toLowerCase()] ?? 'application/octet-stream';
+    if (asset.mime.startsWith('text/') || asset.mime === 'application/json' || asset.mime === 'image/svg+xml') {
+      const result = recordOrEmpty(await this.read(new WorkdirRequest('readFile', this.root, path)));
+      const payload = recordOrEmpty(result['data']);
+      if (result['ok'] !== true || payload['truncated'] === true) throw new Error('HTML_PREVIEW_UNAVAILABLE');
+      const text = readStr(payload, 'content');
+      asset.body = asset.mime === 'text/html' ? withSnapshotHtmlCsp(text) : text;
+    } else asset.bytes = await this.binary(path);
+    if (!this.active()) throw new Error('OWNER_CHANGED');
+    return asset;
+  }
+
+  async resource(raw: string, document: boolean): Promise<WorkdirHtmlAsset> {
+    const relative = snapshotPath(this.origin, raw, document);
+    if (!this.files.has(relative) || !this.active()) throw new Error('NOT_FOUND');
+    let task = this.pending.get(relative);
+    if (!task) {
+      task = this.materialize(relative);
+      this.pending.set(relative, task);
+    }
+    return task;
   }
 }
 
-export async function buildWorkdirHtmlSnapshot(root: string, entry: string,
-  read: (request: WorkdirRequest) => Promise<Object | undefined>,
+export async function buildWorkdirHtmlSnapshot(root: string, entry: string, read: Reader,
   readBinary: (path: string) => Promise<ArrayBuffer>, current: () => boolean): Promise<WorkdirHtmlSnapshot> {
-  const snapshot = new WorkdirHtmlSnapshot();
-  snapshot.entry = workdirHtmlUrl(entry);
-  const todo: string[] = [entry];
-  const seen: Set<string> = new Set([entry]);
-  let budget = LIMIT_BYTES;
-  while (todo.length > 0 && current()) {
-    const path = todo.shift() ?? '';
-    const mime = mimeFor(path);
-    const asset = new WorkdirHtmlAsset();
-    asset.mime = mime;
-    if (mime.startsWith('text/')) {
-      const result = recordOrEmpty(await read(new WorkdirRequest('readFile', root, path)));
-      const payload = recordOrEmpty(result['data']);
-      if (result['ok'] !== true || payload['truncated'] === true) {
-        if (path === entry) throw new Error('HTML_PREVIEW_UNAVAILABLE');
-        continue;
-      }
-      asset.body = readStr(payload, 'content');
-      budget -= asset.body.length * 4;
-    } else {
-      // Do not start another file transfer after leaving the visible preview.
-      try { asset.bytes = await readBinary(path); } catch (_error) { continue; }
-      budget -= asset.bytes?.byteLength ?? 0;
-    }
-    if (budget < 0) throw new Error('HTML_PREVIEW_TOO_LARGE');
-    snapshot.resources.set(workdirHtmlUrl(path), asset);
-    if (asset.body.length === 0) continue;
-    const split = path.lastIndexOf('/');
-    const directory = split >= 0 ? path.substring(0, split) : '';
-    const refs = /(?:\b(?:src|href|poster)\s*=\s*["']([^"']+)["']|\burl\(\s*["']?([^"'\s)]+))/gi;
-    let match = refs.exec(asset.body);
-    while (match !== null && seen.size < LIMIT_FILES) {
-      const target = htmlAssetPath(directory, match[1] || match[2] || '');
-      if (target && mimeFor(target) && !seen.has(target)) {
-        seen.add(target);
-        todo.push(target);
-      }
-      match = refs.exec(asset.body);
-    }
-  }
-  if (!current()) throw new Error('OWNER_CHANGED');
+  if (!safeWorkdirRelative(entry)) throw new Error('HTML_PREVIEW_UNAVAILABLE');
+  const snapshot = new WorkdirHtmlSnapshot(root, entry, read, readBinary, current);
+  await snapshot.prepare(entry);
   return snapshot;
 }

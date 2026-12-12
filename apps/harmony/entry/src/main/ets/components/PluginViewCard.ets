@@ -1,7 +1,6 @@
 import { AppServices } from '../core/AppServices';
 import { util } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
-import { i18n } from '@kit.LocalizationKit';
 import { PluginLink, pluginTaskTarget } from '../core/plugin-view/PluginLink';
 import { InvokeSignal } from '../core/device-link/portable/index';
 import { PluginView } from '../core/plugin-view/view';
@@ -22,6 +21,7 @@ export struct PluginViewCard {
   fallback: string = '';
   @Prop @Watch('visibilityChanged') active: boolean = false;
   navigate: (target: TaskSourceTarget) => void = () => {};
+  @StorageProp('cindyLanguage') @Watch('themeChanged') language: string = 'zh-CN';
   @StorageProp('cindyColorMode') @Watch('themeChanged') colorMode: number = -1;
   @State private proxy: string = '';
   @State private measured: number = 320;
@@ -53,7 +53,7 @@ export struct PluginViewCard {
   }
 
   private themeChanged(): void {
-    this.view?.context(this.colorMode === 0 ? 'dark' : 'light', i18n.System.getSystemLanguage());
+    this.view?.context(this.colorMode === 0 ? 'dark' : 'light', this.language);
   }
 
   private stop(): void {
@@ -101,7 +101,7 @@ export struct PluginViewCard {
           if (target && current()) this.navigate(target);
         });
       this.view = view;
-      await view.open(proxy, origin, this.colorMode === 0 ? 'dark' : 'light', i18n.System.getSystemLanguage());
+      await view.open(proxy, origin, this.colorMode === 0 ? 'dark' : 'light', this.language);
       if (!current()) return;
       this.bridge.deliver = (raw: string): void => { if (current()) view.receive(raw); };
       this.proxy = proxy;
