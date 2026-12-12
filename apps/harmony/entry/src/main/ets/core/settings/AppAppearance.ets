@@ -1,3 +1,4 @@
+import { resolveSystemLocale, isClassicalReplyStyle, parseUserBubblePreference } from './display';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { i18n } from '@kit.LocalizationKit';
@@ -8,16 +9,7 @@ export const STYLES: string[] = ['prose', 'tang-poetry', 'song-ci', 'yuan-qu', '
   'historian', 'ming-qing-essay', 'plain'];
 
 export function effectiveLanguage(tag: string): string {
-  const normalized = tag.trim().toLowerCase().replace(/_/g, '-');
-  if (normalized === 'zh-hans-x-lzh') return 'zh-Hans-x-lzh';
-  if (normalized === 'zh-hant-x-lzh') return 'zh-Hant-x-lzh';
-  if (normalized.startsWith('zh')) {
-    if (normalized.includes('hans')) return 'zh-CN';
-    return /-(hant|tw|hk|mo)\b/.test(normalized) ? 'zh-TW' : 'zh-CN';
-  }
-  const base = normalized.split('-')[0];
-  if (base === 'pt') return normalized.includes('-br') ? 'pt-BR' : 'pt-PT';
-  return LANGUAGES.slice(1, -1).includes(base) ? base : 'en';
+  return resolveSystemLocale(tag);
 }
 
 export class AppAppearance {
@@ -34,6 +26,8 @@ export class AppAppearance {
     this.theme = this.store.getSync('theme', 0) as number;
     this.language = this.store.getSync('language', 'system') as string;
     this.style = this.store.getSync('classical', 'prose') as string;
+    if (!isClassicalReplyStyle(this.style)) this.style = 'prose';
+    AppStorage.setOrCreate('cindyUserBubble', parseUserBubblePreference(this.store.getSync('userBubble', 'default') as string));
     this.applyTheme();
     this.syncSystemLanguage();
   }
@@ -45,7 +39,7 @@ export class AppAppearance {
   }
 
   replyStyle(): string {
-    return this.language.endsWith('-x-lzh') ? this.style : '';
+    return AppConfig.locale.endsWith('-x-lzh') ? this.style : '';
   }
 
   private applyTheme(): void {
@@ -54,22 +48,32 @@ export class AppAppearance {
     this.app?.setColorMode(mode);
   }
 
+  async bubble(preference: string): Promise<void> {
+    const parsed = parseUserBubblePreference(preference);
+    AppStorage.setOrCreate('cindyUserBubble', parsed);
+    if (parsed === 'default') this.store?.deleteSync('userBubble');
+    else this.store?.putSync('userBubble', parsed);
+    await this.store?.flush();
+  }
+
   async change(key: string, value: number | string): Promise<void> {
     if (key === 'theme') {
       this.theme = value as number;
       this.applyTheme();
     } else if (key === 'language') {
       const language = value as string;
-      const tag = language === 'system' ? 'default' : language === 'zh-Hans-x-lzh' ? 'zh-CN' :
-        language === 'zh-Hant-x-lzh' ? 'zh-TW' : language;
+      const tag = language === 'system' ? 'default' : language === 'zh-Hans-x-lzh' ? 'lzh-Hans' :
+        language === 'zh-Hant-x-lzh' ? 'lzh-Hant' : language;
       i18n.System.setAppPreferredLanguage(tag);
+      this.app?.setLanguage(language === 'system' ? i18n.System.getSystemLanguage() : tag);
       this.language = language;
       this.syncSystemLanguage();
     } else {
       this.style = value as string;
       this.syncSystemLanguage();
     }
-    this.store?.putSync(key, value);
+    if (key === 'language' && value === 'system') this.store?.deleteSync(key);
+    else this.store?.putSync(key, value);
     await this.store?.flush();
   }
 }

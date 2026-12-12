@@ -192,7 +192,7 @@ export struct ChatWorkspace {
           })
         }
         if (this.store.page.before) { Button(chatStrings(this.locale).older).height(44).onClick((): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); }) }
-        ChatTimeline({ messages: this.store.page.messages.slice(), labels: chatStrings(this.locale), locale: this.locale,
+        ChatTimeline({ viewerId: this.store.me?.actor.id ?? '', messages: this.store.page.messages.slice(), labels: chatStrings(this.locale), locale: this.locale,
           interactive: this.store.page.snapshot.room.kind !== 'direct', allowTopics: this.store.page.snapshot.room.kind === 'group', initialIndex: this.positions.get(this.draftKey) ?? 0, targetMessage: this.targetMessage,
           onCard: (message: ChatMessage): void => {
             const page = this.store?.page; if (!page || !this.store?.me) return;

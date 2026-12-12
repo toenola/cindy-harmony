@@ -1,4 +1,5 @@
 import { AppIconChoice } from '../components/auth/AppIconChoice';
+import { UserBubblePanel } from '../components/auth/UserBubblePanel';
 import { AppearanceControls } from '../components/auth/AppearanceControls';
 import { AccountControls } from '../components/auth/AccountControls';
 import { legalLink } from '../core/auth/LoginFlow';
@@ -940,6 +941,7 @@ struct SettingsPage {
         this.notificationsGroup()
       } else if (this.category === 'appearance') {
         AppearanceControls()
+        UserBubblePanel()
         AppIconChoice()
         this.readingAppearanceGroup()
       } else if (this.category === 'voice') {

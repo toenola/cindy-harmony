@@ -482,6 +482,7 @@ export struct WorkdirBrowser {
     this.previewUrl = '';
     this.body = '正在读取…';
     this.diagramReady = false;
+    this.htmlSnapshot?.close();
     this.htmlSnapshot = null;
     this.modelLease?.dispose();
     this.modelLease = null;
@@ -772,7 +773,9 @@ export struct WorkdirBrowser {
     if (this.previewKind === 'model' && this.modelLease !== null) {
       WorkdirModelView({ lease: this.modelLease })
     } else if (this.previewKind === 'html' && this.htmlSnapshot !== null) {
-      WorkdirHtmlReader({ snapshot: this.htmlSnapshot })
+      ForEach([this.htmlSnapshot], (item: WorkdirHtmlSnapshot) => {
+        WorkdirHtmlReader({ snapshot: item, reload: () => { if (this.preview) this.readPreview(this.preview); } })
+      }, (item: WorkdirHtmlSnapshot): string => item.entry)
     } else if (this.previewUrl && this.previewKind === 'pdf') {
       WorkdirPdf({ url: this.previewUrl })
     } else if (this.previewUrl && this.previewKind === 'image') {

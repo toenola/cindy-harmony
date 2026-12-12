@@ -2,6 +2,7 @@ import automationWritesTests from './AutomationWrites.test';
 import v160Management from './V160Management.test';
 import v160TaskDetailsTests from './V160TaskDetails.test';
 import homeTaskProjectionTests from './HomeTaskProjection.test';
+import v160DisplayTests from './V160Display.test';
 import v160AccountTests from './V160Account.test';
 import v152FeatureTests from './V152Features.test';
 import companionMemoryTests from './CompanionMemory.test';
@@ -76,6 +77,7 @@ export default function testsuite() {
   workdirFilesTests();
   companionProfileTests();
   v160Management();
+  v160DisplayTests();
   v160AccountTests();
   v152FeatureTests();
   newSessionWorktreeTests();

@@ -1,3 +1,5 @@
+import { bubbleColors } from '../../core/settings/UserBubble';
+import { BubbleColors } from '../../core/settings/display';
 import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
 import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { chatCards, ChatCardView } from '../../core/chat/ChatCards';
@@ -9,6 +11,15 @@ import { ChatStrings } from '../../core/chat/ChatStrings';
 @Component
 export struct ChatTimeline {
   @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
+  @Prop viewerId: string = '';
+  @StorageProp('cindyUserBubble') preference: string = 'default';
+  @StorageProp('cindyColorMode') mode: number = -1;
+
+  private colorsFor(message: ChatMessage): BubbleColors | null {
+    return this.viewerId && this.viewerId === message.authorId && !message.deleted ?
+      bubbleColors(this.preference, this.mode) : null;
+  }
+
   @Prop locale: string = 'zh-CN';
   @Prop interactive: boolean = true;
   @Prop allowTopics: boolean = true;
@@ -37,7 +48,9 @@ export struct ChatTimeline {
             Text(message.author.name).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
               .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.onMention(message)))
             Text(message.deleted ? this.labels.removed : message.content.map((block: ChatBlock): string => block.namespace === 'cindy.quote' ? chatQuotePreview(block, this.messages, this.labels.removed) : (block.text ?? block.fallback ?? block.caption ?? '')).join('\n')).fontSize(readingFont(UI_FONT_BODY, this.readingSize))
-              .fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice).width('100%')
+              .fontColor(this.colorsFor(message)?.foreground ?? $r('app.color.text_primary'))
+              .backgroundColor(this.colorsFor(message)?.background ?? Color.Transparent)
+              .padding(this.colorsFor(message) ? UI_SPACE_GROUP : 0).borderRadius(12).copyOption(CopyOptions.LocalDevice).width('100%')
             if (!message.deleted) {
               ForEach(chatCards(message), (card: ChatCardView) => {
                 Column({ space: UI_SPACE_TIGHT }) {
@@ -67,7 +80,7 @@ export struct ChatTimeline {
           if (visible && ratio >= 0.5) this.visible.add(message.id); else this.visible.delete(message.id);
           this.onViewport(Array.from(this.visible), this.end >= this.messages.length - 1, this.first);
         })
-      }, (message: ChatMessage): string => message.id)
+      }, (message: ChatMessage): string => JSON.stringify([message, this.viewerId, this.preference, this.mode, this.locale]))
     }.onScrollIndex((start: number, end: number): void => { this.first = start; this.end = end; this.onViewport(Array.from(this.visible), end >= this.messages.length - 1, start); })
     .width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }
