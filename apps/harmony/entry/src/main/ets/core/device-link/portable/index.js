@@ -1,3 +1,4 @@
+import { discovery } from "./discovery.js";
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key3, value) => key3 in obj ? __defProp(obj, key3, { enumerable: true, configurable: true, writable: true, value }) : obj[key3] = value;
 var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "symbol" ? key3 + "" : key3, value);
@@ -10070,12 +10071,13 @@ async function connect(configText, host) {
       client,
       userId: config.accountId,
       assertCurrent: guard,
-      lanDiscovery: false,
+      lanDiscovery: !!host.createLan,
       onIdentityRefused: (reason) => {
         host.identityRefused?.(reason);
       },
       onRelayConnected: () => host.relayConnected?.(),
       bindings: {
+        createDiscovery: (options) => discovery(options, command, guard, host.createLan),
         verifyCertificate,
         // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
         // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.

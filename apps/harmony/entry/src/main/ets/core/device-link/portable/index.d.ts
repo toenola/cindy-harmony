@@ -15,7 +15,9 @@ export interface WireSocket {
   send(data: string, binary: boolean): void;
   close(): void;
 }
+import { NativeLan } from './discovery';
 export interface PortableHost {
+  createLan?: () => NativeLan;
   parseUrl(value: string): string;
   check(): void;
   command(input: string): string;

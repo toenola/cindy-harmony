@@ -27,6 +27,7 @@ import { createHarmonyIncomingComposerBridge } from './incoming-share/HarmonyInc
 import { CompanionReplyTargetPreference } from './messages/CompanionReplyTargetPreference';
 import { PromptRecommendationPreference } from './messages/PromptRecommendationPreference';
 import { parseRelayJoinLink } from './device-link/RelayJoinLink';
+import { AgentNetLan } from './device-link/AgentNetLan';
 import { AgentNetSocket } from './device-link/AgentNetSocket';
 import { RelayRoute } from './device-link/RelayRoute';
 import { LegacyRelaySocket } from './device-link/LegacyRelaySocket';
@@ -285,6 +286,8 @@ export class AppServices {
           });
           this.modulePushListeners.forEach((listener): void => listener('', 'app-network-unavailable', unavailable));
         }, (reason: string): void => route.noteAgentNetIdentity(socket, generation, reason));
+        const context = this.sharedContext;
+        if (context) socket.createLan = (): AgentNetLan => new AgentNetLan(context);
         this.encryptedSocket = socket;
         route.socket = socket;
         return socket;
@@ -1314,7 +1317,7 @@ export class AppServices {
   async invokeOwnedModule(device: string, channel: string, args: Object[], timeoutMs?: number, current?: () => boolean): Promise<Object | undefined> {
     const allowed = ['sidebar-settings:get-project-aliases', 'sidebar-settings:set-project-info',
       'sidebar-settings:get-project-icon-image', 'sidebar-settings:get-project-auto-icon',
-      'maker:machine:status', 'device-link:peer-app-update:v1',
+      'device-link:remote-terminal:v1', 'maker:machine:status', 'device-link:peer-app-update:v1',
       'maker:remote-resources:manifest', 'maker:remote-resources:list',
       'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task',
       'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript',
@@ -2062,7 +2065,7 @@ export class AppServices {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, outcome));
       return;
     }
-    if (channel === 'maker:schedule:event' || channel === 'maker:remote-resources:changed'
+    if (channel === 'device-link:remote-terminal:event' || channel === 'maker:schedule:event' || channel === 'maker:remote-resources:changed'
       || channel === 'maker:bot-delegation:changed' || channel === PROJECT_ALIASES_CHANGED
       || channel === 'maker:model-favorites:changed' || channel === 'maker:provider:changed'
       || channel === 'maker:model-catalog:changed') {
