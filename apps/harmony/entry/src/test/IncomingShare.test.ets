@@ -45,6 +45,20 @@ export default function incomingShareTests(): void {
       expect(store.pending() === null).assertTrue(); expect(draft.ids.length).assertEqual(1); expect(staging.staged.length).assertEqual(1);
       expect(staging.removed.length).assertEqual(1); expect(draft.owner).assertEqual('owner');
     });
+    it('combines a supplied title, URL and selected text without repeating a default title', 0, async () => {
+      const storage = new ShareStorage();
+      const store = new IncomingShareStore(storage, new ShareStaging());
+      await store.setOwner('owner');
+      const link = shareText('https://example.org/page'); link.kind = 'url'; link.name = 'Title';
+      const plain = shareText('https://example.org'); plain.kind = 'url'; plain.name = plain.text;
+      await store.receive('page', 'receipt', [link, shareText('Selected'), plain]);
+      const restored = new IncomingShareStore(storage, new ShareStaging());
+      await restored.setOwner('owner');
+      const target = new IncomingShareDestination(); target.deviceId = 'computer';
+      const draft = new ShareDraft();
+      await restored.adopt('page', target, draft);
+      expect(draft.text).assertEqual('Title\n\nhttps://example.org/page\n\nSelected\n\nhttps://example.org');
+    });
     it('draft_failure_keeps_all_content_and_order_for_explicit_retry', 0, async () => {
       const store = new IncomingShareStore(new ShareStorage(), new ShareStaging()); await store.setOwner('owner');
       await store.receive('batch', 'receipt', [shareText('first'), shareFile('b'), shareText('last'), shareFile('a')]);

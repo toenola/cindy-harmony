@@ -473,6 +473,11 @@ export class InputQueueStore {
 
   private uploadFiles?: CreationAttachmentFiles;
   private uploads: Map<string, NewSessionAttachments> = new Map();
+  hasBackgroundSend(): boolean {
+    return this.preparingUploads.size > 0 || this.enqueueingClientIds.size > 0 ||
+      this.connectionWaitingBySession.size > 0;
+  }
+
   private preparingUploads: Set<string> = new Set();
   attachmentAccess: NewSessionAttachmentAccess = new NewSessionAttachmentAccess();
 
@@ -992,7 +997,11 @@ export class InputQueueStore {
     this.deferredBySession.delete(sessionId);
     this.deferredDispatchTargets.delete(sessionId);
     const deviceId = this.sessionDevices.get(sessionId) ?? '';
-    for (const item of items) this.outbox(deviceId).remove(deviceId, sessionId, item.clientId);
+    for (const item of items) {
+      this.outbox(deviceId).remove(deviceId, sessionId, item.clientId);
+      this.uploads.get(item.clientId)?.cancel();
+      this.uploads.delete(item.clientId);
+    }
     if (items.length > 0) this.notify();
     return items;
   }
@@ -1056,7 +1065,8 @@ export class InputQueueStore {
       bubble.queueIndex = projection.pendingQueue.length + i + 1;
       bubble.images = item.images;
       bubble.files = item.files;
-      bubble.phase = 'waiting';
+      bubble.errorText = this.failedByClientId.get(item.clientId) ?? '';
+      bubble.phase = bubble.errorText ? 'failed' : this.preparingUploads.has(item.clientId) ? 'sending' : 'waiting';
       bubbles.push(bubble);
     }
     const connectionWaiting = this.connectionWaitingBySession.get(sessionId) ?? [];
@@ -1771,7 +1781,7 @@ export class InputQueueStore {
     if (record === undefined) return;
     if (record.sendStarted) throw new Error('INPUT_RESERVATION_DISPATCH_UNKNOWN');
     const raw: Record<string, Object> = {};
-    for (const key of Object.keys(record.item)) if (key !== 'pendingUpload') raw[key] = record.item[key];
+    for (const key of Object.keys(record.item)) if (key !== 'pendingUpload' && key !== 'uploadIds') raw[key] = record.item[key];
     const persisted = recordOrEmpty(JSON.parse(readStr(raw, 'persistedContent')) as Object);
     const chat: Record<string, Object> = {};
     const previousChat = readObj(raw, 'chatMessage');
@@ -1780,6 +1790,12 @@ export class InputQueueStore {
     raw['chatMessage'] = chat;
     raw['persistedContent'] = JSON.stringify(persisted);
     outbox.put(deviceId, sessionId, raw, false);
+    const waiting = this.deferredBySession.get(sessionId);
+    if (waiting) {
+      const next = parseQueuedInputItem(raw);
+      if (next !== null) this.deferredBySession.set(sessionId, waiting.map((item: QueuedInputItem): QueuedInputItem =>
+        item.clientId === clientId ? next : item));
+    }
   }
 
   discardReserved(deviceId: string, sessionId: string, clientId: string): void {
@@ -1803,6 +1819,7 @@ export class InputQueueStore {
     if (projection !== undefined) projection.pendingQueue = projection.pendingQueue.filter((item: QueuedInputItem): boolean => item.clientId !== clientId);
     this.localDeliveries.get(sessionId)?.delete(clientId);
     this.clearTransientClient(clientId); this.bumpAuthorityEpoch(sessionId); this.notify();
+    if (record?.deferredOrdinal) void this.pumpDeferred(sessionId);
   }
 
   async enqueueDocument(
@@ -1847,9 +1864,9 @@ export class InputQueueStore {
     this.notify();
 
     const sendOptions: Record<string, Object> = {};
-    sendOptions['sendAtMs'] = Date.now();
+    sendOptions['sendAtMs'] = this.outbox(deviceId).sendTime(deviceId, session.id, item.clientId);
     try {
-      this.outbox(deviceId).put(deviceId, session.id, item.raw, true);
+      this.outbox(deviceId).put(deviceId, session.id, item.raw, true, false, '', false, sendOptions['sendAtMs'] as number);
       const expectedEpoch = this.captureAuthorityEpoch(session.id);
       const result = await this.invoke(deviceId, 'maker:input:enqueue', [session.id, item.raw, sendOptions]);
       if (!this.dispatchEpochIsCurrent(session.id, dispatchEpoch)) {
@@ -1928,14 +1945,24 @@ export class InputQueueStore {
   }
 
   adoptUploads(deviceId: string, session: RemoteSession, serialized: SerializedComposerDocument,
-    clientId: string, batch: NewSessionAttachments): void {
+    clientId: string, batch: NewSessionAttachments, deferred: boolean = false): void {
     this.rememberSessionDevice(deviceId, session.id);
+    if (!this.sessionDeviceMatches(session.id, deviceId)) throw new Error('OUTBOX_STALE_WRITE');
     const item = this.buildQueuedMessage(session, serialized, batch.previewImages(), batch.previewFiles(), clientId);
     item.raw['pendingUpload'] = true;
-    this.outbox(deviceId).put(deviceId, session.id, item.raw, false);
+    item.raw['uploadIds'] = batch.transferIds();
+    this.outbox(deviceId).put(deviceId, session.id, item.raw, false, deferred);
+    if (deferred) {
+      this.ownInputDelivery(deviceId, session.id, clientId);
+      this.deferredBySession.set(session.id, (this.deferredBySession.get(session.id) ?? []).concat([item]));
+    }
     batch.claim();
     this.uploads.set(clientId, batch);
     void this.prepareUpload(deviceId, session.id, clientId, batch).then((ready: boolean): void => {
+      if (deferred) {
+        if (ready) void this.pumpDeferred(session.id);
+        return;
+      }
       if (ready && this.hasPersistedDocument(deviceId, session.id, clientId)) void this.enqueueDocument(deviceId, session, serialized, batch.previewImages(), batch.previewFiles(), clientId)
         .catch((): void => {});
     });
@@ -1975,10 +2002,15 @@ export class InputQueueStore {
       const preview = parseQueuedInputItem(pending.item);
       if (!preview || !this.sessionDeviceMatches(sessionId, deviceId)) return;
       const batch = this.uploads.get(clientId) ?? NewSessionAttachments.fromCreationPreview(deviceId, preview.images, preview.files);
+      batch.restoreTransferIds(pending.item['uploadIds']);
       this.uploads.set(clientId, batch);
       if (!await this.prepareUpload(deviceId, sessionId, clientId, batch) || !this.hasPersistedDocument(deviceId, sessionId, clientId)) return;
     }
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
+    if (this.deferredBySession.get(sessionId)?.some((row: QueuedInputItem): boolean => row.clientId === clientId)) {
+      await this.pumpDeferred(sessionId);
+      return;
+    }
     this.recoveredInputs(deviceId, sessionId);
     if (!this.canSendInputDelivery(deviceId, sessionId, clientId)) return;
     let item = this.findItem(sessionId, clientId, deviceId);
@@ -2020,15 +2052,15 @@ export class InputQueueStore {
     const deferredDispatch = this.deferredDispatchClientIds.has(clientId);
     this.notify();
     const sendOptions: Record<string, Object> = {};
-    sendOptions['sendAtMs'] = Date.now();
+    sendOptions['sendAtMs'] = this.outbox(deviceId).sendTime(deviceId, sessionId, clientId);
     try {
       const durable = this.creationRecord(deviceId, sessionId, clientId);
-      if (durable === undefined) this.outbox(deviceId).put(deviceId, sessionId, rawInput, true);
+      if (durable === undefined) this.outbox(deviceId).put(deviceId, sessionId, rawInput, true, false, '', false, sendOptions['sendAtMs'] as number);
       const expectedEpoch = this.captureAuthorityEpoch(sessionId);
       let marked = false;
       const markStarted = durable === undefined ? undefined : (): void => {
         if (marked) return;
-        this.outbox(deviceId).put(deviceId, sessionId, rawInput, true);
+        this.outbox(deviceId).put(deviceId, sessionId, rawInput, true, false, '', false, sendOptions['sendAtMs'] as number);
         marked = true;
       };
       const result = await this.invoke(deviceId, 'maker:input:enqueue', [sessionId, rawInput, sendOptions], markStarted);
@@ -2813,10 +2845,12 @@ export class InputQueueStore {
         this.enqueueingClientIds.add(item.clientId);
         this.notify();
         const sendOptions: Record<string, Object> = {};
-        sendOptions['sendAtMs'] = Date.now();
+        sendOptions['sendAtMs'] = this.outbox(currentTarget.deviceId).sendTime(currentTarget.deviceId, sessionId, item.clientId);
         const remoteEvidenceAtRequestStart = this.captureRemoteEvidenceEpoch(sessionId);
         try {
           const expectedEpoch = this.captureAuthorityEpoch(sessionId);
+          this.outbox(currentTarget.deviceId).put(currentTarget.deviceId, sessionId, item.raw, true, false, '', false,
+            sendOptions['sendAtMs'] as number);
           const result = await this.invoke(currentTarget.deviceId,
             'maker:input:enqueue', [sessionId, item.raw, sendOptions]);
           if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)
@@ -2899,6 +2933,15 @@ export class InputQueueStore {
         });
         if (failedBarrier) return;
         const item = deferred[0];
+        if (item.raw['pendingUpload'] === true) {
+          if (this.preparingUploads.has(item.clientId) || this.failedByClientId.has(item.clientId)) return;
+          const batch = this.uploads.get(item.clientId) ??
+            NewSessionAttachments.fromCreationPreview(currentTarget.deviceId, item.images, item.files);
+          batch.restoreTransferIds(item.raw['uploadIds']);
+          this.uploads.set(item.clientId, batch);
+          if (!await this.prepareUpload(currentTarget.deviceId, sessionId, item.clientId, batch)) return;
+          continue;
+        }
         if (!this.localDeliveries.get(sessionId)?.has(item.clientId)
           || !this.canSendInputDelivery(currentTarget.deviceId, sessionId, item.clientId)) return;
         this.applySessionContextToQueuedItem(item, currentTarget.session);

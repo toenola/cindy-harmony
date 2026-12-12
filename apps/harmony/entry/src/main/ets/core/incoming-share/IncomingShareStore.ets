@@ -39,6 +39,13 @@ export function incomingShareText(batch: IncomingShareBatch): string {
   return batch.items.filter((item: IncomingShareItem): boolean => item.kind === 'text' || item.kind === 'url')
     .map((item: IncomingShareItem): string => item.text).join('\n\n');
 }
+function incomingDraftText(batch: IncomingShareBatch): string {
+  return batch.items.filter((item: IncomingShareItem): boolean => item.kind === 'text' || item.kind === 'url')
+    .map((item: IncomingShareItem): string => {
+      if (item.kind === 'url' && /^https?:\/\//i.test(item.text) && item.name && item.name !== item.text) return item.name + '\n\n' + item.text;
+      return item.text;
+    }).join('\n\n');
+}
 export function incomingShareFiles(batch: IncomingShareBatch): IncomingShareFile[] {
   const files: IncomingShareFile[] = [];
   batch.items.forEach((item: IncomingShareItem): void => { if (item.file) files.push(item.file); }); return files;
@@ -149,7 +156,7 @@ export class IncomingShareStore {
       if (!batch || !owner || batch.owner !== owner || epoch !== this.epoch || !destination.deviceId) throw new Error('INCOMING_SHARE_STALE');
       // A failed/unknown adoption retains the inbox. The draft port deduplicates by batchId on retry.
       destination.ownerKey = owner;
-      if (!await draft.adopt(batch.id, destination, incomingShareText(batch), incomingShareFiles(batch))) throw new Error('INCOMING_SHARE_NOT_ADOPTED');
+      if (!await draft.adopt(batch.id, destination, incomingDraftText(batch), incomingShareFiles(batch))) throw new Error('INCOMING_SHARE_NOT_ADOPTED');
       // Draft owns independent copies. Keep the original inbox recoverable if its tombstone cannot be saved.
       const previousBatches = this.ledger.batches, previousConsumed = this.ledger.consumed;
       this.ledger.batches = this.ledger.batches.filter((item: IncomingShareBatch): boolean => item.id !== batch.id);

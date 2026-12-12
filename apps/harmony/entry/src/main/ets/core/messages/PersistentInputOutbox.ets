@@ -25,6 +25,7 @@ export class PersistedInput {
   sessionId: string = '';
   item: Record<string, Object> = {};
   sendStarted: boolean = false;
+  sendAtMs: number = 0;
   deferredOrdinal: number = 0;
   creation: string = '';
   firstAccepted: boolean = false;
@@ -37,6 +38,7 @@ class PersistedInputWire {
   sessionId: string = '';
   item: Record<string, Object> = {};
   sendStarted: boolean = false;
+  sendAtMs: number = 0;
   deferredOrdinal: number = 0;
   creation: string = '';
   firstAccepted: boolean = false;
@@ -125,6 +127,7 @@ export class PersistentInputOutbox {
         record.sendStarted = parsed['sendStarted'] === true;
         record.creation = typeof parsed['creation'] === 'string' ? parsed['creation'] as string : '';
         record.firstAccepted = parsed['firstAccepted'] === true;
+        if (typeof parsed['sendAtMs'] === 'number') record.sendAtMs = parsed['sendAtMs'] as number;
         const ordinal = parsed['deferredOrdinal'];
         if (typeof ordinal === 'number' && Number.isSafeInteger(ordinal) && ordinal > 0) {
           record.deferredOrdinal = ordinal;
@@ -151,8 +154,12 @@ export class PersistentInputOutbox {
     return rows;
   }
 
+  sendTime(deviceId: string, sessionId: string, clientId: string): number {
+    return this.records.get(recordName(this.accountId, deviceId, sessionId, clientId))?.sendAtMs || Date.now();
+  }
+
   put(deviceId: string, sessionId: string, item: Record<string, Object>, sendStarted: boolean,
-    deferred: boolean = false, creation: string = '', firstAccepted: boolean = false): void {
+    deferred: boolean = false, creation: string = '', firstAccepted: boolean = false, sendAtMs: number = 0): void {
     // 独立的纯逻辑 Local Test 不启动 Ability，也不装配文件存储。
     // 正式 AppServices.init 总是先调用 init，落盘错误仍会阻止发送前清空输入。
     if (!this.directory) return;
@@ -170,6 +177,7 @@ export class PersistentInputOutbox {
     const previous = this.records.get(name);
     record.creation = creation || previous?.creation || '';
     record.firstAccepted = firstAccepted || previous?.firstAccepted === true;
+    record.sendAtMs = previous?.sendAtMs || sendAtMs;
     record.deferredOrdinal = previous?.deferredOrdinal ?? 0;
     if (deferred && record.deferredOrdinal === 0) {
       const rows = this.forSession(deviceId, sessionId);
@@ -181,6 +189,7 @@ export class PersistentInputOutbox {
     wire.sessionId = sessionId;
     wire.item = item;
     wire.sendStarted = sendStarted;
+    wire.sendAtMs = record.sendAtMs;
     wire.creation = record.creation;
     wire.firstAccepted = record.firstAccepted;
     wire.deferredOrdinal = record.deferredOrdinal;

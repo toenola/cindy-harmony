@@ -2,7 +2,8 @@ import { HostTurnTracker } from '../main/ets/core/messages/HostTurnTracker';
 import { NewSessionAttachments } from '../main/ets/core/attachments/NewSessionAttachments';
 import { ComposerImage } from '../main/ets/core/attachments/ComposerAttachmentItems';
 import { applyRemoteSyncedDraftText, composerDocumentProjectedText, emptyComposerDocument, quoteNode } from '../main/ets/core/messages/ComposerDocument';
-import { InputOutboxFilePort } from '../main/ets/core/messages/PersistentInputOutbox';
+import { backgroundSendBudget } from '../main/ets/core/messages/BackgroundSendWindow';
+import { InputOutboxFilePort, PersistentInputOutbox } from '../main/ets/core/messages/PersistentInputOutbox';
 import { NewSessionCreationIntent } from '../main/ets/core/tasks/NewSessionCreationIntent';
 import { describe, expect, it } from '@ohos/hypium';
 import { registerScopedAttachments, rememberScopedUpload } from '../main/ets/core/attachments/ScopedAttachmentRoutes';
@@ -193,6 +194,46 @@ export default function v139IntegrationTests(): void {
       const merged = applyRemoteSyncedDraftText(document, 'body');
       expect(merged.nodes[0].type).assertEqual('quote');
       expect(composerDocumentProjectedText(merged)).assertEqual('body');
+    });
+
+    it('caps background work at the granted time and preserves the first send time after recovery', 0, () => {
+      expect(backgroundSendBudget(8000)).assertEqual(8000);
+      expect(backgroundSendBudget(180000)).assertEqual(25000);
+      const files = new CreationOutboxFixture();
+      const box = new PersistentInputOutbox(files);
+      box.initFilesDir('/fixture'); box.setAccountScope('owner');
+      const item = fixture('{"clientId":"id","text":"ok","persistedContent":"{}"}');
+      box.put('host', 'session', item, false);
+      box.put('host', 'session', item, true, false, '', false, 1234);
+      box.put('host', 'session', item, true, false, '', false, 4567);
+      const loaded = new PersistentInputOutbox(files);
+      loaded.initFilesDir('/fixture'); loaded.setAccountScope('owner');
+      expect(loaded.sendTime('host', 'session', 'id')).assertEqual(1234);
+    });
+
+    it('keeps deferred uploads ordered until both the host and attachment are ready', 0, async () => {
+      const queue = new InputQueueStore(new CreationOutboxFixture(), '/fixture');
+      const client = new FirstMessageTimelineClient();
+      queue.setAccountScope('owner'); queue.attach(client);
+      const session = new RemoteSession(); session.id = 'timeline'; session.workingDir = '/tree';
+      const image = new ComposerImage(); image.uri = 'file://local';
+      let release: () => void = (): void => {};
+      image.uploadTask = new Promise<void>((resolve) => { release = resolve; });
+      queue.adoptUploads('host', session, new SerializedComposerDocument(), 'first', new NewSessionAttachments('host', [image], []), true);
+      const second = new SerializedComposerDocument(); second.text = 'after';
+      queue.deferDocument('host', session, second, [], [], 'next');
+      queue.enableDeferredDispatch('host', session);
+      await timelineFlush();
+      expect(client.enqueues).assertEqual(0);
+      image.ref = new RemoteImageRef(); image.ref.url = 'sealed'; image.status = 'ready';
+      release();
+      await timelineFlush();
+      expect(client.enqueues).assertEqual(1);
+      expect(queue.getBubbles('timeline', 'host')[0].images[0].url).assertEqual('sealed');
+      client.enqueueReply?.(client.reply('{"ok":true,"result":{"sessionId":"timeline","pendingQueue":[]}}'));
+      await timelineFlush();
+      expect(client.enqueues).assertEqual(2);
+      queue.clearAll();
     });
 
     it('holds a pending image in the outbox until the original upload settles', 0, async () => {

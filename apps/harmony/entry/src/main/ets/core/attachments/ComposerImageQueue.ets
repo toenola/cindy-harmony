@@ -1,3 +1,4 @@
+import { BackgroundUpload } from './BackgroundUpload';
 /**
  * Composer 图片附件队列：选择（相册/截图/拍照）、上传、重试与回收。
  *
@@ -186,7 +187,7 @@ export class ComposerImageQueue {
         remaining.push(this.images[i]);
       } else {
         this.releaseManaged(this.images[i].uri);
-        this.images[i].removed = true;
+        BackgroundUpload.cancel(this.images[i].localId); this.images[i].removed = true;
         this.images[i].uploadRevision += 1;
       }
     }
@@ -342,7 +343,7 @@ export class ComposerImageQueue {
       return AppServices.instance.auth.getAccessToken().then((token: string | null) => {
         if (!this.isCurrentUpload(image, revision)) throw new Error('stale image upload');
         if (token === null || token.length === 0) throw new Error('未登录');
-        return uploadImage(candidate, token, device);
+        return uploadImage(candidate, token, device, image.localId);
       });
     }).then((ref: RemoteImageRef) => {
       if (!this.isCurrentUpload(image, revision)) {
@@ -367,7 +368,7 @@ export class ComposerImageQueue {
     if (index < 0) return;
     const image = this.images[index];
     image.uploadRevision += 1;
-    image.removed = true;
+    BackgroundUpload.cancel(image.localId); image.removed = true;
     this.images = this.images.filter((item: ComposerImage) => item.localId !== localId);
     this.emit();
     this.recycle(image);

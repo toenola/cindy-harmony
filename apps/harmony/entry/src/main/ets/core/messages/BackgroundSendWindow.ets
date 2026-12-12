@@ -1,0 +1,44 @@
+import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { InputQueueStore } from './InputQueueStore';
+import { NewSessionCreationStore } from '../tasks/NewSessionCreationStore';
+
+export function backgroundSendBudget(grantMs: number): number {
+  return Math.min(25000, grantMs);
+}
+
+export class BackgroundSendWindow {
+  private requestId: number | undefined;
+  private timer: number = -1;
+  private idleCheck: number = -1;
+  private releaseQueue?: () => void;
+  private releaseCreation?: () => void;
+
+  begin(queue: InputQueueStore, creations: NewSessionCreationStore): void {
+    if (this.requestId !== undefined || (!queue.hasBackgroundSend() && !creations.hasBackgroundCreation())) return;
+    try {
+      const grant = backgroundTaskManager.requestSuspendDelay('完成待发消息', (): void => this.end());
+      this.requestId = grant.requestId;
+      this.timer = setTimeout((): void => this.end(), backgroundSendBudget(grant.actualDelayTime));
+      const check = (): void => {
+        clearTimeout(this.idleCheck);
+        this.idleCheck = setTimeout((): void => {
+          if (!queue.hasBackgroundSend() && !creations.hasBackgroundCreation()) this.end();
+        }, 0);
+      };
+      this.releaseQueue = queue.onChanged(check);
+      this.releaseCreation = creations.onChanged(check);
+    } catch (_) { this.end(); }
+  }
+
+  end(): void {
+    if (this.requestId === undefined) return;
+    clearTimeout(this.timer);
+    clearTimeout(this.idleCheck);
+    this.releaseQueue?.();
+    this.releaseCreation?.();
+    this.releaseQueue = undefined;
+    this.releaseCreation = undefined;
+    try { backgroundTaskManager.cancelSuspendDelay(this.requestId); } catch (_) {}
+    this.requestId = undefined;
+  }
+}

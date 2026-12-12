@@ -1,3 +1,4 @@
+import { BackgroundUpload } from './BackgroundUpload';
 import { CreationAttachmentFiles } from './CreationAttachmentFiles';
 import { ComposerImage, ComposerFile } from './ComposerAttachmentItems';
 import { RemoteImageRef, RemoteSerializedAttachment } from './AttachmentModels';
@@ -20,6 +21,18 @@ export class NewSessionAttachments {
   constructor(device: string, images: ComposerImage[], files: ComposerFile[]) {
     this.device = device; this.images = images.slice(); this.files = files.slice();
   }
+  transferIds(): string[] {
+    return this.images.map((image: ComposerImage): string => image.localId)
+      .concat(this.files.map((file: ComposerFile): string => file.localId));
+  }
+
+  restoreTransferIds(ids: Object | undefined): void {
+    if (!Array.isArray(ids)) return;
+    let index = 0;
+    for (const image of this.images) image.localId = ids[index++] as string;
+    for (const file of this.files) file.localId = ids[index++] as string;
+  }
+
   claim(): void {
     this.original?.claim();
     for (const image of this.images) image.creationOwned = true;
@@ -32,8 +45,8 @@ export class NewSessionAttachments {
   }
   cancel(): void {
     this.original?.cancel();
-    for (const image of this.images) { image.removed = true; image.uploadRevision += 1; }
-    for (const file of this.files) { file.removed = true; file.uploadRevision += 1; }
+    for (const image of this.images) { BackgroundUpload.cancel(image.localId); image.removed = true; image.uploadRevision += 1; }
+    for (const file of this.files) { BackgroundUpload.cancel(file.localId); file.removed = true; file.uploadRevision += 1; }
   }
   async discardUploads(access: NewSessionAttachmentAccess): Promise<void> {
     this.cancel();
@@ -66,7 +79,7 @@ export class NewSessionAttachments {
     let index = 0;
     for (const source of this.images) {
       const image = new ComposerImage();
-      image.name = source.name; image.ref = source.ref;
+      image.localId = source.localId; image.name = source.name; image.ref = source.ref;
       image.status = image.ref === null ? 'failed' : 'ready';
       image.uri = image.ref === null ? await files.copy(sessionId, index++, source.uri) : source.uri;
       if (source.status === 'uploading' || source.ref !== null) {
@@ -81,7 +94,7 @@ export class NewSessionAttachments {
     }
     for (const source of this.files) {
       const document = new ComposerFile();
-      document.name = source.name; document.size = source.size; document.ref = source.ref;
+      document.localId = source.localId; document.name = source.name; document.size = source.size; document.ref = source.ref;
       document.status = document.ref === null ? 'failed' : 'ready';
       document.uri = document.ref === null ? await files.copy(sessionId, index++, source.uri) : source.uri;
       if (source.status === 'uploading' || source.ref !== null) {
@@ -131,7 +144,7 @@ export class NewSessionAttachments {
         image.uploadTask = buildImageCandidate(image.uri, index).then((candidate) => {
           if (!current()) throw new Error('NEW_SESSION_PREPARATION_CANCELLED');
           if (image.name) candidate.name = image.name;
-          return uploadImage(candidate, token, this.device);
+          return uploadImage(candidate, token, this.device, image.localId);
         }).then((ref: RemoteImageRef): void => {
           if (!current()) {
             const parsed = parseAttachmentOssRef(ref.url);
@@ -144,7 +157,7 @@ export class NewSessionAttachments {
       for (const file of this.files) {
         if (file.status !== 'failed' && file.status !== 'local') continue;
         file.status = 'uploading';
-        file.uploadTask = uploadDocument(file.uri, file.name, token, this.device).then((ref: RemoteSerializedAttachment): void => {
+        file.uploadTask = uploadDocument(file.uri, file.name, token, this.device, file.localId).then((ref: RemoteSerializedAttachment): void => {
           if (!current()) {
             const parsed = parseAttachmentOssRef(ref.path);
             if (parsed?.ossKey) void deleteUpload(parsed.ossKey, token).catch((): void => {});
