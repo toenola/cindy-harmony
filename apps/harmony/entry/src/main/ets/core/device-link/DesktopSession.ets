@@ -16,6 +16,12 @@ export class DesktopState {
   pending: boolean = false;
   phase: string = '正在连接';
   jpeg: string = '';
+  streaming: boolean = false;
+  videoPath: string = '';
+  videoSettings: boolean = false;
+  systemAudio: boolean = false;
+  turn: boolean = false;
+  routing: boolean = false;
 }
 
 export type DesktopRpc = (request: Record<string, Object>, timeout: number,
@@ -47,6 +53,12 @@ export class DesktopSession {
   private heartbeat: number = -1;
   private idle: number = -1;
   private minutes: number = 5;
+  private caps?: Record<string, Object>;
+  private quality: string = 'auto';
+  private fps: number = 30;
+  private audio: boolean = false;
+  private route: string = 'auto';
+  onVideo?: (config?: Record<string, Object>) => void;
   private hostIdle: boolean = false;
   private idleLock: boolean = false;
   private controlEpoch: number = 0;
@@ -96,13 +108,17 @@ export class DesktopSession {
       this.state.canControl = caps['canControl'] === true;
       this.state.controlling = result['controlling'] === true;
       this.state.clipboard = caps['clipboardText'] === true;
+      this.caps = caps;
+      this.state.videoSettings = caps['videoSettings'] === true;
+      this.state.systemAudio = caps['systemAudio'] === true;
+      this.state.routing = caps['iceTransportPolicy'] === true;
       this.state.phase = '等待画面';
       this.publish(this.state);
       this.touch();
       let frameBusy = false;
       let pingBusy = false;
       const frame = async (): Promise<void> => {
-        if (frameBusy || epoch !== this.generation) return;
+        if (this.state.streaming || frameBusy || epoch !== this.generation) return;
         frameBusy = true;
         try {
           const response = await this.invoke(epoch, { 'op': 'frame' });
@@ -130,7 +146,45 @@ export class DesktopSession {
         } finally { pingBusy = false; }
       }, 3000);
       void frame();
+      this.configureVideo(this.quality, this.fps, this.audio, this.route);
     } catch (e) { if (epoch === this.generation) void this.stop(desktopError(String(e))); }
+  }
+
+  configureVideo(quality: string, fps: number, audio: boolean, route: string): void {
+    this.quality = quality; this.fps = fps; this.audio = audio; this.route = route;
+    if (!this.lease || !this.caps) return;
+    this.videoActive(false);
+    const lease: Record<string, Object> = { 'lease': this.lease, 'display': this.state.display };
+    const settings: Record<string, Object> = { 'quality': quality, 'fps': fps, 'audio': audio && this.state.systemAudio };
+    this.onVideo?.({ 'type': 'init', 'lease': lease, 'caps': this.caps, 'settings': settings,
+      'route': this.state.routing ? route : 'auto' });
+  }
+
+  videoActive(active: boolean): void {
+    if (!this.lease || this.state.streaming === active) return;
+    this.state.streaming = active;
+    if (!active) this.state.videoPath = '';
+    else this.state.phase = '';
+    this.publish(this.state);
+  }
+
+  videoPath(path: string): void {
+    if (!this.lease || this.state.videoPath === path) return;
+    this.state.videoPath = path;
+    this.publish(this.state);
+  }
+
+  turnAvailable(value: boolean): void {
+    if (!this.lease || this.state.turn === value) return;
+    this.state.turn = value;
+    this.publish(this.state);
+  }
+
+  async signal(message: Record<string, Object>): Promise<Object | undefined> {
+    const op = message['op'];
+    const epoch = this.generation;
+    if (!this.lease || message['lease'] !== this.lease || (op !== 'offer' && op !== 'ice')) throw new Error('DESKTOP_VIDEO_STOPPED');
+    return this.request(message, op === 'offer' ? 59000 : 30000, (): boolean => epoch === this.generation);
   }
 
   touch(minutes: number = this.minutes): void {
@@ -221,6 +275,8 @@ export class DesktopSession {
     clearTimeout(this.idle);
     const lease = this.lease;
     this.lease = '';
+    this.caps = undefined;
+    this.onVideo?.();
     this.inputChain = Promise.resolve();
     this.state = new DesktopState();
     this.state.phase = reason;
