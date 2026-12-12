@@ -3,12 +3,13 @@ import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import { readNum, readObj, readStr, recordOrEmpty } from './TaskModels';
 
-export type NewSessionWorktreeChannel = 'worktree:detect-cwd' | 'worktree:list-branches' | 'worktree:list-sparse-profiles' | 'worktree:create'
+export type NewSessionWorktreeChannel = 'worktree:checkout' | 'worktree:restore-status' | 'worktree:restore-for-session' | 'worktree:detect-cwd' | 'worktree:list-branches' | 'worktree:list-sparse-profiles' | 'worktree:create'
   | 'worktree:discard-precreated' | 'worktree:cancel-precreated' | 'maker:get-new-maker-defaults'
   | 'maker:apply-new-maker-worktree-pref' | 'maker:get-new-maker-worktree-branch-pref'
   | 'maker:apply-new-maker-worktree-branch-pref';
 
 export const NEW_SESSION_WORKTREE_CHANNELS: NewSessionWorktreeChannel[] = [
+  'worktree:checkout', 'worktree:restore-status', 'worktree:restore-for-session',
   'worktree:detect-cwd', 'worktree:list-branches', 'worktree:list-sparse-profiles', 'worktree:create', 'worktree:discard-precreated',
   'worktree:cancel-precreated', 'maker:get-new-maker-defaults', 'maker:apply-new-maker-worktree-pref',
   'maker:get-new-maker-worktree-branch-pref', 'maker:apply-new-maker-worktree-branch-pref',
@@ -79,6 +80,7 @@ export function parseNewSessionWorktreeBranches(value: Object | undefined): NewS
 export class NewSessionWorktreeTarget {
   baseRepo: string = '';
   sourceBranch: string = 'HEAD';
+  supportsCheckout: boolean = false;
   supported: boolean = false;
 }
 
@@ -88,6 +90,7 @@ export function parseWorktreeTarget(raw: Object | undefined): NewSessionWorktree
   if (row['isGitRepo'] !== true || row['isInsideWorktree'] !== false || row['gitInstalled'] !== true) return target;
   target.baseRepo = readStr(row, 'repoRoot').trim();
   target.sourceBranch = readStr(row, 'currentBranch').trim() || 'HEAD';
+  target.supportsCheckout = row['supportsCheckout'] === true;
   target.supported = target.baseRepo.length > 0 && row['supportsRecoveryKeyDiscard'] === true;
   return target;
 }

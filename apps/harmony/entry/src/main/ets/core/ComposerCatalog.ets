@@ -58,6 +58,7 @@ export class ComposerModelOption {
   suspended: boolean = false;
   selectedRoute: boolean = false;
   openAiSubscription: boolean = false;
+  subscriptionPool: string = '';
   /**
    * 该模型被远端标记为哪些 agent 的新任务默认种子（model-access v3 `newSessionDefault`）。
    * 客户端不跨 agent 投影；缺省表示不作为默认。
@@ -457,6 +458,7 @@ export function parseProviderModelOptions(
       const override = readNum(model, 'contextWindowOverride', 0);
       option.piContextUnverified = agent === 'pi' && provider['source'] === 'user'
         && model['contextWindowVerified'] !== true && !(Number.isFinite(override) && override > 0);
+      option.subscriptionPool = readStr(provider, 'subscriptionPool');
       option.openAiSubscription = readStr(auth, 'method') === 'oauth'
         && (providerId === 'openai' || readStr(auth, 'native') === 'codex');
       const rawEfforts = model['efforts'];
@@ -619,6 +621,7 @@ export function pickerConfiguredOption(option: ComposerModelOption, id: string, 
   configured.suspended = option.suspended;
   configured.selectedRoute = option.selectedRoute;
   configured.openAiSubscription = option.openAiSubscription;
+  configured.subscriptionPool = option.subscriptionPool;
   configured.newSessionDefaultAgents = option.newSessionDefaultAgents;
   configured.sortOrder = option.sortOrder;
   configured.agentDeviceId = option.agentDeviceId;

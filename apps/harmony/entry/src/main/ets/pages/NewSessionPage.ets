@@ -1,3 +1,5 @@
+import { operationHaptic } from '../components/common/OperationHaptics';
+import { BranchPreference, pushedWorktreeToggle, CheckoutState, CheckoutStash, runCheckout } from '../core/tasks/WorktreeActions';
 import { ComposerImagePaste } from '../components/ComposerImagePaste';
 import { discardComposerImage } from '../core/attachments/ComposerImageFiles';
 import { searchedRoutes, hasPickerRoutes } from '../core/model-routing/ModelPickerSearch';
@@ -289,7 +291,12 @@ export struct NewSessionPageContent {
   private worktreeKey: string = '';
   private worktreeOwner: string = '';
   private worktreeBranchCache: Map<string, NewSessionWorktreeBranches> = new Map();
-  private worktreeDeviceChoices: Map<string, boolean> = new Map();
+  private branchPreference: BranchPreference = new BranchPreference();
+  private toggleRevision: number = 0;
+  @State private checkout: CheckoutState = new CheckoutState();
+  @State private checkoutBusy: boolean = false;
+  @State private preferenceBusy: boolean = false;
+  @State private checkoutBranch: string = '';
   @State private selectedRouteId: string = '';
   @State private routeTaskEffort: string = '';
   @State private selectedRouteDevice: string = '';
@@ -574,7 +581,24 @@ export struct NewSessionPageContent {
         this.requestCatalogRefresh();
       }
     }));
-    this.pickerFavoriteUnsubscribe = AppServices.instance.onModulePush((device: string, channel: string): void => {
+    this.pickerFavoriteUnsubscribe = AppServices.instance.onModulePush((device: string, channel: string, payload: Object | undefined): void => {
+      if (device === this.selectedDeviceId && this.pageActive && this.worktreeOwner === AppServices.instance.moduleScope) {
+        if (channel === 'maker:new-maker-draft:changed') {
+          const enabled = pushedWorktreeToggle(payload);
+          if (enabled !== undefined) {
+            this.toggleRevision++;
+            if (this.worktreeEnabled !== enabled) this.worktreeBranchOpen = false;
+            if (enabled) this.checkout = new CheckoutState();
+            this.worktreeEnabled = enabled && (this.worktreeTarget.supported || this.worktreeLoading);
+          }
+        } else if (channel === 'maker:new-maker-worktree-branch:changed'
+          && this.branchPreference.accept(this.worktreeTarget.baseRepo, payload)) {
+          this.worktreeBranch = this.branchPreference.branch;
+        } else if (channel === 'link-opened' && this.catalogWasOffline) {
+          this.worktreeKey = '';
+          void this.loadWorktreeTarget();
+        }
+      }
       if (device === this.selectedDeviceId && (channel === 'maker:model-catalog:changed' || channel === 'maker:provider:changed')) {
         this.requestCatalogRefresh();
       }
@@ -1312,12 +1336,17 @@ export struct NewSessionPageContent {
     if (this.worktreeOwner !== app.moduleScope) {
       this.worktreeOwner = app.moduleScope;
       this.worktreeBranchCache.clear();
-      this.worktreeDeviceChoices.clear();
     }
     this.worktreeTarget = new NewSessionWorktreeTarget();
     this.worktreeBranch = 'HEAD';
     this.worktreeBranchOpen = false;
-    this.worktreeEnabled = this.worktreeDeviceChoices.get(device) ?? false;
+    const initialToggle = this.toggleRevision;
+    this.worktreeEnabled = false;
+    this.checkout = new CheckoutState();
+    this.checkoutBranch = '';
+    this.checkoutBusy = false;
+    this.preferenceBusy = false;
+    this.branchPreference = new BranchPreference();
     this.worktreeLoading = cwd.length > 0 && device.length > 0;
     if (!this.worktreeLoading) return;
     const current = (): boolean => this.pageActive && this.worktreeKey === key && request === this.worktreeRequest
@@ -1331,6 +1360,7 @@ export struct NewSessionPageContent {
       if (!current()) return;
       this.worktreeTarget = target;
       this.worktreeBranch = target.sourceBranch;
+      this.checkoutBranch = target.sourceBranch;
       if (!target.supported) {
         this.worktreeEnabled = false;
         return;
@@ -1352,7 +1382,7 @@ export struct NewSessionPageContent {
       }
       try {
         const defaults = recordOrEmpty(await invoke('maker:get-new-maker-defaults', [this.selectedAgentKind]));
-        if (current() && !this.worktreeDeviceChoices.has(device)) {
+        if (current() && initialToggle === this.toggleRevision) {
           this.worktreeEnabled = defaults['worktreeEnabled'] === true;
         }
       } catch (_) {}
@@ -1360,13 +1390,16 @@ export struct NewSessionPageContent {
         const prefArgs: Record<string, Object> = {};
         prefArgs['baseRepo'] = target.baseRepo;
         const pref = recordOrEmpty(await invoke('maker:get-new-maker-worktree-branch-pref', [prefArgs]));
-        if (current()) this.worktreeBranch = readStr(pref, 'sourceBranch') || target.sourceBranch;
+        if (current() && this.branchPreference.accept(target.baseRepo, pref)) this.worktreeBranch = this.branchPreference.branch;
       } catch (_) {}
     } catch (_) {
       // 不支持通道或无法验证目标时不允许预创建。
       if (current()) this.worktreeEnabled = false;
     } finally {
-      if (current()) this.worktreeLoading = false;
+      if (current()) {
+        this.worktreeLoading = false;
+        if (this.actualBranchMode()) void this.checkoutAction('status', '');
+      }
     }
   }
 
@@ -1394,34 +1427,116 @@ export struct NewSessionPageContent {
     }
   }
 
-  private toggleNewWorktree(): void {
-    if (!this.worktreeTarget.supported || this.worktreeLoading || this.creating) return;
-    this.worktreeEnabled = !this.worktreeEnabled;
-    const device = this.selectedDeviceId;
-    const key = this.worktreeKey;
-    const enabled = this.worktreeEnabled;
-    this.worktreeDeviceChoices.set(device, enabled);
-    const invoke = AppServices.instance.newSessionWorktree(device,
-      (): boolean => this.pageActive && key === this.worktreeKey);
-    const toggleArgs: Record<string, Object> = {};
-    toggleArgs['worktreeEnabled'] = enabled;
-    void invoke('maker:apply-new-maker-worktree-pref', [toggleArgs]).catch((): void => {});
+  private async saveWorktreePreference(branch: string = ''): Promise<void> {
+    if (!this.worktreeTarget.supported || this.worktreeLoading || this.creating || this.preferenceBusy || this.checkoutBusy) return;
+    const request = this.worktreeRequest;
+    const current = (): boolean => this.pageActive && request === this.worktreeRequest;
+    const invoke = AppServices.instance.newSessionWorktree(this.selectedDeviceId, current);
+    this.preferenceBusy = true;
+    try {
+      if (branch) {
+        const repo = this.worktreeTarget.baseRepo;
+        const args: Record<string, Object> = { 'baseRepo': repo, 'sourceBranch': branch };
+        const result = await invoke('maker:apply-new-maker-worktree-branch-pref', [args]);
+        if (current() && this.branchPreference.accept(repo, result)) this.worktreeBranch = this.branchPreference.branch;
+      } else {
+        const revision = this.toggleRevision;
+        const enabled = !this.worktreeEnabled;
+        const args: Record<string, Object> = { 'worktreeEnabled': enabled };
+        await invoke('maker:apply-new-maker-worktree-pref', [args]);
+        if (current() && revision === this.toggleRevision) this.worktreeEnabled = enabled;
+      }
+    } catch (error) {
+      if (current()) {
+        uiToast(this.getUIContext(), '无法确认工作树选择，正在重新读取');
+        this.worktreeKey = '';
+        void this.loadWorktreeTarget();
+      }
+    } finally {
+      if (current()) {
+        this.preferenceBusy = false;
+        if (!branch && this.actualBranchMode()) void this.checkoutAction('status', '');
+      }
+    }
+  }
+
+  private actualBranchMode(): boolean {
+    return !this.worktreeEnabled && this.worktreeTarget.supportsCheckout;
   }
 
   private selectWorktreeBranch(branch: string): void {
-    const key = this.worktreeKey;
-    const baseRepo = this.worktreeTarget.baseRepo;
     this.getUIContext().getFocusController().clearFocus();
     this.worktreeBranchOpen = false;
-    if (this.worktreeBranch === branch) return;
-    this.worktreeBranch = branch;
-    const invoke = AppServices.instance.newSessionWorktree(this.selectedDeviceId,
-      (): boolean => this.pageActive && key === this.worktreeKey);
-    const branchArgs: Record<string, Object> = {};
-    branchArgs['baseRepo'] = baseRepo;
-    branchArgs['sourceBranch'] = branch;
-    void invoke('maker:apply-new-maker-worktree-branch-pref', [branchArgs])
-      .catch((): void => {});
+    if (this.actualBranchMode()) {
+      if (branch !== this.checkoutBranch) void this.checkoutAction('status', branch);
+    } else if (this.worktreeBranch !== branch) void this.saveWorktreePreference(branch);
+  }
+
+  private async checkoutAction(action: string, target: string): Promise<void> {
+    if (this.checkoutBusy || this.creating || this.preferenceBusy) return;
+    const request = this.worktreeRequest;
+    const current = (): boolean => this.pageActive && request === this.worktreeRequest;
+    const invoke = AppServices.instance.newSessionWorktree(this.selectedDeviceId, current);
+    const repo = this.worktreeTarget.baseRepo;
+    this.checkoutBusy = true;
+    try {
+      let next = await runCheckout(invoke, repo, action, this.checkout, target, current);
+      if (!current()) return;
+      if (action === 'status' && target && !next.blocked && !next.files.length && this.actualBranchMode()) {
+        next.branch = target;
+        next = await runCheckout(invoke, repo, 'switch', next, 'carry', current);
+        if (!current()) return;
+      }
+      if (action === 'status' && !target && next.current === this.checkoutBranch) {
+        next.receipt = this.checkout.receipt;
+        next.notice = this.checkout.notice;
+      }
+      if (!this.actualBranchMode()) next.branch = '';
+      this.checkout = next;
+      if (next.current) this.checkoutBranch = next.current === next.head ? 'HEAD' : next.current;
+      this.worktreeBranchCache.clear();
+    } catch (error) {
+      if (current()) uiToast(this.getUIContext(), (error as Error).message);
+    } finally {
+      if (current()) this.checkoutBusy = false;
+    }
+  }
+
+  @Builder
+  checkoutActions() {
+    if (this.checkoutBusy) {
+      Text('正在检查或切换分支…').fontColor($r('app.color.text_secondary')).fontSize(UI_FONT_SECONDARY)
+    } else if (this.checkout.branch) {
+      Text('切换到 ' + displayWorktreeBranch(this.checkout.branch) + ' 前，请处理以下改动')
+        .fontColor($r('app.color.text_primary')).fontSize(UI_FONT_SECONDARY)
+      Scroll() {
+        Text(this.checkout.files.join('\n')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+      }.constraintSize({ maxHeight: 140 })
+      Flex({ wrap: FlexWrap.Wrap }) {
+        UiActionButton({ label: '携带改动', actionEnabled: this.checkout.carryAllowed,
+          onAction: () => { void this.checkoutAction('switch', 'carry'); } })
+        UiActionButton({ label: '暂存并切换', onAction: () => { void this.checkoutAction('switch', 'stash'); } })
+        UiActionButton({ label: '改用工作树', onAction: () => {
+          const branch = this.checkout.branch;
+          const request = this.worktreeRequest;
+          this.checkout = new CheckoutState();
+          void this.saveWorktreePreference().then(() => {
+            if (this.pageActive && request === this.worktreeRequest && this.worktreeEnabled) void this.saveWorktreePreference(branch);
+          });
+        } })
+        UiActionButton({ label: '取消', onAction: () => { this.checkout = new CheckoutState(); } })
+      }
+    } else {
+      if (this.checkout.blocked || this.checkout.notice) {
+        Text(this.checkout.blocked || this.checkout.notice).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
+      }
+      if (this.checkout.receipt) {
+        UiActionButton({ label: '撤销切换', onAction: () => { void this.checkoutAction('undo', ''); } })
+      }
+      ForEach(this.checkout.stashes, (stash: CheckoutStash) => {
+        UiActionButton({ label: '恢复暂存 · ' + stash.branch, onAction: () => { void this.checkoutAction('restore', stash.id); } })
+      }, (stash: CheckoutStash): string => stash.id)
+    }
   }
 
   private selectDialogue(): void {
@@ -1949,7 +2064,7 @@ export struct NewSessionPageContent {
     if (this.runtimeCatalogScope !== this.currentRuntimeScope() || !this.runtimeDefaultsSettled) return false;
     const device = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === this.selectedDeviceId);
     if (device === undefined || !device.remoteControlEnabled) return false;
-    if (this.workspaceKind === 'project' && (this.worktreeLoading
+    if (this.workspaceKind === 'project' && (this.worktreeLoading || this.preferenceBusy || this.checkoutBusy || !!this.checkout.branch
       || (this.worktreeEnabled && (!this.worktreeTarget.supported || this.sparseMissing())))) return false;
     if (this.selectedRouteId && this.selectedRouteDevice === this.selectedDeviceId) return true;
     if (this.hasPluginTarget()) return this.selectedPickerPlugin()?.availability === 'available';
@@ -3285,7 +3400,7 @@ export struct NewSessionPageContent {
     this.error = '';
     const worktreeRequested = this.workspaceKind === 'project' && this.worktreeEnabled;
     const worktreeContext = this.getUIContext().getHostContext();
-    if (this.workspaceKind === 'project' && this.worktreeLoading) {
+    if (this.workspaceKind === 'project' && (this.worktreeLoading || this.preferenceBusy || this.checkoutBusy || !!this.checkout.branch)) {
       this.error = '正在检查项目的 worktree 设置，请稍候';
       this.creating = false;
       return;
@@ -3739,7 +3854,7 @@ export struct NewSessionPageContent {
   private localPickerTitle(): string {
     if (this.deviceMenuOpen) return '电脑';
     if (this.workspacePopupOpen) return '项目';
-    return this.worktreeBranchOpen ? '来源分支' : '';
+    return this.worktreeBranchOpen ? (this.actualBranchMode() ? '切换原仓库分支' : '来源分支') : '';
   }
 
   private openLocalPicker(kind: string): void {
@@ -3784,9 +3899,9 @@ export struct NewSessionPageContent {
       if (this.workspaceKind === 'project' && this.worktreeTarget.supported) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
           Button() {
-            this.optionLabel($r('sys.symbol.split'), displayWorktreeBranch(this.worktreeBranch))
+            this.optionLabel($r('sys.symbol.split'), displayWorktreeBranch(this.actualBranchMode() ? this.checkoutBranch : this.worktreeBranch))
           }.type(ButtonType.Normal).height(44).padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent)
-            .enabled(!this.creating && !this.worktreeLoading).clickEffect(UI_CLICK_EFFECT)
+            .enabled(!this.creating && !this.worktreeLoading && !this.preferenceBusy && !this.checkoutBusy && !this.checkout.branch).clickEffect(UI_CLICK_EFFECT)
             .onClick(() => { void this.openWorktreeBranches(); })
           Toggle({ type: ToggleType.Button, isOn: this.worktreeEnabled }) {
             Row({ space: 8 }) {
@@ -3801,12 +3916,13 @@ export struct NewSessionPageContent {
           .backgroundColor(Color.Transparent)
           .selectedColor($r('app.color.bg_chip'))
           .accessibilityText('worktree')
-          .enabled(!this.creating && !this.worktreeLoading)
+          .enabled(!this.creating && !this.worktreeLoading && !this.preferenceBusy && !this.checkoutBusy && !this.checkout.branch)
           .onChange((enabled: boolean): void => {
-            if (enabled !== this.worktreeEnabled) this.toggleNewWorktree();
+            if (enabled !== this.worktreeEnabled) void this.saveWorktreePreference();
           })
         }
         .width('100%')
+        if (this.actualBranchMode()) { this.checkoutActions() }
         if (this.worktreeEnabled && !this.worktreeLoading && (this.sparseRows.length || this.sparseSelection)) {
           if (this.sparseMissing()) {
             Text('稀疏检出配置已失效，请重新选择').fontColor($r('app.color.warn')).fontSize(UI_FONT_SECONDARY)
@@ -3920,9 +4036,9 @@ export struct NewSessionPageContent {
       displayWorktreeBranch(ref).toLowerCase().includes(this.worktreeBranchQuery.trim().toLowerCase())),
     (ref: string, index: number) => {
       if (index > 0) GlassListDivider()
-      this.localPickerRow(displayWorktreeBranch(ref), $r('sys.symbol.split'), ref === this.worktreeBranch,
+      this.localPickerRow(displayWorktreeBranch(ref), $r('sys.symbol.split'), ref === (this.actualBranchMode() ? this.checkoutBranch : this.worktreeBranch),
         (): void => this.selectWorktreeBranch(ref))
-    }, (ref: string) => ref)
+    }, (ref: string) => ref + this.checkoutBranch + this.worktreeBranch)
   }
 
   @Builder
@@ -4170,6 +4286,7 @@ export struct NewSessionPageContent {
   }
 
   private selectContextModel(option: RuntimeModelOption): void {
+    operationHaptic('selection');
     if (this.composerModelPopupOpen) {
       // 就地面板退场与模型提交共用同一条路径。
       this.pendingPopupModelSelection = option;
