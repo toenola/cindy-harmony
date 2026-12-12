@@ -49,6 +49,21 @@ class SvgOpenElement {
   emitted: boolean = false;
 }
 
+export class SvgFenceCache {
+  private source: string = '';
+  private closed: boolean = false;
+  private result: SvgFenceResult = new SvgFenceResult();
+
+  read(source: string, closed: boolean): SvgFenceResult {
+    if (this.source !== source || this.closed !== closed) {
+      this.source = source;
+      this.closed = closed;
+      this.result = closed ? sanitizeSvgFence(source) : new SvgFenceResult();
+    }
+    return this.result;
+  }
+}
+
 export function svgFenceLanguage(lang: string): boolean {
   return lang.trim().toLowerCase() === 'svg';
 }

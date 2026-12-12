@@ -3,7 +3,9 @@ import { RemoteMessage, RemoteSession, parseMessage } from '../main/ets/core/tas
 import { codexImportUserDisplayText, turnFinalAssistantIds } from '../main/ets/core/messages/MessageRender';
 import { deriveSystemCardPresentation, handoffCoverageKey } from '../main/ets/core/messages/SystemCardPresentation';
 import { agentErrorGuidance, pluginPoolRetryAtMs } from '../main/ets/core/messages/SessionTailPresentation';
-import { sanitizeSvgFence } from '../main/ets/core/messages/SvgFence';
+import { SvgFenceCache, sanitizeSvgFence } from '../main/ets/core/messages/SvgFence';
+import { MessageStore } from '../main/ets/core/messages/MessageStore';
+import { applyRemoteSyncedDraftText, composerDocumentProjectedText, emptyComposerDocument, quoteNode } from '../main/ets/core/messages/ComposerDocument';
 import { TaskListEntry, TaskRightStatusKind, sortPartnerWorkspaceTasks } from '../main/ets/pages/TaskListPresentation';
 import {
   TaskListPreferences, parseTaskListPreferences, serializeTaskListPreferences,
@@ -90,14 +92,39 @@ export default function v152DisplayHomeTests(): void {
       const settled = turnFinalAssistantIds([user, first, steer, second], false);
       expect(settled.has('a1')).assertTrue();
       expect(settled.has('a2')).assertFalse();
-      const running = turnFinalAssistantIds([user, first, steer, second], true);
-      expect(running.has('a1') && !running.has('a2')).assertTrue();
+      expect(turnFinalAssistantIds([user, first, steer, second], true).size).assertEqual(0);
       second.turnCompleted = true;
       const sealed = turnFinalAssistantIds([user, first, steer, second], false);
       expect(sealed.has('a1') && sealed.has('a2')).assertTrue();
       const child = message('c1', 'assistant', 'subagent note', '{"parentUuid":"parent"}');
       child.turnCompleted = true;
       expect(turnFinalAssistantIds([user, first, child], false).has('c1')).assertFalse();
+    });
+
+    it('keeps a finalized text segment as the active tail until the stream ends', 0, (): void => {
+      const store = new MessageStore();
+      store.handleMakerEvent('s', JSON.parse('{"type":"text","data":{"text":"Checking the logs","isFinal":true}}') as Object, 'p');
+      const rows = [message('u1', 'user', 'start')].concat(store.getMessagesWithStreaming('s'));
+      const tail = rows[rows.length - 1];
+      expect(tail.isStreaming).assertFalse();
+      expect(turnFinalAssistantIds(rows, true).size).assertEqual(0);
+      expect(turnFinalAssistantIds(rows, false).has(tail.id)).assertTrue();
+    });
+
+    it('re-reads an SVG fence once its closing fence arrives', 0, (): void => {
+      const cache = new SvgFenceCache();
+      const source = '<svg viewBox="0 0 40 20"><rect width="10" height="10"/></svg>';
+      expect(cache.read(source, false).ok).assertFalse();
+      expect(cache.read(source, true).ok).assertTrue();
+    });
+
+    it('keeps the quote chip when a synced draft clears its text', 0, (): void => {
+      const document = emptyComposerDocument();
+      document.nodes.push(quoteNode('quoted'));
+      const synced = applyRemoteSyncedDraftText(document, '');
+      expect(synced.nodes.length).assertEqual(1);
+      expect(synced.nodes[0].type).assertEqual('quote');
+      expect(composerDocumentProjectedText(synced)).assertEqual('');
     });
 
     it('projects only imported codex question replies and leaves ordinary text alone', 0, (): void => {

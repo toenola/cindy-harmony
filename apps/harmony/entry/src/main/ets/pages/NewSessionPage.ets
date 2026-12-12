@@ -773,8 +773,7 @@ export struct NewSessionPageContent {
         || incomingComposerReceipts(this.newSessionDocument).length > 0;
       ports.composing = (): boolean => this.draftComposing;
       ports.applyText = (text: string): void => {
-        this.newSessionDocument = applyRemoteSyncedDraftText(this.newSessionDocument, text);
-        this.applyNewSessionInput(text, false);
+        this.setNewSessionDocument(applyRemoteSyncedDraftText(this.newSessionDocument, text), false);
       };
       ports.applyAttachments = (attachments: DraftAttachment[], previous: string[]): void => {
         const tray = mergeDraftTray(this.composerImages, this.fileQueue.files, attachments, previous);
@@ -806,7 +805,11 @@ export struct NewSessionPageContent {
   }
 
   private applyNewSessionInput(value: string, persist: boolean = true): void {
-    this.newSessionDocument = reconcileComposerProjectedText(this.newSessionDocument, value);
+    this.setNewSessionDocument(reconcileComposerProjectedText(this.newSessionDocument, value), persist);
+  }
+
+  private setNewSessionDocument(document: ComposerDocument, persist: boolean): void {
+    this.newSessionDocument = document;
     this.input = composerDocumentProjectedText(this.newSessionDocument);
     if (!this.input.trim()) this.voiceDictation = false;
     this.voiceLearning?.inspectDraft(this.input);

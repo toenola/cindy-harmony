@@ -2826,6 +2826,7 @@ export class MessageStore {
       const replyToClientId = s.replyToClientId || readStr(known?.agentMeta, 'replyToClientId');
       if (replyToClientId) tm.agentMeta['replyToClientId'] = replyToClientId;
       tm.isStreaming = isStreaming && !s.textFinal;
+      tm.liveProjection = isStreaming;
       tmp.push(tm);
     }
     return base.concat(tmp).sort(sortMessagesAsc);

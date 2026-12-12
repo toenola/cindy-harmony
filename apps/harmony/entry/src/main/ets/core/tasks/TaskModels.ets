@@ -384,6 +384,7 @@ export class RemoteMessage {
   terminalPlanAtMs: number = 0;
   /** 流式投影标记；历史正文不应被当作最终答复展示。 */
   isStreaming: boolean = false;
+  liveProjection: boolean = false;
   /** 保留少量 agentMeta 语义，避免渲染层只能靠消息顺序猜测 turn。 */
   agentMeta: Record<string, Object> = {};
   /** Desktop 写入 originating Agent/Task tool_use 的持久终态；历史回放优先于结果文本推断。 */

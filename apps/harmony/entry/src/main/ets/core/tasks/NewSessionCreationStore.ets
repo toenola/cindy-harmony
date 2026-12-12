@@ -1,3 +1,4 @@
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { NewSessionCreationIntent, readNewSessionCreationIntent } from './NewSessionCreationIntent';
 import { PersistedInput } from '../messages/PersistentInputOutbox';
 import { ModelRoute } from '../model-routing/ModelRoutingModels';
@@ -589,6 +590,7 @@ export class NewSessionCreationStore {
       }
       task.hostCreateAttempted = false;
       task.params.intent.createAttempted = false;
+      task.params.intent.atomicAttempted = false;
       try { this.checkpoint(task); } catch (error) {
         task.status = 'create-failed'; task.failureKind = 'unknown'; task.error = safeErrorMessage(error);
         this.notify();
@@ -905,7 +907,9 @@ export class NewSessionCreationStore {
       task.failureKind = error instanceof WorktreeTargetUnavailable ? 'worktree'
         : error instanceof NewSessionModelUnavailable ? 'model' : task.hostCreateAttempted && isTransientNewSessionError(error) ? 'unknown' : 'create';
       task.error = message.length > 0 ? message : '新任务创建失败，请重试';
-      try { this.checkpoint(task); } catch (_) {}
+      try { this.checkpoint(task); } catch (_) {
+        hilog.warn(0x0000, 'CindyNewSession', 'creation failure checkpoint failed');
+      }
       this.inputQueue?.markLocalFailure(
         task.sessionId, task.firstMessageClientId, task.error, task.deviceId);
       this.notify();
