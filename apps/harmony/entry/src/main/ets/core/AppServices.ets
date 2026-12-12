@@ -456,6 +456,8 @@ export class AppServices {
       // 断开旧账号链路并清掉队列、交互和新建任务，避免下一账号读取旧投影。
       this.client.stop();
       RelayRoute.instance.reset();
+      this.loginUri = '';
+      this.giftUri = '';
       this.pendingRelayLink = '';
       // 这次是账号级清理；旧账号临时 topic 的补偿退订不能跨过
       // stop/新账号复用同一 deviceId，避免误伤新账号的同名会话。
@@ -537,7 +539,36 @@ export class AppServices {
     return link;
   }
 
+  private loginUri: string = '';
+  private loginExpiry: number = 0;
+  private giftUri: string = '';
+
+  takeLoginUri(): string {
+    const value = this.loginUri;
+    this.loginUri = '';
+    return Date.now() < this.loginExpiry ? value : '';
+  }
+
+  hasGiftUri(): boolean { return !!this.giftUri; }
+
+  takeGiftUri(): string {
+    const value = this.giftUri;
+    this.giftUri = '';
+    return value;
+  }
+
   acceptDeepLinkUri(uri: string, deferChatInvitation: boolean = false): boolean {
+    if (/^cindy(?:cn|dev)?:\/\/(app\/login|qr-login|download)\/?\?/i.test(uri) && uri.includes('cindy_login=')) {
+      this.loginUri = uri;
+      this.loginExpiry = Date.now() + 120000;
+      this.deepLinkListeners.forEach((listener: () => void) => listener());
+      return true;
+    }
+    if (/^cindy(?:cn|dev)?:\/\/gift[\/#]/i.test(uri)) {
+      this.giftUri = uri;
+      this.deepLinkListeners.forEach((listener: () => void) => listener());
+      return true;
+    }
     if (parseRelayJoinLink(uri)) {
       this.pendingRelayLink = uri;
       this.deepLinkListeners.forEach((listener: () => void) => listener());
@@ -1283,6 +1314,7 @@ export class AppServices {
   async invokeOwnedModule(device: string, channel: string, args: Object[], timeoutMs?: number, current?: () => boolean): Promise<Object | undefined> {
     const allowed = ['sidebar-settings:get-project-aliases', 'sidebar-settings:set-project-info',
       'sidebar-settings:get-project-icon-image', 'sidebar-settings:get-project-auto-icon',
+      'maker:machine:status', 'device-link:peer-app-update:v1',
       'maker:remote-resources:manifest', 'maker:remote-resources:list',
       'maker:remote-resources:get', 'maker:remote-resources:invoke', 'fs:list-dir', 'maker:shared-task',
       'local-db:subagent-runs:detail', 'local-db:subagent-runs:transcript',
@@ -1778,6 +1810,11 @@ export class AppServices {
   }
 
   /** 拉取全量设备快照（REST 管理面），presence 补丁保留在线状态不回退。 */
+  async encryptedDirectoryRequest(method: string, path: string, body: string): Promise<string> {
+    if (!this.encryptedSocket) throw new Error('AGENT_NET_NOT_CONNECTED');
+    return method === 'GET' ? this.encryptedSocket.directory() : this.encryptedSocket.apiRequest(method, path, body);
+  }
+
   async loadDevices(): Promise<boolean> {
     if (this.taskAccountTransition.active) return false;
     const epoch = this.auth.sessionEpoch;

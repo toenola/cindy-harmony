@@ -15,7 +15,18 @@ import { safeErrorMessage } from '../core/tasks/TaskModels';
 const DOMAIN = 0x0000;
 const TAG = 'CindyHttp';
 
+export function retryDeadline(headers: Record<string, string>, now: number): number {
+  const value = (headers['retry-after'] ?? headers['Retry-After'] ?? '').trim();
+  if (/^\d+$/.test(value)) return now + Number(value) * 1000;
+  if (!/[A-Za-z]{3}/.test(value)) return 0;
+  const date = Date.parse(value);
+  const server = Date.parse(headers['date'] ?? headers['Date'] ?? '');
+  if (!Number.isFinite(date)) return 0;
+  return Math.max(now, Number.isFinite(server) ? now + date - server : date);
+}
+
 export interface HttpResponseData {
+  retryAt?: number;
   statusCode: number;
   body: string;
 }
@@ -77,6 +88,8 @@ export class HarmonyHttp {
         resolve({
           statusCode: data.responseCode,
           body: bodyText,
+          retryAt: data.responseCode === 429 || data.responseCode === 503 ?
+            retryDeadline(data.header as Record<string, string>, Date.now()) : 0,
         });
       });
     });

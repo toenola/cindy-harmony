@@ -24,6 +24,7 @@ export class LoginOutcome {
   status: string = ''; // 'ok' | 'select_account' | 'binding_required' | 'sso_verification_required'
   accessToken: string = '';
   refreshToken: string = '';
+  membershipKind: string = '';
   membershipId: string = '';
   displayName: string = '';
   email: string = '';
@@ -68,6 +69,7 @@ export class AuthApiError extends Error {
   /** 认证服务返回的状态码或错误类型；'ok' 以外的 outcome 也算「需介入」。 */
   readonly code: string;
 
+  retryAt: number = 0;
   readonly statusCode: number;
 
   constructor(code: string, message: string, statusCode: number = 0) {
@@ -83,12 +85,16 @@ export class AuthApi {
 
   constructor(http: HarmonyHttp = new HarmonyHttp()) { this.http = http; }
 
-  async request(path: string, body?: Record<string, Object>, token?: string): Promise<Record<string, Object>> {
+  async request(path: string, body?: Record<string, Object>, token?: string, timeout?: number): Promise<Record<string, Object>> {
     const headers: Record<string, string> = {};
     if (token) headers['Authorization'] = 'Bearer ' + token;
     const res = await this.http.requestJson(AppConfig.authApiBaseUrl + '/api/auth/' + path,
-      body === undefined ? 'GET' : 'POST', headers, JSON.stringify(body), undefined, true);
-    if (res.statusCode >= 300) throw this.responseError(res.body, res.statusCode, path);
+      body === undefined ? 'GET' : 'POST', headers, JSON.stringify(body), timeout, true);
+    if (res.statusCode >= 300) {
+      const error = this.responseError(res.body, res.statusCode, path);
+      error.retryAt = res.retryAt ?? 0;
+      throw error;
+    }
     return JSON.parse(res.body) as Record<string, Object>;
   }
 
@@ -250,7 +256,7 @@ export class AuthApi {
     return this.parseAccountDeletionStatus(obj);
   }
 
-  private parseLoginOutcome(obj: Record<string, Object>): LoginOutcome {
+  parseLoginOutcome(obj: Record<string, Object>): LoginOutcome {
     const outcome = new LoginOutcome();
     outcome.accounts = (obj['accounts'] as LoginMember[]) ?? [];
     outcome.accountToken = this.readString(obj, 'accountToken');
@@ -270,6 +276,7 @@ export class AuthApi {
       const m = membership as Record<string, Object>;
       outcome.passportId = this.readString(m, 'passportId');
       outcome.orgName = this.readString(m, 'orgName');
+      outcome.membershipKind = this.readString(m, 'kind');
       outcome.membershipId = this.readString(m, 'id');
       outcome.displayName = this.readString(m, 'displayName');
       outcome.email = this.readString(m, 'email');

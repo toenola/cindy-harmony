@@ -5,6 +5,9 @@
     "pages/TaskListPage",
     "pages/NewSessionPage",
     "pages/TaskPage",
+    "pages/GiftCardPage",
+    "pages/DevicePage",
+    "pages/PluginPage",
     "pages/SettingsPage"
   ]
 }

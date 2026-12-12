@@ -1,3 +1,5 @@
+import { scanBarcode, scanCore } from '@kit.ScanKit';
+import { decodeLogin, QrLogin } from '../core/auth/QrLogin';
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { enterAccount } from '../components/auth/AccountControls';
@@ -24,6 +26,9 @@ struct LoginPage {
   private active: boolean = false;
   private adding: boolean = false;
   private activating: boolean = false;
+  @State private waiting: string = '';
+  private qr?: QrLogin;
+  private unsubscribe?: () => void;
   private primary: string = '';
   @State submitting: boolean = false;
   @State error: string = '';
@@ -36,13 +41,16 @@ struct LoginPage {
   aboutToAppear(): void {
     this.active = true;
     this.adding = AppServices.instance.auth.isLoggedIn;
-    void this.loadMethods();
+    this.unsubscribe = AppServices.instance.onDeepLink(() => this.openLoginLink());
+    void this.loadMethods().then(() => this.openLoginLink());
     void this.refreshAccountDeletionStatus();
     this.deletionPollTimer = setInterval(() => void this.refreshAccountDeletionStatus(), 30000);
   }
 
   aboutToDisappear(): void {
     this.active = false;
+    this.unsubscribe?.();
+    this.qr?.cancel();
     this.endChallenge('');
     if (this.timer >= 0) {
       clearInterval(this.timer);
@@ -114,6 +122,7 @@ struct LoginPage {
 
   onBackPress(): boolean {
     if (this.activating) return true;
+    if (this.waiting) { this.qr?.cancel(); return true; }
     if (this.challengeOpen) {
       this.endChallenge('');
       return true;
@@ -232,6 +241,17 @@ struct LoginPage {
       const next = await this.flow.submit(this.previous, this.kind, loginIdentifier(this.kind, this.contact),
         this.code, await auth.ensureDeviceId(), selected);
       if (!this.active || epoch !== auth.sessionEpoch) return;
+      await this.completeLogin(next, epoch);
+    } catch (error) {
+      this.showFailure(error as Error);
+    } finally {
+      this.activating = false;
+      this.submitting = false;
+    }
+  }
+
+  private async completeLogin(next: LoginOutcome, epoch: number): Promise<void> {
+    const auth = AppServices.instance.auth;
       if (next.status === 'ok') {
         this.activating = true;
         await auth.acceptLogin(next, epoch);
@@ -245,10 +265,48 @@ struct LoginPage {
           this.kind = next.bindType;
         }
       } else this.error = '此账号需要当前版本不支持的登录方式';
+  }
+
+  private openLoginLink(): void {
+    if (this.submitting || !this.active) return;
+    const link = AppServices.instance.takeLoginUri();
+    if (link) void this.scan(link);
+  }
+
+  private async scan(link: string = ''): Promise<void> {
+    if (this.submitting || this.previous.status || this.codeSent) return;
+    this.submitting = true;
+    this.error = '';
+    const app = AppServices.instance;
+    const epoch = app.auth.sessionEpoch;
+    const current = (): boolean => this.active && epoch === app.auth.sessionEpoch;
+    try {
+      if (!this.accepted || link) {
+        if (!await uiConfirm(this.getUIContext(), uiConfirmCopy('扫码登录',
+          '请阅读并同意服务协议和隐私政策，继续向电脑请求登录。', '同意并继续', '取消')) || !current()) return;
+        this.accept(true);
+      }
+      let raw = link;
+      if (!raw) {
+        const result = await scanBarcode.startScanForResult(getContext(this) as common.UIAbilityContext,
+          { scanTypes: [scanCore.ScanType.QR_CODE], enableMultiMode: false, enableAlbum: false });
+        raw = result.originalValue;
+      }
+      if (!current()) return;
+      const row = decodeLogin(raw);
+      if (!row) throw new Error('INVALID_QR_LOGIN');
+      this.waiting = row.n || '电脑';
+      this.qr = new QrLogin();
+      const next = await this.qr.run(row, await app.auth.ensureDeviceId(), app.getSelfDeviceName(), current);
+      if (next && current()) await this.completeLogin(next, epoch);
     } catch (error) {
-      this.showFailure(error as Error);
+      const code = error instanceof AuthApiError ? error.code : (error as Error).message;
+      if (current()) this.error = code === 'QR_LOGIN_EXPIRED' ? '二维码已过期，请重新扫码' :
+        code === 'REGION_MISMATCH' ? '此二维码属于其他登录区域' :
+        code === 'QR_LOGIN_DENIED' ? '电脑已拒绝登录' : '扫码登录未完成，请重新扫码';
     } finally {
-      this.activating = false;
+      this.waiting = '';
+      this.qr = undefined;
       this.submitting = false;
     }
   }
@@ -305,7 +363,10 @@ struct LoginPage {
         }
 
         Column({ space: 16 }) {
-          if (!this.kind) {
+          if (this.waiting) {
+            Text('请在' + this.waiting + '上确认登录').fontColor($r('app.color.text_primary'))
+            Button('取消').enabled(!this.activating).onClick(() => this.qr?.cancel())
+          } else if (!this.kind) {
             if (this.submitting) {
               LoadingProgress().width(32).height(32)
             } else {
@@ -348,6 +409,9 @@ struct LoginPage {
             }
             Button(this.previous.status === 'binding_required' ? '确认绑定' : '登录')
               .enabled(!this.submitting && this.code.length === 6).width('100%').onClick(() => { void this.submitCode(); })
+          }
+          if (!this.waiting && !this.previous.status && !this.codeSent && canIUse('SystemCapability.Multimedia.Camera.Core')) {
+            Button('扫码登录').enabled(!this.submitting).onClick(() => { void this.scan(); })
           }
           if (this.error) {
             Text(this.error).fontSize(uiFontSize(13)).fontColor($r('app.color.danger'))

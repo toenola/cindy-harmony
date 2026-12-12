@@ -1,4 +1,5 @@
 import automationWritesTests from './AutomationWrites.test';
+import v160Management from './V160Management.test';
 import v160TaskDetailsTests from './V160TaskDetails.test';
 import homeTaskProjectionTests from './HomeTaskProjection.test';
 import v160AccountTests from './V160Account.test';
@@ -74,6 +75,7 @@ export default function testsuite() {
   voiceRefinementTests();
   workdirFilesTests();
   companionProfileTests();
+  v160Management();
   v160AccountTests();
   v152FeatureTests();
   newSessionWorktreeTests();

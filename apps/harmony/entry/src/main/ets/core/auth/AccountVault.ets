@@ -12,6 +12,7 @@ export class SavedAccount {
   org: string = '';
   relay: string = '';
   passport: string = '';
+  kind: string = '';
   resource: boolean = false;
 }
 
@@ -97,6 +98,7 @@ export class AccountVault {
     const previous = next.accounts.find((row: SavedAccount): boolean => row.id === pair.membershipId);
     const account = new SavedAccount();
     account.id = pair.membershipId;
+    account.kind = pair.membershipKind;
     account.name = pair.displayName;
     account.email = pair.email;
     account.org = pair.orgName;

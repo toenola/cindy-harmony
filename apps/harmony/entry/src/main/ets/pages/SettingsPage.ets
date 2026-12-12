@@ -910,6 +910,13 @@ struct SettingsPage {
     Column({ space: 20 }) {
       this.accountHeader()
       AccountControls()
+      UiCard({ inset: 0, outlined: true }) {
+        UiListRow({ label: '设备管理', onRowClick: () => { void router.pushUrl({ url: 'pages/DevicePage' }); } })
+        this.settingsDivider()
+        UiListRow({ label: '插件市场与管理', onRowClick: () => { void router.pushUrl({ url: 'pages/PluginPage' }); } })
+        this.settingsDivider()
+        UiListRow({ label: '兑换礼品卡', onRowClick: () => { void router.pushUrl({ url: 'pages/GiftCardPage' }); } })
+      }
 
       UiCard({ inset: 0, outlined: true }) {
         ForEach(SETTINGS_CATEGORIES, (category: string, index: number) => {

@@ -1,0 +1,241 @@
+import { router } from '@kit.ArkUI';
+import { AppServices } from '../core/AppServices';
+import { Directory, ManagedDevice } from '../core/management/Directory';
+import { checkUpdates, computer, DEVICE_PRESET_ICON_IDS, installUpdate, machine, Machine, updatable,
+  updateEntry, Update, watchUpdates } from '../core/management/portable';
+import { readObj } from '../core/tasks/TaskModels';
+import { uiConfirm, uiConfirmCopy } from '../components/common/UiOverlay';
+
+const LABELS: Record<string, string> = { 'checking': '检查中', 'up-to-date': '已是最新版本',
+  'unsupported': '暂不支持更新', 'unavailable': '无法检查更新', 'available': '有可用更新',
+  'downloading': '下载中', 'relaunching': '正在重启' };
+
+function spaceText(bytes: Object): string {
+  return typeof bytes === 'number' ? (bytes / 1073741824).toFixed(1) + ' GB' : '未知';
+}
+
+function statusText(value: Machine): string {
+  if (value.kind === 'update-required') return '请更新电脑端以查看实时状态';
+  const data = value.status;
+  if (!data) return '暂时无法读取状态';
+  const cpu = readObj(data, 'cpu');
+  const memory = readObj(data, 'memory');
+  const disk = readObj(data, 'disk');
+  const lines = ['CPU  ' + cpu['logicalCores'] + ' 核  ' + (cpu['busyPercent'] ?? '—') + '%',
+    '内存可用  ' + spaceText(memory['availableBytes']) + ' / ' + spaceText(memory['totalBytes'])];
+  if (disk['totalBytes']) lines.push('磁盘可用  ' + spaceText(disk['freeBytes']) + ' / ' + spaceText(disk['totalBytes']));
+  if (data['idleSeconds'] != null) lines.push('空闲  ' + data['idleSeconds'] + ' 秒');
+  if (data['onBattery'] != null) lines.push(data['onBattery'] ? '电池供电' : '外接电源');
+  if (data['runningTasks'] != null) lines.push('运行任务  ' + data['runningTasks']);
+  return lines.join('\n');
+}
+
+@Entry
+@Component
+struct DevicePage {
+  @State private rows: ManagedDevice[] = [];
+  @State private target: ManagedDevice | null = null;
+  @State private busy: boolean = false;
+  @State private draft: string = '';
+  @State private error: string = '';
+  @State private summary: string = '';
+  @State private update: Update = { kind: '' };
+  @StorageProp('cindyAppForeground') @Watch('monitor') foreground: boolean = true;
+  private directory: Directory = new Directory();
+  private visible: boolean = false;
+  private timer: number = -1;
+  private stop?: () => void;
+  private deviceOff?: () => void;
+  private statusOff?: () => void;
+  private unsupported: boolean = false;
+
+  aboutToAppear(): void {
+    this.stop = watchUpdates(() => {
+      if (!this.directory.current()) return;
+      if (this.target) this.update = updateEntry(this.target.deviceId);
+      for (const row of this.rows) row.update = updateEntry(row.deviceId).kind;
+      this.rows = this.rows.slice();
+    });
+    this.deviceOff = AppServices.instance.tasks.onChanged(() => {
+      const row = this.target;
+      if (!row || !computer(row)) return;
+      for (const live of AppServices.instance.tasks.deviceList) {
+        if (row.deviceId !== live.deviceId || (row.online === live.online &&
+          row.remoteControlEnabled === live.remoteControlEnabled && row.appVersion === live.appVersion)) continue;
+        row.online = live.online;
+        row.remoteControlEnabled = live.remoteControlEnabled;
+        row.appVersion = live.appVersion;
+        this.summary = '';
+        this.monitor();
+        if (this.allowed(row)) void this.probe(false);
+      }
+    });
+    this.statusOff = AppServices.instance.onStatus(() => this.monitor());
+  }
+
+  onPageShow(): void {
+    this.visible = true;
+    void this.reload();
+  }
+
+  onPageHide(): void { this.visible = false; clearInterval(this.timer); }
+
+  aboutToDisappear(): void { this.onPageHide(); this.stop?.(); this.statusOff?.(); this.deviceOff?.(); }
+
+  onBackPress(): boolean {
+    if (!this.target) return false;
+    this.target = null;
+    this.error = '';
+    this.monitor();
+    return true;
+  }
+
+  private async reload(): Promise<void> {
+    if (this.busy) return;
+    this.error = '';
+    this.busy = true;
+    try {
+      this.rows = await this.directory.list();
+      const id = this.target?.deviceId || ((router.getParams() as Record<string, string>)?.['deviceId'] ?? '');
+      if (id) {
+        const item = this.rows.find((v: ManagedDevice): boolean => v.deviceId === id);
+        if (item) this.openDevice(item);
+        else { this.target = null; this.error = '找不到此设备'; }
+      }
+      if (this.foreground) void this.probe(false);
+    } catch (_) { this.error = '设备目录加载失败，请重试'; }
+    finally { this.busy = false; }
+  }
+
+  private openDevice(row: ManagedDevice): void {
+    this.target = row;
+    this.draft = row.name;
+    this.update = updateEntry(row.deviceId);
+    this.unsupported = false;
+    this.summary = '';
+    this.monitor();
+  }
+
+  private monitor(): void {
+    clearInterval(this.timer);
+    if (!this.target || !this.visible || !this.foreground || !this.allowed(this.target) || this.unsupported) return;
+    void this.measure(false);
+    this.timer = setInterval(() => { void this.measure(false); }, 15000);
+  }
+
+  private allowed(row: ManagedDevice): boolean {
+    return computer(row) && row.online && row.remoteControlEnabled && this.directory.current() &&
+      AppServices.instance.client.getStatus() === 'online';
+  }
+
+  private async measure(force: boolean): Promise<void> {
+    const row = this.target;
+    if (!row || !this.allowed(row)) return;
+    const result = await machine(this.directory.invoke, row.deviceId, force);
+    if (!this.visible || !this.foreground || row.deviceId !== this.target?.deviceId || !this.allowed(row)) return;
+    this.summary = statusText(result);
+    this.unsupported = result.kind === 'update-required';
+    if (this.unsupported) clearInterval(this.timer);
+  }
+
+  private async probe(force: boolean): Promise<void> {
+    const targets = force && this.target ? [this.target] : this.rows;
+    await checkUpdates(this.directory.invoke, targets, force, () => this.visible && this.foreground &&
+      this.directory.current() && AppServices.instance.client.getStatus() === 'online');
+  }
+
+  private async perform(action: string, value: string = ''): Promise<void> {
+    const row = this.target;
+    if (!row || this.busy) return;
+    this.busy = true;
+    this.error = '';
+    try {
+      if (action === 'remove') {
+        if (!await uiConfirm(this.getUIContext(), uiConfirmCopy('移除设备', '确认移除 ' + row.name + '？', '移除', '取消'))) return;
+        await this.directory.remove(row);
+        this.target = null;
+        this.monitor();
+      } else if (action === 'rename') {
+        await this.directory.rename(row, this.draft.trim());
+      } else if (action === 'icon') {
+        await this.directory.icon(row.deviceId, value);
+      } else {
+        const update = this.update;
+        if (!update.targetVersion || !update.currentVersion) return;
+        if (!await uiConfirm(this.getUIContext(), uiConfirmCopy('更新并重启电脑端',
+          row.name + '  ' + update.currentVersion + ' → ' + update.targetVersion +
+          (update.busy ? '\n电脑有任务运行，更新可能中断任务。' : ''), '更新', '取消'))) return;
+        if (!this.allowed(row)) return;
+        const error = await installUpdate(this.directory.invoke, row.deviceId, update.targetVersion, update.currentVersion);
+        if (error) this.error = error === 'PEER_APP_UPDATE_VERSION_CHANGED' ? '目标版本已变化，请重新检查' : '更新请求未完成';
+        return;
+      }
+      this.busy = false;
+      await this.reload();
+    } catch (e) {
+      if ((e as Error).message === 'ALREADY_EXISTS') {
+        this.busy = false;
+        await this.reload();
+        if (!this.error) this.error = this.target?.online ? '在线设备不能移除' : '电脑拒绝移除';
+      } else this.error = '操作失败，请重试';
+    } finally { this.busy = false; }
+  }
+
+  @Builder
+  private detail() {
+    Text(this.target!.name).fontSize(22).fontWeight(FontWeight.Bold)
+    Text(this.target!.platform + '  ' + this.target!.appVersion + '  ' + (this.target!.online ? '在线' : '离线'))
+    Text(this.target!.specs)
+    Text(this.target!.deviceId).copyOption(CopyOptions.LocalDevice)
+    if (computer(this.target!) && !this.target!.remoteControlEnabled) { Text('未授权远程控制') }
+    if (this.allowed(this.target!)) {
+      Text(this.summary || '正在读取电脑状态…').lineHeight(24)
+      Button('刷新状态').onClick(() => { void this.measure(true); })
+      if (updatable(this.target!)) {
+        Text((this.update.ready ? '已下载' : LABELS[this.update.phase || this.update.kind] || '') + ' ' + (this.update.targetVersion || ''))
+        if (this.update.kind === 'available') {
+          Button('更新电脑端').onClick(() => { void this.perform('update'); })
+        }
+        Button('检查更新').enabled(this.update.kind !== 'updating').onClick(() => { void this.probe(true); })
+      }
+      Button('管理插件').onClick(() => {
+        void router.pushUrl({ url: 'pages/PluginPage', params: { deviceId: this.target!.deviceId } });
+      })
+    }
+    TextInput({ text: this.draft, placeholder: '设备名称' }).maxLength(64).onChange((v: string) => { this.draft = v; })
+    Button('保存名称').enabled(!!this.draft.trim() && this.draft.trim() !== this.target!.name)
+      .onClick(() => { void this.perform('rename'); })
+    Select(['自动'].concat(DEVICE_PRESET_ICON_IDS).map((v: string): SelectOption => ({ value: v })))
+      .value(this.target!.icon || '自动').onSelect((i: number) => { void this.perform('icon', DEVICE_PRESET_ICON_IDS[i - 1] || ''); })
+    if (!this.target!.isSelf) {
+      Button('移除设备').fontColor($r('app.color.danger')).backgroundColor($r('app.color.bg_card'))
+        .onClick(() => { void this.perform('remove'); })
+    }
+    Button('返回设备列表').onClick(() => { this.onBackPress(); })
+  }
+
+  build() {
+    Navigation() {
+      Scroll() {
+        Column({ space: 14 }) {
+          if (this.error) { Text(this.error).fontColor($r('app.color.danger')) }
+          if (this.busy) { LoadingProgress().width(32).height(32) }
+          if (this.target) {
+            this.detail()
+          } else {
+            ForEach(this.rows, (row: ManagedDevice) => {
+              Row({ space: 8 }) {
+                Text(row.icon || (computer(row) ? '💻' : '📱'))
+                Text(row.name + (row.isSelf ? '（本机）' : '')).layoutWeight(1)
+                Text(row.online ? (LABELS[row.update] || '在线') : '离线')
+              }.padding(16).width('100%').backgroundColor($r('app.color.bg_card')).borderRadius(16)
+                .onClick(() => this.openDevice(row))
+            }, (row: ManagedDevice): string => JSON.stringify(row))
+            if (!this.rows.length && !this.busy && !this.error) { Text('暂无设备') }
+          }
+          Button('刷新目录').onClick(() => { void this.reload(); })
+        }.width('100%').padding(16).enabled(!this.busy).alignItems(HorizontalAlign.Start)
+      }.width('100%').height('100%')
+    }.title(this.target ? '设备详情' : '设备管理').titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
+  }
+}
