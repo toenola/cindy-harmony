@@ -1341,7 +1341,8 @@ export class AppServices {
   }
 
   async invokeOwnedModule(device: string, channel: string, args: Object[], timeoutMs?: number, current?: () => boolean): Promise<Object | undefined> {
-    const allowed = ['local-db:sessions:project-archive', 'local-db:recent-workdirs:remove',
+    const allowed = ['git-context:pr-refs:list', 'git-context:pr-refs:manage', 'git-context:pr-status', 'git-context:mr-status',
+      'local-db:orca-workflows:list-workers-by-lead', 'local-db:sessions:project-archive', 'local-db:recent-workdirs:remove',
       'local-db:task-tags:execute', 'local-db:sessions:get', 'local-db:sessions:patch-meta',
       'maker:schedule:list-sidebar-index-runs', 'notification:clear-session-attention', 'worktree:removal-preview',
       'sidebar-settings:get-project-aliases', 'sidebar-settings:set-project-info',
@@ -2102,7 +2103,8 @@ export class AppServices {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, outcome));
       return;
     }
-    if (channel === 'device-link:remote-terminal:event' || channel === 'local-db:task-tags:changed' || channel === 'maker:schedule:event' || channel === 'maker:remote-resources:changed'
+    if (channel === 'git-context:pr-refs-changed' || channel === 'git-context:pr-status-changed'
+      || channel === 'device-link:remote-terminal:event' || channel === 'local-db:task-tags:changed' || channel === 'maker:schedule:event' || channel === 'maker:remote-resources:changed'
       || channel === 'maker:bot-delegation:changed' || channel === PROJECT_ALIASES_CHANGED
       || channel === 'maker:new-maker-draft:changed' || channel === 'maker:new-maker-worktree-branch:changed'
       || channel === 'maker:model-favorites:changed' || channel === 'maker:provider:changed'

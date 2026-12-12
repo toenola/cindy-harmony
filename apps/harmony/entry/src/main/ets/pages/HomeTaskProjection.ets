@@ -49,7 +49,7 @@ export function homeMatches(entry: TaskListEntry, filters: string[], now: number
   if (filters.includes('hide:im') && (s.imChannel.trim() || IM_SOURCES.includes(s.source) || (bot && s.companionRole === 'channel'))) return false;
   if (filters.includes('hide:created') && s.createdBySession && status !== 'waiting' && status !== 'error') return false;
   if (filters.includes('partner:none')) {
-    if (!shared && (partner || s.groupSourced)) return false;
+    if (!shared && (partner || s.taskTeammateId || s.companionId || s.createdBySession?.botId || s.groupSourced)) return false;
   } else if (filters.some((v: string) => v.startsWith('partner:')) && !filters.includes('partner:' + partner)) return false;
   if (filters.some((v: string) => v.startsWith('project:')) && !filters.includes('project:' + homeProject(entry))) return false;
   const page = s.source === 'plugin-page';
@@ -138,7 +138,7 @@ export function inboxSections(entries: TaskListEntry[], now: number, signals: (e
   return sections;
 }
 
-function pinKey(entry: TaskListEntry): string {
+export function pinKey(entry: TaskListEntry): string {
   return entry.key + '\u0000' + entry.session.pinnedAt;
 }
 
@@ -148,7 +148,7 @@ export function orderedPins(entries: TaskListEntry[], order: string[], sort: str
   return entries.slice().sort((a: TaskListEntry, b: TaskListEntry): number => {
     const activity = sort === 'activity' ? (Date.parse(taskActivityAt(b.session)) || 0) - (Date.parse(taskActivityAt(a.session)) || 0) : 0;
     return activity || (rank.get(pinKey(a)) ?? -1) - (rank.get(pinKey(b)) ?? -1)
-      || Date.parse(b.session.pinnedAt) - Date.parse(a.session.pinnedAt);
+      || (Date.parse(b.session.pinnedAt) || 0) - (Date.parse(a.session.pinnedAt) || 0);
   });
 }
 
@@ -163,4 +163,9 @@ export function movePin(entries: TaskListEntry[], order: string[], from: number,
   visible.splice(to, 0, visible.splice(from, 1)[0]);
   let i = 0;
   return slots.map((k: string) => current.has(k) ? visible[i++] : k);
+}
+
+export function homeCreatorDevice(entry: TaskListEntry): string {
+  const s = entry.session;
+  return s.taskTeammateId || s.companionId ? entry.deviceId : s.createdBySession?.deviceId || entry.deviceId;
 }

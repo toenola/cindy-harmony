@@ -1,6 +1,9 @@
 import { QuickActions, QuickRequest, QuickSettings, quickPriority } from '../core/shortcuts/QuickAction';
 import { QuickActionOptions } from '../components/QuickActionOptions';
 import { VoiceTarget } from '../core/voice-call/VoiceCallController';
+import { SessionPrLinks } from '../components/SessionPrLinks';
+import { SessionPrStrip } from '../components/SessionPrStrip';
+import { TaskArchiveUndoNotice } from '../components/TaskArchiveUndoNotice';
 import { VoiceCallPanel } from '../components/VoiceCallPanel';
 import { TaskTagDots, TaskTagsPanel, tagName } from '../components/TaskTagsPanel';
 import { TaskSnoozePanel } from '../components/TaskSnoozePanel';
@@ -317,6 +320,7 @@ struct TaskListPage {
   @State private expandedPartnerTasks: string = '';
   @State private partnerTasksShowMore: boolean = false;
   private partnerClaimedTasks: Set<string> = new Set();
+  @State private prSheetOpen: boolean = false;
   @State private tagSheetOpen: boolean = false;
   @State private timeSheetOpen: boolean = false;
   @State private actionTarget: TaskListEntry = new TaskListEntry();
@@ -3136,6 +3140,10 @@ struct TaskListPage {
           this.splitDivider()
         }
 
+        if (!this.compactDetailOpen && !this.newSessionDraftOpen && !this.moduleRequest) {
+          Column() { TaskArchiveUndoNotice() }.width(this.splitLayoutEnabled() ? this.listPaneWidth() : '100%')
+            .align(Alignment.BottomStart).padding({ bottom: 84 }).hitTestBehavior(HitTestMode.Transparent)
+        }
         Column() { VoiceCallPanel() }.align(Alignment.Top).width('100%')
         Column().width(0).height(0)
           .bindSheet($$this.quickOpen, this.quickSheet(), uiSheetOptions(this.quickCall ? '语音通话' : '快捷操作',
@@ -3899,6 +3907,8 @@ struct TaskListPage {
       floating: true,
       onAction: () => this.openSortMenu(),
     })
+    .bindSheet($$this.prSheetOpen, this.prSheet(), uiSheetOptions($r('app.string.v160_pr_links'),
+      (): void => { this.prSheetOpen = false; }, SheetSize.LARGE))
     .bindSheet($$this.tagSheetOpen, this.tagSheet(), uiSheetOptions($r('app.string.v160_action_tags'),
       (): void => { this.tagSheetOpen = false; }, SheetSize.LARGE))
     .bindSheet($$this.timeSheetOpen, this.snoozeSheet(), uiSheetOptions($r('app.string.v160_action_snooze'),
@@ -4626,6 +4636,10 @@ struct TaskListPage {
         if (this.offlineInbox.find(entry.deviceId, entry.session.id)) {
           Text($r('app.string.v160_action_sync')).fontSize(12).fontColor($r('app.color.text_secondary'))
         }
+        if (this.currentHomeFilters().includes('info:pr') &&
+          !AppServices.instance.isSharedTaskPeer(entry.deviceId)) {
+          SessionPrStrip({ deviceId: entry.deviceId, sessionId: entry.session.id, home: true, updatedAt: entry.session.updatedAt })
+        }
         if (this.homeMeta(entry)) {
           Text(this.homeMeta(entry)).fontSize(12).fontColor($r('app.color.text_tertiary'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -4695,6 +4709,15 @@ struct TaskListPage {
     catch (err) { uiToast(this.getUIContext(), this.v12String('v160_action_' + taskTagErrorKey(err as Error, action))); }
   }
   @Builder
+  prSheet() {
+    Scroll() {
+      Column() {
+        SessionPrLinks({ deviceId: this.actionTarget.deviceId, sessionId: this.actionTarget.session.id,
+          readOnly: this.actionTarget.session.source === 'review' })
+      }.width('100%').padding(16)
+    }
+  }
+  @Builder
   tagSheet() {
     TaskTagsPanel({ deviceId: this.actionTarget.deviceId, sessionId: this.actionTarget.session.id })
   }
@@ -4751,6 +4774,11 @@ struct TaskListPage {
         if (snoozeUntil(entry.session) > this.now) {
           MenuItem({ content: $r('app.string.v160_action_wake') }).onClick((): void => { void this.inboxAction(entry, 'wake'); })
         }
+      }
+      if (!AppServices.instance.isSharedTaskPeer(entry.deviceId)) {
+        MenuItem({ content: $r('app.string.v160_pr_links') }).onClick((): void => {
+          this.taskMenuKey = ''; this.actionTarget = entry; this.prSheetOpen = true;
+        })
       }
       if (this.shortcuts.length) {
         MenuItem() {
@@ -5465,6 +5493,7 @@ struct TaskListPage {
         this.homeOption('info:noTime', this.v12String('v160_home_time'), true)
         this.homeOption('info:noProject', this.v12String('v160_home_project'), true)
         this.homeOption('info:projectName', this.v12String('v160_home_project_name'))
+        this.homeOption('info:pr', 'PR')
         this.homeOption('info:automation', this.v12String('v160_home_automation'))
         this.homeOption('info:cost', this.v12String('v160_home_cost'))
         this.homeOption('info:partner', this.v12String('v160_home_partners'))

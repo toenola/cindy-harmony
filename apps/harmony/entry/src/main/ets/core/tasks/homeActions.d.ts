@@ -65,3 +65,4 @@ export function isDeviceUnresponsiveRemoteError(error: Error): boolean
 export function isTaskBusyArchiveBlockedError(error: Error): boolean
 export function isExplicitRemoteNotFoundError(error: Error): boolean
 export function isWorktreeChannelNotAllowedError(error: Error): boolean
+export function projectAliasComparisonKey(value: string, platform: string): string | null

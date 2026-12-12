@@ -117,18 +117,18 @@ struct PluginPage {
 
   @Builder
   private installedList() {
-    if (!this.snapshot!.rows.length) { Text('暂无已安装插件') }
+    if (!this.snapshot!.rows.length) { Text($r('app.string.acct_session_common_pluginsEmpty')) }
     ForEach(this.snapshot!.rows, (row: PluginRow) => {
       Column({ space: 10 }) {
         Text(row.name + ' · ' + row.version).fontWeight(FontWeight.Medium)
         Row({ space: 8 }) {
           Button(row.enabled ? '停用' : '启用').onClick(() => { void this.run(row.enabled ? 'disable' : 'enable', row.id); })
-          if (!row.builtin) { Button('卸载').onClick(() => { void this.run('remove', row.id); }) }
+          if (!row.builtin) { Button($r('app.string.acct_plugins_management_uninstall')).onClick(() => { void this.run('remove', row.id); }) }
         }
         if (row.ui) {
           Row({ space: 8 }) {
-            Button('允许插件界面').onClick(() => { void this.run('approve', row.id); })
-            Button('暂缓').onClick(() => { void this.run('defer', row.id); })
+            Button($r('app.string.acct_permit')).onClick(() => { void this.run('approve', row.id); })
+            Button($r('app.string.acct_later')).onClick(() => { void this.run('defer', row.id); })
           }
         }
       }.width('100%').alignItems(HorizontalAlign.Start).padding(16).backgroundColor($r('app.color.bg_card')).borderRadius(16)
@@ -140,15 +140,15 @@ struct PluginPage {
     if (this.detail) {
       Text(this.detail).lineHeight(24)
       if (this.installLabel) { Button(this.installLabel).onClick(() => { void this.run('install'); }) }
-      Button('返回市场').onClick(() => { this.detail = ''; })
+      Button($r('app.string.acct_common_skillhub_detail_back_market')).onClick(() => { this.detail = ''; })
     } else {
       Row({ space: 8 }) {
         Select(TITLES.map((v: string): SelectOption => ({ value: v }))).value(TITLES[this.filter])
           .onSelect((i: number) => { this.filter = i; void this.run('search'); })
-        TextInput({ text: this.query, placeholder: '搜索插件' }).layoutWeight(1).maxLength(100)
+        TextInput({ text: this.query, placeholder: $r('app.string.acct_plugins_search') }).layoutWeight(1).maxLength(100)
           .onChange((v: string) => { this.query = v; this.cursor = ''; })
           .onSubmit(() => { void this.run('search'); })
-        Button('搜索').onClick(() => { void this.run('search'); })
+        Button($r('app.string.acct_devices_list_menu_search')).onClick(() => { void this.run('search'); })
       }
       ForEach(this.items, (item: MarketItem) => {
         Column({ space: 6 }) {
@@ -158,8 +158,8 @@ struct PluginPage {
         }.padding(16).width('100%').alignItems(HorizontalAlign.Start).backgroundColor($r('app.color.bg_card')).borderRadius(16)
           .onClick(() => { void this.run('select', '', item); })
       }, (item: MarketItem): string => JSON.stringify(item))
-      if (this.cursor) { Button('加载更多').onClick(() => { void this.run('more'); }) }
-      else if (!this.items.length && !this.busy) { Text('暂无匹配插件') }
+      if (this.cursor) { Button($r('app.string.acct_plugins_market_loadMore')).onClick(() => { void this.run('more'); }) }
+      else if (!this.items.length && !this.busy) { Text($r('app.string.acct_no_plugins')) }
     }
   }
 
@@ -173,8 +173,8 @@ struct PluginPage {
           if (this.busy || this.snapshot?.busy) { LoadingProgress().width(32).height(32) }
           if (this.error) { Text(this.error).fontColor($r('app.color.danger')) }
           if (!this.devices.length && !this.busy) {
-            Text('没有可管理的电脑')
-            Button('重新加载').onClick(() => { void this.loadDirectory(); })
+            Text($r('app.string.acct_no_host'))
+            Button($r('app.string.acct_mcpApps_retry')).onClick(() => { void this.loadDirectory(); })
           }
           if (this.snapshot) {
             if (this.snapshot.error) { Text('电脑返回错误  ' + this.snapshot.error) }
@@ -183,25 +183,25 @@ struct PluginPage {
               if (this.snapshot.consent) {
                 Text(this.snapshot.message).lineHeight(24)
                 Row({ space: 10 }) {
-                  Button('拒绝').onClick(() => { void this.run('no', this.snapshot!.consent); })
-                  Button('同意').onClick(() => { void this.run('yes', this.snapshot!.consent); })
+                  Button($r('app.string.acct_interaction_permission_deny')).onClick(() => { void this.run('no', this.snapshot!.consent); })
+                  Button($r('app.string.acct_common_providerShare_manage_reshare_approve')).onClick(() => { void this.run('yes', this.snapshot!.consent); })
                 }
               }
-              Button('查询原操作').onClick(() => { void this.run('query'); })
-              if (this.snapshot.cancel) { Button('取消操作').onClick(() => { void this.run('cancel'); }) }
+              Button($r('app.string.acct_status')).onClick(() => { void this.run('query'); })
+              if (this.snapshot.cancel) { Button($r('app.string.acct_common_settings_providers_llamacpp_cancel')).onClick(() => { void this.run('cancel'); }) }
             } else if (this.snapshot.capability === 'supported') {
               Row({ space: 8 }) {
-                Button('已安装').onClick(() => { this.market = false; void this.run('refresh'); })
-                Button('市场').onClick(() => { void this.run('search'); })
+                Button($r('app.string.acct_plugins_installed')).onClick(() => { this.market = false; void this.run('refresh'); })
+                Button($r('app.string.acct_common_skillhub_unifiedDetail_market')).onClick(() => { void this.run('search'); })
               }
               if (this.market) { this.catalog() } else { this.installedList() }
             } else {
               Text(this.snapshot.capability === 'unsupported' ? '请更新电脑端以使用插件管理' : '未能读取插件')
-              Button('刷新').onClick(() => { void this.run('refresh'); })
+              Button($r('app.string.acct_devices_management_liveStatus_refreshShort')).onClick(() => { void this.run('refresh'); })
             }
           }
         }.enabled(!this.busy && !this.snapshot?.busy).padding(16).width('100%').alignItems(HorizontalAlign.Start)
       }.height('100%').width('100%')
-    }.title('插件市场与管理').titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
+    }.title($r('app.string.acct_plugins')).titleMode(NavigationTitleMode.Mini).mode(NavigationMode.Stack)
   }
 }

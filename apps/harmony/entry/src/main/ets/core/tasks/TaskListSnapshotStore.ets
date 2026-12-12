@@ -40,7 +40,7 @@ function sessionRecord(session: RemoteSession): Record<string, Object | null> {
   if (session.inboxHandledAt !== undefined) out['inboxHandledAt'] = session.inboxHandledAt;
   if (session.pluginInstanceId) {
     const plugin: Record<string, Object> = {};
-    plugin['instanceId'] = session.pluginInstanceId;
+    plugin['instanceId'] = session.pluginInstanceId; plugin['name'] = session.pluginSessionName;
     out['pluginSession'] = plugin;
   }
   if (session.companionRole || session.companionId) {
