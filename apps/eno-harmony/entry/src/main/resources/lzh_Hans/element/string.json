@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "v162_push_key", "value": "推送服务公钥"},
+    {"name": "v162_push_missing", "value": "中转尚未设推送"},
+    {"name": "v162_push_invalid", "value": "公钥格式有误"},
+    {"name": "v162_push_failed", "value": "推送登记未成（%s）"},
+    {"name": "v162_push_info", "value": "连自建加密中转，惟填自管服务之公钥。推送服务与华为可阅通知题文。清空存之则撤登记。亦可复制令牌供电脑插件用。"},
     {"name": "v162_publish_retry", "value": "再试"},
     {"name": "v162_publish_loadFailed", "value": "载入未成"},
     {"name": "v162_publish_ambiguous", "value": "同名者众，请于择器中择之"},

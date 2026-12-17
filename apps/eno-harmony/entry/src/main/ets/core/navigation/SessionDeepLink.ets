@@ -1,5 +1,6 @@
 export class SessionDeepLinkIntent {
   sessionId: string = '';
+  deviceId: string = '';
   messageClientId: string = '';
 }
 
@@ -14,9 +15,10 @@ export function parseSessionDeepLink(uri: string): SessionDeepLinkIntent | null 
   for (let i = 0; i < pairs.length; i++) {
     const equal = pairs[i].indexOf('=');
     const rawKey = equal >= 0 ? pairs[i].slice(0, equal) : pairs[i];
-    if (safeDecode(rawKey) !== 'message') continue;
-    intent.messageClientId = safeDecode(equal >= 0 ? pairs[i].slice(equal + 1) : '');
-    break;
+    const key = safeDecode(rawKey);
+    const value = safeDecode(equal >= 0 ? pairs[i].slice(equal + 1) : '');
+    if (key === 'message') intent.messageClientId = value;
+    if (key === 'deviceId') intent.deviceId = value;
   }
   return intent;
 }

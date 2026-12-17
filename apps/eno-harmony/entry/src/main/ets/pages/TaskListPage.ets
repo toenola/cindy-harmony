@@ -1540,6 +1540,7 @@ struct TaskListPage {
     let deviceId = '';
     let targetSession: RemoteSession | null = null;
     for (let i = 0; i < devices.length && deviceId.length === 0; i++) {
+      if (intent.deviceId && devices[i].deviceId !== intent.deviceId) continue;
       const sessions = AppServices.instance.tasks.getSessions(devices[i].deviceId);
       for (let sessionIndex = 0; sessionIndex < sessions.length; sessionIndex++) {
         if (sessions[sessionIndex].id !== intent.sessionId) continue;

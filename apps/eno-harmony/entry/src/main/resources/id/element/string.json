@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "v162_push_key", "value": "Kunci publik layanan push"},
+    {"name": "v162_push_missing", "value": "Layanan push belum diatur di relai."},
+    {"name": "v162_push_invalid", "value": "Kunci publik tidak valid"},
+    {"name": "v162_push_failed", "value": "Pendaftaran push gagal (%s)"},
+    {"name": "v162_push_info", "value": "Hubungkan ke relai terenkripsi Anda dan masukkan hanya kunci publik layanan yang Anda kelola. Layanan dan Huawei dapat membaca judul dan isi notifikasi. Kosongkan lalu simpan untuk membatalkan pendaftaran. Token juga dapat disalin untuk plugin desktop."},
     {"name": "v162_publish_retry", "value": "Coba lagi"},
     {"name": "v162_publish_loadFailed", "value": "Gagal memuat"},
     {"name": "v162_publish_ambiguous", "value": "Beberapa orang memiliki nama ini. Pilih di pemilih."},

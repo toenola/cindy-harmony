@@ -83,6 +83,7 @@ import { NewSessionPreferenceStore } from './tasks/NewSessionPreferenceStore';
 import { RemoteModelPreferenceStore } from './tasks/RemoteModelPreferenceStore';
 import { NewSessionCreationParams, NewSessionCreationStore } from './tasks/NewSessionCreationStore';
 import { SessionDeepLinkIntent, parseSessionDeepLink } from './navigation/SessionDeepLink';
+import { PushRelay } from './notifications/PushRegistration';
 import { TaskCompletionPushPreferenceStore } from './notifications/TaskCompletionPushPreferenceStore';
 import { TaskCompletionPushService } from './notifications/TaskCompletionPushService';
 import { VoiceDictionaryStore, parseVoiceDictionarySnapshot } from './messages/VoiceDictionaryStore';
@@ -470,9 +471,10 @@ export class AppServices {
       await this.restoreTaskListSnapshot();
       if (epoch === this.auth.sessionEpoch && this.auth.isLoggedIn && !this.auth.endingSession) this.client.start();
     });
+    this.auth.beforeSessionEnd = (): Promise<void> => this.taskCompletionPush.bridge.leave();
     this.auth.setLogoutCleanup(async (switching: boolean): Promise<void> => {
-      if (switching) this.client.stop();
-      else await this.composerAttachmentDrafts.clearAll();
+      this.client.stop();
+      if (!switching) await this.composerAttachmentDrafts.clearAll();
       this.accountClientsRestored = true;
       this.teammateDisplayEpoch = -1;
       const teammateDisplayCleared = this.teammateDisplayCache.clear();
@@ -495,9 +497,6 @@ export class AppServices {
       await this.newSessionPreferences.setAccountScope('');
       await this.remoteModelPreferences.setAccountScope('');
       await this.modelDisplayNames.setAccountScope('');
-      // 自动 token 失效路径不会经过 SettingsPage 的 client.stop()；这里也必须
-      // 断开旧账号链路并清掉队列、交互和新建任务，避免下一账号读取旧投影。
-      this.client.stop();
       RelayRoute.instance.reset();
       this.loginUri = '';
       this.giftUri = '';
@@ -1097,6 +1096,7 @@ export class AppServices {
   }
 
   async activateRelay(expectCustom: boolean = false): Promise<void> {
+    await this.taskCompletionPush.bridge.leave();
     const epoch = this.auth.sessionEpoch;
     this.client.stop();
     this.routingStore.setScope('', this.auth.sessionEpoch);
@@ -1133,6 +1133,7 @@ export class AppServices {
   }
 
   async useOfficialRelay(): Promise<void> {
+    await this.taskCompletionPush.bridge.leave();
     // Both connections stop before the route forgets the membership they connect with.
     this.client.stop();
     await RelayRoute.instance.official(this.auth.cacheAccountId);
@@ -1711,9 +1712,26 @@ export class AppServices {
     return hello;
   }
 
+  private connectPushBridge(): void {
+    const config = RelayRoute.instance.agentNet;
+    const socket = this.encryptedSocket;
+    if (!config || !socket) return;
+    const relay = new PushRelay((input: string): string => socket.command(input),
+      (method: string, body: string): Promise<string> => socket.apiRequest(method, '/push-token', body));
+    relay.networkId = config.certificate['networkId'] as string;
+    relay.deviceId = config.deviceId;
+    relay.variant = AppConfig.region;
+    relay.scope = JSON.stringify([config.accountId, config.baseUrl, config.rootPublicKey, relay.networkId, relay.deviceId,
+      config.certificate['signingKey']]);
+    this.taskCompletionPush.bridge.connect(relay);
+    this.taskCompletionPush.syncBridge();
+  }
+
   private buildEvents(): DlEvents {
     const events = new DlEvents();
     events.onStatus = (status: string) => {
+      if (status === 'online') this.connectPushBridge();
+      else this.taskCompletionPush.bridge.offline();
       if (status !== 'online') this.voiceCall.disconnected();
       hilog.info(DOMAIN, TAG, 'device-link status=%{public}s', status);
       // The parallel Device Link connection follows the primary one on the same prepared route.

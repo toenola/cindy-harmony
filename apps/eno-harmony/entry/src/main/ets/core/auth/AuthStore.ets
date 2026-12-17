@@ -74,6 +74,7 @@ export class AuthStore {
   private refreshInFlightEpoch: number = -1;
   /** 登录状态（UI 订阅用）。 */
   private listeners: Array<() => void> = [];
+  beforeSessionEnd?: () => Promise<void>;
   private logoutCleanup: ((switching: boolean) => Promise<void>) | undefined = undefined;
 
   async init(context: common.Context): Promise<void> {
@@ -224,7 +225,10 @@ export class AuthStore {
     if (epoch !== this.authEpoch) throw new Error('AUTH_FLOW_SUPERSEDED');
     const switching = this.isLoggedIn;
     try {
-      if (switching) await this.logoutCleanup?.(true);
+      if (switching) {
+        await this.beforeSessionEnd?.();
+        await this.logoutCleanup?.(true);
+      }
       if (this.loggingOut || epoch !== this.authEpoch) throw new Error('AUTH_FLOW_SUPERSEDED');
       await this.vault.save(pair, '');
     } catch (error) {
@@ -379,6 +383,7 @@ export class AuthStore {
   }
 
   private async clearSession(preserveDeletionReceipt: boolean): Promise<void> {
+    await this.beforeSessionEnd?.();
     this.authEpoch += 1;
     this.accessToken = '';
     this.refreshToken = '';

@@ -2,6 +2,7 @@ import { common, UIAbility } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { pushService } from '@kit.PushKit';
+import { PushRegistration } from './PushRegistration';
 import { TaskCompletionPushPreferenceStore } from './TaskCompletionPushPreferenceStore';
 
 export type TaskCompletionPushStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -33,6 +34,7 @@ export function taskCompletionPushErrorMessage(error: Object, notificationEnable
 }
 
 export class TaskCompletionPushService {
+  readonly bridge: PushRegistration = new PushRegistration();
   private readonly preference: TaskCompletionPushPreferenceStore;
   private listeners: Array<() => void> = [];
   private ability: UIAbility | null = null;
@@ -46,6 +48,7 @@ export class TaskCompletionPushService {
 
   constructor(preference: TaskCompletionPushPreferenceStore) {
     this.preference = preference;
+    this.bridge.onChanged = (): void => this.notifyListeners();
     this.tokenUpdateCallback = (token: string): void => {
       if (!this.enabled || token.length === 0) return;
       this.token = token;
@@ -169,7 +172,21 @@ export class TaskCompletionPushService {
     this.emitChanged();
   }
 
+  async savePublicKey(value: string): Promise<void> {
+    await this.preference.setPublicKey(value);
+    this.emitChanged();
+  }
+
+  syncBridge(): void {
+    void this.bridge.sync(this.enabled && this.notificationEnabled, this.token, this.preference.publicKey);
+  }
+
   private emitChanged(): void {
+    if (this.status !== 'loading') this.syncBridge();
+    this.notifyListeners();
+  }
+
+  private notifyListeners(): void {
     for (let i = 0; i < this.listeners.length; i++) this.listeners[i]();
   }
 }

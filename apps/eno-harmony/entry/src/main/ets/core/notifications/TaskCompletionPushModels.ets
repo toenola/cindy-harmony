@@ -4,10 +4,17 @@ export class TaskCompletedPushData {
   version: number = 1;
   type: string = 'task_completed';
   sessionId: string = '';
+  deepLink: string = '';
 }
 
 function parseObject(value: Object): TaskCompletedPushData | null {
   const record = value as Record<string, Object>;
+  const link = record['deepLink'];
+  if (typeof link === 'string' && link.startsWith('/sessions/')) {
+    const push = new TaskCompletedPushData();
+    push.deepLink = 'cindy://session/' + link.slice('/sessions/'.length);
+    return push;
+  }
   if (record['version'] !== 1 || record['type'] !== 'task_completed') return null;
   const sessionId = record['sessionId'];
   if (typeof sessionId !== 'string') return null;
@@ -53,5 +60,6 @@ export function taskCompletedPushDataFromWant(want: Want): TaskCompletedPushData
 }
 
 export function taskSessionDeepLink(data: TaskCompletedPushData): string {
+  if (data.deepLink) return data.deepLink;
   return `cindy://session/${encodeURIComponent(data.sessionId)}`;
 }

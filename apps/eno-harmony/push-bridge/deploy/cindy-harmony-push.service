@@ -1,0 +1,16 @@
+[Unit]
+Description=Cindy Harmony Push Kit bridge
+After=network-online.target
+
+[Service]
+User=cindy-harmony-push
+Group=cindy-harmony-push
+ExecStart=/opt/cindy-relay/node/bin/node /opt/cindy-harmony-push/bridge.mjs /etc/cindy-harmony-push/config.json
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,3 +1,4 @@
+import pushRegistrationTests from './PushRegistration.test';
 import desktopTests from './DesktopSession.test';
 import prTasksTests from './PrTasks.test';
 import voiceCallTests from './VoiceCall.test';
@@ -64,6 +65,7 @@ import v133SpeedTests from './V133Speed.test';
 import v133PresentationTests from './V133Presentation.test';
 
 export default function testsuite() {
+  pushRegistrationTests();
   desktopTests();
   voiceCallTests();
   v160TaskDetailsTests();

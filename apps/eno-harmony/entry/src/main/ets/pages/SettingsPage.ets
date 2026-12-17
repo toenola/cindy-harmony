@@ -65,6 +65,8 @@ struct SettingsPage {
 
   @State taskCompletionPushEnabled: boolean = false;
   @State taskCompletionPushBusy: boolean = false;
+  @State pushPublicKey: string = '';
+  @State pushBridgeError: string = '';
   @State taskCompletionPushToken: string = '';
   @State taskCompletionPushStatus: string = '';
 
@@ -180,6 +182,7 @@ struct SettingsPage {
       this.category = settingsInitialCategory(true);
       this.screen = 'category';
     }
+    this.pushPublicKey = services.taskCompletionPushPreference.publicKey;
     this.pushUnsubscribe = services.taskCompletionPush.onChanged(() => {
       this.syncTaskCompletionPushState();
     });
@@ -246,6 +249,7 @@ struct SettingsPage {
 
   private syncTaskCompletionPushState(): void {
     const service = AppServices.instance.taskCompletionPush;
+    this.pushBridgeError = service.bridge.error;
     this.taskCompletionPushEnabled = service.enabled;
     this.taskCompletionPushBusy = service.status === 'loading';
     this.taskCompletionPushToken = service.token;
@@ -289,9 +293,23 @@ struct SettingsPage {
     });
   }
 
+  private async savePushKey(): Promise<void> {
+    const value = this.pushPublicKey.trim();
+    if (value && !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value)) {
+      this.pushBridgeError = 'INVALID_PUBLIC_KEY';
+      return;
+    }
+    this.pushPublicKey = value;
+    try {
+      await AppServices.instance.taskCompletionPush.savePublicKey(value);
+    } catch (error) {
+      this.pushBridgeError = 'SAVE_FAILED';
+    }
+  }
+
   private showTaskCompletionPushInfo(): void {
-    void uiNotice(this.getUIContext(), '任务完成推送',
-      '鸿蒙端的任务完成推送通过桌面端插件实现。请先在 Cindy Desktop 安装并配置“华为任务完成推送”插件。', '知道了');
+    void uiNotice(this.getUIContext(), uiAccessibleString(this.getUIContext(), $r('app.string.settings_audit_task_notifications')),
+      uiAccessibleString(this.getUIContext(), $r('app.string.v162_push_info')), '知道了');
   }
 
   // ─── Mobile 对齐能力 ───────────────────────────────────────────────────────
@@ -586,7 +604,6 @@ struct SettingsPage {
   private logout(): void {
     if (this.loggingOut) return;
     this.loggingOut = true;
-    AppServices.instance.client.stop();
     AppServices.instance.auth.logout().then(() => {
       uiToast(this.getUIContext(), '已退出登录');
       router.clear();
@@ -676,6 +693,24 @@ struct SettingsPage {
         onInfo: () => this.showTaskCompletionPushInfo(),
         onChange: (enabled: boolean) => void this.setTaskCompletionPushEnabled(enabled),
       })
+      this.settingsDivider()
+      Column({ space: 8 }) {
+        Text($r('app.string.v162_push_key')).fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
+        Row({ space: 8 }) {
+          TextInput({ text: this.pushPublicKey, placeholder: $r('app.string.v162_push_key') })
+            .backgroundColor(Color.Transparent).fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary'))
+            .layoutWeight(1).onChange((value: string) => { this.pushPublicKey = value; })
+            .onSubmit(() => void this.savePushKey())
+          UiActionButton({ label: $r('app.string.v160_action_save'), onAction: () => void this.savePushKey() })
+        }.width('100%')
+        if (this.pushBridgeError === 'NOTIFICATION_PROVIDER_NOT_CONFIGURED') {
+          Text($r('app.string.v162_push_missing')).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary'))
+        } else if (this.pushBridgeError) {
+          Text(this.pushBridgeError === 'INVALID_PUBLIC_KEY' ? $r('app.string.v162_push_invalid') :
+            $r('app.string.v162_push_failed', this.pushBridgeError))
+            .fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary'))
+        }
+      }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
       if (this.taskCompletionPushEnabled || this.taskCompletionPushStatus.length > 0) {
         Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
         Column({ space: 10 }) {

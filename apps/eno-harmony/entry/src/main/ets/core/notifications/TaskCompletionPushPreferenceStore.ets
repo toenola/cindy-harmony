@@ -2,6 +2,7 @@
 import { common } from '@kit.AbilityKit';
 import { SecureStore } from '../storage/SecureStore';
 
+const PUBLIC_KEY = 'notifications.taskCompletionPush.bridgePublicKey.v1';
 const KEY = 'notifications.taskCompletionPush.enabled.v1';
 
 export function parseTaskCompletionPushEnabled(raw: string): boolean {
@@ -16,8 +17,17 @@ export class TaskCompletionPushPreferenceStore {
   private readonly store: SecureStore = new SecureStore();
   private enabled: boolean = false;
 
+  publicKey: string = '';
+
+  async setPublicKey(value: string): Promise<void> {
+    if (value) await this.store.set(PUBLIC_KEY, value);
+    else await this.store.remove(PUBLIC_KEY);
+    this.publicKey = value;
+  }
+
   async init(context: common.Context): Promise<void> {
     await this.store.init(context);
+    this.publicKey = await this.store.get(PUBLIC_KEY, '');
     this.enabled = parseTaskCompletionPushEnabled(await this.store.get(KEY, ''));
   }
 
