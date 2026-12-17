@@ -8,7 +8,7 @@ import { WallEditor } from './WallpaperLayer';
 import { CompanionMemoryPage } from './companions/CompanionMemoryPage';
 import { CompanionMemoryHandle } from '../core/tasks/CompanionMemory';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
-import { i18n } from '@kit.LocalizationKit';
+import { AppConfig } from '../AppConfig';
 import { GlassCard } from './common/GlassCard';
 import { GlassListDivider } from './common/GlassListDivider';
 import { UiListRow } from './common/UiList';
@@ -20,7 +20,7 @@ import { CompanionSettingsModels } from './companions/CompanionSettingsModels';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { AppServices } from '../core/AppServices';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
-import { companionLocale, normalizeTeammateName } from '../core/tasks/CompanionCreate';
+import { normalizeTeammateName } from '../core/tasks/CompanionCreate';
 import { CompanionEditorSection, CompanionProfileData, ProfileEntry, ProfileField, ProfilePanel, ProfileValues,
   companionEditorSections, companionRemoteText, profileFormDirty } from '../core/tasks/CompanionProfile';
 import { companionActionConfirmed, companionActionFailure, companionSettingsConflict, companionSettingsInput, companionSettingsExit, companionAutomationRollback } from '../core/tasks/CompanionSettingsPolicy';
@@ -64,7 +64,7 @@ export struct TeammateSettingsPanel {
   private editorFrom: string = 'home';
   private epoch: number = -1;
   private generation: number = 0;
-  private locale: string = companionLocale(i18n.System.getSystemLocale());
+  private locale: string = AppConfig.locale;
 
   @Builder
   private emptyContent() {}

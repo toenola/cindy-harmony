@@ -1,6 +1,6 @@
 import { isProviderSafetyRefusalError } from './portable/safety';
 import { invokeErrorCode } from '../device-link/InvokeError';
-import { i18n } from '@kit.LocalizationKit';
+import { AppConfig } from '../../AppConfig';
 import { readObj, readStr, RemoteMessage, RemoteSession } from '../tasks/TaskModels';
 
 const CONTINUE_COMMON =
@@ -136,7 +136,7 @@ export function errorContent(value: Object | undefined): ErrorTailContent {
   out.rawMessage = out.text;
   if (out.reason === 'acp-action-required') {
     const messages = readObj(readObj(record, 'actionRequired'), 'userMessages');
-    const lang = i18n.System.getSystemLanguage();
+    const lang = AppConfig.locale;
     out.text = readStr(messages, lang) || readStr(messages, lang.split('-')[0]) || out.text;
   }
   out.dismissed = record['dismissed'] === true;

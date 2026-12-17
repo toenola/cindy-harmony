@@ -1,6 +1,7 @@
-import { UI_FONT_ACTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { UI_FONT_ACTION, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_RADIUS_PILL, UI_SPACE_INLINE,
+  UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { LocalControl } from './UiSurfaceModifiers';
-import { SURFACE_DISABLED_CONTENT_OPACITY } from './UiSurfaceTokens';
+import { SHEET_DISABLED_OPACITY, SHEET_PRIMARY_ACTION_HEIGHT, SURFACE_DISABLED_CONTENT_OPACITY } from './UiSurfaceTokens';
 import { uiAccessibleString } from './UiAccessibility';
 
 export enum UiActionKind {
@@ -45,6 +46,47 @@ export struct UiSheetPrimaryButton {
       .backgroundColor($r('app.color.chat_cta'))
       .enabled(this.actionEnabled)
       .opacity(this.actionEnabled ? 1 : 0.45)
+      .onClick(() => this.onAction())
+  }
+}
+
+class SheetBarButtonFace implements AttributeModifier<CommonAttribute> {
+  private kind: UiActionKind;
+
+  constructor(kind: UiActionKind) {
+    this.kind = kind;
+  }
+
+  applyNormalAttribute(target: CommonAttribute): void {
+    if (this.kind === UiActionKind.Secondary) {
+      new LocalControl(true, true).applyNormalAttribute(target);
+      return;
+    }
+    target.backgroundColor(this.kind === UiActionKind.Danger ? $r('app.color.danger') : $r('app.color.chat_cta'));
+    target.border({ width: 0 });
+    target.shadow({ radius: 0 });
+    target.borderRadius(UI_RADIUS_PILL);
+  }
+}
+
+@Component
+export struct UiSheetBarButton {
+  @Require @Prop label: ResourceStr = '';
+  @Prop kind: UiActionKind = UiActionKind.Secondary;
+  @Prop actionEnabled: boolean = true;
+  onAction: () => void = () => {};
+
+  build() {
+    Button(this.label, { type: ButtonType.Capsule })
+      .width('100%')
+      .height(SHEET_PRIMARY_ACTION_HEIGHT)
+      .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
+      .labelStyle({ maxLines: 1, minFontSize: UI_FONT_CAPTION, maxFontSize: UI_FONT_ACTION,
+        overflow: TextOverflow.Ellipsis, font: { size: UI_FONT_ACTION, weight: FontWeight.Medium } })
+      .fontColor(this.kind === UiActionKind.Secondary ? $r('app.color.text_primary') : $r('app.color.chat_cta_text'))
+      .attributeModifier(new SheetBarButtonFace(this.kind))
+      .enabled(this.actionEnabled)
+      .opacity(this.actionEnabled ? 1 : SHEET_DISABLED_OPACITY)
       .onClick(() => this.onAction())
   }
 }

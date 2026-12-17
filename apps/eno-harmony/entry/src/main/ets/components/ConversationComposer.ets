@@ -1268,6 +1268,7 @@ export struct ConversationComposer {
   @LocalBuilder
   voiceLayer() {
     if (this.voiceCoversInput()) {
+      Column().width('100%').height(this.inputSurfaceHeight)
       VoiceOverlay({ phase: this.voicePhase, elapsedMs: this.voiceElapsedMs, level: this.voiceLevel,
         coveredHeight: this.inputSurfaceHeight, bottomInset: this.floatingGlass ? this.floatingBottomInset : 2,
         preview: this.voicePreview, held: this.showVoiceHold(), target: this.voiceHoldTarget,

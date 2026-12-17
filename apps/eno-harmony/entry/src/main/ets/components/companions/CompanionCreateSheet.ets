@@ -1,10 +1,10 @@
 import { CompanionImportControl } from './CompanionImportPanel';
-import { i18n } from '@kit.LocalizationKit';
+import { AppConfig } from '../../AppConfig';
 import { util } from '@kit.ArkTS';
 import { AppServices } from '../../core/AppServices';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import {
-  CompanionCreateForm, COMPANION_NAME_MAX, classifyCompanionCreateFailure, companionLocale, normalizeTeammateName,
+  CompanionCreateForm, COMPANION_NAME_MAX, classifyCompanionCreateFailure, normalizeTeammateName,
 } from '../../core/tasks/CompanionCreate';
 import { companionPortraits, pickCompanionAvatar, randomCompanionPortrait } from '../../core/tasks/CompanionAvatar';
 import { UI_CLICK_EFFECT, UI_RADIUS_PILL } from '../UiKit';
@@ -51,7 +51,7 @@ export struct CompanionCreateSheet {
   private sequence: number = 0;
   private alive: boolean = false;
   private epoch: number = 0;
-  private locale: string = companionLocale(i18n.System.getSystemLocale());
+  private locale: string = AppConfig.locale;
 
   aboutToAppear(): void {
     this.alive = true;

@@ -2397,7 +2397,7 @@ export struct TaskPageContent {
   }
 
   private pluginActionText(messages: Record<string, Object>, fallback: string): string {
-    const lang = i18n.System.getSystemLanguage();
+    const lang = AppConfig.locale;
     const engine = AppServices.instance.pluginEngines.find(this.currentAgentDeviceId() || this.deviceId, this.composerEngineProvider());
     const text = readStr(messages, lang) || readStr(messages, lang.split('-')[0]) || fallback;
     return engine ? engine.name + (/^(zh|ja)/.test(lang) ? '：' : ': ') + text : text;

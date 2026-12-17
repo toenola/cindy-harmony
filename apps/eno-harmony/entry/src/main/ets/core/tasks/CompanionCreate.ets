@@ -31,19 +31,6 @@ export const COMPANION_NAME_MAX = 200;
 /** 电脑端接受 60000 字符以内；本机生成的上传头像控制在 55000 以内（与 Mobile 一致）。 */
 export const COMPANION_AVATAR_MAX = 55000;
 
-/**
- * 电脑端文案的语言标签与 Mobile i18n 一致（zh-CN / zh-TW / ja / ko / en …），
- * 系统语言如 `zh-Hans-CN`、`zh-Hant-TW` 先换成这套标签再随请求发送。
- */
-export function companionLocale(system: string): string {
-  const tag = system.replace(/_/g, '-');
-  const parts = tag.split('-');
-  const language = (parts[0] || 'en').toLowerCase();
-  if (language !== 'zh') return language;
-  const rest = parts.slice(1).map((part: string): string => part.toLowerCase());
-  return rest.includes('hant') || rest.includes('tw') || rest.includes('hk') || rest.includes('mo') ? 'zh-TW' : 'zh-CN';
-}
-
 /** 与 Desktop BotRosterView / Mobile 相同：NFKC、去首尾空白、不区分大小写。 */
 export function normalizeTeammateName(name: string): string {
   return name.normalize('NFKC').trim().toLowerCase();

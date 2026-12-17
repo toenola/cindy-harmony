@@ -1,6 +1,5 @@
-import { i18n } from '@kit.LocalizationKit';
+import { AppConfig } from '../../AppConfig';
 import { AppServices } from '../../core/AppServices';
-import { companionLocale } from '../../core/tasks/CompanionCreate';
 import { CompanionMemoryController, CompanionMemoryHandle,
   CompanionMemoryState } from '../../core/tasks/CompanionMemory';
 import { ProfileEntry, ProfileField, ProfilePanel } from '../../core/tasks/CompanionProfile';
@@ -26,7 +25,7 @@ export struct CompanionMemoryPage {
   @State private state: CompanionMemoryState = new CompanionMemoryState();
   private controller?: CompanionMemoryController;
   private mounted: boolean = false;
-  private locale: string = companionLocale(i18n.System.getSystemLocale());
+  private locale: string = AppConfig.locale;
 
   aboutToAppear(): void {
     this.mounted = true;
