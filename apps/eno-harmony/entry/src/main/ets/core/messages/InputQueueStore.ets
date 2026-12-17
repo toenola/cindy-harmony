@@ -246,6 +246,11 @@ class TopicValidationFailure extends Error {
   }
 }
 
+function topicSendInterrupted(error: Object): boolean {
+  return error instanceof TopicValidationFailure || isSafeUnsentDlError(error)
+    || (error instanceof DlError && error.code === 'CANCELLED' && !error.inFlight);
+}
+
 /** One stable client ID stays sending on both initial dispatch and retry. */
 export function pendingInputPhase(failed: boolean, sending: boolean, editing: boolean, paused: boolean): string {
   if (failed) return 'failed';
@@ -2010,6 +2015,9 @@ export class InputQueueStore {
       this.emitInputAccepted(deviceId, session.id, item.clientId);
       return item.clientId;
     } catch (e) {
+      if (!this.dispatchEpochIsCurrent(session.id, dispatchEpoch)) {
+        this.requeueInterruptedTopic(deviceId, session.id, item, e, session);
+      }
       if (e instanceof TopicValidationFailure && !e.retryable) {
         if (this.dispatchEpochIsCurrent(session.id, dispatchEpoch)) {
           this.restoreFailedQueueItem(deviceId, session.id, item.clientId, e.message, item);
@@ -2209,6 +2217,7 @@ export class InputQueueStore {
       void this.pumpConnectionWaiting(sessionId);
     } catch (e) {
       if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)) {
+        this.requeueInterruptedTopic(deviceId, sessionId, item, e);
         this.releaseEnqueueingForItemIfCurrent(sessionId, item);
         return;
       }
@@ -2311,7 +2320,7 @@ export class InputQueueStore {
     const connectionWaiting = this.connectionWaitingBySession.get(sessionId) ?? [];
     if (connectionWaiting.some((item: QueuedInputItem) => item.clientId === clientId)) {
       const next = connectionWaiting.filter((item: QueuedInputItem) => item.clientId !== clientId);
-      const retrying = this.topicRetries.has(sessionId);
+      const retrying = this.topicRetries.get(sessionId)?.clientId === clientId;
       this.replaceConnectionWaiting(sessionId, next);
       if (!this.enqueueingClientIds.has(clientId)) {
         this.outbox(deviceId).remove(deviceId, sessionId, clientId);
@@ -2974,6 +2983,30 @@ export class InputQueueStore {
     this.topicRetries.set(sessionId, retry);
   }
 
+  private requeueInterruptedTopic(deviceId: string, sessionId: string, item: QueuedInputItem,
+    error: Object, session?: RemoteSession): void {
+    const delivery = this.localDeliveries.get(sessionId)?.get(item.clientId);
+    if (!topicSendInterrupted(error) || delivery === undefined || delivery.cancelled
+      || this.sessionDevices.get(sessionId) !== deviceId
+      || !this.hasPersistedDocument(deviceId, sessionId, item.clientId)
+      || !this.outbox(deviceId).topicBinding(deviceId, sessionId, item.clientId)) return;
+    const others = (row: QueuedInputItem): boolean => row.clientId !== item.clientId;
+    const projection = this.projections.get(sessionId);
+    if (projection !== undefined) projection.pendingQueue = projection.pendingQueue.filter(others);
+    const settling = (this.settlingBySession.get(sessionId) ?? []).filter(others);
+    if (settling.length > 0) this.settlingBySession.set(sessionId, settling);
+    else this.settlingBySession.delete(sessionId);
+    this.clearSettlingClock(item.clientId);
+    this.deferredDispatchClientIds.delete(item.clientId);
+    const target = new ConnectionDispatchTarget();
+    target.deviceId = deviceId;
+    target.session = session;
+    this.connectionDispatchTargets.set(sessionId, target);
+    const waiting = [item].concat((this.connectionWaitingBySession.get(sessionId) ?? []).filter(others));
+    this.connectionWaitingBySession.set(sessionId, waiting);
+    this.scheduleTopicRetry(deviceId, sessionId, item.clientId);
+  }
+
   private removeLocalProjectionItem(
     deviceId: string,
     sessionId: string,
@@ -3083,7 +3116,7 @@ export class InputQueueStore {
             || this.connectionPumps.get(sessionId) !== pumpToken) {
             this.releaseEnqueueingForItemIfCurrent(sessionId, item);
             const head = this.connectionWaitingBySession.get(sessionId)?.[0];
-            if (e instanceof TopicValidationFailure && head) this.scheduleTopicRetry(currentTarget.deviceId, sessionId, head.clientId);
+            if (head && topicSendInterrupted(e)) this.scheduleTopicRetry(currentTarget.deviceId, sessionId, head.clientId);
             return;
           }
           this.enqueueingClientIds.delete(item.clientId);

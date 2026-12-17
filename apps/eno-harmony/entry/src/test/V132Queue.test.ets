@@ -426,6 +426,44 @@ export default function v132QueueTests(): void {
       }
     });
 
+    it('keeps delivering topic messages interrupted while their topic is being checked', 0, async () => {
+      const task = new RemoteSession();
+      task.id = 'session'; task.model = 'm'; task.workingDir = '/w';
+      const run = async (queued: boolean, action: string, expected: string): Promise<void> => {
+        const client = new UsageWaitQueueClient(), store = new InputQueueStore(new MemoryOutboxFiles(), '/fixture');
+        client.online = !queued;
+        store.attach(client);
+        store.setAccountScope('owner');
+        const started = new QueueDeferredValue<boolean>(), gate = new QueueDeferredValue<boolean>();
+        let attempts = 0;
+        store.setTopicBinding(() => ({ botId: 'bot', sessionId: 'session', rootSessionId: 'old', rootClientId: 'root' }),
+          async (): Promise<void> => { if (++attempts === 1) { started.resolve(true); await gate.promise; } });
+        try {
+          const first = store.enqueueText('device', task, 'one', [], 'first');
+          if (queued) {
+            await first;
+            await store.enqueueText('device', task, 'two', [], 'second');
+            client.online = true;
+            void store.resyncDevice('device');
+          }
+          await started.promise;
+          if (action === 'stop') await store.stop('device', 'session');
+          else if (action === 'offline') store.pauseDevice('device');
+          else await store.remove('device', 'session', action);
+          gate.resolve(true);
+          await first;
+          await new Promise<void>((resolve) => { setTimeout(resolve, 10); });
+          if (action === 'offline') await store.resyncDevice('device');
+          else await new Promise<void>((resolve) => { setTimeout(resolve, 2100); });
+          const sent = client.calls.filter(call => call.channel === 'maker:input:enqueue')
+            .map((call): string => String((call.args[1] as Record<string, Object>)['clientId']));
+          expect(action + ':' + sent.join(',')).assertEqual(action + ':' + expected);
+        } finally { store.clearAll(); }
+      };
+      await Promise.all([run(true, 'first', 'second'), run(true, 'second', 'first'), run(true, 'stop', 'first,second'),
+        run(false, 'stop', 'first'), run(false, 'offline', 'first'), run(false, 'first', '')]);
+    });
+
     it('retries a busy topic from the saved outbox before the page is opened', 0, async () => {
       const files = new MemoryOutboxFiles(), outbox = new PersistentInputOutbox(files);
       outbox.initFilesDir('/fixture');
