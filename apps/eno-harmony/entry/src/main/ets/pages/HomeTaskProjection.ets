@@ -137,12 +137,36 @@ export function inboxSections(entries: TaskListEntry[], now: number, signals: (e
     const id = inboxGroup(entry.session, signals(entry), now);
     sections.find((section: InboxSection) => section.id === id)?.rows.push(entry);
   }
+  const times = new Map<string, number>();
+  for (const entry of entries) times.set(entry.key, Date.parse(inboxActivity(entry.session)) || 0);
   for (const section of sections) {
     section.rows.sort((a: TaskListEntry, b: TaskListEntry): number =>
-      (Date.parse(inboxActivity(b.session)) || 0) - (Date.parse(inboxActivity(a.session)) || 0)
-        || a.session.id.localeCompare(b.session.id));
+      (times.get(b.key) ?? 0) - (times.get(a.key) ?? 0) || a.session.id.localeCompare(b.session.id));
   }
   return sections;
+}
+
+export class InboxRow {
+  kind: string;
+  section: InboxSection;
+  entry: TaskListEntry;
+  constructor(kind: string, section: InboxSection, entry: TaskListEntry = new TaskListEntry()) {
+    this.kind = kind; this.section = section; this.entry = entry;
+  }
+}
+
+export function inboxRows(sections: InboxSection[], closed: string[], completing: string[], loaded: boolean): InboxRow[] {
+  const rows: InboxRow[] = [];
+  for (const source of sections) {
+    const section = new InboxSection(source.id);
+    section.rows = source.id === 'pending'
+      ? source.rows.filter((entry: TaskListEntry): boolean => !completing.includes(entry.key)) : source.rows;
+    rows.push(new InboxRow('header', section));
+    if (closed.includes(section.id)) continue;
+    if (section.id === 'pending' && !section.rows.length && loaded) rows.push(new InboxRow('empty', section));
+    for (const entry of section.rows) rows.push(new InboxRow('task', section, entry));
+  }
+  return rows;
 }
 
 export function pinKey(entry: TaskListEntry): string {

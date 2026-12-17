@@ -10,7 +10,7 @@ import { projectAliasComparisonKey } from '../main/ets/core/tasks/homeActions';
 import { snapshotInboxPolicy, SessionLiveActivity } from '../main/ets/core/tasks/TaskStore';
 import { describe, expect, it } from '@ohos/hypium';
 import { TaskListEntry } from '../main/ets/pages/TaskListPresentation';
-import { homeCreatorDevice, homeCost, homeFollowers, homeMatches, inboxGroup, inboxSections, InboxSignals, movePin, orderedPins,
+import { homeCreatorDevice, homeCost, homeFollowers, homeMatches, inboxGroup, InboxRow, inboxRows, inboxSections, InboxSignals, movePin, orderedPins,
   homeProjectChoices, homeTitleOnly, snoozeUntil, toggleHomeOption } from '../main/ets/pages/HomeTaskProjection';
 import { parseSession } from '../main/ets/core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
@@ -142,6 +142,18 @@ export default function homeTaskProjectionTests(): void {
       expect(snoozeUntil(a.session)).assertEqual(0);
       b.session.status = 'archived';
       expect(inboxGroup(b.session, signals, 0)).assertEqual('archived');
+    });
+    it('hides only the completing pending row and keeps closed sections as headers', 0, (): void => {
+      const done = row('c', '2026-01-01');
+      done.session.status = 'archived';
+      const sections = inboxSections([row('a', '2026-01-03'), row('b', '2026-01-02'), done], 0, () => new InboxSignals());
+      const shape = (completing: string[]): string =>
+        inboxRows(sections, ['working', 'snoozed', 'archived'], completing, true)
+          .map((item: InboxRow): string => item.kind === 'task' ? item.entry.key : item.kind + item.section.rows.length).join();
+      expect(shape([])).assertEqual('header2,pc:a,pc:b,header0,header0,header1');
+      expect(shape(['pc:a'])).assertEqual('header1,pc:b,header0,header0,header1');
+      expect(shape(['pc:a', 'pc:b'])).assertEqual('header0,empty0,header0,header0,header1');
+      expect(shape([])).assertEqual('header2,pc:a,pc:b,header0,header0,header1');
     });
     it('respects silent and explicit notification policies without hiding running tasks', 0, (): void => {
       const entry = row('a', '2026-01-03');

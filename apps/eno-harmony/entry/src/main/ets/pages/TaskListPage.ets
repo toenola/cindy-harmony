@@ -120,7 +120,7 @@ import {
 import { formatCompactTokens } from '../core/messages/SystemCardPresentation';
 import { AutomationReadStore } from '../core/scheduler/AutomationReadStore';
 import {
-  homeCost, homeCreatorDevice, pinKey, homeFollowers, homeHarness, homeMatches, homeProject, inboxActivity, InboxSection, inboxSections, InboxSignals,
+  homeCost, homeCreatorDevice, pinKey, homeFollowers, homeHarness, homeMatches, homeProject, inboxActivity, InboxRow, inboxRows, InboxSection, inboxSections, InboxSignals,
   homeProjectChoices, homeTitleOnly, movePin, orderedPins, snoozeUntil, toggleHomeOption
 } from './HomeTaskProjection';
 import { TaskListPreferences, scopedHomeFilters } from '../core/tasks/TaskListPreferenceStore';
@@ -352,6 +352,7 @@ struct TaskListPage {
   @State pinOrder: string[] = [];
   @State inboxClosed: string[] = ['working', 'snoozed', 'archived'];
   @State inboxLoaded: boolean = false;
+  @State private completing: string[] = [];
   @State follows: Set<string> = new Set();
   @State followerRows: Map<string, TeammateRosterEntry[]> = new Map();
   private snoozeTimer: number = -1;
@@ -2557,9 +2558,15 @@ struct TaskListPage {
   private async applySessionPatch(entry: TaskListEntry, patch: SessionMetaPatch): Promise<boolean> {
     const lifecycleGeneration = this.pageLifecycleGeneration;
     this.sessionActionBusy = true;
+    const confirmed = await this.commitSessionPatch(entry, patch);
+    if (this.pageActive && lifecycleGeneration === this.pageLifecycleGeneration) this.sessionActionBusy = false;
+    return confirmed;
+  }
+
+  private async commitSessionPatch(entry: TaskListEntry, patch: SessionMetaPatch): Promise<boolean> {
+    const lifecycleGeneration = this.pageLifecycleGeneration;
     const outcome = await AppServices.instance.tasks.patchSessionOutcome(entry.deviceId, entry.session.id, patch);
     if (!this.pageActive || lifecycleGeneration !== this.pageLifecycleGeneration) return false;
-    this.sessionActionBusy = false;
     if (outcome.state !== 'confirmed') uiToast(this.getUIContext(), this.v12String(
       outcome.code === 'ARCHIVE_RUNNING' ? 'task_mutation_archive_running'
         : outcome.state === 'unknown' ? (patch.status === 'deleted' ? 'task_mutation_delete_unknown' : 'task_mutation_update_unknown')
@@ -4339,7 +4346,7 @@ struct TaskListPage {
         }
 
       if (category === 'projects' && this.inboxMode) {
-        this.inboxRows()
+        this.inboxList()
       } else {
         if (category === 'dialogues') {
           this.taskCategoryRows({ category: category, entries: this.dialogueEntries() })
@@ -4757,7 +4764,8 @@ struct TaskListPage {
     } })
   }
   private async inboxAction(entry: TaskListEntry, action: string, until: string | null = null): Promise<void> {
-    if (this.sessionActionBusy) return;
+    const completes = action === 'complete';
+    if (completes ? this.completing.includes(entry.key) : this.sessionActionBusy) return;
     this.taskMenuKey = '';
     if (action === 'snooze' && !until) { this.actionTarget = entry; this.timeSheetOpen = true; return; }
     const app = AppServices.instance, device = entry.deviceId, id = entry.session.id, scope = app.moduleScope;
@@ -4765,9 +4773,12 @@ struct TaskListPage {
     const session = app.tasks.findSessionById(id, device) ?? entry.session;
     const pending = this.inboxGroups().find((section: InboxSection): boolean => section.id === 'pending')?.rows ?? [];
     const index = pending.findIndex((row: TaskListEntry): boolean => row.key === entry.key);
-    const next = index >= 0 ? pending[index + 1] : undefined;
+    const following = index >= 0 ? pending.slice(index + 1) : [];
     const advance = this.splitLayoutEnabled() && this.selectedTaskKey() === entry.key;
-    this.sessionActionBusy = true;
+    const stays = this.taskRightStatusKind(entry) === 'waiting' || snoozeUntil(entry.session) > this.now;
+    if (!completes) this.sessionActionBusy = true;
+    else if (!stays) uiAnimateState(this.getUIContext(), (): void => { this.completing = this.completing.concat([entry.key]); });
+    let done = false;
     try {
       if (action === 'undo' || !this.connected(entry) || this.offlineInbox.find(device, id)) {
         await this.offlineInbox.queue(device, session, action, until);
@@ -4778,19 +4789,30 @@ struct TaskListPage {
         await this.offlineInbox.markRead(device, id, session, current);
       } else {
         const patch = new SessionMetaPatch(); patch.status = 'archived'; patch.pinnedAt = null;
-        if (!current() || !await this.applySessionPatch(entry, patch)) return;
+        if (!current() || !await this.commitSessionPatch(entry, patch)) return;
         operationHaptic('commit');
       }
-      if (current() && advance && next && action === 'complete' && this.taskRightStatusKind(entry) !== 'waiting'
-        && snoozeUntil(entry.session) <= this.now) this.setSelectedTask(next.deviceId, next.session.id, '');
+      done = true;
+      const next = following.find((row: TaskListEntry): boolean => !this.completing.includes(row.key));
+      if (current() && advance && next && completes && !stays) this.setSelectedTask(next.deviceId, next.session.id, '');
     } catch (err) {
       if (current()) uiToast(this.getUIContext(), this.v12String(action === 'complete' ? 'v160_action_failed' : 'v160_action_snoozeFailed'));
-    } finally { if (current()) this.sessionActionBusy = false; }
+    } finally {
+      if (!completes) {
+        if (current()) this.sessionActionBusy = false;
+      } else if (!stays) {
+        const release = (): void => { this.completing = this.completing.filter((key: string): boolean => key !== entry.key); };
+        if (done) release();
+        else uiAnimateState(this.getUIContext(), release);
+      }
+    }
   }
   @Builder
   inboxSwipe(entry: TaskListEntry, action: string) {
-    UiActionButton({ label: this.v12String('v160_action_' + action), actionEnabled: !this.sessionActionBusy,
-      onAction: (): void => { void this.inboxAction(entry, action); } })
+    Row() {
+      UiActionButton({ label: this.v12String('v160_action_' + action), actionEnabled: action === 'complete' || !this.sessionActionBusy,
+        onAction: (): void => { void this.inboxAction(entry, action); } })
+    }.padding({ left: LIST_INSET, right: LIST_INSET })
   }
   private canMarkUnread(entry: TaskListEntry): boolean {
     const session = entry.session;
@@ -5731,46 +5753,50 @@ struct TaskListPage {
   }
 
   @Builder
-  inboxRows() {
-    ForEach(this.inboxGroups(), (section: InboxSection) => {
-      ListItemGroup() {
-        ListItem() {
-          Row({ space: 8 }) {
-            Text(this.v12String('v160_home_' + section.id)).fontSize(UI_FONT_ACTION_SMALL)
-              .fontColor($r('app.color.text_primary')).layoutWeight(1)
-            if (section.id === 'working' && this.inboxClosed.includes(section.id)) {
-              Text(this.workingProjects(section)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: '55%' })
-            }
-            Text(String(section.rows.length)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary'))
-            this.inboxChevron(section.id)
-          }.width('100%').height(44).padding({ left: LIST_INSET, right: LIST_INSET }).clickEffect(UI_LIST_CLICK_EFFECT)
-          .onClick((): void => {
-            this.inboxClosed = this.inboxClosed.includes(section.id)
-              ? this.inboxClosed.filter((id: string) => id !== section.id) : this.inboxClosed.concat([section.id]);
-          })
-        }
-        if (!this.inboxClosed.includes(section.id)) {
-          if (section.id === 'pending' && !section.rows.length && this.inboxLoaded) {
-            ListItem() {
-              Text(this.inboxFilters.some((v: string) => !v.startsWith('info:'))
-                ? $r('app.string.v160_home_no_matches') : $r('app.string.v160_home_cleared'))
-                .fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Center).padding(20)
-            }
-          }
-          ForEach(section.rows, (entry: TaskListEntry) => {
-            if (section.id === 'pending' || section.id === 'snoozed') {
-              ListItem() { this.sessionEntry(entry, false) }
-                .swipeAction({ start: { builder: () => { this.inboxSwipe(entry, 'complete') } },
-                  end: { builder: () => { this.inboxSwipe(entry, section.id === 'pending' ? 'snooze' : 'wake') } } })
-            } else {
-              ListItem() { this.sessionEntry(entry, false) }
-            }
-          }, (entry: TaskListEntry) => this.sessionEntryRenderKey(section.id, entry))
-        }
+  inboxHeader(section: InboxSection) {
+    Row({ space: 8 }) {
+      Text(this.v12String('v160_home_' + section.id)).fontSize(UI_FONT_ACTION_SMALL)
+        .fontColor($r('app.color.text_primary')).layoutWeight(1)
+      if (section.id === 'working' && this.inboxClosed.includes(section.id)) {
+        Text(this.workingProjects(section)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: '55%' })
       }
-    }, (section: InboxSection): string => section.id + String(this.inboxClosed.includes(section.id)) + String(this.inboxLoaded) + JSON.stringify(section.rows.map((row: TaskListEntry) =>
-      this.sessionEntryRenderKey(section.id, row))))
+      Text(String(section.rows.length)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary'))
+      this.inboxChevron(section.id)
+    }.width('100%').height(44).padding({ left: LIST_INSET, right: LIST_INSET }).clickEffect(UI_LIST_CLICK_EFFECT)
+    .onClick((): void => {
+      this.inboxClosed = this.inboxClosed.includes(section.id)
+        ? this.inboxClosed.filter((id: string) => id !== section.id) : this.inboxClosed.concat([section.id]);
+    })
+  }
+
+  private inboxRowKey(row: InboxRow): string {
+    if (row.kind === 'task') return this.sessionEntryRenderKey(row.section.id, row.entry);
+    if (row.kind === 'empty') return 'empty' + String(this.inboxFilters.some((v: string) => !v.startsWith('info:')));
+    const closed = this.inboxClosed.includes(row.section.id);
+    return JSON.stringify(['header', row.section.id, closed, row.section.rows.length,
+      closed && row.section.id === 'working' ? this.workingProjects(row.section) : '']);
+  }
+
+  @Builder
+  inboxList() {
+    ForEach(inboxRows(this.inboxGroups(), this.inboxClosed, this.completing, this.inboxLoaded), (row: InboxRow) => {
+      if (row.kind === 'header') {
+        ListItem() { this.inboxHeader(row.section) }
+      } else if (row.kind === 'empty') {
+        ListItem() {
+          Text(this.inboxFilters.some((v: string) => !v.startsWith('info:'))
+            ? $r('app.string.v160_home_no_matches') : $r('app.string.v160_home_cleared'))
+            .fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Center).padding(20)
+        }
+      } else if (row.section.id === 'pending' || row.section.id === 'snoozed') {
+        ListItem() { this.sessionEntry(row.entry, false) }
+          .swipeAction({ start: { builder: () => { this.inboxSwipe(row.entry, 'complete') } },
+            end: { builder: () => { this.inboxSwipe(row.entry, row.section.id === 'pending' ? 'snooze' : 'wake') } } })
+      } else {
+        ListItem() { this.sessionEntry(row.entry, false) }
+      }
+    }, (row: InboxRow): string => this.inboxRowKey(row))
   }
 
   @Builder
