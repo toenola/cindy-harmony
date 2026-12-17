@@ -16,10 +16,12 @@ const positions = readFileSync(new URL('TaskReadingPosition.ets',dir),'utf8').re
 const {Page,RecentTaskReadingPositions,taskReadingTail} = Function('residentPaneAllowsPositioning','firstVisibleMessageRenderIndex','ScrollAlign','LengthMetrics','setTimeout','TouchType','historyWorkSummary','readStr','readNum',stripTypeScriptTypes(positions+'\nclass Page {'+methods+'}')+';return {Page,RecentTaskReadingPositions,taskReadingTail}')(
   (active,pending)=>active&&!pending,(_header,start)=>start,{START:'start'},{vp:y=>y},fn=>fn(),{Down:'down',Move:'move',Up:'up'},
   row=>row.agentMeta?.historyWork??{},(row,key)=>row[key]??'',(row,key,fallback)=>row[key]??fallback)
+const scrollState = readFileSync(new URL('TaskScrollState.ets', dir), 'utf8')
+const SendTailFollow = Function(stripTypeScriptTypes(scrollState.slice(scrollState.indexOf('export class SendTailFollow')).replace('export ', '')) + ';return SendTailFollow')()
 const tailOf = rows => taskReadingTail(rows.map(row=>typeof row==='string'?{id:row,clientId:row}:row))
 function page(cache, rows) {
   const p=new Page(), moves=[]
-  Object.assign(p,{paneActive:true,items:rows,readingPosition:cache.open('account','device','task'),initialScrollGeneration:1,followScrollGeneration:0,
+  Object.assign(p,{sendTail:new SendTailFollow(),paneActive:true,items:rows,readingPosition:cache.open('account','device','task'),initialScrollGeneration:1,followScrollGeneration:0,
     sessionOpenResolved:false,initialScrolled:false,followingLatest:true,visibleStartIndex:0,visibleEndIndex:1,
     renderAnchorKey:row=>row,renderItemIndexContainingAnchor:key=>p.items.indexOf(key),renderListIndex:i=>i,
     bottomSentinelListIndex:()=>p.items.length,attemptAutoLoadEarlier:()=>{},followLatestSoon:()=>moves.push(p.items.at(-1)),listScroller:{getItemRect:()=>({y:-10}),scrollToIndex:i=>moves.push(p.items[i])}})
@@ -110,7 +112,7 @@ test('latest-reply retries skip stale panes and can recover when either geometry
     { vp: value => value }, callback => callbacks.push(callback), [24, 80, 180])
   const pane = new FollowPage(), moves = []
   let reads = 0, detachOn = 1
-  Object.assign(pane, { paneActive: true, paneResumePending: false, pageLifecycleGeneration: 1,
+  Object.assign(pane, { sendTail: new SendTailFollow(), paneActive: true, paneResumePending: false, pageLifecycleGeneration: 1,
     initialScrollGeneration: 1, followScrollGeneration: 1, followingLatest: true, messageAreaHeight: 400,
     readMessageListMounted: true, items: [
       { type: 'message', kind: 'assistant', key: 'first' }, { type: 'message', kind: 'assistant', key: 'second' },
@@ -139,6 +141,32 @@ test('latest-reply retries skip stale panes and can recover when either geometry
   callbacks.splice(0).forEach(callback => callback())
   assert.equal(reads, priorReads)
   assert.deepEqual(moves, ['end', 'end', 'start'])
+})
+
+test('an accepted send stays at the tail past the old reply and anchors its own long reply', () => {
+  const helpers = scrollState.slice(scrollState.indexOf('export function replyQuestionIndex')).replaceAll('export ', '')
+  const callbacks = []
+  const Pane = Function('residentPaneAllowsPositioning', 'canFollowLatest', 'ScrollAlign', 'LengthMetrics',
+    'setTimeout', 'FOLLOW_LATEST_RETRY_DELAYS',
+    stripTypeScriptTypes(helpers + 'class Pane {' + methods + '}') + ';return Pane')(
+    () => true, () => true, { START: 'start', END: 'end' }, { vp: value => value },
+    callback => callbacks.push(callback), [24])
+  const user = key => ({ type: 'message', kind: 'user', key, body: 'x'.repeat(100), images: [], files: [], message: { clientId: key } })
+  const reply = key => ({ type: 'message', kind: 'assistant', key })
+  const moves = [], sendTail = new SendTailFollow()
+  const pane = Object.assign(new Pane(), { sendTail, paneActive: true, pageLifecycleGeneration: 1, initialScrollGeneration: 1,
+    followScrollGeneration: 1, followingLatest: true, messageAreaHeight: 400, readMessageListMounted: true,
+    items: [user('before'), reply('old'), user('sent')], queueBubbles: [], latestAnchorableReply: () => pane.items.findLastIndex(row => row.kind === 'assistant'),
+    renderListIndex: i => i, bottomSentinelListIndex: () => pane.items.length,
+    listScroller: { getItemRect: () => ({ height: 800 }), scrollToIndex: (index, _animation, align) => moves.push([index, align]) } })
+  const follow = () => { pane.followLatestSoon(); callbacks.splice(0).forEach(callback => callback()) }
+  sendTail.accepted('sent', 'old')
+  follow()
+  assert.deepEqual(moves, [[3, 'end']])
+  pane.items.push(reply('new'))
+  follow()
+  assert.equal(sendTail.active, false)
+  assert.deepEqual(moves.at(-1), [3, 'start'])
 })
 
 test('a recycled question cannot pull a measured long answer to the bottom', () => {
