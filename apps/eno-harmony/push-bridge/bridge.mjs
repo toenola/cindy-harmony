@@ -70,7 +70,7 @@ function huawei(account, config, request) {
       clickAction: { actionType: 0, data: { deepLink, collapseId } } }
     if (collapseId) alert.notifyId = hash(collapseId).readUInt32BE() & 0x7fffffff
     const response = await request('https://push-api.cloud.huawei.com/v3/' + account.project_id + '/messages:send', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
       headers: { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json', 'push-type': '0' },
       body: JSON.stringify({ payload: { notification: alert }, target: { token: [token] },
         pushOptions: { testMessage: config.testMessage } })

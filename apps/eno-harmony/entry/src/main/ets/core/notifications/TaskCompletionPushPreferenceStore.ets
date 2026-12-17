@@ -1,7 +1,9 @@
 /** 任务完成推送的本机用户 override；系统默认关闭，关闭时不落默认值。 */
 import { common } from '@kit.AbilityKit';
+import { PushRegistrationStore } from './PushRegistration';
 import { SecureStore } from '../storage/SecureStore';
 
+const PENDING_UNREGISTER = 'notifications.taskCompletionPush.pendingUnregister.v1';
 const PUBLIC_KEY = 'notifications.taskCompletionPush.bridgePublicKey.v1';
 const KEY = 'notifications.taskCompletionPush.enabled.v1';
 
@@ -13,11 +15,18 @@ export function serializeTaskCompletionPushEnabled(enabled: boolean): string {
   return enabled ? 'true' : '';
 }
 
-export class TaskCompletionPushPreferenceStore {
+export class TaskCompletionPushPreferenceStore implements PushRegistrationStore {
   private readonly store: SecureStore = new SecureStore();
   private enabled: boolean = false;
 
   publicKey: string = '';
+  pendingUnregister: boolean = false;
+
+  async setPendingUnregister(value: boolean): Promise<void> {
+    if (value) await this.store.set(PENDING_UNREGISTER, 'true');
+    else await this.store.remove(PENDING_UNREGISTER);
+    this.pendingUnregister = value;
+  }
 
   async setPublicKey(value: string): Promise<void> {
     if (value) await this.store.set(PUBLIC_KEY, value);
@@ -27,6 +36,7 @@ export class TaskCompletionPushPreferenceStore {
 
   async init(context: common.Context): Promise<void> {
     await this.store.init(context);
+    this.pendingUnregister = await this.store.get(PENDING_UNREGISTER, '') === 'true';
     this.publicKey = await this.store.get(PUBLIC_KEY, '');
     this.enabled = parseTaskCompletionPushEnabled(await this.store.get(KEY, ''));
   }

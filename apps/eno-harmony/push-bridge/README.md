@@ -4,7 +4,7 @@
 
 ## 数据边界
 
-中转以 Bearer 鉴权向本机 POST /notify。只有 provider 为 bridge 时才解密，其余（包括 APNs）直接返回 204。中转认证发送设备。小服务没有发送设备证书，不验证封包末尾的 Ed25519 签名。它校验 GCM、内外层网络与收发设备及五分钟有效期。用户自己的小服务可见华为令牌、通知专用私钥和通知内容，华为收到令牌、标题、正文及点击数据。请只填写自己控制的服务公钥。中转进程只需读取 Bearer，不能读取小服务私钥和华为凭据。密钥与凭据请保存在仓库外。
+中转以 Bearer 鉴权向本机 POST /notify。只有 provider 为 bridge 时才解密，其余（包括 APNs）直接返回 204。出口打开后，同一中转上的 iPhone 会显示推送已登记，但和打开前一样收不到任务推送。中转认证发送设备。小服务没有发送设备证书，不验证封包末尾的 Ed25519 签名。它校验 GCM、内外层网络与收发设备及五分钟有效期。用户自己的小服务可见华为令牌、通知专用私钥和通知内容，华为收到令牌、标题、正文及点击数据。请只填写自己控制的服务公钥。中转进程只需读取 Bearer，不能读取小服务私钥和华为凭据。密钥与凭据请保存在仓库外。
 
 登记 token 是 base64url 编码的版本字节 1、临时 X25519 公钥（32 字节）、随机 nonce（12 字节）、密文和 16 字节认证标签。共享密钥经 HKDF-SHA256 派生 32 字节，盐为 nonce，用途为 `cindy-harmony/push-registration/1`。AES-256-GCM 使用前 45 字节为 AAD，明文是含 token 和 secret 的 UTF-8 JSON。手机私钥只用于通知。相同手机和通知 ID 在有效期内共享同一发送结果，进程重启会清空去重记录。失败返回 502，不自行重发。
 
@@ -73,6 +73,29 @@ systemctl is-active cindy-agent-net
 
 本地开发在 apps/eno-harmony 执行 `sh native/push/build.sh` 更新客户端封装产物，执行 `node --test push-bridge/bridge.test.mjs` 使用真实中转封包和模拟华为接口，不需要真实凭据。
 
+## 中转起不来时
+
+启用通知出口后，若 bearer 文件缺失或 cindy-relay 用户无法读取，cindy-agent-net 会启动失败，整个中转都不可用。先用 root 执行以下命令，移除推送配置并恢复中转。
+
+```sh
+set -eu
+rm /etc/systemd/system/cindy-agent-net.service.d/push.conf
+systemctl daemon-reload
+systemctl restart cindy-agent-net
+systemctl is-active cindy-agent-net
+```
+
+重装中转后，cindy-relay 组的数字 ID 可能变化。重新启用出口前，先确认 bearer 文件存在，重新设置属组并检查权限。
+
+```sh
+set -eu
+chgrp cindy-relay /etc/cindy-harmony-push/bearer
+chmod 640 /etc/cindy-harmony-push/bearer
+runuser -u cindy-relay -- test -r /etc/cindy-harmony-push/bearer
+```
+
+确认可读后再按「验证并启用」恢复 drop-in。
+
 ## 升级
 
 在新版 push-bridge 目录执行，保留配置和密钥。
@@ -95,13 +118,15 @@ cp /opt/cindy-harmony-push/bridge.previous /opt/cindy-harmony-push/bridge.mjs
 systemctl restart cindy-harmony-push
 ```
 
-完全停用时先在手机连着中转时清空公钥并保存，然后移除本服务的 drop-in，保留配置和密钥。
+完全停用时先在手机连着中转时清空公钥并保存。卸载中转前，依次删除推送 drop-in、重新加载 systemd 配置、重启并确认 cindy-agent-net 正常运行，随后停止小服务。以下命令保留配置和密钥。
 
 ```sh
 set -eu
 rm /etc/systemd/system/cindy-agent-net.service.d/push.conf
 systemctl daemon-reload
 systemctl restart cindy-agent-net
-systemctl disable --now cindy-harmony-push
 systemctl is-active cindy-agent-net
+systemctl disable --now cindy-harmony-push
 ```
+
+以上命令成功执行完毕后，最后再从桌面端卸载中转。

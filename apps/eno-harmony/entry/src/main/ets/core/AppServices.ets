@@ -1113,7 +1113,7 @@ export class AppServices {
   }
 
   async activateRelay(expectCustom: boolean = false): Promise<void> {
-    await this.taskCompletionPush.bridge.leave();
+    if (expectCustom) await this.taskCompletionPush.bridge.leave();
     const epoch = this.auth.sessionEpoch;
     this.client.stop();
     this.routingStore.setScope('', this.auth.sessionEpoch);
@@ -1740,8 +1740,7 @@ export class AppServices {
     relay.variant = AppConfig.region;
     relay.scope = JSON.stringify([config.accountId, config.baseUrl, config.rootPublicKey, relay.networkId, relay.deviceId,
       config.certificate['signingKey']]);
-    this.taskCompletionPush.bridge.connect(relay);
-    this.taskCompletionPush.syncBridge();
+    void this.taskCompletionPush.connectBridge(relay);
   }
 
   private buildEvents(): DlEvents {

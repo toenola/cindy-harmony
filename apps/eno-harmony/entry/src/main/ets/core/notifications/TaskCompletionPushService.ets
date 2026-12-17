@@ -2,7 +2,7 @@ import { common, UIAbility } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { pushService } from '@kit.PushKit';
-import { PushRegistration } from './PushRegistration';
+import { PushRegistration, PushRelay } from './PushRegistration';
 import { TaskCompletionPushPreferenceStore } from './TaskCompletionPushPreferenceStore';
 
 export type TaskCompletionPushStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -34,7 +34,7 @@ export function taskCompletionPushErrorMessage(error: Object, notificationEnable
 }
 
 export class TaskCompletionPushService {
-  readonly bridge: PushRegistration = new PushRegistration();
+  readonly bridge: PushRegistration;
   private readonly preference: TaskCompletionPushPreferenceStore;
   private listeners: Array<() => void> = [];
   private ability: UIAbility | null = null;
@@ -48,9 +48,15 @@ export class TaskCompletionPushService {
 
   constructor(preference: TaskCompletionPushPreferenceStore) {
     this.preference = preference;
+    this.bridge = new PushRegistration(preference, async (): Promise<void> => {
+      this.token = '';
+      this.status = 'idle';
+      this.notifyListeners();
+      await pushService.deleteToken();
+    });
     this.bridge.onChanged = (): void => this.notifyListeners();
     this.tokenUpdateCallback = (token: string): void => {
-      if (!this.enabled || token.length === 0) return;
+      if (!this.enabled || this.preference.pendingUnregister || token.length === 0) return;
       this.token = token;
       this.status = 'ready';
       this.errorMessage = '';
@@ -60,8 +66,9 @@ export class TaskCompletionPushService {
 
   async init(context: common.Context): Promise<void> {
     this.enabled = this.preference.readEnabled();
+    const ready = await this.bridge.recover();
     await this.refreshNotificationStatus();
-    if (this.enabled) await this.refreshToken();
+    if (ready && this.enabled) await this.refreshToken();
   }
 
   attachAbility(ability: UIAbility): void {
@@ -173,11 +180,20 @@ export class TaskCompletionPushService {
   }
 
   async savePublicKey(value: string): Promise<void> {
-    await this.preference.setPublicKey(value);
+    if (!value && this.preference.publicKey) {
+      await this.bridge.leave(true);
+      if (this.enabled && !this.token && !this.preference.pendingUnregister) await this.refreshToken();
+    } else await this.preference.setPublicKey(value);
     this.emitChanged();
   }
 
-  syncBridge(): void {
+  async connectBridge(relay: PushRelay): Promise<void> {
+    if (!await this.bridge.connect(relay)) return;
+    if (this.enabled && this.status === 'idle' && !this.token) await this.refreshToken();
+    else this.syncBridge();
+  }
+
+  private syncBridge(): void {
     void this.bridge.sync(this.enabled && this.notificationEnabled, this.token, this.preference.publicKey);
   }
 
