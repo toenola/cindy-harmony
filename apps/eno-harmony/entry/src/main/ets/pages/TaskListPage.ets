@@ -1526,7 +1526,9 @@ struct TaskListPage {
     const invitation = AppServices.instance.consumeModuleInvitation();
     if (invitation !== null) {
       const request = new HomeModuleRequest(); request.kind = invitation.kind; request.invitation = invitation.invitation;
-      request.deviceId = this.moduleDevice(); this.newSessionDraftOpen = false; this.moduleRequest = request; return;
+      request.deviceId = invitation.group?.deviceId ?? this.moduleDevice();
+      request.groupId = invitation.group?.groupId ?? '';
+      this.newSessionDraftOpen = false; this.moduleRequest = request; return;
     }
     this.tryOpenUsageCard();
     if (AppServices.instance.hasPendingRelayLink()) {

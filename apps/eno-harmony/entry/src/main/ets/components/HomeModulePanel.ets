@@ -40,6 +40,7 @@ export class HomeModuleRequest {
   deviceId: string = '';
   sessionId: string = '';
   invitation: string = '';
+  groupId: string = '';
   projectKey: string = '';
   title: string = '';
   create: boolean = false;
@@ -310,7 +311,7 @@ export struct HomeModulePanel {
         foreground: this.foreground, locale: this.locale, region: AppConfig.region, realm: AppConfig.region,
         chatBaseUrl: AppConfig.chatApiBaseUrl, shareBaseUrl: AppConfig.shareBaseUrl, ossBaseUrl: AppConfig.ossApiBaseUrl,
         initialInvitation: this.request.invitation, title: this.request.title || this.copy('chat'),
-        initialCreate: this.request.createToken,
+        initialCreate: this.request.createToken, initialGroupId: this.request.groupId,
         localCompanions: this.localCompanions, onLocalCompanion: this.onLocalCompanion,
         deviceName: (device: string): string => AppServices.instance.tasks.getDeviceName(device),
         canControlDevice: (device: string): boolean => AppServices.instance.tasks.deviceList.some((row): boolean => row.deviceId === device && row.remoteControlEnabled),

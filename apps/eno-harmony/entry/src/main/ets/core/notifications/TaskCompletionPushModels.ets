@@ -1,6 +1,26 @@
 import { Want } from '@kit.AbilityKit';
 
+export class HostGroupPushRoute {
+  kind: string = 'chat';
+  deviceId: string = '';
+  groupId: string = '';
+}
+
+function hostGroupRoute(link: string): HostGroupPushRoute | null {
+  const match = link.match(/^\/companions\/groups\/([^/?#]+)\?deviceId=([^&#]+)$/);
+  if (!match || link.includes('://')) return null;
+  const route = new HostGroupPushRoute();
+  try {
+    route.groupId = decodeURIComponent(match[1]);
+    route.deviceId = decodeURIComponent(match[2].replace(/\+/g, ' '));
+  } catch (_) { return null; }
+  if (encodeURIComponent(route.groupId) !== match[1] || route.groupId.length > 256 || route.deviceId.length > 256
+    || /[\x00-\x1f\x7f]/.test(route.groupId + route.deviceId)) return null;
+  return route;
+}
+
 export class TaskCompletedPushData {
+  group?: HostGroupPushRoute;
   version: number = 1;
   type: string = 'task_completed';
   sessionId: string = '';
@@ -10,6 +30,13 @@ export class TaskCompletedPushData {
 function parseObject(value: Object): TaskCompletedPushData | null {
   const record = value as Record<string, Object>;
   const link = record['deepLink'];
+  if (typeof link === 'string' && link.startsWith('/companions/groups/')) {
+    const group = hostGroupRoute(link);
+    if (!group) return null;
+    const push = new TaskCompletedPushData();
+    push.group = group;
+    return push;
+  }
   if (typeof link === 'string' && link.startsWith('/sessions/')) {
     const push = new TaskCompletedPushData();
     push.deepLink = 'cindy://session/' + link.slice('/sessions/'.length);

@@ -88,6 +88,17 @@ export default function pushRegistrationTests(): void {
       await state.leave();
       expect(host.methods.join()).assertEqual('PUT,PUT,DELETE');
     });
+    it('routes a desktop group push to chat on the specified computer', 0, () => {
+      const data = taskCompletedPushDataFromWant({ parameters: {
+        'deepLink': '/companions/groups/%E7%BE%A4%201?deviceId=mac%3A1'
+      } });
+      expect(data!.group!.kind).assertEqual('chat');
+      expect(data!.group!.deviceId).assertEqual('mac:1');
+      expect(data!.group!.groupId).assertEqual('群 1');
+      expect(taskCompletedPushDataFromWant({ parameters: {
+        'deepLink': '/companions/groups/g-1?deviceId=d-1&deviceId=d-2'
+      } }) === null).assertTrue();
+    });
     it('routes bridge clicks to the named computer and retains legacy plugin clicks', 0, () => {
       const push = taskCompletedPushDataFromWant({ parameters: { 'deepLink': '/sessions/job%201?deviceId=mac%3A1&resourceKind=bot' } });
       const target = parseSessionDeepLink(taskSessionDeepLink(push!))!;

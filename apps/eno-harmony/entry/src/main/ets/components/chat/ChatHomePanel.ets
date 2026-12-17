@@ -62,6 +62,7 @@ export struct ChatHomePanel {
   resourceInvoke:ChatRemoteInvoke|null=null;
   subscribePush:ChatHomePushSubscribe|null=null;
   @Prop @Watch('receiveInitialInvitation') initialInvitation:string='';
+  @Prop initialGroupId:string='';
   /** 首页「+ → 新建群聊」选定电脑后的一次性入口；每次点击递增，0 表示没有。 */
   @Prop @Watch('receiveInitialCreate') initialCreate:number=0;
   @Prop @Watch('reconcile') scopeKey:string='';
@@ -149,7 +150,9 @@ export struct ChatHomePanel {
       this.services=createOfficialChatInviteServices(store.owner,api,auth,scope);
       this.offInvitation=this.services.invitation.onChanged(():void=>{if(live()){this.version++;if(this.services?.invitation.phase!=='joining')this.receiveInitialInvitation();}});
       this.picker=new ChatAttachmentPicker(context,createChatAuthenticatedRequest(auth,this.chatBaseUrl,live),live);
-      this.mode='cloud';this.ready=true;this.error='';this.sourceChanged();this.receiveInitialInvitation();this.receiveInitialCreate();this.syncCloudVisibility();if(!this.incomingVisible())await store.ensureConversations();
+      this.mode='cloud';this.ready=true;this.error='';this.sourceChanged();
+      if(this.initialGroupId){await this.openHost(this.initialGroupId);return;}
+      this.receiveInitialInvitation();this.receiveInitialCreate();this.syncCloudVisibility();if(!this.incomingVisible())await store.ensureConversations();
     }catch(e){if(live())this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}
   }
   private incomingVisible():boolean{return this.mode==='invite';}

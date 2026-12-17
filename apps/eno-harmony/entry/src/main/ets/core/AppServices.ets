@@ -83,6 +83,7 @@ import { NewSessionPreferenceStore } from './tasks/NewSessionPreferenceStore';
 import { RemoteModelPreferenceStore } from './tasks/RemoteModelPreferenceStore';
 import { NewSessionCreationParams, NewSessionCreationStore } from './tasks/NewSessionCreationStore';
 import { SessionDeepLinkIntent, parseSessionDeepLink } from './navigation/SessionDeepLink';
+import { HostGroupPushRoute } from './notifications/TaskCompletionPushModels';
 import { PushRelay } from './notifications/PushRegistration';
 import { TaskCompletionPushPreferenceStore } from './notifications/TaskCompletionPushPreferenceStore';
 import { TaskCompletionPushService } from './notifications/TaskCompletionPushService';
@@ -98,7 +99,11 @@ import { invokePhysicalPeerId } from './device-link/InvokeScheduler';
 import { IncomingShareStore } from './incoming-share/IncomingShareStore';
 import { HarmonyIncomingShareStorage, HarmonyIncomingShareStaging, HarmonyIncomingShareReceiver } from './incoming-share/HarmonyIncomingShare';
 
-export class AppModuleInvitation { kind: string = ''; invitation: string = ''; }
+export class AppModuleInvitation {
+  kind: string = '';
+  invitation: string = '';
+  group?: HostGroupPushRoute;
+}
 
 const DOMAIN = 0x0000;
 const TAG = 'CindyApp';
@@ -655,9 +660,21 @@ export class AppServices {
     this.deepLinkListeners.forEach((listener: () => void): void => listener());
   }
 
+  queueGroupPush(group: HostGroupPushRoute): void {
+    const intent = new AppModuleInvitation();
+    intent.kind = group.kind;
+    intent.group = group;
+    this.pendingModuleInvitation = intent;
+    this.moduleInvitationOwner = this.usageCardOwner;
+    this.moduleInvitationExpires = Date.now() + 15 * 60000;
+  }
+
   consumeModuleInvitation(): AppModuleInvitation | null {
     const intent = this.pendingModuleInvitation;
     if (!intent || !this.usageCardOwner) return null;
+    const group = intent.group;
+    if (group && (this.client.getStatus() !== 'online'
+      || !this.tasks.deviceList.some((row): boolean => row.deviceId === group.deviceId))) return null;
     this.pendingModuleInvitation = null;
     return this.moduleInvitationExpires > Date.now() && (!this.moduleInvitationOwner || this.moduleInvitationOwner === this.usageCardOwner) ? intent : null;
   }

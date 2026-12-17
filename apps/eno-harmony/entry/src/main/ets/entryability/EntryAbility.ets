@@ -158,6 +158,10 @@ export default class EntryAbility extends UIAbility {
     }
     const pushData = taskCompletedPushDataFromWant(want);
     if (pushData === null) return false;
+    if (pushData.group) {
+      AppServices.instance.queueGroupPush(pushData.group);
+      return true;
+    }
     return AppServices.instance.acceptDeepLinkUri(taskSessionDeepLink(pushData));
   }
 
