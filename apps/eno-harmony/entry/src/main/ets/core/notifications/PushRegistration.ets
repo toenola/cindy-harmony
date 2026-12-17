@@ -40,13 +40,13 @@ export class PushRegistration {
   }
 
   async connect(relay: PushRelay): Promise<boolean> {
-    if (this.leaving) return false;
     if (relay.scope !== this.scope) {
       this.registered = '';
       this.error = '';
     }
     this.scope = relay.scope;
     this.relay = relay;
+    if (this.leaving) return false;
     return await this.recover() && this.relay === relay && !this.leaving;
   }
 

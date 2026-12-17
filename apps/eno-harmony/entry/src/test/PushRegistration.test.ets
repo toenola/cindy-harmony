@@ -150,6 +150,37 @@ export default function pushRegistrationTests(): void {
       expect(store.deletions).assertEqual(0);
       expect(host.methods.length).assertEqual(0);
     });
+    it('recovers pending token deletion without login or a relay connection', 0, async () => {
+      const store = new RevocationFixture(), state = store.state();
+      store.pendingUnregister = true;
+      store.failToken = true;
+      expect(await state.recover()).assertFalse();
+      store.failToken = false;
+      expect(await state.recover()).assertTrue();
+      expect(store.pendingUnregister).assertFalse();
+      expect(store.deletions).assertEqual(2);
+    });
+    it('keeps the reconnected relay for the next key without registering during removal', 0, async () => {
+      const store = new RevocationFixture(), state = store.state();
+      const old = new RelayFixture(), current = new RelayFixture(), relay = old.endpoint();
+      await state.connect(relay);
+      await state.sync(true, 'one', serviceKey);
+      let connected = true;
+      relay.request = async (method: string, body: string): Promise<string> => {
+        old.methods.push(method);
+        state.offline();
+        connected = await state.connect(current.endpoint('second'));
+        await state.sync(true, 'one', serviceKey);
+        return '{}';
+      };
+      await state.leave(true);
+      expect(connected).assertFalse();
+      expect(old.methods.join()).assertEqual('PUT,DELETE');
+      expect(current.methods.length).assertEqual(0);
+      await store.setPublicKey(serviceKey);
+      await state.sync(true, 'one', store.publicKey);
+      expect(current.methods.join()).assertEqual('PUT');
+    });
     it('ignores reconnect and sync while leaving the old relay', 0, async () => {
       const store = new RevocationFixture(), host = new RelayFixture(), state = store.state();
       const relay = host.endpoint();

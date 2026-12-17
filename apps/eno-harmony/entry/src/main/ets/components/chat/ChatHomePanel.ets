@@ -151,8 +151,9 @@ export struct ChatHomePanel {
       this.offInvitation=this.services.invitation.onChanged(():void=>{if(live()){this.version++;if(this.services?.invitation.phase!=='joining')this.receiveInitialInvitation();}});
       this.picker=new ChatAttachmentPicker(context,createChatAuthenticatedRequest(auth,this.chatBaseUrl,live),live);
       this.mode='cloud';this.ready=true;this.error='';this.sourceChanged();
-      if(this.initialGroupId){await this.openHost(this.initialGroupId);return;}
-      this.receiveInitialInvitation();this.receiveInitialCreate();this.syncCloudVisibility();if(!this.incomingVisible())await store.ensureConversations();
+      if(this.initialGroupId)await this.openHost(this.initialGroupId);
+      else{this.receiveInitialInvitation();this.receiveInitialCreate();this.syncCloudVisibility();}
+      if(!this.incomingVisible())await store.ensureConversations();
     }catch(e){if(live())this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}
   }
   private incomingVisible():boolean{return this.mode==='invite';}

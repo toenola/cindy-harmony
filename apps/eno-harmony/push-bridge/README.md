@@ -67,7 +67,7 @@ systemctl is-active cindy-agent-net
 /opt/cindy-relay/node/bin/node /opt/cindy-harmony-push/bridge.mjs init "$dir"
 ```
 
-健康检查应返回 204，只验证本地服务就绪。端口修改时同步修改 drop-in。手机连接该自建加密中转，在设置的任务通知中开启通知，填写最后一条命令输出的公钥并保存。清空后保存即可取消登记。旧插件仍可复制令牌，避免同时开启两路以免重复通知。
+健康检查应返回 204，只验证本地服务就绪。端口修改时同步修改 drop-in。手机连接该自建加密中转，在设置的任务通知中开启通知，填写最后一条命令输出的公钥并保存。公钥对应某一台中转的推送服务，手机不会按中转分别保存公钥，换中转后需改填新公钥，否则推送会失败。清空后保存即可取消登记。旧插件仍可复制令牌，避免同时开启两路以免重复通知。
 
 华为 [服务账号令牌](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/push-jwt-token/) 使用 PS256，有效一小时。[通知消息](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/push-send-alert/) 按项目实际获批分类配置。未申请自分类时使用 MARKETING，正式消息受频控。[测试消息](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/push-scenariozed-api-request-param/) 每项目每日最多 1000 次，每次最多 10 个令牌。正式使用前按获批分类修改配置并把 testMessage 改为 false，重启小服务。[返回码](https://developer.huawei.com/consumer/en/doc/harmonyos-references/push-scenariozed-api-response/) 80000000 表示接口接收成功，不代表手机已展示。
 

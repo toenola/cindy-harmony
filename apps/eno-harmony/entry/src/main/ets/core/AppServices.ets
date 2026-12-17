@@ -1625,6 +1625,7 @@ export class AppServices {
     this.appInForeground = true;
     this.minuteClock.setForeground(true);
     this.startUsageRefresh();
+    if (resumed && this.taskCompletionPushPreference.pendingUnregister) void this.taskCompletionPush.bridge.recover();
     if (resumed) this.refreshCards();
     this.sharedRuntime?.setForeground(true);
     this.cloudChat.setForeground(true);
