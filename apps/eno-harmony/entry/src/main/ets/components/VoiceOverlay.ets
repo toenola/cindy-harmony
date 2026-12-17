@@ -1,9 +1,10 @@
+import { window } from '@kit.ArkUI';
 import { VoicePhase } from '../core/voice/VoiceContract';
 import { VoiceRecordingPill } from './VoiceRecordingPill';
 import { VoiceHoldTarget, VoiceHoldFeedback, VoiceTargetBounds } from './VoiceHoldFeedback';
 import { UiActionButton, UiActionKind } from './common/UiActions';
 import { SheetBase } from './common/UiSurfaceModifiers';
-import { UI_FONT_BODY } from './UiKit';
+import { UI_FONT_BODY, UI_SPACE_PAGE } from './UiKit';
 
 @Component
 export struct VoiceOverlay {
@@ -13,8 +14,18 @@ export struct VoiceOverlay {
   @Prop level: number = 0;
   @Prop held: boolean = false;
   @Prop target: VoiceHoldTarget = 'insert';
+  @Prop bottomInset: number = 0;
+  @Prop coveredHeight: number = 0;
+  @State private systemBottomInset: number = 0;
   feedback: VoiceHoldFeedback = new VoiceHoldFeedback();
   choose: (target: VoiceHoldTarget) => void = () => {};
+
+  aboutToAppear(): void {
+    window.getLastWindow(this.getUIContext().getHostContext()).then((win: window.Window): void => {
+      const area = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+      this.systemBottomInset = this.getUIContext().px2vp(area.bottomRect.height);
+    }).catch((): void => {});
+  }
 
   private bounds(area: Area): VoiceTargetBounds {
     return { left: Number(area.globalPosition.x), top: Number(area.globalPosition.y),
@@ -35,13 +46,26 @@ export struct VoiceOverlay {
           kind: this.held && this.target === 'cancel' ? UiActionKind.Danger : UiActionKind.Secondary,
           onAction: () => this.choose('cancel') })
           .onAreaChange((_old: Area, area: Area) => { this.feedback.cancelBounds = this.bounds(area); })
-        UiActionButton({ label: this.held ? $r('app.string.voice_ui_release_insert') : $r('app.string.vh_done'),
-          kind: this.held && this.target === 'insert' ? UiActionKind.Primary : UiActionKind.Secondary,
-          actionEnabled: this.phase === VoicePhase.Listening, onAction: () => this.choose('insert') })
+        if (!this.held) {
+          UiActionButton({ label: $r('app.string.vh_done'), kind: UiActionKind.Secondary,
+            actionEnabled: this.phase === VoicePhase.Listening, onAction: () => this.choose('insert') })
+        }
         UiActionButton({ label: this.held ? $r('app.string.voice_ui_release_send') : $r('app.string.voice_ui_send'),
           kind: !this.held || this.target === 'send' ? UiActionKind.Primary : UiActionKind.Secondary, actionEnabled: this.phase === VoicePhase.Listening, onAction: () => this.choose('send') })
           .onAreaChange((_old: Area, area: Area) => { this.feedback.sendBounds = this.bounds(area); })
       }.width('100%').justifyContent(FlexAlign.SpaceEvenly)
-    }.width('100%').padding(16).attributeModifier(new SheetBase())
+      if (this.held) {
+        Column() {
+          Text($r('app.string.voice_ui_release_insert')).fontSize(UI_FONT_BODY)
+            .fontColor(this.target === 'insert' ? $r('app.color.text_primary') : $r('app.color.text_placeholder'))
+        }.width('100%').height(this.coveredHeight).justifyContent(FlexAlign.Center)
+          .padding({ bottom: this.bottomInset })
+      }
+    }.width('100%').justifyContent(FlexAlign.Center)
+      .constraintSize({ minHeight: this.coveredHeight + this.systemBottomInset })
+      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_PAGE,
+        bottom: (this.held ? 0 : Math.max(UI_SPACE_PAGE, this.bottomInset)) + this.systemBottomInset })
+      .margin({ bottom: -this.systemBottomInset })
+      .attributeModifier(new SheetBase())
   }
 }

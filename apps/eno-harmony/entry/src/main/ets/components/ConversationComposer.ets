@@ -658,6 +658,7 @@ export struct ConversationComposer {
   @State private voiceReduceMotion: boolean = false;
   private voicePointerId: number = -1;
   @State private voiceContentWidth: number = 0;
+  @State private inputSurfaceHeight: number = 0;
   private voiceAnchorWindowX: number = 0;
   private voiceDownAt: number = 0;
   private voiceDownX: number = 0;
@@ -1260,10 +1261,15 @@ export struct ConversationComposer {
     .width('100%')
   }
 
+  private voiceCoversInput(): boolean {
+    return this.voiceAvailable && (this.voiceRecording() || this.voiceProcessing());
+  }
+
   @LocalBuilder
   voiceLayer() {
-    if (this.voiceAvailable && (this.voiceRecording() || this.voiceProcessing())) {
+    if (this.voiceCoversInput()) {
       VoiceOverlay({ phase: this.voicePhase, elapsedMs: this.voiceElapsedMs, level: this.voiceLevel,
+        coveredHeight: this.inputSurfaceHeight, bottomInset: this.floatingGlass ? this.floatingBottomInset : 2,
         preview: this.voicePreview, held: this.showVoiceHold(), target: this.voiceHoldTarget,
         feedback: this.voiceHoldFeedback, choose: (target: VoiceHoldTarget) => {
           if (target === 'cancel') this.onVoiceCancel();
@@ -1273,19 +1279,24 @@ export struct ConversationComposer {
   }
 
   build() {
-    Column() {
-      this.composerInputSurface()
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column() {
+        this.composerInputSurface()
+      }
+      .width('100%')
+      .padding({
+        left: COMPOSER_HORIZONTAL_PADDING,
+        right: COMPOSER_HORIZONTAL_PADDING,
+        top: this.floatingGlass ? 0 : 4,
+        bottom: this.floatingGlass ? this.floatingBottomInset : 2,
+      })
+      .opacity(this.voiceCoversInput() ? 0 : 1)
+      .onAreaChange((_old: Area, area: Area): void => { this.inputSurfaceHeight = Number(area.height); })
+      this.voiceLayer()
     }
-    .overlay(this.voiceLayer(), { align: Alignment.Bottom })
     .bindSheet($$this.marking, this.markingEditor(), this.markingSheetOptions())
     .width('100%')
     .constraintSize({ maxWidth: this.maxContentWidth > 0 ? this.maxContentWidth : (this.floatingGlass ? 720 : 760) })
     .alignSelf(ItemAlign.Center)
-    .padding({
-      left: COMPOSER_HORIZONTAL_PADDING,
-      right: COMPOSER_HORIZONTAL_PADDING,
-      top: this.floatingGlass ? 0 : 4,
-      bottom: this.floatingGlass ? this.floatingBottomInset : 2,
-    })
   }
 }
