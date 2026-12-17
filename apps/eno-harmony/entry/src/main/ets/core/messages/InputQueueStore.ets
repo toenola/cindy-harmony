@@ -1,3 +1,4 @@
+import { CompanionTopic } from '../tasks/CompanionTopic';
 import { applyInputLanguage } from './InputLanguage';
 import { requiresAgentErrorConfigurationChange } from './SessionTailPresentation';
 import { taskMoveReadOnly } from '../tasks/TaskModels';
@@ -459,7 +460,39 @@ export function parseInputProjection(
   return state;
 }
 
+export class QueueEditLease {
+  editLockId: string;
+  acknowledged: boolean = false;
+  constructor(id: string) { this.editLockId = id; }
+}
+
+class PendingUnlock {
+  device: string;
+  session: string;
+  client: string;
+  lease: QueueEditLease;
+  generation: string = '';
+  sending: boolean = false;
+  retryRequested: boolean = false;
+
+  constructor(device: string, session: string, client: string, lease: QueueEditLease) {
+    this.device = device;
+    this.session = session;
+    this.client = client;
+    this.lease = lease;
+  }
+}
+
 export class InputQueueStore {
+  private pendingUnlocks: Set<PendingUnlock> = new Set();
+  private verifyTopic?: (device: string, topic: CompanionTopic) => Promise<void>;
+
+  setTopicBinding(lookup: (device: string, session: string) => CompanionTopic | undefined,
+    verify: (device: string, topic: CompanionTopic) => Promise<void>): void {
+    this.persistentOutbox.topicFor = lookup;
+    this.verifyTopic = verify;
+  }
+
   private readonly persistentOutbox: PersistentInputOutbox;
   private readonly sharedPersistentOutbox: PersistentInputOutbox;
 
@@ -655,6 +688,7 @@ export class InputQueueStore {
   attach(client: DlClient): void {
     if (this.client !== client) {
       if (this.client !== undefined) {
+        this.pendingUnlocks.clear();
         this.localDeliveries.clear();
         this.remoteEvidenceBySession.clear();
         this.remoteEvidenceEpochs.clear();
@@ -1548,14 +1582,21 @@ export class InputQueueStore {
     this.pruneConfirmedInputDeliveries(sessionId);
   }
 
+  private deliveryTargets(): Map<string, string> {
+    const devices = new Map<string, string>();
+    this.activeTargets.forEach((target: ActiveInputTarget, id: string): void => { devices.set(id, target.deviceId); });
+    this.connectionDispatchTargets.forEach((target: ConnectionDispatchTarget, id: string): void => { devices.set(id, target.deviceId); });
+    return devices;
+  }
+
   /** Relay 重连后补拉当前打开任务的输入投影。 */
   async resyncActiveSessions(ownerOnly: boolean = false): Promise<void> {
     if (!ownerOnly) this.readRetries.clear();
     const pending: Promise<void>[] = [];
-    this.activeTargets.forEach((target: ActiveInputTarget, sessionId: string) => {
-      if (ownerOnly && invokePhysicalPeerId(target.deviceId) !== target.deviceId) return;
+    this.deliveryTargets().forEach((device: string, sessionId: string) => {
+      if (ownerOnly && invokePhysicalPeerId(device) !== device) return;
       if (ownerOnly) this.readRetries.cancel(sessionId);
-      pending.push(this.refreshThenPumpConnection(target.deviceId, sessionId));
+      pending.push(this.refreshThenPumpConnection(device, sessionId));
     });
     await Promise.all(pending);
   }
@@ -1563,8 +1604,11 @@ export class InputQueueStore {
   async resyncDevice(deviceId: string): Promise<void> {
     this.unavailableDevices.delete(deviceId);
     const pending: Promise<void>[] = [];
-    this.activeTargets.forEach((target: ActiveInputTarget, sessionId: string) => {
-      if (target.deviceId === deviceId) {
+    this.pendingUnlocks.forEach((unlock: PendingUnlock): void => {
+      if (unlock.device === deviceId) pending.push(this.retryUnlock(unlock));
+    });
+    this.deliveryTargets().forEach((device: string, sessionId: string) => {
+      if (device === deviceId) {
         pending.push(this.refreshThenPumpConnection(deviceId, sessionId));
       }
     });
@@ -1576,9 +1620,22 @@ export class InputQueueStore {
     if (refreshed) await this.pumpConnectionWaiting(sessionId);
   }
 
-  /** 目标桌面离线、撤权或从权威设备快照移除：旧投影立即删除并 fence 在途 RPC。 */
+  pauseDevice(deviceId: string): void {
+    if (this.unavailableDevices.has(deviceId)) return;
+    this.unavailableDevices.add(deviceId);
+    this.sessionDevices.forEach((device: string, sessionId: string): void => {
+      if (device !== deviceId) return;
+      this.bumpAuthorityEpoch(sessionId);
+      this.bumpDispatchEpoch(sessionId);
+    });
+    this.notify();
+  }
+
   invalidateDevice(deviceId: string): void {
     if (deviceId.length > 0) this.unavailableDevices.add(deviceId);
+    for (const unlock of Array.from(this.pendingUnlocks)) {
+      if (unlock.device === deviceId) this.pendingUnlocks.delete(unlock);
+    }
     let changed = false;
     const sessionIds: string[] = [];
     this.sessionDevices.forEach((ownerDeviceId: string, sessionId: string) => {
@@ -1610,15 +1667,18 @@ export class InputQueueStore {
     devices.forEach((device: string): void => this.invalidateDevice(device));
   }
 
-  /** REST 设备列表是全量快照；缺席设备与明确不可用设备都按移除处理。 */
-  reconcileDeviceSnapshot(seenDeviceIds: Set<string>, availableDeviceIds: Set<string>): void {
+  reconcileDeviceSnapshot(seenDeviceIds: Set<string>, availableDeviceIds: Set<string>,
+    offlineDeviceIds: Set<string> = new Set<string>()): void {
     const invalidDevices = new Set<string>();
     this.sessionDevices.forEach((deviceId: string) => {
       if (invokePhysicalPeerId(deviceId) === deviceId && (!seenDeviceIds.has(deviceId) || !availableDeviceIds.has(deviceId))) {
         invalidDevices.add(deviceId);
       }
     });
-    invalidDevices.forEach((deviceId: string) => this.invalidateDevice(deviceId));
+    invalidDevices.forEach((deviceId: string) => {
+      if (offlineDeviceIds.has(deviceId)) this.pauseDevice(deviceId);
+      else this.invalidateDevice(deviceId);
+    });
     availableDeviceIds.forEach((deviceId: string) => {
       void this.resyncDevice(deviceId);
     });
@@ -1626,8 +1686,8 @@ export class InputQueueStore {
 
   /** socket 断开使所有在途快照失权，但保留最后投影供离线 UI 平滑展示。 */
   invalidateActiveAuthorities(): void {
-    this.activeTargets.forEach((_target: ActiveInputTarget, sessionId: string) => {
-      if (invokePhysicalPeerId(_target.deviceId) !== _target.deviceId) return;
+    this.deliveryTargets().forEach((device: string, sessionId: string) => {
+      if (invokePhysicalPeerId(device) !== device) return;
       this.bumpAuthorityEpoch(sessionId);
       this.bumpDispatchEpoch(sessionId);
     });
@@ -1660,6 +1720,7 @@ export class InputQueueStore {
     this.uploads.forEach((batch: NewSessionAttachments): void => batch.cancel());
     this.uploads.clear();
     this.preparingUploads.clear();
+    this.pendingUnlocks.clear();
     this.localDeliveries.clear();
     this.usageLimitScopeGeneration += 1;
     this.usageLimitCancelUnsupportedScopes.clear();
@@ -2325,17 +2386,59 @@ export class InputQueueStore {
     this.notify();
   }
 
-  async setEditLock(
-    deviceId: string,
-    sessionId: string,
-    clientId: string,
-    locked: boolean,
-  ): Promise<void> {
-    if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
+  private transientUnlock(error: Object): boolean {
+    return error instanceof DlError && ['NOT_CONNECTED', 'LINK_NOT_OPEN', 'DEVICE_OFFLINE',
+      'DEVICE_UNRESPONSIVE', 'INVOKE_TIMEOUT', 'BACKPRESSURE', 'SEND_FAILED'].includes(error.code);
+  }
+
+  private async retryUnlock(unlock: PendingUnlock): Promise<void> {
+    const generation = this.client?.connectionIdentity(unlock.device);
+    if (unlock.sending) { unlock.retryRequested = true; return; }
+    if (!generation || unlock.generation === generation
+      || !this.sessionDeviceMatches(unlock.session, unlock.device)) return;
+    unlock.generation = generation;
+    unlock.sending = true;
+    try {
+      await this.writeEditLock(unlock.device, unlock.session, unlock.client, false, unlock.lease);
+      this.pendingUnlocks.delete(unlock);
+    } catch (error) {
+      if (!this.transientUnlock(error)) this.pendingUnlocks.delete(unlock);
+    } finally {
+      unlock.sending = false;
+      if (unlock.retryRequested && this.pendingUnlocks.has(unlock)) {
+        unlock.retryRequested = false;
+        await this.retryUnlock(unlock);
+      }
+    }
+  }
+
+  async setEditLock(deviceId: string, sessionId: string, clientId: string, locked: boolean,
+    lease: QueueEditLease): Promise<void> {
+    const scope = this.usageLimitScopeGeneration;
+    try {
+      await this.writeEditLock(deviceId, sessionId, clientId, locked, lease);
+    } catch (error) {
+      if (locked || !lease.acknowledged || scope !== this.usageLimitScopeGeneration || !this.transientUnlock(error)) {
+        throw error instanceof Error ? error : new Error(safeErrorMessage(error));
+      }
+      const unlock = new PendingUnlock(deviceId, sessionId, clientId, lease);
+      this.pendingUnlocks.add(unlock);
+      void this.retryUnlock(unlock);
+    }
+  }
+
+  private async writeEditLock(deviceId: string, sessionId: string, clientId: string, locked: boolean,
+    lease: QueueEditLease): Promise<void> {
+    if (!this.sessionDeviceMatches(sessionId, deviceId)) throw new DlError('DEVICE_OFFLINE', 'Device unavailable');
     const dispatchEpoch = this.captureDispatchEpoch(sessionId);
     const expectedEpoch = this.captureAuthorityEpoch(sessionId);
+    const options: Record<string, Object> = { 'editLockId': lease.editLockId };
     const result = await this.invoke(deviceId, 'maker:input:set-edit-lock',
-      [sessionId, clientId, locked]);
+      [sessionId, clientId, locked, options]);
+    if (locked) {
+      const reply = recordOrEmpty(result);
+      lease.acknowledged = reply['sessionId'] === sessionId && reply['editLockId'] === lease.editLockId;
+    }
     if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)) return;
     this.applyProjectionResultIfCurrent(sessionId, result, expectedEpoch, '', deviceId);
     this.notify();
@@ -2855,9 +2958,8 @@ export class InputQueueStore {
   /** 仅在权威投影同步成功后调用；队首未安全送达时阻塞后续，避免消息超车。 */
   private async pumpConnectionWaiting(sessionId: string): Promise<void> {
     if (this.connectionPumps.has(sessionId)) return;
-    const active = this.activeTargets.get(sessionId);
     const target = this.connectionDispatchTargets.get(sessionId);
-    if (active === undefined || target === undefined || active.deviceId !== target.deviceId
+    if (target === undefined
       || !this.sessionDeviceMatches(sessionId, target.deviceId)) return;
     const dispatchEpoch = this.captureDispatchEpoch(sessionId);
     const pumpToken = ++this.nextPumpToken;
@@ -3427,6 +3529,10 @@ export class InputQueueStore {
         const message = safeErrorMessage(e);
         throw new DlError('LINK_NOT_OPEN', message, false);
       }
+    }
+    if (this.verifyTopic && (channel === 'maker:input:enqueue' || channel === 'maker:input:steer')) {
+      const binding = this.persistentOutbox.topicBinding(deviceId, sessionId, clientId);
+      if (binding) await this.verifyTopic(deviceId, binding);
     }
     const options = new DlInvokeOptions();
     options.channel = channel;

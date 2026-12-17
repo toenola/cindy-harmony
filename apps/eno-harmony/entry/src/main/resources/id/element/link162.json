@@ -1,0 +1,208 @@
+{
+  "string": [
+    {
+      "name": "link162_privacyScreen",
+      "value": "Penutup layar saat terhubung"
+    },
+    {
+      "name": "link162_privacyStarting",
+      "value": "Mengaktifkan layar privasi"
+    },
+    {
+      "name": "link162_privacyStartFailed",
+      "value": "Layar privasi belum dipastikan aktif. Koneksi dihentikan."
+    },
+    {
+      "name": "link162_privacyStartTimeout",
+      "value": "Waktu tunggu layar privasi habis. Koneksi dihentikan."
+    },
+    {
+      "name": "link162_privacyDisable",
+      "value": "Nonaktifkan opsi layar privasi"
+    },
+    {
+      "name": "link162_privacyReconnect",
+      "value": "Pengaturan layar privasi berubah. Hubungkan ulang untuk menerapkannya."
+    },
+    {
+      "name": "link162_reconnecting",
+      "value": "Menyambung ulang…"
+    },
+    {
+      "name": "link162_idleInstall",
+      "value": "Instal pembaruan otomatis saat diam"
+    },
+    {
+      "name": "link162_windowStart",
+      "value": "Waktu mulai"
+    },
+    {
+      "name": "link162_anyTime",
+      "value": "Kapan saja saat diam"
+    },
+    {
+      "name": "link162_windowDuration",
+      "value": "Durasi"
+    },
+    {
+      "name": "link162_windowHours_one",
+      "value": "%1$s jam"
+    },
+    {
+      "name": "link162_windowHours_other",
+      "value": "%1$s jam"
+    },
+    {
+      "name": "link162_desktopTimeZone",
+      "value": "Zona waktu komputer: %1$s"
+    },
+    {
+      "name": "link162_savingPolicy",
+      "value": "Menyimpan dan memeriksa di komputer…"
+    },
+    {
+      "name": "link162_policyUnverified",
+      "value": "Tidak dapat memastikan pengaturan tersimpan. Periksa komputer lalu coba lagi."
+    },
+    {
+      "name": "link162_restartUnverified",
+      "value": "Tidak dapat memverifikasi versi setelah mulai ulang. Periksa lagi saat komputer terhubung kembali."
+    },
+    {
+      "name": "link162_installUnverified",
+      "value": "Cindy tidak dapat memastikan pemasangan selesai. Periksa komputer tujuan untuk permintaan izin sistem atau pemasangan manual."
+    },
+    {
+      "name": "link162_legacyChannel",
+      "value": "Komputer ini tidak dapat memverifikasi rilis terbaru di kanal saat ini."
+    },
+    {
+      "name": "link162_windowsPermissionHint",
+      "value": "Instalasi di folder yang dilindungi mungkin meminta izin sistem di komputer tujuan."
+    },
+    {
+      "name": "link162_linuxPermissionHint",
+      "value": "Instalasi Linux yang dikelola mungkin meminta kata sandi sistem di komputer tujuan."
+    },
+    {
+      "name": "link162_busyWarning",
+      "value": "Ada tugas atau pekerjaan latar belakang yang sedang berjalan di perangkat tersebut. Tugas percakapan yang memenuhi syarat akan berlanjut otomatis setelah mulai ulang, sedangkan perintah latar belakang dan pembuatan yang sedang berlangsung akan dihentikan."
+    },
+    {
+      "name": "link162_pin",
+      "value": "Sematkan"
+    },
+    {
+      "name": "link162_unpin",
+      "value": "Lepas sematan"
+    },
+    {
+      "name": "link162_pinned",
+      "value": "Disematkan"
+    },
+    {
+      "name": "link162_pinFailed",
+      "value": "Gagal mengubah status semat Rekan"
+    },
+    {
+      "name": "link162_slowmodeActive",
+      "value": "Mode lambat: 1 pesan setiap %1$s"
+    },
+    {
+      "name": "link162_slowmodeTopicActive",
+      "value": "Mode lambat: 1 topik baru setiap %1$s"
+    },
+    {
+      "name": "link162_slowmodeCooldown",
+      "value": "Mode lambat · tunggu %1$s untuk mengirim"
+    },
+    {
+      "name": "link162_slowmodeTopicCooldown",
+      "value": "Mode lambat · tunggu %1$s untuk membuat topik"
+    },
+    {
+      "name": "link162_slowmodeSection",
+      "value": "Mode lambat"
+    },
+    {
+      "name": "link162_slowmodeOff",
+      "value": "Nonaktif"
+    },
+    {
+      "name": "link162_slowmodeSeconds",
+      "value": "%1$s dtk"
+    },
+    {
+      "name": "link162_slowmodeMinutes",
+      "value": "%1$s mnt"
+    },
+    {
+      "name": "link162_slowmodeHours",
+      "value": "%1$s jam"
+    },
+    {
+      "name": "link162_topicPostSlowmode",
+      "value": "Jeda topik baru"
+    },
+    {
+      "name": "link162_topicReplySlowmode",
+      "value": "Jeda balasan topik"
+    },
+    {
+      "name": "link162_messageSlowmode",
+      "value": "Jeda pesan"
+    },
+    {
+      "name": "link162_slowmodeLimited",
+      "value": "Mode lambat aktif. Tunggu hingga jeda selesai sebelum mengirim lagi."
+    },
+    {
+      "name": "link162_topicLocked",
+      "value": "Topik ini dikunci dan tidak lagi menerima balasan."
+    },
+    {
+      "name": "link162_lockTopic",
+      "value": "Kunci topik"
+    },
+    {
+      "name": "link162_unlockTopic",
+      "value": "Buka kunci topik"
+    },
+    {
+      "name": "link162_lockTopicFailed",
+      "value": "Tidak dapat memperbarui status kunci topik."
+    },
+    {
+      "name": "link162_lockedBadge",
+      "value": "Dikunci"
+    },
+    {
+      "name": "link162_openIndex",
+      "value": "Thread"
+    },
+    {
+      "name": "link162_indexTitle",
+      "value": "Thread"
+    },
+    {
+      "name": "link162_indexEmptySearch",
+      "value": "Tidak ada thread yang cocok"
+    },
+    {
+      "name": "link162_openFailed",
+      "value": "Tidak bisa membuka topik ini. Coba lagi."
+    },
+    {
+      "name": "link162_sourceUnavailable",
+      "value": "Balasan asli sudah dihapus atau tidak bisa kamu lihat."
+    },
+    {
+      "name": "link162_sourceLoading",
+      "value": "Memuat balasan asli…"
+    },
+    {
+      "name": "link162_replies",
+      "value": "Balasan"
+    }
+  ]
+}

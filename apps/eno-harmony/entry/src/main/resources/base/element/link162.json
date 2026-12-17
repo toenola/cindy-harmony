@@ -1,0 +1,208 @@
+{
+  "string": [
+    {
+      "name": "link162_privacyScreen",
+      "value": "连接时打开隐私屏"
+    },
+    {
+      "name": "link162_privacyStarting",
+      "value": "正在开启隐私屏"
+    },
+    {
+      "name": "link162_privacyStartFailed",
+      "value": "未能确认隐私屏已开启，连接已停止。"
+    },
+    {
+      "name": "link162_privacyStartTimeout",
+      "value": "等待隐私屏确认超时，连接已停止。"
+    },
+    {
+      "name": "link162_privacyDisable",
+      "value": "关闭隐私屏选项"
+    },
+    {
+      "name": "link162_privacyReconnect",
+      "value": "隐私屏设置已更改，请重新连接。"
+    },
+    {
+      "name": "link162_reconnecting",
+      "value": "正在重新连接…"
+    },
+    {
+      "name": "link162_idleInstall",
+      "value": "空闲时自动安装更新"
+    },
+    {
+      "name": "link162_windowStart",
+      "value": "开始时间"
+    },
+    {
+      "name": "link162_anyTime",
+      "value": "空闲时不限时间"
+    },
+    {
+      "name": "link162_windowDuration",
+      "value": "持续时间"
+    },
+    {
+      "name": "link162_windowHours_one",
+      "value": "%1$s 小时"
+    },
+    {
+      "name": "link162_windowHours_other",
+      "value": "%1$s 小时"
+    },
+    {
+      "name": "link162_desktopTimeZone",
+      "value": "按电脑时区 %1$s"
+    },
+    {
+      "name": "link162_savingPolicy",
+      "value": "正在保存并向电脑回读…"
+    },
+    {
+      "name": "link162_policyUnverified",
+      "value": "无法确认设置已保存。请检查电脑后重试。"
+    },
+    {
+      "name": "link162_restartUnverified",
+      "value": "无法核实重启后的运行版本。电脑重连后可重新检查。"
+    },
+    {
+      "name": "link162_installUnverified",
+      "value": "无法确认安装完成。请在目标电脑检查是否需要系统授权或手动安装。"
+    },
+    {
+      "name": "link162_legacyChannel",
+      "value": "这台电脑暂无法核实当前渠道的最新版本。"
+    },
+    {
+      "name": "link162_windowsPermissionHint",
+      "value": "若安装在受保护目录，可能需要在目标设备上确认系统权限。"
+    },
+    {
+      "name": "link162_linuxPermissionHint",
+      "value": "Linux 受管安装可能需要在目标设备上输入系统密码。"
+    },
+    {
+      "name": "link162_busyWarning",
+      "value": "该设备当前有运行中的任务或后台工作。符合条件的对话任务会在更新重启后自动继续，后台命令与在途生成会被中止。"
+    },
+    {
+      "name": "link162_pin",
+      "value": "置顶"
+    },
+    {
+      "name": "link162_unpin",
+      "value": "取消置顶"
+    },
+    {
+      "name": "link162_pinned",
+      "value": "置顶"
+    },
+    {
+      "name": "link162_pinFailed",
+      "value": "未能更改伙伴的置顶状态"
+    },
+    {
+      "name": "link162_slowmodeActive",
+      "value": "慢速模式：每 %1$s 1 条"
+    },
+    {
+      "name": "link162_slowmodeTopicActive",
+      "value": "慢速模式：每 %1$s 可发 1 个新话题"
+    },
+    {
+      "name": "link162_slowmodeCooldown",
+      "value": "慢速模式 · 还需 %1$s 可发言"
+    },
+    {
+      "name": "link162_slowmodeTopicCooldown",
+      "value": "慢速模式 · 还需 %1$s 可发新话题"
+    },
+    {
+      "name": "link162_slowmodeSection",
+      "value": "慢速模式"
+    },
+    {
+      "name": "link162_slowmodeOff",
+      "value": "关闭"
+    },
+    {
+      "name": "link162_slowmodeSeconds",
+      "value": "%1$s 秒"
+    },
+    {
+      "name": "link162_slowmodeMinutes",
+      "value": "%1$s 分钟"
+    },
+    {
+      "name": "link162_slowmodeHours",
+      "value": "%1$s 小时"
+    },
+    {
+      "name": "link162_topicPostSlowmode",
+      "value": "发新话题间隔"
+    },
+    {
+      "name": "link162_topicReplySlowmode",
+      "value": "话题内回复间隔"
+    },
+    {
+      "name": "link162_messageSlowmode",
+      "value": "发言间隔"
+    },
+    {
+      "name": "link162_slowmodeLimited",
+      "value": "当前已开启慢速模式，冷却结束后再发送。"
+    },
+    {
+      "name": "link162_topicLocked",
+      "value": "该话题已锁定，无法继续回复。"
+    },
+    {
+      "name": "link162_lockTopic",
+      "value": "锁定话题"
+    },
+    {
+      "name": "link162_unlockTopic",
+      "value": "解锁话题"
+    },
+    {
+      "name": "link162_lockTopicFailed",
+      "value": "更新话题锁定状态失败。"
+    },
+    {
+      "name": "link162_lockedBadge",
+      "value": "已锁定"
+    },
+    {
+      "name": "link162_openIndex",
+      "value": "话题"
+    },
+    {
+      "name": "link162_indexTitle",
+      "value": "话题"
+    },
+    {
+      "name": "link162_indexEmptySearch",
+      "value": "没有匹配的话题"
+    },
+    {
+      "name": "link162_openFailed",
+      "value": "无法打开话题，请重试。"
+    },
+    {
+      "name": "link162_sourceUnavailable",
+      "value": "原回复已删除，或你无权查看。"
+    },
+    {
+      "name": "link162_sourceLoading",
+      "value": "正在读取原回复…"
+    },
+    {
+      "name": "link162_replies",
+      "value": "回复"
+    }
+  ]
+}

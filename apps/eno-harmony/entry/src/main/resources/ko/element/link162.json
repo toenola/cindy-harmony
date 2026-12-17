@@ -1,0 +1,208 @@
+{
+  "string": [
+    {
+      "name": "link162_privacyScreen",
+      "value": "연결 중 프라이버시 화면 사용"
+    },
+    {
+      "name": "link162_privacyStarting",
+      "value": "프라이버시 화면 켜는 중"
+    },
+    {
+      "name": "link162_privacyStartFailed",
+      "value": "프라이버시 화면이 켜졌는지 확인할 수 없어 연결을 중지했습니다."
+    },
+    {
+      "name": "link162_privacyStartTimeout",
+      "value": "프라이버시 화면 확인 시간이 초과되어 연결을 중지했습니다."
+    },
+    {
+      "name": "link162_privacyDisable",
+      "value": "프라이버시 화면 설정 끄기"
+    },
+    {
+      "name": "link162_privacyReconnect",
+      "value": "프라이버시 화면 설정이 변경되었습니다. 다시 연결하세요."
+    },
+    {
+      "name": "link162_reconnecting",
+      "value": "다시 연결 중…"
+    },
+    {
+      "name": "link162_idleInstall",
+      "value": "유휴 상태일 때 업데이트 설치"
+    },
+    {
+      "name": "link162_windowStart",
+      "value": "시작 시간"
+    },
+    {
+      "name": "link162_anyTime",
+      "value": "유휴 상태일 때 언제든"
+    },
+    {
+      "name": "link162_windowDuration",
+      "value": "지속 시간"
+    },
+    {
+      "name": "link162_windowHours_one",
+      "value": "%1$s시간"
+    },
+    {
+      "name": "link162_windowHours_other",
+      "value": "%1$s시간"
+    },
+    {
+      "name": "link162_desktopTimeZone",
+      "value": "컴퓨터 시간대: %1$s"
+    },
+    {
+      "name": "link162_savingPolicy",
+      "value": "저장하고 컴퓨터에서 확인 중…"
+    },
+    {
+      "name": "link162_policyUnverified",
+      "value": "저장된 설정을 확인할 수 없습니다. 컴퓨터를 확인한 후 다시 시도하세요."
+    },
+    {
+      "name": "link162_restartUnverified",
+      "value": "재시작 후 실행 버전을 확인할 수 없습니다. 컴퓨터가 다시 연결된 후 확인하세요."
+    },
+    {
+      "name": "link162_installUnverified",
+      "value": "설치 완료를 확인할 수 없습니다. 대상 컴퓨터에서 시스템 권한 확인이나 수동 설치가 필요한지 확인하세요."
+    },
+    {
+      "name": "link162_legacyChannel",
+      "value": "이 컴퓨터에서는 현재 채널의 최신 버전을 확인할 수 없습니다."
+    },
+    {
+      "name": "link162_windowsPermissionHint",
+      "value": "보호된 폴더에 설치된 경우 대상 컴퓨터에서 시스템 권한 확인이 필요할 수 있습니다."
+    },
+    {
+      "name": "link162_linuxPermissionHint",
+      "value": "관리형 Linux 설치에서는 대상 컴퓨터에서 시스템 비밀번호를 요구할 수 있습니다."
+    },
+    {
+      "name": "link162_busyWarning",
+      "value": "해당 기기에서 작업이나 백그라운드 작업이 실행 중입니다. 재개 조건을 충족하는 대화 작업은 업데이트 재시작 후 자동으로 이어서 진행되지만, 백그라운드 명령과 진행 중인 생성은 중단됩니다."
+    },
+    {
+      "name": "link162_pin",
+      "value": "고정"
+    },
+    {
+      "name": "link162_unpin",
+      "value": "고정 해제"
+    },
+    {
+      "name": "link162_pinned",
+      "value": "고정됨"
+    },
+    {
+      "name": "link162_pinFailed",
+      "value": "동반자 고정 상태를 변경하지 못했습니다."
+    },
+    {
+      "name": "link162_slowmodeActive",
+      "value": "느린 모드: %1$s당 1개 메시지"
+    },
+    {
+      "name": "link162_slowmodeTopicActive",
+      "value": "느린 모드: %1$s당 새 주제 1개"
+    },
+    {
+      "name": "link162_slowmodeCooldown",
+      "value": "느린 모드 · %1$s 후 전송 가능"
+    },
+    {
+      "name": "link162_slowmodeTopicCooldown",
+      "value": "느린 모드 · %1$s 후 새 주제 작성 가능"
+    },
+    {
+      "name": "link162_slowmodeSection",
+      "value": "느린 모드"
+    },
+    {
+      "name": "link162_slowmodeOff",
+      "value": "끄기"
+    },
+    {
+      "name": "link162_slowmodeSeconds",
+      "value": "%1$s초"
+    },
+    {
+      "name": "link162_slowmodeMinutes",
+      "value": "%1$s분"
+    },
+    {
+      "name": "link162_slowmodeHours",
+      "value": "%1$s시간"
+    },
+    {
+      "name": "link162_topicPostSlowmode",
+      "value": "새 주제 간격"
+    },
+    {
+      "name": "link162_topicReplySlowmode",
+      "value": "주제 답글 간격"
+    },
+    {
+      "name": "link162_messageSlowmode",
+      "value": "메시지 간격"
+    },
+    {
+      "name": "link162_slowmodeLimited",
+      "value": "느린 모드가 활성화되어 있습니다. 대기 시간이 끝난 뒤 다시 보내세요."
+    },
+    {
+      "name": "link162_topicLocked",
+      "value": "이 주제는 잠겨 있어 더 이상 답글을 달 수 없습니다."
+    },
+    {
+      "name": "link162_lockTopic",
+      "value": "주제 잠그기"
+    },
+    {
+      "name": "link162_unlockTopic",
+      "value": "주제 잠금 해제"
+    },
+    {
+      "name": "link162_lockTopicFailed",
+      "value": "주제 잠금 상태를 업데이트하지 못했습니다."
+    },
+    {
+      "name": "link162_lockedBadge",
+      "value": "잠김"
+    },
+    {
+      "name": "link162_openIndex",
+      "value": "스레드"
+    },
+    {
+      "name": "link162_indexTitle",
+      "value": "스레드"
+    },
+    {
+      "name": "link162_indexEmptySearch",
+      "value": "일치하는 스레드가 없습니다"
+    },
+    {
+      "name": "link162_openFailed",
+      "value": "스레드를 열 수 없습니다. 다시 시도해 주세요."
+    },
+    {
+      "name": "link162_sourceUnavailable",
+      "value": "원래 답글이 삭제되었거나 볼 권한이 없습니다."
+    },
+    {
+      "name": "link162_sourceLoading",
+      "value": "원래 답글을 불러오는 중…"
+    },
+    {
+      "name": "link162_replies",
+      "value": "답글"
+    }
+  ]
+}

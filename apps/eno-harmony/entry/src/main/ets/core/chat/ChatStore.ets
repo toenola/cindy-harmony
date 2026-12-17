@@ -1,9 +1,11 @@
+import { chatSendActivity } from './ChatSendActivity';
+import { activeBotGroupSlowmodeSeconds, canLockBotGroupTopic, computeBotGroupSlowmodeCooldownMs } from './groupCards';
 import { ChatRosterStorage, ChatCachedRoster } from './ChatRosterCache';
 import { ChatConversationSummary, chatConversationSummary } from './ChatConversationSummary';
 import { ChatInviteShares, parseChatInviteReference } from './ChatInvitationStore';
 import { ChatHistory } from './ChatHistory';
 import { chatQuoteBlock } from './ChatQuote';
-import { ChatExecution, executionTopic, chatMessageText, ChatActor, ChatListState, ChatHttpError, ChatDelta, ChatDeltaBatch, ChatMember, ChatRead, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatPending, ChatOutboxStorage, ChatSendBody, ChatRoomPage,
+import { chatDisplayName, ChatExecution, executionTopic, chatMessageText, ChatActor, ChatListState, ChatHttpError, ChatDelta, ChatDeltaBatch, ChatMember, ChatRead, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatPending, ChatOutboxStorage, ChatSendBody, ChatRoomPage,
   validChatId, chatId, chatManager, chatError, compareChatSequence, mergeChatMessages } from './ChatModels';
 import { ChatServerApi } from './ChatServerApi';
 
@@ -54,6 +56,8 @@ export class ChatStore {
   private navigation: number = 0;
   private listeners: Array<() => void> = [];
   private reads: Map<string, Promise<void>> = new Map();
+  private limitedUntil = new Map<string, number>();
+  private lastSent = new Map<string, number>();
   private sends: Set<string> = new Set();
   private enqueuing: Set<string> = new Set();
   private writeTail: Promise<void> = Promise.resolve();
@@ -272,10 +276,62 @@ export class ChatStore {
   /** Persist EXACT bytes before sending. onEnqueued transfers the immutable draft
    * snapshot once, before RPC; later unknown-state write failure never undoes it.
    * Retry uses this body even when membership/quote changed. */
-  async send(body: ChatSendBody, quoteId: string = '', onEnqueued: (() => void) | null = null): Promise<void> {
+  threadRoot(): ChatMessage | undefined {
+    const page = this.page;
+    if (!page?.threadRootId) return undefined;
+    return (this.history?.messages(page.snapshot.room.id) ?? page.snapshot.messages)
+      .find((m: ChatMessage): boolean => m.id === page.threadRootId);
+  }
+
+  canLock(message: ChatMessage, snapshot: ChatSnapshot | undefined = this.page?.snapshot): boolean {
+    if (!snapshot || snapshot.room.kind !== 'group' || snapshot.room.archived || snapshot.room.dissolved_at) return false;
+    const self = snapshot.members.find((m: ChatMember): boolean => m.id === this.me?.actor.id && m.state === 'joined');
+    return canLockBotGroupTopic({ supportsTopicLock: this.capability('groupTopicLock'), chatMode: snapshot.room.chat_mode,
+      viewerRole: self?.role, threadRootId: message.threadRootId, messageAuthorKind: message.author.kind,
+      messageOrigin: message.origin, deleted: message.deleted, locked: message.locked });
+  }
+
+  topicPost(): boolean { return this.page?.snapshot.room.chat_mode === 'topic' && !this.page.threadRootId; }
+
+  interval(): number {
+    const page = this.page;
+    if (!page || page.snapshot.room.kind !== 'group') return 0;
+    const self = page.snapshot.members.find((m: ChatMember): boolean => m.id === this.me?.actor.id);
+    const room = page.snapshot.room;
+    return activeBotGroupSlowmodeSeconds({ supportsSlowmode: this.capability('groupSlowmode'), chatMode: room.chat_mode,
+      threadRootId: page.threadRootId, slowmodeSeconds: room.slowmode_seconds, topicPostSlowmodeSeconds: room.topic_post_slowmode_seconds,
+      viewerRole: self?.role, viewerActorKind: self?.kind });
+  }
+
+  private bucket(room: string, thread: string): string {
+    return room + (!thread && this.page?.snapshot.room.chat_mode === 'topic' ? ':post' : ':message');
+  }
+
+  cooldownDeadline(): number {
+    const page = this.page;
+    const interval = this.interval();
+    if (!page || !interval) return 0;
+    const key = this.bucket(page.snapshot.room.id, page.threadRootId);
+    let sent = this.lastSent.get(key) ?? 0;
+    for (const m of (this.history?.messages(page.snapshot.room.id) ?? page.snapshot.messages).concat(page.messages)) {
+      if (m.authorId !== this.me?.actor.id || m.deleted || m.origin === 'system' ||
+        (page.snapshot.room.chat_mode === 'topic' && !!m.threadRootId === this.topicPost())) continue;
+      sent = Math.max(sent, Date.parse(m.createdAt));
+    }
+    const now = Date.now();
+    return now + computeBotGroupSlowmodeCooldownMs({ intervalSeconds: interval, lastSentAt: sent,
+      serverRetryAt: this.limitedUntil.get(key) ?? 0, now });
+  }
+
+  send(body: ChatSendBody, quoteId: string = '', onEnqueued: (() => void) | null = null): Promise<void> {
+    return chatSendActivity.track(this.sendDraft(body, quoteId, onEnqueued));
+  }
+  private async sendDraft(body: ChatSendBody, quoteId: string = '', onEnqueued: (() => void) | null = null): Promise<void> {
     const page = this.page; if (!page || !this.me) throw new Error('CHAT_NOT_READY');
     if (!body.operationId || (!body.content.length) || this.pending.length >= 100) throw new Error('INVALID_CHAT_SEND');
     if ((body.threadRootId ?? '') !== page.threadRootId) throw new Error('CHAT_TARGET_CHANGED');
+    if (this.threadRoot()?.locked) throw new Error('TOPIC_LOCKED');
+    if (this.cooldownDeadline() > Date.now()) throw new Error('SLOWMODE_LIMITED');
     if (this.pending.some((p: ChatPending): boolean => p.body.operationId === body.operationId)) throw new Error('CHAT_OPERATION_EXISTS');
     const g = this.generation, room = page.snapshot.room.id;
     const snapshot = await this.api.snapshot(room);
@@ -304,7 +360,10 @@ export class ChatStore {
     finally { this.enqueuing.delete(body.operationId); }
     if (this.current(g)) { onEnqueued?.(); await this.deliver(pending); }
   }
-  async retry(operationId: string): Promise<void> {
+  retry(operationId: string): Promise<void> {
+    return chatSendActivity.track(this.retryPending(operationId));
+  }
+  private async retryPending(operationId: string): Promise<void> {
     const item = this.pending.find((p: ChatPending): boolean => p.body.operationId === operationId);
     if (!item || item.owner !== this.owner) throw new Error('OUTBOX_NOT_FOUND');
     if (this.enqueuing.has(operationId)) throw new Error('CHAT_SEND_IN_PROGRESS');
@@ -312,6 +371,7 @@ export class ChatStore {
   }
   private async deliver(item: ChatPending): Promise<void> {
     if (this.sends.has(item.body.operationId) || this.disposed) return;
+    const bucket = this.bucket(item.roomId, item.body.threadRootId ?? '');
     const g = this.generation;
     let accepted = false;
     this.sends.add(item.body.operationId); item.state = 'sending'; this.notify();
@@ -319,6 +379,7 @@ export class ChatStore {
       const message = await this.api.send(item.roomId, item.body);
       if (!this.current(g)) return;
       accepted = true;
+      this.lastSent.set(bucket, Date.now());
       if (this.page?.snapshot.room.id === item.roomId && this.page.threadRootId === (item.body.threadRootId ?? '')) {
         this.page.messages = mergeChatMessages(this.page.messages, [message]);
       }
@@ -328,6 +389,10 @@ export class ChatStore {
       if (!this.current(g)) return;
       if (accepted) { this.error = 'OUTBOX_NOT_SAVED'; throw e instanceof Error ? e : new Error(chatError(e)); }
       // Transport failure is unknown; never auto retry on reconnect or rebuild operationId.
+      if (e instanceof ChatHttpError && e.code === 'SLOWMODE_LIMITED') {
+        const key = e.slowmodeScope ? item.roomId + (e.slowmodeScope === 'topic_post' ? ':post' : ':message') : bucket;
+        this.limitedUntil.set(key, Math.max(e.retryAt, this.limitedUntil.get(key) ?? 0));
+      }
       item.error = chatError(e); item.state = /^HTTP_4(?!08)/.test(item.error) ? 'failed' : 'unknown';
       await this.persist();
     } finally { this.sends.delete(item.body.operationId); if (this.current(g)) this.notify(); }
@@ -403,10 +468,22 @@ export class ChatStore {
     } else {
       if (!manager || snapshot.room.dissolved_at || (snapshot.room.archived && type !== 'restore')) throw new Error('ROLE_REQUIRED');
       actor = manager.id;
-      if (type === 'update' || type === 'archive' || type === 'restore') {
+      if (type === 'lockTopic') {
+        const id = chatId(input['messageId'] as string);
+        const root = page.messages.find((m: ChatMessage): boolean => m.id === id) ?? this.threadRoot();
+        if (!root || root.id !== id || !this.canLock(root, snapshot)) throw new Error('ROLE_REQUIRED');
+        suffix = '/messages/' + id + '/lock';
+        method = 'PATCH';
+        body['locked'] = input['locked'];
+      } else if (type === 'update' || type === 'archive' || type === 'restore') {
         method = 'PATCH'; body['expectedRevision'] = snapshot.room.revision;
         if (type !== 'update') body['archived'] = type === 'archive';
         else {
+          for (const field of ['slowmodeSeconds', 'topicPostSlowmodeSeconds']) {
+            if (input[field] === undefined) continue;
+            if (!this.capability('groupSlowmode')) throw new Error('UNSUPPORTED_OPERATION');
+            body[field] = input[field];
+          }
           ['name', 'topic', 'description'].forEach((key: string): void => { if (input[key] !== undefined) body[key] = input[key]; });
           if (input['allowMemberInvites'] !== undefined && this.capability('groupMemberInvites')) body['allowMemberInvites'] = input['allowMemberInvites'];
           if (input['allowMemberMentionAll'] !== undefined && this.capability('groupMemberMentionAll')) body['allowMemberMentionAll'] = input['allowMemberMentionAll'];
@@ -437,7 +514,9 @@ export class ChatStore {
     prepared.settled = true;
     if (!this.current(g) || nav !== this.navigation) throw new Error('OWNER_CHANGED');
     if (type === 'leave') { this.page = null; this.navigation++; this.notify(); }
-    else await this.refresh().catch((): void => {});
+    else if (type === 'lockTopic' || input['slowmodeSeconds'] !== undefined || input['topicPostSlowmodeSeconds'] !== undefined) {
+      await this.refresh();
+    } else await this.refresh().catch((): void => {});
     return result;
   }
   async revokeInvite(shares: ChatInviteShares, link: string, operationId: string): Promise<void> {
@@ -501,10 +580,13 @@ export class ChatStore {
   topicText(root: ChatMessage, running: string): string {
     const latest = this.latestReplies.get(root.id);
     const parts: string[] = [];
+    const snapshot = this.page?.snapshot;
+    const author = (message: ChatMessage): string => snapshot ?
+      chatDisplayName(snapshot, message.authorId, message.author.name) : message.author.name;
     const activity = this.topicActivity.get(root.id);
     if (activity) parts.push(activity + ' · ' + running);
-    if (latest && !latest.deleted && chatMessageText(latest)) parts.push(latest.author.name + ': ' + chatMessageText(latest).slice(0, 100));
-    parts.push(root.author.name + ': ' + chatMessageText(root).slice(0, 100));
+    if (latest && !latest.deleted && chatMessageText(latest)) parts.push(author(latest) + ': ' + chatMessageText(latest).slice(0, 100));
+    parts.push(author(root) + ': ' + chatMessageText(root).slice(0, 100));
     return parts.join(' · ');
   }
   private noteLatestReply(message: ChatMessage): void {

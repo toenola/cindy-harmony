@@ -1,3 +1,4 @@
+import { conversationPins, PIN_REVISION } from '../core/chat/ConversationPins';
 import { homeCloudRows } from '../core/chat/ChatListPresentation';
 import { CloudHistory } from '../components/companions/CloudHome';
 import { WallpaperLayer } from '../components/WallpaperLayer';
@@ -322,6 +323,10 @@ struct TaskListPage {
   @State private teammateDirectoryKnown: boolean = false;
   @State private visibleTeammates: TeammateRosterEntry[] = [];
   @State private partnerTaskGroups: Map<string, TaskListEntry[]> = new Map();
+  @StorageProp(PIN_REVISION) @Watch('pinsChanged') pinRevision: number = 0;
+  @State private pinnedTeammates: string[] = [];
+  @State private partnerDone: string[] = [];
+  private acknowledgedDone: string[] = [];
   @State private partnerAlerts: string[] = [];
   private partnerClaimedTasks: Set<string> = new Set();
   @State private prSheetOpen: boolean = false;
@@ -3427,6 +3432,13 @@ struct TaskListPage {
     const owner = AppServices.instance.usageCardOwner;
     if (owner === this.teammatePreferenceOwner) return;
     this.teammatePreferenceOwner = owner;
+    conversationPins.load(owner);
+    this.acknowledgedDone = [];
+    if (owner) void AppServices.instance.privateClientStorage.get('partner.done.' + owner, '[]').then((raw: string): void => {
+      if (owner !== this.teammatePreferenceOwner) return;
+      this.acknowledgedDone = Array.from(new Set(this.acknowledgedDone.concat(JSON.parse(raw) as string[]))).slice(0, 500);
+      this.updatePartnerTasks();
+    });
     this.teammateCompact = false;
     const context = this.getUIContext().getHostContext();
     const revision = ++this.teammatePreferenceRevision;
@@ -3577,6 +3589,10 @@ struct TaskListPage {
     const cloud = services.cloudChat.store;
     const rows = homeCloudRows(homeTeammates(this.teammateRoster, allowed, known, directoryLoaded),
       cloud?.me?.capabilities?.['companionHome'] === true ? cloud.actors : []);
+    rows.sort((a: TeammateRosterEntry, b: TeammateRosterEntry): number =>
+      conversationPins.time(b.id, b.deviceId, b) - conversationPins.time(a.id, a.deviceId, a));
+    this.pinnedTeammates = rows.filter((row: TeammateRosterEntry): boolean => conversationPins.time(row.id, row.deviceId, row) > 0)
+      .map((row: TeammateRosterEntry): string => this.teammateKey(row));
     const byKey = new Map<string, TeammateRosterEntry>();
     this.teammateSessionKeys = new Set<string>();
     for (const row of rows) {
@@ -3599,14 +3615,17 @@ struct TaskListPage {
     const claimed = new Set<string>();
     const panel: PartnerPanelRow[] = [];
     const alerts: string[] = [];
+    const done: string[] = [];
     groups.forEach((rows: TaskListEntry[], owner: string): void => {
       rows.forEach((row: TaskListEntry): void => { claimed.add(row.key); });
       const tasks = partnerPanelRows(owner, rows, (entry: TaskListEntry): TaskRightStatusKind =>
         this.partnerTaskStatusKind(entry));
       if (rows.some((entry: TaskListEntry): boolean => partnerNeedsAction(this.taskRightStatusKind(entry)))) alerts.push(owner);
+      if (this.doneKeys(owner, rows).length) done.push(owner);
       panel.push(...tasks);
     });
     AppStorage.setOrCreate(PARTNER_PANEL_ROWS, panel);
+    this.partnerDone = done;
     this.partnerAlerts = alerts;
     this.partnerClaimedTasks = claimed;
     this.partnerTaskGroups = groups;
@@ -3658,6 +3677,38 @@ struct TaskListPage {
     return keys;
   }
 
+  private doneKeys(owner: string, rows: TaskListEntry[]): string[] {
+    return rows.filter((entry: TaskListEntry): boolean => this.taskRightStatusKind(entry) === 'done')
+      .map((entry: TaskListEntry): string => JSON.stringify([owner, entry.deviceId, entry.session.id,
+        entry.session.lastTurnEndedAt || taskActivityAt(entry.session)]))
+      .filter((key: string): boolean => !this.acknowledgedDone.includes(key));
+  }
+
+  private acknowledgeDone(row: TeammateRosterEntry): void {
+    const owner = this.teammateKey(row);
+    const keys = this.doneKeys(owner, this.partnerTaskGroups.get(owner) ?? []);
+    if (!keys.length) return;
+    this.acknowledgedDone = keys.concat(this.acknowledgedDone).slice(0, 500);
+    this.updatePartnerTasks();
+    void AppServices.instance.privateClientStorage.set('partner.done.' + this.teammatePreferenceOwner, JSON.stringify(this.acknowledgedDone));
+  }
+
+  private pinsChanged(): void { this.updateTeammateProjection(true); }
+
+  private toggleCompanionPin(row: TeammateRosterEntry): void {
+    void conversationPins.toggle(row.id, row.deviceId, row).catch((): void => {
+      uiToast(this.getUIContext(), this.v12String('link162_pinFailed'));
+    });
+  }
+
+  @Builder
+  companionMenu(row: TeammateRosterEntry) {
+    Menu() {
+      MenuItem({ content: this.pinnedTeammates.includes(this.teammateKey(row)) ? $r('app.string.link162_unpin') : $r('app.string.link162_pin') })
+        .enabled(!row.hostPin || this.teammateAvatarOnline(row)).onClick(() => this.toggleCompanionPin(row))
+    }
+  }
+
   private openTeammate(row: TeammateRosterEntry): void {
     if (this.bulkMode || !this.pageActive || AppServices.instance.taskAccountTransition.active ||
       !this.visibleTeammateByKey.has(this.teammateKey(row))) return;
@@ -3668,6 +3719,7 @@ struct TaskListPage {
     if (row.cloudActorId) {
       this.cloudHistoryId = row.cloudActorId;
       this.cloudHistoryOpen = true;
+      this.acknowledgeDone(row);
       return;
     }
     hilog.info(0, 'CindyCompanionPerf', 'open_start');
@@ -3682,6 +3734,7 @@ struct TaskListPage {
     services.teammateRoster.expectVisible(row);
     if (this.entrySelected(entry)) services.teammateRoster.noteVisible(row.deviceId, row.session.id);
     this.openSession(entry);
+    this.acknowledgeDone(row);
     hilog.info(0, 'CindyCompanionPerf', 'open_selected ms=%{public}d', Date.now() - start);
     if (this.teammateAvatarOnline(row)) {
       // Existing metadata read is advisory. List snapshot revisions or peer
@@ -4087,7 +4140,8 @@ struct TaskListPage {
 
   private teammateStatusLabel(row: TeammateRosterEntry): string {
     if (this.teammateOfflineDeviceIds().includes(row.deviceId)) return ', ' + this.v12String('v138_offline');
-    const status = taskRightStatusLabelKey(this.teammateStatus(row));
+    const kind = this.teammateStatus(row);
+    const status = taskRightStatusLabelKey(kind === 'done' && !this.partnerDone.includes(this.teammateKey(row)) ? 'time' : kind);
     if (status) return ', ' + this.v12String(status);
     if (row.replyAt > Math.max(0, row.readAt)) return ', ' + this.v12String('v138_unread');
     return '';
@@ -4101,7 +4155,8 @@ struct TaskListPage {
         CompanionStrip({
           online: (row: TeammateRosterEntry): boolean => this.teammateAvatarOnline(row),
           offlineDeviceIds: this.teammateOfflineDeviceIds(),
-          alerts: this.partnerAlerts,
+          alerts: this.partnerAlerts, completedKeys: this.partnerDone, pinnedKeys: this.pinnedTeammates,
+          togglePin: (row: TeammateRosterEntry): void => this.toggleCompanionPin(row),
           statusLabel: (row: TeammateRosterEntry): string => this.teammateStatusLabel(row),
           open: (row: TeammateRosterEntry): void => this.openTeammate(row),
           keys: this.visibleTeammateKeys,
@@ -4166,12 +4221,16 @@ struct TaskListPage {
       Stack({ alignContent: Alignment.TopEnd }) {
         TeammateAvatar({ teammate: $$.row, online: this.teammateAvatarOnline($$.row), diameter: 44 })
           .opacity(this.teammateOfflineDeviceIds().includes($$.row.deviceId) ? 0.55 : 1)
-        if (this.partnerAlerts.includes(homeTeammateKey($$.row))) {
-          Circle().width(10).height(10).fill($r('app.color.project_icon_yellow'))
+        if (this.partnerAlerts.includes(homeTeammateKey($$.row)) || this.partnerDone.includes(homeTeammateKey($$.row))) {
+          Circle().width(10).height(10).fill(this.partnerAlerts.includes(homeTeammateKey($$.row)) ?
+            $r('app.color.project_icon_yellow') : this.taskStatusTint('done'))
             .stroke($r('app.color.bg_page')).strokeWidth(1.5).accessibilityText(this.teammateStatusLabel($$.row))
         }
       }
       Column({ space: 4 }) {
+        if (this.pinnedTeammates.includes(this.teammateKey($$.row))) {
+          Text($r('app.string.link162_pinned')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.accent'))
+        }
         Text($$.row.name)
           .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -4198,6 +4257,7 @@ struct TaskListPage {
       && this.splitLayoutEnabled() ? $r('app.color.bg_chip') : Color.Transparent)
     .borderRadius(UI_RADIUS_CONTAINER)
     .clickEffect(UI_LIST_CLICK_EFFECT)
+    .bindContextMenu(this.companionMenu($$.row), ResponseType.LongPress)
     .onClick(() => this.openTeammate($$.row))
   }
 

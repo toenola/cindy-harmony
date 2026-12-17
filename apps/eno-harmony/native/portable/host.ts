@@ -166,7 +166,7 @@ export async function connect(configText, host) {
       },
       // Mobile's notifyMobileAgentNetNetworkChanged (agentNetRuntime.ts): a route change (lost and back, Wi-Fi <-> cellular) also
       // replaces the relay connection; both gather this phone's candidates again.
-      networkChanged(routeChanged) {guard();if(routeChanged)socket.replaceRelayConnection();else socket.networkChanged();},
+      networkChanged(routeChanged) {guard();if(routeChanged)socket.replaceRelayConnection();else socket.networkChanged({ resetWebRtcBackoff: false });},
       async upload(deviceId,encoded,contentType,sha256,current,onProgress) {
         const check = () => { guard(); current(); };
         check();

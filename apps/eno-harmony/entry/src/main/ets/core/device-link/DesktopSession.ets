@@ -10,6 +10,8 @@ export class DesktopDisplay {
 export class DesktopState {
   displays: DesktopDisplay[] = [];
   display: DesktopDisplay = new DesktopDisplay();
+  windows: boolean = false;
+  privacy: boolean = false;
   controlling: boolean = false;
   canControl: boolean = false;
   clipboard: boolean = false;
@@ -28,6 +30,8 @@ export type DesktopRpc = (request: Record<string, Object>, timeout: number,
   current: () => boolean) => Promise<Object | undefined>;
 
 export function desktopError(cause: string): string {
+  if (cause.includes('DESKTOP_PRIVACY_TIMEOUT')) return 'privacyStartTimeout';
+  if (cause.includes('DESKTOP_PRIVACY_UNAVAILABLE')) return 'privacyStartFailed';
   if (cause.includes('DESKTOP_DISABLED')) return 'disabled';
   if (cause.includes('CHANNEL_NOT_ALLOWED')) return 'update';
   if (cause.includes('DESKTOP_SCREEN_PERMISSION_REQUIRED')) return 'capture';
@@ -54,6 +58,7 @@ export class DesktopSession {
   private idle: number = -1;
   private minutes: number = 5;
   private caps?: Record<string, Object>;
+  readPrivacy: () => Promise<boolean> = async (): Promise<boolean> => true;
   private quality: string = 'auto';
   private fps: number = 30;
   private audio: boolean = false;
@@ -99,9 +104,26 @@ export class DesktopSession {
       this.idleLock = caps['idleLock'] === true;
       const start: Record<string, Object> = { 'op': 'start', 'displayId': display.id };
       if (caps['autoControl'] && caps['canControl']) start['control'] = true;
-      const result = await this.invoke(epoch, start);
+      this.state.windows = caps['platform'] === 'win32';
+      const privacy = this.state.windows && await this.readPrivacy();
+      if (epoch !== this.generation) return;
+      if (privacy) {
+        if (!start['control'] || !caps['privacyScreen'] || !caps['privacyScreenOnStart']) {
+          throw new Error('DESKTOP_PRIVACY_UNAVAILABLE');
+        }
+        start['privacyScreenOnStart'] = true;
+        this.state.phase = 'privacyStarting';
+        this.publish(this.state);
+      }
+      const result = await this.startLease(epoch, start, privacy);
       const lease = readStr(result, 'lease');
       if (epoch !== this.generation) { if (lease) await this.closeLease(lease); return; }
+      if (privacy && (result['privacyActive'] !== true || result['controlling'] !== true || !lease
+        || (result['display'] as DesktopDisplay)?.id !== display.id || result['window'] || result['screen'])) {
+        if (lease) void this.closeLease(lease);
+        throw new Error('DESKTOP_PRIVACY_UNAVAILABLE');
+      }
+      this.state.privacy = privacy;
       if (!lease) throw new Error('DESKTOP_LEASE_EXPIRED');
       this.lease = lease;
       this.state.displays = displays;
@@ -119,11 +141,11 @@ export class DesktopSession {
       let frameBusy = false;
       let pingBusy = false;
       const frame = async (): Promise<void> => {
-        if (this.state.streaming || frameBusy || epoch !== this.generation) return;
+        if (this.state.streaming || this.state.phase === 'reconnecting' || frameBusy || epoch !== this.generation) return;
         frameBusy = true;
         try {
           const response = await this.invoke(epoch, { 'op': 'frame' });
-          if (epoch !== this.generation) return;
+          if (epoch !== this.generation || this.state.streaming || this.state.phase === 'reconnecting') return;
           const jpeg = readStr(response, 'jpeg');
           if (jpeg && jpeg.length <= 240000) {
             this.state.jpeg = 'data:image/jpeg;base64,' + jpeg;
@@ -140,6 +162,10 @@ export class DesktopSession {
         const control = this.controlEpoch;
         try {
           const ping = await this.invoke(epoch, { 'op': 'heartbeat' });
+          if (epoch === this.generation && privacy && ping['controlling'] !== true) {
+            void this.stop('privacyStartFailed');
+            return;
+          }
           if (epoch === this.generation && control === this.controlEpoch && !this.state.pending &&
             this.state.controlling && ping['controlling'] === false) this.setControl(false);
         } catch (e) {
@@ -149,6 +175,40 @@ export class DesktopSession {
       void frame();
       this.configureVideo(this.quality, this.fps, this.audio, this.route);
     } catch (e) { if (epoch === this.generation) void this.stop(desktopError(String(e))); }
+  }
+
+  private async startLease(epoch: number, start: Record<string, Object>, privacy: boolean): Promise<Record<string, Object>> {
+    const request = this.invoke(epoch, start);
+    if (!privacy) return request;
+    let timer = -1;
+    return new Promise<Record<string, Object>>((resolve, reject) => {
+      timer = setTimeout((): void => {
+        timer = -1;
+        reject(new Error('DESKTOP_PRIVACY_TIMEOUT'));
+      }, 12000);
+      request.then((result: Record<string, Object>): void => {
+        if (timer === -1) {
+          const lease = readStr(result, 'lease');
+          if (lease) void this.closeLease(lease);
+          return;
+        }
+        clearTimeout(timer);
+        resolve(result);
+      }, (error: Error): void => {
+        clearTimeout(timer);
+        reject(error);
+      });
+    });
+  }
+
+  videoReconnecting(): void {
+    if (!this.lease) return;
+    this.controlEpoch++;
+    this.state.streaming = false;
+    this.state.videoPath = '';
+    this.state.jpeg = '';
+    this.state.phase = 'reconnecting';
+    this.publish(this.state);
   }
 
   configureVideo(quality: string, fps: number, audio: boolean, route: string): void {
@@ -162,9 +222,14 @@ export class DesktopSession {
   }
 
   videoActive(active: boolean): void {
-    if (!this.lease || this.state.streaming === active) return;
+    if (!this.lease || (this.state.streaming === active && this.state.phase !== 'reconnecting')) return;
     this.state.streaming = active;
-    if (!active) this.state.videoPath = '';
+    this.state.jpeg = '';
+    if (!active) {
+      this.controlEpoch++;
+      this.state.videoPath = '';
+      this.state.phase = 'waiting';
+    }
     else this.state.phase = '';
     this.publish(this.state);
   }
@@ -204,7 +269,7 @@ export class DesktopSession {
   }
 
   async toggleControl(): Promise<void> {
-    if (!this.lease || !this.state.canControl || this.state.pending) return;
+    if (!this.lease || this.state.privacy || this.state.phase === 'reconnecting' || !this.state.canControl || this.state.pending) return;
     const epoch = this.generation;
     this.touch();
     this.state.pending = true;
@@ -216,7 +281,7 @@ export class DesktopSession {
   }
 
   private input(events: Record<string, Object>[]): void {
-    if (!this.lease || !this.state.controlling || this.state.pending) return;
+    if (!this.lease || this.state.phase || !this.state.controlling || this.state.pending) return;
     const epoch = this.generation, control = this.controlEpoch;
     this.touch();
     this.inputChain = this.inputChain.then(async (): Promise<void> => {
@@ -225,13 +290,14 @@ export class DesktopSession {
         await this.invoke(epoch, { 'op': 'input', 'sequence': ++this.sequence, 'events': events });
       } catch (e) {
         if (epoch !== this.generation || control !== this.controlEpoch) return;
-        if (String(e).includes('DESKTOP_INPUT_YIELDED')) this.setControl(false);
+        if (String(e).includes('DESKTOP_INPUT_YIELDED') && !this.state.privacy) this.setControl(false);
         else void this.stop(desktopError(String(e)));
       }
     });
   }
 
   move(dx: number, dy: number): void {
+    if (this.state.phase) return;
     this.x = desktopPoint(this.x + dx);
     this.y = desktopPoint(this.y + dy);
     this.input([{ 'kind': 'move', 'x': this.x, 'y': this.y }]);
@@ -251,7 +317,7 @@ export class DesktopSession {
   text(value: string): void { if (value && value.length <= 4096) this.input([{ 'kind': 'text', 'text': value }]); }
 
   async clipboard(paste: boolean, text: string = ''): Promise<string> {
-    if (!this.lease || !this.state.controlling || !this.state.clipboard) throw new Error('CLIPBOARD_DISABLED');
+    if (!this.lease || this.state.phase || !this.state.controlling || !this.state.clipboard) throw new Error('CLIPBOARD_DISABLED');
     this.touch();
     const epoch = this.generation;
     const request: Record<string, Object> = { 'op': 'clipboard', 'action': paste ? 'paste' : 'copy' };

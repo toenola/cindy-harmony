@@ -61,7 +61,10 @@ export class ChatHistory {
     // Retain exactly the loaded pages and the 100-message metadata window; evict derived oldest pages.
     if (state.pages.length > 40) state.pages = state.pages.slice(-40);
     const ids = new Set(state.snapshot.messages.map((m: ChatMessage): string => m.id));
-    state.pages.forEach((p: ChatCachedPage): void => { p.ids.forEach((id: string): void => { ids.add(id); }); });
+    state.pages.forEach((p: ChatCachedPage): void => {
+      if (p.thread) ids.add(p.thread);
+      p.ids.forEach((id: string): void => { ids.add(id); });
+    });
     state.messages = state.messages.filter((m: ChatMessage): boolean => ids.has(m.id));
     state.snapshot.cursor = state.cursor;
     await this.disk.write(this.owner, room, state); this.check(); this.states.delete(room); this.states.set(room, state);
@@ -118,6 +121,7 @@ export class ChatHistory {
             const merged = JSON.parse(JSON.stringify(previous)) as ChatMessage;
             if ((delta.revision ?? 0) < (previous.revision ?? 0)) continue;
             merged.revision = delta.revision ?? previous.revision; merged.seq = delta.seq ?? previous.seq;
+            if (delta.locked !== undefined) merged.locked = delta.locked;
             if (delta.deleted !== undefined) merged.deleted = delta.deleted;
             if (delta.content !== undefined) merged.content = delta.content;
             if (delta.reactions !== undefined) merged.reactions = delta.reactions;
@@ -158,6 +162,11 @@ export class ChatHistory {
     let result: ChatRoomPage | null = null;
     await this.serial(room, async (): Promise<void> => {
       let state = sync ? await this.ensure(room) : await this.restore(room) ?? await this.bootstrap(room);
+      if (thread && !state.messages.some((m: ChatMessage): boolean => m.id === thread)) {
+        const root = await this.api.message(room, thread);
+        this.check();
+        state.messages = mergeChatMessages(state.messages, [root]);
+      }
       const cached = state.pages.find((p: ChatCachedPage): boolean => p.thread === thread && p.before === before);
       let ids = cached?.ids;
       if (!ids) {

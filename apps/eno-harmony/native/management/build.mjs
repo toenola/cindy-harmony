@@ -3,7 +3,13 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 await build({ absWorkingDir: root, entryPoints: ['native/management/index.ts'], bundle: true, platform: 'neutral',
   format: 'esm', target: 'es2020', minify: true, legalComments: 'none',
+  plugins: [{ name: 'harmony-route', setup(build) {
+    build.onResolve({filter:/^\.\/selfHostedRelayRouting$/}, () => ({
+      path: fileURLToPath(new URL('./route.ts', import.meta.url))
+    }));
+  }}],
   alias: {
+    '@cindy/model-providers/branding': '../../packages/model-providers/src/providerBranding.ts',
     'expo-crypto': './native/management/uuid.ts',
     '@cindy/device-link': './native/management/link.ts',
     '@cindy/device-link-protocol': '../../packages/device-link-protocol/src/index.ts',

@@ -9,6 +9,11 @@ import { RelayRoute } from '../core/device-link/RelayRoute';
 import { uiToast } from '../components/common/UiOverlay';
 
 const PHASES: Record<string, Resource> = {
+  'privacyStarting': $r('app.string.link162_privacyStarting'),
+  'privacyStartFailed': $r('app.string.link162_privacyStartFailed'),
+  'privacyStartTimeout': $r('app.string.link162_privacyStartTimeout'),
+  'privacyReconnect': $r('app.string.link162_privacyReconnect'),
+  'reconnecting': $r('app.string.link162_reconnecting'),
   'connecting': $r('app.string.sys_connecting'),
   'disabled': $r('app.string.sys_disabled'),
   'update': $r('app.string.sys_update'),
@@ -49,6 +54,7 @@ struct DesktopPage {
   @State private highRate: boolean = false;
   @State private sound: boolean = false;
   @State private routeIndex: number = 0;
+  private privacyKey: string = '';
   private active: boolean = false;
   private unsub: Array<() => void> = [];
 
@@ -68,6 +74,8 @@ struct DesktopPage {
       this.view = JSON.parse(JSON.stringify(state)) as DesktopState;
       if (!state.controlling) this.draft = '';
     });
+    this.privacyKey = 'desktop.privacy.' + RelayRoute.instance.cacheScope(app.auth.cacheAccountId) + '.' + device;
+    this.session.readPrivacy = async (): Promise<boolean> => (await app.privateClientStorage.get(this.privacyKey, 'on')) !== 'off';
     this.video.bind(this.session, device, () => app.auth.getAccessToken(),
       () => current() && this.active && app.appInForeground && !RelayRoute.instance.custom);
     this.session.onVideo = (config?: Record<string, Object>): void => this.video.configure(config);
@@ -110,12 +118,22 @@ struct DesktopPage {
       ['auto', 'direct', 'relay'][this.routeIndex]);
   }
 
+  private async setPrivacy(value: boolean): Promise<void> {
+    await this.session?.stop('privacyReconnect');
+    await AppServices.instance.privateClientStorage.set(this.privacyKey, value ? 'on' : 'off');
+  }
+
   @Builder
   mediaOptions() {
     Scroll() {
       Row({ space: 8 }) {
         Text(!this.view.streaming ? $r('app.string.sys_frames') : this.view.videoPath === 'relay' ? $r('app.string.sys_video_relay') :
           this.view.videoPath === 'direct' ? $r('app.string.sys_video_direct') : $r('app.string.sys_video')).fontColor($r('app.color.text_secondary'))
+        if (this.view.windows) {
+          Text($r('app.string.link162_privacyScreen'))
+          Toggle({ type: ToggleType.Switch, isOn: this.view.privacy })
+            .onChange((value: boolean) => { void this.setPrivacy(value); })
+        }
         if (this.view.routing) {
           Select(this.view.turn || this.routeIndex === 2 ?
             [{ value: $r('app.string.sys_route') }, { value: $r('app.string.sys_direct') }, { value: $r('app.string.sys_relay') }] :
@@ -163,7 +181,10 @@ struct DesktopPage {
       } else if (!this.view.streaming) {
         Column({ space: 12 }) {
           Text(PHASES[this.view.phase] ?? '').fontColor($r('app.color.text_secondary'))
-          if (this.view.phase !== 'connecting' && this.view.phase !== 'waiting') {
+          if (this.view.phase === 'privacyStartFailed' || this.view.phase === 'privacyStartTimeout') {
+            UiActionButton({ label: $r('app.string.link162_privacyDisable'), onAction: () => { void this.setPrivacy(false); } })
+          }
+          if (!['connecting', 'waiting', 'privacyStarting', 'reconnecting'].includes(this.view.phase)) {
             UiActionButton({ label: $r('app.string.sys_reconnect'), kind: UiActionKind.Primary, onAction: () => { void this.session?.connect(); } })
           }
         }
@@ -220,14 +241,14 @@ struct DesktopPage {
           .onChange((value: string) => { this.draft = value; })
         UiActionButton({ label: $r('app.string.sys_type'), kind: UiActionKind.Primary, actionEnabled: !!this.draft, onAction: () => { this.session?.text(this.draft); this.draft = ''; } })
       }
-    }.width('100%').layoutWeight(1).enabled(!this.view.pending)
+    }.width('100%').layoutWeight(1).enabled(!this.view.pending && !this.view.phase)
   }
 
   build() {
     Column({ space: 10 }) {
       SettingsHeader({ heading: this.view.display.name || $r('app.string.sys_desktop'), goBack: () => router.back() }) {
         if (this.view.displays.length) {
-          UiActionButton({ label: this.view.controlling ? $r('app.string.sys_view') : $r('app.string.sys_control'), actionEnabled: this.view.canControl && !this.view.pending, onAction: () => { void this.session?.toggleControl(); } })
+          UiActionButton({ label: this.view.controlling ? $r('app.string.sys_view') : $r('app.string.sys_control'), actionEnabled: this.view.canControl && !this.view.pending && !this.view.phase && !this.view.privacy, onAction: () => { void this.session?.toggleControl(); } })
         }
       }
       this.viewer()

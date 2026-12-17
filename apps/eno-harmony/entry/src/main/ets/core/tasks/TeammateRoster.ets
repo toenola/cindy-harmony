@@ -1,5 +1,6 @@
 import { CompanionProfileData, companionProfileClient, loadCompanionProfile } from './CompanionProfile';
-import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
+import { CompanionTopic } from './CompanionTopic';
+import { DlClient, DlError, DlInvokeOptions } from '../device-link/DlClient';
 import { RemoteSession, readNum, readObj, readStr, recordOrEmpty } from './TaskModels';
 import { unwrapInvokeResult } from './TaskStore';
 import {
@@ -7,6 +8,8 @@ import {
 } from './CompanionCreate';
 
 export class TeammateRosterEntry {
+  hostPin: boolean = false;
+  pinnedAt: number = 0;
   cloudActorId: string = "";
   id: string = '';
   deviceId: string = '';
@@ -64,6 +67,8 @@ export function parseTeammateRoster(value: Object | undefined, device: string): 
         }
       }
     }
+    entry.hostPin = typeof display['pinned'] === 'boolean';
+    entry.pinnedAt = display['pinned'] === true ? Math.max(1, readNum(display, 'pinnedAt', 0)) : 0;
     entry.name = readStr(display, 'title') || id;
     entry.session.title = entry.name;
     const avatar = readObj(display, 'avatar');
@@ -91,6 +96,7 @@ export class TeammateRoster {
   private snapshotListeners: Set<(device: string) => void> = new Set();
   private entriesByDevice: Map<string, TeammateRosterEntry[]> = new Map();
   private visibleTargets: Map<string, TeammateRosterEntry> = new Map();
+  private topics = new Map<string, CompanionTopic>();
   private localReadAt: Map<string, number> = new Map();
 
   constructor(client: DlClient, openLink: (device: string) => Promise<void>) {
@@ -104,6 +110,7 @@ export class TeammateRoster {
     this.entriesByDevice.clear();
     this.visibleTargets.clear();
     this.localReadAt.clear();
+    this.topics.clear();
   }
 
   onChanged(listener: (device: string) => void): () => void {
@@ -216,6 +223,69 @@ export class TeammateRoster {
     if (row === undefined) return;
     this.visibleTargets.delete(key);
     void this.markRead(row).catch(() => {});
+  }
+
+  topic(device: string, session: string): CompanionTopic | undefined {
+    return this.topics.get(JSON.stringify([device, session]));
+  }
+
+  async topicIndex(device: string, bot: string, canonical: string): Promise<CompanionTopic[] | undefined> {
+    const revision = this.revision;
+    await this.openLink(device);
+    return await this.readTopics(device, bot, canonical, revision);
+  }
+
+  private async readTopics(device: string, bot: string, canonical: string, revision: number): Promise<CompanionTopic[] | undefined> {
+    const profile = recordOrEmpty(await this.call(device, 'local-db:bots:get', [bot], revision));
+    if (profile['dmThreadsSupported'] !== true || (canonical && profile['canonicalSessionId'] !== canonical)) return undefined;
+    const topics: CompanionTopic[] = [];
+    for (const raw of (profile['sessions'] as Object[]) ?? []) {
+      const session = recordOrEmpty(raw);
+      const root = readObj(session, 'threadRoot');
+      if (session['role'] !== 'thread' || session['status'] !== 'active' || !root['rootSessionId'] || !root['rootClientId']) continue;
+      topics.push({ botId: bot, sessionId: readStr(session, 'id'), rootSessionId: readStr(root, 'rootSessionId'),
+        rootClientId: readStr(root, 'rootClientId') });
+    }
+    return topics;
+  }
+
+  async verifyTopic(device: string, topic: CompanionTopic): Promise<void> {
+    const revision = this.revision;
+    const request = this.request(false, false);
+    request['ref'] = this.resourceRef(topic.botId);
+    const resource = recordOrEmpty(await this.call(device, 'maker:remote-resources:get', [request], revision));
+    const ref = readObj(resource, 'ref');
+    if (ref['collectionId'] !== 'teammates' || ref['kind'] !== 'bot' || ref['id'] !== topic.botId) {
+      throw new DlError('PRECONDITION_FAILED', 'Resource identity changed', false);
+    }
+    for (const item of (resource['blocks'] as Object[]) ?? []) {
+      const block = recordOrEmpty(item);
+      if (block['id'] !== 'invitation' || block['primitive'] !== 'status') continue;
+      const stage = readStr(readObj(block, 'data'), 'stage');
+      if (stage && stage !== 'ready') throw new DlError(stage === 'failed' ? 'PRECONDITION_FAILED' : 'DEVICE_LINK_BUSY',
+        'Resource unavailable', false);
+    }
+    const topics = await this.readTopics(device, topic.botId, '', revision);
+    if (!topics?.some((row: CompanionTopic): boolean => row.sessionId === topic.sessionId &&
+      row.rootClientId === topic.rootClientId && row.rootSessionId === topic.rootSessionId)) {
+      throw new DlError('PRECONDITION_FAILED', 'Resource conversation changed', false);
+    }
+    const session = recordOrEmpty(await this.call(device, 'local-db:sessions:get', [topic.sessionId], revision));
+    if (session['id'] !== topic.sessionId || session['source'] !== 'bot' || session['status'] !== 'active') {
+      throw new DlError('PRECONDITION_FAILED', 'Resource conversation unavailable', false);
+    }
+    this.topics.set(JSON.stringify([device, topic.sessionId]), topic);
+  }
+
+  async pin(row: TeammateRosterEntry, pinned: boolean): Promise<void> {
+    const request = this.request();
+    const input: Record<string, Object> = { 'pinned': pinned };
+    request['resourceRef'] = this.resourceRef(row.id);
+    request['actionId'] = 'pin';
+    request['input'] = input;
+    const reply = recordOrEmpty(await this.invoke(row.deviceId, 'maker:remote-resources:invoke', request));
+    row.pinnedAt = pinned ? readNum(reply, 'pinnedAt', Date.now()) : 0;
+    this.changed(row.deviceId, request);
   }
 
   async markRead(row: TeammateRosterEntry): Promise<void> {

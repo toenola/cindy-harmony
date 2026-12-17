@@ -1,0 +1,208 @@
+{
+  "string": [
+    {
+      "name": "link162_privacyScreen",
+      "value": "连时启隐私画面"
+    },
+    {
+      "name": "link162_privacyStarting",
+      "value": "正启隐私画面"
+    },
+    {
+      "name": "link162_privacyStartFailed",
+      "value": "隐私画面未验，已断连。"
+    },
+    {
+      "name": "link162_privacyStartTimeout",
+      "value": "候验隐私画面逾时，已断连。"
+    },
+    {
+      "name": "link162_privacyDisable",
+      "value": "停用隐私画面"
+    },
+    {
+      "name": "link162_privacyReconnect",
+      "value": "隐私画面之设已易，请复连。"
+    },
+    {
+      "name": "link162_reconnecting",
+      "value": "方重连…"
+    },
+    {
+      "name": "link162_idleInstall",
+      "value": "闲时自装更新"
+    },
+    {
+      "name": "link162_windowStart",
+      "value": "起始之时"
+    },
+    {
+      "name": "link162_anyTime",
+      "value": "闲时不限时辰"
+    },
+    {
+      "name": "link162_windowDuration",
+      "value": "历时"
+    },
+    {
+      "name": "link162_windowHours_one",
+      "value": "%1$s 小时"
+    },
+    {
+      "name": "link162_windowHours_other",
+      "value": "%1$s 小时"
+    },
+    {
+      "name": "link162_desktopTimeZone",
+      "value": "依彼机时区 %1$s"
+    },
+    {
+      "name": "link162_savingPolicy",
+      "value": "方存并向彼机复读…"
+    },
+    {
+      "name": "link162_policyUnverified",
+      "value": "未能确证所设已存。请查彼机后再试。"
+    },
+    {
+      "name": "link162_restartUnverified",
+      "value": "未能核实重启后之现行版次。机复连后可复查。"
+    },
+    {
+      "name": "link162_installUnverified",
+      "value": "未能确证安装既成。请往彼机察看是否须准许权柄或手装。"
+    },
+    {
+      "name": "link162_legacyChannel",
+      "value": "此机暂未能核实今渠之最新版。"
+    },
+    {
+      "name": "link162_windowsPermissionHint",
+      "value": "若装于护目录中，或须于彼机准许权柄。"
+    },
+    {
+      "name": "link162_linuxPermissionHint",
+      "value": "Linux 受管所装者，或须于彼机键入密令。"
+    },
+    {
+      "name": "link162_busyWarning",
+      "value": "此机尚有行务或暗工。合条件之对话事务将于更新重启后自续，幕后指令与在途生成则止。"
+    },
+    {
+      "name": "link162_pin",
+      "value": "置顶"
+    },
+    {
+      "name": "link162_unpin",
+      "value": "解置顶"
+    },
+    {
+      "name": "link162_pinned",
+      "value": "置顶"
+    },
+    {
+      "name": "link162_pinFailed",
+      "value": "同伴置首未能更易"
+    },
+    {
+      "name": "link162_slowmodeActive",
+      "value": "缓言之制：每 %1$s 许发一言"
+    },
+    {
+      "name": "link162_slowmodeTopicActive",
+      "value": "缓言之制：每 %1$s 许立一新题"
+    },
+    {
+      "name": "link162_slowmodeCooldown",
+      "value": "缓言之制 · 尚候 %1$s 可发"
+    },
+    {
+      "name": "link162_slowmodeTopicCooldown",
+      "value": "缓言之制 · 尚候 %1$s 可立新题"
+    },
+    {
+      "name": "link162_slowmodeSection",
+      "value": "缓言之制"
+    },
+    {
+      "name": "link162_slowmodeOff",
+      "value": "关闭"
+    },
+    {
+      "name": "link162_slowmodeSeconds",
+      "value": "%1$s 秒"
+    },
+    {
+      "name": "link162_slowmodeMinutes",
+      "value": "%1$s 分"
+    },
+    {
+      "name": "link162_slowmodeHours",
+      "value": "%1$s 时"
+    },
+    {
+      "name": "link162_topicPostSlowmode",
+      "value": "立新题间隔"
+    },
+    {
+      "name": "link162_topicReplySlowmode",
+      "value": "题内答复间隔"
+    },
+    {
+      "name": "link162_messageSlowmode",
+      "value": "发言间隔"
+    },
+    {
+      "name": "link162_slowmodeLimited",
+      "value": "今行缓言之制，候期满乃可复发。"
+    },
+    {
+      "name": "link162_topicLocked",
+      "value": "此题已封，不可复答。"
+    },
+    {
+      "name": "link162_lockTopic",
+      "value": "封此话题"
+    },
+    {
+      "name": "link162_unlockTopic",
+      "value": "启此话题"
+    },
+    {
+      "name": "link162_lockTopicFailed",
+      "value": "封启话题未果。"
+    },
+    {
+      "name": "link162_lockedBadge",
+      "value": "已封"
+    },
+    {
+      "name": "link162_openIndex",
+      "value": "话题"
+    },
+    {
+      "name": "link162_indexTitle",
+      "value": "话题"
+    },
+    {
+      "name": "link162_indexEmptySearch",
+      "value": "无相合之话题"
+    },
+    {
+      "name": "link162_openFailed",
+      "value": "话题不能打开，请再试。"
+    },
+    {
+      "name": "link162_sourceUnavailable",
+      "value": "原覆已删，或君无权观之。"
+    },
+    {
+      "name": "link162_sourceLoading",
+      "value": "方读原覆…"
+    },
+    {
+      "name": "link162_replies",
+      "value": "覆"
+    }
+  ]
+}

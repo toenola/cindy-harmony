@@ -3,303 +3,336 @@ var __defNormalProp = (obj, key3, value) => key3 in obj ? __defProp(obj, key3, {
 var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "symbol" ? key3 + "" : key3, value);
 
 // entry/src/main/ets/core/device-link/portable/discovery.js
-var L = 2 * 1024 * 1024;
-var Nn = 4 * 1024 * 1024;
-var $ = "local-db:sessions:delete-status:v1";
-var ft = "cindy-oss-attach";
-var ht = "xdt-oss-attach";
-var pr = `${ft}://m/`;
-var fr = `${ht}://m/`;
-var yr = 2 * 1024 ** 3;
-var we = "maker:composer-draft:get";
-var Pe = "maker:composer-draft:list";
-var z = "maker:composer-draft:mutate";
-var Sr = 512 * 1024;
-var Ir = 720 * 60 * 60 * 1e3;
-var vr = 20 * 1024 * 1024;
-var Ce = 3e4;
-var _r = 15 * 6e4;
-var O = "device-link:file-peer";
-var Cr = 1024 * 1024;
-var Or = 16 * 1024;
-var Nr = 2 * 1024 * 1024 * 1024;
-var mt = 5 * 6e4;
-var Dr = 256 * 1024;
-var yt = 60 * 6e4;
-var xr = 4 * 1024 * 1024;
-var Lr = Math.ceil(1048576 / 3) * 4;
-var Oe = "maker:machine:status";
-var j = "device-link:agent-net-switch:v1";
-var Y = "device-link:ssh-access:v1";
-var d = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7";
-var M = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaGP9ZBWsUOAER5H5Zf4eYmzMBURk1Zj2heBDSMKSOi";
-var A = { user: "ubuntu", port: 22, addresses: [{ kind: "public", host: "203.0.113.7" }, { kind: "lan", host: "10.0.0.5" }, { kind: "mdns", host: "studio.local" }], hostKeys: [M] };
-var Fr = { publicKey: { valid: [{ input: d, expected: { publicKey: d, comment: null } }, { input: `${d} dash@laptop
-`, expected: { publicKey: d, comment: "dash@laptop" } }, { input: `  ${M}	work key  `, expected: { publicKey: M, comment: "work key" } }], invalid: ["", `from="10.0.0.1" ${d}`, `command="/bin/true" ${d}`, `${d}
-${M}`, `${d}\r
-\r
-`, `${d} bad\0comment`, "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDP863DXU2kt+JxGl4OIGkm5niIiGGWywhJGTjR7FoN", "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7==", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAQJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7", `${d} ${"x".repeat(4096)}`] }, request: { valid: [{ input: { action: "status" }, expected: { action: "status" } }, { input: { action: "status", future: true }, expected: { action: "status" } }, { input: { action: "enroll", requestId: "enroll-0001", publicKey: d }, expected: { action: "enroll", requestId: "enroll-0001", publicKey: d } }, { input: { action: "withdraw", requestId: "withdraw_0001" }, expected: { action: "withdraw", requestId: "withdraw_0001" } }], invalid: [null, [], { action: "unknown" }, { action: "enroll", requestId: "short", publicKey: d }, { action: "enroll", requestId: "enroll-0001", publicKey: `${d} comment` }, { action: "enroll", requestId: "enroll-0001", publicKey: `${d}
-` }, { action: "enroll", requestId: "enroll-0001", publicKey: `no-pty ${d}` }, { action: "enroll", requestId: "enroll-0001" }, { action: "withdraw", requestId: "has space 0001" }, { action: "withdraw" }] }, status: { valid: [{ input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 42, endpoint: A }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 42, endpoint: A } }, { input: { version: 2, enabled: true, blocked: "NEW_REASON", authorized: false, revision: 0, extra: { a: 1 }, endpoint: { ...A, addresses: [{ kind: "relay", host: "r.example.com" }, { kind: "lan", host: "fd00::5" }] } }, expected: { version: 2, enabled: true, blocked: "UNKNOWN", authorized: false, revision: 0, endpoint: { ...A, addresses: [{ kind: "lan", host: "fd00::5" }] } } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 7, endpoint: { ...A, addresses: [{ kind: "lan", host: `a.local
-ProxyCommand evil` }], hostKeys: [`${d}
-Host *`] } }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 7, endpoint: { ...A, addresses: [], hostKeys: [] } } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: { ...A, user: `root
-Host *` } }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: null } }, { input: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null }, expected: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null } }], invalid: [null, { enabled: "yes", blocked: null, authorized: true, revision: 1, endpoint: null }, { enabled: true, blocked: null, authorized: true, revision: -1, endpoint: null }, { enabled: true, blocked: null, authorized: true, revision: 1.5, endpoint: null }, { enabled: true, blocked: null, revision: 1, endpoint: null }] }, announce: { valid: [{ input: { version: 1, enabled: true, revision: 9, authorized: false }, expected: { version: 1, enabled: true, revision: 9, authorized: false } }, { input: { enabled: false, revision: 0, authorized: false, extra: "x" }, expected: { version: 1, enabled: false, revision: 0, authorized: false } }], invalid: [null, { enabled: true, revision: "9", authorized: false }, { enabled: true, revision: 9 }] } };
-var X = "device-link:peer-app-update:v1";
-var Z = "device-link:remote-settings:v1";
-var J = "device-link:wol:wake:v1";
-var Ne = 15e3;
-var Kr = 15 * 6e4;
-var Q = "device-link:voice:call";
-var B = "device-link:remote-terminal:v1";
-var ee = "provider-group:remote";
-var U = "provider-group:changed";
-var N = "maker:remote-agent:v1";
-var bt = ["claude-code", "codex", "pi"];
-var Yr = [...bt, "acp"];
-var Rt = 512 * 1024;
-var Et = 64 * 1024 * 1024;
-var Xr = Et / Rt;
+var B = 2 * 1024 * 1024;
+var Zn = 4 * 1024 * 1024;
+var Z = "local-db:sessions:delete-status:v1";
+var wt = "cindy-oss-attach";
+var Pt = "xdt-oss-attach";
+var Or = `${wt}://m/`;
+var Nr = `${Pt}://m/`;
+var Br = 2 * 1024 ** 3;
+var xe = "maker:composer-draft:get";
+var Le = "maker:composer-draft:list";
+var J = "maker:composer-draft:mutate";
+var Wr = 512 * 1024;
+var Kr = 720 * 60 * 60 * 1e3;
+var Gr = 20 * 1024 * 1024;
+var Me = 3e4;
+var $r = 15 * 6e4;
+var D = "device-link:file-peer";
+var Xr = 128 * 1024;
 var Zr = 1024 * 1024;
-var Jr = 512 * 1024;
-var Qr = 1536 * 1024;
-var ei = 64 * 1024;
-var ti = 768 * 1024;
-var ni = 3 * 1024 * 1024;
-var ri = 2 * 1024 * 1024;
-var De = "maker:orca:remote-worker:caps";
-var xe = "maker:orca:remote-worker:models";
-var te = "maker:orca:remote-worker:open";
-var Le = "maker:orca:remote-worker:archive";
-var Me = "maker:orca:remote-worker:release";
-var Be = "maker:orca:remote-worker:bridge";
-var Ue = "maker:orca:execution-devices";
-var ne = "maker:task-copy";
-var re = "maker:setup-snapshot";
-var ie = "maker:setup-transfer";
-var li = Math.ceil(716800 / 3) * 4;
-var Fe = "maker:companion-cloud:caps";
-var He = "maker:companion-live:read";
-var Ve = "maker:companion-cloud:targets";
-var oe = "maker:companion-cloud:hand-over";
-var se = "maker:companion-cloud:flush";
-var kt = "maker:remote-resources:manifest";
-var At = "maker:remote-resources:list";
-var St = "maker:remote-resources:get";
-var It = "maker:remote-resources:invoke";
-var qe = [kt, At, St, It];
-var ui = 64 * 1024;
-var Ge = "agent-island:task-activity";
-var ae = "maker:plugin-engines:changed";
-var le = "maker:controlled-plugin-engines:changed";
-var F = 8e3;
-var D = { captureReadyMs: 1e4, platformStatusMs: 8e3, platformHandshakeMs: 13e3, sourcesMs: 5e3, hostMs: 18e3 };
-var ce = D.captureReadyMs + D.platformStatusMs + D.platformHandshakeMs + D.sourcesMs + D.hostMs + 5e3;
-var yi = { iceConfigMs: F, iceConfigBridgeMs: 500, maxCandidates: 128, batchSize: 16, pollMs: 250, exchangeMs: 3e4, disconnectedMs: 5e3, answerMs: ce + 2e3, connectMs: 15e3, legacyGatherMs: 5e3, stableMs: 3e4, retryMs: [1e3, 3e3, 8e3] };
-var Nt = "device-link:subscribe";
-var Dt = "device-link:unsubscribe";
-var xt = "local-db:history:messages";
-var Lt = "local-db:history:query";
-var de = "maker:session:handoff";
-var Mt = "maker:input:session-reference-capability";
-var Bt = "device-link:media:fetch";
-var Ut = "device-link:usage-widget:snapshot:v1";
-var Ft = "device-link:voice:transcribe";
-var Ht = "device-link:voice:credential-sync";
-var Vt = "device-link:telegram:status";
-var qt = "device-link:telegram:set-online";
-var Kt = "device-link:voice:dictionary-learning";
-var Gt = "device-link:voice:dictionary:get";
-var Wt = "device-link:voice:dictionary:mutate";
-var ue = "maker:session:create-and-enqueue";
-var $t = ["maker:create-session", ue, "maker:close-session", "maker:abort-session", "maker:send", "maker:mcp-apps:v1", "maker:answer-plugin-call:v1", de, "maker:steer", "maker:session:prewarm", "maker:list-active", "maker:any-session-in-turn", "maker:session-in-turn", "maker:review:start", Mt, "maker:input:get-projection", "maker:input:enqueue", "maker:input:compact", "maker:compact-session", "maker:input:steer", "maker:input:stop", "maker:input:resume", "maker:images:retry", "maker:input:retry-last-error", "maker:input:clear-error", "maker:input:cancel-usage-limit-wait", "maker:input:remove", "maker:input:update-text", "maker:input:update-content", "maker:input:move", "maker:input:set-expanded", "maker:input:set-interaction-lock", "maker:input:set-edit-lock", "maker:input:set-hold", "maker:input:clear-session", "maker:persist-turn-error-deferred", "maker:resolve-interaction", "maker:get-pending-interactions", "maker:set-model", "maker:switch-session-agent", "maker:get-session-agent-switch-intent", "maker:set-effort", "maker:set-permission-mode", "maker:set-fast-mode", "maker:set-thinking-enabled", "maker:set-plan-mode", "maker:set-context-window-budget", "maker:get-context-window-bounds", "maker:model-context-limit:get", "maker:set-extra-dirs", "maker:set-writable-dirs", "maker:get-session-tree", "maker:navigate-session-tree", "maker:set-session-model-pref", "model-groups:get", "model-groups:resolve", "model-groups:commit", "model-groups:bind-session", "model-groups:unbind-session", "model-groups:get-session-binding", "model-groups:switch-offer", "model-groups:route-note", "maker:get-capabilities", "maker:list-available-agents", "maker:list-plugin-engines", "maker:refresh-plugin-engines", "maker:get-plugin-engine-usage", "maker:get-new-maker-defaults", we, Pe, z, "maker:model-favorites:get", "maker:model-favorites:apply", "maker:worker-roles:get", "maker:worker-roles:apply", "maker:worker-permission-preference", "maker:apply-new-maker-draft-pref", "maker:apply-new-maker-worktree-pref", "maker:get-new-maker-worktree-branch-pref", "maker:apply-new-maker-worktree-branch-pref", "sidebar-settings:get-project-order", "sidebar-settings:apply-project-order", "sidebar-settings:get-project-aliases", "sidebar-settings:set-project-info", "sidebar-settings:get-project-icon-image", "sidebar-settings:get-project-auto-icon", "maker:provider:list", "maker:provider-share:received-catalogs", "maker:model-catalog:read", "maker:git-safety:get", "git-context:get-for-session", "git-context:pr-refs:list", "git-context:pr-refs:list-all", "git-context:pr-refs:manage", "git-context:pr-status", "git-context:mr-status", "git-context:github-read", ...qe, "maker:settings:navigate", "local-db:sessions:list", "local-db:task-tags:execute", "local-db:sessions:get", $, "local-db:sessions:get-many", "local-db:conversations:search", xt, Lt, "local-db:messages:list", "local-db:messages:view", "local-db:messages:work-details", "local-db:messages:view-intent", "local-db:messages:around", "local-db:messages:around-client-id", "local-db:messages:estimatedSessionValue", "local-db:recent-workdirs:list", "local-db:project-aliases:list", "local-db:recent-workdirs:remove", "local-db:sessions:patch-meta", "local-db:sessions:project-archive", "local-db:sessions:discard-unused", "local-db:sessions:interrupted-pending", "local-db:sessions:ack-interrupted", "local-db:messages:dismiss-error", "maker:message:delete", Nt, Dt, Bt, O, ne, re, ie, j, Y, X, Z, J, N, ee, Ft, Ht, Kt, Gt, Wt, Q, B];
-var zt = ["maker:schedule:list", "maker:schedule:get", "maker:schedule:create", "maker:schedule:update", "maker:schedule:delete", "maker:schedule:pause", "maker:schedule:resume", "maker:schedule:run-now", "maker:schedule:list-runs", "maker:schedule:list-sidebar-index-runs", "maker:schedule:list-cost-summaries", "maker:schedule:delete-run", "maker:schedule:get-runtime-state", "maker:schedule:get-inflight-count", "maker:schedule:get-unread-count", "maker:schedule:mark-run-read", "maker:schedule:mark-all-runs-read", "maker:schedule:mark-schedule-runs-read", "maker:schedule:list-templates", "maker:schedule:create-from-template", "maker:schedule:script-capability-status", "maker:schedule:webhook-status", "maker:schedule:webhook-receiver", "maker:schedule:webhook-account", "maker:schedule:webhook-release", "maker:schedule:webhook-restore", "notification:clear-session-attention", Ge, "agent-island:completion-action", "maker:project-automation:reconcile", "maker:project-automation:pending-imports", "maker:project-automation:list-consents", "maker:project-automation:revoke-consent", "maker:project-automation:upsert-schedule", "maker:project-automation:remove-schedule", "maker:worker:create", "maker:worker:project-context", "maker:worker:dispatch-ui-assignment", "maker:worker:list", "maker:worker:switch-focus", "maker:worker:idle", "maker:worker:acknowledge-done", "maker:worker:archive", "maker:worker:update", "maker:team:end", "maker:session:enable-orca", "maker:session:disable-orca", "maker:mark-orca-role", "maker:collaboration-settings:get", "local-db:orca-workflows:get-by-lead", "local-db:orca-workflows:get-by-worker-session", "local-db:orca-workflows:list-workers-by-lead", De, Be, xe, te, Le, Me, Ue, Oe, Fe, He, Ve, oe, se, "maker:rewind:preview", "maker:rewind:commit", "maker:turn-change-set:apply", "maker:fork", "maker:side-chat:v1", "maker:side-chat:list:v1", "maker:fork-strip-encrypted", "maker:generate-title", "maker:regenerate-title", "maker:predict-prompt", "maker:get-context-usage", "maker:get-workflow-progress", "maker:background-task:output-tail", "maker:session-background-tasks:list", "maker:session-background-activity", "maker:agent-task:stop", "maker:session-background-tasks:stop", "local-db:subagent-runs:list", "local-db:subagent-runs:detail", "local-db:subagent-runs:transcript", "maker:pi-subagent:control", "maker:goal:set", "maker:goal:clear", "maker:goal:get-status", "maker:goal:pause", "maker:goal:resume", "maker:goal:update", "maker:agent:status", "maker:agent:binary-version", "maker:auth:get-state", "maker:usage:today", "maker:usage:account", "maker:usage:codex-rate-limits", "maker:subscription-accounts", "maker:subscription-pool:quota", "maker:usage:codex-rate-limit-reset", "maker:usage:codex-reset-auto-use", Ut, "maker:usage:claude-subscription", "maker:usage:xai-subscription", "maker:usage:zhipu-coding-plan", "maker:usage:kimi-coding", "maker:usage:opencode-go", "maker:claude-session-route:get", "maker:usage:model-pricing", "maker:usage:device-rows", "maker:api-key:present", "local-db:bots:list", "local-db:bots:get", "local-db:bots:dm-thread:list", "local-db:bots:dm-thread:ensure", "local-db:bots:autonomy:glance", "maker:bot-delegations:list", "maker:bot-delegation:cancel", "maker:bot-direct-message-thread:get", "maker:memory:get", "maker:memory:get-settings", "maker:list-desktop-commands", "maker:list-agent-commands", "maker:list-agent-skills", "maker:list-customizations", "maker:scan-at-resources", "ghosts:composer-list", "maker:plugins:list", "maker:plugins:get-state", "fs:resolve-path", "fs:resolve-path-batch", "fs:list-dir", "fs:stat-path", "fs:mkdir-p", "file-browser:remote-op", "git-review:remote-op", "text-file:read-preview", "learn:start", "learn:list-runs", "learn:get-proposal-diff", "learn:apply", "learn:discard", "learn:cancel", "desktop-cmd:run", "worktree:detect-cwd", "worktree:list-branches", "worktree:list-sparse-profiles", "worktree:checkout", "worktree:branch-sync-status", "worktree:sync-branch", "worktree:suggest-name", "worktree:create", "worktree:discard-precreated", "worktree:cancel-precreated", "worktree:removal-preview", "worktree:restore-status", "worktree:restore-for-session", Vt, qt];
-var pe = /* @__PURE__ */ new Set(["maker:shared-task", "device-link:plugin-oauth:v3", "device-link:remote-desktop:v1", ...$t, ...zt]);
-var jt = { "maker:review:start": 9e4, "maker:turn-change-set:apply": 9e4, [O]: 3e4, [z]: Ce, "device-link:remote-desktop:v1": ce, "desktop-cmd:run": 4e4, "worktree:create": 3e5, "worktree:restore-for-session": 3e5, "maker:create-session": 12e4, [ue]: 12e4, "worktree:sync-branch": 9e4, "worktree:discard-precreated": 6e4, "worktree:cancel-precreated": 6e4, "maker:compact-session": 11 * 6e4, "maker:predict-prompt": 45e3, "maker:answer-plugin-call:v1": 5 * 6e4 + 3e4, "maker:worker:dispatch-ui-assignment": 65e3, [de]: 65e3, [te]: 6e4, [oe]: 42e4, [se]: 42e4, [re]: 6e4, [ie]: 3e5, [j]: 15e3, [X]: 2e4, [Z]: 3e4, [J]: Ne, "local-db:sessions:list": 12e3, "local-db:sessions:get": 12e3, [$]: 12e3, "local-db:sessions:get-many": 12e3 };
-var Jt = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((e) => `Key${e}`), ..."0123456789".split("").map((e) => `Digit${e}`), ...Array.from({ length: 12 }, (e, o) => `F${o + 1}`), "Enter", "Escape", "Tab", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ControlLeft", "AltLeft", "MetaLeft", "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Semicolon", "Quote", "Backquote", "Comma", "Period", "Slash"];
-var io = new Set(Jt);
-var Mo = 61 * 6e4;
-var Bo = 4 * 1024;
-var Jo = 30 * 6e4;
-var je = /* @__PURE__ */ new Set(["maker:provider:changed", "maker:agents:changed", "maker:model-catalog:changed", U]);
-var Qo = 8 * 1024 * 1024;
-var ls = /* @__PURE__ */ new Set([...je, ae, le]);
-var gs = 4 * 1024 * 1024;
-var ms = 2 * 1024 * 1024;
-var tn = 32 * 1024;
-var nn = 128 * 1024;
-var Es = 4 * 1024 * 1024;
-var rn = 16 * 1024 * 1024;
-var on = 16 * 1024 * 1024;
-var sn = 8 * 1024 * 1024;
-var Ze = 2e3;
-var Je = 5;
-var Qe = 8;
-var an = 5 * 6e4;
-var ln = 8 * 1024 * 1024;
-var As = ln / 2;
-var Os = 4 * 1024;
-var Ns = 4 * 1024 * 1024;
-var Ds = 4 * 1024;
-var dn = ['"source":"pi"', '"source":"codex"', '"agentKind":"codex"', '"agentKind":"pi"', '"remoteContentTruncated":true', '"mobileToolResultProjected":true', "\\n[remote content truncated]", '"outputOmitted":true', '"inputSummary":"', '"processMedia":[', '{"sessionId":"","patch":{"title":"","status":"archived"}}', '{"sessionId":"","activity":{"status":"idle","isRunning":false,"updatedAt":,"unread":false,"title":"","lastMessagePreview":""}}', '{"sessionId":"","status":"idle"}', '{"sessionId":"","status":"running"}', '{"sessionId":""}', '{"type":"done","data":{"type":"result","subtype":"success","is_error":false,"duration_ms":,"num_turns":,"result":"","stop_reason":"end_turn","total_cost_usd":,"usage":{"input_tokens":,"output_tokens":,"cache_read_input_tokens":,"cache_creation_input_tokens":},"modelUsage":{},"requestUsage":{},"usageSegments":[],"usageSegmentsComplete":true},"source":"claude-code"}', '{"type":"status","data":{"status":"Done","tokenUsage":,"contextTokens":,"contextWindow":,"outputTokens":,"durationMs":,"tokenSpeed":,"generationReliable":false,"generationActive":false,"requestUsage":{"epoch":,"models":[{"model":"claude-","inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreateTokens":}]},"isRunning":false},"source":"claude-code"}', '{"type":"usage","data":{"inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreationTokens":,"contextTokens":,"contextWindow":}}', '{"sessionId":"","message":{"id":"","rowid":,"clientId":"","sessionId":"","role":"tool_result","content":"","toolUseId":"toolu_","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"agentKind":"cc","createdAt":"2026-"}}', '"role":"user"', '"role":"thinking"', '"role":"tool_use","content":{"toolName":"","input":{}}', '"role":"assistant"', '{"type":"tool_result_full","data":{"toolUseId":"toolu_","fullText":""}}', '{"type":"tool_result","data":{"summary":"","toolUseIds":["toolu_"]}}', '{"type":"tool_result","data":{"toolUseId":"toolu_","content":"","isError":false},"source":"claude-code"}', '"toolName":"TodoWrite","input":{"todos":[{"content":"","status":"pending","activeForm":""}]}', '"toolName":"Write","input":{"file_path":"","content":""}', '"toolName":"Edit","input":{"file_path":"","old_string":"","new_string":"","replace_all":false}', '"toolName":"Grep","input":{"pattern":"","path":"","output_mode":"content","-n":true}', '"toolName":"Read","input":{"file_path":""}', '{"type":"tool_use","data":{"toolUseId":"toolu_","toolName":"Bash","input":{"command":"","description":""}},"source":"claude-code"}', '{"type":"status","data":{"status":"Generating...","isRunning":true},"source":"claude-code"}', '{"type":"thinking","data":{"stage":"start","blockId":"thinking-","startedAt":}', '{"type":"thinking","data":{"stage":"final","blockId":"thinking-","text":"","durationMs":}', '{"type":"thinking","data":{"stage":"delta","blockId":"thinking-","text":""},"source":"claude-code"', '{"type":"text","data":{"text":"","isFinal":true},"source":"claude-code"', '{"sessionId":"","events":[{"sessionId":"","event":{"type":"text","data":{"text":"","isFinal":false},"source":"claude-code","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"turnOrigin":{"kind":"user"},"turnAttemptToken":},"persistId":""}]}'];
-var et = dn.join("");
-if (!/^[\x20-\x7e]*$/.test(et)) throw new Error("PUSH_TRANSFER_DICTIONARY_V1 must be printable ASCII");
-var Vs = 512 * 1024;
-var pn = 4 * 1024 * 1024;
-var T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-var rt = new Int16Array(128).fill(-1);
-for (let e = 0; e < T.length; e++) rt[T.charCodeAt(e)] = e;
-function he(e) {
-  let o = "";
-  for (let r = 0; r < e.length; r += 3) {
-    let t = e[r], i = e[r + 1], a = e[r + 2];
-    o += T[t >> 2] + T[(t & 3) << 4 | (i ?? 0) >> 4], i !== void 0 && (o += T[(i & 15) << 2 | (a ?? 0) >> 6]), a !== void 0 && (o += T[a & 63]);
+var Jr = 16 * 1024;
+var Qr = 2 * 1024 * 1024 * 1024;
+var Dt = 5 * 6e4;
+var Ot = 256 * 1024;
+var Nt = 60 * 6e4;
+var ei = 4 * 1024 * 1024;
+var ti = Math.ceil(1048576 / 3) * 4;
+var Be = "maker:machine:status";
+var Q = "device-link:agent-net-switch:v1";
+var ee = "device-link:ssh-access:v1";
+var p = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7";
+var U = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaGP9ZBWsUOAER5H5Zf4eYmzMBURk1Zj2heBDSMKSOi";
+var h = { user: "ubuntu", port: 22, addresses: [{ kind: "public", host: "203.0.113.7" }, { kind: "lan", host: "10.0.0.5" }, { kind: "mdns", host: "studio.local" }], hostKeys: [U] };
+var oi = { publicKey: { valid: [{ input: p, expected: { publicKey: p, comment: null } }, { input: `${p} dash@laptop
+`, expected: { publicKey: p, comment: "dash@laptop" } }, { input: `  ${U}	work key  `, expected: { publicKey: U, comment: "work key" } }], invalid: ["", `from="10.0.0.1" ${p}`, `command="/bin/true" ${p}`, `${p}
+${U}`, `${p}\r
+\r
+`, `${p} bad\0comment`, "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDP863DXU2kt+JxGl4OIGkm5niIiGGWywhJGTjR7FoN", "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7==", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAQJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7", `${p} ${"x".repeat(4096)}`] }, request: { valid: [{ input: { action: "status" }, expected: { action: "status" } }, { input: { action: "status", future: true }, expected: { action: "status" } }, { input: { action: "enroll", requestId: "enroll-0001", publicKey: p }, expected: { action: "enroll", requestId: "enroll-0001", publicKey: p } }, { input: { action: "withdraw", requestId: "withdraw_0001" }, expected: { action: "withdraw", requestId: "withdraw_0001" } }], invalid: [null, [], { action: "unknown" }, { action: "enroll", requestId: "short", publicKey: p }, { action: "enroll", requestId: "enroll-0001", publicKey: `${p} comment` }, { action: "enroll", requestId: "enroll-0001", publicKey: `${p}
+` }, { action: "enroll", requestId: "enroll-0001", publicKey: `no-pty ${p}` }, { action: "enroll", requestId: "enroll-0001" }, { action: "withdraw", requestId: "has space 0001" }, { action: "withdraw" }] }, status: { valid: [{ input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 42, endpoint: h }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 42, endpoint: h } }, { input: { version: 2, enabled: true, blocked: "NEW_REASON", authorized: false, revision: 0, extra: { a: 1 }, endpoint: { ...h, addresses: [{ kind: "relay", host: "r.example.com" }, { kind: "lan", host: "fd00::5" }] } }, expected: { version: 2, enabled: true, blocked: "UNKNOWN", authorized: false, revision: 0, endpoint: { ...h, addresses: [{ kind: "lan", host: "fd00::5" }] } } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 7, endpoint: { ...h, addresses: [{ kind: "lan", host: `a.local
+ProxyCommand evil` }], hostKeys: [`${p}
+Host *`] } }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 7, endpoint: { ...h, addresses: [], hostKeys: [] } } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: { ...h, user: `root
+Host *` } }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: null } }, { input: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null }, expected: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 11, endpoint: h, transports: ["quic", "tunnel", "tunnel"] }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 11, endpoint: h, transports: ["tunnel"] } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 12, endpoint: h, transports: "tunnel" }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 12, endpoint: h } }], invalid: [null, { enabled: "yes", blocked: null, authorized: true, revision: 1, endpoint: null }, { enabled: true, blocked: null, authorized: true, revision: -1, endpoint: null }, { enabled: true, blocked: null, authorized: true, revision: 1.5, endpoint: null }, { enabled: true, blocked: null, revision: 1, endpoint: null }] }, announce: { valid: [{ input: { version: 1, enabled: true, revision: 9, authorized: false }, expected: { version: 1, enabled: true, revision: 9, authorized: false } }, { input: { enabled: false, revision: 0, authorized: false, extra: "x" }, expected: { version: 1, enabled: false, revision: 0, authorized: false } }], invalid: [null, { enabled: true, revision: "9", authorized: false }, { enabled: true, revision: 9 }] } };
+var Ue = "device-link:ssh-tunnel:v1";
+var xt = Math.ceil(10922.666666666666) * 4;
+var a = "tunnel_0123456789abcdef";
+var F = "A".repeat(xt - 4) + "AAA=";
+var ai = { request: { valid: [{ input: { action: "open", tunnelId: a }, expected: { action: "open", tunnelId: a } }, { input: { action: "open", tunnelId: a, future: 1 }, expected: { action: "open", tunnelId: a } }, { input: { action: "write", tunnelId: a, seq: 0, data: "U1NILTIuMC0=" }, expected: { action: "write", tunnelId: a, seq: 0, data: "U1NILTIuMC0=" } }, { input: { action: "write", tunnelId: a, seq: 7, data: "AA==" }, expected: { action: "write", tunnelId: a, seq: 7, data: "AA==" } }, { input: { action: "read", tunnelId: a, offset: 0 }, expected: { action: "read", tunnelId: a, offset: 0 } }, { input: { action: "read", tunnelId: a, offset: 65536 }, expected: { action: "read", tunnelId: a, offset: 65536 } }, { input: { action: "close", tunnelId: a }, expected: { action: "close", tunnelId: a } }], invalid: [null, [], { action: "open" }, { action: "open", tunnelId: "short" }, { action: "open", tunnelId: `${a}/../x` }, { action: "connect", tunnelId: a, host: "10.0.0.5", port: 22 }, { action: "write", tunnelId: a, seq: 0, data: "" }, { action: "write", tunnelId: a, seq: -1, data: "AA==" }, { action: "write", tunnelId: a, seq: 1.5, data: "AA==" }, { action: "write", tunnelId: a, seq: 0, data: "AA=" }, { action: "write", tunnelId: a, seq: 0, data: `A
+A=` }, { action: "write", tunnelId: a, seq: 0, data: `${F}AAAA` }, { action: "write", tunnelId: a, seq: 0 }, { action: "read", tunnelId: a }, { action: "read", tunnelId: a, offset: "0" }] }, readReply: { valid: [{ offset: 0, input: { offset: 0, data: "", eof: false }, expected: { offset: 0, data: "", eof: false } }, { offset: 9, input: { offset: 9, data: F, eof: true, extra: 1 }, expected: { offset: 9, data: F, eof: true } }], invalid: [{ offset: 0, input: null }, { offset: 0, input: { offset: 4, data: "", eof: false } }, { offset: 0, input: { offset: 0, data: "", eof: "no" } }, { offset: 0, input: { offset: 0, data: `${F}AAAA`, eof: false } }] } };
+var te = "device-link:peer-app-update:v1";
+var ne = "device-link:remote-settings:v1";
+var re = "device-link:wol:wake:v1";
+var Fe = 15e3;
+var ui = 15 * 6e4;
+var ie = "device-link:voice:call";
+var V = "device-link:remote-terminal:v1";
+var oe = "provider-group:remote";
+var H = "provider-group:changed";
+var L = "maker:remote-agent:v1";
+var Lt = ["claude-code", "codex", "pi"];
+var yi = [...Lt, "acp"];
+var Mt = 512 * 1024;
+var Bt = 64 * 1024 * 1024;
+var bi = Bt / Mt;
+var Ri = 1024 * 1024;
+var Ei = 512 * 1024;
+var ki = 1536 * 1024;
+var Ai = 64 * 1024;
+var Si = 768 * 1024;
+var Ii = 3 * 1024 * 1024;
+var _i = 2 * 1024 * 1024;
+var Ve = "maker:orca:remote-worker:caps";
+var He = "maker:orca:remote-worker:models";
+var se = "maker:orca:remote-worker:open";
+var q = "maker:orca:remote-worker:worktree:v1";
+var qe = "maker:orca:remote-worker:archive";
+var We = "maker:orca:remote-worker:release";
+var Ke = "maker:orca:remote-worker:bridge";
+var Ge = "maker:orca:execution-devices";
+var ae = "maker:task-copy";
+var le = "maker:setup-snapshot";
+var ce = "maker:setup-transfer";
+var Ci = Math.ceil(716800 / 3) * 4;
+var $e = "maker:companion-cloud:caps";
+var ze = "maker:companion-live:read";
+var je = "maker:companion-cloud:targets";
+var de = "maker:companion-cloud:hand-over";
+var ue = "maker:companion-cloud:flush";
+var Ut = "maker:remote-resources:manifest";
+var pe = "maker:remote-resources:list";
+var Ft = "maker:remote-resources:get";
+var Ye = "maker:remote-resources:invoke";
+var Xe = [Ut, pe, Ft, Ye];
+var Ni = 64 * 1024;
+var Je = "agent-island:task-activity";
+var fe = "maker:plugin-engines:changed";
+var he = "maker:controlled-plugin-engines:changed";
+var W = 8e3;
+var M = { captureReadyMs: 1e4, platformStatusMs: 8e3, platformHandshakeMs: 13e3, sourcesMs: 5e3, hostMs: 18e3 };
+var ge = M.captureReadyMs + M.platformStatusMs + M.platformHandshakeMs + M.sourcesMs + M.hostMs + 5e3;
+var Fi = { iceConfigMs: W, iceConfigBridgeMs: 500, maxCandidates: 128, batchSize: 16, pollMs: 250, exchangeMs: 3e4, disconnectedMs: 5e3, answerMs: ge + 2e3, connectMs: 15e3, legacyGatherMs: 5e3, stableMs: 3e4, retryMs: [1e3, 3e3, 8e3] };
+var me = "device-link:ai-virtual-display:v1";
+var et = "device-link:subscribe";
+var jt = "device-link:unsubscribe";
+var Yt = "local-db:history:messages";
+var Xt = "local-db:history:query";
+var ye = "maker:session:handoff";
+var Zt = "maker:input:session-reference-capability";
+var Jt = "device-link:media:fetch";
+var Qt = "device-link:usage-widget:snapshot:v1";
+var en = "device-link:voice:transcribe";
+var tn = "device-link:voice:credential-sync";
+var nn = "device-link:telegram:status";
+var rn = "device-link:telegram:set-online";
+var on = "device-link:voice:dictionary-learning";
+var sn = "device-link:voice:dictionary:get";
+var an = "device-link:voice:dictionary:mutate";
+var be = "maker:session:create-and-enqueue";
+var ln = ["maker:create-session", be, "maker:close-session", "maker:abort-session", "maker:send", "maker:mcp-apps:v1", "maker:answer-plugin-call:v1", ye, "maker:steer", "maker:session:prewarm", "maker:list-active", "maker:any-session-in-turn", "maker:session-in-turn", "maker:review:start", Zt, "maker:input:get-projection", "maker:input:enqueue", "maker:input:compact", "maker:compact-session", "maker:input:steer", "maker:input:stop", "maker:input:resume", "maker:images:retry", "maker:input:retry-last-error", "maker:input:clear-error", "maker:input:cancel-usage-limit-wait", "maker:input:remove", "maker:input:update-text", "maker:input:update-content", "maker:input:move", "maker:input:set-expanded", "maker:input:set-interaction-lock", "maker:input:set-edit-lock", "maker:input:set-hold", "maker:input:clear-session", "maker:persist-turn-error-deferred", "maker:resolve-interaction", "maker:get-pending-interactions", "maker:set-model", "maker:switch-session-agent", "maker:get-session-agent-switch-intent", "maker:set-effort", "maker:set-permission-mode", "maker:set-fast-mode", "maker:set-thinking-enabled", "maker:set-plan-mode", "maker:set-context-window-budget", "maker:get-context-window-bounds", "maker:model-context-limit:get", "maker:set-extra-dirs", "maker:set-writable-dirs", "maker:get-session-tree", "maker:navigate-session-tree", "maker:set-session-model-pref", "model-groups:get", "model-groups:resolve", "model-groups:commit", "model-groups:bind-session", "model-groups:unbind-session", "model-groups:get-session-binding", "model-groups:switch-offer", "model-groups:route-note", "maker:get-capabilities", "maker:list-available-agents", "maker:list-plugin-engines", "maker:refresh-plugin-engines", "maker:get-plugin-engine-usage", "maker:get-new-maker-defaults", xe, Le, J, "maker:model-favorites:get", "maker:model-favorites:apply", "maker:worker-roles:get", "maker:worker-roles:apply", "maker:worker-permission-preference", "maker:apply-new-maker-draft-pref", "maker:apply-new-maker-worktree-pref", "maker:get-new-maker-worktree-branch-pref", "maker:apply-new-maker-worktree-branch-pref", "sidebar-settings:get-project-order", "sidebar-settings:apply-project-order", "sidebar-settings:get-project-aliases", "sidebar-settings:set-project-info", "sidebar-settings:list-project-imports", "sidebar-settings:cancel-project-import", "sidebar-settings:dismiss-project-import", "sidebar-settings:get-project-icon-image", "sidebar-settings:get-project-auto-icon", "maker:provider:list", "maker:provider:models-auto-refresh", "maker:provider-share:received-catalogs", "maker:model-catalog:read", "maker:git-safety:get", "git-context:get-for-session", "git-context:pr-refs:list", "git-context:pr-refs:list-all", "git-context:pr-refs:manage", "git-context:pr-status", "git-context:mr-status", "git-context:github-read", ...Xe, "maker:settings:navigate", "local-db:sessions:list", "local-db:task-tags:execute", "local-db:sessions:get", Z, "local-db:sessions:get-many", "local-db:conversations:search", Yt, Xt, "local-db:messages:list", "local-db:messages:view", "local-db:messages:work-details", "local-db:messages:view-intent", "local-db:messages:around", "local-db:messages:around-client-id", "local-db:messages:estimatedSessionValue", "local-db:recent-workdirs:list", "local-db:project-aliases:list", "local-db:recent-workdirs:remove", "local-db:sessions:patch-meta", "local-db:sessions:project-archive", "local-db:sessions:discard-unused", "local-db:sessions:interrupted-pending", "local-db:sessions:ack-interrupted", "local-db:messages:dismiss-error", "maker:message:delete", et, jt, Jt, D, ae, le, ce, Q, ee, Ue, te, ne, re, L, oe, en, tn, on, sn, an, ie, V];
+var cn = ["maker:schedule:list", "maker:schedule:get", "maker:schedule:create", "maker:schedule:update", "maker:schedule:delete", "maker:schedule:pause", "maker:schedule:resume", "maker:schedule:run-now", "maker:schedule:list-runs", "maker:schedule:list-sidebar-index-runs", "maker:schedule:list-cost-summaries", "maker:schedule:delete-run", "maker:schedule:get-runtime-state", "maker:schedule:get-inflight-count", "maker:schedule:get-unread-count", "maker:schedule:mark-run-read", "maker:schedule:mark-all-runs-read", "maker:schedule:mark-schedule-runs-read", "maker:schedule:list-templates", "maker:schedule:create-from-template", "maker:schedule:script-capability-status", "maker:schedule:webhook-status", "maker:schedule:webhook-receiver", "maker:schedule:webhook-account", "maker:schedule:webhook-release", "maker:schedule:webhook-restore", "notification:clear-session-attention", "notification:mark-session-unread", Je, "agent-island:completion-action", "maker:project-automation:reconcile", "maker:project-automation:pending-imports", "maker:project-automation:list-consents", "maker:project-automation:revoke-consent", "maker:project-automation:upsert-schedule", "maker:project-automation:remove-schedule", "maker:worker:create", "maker:worker:project-context", "maker:worker:dispatch-ui-assignment", "maker:worker:list", "maker:worker:switch-focus", "maker:worker:idle", "maker:worker:acknowledge-done", "maker:worker:archive", "maker:worker:update", "maker:team:end", "maker:session:enable-orca", "maker:session:disable-orca", "maker:mark-orca-role", "maker:collaboration-settings:get", "local-db:orca-workflows:get-by-lead", "local-db:orca-workflows:get-by-worker-session", "local-db:orca-workflows:list-workers-by-lead", Ve, Ke, He, q, se, qe, We, Ge, Be, $e, ze, je, de, ue, "maker:rewind:preview", "maker:rewind:commit", "maker:turn-change-set:apply", "maker:fork", "maker:side-chat:v1", "maker:side-chat:list:v1", "maker:fork-strip-encrypted", "maker:generate-title", "maker:regenerate-title", "maker:predict-prompt", "maker:get-context-usage", "maker:get-workflow-progress", "maker:background-task:output-tail", "maker:session-background-tasks:list", "maker:session-background-activity", "maker:agent-task:stop", "maker:session-background-tasks:stop", "local-db:subagent-runs:list", "local-db:subagent-runs:detail", "local-db:subagent-runs:transcript", "maker:pi-subagent:control", "maker:goal:set", "maker:goal:clear", "maker:goal:get-status", "maker:goal:pause", "maker:goal:resume", "maker:goal:update", "maker:agent:status", "maker:agent:binary-version", "maker:auth:get-state", "maker:usage:today", "maker:usage:account", "maker:usage:codex-rate-limits", "maker:subscription-accounts", "maker:subscription-pool:quota", "maker:usage:codex-rate-limit-reset", "maker:usage:codex-reset-auto-use", Qt, "maker:usage:claude-subscription", "maker:usage:xai-subscription", "maker:usage:zhipu-coding-plan", "maker:usage:kimi-coding", "maker:usage:opencode-go", "maker:claude-session-route:get", "maker:usage:model-pricing", "maker:usage:device-rows", "maker:api-key:present", "local-db:bots:list", "local-db:bots:get", "local-db:bots:dm-thread:list", "local-db:bots:dm-thread:ensure", "local-db:bots:autonomy:glance", "maker:bot-delegations:list", "maker:bot-delegation:cancel", "maker:bot-direct-message-thread:get", "maker:memory:get", "maker:memory:get-settings", "maker:list-desktop-commands", "maker:list-agent-commands", "maker:list-agent-skills", "maker:list-customizations", "maker:scan-at-resources", "ghosts:composer-list", "maker:plugins:list", "maker:plugins:get-state", "fs:resolve-path", "fs:resolve-path-batch", "fs:list-dir", "fs:stat-path", "fs:mkdir-p", "file-browser:remote-op", "git-review:remote-op", "text-file:read-preview", "learn:start", "learn:list-runs", "learn:get-proposal-diff", "learn:apply", "learn:discard", "learn:cancel", "desktop-cmd:run", "worktree:detect-cwd", "worktree:list-branches", "worktree:list-sparse-profiles", "worktree:checkout", "worktree:branch-sync-status", "worktree:sync-branch", "worktree:suggest-name", "worktree:create", "worktree:discard-precreated", "worktree:cancel-precreated", "worktree:removal-preview", "worktree:restore-status", "worktree:restore-for-session", nn, rn];
+var Re = /* @__PURE__ */ new Set(["maker:shared-task", "device-link:plugin-oauth:v3", "device-link:remote-desktop:v1", me, ...ln, ...cn]);
+var dn = { "maker:review:start": 9e4, "maker:turn-change-set:apply": 9e4, [D]: 3e4, [J]: Me, "device-link:remote-desktop:v1": ge, [me]: 15e3, "desktop-cmd:run": 4e4, "worktree:create": 3e5, "worktree:restore-for-session": 3e5, "maker:create-session": 12e4, [be]: 12e4, "worktree:sync-branch": 9e4, "worktree:discard-precreated": 6e4, "worktree:cancel-precreated": 6e4, "maker:compact-session": 11 * 6e4, "maker:predict-prompt": 45e3, "maker:answer-plugin-call:v1": 5 * 6e4 + 3e4, "maker:worker:dispatch-ui-assignment": 65e3, [ye]: 65e3, [q]: 18e4, [se]: 6e4, [de]: 42e4, [ue]: 42e4, [le]: 6e4, [ce]: 3e5, [Q]: 15e3, [te]: 2e4, [ne]: 3e4, [re]: Fe, "local-db:sessions:list": 12e3, "local-db:sessions:get": 12e3, [Z]: 12e3, "local-db:sessions:get-many": 12e3 };
+var hn = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((e) => `Key${e}`), ..."0123456789".split("").map((e) => `Digit${e}`), ...Array.from({ length: 12 }, (e, n) => `F${n + 1}`), "Enter", "Escape", "Tab", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ControlLeft", "AltLeft", "MetaLeft", "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Semicolon", "Quote", "Backquote", "Comma", "Period", "Slash"];
+var Oo = new Set(hn);
+var ys = 61 * 6e4;
+var bs = 4 * 1024;
+var mn = 12;
+var yn = 4;
+var bn = 2;
+var Ds = mn - yn - bn;
+var Ls = 30 * 6e4;
+var rt = /* @__PURE__ */ new Set(["maker:provider:changed", "maker:agents:changed", "maker:model-catalog:changed", H]);
+var Ms = 8 * 1024 * 1024;
+var Gs = /* @__PURE__ */ new Set([...rt, fe, he]);
+var Js = 4 * 1024 * 1024;
+var Qs = 2 * 1024 * 1024;
+var En = 32 * 1024;
+var kn = 128 * 1024;
+var ra = 4 * 1024 * 1024;
+var An = 16 * 1024 * 1024;
+var Sn = 16 * 1024 * 1024;
+var In = 8 * 1024 * 1024;
+var st = 2e3;
+var at = 5;
+var lt = 8;
+var _n = 5 * 6e4;
+var vn = 8 * 1024 * 1024;
+var oa = vn / 2;
+var ha = 4 * 1024;
+var ga = 4 * 1024 * 1024;
+var ma = 4 * 1024;
+var wn = ['"source":"pi"', '"source":"codex"', '"agentKind":"codex"', '"agentKind":"pi"', '"remoteContentTruncated":true', '"mobileToolResultProjected":true', "\\n[remote content truncated]", '"outputOmitted":true', '"inputSummary":"', '"processMedia":[', '{"sessionId":"","patch":{"title":"","status":"archived"}}', '{"sessionId":"","activity":{"status":"idle","isRunning":false,"updatedAt":,"unread":false,"title":"","lastMessagePreview":""}}', '{"sessionId":"","status":"idle"}', '{"sessionId":"","status":"running"}', '{"sessionId":""}', '{"type":"done","data":{"type":"result","subtype":"success","is_error":false,"duration_ms":,"num_turns":,"result":"","stop_reason":"end_turn","total_cost_usd":,"usage":{"input_tokens":,"output_tokens":,"cache_read_input_tokens":,"cache_creation_input_tokens":},"modelUsage":{},"requestUsage":{},"usageSegments":[],"usageSegmentsComplete":true},"source":"claude-code"}', '{"type":"status","data":{"status":"Done","tokenUsage":,"contextTokens":,"contextWindow":,"outputTokens":,"durationMs":,"tokenSpeed":,"generationReliable":false,"generationActive":false,"requestUsage":{"epoch":,"models":[{"model":"claude-","inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreateTokens":}]},"isRunning":false},"source":"claude-code"}', '{"type":"usage","data":{"inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreationTokens":,"contextTokens":,"contextWindow":}}', '{"sessionId":"","message":{"id":"","rowid":,"clientId":"","sessionId":"","role":"tool_result","content":"","toolUseId":"toolu_","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"agentKind":"cc","createdAt":"2026-"}}', '"role":"user"', '"role":"thinking"', '"role":"tool_use","content":{"toolName":"","input":{}}', '"role":"assistant"', '{"type":"tool_result_full","data":{"toolUseId":"toolu_","fullText":""}}', '{"type":"tool_result","data":{"summary":"","toolUseIds":["toolu_"]}}', '{"type":"tool_result","data":{"toolUseId":"toolu_","content":"","isError":false},"source":"claude-code"}', '"toolName":"TodoWrite","input":{"todos":[{"content":"","status":"pending","activeForm":""}]}', '"toolName":"Write","input":{"file_path":"","content":""}', '"toolName":"Edit","input":{"file_path":"","old_string":"","new_string":"","replace_all":false}', '"toolName":"Grep","input":{"pattern":"","path":"","output_mode":"content","-n":true}', '"toolName":"Read","input":{"file_path":""}', '{"type":"tool_use","data":{"toolUseId":"toolu_","toolName":"Bash","input":{"command":"","description":""}},"source":"claude-code"}', '{"type":"status","data":{"status":"Generating...","isRunning":true},"source":"claude-code"}', '{"type":"thinking","data":{"stage":"start","blockId":"thinking-","startedAt":}', '{"type":"thinking","data":{"stage":"final","blockId":"thinking-","text":"","durationMs":}', '{"type":"thinking","data":{"stage":"delta","blockId":"thinking-","text":""},"source":"claude-code"', '{"type":"text","data":{"text":"","isFinal":true},"source":"claude-code"', '{"sessionId":"","events":[{"sessionId":"","event":{"type":"text","data":{"text":"","isFinal":false},"source":"claude-code","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"turnOrigin":{"kind":"user"},"turnAttemptToken":},"persistId":""}]}'];
+var ct = wn.join("");
+if (!/^[\x20-\x7e]*$/.test(ct)) throw new Error("PUSH_TRANSFER_DICTIONARY_V1 must be printable ASCII");
+var Ia = 512 * 1024;
+var Cn = 4 * 1024 * 1024;
+var ke = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+var K = Uint8Array.from(ke, (e) => e.charCodeAt(0));
+var ht = new Int16Array(128).fill(-1);
+for (let e = 0; e < ke.length; e++) ht[ke.charCodeAt(e)] = e;
+var pt = typeof TextEncoder < "u" ? new TextEncoder() : null;
+var ft = 12288;
+function Ae(e) {
+  let n = e.length;
+  if (n === 0) return "";
+  let l = [], t = [];
+  for (let s = 0; s < n; s += ft) {
+    let u = Math.min(n, s + ft);
+    t.length = 0;
+    for (let i = s; i < u; i += 3) {
+      let c = e[i], I = i + 1 < u, _ = i + 2 < u, m = I ? e[i + 1] : 0, O = _ ? e[i + 2] : 0;
+      t.push(K[c >> 2], K[(c & 3) << 4 | m >> 4]), I && t.push(K[(m & 15) << 2 | O >> 6]), _ && t.push(K[O & 63]);
+    }
+    l.push(String.fromCharCode(...t));
   }
-  return o;
+  return l.length === 1 ? l[0] : l.join("");
 }
-function it(e) {
+function gt(e) {
   if (e.length % 4 === 1) return null;
-  let o = new Uint8Array(Math.floor(e.length * 3 / 4)), r = 0, t = 0, i = 0;
-  for (let a = 0; a < e.length; a++) {
-    let l = e.charCodeAt(a), S = l < 128 ? rt[l] : -1;
-    if (S < 0) return null;
-    t = t << 6 | S, r += 6, r >= 8 && (r -= 8, o[i++] = t >> r & 255);
+  let n = new Uint8Array(Math.floor(e.length * 3 / 4)), l = 0, t = 0, s = 0;
+  for (let u = 0; u < e.length; u++) {
+    let i = e.charCodeAt(u), c = i < 128 ? ht[i] : -1;
+    if (c < 0) return null;
+    t = t << 6 | c, l += 6, l >= 8 && (l -= 8, n[s++] = t >> l & 255);
   }
-  return (t & (1 << r) - 1) !== 0 ? null : o;
+  return (t & (1 << l) - 1) !== 0 ? null : n;
 }
-function ge(e) {
-  let o = [];
-  for (let r = 0; r < e.length; r++) {
-    let t = e.charCodeAt(r);
-    if (t >= 55296 && t <= 56319 && r + 1 < e.length) {
-      let i = e.charCodeAt(r + 1);
-      i >= 56320 && i <= 57343 && (t = 65536 + (t - 55296 << 10) + (i - 56320), r++);
+function Se(e) {
+  if (pt) return pt.encode(e);
+  let n = [];
+  for (let l = 0; l < e.length; l++) {
+    let t = e.charCodeAt(l);
+    if (t >= 55296 && t <= 56319 && l + 1 < e.length) {
+      let s = e.charCodeAt(l + 1);
+      s >= 56320 && s <= 57343 && (t = 65536 + (t - 55296 << 10) + (s - 56320), l++);
     }
-    t >= 55296 && t <= 57343 && (t = 65533), t < 128 ? o.push(t) : t < 2048 ? o.push(192 | t >> 6, 128 | t & 63) : t < 65536 ? o.push(224 | t >> 12, 128 | t >> 6 & 63, 128 | t & 63) : o.push(240 | t >> 18, 128 | t >> 12 & 63, 128 | t >> 6 & 63, 128 | t & 63);
+    t >= 55296 && t <= 57343 && (t = 65533), t < 128 ? n.push(t) : t < 2048 ? n.push(192 | t >> 6, 128 | t & 63) : t < 65536 ? n.push(224 | t >> 12, 128 | t >> 6 & 63, 128 | t & 63) : n.push(240 | t >> 18, 128 | t >> 12 & 63, 128 | t >> 6 & 63, 128 | t & 63);
   }
-  return Uint8Array.from(o);
+  return Uint8Array.from(n);
 }
-var bn = 128 * 1024;
-var Ec = 2 * 6e4;
-var kc = 10 * 6e4;
-var Ac = 10 * 6e4;
-var Sc = 512 * 1024;
-var Ic = 128 * 1024;
-var vc = 64 * 1024;
-var _c = 64 * 1024;
-var Tc = 256 * 1024;
-var wc = 16 * 1024;
-var Pc = 16 * 1024 * 1024;
-var Cc = { reconnectBaseMs: 1e3, reconnectMaxMs: 3e4, reconnectStableResetMs: 1e4, pingIntervalMs: 2e4, pongMissLimit: 3, requestTimeoutMs: 3e4, getTokenTimeoutMs: 15e3, handshakeTimeoutMs: 15e3, transportRetryIntervalMs: Ze, transportMaxRetryAttempts: Je, transportRetryPassBudget: Qe, presenceRetryIntervalMs: 500, stalledLinkPendingMaxAgeMs: 6e4, congestionBackoffBaseMs: 5e3, congestionBackoffMaxMs: 3e4, congestionStableResetMs: 15 * 6e4, duplicateIdentityCooldownBaseMs: 5e3, duplicateIdentityCooldownMaxMs: 6e4, duplicateIdentityStreakResetMs: 5 * 6e4 };
-var In = /* @__PURE__ */ new Set(["DESKTOP_VIDEO_BUSY", "DESKTOP_VIDEO_STOPPED", "DESKTOP_VIDEO_UNAVAILABLE"]);
-var Zc = /* @__PURE__ */ new Set([...In, "DESKTOP_VIDEO_TIMEOUT", "DESKTOP_CAPTURE_PENDING", "DESKTOP_AUDIO_UNAVAILABLE", "DESKTOP_SCREEN_PERMISSION_REQUIRED", "DESKTOP_LOCK_SCREEN_SERVICE_REQUIRED", "DESKTOP_DISPLAY_MISSING", "DESKTOP_LEASE_EXPIRED", "DESKTOP_DISABLED", "DESKTOP_STOPPED", "DESKTOP_BUSY", "DESKTOP_UNAVAILABLE", "INVOKE_TIMEOUT", "NOT_CONNECTED", "DEVICE_OFFLINE"]);
-var Td = 64 * 1024;
-var Vd = 5 * 6e4;
-var qd = 30 * 6e4;
-var Kd = 5 * 6e4;
-var ru = 5 * 6e4;
-var Cu = 600 * 1e3;
-var Ou = 45 * 1e3;
-var Nu = 12 * 1e3;
-var xu = 64 * 1024 * 1024;
-var Lu = 48 * 1024;
-var qu = 5 * 6e4;
-var dp = 32 * 1024 * 1024;
-function H(e) {
-  let o = it(e);
-  if (o === null) throw new Error("INVALID_BASE64URL");
-  return o;
+var Mn = 128 * 1024;
+var ld = 2 * 6e4;
+var cd = 10 * 6e4;
+var dd = 10 * 6e4;
+var ud = 512 * 1024;
+var pd = 128 * 1024;
+var fd = 64 * 1024;
+var hd = 64 * 1024;
+var gd = 256 * 1024;
+var md = 16 * 1024;
+var yd = 16 * 1024 * 1024;
+var bd = { reconnectBaseMs: 1e3, reconnectMaxMs: 3e4, reconnectStableResetMs: 1e4, pingIntervalMs: 2e4, pongMissLimit: 3, requestTimeoutMs: 3e4, getTokenTimeoutMs: 15e3, handshakeTimeoutMs: 15e3, transportRetryIntervalMs: st, transportMaxRetryAttempts: at, transportRetryPassBudget: lt, presenceRetryIntervalMs: 500, stalledLinkPendingMaxAgeMs: 6e4, congestionBackoffBaseMs: 5e3, congestionBackoffMaxMs: 3e4, congestionStableResetMs: 15 * 6e4, duplicateIdentityCooldownBaseMs: 5e3, duplicateIdentityCooldownMaxMs: 6e4, duplicateIdentityStreakResetMs: 5 * 6e4 };
+var qn = /* @__PURE__ */ new Set(["DESKTOP_VIDEO_BUSY", "DESKTOP_VIDEO_STOPPED", "DESKTOP_VIDEO_UNAVAILABLE"]);
+var Hd = /* @__PURE__ */ new Set([...qn, "DESKTOP_VIDEO_TIMEOUT", "DESKTOP_CAPTURE_PENDING", "DESKTOP_AUDIO_UNAVAILABLE", "DESKTOP_SCREEN_PERMISSION_REQUIRED", "DESKTOP_LOCK_SCREEN_SERVICE_REQUIRED", "DESKTOP_DISPLAY_MISSING", "DESKTOP_LEASE_EXPIRED", "DESKTOP_DISABLED", "DESKTOP_STOPPED", "DESKTOP_BUSY", "DESKTOP_UNAVAILABLE", "INVOKE_TIMEOUT", "NOT_CONNECTED", "DEVICE_OFFLINE"]);
+var hu = 32 * 1024;
+var bu = 64 * 1024;
+var Nu = 5 * 6e4;
+var xu = 30 * 6e4;
+var Lu = 5 * 6e4;
+var Yu = 5 * 6e4;
+var Ep = 600 * 1e3;
+var kp = 45 * 1e3;
+var Ap = 12 * 1e3;
+var Ip = 64 * 1024 * 1024;
+var _p = 48 * 1024;
+var Op = 5 * 6e4;
+var tf = 32 * 1024 * 1024;
+function G(e) {
+  let n = gt(e);
+  if (n === null) throw new Error("INVALID_BASE64URL");
+  return n;
 }
-var V = he;
-var me = (e) => typeof TextEncoder == "function" ? new TextEncoder().encode(e) : ge(e);
-function ye(e) {
-  if (typeof TextDecoder == "function") return new TextDecoder("utf-8", { fatal: true }).decode(e);
-  let o = [], r = [], t = (i) => {
-    let a = e[i];
-    if (a === void 0 || (a & 192) !== 128) throw new Error("INVALID_UTF8");
-    return a & 63;
+var $ = Ae;
+var mt;
+var yt = null;
+var bt;
+var Rt = null;
+var Ie = (e) => {
+  let n = globalThis.TextEncoder;
+  return typeof n == "function" ? (n !== mt && (mt = n, yt = new n()), yt.encode(e)) : Se(e);
+};
+function _e(e) {
+  let n = globalThis.TextDecoder;
+  if (typeof n == "function") return n !== bt && (bt = n, Rt = new n("utf-8", { fatal: true })), Rt.decode(e);
+  let l = [], t = [], s = (u) => {
+    let i = e[u];
+    if (i === void 0 || (i & 192) !== 128) throw new Error("INVALID_UTF8");
+    return i & 63;
   };
-  for (let i = 0; i < e.length; ) {
-    let a = e[i++], l;
-    if (a < 128) l = a;
-    else if (a >= 194 && a <= 223) l = (a & 31) << 6 | t(i++);
-    else if (a >= 224 && a <= 239) {
-      let S = t(i++), x = t(i++);
-      if (l = (a & 15) << 12 | S << 6 | x, l < 2048 || l >= 55296 && l <= 57343) throw new Error("INVALID_UTF8");
-    } else if (a >= 240 && a <= 244) {
-      if (l = (a & 7) << 18 | t(i++) << 12 | t(i++) << 6 | t(i++), l < 65536 || l > 1114111) throw new Error("INVALID_UTF8");
+  for (let u = 0; u < e.length; ) {
+    let i = e[u++], c;
+    if (i < 128) c = i;
+    else if (i >= 194 && i <= 223) c = (i & 31) << 6 | s(u++);
+    else if (i >= 224 && i <= 239) {
+      let I = s(u++), _ = s(u++);
+      if (c = (i & 15) << 12 | I << 6 | _, c < 2048 || c >= 55296 && c <= 57343) throw new Error("INVALID_UTF8");
+    } else if (i >= 240 && i <= 244) {
+      if (c = (i & 7) << 18 | s(u++) << 12 | s(u++) << 6 | s(u++), c < 65536 || c > 1114111) throw new Error("INVALID_UTF8");
     } else throw new Error("INVALID_UTF8");
-    l <= 65535 ? r.push(l) : (l -= 65536, r.push(55296 | l >>> 10, 56320 | l & 1023)), r.length >= 4096 && (o.push(String.fromCharCode(...r)), r.length = 0);
+    c <= 65535 ? t.push(c) : (c -= 65536, t.push(55296 | c >>> 10, 56320 | c & 1023)), t.length >= 4096 && (l.push(String.fromCharCode(...t)), t.length = 0);
   }
-  return r.length && o.push(String.fromCharCode(...r)), o.join("");
+  return t.length && l.push(String.fromCharCode(...t)), l.join("");
 }
-function yh(e, o, r, t) {
-  let i = t(), l = { identity: o({ op: "identity" }), random: async () => o({ op: "random" }), sign: async (c) => o({ op: "sign", text: c }) }, S = { ed25519Verify: (c, f, I) => o({ op: "verify", key: V(c), text: ye(f), signature: V(I) }) === true }, x = (c) => JSON.stringify(["cindy-agent-net-lan/2", c.network, c.device, c.key, c.port, c.at, c.nonce]);
-  function be(c, f, I, ot = () => f) {
-    let h = false, Ee = false, P, q, ke, v = /* @__PURE__ */ new Map();
-    async function Ae() {
-      I();
-      let u = ot();
-      if (u.identity.signingKey !== f.identity.signingKey || u.identity.transportKey !== f.identity.transportKey) throw new Error("AGENT_NET_IDENTITY_CHANGED");
-      let g = { v: 2, network: c.networkId, device: f.identity.deviceId, key: f.identity.transportKey, port: c.port, at: Date.now(), nonce: (await u.random()).slice(0, 16) }, m = { ...g, signature: await u.sign(x(g)) };
-      I();
-      let n = V(me(JSON.stringify(m))), E = {};
-      if (n.length > 1600) throw new Error("AGENT_NET_DISCOVERY_RECORD_TOO_LARGE");
-      for (let y = 0; y * 200 < n.length; y++) E["b" + y] = n.slice(y * 200, (y + 1) * 200);
-      return JSON.stringify(E);
+function fg(e, n, l, t) {
+  let s = t(), i = { identity: n({ op: "identity" }), random: async () => n({ op: "random" }), sign: async (d) => n({ op: "sign", text: d }) }, c = { ed25519Verify: (d, y, w) => n({ op: "verify", key: $(d), text: _e(y), signature: $(w) }) === true }, I = (d) => JSON.stringify(["cindy-agent-net-lan/2", d.network, d.device, d.key, d.port, d.at, d.nonce]);
+  function _(d, y, w, Et = () => y) {
+    let b = false, ve = false, N, z, Te, P = /* @__PURE__ */ new Map();
+    async function we() {
+      w();
+      let f = Et();
+      if (f.identity.signingKey !== y.identity.signingKey || f.identity.transportKey !== y.identity.transportKey) throw new Error("AGENT_NET_IDENTITY_CHANGED");
+      let R = { v: 2, network: d.networkId, device: y.identity.deviceId, key: y.identity.transportKey, port: d.port, at: Date.now(), nonce: (await f.random()).slice(0, 16) }, E = { ...R, signature: await f.sign(I(R)) };
+      w();
+      let r = $(Ie(JSON.stringify(E))), v = {};
+      if (r.length > 1600) throw new Error("AGENT_NET_DISCOVERY_RECORD_TOO_LARGE");
+      for (let k = 0; k * 200 < r.length; k++) v["b" + k] = r.slice(k * 200, (k + 1) * 200);
+      return JSON.stringify(v);
     }
-    let K = () => {
-      h || (h = true, q && clearInterval(q), ke?.remove(), v.clear(), P && i?.stopLan?.(P).catch(() => {
+    let j = () => {
+      b || (b = true, z && clearInterval(z), Te?.remove(), P.clear(), N && s?.stopLan?.(N).catch(() => {
       }));
     };
     return { start: () => {
-      Ee || h || !i?.startLan || (Ee = true, ke = i.addListener("onLanService", (u) => {
-        if (!(h || u.id !== P)) try {
-          if (I(), !u.txt || Object.keys(u.txt).length > 8 || !Array.isArray(u.addresses)) return;
-          let g = [];
-          for (let p = 0; p < 8 && u.txt["b" + p] !== void 0; p++) {
-            let C = u.txt["b" + p];
-            if (typeof C != "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(C)) return;
-            g.push(C);
+      ve || b || !s?.startLan || (ve = true, Te = s.addListener("onLanService", (f) => {
+        if (!(b || f.id !== N)) try {
+          if (w(), !f.txt || Object.keys(f.txt).length > 8 || !Array.isArray(f.addresses)) return;
+          let R = [];
+          for (let g = 0; g < 8 && f.txt["b" + g] !== void 0; g++) {
+            let x = f.txt["b" + g];
+            if (typeof x != "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(x)) return;
+            R.push(x);
           }
-          let m = H(g.join(""));
-          if (m.length > 1024) return;
-          let n = JSON.parse(ye(m));
-          if (Object.keys(n).length !== 8 || n.v !== 2 || n.network !== c.networkId || n.device === f.identity.deviceId || typeof n.device != "string" || typeof n.key != "string" || typeof n.signature != "string" || typeof n.nonce != "string" || !/^[A-Za-z0-9_-]{16}$/.test(n.nonce) || !Number.isSafeInteger(n.at) || Math.abs(Date.now() - n.at) > 15e3 || n.port !== u.port || !Number.isInteger(n.port) || n.port < 1 || n.port > 65535) return;
-          let E = c.certificateFor(n.device);
-          if (!E || E.transportKey !== n.key || E.networkId !== n.network || !S.ed25519Verify(H(E.signingKey), me(x(n)), H(n.signature))) return;
-          let y = u.addresses.slice(0, 16).find((p) => typeof p == "string" && /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(p));
-          if (!y) return;
-          let Se = n.device + ":" + n.nonce;
-          for (let [p, C] of v) Date.now() - C > 15e3 && v.delete(p);
-          if (v.has(Se) || v.size >= 512) return;
-          v.set(Se, Date.now()), c.onCandidate(n.device, { address: y, port: n.port });
+          let E = G(R.join(""));
+          if (E.length > 1024) return;
+          let r = JSON.parse(_e(E));
+          if (Object.keys(r).length !== 8 || r.v !== 2 || r.network !== d.networkId || r.device === y.identity.deviceId || typeof r.device != "string" || typeof r.key != "string" || typeof r.signature != "string" || typeof r.nonce != "string" || !/^[A-Za-z0-9_-]{16}$/.test(r.nonce) || !Number.isSafeInteger(r.at) || Math.abs(Date.now() - r.at) > 15e3 || r.port !== f.port || !Number.isInteger(r.port) || r.port < 1 || r.port > 65535) return;
+          let v = d.certificateFor(r.device);
+          if (!v || v.transportKey !== r.key || v.networkId !== r.network || !c.ed25519Verify(G(v.signingKey), Ie(I(r)), G(r.signature))) return;
+          let k = f.addresses.slice(0, 16).find((g) => typeof g == "string" && /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(g));
+          if (!k) return;
+          let Pe = r.device + ":" + r.nonce;
+          for (let [g, x] of P) Date.now() - x > 15e3 && P.delete(g);
+          if (P.has(Pe) || P.size >= 512) return;
+          P.set(Pe, Date.now()), d.onCandidate(r.device, { address: k, port: r.port });
         } catch {
         }
       }), (async () => {
-        let u = await Ae();
-        if (h) return;
-        let g = await i.startLan(c.port, u);
-        if (h) {
-          await i.stopLan?.(g);
+        let f = await we();
+        if (b) return;
+        let R = await s.startLan(d.port, f);
+        if (b) {
+          await s.stopLan?.(R);
           return;
         }
-        P = g, I();
-        let m = false;
-        q = setInterval(() => {
-          m || h || (m = true, (async () => {
-            let n = await Ae();
-            h || await i.updateLan?.(P, n);
-          })().catch(K).finally(() => {
-            m = false;
+        N = R, w();
+        let E = false;
+        z = setInterval(() => {
+          E || b || (E = true, (async () => {
+            let r = await we();
+            b || await s.updateLan?.(N, r);
+          })().catch(j).finally(() => {
+            E = false;
           }));
         }, 5e3);
-      })().catch(K));
-    }, close: K };
+      })().catch(j));
+    }, close: j };
   }
-  let w = be(e, l, r), Re = false;
-  return { start: () => w.start(), close() {
-    Re = true, w.close();
-  }, updatePort(c) {
-    Re || e.port === c || (w.close(), e.port = c, i = t(), w = be(e, l, r), w.start());
+  let m = _(e, i, l), O = false;
+  return { start: () => m.start(), close() {
+    O = true, m.close();
+  }, updatePort(d) {
+    O || e.port === d || (m.close(), e.port = d, s = t(), m = _(e, i, l), m.start());
   } };
 }
 
@@ -404,7 +437,8 @@ function peerAttachmentFinishTimeoutMs(size) {
   return 15e3 + Math.ceil(Math.max(0, size) / (20 * 1024 ** 2)) * 1e3;
 }
 var PEER_ATTACHMENT_STREAM_WINDOW = 3;
-async function uploadPeerAttachment(metadata, read, invoke, check2, onProgress, stream = false) {
+async function uploadPeerAttachment(metadata, read, invoke, check2, onProgress, stream = false, assertDeliveryCurrent) {
+  let committed = false;
   check2();
   const { ticket } = await invoke({ op: "begin", ...metadata });
   if (typeof ticket !== "string" || !/^[a-f0-9-]{36}$/.test(ticket))
@@ -425,6 +459,7 @@ async function uploadPeerAttachment(metadata, read, invoke, check2, onProgress, 
       check2();
       while (inFlight.length >= window || failed && inFlight.length)
         await settleOldest();
+      if (assertDeliveryCurrent) check2();
       const write = (stream ? invoke({ op: "write", ticket, offset }, writeTimeoutMs, data) : invoke({ op: "write", ticket, offset, data })).then(() => end);
       write.catch(() => {
         failed = true;
@@ -437,11 +472,13 @@ async function uploadPeerAttachment(metadata, read, invoke, check2, onProgress, 
       { op: "finish", ticket },
       peerAttachmentFinishTimeoutMs(metadata.size)
     );
-    check2();
+    committed = true;
+    (assertDeliveryCurrent ?? check2)();
     return buildPeerAttachmentRef({ ...metadata, ticket });
   } catch (error) {
-    void invoke({ op: "cancel", ticket }).catch(() => {
-    });
+    if (!committed || !assertDeliveryCurrent)
+      void invoke({ op: "cancel", ticket }).catch(() => {
+      });
     throw error;
   }
 }
@@ -451,6 +488,7 @@ var RPC_BODY_MAX_BYTES = 1024 * 1024;
 
 // ../../packages/device-link/src/filePeer.ts
 var FILE_PEER_CHANNEL = "device-link:file-peer";
+var FILE_PEER_START_BYTES = 128 * 1024;
 var FILE_PEER_RANGE_BYTES = 1024 * 1024;
 var FILE_PEER_CHUNK_BYTES = 16 * 1024;
 var FILE_PEER_MAX_BYTES = 2 * 1024 * 1024 * 1024;
@@ -732,6 +770,14 @@ Host *`] }
       {
         input: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null },
         expected: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null }
+      },
+      {
+        input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 11, endpoint: ENDPOINT, transports: ["quic", "tunnel", "tunnel"] },
+        expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 11, endpoint: ENDPOINT, transports: ["tunnel"] }
+      },
+      {
+        input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 12, endpoint: ENDPOINT, transports: "tunnel" },
+        expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 12, endpoint: ENDPOINT }
       }
     ],
     invalid: [
@@ -748,6 +794,55 @@ Host *`] }
       { input: { enabled: false, revision: 0, authorized: false, extra: "x" }, expected: { version: 1, enabled: false, revision: 0, authorized: false } }
     ],
     invalid: [null, { enabled: true, revision: "9", authorized: false }, { enabled: true, revision: 9 }]
+  }
+};
+
+// ../../packages/device-link/src/sshTunnel.ts
+var SSH_TUNNEL_CHANNEL = "device-link:ssh-tunnel:v1";
+var SSH_TUNNEL_MAX_CHUNK_BYTES = 32 * 1024;
+var MAX_CHUNK_CHARS = Math.ceil(SSH_TUNNEL_MAX_CHUNK_BYTES / 3) * 4;
+var ID = "tunnel_0123456789abcdef";
+var FULL_CHUNK = "A".repeat(MAX_CHUNK_CHARS - 4) + "AAA=";
+var SSH_TUNNEL_EXAMPLES = {
+  request: {
+    valid: [
+      { input: { action: "open", tunnelId: ID }, expected: { action: "open", tunnelId: ID } },
+      { input: { action: "open", tunnelId: ID, future: 1 }, expected: { action: "open", tunnelId: ID } },
+      { input: { action: "write", tunnelId: ID, seq: 0, data: "U1NILTIuMC0=" }, expected: { action: "write", tunnelId: ID, seq: 0, data: "U1NILTIuMC0=" } },
+      { input: { action: "write", tunnelId: ID, seq: 7, data: "AA==" }, expected: { action: "write", tunnelId: ID, seq: 7, data: "AA==" } },
+      { input: { action: "read", tunnelId: ID, offset: 0 }, expected: { action: "read", tunnelId: ID, offset: 0 } },
+      { input: { action: "read", tunnelId: ID, offset: 65536 }, expected: { action: "read", tunnelId: ID, offset: 65536 } },
+      { input: { action: "close", tunnelId: ID }, expected: { action: "close", tunnelId: ID } }
+    ],
+    invalid: [
+      null,
+      [],
+      { action: "open" },
+      { action: "open", tunnelId: "short" },
+      { action: "open", tunnelId: `${ID}/../x` },
+      { action: "connect", tunnelId: ID, host: "10.0.0.5", port: 22 },
+      { action: "write", tunnelId: ID, seq: 0, data: "" },
+      { action: "write", tunnelId: ID, seq: -1, data: "AA==" },
+      { action: "write", tunnelId: ID, seq: 1.5, data: "AA==" },
+      { action: "write", tunnelId: ID, seq: 0, data: "AA=" },
+      { action: "write", tunnelId: ID, seq: 0, data: "A\nA=" },
+      { action: "write", tunnelId: ID, seq: 0, data: `${FULL_CHUNK}AAAA` },
+      { action: "write", tunnelId: ID, seq: 0 },
+      { action: "read", tunnelId: ID },
+      { action: "read", tunnelId: ID, offset: "0" }
+    ]
+  },
+  readReply: {
+    valid: [
+      { offset: 0, input: { offset: 0, data: "", eof: false }, expected: { offset: 0, data: "", eof: false } },
+      { offset: 9, input: { offset: 9, data: FULL_CHUNK, eof: true, extra: 1 }, expected: { offset: 9, data: FULL_CHUNK, eof: true } }
+    ],
+    invalid: [
+      { offset: 0, input: null },
+      { offset: 0, input: { offset: 4, data: "", eof: false } },
+      { offset: 0, input: { offset: 0, data: "", eof: "no" } },
+      { offset: 0, input: { offset: 0, data: `${FULL_CHUNK}AAAA`, eof: false } }
+    ]
   }
 };
 
@@ -798,6 +893,7 @@ var READ_RESULT_ACCEPT_BYTES = 2 * 1024 * 1024;
 var ORCA_REMOTE_WORKER_CAPS_CHANNEL = "maker:orca:remote-worker:caps";
 var ORCA_REMOTE_WORKER_MODELS_CHANNEL = "maker:orca:remote-worker:models";
 var ORCA_REMOTE_WORKER_OPEN_CHANNEL = "maker:orca:remote-worker:open";
+var ORCA_REMOTE_WORKER_WORKTREE_CHANNEL = "maker:orca:remote-worker:worktree:v1";
 var ORCA_REMOTE_WORKER_ARCHIVE_CHANNEL = "maker:orca:remote-worker:archive";
 var ORCA_REMOTE_WORKER_RELEASE_CHANNEL = "maker:orca:remote-worker:release";
 var ORCA_REMOTE_WORKER_BRIDGE_CHANNEL = "maker:orca:remote-worker:bridge";
@@ -887,6 +983,10 @@ var REMOTE_DESKTOP_NETWORK = {
   stableMs: 3e4,
   retryMs: [1e3, 3e3, 8e3]
 };
+
+// ../../packages/device-link/src/aiVirtualDisplay.ts
+var AI_VIRTUAL_DISPLAY_CHANNEL = "device-link:ai-virtual-display:v1";
+var AI_VIRTUAL_DISPLAY_TIMEOUT_MS = 15e3;
 
 // ../../packages/device-link/src/allowlist.ts
 var DL_SUBSCRIBE_CHANNEL = "device-link:subscribe";
@@ -990,9 +1090,13 @@ var CORE_INVOKE_CHANNELS = [
   "sidebar-settings:apply-project-order",
   "sidebar-settings:get-project-aliases",
   "sidebar-settings:set-project-info",
+  "sidebar-settings:list-project-imports",
+  "sidebar-settings:cancel-project-import",
+  "sidebar-settings:dismiss-project-import",
   "sidebar-settings:get-project-icon-image",
   "sidebar-settings:get-project-auto-icon",
   "maker:provider:list",
+  "maker:provider:models-auto-refresh",
   "maker:provider-share:received-catalogs",
   "maker:model-catalog:read",
   "maker:git-safety:get",
@@ -1039,6 +1143,7 @@ var CORE_INVOKE_CHANNELS = [
   SETUP_TRANSFER_CHANNEL,
   AGENT_NET_SWITCH_CHANNEL,
   SSH_ACCESS_CHANNEL,
+  SSH_TUNNEL_CHANNEL,
   PEER_APP_UPDATE_CHANNEL,
   DEVICE_REMOTE_SETTINGS_CHANNEL,
   WOL_WAKE_CHANNEL,
@@ -1080,6 +1185,7 @@ var EXTENDED_INVOKE_CHANNELS = [
   "maker:schedule:webhook-release",
   "maker:schedule:webhook-restore",
   "notification:clear-session-attention",
+  "notification:mark-session-unread",
   TASK_ACTIVITY_SNAPSHOT,
   "agent-island:completion-action",
   "maker:project-automation:reconcile",
@@ -1108,6 +1214,7 @@ var EXTENDED_INVOKE_CHANNELS = [
   ORCA_REMOTE_WORKER_CAPS_CHANNEL,
   ORCA_REMOTE_WORKER_BRIDGE_CHANNEL,
   ORCA_REMOTE_WORKER_MODELS_CHANNEL,
+  ORCA_REMOTE_WORKER_WORKTREE_CHANNEL,
   ORCA_REMOTE_WORKER_OPEN_CHANNEL,
   ORCA_REMOTE_WORKER_ARCHIVE_CHANNEL,
   ORCA_REMOTE_WORKER_RELEASE_CHANNEL,
@@ -1218,6 +1325,7 @@ var REMOTE_INVOKE_ALLOWLIST = /* @__PURE__ */ new Set([
   "maker:shared-task",
   "device-link:plugin-oauth:v3",
   "device-link:remote-desktop:v1",
+  AI_VIRTUAL_DISPLAY_CHANNEL,
   ...CORE_INVOKE_CHANNELS,
   ...EXTENDED_INVOKE_CHANNELS
 ]);
@@ -1227,6 +1335,7 @@ var INVOKE_TIMEOUT_OVERRIDES_MS = {
   [FILE_PEER_CHANNEL]: 3e4,
   [COMPOSER_DRAFT_MUTATE_CHANNEL]: COMPOSER_DRAFT_MUTATE_TIMEOUT_MS,
   "device-link:remote-desktop:v1": REMOTE_DESKTOP_INVOKE_MS,
+  [AI_VIRTUAL_DISPLAY_CHANNEL]: AI_VIRTUAL_DISPLAY_TIMEOUT_MS,
   "desktop-cmd:run": 4e4,
   "worktree:create": 3e5,
   "worktree:restore-for-session": 3e5,
@@ -1240,6 +1349,7 @@ var INVOKE_TIMEOUT_OVERRIDES_MS = {
   "maker:answer-plugin-call:v1": 5 * 6e4 + 3e4,
   "maker:worker:dispatch-ui-assignment": 65e3,
   [DL_SESSION_HANDOFF_CHANNEL]: 65e3,
+  [ORCA_REMOTE_WORKER_WORKTREE_CHANNEL]: 18e4,
   [ORCA_REMOTE_WORKER_OPEN_CHANNEL]: ORCA_REMOTE_WORKER_OPEN_TIMEOUT_MS,
   [COMPANION_CLOUD_HAND_OVER_CHANNEL]: COMPANION_CLOUD_HAND_OVER_TIMEOUT_MS,
   [COMPANION_CLOUD_FLUSH_CHANNEL]: COMPANION_CLOUD_HAND_OVER_TIMEOUT_MS,
@@ -1304,6 +1414,7 @@ var PROVIDER_SHARE_GROUP_STATUS_REQUEST = "includeSharedGroupStatus";
 // ../../packages/device-link/src/invokePolicy.ts
 var BACKGROUND_INVOKE_CHANNELS = /* @__PURE__ */ new Set([
   "maker:provider:list",
+  "maker:provider:models-auto-refresh",
   "maker:get-capabilities",
   "maker:list-plugin-engines",
   "maker:model-catalog:read",
@@ -1321,6 +1432,7 @@ var BACKGROUND_INVOKE_CHANNELS = /* @__PURE__ */ new Set([
   "git-context:mr-status",
   "maker:remote-resources:manifest",
   "maker:remote-resources:list",
+  "maker:schedule:list",
   "maker:schedule:list-sidebar-index-runs",
   "maker:usage:device-rows",
   "maker:usage:zhipu-coding-plan",
@@ -1355,6 +1467,8 @@ function isBackgroundInvoke(channel, args) {
   return row.action === "view" && row.display !== void 0 || row.action === "manage-share" && row.command?.action === "quota-account";
 }
 var INTERACTIVE_INVOKE_CHANNELS = /* @__PURE__ */ new Set([
+  "device-link:subscribe",
+  "device-link:unsubscribe",
   "maker:create-session",
   CREATE_SESSION_AND_ENQUEUE_CHANNEL,
   "maker:send",
@@ -1425,7 +1539,8 @@ var CONTROLLER_COALESCIBLE_LISTING_CHANNELS = /* @__PURE__ */ new Set([
   "maker:list-agent-skills",
   "maker:list-available-agents",
   "maker:list-plugin-engines",
-  "maker:remote-resources:manifest"
+  "maker:remote-resources:manifest",
+  REMOTE_RESOURCE_LIST_CHANNEL
 ]);
 function isControllerCoalescibleListingChannel(channel) {
   return channel !== void 0 && CONTROLLER_COALESCIBLE_LISTING_CHANNELS.has(channel);
@@ -1606,6 +1721,12 @@ function normalizeRemoteListingArgsKey(channel, args, options) {
   return key3.length <= MAX_LISTING_KEY_CHARS ? { key: key3, fresh } : null;
 }
 
+// ../../packages/device-link/src/invokeScheduler.ts
+var MAX_ACTIVE = 12;
+var MAX_BACKGROUND_ACTIVE = 4;
+var TASK_READ_RESERVE = 2;
+var MAX_FILE_ACTIVE = MAX_ACTIVE - MAX_BACKGROUND_ACTIVE - TASK_READ_RESERVE;
+
 // ../../packages/device-link/src/metadataContinuity.ts
 var PROVIDER_METADATA_TRUST_MS = 30 * 6e4;
 var CATALOG_SOURCE_PUSH_CHANNELS = /* @__PURE__ */ new Set([
@@ -1641,6 +1762,32 @@ var TRANSPORT_RETRY_INTERVAL_MS = 2e3;
 var TRANSPORT_MAX_RETRY_ATTEMPTS = 5;
 var TRANSPORT_RETRY_PASS_BUDGET = 8;
 var TRANSPORT_PENDING_PUSH_MAX_AGE_MS = 5 * 6e4;
+function byteLength(text2) {
+  const buf = globalThis.Buffer;
+  if (buf && typeof buf.byteLength === "function") {
+    return buf.byteLength(text2, "utf8");
+  }
+  let bytes = 0;
+  for (let index = 0; index < text2.length; index += 1) {
+    const code = text2.charCodeAt(index);
+    if (code <= 127) {
+      bytes += 1;
+    } else if (code <= 2047) {
+      bytes += 2;
+    } else if (code >= 55296 && code <= 56319 && index + 1 < text2.length) {
+      const next = text2.charCodeAt(index + 1);
+      if (next >= 56320 && next <= 57343) {
+        index += 1;
+        bytes += 4;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
 
 // ../../packages/device-link/src/invokeDelta.ts
 var INVOKE_DELTA_CHANNELS = /* @__PURE__ */ new Set([
@@ -1988,19 +2135,35 @@ var PLUGIN_SYNC_MAX_BYTES = 64 * 1024;
 var RELAY_FRAME_MAX_SKEW_MS = 10 * 60 * 1e3;
 var KEY_32_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+var ALPHABET_CODES = Uint8Array.from(ALPHABET, (ch) => ch.charCodeAt(0));
 var ALPHABET_INDEX = new Int16Array(128).fill(-1);
 for (let i = 0; i < ALPHABET.length; i++) ALPHABET_INDEX[ALPHABET.charCodeAt(i)] = i;
+var SHARED_TEXT_ENCODER = typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
+var BASE64_CHUNK_BYTES = 12288;
 function encodeBase64Url(bytes) {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i];
-    const b = bytes[i + 1];
-    const c = bytes[i + 2];
-    out += ALPHABET[a >> 2] + ALPHABET[(a & 3) << 4 | (b ?? 0) >> 4];
-    if (b !== void 0) out += ALPHABET[(b & 15) << 2 | (c ?? 0) >> 6];
-    if (c !== void 0) out += ALPHABET[c & 63];
+  const len = bytes.length;
+  if (len === 0) return "";
+  const parts = [];
+  const codes2 = [];
+  for (let start = 0; start < len; start += BASE64_CHUNK_BYTES) {
+    const end = Math.min(len, start + BASE64_CHUNK_BYTES);
+    codes2.length = 0;
+    for (let i = start; i < end; i += 3) {
+      const a2 = bytes[i];
+      const hasB = i + 1 < end;
+      const hasC = i + 2 < end;
+      const b = hasB ? bytes[i + 1] : 0;
+      const c = hasC ? bytes[i + 2] : 0;
+      codes2.push(
+        ALPHABET_CODES[a2 >> 2],
+        ALPHABET_CODES[(a2 & 3) << 4 | b >> 4]
+      );
+      if (hasB) codes2.push(ALPHABET_CODES[(b & 15) << 2 | c >> 6]);
+      if (hasC) codes2.push(ALPHABET_CODES[c & 63]);
+    }
+    parts.push(String.fromCharCode(...codes2));
   }
-  return out;
+  return parts.length === 1 ? parts[0] : parts.join("");
 }
 function decodeBase64Url(value) {
   if (value.length % 4 === 1) return null;
@@ -2023,6 +2186,7 @@ function decodeBase64Url(value) {
   return out;
 }
 function utf8Bytes(text2) {
+  if (SHARED_TEXT_ENCODER) return SHARED_TEXT_ENCODER.encode(text2);
   const out = [];
   for (let i = 0; i < text2.length; i++) {
     let code = text2.charCodeAt(i);
@@ -2118,6 +2282,9 @@ var DIAGNOSTIC_OFFER_CODES = /* @__PURE__ */ new Set([
   "NOT_CONNECTED",
   "DEVICE_OFFLINE"
 ]);
+
+// ../../packages/device-link/src/fileTransferPolicy.ts
+var FILE_PEER_MIN_BYTES_PER_SECOND = 32 * 1024;
 
 // ../../packages/device-link/src/fileAccess.ts
 var FILE_INLINE_MAX_BYTES = 64 * 1024;
@@ -2294,27 +2461,48 @@ function fromBase64Url(text2) {
   return result;
 }
 var toBase64Url = encodeBase64Url;
-var utf8 = (text2) => typeof TextEncoder === "function" ? new TextEncoder().encode(text2) : utf8Bytes(text2);
+var cachedEncoderCtor;
+var cachedEncoder = null;
+var cachedDecoderCtor;
+var cachedDecoder = null;
+var utf8 = (text2) => {
+  const Ctor = globalThis.TextEncoder;
+  if (typeof Ctor === "function") {
+    if (Ctor !== cachedEncoderCtor) {
+      cachedEncoderCtor = Ctor;
+      cachedEncoder = new Ctor();
+    }
+    return cachedEncoder.encode(text2);
+  }
+  return utf8Bytes(text2);
+};
 function decodeUtf8(bytes) {
-  if (typeof TextDecoder === "function") return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const Ctor = globalThis.TextDecoder;
+  if (typeof Ctor === "function") {
+    if (Ctor !== cachedDecoderCtor) {
+      cachedDecoderCtor = Ctor;
+      cachedDecoder = new Ctor("utf-8", { fatal: true });
+    }
+    return cachedDecoder.decode(bytes);
+  }
   const chunks = [], units = [];
   const continuation = (offset) => {
     const value = bytes[offset];
     if (value === void 0 || (value & 192) !== 128) throw new Error("INVALID_UTF8");
     return value & 63;
   };
-  for (let at = 0; at < bytes.length; ) {
-    const first = bytes[at++];
+  for (let at2 = 0; at2 < bytes.length; ) {
+    const first = bytes[at2++];
     let code;
     if (first < 128) code = first;
     else if (first >= 194 && first <= 223) {
-      code = (first & 31) << 6 | continuation(at++);
+      code = (first & 31) << 6 | continuation(at2++);
     } else if (first >= 224 && first <= 239) {
-      const second = continuation(at++), third = continuation(at++);
+      const second = continuation(at2++), third = continuation(at2++);
       code = (first & 15) << 12 | second << 6 | third;
       if (code < 2048 || code >= 55296 && code <= 57343) throw new Error("INVALID_UTF8");
     } else if (first >= 240 && first <= 244) {
-      code = (first & 7) << 18 | continuation(at++) << 12 | continuation(at++) << 6 | continuation(at++);
+      code = (first & 7) << 18 | continuation(at2++) << 12 | continuation(at2++) << 6 | continuation(at2++);
       if (code < 65536 || code > 1114111) throw new Error("INVALID_UTF8");
     } else throw new Error("INVALID_UTF8");
     if (code <= 65535) units.push(code);
@@ -2436,7 +2624,7 @@ var DIRECT_READ_HEDGE_DELAY_MS = 1500;
 var DIRECT_UPLOAD_DEFAULT_TIMEOUT_MS = 6e5;
 var DIRECT_UPLOAD_FALLBACK_TIMEOUT_MS = 6e4;
 var DIRECT_UPLOAD_PRIMARY_CUTOFF_MIN_MS = 6e3;
-var DIRECT_UPLOAD_PRIMARY_CUTOFF_MAX_MS = 15e3;
+var DIRECT_UPLOAD_PRIMARY_CUTOFF_MAX_MS = 3e4;
 var DIRECT_UPLOAD_SLOW_FLOOR_BYTES_PER_SEC = 128 * 1024;
 var DIRECT_UPLOAD_SLOW_SAMPLE_MIN_MS = 2500;
 var DIRECT_UPLOAD_PROBE_THRESHOLD_BYTES = 2 * MEDIA_PLAINTEXT_CHUNK_BYTES;
@@ -2585,16 +2773,16 @@ var PRIVATE_MEMBERSHIP_EXPIRES_AT = Number.MAX_SAFE_INTEGER;
 var MAX_GRANT_LIFETIME_MS = 30 * 60 * 1e3;
 var ID_PATTERN2 = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
 var KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-function delegationPrincipalMatches(a, b) {
-  return a.id === b.id && a.kind === b.kind && a.networkId === b.networkId && a.resourceId === b.resourceId && a.hostDeviceId === b.hostDeviceId && a.guestDeviceId === b.guestDeviceId && a.guestSigningKey === b.guestSigningKey && a.guestTransportKey === b.guestTransportKey && a.issuerCertificate.signingKey === b.issuerCertificate.signingKey && a.issuerCertificate.transportKey === b.issuerCertificate.transportKey && a.scope?.memberId === b.scope?.memberId && a.scope?.guestSubject === b.scope?.guestSubject && a.scope?.memberVersion === b.scope?.memberVersion;
+function delegationPrincipalMatches(a2, b) {
+  return a2.id === b.id && a2.kind === b.kind && a2.networkId === b.networkId && a2.resourceId === b.resourceId && a2.hostDeviceId === b.hostDeviceId && a2.guestDeviceId === b.guestDeviceId && a2.guestSigningKey === b.guestSigningKey && a2.guestTransportKey === b.guestTransportKey && a2.issuerCertificate.signingKey === b.issuerCertificate.signingKey && a2.issuerCertificate.transportKey === b.issuerCertificate.transportKey && a2.scope?.memberId === b.scope?.memberId && a2.scope?.guestSubject === b.scope?.guestSubject && a2.scope?.memberVersion === b.scope?.memberVersion;
 }
-function delegationEndpointCertificate(d2, deviceId, now2 = Date.now()) {
-  if (deviceId === d2.hostDeviceId) return d2.issuerCertificate;
-  return d2.executors?.find((e) => e.certificate.deviceId === deviceId && e.expiresAt > now2)?.certificate;
+function delegationEndpointCertificate(d, deviceId, now2 = Date.now()) {
+  if (deviceId === d.hostDeviceId) return d.issuerCertificate;
+  return d.executors?.find((e) => e.certificate.deviceId === deviceId && e.expiresAt > now2)?.certificate;
 }
-function delegationVisibleTo(d2, identity, own) {
-  if (own) return delegationPrincipalMatches(d2, own) && d2.guestDeviceId === identity.deviceId && d2.guestSigningKey === identity.signingKey && d2.guestTransportKey === identity.transportKey;
-  const endpoint3 = delegationEndpointCertificate(d2, identity.deviceId);
+function delegationVisibleTo(d, identity, own) {
+  if (own) return delegationPrincipalMatches(d, own) && d.guestDeviceId === identity.deviceId && d.guestSigningKey === identity.signingKey && d.guestTransportKey === identity.transportKey;
+  const endpoint3 = delegationEndpointCertificate(d, identity.deviceId);
   return endpoint3?.signingKey === identity.signingKey && endpoint3.transportKey === identity.transportKey;
 }
 function delegationRequestPolicyValid(value, host, now2 = Date.now()) {
@@ -2654,8 +2842,8 @@ function certificatePolicyValid(value, now2 = Date.now()) {
 function guestRequestPath(path, networkId, delegationId) {
   return JSON.stringify(["cindy-agent-net/guest-request/2", path, networkId, delegationId]);
 }
-function requestPayload(method, path, bodyHash, p) {
-  return JSON.stringify(["cindy-agent-net/request/2", method.toUpperCase(), path, bodyHash, p.at, p.nonce]);
+function requestPayload(method, path, bodyHash, p2) {
+  return JSON.stringify(["cindy-agent-net/request/2", method.toUpperCase(), path, bodyHash, p2.at, p2.nonce]);
 }
 function encodeDatagrams(deviceId, datagrams) {
   if (!ID_PATTERN2.test(deviceId)) throw new Error("INVALID_DATAGRAM_FRAME");
@@ -2671,31 +2859,31 @@ function encodeDatagrams(deviceId, datagrams) {
   frame[0] = 1;
   frame[1] = id.length;
   frame.set(id, 2);
-  let at = 2 + id.length;
+  let at2 = 2 + id.length;
   for (const packet of datagrams) {
-    frame[at++] = packet.length >>> 8;
-    frame[at++] = packet.length & 255;
-    frame.set(packet, at);
-    at += packet.length;
+    frame[at2++] = packet.length >>> 8;
+    frame[at2++] = packet.length & 255;
+    frame.set(packet, at2);
+    at2 += packet.length;
   }
   return frame;
 }
 function decodeDatagrams(frame) {
   if (frame.length < 5 || frame.length > MAX_FRAME_BYTES2 || frame[0] !== 1 || frame[1] === 0) return null;
-  let at = 2 + frame[1];
-  if (at >= frame.length) return null;
-  const encodedId = frame.subarray(2, at);
+  let at2 = 2 + frame[1];
+  if (at2 >= frame.length) return null;
+  const encodedId = frame.subarray(2, at2);
   if (encodedId.some((byte) => byte > 127)) return null;
   const deviceId = String.fromCharCode(...encodedId);
   if (!ID_PATTERN2.test(deviceId)) return null;
   const datagrams = [];
-  while (at < frame.length) {
-    if (at + 2 > frame.length) return null;
-    const length = frame[at] * 256 + frame[at + 1];
-    at += 2;
-    if (length === 0 || length > 65507 || at + length > frame.length) return null;
-    datagrams.push(frame.subarray(at, at + length));
-    at += length;
+  while (at2 < frame.length) {
+    if (at2 + 2 > frame.length) return null;
+    const length = frame[at2] * 256 + frame[at2 + 1];
+    at2 += 2;
+    if (length === 0 || length > 65507 || at2 + length > frame.length) return null;
+    datagrams.push(frame.subarray(at2, at2 + length));
+    at2 += length;
   }
   return datagrams.length ? { deviceId, datagrams } : null;
 }
@@ -2952,24 +3140,24 @@ var SocketEvents = class {
 };
 
 // ../../packages/agent-net/src/scopedRoutes.ts
-function delegatedPeerKey(d2, remote, deviceId) {
+function delegatedPeerKey(d, remote, deviceId) {
   try {
-    if (remote === "host") return d2.kind === "shared-task" ? sharedTaskHostPeer(d2.resourceId, deviceId) : providerShareHostPeer(d2.resourceId, deviceId);
-    if (!d2.scope) return null;
-    return d2.kind === "shared-task" ? sharedTaskGuestPeer(d2.resourceId, d2.scope.memberId, d2.guestDeviceId) : providerShareGuestPeer(d2.resourceId, d2.scope.memberId, d2.guestDeviceId);
+    if (remote === "host") return d.kind === "shared-task" ? sharedTaskHostPeer(d.resourceId, deviceId) : providerShareHostPeer(d.resourceId, deviceId);
+    if (!d.scope) return null;
+    return d.kind === "shared-task" ? sharedTaskGuestPeer(d.resourceId, d.scope.memberId, d.guestDeviceId) : providerShareGuestPeer(d.resourceId, d.scope.memberId, d.guestDeviceId);
   } catch {
     return null;
   }
 }
-function delegatedPeerTarget(d2, peer, localRole) {
-  const p = d2.kind === "shared-task" ? parseSharedTaskPeer(peer) : parseProviderSharePeer(peer);
-  const resourceId = p && ("sharedTaskId" in p ? p.sharedTaskId : p.shareId);
-  if (!p || !d2.scope || resourceId !== d2.resourceId || p.role === localRole) return null;
+function delegatedPeerTarget(d, peer, localRole) {
+  const p2 = d.kind === "shared-task" ? parseSharedTaskPeer(peer) : parseProviderSharePeer(peer);
+  const resourceId = p2 && ("sharedTaskId" in p2 ? p2.sharedTaskId : p2.shareId);
+  if (!p2 || !d.scope || resourceId !== d.resourceId || p2.role === localRole) return null;
   if (localRole === "guest") {
-    const endpoint3 = delegationEndpointCertificate(d2, p.deviceId);
-    return endpoint3 ? { relayId: p.deviceId, transportKey: endpoint3.transportKey, delegation: d2 } : null;
+    const endpoint3 = delegationEndpointCertificate(d, p2.deviceId);
+    return endpoint3 ? { relayId: p2.deviceId, transportKey: endpoint3.transportKey, delegation: d } : null;
   }
-  return p.role === "guest" && p.memberId === d2.scope.memberId && p.deviceId === d2.guestDeviceId ? { relayId: "guest:" + d2.id, transportKey: d2.guestTransportKey, delegation: d2 } : null;
+  return p2.role === "guest" && p2.memberId === d.scope.memberId && p2.deviceId === d.guestDeviceId ? { relayId: "guest:" + d.id, transportKey: d.guestTransportKey, delegation: d } : null;
 }
 var guestKinds = /* @__PURE__ */ new Set(["link-open", "link-close", "invoke", "push"]);
 var hostKinds = /* @__PURE__ */ new Set(["link-accept", "link-close", "invoke-result", "push"]);
@@ -3014,8 +3202,8 @@ var EARLY_BODY_EVENT_BYTES = 64;
 var DRAIN_LOW_WATER_BYTES = 128 * 1024;
 function isPrivateCandidateAddress(address) {
   if (address.includes(":")) return /^(::1?$|fe[89ab][0-9a-f]:|fc|fd)/i.test(address);
-  const [a, b] = address.split(".").map(Number);
-  return a === 10 || a === 127 || a === 172 && b >= 16 && b < 32 || a === 192 && b === 168 || a === 100 && b >= 64 && b < 128 || a === 169 && b === 254;
+  const [a2, b] = address.split(".").map(Number);
+  return a2 === 10 || a2 === 127 || a2 === 172 && b >= 16 && b < 32 || a2 === 192 && b === 168 || a2 === 100 && b >= 64 && b < 128 || a2 === 169 && b === 254;
 }
 function isUsableIpv6Candidate(address) {
   if (!address.includes(":") || address.includes("%")) return false;
@@ -3146,8 +3334,8 @@ function base64Codec(platform) {
       for (let index = 0; index < length; index++) out[index] = binary.charCodeAt(index);
       return out;
     }
-    for (let at = 0, offset = 0; at < text2.length; at += 4) {
-      const value = INDEX[text2.charCodeAt(at)] << 18 | INDEX[text2.charCodeAt(at + 1)] << 12 | (INDEX[text2.charCodeAt(at + 2)] & 63) << 6 | INDEX[text2.charCodeAt(at + 3)] & 63;
+    for (let at2 = 0, offset = 0; at2 < text2.length; at2 += 4) {
+      const value = INDEX[text2.charCodeAt(at2)] << 18 | INDEX[text2.charCodeAt(at2 + 1)] << 12 | (INDEX[text2.charCodeAt(at2 + 2)] & 63) << 6 | INDEX[text2.charCodeAt(at2 + 3)] & 63;
       out[offset++] = value >> 16;
       if (offset < length) out[offset++] = value >> 8 & 255;
       if (offset < length) out[offset++] = value & 255;
@@ -3155,18 +3343,18 @@ function base64Codec(platform) {
     return out;
   };
   const base64Of2 = (bytes) => {
-    if (NodeBuffer) return NodeBuffer.from(bytes).toString("base64");
+    if (NodeBuffer) return NodeBuffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
     if (btoaFn) {
       const parts2 = [];
-      for (let at = 0; at < bytes.length; at += 8192) parts2.push(String.fromCharCode.apply(null, bytes.subarray(at, at + 8192)));
+      for (let at2 = 0; at2 < bytes.length; at2 += 8192) parts2.push(String.fromCharCode.apply(null, bytes.subarray(at2, at2 + 8192)));
       return btoaFn(parts2.join(""));
     }
     const parts = [], codes2 = [];
-    for (let at = 0; at < bytes.length; at += 3) {
-      const a = bytes[at], b = bytes[at + 1], c = bytes[at + 2];
+    for (let at2 = 0; at2 < bytes.length; at2 += 3) {
+      const a2 = bytes[at2], b = bytes[at2 + 1], c = bytes[at2 + 2];
       codes2.push(
-        ALPHABET2.charCodeAt(a >> 2),
-        ALPHABET2.charCodeAt((a & 3) << 4 | (b ?? 0) >> 4),
+        ALPHABET2.charCodeAt(a2 >> 2),
+        ALPHABET2.charCodeAt((a2 & 3) << 4 | (b ?? 0) >> 4),
         b === void 0 ? 61 : ALPHABET2.charCodeAt((b & 15) << 2 | (c ?? 0) >> 6),
         c === void 0 ? 61 : ALPHABET2.charCodeAt(c & 63)
       );
@@ -3224,6 +3412,7 @@ var MAX_SESSION_MESSAGE_BYTES = 16 * 1024 * 1024;
 var BULK_REQUEST_BYTES = 256 * 1024;
 var MAX_SESSION_HELD_BYTES = 64 * 1024 * 1024;
 var BODY_STREAM_BYTES = 64 * 1024;
+var INLINE_RESULT_PREFIX_BYTES = 4 + 64;
 var MAX_ABANDONABLE_BODIES = 256;
 var MAX_OPEN_BODIES = 1024;
 var MAX_ABANDONED_KEYS = 1024;
@@ -3235,9 +3424,9 @@ function isCount(value) {
 }
 function isFrame(value, lane) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const { m, c, p, r, b, o, z: z2, i, x, y } = value;
-  if (x !== void 0) return c === "control" && lane === "control" && m === void 0 && z2 === void 0 && isCount(x) && x > 0;
-  return (c === "control" || c === "request" || c === "result" || c === "push") && (p === void 0 || Array.isArray(p) && p.length === SESSION_LANES.length && p.every(isCount)) && (r === void 0 || isCount(r)) && (b === void 0 || isCount(b)) && (o === void 0 || o === 1 && c === "request" && lane === "background") && (z2 === void 0 || m === void 0 && Array.isArray(z2) && z2.length === 2 && z2.every(isCount) && z2[1] <= MAX_SESSION_MESSAGE_BYTES) && (i === void 0 || z2 !== void 0 && c === "result" && typeof i === "string" && i.length <= 256) && (y === void 0 || z2 !== void 0 && Array.isArray(y) && y.length >= 2 && y.length <= MAX_BINARY_SEGMENTS + 1 && y.every(isCount) && y.reduce((total, part) => total + part, 0) === z2[1]);
+  const { m, c, p: p2, r, b, o, z, i, x, y } = value;
+  if (x !== void 0) return c === "control" && lane === "control" && m === void 0 && z === void 0 && isCount(x) && x > 0;
+  return (c === "control" || c === "request" || c === "result" || c === "push") && (p2 === void 0 || Array.isArray(p2) && p2.length === SESSION_LANES.length && p2.every(isCount)) && (r === void 0 || isCount(r)) && (b === void 0 || isCount(b)) && (o === void 0 || o === 1 && c === "request" && lane === "background") && (z === void 0 || m === void 0 && Array.isArray(z) && z.length === 2 && z.every(isCount) && z[1] <= MAX_SESSION_MESSAGE_BYTES) && (i === void 0 || z !== void 0 && c === "result" && typeof i === "string" && i.length <= 256) && (y === void 0 || z !== void 0 && Array.isArray(y) && y.length >= 2 && y.length <= MAX_BINARY_SEGMENTS + 1 && y.every(isCount) && y.reduce((total, part) => total + part, 0) === z[1]);
 }
 var SessionLanes = class {
   constructor(options) {
@@ -3266,20 +3455,23 @@ var SessionLanes = class {
     const ordered = kind === "request" && lane !== "background" && !options.unordered || options.afterEarlier;
     if (ordered && this.sentMovedRequests > 0) frame.b = this.sentMovedRequests;
     const json = JSON.stringify(message);
-    const encodeFrame = () => encoder.encode(json === void 0 ? JSON.stringify(frame) : `{"m":${json},${JSON.stringify({ ...frame, m: void 0 }).slice(1)}`);
-    let body = encodeFrame();
+    const jsonBytes = json === void 0 ? 0 : byteLength(json);
+    const encodeStamps = () => json === void 0 ? JSON.stringify(frame) : JSON.stringify({ ...frame, m: void 0 });
+    let stampsJson = encodeStamps();
+    let bodyBytes = json === void 0 ? byteLength(stampsJson) : 5 + jsonBytes + byteLength(stampsJson);
     let moved = false;
-    if (kind === "request" && lane !== "background" && body.length > BULK_REQUEST_BYTES) {
+    if (kind === "request" && lane !== "background" && bodyBytes > BULK_REQUEST_BYTES) {
       lane = "background";
       moved = true;
       frame.r = this.sentNormalRequests;
       delete frame.b;
       if (!options.unordered) frame.o = 1;
-      body = encodeFrame();
+      stampsJson = encodeStamps();
+      bodyBytes = json === void 0 ? byteLength(stampsJson) : 5 + jsonBytes + byteLength(stampsJson);
     }
     const index = LANE_INDEX[lane];
-    if (body.length > MAX_SESSION_MESSAGE_BYTES) throw new Error("PAYLOAD_TOO_LARGE");
-    if (body.length >= BODY_STREAM_BYTES && json !== void 0 && this.options.openBody) {
+    if (bodyBytes > MAX_SESSION_MESSAGE_BYTES) throw new Error("PAYLOAD_TOO_LARGE");
+    if (bodyBytes >= BODY_STREAM_BYTES && json !== void 0 && this.options.openBody) {
       const key3 = this.nextBodyKey;
       const writer = this.options.openBody(lane, key3);
       if (writer) {
@@ -3306,9 +3498,31 @@ var SessionLanes = class {
         return lane;
       }
     }
-    this.writeFrame(lane, body);
+    this.writeInlineFrame(lane, json, stampsJson, jsonBytes, bodyBytes);
     this.counted(kind, lane, index, moved, options);
     return lane;
+  }
+  writeInlineFrame(lane, json, stampsJson, jsonBytes, bodyBytes) {
+    const bytes = new Uint8Array(4 + bodyBytes);
+    new DataView(bytes.buffer).setUint32(0, bodyBytes, false);
+    if (typeof encoder.encodeInto === "function") {
+      if (json === void 0) {
+        encoder.encodeInto(stampsJson, bytes.subarray(4));
+      } else {
+        bytes[4] = 123;
+        bytes[5] = 34;
+        bytes[6] = 109;
+        bytes[7] = 34;
+        bytes[8] = 58;
+        encoder.encodeInto(json, bytes.subarray(9, 9 + jsonBytes));
+        bytes[9 + jsonBytes] = 44;
+        encoder.encodeInto(stampsJson.slice(1), bytes.subarray(10 + jsonBytes));
+      }
+    } else {
+      const encoded = encoder.encode(json === void 0 ? stampsJson : `{"m":${json},${stampsJson.slice(1)}`);
+      bytes.set(encoded, 4);
+    }
+    this.options.write(lane, bytes);
   }
   writeFrame(lane, body) {
     const bytes = new Uint8Array(4 + body.length);
@@ -3351,9 +3565,10 @@ var SessionLanes = class {
       return;
     }
     if (!bytes.length) return;
-    body.chunks.push(bytes);
-    body.length += bytes.length;
-    this.heldBytes += bytes.length;
+    const retained = bytes.buffer.byteLength > bytes.byteLength * 2 ? bytes.slice() : bytes;
+    body.chunks.push(retained);
+    body.length += retained.length;
+    this.heldBytes += retained.length;
     if (body.length > (body.total ?? MAX_SESSION_MESSAGE_BYTES)) {
       this.fail(new Error("AGENT_NET_SESSION_FRAME_TOO_LARGE"));
       return;
@@ -3379,7 +3594,14 @@ var SessionLanes = class {
         this.fail(new Error("AGENT_NET_SESSION_FRAME_TOO_LARGE"));
         return;
       }
-      if (state.length < 4 + length) break;
+      if (state.length < 4 + length) {
+        if (this.options.onInlineResult && state.length >= INLINE_RESULT_PREFIX_BYTES && state.length - bytes.length < INLINE_RESULT_PREFIX_BYTES) {
+          const prefix2 = decoder.decode(peek(state, INLINE_RESULT_PREFIX_BYTES).subarray(4));
+          const id = /^\{"m":\{"t":"result","id":"([^"\\]+)",/.exec(prefix2)?.[1];
+          if (id) this.options.onInlineResult(id);
+        }
+        break;
+      }
       const body = take(state, 4 + length).subarray(4);
       let frame;
       try {
@@ -3397,12 +3619,25 @@ var SessionLanes = class {
         continue;
       }
       if (frame.z && !this.expectBody(frame)) return;
+      if (frame.c === "result" && !frame.z) {
+        const message = frame.m;
+        if (message?.t === "result" && typeof message.id === "string") this.options.onInlineResult?.(message.id);
+      }
       state.queue.push({ frame, bytes: length });
       this.heldBytes += length;
     }
     if (this.heldBytes + state.length > MAX_SESSION_HELD_BYTES) {
       this.fail(new Error("AGENT_NET_SESSION_BACKLOG"));
       return;
+    }
+    const chunkCount = state.chunks.length;
+    if (chunkCount > 0) {
+      const head = state.chunks[0];
+      if (head.buffer.byteLength > head.byteLength * 2) state.chunks[0] = head.slice();
+      if (chunkCount > 1) {
+        const tail = state.chunks[chunkCount - 1];
+        if (tail.buffer.byteLength > tail.byteLength * 2) state.chunks[chunkCount - 1] = tail.slice();
+      }
     }
     this.pump();
   }
@@ -3622,7 +3857,8 @@ var SessionPeer = class {
       deliver: (message, lane) => this.deliver(message, lane),
       onError: (error) => this.dispose(error.message),
       ...openBody ? { openBody } : {},
-      onProgress: (id, received, total) => this.progress(id, received >= total)
+      onProgress: (id, received, total) => this.progress(id, received >= total),
+      onInlineResult: (id) => this.resultStarted(id)
     });
     options.wire.onData((lane, bytes) => {
       this.receivedAt = performance.now();
@@ -3700,7 +3936,7 @@ var SessionPeer = class {
         options.onSettled?.(result);
         done(result);
       };
-      const entry = { resolve, timer: null, written: false, sentAt: now2 };
+      const entry = { resolve, timer: null, written: false, sentAt: now2, onResultStarted: options.onResultStarted };
       const timeoutMs = options.timeoutMs;
       if (timeoutMs !== void 0) {
         entry.timer = setTimeout(() => this.expire(id, entry, `no result within ${timeoutMs}ms`), timeoutMs);
@@ -3754,13 +3990,23 @@ var SessionPeer = class {
     }
     entry.resolve(failure("INVOKE_TIMEOUT", message));
   }
+  resultStarted(id, entry = this.pending.get(id)) {
+    if (!entry?.onResultStarted) return;
+    const notify = entry.onResultStarted;
+    entry.onResultStarted = void 0;
+    queueMicrotask(() => {
+      if (this.pending.get(id) === entry) notify();
+    });
+  }
   progress(id, complete) {
     const entry = this.pending.get(id);
     if (!entry) return;
     const first = entry.progressAt === void 0;
     entry.progressAt = performance.now();
     entry.complete || (entry.complete = complete);
-    if (!first || !entry.timer) return;
+    if (!first) return;
+    this.resultStarted(id, entry);
+    if (!entry.timer) return;
     clearTimeout(entry.timer);
     const check2 = () => {
       const idle = performance.now() - (entry.complete ? Math.max(entry.progressAt, this.receivedAt) : entry.progressAt);
@@ -3854,9 +4100,25 @@ var SessionPeer = class {
           }
           return;
         }
+        const onRequest = this.options.onRequest;
+        if (!onRequest) return;
         this.inboundLane.set(message.id, arrivedOn);
         const extra = message.x && typeof message.x === "object" && !Array.isArray(message.x) ? message.x : void 0;
-        return this.options.onRequest?.({ id: message.id, channel: message.channel, args: message.args, lane: arrivedOn, ...extra ? { extra } : {} });
+        try {
+          const pending = onRequest({ id: message.id, channel: message.channel, args: message.args, lane: arrivedOn, ...extra ? { extra } : {} });
+          if (pending && typeof pending.then === "function") {
+            return Promise.resolve(pending).catch((error) => {
+              this.inboundLane.delete(message.id);
+              this.cancelledInFlight.delete(message.id);
+              throw error;
+            });
+          }
+          return pending;
+        } catch (error) {
+          this.inboundLane.delete(message.id);
+          this.cancelledInFlight.delete(message.id);
+          throw error;
+        }
       }
       case "result": {
         const entry = this.pending.get(message.id);
@@ -4011,7 +4273,8 @@ var AgentNetSocket = class extends SocketEvents {
     __publicField(this, "ownDelegation", null);
     __publicField(this, "knownV2", /* @__PURE__ */ new Set());
     __publicField(this, "peers", /* @__PURE__ */ new Map());
-    __publicField(this, "drainingChannels", /* @__PURE__ */ new Set());
+    __publicField(this, "drainingChannels", /* @__PURE__ */ new Map());
+    __publicField(this, "openTimer");
     __publicField(this, "dialing", /* @__PURE__ */ new Map());
     __publicField(this, "redials", /* @__PURE__ */ new Map());
     __publicField(this, "redialSteps", /* @__PURE__ */ new Map());
@@ -4056,6 +4319,7 @@ var AgentNetSocket = class extends SocketEvents {
     __publicField(this, "verified", /* @__PURE__ */ new WeakMap());
     __publicField(this, "keyIndex", null);
     __publicField(this, "resendWhenRelayBack", false);
+    __publicField(this, "lastAckCapabilitiesKey", null);
   }
   static async openWithBindings(options) {
     const socket = new this(options);
@@ -4167,7 +4431,7 @@ var AgentNetSocket = class extends SocketEvents {
         void socket.refreshDirectory().catch(() => void 0);
       }, 6 * 60 * 6e4);
       unrefTimer(socket.directoryRefresh);
-      setTimeout(() => {
+      socket.openTimer = setTimeout(() => {
         if (!socket.closed) socket.emit("open");
       }, 0);
       return socket;
@@ -4333,7 +4597,7 @@ var AgentNetSocket = class extends SocketEvents {
     this.uplink = null;
     this.lastRelayConnectMs = null;
     old?.close();
-    if (this.ready) this.acknowledgeHello();
+    if (this.ready) this.acknowledgeHello(false);
     if (this.reconnect) {
       clearTimeout(this.reconnect);
       this.reconnect = null;
@@ -4569,13 +4833,13 @@ var AgentNetSocket = class extends SocketEvents {
     this.verified.set(value, window());
     return true;
   }
-  delegationValid(d2) {
+  delegationValid(d) {
     return this.verifiedWindow(
-      d2,
-      () => !!this.options.bindings.verifyDelegation?.(this.options.client.rootPublicKey, d2),
+      d,
+      () => !!this.options.bindings.verifyDelegation?.(this.options.client.rootPublicKey, d),
       () => ({
-        notBefore: Math.max(d2.issuedAt, d2.issuerCertificate.issuedAt) - 3e4,
-        expiresAt: Math.min(d2.expiresAt, d2.issuerCertificate.expiresAt)
+        notBefore: Math.max(d.issuedAt, d.issuerCertificate.issuedAt) - 3e4,
+        expiresAt: Math.min(d.expiresAt, d.issuerCertificate.expiresAt)
       })
     );
   }
@@ -4631,9 +4895,9 @@ var AgentNetSocket = class extends SocketEvents {
     this.keyIndex = null;
     if (grants) {
       this.delegations.clear();
-      if (this.options.client.delegation) this.ownDelegation = grants.find((d2) => d2.scope && delegationVisibleTo(d2, this.options.client.identity, this.options.client.delegation) && this.delegationValid(d2)) ?? null;
-      if (this.options.scoped && !this.options.client.delegation) for (const d2 of grants) {
-        if (d2.scope && d2.networkId === this.options.client.certificate.networkId && delegationVisibleTo(d2, this.options.client.identity) && this.delegationValid(d2)) this.delegations.set("guest:" + d2.id, d2);
+      if (this.options.client.delegation) this.ownDelegation = grants.find((d) => d.scope && delegationVisibleTo(d, this.options.client.identity, this.options.client.delegation) && this.delegationValid(d)) ?? null;
+      if (this.options.scoped && !this.options.client.delegation) for (const d of grants) {
+        if (d.scope && d.networkId === this.options.client.certificate.networkId && delegationVisibleTo(d, this.options.client.identity) && this.delegationValid(d)) this.delegations.set("guest:" + d.id, d);
       }
       const keys = /* @__PURE__ */ new Map();
       for (const id of this.peerIds()) {
@@ -4668,9 +4932,9 @@ var AgentNetSocket = class extends SocketEvents {
     if (live) this.options.onDirectory?.([...next.values()]);
     this.dialRoster();
   }
-  supersedes(a, b) {
-    if (a.deviceId === this.deviceId || b.deviceId === this.deviceId) return a.deviceId === this.deviceId;
-    return a.issuedAt !== b.issuedAt ? a.issuedAt > b.issuedAt : a.deviceId > b.deviceId;
+  supersedes(a2, b) {
+    if (a2.deviceId === this.deviceId || b.deviceId === this.deviceId) return a2.deviceId === this.deviceId;
+    return a2.issuedAt !== b.issuedAt ? a2.issuedAt > b.issuedAt : a2.deviceId > b.deviceId;
   }
   dropUnauthorizedPeers() {
     for (const id of this.lanCandidates.keys()) if (!this.authorized(id)) {
@@ -4727,10 +4991,10 @@ var AgentNetSocket = class extends SocketEvents {
   memberAccepted(deviceId) {
     return !this.peerRule.refused.has(deviceId) && (this.peerRule.allowed === null || this.peerRule.allowed.has(deviceId));
   }
-  networkChanged() {
+  networkChanged(options) {
     if (this.closed) return;
     this.options.client.resetMediaRoutes?.();
-    this.transport?.networkChanged?.();
+    this.transport?.networkChanged?.(options);
     if (!this.uplink) this.reconnectRelayNow(false);
     else this.uplink.probeRelay?.();
   }
@@ -4753,6 +5017,11 @@ var AgentNetSocket = class extends SocketEvents {
     this.transport?.relayStalled?.(peerId);
     if (this.transport?.relayRoute?.()?.via !== "udp") this.uplink?.probeRelay?.();
   }
+  directStalled(deviceId) {
+    if (this.closed || !deviceId) return;
+    const resolvedId = this.sessionDevice(deviceId) ?? deviceId;
+    this.peers.get(resolvedId)?.channel.directStalled?.();
+  }
   replaceRelayConnection() {
     if (this.closed) return;
     this.retryMs = 500;
@@ -4763,9 +5032,23 @@ var AgentNetSocket = class extends SocketEvents {
       this.uplink = null;
       this.lastRelayConnectMs = null;
       old.close();
-      if (this.ready) this.acknowledgeHello();
+      if (this.ready) this.acknowledgeHello(false);
     }
     this.reconnectRelayNow(!!old);
+  }
+  resetSessionsAfterSuspend() {
+    if (this.closed) return;
+    for (const [id, peer] of [...this.peers]) {
+      const key3 = this.sessionKeys.get(id);
+      const attached = key3 === void 0 ? void 0 : this.sessions.get(key3);
+      if (attached?.peer === peer) attached.session.dispose("DEVICE_OFFLINE");
+      this.peers.delete(id);
+      this.redialSteps.delete(id);
+      this.options.onPathChanged?.(id, null);
+      peer.channel.close({ drain: false });
+    }
+    this.replaceRelayConnection();
+    this.dialRoster();
   }
   reconnectRelayNow(force) {
     this.resendWhenRelayBack = true;
@@ -4787,7 +5070,7 @@ var AgentNetSocket = class extends SocketEvents {
       this.uplink = null;
       this.lastRelayConnectMs = null;
       old.close();
-      if (this.ready) this.acknowledgeHello();
+      if (this.ready) this.acknowledgeHello(false);
     }
     if (this.reconnect) {
       clearTimeout(this.reconnect);
@@ -4815,7 +5098,7 @@ var AgentNetSocket = class extends SocketEvents {
   }
   restrictPeers(rule) {
     const next = peerRuleOf(rule);
-    const same = (a, b) => a === b || !!a && !!b && a.size === b.size && [...a].every((id) => b.has(id));
+    const same = (a2, b) => a2 === b || !!a2 && !!b && a2.size === b.size && [...a2].every((id) => b.has(id));
     if (same(next.allowed, this.peerRule.allowed) && same(next.refused, this.peerRule.refused)) return;
     this.peerRule = next;
     this.directoryRevision++;
@@ -4830,7 +5113,13 @@ var AgentNetSocket = class extends SocketEvents {
     if (/^[A-Z][A-Z0-9_]{2,80}$/.test(message)) return message;
     return "RELAY_CONNECT_FAILED";
   }
+  connectUplink(client) {
+    return client.connect();
+  }
+  observeShutdown(_transport, _dials) {
+  }
   async connectRelay() {
+    if (this.closed) return;
     const generation = ++this.generation;
     const attempt = ++this.relayConnectAttempts;
     let finishConnecting;
@@ -4842,16 +5131,25 @@ var AgentNetSocket = class extends SocketEvents {
     let uplink;
     try {
       try {
-        uplink = await this.options.client.connect();
+        uplink = await this.connectUplink(this.options.client);
       } catch (error) {
         if (this.closed || generation !== this.generation) return;
         const message = error instanceof Error ? error.message : "";
         if (/^AGENT_NET_UPGRADE_(401|403)$/.test(message)) {
           this.options.onRelayConnectFailed?.(message, attempt, 0);
           if (this.options.verifyUpgradeRefusal) {
-            const revoked = this.confirmRevocation();
-            this.closeWithCode(revoked.then((confirmed) => confirmed ? this.identityRefusalCode("AGENT_NET_CLOSED_4410") : 1006));
-            if (await revoked) throw Object.assign(new Error("DEVICE_REVOKED"), { code: "DEVICE_REVOKED" });
+            const refusal = this.confirmRevocation();
+            this.closeWithCode(refusal.then((code) => {
+              if (code === "DEVICE_REVOKED") return this.identityRefusalCode("AGENT_NET_CLOSED_4410");
+              if (code !== null) {
+                this.options.onIdentityRefused?.(message);
+                return 1006;
+              }
+              return 1006;
+            }));
+            const confirmedCode = await refusal;
+            if (confirmedCode === "DEVICE_REVOKED") throw Object.assign(new Error("DEVICE_REVOKED"), { code: "DEVICE_REVOKED" });
+            if (confirmedCode !== null) throw Object.assign(new Error(confirmedCode), { code: confirmedCode });
             throw new Error("AGENT_NET_UPGRADE_UNCONFIRMED", { cause: error });
           }
           this.closeOnIdentityRefusal(message);
@@ -4876,12 +5174,13 @@ var AgentNetSocket = class extends SocketEvents {
       this.options.onRelayConnected?.(attempt);
       if (this.resendWhenRelayBack) {
         this.resendWhenRelayBack = false;
-        this.transport?.networkChanged?.();
+        this.transport?.networkChanged?.({ resetWebRtcBackoff: false });
       }
       this.updateDirectory(uplink.devices, true, uplink.delegations ?? []);
       this.options.onDelegationRequests?.(uplink.delegationRequests ?? []);
       uplink.onDatagram((id, data) => this.receive(id, data));
       uplink.on("directory", () => {
+        if (this.closed || this.uplink !== uplink) return;
         this.updateDirectory(uplink.devices, true, uplink.delegations ?? []);
         this.options.onDelegationRequests?.(uplink.delegationRequests ?? []);
       });
@@ -4904,25 +5203,29 @@ var AgentNetSocket = class extends SocketEvents {
           }
         }
         if (code === 1006 && !localReason) this.resendWhenRelayBack = true;
-        this.acknowledgeHello();
+        if (this.ready) this.acknowledgeHello(false);
         this.scheduleReconnect();
       });
       if (this.localHello && !this.options.client.delegation) uplink.presence(this.localHello.remoteControlEnabled, this.localHello.capabilities ?? [], this.localHello);
-      if (this.ready) this.acknowledgeHello();
+      if (this.ready) this.acknowledgeHello(false);
     } finally {
       if (this.connectingRelay === pending) this.connectingRelay = null;
       finishConnecting();
     }
   }
-  acknowledgeHello() {
+  acknowledgeHello(force = true) {
+    const capabilities = [
+      ...this.uplink?.notifications && this.options.bindings.notify ? [SERVER_CAPABILITY_NOTIFY] : [],
+      ...this.options.scoped || this.options.client.delegation?.scope ? [SHARED_TASK_RELAY_CAPABILITY, PROVIDER_SHARE_RELAY_CAPABILITY] : []
+    ];
+    const key3 = capabilities.join(",");
+    if (!force && this.lastAckCapabilitiesKey === key3) return;
+    this.lastAckCapabilitiesKey = key3;
     this.deliver({ v: PROTOCOL_VERSION, kind: "hello-ack", payload: {
       serverProtocolVersion: PROTOCOL_VERSION,
       deviceId: this.deviceId,
       userId: this.options.userId,
-      capabilities: [
-        ...this.uplink?.notifications && this.options.bindings.notify ? [SERVER_CAPABILITY_NOTIFY] : [],
-        ...this.options.scoped || this.options.client.delegation?.scope ? [SHARED_TASK_RELAY_CAPABILITY, PROVIDER_SHARE_RELAY_CAPABILITY] : []
-      ]
+      capabilities
     } });
   }
   scheduleReconnect() {
@@ -4967,9 +5270,12 @@ var AgentNetSocket = class extends SocketEvents {
       if (queue.length === 0) this.pending.delete(id);
     }
     for (const peer of this.peers.values()) peer.channel.scrubPendingGuarded?.();
-    for (const channel of [...this.drainingChannels]) {
+    for (const [channel, timer] of this.drainingChannels) {
       channel.scrubPendingGuarded?.();
-      if ((channel.bufferedAmount ?? 0) === 0) this.drainingChannels.delete(channel);
+      if ((channel.bufferedAmount ?? 0) === 0) {
+        clearTimeout(timer);
+        this.drainingChannels.delete(channel);
+      }
     }
   }
   sendFrame(text2, wireGuard, handoffOnClose = false) {
@@ -4980,7 +5286,7 @@ var AgentNetSocket = class extends SocketEvents {
       wireGuard = void 0;
       handoffOnClose = true;
     }
-    if (utf8(text2).length > MAX_FRAME_BYTES) throw new Error("PAYLOAD_TOO_LARGE");
+    if (byteLength(text2) > MAX_FRAME_BYTES) throw new Error("PAYLOAD_TOO_LARGE");
     const frame = JSON.parse(text2);
     if (frame.v !== PROTOCOL_VERSION) throw new Error("VERSION_MISMATCH");
     if (!this.ready) {
@@ -5077,7 +5383,7 @@ var AgentNetSocket = class extends SocketEvents {
       frame = projected;
       id = projected.dst;
     } else if (frame.sharedTask !== void 0 || frame.providerShare !== void 0) {
-      const match = [...this.delegations].find(([, d2]) => this.authorized("guest:" + d2.id) && frameMatchesDelegation(d2, frame));
+      const match = [...this.delegations].find(([, d]) => this.authorized("guest:" + d.id) && frameMatchesDelegation(d, frame));
       const projected = match && scopedFrame(match[1], frame, "host", this.deviceId);
       if (!match || !projected) {
         this.reject(frame, "FORBIDDEN");
@@ -5092,14 +5398,25 @@ var AgentNetSocket = class extends SocketEvents {
     }
     const resend = frame.kind === "link-open" && !!frame.id && this.sentRequests.has(frame.id);
     if (frame.id && ["invoke", "link-open"].includes(frame.kind)) {
-      for (const [request, item] of this.sentRequests) if (performance.now() - item.at > 15 * 6e4) this.sentRequests.delete(request);
+      const now2 = performance.now();
+      for (const [request, item] of this.sentRequests) {
+        if (now2 - item.at <= 15 * 6e4) break;
+        this.sentRequests.delete(request);
+      }
       for (const [peer2, last] of this.lastLinkOpens) if (!this.sentRequests.has(last.id)) this.lastLinkOpens.delete(peer2);
       if (!resend) {
-        if (this.sentRequests.size >= 1e4) {
+        const existed = this.sentRequests.delete(frame.id);
+        if (!existed && this.sentRequests.size >= 1e4) {
           this.reject(frame, "BACKPRESSURE");
           return;
         }
-        this.sentRequests.set(frame.id, { peer: id, at: performance.now(), frame });
+        this.sentRequests.set(frame.id, {
+          peer: id,
+          at: now2,
+          ...frame.dst !== void 0 ? { dst: frame.dst } : {},
+          ...frame.sharedTask !== void 0 ? { sharedTask: frame.sharedTask } : {},
+          ...frame.providerShare !== void 0 ? { providerShare: frame.providerShare } : {}
+        });
       }
       if (frame.kind === "link-open" && unscoped) this.lastLinkOpens.set(id, { id: frame.id });
     }
@@ -5109,7 +5426,7 @@ var AgentNetSocket = class extends SocketEvents {
       this.write(peer, frame, resend, wireGuard, handoffOnClose);
       return;
     }
-    const bytes = utf8(JSON.stringify(frame)).length;
+    const bytes = byteLength(JSON.stringify(frame));
     const queue = this.pending.get(id) ?? [];
     if (queue.length >= 64 || this.bufferedAmount + bytes > MAX_CHANNEL_PENDING_BYTES) {
       if (!resend) this.reject(frame, "BACKPRESSURE");
@@ -5134,10 +5451,10 @@ var AgentNetSocket = class extends SocketEvents {
   }
   trackDrainingChannel(channel) {
     if (this.closed || (channel.bufferedAmount ?? 0) === 0 || this.drainingChannels.has(channel)) return;
-    this.drainingChannels.add(channel);
     const dropDraining = setTimeout(() => {
       this.drainingChannels.delete(channel);
     }, 2500);
+    this.drainingChannels.set(channel, dropDraining);
     unrefTimer(dropDraining);
   }
   adopt(channel, outbound) {
@@ -5385,11 +5702,11 @@ var AgentNetSocket = class extends SocketEvents {
       wireGuard = void 0;
       handoffOnClose = true;
     }
-    const d2 = this.options.client.delegation ? this.ownDelegation : this.delegations.get(peer.deviceId);
-    if (this.options.client.delegation && !d2) return;
+    const d = this.options.client.delegation ? this.ownDelegation : this.delegations.get(peer.deviceId);
+    if (this.options.client.delegation && !d) return;
     const encodeFramed = (candidate) => {
-      if (d2) {
-        const projected = scopedFrame(d2, candidate, this.options.client.delegation ? "guest" : "host", this.options.client.delegation ? peer.deviceId : this.deviceId);
+      if (d) {
+        const projected = scopedFrame(d, candidate, this.options.client.delegation ? "guest" : "host", this.options.client.delegation ? peer.deviceId : this.deviceId);
         if (!projected) return null;
         candidate = projected;
       }
@@ -5399,8 +5716,8 @@ var AgentNetSocket = class extends SocketEvents {
       new DataView(len.buffer).setUint32(0, encoded.length, false);
       return concatBytes([len, encoded]);
     };
-    if (d2) {
-      const projected = scopedFrame(d2, frame, this.options.client.delegation ? "guest" : "host", this.options.client.delegation ? peer.deviceId : this.deviceId);
+    if (d) {
+      const projected = scopedFrame(d, frame, this.options.client.delegation ? "guest" : "host", this.options.client.delegation ? peer.deviceId : this.deviceId);
       if (!projected) return;
       frame = projected;
     }
@@ -5487,9 +5804,9 @@ var AgentNetSocket = class extends SocketEvents {
     } });
   }
   fromPeer(peer, frame) {
-    const d2 = this.options.client.delegation ? this.ownDelegation : this.delegations.get(peer.deviceId);
-    if (this.options.client.delegation && !d2) return;
-    if (d2 && frame.kind === "presence-changed") return;
+    const d = this.options.client.delegation ? this.ownDelegation : this.delegations.get(peer.deviceId);
+    if (this.options.client.delegation && !d) return;
+    if (d && frame.kind === "presence-changed") return;
     if (frame.kind === "presence-changed") {
       const reported = frame.payload, view = this.roster.get(peer.deviceId);
       peer.info = {
@@ -5505,19 +5822,20 @@ var AgentNetSocket = class extends SocketEvents {
       return;
     }
     if (frame.kind === "relay-error") {
-      const request = frame.id && this.sentRequests.get(frame.id);
-      if (!request || request.peer !== peer.deviceId) return;
+      const request = frame.id ? this.sentRequests.get(frame.id) : void 0;
+      if (!frame.id || !request || request.peer !== peer.deviceId) return;
+      this.sentRequests.delete(frame.id);
       this.deliver({
         ...frame,
-        sharedTask: request.frame.sharedTask,
-        providerShare: request.frame.providerShare,
+        sharedTask: request.sharedTask,
+        providerShare: request.providerShare,
         src: peer.deviceId,
-        payload: { ...frame.payload, dst: request.frame.dst }
+        payload: { ...frame.payload, dst: request.dst }
       });
       return;
     }
-    if (d2) {
-      const projected = scopedFrame(d2, frame, this.options.client.delegation ? "host" : "guest", this.options.client.delegation ? peer.deviceId : this.deviceId);
+    if (d) {
+      const projected = scopedFrame(d, frame, this.options.client.delegation ? "host" : "guest", this.options.client.delegation ? peer.deviceId : this.deviceId);
       if (!projected) return;
       if (frame.id && ["invoke-result", "link-accept"].includes(frame.kind)) this.sentRequests.delete(frame.id);
       this.deliver(projected);
@@ -5549,9 +5867,13 @@ var AgentNetSocket = class extends SocketEvents {
     try {
       await this.options.client.directory?.(AbortSignal.timeout(3e3));
     } catch (error) {
-      return error?.code === "DEVICE_REVOKED";
+      const code = error?.code;
+      if (code === "DEVICE_REVOKED" || code === "PROOF_INVALID" || code === "CERTIFICATE_INVALID" || code === "DEVICE_UNKNOWN") {
+        return code;
+      }
+      return null;
     }
-    return false;
+    return null;
   }
   close(code = 1e3) {
     this.closeWithCode(code);
@@ -5560,6 +5882,8 @@ var AgentNetSocket = class extends SocketEvents {
     if (this.closed) return;
     this.closed = true;
     this.generation++;
+    clearTimeout(this.openTimer);
+    for (const timer of this.drainingChannels.values()) clearTimeout(timer);
     this.notificationAbort.abort();
     this.notifyQueue = [];
     for (const timer of this.redials.values()) clearTimeout(timer);
@@ -5591,8 +5915,9 @@ var AgentNetSocket = class extends SocketEvents {
     this.pendingInitialRetryPeers.clear();
     this.pendingBytes = 0;
     this.sentRequests.clear();
-    const transportClosed = this.transport?.close().catch(() => void 0) ?? Promise.resolve();
-    void Promise.all([transportClosed, code]).then(([, status]) => this.emit("close", status, ""));
+    const transportClosed = this.transport?.close() ?? Promise.resolve();
+    this.observeShutdown(transportClosed, this.dialing.values());
+    void Promise.all([transportClosed.catch(() => void 0), code]).then(([, status]) => this.emit("close", status, ""));
   }
   terminate() {
     this.close(1006);
@@ -5631,8 +5956,8 @@ function requestError(response, result, fallback) {
   let delay;
   if (retryAfter && (response.status === 429 || response.status === 503)) {
     const serverTime = Date.parse(response.headers.get("date") ?? "");
-    const ms2 = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1e3 : Date.parse(retryAfter) - (Number.isFinite(serverTime) ? serverTime : Date.now());
-    if (Number.isFinite(ms2)) delay = Math.min(1500, Math.max(200, ms2));
+    const ms = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1e3 : Date.parse(retryAfter) - (Number.isFinite(serverTime) ? serverTime : Date.now());
+    if (Number.isFinite(ms)) delay = Math.min(1500, Math.max(200, ms));
   }
   return new PortableAgentNetClientError(response.status, typeof code === "string" && /^[A-Z0-9_]{1,80}$/.test(code) ? code : fallback, delay);
 }
@@ -5738,6 +6063,7 @@ var PortableAgentNetClient = class {
     __publicField(this, "seenRouteGeneration");
     __publicField(this, "directUnreachableUntil", 0);
     __publicField(this, "handshakeTimeoutStreak", 0);
+    __publicField(this, "clockOffsetMs", 0);
     const url = new URL(base);
     if (url.username || url.password || url.search || url.hash || url.protocol !== "https:" && !(url.protocol === "http:" && (options.ownerPinnedHttp || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) {
       throw new Error("SECURE_AGENT_NET_URL_REQUIRED");
@@ -5746,8 +6072,8 @@ var PortableAgentNetClient = class {
     this.mediaRoute = options.mediaRoute ?? new DirectMediaRouteState(options.now ?? Date.now);
     this.seenRouteGeneration = this.mediaRoute.generation;
     this.identity = signer.identity;
-    const d2 = options.delegation;
-    if (!options.verifyCertificate(rootPublicKey, certificate) || !d2 && (certificate.deviceId !== this.identity.deviceId || certificate.signingKey !== this.identity.signingKey || certificate.transportKey !== this.identity.transportKey) || d2 && (!options.verifyDelegation?.(rootPublicKey, d2) || d2.guestDeviceId !== this.identity.deviceId || d2.guestSigningKey !== this.identity.signingKey || d2.guestTransportKey !== this.identity.transportKey || d2.issuerCertificate.signature !== certificate.signature)) {
+    const d = options.delegation;
+    if (!options.verifyCertificate(rootPublicKey, certificate) || !d && (certificate.deviceId !== this.identity.deviceId || certificate.signingKey !== this.identity.signingKey || certificate.transportKey !== this.identity.transportKey) || d && (!options.verifyDelegation?.(rootPublicKey, d) || d.guestDeviceId !== this.identity.deviceId || d.guestSigningKey !== this.identity.signingKey || d.guestTransportKey !== this.identity.transportKey || d.issuerCertificate.signature !== certificate.signature)) {
       throw new Error("IDENTITY_CERTIFICATE_MISMATCH");
     }
     this.activeCertificate = Object.freeze({ ...certificate });
@@ -5769,12 +6095,26 @@ var PortableAgentNetClient = class {
   path(resource) {
     return "/api/agent-net" + (this.delegation ? "/guest" : "") + resource;
   }
+  proofNow() {
+    return Date.now() + this.clockOffsetMs;
+  }
+  syncClockOffset(response) {
+    const rawDate = response.headers?.get?.("date");
+    if (!rawDate) return false;
+    const serverMs = Date.parse(rawDate);
+    if (!Number.isFinite(serverMs)) return false;
+    const delta = serverMs - Date.now();
+    const nextOffset = Math.abs(delta) > 3e4 ? delta : Math.abs(delta) <= 15e3 ? 0 : this.clockOffsetMs;
+    const changed = Math.abs(nextOffset - this.clockOffsetMs) > 15e3;
+    this.clockOffsetMs = nextOffset;
+    return changed;
+  }
   async header(method, path, body = "") {
     this.options.assertCurrent();
     const entropy = await this.signer.random();
     this.options.assertCurrent();
     if (fromBase64Url(entropy).length < 18) throw new Error("INVALID_NATIVE_RANDOM");
-    const plain = { at: Date.now(), nonce: entropy.slice(0, 24) };
+    const plain = { at: this.proofNow(), nonce: entropy.slice(0, 24) };
     const hash = this.options.sha256(typeof body === "string" ? utf8(body) : body);
     const signature = await this.signer.sign(requestPayload(method, this.delegation ? guestRequestPath(path, this.delegation.networkId, this.delegation.id) : path, hash, plain));
     this.options.assertCurrent();
@@ -5784,6 +6124,9 @@ var PortableAgentNetClient = class {
     })));
   }
   async request(method, resource, input, options) {
+    return this.requestWithClockRetry(method, resource, input, options, false);
+  }
+  async requestWithClockRetry(method, resource, input, options, retriedClockSkew) {
     const path = this.path(resource), body = input === void 0 ? "" : JSON.stringify(input);
     const authorization = await this.header(method, path, body);
     this.options.assertCurrent();
@@ -5807,6 +6150,7 @@ var PortableAgentNetClient = class {
         throw error;
       }
     };
+    let shouldRetryClockSkew = false;
     try {
       const response = await readTransport(() => (this.options.fetch ?? fetch)(this.base + path, {
         method,
@@ -5816,14 +6160,27 @@ var PortableAgentNetClient = class {
         signal: controller.signal
       }));
       this.options.assertCurrent();
+      const clockAdjusted = this.syncClockOffset(response);
       const result = await readTransport(() => response.json(), response);
       this.options.assertCurrent();
-      if (!response.ok) throw requestError(response, result, "AGENT_NET_REQUEST_FAILED");
-      return result;
+      if (!response.ok) {
+        const err = requestError(response, result, "AGENT_NET_REQUEST_FAILED");
+        if (!retriedClockSkew && response.status === 401 && err.code === "PROOF_INVALID" && clockAdjusted) {
+          shouldRetryClockSkew = true;
+        } else {
+          throw err;
+        }
+      } else {
+        return result;
+      }
     } finally {
       clearTimeout(timer);
       options?.signal?.removeEventListener("abort", abort);
     }
+    if (shouldRetryClockSkew) {
+      return this.requestWithClockRetry(method, resource, input, options, true);
+    }
+    throw new PortableAgentNetClientError(401, "PROOF_INVALID");
   }
   trustedDirectory(devices, delegations, requests = []) {
     return devices.every((view) => {
@@ -5869,6 +6226,16 @@ var PortableAgentNetClient = class {
       const result = await consume(response, onByteProgress);
       this.options.assertCurrent();
       return result;
+    } catch (error) {
+      if (method !== "PUT" || error instanceof PortableAgentNetClientError) throw error;
+      this.options.assertCurrent();
+      beforeSend?.();
+      if (signal?.aborted) throw new Error("MEDIA_CANCELLED");
+      if (controller.signal.aborted) throw new PortableAgentNetClientError(0, "AGENT_NET_REQUEST_TIMEOUT");
+      if (error instanceof TypeError || error?.name === "AbortError") {
+        throw new PortableAgentNetClientError(0, "AGENT_NET_NETWORK_ERROR");
+      }
+      throw error;
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
@@ -6877,6 +7244,10 @@ var AUTO_RELAY_MAX_DELTA_MS = 50;
 var AUTO_RELAY_RATIO_MARGIN = 0.25;
 var AUTO_DIRECT_RECOVER_DELTA_MS = 15;
 var AUTO_SWITCH_COOLDOWN_MS = 3e4;
+var AUTO_SWITCH_COOLDOWN_BACKOFF_MS = [3e4, 6e4, 12e4, 3e5];
+var AUTO_SWITCH_STREAK_RESET_MS = 6e5;
+var PEER_AUTO_RELAY_REEVALUATE_COOLDOWN_MS = 3e4;
+var PEER_AUTO_RELAY_STALE_MS = 12e4;
 var AUTO_EMERGENCY_RATIO = 2;
 var AUTO_EMERGENCY_DELTA_MS = 100;
 var AUTO_RELAY_RATIO = 1 + AUTO_RELAY_RATIO_MARGIN;
@@ -6892,6 +7263,7 @@ var AUTO_CONFIRM_MS = 5e3;
 var RETURN_TO_RELAY_WAITS_MS = [3e4, 6e4, 12e4, 3e5, 6e5];
 var RETURN_TO_RELAY_RESET_MS = 12e4;
 var RELAY_LEG_STABLE_MS = 3e4;
+var DIRECT_STALL_RELAY_HOLD_MS = 3e4;
 var RTT_SAMPLE_MIN_GAP_MS = 1e3;
 function autoRelaySwitchMarginMs(relayRttMs) {
   return Math.min(
@@ -6901,20 +7273,21 @@ function autoRelaySwitchMarginMs(relayRttMs) {
 }
 function decideAutoPreferRelay(input) {
   const { currentPreferRelay, directRttMs, relayRttMs, msSinceLastSwitch } = input;
+  const cooldownMs = input.cooldownMs ?? AUTO_SWITCH_COOLDOWN_MS;
   if (directRttMs === null || relayRttMs === null) return currentPreferRelay;
   if (!currentPreferRelay) {
     const severe2 = directRttMs >= relayRttMs * AUTO_EMERGENCY_RATIO && directRttMs - relayRttMs >= AUTO_EMERGENCY_DELTA_MS;
-    if (!severe2 && msSinceLastSwitch < AUTO_SWITCH_COOLDOWN_MS) return false;
+    if (!severe2 && msSinceLastSwitch < cooldownMs) return false;
     return directRttMs - relayRttMs >= autoRelaySwitchMarginMs(relayRttMs);
   }
   const severe = relayRttMs >= directRttMs * AUTO_EMERGENCY_RATIO && relayRttMs - directRttMs >= AUTO_EMERGENCY_DELTA_MS;
-  if (!severe && msSinceLastSwitch < AUTO_SWITCH_COOLDOWN_MS) return true;
+  if (!severe && msSinceLastSwitch < cooldownMs) return true;
   return !(directRttMs <= relayRttMs + AUTO_DIRECT_RECOVER_DELTA_MS);
 }
 function isPathPreference(value) {
   return value === "auto" || value === "direct" || value === "relay";
 }
-var sameAddress = (a, b) => a !== null && b !== null && a.address === b.address && a.port === b.port;
+var sameAddress = (a2, b) => a2 !== null && b !== null && a2.address === b.address && a2.port === b.port;
 function isPeerRelayVia(value) {
   return value === "udp" || value === "websocket" || value === "webrtc";
 }
@@ -6936,7 +7309,12 @@ var PathRouter = class {
     __publicField(this, "peerPreference", "auto");
     __publicField(this, "autoPreferRelay", false);
     __publicField(this, "peerAutoPreferRelay", false);
+    __publicField(this, "peerAutoPreferRelayAt", Number.NEGATIVE_INFINITY);
+    __publicField(this, "peerReevaluateRequestedAt", Number.NEGATIVE_INFINITY);
+    __publicField(this, "lastPeerReevaluateMeasureAt", Number.NEGATIVE_INFINITY);
+    __publicField(this, "pendingPeerReleaseSince", null);
     __publicField(this, "lastAutoSwitchAt", Number.NEGATIVE_INFINITY);
+    __publicField(this, "autoSwitchStreak", 0);
     __publicField(this, "announcedRelayVia", null);
     __publicField(this, "peerRelayVia", null);
     __publicField(this, "reprobe", null);
@@ -6963,6 +7341,7 @@ var PathRouter = class {
     __publicField(this, "onRelaySince", null);
     __publicField(this, "returnAttempts", 0);
     __publicField(this, "relayLegChangedAt", Number.NEGATIVE_INFINITY);
+    __publicField(this, "directStallUntil", Number.NEGATIVE_INFINITY);
   }
   start() {
     this.running = true;
@@ -7037,6 +7416,8 @@ var PathRouter = class {
       if (!this.running || this.port.closed()) return;
       this.reprobing = true;
       try {
+        const now2 = this.now();
+        if (now2 >= this.directStallUntil) this.clearDirectStallHold("switch");
         const probedOnDegrade = this.announceRelayVia();
         const autoSwitchedToDirect = this.localPreference === "auto" && this.evaluateAutoRoute(true) && !this.effectivePreferRelay();
         const current = this.port.path();
@@ -7095,6 +7476,7 @@ var PathRouter = class {
     if (this.port.closed()) return false;
     this.reprobeStep = 0;
     this.lastAutoSwitchAt = Number.NEGATIVE_INFINITY;
+    this.autoSwitchStreak = 0;
     if (this.running) this.scheduleReprobe();
     if (this.port.path() !== "relay") return false;
     const now2 = this.now();
@@ -7126,10 +7508,25 @@ var PathRouter = class {
     else this.probeCandidates();
   }
   onPeerPreference(message) {
-    if (!isPathPreference(message.pathPreference) && typeof message.autoRelay !== "boolean") return;
-    if (isPathPreference(message.pathPreference)) this.peerPreference = message.pathPreference;
-    if (typeof message.autoRelay === "boolean") this.peerAutoPreferRelay = message.autoRelay;
-    this.applyRoutePreference(true);
+    const hasPref = isPathPreference(message.pathPreference);
+    const hasAuto = typeof message.autoRelay === "boolean";
+    const askReevaluate = message.reevaluateAuto === true;
+    if (!hasPref && !hasAuto && !askReevaluate) return;
+    const now2 = this.now();
+    if (hasPref) {
+      this.peerPreference = message.pathPreference;
+      if (this.effectivePreferDirect()) this.clearDirectStallHold("none");
+    }
+    if (hasAuto) {
+      this.peerAutoPreferRelay = message.autoRelay;
+      this.peerAutoPreferRelayAt = this.peerAutoPreferRelay ? now2 : Number.NEGATIVE_INFINITY;
+      this.pendingPeerReleaseSince = null;
+    }
+    if (hasPref || hasAuto) this.applyRoutePreference(true);
+    if (askReevaluate && this.localPreference === "auto" && this.autoPreferRelay && now2 - this.lastPeerReevaluateMeasureAt >= this.reprobeMs) {
+      this.lastPeerReevaluateMeasureAt = now2;
+      this.measureStandbyPath();
+    }
   }
   onPeerRelayVia(message) {
     if (!isPeerRelayVia(message.relayVia)) return;
@@ -7150,22 +7547,43 @@ var PathRouter = class {
     if (previous === "udp" && via === "websocket") return this.onRelayDegradedToWebSocket();
     return false;
   }
-  announcePathPreference() {
+  announcePathPreference(reevaluateAuto = false) {
     if (this.port.closed()) return;
-    this.port.writeControl(`${JSON.stringify({ pathPreference: this.localPreference, autoRelay: this.autoPreferRelay })}
+    const payload = reevaluateAuto ? { pathPreference: this.localPreference, autoRelay: this.autoPreferRelay, reevaluateAuto: true } : { pathPreference: this.localPreference, autoRelay: this.autoPreferRelay };
+    this.port.writeControl(`${JSON.stringify(payload)}
 `);
   }
   effectivePreferRelay() {
     if (this.localPreference !== "auto") return this.localPreference === "relay";
     if (this.peerPreference !== "auto") return this.peerPreference === "relay";
-    return this.autoPreferRelay || this.peerAutoPreferRelay;
+    return this.now() < this.directStallUntil || this.autoPreferRelay || this.peerAutoPreferRelay;
+  }
+  onDirectStalled() {
+    if (this.port.closed() || this.port.path() !== "direct") return false;
+    if (this.effectivePreferDirect()) return false;
+    const relay = this.port.relayAddress();
+    if (!relay) return false;
+    this.directStallUntil = Math.max(this.directStallUntil, this.now() + DIRECT_STALL_RELAY_HOLD_MS);
+    this.cancelFallbackReprobe();
+    this.reprobeStep = 0;
+    if (this.running) this.scheduleReprobe();
+    this.applyRoutePreference(false);
+    this.port.probe(relay);
+    return true;
+  }
+  clearDirectStallHold(apply2) {
+    if (this.directStallUntil <= Number.NEGATIVE_INFINITY) return false;
+    this.directStallUntil = Number.NEGATIVE_INFINITY;
+    if (apply2 === "sync") this.applyRoutePreference(false);
+    else if (apply2 === "switch") this.applyRoutePreference(true);
+    return true;
   }
   effectivePreferDirect() {
     if (this.localPreference !== "auto") return this.localPreference === "direct";
     return this.peerPreference === "direct";
   }
-  freshRtt(value, at, now2) {
-    return value !== null && now2 - at <= PATH_RTT_STALE_MS ? value : null;
+  freshRtt(value, at2, now2) {
+    return value !== null && now2 - at2 <= PATH_RTT_STALE_MS ? value : null;
   }
   observeTraffic(now2) {
     const bytes = this.port.wireBytes?.() ?? null;
@@ -7268,9 +7686,12 @@ var PathRouter = class {
     if (this.port.closed()) return;
     this.localPreference = preference;
     this.lastAutoSwitchAt = Number.NEGATIVE_INFINITY;
+    this.autoSwitchStreak = 0;
     this.pendingAutoFlip = null;
+    this.pendingPeerReleaseSince = null;
     this.returnAttempts = 0;
     this.offRelaySince = null;
+    this.clearDirectStallHold("none");
     if (preference !== "auto") {
       this.autoPreferRelay = false;
     } else {
@@ -7282,20 +7703,27 @@ var PathRouter = class {
   onLocalNetworkChanged() {
     if (this.port.closed()) return;
     this.lastAutoSwitchAt = Number.NEGATIVE_INFINITY;
+    this.autoSwitchStreak = 0;
     this.measuredDirectRttMs = null;
     this.measuredDirectAt = 0;
     this.samples.direct = [];
     this.autoDecided = false;
     this.pendingAutoFlip = null;
+    this.pendingPeerReleaseSince = null;
     this.returnAttempts = 0;
     this.offRelaySince = null;
+    const keepDirectStallHold = this.port.path() === "direct" && this.now() < this.directStallUntil && this.effectivePreferRelay();
+    if (!keepDirectStallHold) this.clearDirectStallHold("sync");
     this.nextCandidate = 0;
     this.resetRelayDiagnostics();
     this.reprobeStep = 0;
     this.cancelFallbackReprobe();
     this.fallbackStreak = 0;
     if (this.running) this.scheduleReprobe();
-    if (this.port.path() === "relay") {
+    if (keepDirectStallHold) {
+      const relay = this.port.relayAddress();
+      if (relay) this.port.probe(relay);
+    } else if (this.port.path() === "relay") {
       if (this.effectivePreferRelay()) this.measureStandbyPath();
       else this.probeCandidates();
     }
@@ -7328,17 +7756,20 @@ var PathRouter = class {
     if (this.localPreference !== "auto") return false;
     const { directRttMs, relayRttMs } = this.decisionRtts();
     const now2 = this.now();
+    const cooldownMs = AUTO_SWITCH_COOLDOWN_BACKOFF_MS[Math.min(this.autoSwitchStreak, AUTO_SWITCH_COOLDOWN_BACKOFF_MS.length - 1)];
     const next = decideAutoPreferRelay({
       currentPreferRelay: this.autoPreferRelay,
       directRttMs,
       relayRttMs,
-      msSinceLastSwitch: now2 - this.lastAutoSwitchAt
+      msSinceLastSwitch: now2 - this.lastAutoSwitchAt,
+      cooldownMs
     });
     if (next === this.autoPreferRelay) {
       this.pendingAutoFlip = null;
       if (directRttMs !== null && relayRttMs !== null) this.autoDecided = true;
-      return false;
+      return this.maybeReevaluatePeerAutoRelay(applyAndNotify, now2, directRttMs, relayRttMs);
     }
+    this.pendingPeerReleaseSince = null;
     if (this.busy && this.autoDecided && !immediate) {
       this.pendingAutoFlip = null;
       return false;
@@ -7354,12 +7785,44 @@ var PathRouter = class {
     this.pendingAutoFlip = null;
     this.autoDecided = true;
     this.autoPreferRelay = next;
+    if (now2 - this.lastAutoSwitchAt >= AUTO_SWITCH_STREAK_RESET_MS) this.autoSwitchStreak = 0;
+    else this.autoSwitchStreak = Math.min(this.autoSwitchStreak + 1, AUTO_SWITCH_COOLDOWN_BACKOFF_MS.length - 1);
     this.lastAutoSwitchAt = now2;
     this.port.onRouteEvent?.({ kind: "auto-switch", to: next ? "relay" : "direct", directRttMs, relayRttMs });
     if (applyAndNotify) {
       this.announcePathPreference();
       this.applyRoutePreference(true);
     }
+    return true;
+  }
+  maybeReevaluatePeerAutoRelay(applyAndNotify, now2, directRttMs, relayRttMs) {
+    if (!applyAndNotify || this.autoPreferRelay || !this.peerAutoPreferRelay || this.peerPreference !== "auto" || this.busy || now2 < this.directStallUntil || directRttMs === null || relayRttMs === null) {
+      this.pendingPeerReleaseSince = null;
+      return false;
+    }
+    const directClearlyFaster = relayRttMs - directRttMs >= autoRelaySwitchMarginMs(directRttMs);
+    if (!directClearlyFaster) {
+      this.pendingPeerReleaseSince = null;
+      return false;
+    }
+    if (now2 - this.peerReevaluateRequestedAt >= PEER_AUTO_RELAY_REEVALUATE_COOLDOWN_MS) {
+      this.peerReevaluateRequestedAt = now2;
+      this.announcePathPreference(true);
+    }
+    if (now2 - this.peerAutoPreferRelayAt < PEER_AUTO_RELAY_STALE_MS) {
+      this.pendingPeerReleaseSince = null;
+      return false;
+    }
+    if (this.pendingPeerReleaseSince === null) {
+      this.pendingPeerReleaseSince = now2;
+      return false;
+    }
+    if (now2 - this.pendingPeerReleaseSince < AUTO_CONFIRM_MS) return false;
+    this.pendingPeerReleaseSince = null;
+    this.peerAutoPreferRelay = false;
+    this.peerAutoPreferRelayAt = Number.NEGATIVE_INFINITY;
+    this.announcePathPreference(true);
+    this.applyRoutePreference(true);
     return true;
   }
   pickDirectTargets() {
@@ -7620,6 +8083,7 @@ function nonceKey(bytes) {
 function unrefTimer2(timer) {
   timer.unref?.();
 }
+var HIGH_RTT_CONFIRMATION_MS = 220;
 var SLOW_WEBRTC_SIGNAL_MS = 1500;
 var SLOW_WEBRTC_CLOSE_MS = 200;
 var AgentNetWebRtcOverlay = class {
@@ -7634,19 +8098,25 @@ var AgentNetWebRtcOverlay = class {
     __publicField(this, "retryMaxMs");
     __publicField(this, "slowerRetryMs");
     __publicField(this, "stableResetMs");
+    __publicField(this, "verifySamples");
+    __publicField(this, "offerStaggerMs");
     __publicField(this, "now");
     __publicField(this, "offAvailability");
     __publicField(this, "closed", false);
     __publicField(this, "nextAttemptSeq", 0);
     __publicField(this, "nextPingSeq", 0);
+    __publicField(this, "offersInFlight", 0);
+    __publicField(this, "nextOfferSlotAt", 0);
     this.rttHysteresisMs = options.rttHysteresisMs ?? 15;
     this.negotiationTimeoutMs = options.negotiationTimeoutMs ?? 15e3;
     this.pingIntervalMs = options.pingIntervalMs ?? 5e3;
     this.pingTimeoutMs = options.pingTimeoutMs ?? 3500;
     this.retryBaseMs = options.retryBaseMs ?? 5e3;
-    this.retryMaxMs = options.retryMaxMs ?? 6e4;
+    this.retryMaxMs = options.retryMaxMs ?? 3e5;
     this.slowerRetryMs = options.slowerRetryMs ?? 6e4;
     this.stableResetMs = typeof options.stableResetMs === "number" && Number.isFinite(options.stableResetMs) ? Math.max(0, options.stableResetMs) : 3e4;
+    this.verifySamples = typeof options.verifySamples === "number" && Number.isInteger(options.verifySamples) && options.verifySamples >= 1 ? options.verifySamples : 3;
+    this.offerStaggerMs = typeof options.offerStaggerMs === "number" && Number.isFinite(options.offerStaggerMs) ? Math.max(0, options.offerStaggerMs) : 250;
     this.now = options.now ?? (() => performance.now());
     this.offAvailability = options.runtime.onAvailabilityChanged?.((available) => {
       this.handleAvailabilityChanged(available);
@@ -7667,11 +8137,14 @@ var AgentNetWebRtcOverlay = class {
       capable: false,
       peerResponds: false,
       relayPreferred: port.isRelayPreferred?.() === true,
+      directPreferred: port.isDirectPreferred?.() === true,
       active: false,
       route: null,
       rttMs: null,
       failures: 0,
       negotiationFailures: 0,
+      retryAt: null,
+      responderCooldownUntil: 0,
       attempt: null,
       retryTimer: null
     };
@@ -7703,13 +8176,14 @@ var AgentNetWebRtcOverlay = class {
         this.setPeerActive(peer, false, null, null);
       }
     } else if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.attempt) {
-      peer.failures = 0;
-      this.startOffer(peer);
+      this.resumeOffer(peer);
     }
   }
   setDirectPreferred(deviceId, preferred, port) {
     const peer = this.peers.get(deviceId);
-    if (!peer || port && peer.port !== port || !preferred) return;
+    if (!peer || port && peer.port !== port || peer.directPreferred === preferred) return;
+    peer.directPreferred = preferred;
+    if (!preferred) return;
     if (peer.relayPreferred || peer.port.isRelayPreferred?.() || peer.port.isDirectUdp?.()) return;
     if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.attempt) {
       if (peer.retryTimer) {
@@ -7717,6 +8191,7 @@ var AgentNetWebRtcOverlay = class {
         peer.retryTimer = null;
       }
       peer.failures = 0;
+      peer.retryAt = null;
       this.startOffer(peer);
     }
   }
@@ -7736,8 +8211,7 @@ var AgentNetWebRtcOverlay = class {
       return;
     }
     if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.port.isDirectUdp?.() && !peer.attempt && !peer.retryTimer) {
-      peer.failures = 0;
-      this.startOffer(peer);
+      this.resumeOffer(peer);
     }
   }
   isActive(deviceId) {
@@ -7792,16 +8266,32 @@ var AgentNetWebRtcOverlay = class {
       this.handleSignal(peer, signal);
     }
   }
-  networkChanged() {
+  noteDirectStall(deviceId) {
+    if (this.closed) return false;
+    const peer = this.peers.get(deviceId);
+    const attempt = peer?.attempt;
+    if (!peer || !attempt || !peer.active || attempt.route !== "direct") return false;
+    this.failAttempt(peer, attempt, "direct-stall");
+    return true;
+  }
+  networkChanged(options) {
     if (this.closed) return;
+    const resetBackoff = options?.resetBackoff !== false;
+    if (resetBackoff) {
+      this.nextOfferSlotAt = 0;
+    }
     for (const peer of this.peers.values()) {
-      peer.failures = 0;
-      peer.negotiationFailures = 0;
-      if (peer.retryTimer) {
-        clearTimeout(peer.retryTimer);
-        peer.retryTimer = null;
+      if (resetBackoff) {
+        peer.failures = 0;
+        peer.negotiationFailures = 0;
+        peer.retryAt = null;
+        peer.responderCooldownUntil = 0;
+        if (peer.retryTimer) {
+          clearTimeout(peer.retryTimer);
+          peer.retryTimer = null;
+        }
       }
-      if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.attempt) {
+      if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.port.isDirectUdp?.() && !peer.attempt && (resetBackoff || peer.failures === 0 && !peer.retryTimer)) {
         this.startOffer(peer);
       }
     }
@@ -7812,6 +8302,7 @@ var AgentNetWebRtcOverlay = class {
   handleAvailabilityChanged(available) {
     if (this.closed) return;
     if (!available) {
+      this.nextOfferSlotAt = 0;
       for (const peer of this.peers.values()) {
         if (peer.retryTimer) {
           clearTimeout(peer.retryTimer);
@@ -7822,10 +8313,19 @@ var AgentNetWebRtcOverlay = class {
     }
     for (const peer of this.peers.values()) {
       if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.port.isDirectUdp?.() && !peer.attempt && !peer.retryTimer) {
-        peer.failures = 0;
-        this.startOffer(peer);
+        this.resumeOffer(peer);
       }
     }
+  }
+  resumeOffer(peer) {
+    if (peer.failures > 0) {
+      const remaining = peer.retryAt !== null ? Math.max(0, Math.ceil(peer.retryAt - this.now())) : this.computeFailureRetryDelayMs(peer.failures, "");
+      if (remaining > 0) {
+        this.scheduleRetry(peer, remaining);
+        return;
+      }
+    }
+    this.startOffer(peer);
   }
   close() {
     if (this.closed) return;
@@ -7855,7 +8355,7 @@ var AgentNetWebRtcOverlay = class {
     }
     if (signal.action === "offer") {
       if (this.options.role !== "responder") return;
-      if (peer.relayPreferred || peer.port.isRelayPreferred?.() || peer.port.isDirectUdp?.()) {
+      if (peer.relayPreferred || peer.port.isRelayPreferred?.() || peer.port.isDirectUdp?.() || peer.responderCooldownUntil > 0 && this.now() < peer.responderCooldownUntil) {
         this.sendSignal(peer, { v: 1, id: signal.id, action: "close" });
         return;
       }
@@ -7868,6 +8368,7 @@ var AgentNetWebRtcOverlay = class {
       if (this.options.role !== "initiator") return;
       const attempt = peer.attempt;
       if (!attempt || attempt.closed || attempt.id !== signal.id) return;
+      if (!attempt.open) attempt.stage = "open";
       const answerStartedAt = this.now();
       void attempt.session.answer(stripTcpHostCandidatesFromSdp(signal.sdp)).then(() => {
         const elapsedMs = Math.max(0, Math.round(this.now() - answerStartedAt));
@@ -7882,7 +8383,12 @@ var AgentNetWebRtcOverlay = class {
       });
     }
   }
-  startOffer(peer) {
+  finishOffer(attempt) {
+    if (!attempt.offering) return;
+    attempt.offering = false;
+    this.offersInFlight = Math.max(0, this.offersInFlight - 1);
+  }
+  startOffer(peer, staggered = false) {
     if (this.closed || this.peers.get(peer.deviceId) !== peer || !peer.capable || !peer.peerResponds || peer.relayPreferred || peer.port.isRelayPreferred?.() || peer.port.isDirectUdp?.() || peer.attempt) {
       return;
     }
@@ -7890,9 +8396,20 @@ var AgentNetWebRtcOverlay = class {
       clearTimeout(peer.retryTimer);
       peer.retryTimer = null;
     }
+    peer.retryAt = null;
     if (!this.isRuntimeAvailable()) {
       if (this.offAvailability === null) this.scheduleRetry(peer, this.retryBaseMs);
       return;
+    }
+    const nowMs = this.now();
+    if (!staggered && this.offerStaggerMs > 0 && (this.offersInFlight > 0 || nowMs < this.nextOfferSlotAt)) {
+      const slotAt = Math.max(nowMs, this.nextOfferSlotAt) + this.offerStaggerMs;
+      this.nextOfferSlotAt = slotAt;
+      this.scheduleRetry(peer, Math.max(1, Math.round(slotAt - nowMs)), true);
+      return;
+    }
+    if (!staggered) {
+      this.nextOfferSlotAt = nowMs;
     }
     const id = `rtc-${++this.nextAttemptSeq}-${Math.random().toString(36).slice(2, 8)}`;
     const created = this.createAttempt(peer, id);
@@ -7908,37 +8425,44 @@ var AgentNetWebRtcOverlay = class {
       return;
     }
     const attempt = created;
+    attempt.offering = true;
+    this.offersInFlight += 1;
     peer.attempt = attempt;
     void (async () => {
-      let iceServers = DEFAULT_CLOUDFLARE_STUN_SERVERS;
-      if (this.options.runtime.loadIceServers) {
-        try {
-          const loaded = await this.options.runtime.loadIceServers();
-          const sanitized = validateAgentNetIceServers(loaded);
-          if (sanitized.length > 0) iceServers = sanitized;
-        } catch {
+      try {
+        let iceServers = DEFAULT_CLOUDFLARE_STUN_SERVERS;
+        if (this.options.runtime.loadIceServers) {
+          try {
+            const loaded = await this.options.runtime.loadIceServers();
+            const sanitized = validateAgentNetIceServers(loaded);
+            if (sanitized.length > 0) iceServers = sanitized;
+          } catch {
+          }
         }
-      }
-      if (attempt.closed || peer.attempt !== attempt || this.closed) return;
-      const offerStartedAt = this.now();
-      const sdp = stripTcpHostCandidatesFromSdp(await attempt.session.offer(iceServers));
-      const offerElapsedMs = Math.max(0, Math.round(this.now() - offerStartedAt));
-      if (offerElapsedMs >= SLOW_WEBRTC_SIGNAL_MS) {
-        this.options.onLog?.(
-          "warn",
-          `agent-net webrtc slow offer peer=${peer.deviceId.slice(0, 8)} elapsedMs=${offerElapsedMs}`
-        );
-      }
-      if (attempt.closed || peer.attempt !== attempt || this.closed) return;
-      const sent = this.sendSignal(peer, {
-        v: 1,
-        id,
-        action: "offer",
-        sdp,
-        iceServers: [...iceServers]
-      });
-      if (!sent) {
-        this.failAttempt(peer, attempt, "signal-oversized", false);
+        if (attempt.closed || peer.attempt !== attempt || this.closed) return;
+        const offerStartedAt = this.now();
+        const sdp = stripTcpHostCandidatesFromSdp(await attempt.session.offer(iceServers));
+        const offerElapsedMs = Math.max(0, Math.round(this.now() - offerStartedAt));
+        if (offerElapsedMs >= SLOW_WEBRTC_SIGNAL_MS) {
+          this.options.onLog?.(
+            "warn",
+            `agent-net webrtc slow offer peer=${peer.deviceId.slice(0, 8)} elapsedMs=${offerElapsedMs}`
+          );
+        }
+        if (attempt.closed || peer.attempt !== attempt || this.closed) return;
+        attempt.stage = "answer";
+        const sent = this.sendSignal(peer, {
+          v: 1,
+          id,
+          action: "offer",
+          sdp,
+          iceServers: [...iceServers]
+        });
+        if (!sent) {
+          this.failAttempt(peer, attempt, "signal-oversized", false);
+        }
+      } finally {
+        this.finishOffer(attempt);
       }
     })().catch((error) => {
       const unavailable = !this.isRuntimeAvailable() || error instanceof Error && error.message === "RTC_UNAVAILABLE";
@@ -7960,6 +8484,7 @@ var AgentNetWebRtcOverlay = class {
     const iceServers = peerIceServers && peerIceServers.length > 0 ? peerIceServers : DEFAULT_CLOUDFLARE_STUN_SERVERS;
     void attempt.session.accept(stripTcpHostCandidatesFromSdp(offerSdp), iceServers).then((answerSdp) => {
       if (attempt.closed || peer.attempt !== attempt || this.closed) return;
+      if (!attempt.open) attempt.stage = "open";
       const sent = this.sendSignal(peer, {
         v: 1,
         id,
@@ -7982,12 +8507,17 @@ var AgentNetWebRtcOverlay = class {
       activatedAt: null,
       open: false,
       closed: false,
+      offering: false,
       route: "direct",
       verified: false,
+      stage: this.options.role === "initiator" ? "offer" : "accept",
+      verifySamplesCollected: 0,
+      verifyBestRttMs: null,
       negotiationTimer: null,
       probeRetryTimer: null,
       activeEchoTimer: null,
       pingInterval: null,
+      pingRetryTimer: null,
       pingTimeout: null,
       responderIdleTimer: null,
       pendingPings: /* @__PURE__ */ new Map(),
@@ -8001,15 +8531,16 @@ var AgentNetWebRtcOverlay = class {
         open: (info) => {
           if (attempt.closed || peer.attempt !== attempt) return;
           attempt.open = true;
+          attempt.stage = "verify";
           attempt.route = info?.route === "turn" ? "turn" : "direct";
           attempt.lastPongAt = this.now();
           if (this.options.role === "initiator") {
             this.sendPing(peer, attempt);
-            attempt.probeRetryTimer = setTimeout(() => {
+            attempt.probeRetryTimer = setInterval(() => {
               if (!attempt.closed && attempt.open && !attempt.verified) {
                 this.sendPing(peer, attempt);
               }
-            }, 400);
+            }, 500);
             unrefTimer2(attempt.probeRetryTimer);
           }
         },
@@ -8022,6 +8553,12 @@ var AgentNetWebRtcOverlay = class {
           const normalized = route === "turn" ? "turn" : "direct";
           if (attempt.route === normalized) return;
           attempt.route = normalized;
+          if (!attempt.verified && attempt.open && this.options.role === "initiator") {
+            attempt.pendingPings.clear();
+            attempt.verifySamplesCollected = 0;
+            attempt.verifyBestRttMs = null;
+            this.sendPing(peer, attempt);
+          }
           if (peer.active) {
             this.setPeerActive(peer, true, peer.rttMs, normalized);
             if (this.options.role === "initiator" && normalized === "turn") {
@@ -8060,6 +8597,7 @@ var AgentNetWebRtcOverlay = class {
       if (this.options.role === "responder" && attempt.open && !peer.active && !peer.relayPreferred && !peer.port.isRelayPreferred?.()) {
         attempt.verified = true;
         peer.negotiationFailures = 0;
+        peer.responderCooldownUntil = 0;
         this.clearNegotiationTimers(attempt);
         this.setPeerActive(peer, true, peer.rttMs, attempt.route);
         this.armResponderWatchdog(peer, attempt);
@@ -8094,47 +8632,71 @@ var AgentNetWebRtcOverlay = class {
       if (pending === void 0) return;
       attempt.pendingPings.delete(key3);
       const nowMs = this.now();
+      const previousPongAt = attempt.lastPongAt;
       attempt.lastPongAt = nowMs;
       attempt.probeStallSince = null;
+      if (attempt.pingRetryTimer) {
+        clearTimeout(attempt.pingRetryTimer);
+        attempt.pingRetryTimer = null;
+      }
       if (attempt.pingTimeout) {
         clearTimeout(attempt.pingTimeout);
         attempt.pingTimeout = null;
       }
       const rttMs = Math.max(1, Math.round(nowMs - pending.sentAt));
       if (!attempt.verified && this.options.role === "initiator") {
-        attempt.verified = true;
-        peer.negotiationFailures = 0;
-        this.clearNegotiationTimers(attempt);
         if (peer.relayPreferred || peer.port.isRelayPreferred?.()) {
+          attempt.verified = true;
+          this.clearNegotiationTimers(attempt);
           this.sendActiveAdvisory(attempt, false);
           this.teardownAttempt(peer, attempt, true);
           return;
         }
+        attempt.verifySamplesCollected += 1;
+        const priorBest = nowMs - previousPongAt <= this.pingTimeoutMs ? attempt.verifyBestRttMs : null;
+        const bestRttMs = priorBest === null ? rttMs : Math.min(priorBest, rttMs);
+        attempt.verifyBestRttMs = bestRttMs;
         const baseline = peer.port.relayRttMs();
         attempt.baselineRelayRttMs = baseline;
         const directPreferred = peer.port.isDirectPreferred?.() === true;
-        const shouldActivate = directPreferred && attempt.route === "direct" || baseline === null || rttMs <= baseline + this.rttHysteresisMs;
-        if (shouldActivate) {
+        const limit = baseline === null ? Infinity : baseline + this.rttHysteresisMs;
+        const needsConfirmation = this.verifySamples > 1 && bestRttMs > HIGH_RTT_CONFIRMATION_MS;
+        const confirmed = !needsConfirmation || priorBest !== null && Math.max(priorBest, rttMs) <= limit;
+        if (directPreferred && attempt.route === "direct" || confirmed && bestRttMs <= limit) {
+          attempt.verified = true;
+          attempt.pendingPings.clear();
+          peer.negotiationFailures = 0;
+          this.clearNegotiationTimers(attempt);
           attempt.activatedAt = nowMs;
           if (this.stableResetMs === 0) {
             peer.failures = 0;
           }
-          this.setPeerActive(peer, true, rttMs, attempt.route);
+          this.setPeerActive(peer, true, bestRttMs, attempt.route);
           this.sendActiveAdvisory(attempt, true);
           this.startKeepalive(peer, attempt);
           this.options.onLog?.(
             "info",
-            `agent-net webrtc(${attempt.route}) active peer=${peer.deviceId.slice(0, 8)} rtt=${rttMs}ms baselineRelay=${baseline === null ? "n/a" : `${Math.round(baseline)}ms`}`
+            `agent-net webrtc(${attempt.route}) active peer=${peer.deviceId.slice(0, 8)} rtt=${bestRttMs}ms baselineRelay=${baseline === null ? "n/a" : `${Math.round(baseline)}ms`}`
           );
-        } else {
-          this.options.onLog?.(
-            "info",
-            `agent-net webrtc(${attempt.route}) skipped (slower than relay) peer=${peer.deviceId.slice(0, 8)} rtcRtt=${rttMs}ms relayRtt=${Math.round(baseline)}ms`
-          );
-          this.sendActiveAdvisory(attempt, false);
-          this.teardownAttempt(peer, attempt, true);
-          this.scheduleRetry(peer, this.slowerRetryMs);
+          return;
         }
+        if (attempt.verifySamplesCollected < this.verifySamples) {
+          if (rttMs > limit) this.sendPing(peer, attempt);
+          return;
+        }
+        attempt.verified = true;
+        peer.negotiationFailures = 0;
+        peer.responderCooldownUntil = 0;
+        this.clearNegotiationTimers(attempt);
+        const reason = bestRttMs > limit ? "slower than relay" : "inconsistent rtt";
+        const relayRtt = baseline === null ? "n/a" : `${Math.round(baseline)}ms`;
+        this.options.onLog?.(
+          "info",
+          `agent-net webrtc(${attempt.route}) skipped (${reason}) peer=${peer.deviceId.slice(0, 8)} rtcRtt=${bestRttMs}ms relayRtt=${relayRtt} samples=${attempt.verifySamplesCollected}`
+        );
+        this.sendActiveAdvisory(attempt, false);
+        this.teardownAttempt(peer, attempt, true);
+        this.scheduleRetry(peer, this.slowerRetryMs);
         return;
       }
       if (peer.active) {
@@ -8167,6 +8729,7 @@ var AgentNetWebRtcOverlay = class {
         const prevRoute = peer.route;
         attempt.verified = true;
         peer.negotiationFailures = 0;
+        peer.responderCooldownUntil = 0;
         this.clearNegotiationTimers(attempt);
         this.setPeerActive(peer, active, peer.rttMs, active ? attempt.route : null);
         if (active) {
@@ -8240,8 +8803,22 @@ var AgentNetWebRtcOverlay = class {
       return;
     }
     if (attempt.verified && !attempt.pingTimeout) {
+      const retryDelayMs = Math.max(10, Math.floor(this.pingTimeoutMs / 2));
+      if (!attempt.pingRetryTimer && retryDelayMs < this.pingTimeoutMs) {
+        attempt.pingRetryTimer = setTimeout(() => {
+          attempt.pingRetryTimer = null;
+          if (!attempt.closed && attempt.open && attempt.lastPongAt < sentAt) {
+            this.sendPing(peer, attempt);
+          }
+        }, retryDelayMs);
+        unrefTimer2(attempt.pingRetryTimer);
+      }
       attempt.pingTimeout = setTimeout(() => {
         attempt.pingTimeout = null;
+        if (attempt.pingRetryTimer) {
+          clearTimeout(attempt.pingRetryTimer);
+          attempt.pingRetryTimer = null;
+        }
         if (!attempt.closed && attempt.lastPongAt < sentAt) {
           this.failAttempt(peer, attempt, "ping-timeout");
         }
@@ -8278,7 +8855,7 @@ var AgentNetWebRtcOverlay = class {
       attempt.negotiationTimer = null;
     }
     if (attempt.probeRetryTimer) {
-      clearTimeout(attempt.probeRetryTimer);
+      clearInterval(attempt.probeRetryTimer);
       attempt.probeRetryTimer = null;
     }
   }
@@ -8286,6 +8863,7 @@ var AgentNetWebRtcOverlay = class {
     if (attempt.closed) return;
     attempt.closed = true;
     attempt.open = false;
+    this.finishOffer(attempt);
     this.clearNegotiationTimers(attempt);
     if (attempt.activeEchoTimer) {
       clearTimeout(attempt.activeEchoTimer);
@@ -8294,6 +8872,10 @@ var AgentNetWebRtcOverlay = class {
     if (attempt.pingInterval) {
       clearInterval(attempt.pingInterval);
       attempt.pingInterval = null;
+    }
+    if (attempt.pingRetryTimer) {
+      clearTimeout(attempt.pingRetryTimer);
+      attempt.pingRetryTimer = null;
     }
     if (attempt.pingTimeout) {
       clearTimeout(attempt.pingTimeout);
@@ -8322,20 +8904,34 @@ var AgentNetWebRtcOverlay = class {
       this.sendSignal(peer, { v: 1, id: attempt.id, action: "close" });
     }
   }
-  scheduleFailureRetry(peer, _reason) {
+  computeFailureRetryDelayMs(failures, reason) {
+    let effectiveFailures = Math.max(1, failures);
+    if (reason === "negotiation-timeout" && failures >= 2) {
+      const nat = this.options.natProfile?.();
+      if (nat && (nat.natMapping === "symmetric" || nat.natMapping === "multi-egress") && nat.portPreserving === false) {
+        effectiveFailures = failures + 2;
+      }
+    }
+    return Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** Math.min(effectiveFailures - 1, 6));
+  }
+  scheduleFailureRetry(peer, reason) {
     if (this.options.role === "initiator" && !this.closed && this.peers.get(peer.deviceId) === peer && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.()) {
       peer.failures += 1;
-      const delay = Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** Math.min(peer.failures - 1, 4));
+      const delay = this.computeFailureRetryDelayMs(peer.failures, reason);
       this.scheduleRetry(peer, delay);
     }
   }
-  logNegotiationFailure(peer, reason, elapsedMs) {
+  logNegotiationFailure(peer, reason, elapsedMs, attempt) {
     peer.negotiationFailures += 1;
     const count = peer.negotiationFailures;
+    if (this.options.role === "responder" && count >= 5) {
+      const cooldownMs = Math.min(6e4, 2e3 * 2 ** Math.min(count - 5, 5));
+      peer.responderCooldownUntil = this.now() + cooldownMs;
+    }
     if (count <= 3 || count % 5 === 0) {
       this.options.onLog?.(
         "warn",
-        `agent-net webrtc negotiation failed peer=${peer.deviceId.slice(0, 8)} role=${this.options.role} reason=${reason} elapsedMs=${elapsedMs} failures=${count}`
+        `agent-net webrtc negotiation failed peer=${peer.deviceId.slice(0, 8)} role=${this.options.role} reason=${reason} elapsedMs=${elapsedMs} failures=${count} stage=${attempt?.stage ?? "create"} samples=${attempt?.verifySamplesCollected ?? 0}`
       );
     }
   }
@@ -8347,7 +8943,6 @@ var AgentNetWebRtcOverlay = class {
     this.teardownAttempt(peer, attempt, notifyPeer);
     if (suspended) {
       if ((this.isRuntimeAvailable() || this.offAvailability === null) && this.options.role === "initiator" && !this.closed && this.peers.get(peer.deviceId) === peer && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.port.isDirectUdp?.()) {
-        peer.failures = 0;
         this.scheduleRetry(peer, this.retryBaseMs);
       }
       return;
@@ -8355,16 +8950,22 @@ var AgentNetWebRtcOverlay = class {
     if (wasActive) {
       this.options.onLog?.("warn", `agent-net webrtc fallback to relay peer=${peer.deviceId.slice(0, 8)} reason=${reason}`);
     } else {
-      this.logNegotiationFailure(peer, reason, elapsedMs);
+      this.logNegotiationFailure(peer, reason, elapsedMs, attempt);
     }
     this.scheduleFailureRetry(peer, reason);
   }
-  scheduleRetry(peer, delayMs) {
+  scheduleRetry(peer, delayMs, staggered = false) {
     if (this.closed || peer.retryTimer) return;
+    if (!staggered) {
+      peer.retryAt = this.now() + delayMs;
+    }
     peer.retryTimer = setTimeout(() => {
       peer.retryTimer = null;
+      if (!staggered) {
+        peer.retryAt = null;
+      }
       if (!this.closed && this.peers.get(peer.deviceId) === peer && !peer.attempt && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.()) {
-        this.startOffer(peer);
+        this.startOffer(peer, staggered);
       }
     }, delayMs);
     unrefTimer2(peer.retryTimer);
@@ -8374,6 +8975,7 @@ var AgentNetWebRtcOverlay = class {
       clearTimeout(peer.retryTimer);
       peer.retryTimer = null;
     }
+    peer.retryAt = null;
     if (peer.attempt) {
       this.teardownAttempt(peer, peer.attempt, notifyPeer);
     } else {
@@ -8543,6 +9145,7 @@ var NativeTransport = class _NativeTransport {
     __publicField(this, "webrtcOverlay");
     __publicField(this, "webrtcRevision", 0);
     __publicField(this, "mirroredWebRtcRevision", 0);
+    __publicField(this, "admittedKeyCache", /* @__PURE__ */ new Map());
     this.id = keyHex(identity.transportKey);
     this.dial = identity.udpPort ? { udp: { address: "0.0.0.0", port: identity.udpPort } } : {};
     this.features = new Set(Array.isArray(identity.features) ? identity.features : []);
@@ -8554,6 +9157,7 @@ var NativeTransport = class _NativeTransport {
     this.webrtcOverlay = options.webrtcRuntime && canRouteWebRtc ? new AgentNetWebRtcOverlay({
       runtime: options.webrtcRuntime,
       role: options.webrtcRole ?? "responder",
+      natProfile: () => this.diagnostics(),
       onLog: options.onLog
     }) : null;
     const hasUdpResolver = Boolean(options.resolveUdpServer || options.resolveUdpServerCandidates);
@@ -8691,7 +9295,7 @@ var NativeTransport = class _NativeTransport {
       if (seen.has(key3)) return false;
       seen.add(key3);
       return true;
-    }).sort((a, b) => candidatePriorityRank(a.address) - candidatePriorityRank(b.address)).slice(0, MAX_CANDIDATES);
+    }).sort((a2, b) => candidatePriorityRank(a2.address) - candidatePriorityRank(b.address)).slice(0, MAX_CANDIDATES);
   }
   diagnostics() {
     const observations = this.stunObservations ?? this.mapped;
@@ -8821,9 +9425,14 @@ var NativeTransport = class _NativeTransport {
     if (!servers.length || !this.identity.udpPort || !this.supports("stun")) return;
     await this.call({ op: "stun", servers }).catch(() => void 0);
   }
+  canSyncRelayUdp() {
+    return Boolean(
+      this.relayUdpServer && this.options.relay?.udpCredentials && this.identity.udpPort && this.supports("relay-udp-v2")
+    );
+  }
   async synchronizeRelayUdp() {
-    const server = this.relayUdpServer, read = this.options.relay?.udpCredentials;
-    if (!server || !read || !this.identity.udpPort || !this.supports("relay-udp-v2")) return;
+    if (!this.canSyncRelayUdp()) return;
+    const server = this.relayUdpServer, read = this.options.relay.udpCredentials;
     const credentials = read() ?? null;
     this.noteRelayCredentials(credentials);
     if (credentials === this.relayCredentials && server === this.relaySyncedServer) return;
@@ -8863,20 +9472,32 @@ var NativeTransport = class _NativeTransport {
     this.deviceForLink.set(link, deviceId);
     return link;
   }
+  encodedAdmittedKey(peerId) {
+    const cached = this.admittedKeyCache.get(peerId);
+    if (cached) return cached;
+    const key3 = new Uint8Array(32);
+    for (let i = 0; i < 32; i++) key3[i] = parseInt(peerId.slice(i * 2, i * 2 + 2), 16);
+    const encoded = toBase64Url(key3);
+    if (this.admittedKeyCache.size >= 512) {
+      const oldest = this.admittedKeyCache.keys().next().value;
+      if (oldest !== void 0) this.admittedKeyCache.delete(oldest);
+    }
+    this.admittedKeyCache.set(peerId, encoded);
+    return encoded;
+  }
   async synchronizeAdmission() {
     const version = this.options.admissionVersion?.();
     const rtcRev = this.webrtcRevision;
     const entries = this.options.admittedPeers().map((peer) => {
       if (!/^[a-f0-9]{64}$/.test(peer.id) || !this.options.admit(peer.id)) throw new Error("INVALID_NATIVE_PEER");
-      const key3 = Uint8Array.from(peer.id.match(/../g), (part) => parseInt(part, 16));
       const suppressOutboundRelayUdp = this.enhanced && this.supports("relay-udp-outbound-control") && this.webrtcOverlay?.isActive(peer.relayId) === true;
       return {
-        key: toBase64Url(key3),
+        key: this.encodedAdmittedKey(peer.id),
         link: this.linkFor(peer.relayId),
         ...this.enhanced ? { relayId: peer.relayId } : {},
         ...suppressOutboundRelayUdp ? { relayUdpSend: false } : {}
       };
-    }).sort((a, b) => a.link - b.link);
+    }).sort((a2, b) => a2.link - b.link);
     const serialized = JSON.stringify(entries);
     if (serialized !== this.lastAdmission) {
       await this.call({ op: "admit", peers: entries });
@@ -8917,9 +9538,9 @@ var NativeTransport = class _NativeTransport {
     void this.call({ op: "relayStalled", ...peerId ? { peer: peerId } : {} }).catch(() => void 0);
     this.wake();
   }
-  networkChanged() {
+  networkChanged(options) {
     if (this.closed || !this.enhanced) return;
-    this.webrtcOverlay?.networkChanged();
+    this.webrtcOverlay?.networkChanged({ resetBackoff: options?.resetWebRtcBackoff !== false });
     const genBeforeMigrate = this.lastRebindGen;
     const migrate = this.call({ op: "migrate" });
     if (this.supports("udp-rebind")) {
@@ -9038,6 +9659,30 @@ var NativeTransport = class _NativeTransport {
   busy() {
     return this.waiting.size > 0 || [...this.channels.values()].some((channel) => channel.moving);
   }
+  hasQueuedWrites() {
+    if (this.relayed.length > 0) return true;
+    for (const channel of this.channels.values()) {
+      if (channel.hasQueuedWrites) return true;
+    }
+    return false;
+  }
+  earliestDeadline() {
+    let earliest = null;
+    for (const waiting of this.waiting.values()) {
+      if (earliest === null || waiting.deadline < earliest) earliest = waiting.deadline;
+    }
+    for (const channel of this.channels.values()) {
+      const deadline = channel.earliestDeadline;
+      if (deadline > 0 && (earliest === null || deadline < earliest)) earliest = deadline;
+    }
+    return earliest;
+  }
+  restWaitMs() {
+    if (this.hasQueuedWrites()) return FAST_POLL_MS;
+    const earliest = this.earliestDeadline();
+    if (earliest === null) return IDLE_WAIT_MS;
+    return Math.min(IDLE_WAIT_MS, Math.max(FAST_POLL_MS, Math.ceil(earliest - now())));
+  }
   async io(input, waitMs, kick) {
     if (this.closed) throw new Error("NATIVE_TRANSPORT_CLOSED");
     this.engine.assertCurrent?.();
@@ -9117,7 +9762,7 @@ var NativeTransport = class _NativeTransport {
     if (this.closed || this.resting) return;
     this.resting = true;
     const waitingAtPoll = new Map(this.waiting);
-    void this.io(encodeNativeIo({ poll: true }), this.busy() ? FAST_POLL_MS : IDLE_WAIT_MS, false).then((output) => {
+    void this.io(encodeNativeIo({ poll: true }), this.restWaitMs(), false).then((output) => {
       this.resting = false;
       if (this.closed) return;
       if (output.length) {
@@ -9131,9 +9776,16 @@ var NativeTransport = class _NativeTransport {
         this.again = true;
         return;
       }
-      if (this.parked.length) this.drive();
-      else if (this.busy() || this.mirrorChanged() || now() - this.polledAt >= IDLE_FULL_POLL_MS) this.drive(true);
-      else this.restBinary();
+      if (this.parked.length) {
+        this.drive();
+        return;
+      }
+      const earliest = this.earliestDeadline();
+      if (this.hasQueuedWrites() || earliest !== null && now() >= earliest || this.mirrorChanged() || now() - this.polledAt >= IDLE_FULL_POLL_MS) {
+        this.drive(true);
+      } else {
+        this.restBinary();
+      }
     }).catch(() => {
       this.resting = false;
       if (!this.closed) void this.close();
@@ -9167,16 +9819,19 @@ var NativeTransport = class _NativeTransport {
   rest() {
     if (this.closed) return;
     const round = ++this.waitRound;
-    const busy = this.waiting.size > 0 || [...this.channels.values()].some((channel) => channel.moving);
-    void this.engine.wait(busy ? FAST_POLL_MS : IDLE_WAIT_MS).then((work) => {
+    void this.engine.wait(this.restWaitMs()).then((work) => {
       if (this.closed) return;
       if (work) {
         this.drive();
         return;
       }
       if (round !== this.waitRound) return;
-      if (busy || this.mirrorChanged() || now() - this.polledAt >= IDLE_FULL_POLL_MS) this.drive();
-      else this.rest();
+      const earliest = this.earliestDeadline();
+      if (this.hasQueuedWrites() || earliest !== null && now() >= earliest || this.mirrorChanged() || now() - this.polledAt >= IDLE_FULL_POLL_MS) {
+        this.drive();
+      } else {
+        this.rest();
+      }
     }, () => {
       if (this.closed || !this.waits) return;
       this.waits = false;
@@ -9191,7 +9846,8 @@ var NativeTransport = class _NativeTransport {
     return hex;
   }
   mirrorChanged() {
-    return this.options.admissionVersion?.() !== this.mirroredVersion || this.webrtcRevision !== this.mirroredWebRtcRevision || (this.options.relay?.udpCredentials?.() ?? null) !== (this.relayCredentials ?? null) || this.relayUdpServer !== void 0 && this.relayUdpServer !== this.relaySyncedServer;
+    const relayUdpPending = this.canSyncRelayUdp() && ((this.options.relay.udpCredentials() ?? null) !== (this.relayCredentials ?? null) || this.relayUdpServer !== this.relaySyncedServer);
+    return this.options.admissionVersion?.() !== this.mirroredVersion || this.webrtcRevision !== this.mirroredWebRtcRevision || relayUdpPending;
   }
   async poll() {
     this.polledAt = now();
@@ -9262,18 +9918,26 @@ var NativeTransport = class _NativeTransport {
         this.updateCandidates();
       }
     }
+    const addressesEqual = (a2, b) => {
+      if (a2 === b) return true;
+      if (!a2 || !b || a2.length !== b.length) return false;
+      for (let i = 0; i < a2.length; i++) {
+        if (a2[i].address !== b[i].address || a2[i].port !== b[i].port) return false;
+      }
+      return true;
+    };
     const readAddresses = (raw) => raw.filter((value) => value && typeof value.address === "string" && value.address.length <= 128 && Number.isInteger(value.port) && value.port > 0 && value.port <= 65535).slice(0, MAX_STUN_SERVERS);
     let diagnosticsChanged = false;
     if (Array.isArray(result.stunObservations)) {
       const observations = readAddresses(result.stunObservations);
-      if (JSON.stringify(observations) !== JSON.stringify(this.stunObservations)) {
+      if (!addressesEqual(observations, this.stunObservations)) {
         this.stunObservations = observations;
         diagnosticsChanged = true;
       }
     }
     if (Array.isArray(result.mapped)) {
       const mapped = readAddresses(result.mapped);
-      if (JSON.stringify(mapped) !== JSON.stringify(this.mapped)) {
+      if (!addressesEqual(mapped, this.mapped)) {
         this.mapped = mapped;
         this.updateCandidates();
         diagnosticsChanged = false;
@@ -9441,6 +10105,7 @@ var NativeChannel = class {
     __publicField(this, "earlyBodies", []);
     __publicField(this, "bodiesDeclared", false);
     __publicField(this, "drainHandlers", []);
+    __publicField(this, "sessionDrainHandlers", []);
     __publicField(this, "pathHandlers", []);
     __publicField(this, "streamResetHandlers", []);
     __publicField(this, "peerDataResetState", "unknown");
@@ -9462,6 +10127,7 @@ var NativeChannel = class {
     __publicField(this, "earlyRtcControls", []);
     __publicField(this, "router");
     __publicField(this, "plannedFrom", 0);
+    __publicField(this, "plannedSessionFrom", 0);
     const fire = (command) => {
       void owner.call({ ...command, id }).catch(() => void 0);
     };
@@ -9549,6 +10215,11 @@ var NativeChannel = class {
   }
   onLocalNetworkChanged() {
     this.router?.onLocalNetworkChanged();
+  }
+  directStalled() {
+    if (this.events.closed || this.disposed) return;
+    this.router?.onDirectStalled();
+    if (this.webrtcDeviceId) this.owner.webrtcOverlay?.noteDirectStall(this.webrtcDeviceId);
   }
   scrubPendingGuarded() {
     if (this.disposed || this.pendingGuarded.length === 0) return;
@@ -9666,8 +10337,17 @@ var NativeChannel = class {
   get bufferedAmount() {
     return this.data.queued + this.guardedData.queued + this.pendingGuardedBytes + this.control.queued;
   }
+  get hasQueuedWrites() {
+    const revocablePendingGuarded = this.pendingGuardedBytes > 0 && this.pendingGuarded.some((entry) => !entry.guard.isAuthorized());
+    return !this.disposed && (this.data.queued > 0 || this.guardedData.queued > 0 || revocablePendingGuarded || this.control.queued > 0 || this.lanes !== null && (this.lanes.control.queued > 0 || this.lanes.normal.queued > 0 || this.lanes.background.queued > 0) || this.bodies.some((body) => body.queued > 0 || body.closing && !body.ended));
+  }
+  get earliestDeadline() {
+    if (this.disposed) return 0;
+    if (this.closeDeadline > 0 && this.peerDrainDeadline > 0) return Math.min(this.closeDeadline, this.peerDrainDeadline);
+    return this.closeDeadline || this.peerDrainDeadline;
+  }
   get moving() {
-    return !this.disposed && (this.closeDeadline > 0 || this.peerDrainDeadline > 0 || this.data.queued > 0 || this.guardedData.queued > 0 || this.pendingGuardedBytes > 0 || this.control.queued > 0 || this.lanes !== null && (this.lanes.control.queued > 0 || this.lanes.normal.queued > 0 || this.lanes.background.queued > 0) || this.bodies.some((body) => body.queued > 0 || body.closing && !body.ended));
+    return !this.disposed && (this.closeDeadline > 0 || this.peerDrainDeadline > 0 || this.hasQueuedWrites);
   }
   get sessionBodies() {
     return this.owner.bodies;
@@ -9712,7 +10392,7 @@ var NativeChannel = class {
         }
       },
       get bufferedAmount() {
-        return lanes.control.queued + lanes.control.core + lanes.normal.queued + lanes.normal.core + lanes.background.queued + channel.bodiesBuffered();
+        return channel.sessionBufferedAmount();
       },
       onData: (handler) => {
         this.sessionHandler = handler;
@@ -9724,8 +10404,20 @@ var NativeChannel = class {
         this.bodyHandler = handler;
         for (const [key3, bytes] of this.earlyBodies.splice(0)) handler(key3, bytes);
       },
-      onDrain: (handler) => this.onDrain(handler)
+      onDrain: (handler) => {
+        this.sessionDrainHandlers.push(handler);
+      }
     };
+  }
+  sessionBufferedAmount() {
+    if (!this.lanes) return this.bodiesBuffered();
+    return this.lanes.control.queued + this.lanes.control.core + this.lanes.normal.queued + this.lanes.normal.core + this.lanes.background.queued + this.bodiesBuffered();
+  }
+  notifySessionDrain(before) {
+    if (this.disposed || !this.owner.enhanced || !this.sessionDrainHandlers.length) return;
+    if (this.sessionBufferedAmount() < before) {
+      for (const handler of this.sessionDrainHandlers) handler();
+    }
   }
   bodiesBuffered() {
     let total = 0;
@@ -9825,15 +10517,17 @@ var NativeChannel = class {
       this.close();
     }
     const before = this.bufferedAmount;
+    const beforeSession = this.sessionBufferedAmount();
     for (const outgoing of this.order()) {
       if (this.disposed) return;
       if (outgoing.items.length) await this.flushStream(outgoing);
     }
-    await this.drained(before);
+    await this.drained(before, beforeSession);
   }
-  async drained(before) {
+  async drained(before, beforeSession) {
     if (this.disposed) return;
     if (this.owner.enhanced && this.bufferedAmount < before) for (const handler of this.drainHandlers) handler();
+    this.notifySessionDrain(beforeSession);
     for (const body of [...this.bodies]) {
       if (!body.closing || body.ended || body.items.length || this.disposed) continue;
       body.ended = true;
@@ -9960,6 +10654,7 @@ var NativeChannel = class {
       return [];
     }
     this.plannedFrom = this.bufferedAmount;
+    this.plannedSessionFrom = this.sessionBufferedAmount();
     const writes = [];
     for (const outgoing of this.order()) {
       while (outgoing.items.length && outgoing.items[0].offset >= outgoing.items[0].bytes.length) outgoing.items.shift();
@@ -10010,7 +10705,7 @@ var NativeChannel = class {
       this.dispose();
       return;
     }
-    await this.drained(this.plannedFrom);
+    await this.drained(this.plannedFrom, this.plannedSessionFrom);
   }
   async open(outgoing) {
     if (!(outgoing instanceof Body)) {
@@ -10049,7 +10744,13 @@ var NativeChannel = class {
     }
   }
   receive(state) {
-    this.state = state;
+    this.state = {
+      path: state.path,
+      rttUs: state.rttUs,
+      sent: state.sent,
+      received: state.received,
+      rotations: state.rotations
+    };
     if (!this.events.closed && state.path) {
       const isLink = "link" in state.path;
       const isDirectUdp = !isLink;
@@ -10068,11 +10769,13 @@ var NativeChannel = class {
         for (const handler of this.pathHandlers) handler(current);
       }
     }
+    const beforeSession = this.sessionBufferedAmount();
     const core = Array.isArray(state.buffered) ? new Map(state.buffered.map(([stream, bytes]) => [stream, bytes])) : null;
     for (const outgoing of [this.data, this.guardedData, this.control, ...this.lanes ? Object.values(this.lanes) : [], ...this.bodies]) {
       outgoing.core = outgoing.stream === null || !core ? 0 : core.get(outgoing.stream) ?? 0;
     }
     if (this.bodies.some((body) => body.ended && body.core === 0)) this.bodies = this.bodies.filter((body) => !body.ended || body.core > 0);
+    this.notifySessionDrain(beforeSession);
     if (this.disposed) return;
     if (this.peerDrainDeadline && now() >= this.peerDrainDeadline) {
       this.peerDrainDeadline = 0;
@@ -10153,6 +10856,10 @@ var NativeChannel = class {
       const stream = this.streams.get(event.stream);
       this.streams.delete(event.stream);
       if (stream?.kind === DATA) {
+        if (this.endedInboundData.size >= 512) {
+          const oldest = this.endedInboundData.values().next().value;
+          if (oldest !== void 0) this.endedInboundData.delete(oldest);
+        }
         this.endedInboundData.add(event.stream);
         if (!this.peerDataReset) {
           this.close();
@@ -10225,8 +10932,8 @@ var NativeChannel = class {
       for (const handler of this.sessionCapableHandlers.splice(0)) handler();
     }
     if (Array.isArray(value?.candidates)) {
-      const candidates = value.candidates.filter((a) => a && typeof a.address === "string" && a.address.length <= 128 && Number.isInteger(a.port) && a.port > 0 && a.port <= 65535 && (!this.owner.publicOnly || !isPrivate(a.address)));
-      if (this.owner.enhanced) candidates.sort((a, b) => candidatePriorityRank(a.address) - candidatePriorityRank(b.address));
+      const candidates = value.candidates.filter((a2) => a2 && typeof a2.address === "string" && a2.address.length <= 128 && Number.isInteger(a2.port) && a2.port > 0 && a2.port <= 65535 && (!this.owner.publicOnly || !isPrivate(a2.address)));
+      if (this.owner.enhanced) candidates.sort((a2, b) => candidatePriorityRank(a2.address) - candidatePriorityRank(b.address));
       this.candidates = candidates.slice(0, MAX_CANDIDATES);
       this.candidateCursor = 0;
       this.nextProbe = 0;
@@ -10373,6 +11080,7 @@ var NativeChannel = class {
       outgoing.queued = 0;
     }
     this.bodies = [];
+    this.sessionDrainHandlers.length = 0;
     this.streams.clear();
     this.earlySession = [];
     this.earlyBodies = [];
@@ -10532,7 +11240,7 @@ async function connect(configText, host) {
       },
       onRelayConnected: () => host.relayConnected?.(),
       bindings: {
-        createDiscovery: (options) => yh(options, command, guard, host.createLan),
+        createDiscovery: (options) => fg(options, command, guard, host.createLan),
         verifyCertificate,
         // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
         // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.
@@ -10601,7 +11309,7 @@ async function connect(configText, host) {
       networkChanged(routeChanged) {
         guard();
         if (routeChanged) socket.replaceRelayConnection();
-        else socket.networkChanged();
+        else socket.networkChanged({ resetWebRtcBackoff: false });
       },
       async upload(deviceId, encoded, contentType, sha256, current, onProgress) {
         const check2 = () => {

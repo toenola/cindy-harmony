@@ -1,3 +1,5 @@
+import { UiActionButton } from '../../components/common/UiActions';
+import { slowDuration } from '../../components/chat/ChatSlowmode';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { UiPanelHeading } from '../../components/common/UiNavigation';
 import { UiInlineError } from '../../components/common/UiStatus';
@@ -8,7 +10,7 @@ import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
 import { ownedChatTask, ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
 import { util } from '@kit.ArkTS';
 import { ChatStore } from '../../core/chat/ChatStore';
-import { ChatActor, ChatMember, ChatMessage, ChatPending, ChatSendBody, ChatReaction, ChatBlock, chatMessageText, chatManager } from '../../core/chat/ChatModels';
+import { chatDisplayName, ChatActor, ChatMember, ChatMessage, ChatPending, ChatSendBody, ChatReaction, ChatBlock, chatMessageText, chatManager } from '../../core/chat/ChatModels';
 import { chatStrings, chatActionStrings, chatErrorText, chatDestructiveText } from '../../core/chat/ChatStrings';
 import { ChatAttachmentPickerPort } from '../../core/chat/ChatAttachmentPicker';
 import { ChatConversationList } from '../../components/chat/ChatConversationList';
@@ -28,7 +30,7 @@ export struct ChatWorkspace {
   onOwnedTask: (target: ChatOwnedTaskTarget) => void = (_target: ChatOwnedTaskTarget): void => {};
   attachmentPicker: ChatAttachmentPickerPort | null = null;
   @Prop locale: string = 'zh-CN';
-  @Prop @Watch('updateMentionRead') foreground: boolean = true;
+  @Prop @Watch('foregroundChanged') foreground: boolean = true;
   onBack: () => void = (): void => {};
   @Builder noLeading() {}
   @BuilderParam listLeading: () => void = this.noLeading;
@@ -100,10 +102,11 @@ export struct ChatWorkspace {
       this.menu = ''; this.reactionId = ''; this.targetMessage = '';
       if (!this.store?.me) { this.drafts.clear(); this.positions.clear(); }
     }
+    this.syncCooldown();
     this.version++;
   }
   aboutToAppear(): void { this.alive = true; this.off = this.store?.onChanged((): void => this.sync()) ?? null; this.sync(); }
-  aboutToDisappear(): void { this.readGeneration++; this.reading = false; this.cancelMentionRead(); this.alive = false; this.off?.(); this.off = null; }
+  aboutToDisappear(): void { clearTimeout(this.cooldownTimer); this.readGeneration++; this.reading = false; this.cancelMentionRead(); this.alive = false; this.off?.(); this.off = null; }
   private async run(action: () => Promise<void>): Promise<void> {
     try { await action(); this.error = ''; } catch (e) { this.error = e instanceof Error ? e.message : 'CHAT_UNAVAILABLE'; }
   }
@@ -128,7 +131,7 @@ export struct ChatWorkspace {
   }
   private panelText(message: ChatMessage): string {
     if (this.menu === 'topics') return this.store?.topicText(message, this.copy('v143_ui_status_running')) ?? '';
-    return (this.store?.mentionUnread(message.id) ? '● ' : '') + message.author.name + ': ' + chatMessageText(message).slice(0, 100);
+    return (this.store?.mentionUnread(message.id) ? '● ' : '') + this.memberName(message.authorId, message.author.name) + ': ' + chatMessageText(message).slice(0, 100);
   }
   private async selectMention(message: ChatMessage): Promise<void> {
     const store = this.store;
@@ -151,6 +154,30 @@ export struct ChatWorkspace {
     try { await store.stopTopic(util.generateRandomUUID(), (): boolean => this.alive && this.foreground && this.store === store); }
     finally { this.stoppingTopic = false; }
   }
+  @State private remaining: number = 0;
+  private cooldownTimer: number = -1;
+
+  private foregroundChanged(): void { this.syncCooldown(); this.updateMentionRead(); }
+
+  private syncCooldown(): void {
+    clearTimeout(this.cooldownTimer);
+    const until = this.store?.cooldownDeadline() ?? 0;
+    const tick = (): void => {
+      this.remaining = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      if (this.remaining && this.foreground) this.cooldownTimer = setTimeout(tick, 1000);
+    };
+    tick();
+  }
+
+  private toggleLock(message: ChatMessage): void {
+    const input: Record<string, Object | null> = { 'messageId': message.id, 'locked': !message.locked };
+    this.run(async (): Promise<void> => { await this.store?.manage('lockTopic', input, util.generateRandomUUID()); });
+  }
+
+  private memberName(id: string, name: string): string {
+    const page = this.store?.page;
+    return page ? chatDisplayName(page.snapshot, id, name) : name;
+  }
   private async send(): Promise<void> {
     const store = this.store, page = store?.page;
     if (!store || !page || this.sending || this.picking || (!this.draft.trim() && !this.attachments.length)) return;
@@ -159,7 +186,7 @@ export struct ChatWorkspace {
     const content: ChatBlock[] = text ? [{ type: 'text', text }] : [];
     const body: ChatSendBody = { operationId: util.generateRandomUUID(), content: content.concat(sent.attachments), mentions: sent.mentions.filter((id: string): boolean => {
       const member = page.snapshot.members.find((item: ChatMember): boolean => item.id === id);
-      return member !== undefined && text.includes('@' + member.name);
+      return member !== undefined && text.includes('@' + this.memberName(id, member.name));
     }) };
     if (page.threadRootId) body.threadRootId = page.threadRootId;
     if (sent.mentionAll) body.mentionAudience = 'humans';
@@ -271,7 +298,7 @@ export struct ChatWorkspace {
           })
         }
         if (this.store.page.before) { Button(chatStrings(this.locale).older).height(44).onClick((): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); }) }
-        ChatTimeline({ viewerId: this.store.me?.actor.id ?? '', messages: this.store.page.messages.slice(), labels: chatStrings(this.locale), locale: this.locale,
+        ChatTimeline({ author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.page.messages.slice(), labels: chatStrings(this.locale), locale: this.locale,
           interactive: this.store.page.snapshot.room.kind !== 'direct', allowTopics: this.store.page.snapshot.room.kind === 'group', initialIndex: this.positions.get(this.draftKey) ?? 0, targetMessage: this.targetMessage,
           onCard: (message: ChatMessage): void => {
             const page = this.store?.page; if (!page || !this.store?.me) return;
@@ -284,12 +311,25 @@ export struct ChatWorkspace {
           onViewport: (ids: string[], atEnd: boolean, first: number): void => { this.viewport(ids, atEnd, first); },
           onQuote: (message: ChatMessage): void => { this.quoteRevision++; this.quoteId = message.id; },
           onAddReaction: (message: ChatMessage): void => { this.reactionId = message.id; },
+          canLock: (message: ChatMessage): boolean => this.store?.canLock(message) === true,
+          toggleLock: (message: ChatMessage): void => this.toggleLock(message),
           onTopic: (message: ChatMessage): void => { const id = this.store?.page?.snapshot.room.id; if (id) this.run(async (): Promise<void> => { await this.store?.open(id, message.threadRootId || message.id); }); },
-          onMention: (message: ChatMessage): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(message.authorId)) this.mentions = this.mentions.concat([message.authorId]); this.draft += `@${message.author.name} `; },
+          onMention: (message: ChatMessage): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(message.authorId)) this.mentions = this.mentions.concat([message.authorId]); this.draft += `@${this.memberName(message.authorId, message.author.name)} `; },
           onMedia: (id: string): void => { const room = this.store?.page?.snapshot.room.id; if (room) this.onMedia(room, id); },
           onReact: (message: ChatMessage, reaction: ChatReaction): void => { this.run(async (): Promise<void> => { await this.store?.react(message.id, reaction.emoji, !reaction.me, util.generateRandomUUID()); }); },
         }).layoutWeight(1)
-        if (this.store.page.snapshot.room.kind !== 'direct') {
+        if (this.store.threadRoot()?.locked) {
+          Text($r('app.string.link162_topicLocked'))
+          if (this.store.canLock(this.store.threadRoot()!)) {
+            UiActionButton({ label: $r('app.string.link162_unlockTopic'), onAction: () => this.toggleLock(this.store!.threadRoot()!) })
+          }
+        } else if (this.store.page.snapshot.room.kind !== 'direct') {
+        if (this.store.interval()) {
+          Text(harmonyV12String(getContext(this), this.store.topicPost() ?
+            (this.remaining ? 'link162_slowmodeTopicCooldown' : 'link162_slowmodeTopicActive') :
+            (this.remaining ? 'link162_slowmodeCooldown' : 'link162_slowmodeActive'),
+            slowDuration(getContext(this), this.remaining || this.store.interval()))).fontColor($r('app.color.text_secondary'))
+        }
         if (this.reactionId) {
           Flex({ wrap: FlexWrap.Wrap }) {
             ForEach(['👍', '❤️', '🎉', '👀', '✅', '🙏'], (emoji: string) => { Button(emoji).height(44).onClick((): void => { const id = this.reactionId; this.run(async (): Promise<void> => { await this.store?.react(id, emoji, true, util.generateRandomUUID()); }); this.reactionId = ''; }) }, (emoji: string): string => emoji)
@@ -301,7 +341,7 @@ export struct ChatWorkspace {
         }
         if (this.menu === 'members') {
           Scroll() { Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach(this.store.page.snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined'), (m: ChatMember) => { Button(`@${m.name}`).height(44).onClick((): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(m.id)) this.mentions = this.mentions.concat([m.id]); this.draft += `@${m.name} `; this.menu = ''; }) }, (m: ChatMember): string => m.id)
+            ForEach(this.store.page.snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined'), (m: ChatMember) => { Button(`@${this.memberName(m.id, m.name)}`).height(44).onClick((): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(m.id)) this.mentions = this.mentions.concat([m.id]); this.draft += `@${this.memberName(m.id, m.name)} `; this.menu = ''; }) }, (m: ChatMember): string => m.id)
             if (this.store.capability('groupMentionAudiences') && this.store.page.snapshot.room.kind === 'group' && (this.store.page.snapshot.room.allow_member_mention_all || chatManager(this.store.page.snapshot, this.store.me?.actor.id ?? ''))) {
               Button(chatActionStrings(this.locale).mentionAll).height(44).onClick((): void => { this.mentionRevision++; this.draftRevision++; this.mentionAll = true; this.draft += `${chatActionStrings(this.locale).mentionAll} `; this.menu = ''; })
             }
@@ -316,11 +356,11 @@ export struct ChatWorkspace {
           Button('@').height(44).onClick((): void => { this.menu = this.menu === 'members' ? '' : 'members'; })
         }
         ForEach(this.store.pending.filter((p: ChatPending): boolean => p.roomId === this.store?.page?.snapshot.room.id), (p: ChatPending) => {
-          Row({ space: 8 }) { Text(p.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, p.state)).fontColor($r('app.color.text_secondary')); if (p.state !== 'sending') { Button(chatStrings(this.locale).retry).height(44).onClick((): void => { this.run(async (): Promise<void> => { await this.store?.retry(p.body.operationId); }); }) } }
+          Row({ space: 8 }) { Text(p.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, p.state)).fontColor($r('app.color.text_secondary')); if (!this.remaining && p.state !== 'sending') { Button(chatStrings(this.locale).retry).height(44).onClick((): void => { this.run(async (): Promise<void> => { await this.store?.retry(p.body.operationId); }); }) } }
         }, (p: ChatPending): string => p.body.operationId)
         Row({ space: 8 }) {
           TextInput({ text: this.draft, placeholder: chatStrings(this.locale).message }).layoutWeight(1).fontColor($r('app.color.text_primary')).onChange((value: string): void => { this.draftRevision++; this.draft = value; })
-          Button(chatStrings(this.locale).send).height(44).enabled(!this.sending && !this.picking && (!!this.draft.trim() || !!this.attachments.length)).onClick((): void => { this.send(); })
+          Button(chatStrings(this.locale).send).height(44).enabled(!this.remaining && !this.sending && !this.picking && (!!this.draft.trim() || !!this.attachments.length)).onClick((): void => { this.send(); })
         }.width('100%')
         }
       } else {

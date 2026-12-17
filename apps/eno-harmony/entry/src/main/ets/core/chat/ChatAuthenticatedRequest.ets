@@ -39,13 +39,24 @@ export function createAuthenticatedCloudRequest(auth: ChatCloudAuthSource, endpo
       response = await http.requestJson(`${base}${path}`, method as HttpMethod, headers,
         body === undefined ? undefined : JSON.stringify(body), timeoutMs, true); check();
     }
-    if (response.statusCode === 429) retryAt = Date.now() + 5000;
+
     if (response.statusCode >= 300) {
       let code = '';
+      let limitedUntil = 0;
+      let scope = '';
       try { const failure = JSON.parse(response.body) as Record<string, Object>; const detail = failure['error'] as Record<string, Object>;
         const value = detail ? detail['code'] : failure['code']; if (typeof value === 'string') code = value;
+        if (code === 'SLOWMODE_LIMITED') {
+          const info = (detail ?? failure)['details'] as Record<string, Object>;
+          if (info?.['scope'] === 'topic_post' || info?.['scope'] === 'message') scope = info['scope'] as string;
+          const until = info?.['retryAt'];
+          const delay = info?.['retryAfterMs'];
+          const deadline = typeof until === 'number' ? until : Date.parse(until as string);
+          limitedUntil = Number.isFinite(deadline) ? deadline : Date.now() + (typeof delay === 'number' && delay > 0 ? delay : 5000);
+        }
       } catch (_) {}
-      throw new ChatHttpError(response.statusCode, retryAt, code);
+      if (response.statusCode === 429 && code !== 'SLOWMODE_LIMITED') retryAt = Date.now() + 5000;
+      throw new ChatHttpError(response.statusCode, limitedUntil || retryAt, code, scope);
     }
     const empty: Record<string, Object> = {};
     return response.body ? JSON.parse(response.body) as Object : empty;

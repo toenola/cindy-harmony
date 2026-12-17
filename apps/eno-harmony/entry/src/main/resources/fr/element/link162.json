@@ -1,0 +1,208 @@
+{
+  "string": [
+    {
+      "name": "link162_privacyScreen",
+      "value": "Écran de confidentialité pendant la connexion"
+    },
+    {
+      "name": "link162_privacyStarting",
+      "value": "Activation de l’écran de confidentialité"
+    },
+    {
+      "name": "link162_privacyStartFailed",
+      "value": "Impossible de confirmer l’activation de l’écran de confidentialité. Connexion interrompue."
+    },
+    {
+      "name": "link162_privacyStartTimeout",
+      "value": "Délai d’activation de l’écran de confidentialité dépassé. Connexion interrompue."
+    },
+    {
+      "name": "link162_privacyDisable",
+      "value": "Désactiver l’écran de confidentialité"
+    },
+    {
+      "name": "link162_privacyReconnect",
+      "value": "Préférence de confidentialité modifiée. Reconnectez-vous pour l’appliquer."
+    },
+    {
+      "name": "link162_reconnecting",
+      "value": "Reconnexion…"
+    },
+    {
+      "name": "link162_idleInstall",
+      "value": "Installer les mises à jour en période d’inactivité"
+    },
+    {
+      "name": "link162_windowStart",
+      "value": "Heure de début"
+    },
+    {
+      "name": "link162_anyTime",
+      "value": "À tout moment d’inactivité"
+    },
+    {
+      "name": "link162_windowDuration",
+      "value": "Durée"
+    },
+    {
+      "name": "link162_windowHours_one",
+      "value": "%1$s heure"
+    },
+    {
+      "name": "link162_windowHours_other",
+      "value": "%1$s heures"
+    },
+    {
+      "name": "link162_desktopTimeZone",
+      "value": "Fuseau horaire de l’ordinateur : %1$s"
+    },
+    {
+      "name": "link162_savingPolicy",
+      "value": "Enregistrement et vérification sur l’ordinateur…"
+    },
+    {
+      "name": "link162_policyUnverified",
+      "value": "Impossible de confirmer l’enregistrement des réglages. Vérifiez l’ordinateur et réessayez."
+    },
+    {
+      "name": "link162_restartUnverified",
+      "value": "Impossible de vérifier la version après le redémarrage. Réessayez lorsque l’ordinateur se reconnecte."
+    },
+    {
+      "name": "link162_installUnverified",
+      "value": "Cindy n’a pas pu confirmer l’installation. Vérifiez sur l’ordinateur cible si une autorisation système ou une installation manuelle est requise."
+    },
+    {
+      "name": "link162_legacyChannel",
+      "value": "Cet ordinateur n’a pas pu vérifier la dernière version de son canal actuel."
+    },
+    {
+      "name": "link162_windowsPermissionHint",
+      "value": "Les installations dans un dossier protégé peuvent demander une autorisation système sur l’ordinateur cible."
+    },
+    {
+      "name": "link162_linuxPermissionHint",
+      "value": "Les installations Linux gérées peuvent demander un mot de passe système sur l’ordinateur cible."
+    },
+    {
+      "name": "link162_busyWarning",
+      "value": "Des tâches ou travaux en arrière-plan sont en cours sur cet appareil. Les tâches de conversation admissibles reprendront automatiquement après le redémarrage, tandis que les commandes en arrière-plan et générations en cours seront arrêtées."
+    },
+    {
+      "name": "link162_pin",
+      "value": "Épingler"
+    },
+    {
+      "name": "link162_unpin",
+      "value": "Désépingler"
+    },
+    {
+      "name": "link162_pinned",
+      "value": "Épinglés"
+    },
+    {
+      "name": "link162_pinFailed",
+      "value": "Impossible de modifier l’épinglage de l’ami."
+    },
+    {
+      "name": "link162_slowmodeActive",
+      "value": "Mode lent : 1 message toutes les %1$s"
+    },
+    {
+      "name": "link162_slowmodeTopicActive",
+      "value": "Mode lent : 1 nouveau sujet toutes les %1$s"
+    },
+    {
+      "name": "link162_slowmodeCooldown",
+      "value": "Mode lent · attendez %1$s pour envoyer"
+    },
+    {
+      "name": "link162_slowmodeTopicCooldown",
+      "value": "Mode lent · attendez %1$s pour créer un sujet"
+    },
+    {
+      "name": "link162_slowmodeSection",
+      "value": "Mode lent"
+    },
+    {
+      "name": "link162_slowmodeOff",
+      "value": "Désactivé"
+    },
+    {
+      "name": "link162_slowmodeSeconds",
+      "value": "%1$s s"
+    },
+    {
+      "name": "link162_slowmodeMinutes",
+      "value": "%1$s min"
+    },
+    {
+      "name": "link162_slowmodeHours",
+      "value": "%1$s h"
+    },
+    {
+      "name": "link162_topicPostSlowmode",
+      "value": "Intervalle des nouveaux sujets"
+    },
+    {
+      "name": "link162_topicReplySlowmode",
+      "value": "Intervalle des réponses aux sujets"
+    },
+    {
+      "name": "link162_messageSlowmode",
+      "value": "Intervalle des messages"
+    },
+    {
+      "name": "link162_slowmodeLimited",
+      "value": "Le mode lent est actif. Attendez la fin du délai avant de renvoyer."
+    },
+    {
+      "name": "link162_topicLocked",
+      "value": "Ce sujet est verrouillé et n’accepte plus de réponses."
+    },
+    {
+      "name": "link162_lockTopic",
+      "value": "Verrouiller le sujet"
+    },
+    {
+      "name": "link162_unlockTopic",
+      "value": "Déverrouiller le sujet"
+    },
+    {
+      "name": "link162_lockTopicFailed",
+      "value": "Impossible de mettre à jour le verrouillage du sujet."
+    },
+    {
+      "name": "link162_lockedBadge",
+      "value": "Verrouillé"
+    },
+    {
+      "name": "link162_openIndex",
+      "value": "Fils"
+    },
+    {
+      "name": "link162_indexTitle",
+      "value": "Fils"
+    },
+    {
+      "name": "link162_indexEmptySearch",
+      "value": "Aucun fil correspondant"
+    },
+    {
+      "name": "link162_openFailed",
+      "value": "Impossible d'ouvrir ce fil. Réessayez."
+    },
+    {
+      "name": "link162_sourceUnavailable",
+      "value": "La réponse d'origine a été supprimée ou ne vous est pas accessible."
+    },
+    {
+      "name": "link162_sourceLoading",
+      "value": "Chargement de la réponse d'origine…"
+    },
+    {
+      "name": "link162_replies",
+      "value": "Réponses"
+    }
+  ]
+}

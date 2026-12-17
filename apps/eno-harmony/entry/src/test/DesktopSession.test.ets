@@ -60,6 +60,46 @@ export default function desktopTests(): void {
       expect(desktopPoint(1.5)).assertEqual(1);
       expect(desktopPoint(-1)).assertEqual(0);
     });
+    it('reconnecting_discards_the_last_frame_and_in_flight_input_until_video_returns', 0, async () => {
+      const host = new DesktopHost();
+      const session = host.session();
+      await session.connect();
+      session.videoActive(true);
+      await session.toggleControl();
+      session.key('Enter');
+      session.videoReconnecting();
+      session.key('Escape');
+      await Promise.resolve();
+      expect(session.state.phase).assertEqual('reconnecting');
+      expect(session.state.jpeg).assertEqual('');
+      expect(host.calls.includes('input')).assertFalse();
+      session.videoActive(true);
+      session.key('Enter');
+      await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+      expect(host.calls.filter((op: string): boolean => op === 'input').length).assertEqual(1);
+      await session.stop();
+    });
+    it('windows_privacy_requires_a_confirmed_private_lease_before_capture', 0, async () => {
+      const host = new DesktopHost();
+      const session = new DesktopSession(async (request: Record<string, Object>): Promise<Object> => {
+        const result = await host.invoke(request) as Record<string, Object>;
+        if (request['op'] === 'capabilities') {
+          result['platform'] = 'win32';
+          result['autoControl'] = true;
+          result['privacyScreen'] = true;
+          result['privacyScreenOnStart'] = true;
+        }
+        if (request['op'] === 'start') {
+          expect(request['privacyScreenOnStart']).assertTrue();
+          result['controlling'] = true;
+          result['privacyActive'] = false;
+        }
+        return result;
+      }, (_state: DesktopState): void => {});
+      await session.connect();
+      expect(session.state.phase).assertEqual('privacyStartFailed');
+      expect(host.calls.join(',')).assertEqual('capabilities,start,stop');
+    });
     it('stop_late_lease_without_requesting_a_frame', 0, async () => {
       const host = new DesktopHost();
       let session: DesktopSession;

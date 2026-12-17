@@ -19,6 +19,7 @@ class Decoder {static create(){return new Decoder()}decodeToString(bytes){return
 export const util={TextEncoder:Encoder,TextDecoder:Decoder,generateRandomUUID:randomUUID,
  Base64Helper:class {encodeToStringSync(bytes){return Buffer.from(bytes).toString('base64')}decodeSync(text){return new Uint8Array(Buffer.from(text,'base64'))}}};
 export const url={URL:{parseURL:text=>new PlatformURL(text)},URLParams:PlatformURLParams};
+export default url;
 export const cryptoFramework={
  createRandom:()=>({generateRandomSync:size=>({data:new Uint8Array(randomBytes(size))})}),
  createMd:()=>{const hash=createHash('sha256');const update=value=>{hash.update(value.data)};const digest=()=>({data:new Uint8Array(hash.digest())});return {update:async value=>update(value),updateSync:update,digest:async()=>digest(),digestSync:digest}},

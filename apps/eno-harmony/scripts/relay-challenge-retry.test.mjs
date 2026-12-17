@@ -32,6 +32,9 @@ fixture.kits = {
   },
 }
 const stubs = {
+  '../voice-call/VoiceCallController': 'export class VoiceRecord {} export class VoiceTurn {}',
+  './homeActions': 'export class TaskTag {} export const normalizeTaskTags=()=>[]',
+  '../plugin-view/view': 'export const pluginHistory=()=>[]',
   '@kit.PerformanceAnalysisKit': 'export const hilog=globalThis.relayFixture.kits.hilog',
   '@kit.ArkTS': 'export const util=globalThis.relayFixture.kits.util',
   '@kit.CryptoArchitectureKit': 'export const cryptoFramework=globalThis.relayFixture.kits.cryptoFramework',

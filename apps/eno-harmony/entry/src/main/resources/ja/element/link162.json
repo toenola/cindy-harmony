@@ -1,0 +1,208 @@
+{
+  "string": [
+    {
+      "name": "link162_privacyScreen",
+      "value": "接続中にプライバシースクリーンを表示"
+    },
+    {
+      "name": "link162_privacyStarting",
+      "value": "プライバシースクリーンを有効にしています"
+    },
+    {
+      "name": "link162_privacyStartFailed",
+      "value": "プライバシースクリーンの有効化を確認できなかったため、接続を停止しました。"
+    },
+    {
+      "name": "link162_privacyStartTimeout",
+      "value": "プライバシースクリーンの確認がタイムアウトしたため、接続を停止しました。"
+    },
+    {
+      "name": "link162_privacyDisable",
+      "value": "プライバシースクリーンの設定をオフにする"
+    },
+    {
+      "name": "link162_privacyReconnect",
+      "value": "プライバシースクリーンの設定が変わりました。再接続してください。"
+    },
+    {
+      "name": "link162_reconnecting",
+      "value": "再接続中…"
+    },
+    {
+      "name": "link162_idleInstall",
+      "value": "アイドル時に更新をインストール"
+    },
+    {
+      "name": "link162_windowStart",
+      "value": "開始時刻"
+    },
+    {
+      "name": "link162_anyTime",
+      "value": "アイドル時はいつでも"
+    },
+    {
+      "name": "link162_windowDuration",
+      "value": "継続時間"
+    },
+    {
+      "name": "link162_windowHours_one",
+      "value": "%1$s 時間"
+    },
+    {
+      "name": "link162_windowHours_other",
+      "value": "%1$s 時間"
+    },
+    {
+      "name": "link162_desktopTimeZone",
+      "value": "コンピューターのタイムゾーン: %1$s"
+    },
+    {
+      "name": "link162_savingPolicy",
+      "value": "保存してコンピューターで確認中…"
+    },
+    {
+      "name": "link162_policyUnverified",
+      "value": "設定の保存を確認できませんでした。コンピューターを確認して再試行してください。"
+    },
+    {
+      "name": "link162_restartUnverified",
+      "value": "再起動後のバージョンを確認できませんでした。コンピューターの再接続後に再度確認してください。"
+    },
+    {
+      "name": "link162_installUnverified",
+      "value": "インストール完了を確認できませんでした。対象コンピューターで権限確認や手動インストールが必要か確認してください。"
+    },
+    {
+      "name": "link162_legacyChannel",
+      "value": "このコンピューターでは現在のチャネルの最新バージョンを確認できませんでした。"
+    },
+    {
+      "name": "link162_windowsPermissionHint",
+      "value": "保護されたフォルダーにインストールされている場合、対象パソコンで権限の確認が必要な場合があります。"
+    },
+    {
+      "name": "link162_linuxPermissionHint",
+      "value": "Linux の管理対象インストールでは、対象パソコンでシステムパスワードの入力が必要な場合があります。"
+    },
+    {
+      "name": "link162_busyWarning",
+      "value": "このデバイスではタスクまたはバックグラウンド処理が実行中です。再開条件を満たす会話タスクは更新後の再起動で自動的に再開されますが、バックグラウンドコマンドや進行中の生成は停止されます。"
+    },
+    {
+      "name": "link162_pin",
+      "value": "ピン留め"
+    },
+    {
+      "name": "link162_unpin",
+      "value": "ピン留め解除"
+    },
+    {
+      "name": "link162_pinned",
+      "value": "ピン留め"
+    },
+    {
+      "name": "link162_pinFailed",
+      "value": "仲間の固定を変更できませんでした。"
+    },
+    {
+      "name": "link162_slowmodeActive",
+      "value": "低速モード：%1$sごとに1件"
+    },
+    {
+      "name": "link162_slowmodeTopicActive",
+      "value": "低速モード：%1$sごとに新規トピック1件"
+    },
+    {
+      "name": "link162_slowmodeCooldown",
+      "value": "低速モード · あと %1$s で送信可能"
+    },
+    {
+      "name": "link162_slowmodeTopicCooldown",
+      "value": "低速モード · あと %1$s でトピック作成可能"
+    },
+    {
+      "name": "link162_slowmodeSection",
+      "value": "低速モード"
+    },
+    {
+      "name": "link162_slowmodeOff",
+      "value": "オフ"
+    },
+    {
+      "name": "link162_slowmodeSeconds",
+      "value": "%1$s秒"
+    },
+    {
+      "name": "link162_slowmodeMinutes",
+      "value": "%1$s分"
+    },
+    {
+      "name": "link162_slowmodeHours",
+      "value": "%1$s時間"
+    },
+    {
+      "name": "link162_topicPostSlowmode",
+      "value": "新規トピック間隔"
+    },
+    {
+      "name": "link162_topicReplySlowmode",
+      "value": "トピック返信間隔"
+    },
+    {
+      "name": "link162_messageSlowmode",
+      "value": "メッセージ間隔"
+    },
+    {
+      "name": "link162_slowmodeLimited",
+      "value": "低速モードが有効です。クールダウン後に再送信してください。"
+    },
+    {
+      "name": "link162_topicLocked",
+      "value": "このトピックはロックされているため返信できません。"
+    },
+    {
+      "name": "link162_lockTopic",
+      "value": "トピックをロック"
+    },
+    {
+      "name": "link162_unlockTopic",
+      "value": "トピックのロック解除"
+    },
+    {
+      "name": "link162_lockTopicFailed",
+      "value": "トピックのロック状態を更新できませんでした。"
+    },
+    {
+      "name": "link162_lockedBadge",
+      "value": "ロック済み"
+    },
+    {
+      "name": "link162_openIndex",
+      "value": "スレッド"
+    },
+    {
+      "name": "link162_indexTitle",
+      "value": "スレッド"
+    },
+    {
+      "name": "link162_indexEmptySearch",
+      "value": "一致するスレッドがありません"
+    },
+    {
+      "name": "link162_openFailed",
+      "value": "スレッドを開けませんでした。もう一度お試しください。"
+    },
+    {
+      "name": "link162_sourceUnavailable",
+      "value": "元の返信は削除されたか、表示する権限がありません。"
+    },
+    {
+      "name": "link162_sourceLoading",
+      "value": "元の返信を読み込んでいます…"
+    },
+    {
+      "name": "link162_replies",
+      "value": "返信"
+    }
+  ]
+}

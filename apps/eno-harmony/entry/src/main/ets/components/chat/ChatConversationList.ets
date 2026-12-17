@@ -1,3 +1,5 @@
+import { uiToast } from '../common/UiOverlay';
+import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
 import { UiEmptyState } from '../common/UiStatus';
 import { UI_FONT_BODY, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { ChatActor, ChatRoom } from '../../core/chat/ChatModels';
@@ -11,6 +13,7 @@ const CHAT_AVATAR_DIAMETER = UI_TOUCH_TARGET_MIN;
 
 @Component
 export struct ChatConversationList {
+  @StorageProp(PIN_REVISION) pinRevision: number = 0;
   @Prop showEmpty: boolean = false;
   @Prop rooms: ChatRoom[] = [];
   @Prop actors: ChatActor[] = [];
@@ -28,8 +31,29 @@ export struct ChatConversationList {
     if (row.kind === 'local') { const local = this.localCompanions.find((e: TeammateRosterEntry): boolean => e.id === row.id && e.deviceId === row.deviceId); if (local) this.onLocalCompanion(local); return; }
     const actor = this.actors.find((a: ChatActor): boolean => a.id === row.id); if (actor) this.onOpenCompanion(actor);
   }
+  private companion(row: ChatListRow): TeammateRosterEntry | undefined {
+    return this.localCompanions.find((item: TeammateRosterEntry): boolean => item.id === row.id && item.deviceId === row.deviceId);
+  }
+  private pinId(row: ChatListRow): string {
+    return row.kind === 'companion' ? this.actors.find((a: ChatActor): boolean => a.id === row.id)?.externalId || row.id : row.id;
+  }
+  private pinned(row: ChatListRow): number {
+    return this.pinRevision >= 0 ? conversationPins.time(this.pinId(row), row.deviceId, this.companion(row)) : 0;
+  }
+  @Builder
+  pinMenu(row: ChatListRow) {
+    Menu() {
+      MenuItem({ content: this.pinned(row) ? $r('app.string.link162_unpin') : $r('app.string.link162_pin') })
+        .onClick(() => {
+          void conversationPins.toggle(this.pinId(row), row.deviceId, this.companion(row)).catch((): void => {
+            uiToast(this.getUIContext(), $r('app.string.link162_pinFailed'));
+          });
+        })
+    }
+  }
   private visibleRows(): ChatListRow[] {
-    return chatListRows(this.actors, this.rooms, this.summaries, this.query, this.localCompanions);
+    return chatListRows(this.actors, this.rooms, this.summaries, this.query, this.localCompanions)
+      .sort((a: ChatListRow, b: ChatListRow): number => this.pinned(b) - this.pinned(a));
   }
 
   build() {
@@ -59,6 +83,7 @@ export struct ChatConversationList {
                   .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+              if (this.pinned(row)) { Text($r('app.string.link162_pinned')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.accent')) }
               if (row.hasUnread) {
                 if (row.unread > 0) {
                   Text(String(row.unread)).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.chat_cta_text')).backgroundColor($r('app.color.chat_cta'))
@@ -68,9 +93,10 @@ export struct ChatConversationList {
                 }
               }
             }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_GROUP, bottom: UI_SPACE_GROUP }).constraintSize({ minHeight: CHAT_AVATAR_DIAMETER + 2 * UI_SPACE_GROUP })
+            .bindContextMenu(this.pinMenu(row), ResponseType.LongPress)
             .alignItems(VerticalAlign.Center).focusable(true).onClick((): void => this.open(row))
           }.onVisibleAreaChange([0, 0.5], (visible: boolean, ratio: number): void => { if (visible && ratio >= 0.5 && row.kind === 'group') this.onVisibleGroups([row.id]); })
-        }, (row: ChatListRow): string => row.key)
+        }, (row: ChatListRow): string => row.key + ':' + this.pinned(row))
       }.layoutWeight(1).width('100%').scrollBar(BarState.Off)
       .divider({ strokeWidth: 0.5, color: $r('app.color.border'), startMargin: 72, endMargin: 16 })
     }.width('100%').height('100%').backgroundColor(Color.Transparent)

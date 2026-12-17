@@ -4,9 +4,10 @@ import { DlClient, DlClientOptions, DlError, DlInvokeOptions } from '../main/ets
 import { Envelope } from '../main/ets/core/device-link/DlProtocol';
 import { RemoteImageRef, RemoteSerializedAttachment } from '../main/ets/core/attachments/AttachmentModels';
 import { SerializedComposerDocument } from '../main/ets/core/messages/ComposerDocument';
+import { TeammateRoster } from '../main/ets/core/tasks/TeammateRoster';
 import { RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import {
-  InputQueueStore, parseInputProjection, parseQueuedInputItem, pendingQueueBubbleRenderKey, queuedInputDisplayText,
+  QueueEditLease, InputQueueStore, parseInputProjection, parseQueuedInputItem, pendingQueueBubbleRenderKey, queuedInputDisplayText,
 } from '../main/ets/core/messages/InputQueueStore';
 import {
   readUsageLimitWait, shouldShowUsageLimitWait, usageLimitWaitCancelUnsupported,
@@ -71,6 +72,29 @@ function queueFailure(code: string, message: string): Envelope {
   return envelope;
 }
 
+class TopicQueueClient extends DlClient {
+  root: string = 'first';
+  constructor() { super(new DlClientOptions()); }
+  async invoke(_device: string, options: DlInvokeOptions): Promise<Envelope> {
+    options.preSend?.();
+    if (options.channel === 'maker:remote-resources:get') {
+      const resource: Record<string, Object> = { 'ref': (options.args[0] as Record<string, Object>)['ref'] };
+      return queueResponse(resource);
+    }
+    if (options.channel === 'local-db:bots:get') {
+      const root: Record<string, Object> = { 'rootSessionId': 'old', 'rootClientId': this.root };
+      const thread: Record<string, Object> = { 'id': 'topic', 'role': 'thread', 'status': 'active', 'threadRoot': root };
+      const profile: Record<string, Object> = { 'dmThreadsSupported': true, 'canonicalSessionId': 'new', 'sessions': [thread] };
+      return queueResponse(profile);
+    }
+    if (options.channel === 'local-db:sessions:get') {
+      const session: Record<string, Object> = { 'id': 'topic', 'source': 'bot', 'status': 'active' };
+      return queueResponse(session);
+    }
+    throw new Error('UNEXPECTED_TOPIC_CHANNEL');
+  }
+}
+
 class UsageWaitQueueClient extends DlClient {
   calls: QueueInvokeCall[] = [];
   epochs: Map<string, number> = new Map();
@@ -104,6 +128,11 @@ class UsageWaitQueueClient extends DlClient {
     call.channel = options.channel;
     call.args = options.args;
     this.calls.push(call);
+    if (options.channel === 'maker:input:set-edit-lock') {
+      const result: Record<string, Object> = { 'sessionId': options.args[0],
+        'editLockId': (options.args[3] as Record<string, Object>)['editLockId'] };
+      return Promise.resolve(queueResponse(result));
+    }
     if (options.channel === 'maker:input:cancel-usage-limit-wait') {
       if (this.cancelFailure !== undefined) return Promise.reject(this.cancelFailure);
       return this.delayedCancel?.promise ?? Promise.resolve(this.cancelResponse);
@@ -283,6 +312,68 @@ export default function v132QueueTests(): void {
       store.setDeliveredClientIds('session', new Set<string>(['held']), 'device');
       expect(store.getBubbles('session', 'device').map(row => row.clientId).join()).assertEqual('second');
       store.clearAll();
+    });
+
+    it('companion topics preserve their old root across a new main session and reject rebinding on replay', 0, async () => {
+      const client = new TopicQueueClient();
+      const roster = new TeammateRoster(client, async (): Promise<void> => {});
+      const topics = await roster.topicIndex('device', 'bot', 'new');
+      expect(topics?.length).assertEqual(1);
+      await roster.verifyTopic('device', topics![0]);
+      expect(roster.topic('other', 'topic') === undefined).assertTrue();
+      const files = new MemoryOutboxFiles(), first = new PersistentInputOutbox(files);
+      first.topicFor = (device, session) => roster.topic(device, session);
+      first.initFilesDir('/fixture'); first.setAccountScope('account');
+      first.put('device', 'topic', { 'clientId': 'id', 'text': 'draft', 'persistedContent': 'draft' }, false);
+      roster.clear();
+      const next = new PersistentInputOutbox(files);
+      next.initFilesDir('/fixture'); next.setAccountScope('account');
+      const topic = next.forSession('device', 'topic')[0].topic!;
+      expect(topic.rootSessionId).assertEqual('old');
+      client.root = 'another';
+      let failure = '';
+      try { await roster.verifyTopic('device', topic); }
+      catch (error) { failure = (error as DlError).code; }
+      expect(failure).assertEqual('PRECONDITION_FAILED');
+      expect(roster.topic('device', 'topic') === undefined).assertTrue();
+    });
+
+    it('resync unlocks an acknowledged edit lease once after leaving the page offline', 0, async () => {
+      const client = new UsageWaitQueueClient(), store = new InputQueueStore();
+      store.attach(client);
+      store.activateSession('device', 'session');
+      const lease = new QueueEditLease('editing');
+      await store.setEditLock('device', 'session', 'row', true, lease);
+      store.pauseDevice('device');
+      store.deactivateSession('device', 'session');
+      await store.setEditLock('device', 'session', 'row', false, lease);
+      expect(client.calls.length).assertEqual(1);
+      await store.resyncDevice('device');
+      await store.resyncDevice('device');
+      expect(client.calls.length).assertEqual(2);
+      expect(client.calls[1].args[2]).assertFalse();
+      expect((client.calls[1].args[3] as Record<string, Object>)['editLockId']).assertEqual('editing');
+      store.clearAll();
+    });
+
+    it('reconnect delivers an unsent item after leaving the page but never after revocation', 0, async () => {
+      for (const revoked of [false, true]) {
+        const client = new UsageWaitQueueClient(), store = new InputQueueStore(new MemoryOutboxFiles(), '/fixture');
+        store.attach(client);
+        store.setAccountScope('owner');
+        store.activateSession('device', 'session');
+        const task = new RemoteSession();
+        task.id = 'session'; task.model = 'm'; task.workingDir = '/w';
+        await store.enqueueText('device', task, 'waiting', [], 'waiting-id');
+        store.deactivateSession('device', 'session');
+        if (revoked) store.invalidateDevice('device');
+        else store.pauseDevice('device');
+        client.online = true;
+        await store.resyncDevice('device');
+        await store.resyncDevice('device');
+        expect(client.calls.filter(call => call.channel === 'maker:input:enqueue').length).assertEqual(revoked ? 0 : 1);
+        store.clearAll();
+      }
     });
 
     it('limits cloud home guidance to the original pending outbox until removal', 0, async () => {

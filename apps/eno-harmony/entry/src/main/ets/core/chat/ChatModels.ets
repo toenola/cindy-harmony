@@ -1,4 +1,12 @@
 /** Chat Server wire subset, pinned to upstream 91179cedad. Never substitute a device identity. */
+import { chatGroupMemberName } from './groupCards';
+export function chatDisplayName(snapshot: ChatSnapshot, id: string, fallback: string): string {
+  if (snapshot.room.kind === 'direct') return fallback;
+  const members = snapshot.room.assistant === false ? snapshot.members.filter((m: ChatMember): boolean => !m.assistant) : snapshot.members;
+  const member = members.find((m: ChatMember): boolean => m.id === id);
+  return member?.kind === 'bot' ? chatGroupMemberName(member, members) : fallback;
+}
+
 export interface ChatActor {
   id: string; kind: string; externalId: string; name: string; avatar?: string | null;
   homeDeviceId?: string | null; disabled?: boolean;
@@ -10,7 +18,10 @@ export interface ChatMember {
 export interface ChatRoom {
   id: string; name: string; kind: string; head?: string; archived: boolean; revision: number;
   created_at: string; updated_at: string; dissolved_at?: string | null;
+  assistant?: boolean;
   chat_mode?: string;
+  slowmode_seconds?: number;
+  topic_post_slowmode_seconds?: number;
   public_address?: string | null;
   allow_member_mention_all?: boolean; allow_member_invites?: boolean;
 }
@@ -22,6 +33,7 @@ export interface ChatAuthor { kind: string; name: string }
 export interface ChatReaction { emoji: string; count: number; me: boolean }
 export interface ChatMessage {
   id: string; seq: string; authorId: string; author: ChatAuthor; createdAt: string;
+  locked?: boolean;
   deleted: boolean; threadRootId: string | null; content: ChatBlock[]; replyCount?: number;
   reactions?: ChatReaction[]; revision?: number; origin?: string; mentions?: string[];
 }
@@ -89,7 +101,11 @@ export class ChatHttpError extends Error {
   readonly code: string;
   readonly status: number;
   readonly retryAt: number;
-  constructor(status: number, retryAt: number = 0, code: string = '') { super(`HTTP_${status}`); this.status = status; this.retryAt = retryAt; this.code = code; }
+  readonly slowmodeScope: string;
+  constructor(status: number, retryAt: number = 0, code: string = '', slowmodeScope: string = '') {
+    super(`HTTP_${status}`);
+    this.status = status; this.retryAt = retryAt; this.code = code; this.slowmodeScope = slowmodeScope;
+  }
 }
 
 export function validateChatMessage(message: ChatMessage): ChatMessage {

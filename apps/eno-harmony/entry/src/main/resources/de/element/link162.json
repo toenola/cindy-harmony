@@ -1,0 +1,208 @@
+{
+  "string": [
+    {
+      "name": "link162_privacyScreen",
+      "value": "Sichtschutz während der Verbindung"
+    },
+    {
+      "name": "link162_privacyStarting",
+      "value": "Sichtschutz wird aktiviert"
+    },
+    {
+      "name": "link162_privacyStartFailed",
+      "value": "Der Sichtschutz konnte nicht bestätigt werden. Verbindung beendet."
+    },
+    {
+      "name": "link162_privacyStartTimeout",
+      "value": "Zeitüberschreitung beim Warten auf den Sichtschutz. Verbindung beendet."
+    },
+    {
+      "name": "link162_privacyDisable",
+      "value": "Sichtschutz deaktivieren"
+    },
+    {
+      "name": "link162_privacyReconnect",
+      "value": "Sichtschutz geändert. Zum Übernehmen erneut verbinden."
+    },
+    {
+      "name": "link162_reconnecting",
+      "value": "Verbindung wird wiederhergestellt…"
+    },
+    {
+      "name": "link162_idleInstall",
+      "value": "Updates bei Inaktivität installieren"
+    },
+    {
+      "name": "link162_windowStart",
+      "value": "Startzeit"
+    },
+    {
+      "name": "link162_anyTime",
+      "value": "Jederzeit im Leerlauf"
+    },
+    {
+      "name": "link162_windowDuration",
+      "value": "Dauer"
+    },
+    {
+      "name": "link162_windowHours_one",
+      "value": "%1$s Stunde"
+    },
+    {
+      "name": "link162_windowHours_other",
+      "value": "%1$s Stunden"
+    },
+    {
+      "name": "link162_desktopTimeZone",
+      "value": "Computer-Zeitzone: %1$s"
+    },
+    {
+      "name": "link162_savingPolicy",
+      "value": "Wird gespeichert und auf dem Computer geprüft…"
+    },
+    {
+      "name": "link162_policyUnverified",
+      "value": "Die gespeicherten Einstellungen konnten nicht bestätigt werden. Prüfe den Computer und versuche es erneut."
+    },
+    {
+      "name": "link162_restartUnverified",
+      "value": "Die Version nach dem Neustart konnte nicht bestätigt werden. Prüfe erneut, sobald der Computer wieder verbunden ist."
+    },
+    {
+      "name": "link162_installUnverified",
+      "value": "Die Installation konnte nicht bestätigt werden. Prüfe am Zielcomputer, ob eine Systemabfrage oder manuelle Installation erforderlich ist."
+    },
+    {
+      "name": "link162_legacyChannel",
+      "value": "Dieser Computer konnte die neueste Version im aktuellen Kanal nicht prüfen."
+    },
+    {
+      "name": "link162_windowsPermissionHint",
+      "value": "Bei Installationen in einem geschützten Ordner ist auf dem Zielcomputer ggf. eine Systemberechtigung erforderlich."
+    },
+    {
+      "name": "link162_linuxPermissionHint",
+      "value": "Bei verwalteten Linux-Installationen ist auf dem Zielcomputer ggf. ein Systempasswort erforderlich."
+    },
+    {
+      "name": "link162_busyWarning",
+      "value": "Auf diesem Gerät laufen Aufgaben oder Hintergrundarbeiten. Geeignete Gesprächsaufgaben werden nach dem Neustart automatisch fortgesetzt, während Hintergrundbefehle und laufende Generierungen beendet werden."
+    },
+    {
+      "name": "link162_pin",
+      "value": "Anheften"
+    },
+    {
+      "name": "link162_unpin",
+      "value": "Lösen"
+    },
+    {
+      "name": "link162_pinned",
+      "value": "Angeheftet"
+    },
+    {
+      "name": "link162_pinFailed",
+      "value": "Das Anheften des Freundes konnte nicht geändert werden."
+    },
+    {
+      "name": "link162_slowmodeActive",
+      "value": "Langsammodus: 1 Nachricht alle %1$s"
+    },
+    {
+      "name": "link162_slowmodeTopicActive",
+      "value": "Langsammodus: 1 neues Thema alle %1$s"
+    },
+    {
+      "name": "link162_slowmodeCooldown",
+      "value": "Langsammodus · noch %1$s bis zum Senden"
+    },
+    {
+      "name": "link162_slowmodeTopicCooldown",
+      "value": "Langsammodus · noch %1$s bis zum nächsten Thema"
+    },
+    {
+      "name": "link162_slowmodeSection",
+      "value": "Langsammodus"
+    },
+    {
+      "name": "link162_slowmodeOff",
+      "value": "Aus"
+    },
+    {
+      "name": "link162_slowmodeSeconds",
+      "value": "%1$s s"
+    },
+    {
+      "name": "link162_slowmodeMinutes",
+      "value": "%1$s Min."
+    },
+    {
+      "name": "link162_slowmodeHours",
+      "value": "%1$s Std."
+    },
+    {
+      "name": "link162_topicPostSlowmode",
+      "value": "Intervall für neue Themen"
+    },
+    {
+      "name": "link162_topicReplySlowmode",
+      "value": "Intervall für Themenantworten"
+    },
+    {
+      "name": "link162_messageSlowmode",
+      "value": "Nachrichtenintervall"
+    },
+    {
+      "name": "link162_slowmodeLimited",
+      "value": "Der Langsammodus ist aktiv. Warte die Abkühlzeit ab, bevor du erneut sendest."
+    },
+    {
+      "name": "link162_topicLocked",
+      "value": "Dieses Thema ist gesperrt und nimmt keine Antworten mehr an."
+    },
+    {
+      "name": "link162_lockTopic",
+      "value": "Thema sperren"
+    },
+    {
+      "name": "link162_unlockTopic",
+      "value": "Thema entsperren"
+    },
+    {
+      "name": "link162_lockTopicFailed",
+      "value": "Sperrstatus des Themas konnte nicht aktualisiert werden."
+    },
+    {
+      "name": "link162_lockedBadge",
+      "value": "Gesperrt"
+    },
+    {
+      "name": "link162_openIndex",
+      "value": "Threads"
+    },
+    {
+      "name": "link162_indexTitle",
+      "value": "Threads"
+    },
+    {
+      "name": "link162_indexEmptySearch",
+      "value": "Keine passenden Threads"
+    },
+    {
+      "name": "link162_openFailed",
+      "value": "Dieser Thread konnte nicht geöffnet werden. Versuch es erneut."
+    },
+    {
+      "name": "link162_sourceUnavailable",
+      "value": "Die ursprüngliche Antwort wurde gelöscht oder ist für dich nicht verfügbar."
+    },
+    {
+      "name": "link162_sourceLoading",
+      "value": "Ursprüngliche Antwort wird geladen…"
+    },
+    {
+      "name": "link162_replies",
+      "value": "Antworten"
+    }
+  ]
+}

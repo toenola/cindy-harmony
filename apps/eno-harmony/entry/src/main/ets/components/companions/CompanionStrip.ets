@@ -56,6 +56,18 @@ export struct CompanionStrip {
   }
   @Prop offlineDeviceIds: string[] = [];
   online: (row: TeammateRosterEntry) => boolean = (_row: TeammateRosterEntry): boolean => false;
+  @Prop completedKeys: string[] = [];
+  @Prop pinnedKeys: string[] = [];
+  togglePin: (row: TeammateRosterEntry) => void = (_row: TeammateRosterEntry): void => {};
+
+  @Builder
+  pinMenu(row: TeammateRosterEntry, key: string) {
+    Menu() {
+      MenuItem({ content: this.pinnedKeys.includes(key) ? $r('app.string.link162_unpin') : $r('app.string.link162_pin') })
+        .enabled(!row.hostPin || this.online(row)).onClick(() => this.togglePin(row))
+    }
+  }
+
   @Prop alerts: string[] = [];
   statusLabel: (row: TeammateRosterEntry) => string = (_row: TeammateRosterEntry): string => '';
   open: (row: TeammateRosterEntry) => void = (_row: TeammateRosterEntry): void => {};
@@ -82,12 +94,12 @@ export struct CompanionStrip {
       Stack({ alignContent: Alignment.TopEnd }) {
         TeammateAvatar({ teammate: $$.row, online: this.online($$.row), diameter: COMPANION_AVATAR_SIZE })
           .opacity(this.offlineDeviceIds.includes($$.row.deviceId) ? 0.55 : 1)
-        if (this.alerts.includes(key)) {
-          Circle().width(10).height(10).fill($r('app.color.project_icon_yellow'))
+        if (this.alerts.includes(key) || this.completedKeys.includes(key)) {
+          Circle().width(10).height(10).fill(this.alerts.includes(key) ? $r('app.color.project_icon_yellow') : $r('app.color.success'))
             .stroke($r('app.color.bg_page')).strokeWidth(1.5)
         }
       }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
-      Text($$.row.name).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_primary'))
+      Text($$.row.name).fontSize(UI_FONT_CAPTION).fontColor(this.pinnedKeys.includes(key) ? $r('app.color.accent') : $r('app.color.text_primary'))
         .maxLines(this.nameMaxLines($$.row.name))
         .wordBreak(WordBreak.BREAK_ALL)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -98,6 +110,7 @@ export struct CompanionStrip {
     .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT)
     .focusable(true)
     .accessibilityText($$.row.name + this.statusLabel($$.row))
+    .bindContextMenu(this.pinMenu($$.row, key), ResponseType.LongPress)
     .onClick((): void => this.open($$.row))
   }
 

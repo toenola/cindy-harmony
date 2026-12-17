@@ -52,6 +52,7 @@ export class DesktopVideo {
     const config = this.config;
     if (!config || !this.ready || data['epoch'] !== readObj(config, 'lease')['lease']) return;
     const type = readStr(data, 'type');
+    if (type === 'reconnecting') this.session?.videoReconnecting();
     if (type === 'video') this.session?.videoActive(data['active'] === true);
     if (type === 'route') this.session?.videoPath(readStr(data, 'route'));
     if (type === 'turn') this.session?.turnAvailable(data['available'] === true);
