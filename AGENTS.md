@@ -7,8 +7,10 @@ Cindy 是面向大众用户的开源 AI 助手，连接模型、工具与设备�
 
 - 本仓库包含 `apps/desktop`、`apps/mobile`、`apps/eno-harmony`、`apps/host`、`apps/cindy-headless`、
   `apps/remote-daemon`、`apps/web` 与共享 `packages/*`；本工作区当前只开发 `apps/eno-harmony`。
-- `apps/harmony` 是原版 Cindy 官方鸿蒙端的目录，随上游同步进入，只作参考，不在本 fork 修改，
+- `apps/harmony` 是原版 Cindy 官方鸿蒙端的目录，随上游同步进入，不在本 fork 修改，
   也不与 `apps/eno-harmony` 混用代码或文档。两者包名不同，是两个独立应用。
+- 功能范围与行为以 iOS 端（`apps/mobile`，两端不同时取 iOS）为准。官方鸿蒙端功能尚不完整，
+  现阶段不作依据，也不因它缺少某项功能而缩减范围；何时开始参考由用户决定。
 - 服务端位于独立仓库；除非用户明确要求，不要跨仓修改服务端。
 - 开始工作前先检查工作区状态和相关源码，不覆盖、不回退用户已有改动。
 - 本工作区当前开发范围限定为 `apps/eno-harmony`。除非用户明确要求，不修改

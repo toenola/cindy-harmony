@@ -64,7 +64,7 @@
 | `apps/desktop`                                               | Cindy 桌面客户端（Electron + Vite），源码分 `main/`（主进程：业务逻辑、maker-host／maker-ipc、localDb、device-link、mcp-integrations、cindy-brain 等）、`renderer/`（纯渲染 UI：features、panels、themes、i18n 等）、`preload/`（最小桥接层）、`shared/`（主／渲染共享类型与常量）；SQLite migration 在 `apps/desktop/drizzle/` |
 | `apps/mobile`                                                | Cindy 手机客户端（Expo / React Native）：同账号登录、发现并远程控制桌面设备、镜像会话                                                                                                                                                                                                                                           |
 | `apps/eno-harmony` | Cindy HarmonyOS 原生客户端（ArkUI + ArkTS）：远程控制桌面 Cindy；独立 DevEco 工程，第一期聚焦认证、Device Link、任务消息、图片附件和核心交互 |
-| `apps/harmony` | 上游官方原生鸿蒙手机控制端（Stage / ArkUI），`ets/pages` 为页面，`ets/services/workspace.js` 为账号与 Device Link 生命周期；入口见 [AGENTS.md](../../apps/harmony/AGENTS.md) 与 [harmony-development.md](harmony-development.md)。本 fork 只作参考，不修改 |
+| `apps/harmony` | 上游官方原生鸿蒙手机控制端（Stage / ArkUI），`ets/pages` 为页面，`ets/services/workspace.js` 为账号与 Device Link 生命周期；入口见 [AGENTS.md](../../apps/harmony/AGENTS.md) 与 [harmony-development.md](harmony-development.md)。功能尚不完整，本 fork 不修改，现阶段也不作功能依据 |
 | `apps/host` | 无头 Node Host 启动器，与 Desktop 共用 `*Core.ts` 业务主体，修改共享主体端口时须同步更新。 |
 | `apps/cindy-headless` | 无头 CLI 与自动运行入口。 |
 | `apps/remote-daemon` | 独立远端守护进程。 |
