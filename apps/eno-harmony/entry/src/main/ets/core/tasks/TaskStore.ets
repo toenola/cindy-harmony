@@ -88,6 +88,29 @@ export class TaskStore {
     return session?.updatedAt ? JSON.stringify([session.updatedAt, session.messageCount]) : '';
   }
 
+  private readonly heldUnread: Set<string> = new Set();
+
+  holdUnread(device: string, id: string, hold: boolean): void {
+    const key = liveActivityKey(device, id);
+    if (hold) this.heldUnread.add(key);
+    else this.heldUnread.delete(key);
+  }
+
+  unreadHeld(device: string, id: string): boolean {
+    return this.heldUnread.has(liveActivityKey(device, id));
+  }
+
+  applyManualUnread(device: string, id: string, token: string, previous: SessionLiveActivity | null): void {
+    if (this.getLiveActivity(id, device) !== previous) return;
+    const activity = new SessionLiveActivity();
+    activity.phase = 'completed';
+    activity.attention = true;
+    activity.completionToken = token;
+    this.activeRefreshEvents.get(device)?.add(id);
+    this.liveActivityBySession.set(liveActivityKey(device, id), activity);
+    this.notify(false);
+  }
+
   restoreReadAttention(deviceId: string, sessionId: string, activity: SessionLiveActivity | undefined): void {
     const key = liveActivityKey(deviceId, sessionId);
     if (activity === undefined || this.liveActivityBySession.has(key)) return;
@@ -460,6 +483,7 @@ export class TaskStore {
     this.sessionLoadRevisions.clear();
     this.resetSessionReads();
     this.pendingActivityByDevice.clear();
+    this.heldUnread.clear();
     this.liveActivityBySession.clear();
     this.orcaWorkerActivityHosts.clear();
     this.orcaTeamActivity.clear();
@@ -809,6 +833,8 @@ export class TaskStore {
     finally { this.pendingStatusMutations.delete(key); }
   }
 
+  flushArchivedSnapshot: () => Promise<void> = async (): Promise<void> => {};
+
   private readonly pendingStatusMutations: Set<string> = new Set();
 
   private async mutateSessionStatus(deviceId: string, sessionId: string, patch: SessionMetaPatch,
@@ -842,7 +868,10 @@ export class TaskStore {
     if (!current()) return unknown;
     if (taskMutationReceipt(result, sessionId, status)) {
       if (status === 'deleted') this.removeSession(deviceId, sessionId);
-      else this.upsertSession(deviceId, parseSession(result as Record<string, Object>));
+      else {
+        this.upsertSession(deviceId, parseSession(result as Record<string, Object>));
+        await this.flushArchivedSnapshot();
+      }
       return { state: 'confirmed', code: '', reason: '' };
     }
     if (status === 'deleted') {

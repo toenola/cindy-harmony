@@ -287,6 +287,7 @@ export struct NewSessionPageContent {
   @State devices: PresenceSnapshot[] = [];
   @State projectAliasRevision: number = 0;
   @State @Watch('scheduleWorktreeTarget') selectedDeviceId: string = '';
+  @State private worktreeOnDemand: boolean = true;
   @State private worktreeEnabled: boolean = false;
   @State private worktreeTarget: NewSessionWorktreeTarget = new NewSessionWorktreeTarget();
   @State private worktreeLoading: boolean = false;
@@ -463,6 +464,7 @@ export struct NewSessionPageContent {
   }
 
   @State private voicePhase: VoicePhase = VoicePhase.Idle;
+  @State private voicePreview: string = '';
   @State private voiceElapsedMs: number = 0;
   @State private voiceLevel: number = 0;
   @State private voicePermissionDenied: boolean = false;
@@ -496,6 +498,7 @@ export struct NewSessionPageContent {
     this.voiceRun.cancel();
     this.voicePermissionDenied = false;
     this.voicePhase = VoicePhase.Idle;
+    this.voicePreview = '';
     this.voiceElapsedMs = 0;
     this.voiceLevel = 0;
   }
@@ -576,6 +579,7 @@ export struct NewSessionPageContent {
 
   private projectVoiceState(state: VoiceSnapshot): void {
     this.voicePhase = state.phase;
+    this.voicePreview = state.partial;
     this.voiceElapsedMs = state.elapsedMs;
     this.voiceLevel = state.level;
     if (state.phase === VoicePhase.Error && state.failure !== VoiceFailure.Permission) {
@@ -1396,6 +1400,7 @@ export struct NewSessionPageContent {
       this.worktreeOwner = app.moduleScope;
       this.worktreeBranchCache.clear();
     }
+    this.worktreeOnDemand = true;
     this.worktreeTarget = new NewSessionWorktreeTarget();
     this.worktreeBranch = 'HEAD';
     this.worktreeBranchOpen = false;
@@ -1443,6 +1448,7 @@ export struct NewSessionPageContent {
         const defaults = recordOrEmpty(await invoke('maker:get-new-maker-defaults', [this.selectedAgentKind]));
         if (current() && initialToggle === this.toggleRevision) {
           this.worktreeEnabled = defaults['worktreeEnabled'] === true;
+          this.worktreeOnDemand = defaults['worktreeMode'] !== 'immediate';
         }
       } catch (_) {}
       try {
@@ -1486,7 +1492,7 @@ export struct NewSessionPageContent {
     }
   }
 
-  private async saveWorktreePreference(branch: string = ''): Promise<void> {
+  private async saveWorktreePreference(branch: string = '', onDemand?: boolean): Promise<void> {
     if (!this.worktreeTarget.supported || this.worktreeLoading || this.creating || this.preferenceBusy || this.checkoutBusy) return;
     const request = this.worktreeRequest;
     const current = (): boolean => this.pageActive && request === this.worktreeRequest;
@@ -1500,10 +1506,15 @@ export struct NewSessionPageContent {
         if (current() && this.branchPreference.accept(repo, result)) this.worktreeBranch = this.branchPreference.branch;
       } else {
         const revision = this.toggleRevision;
-        const enabled = !this.worktreeEnabled;
+        const enabled = onDemand !== undefined || !this.worktreeEnabled;
+        const deferred = enabled && (onDemand ?? this.allowOnDemand());
         const args: Record<string, Object> = { 'worktreeEnabled': enabled };
+        if (deferred) args['worktreeMode'] = 'on-demand';
         await invoke('maker:apply-new-maker-worktree-pref', [args]);
-        if (current() && revision === this.toggleRevision) this.worktreeEnabled = enabled;
+        if (current()) {
+          if (revision === this.toggleRevision) this.worktreeEnabled = enabled;
+          this.worktreeOnDemand = deferred;
+        }
       }
     } catch (error) {
       if (current()) {
@@ -1517,6 +1528,14 @@ export struct NewSessionPageContent {
         if (!branch && this.actualBranchMode()) void this.checkoutAction('status', '');
       }
     }
+  }
+
+  private canDeferWorktree(): boolean {
+    return this.worktreeEnabled && this.allowOnDemand();
+  }
+
+  private allowOnDemand(): boolean {
+    return this.worktreeTarget.supportsOnDemand && !this.hasPluginTarget() && !this.agentDeviceId;
   }
 
   private actualBranchMode(): boolean {
@@ -2380,6 +2399,7 @@ export struct NewSessionPageContent {
   }
 
   private clearProviderDisplay(): void {
+    AppServices.instance.pluginEngines.updateBound(this.selectedDeviceId, undefined);
     this.providerModelOptions = [];
     this.providerModelAgent = '';
     this.pickerCatalogPayload = undefined;
@@ -2411,6 +2431,7 @@ export struct NewSessionPageContent {
       options.channel = 'maker:provider:list';
       const request = new ProviderListOptions();
       request.capabilities = ['provider-logo-kinds-v2'];
+      if (!AppServices.instance.client.hasScopedPeer(this.selectedDeviceId)) request.capabilities.push('mobile-bound-byok-picker-v1');
       options.args = [request];
       const started = new CatalogReadTime();
       const envelope = await AppServices.instance.client.invoke(deviceId, options);
@@ -2420,6 +2441,7 @@ export struct NewSessionPageContent {
       if (!this.providerLease.accept(result, started, (): void => this.clearProviderDisplay())) return;
       this.runtimeCatalogReady = true;
       this.pickerCatalogPayload = result;
+      if (!AppServices.instance.client.hasScopedPeer(this.selectedDeviceId)) AppServices.instance.pluginEngines.updateBound(this.selectedDeviceId, result);
       const providerOptions = this.parseProviderModelOptions(result, agent);
       this.providerModelOptions = providerOptions;
       if (!this.modelPickerUserMoved && this.composerModelPopupOpen) this.modelPickerPositionPending = true;
@@ -2558,6 +2580,8 @@ export struct NewSessionPageContent {
     if (this.pickerPluginExecution && !app.tasks.deviceList.some((peer: PresenceSnapshot): boolean =>
       peer.deviceId === this.pickerPluginExecution && peer.online && peer.remoteControlEnabled)) return undefined;
     const engine = app.pluginEngines.find(this.pickerPluginExecution || this.selectedDeviceId, this.pickerPluginProvider);
+    if (engine?.boundByok && (!acceptsPluginModel(engine, this.pickerPluginModel)
+      || (!!this.effort && !engine.models.some((model: PluginEngineModel) => model.id === this.pickerPluginModel && model.efforts.includes(this.effort))))) return undefined;
     if (this.recoveredPluginDraft && engine && ((this.pickerPluginExecution && !engine.remoteEnabled) ||
       !acceptsPluginModel(engine, this.pickerPluginModel))) return undefined;
     return engine;
@@ -2566,6 +2590,7 @@ export struct NewSessionPageContent {
   private pickDraftPlugin(engine: PluginEngine, model: PluginEngineModel): void {
     if (engine.availability !== 'available' || this.creating) return;
     this.recoveredPluginDraft = null;
+    if (engine.boundByok) this.effort = '';
     this.pickerPluginProvider = engine.providerId;
     this.pickerPluginModel = model.id;
     this.pickerPluginModelLabel = model.label;
@@ -2676,7 +2701,7 @@ export struct NewSessionPageContent {
     labels.favorites = harmonyV12String(context, 'v143_ui_source_favorites');
     labels.smart = harmonyV12String(context, 'v143_ui_source_smart');
     return modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.selectedDeviceId, this.pickerHostName()),
-      pickerEngines(this.pickerPluginRows, this.pickerAllOptions()).filter((engine: PluginEngine): boolean =>
+      this.pickerPluginEngines().filter((engine: PluginEngine): boolean =>
         !engine.providerId.includes('@')), this.selectedDeviceId, this.pickerHostName(),
       this.pickerFavoritesReady && this.pickerFavoriteItems.length > 0,
       (this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0,
@@ -3550,7 +3575,7 @@ export struct NewSessionPageContent {
       params.session.model = this.pickerPluginModel;
       params.session.planModeEnabled = false;
       params.createOptions['planMode'] = false;
-      params.session.effort = this.recoveredPluginDraft ? this.effort : '';
+      params.session.effort = this.recoveredPluginDraft || plugin.boundByok ? this.effort : '';
       params.createOptions['effort'] = params.session.effort;
       if (this.recoveredPluginDraft) {
         params.session.permissionMode = this.permissionMode;
@@ -3562,7 +3587,8 @@ export struct NewSessionPageContent {
     if (worktreeRequested && worktreeContext !== undefined && !this.planModeNative && this.planModeEnabled) {
       const app = AppServices.instance;
       const ownerEpoch = app.auth.sessionEpoch;
-      const reservation = worktreeReservation(sessionId, this.worktreeTarget.baseRepo, this.worktreeBranch, this.sparseSelection);
+      const reservation = worktreeReservation(sessionId, this.worktreeTarget.baseRepo, this.worktreeBranch, this.sparseSelection,
+          this.canDeferWorktree() && this.worktreeOnDemand ? agent : '');
       const workingDir = this.workingDir.trim();
       const ledgerKey = app.newSessionWorktreeLedgerKey(params.deviceId);
       const currentOwner = (): boolean => ownerEpoch === app.auth.sessionEpoch
@@ -3662,7 +3688,8 @@ export struct NewSessionPageContent {
         intent.routeId = selectedRoute; intent.routeEffort = routeContext.effort;
         intent.routeFastMode = routeContext.fastMode; intent.keptModelName = keptModelName;
         if (worktreeRequested) {
-          intent.worktree = worktreeReservation(sessionId, this.worktreeTarget.baseRepo, this.worktreeBranch, this.sparseSelection);
+          intent.worktree = worktreeReservation(sessionId, this.worktreeTarget.baseRepo, this.worktreeBranch, this.sparseSelection,
+          this.canDeferWorktree() && this.worktreeOnDemand ? agent : '');
         }
         params.intent = intent;
         creationFiles = new CreationAttachmentFiles(worktreeContext);
@@ -4170,6 +4197,14 @@ export struct NewSessionPageContent {
         this.localPickerRow($r('app.string.v140_project_create'), $r('sys.symbol.folder_badge_plus'), false,
           (): void => this.openProjectCreate())
       } else {
+        if (this.canDeferWorktree()) {
+          this.localPickerRow($r('app.string.v162_isolateOnDemand'), $r('sys.symbol.clock'), this.worktreeOnDemand,
+            () => { void this.saveWorktreePreference('', true); })
+          GlassListDivider()
+          this.localPickerRow($r('app.string.v162_isolateNow'), $r('sys.symbol.split'), !this.worktreeOnDemand,
+            () => { void this.saveWorktreePreference('', false); })
+          Text($r('app.string.v162_onDemandHint')).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary')).padding(8)
+        }
         TextInput({ placeholder: '搜索分支', text: this.worktreeBranchQuery }).height(44).width('100%')
           .fontColor($r('app.color.text_primary')).attributeModifier(new LocalControl(true))
           .onChange((query: string) => { this.worktreeBranchQuery = query; })
@@ -4690,9 +4725,15 @@ export struct NewSessionPageContent {
     this.selectContextModel(option);
   }
 
+  private pickerPluginEngines(): PluginEngine[] {
+    const app = AppServices.instance;
+    const rows = pickerEngines(this.pickerPluginRows, this.pickerAllOptions());
+    return app.client.hasScopedPeer(this.selectedDeviceId) ? rows : rows.concat(app.pluginEngines.boundEngines(this.selectedDeviceId));
+  }
+
   private filteredPickerPluginRows(): PluginEngine[] {
     const query = this.pickerModelSearch.trim().toLowerCase();
-    return filterPluginsBySource(pickerEngines(this.pickerPluginRows, this.pickerAllOptions()), this.pickerEffectiveSource(), this.selectedDeviceId).filter((engine: PluginEngine): boolean =>
+    return filterPluginsBySource(this.pickerPluginEngines(), this.pickerEffectiveSource(), this.selectedDeviceId).filter((engine: PluginEngine): boolean =>
       engine.name.toLowerCase().includes(query) || engine.providerId.toLowerCase().includes(query)
       || engine.deviceName.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
         model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query)));
@@ -5039,6 +5080,7 @@ export struct NewSessionPageContent {
         voiceAvailable: voiceInputVisible(AppServices.instance.auth.isLoggedIn, this.voiceInputEnabled),
         voiceEndCueAllowed: this.voiceEndCueAllowed,
         voicePhase: this.voicePhase,
+        voicePreview: this.voicePreview,
         voiceElapsedMs: this.voiceElapsedMs,
         voiceLevel: this.voiceLevel,
         voicePermissionDenied: this.voicePermissionDenied,

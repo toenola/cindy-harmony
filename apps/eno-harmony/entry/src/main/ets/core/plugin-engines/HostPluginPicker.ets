@@ -10,7 +10,7 @@ export function pickerEngines(engines: PluginEngine[], options: ComposerModelOpt
     if (!routing || engine.deviceId || engine.availability === 'unavailable' || engine.providerId.includes('@')) continue;
     const choices = new Map<string, PluginEngine>();
     for (const option of options) {
-      if (!option.hostProxyAllowed || option.agentDeviceId || option.suspended || option.availability === 'requires_payment') continue;
+      if (option.providerId.startsWith('byok-') || !option.hostProxyAllowed || option.agentDeviceId || option.suspended || option.availability === 'requires_payment') continue;
       if (routing.providers.length && !routing.providers.includes(option.providerId)
         && !(option.xaiNative && routing.providers.includes('xai'))) continue;
       const api = option.pickerOutboundApi;

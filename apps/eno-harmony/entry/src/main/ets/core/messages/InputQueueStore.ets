@@ -139,9 +139,12 @@ export class InputProjectionState {
   errorRetryText: string = '';
   errorCanContinue: boolean = false;
   recoveryClientId: string = '';
+  clearBoundaryMs?: number | null;
+  tailRecoveryTarget: string = '';
   tailRecoveryId: string = '';
   tailRecoveryAction: string = '';
   piRestoreTimeoutQueued: boolean = false;
+  actionMessages: Record<string, Object> = {};
   errorReason: string = '';
   errorInstanceId: string = '';
   errorPersistId: string = '';
@@ -379,6 +382,10 @@ export function parseInputProjection(
     return state;
   }
   const raw = value as Record<string, Object>;
+  const boundary = raw['clearBoundaryMs'];
+  if (boundary === null || (typeof boundary === 'number' && Number.isFinite(boundary) && boundary >= 0)) {
+    state.clearBoundaryMs = boundary === null ? null : Math.floor(boundary as number);
+  }
   const delivery = parseInputDeliveryProjection(value);
   state.inputDeliveryVersion = delivery.inputDeliveryVersion;
   state.deliveryReceipts = delivery.deliveryReceipts;
@@ -420,6 +427,7 @@ export function parseInputProjection(
   state.queueAbortPending = readBool(raw, 'queueAbortPending', false);
   state.error = readStr(raw, 'error');
   state.errorReason = readStr(raw, 'errorReason');
+  if (state.errorReason === 'acp-action-required') state.actionMessages = readObj(readObj(raw, 'actionRequired'), 'userMessages');
   state.errorInstanceId = readStr(raw, 'errorInstanceId');
   state.errorPersistId = readStr(raw, 'errorPersistId');
   state.errorRetryText = readStr(raw, 'errorRetryText');
@@ -430,6 +438,7 @@ export function parseInputProjection(
   if (tailId.length > 0 && tailId.length <= 128 && tailId.trim() === tailId
     && (tailAction === 'continue' || tailAction === 'dismiss'
       || (tailAction === 'retry' && readStr(tailRecovery, 'targetClientId').length > 0))) {
+    state.tailRecoveryTarget = readStr(tailRecovery, 'targetClientId');
     state.tailRecoveryId = tailId;
     state.tailRecoveryAction = tailAction;
   }
@@ -1314,6 +1323,9 @@ export class InputQueueStore {
     next.pendingQueue = next.pendingQueue.filter((item: QueuedInputItem): boolean => !retained.has(item.clientId));
     this.applyInputDeliveryReceipts(sessionId, next, ownerDeviceId);
     const previous = this.projections.get(sessionId);
+    const known = previous?.clearBoundaryMs;
+    if (next.clearBoundaryMs === undefined) next.clearBoundaryMs = known;
+    else if (typeof known === 'number') next.clearBoundaryMs = Math.max(known, next.clearBoundaryMs ?? 0);
     if (previous !== undefined && previous.pendingQueue.length > 0) {
       const nextIds = new Set<string>();
       for (let i = 0; i < next.pendingQueue.length; i++) nextIds.add(next.pendingQueue[i].clientId);
@@ -2499,16 +2511,19 @@ export class InputQueueStore {
     await this.refresh(deviceId, sessionId, dispatchEpoch);
   }
 
-  async stop(deviceId: string, sessionId: string): Promise<void> {
+  stopOptions(deviceId: string, sessionId: string, session?: RemoteSession): Record<string, Object | null> {
+    const boundary = this.getProjection(sessionId, deviceId).clearBoundaryMs;
+    const cleared = Date.parse(session?.clearedAt ?? '');
+    const options: Record<string, Object | null> = { 'keepQueue': true, 'pauseQueue': true };
+    if (cleared >= 0) options['expectedClearBoundaryMs'] = Math.max(cleared, boundary ?? 0);
+    else if (boundary !== undefined || session?.clearedAtKnownNull) options['expectedClearBoundaryMs'] = boundary ?? null;
+    return options;
+  }
+
+  async stop(deviceId: string, sessionId: string,
+    options: Record<string, Object | null> = this.stopOptions(deviceId, sessionId)): Promise<void> {
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
-    const projection = this.getProjection(sessionId, deviceId);
-    const args: Object[] = [sessionId];
-    if (projection.pendingQueue.length > 0) {
-      const options: Record<string, Object> = {};
-      options['keepQueue'] = true;
-      options['pauseQueue'] = true;
-      args.push(options);
-    }
+    const args: Object[] = [sessionId, options];
     // Stop 是终态写：先立新代次屏障，旧 refresh / 队列写即使先返回也不得覆盖它。
     const dispatchEpoch = this.bumpDispatchEpoch(sessionId);
     this.deferredPumpRestartSessions.delete(sessionId);

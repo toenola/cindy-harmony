@@ -250,6 +250,7 @@ export class RemoteSession {
   createdAt: string = '';
   updatedAt: string = '';
   clearedAt: string = '';
+  clearedAtKnownNull: boolean = false;
   activeTurnStartedAt: number = 0;
   lastTurnEndedAt: number = 0;
   preview: string = '';
@@ -375,6 +376,7 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   s.createdAt = readStr(raw, 'createdAt');
   s.updatedAt = readStr(raw, 'updatedAt');
   s.clearedAt = readStr(raw, 'clearedAt');
+  s.clearedAtKnownNull = raw['clearedAt'] === null;
   s.activeTurnStartedAt = readNum(raw, 'activeTurnStartedAt', 0);
   s.lastTurnEndedAt = readNum(raw, 'lastTurnEndedAt', 0);
   s.preview = readStr(raw, 'preview');

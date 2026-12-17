@@ -1,7 +1,7 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { DlError } from '../device-link/DlProtocol';
 import {
-  PluginEngine, PluginEngineModel, PluginUsage, acceptsPluginModel, findPluginEngine, remotePluginRows, normalizePluginEngines, normalizePluginUsage, pluginEngineKey,
+  boundByokEngines, PluginEngine, PluginEngineModel, PluginUsage, acceptsPluginModel, findPluginEngine, remotePluginRows, normalizePluginEngines, normalizePluginUsage, pluginEngineKey,
 } from './PluginEngines';
 
 export class PluginPickerPeer {
@@ -36,6 +36,26 @@ function backoffEligible(error: Object): boolean {
 
 export class PluginEngineStore {
   private scope: string = '';
+  private bound: Map<string, PluginEngine[]> = new Map();
+
+  boundEngines(device: string): PluginEngine[] {
+    this.syncScope();
+    return this.bound.get(device) ?? [];
+  }
+
+  updateBound(device: string, payload: Object | undefined): void {
+    this.syncScope();
+    this.bound.set(device, boundByokEngines(payload));
+  }
+
+  async readBound(device: string, current: () => boolean): Promise<PluginEngine[]> {
+    const options: Record<string, Object> = { 'capabilities': ['provider-logo-kinds-v2', 'mobile-bound-byok-picker-v1'] };
+    const payload = await this.read(device, 'maker:provider:list', [options], current);
+    if (!current()) return [];
+    this.updateBound(device, payload);
+    return this.bound.get(device) ?? [];
+  }
+
   private engines: Map<string, PluginEngine[]> = new Map<string, PluginEngine[]>();
   private fresh: Map<string, number> = new Map<string, number>();
   private reading: Map<string, Promise<PluginEngine[]>> = new Map<string, Promise<PluginEngine[]>>();
@@ -58,6 +78,7 @@ export class PluginEngineStore {
     if (scope !== this.scope) {
       this.scope = scope;
       this.engines.clear();
+      this.bound.clear();
       this.fresh.clear();
       this.reading.clear();
       this.readTokens.clear();
@@ -73,6 +94,8 @@ export class PluginEngineStore {
   }
 
   find(deviceId: string, providerId: string): PluginEngine | undefined {
+    this.syncScope();
+    if (providerId.includes('@byok-')) return this.bound.get(deviceId)?.find((row: PluginEngine) => row.providerId === providerId);
     return findPluginEngine(this.listCached(deviceId), providerId);
   }
 
@@ -80,6 +103,7 @@ export class PluginEngineStore {
     this.readTokens.delete(device);
     this.reading.delete(device);
     this.engines.delete(device);
+    this.bound.delete(device);
     this.fresh.delete(device);
     this.usage.delete(device);
     this.backoff.delete(device);
@@ -138,6 +162,12 @@ export class PluginEngineStore {
 
   async verifyRecovered(device: string, provider: string, model: string, remote: boolean): Promise<boolean> {
     const scope = this.syncScope();
+    if (provider.includes('@byok-')) {
+      if (remote) return false;
+      const bound = await this.readBound(device, (): boolean => scope === this.owner());
+      const match = findPluginEngine(bound, provider);
+      return !!match && acceptsPluginModel(match, model);
+    }
     const rows = await this.load(device, true);
     if (scope !== this.owner() || !this.fresh.has(device) || this.engines.get(device) !== rows) return false;
     const engine = findPluginEngine(rows, provider, remote);

@@ -80,6 +80,7 @@ export function parseNewSessionWorktreeBranches(value: Object | undefined): NewS
 export class NewSessionWorktreeTarget {
   baseRepo: string = '';
   sourceBranch: string = 'HEAD';
+  supportsOnDemand: boolean = false;
   supportsCheckout: boolean = false;
   supported: boolean = false;
 }
@@ -90,6 +91,7 @@ export function parseWorktreeTarget(raw: Object | undefined): NewSessionWorktree
   if (row['isGitRepo'] !== true || row['isInsideWorktree'] !== false || row['gitInstalled'] !== true) return target;
   target.baseRepo = readStr(row, 'repoRoot').trim();
   target.sourceBranch = readStr(row, 'currentBranch').trim() || 'HEAD';
+  target.supportsOnDemand = row['supportsOnDemand'] === true;
   target.supportsCheckout = row['supportsCheckout'] === true;
   target.supported = target.baseRepo.length > 0 && row['supportsRecoveryKeyDiscard'] === true;
   return target;
@@ -124,13 +126,16 @@ export interface WorktreeReservation {
   recoveryKey: string;
   baseRepo: string;
   sourceBranch: string;
+  onDemand?: boolean;
+  agentKind?: string;
   sparseProfile?: string;
   name: string;
 }
 
-export function worktreeReservation(sessionId: string, baseRepo: string, sourceBranch: string, sparseProfile: string = ''): WorktreeReservation {
+export function worktreeReservation(sessionId: string, baseRepo: string, sourceBranch: string, sparseProfile: string = '', deferredAgent: string = ''): WorktreeReservation {
   const reservation: WorktreeReservation = { sessionId, baseRepo, sourceBranch, recoveryKey: util.generateRandomUUID(),
     name: 'auto-' + Date.now().toString(36).slice(-6) };
+  if (deferredAgent) { reservation.onDemand = true; reservation.agentKind = deferredAgent; }
   if (sparseProfile) reservation.sparseProfile = sparseProfile;
   return reservation;
 }

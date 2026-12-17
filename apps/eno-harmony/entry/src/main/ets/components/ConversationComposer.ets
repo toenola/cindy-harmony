@@ -9,9 +9,9 @@ import { StatusSurface } from './common/UiSurfaceModifiers';
 import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
 import { VoiceFeedbackPort, VoiceFeedbackTiming } from './VoiceFeedbackTiming';
-import { VoiceHoldTarget, VoiceTargetBounds, VoiceHoldFeedback, voiceHoldRowLeft } from './VoiceHoldFeedback';
+import { VoiceHoldTarget, VoiceHoldFeedback } from './VoiceHoldFeedback';
 import { VoicePhase } from '../core/voice/VoiceContract';
-import { VoiceHoldRow, VoiceRecordingPill } from './VoiceRecordingPill';
+import { VoiceOverlay } from './VoiceOverlay';
 import { builtinEngineMark } from './BuiltinEngineMark';
 import { PluginEngineMark } from './PluginEngineMark';
 import { composerEditingBodyLimit, composerEditorExpanded } from '../pages/TaskScrollState';
@@ -46,7 +46,6 @@ export { ComposerImage } from '../core/attachments/ComposerAttachmentItems';
 /** Keep input chrome and its replacement panel on the same corner radius. */
 const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in TaskListPage.
 const COMPOSER_HORIZONTAL_PADDING = 12;
-const VOICE_HOLD_INSET = UI_SPACE_PAGE - COMPOSER_HORIZONTAL_PADDING;
 const COMPOSER_SURFACE_RADIUS = COMPOSER_COLLAPSED_HEIGHT / 2;
 
 export function composerPermissionSymbol(mode: string): Resource {
@@ -638,6 +637,7 @@ export struct ConversationComposer {
   /** The page owns its run, permission and selection-aware onInsert callback. */
   @Prop @Watch('onVoiceAvailabilityChanged') voiceAvailable: boolean = false;
   @Prop @Watch('onVoiceFeedbackPhase') voicePhase: VoicePhase = VoicePhase.Idle;
+  @Prop voicePreview: string = '';
   @Prop @Watch('onVoiceFeedbackPhase') voiceElapsedMs: number = 0;
   @Prop voiceLevel: number = 0;
   @Prop canRetryVoice: boolean = false;
@@ -655,9 +655,8 @@ export struct ConversationComposer {
   private readonly voiceHoldFeedback: VoiceHoldFeedback = new VoiceHoldFeedback();
   @State private voiceReduceMotion: boolean = false;
   private voicePointerId: number = -1;
-  @State private voiceAnchorWindowX: number = 0;
-  @State private voiceContentWindowX: number = 0;
   @State private voiceContentWidth: number = 0;
+  private voiceAnchorWindowX: number = 0;
   private voiceDownAt: number = 0;
   private voiceDownX: number = 0;
   private voiceDownY: number = 0;
@@ -726,7 +725,7 @@ export struct ConversationComposer {
 
   private showVoiceHold(): boolean {
     return this.voiceAvailable && this.voicePointerActive && this.voicePointerStartedRun
-      && !this.expanded() && this.voiceRecording();
+      && this.voiceRecording();
   }
 
   private beginVoiceHoldFeedback(): void {
@@ -752,7 +751,7 @@ export struct ConversationComposer {
     this.voiceLastRelease = Date.now();
     if (target === 'cancel') {
       if (startedRun || this.voiceRecording()) this.onVoiceCancel();
-    } else if (!startedRun || held || target === 'send') {
+    } else if (!startedRun || held || this.collapsedHeld) {
       // The service contract requires cancellation rather than stop before capture is ready.
       if (this.voicePhase === VoicePhase.Preparing || (startedRun && !this.voiceRecording())) this.onVoiceCancel();
       else this.onVoiceStop(target === 'send');
@@ -775,10 +774,7 @@ export struct ConversationComposer {
       this.voiceDownX = point.displayX;
       this.voiceDownY = point.displayY;
       if (this.voicePointerStartedRun) {
-        if (!this.expanded()) {
-          this.voiceAnchorWindowX = point.windowX;
-          this.beginVoiceHoldFeedback();
-        }
+        this.beginVoiceHoldFeedback();
         this.onVoiceStart();
       }
     } else if (event.type === TouchType.Move || event.type === TouchType.Up) {
@@ -866,13 +862,8 @@ export struct ConversationComposer {
   composerVoiceButton() {
     if (this.voiceAvailable) {
       Button() {
-        if (!this.showVoiceHold() && (this.voiceRecording() || this.voiceProcessing())) {
-          VoiceRecordingPill({ phase: this.voicePhase, elapsedMs: this.voiceElapsedMs,
-            level: this.voiceLevel, cancelArmed: this.voiceCancelArmed, onDock: true })
-        } else {
-          SymbolGlyph($r('sys.symbol.mic_fill')).fontSize(20)
-            .fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
-        }
+        SymbolGlyph($r('sys.symbol.mic_fill')).fontSize(20)
+          .fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
       }
       .type(ButtonType.Normal)
       .buttonStyle(ButtonStyleMode.TEXTUAL)
@@ -1053,19 +1044,6 @@ export struct ConversationComposer {
           .padding({ left: 12, right: 12, bottom: 4 })
       }
       Column() {
-        if (this.showVoiceHold()) {
-          Row() {
-            VoiceHoldRow({ elapsedMs: this.voiceElapsedMs, level: this.voiceLevel, target: this.voiceHoldTarget,
-              reduceMotion: this.voiceReduceMotion,
-              onCancelBounds: (bounds: VoiceTargetBounds): void => { this.voiceHoldFeedback.cancelBounds = bounds; },
-              onSendBounds: (bounds: VoiceTargetBounds): void => { this.voiceHoldFeedback.sendBounds = bounds; } })
-          }
-          .width('100%')
-          .direction(Direction.Ltr)
-          .padding({ left: voiceHoldRowLeft(this.voiceAnchorWindowX, this.voiceContentWindowX, this.voiceContentWidth, VOICE_HOLD_INSET),
-            right: VOICE_HOLD_INSET })
-
-        }
       Stack({ alignContent: Alignment.TopStart }) {
         Column({ space: this.expanded() ? 6 : 0 }) {
         if (this.expanded()) {
@@ -1270,7 +1248,6 @@ export struct ConversationComposer {
       }
       .width('100%')
       .onAreaChange((_old: Area, area: Area): void => {
-        this.voiceContentWindowX = Number(area.globalPosition.x);
         this.voiceContentWidth = Number(area.width);
       })
       .clip(false)
@@ -1278,10 +1255,23 @@ export struct ConversationComposer {
     .width('100%')
   }
 
+  @LocalBuilder
+  voiceLayer() {
+    if (this.voiceAvailable && (this.voiceRecording() || this.voiceProcessing())) {
+      VoiceOverlay({ phase: this.voicePhase, elapsedMs: this.voiceElapsedMs, level: this.voiceLevel,
+        preview: this.voicePreview, held: this.showVoiceHold(), target: this.voiceHoldTarget,
+        feedback: this.voiceHoldFeedback, choose: (target: VoiceHoldTarget) => {
+          if (target === 'cancel') this.onVoiceCancel();
+          else this.onVoiceStop(target === 'send');
+        } })
+    }
+  }
+
   build() {
     Column() {
       this.composerInputSurface()
     }
+    .overlay(this.voiceLayer(), { align: Alignment.Bottom })
     .bindSheet($$this.marking, this.markingEditor(), this.markingSheetOptions())
     .width('100%')
     .constraintSize({ maxWidth: this.maxContentWidth > 0 ? this.maxContentWidth : (this.floatingGlass ? 720 : 760) })
