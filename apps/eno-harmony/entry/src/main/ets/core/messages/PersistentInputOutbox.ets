@@ -2,6 +2,7 @@
  * 本机待确认输入的写穿账本。每条输入独立原子替换，进程重启后只恢复为待核对气泡，
  * 绝不根据文件存在自动调用 maker:input:enqueue。
  */
+import { CompanionTopic } from '../tasks/CompanionTopic';
 import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
@@ -20,6 +21,7 @@ function utf8ByteLength(value: string): number {
 }
 
 export class PersistedInput {
+  topic?: CompanionTopic;
   accountId: string = '';
   deviceId: string = '';
   sessionId: string = '';
@@ -32,6 +34,7 @@ export class PersistedInput {
 }
 
 class PersistedInputWire {
+  topic?: CompanionTopic;
   version: number = 1;
   accountId: string = '';
   deviceId: string = '';
@@ -85,6 +88,7 @@ class NativeInputOutboxFiles implements InputOutboxFilePort {
 }
 
 export class PersistentInputOutbox {
+  topicFor?: (device: string, session: string) => CompanionTopic | undefined;
   private directory: string = '';
   private accountId: string = '';
   private records: Map<string, PersistedInput> = new Map();
@@ -124,6 +128,7 @@ export class PersistentInputOutbox {
         record.deviceId = parsed['deviceId'] as string;
         record.sessionId = parsed['sessionId'] as string;
         record.item = source;
+        record.topic = parsed['topic'] as CompanionTopic;
         record.sendStarted = parsed['sendStarted'] === true;
         record.creation = typeof parsed['creation'] === 'string' ? parsed['creation'] as string : '';
         record.firstAccepted = parsed['firstAccepted'] === true;
@@ -136,6 +141,10 @@ export class PersistentInputOutbox {
         this.records.set(name, record);
       } catch (_error) { }
     }
+  }
+
+  topicBinding(device: string, session: string, client: string): CompanionTopic | undefined {
+    return this.records.get(recordName(this.accountId, device, session, client))?.topic ?? this.topicFor?.(device, session);
   }
 
   forSession(deviceId: string, sessionId: string): PersistedInput[] {
@@ -175,6 +184,7 @@ export class PersistentInputOutbox {
     record.sendStarted = sendStarted;
     const name = recordName(this.accountId, deviceId, sessionId, clientId);
     const previous = this.records.get(name);
+    record.topic = previous?.topic ?? this.topicFor?.(deviceId, sessionId);
     record.creation = creation || previous?.creation || '';
     record.firstAccepted = firstAccepted || previous?.firstAccepted === true;
     record.sendAtMs = previous?.sendAtMs || sendAtMs;
@@ -188,6 +198,7 @@ export class PersistentInputOutbox {
     wire.deviceId = deviceId;
     wire.sessionId = sessionId;
     wire.item = item;
+    wire.topic = record.topic;
     wire.sendStarted = sendStarted;
     wire.sendAtMs = record.sendAtMs;
     wire.creation = record.creation;

@@ -1,3 +1,5 @@
+import { ChatSlowmode } from './ChatSlowmode';
+import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
 import { WallpaperLayer } from '../WallpaperLayer';
 import { UiPanelHeading } from '../common/UiNavigation';
 import { UiListRow } from '../common/UiList';
@@ -51,6 +53,7 @@ interface ChatHomeHeaderBinding {
 
 @Component
 export struct ChatHomePanel {
+  @StorageProp(PIN_REVISION) pinRevision: number = 0;
   cloudStore:ChatStore|null=null;
   cloudApi:ChatServerApi|null=null;
   auth:AuthStore|null=null;
@@ -239,11 +242,33 @@ export struct ChatHomePanel {
     if(!this.alive||!this.foreground||!this.current()||!this.host?.isActive()||device!==this.selectedDevice||!this.canControlDevice(device))return;
     this.onHostMedia(device,reference,name,mime);
   }
+  private hostRows(): ResourceItem[] {
+    const rows = this.pinRevision >= 0 && this.version >= 0 ? this.directory?.items.slice() ?? [] : [];
+    return rows.sort((a: ResourceItem, b: ResourceItem): number => conversationPins.time(b.ref.id) - conversationPins.time(a.ref.id));
+  }
+
+  @Builder
+  hostPinMenu(id: string) {
+    Menu() {
+      MenuItem({ content: conversationPins.time(id) ? $r('app.string.link162_unpin') : $r('app.string.link162_pin') })
+        .onClick(() => {
+          void conversationPins.toggle(id).catch((): void => { this.error = 'CHAT_UNAVAILABLE'; });
+        })
+    }
+  }
+
   private hostAction(id:string):boolean{return this.host?.resource?.actions?.some((a:ChatResourceAction):boolean=>a.id===id&&a.disabled!==true)??false;}
-  private async hostAct(action:string):Promise<void>{
+  private async hostAct(action:string,field:string='',seconds:number=0):Promise<void>{
     if(this.hostBusy)return;const host=this.host;if(!host)return;this.hostBusy=true;
     try{if((action==='leave'||action==='dissolve')&&!await this.confirm(chatActionStrings(this.locale).confirm,chatDestructiveText(this.locale,action,this.hostName)))return;
-      const input:Record<string,Object>={};if(action==='update')input['name']=this.hostName.trim();await host.perform(action,input);
+      const input: Record<string, Object> = {};
+      if (action === 'update') {
+        const group = host.groupData();
+        if (group?.['supportsSettingsManagement'] === true) input['expectedRevision'] = group['revision'];
+        if (field) input[field] = seconds;
+        else input['name'] = this.hostName.trim();
+      }
+      await host.perform(action, input);
       if(action==='leave'||action==='dissolve')await this.showHostList();this.error='';
     }catch(e){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}finally{this.hostBusy=false;}
   }
@@ -350,7 +375,12 @@ export struct ChatHomePanel {
         if(this.version>=0&&this.directory?.error){UiInlineError({ message: chatErrorText(this.locale,this.directory.error) })}
         Refresh({ refreshing: this.pullRefreshing }) {
         List(){
-          ForEach(this.version>=0?this.directory?.items??[]:[],(item:ResourceItem)=>{ListItem(){UiListRow({ label: item.title, detail: item.preview || item.subtitle, showChevron: true, onRowClick: (): void => { void this.openHost(item.ref.id); } })}},(item:ResourceItem):string=>item.ref.id)
+          ForEach(this.hostRows(), (item: ResourceItem) => {
+            ListItem() {
+              UiListRow({ label: item.title, detail: conversationPins.time(item.ref.id) ? $r('app.string.link162_pinned') : item.preview || item.subtitle,
+                showChevron: true, onRowClick: (): void => { void this.openHost(item.ref.id); } })
+            }.bindContextMenu(this.hostPinMenu(item.ref.id), ResponseType.LongPress)
+          }, (item: ResourceItem): string => item.ref.id + ':' + conversationPins.time(item.ref.id))
           if(this.directory?.nextCursor){ListItem(){Row(){ChatTextButton({label:chatStrings(this.locale).older,onTap:():void=>{this.directory?.refresh(true);}})}.width('100%').justifyContent(FlexAlign.Center)}}
         }.width('100%').layoutWeight(1).scrollBar(BarState.Off).divider({strokeWidth:0.5,color:$r('app.color.border'),startMargin:16,endMargin:16})
         }
@@ -359,6 +389,17 @@ export struct ChatHomePanel {
         Column({space:8}){
           TextInput({text:this.hostName,placeholder:chatActionStrings(this.locale).name}).height(44).enabled(!this.hostBusy&&this.hostAction('update')).onChange((value:string):void=>{this.hostName=value;})
           if(this.hostAction('update')){Button(chatActionStrings(this.locale).save).height(44).enabled(!this.hostBusy&&!!this.hostName.trim()).onClick(():void=>{this.hostAct('update');})}
+          if (this.version >= 0 && this.hostAction('update') && this.host?.groupData()?.['supportsSlowmode'] === true) {
+            if (this.host?.groupData()?.['chatMode'] === 'topic') {
+              ChatSlowmode({ label: $r('app.string.link162_topicPostSlowmode'), busy: this.hostBusy,
+                seconds: (this.host?.groupData()?.['topicPostSlowmodeSeconds'] as number) ?? 0,
+                change: (value: number) => { void this.hostAct('update', 'topicPostSlowmodeSeconds', value); } })
+            }
+            ChatSlowmode({ label: this.host?.groupData()?.['chatMode'] === 'topic' ?
+              $r('app.string.link162_topicReplySlowmode') : $r('app.string.link162_messageSlowmode'), busy: this.hostBusy,
+              seconds: (this.host?.groupData()?.['slowmodeSeconds'] as number) ?? 0,
+              change: (value: number) => { void this.hostAct('update', 'slowmodeSeconds', value); } })
+          }
           if(this.hostAction('leave')){Button(chatActionStrings(this.locale).leave).height(44).enabled(!this.hostBusy).onClick(():void=>{this.hostAct('leave');})}
           if(this.hostAction('dissolve')){Button(chatActionStrings(this.locale).dissolve).height(44).enabled(!this.hostBusy).onClick(():void=>{this.hostAct('dissolve');})}
         }.width('100%').padding({left:16,right:16})

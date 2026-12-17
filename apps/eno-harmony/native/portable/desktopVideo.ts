@@ -23,17 +23,16 @@ function event(message) {
   if (!current || current.lease.lease !== message.epoch) return;
   if (['offer','ice','iceConfig'].includes(message.type)) {
     void media.handle(message);
+  } else if (message.type === 'reconnecting' && media.matches(message.attemptId)) {
+    post({type:'reconnecting', epoch:message.epoch});
   } else if (message.type === 'streaming' && media.streaming(message.attemptId)) {
     post({type:'video', epoch:message.epoch, active:true});
   } else if (message.type === 'fallback' && media.fallback(message)) {
     post({type:'video', epoch:message.epoch, active:false});
   } else if (message.type === 'network' && message.route && media.matches(message.attemptId)) {
-    if (!video.paused && video.videoWidth && video.readyState >= 2 && media.streaming(message.attemptId))
-      post({type:'video', epoch:message.epoch, active:true});
     post({type:'route', epoch:message.epoch, route:message.transport});
   }
 }
-const video = document.getElementById('video');
 const viewer = mountRemoteDesktopViewer(document, event, {
   net: REMOTE_DESKTOP_NETWORK, iceServers: REMOTE_DESKTOP_ICE_SERVERS, keyCodes: DESKTOP_KEY_CODES
 });

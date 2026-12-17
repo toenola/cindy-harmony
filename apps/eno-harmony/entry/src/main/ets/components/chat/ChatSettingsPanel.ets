@@ -1,3 +1,5 @@
+import { ChatSlowmode } from './ChatSlowmode';
+import { chatDisplayName } from '../../core/chat/ChatModels';
 import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { UiInlineError } from '../common/UiStatus';
@@ -127,12 +129,24 @@ export struct ChatSettingsPanel {
                 UiActionButton({ label: chatActionStrings(this.locale).none, kind: this.notificationKind('none'), actionEnabled: !this.busy, onAction: (): void => { this.notifications('none'); } })
               }
             }
+            if (this.editable() && this.store.capability('groupSlowmode')) {
+              Text($r('app.string.link162_slowmodeSection'))
+              if (this.store.page.snapshot.room.chat_mode === 'topic') {
+                ChatSlowmode({ label: $r('app.string.link162_topicPostSlowmode'), busy: this.busy,
+                  seconds: this.store.page.snapshot.room.topic_post_slowmode_seconds ?? 0,
+                  change: (seconds: number) => { void this.act('update', { 'topicPostSlowmodeSeconds': seconds }); } })
+              }
+              ChatSlowmode({ label: this.store.page.snapshot.room.chat_mode === 'topic' ?
+                $r('app.string.link162_topicReplySlowmode') : $r('app.string.link162_messageSlowmode'),
+                busy: this.busy, seconds: this.store.page.snapshot.room.slowmode_seconds ?? 0,
+                change: (seconds: number) => { void this.act('update', { 'slowmodeSeconds': seconds }); } })
+            }
             if (this.editable() && this.store.capability('groupMemberInvites')) { Row() { Text(chatActionStrings(this.locale).invite).layoutWeight(1); Toggle({ type: ToggleType.Switch, isOn: this.store.page.snapshot.room.allow_member_invites === true }).enabled(!this.busy).onChange((value: boolean): void => { this.toggle('allowMemberInvites', value); }) } }
             if (this.editable() && this.store.capability('groupMemberMentionAll')) { Row() { Text(chatActionStrings(this.locale).mentionAll).layoutWeight(1); Toggle({ type: ToggleType.Switch, isOn: this.store.page.snapshot.room.allow_member_mention_all === true }).enabled(!this.busy).onChange((value: boolean): void => { this.toggle('allowMemberMentionAll', value); }) } }
             Text(chatActionStrings(this.locale).members).fontColor($r('app.color.text_secondary'))
             ForEach(this.store.page.snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined'), (member: ChatMember) => {
               Column({ space: 8 }) {
-                Row({ space: 8 }) { Text(member.nickname || member.name).layoutWeight(1).fontColor($r('app.color.text_primary')); Text(this.role(member.role)).fontColor($r('app.color.text_secondary')) }
+                Row({ space: 8 }) { Text(chatDisplayName(this.store!.page!.snapshot, member.id, member.nickname || member.name)).layoutWeight(1).fontColor($r('app.color.text_primary')); Text(this.role(member.role)).fontColor($r('app.color.text_secondary')) }
                 Flex({ wrap: FlexWrap.Wrap }) {
                   if (this.editable() && this.owner() && member.role !== 'owner') {
                     UiActionButton({ label: this.role(member.role === 'admin' ? 'member' : 'admin'), actionEnabled: !this.busy, onAction: (): void => { this.member(member, 'role'); } })

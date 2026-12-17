@@ -21,6 +21,7 @@ await build({stdin:{contents:[
  'RelayAccountDirectory','LegacyRelaySocket','LegacyRelayPairing','AgentNetPairing','RelayEnrollment','RelayMembershipStore','RelayJoinLink','RelayRoute'
 ].map(name=>`export * from ${JSON.stringify(source+'/core/device-link/'+name+'.ets')}`).join('\n'),resolveDir:process.cwd(),loader:'ts'},
  bundle:true,platform:'node',format:'esm',target:'node22',outfile:'.cache/interop/arkts.mjs',packages:'external',plugins:[{name:'harmony-platform',setup(build){
+ build.onResolve({filter:/^@ohos[.]url$/},()=>({path:platform,external:true}));
  build.onResolve({filter:/^@kit[.\/]/},()=>({path:platform,external:true}));
  build.onResolve({filter:/\/(AgentNetEngine|HarmonyHttp|HarmonyWsAdapter|AgentNetSocket)$/},()=>({path:platform,external:true}));
  build.onResolve({filter:/^\./},async args=>{const resolved=path.resolve(args.resolveDir,args.path);if(args.path.endsWith('.ets'))return {path:resolved};try{await readFile(resolved+'.ets');return {path:resolved+'.ets'}}catch{return undefined}});

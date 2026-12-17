@@ -8,11 +8,13 @@ import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import { Directory, ManagedDevice } from '../core/management/Directory';
 import { checkUpdates, computer, DEVICE_PRESET_ICON_IDS, installUpdate, machine, Machine, updatable,
+  updatePolicy, UpdatePolicy, UpdatePatch, saveMobilePeerUpdatePolicy, suspendMobilePeerUpdateVerification,
   updateEntry, Update, watchUpdates } from '../core/management/portable';
 import { readObj } from '../core/tasks/TaskModels';
 import { uiConfirm, uiConfirmCopy } from '../components/common/UiOverlay';
 
 const SHELLS: string[] = ['auto', 'zsh', 'bash', 'fish', 'sh', 'pwsh', 'powershell', 'cmd', 'gitbash', 'wsl'];
+const HOURS: number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
 const LABELS: Record<string, string> = { 'checking': 'v160_device_checking', 'up-to-date': 'v160_device_latest',
   'unsupported': 'v160_device_unsupported', 'unavailable': 'v160_device_unavailable', 'available': 'v160_device_available',
   'downloading': 'v160_device_downloading', 'relaunching': 'v160_device_restarting' };
@@ -51,6 +53,8 @@ struct DevicePage {
   @State private draft: string = '';
   @State private error: string = '';
   @State private summary: string = '';
+  @State private policy: UpdatePolicy | undefined = undefined;
+  @State private saving: boolean = false;
   @State private update: Update = { kind: '' };
   @StorageProp('cindyAppForeground') @Watch('monitor') foreground: boolean = true;
   private directory: Directory = new Directory();
@@ -68,7 +72,10 @@ struct DevicePage {
     });
     this.stop = watchUpdates(() => {
       if (!this.directory.current()) return;
-      if (this.target) this.update = updateEntry(this.target.deviceId);
+      if (this.target) {
+        this.update = updateEntry(this.target.deviceId);
+        this.policy = updatePolicy(this.target.deviceId);
+      }
       for (const row of this.rows) row.update = updateEntry(row.deviceId).kind;
       this.rows = this.rows.slice();
     });
@@ -83,7 +90,6 @@ struct DevicePage {
         row.appVersion = live.appVersion;
         this.summary = '';
         this.monitor();
-        if (this.allowed(row)) void this.probe(false);
       }
     });
     this.statusOff = AppServices.instance.onStatus(() => this.monitor());
@@ -130,7 +136,7 @@ struct DevicePage {
         if (item) this.openDevice(item);
         else { this.target = null; this.error = harmonyV12String(getContext(this), 'v160_device_missing'); }
       }
-      if (this.foreground) void this.probe(false);
+      if (this.foreground && !this.target) void this.probe(false);
     } catch (_) { if (directory.current()) this.error = harmonyV12String(getContext(this), 'v160_device_directory'); }
     finally { if (directory.current()) this.busy = false; }
   }
@@ -139,6 +145,7 @@ struct DevicePage {
     this.target = row;
     this.draft = row.name;
     this.update = updateEntry(row.deviceId);
+    this.policy = updatePolicy(row.deviceId);
     this.unsupported = false;
     this.summary = '';
     this.monitor();
@@ -146,7 +153,14 @@ struct DevicePage {
 
   private monitor(): void {
     clearInterval(this.timer);
-    if (!this.target || !this.visible || !this.foreground || !this.allowed(this.target) || this.unsupported) return;
+    if (!this.target) return;
+    if (!this.allowed(this.target)) {
+      suspendMobilePeerUpdateVerification(this.target.deviceId);
+      return;
+    }
+    if (!this.visible || !this.foreground) return;
+    if (updatable(this.target)) void this.probe(true);
+    if (this.unsupported) return;
     void this.measure(false);
     this.timer = setInterval(() => { void this.measure(false); }, 15000);
   }
@@ -174,6 +188,20 @@ struct DevicePage {
       directory.current() && AppServices.instance.client.getStatus() === 'online');
   }
 
+  private async savePolicy(patch: UpdatePatch): Promise<void> {
+    const row = this.target;
+    if (!row || this.saving || !this.allowed(row)) return;
+    this.saving = true;
+    this.error = '';
+    const directory = this.directory;
+    try {
+      const saved = await saveMobilePeerUpdatePolicy(directory.invoke, row.deviceId, patch);
+      if (!saved && directory.current() && this.target === row) {
+        this.error = harmonyV12String(getContext(this), 'link162_policyUnverified');
+      }
+    } finally { this.saving = false; }
+  }
+
   private async perform(action: string, value: string = ''): Promise<void> {
     const row = this.target;
     if (!row || this.busy) return;
@@ -196,8 +224,10 @@ struct DevicePage {
         if (!update.targetVersion || !update.currentVersion) return;
         if (!await uiConfirm(this.getUIContext(), uiConfirmCopy(harmonyV12String(getContext(this), 'v160_device_restart'),
           row.name + '  ' + update.currentVersion + ' → ' + update.targetVersion +
-          (update.busy ? '\n' + harmonyV12String(getContext(this), 'v160_device_busy') : ''), harmonyV12String(getContext(this), 'v160_device_update'), harmonyV12String(getContext(this), 'v160_device_cancel')))) return;
-        if (!directory.current() || !this.allowed(row)) return;
+          (update.busy ? '\n' + harmonyV12String(getContext(this), 'link162_busyWarning') : '') +
+          (row.platform === 'win32' || row.platform === 'linux' ? '\n' + harmonyV12String(getContext(this),
+            row.platform === 'win32' ? 'link162_windowsPermissionHint' : 'link162_linuxPermissionHint') : ''), harmonyV12String(getContext(this), 'v160_device_update'), harmonyV12String(getContext(this), 'v160_device_cancel')))) return;
+        if (!directory.current() || !this.allowed(row) || this.target !== row || update.targetVersion !== this.update.targetVersion) return;
         const error = await installUpdate(directory.invoke, row.deviceId, update.targetVersion, update.currentVersion);
         if (directory.current() && error) this.error = error === 'PEER_APP_UPDATE_VERSION_CHANGED' ? harmonyV12String(getContext(this), 'v160_device_changed') : harmonyV12String(getContext(this), 'v160_device_incomplete');
         return;
@@ -215,6 +245,44 @@ struct DevicePage {
     } finally { if (directory.current()) this.busy = false; }
   }
 
+  private durationLabel(hours: number): string {
+    return harmonyV12String(getContext(this), hours === 1 ? 'link162_windowHours_one' : 'link162_windowHours_other', String(hours));
+  }
+
+  @Builder
+  private policyOptions() {
+    UiListGroup({ heading: '', headingHidden: true, outlined: true }) {
+      UiListRow({ label: $r('app.string.link162_idleInstall'), switchValue: this.policy!.autoRelaunchOnIdle,
+        rowEnabled: !this.saving, onRowClick: () => { void this.savePolicy({ autoRelaunchOnIdle: !this.policy!.autoRelaunchOnIdle }); } })
+      if (this.policy!.autoRelaunchOnIdle && this.policy!.timeZone) {
+        Row() {
+          Text($r('app.string.link162_windowStart')).layoutWeight(1)
+          Select([-1].concat(HOURS).map((hour: number): SelectOption => ({
+            value: hour < 0 ? $r('app.string.link162_anyTime') : String(hour).padStart(2, '0') + ':00' })))
+            .selected((this.policy!.autoUpdateWindow?.startHour ?? -1) + 1)
+            .value(this.policy!.autoUpdateWindow ? String(this.policy!.autoUpdateWindow!.startHour).padStart(2, '0') + ':00' : $r('app.string.link162_anyTime'))
+            .enabled(!this.saving).onSelect((index: number) => {
+              void this.savePolicy({ autoUpdateWindow: index === 0 ? null :
+                { startHour: index - 1, durationHours: this.policy!.autoUpdateWindow?.durationHours ?? 2 } });
+            })
+        }.width('100%')
+        if (this.policy!.autoUpdateWindow) {
+          Row() {
+            Text($r('app.string.link162_windowDuration')).layoutWeight(1)
+            Select(HOURS.map((index: number): SelectOption => ({ value: this.durationLabel(index + 1) })))
+              .selected(this.policy!.autoUpdateWindow!.durationHours - 1)
+              .value(this.durationLabel(this.policy!.autoUpdateWindow!.durationHours)).enabled(!this.saving)
+              .onSelect((index: number) => {
+                void this.savePolicy({ autoUpdateWindow: { startHour: this.policy!.autoUpdateWindow!.startHour, durationHours: index + 1 } });
+              })
+          }.width('100%')
+        }
+        Text($r('app.string.link162_desktopTimeZone', this.policy!.timeZone)).fontColor($r('app.color.text_secondary'))
+      }
+      if (this.saving) { Text($r('app.string.link162_savingPolicy')) }
+    }
+  }
+
   @Builder
   private detail() {
     UiCard({ outlined: true }) {
@@ -229,6 +297,15 @@ struct DevicePage {
           UiActionButton({ label: $r('app.string.acct_cloud_cloudSettings_instance_refresh'), onAction: () => { void this.measure(true); } })
           if (updatable(this.target!)) {
             Text((this.update.ready ? harmonyV12String(getContext(this), 'v160_device_downloaded') : this.updateLabel(this.update.phase || this.update.kind)) + ' ' + (this.update.targetVersion || ''))
+            if (this.update.reason === 'restart_unverified' || this.update.reason === 'running_previous_version') {
+              Text($r('app.string.link162_restartUnverified'))
+            }
+            if (['manual_download', 'relaunch_not_started', 'relaunch_cancelled'].includes(this.update.reason ?? '')) {
+              Text($r('app.string.link162_installUnverified'))
+            }
+            if (this.update.legacyChannel || this.update.reason === 'legacy_channel_unverified') {
+              Text($r('app.string.link162_legacyChannel'))
+            }
             if (this.update.kind === 'available') {
               UiActionButton({ label: $r('app.string.acct_update'), onAction: () => { void this.perform('update'); } })
             }
@@ -237,6 +314,7 @@ struct DevicePage {
         }
       }.width('100%').alignItems(HorizontalAlign.Start)
     }
+    if (this.allowed(this.target!) && this.policy) { this.policyOptions() }
     if (this.allowed(this.target!)) {
       UiListGroup({ heading: '', headingHidden: true, outlined: true }) {
         Row({ space: UI_SPACE_INLINE }) {

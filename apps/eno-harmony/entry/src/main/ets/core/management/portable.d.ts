@@ -13,7 +13,13 @@ export function owner(key:string):void;
 export function computer(row:Object):boolean;
 export function updatable(row:Object):boolean;
 export const DEVICE_PRESET_ICON_IDS:string[];
-export interface Update {kind:string;currentVersion?:string;targetVersion?:string;phase?:string;busy?:boolean;ready?:boolean}
+export interface InstallWindow { startHour:number; durationHours:number }
+export interface UpdatePolicy { autoRelaunchOnIdle:boolean; autoUpdateWindow:InstallWindow|null; timeZone?:string }
+export interface UpdatePatch { autoRelaunchOnIdle?:boolean; autoUpdateWindow?:InstallWindow|null }
+export function updatePolicy(id:string):UpdatePolicy|undefined;
+export function suspendMobilePeerUpdateVerification(id:string):void;
+export function saveMobilePeerUpdatePolicy(invoke:RemoteInvoke,id:string,patch:UpdatePatch):Promise<boolean>;
+export interface Update {kind:string;reason?:string;legacyChannel?:boolean;verifiedAt?:number;currentVersion?:string;targetVersion?:string;phase?:string;busy?:boolean;ready?:boolean}
 export function watchUpdates(cb:()=>void):()=>void;
 export function updateEntry(id:string):Update;
 export function checkUpdates(invoke:RemoteInvoke,rows:Object[],force:boolean,current:()=>boolean):Promise<void>;

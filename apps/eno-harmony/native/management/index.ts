@@ -1,5 +1,6 @@
 import { setMobileAuthOwner } from '@/auth/authOwnerGeneration';
 import { probeMachineStatus } from '../../../mobile/src/device-link/machineStatusStore';
+export { suspendMobilePeerUpdateVerification, saveMobilePeerUpdatePolicy } from '../../../mobile/src/device-link/peerAppUpdateStore';
 import { canProbeMobilePeerUpdate, probeMobilePeerUpdates, startMobilePeerUpdate, peerAppUpdateStore } from '../../../mobile/src/device-link/peerAppUpdateStore';
 import { createPluginManagementClient } from '../../../mobile/src/plugins/pluginManagementClient';
 import { pluginMarketRequest, pluginMarketMatchesFilter, pluginMarketSourceUnverified, pluginMarketTools } from '../../../mobile/src/plugins/pluginMarketCatalog';
@@ -47,6 +48,7 @@ export function computer(row:any) {
 }
 export function updatable(row:any) { return canProbeMobilePeerUpdate(row,computer(row)); }
 export function watchUpdates(cb:()=>void) { return peerAppUpdateStore.subscribe(cb); }
+export function updatePolicy(id:string) { return peerAppUpdateStore.getSnapshot().policies.get(id); }
 export function updateEntry(id:string) { return peerAppUpdateStore.getSnapshot().entries.get(id) ?? {kind:''}; }
 export function checkUpdates(invoke:any, rows:any[], force:boolean, current:()=>boolean) {
   return probeMobilePeerUpdates(invoke,rows.filter(updatable).map(d=>({deviceId:d.deviceId,observedVersion:d.appVersion})),{force,shouldContinue:current});

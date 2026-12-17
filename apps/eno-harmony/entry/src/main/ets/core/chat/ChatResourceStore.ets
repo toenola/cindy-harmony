@@ -1,3 +1,5 @@
+import { chatSendActivity } from './ChatSendActivity';
+import { activeBotGroupSlowmodeSeconds, computeBotGroupSlowmodeCooldownMs } from './groupCards';
 import { HostCard } from './HostCards';
 import { RemoteSerializedAttachment } from '../attachments/AttachmentModels';
 import { parseAttachmentOssRef } from '../attachments/AttachmentOssRef';
@@ -9,6 +11,7 @@ import { ChatHostAttachment, chatHostAttachments } from './ChatHostMedia';
 export interface ChatHostMessage {
   card?: HostCard;
   id: string; sequence: number; serverSequence?: string; authorName: string; authorBotId: string;
+  locked?: boolean; canLock?: boolean;
   authorKind: string; content: string; deleted: boolean; createdAt: number; threadRootId: string;
   attachments: ChatHostAttachment[];
 }
@@ -50,6 +53,8 @@ export function chatHostMessages(resource: ChatResource): ChatHostMessage[] {
     result.push({ id: (r['id'] as string).slice(0, 256), sequence: r['sequence'] as number,
       card: r['deleted'] === true ? undefined : raw as HostCard,
       serverSequence: typeof r['serverSequence'] === 'string' ? r['serverSequence'] as string : undefined,
+      locked: r['locked'] === true, canLock: r['canLock'] === true && data?.['supportsTopicLock'] === true
+        && data?.['supportsTopicLockManagement'] === true && !data?.['archived'] && !data?.['dissolvedAt'],
       authorName: typeof r['authorName'] === 'string' ? (r['authorName'] as string).slice(0, 512) : '',
       authorBotId: typeof r['authorBotId'] === 'string' ? r['authorBotId'] as string : '', authorKind: r['authorKind'] as string,
       content: (r['content'] as string).slice(0, 200000), deleted: r['deleted'] === true, createdAt: r['createdAt'] as number,
@@ -79,6 +84,33 @@ export class ChatResourceStore {
   onChanged(fn: () => void): () => void {
     this.listeners.push(fn); return (): void => { this.listeners = this.listeners.filter((l: () => void): boolean => l !== fn); };
   }
+  groupData(): Record<string, Object> | undefined {
+    return this.resource?.blocks.find((block: ChatResourceBlock): boolean => block.primitive === 'bot-group-chat')?.data;
+  }
+
+  interval(): number {
+    const data = this.groupData();
+    if (data?.['supportsSlowmode'] !== true) return 0;
+    const members = data['members'] as Record<string, Object>[];
+    const self = members?.find((m: Record<string, Object>): boolean => m['isSelf'] === true);
+    return activeBotGroupSlowmodeSeconds({ supportsSlowmode: true, chatMode: data['chatMode'] as string, threadRootId: '',
+      slowmodeSeconds: data['slowmodeSeconds'] as number, topicPostSlowmodeSeconds: data['topicPostSlowmodeSeconds'] as number,
+      viewerRole: self?.['role'] as string, viewerActorKind: self?.['actorKind'] as string });
+  }
+
+  cooldownDeadline(): number {
+    const interval = this.interval();
+    if (!interval) return 0;
+    const data = this.groupData()!;
+    let last = 0;
+    for (const row of data['messages'] as Record<string, Object>[]) {
+      if (row['kind'] !== 'message' || row['deleted'] || !row['isSelf'] || (data['chatMode'] === 'topic' && row['threadRootId'])) continue;
+      last = Math.max(last, row['createdAt'] as number);
+    }
+    const now = Date.now();
+    return now + computeBotGroupSlowmodeCooldownMs({ intervalSeconds: interval, lastSentAt: last, serverRetryAt: 0, now });
+  }
+
   isActive(): boolean { return !this.disposed; }
   private notify(): void { if (!this.disposed) this.listeners.forEach((fn: () => void): void => fn()); }
   async restore(): Promise<void> {
@@ -101,7 +133,10 @@ export class ChatResourceStore {
   }
   /** Exact original Mobile resource send body, persisted with its clientId before
    * invoking. onEnqueued transfers only that snapshot, independently of RPC result. */
-  async send(text: string, botIds: string[], clientId: string, attachments: RemoteSerializedAttachment[] = [], onEnqueued: (() => void) | null = null): Promise<void> {
+  send(text: string, botIds: string[], clientId: string, attachments: RemoteSerializedAttachment[] = [], onEnqueued: (() => void) | null = null): Promise<void> {
+    return chatSendActivity.track(this.sendDraft(text, botIds, clientId, attachments, onEnqueued));
+  }
+  private async sendDraft(text: string, botIds: string[], clientId: string, attachments: RemoteSerializedAttachment[] = [], onEnqueued: (() => void) | null = null): Promise<void> {
     if (!this.resource || !clientId || (!text.trim() && !attachments.length) || this.pending.length >= 100 || this.disposed) throw new Error('CHAT_NOT_READY');
     if (this.pending.some((p: ChatHostPending): boolean => p.clientId === clientId)) throw new Error('CHAT_OPERATION_EXISTS');
     if (attachments.length) {
@@ -119,7 +154,10 @@ export class ChatResourceStore {
     finally { this.enqueuing.delete(clientId); }
     if (!this.disposed) { onEnqueued?.(); await this.deliver(row); }
   }
-  async retry(clientId: string): Promise<void> {
+  retry(clientId: string): Promise<void> {
+    return chatSendActivity.track(this.retryPending(clientId));
+  }
+  private async retryPending(clientId: string): Promise<void> {
     const row = this.pending.find((p: ChatHostPending): boolean => p.clientId === clientId);
     if (!row || this.disposed) throw new Error('OUTBOX_NOT_FOUND');
     if (this.enqueuing.has(clientId)) throw new Error('CHAT_SEND_IN_PROGRESS');

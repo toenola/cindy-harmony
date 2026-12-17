@@ -1,3 +1,4 @@
+import { chatSendActivity } from '../main/ets/core/chat/ChatSendActivity';
 import { externalChatInvite } from '../main/ets/core/chat/ChatInviteLink';
 import { ChatHomeAccountIdentity, captureChatHomeAccount } from '../main/ets/core/chat/ChatHomeAccount';
 import { ChatDraftBook, ChatDraftText, emptyChatDraft, consumeChatDraftText } from '../main/ets/core/chat/ChatDraftHandoff';
@@ -153,6 +154,61 @@ function whenChatChanges(store: ChatStore, ready: () => boolean): Promise<void> 
 }
 export default function chatStoreTests(): void {
   describe('ChatStore', () => {
+    it('a locked root outside the latest snapshot stays with the cached reply page', 0, async () => {
+      const root = message();
+      root.locked = true;
+      let reads = 0;
+      const api = new ChatServerApi(async (path: string): Promise<Object> => {
+        if (path.endsWith('/snapshot')) return snapshot();
+        if (path.endsWith('/messages/' + MESSAGE)) { reads++; return root; }
+        return [];
+      });
+      const disk = new ChatMemoryHistory();
+      const history = new ChatHistory('owner', api, disk, () => true, () => 'generation');
+      const page = await history.page(ROOM, MESSAGE);
+      expect(page.messages.length).assertEqual(0);
+      expect(history.messages(ROOM)[0].locked).assertTrue();
+      await history.page(ROOM, MESSAGE);
+      expect(reads).assertEqual(1);
+      await history.shutdown();
+    });
+    it('topic cooldown separates new posts from replies and exempts managers', 0, () => {
+      const store = cloudSendFixture(new ChatMemoryStorage(), async (): Promise<Object> => message());
+      store.me = identity();
+      store.me.capabilities = { 'groupSlowmode': 1, 'groupTopicLock': 1 };
+      const room = snapshot('member');
+      room.room.chat_mode = 'topic';
+      room.room.topic_post_slowmode_seconds = 300;
+      room.room.slowmode_seconds = 10;
+      const root = message();
+      root.createdAt = new Date().toISOString();
+      room.messages = [root];
+      store.page = { snapshot: room, messages: [root], before: null, threadRootId: '' };
+      expect(store.interval()).assertEqual(300);
+      expect(store.cooldownDeadline() > Date.now()).assertTrue();
+      expect(store.canLock(root)).assertFalse();
+      store.page.threadRootId = MESSAGE;
+      expect(store.interval()).assertEqual(10);
+      expect(store.cooldownDeadline() <= Date.now()).assertTrue();
+      room.members[0].role = 'admin';
+      expect(store.interval()).assertEqual(0);
+      expect(store.canLock(root)).assertTrue();
+      root.locked = true;
+      expect(store.threadRoot()?.locked).assertTrue();
+      store.dispose();
+    });
+    it('host send holds background activity only through its pending write and receipt', 0, async () => {
+      let release: () => void = (): void => {};
+      const wait = new Promise<void>((resolve) => { release = resolve; });
+      const store = hostSendFixture(new ChatTestHostDisk(), async (): Promise<Object> => { await wait; return true; });
+      await store.refresh();
+      const work = store.send('message', [], 'send-id');
+      expect(chatSendActivity.pending()).assertTrue();
+      release();
+      await work;
+      expect(chatSendActivity.pending()).assertFalse();
+      await store.shutdown();
+    });
     it('keeps_latest_topic_reply_while_execution_changes_to_terminal_state', 0, async () => {
       const root = message(), latest = message(); latest.id = SELF; latest.threadRootId = root.id;
       latest.content = [{ type: 'text', text: 'latest' }];

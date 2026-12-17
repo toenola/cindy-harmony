@@ -1,3 +1,4 @@
+import { UiActionButton } from '../common/UiActions';
 import { bubbleColors } from '../../core/settings/UserBubble';
 import { BubbleColors } from '../../core/settings/display';
 import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
@@ -11,6 +12,7 @@ import { ChatStrings } from '../../core/chat/ChatStrings';
 @Component
 export struct ChatTimeline {
   @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
+  author: (m: ChatMessage) => string = (m: ChatMessage): string => m.author.name;
   @Prop viewerId: string = '';
   @StorageProp('cindyUserBubble') preference: string = 'default';
   @StorageProp('cindyColorMode') mode: number = -1;
@@ -43,6 +45,8 @@ export struct ChatTimeline {
   }
   @Prop messages: ChatMessage[] = [];
   @Prop labels: ChatStrings = new ChatStrings();
+  canLock: (message: ChatMessage) => boolean = (): boolean => false;
+  toggleLock: (message: ChatMessage) => void = (): void => {};
   onTopic: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
   onMention: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
   onMedia: (id: string) => void = (_id: string): void => {};
@@ -52,7 +56,7 @@ export struct ChatTimeline {
       ForEach(this.messages, (message: ChatMessage) => {
         ListItem() {
           Column({ space: UI_SPACE_INLINE }) {
-            Text(message.author.name).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+            Text(this.author(message)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
               .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.onMention(message)))
             Text(message.deleted ? this.labels.removed : message.content.map((block: ChatBlock): string => block.namespace === 'cindy.quote' ? chatQuotePreview(block, this.messages, this.labels.removed) : (block.text ?? block.fallback ?? block.caption ?? '')).join('\n')).fontSize(readingFont(UI_FONT_BODY, this.readingSize))
               .fontColor(this.colorsFor(message)?.foreground ?? $r('app.color.text_primary'))
@@ -71,6 +75,11 @@ export struct ChatTimeline {
                   .onClick((): void => this.onMedia(block.mediaId ?? ''))
               }, (block: ChatBlock): string => block.mediaId ?? '')
               if (this.interactive) { Flex({ wrap: FlexWrap.Wrap }) {
+                if (message.locked) { Text($r('app.string.link162_lockedBadge')).fontColor($r('app.color.text_secondary')) }
+                if (this.canLock(message)) {
+                  UiActionButton({ label: message.locked ? $r('app.string.link162_unlockTopic') : $r('app.string.link162_lockTopic'),
+                    onAction: (): void => this.toggleLock(message) })
+                }
                 if (this.allowTopics) { Button(`${this.labels.topic}${message.replyCount ? ` · ${message.replyCount}` : ''}`)
                   .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick((): void => this.onTopic(message)) }
                 Button(chatActionStrings(this.locale).quote).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick((): void => this.onQuote(message))
@@ -87,7 +96,7 @@ export struct ChatTimeline {
           if (visible && ratio >= 0.5) this.visible.add(message.id); else this.visible.delete(message.id);
           this.onViewport(Array.from(this.visible), this.end >= this.messages.length - 1, this.first);
         })
-      }, (message: ChatMessage): string => JSON.stringify([message, this.viewerId, this.preference, this.mode, this.locale, this.targetMessage === message.id]))
+      }, (message: ChatMessage): string => JSON.stringify([message, this.canLock(message), this.author(message), this.viewerId, this.preference, this.mode, this.locale, this.targetMessage === message.id]))
     }.onScrollIndex((start: number, end: number): void => { this.first = start; this.end = end; this.onViewport(Array.from(this.visible), end >= this.messages.length - 1, start); })
     .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
       const user = source === ScrollSource.DRAG || source === ScrollSource.SCROLL_BAR || source === ScrollSource.OTHER_USER_INPUT;

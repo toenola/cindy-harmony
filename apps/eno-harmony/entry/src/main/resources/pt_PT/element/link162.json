@@ -1,0 +1,208 @@
+{
+  "string": [
+    {
+      "name": "link162_privacyScreen",
+      "value": "Ecrã de privacidade durante a ligação"
+    },
+    {
+      "name": "link162_privacyStarting",
+      "value": "A ativar o ecrã de privacidade"
+    },
+    {
+      "name": "link162_privacyStartFailed",
+      "value": "Não foi possível confirmar a ativação do ecrã de privacidade. Ligação interrompida."
+    },
+    {
+      "name": "link162_privacyStartTimeout",
+      "value": "O tempo de espera pelo ecrã de privacidade terminou. Ligação interrompida."
+    },
+    {
+      "name": "link162_privacyDisable",
+      "value": "Desativar a opção de ecrã de privacidade"
+    },
+    {
+      "name": "link162_privacyReconnect",
+      "value": "A definição de privacidade mudou. Volte a ligar para a aplicar."
+    },
+    {
+      "name": "link162_reconnecting",
+      "value": "A restabelecer a ligação…"
+    },
+    {
+      "name": "link162_idleInstall",
+      "value": "Instalar atualizações durante a inatividade"
+    },
+    {
+      "name": "link162_windowStart",
+      "value": "Hora de início"
+    },
+    {
+      "name": "link162_anyTime",
+      "value": "Sempre que estiver inativo"
+    },
+    {
+      "name": "link162_windowDuration",
+      "value": "Duração"
+    },
+    {
+      "name": "link162_windowHours_one",
+      "value": "%1$s hora"
+    },
+    {
+      "name": "link162_windowHours_other",
+      "value": "%1$s horas"
+    },
+    {
+      "name": "link162_desktopTimeZone",
+      "value": "Fuso horário do computador: %1$s"
+    },
+    {
+      "name": "link162_savingPolicy",
+      "value": "A guardar e a verificar no computador…"
+    },
+    {
+      "name": "link162_policyUnverified",
+      "value": "Não foi possível confirmar as definições guardadas. Verifique o computador e tente novamente."
+    },
+    {
+      "name": "link162_restartUnverified",
+      "value": "Não foi possível verificar a versão após reiniciar. Volte a verificar quando o computador se voltar a ligar."
+    },
+    {
+      "name": "link162_installUnverified",
+      "value": "O Cindy não conseguiu confirmar a instalação. Verifique no computador de destino se existe um pedido do sistema ou uma instalação manual necessária."
+    },
+    {
+      "name": "link162_legacyChannel",
+      "value": "Este computador não conseguiu verificar a versão mais recente no canal atual."
+    },
+    {
+      "name": "link162_windowsPermissionHint",
+      "value": "Instalações numa pasta protegida podem pedir permissão do sistema no computador de destino."
+    },
+    {
+      "name": "link162_linuxPermissionHint",
+      "value": "Instalações geridas de Linux podem pedir palavra-passe do sistema no computador de destino."
+    },
+    {
+      "name": "link162_busyWarning",
+      "value": "Existem tarefas ou processos em segundo plano em execução nesse dispositivo. As tarefas de conversa elegíveis continuarão automaticamente após reiniciar, enquanto comandos em segundo plano e gerações em curso serão terminados."
+    },
+    {
+      "name": "link162_pin",
+      "value": "Fixar"
+    },
+    {
+      "name": "link162_unpin",
+      "value": "Desafixar"
+    },
+    {
+      "name": "link162_pinned",
+      "value": "Fixadas"
+    },
+    {
+      "name": "link162_pinFailed",
+      "value": "Não foi possível alterar a fixação do amigo."
+    },
+    {
+      "name": "link162_slowmodeActive",
+      "value": "Modo lento: 1 mensagem a cada %1$s"
+    },
+    {
+      "name": "link162_slowmodeTopicActive",
+      "value": "Modo lento: 1 novo tópico a cada %1$s"
+    },
+    {
+      "name": "link162_slowmodeCooldown",
+      "value": "Modo lento · aguarde %1$s para enviar"
+    },
+    {
+      "name": "link162_slowmodeTopicCooldown",
+      "value": "Modo lento · aguarde %1$s para criar um tópico"
+    },
+    {
+      "name": "link162_slowmodeSection",
+      "value": "Modo lento"
+    },
+    {
+      "name": "link162_slowmodeOff",
+      "value": "Desativado"
+    },
+    {
+      "name": "link162_slowmodeSeconds",
+      "value": "%1$s s"
+    },
+    {
+      "name": "link162_slowmodeMinutes",
+      "value": "%1$s min"
+    },
+    {
+      "name": "link162_slowmodeHours",
+      "value": "%1$s h"
+    },
+    {
+      "name": "link162_topicPostSlowmode",
+      "value": "Intervalo de novos tópicos"
+    },
+    {
+      "name": "link162_topicReplySlowmode",
+      "value": "Intervalo de respostas em tópicos"
+    },
+    {
+      "name": "link162_messageSlowmode",
+      "value": "Intervalo de mensagens"
+    },
+    {
+      "name": "link162_slowmodeLimited",
+      "value": "O modo lento está ativo. Aguarde o fim do intervalo antes de enviar novamente."
+    },
+    {
+      "name": "link162_topicLocked",
+      "value": "Este tópico está bloqueado e já não aceita respostas."
+    },
+    {
+      "name": "link162_lockTopic",
+      "value": "Bloquear tópico"
+    },
+    {
+      "name": "link162_unlockTopic",
+      "value": "Desbloquear tópico"
+    },
+    {
+      "name": "link162_lockTopicFailed",
+      "value": "Não foi possível atualizar o bloqueio do tópico."
+    },
+    {
+      "name": "link162_lockedBadge",
+      "value": "Bloqueado"
+    },
+    {
+      "name": "link162_openIndex",
+      "value": "Tópicos"
+    },
+    {
+      "name": "link162_indexTitle",
+      "value": "Tópicos"
+    },
+    {
+      "name": "link162_indexEmptySearch",
+      "value": "Sem tópicos correspondentes"
+    },
+    {
+      "name": "link162_openFailed",
+      "value": "Não foi possível abrir este tópico. Tente novamente."
+    },
+    {
+      "name": "link162_sourceUnavailable",
+      "value": "A resposta original foi eliminada ou não está disponível para si."
+    },
+    {
+      "name": "link162_sourceLoading",
+      "value": "A carregar a resposta original…"
+    },
+    {
+      "name": "link162_replies",
+      "value": "Respostas"
+    }
+  ]
+}

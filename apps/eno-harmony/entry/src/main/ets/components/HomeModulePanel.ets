@@ -1,3 +1,5 @@
+import { WorkdirDownload } from '../core/files/WorkdirDownload';
+import { attachmentPreviewKind } from '../core/chat/groupCards';
 import { AutomationsPanel } from './AutomationsPanel';
 import { UiListRow } from './common/UiList';
 import { UiActionButton, UiActionKind, UiIconButton } from './common/UiActions';
@@ -151,11 +153,26 @@ export struct HomeModulePanel {
       await store.loadConversations(); if (current()) this.revision++;
     } catch (_error) { if (current()) this.error = this.copy('unavailable'); }
   }
+  private async exportAttachment(url: string, name: string, current: () => boolean): Promise<void> {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    const download = new WorkdirDownload(context);
+    try {
+      await download.receive(url, current, (): void => {});
+      await download.save(context, name, current);
+    } finally { download.state.finish(); }
+  }
+
   private async preview(room: string, id: string): Promise<void> {
     const generation = this.generation;
     try {
+      const owner = this.mediaScope();
+      const current = (): boolean => this.alive && generation === this.generation && !!owner && owner === this.mediaScope();
       const media = await AppServices.instance.cloudChat.api?.media(room, id);
-      if (!this.alive || generation !== this.generation || media === undefined) return;
+      if (!current() || media === undefined) return;
+      if (attachmentPreviewKind(media.name, media.type) === 'file') {
+        await this.exportAttachment(media.url, media.name, current);
+        return;
+      }
       this.mediaImage = media.type.startsWith('image/'); this.mediaOwner = this.mediaScope(); this.mediaUrl = media.url;
       if (!this.mediaImage) {
         const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -168,13 +185,14 @@ export struct HomeModulePanel {
     const auth = AppServices.instance.auth;
     return auth.isLoggedIn ? JSON.stringify([auth.cacheAccountId, auth.sessionEpoch]) : '';
   }
-  private async previewHost(device: string, reference: string, _name: string, mime: string): Promise<void> {
+  private async previewHost(device: string, reference: string, name: string, mime: string): Promise<void> {
     const generation = this.generation, owner = this.mediaScope(), resolver = this.hostMedia;
     if (!owner || !resolver) return;
     const current = (): boolean => this.alive && generation === this.generation && owner === this.mediaScope();
     try {
       const source = await resolver.resolve(device, reference, false); if (!current()) return;
-      if (mime.startsWith('image/')) { this.mediaImage = true; this.mediaOwner = owner; this.mediaUrl = source; }
+      if (attachmentPreviewKind(name, mime) === 'file') await this.exportAttachment(source, name, current);
+      else if (mime.startsWith('image/')) { this.mediaImage = true; this.mediaOwner = owner; this.mediaUrl = source; }
       else {
         const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
         await context.startAbility({ action: 'ohos.want.action.viewData', uri: source, type: mime || 'application/octet-stream' });

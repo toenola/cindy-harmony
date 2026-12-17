@@ -114,6 +114,8 @@ import { PromptRecommendationInput } from '../core/messages/PromptRecommendation
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import { TeammateAvatar } from '../components/TeammateAvatar';
 import { knownDeviceName } from '../core/tasks/DeviceDisplayName';
+import { CompanionTopics } from '../components/companions/CompanionTopics';
+import { CompanionTopic } from '../core/tasks/CompanionTopic';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 import { TeammateSettingsPanel } from '../components/TeammateSettingsPanel';
 import { OrcaWorker } from '../core/tasks/OrcaCollaboration';
@@ -296,7 +298,7 @@ import {
   NewSessionRecoveryPresentation,
   shouldBlockNewSessionRemoteOperation,
 } from '../core/tasks/NewSessionCreationStore';
-import { PendingInputDeleteIntent } from '../core/messages/InputQueueStore';
+import { PendingInputDeleteIntent, QueueEditLease } from '../core/messages/InputQueueStore';
 import {
   handoffTaskSplitRouteSelection,
   cancelTaskSplitRouteSelection,
@@ -912,6 +914,9 @@ export struct TaskPageContent {
    */
   @Prop paneKeyboardInset: number = 0;
   @State items: RenderItem[] = [];
+  @State private companionTopics: CompanionTopic[] | undefined = undefined;
+  @State private topicsOpen: boolean = false;
+  private topicScope: string = '';
   @State private teammate: TeammateRosterEntry | undefined = undefined;
   @State private wallForeground: boolean = AppServices.instance.appInForeground;
   @StorageProp('wallRevision') @Watch('refreshWallMotion') wallRevision: number = 0;
@@ -991,6 +996,7 @@ export struct TaskPageContent {
   private queueEditLockReady: Promise<void> = Promise.resolve();
   private queueEditWrite: Promise<void> = Promise.resolve();
   private queueEditUnlock: Promise<void> = Promise.resolve();
+  private queueLease: QueueEditLease = new QueueEditLease('');
   private queueEditRevision: number = 0;
   private queueEditWriteAttempted: boolean = false;
   @State error: string = '';
@@ -5038,6 +5044,8 @@ export struct TaskPageContent {
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
     const revision = ++this.queueEditRevision;
+    const lease = new QueueEditLease(util.generateRandomUUID());
+    this.queueLease = lease;
     this.stashedComposerDocument = this.composerDocument;
     this.editingQueueClientId = clientId;
     this.voiceEditDictation = false;
@@ -5053,7 +5061,7 @@ export struct TaskPageContent {
     this.selectedQueueClientId = '';
     const lock = this.queueEditUnlock.then((): Promise<void> => {
       if (!this.isCurrentPageLifecycle(lifecycle) || revision !== this.queueEditRevision) return Promise.resolve();
-      return AppServices.instance.inputQueue.setEditLock(deviceId, sessionId, clientId, true);
+      return AppServices.instance.inputQueue.setEditLock(deviceId, sessionId, clientId, true, lease);
     });
     this.queueEditLockReady = lock;
     void lock.catch((): void => {
@@ -5129,13 +5137,14 @@ export struct TaskPageContent {
     this.stashedComposerDocument = emptyComposerDocument();
     this.syncedDraft?.resume();
     this.composerInputRevision += 1;
+    const lease = this.queueLease;
     const lock = this.queueEditLockReady;
     const write = this.queueEditWrite;
     this.queueEditWrite = Promise.resolve();
     this.queueEditUnlock = Promise.all([lock.catch((): void => {}), write.catch((): void => {})])
       .then((): Promise<void> => {
         if (accountEpoch !== AppServices.instance.auth.sessionEpoch) return Promise.resolve();
-        return AppServices.instance.inputQueue.setEditLock(deviceId, sessionId, clientId, false);
+        return AppServices.instance.inputQueue.setEditLock(deviceId, sessionId, clientId, false, lease);
       }).catch((): void => {});
     void this.consumeIncomingShare();
   }
@@ -9781,6 +9790,7 @@ export struct TaskPageContent {
     if (this.memoryEntry !== undefined) return 'memory-entry';
     if (this.workerCreateOpen) return 'worker-create';
     if (this.questionNavigatorOpen) return 'questions';
+    if (this.topicsOpen) return 'companion-topics';
     if (this.sideChatPickerOpen) return 'side-chats';
     if (this.workdirBrowserOpen) return 'folder';
     if (this.sessionRenameMode) return 'rename';
@@ -9804,6 +9814,7 @@ export struct TaskPageContent {
     }
     switch (this.activePaneSheet()) {
       case 'memory-entry': this.memoryEntryCloseSignal += 1; break;
+      case 'companion-topics': this.topicsOpen = false; break;
       case 'side-chats': this.sideChatPickerOpen = false; break;
       case 'worker-create': this.workerCreateOpen = false; break;
       case 'usage': this.closeUsageDetails(); break;
@@ -9824,6 +9835,7 @@ export struct TaskPageContent {
 
   private paneSheetTitle(): ResourceStr {
     switch (this.activePaneSheet()) {
+      case 'companion-topics': return $r('app.string.link162_indexTitle');
       case 'side-chats': return $r('app.string.v142_side_title');
       case 'worker-create': return this.v12String(this.workerEntry()?.isLead ? 'v143_ui_worker_create_title' : 'v143_ui_worker_enable_title');
       case 'questions': return this.v12String('v143_ui_question_title');
@@ -10023,11 +10035,11 @@ export struct TaskPageContent {
         alignToKeyboardTop: this.activePaneSheet() === 'rename',
         detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
-          || this.activePaneSheet() === 'questions'
+          || this.activePaneSheet() === 'questions' || this.activePaneSheet() === 'companion-topics'
           ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
         canExpand: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
           || this.activePaneSheet() === 'subagent' || this.activePaneSheet() === 'side-chats'
-          || this.activePaneSheet() === 'questions',
+          || this.activePaneSheet() === 'questions' || this.activePaneSheet() === 'companion-topics',
         scrollBody: this.activePaneSheet() !== 'project' && this.activePaneSheet() !== 'questions',
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
         onDismissed: (): void => this.finishCompanionSettingsClose(),
@@ -10083,7 +10095,10 @@ export struct TaskPageContent {
 
   @Builder
   paneSheetContent() {
-    if (this.activePaneSheet() === 'side-chats') {
+    if (this.activePaneSheet() === 'companion-topics') {
+      CompanionTopics({ device: this.deviceId, topics: this.companionTopics ?? [],
+        select: (topic: CompanionTopic): void => this.selectCompanionTopic(topic) })
+    } else if (this.activePaneSheet() === 'side-chats') {
       this.sideChatPickerBody()
     } else if (this.activePaneSheet() === 'questions') {
       this.questionNavigatorBody()
@@ -10390,6 +10405,10 @@ export struct TaskPageContent {
       }.layoutWeight(1).constraintSize({ minWidth: 80 }).alignItems(VerticalAlign.Center)
 
       Row({ space: 4 }) {
+        if (this.companionTopics && this.teammateOnline) {
+          UiIconButton({ glyph: $r('sys.symbol.ellipsis_message'), label: this.v12String('link162_openIndex'),
+            onAction: (): void => { void this.loadCompanionTopics(true); }, floating: true })
+        }
         if (this.sideChatRows.length > 0 || this.sideChatPending || this.session()?.source === 'side-chat') {
           UiIconButton({ glyph: $r('sys.symbol.ellipsis_message'),
             label: this.v12String('v142_side_title') + ' · ' + this.sideChatRows.length,
@@ -17592,12 +17611,50 @@ export struct TaskPageContent {
     this.teammateOnline = current && services.client.getStatus(this.deviceId) === 'online'
       && services.tasks.deviceList.some((device: PresenceSnapshot) =>
         device.deviceId === this.deviceId && device.online && device.remoteControlEnabled);
+    const key = this.teammateOnline && this.teammate ?
+      JSON.stringify([this.pageLifecycleGeneration, this.deviceId, this.sessionId, this.teammate.id]) : '';
+    if (key !== this.topicScope) {
+      this.topicScope = key;
+      this.topicsOpen = false;
+      this.companionTopics = undefined;
+      if (key) void this.loadCompanionTopics(false);
+    }
     this.syncCloudHome();
     this.refreshCall();
     const presenceNames = new Map<string, string>();
     for (const device of services.tasks.deviceList) presenceNames.set(device.deviceId, device.deviceName);
     this.teammateDeviceName = this.teammate === undefined ? ''
       : knownDeviceName(this.deviceId, '', [services.tasks.messageSourceDeviceNames, presenceNames]);
+  }
+
+  private async loadCompanionTopics(open: boolean): Promise<void> {
+    const scope = this.presentationScope(), key = this.topicScope;
+    if (!this.teammate) return;
+    try {
+      const topics = await AppServices.instance.teammateRoster.topicIndex(scope.deviceId, this.teammate.id, scope.sessionId);
+      if (!this.isCurrentPresentationScope(scope) || key !== this.topicScope) return;
+      this.companionTopics = topics;
+      this.topicsOpen = open && topics !== undefined;
+    } catch (_) {
+      if (!this.isCurrentPresentationScope(scope) || key !== this.topicScope) return;
+      if (open) uiToast(this.getUIContext(), this.v12String('link162_openFailed'));
+      else this.companionTopics = undefined;
+    }
+  }
+
+  private selectCompanionTopic(topic: CompanionTopic): void {
+    const scope = this.presentationScope(), key = this.topicScope;
+    this.companionOpenAfterSettings = (): void => {
+      if (!this.isCurrentPresentationScope(scope) || key !== this.topicScope) return;
+      void AppServices.instance.teammateRoster.verifyTopic(scope.deviceId, topic).then((): void => {
+        if (this.isCurrentPresentationScope(scope) && key === this.topicScope) {
+          void this.openRelatedSession(scope.deviceId, topic.sessionId);
+        }
+      }).catch((): void => {
+        if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('link162_openFailed'));
+      });
+    };
+    this.topicsOpen = false;
   }
 
   private teammateLocationText(): string {

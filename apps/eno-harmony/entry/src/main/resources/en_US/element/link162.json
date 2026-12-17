@@ -1,0 +1,208 @@
+{
+  "string": [
+    {
+      "name": "link162_privacyScreen",
+      "value": "Privacy screen while connected"
+    },
+    {
+      "name": "link162_privacyStarting",
+      "value": "Turning on the privacy screen"
+    },
+    {
+      "name": "link162_privacyStartFailed",
+      "value": "Couldn’t confirm the privacy screen was on. Connection stopped."
+    },
+    {
+      "name": "link162_privacyStartTimeout",
+      "value": "Timed out waiting for the privacy screen. Connection stopped."
+    },
+    {
+      "name": "link162_privacyDisable",
+      "value": "Turn off the privacy screen option"
+    },
+    {
+      "name": "link162_privacyReconnect",
+      "value": "Privacy screen preference changed. Reconnect to apply it."
+    },
+    {
+      "name": "link162_reconnecting",
+      "value": "Reconnecting…"
+    },
+    {
+      "name": "link162_idleInstall",
+      "value": "Install updates when idle"
+    },
+    {
+      "name": "link162_windowStart",
+      "value": "Start time"
+    },
+    {
+      "name": "link162_anyTime",
+      "value": "Any time when idle"
+    },
+    {
+      "name": "link162_windowDuration",
+      "value": "Duration"
+    },
+    {
+      "name": "link162_windowHours_one",
+      "value": "%1$s hour"
+    },
+    {
+      "name": "link162_windowHours_other",
+      "value": "%1$s hours"
+    },
+    {
+      "name": "link162_desktopTimeZone",
+      "value": "Computer time zone: %1$s"
+    },
+    {
+      "name": "link162_savingPolicy",
+      "value": "Saving and checking on the computer…"
+    },
+    {
+      "name": "link162_policyUnverified",
+      "value": "Could not verify the saved settings. Check the computer and try again."
+    },
+    {
+      "name": "link162_restartUnverified",
+      "value": "Could not verify the version after restart. Check again when the computer reconnects."
+    },
+    {
+      "name": "link162_installUnverified",
+      "value": "Cindy could not confirm installation. Check the target computer for a system prompt or a required manual install."
+    },
+    {
+      "name": "link162_legacyChannel",
+      "value": "This computer could not verify the latest release in its current channel."
+    },
+    {
+      "name": "link162_windowsPermissionHint",
+      "value": "Installations in a protected folder may prompt for system permission on the target computer."
+    },
+    {
+      "name": "link162_linuxPermissionHint",
+      "value": "Managed Linux installations may prompt for a system password on the target computer."
+    },
+    {
+      "name": "link162_busyWarning",
+      "value": "Sessions or background work are running on that device. Eligible conversation sessions will continue automatically after restarting, while background commands and in-flight generation will be stopped."
+    },
+    {
+      "name": "link162_pin",
+      "value": "Pin"
+    },
+    {
+      "name": "link162_unpin",
+      "value": "Unpin"
+    },
+    {
+      "name": "link162_pinned",
+      "value": "Pinned"
+    },
+    {
+      "name": "link162_pinFailed",
+      "value": "Couldn’t change the buddy’s pin."
+    },
+    {
+      "name": "link162_slowmodeActive",
+      "value": "Slowmode: 1 message every %1$s"
+    },
+    {
+      "name": "link162_slowmodeTopicActive",
+      "value": "Slowmode: 1 new topic every %1$s"
+    },
+    {
+      "name": "link162_slowmodeCooldown",
+      "value": "Slowmode · wait %1$s to send"
+    },
+    {
+      "name": "link162_slowmodeTopicCooldown",
+      "value": "Slowmode · wait %1$s to start a topic"
+    },
+    {
+      "name": "link162_slowmodeSection",
+      "value": "Slowmode"
+    },
+    {
+      "name": "link162_slowmodeOff",
+      "value": "Off"
+    },
+    {
+      "name": "link162_slowmodeSeconds",
+      "value": "%1$ss"
+    },
+    {
+      "name": "link162_slowmodeMinutes",
+      "value": "%1$sm"
+    },
+    {
+      "name": "link162_slowmodeHours",
+      "value": "%1$sh"
+    },
+    {
+      "name": "link162_topicPostSlowmode",
+      "value": "New topic slowmode"
+    },
+    {
+      "name": "link162_topicReplySlowmode",
+      "value": "Topic reply slowmode"
+    },
+    {
+      "name": "link162_messageSlowmode",
+      "value": "Message slowmode"
+    },
+    {
+      "name": "link162_slowmodeLimited",
+      "value": "Slowmode is active. Wait for the cooldown before sending again."
+    },
+    {
+      "name": "link162_topicLocked",
+      "value": "This topic is locked and no longer accepts replies."
+    },
+    {
+      "name": "link162_lockTopic",
+      "value": "Lock topic"
+    },
+    {
+      "name": "link162_unlockTopic",
+      "value": "Unlock topic"
+    },
+    {
+      "name": "link162_lockTopicFailed",
+      "value": "Could not update topic lock status."
+    },
+    {
+      "name": "link162_lockedBadge",
+      "value": "Locked"
+    },
+    {
+      "name": "link162_openIndex",
+      "value": "Threads"
+    },
+    {
+      "name": "link162_indexTitle",
+      "value": "Threads"
+    },
+    {
+      "name": "link162_indexEmptySearch",
+      "value": "No matching threads"
+    },
+    {
+      "name": "link162_openFailed",
+      "value": "Could not open this thread. Try again."
+    },
+    {
+      "name": "link162_sourceUnavailable",
+      "value": "The original reply was deleted or isn’t available to you."
+    },
+    {
+      "name": "link162_sourceLoading",
+      "value": "Loading the original reply…"
+    },
+    {
+      "name": "link162_replies",
+      "value": "Replies"
+    }
+  ]
+}

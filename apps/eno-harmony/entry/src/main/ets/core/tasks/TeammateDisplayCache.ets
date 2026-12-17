@@ -38,7 +38,7 @@ export function mergeTeammateDisplay(
     next.set(key, prior && prior.session.id === row.session.id && prior.name === row.name &&
       prior.preview === row.preview && prior.avatarKind === row.avatarKind && prior.avatarValue === row.avatarValue &&
       prior.avatarFallback === row.avatarFallback && prior.timestamp === row.timestamp && prior.running === row.running &&
-      prior.replyAt === row.replyAt && prior.readAt === row.readAt
+      prior.hostPin === row.hostPin && prior.pinnedAt === row.pinnedAt && prior.replyAt === row.replyAt && prior.readAt === row.readAt
       && JSON.stringify(prior.followingSessionRefs) === JSON.stringify(row.followingSessionRefs) ? prior : row);
   }
   const rows = Array.from(next.values()).sort(compareTeammateDisplay);
@@ -77,6 +77,8 @@ export class TeammateDisplaySnapshot {
       record['value'] = value;
       record['fallback'] = row.avatarFallback.slice(0, 32);
       record['timestamp'] = row.timestamp;
+      record['hostPin'] = row.hostPin;
+      record['pinnedAt'] = row.pinnedAt;
       rows.push(record);
       if (JSON.stringify(record).length > 1800) rows.pop();
     }
@@ -102,6 +104,8 @@ export class TeammateDisplaySnapshot {
       for (const item of (root['rows'] as Object[]).slice(0, MAX_ROWS)) {
         const record = recordOrEmpty(item);
         const row = new TeammateRosterEntry();
+        row.hostPin = record['hostPin'] === true;
+        row.pinnedAt = typeof record['pinnedAt'] === 'number' ? record['pinnedAt'] as number : 0;
         row.id = readStr(record, 'id');
         row.deviceId = readStr(record, 'device');
         row.session.id = readStr(record, 'session');

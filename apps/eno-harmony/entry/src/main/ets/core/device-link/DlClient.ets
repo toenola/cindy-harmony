@@ -181,7 +181,21 @@ function frameBytes(text: string): number {
   return bytes;
 }
 
+class LinkOpenRetry {
+  envelope: Envelope;
+  timers: number[] = [];
+  lastSent: number = Date.now();
+  attempts: number = 0;
+  offline: boolean = false;
+  disabled: boolean = false;
+
+  constructor(envelope: Envelope) {
+    this.envelope = envelope;
+  }
+}
+
 class PendingRequest {
+  opening?: LinkOpenRetry;
   resolve: (env: Envelope) => void = () => {
   };
   reject: (err: DlError) => void = () => {
@@ -608,6 +622,13 @@ export class DlClient {
     snap.remoteControlEnabled = this.readBool(p, 'remoteControlEnabled', false);
     snap.busy = this.readBool(p, 'busy', false);
     if (snap.deviceId.length === 0 || snap.deviceId.length > 128) return;
+    this.pending.forEach((request: PendingRequest): void => {
+      const opening = request.opening;
+      if (!opening || request.deviceId !== snap.deviceId) return;
+      opening.disabled = snap.remoteControlKnown && !snap.remoteControlEnabled;
+      if (!snap.online) opening.offline = true;
+      else this.resendOpening(opening, true);
+    });
     this.opts.events.onPresence(snap);
   }
 
@@ -956,12 +977,22 @@ export class DlClient {
         req.boundedRead = kind === EnvelopeKind.INVOKE && (SESSION_READS.includes(channel) || isControllerCoalescibleListingChannel(channel) || channel === 'local-db:messages:view' || transfer !== undefined);
         req.resolve = resolve;
         req.reject = reject;
+        if (kind === EnvelopeKind.LINK_OPEN) {
+          const opening = new LinkOpenRetry(env);
+          req.opening = opening;
+          for (const delay of [5000, 15000]) {
+            if (delay < timeoutMs) opening.timers.push(setTimeout((): void => this.resendOpening(opening, false), delay));
+          }
+          const stop = (): void => opening.timers.forEach((timer: number): void => clearTimeout(timer));
+          req.resolve = (value: Envelope): void => { stop(); resolve(value); };
+          req.reject = (error: DlError): void => { stop(); reject(error); };
+        }
         req.label = `${kind}:${channel}`;
         req.trace = trace;
         req.timer = setTimeout(() => {
           this.pending.delete(id);
           trace?.('invoke_timeout', id);
-          reject(new DlError('INVOKE_TIMEOUT',
+          req.reject(new DlError('INVOKE_TIMEOUT',
             `${kind} ${channel} timeout after ${timeoutMs}ms`, req.inFlight));
         }, timeoutMs);
         this.pending.set(id, req);
@@ -982,14 +1013,14 @@ export class DlClient {
           const message = safeErrorMessage(e);
           trace?.('adapter_error', id);
           if (channel === 'device-link:file-peer' && e instanceof Error) reject(e);
-          else reject(new DlError('SEND_FAILED', message, true));
+          else req.reject(new DlError('SEND_FAILED', message, true));
           return;
         }
         if (!sent) {
           req.inFlight = false;
           this.pending.delete(id);
           this.clearTimer(req.timer);
-          reject(new DlError('NOT_CONNECTED', 'socket unavailable before send'));
+          req.reject(new DlError('NOT_CONNECTED', 'socket unavailable before send'));
         }
       });
     };
@@ -1003,6 +1034,21 @@ export class DlClient {
       }
       return doSend();
     });
+  }
+
+  private resendOpening(opening: LinkOpenRetry, presence: boolean): void {
+    if (this.status !== 'online' || opening.disabled || opening.attempts >= 2) return;
+    const interval = presence && opening.offline ? (opening.attempts === 0 ? 0 : 500) : 1500;
+    if (Date.now() - opening.lastSent < interval) return;
+    const id = opening.envelope.id;
+    const request = this.pending.get(id);
+    if (!request?.inFlight || request.opening !== opening) return;
+    if (presence) opening.offline = false;
+    try {
+      if (!this.sendEnvelope(opening.envelope)) return;
+      opening.attempts++;
+      opening.lastSent = Date.now();
+    } catch (_) {}
   }
 
   private sendEnvelope(env: Envelope, beforeSend?: () => void): boolean {

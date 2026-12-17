@@ -539,6 +539,8 @@ export class AppServices {
       this.tasks.deviceList.find((device: PresenceSnapshot): boolean =>
         this.tasks.findSessionById(id, device.deviceId) !== undefined)?.deviceId;
     this.inputQueue.setLinkOpener((deviceId: string) => this.openLink(deviceId));
+    this.inputQueue.setTopicBinding((device, session) => this.teammateRoster.topic(device, session),
+      (device, topic) => this.teammateRoster.verifyTopic(device, topic));
     this.inputQueue.setTaskMoveBlocked((deviceId: string, sessionId: string): boolean =>
       this.tasks.findSessionById(sessionId, deviceId)?.taskMove !== undefined);
     this.inputQueue.onInputAccepted((deviceId: string, sessionId: string, clientId: string): void => {
@@ -1829,7 +1831,9 @@ export class AppServices {
       }
       if (!queuePresenceTransition(this.queuePresence, snap.deviceId,
         snap.online, snap.remoteControlEnabled, this.linkGeneration)) return;
-      if (!snap.online || !snap.remoteControlEnabled) {
+      if (!snap.online && (!snap.remoteControlKnown || snap.remoteControlEnabled)) {
+        this.inputQueue.pauseDevice(snap.deviceId);
+      } else if (!snap.remoteControlEnabled) {
         this.inputQueue.invalidateDevice(snap.deviceId);
       } else {
         this.newSessionCreations.onCreationTargetReady(snap.deviceId);
@@ -2011,7 +2015,9 @@ export class AppServices {
           }
         }
         pruneQueuePresence(this.queuePresence, availableDeviceIds);
-        this.inputQueue.reconcileDeviceSnapshot(seenDeviceIds, availableDeviceIds);
+        const offline = new Set<string>(views.filter((view: DeviceView): boolean =>
+          !view.online && (!view.remoteControlKnown || view.remoteControlEnabled)).map((view: DeviceView): string => view.deviceId));
+        this.inputQueue.reconcileDeviceSnapshot(seenDeviceIds, availableDeviceIds, offline);
         this.syncSessionSubscriptions();
         for (let i = 0; i < views.length; i++) {
           if (views[i].online && views[i].remoteControlEnabled) {
