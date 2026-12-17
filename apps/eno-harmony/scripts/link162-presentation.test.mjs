@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chatGroupMemberName, attachmentPreviewKind } from '../entry/src/main/ets/core/chat/groupCards.js'
-import { checkUpdates, owner, saveMobilePeerUpdatePolicy, updateEntry, updatePolicy } from '../entry/src/main/ets/core/management/portable.js'
+import { checkUpdates, verifyUpdate, owner, saveMobilePeerUpdatePolicy, updateEntry, updatePolicy } from '../entry/src/main/ets/core/management/portable.js'
 
 test('group names include the owner only when another joined member occupies that name', () => {
   const bot = { id: 'bot', kind: 'bot', name: 'Eva', ownerName: 'Ana', state: 'joined' }
@@ -36,4 +36,21 @@ test('peer update policy requires the computer to confirm a write and expires wi
   owner('second')
   assert.equal(updatePolicy('pc'), undefined)
   assert.equal(updateEntry('pc').kind, '')
+})
+
+test('automatic verification forces a fresh check while keeping the available update visible', async () => {
+  owner('monitor')
+  const status = { state: 'ready', currentVersion: '1.6.1', targetVersion: '1.6.2', channelChecked: true }
+  await verifyUpdate(async () => status, 'pc', status.currentVersion)
+  let request
+  let finish
+  const pending = verifyUpdate((_id, _channel, [input]) => {
+    request = input
+    return new Promise(resolve => { finish = resolve })
+  }, 'pc', status.currentVersion)
+  assert.deepEqual(request, { action: 'status', forceRefresh: true })
+  assert.equal(updateEntry('pc').kind, 'available')
+  finish({ state: 'up-to-date', currentVersion: '1.6.2', channelChecked: true })
+  await pending
+  assert.equal(updateEntry('pc').kind, 'up-to-date')
 })

@@ -1,7 +1,7 @@
 import { setMobileAuthOwner } from '@/auth/authOwnerGeneration';
 import { probeMachineStatus } from '../../../mobile/src/device-link/machineStatusStore';
 export { suspendMobilePeerUpdateVerification, saveMobilePeerUpdatePolicy } from '../../../mobile/src/device-link/peerAppUpdateStore';
-import { canProbeMobilePeerUpdate, probeMobilePeerUpdates, startMobilePeerUpdate, peerAppUpdateStore } from '../../../mobile/src/device-link/peerAppUpdateStore';
+import { canProbeMobilePeerUpdate, probeMobilePeerUpdate, probeMobilePeerUpdates, startMobilePeerUpdate, peerAppUpdateStore } from '../../../mobile/src/device-link/peerAppUpdateStore';
 import { createPluginManagementClient } from '../../../mobile/src/plugins/pluginManagementClient';
 import { pluginMarketRequest, pluginMarketMatchesFilter, pluginMarketSourceUnverified, pluginMarketTools } from '../../../mobile/src/plugins/pluginMarketCatalog';
 import { pluginApprovalToken, pluginNeedsUiApproval, marketItemMatchesPlugin, samePluginMarketSourceIdentity } from '../../../mobile/src/plugins/pluginManagementTypes';
@@ -50,6 +50,9 @@ export function updatable(row:any) { return canProbeMobilePeerUpdate(row,compute
 export function watchUpdates(cb:()=>void) { return peerAppUpdateStore.subscribe(cb); }
 export function updatePolicy(id:string) { return peerAppUpdateStore.getSnapshot().policies.get(id); }
 export function updateEntry(id:string) { return peerAppUpdateStore.getSnapshot().entries.get(id) ?? {kind:''}; }
+export async function verifyUpdate(invoke: any, id: string, observedVersion: string) {
+  await probeMobilePeerUpdate(invoke, id, { force: true, silent: true, observedVersion });
+}
 export function checkUpdates(invoke:any, rows:any[], force:boolean, current:()=>boolean) {
   return probeMobilePeerUpdates(invoke,rows.filter(updatable).map(d=>({deviceId:d.deviceId,observedVersion:d.appVersion})),{force,shouldContinue:current});
 }

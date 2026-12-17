@@ -79,6 +79,42 @@ export default function desktopTests(): void {
       expect(host.calls.filter((op: string): boolean => op === 'input').length).assertEqual(1);
       await session.stop();
     });
+    it('heartbeat_timeout_stops_only_the_private_windows_lease', 0, async () => {
+      await Promise.all([true, false].map(async (privacy: boolean): Promise<void> => {
+        const host = new DesktopHost();
+        let heartbeat: () => void = (): void => {};
+        const received = new Promise<void>((resolve) => { heartbeat = resolve; });
+        const session = new DesktopSession(async (request: Record<string, Object>): Promise<Object> => {
+          if (request['op'] === 'heartbeat') {
+            heartbeat();
+            throw new Error('INVOKE_TIMEOUT');
+          }
+          const result = await host.invoke(request) as Record<string, Object>;
+          if (request['op'] === 'capabilities') {
+            result['platform'] = 'win32';
+            result['autoControl'] = true;
+            result['privacyScreen'] = true;
+            result['privacyScreenOnStart'] = true;
+          }
+          if (request['op'] === 'start') {
+            result['controlling'] = true;
+            result['privacyActive'] = privacy;
+          }
+          return result;
+        }, (_state: DesktopState): void => {});
+        session.readPrivacy = async (): Promise<boolean> => privacy;
+        try {
+          await session.connect();
+          session.videoActive(true);
+          expect(session.state.controlling).assertTrue();
+          await received;
+          await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+          expect(host.calls.includes('stop')).assertEqual(privacy);
+          expect(session.state.streaming).assertEqual(!privacy);
+          expect(session.state.controlling).assertEqual(!privacy);
+        } finally { await session.stop(); }
+      }));
+    });
     it('windows_privacy_requires_a_confirmed_private_lease_before_capture', 0, async () => {
       const host = new DesktopHost();
       const session = new DesktopSession(async (request: Record<string, Object>): Promise<Object> => {

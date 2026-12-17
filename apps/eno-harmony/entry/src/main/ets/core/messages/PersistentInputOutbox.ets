@@ -144,7 +144,8 @@ export class PersistentInputOutbox {
   }
 
   topicBinding(device: string, session: string, client: string): CompanionTopic | undefined {
-    return this.records.get(recordName(this.accountId, device, session, client))?.topic ?? this.topicFor?.(device, session);
+    const record = this.records.get(recordName(this.accountId, device, session, client));
+    return record ? record.topic : this.topicFor?.(device, session);
   }
 
   forSession(deviceId: string, sessionId: string): PersistedInput[] {
@@ -184,7 +185,7 @@ export class PersistentInputOutbox {
     record.sendStarted = sendStarted;
     const name = recordName(this.accountId, deviceId, sessionId, clientId);
     const previous = this.records.get(name);
-    record.topic = previous?.topic ?? this.topicFor?.(deviceId, sessionId);
+    record.topic = previous ? previous.topic : this.topicFor?.(deviceId, sessionId);
     record.creation = creation || previous?.creation || '';
     record.firstAccepted = firstAccepted || previous?.firstAccepted === true;
     record.sendAtMs = previous?.sendAtMs || sendAtMs;

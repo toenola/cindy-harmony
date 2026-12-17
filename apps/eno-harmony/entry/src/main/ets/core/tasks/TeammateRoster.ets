@@ -274,7 +274,14 @@ export class TeammateRoster {
     if (session['id'] !== topic.sessionId || session['source'] !== 'bot' || session['status'] !== 'active') {
       throw new DlError('PRECONDITION_FAILED', 'Resource conversation unavailable', false);
     }
+  }
+
+  enterTopic(device: string, topic: CompanionTopic): void {
     this.topics.set(JSON.stringify([device, topic.sessionId]), topic);
+  }
+
+  leaveTopic(device: string, session: string): void {
+    this.topics.delete(JSON.stringify([device, session]));
   }
 
   async pin(row: TeammateRosterEntry, pinned: boolean): Promise<void> {
