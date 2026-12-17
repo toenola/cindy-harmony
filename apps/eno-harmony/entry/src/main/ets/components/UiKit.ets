@@ -4,7 +4,7 @@ export { UI_RADIUS_SMALL_CONTROL, UI_RADIUS_CONTENT, UI_RADIUS_CARD, UI_RADIUS_C
   UI_MOTION_BUSY_CYCLE_MS, UI_MOTION_INSTANT, UI_MOTION_FAST, UI_MOTION_BASE, UI_MOTION_SPINNER_CYCLE,
   UI_CURVE_ENTER, UI_CURVE_EXIT, UI_CURVE_MOVE } from './common/UiSurfaceTokens';
 
-/** 共享 UI 角色与兼容桥接，见 apps/harmony/docs/harmony-ui-design.md。 */
+/** 共享 UI 角色与兼容桥接，见 apps/eno-harmony/docs/harmony-ui-design.md。 */
 
 // ArkUI 的 fontSize 使用 fp，正文随系统字号，不在此另外乘 fontSizeScale。
 export const UI_FONT_TITLE_L = '30fp';

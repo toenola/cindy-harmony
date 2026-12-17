@@ -32,7 +32,7 @@ EntryAbility
 ## 3. 工程根目录地图
 
 ```text
-apps/harmony/
+apps/eno-harmony/
 ├── AppScope/                    # 应用级身份、版本、名称与图标资源
 ├── docs/                        # Harmony 专项产品、架构、行为与验证文档
 ├── entry/                       # 当前唯一 HAP 模块：源码、资源、测试和产物

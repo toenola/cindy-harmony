@@ -1,4 +1,4 @@
-// Run from apps/harmony with sh native/portable/test-direct-flow.sh.
+// Run from apps/eno-harmony with sh native/portable/test-direct-flow.sh.
 // Execute the ArkTS queues and upload policy with in-memory platform and RPC adapters.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

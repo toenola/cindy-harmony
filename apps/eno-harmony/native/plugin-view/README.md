@@ -1,6 +1,6 @@
 # 鸿蒙插件视图与安全拒绝状态
 
-在 apps/harmony 运行以下命令重新生成 core/plugin-view/view.js 和 core/messages/portable/safety.js。产物随源码提交，正常 Hvigor 编译无需 npm 安装。
+在 apps/eno-harmony 运行以下命令重新生成 core/plugin-view/view.js 和 core/messages/portable/safety.js。产物随源码提交，正常 Hvigor 编译无需 npm 安装。
 
 ```sh
 npm install --prefix .cache/view --no-save --ignore-scripts esbuild@0.28.2 pako@2.1.0 @noble/hashes@1.8.0 parse5@7.3.0

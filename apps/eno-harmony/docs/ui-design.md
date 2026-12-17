@@ -57,7 +57,7 @@ apps/mobile/assets/splash/
 Harmony 构建资源放入：
 
 ```text
-apps/harmony/entry/src/main/resources/base/media/
+apps/eno-harmony/entry/src/main/resources/base/media/
 ```
 
 不建议用跨目录软链接作为正式构建资源。

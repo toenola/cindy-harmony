@@ -1,7 +1,7 @@
 # Harmony 版本开发资料
 
 本目录按版本保存 HarmonyOS 客户端的开发计划和技术资料。版本目录只描述
-`apps/harmony` 的交付；Mobile、Desktop、共享 packages 和服务端仍由各自目录及规则约束。
+`apps/eno-harmony` 的交付；Mobile、Desktop、共享 packages 和服务端仍由各自目录及规则约束。
 
 ## 目录约定
 
@@ -27,6 +27,7 @@ version/
 - 计划必须区分“直接跟进”“鸿蒙等价实现”“仅验证不改运行时代码”和“明确排除”。
 - 版本状态使用：`规划中`、`开发中`、`候选发布`、`已发布`、`已归档`。
 - 开发中持续更新完成状态、决策和风险；发布后不覆盖历史结论，只补勘误。
+- v1.6.1 及更早的资料保留当时的目录名 `apps/harmony`，对应现在的 `apps/eno-harmony`。
 - 技术入口必须指向当前真实源码；协议来源变化后同步修订，不保留失效路径。
 - 发布前同步 `AppScope/app.json5` 的 `versionName` / `versionCode` 与
   `entry/src/main/ets/AppConfig.ets` 的 `appVersion`。

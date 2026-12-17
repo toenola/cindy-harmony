@@ -32,9 +32,9 @@ __pycache__/
 
 # ── Harmony / DevEco 本地构建与依赖产物 ──────────────────────
 **/.hvigor/
-apps/harmony/oh_modules/
-apps/harmony/local.properties
-apps/harmony/entry/build/
+apps/eno-harmony/oh_modules/
+apps/eno-harmony/local.properties
+apps/eno-harmony/entry/build/
 
 # ── Electron / desktop 构建与暂存产物 ────────────────────────
 out/

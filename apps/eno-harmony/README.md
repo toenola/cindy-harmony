@@ -9,7 +9,9 @@ HarmonyOS 7.0 / API 26+ 原生客户端，使用 ArkUI + ArkTS。本文供首次
 - 用户可见行为：[Mobile 对齐](docs/mobile-alignment.md)；有意差异见[决策记录](docs/decision-log.md)。
 - 交付：[验证清单](docs/verification-plan.md)；分版本范围和证据留在[版本资料](docs/version/README.md)。
 
-开发和验证范围限 `apps/harmony`。安装只用现有签名生成的 signed HAP；签名错误停止交由用户处理，禁止 unsigned 覆盖、卸载绕过、清数据或重置模拟器。
+本目录原名 `apps/harmony`，自 v1.6.2 起改为 `apps/eno-harmony`，原名留给上游官方鸿蒙端，见 [D-017](docs/decision-log.md#d-017工程目录改名为-appseno-harmony)。
+
+开发和验证范围限 `apps/eno-harmony`。安装只用现有签名生成的 signed HAP；签名错误停止交由用户处理，禁止 unsigned 覆盖、卸载绕过、清数据或重置模拟器。
 
 ### 语音输入离线测试
 

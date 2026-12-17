@@ -8444,7 +8444,7 @@ async function readNativeMedia(api, engine, id, headerSha256, write, options = {
   }
 }
 
-// .cache/shared-task-portable-1954c9cf68/apps/harmony/native/portable/polyfill.ts
+// .cache/shared-task-portable-1954c9cf68/apps/eno-harmony/native/portable/polyfill.ts
 if (typeof globalThis.queueMicrotask !== "function") globalThis.queueMicrotask = (callback) => {
   if (typeof callback !== "function") throw new TypeError("Expected a microtask callback");
   Promise.resolve().then(() => {
@@ -8499,7 +8499,7 @@ if (typeof globalThis.AbortController !== "function") globalThis.AbortController
   }
 };
 
-// .cache/shared-task-portable-1954c9cf68/apps/harmony/entry/src/main/ets/core/shared-tasks/portable/SharingBridge.mjs
+// .cache/shared-task-portable-1954c9cf68/apps/eno-harmony/entry/src/main/ets/core/shared-tasks/portable/SharingBridge.mjs
 function parseSharingInvitation(input) {
   const parsed = parseAgentNetSharingInvitation(input, "shared-task");
   return parsed ? JSON.stringify(parsed) : "";

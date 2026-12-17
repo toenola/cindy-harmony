@@ -5,13 +5,15 @@ Cindy 是面向大众用户的开源 AI 助手，连接模型、工具与设备�
 
 ## 仓库边界与安全底线
 
-- 本仓库包含 `apps/desktop`、`apps/mobile`、`apps/harmony`、`apps/host`、`apps/cindy-headless`、
-  `apps/remote-daemon`、`apps/web` 与共享 `packages/*`；本工作区当前只开发 Harmony。
+- 本仓库包含 `apps/desktop`、`apps/mobile`、`apps/eno-harmony`、`apps/host`、`apps/cindy-headless`、
+  `apps/remote-daemon`、`apps/web` 与共享 `packages/*`；本工作区当前只开发 `apps/eno-harmony`。
+- `apps/harmony` 是原版 Cindy 官方鸿蒙端的目录，随上游同步进入，只作参考，不在本 fork 修改，
+  也不与 `apps/eno-harmony` 混用代码或文档。两者包名不同，是两个独立应用。
 - 服务端位于独立仓库；除非用户明确要求，不要跨仓修改服务端。
 - 开始工作前先检查工作区状态和相关源码，不覆盖、不回退用户已有改动。
-- 本工作区当前开发范围限定为 `apps/harmony`。除非用户明确要求，不修改
+- 本工作区当前开发范围限定为 `apps/eno-harmony`。除非用户明确要求，不修改
   `apps/desktop`、`apps/mobile`、`packages`、`cindy-protocol` 或其他目录。
-- 本任务的单元测试、构建、静态检查、设备/模拟器验证只在 `apps/harmony` 目录内执行；
+- 本任务的单元测试、构建、静态检查、设备/模拟器验证只在 `apps/eno-harmony` 目录内执行；
   不要为了本任务运行仓库根目录或其他目录的测试与验证。
 - 先读实际代码和测试，再决定实现；不要只依赖文档猜测现状。
 - 用户凭证、令牌、授权文件和密钥不得写入仓库、日志或任何可能被 Git 跟踪的路径。
@@ -56,18 +58,18 @@ Cindy 面向大众用户，让人以简单高效的方式用 AI 完成工作。�
 
 - 首次接触本仓、需要定位功能代码位置或判断新代码归属模块时，先读仓库地图
   `docs/dev-rules/repo-map.md`。
-- 新增或修改 `apps/harmony` 的**用户可见行为**（消息渲染、长消息折叠、滚动分页、
+- 新增或修改 `apps/eno-harmony` 的**用户可见行为**（消息渲染、长消息折叠、滚动分页、
   发送状态、附件、交互确认等）前，必须先读
-  `apps/harmony/docs/mobile-alignment.md`：以 Mobile（iOS/Android）实现为行为
+  `apps/eno-harmony/docs/mobile-alignment.md`：以 Mobile（iOS/Android）实现为行为
   准绳，先读对应源码确认语义再写 ArkTS，禁止凭猜测发明行为（已踩坑案例见该文档）。
-- 处理任何 `apps/harmony` 任务（包括代码、UI、构建、模拟器/设备验证）前，必须先读
-  `apps/harmony/项目鸿蒙端开发指南.md`。构建和安装必须遵循该指南使用现有签名配置生成并安装
+- 处理任何 `apps/eno-harmony` 任务（包括代码、UI、构建、模拟器/设备验证）前，必须先读
+  `apps/eno-harmony/项目鸿蒙端开发指南.md`。构建和安装必须遵循该指南使用现有签名配置生成并安装
   `entry-default-signed.hap`；禁止用 unsigned HAP 覆盖已有应用，禁止为绕过签名错误卸载应用、
   清理数据或重置模拟器。签名材料不可用、signed HAP 不存在或 `install -r` 报签名不一致时，
   必须停止并交给用户在 DevEco Studio 中处理，不得自行修改签名配置。
-- 新增或修改 `apps/harmony` 的界面、弹层、卡片或选中态前，必须先读
-  `apps/harmony/docs/harmony-ui-design.md` §3.3「材质与 Z 轴层级」，弹窗再读
-  `apps/harmony/docs/overlay-standard.md`。普通页面与设置页为 L0（无玻璃、无投影，描边组 12vp）；
+- 新增或修改 `apps/eno-harmony` 的界面、弹层、卡片或选中态前，必须先读
+  `apps/eno-harmony/docs/harmony-ui-design.md` §3.3「材质与 Z 轴层级」，弹窗再读
+  `apps/eno-harmony/docs/overlay-standard.md`。普通页面与设置页为 L0（无玻璃、无投影，描边组 12vp）；
   自绘弹层用 `UiPaneSheet` 的 L1 玻璃基座，弹层内分组用 L2 `GlassCard`／`UiListGroup`，卡内控件
   为 L3 且不叠第四层；选中态用 12% 品牌色膜加勾选或描边；操作放页头，分组标题左对齐，
   开关项用 Toggle、单选项行尾打勾。色值、几何与转场只取 `UiSurfaceTokens.ets`、
@@ -152,7 +154,7 @@ commit、push 和分支选择由用户决定，不因原仓库的 PR-first 约�
 Agent 仍需得到用户对 push、发布、合并等外部写操作的明确授权；用户已明确授权后，不能再
 把原仓库的 PR-first 或主干门禁套用到用户自己的 fork 开发分支。在 fork 的个人开发分支上，
 若维护者明确指定只验证某个端或模块，可跳过不适用的根级测试，但必须如实记录未执行的验证；
-本 Harmony 工作区只在 `apps/harmony` 内验证。
+本 Harmony 工作区只在 `apps/eno-harmony` 内验证。
 
 每个 commit 必须带与 author 或 committer 一致的 DCO `Signed-off-by`（`git commit -s`）。
 DCO 是否通过以 PR 上的 DCO App check 和真实提交范围（`origin/main..PR head`）为准；

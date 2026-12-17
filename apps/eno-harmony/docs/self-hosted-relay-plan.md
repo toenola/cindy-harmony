@@ -24,7 +24,7 @@
 
 ## 构建和验证
 
-所有命令从 `apps/harmony` 执行。需要 API 26 的 HarmonyOS command-line-tools、Node 与带 `aarch64-unknown-linux-ohos` 目标的 Rust；先加载 command-line-tools env，配置见[开发指南](../项目鸿蒙端开发指南.md)。签名只使用既有配置，不修改签名、不卸载应用。
+所有命令从 `apps/eno-harmony` 执行。需要 API 26 的 HarmonyOS command-line-tools、Node 与带 `aarch64-unknown-linux-ohos` 目标的 Rust；先加载 command-line-tools env，配置见[开发指南](../项目鸿蒙端开发指南.md)。签名只使用既有配置，不修改签名、不卸载应用。
 
 ```sh
 source "$HARMONY_ENV_SCRIPT"

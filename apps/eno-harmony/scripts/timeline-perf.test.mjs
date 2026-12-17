@@ -8,8 +8,10 @@ import test from 'node:test'
 
 const baseline = process.env.TIMELINE_PERF_BASELINE
 const root = new URL('../entry/src/main/ets/', import.meta.url)
+const baselineApp = baseline && execFileSync('git', ['ls-tree', '--full-tree', '--name-only', baseline, 'apps/eno-harmony'],
+  { encoding: 'utf8' }).trim() || 'apps/harmony'
 const read = file => baseline
-  ? execFileSync('git', ['show', baseline + ':apps/harmony/entry/src/main/ets/' + file], { encoding: 'utf8' })
+  ? execFileSync('git', ['show', baseline + ':' + baselineApp + '/entry/src/main/ets/' + file], { encoding: 'utf8' })
   : readFileSync(new URL(file, root), 'utf8')
 const clean = source => source.replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?\r?\n/gm, '').replace(/^export /gm, '')
 const method = (source, name) => {

@@ -62,7 +62,7 @@ request只允许config.server下既有`/api/agent-net/*`目标，禁止redirect�
 没有修改既有 `core/device-link/portable`。独立源码为`core/shared-tasks/portable/SharingBridge.mjs`；`portable/build.mjs`只提取固定91179cedad的agent-net/agent-net-protocol/device-link-protocol与peer helpers到Harmony `.cache`，然后esbuild生成同目录`sharing.js`，避免本地旧packages混进新行为。默认offline；缓存缺失直接失败，不偷偷下载。需要安装时按已有依赖流程明确使用`--allow-download`。Worker此前仅完成一次独立资产生成（267.8KB，banner标注固定 upstream），未执行Hvigor、测试、安装或Git写操作；后续生成完全交Lead串行执行。
 
 ```text
-# cwd apps/harmony，由Lead串行执行
+# cwd apps/eno-harmony，由Lead串行执行
 node entry/src/main/ets/core/shared-tasks/portable/build.mjs
 ```
 

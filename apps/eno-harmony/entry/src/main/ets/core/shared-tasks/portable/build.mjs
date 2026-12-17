@@ -1,4 +1,4 @@
-// Asset generation only. Run from apps/harmony; never edits the existing owner portable bridge.
+// Asset generation only. Run from apps/eno-harmony; never edits the existing owner portable bridge.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, copyFileSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,7 @@ if (unpack.status !== 0) throw new Error('SHARING_SNAPSHOT_EXTRACTION_FAILED');
 const relativeEntry = path.relative(root, path.join(here, 'SharingBridge.mjs'));
 const entry = path.join(snapshot, relativeEntry);
 mkdirSync(path.dirname(entry), { recursive: true }); copyFileSync(path.join(here, 'SharingBridge.mjs'), entry);
-const polyfill = path.join(snapshot, 'apps/harmony/native/portable/polyfill.ts');
+const polyfill = path.join(snapshot, 'apps/eno-harmony/native/portable/polyfill.ts');
 mkdirSync(path.dirname(polyfill), { recursive: true }); copyFileSync(path.join(harmony, 'native/portable/polyfill.ts'), polyfill);
 const peers = path.join(snapshot, 'peers.ts');
 const clientSource = readFileSync(path.join(snapshot, 'packages/device-link/src/client.ts'), 'utf8');

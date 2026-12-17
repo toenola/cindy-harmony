@@ -135,7 +135,7 @@ IncomingComposerDraftBridge.test现20项：新增命令未知/重启/真实runId
 保留。独立SDK fake实际调用PersistentInputOutbox public init/scope/put/removeReservedStrict，覆盖
 unlink权限失败保留盘与records/重启、sendStarted拒删、成功删除、精确ENOENT与字符串伪ENOENT拒绝。
 由Lead串行运行：CINDY_ARKTS_TYPESCRIPT=<可require的TypeScript模块> node
-entry/src/test/incoming-reservation-sdk.mjs（工作目录apps/harmony）。Worker未运行测试或构建。
+entry/src/test/incoming-reservation-sdk.mjs（工作目录apps/eno-harmony）。Worker未运行测试或构建。
 
 NewSessionPage实际doc快照接线已完成：prepare前更新delivery.document，恢复只匹配快照才clear。
 
