@@ -24,6 +24,8 @@ export class LocalSpeech {
     this.preview = preview;
   }
 
+  get ready(): boolean { return this.started && !this.failed && !this.stopped; }
+
   async start(): Promise<void> {
     try {
       const extra: Record<string, Object> = { 'recognizerMode': 'long' };

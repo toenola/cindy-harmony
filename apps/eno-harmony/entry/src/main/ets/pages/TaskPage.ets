@@ -11855,7 +11855,9 @@ export struct TaskPageContent {
   private pickerPluginEngines(): PluginEngine[] {
     const app = AppServices.instance;
     const rows = pickerEngines(this.pickerPluginRows, this.pickerAllOptions());
-    return app.client.hasScopedPeer(this.deviceId) ? rows : rows.concat(app.pluginEngines.boundEngines(this.deviceId));
+    const target = this.nextAgentDeviceId();
+    if (app.client.hasScopedPeer(this.deviceId) || this.session()?.agentDeviceId || (target && target !== this.deviceId)) return rows;
+    return rows.concat(app.pluginEngines.boundEngines(this.deviceId));
   }
 
   private filteredPickerPluginRows(): PluginEngine[] {

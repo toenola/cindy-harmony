@@ -84,7 +84,7 @@ export class VoiceInputService implements VoiceService {
     return run.state.runId
   }
   private async prepare(run: VoiceRun): Promise<void> {
-    const localEnabled = /^zh(?:-|$)/i.test(run.options.language) && !run.options.replay
+    const localEnabled = /^zh(?:$|-(?:Hans|CN|SG)(?:-|$))/i.test(run.options.language) && !run.options.replay
     if (Date.now() < this.waitUntil) {
       run.session.retryAfterMs = this.waitUntil - Date.now()
       if (!localEnabled) throw new Error('rateLimit')
@@ -105,7 +105,7 @@ export class VoiceInputService implements VoiceService {
     run.provider.onEvent((event) => {
       if (!this.current(run)) return
       if (run.cloudError) return
-      if (run.local && (event.type === 'disconnected' || event.type === 'error')) {
+      if (run.local?.ready && (event.type === 'disconnected' || event.type === 'error')) {
         if (run.recovering) return
         const issue = new Error(event.type === 'disconnected' ? 'network' : 'recognition')
         if (run.cloudRecovery || !run.provider.recover) {
@@ -129,7 +129,11 @@ export class VoiceInputService implements VoiceService {
         !run.recovering) {
         run.recovering = true
         if (run.provider.recover) {
-          run.provider.recover().then(() => { run.recovering = false }).catch((error: Error) => this.fail(run, error))
+          const recovery = run.provider.recover().then(() => {
+            run.recovering = false
+            run.cloudRecovery = undefined
+          }).catch((error: Error) => this.fail(run, error))
+          if (run.local) run.cloudRecovery = recovery
         } else this.fail(run, new Error('network'))
       }
     })
@@ -236,7 +240,7 @@ export class VoiceInputService implements VoiceService {
     await run.capture.close()
     if (!this.current(run)) return
     this.publish(run, VoicePhase.Transcribing)
-    if (run.local) {
+    if (run.local && !run.local.failed) {
       const local = speechBudget(run.local.finish(), 1200)
       try {
         if (!run.cloudError && !await speechBudget(this.flushCloud(run), 4000)) this.useLocal(run, new Error('network'))
