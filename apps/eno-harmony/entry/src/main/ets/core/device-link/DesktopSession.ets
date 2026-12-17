@@ -169,7 +169,7 @@ export class DesktopSession {
           if (epoch === this.generation && control === this.controlEpoch && !this.state.pending &&
             this.state.controlling && ping['controlling'] === false) this.setControl(false);
         } catch (e) {
-          if (epoch === this.generation && !String(e).includes('INVOKE_TIMEOUT')) void this.stop(desktopError(String(e)));
+          if (epoch === this.generation && (privacy || !String(e).includes('INVOKE_TIMEOUT'))) void this.stop(desktopError(String(e)));
         } finally { pingBusy = false; }
       }, 3000);
       void frame();

@@ -22,6 +22,7 @@ export function saveMobilePeerUpdatePolicy(invoke:RemoteInvoke,id:string,patch:U
 export interface Update {kind:string;reason?:string;legacyChannel?:boolean;verifiedAt?:number;currentVersion?:string;targetVersion?:string;phase?:string;busy?:boolean;ready?:boolean}
 export function watchUpdates(cb:()=>void):()=>void;
 export function updateEntry(id:string):Update;
+export function verifyUpdate(invoke:RemoteInvoke,id:string,observedVersion:string):Promise<void>;
 export function checkUpdates(invoke:RemoteInvoke,rows:Object[],force:boolean,current:()=>boolean):Promise<void>;
 export function installUpdate(invoke:RemoteInvoke,id:string,target:string,current:string):Promise<string>;
 export interface Machine {kind:string;status?:Record<string,Object>}

@@ -7,7 +7,7 @@ import { SessionImportControl } from '../components/SessionImportPanel';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import { Directory, ManagedDevice } from '../core/management/Directory';
-import { checkUpdates, computer, DEVICE_PRESET_ICON_IDS, installUpdate, machine, Machine, updatable,
+import { checkUpdates, verifyUpdate, computer, DEVICE_PRESET_ICON_IDS, installUpdate, machine, Machine, updatable,
   updatePolicy, UpdatePolicy, UpdatePatch, saveMobilePeerUpdatePolicy, suspendMobilePeerUpdateVerification,
   updateEntry, Update, watchUpdates } from '../core/management/portable';
 import { readObj } from '../core/tasks/TaskModels';
@@ -64,6 +64,8 @@ struct DevicePage {
   private deviceOff?: () => void;
   private ownerOff?: () => void;
   private statusOff?: () => void;
+  private linkOff?: () => void;
+  private verificationKey: string = '';
   private unsupported: boolean = false;
 
   aboutToAppear(): void {
@@ -93,6 +95,9 @@ struct DevicePage {
       }
     });
     this.statusOff = AppServices.instance.onStatus(() => this.monitor());
+    this.linkOff = AppServices.instance.onModulePush((device: string, channel: string): void => {
+      if (device === this.target?.deviceId && (channel === 'link-opened' || channel === 'link-closed')) this.verifyCurrentUpdate();
+    });
   }
 
   onPageShow(): void {
@@ -113,7 +118,7 @@ struct DevicePage {
 
   onPageHide(): void { this.visible = false; clearInterval(this.timer); }
 
-  aboutToDisappear(): void { this.onPageHide(); this.ownerOff?.(); this.stop?.(); this.statusOff?.(); this.deviceOff?.(); }
+  aboutToDisappear(): void { this.onPageHide(); this.ownerOff?.(); this.stop?.(); this.statusOff?.(); this.linkOff?.(); this.deviceOff?.(); }
 
   onBackPress(): boolean {
     if (!this.target) return false;
@@ -151,15 +156,24 @@ struct DevicePage {
     this.monitor();
   }
 
-  private monitor(): void {
-    clearInterval(this.timer);
-    if (!this.target) return;
-    if (!this.allowed(this.target)) {
-      suspendMobilePeerUpdateVerification(this.target.deviceId);
+  private verifyCurrentUpdate(): void {
+    const row = this.target;
+    if (!row || !this.allowed(row)) {
+      if (row && this.verificationKey) suspendMobilePeerUpdateVerification(row.deviceId);
+      this.verificationKey = '';
       return;
     }
-    if (!this.visible || !this.foreground) return;
-    if (updatable(this.target)) void this.probe(true);
+    if (!this.visible || !this.foreground || !updatable(row)) return;
+    const key = JSON.stringify([row.deviceId, AppServices.instance.client.connectionIdentity(row.deviceId), row.appVersion]);
+    if (key === this.verificationKey) return;
+    this.verificationKey = key;
+    void verifyUpdate(this.directory.invoke, row.deviceId, row.appVersion);
+  }
+
+  private monitor(): void {
+    clearInterval(this.timer);
+    this.verifyCurrentUpdate();
+    if (!this.target || !this.allowed(this.target) || !this.visible || !this.foreground) return;
     if (this.unsupported) return;
     void this.measure(false);
     this.timer = setInterval(() => { void this.measure(false); }, 15000);

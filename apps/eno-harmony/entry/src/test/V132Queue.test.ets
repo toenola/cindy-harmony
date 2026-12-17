@@ -320,12 +320,16 @@ export default function v132QueueTests(): void {
       const topics = await roster.topicIndex('device', 'bot', 'new');
       expect(topics?.length).assertEqual(1);
       await roster.verifyTopic('device', topics![0]);
+      roster.enterTopic('device', topics![0]);
       expect(roster.topic('other', 'topic') === undefined).assertTrue();
       const files = new MemoryOutboxFiles(), first = new PersistentInputOutbox(files);
       first.topicFor = (device, session) => roster.topic(device, session);
       first.initFilesDir('/fixture'); first.setAccountScope('account');
       first.put('device', 'topic', { 'clientId': 'id', 'text': 'draft', 'persistedContent': 'draft' }, false);
-      roster.clear();
+      roster.leaveTopic('device', 'topic');
+      expect(first.topicBinding('device', 'topic', 'new-id') === undefined).assertTrue();
+      await roster.verifyTopic('device', topics![0]);
+      expect(roster.topic('device', 'topic') === undefined).assertTrue();
       const next = new PersistentInputOutbox(files);
       next.initFilesDir('/fixture'); next.setAccountScope('account');
       const topic = next.forSession('device', 'topic')[0].topic!;
@@ -336,6 +340,138 @@ export default function v132QueueTests(): void {
       catch (error) { failure = (error as DlError).code; }
       expect(failure).assertEqual('PRECONDITION_FAILED');
       expect(roster.topic('device', 'topic') === undefined).assertTrue();
+    });
+
+    it('transient topic validation stays unsent until reconnect without reconciling an enqueue', 0, async () => {
+      for (const code of ['INVOKE_TIMEOUT', 'DEVICE_LINK_BUSY', 'NOT_CONNECTED']) {
+        const files = new MemoryOutboxFiles(), store = new InputQueueStore(files, '/fixture');
+        const client = new UsageWaitQueueClient();
+        client.online = true;
+        store.attach(client);
+        store.setAccountScope('owner');
+        let attempts = 0;
+        store.setTopicBinding(() => ({ botId: 'bot', sessionId: 'session', rootSessionId: 'old', rootClientId: 'root' }),
+          async (): Promise<void> => { if (++attempts === 1) throw new DlError(code, code, true); });
+        const task = new RemoteSession();
+        task.id = 'session'; task.model = 'm'; task.workingDir = '/w';
+        await store.enqueueText('device', task, 'draft', [], 'topic-id');
+        expect(client.calls.length).assertEqual(0);
+        expect(store.getBubbles('session', 'device')[0].phase).assertEqual('connection-waiting');
+        expect(Array.from(files.rows.values())[0].includes('"sendStarted":false')).assertTrue();
+        await store.resyncDevice('device');
+        expect(attempts).assertEqual(2);
+        expect(client.calls.filter(call => call.channel === 'maker:input:enqueue').length).assertEqual(1);
+        store.clearAll();
+      }
+    });
+
+    it('retries an online topic timeout in order and cancels pending retries on clearAll', 0, async () => {
+      const task = new RemoteSession();
+      task.id = 'session'; task.model = 'm'; task.workingDir = '/w';
+      const client = new UsageWaitQueueClient(), clearedClient = new UsageWaitQueueClient();
+      client.online = true;
+      clearedClient.online = true;
+      const store = new InputQueueStore(new MemoryOutboxFiles(), '/fixture');
+      const cleared = new InputQueueStore(new MemoryOutboxFiles(), '/fixture');
+      let attempts = 0, clearedAttempts = 0;
+      store.attach(client);
+      cleared.attach(clearedClient);
+      store.setAccountScope('owner');
+      cleared.setAccountScope('owner');
+      store.setTopicBinding(() => ({ botId: 'bot', sessionId: 'session', rootSessionId: 'old', rootClientId: 'root' }),
+        async (): Promise<void> => { if (++attempts === 1) throw new DlError('INVOKE_TIMEOUT', 'timeout', true); });
+      cleared.setTopicBinding(() => ({ botId: 'bot', sessionId: 'session', rootSessionId: 'old', rootClientId: 'root' }),
+        async (): Promise<void> => { if (++clearedAttempts === 1) throw new DlError('DEVICE_LINK_BUSY', 'busy', true); });
+      try {
+        await cleared.enqueueText('device', task, 'cancel', [], 'cancelled');
+        cleared.clearAll();
+        await store.enqueueText('device', task, 'one', [], 'first');
+        await store.enqueueText('device', task, 'two', [], 'second');
+        expect(client.calls.length).assertEqual(0);
+        expect(attempts).assertEqual(1);
+        await new Promise<void>((resolve) => { setTimeout(resolve, 2100); });
+        expect(attempts).assertEqual(3);
+        expect(client.calls.length).assertEqual(2);
+        expect(client.calls[0].channel).assertEqual('maker:input:enqueue');
+        expect(client.calls[1].channel).assertEqual('maker:input:enqueue');
+        expect((client.calls[0].args[1] as Record<string, Object>)['clientId']).assertEqual('first');
+        expect((client.calls[1].args[1] as Record<string, Object>)['clientId']).assertEqual('second');
+        expect(clearedAttempts).assertEqual(1);
+        expect(clearedClient.calls.length).assertEqual(0);
+      } finally { store.clearAll(); }
+    });
+
+    it('keeps delivering waiting topic messages after a removal or a stop', 0, async () => {
+      const task = new RemoteSession();
+      task.id = 'session'; task.model = 'm'; task.workingDir = '/w';
+      const expected: Record<string, string> = { 'first': 'second', 'second': 'first', '': 'first,second' };
+      for (const removed of ['first', 'second', '']) {
+        const client = new UsageWaitQueueClient(), store = new InputQueueStore(new MemoryOutboxFiles(), '/fixture');
+        client.online = true;
+        store.attach(client);
+        store.setAccountScope('owner');
+        let attempts = 0;
+        store.setTopicBinding(() => ({ botId: 'bot', sessionId: 'session', rootSessionId: 'old', rootClientId: 'root' }),
+          async (): Promise<void> => { if (++attempts === 1) throw new DlError('INVOKE_TIMEOUT', 'timeout', true); });
+        try {
+          await store.enqueueText('device', task, 'one', [], 'first');
+          await store.enqueueText('device', task, 'two', [], 'second');
+          if (removed) await store.remove('device', 'session', removed);
+          else await store.stop('device', 'session');
+          await new Promise<void>((resolve) => { setTimeout(resolve, 2100); });
+          const sent = client.calls.filter(call => call.channel === 'maker:input:enqueue')
+            .map((call): string => String((call.args[1] as Record<string, Object>)['clientId']));
+          expect(sent.join(',')).assertEqual(expected[removed]);
+        } finally { store.clearAll(); }
+      }
+    });
+
+    it('retries a busy topic from the saved outbox before the page is opened', 0, async () => {
+      const files = new MemoryOutboxFiles(), outbox = new PersistentInputOutbox(files);
+      outbox.initFilesDir('/fixture');
+      outbox.setAccountScope('owner');
+      outbox.topicFor = () => ({ botId: 'bot', sessionId: 'session', rootSessionId: 'old', rootClientId: 'root' });
+      outbox.put('device', 'session', queuedRow('{"clientId":"saved"}'), false);
+      const store = new InputQueueStore(files, '/fixture'), client = new UsageWaitQueueClient();
+      client.online = true;
+      store.attach(client);
+      store.setAccountScope('owner');
+      let attempts = 0;
+      store.setTopicBinding(() => undefined, async (): Promise<void> => {
+        if (++attempts === 1) throw new DlError('DEVICE_LINK_BUSY', 'busy', true);
+      });
+      try {
+        await store.retry('device', 'session', 'saved');
+        expect(attempts).assertEqual(1);
+        expect(client.calls.length).assertEqual(0);
+        await new Promise<void>((resolve) => { setTimeout(resolve, 2100); });
+        expect(attempts).assertEqual(2);
+        expect(client.calls.length).assertEqual(1);
+        expect(client.calls[0].channel).assertEqual('maker:input:enqueue');
+      } finally { store.clearAll(); }
+    });
+
+    it('changed topic binding fails before enqueue without reconciliation or automatic resend', 0, async () => {
+      const files = new MemoryOutboxFiles(), store = new InputQueueStore(files, '/fixture');
+      const client = new UsageWaitQueueClient();
+      client.online = true;
+      store.attach(client);
+      store.setAccountScope('owner');
+      let attempts = 0;
+      store.setTopicBinding(() => ({ botId: 'bot', sessionId: 'session', rootSessionId: 'old', rootClientId: 'root' }),
+        async (): Promise<void> => { attempts++; throw new DlError('PRECONDITION_FAILED', 'binding changed'); });
+      const task = new RemoteSession();
+      task.id = 'session'; task.model = 'm'; task.workingDir = '/w';
+      let failure = '';
+      try { await store.enqueueText('device', task, 'draft', [], 'topic-id'); }
+      catch (error) { failure = (error as Error).message; }
+      expect(failure).assertEqual('binding changed');
+      expect(store.getBubbles('session', 'device')[0].phase).assertEqual('failed');
+      expect(Array.from(files.rows.values())[0].includes('"sendStarted":false')).assertTrue();
+      await store.resyncDevice('device');
+      expect(attempts).assertEqual(1);
+      expect(client.calls.length).assertEqual(0);
+      store.clearAll();
     });
 
     it('resync unlocks an acknowledged edit lease once after leaving the page offline', 0, async () => {

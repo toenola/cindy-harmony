@@ -880,6 +880,7 @@ export struct TaskPageContent {
   }
 
   private syncArchiveSelection(): void {
+    if (!this.archiveSelected && !this.collabEmbedded) AppServices.instance.teammateRoster.leaveTopic(this.deviceId, this.sessionId);
     if (!this.archiveSelected || !this.detailMounted || this.leavingDetailPage) {
       this.endArchiveSelection();
       return;
@@ -2137,6 +2138,7 @@ export struct TaskPageContent {
   }
 
   aboutToDisappear(): void {
+    AppServices.instance.teammateRoster.leaveTopic(this.deviceId, this.sessionId);
     this.closeUsageDetails();
     AppServices.instance.tasks.holdUnread(this.deviceId, this.sessionId, false);
     this.taskReadDwell.stop();
@@ -9687,6 +9689,7 @@ export struct TaskPageContent {
         deviceId: deviceId, sessionId: sessionId,
       } });
     } catch (error) {
+      AppServices.instance.teammateRoster.leaveTopic(deviceId, sessionId);
       if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('v142_side_open_failed'));
     }
   }
@@ -17777,6 +17780,7 @@ export struct TaskPageContent {
       if (!this.isCurrentPresentationScope(scope) || key !== this.topicScope) return;
       void AppServices.instance.teammateRoster.verifyTopic(scope.deviceId, topic).then((): void => {
         if (this.isCurrentPresentationScope(scope) && key === this.topicScope) {
+          AppServices.instance.teammateRoster.enterTopic(scope.deviceId, topic);
           void this.openRelatedSession(scope.deviceId, topic.sessionId);
         }
       }).catch((): void => {
