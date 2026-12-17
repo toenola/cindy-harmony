@@ -80,7 +80,7 @@ try {
   await approval;
   assert.deepEqual(membership.certificate,cert);
   const controller=await connect(config(phone,cert),phone);connections.push(controller);
-  controller.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmony',appVersion:'test',remoteControlEnabled:false,busy:false}}));
+  controller.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmonyos',appVersion:'test',remoteControlEnabled:false,busy:false}}));
   assert.equal(JSON.parse(await controller.directory()).length,2);
   const encodeListing=fixtureEncoder();
   desktop.onMessage=frame=>{
@@ -148,7 +148,7 @@ try {
   assert(qualification.membership.credential);assert(qualification.agentNet.certificate);assert.equal(qualification.membership.seed,qualification.agentNet.seed);
   const mixedPhone=host('mixedphone',qualification.agentNet.seed);
   const mixedController=await connect(config(mixedPhone,qualification.agentNet.certificate),mixedPhone);connections.push(mixedController);
-  mixedController.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmony',appVersion:'test',remoteControlEnabled:false,busy:false}}));
+  mixedController.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmonyos',appVersion:'test',remoteControlEnabled:false,busy:false}}));
   const mixedReply=(kind,frame)=>response(kind,frame,mixedController,mixedPhone);
   assert.equal((await mixedReply('link-accept',{v:1,kind:'link-open',id:randomUUID(),dst:'desktop',payload:{controllerName:'Harmony'}})).payload.ok,true);
   let mixedSeq=0;

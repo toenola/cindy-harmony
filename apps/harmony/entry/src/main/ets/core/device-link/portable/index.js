@@ -1,7 +1,307 @@
-import { discovery } from "./discovery.js";
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key3, value) => key3 in obj ? __defProp(obj, key3, { enumerable: true, configurable: true, writable: true, value }) : obj[key3] = value;
 var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "symbol" ? key3 + "" : key3, value);
+
+// entry/src/main/ets/core/device-link/portable/discovery.js
+var L = 2 * 1024 * 1024;
+var Nn = 4 * 1024 * 1024;
+var $ = "local-db:sessions:delete-status:v1";
+var ft = "cindy-oss-attach";
+var ht = "xdt-oss-attach";
+var pr = `${ft}://m/`;
+var fr = `${ht}://m/`;
+var yr = 2 * 1024 ** 3;
+var we = "maker:composer-draft:get";
+var Pe = "maker:composer-draft:list";
+var z = "maker:composer-draft:mutate";
+var Sr = 512 * 1024;
+var Ir = 720 * 60 * 60 * 1e3;
+var vr = 20 * 1024 * 1024;
+var Ce = 3e4;
+var _r = 15 * 6e4;
+var O = "device-link:file-peer";
+var Cr = 1024 * 1024;
+var Or = 16 * 1024;
+var Nr = 2 * 1024 * 1024 * 1024;
+var mt = 5 * 6e4;
+var Dr = 256 * 1024;
+var yt = 60 * 6e4;
+var xr = 4 * 1024 * 1024;
+var Lr = Math.ceil(1048576 / 3) * 4;
+var Oe = "maker:machine:status";
+var j = "device-link:agent-net-switch:v1";
+var Y = "device-link:ssh-access:v1";
+var d = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7";
+var M = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaGP9ZBWsUOAER5H5Zf4eYmzMBURk1Zj2heBDSMKSOi";
+var A = { user: "ubuntu", port: 22, addresses: [{ kind: "public", host: "203.0.113.7" }, { kind: "lan", host: "10.0.0.5" }, { kind: "mdns", host: "studio.local" }], hostKeys: [M] };
+var Fr = { publicKey: { valid: [{ input: d, expected: { publicKey: d, comment: null } }, { input: `${d} dash@laptop
+`, expected: { publicKey: d, comment: "dash@laptop" } }, { input: `  ${M}	work key  `, expected: { publicKey: M, comment: "work key" } }], invalid: ["", `from="10.0.0.1" ${d}`, `command="/bin/true" ${d}`, `${d}
+${M}`, `${d}\r
+\r
+`, `${d} bad\0comment`, "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDP863DXU2kt+JxGl4OIGkm5niIiGGWywhJGTjR7FoN", "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7==", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAQJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7", `${d} ${"x".repeat(4096)}`] }, request: { valid: [{ input: { action: "status" }, expected: { action: "status" } }, { input: { action: "status", future: true }, expected: { action: "status" } }, { input: { action: "enroll", requestId: "enroll-0001", publicKey: d }, expected: { action: "enroll", requestId: "enroll-0001", publicKey: d } }, { input: { action: "withdraw", requestId: "withdraw_0001" }, expected: { action: "withdraw", requestId: "withdraw_0001" } }], invalid: [null, [], { action: "unknown" }, { action: "enroll", requestId: "short", publicKey: d }, { action: "enroll", requestId: "enroll-0001", publicKey: `${d} comment` }, { action: "enroll", requestId: "enroll-0001", publicKey: `${d}
+` }, { action: "enroll", requestId: "enroll-0001", publicKey: `no-pty ${d}` }, { action: "enroll", requestId: "enroll-0001" }, { action: "withdraw", requestId: "has space 0001" }, { action: "withdraw" }] }, status: { valid: [{ input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 42, endpoint: A }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 42, endpoint: A } }, { input: { version: 2, enabled: true, blocked: "NEW_REASON", authorized: false, revision: 0, extra: { a: 1 }, endpoint: { ...A, addresses: [{ kind: "relay", host: "r.example.com" }, { kind: "lan", host: "fd00::5" }] } }, expected: { version: 2, enabled: true, blocked: "UNKNOWN", authorized: false, revision: 0, endpoint: { ...A, addresses: [{ kind: "lan", host: "fd00::5" }] } } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 7, endpoint: { ...A, addresses: [{ kind: "lan", host: `a.local
+ProxyCommand evil` }], hostKeys: [`${d}
+Host *`] } }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 7, endpoint: { ...A, addresses: [], hostKeys: [] } } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: { ...A, user: `root
+Host *` } }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: null } }, { input: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null }, expected: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null } }], invalid: [null, { enabled: "yes", blocked: null, authorized: true, revision: 1, endpoint: null }, { enabled: true, blocked: null, authorized: true, revision: -1, endpoint: null }, { enabled: true, blocked: null, authorized: true, revision: 1.5, endpoint: null }, { enabled: true, blocked: null, revision: 1, endpoint: null }] }, announce: { valid: [{ input: { version: 1, enabled: true, revision: 9, authorized: false }, expected: { version: 1, enabled: true, revision: 9, authorized: false } }, { input: { enabled: false, revision: 0, authorized: false, extra: "x" }, expected: { version: 1, enabled: false, revision: 0, authorized: false } }], invalid: [null, { enabled: true, revision: "9", authorized: false }, { enabled: true, revision: 9 }] } };
+var X = "device-link:peer-app-update:v1";
+var Z = "device-link:remote-settings:v1";
+var J = "device-link:wol:wake:v1";
+var Ne = 15e3;
+var Kr = 15 * 6e4;
+var Q = "device-link:voice:call";
+var B = "device-link:remote-terminal:v1";
+var ee = "provider-group:remote";
+var U = "provider-group:changed";
+var N = "maker:remote-agent:v1";
+var bt = ["claude-code", "codex", "pi"];
+var Yr = [...bt, "acp"];
+var Rt = 512 * 1024;
+var Et = 64 * 1024 * 1024;
+var Xr = Et / Rt;
+var Zr = 1024 * 1024;
+var Jr = 512 * 1024;
+var Qr = 1536 * 1024;
+var ei = 64 * 1024;
+var ti = 768 * 1024;
+var ni = 3 * 1024 * 1024;
+var ri = 2 * 1024 * 1024;
+var De = "maker:orca:remote-worker:caps";
+var xe = "maker:orca:remote-worker:models";
+var te = "maker:orca:remote-worker:open";
+var Le = "maker:orca:remote-worker:archive";
+var Me = "maker:orca:remote-worker:release";
+var Be = "maker:orca:remote-worker:bridge";
+var Ue = "maker:orca:execution-devices";
+var ne = "maker:task-copy";
+var re = "maker:setup-snapshot";
+var ie = "maker:setup-transfer";
+var li = Math.ceil(716800 / 3) * 4;
+var Fe = "maker:companion-cloud:caps";
+var He = "maker:companion-live:read";
+var Ve = "maker:companion-cloud:targets";
+var oe = "maker:companion-cloud:hand-over";
+var se = "maker:companion-cloud:flush";
+var kt = "maker:remote-resources:manifest";
+var At = "maker:remote-resources:list";
+var St = "maker:remote-resources:get";
+var It = "maker:remote-resources:invoke";
+var qe = [kt, At, St, It];
+var ui = 64 * 1024;
+var Ge = "agent-island:task-activity";
+var ae = "maker:plugin-engines:changed";
+var le = "maker:controlled-plugin-engines:changed";
+var F = 8e3;
+var D = { captureReadyMs: 1e4, platformStatusMs: 8e3, platformHandshakeMs: 13e3, sourcesMs: 5e3, hostMs: 18e3 };
+var ce = D.captureReadyMs + D.platformStatusMs + D.platformHandshakeMs + D.sourcesMs + D.hostMs + 5e3;
+var yi = { iceConfigMs: F, iceConfigBridgeMs: 500, maxCandidates: 128, batchSize: 16, pollMs: 250, exchangeMs: 3e4, disconnectedMs: 5e3, answerMs: ce + 2e3, connectMs: 15e3, legacyGatherMs: 5e3, stableMs: 3e4, retryMs: [1e3, 3e3, 8e3] };
+var Nt = "device-link:subscribe";
+var Dt = "device-link:unsubscribe";
+var xt = "local-db:history:messages";
+var Lt = "local-db:history:query";
+var de = "maker:session:handoff";
+var Mt = "maker:input:session-reference-capability";
+var Bt = "device-link:media:fetch";
+var Ut = "device-link:usage-widget:snapshot:v1";
+var Ft = "device-link:voice:transcribe";
+var Ht = "device-link:voice:credential-sync";
+var Vt = "device-link:telegram:status";
+var qt = "device-link:telegram:set-online";
+var Kt = "device-link:voice:dictionary-learning";
+var Gt = "device-link:voice:dictionary:get";
+var Wt = "device-link:voice:dictionary:mutate";
+var ue = "maker:session:create-and-enqueue";
+var $t = ["maker:create-session", ue, "maker:close-session", "maker:abort-session", "maker:send", "maker:mcp-apps:v1", "maker:answer-plugin-call:v1", de, "maker:steer", "maker:session:prewarm", "maker:list-active", "maker:any-session-in-turn", "maker:session-in-turn", "maker:review:start", Mt, "maker:input:get-projection", "maker:input:enqueue", "maker:input:compact", "maker:compact-session", "maker:input:steer", "maker:input:stop", "maker:input:resume", "maker:images:retry", "maker:input:retry-last-error", "maker:input:clear-error", "maker:input:cancel-usage-limit-wait", "maker:input:remove", "maker:input:update-text", "maker:input:update-content", "maker:input:move", "maker:input:set-expanded", "maker:input:set-interaction-lock", "maker:input:set-edit-lock", "maker:input:set-hold", "maker:input:clear-session", "maker:persist-turn-error-deferred", "maker:resolve-interaction", "maker:get-pending-interactions", "maker:set-model", "maker:switch-session-agent", "maker:get-session-agent-switch-intent", "maker:set-effort", "maker:set-permission-mode", "maker:set-fast-mode", "maker:set-thinking-enabled", "maker:set-plan-mode", "maker:set-context-window-budget", "maker:get-context-window-bounds", "maker:model-context-limit:get", "maker:set-extra-dirs", "maker:set-writable-dirs", "maker:get-session-tree", "maker:navigate-session-tree", "maker:set-session-model-pref", "model-groups:get", "model-groups:resolve", "model-groups:commit", "model-groups:bind-session", "model-groups:unbind-session", "model-groups:get-session-binding", "model-groups:switch-offer", "model-groups:route-note", "maker:get-capabilities", "maker:list-available-agents", "maker:list-plugin-engines", "maker:refresh-plugin-engines", "maker:get-plugin-engine-usage", "maker:get-new-maker-defaults", we, Pe, z, "maker:model-favorites:get", "maker:model-favorites:apply", "maker:worker-roles:get", "maker:worker-roles:apply", "maker:worker-permission-preference", "maker:apply-new-maker-draft-pref", "maker:apply-new-maker-worktree-pref", "maker:get-new-maker-worktree-branch-pref", "maker:apply-new-maker-worktree-branch-pref", "sidebar-settings:get-project-order", "sidebar-settings:apply-project-order", "sidebar-settings:get-project-aliases", "sidebar-settings:set-project-info", "sidebar-settings:get-project-icon-image", "sidebar-settings:get-project-auto-icon", "maker:provider:list", "maker:provider-share:received-catalogs", "maker:model-catalog:read", "maker:git-safety:get", "git-context:get-for-session", "git-context:pr-refs:list", "git-context:pr-refs:list-all", "git-context:pr-refs:manage", "git-context:pr-status", "git-context:mr-status", "git-context:github-read", ...qe, "maker:settings:navigate", "local-db:sessions:list", "local-db:task-tags:execute", "local-db:sessions:get", $, "local-db:sessions:get-many", "local-db:conversations:search", xt, Lt, "local-db:messages:list", "local-db:messages:view", "local-db:messages:work-details", "local-db:messages:view-intent", "local-db:messages:around", "local-db:messages:around-client-id", "local-db:messages:estimatedSessionValue", "local-db:recent-workdirs:list", "local-db:project-aliases:list", "local-db:recent-workdirs:remove", "local-db:sessions:patch-meta", "local-db:sessions:project-archive", "local-db:sessions:discard-unused", "local-db:sessions:interrupted-pending", "local-db:sessions:ack-interrupted", "local-db:messages:dismiss-error", "maker:message:delete", Nt, Dt, Bt, O, ne, re, ie, j, Y, X, Z, J, N, ee, Ft, Ht, Kt, Gt, Wt, Q, B];
+var zt = ["maker:schedule:list", "maker:schedule:get", "maker:schedule:create", "maker:schedule:update", "maker:schedule:delete", "maker:schedule:pause", "maker:schedule:resume", "maker:schedule:run-now", "maker:schedule:list-runs", "maker:schedule:list-sidebar-index-runs", "maker:schedule:list-cost-summaries", "maker:schedule:delete-run", "maker:schedule:get-runtime-state", "maker:schedule:get-inflight-count", "maker:schedule:get-unread-count", "maker:schedule:mark-run-read", "maker:schedule:mark-all-runs-read", "maker:schedule:mark-schedule-runs-read", "maker:schedule:list-templates", "maker:schedule:create-from-template", "maker:schedule:script-capability-status", "maker:schedule:webhook-status", "maker:schedule:webhook-receiver", "maker:schedule:webhook-account", "maker:schedule:webhook-release", "maker:schedule:webhook-restore", "notification:clear-session-attention", Ge, "agent-island:completion-action", "maker:project-automation:reconcile", "maker:project-automation:pending-imports", "maker:project-automation:list-consents", "maker:project-automation:revoke-consent", "maker:project-automation:upsert-schedule", "maker:project-automation:remove-schedule", "maker:worker:create", "maker:worker:project-context", "maker:worker:dispatch-ui-assignment", "maker:worker:list", "maker:worker:switch-focus", "maker:worker:idle", "maker:worker:acknowledge-done", "maker:worker:archive", "maker:worker:update", "maker:team:end", "maker:session:enable-orca", "maker:session:disable-orca", "maker:mark-orca-role", "maker:collaboration-settings:get", "local-db:orca-workflows:get-by-lead", "local-db:orca-workflows:get-by-worker-session", "local-db:orca-workflows:list-workers-by-lead", De, Be, xe, te, Le, Me, Ue, Oe, Fe, He, Ve, oe, se, "maker:rewind:preview", "maker:rewind:commit", "maker:turn-change-set:apply", "maker:fork", "maker:side-chat:v1", "maker:side-chat:list:v1", "maker:fork-strip-encrypted", "maker:generate-title", "maker:regenerate-title", "maker:predict-prompt", "maker:get-context-usage", "maker:get-workflow-progress", "maker:background-task:output-tail", "maker:session-background-tasks:list", "maker:session-background-activity", "maker:agent-task:stop", "maker:session-background-tasks:stop", "local-db:subagent-runs:list", "local-db:subagent-runs:detail", "local-db:subagent-runs:transcript", "maker:pi-subagent:control", "maker:goal:set", "maker:goal:clear", "maker:goal:get-status", "maker:goal:pause", "maker:goal:resume", "maker:goal:update", "maker:agent:status", "maker:agent:binary-version", "maker:auth:get-state", "maker:usage:today", "maker:usage:account", "maker:usage:codex-rate-limits", "maker:subscription-accounts", "maker:subscription-pool:quota", "maker:usage:codex-rate-limit-reset", "maker:usage:codex-reset-auto-use", Ut, "maker:usage:claude-subscription", "maker:usage:xai-subscription", "maker:usage:zhipu-coding-plan", "maker:usage:kimi-coding", "maker:usage:opencode-go", "maker:claude-session-route:get", "maker:usage:model-pricing", "maker:usage:device-rows", "maker:api-key:present", "local-db:bots:list", "local-db:bots:get", "local-db:bots:dm-thread:list", "local-db:bots:dm-thread:ensure", "local-db:bots:autonomy:glance", "maker:bot-delegations:list", "maker:bot-delegation:cancel", "maker:bot-direct-message-thread:get", "maker:memory:get", "maker:memory:get-settings", "maker:list-desktop-commands", "maker:list-agent-commands", "maker:list-agent-skills", "maker:list-customizations", "maker:scan-at-resources", "ghosts:composer-list", "maker:plugins:list", "maker:plugins:get-state", "fs:resolve-path", "fs:resolve-path-batch", "fs:list-dir", "fs:stat-path", "fs:mkdir-p", "file-browser:remote-op", "git-review:remote-op", "text-file:read-preview", "learn:start", "learn:list-runs", "learn:get-proposal-diff", "learn:apply", "learn:discard", "learn:cancel", "desktop-cmd:run", "worktree:detect-cwd", "worktree:list-branches", "worktree:list-sparse-profiles", "worktree:checkout", "worktree:branch-sync-status", "worktree:sync-branch", "worktree:suggest-name", "worktree:create", "worktree:discard-precreated", "worktree:cancel-precreated", "worktree:removal-preview", "worktree:restore-status", "worktree:restore-for-session", Vt, qt];
+var pe = /* @__PURE__ */ new Set(["maker:shared-task", "device-link:plugin-oauth:v3", "device-link:remote-desktop:v1", ...$t, ...zt]);
+var jt = { "maker:review:start": 9e4, "maker:turn-change-set:apply": 9e4, [O]: 3e4, [z]: Ce, "device-link:remote-desktop:v1": ce, "desktop-cmd:run": 4e4, "worktree:create": 3e5, "worktree:restore-for-session": 3e5, "maker:create-session": 12e4, [ue]: 12e4, "worktree:sync-branch": 9e4, "worktree:discard-precreated": 6e4, "worktree:cancel-precreated": 6e4, "maker:compact-session": 11 * 6e4, "maker:predict-prompt": 45e3, "maker:answer-plugin-call:v1": 5 * 6e4 + 3e4, "maker:worker:dispatch-ui-assignment": 65e3, [de]: 65e3, [te]: 6e4, [oe]: 42e4, [se]: 42e4, [re]: 6e4, [ie]: 3e5, [j]: 15e3, [X]: 2e4, [Z]: 3e4, [J]: Ne, "local-db:sessions:list": 12e3, "local-db:sessions:get": 12e3, [$]: 12e3, "local-db:sessions:get-many": 12e3 };
+var Jt = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((e) => `Key${e}`), ..."0123456789".split("").map((e) => `Digit${e}`), ...Array.from({ length: 12 }, (e, o) => `F${o + 1}`), "Enter", "Escape", "Tab", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ControlLeft", "AltLeft", "MetaLeft", "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Semicolon", "Quote", "Backquote", "Comma", "Period", "Slash"];
+var io = new Set(Jt);
+var Mo = 61 * 6e4;
+var Bo = 4 * 1024;
+var Jo = 30 * 6e4;
+var je = /* @__PURE__ */ new Set(["maker:provider:changed", "maker:agents:changed", "maker:model-catalog:changed", U]);
+var Qo = 8 * 1024 * 1024;
+var ls = /* @__PURE__ */ new Set([...je, ae, le]);
+var gs = 4 * 1024 * 1024;
+var ms = 2 * 1024 * 1024;
+var tn = 32 * 1024;
+var nn = 128 * 1024;
+var Es = 4 * 1024 * 1024;
+var rn = 16 * 1024 * 1024;
+var on = 16 * 1024 * 1024;
+var sn = 8 * 1024 * 1024;
+var Ze = 2e3;
+var Je = 5;
+var Qe = 8;
+var an = 5 * 6e4;
+var ln = 8 * 1024 * 1024;
+var As = ln / 2;
+var Os = 4 * 1024;
+var Ns = 4 * 1024 * 1024;
+var Ds = 4 * 1024;
+var dn = ['"source":"pi"', '"source":"codex"', '"agentKind":"codex"', '"agentKind":"pi"', '"remoteContentTruncated":true', '"mobileToolResultProjected":true', "\\n[remote content truncated]", '"outputOmitted":true', '"inputSummary":"', '"processMedia":[', '{"sessionId":"","patch":{"title":"","status":"archived"}}', '{"sessionId":"","activity":{"status":"idle","isRunning":false,"updatedAt":,"unread":false,"title":"","lastMessagePreview":""}}', '{"sessionId":"","status":"idle"}', '{"sessionId":"","status":"running"}', '{"sessionId":""}', '{"type":"done","data":{"type":"result","subtype":"success","is_error":false,"duration_ms":,"num_turns":,"result":"","stop_reason":"end_turn","total_cost_usd":,"usage":{"input_tokens":,"output_tokens":,"cache_read_input_tokens":,"cache_creation_input_tokens":},"modelUsage":{},"requestUsage":{},"usageSegments":[],"usageSegmentsComplete":true},"source":"claude-code"}', '{"type":"status","data":{"status":"Done","tokenUsage":,"contextTokens":,"contextWindow":,"outputTokens":,"durationMs":,"tokenSpeed":,"generationReliable":false,"generationActive":false,"requestUsage":{"epoch":,"models":[{"model":"claude-","inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreateTokens":}]},"isRunning":false},"source":"claude-code"}', '{"type":"usage","data":{"inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreationTokens":,"contextTokens":,"contextWindow":}}', '{"sessionId":"","message":{"id":"","rowid":,"clientId":"","sessionId":"","role":"tool_result","content":"","toolUseId":"toolu_","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"agentKind":"cc","createdAt":"2026-"}}', '"role":"user"', '"role":"thinking"', '"role":"tool_use","content":{"toolName":"","input":{}}', '"role":"assistant"', '{"type":"tool_result_full","data":{"toolUseId":"toolu_","fullText":""}}', '{"type":"tool_result","data":{"summary":"","toolUseIds":["toolu_"]}}', '{"type":"tool_result","data":{"toolUseId":"toolu_","content":"","isError":false},"source":"claude-code"}', '"toolName":"TodoWrite","input":{"todos":[{"content":"","status":"pending","activeForm":""}]}', '"toolName":"Write","input":{"file_path":"","content":""}', '"toolName":"Edit","input":{"file_path":"","old_string":"","new_string":"","replace_all":false}', '"toolName":"Grep","input":{"pattern":"","path":"","output_mode":"content","-n":true}', '"toolName":"Read","input":{"file_path":""}', '{"type":"tool_use","data":{"toolUseId":"toolu_","toolName":"Bash","input":{"command":"","description":""}},"source":"claude-code"}', '{"type":"status","data":{"status":"Generating...","isRunning":true},"source":"claude-code"}', '{"type":"thinking","data":{"stage":"start","blockId":"thinking-","startedAt":}', '{"type":"thinking","data":{"stage":"final","blockId":"thinking-","text":"","durationMs":}', '{"type":"thinking","data":{"stage":"delta","blockId":"thinking-","text":""},"source":"claude-code"', '{"type":"text","data":{"text":"","isFinal":true},"source":"claude-code"', '{"sessionId":"","events":[{"sessionId":"","event":{"type":"text","data":{"text":"","isFinal":false},"source":"claude-code","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"turnOrigin":{"kind":"user"},"turnAttemptToken":},"persistId":""}]}'];
+var et = dn.join("");
+if (!/^[\x20-\x7e]*$/.test(et)) throw new Error("PUSH_TRANSFER_DICTIONARY_V1 must be printable ASCII");
+var Vs = 512 * 1024;
+var pn = 4 * 1024 * 1024;
+var T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+var rt = new Int16Array(128).fill(-1);
+for (let e = 0; e < T.length; e++) rt[T.charCodeAt(e)] = e;
+function he(e) {
+  let o = "";
+  for (let r = 0; r < e.length; r += 3) {
+    let t = e[r], i = e[r + 1], a = e[r + 2];
+    o += T[t >> 2] + T[(t & 3) << 4 | (i ?? 0) >> 4], i !== void 0 && (o += T[(i & 15) << 2 | (a ?? 0) >> 6]), a !== void 0 && (o += T[a & 63]);
+  }
+  return o;
+}
+function it(e) {
+  if (e.length % 4 === 1) return null;
+  let o = new Uint8Array(Math.floor(e.length * 3 / 4)), r = 0, t = 0, i = 0;
+  for (let a = 0; a < e.length; a++) {
+    let l = e.charCodeAt(a), S = l < 128 ? rt[l] : -1;
+    if (S < 0) return null;
+    t = t << 6 | S, r += 6, r >= 8 && (r -= 8, o[i++] = t >> r & 255);
+  }
+  return (t & (1 << r) - 1) !== 0 ? null : o;
+}
+function ge(e) {
+  let o = [];
+  for (let r = 0; r < e.length; r++) {
+    let t = e.charCodeAt(r);
+    if (t >= 55296 && t <= 56319 && r + 1 < e.length) {
+      let i = e.charCodeAt(r + 1);
+      i >= 56320 && i <= 57343 && (t = 65536 + (t - 55296 << 10) + (i - 56320), r++);
+    }
+    t >= 55296 && t <= 57343 && (t = 65533), t < 128 ? o.push(t) : t < 2048 ? o.push(192 | t >> 6, 128 | t & 63) : t < 65536 ? o.push(224 | t >> 12, 128 | t >> 6 & 63, 128 | t & 63) : o.push(240 | t >> 18, 128 | t >> 12 & 63, 128 | t >> 6 & 63, 128 | t & 63);
+  }
+  return Uint8Array.from(o);
+}
+var bn = 128 * 1024;
+var Ec = 2 * 6e4;
+var kc = 10 * 6e4;
+var Ac = 10 * 6e4;
+var Sc = 512 * 1024;
+var Ic = 128 * 1024;
+var vc = 64 * 1024;
+var _c = 64 * 1024;
+var Tc = 256 * 1024;
+var wc = 16 * 1024;
+var Pc = 16 * 1024 * 1024;
+var Cc = { reconnectBaseMs: 1e3, reconnectMaxMs: 3e4, reconnectStableResetMs: 1e4, pingIntervalMs: 2e4, pongMissLimit: 3, requestTimeoutMs: 3e4, getTokenTimeoutMs: 15e3, handshakeTimeoutMs: 15e3, transportRetryIntervalMs: Ze, transportMaxRetryAttempts: Je, transportRetryPassBudget: Qe, presenceRetryIntervalMs: 500, stalledLinkPendingMaxAgeMs: 6e4, congestionBackoffBaseMs: 5e3, congestionBackoffMaxMs: 3e4, congestionStableResetMs: 15 * 6e4, duplicateIdentityCooldownBaseMs: 5e3, duplicateIdentityCooldownMaxMs: 6e4, duplicateIdentityStreakResetMs: 5 * 6e4 };
+var In = /* @__PURE__ */ new Set(["DESKTOP_VIDEO_BUSY", "DESKTOP_VIDEO_STOPPED", "DESKTOP_VIDEO_UNAVAILABLE"]);
+var Zc = /* @__PURE__ */ new Set([...In, "DESKTOP_VIDEO_TIMEOUT", "DESKTOP_CAPTURE_PENDING", "DESKTOP_AUDIO_UNAVAILABLE", "DESKTOP_SCREEN_PERMISSION_REQUIRED", "DESKTOP_LOCK_SCREEN_SERVICE_REQUIRED", "DESKTOP_DISPLAY_MISSING", "DESKTOP_LEASE_EXPIRED", "DESKTOP_DISABLED", "DESKTOP_STOPPED", "DESKTOP_BUSY", "DESKTOP_UNAVAILABLE", "INVOKE_TIMEOUT", "NOT_CONNECTED", "DEVICE_OFFLINE"]);
+var Td = 64 * 1024;
+var Vd = 5 * 6e4;
+var qd = 30 * 6e4;
+var Kd = 5 * 6e4;
+var ru = 5 * 6e4;
+var Cu = 600 * 1e3;
+var Ou = 45 * 1e3;
+var Nu = 12 * 1e3;
+var xu = 64 * 1024 * 1024;
+var Lu = 48 * 1024;
+var qu = 5 * 6e4;
+var dp = 32 * 1024 * 1024;
+function H(e) {
+  let o = it(e);
+  if (o === null) throw new Error("INVALID_BASE64URL");
+  return o;
+}
+var V = he;
+var me = (e) => typeof TextEncoder == "function" ? new TextEncoder().encode(e) : ge(e);
+function ye(e) {
+  if (typeof TextDecoder == "function") return new TextDecoder("utf-8", { fatal: true }).decode(e);
+  let o = [], r = [], t = (i) => {
+    let a = e[i];
+    if (a === void 0 || (a & 192) !== 128) throw new Error("INVALID_UTF8");
+    return a & 63;
+  };
+  for (let i = 0; i < e.length; ) {
+    let a = e[i++], l;
+    if (a < 128) l = a;
+    else if (a >= 194 && a <= 223) l = (a & 31) << 6 | t(i++);
+    else if (a >= 224 && a <= 239) {
+      let S = t(i++), x = t(i++);
+      if (l = (a & 15) << 12 | S << 6 | x, l < 2048 || l >= 55296 && l <= 57343) throw new Error("INVALID_UTF8");
+    } else if (a >= 240 && a <= 244) {
+      if (l = (a & 7) << 18 | t(i++) << 12 | t(i++) << 6 | t(i++), l < 65536 || l > 1114111) throw new Error("INVALID_UTF8");
+    } else throw new Error("INVALID_UTF8");
+    l <= 65535 ? r.push(l) : (l -= 65536, r.push(55296 | l >>> 10, 56320 | l & 1023)), r.length >= 4096 && (o.push(String.fromCharCode(...r)), r.length = 0);
+  }
+  return r.length && o.push(String.fromCharCode(...r)), o.join("");
+}
+function yh(e, o, r, t) {
+  let i = t(), l = { identity: o({ op: "identity" }), random: async () => o({ op: "random" }), sign: async (c) => o({ op: "sign", text: c }) }, S = { ed25519Verify: (c, f, I) => o({ op: "verify", key: V(c), text: ye(f), signature: V(I) }) === true }, x = (c) => JSON.stringify(["cindy-agent-net-lan/2", c.network, c.device, c.key, c.port, c.at, c.nonce]);
+  function be(c, f, I, ot = () => f) {
+    let h = false, Ee = false, P, q, ke, v = /* @__PURE__ */ new Map();
+    async function Ae() {
+      I();
+      let u = ot();
+      if (u.identity.signingKey !== f.identity.signingKey || u.identity.transportKey !== f.identity.transportKey) throw new Error("AGENT_NET_IDENTITY_CHANGED");
+      let g = { v: 2, network: c.networkId, device: f.identity.deviceId, key: f.identity.transportKey, port: c.port, at: Date.now(), nonce: (await u.random()).slice(0, 16) }, m = { ...g, signature: await u.sign(x(g)) };
+      I();
+      let n = V(me(JSON.stringify(m))), E = {};
+      if (n.length > 1600) throw new Error("AGENT_NET_DISCOVERY_RECORD_TOO_LARGE");
+      for (let y = 0; y * 200 < n.length; y++) E["b" + y] = n.slice(y * 200, (y + 1) * 200);
+      return JSON.stringify(E);
+    }
+    let K = () => {
+      h || (h = true, q && clearInterval(q), ke?.remove(), v.clear(), P && i?.stopLan?.(P).catch(() => {
+      }));
+    };
+    return { start: () => {
+      Ee || h || !i?.startLan || (Ee = true, ke = i.addListener("onLanService", (u) => {
+        if (!(h || u.id !== P)) try {
+          if (I(), !u.txt || Object.keys(u.txt).length > 8 || !Array.isArray(u.addresses)) return;
+          let g = [];
+          for (let p = 0; p < 8 && u.txt["b" + p] !== void 0; p++) {
+            let C = u.txt["b" + p];
+            if (typeof C != "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(C)) return;
+            g.push(C);
+          }
+          let m = H(g.join(""));
+          if (m.length > 1024) return;
+          let n = JSON.parse(ye(m));
+          if (Object.keys(n).length !== 8 || n.v !== 2 || n.network !== c.networkId || n.device === f.identity.deviceId || typeof n.device != "string" || typeof n.key != "string" || typeof n.signature != "string" || typeof n.nonce != "string" || !/^[A-Za-z0-9_-]{16}$/.test(n.nonce) || !Number.isSafeInteger(n.at) || Math.abs(Date.now() - n.at) > 15e3 || n.port !== u.port || !Number.isInteger(n.port) || n.port < 1 || n.port > 65535) return;
+          let E = c.certificateFor(n.device);
+          if (!E || E.transportKey !== n.key || E.networkId !== n.network || !S.ed25519Verify(H(E.signingKey), me(x(n)), H(n.signature))) return;
+          let y = u.addresses.slice(0, 16).find((p) => typeof p == "string" && /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(p));
+          if (!y) return;
+          let Se = n.device + ":" + n.nonce;
+          for (let [p, C] of v) Date.now() - C > 15e3 && v.delete(p);
+          if (v.has(Se) || v.size >= 512) return;
+          v.set(Se, Date.now()), c.onCandidate(n.device, { address: y, port: n.port });
+        } catch {
+        }
+      }), (async () => {
+        let u = await Ae();
+        if (h) return;
+        let g = await i.startLan(c.port, u);
+        if (h) {
+          await i.stopLan?.(g);
+          return;
+        }
+        P = g, I();
+        let m = false;
+        q = setInterval(() => {
+          m || h || (m = true, (async () => {
+            let n = await Ae();
+            h || await i.updateLan?.(P, n);
+          })().catch(K).finally(() => {
+            m = false;
+          }));
+        }, 5e3);
+      })().catch(K));
+    }, close: K };
+  }
+  let w = be(e, l, r), Re = false;
+  return { start: () => w.start(), close() {
+    Re = true, w.close();
+  }, updatePort(c) {
+    Re || e.port === c || (w.close(), e.port = c, i = t(), w = be(e, l, r), w.start());
+  } };
+}
 
 // native/portable/polyfill.ts
 if (typeof globalThis.queueMicrotask !== "function") globalThis.queueMicrotask = (callback) => {
@@ -58,299 +358,107 @@ if (typeof globalThis.AbortController !== "function") globalThis.AbortController
   }
 };
 
-// ../../packages/agent-net-protocol/src/sharingOrigins.ts
-function stripTrailingSlashes(value) {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
-  return value.slice(0, end);
+// ../../packages/device-link/src/attachmentOssRef.ts
+var ATTACH_OSS_SCHEME = "cindy-oss-attach";
+var LEGACY_ATTACH_OSS_SCHEME = "xdt-oss-attach";
+var ATTACH_OSS_PREFIX = `${ATTACH_OSS_SCHEME}://m/`;
+var LEGACY_ATTACH_OSS_PREFIX = `${LEGACY_ATTACH_OSS_SCHEME}://m/`;
+var SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+function isValidAttachmentIntegrity(value) {
+  return typeof value.size === "number" && Number.isSafeInteger(value.size) && value.size > 0 && typeof value.sha256 === "string" && SHA256_HEX_PATTERN.test(value.sha256);
 }
 
-// ../../packages/agent-net-protocol/src/mediaRoute.ts
-var MEDIA_PLAINTEXT_CHUNK_BYTES = 1024 * 1024;
-var MEDIA_ENCRYPTED_HEADER_BYTES = 221;
-var MEDIA_TRANSFER_DIRECT = "direct-v1";
-var MEDIA_TRANSFER_HEADER = "x-agent-net-media-transfer";
-function directMediaRequestValid(value) {
-  if (!value || typeof value !== "object") return false;
-  const request = value;
-  if (!["GET", "PUT", "POST"].includes(request.method) || typeof request.url !== "string" || request.url.length > 4096 || !Number.isSafeInteger(request.expiresAt) || !request.headers || typeof request.headers !== "object" || Array.isArray(request.headers)) return false;
-  const headers = Object.entries(request.headers);
-  if (headers.length > 16 || !headers.every(([name, header]) => /^[A-Za-z0-9-]{1,64}$/.test(name) && typeof header === "string" && header.length <= 1024 && !/[\r\n]/.test(header) && !["authorization", "cookie", "host"].includes(name.toLowerCase()))) return false;
-  try {
-    const url = new URL(request.url);
-    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password && !url.hash;
-  } catch {
-    return false;
-  }
+// ../../packages/device-link/src/peerAttachment.ts
+var OSS_ATTACHMENT_MAX_BYTES = 2 * 1024 ** 3;
+function canSendPeerAttachment(caps, size) {
+  return !!caps?.attachments && (size <= OSS_ATTACHMENT_MAX_BYTES || !!caps.largeAttachments);
 }
-var DIRECT_ACCELERATE_PREFERENCE_TTL_MS = 30 * 6e4;
-var DIRECT_READ_HEDGE_DELAY_MS = 1500;
-var DIRECT_UPLOAD_DEFAULT_TIMEOUT_MS = 6e5;
-var DIRECT_UPLOAD_FALLBACK_TIMEOUT_MS = 6e4;
-var DIRECT_UPLOAD_PRIMARY_CUTOFF_MIN_MS = 6e3;
-var DIRECT_UPLOAD_PRIMARY_CUTOFF_MAX_MS = 15e3;
-var DIRECT_UPLOAD_SLOW_FLOOR_BYTES_PER_SEC = 128 * 1024;
-var DIRECT_UPLOAD_SLOW_SAMPLE_MIN_MS = 2500;
-var DIRECT_UPLOAD_PROBE_THRESHOLD_BYTES = 2 * MEDIA_PLAINTEXT_CHUNK_BYTES;
-var DIRECT_UPLOAD_PROBE_CHUNK_BYTES = MEDIA_ENCRYPTED_HEADER_BYTES + MEDIA_PLAINTEXT_CHUNK_BYTES + 16;
-function isAllowedDirectProtocol(url, allowHttp) {
+var prefix = "cindy-peer-attach://";
+var isPeerAttachmentRef = (value) => typeof value === "string" && value.startsWith(prefix);
+function parsePeerAttachmentRef(value) {
+  if (!isPeerAttachmentRef(value) || value.length > 16384) return null;
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" || allowHttp && parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
-function parseDirectMediaGrant(value, allowHttp) {
-  const envelope = value && typeof value === "object" ? value : null;
-  if (!envelope || !directMediaRequestValid(envelope.request)) throw new Error("INVALID_DIRECT_MEDIA_REQUEST");
-  if (!isAllowedDirectProtocol(envelope.request.url, allowHttp)) throw new Error("INSECURE_DIRECT_MEDIA_REQUEST");
-  const request = envelope.request;
-  const candidate = envelope.accelerate;
-  if (directMediaRequestValid(candidate) && isAllowedDirectProtocol(candidate.url, allowHttp) && candidate.method === request.method && candidate.url !== request.url) {
+    const r = JSON.parse(
+      decodeURIComponent(value.slice(prefix.length))
+    );
+    if (!r || !/^[a-f0-9-]{36}$/.test(r.ticket) || !isValidAttachmentIntegrity(r) || r.mimeType !== void 0 && (typeof r.mimeType !== "string" || !/^[\w.+-]+\/[\w.+-]+$/.test(r.mimeType)) || r.originalName !== void 0 && (typeof r.originalName !== "string" || r.originalName.length > 1024))
+      return null;
     return {
-      request,
-      accelerate: candidate,
-      ...envelope.preferAccelerate === true ? { preferAccelerate: true } : {}
-    };
-  }
-  return { request };
-}
-function directUploadPrimaryCutoffMs(bytes) {
-  const scaled = Math.ceil(Math.max(1, bytes) / DIRECT_UPLOAD_SLOW_FLOOR_BYTES_PER_SEC) * 1e3;
-  return Math.min(DIRECT_UPLOAD_PRIMARY_CUTOFF_MAX_MS, Math.max(DIRECT_UPLOAD_PRIMARY_CUTOFF_MIN_MS, scaled));
-}
-function isSlowDirectUpload(bytes, elapsedMs) {
-  if (elapsedMs < DIRECT_UPLOAD_SLOW_SAMPLE_MIN_MS) return false;
-  return bytes * 1e3 / elapsedMs < DIRECT_UPLOAD_SLOW_FLOOR_BYTES_PER_SEC;
-}
-var DirectMediaRouteState = class {
-  constructor(now2 = Date.now) {
-    __publicField(this, "now", now2);
-    __publicField(this, "accelerateUntil", 0);
-    __publicField(this, "suppressAccelerateUntil", 0);
-    __publicField(this, "primaryCalibrated", false);
-    __publicField(this, "resetGeneration", 0);
-  }
-  get generation() {
-    return this.resetGeneration;
-  }
-  prefersAccelerate(serverHint = false) {
-    const current = this.now();
-    if (current < this.suppressAccelerateUntil) return false;
-    if (current < this.accelerateUntil) return true;
-    return serverHint === true;
-  }
-  shouldProbeFirstChunk(serverHint = false) {
-    return !this.primaryCalibrated && !this.prefersAccelerate(serverHint);
-  }
-  preferAccelerate() {
-    this.accelerateUntil = this.now() + DIRECT_ACCELERATE_PREFERENCE_TTL_MS;
-    this.suppressAccelerateUntil = 0;
-    this.primaryCalibrated = false;
-  }
-  noteAccelerateHealthy() {
-    const current = this.now();
-    if (current < this.accelerateUntil) {
-      this.accelerateUntil = current + DIRECT_ACCELERATE_PREFERENCE_TTL_MS;
-    }
-    this.suppressAccelerateUntil = 0;
-  }
-  notePrimaryHealthy() {
-    this.primaryCalibrated = true;
-    this.accelerateUntil = 0;
-  }
-  notePrimarySlow() {
-    if (this.now() < this.suppressAccelerateUntil) {
-      this.primaryCalibrated = true;
-      return;
-    }
-    this.preferAccelerate();
-  }
-  notePrimaryUploadOutcome(bytes, elapsedMs, hasAccelerate) {
-    if (hasAccelerate && isSlowDirectUpload(bytes, elapsedMs)) {
-      this.notePrimarySlow();
-      return;
-    }
-    this.notePrimaryHealthy();
-  }
-  clearAccelerate() {
-    this.accelerateUntil = 0;
-    this.suppressAccelerateUntil = this.now() + DIRECT_ACCELERATE_PREFERENCE_TTL_MS;
-  }
-  reset() {
-    this.accelerateUntil = 0;
-    this.suppressAccelerateUntil = 0;
-    this.primaryCalibrated = false;
-    this.resetGeneration += 1;
-  }
-};
-
-// ../../packages/agent-net-protocol/src/index.ts
-var MAX_FRAME_BYTES = 64 * 1024;
-var MAX_CONTROL_BYTES = 1024 * 1024;
-var MAX_MEDIA_OBJECT_BYTES = 2 * 1024 * 1024 * 1024 + MAX_FRAME_BYTES;
-var MAX_MEDIA_BINARY_CHUNK_BYTES = 8 * 1024 * 1024;
-function buildAgentNetMediaKey(value) {
-  let key3 = `agent-net-v3/${value.slot}/${encodeURIComponent(value.networkId)}/${value.grantId ?? "-"}/${value.id}/${value.headerSha256}/${encodeURIComponent(value.contentType)}`;
-  if (value.sharedTask) {
-    const { sharedTaskId, deviceId } = value.sharedTask;
-    if (![sharedTaskId, deviceId].every((id) => /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id))) throw new Error("INVALID_MEDIA_SCOPE");
-    const receipt = Array.from(key3, (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
-    key3 = `cindy/device-link/shared-task/${sharedTaskId}/${deviceId}/an3-${receipt}`;
-  }
-  if (!parseAgentNetMediaKey(key3)) throw new Error("INVALID_MEDIA_KEY");
-  return key3;
-}
-function parseAgentNetMediaKey(key3) {
-  if (key3.length > 4096) return null;
-  let sharedTask;
-  const scoped = /^cindy\/device-link\/shared-task\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/an3-((?:[0-9a-f]{2})+)$/.exec(key3);
-  if (scoped) {
-    const bytes = scoped[3].match(/../g).map((pair) => parseInt(pair, 16));
-    if (bytes.some((value) => value < 33 || value > 126)) return null;
-    key3 = String.fromCharCode(...bytes);
-    sharedTask = { sharedTaskId: scoped[1], deviceId: scoped[2] };
-  }
-  const match = /^agent-net-v3\/([0-9a-f-]{36})\/([^/]{1,384})\/(-|[0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f]{64})\/([^/]{1,512})$/.exec(key3);
-  if (!match) return null;
-  try {
-    const contentType = decodeURIComponent(match[6]), networkId = decodeURIComponent(match[2]);
-    if (!ID_PATTERN.test(networkId)) return null;
-    if (!/^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+(?:;[\x20-\x7e]*)?$/.test(contentType) || contentType.length > 128) return null;
-    return {
-      slot: match[1],
-      networkId,
-      ...match[3] !== "-" ? { grantId: match[3] } : {},
-      id: match[4],
-      headerSha256: match[5],
-      contentType,
-      ...sharedTask ? { sharedTask } : {}
+      ticket: r.ticket,
+      size: r.size,
+      sha256: r.sha256,
+      mimeType: r.mimeType,
+      originalName: r.originalName
     };
   } catch {
     return null;
   }
 }
-var MEDIA_NETWORK_QUOTA_BYTES = 8 * 1024 * 1024 * 1024;
-var CERT_LIFETIME_MS = 14 * 24 * 60 * 60 * 1e3;
-var PRIVATE_MEMBERSHIP_EXPIRES_AT = Number.MAX_SAFE_INTEGER;
-var MAX_GRANT_LIFETIME_MS = 30 * 60 * 1e3;
-var ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
-var KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-function delegationPrincipalMatches(a, b) {
-  return a.id === b.id && a.kind === b.kind && a.networkId === b.networkId && a.resourceId === b.resourceId && a.hostDeviceId === b.hostDeviceId && a.guestDeviceId === b.guestDeviceId && a.guestSigningKey === b.guestSigningKey && a.guestTransportKey === b.guestTransportKey && a.issuerCertificate.signingKey === b.issuerCertificate.signingKey && a.issuerCertificate.transportKey === b.issuerCertificate.transportKey && a.scope?.memberId === b.scope?.memberId && a.scope?.guestSubject === b.scope?.guestSubject && a.scope?.memberVersion === b.scope?.memberVersion;
+function buildPeerAttachmentRef(value) {
+  const result = prefix + encodeURIComponent(JSON.stringify(value));
+  if (!parsePeerAttachmentRef(result))
+    throw new Error("INVALID_PEER_ATTACHMENT");
+  return result;
 }
-function delegationEndpointCertificate(d, deviceId, now2 = Date.now()) {
-  if (deviceId === d.hostDeviceId) return d.issuerCertificate;
-  return d.executors?.find((e) => e.certificate.deviceId === deviceId && e.expiresAt > now2)?.certificate;
+function peerAttachmentFinishTimeoutMs(size) {
+  return 15e3 + Math.ceil(Math.max(0, size) / (20 * 1024 ** 2)) * 1e3;
 }
-function delegationVisibleTo(d, identity, own) {
-  if (own) return delegationPrincipalMatches(d, own) && d.guestDeviceId === identity.deviceId && d.guestSigningKey === identity.signingKey && d.guestTransportKey === identity.transportKey;
-  const endpoint3 = delegationEndpointCertificate(d, identity.deviceId);
-  return endpoint3?.signingKey === identity.signingKey && endpoint3.transportKey === identity.transportKey;
-}
-function delegationRequestPolicyValid(value, host, now2 = Date.now()) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const r = value;
-  const id = (v) => typeof v === "string" && ID_PATTERN.test(v);
-  const key3 = (v) => typeof v === "string" && KEY_PATTERN.test(v) && /[AEIMQUYcgkosw048]$/.test(v);
-  return Object.keys(r).length === 11 && id(r.id) && (r.kind === "shared-task" || r.kind === "provider-share") && r.hostDeviceId === host.deviceId && r.networkId === host.networkId && id(r.resourceId) && id(r.guestDeviceId) && key3(r.guestSigningKey) && key3(r.guestTransportKey) && delegationScopeValid(r.scope) && Number.isSafeInteger(r.requestedAt) && r.requestedAt >= 0 && r.requestedAt <= now2 + 3e4 && Number.isSafeInteger(r.expiresAt) && r.expiresAt > now2 && r.expiresAt > r.requestedAt && r.expiresAt - r.requestedAt <= MAX_GRANT_LIFETIME_MS;
-}
-function delegationScopeValid(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const s = value;
-  return Object.keys(s).length === 3 && typeof s.memberId === "string" && ID_PATTERN.test(s.memberId) && typeof s.guestSubject === "string" && ID_PATTERN.test(s.guestSubject) && Number.isSafeInteger(s.memberVersion) && s.memberVersion >= 1;
-}
-var STUN_HOST_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
-function isAgentNetStunHost(value) {
-  if (typeof value !== "string" || value.length === 0 || value.length > 253) return false;
-  const labels = value.split(".");
-  if (!labels.every((label) => STUN_HOST_LABEL.test(label))) return false;
-  if (!labels.every((label) => /^\d+$/.test(label))) return true;
-  return labels.length === 4 && labels.every((label) => Number(label) <= 255 && (label === "0" || !label.startsWith("0")));
-}
-function agentNetStunServer(apiBase, info) {
-  if (!info || typeof info !== "object") return null;
-  const { udpPort, stunHost } = info;
-  if (typeof udpPort !== "number" || !Number.isInteger(udpPort) || udpPort < 1 || udpPort > 65535) return null;
-  if (isAgentNetStunHost(stunHost)) return stunHost + ":" + udpPort;
+var PEER_ATTACHMENT_STREAM_WINDOW = 3;
+async function uploadPeerAttachment(metadata, read, invoke, check2, onProgress, stream = false) {
+  check2();
+  const { ticket } = await invoke({ op: "begin", ...metadata });
+  if (typeof ticket !== "string" || !/^[a-f0-9-]{36}$/.test(ticket))
+    throw new Error("INVALID_PEER_ATTACHMENT");
+  const window = stream ? PEER_ATTACHMENT_STREAM_WINDOW : 1;
+  const writeTimeoutMs = stream ? 15e3 * window : void 0;
+  const inFlight = [];
+  let failed = false;
+  const settleOldest = async () => {
+    const end = await inFlight.shift();
+    onProgress?.(end);
+  };
   try {
-    return new URL(apiBase).hostname + ":" + udpPort;
-  } catch {
-    return null;
+    for (let offset = 0; offset < metadata.size; offset += 1024 * 1024) {
+      check2();
+      const end = Math.min(offset + 1024 * 1024, metadata.size);
+      const data = await read(offset, end - offset);
+      check2();
+      while (inFlight.length >= window || failed && inFlight.length)
+        await settleOldest();
+      const write = (stream ? invoke({ op: "write", ticket, offset }, writeTimeoutMs, data) : invoke({ op: "write", ticket, offset, data })).then(() => end);
+      write.catch(() => {
+        failed = true;
+      });
+      inFlight.push(write);
+    }
+    while (inFlight.length) await settleOldest();
+    check2();
+    await invoke(
+      { op: "finish", ticket },
+      peerAttachmentFinishTimeoutMs(metadata.size)
+    );
+    check2();
+    return buildPeerAttachmentRef({ ...metadata, ticket });
+  } catch (error) {
+    void invoke({ op: "cancel", ticket }).catch(() => {
+    });
+    throw error;
   }
 }
-function certificatePayload(c) {
-  return JSON.stringify([
-    "cindy-agent-net/certificate/2",
-    c.v,
-    c.networkId,
-    c.subject,
-    c.deviceId,
-    c.signingKey,
-    c.transportKey,
-    c.role,
-    c.issuedAt,
-    c.expiresAt,
-    c.serial
-  ]);
-}
-function certificatePolicyValid(value, now2 = Date.now()) {
-  if (!value || typeof value !== "object") return false;
-  const c = value;
-  const id = (v) => typeof v === "string" && ID_PATTERN.test(v);
-  const key3 = (v) => typeof v === "string" && KEY_PATTERN.test(v) && /[AEIMQUYcgkosw048]$/.test(v);
-  const time2 = (v) => Number.isSafeInteger(v) && Number(v) >= 0;
-  return Object.keys(c).length === 11 && c.v === 2 && id(c.networkId) && id(c.subject) && id(c.deviceId) && id(c.serial) && key3(c.signingKey) && key3(c.transportKey) && ["owner", "member"].includes(c.role) && time2(c.issuedAt) && time2(c.expiresAt) && c.issuedAt <= now2 + 3e4 && c.expiresAt > now2 && c.expiresAt > c.issuedAt && (c.networkId.startsWith("private:") || c.expiresAt - c.issuedAt <= CERT_LIFETIME_MS) && typeof c.signature === "string";
-}
-function guestRequestPath(path, networkId, delegationId) {
-  return JSON.stringify(["cindy-agent-net/guest-request/2", path, networkId, delegationId]);
-}
-function requestPayload(method, path, bodyHash, p) {
-  return JSON.stringify(["cindy-agent-net/request/2", method.toUpperCase(), path, bodyHash, p.at, p.nonce]);
-}
-function encodeDatagrams(deviceId, datagrams) {
-  if (!ID_PATTERN.test(deviceId)) throw new Error("INVALID_DATAGRAM_FRAME");
-  const id = Uint8Array.from(deviceId, (character) => character.charCodeAt(0));
-  if (!ID_PATTERN.test(deviceId) || id.length > 255 || datagrams.length === 0) throw new Error("INVALID_DATAGRAM_FRAME");
-  let size = 2 + id.length;
-  for (const packet of datagrams) {
-    if (packet.length === 0 || packet.length > 65507) throw new Error("INVALID_DATAGRAM_FRAME");
-    size += 2 + packet.length;
-  }
-  if (size > MAX_FRAME_BYTES) throw new Error("INVALID_DATAGRAM_FRAME");
-  const frame = new Uint8Array(size);
-  frame[0] = 1;
-  frame[1] = id.length;
-  frame.set(id, 2);
-  let at = 2 + id.length;
-  for (const packet of datagrams) {
-    frame[at++] = packet.length >>> 8;
-    frame[at++] = packet.length & 255;
-    frame.set(packet, at);
-    at += packet.length;
-  }
-  return frame;
-}
-function decodeDatagrams(frame) {
-  if (frame.length < 5 || frame.length > MAX_FRAME_BYTES || frame[0] !== 1 || frame[1] === 0) return null;
-  let at = 2 + frame[1];
-  if (at >= frame.length) return null;
-  const encodedId = frame.subarray(2, at);
-  if (encodedId.some((byte) => byte > 127)) return null;
-  const deviceId = String.fromCharCode(...encodedId);
-  if (!ID_PATTERN.test(deviceId)) return null;
-  const datagrams = [];
-  while (at < frame.length) {
-    if (at + 2 > frame.length) return null;
-    const length = frame[at] * 256 + frame[at + 1];
-    at += 2;
-    if (length === 0 || length > 65507 || at + length > frame.length) return null;
-    datagrams.push(frame.subarray(at, at + length));
-    at += length;
-  }
-  return datagrams.length ? { deviceId, datagrams } : null;
-}
+
+// ../../packages/device-link/src/filePeerRuntime.ts
+var RPC_BODY_MAX_BYTES = 1024 * 1024;
+
+// ../../packages/device-link/src/filePeer.ts
+var FILE_PEER_CHANNEL = "device-link:file-peer";
+var FILE_PEER_RANGE_BYTES = 1024 * 1024;
+var FILE_PEER_CHUNK_BYTES = 16 * 1024;
+var FILE_PEER_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+var FILE_PEER_IDLE_MS = 5 * 6e4;
+var FILE_PEER_WRITE_BATCH_BYTES = 256 * 1024;
+var FILE_PEER_STREAM_RPC_MAX_TIMEOUT_MS = 60 * 6e4;
+var STREAM_RPC_MAX_PAYLOAD = 4 * 1024 * 1024;
+var STREAM_RPC_MAX_BODY_BASE64 = Math.ceil(RPC_BODY_MAX_BYTES / 3) * 4;
 
 // ../../packages/device-link-protocol/src/sharedTask.ts
 var SHARED_TASK_RELAY_CAPABILITY = "shared-task-v2";
@@ -414,7 +522,7 @@ function parseProviderShareScope(value, withSource = false) {
 
 // ../../packages/device-link-protocol/src/protocol.ts
 var PROTOCOL_VERSION = 1;
-var MAX_FRAME_BYTES2 = 2 * 1024 * 1024;
+var MAX_FRAME_BYTES = 2 * 1024 * 1024;
 var WS_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
 var ROUTED_KINDS = /* @__PURE__ */ new Set([
   "link-open",
@@ -455,6 +563,9 @@ function parseProviderSharePeer(value) {
     return null;
   }
 }
+function isProviderSharePeer(value) {
+  return parseProviderSharePeer(value) !== null;
+}
 
 // ../../packages/device-link/src/sharedTaskPeer.ts
 function key2(peer) {
@@ -483,18 +594,17 @@ function parseSharedTaskPeer(value) {
     return null;
   }
 }
+function isSharedTaskPeer(value) {
+  return parseSharedTaskPeer(value) !== null;
+}
+
+// ../../packages/device-link/src/protocol.ts
+function isScopedPeer(value) {
+  return isSharedTaskPeer(value) || isProviderSharePeer(value);
+}
 
 // ../../packages/device-link/src/sessionDeletion.ts
 var SESSION_DELETE_STATUS_CHANNEL = "local-db:sessions:delete-status:v1";
-
-// ../../packages/device-link/src/attachmentOssRef.ts
-var ATTACH_OSS_SCHEME = "cindy-oss-attach";
-var LEGACY_ATTACH_OSS_SCHEME = "xdt-oss-attach";
-var ATTACH_OSS_PREFIX = `${ATTACH_OSS_SCHEME}://m/`;
-var LEGACY_ATTACH_OSS_PREFIX = `${LEGACY_ATTACH_OSS_SCHEME}://m/`;
-
-// ../../packages/device-link/src/peerAttachment.ts
-var OSS_ATTACHMENT_MAX_BYTES = 2 * 1024 ** 3;
 
 // ../../packages/device-link/src/composerDraft.ts
 var COMPOSER_DRAFT_GET_CHANNEL = "maker:composer-draft:get";
@@ -505,20 +615,6 @@ var COMPOSER_DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1e3;
 var COMPOSER_DRAFT_ATTACHMENT_PREUPLOAD_MAX_BYTES = 20 * 1024 * 1024;
 var COMPOSER_DRAFT_MUTATE_TIMEOUT_MS = 3e4;
 var COMPOSER_DRAFT_UNSUPPORTED_PEER_TTL_MS = 15 * 6e4;
-
-// ../../packages/device-link/src/filePeerRuntime.ts
-var RPC_BODY_MAX_BYTES = 1024 * 1024;
-
-// ../../packages/device-link/src/filePeer.ts
-var FILE_PEER_CHANNEL = "device-link:file-peer";
-var FILE_PEER_RANGE_BYTES = 1024 * 1024;
-var FILE_PEER_CHUNK_BYTES = 16 * 1024;
-var FILE_PEER_MAX_BYTES = 2 * 1024 * 1024 * 1024;
-var FILE_PEER_IDLE_MS = 5 * 6e4;
-var FILE_PEER_WRITE_BATCH_BYTES = 256 * 1024;
-var FILE_PEER_STREAM_RPC_MAX_TIMEOUT_MS = 60 * 6e4;
-var STREAM_RPC_MAX_PAYLOAD = 4 * 1024 * 1024;
-var STREAM_RPC_MAX_BODY_BASE64 = Math.ceil(RPC_BODY_MAX_BYTES / 3) * 4;
 
 // ../../packages/device-link/src/machineStatus.ts
 var MACHINE_STATUS_CHANNEL = "maker:machine:status";
@@ -2100,7 +2196,7 @@ function parseRelayJoinLink(value) {
 var RELAY_ACCOUNT_JOIN_TTL_MS = 10 * 60 * 1e3;
 var RELAY_ACCOUNT_INVITE_WAIT_MS = 45 * 1e3;
 var RELAY_ACCOUNT_ACK_WAIT_MS = 12 * 1e3;
-var ID_PATTERN2 = /^[A-Za-z0-9._:-]{1,128}$/;
+var ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 var RELAY_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 var MAX_ENTRIES = 32;
 function isRecord(value) {
@@ -2113,7 +2209,7 @@ function time(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 function parseOffer(ownerDeviceId, raw) {
-  if (!ID_PATTERN2.test(ownerDeviceId) || !isRecord(raw)) return null;
+  if (!ID_PATTERN.test(ownerDeviceId) || !isRecord(raw)) return null;
   const ownerDeviceName = text(raw.ownerDeviceName, 128);
   const relayId = typeof raw.relayId === "string" && RELAY_ID_PATTERN.test(raw.relayId) ? raw.relayId : null;
   const name = text(raw.name, 64);
@@ -2141,12 +2237,12 @@ function parseRelayAccountOffers(value) {
   });
 }
 function parseRequest(deviceId, raw) {
-  if (!ID_PATTERN2.test(deviceId) || !isRecord(raw)) return null;
+  if (!ID_PATTERN.test(deviceId) || !isRecord(raw)) return null;
   const requestId = typeof raw.requestId === "string" && RELAY_ID_PATTERN.test(raw.requestId) ? raw.requestId : null;
   const deviceName = text(raw.deviceName, 128);
   const platform = text(raw.platform, 32);
   const relayId = typeof raw.relayId === "string" && RELAY_ID_PATTERN.test(raw.relayId) ? raw.relayId : null;
-  const ownerDeviceId = typeof raw.ownerDeviceId === "string" && ID_PATTERN2.test(raw.ownerDeviceId) ? raw.ownerDeviceId : null;
+  const ownerDeviceId = typeof raw.ownerDeviceId === "string" && ID_PATTERN.test(raw.ownerDeviceId) ? raw.ownerDeviceId : null;
   const createdAt = time(raw.createdAt);
   if (!requestId || !deviceName || !platform || !relayId || !ownerDeviceId || !createdAt || !isRelayPublicKey(raw.publicKey)) return null;
   return { requestId, deviceId, deviceName, platform, relayId, ownerDeviceId, publicKey: raw.publicKey, createdAt };
@@ -2172,7 +2268,7 @@ function parseRelayAccountJoinBoard(value, now2) {
   }
   const invites = isRecord(value.invites) ? Object.entries(value.invites).slice(0, MAX_ENTRIES) : [];
   for (const [deviceId, raw] of invites) {
-    const invite = ID_PATTERN2.test(deviceId) ? parseInvite(raw) : null;
+    const invite = ID_PATTERN.test(deviceId) ? parseInvite(raw) : null;
     if (invite && invite.expiresAt > now2) board.invites[deviceId] = invite;
   }
   return board;
@@ -2243,6 +2339,365 @@ function concatBytes(parts) {
     offset += part.length;
   }
   return result;
+}
+
+// native/portable/directAttachment.ts
+async function directAttachment(socket, device, bytes, metadata, invoke, current, progress, diagnose = () => {
+}) {
+  if (!device || isScopedPeer(device) || device.startsWith("guest:") || bytes.length !== metadata.size || !bytes.length || bytes.length > 30 * 1024 * 1024 || !/^[a-f0-9]{64}$/.test(metadata.sha256)) {
+    throw new Error("INVALID_PEER_ATTACHMENT");
+  }
+  let active = true;
+  const encrypted = () => socket.supports(device) && socket.pathTo(device) !== null;
+  const check2 = () => {
+    current();
+    if (!active || !encrypted() || socket.pathTo(device) !== "direct") throw new Error("FILE_PEER_UNAVAILABLE");
+  };
+  const cleanup = () => {
+    if (!encrypted()) throw new Error("FILE_PEER_UNAVAILABLE");
+  };
+  const call = async (request, guard = check2) => {
+    guard();
+    return invoke(request, guard);
+  };
+  const fallback = (code) => {
+    current();
+    diagnose("fallback", code);
+    return "";
+  };
+  let connection;
+  try {
+    check2();
+    const caps = await call({ action: "caps" });
+    if (caps?.version !== 1 || caps.streamTransport !== true || caps.attachments !== true || !canSendPeerAttachment(caps, bytes.length) || caps.maxBytes !== void 0 && (!Number.isSafeInteger(caps.maxBytes) || caps.maxBytes < bytes.length)) return fallback("FILE_PEER_UNSUPPORTED");
+    const opened = await call({ action: "stream-open" });
+    if (typeof opened?.connection !== "string" || !/^[a-f0-9-]{36}$/.test(opened.connection)) return fallback("FILE_PEER_ANSWER");
+    connection = opened.connection;
+    const result = await uploadPeerAttachment(metadata, async (offset, length) => {
+      check2();
+      const data = toBase64Url(bytes.subarray(offset, offset + length)).replace(/-/g, "+").replace(/_/g, "/");
+      return data + "=".repeat((4 - data.length % 4) % 4);
+    }, async (request, timeoutMs, body) => {
+      const payload = JSON.stringify({ channel: FILE_PEER_CHANNEL, args: [{ action: "attachment", connection, request }] });
+      const raw = await call({ action: "stream-rpc", connection, payload, timeoutMs, body }, request.op === "cancel" ? cleanup : check2);
+      const reply = JSON.parse(raw);
+      if (reply?.ok !== true) throw new Error("FILE_PEER_UPLOAD");
+      return reply.result;
+    }, check2, (loaded) => {
+      check2();
+      progress(loaded, bytes.length);
+    }, caps.streamAttachments === true);
+    diagnose("direct", "OK");
+    return result;
+  } catch (error) {
+    const code = error?.code ?? (error instanceof Error ? error.message : "");
+    return fallback([
+      "FILE_PEER_UNAVAILABLE",
+      "FILE_PEER_UPLOAD",
+      "INVALID_PEER_ATTACHMENT",
+      "FILE_PEER_EXPIRED",
+      "ACCESS_REVOKED",
+      "INVOKE_TIMEOUT"
+    ].includes(code) ? code : "FILE_PEER_RPC_FAILED");
+  } finally {
+    active = false;
+    if (connection) void call({ action: "close", connection }, cleanup).catch(() => {
+    });
+  }
+}
+
+// ../../packages/agent-net-protocol/src/sharingOrigins.ts
+function stripTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
+  return value.slice(0, end);
+}
+
+// ../../packages/agent-net-protocol/src/mediaRoute.ts
+var MEDIA_PLAINTEXT_CHUNK_BYTES = 1024 * 1024;
+var MEDIA_ENCRYPTED_HEADER_BYTES = 221;
+var MEDIA_TRANSFER_DIRECT = "direct-v1";
+var MEDIA_TRANSFER_HEADER = "x-agent-net-media-transfer";
+function directMediaRequestValid(value) {
+  if (!value || typeof value !== "object") return false;
+  const request = value;
+  if (!["GET", "PUT", "POST"].includes(request.method) || typeof request.url !== "string" || request.url.length > 4096 || !Number.isSafeInteger(request.expiresAt) || !request.headers || typeof request.headers !== "object" || Array.isArray(request.headers)) return false;
+  const headers = Object.entries(request.headers);
+  if (headers.length > 16 || !headers.every(([name, header]) => /^[A-Za-z0-9-]{1,64}$/.test(name) && typeof header === "string" && header.length <= 1024 && !/[\r\n]/.test(header) && !["authorization", "cookie", "host"].includes(name.toLowerCase()))) return false;
+  try {
+    const url = new URL(request.url);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password && !url.hash;
+  } catch {
+    return false;
+  }
+}
+var DIRECT_ACCELERATE_PREFERENCE_TTL_MS = 30 * 6e4;
+var DIRECT_READ_HEDGE_DELAY_MS = 1500;
+var DIRECT_UPLOAD_DEFAULT_TIMEOUT_MS = 6e5;
+var DIRECT_UPLOAD_FALLBACK_TIMEOUT_MS = 6e4;
+var DIRECT_UPLOAD_PRIMARY_CUTOFF_MIN_MS = 6e3;
+var DIRECT_UPLOAD_PRIMARY_CUTOFF_MAX_MS = 15e3;
+var DIRECT_UPLOAD_SLOW_FLOOR_BYTES_PER_SEC = 128 * 1024;
+var DIRECT_UPLOAD_SLOW_SAMPLE_MIN_MS = 2500;
+var DIRECT_UPLOAD_PROBE_THRESHOLD_BYTES = 2 * MEDIA_PLAINTEXT_CHUNK_BYTES;
+var DIRECT_UPLOAD_PROBE_CHUNK_BYTES = MEDIA_ENCRYPTED_HEADER_BYTES + MEDIA_PLAINTEXT_CHUNK_BYTES + 16;
+function isAllowedDirectProtocol(url, allowHttp) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || allowHttp && parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+function parseDirectMediaGrant(value, allowHttp) {
+  const envelope = value && typeof value === "object" ? value : null;
+  if (!envelope || !directMediaRequestValid(envelope.request)) throw new Error("INVALID_DIRECT_MEDIA_REQUEST");
+  if (!isAllowedDirectProtocol(envelope.request.url, allowHttp)) throw new Error("INSECURE_DIRECT_MEDIA_REQUEST");
+  const request = envelope.request;
+  const candidate = envelope.accelerate;
+  if (directMediaRequestValid(candidate) && isAllowedDirectProtocol(candidate.url, allowHttp) && candidate.method === request.method && candidate.url !== request.url) {
+    return {
+      request,
+      accelerate: candidate,
+      ...envelope.preferAccelerate === true ? { preferAccelerate: true } : {}
+    };
+  }
+  return { request };
+}
+function directUploadPrimaryCutoffMs(bytes) {
+  const scaled = Math.ceil(Math.max(1, bytes) / DIRECT_UPLOAD_SLOW_FLOOR_BYTES_PER_SEC) * 1e3;
+  return Math.min(DIRECT_UPLOAD_PRIMARY_CUTOFF_MAX_MS, Math.max(DIRECT_UPLOAD_PRIMARY_CUTOFF_MIN_MS, scaled));
+}
+function isSlowDirectUpload(bytes, elapsedMs) {
+  if (elapsedMs < DIRECT_UPLOAD_SLOW_SAMPLE_MIN_MS) return false;
+  return bytes * 1e3 / elapsedMs < DIRECT_UPLOAD_SLOW_FLOOR_BYTES_PER_SEC;
+}
+var DirectMediaRouteState = class {
+  constructor(now2 = Date.now) {
+    __publicField(this, "now", now2);
+    __publicField(this, "accelerateUntil", 0);
+    __publicField(this, "suppressAccelerateUntil", 0);
+    __publicField(this, "primaryCalibrated", false);
+    __publicField(this, "resetGeneration", 0);
+  }
+  get generation() {
+    return this.resetGeneration;
+  }
+  prefersAccelerate(serverHint = false) {
+    const current = this.now();
+    if (current < this.suppressAccelerateUntil) return false;
+    if (current < this.accelerateUntil) return true;
+    return serverHint === true;
+  }
+  shouldProbeFirstChunk(serverHint = false) {
+    return !this.primaryCalibrated && !this.prefersAccelerate(serverHint);
+  }
+  preferAccelerate() {
+    this.accelerateUntil = this.now() + DIRECT_ACCELERATE_PREFERENCE_TTL_MS;
+    this.suppressAccelerateUntil = 0;
+    this.primaryCalibrated = false;
+  }
+  noteAccelerateHealthy() {
+    const current = this.now();
+    if (current < this.accelerateUntil) {
+      this.accelerateUntil = current + DIRECT_ACCELERATE_PREFERENCE_TTL_MS;
+    }
+    this.suppressAccelerateUntil = 0;
+  }
+  notePrimaryHealthy() {
+    this.primaryCalibrated = true;
+    this.accelerateUntil = 0;
+  }
+  notePrimarySlow() {
+    if (this.now() < this.suppressAccelerateUntil) {
+      this.primaryCalibrated = true;
+      return;
+    }
+    this.preferAccelerate();
+  }
+  notePrimaryUploadOutcome(bytes, elapsedMs, hasAccelerate) {
+    if (hasAccelerate && isSlowDirectUpload(bytes, elapsedMs)) {
+      this.notePrimarySlow();
+      return;
+    }
+    this.notePrimaryHealthy();
+  }
+  clearAccelerate() {
+    this.accelerateUntil = 0;
+    this.suppressAccelerateUntil = this.now() + DIRECT_ACCELERATE_PREFERENCE_TTL_MS;
+  }
+  reset() {
+    this.accelerateUntil = 0;
+    this.suppressAccelerateUntil = 0;
+    this.primaryCalibrated = false;
+    this.resetGeneration += 1;
+  }
+};
+
+// ../../packages/agent-net-protocol/src/index.ts
+var MAX_FRAME_BYTES2 = 64 * 1024;
+var MAX_CONTROL_BYTES = 1024 * 1024;
+var MAX_MEDIA_OBJECT_BYTES = 2 * 1024 * 1024 * 1024 + MAX_FRAME_BYTES2;
+var MAX_MEDIA_BINARY_CHUNK_BYTES = 8 * 1024 * 1024;
+function buildAgentNetMediaKey(value) {
+  let key3 = `agent-net-v3/${value.slot}/${encodeURIComponent(value.networkId)}/${value.grantId ?? "-"}/${value.id}/${value.headerSha256}/${encodeURIComponent(value.contentType)}`;
+  if (value.sharedTask) {
+    const { sharedTaskId, deviceId } = value.sharedTask;
+    if (![sharedTaskId, deviceId].every((id) => /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id))) throw new Error("INVALID_MEDIA_SCOPE");
+    const receipt = Array.from(key3, (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+    key3 = `cindy/device-link/shared-task/${sharedTaskId}/${deviceId}/an3-${receipt}`;
+  }
+  if (!parseAgentNetMediaKey(key3)) throw new Error("INVALID_MEDIA_KEY");
+  return key3;
+}
+function parseAgentNetMediaKey(key3) {
+  if (key3.length > 4096) return null;
+  let sharedTask;
+  const scoped = /^cindy\/device-link\/shared-task\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/an3-((?:[0-9a-f]{2})+)$/.exec(key3);
+  if (scoped) {
+    const bytes = scoped[3].match(/../g).map((pair) => parseInt(pair, 16));
+    if (bytes.some((value) => value < 33 || value > 126)) return null;
+    key3 = String.fromCharCode(...bytes);
+    sharedTask = { sharedTaskId: scoped[1], deviceId: scoped[2] };
+  }
+  const match = /^agent-net-v3\/([0-9a-f-]{36})\/([^/]{1,384})\/(-|[0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f]{64})\/([^/]{1,512})$/.exec(key3);
+  if (!match) return null;
+  try {
+    const contentType = decodeURIComponent(match[6]), networkId = decodeURIComponent(match[2]);
+    if (!ID_PATTERN2.test(networkId)) return null;
+    if (!/^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+(?:;[\x20-\x7e]*)?$/.test(contentType) || contentType.length > 128) return null;
+    return {
+      slot: match[1],
+      networkId,
+      ...match[3] !== "-" ? { grantId: match[3] } : {},
+      id: match[4],
+      headerSha256: match[5],
+      contentType,
+      ...sharedTask ? { sharedTask } : {}
+    };
+  } catch {
+    return null;
+  }
+}
+var MEDIA_NETWORK_QUOTA_BYTES = 8 * 1024 * 1024 * 1024;
+var CERT_LIFETIME_MS = 14 * 24 * 60 * 60 * 1e3;
+var PRIVATE_MEMBERSHIP_EXPIRES_AT = Number.MAX_SAFE_INTEGER;
+var MAX_GRANT_LIFETIME_MS = 30 * 60 * 1e3;
+var ID_PATTERN2 = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
+var KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+function delegationPrincipalMatches(a, b) {
+  return a.id === b.id && a.kind === b.kind && a.networkId === b.networkId && a.resourceId === b.resourceId && a.hostDeviceId === b.hostDeviceId && a.guestDeviceId === b.guestDeviceId && a.guestSigningKey === b.guestSigningKey && a.guestTransportKey === b.guestTransportKey && a.issuerCertificate.signingKey === b.issuerCertificate.signingKey && a.issuerCertificate.transportKey === b.issuerCertificate.transportKey && a.scope?.memberId === b.scope?.memberId && a.scope?.guestSubject === b.scope?.guestSubject && a.scope?.memberVersion === b.scope?.memberVersion;
+}
+function delegationEndpointCertificate(d2, deviceId, now2 = Date.now()) {
+  if (deviceId === d2.hostDeviceId) return d2.issuerCertificate;
+  return d2.executors?.find((e) => e.certificate.deviceId === deviceId && e.expiresAt > now2)?.certificate;
+}
+function delegationVisibleTo(d2, identity, own) {
+  if (own) return delegationPrincipalMatches(d2, own) && d2.guestDeviceId === identity.deviceId && d2.guestSigningKey === identity.signingKey && d2.guestTransportKey === identity.transportKey;
+  const endpoint3 = delegationEndpointCertificate(d2, identity.deviceId);
+  return endpoint3?.signingKey === identity.signingKey && endpoint3.transportKey === identity.transportKey;
+}
+function delegationRequestPolicyValid(value, host, now2 = Date.now()) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const r = value;
+  const id = (v) => typeof v === "string" && ID_PATTERN2.test(v);
+  const key3 = (v) => typeof v === "string" && KEY_PATTERN.test(v) && /[AEIMQUYcgkosw048]$/.test(v);
+  return Object.keys(r).length === 11 && id(r.id) && (r.kind === "shared-task" || r.kind === "provider-share") && r.hostDeviceId === host.deviceId && r.networkId === host.networkId && id(r.resourceId) && id(r.guestDeviceId) && key3(r.guestSigningKey) && key3(r.guestTransportKey) && delegationScopeValid(r.scope) && Number.isSafeInteger(r.requestedAt) && r.requestedAt >= 0 && r.requestedAt <= now2 + 3e4 && Number.isSafeInteger(r.expiresAt) && r.expiresAt > now2 && r.expiresAt > r.requestedAt && r.expiresAt - r.requestedAt <= MAX_GRANT_LIFETIME_MS;
+}
+function delegationScopeValid(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const s = value;
+  return Object.keys(s).length === 3 && typeof s.memberId === "string" && ID_PATTERN2.test(s.memberId) && typeof s.guestSubject === "string" && ID_PATTERN2.test(s.guestSubject) && Number.isSafeInteger(s.memberVersion) && s.memberVersion >= 1;
+}
+var STUN_HOST_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+function isAgentNetStunHost(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 253) return false;
+  const labels = value.split(".");
+  if (!labels.every((label) => STUN_HOST_LABEL.test(label))) return false;
+  if (!labels.every((label) => /^\d+$/.test(label))) return true;
+  return labels.length === 4 && labels.every((label) => Number(label) <= 255 && (label === "0" || !label.startsWith("0")));
+}
+function agentNetStunServer(apiBase, info) {
+  if (!info || typeof info !== "object") return null;
+  const { udpPort, stunHost } = info;
+  if (typeof udpPort !== "number" || !Number.isInteger(udpPort) || udpPort < 1 || udpPort > 65535) return null;
+  if (isAgentNetStunHost(stunHost)) return stunHost + ":" + udpPort;
+  try {
+    return new URL(apiBase).hostname + ":" + udpPort;
+  } catch {
+    return null;
+  }
+}
+function certificatePayload(c) {
+  return JSON.stringify([
+    "cindy-agent-net/certificate/2",
+    c.v,
+    c.networkId,
+    c.subject,
+    c.deviceId,
+    c.signingKey,
+    c.transportKey,
+    c.role,
+    c.issuedAt,
+    c.expiresAt,
+    c.serial
+  ]);
+}
+function certificatePolicyValid(value, now2 = Date.now()) {
+  if (!value || typeof value !== "object") return false;
+  const c = value;
+  const id = (v) => typeof v === "string" && ID_PATTERN2.test(v);
+  const key3 = (v) => typeof v === "string" && KEY_PATTERN.test(v) && /[AEIMQUYcgkosw048]$/.test(v);
+  const time2 = (v) => Number.isSafeInteger(v) && Number(v) >= 0;
+  return Object.keys(c).length === 11 && c.v === 2 && id(c.networkId) && id(c.subject) && id(c.deviceId) && id(c.serial) && key3(c.signingKey) && key3(c.transportKey) && ["owner", "member"].includes(c.role) && time2(c.issuedAt) && time2(c.expiresAt) && c.issuedAt <= now2 + 3e4 && c.expiresAt > now2 && c.expiresAt > c.issuedAt && (c.networkId.startsWith("private:") || c.expiresAt - c.issuedAt <= CERT_LIFETIME_MS) && typeof c.signature === "string";
+}
+function guestRequestPath(path, networkId, delegationId) {
+  return JSON.stringify(["cindy-agent-net/guest-request/2", path, networkId, delegationId]);
+}
+function requestPayload(method, path, bodyHash, p) {
+  return JSON.stringify(["cindy-agent-net/request/2", method.toUpperCase(), path, bodyHash, p.at, p.nonce]);
+}
+function encodeDatagrams(deviceId, datagrams) {
+  if (!ID_PATTERN2.test(deviceId)) throw new Error("INVALID_DATAGRAM_FRAME");
+  const id = Uint8Array.from(deviceId, (character) => character.charCodeAt(0));
+  if (!ID_PATTERN2.test(deviceId) || id.length > 255 || datagrams.length === 0) throw new Error("INVALID_DATAGRAM_FRAME");
+  let size = 2 + id.length;
+  for (const packet of datagrams) {
+    if (packet.length === 0 || packet.length > 65507) throw new Error("INVALID_DATAGRAM_FRAME");
+    size += 2 + packet.length;
+  }
+  if (size > MAX_FRAME_BYTES2) throw new Error("INVALID_DATAGRAM_FRAME");
+  const frame = new Uint8Array(size);
+  frame[0] = 1;
+  frame[1] = id.length;
+  frame.set(id, 2);
+  let at = 2 + id.length;
+  for (const packet of datagrams) {
+    frame[at++] = packet.length >>> 8;
+    frame[at++] = packet.length & 255;
+    frame.set(packet, at);
+    at += packet.length;
+  }
+  return frame;
+}
+function decodeDatagrams(frame) {
+  if (frame.length < 5 || frame.length > MAX_FRAME_BYTES2 || frame[0] !== 1 || frame[1] === 0) return null;
+  let at = 2 + frame[1];
+  if (at >= frame.length) return null;
+  const encodedId = frame.subarray(2, at);
+  if (encodedId.some((byte) => byte > 127)) return null;
+  const deviceId = String.fromCharCode(...encodedId);
+  if (!ID_PATTERN2.test(deviceId)) return null;
+  const datagrams = [];
+  while (at < frame.length) {
+    if (at + 2 > frame.length) return null;
+    const length = frame[at] * 256 + frame[at + 1];
+    at += 2;
+    if (length === 0 || length > 65507 || at + length > frame.length) return null;
+    datagrams.push(frame.subarray(at, at + length));
+    at += length;
+  }
+  return datagrams.length ? { deviceId, datagrams } : null;
 }
 
 // ../../packages/agent-net/src/nativeMedia.ts
@@ -2497,24 +2952,24 @@ var SocketEvents = class {
 };
 
 // ../../packages/agent-net/src/scopedRoutes.ts
-function delegatedPeerKey(d, remote, deviceId) {
+function delegatedPeerKey(d2, remote, deviceId) {
   try {
-    if (remote === "host") return d.kind === "shared-task" ? sharedTaskHostPeer(d.resourceId, deviceId) : providerShareHostPeer(d.resourceId, deviceId);
-    if (!d.scope) return null;
-    return d.kind === "shared-task" ? sharedTaskGuestPeer(d.resourceId, d.scope.memberId, d.guestDeviceId) : providerShareGuestPeer(d.resourceId, d.scope.memberId, d.guestDeviceId);
+    if (remote === "host") return d2.kind === "shared-task" ? sharedTaskHostPeer(d2.resourceId, deviceId) : providerShareHostPeer(d2.resourceId, deviceId);
+    if (!d2.scope) return null;
+    return d2.kind === "shared-task" ? sharedTaskGuestPeer(d2.resourceId, d2.scope.memberId, d2.guestDeviceId) : providerShareGuestPeer(d2.resourceId, d2.scope.memberId, d2.guestDeviceId);
   } catch {
     return null;
   }
 }
-function delegatedPeerTarget(d, peer, localRole) {
-  const p = d.kind === "shared-task" ? parseSharedTaskPeer(peer) : parseProviderSharePeer(peer);
+function delegatedPeerTarget(d2, peer, localRole) {
+  const p = d2.kind === "shared-task" ? parseSharedTaskPeer(peer) : parseProviderSharePeer(peer);
   const resourceId = p && ("sharedTaskId" in p ? p.sharedTaskId : p.shareId);
-  if (!p || !d.scope || resourceId !== d.resourceId || p.role === localRole) return null;
+  if (!p || !d2.scope || resourceId !== d2.resourceId || p.role === localRole) return null;
   if (localRole === "guest") {
-    const endpoint3 = delegationEndpointCertificate(d, p.deviceId);
-    return endpoint3 ? { relayId: p.deviceId, transportKey: endpoint3.transportKey, delegation: d } : null;
+    const endpoint3 = delegationEndpointCertificate(d2, p.deviceId);
+    return endpoint3 ? { relayId: p.deviceId, transportKey: endpoint3.transportKey, delegation: d2 } : null;
   }
-  return p.role === "guest" && p.memberId === d.scope.memberId && p.deviceId === d.guestDeviceId ? { relayId: "guest:" + d.id, transportKey: d.guestTransportKey, delegation: d } : null;
+  return p.role === "guest" && p.memberId === d2.scope.memberId && p.deviceId === d2.guestDeviceId ? { relayId: "guest:" + d2.id, transportKey: d2.guestTransportKey, delegation: d2 } : null;
 }
 var guestKinds = /* @__PURE__ */ new Set(["link-open", "link-close", "invoke", "push"]);
 var hostKinds = /* @__PURE__ */ new Set(["link-accept", "link-close", "invoke-result", "push"]);
@@ -2780,9 +3235,9 @@ function isCount(value) {
 }
 function isFrame(value, lane) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const { m, c, p, r, b, o, z, i, x, y } = value;
-  if (x !== void 0) return c === "control" && lane === "control" && m === void 0 && z === void 0 && isCount(x) && x > 0;
-  return (c === "control" || c === "request" || c === "result" || c === "push") && (p === void 0 || Array.isArray(p) && p.length === SESSION_LANES.length && p.every(isCount)) && (r === void 0 || isCount(r)) && (b === void 0 || isCount(b)) && (o === void 0 || o === 1 && c === "request" && lane === "background") && (z === void 0 || m === void 0 && Array.isArray(z) && z.length === 2 && z.every(isCount) && z[1] <= MAX_SESSION_MESSAGE_BYTES) && (i === void 0 || z !== void 0 && c === "result" && typeof i === "string" && i.length <= 256) && (y === void 0 || z !== void 0 && Array.isArray(y) && y.length >= 2 && y.length <= MAX_BINARY_SEGMENTS + 1 && y.every(isCount) && y.reduce((total, part) => total + part, 0) === z[1]);
+  const { m, c, p, r, b, o, z: z2, i, x, y } = value;
+  if (x !== void 0) return c === "control" && lane === "control" && m === void 0 && z2 === void 0 && isCount(x) && x > 0;
+  return (c === "control" || c === "request" || c === "result" || c === "push") && (p === void 0 || Array.isArray(p) && p.length === SESSION_LANES.length && p.every(isCount)) && (r === void 0 || isCount(r)) && (b === void 0 || isCount(b)) && (o === void 0 || o === 1 && c === "request" && lane === "background") && (z2 === void 0 || m === void 0 && Array.isArray(z2) && z2.length === 2 && z2.every(isCount) && z2[1] <= MAX_SESSION_MESSAGE_BYTES) && (i === void 0 || z2 !== void 0 && c === "result" && typeof i === "string" && i.length <= 256) && (y === void 0 || z2 !== void 0 && Array.isArray(y) && y.length >= 2 && y.length <= MAX_BINARY_SEGMENTS + 1 && y.every(isCount) && y.reduce((total, part) => total + part, 0) === z2[1]);
 }
 var SessionLanes = class {
   constructor(options) {
@@ -3494,7 +3949,7 @@ var Frames = class {
         if (this.bytes < 4) return;
         const header = this.take(4);
         this.expected = new DataView(header.buffer, header.byteOffset, 4).getUint32(0, false);
-        if (this.expected < 1 || this.expected > MAX_FRAME_BYTES2) throw new Error("INVALID_FRAME_LENGTH");
+        if (this.expected < 1 || this.expected > MAX_FRAME_BYTES) throw new Error("INVALID_FRAME_LENGTH");
       }
       if (this.bytes < this.expected) return;
       const value = JSON.parse(decodeUtf8(this.take(this.expected)));
@@ -4114,13 +4569,13 @@ var AgentNetSocket = class extends SocketEvents {
     this.verified.set(value, window());
     return true;
   }
-  delegationValid(d) {
+  delegationValid(d2) {
     return this.verifiedWindow(
-      d,
-      () => !!this.options.bindings.verifyDelegation?.(this.options.client.rootPublicKey, d),
+      d2,
+      () => !!this.options.bindings.verifyDelegation?.(this.options.client.rootPublicKey, d2),
       () => ({
-        notBefore: Math.max(d.issuedAt, d.issuerCertificate.issuedAt) - 3e4,
-        expiresAt: Math.min(d.expiresAt, d.issuerCertificate.expiresAt)
+        notBefore: Math.max(d2.issuedAt, d2.issuerCertificate.issuedAt) - 3e4,
+        expiresAt: Math.min(d2.expiresAt, d2.issuerCertificate.expiresAt)
       })
     );
   }
@@ -4176,9 +4631,9 @@ var AgentNetSocket = class extends SocketEvents {
     this.keyIndex = null;
     if (grants) {
       this.delegations.clear();
-      if (this.options.client.delegation) this.ownDelegation = grants.find((d) => d.scope && delegationVisibleTo(d, this.options.client.identity, this.options.client.delegation) && this.delegationValid(d)) ?? null;
-      if (this.options.scoped && !this.options.client.delegation) for (const d of grants) {
-        if (d.scope && d.networkId === this.options.client.certificate.networkId && delegationVisibleTo(d, this.options.client.identity) && this.delegationValid(d)) this.delegations.set("guest:" + d.id, d);
+      if (this.options.client.delegation) this.ownDelegation = grants.find((d2) => d2.scope && delegationVisibleTo(d2, this.options.client.identity, this.options.client.delegation) && this.delegationValid(d2)) ?? null;
+      if (this.options.scoped && !this.options.client.delegation) for (const d2 of grants) {
+        if (d2.scope && d2.networkId === this.options.client.certificate.networkId && delegationVisibleTo(d2, this.options.client.identity) && this.delegationValid(d2)) this.delegations.set("guest:" + d2.id, d2);
       }
       const keys = /* @__PURE__ */ new Map();
       for (const id of this.peerIds()) {
@@ -4525,7 +4980,7 @@ var AgentNetSocket = class extends SocketEvents {
       wireGuard = void 0;
       handoffOnClose = true;
     }
-    if (utf8(text2).length > MAX_FRAME_BYTES2) throw new Error("PAYLOAD_TOO_LARGE");
+    if (utf8(text2).length > MAX_FRAME_BYTES) throw new Error("PAYLOAD_TOO_LARGE");
     const frame = JSON.parse(text2);
     if (frame.v !== PROTOCOL_VERSION) throw new Error("VERSION_MISMATCH");
     if (!this.ready) {
@@ -4622,7 +5077,7 @@ var AgentNetSocket = class extends SocketEvents {
       frame = projected;
       id = projected.dst;
     } else if (frame.sharedTask !== void 0 || frame.providerShare !== void 0) {
-      const match = [...this.delegations].find(([, d]) => this.authorized("guest:" + d.id) && frameMatchesDelegation(d, frame));
+      const match = [...this.delegations].find(([, d2]) => this.authorized("guest:" + d2.id) && frameMatchesDelegation(d2, frame));
       const projected = match && scopedFrame(match[1], frame, "host", this.deviceId);
       if (!match || !projected) {
         this.reject(frame, "FORBIDDEN");
@@ -4930,27 +5385,27 @@ var AgentNetSocket = class extends SocketEvents {
       wireGuard = void 0;
       handoffOnClose = true;
     }
-    const d = this.options.client.delegation ? this.ownDelegation : this.delegations.get(peer.deviceId);
-    if (this.options.client.delegation && !d) return;
+    const d2 = this.options.client.delegation ? this.ownDelegation : this.delegations.get(peer.deviceId);
+    if (this.options.client.delegation && !d2) return;
     const encodeFramed = (candidate) => {
-      if (d) {
-        const projected = scopedFrame(d, candidate, this.options.client.delegation ? "guest" : "host", this.options.client.delegation ? peer.deviceId : this.deviceId);
+      if (d2) {
+        const projected = scopedFrame(d2, candidate, this.options.client.delegation ? "guest" : "host", this.options.client.delegation ? peer.deviceId : this.deviceId);
         if (!projected) return null;
         candidate = projected;
       }
       const encoded = utf8(JSON.stringify(candidate));
-      if (encoded.length > MAX_FRAME_BYTES2) return null;
+      if (encoded.length > MAX_FRAME_BYTES) return null;
       const len = new Uint8Array(4);
       new DataView(len.buffer).setUint32(0, encoded.length, false);
       return concatBytes([len, encoded]);
     };
-    if (d) {
-      const projected = scopedFrame(d, frame, this.options.client.delegation ? "guest" : "host", this.options.client.delegation ? peer.deviceId : this.deviceId);
+    if (d2) {
+      const projected = scopedFrame(d2, frame, this.options.client.delegation ? "guest" : "host", this.options.client.delegation ? peer.deviceId : this.deviceId);
       if (!projected) return;
       frame = projected;
     }
     const body = utf8(JSON.stringify(frame));
-    if (body.length > MAX_FRAME_BYTES2) {
+    if (body.length > MAX_FRAME_BYTES) {
       this.reject(frame, "PAYLOAD_TOO_LARGE");
       return;
     }
@@ -4960,8 +5415,8 @@ var AgentNetSocket = class extends SocketEvents {
       this.reject(frame, "BACKPRESSURE");
       return;
     }
-    const prefix = new Uint8Array(4);
-    new DataView(prefix.buffer).setUint32(0, body.length, false);
+    const prefix2 = new Uint8Array(4);
+    new DataView(prefix2.buffer).setUint32(0, body.length, false);
     let channelGuard;
     if (wireGuard) {
       let replacementBytes = null;
@@ -4975,8 +5430,8 @@ var AgentNetSocket = class extends SocketEvents {
       channelGuard = createChannelSendGuard(wireGuard, replacementBytes);
     }
     try {
-      if (channelGuard || resend || handoffOnClose) peer.channel.send(concatBytes([prefix, body]), channelGuard, resend, handoffOnClose);
-      else peer.channel.send(concatBytes([prefix, body]));
+      if (channelGuard || resend || handoffOnClose) peer.channel.send(concatBytes([prefix2, body]), channelGuard, resend, handoffOnClose);
+      else peer.channel.send(concatBytes([prefix2, body]));
       if (this.bufferedAmount > DRAIN_LOW_WATER_BYTES) this.drainArmed = true;
     } catch (error) {
       if (!(error instanceof Error) || !error.message.includes("BACKPRESSURE")) throw error;
@@ -5032,9 +5487,9 @@ var AgentNetSocket = class extends SocketEvents {
     } });
   }
   fromPeer(peer, frame) {
-    const d = this.options.client.delegation ? this.ownDelegation : this.delegations.get(peer.deviceId);
-    if (this.options.client.delegation && !d) return;
-    if (d && frame.kind === "presence-changed") return;
+    const d2 = this.options.client.delegation ? this.ownDelegation : this.delegations.get(peer.deviceId);
+    if (this.options.client.delegation && !d2) return;
+    if (d2 && frame.kind === "presence-changed") return;
     if (frame.kind === "presence-changed") {
       const reported = frame.payload, view = this.roster.get(peer.deviceId);
       peer.info = {
@@ -5061,8 +5516,8 @@ var AgentNetSocket = class extends SocketEvents {
       });
       return;
     }
-    if (d) {
-      const projected = scopedFrame(d, frame, this.options.client.delegation ? "host" : "guest", this.options.client.delegation ? peer.deviceId : this.deviceId);
+    if (d2) {
+      const projected = scopedFrame(d2, frame, this.options.client.delegation ? "host" : "guest", this.options.client.delegation ? peer.deviceId : this.deviceId);
       if (!projected) return;
       if (frame.id && ["invoke-result", "link-accept"].includes(frame.kind)) this.sentRequests.delete(frame.id);
       this.deliver(projected);
@@ -5176,8 +5631,8 @@ function requestError(response, result, fallback) {
   let delay;
   if (retryAfter && (response.status === 429 || response.status === 503)) {
     const serverTime = Date.parse(response.headers.get("date") ?? "");
-    const ms = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1e3 : Date.parse(retryAfter) - (Number.isFinite(serverTime) ? serverTime : Date.now());
-    if (Number.isFinite(ms)) delay = Math.min(1500, Math.max(200, ms));
+    const ms2 = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1e3 : Date.parse(retryAfter) - (Number.isFinite(serverTime) ? serverTime : Date.now());
+    if (Number.isFinite(ms2)) delay = Math.min(1500, Math.max(200, ms2));
   }
   return new PortableAgentNetClientError(response.status, typeof code === "string" && /^[A-Z0-9_]{1,80}$/.test(code) ? code : fallback, delay);
 }
@@ -5291,8 +5746,8 @@ var PortableAgentNetClient = class {
     this.mediaRoute = options.mediaRoute ?? new DirectMediaRouteState(options.now ?? Date.now);
     this.seenRouteGeneration = this.mediaRoute.generation;
     this.identity = signer.identity;
-    const d = options.delegation;
-    if (!options.verifyCertificate(rootPublicKey, certificate) || !d && (certificate.deviceId !== this.identity.deviceId || certificate.signingKey !== this.identity.signingKey || certificate.transportKey !== this.identity.transportKey) || d && (!options.verifyDelegation?.(rootPublicKey, d) || d.guestDeviceId !== this.identity.deviceId || d.guestSigningKey !== this.identity.signingKey || d.guestTransportKey !== this.identity.transportKey || d.issuerCertificate.signature !== certificate.signature)) {
+    const d2 = options.delegation;
+    if (!options.verifyCertificate(rootPublicKey, certificate) || !d2 && (certificate.deviceId !== this.identity.deviceId || certificate.signingKey !== this.identity.signingKey || certificate.transportKey !== this.identity.transportKey) || d2 && (!options.verifyDelegation?.(rootPublicKey, d2) || d2.guestDeviceId !== this.identity.deviceId || d2.guestSigningKey !== this.identity.signingKey || d2.guestTransportKey !== this.identity.transportKey || d2.issuerCertificate.signature !== certificate.signature)) {
       throw new Error("IDENTITY_CERTIFICATE_MISMATCH");
     }
     this.activeCertificate = Object.freeze({ ...certificate });
@@ -6194,7 +6649,7 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
           size = 2 + id.length;
         };
         for (const packet of packets2) {
-          if (size + 2 + packet.length > MAX_FRAME_BYTES) flush();
+          if (size + 2 + packet.length > MAX_FRAME_BYTES2) flush();
           batch.push(packet);
           size += packet.length + 2;
         }
@@ -10077,7 +10532,7 @@ async function connect(configText, host) {
       },
       onRelayConnected: () => host.relayConnected?.(),
       bindings: {
-        createDiscovery: (options) => discovery(options, command, guard, host.createLan),
+        createDiscovery: (options) => yh(options, command, guard, host.createLan),
         verifyCertificate,
         // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
         // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.
@@ -10111,9 +10566,35 @@ async function connect(configText, host) {
     socket.on("close", (code) => host.close(code || 1006));
     socket.on("error", () => host.error());
     return {
-      send(text2) {
+      send(text2, beforeSend) {
         guard();
-        socket.send(text2);
+        if (!beforeSend) return socket.send(text2);
+        beforeSend();
+        socket.sendGuarded(text2, { replacement: null, isAuthorized: () => {
+          try {
+            guard();
+            beforeSend();
+            return true;
+          } catch {
+            return false;
+          }
+        } });
+      },
+      async direct(device, bytes, originalName, mimeType, sha256, invoke, current, progress) {
+        guard();
+        return directAttachment(
+          socket,
+          device,
+          bytes,
+          { size: bytes.length, originalName, mimeType, sha256 },
+          (request, check2) => invoke(device, request, () => {
+            guard();
+            check2();
+          }),
+          current,
+          progress,
+          (path, code) => host.attachmentRoute?.(path, code)
+        );
       },
       // Mobile's notifyMobileAgentNetNetworkChanged (agentNetRuntime.ts): a route change (lost and back, Wi-Fi <-> cellular) also
       // replaces the relay connection; both gather this phone's candidates again.
@@ -10122,12 +10603,16 @@ async function connect(configText, host) {
         if (routeChanged) socket.replaceRelayConnection();
         else socket.networkChanged();
       },
-      async upload(deviceId, encoded, contentType) {
-        guard();
+      async upload(deviceId, encoded, contentType, sha256, current, onProgress) {
+        const check2 = () => {
+          guard();
+          current();
+        };
+        check2();
         const bytes = fromBase64Url(encoded);
         if (bytes.length > 30 * 1024 * 1024) throw new Error("ATTACHMENT_TOO_LARGE");
         const directory = await client.directory();
-        guard();
+        check2();
         const recipient = directory.find((item) => item.certificate.deviceId === deviceId);
         if (!recipient) throw new Error("AGENT_NET_MEDIA_PEER_UNAVAILABLE");
         const result = await uploadNativeMedia(
@@ -10137,8 +10622,10 @@ async function connect(configText, host) {
           recipient.certificate.transportKey,
           bytes.length,
           async (offset, length) => bytes.slice(offset, offset + length),
-          { assertCurrent: guard }
+          { assertCurrent: check2, onProgress }
         );
+        check2();
+        if (result.sha256 !== sha256) throw new Error("INVALID_MEDIA_HASH");
         return buildAgentNetMediaKey({ slot: config.relayId, networkId: config.certificate.networkId, id: result.id, headerSha256: result.headerSha256, contentType });
       },
       async download(key3) {

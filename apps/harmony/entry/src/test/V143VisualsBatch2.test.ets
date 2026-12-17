@@ -1,7 +1,9 @@
+import { classifyAskUserContent } from '../main/ets/core/interactions/AskUserQuestions';
+import { estimatedQuestionLead, longReplyTarget, replyQuestionIndex } from '../main/ets/pages/TaskScrollState';
 import { describe, expect, it } from '@ohos/hypium';
 import { RemoteImageRef } from '../main/ets/core/attachments/AttachmentModels';
 import { agentNetRejectionNoticeShown, agentNetRejoinSheetMode } from '../main/ets/core/device-link/AgentNetRejectionPresentation';
-import { RenderItem, RenderMessageItem } from '../main/ets/core/messages/MessageRender';
+import { RenderItem, RenderMessageItem, RenderWorkGroupItem } from '../main/ets/core/messages/MessageRender';
 import { forwardedRequestPreviewText } from '../main/ets/core/messages/MessageSourcePresentation';
 import { QuestionEntry, currentQuestionClientId, deriveQuestionEntries, filterQuestionEntries, questionPreviewLine,
   questionSourcesMixed } from '../main/ets/core/messages/QuestionNavigation';
@@ -112,7 +114,7 @@ function outdatedState(): UsageComputerState {
 function questionFixture(): RenderItem[] {
   const own = userItem('m1', '> quoted line\nfirst  line\nsecond line');
   const steer = userItem('m2', 'steer text', meta('{"delivery":"steer"}'));
-  const automation = userItem('m3', 'scheduled run\nmore', meta('{"origin":{"kind":"scheduler","scheduleId":"daily"}}'));
+  const automation = userItem('m3', 'scheduled run\nmore', meta('{"origin":{"kind":"orca","scheduleId":"daily"}}'));
   const hookOwner = userItem('m4', 'raw hook', meta('{"origin":{"kind":"scheduler","scheduleId":"hook:slack"},'
     + '"hookSource":{"im":"feishu","userText":"from owner","origin":{"sender":{"isOwner":true,"name":"Lin"}}}}'));
   const imageOnly = userItem('m5', '');
@@ -182,6 +184,46 @@ export default function v143VisualsBatch2Tests(): void {
       expect(projectSymbolShowsAccent('CindyMark', 'blue')).assertFalse();
     });
 
+    it('anchorsOnlyMeasuredQuestionsThatLeaveRoomForTheReply', 0, () => {
+      const rows: RenderItem[] = [userItem('u', 'question'), assistantItem('a')];
+      expect(replyQuestionIndex(rows, 1)).assertEqual(0);
+      expect(longReplyTarget(1, 0, estimatedQuestionLead(rows, 0, 1), 600, 500)).assertEqual(0);
+      const work = new RenderWorkGroupItem(); work.type = 'work_group'; work.key = 'work';
+      const grouped: RenderItem[] = [rows[0], work, rows[1]];
+      expect(estimatedQuestionLead(grouped, 0, 2) > 0).assertTrue();
+      expect(estimatedQuestionLead(grouped, 0, 2, ['work'])).assertEqual(0);
+      work.isStreaming = true; expect(estimatedQuestionLead(grouped, 0, 2)).assertEqual(0);
+      expect(longReplyTarget(1, 0, 100, 200, 500)).assertEqual(-1);
+      expect(longReplyTarget(1, 0, 100, 400, 500)).assertEqual(0);
+      expect(longReplyTarget(1, 0, 365, 600, 500)).assertEqual(1);
+      expect(longReplyTarget(1, 0, 0, 600, 500)).assertEqual(1);
+    });
+    it('navigatesOnceToAnsweredCardAndOmitsCollapsedTimer', 0, () => {
+      const card = assistantItem('card');
+      const content = meta('{"status":"answered","requestId":"r","questions":[{"id":"a","question":"A"},{"id":"b","question":"B"}],"answers":{"b":"Blue","a":"Red"}}');
+      const message = new RemoteMessage();
+      message.role = 'ask_user'; message.content = content; message.clientId = 'answer';
+      card.message = message; card.askHistoryCard = classifyAskUserContent(content);
+      const timer = userItem('timer', 'run', meta('{"origin":{"kind":"scheduler","scheduleId":"daily"}}'));
+      const entries = deriveQuestionEntries([timer, card, card]);
+      expect(entries.length).assertEqual(1);
+      expect(entries[0].rowKey).assertEqual('card');
+      expect(entries[0].preview).assertEqual('Red · Blue');
+      const reply = userItem('sent', 'answer');
+      if (reply.message && card.askHistoryCard && timer.message) {
+        timer.message.automationOrigin = true; timer.message.agentMeta = meta('{}');
+        for (const id of ['r', 'async-question:abc:0']) {
+          card.askHistoryCard.requestId = id;
+          for (const suffix of ['', ':digest']) {
+            reply.message.clientId = 'question-reply:' + id + suffix;
+            const rows = deriveQuestionEntries([timer, card, reply]);
+            expect(rows.length).assertEqual(1); expect(rows[0].rowKey).assertEqual('sent');
+          }
+        }
+        card.askHistoryCard.withdrawalReason = 'closed';
+        expect(deriveQuestionEntries([card]).length).assertEqual(0);
+      }
+    });
     it('projectsQuestionsFromUserTurns', 0, () => {
       const questions = deriveQuestionEntries(questionFixture());
       expect(questions.map((question: QuestionEntry): string => question.rowKey).join(',')).assertEqual('m1,m3,m4,m5');

@@ -92,7 +92,7 @@ import { CloudChatRuntime } from './CloudChatRuntime';
 import { createHarmonyUsageCardStore } from './usage-card/HarmonyUsageCards';
 import { scheduleUsageRefresh, refreshUsageCards } from './usage-card/UsageRefresh';
 import { UsageCardStore } from './usage-card/UsageCardStore';
-import { UsageSnapshot } from './usage/UsageDashboard';
+import { UsageComputerState } from './usage/AllComputersUsage';
 import { invokePhysicalPeerId } from './device-link/InvokeScheduler';
 import { IncomingShareStore } from './incoming-share/IncomingShareStore';
 import { HarmonyIncomingShareStorage, HarmonyIncomingShareStaging, HarmonyIncomingShareReceiver } from './incoming-share/HarmonyIncomingShare';
@@ -290,6 +290,18 @@ export class AppServices {
         }, (reason: string): void => route.noteAgentNetIdentity(socket, generation, reason));
         const context = this.sharedContext;
         if (context) socket.createLan = (): AgentNetLan => new AgentNetLan(context);
+        socket.invokeFile = async (device: string, request: Record<string, Object>, check: () => void): Promise<Object | undefined> => {
+          const options = new DlInvokeOptions();
+          options.channel = 'device-link:file-peer';
+          options.args = [request];
+          options.timeoutMs = typeof request['timeoutMs'] === 'number' ? request['timeoutMs'] as number : 15000;
+          options.preSend = (): void => {
+            guard();
+            if (route.socket !== socket) throw new Error('ACCESS_REVOKED');
+            check();
+          };
+          return unwrapInvokeResult(await this.client.invoke(device, options));
+        };
         this.encryptedSocket = socket;
         route.socket = socket;
         return socket;
@@ -1189,6 +1201,12 @@ export class AppServices {
     this.startUsageRefresh();
   }
 
+  private invalidateUsageDevice(id: string): void {
+    void this.usageCards?.invalidateDevice(id).catch((): void => {
+      hilog.warn(DOMAIN, TAG, 'usage card invalidation failed');
+    });
+  }
+
   private startUsageRefresh(): void {
     clearInterval(this.usageInterval);
     if (!this.appInForeground || !this.usageCardOwner) return;
@@ -1205,28 +1223,14 @@ export class AppServices {
       .catch((): void => {});
   }
 
-  usageAutomaticDevice(): string {
-    try {
-      return this.usageCards?.automaticDevice(this.usageCardOwner, this.auth.sessionEpoch) ?? '';
-    } catch (_error) {
-      return '';
-    }
-  }
-
-  async markUsageAutomaticUnsupported(device: string, epoch: number): Promise<void> {
-    if (epoch !== this.auth.sessionEpoch || !this.usageCardOwner) return;
-    await this.usageCards?.markAutomaticUnsupported(this.usageCardOwner, epoch, device);
-  }
-
-  async syncUsageCards(snapshot: UsageSnapshot, device: string, name: string, epoch: number, pinned: boolean): Promise<void> {
-    if (epoch !== this.auth.sessionEpoch || !this.usageCardOwner) return;
-    await this.usageCards?.sync(this.usageCardOwner, epoch, snapshot, device, name, pinned ? 'pinned' : 'auto');
+  async syncUsageCards(results: Map<string, UsageComputerState>, epoch: number, started: number): Promise<void> {
+    if (epoch !== this.auth.sessionEpoch || !this.usageCardOwner || !results.size) return;
+    await this.usageCards?.syncComputers(this.usageCardOwner, epoch, results, started);
   }
 
   acceptUsageCard(formId: string): boolean {
     if (!formId || formId.length > 128 || /[\u0000-\u001f]/.test(formId)) return false;
     this.pendingUsageCard = formId;
-    this.deepLinkListeners.forEach((listener: () => void): void => listener());
     return true;
   }
 
@@ -1768,7 +1772,7 @@ export class AppServices {
       if (reason === 'revoked') {
         this.pendingTaskReads.delete(deviceId);
         this.messages.invalidatePeerLiveTailTrust(deviceId);
-        void this.usageCards?.invalidateDevice(deviceId).catch((): void => {});
+        this.invalidateUsageDevice(deviceId);
         hilog.warn(DOMAIN, TAG, 'access revoked by device %{public}s', deviceId.slice(0, 8));
         this.inputQueue.invalidateDevice(deviceId);
       }
@@ -1803,6 +1807,7 @@ export class AppServices {
       this.tasks.handlePresence(snap);
       if (!snap.online || !snap.remoteControlEnabled) this.tasks.clearOrcaTeamActivity(snap.deviceId);
       if (snap.remoteControlKnown && !snap.remoteControlEnabled) {
+        this.invalidateUsageDevice(snap.deviceId);
         this.pendingTaskReads.delete(snap.deviceId);
         this.revokeCatalogAccess(snap.deviceId);
       }
@@ -1907,9 +1912,10 @@ export class AppServices {
               'selfName': readStr(view, 'selfName'),
               'platform': readStr(view, 'platform'), 'appVersion': readStr(view, 'appVersion'),
               'online': view['online'] === true, 'busy': view['busy'] === true,
-              'remoteControlEnabled': view['remoteControlEnabled'] === true,
+
               'isSelf': cert['deviceId'] === RelayRoute.instance.agentNet?.deviceId,
             };
+            if (typeof view['remoteControlEnabled'] === 'boolean') projected['remoteControlEnabled'] = view['remoteControlEnabled'];
             devices.push(projected);
           }
           responseBody = JSON.stringify(devices);
@@ -1947,13 +1953,14 @@ export class AppServices {
         }
         // 兼容两种响应形态：直接数组，或 { devices: [...] }。
         let rawList: Object[] = [];
+        let completeDirectory = Array.isArray(parsed);
         if (Array.isArray(parsed)) {
           rawList = parsed as Object[];
         } else if (parsed !== undefined && typeof parsed === 'object' && !Array.isArray(parsed)) {
           const obj = parsed as Record<string, Object>;
           const inner = obj['devices'];
           if (Array.isArray(inner)) {
-            rawList = inner as Object[];
+            rawList = inner as Object[]; completeDirectory = true;
           }
         }
         for (let i = 0; i < rawList.length; i++) {
@@ -1980,6 +1987,13 @@ export class AppServices {
           && this.client.getStatus() === 'online');
         const seenDeviceIds = new Set<string>();
         for (let i = 0; i < views.length; i++) seenDeviceIds.add(views[i].deviceId);
+        if (completeDirectory && views.length === rawList.length && !seenDeviceIds.has('') && this.usageCards) {
+          const allowed = new Set<string>(views.filter((row: DeviceView): boolean => !row.remoteControlKnown || row.remoteControlEnabled)
+            .map((row: DeviceView): string => row.deviceId));
+          void this.usageCards.reconcileDirectory(this.usageCardOwner, authEpoch, allowed).catch((): void => {
+            hilog.warn(DOMAIN, TAG, 'usage card directory sync failed');
+          });
+        }
         for (const previous of previousDevices) {
           if (!seenDeviceIds.has(previous.deviceId)) this.revokeCatalogAccess(previous.deviceId);
         }

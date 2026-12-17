@@ -44,6 +44,21 @@ export default function v160Management(): void {
       row.platform = 'ios';
       expect(computer(row)).assertFalse();
     });
+    it('onlyComputersAreListedAndProbedAmongMixedPlatforms', 0, async () => {
+      owner('mixed');
+      const rows = ['harmonyos', 'harmony', 'ios', 'android', 'darwin', 'win32', 'linux'].map((platform: string): Host => {
+        const row = new Host(); row.platform = platform; row.deviceId = platform; return row;
+      });
+      const expected = 'darwin,linux,win32';
+      expect(rows.filter(computer).map((row: Host): string => row.deviceId).sort().join(',')).assertEqual(expected);
+      expect(rows.filter(updatable).map((row: Host): string => row.deviceId).sort().join(',')).assertEqual(expected);
+      const calls: string[] = [];
+      await checkUpdates(async (id: string): Promise<Object> => {
+        calls.push(id);
+        return JSON.parse('{"version":1,"state":"available","currentVersion":"1.5.2","targetVersion":"1.6.0"}') as Object;
+      }, rows, true, () => true);
+      expect(calls.sort().join(',')).assertEqual(expected);
+    });
     it('machineManualRefreshDoesNotDisguiseFailure', 0, async () => {
       owner('a');
       const read = async (): Promise<Object> => JSON.parse('{"capturedAt":"now","cpu":{"logicalCores":2},"memory":{"totalBytes":999}}') as Object;

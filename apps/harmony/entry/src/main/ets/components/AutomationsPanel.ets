@@ -347,6 +347,13 @@ export struct AutomationsPanel {
   private failure(): AutomationRun | undefined { return activeAutomationFailure(this.view().runs); }
   private reason(run: AutomationRun): string {
     if (run.missingPlugin) return this.copy('missing_plugin') + ' · ' + run.missingPlugin;
+    if (run.failureKind === 'precheck') {
+      const details = [this.copy('precheck_failed')];
+      if (run.checkScript) details.push(run.checkScript);
+      if (run.checkCode && !run.diagnosis) details.push(run.checkCode);
+      if (!run.diagnosis && run.checkFailures > 1) details.push(this.copy('check_streak').replace('{n}', String(run.checkFailures)));
+      if (details.length > 1) return details.join(' · ');
+    }
     if (run.errorMsg) return run.errorMsg;
     return this.copy(run.failureKind === 'precheck' ? 'precheck_failed' : run.failureKind === 'rate-limit' ? 'rate_limited' : 'execution_failed');
   }
@@ -444,7 +451,8 @@ export struct AutomationsPanel {
         } else {
           ListItem() { this.runRow(run) }
         }
-      }, (run: AutomationRun) => JSON.stringify([this.online(this.view().selectedDevice), this.view().selectedDevice, run.unread, run.sessionId, run.firedAt, run.id, run.status, run.errorMsg, run.resultText]))
+      }, (run: AutomationRun) => JSON.stringify([this.online(this.view().selectedDevice), this.view().selectedDevice, run.unread, run.sessionId, run.firedAt, run.id, run.status, run.errorMsg, run.resultText,
+        run.checkScript, run.checkCode, run.checkFailures, run.diagnosis, run.missingPlugin, run.failureKind]))
       ListItem() {
         Column() {
           if (this.view().runsLoading) { Text(this.copy('loading')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')) }

@@ -10,6 +10,8 @@ export class UsageWindow {
   fraction: number = 0;
 }
 export class UsageDetail {
+  ringCount: number = 0;
+  bigCaption: string = '';
   title: string = '';
   plan: string = '';
   windows: UsageWindow[] = [];
@@ -21,15 +23,17 @@ function parseUsageDetail(value: Object | undefined): UsageDetail | null {
   const detail = new UsageDetail();
   detail.title = readStr(raw, 'title');
   detail.plan = readStr(raw, 'plan');
+  detail.bigCaption = readStr(raw, 'bigCaption');
   if (Array.isArray(rings)) {
     const ringCount = rings.length;
+    detail.ringCount = ringCount;
     (rings as Object[]).slice(0, 24).forEach((entry: Object, index: number): void => {
       const ring = recordOrEmpty(entry);
       const fraction = readNum(ring, 'fraction', NaN);
       if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) return;
       const key = recordOrEmpty(Array.isArray(legend) ? (legend as Object[])[index] : undefined);
       const window = new UsageWindow();
-      window.label = readStr(key, 'label') || (ringCount === 1 ? readStr(raw, 'bigCaption') : '');
+      window.label = readStr(key, 'label') || (ringCount === 1 ? detail.bigCaption : '');
       window.color = readStr(ring, 'color') || readStr(key, 'color');
       window.fraction = fraction;
       detail.windows.push(window);
@@ -267,7 +271,7 @@ export function usageCandidates(devices: PresenceSnapshot[], preferred: string, 
 }
 /** Sequential fallback only until one computer answers; no polling or broadcast fan-out. */
 export async function readUsageDashboard(client: DlClient, devices: PresenceSnapshot[], preferred: string,
-  isCurrent: () => boolean, pinned: string = ''): Promise<UsageReadResult> {
+  isCurrent: () => boolean, pinned: string = '', open?: (id: string) => Promise<void>): Promise<UsageReadResult> {
   const result = new UsageReadResult();
   const candidates = usageCandidates(devices, preferred, pinned);
   if (!candidates.length) { result.issue = 'offline'; return result; }
@@ -275,6 +279,8 @@ export async function readUsageDashboard(client: DlClient, devices: PresenceSnap
   for (const device of candidates) {
     if (!isCurrent()) return result;
     try {
+      if (open) await open(device.deviceId);
+      if (!isCurrent()) return result;
       const options = new DlInvokeOptions();
       options.channel = 'device-link:usage-widget:snapshot:v1'; options.args = [];
       const envelope = await client.invoke(device.deviceId, options);

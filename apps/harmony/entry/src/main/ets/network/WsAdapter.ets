@@ -31,7 +31,7 @@ export interface WsAdapter {
   connect(url: string, headers: Record<string, string>): void;
 
   /** 发送文本帧；false 表示适配器在进入平台 send 前已确认连接关闭。 */
-  send(data: string): boolean;
+  send(data: string, beforeSend?: () => void): boolean;
 
   /** 正常关闭（发 close 帧）。 */
   close(code?: number, reason?: string): void;

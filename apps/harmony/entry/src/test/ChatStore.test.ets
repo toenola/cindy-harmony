@@ -143,8 +143,208 @@ function message(): ChatMessage {
   return { id: MESSAGE, seq: '90071992547409930001', authorId: SELF, author: { name: 'self', kind: 'human' },
     createdAt: '', deleted: false, threadRootId: null, content: [{ type: 'text', text: 'hello' }] };
 }
+function whenChatChanges(store: ChatStore, ready: () => boolean): Promise<void> {
+  if (ready()) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const off = store.onChanged((): void => {
+      if (ready()) { off(); resolve(); }
+    });
+  });
+}
 export default function chatStoreTests(): void {
   describe('ChatStore', () => {
+    it('keeps_latest_topic_reply_while_execution_changes_to_terminal_state', 0, async () => {
+      const root = message(), latest = message(); latest.id = SELF; latest.threadRootId = root.id;
+      latest.content = [{ type: 'text', text: 'latest' }];
+      let status = 'running';
+      const api = new ChatServerApi(async (path: string, method: string): Promise<Object> => {
+        if (path.endsWith('/snapshot')) return snapshot();
+        if (path.includes('/threads?')) return JSON.parse('{"threads":[{"root":' + JSON.stringify(root)
+          + ',"latestReply":' + JSON.stringify(latest) + ',"replyCount":1}],"hasMore":false}') as Object;
+        if (path.endsWith('/executions')) return JSON.parse('[{"bot_id":"' + SELF + '","status":"' + status
+          + '","target_thread_root_id":"' + MESSAGE + '"}]') as Object;
+        return [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); store.me = identity();
+      store.me.capabilities = { 'groupThreadIndex': 1, 'groupSingleSpeaker': 1 };
+      await store.open(ROOM); await store.loadTopics();
+      await whenChatChanges(store, (): boolean => store.topicText(root, 'running').includes('running'));
+      expect(store.topicText(store.topicRoots[0], 'running').includes('running')).assertTrue();
+      status = 'failed'; await store.receive({ cursor: '2', changes: [{ type: 'execution.changed' }] }, '1');
+      await whenChatChanges(store, (): boolean => !store.topicText(root, 'running').includes('running'));
+      expect(store.topicText(root, 'running').includes('running')).assertFalse();
+      expect(store.topicText(root, 'running').includes('latest')).assertTrue();
+    });
+    it('keeps_topic_activity_and_delivers_messages_while_status_is_pending_or_failed', 0, async () => {
+      const root = message(); let phase = 0;
+      const running = JSON.parse('[{"bot_id":"' + SELF + '","status":"running","target_thread_root_id":"' + MESSAGE + '"}]') as Object;
+      let rejectRead: (error: Error) => void = (): void => {};
+      let resolveLate: (rows: Object) => void = (): void => {};
+      const api = new ChatServerApi(async (path: string): Promise<Object> => {
+        if (path.endsWith('/snapshot')) return snapshot();
+        if (path.includes('/threads?')) return JSON.parse('{"threads":[{"root":' + JSON.stringify(root) + ',"replyCount":1}]}') as Object;
+        if (path.endsWith('/executions')) {
+          if (phase === 0) return running;
+          return new Promise<Object>((resolve, reject) => { resolveLate = resolve; rejectRead = reject; });
+        }
+        return phase ? [root] : [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); store.me = identity();
+      store.me.capabilities = { 'groupThreadIndex': 1, 'groupSingleSpeaker': 1 };
+      await store.open(ROOM); await store.loadTopics();
+      const active = (): boolean => store.topicText(root, 'running').includes('running');
+      await whenChatChanges(store, active);
+      phase = 1;
+      await store.receive({ cursor: '2', changes: [{ type: 'execution.changed' }, { type: 'message.created' }] }, '1');
+      expect(store.page?.messages[0].id).assertEqual(MESSAGE); expect(active()).assertTrue();
+      rejectRead(new Error('HTTP_503'));
+      await whenChatChanges(store, (): boolean => store.activityError === 'HTTP_503');
+      expect(active()).assertTrue();
+      await store.receive({ cursor: '3', changes: [{ type: 'execution.changed' }] }, '2');
+      await store.open(ROOM, SELF);
+      resolveLate(running);
+      await store.refresh();
+      expect(active()).assertFalse(); expect(store.activityError).assertEqual('');
+    });
+    it('locates_the_result_message_in_its_thread_without_using_the_source_card_id', 0, async () => {
+      const result = message(); result.threadRootId = SELF;
+      const paths: string[] = [];
+      const api = new ChatServerApi(async (path: string): Promise<Object> => {
+        paths.push(path);
+        if (path.endsWith('/snapshot')) return snapshot();
+        if (path.endsWith('/messages/' + MESSAGE)) return result;
+        if (path.includes('/mentions?')) return { 'messages': [result], 'hasMore': false } as Record<string, Object>;
+        return [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); store.me = identity();
+      store.me.capabilities = { 'personalMask': 1 };
+      await store.open(ROOM); await store.loadMentions();
+      expect(await store.locate(store.mentionMessages[0])).assertEqual(MESSAGE);
+      expect(store.page?.threadRootId).assertEqual(SELF); expect(store.page?.messages[0].id).assertEqual(MESSAGE);
+      expect(paths.some((path: string): boolean => path.includes('scope=') || path.endsWith('/read'))).assertFalse();
+      await store.markMentionRead(MESSAGE);
+      expect(paths[paths.length - 1].endsWith('/mentions/read')).assertTrue();
+    });
+    it('reads_only_the_selected_personal_mention_without_advancing_room_cursor', 0, async () => {
+      const first = message(), second = message(); second.id = SELF; second.seq = '20';
+      const writes: string[] = [];
+      const api = new ChatServerApi(async (path: string, method: string, body?: Object): Promise<Object> => {
+        if (method === 'POST') { writes.push(path + JSON.stringify(body)); return body ?? true; }
+        if (path.endsWith('/snapshot')) return snapshot();
+        if (path.includes('/mentions?')) return { 'messages': [first, second], 'hasMore': false } as Record<string, Object>;
+        if (path.endsWith('/messages/' + MESSAGE)) return first;
+        return [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); store.me = identity();
+      store.me.capabilities = { 'personalMask': 1, 'personalMentionHistory': 1 };
+      await store.open(ROOM); await store.loadMentions();
+      await store.locate(first, (): boolean => false); expect(writes.length).assertEqual(0);
+      expect(await store.locate(first)).assertEqual(MESSAGE);
+      expect(writes.length).assertEqual(0);
+      await store.markMentionRead(MESSAGE); expect(writes.length).assertEqual(1);
+      expect(writes[0].includes('/mentions/read')).assertTrue(); expect(writes[0].includes(SELF)).assertFalse();
+      expect(store.mentionUnread(SELF)).assertTrue(); expect(store.mentionUnread(MESSAGE)).assertFalse();
+      await store.markRead([MESSAGE], true, true); expect(writes.length).assertEqual(1);
+      const tail = message(); tail.id = ROOM; tail.seq = '90071992547409930002'; store.page?.messages.push(tail);
+      await store.markRead([ROOM], true, true); expect(writes.length).assertEqual(2);
+      expect(store.mentionUnread(SELF)).assertTrue();
+    });
+    it('resumes_room_read_only_for_a_new_tail_after_personal_location', 0, async () => {
+      const first = message(); first.seq = '1'; let reads = 0;
+      const api = new ChatServerApi(async (path: string): Promise<Object> => {
+        if (path.endsWith('/snapshot')) return snapshot();
+        if (path.endsWith('/messages/' + MESSAGE)) return first;
+        if (path.includes('/messages?')) return [];
+        if (path.endsWith('/read')) reads++;
+        return { 'readSeq': '2' } as Record<string, Object>;
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); store.me = identity();
+      await store.open(ROOM); expect(await store.locate(first)).assertEqual(MESSAGE);
+      await store.markRead([MESSAGE], true, true); expect(reads).assertEqual(0);
+      const next = message(); next.id = SELF; next.seq = '2'; store.page?.messages.push(next);
+      await store.markRead([MESSAGE, SELF], true, true); expect(reads).assertEqual(1);
+      const existing = message(); existing.id = ROOM; existing.seq = '3'; store.page?.messages.push(existing);
+      await store.locate(first); await store.markRead([ROOM], true, true); expect(reads).assertEqual(1);
+      store.resumeRoomReading(); await store.markRead([ROOM], true, true); expect(reads).assertEqual(2);
+    });
+    it('posts_exact_thread_quote_without_implicit_bot_mention', 0, async () => {
+      const source = message(); source.threadRootId = SELF; source.authorId = ROOM; source.author.kind = 'bot';
+      const group = snapshot(); group.members.push({ id: ROOM, kind: 'bot', name: 'helper', state: 'joined', ownerActorId: SELF, role: 'member' });
+      const sent: ChatSendBody[] = [];
+      const api = new ChatServerApi(async (path: string, method: string, body?: Object): Promise<Object> => {
+        if (path.endsWith('/snapshot')) return group;
+        if (path.endsWith('/messages/' + MESSAGE)) return source;
+        if (method === 'POST') { sent.push(body as ChatSendBody); return source; }
+        return [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); store.me = identity(); await store.open(ROOM, SELF);
+      await store.send({ operationId: 'quoted', threadRootId: SELF, content: [{ type: 'text', text: 'ok' }], mentions: [] }, MESSAGE);
+      expect(sent[0].replyToId).assertEqual(MESSAGE); expect(sent[0].threadRootId).assertEqual(SELF);
+      expect(sent[0].mentions.length).assertEqual(0); expect(sent[0].content[0].namespace).assertEqual('cindy.quote');
+      source.threadRootId = null;
+      await store.open(ROOM, MESSAGE);
+      await store.send({ operationId: 'root', threadRootId: MESSAGE, content: [{ type: 'text', text: 'ok' }], mentions: [] }, MESSAGE);
+      expect(sent[1].replyToId).assertEqual(MESSAGE);
+    });
+    it('isolates_topic_stop_from_other_threads_plans_unknown_sources_and_page_changes', 0, async () => {
+      const group = snapshot(); group.members.push({ id: ROOM, kind: 'bot', name: 'helper', state: 'joined', ownerActorId: SELF, role: 'member' });
+      const writes: string[] = []; let switched = false;
+      const api = new ChatServerApi(async (path: string, method: string): Promise<Object> => {
+        if (path.endsWith('/snapshot')) return group;
+        if (path.endsWith('/executions')) return JSON.parse('[{"id":"' + ROOM + '","bot_id":"' + ROOM + '","status":"running","target_thread_root_id":"' + ROOM + '","epoch":1},'
+          + '{"id":"' + SELF + '","bot_id":"' + ROOM + '","status":"running","target_thread_root_id":"' + SELF + '","plan_id":"plan","epoch":1},'
+          + '{"id":"' + SELF + '","bot_id":"' + ROOM + '","status":"running","source_message_id":"' + SELF + '","epoch":1},'
+          + '{"id":"' + MESSAGE + '","bot_id":"' + ROOM + '","status":"queued","source_message_id":"' + MESSAGE + '","epoch":3}]') as Object;
+        if (path.endsWith('/messages/' + SELF)) throw new ChatHttpError(403);
+        if (path.endsWith('/messages/' + MESSAGE)) { const source = message(); source.threadRootId = SELF; return source; }
+        if (method === 'POST') writes.push(path);
+        return [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); store.me = identity();
+      store.me.capabilities = { 'groupSingleSpeaker': 1 }; await store.open(ROOM, SELF);
+      await store.stopTopic('stop', (): boolean => !switched);
+      expect(writes.length).assertEqual(1); expect(writes[0].endsWith(MESSAGE + '/control?runEpoch=4')).assertTrue();
+      const cached = message(); cached.threadRootId = SELF; group.messages = [cached];
+      group.members[1].ownerActorId = MESSAGE;
+      let failure = '';
+      try { await store.stopTopic('foreign', (): boolean => true); } catch (error) { failure = (error as Error).message; }
+      expect(failure).assertEqual('ROLE_REQUIRED');
+      group.members[1].ownerActorId = SELF; let checks = 0;
+      await store.stopTopic('left', (): boolean => { switched = ++checks > 3; return !switched; });
+      expect(writes.length).assertEqual(1);
+    });
+    it('continues_execution_races_but_stops_on_permission_loss', 0, async () => {
+      const group = snapshot(); group.members.push({ id: ROOM, kind: 'bot', name: 'bot', state: 'joined', ownerActorId: SELF, role: 'member' });
+      for (const scenario of ['401', '403', '404', '409', 'running', 'missing', 'revoked']) {
+        const status = Number(scenario) || 403;
+        group.room.archived = false;
+        let reads = 0, writes = 0;
+        const api = new ChatServerApi(async (path: string, method: string): Promise<Object> => {
+          if (path.endsWith('/snapshot')) return group;
+          if (path.endsWith('/executions')) {
+            reads++;
+            if (reads > 1 && scenario === 'missing') return [];
+            return [ROOM, MESSAGE].map((id: string): Record<string, Object> => ({ 'id': id, 'bot_id': ROOM,
+              'target_thread_root_id': SELF, 'epoch': 1, 'status': reads > 1 && scenario !== 'running' ? 'cancelled' : 'running' } as Record<string, Object>));
+          }
+          if (method === 'POST' && ++writes === 1) {
+            if (scenario === 'revoked') {
+              const closed = snapshot(); closed.room.archived = true;
+              store.page = { snapshot: closed, threadRootId: SELF, before: null, messages: [] };
+            }
+            throw new ChatHttpError(status);
+          }
+          return [];
+        });
+        const store = new ChatStore('account', api, new ChatMemoryStorage()); store.me = identity();
+        store.me.capabilities = { 'groupSingleSpeaker': 1 }; await store.open(ROOM, SELF);
+        let failure = '';
+        try { await store.stopTopic('stop', (): boolean => true); } catch (error) { failure = (error as Error).message; }
+        expect(failure).assertEqual(status === 401 ? 'HTTP_401' : scenario === 'revoked' ? 'GROUP_CLOSED'
+          : scenario === 'missing' || scenario === 'running' ? 'HTTP_403' : '');
+        expect(writes).assertEqual(status === 401 || scenario === 'revoked' ? 1 : 2); expect(reads).assertEqual(writes);
+      }
+    });
     it('discard_late_history_after_dispose', 0, async () => {
       let resolveSnapshot: (value: Object) => void = (_v: Object): void => {};
       const api = new ChatServerApi((_path: string, _method: string): Promise<Object> => new Promise<Object>((resolve) => { resolveSnapshot = resolve; }));

@@ -439,3 +439,37 @@ export function latestTurnReplyIndex(items: RenderItem[]): number {
   }
   return reply;
 }
+
+export function replyQuestionIndex(items: RenderItem[], reply: number): number {
+  for (let i = reply - 1; i >= 0; i--) {
+    if (items[i].type !== 'message') continue;
+    const row = items[i] as RenderMessageItem;
+    if (row.kind === 'user') return row.hidden || row.message?.isSyntheticTrigger || row.message?.systemCardType ? -1 : i;
+    if (row.askHistoryCard !== null || row.isTurnFinalAssistant || row.message?.turnCompleted) return -1;
+  }
+  return -1;
+}
+
+// 虚拟列表回收提问后，只估算短文本和单个已折叠的工作组。
+export function estimatedQuestionLead(items: RenderItem[], question: number, reply: number, expanded: string[] = []): number {
+  if (question < 0 || reply >= items.length) return 0;
+  let work = 0;
+  if (reply === question + 2) {
+    const item = items[question + 1];
+    if (item.type !== 'work_group' || (item as RenderWorkGroupItem).isStreaming || expanded.includes(item.key)) return 0;
+    work = 64;
+  } else if (reply !== question + 1) return 0;
+  const row = items[question] as RenderMessageItem;
+  if (row.images.length || row.files.length || !row.body || row.body.length > 80) return 0;
+  const lines = row.body.split(String.fromCharCode(10));
+  let count = 0;
+  for (const line of lines) count += Math.max(1, Math.ceil(line.length / 12));
+  return work + 64 + count * 28;
+}
+
+export function longReplyTarget(reply: number, question: number, lead: number, height: number, viewport: number): number {
+  if (viewport <= 0 || height <= 0) return -1;
+  const fits = question >= 0 && lead > 0 && lead <= viewport - 16 - 120;
+  if (height + (fits ? lead : 0) <= Math.max(120, viewport - 16)) return -1;
+  return fits ? question : reply;
+}

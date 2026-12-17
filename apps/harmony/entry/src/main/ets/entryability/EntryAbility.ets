@@ -60,7 +60,8 @@ export default class EntryAbility extends UIAbility {
 
   private acceptUsageCardWant(want: Want): boolean {
     if (QuickActions.accept(want.parameters?.['quickAction'], want.parameters?.['quickForm'])) return true;
-    const raw = want.parameters?.['usageCardId'] ?? want.parameters?.[formInfo.FormParam.IDENTITY_KEY];
+    const raw = want.parameters?.['usageCardId'] ?? want.parameters?.[formInfo.FormParam.EDIT_FORM_KEY]
+      ?? want.parameters?.[formInfo.FormParam.IDENTITY_KEY] ?? want.parameters?.['formId'];
     return typeof raw === 'string' && AppServices.instance.acceptUsageCard(raw);
   }
 

@@ -971,14 +971,18 @@ export class DlClient {
         let sent = false;
         try {
           trace?.('adapter_send_start', id);
-          sent = this.sendEnvelope(env);
+          sent = this.sendEnvelope(env, channel === 'device-link:file-peer' ? (): void => {
+            if (!this.pending.has(id)) throw new Error('FILE_PEER_EXPIRED');
+            preSend?.();
+          } : undefined);
           trace?.(sent ? 'adapter_accepted' : 'adapter_rejected', id);
         } catch (e) {
           this.pending.delete(id);
           this.clearTimer(req.timer);
           const message = safeErrorMessage(e);
           trace?.('adapter_error', id);
-          reject(new DlError('SEND_FAILED', message, true));
+          if (channel === 'device-link:file-peer' && e instanceof Error) reject(e);
+          else reject(new DlError('SEND_FAILED', message, true));
           return;
         }
         if (!sent) {
@@ -1001,10 +1005,10 @@ export class DlClient {
     });
   }
 
-  private sendEnvelope(env: Envelope): boolean {
+  private sendEnvelope(env: Envelope, beforeSend?: () => void): boolean {
     const ws = this.ws;
     if (!ws) return false;
-    return ws.send(encodeEnvelope(env));
+    return ws.send(encodeEnvelope(env), beforeSend);
   }
 
   private takePending(id: string): PendingRequest | undefined {

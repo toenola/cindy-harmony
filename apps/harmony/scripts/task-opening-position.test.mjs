@@ -100,9 +100,11 @@ test('a gesture on the cached view wins over the late opening refresh',()=>{
 
 test('latest-reply retries skip stale panes and can recover when either geometry read loses its controller', () => {
   const callbacks = []
+  const scroll = readFileSync(new URL('TaskScrollState.ets', dir), 'utf8')
+  const helpers = scroll.slice(scroll.indexOf('export function replyQuestionIndex')).replaceAll('export ', '')
   const FollowPage = Function('residentPaneAllowsPositioning', 'canFollowLatest', 'ScrollAlign', 'LengthMetrics',
     'setTimeout', 'FOLLOW_LATEST_RETRY_DELAYS',
-    stripTypeScriptTypes('class FollowPage {' + methods + '}') + ';return FollowPage')(
+    stripTypeScriptTypes(helpers + 'class FollowPage {' + methods + '}') + ';return FollowPage')(
     (active, pending) => active && !pending, (following, touching, loading, hasContent) =>
       following && !touching && !loading && hasContent, { START: 'start', END: 'end' },
     { vp: value => value }, callback => callbacks.push(callback), [24, 80, 180])
@@ -137,4 +139,21 @@ test('latest-reply retries skip stale panes and can recover when either geometry
   callbacks.splice(0).forEach(callback => callback())
   assert.equal(reads, priorReads)
   assert.deepEqual(moves, ['end', 'end', 'start'])
+})
+
+test('a recycled question cannot pull a measured long answer to the bottom', () => {
+  const scroll = readFileSync(new URL('TaskScrollState.ets', dir), 'utf8')
+  const helpers = scroll.slice(scroll.indexOf('export function replyQuestionIndex')).replaceAll('export ', '')
+  const Pane = Function('ScrollAlign', 'LengthMetrics', stripTypeScriptTypes(helpers + 'class Pane {' + methods + '}') + ';return Pane')({ START: 'start' }, { vp: n => n })
+  for (const body of ['short', 'x'.repeat(100)]) {
+    const moves = []
+    const pane = Object.assign(new Pane(), { readMessageListMounted: true, messageAreaHeight: 450,
+      items: [{ type: 'message', kind: 'user', body, images: [], files: [] }, { type: 'message', kind: 'assistant', key: 'answer' }],
+      latestAnchorableReply: () => 1, renderListIndex: i => i, listScroller: {
+        getItemRect(i) { if (!i) throw new Error('not laid out'); return { height: 800 } },
+        scrollToIndex(i) { moves.push(i) }
+      } })
+    assert.equal(pane.holdOrAnchorLatestReply(), true)
+    assert.deepEqual(moves, [body === 'short' ? 0 : 1])
+  }
 })

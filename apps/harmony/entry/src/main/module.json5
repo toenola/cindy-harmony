@@ -93,13 +93,6 @@
     ],
     "extensionAbilities": [
       {
-        "name": "QuickFormExtensionAbility",
-        "srcEntry": "./ets/usageformextension/QuickFormExtensionAbility.ets",
-        "type": "form",
-        "exported": true,
-        "metadata": [{ "name": "ohos.extension.form", "resource": "$profile:quick_form_config" }]
-      },
-      {
         "name": "UsageWorkSchedulerExtensionAbility",
         "srcEntry": "./ets/usagework/UsageWorkSchedulerExtensionAbility.ets",
         "type": "workScheduler",

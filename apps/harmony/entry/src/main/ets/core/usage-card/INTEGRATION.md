@@ -41,7 +41,8 @@ LocalStorageProp接收更新数据，2*2显示一项订阅余额，2*4并排两�
 - Store.sync必须匹配owner+认证generation。切账号先同步清文件中的旧快照，再按进程共享队列发布
   空内容，防止老快照在logout后最后回写。服务卡片不创建HTTP、厂商请求或后台WS。
 - updateEnabled=true/updateDuration=1使用系统卡片刷新预算（单位30分钟），回调仅重发当前缓存并
-  重新判断15分钟数据年龄；不承诺系统实时刷新。App前台成功取得快照时立即updateForm。
+  重新判断数据年龄。后台取数计划周期为20分钟，超过两个周期（40分钟）或无时间戳才标记过旧。
+  订阅使用来源更新时间，今日使用采用快照生成时间，旧缓存沿用已有时间戳；不承诺系统实时刷新。App前台成功取得快照时立即updateForm。
 - publishAll逐个隔离formProvider.updateForm失败，不因一张被删卡阻止其他卡刷新；failedPublications()给出本Store待重试form。只捕获发布失败，ledger读写失败继续抛出供调用方报告，不吞清owner落盘错误。
 - onRemoveForm只清该form引用；其电脑快照可供其他form复用。实际登出会清全部缓存。当前工程
   backup_config.allowToBackupRestore=false，无新增跨设备备份或账号迁移。

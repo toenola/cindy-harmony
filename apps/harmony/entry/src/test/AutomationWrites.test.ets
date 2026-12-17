@@ -7,6 +7,15 @@ import { canControlCodexReset, CodexResetStore, resetPatch } from '../main/ets/c
 
 export default function automationWritesTests(): void {
   describe('AutomationWrites', (): void => {
+    it('acceptsOnlySafePrecheckContextFromHost', 0, (): void => {
+      const runs = parseAutomationRuns(JSON.parse('[{"id":"b","scheduleId":"s","preRunHookResult":{"decision":"block","precheckContext":{"script":"检查.mjs","code":"HTTP 404","failures":4}}},{"id":"a","scheduleId":"s","preRunBlocked":true,"precheckContext":{"script":"/private/a","code":"stderr: data","failures":-1}}]') as Object);
+      expect(runs[0].checkScript).assertEqual('检查.mjs');
+      expect(runs[0].checkCode).assertEqual('HTTP 404');
+      expect(runs[0].checkFailures).assertEqual(4);
+      expect(runs[1].checkScript + runs[1].checkCode).assertEqual('');
+      expect(runs[1].checkFailures).assertEqual(0);
+      expect(runs[1].failureKind).assertEqual('precheck');
+    });
     it('keeps one shot timing until cadence changes and rejects invalid clocks', 0, (): void => {
       const raw: Record<string, Object> = { 'id': 'a', 'name': 'A', 'prompt': 'p', 'manual': false, 'recurring': false,
         'timezone': 'UTC', 'cronExpr': '0 9 * * *', 'updatedAt': 2 };

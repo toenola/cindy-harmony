@@ -1,3 +1,4 @@
+import { WorkdirDownloadState } from '../main/ets/core/files/WorkdirDownloadState';
 import { InvokeSignal } from '../main/ets/core/device-link/portable/index';
 import { OrcaCollaboration } from '../main/ets/core/tasks/OrcaCollaboration';
 import { resolveTaskRightStatus } from '../main/ets/pages/TaskListPresentation';
@@ -835,6 +836,18 @@ export default function v132LinkTests(): void {
       expect(results.every((error: DlError) => error.inFlight)).assertTrue();
     });
 
+    it('cancelled_workdir_download_never_dispatches_queued_read', 0, async () => {
+      const harness = new LinkHarness(), socket = await harness.online();
+      const pending = clientSlots(harness.client, 'a');
+      const download = new WorkdirDownloadState((): void => {});
+      const options = invokeOptions('file-browser:remote-op');
+      options.args = [JSON.parse('{"op":"readFile","relPath":"report.txt"}') as Object];
+      options.preSend = (): void => { if (!download.current) throw new DlError('CANCELLED', 'cancelled'); };
+      const queued = failure(harness.client.invoke('a', options));
+      download.cancel(); socket.succeed(socket.invocations()[0]); await flushPromises();
+      expect((await queued).code).assertEqual('CANCELLED'); expect(socket.invocations().length).assertEqual(12);
+      harness.client.stop(); await Promise.all(pending);
+    });
     it('checks_caller_cancellation_synchronously_before_dispatch', 0, async () => {
       const harness = new LinkHarness();
       const socket = await harness.online();

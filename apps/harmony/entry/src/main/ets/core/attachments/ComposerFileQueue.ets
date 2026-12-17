@@ -1,3 +1,4 @@
+import { RelayRoute } from '../device-link/RelayRoute';
 import { BackgroundUpload } from './BackgroundUpload';
 /** 普通文件附件：DocumentViewPicker → 校验 → OSS 上传 → 可重试/回收。 */
 import { common } from '@kit.AbilityKit';
@@ -20,6 +21,7 @@ export class ComposerFileQueue {
   picking: boolean = false;
   onChanged: (files: ComposerFile[]) => void = () => {};
   onPickingChanged: (picking: boolean) => void = () => {};
+  allowDirect: boolean = false;
   targetDevice: () => string = () => '';
   isBusy: () => boolean = () => false;
   deferLargeUploads: () => boolean = (): boolean => false;
@@ -218,21 +220,30 @@ export class ComposerFileQueue {
     const revision = file.uploadRevision;
     this.emit();
     const device = this.targetDevice();
+    file.uploadPercent = 0;
+    const epoch = AppServices.instance.auth.sessionEpoch;
+    const route = RelayRoute.instance.generation;
+    const current = (): boolean => epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation
+      && this.isCurrentUpload(file, revision) && (file.creationOwned || device === this.targetDevice());
+    const progress = (percent: number): void => {
+      if (current()) { file.uploadPercent = percent; this.emit(); }
+    };
     file.uploadTask = AppServices.instance.auth.getAccessToken().then((token: string | null) => {
-      if (!this.isCurrentUpload(file, revision)) throw new Error('stale file upload');
+      if (!current()) throw new Error('stale file upload');
       if (token === null || token.length === 0) throw new Error('未登录');
-      return uploadDocument(file.uri, file.name, token, device, file.localId);
+      return uploadDocument(file.uri, file.name, token, device, file.localId, current, progress, this.allowDirect);
     }).then((attachment: RemoteSerializedAttachment) => {
-      if (!this.isCurrentUpload(file, revision)) {
-        this.recycleAttachment(attachment);
-        return;
+      if (!current()) {
+        if (epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation) this.recycleAttachment(attachment);
+        throw new Error('ACCESS_REVOKED');
       }
+      file.uploadedHere = true;
       file.ref = attachment;
       file.size = attachment.size;
       file.status = 'ready';
       this.emit();
     }).catch((e: Error) => {
-      if (!this.isCurrentUpload(file, revision)) return;
+      if (epoch !== AppServices.instance.auth.sessionEpoch || !this.isCurrentUpload(file, revision)) return;
       file.status = 'failed';
       file.errorText = e.message;
       this.emit();
@@ -289,8 +300,9 @@ export class ComposerFileQueue {
   private recycleAttachment(ref: RemoteSerializedAttachment): void {
     const parsed = parseAttachmentOssRef(ref.path);
     if (parsed === null || parsed.ossKey.length === 0) return;
+    const epoch = AppServices.instance.auth.sessionEpoch, route = RelayRoute.instance.generation;
     void AppServices.instance.auth.getAccessToken().then((token: string | null) => {
-      if (token !== null && token.length > 0) return deleteUpload(parsed.ossKey, token);
+      if (epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation && token) return deleteUpload(parsed.ossKey, token);
       return Promise.resolve();
     }).catch(() => {});
   }

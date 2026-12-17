@@ -150,7 +150,7 @@ export class NewSessionAttachments {
           image.uploadTask = buildImageCandidate(image.uri, index).then((candidate) => {
             if (!current()) throw new Error('NEW_SESSION_PREPARATION_CANCELLED');
             if (image.name) candidate.name = image.name;
-            return uploadImage(candidate, token, this.device, image.localId);
+            return uploadImage(candidate, token, this.device, image.localId, (): boolean => current() && !image.removed, undefined, true);
           }).then((ref: RemoteImageRef): void => {
             if (!current()) {
               const parsed = parseAttachmentOssRef(ref.url);
@@ -166,7 +166,7 @@ export class NewSessionAttachments {
         if (file.status !== 'failed' && file.status !== 'local') continue;
         jobs.push(async (): Promise<void> => {
           file.status = 'uploading';
-          file.uploadTask = uploadDocument(file.uri, file.name, token, this.device, file.localId).then((ref: RemoteSerializedAttachment): void => {
+          file.uploadTask = uploadDocument(file.uri, file.name, token, this.device, file.localId, (): boolean => current() && !file.removed, undefined, true).then((ref: RemoteSerializedAttachment): void => {
             if (!current()) {
               const parsed = parseAttachmentOssRef(ref.path);
               if (parsed?.ossKey) void deleteUpload(parsed.ossKey, token).catch((): void => {});

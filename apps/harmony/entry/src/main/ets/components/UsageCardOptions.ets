@@ -1,18 +1,14 @@
 import { AppServices } from '../core/AppServices';
-import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { CardAccount, UsageCardInstance } from '../core/usage-card/UsageCardStore';
 import { uiToast } from './common/UiOverlay';
 
 @Component
 export struct UsageCardOptions {
   @Prop @Watch('load') formId: string = '';
-  @Prop @Watch('load') device: string = '';
   @Prop @Watch('load') updated: number = 0;
-  onDevice: (device: string) => void = () => {};
   @State private expanded: boolean = false;
   @State private accounts: CardAccount[] = [];
   @State private card: UsageCardInstance = new UsageCardInstance();
-  @State private devices: PresenceSnapshot[] = [];
 
   private load(): void {
     if (!this.expanded) return;
@@ -23,7 +19,6 @@ export struct UsageCardOptions {
     if (!store || !item || item.owner !== app.usageCardOwner) return;
     this.card = item;
     this.accounts = store.accountOptions(this.formId, item.owner);
-    this.devices = app.tasks.deviceList.filter((row: PresenceSnapshot): boolean => row.remoteControlEnabled);
   }
 
   private mode(id: string): number {
@@ -50,14 +45,9 @@ export struct UsageCardOptions {
       if (this.expanded) {
         Row() {
           Text($r('app.string.sys_computer')).layoutWeight(1).fontColor($r('app.color.text_secondary'))
-          Select([{ value: $r('app.string.sys_auto') } as SelectOption].concat(this.devices.map((row: PresenceSnapshot): SelectOption =>
-            ({ value: row.selfName || row.deviceName } as SelectOption))))
-            .selected(this.devices.findIndex((row: PresenceSnapshot): boolean => row.deviceId === this.device) + 1)
-            .onSelect((index: number) => {
-              const next = index ? this.devices[index - 1]?.deviceId : '';
-              if (next !== undefined && next !== this.device) this.onDevice(next);
-            })
-        }.width('100%')
+          Text($r('app.string.v143_ui_usage_all_computers')).fontColor($r('app.color.text_primary'))
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+        }.width('100%').constraintSize({ minHeight: 40 })
         ForEach(this.accounts, (row: CardAccount) => {
           Row() {
             Text(row.name).layoutWeight(1).fontColor($r('app.color.text_secondary'))

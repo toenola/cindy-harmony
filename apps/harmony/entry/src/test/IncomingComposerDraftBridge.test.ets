@@ -138,6 +138,17 @@ export default function incomingComposerDraftBridgeTests(): void {
       request(); generation = 2; request(); request(); await Promise.resolve(); expect(imports).assertEqual(2);
       request(); generation = 3; await Promise.resolve(); expect(imports).assertEqual(2);
     });
+    it('persists_task_A_while_clearing_B_across_store_restart', 0, async () => {
+      const disk = new MemoryDraftStorage(), store = new ComposerDraftStore(disk);
+      store.save('B', textComposerDocument('old'), 'pc');
+      await store.flush('B', 'pc');
+      store.save('A', textComposerDocument('kept'), 'pc');
+      store.clear('B', 'pc');
+      await Promise.all([store.flush('A', 'pc'), store.flush('B', 'pc')]);
+      const restarted = new ComposerDraftStore(disk);
+      expect(composerDocumentProjectedText(await restarted.read('A', 'pc') as ComposerDocument)).assertEqual('kept');
+      expect(await restarted.read('B', 'pc') === null).assertTrue();
+    });
     it('scoped_only_reads_and_cleanup_never_claim_or_remove_the_global_draft', 0, async () => {
       const disk = new MemoryDraftStorage(), store = new ComposerDraftStore(disk);
       const global = textComposerDocument('Global new draft'), scoped = textComposerDocument('Scoped old draft');

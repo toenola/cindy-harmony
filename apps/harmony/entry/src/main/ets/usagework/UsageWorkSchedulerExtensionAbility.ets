@@ -78,6 +78,8 @@ class UsageJob {
     client.start();
     if (!await client.waitUntilOnline(25000) || !current()) return;
     const devices = await this.directory(route, token);
+    if (!devices || !current()) return;
+    await store.reconcileDirectory(state.owner, state.generation, new Set<string>(devices.map((row: PresenceSnapshot): string => row.deviceId)));
     await refreshUsageCards(store, client, devices, state.owner, state.generation, current, async (id: string): Promise<void> => {
       const link = new DlOpenLinkOptions();
       link.controllerName = 'Cindy Harmony'; link.appVersion = AppConfig.appVersion;
@@ -85,7 +87,7 @@ class UsageJob {
     });
   }
 
-  private async directory(route: RelayRoute, token: string): Promise<PresenceSnapshot[]> {
+  private async directory(route: RelayRoute, token: string): Promise<PresenceSnapshot[] | null> {
     let rows: Object[];
     if (this.encrypted) {
       rows = JSON.parse(await this.encrypted.directory()) as Object[];
@@ -93,20 +95,22 @@ class UsageJob {
       const headers: Record<string, string> = { 'Authorization': route.authorization(token) };
       const response = await new HarmonyHttp().requestJson(route.apiBase + '/api/device-link/devices',
         'GET', headers, undefined, 15000, route.custom);
-      if (response.statusCode >= 300) return [];
+      if (response.statusCode >= 300) return null;
       const body = JSON.parse(response.body) as Object;
       rows = Array.isArray(body) ? body as Object[] : recordOrEmpty(body)['devices'] as Object[];
     }
+    if (!Array.isArray(rows)) return null;
     const devices: PresenceSnapshot[] = [];
     for (const row of rows) {
       const raw = recordOrEmpty(row);
       const view = parseDeviceView(raw);
       const device = new PresenceSnapshot();
       device.deviceId = this.encrypted ? readStr(readObj(raw, 'certificate'), 'deviceId') : view.deviceId;
+      if (!device.deviceId) return null;
       device.online = view.online; device.platform = view.platform;
       device.remoteControlEnabled = view.remoteControlEnabled;
       device.deviceName = view.name; device.selfName = view.selfName;
-      if (!view.isSelf) devices.push(device);
+      if (!view.isSelf && (!view.remoteControlKnown || view.remoteControlEnabled)) devices.push(device);
     }
     return devices;
   }

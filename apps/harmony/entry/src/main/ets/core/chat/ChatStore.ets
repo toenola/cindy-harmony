@@ -3,8 +3,8 @@ import { ChatConversationSummary, chatConversationSummary } from './ChatConversa
 import { ChatInviteShares, parseChatInviteReference } from './ChatInvitationStore';
 import { ChatHistory } from './ChatHistory';
 import { chatQuoteBlock } from './ChatQuote';
-import { ChatActor, ChatListState, ChatHttpError, ChatDelta, ChatDeltaBatch, ChatMember, ChatRead, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatPending, ChatOutboxStorage, ChatSendBody, ChatRoomPage,
-  chatId, chatManager, chatError, compareChatSequence, mergeChatMessages } from './ChatModels';
+import { ChatExecution, executionTopic, chatMessageText, ChatActor, ChatListState, ChatHttpError, ChatDelta, ChatDeltaBatch, ChatMember, ChatRead, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatPending, ChatOutboxStorage, ChatSendBody, ChatRoomPage,
+  validChatId, chatId, chatManager, chatError, compareChatSequence, mergeChatMessages } from './ChatModels';
 import { ChatServerApi } from './ChatServerApi';
 
 interface ChatPreparedManagement { room: string; suffix: string; method: string; body: Record<string, Object | null>; actor?: string; settled?: boolean }
@@ -22,6 +22,21 @@ export class ChatStore {
   ensureConversations():Promise<void>{return this.directoryVerified?Promise.resolve():this.loadConversations();}
   topicRoots: ChatMessage[] = [];
   topicBefore: string = '';
+  private latestReplies: Map<string, ChatMessage> = new Map();
+  private topicActivity: Map<string, string> = new Map();
+  private topicRevision: number = 0;
+  private topicsVisible: boolean = false;
+  private activityRevision: number = 0;
+  private loadingActivityFor: number = -1;
+  activityError: string = '';
+  closeTopics(): void { this.topicsVisible = false; this.topicRevision++; this.activityError = ''; }
+  private unreadMentions: Set<string> = new Set();
+  private locatedTail: string = '';
+  private clearPanels(): void {
+    this.locatedTail = '';
+    this.closeTopics(); this.topicRoots = []; this.topicBefore = ''; this.latestReplies.clear(); this.topicActivity.clear();
+    this.mentionMessages = []; this.unreadMentions.clear();
+  }
   mentionMessages: ChatMessage[] = [];
   private management: Map<string, ChatPreparedManagement> = new Map();
   private invitations: Map<string, ChatPreparedInvitation> = new Map();
@@ -59,8 +74,9 @@ export class ChatStore {
   /** Composition root must dispose on logout/realm change, before publishing the next identity. */
   dispose(): void {
     if (this.disposed) return;
+    this.clearPanels();
     this.generation++; this.navigation++;
-    this.directoryVerified=false;this.rooms = []; this.actors = []; this.summaries = []; this.topicRoots = []; this.mentionMessages = []; this.page = null; this.pending = []; this.me = null;
+    this.directoryVerified=false;this.rooms = []; this.actors = []; this.summaries = []; this.page = null; this.pending = []; this.me = null;
     this.reads.clear(); this.summaryRequested.clear(); this.listStates.clear(); this.management.clear(); this.invitations.clear(); this.notify(); this.disposed = true; this.listeners = [];
   }
   /** Await before AuthStore clears credentials so no older durable write survives logout. */
@@ -189,9 +205,10 @@ export class ChatStore {
       this.rooms = this.rooms.concat(rows.filter((r: ChatRoom): boolean => !known.has(r.id))); this.notify();
     });
   }
-  closePage():void{this.navigation++;this.page=null;this.loading=false;this.notify();}
+  closePage():void{this.clearPanels();this.navigation++;this.page=null;this.loading=false;this.notify();}
   async open(room: string, thread: string = ''): Promise<void> {
     chatId(room); if (thread) chatId(thread);
+    this.clearPanels();
     const nav = ++this.navigation, g = this.generation;
     this.page = null; this.loading = true; this.error = ''; this.notify();
     try {
@@ -270,13 +287,14 @@ export class ChatStore {
       if (!snapshot.members.some((m: ChatMember): boolean => m.id === chatId(id) && m.state === 'joined')) throw new Error('MEMBER_UNAVAILABLE');
     });
     const exact = JSON.parse(JSON.stringify(body)) as ChatSendBody;
+    exact.replyToId = undefined;
     if (quoteId) {
       const source = await this.api.message(room, chatId(quoteId));
       if (!this.current(g) || page !== this.page) throw new Error('OWNER_CHANGED');
-      if (source.threadRootId && source.threadRootId !== page.threadRootId) throw new Error('QUOTE_UNAVAILABLE');
+      const topic = page.threadRootId ? source.threadRootId ?? source.id : source.threadRootId ?? '';
+      if (source.id !== quoteId || topic !== page.threadRootId) throw new Error('QUOTE_UNAVAILABLE');
+      if (page.threadRootId) exact.replyToId = source.id;
       exact.content.unshift(chatQuoteBlock(source));
-      const author = snapshot.members.find((m: ChatMember): boolean => m.id === source.authorId);
-      if (!exact.mentionAudience && author?.kind === 'bot' && author.state === 'joined' && !exact.mentions.includes(author.id)) exact.mentions.push(author.id);
     }
     if (this.capability('independentReplies') && snapshot.room.kind !== 'direct') exact.independentReplies = true;
     const pending: ChatPending = { owner: this.owner, roomId: room, body: exact, state: 'queued', error: '' };
@@ -314,6 +332,11 @@ export class ChatStore {
       await this.persist();
     } finally { this.sends.delete(item.body.operationId); if (this.current(g)) this.notify(); }
   }
+  resumeRoomReading(): boolean {
+    if (!this.locatedTail) return false;
+    this.locatedTail = '';
+    return true;
+  }
   async markRead(visibleIds: string[], atEnd: boolean, foreground: boolean): Promise<void> {
     const page = this.page; if (!page || !foreground || !atEnd || !page.snapshot.reads) return;
     const key = page.threadRootId || 'main';
@@ -324,6 +347,10 @@ export class ChatStore {
     });
     if (compareChatSequence(seq, prior?.read_seq ?? '0') <= 0) return;
     const g = this.generation, nav = this.navigation;
+    if (this.locatedTail) {
+      if (compareChatSequence(seq, this.locatedTail) <= 0) return;
+      this.locatedTail = '';
+    }
     const result = await this.api.read(page.snapshot.room.id, seq, page.threadRootId) as Record<string, Object>;
     if (!this.current(g) || nav !== this.navigation) return;
     const accepted = result['readSeq'] as string;
@@ -457,17 +484,164 @@ export class ChatStore {
   }
   async receive(batch: ChatDeltaBatch, subscribedAfter: string): Promise<void> {
     const page = this.page, history = this.history; if (!page) return;
+    if (this.topicsVisible && batch.changes.some((delta: ChatDelta): boolean => delta.type === 'execution.changed')) {
+      this.refreshActivity(page.snapshot.room.id);
+    }
     if (!history) { await this.refresh(); return; }
     const g = this.generation, nav = this.navigation, room = page.snapshot.room.id;
     await history.receive(room, batch, subscribedAfter);
     const next = await history.page(room, page.threadRootId);
     if (!this.current(g) || nav !== this.navigation) return;
     if (next.historyGeneration === page.historyGeneration) { const length = next.messages.length; next.messages = mergeChatMessages(page.messages, history.messages(room).filter((m: ChatMessage): boolean => (m.threadRootId ?? '') === page.threadRootId)); if (page.messages.length > length) next.before = page.before; }
+    if (this.topicsVisible) {
+      for (const message of history.messages(room)) this.noteLatestReply(message);
+    }
     this.page = next; this.acceptSummary(next.snapshot); this.notify();
+  }
+  topicText(root: ChatMessage, running: string): string {
+    const latest = this.latestReplies.get(root.id);
+    const parts: string[] = [];
+    const activity = this.topicActivity.get(root.id);
+    if (activity) parts.push(activity + ' · ' + running);
+    if (latest && !latest.deleted && chatMessageText(latest)) parts.push(latest.author.name + ': ' + chatMessageText(latest).slice(0, 100));
+    parts.push(root.author.name + ': ' + chatMessageText(root).slice(0, 100));
+    return parts.join(' · ');
+  }
+  private noteLatestReply(message: ChatMessage): void {
+    const thread = message.threadRootId;
+    if (!thread) return;
+    const latest = this.latestReplies.get(thread);
+    if (latest && (compareChatSequence(message.seq, latest.seq) < 0
+      || (message.id === latest.id && (message.revision ?? 0) < (latest.revision ?? 0)))) return;
+    if (message.deleted) {
+      if (latest?.id === message.id) this.latestReplies.delete(thread);
+    } else this.latestReplies.set(thread, message);
+  }
+  private refreshActivity(room: string): void {
+    if (!this.capability('groupSingleSpeaker')) return;
+    const revision = this.topicRevision;
+    this.activityRevision++;
+    if (this.loadingActivityFor === revision) return;
+    this.loadingActivityFor = revision;
+    void this.loadActivity(room, revision);
+  }
+  private async loadActivity(room: string, revision: number): Promise<void> {
+    while (revision === this.topicRevision) {
+      const observed = this.activityRevision;
+      try {
+        const rows = await this.api.executions(room);
+        if (revision !== this.topicRevision) return;
+        if (observed !== this.activityRevision) continue;
+        const page = this.page;
+        if (!page || page.snapshot.room.id !== room) return;
+        const sources = new Map<string, ChatMessage>();
+        for (const message of this.cachedMessages().concat(page.messages)) sources.set(message.id, message);
+        const next = new Map<string, string>();
+        for (const row of rows) {
+          const key = executionTopic(row, page.snapshot.room, sources.get(row.source_message_id));
+          const bot = page.snapshot.members.find((member: ChatMember): boolean => member.id === row.bot_id);
+          if (key && bot) next.set(key, bot.name);
+        }
+        this.topicActivity = next;
+        this.activityError = '';
+      } catch (error) {
+        if (revision !== this.topicRevision) return;
+        if (observed !== this.activityRevision) continue;
+        this.activityError = chatError(error as Error);
+      }
+      this.loadingActivityFor = -1;
+      this.notify();
+      return;
+    }
+  }
+  async stopTopic(operation: string, active: () => boolean): Promise<void> {
+    const page = this.page, self = this.me?.actor.id;
+    if (!page?.threadRootId || !self || page.verified === false || !this.capability('groupSingleSpeaker')) throw new Error('UNSUPPORTED_OPERATION');
+    const room = page.snapshot.room.id, nav = this.navigation, g = this.generation;
+    const valid = (): boolean => {
+      const current = this.page;
+      if (!active() || !this.current(g) || nav !== this.navigation || this.me?.actor.id !== self
+        || !current || current.snapshot.room.id !== room || current.threadRootId !== page.threadRootId
+        || current.verified === false || !this.capability('groupSingleSpeaker')) return false;
+      this.assertSend(current.snapshot);
+      return true;
+    };
+    if (!valid()) return;
+    const snapshot = await this.api.snapshot(room);
+    if (!valid() || snapshot.room.id !== room) return;
+    this.assertSend(snapshot);
+    const rows = await this.api.executions(room);
+    if (!valid()) return;
+    const sources = new Map<string, ChatMessage>();
+    for (const message of this.cachedMessages().concat(page.messages, snapshot.messages)) sources.set(message.id, message);
+    const races = new Map<string, ChatHttpError>();
+    let foreign = false;
+    let unresolved: ChatHttpError | null = null;
+    const seen = new Set<string>();
+    for (const row of rows) {
+      if (row.plan_id || !['queued', 'running', 'needs_input'].includes(row.status) || seen.has(row.id)) continue;
+      const bot = snapshot.members.find((m: ChatMember): boolean => m.id === row.bot_id && m.kind === 'bot' && m.state === 'joined');
+      if (!bot || (bot.assistant === true ? row.requester_id !== self : bot.ownerActorId !== self)) {
+        if (executionTopic(row, snapshot.room, sources.get(row.source_message_id)) === page.threadRootId) foreign = true;
+        continue;
+      }
+      if (!Number.isSafeInteger(row.epoch) || row.epoch < 0 || row.epoch >= Number.MAX_SAFE_INTEGER) continue;
+      let source = sources.get(row.source_message_id);
+      if (row.target_thread_root_id === undefined && row.threadRootId === undefined && !source) {
+        if (!validChatId(row.source_message_id)) continue;
+        try { source = await this.api.message(room, row.source_message_id); }
+        catch (error) {
+          if (!valid()) return;
+          if (!(error instanceof ChatHttpError)) throw error as Error;
+          if (error.status === 403 || error.status === 404) continue;
+          if (error.status < 500) throw error;
+          unresolved = error;
+          continue;
+        }
+        if (!valid()) return;
+        sources.set(source.id, source);
+      }
+      if (executionTopic(row, snapshot.room, source) !== page.threadRootId) continue;
+      seen.add(row.id);
+      try {
+        await this.api.stopExecution(room, row.id, row.status === 'queued' ? row.epoch + 1 : row.epoch, operation);
+      } catch (error) {
+        if (!(error instanceof ChatHttpError) || ![403, 404, 409].includes(error.status)) throw error as Error;
+        races.set(row.id, error);
+      }
+      if (!valid()) return;
+    }
+    if (races.size) {
+      const latest = await this.api.executions(room);
+      if (!valid()) return;
+      for (const id of races.keys()) {
+        if (!latest.some((row: ChatExecution): boolean => row.id === id && ['succeeded', 'failed', 'cancelled', 'stopping'].includes(row.status))) throw races.get(id) as ChatHttpError;
+      }
+    }
+    if (unresolved) throw unresolved;
+    if (!seen.size) throw new Error(foreign ? 'ROLE_REQUIRED' : 'NOTHING_TO_STOP');
+    if (this.topicsVisible) this.refreshActivity(room);
   }
   async loadTopics(more: boolean = false): Promise<void> {
     const page = this.page; if (!page || page.snapshot.room.kind !== 'group') return;
     const g = this.generation, nav = this.navigation, room = page.snapshot.room.id;
+    this.topicsVisible = true;
+    const revision = ++this.topicRevision;
+    if (this.capability('groupThreadIndex')) {
+      const result = await this.api.topics(room, more ? this.topicBefore : '');
+      if (!this.current(g) || nav !== this.navigation || revision !== this.topicRevision) return;
+      const entries = more ? this.topicRoots.slice() : [];
+      if (!more) this.latestReplies.clear();
+      for (const row of result.threads) {
+        const root = row.root;
+        if (!root || root.deleted || root.threadRootId || entries.some((item: ChatMessage): boolean => item.id === root.id)) continue;
+        root.replyCount = row.replyCount; entries.push(root);
+        if (row.latestReply?.threadRootId === root.id) this.noteLatestReply(row.latestReply);
+      }
+      this.topicRoots = entries; this.topicBefore = result.hasMore ? result.nextBefore ?? '' : ''; this.notify();
+      this.refreshActivity(room);
+      return;
+    }
     const rows = await this.api.allMessages(room, more ? this.topicBefore : '');
     if (!this.current(g) || nav !== this.navigation) return;
     const known = mergeChatMessages(more ? this.topicRoots : [], this.cachedMessages().concat(rows));
@@ -476,29 +650,71 @@ export class ChatStore {
     const missing = Array.from(rootIds).filter((id: string): boolean => !roots.some((m: ChatMessage): boolean => m.id === id)).slice(0, 40);
     for (let i = 0; i < missing.length; i += 4) {
       const found = await Promise.all(missing.slice(i, i + 4).map(async (id: string): Promise<ChatMessage | null> => {
-        try { return await this.api.message(room, id); } catch (_) { return null; }
+        try { return await this.api.message(room, id); }
+        catch (error) {
+          if (error instanceof ChatHttpError && (error.status === 403 || error.status === 404)) return null;
+          throw error as Error;
+        }
       }));
       if (!this.current(g) || nav !== this.navigation) return;
       found.forEach((m: ChatMessage | null): void => { if (m && !m.deleted && !m.threadRootId) roots.push(m); });
     }
+    if (revision !== this.topicRevision) return;
+    if (!more) this.latestReplies.clear();
+    for (const message of known) this.noteLatestReply(message);
     this.topicRoots = mergeChatMessages([], roots).reverse(); this.topicBefore = rows.length === 100 ? rows[rows.length - 1].seq : ''; this.notify();
+    this.refreshActivity(room);
   }
   async loadMentions(before: string = ''): Promise<void> {
     const page = this.page; if (!page) return;
-    if (!this.capability('personalMentionHistory') || !this.capability('personalMask')) throw new Error('UNSUPPORTED_OPERATION');
+    if (!this.capability('personalMask')) throw new Error('UNSUPPORTED_OPERATION');
     const g = this.generation, nav = this.navigation;
-    const result = await this.api.mentions(page.snapshot.room.id, before, true);
+    const history = this.capability('personalMentionHistory');
+    const room = page.snapshot.room.id;
+    const unreadPage = this.api.mentions(room, before, false, history);
+    const pages = await Promise.all([unreadPage, history ? this.api.mentions(room, before, true) : unreadPage]);
+    const unread = pages[0], result = pages[1];
     if (!this.current(g) || nav !== this.navigation) return;
+    if (!before) this.unreadMentions.clear();
+    for (const message of unread.messages) this.unreadMentions.add(message.id);
     this.mentionMessages = mergeChatMessages(before ? this.mentionMessages : [], result.messages).reverse(); this.notify();
   }
-  async locate(message: ChatMessage): Promise<void> {
-    const room = this.page?.snapshot.room.id; if (!room) return;
-    const g = this.generation; await this.open(room, message.threadRootId ?? '');
-    if (!this.current(g) || !this.page) return;
-    const fresh = await this.api.message(room, message.id);
-    if (!this.current(g) || this.page?.snapshot.room.id !== room || this.page.threadRootId !== (fresh.threadRootId ?? '')) return;
-    if (fresh.deleted) throw new Error('MESSAGE_UNAVAILABLE');
-    this.page.messages = mergeChatMessages(this.page.messages, [fresh]); this.notify();
+  mentionUnread(id: string): boolean { return this.unreadMentions.has(id); }
+  async markMentionRead(id: string): Promise<void> {
+    const page = this.page;
+    if (!page || !this.mentionUnread(id) || !this.capability('personalMask')
+      || !page.messages.some((m: ChatMessage): boolean => m.id === id && !m.deleted)) return;
+    const nav = this.navigation;
+    await this.api.readMention(page.snapshot.room.id, id);
+    if (nav !== this.navigation) return;
+    this.unreadMentions.delete(id);
+    this.notify();
+  }
+  async locate(message: ChatMessage, active: () => boolean = (): boolean => true): Promise<string> {
+    const room = this.page?.snapshot.room.id;
+    if (!room || !active()) return '';
+    const nav = this.navigation, unread = this.mentionUnread(message.id);
+    let fresh: ChatMessage;
+    try { fresh = await this.api.message(room, message.id); }
+    catch (error) {
+      if (error instanceof ChatHttpError && error.status === 404) throw new Error('MESSAGE_UNAVAILABLE');
+      throw error as Error;
+    }
+    if (!active() || nav !== this.navigation) return '';
+    if (fresh.deleted || fresh.id !== message.id || (fresh.threadRootId ?? '') !== (message.threadRootId ?? '')) {
+      throw new Error('MESSAGE_UNAVAILABLE');
+    }
+    const thread = fresh.threadRootId ?? '';
+    if (this.page?.threadRootId !== thread) {
+      await this.open(room, thread);
+      if (this.navigation !== nav + 1) return '';
+    }
+    if (!this.page || this.page.snapshot.room.id !== room || this.page.threadRootId !== thread) return '';
+    this.page.messages = mergeChatMessages(this.page.messages, [fresh]);
+    if (unread) this.unreadMentions.add(message.id);
+    this.locatedTail = this.page.messages[this.page.messages.length - 1].seq;
+    this.notify();
+    return fresh.id;
   }
   cachedMessages(): ChatMessage[] { return this.page && this.history ? this.history.messages(this.page.snapshot.room.id) : this.page?.snapshot.messages ?? []; }
   capability(key: string): boolean { return this.me?.capabilities?.[key] === 1; }

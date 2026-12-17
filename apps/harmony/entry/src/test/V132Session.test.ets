@@ -1,7 +1,7 @@
 import { PluginEngine } from '../main/ets/core/plugin-engines/PluginEngines';
 import { describe, expect, it } from '@ohos/hypium';
 import { RemoteSession, parseSession } from '../main/ets/core/tasks/TaskModels';
-import { cancelPendingSessionModel, sessionModelPickAction, SessionModelPickAction, pendingRuntimeModelName, agentLocationLabel, effectiveAgentDeviceId, parseSessionAgentSwitchIntent, runtimeRouteNeedsRemoteCatalog, sessionAgentSwitchIntentApplied, sessionSendNeedsModelReselection, supportsSessionAgentSwitch, supportsAgentRelocation, isOrcaAgentSession, sendSessionAgentIntent, usesSessionModelIntent, pendingSessionModelLabel } from '../main/ets/core/tasks/SessionAgentSwitch';
+import { setPluginSessionModel, cancelPendingSessionModel, sessionModelPickAction, SessionModelPickAction, pendingRuntimeModelName, agentLocationLabel, effectiveAgentDeviceId, parseSessionAgentSwitchIntent, runtimeRouteNeedsRemoteCatalog, sessionAgentSwitchIntentApplied, sessionSendNeedsModelReselection, supportsSessionAgentSwitch, supportsAgentRelocation, isOrcaAgentSession, sendSessionAgentIntent, usesSessionModelIntent, pendingSessionModelLabel } from '../main/ets/core/tasks/SessionAgentSwitch';
 import {
   RemoteAgentCatalog, RemoteAgentDevice, remoteAgentLocationSupported, remoteAgentModelOptions, remoteAgentProviderList,
   resolveAgentLocationPick, selectRemoteAgentDevices,
@@ -33,6 +33,18 @@ const REMOTE_CATALOG = '{"providers":['
 
 export default function v132SessionTests() {
   describe('V132Session', () => {
+    it('does_not_confirm_a_slow_model_change_before_the_selected_model_is_effective', 0, async () => {
+      let settle: (value: Object) => void = (): void => {};
+      const receipt = new Promise<Object>((resolve) => { settle = resolve; });
+      let confirmed = false;
+      const change = setPluginSessionModel((): Promise<Object> => receipt, 'pc', 'task', 'new', 'provider',
+        async (): Promise<void> => { confirmed = true; });
+      expect(confirmed).assertFalse();
+      settle(wireRecord('{"effectiveModelId":"old"}'));
+      let rejected = false;
+      try { await change; } catch (error) { rejected = error instanceof Error; }
+      expect(rejected).assertTrue(); expect(confirmed).assertFalse();
+    });
     // Unit: the production reset resolves a target before resolving effort and turns off Fast.
     it('distinguishes a new model, a return to the active model, and a plain no-op', 0, () => {
       expect(sessionModelPickAction(false, false, true)).assertEqual(SessionModelPickAction.Select);

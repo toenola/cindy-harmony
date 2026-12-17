@@ -262,6 +262,18 @@ export default function v132InteractionTests(): void {
       expect(store.getPending('session', 'device').length).assertEqual(1);
     });
 
+    it('rejects_reconnect_snapshot_after_withdrawal_and_new_question', 0, async () => {
+      const client = new MockDlClient(), store = attachStore(client);
+      const late = new DeferredValue<Envelope>(); client.deferredPending = late;
+      const refresh = store.refreshPending('device', 'session');
+      await client.pendingStarted.promise;
+      store.handleInteractionDismissed(recordFixture('{"sessionId":"session","requestId":"request"}'), 'device');
+      addInteraction(store, 'device', 'session', 'new');
+      late.resolve(success(rawFixture('[{"request":{"requestId":"request","kind":"ask_user_question"}}]')));
+      await refresh;
+      const rows = store.getPending('session', 'device');
+      expect(rows.length).assertEqual(1); expect(rows[0].requestId).assertEqual('new');
+    });
     it('does_not_let_a_late_pending_snapshot_remove_a_new_push_or_draft', 0, async () => {
       const client = new MockDlClient();
       client.resolveError = 'INVOKE_TIMEOUT';

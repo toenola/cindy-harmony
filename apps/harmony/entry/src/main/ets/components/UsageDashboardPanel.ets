@@ -1,3 +1,4 @@
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { UsageCardOptions } from './UsageCardOptions';
 import { BlurStrategy, HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { builtinEngineMark } from './BuiltinEngineMark';
@@ -77,8 +78,6 @@ function quotaWindowOrder(label: string): number {
 export struct UsageDashboardPanel {
   @Prop @Watch('contextChanged') active: boolean = false;
   @Prop formId: string = '';
-  onCardDevice: (device: string) => void = () => {};
-  @Prop @Watch('contextChanged') pinnedDeviceId: string = '';
   @Prop splitPane: boolean = false;
   @Prop backLabel: string = '';
   onBack: () => void = (): void => {};
@@ -98,8 +97,7 @@ export struct UsageDashboardPanel {
   @State private selectedScope: string = USAGE_ALL_SCOPE;
   @State private allView: AllComputersUsageView = new AllComputersUsageView();
   private computerStates: Map<string, UsageComputerState> = new Map<string, UsageComputerState>();
-  private scopePinnedDeviceId: string = '';
-  private scopeInitialized: boolean = false;
+  @State private cardRevision: number = 0;
   private pluginDeviceId: string = '';
   private pluginReadGeneration: number = 0;
   private pluginOpeningPending: boolean = false;
@@ -120,7 +118,7 @@ export struct UsageDashboardPanel {
   private unsubs: Array<() => void> = [];
 
   private currentCandidateKey(): string {
-    return usageCandidates(AppServices.instance.tasks.deviceList, '', this.pinnedDeviceId)
+    return usageCandidates(AppServices.instance.tasks.deviceList, '')
       .map((device: PresenceSnapshot): string => device.deviceId).sort().join(':');
   }
 
@@ -166,17 +164,13 @@ export struct UsageDashboardPanel {
     return harmonyV12String(this.getUIContext().getHostContext(), key, ...args);
   }
   private syncIdentity(): void {
-    const identity = `${AppServices.instance.auth.sessionEpoch}:${RelayRoute.instance.generation}:${this.pinnedDeviceId}`;
+    const identity = `${AppServices.instance.auth.sessionEpoch}:${RelayRoute.instance.generation}`;
     if (identity === this.identity) return;
     this.identity = identity; this.generation++;
     this.snapshot = null; this.deviceName = ''; this.issue = '';
     this.computerStates = new Map<string, UsageComputerState>();
     this.allView = new AllComputersUsageView();
-    if (this.pinnedDeviceId !== this.scopePinnedDeviceId || !this.scopeInitialized) {
-      this.scopeInitialized = true;
-      this.scopePinnedDeviceId = this.pinnedDeviceId;
-      this.selectedScope = this.pinnedDeviceId || USAGE_ALL_SCOPE;
-    }
+    this.selectedScope = USAGE_ALL_SCOPE;
     this.pickedDay = -1; this.modelKey = ''; this.expandedQuota = ''; this.quotaWarningId = ''; this.rebuildUsage();
     this.quotaResetPopupId = '';
     this.clearPluginQuota();
@@ -218,13 +212,14 @@ export struct UsageDashboardPanel {
     const generation = this.generation;
     const epoch = AppServices.instance.auth.sessionEpoch;
     const route = RelayRoute.instance.generation;
-    const pinned = this.pinnedDeviceId;
+    const started = AppServices.instance.usageCards?.beginRead(this.computers.map((row: UsageComputer): string => row.id)) ?? 0;
+    const results = new Map<string, UsageComputerState>();
     const current = (): boolean => this.mounted && this.active && generation === this.generation
       && epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation;
     this.request = true; this.loading = true; this.issue = '';
     try {
       const result = await readUsageDashboard(AppServices.instance.client,
-        AppServices.instance.tasks.deviceList, AppServices.instance.usageAutomaticDevice(), current, pinned);
+        AppServices.instance.tasks.deviceList, '', current, '', (id: string): Promise<void> => AppServices.instance.openLink(id));
       if (!current()) return;
       this.issue = result.issue;
       if (result.snapshot !== null) {
@@ -238,16 +233,18 @@ export struct UsageDashboardPanel {
           this.pluginDeviceId = result.deviceId;
           void this.readPluginQuota(result.deviceId, manual, current);
         }
-        void AppServices.instance.syncUsageCards(result.snapshot, result.deviceId, result.deviceName, epoch, !!pinned).catch((): void => {});
       } else {
         this.clearPluginQuota();
         if (result.issue === 'unsupported') {
           this.snapshot = null;
           this.deviceName = '';
-          if (!pinned) {
-            void AppServices.instance.markUsageAutomaticUnsupported(result.deviceId, epoch).catch((): void => {});
-          }
         }
+      }
+      if (result.snapshot || result.issue === 'unsupported') {
+        const state = new UsageComputerState(); state.kind = result.snapshot ? 'snapshot' : 'update-desktop';
+        state.deviceName = result.deviceName; state.snapshot = result.snapshot; state.receivedAtMs = Date.now();
+        results.set(result.deviceId, state);
+        this.publishCards(results, epoch, started, current);
       }
       this.now = Date.now();
     } catch (_error) {
@@ -258,6 +255,12 @@ export struct UsageDashboardPanel {
       if (this.reloadRequested) { this.reloadRequested = false; if (this.mounted && this.active) void this.refresh(); }
     }
   }
+  private publishCards(results: Map<string, UsageComputerState>, epoch: number, started: number, current: () => boolean): void {
+    if (!results.size) return;
+    void AppServices.instance.syncUsageCards(results, epoch, started).then((): void => {
+      if (current()) this.cardRevision++;
+    }).catch((): void => { hilog.warn(0, 'CindyUsage', 'usage card sync failed'); });
+  }
   private async refreshAllComputers(manual: boolean): Promise<void> {
     const loadPlugins = manual || this.pluginOpeningPending;
     this.pluginOpeningPending = false;
@@ -265,19 +268,21 @@ export struct UsageDashboardPanel {
     const generation = this.generation;
     const epoch = AppServices.instance.auth.sessionEpoch;
     const route = RelayRoute.instance.generation;
-    const pinned = this.pinnedDeviceId;
+    const started = AppServices.instance.usageCards?.beginRead(this.computers.map((row: UsageComputer): string => row.id)) ?? 0;
+    const results = new Map<string, UsageComputerState>();
     const current = (): boolean => this.mounted && this.active && generation === this.generation
       && epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation;
     this.request = true; this.loading = true; this.issue = '';
     try {
       await readAllComputersUsage(AppServices.instance.client, AppServices.instance.tasks.deviceList,
-        AppServices.instance.usageAutomaticDevice(), current, (deviceId: string, state: UsageComputerState): void => {
+        '', current, (deviceId: string, state: UsageComputerState): void => {
+          results.set(deviceId, state);
           this.computerStates.set(deviceId, state);
           this.applyComputerStates(false, current);
-        });
+        }, (id: string): Promise<void> => AppServices.instance.openLink(id));
       if (!current()) return;
       this.applyComputerStates(loadPlugins, current);
-      this.syncComputerUsageCards(pinned, epoch);
+      this.publishCards(results, epoch, started, current);
       this.now = Date.now();
     } catch (_error) {
       if (current()) this.issue = 'unavailable';
@@ -286,16 +291,6 @@ export struct UsageDashboardPanel {
       if (this.mounted) this.loading = false;
       if (this.reloadRequested) { this.reloadRequested = false; if (this.mounted && this.active) void this.refresh(); }
     }
-  }
-
-  private syncComputerUsageCards(pinned: string, epoch: number): void {
-    const automatic = AppServices.instance.usageAutomaticDevice();
-    const target = pinned
-      || ((this.computerStates.get(automatic)?.snapshot ?? null) !== null ? automatic : this.allView.tokenDeviceId);
-    const state = this.computerStates.get(target);
-    if (state === undefined || state.snapshot === null) return;
-    const name = this.computers.find((computer: UsageComputer): boolean => computer.id === target)?.name || state.deviceName;
-    void AppServices.instance.syncUsageCards(state.snapshot, target, name, epoch, !!pinned).catch((): void => {});
   }
 
   private applyComputerStates(loadPlugins: boolean, current: () => boolean): void {
@@ -326,7 +321,8 @@ export struct UsageDashboardPanel {
 
   private selectScope(scope: string): void {
     if (scope === this.currentScope()) return;
-    this.selectedScope = scope;
+    this.selectedScope = scope; this.issue = '';
+    this.pickedDay = -1; this.quotaWarningId = ''; this.quotaResetPopupId = '';
     this.modelKey = '';
     this.expandedQuota = '';
     this.clearPluginQuota();
@@ -378,7 +374,7 @@ export struct UsageDashboardPanel {
   }
 
   private data(): UsageSnapshot { return this.snapshot ?? new UsageSnapshot(); }
-  private accounts(): UsageSource[] { return this.data().sources.filter((s: UsageSource): boolean => s.kind === 'subscription'); }
+  private accounts(owner: UsageSnapshot = this.data()): UsageSource[] { return owner.sources.filter((s: UsageSource): boolean => s.kind === 'subscription'); }
   private rangeStart(): number {
     return usageRangeStart(this.data(), [1, 7, 30][this.rangeIndex]);
   }
@@ -498,8 +494,7 @@ export struct UsageDashboardPanel {
         Scroll(this.scroller) {
           Column({ space: 18 }) {
             if (this.formId) {
-              UsageCardOptions({ formId: this.formId, device: this.pinnedDeviceId,
-                updated: this.snapshot?.updatedAtMs ?? 0, onDevice: this.onCardDevice })
+              UsageCardOptions({ formId: this.formId, updated: this.cardRevision })
             }
             if (this.multiComputer()) {
               this.scopeSwitcher()
@@ -671,7 +666,7 @@ export struct UsageDashboardPanel {
             }.width('100%')
             this.quotaGrid(section.sources, section.snapshot, section.deviceId + ':')
           }.width('100%').alignItems(HorizontalAlign.Start)
-        }, (section: UsageComputerPlanSection) => section.deviceId)
+        }, (section: UsageComputerPlanSection) => JSON.stringify([section.deviceId, section.snapshot.generatedAtMs, section.snapshot.updatedAtMs]))
         if (this.allView.outdatedDevices.length > 0 || this.allView.waitingDevices.length > 0) {
           Column({ space: UI_SPACE_TIGHT }) {
             if (this.allView.planSections.length > 0) {
@@ -699,7 +694,7 @@ export struct UsageDashboardPanel {
           this.quotaColumn({ source: source, compact: this.quotaGridWidth / this.quotaColumnCount(sources.length) < 100,
             group: sources, owner: owner, expandKey: keyPrefix + source.id })
         }
-      }, (source: UsageSource) => keyPrefix + source.id)
+      }, (source: UsageSource) => JSON.stringify([keyPrefix, source.id, owner.generatedAtMs, owner.updatedAtMs]))
     }.width('100%').alignItems(ItemAlign.Start)
       .onAreaChange((_old: Area, area: Area) => {
         const width = Number(area.width);
@@ -709,7 +704,7 @@ export struct UsageDashboardPanel {
       if (this.expandedQuota === keyPrefix + source.id && source.detail !== null) {
         this.quotaDetails(source)
       }
-    }, (source: UsageSource) => 'detail:' + keyPrefix + source.id)
+    }, (source: UsageSource) => JSON.stringify(['detail', keyPrefix, source.id, owner.generatedAtMs, owner.updatedAtMs]))
   }
 
   private quotaColumnCount(count: number): number {
@@ -728,12 +723,14 @@ export struct UsageDashboardPanel {
             .fontColor($r('app.color.text_primary')).layoutWeight(1)
           if (this.stale()) Text($r('app.string.usage_stale')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.warn'))
         }.width('100%')
-        if (this.accounts().length > 0) {
-          this.quotaGrid(this.accounts(), this.data(), '')
-        }
+        ForEach([this.data()], (owner: UsageSnapshot) => {
+          if (this.accounts(owner).length > 0) {
+            this.quotaGrid(this.accounts(owner), owner, this.currentScope() + ':')
+          }
+        }, (owner: UsageSnapshot) => JSON.stringify([this.currentScope(), owner.generatedAtMs, owner.updatedAtMs]))
         ForEach(this.pluginQuotaRows, (row: PluginQuotaRow) => {
           this.pluginQuotaRow(row)
-        }, (row: PluginQuotaRow) => row.engine.providerId)
+        }, (row: PluginQuotaRow) => this.currentScope() + ':' + row.engine.providerId)
       }.width('100%').alignItems(HorizontalAlign.Start)
     }
   }
@@ -1016,7 +1013,7 @@ export struct UsageDashboardPanel {
                     : undefined }).layoutWeight(1)
               }.width('100%').alignItems(VerticalAlign.Center)
                 .borderRadius(UI_RADIUS_CONTENT).backgroundColor(this.modelKey === series.key ? $r('app.color.bg_chip') : Color.Transparent)
-            }, (series: UsageSeries) => series.key)
+            }, (series: UsageSeries) => this.currentScope() + ':' + series.key)
           }.width('100%')
         } else {
           UiEmptyState({ heading: $r('app.string.usage_no_history') })
@@ -1051,7 +1048,7 @@ export struct UsageDashboardPanel {
             .backgroundColor(this.pickedDay === index ? $r('app.color.bg_chip') : Color.Transparent)
             .accessibilityText(_day.date)
             .onClick((): void => { this.pickedDay = this.pickedDay === index ? -1 : index; this.rebuildUsage(); })
-        }, (day: UsageDay, index: number) => `${index}:${day.date}`)
+        }, (day: UsageDay, index: number) => this.currentScope() + ':' + `${index}:${day.date}`)
       }.width('100%').height(180)
       if (this.summary.average > 0) {
         Row({ space: 4 }) {

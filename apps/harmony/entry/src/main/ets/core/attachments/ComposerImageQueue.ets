@@ -1,3 +1,4 @@
+import { RelayRoute } from '../device-link/RelayRoute';
 import { BackgroundUpload } from './BackgroundUpload';
 /**
  * Composer 图片附件队列：选择（相册/截图/拍照）、上传、重试与回收。
@@ -42,6 +43,7 @@ export class ComposerImageQueue {
   /** 选图 busy 状态变化回调（Sheet/按钮禁用联动）。 */
   onPickingChanged: (picking: boolean) => void = () => {};
   /** 页面级忙碌判定（发送中/创建中），忙碌时禁止增删图片。 */
+  allowDirect: boolean = false;
   targetDevice: () => string = () => '';
   isBusy: () => boolean = () => false;
   occupiedByOtherAttachments: () => number = () => 0;
@@ -336,26 +338,34 @@ export class ComposerImageQueue {
     const revision = image.uploadRevision;
     this.emit();
     const device = this.targetDevice();
+    image.uploadPercent = 0;
+    const epoch = AppServices.instance.auth.sessionEpoch;
+    const route = RelayRoute.instance.generation;
+    const current = (): boolean => epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation
+      && this.isCurrentUpload(image, revision) && (image.creationOwned || device === this.targetDevice());
+    const progress = (percent: number): void => {
+      if (current()) { image.uploadPercent = percent; this.emit(); }
+    };
     image.uploadTask = buildImageCandidate(image.uri, index).then((candidate) => {
-      if (!this.isCurrentUpload(image, revision)) throw new Error('stale image upload');
+      if (!current()) throw new Error('stale image upload');
       if (previousName.length > 0) candidate.name = previousName;
       image.name = candidate.name;
       return AppServices.instance.auth.getAccessToken().then((token: string | null) => {
-        if (!this.isCurrentUpload(image, revision)) throw new Error('stale image upload');
+        if (!current()) throw new Error('stale image upload');
         if (token === null || token.length === 0) throw new Error('未登录');
-        return uploadImage(candidate, token, device, image.localId);
+        return uploadImage(candidate, token, device, image.localId, current, progress, this.allowDirect);
       });
     }).then((ref: RemoteImageRef) => {
-      if (!this.isCurrentUpload(image, revision)) {
-        this.recycleRef(ref);
-        return;
+      if (!current()) {
+        if (epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation) this.recycleRef(ref);
+        throw new Error('ACCESS_REVOKED');
       }
       image.ref = ref;
       if (ref.originalName.length > 0) image.name = ref.originalName;
       image.status = 'ready';
       this.emit();
     }).catch(() => {
-      if (this.isCurrentUpload(image, revision)) {
+      if (epoch === AppServices.instance.auth.sessionEpoch && this.isCurrentUpload(image, revision)) {
         image.status = 'failed';
         this.emit();
       }
@@ -393,8 +403,9 @@ export class ComposerImageQueue {
   private recycleRef(ref: RemoteImageRef): void {
     const parsed = parseAttachmentOssRef(ref.url);
     if (parsed === null || parsed.ossKey.length === 0) return;
+    const epoch = AppServices.instance.auth.sessionEpoch, route = RelayRoute.instance.generation;
     void AppServices.instance.auth.getAccessToken().then((token: string | null) => {
-      if (token !== null && token.length > 0) return deleteUpload(parsed.ossKey, token);
+      if (epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation && token) return deleteUpload(parsed.ossKey, token);
       return Promise.resolve();
     }).catch(() => {
       // 删除中转对象失败不影响本地状态。

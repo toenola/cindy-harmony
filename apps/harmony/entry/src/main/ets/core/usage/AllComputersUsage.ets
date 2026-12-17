@@ -312,7 +312,8 @@ async function readComputerUsage(client: DlClient, device: PresenceSnapshot): Pr
 }
 
 export async function readAllComputersUsage(client: DlClient, devices: PresenceSnapshot[], preferred: string,
-  isCurrent: () => boolean, onState: (deviceId: string, state: UsageComputerState) => void): Promise<void> {
+  isCurrent: () => boolean, onState: (deviceId: string, state: UsageComputerState) => void,
+  open?: (id: string) => Promise<void>): Promise<void> {
   const rank = (device: PresenceSnapshot): number =>
     device.deviceId === preferred ? 0 : device.platform === 'darwin' ? 1 : 2;
   const candidates = devices.filter((device: PresenceSnapshot): boolean => isUsageComputer(device) && device.online)
@@ -322,6 +323,10 @@ export async function readAllComputersUsage(client: DlClient, devices: PresenceS
     while (cursor < candidates.length) {
       if (!isCurrent()) return;
       const device = candidates[cursor++];
+      if (open) {
+        try { await open(device.deviceId); } catch (_) { continue; }
+        if (!isCurrent()) return;
+      }
       const state = await readComputerUsage(client, device);
       if (!isCurrent()) return;
       if (state !== null) onState(device.deviceId, state);

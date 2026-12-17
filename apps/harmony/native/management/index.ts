@@ -42,7 +42,8 @@ function consentText(c:any,t:Localize){
 }
 export function computer(row:any) {
   return !row.isSelf && !isSharedTaskPeer(row.deviceId) && !isProviderSharePeer(row.deviceId)
-    && isCindyApp(row.app) && !isMobilePlatform(row.platform);
+    && isCindyApp(row.app) && !isMobilePlatform(row.platform)
+    && row.platform !== 'harmonyos' && row.platform !== 'harmony';
 }
 export function updatable(row:any) { return canProbeMobilePeerUpdate(row,computer(row)); }
 export function watchUpdates(cb:()=>void) { return peerAppUpdateStore.subscribe(cb); }

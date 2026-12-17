@@ -1,7 +1,7 @@
 import { validGroupAddress } from './ChatInviteLink';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
-import { ChatActor, ChatHttpError, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatRequest, ChatSendBody, ChatMedia, chatId, chatCursor, validateChatMessage, chatError, ChatDeltaBatch, ChatMentionsPage, ChatListState } from './ChatModels';
+import { ChatThreadPage, ChatExecution, ChatActor, ChatHttpError, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatRequest, ChatSendBody, ChatMedia, chatId, chatCursor, validateChatMessage, chatError, ChatDeltaBatch, ChatMentionsPage, ChatListState } from './ChatModels';
 
 /** Authenticated request is injected: endpoint discovery/token refresh remain with AuthStore. */
 export class ChatServerApi {
@@ -22,8 +22,32 @@ export class ChatServerApi {
     const rows = await this.request(`${this.room(room)}/messages?all=true&limit=100${before ? `&before=${chatCursor(before)}` : ''}`, 'GET') as ChatMessage[];
     if (!Array.isArray(rows)) throw new Error('INVALID_CHAT_PAGE'); rows.forEach((m: ChatMessage): void => { validateChatMessage(m); }); return rows;
   }
-  async mentions(room: string, before: string = '', history: boolean = false): Promise<ChatMentionsPage> {
-    return await this.request(`${this.room(room)}/mentions?limit=100&scope=${history ? 'personal-history' : 'personal-unread'}${before ? `&before=${chatCursor(before)}` : ''}`, 'GET') as ChatMentionsPage;
+  async topics(room: string, before: string): Promise<ChatThreadPage> {
+    const suffix = before ? '&before=' + chatCursor(before) : '';
+    const page = await this.request(this.room(room) + '/threads?limit=20&scope=all' + suffix, 'GET') as ChatThreadPage;
+    if (!Array.isArray(page.threads)) throw new Error('INVALID_CHAT_RESPONSE');
+    for (const row of page.threads) {
+      if (row.root) validateChatMessage(row.root);
+      if (row.latestReply) validateChatMessage(row.latestReply);
+    }
+    return page;
+  }
+  async executions(room: string): Promise<ChatExecution[]> {
+    const rows = await this.request(this.room(room) + '/executions', 'GET') as ChatExecution[];
+    if (!Array.isArray(rows)) throw new Error('INVALID_CHAT_RESPONSE');
+    return rows;
+  }
+  async stopExecution(room: string, id: string, epoch: number, operation: string): Promise<void> {
+    const body: Record<string, Object> = { 'operationId': operation + ':execution:' + chatId(id), 'action': 'stop' };
+    await this.request(this.room(room) + '/executions/' + id + '/control?runEpoch=' + epoch, 'POST', body);
+  }
+  async readMention(room: string, id: string): Promise<void> {
+    const body: Record<string, Object> = { 'operationId': 'mention:' + chatId(id), 'messageIds': [id] };
+    await this.request(this.room(room) + '/mentions/read', 'POST', body);
+  }
+  async mentions(room: string, before: string = '', history: boolean = false, scoped: boolean = true): Promise<ChatMentionsPage> {
+    const scope = scoped ? (history ? '&scope=personal-history' : '&scope=personal-unread') : '';
+    return await this.request(`${this.room(room)}/mentions?limit=100${scope}${before ? `&before=${chatCursor(before)}` : ''}`, 'GET') as ChatMentionsPage;
   }
   async changes(room: string, after: string): Promise<ChatDeltaBatch> {
     return await this.request(`/v1/changes?scope=conversation:${chatId(room)}&after=${chatCursor(after)}&limit=100`, 'GET') as ChatDeltaBatch;

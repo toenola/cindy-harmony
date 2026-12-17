@@ -6,7 +6,6 @@ import { WallpaperControl, WallpaperLayer } from '../components/WallpaperLayer';
 import { WallpaperStore, wallpaperKey } from '../core/settings/WallpaperStore';
 import { CloudHomeControl } from '../components/companions/CloudHome';
 import { ChatActor } from '../core/chat/ChatModels';
-import { SessionPrStrip } from '../components/SessionPrStrip';
 import { SessionPrLinks } from '../components/SessionPrLinks';
 import { TaskArchiveUndoNotice } from '../components/TaskArchiveUndoNotice';
 import { enterArchiveTask, taskArchiveMachine, taskArchiveKey } from '../core/tasks/TaskAutoArchive';
@@ -452,7 +451,7 @@ import {
   INITIAL_HISTORY_AUTOFILL_PAGES,
   isNearHistoryStart,
   messageListBottomIndex,
-  latestTurnReplyIndex,
+  latestTurnReplyIndex, replyQuestionIndex, estimatedQuestionLead, longReplyTarget,
   messageListItemPresentationState,
   messageListRenderNodeKey,
   shouldAutoLoadEarlier,
@@ -1913,6 +1912,8 @@ export struct TaskPageContent {
     this.imageQueue.onPickingChanged = (picking: boolean): void => {
       this.pickingImages = picking;
     };
+    this.imageQueue.allowDirect = true;
+    this.fileQueue.allowDirect = true;
     this.imageQueue.targetDevice = () => this.deviceId;
     this.fileQueue.targetDevice = () => this.deviceId;
     this.fileQueue.deferLargeUploads = (): boolean => this.syncedDraft?.established === true;
@@ -2524,6 +2525,10 @@ export struct TaskPageContent {
     const height = typeof heightValue === 'number' ? heightValue : 0;
     if (Number.isFinite(height) && height > 0 && height !== this.messageAreaHeight) {
       this.messageAreaHeight = height;
+      if (this.initialScrolled && this.followingLatest && !this.listTouchActive && !this.loadingOlder && !this.restoreReadingPending) {
+        this.anchoredReplyKey = '';
+        this.followLatestSoon();
+      }
     }
   }
 
@@ -5881,10 +5886,20 @@ export struct TaskPageContent {
         height += this.listScroller.getItemRect(this.renderListIndex(i)).height;
       }
     } catch (_) { return false; }
-    if (height <= Math.max(120, this.messageAreaHeight - 16)) return false;
+    const question = replyQuestionIndex(this.items, replyIndex);
+    let lead = 0;
+    if (question >= 0) {
+      try {
+        const rect = this.listScroller.getItemRect(this.renderListIndex(question));
+        lead = rect.height > 0 ? this.listScroller.getItemRect(listIndex).y - rect.y
+          : estimatedQuestionLead(this.items, question, replyIndex, this.expandedWorkGroups);
+      } catch (_) { lead = estimatedQuestionLead(this.items, question, replyIndex, this.expandedWorkGroups); }
+    }
+    const target = longReplyTarget(replyIndex, question, lead, height, this.messageAreaHeight);
+    if (target < 0) return false;
     this.anchoredReplyKey = key;
     this.initialScrollSettling = false;
-    this.listScroller.scrollToIndex(listIndex, false, ScrollAlign.START, { extraOffset: LengthMetrics.vp(-16) });
+    this.listScroller.scrollToIndex(this.renderListIndex(target), false, ScrollAlign.START, { extraOffset: LengthMetrics.vp(-16) });
     return true;
   }
 
@@ -8414,13 +8429,6 @@ export struct TaskPageContent {
             })
             Column() {
               if (this.paneActive && !this.archiveUndoInList) { TaskArchiveUndoNotice() }
-              if (this.paneActive && !this.paneKeyboardInset && !this.composerFocused && !this.sending && !this.queueBusy
-                && !this.editingQueueClientId && !this.editingMessageClientId && !this.shareSelectionActive
-                && !this.pendingInteractions.length && !this.composerPaletteMode && !this.deviceDisabled
-                && !this.isTeammateConversation() && this.session()?.source !== 'bot' && this.session()?.orcaRole !== 'worker'
-                && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
-                SessionPrStrip({ deviceId: this.deviceId, sessionId: this.sessionId, updatedAt: this.session()?.updatedAt ?? '' })
-              }
               this.composerBar()
             }
             .width('100%')

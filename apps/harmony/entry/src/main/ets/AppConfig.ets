@@ -33,14 +33,8 @@ export class AppConfig {
    */
   static readonly clientType: string = 'mobile';
 
-  /** hello 帧的 platform 字段（presence 展示用，允许新值）。 */
   static readonly platform: string = 'harmony';
-
-  /**
-   * The platform this phone declares to computers and relays (Device Link hello, relay pairing, relay join requests).
-   * Computers treat only 'ios' / 'android' as phones; with 'harmony' they listed this phone as a computer.
-   */
-  static readonly deviceLinkPlatform: string = 'ios';
+  static readonly deviceLinkPlatform: string = 'harmonyos';
 
   /** 认证接口 locale 参数。 */
   static locale: string = 'zh-CN';
@@ -51,7 +45,7 @@ export class AppConfig {
    * 必须与 `AppScope/app.json5` 的 `versionName` 保持一致：设置页展示与
    * Device Link 上报共用这一个值，漂移会让被控端看到错误的客户端版本。
    */
-  static readonly appVersion: string = '1.6.0';
+  static readonly appVersion: string = '1.6.1';
 }
 
 /** Global 区域端点（换区时把上面的 region/authApiBaseUrl/... 换成这些值）。 */

@@ -74,7 +74,7 @@ try {
  let opened;const open=new Promise(resolve=>{opened=resolve});
  phone.setCallbacks({onOpen:opened,onClose(){},onError:error=>{throw error},onMessage:message=>{const frame=JSON.parse(message.toString());if(frame.kind==='invoke-result'){received=frame;response(frame)}}});
  phone.connect('',{});await open;
- phone.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmony',appVersion:'test',remoteControlEnabled:false,busy:false}}));
+ phone.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmonyos',appVersion:'test',remoteControlEnabled:false,busy:false}}));
  phone.send(JSON.stringify({v:1,kind:'invoke',id:'echo',dst:'desktop',payload:{channel:'echo',args:[]}}));
  assert.equal((await result).payload.result,'verified echo');
  async function readListings(label) {
@@ -173,7 +173,7 @@ try {
    }});
  });
  phone.connect('',{});await mixedOpen;
- phone.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmony',appVersion:'test',remoteControlEnabled:false,busy:false}}));
+ phone.send(JSON.stringify({v:1,kind:'hello',payload:{deviceName:'Harmony',platform:'harmonyos',appVersion:'test',remoteControlEnabled:false,busy:false}}));
  await readListings('mixed-v1');
  phone.terminate();
  const old=route.generation;await route.official(accountId);await route.prepare(accountId);

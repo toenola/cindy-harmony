@@ -1,3 +1,4 @@
+import { harmonyV12String } from '../core/HarmonyStrings';
 import { imageDraftId } from '../core/attachments/ComposerDraftTray';
 import { fileIo as markingFiles } from '@kit.CoreFileKit';
 import { image as imageKit } from '@kit.ImageKit';
@@ -147,6 +148,10 @@ export struct ConversationComposer {
   @Prop editorViewportHeight: number = 0;
   @Prop @Watch('resetEditorPull') sendCollapseRevision: number = 0;
 
+  private uploadLabel(percent: number): string {
+    const label = harmonyV12String(this.getUIContext().getHostContext(), 'v161_uploading');
+    return percent > 0 ? label + ' ' + percent + '%' : label + '…';
+  }
   private resetEditorPull(): void {
     this.editorDragHeight = 0;
     this.resizing = false;
@@ -309,7 +314,7 @@ export struct ConversationComposer {
         }.width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
       }.alignItems(VerticalAlign.Top)
       if (image.status === 'uploading') {
-        Text('上传中…')
+        Text(this.uploadLabel(image.uploadPercent))
           .fontSize(UI_FONT_CAPTION)
           .fontColor($r('app.color.text_secondary'))
       } else if (image.status === 'failed') {
@@ -342,7 +347,7 @@ export struct ConversationComposer {
           .fontColor($r('app.color.text_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(file.status === 'uploading' ? '上传中…'
+        Text(file.status === 'uploading' ? (this.uploadLabel(file.uploadPercent))
           : file.status === 'failed' ? (file.errorText || '上传失败')
             : file.size > 0 ? `${(file.size / 1024).toFixed(1)} KB` : '已就绪')
           .fontSize(UI_FONT_CAPTION)
@@ -1081,7 +1086,7 @@ export struct ConversationComposer {
                       this.composerImageItem(image)
                     }
                   }, (image: ComposerImage) => composerAttachmentRenderKey(
-                    image.localId, image.status, image.uploadRevision))
+                    image.localId, image.status, image.uploadRevision) + ':' + image.uploadPercent)
                 }
                 .listDirection(Axis.Horizontal)
                 .width('100%')
@@ -1095,7 +1100,7 @@ export struct ConversationComposer {
                   ForEach(this.files, (file: ComposerFile) => {
                     ListItem() { this.composerFileItem(file) }
                   }, (file: ComposerFile) => composerAttachmentRenderKey(
-                    file.localId, file.status, file.uploadRevision))
+                    file.localId, file.status, file.uploadRevision) + ':' + file.uploadPercent)
                 }
                 .listDirection(Axis.Horizontal)
                 .width('100%')

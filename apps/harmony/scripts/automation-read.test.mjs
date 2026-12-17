@@ -1,6 +1,7 @@
 // Tier 1: production controller over deterministic RPC gates, no network or timers.
 // Covers progressive peer rendering, summary/full separation, paging and owner fences.
 import { test } from 'node:test';
+import { isUnreadScheduleRun } from '../entry/src/main/ets/core/scheduler/automationPortable.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
@@ -11,9 +12,9 @@ const readStr = (row, key) => typeof row?.[key] === 'string' ? row[key] : '';
 const readNum = (row, key, fallback) => typeof row?.[key] === 'number' ? row[key] : fallback;
 const recordOrEmpty = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 const { automationError, AutomationReadStore, parseAutomationSchedules, parseAutomationRuns, activeAutomationFailure, displayAutomationRuns } = new Function(
-  'invokeErrorCode', 'readStr', 'readNum', 'recordOrEmpty', stripTypeScriptTypes(source.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) +
+  'isUnreadScheduleRun', 'readObj', 'invokeErrorCode', 'readStr', 'readNum', 'recordOrEmpty', stripTypeScriptTypes(source.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) +
   '\nreturn { automationError, AutomationReadStore, parseAutomationSchedules, parseAutomationRuns, activeAutomationFailure, displayAutomationRuns };'
-)(invokeErrorCode, readStr, readNum, recordOrEmpty);
+)(isUnreadScheduleRun, (row, key) => recordOrEmpty(row[key]), invokeErrorCode, readStr, readNum, recordOrEmpty);
 const device = id => ({ deviceId: id, deviceName: id, platform: 'macos', remoteControlEnabled: true, online: true });
 function gate() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 

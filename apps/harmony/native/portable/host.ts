@@ -1,5 +1,6 @@
 import { discovery } from "../../entry/src/main/ets/core/device-link/portable/discovery.js";
 import './polyfill';
+import { directAttachment } from './directAttachment';
 import { uploadNativeMedia, openNativeMediaReader } from '../../../../packages/agent-net/src/nativeMedia';
 import { buildAgentNetMediaKey, parseAgentNetMediaKey } from '../../../../packages/agent-net-protocol/src/index';
 import { AgentNetSocket } from '../../../../packages/agent-net/src/portableSocket';
@@ -149,19 +150,35 @@ export async function connect(configText, host) {
     socket.on('close', code=>host.close(code||1006));
     socket.on('error', ()=>host.error());
     return {
-      send(text) {guard();socket.send(text);},
+      send(text, beforeSend) {
+        guard();
+        if (!beforeSend) return socket.send(text);
+        beforeSend();
+        socket.sendGuarded(text, { replacement: null, isAuthorized: () => {
+          try { guard(); beforeSend(); return true; } catch { return false; }
+        }});
+      },
+      async direct(device, bytes, originalName, mimeType, sha256, invoke, current, progress) {
+        guard();
+        return directAttachment(socket, device, bytes, { size: bytes.length, originalName, mimeType, sha256 },
+          (request, check) => invoke(device, request, () => { guard(); check(); }), current, progress,
+          (path, code) => host.attachmentRoute?.(path, code));
+      },
       // Mobile's notifyMobileAgentNetNetworkChanged (agentNetRuntime.ts): a route change (lost and back, Wi-Fi <-> cellular) also
       // replaces the relay connection; both gather this phone's candidates again.
       networkChanged(routeChanged) {guard();if(routeChanged)socket.replaceRelayConnection();else socket.networkChanged();},
-      async upload(deviceId,encoded,contentType) {
-        guard();
+      async upload(deviceId,encoded,contentType,sha256,current,onProgress) {
+        const check = () => { guard(); current(); };
+        check();
         const bytes=fromBase64Url(encoded);
         if(bytes.length>30*1024*1024)throw new Error('ATTACHMENT_TOO_LARGE');
-        const directory=await client.directory();guard();
+        const directory=await client.directory();check();
         const recipient=directory.find(item=>item.certificate.deviceId===deviceId);
         if(!recipient)throw new Error('AGENT_NET_MEDIA_PEER_UNAVAILABLE');
         const result=await uploadNativeMedia(client,engine,deviceId,recipient.certificate.transportKey,bytes.length,
-          async(offset,length)=>bytes.slice(offset,offset+length),{assertCurrent:guard});
+          async(offset,length)=>bytes.slice(offset,offset+length),{assertCurrent:check,onProgress});
+        check();
+        if (result.sha256 !== sha256) throw new Error('INVALID_MEDIA_HASH');
         return buildAgentNetMediaKey({slot:config.relayId,networkId:config.certificate.networkId,id:result.id,headerSha256:result.headerSha256,contentType});
       },
       async download(key) {

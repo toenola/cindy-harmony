@@ -30,10 +30,17 @@ export struct ChatTimeline {
   onCard: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
   onQuote: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
   onAddReaction: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
+  onUserScroll: () => boolean = (): boolean => false;
   onViewport: (ids: string[], atEnd: boolean, first: number) => void = (_ids: string[], _atEnd: boolean, _first: number): void => {};
   private first: number = 0;
   private end: number = -1;
-  private locate(): void { const i = this.messages.findIndex((m: ChatMessage): boolean => m.id === this.targetMessage); if (i >= 0) this.scroller.scrollToIndex(i, false, ScrollAlign.CENTER); }
+  private targetIndex(): number {
+    return this.messages.findIndex((m: ChatMessage): boolean => m.id === this.targetMessage);
+  }
+  private locate(): void {
+    const index = this.targetIndex();
+    if (index >= 0) this.scroller.scrollToIndex(index, false, ScrollAlign.CENTER);
+  }
   @Prop messages: ChatMessage[] = [];
   @Prop labels: ChatStrings = new ChatStrings();
   onTopic: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
@@ -41,7 +48,7 @@ export struct ChatTimeline {
   onMedia: (id: string) => void = (_id: string): void => {};
   onReact: (message: ChatMessage, reaction: ChatReaction) => void = (_m: ChatMessage, _r: ChatReaction): void => {};
   build() {
-    List({ space: UI_SPACE_PAGE, scroller: this.scroller, initialIndex: this.initialIndex }) {
+    List({ space: UI_SPACE_PAGE, scroller: this.scroller, initialIndex: this.targetIndex() >= 0 ? this.targetIndex() : this.initialIndex }) {
       ForEach(this.messages, (message: ChatMessage) => {
         ListItem() {
           Column({ space: UI_SPACE_INLINE }) {
@@ -80,8 +87,14 @@ export struct ChatTimeline {
           if (visible && ratio >= 0.5) this.visible.add(message.id); else this.visible.delete(message.id);
           this.onViewport(Array.from(this.visible), this.end >= this.messages.length - 1, this.first);
         })
-      }, (message: ChatMessage): string => JSON.stringify([message, this.viewerId, this.preference, this.mode, this.locale]))
+      }, (message: ChatMessage): string => JSON.stringify([message, this.viewerId, this.preference, this.mode, this.locale, this.targetMessage === message.id]))
     }.onScrollIndex((start: number, end: number): void => { this.first = start; this.end = end; this.onViewport(Array.from(this.visible), end >= this.messages.length - 1, start); })
+    .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
+      const user = source === ScrollSource.DRAG || source === ScrollSource.SCROLL_BAR || source === ScrollSource.OTHER_USER_INPUT;
+      if (user && this.onUserScroll() && this.end >= this.messages.length - 1) {
+        this.onViewport(Array.from(this.visible), true, this.first);
+      }
+    })
     .width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }
 }

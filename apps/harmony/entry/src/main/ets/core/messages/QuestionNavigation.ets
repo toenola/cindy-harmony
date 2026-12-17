@@ -1,9 +1,16 @@
 import { RenderItem, RenderMessageItem } from './MessageRender';
 import { forwardedRequestPreviewText, sanitizeSourceName } from './MessageSourcePresentation';
-import { readObj, readStr } from '../tasks/TaskModels';
+import { readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
 import { RemoteImageRef, RemoteSerializedAttachment } from '../attachments/AttachmentModels';
 
 export const QUESTION_PREVIEW_MAX_CHARS = 160;
+const QUEUED_REPLY = /^question-reply:(?!answered:|followup:)(.+)$/;
+function replyRequest(clientId: string, requests: Set<string>): string {
+  const id = QUEUED_REPLY.exec(clientId)?.[1] ?? '';
+  if (requests.has(id)) return id;
+  const suffix = id.lastIndexOf(':');
+  return suffix > 0 ? id.slice(0, suffix) : id;
+}
 const QUOTE_MARKER_LINE = '> <!-- cindy-composer-quote -->';
 const HOOK_SCHEDULE_ID_PREFIX = 'hook:';
 
@@ -94,17 +101,59 @@ function attachmentNames(item: RenderMessageItem): string[] {
 export function deriveQuestionEntries(items: RenderItem[]): QuestionEntry[] {
   const questions: QuestionEntry[] = [];
   const seen = new Set<string>();
+  const answered = new Set<string>();
+  const requests = new Set<string>();
+  for (const item of items) {
+    if (item.type !== 'message') continue;
+    const card = (item as RenderMessageItem).askHistoryCard;
+    if (card?.requestId) requests.add(card.requestId);
+  }
+  const replies = new Map<string, string>();
+  for (const row of items) {
+    if (row.type !== 'message') continue;
+    const visible = row as RenderMessageItem;
+    const source = visible.message;
+    if (!source || visible.hidden || visible.kind !== 'user' || source.isSyntheticTrigger || source.systemCardType
+      || source.agentMeta['delivery'] === 'steer') continue;
+    const request = replyRequest(source.clientId, requests);
+    if (request && !replies.has(request)) replies.set(request, source.clientId);
+  }
   for (const raw of items) {
     if (raw.type !== 'message') continue;
     const item = raw as RenderMessageItem;
     const message = item.message;
-    if (message === undefined || message.role !== 'user' || item.kind !== 'user' || item.hidden
+    if (!message || item.hidden) continue;
+    const card = item.askHistoryCard;
+    if (card !== null && message.role === 'ask_user') {
+      const content = recordOrEmpty(message.content);
+      if (card.withdrawalReason || content['status'] !== 'answered' || (card.requestId && (answered.has(card.requestId) || replies.has(card.requestId)))) continue;
+      const entry = new QuestionEntry();
+      entry.clientId = message.clientId || message.id;
+      entry.rowKey = item.key;
+      entry.isOwn = card.answeredByKind !== 'shared_member';
+      if (!entry.isOwn) { entry.sourceKind = 'shared'; entry.sourceName = sanitizeSourceName(card.answeredByName); }
+      const parts: string[] = [];
+      for (const part of card.items) if (part.status === 'answered') parts.push(...part.answerItems);
+      entry.preview = questionPreviewLine(parts.join(' · '), true);
+      const images = content['images'];
+      if (!entry.preview && Array.isArray(images)) { entry.attachmentKind = 'image'; entry.attachmentCount = images.length; }
+      if ((!entry.preview && !entry.attachmentCount) || !entry.clientId || seen.has(entry.clientId)) continue;
+      if (card.requestId) answered.add(card.requestId);
+      seen.add(entry.clientId);
+      questions.push(entry);
+      continue;
+    }
+    const reply = replyRequest(message.clientId, requests);
+    if (reply && replies.get(reply) !== message.clientId) continue;
+    if (message.role !== 'user' || item.kind !== 'user'
       || message.isSyntheticTrigger || message.systemCardType.length > 0) continue;
     const meta = message.agentMeta;
     if (readStr(meta, 'delivery') === 'steer') continue;
     const hook = hookRecord(meta);
     const hasHook = Object.keys(hook).length > 0;
     const originKind = readStr(readObj(meta, 'origin'), 'kind');
+    if ((message.automationOrigin || originKind === 'scheduler') && !hasHook && item.orcaCard === null
+      && !readStr(readObj(meta, 'origin'), 'scheduleId').startsWith(HOOK_SCHEDULE_ID_PREFIX)) continue;
     const entry = new QuestionEntry();
     entry.clientId = message.clientId.length > 0 ? message.clientId : message.id;
     entry.rowKey = item.key;

@@ -1423,11 +1423,6 @@ struct TaskListPage {
 
   private usageCardScopeChanged(): void {
     this.updateTeammateProjection();
-    if (!this.activeUsageCardId || !this.usageOpen) return;
-    const device = this.selectedDeviceId;
-    if (device && !AppServices.instance.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
-      row.deviceId === device && row.remoteControlEnabled)) return;
-    void AppServices.instance.usageCards?.configure(this.activeUsageCardId, device).catch((): void => {});
   }
 
   @State private quickOpen: boolean = false;
@@ -3705,8 +3700,7 @@ struct TaskListPage {
   usageDestination() {
     UsageDashboardPanel({ active: this.usageOpen, splitPane: this.splitLayoutEnabled(),
       backLabel: this.v12String('v139_home_back'), onBack: (): void => this.closeUsage(),
-      formId: this.activeUsageCardId, onCardDevice: (device: string): void => { this.selectedDeviceId = device; },
-      pinnedDeviceId: this.activeUsageCardId ? this.selectedDeviceId : '', scroller: this.usageScroller })
+      formId: this.activeUsageCardId, scroller: this.usageScroller })
       .width('100%').height('100%').clip(false)
   }
 

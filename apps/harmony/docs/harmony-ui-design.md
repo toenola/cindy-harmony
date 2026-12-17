@@ -82,6 +82,9 @@
 | `usage_chart_teal`、`usage_chart_pink`、`usage_chart_purple`、`usage_chart_other`、`usage_quota_plenty` | `#53a89d / #75bfb4`、`#df83b0 / #e79fc1`、`#ab7bc6`、`#969696`、`#14B8A6 / #2DD4BF` | 数据分类和额度刻度，不是操作色。分类与操作、警告语义分离 |
 | `usage_chart_blue`、`usage_chart_amber` | `#3568BA / #80ACF6`、`#986018 / #F4B75C` | R15 独立数据系列颜色，选择仍以勾选标记表达，不跟随系统 brand 或告警色 |
 | 文件批注墨色、品牌/来源图形 | 内容资产现有值，批注 `#ec4747` | 是输出内容/图形身份而非界面危险色，不随状态色替换 |
+| `card_surface_top / card_surface_bottom`、`card_track`、`card_hairline` | `#FFFEFB→#F1F5FC / #202738→#111928`、`#14162037 / #24FFFFFF`、`#19203250 / #1AFFFFFF`（ARGB：前两位为不透明度，约 8%／10%） | 仅桌面服务卡片（v1.6.1 用量卡）：卡面 160° 渐变、额度条底轨与行间分隔，不进入应用内页面 |
+| `card_reset_text` | `#737D8E / #AEB8C8` | 仅桌面服务卡片：重置倒计时小字，深色卡面上需高于系统三级字对比度 |
+| `card_brand_claude / openai / gemini / other`、`card_trend_bar / card_trend_today` | `#D66A42 / #E8875F`、`#148579 / #2BB59F`、`#4779DC / #7FA6F5`、`#7A8494 / #A3ACBC`、`#C3CEDF / #9FB1CE`、`#EE7A45 / #FF9A66` | 仅桌面服务卡片：订阅品牌标识与额度条、今日趋势柱（今天高亮），同色的 `card_brand_*.svg` 分浅深两套，不作操作或告警色 |
 
 各表面的颜色只在 `entry/src/main/resources/{base,dark}/element/color.json` 定义。以上模型弹层、分组卡、独立推荐胶囊为 **B**；来源标识见 §3.3。
 

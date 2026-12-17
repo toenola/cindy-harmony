@@ -10,6 +10,7 @@ export interface ChatMember {
 export interface ChatRoom {
   id: string; name: string; kind: string; head?: string; archived: boolean; revision: number;
   created_at: string; updated_at: string; dissolved_at?: string | null;
+  chat_mode?: string;
   public_address?: string | null;
   allow_member_mention_all?: boolean; allow_member_invites?: boolean;
 }
@@ -31,7 +32,7 @@ export interface ChatSnapshot {
 export interface ChatMe { actor: ChatActor; capabilities?: Record<string, Object> }
 export interface ChatSendBody {
   operationId: string; content: ChatBlock[]; mentions: string[];
-  threadRootId?: string; mentionAudience?: string; independentReplies?: boolean;
+  replyToId?: string; threadRootId?: string; mentionAudience?: string; independentReplies?: boolean;
 }
 export interface ChatPending {
   owner: string; roomId: string; body: ChatSendBody; state: string; error: string;
@@ -45,8 +46,11 @@ export type ChatRequest = (path: string, method: string, body?: Object, actorId?
 export interface ChatTarget { kind: string; roomId: string; deviceId: string }
 export interface ChatMedia { name: string; type: string; size: number | string; url: string }
 export interface ChatRoomPage { snapshot: ChatSnapshot; messages: ChatMessage[]; before: string | null; threadRootId: string; verified?: boolean; historyGeneration?: string }
+export function validChatId(id: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+}
 export function chatId(id: string): string {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error('INVALID_CHAT_ID');
+  if (!validChatId(id)) throw new Error('INVALID_CHAT_ID');
   return id;
 }
 export function chatCursor(seq: string): string {
@@ -108,3 +112,18 @@ export interface ChatDeltaBatch { cursor: string; changes: ChatDelta[]; hasMore?
 export interface ChatMentionsPage { messages: ChatMessage[]; hasMore: boolean }
 
 export interface ChatListState { conversationId: string; hidden: boolean; revision: number }
+
+export interface ChatThreadRow { root: ChatMessage | null; latestReply: ChatMessage | null; replyCount: number }
+export interface ChatThreadPage { threads: ChatThreadRow[]; hasMore: boolean; nextBefore: string | null }
+export interface ChatExecution {
+  id: string; conversation_id?: string; bot_id: string; requester_id?: string; source_message_id: string;
+  status: string; epoch: number; plan_id?: string | null; target_thread_root_id?: string | null; threadRootId?: string | null;
+}
+export function executionTopic(row: ChatExecution, room: ChatRoom, source?: ChatMessage): string {
+  if ((row.conversation_id && row.conversation_id !== room.id) || row.plan_id
+    || !['queued', 'running', 'needs_input'].includes(row.status)) return '';
+  if (row.target_thread_root_id !== undefined) return row.target_thread_root_id ?? '';
+  if (row.threadRootId !== undefined) return row.threadRootId ?? '';
+  if (!source || source.deleted || source.id !== row.source_message_id) return '';
+  return source.threadRootId ?? (room.chat_mode === 'topic' ? source.id : '');
+}

@@ -20,7 +20,11 @@ export default class UsageFormExtensionAbility extends FormExtensionAbility {
       void scheduleUsageRefresh(store).catch((): void => {});
       return formBindingData.createFormBindingData(JSON.stringify(card));
     }
-    catch { return formBindingData.createFormBindingData(JSON.stringify(new UsageCardData())); }
+    catch {
+      const blank = new UsageCardData();
+      blank.publishedAt = Date.now(); blank.formId = id; blank.daily = daily; blank.dimension = dimension;
+      return formBindingData.createFormBindingData(JSON.stringify(blank));
+    }
   }
   onUpdateForm(_formId: string): void {
     // System-controlled refresh budget; age is recomputed even when the app cannot get new data.

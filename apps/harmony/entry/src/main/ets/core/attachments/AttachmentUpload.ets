@@ -235,15 +235,45 @@ export function uploadExtForName(name: string): string {
   return 'bin';
 }
 
-/**
- * 完整上传一张图：压缩 → sha256 → presign → PUT → 生成 RemoteImageRef。
- * 任一步失败抛 AttachmentUploadError（调用方展示失败态并允许重试）。
- */
+async function encryptedAttachment(device: string, bytes: ArrayBuffer, name: string, mime: string,
+  sha: string, generation: number, current: () => boolean, progress: (percent: number) => void, allowDirect: boolean): Promise<string> {
+  const route = RelayRoute.instance;
+  const check = (): void => {
+    route.assertGeneration(generation);
+    if (!current() || !device || !route.agentNet || route.rejection) {
+      throw new AttachmentUploadError('ACCESS_REVOKED');
+    }
+  };
+  check();
+  const socket = route.socket;
+  if (!socket) throw new AttachmentUploadError('AGENT_NET_MEDIA_PEER_REQUIRED');
+  let last = 0;
+  const report = (loaded: number, total: number): void => {
+    check();
+    const percent = Math.min(99, Math.floor(loaded * 100 / total));
+    if (percent > last) { last = percent; progress(last); }
+  };
+  const direct = allowDirect ? await socket.direct(device, bytes, name, mime, sha, check, report) : null;
+  check();
+  if (direct) return direct;
+  const fallback = route.socket;
+  if (!fallback) throw new AttachmentUploadError('AGENT_NET_MEDIA_PEER_REQUIRED');
+  if (last > 0) { last = 0; progress(0); }
+  const key = await fallback.upload(device, bytes, mime, sha, check, report);
+  check();
+  const oss = new AttachmentOssRef();
+  oss.ossKey = key; oss.mimeType = mime; oss.originalName = name; oss.size = bytes.byteLength; oss.sha256 = sha;
+  return buildAttachmentOssRef(oss);
+}
+
 export async function uploadImage(
   candidate: ImageAttachmentCandidate,
   token: string,
   deviceId: string = '',
   transferId: string = '',
+  current: () => boolean = (): boolean => true,
+  progress: (percent: number) => void = (): void => {},
+  allowDirect: boolean = false,
 ): Promise<RemoteImageRef> {
   const scoped = scopedAttachments(deviceId);
   if (scoped !== null) {
@@ -270,15 +300,10 @@ export async function uploadImage(
   const sha = await sha256Hex(processed.bytes);
   RelayRoute.instance.assertGeneration(generation);
   if (RelayRoute.instance.agentNet) {
-    const socket = RelayRoute.instance.socket;
-    if (!socket || !deviceId) throw new AttachmentUploadError('AGENT_NET_MEDIA_PEER_REQUIRED');
-    const key = await socket.upload(deviceId, processed.bytes, processed.mimeType);
-    RelayRoute.instance.assertGeneration(generation);
-    const oss = new AttachmentOssRef();
-    oss.ossKey = key; oss.mimeType = processed.mimeType; oss.originalName = processed.name;
-    oss.size = processed.size; oss.sha256 = sha;
+    if (processed.size !== processed.bytes.byteLength) throw new AttachmentUploadError('INVALID_MEDIA_SIZE');
     const ref = new RemoteImageRef();
-    ref.url = buildAttachmentOssRef(oss); ref.originalName = processed.name;
+    ref.url = await encryptedAttachment(deviceId, processed.bytes, processed.name, processed.mimeType, sha, generation, current, progress, allowDirect);
+    ref.originalName = processed.name;
     ref.mimeType = processed.mimeType; ref.size = processed.size; ref.sha256 = sha;
     return ref;
   }
@@ -367,6 +392,9 @@ export async function uploadDocument(
   token: string,
   deviceId: string = '',
   transferId: string = '',
+  current: () => boolean = (): boolean => true,
+  progress: (percent: number) => void = (): void => {},
+  allowDirect: boolean = false,
 ): Promise<RemoteSerializedAttachment> {
   const scoped = scopedAttachments(deviceId);
   if (scoped !== null) {
@@ -390,15 +418,17 @@ export async function uploadDocument(
   const sha = await sha256Hex(bytes);
   RelayRoute.instance.assertGeneration(generation);
   if (RelayRoute.instance.agentNet) {
-    const socket = RelayRoute.instance.socket;
-    if (!socket || !deviceId) throw new AttachmentUploadError('AGENT_NET_MEDIA_PEER_REQUIRED');
-    const key = await socket.upload(deviceId, bytes, mimeType);
-    RelayRoute.instance.assertGeneration(generation);
-    const oss = new AttachmentOssRef();
-    oss.ossKey = key; oss.mimeType = mimeType; oss.originalName = name; oss.size = bytes.byteLength; oss.sha256 = sha;
     const attachment = new RemoteSerializedAttachment();
-    attachment.id = 'harmony-upload:' + key; attachment.name = name; attachment.originalName = name;
-    attachment.path = buildAttachmentOssRef(oss); attachment.ext = uploadExtForName(name);
+    attachment.path = await encryptedAttachment(deviceId, bytes, name, mimeType, sha, generation, current, progress, allowDirect);
+    let id = parseAttachmentOssRef(attachment.path)?.ossKey ?? transferId;
+    if (!id) {
+      const prefix = 'cindy-peer-attach://';
+      if (!attachment.path.startsWith(prefix)) throw new AttachmentUploadError('INVALID_ATTACHMENT');
+      const peer = JSON.parse(decodeURIComponent(attachment.path.slice(prefix.length))) as Record<string, Object>;
+      id = peer['ticket'] as string;
+    }
+    attachment.id = 'harmony-upload:' + id;
+    attachment.name = name; attachment.originalName = name; attachment.ext = uploadExtForName(name);
     attachment.size = bytes.byteLength; attachment.sha256 = sha; attachment.category = category; attachment.mimeType = mimeType;
     return attachment;
   }

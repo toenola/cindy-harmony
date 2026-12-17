@@ -1,3 +1,4 @@
+import { beginRemoteMediaResolve, beginManualMediaRetry, remoteMediaResolveFailed, remoteMediaResolveReady } from '../main/ets/core/messages/RemoteMediaState';
 import { latestTurnReplyIndex } from '../main/ets/pages/TaskScrollState';
 import { generationOutputLabel, generationRateLabel, SessionGenerationStatus } from '../main/ets/core/messages/GenerationStatus';
 import { describe, expect, it } from '@ohos/hypium';
@@ -79,6 +80,15 @@ function renderingTypes(items: RenderItem[]): string {
 
 export default function v132RenderingTests() {
   describe('V132Rendering', () => {
+    it('manual_retry_of_failed_original_ignores_late_thumbnail_generation', 0, () => {
+      const original = beginRemoteMediaResolve(undefined, 'image');
+      const failed = remoteMediaResolveFailed(original.state, original.generation, 'offline');
+      const retry = beginManualMediaRetry(failed);
+      expect(retry.forceRefresh && retry.skipCache).assertTrue();
+      const late = remoteMediaResolveReady(retry.state, original.generation, 'thumbnail');
+      expect(late.status).assertEqual('loading');
+      expect(remoteMediaResolveReady(late, retry.generation, 'original').resolvedUrl).assertEqual('original');
+    });
     // 测试价值：真实 buildRenderItems 历史入口；Mobile v1.3.6 的已答问题仅在卡片显示一次。
     // 旧覆盖未测该 clientId，最小输入是一条 answered 回复和一条旧格式补充；tier: unit。
     it('anchors the first visible reply after the latest work, not commentary or a prior turn', 0, () => {

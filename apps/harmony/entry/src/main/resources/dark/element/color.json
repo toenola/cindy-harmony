@@ -265,6 +265,17 @@
     {"name": "project_icon_gradient_polar_4", "value": "#e86bff"},
     {"name": "project_icon_gradient_tropic_1", "value": "#ff6a8e"},
     {"name": "project_icon_gradient_tropic_2", "value": "#ffd040"},
-    {"name": "project_icon_gradient_tropic_3", "value": "#24d6ad"}
+    {"name": "project_icon_gradient_tropic_3", "value": "#24d6ad"},
+    {"name": "card_surface_top", "value": "#202738"},
+    {"name": "card_surface_bottom", "value": "#111928"},
+    {"name": "card_track", "value": "#24FFFFFF"},
+    {"name": "card_hairline", "value": "#1AFFFFFF"},
+    {"name": "card_reset_text", "value": "#AEB8C8"},
+    {"name": "card_brand_claude", "value": "#E8875F"},
+    {"name": "card_brand_openai", "value": "#2BB59F"},
+    {"name": "card_brand_gemini", "value": "#7FA6F5"},
+    {"name": "card_brand_other", "value": "#A3ACBC"},
+    {"name": "card_trend_bar", "value": "#9FB1CE"},
+    {"name": "card_trend_today", "value": "#FF9A66"}
   ]
 }

@@ -243,10 +243,24 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     return new util.Base64Helper().decodeSync(value.replace(/-/g, '+').replace(/_/g, '/')
       + '='.repeat((4 - value.length % 4) % 4));
   }
-  async upload(deviceId: string, bytes: ArrayBuffer, mimeType: string): Promise<string> {
+  attachmentRoute(path: string, code: string): void {
+    hilog.info(0, 'CindyDl', 'attachment route=%{public}s code=%{public}s', path, code);
+  }
+  invokeFile?: (device: string, request: Record<string, Object>, guard: () => void) => Promise<Object | undefined>;
+  async direct(device: string, bytes: ArrayBuffer, name: string, mime: string, sha: string,
+    current: () => void, progress: (loaded: number, total: number) => void): Promise<string> {
+    this.check();
+    if (!this.connection || !this.invokeFile) {
+      this.attachmentRoute('fallback', 'FILE_PEER_UNAVAILABLE');
+      return '';
+    }
+    return this.connection.direct(device, new Uint8Array(bytes), name, mime, sha, this.invokeFile, current, progress);
+  }
+  async upload(deviceId: string, bytes: ArrayBuffer, mimeType: string, sha: string,
+    current: () => void, progress: (loaded: number, total: number) => void): Promise<string> {
     this.check();
     if (!this.connection) throw new Error('AGENT_NET_NOT_CONNECTED');
-    return this.connection.upload(deviceId, base64Url(new Uint8Array(bytes)), mimeType);
+    return this.connection.upload(deviceId, base64Url(new Uint8Array(bytes)), mimeType, sha, current, progress);
   }
   async download(key: string): Promise<string> {
     this.check();
@@ -320,13 +334,16 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     if (active) this.callbacks.onClose(code, 'Agent-Net closed');
   }
   terminate(): void { this.close(1000); }
-  send(text: string): boolean {
+  send(text: string, beforeSend?: () => void): boolean {
     try {
       this.check();
       if (!this.connection) return false;
-      this.connection.send(text);
+      this.connection.send(text, beforeSend);
       return true;
-    } catch (_error) { return false; }
+    } catch (error) {
+      if (beforeSend) throw error as Error;
+      return false;
+    }
   }
   async apiRequest(method: string, path: string, body: string = ''): Promise<string> {
     this.check();

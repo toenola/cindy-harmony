@@ -20,6 +20,7 @@ export interface PortableHost {
   createLan?: () => NativeLan;
   parseUrl(value: string): string;
   check(): void;
+  attachmentRoute(path: string, code: string): void;
   command(input: string): string;
   destroy(): void;
   sha256(base64: string): string;
@@ -35,11 +36,15 @@ export interface PortableHost {
   relayConnected?(): void;
 }
 export interface Connection {
-  send(text: string): void;
+  send(text: string, beforeSend?: () => void): void;
+  direct(device: string, bytes: Uint8Array, name: string, mime: string, sha: string,
+    invoke: (device: string, request: Record<string, Object>, guard: () => void) => Promise<Object | undefined>,
+    current: () => void, progress: (loaded: number, total: number) => void): Promise<string>;
   networkChanged(routeChanged: boolean): void;
   close(): void;
   directory(): Promise<string>;
-  upload(deviceId: string, encoded: string, contentType: string): Promise<string>;
+  upload(deviceId: string, encoded: string, contentType: string, sha: string, current: () => void,
+    progress: (loaded: number, total: number) => void): Promise<string>;
   download(key: string): Promise<string>;
   deleteMedia(key: string): Promise<void>;
   request(method: string, resource: string, body: string): Promise<string>;

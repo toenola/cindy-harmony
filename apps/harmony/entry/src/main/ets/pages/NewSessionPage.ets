@@ -1,3 +1,5 @@
+import { BackgroundUpload } from '../core/attachments/BackgroundUpload';
+import { RelayRoute } from '../core/device-link/RelayRoute';
 import { searchedPluginModels } from '../core/plugin-engines/PluginEngines';
 import { QuickActions } from '../core/shortcuts/QuickAction';
 import { OrcaWorkerEntry, OrcaWorkerDraft, workerCreateArgs } from '../core/tasks/OrcaWorkerCreation';
@@ -434,6 +436,7 @@ export struct NewSessionPageContent {
   private draftComposing: boolean = false;
   private draftSyncExcluded: boolean = false;
   /** 首条消息附件一旦交给 creation store，页面销毁时不得再回收。 */
+  private trayEpoch: number = -1;
   private attachmentsHandedOff: boolean = false;
   private attachmentsDisposed: boolean = false;
   private pageActive: boolean = false;
@@ -643,6 +646,7 @@ export struct NewSessionPageContent {
     const incoming = AppServices.instance.incomingComposer;
     if (incoming !== null) this.unsubs.push(incoming.onChanged((): void => { void this.consumeIncomingDraft(); }));
     // 页面实例可能被展开屏导航复用；上一轮已交接的附件不属于新草稿。
+    this.trayEpoch = AppServices.instance.auth.sessionEpoch;
     this.attachmentsHandedOff = false;
     this.attachmentsDisposed = false;
     this.cancelImagePicking();
@@ -654,6 +658,7 @@ export struct NewSessionPageContent {
     this.fileQueue.onPickingChanged = (picking: boolean): void => {
       this.pickingFiles = picking;
     };
+    this.fileQueue.allowDirect = true;
     this.fileQueue.targetDevice = () => this.selectedDeviceId;
     this.fileQueue.deferLargeUploads = (): boolean => this.syncedDraft?.established === true;
     this.fileQueue.isBusy = (): boolean => this.creating || !this.pageActive || this.attachmentsDisposed;
@@ -1006,6 +1011,11 @@ export struct NewSessionPageContent {
   private disposeUnsentAttachments(materializingAttachmentId: string = ''): void {
     if (this.attachmentsDisposed) return;
     this.attachmentsDisposed = true;
+    this.releaseUnsentTray(materializingAttachmentId);
+  }
+
+  private releaseUnsentTray(materializingAttachmentId: string, switching: boolean = false): void {
+    this.cancelImagePicking();
     const images = this.composerImages.slice();
     const files = this.fileQueue.files.slice();
     this.composerImages = [];
@@ -1013,13 +1023,19 @@ export struct NewSessionPageContent {
     this.fileQueue.files = [];
     this.fileQueue.cancelPicking();
     for (let i = 0; i < images.length; i++) {
+      if (images[i].creationOwned) continue;
+      BackgroundUpload.cancel(images[i].localId);
       images[i].uploadRevision += 1;
       images[i].removed = true;
-      if (imageDraftId(images[i]) !== materializingAttachmentId) this.recycleComposerImage(images[i]);
+      if (imageDraftId(images[i]) === materializingAttachmentId || this.trayEpoch !== AppServices.instance.auth.sessionEpoch) continue;
+      if (!switching || (!images[i].draftId && (images[i].uploadedHere || images[i].ref === null))) this.recycleComposerImage(images[i]);
     }
     for (let i = 0; i < files.length; i++) {
+      if (files[i].creationOwned) continue;
+      BackgroundUpload.cancel(files[i].localId);
       files[i].uploadRevision += 1;
       files[i].removed = true;
+      if (this.trayEpoch !== AppServices.instance.auth.sessionEpoch || (switching && (files[i].draftId || !files[i].uploadedHere))) continue;
       const ref = files[i].ref;
       if (ref !== null && fileDraftId(files[i]) !== materializingAttachmentId) this.recycleComposerFileRef(ref);
     }
@@ -1172,15 +1188,15 @@ export struct NewSessionPageContent {
       nextDeviceId = this.devices.find((row: PresenceSnapshot): boolean => this.canCreateOnDevice(row.deviceId))?.deviceId ?? '';
     }
     if (nextDeviceId !== this.selectedDeviceId) {
+      const materializing = this.syncedDraft?.materializingAttachmentId ?? '';
       if (this.syncedDraft !== null) {
         this.closeDraftSync();
         this.newSessionDocument = emptyComposerDocument();
         this.input = '';
         this.voiceDictation = false;
         this.newSessionInputRevision++;
-        this.composerImages = [];
-        this.fileQueue.swapTray([]);
       }
+      if (this.selectedDeviceId && !this.attachmentsHandedOff) this.releaseUnsentTray(materializing, true);
       this.selectedDeviceId = nextDeviceId;
       this.consumeShortcutVoice();
       this.invalidatePluginVerification();
@@ -2023,30 +2039,39 @@ export struct NewSessionPageContent {
     const revision = image.uploadRevision;
     this.syncComposerImages();
     const uploadDevice = this.selectedDeviceId;
+    image.uploadPercent = 0;
+    const epoch = AppServices.instance.auth.sessionEpoch;
+    const route = RelayRoute.instance.generation;
+    const current = (): boolean => epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation
+      && this.isCurrentComposerImageUpload(image, revision) && (image.creationOwned || uploadDevice === this.selectedDeviceId);
+    const progress = (percent: number): void => {
+      if (current()) { image.uploadPercent = percent; this.syncComposerImages(); }
+    };
     image.uploadTask = buildImageCandidate(image.uri, index).then((candidate) => {
-      if (!this.isCurrentComposerImageUpload(image, revision)) {
+      if (!current()) {
         throw new Error('stale image upload');
       }
       if (previousName.length > 0) candidate.name = previousName;
       image.name = candidate.name;
       return AppServices.instance.auth.getAccessToken().then((token: string | null) => {
-        if (!this.isCurrentComposerImageUpload(image, revision)) {
+        if (!current()) {
           throw new Error('stale image upload');
         }
         if (token === null || token.length === 0) throw new Error('未登录');
-        return uploadImage(candidate, token, uploadDevice);
+        return uploadImage(candidate, token, uploadDevice, image.localId, current, progress, true);
       });
     }).then((ref: RemoteImageRef) => {
-      if (!this.isCurrentComposerImageUpload(image, revision)) {
-        this.recycleComposerImageRef(ref);
-        return;
+      if (!current()) {
+        if (epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation) this.recycleComposerImageRef(ref);
+        throw new Error('ACCESS_REVOKED');
       }
+      image.uploadedHere = true;
       image.ref = ref;
       if (ref.originalName.length > 0) image.name = ref.originalName;
       image.status = 'ready';
       this.syncComposerImages();
     }).catch(() => {
-      if (this.isCurrentComposerImageUpload(image, revision)) {
+      if (epoch === AppServices.instance.auth.sessionEpoch && this.isCurrentComposerImageUpload(image, revision)) {
         image.status = 'failed';
         this.syncComposerImages();
       }
@@ -2080,8 +2105,9 @@ export struct NewSessionPageContent {
   private recycleComposerImageRef(ref: RemoteImageRef): void {
     const parsed = parseAttachmentOssRef(ref.url);
     if (parsed === null || parsed.ossKey.length === 0) return;
+    const epoch = AppServices.instance.auth.sessionEpoch, route = RelayRoute.instance.generation;
     void AppServices.instance.auth.getAccessToken().then((token: string | null) => {
-      if (token !== null && token.length > 0) return deleteUpload(parsed.ossKey, token);
+      if (epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation && token) return deleteUpload(parsed.ossKey, token);
       return Promise.resolve();
     }).catch(() => {
       // 删除中转对象是 best-effort，不阻断 Composer 操作。
@@ -2151,8 +2177,9 @@ export struct NewSessionPageContent {
   private recycleComposerFileRef(ref: RemoteSerializedAttachment): void {
     const parsed = parseAttachmentOssRef(ref.path);
     if (parsed === null || parsed.ossKey.length === 0) return;
+    const epoch = AppServices.instance.auth.sessionEpoch, route = RelayRoute.instance.generation;
     void AppServices.instance.auth.getAccessToken().then((token: string | null) => {
-      if (token !== null && token.length > 0) return deleteUpload(parsed.ossKey, token);
+      if (epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation && token) return deleteUpload(parsed.ossKey, token);
       return Promise.resolve();
     }).catch(() => {});
   }

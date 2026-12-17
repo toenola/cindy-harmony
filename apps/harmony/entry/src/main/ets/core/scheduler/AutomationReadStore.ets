@@ -76,6 +76,9 @@ export class AutomationRun {
   errorMsg: string = '';
   resultText: string = '';
   failureKind: string = '';
+  checkScript: string = '';
+  checkCode: string = '';
+  checkFailures: number = 0;
   failureRecovered: boolean = false;
   checkSucceeded: boolean = false;
   missingPlugin: string = '';
@@ -114,7 +117,13 @@ export function parseAutomationRuns(value: Object | undefined): AutomationRun[] 
     run.costAttribution = readStr(row, 'costAttribution');
     run.failureKind = readStr(row, 'failureKind') || (hook['decision'] === 'block'
       ? /rate limit/i.test(readStr(hook, 'stderr')) ? 'rate-limit' : 'precheck'
-      : run.errorMsg.startsWith('pre-run hook') ? 'precheck' : 'execution');
+      : row['preRunBlocked'] === true || run.errorMsg.startsWith('pre-run hook') ? 'precheck' : 'execution');
+    const context = recordOrEmpty(row['precheckContext'] ?? hook['precheckContext']);
+    const script = readStr(context, 'script'), code = readStr(context, 'code');
+    const failures = context['failures'];
+    if (/^[\p{L}\p{N}_. -]{1,128}$/u.test(script)) run.checkScript = script;
+    if (/^(?:HTTP [45]\d{2}|exit -?\d{1,10}|[a-zA-Z_]{2,32})$/.test(code)) run.checkCode = code;
+    if (typeof failures === 'number' && Number.isSafeInteger(failures) && failures > 0) run.checkFailures = failures;
     run.failureRecovered = row['failureRecovered'] === true; run.checkSucceeded = hook['checkSucceeded'] === true;
     run.missingPlugin = readStr(recordOrEmpty(row['missingPlugin'] ?? hook['missingPlugin']), 'name');
     run.diagnosis = readStr(recordOrEmpty(row['prCheckDiagnosis'] ?? hook['prCheckDiagnosis']), 'kind');

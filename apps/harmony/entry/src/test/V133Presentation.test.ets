@@ -1,3 +1,4 @@
+import { AppConfig } from '../main/ets/AppConfig';
 import { builtinEngineMarkKey } from '../main/ets/components/BuiltinEngineMark';
 import { parseUsageSnapshot, usageSeries, usageSum, usageResetLabel, usageCandidates, usageRangeStart, usageTotals, UsageDay, UsageSeries } from '../main/ets/core/usage/UsageDashboard';
 import { PresenceSnapshot } from '../main/ets/core/device-link/DlProtocol';
@@ -182,6 +183,9 @@ export default function v133PresentationTest(): void {
       const pc = new PresenceSnapshot(); pc.deviceId = 'pc'; pc.platform = 'win32'; pc.online = true; pc.remoteControlEnabled = true;
       const phone = new PresenceSnapshot(); phone.deviceId = 'phone'; phone.platform = 'harmony'; phone.online = true; phone.remoteControlEnabled = true;
       expect(usageCandidates([pc, phone, mac], '')[0].deviceId).assertEqual('mac');
+      phone.platform = AppConfig.deviceLinkPlatform;
+      expect(phone.platform).assertEqual('harmonyos');
+      expect(usageCandidates([phone], '').length).assertEqual(0);
       expect(usageCandidates([pc, mac], 'pc').length).assertEqual(2);
       expect(usageCandidates([pc, mac], 'pc', 'pc').length).assertEqual(1);
       expect(usageCandidates([pc, mac], 'pc')[0].deviceId).assertEqual('pc');
