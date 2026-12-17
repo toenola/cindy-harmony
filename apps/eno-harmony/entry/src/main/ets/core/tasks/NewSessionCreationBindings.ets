@@ -37,10 +37,13 @@ export function bindDurableCreation(params: NewSessionCreationParams, context: c
         await preparation.validateOrdinary(params, current);
       } else {
         const host = params.session.agentDeviceId || device;
-        const engines = await app.pluginEngines.load(host);
+        const engines = params.session.providerId.includes('@byok-') && !params.session.agentDeviceId
+          ? await app.pluginEngines.readBound(host, current) : await app.pluginEngines.load(host);
         if (!current()) return;
         const engine = findPluginEngine(engines, params.session.providerId, !!params.session.agentDeviceId);
         if (engine === undefined || engine.availability !== 'available' || (params.session.agentDeviceId && !engine.remoteEnabled)
+          || (engine.boundByok && !!params.session.effort && !engine.models.some((model: PluginEngineModel) =>
+            model.id === params.session.model && model.efforts.includes(params.session.effort)))
           || (engine.providerId.includes('@') ? !acceptsPluginModel(engine, params.session.model)
             : !engine.models.some((model: PluginEngineModel): boolean => model.id === params.session.model))) {
           throw new NewSessionModelUnavailable(preparation.unavailableText);

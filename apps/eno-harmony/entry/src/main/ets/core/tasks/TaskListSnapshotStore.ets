@@ -272,27 +272,35 @@ export class TaskListSnapshotStore {
     if (!this.initialized || this.accountId.length === 0) return;
     this.pendingCollect = collect;
     if (this.timer >= 0) clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      this.timer = -1;
-      const collectNow = this.pendingCollect;
-      this.pendingCollect = undefined;
-      if (collectNow === undefined || this.accountId.length === 0) return;
-      const serialized = serializeTaskListSnapshot(this.accountId, collectNow());
-      if (serialized === null || serialized === this.raw || serialized === this.pendingRaw) return;
-      this.pendingRaw = serialized;
-      const next = this.pendingRaw;
-      this.pendingRaw = null;
-      if (next === null || next === this.raw) return;
-      this.raw = next;
-      const epoch = this.writeEpoch;
-      this.mutation = this.mutation.then(async (): Promise<void> => {
-        if (epoch !== this.writeEpoch) return;
-        if (next.length === 0) await this.store.remove(KEY);
-        else await this.store.set(KEY, next);
-      }).catch(() => {
-        // 快照只是首屏加速；写盘失败不影响远端权威数据和页面交互。
-      });
-    }, 350);
+    this.timer = setTimeout(() => this.collectSnapshot(), 350);
+  }
+
+  flush(): Promise<void> {
+    if (this.timer >= 0) clearTimeout(this.timer);
+    this.collectSnapshot();
+    return this.mutation;
+  }
+
+  private collectSnapshot(): void {
+    this.timer = -1;
+    const collectNow = this.pendingCollect;
+    this.pendingCollect = undefined;
+    if (collectNow === undefined || this.accountId.length === 0) return;
+    const serialized = serializeTaskListSnapshot(this.accountId, collectNow());
+    if (serialized === null || serialized === this.raw || serialized === this.pendingRaw) return;
+    this.pendingRaw = serialized;
+    const next = this.pendingRaw;
+    this.pendingRaw = null;
+    if (next === null || next === this.raw) return;
+    this.raw = next;
+    const epoch = this.writeEpoch;
+    this.mutation = this.mutation.then(async (): Promise<void> => {
+      if (epoch !== this.writeEpoch) return;
+      if (next.length === 0) await this.store.remove(KEY);
+      else await this.store.set(KEY, next);
+    }).catch(() => {
+      // 快照只是首屏加速；写盘失败不影响远端权威数据和页面交互。
+    });
   }
 
   async clear(): Promise<void> {

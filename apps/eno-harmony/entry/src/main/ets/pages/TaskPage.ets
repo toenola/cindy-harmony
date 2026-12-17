@@ -86,6 +86,7 @@ import { ComposerAttachmentDraft } from '../core/attachments/ComposerAttachmentD
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { UiInlineError } from '../components/common/UiStatus';
 import { UI_FONT_ACTION_SMALL, UI_FONT_BODY, UI_MOTION_BASE, getSystemFontSizeScale, CHAT_COMPOSER_MAX_WIDTH } from '../components/UiKit';
+import { PluginPublishCard } from '../components/task/PluginPublishCard';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
@@ -183,6 +184,7 @@ import {
   initialTaskPaneMessage, residentPaneAllowsPositioning, taskComposerInputId,
 } from '../core/tasks/ResidentTaskPanes';
 import { PluginEngineMark } from '../components/PluginEngineMark';
+import { isTransientRemoteError } from '../core/tasks/homeActions';
 import { isPluginEngineSession, pluginEngineKey } from '../core/plugin-engines/PluginEngines';
 import { AccountUsageSummary, AccountUsageWindow, projectAccountUsage } from '../core/messages/AccountUsage';
 import {
@@ -239,7 +241,7 @@ import {
 } from '../core/interactions/InteractionPresentation';
 import {
   AskQuestionHistoryItem, AskUserFollowUpEntry, AskUserHistoryCard, RecommendedOptionLabel, parseRecommendedOptionLabel,
-  askUserFollowUpClientId, buildAskUserFollowUpIndex, formatAsyncQuestionSupplement, presentAskAnswerItem,
+  parseAskAnswerItems, askUserFollowUpClientId, buildAskUserFollowUpIndex, formatAsyncQuestionSupplement, presentAskAnswerItem,
 } from '../core/interactions/AskUserQuestions';
 import { DlError, DlInvokeOptions } from '../core/device-link/DlClient';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
@@ -948,6 +950,7 @@ export struct TaskPageContent {
   @State queuePaused: boolean = false;
   @State queueExecutionPaused: boolean = false;
   @State queuePauseBanner: boolean = false;
+  @State waitDetailsExpanded: boolean = false;
   @State queueProjectionError: string = '';
   @State queueNetworkRecoveryWaiting: string = '';
   @State queueErrorRetryText: string = '';
@@ -1119,7 +1122,8 @@ export struct TaskPageContent {
 
   private syncTaskRead(): void {
     const app = AppServices.instance;
-    const ready = this.isCurrentPageLifecycle(this.pageLifecycleGeneration) && this.detailMounted && app.appInForeground
+    const ready = !app.tasks.unreadHeld(this.deviceId, this.sessionId)
+      && this.isCurrentPageLifecycle(this.pageLifecycleGeneration) && this.detailMounted && app.appInForeground
       && this.paneAccountEpoch === app.auth.sessionEpoch && this.sessionOpenResolved && !this.loadFailed
       && !this.deviceDisabled && this.readMessageListMounted && this.items.length > 0
       && app.messages.historySyncedForRead(this.deviceId, this.sessionId);
@@ -1368,6 +1372,8 @@ export struct TaskPageContent {
   /** 挂起的交互请求（Permission / Ask User / Plan Review）。 */
   @State pendingInteractions: PendingInteraction[] = [];
   /** Ask User 草稿的页面级响应式快照；Store 的普通 Map 本身不会触发 ArkUI 局部重绘。 */
+  @State private minimizedAskId: string = '';
+  @State private askSheetHeight: number = 0;
   @State askDraftSnapshots: Map<string, AskUserDraft> = new Map();
   @State issueDraftSnapshots: Map<string, IssueConfirmDraft> = new Map();
   @State issueEditingRequestId: string = '';
@@ -1509,6 +1515,7 @@ export struct TaskPageContent {
     if (!this.paneActive) { this.closeUsageDetails(); this.leaveCallTarget(); }
     else { this.refreshCall(); this.syncCallQuestion(); }
     if (!this.paneActive) {
+      AppServices.instance.tasks.holdUnread(this.deviceId, this.sessionId, false);
       this.taskReadDwell.stop();
       this.memoryEntry = undefined;
       this.sideChatBusy = false; this.sideChatPickerOpen = false; this.sideChatLoadGeneration++; this.sideChatLoading = false;
@@ -1645,6 +1652,7 @@ export struct TaskPageContent {
   }
 
   @State private voicePhase: VoicePhase = VoicePhase.Idle;
+  @State private voicePreview: string = '';
   @State private voiceElapsedMs: number = 0;
   @State private voiceLevel: number = 0;
   @State private voicePermissionDenied: boolean = false;
@@ -1709,6 +1717,7 @@ export struct TaskPageContent {
     this.askVoiceCancelArmed = false;
     this.voicePermissionDenied = false;
     this.voicePhase = VoicePhase.Idle;
+    this.voicePreview = '';
     this.voiceElapsedMs = 0;
     this.voiceLevel = 0;
   }
@@ -1785,6 +1794,7 @@ export struct TaskPageContent {
       }
     }
     this.voicePhase = state.phase;
+    this.voicePreview = state.partial;
     this.voiceElapsedMs = state.elapsedMs;
     this.voiceLevel = state.level;
     if (state.phase === VoicePhase.Error && state.failure !== VoiceFailure.Permission) {
@@ -2122,6 +2132,7 @@ export struct TaskPageContent {
 
   aboutToDisappear(): void {
     this.closeUsageDetails();
+    AppServices.instance.tasks.holdUnread(this.deviceId, this.sessionId, false);
     this.taskReadDwell.stop();
     this.readMessageListMounted = false;
     this.closeDraftSync();
@@ -2367,6 +2378,13 @@ export struct TaskPageContent {
     });
   }
 
+  private pluginActionText(messages: Record<string, Object>, fallback: string): string {
+    const lang = i18n.System.getSystemLanguage();
+    const engine = AppServices.instance.pluginEngines.find(this.currentAgentDeviceId() || this.deviceId, this.composerEngineProvider());
+    const text = readStr(messages, lang) || readStr(messages, lang.split('-')[0]) || fallback;
+    return engine ? engine.name + (/^(zh|ja)/.test(lang) ? '：' : ': ') + text : text;
+  }
+
   private refreshQueueState(): void {
     const projection = AppServices.instance.inputQueue.getProjection(this.sessionId, this.deviceId);
     this.queueBubbles = AppServices.instance.inputQueue.getBubbles(this.sessionId, this.deviceId);
@@ -2380,17 +2398,22 @@ export struct TaskPageContent {
     this.queuePaused = isQueueEffectivelyPaused(projection);
     this.queuePauseBanner = shouldShowQueuePauseBanner(projection);
     this.queueNetworkRecoveryWaiting = projection.networkRecoveryWaiting;
-    const recovery = this.queueNetworkRecoveryWaiting.length > 0 || hasPendingModelRecovery(projection.autoResumePending);
+    const recovery = !this.queueNetworkRecoveryWaiting && hasPendingModelRecovery(projection.autoResumePending);
     const contextOverflow = isAgentContextOverflow(projection.error, projection.errorReason);
     const guidance = agentErrorGuidance(projection.error, projection.errorReason);
     const session = this.session();
+    const previousError = this.queueProjectionError;
     this.queueProjectionError = recovery ? '' : contextOverflow ? this.v12String('v142_context_overflow')
+      : projection.errorReason === 'acp-auth-required' && AppServices.instance.pluginEngines.find(this.deviceId, this.composerEngineProvider())?.pluginOwnLogin
+        ? this.v12String('v162_boundByokPluginSignIn').replace('{{plugin}}', AppServices.instance.pluginEngines.find(this.deviceId, this.composerEngineProvider())?.name ?? '')
+      : projection.errorReason === 'acp-action-required' ? this.pluginActionText(projection.actionMessages, projection.error)
       : projection.piRestoreTimeoutQueued ? this.v12String('v151_pi_restore_timeout_queued')
       : this.piContextReselectionError(projection.error, projection.errorReason)
         ? this.v12String('v151_pi_context_reselect')
       : guidance ? this.agentErrorGuidanceText(guidance, session === undefined ? '' : this.effectiveProviderId(session),
         projection.error)
       : isRemoteBusyMessage(projection.error) ? this.v12String('v132_remote_busy') : projection.error;
+    if (previousError !== this.queueProjectionError || this.queueTailRecoveryId !== projection.tailRecoveryId) this.waitDetailsExpanded = false;
     this.queueErrorRetryText = recovery || contextOverflow || guidance === 'v151_companion_model_required'
       ? '' : projection.errorRetryText;
     this.queueTailRecoveryId = projection.tailRecoveryId;
@@ -2595,6 +2618,20 @@ export struct TaskPageContent {
       ? session.runtimeEffective.fastModeTier : session.fastModeTier;
   }
 
+  private async hostCapabilities(kind: string, generation: number): Promise<Object | undefined> {
+    const agents = [kind, 'claude-code', 'pi'];
+    for (const agent of agents) {
+      if (generation !== this.composerCapabilitiesGeneration) return undefined;
+      try {
+        const result = await this.invokeContextRpc('maker:get-capabilities', [agent]);
+        if (result && typeof result === 'object' && !Array.isArray(result)) return result;
+      } catch (error) {
+        if (agent === agents[agents.length - 1] || isTransientRemoteError(error as Error)) throw error as Error;
+      }
+    }
+    return undefined;
+  }
+
   private agentKindForCapability(session: RemoteSession): string {
     return session.agentKind === 'cc' ? 'claude-code' : session.agentKind;
   }
@@ -2666,6 +2703,7 @@ export struct TaskPageContent {
   }
 
   private clearProviderDisplay(): void {
+    AppServices.instance.pluginEngines.updateBound(this.deviceId, undefined);
     this.modelNameCatalogReady = false;
     this.providerModelOptions = [];
     this.providerModelAgent = '';
@@ -2698,6 +2736,7 @@ export struct TaskPageContent {
     try {
       const request = new ProviderListOptions();
       request.capabilities = ['provider-logo-kinds-v2'];
+      if (!AppServices.instance.client.hasScopedPeer(this.deviceId)) request.capabilities.push('mobile-bound-byok-picker-v1');
       const started = new CatalogReadTime();
       const result = await this.invokeContextRpc('maker:provider:list', [request]);
       if (!current()) return;
@@ -2708,6 +2747,7 @@ export struct TaskPageContent {
       // Agent 在其他电脑时，当前模型属于那台的目录，不能拿来匹配被控电脑的同名模型。
       const hint = this.currentAgentDeviceId() === null ? this.currentModelSelectionHint() : undefined;
       this.pickerCatalogPayload = result;
+      if (!AppServices.instance.client.hasScopedPeer(this.deviceId)) AppServices.instance.pluginEngines.updateBound(this.deviceId, result);
       this.providerModelOptions = parseProviderModelOptions(
         result, agent, this.modelVisibilityOverrides, hint, hint !== undefined);
       if (!this.modelPickerUserMoved && this.composerModelPopupOpen) this.modelPickerPositionPending = true;
@@ -2754,7 +2794,8 @@ export struct TaskPageContent {
       // GET_CAPABILITIES describes built-in harnesses. Host-level switch flags
       // are independent of the active ACP engine's own model capabilities.
       const started = new CatalogReadTime();
-      const result = await this.invokeContextRpc('maker:get-capabilities', [kind]);
+      const result = pluginSession ? await this.hostCapabilities(kind, generation)
+        : await this.invokeContextRpc('maker:get-capabilities', [kind]);
       if (generation !== this.composerCapabilitiesGeneration || owner !== AppServices.instance.moduleScope) return;
       if (result === undefined || result === null || typeof result !== 'object' || Array.isArray(result)) {
         return;
@@ -2767,8 +2808,19 @@ export struct TaskPageContent {
         this.modelOptions = parseModelOptions(capabilities['availableModels']);
         this.fastModeCapability = readBool(capabilities, 'hasFastMode', false);
       }
+      if (pluginSession) {
+        const host = this.currentAgentDeviceId() || this.deviceId;
+        await AppServices.instance.pluginEngines.load(host);
+        if (generation !== this.composerCapabilitiesGeneration || owner !== AppServices.instance.moduleScope) return;
+      }
       await this.loadProviderModelOptions(pluginSession ? 'codex' : this.currentAgentTab(), generation);
       if (generation !== this.composerCapabilitiesGeneration || owner !== AppServices.instance.moduleScope) return;
+      if (pluginSession) {
+        const engine = AppServices.instance.pluginEngines.find(this.currentAgentDeviceId() || this.deviceId, session.providerId);
+        const model = engine?.models.find((entry: PluginEngineModel) => entry.id === session.model);
+        this.permissionOptions = parseChoiceOptions(engine?.permissionModes ?? [], true);
+        this.effortOptions = parseChoiceOptions(model?.efforts ?? [], false);
+      }
       this.sessionAgentSwitchSupported = readBool(capabilities, 'supportsSessionAgentSwitch', false);
       this.remoteModelWindowRebuildSupported = readBool(capabilities, 'supportsRemoteModelWindowRebuild', false);
       this.sideChatSupportsChildId = readBool(capabilities, 'supportsSideChatChildId', false);
@@ -3207,7 +3259,7 @@ export struct TaskPageContent {
       engine.providerId = this.composerEngineProvider();
       engine.deviceId = this.currentAgentDeviceId() ?? '';
       if (engine.providerId.includes('@')) {
-        engine.hostAccount = pickerEngines(this.pickerPluginRows, this.pickerAllOptions())
+        engine.hostAccount = this.pickerPluginEngines()
           .find((row: PluginEngine): boolean => row.providerId === engine.providerId)?.hostAccount ?? '';
       }
       return pluginSourceKey(engine, this.deviceId);
@@ -3225,7 +3277,7 @@ export struct TaskPageContent {
     labels.favorites = this.v12String('v143_ui_source_favorites');
     labels.smart = this.v12String('v143_ui_source_smart');
     return modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.deviceId, this.pickerHostName()),
-      pickerEngines(this.pickerPluginRows, this.pickerAllOptions()).filter((engine: PluginEngine): boolean =>
+      this.pickerPluginEngines().filter((engine: PluginEngine): boolean =>
         !engine.providerId.includes('@')), this.deviceId, this.pickerHostName(),
       this.pickerFavoritesReady && this.pickerFavoriteItems.length > 0,
       (this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0,
@@ -4923,6 +4975,7 @@ export struct TaskPageContent {
       const stored = await AppServices.instance.composerDrafts.read(sessionId, deviceId);
       AppServices.instance.composerDrafts.save(sessionId, mergeMessageEditDraft(stored, stash, replacement), deviceId);
     };
+    const stopOptions = AppServices.instance.inputQueue.stopOptions(deviceId, sessionId, session);
     this.messageEditSubmitting = true;
     this.sending = true;
     this.error = '';
@@ -4933,7 +4986,9 @@ export struct TaskPageContent {
           (options: MessageEditRewindOptions): Promise<RemoteSession | null> =>
             AppServices.instance.messages.rewindCommit(deviceId, sessionId, clientId, options),
           this.messageEditHint.kind === 'conversation-only',
-          (): void => { void AppServices.instance.inputQueue.stop(deviceId, sessionId).catch(() => {}); },
+          (): void => { void AppServices.instance.inputQueue.stop(deviceId, sessionId, stopOptions).catch((error: Error) => {
+            if (stillCurrent()) this.error = this.invokeFailureText(error, this.v12String('v135_edit_failed'));
+          }); },
           stillCurrent);
       } catch (e) {
         if (stillCurrent()) {
@@ -5509,9 +5564,9 @@ export struct TaskPageContent {
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
     this.queueBusy = true;
-    AppServices.instance.inputQueue.stop(deviceId, sessionId).catch(() => {
-      // 兼容尚未实现 input queue 的旧 Desktop。
-      return AppServices.instance.messages.abort(deviceId, sessionId);
+    const queue = AppServices.instance.inputQueue;
+    queue.stop(deviceId, sessionId, queue.stopOptions(deviceId, sessionId, this.session())).catch((error: Error) => {
+      if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.error = this.invokeFailureText(error, error.message);
     }).finally(() => {
       if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.queueBusy = false;
     });
@@ -5593,10 +5648,20 @@ export struct TaskPageContent {
       AppServices.instance.messages.isMakerTurnRunning(this.sessionId, this.deviceId),
       this.hasOlderMessages,
       this.isTeammateConversation() || this.session()?.source === 'bot',
+      !!projection.error,
     );
     // 错误条已展示这条终止错误：历史里不再重复显示（错误后跟隐藏续跑行时它不在末尾，末尾规则管不到）。
-    const nextItems = withoutActiveErrorRow(builtItems,
-      AppServices.instance.messages.activeErrorClientId(this.sessionId, this.deviceId, projection.error));
+    let activeId = projection.error ? projection.errorPersistId ||
+      AppServices.instance.messages.activeErrorClientId(this.sessionId, this.deviceId, projection.error) : '';
+    const tail = source[source.length - 1];
+    if (!activeId && projection.error && tail?.role === 'error') {
+      const content = errorContent(tail.content);
+      const target = projection.tailRecoveryTarget || projection.recoveryClientId;
+      const reply = readStr(tail.agentMeta, 'replyToClientId');
+      if ((content.rawMessage || content.text) === projection.error && (!target || !reply || target === reply)
+        && (!projection.errorReason || !content.reason || projection.errorReason === content.reason)) activeId = tail.clientId;
+    }
+    const nextItems = withoutActiveErrorRow(builtItems, activeId);
     if (AppServices.instance.companionReplyTargetPreference.enabled
       && (this.isTeammateConversation() || this.session()?.source === 'bot')) attachCompanionReplyQuotes(nextItems);
     const nextTailToken = this.renderTailToken(nextItems);
@@ -8350,7 +8415,8 @@ export struct TaskPageContent {
           }
           if (this.activeInteractionIndex() >= 0
             && this.pendingInteractions[this.activeInteractionIndex()].kind === 'ask_user_question') {
-            this.askUserCard(this.pendingInteractions[this.activeInteractionIndex()])
+            UiActionButton({ label: this.v12String('ask_waiting_label'), actionEnabled: true,
+              onAction: () => { this.minimizedAskId = ''; } })
           } else if (this.activeInteractionIndex() >= 0
             && this.pendingInteractions[this.activeInteractionIndex()].kind === 'permission') {
             this.permissionCard({ item: this.pendingInteractions[this.activeInteractionIndex()] })
@@ -9777,6 +9843,8 @@ export struct TaskPageContent {
   }
 
   private activePaneSheet(): string {
+    if (this.pendingInteractions[this.activeInteractionIndex()]?.kind === 'ask_user_question'
+      && this.activeInteractionRequestId !== this.minimizedAskId) return 'ask';
     if (this.usageDetailsOpen) return 'usage';
     if (this.memoryEntry !== undefined) return 'memory-entry';
     if (this.workerCreateOpen) return 'worker-create';
@@ -9798,6 +9866,7 @@ export struct TaskPageContent {
   }
 
   private closePaneSheet(): void {
+    if (this.activePaneSheet() === 'ask') { this.minimizedAskId = this.activeInteractionRequestId; return; }
     if (this.activePaneSheet() === 'composer') {
       this.dismissActiveComposerPicker();
       return;
@@ -9988,7 +10057,12 @@ export struct TaskPageContent {
 
   @Builder
   sessionPaneSheets() {
-    if (this.usageDetailsOpen) {
+    if (this.pendingInteractions[this.activeInteractionIndex()]?.kind === 'ask_user_question'
+      && this.activeInteractionRequestId !== this.minimizedAskId) {
+      UiPaneSheet({ ownHeader: true, scrollBody: false, detent: UiPaneSheetDetent.Medium, canExpand: true,
+        keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.minimizedAskId = this.activeInteractionRequestId; },
+        content: (): void => { this.askDrawerContent(); } })
+    } else if (this.usageDetailsOpen) {
       UiPaneSheet({ heading: this.taskDetailSection ? this.taskCopy(this.taskDetailSection) : (this.costMessage ? this.taskCopy('v160_task_cost') : this.taskCopy('v160_task_context')),
         detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false, keyboardInset: this.paneKeyboardInset,
         onRequestClose: () => this.closeUsageDetails(), content: (): void => { this.usageDetailsView(); } })
@@ -10540,6 +10614,15 @@ export struct TaskPageContent {
 
 
 
+  private pendingLinkTokens(text: string): InlineToken[] {
+    const source = new InlineToken();
+    source.kind = 'text';
+    source.value = text;
+    const output: InlineToken[] = [];
+    this.appendSentInlineTokens(source, output);
+    return output;
+  }
+
   @Builder
   pendingQueueBubble(item: PendingQueueBubble) {
     Column({ space: 8 }) {
@@ -10563,7 +10646,16 @@ export struct TaskPageContent {
       }
 
       if (item.text.length > 0) {
-        Text(item.text)
+        Text() {
+          ForEach(this.pendingLinkTokens(item.text), (token: InlineToken) => {
+            if (token.kind === 'link' && parseSessionDeepLink(this.normalizedSessionLink(token.url)) !== null) {
+              Span(this.sentInlineLinkLabel(token)).fontColor($r('app.color.accent'))
+                .onClick(() => this.openUrl(this.normalizedSessionLink(token.url)))
+            } else {
+              Span(token.value)
+            }
+          })
+        }
           .fontSize(readingFont(UI_FONT_CHAT_BODY, this.readingSize))
           .lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontColor($r('app.color.text_primary'))
@@ -10703,32 +10795,19 @@ export struct TaskPageContent {
   queueStateBanner() {
     Column({ space: 8 }) {
       if (this.queueNetworkRecoveryWaiting.length > 0) {
-        Text(this.queueNetworkRecoveryWaiting === 'remote-device'
+        Row({ space: 8 }) {
+          Text(this.queueNetworkRecoveryWaiting === 'remote-device'
           ? $r('app.string.v142_recovery_wait_device') : $r('app.string.v142_recovery_wait_network'))
           .fontSize(uiFontSize(12))
           .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-      } else if (this.queueProjectionError.length > 0) {
-        Text(this.queueProjectionError)
-          .fontSize(uiFontSize(12))
-          .lineHeight(uiLineHeight(18))
-          .fontColor($r('app.color.danger'))
-          .width('100%')
-        Row({ space: 8 }) {
-          if (this.safetyStatus === 'refused') {
-            TaskQueueBannerAction({ label: '换模型并重试', actionEnabled: !this.queueActionBlocked() && !this.contextRpcBusy
-              && !this.routingBusy && !this.runtimeRouteLocked(), action: () => this.chooseSafetyModel() })
-          } else if (this.queueCanContinueError && !this.sessionStreaming) {
-            TaskQueueBannerAction({ label: this.v12String('v131_continue'),
-              actionEnabled: !this.queueActionBlocked(), action: () => this.continueQueueError() })
-          } else if (!this.queueContextOverflow() && (this.queueTailRecoveryAction.length === 0 || this.queueRetryAvailable())) {
-            TaskQueueBannerAction({ label: this.v12String('v132_delivery_retry'),
-              actionEnabled: this.queueRetryAvailable() && !this.queueActionBlocked(), action: () => this.retryQueueError() })
+          .layoutWeight(1)
+          if (this.queueProjectionError.length > 0) {
+            TaskQueueBannerAction({ label: this.v12String('v160_plugin_details'),
+              actionEnabled: true, action: () => { this.waitDetailsExpanded = !this.waitDetailsExpanded; } })
           }
-          TaskQueueBannerAction({ label: '忽略错误',
-            actionEnabled: !this.queueActionBlocked(), action: () => this.clearQueueError() })
-        }
-        .width('100%')
+        }.width('100%')
+      }
+      if (this.queueProjectionError.length > 0) {
         if (this.usageLimitWaitState.visible) {
           Row({ space: 8 }) {
             Text(this.v12String('v132_usage_limit_resume',
@@ -10736,10 +10815,37 @@ export struct TaskPageContent {
               .fontSize(uiFontSize(12))
               .fontColor($r('app.color.text_secondary'))
               .layoutWeight(1)
+            TaskQueueBannerAction({ label: this.v12String('v143_ui_change_model'),
+              actionEnabled: !this.queueActionBlocked() && !this.routingBusy && !this.runtimeRouteLocked(),
+              action: () => this.openComposerControlPopup('model') })
+            TaskQueueBannerAction({ label: this.v12String('v160_plugin_details'),
+              actionEnabled: true, action: () => { this.waitDetailsExpanded = !this.waitDetailsExpanded; } })
             if (this.usageLimitWaitState.cancelSupported) {
               TaskQueueBannerAction({ label: this.v12String('v132_usage_limit_cancel'),
                 actionEnabled: this.usageLimitWaitState.canCancel && !this.queueActionBlocked(), action: () => { void this.cancelUsageLimitWait(); } })
             }
+          }
+          .width('100%')
+        }
+        if ((!this.usageLimitWaitState.visible && !this.queueNetworkRecoveryWaiting) || this.waitDetailsExpanded) {
+          Text(this.queueProjectionError)
+            .fontSize(uiFontSize(12))
+            .lineHeight(uiLineHeight(18))
+            .fontColor($r('app.color.danger'))
+            .width('100%')
+          Row({ space: 8 }) {
+            if (this.safetyStatus === 'refused') {
+              TaskQueueBannerAction({ label: '换模型并重试', actionEnabled: !this.queueActionBlocked() && !this.contextRpcBusy
+                && !this.routingBusy && !this.runtimeRouteLocked(), action: () => this.chooseSafetyModel() })
+            } else if (this.queueCanContinueError && !this.sessionStreaming) {
+              TaskQueueBannerAction({ label: this.v12String('v131_continue'),
+                actionEnabled: !this.queueActionBlocked(), action: () => this.continueQueueError() })
+            } else if (!this.queueContextOverflow() && (this.queueTailRecoveryAction.length === 0 || this.queueRetryAvailable())) {
+              TaskQueueBannerAction({ label: this.v12String('v132_delivery_retry'),
+                actionEnabled: this.queueRetryAvailable() && !this.queueActionBlocked(), action: () => this.retryQueueError() })
+            }
+            TaskQueueBannerAction({ label: '忽略错误',
+              actionEnabled: !this.queueActionBlocked(), action: () => this.clearQueueError() })
           }
           .width('100%')
         }
@@ -11198,6 +11304,7 @@ export struct TaskPageContent {
         voiceAvailable: voiceInputVisible(AppServices.instance.auth.isLoggedIn, this.voiceInputEnabled),
         voiceEndCueAllowed: this.voiceEndCueAllowed,
         voicePhase: this.voiceAskId ? VoicePhase.Idle : this.voicePhase,
+        voicePreview: this.voicePreview,
         voiceElapsedMs: this.voiceElapsedMs,
         voiceLevel: this.voiceLevel,
         voicePermissionDenied: !this.voiceAskId && this.voicePermissionDenied,
@@ -11718,6 +11825,7 @@ export struct TaskPageContent {
     const option = new ComposerModelOption();
     option.id = model.id;
     option.label = model.label;
+    option.efforts = model.efforts;
     option.providerId = engine.providerId;
     option.pickerHarness = 'acp';
     option.agentDeviceId = engine.deviceId;
@@ -11725,9 +11833,15 @@ export struct TaskPageContent {
     await this.selectComposerModel(option);
   }
 
+  private pickerPluginEngines(): PluginEngine[] {
+    const app = AppServices.instance;
+    const rows = pickerEngines(this.pickerPluginRows, this.pickerAllOptions());
+    return app.client.hasScopedPeer(this.deviceId) ? rows : rows.concat(app.pluginEngines.boundEngines(this.deviceId));
+  }
+
   private filteredPickerPluginRows(): PluginEngine[] {
     const query = this.pickerModelSearch.trim().toLowerCase();
-    return filterPluginsBySource(pickerEngines(this.pickerPluginRows, this.pickerAllOptions()), this.pickerEffectiveSource(), this.deviceId).filter((engine: PluginEngine): boolean =>
+    return filterPluginsBySource(this.pickerPluginEngines(), this.pickerEffectiveSource(), this.deviceId).filter((engine: PluginEngine): boolean =>
       engine.name.toLowerCase().includes(query) || engine.providerId.toLowerCase().includes(query)
       || engine.deviceName.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
         model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query)));
@@ -13507,7 +13621,10 @@ export struct TaskPageContent {
   /** 交互卡分派（按 kind）。 */
   @Builder
   pendingInteractionCard(item: PendingInteraction) {
-    if (item.kind === 'plan_review') {
+    if (item.kind === 'plugin_publish_confirm' && !AppServices.instance.client.hasScopedPeer(this.deviceId)) {
+      PluginPublishCard({ item, busy: this.interactionBusy(item), failure: this.interactionResolveError(item),
+        decide: (decision: Record<string, Object>) => this.resolveInteraction(item, decision) })
+    } else if (item.kind === 'plan_review') {
       this.planReviewCard(item)
     } else if (item.kind === 'issue_confirm') {
       if (this.issueCanConfirm(item)) {
@@ -13838,7 +13955,7 @@ export struct TaskPageContent {
   /** Ask User 卡：问题 + 选项（单选/多选）+ 自定义输入 + 提交。 */
   private askUserPanelHeight(): number {
     const available = Math.max(180, this.interactionViewportHeight - (this.pendingInteractions.length > 1 ? 40 : 0) - 16);
-    return Math.min(520, Math.max(180, available * 0.8));
+    return Math.max(160, (this.askSheetHeight || available * 0.55) - 24 - (this.pendingInteractions.length > 1 ? 40 : 0));
   }
 
   private askUserBodyHeight(item: PendingInteraction): number {
@@ -14006,6 +14123,17 @@ export struct TaskPageContent {
     })
   }
 
+  @LocalBuilder
+  askDrawerContent() {
+    Column() {
+      if (this.pendingInteractions.length > 1) this.pendingInteractionSwitcher()
+      if (this.activeInteractionIndex() >= 0) {
+        GlassCard() { this.askUserCard(this.pendingInteractions[this.activeInteractionIndex()]) }
+      }
+    }.width('100%').height('100%').padding(12)
+      .onAreaChange((_old: Area, area: Area) => { this.askSheetHeight = Number(area.height); })
+  }
+
   @Builder
   askUserCard(item: PendingInteraction) {
     Column({ space: 12 }) {
@@ -14143,9 +14271,6 @@ export struct TaskPageContent {
     }
     .width('100%').constraintSize({ maxHeight: this.askUserPanelHeight() })
     .alignItems(HorizontalAlign.Start).padding(16)
-    .backgroundColor($r('app.color.bg_card'))
-    .border({ width: 0.5, color: $r('app.color.border') }).borderRadius(UI_RADIUS_CONTAINER)
-    .transition(uiOverlayTransition())
   }
 
   /** Plan Review 卡：计划查看 + 批准 / 反馈拒绝。 */
@@ -14716,7 +14841,9 @@ export struct TaskPageContent {
 
   @Builder
   messageBodyContent(item: RenderMessageItem) {
-    if (item.errorGuidance) {
+    if (item.kind === 'error' && errorContent(item.message?.content).reason === 'acp-action-required') {
+      Text(errorContent(item.message?.content).text).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+    } else if (item.errorGuidance) {
       Text(this.agentErrorGuidanceText(item.errorGuidance, item.errorProviderId, errorContent(item.message?.content).text))
         .fontSize(UI_FONT_BODY)
         .fontColor($r('app.color.text_primary'))
@@ -18837,13 +18964,21 @@ export struct TaskPageContent {
     return this.askDraft(item).selectedLabels.indexOf(label) >= 0;
   }
 
+  private canSupplementAsk(item: PendingInteraction): boolean {
+    return item.raw['delivery'] === 'async' && !item.retainedDraft && !this.askMultiSelect(item)
+      && this.askOptions(item).length > 0 && !this.askHasConstraints(item);
+  }
+
   private toggleAskSelection(item: PendingInteraction, label: string): void {
     const draft = this.mutableAskDraft(item);
     if (!this.askMultiSelect(item)) {
       this.getUIContext().getFocusController().clearFocus();
-      draft.selectedLabels = [label];
-      draft.customInput = '';
-      draft.showCustomInput = false;
+      if (this.canSupplementAsk(item)) draft.selectedLabels = draft.selectedLabels.includes(label) ? [] : [label];
+      else {
+        draft.selectedLabels = [label];
+        draft.customInput = '';
+        draft.showCustomInput = false;
+      }
     } else {
       const idx = draft.selectedLabels.indexOf(label);
       if (idx >= 0) {
@@ -18895,7 +19030,7 @@ export struct TaskPageContent {
     const draft = this.mutableAskDraft(item);
     draft.customInput = value;
     draft.showCustomInput = value.length > 0;
-    if (!this.askMultiSelect(item) && value.length > 0) draft.selectedLabels = [];
+    if (!this.askMultiSelect(item) && !this.canSupplementAsk(item) && value.length > 0) draft.selectedLabels = [];
     this.recordCurrentAskAnswer(item, draft);
     this.saveAskDraft(item, draft);
     this.onAskAnswerEdited(item);
@@ -18908,6 +19043,7 @@ export struct TaskPageContent {
   private answerFromAskDraft(item: PendingInteraction, draft: AskUserDraft): string {
     const custom = draft.customInput.trim();
     if (!this.askMultiSelect(item)) {
+      if (custom && draft.selectedLabels.length && this.canSupplementAsk(item)) return JSON.stringify([draft.selectedLabels[0], custom]);
       if (custom.length > 0) return custom;
       return draft.selectedLabels.length > 0 ? draft.selectedLabels[0] : '';
     }
@@ -18955,6 +19091,16 @@ export struct TaskPageContent {
       } catch (e) {
       }
       return;
+    }
+    if (item.raw['delivery'] === 'async' && !item.retainedDraft && options.length > 0
+      && !this.askQuestions(item)[draft.currentIndex]['answerConstraints']) {
+      const parts = parseAskAnswerItems(answer, this.askQuestions(item)[draft.currentIndex]);
+      if (parts.length === 2) {
+        draft.selectedLabels = [parts[0]];
+        draft.customInput = parts[1];
+        draft.showCustomInput = true;
+        return;
+      }
     }
     if (options.indexOf(answer) >= 0) {
       draft.selectedLabels = [answer];

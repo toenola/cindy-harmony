@@ -17,7 +17,7 @@ const methods = ['loadComposerCapabilities', 'clearCapabilityDisplay', 'clearPro
 function setup() {
   let now = 0
   const clock = { now: () => now }
-  const app = {moduleScope:'route1/link1', catalogOwnerScope:'route1',auth:{sessionEpoch:1}};
+  const app = {pluginEngines:{updateBound(){}},moduleScope:'route1/link1', catalogOwnerScope:'route1',auth:{sessionEpoch:1}};
   const code = stripTypeScriptTypes(leaseSource.replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nclass Page {' + methods + '}')
   const { Page, CatalogDisplayLease, CatalogReadTime } = Function('Date','systemDateTime','setTimeout','clearTimeout','AppServices','isPluginEngineSession','parseChoiceOptions','parseModelOptions','readBool','providerCatalogUnavailable',
     code + '\nreturn {Page,CatalogDisplayLease,CatalogReadTime}')(clock, { TimeType: {STARTUP: 1}, getUptime: clock.now }, () => 1, () => {},

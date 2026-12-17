@@ -15,6 +15,8 @@ export class HostModelRouting {
 }
 
 export class PluginEngine {
+  boundByok: boolean = false;
+  pluginOwnLogin: boolean = false;
   hostModelRouting?: HostModelRouting;
   hostModelRoutingDeclared: boolean = false;
   hasAccounts: boolean = false;
@@ -55,7 +57,7 @@ export function isPluginEngineSession(agentKind: string, providerId: string): bo
 export function findPluginEngine(engines: PluginEngine[], providerId: string, remote: boolean = false): PluginEngine | undefined {
   if (remote && providerId.includes('@')) return undefined;
   const exact = engines.find((engine: PluginEngine): boolean => engine.providerId === providerId);
-  if (exact || !providerId.includes('@')) return exact;
+  if (exact || providerId.includes('@byok-') || !providerId.includes('@')) return exact;
   const base = engines.find((engine: PluginEngine): boolean => !engine.deviceId && engine.providerId === PREFIX + pluginEngineKey(providerId));
   if (!base?.hostModelRouting) return undefined;
   const routed = remotePluginRows([base], base.deviceId, base.deviceName)[0];
@@ -141,6 +143,36 @@ export function normalizePluginEngines(value: Object | undefined): PluginEngine[
   return engines;
 }
 
+export function boundByokEngines(payload: Object | undefined): PluginEngine[] {
+  const catalog = readObj(recordOrEmpty(payload), 'mobileBoundByok');
+  const routes = catalog['routes'];
+  if (catalog['version'] !== 1 || !Array.isArray(routes)) return [];
+  const grouped = new Map<string, PluginEngine>();
+  for (const route of routes as Object[]) {
+    const row = recordOrEmpty(route);
+    const provider = readStr(row, 'providerId');
+    const id = readStr(row, 'routeProviderId');
+    const modelId = readStr(row, 'modelId');
+    if (!provider.startsWith('byok-') || !id.endsWith('@' + provider) || modelId === 'default') continue;
+    const model: Record<string, Object> = { 'id': modelId, 'displayName': row['modelName'], 'efforts': row['efforts'] };
+    const raw: Record<string, Object> = { 'providerId': id, 'name': row['engineName'], 'models': [model],
+      'permissionModes': row['permissionModes'], 'defaultPermissionMode': row['defaultPermissionMode'] };
+    const engine = normalizePluginEngines([raw])[0];
+    if (!engine?.models.length) continue;
+    const current = grouped.get(id);
+    if (current) {
+      if (!acceptsPluginModel(current, modelId)) current.models.push(engine.models[0]);
+    } else {
+      engine.availability = 'available';
+      engine.defaultModelAllowed = false;
+      engine.boundByok = true;
+      engine.pluginOwnLogin = row['pluginOwnLogin'] === true;
+      grouped.set(id, engine);
+    }
+  }
+  return Array.from(grouped.values());
+}
+
 export class PluginUsageWindow {
   label: string = '';
   remainingPercent: number = 0;
@@ -210,6 +242,7 @@ export function pureHostEngine(engine: PluginEngine): boolean {
 }
 
 export function acceptsPluginModel(engine: PluginEngine, model: string): boolean {
+  if (engine.boundByok) return engine.models.some((row: PluginEngineModel): boolean => row.id === model);
   if (engine.providerId.includes('@')) return !!engine.hostModelRouting && !!model && model !== 'default';
   return !pureHostEngine(engine) && ((model === 'default' && engine.defaultModelAllowed) || engine.models.some((row: PluginEngineModel): boolean => row.id === model));
 }

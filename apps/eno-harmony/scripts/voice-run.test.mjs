@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 
 const root = new URL('../entry/src/main/ets/core/voice/', import.meta.url)
 const modules = {
+  '@kit.CoreSpeechKit': 'export const speechRecognizer={createEngine:async options=>globalThis.localFixture(options)}',
   '@kit.PerformanceAnalysisKit': 'export const hilog={info(){}}',
   '@kit.ArkTS': 'export const util={}',
   './VoiceCapture': 'export class VoiceCapture {async start(frame){globalThis.captureFrame=frame} async close(){}}',
@@ -22,13 +23,14 @@ registerHooks({
       if (name === './portable/AdaptiveVoicedDetector') return {url:new URL('portable/AdaptiveVoicedDetector.js',root).href,shortCircuit:true}
       if (name === './portable/pauseRefinement') return {url:new URL('portable/pauseRefinement.js',root).href,shortCircuit:true}
       if (name === './VoicePauseRefinement') return {url:new URL('VoicePauseRefinement.ets',root).href,shortCircuit:true}
+      if (name === './LocalSpeech' || name === '../voice-call/VoiceAudioOwner') return {url:new URL(name + '.ets',root).href,shortCircuit:true}
       if (name === './VoiceContract') return { url: new URL('VoiceContract.ets', root).href, shortCircuit: true }
       if (Object.hasOwn(modules, name)) return { url: 'data:text/javascript,' + encodeURIComponent(modules[name]), shortCircuit: true }
     }
     return next(name, context)
   },
   load(url, context, next) {
-    if (url.startsWith(root.href) && url.endsWith('.ets')) {
+    if (url.startsWith(new URL('../',root).href) && url.endsWith('.ets')) {
       const source = stripTypeScriptTypes(readFileSync(new URL(url), 'utf8')
         .replace('getVoiceRefiner, HarmonyVoiceRefiner, VoiceRefinementResult','getVoiceRefiner')
         .replace("import { VoiceRefineRequest }", "import type { VoiceRefineRequest }"), { mode: 'transform' })
@@ -187,3 +189,129 @@ test('two quiet pauses refine only new words and remove a model echo at the join
   assert.deepEqual(previews, ['这是第一句话。', '这是第一句话。然后继续。'])
   assert.equal((await session.finalize({ ...request, transcript: raw })).text, previews[1])
 })
+
+for (const scenario of ['offline', 'online', 'disconnect', 'timeout', 'cancel']) {
+  test('Chinese single capture ' + scenario + ' uses 640-byte frames and releases local recognition', async t => {
+    if (scenario === 'timeout') t.mock.timers.enable({apis:['setTimeout']})
+    let listener, cloud, released = 0, preview
+    const chunks = [], inserted = []
+    globalThis.localFixture = options => {
+      assert.equal(options.online,1)
+      assert.equal(options.extraParams.recognizerMode,'long')
+      return {
+        setListener(value){listener=value},
+        startListening({sessionId}){listener.onStart(sessionId,'')},
+        writeAudio(sessionId, bytes){
+          chunks.push(bytes)
+          listener.onResult(sessionId,{result:'本地',isFinal:false,isLast:false})
+        },
+        finish(sessionId){listener.onComplete(sessionId,'')},
+        shutdown(){released++}
+      }
+    }
+    globalThis.fixtureAsr = () => ({
+      async start(){if(scenario==='offline')throw new Error('network')},
+      async stop(){},appendAudio(){},onEvent(fn){cloud=fn},
+      async flushAudio(){
+        if (scenario==='timeout') return new Promise(()=>{})
+        cloud({type:'stable', text:'云端'})
+      }
+    })
+    globalThis.refineFixture = async input => ({text:input.transcript,refined:false,fallback:true})
+    const service = new VoiceInputService()
+    service.subscribe(value=>{preview=value.partial})
+    const id = service.start({language:'zh-Hans',context:{},permission:{request:async()=>true},
+      onInsert:(_,text)=>inserted.push(text)})
+    await tick()
+    globalThis.captureFrame(new Uint8Array(318).fill(1).buffer)
+    globalThis.captureFrame(new Uint8Array(324).fill(2).buffer)
+    assert.equal(preview,'本地')
+    assert.equal(chunks[0].length,640)
+    assert.equal(chunks[0][317],1)
+    assert.equal(chunks[0][318],2)
+    if (scenario==='disconnect') cloud({type:'disconnected'})
+    if (scenario==='cancel') service.cancel(id)
+    else service.stop(id)
+    await tick()
+    if (scenario==='timeout') {
+      t.mock.timers.tick(4000)
+      await tick()
+    }
+    assert.deepEqual(inserted,scenario==='cancel'?[]:[scenario==='online'?'云端':'本地'])
+    assert.equal(released,1)
+  })
+}
+
+for (const scenario of ['both failed','cloud partial','rate limit']) {
+  test('hybrid ASR handles ' + scenario, async () => {
+    let local, cloud, state, starts = 0
+    const inserted = []
+    globalThis.localFixture = () => ({
+      setListener(value){local=value},
+      startListening({sessionId}){local.onStart(sessionId,'')},
+      finish(sessionId){local.onComplete(sessionId,'')},
+      shutdown(){}
+    })
+    globalThis.fixtureAsr = () => ({
+      async start(){starts++}, async stop(){}, onEvent(fn){cloud=fn},
+      async flushAudio(){throw new Error('network')}
+    })
+    const service = new VoiceInputService()
+    if (scenario==='rate limit') service.waitUntil=Date.now()+60000
+    service.subscribe(value=>{state=value})
+    const id=service.start({language:'zh-CN',context:{},permission:{request:async()=>true},
+      onInsert:(_,text)=>inserted.push(text)})
+    await tick()
+    if (scenario==='cloud partial') {
+      cloud({type:'partial',text:'已有文字'})
+      service.stop(id)
+      await tick()
+      assert.deepEqual(inserted,['已有文字'])
+    } else {
+      if (scenario==='both failed') cloud({type:'disconnected'})
+      local.onError('',1,'')
+      assert.equal(state.phase,'error')
+      assert.equal(state.failure,scenario==='rate limit'?'rateLimit':'network')
+      assert.equal(starts,scenario==='rate limit'?0:1)
+    }
+  })
+}
+
+for (const recovered of [true, false]) {
+  test('Chinese recording waits for one recovery and finishes with ' + (recovered ? 'cloud' : 'local'), async () => {
+    let local, cloud, attempts = 0, flushes = 0
+    const gate = Promise.withResolvers()
+    const inserted = []
+    globalThis.localFixture = () => ({
+      setListener(value){local=value},
+      startListening({sessionId}){local.onStart(sessionId,'')},
+      writeAudio(sessionId){local.onResult(sessionId,{result:'本地',isFinal:false,isLast:false})},
+      finish(sessionId){local.onComplete(sessionId,'')},
+      shutdown(){}
+    })
+    globalThis.fixtureAsr = () => ({
+      async start(){}, async stop(){}, appendAudio(){}, onEvent(fn){cloud=fn},
+      recover(){attempts++;return gate.promise},
+      async flushAudio(){flushes++;cloud({type:'stable',text:'云端'})}
+    })
+    globalThis.refineFixture = async input => ({text:input.transcript,refined:false,fallback:true})
+    const service = new VoiceInputService()
+    const id=service.start({language:'zh-CN',context:{},permission:{request:async()=>true},
+      onInsert:(_,text)=>inserted.push(text)})
+    await tick()
+    if (recovered) local.onError('',1,'')
+    cloud({type:'disconnected'})
+    cloud({type:'error'})
+    globalThis.captureFrame(new Uint8Array(640).fill(2).buffer)
+    service.stop(id)
+    await tick()
+    assert.equal(attempts,1)
+    assert.equal(flushes,0)
+    assert.deepEqual(inserted,[])
+    if (recovered) gate.resolve()
+    else gate.reject(new Error('network'))
+    await tick()
+    assert.equal(flushes,recovered?1:0)
+    assert.deepEqual(inserted,[recovered?'云端':'本地'])
+  })
+}

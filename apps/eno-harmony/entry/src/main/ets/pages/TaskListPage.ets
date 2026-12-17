@@ -88,6 +88,8 @@ import {
 import { AppServices } from '../core/AppServices';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
+import { pasteboard } from '@kit.BasicServicesKit';
+import { buildMobileSessionDeepLink } from '../core/messages/portable/sessionReferences';
 import { RemoteSession, readStr, sessionProjectDirectory } from '../core/tasks/TaskModels';
 import { HomeModulePanel, HomeModuleRequest } from '../components/HomeModulePanel';
 import { SessionLiveActivity, SessionMetaPatch, unwrapInvokeResult } from '../core/tasks/TaskStore';
@@ -4727,9 +4729,67 @@ struct TaskListPage {
     UiActionButton({ label: this.v12String('v160_action_' + action), actionEnabled: !this.sessionActionBusy,
       onAction: (): void => { void this.inboxAction(entry, action); } })
   }
+  private canMarkUnread(entry: TaskListEntry): boolean {
+    const session = entry.session;
+    const app = AppServices.instance;
+    const live = app.tasks.getLiveActivity(session.id, entry.deviceId);
+    return this.connected(entry) && session.status === 'active' && session.source !== 'plugin-page'
+      && !app.isSharedTaskPeer(entry.deviceId) && !app.isSharedTaskPeer(session.canonicalDeviceId)
+      && (session.messageCount > 0 || !!session.userSendAt || !!session.lastTurnEndedAt)
+      && session.activeTurnStartedAt <= session.lastTurnEndedAt
+      && !live?.attention && live?.phase !== 'error' && this.taskRightStatusKind(entry) === 'time';
+  }
+
+  private async markUnread(entry: TaskListEntry): Promise<void> {
+    this.taskMenuKey = '';
+    if (this.sessionActionBusy || !this.canMarkUnread(entry)) return;
+    const app = AppServices.instance;
+    const scope = app.moduleScope;
+    const device = entry.deviceId;
+    const id = entry.session.id;
+    const previous = app.tasks.getLiveActivity(id, device);
+    const current = (): boolean => this.pageActive && scope === app.moduleScope;
+    if (this.selectedTaskKey() === entry.key) app.tasks.holdUnread(device, id, true);
+    this.sessionActionBusy = true;
+    try {
+      const result = await app.invokeOwnedModule(device, 'notification:mark-session-unread', [id], undefined, current) as Record<string, Object>;
+      if (!current()) return;
+      if (!result?.['marked']) {
+        app.tasks.holdUnread(device, id, false);
+        return;
+      }
+      app.tasks.applyManualUnread(device, id, readStr(result, 'completionToken'), previous);
+    } catch (error) {
+      if (current()) {
+        app.tasks.holdUnread(device, id, false);
+        uiToast(this.getUIContext(), this.v12String(/CHANNEL_NOT_ALLOWED|CHANNEL_UNSUPPORTED|UNSUPPORTED_CHANNEL|No handler registered/i.test(String(error))
+          ? 'v162_markUnreadUnsupported' : 'v160_action_failed'));
+      }
+    } finally {
+      if (current()) this.sessionActionBusy = false;
+    }
+  }
+
+  private async copyTaskLink(entry: TaskListEntry): Promise<void> {
+    this.taskMenuKey = '';
+    const deviceId = AppServices.instance.isSharedTaskPeer(entry.deviceId) ? entry.deviceId : entry.session.canonicalDeviceId || entry.deviceId;
+    const url = buildMobileSessionDeepLink(entry.session.id, { deviceId });
+    try {
+      await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url));
+      uiToast(this.getUIContext(), this.v12String('task_detail_copied'));
+    } catch (error) {
+      uiToast(this.getUIContext(), this.v12String('v160_action_failed'));
+    }
+  }
+
   @Builder
   taskActionMenu(entry: TaskListEntry) {
     Menu() {
+      if (this.canMarkUnread(entry)) {
+        MenuItem({ content: $r('app.string.v162_markAsUnread') }).onClick(() => { void this.markUnread(entry); })
+      }
+      MenuItem({ content: $r('app.string.task_detail_copy_link'), symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.link')) })
+        .onClick(() => { void this.copyTaskLink(entry); })
       if (this.offlineInbox.find(entry.deviceId, entry.session.id)?.kind === 'complete') {
         MenuItem({ content: $r('app.string.v160_action_undo') }).onClick((): void => { void this.inboxAction(entry, 'undo'); })
       } else if (this.showInbox() && entry.session.status !== 'archived') {
@@ -5588,6 +5648,18 @@ struct TaskListPage {
       .rotate({ angle: this.inboxClosed.includes(section) ? 0 : 90 })
   }
 
+  private workingProjects(section: InboxSection): string {
+    const names = new Set<string>();
+    for (const entry of section.rows) {
+      const directory = sessionProjectDirectory(entry.session);
+      const name = taskProjectName(directory);
+      if (!directory || !name || names.has(name)) continue;
+      if (names.size === 3) return Array.from(names).join(' · ') + '…';
+      names.add(name);
+    }
+    return Array.from(names).join(' · ');
+  }
+
   @Builder
   inboxRows() {
     ForEach(this.inboxGroups(), (section: InboxSection) => {
@@ -5596,6 +5668,10 @@ struct TaskListPage {
           Row({ space: 8 }) {
             Text(this.v12String('v160_home_' + section.id)).fontSize(UI_FONT_ACTION_SMALL)
               .fontColor($r('app.color.text_primary')).layoutWeight(1)
+            if (section.id === 'working' && this.inboxClosed.includes(section.id)) {
+              Text(this.workingProjects(section)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: '55%' })
+            }
             Text(String(section.rows.length)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary'))
             this.inboxChevron(section.id)
           }.width('100%').height(44).padding({ left: LIST_INSET, right: LIST_INSET }).clickEffect(UI_LIST_CLICK_EFFECT)

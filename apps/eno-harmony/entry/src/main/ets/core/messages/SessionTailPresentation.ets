@@ -1,6 +1,7 @@
 import { isProviderSafetyRefusalError } from './portable/safety';
 import { invokeErrorCode } from '../device-link/InvokeError';
-import { readStr, RemoteMessage, RemoteSession } from '../tasks/TaskModels';
+import { i18n } from '@kit.LocalizationKit';
+import { readObj, readStr, RemoteMessage, RemoteSession } from '../tasks/TaskModels';
 
 const CONTINUE_COMMON =
   ' Review the conversation above to determine how far the task progressed,' +
@@ -104,6 +105,7 @@ export function deriveSessionTailPresentation(
 }
 
 export class ErrorTailContent {
+  rawMessage: string = '';
   text: string = '';
   reason: string = '';
   providerId: string = '';
@@ -131,6 +133,12 @@ export function errorContent(value: Object | undefined): ErrorTailContent {
   else if (typeof record['text'] === 'string') out.text = record['text'] as string;
   if (typeof record['reason'] === 'string') out.reason = record['reason'] as string;
   out.providerId = readStr(record, 'providerId').trim();
+  out.rawMessage = out.text;
+  if (out.reason === 'acp-action-required') {
+    const messages = readObj(readObj(record, 'actionRequired'), 'userMessages');
+    const lang = i18n.System.getSystemLanguage();
+    out.text = readStr(messages, lang) || readStr(messages, lang.split('-')[0]) || out.text;
+  }
   out.dismissed = record['dismissed'] === true;
   return out;
 }

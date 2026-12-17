@@ -567,6 +567,23 @@ export default function v132QueueTests(): void {
 
     // Unit, #14119: a dismissed banner and a still-retryable queue head are independent.
     // Existing tests cover usage waits but not stop/clear projections without a visible error.
+    it('stop_preserves_queue_and_boundary_captured_before_rewind', 0, async () => {
+      const client = new UsageWaitQueueClient();
+      const store = waitingQueue(client);
+      const projection = queueProjection('session') as Record<string, Object>;
+      projection['clearBoundaryMs'] = 20;
+      store.handleProjectionPush(projection, 'device');
+      const options = store.stopOptions('device', 'session');
+      projection['clearBoundaryMs'] = 30;
+      store.handleProjectionPush(projection, 'device');
+      await store.stop('device', 'session', options);
+      const sent = client.calls[0].args[1] as Record<string, Object>;
+      expect(sent['keepQueue']).assertTrue();
+      expect(sent['pauseQueue']).assertTrue();
+      expect(sent['expectedClearBoundaryMs']).assertEqual(20);
+      store.clearAll();
+    });
+
     it('stop_then_clear_preserves_host_queue_head_without_enqueueing', 0, async () => {
       const client = new UsageWaitQueueClient();
       const store = waitingQueue(client);
