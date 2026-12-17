@@ -1,3 +1,5 @@
+import { AvatarFiles, TeammateAvatarFiles } from './TeammateAvatarFiles';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { readNum, readStr, recordOrEmpty } from './TaskModels';
@@ -153,7 +155,25 @@ export class TeammateDisplaySnapshot {
   }
 }
 
+class AvatarBinding {
+  device: string = '';
+  reference: string = '';
+  source: string = '';
+  retriedDecode: boolean = false;
+  request?: Promise<string>;
+  listeners: Set<(source: string) => void> = new Set();
+}
+
 export class TeammateDisplayCache {
+  private bindings: Map<string, AvatarBinding> = new Map();
+  private files?: AvatarFiles;
+  private fetchAvatar: (device: string, reference: string) => Promise<string>;
+
+  constructor(fetchAvatar: (device: string, reference: string) => Promise<string>, files?: AvatarFiles) {
+    this.fetchAvatar = fetchAvatar;
+    this.files = files;
+  }
+
   private store: preferences.Preferences | undefined = undefined;
   private scope: string = '';
   private raw: string = '';
@@ -165,6 +185,7 @@ export class TeammateDisplayCache {
   private generation: number = 0;
 
   async init(context: common.Context): Promise<void> {
+    this.files = new TeammateAvatarFiles(context.cacheDir);
     try {
       this.store = await preferences.getPreferences(context, { name: 'cindy_teammate_display' });
       const raw = await this.store.get(KEY, '');
@@ -176,6 +197,10 @@ export class TeammateDisplayCache {
 
   setScope(scope: string): void {
     if (this.scope === scope) return;
+    this.bindings.forEach((binding: AvatarBinding): void => {
+      binding.listeners.forEach((listener): void => listener(''));
+    });
+    this.bindings.clear();
     this.generation += 1;
     this.scope = scope;
     if (this.timer >= 0) clearTimeout(this.timer);
@@ -192,7 +217,7 @@ export class TeammateDisplayCache {
     if (!this.scope) return this.snapshot.rows;
     const next = mergeTeammateDisplay(this.snapshot.rows, device, rows);
     if (next !== this.snapshot.rows) {
-      this.snapshot.rows = next;
+      this.replaceRows(next);
       this.save();
     }
     return next;
@@ -202,25 +227,109 @@ export class TeammateDisplayCache {
     const next = this.snapshot.rows.filter((row: TeammateRosterEntry): boolean =>
       allowed.has(row.deviceId) || (!directoryLoaded && !known.has(row.deviceId)));
     if (next.length !== this.snapshot.rows.length) {
-      this.snapshot.rows = next;
-      this.snapshot.avatars.forEach((avatar: DisplayAvatar, key: string): void => {
-        if (!next.some((row: TeammateRosterEntry): boolean =>
-          row.deviceId === avatar.device && row.avatarValue === avatar.reference)) this.snapshot.avatars.delete(key);
-      });
+      this.replaceRows(next);
       this.save();
     }
   }
 
-  avatar(device: string, reference: string): string {
-    return this.snapshot.avatars.get(avatarKey(device, reference))?.source ?? '';
+  private replaceRows(next: TeammateRosterEntry[]): void {
+    const kept = new Set<string>();
+    for (const row of next) {
+      if (row.avatarKind === 'media') kept.add(avatarKey(row.deviceId, row.avatarValue));
+    }
+    for (const row of this.snapshot.rows) {
+      if (row.avatarKind !== 'media') continue;
+      const key = avatarKey(row.deviceId, row.avatarValue);
+      if (!kept.has(key)) {
+        this.forgetAvatar(row.deviceId, row.avatarValue);
+        this.bindings.delete(key);
+      }
+    }
+    this.snapshot.rows = next;
   }
 
-  rememberAvatar(device: string, reference: string, source: string): void {
-    if (this.scope && this.snapshot.putAvatar(device, reference, source)) this.save();
+  watchAvatar(device: string, reference: string, listener: (source: string) => void): () => void {
+    const key = avatarKey(device, reference);
+    let binding = this.bindings.get(key);
+    if (!binding) {
+      binding = new AvatarBinding();
+      binding.device = device;
+      binding.reference = reference;
+      binding.source = this.snapshot.avatars.get(key)?.source ?? '';
+      if (!binding.source) binding.source = this.files?.lookup(this.scope + key) ?? '';
+      this.bindings.set(key, binding);
+    }
+    const active = binding;
+    active.listeners.add(listener);
+    listener(active.source);
+    return (): void => {
+      active.listeners.delete(listener);
+      this.releaseAvatar(key, active);
+    };
+  }
+
+  private releaseAvatar(key: string, binding: AvatarBinding): void {
+    if (!binding.listeners.size && !binding.request && !binding.retriedDecode && this.bindings.get(key) === binding) {
+      this.bindings.delete(key);
+    }
+  }
+
+  async avatarDecodeFailed(device: string, reference: string, online: boolean): Promise<void> {
+    const binding = this.bindings.get(avatarKey(device, reference));
+    if (!binding?.source) return;
+    this.forgetAvatar(device, reference);
+    if (online) await this.loadAvatar(device, reference, true);
+  }
+
+  async loadAvatar(device: string, reference: string, retryDecode: boolean = false): Promise<void> {
+    const key = avatarKey(device, reference);
+    const binding = this.bindings.get(key);
+    if (!binding || binding.source || binding.request || binding.retriedDecode || !MEDIA_REF.test(reference)) return;
+    binding.retriedDecode = retryDecode;
+    const request = this.fetchAvatar(device, reference);
+    binding.request = request;
+    const source = await request;
+    if (this.bindings.get(key) !== binding || binding.request !== request) return;
+    binding.request = undefined;
+    this.releaseAvatar(key, binding);
+    if (!DATA_IMAGE.test(source)) return;
+    binding.source = source;
+    try {
+      if (this.files) binding.source = this.files.store(this.scope + key, source);
+    } catch (_error) {
+      hilog.debug(0, 'CindyCompanionPerf', 'avatar_failure reason=cache_write');
+    }
+    binding.listeners.forEach((listener): void => listener(binding.source));
+  }
+
+  async linkOpened(device: string): Promise<void> {
+    const loads: Promise<void>[] = [];
+    this.bindings.forEach((binding: AvatarBinding, key: string): void => {
+      if (binding.device !== device) return;
+      binding.retriedDecode = false;
+      if (binding.listeners.size) loads.push(this.loadAvatar(device, binding.reference));
+      else this.releaseAvatar(key, binding);
+    });
+    await Promise.all(loads);
+  }
+
+  linkClosed(device?: string): void {
+    this.bindings.forEach((binding: AvatarBinding, key: string): void => {
+      if (device && binding.device !== device) return;
+      binding.request = undefined;
+      this.releaseAvatar(key, binding);
+    });
   }
 
   forgetAvatar(device: string, reference: string): void {
-    if (this.snapshot.avatars.delete(avatarKey(device, reference))) this.save();
+    const key = avatarKey(device, reference);
+    const binding = this.bindings.get(key);
+    if (binding) {
+      binding.source = '';
+      binding.listeners.forEach((listener): void => listener(''));
+    }
+    this.files?.remove(this.scope + key);
+    if (this.snapshot.avatars.delete(key)) this.save();
   }
 
   private save(): void {
@@ -251,6 +360,7 @@ export class TeammateDisplayCache {
   async clear(): Promise<void> {
     this.setScope('');
     this.raw = '';
+    this.files?.clear();
     const store = this.store;
     if (store) {
       this.mutation = this.mutation.then(async (): Promise<void> => {

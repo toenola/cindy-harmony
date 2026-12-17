@@ -1,7 +1,8 @@
 import { SplitHandleHapticGate, splitHandleAtThreshold, splitHandlePath, splitHandlePreviewProgress, splitHandleStep } from '../main/ets/components/common/SplitHandleInteraction';
 import { describe, it, expect } from '@ohos/hypium';
 import { parseOrcaWorkers } from '../main/ets/core/tasks/OrcaCollaboration';
-import { mergeTeammateDisplay, TeammateDisplaySnapshot } from '../main/ets/core/tasks/TeammateDisplayCache';
+import { AvatarFiles } from '../main/ets/core/tasks/TeammateAvatarFiles';
+import { mergeTeammateDisplay, TeammateDisplayCache, TeammateDisplaySnapshot } from '../main/ets/core/tasks/TeammateDisplayCache';
 import { parseTeammateRoster, TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
 import {
   classifyCompanionCreateFailure, companionCreatedId, normalizeTeammateName, parseCompanionCreateForm,
@@ -448,6 +449,17 @@ function userBoundary(id: string): RemoteMessage {
 }
 
 /** 观测 sink 测试替身：ArkTS 不允许接口对象字面量，用具名类实现。 */
+class MemoryAvatarFiles implements AvatarFiles {
+  values: Map<string, string> = new Map();
+  lookup(key: string): string { return this.values.get(key) ?? ''; }
+  store(key: string, source: string): string {
+    this.values.set(key, source);
+    return source;
+  }
+  remove(key: string): void { this.values.delete(key); }
+  clear(): void { this.values.clear(); }
+}
+
 class RecordingObservabilitySink implements SecurityObservabilitySink {
   bound: string[] = [];
   cleared: number = 0;
@@ -782,6 +794,123 @@ export default function localUnitTest() {
   describe('teammateAndOrcaProjection', () => {
     // Unit regression for cold home display: existing roster parsing never exercises disk or multi-host reconciliation.
     // One cached image, the same bot ID on two computers, and an authoritative empty response are enough.
+    it('shares the avatar after link acceptance and restores large files only for their owner', 0, async () => {
+      const media = 'cindy-media://blobs/' + 'a'.repeat(64) + '.png';
+      const raster = 'data:image/png;base64,' + 'AAAA'.repeat(32769);
+      const files = new MemoryAvatarFiles();
+      let reads = 0;
+      const fetch = async (): Promise<string> => ++reads === 1 ? '' : raster;
+      const cache = new TeammateDisplayCache(fetch, files);
+      cache.setScope('a');
+      let left = '', right = '';
+      cache.watchAvatar('device', media, (value: string): void => { left = value; });
+      cache.watchAvatar('device', media, (value: string): void => { right = value; });
+      await cache.loadAvatar('device', media);
+      expect(left).assertEqual('');
+      await cache.linkOpened('device');
+      expect(left === raster && right === raster).assertTrue();
+      expect(reads).assertEqual(2);
+      const restart = new TeammateDisplayCache(fetch, files);
+      restart.setScope('a');
+      let restored = '';
+      restart.watchAvatar('device', media, (value: string): void => { restored = value; });
+      expect(restored === raster).assertTrue();
+      restart.forgetAvatar('device', media);
+      expect(restored).assertEqual('');
+      expect(files.values.size).assertEqual(0);
+      await restart.loadAvatar('device', media);
+      expect(restored === raster).assertTrue();
+      restart.setScope('b');
+      restart.watchAvatar('device', media, (value: string): void => { restored = value; });
+      expect(restored).assertEqual('');
+      await restart.clear();
+      expect(files.values.size).assertEqual(0);
+    });
+
+    it('shares one decode retry across listeners and scrolling until the link reopens', 0, async () => {
+      const media = 'cindy-media://blobs/' + 'a'.repeat(64) + '.png';
+      let reads = 0;
+      const cache = new TeammateDisplayCache(async (): Promise<string> => {
+        reads++;
+        return 'data:image/png;base64,AA==';
+      }, new MemoryAvatarFiles());
+      cache.setScope('a');
+      let shown = '';
+      const show = (source: string): void => { shown = source; };
+      const left = cache.watchAvatar('device', media, show);
+      const right = cache.watchAvatar('device', media, (): void => {});
+      await cache.loadAvatar('device', media);
+      await cache.avatarDecodeFailed('device', media, true);
+      expect(reads).assertEqual(2);
+      await cache.avatarDecodeFailed('device', media, true);
+      left();
+      right();
+      cache.watchAvatar('device', media, show);
+      await cache.loadAvatar('device', media);
+      expect(reads).assertEqual(2);
+      expect(shown).assertEqual('');
+      await cache.linkOpened('device');
+      await cache.avatarDecodeFailed('device', media, true);
+      expect(reads).assertEqual(4);
+      expect(shown).assertEqual('data:image/png;base64,AA==');
+    });
+
+    it('persists an unobserved avatar read only while its original scope owns it', 0, async () => {
+      const media = 'cindy-media://blobs/' + 'a'.repeat(64) + '.png';
+      const raster = 'data:image/png;base64,AA==';
+      const files = new MemoryAvatarFiles();
+      const cache = new TeammateDisplayCache(async (): Promise<string> => raster, files);
+      cache.setScope('a');
+      const leave = cache.watchAvatar('device', media, (): void => {});
+      const pending = cache.loadAvatar('device', media);
+      leave();
+      await pending;
+      expect(files.values.size).assertEqual(1);
+      let restored = '';
+      cache.watchAvatar('device', media, (source: string): void => { restored = source; });
+      expect(restored).assertEqual(raster);
+      const stop = cache.watchAvatar('other', media, (): void => {});
+      const late = cache.loadAvatar('other', media);
+      stop();
+      cache.setScope('b');
+      await late;
+      expect(files.values.size).assertEqual(1);
+    });
+
+    it('ignores the previous media read after a companion changes its avatar', 0, async () => {
+      const old = 'cindy-media://blobs/' + 'a'.repeat(64) + '.png';
+      const current = 'cindy-media://blobs/' + 'b'.repeat(64) + '.png';
+      let finish = (_source: string): void => {};
+      const pending = new Promise<string>((resolve): void => { finish = resolve; });
+      const files = new MemoryAvatarFiles();
+      const cache = new TeammateDisplayCache((_device: string, ref: string): Promise<string> =>
+        ref === old ? pending : Promise.resolve('data:image/png;base64,AA=='), files);
+      cache.setScope('a');
+      const row = new TeammateRosterEntry();
+      row.deviceId = 'device';
+      row.avatarKind = 'media';
+      row.avatarValue = old;
+      cache.replaceDevice('device', [row]);
+      let shown = '';
+      const show = (value: string): void => { shown = value; };
+      cache.watchAvatar('device', old, show);
+      const late = cache.loadAvatar('device', old);
+      const next = new TeammateRosterEntry();
+      next.deviceId = 'device';
+      next.avatarKind = 'media';
+      next.avatarValue = current;
+      cache.replaceDevice('device', [next]);
+      cache.watchAvatar('device', current, show);
+      await cache.loadAvatar('device', current);
+      finish('data:image/png;base64,AQ==');
+      await late;
+      expect(shown).assertEqual('data:image/png;base64,AA==');
+      expect(files.values.size).assertEqual(1);
+      cache.replaceDevice('device', []);
+      expect(shown).assertEqual('');
+      expect(files.values.size).assertEqual(0);
+    });
+
     it('restores a scoped display snapshot and replaces only the host that answered', 0, () => {
       const media = 'cindy-media://blobs/' + 'a'.repeat(64) + '.png';
       const raster = 'data:image/png;base64,AA==';

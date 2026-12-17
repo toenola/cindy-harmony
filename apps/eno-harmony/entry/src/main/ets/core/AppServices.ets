@@ -197,7 +197,9 @@ export class AppServices {
   private readonly routingStore: ModelRoutingStore;
   readonly orca: OrcaCollaboration;
   readonly teammateRoster: TeammateRoster;
-  private readonly teammateDisplayCache: TeammateDisplayCache = new TeammateDisplayCache();
+  private readonly teammateDisplayCache: TeammateDisplayCache = new TeammateDisplayCache(
+    (device: string, reference: string): Promise<string> => this.readTeammateAvatar(device, reference,
+      this.auth.sessionEpoch, RelayRoute.instance.generation));
   private teammateDisplayEpoch: number = -1;
 
   teammateDisplay(): TeammateDisplayCache | undefined {
@@ -209,7 +211,6 @@ export class AppServices {
     this.teammateDisplayEpoch = scope ? this.auth.sessionEpoch : -1;
     this.teammateDisplayCache.setScope(scope);
   }
-  private readonly teammateAvatarRequests: Map<string, Promise<string>> = new Map();
   private readonly http: HarmonyHttp = new HarmonyHttp();
   readonly voiceInputPreferences: VoiceInputPreferences =
     new VoiceInputPreferences((key: string, value: boolean): void => {
@@ -510,7 +511,6 @@ export class AppServices {
       // stop/新账号复用同一 deviceId，避免误伤新账号的同名会话。
       this.orca.clear();
       this.teammateRoster.clear();
-      this.teammateAvatarRequests.clear();
       this.newSessionCreations.clearAll(false);
       this.localAttachmentPreviews.clear();
       this.inputQueue.clearAll();
@@ -725,36 +725,6 @@ export class AppServices {
     });
   }
 
-  teammateAvatarSource(deviceId: string, value: string): Promise<string> {
-    if (!/^cindy-media:\/\/blobs\/[0-9a-f]{64}\.(?:png|jpe?g|webp)$/.test(value)) {
-      return Promise.resolve(this.teammateAvatarFailure('unsupported_reference'));
-    }
-    const epoch = this.auth.sessionEpoch;
-    const key = JSON.stringify([epoch, deviceId, value]);
-    const existing = this.teammateAvatarRequests.get(key);
-    if (existing) return existing;
-    const routeGeneration = RelayRoute.instance.generation;
-    const request = this.readTeammateAvatar(deviceId, value, epoch, routeGeneration);
-    this.teammateAvatarRequests.set(key, request);
-    void request.then((source: string) => {
-      if (this.teammateAvatarRequests.get(key) !== request) return;
-      if (routeGeneration === RelayRoute.instance.generation) {
-        this.teammateDisplay()?.rememberAvatar(deviceId, value, source);
-      }
-      if (!source.startsWith('data:') || source.length > 262144) this.teammateAvatarRequests.delete(key);
-      if (this.teammateAvatarRequests.size > 24) {
-        const oldest = this.teammateAvatarRequests.keys().next();
-        if (!oldest.done) this.teammateAvatarRequests.delete(oldest.value);
-      }
-    });
-    return request;
-  }
-
-  invalidateTeammateAvatarSource(deviceId: string, value: string, request: Promise<string>): void {
-    const key = JSON.stringify([this.auth.sessionEpoch, deviceId, value]);
-    if (this.teammateAvatarRequests.get(key) === request) this.teammateAvatarRequests.delete(key);
-  }
-
   private teammateAvatarFailure(reason: string): string {
     hilog.debug(0, 'CindyCompanionPerf', 'avatar_failure reason=%{public}s', reason);
     return '';
@@ -766,7 +736,7 @@ export class AppServices {
     let stage = 'link_failed';
     try {
       await this.openLink(deviceId);
-      if (!current()) return '';
+      if (!current() || !this.hasDeviceLink(deviceId)) return '';
       stage = 'media_fetch_failed';
       const media = await this.messages.fetchRemoteMedia(deviceId, value, true);
       if (!current()) return '';
@@ -1013,6 +983,7 @@ export class AppServices {
         || this.client.getStatus() !== 'online'
         || !this.auth.isLoggedIn) return;
       this.linkedDevices.add(deviceId);
+      this.teammateDisplay()?.linkOpened(deviceId);
       this.modulePushListeners.forEach((listener): void => listener(deviceId, 'link-opened', undefined));
       this.tasks.setOrcaWorkerActivityHost(deviceId, this.client.hasPeerCapability(deviceId, ORCA_WORKER_ACTIVITY_CAPABILITY));
     } catch (e) {
@@ -1123,7 +1094,6 @@ export class AppServices {
     RelayRoute.instance.reset();
     this.taskListSnapshot.setAccountScope('');
     this.scopeTeammateDisplay('');
-    this.teammateAvatarRequests.clear();
     this.tasks.clearAll();
     this.orca.clear();
     this.teammateRoster.clear();
@@ -1782,6 +1752,7 @@ export class AppServices {
         this.routingStore.setScope('', this.linkGeneration);
         this.linkOperations.clear();
         this.linkedDevices.clear();
+        this.teammateDisplayCache.linkClosed();
         this.taskProjectOrder.resetConnectionFence();
         this.taskProjectAliases.resetConnection();
         this.remoteAgentCatalogs.resetConnection();
@@ -1790,7 +1761,6 @@ export class AppServices {
         if (status === 'stopped' && !this.client.hasScopedPeers()) {
           this.orca.clear();
           this.teammateRoster.clear();
-          this.teammateAvatarRequests.clear();
           this.newSessionCreations.clearAll(false);
           this.localAttachmentPreviews.clear();
           this.inputQueue.clearAll();
@@ -1813,6 +1783,7 @@ export class AppServices {
       this.pluginEngines.invalidate(deviceId);
       this.linkOperations.delete(deviceId);
       this.linkedDevices.delete(deviceId);
+      this.teammateDisplayCache.linkClosed(deviceId);
       this.tasks.setOrcaWorkerActivityHost(deviceId, false);
       this.tasks.clearOrcaTeamActivity(deviceId);
       this.queuePresence.delete(deviceId);
@@ -2101,7 +2072,6 @@ export class AppServices {
       // 属于新账号，不能把旧账号的 pending unsubscribe 发到新账号。
       this.orca.clear();
       this.teammateRoster.clear();
-      this.teammateAvatarRequests.clear();
       this.newSessionCreations.clearAll(false);
       this.localAttachmentPreviews.clear();
       this.inputQueue.clearAll();
