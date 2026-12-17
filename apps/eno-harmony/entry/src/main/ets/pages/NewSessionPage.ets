@@ -287,7 +287,7 @@ export struct NewSessionPageContent {
   @State devices: PresenceSnapshot[] = [];
   @State projectAliasRevision: number = 0;
   @State @Watch('scheduleWorktreeTarget') selectedDeviceId: string = '';
-  @State private worktreeOnDemand: boolean = true;
+  @State private worktreeOnDemand: boolean = false;
   @State private worktreeEnabled: boolean = false;
   @State private worktreeTarget: NewSessionWorktreeTarget = new NewSessionWorktreeTarget();
   @State private worktreeLoading: boolean = false;
@@ -1400,7 +1400,7 @@ export struct NewSessionPageContent {
       this.worktreeOwner = app.moduleScope;
       this.worktreeBranchCache.clear();
     }
-    this.worktreeOnDemand = true;
+    this.worktreeOnDemand = false;
     this.worktreeTarget = new NewSessionWorktreeTarget();
     this.worktreeBranch = 'HEAD';
     this.worktreeBranchOpen = false;
@@ -1448,7 +1448,7 @@ export struct NewSessionPageContent {
         const defaults = recordOrEmpty(await invoke('maker:get-new-maker-defaults', [this.selectedAgentKind]));
         if (current() && initialToggle === this.toggleRevision) {
           this.worktreeEnabled = defaults['worktreeEnabled'] === true;
-          this.worktreeOnDemand = defaults['worktreeMode'] !== 'immediate';
+          this.worktreeOnDemand = defaults['worktreeMode'] === 'on-demand';
         }
       } catch (_) {}
       try {

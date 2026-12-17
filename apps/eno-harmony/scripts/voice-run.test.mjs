@@ -277,6 +277,28 @@ for (const scenario of ['both failed','cloud partial','rate limit']) {
   })
 }
 
+test('stopping before the local engine starts still inserts its text while rate limited', async () => {
+  let local, session
+  const inserted = []
+  globalThis.localFixture = () => ({
+    setListener(value){local=value},
+    startListening({sessionId}){session=sessionId},
+    finish(sessionId){local.onResult(sessionId,{result:'本地',isFinal:true,isLast:true})},
+    shutdown(){}
+  })
+  globalThis.fixtureAsr = () => ({async start(){}, async stop(){}, onEvent(){}, async flushAudio(){}})
+  const service = new VoiceInputService()
+  service.waitUntil = Date.now() + 60000
+  const id = service.start({language:'zh-CN',context:{},permission:{request:async()=>true},
+    onInsert:(_,text)=>inserted.push(text)})
+  await tick()
+  service.stop(id)
+  await tick()
+  local.onStart(session,'')
+  await tick()
+  assert.deepEqual(inserted,['本地'])
+})
+
 for (const recovered of [true, false]) {
   test('Chinese recording waits for one recovery and finishes with ' + (recovered ? 'cloud' : 'local'), async () => {
     let local, cloud, attempts = 0, flushes = 0
@@ -315,3 +337,42 @@ for (const recovered of [true, false]) {
     assert.deepEqual(inserted,[recovered?'云端':'本地'])
   })
 }
+
+test('unavailable Chinese engine permits repeated cloud recovery beyond three seconds', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  let cloud, attempts = 0
+  const inserted = []
+  globalThis.localFixture = () => { throw new Error('missing local model') }
+  globalThis.fixtureAsr = () => ({
+    async start(){}, async stop(){}, onEvent(fn){cloud=fn},
+    recover(){attempts++;return new Promise(resolve=>setTimeout(resolve,3500))},
+    async flushAudio(){cloud({type:'stable',text:'恢复后'})}
+  })
+  globalThis.refineFixture = async input => ({text:input.transcript,refined:false,fallback:true})
+  const service = new VoiceInputService()
+  const id=service.start({language:'zh-CN',context:{},permission:{request:async()=>true},
+    onInsert:(_,text)=>inserted.push(text)})
+  await tick()
+  for (const type of ['disconnected','error']) {
+    cloud({type})
+    t.mock.timers.tick(3500)
+    await tick()
+  }
+  service.stop(id)
+  await tick()
+  assert.equal(attempts,2)
+  assert.deepEqual(inserted,['恢复后'])
+})
+
+test('traditional Chinese locales never start the simplified Chinese recognizer', async () => {
+  let localStarts = 0
+  globalThis.localFixture = () => { localStarts++;throw new Error('unexpected local engine') }
+  globalThis.fixtureAsr = () => ({async start(){},async stop(){},onEvent(){}})
+  const service = new VoiceInputService()
+  for (const language of ['zh-Hant','zh-Hant-TW','zh-TW','zh-HK','zh-MO']) {
+    const id=service.start({language,context:{},permission:{request:async()=>true},onInsert(){}})
+    await tick()
+    service.cancel(id)
+  }
+  assert.equal(localStarts,0)
+})
