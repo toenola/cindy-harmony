@@ -108,6 +108,8 @@ export struct ConversationComposer {
   @Prop floatingGlass: boolean = false;
   /** 浮动背板距当前可用区域底边的间距，由分栏父页面与 HdsTabs 共用同一口径。 */
   @Prop floatingBottomInset: number = 2;
+  @Prop inputGeneration: number = 0;
+  acceptsInput: (generation: number) => boolean = () => true;
   @Prop inputId: string = 'task-composer-input';
   /** 宽度上限；0 时沿用默认（悬浮样式 720，普通样式 760）。会话详情会传入更宽的值。 */
   @Prop maxContentWidth: number = 0;
@@ -1101,43 +1103,46 @@ export struct ConversationComposer {
 
                 Row({ space: 6 }) {
                   Column() {
-                    TextArea({ placeholder: this.placeholder, text: this.input, controller: this.inputController })
-                      .id(this.inputId)
-                      .enableKeyboardOnFocus(this.keyboardOnFocus)
-                      .onTextSelectionChange((start: number, end: number) => this.onSelectionChange(start, end))
-                      .onAreaChange((_old: Area, area: Area) => {
-                        if (Number(area.height) > 0) this.onInputReady();
-                      })
-                      .onTouch((event: TouchEvent) => {
-                        if (event.type === TouchType.Down) this.onInputTouch();
-                      })
-                      .enabled(this.composerEnabled)
-                      .fontSize(UI_FONT_BODY)
-                      .placeholderFont({ size: UI_FONT_BODY })
-                      .fontColor($r('app.color.text_primary'))
-                      .placeholderColor($r('app.color.text_placeholder'))
-                      .caretColor($r('app.color.chat_input_caret'))
-                      .backgroundColor(Color.Transparent)
-                      .maxLength(LONG_PASTE_MAX_CHARS)
-                      .align(Alignment.TopStart)
-                      .textAlign(TextAlign.Start)
-                      .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-                      .width('100%')
-                      .constraintSize({ minHeight: Math.min(this.editingBodyLimit(), Math.max(52, this.editorDragHeight)), maxHeight: Math.min(this.editingBodyLimit(), Math.max(this.inputMaxHeight, this.editorDragHeight)) })
-                      .onAppear(() => this.focusInputAfterAppear())
-                      .onFocus(() => this.onFocusChange(true))
-                      .onBlur(() => {
-                        this.onComposingChange(false);
-                        this.onFocusChange(false);
-                      })
-                      .onChange((value: string, preview?: PreviewText) => {
-                        if (preview !== undefined && preview.value.length > 0) {
-                          this.onComposingChange(true);
-                          return;
-                        }
-                        this.onComposingChange(false);
-                        this.onInputChange(value);
-                      })
+                    ForEach([this.inputGeneration], (generation: number) => {
+                      TextArea({ placeholder: this.placeholder, text: this.input, controller: this.inputController })
+                        .id(this.inputId)
+                        .enableKeyboardOnFocus(this.keyboardOnFocus)
+                        .onTextSelectionChange((start: number, end: number) => this.onSelectionChange(start, end))
+                        .onAreaChange((_old: Area, area: Area) => {
+                          if (Number(area.height) > 0) this.onInputReady();
+                        })
+                        .onTouch((event: TouchEvent) => {
+                          if (event.type === TouchType.Down) this.onInputTouch();
+                        })
+                        .enabled(this.composerEnabled)
+                        .fontSize(UI_FONT_BODY)
+                        .placeholderFont({ size: UI_FONT_BODY })
+                        .fontColor($r('app.color.text_primary'))
+                        .placeholderColor($r('app.color.text_placeholder'))
+                        .caretColor($r('app.color.chat_input_caret'))
+                        .backgroundColor(Color.Transparent)
+                        .maxLength(LONG_PASTE_MAX_CHARS)
+                        .align(Alignment.TopStart)
+                        .textAlign(TextAlign.Start)
+                        .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+                        .width('100%')
+                        .constraintSize({ minHeight: Math.min(this.editingBodyLimit(), Math.max(52, this.editorDragHeight)), maxHeight: Math.min(this.editingBodyLimit(), Math.max(this.inputMaxHeight, this.editorDragHeight)) })
+                        .onAppear(() => this.focusInputAfterAppear())
+                        .onFocus(() => this.onFocusChange(true))
+                        .onBlur(() => {
+                          this.onComposingChange(false);
+                          this.onFocusChange(false);
+                        })
+                        .onChange((value: string, preview?: PreviewText) => {
+                          if (!this.acceptsInput(generation)) return;
+                          if (preview !== undefined && preview.value.length > 0) {
+                            this.onComposingChange(true);
+                            return;
+                          }
+                          this.onComposingChange(false);
+                          this.onInputChange(value);
+                        })
+                    }, (generation: number): string => String(generation))
                   }
                   .layoutWeight(1)
                   .backgroundColor(Color.Transparent)

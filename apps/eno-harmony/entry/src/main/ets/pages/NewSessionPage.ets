@@ -1,3 +1,4 @@
+import { ComposerInputSession } from '../core/messages/ComposerInputSession';
 import { BackgroundUpload } from '../core/attachments/BackgroundUpload';
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import { searchedPluginModels } from '../core/plugin-engines/PluginEngines';
@@ -317,6 +318,8 @@ export struct NewSessionPageContent {
   @State selectedAgentKind: NewAgentKind = 'claude-code';
   @State @Watch('scheduleWorktreeTarget') workspaceKind: WorkspaceKind = 'dialogue';
   @State @Watch('scheduleWorktreeTarget') workingDir: string = '';
+  private inputSession: ComposerInputSession = new ComposerInputSession();
+  @State private inputGeneration: number = 0;
   @State input: string = '';
   private newSessionDocument: ComposerDocument = new ComposerDocument();
   private newSessionDraftDevice: string = '';
@@ -3745,6 +3748,7 @@ export struct NewSessionPageContent {
     AppServices.instance.newSessionCreations.start(params);
     this.cancelNewSessionDraftCheckpoint();
     AppServices.instance.composerDrafts.clear(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDraftDevice);
+    this.inputGeneration = this.inputSession.advance();
     this.syncedDraft?.clear('sent');
     this.newSessionDocument = emptyComposerDocument(); this.input = ''; this.voiceDictation = false;
     this.incomingDelivery = null; this.incomingConsumedKey = ''; this.incomingBlocked = false;
@@ -5077,6 +5081,8 @@ export struct NewSessionPageContent {
           })
       }
       ConversationComposer({
+        inputGeneration: this.inputGeneration,
+        acceptsInput: (generation: number): boolean => this.inputSession.accepts(generation),
         voiceAvailable: voiceInputVisible(AppServices.instance.auth.isLoggedIn, this.voiceInputEnabled),
         voiceEndCueAllowed: this.voiceEndCueAllowed,
         voicePhase: this.voicePhase,

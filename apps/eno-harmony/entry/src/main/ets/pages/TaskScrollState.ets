@@ -473,3 +473,30 @@ export function longReplyTarget(reply: number, question: number, lead: number, h
   if (height + (fits ? lead : 0) <= Math.max(120, viewport - 16)) return -1;
   return fits ? question : reply;
 }
+
+export class SendTailFollow {
+  active: boolean = false;
+  revision: number = 0;
+
+  private question: string = '';
+  private previousReply: string = '';
+
+  accepted(question: string, previousReply: string): void {
+    this.question = question;
+    this.previousReply = previousReply;
+    this.active = true;
+    this.revision++;
+  }
+
+  observeReply(key: string, question: string): void {
+    if (this.active && key && key !== this.previousReply && (!this.question || this.question === question)) this.review();
+  }
+
+  review(): void {
+    this.active = false;
+  }
+
+  ready(paneActive: boolean, resuming: boolean, touching: boolean): boolean {
+    return this.active && paneActive && !resuming && !touching;
+  }
+}

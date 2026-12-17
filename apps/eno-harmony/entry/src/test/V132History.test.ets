@@ -1,3 +1,4 @@
+import { RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { describe, expect, it } from '@ohos/hypium';
 import { DlClient, DlClientOptions, DlInvokeOptions } from '../main/ets/core/device-link/DlClient';
 import { Envelope } from '../main/ets/core/device-link/DlProtocol';
@@ -9,14 +10,17 @@ import {
 import { MessageStore } from '../main/ets/core/messages/MessageStore';
 import { SessionMessageCacheStore } from '../main/ets/core/messages/SessionMessageCacheStore';
 import { formatHistoryWorkLine } from '../main/ets/core/messages/HistoryLinePresentation';
-import { canFollowLatest } from '../main/ets/pages/TaskScrollState';
+import { ComposerInputSession } from '../main/ets/core/messages/ComposerInputSession';
+import { InputQueueStore } from '../main/ets/core/messages/InputQueueStore';
+import { canFollowLatest, SendTailFollow } from '../main/ets/pages/TaskScrollState';
 import { parseMessage, readBool, readStr, RemoteMessage } from '../main/ets/core/tasks/TaskModels';
 
 class HistoryDeferred {
+  reject: (reason: Error) => void = (_reason: Error): void => {};
   promise: Promise<Envelope>;
   resolve: (value: Envelope) => void = (_value: Envelope): void => {};
   constructor() {
-    this.promise = new Promise<Envelope>((resolve) => { this.resolve = resolve; });
+    this.promise = new Promise<Envelope>((resolve, reject) => { this.resolve = resolve; this.reject = reject; });
   }
 }
 
@@ -207,6 +211,156 @@ async function historySettle(): Promise<void> {
 
 export default function v132HistoryTests(): void {
   describe('v132History', () => {
+    it('rejects_changes_from_the_sent_editor_but_accepts_new_typing_and_identical_paste', 0, () => {
+      const input = new ComposerInputSession();
+      let draft = '';
+      const change = (revision: number, text: string): void => {
+        if (input.accepts(revision)) draft = text;
+      };
+      const next = input.advance();
+      change(0, '之前的输入');
+      expect(draft).assertEqual('');
+      change(next, '新输入');
+      change(0, '之前的输入，');
+      expect(draft).assertEqual('新输入');
+      change(next, '之前的输入，');
+      expect(draft).assertEqual('之前的输入，');
+    });
+    it('follows_accepted_input_after_layout_until_the_next_history_gesture', 0, () => {
+      const follow = new SendTailFollow();
+      expect(follow.ready(true, false, false)).assertFalse();
+      follow.accepted('sent', 'prior');
+      follow.observeReply('prior', 'old');
+      follow.observeReply('continued', 'old');
+      expect(follow.ready(true, true, false)).assertFalse();
+      expect(follow.ready(true, false, true)).assertFalse();
+      expect(follow.ready(true, false, false)).assertTrue();
+      follow.observeReply('answer', 'sent');
+      expect(follow.active).assertFalse();
+      follow.accepted('second', 'answer');
+      expect(follow.active).assertTrue();
+      follow.review();
+      expect(follow.ready(true, false, false)).assertFalse();
+    });
+    it('keeps_an_accepted_input_at_its_anchor_after_the_ten_second_read_until_history_arrives', 0, async () => {
+      const queue = new InputQueueStore();
+      let expire = (): void => {};
+      let reads = 0;
+      queue.scheduleSettlingRead = (callback: () => void, delay: number): number => {
+        expect(delay).assertEqual(10000);
+        expire = callback;
+        return 0;
+      };
+      queue.refreshSettlingHistory = async (device: string, session: string): Promise<boolean> => {
+        expect(device).assertEqual('device');
+        expect(session).assertEqual('session');
+        reads++;
+        return false;
+      };
+      const session = new RemoteSession();
+      session.id = 'session';
+      queue.seedOptimisticText('device', session, 'hello', [], 'sent');
+      queue.handleProjectionPush(JSON.parse('{"sessionId":"session","pendingQueue":[]}') as Object, 'device');
+      const first = historyRow('X'), last = historyRow('Y');
+      const text = historyRow('streaming-text-session');
+      const merge = (rows: RemoteMessage[]): string => messageIds(queue.mergeSettlingMessages('device', 'session', rows));
+      expect(merge([first, text])).assertEqual('X,streaming-text-session,sent');
+      expire();
+      await historySettle();
+      expect(reads).assertEqual(1);
+      expect(merge([first, last])).assertEqual('X,Y,sent');
+      const reply = historyRow('new');
+      reply.isStreaming = true;
+      expect(merge([first, last, reply])).assertEqual('X,Y,sent,new');
+      expect(merge([first, reply])).assertEqual('X,sent,new');
+      const sent = historyRow('2');
+      sent.clientId = 'sent';
+      queue.setDeliveredClientIds('session', new Set<string>(['sent']), 'device');
+      expect(merge([first, last, sent, reply])).assertEqual('X,Y,2,new');
+      expect(queue.getBubbles('session', 'device').length).assertEqual(0);
+      queue.seedOptimisticText('device', session, 'next', [], 'cleared');
+      queue.handleProjectionPush(JSON.parse('{"sessionId":"session","pendingQueue":[]}') as Object, 'device');
+      const tool = historyRow('streaming-result-call');
+      tool.role = 'tool_result';
+      tool.toolUseId = 'call';
+      expect(merge([tool])).assertEqual('streaming-result-call,cleared');
+      tool.id = 'stored';
+      tool.clientId = 'stored';
+      expect(merge([tool, reply])).assertEqual('stored,cleared,new');
+      queue.seedOptimisticText('device', session, 'more', [], 'second');
+      queue.handleProjectionPush(JSON.parse('{"sessionId":"session","pendingQueue":[]}') as Object, 'device');
+      expect(merge([])).assertEqual('cleared,second');
+      expect(merge([last])).assertEqual('Y,cleared,second');
+      expect(merge([last, reply])).assertEqual('Y,cleared,second,new');
+      reply.agentMeta['replyToClientId'] = 'cleared';
+      expect(merge([first, reply])).assertEqual('X,cleared,second,new');
+      const cleared: Record<string, Object> = {};
+      cleared['sessionId'] = 'session';
+      cleared['clearBoundaryMs'] = Date.now();
+      cleared['pendingQueue'] = new Array<Object>();
+      queue.handleProjectionPush(cleared, 'device');
+      expect(queue.mergeSettlingMessages('device', 'session', []).length).assertEqual(0);
+      queue.clearAll();
+    });
+    it('expires_other_devices_inputs_and_retires_withdrawn_heads_even_after_dispatch', 0, () => {
+      const queue = new InputQueueStore();
+      let expire = (): void => {};
+      queue.scheduleSettlingRead = (callback: () => void, delay: number): number => {
+        expire = callback;
+        return 0;
+      };
+      const pending = JSON.parse('{"sessionId":"session","pendingQueue":[{"clientId":"other","text":"hello","persistedContent":"hello","model":"m","workingDir":"w","createOpts":{},"chatMessage":{"role":"user","createdAt":"2026-01-01T00:00:00Z"}}]}') as Object;
+      const drained = JSON.parse('{"sessionId":"session","pendingQueue":[]}') as Object;
+      const withdrawn = JSON.parse('{"sessionId":"session","pendingQueue":[],"withdrawnQueueClientIds":["other"]}') as Object;
+      queue.handleProjectionPush(pending, 'device');
+      queue.handleProjectionPush(withdrawn, 'device');
+      expect(queue.getBubbles('session', 'device').length).assertEqual(0);
+      queue.handleProjectionPush(pending, 'device');
+      queue.handleProjectionPush(drained, 'device');
+      expect(messageIds(queue.mergeSettlingMessages('device', 'session', []))).assertEqual('other');
+      expect(messageIds(queue.mergeSettlingMessages('device', 'session', [historyRow('1')]))).assertEqual('1,other');
+      queue.handleProjectionPush(withdrawn, 'device');
+      expect(queue.getBubbles('session', 'device').length).assertEqual(0);
+      queue.handleProjectionPush(pending, 'device');
+      queue.handleProjectionPush(drained, 'device');
+      expect(queue.getBubbles('session', 'device').length).assertEqual(1);
+      expire();
+      expect(queue.getBubbles('session', 'device').length).assertEqual(0);
+      queue.clearAll();
+    });
+    it('recovers_after_foreground_before_online_across_reconnects_with_unresolved_requests', 0, async () => {
+      const client = new LifecycleHistoryClient();
+      const store = new MessageStore();
+      store.attach(client);
+      client.page = projectedRows(['1']);
+      await store.openSession('device', 'session');
+      store.setForeground(false);
+      await historySettle();
+      client.connectionStatus = 'connecting';
+      store.invalidateOwnerLiveTailTrust();
+      store.setForeground(true);
+      expect(client.subscriptionCount).assertEqual(1);
+      const old = new HistoryDeferred();
+      client.pageReplies.push(old.promise);
+      client.subscribeReply = old.promise;
+      client.connectionStatus = 'online';
+      store.resubscribeAll(true);
+      await historySettle();
+      client.subscribeReply = undefined;
+      for (let i = 3; i <= 7; i++) {
+        client.epoch++;
+        store.invalidateOwnerLiveTailTrust();
+        client.page = projectedRows(['1', String(i)]);
+        store.resubscribeAll(true);
+        await historySettle();
+        expect(client.subscriptionCount).assertEqual(i);
+        expect(messageIds(store.getMessages('session', 'device'))).assertEqual('1,' + String(i));
+      }
+      old.resolve(historySuccess(projectedRows(['1', '2'])));
+      await historySettle();
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('1,7');
+      await store.closeSession('session', 'device');
+    });
     it('keeps_open_history_without_background_resubscription_and_recovers_the_missing_turn', 0, async () => {
       const client = new LifecycleHistoryClient();
       const store = new MessageStore();
@@ -251,7 +405,7 @@ export default function v132HistoryTests(): void {
       expect(messageIds(store.getMessages('session', 'device'))).assertEqual('2,8');
       await store.closeSession('session', 'device');
     });
-    it('serializes_a_fast_foreground_return_behind_the_delayed_unsubscribe', 0, async () => {
+    it('resumes_before_unsubscribe_returns_and_reclaims_the_topic_after_a_late_release', 0, async () => {
       const client = new LifecycleHistoryClient();
       const store = new MessageStore();
       store.attach(client);
@@ -259,17 +413,29 @@ export default function v132HistoryTests(): void {
       const release = new HistoryDeferred();
       client.releaseReply = release.promise;
       store.setForeground(false);
+      await historySettle();
       client.page = projectedRows(['8']);
       store.setForeground(true);
       await historySettle();
-      expect(client.topics.join(',')).assertEqual('+device/session:session,-device/session:session');
+      expect(client.topics.join(',')).assertEqual('+device/session:session,-device/session:session,+device/session:session');
       expect(messageIds(store.getMessages('session', 'device'))).assertEqual('8');
       expect(client.calls.filter((call: DlInvokeOptions) => call.channel === 'maker:session-in-turn').length).assertEqual(2);
       client.page = projectedRows(['8', '9']);
       release.resolve(historySuccess(true));
       await historySettle();
       expect(messageIds(store.getMessages('session', 'device'))).assertEqual('8,9');
-      expect(client.topics.join(',')).assertEqual('+device/session:session,-device/session:session,+device/session:session');
+      expect(client.topics.join(',')).assertEqual('+device/session:session,-device/session:session,+device/session:session,+device/session:session');
+      const failed = new HistoryDeferred();
+      client.releaseReply = failed.promise;
+      store.setForeground(false);
+      await historySettle();
+      store.setForeground(true);
+      await historySettle();
+      const beforeFailure = client.subscriptionCount;
+      failed.reject(new Error('timeout'));
+      await historySettle();
+      expect(client.subscriptionCount).assertEqual(beforeFailure + 1);
+      client.releaseReply = undefined;
       await store.closeSession('session', 'device');
     });
     it('settles the open task from the same complete snapshot without overriding a later turn', 0, async (): Promise<void> => {

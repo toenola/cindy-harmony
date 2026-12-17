@@ -1,3 +1,4 @@
+import { ComposerInputSession } from '../../core/messages/ComposerInputSession';
 import { UiActionButton } from '../../components/common/UiActions';
 import { slowDuration } from '../../components/chat/ChatSlowmode';
 import { harmonyV12String } from '../../core/HarmonyStrings';
@@ -38,6 +39,10 @@ export struct ChatWorkspace {
   onSettings: (store: ChatStore) => void = (_store: ChatStore): void => {};
   onMedia: (room: string, mediaId: string) => void = (_room: string, _media: string): void => {};
   @State private version: number = 0;
+  private inputFocused: boolean = false;
+  private restoreInputFocus: boolean = false;
+  private inputSession: ComposerInputSession = new ComposerInputSession();
+  @State private inputGeneration: number = 0;
   @State private draft: string = '';
   @State private sending: boolean = false;
   @State private picking: boolean = false;
@@ -89,7 +94,14 @@ export struct ChatWorkspace {
   }
   private handoff(key: string, sent: ChatDraftContent): void {
     if (this.draftKey === key) this.drafts.write(key, this.draftContent());
-    const next = this.drafts.consume(key, sent); if (this.draftKey === key) this.applyDraft(next);
+    const next = this.drafts.consume(key, sent);
+    if (this.draftKey === key) {
+      if (this.draftRevision === sent.revision && this.draft === sent.text) {
+        this.restoreInputFocus = this.inputFocused;
+        this.inputGeneration = this.inputSession.advance();
+      }
+      this.applyDraft(next);
+    }
   }
   private sync(): void {
     const page = this.store?.page;
@@ -359,7 +371,18 @@ export struct ChatWorkspace {
           Row({ space: 8 }) { Text(p.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, p.state)).fontColor($r('app.color.text_secondary')); if (!this.remaining && p.state !== 'sending') { Button(chatStrings(this.locale).retry).height(44).onClick((): void => { this.run(async (): Promise<void> => { await this.store?.retry(p.body.operationId); }); }) } }
         }, (p: ChatPending): string => p.body.operationId)
         Row({ space: 8 }) {
-          TextInput({ text: this.draft, placeholder: chatStrings(this.locale).message }).layoutWeight(1).fontColor($r('app.color.text_primary')).onChange((value: string): void => { this.draftRevision++; this.draft = value; })
+          ForEach([this.inputGeneration], (generation: number) => {
+            TextInput({ text: this.draft, placeholder: chatStrings(this.locale).message }).layoutWeight(1).fontColor($r('app.color.text_primary'))
+              .id('ChatWorkspace-input')
+              .onFocus((): void => { this.inputFocused = true; })
+              .onBlur((): void => { if (this.inputSession.accepts(generation)) this.inputFocused = false; })
+              .onAppear((): void => {
+                if (!this.restoreInputFocus) return;
+                this.restoreInputFocus = false;
+                focusControl.requestFocus('ChatWorkspace-input');
+              })
+              .onChange((value: string): void => { if (!this.inputSession.accepts(generation)) return; this.draftRevision++; this.draft = value; })
+          }, (generation: number): string => String(generation))
           Button(chatStrings(this.locale).send).height(44).enabled(!this.remaining && !this.sending && !this.picking && (!!this.draft.trim() || !!this.attachments.length)).onClick((): void => { this.send(); })
         }.width('100%')
         }

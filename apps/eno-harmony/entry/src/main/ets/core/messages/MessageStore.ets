@@ -2,6 +2,7 @@ import { HostTurnTracker } from './HostTurnTracker';
 import { copyToolPresentationHints, mergeMissingToolPresentationHints } from './ToolPresentationHints';
 import { modelRequestRetry } from './SessionActivityPresentation';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
+import { isTransientRemoteError } from '../tasks/homeActions';
 import { RemoteReadRetries } from './RemoteReadRetries';
 import { fastModeWireValue } from '../tasks/ModelSpeed';
 import { projectedHistoryNeedsBridge, projectedHistoryPrefix, projectedHistorySourceId } from './HistoryViewAdapter';
@@ -246,7 +247,7 @@ export class TerminalErrorIdentity {
 }
 
 export class MessageStore {
-  private historyRetries: RemoteReadRetries = new RemoteReadRetries();
+  private historyRetries: RemoteReadRetries = new RemoteReadRetries([250, 500, 1000, 2000, 3000]);
   private snapshotReads: SnapshotReadPool<HistoryPage> = new SnapshotReadPool();
   private snapshotResetEpoch: number = 0;
   private messagePushRevisions: Map<string, Map<string, number>> = new Map();
@@ -1018,6 +1019,8 @@ export class MessageStore {
 
   private nextSessionLease(sessionId: string): number {
     this.latestHistorySyncedLeases.delete(sessionId);
+    this.historyRetries.cancel(sessionId);
+    this.historyRetries.cancel(sessionId + ':subscription');
     const next = (this.sessionLeaseRevisions.get(sessionId) ?? 0) + 1;
     this.sessionLeaseRevisions.set(sessionId, next);
     return next;
@@ -1377,9 +1380,12 @@ export class MessageStore {
       if (!current()) return;
       try {
         await client.subscribe(deviceId, [sessionTopic(sessionId)]);
-        if (current()) this.subscriptionAckedSessions.add(sessionId);
+        if (current()) {
+          this.subscriptionAckedSessions.add(sessionId);
+          this.historyRetries.cancel(sessionId + ':subscription');
+        }
       } catch (e) {
-        if (current()) this.retrySubscription(deviceId, sessionId, lease);
+        if (current() && isTransientRemoteError(e as Error)) this.retrySubscription(deviceId, sessionId, lease);
       }
     });
   }
@@ -1541,8 +1547,7 @@ export class MessageStore {
     }
     const recoveryGeneration = this.recoveryGeneration;
     const lease = this.sessionLeaseRevisions.get(sessionId) ?? 0;
-    if (recoveryGeneration !== this.recoveryGeneration
-      || !this.sessionLeaseCurrent(sessionId, deviceId, lease)) return;
+    if (!this.sessionLeaseCurrent(sessionId, deviceId, lease)) return;
     // relay 新连接后旧订阅失效，需重新 subscribe。
     this.subscriptionAckedSessions.delete(sessionId);
     const previousCoverage = this.historyCoverageBySession.get(sessionId);
@@ -1552,28 +1557,15 @@ export class MessageStore {
     try {
       if (this.linkOpener !== undefined) await this.linkOpener(deviceId);
     } catch (e) {
-      if (current()) {
+      if (current() && isTransientRemoteError(e as Error)) {
         this.retrySubscription(deviceId, sessionId, lease);
         this.retryHistory(deviceId, sessionId, lease);
       }
       return;
     }
     if (!current()) return;
-    const queued = this.subscriptionOperations.has(sessionId);
-    const subscription = this.queueSubscriptionOperation(sessionId, async (): Promise<void> => {
-      if (!current()) return;
-      await client.subscribe(deviceId, [sessionTopic(sessionId)]);
-      if (current()) this.subscriptionAckedSessions.add(sessionId);
-    });
-    const history = this.healSessionHistory(deviceId, sessionId, lease, current);
-    void subscription.then(async (): Promise<void> => {
-      if (!queued) return;
-      await history;
-      if (current()) await this.healSessionHistory(deviceId, sessionId, lease, current);
-    }, (): void => {
-      if (current()) this.retrySubscription(deviceId, sessionId, lease);
-    });
-    await history;
+    this.subscribeOpenedSession(client, deviceId, sessionId, lease);
+    await this.healSessionHistory(deviceId, sessionId, lease, current);
   }
 
   private async healSessionHistory(deviceId: string, sessionId: string, lease: number, current: () => boolean): Promise<void> {
@@ -1591,6 +1583,7 @@ export class MessageStore {
           this.authoritativeMessageRevisions.get(sessionId) ?? 0,
         ));
       const merged = this.applyLatestWindow(sessionId, page);
+      this.historyRetries.cancel(sessionId);
       this.latestHistorySyncedLeases.set(sessionId, lease);
       this.loadFailedBySession.delete(sessionId);
       this.setOlderAvailability(
@@ -1600,8 +1593,7 @@ export class MessageStore {
       this.scheduleHistoryHeal(deviceId, sessionId, true);
       void this.refreshSessionRunningState(deviceId, sessionId, lease);
     } catch (e) {
-      // 只重试历史读取，其他恢复资源独立发布。
-      this.retryHistory(deviceId, sessionId, lease);
+      if (current() && isTransientRemoteError(e as Error)) this.retryHistory(deviceId, sessionId, lease);
     }
   }
 
@@ -1723,20 +1715,31 @@ export class MessageStore {
     if (!client) return;
     if (!foreground) {
       this.recoveryGeneration += 1;
+      this.historyRetries.clear();
       this.subscriptionAckedSessions.clear();
       this.resubscribeOperations.clear();
       this.runningStateOperations.clear();
     }
     this.subscribed.forEach((deviceId: string, sessionId: string): void => {
       if (!foreground) {
-        this.historyRetries.cancel(sessionId + ':subscription');
         const coverage = this.historyCoverageBySession.get(sessionId);
         if (coverage) coverage.liveTailTrusted = false;
+        const generation = this.recoveryGeneration;
         void this.queueSubscriptionOperation(sessionId, async (): Promise<void> => {
-          await client.unsubscribe(deviceId, [sessionTopic(sessionId)]);
+          if (this.foreground || generation !== this.recoveryGeneration) return;
+          try {
+            await client.unsubscribe(deviceId, [sessionTopic(sessionId)]);
+          } finally {
+            const lease = this.currentSessionLease(deviceId, sessionId);
+            if (this.foreground && lease >= 0 && client.getStatus(deviceId) === 'online') {
+              this.subscribeOpenedSession(client, deviceId, sessionId, lease);
+              void this.refreshHistoryView(deviceId, sessionId, this.historyReadLease(deviceId, sessionId));
+            }
+          }
         });
-      } else if (client.getStatus(deviceId) === 'online') {
-        void this.resubscribeAndHeal(deviceId, sessionId);
+      } else {
+        this.subscriptionOperations.delete(sessionId);
+        if (client.getStatus(deviceId) === 'online') void this.resubscribeAndHeal(deviceId, sessionId);
       }
     });
   }
@@ -1769,7 +1772,8 @@ export class MessageStore {
     this.subscribed.forEach((device: string, id: string): void => { if (device === peer && !ids.includes(id)) ids.push(id); });
     this.activeHydrationOperations.delete(peer);
     for (const id of ids) {
-      this.nextSessionLease(id); this.historyRetries.cancel(id);
+      this.nextSessionLease(id);
+      this.subscriptionOperations.delete(id);
       this.resubscribeOperations.delete(id); this.runningStateOperations.delete(id); this.subscriptionAckedSessions.delete(id);
       const coverage = this.historyCoverageBySession.get(id); if (coverage) coverage.liveTailTrusted = false;
       const status = this.generationStatusBySession.get(id);
@@ -1796,6 +1800,7 @@ export class MessageStore {
   invalidateLiveTailTrust(): void {
     this.historyRetries.clear();
     this.recoveryGeneration += 1;
+    this.subscriptionOperations.clear();
     this.resubscribeOperations.clear();
     this.activeHydrationOperations.clear();
     this.runningStateOperations.clear();
@@ -2902,7 +2907,8 @@ export class MessageStore {
       if (!current()) return;
       this.subscriptionAckedSessions.add(sessionId);
       this.historyRetries.cancel(sessionId + ':subscription');
-    } catch (_e) { if (current()) this.retrySubscription(deviceId, sessionId, lease); }
+      void this.refreshHistoryView(deviceId, sessionId, this.historyReadLease(deviceId, sessionId));
+    } catch (e) { if (current() && isTransientRemoteError(e as Error)) this.retrySubscription(deviceId, sessionId, lease); }
   }
 
   private retryHistory(deviceId: string, sessionId: string, lease: number): void {
@@ -2921,11 +2927,12 @@ export class MessageStore {
   ): Promise<boolean> {
     const client = this.client;
     if (!client) return false;
+    const recovery = this.recoveryGeneration;
     const messageRevision = this.authoritativeMessageRevisions.get(sessionId) ?? 0;
     try {
       // 对齐 iOS：历史走 local-db:messages:list（返回完整行含 clientId，最新在前）。
       const page = await this.requestVisibleHistory(deviceId, sessionId, false);
-      if (!this.sessionLeaseCurrent(sessionId, deviceId, expectedLease) || (canApplyRead !== undefined && !canApplyRead())) {
+      if (recovery !== this.recoveryGeneration || !this.sessionLeaseCurrent(sessionId, deviceId, expectedLease) || (canApplyRead !== undefined && !canApplyRead())) {
         return false;
       }
       page.items.sort(sortMessagesAsc);
@@ -2947,7 +2954,7 @@ export class MessageStore {
       if (page.projected) this.startProjectedHistoryBridge(deviceId, sessionId);
       return true;
     } catch (e) {
-      if (!this.sessionLeaseCurrent(sessionId, deviceId, expectedLease) || (canApplyRead !== undefined && !canApplyRead())) {
+      if (recovery !== this.recoveryGeneration || !this.sessionLeaseCurrent(sessionId, deviceId, expectedLease) || (canApplyRead !== undefined && !canApplyRead())) {
         return false;
       }
       // 加载失败：标记失败（页面提供重试），不保持空列表假装成功。
@@ -2955,7 +2962,7 @@ export class MessageStore {
       hilog.warn(DOMAIN, TAG, 'loadInitial failed session=%{public}s err=%{public}s',
         sessionId.slice(0, 8), msg);
       this.loadFailedBySession.set(sessionId, true);
-      this.retryHistory(deviceId, sessionId, expectedLease);
+      if (isTransientRemoteError(e as Error)) this.retryHistory(deviceId, sessionId, expectedLease);
       this.notify();
       return false;
     }

@@ -1,3 +1,4 @@
+import { ComposerInputSession } from '../../core/messages/ComposerInputSession';
 import { slowDuration } from '../../components/chat/ChatSlowmode';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { HostMessageCards } from '../../components/chat/HostMessageCards';
@@ -30,6 +31,10 @@ export struct ChatResourceWorkspace {
   onBack: () => void = (): void => {};
   onSettings: (resource: ChatResource) => void = (_resource: ChatResource): void => {};
   @State private version: number = 0;
+  private inputFocused: boolean = false;
+  private restoreInputFocus: boolean = false;
+  private inputSession: ComposerInputSession = new ComposerInputSession();
+  @State private inputGeneration: number = 0;
   @State private draft: string = '';
   private draftRevision: number = 0;
   @State private sending: boolean = false;
@@ -94,6 +99,10 @@ export struct ChatResourceWorkspace {
       await store.send(sent.text, [], util.generateRandomUUID(), attachments, (): void => {
         if (!this.alive || this.store !== store) return;
         const current: ChatDraftText = { text: this.draft, revision: this.draftRevision };
+        if (current.revision === sent.revision && current.text === sent.text) {
+          this.restoreInputFocus = this.inputFocused;
+          this.inputGeneration = this.inputSession.advance();
+        }
         this.draft = consumeChatDraftText(current, sent).text;
         this.imageQueue.removeSent(imageIds); this.fileQueue.removeSent(fileIds);
       }); this.error = '';
@@ -160,7 +169,18 @@ export struct ChatResourceWorkspace {
           slowDuration(getContext(this), this.remaining || this.store!.interval()))).fontColor($r('app.color.text_secondary'))
       }
       Row({ space: 8 }) {
-        TextInput({ text: this.draft, placeholder: chatStrings(this.locale).message }).layoutWeight(1).onChange((value: string): void => { this.draftRevision++; this.draft = value; })
+        ForEach([this.inputGeneration], (generation: number) => {
+          TextInput({ text: this.draft, placeholder: chatStrings(this.locale).message }).layoutWeight(1)
+            .id('ChatResourceWorkspace-input')
+            .onFocus((): void => { this.inputFocused = true; })
+            .onBlur((): void => { if (this.inputSession.accepts(generation)) this.inputFocused = false; })
+            .onAppear((): void => {
+              if (!this.restoreInputFocus) return;
+              this.restoreInputFocus = false;
+              focusControl.requestFocus('ChatResourceWorkspace-input');
+            })
+            .onChange((value: string): void => { if (!this.inputSession.accepts(generation)) return; this.draftRevision++; this.draft = value; })
+        }, (generation: number): string => String(generation))
         UiActionButton({ label: chatStrings(this.locale).send, kind: UiActionKind.Primary,
           actionEnabled: !this.remaining && !this.sending && (!!this.draft.trim() || !!this.files.length || !!this.images.length),
           onAction: (): void => { this.send(); } })

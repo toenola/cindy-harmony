@@ -2287,7 +2287,7 @@ export default function localUnitTest() {
       };
 
       const resolved = makeSettling('settling-resolved');
-      expect(resolved.getBubbles('settling-session').length).assertEqual(1);
+      expect(resolved.getBubbles('settling-session')[0].phase).assertEqual('failed');
       resolved.resolveAppliedDelivery('settling-session', 'settling-resolved');
       expect(resolved.getBubbles('settling-session').length).assertEqual(0);
       expect(resolved.isLocallyFailed('settling-resolved')).assertEqual(false);

@@ -1,3 +1,4 @@
+import { ComposerInputSession } from '../core/messages/ComposerInputSession';
 import { TaskTag } from '../core/tasks/homeActions';
 import { tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { UI_SPACE_PAGE } from '../components/UiKit';
@@ -445,7 +446,7 @@ import {
   SessionGenerationStatus,
 } from '../core/messages/GenerationStatus';
 import {
-  canFollowLatest,
+  canFollowLatest, SendTailFollow,
   firstVisibleMessageRenderIndex,
   taskSplitPresentationFor,
   WorkerPaneIntentChange,
@@ -931,6 +932,8 @@ export struct TaskPageContent {
   @State private teammateOnline: boolean = false;
   @State private teammateDeviceName: string = '';
   private messageDataSource: RenderItemDataSource = new RenderItemDataSource();
+  private inputSession: ComposerInputSession = new ComposerInputSession();
+  @State private inputGeneration: number = 0;
   @State input: string = '';
   /** TextArea 只是这一语义文档的投影。 */
   private composerDocument: ComposerDocument = new ComposerDocument();
@@ -1028,6 +1031,7 @@ export struct TaskPageContent {
   /** 生图交付重试：'' 空闲 / pending / failed。 */
   @State imageDeliveryRetryState: Map<string, string> = new Map();
   /** 用户是否仍明确跟随消息尾部。 */
+  private sendTail: SendTailFollow = new SendTailFollow();
   @State followingLatest: boolean = true;
   @State private anchoredReplyKey: string = '';
   private explicitReplyBottomKey: string = '';
@@ -1996,6 +2000,7 @@ export struct TaskPageContent {
     this.newSessionCreationClientId = '';
     this.newSessionRecovery = new NewSessionRecoveryPresentation();
     this.creationModelRecovery = false;
+    this.sendTail.review();
     this.initialScrolled = false;
     this.initialScrollSettling = true;
     this.initialScrollGeneration += 1;
@@ -2079,8 +2084,11 @@ export struct TaskPageContent {
 
     // 输入队列由应用级 Store 持有；页面仅镜像展示并触发操作。
     this.unsubs.push(AppServices.instance.inputQueue.onChanged(() => {
+      const previous = this.queueBubbles;
       this.refreshQueueState();
-      if (!this.reconcilingDeliveredClientIds) this.scheduleItemsRefresh();
+      if (this.reconcilingDeliveredClientIds) return;
+      if (previous.length > this.queueBubbles.length) this.refreshItems();
+      else this.scheduleItemsRefresh();
     }));
     this.refreshQueueState();
 
@@ -2383,6 +2391,7 @@ export struct TaskPageContent {
       this.loadFailed = !loaded || AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
       this.paneResumePending = false;
       this.refreshItems();
+      if (this.sendTail.active) this.followLatestSoon();
     });
   }
 
@@ -2395,7 +2404,10 @@ export struct TaskPageContent {
 
   private refreshQueueState(): void {
     const projection = AppServices.instance.inputQueue.getProjection(this.sessionId, this.deviceId);
-    this.queueBubbles = AppServices.instance.inputQueue.getBubbles(this.sessionId, this.deviceId);
+    const bubbles = AppServices.instance.inputQueue.getBubbles(this.sessionId, this.deviceId);
+    const previousCount = this.queueBubbles.length;
+    this.queueBubbles = bubbles.filter((item: PendingQueueBubble): boolean => item.phase !== 'settling');
+    if (previousCount !== this.queueBubbles.length && this.sendTail.active) this.followLatestSoon();
     this.syncCloudStall();
     if (this.selectedQueueClientId && !this.queueBubbles.some((row: PendingQueueBubble): boolean =>
       row.clientId === this.selectedQueueClientId && (row.phase === 'queued' || row.phase === 'paused'))) {
@@ -2431,7 +2443,7 @@ export struct TaskPageContent {
       && projection.canContinueAfterError
       && projection.pendingQueue.length === 0 && !projection.queueAbortPending
       && !projection.credentialSwitchWaiting
-      && !this.queueBubbles.some((item: PendingQueueBubble): boolean => item.phase === 'settling');
+      && !bubbles.some((item: PendingQueueBubble): boolean => item.phase === 'settling');
     this.queueCredentialWaiting = projection.credentialSwitchWaiting;
     this.queueCredentialBlockedCount = projection.credentialSwitchBlockedBy.length;
     this.queueAbortPending = projection.queueAbortPending;
@@ -4497,6 +4509,7 @@ export struct TaskPageContent {
       await AppServices.instance.goals.start(this.deviceId, this.sessionId, objective, limits);
       if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       this.goalState = AppServices.instance.goals.getState(this.sessionId, this.deviceId);
+      this.inputGeneration = this.inputSession.advance();
       this.setComposerDocument(emptyComposerDocument());
       this.closeContextSheet();
       this.contextSheetPage = 'main';
@@ -4711,6 +4724,7 @@ export struct TaskPageContent {
       if (adopting && this.isCurrentPageLifecycle(lifecycleGeneration)) this.sending = false;
     }
     // 点发送后当帧清空 composer；同一个 clientId 的 pending 气泡立即进入消息流。
+    this.inputGeneration = this.inputSession.advance();
     this.composerDocument = emptyComposerDocument();
     this.input = '';
     this.voiceDictation = false;
@@ -4728,7 +4742,7 @@ export struct TaskPageContent {
     this.collapseComposerAfterSend();
     if (deferForCreation || adopting) {
       this.refreshQueueState();
-      this.takeOverTailAfterSend();
+      this.takeOverTailAfterSend(reservedClientId);
       return;
     }
     this.sending = true;
@@ -4749,7 +4763,7 @@ export struct TaskPageContent {
         this.error = `消息未确认发送：${e.message}`;
       }
     });
-    this.takeOverTailAfterSend();
+    this.takeOverTailAfterSend(reservedClientId);
   }
 
   private canSendRichMessage(): boolean {
@@ -4828,6 +4842,7 @@ export struct TaskPageContent {
       AppServices.instance.messages.appendLocalSystemCard(sessionId, 'learn', data, deviceId);
       if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       this.incomingDelivery = null; this.incomingBlocked = false;
+      this.inputGeneration = this.inputSession.advance();
       this.setComposerDocument(emptyComposerDocument(), false);
       AppServices.instance.composerDrafts.clear(sessionId, deviceId);
       this.syncedDraft?.clear('sent');
@@ -5014,6 +5029,7 @@ export struct TaskPageContent {
         return;
       }
       // 先退出编辑态，再按正常投递通道重发（不解释本地 / 桌面命令，重发的是已捕获的原文）。
+      this.inputGeneration = this.inputSession.advance();
       this.finishMessageEdit();
       this.composerDocument = emptyComposerDocument();
       this.input = '';
@@ -5030,8 +5046,8 @@ export struct TaskPageContent {
       const target = this.session() ?? session;
       try {
         this.cancelArchiveForSend();
-        await AppServices.instance.inputQueue.enqueueDocument(deviceId, target, serialized, images, files);
-        if (onPage()) this.takeOverTailAfterSend();
+        const acceptedId = await AppServices.instance.inputQueue.enqueueDocument(deviceId, target, serialized, images, files);
+        if (acceptedId && onPage()) this.takeOverTailAfterSend(acceptedId);
       } catch (e) {
         // 未确认的消息留在队列里可重试，内容不丢。
         if (onPage()) this.error = `消息未确认发送：${e instanceof Error ? e.message : String(e)}`;
@@ -5585,6 +5601,7 @@ export struct TaskPageContent {
 
   private retryLoad(): void {
     this.loadFailed = false;
+    this.sendTail.review();
     this.initialScrolled = false;
     this.initialScrollSettling = true;
     this.initialScrollGeneration += 1;
@@ -5635,7 +5652,7 @@ export struct TaskPageContent {
     const source = sideChatVisibleMessages(this.session(),
       AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId));
     this.readingTail = taskReadingTail(source);
-    const messages = appendAutoResumePendingMessage(source, projection.autoResumePending);
+    let messages = appendAutoResumePendingMessage(source, projection.autoResumePending);
     const deliveredClientIds = new Set<string>();
     for (let i = 0; i < messages.length; i++) {
       if (messages[i].clientId.length > 0) deliveredClientIds.add(messages[i].clientId);
@@ -5647,6 +5664,7 @@ export struct TaskPageContent {
     } finally {
       this.reconcilingDeliveredClientIds = false;
     }
+    messages = AppServices.instance.inputQueue.mergeSettlingMessages(this.deviceId, this.sessionId, messages);
     this.syncAskFollowUpIndex(messages, projection.pendingQueue.map((queued: QueuedInputItem) => queued.clientId));
     const streaming = AppServices.instance.messages.isSessionStreaming(this.sessionId, this.deviceId);
     const builtItems = buildRenderItems(
@@ -6006,7 +6024,15 @@ export struct TaskPageContent {
         || !residentPaneAllowsPositioning(this.paneActive, this.paneResumePending)
         || !canFollowLatest(this.followingLatest, this.listTouchActive, this.loadingOlder,
           this.items.length > 0 || this.queueBubbles.length > 0)) return;
-      if (!this.holdOrAnchorLatestReply()) {
+      if (this.sendTail.active) {
+        const reply = this.latestAnchorableReply();
+        if (reply >= 0) {
+          const question = replyQuestionIndex(this.items, reply);
+          this.sendTail.observeReply(this.items[reply].key, question < 0 ? '' :
+            (this.items[question] as RenderMessageItem).message?.clientId ?? '');
+        }
+      }
+      if (this.sendTail.active || !this.holdOrAnchorLatestReply()) {
         this.listScroller.scrollToIndex(this.bottomSentinelListIndex(), false, ScrollAlign.END);
       }
     };
@@ -6026,16 +6052,17 @@ export struct TaskPageContent {
    * 只在发送被接受后调用；未被接受的失败发送不改变阅读位置。用户之后主动上翻
    * 仍是关闭跟随的来源，这里不做任何长期锁定。
    */
-  private takeOverTailAfterSend(): void {
-    this.anchoredReplyKey = '';
-    this.followingLatest = true;
-    this.hasNewMessages = false;
-    // 恢复默认尾窗，用户自己的新消息重新接管列表跟随意图。
-    this.historyReviewIntent = false;
-    this.initialHistoryAutofillRemaining = INITIAL_HISTORY_AUTOFILL_PAGES;
-    this.historyAnchorRestoreGeneration += 1;
-    this.pendingHistoryAnchorRestore = undefined;
-    this.loadingOlder = false;
+  private takeOverTailAfterSend(clientId: string = ''): void {
+    const previous = latestTurnReplyIndex(this.items);
+    this.sendTail.accepted(clientId, previous < 0 ? '' : this.items[previous].key);
+    this.messageFocusGeneration++;
+    this.routeMessageClientId = '';
+    this.initialScrolled = true;
+    this.initialScrollSettling = false;
+    this.listTouchActive = false;
+    this.listTouchPulledDown = false;
+    this.listTouchPushedUp = false;
+    this.jumpToLatest(false);
     this.followLatestSoon();
   }
 
@@ -6696,7 +6723,7 @@ export struct TaskPageContent {
     return '系统';
   }
 
-  private jumpToLatest(): void {
+  private jumpToLatest(animated: boolean = true): void {
     if (!this.paneActive) return;
     const reply = this.latestAnchorableReply();
     this.explicitReplyBottomKey = reply >= 0 ? this.items[reply].key : '';
@@ -6717,8 +6744,8 @@ export struct TaskPageContent {
     this.followScrollGeneration += 1;
     this.followScrollScheduled = false;
     this.followScrollTrailingRequested = false;
-    if (this.items.length > 0 || this.queueBubbles.length > 0) {
-      this.listScroller.scrollToIndex(this.bottomSentinelListIndex(), true, ScrollAlign.END);
+    if (this.readMessageListMounted && !this.paneResumePending && (this.items.length > 0 || this.queueBubbles.length > 0)) {
+      this.listScroller.scrollToIndex(this.bottomSentinelListIndex(), animated, ScrollAlign.END);
     }
   }
 
@@ -6970,6 +6997,7 @@ export struct TaskPageContent {
       this.listTouchPushedUp = false;
       return;
     }
+    if (!this.listTouchActive) return;
     if (event.type === TouchType.Move) {
       const deltaY = point.displayY - this.listTouchStartY;
       if (Math.abs(deltaY) > 8) {
@@ -6997,6 +7025,7 @@ export struct TaskPageContent {
           this.restoreReadingPending = false;
           this.initialScrolled = true;
           this.initialScrollSettling = false;
+          this.sendTail.review();
           this.followingLatest = false;
         }
         this.attemptAutoLoadEarlier();
@@ -7013,6 +7042,7 @@ export struct TaskPageContent {
     }
     if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
       this.listTouchActive = false;
+      if (this.sendTail.ready(this.paneActive, this.paneResumePending, this.listTouchActive)) this.followLatestSoon();
       const pendingAnchorRestore = this.pendingHistoryAnchorRestore;
       this.pendingHistoryAnchorRestore = undefined;
       if (pendingAnchorRestore !== undefined) pendingAnchorRestore();
@@ -7049,6 +7079,7 @@ export struct TaskPageContent {
     const keepFollowingLatest = initialAutofill
       && !this.historyReviewIntent && this.followingLatest;
     if (!keepFollowingLatest) {
+      this.sendTail.review();
       // 一旦由用户进入历史分页就视为正在阅读旧内容；分页锚定完成前后的流式
       // 更新都不能再把阅读位置抢回尾部。
       this.followingLatest = false;
@@ -7064,8 +7095,9 @@ export struct TaskPageContent {
     const sessionId = this.sessionId;
     this.historyLastAttemptCursor = requestCursor;
     this.loadingOlder = true;
+    const sendRevision = this.sendTail.revision;
     AppServices.instance.messages.loadOlder(deviceId, sessionId).then((added: number) => {
-      if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
+      if (!this.isCurrentPageLifecycle(lifecycleGeneration) || sendRevision !== this.sendTail.revision) return;
       // 网络等待期间用户仍可能滚动；必须在响应落地、刷新投影前采集此刻的阅读点，
       // 不能用发请求时的旧位置把用户拉回去。
       const previousVisibleRenderIndex = firstVisibleMessageRenderIndex(
@@ -7611,6 +7643,7 @@ export struct TaskPageContent {
       }
     }
     if (index < 0) return;
+    this.sendTail.review();
     this.followingLatest = false;
     this.focusedSearchItemKey = hit.itemKey;
     this.listScroller.scrollToIndex(this.renderListIndex(index), true, ScrollAlign.CENTER);
@@ -11123,7 +11156,11 @@ export struct TaskPageContent {
         .id(this.sourceFocusNodeId(''))
         .cachedCount(3, true)
         .maintainVisibleContentPosition(true)
-        .onAppear((): void => { this.readMessageListMounted = true; this.syncTaskRead(); })
+        .onAppear((): void => {
+          this.readMessageListMounted = true;
+          this.syncTaskRead();
+          if (this.sendTail.active) this.followLatestSoon();
+        })
         .onDisAppear((): void => { this.readMessageListMounted = false; this.taskReadDwell.stop(); })
         .onScrollIndex((start: number, end: number, _center: number) => {
           if (!this.paneActive) return;
@@ -11323,6 +11360,8 @@ export struct TaskPageContent {
           .onClick((): void => { if (!this.incomingDraftRestored) this.restoreComposerDraft(); else void this.consumeIncomingShare(); })
       }
       ConversationComposer({
+        inputGeneration: this.inputGeneration,
+        acceptsInput: (generation: number): boolean => this.inputSession.accepts(generation),
         voiceAvailable: voiceInputVisible(AppServices.instance.auth.isLoggedIn, this.voiceInputEnabled),
         voiceEndCueAllowed: this.voiceEndCueAllowed,
         voicePhase: this.voiceAskId ? VoicePhase.Idle : this.voicePhase,

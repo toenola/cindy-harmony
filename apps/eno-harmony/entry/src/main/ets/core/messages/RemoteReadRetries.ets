@@ -3,15 +3,21 @@ export class RemoteReadRetries {
   private timers: Map<string, number> = new Map();
   private attempts: Map<string, number> = new Map();
 
+  private delays: number[];
+
+  constructor(delays: number[] = [2000, 4000, 8000]) {
+    this.delays = delays;
+  }
+
   schedule(key: string, isCurrent: () => boolean, retry: () => void): void {
     if (this.timers.has(key) || !isCurrent()) return;
     const attempt = this.attempts.get(key) ?? 0;
-    if (attempt >= 3) return;
+    if (attempt >= this.delays.length) return;
     this.attempts.set(key, attempt + 1);
     const timer = setTimeout(() => {
       this.timers.delete(key);
       if (isCurrent()) retry(); else this.cancel(key);
-    }, 2000 * Math.pow(2, attempt));
+    }, this.delays[attempt]);
     this.timers.set(key, timer);
   }
 

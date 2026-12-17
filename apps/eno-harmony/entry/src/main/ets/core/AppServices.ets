@@ -534,6 +534,8 @@ export class AppServices {
     });
     this.messages.attach(this.client);
     this.inputQueue.attach(this.client);
+    this.inputQueue.refreshSettlingHistory = (device: string, session: string): Promise<boolean> =>
+      this.messages.refreshHistoryView(device, session, this.messages.historyReadLease(device, session));
     this.interactions.attach(this.client);
     this.goals.attach(this.client);
     this.messages.setLinkOpener((deviceId: string) => this.openLink(deviceId));
@@ -1656,6 +1658,7 @@ export class AppServices {
    */
   onAppBackground(): void {
     this.appInForeground = false;
+    this.linkOperations.clear();
     this.newSessionCreations.setForeground(false);
     this.messages.setForeground(false);
     this.voiceCall.background();
@@ -1777,6 +1780,7 @@ export class AppServices {
         this.orca.clearActivity();
         this.queuePresence.clear();
         this.routingStore.setScope('', this.linkGeneration);
+        this.linkOperations.clear();
         this.linkedDevices.clear();
         this.taskProjectOrder.resetConnectionFence();
         this.taskProjectAliases.resetConnection();
@@ -1807,6 +1811,7 @@ export class AppServices {
     events.onLinkClosed = (deviceId: string, reason: string) => {
       this.voiceCall.disconnected(deviceId);
       this.pluginEngines.invalidate(deviceId);
+      this.linkOperations.delete(deviceId);
       this.linkedDevices.delete(deviceId);
       this.tasks.setOrcaWorkerActivityHost(deviceId, false);
       this.tasks.clearOrcaTeamActivity(deviceId);

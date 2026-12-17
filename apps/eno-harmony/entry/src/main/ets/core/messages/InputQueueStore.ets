@@ -19,7 +19,7 @@ import { InputOutboxFilePort, PersistedInput, PersistentInputOutbox } from './Pe
 import { fastModeWireValue } from '../tasks/ModelSpeed';
 import { DlClient, DlError, DlInvokeOptions, isSafeUnsentDlError } from '../device-link/DlClient';
 import { RemoteImageRef, RemoteSerializedAttachment } from '../attachments/AttachmentModels';
-import { RemoteSession, readBool, readObj, readStr, recordOrEmpty, safeErrorMessage } from '../tasks/TaskModels';
+import { RemoteMessage, RemoteSession, readBool, readObj, readStr, recordOrEmpty, safeErrorMessage } from '../tasks/TaskModels';
 import { unwrapInvokeResult } from '../tasks/TaskStore';
 import { buildPersistedUserContent } from './MessageStore';
 import { extractMobileSessionReferences, prepareMobileQueuedSessionReferences,
@@ -131,6 +131,7 @@ export class InputProjectionState {
   sessionId: string = '';
   pendingQueue: QueuedInputItem[] = [];
   steeringQueueClientIds: string[] = [];
+  withdrawnQueueClientIds: string[] = [];
   queuePaused: boolean = false;
   queueExpanded: boolean = false;
   queueInteractionLocks: string[] = [];
@@ -186,6 +187,16 @@ export function isQueueEffectivelyPaused(projection: InputProjectionState): bool
 
 export function hasBlockingQueueInteractionLock(projection: InputProjectionState): boolean {
   return projection.queueInteractionLocks.some((lock: string): boolean => lock !== 'execution-pause');
+}
+
+class SettlingAnchor {
+  before: string = '';
+  after: Set<string> = new Set();
+}
+
+function settlingIdentity(row: RemoteMessage): string {
+  if (row.toolUseId) return row.role + ':' + row.toolUseId;
+  return row.clientId || row.id;
 }
 
 class LocalInputDelivery {
@@ -439,6 +450,7 @@ export function parseInputProjection(
       if (state.unsentInputs.length === 4) break;
     }
   }
+  state.withdrawnQueueClientIds = readStringArray(raw['withdrawnQueueClientIds']);
   state.steeringQueueClientIds = readStringArray(raw['steeringQueueClientIds']);
   state.queuePaused = readBool(raw, 'queuePaused', false);
   state.queueExpanded = readBool(raw, 'queueExpanded', false);
@@ -538,7 +550,7 @@ export class InputQueueStore {
   private uploadFiles?: CreationAttachmentFiles;
   private uploads: Map<string, NewSessionAttachments> = new Map();
   hasBackgroundSend(): boolean {
-    if (this.preparingUploads.size || this.enqueueingClientIds.size || this.settlingBySession.size) return true;
+    if (this.preparingUploads.size || this.enqueueingClientIds.size || this.settlingExpiryTimers.size) return true;
     for (const rows of [this.connectionWaitingBySession, this.deferredBySession]) {
       for (const items of rows.values()) {
         if (items.some((item: QueuedInputItem): boolean => !this.failedByClientId.has(item.clientId))) return true;
@@ -645,8 +657,9 @@ export class InputQueueStore {
   private failedByClientId: Map<string, string> = new Map();
   /** 已从权威队列派发、等待正式 messages:created 回流的条目。 */
   private settlingBySession: Map<string, QueuedInputItem[]> = new Map();
-  /** settling 最多保留 10 秒；消息 push 丢失时不能永久显示“正在同步”。 */
-  private settlingAddedAtByClientId: Map<string, number> = new Map();
+  scheduleSettlingRead: (callback: () => void, delay: number) => number = (callback: () => void, delay: number): number => setTimeout(callback, delay);
+  refreshSettlingHistory?: (deviceId: string, sessionId: string) => Promise<boolean>;
+  private settlingAnchors: Map<string, SettlingAnchor> = new Map();
   private settlingExpiryTimers: Map<string, number> = new Map();
   /** 新任务尚未完成 create + 首条 enqueue 时，本地承接后续消息的 FIFO outbox。 */
   private deferredBySession: Map<string, QueuedInputItem[]> = new Map();
@@ -1208,13 +1221,6 @@ export class InputQueueStore {
     if (sourceDeviceId.length > 0) this.rememberSessionDevice(sourceDeviceId, projection.sessionId);
     this.bumpAuthorityEpoch(projection.sessionId);
     this.applyProjectionState(projection.sessionId, projection, sourceDeviceId);
-    this.reconcileTransientState(projection);
-    this.recordRemoteEvidence(
-      projection.sessionId,
-      projection.pendingQueue.map((item: QueuedInputItem) => item.clientId)
-        .concat(projection.unsentInputs.map((row: UnsentInput): string => row.item.clientId)),
-      false,
-    );
     this.notify();
   }
 
@@ -1317,7 +1323,8 @@ export class InputQueueStore {
   ): void {
     const ownerDeviceId = deviceId || this.sessionDevices.get(sessionId) || '';
     if (!this.allowsUnsent(ownerDeviceId)) next.unsentInputs = [];
-    const retained = new Set<string>();
+    const retained = new Set<string>(next.withdrawnQueueClientIds);
+    for (const id of next.withdrawnQueueClientIds) this.clearSettlingClock(id);
     for (const row of next.unsentInputs) {
       const id = row.item.clientId;
       retained.add(id);
@@ -1341,6 +1348,19 @@ export class InputQueueStore {
     const known = previous?.clearBoundaryMs;
     if (next.clearBoundaryMs === undefined) next.clearBoundaryMs = known;
     else if (typeof known === 'number') next.clearBoundaryMs = Math.max(known, next.clearBoundaryMs ?? 0);
+    if (typeof next.clearBoundaryMs === 'number' && next.clearBoundaryMs !== known) {
+      const boundary = next.clearBoundaryMs;
+      const retainedRows = (this.settlingBySession.get(sessionId) ?? []).filter((item: QueuedInputItem): boolean => {
+        if (Date.parse(item.createdAt) <= boundary) {
+          this.clearSettlingClock(item.clientId);
+          return false;
+        }
+        return true;
+      });
+      if (retainedRows.length) this.settlingBySession.set(sessionId, retainedRows);
+      else this.settlingBySession.delete(sessionId);
+    }
+    const failed: QueuedInputItem[] = [];
     if (previous !== undefined && previous.pendingQueue.length > 0) {
       const nextIds = new Set<string>();
       for (let i = 0; i < next.pendingQueue.length; i++) nextIds.add(next.pendingQueue[i].clientId);
@@ -1363,12 +1383,20 @@ export class InputQueueStore {
         const existing = this.settlingBySession.get(sessionId) ?? [];
         const merged = existing.slice();
         for (let i = 0; i < vanished.length; i++) {
+          const id = vanished[i].clientId;
+          if (next.deliveryReceipts.some((receipt: InputDeliveryReceipt): boolean =>
+            receipt.clientId === id && receipt.state === 'removed')) continue;
+          if (typeof next.clearBoundaryMs === 'number' && Date.parse(vanished[i].createdAt) <= next.clearBoundaryMs) continue;
+          if (this.failedByClientId.has(id)) {
+            failed.push(vanished[i]);
+            continue;
+          }
           if (!merged.some((item: QueuedInputItem) => item.clientId === vanished[i].clientId)) {
             merged.push(vanished[i]);
             this.noteSettlingAdded(deviceId, sessionId, vanished[i].clientId);
           }
         }
-        this.settlingBySession.set(sessionId, merged);
+        if (merged.length) this.settlingBySession.set(sessionId, merged);
       }
     }
     let removalResolved = false;
@@ -1387,6 +1415,14 @@ export class InputQueueStore {
     });
     this.projections.set(sessionId, next);
     if (ownerDeviceId) this.removeOutboxIfHostOwns(ownerDeviceId, sessionId, next);
+    this.reconcileTransientState(next);
+    this.recordRemoteEvidence(
+      sessionId,
+      next.pendingQueue.map((item: QueuedInputItem) => item.clientId)
+        .concat(next.unsentInputs.map((row: UnsentInput): string => row.item.clientId)),
+      false,
+    );
+    if (failed.length) next.pendingQueue = next.pendingQueue.concat(failed);
     if (removalResolved) void this.pumpDeferred(sessionId);
   }
 
@@ -1751,7 +1787,7 @@ export class InputQueueStore {
     this.readRetries.clear();
     this.projections.clear();
     this.settlingBySession.clear();
-    this.settlingAddedAtByClientId.clear();
+    this.settlingAnchors.clear();
     this.settlingExpiryTimers.forEach((timer: number) => clearTimeout(timer));
     this.settlingExpiryTimers.clear();
     this.deferredBySession.clear();
@@ -2805,13 +2841,6 @@ export class InputQueueStore {
     if (this.captureAuthorityEpoch(sessionId) !== expectedEpoch) return false;
     this.bumpAuthorityEpoch(sessionId);
     this.applyProjectionState(sessionId, projection, deviceId);
-    this.reconcileTransientState(projection);
-    this.recordRemoteEvidence(
-      sessionId,
-      projection.pendingQueue.map((item: QueuedInputItem) => item.clientId)
-        .concat(projection.unsentInputs.map((row: UnsentInput): string => row.item.clientId)),
-      false,
-    );
     return true;
   }
 
@@ -3287,34 +3316,70 @@ export class InputQueueStore {
     this.notify();
   }
 
+  mergeSettlingMessages(deviceId: string, sessionId: string, messages: RemoteMessage[]): RemoteMessage[] {
+    const settling = this.settlingBySession.get(sessionId);
+    if (!settling?.length || !this.sessionDeviceMatches(sessionId, deviceId)) return messages;
+    const rows = messages.slice();
+    let limit = messages.length;
+    for (let i = settling.length - 1; i >= 0; i--) {
+      const item = settling[i];
+      if (rows.some((row: RemoteMessage): boolean => row.clientId === item.clientId)) continue;
+      const message = new RemoteMessage();
+      message.sessionId = sessionId;
+      message.id = item.clientId;
+      message.clientId = item.clientId;
+      message.role = 'user';
+      message.localOnly = true;
+      message.createdAt = item.createdAt;
+      const content: Record<string, Object> = {};
+      content['text'] = queuedInputDisplayText(item);
+      content['images'] = item.images;
+      content['files'] = item.files;
+      message.content = content;
+      const anchor = this.settlingAnchors.get(item.clientId);
+      let position = limit;
+      if (anchor) {
+        const previous = anchor.before ? messages.findIndex((row: RemoteMessage): boolean =>
+          settlingIdentity(row) === anchor.before) : -1;
+        if (previous >= 0) position = Math.min(previous + 1, limit);
+        else {
+          const next = messages.findIndex((row: RemoteMessage): boolean =>
+            row.agentMeta['replyToClientId'] === item.clientId || anchor.after.has(settlingIdentity(row)));
+          if (next >= 0) position = Math.min(next, limit);
+        }
+      }
+      const current = new SettlingAnchor();
+      if (position > 0) current.before = settlingIdentity(messages[position - 1]);
+      for (let j = position; j < messages.length; j++) {
+        const identity = settlingIdentity(messages[j]);
+        if (identity) current.after.add(identity);
+      }
+      this.settlingAnchors.set(item.clientId, current);
+      rows.splice(position, 0, message);
+      limit = position;
+    }
+    return rows;
+  }
+
   private noteSettlingAdded(deviceId: string, sessionId: string, clientId: string): void {
-    if (clientId.length === 0 || this.settlingAddedAtByClientId.has(clientId)) return;
-    this.settlingAddedAtByClientId.set(clientId, Date.now());
-    const timer = setTimeout(() => {
+    if (!clientId || this.settlingExpiryTimers.has(clientId)) return;
+    const timer = this.scheduleSettlingRead((): void => {
       this.settlingExpiryTimers.delete(clientId);
-      const addedAt = this.settlingAddedAtByClientId.get(clientId) ?? 0;
-      if (addedAt === 0 || Date.now() - addedAt < SETTLING_WINDOW_MS) return;
-      if (deviceId.length > 0 && !this.sessionDeviceMatches(sessionId, deviceId)) {
+      if (this.localDeliveries.get(sessionId)?.get(clientId)?.deviceId === deviceId) {
+        if (this.sessionDeviceMatches(sessionId, deviceId)) void this.refreshSettlingHistory?.(deviceId, sessionId);
+      } else {
+        const remaining = (this.settlingBySession.get(sessionId) ?? []).filter((item: QueuedInputItem): boolean => item.clientId !== clientId);
+        if (remaining.length) this.settlingBySession.set(sessionId, remaining);
+        else this.settlingBySession.delete(sessionId);
         this.clearSettlingClock(clientId);
-        return;
       }
-      const settling = this.settlingBySession.get(sessionId) ?? [];
-      const next = settling.filter((item: QueuedInputItem) => item.clientId !== clientId);
-      if (next.length === settling.length) {
-        this.clearSettlingClock(clientId);
-        return;
-      }
-      if (next.length > 0) this.settlingBySession.set(sessionId, next);
-      else this.settlingBySession.delete(sessionId);
-      this.clearSettlingClock(clientId);
-      this.pruneConfirmedInputDeliveries(sessionId);
       this.notify();
     }, SETTLING_WINDOW_MS);
     this.settlingExpiryTimers.set(clientId, timer);
   }
 
   private clearSettlingClock(clientId: string): void {
-    this.settlingAddedAtByClientId.delete(clientId);
+    this.settlingAnchors.delete(clientId);
     const timer = this.settlingExpiryTimers.get(clientId);
     if (timer !== undefined) clearTimeout(timer);
     this.settlingExpiryTimers.delete(clientId);
