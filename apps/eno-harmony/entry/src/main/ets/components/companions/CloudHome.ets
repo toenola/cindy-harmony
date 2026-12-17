@@ -9,6 +9,10 @@ import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
 import { WallpaperLayer, WallpaperControl } from '../WallpaperLayer';
 import { wallpaperKey } from '../../core/settings/WallpaperStore';
 import { uiSheetOptions } from '../common/UiOverlay';
+import { UiActionButton, UiSheetPrimaryButton } from '../common/UiActions';
+import { GlassListDivider } from '../common/GlassListDivider';
+import { UiCard, UiListRow } from '../common/UiList';
+import { UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 
 interface Target { deviceId: string; name: string; online: boolean; outdated?: boolean }
 interface MoveResult { ok: boolean; code?: string; oversizedSkill?: Object }
@@ -21,6 +25,7 @@ export struct CloudHomeControl {
   @Prop @Watch('delayGuide') stalled: boolean = false;
   @Prop guide: boolean = false;
   @Prop available: boolean = true;
+  onOpen?: () => void;
   onArrived: (row: TeammateRosterEntry) => void = () => {};
   @State shown: boolean = false;
   @State prompted: boolean = false;
@@ -32,21 +37,37 @@ export struct CloudHomeControl {
     this.prompted = false;
     if (this.guide && this.stalled) this.timer = setTimeout(() => { this.prompted = true; }, 15000);
   }
+  private open(): void {
+    if (this.onOpen !== undefined) this.onOpen();
+    else this.shown = true;
+  }
   @Builder
   panel() {
-    HomeTargets({ botId: this.botId, deviceId: this.deviceId, cloudOnly: this.cloudOnly,
-      onArrived: (row: TeammateRosterEntry) => { this.shown = false; this.onArrived(row); } })
+    Scroll() {
+      HomeTargets({ botId: this.botId, deviceId: this.deviceId, cloudOnly: this.cloudOnly,
+        onArrived: (row: TeammateRosterEntry) => { this.shown = false; this.onArrived(row); } })
+        .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
+    }.width('100%').height('100%').align(Alignment.Top)
   }
   build() {
     if (this.shown || (this.available && (!this.guide || this.prompted))) {
-      Button($r('app.string.vh_home')).onClick(() => { this.shown = true; })
-        .bindSheet($$this.shown, this.panel(), uiSheetOptions($r('app.string.vh_home'), () => { this.shown = false; }, SheetSize.LARGE))
+      Column() {
+        if (this.guide) {
+          UiActionButton({ label: $r('app.string.vh_home'), onAction: () => this.open() })
+        } else {
+          UiListRow({ label: $r('app.string.vh_home'), showChevron: true, onRowClick: () => this.open() })
+        }
+      }
+      .width('100%')
+      .padding(this.guide ? UI_SPACE_INLINE : 0)
+      .bindSheet($$this.shown, this.panel(), uiSheetOptions($r('app.string.vh_home'), () => { this.shown = false; },
+        SheetSize.MEDIUM, { detents: [SheetSize.MEDIUM, SheetSize.LARGE] }))
     }
   }
 }
 
 @Component
-struct HomeTargets {
+export struct HomeTargets {
   botId: string = '';
   deviceId: string = '';
   cloudOnly: boolean = false;
@@ -145,31 +166,55 @@ struct HomeTargets {
     if (Date.now() >= until) this.phase = 'timeout';
     else if (this.current()) this.timer = setTimeout(() => { void this.check(until); }, 5000);
   }
+  private locked(): boolean { return this.busy || this.phase === 'waiting' || this.phase === 'timeout'; }
+
+  private choose(item: Target): void {
+    if (this.locked()) return;
+    this.selected = item;
+    this.phase = '';
+    this.note = '';
+  }
+
+  @Builder
+  status(text: ResourceStr, loading: boolean) {
+    Row({ space: UI_SPACE_INLINE }) {
+      if (loading) { LoadingProgress().width(20).height(20).color($r('app.color.text_secondary')) }
+      Text(text).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+  }
+
   build() {
-    Scroll() {
-      Column({ space: 14 }) {
-        if (this.busy) { LoadingProgress().width(32) }
-        if (this.note) { Text(this.note) }
-        if (this.phase === 'waiting' || this.phase === 'timeout') {
-          Text($r('app.string.vh_waiting'))
-          if (this.phase === 'timeout') { Button($r('app.string.vh_continue')).onClick(() => this.startWait()) }
-        } else if (this.selected) {
-          Text(this.selected.name || this.selected.deviceId)
-          if (this.selected.outdated) { Text($r('app.string.vh_limited')) }
-          if (this.phase === 'busy') {
-            Button($r('app.string.vh_wait')).onClick(() => { void this.move('wait'); })
-            Button($r('app.string.vh_stop')).onClick(() => { void this.move('stop'); })
-          } else {
-            Button($r('app.string.vh_confirm')).onClick(() => { void this.move(); })
-          }
-          Button($r('app.string.vh_cancel')).onClick(() => { this.selected = null; this.phase = ''; })
-        } else {
-          ForEach(this.targets, (item: Target) => {
-            Button(item.name || item.deviceId).onClick(() => { this.selected = item; })
+    Column({ space: UI_SPACE_PAGE }) {
+      if (this.targets.length > 0) {
+        UiCard({ inset: 0, outlined: true }) {
+          ForEach(this.targets, (item: Target, index: number) => {
+            if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+            UiListRow({ label: item.name || item.deviceId, detail: item.outdated ? $r('app.string.vh_limited') : undefined,
+              checkedRow: this.selected?.deviceId === item.deviceId, showUnselectedIndicator: true,
+              rowEnabled: !this.locked(), onRowClick: () => this.choose(item) })
           }, (item: Target) => JSON.stringify([item.deviceId, item.name, item.outdated]))
         }
-      }.enabled(!this.busy).width('100%').padding(16)
-    }
+      } else if (this.busy) {
+        LoadingProgress().width(32).height(32).color($r('app.color.text_secondary'))
+      }
+      if (this.note) { this.status(this.note, false) }
+      if (this.phase === 'waiting' || this.phase === 'timeout') {
+        this.status($r('app.string.vh_waiting'), this.phase === 'waiting')
+        if (this.phase === 'timeout') {
+          UiSheetPrimaryButton({ label: $r('app.string.vh_continue'), onAction: () => this.startWait() })
+        }
+      } else if (this.phase === 'busy') {
+        UiCard({ inset: 0, outlined: true }) {
+          UiListRow({ label: $r('app.string.vh_wait'), rowEnabled: !this.busy, onRowClick: () => { void this.move('wait'); } })
+          GlassListDivider({ start: UI_SPACE_PAGE })
+          UiListRow({ label: $r('app.string.vh_stop'), destructive: true, rowEnabled: !this.busy,
+            onRowClick: () => { void this.move('stop'); } })
+        }
+      } else if (this.targets.length > 0) {
+        UiSheetPrimaryButton({ label: $r('app.string.vh_confirm'), actionEnabled: this.selected !== null && !this.busy,
+          onAction: () => { void this.move(); } })
+      }
+    }.width('100%')
   }
 }
 
@@ -235,15 +280,20 @@ export struct CloudHistory {
       if (this.actor) { WallpaperLayer({ buddyKey: wallpaperKey(this.actor.externalId) }) }
       Column({ space: 10 }) {
         if (this.actor) {
-          Text(this.actor.name).fontSize(18)
-          WallpaperControl({ buddyKey: wallpaperKey(this.actor.externalId) })
-          if (this.actor.homeDeviceId) {
-            CloudHomeControl({ cloudOnly: true, botId: this.actor.externalId, deviceId: this.actor.homeDeviceId, onArrived: this.onArrived })
+          Text(this.actor.name).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary')).width('100%')
+          UiCard({ inset: 0, outlined: true }) {
+            WallpaperControl({ buddyKey: wallpaperKey(this.actor.externalId) })
+            if (this.actor.homeDeviceId) {
+              GlassListDivider({ start: UI_SPACE_PAGE })
+              CloudHomeControl({ cloudOnly: true, botId: this.actor.externalId, deviceId: this.actor.homeDeviceId, onArrived: this.onArrived })
+            }
           }
         }
         if (this.busy) { LoadingProgress().width(32) }
         else if (this.failed || this.more) {
-          Button(this.failed ? $r('app.string.vh_retry') : $r('app.string.vh_earlier')).onClick(() => { void this.load(); })
+          UiActionButton({ label: this.failed ? $r('app.string.vh_retry') : $r('app.string.vh_earlier'),
+            onAction: () => { void this.load(); } })
         }
         List({ space: 12, scroller: this.scroller }) {
           ForEach(this.rows, (msg: ChatMessage) => {
@@ -252,7 +302,7 @@ export struct CloudHistory {
                 Text(msg.author.name).fontSize(13).fontColor($r('app.color.text_secondary'))
                 if (this.textFor(msg)) { Text(this.textFor(msg)).copyOption(CopyOptions.LocalDevice) }
                 ForEach(msg.content.filter((block: ChatBlock) => !!block.mediaId), (block: ChatBlock) => {
-                  Button($r('app.string.vh_media_open')).onClick(() => { void this.openMedia(block.mediaId!); })
+                  UiActionButton({ label: $r('app.string.vh_media_open'), onAction: () => { void this.openMedia(block.mediaId!); } })
                 }, (block: ChatBlock, index: number) => JSON.stringify([block.mediaId, index]))
               }.alignItems(HorizontalAlign.Start)
             }

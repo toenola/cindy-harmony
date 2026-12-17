@@ -3,6 +3,8 @@ import { CompanionProfileArtifacts } from './companions/CompanionProfileArtifact
 import { CompanionChannelTasks } from './companions/CompanionChannelTasks';
 import { CompanionMessageSearchEntry } from './companions/CompanionMessageSearchEntry';
 import { CompanionReplyTargetSetting } from './companions/CompanionReplyTargetSetting';
+import { HomeTargets } from './companions/CloudHome';
+import { WallEditor } from './WallpaperLayer';
 import { CompanionMemoryPage } from './companions/CompanionMemoryPage';
 import { CompanionMemoryHandle } from '../core/tasks/CompanionMemory';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
@@ -31,7 +33,11 @@ export struct TeammateSettingsPanel {
   @Prop @Watch('connectionChanged') deviceDisabled: boolean = false;
   @Prop @Watch('backRequested') backSignal: number = 0;
   @Prop @Watch('closeRequested') closeSignal: number = 0;
+  @Prop homeBot: string = '';
+  @Prop wallKey: string = '';
+  @Prop taskActionsVisible: boolean = false;
   @BuilderParam taskActions: () => void = this.emptyContent;
+  onHomeArrived: (row: TeammateRosterEntry) => void = () => {};
   onClose: () => void = () => {};
   onDeleted: () => void = () => {};
   onOpenTask: (device: string, session: string) => void = () => {};
@@ -270,6 +276,8 @@ export struct TeammateSettingsPanel {
     if (page === 'saved-memory') return this.copy('companion_mem_entries');
     if (page === 'artifacts') return this.copy('companion_artifacts_title');
     if (page === 'channels') return this.copy('companion_channels_title');
+    if (page === 'wallpaper') return this.copy('vh_wall');
+    if (page === 'home-device') return this.copy('vh_home');
     if (page === 'profile') return this.copy('v138_profile');
     if (page === 'memory') return this.copy('v138_memory');
     if (page === 'models') return this.copy('v138_models');
@@ -298,6 +306,16 @@ export struct TeammateSettingsPanel {
       if (this.row !== undefined) TeammateAvatar({ teammate: this.row, online: !this.deviceDisabled, diameter: 44 })
       Text(this.name()).fontColor($r('app.color.text_primary')).fontWeight(FontWeight.Medium).maxLines(2)
     }.width('100%').padding(12)
+    if (this.wallKey || this.homeBot) {
+      GlassCard() {
+        if (this.wallKey) this.settingsRow('wallpaper')
+        if (this.wallKey && this.homeBot) GlassListDivider({ start: UI_SPACE_PAGE })
+        if (this.homeBot) this.settingsRow('home-device')
+      }
+    }
+    if (this.taskActionsVisible) {
+      GlassCard() { this.taskActions() }
+    }
     if (this.root !== undefined) {
       GlassCard() {
         this.settingsRow('profile')
@@ -395,8 +413,11 @@ export struct TeammateSettingsPanel {
         }.width('100%').justifyContent(FlexAlign.End).padding(12)
       }
     } else if (this.page === 'home') {
-      this.taskActions()
       this.home()
+    } else if (this.page === 'wallpaper') {
+      WallEditor({ buddyKey: this.wallKey, close: () => this.open('home') })
+    } else if (this.page === 'home-device') {
+      HomeTargets({ botId: this.homeBot, deviceId: this.deviceId, onArrived: this.onHomeArrived })
     } else if (this.page === 'saved-memory') {
       if (this.memoryList()) CompanionMemoryPage({ deviceId: this.deviceId, listResourceId: this.memoryList(), botName: this.name(),
         binding: JSON.stringify([this.epoch, this.deviceId, this.row?.id ?? '']), online: !this.deviceDisabled,

@@ -3,9 +3,9 @@ import { TaskTag } from '../core/tasks/homeActions';
 import { tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { UI_SPACE_PAGE } from '../components/UiKit';
 import { PARTNER_PANEL_ROWS, PartnerPanelRow, homeTeammateKey, taskRelativeTime, taskRightStatusLabelKey } from './TaskListPresentation';
-import { WallpaperControl, WallpaperLayer } from '../components/WallpaperLayer';
+import { WallpaperLayer } from '../components/WallpaperLayer';
 import { WallpaperStore, wallpaperKey } from '../core/settings/WallpaperStore';
-import { CloudHomeControl } from '../components/companions/CloudHome';
+import { CloudHomeControl, HomeTargets } from '../components/companions/CloudHome';
 import { ChatActor } from '../core/chat/ChatModels';
 import { SessionPrLinks } from '../components/SessionPrLinks';
 import { TaskArchiveUndoNotice } from '../components/TaskArchiveUndoNotice';
@@ -929,6 +929,7 @@ export struct TaskPageContent {
   @State private cloudHomeBot: string = '';
   @State private isCloudHome: boolean = false;
   @State private cloudHomeStalled: boolean = false;
+  @State private homeDeviceOpen: boolean = false;
   @State private teammateOnline: boolean = false;
   @State private teammateDeviceName: string = '';
   private messageDataSource: RenderItemDataSource = new RenderItemDataSource();
@@ -8444,10 +8445,7 @@ export struct TaskPageContent {
       this.messageArea()
       if (this.cloudHomeBot && this.paneActive) {
         CloudHomeControl({ botId: this.cloudHomeBot, deviceId: this.deviceId, available: this.isCloudHome, guide: true, stalled: this.cloudHomeStalled,
-          onArrived: (row: TeammateRosterEntry): void => {
-            void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage',
-              params: { deviceId: row.deviceId, sessionId: row.session.id } });
-          } })
+          onOpen: (): void => { this.homeDeviceOpen = true; } })
       }
       this.sideChatSummary()
 
@@ -9171,13 +9169,6 @@ export struct TaskPageContent {
 
   @Builder
   teammateSettingsTaskActions() {
-    if (this.taskWallKey) {
-      WallpaperControl({ buddyKey: this.taskWallKey })
-    }
-    if (this.cloudHomeBot) {
-      CloudHomeControl({ botId: this.cloudHomeBot, deviceId: this.deviceId, available: this.isCloudHome,
-        onArrived: (row: TeammateRosterEntry) => this.openCompanionResourceAfterSettings(row.deviceId, row.session.id) })
-    }
     if (this.headerFolderInMenu() && this.headerFolderVisible()) {
       UiSheetActionRow({ label: $r('app.string.task_detail_folder'), symbol: $r('sys.symbol.folder'),
         onAction: (): void => this.openHeaderFolderFromMenu() })
@@ -9195,6 +9186,11 @@ export struct TaskPageContent {
   @Builder
   teammateSettingsBody() {
     TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled,
+        homeBot: this.isCloudHome ? this.cloudHomeBot : '',
+        onHomeArrived: (row: TeammateRosterEntry) => this.openCompanionResourceAfterSettings(row.deviceId, row.session.id),
+        wallKey: this.taskWallKey,
+        taskActionsVisible: (this.headerFolderInMenu() && this.headerFolderVisible())
+          || (this.session()?.source === 'side-chat' && !!this.session()?.parentSessionId),
         taskActions: (): void => { this.teammateSettingsTaskActions(); },
         closeSignal: this.teammateSettingsCloseSignal, backSignal: this.teammateSettingsBackSignal,
         onDeleted: () => this.leaveDeletedCompanionAfterSettings(), onClose: () => { this.closeSessionActions(); },
@@ -9895,6 +9891,7 @@ export struct TaskPageContent {
     if (this.workerCreateOpen) return 'worker-create';
     if (this.questionNavigatorOpen) return 'questions';
     if (this.topicsOpen) return 'companion-topics';
+    if (this.homeDeviceOpen) return 'home-device';
     if (this.sideChatPickerOpen) return 'side-chats';
     if (this.workdirBrowserOpen) return 'folder';
     if (this.sessionRenameMode) return 'rename';
@@ -9920,6 +9917,7 @@ export struct TaskPageContent {
     switch (this.activePaneSheet()) {
       case 'memory-entry': this.memoryEntryCloseSignal += 1; break;
       case 'companion-topics': this.topicsOpen = false; break;
+      case 'home-device': this.homeDeviceOpen = false; break;
       case 'side-chats': this.sideChatPickerOpen = false; break;
       case 'worker-create': this.workerCreateOpen = false; break;
       case 'usage': this.closeUsageDetails(); break;
@@ -9941,6 +9939,7 @@ export struct TaskPageContent {
   private paneSheetTitle(): ResourceStr {
     switch (this.activePaneSheet()) {
       case 'companion-topics': return $r('app.string.link162_indexTitle');
+      case 'home-device': return $r('app.string.vh_home');
       case 'side-chats': return $r('app.string.v142_side_title');
       case 'worker-create': return this.v12String(this.workerEntry()?.isLead ? 'v143_ui_worker_create_title' : 'v143_ui_worker_enable_title');
       case 'questions': return this.v12String('v143_ui_question_title');
@@ -10208,6 +10207,11 @@ export struct TaskPageContent {
     if (this.activePaneSheet() === 'companion-topics') {
       CompanionTopics({ device: this.deviceId, topics: this.companionTopics ?? [],
         select: (topic: CompanionTopic): void => this.selectCompanionTopic(topic) })
+    } else if (this.activePaneSheet() === 'home-device') {
+      HomeTargets({ botId: this.cloudHomeBot, deviceId: this.deviceId, onArrived: (row: TeammateRosterEntry): void => {
+        this.openCompanionResourceAfterSettings(row.deviceId, row.session.id);
+        this.homeDeviceOpen = false;
+      } }).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
     } else if (this.activePaneSheet() === 'side-chats') {
       this.sideChatPickerBody()
     } else if (this.activePaneSheet() === 'questions') {

@@ -29,6 +29,26 @@ export struct UiActionButton {
   }
 }
 
+@Component
+export struct UiSheetPrimaryButton {
+  @Require @Prop label: ResourceStr = '';
+  @Prop actionEnabled: boolean = true;
+  onAction: () => void = () => {};
+
+  build() {
+    Button(this.label, { type: ButtonType.Capsule })
+      .width('100%')
+      .height(50)
+      .fontSize(UI_FONT_ACTION)
+      .fontWeight(FontWeight.Medium)
+      .fontColor($r('app.color.chat_cta_text'))
+      .backgroundColor($r('app.color.chat_cta'))
+      .enabled(this.actionEnabled)
+      .opacity(this.actionEnabled ? 1 : 0.45)
+      .onClick(() => this.onAction())
+  }
+}
+
 /** Icon colors are selected by role, never passed as raw colors. */
 export type UiIconRole = 'normal' | 'danger' | 'onMedia' | 'accent';
 

@@ -1,8 +1,10 @@
 import { surfaceSelectionFill } from './common/UiSurfaceModifiers';
 import { SELECTION_OUTLINE_WIDTH, WALLPAPER_GRID_BREAKPOINT } from './common/UiSurfaceTokens';
 import { safeErrorMessage } from '../core/tasks/TaskModels';
-import { UiListGroup, UiListRow } from './common/UiList';
-import { UI_COLOR_MODE_STORAGE_KEY, UI_RADIUS_CONTENT, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_FONT_SECONDARY } from './UiKit';
+import { UiCard, UiListGroup, UiListRow } from './common/UiList';
+import { GlassListDivider } from './common/GlassListDivider';
+import { UiSheetPrimaryButton } from './common/UiActions';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_RADIUS_CONTENT, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_FONT_SECONDARY, UI_FONT_LIST_TITLE, UI_TOUCH_TARGET_MIN } from './UiKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { AppServices } from '../core/AppServices';
 import { Wall, WallpaperStore, scenes } from '../core/settings/WallpaperStore';
@@ -80,7 +82,10 @@ export struct WallpaperControl {
 
   @Builder
   panel() {
-    WallEditor({ buddyKey: this.buddyKey, initialScene: this.initialScene, close: () => { this.shown = false; } })
+    Scroll() {
+      WallEditor({ buddyKey: this.buddyKey, initialScene: this.initialScene, close: () => { this.shown = false; } })
+        .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
+    }.width('100%').height('100%').align(Alignment.Top)
   }
 
   @Builder
@@ -128,7 +133,7 @@ export struct WallpaperControl {
 }
 
 @Component
-struct WallEditor {
+export struct WallEditor {
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private colorMode: number = -1;
   buddyKey: string = '';
   close: () => void = () => {};
@@ -171,59 +176,81 @@ struct WallEditor {
     finally { this.busy = false; if (this.closed) this.store.discard(this.staged); }
   }
   @Builder
+  sliderRow(label: ResourceStr, max: number, value: number, change: (v: number) => void) {
+    Row({ space: UI_SPACE_INLINE }) {
+      Text(label).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+      Slider({ min: 0, max: max, value: value }).layoutWeight(1).onChange((v: number) => change(v))
+    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_INLINE })
+  }
+
+  @Builder
   editorTint(scene: string) {
     Row().width('100%').height('100%').borderRadius(UI_RADIUS_CONTENT)
       .backgroundColor(surfaceSelectionFill(this.draft.selected === scene)).hitTestBehavior(HitTestMode.None)
   }
 
+  private previewed(): Wall { return this.draft.selected === 'follow' ? this.store.read('') : this.draft; }
+
   build() {
-    Scroll() {
-      Column({ space: 12 }) {
+    Column({ space: 12 }) {
+      if (this.previewed().selected !== 'none') {
         Stack() {
-          WallPreview({ choice: this.draft.selected === 'follow' ? this.store.read('') : this.draft })
-        }.height(180).width('100%').borderRadius(16).clip(true)
-        Scroll() {
-          Row({ space: 8 }) {
-            ForEach(scenes, (scene: string) => {
-              Image($rawfile('wall/cindy-' + scene + '-tile.jpg')).width(72).height(94).borderRadius(UI_RADIUS_CONTENT)
-                .overlay(this.editorTint(scene))
-                .outline({ width: this.draft.selected === scene ? SELECTION_OUTLINE_WIDTH : 0,
-                  color: $r('app.color.accent'), radius: UI_RADIUS_CONTENT })
-                .onClick(() => { this.draft.selected = scene; })
-            })
-          }
-        }.scrollable(ScrollDirection.Horizontal)
+          WallPreview({ choice: this.previewed() })
+        }.height(180).width('100%').backgroundColor($r('app.color.bg_page')).borderRadius(UI_RADIUS_CONTENT).clip(true)
+      }
+      Scroll() {
         Row({ space: 8 }) {
-          if (this.buddyKey) { Button($r('app.string.vh_follow')).onClick(() => { this.draft.selected = 'follow'; }) }
-          Button($r('app.string.vh_none')).onClick(() => { this.draft.selected = 'none'; })
-          Button($r('app.string.vh_custom')).onClick(() => { void this.pick(); })
+          ForEach(scenes, (scene: string) => {
+            Image($rawfile('wall/cindy-' + scene + '-tile.jpg')).width(72).height(94).borderRadius(UI_RADIUS_CONTENT)
+              .overlay(this.editorTint(scene))
+              .outline({ width: this.draft.selected === scene ? SELECTION_OUTLINE_WIDTH : 0,
+                color: $r('app.color.accent'), radius: UI_RADIUS_CONTENT })
+              .onClick(() => { this.draft.selected = scene; })
+          })
         }
+      }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').align(Alignment.Start)
+      UiCard({ inset: 0, outlined: true }) {
+        if (this.buddyKey) {
+          UiListRow({ label: $r('app.string.vh_follow'), checkedRow: this.draft.selected === 'follow',
+            onRowClick: () => { this.draft.selected = 'follow'; } })
+          GlassListDivider({ start: UI_SPACE_PAGE })
+        }
+        UiListRow({ label: $r('app.string.vh_none'), checkedRow: this.draft.selected === 'none',
+          onRowClick: () => { this.draft.selected = 'none'; } })
         if (this.draft.custom) {
-          Row({ space: 12 }) {
-            Button($r('app.string.vh_custom_use')).onClick(() => { this.draft.selected = 'custom'; })
-            Button($r('app.string.vh_remove')).onClick(() => {
-              this.store.discard(this.staged);
-              this.staged = '';
-              this.draft.custom = '';
-              if (this.draft.selected === 'custom') this.draft.selected = this.buddyKey ? 'follow' : 'none';
-            })
-          }
+          GlassListDivider({ start: UI_SPACE_PAGE })
+          UiListRow({ label: $r('app.string.vh_custom_use'), checkedRow: this.draft.selected === 'custom',
+            onRowClick: () => { this.draft.selected = 'custom'; } })
         }
-        if (this.draft.selected !== 'none' && this.draft.selected !== 'follow') {
+        GlassListDivider({ start: UI_SPACE_PAGE })
+        UiListRow({ label: $r('app.string.vh_custom'), showChevron: true, onRowClick: () => { void this.pick(); } })
+        if (this.draft.custom) {
+          GlassListDivider({ start: UI_SPACE_PAGE })
+          UiListRow({ label: $r('app.string.vh_remove'), destructive: true, onRowClick: () => {
+            this.store.discard(this.staged);
+            this.staged = '';
+            this.draft.custom = '';
+            if (this.draft.selected === 'custom') this.draft.selected = this.buddyKey ? 'follow' : 'none';
+          } })
+        }
+      }
+      if (this.draft.selected !== 'none' && this.draft.selected !== 'follow') {
+        UiCard({ inset: 0, outlined: true }) {
           if (this.draft.selected !== 'custom' || this.draft.video) {
-            Row({ space: 16 }) {
-              Text($r('app.string.vh_motion'))
-              Toggle({ type: ToggleType.Switch, isOn: this.draft.motion }).onChange((v: boolean) => { this.draft.motion = v; })
-            }
+            UiListRow({ label: $r('app.string.vh_motion'), switchValue: this.draft.motion,
+              onRowClick: () => { this.draft.motion = !this.draft.motion; } })
+            GlassListDivider({ start: UI_SPACE_PAGE })
           }
-          Text($r('app.string.vh_light'))
-          Slider({ min: 0, max: 100, value: this.draft.light < 0 ? (this.colorMode === 0 ? 16 : 22) : this.draft.light }).onChange((v: number) => { this.draft.light = v; })
-          Text($r('app.string.vh_blur'))
-          Slider({ min: 0, max: 20, value: this.draft.blur }).onChange((v: number) => { this.draft.blur = v; })
+          this.sliderRow($r('app.string.vh_light'), 100,
+            this.draft.light < 0 ? (this.colorMode === 0 ? 16 : 22) : this.draft.light, (v: number) => { this.draft.light = v; })
+          GlassListDivider({ start: UI_SPACE_PAGE })
+          this.sliderRow($r('app.string.vh_blur'), 20, this.draft.blur, (v: number) => { this.draft.blur = v; })
         }
-        if (this.error) { Text(this.error) }
-        Button($r('app.string.vh_save')).width('100%').onClick(() => { void this.save(); })
-      }.width('100%').padding(16).enabled(!this.busy)
-    }
+      }
+      if (this.error) {
+        Text(this.error).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger')).width('100%')
+      }
+      UiSheetPrimaryButton({ label: $r('app.string.vh_save'), onAction: () => { void this.save(); } })
+    }.width('100%').enabled(!this.busy)
   }
 }
