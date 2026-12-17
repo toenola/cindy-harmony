@@ -5,6 +5,8 @@ import { harmonyV12String } from '../core/HarmonyStrings';
 
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
+import { UiActionButton, UiActionKind } from '../components/common/UiActions';
+import { UI_FONT_SECONDARY, UI_FONT_TITLE_M, UI_SPACE_PAGE } from '../components/UiKit';
 
 @Entry
 @Component
@@ -38,9 +40,9 @@ struct Index {
   }
 
   build() {
-    Column({ space: 16 }) {
+    Column({ space: UI_SPACE_PAGE }) {
       Text('Cindy Harmony')
-        .fontSize(24)
+        .fontSize(UI_FONT_TITLE_M)
         .fontWeight(FontWeight.Bold)
       if (this.booting) {
         LoadingProgress()
@@ -48,9 +50,9 @@ struct Index {
           .height(40)
       }
       if (this.bootError.length > 0) {
-        Button($r('app.string.v160_action_retry')).onClick(() => { void this.bootstrap(); })
+        UiActionButton({ label: $r('app.string.v160_action_retry'), kind: UiActionKind.Primary, onAction: () => { void this.bootstrap(); } })
         Text(this.bootError)
-          .fontSize(14)
+          .fontSize(UI_FONT_SECONDARY)
           .fontColor($r('app.color.danger'))
       }
     }

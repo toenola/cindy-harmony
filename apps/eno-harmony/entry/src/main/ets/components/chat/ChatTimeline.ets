@@ -1,8 +1,10 @@
-import { UiActionButton } from '../common/UiActions';
+import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { bubbleColors } from '../../core/settings/UserBubble';
 import { BubbleColors } from '../../core/settings/display';
 import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
-import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_CONTENT, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
+  UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { UiCardSurface } from '../common/UiSurfaceModifiers';
 import { chatCards, ChatCardView } from '../../core/chat/ChatCards';
 import { ChatMessage, ChatBlock, ChatReaction, chatMessageText } from '../../core/chat/ChatModels';
 import { chatQuotePreview } from '../../core/chat/ChatQuote';
@@ -61,32 +63,36 @@ export struct ChatTimeline {
             Text(message.deleted ? this.labels.removed : message.content.map((block: ChatBlock): string => block.namespace === 'cindy.quote' ? chatQuotePreview(block, this.messages, this.labels.removed) : (block.text ?? block.fallback ?? block.caption ?? '')).join('\n')).fontSize(readingFont(UI_FONT_BODY, this.readingSize))
               .fontColor(this.colorsFor(message)?.foreground ?? $r('app.color.text_primary'))
               .backgroundColor(this.colorsFor(message)?.background ?? Color.Transparent)
-              .padding(this.colorsFor(message) ? UI_SPACE_GROUP : 0).borderRadius(12).copyOption(CopyOptions.LocalDevice).width('100%')
+              .padding(this.colorsFor(message) ? UI_SPACE_GROUP : 0).borderRadius(UI_RADIUS_CONTENT).copyOption(CopyOptions.LocalDevice).width('100%')
             if (!message.deleted) {
               ForEach(chatCards(message), (card: ChatCardView) => {
                 Column({ space: UI_SPACE_TIGHT }) {
                   Text(card.title).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).maxLines(3)
                   if (card.summary) { Text(card.summary).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')) }
-                }.width('100%').padding(UI_SPACE_GROUP).border({ width: 1, color: $r('app.color.border') })
+                }.width('100%').padding(UI_SPACE_GROUP).attributeModifier(new UiCardSurface(false, true))
                 .onClick((): void => this.onCard(message))
               }, (card: ChatCardView): string => card.key)
               ForEach(message.content.filter((block: ChatBlock): boolean => block.type === 'media' && !!block.mediaId), (block: ChatBlock) => {
-                Button(block.caption ?? this.labels.message).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-                  .onClick((): void => this.onMedia(block.mediaId ?? ''))
+                UiActionButton({ label: block.caption ?? this.labels.message, compact: true, kind: UiActionKind.Primary,
+                  onAction: (): void => this.onMedia(block.mediaId ?? '') })
               }, (block: ChatBlock): string => block.mediaId ?? '')
               if (this.interactive) { Flex({ wrap: FlexWrap.Wrap }) {
-                if (message.locked) { Text($r('app.string.link162_lockedBadge')).fontColor($r('app.color.text_secondary')) }
+                if (message.locked) {
+                  Text($r('app.string.link162_lockedBadge')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+                    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
+                }
                 if (this.canLock(message)) {
                   UiActionButton({ label: message.locked ? $r('app.string.link162_unlockTopic') : $r('app.string.link162_lockTopic'),
-                    onAction: (): void => this.toggleLock(message) })
+                    compact: true, onAction: (): void => this.toggleLock(message) })
                 }
-                if (this.allowTopics) { Button(`${this.labels.topic}${message.replyCount ? ` · ${message.replyCount}` : ''}`)
-                  .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick((): void => this.onTopic(message)) }
-                Button(chatActionStrings(this.locale).quote).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick((): void => this.onQuote(message))
-                Button(chatActionStrings(this.locale).react).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick((): void => this.onAddReaction(message))
+                if (this.allowTopics) {
+                  UiActionButton({ label: `${this.labels.topic}${message.replyCount ? ` · ${message.replyCount}` : ''}`, compact: true,
+                    onAction: (): void => this.onTopic(message) })
+                }
+                UiActionButton({ label: chatActionStrings(this.locale).quote, compact: true, onAction: (): void => this.onQuote(message) })
+                UiActionButton({ label: chatActionStrings(this.locale).react, compact: true, onAction: (): void => this.onAddReaction(message) })
                 ForEach(message.reactions ?? [], (reaction: ChatReaction) => {
-                  Button(`${reaction.emoji} ${reaction.count}`).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-                    .onClick((): void => this.onReact(message, reaction))
+                  UiActionButton({ label: `${reaction.emoji} ${reaction.count}`, compact: true, onAction: (): void => this.onReact(message, reaction) })
                 }, (reaction: ChatReaction): string => reaction.emoji)
               }.width('100%') }
             }

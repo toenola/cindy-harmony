@@ -1,7 +1,7 @@
 import { ComposerInputSession } from '../core/messages/ComposerInputSession';
 import { TaskTag } from '../core/tasks/homeActions';
 import { tagCatalog, runTags } from '../core/tasks/TaskTagStore';
-import { UI_SPACE_PAGE } from '../components/UiKit';
+import { UI_SPACE_INLINE, UI_SPACE_PAGE } from '../components/UiKit';
 import { PARTNER_PANEL_ROWS, PartnerPanelRow, homeTeammateKey, taskRelativeTime, taskRightStatusLabelKey } from './TaskListPresentation';
 import { WallpaperLayer } from '../components/WallpaperLayer';
 import { WallpaperStore, wallpaperKey } from '../core/settings/WallpaperStore';
@@ -8647,12 +8647,12 @@ export struct TaskPageContent {
             }
 
             if (this.fileBrowserRelative(this.filePreviewPath) !== null) {
-              Button('在文件夹中显示').height(44).onClick((): void => {
+              UiSheetActionRow({ label: '在文件夹中显示', symbol: $r('sys.symbol.folder'), onAction: (): void => {
                 const relative = this.fileBrowserRelative(this.filePreviewPath);
                 if (relative === null) return;
                 this.closeFilePreview();
                 this.showProjectActions(workdirParent(relative));
-              })
+              } })
             }
             if (this.fileShareError) {
               Text(this.fileShareError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).width('100%')
@@ -9839,11 +9839,12 @@ export struct TaskPageContent {
   @Builder
   sideChatPickerBody() {
     Column({ space: 8 }) {
-      Text($r('app.string.v142_side_description')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
+      Text($r('app.string.v142_side_description')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
       if (this.sideChatLoading) { LoadingProgress().width(24).height(24) }
       if (this.sideChatError) {
-        Text(this.sideChatError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger'))
-        Button($r('app.string.v142_side_retry')).onClick(() => void this.loadSideChats())
+        Text(this.sideChatError).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger'))
+        UiSheetActionRow({ label: $r('app.string.v142_side_retry'), symbol: $r('sys.symbol.arrow_clockwise'),
+          onAction: (): void => { void this.loadSideChats(); } })
       }
       if (this.sideChatParent?.status === 'active') {
         UiSheetActionRow({ label: $r('app.string.v142_side_create'), actionEnabled: !this.sideChatBusy, symbol: $r('sys.symbol.plus'),
@@ -10295,16 +10296,16 @@ export struct TaskPageContent {
         if (this.sessionTreeLoading) {
           Row({ space: 8 }) {
             LoadingProgress().width(16).height(16)
-            Text('正在读取分支').fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
+            Text('正在读取分支').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
           }.height(120).justifyContent(FlexAlign.Center)
         } else if (this.sessionTreeError.length > 0) {
-          Column({ space: 8 }) {
-            Text(this.sessionTreeError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger'))
-            Button('重试').onClick(() => void this.loadSessionTree())
+          Column({ space: UI_SPACE_INLINE }) {
+            Text(this.sessionTreeError).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger'))
+            UiActionButton({ label: '重试', onAction: (): void => { void this.loadSessionTree(); } })
           }.height(120).justifyContent(FlexAlign.Center)
         } else if (this.piTreeRows().length === 0) {
           Text('当前任务还没有可切换的分支')
-            .fontSize(uiFontSize(13)).fontColor($r('app.color.text_tertiary'))
+            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary'))
             .height(120)
         } else {
           ModelProviderGroupHeading({ title: this.v12String('task_detail_tree') })
@@ -11360,8 +11361,8 @@ export struct TaskPageContent {
         .width('100%').padding({ left: 12, right: 12, top: 4, bottom: 4 })
       }
       if (this.incomingBlocked && !this.incomingImportBusy && !this.sending) {
-        Button(this.v12String('incoming_share_resume')).height(44)
-          .onClick((): void => { if (!this.incomingDraftRestored) this.restoreComposerDraft(); else void this.consumeIncomingShare(); })
+        UiActionButton({ label: this.v12String('incoming_share_resume'),
+          onAction: (): void => { if (!this.incomingDraftRestored) this.restoreComposerDraft(); else void this.consumeIncomingShare(); } })
       }
       ConversationComposer({
         inputGeneration: this.inputGeneration,
@@ -12739,8 +12740,8 @@ export struct TaskPageContent {
         .transition(uiRevealTransition())
       }
       if (agentTaskDetail(item).runAlias.length > 0) {
-        Button($r('app.string.v12_subagent_detail'))
-          .onClick(() => this.openSubagentDetail(agentTaskDetail(item)))
+        UiActionButton({ label: $r('app.string.v12_subagent_detail'), kind: UiActionKind.Primary, compact: true,
+          onAction: () => this.openSubagentDetail(agentTaskDetail(item)) })
       }
     }
     .width('100%')

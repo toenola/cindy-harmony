@@ -2,7 +2,10 @@ import { ChatSlowmode } from './ChatSlowmode';
 import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
 import { WallpaperLayer } from '../WallpaperLayer';
 import { UiPanelHeading } from '../common/UiNavigation';
-import { UiListRow } from '../common/UiList';
+import { UiCard, UiListRow } from '../common/UiList';
+import { UiActionButton, UiActionKind } from '../common/UiActions';
+import { GlassListDivider } from '../common/GlassListDivider';
+import { UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { UiInlineError } from '../common/UiStatus';
 import { uiToast } from '../common/UiOverlay';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
@@ -390,9 +393,11 @@ export struct ChatHomePanel {
         }
         .onRefreshing((): void => { void this.pullHostRefresh(); }).layoutWeight(1).width('100%')
       }else if(this.mode==='host-settings'){
-        Column({space:8}){
-          TextInput({text:this.hostName,placeholder:chatActionStrings(this.locale).name}).height(44).enabled(!this.hostBusy&&this.hostAction('update')).onChange((value:string):void=>{this.hostName=value;})
-          if(this.hostAction('update')){Button(chatActionStrings(this.locale).save).height(44).enabled(!this.hostBusy&&!!this.hostName.trim()).onClick(():void=>{this.hostAct('update');})}
+        Column({space:UI_SPACE_GROUP}){
+          Row({space:UI_SPACE_INLINE}){
+            TextInput({text:this.hostName,placeholder:chatActionStrings(this.locale).name}).height(UI_TOUCH_TARGET_MIN).layoutWeight(1).enabled(!this.hostBusy&&this.hostAction('update')).onChange((value:string):void=>{this.hostName=value;})
+            if(this.hostAction('update')){UiActionButton({label:chatActionStrings(this.locale).save,kind:UiActionKind.Primary,actionEnabled:!this.hostBusy&&!!this.hostName.trim(),onAction:():void=>{this.hostAct('update');}})}
+          }.width('100%')
           if (this.version >= 0 && this.hostAction('update') && this.host?.groupData()?.['supportsSlowmode'] === true) {
             if (this.host?.groupData()?.['chatMode'] === 'topic') {
               ChatSlowmode({ label: $r('app.string.link162_topicPostSlowmode'), busy: this.hostBusy,
@@ -404,9 +409,14 @@ export struct ChatHomePanel {
               seconds: (this.host?.groupData()?.['slowmodeSeconds'] as number) ?? 0,
               change: (value: number) => { void this.hostAct('update', 'slowmodeSeconds', value); } })
           }
-          if(this.hostAction('leave')){Button(chatActionStrings(this.locale).leave).height(44).enabled(!this.hostBusy).onClick(():void=>{this.hostAct('leave');})}
-          if(this.hostAction('dissolve')){Button(chatActionStrings(this.locale).dissolve).height(44).enabled(!this.hostBusy).onClick(():void=>{this.hostAct('dissolve');})}
-        }.width('100%').padding({left:16,right:16})
+          if(this.hostAction('leave')||this.hostAction('dissolve')){
+            UiCard({inset:0,outlined:true}){
+              if(this.hostAction('leave')){UiListRow({label:chatActionStrings(this.locale).leave,destructive:true,rowEnabled:!this.hostBusy,onRowClick:():void=>{this.hostAct('leave');}})}
+              if(this.hostAction('leave')&&this.hostAction('dissolve')){GlassListDivider({start:UI_SPACE_PAGE})}
+              if(this.hostAction('dissolve')){UiListRow({label:chatActionStrings(this.locale).dissolve,destructive:true,rowEnabled:!this.hostBusy,onRowClick:():void=>{this.hostAct('dissolve');}})}
+            }
+          }
+        }.width('100%').padding({left:UI_SPACE_PAGE,right:UI_SPACE_PAGE})
       }else if(this.mode==='host'){
         ChatResourceWorkspace({store:this.host,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
           resolveHostMedia:(device:string,reference:string,thumbnail:boolean):Promise<string>=>this.hostThumbnail(device,reference,thumbnail),

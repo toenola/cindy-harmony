@@ -1,4 +1,6 @@
-import { UiListRow } from '../common/UiList';
+import { UiCard, UiListRow } from '../common/UiList';
+import { GlassListDivider } from '../common/GlassListDivider';
+import { UI_SPACE_GROUP, UI_SPACE_PAGE } from '../UiKit';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../../core/AppServices';
@@ -75,15 +77,20 @@ export struct AccountControls {
   @Builder
   private accountSheet() {
     Scroll() {
-      Column({ space: 10 }) {
-        ForEach(this.rows, (row: SavedAccount) => {
-          Button((row.name || row.email) + (row.org ? ' · ' + row.org : '') + (row.id === this.currentId ? harmonyV12String(getContext(this), 'v160_accounts_current') : ''))
-            .width('100%').enabled(!this.loggingOut && !this.busy && row.id !== this.currentId)
-            .backgroundColor($r('app.color.bg_chip')).fontColor($r('app.color.text_primary'))
-            .onClick(() => { void this.chooseAccount(row.id); })
-        }, (row: SavedAccount): string => JSON.stringify(row))
-        Button($r('app.string.acct_common_subscriptionAccounts_add')).width('100%').enabled(!this.loggingOut && !this.busy).onClick(() => { void this.chooseAccount(''); })
-      }.padding(16).width('100%')
+      Column({ space: UI_SPACE_GROUP }) {
+        UiCard({ inset: 0, outlined: true }) {
+          ForEach(this.rows, (row: SavedAccount, index: number) => {
+            if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+            UiListRow({ label: row.name || row.email, detail: row.org ? row.org : undefined, checkedRow: row.id === this.currentId,
+              status: row.id === this.currentId ? harmonyV12String(getContext(this), 'v160_accounts_current') : undefined,
+              rowEnabled: !this.loggingOut && !this.busy,
+              onRowClick: () => { if (row.id !== this.currentId) void this.chooseAccount(row.id); } })
+          }, (row: SavedAccount, index: number): string => index + ':' + JSON.stringify(row))
+          if (this.rows.length > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+          UiListRow({ label: $r('app.string.acct_common_subscriptionAccounts_add'), showChevron: true,
+            rowEnabled: !this.loggingOut && !this.busy, onRowClick: () => { void this.chooseAccount(''); } })
+        }
+      }.padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE }).width('100%')
     }.constraintSize({ maxHeight: 420 })
   }
 

@@ -1,5 +1,5 @@
-import { UI_FONT_ACTION, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_RADIUS_PILL, UI_SPACE_INLINE,
-  UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { UI_FONT_ACTION, UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_RADIUS_PILL,
+  UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { LocalControl } from './UiSurfaceModifiers';
 import { SHEET_DISABLED_OPACITY, SHEET_PRIMARY_ACTION_HEIGHT, SURFACE_DISABLED_CONTENT_OPACITY } from './UiSurfaceTokens';
 import { uiAccessibleString } from './UiAccessibility';
@@ -15,18 +15,37 @@ export struct UiActionButton {
   @Require @Prop label: ResourceStr = '';
   @Prop kind: UiActionKind = UiActionKind.Secondary;
   @Prop actionEnabled: boolean = true;
+  @Prop compact: boolean = false;
   onAction: () => void = () => {};
 
+  private compactTint(): Resource {
+    if (this.kind === UiActionKind.Danger) return $r('app.color.danger');
+    if (this.kind === UiActionKind.Primary) return $r('app.color.accent');
+    return $r('app.color.text_secondary');
+  }
+
   build() {
-    Button(this.label)
-      .buttonStyle(this.kind === UiActionKind.Secondary ? ButtonStyleMode.NORMAL : ButtonStyleMode.EMPHASIZED)
-      .role(this.kind === UiActionKind.Danger ? ButtonRole.ERROR : ButtonRole.NORMAL)
-      .fontSize(UI_FONT_ACTION)
-      .fontWeight(FontWeight.Medium)
-      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
-      .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-      .enabled(this.actionEnabled)
-      .onClick(() => this.onAction())
+    if (this.compact) {
+      Button(this.label)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .fontSize(UI_FONT_ACTION_SMALL)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.compactTint())
+        .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
+        .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+        .enabled(this.actionEnabled)
+        .onClick(() => this.onAction())
+    } else {
+      Button(this.label)
+        .buttonStyle(this.kind === UiActionKind.Secondary ? ButtonStyleMode.NORMAL : ButtonStyleMode.EMPHASIZED)
+        .role(this.kind === UiActionKind.Danger ? ButtonRole.ERROR : ButtonRole.NORMAL)
+        .fontSize(UI_FONT_ACTION)
+        .fontWeight(FontWeight.Medium)
+        .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+        .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+        .enabled(this.actionEnabled)
+        .onClick(() => this.onAction())
+    }
   }
 }
 

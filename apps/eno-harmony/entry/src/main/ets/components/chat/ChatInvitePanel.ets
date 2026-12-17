@@ -1,5 +1,7 @@
 import { chatErrorText } from '../../core/chat/ChatStrings';
 import { ChatInvitationStore } from '../../core/chat/ChatInvitationStore';
+import { UiSheetPrimaryButton } from '../common/UiActions';
+import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 
 @Component
 export struct ChatInvitePanel {
@@ -33,9 +35,9 @@ export struct ChatInvitePanel {
     return chatErrorText(this.locale, code);
   }
   build() {
-    Column({ space: 12 }) {
+    Column({ space: UI_SPACE_GROUP }) {
       if (!this.initialInput) {
-        TextInput({ text: this.input, placeholder: this.inputLabel }).height(44).maxLength(8192)
+        TextInput({ text: this.input, placeholder: this.inputLabel }).height(UI_TOUCH_TARGET_MIN).maxLength(8192)
           .fontColor($r('app.color.text_primary')).enabled(this.version >= 0 && this.store?.phase !== 'joining' && this.store?.phase !== 'reading')
           .onChange((value: string): void => {
             if (value === this.input) return;
@@ -43,31 +45,31 @@ export struct ChatInvitePanel {
             this.store?.resetInput();
           })
         if (this.version >= 0 && (this.store?.phase === 'input' || this.store?.phase === 'error')) {
-          Button(this.previewLabel).height(44).enabled(!!this.input.trim()).onClick((): void => { this.store?.read(this.input); })
+          UiSheetPrimaryButton({ label: this.previewLabel, actionEnabled: !!this.input.trim(), onAction: (): void => { this.store?.read(this.input); } })
         }
       }
       if (this.version >= 0 && (this.store?.phase === 'reading' || this.store?.phase === 'joining')) { LoadingProgress().width(32).height(32) }
       if (this.version >= 0 && this.store?.preview && this.store.phase !== 'error') {
-        Text(this.store.preview.name).fontSize(18).fontColor($r('app.color.text_primary'))
-        Text(this.store.preview.publicAddress ? $r('app.string.chat_public_group') : this.store.preview.inviterName ?? '').fontColor($r('app.color.text_secondary'))
-        if (this.store.phase === 'uncertain') { Text(this.uncertainLabel).fontColor($r('app.color.warn')) }
+        Text(this.store.preview.name).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
+        Text(this.store.preview.publicAddress ? $r('app.string.chat_public_group') : this.store.preview.inviterName ?? '').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%')
+        if (this.store.phase === 'uncertain') { Text(this.uncertainLabel).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.warn')).width('100%') }
         if (this.store.phase === 'preview' || this.store.phase === 'uncertain') {
-          Button(this.store.preview.joined ? this.openLabel : this.store.phase === 'uncertain' ? this.retryLabel : this.acceptLabel)
-            .height(44).onClick((): void => { this.accept(); })
+          UiSheetPrimaryButton({ label: this.store.preview.joined ? this.openLabel : this.store.phase === 'uncertain' ? this.retryLabel : this.acceptLabel,
+            onAction: (): void => { this.accept(); } })
         }
         if (this.store.phase === 'joined' && this.store.joinedRoom) {
-          Button(this.openLabel).height(44).onClick((): void => {
+          UiSheetPrimaryButton({ label: this.openLabel, onAction: (): void => {
             const room=this.store?.joinedRoom;if(room)this.onJoined(room);
-          })
+          } })
         }
       }
       if (this.version >= 0 && this.store?.error) {
-        Text(this.failureText(this.store.error)).fontColor($r('app.color.danger'))
+        Text(this.failureText(this.store.error)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger')).width('100%')
         if (this.initialInput && this.store.phase === 'error' && this.store.error !== 'INVALID_INVITATION_LINK' &&
           this.store.error !== 'ADDRESS_UNAVAILABLE' && this.store.error !== 'PUBLIC_ADDRESS_UNSUPPORTED') {
-          Button(this.retryLabel).height(44).onClick((): void => { this.store?.read(this.initialInput); })
+          UiSheetPrimaryButton({ label: this.retryLabel, onAction: (): void => { this.store?.read(this.initialInput); } })
         }
       }
-    }.padding(16).width('100%').backgroundColor($r('app.color.bg_page'))
+    }.padding(UI_SPACE_PAGE).width('100%').backgroundColor($r('app.color.bg_page'))
   }
 }

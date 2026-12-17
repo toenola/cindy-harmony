@@ -1,9 +1,10 @@
 import { PiChild, piActions } from '../core/messages/SubagentConversation';
 import { safeErrorMessage, recordOrEmpty, readStr, readNum } from '../core/tasks/TaskModels';
 import { UiActionButton } from './common/UiActions';
+import { UiListRow } from './common/UiList';
 import { AppServices } from '../core/AppServices';
 import { SubagentConversationState, SubagentConversationStore, SubagentConversationRow, SubagentEntry } from '../core/messages/SubagentConversation';
-import { uiFontSize, uiLineHeight, UI_RADIUS_CONTROL } from './UiKit';
+import { uiFontSize, uiLineHeight, UI_FONT_SECONDARY, UI_RADIUS_CONTROL, UI_SPACE_GROUP } from './UiKit';
 
 @Component
 export struct SubagentConversationPanel {
@@ -150,10 +151,10 @@ export struct SubagentConversationPanel {
       .fontColor($r('app.color.text_secondary')).copyOption(CopyOptions.LocalDevice).width('100%')
   }
   build() {
-    Column({ space: 12 }) {
+    Column({ space: UI_SPACE_GROUP }) {
       if (this.state.error) {
-        Text(this.state.error).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).width('100%')
-        Button($r('app.string.v142_subagent_retry')).onClick(() => { void this.store?.refresh(); })
+        Text(this.state.error).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger')).width('100%')
+        UiActionButton({ label: $r('app.string.v142_subagent_retry'), onAction: () => { void this.store?.refresh(); } })
       }
       if (this.state.full) {
         if (this.provider === 'pi' && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
@@ -182,11 +183,12 @@ export struct SubagentConversationPanel {
         }, (row: SubagentConversationRow) => JSON.stringify([row.id, row.content, row.input, row.result, row.isError, row.done, row.childTitle]))
         ForEach(!this.child && this.state.result ? [this.state.result] : [], (text: string) => { this.prose(text) }, (text: string) => text)
         if (this.state.hasMore) {
-          Button($r('app.string.v142_subagent_more')).enabled(!this.state.loading)
-            .onClick(() => { void this.store?.refresh(); })
+          UiActionButton({ label: $r('app.string.v142_subagent_more'), actionEnabled: !this.state.loading,
+            onAction: () => { void this.store?.refresh(); } })
         }
         if (this.state.system.length > 0) {
-          Button($r('app.string.v142_subagent_technical')).onClick(() => { this.technical = !this.technical; })
+          UiListRow({ label: $r('app.string.v142_subagent_technical'), switchValue: this.technical,
+            onRowClick: () => { this.technical = !this.technical; } })
           if (this.technical) {
             ForEach(this.state.system, (entry: SubagentEntry) => { this.prose(entry.content) }, (entry: SubagentEntry) => entry.id + entry.content)
           }

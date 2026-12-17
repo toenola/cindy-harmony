@@ -1,8 +1,10 @@
 import { router } from '@kit.ArkUI';
-import { UiActionButton, UiIconButton } from '../common/UiActions';
+import { UiActionButton, UiActionKind, UiIconButton, UiSheetPrimaryButton } from '../common/UiActions';
+import { GlassListDivider } from '../common/GlassListDivider';
+import { UiCard, UiListRow } from '../common/UiList';
 import { UiSegmented } from '../common/UiSegmented';
 import { UiEmptyState, UiInlineError } from '../common/UiStatus';
-import { UI_FONT_TITLE_S, UI_FONT_LIST_TITLE, UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_PAGE, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { UI_FONT_TITLE_S, UI_FONT_LIST_TITLE, UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_PAGE, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
 import { SharedTasksStore } from '../../core/shared-tasks/SharedTasksStore';
 import { UnavailableSharedTasksHost, SharedTaskDetail, SharedTaskItem, SharedTaskMember } from '../../core/shared-tasks/SharedTaskModels';
@@ -128,53 +130,86 @@ export struct SharedTasksPanel {
             .onChange((value: string): void => { this.input = value; })
           Row({ space: UI_SPACE_INLINE }) {
             UiActionButton({ label: this.labels.cancel, onAction: (): void => { this.input = ''; this.joinOpen = false; } })
-            Button(this.labels.join).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy && !!this.input.trim()).onClick((): void => {
-              void this.store.join(this.input).then((): void => { if (this.store.access) { this.input = ''; this.joinOpen = false; } });
-            })
-          }
+            UiActionButton({ label: this.labels.join, kind: UiActionKind.Primary, actionEnabled: !this.busy && !!this.input.trim(),
+              onAction: (): void => {
+                void this.store.join(this.input).then((): void => { if (this.store.access) { this.input = ''; this.joinOpen = false; } });
+              } })
+          }.width('100%').justifyContent(FlexAlign.End)
         }
         if (this.selected && this.detail) {
-          Text(this.detail.title).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
-          Button(this.labels.open).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy).onClick((): void => { if (this.detail) void this.store.open(this.detail.sharedTaskId); })
-          if (this.store.isOwner()) {
-            Button(this.labels.invite).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy).onClick((): void => { void this.store.invite(); })
-            if (this.invitation) {
-              Button(this.labels.copy).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick((): void => { void this.onCopy(this.invitation).catch((): void => { this.store.issue = 'failed'; this.syncStore(); }); })
+          Text(this.detail.title).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+            .width('100%')
+          UiCard({ inset: 0, outlined: true }) {
+            UiListRow({ label: this.labels.open, showChevron: true, rowEnabled: !this.busy,
+              onRowClick: (): void => { if (this.detail) void this.store.open(this.detail.sharedTaskId); } })
+            if (this.store.isOwner()) {
+              GlassListDivider({ start: UI_SPACE_PAGE })
+              UiListRow({ label: this.labels.invite, rowEnabled: !this.busy, onRowClick: (): void => { void this.store.invite(); } })
+              if (this.invitation) {
+                GlassListDivider({ start: UI_SPACE_PAGE })
+                UiListRow({ label: this.labels.copy, onRowClick: (): void => {
+                  void this.onCopy(this.invitation).catch((): void => { this.store.issue = 'failed'; this.syncStore(); });
+                } })
+              }
             }
+          }
+          if (this.store.isOwner()) {
             Text(this.labels.members).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-            List({ space: UI_SPACE_INLINE }) {
-              ForEach(this.detail.guests, (member: SharedTaskMember) => {
+              .width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+            List() {
+              if ((this.detail?.guests ?? []).length > 0) {
                 ListItem() {
-                  Row({ space: UI_SPACE_INLINE }) {
-                    Text(member.displayName).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).layoutWeight(1)
-                    Button(this.labels.remove).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy).onClick((): void => this.confirm(this.labels.remove, (): void => { void this.store.remove(member.memberId); }))
-                  }.width('100%')
+                  UiCard({ inset: 0, outlined: true }) {
+                    ForEach(this.detail?.guests ?? [], (member: SharedTaskMember, index: number) => {
+                      if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+                      Row({ space: UI_SPACE_INLINE }) {
+                        Text(member.displayName).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
+                          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        UiActionButton({ label: this.labels.remove, kind: UiActionKind.Danger, compact: true, actionEnabled: !this.busy,
+                          onAction: (): void => this.confirm(this.labels.remove, (): void => { void this.store.remove(member.memberId); }) })
+                      }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+                      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_TIGHT })
+                    }, (member: SharedTaskMember, index: number): string => index + ':' + member.memberId)
+                  }
                 }
-              }, (member: SharedTaskMember): string => member.memberId)
-            }.layoutWeight(1)
-            Button(this.labels.stop).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontColor($r('app.color.danger')).enabled(!this.busy)
-              .onClick((): void => this.confirm(this.labels.stop, (): void => { void this.store.closeSharing(); }))
+              }
+            }.layoutWeight(1).width('100%')
+            UiCard({ inset: 0, outlined: true }) {
+              UiListRow({ label: this.labels.stop, destructive: true, rowEnabled: !this.busy,
+                onRowClick: (): void => this.confirm(this.labels.stop, (): void => { void this.store.closeSharing(); }) })
+            }
           } else {
-            Button(this.labels.leave).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontColor($r('app.color.danger')).enabled(!this.busy)
-              .onClick((): void => this.confirm(this.labels.leave, (): void => { void this.store.leave(); }))
+            UiCard({ inset: 0, outlined: true }) {
+              UiListRow({ label: this.labels.leave, destructive: true, rowEnabled: !this.busy,
+                onRowClick: (): void => this.confirm(this.labels.leave, (): void => { void this.store.leave(); }) })
+            }
           }
         } else if (this.selected && this.ownerSessionId && !this.ended && !this.issue) {
-          Button(this.labels.share).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy && this.loaded).onClick((): void => { void this.store.start(); })
+          UiSheetPrimaryButton({ label: this.labels.share, actionEnabled: !this.busy && this.loaded,
+            onAction: (): void => { void this.store.start(); } })
         } else if (!this.selected) {
           if (this.loaded && !this.issue && !this.loading &&
             (this.tabOwned ? this.ownedRows : this.joinedRows).length === 0) {
             UiEmptyState({ heading: this.labels.empty })
           }
-          List({ space: UI_SPACE_INLINE }) {
-            ForEach(this.tabOwned ? this.ownedRows : this.joinedRows, (item: SharedTaskItem) => {
+          List() {
+            if ((this.tabOwned ? this.ownedRows : this.joinedRows).length > 0) {
               ListItem() {
-                Row({ space: UI_SPACE_INLINE }) {
-                  Text(item.title).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
-                  Button(this.labels.manage).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).onClick((): void => { this.selected = true; this.store.select(item.sharedTaskId); })
-                  Button(this.labels.open).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).enabled(!this.busy).onClick((): void => { void this.store.open(item.sharedTaskId); })
-                }.width('100%')
+                UiCard({ inset: 0, outlined: true }) {
+                  ForEach(this.tabOwned ? this.ownedRows : this.joinedRows, (item: SharedTaskItem, index: number) => {
+                    if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+                    Row({ space: UI_SPACE_TIGHT }) {
+                      Text(item.title).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
+                      UiActionButton({ label: this.labels.manage, compact: true,
+                        onAction: (): void => { this.selected = true; this.store.select(item.sharedTaskId); } })
+                      UiActionButton({ label: this.labels.open, kind: UiActionKind.Primary, compact: true, actionEnabled: !this.busy,
+                        onAction: (): void => { void this.store.open(item.sharedTaskId); } })
+                    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+                    .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_TIGHT })
+                  }, (item: SharedTaskItem, index: number): string => index + ':' + item.sharedTaskId)
+                }
               }
-            }, (item: SharedTaskItem): string => item.sharedTaskId)
+            }
           }.layoutWeight(1).width('100%')
         }
       }.width('100%').constraintSize({ maxWidth: 680 }).layoutWeight(1).padding(UI_SPACE_PAGE)

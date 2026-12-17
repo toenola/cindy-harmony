@@ -1,5 +1,8 @@
 import { ChatHostAttachment, ChatHostThumbnailQueue, ChatHostMediaOpen, chatHostMediaStrings } from '../../core/chat/ChatHostMedia';
 import { chatStrings } from '../../core/chat/ChatStrings';
+import { UiActionButton } from '../common/UiActions';
+import { UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_RADIUS_CONTENT, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_TIGHT,
+  UI_TOUCH_TARGET_MIN } from '../UiKit';
 
 /** Ready and unavailable attachments keep their original position within the bubble. */
 @Component
@@ -46,17 +49,17 @@ export struct ChatHostAttachmentRow {
     return copy.open;
   }
   build() {
-    Column({ space: 4 }) {
+    Column({ space: UI_SPACE_TIGHT }) {
       Button({ type: ButtonType.Normal }) {
-        Column({ space: 6 }) {
+        Column({ space: UI_SPACE_TIGHT }) {
           if (this.url && this.attachment.category === 'image') {
             Image(this.url).width('100%').height(180).objectFit(ImageFit.Contain)
               .onError((): void => { this.url = ''; this.failed = true; })
           }
-          Text(this.name()).fontSize(14).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_primary'))
-          Text(this.status()).fontSize(12).fontColor($r('app.color.text_secondary'))
-        }.padding(10).width('100%').alignItems(HorizontalAlign.Start)
-      }.width('100%').constraintSize({ minHeight: 44 }).borderRadius(12)
+          Text(this.name()).fontSize(UI_FONT_SECONDARY).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_primary'))
+          Text(this.status()).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+        }.padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE }).width('100%').alignItems(HorizontalAlign.Start)
+      }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).borderRadius(UI_RADIUS_CONTENT)
         .backgroundColor($r('app.color.bg_page')).border({ width: 1, color: $r('app.color.border') })
         .enabled(this.foreground && !this.attachment.state && !!this.attachment.reference)
         .onClick((): void => {
@@ -69,8 +72,8 @@ export struct ChatHostAttachmentRow {
           else { this.generation++; this.loading = false; this.url = ''; }
         })
       if (this.failed && this.attachment.category === 'image' && !this.attachment.state && this.attachment.reference) {
-        Button(chatStrings(this.locale).retry).height(44).enabled(this.foreground && !this.loading)
-          .onClick((): void => { this.failed = false; this.load(true); })
+        UiActionButton({ label: chatStrings(this.locale).retry, compact: true, actionEnabled: this.foreground && !this.loading,
+          onAction: (): void => { this.failed = false; this.load(true); } })
       }
     }.width('100%').alignItems(HorizontalAlign.Start)
   }

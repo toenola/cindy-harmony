@@ -3,6 +3,8 @@ import { webview } from '@kit.ArkWeb';
 import { ConfigurationConstant } from '@kit.AbilityKit';
 import { AppConfig } from '../../AppConfig';
 import { captchaNavigation, captchaResponse, captchaUrl } from '../../core/auth/LoginFlow';
+import { UiActionButton, UiActionKind } from '../common/UiActions';
+import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_INLINE } from '../UiKit';
 
 function challengePermission(): string {
   const endpoint = url.URL.parseURL(AppConfig.authApiBaseUrl);
@@ -80,10 +82,9 @@ export struct LoginCaptcha {
   @State private failed: boolean = false;
 
   build() {
-    Column({ space: 12 }) {
+    Column({ space: UI_SPACE_GROUP }) {
       if (this.failed) {
-        Text($r('app.string.acct_captcha')).fontColor($r('app.color.text_primary'))
-        Button($r('app.string.acct_automations_actions_retry')).onClick(() => { this.failed = false; })
+        Text($r('app.string.acct_captcha')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).width('100%')
       } else {
         ForEach([captchaUrl(this.kind, this.mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK)], (url: string) => {
           ChallengePage({ url: url, finish: (token: string) => {
@@ -92,7 +93,13 @@ export struct LoginCaptcha {
           } })
         }, (url: string): string => url)
       }
-      Button($r('app.string.acct_automations_actions_cancel')).onClick(() => this.finish(''))
-    }.width('100%').padding(12)
+      Row({ space: UI_SPACE_INLINE }) {
+        UiActionButton({ label: $r('app.string.acct_automations_actions_cancel'), onAction: () => this.finish('') })
+        if (this.failed) {
+          UiActionButton({ label: $r('app.string.acct_automations_actions_retry'), kind: UiActionKind.Primary,
+            onAction: () => { this.failed = false; } })
+        }
+      }.width('100%').justifyContent(FlexAlign.End)
+    }.width('100%').padding(UI_SPACE_GROUP)
   }
 }

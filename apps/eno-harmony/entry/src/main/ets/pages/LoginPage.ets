@@ -10,7 +10,11 @@ import { LoginFlow, legalLink, loginIdentifier, phoneDigits } from '../core/auth
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import { AccountDeletionStatus, AuthApiError, LoginMember, LoginOutcome } from '../core/auth/AuthApi';
-import { UI_RADIUS_CONTAINER, uiFontSize, uiLineHeight } from '../components/UiKit';
+import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_CONTAINER, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN, uiFontSize,
+  uiLineHeight } from '../components/UiKit';
+import { UiActionButton, UiSheetPrimaryButton } from '../components/common/UiActions';
+import { GlassListDivider } from '../components/common/GlassListDivider';
+import { UiCard, UiListRow } from '../components/common/UiList';
 
 @Entry
 @Component
@@ -358,11 +362,7 @@ struct LoginPage {
               .lineHeight(uiLineHeight(17))
               .fontColor($r('app.color.text_secondary'))
             if (this.accountDeletionStatus.status === 'completed') {
-              Button($r('app.string.acct_devices_list_a11y_close'))
-                .fontSize(uiFontSize(13))
-                .fontColor($r('app.color.text_primary'))
-                .backgroundColor($r('app.color.bg_chip'))
-                .onClick(() => this.dismissAccountDeletionStatus())
+              UiActionButton({ label: $r('app.string.acct_devices_list_a11y_close'), onAction: () => this.dismissAccountDeletionStatus() })
             }
           }
           .width('85%')
@@ -373,34 +373,37 @@ struct LoginPage {
           .borderRadius(UI_RADIUS_CONTAINER)
         }
 
-        Column({ space: 16 }) {
+        Column({ space: UI_SPACE_PAGE }) {
           if (this.waiting) {
-            Text(harmonyV12String(getContext(this), 'v160_login_qr_wait', this.waiting)).fontColor($r('app.color.text_primary'))
-            Button($r('app.string.acct_automations_actions_cancel')).enabled(!this.activating).onClick(() => this.qr?.cancel())
+            Text(harmonyV12String(getContext(this), 'v160_login_qr_wait', this.waiting)).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+            UiActionButton({ label: $r('app.string.acct_automations_actions_cancel'), actionEnabled: !this.activating, onAction: () => this.qr?.cancel() })
           } else if (!this.kind) {
             if (this.submitting) {
               LoadingProgress().width(32).height(32)
             } else {
-              Button($r('app.string.acct_mcpApps_retry')).onClick(() => { void this.loadMethods(); })
+              UiSheetPrimaryButton({ label: $r('app.string.acct_mcpApps_retry'), onAction: () => { void this.loadMethods(); } })
             }
           } else if (this.previous.status === 'select_account') {
-            Text($r('app.string.acct_choose')).fontColor($r('app.color.text_primary'))
-            ForEach(this.previous.accounts, (row: LoginMember) => {
-              Button((row.displayName || row.email) + (row.orgName ? ' · ' + row.orgName : ''))
-                .enabled(!this.submitting).width('100%').onClick(() => { void this.submitCode(row.id); })
-            }, (row: LoginMember): string => JSON.stringify(row))
+            Text($r('app.string.acct_choose')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).width('100%')
+            UiCard({ inset: 0, outlined: true }) {
+              ForEach(this.previous.accounts, (row: LoginMember, index: number) => {
+                if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+                UiListRow({ label: row.displayName || row.email, detail: row.orgName ? row.orgName : undefined, showChevron: true,
+                  rowEnabled: !this.submitting, onRowClick: () => { void this.submitCode(row.id); } })
+              }, (row: LoginMember, index: number): string => index + ':' + JSON.stringify(row))
+            }
           } else if (this.previous.status === 'signup_required') {
-            Text(harmonyV12String(getContext(this), 'v160_login_signup', this.previous.targetMasked)).fontColor($r('app.color.text_primary'))
-            Button($r('app.string.acct_signup')).enabled(!this.submitting).onClick(() => { void this.submitCode(); })
+            Text(harmonyV12String(getContext(this), 'v160_login_signup', this.previous.targetMasked)).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+            UiSheetPrimaryButton({ label: $r('app.string.acct_signup'), actionEnabled: !this.submitting, onAction: () => { void this.submitCode(); } })
           } else if (!this.codeSent) {
             if (this.previous.status === 'binding_required') {
-              Text(this.kind === 'phone' ? $r('app.string.acct_bind_phone') : $r('app.string.acct_bind_email')).fontColor($r('app.color.text_primary'))
+              Text(this.kind === 'phone' ? $r('app.string.acct_bind_phone') : $r('app.string.acct_bind_email')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
             }
             TextInput({ placeholder: this.kind === 'phone' ? $r('app.string.acct_phone') : $r('app.string.acct_email'), text: this.contact })
-              .type(this.kind === 'phone' ? InputType.PhoneNumber : InputType.Email).enabled(!this.submitting)
+              .type(this.kind === 'phone' ? InputType.PhoneNumber : InputType.Email).enabled(!this.submitting).height(UI_TOUCH_TARGET_MIN)
               .onChange((v: string) => { this.contact = this.kind === 'phone' ? phoneDigits(v) : v; })
-            Button($r('app.string.acct_send')).width('100%').enabled(!this.submitting && !!loginIdentifier(this.kind, this.contact))
-              .onClick(() => { void this.sendCode(); })
+            UiSheetPrimaryButton({ label: $r('app.string.acct_send'), actionEnabled: !this.submitting && !!loginIdentifier(this.kind, this.contact),
+              onAction: () => { void this.sendCode(); } })
             Row() {
               Checkbox().select(this.accepted).onChange((v: boolean) => this.accept(v))
               Text() {
@@ -411,26 +414,26 @@ struct LoginPage {
               }.fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
             }.enabled(!this.submitting)
           } else {
-            Text(harmonyV12String(getContext(this), 'v160_login_sent', this.contact)).fontColor($r('app.color.text_secondary'))
-            Row({ space: 8 }) {
+            Text(harmonyV12String(getContext(this), 'v160_login_sent', this.contact)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+            Row({ space: UI_SPACE_INLINE }) {
               TextInput({ placeholder: $r('app.string.acct_common_settings_contactChange_codePlaceholder'), text: this.code }).type(InputType.Number).maxLength(6)
-                .enabled(!this.submitting).onChange((v: string) => { this.code = v.replace(/\D/g, ''); }).layoutWeight(1)
-              Button(this.countdown ? this.countdown + 's' : $r('app.string.acct_resend'))
-                .enabled(!this.submitting && !this.countdown).onClick(() => { void this.sendCode(); })
+                .enabled(!this.submitting).onChange((v: string) => { this.code = v.replace(/\D/g, ''); }).layoutWeight(1).height(UI_TOUCH_TARGET_MIN)
+              UiActionButton({ label: this.countdown ? this.countdown + 's' : $r('app.string.acct_resend'),
+                actionEnabled: !this.submitting && !this.countdown, onAction: () => { void this.sendCode(); } })
             }
-            Button(this.previous.status === 'binding_required' ? $r('app.string.acct_bind') : $r('app.string.acct_login'))
-              .enabled(!this.submitting && this.code.length === 6).width('100%').onClick(() => { void this.submitCode(); })
+            UiSheetPrimaryButton({ label: this.previous.status === 'binding_required' ? $r('app.string.acct_bind') : $r('app.string.acct_login'),
+              actionEnabled: !this.submitting && this.code.length === 6, onAction: () => { void this.submitCode(); } })
           }
           if (!this.waiting && !this.previous.status && !this.codeSent && canIUse('SystemCapability.Multimedia.Camera.Core')) {
-            Button($r('app.string.acct_settings_qrLogin_scanTitle')).enabled(!this.submitting).onClick(() => { void this.scan(); })
+            UiActionButton({ label: $r('app.string.acct_settings_qrLogin_scanTitle'), actionEnabled: !this.submitting, onAction: () => { void this.scan(); } })
           }
           if (this.error) {
-            Text(this.error).fontSize(uiFontSize(13)).fontColor($r('app.color.danger'))
+            Text(this.error).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger'))
           }
           if (this.codeSent || this.previous.status) {
-            Button($r('app.string.acct_devices_companionImport_back')).enabled(!this.submitting).onClick(() => this.goBack())
+            UiActionButton({ label: $r('app.string.acct_devices_companionImport_back'), actionEnabled: !this.submitting, onAction: () => this.goBack() })
           } else if (this.adding) {
-            Button($r('app.string.acct_automations_actions_cancel')).enabled(!this.activating).onClick(() => router.back())
+            UiActionButton({ label: $r('app.string.acct_automations_actions_cancel'), actionEnabled: !this.activating, onAction: () => router.back() })
           }
         }
         .width('85%')

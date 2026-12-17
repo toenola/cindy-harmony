@@ -7,6 +7,12 @@ import { HostCard, GroupMember, LiveTask, groupData, liveTasks, privateTasks, me
 import { PresenceSnapshot } from '../../core/device-link/DlProtocol';
 import { taskDisplayTitle } from '../../pages/TaskListPresentation';
 import { openPrLink } from '../SessionPrLinks';
+import { UiActionButton, UiActionKind } from '../common/UiActions';
+import { GlassListDivider } from '../common/GlassListDivider';
+import { UiCard, UiListRow } from '../common/UiList';
+import { UiCardSurface } from '../common/UiSurfaceModifiers';
+import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
+  UI_TOUCH_TARGET_MIN } from '../UiKit';
 
 @Component
 export struct HostMessageCards {
@@ -85,77 +91,94 @@ export struct HostMessageCards {
   }
   @Builder
   taskRow(task: LiveTask, restricted: boolean) {
-    Column({ space: 6 }) {
-      Row({ space: 8 }) {
-        Text(this.title(task, restricted)).fontWeight(FontWeight.Medium).layoutWeight(1)
-        if (task.state) { Text(this.status(task.state)) }
+    Column({ space: UI_SPACE_TIGHT }) {
+      Row({ space: UI_SPACE_INLINE }) {
+        Text(this.title(task, restricted)).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary')).layoutWeight(1)
+        if (task.state) { Text(this.status(task.state)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')) }
         if ((restricted || task.openable) && task.taskId && this.target(task)) {
-          Button($r('app.string.vh_open')).onClick(() => this.onTask({ deviceId: this.target(task), sessionId: task.taskId,
-            clientId: '', executionId: '', kind: 'task' }))
+          UiActionButton({ label: $r('app.string.vh_open'), kind: UiActionKind.Primary, compact: true,
+            onAction: () => this.onTask({ deviceId: this.target(task), sessionId: task.taskId, clientId: '', executionId: '', kind: 'task' }) })
         }
       }
-      if (task.requesterName) { Text(task.requesterName) }
-      if (task.summary) { Text(task.summary) }
+      if (task.requesterName) { Text(task.requesterName).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')) }
+      if (task.summary) { Text(task.summary).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')) }
       if (task.prUrl) {
-        Button($r('app.string.vh_pr')).onClick(() => openPrLink(this.getUIContext(), task.prUrl!))
+        UiActionButton({ label: $r('app.string.vh_pr'), compact: true, onAction: () => openPrLink(this.getUIContext(), task.prUrl!) })
       }
-    }.padding(12).width('100%').alignItems(HorizontalAlign.Start).borderRadius(16).backgroundColor($r('app.color.bg_page'))
+    }.padding(UI_SPACE_GROUP).width('100%').alignItems(HorizontalAlign.Start).attributeModifier(new UiCardSurface(false, true))
   }
   @Builder
   planRow(plan: GroupPlan) {
-    Column({ space: 10 }) {
-      Row({ space: 10 }) {
-        Text(plan.kind === 'talk' ? $r('app.string.vh_talk') : $r('app.string.vh_work')).fontWeight(FontWeight.Bold)
-        Text(this.status(plan.status))
+    Column({ space: UI_SPACE_INLINE }) {
+      Row({ space: UI_SPACE_INLINE }) {
+        Text(plan.kind === 'talk' ? $r('app.string.vh_talk') : $r('app.string.vh_work')).fontSize(UI_FONT_BODY)
+          .fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
+        Text(this.status(plan.status)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
       }
       ForEach(plan.steps, (step: GroupStep) => {
-        Column({ space: 6 }) {
-          Row({ space: 10 }) {
-            Text(step.botName).layoutWeight(1)
+        Column({ space: UI_SPACE_TIGHT }) {
+          Row({ space: UI_SPACE_INLINE }) {
+            Text(step.botName).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
             Text(this.status(step.executionStatus === 'queued' && step.status === 'running' ? 'queued' : botGroupPlanStepState(plan, step)))
+              .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
           }
-          Text(step.task)
-          if (this.resultText(step)) { Text(this.resultText(step)).fontColor($r('app.color.text_secondary')) }
-          Row({ space: 8 }) {
+          Text(step.task).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
+          if (this.resultText(step)) { Text(this.resultText(step)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')) }
+          Row() {
             if (this.allowed(plan, 'skip', step)) {
-              Button($r('app.string.vh_skip')).onClick(() => { void this.act(plan, 'skip', step); })
+              UiActionButton({ label: $r('app.string.vh_skip'), compact: true, onAction: () => { void this.act(plan, 'skip', step); } })
             }
             if (this.allowed(plan, 'reassign', step)) {
-              Button($r('app.string.vh_assign')).onClick(() => { this.pick = this.pick === step.position ? -1 : step.position; })
+              UiActionButton({ label: $r('app.string.vh_assign'), compact: true,
+                onAction: () => { this.pick = this.pick === step.position ? -1 : step.position; } })
             }
             if (this.allowed(plan, 'remove', step)) {
-              Button($r('app.string.vh_remove')).onClick(() => { void this.act(plan, 'remove', step); })
+              UiActionButton({ label: $r('app.string.vh_remove'), kind: UiActionKind.Danger, compact: true,
+                onAction: () => { void this.act(plan, 'remove', step); } })
             }
           }.enabled(this.online() && !this.pending)
           if (this.pick === step.position) {
-            ForEach(this.candidates(), (member: GroupMember) => {
-              Button(member.name).enabled(member.botId !== step.botId && this.online() && !this.pending)
-                .onClick(() => { void this.act(plan, 'reassign', step, member.botId); })
-            }, (member: GroupMember) => JSON.stringify([member.botId, member.name]))
+            UiCard({ inset: 0, outlined: true }) {
+              ForEach(this.candidates(), (member: GroupMember, index: number) => {
+                if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+                UiListRow({ label: member.name, checkedRow: member.botId === step.botId,
+                  rowEnabled: this.online() && !this.pending,
+                  onRowClick: () => { if (member.botId !== step.botId) void this.act(plan, 'reassign', step, member.botId); } })
+              }, (member: GroupMember, index: number) => JSON.stringify([index, member.botId, member.name]))
+            }
           }
         }.alignItems(HorizontalAlign.Start)
       }, (step: GroupStep) => JSON.stringify([plan.id, step.position, step]))
       if (this.allowed(plan, 'auto-continue')) {
-        Row({ space: 10 }) {
-          Text($r('app.string.vh_auto'))
+        Row({ space: UI_SPACE_INLINE }) {
+          Text($r('app.string.vh_auto')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: plan.autoContinue }).enabled(!this.pending && this.online())
             .onChange((on: boolean) => { if (on !== plan.autoContinue) void this.act(plan, 'auto-continue'); })
-        }
+        }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
       }
-      Row({ space: 8 }) {
-        if (this.allowed(plan, 'start')) { Button($r('app.string.vh_start')).onClick(() => { void this.act(plan, 'start'); }) }
-        if (this.allowed(plan, 'dismiss')) { Button($r('app.string.vh_dismiss')).onClick(() => { void this.act(plan, 'dismiss'); }) }
-        if (this.allowed(plan, 'continue')) { Button($r('app.string.vh_resume')).onClick(() => { void this.act(plan, 'continue'); }) }
-        if (this.allowed(plan, 'retry')) { Button($r('app.string.vh_retry')).onClick(() => { void this.act(plan, 'retry'); }) }
+      Row({ space: UI_SPACE_INLINE }) {
+        if (this.allowed(plan, 'start')) {
+          UiActionButton({ label: $r('app.string.vh_start'), kind: UiActionKind.Primary, onAction: () => { void this.act(plan, 'start'); } })
+        }
+        if (this.allowed(plan, 'dismiss')) {
+          UiActionButton({ label: $r('app.string.vh_dismiss'), onAction: () => { void this.act(plan, 'dismiss'); } })
+        }
+        if (this.allowed(plan, 'continue')) {
+          UiActionButton({ label: $r('app.string.vh_resume'), onAction: () => { void this.act(plan, 'continue'); } })
+        }
+        if (this.allowed(plan, 'retry')) {
+          UiActionButton({ label: $r('app.string.vh_retry'), onAction: () => { void this.act(plan, 'retry'); } })
+        }
       }.enabled(this.online() && !this.pending)
-      if (this.failed) { Text($r('app.string.vh_error')) }
-    }.width('100%').padding(12).alignItems(HorizontalAlign.Start).borderRadius(16).backgroundColor($r('app.color.bg_page'))
+      if (this.failed) { Text($r('app.string.vh_error')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger')) }
+    }.width('100%').padding(UI_SPACE_GROUP).alignItems(HorizontalAlign.Start).attributeModifier(new UiCardSurface(false, true))
   }
   private resultText(step: GroupStep): string {
     return this.store.messages.find(row => row.id === step.resultMessageId && row.card?.planId === this.card.planId && !row.deleted)?.content ?? '';
   }
   build() {
-    Column({ space: 8 }) {
+    Column({ space: UI_SPACE_INLINE }) {
       if (this.store.resource && messagePlan(this.store.resource, this.card)) {
         this.planRow(messagePlan(this.store.resource, this.card)!)
       }

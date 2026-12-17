@@ -1,6 +1,9 @@
 import { webview } from '@kit.ArkWeb';
 import { WorkdirHtmlSnapshot, WorkdirHtmlAsset, snapshotPath } from '../../core/files/WorkdirHtmlSnapshot';
 import { HTML_SNAPSHOT_CSP } from '../../core/settings/display';
+import { UiIconButton } from '../../components/common/UiActions';
+import { uiAccessibleString } from '../../components/common/UiAccessibility';
+import { UI_FONT_SECONDARY, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT } from '../../components/UiKit';
 
 @Component
 export struct WorkdirHtmlReader {
@@ -47,12 +50,15 @@ export struct WorkdirHtmlReader {
 
   build() {
     Column() {
-      Row({ space: 12 }) {
-        Button($r('app.string.display_back')).enabled(this.back && !this.failed).onClick(() => this.controller.backward())
-        Button($r('app.string.display_refresh')).onClick(() => this.reload())
-      }.width('100%').padding(8)
+      Row({ space: UI_SPACE_TIGHT }) {
+        UiIconButton({ glyph: $r('sys.symbol.arrow_left'), label: uiAccessibleString(this.getUIContext(), $r('app.string.display_back')),
+          actionEnabled: this.back && !this.failed, onAction: () => this.controller.backward() })
+        UiIconButton({ glyph: $r('sys.symbol.arrow_clockwise'), label: uiAccessibleString(this.getUIContext(), $r('app.string.display_refresh')),
+          onAction: () => this.reload() })
+      }.width('100%').padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
       if (this.failed) {
-        Text($r('app.string.display_html_error')).fontColor($r('app.color.text_secondary'))
+        Text($r('app.string.display_html_error')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          .width('100%').padding(UI_SPACE_PAGE)
       } else {
         Web({ src: this.snapshot.entry, controller: this.controller, incognitoMode: true })
           .javaScriptAccess(true).fileAccess(false).blockNetwork(true).domStorageAccess(false)

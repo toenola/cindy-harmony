@@ -1,5 +1,9 @@
 import { ComposerInputSession } from '../../core/messages/ComposerInputSession';
-import { UiActionButton } from '../../components/common/UiActions';
+import { UiActionButton, UiActionKind, UiIconButton } from '../../components/common/UiActions';
+import { uiAccessibleString } from '../../components/common/UiAccessibility';
+import { UI_FONT_SECONDARY, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
+  UI_TOUCH_TARGET_MIN } from '../../components/UiKit';
+import { LengthMetrics } from '@kit.ArkUI';
 import { slowDuration } from '../../components/chat/ChatSlowmode';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { UiPanelHeading } from '../../components/common/UiNavigation';
@@ -243,8 +247,18 @@ export struct ChatWorkspace {
     }
   }
 
+  @Builder
+  attachmentChip(name: string, remove: () => void) {
+    Row() {
+      Text(name).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 200 }).padding({ left: UI_SPACE_GROUP })
+      UiIconButton({ glyph: $r('sys.symbol.xmark'), label: uiAccessibleString(this.getUIContext(), $r('app.string.vh_remove')) + ' ' + name,
+        onAction: remove })
+    }.constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CAPSULE)
+  }
+
   build() {
-    Column({ space: 8 }) {
+    Column({ space: UI_SPACE_INLINE }) {
       if (this.version >= 0 && this.store?.page) {
         // Conversation header: one row, icon actions on the right.
         Row() {
@@ -262,7 +276,7 @@ export struct ChatWorkspace {
             if (this.store.capability('personalMask')) {
               ChatTextButton({ label: chatActionStrings(this.locale).mentions, onTap: (): void => { this.store?.closeTopics(); this.menu = this.menu === 'mentions' ? '' : 'mentions'; if (!this.menu) return; this.run(async (): Promise<void> => { await this.store?.loadMentions(); }); } })
             }
-          }.width('100%').padding({ left: 16, right: 16 })
+          }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
         }
 
       } else {
@@ -296,7 +310,12 @@ export struct ChatWorkspace {
               }
             }, (m: ChatMessage): string => m.id + ':' + this.panelText(m))
             if (this.menu === 'topics' && this.store.topicBefore) {
-              ListItem() { Button(chatStrings(this.locale).older).height(44).onClick((): void => { this.run(async (): Promise<void> => { await this.store?.loadTopics(true); }); }) }
+              ListItem() {
+                Row() {
+                  UiActionButton({ label: chatStrings(this.locale).older, compact: true,
+                    onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadTopics(true); }); } })
+                }.width('100%').justifyContent(FlexAlign.Center)
+              }
             }
           }.constraintSize({ maxHeight: 220 }).width('100%')
         }
@@ -305,11 +324,14 @@ export struct ChatWorkspace {
             ChatTextButton({ label: this.copy('v161_stop_topic'), enable: !this.stoppingTopic,
               onTap: (): void => { this.run(async (): Promise<void> => this.stopTopic()); } })
           }
-          Button(chatStrings(this.locale).main).height(44).onClick((): void => {
+          UiActionButton({ label: chatStrings(this.locale).main, onAction: (): void => {
             const id = this.store?.page?.snapshot.room.id; if (id) this.run(async (): Promise<void> => { await this.store?.open(id); });
-          })
+          } })
         }
-        if (this.store.page.before) { Button(chatStrings(this.locale).older).height(44).onClick((): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); }) }
+        if (this.store.page.before) {
+          UiActionButton({ label: chatStrings(this.locale).older, compact: true,
+            onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
+        }
         ChatTimeline({ author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.page.messages.slice(), labels: chatStrings(this.locale), locale: this.locale,
           interactive: this.store.page.snapshot.room.kind !== 'direct', allowTopics: this.store.page.snapshot.room.kind === 'group', initialIndex: this.positions.get(this.draftKey) ?? 0, targetMessage: this.targetMessage,
           onCard: (message: ChatMessage): void => {
@@ -331,7 +353,7 @@ export struct ChatWorkspace {
           onReact: (message: ChatMessage, reaction: ChatReaction): void => { this.run(async (): Promise<void> => { await this.store?.react(message.id, reaction.emoji, !reaction.me, util.generateRandomUUID()); }); },
         }).layoutWeight(1)
         if (this.store.threadRoot()?.locked) {
-          Text($r('app.string.link162_topicLocked'))
+          Text($r('app.string.link162_topicLocked')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
           if (this.store.canLock(this.store.threadRoot()!)) {
             UiActionButton({ label: $r('app.string.link162_unlockTopic'), onAction: () => this.toggleLock(this.store!.threadRoot()!) })
           }
@@ -340,37 +362,46 @@ export struct ChatWorkspace {
           Text(harmonyV12String(getContext(this), this.store.topicPost() ?
             (this.remaining ? 'link162_slowmodeTopicCooldown' : 'link162_slowmodeTopicActive') :
             (this.remaining ? 'link162_slowmodeCooldown' : 'link162_slowmodeActive'),
-            slowDuration(getContext(this), this.remaining || this.store.interval()))).fontColor($r('app.color.text_secondary'))
+            slowDuration(getContext(this), this.remaining || this.store.interval()))).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         }
         if (this.reactionId) {
-          Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach(['👍', '❤️', '🎉', '👀', '✅', '🙏'], (emoji: string) => { Button(emoji).height(44).onClick((): void => { const id = this.reactionId; this.run(async (): Promise<void> => { await this.store?.react(id, emoji, true, util.generateRandomUUID()); }); this.reactionId = ''; }) }, (emoji: string): string => emoji)
-            Button(chatActionStrings(this.locale).cancel).height(44).onClick((): void => { this.reactionId = ''; })
-          }
+          Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+            ForEach(['👍', '❤️', '🎉', '👀', '✅', '🙏'], (emoji: string) => { UiActionButton({ label: emoji, compact: true, onAction: (): void => { const id = this.reactionId; this.run(async (): Promise<void> => { await this.store?.react(id, emoji, true, util.generateRandomUUID()); }); this.reactionId = ''; } }) }, (emoji: string): string => emoji)
+            UiActionButton({ label: chatActionStrings(this.locale).cancel, compact: true, onAction: (): void => { this.reactionId = ''; } })
+          }.width('100%')
         }
         if (this.quoteId) {
-          Row() { Text(`${chatActionStrings(this.locale).quote}: ${this.store.page.messages.find((m: ChatMessage): boolean => m.id === this.quoteId)?.author.name ?? ''}`).layoutWeight(1); Button(chatActionStrings(this.locale).cancel).height(44).onClick((): void => { this.quoteRevision++; this.quoteId = ''; }) }
+          Row({ space: UI_SPACE_INLINE }) {
+            Text(`${chatActionStrings(this.locale).quote}: ${this.store.page.messages.find((m: ChatMessage): boolean => m.id === this.quoteId)?.author.name ?? ''}`)
+              .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            UiIconButton({ glyph: $r('sys.symbol.xmark'), label: chatActionStrings(this.locale).cancel, onAction: (): void => { this.quoteRevision++; this.quoteId = ''; } })
+          }.width('100%')
         }
         if (this.menu === 'members') {
           Scroll() { Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach(this.store.page.snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined'), (m: ChatMember) => { Button(`@${this.memberName(m.id, m.name)}`).height(44).onClick((): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(m.id)) this.mentions = this.mentions.concat([m.id]); this.draft += `@${this.memberName(m.id, m.name)} `; this.menu = ''; }) }, (m: ChatMember): string => m.id)
+            ForEach(this.store.page.snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined'), (m: ChatMember) => { UiActionButton({ label: `@${this.memberName(m.id, m.name)}`, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(m.id)) this.mentions = this.mentions.concat([m.id]); this.draft += `@${this.memberName(m.id, m.name)} `; this.menu = ''; } }) }, (m: ChatMember): string => m.id)
             if (this.store.capability('groupMentionAudiences') && this.store.page.snapshot.room.kind === 'group' && (this.store.page.snapshot.room.allow_member_mention_all || chatManager(this.store.page.snapshot, this.store.me?.actor.id ?? ''))) {
-              Button(chatActionStrings(this.locale).mentionAll).height(44).onClick((): void => { this.mentionRevision++; this.draftRevision++; this.mentionAll = true; this.draft += `${chatActionStrings(this.locale).mentionAll} `; this.menu = ''; })
+              UiActionButton({ label: chatActionStrings(this.locale).mentionAll, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; this.mentionAll = true; this.draft += `${chatActionStrings(this.locale).mentionAll} `; this.menu = ''; } })
             }
           } }.constraintSize({ maxHeight: 160 })
         }
-        Flex({ wrap: FlexWrap.Wrap }) {
-          ForEach(this.attachments, (block: ChatBlock) => { Button(`${block.caption ?? ''} ×`).height(44).onClick((): void => { this.attachments = this.attachments.filter((b: ChatBlock): boolean => b.mediaId !== block.mediaId); }) }, (block: ChatBlock): string => block.mediaId ?? '')
+        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(UI_SPACE_TIGHT), cross: LengthMetrics.vp(UI_SPACE_TIGHT) } }) {
+          ForEach(this.attachments, (block: ChatBlock) => { this.attachmentChip(block.caption ?? '', (): void => { this.attachments = this.attachments.filter((b: ChatBlock): boolean => b.mediaId !== block.mediaId); }) }, (block: ChatBlock): string => block.mediaId ?? '')
           if (this.attachmentPicker) {
-            Button(chatActionStrings(this.locale).photos).height(44).enabled(!this.picking && this.attachments.length < 20).onClick((): void => { this.pick(true); })
-            Button(chatActionStrings(this.locale).files).height(44).enabled(!this.picking && this.attachments.length < 20).onClick((): void => { this.pick(false); })
+            UiIconButton({ glyph: $r('sys.symbol.picture'), label: chatActionStrings(this.locale).photos, actionEnabled: !this.picking && this.attachments.length < 20, onAction: (): void => { this.pick(true); } })
+            UiIconButton({ glyph: $r('sys.symbol.doc'), label: chatActionStrings(this.locale).files, actionEnabled: !this.picking && this.attachments.length < 20, onAction: (): void => { this.pick(false); } })
           }
-          Button('@').height(44).onClick((): void => { this.menu = this.menu === 'members' ? '' : 'members'; })
-        }
+          UiIconButton({ glyph: $r('sys.symbol.at'), label: chatActionStrings(this.locale).members, onAction: (): void => { this.menu = this.menu === 'members' ? '' : 'members'; } })
+        }.width('100%')
         ForEach(this.store.pending.filter((p: ChatPending): boolean => p.roomId === this.store?.page?.snapshot.room.id), (p: ChatPending) => {
-          Row({ space: 8 }) { Text(p.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, p.state)).fontColor($r('app.color.text_secondary')); if (!this.remaining && p.state !== 'sending') { Button(chatStrings(this.locale).retry).height(44).onClick((): void => { this.run(async (): Promise<void> => { await this.store?.retry(p.body.operationId); }); }) } }
+          Row({ space: UI_SPACE_INLINE }) {
+            Text(p.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, p.state)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+            if (!this.remaining && p.state !== 'sending') {
+              UiActionButton({ label: chatStrings(this.locale).retry, compact: true, onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.retry(p.body.operationId); }); } })
+            }
+          }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
         }, (p: ChatPending): string => p.body.operationId)
-        Row({ space: 8 }) {
+        Row({ space: UI_SPACE_INLINE }) {
           ForEach([this.inputGeneration], (generation: number) => {
             TextInput({ text: this.draft, placeholder: chatStrings(this.locale).message }).layoutWeight(1).fontColor($r('app.color.text_primary'))
               .id('ChatWorkspace-input')
@@ -383,7 +414,9 @@ export struct ChatWorkspace {
               })
               .onChange((value: string): void => { if (!this.inputSession.accepts(generation)) return; this.draftRevision++; this.draft = value; })
           }, (generation: number): string => String(generation))
-          Button(chatStrings(this.locale).send).height(44).enabled(!this.remaining && !this.sending && !this.picking && (!!this.draft.trim() || !!this.attachments.length)).onClick((): void => { this.send(); })
+          UiActionButton({ label: chatStrings(this.locale).send, kind: UiActionKind.Primary,
+            actionEnabled: !this.remaining && !this.sending && !this.picking && (!!this.draft.trim() || !!this.attachments.length),
+            onAction: (): void => { this.send(); } })
         }.width('100%')
         }
       } else {
@@ -401,6 +434,6 @@ export struct ChatWorkspace {
         }
         .onRefreshing((): void => { void this.pullRefresh(); }).layoutWeight(1).width('100%')
       }
-    }.width('100%').height('100%').padding(this.version >= 0 && !!this.store?.page ? 12 : 0).backgroundColor(Color.Transparent)
+    }.width('100%').height('100%').padding(this.version >= 0 && !!this.store?.page ? UI_SPACE_GROUP : 0).backgroundColor(Color.Transparent)
   }
 }

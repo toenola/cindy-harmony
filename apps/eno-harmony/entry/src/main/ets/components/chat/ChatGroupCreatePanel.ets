@@ -1,6 +1,8 @@
 import { ChatResourceAdapter, ChatResourceRef } from '../../core/chat/ChatResourceAdapter';
 import { ChatActor } from '../../core/chat/ChatModels';
 import { chatStrings, chatActionStrings, chatErrorText } from '../../core/chat/ChatStrings';
+import { UiSheetPrimaryButton } from '../common/UiActions';
+import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 interface ChatCreateTarget { kind: string; ref?: ChatResourceRef }
 interface ChatCreateEffect { kind: string; target?: ChatCreateTarget }
 interface ChatCreateReceipt { effects: ChatCreateEffect[] }
@@ -37,22 +39,28 @@ export struct ChatGroupCreatePanel {
     } finally { this.busy = false; }
   }
   build() {
-    Column({ space: 12 }) {
-      TextInput({ text: this.name, placeholder: chatActionStrings(this.locale).name }).height(44).enabled(!this.busy && !this.unknown).onChange((value: string): void => { this.name = value; })
+    Column({ space: UI_SPACE_GROUP }) {
+      TextInput({ text: this.name, placeholder: chatActionStrings(this.locale).name }).height(UI_TOUCH_TARGET_MIN).enabled(!this.busy && !this.unknown).onChange((value: string): void => { this.name = value; })
       List() {
         ForEach(this.actors.filter((a: ChatActor): boolean => a.kind === 'bot' && !a.disabled && !!a.externalId), (actor: ChatActor) => {
           ListItem() {
-            Row({ space: 8 }) {
+            Row({ space: UI_SPACE_INLINE }) {
               Checkbox({ name: actor.id }).select(this.selected.includes(actor.id)).enabled(!this.busy && !this.unknown)
                 .onChange((selected: boolean): void => { this.selected = selected ? this.selected.concat([actor.id]) : this.selected.filter((id: string): boolean => id !== actor.id); })
-              Text(actor.name).fontColor($r('app.color.text_primary')).layoutWeight(1)
-            }.padding(8).constraintSize({ minHeight: 44 })
+              Text(actor.name).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
+            }.padding(UI_SPACE_INLINE).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
           }
         }, (actor: ChatActor): string => actor.id)
       }.layoutWeight(1).width('100%')
-      if (this.error) { Text(this.unknown ? chatStrings(this.locale).unknown : chatErrorText(this.locale, this.error)).fontColor($r('app.color.warn')) }
-      if (this.unknown) { Button(chatStrings(this.locale).refresh).height(44).onClick(this.onReviewUnknown) }
-      else { Button(chatActionStrings(this.locale).confirm).height(44).enabled(!this.busy && !!this.name.trim() && this.adapter !== null).onClick((): void => { this.create(); }) }
-    }.padding(16).width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
+      if (this.error) {
+        Text(this.unknown ? chatStrings(this.locale).unknown : chatErrorText(this.locale, this.error)).fontSize(UI_FONT_SECONDARY)
+          .fontColor($r('app.color.warn')).width('100%')
+      }
+      if (this.unknown) { UiSheetPrimaryButton({ label: chatStrings(this.locale).refresh, onAction: this.onReviewUnknown }) }
+      else {
+        UiSheetPrimaryButton({ label: chatActionStrings(this.locale).confirm, actionEnabled: !this.busy && !!this.name.trim() && this.adapter !== null,
+          onAction: (): void => { this.create(); } })
+      }
+    }.padding(UI_SPACE_PAGE).width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }
 }

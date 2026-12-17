@@ -3,6 +3,8 @@ import { IncomingShareBatch, IncomingShareDestination, incomingShareText } from 
 import { IncomingSharePreview, IncomingShareTarget, IncomingSharePreviewLabels } from '../incomingshareextension/IncomingSharePreview';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { uiSheetOptions, UiSheetExtras } from './common/UiOverlay';
+import { UiActionButton } from './common/UiActions';
+import { UI_SPACE_PAGE } from './UiKit';
 
 /** One account-bound preview. Navigation follows durable adoption; it never sends. */
 @Component
@@ -110,16 +112,15 @@ export struct IncomingShareSurface {
           onCancel: (): void => { void this.cancel(); },
         })
       }
-    }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
+    }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
   }
   build() {
     Column() {
       if (this.batch === null && this.recovery !== null) {
-        Button(this.copy('resume')).height(44).margin(16)
-          .onClick((): void => {
-            const target = this.recovery;
-            if (target !== null) { this.recovery = null; this.onOpen(target); }
-          })
+        UiActionButton({ label: this.copy('resume'), onAction: (): void => {
+          const target = this.recovery;
+          if (target !== null) { this.recovery = null; this.onOpen(target); }
+        } }).margin(UI_SPACE_PAGE)
       }
     }.width('100%').height('100%').justifyContent(FlexAlign.End).hitTestBehavior(HitTestMode.Transparent)
       .bindSheet(this.batch !== null, this.previewSheet(), this.sheetOptions())
