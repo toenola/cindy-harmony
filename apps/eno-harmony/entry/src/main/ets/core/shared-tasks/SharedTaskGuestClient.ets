@@ -47,6 +47,7 @@ export class SharedTaskGuestClient implements SharedTaskReadyTransport, SharedTa
   private client: DlClient;
   private ports: SharedTaskGuestClientPorts;
   private closed: boolean = false;
+  private opening: boolean = true;
   private epoch: number = 0;
   private linkedEpoch: number = -1;
   private preparing: Promise<void> | null = null;
@@ -130,13 +131,16 @@ export class SharedTaskGuestClient implements SharedTaskReadyTransport, SharedTa
     this.assertCurrent();
     const capabilities = recordOrEmpty(accepted.payload)['capabilities'];
     if (!Array.isArray(capabilities) || !(capabilities as Object[]).includes(SHARED_TASK_SCOPE_CAPABILITY)) throw new SharedTaskFault('VERSION_MISMATCH');
-    const subscribed = await this.client.subscribe(this.target.hostDeviceId, ['session:' + this.target.sessionId]);
-    assertInvokeSucceeded(subscribed); this.assertCurrent();
+    if (this.opening) {
+      const subscribed = await this.client.subscribe(this.target.hostDeviceId, ['session:' + this.target.sessionId]);
+      assertInvokeSucceeded(subscribed); this.assertCurrent();
+    }
     const request = new DlInvokeOptions(); request.channel = 'local-db:sessions:get'; request.args = [this.target.sessionId];
     const snapshot = unwrapSharedTaskResult(await this.client.invoke(this.target.hostDeviceId, request));
     this.assertCurrent();
     if (!snapshot || readStr(recordOrEmpty(snapshot), 'id') !== this.target.sessionId) throw new SharedTaskFault('invalid');
     if (epoch !== this.epoch) throw new SharedTaskFault('NOT_CONNECTED');
+    this.opening = false;
     this.session = snapshot; this.linkedEpoch = epoch;
     this.statuses.forEach((listener: (status: string) => void): void => listener('ready'));
   }

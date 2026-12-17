@@ -100,6 +100,20 @@ class FirstMessageTimelineClient extends DlClient {
   }
 }
 
+class CreationTopicClient extends FirstMessageTimelineClient {
+  subscribeReply?: Promise<Envelope>;
+  topics: string[] = [];
+  getStatus(_device: string = ''): string { return 'online'; }
+  subscribe(_device: string, topics: string[]): Promise<Envelope> {
+    this.topics.push('+' + topics.join(','));
+    return this.subscribeReply ?? Promise.resolve(this.reply('{"ok":true}'));
+  }
+  unsubscribe(_device: string, topics: string[]): Promise<Envelope> {
+    this.topics.push('-' + topics.join(','));
+    return Promise.resolve(this.reply('{"ok":true}'));
+  }
+}
+
 async function timelineFlush(): Promise<void> {
   for (let step = 0; step < 40; step++) await Promise.resolve();
 }
@@ -447,6 +461,47 @@ export default function v139IntegrationTests(): void {
       client.createReply?.(client.reply('{"ok":true,"result":{"sessionId":"timeline"}}'));
       await timelineFlush();
       expect(client.enqueues).assertEqual(0);
+    });
+
+    it('finishes_creation_without_holding_a_topic_when_backgrounded_before_or_during_create', 0, async () => {
+      for (const beforeSubscribe of [true, false]) {
+        const client = new CreationTopicClient(), queue = new InputQueueStore();
+        const store = new NewSessionCreationStore();
+        queue.attach(client);
+        store.attach(client, new TaskStore(), queue, new MessageStore(), async (): Promise<void> => {});
+        const params = new NewSessionCreationParams();
+        params.deviceId = 'host'; params.session.id = 'timeline';
+        params.firstMessageClientId = 'first'; params.firstMessageText = 'fixture';
+        store.start(params);
+        if (!beforeSubscribe) await timelineFlush();
+        store.setForeground(false);
+        await timelineFlush();
+        expect(client.creates).assertEqual(1);
+        expect(client.topics.join(',')).assertEqual(beforeSubscribe ? '' : '+session:timeline,-session:timeline');
+        let acknowledge = (): void => {};
+        if (!beforeSubscribe) {
+          client.subscribeReply = new Promise<Envelope>((resolve) => {
+            acknowledge = (): void => resolve(client.reply('{"ok":true}'));
+          });
+          store.setForeground(true);
+          expect(client.topics.join(',')).assertEqual('+session:timeline,-session:timeline,+session:timeline');
+          store.setForeground(false);
+        }
+        client.createReply?.(client.reply('{"ok":true,"result":{"sessionId":"timeline"}}'));
+        await timelineFlush();
+        expect(client.enqueues).assertEqual(1);
+        client.enqueueReply?.(client.reply('{"ok":true,"result":{"sessionId":"timeline","pendingQueue":[]}}'));
+        await timelineFlush();
+        expect(store.getTask('timeline')).assertNull();
+        expect(client.topics.join(',')).assertEqual(beforeSubscribe ? '' :
+          '+session:timeline,-session:timeline,+session:timeline,-session:timeline');
+        acknowledge();
+        await timelineFlush();
+        store.setForeground(true);
+        expect(client.topics.join(',')).assertEqual(beforeSubscribe ? '' :
+          '+session:timeline,-session:timeline,+session:timeline,-session:timeline,-session:timeline');
+        store.clearAll(false); queue.clearAll();
+      }
     });
 
     it('reopening_observers_across_create_and_enqueue_receipts_keeps_one_intent', 0, async () => {

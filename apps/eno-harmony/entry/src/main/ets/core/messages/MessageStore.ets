@@ -565,6 +565,7 @@ export class MessageStore {
   private consideredHistoryGaps: Map<string, Set<string>> = new Map();
   /** 已验证连续窗口；只有 subscribe ACK 后到达的实时尾部可推进 until。 */
   private historyCoverageBySession: Map<string, MessageWindowCoverage> = new Map();
+  private foreground: boolean = true;
   private subscriptionAckedSessions: Set<string> = new Set();
   /** 最近消息持久快照；只保存稳定消息行，不保存临时 running / streaming 投影。 */
   private readonly sessionMessageCache: SessionMessageCacheStore;
@@ -1368,6 +1369,21 @@ export class MessageStore {
     return this.subscribed.has(sessionId);
   }
 
+  private subscribeOpenedSession(client: DlClient, deviceId: string, sessionId: string, lease: number): void {
+    if (!this.foreground) return;
+    const generation = this.recoveryGeneration;
+    const current = (): boolean => generation === this.recoveryGeneration && this.sessionLeaseCurrent(sessionId, deviceId, lease);
+    void this.queueSubscriptionOperation(sessionId, async (): Promise<void> => {
+      if (!current()) return;
+      try {
+        await client.subscribe(deviceId, [sessionTopic(sessionId)]);
+        if (current()) this.subscriptionAckedSessions.add(sessionId);
+      } catch (e) {
+        if (current()) this.retrySubscription(deviceId, sessionId, lease);
+      }
+    });
+  }
+
   async openSession(deviceId: string, sessionId: string): Promise<boolean> {
     this.rememberSessionDevice(sessionId, deviceId);
     this.hydrateCachedMessagesIfEmpty(deviceId, sessionId);
@@ -1379,19 +1395,7 @@ export class MessageStore {
     }
     const lease = this.nextSessionLease(sessionId);
     if (this.subscribed.get(sessionId) === deviceId) {
-      if (!this.subscriptionAckedSessions.has(sessionId)) {
-        void this.queueSubscriptionOperation(sessionId, async (): Promise<void> => {
-          if (!this.sessionLeaseCurrent(sessionId, deviceId, lease)) return;
-          try {
-            await client.subscribe(deviceId, [sessionTopic(sessionId)]);
-            if (this.sessionLeaseCurrent(sessionId, deviceId, lease)) {
-              this.subscriptionAckedSessions.add(sessionId);
-            }
-          } catch (e) {
-            this.retrySubscription(deviceId, sessionId, lease);
-          }
-        });
-      }
+      if (!this.subscriptionAckedSessions.has(sessionId)) this.subscribeOpenedSession(client, deviceId, sessionId, lease);
       // 已打开：重新拉一次历史（重进页面恢复用）。
       const loaded = await this.loadInitial(deviceId, sessionId, lease);
       if (!this.sessionLeaseCurrent(sessionId, deviceId, lease)) return false;
@@ -1413,17 +1417,7 @@ export class MessageStore {
     const existingCoverage = this.historyCoverageBySession.get(sessionId);
     if (existingCoverage !== undefined) existingCoverage.liveTailTrusted = false;
     // 订阅实时流（并行，失败不阻塞历史）；与旧 unsubscribe 串行，快速重进不会丢订阅。
-    void this.queueSubscriptionOperation(sessionId, async (): Promise<void> => {
-      if (!this.sessionLeaseCurrent(sessionId, deviceId, lease)) return;
-      try {
-        await client.subscribe(deviceId, [sessionTopic(sessionId)]);
-        if (this.sessionLeaseCurrent(sessionId, deviceId, lease)) {
-          this.subscriptionAckedSessions.add(sessionId);
-        }
-      } catch (e) {
-        this.retrySubscription(deviceId, sessionId, lease);
-      }
-    });
+    this.subscribeOpenedSession(client, deviceId, sessionId, lease);
     const loaded = await this.loadInitial(deviceId, sessionId, lease);
     if (!this.sessionLeaseCurrent(sessionId, deviceId, lease)) return false;
     if (loaded) this.scheduleHistoryHeal(deviceId, sessionId, true);
@@ -1523,6 +1517,7 @@ export class MessageStore {
    * 拉最新窗口与现有合并去重——保留早于窗口的本地缓存，补上断线缺口。
    */
   async resubscribeAndHeal(deviceId: string, sessionId: string): Promise<void> {
+    if (!this.foreground) return;
     const existing = this.resubscribeOperations.get(sessionId);
     if (existing !== undefined) {
       await existing;
@@ -1554,19 +1549,36 @@ export class MessageStore {
     if (previousCoverage !== undefined) previousCoverage.liveTailTrusted = false;
     const current = (): boolean => recoveryGeneration === this.recoveryGeneration
       && this.sessionLeaseCurrent(sessionId, deviceId, lease);
-    const link = this.linkOpener === undefined ? Promise.resolve() : this.linkOpener(deviceId);
-    // A delayed subscription acknowledgement must not block the latest history page.
-    void link.then((): Promise<void> => this.queueSubscriptionOperation(sessionId, async (): Promise<void> => {
+    try {
+      if (this.linkOpener !== undefined) await this.linkOpener(deviceId);
+    } catch (e) {
+      if (current()) {
+        this.retrySubscription(deviceId, sessionId, lease);
+        this.retryHistory(deviceId, sessionId, lease);
+      }
+      return;
+    }
+    if (!current()) return;
+    const queued = this.subscriptionOperations.has(sessionId);
+    const subscription = this.queueSubscriptionOperation(sessionId, async (): Promise<void> => {
       if (!current()) return;
       await client.subscribe(deviceId, [sessionTopic(sessionId)]);
       if (current()) this.subscriptionAckedSessions.add(sessionId);
-    })).catch((): void => {
+    });
+    const history = this.healSessionHistory(deviceId, sessionId, lease, current);
+    void subscription.then(async (): Promise<void> => {
+      if (!queued) return;
+      await history;
+      if (current()) await this.healSessionHistory(deviceId, sessionId, lease, current);
+    }, (): void => {
       if (current()) this.retrySubscription(deviceId, sessionId, lease);
     });
+    await history;
+  }
+
+  private async healSessionHistory(deviceId: string, sessionId: string, lease: number, current: () => boolean): Promise<void> {
     const messageRevision = this.authoritativeMessageRevisions.get(sessionId) ?? 0;
     try {
-      await link;
-      if (!current()) return;
       const page = await this.requestVisibleHistory(deviceId, sessionId, false, '', true);
       if (!current()) return;
       page.items.sort(sortMessagesAsc);
@@ -1702,6 +1714,31 @@ export class MessageStore {
         sessionId.slice(0, 8), message);
       return 'failed';
     }
+  }
+
+  setForeground(foreground: boolean): void {
+    if (this.foreground === foreground) return;
+    this.foreground = foreground;
+    const client = this.client;
+    if (!client) return;
+    if (!foreground) {
+      this.recoveryGeneration += 1;
+      this.subscriptionAckedSessions.clear();
+      this.resubscribeOperations.clear();
+      this.runningStateOperations.clear();
+    }
+    this.subscribed.forEach((deviceId: string, sessionId: string): void => {
+      if (!foreground) {
+        this.historyRetries.cancel(sessionId + ':subscription');
+        const coverage = this.historyCoverageBySession.get(sessionId);
+        if (coverage) coverage.liveTailTrusted = false;
+        void this.queueSubscriptionOperation(sessionId, async (): Promise<void> => {
+          await client.unsubscribe(deviceId, [sessionTopic(sessionId)]);
+        });
+      } else if (client.getStatus(deviceId) === 'online') {
+        void this.resubscribeAndHeal(deviceId, sessionId);
+      }
+    });
   }
 
   /** 重连 online 后，对所有已打开会话做恢复（AppServices 调用）。 */

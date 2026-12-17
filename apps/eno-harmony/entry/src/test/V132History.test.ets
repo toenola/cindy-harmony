@@ -178,6 +178,21 @@ class HistoryMockDlClient extends DlClient {
   }
 }
 
+class LifecycleHistoryClient extends HistoryMockDlClient {
+  topics: string[] = [];
+  releaseReply: Promise<Envelope> | undefined = undefined;
+  connectionStatus: string = 'online';
+  getStatus(_deviceId: string = ''): string { return this.connectionStatus; }
+  async subscribe(deviceId: string, topics: string[]): Promise<Envelope> {
+    this.topics.push('+' + deviceId + '/' + topics.join(','));
+    return super.subscribe(deviceId, topics);
+  }
+  async unsubscribe(deviceId: string, topics: string[]): Promise<Envelope> {
+    this.topics.push('-' + deviceId + '/' + topics.join(','));
+    return this.releaseReply ?? historySuccess(true);
+  }
+}
+
 async function historyWaitForCalls(client: HistoryMockDlClient, channel: string, count: number): Promise<void> {
   for (let attempt = 0; attempt < 80; attempt++) {
     if (client.calls.filter((call: DlInvokeOptions) => call.channel === channel).length >= count) return;
@@ -192,6 +207,71 @@ async function historySettle(): Promise<void> {
 
 export default function v132HistoryTests(): void {
   describe('v132History', () => {
+    it('keeps_open_history_without_background_resubscription_and_recovers_the_missing_turn', 0, async () => {
+      const client = new LifecycleHistoryClient();
+      const store = new MessageStore();
+      store.attach(client);
+      const pending = new HistoryDeferred();
+      client.connectionStatus = 'connecting';
+      client.subscribeReply = pending.promise;
+      client.page = projectedRows(['2']);
+      await store.openSession('device', 'session');
+      store.setForeground(false);
+      await historySettle();
+      expect(client.topics.join(',')).assertEqual('+device/session:session');
+      expect(store.isSessionOpen('session', 'device')).assertTrue();
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('2');
+      client.epoch++;
+      store.invalidateOwnerLiveTailTrust();
+      client.connectionStatus = 'online';
+      store.resubscribeAll(true);
+      pending.resolve(historySuccess(true));
+      await historySettle();
+      expect(client.topics.join(',')).assertEqual('+device/session:session,-device/session:session');
+      client.page = projectedRows(['2', '8']);
+      store.setForeground(true);
+      await historySettle();
+      expect(client.topics.join(',')).assertEqual('+device/session:session,-device/session:session,+device/session:session');
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('2,8');
+      await store.closeSession('session', 'device');
+    });
+    it('opens_in_background_without_subscribing_and_catches_up_once_on_return', 0, async () => {
+      const client = new LifecycleHistoryClient();
+      const store = new MessageStore();
+      store.attach(client);
+      store.setForeground(false);
+      client.page = projectedRows(['2']);
+      await store.openSession('device', 'session');
+      await historySettle();
+      expect(client.topics.length).assertEqual(0);
+      client.page = projectedRows(['2', '8']);
+      store.setForeground(true);
+      await historySettle();
+      expect(client.topics.join(',')).assertEqual('+device/session:session');
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('2,8');
+      await store.closeSession('session', 'device');
+    });
+    it('serializes_a_fast_foreground_return_behind_the_delayed_unsubscribe', 0, async () => {
+      const client = new LifecycleHistoryClient();
+      const store = new MessageStore();
+      store.attach(client);
+      await store.openSession('device', 'session');
+      const release = new HistoryDeferred();
+      client.releaseReply = release.promise;
+      store.setForeground(false);
+      client.page = projectedRows(['8']);
+      store.setForeground(true);
+      await historySettle();
+      expect(client.topics.join(',')).assertEqual('+device/session:session,-device/session:session');
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('8');
+      expect(client.calls.filter((call: DlInvokeOptions) => call.channel === 'maker:session-in-turn').length).assertEqual(2);
+      client.page = projectedRows(['8', '9']);
+      release.resolve(historySuccess(true));
+      await historySettle();
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('8,9');
+      expect(client.topics.join(',')).assertEqual('+device/session:session,-device/session:session,+device/session:session');
+      await store.closeSession('session', 'device');
+    });
     it('settles the open task from the same complete snapshot without overriding a later turn', 0, async (): Promise<void> => {
       const client = new HistoryMockDlClient();
       const store = new MessageStore();

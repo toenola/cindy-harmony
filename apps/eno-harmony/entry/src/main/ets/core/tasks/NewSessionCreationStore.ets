@@ -198,6 +198,8 @@ export class NewSessionCreationStore {
   private messages: MessageStore | undefined = undefined;
   private linkOpener: ((deviceId: string) => Promise<void>) | undefined = undefined;
   private targetReady: (deviceId: string) => boolean = (_deviceId: string): boolean => true;
+  private foreground: boolean = true;
+  private temporaryTopics: Set<NewSessionCreationTask> = new Set();
   private tasks: Map<string, NewSessionCreationTask> = new Map();
   private listeners: Array<() => void> = [];
   private editDraft: NewSessionEditDraft | null = null;
@@ -712,6 +714,7 @@ export class NewSessionCreationStore {
       tasks[i].params.attachments?.cancel();
       if (!tasks[i].temporaryTopicHandedOff) this.releaseTemporaryTopic(tasks[i]);
     }
+    this.temporaryTopics.clear();
     this.lifecycleGeneration += 1;
     this.editDraft = null;
     this.tasks.clear();
@@ -1185,9 +1188,25 @@ export class NewSessionCreationStore {
     this.finishTemporaryTopicHandoff(task);
   }
 
+  setForeground(foreground: boolean): void {
+    if (this.foreground === foreground) return;
+    this.foreground = foreground;
+    this.temporaryTopics.forEach((task: NewSessionCreationTask): void => {
+      const open = this.messages?.isSessionOpen(task.sessionId, task.deviceId);
+      if (foreground) {
+        if (!open && !task.temporaryTopicHandedOff) this.subscribeTemporaryTopic(task);
+      } else if (task.temporaryTopicRequested) {
+        task.temporaryTopicRequested = false;
+        if (!open) this.queueTopicRemoval(task.deviceId, sessionTopic(task.sessionId));
+      }
+    });
+  }
+
   private subscribeTemporaryTopic(task: NewSessionCreationTask): void {
     const client = this.client;
     if (client === undefined || task.temporaryTopicRequested) return;
+    this.temporaryTopics.add(task);
+    if (!this.foreground) return;
     const topic = sessionTopic(task.sessionId);
     // 同 id 重试先撤销上一轮未发出的补偿清理；已经发出的 unsubscribe 位于本次
     // subscribe 之前，同一连接上的最终状态仍以这次 subscribe 为准。
@@ -1196,10 +1215,14 @@ export class NewSessionCreationStore {
     task.temporaryTopicRequested = true;
     void client.subscribe(task.deviceId, [topic], TEMPORARY_TOPIC_TIMEOUT_MS).then(() => {
       if (!this.isCurrentLifecycle(task)) return;
+      if (!this.foreground) {
+        this.queueTopicRemoval(task.deviceId, topic);
+        return;
+      }
       if (task.temporaryTopicHandedOff) {
         return;
       }
-      if (this.isCurrent(task) && task.temporaryTopicRequested) {
+      if (this.isCurrent(task) && this.temporaryTopics.has(task)) {
         return;
       } else {
         this.queueTopicRemoval(task.deviceId, topic);
@@ -1208,13 +1231,14 @@ export class NewSessionCreationStore {
       if (!this.isCurrentLifecycle(task)) return;
       // 请求可能已在 Desktop 生效但 ACK 丢失；释放过的 lease 必须保留补偿清理。
       if (!task.temporaryTopicHandedOff
-        && (!task.temporaryTopicRequested || !this.isCurrent(task))) {
+        && (!this.temporaryTopics.has(task) || !this.isCurrent(task))) {
         this.queueTopicRemoval(task.deviceId, topic);
       }
     });
   }
 
   private releaseTemporaryTopic(task: NewSessionCreationTask): void {
+    this.temporaryTopics.delete(task);
     if (!this.isCurrentLifecycle(task)) return;
     if (task.temporaryTopicHandedOff) return;
     if (!task.temporaryTopicRequested) return;
@@ -1227,6 +1251,7 @@ export class NewSessionCreationStore {
     const lifecycleGeneration = task.lifecycleGeneration;
     setTimeout(() => {
       if (lifecycleGeneration !== this.lifecycleGeneration) return;
+      this.temporaryTopics.delete(task);
       if (this.messages?.isSessionOpen(task.sessionId, task.deviceId)) {
         task.temporaryTopicRequested = false;
         return;
@@ -1268,6 +1293,14 @@ export class NewSessionCreationStore {
     const topics = this.pendingTopicRemovals.get(deviceId);
     if (client === undefined || client.getStatus() !== 'online'
       || topics === undefined || topics.size === 0) return;
+    if (this.foreground) {
+      topics.forEach((topic: string): void => {
+        if (this.messages?.isSessionOpen(topic.slice(sessionTopic('').length), deviceId)) {
+          this.cancelQueuedTopicRemoval(deviceId, topic);
+        }
+      });
+      if (topics.size === 0) return;
+    }
     const topic = Array.from(topics)[0];
     const key = `${deviceId}:${topic}`;
     if (this.topicRemovalInFlight.has(key)) return;

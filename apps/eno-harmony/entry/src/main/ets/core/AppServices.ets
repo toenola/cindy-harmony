@@ -1623,6 +1623,9 @@ export class AppServices {
   onAppForeground(): void {
     const resumed = !this.appInForeground;
     this.appInForeground = true;
+    this.newSessionCreations.setForeground(true);
+    this.messages.setForeground(true);
+    if (resumed) void this.interactions.resyncActiveSessions();
     this.minuteClock.setForeground(true);
     this.startUsageRefresh();
     if (resumed && this.taskCompletionPushPreference.pendingUnregister) void this.taskCompletionPush.bridge.recover();
@@ -1653,6 +1656,8 @@ export class AppServices {
    */
   onAppBackground(): void {
     this.appInForeground = false;
+    this.newSessionCreations.setForeground(false);
+    this.messages.setForeground(false);
     this.voiceCall.background();
     clearInterval(this.usageInterval);
     this.composerDraftSync.flushAll();
