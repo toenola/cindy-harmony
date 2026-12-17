@@ -20340,13 +20340,50 @@ export struct OrcaTaskDetail {
   }
 
   @Builder
+  workerOverflowRow(worker: OrcaWorker) {
+    Row({ space: 10 }) {
+      Column({ space: 2 }) {
+        Text(this.workerTabName(worker))
+          .fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.workerModelSummary(worker) || this.workerStatus(worker))
+          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .layoutWeight(1).alignItems(HorizontalAlign.Start)
+      Stack() {
+        if (this.workerDot(worker) === 'running') {
+          LoadingProgress().width(16).height(16)
+            .color(readingStatusColor('attention', this.friendlyStatus, $r('app.color.chat_status_accent')))
+        } else if (this.workerDot(worker) === 'attention') {
+          Circle().width(8).height(8).fill($r('app.color.accent'))
+        } else if (this.workerDot(worker) === 'error') {
+          Circle().width(8).height(8).fill(readingStatusColor('error', this.friendlyStatus, $r('app.color.danger')))
+        }
+      }
+      .width(16).height(16).flexShrink(0)
+    }
+    .width(260)
+    .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .opacity(worker.reachable ? 1 : 0.38)
+    .accessibilityGroup(true)
+    .accessibilityText([this.workerTabName(worker), this.workerModelSummary(worker), this.workerStatus(worker)].join(', '))
+  }
+
+  @Builder
   workerOverflowMenu() {
     Menu() {
       ForEach(this.hiddenWorkerTabIndexes(), (index: number) => {
-        MenuItem({ content: this.workerTabName(this.workers[index]), labelInfo: this.workerModelSummary(this.workers[index]) || this.workerStatus(this.workers[index]) })
+        MenuItem((): void => this.workerOverflowRow(this.workers[index]))
           .onClick(() => this.selectWorker(this.workers[index].id))
       }, (index: number): string => this.workerTabKey(this.workers[index], index))
     }
+  }
+
+  private workerOverflowDot(): string {
+    const dots = this.hiddenWorkerTabIndexes().map((index: number): string => this.workerDot(this.workers[index]));
+    return ['attention', 'error', 'running'].find((dot: string): boolean => dots.includes(dot)) ?? '';
   }
 
   private workerTabKey(worker: OrcaWorker, index: number): string {
@@ -20424,6 +20461,16 @@ export struct OrcaTaskDetail {
           })
           .bindMenu(this.workerOverflowOpen, this.workerOverflowMenu(),
             uiMenuOptions(() => this.closeWorkerOverflow()))
+          if (this.workerOverflowDot() !== '') {
+            Circle().width(8).height(8)
+              .fill(this.workerOverflowDot() === 'attention' ? $r('app.color.accent')
+                : this.workerOverflowDot() === 'error'
+                  ? readingStatusColor('error', this.friendlyStatus, $r('app.color.danger'))
+                  : readingStatusColor('attention', this.friendlyStatus, $r('app.color.chat_status_accent')))
+              .position({ right: 4, top: 4 })
+              .hitTestBehavior(HitTestMode.None)
+              .accessibilityLevel('no')
+          }
         }
         .width(this.workerOverflowWidth())
         .height(this.workerTabHeight())

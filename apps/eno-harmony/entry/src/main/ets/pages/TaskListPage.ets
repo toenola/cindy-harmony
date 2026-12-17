@@ -4638,9 +4638,9 @@ struct TaskListPage {
       } else if (this.currentHomeFilters().includes('info:agent') || entry.session.source === 'plugin-page') {
         this.agentMark(entry.session, entry.deviceId, this.taskRightStatusKind(entry) === 'running')
       } else if (!this.currentHomeFilters().includes('info:noProject')) {
-        if (sessionProjectDirectory(entry.session)) {
+        if (!inGroup && sessionProjectDirectory(entry.session) && this.hasCustomProjectIcon(entry)) {
           this.projectBadge(entry.deviceId, this.rowProjectKey(entry), 24)
-        } else if (!inGroup && entry.session.workspaceKind === 'dialogue') {
+        } else if (sessionProjectDirectory(entry.session) || (!inGroup && entry.session.workspaceKind === 'dialogue')) {
           SymbolGlyph($r('sys.symbol.ellipsis_message')).fontSize(20).fontColor([$r('app.color.text_secondary')]).width(24)
         }
       }
@@ -5037,6 +5037,13 @@ struct TaskListPage {
   private rowProjectKey(entry: TaskListEntry): string {
     const remote = entry.session.remoteHostId;
     return (remote ? 'remote:' + encodeURIComponent(remote) + ':' : 'local:') + sessionProjectDirectory(entry.session);
+  }
+
+  private hasCustomProjectIcon(entry: TaskListEntry): boolean {
+    const key = this.rowProjectKey(entry);
+    const icon = AppServices.instance.taskProjectAliases.icon(entry.deviceId, key);
+    return !!AppServices.instance.taskProjectAliases.image(entry.deviceId, key)
+      || icon.startsWith('symbol:') || icon.startsWith('text:');
   }
 
   @Builder
