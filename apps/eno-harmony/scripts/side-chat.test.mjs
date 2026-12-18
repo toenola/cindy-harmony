@@ -425,28 +425,33 @@ test('collaboration icon activity follows live and completed worker updates on t
 });
 
 function partnerDetail(){
- const events=[];
+ const events=[],bindings=new Map();
  const roster={
   topicIndex:async()=>[{sessionId:'first'},{sessionId:'second'}],
   verifyTopic:async(device,topic)=>events.push(['verify',device,topic.sessionId]),
-  enterTopic:(device,topic)=>events.push(['enter',device,topic.sessionId]),
+  enterTopic:(device,topic)=>{bindings.set(topic.sessionId,topic);events.push(['enter',device,topic.sessionId])},
+  topic:(_,id)=>bindings.get(id),
+  leaveTopic:(device,id)=>{bindings.delete(id);events.push(['leave',device,id])},
  };
  const app={auth:{sessionEpoch:1},teammateRoster:roster,tasks:{
   getLiveActivity:id=>id==='second'?{phase:'running'}:null,
   findSessionById:id=>({title:id}),
  }};
  const methods=['captureSplitPresentation','restoreSplitPresentation','workerVisible','leadVisible','partnerKind','partnerAvailable','collaborationRows','syncPartnerScope','workspaceChanged',
-  'syncTopicActivity','partnerTabs','partnerSelection','selectPartner','setAux','restorePartner','returnToLead'].map(extract).join('\n');
+  'loadTopicTitle','activationChanged','applyWorkerPaneIntentChange','taskChanged','syncTopicActivity','partnerTabs','partnerSelection','selectPartner','setAux','restorePartner','returnToLead'].map(extract).join('\n');
+ const detail=read('pages/TaskPage.ets').split('export struct OrcaTaskDetail')[1];
+ const disappear=detail.match(/  aboutToDisappear\(\): void \{[\s\S]*?\n  }/)[0];
  const scroll=strip('pages/TaskScrollState.ets');
- const guard=scroll.slice(scroll.indexOf('function taskSplitPresentationFor('),scroll.indexOf('type WorkerPaneIntentChange'));
+ const guard=scroll.slice(scroll.indexOf('function taskSplitPresentationFor('),scroll.indexOf('async function flushStableSplitDrafts'));
  const Detail=Function('AppServices','uiToast',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
   strip('pages/TaskSplitLayout.ets')+partnerPresentation+guard+strip('pages/TaskAuxPaneState.ets')+
-  'class PartnerPanelRow{} class Detail{aux=new TaskAuxPaneState();'+methods+'}')+';return Detail;')(
+  'class PartnerPanelRow{} class Detail{aux=new TaskAuxPaneState();'+disappear+methods+'}')+';return Detail;')(
    {instance:app},(_,key)=>events.push(key));
  const page=Object.assign(new Detail(),{paneDeviceId:'pc',paneSessionId:'main',mounted:true,paneActive:true,
-  epoch:1,selected:[],sideIds:[],syncSideActivity:()=>{},partnerRequest:0,partnerOwner:'',topicBot:'',topics:[],partnerRows:[],workspaceKey:'',topicId:'',
+  epoch:1,selected:[],sideIds:[],syncSideActivity:()=>{},topicTabCache:new Map(),
+  updateRole:()=>true,partnerRequest:0,partnerOwner:'',topicBot:'',topics:[],partnerRows:[],workspaceKey:'',topicId:'',
   label:key=>key,closeCollaborationWorkerSheet:()=>{},getUIContext:()=>({getFocusController:()=>({clearFocus:()=>{}})})});
- return {page,events,roster};
+ return {page,events,roster,bindings,tasks:app.tasks};
 }
 
 test('partner icons require matching rows and topic activity comes from the indexed sessions',async()=>{
@@ -502,7 +507,7 @@ test('a rejected or superseded topic check never enters the other conversation',
  check.resolve();
  await action;
  assert.equal(page.aux.content,'');
- assert.deepEqual(events,['link162_openFailed']);
+ assert.deepEqual(events,['link162_openFailed',['leave','pc','first']]);
 });
 
 test('outer screen handoff rechecks the selected topic and remembers the other workspace device',async()=>{
@@ -516,12 +521,63 @@ test('outer screen handoff rechecks the selected topic and remembers the other w
  wide.page.allowSideBySide=true;
  wide.page.partnerRows=page.partnerRows;
  wide.page.initialPresentation=structuredClone(page.captureSplitPresentation());
+ const visibility=[];
+ wide.page.onAuxPaneChange=open=>visibility.push(open);
  wide.page.restoreSplitPresentation();
+ assert.deepEqual(visibility,[true]);
  await wide.page.syncPartnerScope('mine','bot');
  await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(visibility,[true]);
  assert.deepEqual(wide.events,[['verify','pc','second'],['enter','pc','second']]);
  assert.equal(wide.page.partnerSelection()[0].sessionId,'second');
  assert.equal(wide.page.leadVisible(),true);
  await wide.page.selectPartner('workspace');
  assert.equal(wide.page.partnerSelection()[0].deviceId,'mac');
+});
+
+test('topic bindings follow successful tab changes, pane dismissal, task changes and teardown',async()=>{
+ const {page,events,bindings}=partnerDetail();
+ await page.syncPartnerScope('mine','bot');
+ await page.selectPartner('topics');
+ await page.selectPartner('topics',page.topicTabs[1]);
+ assert.deepEqual(events.slice(-3),[['verify','pc','second'],['leave','pc','first'],['enter','pc','second']]);
+ page.partnerRows=[{owner:'mine',deviceId:'mac',sessionId:'work'}];
+ await page.selectPartner('workspace');
+ assert.equal(bindings.size,0);
+ await page.selectPartner('topics');
+ await page.selectPartner('topics');
+ assert.equal(bindings.size,0);
+ await page.selectPartner('topics');
+ page.paneActive=false;
+ page.activationChanged();
+ assert.equal(bindings.size,0);
+ page.paneActive=true;
+ page.activationChanged();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual([...bindings.keys()],['second']);
+ page.paneDeviceId='new';
+ page.taskChanged();
+ assert.deepEqual(events.at(-1),['leave','pc','second']);
+ await page.syncPartnerScope('new','bot');
+ await page.selectPartner('topics');
+ page.aboutToDisappear();
+ assert.deepEqual(events.at(-1),['leave','new','first']);
+ assert.equal(bindings.size,0);
+});
+
+test('topic headers reuse loaded titles and keep failed reads untitled without retry',async()=>{
+ const {page,tasks}=partnerDetail();
+ const reads=[];
+ tasks.findSessionById=()=>undefined;
+ tasks.loadSession=async(_,id)=>{
+  reads.push(id);
+  if(id==='second')throw Error('offline');
+  return {status:'active',title:'cached'};
+ };
+ await page.syncPartnerScope('mine','bot');
+ await page.selectPartner('topics');
+ page.returnToLead();
+ await page.selectPartner('topics');
+ assert.deepEqual(page.topicTabs.map(tab=>tab.title),['cached','']);
+ assert.deepEqual(reads,['first','second']);
 });

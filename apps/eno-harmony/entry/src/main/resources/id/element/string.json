@@ -2529,14 +2529,6 @@
       "value": "Obrolan samping %d"
     },
     {
-      "name": "v163_side_from",
-      "value": "Dari “%s”"
-    },
-    {
-      "name": "v163_side_main",
-      "value": "Tugas utama"
-    },
-    {
       "name": "v163_aux_resize",
       "value": "Seret untuk menyesuaikan lebar panel samping"
     },

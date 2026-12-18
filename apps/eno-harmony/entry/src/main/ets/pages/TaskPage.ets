@@ -892,7 +892,7 @@ export struct TaskPageContent {
   }
 
   private syncArchiveSelection(): void {
-    if (!this.archiveSelected && !this.collabEmbedded && this.partnerKind !== 'topics') AppServices.instance.teammateRoster.leaveTopic(this.deviceId, this.sessionId);
+    if (!this.archiveSelected && !this.collabEmbedded && !this.partnerTabs.length) AppServices.instance.teammateRoster.leaveTopic(this.deviceId, this.sessionId);
     if (!this.archiveSelected || !this.detailMounted || this.leavingDetailPage) {
       this.endArchiveSelection();
       return;
@@ -2161,7 +2161,7 @@ export struct TaskPageContent {
   }
 
   aboutToDisappear(): void {
-    AppServices.instance.teammateRoster.leaveTopic(this.deviceId, this.sessionId);
+    if (!this.partnerTabs.length) AppServices.instance.teammateRoster.leaveTopic(this.deviceId, this.sessionId);
     this.closeUsageDetails();
     AppServices.instance.tasks.holdUnread(this.deviceId, this.sessionId, false);
     this.taskReadDwell.stop();
@@ -19669,6 +19669,8 @@ export struct OrcaTaskDetail {
   private pendingPartner: string = '';
   private topicBot: string = '';
   private partnerRequest: number = 0;
+  private releaseTopic?: () => void;
+  private topicTabCache: Map<string, PartnerPanelRow> = new Map();
   private partnerContent?: TaskPageContent;
   private partnerComposerBack?: () => boolean;
   private sideContent?: TaskPageContent;
@@ -19750,6 +19752,7 @@ export struct OrcaTaskDetail {
 
   aboutToDisappear(): void {
     this.mounted = false;
+    this.releaseTopic?.();
     this.readGeneration += 1;
     this.detachTasks?.();
     this.detachWorkers?.();
@@ -19809,11 +19812,11 @@ export struct OrcaTaskDetail {
     this.supportsChildId = snapshot.supportsChildId;
     this.setAux(snapshot.sideOpen ? new TaskAuxPaneState('side')
       : snapshot.workerPaneOpen ? new TaskAuxPaneState('workers', snapshot.workerExpanded && this.allowSideBySide)
-      : new TaskAuxPaneState());
+      : new TaskAuxPaneState(partner.partnerKind));
     this.syncSideActivity();
     this.restoredPresentation = snapshot;
     this.pendingPartner = partner.partnerKind;
-    if (this.pendingPartner && this.partnerOwner) this.restorePartner();
+    if (this.pendingPartner === 'topics' ? !!this.topicBot : this.pendingPartner === 'workspace' && !!this.partnerOwner) this.restorePartner();
     this.leadPaneFraction = Number.isFinite(snapshot.leadPaneFraction)
       ? Math.max(0, Math.min(1, snapshot.leadPaneFraction)) : 0.5;
     if (this.role === 'lead') {
@@ -19838,6 +19841,7 @@ export struct OrcaTaskDetail {
     this.topicBot = '';
     this.topics = [];
     this.topicTabs = [];
+    this.topicTabCache.clear();
     this.topicId = '';
     this.workspaceKey = '';
     this.sideId = '';
@@ -19856,11 +19860,17 @@ export struct OrcaTaskDetail {
     if (!this.mounted) return;
     if (!this.paneActive) {
       this.partnerRequest++;
+      if (this.aux.content === 'topics') {
+        this.releaseTopic?.();
+        this.pendingPartner = 'topics';
+        this.topicTabs = [];
+      }
       this.readGeneration += 1;
       this.applyWorkerPaneIntentChange('inactive');
     } else {
       if (!this.updateRole()) void this.refreshWorkers();
       this.restoreSplitPresentation();
+      if (this.pendingPartner === 'topics' && this.topicBot) this.restorePartner();
       this.onAuxPaneChange?.(!!this.aux.content, this.aux.expanded);
     }
   }
@@ -19965,6 +19975,7 @@ export struct OrcaTaskDetail {
     this.closeCollaborationWorkerSheet();
     this.getUIContext().getFocusController().clearFocus();
     if (this.aux.content !== next.content) {
+      if (this.aux.content === 'topics') this.releaseTopic?.();
       this.pendingPartner = '';
       this.partnerRequest++;
     }
@@ -20031,7 +20042,7 @@ export struct OrcaTaskDetail {
   }
 
   private workspaceChanged(): void {
-    if (this.aux.content === 'workspace' && !this.collaborationRows().length) this.setAux(new TaskAuxPaneState());
+    if (this.aux.content === 'workspace' && !this.pendingPartner && !this.collaborationRows().length) this.setAux(new TaskAuxPaneState());
   }
 
   private syncTopicActivity(): void {
@@ -20042,7 +20053,7 @@ export struct OrcaTaskDetail {
   private restorePartner(): void {
     const kind = this.pendingPartner;
     this.pendingPartner = '';
-    void this.selectPartner(kind);
+    void this.selectPartner(kind, undefined, true);
   }
 
   private partnerAvailable(kind: string): boolean {
@@ -20058,10 +20069,10 @@ export struct OrcaTaskDetail {
     this.topicRunning = false;
     if (this.pendingPartner === 'workspace' && owner) this.restorePartner();
     if (!bot) {
-      if (this.aux.content === 'topics') this.setAux(new TaskAuxPaneState());
+      if (this.aux.content === 'topics' && !this.pendingPartner) this.setAux(new TaskAuxPaneState());
       return;
     }
-    if (this.pendingPartner === 'topics') {
+    if (this.pendingPartner === 'topics' && this.paneActive) {
       this.restorePartner();
       return;
     }
@@ -20087,8 +20098,8 @@ export struct OrcaTaskDetail {
     return [selected ?? rows[0]];
   }
 
-  private async selectPartner(kind: string, row?: PartnerPanelRow): Promise<void> {
-    if (!row && this.aux.content === kind) {
+  private async selectPartner(kind: string, row?: PartnerPanelRow, restoring: boolean = false): Promise<void> {
+    if (!restoring && !row && this.aux.content === kind) {
       this.setAux(this.aux.toggle(kind));
       return;
     }
@@ -20109,42 +20120,64 @@ export struct OrcaTaskDetail {
           this.syncTopicActivity();
         }
         const topic = topics.find((item: CompanionTopic): boolean => item.sessionId === (row?.sessionId ?? this.topicId)) ?? topics[0];
-        if (!topic) return;
+        if (!topic) {
+          if (restoring) this.setAux(new TaskAuxPaneState());
+          return;
+        }
         await app.teammateRoster.verifyTopic(device, topic);
         if (!current()) return;
+        this.releaseTopic?.();
         app.teammateRoster.enterTopic(device, topic);
+        this.releaseTopic = (): void => {
+          if (app.teammateRoster.topic(device, topic.sessionId) === topic) {
+            app.teammateRoster.leaveTopic(device, topic.sessionId);
+          }
+          this.releaseTopic = undefined;
+        };
         this.topicId = topic.sessionId;
       } catch (_) {
-        if (current()) uiToast(this.getUIContext(), this.label('link162_openFailed'));
+        if (current()) {
+          uiToast(this.getUIContext(), this.label('link162_openFailed'));
+          if (restoring) this.setAux(new TaskAuxPaneState());
+        }
         return;
       }
       if (!row) {
         this.topicTabs = topics.map((item: CompanionTopic): PartnerPanelRow => {
+          const cached = this.topicTabCache.get(item.sessionId);
+          if (cached) return cached;
           const tab = new PartnerPanelRow();
           tab.deviceId = device;
           tab.sessionId = item.sessionId;
           tab.title = app.tasks.findSessionById(item.sessionId, device)?.title ?? '';
-          return tab;
-        });
-        this.topicTabs.forEach((tab: PartnerPanelRow): void => {
+          this.topicTabCache.set(item.sessionId, tab);
           if (!tab.title) void this.loadTopicTitle(tab);
+          return tab;
         });
       }
     } else {
       const rows = this.collaborationRows();
       const selected = row ?? rows.find((item: PartnerPanelRow): boolean =>
         JSON.stringify([item.deviceId, item.sessionId]) === this.workspaceKey) ?? rows[0];
-      if (!selected) return;
+      if (!selected) {
+        if (restoring) this.setAux(new TaskAuxPaneState());
+        return;
+      }
       this.workspaceKey = JSON.stringify([selected.deviceId, selected.sessionId]);
     }
     if (this.aux.content !== kind) this.setAux(new TaskAuxPaneState(kind));
   }
 
   private async loadTopicTitle(tab: PartnerPanelRow): Promise<void> {
-    const session = await AppServices.instance.tasks.loadSession(tab.deviceId, tab.sessionId, 'bot');
-    if (!this.mounted || !this.topicTabs.includes(tab) || session?.status !== 'active') return;
+    let session: RemoteSession | undefined;
+    try {
+      session = await AppServices.instance.tasks.loadSession(tab.deviceId, tab.sessionId, 'bot');
+    } catch (_) {
+      return;
+    }
+    if (!this.mounted || session?.status !== 'active') return;
     tab.title = session.title;
-    this.topicTabs = this.topicTabs.slice();
+    if (this.topicTabs.includes(tab)) this.topicTabs = this.topicTabs.slice();
   }
 
   private syncSideMembership(): void {
