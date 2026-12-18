@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v163_switch_panel", "value": "切换面板"},
     {"name": "v163_panel", "value": "侧边面板"},
     {"name": "v162_push_key", "value": "推送服务公钥"},
     {"name": "v162_push_missing", "value": "中转还未配置推送服务"},

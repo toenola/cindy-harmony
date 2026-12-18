@@ -731,3 +731,38 @@ test('switching editors preserves the IME preview once and prefers a native comm
   assert.equal(content.composerInputRevision,2);
  }
 });
+
+test('single-pane keyboard ownership follows the selected editor and resets on exit',()=>{
+ const list=read('pages/TaskListPage.ets');
+ const methods=['manualKeyboardAvoidance','updateKeyboardAvoidance','detailKeyboardInset'].map(name=>{
+  const start=list.indexOf('  private '+name+'(');
+  return list.slice(start,list.indexOf('\n  }',start)+4);
+ }).join('\n');
+ const Page=Function('KeyboardAvoidMode',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
+  strip('pages/TaskSplitLayout.ets')+'class Page{'+methods+'}')+';return Page;')({NONE:'none',OFFSET:'offset'});
+ let mode;
+ const page=Object.assign(new Page(),{paneLayout:()=>({mode:'single'}),selectedAux:()=>({content:page.content}),
+  getUIContext:()=>({setKeyboardAvoidMode:value=>{mode=value}}),observeKeyboardHeight:()=>{},
+  isListSearchInputActive:()=>false,foregroundKeyboardInset:()=>page.keyboardHeight});
+ for(const content of ['','composer','folder','composer','']){
+  page.content=content;
+  page.updateKeyboardAvoidance();
+  if(content==='composer') page.keyboardHeight=310;
+  assert.deepEqual([mode,page.detailKeyboardInset()],content==='composer'?['none',310]:['offset',0]);
+ }
+});
+
+test('retained task and panel navigation use the same theme foreground as the active task',()=>{
+ const Page=Function('statusBarForeground',stripTypeScriptTypes('class Page{'+extract('taskSystemBarStyle')+
+  extract('panelSystemBarStyle')+'}')+';return Page;')(mode=>mode===1?'light':'dark');
+ const page=new Page();
+ for(const mode of [0,1]){
+  page.systemBarColorMode=mode;
+  page.paneActive=true;
+  const visible=page.taskSystemBarStyle();
+  page.paneActive=false;
+  assert.equal(visible.statusBarContentColor,mode===1?'light':'dark');
+  assert.deepEqual(page.taskSystemBarStyle(),visible);
+  assert.deepEqual(page.panelSystemBarStyle(),visible);
+ }
+});
