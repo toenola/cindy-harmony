@@ -84,6 +84,9 @@ export function taskReadingTailAdvanced(previous: TaskReadingTail | undefined, c
 export class TaskReadingPosition {
   anchor: string = '';
   atBottom: boolean = false;
+  replyKey: string = '';
+  target: string = '';
+  fresh: boolean = false;
   offset: number = 0;
   tail: TaskReadingTail | undefined;
   sessionKey: string = '';
@@ -96,6 +99,14 @@ export class TaskReadingPosition {
   hidden: number = 0;
   unrestricted: boolean = false;
 
+  begin(target: string): void {
+    this.fresh = !this.opened && !target;
+    if (this.opened) return;
+    this.opened = true;
+    this.target = target;
+    this.unrestricted = !!target;
+  }
+
   visible(rows: RemoteMessage[], limit: number, confirmed: boolean): RemoteMessage[] {
     if (this.unrestricted) {
       this.hidden = 0;
@@ -103,15 +114,19 @@ export class TaskReadingPosition {
     }
     const boundary = this.pinned ? rows.findIndex((row: RemoteMessage): boolean =>
       (!!this.firstId && row.id === this.firstId) || (!!this.firstClientId && row.clientId === this.firstClientId)) : -1;
-    const start = boundary >= 0 ? boundary : Math.max(0, rows.length - limit);
-    this.hidden = start;
-    if (!start) {
-      if (confirmed) this.unrestricted = true;
+    let start = boundary >= 0 ? boundary : Math.max(0, rows.length - limit);
+    while (start < rows.length && (rows[start].isStreaming || isProtectedMessageRow(rows[start]))) start++;
+    if (start === rows.length) {
+      this.hidden = 0;
+      if (confirmed && !rows.length) this.unrestricted = true;
       return rows;
     }
+    this.hidden = start > 0 && rows.slice(0, start).some((row: RemoteMessage): boolean =>
+      !row.isStreaming && !isProtectedMessageRow(row)) ? start : 0;
     this.pinned = confirmed || boundary >= 0;
     this.firstId = rows[start].id;
     this.firstClientId = rows[start].clientId;
+    if (!this.hidden) return rows;
     const earlier = rows[Math.max(0, start - limit)];
     this.earlierId = earlier.id;
     this.earlierClientId = earlier.clientId;

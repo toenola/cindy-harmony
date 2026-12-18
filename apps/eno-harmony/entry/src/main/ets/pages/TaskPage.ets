@@ -1171,7 +1171,13 @@ export struct TaskPageContent {
   }
   private sessionOpenResolved: boolean = false;
   private sessionSyncStarted: boolean = false;
-  private routeMessageClientId: string = '';
+  private get routeMessageClientId(): string {
+    return this.readingPosition.target;
+  }
+
+  private set routeMessageClientId(value: string) {
+    this.readingPosition.target = value;
+  }
   private messageFocusGeneration: number = 0;
   private messageFocusLoadStarted: boolean = false;
   private inputQueueActivated: boolean = false;
@@ -1437,16 +1443,15 @@ export struct TaskPageContent {
     return generation === this.pageLifecycleGeneration && !this.leavingDetailPage && this.paneActive;
   }
 
-  private openReadingPosition(): void {
+  private openReadingPosition(target: string): void {
     const app = AppServices.instance;
     this.readingPosition = recentTaskReadingPositions.open(app.catalogOwnerScope, this.deviceId,
       this.sessionId, this.paneMessageRevision, this.readingPane);
     this.restoreReadingPending = !!this.readingPosition.anchor;
-    if (this.routeMessageClientId) this.readingPosition.unrestricted = true;
-    if (!this.readingPosition.opened && !this.routeMessageClientId) {
+    this.readingPosition.begin(target);
+    if (this.readingPosition.fresh) {
       app.messages.prepareLatestWindow(this.deviceId, this.sessionId, this.residentCacheLease);
     }
-    this.readingPosition.opened = true;
   }
 
   private onReadingVisitChanged(): void {
@@ -1454,9 +1459,12 @@ export struct TaskPageContent {
     this.messageFocusGeneration++;
     this.messageFocusLoadStarted = false;
     this.focusedMessageClientId = '';
-    this.routeMessageClientId = this.takeSplitMessage?.() || this.paneMessageClientId;
     this.cachedReadingAnchor = '';
-    this.openReadingPosition();
+    this.openReadingPosition(this.takeSplitMessage?.() || this.paneMessageClientId);
+    this.loadingOlder = false;
+    this.historyAnchorRestoreGeneration++;
+    this.pendingHistoryAnchorRestore = undefined;
+    if (this.readingPosition.fresh) this.paneResumePending = false;
     this.initialScrolled = false;
     this.initialScrollGeneration++;
     this.followScrollGeneration++;
@@ -1467,7 +1475,10 @@ export struct TaskPageContent {
     this.historyLastAttemptCursor = '';
     this.historyReviewIntent = false;
     this.followingLatest = !this.restoreReadingPending;
-    if (this.paneActive) this.refreshItems();
+    if (this.paneActive) {
+      this.readingPosition.fresh = false;
+      this.refreshItems();
+    }
   }
 
   @State private callAvailable: boolean = false;
@@ -1578,10 +1589,11 @@ export struct TaskPageContent {
     this.paneActivationRevision += 1;
     if (AppServices.instance.isSharedTaskPeer(this.deviceId)) AppServices.instance.sharedTasks?.setTaskVisible(this.paneActive);
     if (this.paneActive) {
-      this.paneResumePending = this.initialLoadResolved;
+      this.paneResumePending = this.initialLoadResolved && !this.readingPosition.fresh;
+      this.readingPosition.fresh = false;
       this.restoreReadingPending = !!this.readingPosition.anchor;
       this.initialScrolled = false;
-      if (this.paneResumePending) this.refreshItems();
+      if (this.initialLoadResolved) this.refreshItems();
       this.refreshNewSessionCreation();
       this.incomingHandoff = false; this.incomingImportBusy = false;
       if (!this.incomingDraftRestored) this.restoreComposerDraft(); else {
@@ -1602,7 +1614,6 @@ export struct TaskPageContent {
     this.initialLoadGeneration += 1;
     this.messageFocusGeneration += 1;
     this.messageFocusLoadStarted = false;
-    this.routeMessageClientId = '';
     this.historyAnchorRestoreGeneration += 1;
     this.pendingHistoryAnchorRestore = undefined;
     this.initialScrollSettling = false;
@@ -2019,9 +2030,9 @@ export struct TaskPageContent {
     this.refreshCall();
     this.residentCacheLease = AppServices.instance.messages.retainResidentSession(this.deviceId, this.sessionId);
     this.cachedReadingAnchor = '';
-    this.routeMessageClientId = this.takeSplitMessage?.() || initialTaskPaneMessage(
-      this.isEmbeddedDetailPane() || this.collabEmbedded, this.paneMessageClientId, readStr(params, 'message'));
-    this.openReadingPosition();
+    this.openReadingPosition(this.takeSplitMessage?.() || initialTaskPaneMessage(
+      this.isEmbeddedDetailPane() || this.collabEmbedded, this.paneMessageClientId, readStr(params, 'message')));
+    this.readingPosition.fresh = false;
     this.subagentDetailKey = '';
     this.focusedMessageClientId = '';
     this.shownTaskCreationSource = undefined;
@@ -5702,6 +5713,7 @@ export struct TaskPageContent {
       AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId));
     this.readingTail = taskReadingTail(source);
     if (this.routeMessageClientId) this.readingPosition.unrestricted = true;
+    this.loadFailed = AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
     const visible = this.readingPosition.visible(source, HISTORY_PAGE_LIMIT, this.sessionOpenResolved && !this.loadFailed);
     if (this.readingPosition.hidden > 0) this.hasOlderMessages = true;
     let messages = appendAutoResumePendingMessage(visible, projection.autoResumePending);
@@ -5772,7 +5784,6 @@ export struct TaskPageContent {
       (item: RenderItem): string => this.renderItemNodeKey(item));
     this.backfillIncompleteTaskPlan(messages);
     this.reconcileSearchSelection();
-    this.loadFailed = AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
     this.ensureImageUrls();
     this.positionMessagesAfterRefresh(tailChanged);
     this.syncTaskRead();
@@ -6972,6 +6983,8 @@ export struct TaskPageContent {
 
   private saveReadingPosition(): void {
     if (!this.items.length || !this.initialScrolled || this.restoreReadingPending || this.cachedReadingAnchor) return;
+    this.readingPosition.replyKey = this.followingLatest ? this.anchoredReplyKey : '';
+    this.readingPosition.tail = this.readingTail;
     this.readingPosition.atBottom = this.nearReadingEnd() || (this.followingLatest && !this.anchoredReplyKey);
     if (this.readingPosition.atBottom) {
       this.readingPosition.anchor = '';
@@ -6981,7 +6994,6 @@ export struct TaskPageContent {
     const anchor = this.renderAnchorKey(this.items[index], this.items);
     if (!anchor) return;
     this.readingPosition.anchor = anchor;
-    this.readingPosition.tail = this.readingTail;
     try {
       const y = this.listScroller.getItemRect(this.renderListIndex(index)).y;
       this.readingPosition.offset = Number.isFinite(y) ? y : 0;
@@ -7002,8 +7014,9 @@ export struct TaskPageContent {
         this.restoreReadingPending = false;
         this.initialScrolled = true;
         this.initialScrollSettling = false;
-        this.followingLatest = false;
-        this.historyReviewIntent = true;
+        this.anchoredReplyKey = this.readingPosition.replyKey;
+        this.followingLatest = !!this.anchoredReplyKey;
+        this.historyReviewIntent = !this.followingLatest;
         this.cachedReadingAnchor = confirmed ? '' : this.readingPosition.anchor;
         this.hasNewMessages = confirmed && taskReadingTailAdvanced(this.readingPosition.tail, this.readingTail);
         const generation = this.initialScrollGeneration;
@@ -7011,7 +7024,7 @@ export struct TaskPageContent {
         const anchor = this.readingPosition.anchor;
         const offset = this.readingPosition.offset;
         setTimeout((): void => {
-          if (generation !== this.initialScrollGeneration || gesture !== this.followScrollGeneration || this.listTouchActive || this.followingLatest) return;
+          if (generation !== this.initialScrollGeneration || gesture !== this.followScrollGeneration || this.listTouchActive) return;
           const target = this.renderItemIndexContainingAnchor(anchor);
           if (target >= 0) this.listScroller.scrollToIndex(this.renderListIndex(target), false, ScrollAlign.START,
             { extraOffset: LengthMetrics.vp(-offset) });
@@ -7023,7 +7036,7 @@ export struct TaskPageContent {
         this.restoreReadingPending = false;
       }
     }
-    if (this.readingPosition.atBottom && !this.initialScrolled) {
+    if (this.readingPosition.atBottom && !this.initialScrolled && !taskReadingTailAdvanced(this.readingPosition.tail, this.readingTail)) {
       this.initialScrolled = true;
       this.jumpToLatest(false);
       return;
@@ -7161,10 +7174,12 @@ export struct TaskPageContent {
     this.historyLastAttemptCursor = requestCursor;
     this.loadingOlder = true;
     const sendRevision = this.sendTail.revision;
+    const position = this.readingPosition;
+    const current = (): boolean => this.readingPosition === position && this.isCurrentPageLifecycle(lifecycleGeneration);
     const cached = this.readingPosition.revealEarlier(HISTORY_PAGE_LIMIT);
     const page = cached ? Promise.resolve(cached) : AppServices.instance.messages.loadOlder(deviceId, sessionId);
     page.then((added: number) => {
-      if (!this.isCurrentPageLifecycle(lifecycleGeneration) || sendRevision !== this.sendTail.revision) return;
+      if (!current() || sendRevision !== this.sendTail.revision) return;
       // 网络等待期间用户仍可能滚动；必须在响应落地、刷新投影前采集此刻的阅读点，
       // 不能用发请求时的旧位置把用户拉回去。
       const previousVisibleRenderIndex = firstVisibleMessageRenderIndex(
@@ -7204,7 +7219,7 @@ export struct TaskPageContent {
           const needsAnchorFallback = added > 0 && previousVisibleRenderAnchor.length > 0;
           if (needsAnchorFallback) {
             const restoreAnchor = (): void => {
-              if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
+              if (!current()) return;
               this.loadingOlder = false;
               if (anchorRestoreGeneration !== this.historyAnchorRestoreGeneration) return;
               const anchorIndex = this.renderItemIndexContainingAnchor(previousVisibleRenderAnchor);
@@ -7222,11 +7237,11 @@ export struct TaskPageContent {
                 if (hits.length > 0) this.focusSearchHit(hits[this.searchActiveIndex]);
               }
               setTimeout(() => {
-                if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.attemptAutoLoadEarlier();
+                if (current()) this.attemptAutoLoadEarlier();
               }, 60);
             };
             setTimeout(() => {
-              if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
+              if (!current()) return;
               if (this.listTouchActive) this.pendingHistoryAnchorRestore = restoreAnchor;
               else restoreAnchor();
             }, 16);
@@ -7239,7 +7254,7 @@ export struct TaskPageContent {
             if (hits.length > 0) this.focusSearchHit(hits[this.searchActiveIndex]);
           }
           setTimeout(() => {
-            if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.attemptAutoLoadEarlier();
+            if (current()) this.attemptAutoLoadEarlier();
           }, 60);
           return;
         }
@@ -7247,10 +7262,10 @@ export struct TaskPageContent {
         this.loadingOlder = false;
       }
       setTimeout(() => {
-        if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.attemptAutoLoadEarlier();
+        if (current()) this.attemptAutoLoadEarlier();
       }, 240);
     }).catch(() => {
-      if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.loadingOlder = false;
+      if (current()) this.loadingOlder = false;
     });
   }
 
@@ -19792,22 +19807,9 @@ export struct OrcaTaskDetail {
   private takeSplitMessage(pane: string, id: string): string {
     const snapshot = this.initialPresentation;
     if (!snapshot || snapshot.readingVisit !== this.paneMessageRevision) return '';
-    if (pane === 'side' && snapshot.sideId === id) {
-      const target = snapshot.sideMessage;
-      snapshot.sideMessage = '';
-      return target;
-    }
-    if (pane === 'worker' && snapshot.workerId === id) {
-      const target = snapshot.workerMessageClientId;
-      snapshot.workerMessageClientId = '';
-      return target;
-    }
-    if (pane === 'lead') {
-      const target = snapshot.leadMessageClientId;
-      snapshot.leadMessageClientId = '';
-      return target;
-    }
-    return '';
+    if (pane === 'side' && snapshot.sideId === id) return snapshot.sideMessage;
+    if (pane === 'worker' && snapshot.workerId === id) return snapshot.workerMessageClientId;
+    return pane === 'lead' ? snapshot.leadMessageClientId : '';
   }
 
   private restoreSplitPresentation(): void {

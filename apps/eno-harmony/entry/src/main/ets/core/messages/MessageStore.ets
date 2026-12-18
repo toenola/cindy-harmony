@@ -3766,7 +3766,7 @@ export class MessageStore {
     this.projectedHistoryGaps.delete(sessionId);
     if (prefix.length > 0) {
       page.hasMore = gap.hasMore;
-      page.projectionCursor = gap.hasMore ? projectedHistorySourceId(prefix[0]) : '';
+      page.projectionCursor = gap.hasMore ? projectedPrefixCursor(prefix, page.projectionCursor) : '';
       this.historyViews.replaceCursor(deviceId, sessionId, page.projectionCursor);
     }
     return prefix;
@@ -3816,7 +3816,7 @@ export class MessageStore {
       let prefix = projectedHistoryPrefix(prior, page.items, page.hasMore);
       if (prefix.length > 0) {
         page.hasMore = this.hasMoreBySession.get(sessionId) ?? page.hasMore;
-        page.projectionCursor = page.hasMore ? projectedHistorySourceId(prefix[0]) : '';
+        page.projectionCursor = page.hasMore ? projectedPrefixCursor(prefix, page.projectionCursor) : '';
       }
       this.historyViews.replaceCursor(deviceId, sessionId, page.projectionCursor);
       if (!this.projectedHistoryGaps.has(sessionId) && projectedHistoryNeedsBridge(prior, page.items, page.hasMore)) {
@@ -4017,6 +4017,15 @@ function carryOptimisticAsyncAnswer(list: RemoteMessage[], previous: RemoteMessa
   if (list.some((message: RemoteMessage) =>
     message.role === 'user' && answeredAsyncQuestionRequestId(message.clientId) === requestId)) return;
   incoming.agentMeta['optimisticAsyncAnswer'] = true;
+}
+
+function projectedPrefixCursor(prefix: RemoteMessage[], cursor: string): string {
+  for (const row of prefix) {
+    if (row.localOnly || row.isStreaming) continue;
+    const id = projectedHistorySourceId(row);
+    if (id && !isSyntheticMessageId(id)) return id;
+  }
+  return cursor;
 }
 
 function isSyntheticMessageId(id: string): boolean {

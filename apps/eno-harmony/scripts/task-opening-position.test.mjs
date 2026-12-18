@@ -287,6 +287,7 @@ test('hiding a long answer preserves its opening and partially read offset on re
   p.positionMessagesAfterRefresh(false)
   assert.deepEqual(moves,['old'])
   assert.equal(p.readingPosition.offset,y)
+  assert.equal(p.followingLatest,anchored)
  }
 })
 
@@ -309,8 +310,20 @@ test('pending split targets belong to one visit and are consumed once per pane',
  for(const [pane,field] of [['lead','leadMessageClientId'],['worker','workerMessageClientId'],['side','sideMessage']]){
   const snapshot={readingVisit:7,workerId:'member',sideId:'member',[field]:'pending'}
   const page=Object.assign(new Detail(),{initialPresentation:snapshot,paneMessageRevision:7})
-  assert.equal(page.takeSplitMessage(pane,'member'),'pending')
+  const cache=new RecentTaskReadingPositions()
+  const initial=cache.open('a','d','s',7,pane)
+  initial.begin(page.takeSplitMessage(pane,'member'))
+  assert.equal(initial.target,'pending')
+  page.paneMessageRevision=0
   assert.equal(page.takeSplitMessage(pane,'member'),'')
+  page.paneMessageRevision=7
+  const resumed=cache.open('a','d','s',7,pane)
+  resumed.begin(page.takeSplitMessage(pane,'member'))
+  assert.equal(resumed.target,'pending')
+  resumed.target=''
+  page.initialPresentation=structuredClone(snapshot)
+  resumed.begin(page.takeSplitMessage(pane,'member'))
+  assert.equal(resumed.target,'')
   snapshot[field]='stale'
   page.paneMessageRevision=8
   assert.equal(page.takeSplitMessage(pane,'member'),'')
@@ -332,13 +345,14 @@ test('activation and a new visit in either order retire the old target and use t
    paneMessageClientId:'',messageFocusGeneration:7,messageFocusLoadStarted:true,routeMessageClientId:'old',
    refreshCall(){},syncCallQuestion(){},loadBackgroundTasks(){},syncArchiveSelection(){},refreshNewSessionCreation(){},
    restoreComposerDraft(){},refreshItems(){this.positionMessagesAfterRefresh(false)},
-   openReadingPosition(){this.readingPosition=cache.open('account','device','task',this.paneMessageRevision,'lead')
+   openReadingPosition(target){this.readingPosition=cache.open('account','device','task',this.paneMessageRevision,'lead')
+    this.readingPosition.begin(target);this.routeMessageClientId=this.readingPosition.target
     this.restoreReadingPending=!!this.readingPosition.anchor}})
   p.readingPosition.anchor='old'
   const activate=()=>{p.paneActive=true;p.onPaneActiveChanged()}
   const select=()=>{p.paneMessageRevision=2;p.onReadingVisitChanged()}
   if(activateFirst){activate();select()}else{select();activate()}
-  assert.deepEqual(moves,[])
+  assert.deepEqual(moves,['past-tail'])
   assert.equal(p.messageFocusGeneration,8)
   assert.equal(p.messageFocusLoadStarted,false)
   p.paneResumePending=false
@@ -347,4 +361,65 @@ test('activation and a new visit in either order retire the old target and use t
   p.refreshItems()
   assert.deepEqual(moves,['past-tail'])
  }
+})
+
+test('projection stitching skips synthetic compact cards and preserves the server cursor without a real prefix',()=>{
+ const store=readFileSync(new URL('../core/messages/MessageStore.ets',dir),'utf8')
+ const adapter=readFileSync(new URL('../core/messages/HistoryViewAdapter.ets',dir),'utf8')
+ const fn=(s,name)=>{const i=s.indexOf('function '+name+'(');return s.slice(i,s.indexOf('\n}',i)+2)}
+ const method=store.indexOf('  private stitchProjectedHistory(')
+ const projection=store.includes('function projectedPrefixCursor(')?fn(store,'projectedPrefixCursor'):''
+ const Store=Function('readStr','readObj',stripTypeScriptTypes("const HISTORY_PLACEHOLDER_PREFIX='history-work:',OPTIMISTIC_ASK_ID_PREFIX='harmony-optimistic-ask:';"+
+  fn(store,'isSyntheticMessageId')+fn(adapter,'projectedHistorySourceId')+fn(adapter,'projectedHistoryBoundary')+
+  fn(adapter,'projectedHistoryPrefix')+fn(adapter,'projectedHistoryNeedsBridge')+projection+'class Store{'+
+  store.slice(method,store.indexOf('\n  }',method)+4)+'}')+';return Store;')((obj,k)=>obj?.[k]??'',(obj,k)=>obj?.[k]??{})
+ for(const [extra,want] of [[[],'7'],[[{id:'3'}],'3'],[[{id:'history-work:q',agentMeta:{historyWork:{firstMessageId:'2'}}}],'2']]){
+  const prior=[{id:'harmony-system-compact:abc'},...extra,{id:'7'}]
+  const s=Object.assign(new Store(),{projectedHistoryGaps:new Map([['task',{prior,hasMore:true}]]),historyViews:{replaceCursor(){}}})
+  const result={items:[{id:'7'}],hasMore:true,projectionCursor:'7'}
+  s.stitchProjectedHistory('pc','task',result)
+  assert.equal(result.projectionCursor,want)
+ }
+})
+
+test('a short confirmed first page hides older bridge rows until requested',()=>{
+ const pos=new RecentTaskReadingPositions().open('a','d','s',1,'lead')
+ const rows=Array.from({length:200},(_,i)=>({id:String(i),clientId:'c'+i}))
+ pos.visible(rows.slice(-40),80,true)
+ assert.deepEqual(pos.visible(rows,80,true),rows.slice(-40))
+ pos.revealEarlier(80)
+ assert.deepEqual(pos.visible(rows,80,true),rows.slice(-120))
+})
+
+test('an old page resolving or failing cannot change the next visit',async()=>{
+ const start=source.indexOf('  private loadOlder(')
+ const run=Function('AppServices','residentPaneAllowsPositioning','oldestMessageCursor','HISTORY_PAGE_LIMIT','firstVisibleMessageRenderIndex',
+  stripTypeScriptTypes('class Content{'+source.slice(start,source.indexOf('\n  }',start)+4)+'}')+';return Content;')
+ for(const failed of [false,true]){
+  let resolvePage,rejectPage
+  const request=new Promise((resolve,reject)=>{resolvePage=resolve;rejectPage=reject})
+  const Content=run({instance:{messages:{getMessages:()=>history,loadOlder:()=>request}}},()=>true,()=>1,80,()=>-1)
+  const cache=new RecentTaskReadingPositions()
+  let renders=0
+  const p=Object.assign(new Content(),{hasOlderMessages:true,sendTail:new SendTailFollow(),readingPosition:cache.open('a','d','s',1,'lead'),
+   isCurrentPageLifecycle:()=>true,items:history,refreshItems(){renders++},attemptAutoLoadEarlier(){}})
+  p.loadOlder()
+  p.readingPosition=cache.open('a','d','s',2,'lead')
+  p.loadingOlder=true
+  if(failed)rejectPage(new Error('old'));else resolvePage(0)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual([renders,p.loadingOlder],[0,true])
+ }
+})
+
+test('a new long reply while away at the bottom uses normal opening placement',()=>{
+ const cache=new RecentTaskReadingPositions()
+ const p=page(cache,history).p
+ Object.assign(p,{initialScrolled:true,followingLatest:true})
+ p.saveReadingPosition()
+ const resumed=page(cache,[...history,'long'])
+ resumed.p.jumpToLatest=()=>resumed.moves.push('forced-end')
+ resumed.p.sessionOpenResolved=true
+ resumed.p.positionMessagesAfterRefresh(true)
+ assert.deepEqual(resumed.moves,['long'])
 })
