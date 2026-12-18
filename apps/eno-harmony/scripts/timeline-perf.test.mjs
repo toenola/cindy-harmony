@@ -87,7 +87,7 @@ test('text batches refresh only their own panes and structural notifications sti
   const subscribe = page.slice(start, page.indexOf('\n    this.refreshItems();', start))
   const Pane = evaluate('class Pane { attach() {\n' + subscribe + '\n}}', 'Pane', { AppServices: { instance: { messages: s } } })
   const counts = [0, 0, 0]
-  for (const [i, sessionId] of ['A','B','C'].entries()) Object.assign(new Pane(), { sessionId, unsubs: [], scheduleItemsRefresh: () => counts[i]++ }).attach()
+  for (const [i, sessionId] of ['A','B','C'].entries()) Object.assign(new Pane(), { sessionId, unsubs: [], loadBackgroundTasks: () => {}, scheduleItemsRefresh: () => counts[i]++ }).attach()
   for (let i = 0; i < 50; i++) { s.scheduleTextDeltaNotification('A'); timer() }
   if (!baseline) assert.deepEqual(counts, [50,0,0])
   const textOnly = counts.slice()
