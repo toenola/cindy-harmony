@@ -160,7 +160,6 @@ import {
   orcaLeadPaneWidth,
   taskDetailKeyboardInset,
   taskHeaderTitleInsets,
-  taskWindowIsMultiWindow,
   taskPaneLayout,
   taskSplitDrag,
 } from '../main/ets/pages/TaskSplitLayout';
@@ -5825,13 +5824,7 @@ export default function localUnitTest() {
     });
 
     it('honors the non keyboard height band when resizing split and floating windows', 0, () => {
-      expect(taskWindowIsMultiWindow(5)).assertTrue();
-      expect(taskWindowIsMultiWindow(4)).assertTrue();
-      expect(taskWindowIsMultiWindow(1)).assertFalse();
-      expect(taskWindowIsMultiWindow(2)).assertFalse();
-      expect(isWideTaskLayout(782, 782, 500, true)).assertTrue();
-      expect(isWideTaskLayout(782, 782, 500, false)).assertTrue();
-      const wide = taskPaneLayout({ safeWidth: 782, safeHeight: 492, multiWindow: true });
+      const wide = taskPaneLayout({ safeWidth: 782, safeHeight: 492 });
       expect(wide.mode).assertEqual('double');
       expect(taskDetailKeyboardInset(wide, 300)).assertEqual(300);
       expect(taskDetailKeyboardInset(wide, -1)).assertEqual(0);
@@ -5840,8 +5833,42 @@ export default function localUnitTest() {
       expect(taskDetailKeyboardInset(short, 320)).assertEqual(0);
       expect(taskPaneLayout({ safeWidth: 940, safeHeight: 480, wasWide: true }).mode).assertEqual('triple');
       expect(taskPaneLayout({ safeWidth: 940, safeHeight: 491 }).mode).assertEqual('single');
-      expect(taskPaneLayout({ safeWidth: 940, safeHeight: 492, multiWindow: true }).mode).assertEqual('triple');
-      expect(taskPaneLayout({ safeWidth: 599, safeHeight: 600, multiWindow: true }).mode).assertEqual('single');
+      expect(taskPaneLayout({ safeWidth: 940, safeHeight: 492 }).mode).assertEqual('triple');
+      expect(taskPaneLayout({ safeWidth: 599, safeHeight: 600 }).mode).assertEqual('single');
+    });
+
+    it('uses the full width for three panes at 940vp and restores the vertical divider when closed', 0, () => {
+      const open = taskPaneLayout({ safeWidth: 940, safeHeight: 665, creaseStart: 465, creaseEnd: 475,
+        detailOpen: true, auxOpen: true });
+      expect(open.mode).assertEqual('triple');
+      expect(open.listWidth).assertEqual(300);
+      expect(open.detailWidth).assertEqual(320);
+      expect(open.auxWidth).assertEqual(320);
+      expect(open.naturalDivider).assertFalse();
+      expect(open.gapWidth).assertEqual(0);
+      const closed = taskPaneLayout({ safeWidth: 940, safeHeight: 665, creaseStart: 465, creaseEnd: 475,
+        detailOpen: true });
+      expect(closed.listWidth).assertEqual(465);
+      expect(closed.gapWidth).assertEqual(10);
+      expect(closed.detailWidth).assertEqual(465);
+      expect(closed.allowSideBySide).assertTrue();
+    });
+
+    it('retracts the list and shares all 740vp across a centered or offset vertical crease', 0, () => {
+      for (const start of [365, 190]) {
+        const open = taskPaneLayout({ safeWidth: 740, safeHeight: 650, creaseStart: start, creaseEnd: start + 10,
+          detailOpen: true, auxOpen: true });
+        expect(open.mode).assertEqual('double');
+        expect(open.listWidth).assertEqual(0);
+        expect(open.detailWidth).assertEqual(370);
+        expect(open.auxWidth).assertEqual(370);
+        expect(open.offsetX).assertEqual(0);
+        expect(open.gapWidth).assertEqual(0);
+      }
+      const narrow = taskPaneLayout({ safeWidth: 639, safeHeight: 650, creaseStart: 315, creaseEnd: 325,
+        detailOpen: true, auxOpen: true });
+      expect(narrow.mode).assertEqual('single');
+      expect(narrow.auxWidth).assertEqual(639);
     });
 
     it('reserves an unusable vertical crease and confines half folded content to a usable side', 0, () => {
@@ -5877,18 +5904,18 @@ export default function localUnitTest() {
 
     // Unit tier: a temporarily IME-compressed page cannot become the source of split eligibility.
     it('retainsLastNonImeWindowSampleAndAppliesTheEnterExitHeightBand', 0, () => {
-      const pending = effectiveTaskSafeWindow(939, 664, 0, 0, false);
+      const pending = effectiveTaskSafeWindow(939, 0, 0);
       expect(isWideTaskLayout(939, pending.width, pending.height)).assertFalse();
-      const unavailable = effectiveTaskSafeWindow(939, 664, 0, 0, true);
-      expect(isWideTaskLayout(939, unavailable.width, unavailable.height)).assertFalse();
-      const cutout = effectiveTaskSafeWindow(780, 664, 599, 600, false);
+      const resized = effectiveTaskSafeWindow(599, 939, 600);
+      expect(resized.width).assertEqual(599);
+      const cutout = effectiveTaskSafeWindow(780, 599, 600);
       expect(isWideTaskLayout(780, cutout.width, cutout.height)).assertFalse();
       // 输入法压缩页面高度时仍以窗口安全区高度为准，不在输入中收起双栏。
-      const typing = effectiveTaskSafeWindow(939, 300, 939, 492, true);
+      const typing = effectiveTaskSafeWindow(939, 939, 492);
       expect(isWideTaskLayout(939, typing.width, typing.height)).assertTrue();
       expect(isWideTaskLayout(939, 939, 491)).assertFalse();
-      expect(isWideTaskLayout(939, 939, 480, false, undefined, true)).assertTrue();
-      expect(isWideTaskLayout(939, 939, 479, false, undefined, true)).assertFalse();
+      expect(isWideTaskLayout(939, 939, 480, true)).assertTrue();
+      expect(isWideTaskLayout(939, 939, 479, true)).assertFalse();
     });
 
     // Unit tier: exercise the route's one-shot handoff and the actual restore gate. Changing just one

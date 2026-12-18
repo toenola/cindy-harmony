@@ -393,7 +393,6 @@ struct TaskListPage {
   @State private viewportOriginX: number = 0;
   private lastSideAvoidance: string = '';
   @State private viewportOriginY: number = 0;
-  @State private windowWidthBreakpoint: WidthBreakpoint = WidthBreakpoint.WIDTH_XS;
   @State private windowMetrics: TaskWindowMetrics = new TaskWindowMetrics();
   @State private expandedAuxByPane: Map<string, boolean> = new Map();
   private windowStatusListening: boolean = false;
@@ -1012,7 +1011,6 @@ struct TaskListPage {
   }
 
   private refreshSafeWindowMetrics(): void {
-    this.windowWidthBreakpoint = this.getUIContext().getWindowWidthBreakpoint();
     if (this.keyboardWindow === null) return;
     try {
       const metrics = readTaskWindowMetrics(this.keyboardWindow, (value: number): number =>
@@ -1030,21 +1028,19 @@ struct TaskListPage {
     const origin = this.viewportOriginX + left;
     const width = Math.max(0, this.viewportWidth - left - this.foregroundRightInset());
     const detailOpen = this.selectedTaskKey().length > 0 && (this.wideLayout || this.compactDetailOpen)
-      && !this.newSessionDraftOpen && !this.usageOpen && this.moduleRequest === null;
-    const expanded = detailOpen ? this.expandedAuxByPane.get(residentTaskPaneKey(
+      && !this.newSessionDraftOpen && !this.usageOpen;
+    const expanded = detailOpen && this.moduleRequest === null ? this.expandedAuxByPane.get(residentTaskPaneKey(
       this.residentAccountEpoch, this.selectedSessionDeviceId, this.selectedSessionId)) : undefined;
     return taskPaneLayout({
       safeWidth: m.windowWidth > 0 ? Math.min(width, m.safeWidth) : width,
       safeHeight: m.safeHeight,
-      widthBreakpoint: this.windowWidthBreakpoint,
-      multiWindow: m.multiWindow,
       wasWide: this.wideLayout,
       creaseStart: m.creaseLeft - origin,
       creaseEnd: m.creaseRight - origin,
       horizontalHover: m.horizontalHover,
       aboveCrease: m.creaseTop - m.topInset,
       belowCrease: m.windowHeight - m.bottomInset - m.creaseBottom,
-      detailOpen,
+      detailOpen: detailOpen || (this.wideLayout && this.moduleRequest !== null),
       auxOpen: expanded !== undefined,
       auxExpanded: expanded,
       listCollapsed: this.listPaneCollapsed,
@@ -3847,16 +3843,18 @@ struct TaskListPage {
             this.routeSelectionKey = this.selectedTaskKey();
           },
           onAuxPaneChange: (open: boolean, expanded: boolean): void => {
-            if (!this.paneSelected(pane)) return;
-            const wasVisible = this.listPaneShown();
+            const selected = this.paneSelected(pane) && !this.usageOpen;
+            const wasVisible = selected && this.listPaneShown();
             uiAnimateState(this.getUIContext(), () => {
               if (open) this.expandedAuxByPane.set(pane.key, expanded);
               else this.expandedAuxByPane.delete(pane.key);
             });
+            if (!selected) return;
             if (wasVisible && !this.listPaneShown() && (this.listSearchFocused || this.splitHandleFocused)) {
               this.restoreFocusAfterDivider();
             }
-            this.updateKeyboardAvoidance();
+            if (this.wideLayout !== this.paneLayout().windowWide) this.handleSplitLayoutChange(this.wideLayout);
+            else this.updateKeyboardAvoidance();
           },
           allowSideBySide: this.paneLayout().allowSideBySide,
           paneSessionId: pane.sessionId,
