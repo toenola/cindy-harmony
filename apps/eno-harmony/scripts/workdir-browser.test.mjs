@@ -10,7 +10,7 @@ const paths = ['workdirName', 'workdirParent'].map(name => {
   const start = files.indexOf('function ' + name + '(');
   return files.slice(start, files.indexOf('\n}', start) + 2);
 }).join('\n');
-const methods = ['headerTitle', 'back', 'go', 'atRoot', 'showStats', 'statsInset'].map(name => {
+const methods = ['headerTitle', 'back', 'go', 'atRoot', 'showStats', 'listingBottom', 'statsInset'].map(name => {
   const start = browser.indexOf('  private ' + name + '(');
   return browser.slice(start, browser.indexOf('\n  }', start) + 4);
 }).join('\n');
@@ -20,7 +20,7 @@ const Browser = Function('getContext', 'harmonyV12String', 'UI_SPACE_INLINE',
 
 function view() {
   return Object.assign(new Browser(), {
-    workdir: '/project/cindy-harmony/', path: '', preview: null, panelEmbedded: true,
+    workdir: '/project/cindy-harmony/', path: '', bottomInset: 0, preview: null, panelEmbedded: true,
     searching: false, drawing: false, entries: [], thumbVisible: new Set(), cache: new Map(),
     previewSeq: 0, searchSeq: 0, current: () => true, reload: () => {},
   });
@@ -32,7 +32,7 @@ test('folder heading reflects the current directory and file preview', () => {
   page.go('apps/mobile');
   assert.equal(page.headerTitle(), '项目文件夹 · mobile');
   page.preview = { name: 'readme.md' };
-  assert.equal(page.headerTitle(), '项目文件夹 · readme.md');
+  assert.equal(page.headerTitle(), 'readme.md');
   page.back();
   assert.equal(page.headerTitle(), '项目文件夹 · mobile');
 });
@@ -82,5 +82,86 @@ test('directory statistics reserve scroll space only while visible', () => {
     page.drawing = true;
     assert.equal(page.showStats(), false);
     page.drawing = false;
+  }
+});
+
+function pageMethod(file, name) {
+  const source = read('pages/' + file + '.ets');
+  const start = source.search(new RegExp('^  (private )?' + name + '\\(', 'm'));
+  assert.notEqual(start, -1);
+  return source.slice(start, source.indexOf('\n  }', start) + 4);
+}
+
+test('folder system back closes menus before navigating, then restores split before closing a full pane', () => {
+  const state = read('pages/TaskAuxPaneState.ets').replace(/^export /gm, '');
+  const code = ['handleFolderBack', 'returnToLead'].map(name => pageMethod('TaskPage', name)).join('\n');
+  const { Detail, TaskAuxPaneState } = Function(stripTypeScriptTypes(state + '\nclass Detail {' + code +
+    'setAux(next){this.aux=next;}}') + '\nreturn {Detail, TaskAuxPaneState};')();
+  for (const [allowSideBySide, expanded] of [[false, false], [true, false], [true, true]]) {
+    const page = view();
+    const detail = Object.assign(new Detail(), {
+      allowSideBySide, aux: new TaskAuxPaneState('folder', expanded),
+      panelMenuOpen: true, folderBack: () => page.back(),
+    });
+    page.leavePanel = () => detail.returnToLead();
+    page.go('src/ui');
+    detail.handleFolderBack();
+    assert.equal(detail.panelMenuOpen, false);
+    page.headerMenu = 'path';
+    detail.handleFolderBack();
+    assert.equal(page.headerMenu, '');
+    page.itemMenuKey = 'item';
+    detail.handleFolderBack();
+    assert.equal(page.itemMenuKey, '');
+    assert.equal(page.path, 'src/ui');
+    detail.handleFolderBack();
+    assert.equal(page.path, 'src');
+    detail.handleFolderBack();
+    assert.equal(page.atRoot(), true);
+    assert.equal(detail.aux.content, 'folder');
+    detail.handleFolderBack();
+    if (expanded) {
+      assert.equal(detail.aux.content, 'folder');
+      assert.equal(detail.aux.expanded, false);
+      detail.handleFolderBack();
+    }
+    assert.equal(detail.aux.content, '');
+    detail.aux = new TaskAuxPaneState('workers');
+    assert.equal(detail.handleFolderBack(), false);
+  }
+});
+
+test('home system back exits preview and search, then parent directories before dismissing', () => {
+  const Home = Function(stripTypeScriptTypes('class Home {' + pageMethod('TaskListPage', 'onBackPress') +
+    '}') + '\nreturn Home;')();
+  const page = view();
+  const home = Object.assign(new Home(), { projectFolderOpen: true, projectFolderBack: () => page.back() });
+  page.panelEmbedded = false;
+  page.close = () => { home.projectFolderOpen = false; };
+  page.go('src');
+  page.searching = true;
+  page.preview = { name: 'test.txt' };
+  home.onBackPress();
+  assert.equal(page.preview, null);
+  home.onBackPress();
+  assert.equal(page.searching, false);
+  home.onBackPress();
+  assert.equal(page.atRoot(), true);
+  assert.equal(home.projectFolderOpen, true);
+  home.onBackPress();
+  assert.equal(home.projectFolderOpen, false);
+});
+
+test('navigation inset is added once to both scrolling modes and not below a download row', () => {
+  const page = view();
+  page.entries = [{ folder: true }];
+  page.statsHeight = 36;
+  page.bottomInset = 28;
+  for (const listMode of [false, true]) {
+    page.listMode = listMode;
+    assert.equal(page.statsInset(), 80);
+    page.downloadPhase = 'saving';
+    assert.equal(page.statsInset(), 52);
+    page.downloadPhase = '';
   }
 });

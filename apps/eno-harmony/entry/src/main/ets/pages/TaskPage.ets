@@ -19411,6 +19411,7 @@ struct TaskPage {
   private collabBack: (() => boolean) | undefined = undefined;
   @State safeWindowWidth: number = 0;
   @State safeWindowHeight: number = 0;
+  @State private folderBottomInset: number = 0;
   private windowStatusListening: boolean = false;
   /** 独立详情页的键盘高度；展开横屏转入 TaskListPage 后由右侧详情栏继续接管。 */
   @State keyboardHeight: number = 0;
@@ -19508,6 +19509,7 @@ struct TaskPage {
         this.getUIContext().px2vp(value));
       this.safeWindowWidth = metrics.safeWidth;
       this.safeWindowHeight = metrics.safeHeight;
+      this.folderBottomInset = metrics.bottomInset;
     } catch (_error) {
       return;
     }
@@ -19606,6 +19608,7 @@ struct TaskPage {
       OrcaTaskDetail({
         paneMessageRevision: this.readingVisit, paneDeviceId: this.routeDevice, paneSessionId: this.routeSession, paneMessageClientId: this.routeMessage,
         paneActive: this.voicePageVisible,
+        folderBottomInset: this.folderBottomInset,
         paneKeyboardInset: this.keyboardHeight, allowSideBySide: this.auxSideBySide(),
         onBack: (): void => {
           this.cancelSplitNavigation(this.splitNavigationAttempt);
@@ -19715,6 +19718,8 @@ export struct OrcaTaskDetail {
   private releaseTopic?: () => void;
   private topicTabCache: Map<string, PartnerPanelRow> = new Map();
   private partnerContent?: TaskPageContent;
+  @Prop folderBottomInset: number = 0;
+  private folderBack?: () => void;
   private partnerComposerBack?: () => boolean;
   private sideContent?: TaskPageContent;
   private sideComposerBack?: () => boolean;
@@ -19774,7 +19779,7 @@ export struct OrcaTaskDetail {
       if (status === 'online') void this.refreshWorkers();
       else if (status === 'stopped') this.updateRole();
     });
-    this.registerBack?.((): boolean => this.closeCollaborationWorkerSheet()
+    this.registerBack?.((): boolean => this.handleFolderBack() || this.closeCollaborationWorkerSheet()
       || (this.workerVisible() && !!this.workerComposerBack?.())
       || (!!this.partnerKind() && !!this.partnerComposerBack?.())
       || (this.aux.content === 'side' && !!this.sideComposerBack?.())
@@ -20048,6 +20053,13 @@ export struct OrcaTaskDetail {
 
   private expandAux(): void {
     uiAnimateState(this.getUIContext(), () => this.setAux(new TaskAuxPaneState(this.aux.content, true)));
+  }
+
+  private handleFolderBack(): boolean {
+    if (this.aux.content !== 'folder') return false;
+    if (this.panelMenuOpen) this.panelMenuOpen = false;
+    else this.folderBack?.();
+    return true;
   }
 
   private returnToLead(): boolean {
@@ -20520,6 +20532,8 @@ export struct OrcaTaskDetail {
       WorkdirBrowser({
         paneGlass: true, panelEmbedded: true, device: target.device, workdir: target.root,
         showPanelBack: !this.sideBySide(),
+        registerBack: (handler): void => { this.folderBack = handler; },
+        bottomInset: this.paneKeyboardInset > 0 ? 0 : this.folderBottomInset,
         panelMark: (): void => this.folderMark(),
         panelSwitch: (): void => this.panelSwitch(),
         leavePanel: (): void => { this.returnToLead(); },

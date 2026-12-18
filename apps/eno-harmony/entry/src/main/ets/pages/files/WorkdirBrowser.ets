@@ -61,6 +61,8 @@ export struct WorkdirBrowser {
   @Prop panelEmbedded: boolean = false;
   @Prop device: string = '';
   @Prop workdir: string = '';
+  registerBack?: (handler: () => void) => void;
+  @Prop bottomInset: number = 0;
   @Prop showPanelBack: boolean = false;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private systemBarColorMode: number = -1;
   @BuilderParam panelMark: () => void = emptyWorkdirAction;
@@ -158,6 +160,7 @@ export struct WorkdirBrowser {
   private offDownloadAuth?: () => void;
 
   aboutToAppear(): void {
+    this.registerBack?.((): void => this.back());
     const services = AppServices.instance;
     this.active = true;
     this.owner = services.usageCardOwner;
@@ -1143,7 +1146,9 @@ export struct WorkdirBrowser {
 
   /** 左上角按钮：依次退出圈点、预览、搜索、子目录；根目录时关闭浏览（与原「返回」语义一致）。 */
   private back(): void {
-    if (this.drawing) { this.closeDrawing(); }
+    if (this.headerMenu) this.headerMenu = '';
+    else if (this.itemMenuKey) this.itemMenuKey = '';
+    else if (this.drawing) { this.closeDrawing(); }
     else if (this.preview !== null) {
       this.preview = null; ++this.previewSeq;
       this.modelLease?.dispose(); this.modelLease = null;
@@ -1155,7 +1160,8 @@ export struct WorkdirBrowser {
   }
 
   private headerTitle(): string {
-    const name = this.preview?.name ?? workdirName(this.path || this.workdir);
+    if (this.preview !== null) return this.preview.name;
+    const name = workdirName(this.path || this.workdir);
     return harmonyV12String(getContext(this), 'task_detail_folder') + ' · ' + name;
   }
 
@@ -1252,8 +1258,12 @@ export struct WorkdirBrowser {
     return !this.searching && this.preview === null && !this.drawing && this.entries.length > 0;
   }
 
+  private listingBottom(): number {
+    return this.downloadPhase || this.downloadError ? 0 : this.bottomInset;
+  }
+
   private statsInset(): number {
-    return this.showStats() ? this.statsHeight + UI_SPACE_INLINE * 2 : 0;
+    return this.listingBottom() + (this.showStats() ? this.statsHeight + UI_SPACE_INLINE * 2 : 0);
   }
 
   @Builder
@@ -1281,7 +1291,7 @@ export struct WorkdirBrowser {
                 this.thumbnailVisible(row, visible && ratio >= 0.25);
               })
         }, (row: WorkdirEntry): string => row.path + ':' + row.modified)
-        if (this.showStats()) {
+        if (this.statsInset() > 0) {
           GridItem() { Row() {} }
             .columnStart(0).columnEnd(this.columns - 1).height(this.statsInset())
         }
@@ -1350,11 +1360,12 @@ export struct WorkdirBrowser {
               .fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
               .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
               .attributeModifier(uiMaterial.isImmersiveMaterialSupported() ? new FloatingGlass() : new StatusSurface('turn'))
-              .margin({ bottom: UI_SPACE_INLINE })
+              .margin({ bottom: UI_SPACE_INLINE + this.listingBottom() })
               .hitTestBehavior(HitTestMode.None)
               .onAreaChange((_old: Area, next: Area): void => { this.statsHeight = Number(next.height); })
           }
         }.width('100%').layoutWeight(1)
+        .expandSafeArea([SafeAreaType.SYSTEM], this.listingBottom() > 0 ? [SafeAreaEdge.BOTTOM] : [])
       }
       this.downloadStatus()
     }.width('100%').height('100%').padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE,
