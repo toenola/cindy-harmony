@@ -928,6 +928,7 @@ struct SettingsPage {
   private categoryRow(category: string) {
     Column() {
       UiListRow({ label: this.categoryTitle(category), showChevron: !this.settingsSplit(),
+        rowEnabled: category !== 'accounts' || !this.loggingOut,
         onRowClick: (): void => this.openCategory(category) })
     }
     .width('100%')
@@ -940,7 +941,7 @@ struct SettingsPage {
     Column({ space: 20 }) {
       this.accountHeader()
       UiCard({ inset: 0, outlined: true }) {
-        AccountControls({ loggingOut: this.loggingOut })
+        this.categoryRow('accounts')
         this.settingsDivider()
         UiListRow({ label: $r('app.string.acct_devices_management_title'), showChevron: true, onRowClick: () => { void router.pushUrl({ url: 'pages/DevicePage' }); } })
         this.settingsDivider()
@@ -967,7 +968,9 @@ struct SettingsPage {
   @Builder
   private categoryContent() {
     Column({ space: 20 }) {
-      if (this.category === 'notifications') {
+      if (this.category === 'accounts') {
+        AccountControls({ loggingOut: this.loggingOut })
+      } else if (this.category === 'notifications') {
         this.notificationsGroup()
       } else if (this.category === 'appearance') {
         UiListGroup({ outlined: true, heading: $r('app.string.appearance_group_display') }) {

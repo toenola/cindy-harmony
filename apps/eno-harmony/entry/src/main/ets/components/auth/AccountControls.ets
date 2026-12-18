@@ -1,12 +1,12 @@
 import { UiCard, UiListRow } from '../common/UiList';
 import { GlassListDivider } from '../common/GlassListDivider';
-import { UI_SPACE_GROUP, UI_SPACE_PAGE } from '../UiKit';
+import { UI_SPACE_PAGE } from '../UiKit';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../../core/AppServices';
 import { SavedAccount } from '../../core/auth/AccountVault';
 import { AuthApiError } from '../../core/auth/AuthApi';
-import { uiConfirm, uiConfirmCopy, uiSheetOptions, uiToast } from '../common/UiOverlay';
+import { uiConfirm, uiConfirmCopy, uiToast } from '../common/UiOverlay';
 
 export async function enterAccount(epoch: number): Promise<void> {
   const auth = AppServices.instance.auth;
@@ -31,21 +31,22 @@ function runningTasks(): boolean {
 
 @Component
 export struct AccountControls {
-  @State private visible: boolean = false;
   @Prop loggingOut: boolean = false;
   @State private busy: boolean = false;
   @State private rows: SavedAccount[] = [];
   @State private currentId: string = '';
 
+  aboutToAppear(): void {
+    void this.openAccounts();
+  }
+
   private async openAccounts(): Promise<void> {
-    if (this.busy) return;
     this.busy = true;
     const auth = AppServices.instance.auth;
     try {
       await auth.prepareAdditionalLogin();
       this.currentId = auth.activeMembership;
       this.rows = auth.savedAccounts.slice();
-      this.visible = true;
       await auth.refreshAccounts();
       this.rows = auth.savedAccounts.slice();
     } catch (_) {
@@ -54,12 +55,11 @@ export struct AccountControls {
   }
 
   private async chooseAccount(id: string): Promise<void> {
-    if (this.busy || (id && id === this.currentId)) return;
+    if (this.loggingOut || this.busy || (id && id === this.currentId)) return;
     this.busy = true;
     try {
       if (runningTasks() && !await uiConfirm(this.getUIContext(), uiConfirmCopy($r('app.string.v160_accounts_running'),
         $r('app.string.v160_accounts_return'), $r('app.string.v160_accounts_continue'), $r('app.string.v160_login_cancel')))) return;
-      this.visible = false;
       if (id) {
         await AppServices.instance.auth.switchAccount(id);
         await enterAccount(AppServices.instance.auth.sessionEpoch);
@@ -74,29 +74,18 @@ export struct AccountControls {
     } finally { this.busy = false; }
   }
 
-  @Builder
-  private accountSheet() {
-    Scroll() {
-      Column({ space: UI_SPACE_GROUP }) {
-        UiCard({ inset: 0, outlined: true }) {
-          ForEach(this.rows, (row: SavedAccount, index: number) => {
-            if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
-            UiListRow({ label: row.name || row.email, detail: row.org ? row.org : undefined, checkedRow: row.id === this.currentId,
-              status: row.id === this.currentId ? harmonyV12String(getContext(this), 'v160_accounts_current') : undefined,
-              rowEnabled: !this.loggingOut && !this.busy,
-              onRowClick: () => { if (row.id !== this.currentId) void this.chooseAccount(row.id); } })
-          }, (row: SavedAccount, index: number): string => index + ':' + JSON.stringify(row))
-          if (this.rows.length > 0) GlassListDivider({ start: UI_SPACE_PAGE })
-          UiListRow({ label: $r('app.string.acct_common_subscriptionAccounts_add'), showChevron: true,
-            rowEnabled: !this.loggingOut && !this.busy, onRowClick: () => { void this.chooseAccount(''); } })
-        }
-      }.padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE }).width('100%')
-    }.constraintSize({ maxHeight: 420 })
-  }
-
   build() {
-    UiListRow({ label: $r('app.string.acct_switch'), showChevron: true, rowEnabled: !this.loggingOut && !this.busy,
-      onRowClick: () => { void this.openAccounts(); } })
-      .bindSheet($$this.visible, this.accountSheet(), uiSheetOptions($r('app.string.v160_accounts_switch'), () => { this.visible = false; }))
+    UiCard({ inset: 0, outlined: true }) {
+      ForEach(this.rows, (row: SavedAccount, index: number) => {
+        if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+        UiListRow({ label: row.name || row.email, detail: row.org ? row.org : undefined, checkedRow: row.id === this.currentId,
+          status: row.id === this.currentId ? harmonyV12String(getContext(this), 'v160_accounts_current') : undefined,
+          rowEnabled: !this.loggingOut && !this.busy,
+          onRowClick: () => { void this.chooseAccount(row.id); } })
+      }, (row: SavedAccount, index: number): string => index + ':' + JSON.stringify(row))
+      if (this.rows.length > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+      UiListRow({ label: $r('app.string.acct_common_subscriptionAccounts_add'), showChevron: true,
+        rowEnabled: !this.loggingOut && !this.busy, onRowClick: () => { void this.chooseAccount(''); } })
+    }
   }
 }

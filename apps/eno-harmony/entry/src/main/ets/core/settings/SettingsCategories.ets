@@ -9,6 +9,7 @@ export function settingsSplitLayout(width: number): boolean {
 }
 
 export function settingsCategoryTitleKey(category: string): string {
+  if (category === 'accounts') return 'acct_switch';
   return SETTINGS_CATEGORIES.indexOf(category) >= 0 ? `v143_ui_settings_${category}` : '';
 }
 
@@ -17,7 +18,7 @@ export function settingsInitialCategory(pendingRelayLink: boolean): string {
 }
 
 export function settingsReturnsToCategory(category: string): boolean {
-  return SETTINGS_CATEGORIES.indexOf(category) >= 0;
+  return settingsCategoryTitleKey(category) !== '';
 }
 
 export function settingsCategoryOwnsScroll(category: string): boolean {

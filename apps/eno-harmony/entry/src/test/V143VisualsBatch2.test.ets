@@ -317,6 +317,13 @@ export default function v143VisualsBatch2Tests(): void {
       expect(settingsReturnsToCategory('')).assertFalse();
     });
 
+    it('keeps account switching in the first group with the standard category title and scroll', 0, () => {
+      expect(settingsCategoryTitleKey('accounts')).assertEqual('acct_switch');
+      expect(settingsReturnsToCategory('accounts')).assertTrue();
+      expect(settingsCategoryOwnsScroll('accounts')).assertFalse();
+      expect(SETTINGS_CATEGORIES.includes('accounts')).assertFalse();
+    });
+
     it('listsEverySettingsGroupAsCategory', 0, () => {
       expect(SETTINGS_CATEGORIES.join(',')).assertEqual(
         'notifications,appearance,voice,general,connection,sharing,about,developer');
