@@ -1171,13 +1171,6 @@ export struct TaskPageContent {
   }
   private sessionOpenResolved: boolean = false;
   private sessionSyncStarted: boolean = false;
-  private get routeMessageClientId(): string {
-    return this.readingPosition.target;
-  }
-
-  private set routeMessageClientId(value: string) {
-    this.readingPosition.target = value;
-  }
   private messageFocusGeneration: number = 0;
   private messageFocusLoadStarted: boolean = false;
   private inputQueueActivated: boolean = false;
@@ -2589,7 +2582,7 @@ export struct TaskPageContent {
           AppServices.instance.teammateRoster.noteVisible(this.deviceId, this.sessionId);
         }
         this.positionOpeningMessages();
-        if (this.followingLatest && !this.routeMessageClientId) this.followLatestSoon();
+        if (this.followingLatest && !this.readingPosition.target) this.followLatestSoon();
       }
     });
   }
@@ -5712,7 +5705,7 @@ export struct TaskPageContent {
     const source = sideChatVisibleMessages(this.session(),
       AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId));
     this.readingTail = taskReadingTail(source);
-    if (this.routeMessageClientId) this.readingPosition.unrestricted = true;
+    if (this.readingPosition.target) this.readingPosition.unrestricted = true;
     this.loadFailed = AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
     const visible = this.readingPosition.visible(source, HISTORY_PAGE_LIMIT, this.sessionOpenResolved && !this.loadFailed);
     if (this.readingPosition.hidden > 0) this.hasOlderMessages = true;
@@ -5804,11 +5797,11 @@ export struct TaskPageContent {
     if (this.sessionOpenResolved && !this.loadFailed && this.cachedReadingAnchor) {
       const anchor = this.cachedReadingAnchor;
       this.cachedReadingAnchor = '';
-      if (!this.routeMessageClientId && this.renderItemIndexContainingAnchor(anchor) < 0) {
+      if (!this.readingPosition.target && this.renderItemIndexContainingAnchor(anchor) < 0) {
         this.readingPosition.anchor = '';
         this.initialScrolled = false;
         this.historyReviewIntent = false;
-      } else if (!this.routeMessageClientId) {
+      } else if (!this.readingPosition.target) {
         this.restoreReadingFollow(true);
       }
     }
@@ -5816,7 +5809,7 @@ export struct TaskPageContent {
       this.positionOpeningMessages();
       return;
     }
-    if (this.loadingOlder || this.routeMessageClientId) return;
+    if (this.loadingOlder || this.readingPosition.target) return;
     if (this.anchoredReplyKey && !this.listTouchActive) {
       const index = this.latestAnchorableReply();
       if (index < 0 || this.items[index].key !== this.anchoredReplyKey) {
@@ -5946,12 +5939,12 @@ export struct TaskPageContent {
 
   private focusMessageTarget(): void {
     if (!this.paneActive) return;
-    const target = this.routeMessageClientId;
+    const target = this.readingPosition.target;
     if (target.length === 0) return;
     if (this.readingPosition.hidden) {
       this.readingPosition.unrestricted = true;
       this.refreshItems();
-      if (this.routeMessageClientId !== target) return;
+      if (this.readingPosition.target !== target) return;
     }
     const index = this.messageRenderIndex(target);
     if (index >= 0) {
@@ -5964,7 +5957,7 @@ export struct TaskPageContent {
       this.focusedMessageClientId = target;
       // 深链定位只在首次找目标期间屏蔽自动分页；定位成功后必须解除，
       // 否则用户随后滚到顶部永远不会触发近顶预取。
-      this.routeMessageClientId = '';
+      this.readingPosition.target = '';
       const generation = this.messageFocusGeneration;
       setTimeout(() => {
         if (generation !== this.messageFocusGeneration) return;
@@ -5992,7 +5985,7 @@ export struct TaskPageContent {
         this.focusMessageTarget();
       } else {
         this.initialScrolled = false;
-        this.routeMessageClientId = '';
+        this.readingPosition.target = '';
         this.scrollToBottomOnce();
         uiToast(this.getUIContext(), '找不到这条消息，可能已被删除');
       }
@@ -6034,7 +6027,7 @@ export struct TaskPageContent {
 
   private latestAnchorableReply(): number {
     if (this.queueBubbles.length > 0 || this.queueInteractionLocked || this.queueProjectionError
-      || this.focusedSearchItemKey || this.routeMessageClientId || this.editingMessageClientId) return -1;
+      || this.focusedSearchItemKey || this.readingPosition.target || this.editingMessageClientId) return -1;
     return latestTurnReplyIndex(this.items);
   }
 
@@ -6137,7 +6130,7 @@ export struct TaskPageContent {
     const previous = latestTurnReplyIndex(this.items);
     this.sendTail.accepted(clientId, previous < 0 ? '' : this.items[previous].key);
     this.messageFocusGeneration++;
-    this.routeMessageClientId = '';
+    this.readingPosition.target = '';
     this.initialScrolled = true;
     this.initialScrollSettling = false;
     this.listTouchActive = false;
@@ -7011,7 +7004,7 @@ export struct TaskPageContent {
 
   private positionOpeningMessages(): void {
     if (!residentPaneAllowsPositioning(this.paneActive, this.paneResumePending) || !this.items.length) return;
-    if (this.routeMessageClientId) {
+    if (this.readingPosition.target) {
       this.restoreReadingPending = false;
       this.focusMessageTarget();
       return;
@@ -7296,7 +7289,7 @@ export struct TaskPageContent {
     // 必须发生在手指仍按住屏幕的那一帧。
     const firstCursor = this.readingPosition.hidden ? this.readingPosition.firstId : oldestMessageCursor(
       AppServices.instance.messages.getMessages(this.sessionId, this.deviceId));
-    if (this.routeMessageClientId.length > 0 || !shouldAutoLoadEarlier(
+    if (this.readingPosition.target.length > 0 || !shouldAutoLoadEarlier(
       this.historyReviewIntent,
       this.initialHistoryAutofillRemaining,
       this.followingLatest,
@@ -8180,7 +8173,7 @@ export struct TaskPageContent {
 
   splitReadingMessage(): string {
     if (this.paneActive) this.saveReadingPosition();
-    return this.routeMessageClientId;
+    return this.readingPosition.target;
   }
 
   captureSplitFocus(snapshot: TaskSplitDetailPresentation, target: string): void {
@@ -10871,7 +10864,7 @@ export struct TaskPageContent {
         .justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Center)
       } else {
-        List({ scroller: this.listScroller, initialIndex: this.routeMessageClientId || this.restoreReadingPending
+        List({ scroller: this.listScroller, initialIndex: this.readingPosition.target || this.restoreReadingPending
           ? 0 : this.bottomSentinelListIndex() }) {
           if (this.hasOlderMessages) {
             ListItem() {
@@ -10976,7 +10969,7 @@ export struct TaskPageContent {
           this.visibleStartIndex = start;
           this.visibleEndIndex = end;
           if (this.initialScrollSettling && this.initialScrolled && this.followingLatest && !this.listTouchActive &&
-            !this.routeMessageClientId && !this.restoreReadingPending && end < this.bottomSentinelListIndex()) this.followLatestSoon();
+            !this.readingPosition.target && !this.restoreReadingPending && end < this.bottomSentinelListIndex()) this.followLatestSoon();
           if (this.initialScrolled && this.followingLatest && end >= this.bottomSentinelListIndex()) this.initialScrollSettling = false;
           if (this.listTouchPushedUp && end >= this.bottomSentinelListIndex()) {
             this.followingLatest = true;
@@ -14838,7 +14831,7 @@ export struct TaskPageContent {
     const target = this.resolveSourceTask(source);
     if (target.deviceId === this.deviceId && target.sessionId === this.sessionId) {
       if (!target.messageClientId) return;
-      this.routeMessageClientId = target.messageClientId;
+      this.readingPosition.target = target.messageClientId;
       this.messageFocusGeneration += 1;
       this.messageFocusLoadStarted = false;
       this.focusMessageTarget();
@@ -15369,7 +15362,7 @@ export struct TaskPageContent {
   private jumpToMessageClientId(clientId: string): void {
     if (clientId.length === 0) return;
     this.messageFocusLoadStarted = false;
-    this.routeMessageClientId = clientId;
+    this.readingPosition.target = clientId;
     this.focusMessageTarget();
   }
 
@@ -20484,12 +20477,17 @@ export struct OrcaTaskDetail {
   }
 
   @Builder
+  folderMark() {
+    TaskAuxTypeMark({ glyph: $r('sys.symbol.folder') })
+  }
+
+  @Builder
   folderPanel() {
     ForEach([this.folder], (target: FolderTarget) => {
       WorkdirBrowser({
         paneGlass: true, panelEmbedded: true, device: target.device, workdir: target.root,
         showPanelBack: !this.sideBySide(),
-        panelMark: (): void => { TaskAuxTypeMark({ glyph: $r('sys.symbol.folder') }) },
+        panelMark: (): void => this.folderMark(),
         panelSwitch: (): void => this.panelSwitch(),
         leavePanel: (): void => { this.returnToLead(); },
         initialPath: target.path, initialFile: target.file,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const dir = new URL('../entry/src/main/ets/pages/', import.meta.url)
 const source = readFileSync(new URL('TaskPage.ets', dir),'utf8')
@@ -47,7 +47,7 @@ for(const [label,atEnd,newTail,want] of [['near bottom',true,false,'past-tail'],
 test('anchor missing from authoritative window returns to latest; an explicit target takes precedence',()=>{
   const cache=new RecentTaskReadingPositions();cache.open('account','device','task',1,'lead').anchor='missing'
   const {p,moves}=page(cache,history);p.sessionOpenResolved=true;p.positionMessagesAfterRefresh(false);assert.deepEqual(moves,['past-tail'])
-  const next=page(cache,history);next.p.routeMessageClientId='middle';next.p.focusMessageTarget=()=>next.moves.push('middle');next.p.positionMessagesAfterRefresh(false);assert.deepEqual(next.moves,['middle'])
+  const next=page(cache,history);next.p.readingPosition.target='middle';next.p.focusMessageTarget=()=>next.moves.push('middle');next.p.positionMessagesAfterRefresh(false);assert.deepEqual(next.moves,['middle'])
 })
 
 test('a historical bookmark visible in the disk preview disappears in the new authoritative window',()=>{
@@ -296,11 +296,11 @@ test('fold handoff saves the viewport without replaying a message target on rese
  const Content=Function('firstVisibleMessageRenderIndex',stripTypeScriptTypes('class Content{'+source.slice(start,source.indexOf('\n  }',start)+4)+'}')+';return Content;')(()=>0)
  let saves=0
  const content=Object.assign(new Content(),{paneActive:true,items:[{type:'message',message:{clientId:'old'}}],
-  followingLatest:false,routeMessageClientId:'',saveReadingPosition(){saves++}})
+  followingLatest:false,readingPosition:{target:''},saveReadingPosition(){saves++}})
  const snapshot={readingVisit:1,sideMessage:content.splitReadingMessage()}
  assert.equal(snapshot.sideMessage,'')
  assert.equal(saves,1)
- content.routeMessageClientId='pending'
+ content.readingPosition.target='pending'
  assert.equal(content.splitReadingMessage(),'pending')
 })
 
@@ -342,13 +342,14 @@ test('activation and a new visit in either order retire the old target and use t
   const {p,moves}=page(cache,history)
   Object.setPrototypeOf(p,Content.prototype)
   Object.assign(p,{paneActive:false,detailMounted:true,initialLoadResolved:true,paneMessageRevision:1,
-   paneMessageClientId:'',messageFocusGeneration:7,messageFocusLoadStarted:true,routeMessageClientId:'old',
+   paneMessageClientId:'',messageFocusGeneration:7,messageFocusLoadStarted:true,
    refreshCall(){},syncCallQuestion(){},loadBackgroundTasks(){},syncArchiveSelection(){},refreshNewSessionCreation(){},
    restoreComposerDraft(){},refreshItems(){this.positionMessagesAfterRefresh(false)},
    openReadingPosition(target){this.readingPosition=cache.open('account','device','task',this.paneMessageRevision,'lead')
-    this.readingPosition.begin(target);this.routeMessageClientId=this.readingPosition.target
+    this.readingPosition.begin(target)
     this.restoreReadingPending=!!this.readingPosition.anchor}})
   p.readingPosition.anchor='old'
+  p.readingPosition.target='old'
   const activate=()=>{p.paneActive=true;p.onPaneActiveChanged()}
   const select=()=>{p.paneMessageRevision=2;p.onReadingVisitChanged()}
   if(activateFirst){activate();select()}else{select();activate()}
@@ -443,3 +444,15 @@ for(const cached of [false,true]){
   assert.equal(p.hasNewMessages,true)
  })
 }
+
+test('component structs declare no accessors because ArkTS drops them from the compiled page',()=>{
+ const root=new URL('../entry/src/main/ets/',import.meta.url)
+ const found=[]
+ for(const name of readdirSync(root,{recursive:true}).filter(name=>name.endsWith('.ets'))){
+  const text=readFileSync(new URL(name,root),'utf8')
+  for(const [struct] of text.matchAll(/^(?:export )?(?:default )?struct [\s\S]*?^}/gm)){
+   for(const [accessor] of struct.matchAll(/^  (?:private |public )?(?:get|set) \w+\(/gm))found.push(name+accessor)
+  }
+ }
+ assert.deepEqual(found,[])
+})
