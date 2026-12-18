@@ -312,6 +312,7 @@ import {
   isWideTaskLayout,
   TaskSafeWindowSize,
   TaskSplitDetailPresentation,
+  taskPaneLayout,
 } from './TaskSplitLayout';
 import { readTaskWindowMetrics } from './TaskWindowMetrics';
 import {
@@ -19603,6 +19604,14 @@ struct TaskPage {
     this.openSplitLayoutIfNeeded();
   }
 
+  private auxSideBySide(): boolean {
+    const safe = this.safeWindowSize();
+    return taskPaneLayout({
+      safeWidth: Math.min(this.viewportWidth, safe.width), safeHeight: safe.height,
+      multiWindow: this.safeWindowMultiWindow, detailOpen: true, auxOpen: true, listCollapsed: true,
+    }).allowSideBySide;
+  }
+
   private safeWindowSize(): TaskSafeWindowSize {
     return effectiveTaskSafeWindow(this.viewportWidth, this.viewportHeight,
       this.safeWindowWidth, this.safeWindowHeight, this.safeWindowMetricsUnavailable);
@@ -19691,7 +19700,7 @@ struct TaskPage {
       OrcaTaskDetail({
         paneDeviceId: this.routeDevice, paneSessionId: this.routeSession, paneMessageClientId: this.routeMessage,
         paneActive: this.voicePageVisible,
-        paneKeyboardInset: this.keyboardHeight, allowSideBySide: !this.safeWindowMultiWindow,
+        paneKeyboardInset: this.keyboardHeight, allowSideBySide: this.auxSideBySide(),
         onBack: (): void => {
           this.cancelSplitNavigation(this.splitNavigationAttempt);
           router.back();
