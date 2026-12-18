@@ -27,6 +27,11 @@ export class TaskSplitDetailPresentation {
   accountEpoch: number = -1;
   deviceId: string = '';
   sessionId: string = '';
+  sideId: string = '';
+  sideIds: string[] = [];
+  sideOpen: boolean = false;
+  sideMessage: string = '';
+  supportsChildId: boolean = false;
   workerId: string = '';
   workerPaneOpen: boolean = false;
   workerExpanded: boolean = false;

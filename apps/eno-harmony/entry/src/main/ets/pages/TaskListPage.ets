@@ -3856,6 +3856,8 @@ struct TaskListPage {
             if (this.wideLayout !== this.paneLayout().windowWide) this.handleSplitLayoutChange(this.wideLayout);
             else this.updateKeyboardAvoidance();
           },
+          compactDetail: this.compactDetailOpen,
+          onCompactBack: (): void => this.toggleListPane(),
           allowSideBySide: this.paneLayout().allowSideBySide,
           paneSessionId: pane.sessionId,
           paneMessageClientId: this.paneSelected(pane) ? this.selectedMessageClientId : '',

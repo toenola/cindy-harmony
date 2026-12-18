@@ -129,7 +129,7 @@ test('eligibility and inherited history boundary follow Mobile',()=>{
  const rows=[{createdAt:'2026-01-01T00:00:00Z'},{createdAt:'2026-01-02T00:00:00Z'}];
  assert.equal(api.sideChatVisibleMessages(f.parent,rows),rows);assert.deepEqual(api.sideChatVisibleMessages(child({createdAt:'2026-01-02T00:00:00Z'}),rows),[rows[1]]);
 });
-function extract(name){const s=read('pages/TaskPage.ets'),start=s.search(new RegExp('  private (?:async )?'+name+'\\('));assert.notEqual(start,-1);return s.slice(start,s.indexOf('\n  }',start)+4);}
+function extract(name){const s=read('pages/TaskPage.ets'),start=s.search(new RegExp('  (?:private )?(?:async )?'+name+'\\('));assert.notEqual(start,-1);return s.slice(start,s.indexOf('\n  }',start)+4);}
 test('actual page blocks all remote session startup until optimistic side chat is confirmed',()=>{
  let session=child({pendingLocalCreation:true}),starts=0;const app={newSessionCreations:{takeOrcaFailure:()=>'',getTask:()=>undefined,getRecoveryPresentation:()=>undefined,shouldBlockSessionSync:()=>false}};
  const Page=Function('AppServices',stripTypeScriptTypes('class Page{'+extract('refreshNewSessionCreation')+'}')+';return Page;')({instance:app});
@@ -314,15 +314,11 @@ test('the pane keeps each selection across content switches, restores split befo
 });
 
 test('divider commits a shared width and resolves each overrun only on release',()=>{
- const view=read('pages/TaskPage.ets').split('struct TaskAuxPane {')[1];
- const methods=['sideBySide','leadPaneWidth','resetDivider','commitWidth','dragDivider'].map(name=>{
-  const start=view.indexOf('  private '+name+'(');
-  return view.slice(start,view.indexOf('\n  }',start)+4);
- }).join('\n');
+ const methods=['leadPaneWidth','resetDivider','commitWidth','dragDivider'].map(extract).join('\n');
  const Pane=Function(stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
   strip('pages/TaskSplitLayout.ets')+'class Pane{'+methods+'}')+';return Pane;')();
  const events=[];
- const pane=Object.assign(new Pane(),{open:true,allowSideBySide:true,expanded:false,widthVp:1000,
+ const pane=Object.assign(new Pane(),{shown:true,widthVp:1000,
   leadPaneFraction:0.5,dividerPreviewWidth:-1,onClose:()=>events.push('close'),onExpand:()=>events.push('expand')});
  for(const offset of [50,-500,500]){
   pane.dividerDragging=true;
@@ -334,8 +330,9 @@ test('divider commits a shared width and resolves each overrun only on release',
   assert.equal(pane.leadPaneWidth(),550);
  }
  assert.deepEqual(events,['expand','close']);
- pane.allowSideBySide=false;
- assert.equal(pane.sideBySide(),false);
+ pane.shown=false;
+ pane.commitWidth(400);
+ assert.equal(pane.leadPaneWidth(),550);
 });
 
 test('a late list reply preserves a newly opened child and cannot restore a closed tab',async()=>{
@@ -368,4 +365,59 @@ test('archiving the last visible side chat removes its tab and collapses the ope
  assert.deepEqual(page.sideIds,[]);
  assert.equal(page.sideId,'');
  assert.deepEqual(events,[[false,false]]);
+});
+
+test('outer screen handoff restores the selected side chat and back first restores the split',()=>{
+ const scope=strip('pages/TaskScrollState.ets');
+ const guard=scope.slice(scope.indexOf('function taskSplitPresentationFor('),scope.indexOf('type WorkerPaneIntentChange'));
+ const methods=['captureSplitPresentation','restoreSplitPresentation','workerVisible','sideBySide','leadVisible',
+  'setAux','returnToLead','layoutChanged'].map(extract).join('\n');
+ const make=Function('AppServices',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
+  strip('pages/TaskSplitLayout.ets')+strip('pages/TaskAuxPaneState.ets')+guard+'class Detail{'+methods+'}')+
+  ';return {Detail, handoffTaskSplitRouteSelection,consumeTaskSplitRouteSelection};')({instance:{auth:{sessionEpoch:7}}});
+ const base={mounted:true,paneActive:true,paneDeviceId:'pc',paneSessionId:'p',epoch:7,selected:[],leadPaneFraction:0.5,
+  closeCollaborationWorkerSheet:()=>{},getUIContext:()=>({getFocusController:()=>({clearFocus:()=>{}})}),
+  syncSideActivity:()=>{},syncVisibleWorkerSelection:()=>{}};
+ const phone=Object.assign(new make.Detail(),base,{allowSideBySide:false,sideIds:['one','two'],sideId:'two',
+  sideContent:{splitReadingMessage:()=>'anchor'},aux:{content:'side',expanded:false}});
+ const token=make.handoffTaskSplitRouteSelection('pc','p','',phone.captureSplitPresentation(),true);
+ const snapshot=make.consumeTaskSplitRouteSelection(token).presentation;
+ const events=[];
+ const wide=Object.assign(new make.Detail(),base,{allowSideBySide:true,aux:{content:'',expanded:false},
+  initialPresentation:structuredClone(snapshot),onAuxPaneChange:(open,expanded)=>events.push([open,expanded])});
+ wide.restoreSplitPresentation();
+ assert.deepEqual(events,[[true,false]]);
+ assert.deepEqual(wide.sideIds,['one','two']);
+ assert.equal(wide.sideId,'two');
+ assert.equal(wide.restoredPresentation.sideMessage,'anchor');
+ assert.equal(wide.sideBySide(),true);
+ wide.setAux(new wide.aux.constructor('side',true));
+ assert.equal(wide.sideBySide(),false);
+ assert.equal(wide.leadVisible(),false);
+ assert.equal(wide.returnToLead(),true);
+ assert.equal(wide.sideBySide(),true);
+ assert.equal(wide.returnToLead(),true);
+ assert.equal(wide.aux.content,'');
+});
+
+test('collaboration icon activity follows live and completed worker updates on the current device',()=>{
+ const store=strip('core/tasks/TaskStore.ets');
+ const methods=['noteOrcaTeamActivity','orcaRunningLeadKeys','isOrcaLeadRunning'].map(name=>{
+  const i=store.indexOf('  '+name+'(');
+  return store.slice(i,store.indexOf('\n  }',i)+4);
+ }).join('\n');
+ const keys=store.slice(store.indexOf('function liveActivityKeyPrefix('),store.indexOf('function liveActivityKeySuffix('));
+ const Store=Function(stripTypeScriptTypes(keys+'class Store{'+methods+'}')+';return Store;')();
+ const tasks=Object.assign(new Store(),{orcaTeamActivity:new Map(),orcaWorkerActivityHosts:new Set(),
+  findSessionById:()=>({id:'lead',status:'active',orcaRole:'lead'}),getLiveActivity:()=>null});
+ const Detail=Function('AppServices',stripTypeScriptTypes('class Detail{'+extract('syncWorkerActivity')+'}')+
+  ';return Detail;')({instance:{tasks,auth:{sessionEpoch:3}}});
+ const detail=Object.assign(new Detail(),{epoch:3,paneDeviceId:'pc',paneSessionId:'lead',workers:[],workersNeedingInteraction:[]});
+ tasks.notify=()=>detail.syncWorkerActivity();
+ tasks.noteOrcaTeamActivity('other','lead',true);
+ assert.equal(detail.workerRunning,false);
+ tasks.noteOrcaTeamActivity('pc','lead',true);
+ assert.equal(detail.workerRunning,true);
+ tasks.noteOrcaTeamActivity('pc','lead',false);
+ assert.equal(detail.workerRunning,false);
 });

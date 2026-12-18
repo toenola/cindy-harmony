@@ -866,6 +866,7 @@ export struct TaskPageContent {
   private memoryEntryScope?: TaskPresentationScope;
   private memoryEntryRoute: number = 0;
   resolveSourceTask: (target: TaskSourceTarget) => TaskSourceTarget = (target: TaskSourceTarget): TaskSourceTarget => target;
+  @Prop compactDetail: boolean = false;
   onDetailBack: (() => void) | undefined = undefined;
   onCompanionDeleted?: () => void;
   onSelectSideChat?: (device: string, sessionId: string) => void;
@@ -10408,7 +10409,7 @@ export struct TaskPageContent {
   taskHeader() {
     // HDS 负责现有导航与材质，嵌入标题只占用可用宽度，不给动作预留对称空列。
     Row({ space: 4 }) {
-      if (this.onDetailBack !== undefined) {
+      if (this.compactDetail || (this.standaloneDetail && this.onDetailBack !== undefined)) {
         this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true, () => {
           if (this.dismissActiveComposerPicker()) return;
           this.collapseComposerSurface();
@@ -19711,14 +19712,6 @@ const WORKER_TAB_MAX_WIDTH = 160;
 
 
 
-class AuxPresentation extends TaskSplitDetailPresentation {
-  sideId: string = '';
-  sideIds: string[] = [];
-  sideOpen: boolean = false;
-  sideMessage: string = '';
-  supportsChildId: boolean = false;
-}
-
 @Component
 export struct OrcaTaskDetail {
   @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
@@ -19765,6 +19758,10 @@ export struct OrcaTaskDetail {
   @State private workerTabsWidth: number = 0;
   @State private workerOverflowOpen: boolean = false;
   @State leadPaneFraction: number = 0.5;
+  @State private widthVp: number = ORCA_DETAIL_MIN_WIDTH;
+  @State private dividerPreviewWidth: number = -1;
+  @Prop compactDetail: boolean = false;
+  onCompactBack?: () => void;
   private mounted: boolean = false;
   private epoch: number = -1;
   private readGeneration: number = 0;
@@ -19825,7 +19822,7 @@ export struct OrcaTaskDetail {
   }
 
   captureSplitPresentation(): TaskSplitDetailPresentation {
-    const snapshot = new AuxPresentation();
+    const snapshot = new TaskSplitDetailPresentation();
     snapshot.sideId = this.sideId;
     snapshot.sideIds = this.sideIds.slice();
     snapshot.sideOpen = this.aux.content === 'side';
@@ -19861,19 +19858,18 @@ export struct OrcaTaskDetail {
     if (!this.mounted || !this.paneActive || snapshot === undefined || snapshot === this.adoptedPresentation ||
       this.epoch !== snapshot.accountEpoch) return;
     if ((snapshot.workerPaneOpen || snapshot.workerId.length > 0) && this.role !== 'lead') return;
-    if (snapshot instanceof AuxPresentation) {
-      this.sideId = snapshot.sideId;
-      this.sideIds = snapshot.sideIds;
-      this.supportsChildId = snapshot.supportsChildId;
-      if (snapshot.sideOpen) this.setAux(new TaskAuxPaneState('side'));
-      this.syncSideActivity();
-    }
     this.adoptedPresentation = snapshot;
+    this.sideId = snapshot.sideId;
+    this.sideIds = snapshot.sideIds.slice();
+    this.supportsChildId = snapshot.supportsChildId;
+    this.setAux(snapshot.sideOpen ? new TaskAuxPaneState('side')
+      : snapshot.workerPaneOpen ? new TaskAuxPaneState('workers', snapshot.workerExpanded && this.allowSideBySide)
+      : new TaskAuxPaneState());
+    this.syncSideActivity();
     this.restoredPresentation = snapshot;
     this.leadPaneFraction = Number.isFinite(snapshot.leadPaneFraction)
       ? Math.max(0, Math.min(1, snapshot.leadPaneFraction)) : 0.5;
     if (this.role === 'lead') {
-      if (snapshot.workerPaneOpen) this.setAux(new TaskAuxPaneState('workers', snapshot.workerExpanded && this.allowSideBySide));
       this.pendingWorkerId = snapshot.workerId;
       if (this.loadState === 'ready') this.reconcileWorkerSelection(this.workers);
     }
@@ -19992,11 +19988,11 @@ export struct OrcaTaskDetail {
   }
 
   private sideBySide(): boolean {
-    return !!this.aux.content && this.allowSideBySide;
+    return !!this.aux.content && this.allowSideBySide && !this.aux.expanded;
   }
 
   private auxPaneSurface(): Resource {
-    return this.sideBySide() && !this.aux.expanded
+    return this.sideBySide()
       ? $r('app.color.task_worker_surface') : $r('app.color.task_detail_surface');
   }
 
@@ -20554,7 +20550,7 @@ export struct OrcaTaskDetail {
     .backgroundColor(Color.Transparent)
   }
 
-  @LocalBuilder
+  @Builder
   primaryContent() {
     TaskPageContent({
       paneDeviceId: this.paneDeviceId, paneSessionId: this.paneSessionId,
@@ -20563,7 +20559,8 @@ export struct OrcaTaskDetail {
       paneActive: this.paneActive && (this.leadVisible() || this.collaborationWorkerSheet !== undefined),
       onWorkerSheetCatalogChanged: (): void => this.refreshCollaborationWorkerSheet(),
       standaloneDetail: this.onBack !== undefined && !this.sideBySide(),
-      onDetailBack: this.onBack,
+      compactDetail: this.compactDetail,
+      onDetailBack: this.onBack ?? this.onCompactBack,
       onCompanionDeleted: this.onCompanionDeleted,
       onSelectSideChat: this.onSelectSideChat,
       sideChatIds: this.sideIds, sideChatRunning: this.sideRunning, sideChatPanelOpen: this.aux.content === 'side',
@@ -20588,14 +20585,14 @@ export struct OrcaTaskDetail {
       .width('100%').height('100%')
   }
 
-  @LocalBuilder
+  @Builder
   auxiliaryContent() {
     Stack() {
       if (this.aux.content === 'side') {
         ForEach([this.sideId], (id: string) => {
           TaskPageContent({
             paneDeviceId: this.paneDeviceId, paneSessionId: id,
-            paneActive: this.paneActive, standaloneDetail: !this.allowSideBySide,
+            paneActive: this.paneActive, standaloneDetail: !this.sideBySide(),
             archiveUndoInList: true, archiveSelected: false,
             paneSurface: this.auxPaneSurface(),
             sideParentId: this.paneSessionId, sideParentTitle: this.parentTitle, sideCanCreate: this.parentActive,
@@ -20606,7 +20603,7 @@ export struct OrcaTaskDetail {
             onSelectSideChat: this.onSelectSideChat,
             registerComposerBack: (handler): void => { this.sideComposerBack = handler; },
             registerSplitContent: (content: TaskPageContent | undefined): void => { this.sideContent = content; },
-            paneMessageClientId: this.restoredPresentation instanceof AuxPresentation && this.restoredPresentation.sideId === id
+            paneMessageClientId: this.restoredPresentation?.sideId === id
               ? this.restoredPresentation.sideMessage : '',
             paneComposerBottomInset: this.paneComposerBottomInset, paneKeyboardInset: this.paneKeyboardInset,
           }).width('100%').height('100%')
@@ -20662,12 +20659,34 @@ export struct OrcaTaskDetail {
     }.width('100%').height('100%')
   }
 
+  private primaryWidth(): number {
+    return this.dividerPreviewWidth >= 0 ? this.dividerPreviewWidth : orcaLeadPaneWidth(this.widthVp, this.leadPaneFraction);
+  }
+
   build() {
-    TaskAuxPane({
-      open: !!this.aux.content, expanded: this.aux.expanded, allowSideBySide: this.allowSideBySide,
-      leadPaneFraction: $leadPaneFraction, primary: this.primaryContent, auxiliary: this.auxiliaryContent,
-      onExpand: (): void => this.expandAux(), onClose: (): void => { this.returnToLead(); },
-    })
+    Stack({ alignContent: Alignment.TopStart }) {
+      Row() {
+        Column() {
+          this.primaryContent()
+        }
+        .width(this.sideBySide() ? this.primaryWidth() : '100%').height('100%')
+        .visibility(this.leadVisible() ? Visibility.Visible : Visibility.None)
+        Stack() {
+          this.auxiliaryContent()
+        }
+        .width(this.sideBySide() ? this.widthVp - this.primaryWidth() : '100%').height('100%')
+        .visibility(this.aux.content ? Visibility.Visible : Visibility.None)
+        .backgroundColor(this.auxPaneSurface())
+      }
+      .width('100%').height('100%')
+      TaskAuxDivider({
+        shown: this.sideBySide(), widthVp: this.widthVp, leadPaneFraction: $leadPaneFraction,
+        dividerPreviewWidth: $dividerPreviewWidth,
+        onExpand: (): void => this.expandAux(), onClose: (): void => { this.returnToLead(); },
+      })
+    }
+    .width('100%').height('100%')
+    .onAreaChange((_old: Area, area: Area) => { this.widthVp = Number(area.width); })
   }
 }
 
@@ -20693,24 +20712,16 @@ struct TaskAuxIcon {
 }
 
 @Component
-struct TaskAuxPane {
-  @Prop @Watch('resetDivider') open: boolean = false;
-  @Prop @Watch('resetDivider') expanded: boolean = false;
-  @Prop @Watch('resetDivider') allowSideBySide: boolean = false;
+struct TaskAuxDivider {
+  @Prop @Watch('resetDivider') shown: boolean = false;
+  @Prop widthVp: number = 0;
   @Link leadPaneFraction: number;
-  @BuilderParam primary: () => void;
-  @BuilderParam auxiliary: () => void;
+  @Link dividerPreviewWidth: number;
   onExpand: () => void = () => {};
   onClose: () => void = () => {};
-  @State private widthVp: number = ORCA_DETAIL_MIN_WIDTH;
-  @State private dividerPreviewWidth: number = -1;
   private dividerStartWidth: number = 0;
   private dividerDragging: boolean = false;
   @State private dividerOverrun: number = 0;
-
-  private sideBySide(): boolean {
-    return this.open && this.allowSideBySide && !this.expanded;
-  }
 
   private label(name: string): string {
     return harmonyV12String(this.getUIContext().getHostContext(), name);
@@ -20727,12 +20738,12 @@ struct TaskAuxPane {
   }
 
   private commitWidth(width: number): void {
-    if (!this.sideBySide() || this.widthVp <= 0) return;
+    if (!this.shown || this.widthVp <= 0) return;
     this.leadPaneFraction = orcaLeadPaneWidth(this.widthVp, width / this.widthVp) / this.widthVp;
   }
 
   private dragDivider(offset: number, ended: boolean): void {
-    if (!this.dividerDragging || !this.sideBySide()) return;
+    if (!this.dividerDragging || !this.shown) return;
     const requested = this.dividerStartWidth + offset;
     const clamped = orcaLeadPaneWidth(this.widthVp, requested / this.widthVp);
     const overrun = requested - clamped;
@@ -20749,21 +20760,7 @@ struct TaskAuxPane {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Row() {
-        Column() {
-          this.primary()
-        }
-        .width(this.sideBySide() ? this.leadPaneWidth() : '100%').height('100%')
-        .visibility(!this.open || this.sideBySide() ? Visibility.Visible : Visibility.None)
-        Stack() {
-          this.auxiliary()
-        }
-        .width(this.sideBySide() ? this.widthVp - this.leadPaneWidth() : '100%').height('100%')
-        .visibility(this.open ? Visibility.Visible : Visibility.None)
-        .backgroundColor(this.sideBySide() ? $r('app.color.task_worker_surface') : $r('app.color.task_detail_surface'))
-      }
-      .width('100%').height('100%')
-      if (this.sideBySide()) {
+      if (this.shown) {
         Column() {
           UiSplitHandle({
             label: this.label('v163_aux_resize'),
@@ -20797,8 +20794,6 @@ struct TaskAuxPane {
       }
     }
     .width('100%').height('100%')
-    .onAreaChange((_old: Area, area: Area) => {
-      this.widthVp = Number(area.width);
-    })
+    .hitTestBehavior(HitTestMode.Transparent)
   }
 }
