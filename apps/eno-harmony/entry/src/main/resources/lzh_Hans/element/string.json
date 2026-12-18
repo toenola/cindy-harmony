@@ -5757,10 +5757,6 @@
       "value": "暂时无法读取追问列表"
     },
     {
-      "name": "v142_side_open_failed",
-      "value": "追问已保留，暂时无法打开，可从追问列表重试"
-    },
-    {
       "name": "v142_side_close_failed",
       "value": "关闭未确认，请刷新追问列表后重试"
     },

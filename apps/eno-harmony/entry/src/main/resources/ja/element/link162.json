@@ -185,10 +185,6 @@
       "value": "スレッド"
     },
     {
-      "name": "link162_indexEmptySearch",
-      "value": "一致するスレッドがありません"
-    },
-    {
       "name": "link162_openFailed",
       "value": "スレッドを開けませんでした。もう一度お試しください。"
     },

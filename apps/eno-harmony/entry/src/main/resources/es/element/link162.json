@@ -185,10 +185,6 @@
       "value": "Hilos"
     },
     {
-      "name": "link162_indexEmptySearch",
-      "value": "No hay hilos que coincidan"
-    },
-    {
       "name": "link162_openFailed",
       "value": "No se pudo abrir este hilo. Inténtalo de nuevo."
     },

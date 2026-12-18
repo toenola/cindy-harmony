@@ -185,10 +185,6 @@
       "value": "Thread"
     },
     {
-      "name": "link162_indexEmptySearch",
-      "value": "Tidak ada thread yang cocok"
-    },
-    {
       "name": "link162_openFailed",
       "value": "Tidak bisa membuka topik ini. Coba lagi."
     },

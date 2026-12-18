@@ -5757,10 +5757,6 @@
       "value": "No se puede leer la lista de preguntas de seguimiento por ahora"
     },
     {
-      "name": "v142_side_open_failed",
-      "value": "La pregunta de seguimiento se conservó, pero no se puede abrir por ahora. Vuelve a intentarlo desde la lista."
-    },
-    {
       "name": "v142_side_close_failed",
       "value": "No se confirmó el cierre. Actualiza la lista de preguntas de seguimiento e inténtalo de nuevo."
     },

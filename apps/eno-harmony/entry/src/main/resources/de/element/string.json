@@ -5757,10 +5757,6 @@
       "value": "Liste der Rückfragen derzeit nicht abrufbar"
     },
     {
-      "name": "v142_side_open_failed",
-      "value": "Rückfrage wurde beibehalten, kann aber derzeit nicht geöffnet werden. Versuchen Sie es erneut über die Liste."
-    },
-    {
       "name": "v142_side_close_failed",
       "value": "Schließen nicht bestätigt. Aktualisieren Sie die Rückfragenliste und versuchen Sie es erneut."
     },

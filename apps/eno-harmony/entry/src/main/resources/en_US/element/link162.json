@@ -185,10 +185,6 @@
       "value": "Threads"
     },
     {
-      "name": "link162_indexEmptySearch",
-      "value": "No matching threads"
-    },
-    {
       "name": "link162_openFailed",
       "value": "Could not open this thread. Try again."
     },

@@ -3973,10 +3973,6 @@
       "value": "暫時無法讀取追問清單"
     },
     {
-      "name": "v142_side_open_failed",
-      "value": "追問已保留，暫時無法開啟，可從追問清單重試"
-    },
-    {
       "name": "v142_side_close_failed",
       "value": "關閉未確認，請重新整理追問清單後重試"
     },

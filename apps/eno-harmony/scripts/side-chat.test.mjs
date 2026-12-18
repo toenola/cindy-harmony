@@ -367,13 +367,15 @@ test('archiving the last visible side chat removes its tab and collapses the ope
  assert.deepEqual(events,[[false,false]]);
 });
 
+const partnerPresentation=read('pages/TaskPage.ets').match(/class PartnerPresentation extends TaskSplitDetailPresentation [\s\S]*?\n}/)[0];
+
 test('outer screen handoff restores the selected side chat and back first restores the split',()=>{
  const scope=strip('pages/TaskScrollState.ets');
  const guard=scope.slice(scope.indexOf('function taskSplitPresentationFor('),scope.indexOf('type WorkerPaneIntentChange'));
- const methods=['captureSplitPresentation','restoreSplitPresentation','workerVisible','sideBySide','leadVisible',
+ const methods=['captureSplitPresentation','restoreSplitPresentation','partnerKind','workerVisible','sideBySide','leadVisible',
   'setAux','returnToLead','layoutChanged'].map(extract).join('\n');
  const make=Function('AppServices',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
-  strip('pages/TaskSplitLayout.ets')+strip('pages/TaskAuxPaneState.ets')+guard+'class Detail{'+methods+'}')+
+  strip('pages/TaskSplitLayout.ets')+strip('pages/TaskAuxPaneState.ets')+partnerPresentation+guard+'class Detail{'+methods+'}')+
   ';return {Detail, handoffTaskSplitRouteSelection,consumeTaskSplitRouteSelection};')({instance:{auth:{sessionEpoch:7}}});
  const base={mounted:true,paneActive:true,paneDeviceId:'pc',paneSessionId:'p',epoch:7,selected:[],leadPaneFraction:0.5,
   closeCollaborationWorkerSheet:()=>{},getUIContext:()=>({getFocusController:()=>({clearFocus:()=>{}})}),
@@ -420,4 +422,106 @@ test('collaboration icon activity follows live and completed worker updates on t
  assert.equal(detail.workerRunning,true);
  tasks.noteOrcaTeamActivity('pc','lead',false);
  assert.equal(detail.workerRunning,false);
+});
+
+function partnerDetail(){
+ const events=[];
+ const roster={
+  topicIndex:async()=>[{sessionId:'first'},{sessionId:'second'}],
+  verifyTopic:async(device,topic)=>events.push(['verify',device,topic.sessionId]),
+  enterTopic:(device,topic)=>events.push(['enter',device,topic.sessionId]),
+ };
+ const app={auth:{sessionEpoch:1},teammateRoster:roster,tasks:{
+  getLiveActivity:id=>id==='second'?{phase:'running'}:null,
+  findSessionById:id=>({title:id}),
+ }};
+ const methods=['captureSplitPresentation','restoreSplitPresentation','workerVisible','leadVisible','partnerKind','partnerAvailable','collaborationRows','syncPartnerScope','workspaceChanged',
+  'syncTopicActivity','partnerTabs','partnerSelection','selectPartner','setAux','restorePartner','returnToLead'].map(extract).join('\n');
+ const scroll=strip('pages/TaskScrollState.ets');
+ const guard=scroll.slice(scroll.indexOf('function taskSplitPresentationFor('),scroll.indexOf('type WorkerPaneIntentChange'));
+ const Detail=Function('AppServices','uiToast',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
+  strip('pages/TaskSplitLayout.ets')+partnerPresentation+guard+strip('pages/TaskAuxPaneState.ets')+
+  'class PartnerPanelRow{} class Detail{aux=new TaskAuxPaneState();'+methods+'}')+';return Detail;')(
+   {instance:app},(_,key)=>events.push(key));
+ const page=Object.assign(new Detail(),{paneDeviceId:'pc',paneSessionId:'main',mounted:true,paneActive:true,
+  epoch:1,selected:[],sideIds:[],syncSideActivity:()=>{},partnerRequest:0,partnerOwner:'',topicBot:'',topics:[],partnerRows:[],workspaceKey:'',topicId:'',
+  label:key=>key,closeCollaborationWorkerSheet:()=>{},getUIContext:()=>({getFocusController:()=>({clearFocus:()=>{}})})});
+ return {page,events,roster};
+}
+
+test('partner icons require matching rows and topic activity comes from the indexed sessions',async()=>{
+ const {page}=partnerDetail();
+ page.partnerRows=[{owner:'other',sessionId:'s',deviceId:'mac'}];
+ assert.equal(page.partnerAvailable('topics'),false);
+ await page.syncPartnerScope('mine','bot');
+ assert.equal(page.partnerAvailable('topics'),true);
+ assert.equal(page.topicRunning,true);
+ assert.equal(page.partnerAvailable('workspace'),false);
+ page.partnerRows.push({owner:'mine',sessionId:'s',deviceId:'mac'});
+ assert.equal(page.partnerAvailable('workspace'),true);
+ await page.syncPartnerScope('mine','');
+ assert.equal(page.partnerAvailable('topics'),false);
+ assert.equal(page.topicRunning,false);
+});
+
+test('partner tabs start at the first row and keep independent selections across devices and pane toggles',async()=>{
+ const {page,events}=partnerDetail();
+ await page.syncPartnerScope('mine','bot');
+ page.partnerRows=['pc','mac'].map(deviceId=>({owner:'mine',deviceId,sessionId:'same'}));
+ await page.selectPartner('topics');
+ assert.equal(page.partnerSelection()[0].sessionId,'first');
+ assert.deepEqual(events,[['verify','pc','first'],['enter','pc','first']]);
+ await page.selectPartner('topics',page.topicTabs[1]);
+ await page.selectPartner('workspace');
+ assert.equal(page.partnerSelection()[0].deviceId,'pc');
+ await page.selectPartner('workspace',page.partnerRows[1]);
+ await page.selectPartner('topics');
+ assert.equal(page.partnerSelection()[0].sessionId,'second');
+ await page.selectPartner('topics');
+ assert.equal(page.aux.content,'');
+ await page.selectPartner('workspace');
+ assert.equal(page.partnerSelection()[0].deviceId,'mac');
+ page.partnerRows=[];
+ page.workspaceChanged();
+ assert.equal(page.aux.content,'');
+});
+
+test('a rejected or superseded topic check never enters the other conversation',async()=>{
+ const {page,events,roster}=partnerDetail();
+ await page.syncPartnerScope('mine','bot');
+ await page.selectPartner('topics');
+ events.length=0;
+ roster.verifyTopic=async()=>{throw Error('unavailable')};
+ await page.selectPartner('topics',page.topicTabs[1]);
+ assert.equal(page.partnerSelection()[0].sessionId,'first');
+ assert.deepEqual(events,['link162_openFailed']);
+ const check=Promise.withResolvers();
+ roster.verifyTopic=()=>check.promise;
+ const action=page.selectPartner('topics',page.topicTabs[1]);
+ page.returnToLead();
+ check.resolve();
+ await action;
+ assert.equal(page.aux.content,'');
+ assert.deepEqual(events,['link162_openFailed']);
+});
+
+test('outer screen handoff rechecks the selected topic and remembers the other workspace device',async()=>{
+ const {page}=partnerDetail();
+ await page.syncPartnerScope('mine','bot');
+ page.partnerRows=['pc','mac'].map(deviceId=>({owner:'mine',deviceId,sessionId:'same'}));
+ await page.selectPartner('workspace',page.partnerRows[1]);
+ await page.selectPartner('topics');
+ await page.selectPartner('topics',page.topicTabs[1]);
+ const wide=partnerDetail();
+ wide.page.allowSideBySide=true;
+ wide.page.partnerRows=page.partnerRows;
+ wide.page.initialPresentation=structuredClone(page.captureSplitPresentation());
+ wide.page.restoreSplitPresentation();
+ await wide.page.syncPartnerScope('mine','bot');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(wide.events,[['verify','pc','second'],['enter','pc','second']]);
+ assert.equal(wide.page.partnerSelection()[0].sessionId,'second');
+ assert.equal(wide.page.leadVisible(),true);
+ await wide.page.selectPartner('workspace');
+ assert.equal(wide.page.partnerSelection()[0].deviceId,'mac');
 });

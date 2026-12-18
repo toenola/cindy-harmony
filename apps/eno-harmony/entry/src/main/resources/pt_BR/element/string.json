@@ -5757,10 +5757,6 @@
       "value": "Não foi possível ler a lista de perguntas complementares no momento"
     },
     {
-      "name": "v142_side_open_failed",
-      "value": "A pergunta complementar foi mantida, mas não foi possível abri-la no momento. Tente novamente na lista de perguntas"
-    },
-    {
       "name": "v142_side_close_failed",
       "value": "O fechamento não foi confirmado. Atualize a lista de perguntas complementares e tente novamente"
     },

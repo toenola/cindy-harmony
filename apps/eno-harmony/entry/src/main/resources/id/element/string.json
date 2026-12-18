@@ -5757,10 +5757,6 @@
       "value": "Daftar pertanyaan lanjutan tidak dapat dibaca untuk sementara"
     },
     {
-      "name": "v142_side_open_failed",
-      "value": "Pertanyaan lanjutan tetap disimpan, tetapi tidak dapat dibuka untuk sementara. Coba lagi dari daftar pertanyaan lanjutan."
-    },
-    {
       "name": "v142_side_close_failed",
       "value": "Penutupan belum dikonfirmasi. Segarkan daftar pertanyaan lanjutan lalu coba lagi."
     },

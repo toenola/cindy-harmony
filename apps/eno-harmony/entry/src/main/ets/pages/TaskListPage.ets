@@ -3829,12 +3829,6 @@ struct TaskListPage {
             this.compactDetailOpen = false;
             this.setSelectedTask('', '', '');
           },
-          onSelectSideChat: (device: string, sessionId: string): void => {
-            if (!this.paneSelected(pane)) return;
-            this.setSelectedTask(device, sessionId, '');
-            this.showSelectedTask();
-            this.routeSelectionKey = this.selectedTaskKey();
-          },
           onAuxPaneChange: (open: boolean, expanded: boolean): void => {
             const selected = this.paneSelected(pane) && !this.usageOpen;
             const wasVisible = selected && this.listPaneShown();

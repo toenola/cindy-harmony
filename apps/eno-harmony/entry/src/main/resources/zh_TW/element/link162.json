@@ -185,10 +185,6 @@
       "value": "話題"
     },
     {
-      "name": "link162_indexEmptySearch",
-      "value": "沒有符合的話題"
-    },
-    {
       "name": "link162_openFailed",
       "value": "無法開啟話題，請重試。"
     },

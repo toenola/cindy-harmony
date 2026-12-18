@@ -185,10 +185,6 @@
       "value": "스레드"
     },
     {
-      "name": "link162_indexEmptySearch",
-      "value": "일치하는 스레드가 없습니다"
-    },
-    {
       "name": "link162_openFailed",
       "value": "스레드를 열 수 없습니다. 다시 시도해 주세요."
     },

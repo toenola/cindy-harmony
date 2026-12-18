@@ -5757,10 +5757,6 @@
       "value": "Não é possível ler temporariamente a lista de perguntas de seguimento"
     },
     {
-      "name": "v142_side_open_failed",
-      "value": "A pergunta de seguimento foi mantida, mas não é possível abri-la de momento. Tente novamente na lista de perguntas"
-    },
-    {
       "name": "v142_side_close_failed",
       "value": "O fecho não foi confirmado. Atualize a lista de perguntas de seguimento e tente novamente"
     },

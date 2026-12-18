@@ -185,10 +185,6 @@
       "value": "话题"
     },
     {
-      "name": "link162_indexEmptySearch",
-      "value": "没有匹配的话题"
-    },
-    {
       "name": "link162_openFailed",
       "value": "无法打开话题，请重试。"
     },

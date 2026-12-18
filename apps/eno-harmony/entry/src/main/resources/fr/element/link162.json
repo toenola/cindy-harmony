@@ -185,10 +185,6 @@
       "value": "Fils"
     },
     {
-      "name": "link162_indexEmptySearch",
-      "value": "Aucun fil correspondant"
-    },
-    {
       "name": "link162_openFailed",
       "value": "Impossible d'ouvrir ce fil. Réessayez."
     },
