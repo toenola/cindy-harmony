@@ -9766,6 +9766,7 @@ export struct TaskPageContent {
               SymbolGlyph($r('sys.symbol.checkmark')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.accent')])
             }
             UiActionButton({ label: $r('app.string.v163_side_item', index + 1), compact: true,
+              kind: id === this.sessionId ? UiActionKind.Primary : UiActionKind.Secondary,
               onAction: (): void => this.onShowSide?.(id) })
           }.padding({ left: id === this.sessionId ? UI_SPACE_INLINE : 0 })
           .backgroundColor(surfaceSelectionFill(id === this.sessionId))
@@ -9774,6 +9775,7 @@ export struct TaskPageContent {
         }
       }, (id: string, index: number): string => JSON.stringify([id, index]))
     }.listDirection(Axis.Horizontal).height(UI_TOUCH_TARGET_MIN).layoutWeight(1).constraintSize({ minWidth: 0 })
+    .scrollBar(BarState.Off).fadingEdge(true)
   }
 
   @Builder
