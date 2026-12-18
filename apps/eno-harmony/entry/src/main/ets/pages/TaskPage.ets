@@ -5707,7 +5707,7 @@ export struct TaskPageContent {
       AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId));
     this.readingTail = taskReadingTail(source);
     if (this.routeMessageClientId) this.readingPosition.unrestricted = true;
-    const visible = this.readingPosition.visible(source, HISTORY_PAGE_LIMIT);
+    const visible = this.readingPosition.visible(source, HISTORY_PAGE_LIMIT, this.sessionOpenResolved && !this.loadFailed);
     if (this.readingPosition.hidden > 0) this.hasOlderMessages = true;
     let messages = appendAutoResumePendingMessage(visible, projection.autoResumePending);
     const deliveredClientIds = new Set<string>();

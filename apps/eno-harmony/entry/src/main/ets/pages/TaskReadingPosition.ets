@@ -88,21 +88,32 @@ export class TaskReadingPosition {
   sessionKey: string = '';
   opened: boolean = false;
   private earlierId: string = '';
+  private earlierClientId: string = '';
+  private firstClientId: string = '';
+  private pinned: boolean = false;
   firstId: string = '';
   hidden: number = 0;
   unrestricted: boolean = false;
 
-  visible(rows: RemoteMessage[], limit: number): RemoteMessage[] {
+  visible(rows: RemoteMessage[], limit: number, confirmed: boolean): RemoteMessage[] {
     if (this.unrestricted) {
       this.hidden = 0;
       return rows;
     }
-    const boundary = this.firstId ? rows.findIndex((row: RemoteMessage): boolean => row.id === this.firstId) : -1;
+    const boundary = this.pinned ? rows.findIndex((row: RemoteMessage): boolean =>
+      (!!this.firstId && row.id === this.firstId) || (!!this.firstClientId && row.clientId === this.firstClientId)) : -1;
     const start = boundary >= 0 ? boundary : Math.max(0, rows.length - limit);
     this.hidden = start;
-    if (!start) return rows;
+    if (!start) {
+      if (confirmed) this.unrestricted = true;
+      return rows;
+    }
+    this.pinned = confirmed || boundary >= 0;
     this.firstId = rows[start].id;
-    this.earlierId = rows[Math.max(0, start - limit)].id;
+    this.firstClientId = rows[start].clientId;
+    const earlier = rows[Math.max(0, start - limit)];
+    this.earlierId = earlier.id;
+    this.earlierClientId = earlier.clientId;
     return rows.filter((row: RemoteMessage, index: number): boolean =>
       index >= start || row.isStreaming || isProtectedMessageRow(row));
   }
@@ -110,7 +121,9 @@ export class TaskReadingPosition {
   revealEarlier(limit: number): number {
     const added = Math.min(limit, this.hidden);
     if (added === this.hidden) this.unrestricted = true;
+    this.pinned = true;
     this.firstId = this.earlierId;
+    this.firstClientId = this.earlierClientId;
     return added;
   }
 }

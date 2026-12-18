@@ -210,7 +210,7 @@ test('shared history opens one page, retains local rows and pages without missin
   const rows=Array.from({length:245},(_,i)=>({id:String(i)}))
   rows[1].localOnly=true
   rows[3].isStreaming=true
-  const visible=()=>position.visible(rows,80).map(row=>row.id)
+  const visible=()=>position.visible(rows,80,true).map(row=>row.id)
   assert.deepEqual(visible(),['1','3',...rows.slice(-80).map(row=>row.id)])
   rows.push({id:'245'})
   for(const start of [85,5,0]){
@@ -249,4 +249,30 @@ test('opening compacts only an exclusive window and reuses the first retained se
  assert.equal(cursor,'162')
  assert.equal(state.hasMoreBySession.get('task'),true)
  assert.deepEqual([...rows.slice(0,162).filter(row=>!row.localOnly),...latest.slice(1)],rows.filter(row=>!row.localOnly))
+})
+
+test('a confirmed short window keeps its first row as arrivals cross the page limit',()=>{
+  const cache=new RecentTaskReadingPositions()
+  const rows=Array.from({length:150},(_,i)=>({id:String(i),clientId:'c'+i}))
+  const position=cache.open('account','device','task',1,'lead')
+  assert.equal(position.visible(rows.slice(0,70),80,true).length,70)
+  assert.deepEqual(position.visible(rows,80,true),rows)
+  const preview=cache.open('account','device','task',2,'lead')
+  preview.visible(rows.slice(0,70),80,false)
+  assert.deepEqual(preview.visible(rows,80,true),rows.slice(-80))
+})
+
+test('paging and live-to-stored replacements preserve the boundary and update its stored cursor',()=>{
+  const position=new RecentTaskReadingPositions().open('account','device','task',1,'lead')
+  const rows=Array.from({length:245},(_,i)=>({id:'live-'+i,clientId:'c'+i}))
+  position.visible(rows,80,true)
+  position.revealEarlier(80)
+  rows[85]={id:'stored-85',clientId:'c85'}
+  assert.equal(position.visible(rows,80,true).length,160)
+  assert.equal(position.firstId,'stored-85')
+  position.revealEarlier(80)
+  assert.equal(position.visible(rows,80,true).length,240)
+  rows[5]={id:'stored-5',clientId:'c5'}
+  assert.deepEqual(position.visible(rows,80,true),rows.slice(5))
+  assert.equal(position.firstId,'stored-5')
 })
