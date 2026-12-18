@@ -3977,36 +3977,8 @@
       "value": "Échec de la mise à jour de l’heure du rappel"
     },
     {
-      "name": "v160_action_tags",
-      "value": "Étiquette de tâche"
-    },
-    {
-      "name": "v160_action_name",
-      "value": "Nom de l’étiquette"
-    },
-    {
-      "name": "v160_action_create",
-      "value": "Créer une étiquette"
-    },
-    {
-      "name": "v160_action_edit",
-      "value": "Modifier"
-    },
-    {
       "name": "v160_action_save",
       "value": "Enregistrer"
-    },
-    {
-      "name": "v160_action_delete",
-      "value": "Supprimer"
-    },
-    {
-      "name": "v160_action_affected",
-      "value": "Cette étiquette sera supprimée de {n} tâche(s)."
-    },
-    {
-      "name": "v160_action_attach",
-      "value": "Réessayer l’association"
     },
     {
       "name": "v160_action_failed",
@@ -6947,10 +6919,6 @@
     {
       "name": "v160_task_repo_changed",
       "value": "L’état du dépôt a changé. Veuillez le sélectionner à nouveau."
-    },
-    {
-      "name": "v160_task_tags",
-      "value": "Étiquette de tâche"
     },
     {
       "name": "v160_task_result",

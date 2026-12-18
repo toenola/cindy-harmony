@@ -3977,36 +3977,8 @@
       "value": "Gagal memperbarui waktu jadwal nanti"
     },
     {
-      "name": "v160_action_tags",
-      "value": "Label tugas"
-    },
-    {
-      "name": "v160_action_name",
-      "value": "Nama label"
-    },
-    {
-      "name": "v160_action_create",
-      "value": "Buat label baru"
-    },
-    {
-      "name": "v160_action_edit",
-      "value": "Ubah"
-    },
-    {
       "name": "v160_action_save",
       "value": "Simpan"
-    },
-    {
-      "name": "v160_action_delete",
-      "value": "Hapus"
-    },
-    {
-      "name": "v160_action_affected",
-      "value": "Label ini akan dihapus dari {n} tugas."
-    },
-    {
-      "name": "v160_action_attach",
-      "value": "Coba lagi mengaitkan"
     },
     {
       "name": "v160_action_failed",
@@ -6947,10 +6919,6 @@
     {
       "name": "v160_task_repo_changed",
       "value": "Status repositori telah berubah, pilih lagi"
-    },
-    {
-      "name": "v160_task_tags",
-      "value": "Label tugas"
     },
     {
       "name": "v160_task_result",

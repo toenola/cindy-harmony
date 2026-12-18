@@ -18,7 +18,7 @@ import { BubbleColors } from '../core/settings/display';
 import { OrcaMemberSheet } from '../components/task/OrcaMemberSheet';
 import { VoiceCallEntry, VoiceCallHistoryCard } from '../components/VoiceCallPanel';
 import { VoiceTarget, VoiceState, VoiceRecord } from '../core/voice-call/VoiceCallController';
-import { TaskTagDots, TaskTagsPanel, TaskTagShortcuts } from '../components/TaskTagsPanel';
+import { TaskTagDots, TaskTagShortcuts } from '../components/TaskTagsPanel';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { CodexResetPanel } from '../components/CodexResetPanel';
 import { canControlCodexReset } from '../core/usage/CodexResetStore';
@@ -9274,8 +9274,6 @@ export struct TaskPageContent {
     } else if (this.taskDetailSection === 'v160_task_members') {
       OrcaMemberSheet({ device: this.deviceId, session: this.session() ?? new RemoteSession(),
         closePanel: () => this.closeUsageDetails() })
-    } else if (this.taskDetailSection === 'v160_task_tags') {
-      TaskTagsPanel({ deviceId: this.deviceId, sessionId: this.sessionId })
     } else if (this.taskDetailSection === 'v160_task_dirs') {
       SessionExtraDirs({ device: this.deviceId, session: this.session() ?? new RemoteSession() })
     } else if (this.taskDetailSection === 'v160_task_codex_reset') {
@@ -9328,10 +9326,6 @@ export struct TaskPageContent {
                 .margin({ left: 39 })
             }
           }
-          this.sessionMenuItem($r('app.string.v160_action_tags'), $r('sys.symbol.label'), false, () => {
-            this.closeSessionActions();
-            this.showUsageDetails(undefined, 'v160_task_tags');
-          })
         }
         if (this.resetProvider()) {
           this.sessionMenuItem(this.taskCopy('v160_task_codex_reset'), $r('sys.symbol.info_circle'), false, () => {

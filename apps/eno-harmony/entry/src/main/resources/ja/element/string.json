@@ -3977,36 +3977,8 @@
       "value": "後で実行する時刻を更新できませんでした"
     },
     {
-      "name": "v160_action_tags",
-      "value": "タスクラベル"
-    },
-    {
-      "name": "v160_action_name",
-      "value": "ラベル名"
-    },
-    {
-      "name": "v160_action_create",
-      "value": "ラベルを新規作成"
-    },
-    {
-      "name": "v160_action_edit",
-      "value": "編集"
-    },
-    {
       "name": "v160_action_save",
       "value": "保存"
-    },
-    {
-      "name": "v160_action_delete",
-      "value": "削除"
-    },
-    {
-      "name": "v160_action_affected",
-      "value": "{n} 件のタスクからこのラベルを削除します。"
-    },
-    {
-      "name": "v160_action_attach",
-      "value": "関連付けを再試行"
     },
     {
       "name": "v160_action_failed",
@@ -6947,10 +6919,6 @@
     {
       "name": "v160_task_repo_changed",
       "value": "リポジトリの状態が変更されました。選び直してください"
-    },
-    {
-      "name": "v160_task_tags",
-      "value": "タスクラベル"
     },
     {
       "name": "v160_task_result",

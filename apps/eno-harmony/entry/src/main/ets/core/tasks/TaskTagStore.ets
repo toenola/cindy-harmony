@@ -1,10 +1,9 @@
 import { TaskTag, normalizeTaskTags, reconcileTaskTags, TASK_TAG_COLORS } from './homeActions';
 import { AppServices } from '../AppServices';
-import { readStr, recordOrEmpty, RemoteSession } from './TaskModels';
+import { readStr, recordOrEmpty } from './TaskModels';
 
 export class TagCatalog {
   tags: TaskTag[] = [];
-  colors: string[] = TASK_TAG_COLORS.slice(0, 7);
 }
 const catalogs = new Map<string, TagCatalog>();
 let owner = '';
@@ -20,7 +19,6 @@ export function acceptTags(device: string, value: Object | undefined): TagCatalo
   if (!Array.isArray(raw['tags'])) return current;
   const next = new TagCatalog();
   next.tags = normalizeTaskTags(raw['tags'], (raw['tags'] as Object[]).length);
-  next.colors = Array.isArray(raw['supportedColors']) ? raw['supportedColors'] as string[] : current.colors;
   catalogs.set(device, next);
   const tasks = AppServices.instance.tasks;
   const selected = new Map<string, TaskTag[]>();

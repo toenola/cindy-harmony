@@ -3977,36 +3977,8 @@
       "value": "Não foi possível atualizar a hora do adiamento"
     },
     {
-      "name": "v160_action_tags",
-      "value": "Etiqueta da tarefa"
-    },
-    {
-      "name": "v160_action_name",
-      "value": "Nome da etiqueta"
-    },
-    {
-      "name": "v160_action_create",
-      "value": "Criar etiqueta"
-    },
-    {
-      "name": "v160_action_edit",
-      "value": "Editar"
-    },
-    {
       "name": "v160_action_save",
       "value": "Guardar"
-    },
-    {
-      "name": "v160_action_delete",
-      "value": "Eliminar"
-    },
-    {
-      "name": "v160_action_affected",
-      "value": "Esta etiqueta será removida de {n} tarefas."
-    },
-    {
-      "name": "v160_action_attach",
-      "value": "Tentar novamente a associação"
     },
     {
       "name": "v160_action_failed",
@@ -6947,10 +6919,6 @@
     {
       "name": "v160_task_repo_changed",
       "value": "O estado do repositório mudou. Selecione novamente"
-    },
-    {
-      "name": "v160_task_tags",
-      "value": "Etiqueta da tarefa"
     },
     {
       "name": "v160_task_result",

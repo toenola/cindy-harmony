@@ -9,7 +9,7 @@ import { SessionPrLinks } from '../components/SessionPrLinks';
 import { SessionPrStrip } from '../components/SessionPrStrip';
 import { TaskArchiveUndoNotice } from '../components/TaskArchiveUndoNotice';
 import { VoiceCallPanel } from '../components/VoiceCallPanel';
-import { TaskTagDots, TaskTagsPanel, TaskTagShortcuts } from '../components/TaskTagsPanel';
+import { TaskTagDots, TaskTagShortcuts } from '../components/TaskTagsPanel';
 import { TaskSnoozePanel } from '../components/TaskSnoozePanel';
 import { OfflineInboxStore } from '../core/tasks/OfflineInboxStore';
 import { TaskTag } from '../core/tasks/homeActions';
@@ -327,7 +327,6 @@ struct TaskListPage {
   @State private partnerAlerts: string[] = [];
   private partnerClaimedTasks: Set<string> = new Set();
   @State private prSheetOpen: boolean = false;
-  @State private tagSheetOpen: boolean = false;
   @State private timeSheetOpen: boolean = false;
   @State private actionTarget: TaskListEntry = new TaskListEntry();
   @State private shortcuts: TaskTag[] = [];
@@ -694,7 +693,6 @@ struct TaskListPage {
   }
 
   onBackPress(): boolean {
-    if (this.tagSheetOpen) { this.tagSheetOpen = false; return true; }
     if (this.projectFolderOpen) { this.projectFolderOpen = false; return true; }
     if (this.bulkMoreOpen) { this.bulkMoreOpen = false; return true; }
     if (this.moduleRequest !== null) {
@@ -3139,11 +3137,6 @@ struct TaskListPage {
         if (this.bulkMode) {
           this.bulkActionBar()
         }
-        if (this.tagSheetOpen) {
-          UiPaneSheet({ heading: $r('app.string.v160_action_tags'), detent: UiPaneSheetDetent.Medium,
-            canExpand: true, scrollBody: false, keyboardInset: this.foregroundKeyboardInset(),
-            onRequestClose: (): void => { this.tagSheetOpen = false; }, content: (): void => { this.tagSheet(); } }).zIndex(2)
-        }
         if (this.homeOptionsOpen) {
           UiPaneSheet({ heading: $r('app.string.v160_home_display'), detent: UiPaneSheetDetent.Large,
             headerAction: (): void => { this.homeReset(); },
@@ -4544,6 +4537,8 @@ struct TaskListPage {
         .fontSize(UI_FONT_ACTION_SMALL)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
       Text($$.count)
         .fontSize(UI_FONT_SECONDARY)
@@ -4693,10 +4688,6 @@ struct TaskListPage {
     }
   }
   @Builder
-  tagSheet() {
-    TaskTagsPanel({ deviceId: this.actionTarget.deviceId, sessionId: this.actionTarget.session.id })
-  }
-  @Builder
   snoozeSheet() {
     TaskSnoozePanel({ confirm: (until: string): void => {
       this.timeSheetOpen = false; void this.inboxAction(this.actionTarget, 'snooze', until);
@@ -4835,9 +4826,6 @@ struct TaskListPage {
             current: (): boolean => this.pageActive })
         }
       }
-      MenuItem({ content: $r('app.string.v160_action_tags') }).onClick((): void => {
-        this.taskMenuKey = ''; this.actionTarget = entry; this.tagSheetOpen = true;
-      })
       if (entry.session.pinnedAt && this.pinnedSort === 'manual') {
         MenuItem({ content: $r('app.string.v160_home_up') }).enabled(this.canStepPin(entry, -1)).onClick(() => this.stepPinned(entry, -1))
         MenuItem({ content: $r('app.string.v160_home_down') }).enabled(this.canStepPin(entry, 1)).onClick(() => this.stepPinned(entry, 1))
@@ -5037,8 +5025,7 @@ struct TaskListPage {
           .fontSize(UI_FONT_LIST_TITLE)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
-          .maxLines(2)
-          .wordBreak(WordBreak.BREAK_WORD)
+          .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
         Text(this.projectMachineLabel(group).length > 0 ? `${this.projectMachineLabel(group)} · ${group.entries.length}`
