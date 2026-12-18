@@ -165,3 +165,40 @@ test('navigation inset is added once to both scrolling modes and not below a dow
     page.downloadPhase = '';
   }
 });
+
+test('directory layout switches at the measured full title including its arrow and follows resizing', () => {
+  const method = browser.match(/  onMeasureSize\([\s\S]*?\n  }/)[0];
+  const Title = Function(stripTypeScriptTypes('class Title {' + method + '}') + '\nreturn Title;')();
+  const title = new Title();
+  const row = width => ({
+    width,
+    measure({ maxWidth }) {
+      this.rendered = Math.min(this.width, maxWidth);
+      return { width: this.rendered, height: 24 };
+    },
+  });
+  const full = row(216);
+  const short = row(102);
+  const layout = maxWidth => {
+    const result = title.onMeasureSize({}, [full, short], { maxWidth });
+    return [result.width, full.rendered, short.rendered];
+  };
+  assert.deepEqual(layout(260), [216, 216, 0]);
+  assert.deepEqual(layout(215), [102, 0, 102]);
+  assert.deepEqual(layout(80), [80, 0, 80]);
+  assert.deepEqual(layout(216), [216, 216, 0]);
+  assert.deepEqual(layout(216), [216, 216, 0]);
+  full.width = 248;
+  assert.deepEqual(layout(216), [102, 0, 102]);
+});
+
+test('folder icon frames are shorter while all file previews keep a stable height', () => {
+  const token = read('components/UiKit.ets').match(/const UI_TOUCH_TARGET_MIN = \d+;/)[0];
+  const height = browser.match(/const THUMB_HEIGHT = \d+;/)[0];
+  const frame = browser.match(/function workdirThumbHeight\([\s\S]*?\n}/)[0];
+  const getHeight = Function(stripTypeScriptTypes(token + height + frame) + '\nreturn workdirThumbHeight;')();
+  assert.equal(getHeight({ folder: true }), 44);
+  for (const name of ['photo.png', 'notes.md', 'archive.zip']) {
+    assert.equal(getHeight({ folder: false, name }), 96);
+  }
+});
