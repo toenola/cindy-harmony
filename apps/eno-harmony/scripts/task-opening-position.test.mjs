@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const dir = new URL('../entry/src/main/ets/pages/', import.meta.url)
 const source = readFileSync(new URL('TaskPage.ets', dir),'utf8')
-const methods = ['positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon'].map(name => {
+const methods = ['restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon'].map(name => {
   const i = source.indexOf('  private ' + name + '(')
   assert.notEqual(i,-1)
   return source.slice(i,source.indexOf('\n  }',i)+4)
@@ -423,3 +423,23 @@ test('a new long reply while away at the bottom uses normal opening placement',(
  resumed.p.positionMessagesAfterRefresh(true)
  assert.deepEqual(resumed.moves,['long'])
 })
+
+for(const cached of [false,true]){
+ test('a new turn leaves the reader at long reply A after '+(cached?'cached then confirmed':'confirmed')+' restore',()=>{
+  const cache=new RecentTaskReadingPositions()
+  const previous=page(cache,history).p
+  Object.assign(previous,{initialScrolled:true,followingLatest:true,anchoredReplyKey:'A'})
+  previous.saveReadingPosition()
+  const {p,moves}=page(cache,history)
+  p.latestAnchorableReply=()=>p.items.length-1
+  if(cached) p.positionMessagesAfterRefresh(false)
+  p.items=[...history,'question B','reply B']
+  p.sessionOpenResolved=true
+  p.positionMessagesAfterRefresh(true)
+  assert.equal(p.followingLatest,false)
+  p.positionMessagesAfterRefresh(false)
+  assert.deepEqual(moves,['old'])
+  assert.equal(p.anchoredReplyKey,'')
+  assert.equal(p.hasNewMessages,true)
+ })
+}

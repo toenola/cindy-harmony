@@ -5789,6 +5789,13 @@ export struct TaskPageContent {
     this.syncTaskRead();
   }
 
+  private restoreReadingFollow(confirmed: boolean): void {
+    this.hasNewMessages = confirmed && taskReadingTailAdvanced(this.readingPosition.tail, this.readingTail);
+    this.anchoredReplyKey = this.hasNewMessages ? '' : this.readingPosition.replyKey;
+    this.followingLatest = !!this.anchoredReplyKey;
+    this.historyReviewIntent = !this.followingLatest;
+  }
+
   private positionMessagesAfterRefresh(tailChanged: boolean): void {
     if (this.paneResumePending) {
       if (tailChanged) this.hasNewMessages = true;
@@ -5801,6 +5808,8 @@ export struct TaskPageContent {
         this.readingPosition.anchor = '';
         this.initialScrolled = false;
         this.historyReviewIntent = false;
+      } else if (!this.routeMessageClientId) {
+        this.restoreReadingFollow(true);
       }
     }
     if (this.items.length > 0 && (!this.initialScrolled || this.restoreReadingPending)) {
@@ -7014,11 +7023,8 @@ export struct TaskPageContent {
         this.restoreReadingPending = false;
         this.initialScrolled = true;
         this.initialScrollSettling = false;
-        this.anchoredReplyKey = this.readingPosition.replyKey;
-        this.followingLatest = !!this.anchoredReplyKey;
-        this.historyReviewIntent = !this.followingLatest;
+        this.restoreReadingFollow(confirmed);
         this.cachedReadingAnchor = confirmed ? '' : this.readingPosition.anchor;
-        this.hasNewMessages = confirmed && taskReadingTailAdvanced(this.readingPosition.tail, this.readingTail);
         const generation = this.initialScrollGeneration;
         const gesture = this.followScrollGeneration;
         const anchor = this.readingPosition.anchor;
