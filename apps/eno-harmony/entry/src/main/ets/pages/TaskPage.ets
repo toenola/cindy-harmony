@@ -19473,7 +19473,6 @@ export struct TaskPageContent {
 @Component
 struct TaskPage {
   @State viewportWidth: number = 0;
-  @State viewportHeight: number = 0;
   @State routeDevice: string = '';
   @State private voicePageVisible: boolean = true;
 
@@ -19485,10 +19484,6 @@ struct TaskPage {
   private collabBack: (() => boolean) | undefined = undefined;
   @State safeWindowWidth: number = 0;
   @State safeWindowHeight: number = 0;
-  /** 窗口避让区读取失败；为 true 时分栏退回按页面尺寸判断。 */
-  @State safeWindowMetricsUnavailable: boolean = false;
-  /** 系统分屏或悬浮窗时一律单栏（D-015）。 */
-  @State safeWindowMultiWindow: boolean = false;
   private windowStatusListening: boolean = false;
   /** 独立详情页的键盘高度；展开横屏转入 TaskListPage 后由右侧详情栏继续接管。 */
   @State keyboardHeight: number = 0;
@@ -19537,10 +19532,7 @@ struct TaskPage {
   private async observeKeyboardHeight(): Promise<void> {
     if (this.keyboardHeightListening) return;
     const hostContext = this.getUIContext().getHostContext();
-    if (hostContext === undefined) {
-      this.markSafeWindowMetricsUnavailable();
-      return;
-    }
+    if (hostContext === undefined) return;
     try {
       const hostWindow = await window.getLastWindow(hostContext);
       if (!this.pageActive || this.keyboardHeightListening) return;
@@ -19562,7 +19554,6 @@ struct TaskPage {
       this.refreshSafeWindowMetrics();
       this.openSplitLayoutIfNeeded();
     } catch (_err) {
-      this.markSafeWindowMetricsUnavailable();
       // 极少数设备不提供高度通知时，退回系统避让，仍优先保证输入区可见。
       if (this.pageActive) this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
     }
@@ -19590,31 +19581,20 @@ struct TaskPage {
         this.getUIContext().px2vp(value));
       this.safeWindowWidth = metrics.safeWidth;
       this.safeWindowHeight = metrics.safeHeight;
-      this.safeWindowMultiWindow = metrics.multiWindow;
-      this.safeWindowMetricsUnavailable = false;
     } catch (_error) {
-      this.safeWindowMetricsUnavailable = true;
+      return;
     }
-  }
-
-  /** 读取窗口失败时退回页面尺寸判断分栏，不能让独立详情永远无法回到双栏。 */
-  private markSafeWindowMetricsUnavailable(): void {
-    if (this.safeWindowMetricsUnavailable) return;
-    this.safeWindowMetricsUnavailable = true;
-    this.openSplitLayoutIfNeeded();
   }
 
   private auxSideBySide(): boolean {
     const safe = this.safeWindowSize();
     return taskPaneLayout({
-      safeWidth: Math.min(this.viewportWidth, safe.width), safeHeight: safe.height,
-      multiWindow: this.safeWindowMultiWindow, detailOpen: true, auxOpen: true, listCollapsed: true,
+      safeWidth: safe.width, safeHeight: safe.height, detailOpen: true, auxOpen: true, listCollapsed: true,
     }).allowSideBySide;
   }
 
   private safeWindowSize(): TaskSafeWindowSize {
-    return effectiveTaskSafeWindow(this.viewportWidth, this.viewportHeight,
-      this.safeWindowWidth, this.safeWindowHeight, this.safeWindowMetricsUnavailable);
+    return effectiveTaskSafeWindow(this.viewportWidth, this.safeWindowWidth, this.safeWindowHeight);
   }
 
   private handleAreaChange(_oldArea: Area, newArea: Area): void {
@@ -19622,7 +19602,6 @@ struct TaskPage {
     const height = typeof newArea.height === 'number' ? newArea.height : 0;
     if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) return;
     this.viewportWidth = width;
-    this.viewportHeight = height;
     this.refreshSafeWindowMetrics();
     this.openSplitLayoutIfNeeded();
   }
@@ -19631,7 +19610,7 @@ struct TaskPage {
   private openSplitLayoutIfNeeded(): void {
     const safe = this.safeWindowSize();
     if (!this.pageActive || this.splitNavigationPending || this.splitDetail === undefined ||
-      !isWideTaskLayout(this.viewportWidth, safe.width, safe.height, this.safeWindowMultiWindow)) return;
+      !isWideTaskLayout(this.viewportWidth, safe.width, safe.height)) return;
     this.splitNavigationPending = true;
     void this.returnToSplitHome(this.splitDetail, ++this.splitNavigationAttempt);
   }
@@ -19654,7 +19633,7 @@ struct TaskPage {
       const safe = this.safeWindowSize();
       return this.pageActive && this.splitNavigationAttempt === attempt && this.splitDetail === detail &&
         epoch === AppServices.instance.auth.sessionEpoch &&
-        isWideTaskLayout(this.viewportWidth, safe.width, safe.height, this.safeWindowMultiWindow);
+        isWideTaskLayout(this.viewportWidth, safe.width, safe.height);
     };
     try {
       if (taskSplitPresentationFor(detail.captureSplitPresentation(), epoch, this.routeDevice, this.routeSession) === undefined) return;

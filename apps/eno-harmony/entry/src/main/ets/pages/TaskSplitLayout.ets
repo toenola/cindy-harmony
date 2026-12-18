@@ -18,14 +18,6 @@ export function orcaLeadPaneWidth(width: number, fraction: number): number {
   if (width < ORCA_DETAIL_MIN_WIDTH) return Math.max(0, width);
   return Math.min(width - ORCA_MIN_PANE_WIDTH, Math.max(ORCA_MIN_PANE_WIDTH, Math.round(width * fraction)));
 }
-/** `window.WindowStatusType` 中的悬浮窗与分屏取值。 */
-export const TASK_WINDOW_STATUS_FLOATING = 4;
-export const TASK_WINDOW_STATUS_SPLIT_SCREEN = 5;
-
-export function taskWindowIsMultiWindow(status: number): boolean {
-  return status === TASK_WINDOW_STATUS_FLOATING || status === TASK_WINDOW_STATUS_SPLIT_SCREEN;
-}
-
 /**
  * 独立详情页转入宽屏双栏时，先把当前任务交还给仍在路由栈中的列表页。
  * 这是一次性内存交接，不持久化，也不会覆盖用户之后在列表中的选择。
@@ -111,20 +103,16 @@ export function isWideTaskLayout(
   viewportWidth: number,
   safeWidth: number,
   safeHeight: number,
-  multiWindow: boolean = false,
-  widthBreakpoint?: WidthBreakpoint,
   wasWide: boolean = false,
 ): boolean {
   return taskPaneLayout({
-    safeWidth: Math.min(viewportWidth, safeWidth), safeHeight, multiWindow, widthBreakpoint, wasWide,
+    safeWidth: Math.min(viewportWidth, safeWidth), safeHeight, wasWide,
   }).windowWide;
 }
 
 export interface TaskPaneInput {
   safeWidth: number;
   safeHeight: number;
-  multiWindow?: boolean;
-  widthBreakpoint?: WidthBreakpoint;
   wasWide?: boolean;
   creaseStart?: number;
   creaseEnd?: number;
@@ -172,17 +160,16 @@ export function taskPaneLayout(input: TaskPaneInput): TaskPaneLayout {
   const leading = Math.max(0, input.creaseStart ?? 0);
   const end = input.creaseEnd ?? 0;
   const trailing = Math.max(0, width - end);
-  const vertical = end > 0 && !layout.horizontalFold;
+  const aux = !!input.detailOpen && !!input.auxOpen && !input.listFullscreen;
+  const vertical = !aux && end > 0 && !layout.horizontalFold;
   layout.naturalDivider = vertical && heightReady && leading >= TASK_SPLIT_MIN_LIST_WIDTH
     && trailing >= TASK_SPLIT_MIN_DETAIL_WIDTH && leading + trailing >= WIDE_TASK_LAYOUT_MIN_WIDTH;
   const available = !vertical ? width : layout.naturalDivider ? leading + trailing : Math.max(leading, trailing);
   layout.windowWide = heightReady && available >= WIDE_TASK_LAYOUT_MIN_WIDTH;
   const listOnly = layout.windowWide && !!input.listFullscreen;
-  const aux = !!input.detailOpen && !!input.auxOpen && !listOnly;
-  const roomForPair = layout.naturalDivider ? trailing : available;
-  const triple = available >= THREE_TASK_PANES_MIN_WIDTH && (!aux || (layout.naturalDivider
-    ? trailing >= ORCA_DETAIL_MIN_WIDTH : available >= TASK_SPLIT_MIN_LIST_WIDTH + ORCA_DETAIL_MIN_WIDTH));
-  layout.allowSideBySide = layout.windowWide && roomForPair >= ORCA_DETAIL_MIN_WIDTH;
+  const triple = available >= THREE_TASK_PANES_MIN_WIDTH
+    && (!aux || available >= TASK_SPLIT_MIN_LIST_WIDTH + ORCA_DETAIL_MIN_WIDTH);
+  layout.allowSideBySide = heightReady && width >= ORCA_DETAIL_MIN_WIDTH;
   if (layout.windowWide && (!aux || layout.allowSideBySide)) layout.mode = triple ? 'triple' : 'double';
   const showList = listOnly || (layout.windowWide
     ? !(input.detailOpen && input.listCollapsed) && (!aux || layout.mode === 'triple')
@@ -203,7 +190,7 @@ export function taskPaneLayout(input: TaskPaneInput): TaskPaneLayout {
     const requested = input.requestedListWidth || 400;
     const listWidth = Math.min(layout.maxListWidth, Math.max(layout.minListWidth, Math.round(requested)));
     if (showList) layout.listWidth = layout.naturalDivider ? leading : listWidth;
-    else if (aux && !input.listCollapsed && !vertical) layout.retractedListWidth = listWidth;
+    else if (aux && !input.listCollapsed) layout.retractedListWidth = listWidth;
   } else if (showList) {
     layout.listWidth = layout.foregroundWidth;
   }
@@ -225,10 +212,8 @@ export class TaskSafeWindowSize {
 /** Keep the last non-IME metrics. Until the first sample, stay in the single-pane layout. */
 export function effectiveTaskSafeWindow(
   viewportWidth: number,
-  _viewportHeight: number,
   safeWidth: number,
   safeHeight: number,
-  _metricsUnavailable: boolean,
 ): TaskSafeWindowSize {
   const size = new TaskSafeWindowSize();
   size.width = Math.min(viewportWidth, safeWidth);

@@ -1,5 +1,4 @@
 import { display, window } from '@kit.ArkUI';
-import { taskWindowIsMultiWindow } from './TaskSplitLayout';
 import { taskWindowEdgeDepth } from './TaskWindowSideInsets';
 
 export class TaskWindowMetrics {
@@ -16,8 +15,6 @@ export class TaskWindowMetrics {
   creaseTop: number = 0;
   creaseBottom: number = 0;
   horizontalHover: boolean = false;
-  /** 系统分屏或悬浮窗；设备不支持窗口状态查询时按全屏处理。 */
-  multiWindow: boolean = false;
 }
 
 function sideDepth(avoid: window.Rect, rect: window.Rect, rightEdge: boolean): number {
@@ -40,11 +37,6 @@ export function readTaskWindowMetrics(hostWindow: window.Window,
   const result = new TaskWindowMetrics();
   result.safeWidth = Math.max(0, pxToVp(rect.width - left - right));
   result.safeHeight = Math.max(0, pxToVp(rect.height - top - bottom));
-  try {
-    result.multiWindow = taskWindowIsMultiWindow(Number(hostWindow.getWindowStatus()));
-  } catch (_error) {
-    result.multiWindow = false;
-  }
   result.leftInset = pxToVp(left);
   result.rightInset = pxToVp(right);
   result.topInset = pxToVp(top);
