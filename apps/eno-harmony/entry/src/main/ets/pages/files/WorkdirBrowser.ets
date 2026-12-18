@@ -1,4 +1,4 @@
-import { SURFACE_GRID_GAP } from '../../components/common/UiSurfaceTokens';
+import { SURFACE_GRID_GAP, SURFACE_LIST_DIVIDER_END } from '../../components/common/UiSurfaceTokens';
 import { GlassCard } from '../../components/common/GlassCard';
 import { FloatingGlass, StatusSurface } from '../../components/common/UiSurfaceModifiers';
 import { statusBarForeground } from '../../core/SystemBarAppearance';
@@ -1102,7 +1102,7 @@ export struct WorkdirBrowser {
     }
     .width('100%')
     .constraintSize({ minHeight: 56 })
-    .padding({ top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
+    .padding({ top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT, right: UI_SPACE_GROUP })
   }
 
   @Builder
@@ -1167,6 +1167,7 @@ export struct WorkdirBrowser {
         UiIconButton({ label: !this.panelEmbedded && this.atRoot() ? '关闭' : '返回', floating: this.panelEmbedded,
           glyph: !this.panelEmbedded && this.atRoot() ? $r('sys.symbol.xmark') : $r('sys.symbol.chevron_left'),
           onAction: () => this.back() })
+          .margin({ right: this.panelEmbedded ? UI_SPACE_INLINE : 0 })
       }
       this.panelMark()
       Column({ space: 2 }) {
@@ -1209,6 +1210,7 @@ export struct WorkdirBrowser {
         }
       }
       .layoutWeight(1)
+      .margin({ left: this.panelEmbedded ? UI_SPACE_INLINE : 0 })
       .alignItems(HorizontalAlign.Start)
 
       Row() {
@@ -1269,7 +1271,8 @@ export struct WorkdirBrowser {
         }, (row: WorkdirEntry): string => row.path + ':' + row.line + ':' + row.modified)
       }.width('100%').layoutWeight(1).cachedCount(5)
         .contentEndOffset(this.statsInset())
-        .divider({ strokeWidth: 0.5, color: $r('app.color.border'), startMargin: 52 })
+        .divider({ strokeWidth: 0.5, color: $r('app.color.border'),
+          startMargin: UI_TOUCH_TARGET_MIN + UI_SPACE_GROUP, endMargin: SURFACE_LIST_DIVIDER_END })
     } else {
       Grid() {
         ForEach(this.rows(), (row: WorkdirEntry) => {
@@ -1320,9 +1323,9 @@ export struct WorkdirBrowser {
         }.width('100%')
       } else {
         if (this.searching) {
-          Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+          Row({ space: UI_SPACE_INLINE }) {
             Search({ value: this.query, placeholder: '搜索工作目录' })
-              .constraintSize({ minWidth: 160 }).flexGrow(1)
+              .layoutWeight(1)
               .caretStyle({ color: $r('app.color.accent') })
               .onChange((value: string): void => { this.query = value; this.search(); })
             UiActionButton({ label: this.contents ? '搜文件名' : '搜内容',
