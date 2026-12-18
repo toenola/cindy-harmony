@@ -2521,6 +2521,42 @@
       "value": "Uso compartido eliminado"
     },
     {
+      "name": "v163_side_ask",
+      "value": "Preguntar en una conversación secundaria"
+    },
+    {
+      "name": "v163_side_item",
+      "value": "Conversación secundaria %d"
+    },
+    {
+      "name": "v163_side_from",
+      "value": "De “%s”"
+    },
+    {
+      "name": "v163_side_main",
+      "value": "Tarea principal"
+    },
+    {
+      "name": "v163_aux_resize",
+      "value": "Arrastra para ajustar el ancho del panel lateral"
+    },
+    {
+      "name": "v163_aux_widen",
+      "value": "Ensanchar el panel lateral"
+    },
+    {
+      "name": "v163_aux_narrow",
+      "value": "Estrechar el panel lateral"
+    },
+    {
+      "name": "v163_aux_expand",
+      "value": "Ampliar el panel lateral"
+    },
+    {
+      "name": "v163_aux_collapse",
+      "value": "Contraer el panel lateral"
+    },
+    {
       "name": "v142_side_title",
       "value": "Conversaciones secundarias"
     },

@@ -14,21 +14,20 @@ export function canUseSideChats(session: RemoteSession | undefined, device: stri
   return session !== undefined && !session.remoteHostId && !['bot', 'review'].includes(session.source)
     && !session.pendingLocalCreation && parseSharedTaskPeerKey(device) === null;
 }
-export function sideChatMenuAction(session: RemoteSession | undefined): string {
-  return session !== undefined && session.source !== 'side-chat' && session.status === 'active' ? 'create' : 'picker';
-}
-export function sideChatParentSessionId(row: RemoteSession | undefined, sessionId: string): string {
-  return row?.source === 'side-chat' ? row.parentSessionId : sessionId;
-}
-
 export function mergeVisibleSideChats(listed: RemoteSession[], cached: RemoteSession[], parentId: string): RemoteSession[] {
   const rows = new Map<string, RemoteSession>();
   for (const row of listed) {
-    if (!row.pendingLocalCreation && sideChatMatches(row, row.id, parentId)) rows.set(row.id, row);
+    if (row.source === 'side-chat' && row.parentSessionId === parentId && !row.pendingLocalCreation) rows.set(row.id, row);
+  }
+  for (const row of listed) {
+    if (!row.pendingLocalCreation) continue;
+    const current = cached.find((item: RemoteSession): boolean => item.id === row.id);
+    if (current?.source === 'side-chat' && current.parentSessionId === parentId) rows.set(row.id, current);
   }
   for (const row of cached) {
-    if (sideChatMatches(row, row.id, parentId) && (row.pendingLocalCreation || rows.has(row.id)
-      || listed.some((listedRow: RemoteSession): boolean => listedRow.id === row.id))) rows.set(row.id, row);
+    if (row.source === 'side-chat' && row.parentSessionId === parentId && (row.pendingLocalCreation || rows.has(row.id))) {
+      rows.set(row.id, row);
+    }
   }
   return Array.from(rows.values()).filter((row: RemoteSession): boolean => row.status === 'active' || row.status === 'archived');
 }

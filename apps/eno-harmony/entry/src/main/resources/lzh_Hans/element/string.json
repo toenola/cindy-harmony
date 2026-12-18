@@ -2521,6 +2521,42 @@
       "value": "分享已删"
     },
     {
+      "name": "v163_side_ask",
+      "value": "于旁问中询之"
+    },
+    {
+      "name": "v163_side_item",
+      "value": "旁问 %d"
+    },
+    {
+      "name": "v163_side_from",
+      "value": "出自「%s」"
+    },
+    {
+      "name": "v163_side_main",
+      "value": "主差事"
+    },
+    {
+      "name": "v163_aux_resize",
+      "value": "拖以调旁栏之宽"
+    },
+    {
+      "name": "v163_aux_widen",
+      "value": "拓旁栏"
+    },
+    {
+      "name": "v163_aux_narrow",
+      "value": "窄旁栏"
+    },
+    {
+      "name": "v163_aux_expand",
+      "value": "展旁栏"
+    },
+    {
+      "name": "v163_aux_collapse",
+      "value": "收旁栏"
+    },
+    {
       "name": "v142_side_title",
       "value": "旁问"
     },
