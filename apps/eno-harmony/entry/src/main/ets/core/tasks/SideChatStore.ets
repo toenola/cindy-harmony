@@ -10,6 +10,12 @@ import { forkErrorCode } from './TaskFork';
 import { deleteUnpromotedSideChat, sideChatMatches } from './SideChatClose';
 import { parseSharedTaskPeerKey } from '../shared-tasks/SharedTaskScope';
 
+const QUOTE_MAX_CHARS = 4000;
+
+export function truncateSideChatQuote(text: string): string {
+  return text.length > QUOTE_MAX_CHARS ? text.slice(0, QUOTE_MAX_CHARS) + '…' : text;
+}
+
 export function canUseSideChats(session: RemoteSession | undefined, device: string): boolean {
   return session !== undefined && !session.remoteHostId && !['bot', 'review'].includes(session.source)
     && !session.pendingLocalCreation && parseSharedTaskPeerKey(device) === null;
@@ -29,7 +35,7 @@ export function mergeVisibleSideChats(listed: RemoteSession[], cached: RemoteSes
       rows.set(row.id, row);
     }
   }
-  return Array.from(rows.values()).filter((row: RemoteSession): boolean => row.status === 'active' || row.status === 'archived');
+  return Array.from(rows.values()).filter((row: RemoteSession): boolean => row.status === 'active');
 }
 
 export function sideChatErrorKey(error: Object): string {
