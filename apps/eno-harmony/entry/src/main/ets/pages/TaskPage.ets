@@ -2631,20 +2631,34 @@ export struct TaskPageContent {
   private handleReadingScroll(state: ScrollState, source: ScrollSource): void {
     if (state !== ScrollState.Idle && source !== ScrollSource.SCROLLER && source !== ScrollSource.SCROLLER_ANIMATION) {
       this.readingPosition.anchor = '';
+      this.pendingReadingRestore = undefined;
+      if (this.restoreReadingPending) {
+        this.restoreReadingPending = false;
+        this.initialScrolled = true;
+        this.initialScrollSettling = false;
+      }
     }
   }
 
   private handleMessageAreaChange(_oldArea: Area, newArea: Area): void {
     const value = newArea.width;
     const width = typeof value === 'number' ? value : 0;
+    const hadWidth = this.messageAreaWidth > 0;
     const widthChanged = Number.isFinite(width) && width > 0 && width !== this.messageAreaWidth;
     if (widthChanged) {
-      if (this.messageAreaWidth > 0 && this.paneActive && !this.restoreReadingPending && !this.followingLatest &&
+      if (hadWidth && this.paneActive && !this.restoreReadingPending && !this.followingLatest &&
         this.readingPosition.anchor && !this.listTouchActive && this.readMessageListMounted) {
         const target = this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
         if (target >= 0) {
           const rect = this.readingRect(this.renderListIndex(target));
-          if (rect && rect.height > 0) this.listScroller.scrollBy(0, rect.y - this.readingPosition.offsetAt(width, rect.height));
+          if (rect && rect.height > 0) {
+            const position = this.readingPosition;
+            const offset = position.offsetAt(width, rect.height);
+            this.listScroller.scrollBy(0, rect.y - offset);
+            position.offset = offset;
+            position.width = width;
+            position.rowHeight = rect.height;
+          }
         }
       }
       this.messageAreaWidth = width;
@@ -2658,7 +2672,7 @@ export struct TaskPageContent {
     if (!widthChanged && (!heightChanged || (this.anchoredReplyKey && shrinking))) return;
     if (this.initialScrolled && this.followingLatest && !this.listTouchActive && !this.loadingOlder && !this.restoreReadingPending) {
       if (widthChanged && !heightChanged && this.anchoredReplyKey) return;
-      if (widthChanged && !this.anchoredReplyKey && !this.initialScrollSettling) {
+      if (widthChanged && hadWidth && !this.sessionStreaming && !this.anchoredReplyKey && !this.initialScrollSettling) {
         const reply = this.latestAnchorableReply();
         if (reply >= 0) this.explicitReplyBottomKey = this.items[reply].key;
       }

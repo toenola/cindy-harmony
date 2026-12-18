@@ -532,3 +532,62 @@ test('keyboard dismissal rechecks anchored replies and width changes preserve bo
   assert.equal(p.explicitReplyBottomKey,'answer')
   assert.equal(moves.length,2)
 })
+
+test('scrolling before reconnect cancels both pending restoration and opening scroll',()=>{
+  const {p,moves}=page(new RecentTaskReadingPositions(),history)
+  p.readingPosition.anchor='old'
+  Object.assign(p,{restoreReadingPending:true,paneResumePending:true,initialScrollSettling:true,
+    pendingReadingRestore:()=>moves.push('restore'),scrollToBottomOnce:()=>moves.push('bottom')})
+  p.handleReadingScroll(1,0)
+  p.mountReadingList()
+  p.paneResumePending=false
+  p.sessionOpenResolved=true
+  p.positionMessagesAfterRefresh(false,history)
+  assert.equal(p.initialScrolled,true)
+  assert.equal(p.initialScrollSettling,false)
+  assert.deepEqual(moves,[])
+})
+
+test('first width measurement does not force a bottom landing',()=>{
+  const {p,moves}=page(new RecentTaskReadingPositions(),[{key:'answer'}])
+  Object.assign(p,{initialScrolled:true,messageAreaWidth:0,latestAnchorableReply:()=>0,explicitReplyBottomKey:''})
+  p.handleMessageAreaChange({},{width:450,height:600})
+  assert.equal(p.explicitReplyBottomKey,'')
+  assert.equal(moves.length,1)
+})
+
+test('streaming reply follows after resizing and anchors once taller than the viewport',()=>{
+  const helpers=scrollState.slice(scrollState.indexOf('export function replyQuestionIndex')).replaceAll('export ','')
+  const Pane=Function('ScrollAlign','LengthMetrics',stripTypeScriptTypes(helpers+'class Pane {'+methods+'}')+';return Pane')({START:'start'},{vp:n=>n})
+  const moves=[]
+  let height=120
+  const p=Object.assign(new Pane(),{paneActive:true,initialScrolled:true,followingLatest:true,sessionStreaming:true,
+    readMessageListMounted:true,messageAreaWidth:500,messageAreaHeight:400,tableColumnWidthCache:new Map(),
+    items:[{type:'message',kind:'assistant',key:'answer'}],latestAnchorableReply:()=>0,renderListIndex:i=>i,
+    listScroller:{getItemRect:()=>({height}),scrollToIndex:(_,__,align)=>moves.push(align)},
+    followLatestSoon(){if(!this.holdOrAnchorLatestReply()) moves.push('end')}})
+  p.handleMessageAreaChange({},{width:420,height:400})
+  height=800
+  p.followLatestSoon()
+  assert.deepEqual(moves,['end','start'])
+})
+
+test('successive width animations exclude intervening same-width growth from the offset',()=>{
+  const {p}=page(new RecentTaskReadingPositions(),history)
+  Object.assign(p,{followingLatest:false,messageAreaWidth:500,messageAreaHeight:600})
+  Object.assign(p.readingPosition,{anchor:'old',offset:-800,rowHeight:1500,width:500})
+  const rect={height:1500,y:-800}
+  p.listScroller.getItemRect=()=>rect
+  p.listScroller.scrollBy=(_,delta)=>{rect.y-=delta}
+  for(let i=1;i<=100;i++){
+    rect.height=1500+i*3
+    p.handleMessageAreaChange({},{width:500-i,height:600})
+  }
+  rect.height=3600
+  p.updateReadingHeight()
+  for(let i=1;i<=100;i++){
+    rect.height=3600-i*4
+    p.handleMessageAreaChange({},{width:400+i,height:600})
+  }
+  assert.ok(Math.abs(rect.y+960*3200/3600)<1e-9)
+})
