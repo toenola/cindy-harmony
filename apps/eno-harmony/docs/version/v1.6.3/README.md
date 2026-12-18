@@ -1,6 +1,8 @@
 # Harmony v1.6.3
 
-状态：设计中（2026-12-18，待用户确认设计后开工）。
+状态：设计已确认（2026-12-18），暂不开发，等用户安排。
+
+用户确认的三点：扩展栏一次只显示一种内容；有未关闭的追问就显示标题栏图标；去掉输入框上方的「侧边追问 · N 个」提示条。
 
 ## 基线与口径
 
@@ -20,7 +22,7 @@
 
 代码位置：追问逻辑在 `TaskPage.ets` 的 `TaskPageContent`（`sideChat*`、`handleSideChatMenu`、`sideChatSummary`），数据在 `core/tasks/SideChatStore.ets`、`SideChatClose.ets`、`TaskFork.ets`。协同分栏在同文件的 `OrcaTaskDetail`，只在 Lead 任务上启用。首页用 `TaskListPage` 的 `onSelectSideChat` 把整栏切到追问会话。
 
-## 扩展栏标准（草案）
+## 扩展栏标准
 
 会话详情需要临时展示另一块完整内容时，不替换会话详情，而是在它旁边开一块「扩展栏」。协同是第一个按这种方式做的内容，侧边追问是第二个。以后子代理详情、文件预览、网页阅读、任务来源等也按这个标准接入，不再各自另做一套。
 
