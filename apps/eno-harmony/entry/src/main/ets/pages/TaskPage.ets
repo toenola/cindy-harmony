@@ -19612,7 +19612,7 @@ export struct OrcaTaskDetail {
   @Prop @Watch('layoutChanged') allowSideBySide: boolean = false;
   onBack: (() => void) | undefined = undefined;
   onCompanionDeleted?: () => void;
-  onAuxPaneChange?: (open: boolean, expanded: boolean, content: string) => void;
+  onAuxPaneChange?: (open: boolean, expanded: boolean) => void;
   registerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @Prop @Watch('restoreSplitPresentation') initialPresentation?: TaskSplitDetailPresentation;
   registerSplitDetail?: (detail: OrcaTaskDetail | undefined) => void;
@@ -19835,7 +19835,7 @@ export struct OrcaTaskDetail {
       if (!this.updateRole()) void this.refreshWorkers();
       this.restoreSplitPresentation();
       if (this.pendingPartner === 'topics' && this.topicBot) this.restorePartner();
-      this.onAuxPaneChange?.(!!this.aux.content, this.aux.expanded, this.aux.content);
+      this.onAuxPaneChange?.(!!this.aux.content, this.aux.expanded);
     }
   }
 
@@ -19956,7 +19956,7 @@ export struct OrcaTaskDetail {
       this.partnerRequest++;
     }
     this.aux = next;
-    this.onAuxPaneChange?.(!!next.content, next.expanded, next.content);
+    this.onAuxPaneChange?.(!!next.content, next.expanded);
   }
 
   private expandAux(): void {

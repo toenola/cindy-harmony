@@ -152,6 +152,7 @@ export class TaskPaneLayout {
   maxListWidth: number = 0;
   allowSideBySide: boolean = false;
   canToggleAuxList: boolean = false;
+  manualKeyboardAvoidance: boolean = false;
 }
 
 export function taskPaneLayout(input: TaskPaneInput): TaskPaneLayout {
@@ -173,6 +174,7 @@ export function taskPaneLayout(input: TaskPaneInput): TaskPaneLayout {
     && trailing >= TASK_SPLIT_MIN_DETAIL_WIDTH && leading + trailing >= WIDE_TASK_LAYOUT_MIN_WIDTH;
   const available = !vertical ? width : layout.naturalDivider ? leading + trailing : Math.max(leading, trailing);
   layout.windowWide = heightReady && available >= WIDE_TASK_LAYOUT_MIN_WIDTH;
+  layout.manualKeyboardAvoidance = layout.windowWide || !!input.detailOpen;
   const listOnly = layout.windowWide && !!input.listFullscreen;
   const triple = available >= THREE_TASK_PANES_MIN_WIDTH
     && (!aux || available >= TASK_SPLIT_MIN_LIST_WIDTH + ORCA_DETAIL_MIN_WIDTH);
@@ -253,8 +255,8 @@ export function taskSplitDrag(layout: TaskPaneLayout, startWidth: number, deltaX
 /**
  * 展开屏键盘只占用详情栏的可用高度；列表栏仍保持全高并由键盘覆盖。
  */
-export function taskDetailKeyboardInset(layout: TaskPaneLayout, keyboardHeight: number, fullScreenInput: boolean = false): number {
-  if (layout.mode === 'single' && !fullScreenInput) return 0;
+export function taskDetailKeyboardInset(layout: TaskPaneLayout, keyboardHeight: number): number {
+  if (!layout.manualKeyboardAvoidance) return 0;
   if (!Number.isFinite(keyboardHeight) || keyboardHeight <= 0) return 0;
   return keyboardHeight;
 }

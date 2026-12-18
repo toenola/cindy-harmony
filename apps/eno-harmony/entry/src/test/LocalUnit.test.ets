@@ -5832,8 +5832,11 @@ export default function localUnitTest() {
       expect(short.mode).assertEqual('single');
       expect(taskDetailKeyboardInset(short, 320)).assertEqual(0);
       const outer = taskPaneLayout({ safeWidth: 390, safeHeight: 750, detailOpen: true, auxOpen: true });
-      expect(taskDetailKeyboardInset(outer, 320, true)).assertEqual(320);
-      expect(taskDetailKeyboardInset(outer, 320, false)).assertEqual(0);
+      expect(taskDetailKeyboardInset(outer, 320)).assertEqual(320);
+      const folded = taskPaneLayout({ safeWidth: 390, safeHeight: 750, detailOpen: true });
+      expect(taskDetailKeyboardInset(folded, 320)).assertEqual(320);
+      const list = taskPaneLayout({ safeWidth: 390, safeHeight: 750 });
+      expect(taskDetailKeyboardInset(list, 320)).assertEqual(0);
       expect(taskPaneLayout({ safeWidth: 940, safeHeight: 480, wasWide: true }).mode).assertEqual('triple');
       expect(taskPaneLayout({ safeWidth: 940, safeHeight: 491 }).mode).assertEqual('single');
       expect(taskPaneLayout({ safeWidth: 940, safeHeight: 492 }).mode).assertEqual('triple');

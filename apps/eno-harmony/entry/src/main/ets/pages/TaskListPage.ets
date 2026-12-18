@@ -144,7 +144,7 @@ import {
   TASK_SPLIT_HANDOFF_PARAM,
   taskSplitDrag,
 } from './TaskSplitLayout';
-import { TaskAuxPaneState } from './TaskAuxPaneState';
+import { statusBarForeground } from '../core/SystemBarAppearance';
 import { readTaskWindowMetrics, TaskWindowMetrics } from './TaskWindowMetrics';
 import { taskViewportSideInset } from './TaskWindowSideInsets';
 import {
@@ -394,7 +394,7 @@ struct TaskListPage {
   private lastSideAvoidance: string = '';
   @State private viewportOriginY: number = 0;
   @State private windowMetrics: TaskWindowMetrics = new TaskWindowMetrics();
-  @State private auxByPane: Map<string, TaskAuxPaneState> = new Map();
+  @State private expandedAuxByPane: Map<string, boolean> = new Map();
   private windowStatusListening: boolean = false;
   @State requestedListPaneWidth: number = 0;
   /**
@@ -513,8 +513,8 @@ struct TaskListPage {
       this.selectedSessionId = readStr(params, 'sessionId');
       this.routeParamsInitialized = true;
     }
-    this.adoptSplitRouteSelection();
     this.hydratePreferences();
+    this.adoptSplitRouteSelection();
     this.initialListTabIndex = this.listTabIndex(this.activeListTab);
     this.connectionStatus = AppServices.instance.client.getStatus();
     this.networkUnavailable = AppServices.instance.localNetworkUnavailable;
@@ -639,7 +639,7 @@ struct TaskListPage {
     this.syncResidentAccount();
     const session = AppServices.instance.tasks.getSessions(selection.deviceId)
       .find((row: RemoteSession): boolean => row.id === selection.sessionId);
-    this.selectedDeviceId = selection.deviceId;
+    if (this.selectedDeviceId.length > 0) this.selectedDeviceId = selection.deviceId;
     this.newSessionDraftOpen = false;
     if (session !== undefined) this.setActiveListTab(taskListCategory(session));
     // Window metrics can arrive after the returning route. Show the same resident
@@ -665,7 +665,7 @@ struct TaskListPage {
     this.pluginIconGeneration++;
     this.compactDetailOpen = false;
     this.residentPanes = [];
-    this.auxByPane.clear();
+    this.expandedAuxByPane.clear();
     this.taskListReconcileGeneration += 1;
     this.cancelTaskSearch();
     for (const unsubscribe of this.unsubs) {
@@ -1029,7 +1029,8 @@ struct TaskListPage {
     const width = Math.max(0, this.viewportWidth - left - this.foregroundRightInset());
     const detailOpen = this.selectedTaskKey().length > 0 && (this.wideLayout || this.compactDetailOpen)
       && !this.newSessionDraftOpen && !this.usageOpen;
-    const aux = detailOpen ? this.selectedAux() : undefined;
+    const expanded = detailOpen && this.moduleRequest === null ? this.expandedAuxByPane.get(residentTaskPaneKey(
+      this.residentAccountEpoch, this.selectedSessionDeviceId, this.selectedSessionId)) : undefined;
     return taskPaneLayout({
       safeWidth: m.windowWidth > 0 ? Math.min(width, m.safeWidth) : width,
       safeHeight: m.safeHeight,
@@ -1040,9 +1041,9 @@ struct TaskListPage {
       aboveCrease: m.creaseTop - m.topInset,
       belowCrease: m.windowHeight - m.bottomInset - m.creaseBottom,
       detailOpen: detailOpen || (this.wideLayout && this.moduleRequest !== null),
-      auxOpen: aux !== undefined,
+      auxOpen: expanded !== undefined,
       auxListShown: this.auxListKey === this.selectedTaskKey(),
-      auxExpanded: aux?.expanded,
+      auxExpanded: expanded,
       listCollapsed: this.listPaneCollapsed,
       listFullscreen: this.listPaneFullscreen && !this.newSessionDraftOpen,
       requestedListWidth: this.dividerPreviewWidth || this.requestedListPaneWidth,
@@ -1108,14 +1109,8 @@ struct TaskListPage {
       bottom - this.viewportOriginY - this.foregroundY()));
   }
 
-  private selectedAux(): TaskAuxPaneState | undefined {
-    if (this.moduleRequest !== null || this.newSessionDraftOpen || this.usageOpen) return undefined;
-    return this.auxByPane.get(residentTaskPaneKey(this.residentAccountEpoch,
-      this.selectedSessionDeviceId, this.selectedSessionId));
-  }
-
   private manualKeyboardAvoidance(): boolean {
-    return this.paneLayout().mode !== 'single' || this.newSessionDraftOpen || this.selectedAux()?.content === 'composer';
+    return this.paneLayout().manualKeyboardAvoidance || this.newSessionDraftOpen;
   }
 
   private updateKeyboardAvoidance(): void {
@@ -1210,8 +1205,7 @@ struct TaskListPage {
   }
 
   private detailKeyboardInset(): number {
-    return this.isListSearchInputActive() ? 0 : taskDetailKeyboardInset(this.paneLayout(),
-      this.foregroundKeyboardInset(), this.selectedAux()?.content === 'composer');
+    return this.isListSearchInputActive() ? 0 : this.splitKeyboardInset();
   }
 
   private isListSearchInputActive(): boolean {
@@ -1254,6 +1248,7 @@ struct TaskListPage {
   private toggleListPane(): void {
     if (this.compactDetailOpen) {
       this.compactDetailOpen = false;
+      this.updateKeyboardAvoidance();
       this.restoreFocusAfterDivider();
       return;
     }
@@ -1313,7 +1308,7 @@ struct TaskListPage {
     if (this.pageActive) this.restoreTeammateView();
     this.compactDetailOpen = false;
     this.residentPanes = [];
-    this.auxByPane.clear();
+    this.expandedAuxByPane.clear();
     this.residentSessionStatuses.clear();
     this.selectedSessionDeviceId = '';
     this.selectedSessionId = '';
@@ -1644,6 +1639,7 @@ struct TaskListPage {
     if (this.splitLayoutEnabled()) return;
     if (this.hasForegroundCrease() || this.compactDetailOpen) {
       this.compactDetailOpen = true;
+      this.updateKeyboardAvoidance();
       this.rememberSelectedTask();
       return;
     }
@@ -3182,6 +3178,10 @@ struct TaskListPage {
     })
   }
 
+  private listSystemBarStyle(): window.SystemBarStyle {
+    return { statusBarContentColor: statusBarForeground(this.colorMode) };
+  }
+
   @Builder
   taskListPane() {
     // 固定宽度放在外层：expandSafeArea 对固定宽高组件只支持 TOP/START，
@@ -3300,6 +3300,7 @@ struct TaskListPage {
     // 否则它会把当前列表当成 navBar，并在右侧生成一块没有 NavDestination 的空内容区。
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(this.listSystemBarStyle(), this.listSystemBarStyle())
     // HdsNavigation 嵌套 HdsTabs 时只能绑定当前可见页的 Scroller；同时绑定
     // 三个隐藏页会让标题栏读取到错误的滚动/模糊状态。
     .bindToScrollable([this.scrollerForCategory(this.activeListTab)])
@@ -3833,7 +3834,7 @@ struct TaskListPage {
             if (handler) this.residentBackHandlers.set(pane.key, handler);
             else {
               this.residentBackHandlers.delete(pane.key);
-              this.auxByPane.delete(pane.key);
+              this.expandedAuxByPane.delete(pane.key);
               const presentation = this.routePresentation;
               if (presentation !== undefined && pane.key === residentTaskPaneKey(
                 presentation.accountEpoch, presentation.deviceId, presentation.sessionId,
@@ -3847,14 +3848,15 @@ struct TaskListPage {
             if (!this.paneSelected(pane)) return;
             this.compactDetailOpen = false;
             this.setSelectedTask('', '', '');
+            this.updateKeyboardAvoidance();
           },
-          onAuxPaneChange: (open: boolean, expanded: boolean, content: string): void => {
+          onAuxPaneChange: (open: boolean, expanded: boolean): void => {
             const selected = this.paneSelected(pane) && !this.usageOpen;
             const wasVisible = selected && this.listPaneShown();
             uiAnimateState(this.getUIContext(), () => {
-              if (open) this.auxByPane.set(pane.key, new TaskAuxPaneState(content, expanded));
+              if (open) this.expandedAuxByPane.set(pane.key, expanded);
               else {
-                this.auxByPane.delete(pane.key);
+                this.expandedAuxByPane.delete(pane.key);
                 if (selected) this.auxListKey = '';
               }
             });
@@ -3867,7 +3869,7 @@ struct TaskListPage {
           },
           compactDetail: this.compactDetailOpen,
           showListToggle: this.paneLayout().mode !== 'single' && (this.paneLayout().canToggleAuxList
-            || (!this.auxByPane.has(pane.key) && this.listPaneCollapsed)),
+            || (!this.expandedAuxByPane.has(pane.key) && this.listPaneCollapsed)),
           onCompactBack: (): void => this.toggleListPane(),
           allowSideBySide: this.paneLayout().allowSideBySide,
           paneSessionId: pane.sessionId,

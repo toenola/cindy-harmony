@@ -732,31 +732,42 @@ test('switching editors preserves the IME preview once and prefers a native comm
  }
 });
 
-test('single-pane keyboard ownership follows the selected editor and resets on exit',()=>{
+function listMethod(name){
  const list=read('pages/TaskListPage.ets');
- const methods=['manualKeyboardAvoidance','updateKeyboardAvoidance','detailKeyboardInset'].map(name=>{
-  const start=list.indexOf('  private '+name+'(');
-  return list.slice(start,list.indexOf('\n  }',start)+4);
- }).join('\n');
- const Page=Function('KeyboardAvoidMode',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
-  strip('pages/TaskSplitLayout.ets')+'class Page{'+methods+'}')+';return Page;')({NONE:'none',OFFSET:'offset'});
+ const start=list.indexOf('  private '+name+'(');
+ return list.slice(start,list.indexOf('\n  }',start)+4);
+}
+
+test('folded details and panels avoid the keyboard until returning to list search',()=>{
+ const methods=['paneLayout','handleSplitLayoutChange','toggleListPane','manualKeyboardAvoidance',
+  'updateKeyboardAvoidance','detailKeyboardInset','splitKeyboardInset'].map(listMethod).join('\n');
+ const Page=Function('KeyboardAvoidMode','residentTaskPaneKey',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
+  strip('pages/TaskSplitLayout.ets')+'class Page{'+methods+'}')+';return Page;')({NONE:'none',OFFSET:'offset'},()=>1);
  let mode;
- const page=Object.assign(new Page(),{paneLayout:()=>({mode:'single'}),selectedAux:()=>({content:page.content}),
+ const page=Object.assign(new Page(),{viewportWidth:390,viewportOriginX:0,windowMetrics:{safeHeight:750},
+  foregroundLeftInset:()=>0,foregroundRightInset:()=>0,wideLayout:true,selectedTaskKey:()=>'task',
+  moduleRequest:null,expandedAuxByPane:new Map(),resetDividerTouch(){},restoreFocusAfterDivider(){},
   getUIContext:()=>({setKeyboardAvoidMode:value=>{mode=value}}),observeKeyboardHeight:()=>{},
-  isListSearchInputActive:()=>false,foregroundKeyboardInset:()=>page.keyboardHeight});
- for(const content of ['','composer','folder','composer','']){
-  page.content=content;
+  isListSearchInputActive:()=>page.listSearchFocused,foregroundKeyboardInset:()=>page.keyboardHeight});
+ page.handleSplitLayoutChange(true);
+ page.keyboardHeight=310;
+ assert.deepEqual([mode,page.detailKeyboardInset()],['none',310]);
+ for(const expanded of [false,true]){
+  page.expandedAuxByPane.set(1,expanded);
   page.updateKeyboardAvoidance();
-  if(content==='composer') page.keyboardHeight=310;
-  assert.deepEqual([mode,page.detailKeyboardInset()],content==='composer'?['none',310]:['offset',0]);
+  assert.deepEqual([mode,page.detailKeyboardInset()],['none',310]);
  }
+ page.toggleListPane();
+ page.listSearchFocused=true;
+ assert.deepEqual([mode,page.keyboardHeight,page.detailKeyboardInset()],['offset',0,0]);
 });
 
 test('retained task and panel navigation use the same theme foreground as the active task',()=>{
  const Page=Function('statusBarForeground',stripTypeScriptTypes('class Page{'+extract('taskSystemBarStyle')+
-  extract('panelSystemBarStyle')+'}')+';return Page;')(mode=>mode===1?'light':'dark');
+  extract('panelSystemBarStyle')+listMethod('listSystemBarStyle')+'}')+';return Page;')(mode=>mode===1?'light':'dark');
  const page=new Page();
  for(const mode of [0,1]){
+  page.colorMode=mode;
   page.systemBarColorMode=mode;
   page.paneActive=true;
   const visible=page.taskSystemBarStyle();
@@ -764,5 +775,31 @@ test('retained task and panel navigation use the same theme foreground as the ac
   assert.equal(visible.statusBarContentColor,mode===1?'light':'dark');
   assert.deepEqual(page.taskSystemBarStyle(),visible);
   assert.deepEqual(page.panelSystemBarStyle(),visible);
+  assert.deepEqual(page.listSystemBarStyle(),visible);
+ }
+});
+
+test('unfolding retains all tasks or follows a scoped computer after cold and warm starts',()=>{
+ const source=read('pages/TaskListPage.ets');
+ const start=source.indexOf('  aboutToAppear(): void {');
+ const init=source.slice(start,source.indexOf('    this.initialListTabIndex =',start))+'}';
+ const methods=['hydratePreferences','adoptSplitRouteSelection','setSelectedTask'].map(listMethod).join('\n');
+ const prefs={manualProjectOrder:[],openProjectKeys:[],fullyExpandedProjectKeys:[],searchQuery:''};
+ const deps={AppServices:{instance:{auth:{sessionEpoch:1},taskAccountTransition:{active:false},
+  taskListPreferences:{read:()=>prefs},tasks:{getSessions:()=>[]}}},router:{getParams:()=>({})},
+  readStr:()=>'',TASK_SPLIT_HANDOFF_PARAM:'handoff',scopedHomeFilters:()=>[],taskSplitPresentationFor:()=>undefined,
+  consumeTaskSplitRouteSelection:()=>({deviceId:'target',sessionId:'task',messageClientId:'message'})};
+ const Page=Function(...Object.keys(deps),stripTypeScriptTypes('class Page{'+init+methods+'}')+';return Page;')(...Object.values(deps));
+ for(const scope of ['', 'previous']){
+  prefs.selectedDeviceId=scope;
+  const page=Object.assign(new Page(),{resetDisplayOrder(){},syncPinOwner(){},syncResidentAccount(){},
+   closeUsage(){},rememberSelectedTask(){},selectedTaskKey:()=> 'task',splitLayoutEnabled:()=>true,updateKeyboardAvoidance(){}});
+  page.aboutToAppear();
+  const verify=()=>assert.deepEqual([page.selectedDeviceId,page.selectedSessionDeviceId,page.selectedSessionId,
+   page.selectedMessageClientId],[scope?'target':'','target','task','message']);
+  verify();
+  page.selectedDeviceId=scope;
+  page.adoptSplitRouteSelection();
+  verify();
  }
 });
