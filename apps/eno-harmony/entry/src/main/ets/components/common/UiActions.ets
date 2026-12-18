@@ -180,6 +180,7 @@ export struct UiIconButton {
         this.iconFace()
       }
     }
+    .hitTestBehavior(this.floating ? HitTestMode.Block : HitTestMode.Default)
     .type(ButtonType.Circle)
     .buttonStyle(ButtonStyleMode.TEXTUAL)
     .width(UI_TOUCH_TARGET_MIN)

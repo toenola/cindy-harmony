@@ -9743,6 +9743,7 @@ export struct TaskPageContent {
           }.height(UI_TOUCH_TARGET_MIN).constraintSize({ maxWidth: WORKER_TAB_MAX_WIDTH })
           .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
           .backgroundColor(surfaceSelectionFill(this.tabSelected(row))).borderRadius(UI_RADIUS_PILL)
+          .hitTestBehavior(HitTestMode.Block)
           .accessibilityGroup(true).accessibilitySelected(this.tabSelected(row))
           .onClick(() => {
             if (this.sideParentId) this.onShowSide?.(row.sessionId);
@@ -20496,6 +20497,7 @@ export struct OrcaTaskDetail {
       .width('100%')
       .padding({ left: 4, right: 4 })
     }
+    .hitTestBehavior(HitTestMode.Block)
     .type(ButtonType.Normal)
     .buttonStyle(ButtonStyleMode.TEXTUAL)
     .padding(0)
