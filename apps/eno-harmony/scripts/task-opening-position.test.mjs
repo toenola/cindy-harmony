@@ -1,6 +1,3 @@
-// Unit, session reopen: exercise the page's render-completion and open-position handlers
-// with cached and authoritative rows. #14561: one new message while away must retire the old bookmark,
-// even when it remains visible in the confirmed window. The old test silently kept the wrong landing row.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -12,16 +9,18 @@ const methods = ['positionMessagesAfterRefresh','positionOpeningMessages','scrol
   assert.notEqual(i,-1)
   return source.slice(i,source.indexOf('\n  }',i)+4)
 }).join('\n')
-const positions = readFileSync(new URL('TaskReadingPosition.ets',dir),'utf8').replace(/^import .*\n/gm,'').replace(/^export /gm,'')
+const retention=readFileSync(new URL('../core/messages/MessageRetentionPolicy.ets',dir),'utf8')
+const protectedRow=retention.slice(retention.indexOf('export function isProtectedMessageRow'),retention.indexOf('export function hasProtectedMessageRow')).replace('export ','')
+const positions = protectedRow+readFileSync(new URL('TaskReadingPosition.ets',dir),'utf8').replace(/^import .*\n/gm,'').replace(/^export /gm,'')
 const {Page,RecentTaskReadingPositions,taskReadingTail} = Function('residentPaneAllowsPositioning','firstVisibleMessageRenderIndex','ScrollAlign','LengthMetrics','setTimeout','TouchType','historyWorkSummary','readStr','readNum',stripTypeScriptTypes(positions+'\nclass Page {'+methods+'}')+';return {Page,RecentTaskReadingPositions,taskReadingTail}')(
   (active,pending)=>active&&!pending,(_header,start)=>start,{START:'start'},{vp:y=>y},fn=>fn(),{Down:'down',Move:'move',Up:'up'},
   row=>row.agentMeta?.historyWork??{},(row,key)=>row[key]??'',(row,key,fallback)=>row[key]??fallback)
 const scrollState = readFileSync(new URL('TaskScrollState.ets', dir), 'utf8')
 const SendTailFollow = Function(stripTypeScriptTypes(scrollState.slice(scrollState.indexOf('export class SendTailFollow')).replace('export ', '')) + ';return SendTailFollow')()
 const tailOf = rows => taskReadingTail(rows.map(row=>typeof row==='string'?{id:row,clientId:row}:row))
-function page(cache, rows) {
+function page(cache, rows, visit=1) {
   const p=new Page(), moves=[]
-  Object.assign(p,{sendTail:new SendTailFollow(),paneActive:true,items:rows,readingPosition:cache.open('account','device','task'),initialScrollGeneration:1,followScrollGeneration:0,
+  Object.assign(p,{sendTail:new SendTailFollow(),paneActive:true,items:rows,readingPosition:cache.open('account','device','task',visit,'lead'),initialScrollGeneration:1,followScrollGeneration:0,
     sessionOpenResolved:false,initialScrolled:false,followingLatest:true,visibleStartIndex:0,visibleEndIndex:1,
     renderAnchorKey:row=>row,renderItemIndexContainingAnchor:key=>p.items.indexOf(key),renderListIndex:i=>i,
     bottomSentinelListIndex:()=>p.items.length,attemptAutoLoadEarlier:()=>{},followLatestSoon:()=>moves.push(p.items.at(-1)),listScroller:{getItemRect:()=>({y:-10}),scrollToIndex:i=>moves.push(p.items[i])}})
@@ -35,42 +34,42 @@ test('cold disk cache seeks its tail before open resolves, then follows the auth
   p.items=Array.from({length:100},(_,i)=>'new-'+i);p.positionMessagesAfterRefresh(true)
   assert.deepEqual(moves,['past-tail','new-99'])
 })
-for(const [label,atEnd,newTail,want] of [['near bottom',true,false,'past-tail'],['reading history',false,false,'old'],['one new arrival while away',false,true,'new']]) {
+for(const [label,atEnd,newTail,want] of [['near bottom',true,false,'past-tail'],['actively reopening history',false,false,'past-tail'],['one new arrival while away',false,true,'new']]) {
   test(label,()=>{
     const cache=new RecentTaskReadingPositions();const previous=page(cache,history).p
     Object.assign(previous,{initialScrolled:true,followingLatest:false,historyReviewIntent:true});
     if(atEnd){previous.messageAreaHeight=200;previous.listScroller.getItemRect=()=>({y:220,height:1})}
     previous.saveReadingPosition()
-    const {p,moves}=page(cache,newTail?[...history,'new']:history)
+    const {p,moves}=page(cache,newTail?[...history,'new']:history,2)
     p.sessionOpenResolved=true;p.positionMessagesAfterRefresh(false);assert.deepEqual(moves,[want]);assert.equal(p.hasNewMessages,false)
   })
 }
 test('anchor missing from authoritative window returns to latest; an explicit target takes precedence',()=>{
-  const cache=new RecentTaskReadingPositions();cache.open('account','device','task').anchor='missing'
+  const cache=new RecentTaskReadingPositions();cache.open('account','device','task',1,'lead').anchor='missing'
   const {p,moves}=page(cache,history);p.sessionOpenResolved=true;p.positionMessagesAfterRefresh(false);assert.deepEqual(moves,['past-tail'])
   const next=page(cache,history);next.p.routeMessageClientId='middle';next.p.focusMessageTarget=()=>next.moves.push('middle');next.p.positionMessagesAfterRefresh(false);assert.deepEqual(next.moves,['middle'])
 })
 
 test('a historical bookmark visible in the disk preview disappears in the new authoritative window',()=>{
-  const cache=new RecentTaskReadingPositions();cache.open('account','device','task').anchor='old'
+  const cache=new RecentTaskReadingPositions();cache.open('account','device','task',1,'lead').anchor='old'
   const {p,moves}=page(cache,history);p.positionMessagesAfterRefresh(false)
   p.items=['last-100','latest'];p.sessionOpenResolved=true;p.positionMessagesAfterRefresh(true)
   assert.deepEqual(moves,['old','latest']);assert.equal(p.followingLatest,true)
 })
 
 
-test('cached opening position yields only when the later history is confirmed',()=>{
+test('panel return preserves the reading anchor when new content is confirmed',()=>{
   const cache=new RecentTaskReadingPositions();const previous=page(cache,history).p
   Object.assign(previous,{initialScrolled:true,followingLatest:false,historyReviewIntent:true});previous.saveReadingPosition()
   const {p,moves}=page(cache,['old','middle']);p.positionMessagesAfterRefresh(false)
   Object.assign(p,{sessionOpenResolved:true,loadFailed:true,items:[...history,'new']});p.positionMessagesAfterRefresh(true)
   assert.deepEqual(moves,['old'])
   p.loadFailed=false;p.positionMessagesAfterRefresh(false)
-  assert.deepEqual(moves,['old','new']);assert.equal(p.followingLatest,true)
+  assert.deepEqual(moves,['old']);assert.equal(p.followingLatest,false)
 })
 
 test('a persisted id for the same source message does not invalidate the bookmark',()=>{
-  const cache=new RecentTaskReadingPositions();const position=cache.open('account','device','task')
+  const cache=new RecentTaskReadingPositions();const position=cache.open('account','device','task',1,'lead')
   position.anchor='old';position.tail=tailOf([{id:'live-1',clientId:'message-1'}])
   const {p,moves}=page(cache,history)
   Object.defineProperty(p,'readingTail',{get:()=>tailOf([{id:'stored-1',clientId:'message-1'}])})
@@ -79,7 +78,7 @@ test('a persisted id for the same source message does not invalidate the bookmar
 })
 
 test('a collapsed work endpoint becoming a detailed row does not change the reading position',()=>{
-  const cache=new RecentTaskReadingPositions();const position=cache.open('account','device','task')
+  const cache=new RecentTaskReadingPositions();const position=cache.open('account','device','task',1,'lead')
   position.anchor='old';position.tail=tailOf([{id:'history-work:phase',clientId:'history-work:phase',
     agentMeta:{historyWork:{key:'phase',firstMessageId:'start',lastMessageId:'persisted-tail',messageCount:3}}}])
   const {p,moves}=page(cache,history)
@@ -184,4 +183,70 @@ test('a recycled question cannot pull a measured long answer to the bottom', () 
     assert.equal(pane.holdOrAnchorLatestReply(), true)
     assert.deepEqual(moves, [body === 'short' ? 0 : 1])
   }
+})
+
+test('a fold or panel return keeps the visit while switching tasks and workers starts at the tail',()=>{
+  const cache=new RecentTaskReadingPositions()
+  const previous=page(cache,history).p
+  Object.assign(previous,{initialScrolled:true,followingLatest:false,historyReviewIntent:true})
+  previous.saveReadingPosition()
+  const folded=page(cache,[...history,'new'])
+  folded.p.sessionOpenResolved=true
+  folded.p.positionMessagesAfterRefresh(false)
+  assert.deepEqual(folded.moves,['old'])
+  assert.equal(folded.p.hasNewMessages,true)
+  for(const pane of ['worker','side']){
+    cache.open('account','device','a',1,pane).anchor='old'
+    assert.equal(cache.open('account','device','a',1,pane).anchor,'old')
+    assert.equal(cache.open('account','device','b',1,pane).anchor,'')
+    assert.equal(cache.open('account','device','a',1,pane).anchor,'')
+  }
+  assert.equal(cache.open('account','device','task',2,'lead').anchor,'')
+})
+
+test('shared history opens one page, retains local rows and pages without missing or repeating messages',()=>{
+  const cache=new RecentTaskReadingPositions()
+  const position=cache.open('account','device','task',1,'lead')
+  const rows=Array.from({length:245},(_,i)=>({id:String(i)}))
+  rows[1].localOnly=true
+  rows[3].isStreaming=true
+  const visible=()=>position.visible(rows,80).map(row=>row.id)
+  assert.deepEqual(visible(),['1','3',...rows.slice(-80).map(row=>row.id)])
+  rows.push({id:'245'})
+  for(const start of [85,5,0]){
+    position.revealEarlier(80)
+    assert.deepEqual(visible(),rows.filter((r,i)=>i>=start||r.localOnly||r.isStreaming).map(r=>r.id))
+  }
+  assert.equal(position.hidden,0)
+  assert.equal(rows.length,246)
+})
+
+test('opening compacts only an exclusive window and reuses the first retained server cursor',()=>{
+ const store=readFileSync(new URL('../core/messages/MessageStore.ets',dir),'utf8')
+ const methods=['prepareLatestWindow','compactSessionWindowOnLeave'].map(name=>{
+  const start=store.search(new RegExp('  (?:private )?'+name+'\\('))
+  return store.slice(start,store.indexOf('\n  }',start)+4)
+ }).join('\n')
+ const trim=retention.slice(retention.indexOf('export function trimMessageWindow')).replace('export ','')
+ const Store=Function('HISTORY_PAGE_LIMIT','projectedHistorySourceId',stripTypeScriptTypes(
+  protectedRow+trim+'class Store{'+methods+'}')+';return Store;')(80,row=>row.id)
+ const rows=Array.from({length:241},(_,i)=>({id:String(i)}))
+ rows[1].localOnly=true
+ const key=JSON.stringify(['pc','task'])
+ let cursor
+ const state=Object.assign(new Store(),{cachedDeviceBySession:new Map([['task','pc']]),subscribed:new Map(),
+  residentCacheLeases:new Map([[1,key],[2,key]]),messagesBySession:new Map([['task',rows]]),
+  pendingStreamingProjectionKeysBySession:new Map(),historyCoverageBySession:new Map(),hasMoreBySession:new Map(),
+  projectedHistoryGaps:new Map(),historyProjectionSourceIds:new Map([['task',new Set()]]),
+  historyViews:{replaceCursor:(_device,_session,id)=>cursor=id}})
+ state.prepareLatestWindow('pc','task',1)
+ assert.equal(state.messagesBySession.get('task'),rows)
+ state.residentCacheLeases.delete(2)
+ state.prepareLatestWindow('pc','task',1)
+ const latest=state.messagesBySession.get('task')
+ assert.equal(latest.length,80)
+ assert.equal(latest[0],rows[1])
+ assert.equal(cursor,'162')
+ assert.equal(state.hasMoreBySession.get('task'),true)
+ assert.deepEqual([...rows.slice(0,162).filter(row=>!row.localOnly),...latest.slice(1)],rows.filter(row=>!row.localOnly))
 })

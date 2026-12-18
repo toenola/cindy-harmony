@@ -785,7 +785,7 @@ test('unfolding retains all tasks or follows a scoped computer after cold and wa
  const init=source.slice(start,source.indexOf('    this.initialListTabIndex =',start))+'}';
  const methods=['hydratePreferences','adoptSplitRouteSelection','setSelectedTask'].map(listMethod).join('\n');
  const prefs={manualProjectOrder:[],openProjectKeys:[],fullyExpandedProjectKeys:[],searchQuery:''};
- const deps={AppServices:{instance:{auth:{sessionEpoch:1},taskAccountTransition:{active:false},
+ const deps={nextTaskReadingVisit:()=>1,AppServices:{instance:{auth:{sessionEpoch:1},taskAccountTransition:{active:false},
   taskListPreferences:{read:()=>prefs},tasks:{getSessions:()=>[]}}},router:{getParams:()=>({})},
   readStr:()=>'',TASK_SPLIT_HANDOFF_PARAM:'handoff',scopedHomeFilters:()=>[],taskSplitPresentationFor:()=>undefined,
   consumeTaskSplitRouteSelection:()=>({deviceId:'target',sessionId:'task',messageClientId:'message'})};
@@ -826,3 +826,15 @@ test('unfolding computes list restoration before the detail mounts or reports it
   }
  }
 });
+
+test('side menu and selected title use the same ordinal regardless of the host name',()=>{
+ const methods=['panelSessions','activeSessionKey','panelTitle'].map(extract).join('\n')
+ const Detail=Function('PanelEntry','$r',stripTypeScriptTypes('class Detail{'+methods+'}')+';return Detail;')(
+  class {constructor(kind,title){Object.assign(this,{kind,title})}},key=>key)
+ const page=Object.assign(new Detail(),{aux:{content:'side'},sideId:'b',sideIds:['b'],workerVisible:()=>false,
+  label:(key,n)=>key==='v142_side_title'?'侧边追问':'追问 '+n})
+ assert.equal(page.panelTitle(),'侧边追问')
+ page.sideIds=['a','b']
+ assert.deepEqual(page.panelSessions().map(row=>row.title),['追问 1','追问 2'])
+ assert.equal(page.panelTitle(),'追问 2')
+})

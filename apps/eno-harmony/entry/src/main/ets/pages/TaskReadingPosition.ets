@@ -1,3 +1,4 @@
+import { isProtectedMessageRow } from '../core/messages/MessageRetentionPolicy';
 import { historyWorkSummary } from '../core/messages/HistoryWorkPresentation';
 import { RemoteMessage, readNum, readStr } from '../core/tasks/TaskModels';
 
@@ -84,19 +85,50 @@ export class TaskReadingPosition {
   anchor: string = '';
   offset: number = 0;
   tail: TaskReadingTail | undefined;
+  sessionKey: string = '';
+  opened: boolean = false;
+  private earlierId: string = '';
+  firstId: string = '';
+  hidden: number = 0;
+  unrestricted: boolean = false;
+
+  visible(rows: RemoteMessage[], limit: number): RemoteMessage[] {
+    if (this.unrestricted) {
+      this.hidden = 0;
+      return rows;
+    }
+    const boundary = this.firstId ? rows.findIndex((row: RemoteMessage): boolean => row.id === this.firstId) : -1;
+    const start = boundary >= 0 ? boundary : Math.max(0, rows.length - limit);
+    this.hidden = start;
+    if (!start) return rows;
+    this.firstId = rows[start].id;
+    this.earlierId = rows[Math.max(0, start - limit)].id;
+    return rows.filter((row: RemoteMessage, index: number): boolean =>
+      index >= start || row.isStreaming || isProtectedMessageRow(row));
+  }
+
+  revealEarlier(limit: number): number {
+    const added = Math.min(limit, this.hidden);
+    if (added === this.hidden) this.unrestricted = true;
+    this.firstId = this.earlierId;
+    return added;
+  }
 }
 
 export class RecentTaskReadingPositions {
   private owner: string = '';
   private entries: Map<string, TaskReadingPosition> = new Map();
 
-  open(owner: string, device: string, session: string): TaskReadingPosition {
+  open(owner: string, device: string, session: string, visit: number, pane: string): TaskReadingPosition {
     if (owner !== this.owner) {
       this.entries.clear();
       this.owner = owner;
     }
-    const key = JSON.stringify([device, session]);
-    const position = this.entries.get(key) ?? new TaskReadingPosition();
+    const key = JSON.stringify([visit, pane]);
+    const sessionKey = JSON.stringify([device, session]);
+    const previous = this.entries.get(key);
+    const position = previous?.sessionKey === sessionKey ? previous : new TaskReadingPosition();
+    position.sessionKey = sessionKey;
     this.entries.delete(key);
     this.entries.set(key, position);
     if (this.entries.size > 8) this.entries.delete(Array.from(this.entries.keys())[0]);

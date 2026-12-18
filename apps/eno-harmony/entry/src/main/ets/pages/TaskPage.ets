@@ -313,6 +313,7 @@ import {
   isWideTaskLayout,
   TaskSafeWindowSize,
   TaskSplitDetailPresentation,
+  nextTaskReadingVisit,
   taskPaneLayout,
 } from './TaskSplitLayout';
 import { readTaskWindowMetrics } from './TaskWindowMetrics';
@@ -406,7 +407,7 @@ import {
   isExecutionPaused, isQueueEffectivelyPaused, hasBlockingQueueInteractionLock, shouldShowQueuePauseBanner,
 } from '../core/messages/InputQueueStore';
 import { shouldApplyComposerDraftRead } from '../core/messages/ComposerDraftStore';
-import { oldestMessageCursor, RewindPreview } from '../core/messages/MessageStore';
+import { HISTORY_PAGE_LIMIT, oldestMessageCursor, RewindPreview } from '../core/messages/MessageStore';
 import { deriveAgentTaskStatus } from '../core/messages/AgentTaskStore';
 import {
   AutoResumePresentation,
@@ -885,7 +886,8 @@ export struct TaskPageContent {
   registerComposerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @Prop @Watch('onPaneMessageChanged') paneMessageClientId: string = '';
   /** 父页面每次选择任务递增；同一条消息再次选择时也要重新定位。 */
-  @Prop @Watch('onPaneMessageChanged') paneMessageRevision: number = 0;
+  @Prop @Watch('onReadingVisitChanged') paneMessageRevision: number = 0;
+  @Prop readingPane: string = 'lead';
   @Prop @Watch('syncArchiveSelection') archiveSelected: boolean = true;
   @Prop archiveUndoInList: boolean = false;
   private archiveLeave?: () => void;
@@ -1434,6 +1436,37 @@ export struct TaskPageContent {
     return generation === this.pageLifecycleGeneration && !this.leavingDetailPage && this.paneActive;
   }
 
+  private openReadingPosition(): void {
+    const app = AppServices.instance;
+    this.readingPosition = recentTaskReadingPositions.open(app.catalogOwnerScope, this.deviceId,
+      this.sessionId, this.paneMessageRevision, this.readingPane);
+    this.restoreReadingPending = !!this.readingPosition.anchor;
+    if (this.routeMessageClientId) this.readingPosition.unrestricted = true;
+    if (!this.readingPosition.opened && !this.routeMessageClientId) {
+      app.messages.prepareLatestWindow(this.deviceId, this.sessionId, this.residentCacheLease);
+    }
+    this.readingPosition.opened = true;
+  }
+
+  private onReadingVisitChanged(): void {
+    if (!this.detailMounted || !this.paneMessageRevision) return;
+    this.routeMessageClientId = this.paneMessageClientId;
+    this.cachedReadingAnchor = '';
+    this.openReadingPosition();
+    this.initialScrolled = false;
+    this.initialScrollGeneration++;
+    this.historyLastAttemptCursor = '';
+    this.historyReviewIntent = false;
+    this.followingLatest = !this.restoreReadingPending;
+    if (this.paneActive) this.showReadingVisit();
+  }
+
+  private showReadingVisit(): void {
+    const latest = !this.routeMessageClientId && !this.restoreReadingPending;
+    this.refreshItems();
+    if (latest) this.jumpToLatest(false, true);
+  }
+
   private onPaneMessageChanged(): void {
     if (!this.detailMounted || this.paneMessageClientId.length === 0) return;
     this.routeMessageClientId = this.paneMessageClientId;
@@ -1553,6 +1586,7 @@ export struct TaskPageContent {
       this.paneResumePending = this.initialLoadResolved;
       this.restoreReadingPending = !!this.readingPosition.anchor;
       this.initialScrolled = false;
+      if (this.paneResumePending) this.showReadingVisit();
       this.refreshNewSessionCreation();
       this.incomingHandoff = false; this.incomingImportBusy = false;
       if (!this.incomingDraftRestored) this.restoreComposerDraft(); else {
@@ -1988,14 +2022,11 @@ export struct TaskPageContent {
       this.syncCallQuestion();
     }));
     this.refreshCall();
-    if (this.isEmbeddedDetailPane()) {
-      this.residentCacheLease = AppServices.instance.messages.retainResidentSession(this.deviceId, this.sessionId);
-    }
+    this.residentCacheLease = AppServices.instance.messages.retainResidentSession(this.deviceId, this.sessionId);
     this.cachedReadingAnchor = '';
-    this.readingPosition = recentTaskReadingPositions.open(AppServices.instance.catalogOwnerScope, this.deviceId, this.sessionId);
-    this.restoreReadingPending = !!this.readingPosition.anchor;
     this.routeMessageClientId = initialTaskPaneMessage(
-      this.isEmbeddedDetailPane(), this.paneMessageClientId, readStr(params, 'message'));
+      this.isEmbeddedDetailPane() || this.collabEmbedded, this.paneMessageClientId, readStr(params, 'message'));
+    this.openReadingPosition();
     this.subagentDetailKey = '';
     this.focusedMessageClientId = '';
     this.shownTaskCreationSource = undefined;
@@ -2403,7 +2434,6 @@ export struct TaskPageContent {
 
   private resumeResidentSession(): void {
     const generation = this.initialLoadGeneration;
-    this.refreshItems();
     AppServices.instance.messages.openSession(this.deviceId, this.sessionId).then((loaded: boolean) => {
       if (generation !== this.initialLoadGeneration || !this.paneActive) return;
       this.sessionOpenResolved = true;
@@ -5676,10 +5706,13 @@ export struct TaskPageContent {
     const source = sideChatVisibleMessages(this.session(),
       AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId));
     this.readingTail = taskReadingTail(source);
-    let messages = appendAutoResumePendingMessage(source, projection.autoResumePending);
+    if (this.routeMessageClientId) this.readingPosition.unrestricted = true;
+    const visible = this.readingPosition.visible(source, HISTORY_PAGE_LIMIT);
+    if (this.readingPosition.hidden > 0) this.hasOlderMessages = true;
+    let messages = appendAutoResumePendingMessage(visible, projection.autoResumePending);
     const deliveredClientIds = new Set<string>();
-    for (let i = 0; i < messages.length; i++) {
-      if (messages[i].clientId.length > 0) deliveredClientIds.add(messages[i].clientId);
+    for (let i = 0; i < source.length; i++) {
+      if (source[i].clientId.length > 0) deliveredClientIds.add(source[i].clientId);
     }
     this.reconcilingDeliveredClientIds = true;
     try {
@@ -5758,8 +5791,7 @@ export struct TaskPageContent {
     if (this.sessionOpenResolved && !this.loadFailed && this.cachedReadingAnchor) {
       const anchor = this.cachedReadingAnchor;
       this.cachedReadingAnchor = '';
-      if (!this.routeMessageClientId && (taskReadingTailAdvanced(this.readingPosition.tail, this.readingTail)
-        || this.renderItemIndexContainingAnchor(anchor) < 0)) {
+      if (!this.routeMessageClientId && this.renderItemIndexContainingAnchor(anchor) < 0) {
         this.readingPosition.anchor = '';
         this.initialScrolled = false;
         this.historyReviewIntent = false;
@@ -5901,6 +5933,11 @@ export struct TaskPageContent {
     if (!this.paneActive) return;
     const target = this.routeMessageClientId;
     if (target.length === 0) return;
+    if (this.readingPosition.hidden) {
+      this.readingPosition.unrestricted = true;
+      this.refreshItems();
+      if (this.routeMessageClientId !== target) return;
+    }
     const index = this.messageRenderIndex(target);
     if (index >= 0) {
       const nested = this.items[index].type !== 'message';
@@ -6752,7 +6789,7 @@ export struct TaskPageContent {
     return '系统';
   }
 
-  private jumpToLatest(animated: boolean = true): void {
+  private jumpToLatest(animated: boolean = true, opening: boolean = false): void {
     if (!this.paneActive) return;
     const reply = this.latestAnchorableReply();
     this.explicitReplyBottomKey = reply >= 0 ? this.items[reply].key : '';
@@ -6773,7 +6810,7 @@ export struct TaskPageContent {
     this.followScrollGeneration += 1;
     this.followScrollScheduled = false;
     this.followScrollTrailingRequested = false;
-    if (this.readMessageListMounted && !this.paneResumePending && (this.items.length > 0 || this.queueBubbles.length > 0)) {
+    if (this.readMessageListMounted && (opening || !this.paneResumePending) && (this.items.length > 0 || this.queueBubbles.length > 0)) {
       this.listScroller.scrollToIndex(this.bottomSentinelListIndex(), animated, ScrollAlign.END);
     }
   }
@@ -6964,8 +7001,7 @@ export struct TaskPageContent {
     }
     if (this.restoreReadingPending) {
       const confirmed = this.sessionOpenResolved && !this.loadFailed;
-      const advanced = confirmed && taskReadingTailAdvanced(this.readingPosition.tail, this.readingTail);
-      const index = advanced ? -1 : this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
+      const index = this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
       if (index >= 0) {
         this.restoreReadingPending = false;
         this.initialScrolled = true;
@@ -6973,7 +7009,7 @@ export struct TaskPageContent {
         this.followingLatest = false;
         this.historyReviewIntent = true;
         this.cachedReadingAnchor = confirmed ? '' : this.readingPosition.anchor;
-        this.hasNewMessages = false;
+        this.hasNewMessages = confirmed && taskReadingTailAdvanced(this.readingPosition.tail, this.readingTail);
         const generation = this.initialScrollGeneration;
         const gesture = this.followScrollGeneration;
         const anchor = this.readingPosition.anchor;
@@ -7117,15 +7153,16 @@ export struct TaskPageContent {
       this.followScrollTrailingRequested = false;
       this.historyReviewIntent = true;
     }
-    const requestCursor = oldestMessageCursor(
-      AppServices.instance.messages.getMessages(this.sessionId, this.deviceId));
+    const requestCursor = this.readingPosition.hidden ? this.readingPosition.firstId : oldestMessageCursor(msgs);
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const deviceId = this.deviceId;
     const sessionId = this.sessionId;
     this.historyLastAttemptCursor = requestCursor;
     this.loadingOlder = true;
     const sendRevision = this.sendTail.revision;
-    AppServices.instance.messages.loadOlder(deviceId, sessionId).then((added: number) => {
+    const cached = this.readingPosition.revealEarlier(HISTORY_PAGE_LIMIT);
+    const page = cached ? Promise.resolve(cached) : AppServices.instance.messages.loadOlder(deviceId, sessionId);
+    page.then((added: number) => {
       if (!this.isCurrentPageLifecycle(lifecycleGeneration) || sendRevision !== this.sendTail.revision) return;
       // 网络等待期间用户仍可能滚动；必须在响应落地、刷新投影前采集此刻的阅读点，
       // 不能用发请求时的旧位置把用户拉回去。
@@ -7235,7 +7272,7 @@ export struct TaskPageContent {
     // 历史浏览采用电平触发：滚动回调、惯性滚动结束后的回调和 prepend 布局回调
     // 都可以重新评估。loadingOlder 与真实游标去重负责防止重复请求，不再要求请求
     // 必须发生在手指仍按住屏幕的那一帧。
-    const firstCursor = oldestMessageCursor(
+    const firstCursor = this.readingPosition.hidden ? this.readingPosition.firstId : oldestMessageCursor(
       AppServices.instance.messages.getMessages(this.sessionId, this.deviceId));
     if (this.routeMessageClientId.length > 0 || !shouldAutoLoadEarlier(
       this.historyReviewIntent,
@@ -19321,6 +19358,7 @@ export struct TaskPageContent {
 @Component
 struct TaskPage {
   @State viewportWidth: number = 0;
+  private readingVisit: number = nextTaskReadingVisit();
   @State routeDevice: string = '';
   @State private voicePageVisible: boolean = true;
 
@@ -19525,7 +19563,7 @@ struct TaskPage {
   build() {
     Column() {
       OrcaTaskDetail({
-        paneDeviceId: this.routeDevice, paneSessionId: this.routeSession, paneMessageClientId: this.routeMessage,
+        paneMessageRevision: this.readingVisit, paneDeviceId: this.routeDevice, paneSessionId: this.routeSession, paneMessageClientId: this.routeMessage,
         paneActive: this.voicePageVisible,
         paneKeyboardInset: this.keyboardHeight, allowSideBySide: this.auxSideBySide(),
         onBack: (): void => {
@@ -19721,6 +19759,7 @@ export struct OrcaTaskDetail {
 
   captureSplitPresentation(): TaskSplitDetailPresentation {
     const snapshot = new PartnerPresentation();
+    snapshot.readingVisit = this.paneMessageRevision;
     snapshot.panel = this.aux.content;
     snapshot.folder = this.folder;
     snapshot.partnerKind = this.partnerKind();
@@ -20306,7 +20345,7 @@ export struct OrcaTaskDetail {
       new PanelEntry(worker.id, this.workerPanelName(worker), $r('sys.symbol.person_2'),
         (): void => this.selectWorker(worker.id), undefined, this.workerStatus(worker)));
     if (this.aux.content === 'side') return this.sideIds.map((id: string, index: number): PanelEntry =>
-      new PanelEntry(id, AppServices.instance.tasks.findSessionById(id, this.paneDeviceId)?.title ||
+      new PanelEntry(id, this.sideIds.length === 1 ? this.label('v142_side_title') :
         this.label('v163_side_item', index + 1), $r('sys.symbol.ellipsis_message'), (): void => this.showSideChat(id)));
     if (this.partnerKind()) return this.partnerTabs().map((row: PartnerPanelRow): PanelEntry =>
       new PanelEntry(JSON.stringify([row.deviceId, row.sessionId]), row.title || this.label('link162_indexTitle'),
@@ -20560,6 +20599,7 @@ export struct OrcaTaskDetail {
         ForEach(this.partnerSelection(), (row: PartnerPanelRow) => {
           TaskPageContent({
             paneDeviceId: row.deviceId, paneSessionId: row.sessionId,
+            paneMessageRevision: this.paneMessageRevision, readingPane: 'partner',
             onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
             paneActive: this.paneActive, standaloneDetail: !this.sideBySide(),
             archiveUndoInList: true, archiveSelected: false, paneSurface: this.auxPaneSurface(),
@@ -20575,6 +20615,7 @@ export struct OrcaTaskDetail {
         ForEach([this.sideId], (id: string) => {
           TaskPageContent({
             paneDeviceId: this.paneDeviceId, paneSessionId: id,
+            paneMessageRevision: this.paneMessageRevision, readingPane: 'side',
             onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
             paneActive: this.paneActive, standaloneDetail: !this.sideBySide(),
             archiveUndoInList: true, archiveSelected: false,
@@ -20601,6 +20642,7 @@ export struct OrcaTaskDetail {
           ForEach(this.selected, (worker: OrcaWorker) => {
             TaskPageContent({
               paneDeviceId: worker.deviceId, paneSessionId: worker.sessionId,
+              paneMessageRevision: this.paneMessageRevision, readingPane: 'worker',
               archiveUndoInList: true, archiveSelected: false,
               paneActive: this.paneActive && this.workerVisible(),
               standaloneDetail: !this.sideBySide(),

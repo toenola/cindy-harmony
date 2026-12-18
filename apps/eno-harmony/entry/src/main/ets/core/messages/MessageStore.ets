@@ -99,7 +99,7 @@ const TAG = 'CindyMsg';
 
 // 与 Mobile/iOS 的会话历史页一致；Device Link 帧过大时 requestMessagesList
 // 会按 80 → 40 → 20 → 10 → 5 → 1 自动降档。
-const HISTORY_PAGE_LIMIT = 80;
+export const HISTORY_PAGE_LIMIT = 80;
 /** 对齐 Mobile：连续正文增量按两帧左右合并，避免每个 token 都重建整棵消息树。 */
 export const TEXT_DELTA_BATCH_INTERVAL_MS = 32;
 /** 进程内保留更多已上翻历史；超限时按最近访问淘汰整个非活动会话。 */
@@ -632,6 +632,15 @@ export class MessageStore {
       this.projectedHistoryGaps.clear();
     }
     this.sessionMessageCache.setAccountScope(accountId);
+  }
+
+  prepareLatestWindow(deviceId: string, sessionId: string, lease: number): void {
+    if (this.cachedDeviceBySession.get(sessionId) !== deviceId || this.subscribed.has(sessionId)) return;
+    const key = JSON.stringify([deviceId, sessionId]);
+    for (const entry of this.residentCacheLeases.entries()) {
+      if (entry[0] !== lease && entry[1] === key) return;
+    }
+    this.compactSessionWindowOnLeave(sessionId);
   }
 
   retainResidentSession(deviceId: string, sessionId: string): number {
@@ -1499,12 +1508,19 @@ export class MessageStore {
   private compactSessionWindowOnLeave(sessionId: string): void {
     const current = this.messagesBySession.get(sessionId);
     if (current === undefined || current.length <= HISTORY_PAGE_LIMIT) return;
+    if (this.pendingStreamingProjectionKeysBySession.has(sessionId) ||
+      current.some((row: RemoteMessage): boolean => row.isStreaming)) return;
     const trimmed = trimMessageWindow(current, HISTORY_PAGE_LIMIT);
     if (trimmed.length === current.length) return;
     // 窗口被裁剪后覆盖范围不再连续，必须让 gap healing 重新判定。
     this.historyCoverageBySession.delete(sessionId);
     this.hasMoreBySession.set(sessionId, true);
     this.messagesBySession.set(sessionId, trimmed);
+    this.projectedHistoryGaps.delete(sessionId);
+    if (!this.historyProjectionSourceIds.has(sessionId)) return;
+    const first = trimmed.find((row: RemoteMessage): boolean => !row.localOnly && !row.isStreaming);
+    if (first) this.historyViews.replaceCursor(this.cachedDeviceBySession.get(sessionId) ?? '', sessionId,
+      projectedHistorySourceId(first));
   }
 
   /** 生成本端唯一的 transcript clientId；不依赖额外原生 UUID API。 */

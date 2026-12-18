@@ -24,6 +24,7 @@ export function orcaLeadPaneWidth(width: number, fraction: number): number {
  */
 /** In-memory presentation only. Draft text and attachment data stay in ComposerDraftStore. */
 export class TaskSplitDetailPresentation {
+  readingVisit: number = 0;
   panel: string = '';
   accountEpoch: number = -1;
   deviceId: string = '';
@@ -291,4 +292,11 @@ export function taskHeaderTitleInsets(
     insets.right = trailing;
   }
   return insets;
+}
+
+
+let readingVisitSequence: number = 0;
+
+export function nextTaskReadingVisit(): number {
+  return ++readingVisitSequence;
 }

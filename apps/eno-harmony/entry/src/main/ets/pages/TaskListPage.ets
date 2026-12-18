@@ -137,6 +137,7 @@ import { NewSessionPageContent } from './NewSessionPage';
 import {
   consumeTaskSplitRouteSelection,
   taskDetailKeyboardInset,
+  nextTaskReadingVisit,
   taskPaneLayout,
   TaskPaneLayout,
   TaskSplitDetailPresentation,
@@ -650,7 +651,7 @@ struct TaskListPage {
       if (presentation.panel) this.expandedAuxByPane.set(key, presentation.workerExpanded);
       else this.expandedAuxByPane.delete(key);
     }
-    this.setSelectedTask(selection.deviceId, selection.sessionId, selection.messageClientId);
+    this.setSelectedTask(selection.deviceId, selection.sessionId, selection.messageClientId, presentation?.readingVisit);
     this.routeSelectionKey = this.selectedTaskKey();
     this.routePresentation = presentation;
     this.updateKeyboardAvoidance();
@@ -1329,7 +1330,7 @@ struct TaskListPage {
     }
   }
 
-  private setSelectedTask(deviceId: string, sessionId: string, messageClientId: string): void {
+  private setSelectedTask(deviceId: string, sessionId: string, messageClientId: string, visit?: number): void {
     if (AppServices.instance.taskAccountTransition.active) return;
     this.routeSelectionKey = '';
     this.routePresentation = undefined;
@@ -1339,7 +1340,7 @@ struct TaskListPage {
     this.selectedSessionDeviceId = deviceId;
     this.selectedSessionId = sessionId;
     this.selectedMessageClientId = messageClientId;
-    this.selectedMessageRevision += 1;
+    this.selectedMessageRevision = visit ?? nextTaskReadingVisit();
     this.rememberSelectedTask();
   }
 
