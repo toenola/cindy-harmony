@@ -92,6 +92,7 @@ struct WorkdirTitle {
         .fontColor($r('app.color.text_primary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .wordBreak(WordBreak.BREAK_ALL)
         .constraintSize({ maxWidth: "calc(100% - " + UI_FONT_SECONDARY + " - " + UI_SPACE_TIGHT + "vp)" })
       SymbolGlyph($r('sys.symbol.chevron_down'))
         .fontSize(UI_FONT_SECONDARY).flexShrink(0)
