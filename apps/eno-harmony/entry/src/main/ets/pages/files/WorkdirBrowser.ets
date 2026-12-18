@@ -36,7 +36,6 @@ import { AppServices } from '../../core/AppServices';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { WorkdirEntry, WorkdirReadFence, WorkdirRequest, WorkdirWatchDebounce, workdirEntries, workdirListRequest, workdirName, workdirParent } from '../../core/files/WorkdirFiles';
 
-/** 网格里每个条目的视觉框：文件夹图标、文件图标、内容摘要卡片和图片缩略图都占同样大小，保证对齐。 */
 const THUMB_WIDTH = 76;
 const THUMB_HEIGHT = 96;
 
@@ -53,6 +52,53 @@ function workdirSizeLabel(bytes: number): string {
 
 @Builder
 function emptyWorkdirAction() {
+}
+
+function workdirThumbHeight(row: WorkdirEntry): number {
+  return row.folder ? UI_TOUCH_TARGET_MIN : THUMB_HEIGHT;
+}
+
+@Component
+struct WorkdirTitle {
+  @Prop fullTitle: string = '';
+  @Prop name: string = '';
+  @Prop panelEmbedded: boolean = false;
+
+  onMeasureSize(_self: GeometryInfo, children: Measurable[], constraint: ConstraintSizeOptions): SizeResult {
+    const full = children[0].measure({ maxWidth: Number.MAX_SAFE_INTEGER });
+    if (full.width <= Number(constraint.maxWidth)) {
+      children[1].measure({ maxWidth: 0, maxHeight: 0 });
+      return full;
+    }
+    children[0].measure({ maxWidth: 0, maxHeight: 0 });
+    return children[1].measure(constraint);
+  }
+
+  onPlaceChildren(_self: GeometryInfo, children: Layoutable[], _constraint: ConstraintSizeOptions): void {
+    children.forEach((child: Layoutable): void => child.layout({ x: 0, y: 0 }));
+  }
+
+  @Builder
+  titleRow(full: boolean) {
+    Row({ space: UI_SPACE_TIGHT }) {
+      Text(full ? this.fullTitle : this.name)
+        .fontSize(this.panelEmbedded ? UI_FONT_TITLE_S : UI_FONT_LIST_TITLE)
+        .fontWeight(this.panelEmbedded ? FontWeight.Bold : FontWeight.Medium)
+        .fontColor($r('app.color.text_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .flexShrink(1)
+      SymbolGlyph($r('sys.symbol.chevron_down'))
+        .fontSize(UI_FONT_SECONDARY)
+        .fontColor([$r('app.color.text_secondary')])
+    }.clip(true).accessibilityLevel('no-hide-descendants')
+  }
+
+  build() {
+    ForEach([true, false], (full: boolean) => {
+      this.titleRow(full)
+    }, (full: boolean): string => full.toString())
+  }
 }
 
 @Component
@@ -995,13 +1041,12 @@ export struct WorkdirBrowser {
     return size || date || row.path;
   }
 
-  /** 网格视觉框：内容摘要卡片 / 图片缩略图 / 统一的文件夹与文件图标，尺寸一致。 */
   @Builder
   thumbFrame(row: WorkdirEntry) {
     if (!row.folder && this.thumbnail(row).startsWith('data:image/')) {
       Image(this.thumbnail(row))
         .width(THUMB_WIDTH)
-        .height(THUMB_HEIGHT)
+        .height(workdirThumbHeight(row))
         .objectFit(ImageFit.Cover)
         .borderRadius(UI_RADIUS_CONTROL)
         .border({ width: 1, color: $r('app.color.border') })
@@ -1016,7 +1061,7 @@ export struct WorkdirBrowser {
         .textAlign(TextAlign.Start)
         .align(Alignment.TopStart)
         .width(THUMB_WIDTH)
-        .height(THUMB_HEIGHT)
+        .height(workdirThumbHeight(row))
         .padding(UI_SPACE_TIGHT)
         .backgroundColor($r('app.color.bg_card'))
         .border({ width: 1, color: $r('app.color.border') })
@@ -1029,7 +1074,7 @@ export struct WorkdirBrowser {
           .fontColor([$r('app.color.text_secondary')])
       }
       .width(THUMB_WIDTH)
-      .height(THUMB_HEIGHT)
+      .height(workdirThumbHeight(row))
     }
   }
 
@@ -1186,18 +1231,8 @@ export struct WorkdirBrowser {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         } else {
           Button({ type: ButtonType.Normal }) {
-            Row({ space: UI_SPACE_TIGHT }) {
-              Text(this.headerTitle())
-                .fontSize(this.panelEmbedded ? UI_FONT_TITLE_S : UI_FONT_LIST_TITLE)
-                .fontWeight(this.panelEmbedded ? FontWeight.Bold : FontWeight.Medium)
-                .fontColor($r('app.color.text_primary'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .flexShrink(1)
-              SymbolGlyph($r('sys.symbol.chevron_down'))
-                .fontSize(UI_FONT_SECONDARY)
-                .fontColor([$r('app.color.text_secondary')])
-            }.accessibilityLevel('no-hide-descendants')
+            WorkdirTitle({ fullTitle: this.headerTitle(), name: workdirName(this.path || this.workdir),
+              panelEmbedded: this.panelEmbedded })
           }
           .buttonStyle(ButtonStyleMode.TEXTUAL).backgroundColor(Color.Transparent).padding(0)
           .focusable(true)
