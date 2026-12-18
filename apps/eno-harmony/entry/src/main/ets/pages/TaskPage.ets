@@ -53,7 +53,7 @@ import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { GlassCardStyle, LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { JumpToLatestButton } from '../components/task/JumpToLatestButton';
 import { orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
-import { canUseSideChats, sideChatErrorKey, sideChatVisibleMessages, mergeVisibleSideChats } from '../core/tasks/SideChatStore';
+import { canUseSideChats, sideChatErrorKey, sideChatVisibleMessages, mergeVisibleSideChats, truncateSideChatQuote } from '../core/tasks/SideChatStore';
 import { closeSideChat, SideChatCloseOptions } from '../core/tasks/SideChatClose';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
 import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, QUESTION_FILTER_MINE_KEY, READING_SIZE_KEY, readingFont, readingMultiplier,
@@ -9689,7 +9689,7 @@ export struct TaskPageContent {
       if (!this.isCurrentPresentationScope(scope)) return;
       if (quoteText) {
         const draft = emptyComposerDocument();
-        draft.nodes.push(quoteNode(quoteText.length > 4000 ? quoteText.slice(0, 4000) + '…' : quoteText));
+        draft.nodes.push(quoteNode(truncateSideChatQuote(quoteText)));
         app.composerDrafts.save(child.id, draft, scope.deviceId);
       }
       this.collapseComposerSurface();
@@ -18073,7 +18073,7 @@ export struct TaskPageContent {
   private sideChatQuote(): string {
     const item = this.messageActionItem();
     const parent = this.session();
-    if (!this.onSideList || !parent || parent.status !== 'active' || (parent.source === 'side-chat' && !parent.sideChatPromoted)
+    if (!this.onSideList || !parent || parent.status !== 'active' || parent.source === 'side-chat'
       || !canUseSideChats(parent, this.deviceId) || !item || item.kind !== 'assistant' || !item.isTurnFinalAssistant
       || item.message?.isStreaming) return '';
     const text = richAnswerText(item.body);
@@ -20085,7 +20085,7 @@ export struct OrcaTaskDetail {
     const ids = this.sideIds.filter((id: string): boolean => {
       const row = tasks.findSessionById(id, this.paneDeviceId);
       return row?.source === 'side-chat' && row.parentSessionId === this.paneSessionId
-        && (row.status === 'active' || row.status === 'archived');
+        && row.status === 'active';
     });
     if (ids.length === this.sideIds.length) return;
     this.sideIds = ids;

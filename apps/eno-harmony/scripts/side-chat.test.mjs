@@ -11,7 +11,7 @@ let ids=0;const warnings=[];
 const sources=['core/tasks/ModelSpeed.ets','core/tasks/TaskModels.ets','core/shared-tasks/SharedTaskModels.ets',
  'core/shared-tasks/SharedTaskScope.ets','core/tasks/TaskFork.ets','core/tasks/SideChatClose.ets','core/tasks/SideChatStore.ets'].map(strip).join('\n');
 const api=Function('normalizeTaskTags','util','WorkspacePreferenceStorage','DlInvokeOptions','unwrapInvokeResult','hilog','REQUEST_TIMEOUT_MS',stripTypeScriptTypes(sources)+
- ';return {SideChatStore,SideChatCloseOptions,closeSideChat,deleteUnpromotedSideChat,RemoteSession,canUseSideChats,sideChatVisibleMessages,mergeVisibleSideChats,sideChatErrorKey,sharedTaskGuestPeerKey};')(
+ ';return {truncateSideChatQuote,SideChatStore,SideChatCloseOptions,closeSideChat,deleteUnpromotedSideChat,RemoteSession,canUseSideChats,sideChatVisibleMessages,mergeVisibleSideChats,sideChatErrorKey,sharedTaskGuestPeerKey};')(
  normalizeTaskTags,{generateRandomUUID:()=>`child-${++ids}`},Memory,class{},x=>x,{warn:(...v)=>warnings.push(v)},30_000);
 const {SideChatStore,SideChatCloseOptions,closeSideChat,RemoteSession}=api;
 const child=extra=>Object.assign(new RemoteSession(),{id:'c',parentSessionId:'p',status:'active',source:'side-chat'},extra);
@@ -152,7 +152,8 @@ test('only a finished main task reply with copyable text can start a quoted side
  page.session=()=>child();
  assert.equal(page.sideChatQuote(),'');
  page.session=()=>child({sideChatPromoted:true});
- assert.equal(page.sideChatQuote(),'Reply');
+ assert.equal(page.sideChatQuote(),'');
+ page.session=()=>parent;
  page.onSideList=undefined;
  assert.equal(page.sideChatQuote(),'');
 });
@@ -215,10 +216,11 @@ test('an interrupted close can restore a cached pending draft and close it again
 test('new side chat stores the truncated quote on the child before opening its pane',async()=>{
  const calls=[];
  const app={sideChats:{create:async()=>child()},composerDrafts:{save:(id,draft,device)=>calls.push([id,draft,device])}};
- const Page=Function('AppServices','canUseSideChats',stripTypeScriptTypes(strip('core/messages/ComposerDocument.ets')+
-  'class Page{'+extract('createSideChat')+'}')+';return Page;')({instance:app},api.canUseSideChats);
+ const Page=Function('AppServices','canUseSideChats','truncateSideChatQuote',stripTypeScriptTypes(strip('core/messages/ComposerDocument.ets')+
+  'class Page{'+extract('createSideChat')+'}')+';return Page;')({instance:app},api.canUseSideChats,api.truncateSideChatQuote);
  const page=Object.assign(new Page(),{deviceId:'pc',session:()=>fixture().parent,presentationScope:()=>({deviceId:'pc'}),
   isCurrentPresentationScope:()=>true,collapseComposerSurface:()=>{},onShowSide:id=>calls.push(id)});
+ assert.equal(api.truncateSideChatQuote('a'.repeat(4000)),'a'.repeat(4000));
  await page.createSideChat('a'.repeat(4001));
  assert.equal(calls[0][0],'c');
  assert.equal(calls[0][1].nodes.length,1);
@@ -263,7 +265,7 @@ test('discard removes the parent list receipt instead of retaining the old optim
 });
 
 test('side chat numbering follows host order, then saved pending order without duplicates',()=>{
- const rows=[child({id:'z'}),child({id:'a',status:'archived'}),child({id:'other',parentSessionId:'other'}),
+ const rows=[child({id:'z'}),child({id:'archived',status:'archived'}),child({id:'a'}),child({id:'other',parentSessionId:'other'}),
   child({id:'gone',status:'deleted'}),child({id:'b',pendingLocalCreation:true}),child({id:'c',pendingLocalCreation:true})];
  const tabs=api.mergeVisibleSideChats(rows,rows.slice().reverse(),'p');
  assert.deepEqual(tabs.map(row=>row.id),['z','a','b','c']);
@@ -351,4 +353,19 @@ test('a late list reply preserves a newly opened child and cannot restore a clos
  finish([child({id:'closed'}),child({id:'first'})]);
  await load;
  assert.deepEqual(ids,['first','new']);
+});
+
+test('archiving the last visible side chat removes its tab and collapses the open pane',()=>{
+ const app={tasks:{findSessionById:()=>child({status:'archived'})}};
+ const Page=Function('AppServices',stripTypeScriptTypes(strip('pages/TaskAuxPaneState.ets')+
+  'class Page{'+extract('syncSideMembership')+extract('setAux')+'}')+';return Page;')({instance:app});
+ const events=[];
+ const page=Object.assign(new Page(),{paneSessionId:'p',paneDeviceId:'pc',sideIds:['c'],sideId:'c',
+  aux:{content:'side',expanded:true},closeCollaborationWorkerSheet:()=>{},
+  getUIContext:()=>({getFocusController:()=>({clearFocus:()=>{}})}),
+  onAuxPaneChange:(open,expanded)=>events.push([open,expanded])});
+ page.syncSideMembership();
+ assert.deepEqual(page.sideIds,[]);
+ assert.equal(page.sideId,'');
+ assert.deepEqual(events,[[false,false]]);
 });
