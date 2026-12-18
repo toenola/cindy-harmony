@@ -2521,6 +2521,42 @@
       "value": "Partage retiré"
     },
     {
+      "name": "v163_side_ask",
+      "value": "Demander dans une conversation annexe"
+    },
+    {
+      "name": "v163_side_item",
+      "value": "Conversation annexe %d"
+    },
+    {
+      "name": "v163_side_from",
+      "value": "Depuis « %s »"
+    },
+    {
+      "name": "v163_side_main",
+      "value": "Tâche principale"
+    },
+    {
+      "name": "v163_aux_resize",
+      "value": "Faire glisser pour redimensionner le volet latéral"
+    },
+    {
+      "name": "v163_aux_widen",
+      "value": "Élargir le volet latéral"
+    },
+    {
+      "name": "v163_aux_narrow",
+      "value": "Rétrécir le volet latéral"
+    },
+    {
+      "name": "v163_aux_expand",
+      "value": "Agrandir le volet latéral"
+    },
+    {
+      "name": "v163_aux_collapse",
+      "value": "Replier le volet latéral"
+    },
+    {
       "name": "v142_side_title",
       "value": "Conversations annexes"
     },

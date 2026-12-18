@@ -1,5 +1,6 @@
 // Production state machines, with device-link/storage adapters only. No host or model writes.
 import test from 'node:test';
+import { normalizeTaskTags } from '../entry/src/main/ets/core/tasks/homeActions.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
@@ -9,9 +10,9 @@ class Memory{data=new Map();async get(k,d){return this.data.get(k)??d;}async set
 let ids=0;const warnings=[];
 const sources=['core/tasks/ModelSpeed.ets','core/tasks/TaskModels.ets','core/shared-tasks/SharedTaskModels.ets',
  'core/shared-tasks/SharedTaskScope.ets','core/tasks/TaskFork.ets','core/tasks/SideChatClose.ets','core/tasks/SideChatStore.ets'].map(strip).join('\n');
-const api=Function('util','WorkspacePreferenceStorage','DlInvokeOptions','unwrapInvokeResult','hilog','REQUEST_TIMEOUT_MS',stripTypeScriptTypes(sources)+
- ';return {SideChatStore,SideChatCloseOptions,closeSideChat,deleteUnpromotedSideChat,RemoteSession,canUseSideChats,sideChatMenuAction,sideChatVisibleMessages,sideChatParentSessionId,mergeVisibleSideChats,sideChatErrorKey,sharedTaskGuestPeerKey};')(
- {generateRandomUUID:()=>`child-${++ids}`},Memory,class{},x=>x,{warn:(...v)=>warnings.push(v)},30_000);
+const api=Function('normalizeTaskTags','util','WorkspacePreferenceStorage','DlInvokeOptions','unwrapInvokeResult','hilog','REQUEST_TIMEOUT_MS',stripTypeScriptTypes(sources)+
+ ';return {SideChatStore,SideChatCloseOptions,closeSideChat,deleteUnpromotedSideChat,RemoteSession,canUseSideChats,sideChatVisibleMessages,mergeVisibleSideChats,sideChatErrorKey,sharedTaskGuestPeerKey};')(
+ normalizeTaskTags,{generateRandomUUID:()=>`child-${++ids}`},Memory,class{},x=>x,{warn:(...v)=>warnings.push(v)},30_000);
 const {SideChatStore,SideChatCloseOptions,closeSideChat,RemoteSession}=api;
 const child=extra=>Object.assign(new RemoteSession(),{id:'c',parentSessionId:'p',status:'active',source:'side-chat'},extra);
 function closing(extra={}){
@@ -121,9 +122,8 @@ test('late response after account switch never writes the new account task store
  const f=fixture();let finish;const wait=new Promise(r=>finish=r);f.setHandler(async(c,[q])=>{await wait;return child({id:q.childId});});
  const preview=await f.store.create(f.parent,'pc',true);f.rows.clear();f.setOwner('new-account');finish();await tick();assert.equal(f.rows.size,0);
 });
-test('eligibility, menu action and inherited history boundary follow Mobile',()=>{
- const f=fixture();assert.ok(api.canUseSideChats(f.parent,'pc'));assert.equal(api.sideChatMenuAction(f.parent),'create');
- assert.equal(api.sideChatMenuAction(child()),'picker');assert.equal(api.sideChatMenuAction({...f.parent,status:'archived'}),'picker');
+test('eligibility and inherited history boundary follow Mobile',()=>{
+ const f=fixture();assert.ok(api.canUseSideChats(f.parent,'pc'));
  for(const patch of [{source:'bot'},{source:'review'},{pendingLocalCreation:true},{remoteHostId:'ssh'}])assert.equal(api.canUseSideChats({...f.parent,...patch},'pc'),false);
  assert.equal(api.canUseSideChats(f.parent,api.sharedTaskGuestPeerKey('task','member','pc')),false);
  const rows=[{createdAt:'2026-01-01T00:00:00Z'},{createdAt:'2026-01-02T00:00:00Z'}];
@@ -131,17 +131,30 @@ test('eligibility, menu action and inherited history boundary follow Mobile',()=
 });
 function extract(name){const s=read('pages/TaskPage.ets'),start=s.search(new RegExp('  private (?:async )?'+name+'\\('));assert.notEqual(start,-1);return s.slice(start,s.indexOf('\n  }',start)+4);}
 test('actual page blocks all remote session startup until optimistic side chat is confirmed',()=>{
- let session=child({pendingLocalCreation:true}),starts=0;const app={newSessionCreations:{getTask:()=>undefined,getRecoveryPresentation:()=>undefined,shouldBlockSessionSync:()=>false}};
+ let session=child({pendingLocalCreation:true}),starts=0;const app={newSessionCreations:{takeOrcaFailure:()=>'',getTask:()=>undefined,getRecoveryPresentation:()=>undefined,shouldBlockSessionSync:()=>false}};
  const Page=Function('AppServices',stripTypeScriptTypes('class Page{'+extract('refreshNewSessionCreation')+'}')+';return Page;')({instance:app});
  const page=Object.assign(new Page(),{sessionId:'c',session:()=>session,v12String:k=>k,startSessionSyncOnce:()=>starts++});
  page.refreshNewSessionCreation();assert.equal(starts,0);assert.equal(page.newSessionCreationStatus,'running');session.sideChatCreationError='failed';
  page.refreshNewSessionCreation();assert.equal(starts,0);assert.equal(page.newSessionCreationStatus,'create-failed');
  session=child();page.refreshNewSessionCreation();assert.equal(starts,1);assert.equal(page.newSessionCreationStatus,'');
 });
-test('actual active-main menu opens creation directly; archived/child task opens picker',async()=>{
- const Page=Function('canUseSideChats','sideChatMenuAction','AppServices',stripTypeScriptTypes('class Page{'+extract('handleSideChatMenu')+'}')+';return Page;')(api.canUseSideChats,api.sideChatMenuAction,{instance:{client:{getStatus:()=> 'online'}}});
- let creates=0,pickers=0,session=fixture().parent;const page=Object.assign(new Page(),{deviceId:'pc',session:()=>session,sideChatBusy:false,
- createSideChat:async()=>creates++,openSideChatPicker:()=>pickers++});await page.handleSideChatMenu();session={...session,status:'archived'};await page.handleSideChatMenu();session=child();await page.handleSideChatMenu();assert.deepEqual([creates,pickers],[1,2]);
+test('only a finished main task reply with copyable text can start a quoted side chat',()=>{
+ const Page=Function('canUseSideChats','richAnswerText',stripTypeScriptTypes('class Page{'+extract('sideChatQuote')+'}')+';return Page;')(api.canUseSideChats,text=>text);
+ const parent=fixture().parent;
+ const item={kind:'assistant',body:'Reply',isTurnFinalAssistant:true,message:{isStreaming:false}};
+ const page=Object.assign(new Page(),{deviceId:'pc',session:()=>parent,onSideList:()=>{},messageActionItem:()=>item});
+ assert.equal(page.sideChatQuote(),'Reply');
+ for(const patch of [{kind:'user'},{isTurnFinalAssistant:false},{body:'   '},{message:{isStreaming:true}}]){
+  page.messageActionItem=()=>({...item,...patch});
+  assert.equal(page.sideChatQuote(),'');
+ }
+ page.messageActionItem=()=>item;
+ page.session=()=>child();
+ assert.equal(page.sideChatQuote(),'');
+ page.session=()=>child({sideChatPromoted:true});
+ assert.equal(page.sideChatQuote(),'Reply');
+ page.onSideList=undefined;
+ assert.equal(page.sideChatQuote(),'');
 });
 test('offline discovery restores failed drafts locally without invoking any host create',async()=>{
  const f=fixture();f.setHandler(async()=>{throw Error('[DEVICE_OFFLINE]');});const preview=await f.store.create(f.parent,'pc',true);await tick();
@@ -199,19 +212,22 @@ test('an interrupted close can restore a cached pending draft and close it again
  assert.deepEqual(await fixture(f.memory).store.pending(f.parent,'pc'),[]);
 });
 
-test('closing returns to the correct parent even when its route is absent', async () => {
- const Page=Function('recordOrEmpty','readStr',stripTypeScriptTypes('class Page{'
-  +extract('navigateToSideChatParent')+'}')+';return Page;')(x=>x??{},(x,k)=>x[k]);
- for (const states of [[],[{index:1,params:{deviceId:'pc',sessionId:'p'}}],
-  [{index:1,params:{deviceId:'other',sessionId:'p'}}]]) {
-  const calls=[];
-  const page=Object.assign(new Page(),{collapseComposerSurface:()=>{},
-   getUIContext:()=>({getRouter:()=>({getState:()=>({index:2}),getStateByUrl:()=>states,
-    back:i=>calls.push(i),replaceUrl:async r=>calls.push(r)})})});
-  await page.navigateToSideChatParent({deviceId:'pc'},'p');
-  assert.deepEqual(calls,states[0]?.params.deviceId==='pc'?[1]:
-   [{url:'pages/TaskPage',params:{deviceId:'pc',sessionId:'p'}}]);
- }
+test('new side chat stores the truncated quote on the child before opening its pane',async()=>{
+ const calls=[];
+ const app={sideChats:{create:async()=>child()},composerDrafts:{save:(id,draft,device)=>calls.push([id,draft,device])}};
+ const Page=Function('AppServices','canUseSideChats',stripTypeScriptTypes(strip('core/messages/ComposerDocument.ets')+
+  'class Page{'+extract('createSideChat')+'}')+';return Page;')({instance:app},api.canUseSideChats);
+ const page=Object.assign(new Page(),{deviceId:'pc',session:()=>fixture().parent,presentationScope:()=>({deviceId:'pc'}),
+  isCurrentPresentationScope:()=>true,collapseComposerSurface:()=>{},onShowSide:id=>calls.push(id)});
+ await page.createSideChat('a'.repeat(4001));
+ assert.equal(calls[0][0],'c');
+ assert.equal(calls[0][1].nodes.length,1);
+ assert.equal(calls[0][1].nodes[0].type,'quote');
+ assert.equal(calls[0][1].nodes[0].text,'a'.repeat(4000)+'…');
+ assert.equal(calls[0][2],'pc');
+ assert.equal(calls[1],'c');
+ await page.createSideChat();
+ assert.deepEqual(calls.slice(2),['c']);
 });
 
 test('confirmed side-chat startup restores and releases deferred input only after readiness', () => {
@@ -221,7 +237,7 @@ test('confirmed side-chat startup restores and releases deferred input only afte
   shouldDeferNewInput:()=>queued,enableDeferredDispatch:(_device,session)=>calls.push(session.id),
   refresh:async()=>{}};
  const app={auth:{sessionEpoch:1},inputQueue:queue,interactions:{activateSession:()=>{},refreshPending:async()=>{}},
-  goals:{refresh:async()=>{}},newSessionCreations:{getTask:()=>undefined,getRecoveryPresentation:()=>undefined,shouldBlockSessionSync:()=>false}};
+  goals:{refresh:async()=>{}},newSessionCreations:{takeOrcaFailure:()=>'',getTask:()=>undefined,getRecoveryPresentation:()=>undefined,shouldBlockSessionSync:()=>false}};
  const Page=Function('AppServices',stripTypeScriptTypes('class Page{'+extract('refreshNewSessionCreation')
   +extract('startSessionSyncOnce')+extract('shouldDeferComposerSend')+'}')+';return Page;')({instance:app});
  const page=Object.assign(new Page(),{deviceId:'pc',sessionId:'c',paneActive:true,paneAccountEpoch:1,
@@ -241,21 +257,98 @@ test('discard removes the parent list receipt instead of retaining the old optim
  f.rows.set('pc:sibling',sibling);
  const previous=api.mergeVisibleSideChats([sibling],[...f.rows.values()],f.parent.id);
  assert.equal(previous.length,2);
- assert.equal(api.sideChatParentSessionId(draft,draft.id),f.parent.id);
  await f.store.discard(draft,'pc');
  assert.deepEqual(api.mergeVisibleSideChats(previous,[...f.rows.values()],f.parent.id).map(row=>row.id),['sibling']);
  assert.deepEqual(await f.store.pending(f.parent,'pc'),[]);
 });
 
-test('resident Pi plugin detail delegates both child and parent selection to its pane host', async () => {
- const Page=Function(stripTypeScriptTypes('class Page{'+extract('openSideChat')
-  +extract('navigateToSideChatParent')+'}')+';return Page;')();
- const selected=[];
- const scope={deviceId:'pc',sessionId:'p'};
- const page=Object.assign(new Page(),{sessionId:'p',presentationScope:()=>scope,
-  collapseComposerSurface:()=>{},onSelectSideChat:(device,id)=>selected.push([device,id]),
-  getUIContext:()=>{throw Error('resident detail must not route');}});
- await page.openSideChat(child({id:'pi-child',agentKind:'acp',providerId:'plugin:pi'}));
- await page.navigateToSideChatParent({deviceId:'pc'},'p');
- assert.deepEqual(selected,[['pc','pi-child'],['pc','p']]);
+test('side chat numbering follows host order, then saved pending order without duplicates',()=>{
+ const rows=[child({id:'z'}),child({id:'a',status:'archived'}),child({id:'other',parentSessionId:'other'}),
+  child({id:'gone',status:'deleted'}),child({id:'b',pendingLocalCreation:true}),child({id:'c',pendingLocalCreation:true})];
+ const tabs=api.mergeVisibleSideChats(rows,rows.slice().reverse(),'p');
+ assert.deepEqual(tabs.map(row=>row.id),['z','a','b','c']);
+});
+
+test('the pane keeps each selection across content switches, restores split before dismissing, and closes to the main task',()=>{
+ const Page=Function('AppServices',stripTypeScriptTypes(strip('pages/TaskAuxPaneState.ets')+
+  'class Page{aux=new TaskAuxPaneState();'+['showSideChat','sideClosed','openWorkers','workerVisible','setAux','returnToLead','layoutChanged','leadVisible'].map(extract).join('')+
+  '}')+';return Page;')({instance:{}});
+ const events=[];
+ const page=Object.assign(new Page(),{role:'lead',allowSideBySide:true,sideIds:['one','two'],sideId:'one',
+  selected:[{id:'worker'}],getUIContext:()=>({getFocusController:()=>({clearFocus:()=>{}})}),
+  onAuxPaneChange:(open,expanded)=>events.push([open,expanded]),syncSideActivity:()=>{},
+  closeCollaborationWorkerSheet:()=>{},syncVisibleWorkerSelection:()=>{}});
+ page.openWorkers();
+ page.showSideChat('two');
+ assert.equal(page.aux.content,'side');
+ page.openWorkers();
+ assert.equal(page.aux.content,'workers');
+ assert.equal(page.selected[0].id,'worker');
+ page.showSideChat('');
+ assert.equal(page.sideId,'two');
+ page.showSideChat('');
+ assert.equal(page.aux.content,'');
+ page.showSideChat('');
+ page.setAux(new page.aux.constructor('side',true));
+ assert.equal(page.returnToLead(),true);
+ assert.equal(page.aux.content,'side');
+ assert.equal(page.returnToLead(),true);
+ assert.equal(page.returnToLead(),false);
+ assert.deepEqual(events.slice(-3),[[true,true],[true,false],[false,false]]);
+ page.showSideChat('');
+ page.setAux(new page.aux.constructor('side',true));
+ page.allowSideBySide=false;
+ page.layoutChanged();
+ assert.equal(page.leadVisible(),false);
+ assert.equal(page.aux.expanded,false);
+ page.allowSideBySide=true;
+ page.layoutChanged();
+ assert.equal(page.leadVisible(),true);
+ assert.equal(page.aux.content,'side');
+ assert.equal(page.sideId,'two');
+ page.sideClosed('two');
+ assert.deepEqual(page.sideIds,['one']);
+ assert.equal(page.aux.content,'');
+});
+
+test('divider commits a shared width and resolves each overrun only on release',()=>{
+ const view=read('pages/TaskPage.ets').split('struct TaskAuxPane {')[1];
+ const methods=['sideBySide','leadPaneWidth','resetDivider','commitWidth','dragDivider'].map(name=>{
+  const start=view.indexOf('  private '+name+'(');
+  return view.slice(start,view.indexOf('\n  }',start)+4);
+ }).join('\n');
+ const Pane=Function(stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
+  strip('pages/TaskSplitLayout.ets')+'class Pane{'+methods+'}')+';return Pane;')();
+ const events=[];
+ const pane=Object.assign(new Pane(),{open:true,allowSideBySide:true,expanded:false,widthVp:1000,
+  leadPaneFraction:0.5,dividerPreviewWidth:-1,onClose:()=>events.push('close'),onExpand:()=>events.push('expand')});
+ for(const offset of [50,-500,500]){
+  pane.dividerDragging=true;
+  pane.dividerStartWidth=pane.leadPaneWidth();
+  const before=events.length;
+  pane.dragDivider(offset,false);
+  assert.equal(events.length,before);
+  pane.dragDivider(offset,true);
+  assert.equal(pane.leadPaneWidth(),550);
+ }
+ assert.deepEqual(events,['expand','close']);
+ pane.allowSideBySide=false;
+ assert.equal(pane.sideBySide(),false);
+});
+
+test('a late list reply preserves a newly opened child and cannot restore a closed tab',async()=>{
+ let finish;
+ const pending=new Promise(resolve=>finish=resolve);
+ const app={sideChats:{list:()=>pending},tasks:{findSessionById:id=>child({id})}};
+ const Page=Function('AppServices','canUseSideChats',stripTypeScriptTypes('class Page{'+extract('loadSideChats')+
+  '}')+';return Page;')({instance:app},api.canUseSideChats);
+ let ids;
+ const page=Object.assign(new Page(),{session:()=>fixture().parent,deviceId:'pc',sideChatIds:['closed','first'],
+  sideChatLoadGeneration:0,presentationScope:()=>({deviceId:'pc'}),isCurrentPresentationScope:()=>true,
+  onSideList:rows=>{ids=rows.map(row=>row.id);}});
+ const load=page.loadSideChats();
+ page.sideChatIds=['first','new'];
+ finish([child({id:'closed'}),child({id:'first'})]);
+ await load;
+ assert.deepEqual(ids,['first','new']);
 });
