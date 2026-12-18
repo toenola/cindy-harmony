@@ -1,6 +1,6 @@
 import { UI_FONT_ACTION, UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
   UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
-import { LocalControl } from './UiSurfaceModifiers';
+import { LocalControl, surfaceSelectionFill } from './UiSurfaceModifiers';
 import { SHEET_DISABLED_OPACITY, SHEET_PRIMARY_ACTION_HEIGHT, SURFACE_DISABLED_CONTENT_OPACITY } from './UiSurfaceTokens';
 import { uiAccessibleString } from './UiAccessibility';
 
@@ -117,7 +117,7 @@ export struct UiIconButton {
   onAction: () => void = () => {};
 
   private iconTint(): Resource {
-    if (this.iconRole === 'accent' && this.actionEnabled) return $r('app.color.accent');
+    if ((this.iconRole === 'accent' || this.floatingSelected) && this.actionEnabled) return $r('app.color.accent');
     if (this.iconRole === 'danger') return $r('app.color.danger');
     if (this.iconRole === 'onMedia') return $r('app.color.chat_overlay_text');
     return $r('app.color.text_primary');
@@ -158,7 +158,7 @@ export struct UiIconButton {
         Stack({ alignContent: Alignment.Center }) {
           if (this.floatingSelected) {
             Row().width(40).height(40).borderRadius(20)
-              .backgroundColor($r('sys.color.interactive_select')).opacity(0.65)
+              .backgroundColor(surfaceSelectionFill(true))
           }
           if (this.floatingPressed && this.actionEnabled && !this.loading) {
             Row().width(40).height(40).borderRadius(20).backgroundColor($r('sys.color.interactive_click'))

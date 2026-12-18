@@ -8453,9 +8453,6 @@ export struct TaskPageContent {
           WorktreeRestoreBanner({ device: this.deviceId, task: id })
         }, (id: string): string => JSON.stringify([this.deviceId, id, this.session()?.worktreePath]))
       }
-      if (this.sideParentId) {
-        this.sideChatTabs()
-      }
       if (this.sideChatPending) {
         this.sideChatStatus()
       }
@@ -8730,7 +8727,7 @@ export struct TaskPageContent {
         content: {
           title: { mainTitle: '' },
           stackBuilder: (): void => this.titleBarContent(),
-          bottomBuilder: this.taskCreationSourceBar(),
+          bottomBuilder: this.sideChatTabsBar() ?? this.taskCreationSourceBar(),
         },
           })
           .hideBackButton(true)
@@ -9759,6 +9756,15 @@ export struct TaskPageContent {
     }.width('100%').padding({ left: 12, right: 12 })
   }
 
+  private sideChatTabsBar(): BottomBuilderParams | undefined {
+    if (!this.sideParentId || this.sideChatIds.length < 2) return undefined;
+    const bar: BottomBuilderParams = {
+      builder: (): void => this.sideChatTabs(),
+      height: UI_TOUCH_TARGET_MIN,
+    };
+    return bar;
+  }
+
   @Builder
   sideChatTabs() {
     if (this.sideChatIds.length > 1) {
@@ -9770,14 +9776,15 @@ export struct TaskPageContent {
                 SymbolGlyph($r('sys.symbol.checkmark')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.accent')])
               }
               UiActionButton({ label: $r('app.string.v163_side_item', index + 1), compact: true,
-                kind: id === this.sessionId ? UiActionKind.Primary : UiActionKind.Secondary,
                 onAction: (): void => this.onShowSide?.(id) })
-            }.backgroundColor(surfaceSelectionFill(id === this.sessionId))
+            }.padding({ left: id === this.sessionId ? UI_SPACE_INLINE : 0 })
+            .backgroundColor(surfaceSelectionFill(id === this.sessionId))
             .borderRadius(UI_RADIUS_PILL)
             .accessibilitySelected(id === this.sessionId)
           }
         }, (id: string, index: number): string => JSON.stringify([id, index]))
       }.listDirection(Axis.Horizontal).height(UI_TOUCH_TARGET_MIN).width('100%')
+      .padding({ left: 12, right: 12 })
     }
   }
 
@@ -10377,7 +10384,7 @@ export struct TaskPageContent {
             .blendMode(BlendMode.DST_IN, BlendApplyType.OFFSCREEN)
         }
         // Fade below the 56vp title slot instead of dropping the tint or blur within it.
-        .width('100%').height(94)
+        .width('100%').height(94 - (this.sideChatTabsBar() === undefined ? 0 : UI_TOUCH_TARGET_MIN))
         .position({ x: 0, y: 0 })
         .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
         .hitTestBehavior(HitTestMode.None)
