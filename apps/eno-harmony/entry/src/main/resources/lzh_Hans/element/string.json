@@ -2529,14 +2529,6 @@
       "value": "旁问 %d"
     },
     {
-      "name": "v163_side_from",
-      "value": "出自「%s」"
-    },
-    {
-      "name": "v163_side_main",
-      "value": "主差事"
-    },
-    {
       "name": "v163_aux_resize",
       "value": "拖以调旁栏之宽"
     },

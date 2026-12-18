@@ -1213,8 +1213,6 @@
     {"name": "v142_share_share_removed", "value": "Share removed"},
     {"name": "v163_side_ask", "value": "Ask in a side chat"},
     {"name": "v163_side_item", "value": "Side chat %d"},
-    {"name": "v163_side_from", "value": "From “%s”"},
-    {"name": "v163_side_main", "value": "Main session"},
     {"name": "v163_aux_resize", "value": "Drag to resize the side pane"},
     {"name": "v163_aux_widen", "value": "Widen side pane"},
     {"name": "v163_aux_narrow", "value": "Narrow side pane"},
