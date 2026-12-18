@@ -1,7 +1,7 @@
 import { ComposerInputSession } from '../core/messages/ComposerInputSession';
 import { TaskTag } from '../core/tasks/homeActions';
 import { tagCatalog, runTags } from '../core/tasks/TaskTagStore';
-import { UI_SPACE_INLINE, UI_SPACE_PAGE } from '../components/UiKit';
+import { UI_ICON_SIZE_COMPACT, UI_SPACE_INLINE, UI_SPACE_PAGE } from '../components/UiKit';
 import { PARTNER_PANEL_ROWS, PartnerPanelRow, homeTeammateKey, taskRelativeTime, taskRightStatusLabelKey } from './TaskListPresentation';
 import { WallpaperLayer } from '../components/WallpaperLayer';
 import { WallpaperStore, wallpaperKey } from '../core/settings/WallpaperStore';
@@ -835,7 +835,6 @@ export struct TaskPageContent {
   @Prop sideChatPanelOpen: boolean = false;
   @Prop sideChatRunning: boolean = false;
   @Prop sideParentId: string = '';
-  @Prop sideParentTitle: string = '';
   @Prop sideCanCreate: boolean = false;
   @Prop sideParentSupportsChildId: boolean = false;
   onSideList?: (rows: RemoteSession[], supportsId: boolean) => void;
@@ -8728,7 +8727,7 @@ export struct TaskPageContent {
         content: {
           title: { mainTitle: '' },
           stackBuilder: (): void => this.titleBarContent(),
-          bottomBuilder: this.sideChatTabsBar() ?? this.taskCreationSourceBar(),
+          bottomBuilder: this.sideParentId ? undefined : this.taskCreationSourceBar(),
         },
           })
           .hideBackButton(true)
@@ -9757,36 +9756,24 @@ export struct TaskPageContent {
     }.width('100%').padding({ left: 12, right: 12 })
   }
 
-  private sideChatTabsBar(): BottomBuilderParams | undefined {
-    if (!this.sideParentId || this.sideChatIds.length < 2) return undefined;
-    const bar: BottomBuilderParams = {
-      builder: (): void => this.sideChatTabs(),
-      height: UI_TOUCH_TARGET_MIN,
-    };
-    return bar;
-  }
-
   @Builder
   sideChatTabs() {
-    if (this.sideChatIds.length > 1) {
-      List({ space: 4, initialIndex: this.sideChatIds.indexOf(this.sessionId) }) {
-        ForEach(this.sideChatIds, (id: string, index: number) => {
-          ListItem() {
-            Row() {
-              if (id === this.sessionId) {
-                SymbolGlyph($r('sys.symbol.checkmark')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.accent')])
-              }
-              UiActionButton({ label: $r('app.string.v163_side_item', index + 1), compact: true,
-                onAction: (): void => this.onShowSide?.(id) })
-            }.padding({ left: id === this.sessionId ? UI_SPACE_INLINE : 0 })
-            .backgroundColor(surfaceSelectionFill(id === this.sessionId))
-            .borderRadius(UI_RADIUS_PILL)
-            .accessibilitySelected(id === this.sessionId)
-          }
-        }, (id: string, index: number): string => JSON.stringify([id, index]))
-      }.listDirection(Axis.Horizontal).height(UI_TOUCH_TARGET_MIN).width('100%')
-      .padding({ left: 12, right: 12 })
-    }
+    List({ space: 4, initialIndex: this.sideChatIds.indexOf(this.sessionId) }) {
+      ForEach(this.sideChatIds, (id: string, index: number) => {
+        ListItem() {
+          Row() {
+            if (id === this.sessionId) {
+              SymbolGlyph($r('sys.symbol.checkmark')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.accent')])
+            }
+            UiActionButton({ label: $r('app.string.v163_side_item', index + 1), compact: true,
+              onAction: (): void => this.onShowSide?.(id) })
+          }.padding({ left: id === this.sessionId ? UI_SPACE_INLINE : 0 })
+          .backgroundColor(surfaceSelectionFill(id === this.sessionId))
+          .borderRadius(UI_RADIUS_PILL)
+          .accessibilitySelected(id === this.sessionId)
+        }
+      }, (id: string, index: number): string => JSON.stringify([id, index]))
+    }.listDirection(Axis.Horizontal).height(UI_TOUCH_TARGET_MIN).layoutWeight(1).constraintSize({ minWidth: 0 })
   }
 
   @Builder
@@ -9809,13 +9796,8 @@ export struct TaskPageContent {
         UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.v12String('v142_side_return'),
           floating: true, onAction: (): void => this.onDetailBack?.() })
       }
-      Column() {
-        Text($r('app.string.v142_side_title')).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text($r('app.string.v163_side_from', this.sideParentTitle || this.v12String('v163_side_main')))
-          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      TaskAuxTypeMark({ glyph: $r('sys.symbol.ellipsis_message') })
+      this.sideChatTabs()
       if (this.sideCanCreate) {
         UiIconButton({ glyph: $r('sys.symbol.plus'), label: this.v12String('v142_side_create'),
           floating: true, actionEnabled: !this.sideChatBusy, onAction: (): void => { void this.createSideChat(); } })
@@ -9823,7 +9805,7 @@ export struct TaskPageContent {
       UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: this.v12String('v138_task_actions'),
         floating: true, onAction: (): void => { this.sideChatMenuOpen = true; } })
         .bindMenu(this.sideChatMenuOpen, this.sideChatMenu, uiMenuOptions(() => { this.sideChatMenuOpen = false; }))
-    }.width('100%').padding({ left: this.standaloneDetail ? 4 : 12, right: 4 })
+    }.width('100%').padding({ left: this.standaloneDetail ? 4 : UI_SPACE_INLINE, right: 4 })
   }
 
   private activePaneSheet(): string {
@@ -10385,7 +10367,7 @@ export struct TaskPageContent {
             .blendMode(BlendMode.DST_IN, BlendApplyType.OFFSCREEN)
         }
         // Fade below the 56vp title slot instead of dropping the tint or blur within it.
-        .width('100%').height(94 - (this.sideChatTabsBar() === undefined ? 0 : UI_TOUCH_TARGET_MIN))
+        .width('100%').height(94)
         .position({ x: 0, y: 0 })
         .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
         .hitTestBehavior(HitTestMode.None)
@@ -19740,7 +19722,6 @@ export struct OrcaTaskDetail {
   @State private sideId: string = '';
   @State private sideRunning: boolean = false;
   @State private supportsChildId: boolean = false;
-  @State private parentTitle: string = '';
   @State private parentActive: boolean = false;
   @State private collaborationWorkerSheet: WorkerSheetBinding | undefined = undefined;
   private workerSheetSerial: number = 0;
@@ -20080,7 +20061,6 @@ export struct OrcaTaskDetail {
   private syncSideActivity(): void {
     const tasks = AppServices.instance.tasks;
     const parent = tasks.findSessionById(this.paneSessionId, this.paneDeviceId);
-    this.parentTitle = parent?.title ?? '';
     this.parentActive = parent?.status === 'active';
     this.sideRunning = this.sideIds.some((id: string): boolean =>
       tasks.getLiveActivity(id, this.paneDeviceId)?.phase === 'running');
@@ -20196,7 +20176,7 @@ export struct OrcaTaskDetail {
           if (selected) {
             Image(builtinEngineMark(worker.agentKind))
               .width(16).height(16).objectFit(ImageFit.Contain)
-              .fillColor($r('app.color.chat_cta_text'))
+              .fillColor($r('app.color.accent'))
           } else {
             Image(builtinEngineMark(worker.agentKind))
               .width(16).height(16).objectFit(ImageFit.Contain)
@@ -20208,7 +20188,7 @@ export struct OrcaTaskDetail {
           Text('AI')
             .fontSize(uiFontSize(10))
             .fontWeight(FontWeight.Medium)
-            .fontColor(selected ? $r('app.color.chat_cta_text') : $r('app.color.text_secondary'))
+            .fontColor(selected ? $r('app.color.accent') : $r('app.color.text_secondary'))
         }
       }
       .width(18)
@@ -20262,7 +20242,7 @@ export struct OrcaTaskDetail {
       });
       const modelExtent = measure.measureTextSize({ textContent: this.workerModelSummary(worker), fontSize: UI_FONT_CAPTION });
       const labelWidth = Math.ceil(context.px2vp(Math.max(Number(textExtent.width), Number(modelExtent.width))));
-      return Math.min(WORKER_TAB_MAX_WIDTH, Math.max(UI_TOUCH_TARGET_MIN, 36 + labelWidth));
+      return Math.min(WORKER_TAB_MAX_WIDTH, Math.max(UI_TOUCH_TARGET_MIN, 36 + labelWidth + (this.workerSelected(worker) ? UI_ICON_SIZE_COMPACT : 0)));
     });
     const total = preferred.reduce((sum: number, value: number): number => sum + value, 0)
       + WORKER_TAB_GAP * (count - 1);
@@ -20351,6 +20331,9 @@ export struct OrcaTaskDetail {
     Button() {
       Row({ space: 6 }) {
         this.workerMark(this.workers[index], this.workerSelected(this.workers[index]))
+        if (this.workerSelected(this.workers[index])) {
+          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.accent')])
+        }
         if (chipWidth >= 40) {
           Column({ space: 1 }) {
             Text(this.workerTabName(this.workers[index]))
@@ -20359,14 +20342,14 @@ export struct OrcaTaskDetail {
               .fontSize(UI_FONT_SECONDARY)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.workerSelected(this.workers[index])
-                ? $r('app.color.chat_cta_text') : $r('app.color.text_primary'))
+                ? $r('app.color.accent') : $r('app.color.text_primary'))
             if (this.workerModelSummary(this.workers[index])) {
               Text(this.workerModelSummary(this.workers[index]))
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .fontSize(UI_FONT_CAPTION)
                 .fontColor(this.workerSelected(this.workers[index])
-                  ? $r('app.color.chat_cta_text') : $r('app.color.text_secondary'))
+                  ? $r('app.color.accent') : $r('app.color.text_secondary'))
             }
           }
           .layoutWeight(1)
@@ -20382,7 +20365,7 @@ export struct OrcaTaskDetail {
     .width(chipWidth)
     .height(this.workerTabHeight())
     .flexShrink(0)
-    .backgroundColor(this.workerSelected(this.workers[index]) ? $r('app.color.chat_cta') : $r('app.color.bg_chip'))
+    .backgroundColor(this.workerSelected(this.workers[index]) ? surfaceSelectionFill(true) : $r('app.color.bg_chip'))
     .border({ width: this.workerSelected(this.workers[index]) ? 0 : 1, color: $r('app.color.border') })
     .borderRadius(UI_RADIUS_PILL)
     .clip(true)
@@ -20479,7 +20462,7 @@ export struct OrcaTaskDetail {
         UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.label('v138_return_to_lead'),
           floating: true, onAction: () => this.returnToLead() })
       }
-      // 标签填充可用宽度，由标签自身的 onAreaChange 实测。
+      TaskAuxTypeMark({ glyph: $r('sys.symbol.person_line_turn_down_right_person') })
       if (this.workers.length > 0) {
         this.workerTabs()
       } else {
@@ -20499,7 +20482,7 @@ export struct OrcaTaskDetail {
     }
     .width('100%')
     .height(this.workerTabHeight())
-    .padding({ left: this.sideBySide() ? 8 : 4, right: 4 })
+    .padding({ left: this.sideBySide() ? UI_SPACE_INLINE : 4, right: 4 })
   }
 
   @Builder
@@ -20595,7 +20578,7 @@ export struct OrcaTaskDetail {
             paneActive: this.paneActive, standaloneDetail: !this.sideBySide(),
             archiveUndoInList: true, archiveSelected: false,
             paneSurface: this.auxPaneSurface(),
-            sideParentId: this.paneSessionId, sideParentTitle: this.parentTitle, sideCanCreate: this.parentActive,
+            sideParentId: this.paneSessionId, sideCanCreate: this.parentActive,
             sideParentSupportsChildId: this.supportsChildId, sideChatIds: this.sideIds,
             onShowSide: (next: string): void => this.showSideChat(next),
             onCloseSide: (closed: string): void => this.sideClosed(closed),
@@ -20687,6 +20670,20 @@ export struct OrcaTaskDetail {
     }
     .width('100%').height('100%')
     .onAreaChange((_old: Area, area: Area) => { this.widthVp = Number(area.width); })
+  }
+}
+
+@Component
+struct TaskAuxTypeMark {
+  @Require @Prop glyph: Resource;
+
+  build() {
+    SymbolGlyph(this.glyph)
+      .fontSize(UI_ICON_SIZE_COMPACT)
+      .fontColor([$r('app.color.text_secondary')])
+      .flexShrink(0)
+      .hitTestBehavior(HitTestMode.None)
+      .accessibilityLevel('no')
   }
 }
 
