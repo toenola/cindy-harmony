@@ -12,7 +12,7 @@ const methods = ['restoreReadingFollow','positionMessagesAfterRefresh','position
 const retention=readFileSync(new URL('../core/messages/MessageRetentionPolicy.ets',dir),'utf8')
 const protectedRow=retention.slice(retention.indexOf('export function isProtectedMessageRow'),retention.indexOf('export function hasProtectedMessageRow')).replace('export ','')
 const positions = protectedRow+readFileSync(new URL('TaskReadingPosition.ets',dir),'utf8').replace(/^import .*\n/gm,'').replace(/^export /gm,'')
-const {Page,RecentTaskReadingPositions,taskReadingTail} = Function('residentPaneAllowsPositioning','firstVisibleMessageRenderIndex','ScrollAlign','LengthMetrics','setTimeout','TouchType','historyWorkSummary','readStr','readNum',stripTypeScriptTypes(positions+'\nclass Page {'+methods+'}')+';return {Page,RecentTaskReadingPositions,taskReadingTail}')(
+const {Page,RecentTaskReadingPositions,taskReadingTail} = Function('residentPaneAllowsPositioning','firstVisibleMessageRenderIndex','ScrollAlign','LengthMetrics','setTimeout','TouchType','historyWorkSummary','readStr','readNum',stripTypeScriptTypes(source.match(/const MESSAGE_LIST_TOP_PADDING = [0-9]+;/)[0]+positions+'\nclass Page {'+methods+'}')+';return {Page,RecentTaskReadingPositions,taskReadingTail}')(
   (active,pending)=>active&&!pending,(_header,start)=>start,{START:'start'},{vp:y=>y},fn=>fn(),{Down:'down',Move:'move',Up:'up'},
   row=>row.agentMeta?.historyWork??{},(row,key)=>row[key]??'',(row,key,fallback)=>row[key]??fallback)
 const scrollState = readFileSync(new URL('TaskScrollState.ets', dir), 'utf8')
@@ -22,7 +22,7 @@ function page(cache, rows, visit=1) {
   const p=new Page(), moves=[]
   Object.assign(p,{sendTail:new SendTailFollow(),paneActive:true,items:rows,readingPosition:cache.open('account','device','task',visit,'lead'),initialScrollGeneration:1,followScrollGeneration:0,
     sessionOpenResolved:false,initialScrolled:false,followingLatest:true,visibleStartIndex:0,visibleEndIndex:1,
-    renderAnchorKey:row=>row,renderItemIndexContainingAnchor:key=>p.items.indexOf(key),renderListIndex:i=>i,
+    messageListTopGap:()=>16,renderAnchorKey:row=>row,renderItemIndexContainingAnchor:key=>p.items.indexOf(key),renderListIndex:i=>i,
     bottomSentinelListIndex:()=>p.items.length,attemptAutoLoadEarlier:()=>{},followLatestSoon:()=>moves.push(p.items.at(-1)),listScroller:{getItemRect:()=>({y:-10}),scrollToIndex:i=>moves.push(p.items[i])}})
   Object.defineProperty(p,'readingTail',{configurable:true,get:()=>tailOf(p.items)})
   p.restoreReadingPending=!!p.readingPosition.anchor
@@ -455,4 +455,32 @@ test('component structs declare no accessors because ArkTS drops them from the c
   }
  }
  assert.deepEqual(found,[])
+})
+
+test('mounted reading anchor keeps its measured origin and scales only across widths',()=>{
+  for(const [width,height,want] of [[460,1000,0],[540,750,-100]]){
+    const cache=new RecentTaskReadingPositions()
+    const {p}=page(cache,history)
+    Object.assign(p,{messageAreaWidth:460,initialScrolled:true,followingLatest:false})
+    p.listScroller.getItemRect=i=>i===0?{y:-400,height:1000}:{y:0,height:0}
+    p.saveReadingPosition()
+    const {p:q,moves}=page(cache,history)
+    q.messageAreaWidth=width
+    q.listScroller.getItemRect=()=>({y:-400,height})
+    let delta=0
+    q.listScroller.scrollBy=(_,y)=>{delta+=y}
+    q.positionMessagesAfterRefresh(false,history)
+    assert.deepEqual(moves,[])
+    assert.equal(delta,want)
+  }
+})
+
+test('confirmed page repositions a cached long reply if its index or latest turn changed',()=>{
+  const cached=[{key:'old'},{key:'A'}]
+  for(const items of [[cached[1]],[...cached,{key:'B'},{key:'C'}],cached]){
+    const {p,moves}=page(new RecentTaskReadingPositions(),items)
+    Object.assign(p,{initialScrolled:true,sessionOpenResolved:true,anchoredReplyKey:'A',latestAnchorableReply:()=>items.length-1})
+    p.positionMessagesAfterRefresh(items.length>2,cached)
+    assert.deepEqual(moves,items===cached?[]:[items.at(-1)])
+  }
 })

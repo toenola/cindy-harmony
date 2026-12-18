@@ -88,6 +88,13 @@ export class TaskReadingPosition {
   target: string = '';
   fresh: boolean = false;
   offset: number = 0;
+  rowHeight: number = 0;
+  width: number = 0;
+
+  offsetAt(width: number, height: number): number {
+    return width !== this.width && this.offset < 0 && this.rowHeight > 0 && height > 0
+      ? this.offset * height / this.rowHeight : this.offset;
+  }
   tail: TaskReadingTail | undefined;
   sessionKey: string = '';
   opened: boolean = false;

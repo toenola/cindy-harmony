@@ -543,6 +543,7 @@ const TODO_STATUS_ACTIVE_DOT_SIZE = 6;
 const TRACE_SESSION_VALUE = false;
 const SESSION_VALUE_TIMEOUT_MS = 30_000;
 const MESSAGE_LIST_HORIZONTAL_PADDING = 22;
+const MESSAGE_LIST_TOP_PADDING = 8;
 /**
  * 会话内容区的宽度上限。聊天流按设计规范铺满所在区域，只在超宽窗口留白；
  * 展开屏收起任务列表后（约 1105vp）原 760 / 736 两侧各空约 172vp，用户要求缩减一半。
@@ -2577,12 +2578,8 @@ export struct TaskPageContent {
       this.showInitialSync = false;
       this.loadFailed = !loaded || AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
       this.refreshItems();
-      if (loaded) {
-        if (!this.loadFailed && this.paneActive && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
-          AppServices.instance.teammateRoster.noteVisible(this.deviceId, this.sessionId);
-        }
-        this.positionOpeningMessages();
-        if (this.followingLatest && !this.readingPosition.target) this.followLatestSoon();
+      if (loaded && !this.loadFailed && this.paneActive && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
+        AppServices.instance.teammateRoster.noteVisible(this.deviceId, this.sessionId);
       }
     });
   }
@@ -2608,7 +2605,16 @@ export struct TaskPageContent {
   private handleMessageAreaChange(_oldArea: Area, newArea: Area): void {
     const value = newArea.width;
     const width = typeof value === 'number' ? value : 0;
-    if (Number.isFinite(width) && width > 0 && width !== this.messageAreaWidth) {
+    const widthChanged = Number.isFinite(width) && width > 0 && width !== this.messageAreaWidth;
+    if (widthChanged) {
+      if (this.messageAreaWidth > 0 && this.paneActive && !this.restoreReadingPending && !this.followingLatest &&
+        this.readingPosition.anchor && !this.listTouchActive && this.readMessageListMounted) {
+        const target = this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
+        if (target >= 0) {
+          const rect = this.listScroller.getItemRect(this.renderListIndex(target));
+          if (rect.height > 0) this.listScroller.scrollBy(0, rect.y - this.readingPosition.offsetAt(width, rect.height));
+        }
+      }
       this.messageAreaWidth = width;
       this.tableColumnWidthCache.clear();
     }
@@ -2616,6 +2622,7 @@ export struct TaskPageContent {
     const height = typeof heightValue === 'number' ? heightValue : 0;
     if (Number.isFinite(height) && height > 0 && height !== this.messageAreaHeight) {
       this.messageAreaHeight = height;
+      if (this.anchoredReplyKey && !widthChanged) return;
       if (this.initialScrolled && this.followingLatest && !this.listTouchActive && !this.loadingOlder && !this.restoreReadingPending) {
         this.anchoredReplyKey = '';
         this.followLatestSoon();
@@ -5696,6 +5703,10 @@ export struct TaskPageContent {
 
   /** 历史 + 流式统一进入同一个渲染模型，并把会话是否正在流式传入聚合层。 */
   private refreshItems(): void {
+    if (this.itemsRefreshScheduled) {
+      this.itemsRefreshGeneration++;
+      this.itemsRefreshScheduled = false;
+    }
     if (!this.paneActive) return;
     this.syncMessageCount();
     const previousItems = this.items;
@@ -5778,7 +5789,7 @@ export struct TaskPageContent {
     this.backfillIncompleteTaskPlan(messages);
     this.reconcileSearchSelection();
     this.ensureImageUrls();
-    this.positionMessagesAfterRefresh(tailChanged);
+    this.positionMessagesAfterRefresh(tailChanged, previousItems);
     this.syncTaskRead();
   }
 
@@ -5789,7 +5800,7 @@ export struct TaskPageContent {
     this.historyReviewIntent = !this.followingLatest;
   }
 
-  private positionMessagesAfterRefresh(tailChanged: boolean): void {
+  private positionMessagesAfterRefresh(tailChanged: boolean, previous: RenderItem[]): void {
     if (this.paneResumePending) {
       if (tailChanged) this.hasNewMessages = true;
       return;
@@ -5812,9 +5823,10 @@ export struct TaskPageContent {
     if (this.loadingOlder || this.readingPosition.target) return;
     if (this.anchoredReplyKey && !this.listTouchActive) {
       const index = this.latestAnchorableReply();
-      if (index < 0 || this.items[index].key !== this.anchoredReplyKey) {
+      if (index < 0 || this.items[index].key !== this.anchoredReplyKey || previous[index]?.key !== this.anchoredReplyKey) {
         this.anchoredReplyKey = '';
         this.followLatestSoon();
+        return;
       }
     }
     if (!tailChanged) return;
@@ -6997,8 +7009,10 @@ export struct TaskPageContent {
     if (!anchor) return;
     this.readingPosition.anchor = anchor;
     try {
-      const y = this.listScroller.getItemRect(this.renderListIndex(index)).y;
-      this.readingPosition.offset = Number.isFinite(y) ? y : 0;
+      const rect = this.listScroller.getItemRect(this.renderListIndex(index));
+      this.readingPosition.offset = rect.y;
+      this.readingPosition.width = this.messageAreaWidth;
+      this.readingPosition.rowHeight = rect.height;
     } catch (_) { this.readingPosition.offset = 0; }
   }
 
@@ -7021,12 +7035,20 @@ export struct TaskPageContent {
         const generation = this.initialScrollGeneration;
         const gesture = this.followScrollGeneration;
         const anchor = this.readingPosition.anchor;
-        const offset = this.readingPosition.offset;
+        const position = this.readingPosition;
         setTimeout((): void => {
           if (generation !== this.initialScrollGeneration || gesture !== this.followScrollGeneration || this.listTouchActive) return;
           const target = this.renderItemIndexContainingAnchor(anchor);
-          if (target >= 0) this.listScroller.scrollToIndex(this.renderListIndex(target), false, ScrollAlign.START,
-            { extraOffset: LengthMetrics.vp(-offset) });
+          if (target < 0) return;
+          const row = this.renderListIndex(target);
+          const rect = this.listScroller.getItemRect(row);
+          const offset = position.offsetAt(this.messageAreaWidth, rect.height);
+          if (rect.height > 0) {
+            if (rect.y !== offset) this.listScroller.scrollBy(0, rect.y - offset);
+          } else {
+            this.listScroller.scrollToIndex(row, false, ScrollAlign.START,
+              { extraOffset: LengthMetrics.vp(MESSAGE_LIST_TOP_PADDING + this.messageListTopGap(this.items[target]) - offset) });
+          }
         }, 0);
         return;
       }
@@ -10805,6 +10827,18 @@ export struct TaskPageContent {
       && !this.isIn(this.expandedWorkGroups, previous.key) ? 6 : 16;
   }
 
+  private openingListIndex(): number {
+    if (this.readingPosition.target) return 0;
+    if (this.readingPosition.anchor) {
+      const anchor = this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
+      if (anchor >= 0) return this.renderListIndex(anchor);
+    }
+    const reply = this.latestAnchorableReply();
+    if (reply < 0 || this.readingPosition.atBottom) return this.bottomSentinelListIndex();
+    const question = replyQuestionIndex(this.items, reply);
+    return this.renderListIndex(estimatedQuestionLead(this.items, question, reply, this.expandedWorkGroups) > 0 ? question : reply);
+  }
+
   @Builder
   messageArea() {
     Stack({ alignContent: Alignment.BottomEnd }) {
@@ -10864,8 +10898,7 @@ export struct TaskPageContent {
         .justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Center)
       } else {
-        List({ scroller: this.listScroller, initialIndex: this.readingPosition.target || this.restoreReadingPending
-          ? 0 : this.bottomSentinelListIndex() }) {
+        List({ scroller: this.listScroller, initialIndex: this.openingListIndex() }) {
           if (this.hasOlderMessages) {
             ListItem() {
               Row({ space: 6 }) {
@@ -10951,7 +10984,7 @@ export struct TaskPageContent {
         .padding({
           left: MESSAGE_LIST_HORIZONTAL_PADDING,
           right: MESSAGE_LIST_HORIZONTAL_PADDING,
-          top: 8,
+          top: MESSAGE_LIST_TOP_PADDING,
           bottom: 16,
         })
         .clip(false)
