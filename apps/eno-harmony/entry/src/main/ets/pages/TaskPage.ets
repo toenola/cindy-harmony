@@ -11021,7 +11021,7 @@ export struct TaskPageContent {
           }, (item: ComposerPaletteItem) => `${item.kind}:${item.name}:${item.relPath}`)
         }
         .width('100%')
-        .constraintSize({ maxHeight: 220 })
+        .constraintSize({ maxHeight: this.fullScreenInput && this.paneKeyboardInset > 0 ? 96 : 220 })
       }
     }
     .width('calc(100% - 24vp)')
@@ -20407,7 +20407,7 @@ export struct OrcaTaskDetail {
           onAction: (): void => { this.sessionsMenuOpen = true; } })
           .bindMenu(this.sessionsMenuOpen, this.sessionChoices, uiMenuOptions(() => { this.sessionsMenuOpen = false; }))
       }
-      UiIconButton({ glyph: $r('sys.symbol.square_stack_3d'), label: this.label('v163_switch_panel'),
+      UiIconButton({ glyph: $r('sys.symbol.arrow_left_arrow_right'), label: this.label('v163_switch_panel'),
         floating: true, onAction: (): void => { this.panelMenuOpen = true; } })
         .bindMenu(this.panelMenuOpen, this.panelChoices, uiMenuOptions(() => { this.panelMenuOpen = false; }))
     }.width('100%').padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
