@@ -803,3 +803,26 @@ test('unfolding retains all tasks or follows a scoped computer after cold and wa
   verify();
  }
 });
+
+test('unfolding computes list restoration before the detail mounts or reports its panel',()=>{
+ const methods=['adoptSplitRouteSelection','paneLayout','setSelectedTask'].map(listMethod).join('\n');
+ let token;
+ const deps={AppServices:{instance:{auth:{sessionEpoch:1},taskAccountTransition:{active:false},tasks:{getSessions:()=>[]}}},
+  router:{getParams:()=>({})},readStr:()=>token,residentTaskPaneKey:()=>1,
+  taskSplitPresentationFor:snapshot=>snapshot};
+ const {Page,handoffTaskSplitRouteSelection}=Function(...Object.keys(deps),stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
+  strip('pages/TaskSplitLayout.ets')+'class Page{'+methods+'}')+';return {Page,handoffTaskSplitRouteSelection};')(...Object.values(deps));
+ const page=Object.assign(new Page(),{viewportWidth:940,viewportOriginX:0,windowMetrics:{safeHeight:665},
+  foregroundLeftInset:()=>0,foregroundRightInset:()=>0,wideLayout:true,selectedTaskKey:()=>'task',
+  selectedDeviceId:'',expandedAuxByPane:new Map(),syncResidentAccount(){},closeUsage(){},rememberSelectedTask(){},
+  splitLayoutEnabled:()=>true,updateKeyboardAvoidance(){}});
+ for(const panel of ['composer','folder','background','side','workers']){
+  for(const kind of [panel,'']){
+   token=handoffTaskSplitRouteSelection('pc','task','',{panel:kind,workerExpanded:false},true);
+   page.adoptSplitRouteSelection();
+   const layout=page.paneLayout();
+   assert.equal(layout.canToggleAuxList,!!kind,panel);
+   assert.equal(layout.listWidth,kind?0:400);
+  }
+ }
+});

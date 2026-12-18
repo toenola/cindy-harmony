@@ -24,6 +24,7 @@ export function orcaLeadPaneWidth(width: number, fraction: number): number {
  */
 /** In-memory presentation only. Draft text and attachment data stay in ComposerDraftStore. */
 export class TaskSplitDetailPresentation {
+  panel: string = '';
   accountEpoch: number = -1;
   deviceId: string = '';
   sessionId: string = '';

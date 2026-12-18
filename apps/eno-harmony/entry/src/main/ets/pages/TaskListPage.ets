@@ -645,6 +645,11 @@ struct TaskListPage {
     // Window metrics can arrive after the returning route. Show the same resident
     // task in the foreground until the window qualifies for a split.
     this.compactDetailOpen = !this.splitLayoutEnabled();
+    if (presentation !== undefined) {
+      const key = residentTaskPaneKey(epoch, selection.deviceId, selection.sessionId);
+      if (presentation.panel) this.expandedAuxByPane.set(key, presentation.workerExpanded);
+      else this.expandedAuxByPane.delete(key);
+    }
     this.setSelectedTask(selection.deviceId, selection.sessionId, selection.messageClientId);
     this.routeSelectionKey = this.selectedTaskKey();
     this.routePresentation = presentation;

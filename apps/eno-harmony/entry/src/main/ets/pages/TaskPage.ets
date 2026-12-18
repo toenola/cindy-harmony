@@ -19591,7 +19591,6 @@ class FolderTarget {
 }
 
 class PartnerPresentation extends TaskSplitDetailPresentation {
-  panel: string = '';
   folder: FolderTarget = new FolderTarget();
   partnerKind: string = '';
   topicId: string = '';
@@ -19773,7 +19772,7 @@ export struct OrcaTaskDetail {
     this.supportsChildId = snapshot.supportsChildId;
     this.setAux(snapshot.sideOpen ? new TaskAuxPaneState('side')
       : snapshot.workerPaneOpen ? new TaskAuxPaneState('workers', snapshot.workerExpanded && this.allowSideBySide)
-      : new TaskAuxPaneState(partner.panel), false);
+      : new TaskAuxPaneState(snapshot.panel), false);
     this.syncSideActivity();
     this.restoredPresentation = snapshot;
     this.pendingPartner = partner.partnerKind;
