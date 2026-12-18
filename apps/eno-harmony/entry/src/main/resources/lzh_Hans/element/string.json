@@ -2552,6 +2552,9 @@
     {"name": "v163_bg_stopped", "value": "已止"},
     {"name": "v163_bg_task", "value": "后台任务"},
     {"name": "v163_bg_empty", "value": "暂无后台任务"},
+    {"name": "v163_composer_keep", "value": "尚未发送，收起后仍存于会话输入框。"},
+    {"name": "v163_composer_close", "value": "收起"},
+    {"name": "v163_composer_continue", "value": "继续输入"},
     {"name": "v163_composer_fullscreen", "value": "全屏输入"},
     {
       "name": "v163_aux_collapse",

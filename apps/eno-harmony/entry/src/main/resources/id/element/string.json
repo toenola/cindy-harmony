@@ -2552,6 +2552,9 @@
     {"name": "v163_bg_stopped", "value": "Dihentikan"},
     {"name": "v163_bg_task", "value": "Tugas latar belakang"},
     {"name": "v163_bg_empty", "value": "Tidak ada tugas latar belakang"},
+    {"name": "v163_composer_keep", "value": "Pesan belum terkirim. Setelah panel ditutup, pesan akan tetap ada di kolom input obrolan."},
+    {"name": "v163_composer_close", "value": "Tutup"},
+    {"name": "v163_composer_continue", "value": "Lanjut mengetik"},
     {"name": "v163_composer_fullscreen", "value": "Input layar penuh"},
     {
       "name": "v163_aux_collapse",

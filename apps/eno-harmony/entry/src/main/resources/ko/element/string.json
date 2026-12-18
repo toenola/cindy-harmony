@@ -2552,6 +2552,9 @@
     {"name": "v163_bg_stopped", "value": "중지됨"},
     {"name": "v163_bg_task", "value": "백그라운드 작업"},
     {"name": "v163_bg_empty", "value": "백그라운드 작업 없음"},
+    {"name": "v163_composer_keep", "value": "아직 보내지 않았습니다. 닫아도 내용은 대화 입력란에 남아 있습니다."},
+    {"name": "v163_composer_close", "value": "닫기"},
+    {"name": "v163_composer_continue", "value": "계속 입력"},
     {"name": "v163_composer_fullscreen", "value": "전체 화면 입력"},
     {
       "name": "v163_aux_collapse",

@@ -25,9 +25,17 @@ export interface TaskPanelChoice {
   backgroundRunning: boolean;
 }
 
+export function rememberTaskPanel(kind: string): boolean {
+  return !!kind && kind !== 'features' && kind !== 'composer';
+}
+
+export function confirmComposerExit(current: string, next: string, userAction: boolean, hasDraft: boolean): boolean {
+  return userAction && current === 'composer' && next !== current && hasDraft;
+}
+
 export function defaultTaskPanel(choice: TaskPanelChoice): string {
   const kinds = choice.available;
-  if (kinds.includes(choice.previous)) return choice.previous;
+  if (rememberTaskPanel(choice.previous) && kinds.includes(choice.previous)) return choice.previous;
   if (choice.teamRunning && kinds.includes(choice.team)) return choice.team;
   if (choice.sideRunning && kinds.includes('side')) return 'side';
   if (choice.backgroundRunning) return 'background';

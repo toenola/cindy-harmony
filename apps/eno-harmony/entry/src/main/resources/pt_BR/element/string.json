@@ -2552,6 +2552,9 @@
     {"name": "v163_bg_stopped", "value": "Interrompida"},
     {"name": "v163_bg_task", "value": "Tarefa em segundo plano"},
     {"name": "v163_bg_empty", "value": "Nenhuma tarefa em segundo plano"},
+    {"name": "v163_composer_keep", "value": "Sua mensagem ainda não foi enviada. Ao fechar o painel, ela permanecerá no campo de texto da conversa."},
+    {"name": "v163_composer_close", "value": "Fechar"},
+    {"name": "v163_composer_continue", "value": "Continuar digitando"},
     {"name": "v163_composer_fullscreen", "value": "Digitar em tela cheia"},
     {
       "name": "v163_aux_collapse",

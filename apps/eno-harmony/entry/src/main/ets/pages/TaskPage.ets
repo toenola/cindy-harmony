@@ -130,7 +130,9 @@ import { PlanStepLight } from '../components/task/PlanStepLight';
 import { OrcaWorkerHalo } from '../components/task/OrcaWorkerHalo';
 import { USER_IMAGE_TILE_GAP, UserImageNaturalSize, UserImageTileGeometry, resolveUserImageTileGeometry,
   userImageTileHeight } from '../core/messages/UserImageStrip';
-import { TaskAuxPaneState, defaultTaskPanel, panelExtraLabel, lastTaskPanels } from './TaskAuxPaneState';
+import { BackgroundTasksPanel } from '../components/task/BackgroundTasksPanel';
+import { hasRunningBackgroundTasks } from '../core/messages/SessionBackgroundTasks';
+import { TaskAuxPaneState, defaultTaskPanel, panelExtraLabel, lastTaskPanels, rememberTaskPanel, confirmComposerExit } from './TaskAuxPaneState';
 import { ORCA_DETAIL_MIN_WIDTH, orcaLeadPaneWidth } from './TaskSplitLayout';
 import { providerCatalogUnavailable } from '../core/ComposerCatalog';
 /**
@@ -832,6 +834,12 @@ export struct TaskPageContent {
   @Prop @Watch('onVoicePaneIdentityChanged') paneSessionId: string = '';
   @Prop sideChatIds: string[] = [];
   @Prop panelOpen: boolean = false;
+  @Prop fullScreenInput: boolean = false;
+  onOpenFullScreen?: () => void;
+  onFullScreenSent?: () => void;
+  onBackgroundRunning?: (running: boolean) => void;
+  private afterVoiceInsert?: () => void;
+  private focusFullScreenInput: boolean = false;
   @Prop panelRunning: boolean = false;
   @Prop showListToggle: boolean = false;
   onPanel?: () => void;
@@ -952,6 +960,7 @@ export struct TaskPageContent {
   private composerDraftGeneration: number = 0;
   private syncedDraft: DraftSyncBinding | null = null;
   private draftComposing: boolean = false;
+  private composerPreview?: PreviewText;
   /** 返回动作跨一帧提交 Composer 收起态时，防止连续点击重复 pop 路由。 */
   private leavingDetailPage: boolean = false;
   private detailMounted: boolean = false;
@@ -1525,8 +1534,8 @@ export struct TaskPageContent {
   }
 
   private onPaneActiveChanged(): void {
-    if (!this.paneActive) { this.closeUsageDetails(); this.leaveCallTarget(); }
-    else { this.refreshCall(); this.syncCallQuestion(); }
+    if (!this.paneActive) { this.focusFullScreenInput = false; this.closeUsageDetails(); this.leaveCallTarget(); }
+    else { this.refreshCall(); this.syncCallQuestion(); this.refreshBackgroundRunning(); }
     if (!this.paneActive) {
       AppServices.instance.tasks.holdUnread(this.deviceId, this.sessionId, false);
       this.taskReadDwell.stop();
@@ -1722,6 +1731,7 @@ export struct TaskPageContent {
   }
 
   private cancelPageVoice(): void {
+    this.afterVoiceInsert = undefined;
     this.voiceRun.cancel();
     this.askVoiceFeedback?.invalidate();
     this.voiceAskId = '';
@@ -1780,6 +1790,11 @@ export struct TaskPageContent {
           }
         }
         if (send && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
+        if (state.phase === VoicePhase.Done || state.phase === VoicePhase.Cancelled || state.phase === VoicePhase.Error) {
+          const resume = this.afterVoiceInsert;
+          this.afterVoiceInsert = undefined;
+          if (!send && state.phase === VoicePhase.Done && current()) resume?.();
+        }
       }, (text: string): void => {
         const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
         const beforeVoiceInsert = this.input;
@@ -2080,8 +2095,10 @@ export struct TaskPageContent {
     }));
 
     this.unsubs.push(AppServices.instance.messages.onChanged((textSessions?: ReadonlySet<string>) => {
+      if (textSessions === undefined) this.refreshBackgroundRunning();
       if (textSessions === undefined || textSessions.has(this.sessionId)) this.scheduleItemsRefresh();
     }));
+    this.refreshBackgroundRunning();
     this.refreshItems();
 
     // 输入队列由应用级 Store 持有；页面仅镜像展示并触发操作。
@@ -7798,6 +7815,46 @@ export struct TaskPageContent {
     });
   }
 
+  private refreshBackgroundRunning(): void {
+    if (!this.onBackgroundRunning || !this.paneActive) return;
+    const store = AppServices.instance.messages;
+    this.onBackgroundRunning(hasRunningBackgroundTasks(store.getMessagesWithStreaming(this.sessionId, this.deviceId),
+      store.getTaskUpdates(this.sessionId, this.deviceId), store.isSessionStreaming(this.sessionId, this.deviceId)));
+  }
+
+  prepareComposerMove(current: string, next: string, apply: () => void): void {
+    const scope = this.presentationScope();
+    const move = async (): Promise<void> => {
+      const preview = this.composerPreview;
+      if (preview) {
+        const revision = this.composerInputRevision;
+        this.splitInputController.stopEditing();
+        await new Promise<void>((resolve: () => void) => { setTimeout(resolve, 0); });
+        if (!this.isCurrentPresentationScope(scope)) return;
+        if (revision === this.composerInputRevision) {
+          this.composerPreview = undefined;
+          this.draftComposing = false;
+          this.applyComposerTextChange(this.input.slice(0, preview.offset) + preview.value + this.input.slice(preview.offset));
+        }
+      }
+      if (confirmComposerExit(current, next, true, this.hasComposerContent())) {
+        const accepted = await uiConfirm(this.getUIContext(), uiConfirmCopy(
+          $r('app.string.v163_composer_fullscreen'), $r('app.string.v163_composer_keep'),
+          $r('app.string.v163_composer_close'), $r('app.string.v163_composer_continue')));
+        if (!accepted || !this.isCurrentPresentationScope(scope)) return;
+      }
+      this.focusFullScreenInput = next === 'composer';
+      if (this.focusFullScreenInput) this.splitInputKeyboardOnFocus = true;
+      apply();
+    };
+    if (!this.voiceAskId && this.voiceRun.active()) {
+      this.afterVoiceInsert = (): void => { void move(); };
+      if (this.voicePhase === VoicePhase.Preparing || this.voicePhase === VoicePhase.Listening) this.voiceRun.stop();
+      return;
+    }
+    void move();
+  }
+
   private hasComposerContent(): boolean {
     return composerDocumentHasContent(this.composerDocument)
       || this.composerImages.length > 0 || this.composerFiles.length > 0;
@@ -7844,6 +7901,7 @@ export struct TaskPageContent {
 
   private collapseComposerAfterSend(): void {
     this.composerSendCollapseRevision += 1;
+    if (this.fullScreenInput) this.onFullScreenSent?.();
     this.collapseComposerSurface();
   }
 
@@ -8174,6 +8232,7 @@ export struct TaskPageContent {
     this.syncedDraft?.close();
     this.syncedDraft = null;
     this.draftComposing = false;
+    this.composerPreview = undefined;
   }
 
   private syncDraftTray(): void {
@@ -8494,7 +8553,9 @@ export struct TaskPageContent {
           .border({ width: { top: 1 }, color: { top: $r('app.color.chat_header_divider') } })
       } else if (!pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) {
         Stack({ alignContent: Alignment.Bottom }) {
-          ComposerDockBackdrop({ paneSurface: this.paneSurface, dockHeight: this.composerDockHeight, keyboardInset: this.paneKeyboardInset })
+          if (!this.fullScreenInput) {
+            ComposerDockBackdrop({ paneSurface: this.paneSurface, dockHeight: this.composerDockHeight, keyboardInset: this.paneKeyboardInset })
+          }
           Column() {
             if (this.paneActive && this.teammate === undefined) {
               TurnStatusBar({
@@ -8756,27 +8817,14 @@ export struct TaskPageContent {
             if (device !== this.deviceId || session !== this.sessionId) this.leaveDetailPage();
           } })
       }
-      if (this.previewImageUrl.length > 0) {
-        // Key the viewer by source so switching pages resets zoom, pan and decoded image size.
-        ForEach([this.previewImageUrl], (source: string) => {
-          ImageViewer({
-            source,
-            imageIndex: this.previewImageOptions().indexOf(source),
-            imageCount: this.previewImageOptions().length,
-            onClose: (): void => this.closeImagePreview(),
-            onStep: (direction: number): void => this.stepImagePreview(direction),
-          })
-          .zIndex(99)
-          .transition(uiOverlayTransition())
-        }, (source: string) => source)
-      }
+      if (!this.fullScreenInput) { this.composerImageViewer() }
       if (this.mermaidViewerSource.length > 0) {
         this.mermaidViewer()
       }
     }
     .width('100%')
     .height('100%')
-    .padding({ bottom: this.paneKeyboardInset })
+    .padding({ bottom: this.fullScreenInput ? 0 : this.paneKeyboardInset })
   }
 
   private currentUsageRoute(): string {
@@ -9898,7 +9946,7 @@ export struct TaskPageContent {
         scopeActive: (): boolean => this.memoryEntryScopeActive(),
         onClose: (): void => { this.memoryEntry = undefined; } })
         .onAppear(() => this.clearFocusForPaneSheet())
-    } else if (this.activePaneSheet() === 'composer') {
+    } else if (!this.fullScreenInput && this.activePaneSheet() === 'composer') {
       this.composerControlsSheet()
     } else if (this.activePaneSheet() === 'worker-create') {
       BoundWorkerSheet({ binding: this.workerSheetBinding((): void => { this.workerCreateOpen = false; }),
@@ -11057,7 +11105,43 @@ export struct TaskPageContent {
         UiActionButton({ label: this.v12String('incoming_share_resume'),
           onAction: (): void => { if (!this.incomingDraftRestored) this.restoreComposerDraft(); else void this.consumeIncomingShare(); } })
       }
+      if (!this.fullScreenInput) { this.sessionEditor(false) }
+    }
+    .width('100%')
+  }
+
+  @Builder
+  composerImageViewer() {
+    if (this.previewImageUrl.length > 0) {
+      ForEach([this.previewImageUrl], (source: string) => {
+        ImageViewer({
+          source,
+          imageIndex: this.previewImageOptions().indexOf(source),
+          imageCount: this.previewImageOptions().length,
+          onClose: (): void => this.closeImagePreview(),
+          onStep: (direction: number): void => this.stepImagePreview(direction),
+        })
+        .zIndex(99)
+        .transition(uiOverlayTransition())
+      }, (source: string) => source)
+    }
+  }
+
+  @LocalBuilder
+  fullScreenEditor() {
+    Stack() {
+      this.sessionEditor(true)
+      this.composerControlsSheet()
+      this.composerImageViewer()
+    }.width('100%').height('100%')
+  }
+
+  @Builder
+  sessionEditor(full: boolean) {
       ConversationComposer({
+        fullScreen: full,
+        keyboardInset: full ? this.paneKeyboardInset : 0,
+        onOpenFullScreen: full ? undefined : this.onOpenFullScreen,
         inputGeneration: this.inputGeneration,
         acceptsInput: (generation: number): boolean => this.inputSession.accepts(generation),
         voiceAvailable: voiceInputVisible(AppServices.instance.auth.isLoggedIn, this.voiceInputEnabled),
@@ -11112,7 +11196,7 @@ export struct TaskPageContent {
         pillChoices: this.composerPillChoices(),
         showAddButton: true,
         showStreamingStatus: false,
-        floatingGlass: true,
+        floatingGlass: !full,
         maxContentWidth: CHAT_COMPOSER_MAX_WIDTH,
         floatingBottomInset: this.paneComposerBottomInset,
         inputId: this.composerInputId,
@@ -11126,13 +11210,24 @@ export struct TaskPageContent {
           this.splitSelectionEnd = Math.max(this.splitSelectionStart, end);
         },
         onInputReady: (): void => {
+          if (full && this.focusFullScreenInput && this.paneActive) {
+            this.focusFullScreenInput = false;
+            const start = this.splitSelectionStart;
+            const end = this.splitSelectionEnd;
+            if (focusControl.requestFocus(this.composerInputId)) {
+              this.splitInputController.setTextSelection(start, end);
+            }
+          }
           if (this.splitFocus !== undefined && this.splitFocus !== this.restoredSplitFocus) {
             this.splitInputReady = true;
             this.tryRestoreSplitFocus();
           }
         },
         onInputTouch: (): void => { this.splitInputKeyboardOnFocus = true; },
-        onComposingChange: (composing: boolean): void => { this.draftComposing = composing; },
+        onComposingChange: (composing: boolean, preview?: PreviewText): void => {
+          this.draftComposing = composing;
+          this.composerPreview = preview;
+        },
         onInputChange: (value: string): void => {
           if (this.leavingForCreationEdit) return;
           this.applyComposerTextChange(value);
@@ -11168,8 +11263,6 @@ export struct TaskPageContent {
           this.setComposerDocument(removeComposerNode(this.composerDocument, atom.index));
         },
       })
-    }
-    .width('100%')
   }
 
   @Builder
@@ -19512,6 +19605,7 @@ export struct OrcaTaskDetail {
   @State private sideIds: string[] = [];
   @State private sideId: string = '';
   @State private sideRunning: boolean = false;
+  @State private backgroundRunning: boolean = false;
   @State private supportsChildId: boolean = false;
   @State private parentActive: boolean = false;
   @State private collaborationWorkerSheet: WorkerSheetBinding | undefined = undefined;
@@ -19569,7 +19663,7 @@ export struct OrcaTaskDetail {
       || (this.workerVisible() && !!this.workerComposerBack?.())
       || (!!this.partnerKind() && !!this.partnerComposerBack?.())
       || (this.aux.content === 'side' && !!this.sideComposerBack?.())
-      || (this.leadVisible() && !!this.leadComposerBack?.()) || this.returnToLead());
+      || ((this.leadVisible() || this.aux.content === 'composer') && !!this.leadComposerBack?.()) || this.returnToLead());
     this.syncSideActivity();
     this.updateRole();
     this.syncWorkerActivity();
@@ -19642,7 +19736,7 @@ export struct OrcaTaskDetail {
     this.supportsChildId = snapshot.supportsChildId;
     this.setAux(snapshot.sideOpen ? new TaskAuxPaneState('side')
       : snapshot.workerPaneOpen ? new TaskAuxPaneState('workers', snapshot.workerExpanded && this.allowSideBySide)
-      : new TaskAuxPaneState(partner.panel));
+      : new TaskAuxPaneState(partner.panel), false);
     this.syncSideActivity();
     this.restoredPresentation = snapshot;
     this.pendingPartner = partner.partnerKind;
@@ -19660,10 +19754,11 @@ export struct OrcaTaskDetail {
   private applyWorkerPaneIntentChange(change: WorkerPaneIntentChange): void {
     this.closeCollaborationWorkerSheet();
     const intent = workerPaneIntentAfterChange(change, this.workerVisible(), this.aux.expanded);
-    if (change === 'task' || (this.workerVisible() && !intent.open)) this.setAux(new TaskAuxPaneState());
+    if (change === 'task' || (this.workerVisible() && !intent.open)) this.setAux(new TaskAuxPaneState(), false);
   }
 
   private taskChanged(): void {
+    this.backgroundRunning = false;
     this.restoredPresentation = undefined;
     this.pendingWorkerId = '';
     this.applyWorkerPaneIntentChange('task');
@@ -19800,13 +19895,21 @@ export struct OrcaTaskDetail {
     return !this.aux.content || (this.allowSideBySide && !this.aux.expanded);
   }
 
-  private setAux(next: TaskAuxPaneState): void {
+  private setAux(next: TaskAuxPaneState, userAction: boolean = true): void {
+    if (userAction && next.content !== this.aux.content && this.leadContent &&
+      (this.aux.content === 'composer' || next.content === 'composer')) {
+      const previous = this.aux;
+      this.leadContent.prepareComposerMove(previous.content, next.content, (): void => {
+        if (this.paneActive && this.aux === previous) this.setAux(next, false);
+      });
+      return;
+    }
     if (this.aux.content === next.content && this.aux.expanded === next.expanded) return;
     this.closeCollaborationWorkerSheet();
-    this.getUIContext().getFocusController().clearFocus();
+    if (this.aux.content !== 'composer' || next.content !== 'composer') this.getUIContext().getFocusController().clearFocus();
     if (this.aux.content !== next.content) {
       if (this.aux.content === 'topics') this.releaseTopic?.();
-      if (!next.content && this.aux.content !== 'features') {
+      if (!next.content && rememberTaskPanel(this.aux.content)) {
         lastTaskPanels.set(JSON.stringify([this.epoch, this.paneDeviceId, this.paneSessionId]), this.aux.content);
       }
       this.panelMenuOpen = false;
@@ -20135,6 +20238,10 @@ export struct OrcaTaskDetail {
     if (this.aux.content === 'folder' || AppServices.instance.canReadWorkdir(this.paneDeviceId, this.rootPath)) entries.push(new PanelEntry('folder',
       this.label('task_detail_folder'), $r('sys.symbol.folder'), (): void => this.leadContent?.showProjectActions(),
       (): void => this.folderPanel()));
+    entries.push(new PanelEntry('background', this.label('v163_bg_task'), $r('sys.symbol.list_bullet'),
+      (): void => this.setAux(new TaskAuxPaneState('background')), (): void => this.backgroundPanel()));
+    entries.push(new PanelEntry('composer', this.label('v163_composer_fullscreen'), $r('sys.symbol.square_and_pencil'),
+      (): void => this.setAux(new TaskAuxPaneState('composer')), this.leadContent?.fullScreenEditor));
     if (this.partnerAvailable('workspace')) entries.push(new PanelEntry('workspace', this.label('v151_partner_task_workspace'),
       $r('sys.symbol.person_2'), (): void => { void this.selectPartner('workspace'); }));
     if (this.partnerAvailable('topics')) entries.push(new PanelEntry('topics', this.label('link162_indexTitle'),
@@ -20154,7 +20261,7 @@ export struct OrcaTaskDetail {
         && (item.kind !== 'side' || !!this.sideIds.length)).map((item: PanelEntry): string => item.kind),
       team: this.partnerOwner ? 'workspace' : 'workers',
       teamRunning: this.partnerOwner ? this.workspaceRunning() : this.workerRunning,
-      sideRunning: this.sideRunning, backgroundRunning: false,
+      sideRunning: this.sideRunning, backgroundRunning: this.backgroundRunning,
     });
     const entry = entries.find((item: PanelEntry): boolean => item.kind === kind);
     if (entry) entry.open();
@@ -20236,7 +20343,14 @@ export struct OrcaTaskDetail {
           MenuItem((): void => this.panelChoice(entry, entry.kind === this.aux.content))
             .onClick(() => {
               this.panelMenuOpen = false;
-              if (entry.kind !== this.aux.content) entry.open();
+              if (entry.kind === this.aux.content) return;
+              if (this.aux.content === 'composer') {
+                this.leadContent?.prepareComposerMove('composer', entry.kind, (): void => {
+                  if (this.aux.content !== 'composer' || !this.paneActive) return;
+                  this.setAux(new TaskAuxPaneState(), false);
+                  entry.open();
+                });
+              } else entry.open();
             })
         }, (entry: PanelEntry): string => JSON.stringify([entry.kind, this.aux.content]))
       }
@@ -20283,6 +20397,12 @@ export struct OrcaTaskDetail {
         floating: true, onAction: (): void => { this.panelMenuOpen = true; } })
         .bindMenu(this.panelMenuOpen, this.panelChoices, uiMenuOptions(() => { this.panelMenuOpen = false; }))
     }.width('100%').padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
+  }
+
+  @Builder
+  backgroundPanel() {
+    BackgroundTasksPanel({ deviceId: this.paneDeviceId, sessionId: this.paneSessionId,
+      active: this.paneActive && this.aux.content === 'background' })
   }
 
   @Builder
@@ -20377,13 +20497,17 @@ export struct OrcaTaskDetail {
       paneDeviceId: this.paneDeviceId, paneSessionId: this.paneSessionId,
       paneMessageClientId: this.paneMessageClientId, paneMessageRevision: this.paneMessageRevision,
       archiveSelected: this.archiveSelected, archiveUndoInList: this.archiveUndoInList,
-      paneActive: this.paneActive && (this.leadVisible() || this.collaborationWorkerSheet !== undefined || (this.aux.content === 'side' && !this.sideId)),
+      paneActive: this.paneActive && (this.leadVisible() || this.aux.content === 'composer' || this.collaborationWorkerSheet !== undefined || (this.aux.content === 'side' && !this.sideId)),
       onWorkerSheetCatalogChanged: (): void => this.refreshCollaborationWorkerSheet(),
       standaloneDetail: this.onBack !== undefined && !this.sideBySide(),
       compactDetail: this.compactDetail,
       onDetailBack: this.onBack ?? this.onCompactBack,
       onCompanionDeleted: this.onCompanionDeleted,
-      panelOpen: !!this.aux.content, panelRunning: this.workerRunning || this.sideRunning || this.workspaceRunning(),
+      panelOpen: !!this.aux.content, panelRunning: this.workerRunning || this.sideRunning || this.backgroundRunning || this.workspaceRunning(),
+      onBackgroundRunning: (running: boolean): void => { this.backgroundRunning = running; },
+      fullScreenInput: this.aux.content === 'composer',
+      onOpenFullScreen: (): void => this.setAux(new TaskAuxPaneState('composer')),
+      onFullScreenSent: (): void => this.setAux(new TaskAuxPaneState(), false),
       showListToggle: this.showListToggle, onPanel: (): void => this.togglePanel(),
       onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
       onPartnerScope: (owner: string, bot: string): void => { void this.syncPartnerScope(owner, bot); },

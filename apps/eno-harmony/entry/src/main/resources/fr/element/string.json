@@ -2552,6 +2552,9 @@
     {"name": "v163_bg_stopped", "value": "Arrêtée"},
     {"name": "v163_bg_task", "value": "Tâche en arrière-plan"},
     {"name": "v163_bg_empty", "value": "Aucune tâche en arrière-plan"},
+    {"name": "v163_composer_keep", "value": "Votre message n’a pas été envoyé. Il restera dans le champ de saisie de la conversation après la fermeture du panneau."},
+    {"name": "v163_composer_close", "value": "Fermer"},
+    {"name": "v163_composer_continue", "value": "Continuer à écrire"},
     {"name": "v163_composer_fullscreen", "value": "Saisie en plein écran"},
     {
       "name": "v163_aux_collapse",

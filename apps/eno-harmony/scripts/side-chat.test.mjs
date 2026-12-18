@@ -583,7 +583,7 @@ test('topic headers reuse loaded titles and keep failed reads untitled without r
 });
 
 const panels=Function(stripTypeScriptTypes(strip('pages/TaskAuxPaneState.ets'))+
- ';return {defaultTaskPanel,panelExtraLabel};')();
+ ';return {defaultTaskPanel,panelExtraLabel,confirmComposerExit};')();
 
 test('panel choice follows all seven priorities and skips remembered content that disappeared',()=>{
  const choice={previous:'folder',available:['workers','side','folder'],team:'workers',
@@ -609,6 +609,17 @@ test('panel choice follows all seven priorities and skips remembered content tha
  assert.equal(pick(),'topics');
  choice.available=['folder'];
  assert.equal(pick(),'features');
+});
+
+test('only a user leaving full-screen input with a draft needs confirmation',()=>{
+ const confirm=panels.confirmComposerExit;
+ for(const next of ['', 'workers','folder','side','background','workspace','topics']){
+  assert.equal(confirm('composer',next,true,true),true);
+  assert.equal(confirm('composer',next,true,false),false);
+  assert.equal(confirm('composer',next,false,true),false);
+ }
+ assert.equal(confirm('composer','composer',true,true),false);
+ assert.equal(confirm('folder','composer',true,true),false);
 });
 
 test('panel header counts only other sessions',()=>{
@@ -642,6 +653,11 @@ test('closing panels remembers the task and device independently and skips the f
   panelEntries:()=>[{kind:'folder',open:()=>page.setAux(new page.aux.constructor('folder'))}]});
  page.setAux(new page.aux.constructor('folder'));
  page.returnToLead();
+ page.setAux(new page.aux.constructor('composer'));
+ page.returnToLead();
+ page.togglePanel();
+ assert.equal(page.aux.content,'folder');
+ page.returnToLead();
  page.paneSessionId='second';
  page.togglePanel();
  assert.equal(page.aux.content,'features');
@@ -654,4 +670,53 @@ test('closing panels remembers the task and device independently and skips the f
  page.paneDeviceId='pc';
  page.togglePanel();
  assert.equal(page.aux.content,'folder');
+});
+
+test('moving the editor waits for voice insertion and cancellation keeps the full-screen draft',async()=>{
+ const answers=[false,true];
+ const prompts=[];
+ const Content=Function('uiConfirm','uiConfirmCopy','$r','VoicePhase',stripTypeScriptTypes(
+  strip('pages/TaskAuxPaneState.ets')+'class Content{'+extract('prepareComposerMove')+'}')+';return Content;')(
+   async (_ctx,copy)=>{prompts.push(copy);return answers.shift()},(...args)=>args,key=>key,{Listening:'listening'});
+ let stopped=0, moved=0, recording=true;
+ const content=Object.assign(new Content(),{presentationScope:()=>({}),isCurrentPresentationScope:()=>true,
+  voicePhase:'listening',voiceRun:{active:()=>recording,stop:()=>stopped++},hasComposerContent:()=>!recording,
+  getUIContext:()=>({})});
+ content.prepareComposerMove('composer','folder',()=>moved++);
+ assert.equal(stopped,1);
+ assert.equal(prompts.length,0);
+ recording=false;
+ content.afterVoiceInsert();
+ await Promise.resolve();
+ assert.equal(prompts.length,1);
+ assert.equal(moved,0);
+ content.prepareComposerMove('composer','',()=>moved++);
+ await Promise.resolve();
+ assert.equal(moved,1);
+ assert.equal(content.focusFullScreenInput,false);
+});
+
+test('a user can open the editor from the single-screen feature list while the lead is hidden',()=>{
+ const Content=Function(stripTypeScriptTypes(strip('pages/TaskAuxPaneState.ets')+
+  'class Content{'+extract('prepareComposerMove')+'}')+';return Content;')();
+ const content=Object.assign(new Content(),{paneActive:false,presentationScope:()=>({}),
+  voiceRun:{active:()=>false},hasComposerContent:()=>true});
+ let opened=false;
+ content.prepareComposerMove('features','composer',()=>{opened=true});
+ assert.equal(opened,true);
+ assert.equal(content.focusFullScreenInput,true);
+});
+
+test('switching editors preserves the IME preview once and prefers a native commit',async()=>{
+ const Content=Function('setTimeout',stripTypeScriptTypes(strip('pages/TaskAuxPaneState.ets')+
+  'class Content{'+extract('prepareComposerMove')+'}')+';return Content;')(queueMicrotask);
+ for(const committed of [false,true]){
+  const content=Object.assign(new Content(),{presentationScope:()=>({}),isCurrentPresentationScope:()=>true,
+   voiceRun:{active:()=>false},hasComposerContent:()=>true,composerInputRevision:1,input:'AB',
+   composerPreview:{offset:1,value:'字'},applyComposerTextChange(value){this.input=value;this.composerInputRevision++},
+   splitInputController:{stopEditing(){if(committed)content.applyComposerTextChange('A词B')}}});
+  const result=await new Promise(resolve=>content.prepareComposerMove('','composer',()=>resolve(content.input)));
+  assert.equal(result,committed?'A词B':'A字B');
+  assert.equal(content.composerInputRevision,2);
+ }
 });

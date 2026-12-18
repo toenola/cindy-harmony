@@ -1243,6 +1243,9 @@
     {"name": "v163_bg_stopped", "value": "已停止"},
     {"name": "v163_bg_task", "value": "背景任務"},
     {"name": "v163_bg_empty", "value": "暫無背景任務"},
+    {"name": "v163_composer_keep", "value": "內容還沒傳送，收合後會保留在對話輸入框裡。"},
+    {"name": "v163_composer_close", "value": "收合"},
+    {"name": "v163_composer_continue", "value": "繼續輸入"},
     {"name": "v163_composer_fullscreen", "value": "全螢幕輸入"},
     {
       "name": "v163_aux_collapse",
