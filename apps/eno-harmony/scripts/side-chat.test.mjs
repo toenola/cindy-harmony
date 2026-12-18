@@ -438,14 +438,14 @@ function partnerDetail(){
   findSessionById:id=>({title:id}),
  }};
  const methods=['captureSplitPresentation','restoreSplitPresentation','workerVisible','leadVisible','partnerKind','partnerAvailable','collaborationRows','syncPartnerScope','workspaceChanged',
-  'loadTopicTitle','activationChanged','applyWorkerPaneIntentChange','taskChanged','syncTopicActivity','partnerTabs','partnerSelection','selectPartner','setAux','restorePartner','returnToLead'].map(extract).join('\n');
+  'loadTopicTitle','activationChanged','applyWorkerPaneIntentChange','taskChanged','partnerTabs','partnerSelection','selectPartner','setAux','restorePartner','returnToLead'].map(extract).join('\n');
  const detail=read('pages/TaskPage.ets').split('export struct OrcaTaskDetail')[1];
  const disappear=detail.match(/  aboutToDisappear\(\): void \{[\s\S]*?\n  }/)[0];
  const scroll=strip('pages/TaskScrollState.ets');
  const guard=scroll.slice(scroll.indexOf('function taskSplitPresentationFor('),scroll.indexOf('async function flushStableSplitDrafts'));
  const Detail=Function('AppServices','uiToast',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
   strip('pages/TaskSplitLayout.ets')+partnerPresentation+guard+strip('pages/TaskAuxPaneState.ets')+
-  'class PartnerPanelRow{} class Detail{aux=new TaskAuxPaneState();'+disappear+methods+'}')+';return Detail;')(
+  strip('core/messages/SessionBackgroundTasks.ets')+'class PartnerPanelRow{} class Detail{aux=new TaskAuxPaneState();'+disappear+methods+'}')+';return Detail;')(
    {instance:app},(_,key)=>events.push(key));
  const page=Object.assign(new Detail(),{paneDeviceId:'pc',paneSessionId:'main',mounted:true,paneActive:true,
   epoch:1,selected:[],sideIds:[],syncSideActivity:()=>{},topicTabCache:new Map(),
@@ -454,19 +454,17 @@ function partnerDetail(){
  return {page,events,roster,bindings,tasks:app.tasks};
 }
 
-test('partner icons require matching rows and topic activity comes from the indexed sessions',async()=>{
+test('partner icons require matching rows',async()=>{
  const {page}=partnerDetail();
  page.partnerRows=[{owner:'other',sessionId:'s',deviceId:'mac'}];
  assert.equal(page.partnerAvailable('topics'),false);
  await page.syncPartnerScope('mine','bot');
  assert.equal(page.partnerAvailable('topics'),true);
- assert.equal(page.topicRunning,true);
  assert.equal(page.partnerAvailable('workspace'),false);
  page.partnerRows.push({owner:'mine',sessionId:'s',deviceId:'mac'});
  assert.equal(page.partnerAvailable('workspace'),true);
  await page.syncPartnerScope('mine','');
  assert.equal(page.partnerAvailable('topics'),false);
- assert.equal(page.topicRunning,false);
 });
 
 test('partner tabs start at the first row and keep independent selections across devices and pane toggles',async()=>{
@@ -614,12 +612,11 @@ test('panel choice follows all seven priorities and skips remembered content tha
 test('only a user leaving full-screen input with a draft needs confirmation',()=>{
  const confirm=panels.confirmComposerExit;
  for(const next of ['', 'workers','folder','side','background','workspace','topics']){
-  assert.equal(confirm('composer',next,true,true),true);
-  assert.equal(confirm('composer',next,true,false),false);
-  assert.equal(confirm('composer',next,false,true),false);
+  assert.equal(confirm('composer',next,true),true);
+  assert.equal(confirm('composer',next,false),false);
  }
- assert.equal(confirm('composer','composer',true,true),false);
- assert.equal(confirm('folder','composer',true,true),false);
+ assert.equal(confirm('composer','composer',true),false);
+ assert.equal(confirm('folder','composer',true),false);
 });
 
 test('panel header counts only other sessions',()=>{
@@ -643,8 +640,8 @@ test('a wide panel starts with equal panes and can reveal the list only when all
  assert.equal(layout({...input,auxOpen:false,listCollapsed:true}).listWidth,0);
 });
 
-test('closing panels remembers the task and device independently and skips the feature list',()=>{
- const source=strip('pages/TaskAuxPaneState.ets')+'class Detail{aux=new TaskAuxPaneState();'+
+test('folder survives switching directly to full-screen input and closing, scoped by task and device',()=>{
+ const source=strip('core/messages/SessionBackgroundTasks.ets')+strip('pages/TaskAuxPaneState.ets')+'class Detail{aux=new TaskAuxPaneState();backgroundTasks=new BackgroundTaskLists();'+
   ['setAux','returnToLead','togglePanel'].map(extract).join('\n')+'}';
  const Detail=Function(stripTypeScriptTypes(source)+';return Detail;')();
  const page=Object.assign(new Detail(),{epoch:7,paneDeviceId:'pc',paneSessionId:'first',
@@ -652,7 +649,6 @@ test('closing panels remembers the task and device independently and skips the f
   getUIContext:()=>({getFocusController:()=>({clearFocus:()=>{}})}),
   panelEntries:()=>[{kind:'folder',open:()=>page.setAux(new page.aux.constructor('folder'))}]});
  page.setAux(new page.aux.constructor('folder'));
- page.returnToLead();
  page.setAux(new page.aux.constructor('composer'));
  page.returnToLead();
  page.togglePanel();
@@ -670,6 +666,18 @@ test('closing panels remembers the task and device independently and skips the f
  page.paneDeviceId='pc';
  page.togglePanel();
  assert.equal(page.aux.content,'folder');
+ page.returnToLead();
+ page.paneSessionId='loading';
+ page.workerRunning=true;
+ page.backgroundTasks.running.push({});
+ page.panelEntries=()=>['workers','background'].map(kind=>({kind,open:()=>page.setAux(new page.aux.constructor(kind))}));
+ page.togglePanel();
+ assert.equal(page.aux.content,'workers');
+ page.returnToLead();
+ page.paneSessionId='restarted';
+ page.workerRunning=false;
+ page.togglePanel();
+ assert.equal(page.aux.content,'background');
 });
 
 test('moving the editor waits for voice insertion and cancellation keeps the full-screen draft',async()=>{
@@ -710,11 +718,14 @@ test('a user can open the editor from the single-screen feature list while the l
 test('switching editors preserves the IME preview once and prefers a native commit',async()=>{
  const Content=Function('setTimeout',stripTypeScriptTypes(strip('pages/TaskAuxPaneState.ets')+
   'class Content{'+extract('prepareComposerMove')+'}')+';return Content;')(queueMicrotask);
+ const change=read('components/ConversationComposer.ets').split('.onChange((value: string, preview?: PreviewText) => {')[1].split('\n            })')[0];
+ const previewChange=Function('value','preview','generation',change);
  for(const committed of [false,true]){
   const content=Object.assign(new Content(),{presentationScope:()=>({}),isCurrentPresentationScope:()=>true,
-   voiceRun:{active:()=>false},hasComposerContent:()=>true,composerInputRevision:1,input:'AB',
-   composerPreview:{offset:1,value:'字'},applyComposerTextChange(value){this.input=value;this.composerInputRevision++},
+   voiceRun:{active:()=>false},hasComposerContent:()=>true,composerInputRevision:1,input:'A旧文字B',
+   acceptsInput:()=>true,onComposingChange(_,preview){this.composerPreview=preview},applyComposerTextChange(value){this.input=value;this.composerInputRevision++},
    splitInputController:{stopEditing(){if(committed)content.applyComposerTextChange('A词B')}}});
+  previewChange.call(content,'AB',{offset:1,value:'字'},1);
   const result=await new Promise(resolve=>content.prepareComposerMove('','composer',()=>resolve(content.input)));
   assert.equal(result,committed?'A词B':'A字B');
   assert.equal(content.composerInputRevision,2);

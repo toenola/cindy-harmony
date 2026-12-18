@@ -131,7 +131,7 @@ import { OrcaWorkerHalo } from '../components/task/OrcaWorkerHalo';
 import { USER_IMAGE_TILE_GAP, UserImageNaturalSize, UserImageTileGeometry, resolveUserImageTileGeometry,
   userImageTileHeight } from '../core/messages/UserImageStrip';
 import { BackgroundTasksPanel } from '../components/task/BackgroundTasksPanel';
-import { hasRunningBackgroundTasks } from '../core/messages/SessionBackgroundTasks';
+import { BackgroundTaskLists, backgroundTaskSnapshots, hasRunningBackgroundTasks, listSessionBackgroundTasks } from '../core/messages/SessionBackgroundTasks';
 import { TaskAuxPaneState, defaultTaskPanel, panelExtraLabel, lastTaskPanels, rememberTaskPanel, confirmComposerExit } from './TaskAuxPaneState';
 import { ORCA_DETAIL_MIN_WIDTH, orcaLeadPaneWidth } from './TaskSplitLayout';
 import { providerCatalogUnavailable } from '../core/ComposerCatalog';
@@ -837,7 +837,10 @@ export struct TaskPageContent {
   @Prop fullScreenInput: boolean = false;
   onOpenFullScreen?: () => void;
   onFullScreenSent?: () => void;
-  onBackgroundRunning?: (running: boolean) => void;
+  onBackgroundTasks?: (lists: BackgroundTaskLists) => void;
+  private backgroundSnapshots: AgentTaskUpdate[] = [];
+  private backgroundRequest: number = 0;
+  private backgroundDirty: boolean = true;
   private afterVoiceInsert?: () => void;
   private focusFullScreenInput: boolean = false;
   @Prop panelRunning: boolean = false;
@@ -960,7 +963,7 @@ export struct TaskPageContent {
   private composerDraftGeneration: number = 0;
   private syncedDraft: DraftSyncBinding | null = null;
   private draftComposing: boolean = false;
-  private composerPreview?: PreviewText;
+  private composerPreview?: string;
   /** 返回动作跨一帧提交 Composer 收起态时，防止连续点击重复 pop 路由。 */
   private leavingDetailPage: boolean = false;
   private detailMounted: boolean = false;
@@ -1535,7 +1538,7 @@ export struct TaskPageContent {
 
   private onPaneActiveChanged(): void {
     if (!this.paneActive) { this.focusFullScreenInput = false; this.closeUsageDetails(); this.leaveCallTarget(); }
-    else { this.refreshCall(); this.syncCallQuestion(); this.refreshBackgroundRunning(); }
+    else { this.refreshCall(); this.syncCallQuestion(); this.backgroundDirty = true; void this.loadBackgroundTasks(); }
     if (!this.paneActive) {
       AppServices.instance.tasks.holdUnread(this.deviceId, this.sessionId, false);
       this.taskReadDwell.stop();
@@ -1793,7 +1796,7 @@ export struct TaskPageContent {
         if (state.phase === VoicePhase.Done || state.phase === VoicePhase.Cancelled || state.phase === VoicePhase.Error) {
           const resume = this.afterVoiceInsert;
           this.afterVoiceInsert = undefined;
-          if (!send && state.phase === VoicePhase.Done && current()) resume?.();
+          if (!send && current()) resume?.();
         }
       }, (text: string): void => {
         const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
@@ -2095,10 +2098,10 @@ export struct TaskPageContent {
     }));
 
     this.unsubs.push(AppServices.instance.messages.onChanged((textSessions?: ReadonlySet<string>) => {
-      if (textSessions === undefined) this.refreshBackgroundRunning();
+      if (textSessions === undefined) this.backgroundDirty = true;
       if (textSessions === undefined || textSessions.has(this.sessionId)) this.scheduleItemsRefresh();
     }));
-    this.refreshBackgroundRunning();
+    void this.loadBackgroundTasks();
     this.refreshItems();
 
     // 输入队列由应用级 Store 持有；页面仅镜像展示并触发操作。
@@ -4863,6 +4866,7 @@ export struct TaskPageContent {
       this.setComposerDocument(emptyComposerDocument(), false);
       AppServices.instance.composerDrafts.clear(sessionId, deviceId);
       this.syncedDraft?.clear('sent');
+      this.collapseComposerAfterSend();
       this.selectedLearnRoute = ''; this.takeOverTailAfterSend();
     }).catch((e: Error) => {
       if (epoch !== AppServices.instance.auth.sessionEpoch) return;
@@ -5048,6 +5052,7 @@ export struct TaskPageContent {
       // 先退出编辑态，再按正常投递通道重发（不解释本地 / 桌面命令，重发的是已捕获的原文）。
       this.inputGeneration = this.inputSession.advance();
       this.finishMessageEdit();
+      this.collapseComposerAfterSend();
       this.composerDocument = emptyComposerDocument();
       this.input = '';
       this.composerInputRevision += 1;
@@ -5184,7 +5189,10 @@ export struct TaskPageContent {
     });
     this.queueEditWrite = write;
     void write.then((): void => {
-      if (current()) this.cancelQueueEdit();
+      if (current()) {
+        this.cancelQueueEdit();
+        this.collapseComposerAfterSend();
+      }
     }).catch((): void => {
       if (current()) uiToast(this.getUIContext(), '队列消息未保存，请重试');
     }).finally((): void => {
@@ -5684,10 +5692,15 @@ export struct TaskPageContent {
     messages = AppServices.instance.inputQueue.mergeSettlingMessages(this.deviceId, this.sessionId, messages);
     this.syncAskFollowUpIndex(messages, projection.pendingQueue.map((queued: QueuedInputItem) => queued.clientId));
     const streaming = AppServices.instance.messages.isSessionStreaming(this.sessionId, this.deviceId);
+    const updates = AppServices.instance.messages.getTaskUpdates(this.sessionId, this.deviceId);
+    if (this.backgroundDirty && this.onBackgroundTasks) {
+      this.backgroundDirty = false;
+      this.onBackgroundTasks(listSessionBackgroundTasks(source, updates, streaming, this.backgroundSnapshots));
+    }
     const builtItems = buildRenderItems(
       messages,
       streaming,
-      AppServices.instance.messages.getTaskUpdates(this.sessionId, this.deviceId),
+      updates,
       AppServices.instance.messages.isMakerTurnRunning(this.sessionId, this.deviceId),
       projection.continuationTurnClientId,
       projection.continuationInFlightProjectionCapability,
@@ -7815,11 +7828,18 @@ export struct TaskPageContent {
     });
   }
 
-  private refreshBackgroundRunning(): void {
-    if (!this.onBackgroundRunning || !this.paneActive) return;
-    const store = AppServices.instance.messages;
-    this.onBackgroundRunning(hasRunningBackgroundTasks(store.getMessagesWithStreaming(this.sessionId, this.deviceId),
-      store.getTaskUpdates(this.sessionId, this.deviceId), store.isSessionStreaming(this.sessionId, this.deviceId)));
+  async loadBackgroundTasks(): Promise<void> {
+    if (!this.onBackgroundTasks || !this.paneActive) return;
+    const scope = this.presentationScope();
+    const request = ++this.backgroundRequest;
+    const current = (): boolean => request === this.backgroundRequest && this.isCurrentPresentationScope(scope);
+    const response = await AppServices.instance.invokeOwnedModule(this.deviceId,
+      'maker:session-background-tasks:list', [this.sessionId], undefined, current)
+      .catch((): undefined => undefined);
+    if (!current() || !response) return;
+    this.backgroundSnapshots = backgroundTaskSnapshots(response);
+    this.backgroundDirty = true;
+    this.scheduleItemsRefresh();
   }
 
   prepareComposerMove(current: string, next: string, apply: () => void): void {
@@ -7834,10 +7854,10 @@ export struct TaskPageContent {
         if (revision === this.composerInputRevision) {
           this.composerPreview = undefined;
           this.draftComposing = false;
-          this.applyComposerTextChange(this.input.slice(0, preview.offset) + preview.value + this.input.slice(preview.offset));
+          this.applyComposerTextChange(preview);
         }
       }
-      if (confirmComposerExit(current, next, true, this.hasComposerContent())) {
+      if (confirmComposerExit(current, next, this.hasComposerContent())) {
         const accepted = await uiConfirm(this.getUIContext(), uiConfirmCopy(
           $r('app.string.v163_composer_fullscreen'), $r('app.string.v163_composer_keep'),
           $r('app.string.v163_composer_close'), $r('app.string.v163_composer_continue')));
@@ -8531,15 +8551,7 @@ export struct TaskPageContent {
           ? this.paneSurface : Color.Transparent)
       }
 
-      if (this.error.length > 0) {
-        Text(this.error)
-          .fontSize(uiFontSize(12))
-          .fontColor($r('app.color.danger'))
-          .width('100%')
-          .constraintSize({ maxWidth: CHAT_STREAM_MAX_WIDTH })
-          .alignSelf(ItemAlign.Center)
-          .padding({ left: 16, right: 16, top: 4 })
-      }
+      if (!this.fullScreenInput) { this.composerError() }
 
       if (this.shareSelectionActive) {
         this.shareSelectionBar()
@@ -8572,7 +8584,7 @@ export struct TaskPageContent {
               .alignSelf(ItemAlign.Center)
             }
             // 只有 Mobile 本端可终结的 pending 接管 Composer；桌面专属/未知卡仅作提示。
-            if (this.composerPaletteMode.length > 0) {
+            if (!this.fullScreenInput && this.composerPaletteMode.length > 0) {
               this.composerPalettePanel()
             }
             PromptRecommendationPanel({
@@ -11080,16 +11092,7 @@ export struct TaskPageContent {
           actionEnabled: !this.sending, onAction: () => this.cancelQueueEdit() })
           .alignSelf(ItemAlign.End)
       }
-      if (this.composerNeedsModelReselection()
-        && (this.composerSurfaceVisible || this.composerFocused || composerDocumentHasContent(this.composerDocument)
-          || this.composerImages.length > 0 || this.composerFiles.length > 0)) {
-        Text(this.v12String('v132_model_reselection_required'))
-          .fontSize(uiFontSize(12))
-          .lineHeight(uiLineHeight(18))
-          .fontColor($r('app.color.danger'))
-          .width('calc(100% - 24vp)')
-          .alignSelf(ItemAlign.Center)
-      }
+      if (!this.fullScreenInput) { this.composerModelHint() }
       if (this.teammate !== undefined && this.sessionStreaming && this.pendingInteractions.length === 0
         && !this.items.some((item: RenderItem) =>
           item.type === 'work_group' && (item as RenderWorkGroupItem).isStreaming)) {
@@ -11127,10 +11130,47 @@ export struct TaskPageContent {
     }
   }
 
+  @Builder
+  composerError() {
+    if (this.error.length > 0) {
+      Text(this.error)
+        .fontSize(uiFontSize(12))
+        .fontColor($r('app.color.danger'))
+        .width('100%')
+        .constraintSize({ maxWidth: CHAT_STREAM_MAX_WIDTH })
+        .alignSelf(ItemAlign.Center)
+        .padding({ left: 16, right: 16, top: 4 })
+    }
+  }
+
+  @Builder
+  composerModelHint() {
+    if (this.composerNeedsModelReselection()
+      && (this.composerSurfaceVisible || this.composerFocused || composerDocumentHasContent(this.composerDocument)
+        || this.composerImages.length > 0 || this.composerFiles.length > 0)) {
+      Text(this.v12String('v132_model_reselection_required'))
+        .fontSize(uiFontSize(12))
+        .lineHeight(uiLineHeight(18))
+        .fontColor($r('app.color.danger'))
+        .width('calc(100% - 24vp)')
+        .alignSelf(ItemAlign.Center)
+    }
+  }
+
   @LocalBuilder
   fullScreenEditor() {
     Stack() {
-      this.sessionEditor(true)
+      Column() {
+        this.composerError()
+        this.composerModelHint()
+        if (pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) {
+          Text($r('app.string.v163_composer_pending')).fontSize(UI_FONT_SECONDARY)
+            .fontColor($r('app.color.text_secondary')).padding(UI_SPACE_INLINE)
+        } else if (this.composerPaletteMode.length > 0) {
+          this.composerPalettePanel()
+        }
+        Column() { this.sessionEditor(true) }.width('100%').layoutWeight(1)
+      }.width('100%').height('100%')
       this.composerControlsSheet()
       this.composerImageViewer()
     }.width('100%').height('100%')
@@ -11224,7 +11264,7 @@ export struct TaskPageContent {
           }
         },
         onInputTouch: (): void => { this.splitInputKeyboardOnFocus = true; },
-        onComposingChange: (composing: boolean, preview?: PreviewText): void => {
+        onComposingChange: (composing: boolean, preview?: string): void => {
           this.draftComposing = composing;
           this.composerPreview = preview;
         },
@@ -19561,7 +19601,6 @@ class PartnerPresentation extends TaskSplitDetailPresentation {
 
 @Component
 export struct OrcaTaskDetail {
-  @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @Prop @Watch('taskChanged') paneDeviceId: string = '';
   @Prop @Watch('taskChanged') paneSessionId: string = '';
   @Prop paneMessageClientId: string = '';
@@ -19585,11 +19624,11 @@ export struct OrcaTaskDetail {
   @State private panelMenuOpen: boolean = false;
   @State private sessionsMenuOpen: boolean = false;
   private leadContent?: TaskPageContent;
+  @State private leadReady: boolean = false;
   private workerContent?: TaskPageContent;
   @StorageProp(PARTNER_PANEL_ROWS) @Watch('workspaceChanged') private partnerRows: PartnerPanelRow[] = [];
   @State private partnerOwner: string = '';
   @State private topics: CompanionTopic[] = [];
-  @State private topicRunning: boolean = false;
   @State private topicId: string = '';
   @State private workspaceKey: string = '';
   @State private topicTabs: PartnerPanelRow[] = [];
@@ -19606,7 +19645,7 @@ export struct OrcaTaskDetail {
   @State private sideIds: string[] = [];
   @State private sideId: string = '';
   @State private sideRunning: boolean = false;
-  @State private backgroundRunning: boolean = false;
+  @State private backgroundTasks: BackgroundTaskLists = new BackgroundTaskLists();
   @State private supportsChildId: boolean = false;
   @State private parentActive: boolean = false;
   @State private collaborationWorkerSheet: WorkerSheetBinding | undefined = undefined;
@@ -19633,7 +19672,6 @@ export struct OrcaTaskDetail {
   private workerReadQueued: boolean = false;
   @State private workersNeedingInteraction: string[] = [];
   @State private workerRunning: boolean = false;
-  /** 插件引擎图标读到后递增，让标签重新取图标。 */
   private detachTasks: (() => void) | undefined = undefined;
   private detachWorkers: (() => void) | undefined = undefined;
   private detachStatus: (() => void) | undefined = undefined;
@@ -19648,7 +19686,6 @@ export struct OrcaTaskDetail {
       this.syncWorkerActivity();
       if (snapshotChanged) this.syncSideMembership();
       this.syncSideActivity();
-      this.syncTopicActivity();
     });
     this.detachAuth = services.auth.onChanged(() => this.updateRole());
     this.detachWorkers = services.orca.onChanged((device: string, lead: string): void => {
@@ -19759,7 +19796,7 @@ export struct OrcaTaskDetail {
   }
 
   private taskChanged(): void {
-    this.backgroundRunning = false;
+    this.backgroundTasks = new BackgroundTaskLists();
     this.restoredPresentation = undefined;
     this.pendingWorkerId = '';
     this.applyWorkerPaneIntentChange('task');
@@ -19910,8 +19947,9 @@ export struct OrcaTaskDetail {
     if (this.aux.content !== 'composer' || next.content !== 'composer') this.getUIContext().getFocusController().clearFocus();
     if (this.aux.content !== next.content) {
       if (this.aux.content === 'topics') this.releaseTopic?.();
-      if (!next.content && rememberTaskPanel(this.aux.content)) {
-        lastTaskPanels.set(JSON.stringify([this.epoch, this.paneDeviceId, this.paneSessionId]), this.aux.content);
+      if (next.content === 'background') void this.leadContent?.loadBackgroundTasks();
+      if (rememberTaskPanel(next.content)) {
+        lastTaskPanels.set(JSON.stringify([this.epoch, this.paneDeviceId, this.paneSessionId]), next.content);
       }
       this.panelMenuOpen = false;
       this.sessionsMenuOpen = false;
@@ -19977,11 +20015,6 @@ export struct OrcaTaskDetail {
     if (this.aux.content === 'workspace' && !this.pendingPartner && !this.collaborationRows().length) this.setAux(new TaskAuxPaneState());
   }
 
-  private syncTopicActivity(): void {
-    this.topicRunning = this.topics.some((topic: CompanionTopic): boolean =>
-      AppServices.instance.tasks.getLiveActivity(topic.sessionId, this.paneDeviceId)?.phase === 'running');
-  }
-
   private restorePartner(): void {
     const kind = this.pendingPartner;
     this.pendingPartner = '';
@@ -19998,7 +20031,6 @@ export struct OrcaTaskDetail {
     this.topicBot = bot;
     this.workspaceChanged();
     this.topics = [];
-    this.topicRunning = false;
     if (this.pendingPartner === 'workspace' && owner) this.restorePartner();
     if (!bot) {
       if (this.aux.content === 'topics' && !this.pendingPartner) this.setAux(new TaskAuxPaneState());
@@ -20012,7 +20044,6 @@ export struct OrcaTaskDetail {
       const topics = await AppServices.instance.teammateRoster.topicIndex(this.paneDeviceId, bot, this.paneSessionId);
       if (!this.mounted || this.topicBot !== bot || this.partnerOwner !== owner) return;
       this.topics = topics ?? [];
-      this.syncTopicActivity();
     } catch (_) {
       if (this.topicBot === bot && this.mounted) this.topics = [];
     }
@@ -20049,7 +20080,6 @@ export struct OrcaTaskDetail {
           topics = await app.teammateRoster.topicIndex(device, bot, this.paneSessionId) ?? [];
           if (!current()) return;
           this.topics = topics;
-          this.syncTopicActivity();
         }
         const topic = topics.find((item: CompanionTopic): boolean => item.sessionId === (row?.sessionId ?? this.topicId)) ?? topics[0];
         if (!topic) {
@@ -20143,7 +20173,6 @@ export struct OrcaTaskDetail {
       this.paneSessionId).map((row: RemoteSession): string => row.id);
     if (!this.sideIds.includes(this.sideId)) {
       this.sideId = this.sideIds[0] ?? '';
-      if (!this.sideId && this.aux.content === 'side') this.setAux(new TaskAuxPaneState());
     }
     this.syncSideActivity();
   }
@@ -20242,7 +20271,7 @@ export struct OrcaTaskDetail {
     entries.push(new PanelEntry('background', this.label('v163_bg_task'), $r('sys.symbol.clock_arrow_2_circlepath'),
       (): void => this.setAux(new TaskAuxPaneState('background')), (): void => this.backgroundPanel()));
     entries.push(new PanelEntry('composer', this.label('v163_composer_fullscreen'), $r('sys.symbol.square_and_pencil'),
-      (): void => this.setAux(new TaskAuxPaneState('composer')), this.leadContent?.fullScreenEditor));
+      (): void => this.setAux(new TaskAuxPaneState('composer')), this.leadReady ? this.leadContent?.fullScreenEditor : undefined));
     if (this.partnerAvailable('workspace')) entries.push(new PanelEntry('workspace', this.label('v151_partner_task_workspace'),
       $r('sys.symbol.person_2'), (): void => { void this.selectPartner('workspace'); }));
     if (this.partnerAvailable('topics')) entries.push(new PanelEntry('topics', this.label('link162_indexTitle'),
@@ -20258,11 +20287,11 @@ export struct OrcaTaskDetail {
     const entries = this.panelEntries();
     const kind = defaultTaskPanel({
       previous: lastTaskPanels.get(JSON.stringify([this.epoch, this.paneDeviceId, this.paneSessionId])) ?? '',
-      available: entries.filter((item: PanelEntry): boolean => (item.kind !== 'workers' || !!this.workers.length)
+      available: entries.filter((item: PanelEntry): boolean => (item.kind !== 'workers' || this.workerRunning || !!this.workers.length)
         && (item.kind !== 'side' || !!this.sideIds.length)).map((item: PanelEntry): string => item.kind),
       team: this.partnerOwner ? 'workspace' : 'workers',
       teamRunning: this.partnerOwner ? this.workspaceRunning() : this.workerRunning,
-      sideRunning: this.sideRunning, backgroundRunning: this.backgroundRunning,
+      sideRunning: this.sideRunning, backgroundRunning: hasRunningBackgroundTasks(this.backgroundTasks),
     });
     const entry = entries.find((item: PanelEntry): boolean => item.kind === kind);
     if (entry) entry.open();
@@ -20330,7 +20359,7 @@ export struct OrcaTaskDetail {
               if (this.aux.content === 'composer') {
                 this.leadContent?.prepareComposerMove('composer', entry.kind, (): void => {
                   if (this.aux.content !== 'composer' || !this.paneActive) return;
-                  this.setAux(new TaskAuxPaneState(), false);
+                  this.setAux(new TaskAuxPaneState('features'), false);
                   entry.open();
                 });
               } else entry.open();
@@ -20387,8 +20416,7 @@ export struct OrcaTaskDetail {
 
   @Builder
   backgroundPanel() {
-    BackgroundTasksPanel({ deviceId: this.paneDeviceId, sessionId: this.paneSessionId,
-      active: this.paneActive && this.aux.content === 'background' })
+    BackgroundTasksPanel({ lists: this.backgroundTasks })
   }
 
   @Builder
@@ -20438,6 +20466,8 @@ export struct OrcaTaskDetail {
         } else if (this.aux.content === 'side') {
           UiActionButton({ label: $r('app.string.v142_side_create'), kind: UiActionKind.Primary,
             onAction: (): void => this.newPanelSide() })
+        } else if (this.loadState === 'loading' && this.workers.length === 0) {
+          Text(this.summary()).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         } else if (this.loadState === 'error' && this.workers.length === 0) {
           UiInlineError({ message: this.summary(), actionLabel: this.label('v138_workers_retry'),
             onAction: (): void => { void this.refreshWorkers(); } })
@@ -20488,14 +20518,15 @@ export struct OrcaTaskDetail {
       paneDeviceId: this.paneDeviceId, paneSessionId: this.paneSessionId,
       paneMessageClientId: this.paneMessageClientId, paneMessageRevision: this.paneMessageRevision,
       archiveSelected: this.archiveSelected, archiveUndoInList: this.archiveUndoInList,
-      paneActive: this.paneActive && (this.leadVisible() || this.aux.content === 'composer' || this.collaborationWorkerSheet !== undefined || (this.aux.content === 'side' && !this.sideId)),
+      paneActive: this.paneActive && (this.leadVisible() || this.aux.content === 'composer' || this.aux.content === 'background'
+        || this.collaborationWorkerSheet !== undefined || (this.aux.content === 'side' && !this.sideId)),
       onWorkerSheetCatalogChanged: (): void => this.refreshCollaborationWorkerSheet(),
       standaloneDetail: this.onBack !== undefined && !this.sideBySide(),
       compactDetail: this.compactDetail,
       onDetailBack: this.onBack ?? this.onCompactBack,
       onCompanionDeleted: this.onCompanionDeleted,
-      panelOpen: !!this.aux.content, panelRunning: this.workerRunning || this.sideRunning || this.backgroundRunning || this.workspaceRunning(),
-      onBackgroundRunning: (running: boolean): void => { this.backgroundRunning = running; },
+      panelOpen: !!this.aux.content, panelRunning: this.workerRunning || this.sideRunning || hasRunningBackgroundTasks(this.backgroundTasks) || this.workspaceRunning(),
+      onBackgroundTasks: (lists: BackgroundTaskLists): void => { this.backgroundTasks = lists; },
       fullScreenInput: this.aux.content === 'composer',
       onOpenFullScreen: (): void => this.setAux(new TaskAuxPaneState('composer')),
       onFullScreenSent: (): void => this.setAux(new TaskAuxPaneState(), false),
@@ -20506,7 +20537,10 @@ export struct OrcaTaskDetail {
       onSideList: (rows: RemoteSession[], supportsId: boolean): void => this.receiveSideChats(rows, supportsId),
       onShowSide: (id: string, supportsId?: boolean): void => this.showSideChat(id, supportsId),
       registerComposerBack: (handler): void => { this.leadComposerBack = handler; },
-      registerSplitContent: (content: TaskPageContent | undefined): void => { this.leadContent = content; },
+      registerSplitContent: (content: TaskPageContent | undefined): void => {
+        this.leadContent = content;
+        this.leadReady = content !== undefined;
+      },
       splitFocus: this.restoredPresentation?.focus === 'lead-composer' && this.leadVisible()
         ? this.restoredPresentation : undefined,
       paneComposerBottomInset: this.paneComposerBottomInset, paneKeyboardInset: this.paneKeyboardInset,
@@ -20659,7 +20693,6 @@ struct TaskAuxIcon {
   @Require @Prop label: string;
   @Prop running: boolean = false;
   @Prop selected: boolean = false;
-  @Prop actionEnabled: boolean = true;
   onAction: () => void = () => {};
 
   build() {
@@ -20667,7 +20700,7 @@ struct TaskAuxIcon {
       if (this.running) {
         OrcaWorkerHalo()
       }
-      UiIconButton({ glyph: this.glyph, label: this.label, actionEnabled: this.actionEnabled,
+      UiIconButton({ glyph: this.glyph, label: this.label,
         floating: true, floatingSelected: this.selected, onAction: this.onAction })
         .accessibilitySelected(this.selected)
     }.width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).flexShrink(0).clip(false)

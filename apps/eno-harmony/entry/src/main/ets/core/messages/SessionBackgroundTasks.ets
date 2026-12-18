@@ -80,12 +80,13 @@ export function listSessionBackgroundTasks(messages: RemoteMessage[], updates: M
   for (let i = 0; i < messages.length; i++) {
     const message = messages[i];
     if (message.role !== 'tool_use') continue;
-    const name = readStr(recordOrEmpty(message.content), 'toolName');
+    const call = recordOrEmpty(message.content);
+    const name = readStr(call, 'toolName');
+    const input = recordOrEmpty(call['input']);
+    if (name === 'Bash' && input['run_in_background'] !== true) continue;
     if (name !== 'Agent' && name !== 'Task' && name !== 'subagent' && name !== 'acp:subagent'
       && !/^collab:spawn/i.test(name) && name !== 'Workflow' && name !== 'Bash') continue;
     const tool = parseToolUse(message);
-    const input = tool.inputRaw ? recordOrEmpty(JSON.parse(tool.inputRaw) as Object) : recordOrEmpty(undefined);
-    if (name === 'Bash' && input['run_in_background'] !== true) continue;
     let result = tool.toolUseId ? results.get(tool.toolUseId) : undefined;
     for (let j = i + 1; !result && j < messages.length && messages[j].role === 'tool_result'; j++) {
       if (!toolResultUseId(messages[j])) result = messages[j];
@@ -111,7 +112,6 @@ export function listSessionBackgroundTasks(messages: RemoteMessage[], updates: M
   return lists;
 }
 
-export function hasRunningBackgroundTasks(messages: RemoteMessage[], updates: Map<string, AgentTaskUpdate>,
-  streaming: boolean): boolean {
-  return listSessionBackgroundTasks(messages, updates, streaming).running.length > 0;
+export function hasRunningBackgroundTasks(lists: BackgroundTaskLists): boolean {
+  return lists.running.length > 0;
 }

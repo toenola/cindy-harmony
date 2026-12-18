@@ -29,8 +29,8 @@ export function rememberTaskPanel(kind: string): boolean {
   return !!kind && kind !== 'features' && kind !== 'composer';
 }
 
-export function confirmComposerExit(current: string, next: string, userAction: boolean, hasDraft: boolean): boolean {
-  return userAction && current === 'composer' && next !== current && hasDraft;
+export function confirmComposerExit(current: string, next: string, hasDraft: boolean): boolean {
+  return current === 'composer' && next !== current && hasDraft;
 }
 
 export function defaultTaskPanel(choice: TaskPanelChoice): string {

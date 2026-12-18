@@ -1246,10 +1246,6 @@
       "value": "다시 시도"
     },
     {
-      "name": "v138_workers_empty",
-      "value": "Worker 대기 중"
-    },
-    {
       "name": "v138_lead",
       "value": "협업 Lead"
     },
@@ -1268,10 +1264,6 @@
     {
       "name": "v138_collapse",
       "value": "접기"
-    },
-    {
-      "name": "v138_return_to_lead",
-      "value": "협업 Worker · Lead로 돌아가기"
     },
     {
       "name": "v138_sort",
@@ -2555,6 +2547,7 @@
     {"name": "v163_composer_keep", "value": "아직 보내지 않았습니다. 닫아도 내용은 대화 입력란에 남아 있습니다."},
     {"name": "v163_composer_close", "value": "닫기"},
     {"name": "v163_composer_continue", "value": "계속 입력"},
+    {"name": "v163_composer_pending", "value": "먼저 대화에서 확인을 기다리는 요청을 처리하세요"},
     {"name": "v163_composer_fullscreen", "value": "전체 화면 입력"},
     {
       "name": "v163_aux_collapse",
@@ -2567,10 +2560,6 @@
     {
       "name": "v142_side_create",
       "value": "새 사이드 채팅"
-    },
-    {
-      "name": "v142_side_return",
-      "value": "원래 작업으로 돌아가기"
     },
     {
       "name": "v142_side_close",
@@ -5315,10 +5304,6 @@
     {
       "name": "v140_collab_split_widen",
       "value": "협업 창 넓히기"
-    },
-    {
-      "name": "v140_collab_panel_expanded",
-      "value": "펼쳐짐"
     },
     {
       "name": "task_detail_ai_title",
