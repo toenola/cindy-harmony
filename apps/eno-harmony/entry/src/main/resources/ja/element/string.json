@@ -2544,6 +2544,14 @@
       "name": "v163_aux_expand",
       "value": "サイドパネルを展開"
     },
+    {"name": "v163_bg_running", "value": "実行中"},
+    {"name": "v163_bg_ended", "value": "終了済み"},
+    {"name": "v163_bg_completed", "value": "完了"},
+    {"name": "v163_bg_failed", "value": "失敗"},
+    {"name": "v163_bg_stopped", "value": "停止済み"},
+    {"name": "v163_bg_task", "value": "バックグラウンドタスク"},
+    {"name": "v163_bg_empty", "value": "バックグラウンドタスクはありません"},
+    {"name": "v163_composer_fullscreen", "value": "全画面入力"},
     {
       "name": "v163_aux_collapse",
       "value": "サイドパネルを折りたたむ"

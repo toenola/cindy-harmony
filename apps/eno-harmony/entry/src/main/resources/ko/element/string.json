@@ -2544,6 +2544,14 @@
       "name": "v163_aux_expand",
       "value": "옆 패널 펼치기"
     },
+    {"name": "v163_bg_running", "value": "실행 중"},
+    {"name": "v163_bg_ended", "value": "종료됨"},
+    {"name": "v163_bg_completed", "value": "완료"},
+    {"name": "v163_bg_failed", "value": "실패"},
+    {"name": "v163_bg_stopped", "value": "중지됨"},
+    {"name": "v163_bg_task", "value": "백그라운드 작업"},
+    {"name": "v163_bg_empty", "value": "백그라운드 작업 없음"},
+    {"name": "v163_composer_fullscreen", "value": "전체 화면 입력"},
     {
       "name": "v163_aux_collapse",
       "value": "옆 패널 접기"

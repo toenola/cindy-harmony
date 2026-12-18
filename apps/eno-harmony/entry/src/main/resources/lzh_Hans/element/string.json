@@ -2544,6 +2544,14 @@
       "name": "v163_aux_expand",
       "value": "展旁栏"
     },
+    {"name": "v163_bg_running", "value": "运行中"},
+    {"name": "v163_bg_ended", "value": "已毕"},
+    {"name": "v163_bg_completed", "value": "已成"},
+    {"name": "v163_bg_failed", "value": "未成"},
+    {"name": "v163_bg_stopped", "value": "已止"},
+    {"name": "v163_bg_task", "value": "后台任务"},
+    {"name": "v163_bg_empty", "value": "暂无后台任务"},
+    {"name": "v163_composer_fullscreen", "value": "全屏输入"},
     {
       "name": "v163_aux_collapse",
       "value": "收旁栏"
