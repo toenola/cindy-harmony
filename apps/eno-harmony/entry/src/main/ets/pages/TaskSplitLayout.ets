@@ -126,6 +126,7 @@ export interface TaskPaneInput {
   belowCrease?: number;
   detailOpen?: boolean;
   auxOpen?: boolean;
+  auxListShown?: boolean;
   auxExpanded?: boolean;
   listCollapsed?: boolean;
   listFullscreen?: boolean;
@@ -150,6 +151,7 @@ export class TaskPaneLayout {
   minListWidth: number = 0;
   maxListWidth: number = 0;
   allowSideBySide: boolean = false;
+  canToggleAuxList: boolean = false;
 }
 
 export function taskPaneLayout(input: TaskPaneInput): TaskPaneLayout {
@@ -176,8 +178,9 @@ export function taskPaneLayout(input: TaskPaneInput): TaskPaneLayout {
     && (!aux || available >= TASK_SPLIT_MIN_LIST_WIDTH + ORCA_DETAIL_MIN_WIDTH);
   layout.allowSideBySide = heightReady && width >= ORCA_DETAIL_MIN_WIDTH;
   if (layout.windowWide && (!aux || layout.allowSideBySide)) layout.mode = triple ? 'triple' : 'double';
+  layout.canToggleAuxList = aux && layout.mode === 'triple';
   const showList = listOnly || (layout.windowWide
-    ? !(input.detailOpen && input.listCollapsed) && (!aux || layout.mode === 'triple')
+    ? (aux ? layout.canToggleAuxList && !!input.auxListShown : !(input.detailOpen && input.listCollapsed))
     : !input.detailOpen);
   const showContent = !listOnly && (layout.windowWide || !!input.detailOpen);
   layout.foregroundWidth = width;
@@ -189,7 +192,7 @@ export function taskPaneLayout(input: TaskPaneInput): TaskPaneLayout {
     layout.foregroundWidth = useRight ? trailing : leading;
   }
   if (layout.windowWide && !listOnly) {
-    const minimumContent = aux && showList ? ORCA_DETAIL_MIN_WIDTH : TASK_SPLIT_MIN_DETAIL_WIDTH;
+    const minimumContent = layout.canToggleAuxList ? ORCA_DETAIL_MIN_WIDTH : TASK_SPLIT_MIN_DETAIL_WIDTH;
     layout.minListWidth = TASK_SPLIT_MIN_LIST_WIDTH;
     layout.maxListWidth = Math.min(TASK_SPLIT_MAX_LIST_WIDTH, available - minimumContent);
     const requested = input.requestedListWidth || 400;

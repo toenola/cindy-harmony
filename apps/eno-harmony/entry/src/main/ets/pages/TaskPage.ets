@@ -130,7 +130,7 @@ import { PlanStepLight } from '../components/task/PlanStepLight';
 import { OrcaWorkerHalo } from '../components/task/OrcaWorkerHalo';
 import { USER_IMAGE_TILE_GAP, UserImageNaturalSize, UserImageTileGeometry, resolveUserImageTileGeometry,
   userImageTileHeight } from '../core/messages/UserImageStrip';
-import { TaskAuxPaneState } from './TaskAuxPaneState';
+import { TaskAuxPaneState, defaultTaskPanel, panelExtraLabel, lastTaskPanels } from './TaskAuxPaneState';
 import { ORCA_DETAIL_MIN_WIDTH, orcaLeadPaneWidth } from './TaskSplitLayout';
 import { providerCatalogUnavailable } from '../core/ComposerCatalog';
 /**
@@ -831,18 +831,16 @@ export struct TaskPageContent {
   @Prop @Watch('onVoicePaneIdentityChanged') paneDeviceId: string = '';
   @Prop @Watch('onVoicePaneIdentityChanged') paneSessionId: string = '';
   @Prop sideChatIds: string[] = [];
-  @Prop sideChatPanelOpen: boolean = false;
-  @Prop sideChatRunning: boolean = false;
+  @Prop panelOpen: boolean = false;
+  @Prop panelRunning: boolean = false;
+  @Prop showListToggle: boolean = false;
+  onPanel?: () => void;
+  onFolder?: (device: string, root: string, path: string, file: string) => void;
   @Prop sideParentId: string = '';
-  @Prop sideCanCreate: boolean = false;
   @Prop sideParentSupportsChildId: boolean = false;
   onSideList?: (rows: RemoteSession[], supportsId: boolean) => void;
   onShowSide?: (id: string, supportsId?: boolean) => void;
   onCloseSide?: (id: string) => void;
-  @Prop collabModeEntry: boolean = false;
-  @Prop collabPanelOpen: boolean = false;
-  @Prop collabWorkerRunning: boolean = false;
-  @Prop collabRole: string = '';
   @Prop standaloneDetail: boolean = false;
   @Prop paneSurface: Resource = $r('app.color.task_detail_surface');
   /**
@@ -852,7 +850,6 @@ export struct TaskPageContent {
    */
   @Prop collabEmbedded: boolean = false;
   @BuilderParam collabHeader: () => void = emptyCollabHeader;
-  onCollab: () => void = (): void => {};
   @Prop dispatchWorkers: OrcaWorker[] = [];
   onOpenDispatchWorker: (id: string) => void = (_id: string): void => {};
   @State private expandedDispatchReplies: string[] = [];
@@ -892,7 +889,7 @@ export struct TaskPageContent {
   }
 
   private syncArchiveSelection(): void {
-    if (!this.archiveSelected && !this.collabEmbedded && !this.partnerTabs.length) AppServices.instance.teammateRoster.leaveTopic(this.deviceId, this.sessionId);
+    if (!this.archiveSelected && !this.collabEmbedded) AppServices.instance.teammateRoster.leaveTopic(this.deviceId, this.sessionId);
     if (!this.archiveSelected || !this.detailMounted || this.leavingDetailPage) {
       this.endArchiveSelection();
       return;
@@ -929,14 +926,7 @@ export struct TaskPageContent {
    */
   @Prop paneKeyboardInset: number = 0;
   @State items: RenderItem[] = [];
-  @Prop partnerKind: string = '';
-  @Prop partnerTabs: PartnerPanelRow[] = [];
-  @Prop topicAvailable: boolean = false;
-  @Prop topicRunning: boolean = false;
-  @Prop workspaceAvailable: boolean = false;
-  @Prop workspaceRunning: boolean = false;
   onPartnerScope?: (owner: string, bot: string) => void;
-  onPartnerSelect?: (kind: string, row?: PartnerPanelRow) => void;
   @State private teammate: TeammateRosterEntry | undefined = undefined;
   @State private wallForeground: boolean = AppServices.instance.appInForeground;
   @StorageProp('wallRevision') @Watch('refreshWallMotion') wallRevision: number = 0;
@@ -1213,12 +1203,7 @@ export struct TaskPageContent {
   private itemsRefreshGeneration: number = 0;
   /** Composer 加号的原生上下文 Sheet。 */
   @State private workdirChipMenu: number = -1;
-  @State private workdirBrowserDevice: string = '';
-  @State private workdirBrowserFile: string = '';
   private workdirLinkRead: number = 0;
-  @State workdirBrowserOpen: boolean = false;
-  @State workdirBrowserRoot: string = '';
-  @State workdirBrowserPath: string = '';
   @State private taskDetailSection: string = '';
   @StorageProp('cindyUserBubble') private bubblePreference: string = 'default';
   @StorageProp('cindyColorMode') private bubbleMode: number = -1;
@@ -2161,7 +2146,7 @@ export struct TaskPageContent {
   }
 
   aboutToDisappear(): void {
-    if (!this.partnerTabs.length) AppServices.instance.teammateRoster.leaveTopic(this.deviceId, this.sessionId);
+    if (!this.collabEmbedded) AppServices.instance.teammateRoster.leaveTopic(this.deviceId, this.sessionId);
     this.closeUsageDetails();
     AppServices.instance.tasks.holdUnread(this.deviceId, this.sessionId, false);
     this.taskReadDwell.stop();
@@ -7617,7 +7602,6 @@ export struct TaskPageContent {
     if (!this.initialLoadResolved && this.showInitialSync) return '正在同步';
     if (this.loadFailed) return '同步失败';
     if (this.pendingInteractions.length > 0) return `待处理 ${this.pendingInteractions.length}`;
-    // 协同角色不再占标题下的第二行，改为标题栏右侧原分支标签位置的小标签（collabRoleBadge）。
     const location = this.teammateLocationText();
     if (this.sessionStreaming) return location.length > 0 ? '运行中 · ' + location : '运行中';
     return location;
@@ -7739,11 +7723,7 @@ export struct TaskPageContent {
       if (!this.isCurrentPresentationScope(scope)) return;
       const directory = target?.workingDir ?? '';
       if (!app.canReadWorkdir(device, directory)) throw new Error('Artifact unavailable');
-      this.workdirBrowserDevice = device;
-      this.workdirBrowserRoot = directory;
-      this.workdirBrowserPath = workdirParent(path);
-      this.workdirBrowserFile = path;
-      this.workdirBrowserOpen = true;
+      this.onFolder?.(device, directory, workdirParent(path), path);
     } catch (_) {
       if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('v142_task_source_unavailable'));
     }
@@ -7803,11 +7783,7 @@ export struct TaskPageContent {
     const base = relative === null ? parent : root;
     const file = relative ?? workdirName(path);
     if (!AppServices.instance.canReadWorkdir(device, base)) return;
-    this.workdirBrowserDevice = device;
-    this.workdirBrowserRoot = base;
-    this.workdirBrowserPath = directory ? file : workdirParent(file);
-    this.workdirBrowserFile = directory ? '' : file;
-    this.workdirBrowserOpen = true;
+    this.onFolder?.(device, base, directory ? file : workdirParent(file), directory ? '' : file);
   }
 
   private openSearch(): void {
@@ -8718,7 +8694,7 @@ export struct TaskPageContent {
             enableScrollEffect: !this.isEmbedded(),
             scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
             blurEffectiveStartOffset: LengthMetrics.vp(0),
-            blurEffectiveEndOffset: LengthMetrics.vp(this.collabEmbedded || this.collabPanelOpen || !!this.sideParentId || this.sideChatPanelOpen || !!this.partnerKind ? 40 : 20),
+            blurEffectiveEndOffset: LengthMetrics.vp(this.collabEmbedded || this.panelOpen ? 40 : 20),
           },
           blurStrategy: BlurStrategy.ADAPTIVE,
           thermoCtrl: true,
@@ -8730,7 +8706,7 @@ export struct TaskPageContent {
         content: {
           title: { mainTitle: '' },
           stackBuilder: (): void => this.titleBarContent(),
-          bottomBuilder: this.sideParentId || this.partnerTabs.length ? undefined : this.taskCreationSourceBar(),
+          bottomBuilder: this.collabEmbedded ? undefined : this.taskCreationSourceBar(),
         },
           })
           .hideBackButton(true)
@@ -9184,22 +9160,11 @@ export struct TaskPageContent {
   }
 
   @Builder
-  teammateSettingsTaskActions() {
-    if (this.headerFolderInMenu() && this.headerFolderVisible()) {
-      UiSheetActionRow({ label: $r('app.string.task_detail_folder'), symbol: $r('sys.symbol.folder'),
-        onAction: (): void => this.openHeaderFolderFromMenu() })
-    }
-  }
-
-  @Builder
   teammateSettingsBody() {
     TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled,
         homeBot: this.isCloudHome ? this.cloudHomeBot : '',
         onHomeArrived: (row: TeammateRosterEntry) => this.openCompanionResourceAfterSettings(row.deviceId, row.session.id),
         wallKey: this.taskWallKey,
-        taskActionsVisible: (this.headerFolderInMenu() && this.headerFolderVisible())
-          || (this.session()?.source === 'side-chat' && !!this.session()?.parentSessionId),
-        taskActions: (): void => { this.teammateSettingsTaskActions(); },
         closeSignal: this.teammateSettingsCloseSignal, backSignal: this.teammateSettingsBackSignal,
         onDeleted: () => this.leaveDeletedCompanionAfterSettings(), onClose: () => { this.closeSessionActions(); },
         onOpenSearch: () => this.openCompanionMessageSearch(),
@@ -9224,13 +9189,6 @@ export struct TaskPageContent {
     const session = this.session();
     return !!session && ['cc', 'claude-code', 'acp'].includes(session.agentKind) && session.workspaceKind === 'project'
       && !!session.workingDir && session.orcaRole !== 'worker' && !AppServices.instance.isSharedTaskPeer(this.deviceId);
-  }
-
-  private collaborationColor(row: PartnerPanelRow): ResourceColor {
-    if (row.status === 'error') return readingStatusColor('error', this.friendlyStatus, $r('app.color.danger'));
-    if (row.status === 'waiting') return readingStatusColor('awaiting', this.friendlyStatus, $r('app.color.accent'));
-    if (row.status === 'running') return readingStatusColor('attention', this.friendlyStatus, $r('app.color.text_secondary'));
-    return $r('app.color.text_tertiary');
   }
 
   private showUsageDetails(message?: RemoteMessage, section: string = ''): void {
@@ -9382,10 +9340,6 @@ export struct TaskPageContent {
             this.sessionActionOpen = false;
             void this.openSessionProjectMove();
           })
-        }
-        if (this.headerFolderInMenu() && this.headerFolderVisible()) {
-          this.sessionMenuItem($r('app.string.task_detail_folder'), $r('sys.symbol.folder'), false,
-            () => this.openHeaderFolderFromMenu())
         }
         if ((this.session()?.agentKind ?? '') === 'pi') {
           this.sessionMenuItem($r('app.string.task_detail_tree'), $r('sys.symbol.split'), false, () => this.openSessionTree())
@@ -9592,7 +9546,6 @@ export struct TaskPageContent {
 
   @State private sideChatBusy: boolean = false;
   @State private sideChatPending: boolean = false;
-  @State private sideChatMenuOpen: boolean = false;
   private sideChatSupportsChildId: boolean = false;
   private sideChatLoadGeneration: number = 0;
   private sideChatClosed: boolean = false;
@@ -9626,7 +9579,7 @@ export struct TaskPageContent {
     }
   }
 
-  private async createSideChat(quoteText: string = ''): Promise<void> {
+  async createSideChat(quoteText: string = ''): Promise<void> {
     const app = AppServices.instance;
     const parent = this.sideParentId ? app.tasks.findSessionById(this.sideParentId, this.deviceId) : this.session();
     if (this.sideChatBusy || !parent || parent.status !== 'active' || !canUseSideChats(parent, this.deviceId)) return;
@@ -9708,86 +9661,9 @@ export struct TaskPageContent {
     }.width('100%').padding({ left: 12, right: 12 })
   }
 
-  private sessionTabs(): PartnerPanelRow[] {
-    if (!this.sideParentId) return this.partnerTabs;
-    return this.sideChatIds.map((id: string, index: number): PartnerPanelRow => {
-      const row = new PartnerPanelRow();
-      row.deviceId = this.deviceId;
-      row.sessionId = id;
-      row.title = this.v12String('v163_side_item', index + 1);
-      return row;
-    });
-  }
-
-  private tabSelected(row: PartnerPanelRow): boolean {
-    return row.deviceId === this.deviceId && row.sessionId === this.sessionId;
-  }
-
-  @Builder
-  sessionTabsBar() {
-    List({ space: 4, initialIndex: this.sessionTabs().findIndex((row: PartnerPanelRow): boolean => this.tabSelected(row)) }) {
-      ForEach(this.sessionTabs(), (row: PartnerPanelRow) => {
-        ListItem() {
-          Row({ space: 4 }) {
-            if (this.partnerKind === 'workspace') {
-              Circle({ width: UI_SPACE_INLINE, height: UI_SPACE_INLINE }).fill(this.collaborationColor(row))
-            }
-            if (this.tabSelected(row)) {
-              SymbolGlyph($r('sys.symbol.checkmark')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.accent')])
-            }
-            Text(row.title || $r('app.string.link162_indexTitle')).fontSize(UI_FONT_ACTION_SMALL)
-              .fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              .fontColor(this.tabSelected(row) ? $r('app.color.accent') : $r('app.color.text_secondary')).flexShrink(1)
-              .constraintSize({ maxWidth: WORKER_TAB_MAX_WIDTH - 2 * UI_SPACE_INLINE - (this.tabSelected(row) ? UI_ICON_SIZE_COMPACT + 4 : 0)
-                - (this.partnerKind === 'workspace' ? UI_SPACE_INLINE + 4 : 0) })
-          }.height(UI_TOUCH_TARGET_MIN).constraintSize({ maxWidth: WORKER_TAB_MAX_WIDTH })
-          .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
-          .backgroundColor(surfaceSelectionFill(this.tabSelected(row))).borderRadius(UI_RADIUS_PILL)
-          .hitTestBehavior(HitTestMode.Block)
-          .accessibilityGroup(true).accessibilitySelected(this.tabSelected(row))
-          .onClick(() => {
-            if (this.sideParentId) this.onShowSide?.(row.sessionId);
-            else this.onPartnerSelect?.(this.partnerKind, row);
-          })
-        }
-      }, (row: PartnerPanelRow): string => JSON.stringify([row.deviceId, row.sessionId, row.title, row.status]))
-    }.listDirection(Axis.Horizontal).height(UI_TOUCH_TARGET_MIN).layoutWeight(1).constraintSize({ minWidth: 0 })
-    .scrollBar(BarState.Off).fadingEdge(true)
-  }
-
-  @Builder
-  sideChatMenu() {
-    Menu() {
-      MenuItem({ content: $r('app.string.v142_side_close'), symbolStartIcon: this.sessionMenuSymbol($r('sys.symbol.xmark'), true) })
-        .enabled(!this.sideChatBusy)
-        .onClick(() => {
-          this.sideChatMenuOpen = false;
-          const row = this.session();
-          if (row) void this.closeSideChatRow(row);
-        })
-    }
-  }
-
-  @Builder
-  sessionTabsHeader() {
-    Row({ space: 4 }) {
-      if (this.standaloneDetail) {
-        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.v12String(this.sideParentId ? 'v142_side_return' : 'vh_back'),
-          floating: true, onAction: (): void => this.onDetailBack?.() })
-      }
-      TaskAuxTypeMark({ glyph: this.sideParentId ? $r('sys.symbol.ellipsis_message') :
-        this.partnerKind === 'topics' ? $r('sys.symbol.list_bullet') : $r('sys.symbol.person_2') })
-      this.sessionTabsBar()
-      if (this.sideParentId) {
-        if (this.sideCanCreate) {
-          UiIconButton({ glyph: $r('sys.symbol.plus'), label: this.v12String('v142_side_create'),
-            floating: true, actionEnabled: !this.sideChatBusy, onAction: (): void => { void this.createSideChat(); } })
-        }
-        UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: this.v12String('v138_task_actions'),
-          floating: true, onAction: (): void => { this.sideChatMenuOpen = true; } })
-          .bindMenu(this.sideChatMenuOpen, this.sideChatMenu, uiMenuOptions(() => { this.sideChatMenuOpen = false; }))
-      }
-    }.width('100%').padding({ left: this.standaloneDetail ? 4 : UI_SPACE_INLINE, right: 4 })
+  closePanelSide(): void {
+    const row = this.session();
+    if (row) void this.closeSideChatRow(row);
   }
 
   private activePaneSheet(): string {
@@ -9798,7 +9674,6 @@ export struct TaskPageContent {
     if (this.workerCreateOpen) return 'worker-create';
     if (this.questionNavigatorOpen) return 'questions';
     if (this.homeDeviceOpen) return 'home-device';
-    if (this.workdirBrowserOpen) return 'folder';
     if (this.sessionRenameMode) return 'rename';
     if (this.sessionActionProjectMode) return 'project';
     if (this.sessionActionOpen && this.isTeammateConversation()) return 'teammate';
@@ -9825,7 +9700,6 @@ export struct TaskPageContent {
       case 'worker-create': this.workerCreateOpen = false; break;
       case 'usage': this.closeUsageDetails(); break;
       case 'questions': this.questionNavigatorOpen = false; break;
-      case 'folder': this.workdirBrowserOpen = false; break;
       case 'rename': this.sessionRenameMode = false; break;
       case 'project': this.sessionActionProjectMode = false; break;
       case 'teammate': this.teammateSettingsCloseSignal += 1; break;
@@ -10029,11 +9903,6 @@ export struct TaskPageContent {
     } else if (this.activePaneSheet() === 'worker-create') {
       BoundWorkerSheet({ binding: this.workerSheetBinding((): void => { this.workerCreateOpen = false; }),
         keyboardInset: this.paneKeyboardInset })
-    } else if (this.activePaneSheet() === 'folder') {
-      UiPaneSheet({ detent: UiPaneSheetDetent.Large, ownHeader: true, scrollBody: false,
-        keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.workdirBrowserOpen = false; },
-        content: (): void => { this.workdirBrowserSheet(); } })
-      .onAppear(() => this.clearFocusForPaneSheet())
     } else if (this.activePaneSheet() === 'teammate') {
       UiPaneSheet({ ownHeader: true, scrollBody: false, detent: UiPaneSheetDetent.Medium, canExpand: true,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
@@ -10256,54 +10125,10 @@ export struct TaskPageContent {
     UiIconButton({ glyph: symbol, label, actionEnabled: enabled, onAction: action, floating: floating })
   }
 
-  private headerFolderVisible(): boolean {
-    return !AppServices.instance.isSharedTaskPeer(this.deviceId) && (this.session()?.workingDir ?? '').length > 0;
-  }
-
   private headerFolderInMenu(): boolean {
     return this.narrowTaskHeader || getSystemFontSizeScale() >= 1.3;
   }
 
-  private openHeaderFolderFromMenu(): void {
-    this.closeSessionActions();
-    // Let the existing menu or settings sheet release its overlay before opening the file sheet.
-    const deviceId = this.deviceId;
-    const sessionId = this.sessionId;
-    setTimeout((): void => {
-      if (this.paneActive && this.deviceId === deviceId && this.sessionId === sessionId) this.showProjectActions();
-    }, UI_MOTION_BASE);
-  }
-
-  /** 主控用 44vp 的协同入口，单独打开的 Worker 保留只读角色标签。 */
-  @Builder
-  collabRoleBadge() {
-    if (this.collabModeEntry) {
-      TaskAuxIcon({ glyph: $r('sys.symbol.person_line_turn_down_right_person'),
-        label: this.collabPanelOpen ? this.collabRole + ' · ' + this.v12String('v140_collab_panel_expanded') : this.collabRole,
-        running: this.paneActive && this.collabWorkerRunning, selected: this.collabPanelOpen,
-        actionEnabled: !this.shareSelectionActive, onAction: (): void => this.onCollab() })
-    } else {
-      this.collabBadgeText()
-    }
-  }
-
-  @Builder
-  collabBadgeText() {
-    Text(this.collabRole)
-      .fontSize(UI_FONT_CAPTION)
-      .fontColor($r('app.color.text_secondary'))
-      .maxLines(1)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .constraintSize({ maxWidth: 76 })
-      .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-      .border({ width: 1, color: $r('app.color.border') })
-      .borderRadius(UI_RADIUS_PILL)
-      .flexShrink(0)
-      .accessibilityText(this.collabRole)
-  }
-
-
-  /** 会话菜单直接锚定标题栏按钮；系统 Menu（bindMenu）自己处理避让和材质。 */
   @Builder
   sessionActionButton() {
     UiIconButton({
@@ -10329,7 +10154,7 @@ export struct TaskPageContent {
   @Builder
   titleBarContent() {
     Stack({ alignContent: Alignment.Center }) {
-      if (this.collabEmbedded || this.collabPanelOpen || !!this.sideParentId || this.sideChatPanelOpen || !!this.partnerKind) {
+      if (this.collabEmbedded || this.panelOpen) {
         Stack() {
           Row().width('100%').height('100%')
             .backgroundColor(this.paneSurface).opacity(0.96)
@@ -10351,8 +10176,6 @@ export struct TaskPageContent {
       }
       if (this.shareSelectionActive) {
         this.shareSelectionHeader()
-      } else if (this.sideParentId || this.partnerTabs.length) {
-        this.sessionTabsHeader()
       } else if (this.collabEmbedded) {
         this.collabHeader()
       } else {
@@ -10367,7 +10190,10 @@ export struct TaskPageContent {
   taskHeader() {
     // HDS 负责现有导航与材质，嵌入标题只占用可用宽度，不给动作预留对称空列。
     Row({ space: 4 }) {
-      if (this.compactDetail || (this.standaloneDetail && this.onDetailBack !== undefined)) {
+      if (this.showListToggle) {
+        UiIconButton({ glyph: $r('sys.symbol.open_sidebar'), label: this.v12String('v139_home_restore'),
+          floating: true, onAction: (): void => this.onDetailBack?.() })
+      } else if (this.compactDetail || (this.standaloneDetail && this.onDetailBack !== undefined)) {
         this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true, () => {
           if (this.dismissActiveComposerPicker()) return;
           this.collapseComposerSurface();
@@ -10402,28 +10228,9 @@ export struct TaskPageContent {
       }.layoutWeight(1).constraintSize({ minWidth: 80 }).alignItems(VerticalAlign.Center)
 
       Row({ space: 4 }) {
-        if (this.topicAvailable) {
-          TaskAuxIcon({ glyph: $r('sys.symbol.list_bullet'), label: this.v12String('link162_openIndex'),
-            running: this.paneActive && this.topicRunning, selected: this.partnerKind === 'topics',
-            onAction: (): void => this.onPartnerSelect?.('topics') })
-        }
-        if (this.sideChatIds.length > 0) {
-          TaskAuxIcon({ glyph: $r('sys.symbol.ellipsis_message'), label: this.v12String('v142_side_title'),
-            running: this.paneActive && this.sideChatRunning, selected: this.sideChatPanelOpen,
-            actionEnabled: !this.shareSelectionActive, onAction: (): void => this.onShowSide?.('') })
-        }
-        if (this.collabRole.length > 0) {
-          this.collabRoleBadge()
-        }
-        if (this.workspaceAvailable) {
-          TaskAuxIcon({ glyph: $r('sys.symbol.person_2'), label: this.taskCopy('v151_partner_task_workspace'),
-            running: this.paneActive && this.workspaceRunning, selected: this.partnerKind === 'workspace',
-            onAction: (): void => this.onPartnerSelect?.('workspace') })
-        }
-        if (!this.headerFolderInMenu() && this.headerFolderVisible()) {
-          UiIconButton({ glyph: $r('sys.symbol.folder'), label: '项目文件夹',
-            actionEnabled: !this.isCreationBlockingRemoteOps(), onAction: () => this.showProjectActions(), floating: true })
-        }
+        TaskAuxIcon({ glyph: $r('sys.symbol.split'), label: this.v12String('v163_panel'),
+          running: this.paneActive && this.panelRunning, selected: this.panelOpen,
+          onAction: (): void => this.onPanel?.() })
         this.sessionActionButton()
       }
       .flexShrink(0)
@@ -17548,31 +17355,11 @@ export struct TaskPageContent {
     });
   }
 
-  @Builder
-  workdirBrowserSheet() {
-    WorkdirBrowser({
-      paneGlass: true,
-      device: this.workdirBrowserDevice || this.deviceId,
-      workdir: this.workdirBrowserRoot,
-      deviceName: AppServices.instance.tasks.deviceList.find((peer: PresenceSnapshot): boolean =>
-        peer.deviceId === (this.workdirBrowserDevice || this.deviceId))?.deviceName ?? '',
-      close: (): void => { this.workdirBrowserOpen = false; },
-      initialPath: this.workdirBrowserPath,
-      initialFile: this.workdirBrowserFile,
-      annotate: (bytes: ArrayBuffer): boolean => this.attachWorkdirAnnotation(bytes),
-      reference: (path: string, folder: boolean): void => this.referenceWorkdirItem(path, folder),
-    })
-  }
-
-  private showProjectActions(initialPath: string = '', initialFile: string = ''): void {
+  showProjectActions(initialPath: string = '', initialFile: string = ''): void {
     if (this.isCreationBlockingRemoteOps()) return;
     const workingDir = this.session()?.workingDir ?? '';
     if (!AppServices.instance.canReadWorkdir(this.deviceId, workingDir)) return;
-    this.workdirBrowserDevice = '';
-    this.workdirBrowserRoot = workingDir;
-    this.workdirBrowserPath = initialPath;
-    this.workdirBrowserFile = initialFile;
-    this.workdirBrowserOpen = true;
+    this.onFolder?.(this.deviceId, workingDir, initialPath, initialFile);
   }
 
   private replaceMarkedImage(draftId: string, path: string): boolean {
@@ -17584,9 +17371,9 @@ export struct TaskPageContent {
     return this.imageQueue.enqueueManaged(path, () => discardComposerImage(path), index);
   }
 
-  private attachWorkdirAnnotation(bytes: ArrayBuffer): boolean {
-    if (!this.workdirBrowserOpen || this.workdirBrowserDevice || this.workdirBrowserRoot !== (this.session()?.workingDir ?? '') ||
-      !AppServices.instance.canReadWorkdir(this.deviceId, this.workdirBrowserRoot) ||
+  attachWorkdirAnnotation(bytes: ArrayBuffer, root: string): boolean {
+    if (root !== this.session()?.workingDir ||
+      !AppServices.instance.canReadWorkdir(this.deviceId, root) ||
       this.imageQueue.remainingSlots() <= 0 || this.imageQueue.isBusy()) return false;
     const context = getContext(this) as common.UIAbilityContext;
     const path = context.cacheDir + '/cindy-annotation-' + util.generateRandomUUID() + '.jpg';
@@ -17595,7 +17382,6 @@ export struct TaskPageContent {
       const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY);
       try { fileIo.writeSync(file.fd, bytes); } finally { fileIo.closeSync(file); }
       if (!this.imageQueue.enqueueManaged(path, release)) { release(); return false; }
-      this.workdirBrowserOpen = false;
       this.expandComposerForEditing(true);
       return true;
     } catch (_error) {
@@ -17604,9 +17390,9 @@ export struct TaskPageContent {
     }
   }
 
-  private referenceWorkdirItem(path: string, folder: boolean): void {
-    if (!this.workdirBrowserOpen || this.workdirBrowserDevice || this.workdirBrowserRoot !== (this.session()?.workingDir ?? '') ||
-      !AppServices.instance.canReadWorkdir(this.deviceId, this.workdirBrowserRoot)) return;
+  referenceWorkdirItem(path: string, folder: boolean, root: string): void {
+    if (root !== this.session()?.workingDir ||
+      !AppServices.instance.canReadWorkdir(this.deviceId, root)) return;
     const item = new ComposerPaletteItem();
     item.kind = folder ? 'dir' : 'file';
     item.name = path ? workdirName(path) : './';
@@ -17619,7 +17405,6 @@ export struct TaskPageContent {
       nodes.push(mentionNode(item.kind, item.name, token), textNode(' '));
       this.setComposerDocument(replaceComposerTextRange(this.composerDocument, draft.length, draft.length, nodes));
     }
-    this.workdirBrowserOpen = false;
     this.expandComposerForEditing(true);
   }
 
@@ -19630,10 +19415,52 @@ struct TaskPage {
   }
 }
 
-const WORKER_TAB_GAP = 2;
-const WORKER_TAB_MAX_WIDTH = 160;
+@Component
+struct PanelBody {
+  @BuilderParam content: () => void = emptyCollabHeader;
+
+  build() {
+    Column() {
+      this.content()
+    }.width('100%').height('100%')
+  }
+}
+
+class PanelEntry {
+  kind: string;
+  title: string;
+  glyph: Resource;
+  open: () => void;
+  body?: () => void;
+  detail: string;
+
+  constructor(kind: string, title: string, glyph: Resource, open: () => void, body?: () => void, detail: string = '') {
+    this.kind = kind;
+    this.title = title;
+    this.glyph = glyph;
+    this.open = open;
+    this.body = body;
+    this.detail = detail;
+  }
+}
+
+class FolderTarget {
+  device: string;
+  root: string;
+  path: string;
+  file: string;
+
+  constructor(device: string = '', root: string = '', path: string = '', file: string = '') {
+    this.device = device;
+    this.root = root;
+    this.path = path;
+    this.file = file;
+  }
+}
 
 class PartnerPresentation extends TaskSplitDetailPresentation {
+  panel: string = '';
+  folder: FolderTarget = new FolderTarget();
   partnerKind: string = '';
   topicId: string = '';
   workspaceKey: string = '';
@@ -19658,6 +19485,12 @@ export struct OrcaTaskDetail {
   registerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @Prop @Watch('restoreSplitPresentation') initialPresentation?: TaskSplitDetailPresentation;
   registerSplitDetail?: (detail: OrcaTaskDetail | undefined) => void;
+  @Prop showListToggle: boolean = false;
+  @State private folder: FolderTarget = new FolderTarget();
+  @State private rootPath: string = '';
+  @State private sideEligible: boolean = false;
+  @State private panelMenuOpen: boolean = false;
+  @State private sessionsMenuOpen: boolean = false;
   private leadContent?: TaskPageContent;
   private workerContent?: TaskPageContent;
   @StorageProp(PARTNER_PANEL_ROWS) @Watch('workspaceChanged') private partnerRows: PartnerPanelRow[] = [];
@@ -19689,13 +19522,10 @@ export struct OrcaTaskDetail {
   private leadComposerBack: (() => boolean) | undefined = undefined;
   private workerComposerBack: (() => boolean) | undefined = undefined;
   @State role: string = '';
-  @State @Watch('closeWorkerOverflow') workers: OrcaWorker[] = [];
-  @State private workerSessionTitles: Map<string, string> = new Map();
+  @State workers: OrcaWorker[] = [];
   @State selected: OrcaWorker[] = [];
   @State private aux: TaskAuxPaneState = new TaskAuxPaneState();
   @State loadState: string = '';
-  @State private workerTabsWidth: number = 0;
-  @State private workerOverflowOpen: boolean = false;
   @State leadPaneFraction: number = 0.5;
   @State private widthVp: number = ORCA_DETAIL_MIN_WIDTH;
   @State private dividerPreviewWidth: number = -1;
@@ -19709,9 +19539,6 @@ export struct OrcaTaskDetail {
   @State private workersNeedingInteraction: string[] = [];
   @State private workerRunning: boolean = false;
   /** 插件引擎图标读到后递增，让标签重新取图标。 */
-  @State private pluginIconRevision: number = 0;
-  /** 本面板已为哪些电脑读过插件引擎目录；每台只读一次，不随 Worker 刷新重复读取。 */
-  private pluginIconDevices: Set<string> = new Set<string>();
   private detachTasks: (() => void) | undefined = undefined;
   private detachWorkers: (() => void) | undefined = undefined;
   private detachStatus: (() => void) | undefined = undefined;
@@ -19724,7 +19551,6 @@ export struct OrcaTaskDetail {
     this.detachTasks = services.tasks.onChanged((snapshotChanged: boolean) => {
       this.updateRole();
       this.syncWorkerActivity();
-      this.syncWorkerSessionTitles();
       if (snapshotChanged) this.syncSideMembership();
       this.syncSideActivity();
       this.syncTopicActivity();
@@ -19765,6 +19591,8 @@ export struct OrcaTaskDetail {
 
   captureSplitPresentation(): TaskSplitDetailPresentation {
     const snapshot = new PartnerPresentation();
+    snapshot.panel = this.aux.content;
+    snapshot.folder = this.folder;
     snapshot.partnerKind = this.partnerKind();
     snapshot.topicId = this.topicId;
     snapshot.workspaceKey = this.workspaceKey;
@@ -19806,6 +19634,7 @@ export struct OrcaTaskDetail {
     if ((snapshot.workerPaneOpen || snapshot.workerId.length > 0) && this.role !== 'lead') return;
     this.adoptedPresentation = snapshot;
     const partner = snapshot as PartnerPresentation;
+    this.folder = partner.folder;
     this.topicId = partner.topicId;
     this.workspaceKey = partner.workspaceKey;
     this.sideId = snapshot.sideId;
@@ -19813,11 +19642,13 @@ export struct OrcaTaskDetail {
     this.supportsChildId = snapshot.supportsChildId;
     this.setAux(snapshot.sideOpen ? new TaskAuxPaneState('side')
       : snapshot.workerPaneOpen ? new TaskAuxPaneState('workers', snapshot.workerExpanded && this.allowSideBySide)
-      : new TaskAuxPaneState(partner.partnerKind));
+      : new TaskAuxPaneState(partner.panel));
     this.syncSideActivity();
     this.restoredPresentation = snapshot;
     this.pendingPartner = partner.partnerKind;
-    if (this.pendingPartner === 'topics' ? !!this.topicBot : this.pendingPartner === 'workspace' && !!this.partnerOwner) this.restorePartner();
+    if (this.pendingPartner === 'topics' ? !!this.topicBot : this.pendingPartner === 'workspace' && !!this.partnerOwner) {
+      this.restorePartner();
+    }
     this.leadPaneFraction = Number.isFinite(snapshot.leadPaneFraction)
       ? Math.max(0, Math.min(1, snapshot.leadPaneFraction)) : 0.5;
     if (this.role === 'lead') {
@@ -19910,8 +19741,6 @@ export struct OrcaTaskDetail {
       const workers = await services.orca.list(this.paneDeviceId, this.paneSessionId, this.epoch);
       if (generation !== this.readGeneration || this.epoch !== services.auth.sessionEpoch) return;
       this.workers = workers;
-      this.syncWorkerSessionTitles();
-      this.loadPluginIcons(workers);
       this.syncWorkerActivity();
       this.loadState = 'ready';
       this.reconcileWorkerSelection(workers);
@@ -19977,6 +19806,11 @@ export struct OrcaTaskDetail {
     this.getUIContext().getFocusController().clearFocus();
     if (this.aux.content !== next.content) {
       if (this.aux.content === 'topics') this.releaseTopic?.();
+      if (!next.content && this.aux.content !== 'features') {
+        lastTaskPanels.set(JSON.stringify([this.epoch, this.paneDeviceId, this.paneSessionId]), this.aux.content);
+      }
+      this.panelMenuOpen = false;
+      this.sessionsMenuOpen = false;
       this.pendingPartner = '';
       this.partnerRequest++;
     }
@@ -20014,13 +19848,6 @@ export struct OrcaTaskDetail {
     if (!this.workerVisible()) return;
     if (!this.allowSideBySide && this.loadState !== 'loading') void this.refreshWorkers();
     this.syncVisibleWorkerSelection();
-  }
-
-  @Builder
-  workerPaneButton(label: string, action: () => void) {
-    Button(label).type(ButtonType.Normal).height(44).fontSize(uiFontSize(13))
-      .fontColor($r('app.color.text_primary')).backgroundColor($r('app.color.bg_chip'))
-      .borderRadius(UI_RADIUS_PILL).onClick(action)
   }
 
   private label(name: string, ...args: Array<string | number>): string {
@@ -20199,6 +20026,8 @@ export struct OrcaTaskDetail {
   private syncSideActivity(): void {
     const tasks = AppServices.instance.tasks;
     const parent = tasks.findSessionById(this.paneSessionId, this.paneDeviceId);
+    this.rootPath = parent?.workingDir ?? '';
+    this.sideEligible = !!parent && canUseSideChats(parent, this.paneDeviceId) && parent.source !== 'side-chat';
     this.parentActive = parent?.status === 'active';
     this.sideRunning = this.sideIds.some((id: string): boolean =>
       tasks.getLiveActivity(id, this.paneDeviceId)?.phase === 'running');
@@ -20259,314 +20088,10 @@ export struct OrcaTaskDetail {
     return this.label('v138_idle');
   }
 
-  private selectedWorkerTabIndex(): number {
-    return Math.max(0, this.workers.findIndex((worker: OrcaWorker) => worker.id === this.selected[0]?.id));
-  }
-
-  private workerSelected(worker: OrcaWorker): boolean {
-    return this.selected[0]?.id === worker.id;
-  }
-
-  private workerModelSummary(worker: OrcaWorker): string {
-    if (!isPluginEngineSession(worker.agentKind, worker.providerId)) return worker.model || worker.agentKind;
-    const engine = AppServices.instance.pluginEngines.find(worker.deviceId, worker.providerId);
-    if (engine === undefined) return worker.model || worker.agentKind;
-    const model = worker.modelId === 'default' ? '' : engine.models.find((entry: PluginEngineModel): boolean =>
-      entry.id === worker.modelId)?.label || worker.modelId;
-    return [engine.name, worker.modelRouteName, model, worker.effort, worker.executionDeviceName]
-      .filter((part: string): boolean => !!part).join(' · ');
-  }
-
-  private pluginIconUrl(worker: OrcaWorker): string {
-    return AppServices.instance.pluginEngines.find(worker.deviceId, worker.providerId)?.iconDataUrl ?? '';
-  }
-
-  /** 与 Desktop WorkerListToolbar 相同：有插件引擎 Worker 时读一次那台电脑的引擎目录取图标。 */
-  private loadPluginIcons(workers: OrcaWorker[]): void {
-    const engines = AppServices.instance.pluginEngines;
-    for (const worker of workers) {
-      if (!isPluginEngineSession(worker.agentKind, worker.providerId) || this.pluginIconUrl(worker)
-        || this.pluginIconDevices.has(worker.deviceId)) continue;
-      this.pluginIconDevices.add(worker.deviceId);
-      void engines.load(worker.deviceId).then((): void => {
-        if (this.mounted) this.pluginIconRevision += 1;
-      }).catch((): void => {});
-    }
-  }
-
-  /**
-   * 状态不再单独占一行：对齐 Desktop WorkerAvatar，在图标右上角用 6vp 小圆点轻量提示。
-   * 等待处理优先，其次出错、运行中；空闲 / 完成不加标记。连不上的 Worker 整个标签变淡。
-   */
-  private workerDot(worker: OrcaWorker): string {
-    if (!worker.reachable) return '';
-    if (this.workersNeedingInteraction.includes(worker.id)) return 'attention';
-    if (worker.status === 'error') return 'error';
-    if (worker.status === 'running') return 'running';
-    return '';
-  }
-
-  @Builder
-  workerMark(worker: OrcaWorker, selected: boolean) {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Stack() {
-        if (builtinEngineMark(worker.agentKind) !== '') {
-          if (selected) {
-            Image(builtinEngineMark(worker.agentKind))
-              .width(16).height(16).objectFit(ImageFit.Contain)
-              .fillColor($r('app.color.accent'))
-          } else {
-            Image(builtinEngineMark(worker.agentKind))
-              .width(16).height(16).objectFit(ImageFit.Contain)
-          }
-        } else if (isPluginEngineSession(worker.agentKind, worker.providerId)) {
-          PluginEngineMark({ iconDataUrl: this.pluginIconUrl(worker), markSize: 16, monochrome: !selected,
-            running: worker.status === 'running' })
-        } else {
-          Text('AI')
-            .fontSize(uiFontSize(10))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(selected ? $r('app.color.accent') : $r('app.color.text_secondary'))
-        }
-      }
-      .width(18)
-      .height(18)
-      if (this.workerDot(worker) === 'attention') {
-        Circle().width(6).height(6).fill($r('app.color.accent'))
-      } else if (this.workerDot(worker) === 'error') {
-        Circle().width(6).height(6).fill(readingStatusColor('error', this.friendlyStatus, $r('app.color.danger')))
-      } else if (this.workerDot(worker) === 'running') {
-        Circle().width(6).height(6).fill(readingStatusColor('attention', this.friendlyStatus, $r('app.color.chat_status_accent')))
-      }
-    }
-    .width(20)
-    .height(20)
-  }
-
-  private workerTabName(worker: OrcaWorker): string {
+  private workerPanelName(worker: OrcaWorker): string {
     return worker.displayName.trim() || worker.name.trim() || this.label('v138_worker');
   }
 
-  private syncWorkerSessionTitles(): void {
-    const next = new Map<string, string>();
-    for (const worker of this.workers) {
-      const title = AppServices.instance.tasks.findSessionById(worker.sessionId, worker.deviceId)?.title ?? '';
-      if (title.length > 0) next.set(worker.id, title);
-    }
-    if (next.size === this.workerSessionTitles.size &&
-      this.workers.every((worker: OrcaWorker): boolean => next.get(worker.id) === this.workerSessionTitles.get(worker.id))) return;
-    this.workerSessionTitles = next;
-  }
-
-  private closeWorkerOverflow(): void {
-    this.workerOverflowOpen = false;
-  }
-
-  private workerOverflowWidth(): number {
-    return Math.max(UI_TOUCH_TARGET_MIN,
-      Math.ceil((String(this.workers.length).length + 1) * 10 * getSystemFontSizeScale() + 12));
-  }
-
-  /** Reserve the selected tab first, then fill available space in roster order. */
-  private workerTabWidths(): number[] {
-    const count = this.workers.length;
-    const viewport = Math.floor(this.workerTabsWidth);
-    if (count === 0 || viewport <= 0) return [];
-    const context = this.getUIContext();
-    const measure = context.getMeasureUtils();
-    const preferred = this.workers.map((worker: OrcaWorker): number => {
-      const textExtent = measure.measureTextSize({
-        textContent: this.workerTabName(worker), fontSize: UI_FONT_SECONDARY, fontWeight: FontWeight.Medium,
-      });
-      const modelExtent = measure.measureTextSize({ textContent: this.workerModelSummary(worker), fontSize: UI_FONT_CAPTION });
-      const labelWidth = Math.ceil(context.px2vp(Math.max(Number(textExtent.width), Number(modelExtent.width))));
-      return Math.min(WORKER_TAB_MAX_WIDTH, Math.max(UI_TOUCH_TARGET_MIN, 36 + labelWidth + (this.workerSelected(worker) ? UI_ICON_SIZE_COMPACT : 0)));
-    });
-    const total = preferred.reduce((sum: number, value: number): number => sum + value, 0)
-      + WORKER_TAB_GAP * (count - 1);
-    if (total <= viewport) return preferred;
-    const selected = this.selectedWorkerTabIndex();
-    const widths = preferred.map((_value: number): number => 0);
-    // A narrow column can shorten the selected label but never moves it into the menu.
-    const budget = Math.max(1, viewport - (count > 1 ? this.workerOverflowWidth() + WORKER_TAB_GAP : 0));
-    widths[selected] = Math.min(preferred[selected], budget);
-    let remaining = budget - widths[selected];
-    for (let i = 0; i < count; i++) {
-      if (i === selected || preferred[i] + WORKER_TAB_GAP > remaining) continue;
-      widths[i] = preferred[i];
-      remaining -= widths[i] + WORKER_TAB_GAP;
-    }
-    return widths;
-  }
-
-  private hiddenWorkerTabIndexes(): number[] {
-    const widths = this.workerTabWidths();
-    const hidden: number[] = [];
-    for (let index = 0; index < widths.length; index++) {
-      if (widths[index] === 0) hidden.push(index);
-    }
-    return hidden;
-  }
-
-  @Builder
-  workerOverflowRow(worker: OrcaWorker) {
-    Row({ space: 10 }) {
-      Column({ space: 2 }) {
-        Text(this.workerTabName(worker))
-          .fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.workerModelSummary(worker) || this.workerStatus(worker))
-          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      .layoutWeight(1).alignItems(HorizontalAlign.Start)
-      Stack() {
-        if (this.workerDot(worker) === 'running') {
-          LoadingProgress().width(16).height(16)
-            .color(readingStatusColor('attention', this.friendlyStatus, $r('app.color.chat_status_accent')))
-        } else if (this.workerDot(worker) === 'attention') {
-          Circle().width(8).height(8).fill($r('app.color.accent'))
-        } else if (this.workerDot(worker) === 'error') {
-          Circle().width(8).height(8).fill(readingStatusColor('error', this.friendlyStatus, $r('app.color.danger')))
-        }
-      }
-      .width(16).height(16).flexShrink(0)
-    }
-    .width(260)
-    .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-    .opacity(worker.reachable ? 1 : 0.38)
-    .accessibilityGroup(true)
-    .accessibilityText([this.workerTabName(worker), this.workerModelSummary(worker), this.workerStatus(worker)].join(', '))
-  }
-
-  @Builder
-  workerOverflowMenu() {
-    Menu() {
-      ForEach(this.hiddenWorkerTabIndexes(), (index: number) => {
-        MenuItem((): void => this.workerOverflowRow(this.workers[index]))
-          .onClick(() => this.selectWorker(this.workers[index].id))
-      }, (index: number): string => this.workerTabKey(this.workers[index], index))
-    }
-  }
-
-  private workerOverflowDot(): string {
-    const dots = this.hiddenWorkerTabIndexes().map((index: number): string => this.workerDot(this.workers[index]));
-    return ['attention', 'error', 'running'].find((dot: string): boolean => dots.includes(dot)) ?? '';
-  }
-
-  private workerTabKey(worker: OrcaWorker, index: number): string {
-    return JSON.stringify([worker.id, index, this.workerTabName(worker), worker.agentKind, worker.providerId,
-      worker.reachable, this.workerModelSummary(worker), this.workerStatus(worker), this.workerSelected(worker), this.pluginIconRevision]);
-  }
-
-  private workerTabHeight(): number {
-    return Math.max(44, Math.ceil(32 * getSystemFontSizeScale() + 8));
-  }
-
-  @Builder
-  workerTabButton(index: number, chipWidth: number) {
-    Button() {
-      Row({ space: 6 }) {
-        this.workerMark(this.workers[index], this.workerSelected(this.workers[index]))
-        if (this.workerSelected(this.workers[index])) {
-          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.accent')])
-        }
-        if (chipWidth >= 40) {
-          Column({ space: 1 }) {
-            Text(this.workerTabName(this.workers[index]))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .fontSize(UI_FONT_SECONDARY)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.workerSelected(this.workers[index])
-                ? $r('app.color.accent') : $r('app.color.text_primary'))
-            if (this.workerModelSummary(this.workers[index])) {
-              Text(this.workerModelSummary(this.workers[index]))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .fontSize(UI_FONT_CAPTION)
-                .fontColor(this.workerSelected(this.workers[index])
-                  ? $r('app.color.accent') : $r('app.color.text_secondary'))
-            }
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
-        }
-      }
-      .width('100%')
-      .padding({ left: 4, right: 4 })
-    }
-    .hitTestBehavior(HitTestMode.Block)
-    .type(ButtonType.Normal)
-    .buttonStyle(ButtonStyleMode.TEXTUAL)
-    .padding(0)
-    .width(chipWidth)
-    .height(this.workerTabHeight())
-    .flexShrink(0)
-    .backgroundColor(this.workerSelected(this.workers[index]) ? surfaceSelectionFill(true) : $r('app.color.bg_chip'))
-    .border({ width: this.workerSelected(this.workers[index]) ? 0 : 1, color: $r('app.color.border') })
-    .borderRadius(UI_RADIUS_PILL)
-    .clip(true)
-    .accessibilityGroup(true)
-    .accessibilityText([this.workerTabName(this.workers[index]), this.workerModelSummary(this.workers[index]), this.workerStatus(this.workers[index])].join(', '))
-    .accessibilityLevel('yes')
-    .accessibilitySelected(this.workerSelected(this.workers[index]))
-    .onClick(() => this.selectWorker(this.workers[index].id))
-  }
-
-  @Builder
-  workerTabs() {
-    Row({ space: WORKER_TAB_GAP }) {
-      ForEach(this.workerTabWidths(), (chipWidth: number, index: number) => {
-        if (chipWidth > 0) {
-          this.workerTabButton(index, chipWidth)
-        }
-      }, (chipWidth: number, index: number): string => this.workerTabKey(this.workers[index], index) + ':' + chipWidth)
-      if (this.hiddenWorkerTabIndexes().length > 0) {
-        Stack({ alignContent: Alignment.Center }) {
-          UiIconButton({
-            glyph: $r('sys.symbol.ellipsis_circle'),
-            label: this.label('home_list_more') + ' · +' + this.hiddenWorkerTabIndexes().length,
-            faceText: '+' + this.hiddenWorkerTabIndexes().length,
-            floating: true,
-            onAction: () => { this.workerOverflowOpen = true; },
-          })
-          .bindMenu(this.workerOverflowOpen, this.workerOverflowMenu(),
-            uiMenuOptions(() => this.closeWorkerOverflow()))
-          if (this.workerOverflowDot() !== '') {
-            Circle().width(8).height(8)
-              .fill(this.workerOverflowDot() === 'attention' ? $r('app.color.accent')
-                : this.workerOverflowDot() === 'error'
-                  ? readingStatusColor('error', this.friendlyStatus, $r('app.color.danger'))
-                  : readingStatusColor('attention', this.friendlyStatus, $r('app.color.chat_status_accent')))
-              .position({ right: 4, top: 4 })
-              .hitTestBehavior(HitTestMode.None)
-              .accessibilityLevel('no')
-          }
-        }
-        .width(this.workerOverflowWidth())
-        .height(this.workerTabHeight())
-        .flexShrink(0)
-      }
-    }
-    .layoutWeight(1)
-    .constraintSize({ minWidth: 0 })
-    .height(this.workerTabHeight())
-    .clip(true)
-    .onAreaChange((_old: Area, area: Area) => {
-      const width = Number(area.width);
-      if (Math.abs(width - this.workerTabsWidth) >= 1) this.workerTabsWidth = width;
-    })
-    .onDisAppear(() => this.closeWorkerOverflow())
-  }
-
-  /**
-   * 协同面板顶部：单栏返回按钮与 Worker 静态标签。选中 Worker 时这一行放进该 Worker 会话的标题栏，
-   * 沿用标题栏的沉浸渐变模糊，消息从下面滚过；没有 Worker 会话时使用空面板的同款标题栏。
-   * 并排时通过分隔条调整或展开，系统返回恢复分栏。
-   * 单栏没有并排的主控，保留左侧返回图标回到主控（系统返回手势同样有效）。
-   */
   private createWorkerFromPanel(): void {
     const lead = this.leadContent;
     if (lead === undefined || workerSheetTarget(true, this.paneActive && this.workerVisible() && lead.canOpenWorkerSheet()) !== 'worker') return;
@@ -20594,42 +20119,216 @@ export struct OrcaTaskDetail {
     return true;
   }
 
-  @Builder
-  collabBar() {
-    Row({ space: 4 }) {
-      if (!this.sideBySide()) {
-        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.label('v138_return_to_lead'),
-          floating: true, onAction: () => this.returnToLead() })
-      }
-      TaskAuxTypeMark({ glyph: $r('sys.symbol.person_line_turn_down_right_person') })
-      if (this.workers.length > 0) {
-        this.workerTabs()
-      } else {
-        Text(this.loadState === 'loading' ? this.summary() : this.label('v138_workers_empty'))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Start)
-          .fontSize(UI_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      if (this.role === 'lead') {
-        UiIconButton({ glyph: $r('sys.symbol.person_badge_plus'), label: this.label('v143_ui_worker_create_title'),
-          floating: true, onAction: () => this.createWorkerFromPanel() })
-      }
+  private workspaceRunning(): boolean {
+    return this.collaborationRows().some((row: PartnerPanelRow): boolean => row.status === 'running');
+  }
+
+  private panelEntries(): PanelEntry[] {
+    const entries: PanelEntry[] = [];
+    if (this.role === 'lead') entries.push(new PanelEntry('workers', this.label('v138_collaboration_mode'),
+      $r('sys.symbol.person_line_turn_down_right_person'), (): void => this.openWorkers()));
+    if (this.sideIds.length || (this.parentActive && this.sideEligible)) entries.push(new PanelEntry('side',
+      this.label('v142_side_title'), $r('sys.symbol.ellipsis_message'), (): void => {
+        if (this.sideIds.length) this.showSideChat('');
+        else this.setAux(new TaskAuxPaneState('side'));
+      }));
+    if (this.aux.content === 'folder' || AppServices.instance.canReadWorkdir(this.paneDeviceId, this.rootPath)) entries.push(new PanelEntry('folder',
+      this.label('task_detail_folder'), $r('sys.symbol.folder'), (): void => this.leadContent?.showProjectActions(),
+      (): void => this.folderPanel()));
+    if (this.partnerAvailable('workspace')) entries.push(new PanelEntry('workspace', this.label('v151_partner_task_workspace'),
+      $r('sys.symbol.person_2'), (): void => { void this.selectPartner('workspace'); }));
+    if (this.partnerAvailable('topics')) entries.push(new PanelEntry('topics', this.label('link162_indexTitle'),
+      $r('sys.symbol.list_bullet'), (): void => { void this.selectPartner('topics'); }));
+    return entries;
+  }
+
+  private togglePanel(): void {
+    if (this.aux.content) {
+      this.setAux(new TaskAuxPaneState());
+      return;
     }
-    .width('100%')
-    .height(this.workerTabHeight())
-    .padding({ left: this.sideBySide() ? UI_SPACE_INLINE : 4, right: 4 })
+    const entries = this.panelEntries();
+    const kind = defaultTaskPanel({
+      previous: lastTaskPanels.get(JSON.stringify([this.epoch, this.paneDeviceId, this.paneSessionId])) ?? '',
+      available: entries.filter((item: PanelEntry): boolean => (item.kind !== 'workers' || !!this.workers.length)
+        && (item.kind !== 'side' || !!this.sideIds.length)).map((item: PanelEntry): string => item.kind),
+      team: this.partnerOwner ? 'workspace' : 'workers',
+      teamRunning: this.partnerOwner ? this.workspaceRunning() : this.workerRunning,
+      sideRunning: this.sideRunning, backgroundRunning: false,
+    });
+    const entry = entries.find((item: PanelEntry): boolean => item.kind === kind);
+    if (entry) entry.open();
+    else this.setAux(new TaskAuxPaneState('features'));
+  }
+
+  private openFolder(device: string, root: string, path: string, file: string): void {
+    this.folder = new FolderTarget(device || this.paneDeviceId, root, path, file);
+    this.setAux(new TaskAuxPaneState('folder'));
+  }
+
+  private panelSessions(): PanelEntry[] {
+    if (this.workerVisible()) return this.workers.map((worker: OrcaWorker): PanelEntry =>
+      new PanelEntry(worker.id, this.workerPanelName(worker), $r('sys.symbol.person_2'),
+        (): void => this.selectWorker(worker.id), undefined, this.workerStatus(worker)));
+    if (this.aux.content === 'side') return this.sideIds.map((id: string, index: number): PanelEntry =>
+      new PanelEntry(id, AppServices.instance.tasks.findSessionById(id, this.paneDeviceId)?.title ||
+        this.label('v163_side_item', index + 1), $r('sys.symbol.ellipsis_message'), (): void => this.showSideChat(id)));
+    if (this.partnerKind()) return this.partnerTabs().map((row: PartnerPanelRow): PanelEntry =>
+      new PanelEntry(JSON.stringify([row.deviceId, row.sessionId]), row.title || this.label('link162_indexTitle'),
+        $r('sys.symbol.person_2'), (): void => { void this.selectPartner(this.partnerKind(), row); }));
+    return [];
+  }
+
+  private activeSessionKey(): string {
+    if (this.workerVisible()) return this.selected[0]?.id ?? '';
+    if (this.aux.content === 'side') return this.sideId;
+    if (!this.partnerKind()) return '';
+    const row = this.partnerSelection()[0];
+    return JSON.stringify([row?.deviceId, row?.sessionId]);
+  }
+
+  private currentPanel(): PanelEntry | undefined {
+    return this.panelEntries().find((entry: PanelEntry): boolean => entry.kind === this.aux.content);
+  }
+
+  private panelTitle(): string {
+    const key = this.activeSessionKey();
+    return this.panelSessions().find((entry: PanelEntry): boolean => entry.kind === key)?.title
+      || this.currentPanel()?.title || this.label('v163_panel');
   }
 
   @Builder
-  workerPaneEmpty() {
+  panelChoice(entry: PanelEntry, current: boolean) {
+    Row({ space: UI_SPACE_INLINE }) {
+      TaskAuxTypeMark({ glyph: entry.glyph })
+      Column() {
+        Text(entry.title).fontSize(UI_FONT_BODY).maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontColor(current ? $r('app.color.accent') : $r('app.color.text_primary'))
+        if (entry.detail) {
+          Text(entry.detail).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+        }
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      if (current) {
+        SymbolGlyph($r('sys.symbol.checkmark')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.accent')])
+      }
+    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
+    .backgroundColor(surfaceSelectionFill(current)).borderRadius(UI_RADIUS_CONTROL)
+    .accessibilitySelected(current)
+  }
+
+  @Builder
+  sessionChoices() {
+    Menu() {
+      ForEach(this.panelSessions(), (entry: PanelEntry) => {
+        MenuItem((): void => this.panelChoice(entry, entry.kind === this.activeSessionKey()))
+          .onClick(() => { this.sessionsMenuOpen = false; entry.open(); })
+      }, (entry: PanelEntry): string => JSON.stringify([entry.kind, entry.title, entry.detail, this.activeSessionKey()]))
+    }
+  }
+
+  @Builder
+  panelChoices() {
+    Menu() {
+      MenuItemGroup() {
+        ForEach(this.panelEntries(), (entry: PanelEntry) => {
+          MenuItem((): void => this.panelChoice(entry, entry.kind === this.aux.content))
+            .onClick(() => {
+              this.panelMenuOpen = false;
+              if (entry.kind !== this.aux.content) entry.open();
+            })
+        }, (entry: PanelEntry): string => JSON.stringify([entry.kind, this.aux.content]))
+      }
+      if (this.workerVisible()) {
+        MenuItemGroup() {
+          MenuItem({ content: $r('app.string.v143_ui_worker_create_title') })
+            .onClick(() => { this.panelMenuOpen = false; this.createWorkerFromPanel(); })
+        }
+      } else if (this.aux.content === 'side') {
+        MenuItemGroup() {
+          if (this.parentActive) {
+            MenuItem({ content: $r('app.string.v142_side_create') })
+              .onClick(() => { this.panelMenuOpen = false; this.newPanelSide(); })
+          }
+          if (this.sideId) {
+            MenuItem({ content: $r('app.string.v142_side_close') })
+              .onClick(() => { this.panelMenuOpen = false; this.sideContent?.closePanelSide(); })
+          }
+        }
+      }
+    }
+  }
+
+  private newPanelSide(): void {
+    void (this.sideId ? this.sideContent : this.leadContent)?.createSideChat();
+  }
+
+  @Builder
+  panelHeader() {
+    Row({ space: UI_SPACE_INLINE }) {
+      if (!this.sideBySide()) {
+        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.label('vh_back'),
+          floating: true, onAction: (): void => { this.returnToLead(); } })
+      }
+      TaskAuxTypeMark({ glyph: this.currentPanel()?.glyph ?? $r('sys.symbol.open_sidebar') })
+      Text(this.panelTitle()).layoutWeight(1).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (this.panelSessions().length > 1) {
+        UiActionButton({ label: panelExtraLabel(this.panelSessions().length), compact: true,
+          onAction: (): void => { this.sessionsMenuOpen = true; } })
+          .bindMenu(this.sessionsMenuOpen, this.sessionChoices, uiMenuOptions(() => { this.sessionsMenuOpen = false; }))
+      }
+      UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: this.label('v163_panel'),
+        floating: true, onAction: (): void => { this.panelMenuOpen = true; } })
+        .bindMenu(this.panelMenuOpen, this.panelChoices, uiMenuOptions(() => { this.panelMenuOpen = false; }))
+    }.width('100%').padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
+  }
+
+  @Builder
+  folderPanel() {
+    ForEach([this.folder], (target: FolderTarget) => {
+      WorkdirBrowser({
+        paneGlass: true, device: target.device, workdir: target.root,
+        deviceName: AppServices.instance.tasks.deviceList.find((peer: PresenceSnapshot): boolean =>
+          peer.deviceId === target.device)?.deviceName ?? '',
+        initialPath: target.path, initialFile: target.file,
+        close: (): void => this.setAux(new TaskAuxPaneState()),
+        annotate: (bytes: ArrayBuffer): boolean => {
+          const added = target.device === this.paneDeviceId && !!this.leadContent?.attachWorkdirAnnotation(bytes, target.root);
+          if (added && !this.allowSideBySide) this.setAux(new TaskAuxPaneState());
+          return added;
+        },
+        reference: (path: string, folder: boolean): void => {
+          if (target.device !== this.paneDeviceId) return;
+          this.leadContent?.referenceWorkdirItem(path, folder, target.root);
+          if (!this.allowSideBySide) this.setAux(new TaskAuxPaneState());
+        },
+      })
+    }, (target: FolderTarget): string => JSON.stringify(target))
+  }
+
+  @Builder
+  standalonePanel() {
     // 有会话时 TaskPageContent 的 HDS 标题栏会直接绑定该 Worker 的消息 Scroller。
     HdsNavigation() {
       Column() {
-        if (this.loadState === 'error' && this.workers.length === 0) {
+        if (this.aux.content === 'features') {
+          Scroll() {
+            Column() {
+              ForEach(this.panelEntries(), (entry: PanelEntry) => {
+                UiListRow({ label: entry.title, showChevron: true, onRowClick: entry.open })
+              }, (entry: PanelEntry): string => entry.kind)
+            }.width('100%').padding(UI_SPACE_PAGE)
+          }.width('100%').height('100%').align(Alignment.Top)
+        } else if (this.currentPanel()?.body) {
+          ForEach([this.aux.content], (kind: string) => {
+            PanelBody({ content: this.currentPanel()?.body })
+          }, (kind: string): string => kind)
+        } else if (this.aux.content === 'side') {
+          UiActionButton({ label: $r('app.string.v142_side_create'), kind: UiActionKind.Primary,
+            onAction: (): void => this.newPanelSide() })
+        } else if (this.loadState === 'error' && this.workers.length === 0) {
           UiInlineError({ message: this.summary(), actionLabel: this.label('v138_workers_retry'),
             onAction: (): void => { void this.refreshWorkers(); } })
         } else if (this.role === 'lead' && this.workers.length === 0 && this.loadState !== 'loading') {
@@ -20660,7 +20359,7 @@ export struct OrcaTaskDetail {
       },
       content: {
         title: { mainTitle: '' },
-        stackBuilder: (): void => this.collabBar(),
+        stackBuilder: (): void => this.panelHeader(),
       },
     })
     .hideBackButton(true)
@@ -20678,18 +20377,17 @@ export struct OrcaTaskDetail {
       paneDeviceId: this.paneDeviceId, paneSessionId: this.paneSessionId,
       paneMessageClientId: this.paneMessageClientId, paneMessageRevision: this.paneMessageRevision,
       archiveSelected: this.archiveSelected, archiveUndoInList: this.archiveUndoInList,
-      paneActive: this.paneActive && (this.leadVisible() || this.collaborationWorkerSheet !== undefined),
+      paneActive: this.paneActive && (this.leadVisible() || this.collaborationWorkerSheet !== undefined || (this.aux.content === 'side' && !this.sideId)),
       onWorkerSheetCatalogChanged: (): void => this.refreshCollaborationWorkerSheet(),
       standaloneDetail: this.onBack !== undefined && !this.sideBySide(),
       compactDetail: this.compactDetail,
       onDetailBack: this.onBack ?? this.onCompactBack,
       onCompanionDeleted: this.onCompanionDeleted,
-      partnerKind: this.partnerKind(), topicAvailable: this.partnerAvailable('topics'), topicRunning: this.topicRunning,
-      workspaceAvailable: this.partnerAvailable('workspace'),
-      workspaceRunning: this.collaborationRows().some((row: PartnerPanelRow): boolean => row.status === 'running'),
+      panelOpen: !!this.aux.content, panelRunning: this.workerRunning || this.sideRunning || this.workspaceRunning(),
+      showListToggle: this.showListToggle, onPanel: (): void => this.togglePanel(),
+      onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
       onPartnerScope: (owner: string, bot: string): void => { void this.syncPartnerScope(owner, bot); },
-      onPartnerSelect: (kind: string): void => { void this.selectPartner(kind); },
-      sideChatIds: this.sideIds, sideChatRunning: this.sideRunning, sideChatPanelOpen: this.aux.content === 'side',
+      sideChatIds: this.sideIds,
       onSideList: (rows: RemoteSession[], supportsId: boolean): void => this.receiveSideChats(rows, supportsId),
       onShowSide: (id: string, supportsId?: boolean): void => this.showSideChat(id, supportsId),
       registerComposerBack: (handler): void => { this.leadComposerBack = handler; },
@@ -20697,12 +20395,6 @@ export struct OrcaTaskDetail {
       splitFocus: this.restoredPresentation?.focus === 'lead-composer' && this.leadVisible()
         ? this.restoredPresentation : undefined,
       paneComposerBottomInset: this.paneComposerBottomInset, paneKeyboardInset: this.paneKeyboardInset,
-      collabRole: this.role === 'lead' ? this.label('v138_collaboration_mode')
-        : (this.role === 'worker' ? this.label('v138_worker') : ''),
-      collabModeEntry: this.role === 'lead',
-      collabPanelOpen: this.workerVisible(),
-      collabWorkerRunning: this.workerRunning,
-      onCollab: (): void => this.openWorkers(),
       dispatchWorkers: this.workers,
       onOpenDispatchWorker: (id: string): void => this.openDispatchedWorker(id),
       resolveSourceTask: (target: TaskSourceTarget): TaskSourceTarget =>
@@ -20714,14 +20406,17 @@ export struct OrcaTaskDetail {
   @Builder
   auxiliaryContent() {
     Stack() {
+      if (this.aux.content === 'features' || !!this.currentPanel()?.body || (this.aux.content === 'side' && !this.sideId)) {
+        this.standalonePanel()
+      }
       if (this.partnerKind()) {
         ForEach(this.partnerSelection(), (row: PartnerPanelRow) => {
           TaskPageContent({
             paneDeviceId: row.deviceId, paneSessionId: row.sessionId,
+            onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
             paneActive: this.paneActive, standaloneDetail: !this.sideBySide(),
             archiveUndoInList: true, archiveSelected: false, paneSurface: this.auxPaneSurface(),
-            partnerKind: this.partnerKind(), partnerTabs: this.partnerTabs(),
-            onPartnerSelect: (kind: string, tab?: PartnerPanelRow): void => { void this.selectPartner(kind, tab); },
+            collabEmbedded: true, collabHeader: (): void => this.panelHeader(),
             onDetailBack: (): void => { this.returnToLead(); },
             registerComposerBack: (handler): void => { this.partnerComposerBack = handler; },
             registerSplitContent: (content: TaskPageContent | undefined): void => { this.partnerContent = content; },
@@ -20729,14 +20424,15 @@ export struct OrcaTaskDetail {
           }).width('100%').height('100%')
         }, (row: PartnerPanelRow): string => JSON.stringify([this.aux.content, row.deviceId, row.sessionId]))
       }
-      if (this.aux.content === 'side') {
+      if (this.aux.content === 'side' && this.sideId) {
         ForEach([this.sideId], (id: string) => {
           TaskPageContent({
             paneDeviceId: this.paneDeviceId, paneSessionId: id,
+            onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
             paneActive: this.paneActive, standaloneDetail: !this.sideBySide(),
             archiveUndoInList: true, archiveSelected: false,
             paneSurface: this.auxPaneSurface(),
-            sideParentId: this.paneSessionId, sideCanCreate: this.parentActive,
+            sideParentId: this.paneSessionId, collabEmbedded: true, collabHeader: (): void => this.panelHeader(),
             sideParentSupportsChildId: this.supportsChildId, sideChatIds: this.sideIds,
             onShowSide: (next: string): void => this.showSideChat(next),
             onCloseSide: (closed: string): void => this.sideClosed(closed),
@@ -20753,7 +20449,7 @@ export struct OrcaTaskDetail {
         Stack() {
         Column() {
           if (this.selected.length === 0) {
-            this.workerPaneEmpty()
+            this.standalonePanel()
           }
           ForEach(this.selected, (worker: OrcaWorker) => {
             TaskPageContent({
@@ -20761,6 +20457,7 @@ export struct OrcaTaskDetail {
               archiveUndoInList: true, archiveSelected: false,
               paneActive: this.paneActive && this.workerVisible(),
               standaloneDetail: !this.sideBySide(),
+              onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
               collabEmbedded: true,
               paneSurface: this.auxPaneSurface(),
               registerComposerBack: (handler): void => { this.workerComposerBack = handler; },
@@ -20771,11 +20468,9 @@ export struct OrcaTaskDetail {
                 this.restoredPresentation?.workerId === worker.id && this.workerVisible()
                 ? this.restoredPresentation : undefined,
               collabHeader: (): void => {
-                this.collabBar();
+                this.panelHeader();
               },
               paneComposerBottomInset: this.paneComposerBottomInset, paneKeyboardInset: this.paneKeyboardInset,
-              collabRole: this.label('v138_worker'),
-              onCollab: (): void => { this.returnToLead(); },
               resolveSourceTask: (target: TaskSourceTarget): TaskSourceTarget =>
                 resolveWorkerTaskSource(target, this.paneDeviceId, this.workers),
               onDetailBack: (): void => { this.returnToLead(); },

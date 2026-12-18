@@ -5782,14 +5782,14 @@ export default function localUnitTest() {
     });
 
     it('fits three panes at 940vp and reserves both minima while dragging or expanding', 0, () => {
-      const wide = taskPaneLayout({ safeWidth: 940, safeHeight: 665, detailOpen: true, auxOpen: true });
+      const wide = taskPaneLayout({ safeWidth: 940, safeHeight: 665, detailOpen: true, auxOpen: true, auxListShown: true });
       expect(wide.mode).assertEqual('triple');
       expect(wide.listWidth).assertEqual(300);
       expect(wide.detailWidth).assertEqual(320);
       expect(wide.auxWidth).assertEqual(320);
       expect(taskSplitDrag(wide, 300, 50).width).assertEqual(300);
       const full = taskPaneLayout({ safeWidth: 940, safeHeight: 665, detailOpen: true,
-        auxOpen: true, auxExpanded: true, requestedListWidth: 260 });
+        auxOpen: true, auxListShown: true, auxExpanded: true, requestedListWidth: 260 });
       expect(full.listWidth).assertEqual(260);
       expect(full.detailWidth).assertEqual(0);
       expect(full.auxWidth).assertEqual(680);
@@ -5797,22 +5797,22 @@ export default function localUnitTest() {
     });
 
     it('drops a pane when the active columns cannot meet their minima', 0, () => {
-      const three = taskPaneLayout({ safeWidth: 900, safeHeight: 600, detailOpen: true, auxOpen: true });
+      const three = taskPaneLayout({ safeWidth: 900, safeHeight: 600, detailOpen: true, auxOpen: true, auxListShown: true });
       expect(three.listWidth).assertEqual(260);
-      const two = taskPaneLayout({ safeWidth: 899, safeHeight: 600, detailOpen: true, auxOpen: true });
+      const two = taskPaneLayout({ safeWidth: 899, safeHeight: 600, detailOpen: true, auxOpen: true, auxListShown: true });
       expect(two.mode).assertEqual('double');
       expect(two.listWidth).assertEqual(0);
-      const pair = taskPaneLayout({ safeWidth: 640, safeHeight: 600, detailOpen: true, auxOpen: true });
+      const pair = taskPaneLayout({ safeWidth: 640, safeHeight: 600, detailOpen: true, auxOpen: true, auxListShown: true });
       expect(pair.detailWidth).assertEqual(320);
       expect(pair.auxWidth).assertEqual(320);
-      const one = taskPaneLayout({ safeWidth: 639, safeHeight: 600, detailOpen: true, auxOpen: true });
+      const one = taskPaneLayout({ safeWidth: 639, safeHeight: 600, detailOpen: true, auxOpen: true, auxListShown: true });
       expect(one.mode).assertEqual('single');
       expect(one.auxWidth).assertEqual(639);
       expect(one.allowSideBySide).assertFalse();
     });
 
     it('keeps explicit list and detail focus separate from automatic auxiliary retraction', 0, () => {
-      const list = taskPaneLayout({ safeWidth: 940, safeHeight: 665, detailOpen: true, auxOpen: true,
+      const list = taskPaneLayout({ safeWidth: 940, safeHeight: 665, detailOpen: true, auxOpen: true, auxListShown: true,
         listFullscreen: true });
       expect(list.listWidth).assertEqual(940);
       expect(list.detailWidth + list.auxWidth).assertEqual(0);
@@ -5839,7 +5839,7 @@ export default function localUnitTest() {
 
     it('uses the full width for three panes at 940vp and restores the vertical divider when closed', 0, () => {
       const open = taskPaneLayout({ safeWidth: 940, safeHeight: 665, creaseStart: 465, creaseEnd: 475,
-        detailOpen: true, auxOpen: true });
+        detailOpen: true, auxOpen: true, auxListShown: true });
       expect(open.mode).assertEqual('triple');
       expect(open.listWidth).assertEqual(300);
       expect(open.detailWidth).assertEqual(320);
@@ -5857,7 +5857,7 @@ export default function localUnitTest() {
     it('retracts the list and shares all 740vp across a centered or offset vertical crease', 0, () => {
       for (const start of [365, 190]) {
         const open = taskPaneLayout({ safeWidth: 740, safeHeight: 650, creaseStart: start, creaseEnd: start + 10,
-          detailOpen: true, auxOpen: true });
+          detailOpen: true, auxOpen: true, auxListShown: true });
         expect(open.mode).assertEqual('double');
         expect(open.listWidth).assertEqual(0);
         expect(open.detailWidth).assertEqual(370);
@@ -5866,7 +5866,7 @@ export default function localUnitTest() {
         expect(open.gapWidth).assertEqual(0);
       }
       const narrow = taskPaneLayout({ safeWidth: 639, safeHeight: 650, creaseStart: 315, creaseEnd: 325,
-        detailOpen: true, auxOpen: true });
+        detailOpen: true, auxOpen: true, auxListShown: true });
       expect(narrow.mode).assertEqual('single');
       expect(narrow.auxWidth).assertEqual(639);
     });

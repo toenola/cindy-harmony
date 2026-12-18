@@ -15,3 +15,29 @@ export class TaskAuxPaneState {
     return new TaskAuxPaneState(this.expanded ? this.content : '');
   }
 }
+
+export interface TaskPanelChoice {
+  previous: string;
+  available: string[];
+  team: string;
+  teamRunning: boolean;
+  sideRunning: boolean;
+  backgroundRunning: boolean;
+}
+
+export function defaultTaskPanel(choice: TaskPanelChoice): string {
+  const kinds = choice.available;
+  if (kinds.includes(choice.previous)) return choice.previous;
+  if (choice.teamRunning && kinds.includes(choice.team)) return choice.team;
+  if (choice.sideRunning && kinds.includes('side')) return 'side';
+  if (choice.backgroundRunning) return 'background';
+  if (kinds.includes(choice.team)) return choice.team;
+  if (kinds.includes('side')) return 'side';
+  return kinds.includes('topics') ? 'topics' : 'features';
+}
+
+export function panelExtraLabel(count: number): string {
+  return count > 1 ? '+' + (count - 1).toString() : '';
+}
+
+export const lastTaskPanels: Map<string, string> = new Map();

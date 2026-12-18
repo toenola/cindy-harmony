@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v163_panel", "value": "Panneau latéral"},
     {"name": "v162_push_key", "value": "Clé publique du service push"},
     {"name": "v162_push_missing", "value": "Le relais n’est pas encore configuré pour les notifications."},
     {"name": "v162_push_invalid", "value": "Clé publique non valide"},

@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v163_panel", "value": "Panel samping"},
     {"name": "v162_push_key", "value": "Kunci publik layanan push"},
     {"name": "v162_push_missing", "value": "Layanan push belum diatur di relai."},
     {"name": "v162_push_invalid", "value": "Kunci publik tidak valid"},

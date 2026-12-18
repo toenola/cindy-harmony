@@ -367,7 +367,7 @@ test('archiving the last visible side chat removes its tab and collapses the ope
  assert.deepEqual(events,[[false,false]]);
 });
 
-const partnerPresentation=read('pages/TaskPage.ets').match(/class PartnerPresentation extends TaskSplitDetailPresentation [\s\S]*?\n}/)[0];
+const partnerPresentation=read('pages/TaskPage.ets').match(/class FolderTarget [\s\S]*?class PartnerPresentation extends TaskSplitDetailPresentation [\s\S]*?\n}/)[0];
 
 test('outer screen handoff restores the selected side chat and back first restores the split',()=>{
  const scope=strip('pages/TaskScrollState.ets');
@@ -580,4 +580,78 @@ test('topic headers reuse loaded titles and keep failed reads untitled without r
  await page.selectPartner('topics');
  assert.deepEqual(page.topicTabs.map(tab=>tab.title),['cached','']);
  assert.deepEqual(reads,['first','second']);
+});
+
+const panels=Function(stripTypeScriptTypes(strip('pages/TaskAuxPaneState.ets'))+
+ ';return {defaultTaskPanel,panelExtraLabel};')();
+
+test('panel choice follows all seven priorities and skips remembered content that disappeared',()=>{
+ const choice={previous:'folder',available:['workers','side','folder'],team:'workers',
+  teamRunning:true,sideRunning:true,backgroundRunning:true};
+ const pick=()=>panels.defaultTaskPanel(choice);
+ assert.equal(pick(),'folder');
+ choice.previous='topics';
+ assert.equal(pick(),'workers');
+ choice.teamRunning=false;
+ assert.equal(pick(),'side');
+ choice.sideRunning=false;
+ assert.equal(pick(),'background');
+ choice.backgroundRunning=false;
+ assert.equal(pick(),'workers');
+ choice.previous='';
+ choice.team='workspace';
+ choice.available=['workspace','side','topics'];
+ assert.equal(pick(),'workspace');
+ choice.available=['side','topics'];
+ assert.equal(pick(),'side');
+ choice.previous='side';
+ choice.available=['topics'];
+ assert.equal(pick(),'topics');
+ choice.available=['folder'];
+ assert.equal(pick(),'features');
+});
+
+test('panel header counts only other sessions',()=>{
+ assert.deepEqual([0,1,2,14].map(panels.panelExtraLabel),['','','+1','+13']);
+});
+
+test('a wide panel starts with equal panes and can reveal the list only when all three fit',()=>{
+ const layout=Function(stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
+  strip('pages/TaskSplitLayout.ets'))+';return taskPaneLayout;')();
+ const input={safeHeight:665,safeWidth:940,detailOpen:true,auxOpen:true};
+ const initial=layout(input);
+ assert.deepEqual([initial.listWidth,initial.detailWidth,initial.auxWidth],[0,470,470]);
+ const three=layout({...input,auxListShown:true});
+ assert.deepEqual([three.listWidth,three.detailWidth,three.auxWidth],[300,320,320]);
+ for(const safeWidth of [665,899]){
+  const two=layout({...input,safeWidth,auxListShown:true});
+  assert.equal(two.listWidth,0);
+  assert.equal(two.canToggleAuxList,false);
+ }
+ assert.equal(layout({...input,auxOpen:false}).listWidth,400);
+ assert.equal(layout({...input,auxOpen:false,listCollapsed:true}).listWidth,0);
+});
+
+test('closing panels remembers the task and device independently and skips the feature list',()=>{
+ const source=strip('pages/TaskAuxPaneState.ets')+'class Detail{aux=new TaskAuxPaneState();'+
+  ['setAux','returnToLead','togglePanel'].map(extract).join('\n')+'}';
+ const Detail=Function(stripTypeScriptTypes(source)+';return Detail;')();
+ const page=Object.assign(new Detail(),{epoch:7,paneDeviceId:'pc',paneSessionId:'first',
+  workers:[],sideIds:[],closeCollaborationWorkerSheet:()=>{},
+  getUIContext:()=>({getFocusController:()=>({clearFocus:()=>{}})}),
+  panelEntries:()=>[{kind:'folder',open:()=>page.setAux(new page.aux.constructor('folder'))}]});
+ page.setAux(new page.aux.constructor('folder'));
+ page.returnToLead();
+ page.paneSessionId='second';
+ page.togglePanel();
+ assert.equal(page.aux.content,'features');
+ page.togglePanel();
+ page.paneSessionId='first';
+ page.paneDeviceId='mac';
+ page.togglePanel();
+ assert.equal(page.aux.content,'features');
+ page.togglePanel();
+ page.paneDeviceId='pc';
+ page.togglePanel();
+ assert.equal(page.aux.content,'folder');
 });

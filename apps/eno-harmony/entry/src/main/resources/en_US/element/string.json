@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v163_panel", "value": "Side panel"},
     {"name": "v162_push_key", "value": "Push service public key"},
     {"name": "v162_push_missing", "value": "Push is not configured on the relay yet."},
     {"name": "v162_push_invalid", "value": "Invalid push service public key"},

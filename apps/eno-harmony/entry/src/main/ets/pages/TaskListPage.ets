@@ -405,6 +405,7 @@ struct TaskListPage {
   private splitHandleFocused: boolean = false;
   @State private dividerPreviewWidth: number = 0;
   @State private dividerOverrun: number = 0;
+  @State private auxListKey: string = '';
   @State listPaneCollapsed: boolean = false;
   @State keyboardHeight: number = 0;
   @State private listSearchFocused: boolean = false;
@@ -1040,6 +1041,7 @@ struct TaskListPage {
       belowCrease: m.windowHeight - m.bottomInset - m.creaseBottom,
       detailOpen: detailOpen || (this.wideLayout && this.moduleRequest !== null),
       auxOpen: expanded !== undefined,
+      auxListShown: this.auxListKey === this.selectedTaskKey(),
       auxExpanded: expanded,
       listCollapsed: this.listPaneCollapsed,
       listFullscreen: this.listPaneFullscreen && !this.newSessionDraftOpen,
@@ -1245,6 +1247,12 @@ struct TaskListPage {
       return;
     }
     if (!this.splitLayoutEnabled()) return;
+    if (this.paneLayout().canToggleAuxList) {
+      uiAnimateState(this.getUIContext(), () => {
+        this.auxListKey = this.listPaneShown() ? '' : this.selectedTaskKey();
+      });
+      return;
+    }
     const searchHadFocus = this.listSearchFocused;
     uiAnimateState(this.getUIContext(), () => {
       if (this.listPaneFullscreen) {
@@ -3834,7 +3842,10 @@ struct TaskListPage {
             const wasVisible = selected && this.listPaneShown();
             uiAnimateState(this.getUIContext(), () => {
               if (open) this.expandedAuxByPane.set(pane.key, expanded);
-              else this.expandedAuxByPane.delete(pane.key);
+              else {
+                this.expandedAuxByPane.delete(pane.key);
+                if (selected) this.auxListKey = '';
+              }
             });
             if (!selected) return;
             if (wasVisible && !this.listPaneShown() && (this.listSearchFocused || this.splitHandleFocused)) {
@@ -3844,6 +3855,7 @@ struct TaskListPage {
             else this.updateKeyboardAvoidance();
           },
           compactDetail: this.compactDetailOpen,
+          showListToggle: this.paneLayout().canToggleAuxList || (!this.expandedAuxByPane.has(pane.key) && this.listPaneCollapsed),
           onCompactBack: (): void => this.toggleListPane(),
           allowSideBySide: this.paneLayout().allowSideBySide,
           paneSessionId: pane.sessionId,

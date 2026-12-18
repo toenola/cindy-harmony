@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v163_panel", "value": "Panel lateral"},
     {"name": "v162_push_key", "value": "Clave pública del servicio de notificaciones"},
     {"name": "v162_push_missing", "value": "El relé aún no tiene configuradas las notificaciones."},
     {"name": "v162_push_invalid", "value": "Clave pública no válida"},

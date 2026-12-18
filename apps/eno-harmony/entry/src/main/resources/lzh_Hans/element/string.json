@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v163_panel", "value": "侧栏"},
     {"name": "v162_push_key", "value": "推送服务公钥"},
     {"name": "v162_push_missing", "value": "中转尚未设推送"},
     {"name": "v162_push_invalid", "value": "公钥格式有误"},

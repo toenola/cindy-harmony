@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v163_panel", "value": "사이드 패널"},
     {"name": "v162_push_key", "value": "푸시 서비스 공개 키"},
     {"name": "v162_push_missing", "value": "중계 서버에 푸시가 설정되지 않았습니다."},
     {"name": "v162_push_invalid", "value": "공개 키 형식이 잘못되었습니다."},
