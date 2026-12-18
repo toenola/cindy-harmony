@@ -1,36 +1,27 @@
 import { SPLIT_HANDLE_THRESHOLD_VP } from '../components/common/SplitHandleInteraction';
 
-/**
- * 任务页宽屏双栏布局的纯计算。
- *
- * 窗口与安全区共同决定是否分栏，不依赖设备折叠状态或横竖屏。
- * 系统分屏与悬浮窗一律单栏（D-015，Harmony 有意差异）。
- * 列表标题的四个操作需要保留 300vp；分隔条不占布局宽度。
- */
-
 export const WIDE_TASK_LAYOUT_MIN_WIDTH = 600;
-export const WIDE_TASK_LAYOUT_MIN_SAFE_WIDTH = 760;
+const THREE_TASK_PANES_MIN_WIDTH = 840;
+const HORIZONTAL_FOLD_MIN_HEIGHT = 280;
 export const WIDE_TASK_LAYOUT_MIN_SAFE_HEIGHT = 480;
 export const WIDE_TASK_LAYOUT_ENTER_SAFE_HEIGHT = 492;
 export const TASK_SPLIT_HANDOFF_TTL_MS = 2500;
 export const TASK_SPLIT_HANDOFF_PARAM = 'splitHandoffToken';
 export const TASK_SPLIT_DIVIDER_WIDTH = 24;
-/** 容纳设备下拉、四个头部操作按钮和底部导航，不允许控件彼此覆盖。 */
-export const TASK_SPLIT_MIN_LIST_WIDTH = 300;
-export const TASK_SPLIT_MIN_DETAIL_WIDTH = 400;
+export const TASK_SPLIT_MIN_LIST_WIDTH = 260;
+export const TASK_SPLIT_MIN_DETAIL_WIDTH = 320;
 export const TASK_SPLIT_MAX_LIST_WIDTH = 420;
-const ORCA_MIN_PANE_WIDTH = 324;
+export const ORCA_MIN_PANE_WIDTH = TASK_SPLIT_MIN_DETAIL_WIDTH;
 export const ORCA_DETAIL_MIN_WIDTH = ORCA_MIN_PANE_WIDTH * 2;
 
 export function orcaLeadPaneWidth(width: number, fraction: number): number {
   if (width < ORCA_DETAIL_MIN_WIDTH) return Math.max(0, width);
-  return Math.round(Math.min(width - ORCA_MIN_PANE_WIDTH, Math.max(ORCA_MIN_PANE_WIDTH, width * fraction)));
+  return Math.min(width - ORCA_MIN_PANE_WIDTH, Math.max(ORCA_MIN_PANE_WIDTH, Math.round(width * fraction)));
 }
 /** `window.WindowStatusType` 中的悬浮窗与分屏取值。 */
 export const TASK_WINDOW_STATUS_FLOATING = 4;
 export const TASK_WINDOW_STATUS_SPLIT_SCREEN = 5;
 
-/** 系统分屏或悬浮窗：窗口只占屏幕一部分，即使尺寸达标也不分栏。 */
 export function taskWindowIsMultiWindow(status: number): boolean {
   return status === TASK_WINDOW_STATUS_FLOATING || status === TASK_WINDOW_STATUS_SPLIT_SCREEN;
 }
@@ -124,14 +115,106 @@ export function isWideTaskLayout(
   widthBreakpoint?: WidthBreakpoint,
   wasWide: boolean = false,
 ): boolean {
-  return !multiWindow
-    && Number.isFinite(viewportWidth)
-    && Number.isFinite(safeWidth)
-    && Number.isFinite(safeHeight)
-    && (widthBreakpoint === undefined ? viewportWidth >= WIDE_TASK_LAYOUT_MIN_WIDTH
-      : widthBreakpoint >= WidthBreakpoint.WIDTH_MD)
-    && safeWidth >= WIDE_TASK_LAYOUT_MIN_SAFE_WIDTH
-    && safeHeight >= (wasWide ? WIDE_TASK_LAYOUT_MIN_SAFE_HEIGHT : WIDE_TASK_LAYOUT_ENTER_SAFE_HEIGHT);
+  return taskPaneLayout({
+    safeWidth: Math.min(viewportWidth, safeWidth), safeHeight, multiWindow, widthBreakpoint, wasWide,
+  }).windowWide;
+}
+
+export interface TaskPaneInput {
+  safeWidth: number;
+  safeHeight: number;
+  multiWindow?: boolean;
+  widthBreakpoint?: WidthBreakpoint;
+  wasWide?: boolean;
+  creaseStart?: number;
+  creaseEnd?: number;
+  horizontalHover?: boolean;
+  aboveCrease?: number;
+  belowCrease?: number;
+  detailOpen?: boolean;
+  auxOpen?: boolean;
+  auxExpanded?: boolean;
+  listCollapsed?: boolean;
+  listFullscreen?: boolean;
+  requestedListWidth?: number;
+}
+
+export type TaskPaneMode = 'single' | 'double' | 'triple';
+
+export class TaskPaneLayout {
+  mode: TaskPaneMode = 'single';
+  windowWide: boolean = false;
+  horizontalFold: boolean = false;
+  lowerRegion: boolean = false;
+  naturalDivider: boolean = false;
+  offsetX: number = 0;
+  foregroundWidth: number = 0;
+  gapWidth: number = 0;
+  listWidth: number = 0;
+  retractedListWidth: number = 0;
+  detailWidth: number = 0;
+  auxWidth: number = 0;
+  minListWidth: number = 0;
+  maxListWidth: number = 0;
+  allowSideBySide: boolean = false;
+}
+
+export function taskPaneLayout(input: TaskPaneInput): TaskPaneLayout {
+  const layout = new TaskPaneLayout();
+  const above = input.aboveCrease ?? 0;
+  const below = input.belowCrease ?? 0;
+  const regionHeight = Math.max(above, below);
+  layout.horizontalFold = !!input.horizontalHover && regionHeight >= HORIZONTAL_FOLD_MIN_HEIGHT;
+  layout.lowerRegion = layout.horizontalFold && below > above;
+  const height = layout.horizontalFold ? Math.min(input.safeHeight, regionHeight) : input.safeHeight;
+  const heightReady = height >= (input.wasWide ? WIDE_TASK_LAYOUT_MIN_SAFE_HEIGHT : WIDE_TASK_LAYOUT_ENTER_SAFE_HEIGHT);
+  const width = input.safeWidth;
+  const leading = Math.max(0, input.creaseStart ?? 0);
+  const end = input.creaseEnd ?? 0;
+  const trailing = Math.max(0, width - end);
+  const vertical = end > 0 && !layout.horizontalFold;
+  layout.naturalDivider = vertical && heightReady && leading >= TASK_SPLIT_MIN_LIST_WIDTH
+    && trailing >= TASK_SPLIT_MIN_DETAIL_WIDTH && leading + trailing >= WIDE_TASK_LAYOUT_MIN_WIDTH;
+  const available = !vertical ? width : layout.naturalDivider ? leading + trailing : Math.max(leading, trailing);
+  layout.windowWide = heightReady && available >= WIDE_TASK_LAYOUT_MIN_WIDTH;
+  const listOnly = layout.windowWide && !!input.listFullscreen;
+  const aux = !!input.detailOpen && !!input.auxOpen && !listOnly;
+  const roomForPair = layout.naturalDivider ? trailing : available;
+  const triple = available >= THREE_TASK_PANES_MIN_WIDTH && (!aux || (layout.naturalDivider
+    ? trailing >= ORCA_DETAIL_MIN_WIDTH : available >= TASK_SPLIT_MIN_LIST_WIDTH + ORCA_DETAIL_MIN_WIDTH));
+  layout.allowSideBySide = layout.windowWide && roomForPair >= ORCA_DETAIL_MIN_WIDTH;
+  if (layout.windowWide && (!aux || layout.allowSideBySide)) layout.mode = triple ? 'triple' : 'double';
+  const showList = listOnly || (layout.windowWide
+    ? !(input.detailOpen && input.listCollapsed) && (!aux || layout.mode === 'triple')
+    : !input.detailOpen);
+  const showContent = !listOnly && (layout.windowWide || !!input.detailOpen);
+  layout.foregroundWidth = width;
+  if (layout.naturalDivider && showList && showContent) {
+    layout.gapWidth = end - leading;
+  } else if (vertical) {
+    const useRight = layout.naturalDivider ? !showList : trailing > leading;
+    layout.offsetX = useRight ? end : 0;
+    layout.foregroundWidth = useRight ? trailing : leading;
+  }
+  if (layout.windowWide && !listOnly) {
+    const minimumContent = aux && showList ? ORCA_DETAIL_MIN_WIDTH : TASK_SPLIT_MIN_DETAIL_WIDTH;
+    layout.minListWidth = TASK_SPLIT_MIN_LIST_WIDTH;
+    layout.maxListWidth = Math.min(TASK_SPLIT_MAX_LIST_WIDTH, available - minimumContent);
+    const requested = input.requestedListWidth || 400;
+    const listWidth = Math.min(layout.maxListWidth, Math.max(layout.minListWidth, Math.round(requested)));
+    if (showList) layout.listWidth = layout.naturalDivider ? leading : listWidth;
+    else if (aux && !input.listCollapsed && !vertical) layout.retractedListWidth = listWidth;
+  } else if (showList) {
+    layout.listWidth = layout.foregroundWidth;
+  }
+  const content = layout.foregroundWidth - layout.listWidth - layout.gapWidth;
+  if (aux) {
+    layout.detailWidth = input.auxExpanded || !layout.allowSideBySide ? 0 : orcaLeadPaneWidth(content, 0.5);
+    layout.auxWidth = content - layout.detailWidth;
+  } else {
+    layout.detailWidth = content;
+  }
+  return layout;
 }
 
 export class TaskSafeWindowSize {
@@ -153,37 +236,6 @@ export function effectiveTaskSafeWindow(
   return size;
 }
 
-export function taskListPaneWidth(viewportWidth: number, requestedWidth: number = 0): number {
-  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) return 0;
-  const minListWidth = Math.min(TASK_SPLIT_MIN_LIST_WIDTH, viewportWidth);
-  const maxListWidth = Math.max(minListWidth, Math.min(TASK_SPLIT_MAX_LIST_WIDTH,
-    viewportWidth - TASK_SPLIT_MIN_DETAIL_WIDTH));
-  const preferred = Number.isFinite(requestedWidth) && requestedWidth > 0
-    ? requestedWidth : 400;
-  return Math.round(Math.min(maxListWidth, Math.max(minListWidth, preferred)));
-}
-
-/**
- * 详情栏必须显式吃满列表栏以外的全部宽度。
- * HdsNavigation 嵌套在 Row 的 layoutWeight 子节点时可能回退到内容固有宽度，
- * 因此不能只依赖权重分配，否则大屏右侧会残留一块空白窗口背景。
- */
-export function taskDetailPaneWidth(viewportWidth: number, requestedWidth: number = 0): number {
-  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) return 0;
-  return Math.max(
-    0,
-    viewportWidth - taskListPaneWidth(viewportWidth, requestedWidth),
-  );
-}
-
-export function taskSplitWidthForDrag(
-  viewportWidth: number,
-  startWidth: number,
-  deltaX: number,
-): number {
-  return taskListPaneWidth(viewportWidth, Math.max(1, taskListPaneWidth(viewportWidth, startWidth) + deltaX));
-}
-
 export type TaskSplitDragTarget = 'none' | 'detail' | 'list';
 
 export class TaskSplitDrag {
@@ -192,13 +244,12 @@ export class TaskSplitDrag {
   target: TaskSplitDragTarget = 'none';
 }
 
-export function taskSplitDrag(viewportWidth: number, startWidth: number, deltaX: number): TaskSplitDrag {
+export function taskSplitDrag(layout: TaskPaneLayout, startWidth: number, deltaX: number): TaskSplitDrag {
   const result = new TaskSplitDrag();
-  result.width = taskSplitWidthForDrag(viewportWidth, startWidth, deltaX);
-  if (!Number.isFinite(deltaX)) return result;
-  const raw = taskListPaneWidth(viewportWidth, startWidth) + deltaX;
-  const minimum = taskListPaneWidth(viewportWidth, 1);
-  const maximum = taskListPaneWidth(viewportWidth, TASK_SPLIT_MAX_LIST_WIDTH);
+  const minimum = layout.minListWidth;
+  const maximum = layout.maxListWidth;
+  const raw = startWidth + deltaX;
+  result.width = Math.min(maximum, Math.max(minimum, Math.round(raw)));
   const overshoot = raw < minimum ? raw - minimum : (raw > maximum ? raw - maximum : 0);
   result.overrun = overshoot;
   if (overshoot <= -SPLIT_HANDLE_THRESHOLD_VP) result.target = 'detail';
@@ -210,14 +261,8 @@ export function taskSplitDrag(viewportWidth: number, startWidth: number, deltaX:
  * 展开屏键盘只占用详情栏的可用高度；列表栏仍保持全高并由键盘覆盖。
  * 窄屏继续交给系统的页面级键盘避让处理。
  */
-export function taskDetailKeyboardInset(
-  viewportWidth: number,
-  safeWidth: number,
-  safeHeight: number,
-  keyboardHeight: number,
-  multiWindow: boolean = false,
-): number {
-  if (!isWideTaskLayout(viewportWidth, safeWidth, safeHeight, multiWindow, undefined, true)) return 0;
+export function taskDetailKeyboardInset(layout: TaskPaneLayout, keyboardHeight: number): number {
+  if (layout.mode === 'single') return 0;
   if (!Number.isFinite(keyboardHeight) || keyboardHeight <= 0) return 0;
   return keyboardHeight;
 }

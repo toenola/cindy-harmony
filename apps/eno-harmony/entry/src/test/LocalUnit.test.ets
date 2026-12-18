@@ -161,9 +161,8 @@ import {
   taskDetailKeyboardInset,
   taskHeaderTitleInsets,
   taskWindowIsMultiWindow,
-  taskDetailPaneWidth,
-  taskListPaneWidth,
-  taskSplitWidthForDrag,
+  taskPaneLayout,
+  taskSplitDrag,
 } from '../main/ets/pages/TaskSplitLayout';
 import { taskViewportSideInset, taskWindowEdgeDepth } from '../main/ets/pages/TaskWindowSideInsets';
 
@@ -5665,9 +5664,9 @@ export default function localUnitTest() {
     // Unit. The existing list/detail geometry does not protect the separate Lead/Worker divider.
     // A drag to either edge must preserve both readable panes, including at the smallest split width.
     it('clamps the worker divider so either drag direction leaves both panes visible', 0, () => {
-      expect(orcaLeadPaneWidth(800, 0.6)).assertEqual(476);
-      expect(orcaLeadPaneWidth(800, 0.2)).assertEqual(324);
-      expect(orcaLeadPaneWidth(648, 0.8)).assertEqual(324);
+      expect(orcaLeadPaneWidth(800, 0.6)).assertEqual(480);
+      expect(orcaLeadPaneWidth(800, 0.2)).assertEqual(320);
+      expect(orcaLeadPaneWidth(640, 0.8)).assertEqual(320);
     });
 
     // Unit, Harmony UI audit P1-11. Existing pointer geometry does not cover discrete keyboard
@@ -5743,37 +5742,123 @@ export default function localUnitTest() {
       expect(taskViewportSideInset(900, 12, 888, 0, true)).assertEqual(0);
     });
 
-    it('usesMediumWidthSplitLayoutAndClampsDrag', 0, () => {
-      expect(isWideTaskLayout(459, 459, 672)).assertFalse();
-      expect(isWideTaskLayout(672, 672, 459)).assertFalse();
-      expect(isWideTaskLayout(664, 664, 939)).assertFalse();
-      expect(isWideTaskLayout(664, 664, 445)).assertFalse();
-      expect(isWideTaskLayout(939, 939, 664)).assertTrue();
-      expect(isWideTaskLayout(900, 900, 1200)).assertTrue();
-      expect(isWideTaskLayout(900, 759, 600)).assertFalse();
-      expect(isWideTaskLayout(900, 900, 479)).assertFalse();
-      expect(taskListPaneWidth(939)).assertEqual(400);
-      expect(taskDetailPaneWidth(939)).assertEqual(539);
-      expect(taskListPaneWidth(760, 420)).assertEqual(360);
-      expect(taskListPaneWidth(1200, 400) + taskDetailPaneWidth(1200, 400)).assertEqual(1200);
-      expect(taskDetailKeyboardInset(900, 900, 600, 320)).assertEqual(320);
-      expect(taskDetailKeyboardInset(900, 900, 479, 320)).assertEqual(0);
-      expect(taskDetailKeyboardInset(900, 900, 600, -1)).assertEqual(0);
-      expect(taskSplitWidthForDrag(939, 319, 200)).assertEqual(420);
-      expect(taskSplitWidthForDrag(939, 319, -500)).assertEqual(300);
+    it('switches between list, detail and full page auxiliary content below 600vp', 0, () => {
+      expect(taskPaneLayout({ safeWidth: 599, safeHeight: 600 }).listWidth).assertEqual(599);
+      const detail = taskPaneLayout({ safeWidth: 599, safeHeight: 600, detailOpen: true });
+      expect(detail.mode).assertEqual('single');
+      expect(detail.detailWidth).assertEqual(599);
+      expect(detail.listWidth).assertEqual(0);
+      const aux = taskPaneLayout({ safeWidth: 459, safeHeight: 672, detailOpen: true, auxOpen: true });
+      expect(aux.allowSideBySide).assertFalse();
+      expect(aux.detailWidth).assertEqual(0);
+      expect(aux.auxWidth).assertEqual(459);
     });
 
-    // 回归：安全区读取失败时 safeWidth 恒为 0，任何窗口都进不了双栏；读取中仍须保持 0，
-    // 否则冷启动先进双栏、拿到真实挖孔避让后退出，会误触发单栏详情跳转。
-    // 真机：Pura X Max 当前显示设置下竖屏上下分屏约 782×540vp，尺寸达标却被挤成双栏。
-    it('keepsSplitScreenAndFloatingWindowsSinglePane', 0, () => {
+    it('opens two panes at 600vp and three at 840vp with unused space going to detail', 0, () => {
+      const narrow = taskPaneLayout({ safeWidth: 600, safeHeight: 600, detailOpen: true });
+      expect(narrow.mode).assertEqual('double');
+      expect(narrow.listWidth).assertEqual(280);
+      expect(narrow.detailWidth).assertEqual(320);
+      expect(taskPaneLayout({ safeWidth: 839, safeHeight: 600 }).mode).assertEqual('double');
+      const wide = taskPaneLayout({ safeWidth: 840, safeHeight: 600, detailOpen: true });
+      expect(wide.mode).assertEqual('triple');
+      expect(wide.listWidth).assertEqual(400);
+      expect(wide.detailWidth).assertEqual(440);
+      expect(wide.auxWidth).assertEqual(0);
+      expect(taskSplitDrag(wide, 319, 200).width).assertEqual(420);
+      expect(taskSplitDrag(wide, 319, -500).width).assertEqual(260);
+    });
+
+    it('retracts only the list when opening auxiliary content in portrait at 665vp', 0, () => {
+      const closed = taskPaneLayout({ safeWidth: 665, safeHeight: 940, detailOpen: true });
+      expect(closed.mode).assertEqual('double');
+      expect(closed.listWidth).assertEqual(345);
+      expect(closed.detailWidth).assertEqual(320);
+      const open = taskPaneLayout({ safeWidth: 665, safeHeight: 940, detailOpen: true, auxOpen: true });
+      expect(open.allowSideBySide).assertTrue();
+      expect(open.listWidth).assertEqual(0);
+      expect(open.retractedListWidth).assertEqual(closed.listWidth);
+      expect(open.detailWidth).assertEqual(333);
+      expect(open.auxWidth).assertEqual(332);
+    });
+
+    it('fits three panes at 940vp and reserves both minima while dragging or expanding', 0, () => {
+      const wide = taskPaneLayout({ safeWidth: 940, safeHeight: 665, detailOpen: true, auxOpen: true });
+      expect(wide.mode).assertEqual('triple');
+      expect(wide.listWidth).assertEqual(300);
+      expect(wide.detailWidth).assertEqual(320);
+      expect(wide.auxWidth).assertEqual(320);
+      expect(taskSplitDrag(wide, 300, 50).width).assertEqual(300);
+      const full = taskPaneLayout({ safeWidth: 940, safeHeight: 665, detailOpen: true,
+        auxOpen: true, auxExpanded: true, requestedListWidth: 260 });
+      expect(full.listWidth).assertEqual(260);
+      expect(full.detailWidth).assertEqual(0);
+      expect(full.auxWidth).assertEqual(680);
+      expect(full.allowSideBySide).assertTrue();
+    });
+
+    it('drops a pane when the active columns cannot meet their minima', 0, () => {
+      const three = taskPaneLayout({ safeWidth: 900, safeHeight: 600, detailOpen: true, auxOpen: true });
+      expect(three.listWidth).assertEqual(260);
+      const two = taskPaneLayout({ safeWidth: 899, safeHeight: 600, detailOpen: true, auxOpen: true });
+      expect(two.mode).assertEqual('double');
+      expect(two.listWidth).assertEqual(0);
+      const pair = taskPaneLayout({ safeWidth: 640, safeHeight: 600, detailOpen: true, auxOpen: true });
+      expect(pair.detailWidth).assertEqual(320);
+      expect(pair.auxWidth).assertEqual(320);
+      const one = taskPaneLayout({ safeWidth: 639, safeHeight: 600, detailOpen: true, auxOpen: true });
+      expect(one.mode).assertEqual('single');
+      expect(one.auxWidth).assertEqual(639);
+      expect(one.allowSideBySide).assertFalse();
+    });
+
+    it('keeps explicit list and detail focus separate from automatic auxiliary retraction', 0, () => {
+      const list = taskPaneLayout({ safeWidth: 940, safeHeight: 665, detailOpen: true, auxOpen: true,
+        listFullscreen: true });
+      expect(list.listWidth).assertEqual(940);
+      expect(list.detailWidth + list.auxWidth).assertEqual(0);
+      const detail = taskPaneLayout({ safeWidth: 665, safeHeight: 940, detailOpen: true, listCollapsed: true });
+      expect(detail.listWidth).assertEqual(0);
+      expect(detail.detailWidth).assertEqual(665);
+      const restored = taskPaneLayout({ safeWidth: 665, safeHeight: 940, detailOpen: true, requestedListWidth: 278 });
+      expect(restored.listWidth).assertEqual(278);
+    });
+
+    it('honors the non keyboard height band when resizing split and floating windows', 0, () => {
       expect(taskWindowIsMultiWindow(5)).assertTrue();
       expect(taskWindowIsMultiWindow(4)).assertTrue();
       expect(taskWindowIsMultiWindow(1)).assertFalse();
       expect(taskWindowIsMultiWindow(2)).assertFalse();
-      expect(isWideTaskLayout(782, 782, 500, true)).assertFalse();
+      expect(isWideTaskLayout(782, 782, 500, true)).assertTrue();
       expect(isWideTaskLayout(782, 782, 500, false)).assertTrue();
-      expect(taskDetailKeyboardInset(782, 782, 500, 300, true)).assertEqual(0);
+      const wide = taskPaneLayout({ safeWidth: 782, safeHeight: 492, multiWindow: true });
+      expect(wide.mode).assertEqual('double');
+      expect(taskDetailKeyboardInset(wide, 300)).assertEqual(300);
+      expect(taskDetailKeyboardInset(wide, -1)).assertEqual(0);
+      const short = taskPaneLayout({ safeWidth: 940, safeHeight: 479, wasWide: true });
+      expect(short.mode).assertEqual('single');
+      expect(taskDetailKeyboardInset(short, 320)).assertEqual(0);
+      expect(taskPaneLayout({ safeWidth: 940, safeHeight: 480, wasWide: true }).mode).assertEqual('triple');
+      expect(taskPaneLayout({ safeWidth: 940, safeHeight: 491 }).mode).assertEqual('single');
+      expect(taskPaneLayout({ safeWidth: 940, safeHeight: 492, multiWindow: true }).mode).assertEqual('triple');
+      expect(taskPaneLayout({ safeWidth: 599, safeHeight: 600, multiWindow: true }).mode).assertEqual('single');
+    });
+
+    it('reserves an unusable vertical crease and confines half folded content to a usable side', 0, () => {
+      const vertical = taskPaneLayout({ safeWidth: 610, safeHeight: 800, creaseStart: 260, creaseEnd: 270 });
+      expect(vertical.naturalDivider).assertTrue();
+      expect(vertical.listWidth).assertEqual(260);
+      expect(vertical.gapWidth).assertEqual(10);
+      expect(vertical.detailWidth).assertEqual(340);
+      const short = taskPaneLayout({ safeWidth: 609, safeHeight: 800, creaseStart: 260, creaseEnd: 270 });
+      expect(short.mode).assertEqual('single');
+      expect(short.offsetX).assertEqual(270);
+      const lower = taskPaneLayout({ safeWidth: 940, safeHeight: 600, horizontalHover: true,
+        aboveCrease: 270, belowCrease: 280 });
+      expect(lower.lowerRegion).assertTrue();
+      expect(lower.mode).assertEqual('single');
+      expect(taskPaneLayout({ safeWidth: 940, safeHeight: 600, horizontalHover: true,
+        aboveCrease: 270, belowCrease: 279 }).horizontalFold).assertFalse();
     });
 
     it('centersHeaderTitleOnlyWhenItFitsBetweenTheWiderButtonGroup', 0, () => {
@@ -5796,7 +5881,7 @@ export default function localUnitTest() {
       expect(isWideTaskLayout(939, pending.width, pending.height)).assertFalse();
       const unavailable = effectiveTaskSafeWindow(939, 664, 0, 0, true);
       expect(isWideTaskLayout(939, unavailable.width, unavailable.height)).assertFalse();
-      const cutout = effectiveTaskSafeWindow(780, 664, 740, 600, false);
+      const cutout = effectiveTaskSafeWindow(780, 664, 599, 600, false);
       expect(isWideTaskLayout(780, cutout.width, cutout.height)).assertFalse();
       // 输入法压缩页面高度时仍以窗口安全区高度为准，不在输入中收起双栏。
       const typing = effectiveTaskSafeWindow(939, 300, 939, 492, true);

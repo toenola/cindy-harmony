@@ -129,7 +129,6 @@ import {
   TaskListReconcileBackoff,
 } from '../core/tasks/TaskListReconcilePolicy';
 import { OrcaTaskDetail } from './TaskPage';
-import { ORCA_DETAIL_MIN_WIDTH } from './TaskSplitLayout';
 import { taskSplitPresentationFor } from './TaskScrollState';
 import {
   ResidentTaskPane, rememberResidentTaskPane, residentPaneSurvives, residentTaskPaneKey,
@@ -137,16 +136,12 @@ import {
 import { NewSessionPageContent } from './NewSessionPage';
 import {
   consumeTaskSplitRouteSelection,
-  effectiveTaskSafeWindow,
-  isWideTaskLayout,
-  TaskSafeWindowSize,
+  taskDetailKeyboardInset,
+  taskPaneLayout,
+  TaskPaneLayout,
   TaskSplitDetailPresentation,
   TASK_SPLIT_DIVIDER_WIDTH,
   TASK_SPLIT_HANDOFF_PARAM,
-  TASK_SPLIT_MAX_LIST_WIDTH,
-  taskDetailKeyboardInset,
-  taskDetailPaneWidth,
-  taskListPaneWidth,
   taskSplitDrag,
 } from './TaskSplitLayout';
 import { readTaskWindowMetrics, TaskWindowMetrics } from './TaskWindowMetrics';
@@ -400,12 +395,7 @@ struct TaskListPage {
   @State private viewportOriginY: number = 0;
   @State private windowWidthBreakpoint: WidthBreakpoint = WidthBreakpoint.WIDTH_XS;
   @State private windowMetrics: TaskWindowMetrics = new TaskWindowMetrics();
-  @State safeWindowWidth: number = 0;
-  @State safeWindowHeight: number = 0;
-  /** 窗口避让区读取失败；为 true 时分栏退回按页面尺寸判断。 */
-  @State safeWindowMetricsUnavailable: boolean = false;
-  /** 系统分屏或悬浮窗时一律单栏（D-015）。 */
-  @State safeWindowMultiWindow: boolean = false;
+  @State private expandedAuxByPane: Map<string, boolean> = new Map();
   private windowStatusListening: boolean = false;
   @State requestedListPaneWidth: number = 0;
   /**
@@ -493,7 +483,7 @@ struct TaskListPage {
   private keyboardHeightListener: (height: number) => void = (height: number): void => {
     // 输入法出现时 ArkUI 可能按当前焦点重新应用页面级避让。展开分栏与窄屏新建草稿
     // 都由业务内容消费一次键盘高度，避免系统 OFFSET 只托起光标却遮住 Composer 工具栏。
-    if (this.splitLayoutEnabled() || this.newSessionDraftOpen) {
+    if (this.paneLayout().mode !== 'single' || this.newSessionDraftOpen) {
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
     }
     this.keyboardHeight = Math.max(0, this.getUIContext().px2vp(height));
@@ -658,9 +648,6 @@ struct TaskListPage {
     this.setSelectedTask(selection.deviceId, selection.sessionId, selection.messageClientId);
     this.routeSelectionKey = this.selectedTaskKey();
     this.routePresentation = presentation;
-    if (this.splitLayoutEnabled() && session?.orcaRole === 'lead' && this.detailPaneWidth() < ORCA_DETAIL_MIN_WIDTH) {
-      this.listPaneCollapsed = true;
-    }
     this.updateKeyboardAvoidance();
   }
 
@@ -678,6 +665,7 @@ struct TaskListPage {
     this.pluginIconGeneration++;
     this.compactDetailOpen = false;
     this.residentPanes = [];
+    this.expandedAuxByPane.clear();
     this.taskListReconcileGeneration += 1;
     this.cancelTaskSearch();
     for (const unsubscribe of this.unsubs) {
@@ -1002,9 +990,7 @@ struct TaskListPage {
   }
 
   private handleSplitLayoutChange(wasSplit: boolean): void {
-    const safe = this.safeWindowSize();
-    this.wideLayout = isWideTaskLayout(this.viewportWidth, safe.width, safe.height,
-      this.safeWindowMultiWindow, this.windowWidthBreakpoint, wasSplit);
+    this.wideLayout = this.paneLayout().windowWide;
     const splitEnabled = this.wideLayout;
     if (splitEnabled) this.ensureWideSelection();
     const wasListFullscreen = this.listPaneFullscreen;
@@ -1033,38 +1019,38 @@ struct TaskListPage {
         this.getUIContext().px2vp(value));
       this.windowMetrics = metrics;
       this.traceSideAvoidance();
-      this.safeWindowWidth = metrics.safeWidth;
-      this.safeWindowHeight = metrics.safeHeight;
-      this.safeWindowMultiWindow = metrics.multiWindow;
-      this.safeWindowMetricsUnavailable = false;
     } catch (_error) {
-      // Never substitute the ArkUI viewport height: OFFSET/IME can shrink it.
-      // With no valid sample, stay single-column until the window reports one.
-      this.safeWindowMetricsUnavailable = true;
+      return;
     }
   }
 
-  /** No valid window sample: stay single-column, independently of IME-driven viewport changes. */
-  private markSafeWindowMetricsUnavailable(): void {
-    if (this.safeWindowMetricsUnavailable) return;
-    const wasSplit = this.splitLayoutEnabled();
-    this.safeWindowMetricsUnavailable = true;
-    this.handleSplitLayoutChange(wasSplit);
-  }
-
-  private safeWindowSize(): TaskSafeWindowSize {
-    const availableWidth = this.naturalDivider()
-      ? this.viewportWidth - this.foregroundLeftInset() - this.foregroundRightInset()
-        - (this.windowMetrics.creaseRight - this.windowMetrics.creaseLeft)
-      : this.foregroundWidth();
-    const safe = effectiveTaskSafeWindow(availableWidth, this.viewportHeight,
-      this.safeWindowWidth, this.safeWindowHeight, false);
-    if (this.horizontalFoldRegionUsable()) {
-      const m = this.windowMetrics;
-      safe.height = Math.min(safe.height,
-        Math.max(0, m.creaseTop - m.topInset, m.windowHeight - m.bottomInset - m.creaseBottom));
-    }
-    return safe;
+  private paneLayout(): TaskPaneLayout {
+    const m = this.windowMetrics;
+    const left = this.foregroundLeftInset();
+    const origin = this.viewportOriginX + left;
+    const width = Math.max(0, this.viewportWidth - left - this.foregroundRightInset());
+    const detailOpen = this.selectedTaskKey().length > 0 && (this.wideLayout || this.compactDetailOpen)
+      && !this.newSessionDraftOpen && !this.usageOpen && this.moduleRequest === null;
+    const expanded = detailOpen ? this.expandedAuxByPane.get(residentTaskPaneKey(
+      this.residentAccountEpoch, this.selectedSessionDeviceId, this.selectedSessionId)) : undefined;
+    return taskPaneLayout({
+      safeWidth: m.windowWidth > 0 ? Math.min(width, m.safeWidth) : width,
+      safeHeight: m.safeHeight,
+      widthBreakpoint: this.windowWidthBreakpoint,
+      multiWindow: m.multiWindow,
+      wasWide: this.wideLayout,
+      creaseStart: m.creaseLeft - origin,
+      creaseEnd: m.creaseRight - origin,
+      horizontalHover: m.horizontalHover,
+      aboveCrease: m.creaseTop - m.topInset,
+      belowCrease: m.windowHeight - m.bottomInset - m.creaseBottom,
+      detailOpen,
+      auxOpen: expanded !== undefined,
+      auxExpanded: expanded,
+      listCollapsed: this.listPaneCollapsed,
+      listFullscreen: this.listPaneFullscreen && !this.newSessionDraftOpen,
+      requestedListWidth: this.dividerPreviewWidth || this.requestedListPaneWidth,
+    });
   }
 
   private foregroundLeftInset(): number {
@@ -1089,61 +1075,19 @@ struct TaskListPage {
   }
 
   private foregroundX(): number {
-    const left = this.foregroundLeftInset();
-    const right = this.viewportWidth - this.foregroundRightInset();
-    const m = this.windowMetrics;
-    if (m.creaseRight <= 0 || this.usesFoldGap()) return left;
-    if (this.naturalDivider() && this.splitLayoutEnabled()) {
-      return this.listPaneFullscreen ? left : Math.max(left, m.creaseRight - this.foregroundCoordinateOffsetX());
-    }
-    const creaseLeft = m.creaseLeft - this.foregroundCoordinateOffsetX();
-    const creaseRight = m.creaseRight - this.foregroundCoordinateOffsetX();
-    return creaseLeft - left >= right - creaseRight ? left : Math.max(left, creaseRight);
+    return this.foregroundLeftInset() + this.paneLayout().offsetX;
   }
 
   private foregroundWidth(): number {
-    const right = this.viewportWidth - this.foregroundRightInset();
-    const left = this.foregroundLeftInset();
-    const m = this.windowMetrics;
-    if (this.viewportWidth <= 0 || m.creaseRight <= 0 || this.usesFoldGap()) {
-      return Math.max(0, right - left);
-    }
-    const offset = this.foregroundCoordinateOffsetX();
-    const leading = Math.max(0, m.creaseLeft - offset - left);
-    const trailing = Math.max(0, right - m.creaseRight + offset);
-    if (this.naturalDivider() && this.splitLayoutEnabled()) return this.listPaneFullscreen ? leading : trailing;
-    return Math.max(leading, trailing);
-  }
-
-  private naturalDivider(): boolean {
-    const m = this.windowMetrics;
-    if (m.creaseRight <= 0 || m.creaseBottom > 0 || m.multiWindow
-      || this.windowWidthBreakpoint < WidthBreakpoint.WIDTH_MD) return false;
-    const offset = this.foregroundCoordinateOffsetX();
-    const leading = m.creaseLeft - offset - this.foregroundLeftInset();
-    const trailing = this.viewportWidth - this.foregroundRightInset() - m.creaseRight + offset;
-    return leading >= 300 && trailing >= 400 && leading + trailing >= 760 && m.safeHeight >= 480;
-  }
-
-  private foregroundCoordinateOffsetX(): number {
-    return this.viewportOriginX;
-  }
-
-  private usesFoldGap(): boolean {
-    return this.splitLayoutEnabled() && this.naturalDivider() && !this.listPaneFullscreen
-      && (!this.listPaneCollapsed || this.selectedTaskKey().length === 0
-        || this.usageOpen || this.newSessionDraftOpen || this.moduleRequest !== null);
+    return this.paneLayout().foregroundWidth;
   }
 
   private foldGapWidth(): number {
-    return this.usesFoldGap() && this.splitLayoutEnabled()
-      ? this.windowMetrics.creaseRight - this.windowMetrics.creaseLeft : 0;
+    return this.paneLayout().gapWidth;
   }
 
   private horizontalFoldRegionUsable(): boolean {
-    const m = this.windowMetrics;
-    return m.horizontalHover && m.creaseBottom > 0
-      && Math.max(m.creaseTop - m.topInset, m.windowHeight - m.bottomInset - m.creaseBottom) >= 280;
+    return this.paneLayout().horizontalFold;
   }
 
   private hasForegroundCrease(): boolean {
@@ -1151,8 +1095,7 @@ struct TaskListPage {
   }
 
   private foldUsesLowerRegion(): boolean {
-    const m = this.windowMetrics;
-    return m.windowHeight - m.bottomInset - m.creaseBottom > m.creaseTop - m.topInset;
+    return this.paneLayout().lowerRegion;
   }
 
   private foregroundY(): number {
@@ -1170,7 +1113,7 @@ struct TaskListPage {
   }
 
   private updateKeyboardAvoidance(): void {
-    if (this.splitLayoutEnabled() || this.newSessionDraftOpen) {
+    if (this.paneLayout().mode !== 'single' || this.newSessionDraftOpen) {
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
       void this.observeKeyboardHeight();
       return;
@@ -1183,7 +1126,6 @@ struct TaskListPage {
     if (this.keyboardHeightListening) return;
     const hostContext = this.getUIContext().getHostContext();
     if (hostContext === undefined) {
-      this.markSafeWindowMetricsUnavailable();
       return;
     }
     try {
@@ -1214,9 +1156,8 @@ struct TaskListPage {
       this.refreshSafeWindowMetrics();
       this.handleSplitLayoutChange(wasSplit);
     } catch (_err) {
-      this.markSafeWindowMetricsUnavailable();
       // 监听不可用时宁可回退为全页避让，也不能让输入框被键盘遮住。
-      if (this.pageActive && (this.splitLayoutEnabled() || this.newSessionDraftOpen)) {
+      if (this.pageActive && (this.paneLayout().mode !== 'single' || this.newSessionDraftOpen)) {
         this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
       }
     }
@@ -1277,9 +1218,7 @@ struct TaskListPage {
   }
 
   private splitKeyboardInset(): number {
-    const safe = this.safeWindowSize();
-    return taskDetailKeyboardInset(this.viewportWidth, safe.width, safe.height, this.foregroundKeyboardInset(),
-      this.safeWindowMultiWindow);
+    return taskDetailKeyboardInset(this.paneLayout(), this.foregroundKeyboardInset());
   }
 
   private foregroundKeyboardInset(): number {
@@ -1293,27 +1232,16 @@ struct TaskListPage {
   }
 
   private listPaneWidth(): number {
-    if (this.listPaneFullscreen && !this.newSessionDraftOpen) return this.foregroundWidth();
-    if (this.usesFoldGap()) return this.windowMetrics.creaseLeft
-      - this.foregroundCoordinateOffsetX() - this.foregroundLeftInset();
-    return taskListPaneWidth(this.foregroundWidth(), this.dividerPreviewWidth || this.requestedListPaneWidth);
+    return this.paneLayout().listWidth;
   }
 
   private detailPaneWidth(): number {
-    if (!this.splitLayoutEnabled()) return this.foregroundWidth();
-    if (this.usesFoldGap()) return this.foregroundWidth() - this.listPaneWidth() - this.foldGapWidth();
-    if (!this.listPaneShown() && !this.usageOpen) return this.foregroundWidth();
-    return taskDetailPaneWidth(this.foregroundWidth(), this.dividerPreviewWidth || this.requestedListPaneWidth);
+    const layout = this.paneLayout();
+    return layout.detailWidth + layout.auxWidth;
   }
 
-  /**
-   * 列表是否可见。没有选中任务或正在新建任务时必须显示列表，否则详情栏没有收起按钮，
-   * 用户会被困在没有任务列表的界面里。
-   */
   private listPaneShown(): boolean {
-    return !this.compactDetailOpen && (!this.splitLayoutEnabled() || !this.listPaneCollapsed
-      || this.selectedTaskKey().length === 0 || this.newSessionDraftOpen
-      || (this.naturalDivider() && this.moduleRequest !== null));
+    return this.paneLayout().listWidth > 0;
   }
 
   private toggleListPane(): void {
@@ -1372,6 +1300,7 @@ struct TaskListPage {
     if (this.pageActive) this.restoreTeammateView();
     this.compactDetailOpen = false;
     this.residentPanes = [];
+    this.expandedAuxByPane.clear();
     this.residentSessionStatuses.clear();
     this.selectedSessionDeviceId = '';
     this.selectedSessionId = '';
@@ -1640,14 +1569,14 @@ struct TaskListPage {
   }
 
   private canDragTaskDivider(): boolean {
-    return this.splitLayoutEnabled() && !this.naturalDivider() && !this.listPaneFullscreen && !this.newSessionDraftOpen &&
+    return this.splitLayoutEnabled() && !this.paneLayout().naturalDivider && !this.listPaneFullscreen && !this.newSessionDraftOpen &&
       this.moduleRequest === null && (this.listPaneShown() || this.usageOpen);
   }
 
   private handleDividerPan(deltaX: number, finished: boolean): void {
     if (!this.dividerDragging) return;
     if (!this.canDragTaskDivider()) { this.resetDividerTouch(); return; }
-    const drag = taskSplitDrag(this.foregroundWidth(), this.dividerTouchStartWidth, deltaX);
+    const drag = taskSplitDrag(this.paneLayout(), this.dividerTouchStartWidth, deltaX);
     const canFocusDetail = this.selectedTaskKey().length > 0 && !this.usageOpen && !this.listPaneCollapsed;
     const permitted = !this.usageOpen && (drag.overrun > 0 || canFocusDetail);
     if (!finished) {
@@ -1694,15 +1623,12 @@ struct TaskListPage {
       return;
     }
     this.selectSession(entry);
-    this.showSelectedTask(entry.session.orcaRole === 'lead');
+    this.showSelectedTask();
   }
 
-  private showSelectedTask(isLead: boolean = false): void {
+  private showSelectedTask(): void {
     if (AppServices.instance.taskAccountTransition.active || this.selectedTaskKey().length === 0) return;
-    if (this.splitLayoutEnabled()) {
-      if (isLead && this.detailPaneWidth() < ORCA_DETAIL_MIN_WIDTH) this.listPaneCollapsed = true;
-      return;
-    }
+    if (this.splitLayoutEnabled()) return;
     if (this.hasForegroundCrease() || this.compactDetailOpen) {
       this.compactDetailOpen = true;
       this.rememberSelectedTask();
@@ -1739,7 +1665,7 @@ struct TaskListPage {
     this.setSelectedTask(result.deviceId, session.id, result.contentMessageClientId);
     this.setActiveListTab(taskListCategory(session));
     this.persistPreferences();
-    this.showSelectedTask(session.orcaRole === 'lead');
+    this.showSelectedTask();
   }
 
   private openSettings(): void {
@@ -3110,11 +3036,8 @@ struct TaskListPage {
             }
             .width(this.detailPaneWidth())
             .height('100%')
-            .visibility((this.splitLayoutEnabled()
-              ? !this.listPaneFullscreen || this.newSessionDraftOpen : this.compactDetailOpen)
-              ? Visibility.Visible : Visibility.None)
-            .accessibilityLevel((this.splitLayoutEnabled() ? !this.listPaneFullscreen : this.compactDetailOpen)
-              ? 'auto' : 'no-hide-descendants')
+            .visibility(this.detailPaneWidth() > 0 ? Visibility.Visible : Visibility.None)
+            .accessibilityLevel(this.detailPaneWidth() > 0 ? 'auto' : 'no-hide-descendants')
           }
         }
         .alignItems(VerticalAlign.Top)
@@ -3192,7 +3115,7 @@ struct TaskListPage {
           this.splitDivider()
         }
 
-        if (!this.compactDetailOpen && !this.newSessionDraftOpen && !this.moduleRequest) {
+        if (this.listPaneShown() && !this.newSessionDraftOpen && !this.moduleRequest) {
           Column() { TaskArchiveUndoNotice() }.width(this.splitLayoutEnabled() ? this.listPaneWidth() : '100%')
             .align(Alignment.BottomStart).padding({ bottom: 84 }).hitTestBehavior(HitTestMode.Transparent)
         }
@@ -3385,10 +3308,13 @@ struct TaskListPage {
         : [SafeAreaEdge.TOP, SafeAreaEdge.START, SafeAreaEdge.BOTTOM])
       : (this.listExtendsIntoBottomSystemArea() ? [SafeAreaEdge.BOTTOM] : []))
     }
-    .width(this.splitLayoutEnabled() ? this.listPaneWidth() : '100%')
+    .width(this.listPaneWidth() || this.paneLayout().retractedListWidth)
+    .margin({ left: -this.paneLayout().retractedListWidth })
+    .opacity(this.listPaneShown() ? 1 : 0)
     .height(this.listPaneHeight())
-    // 收起时只隐藏、不销毁，展开后列表滚动位置与 Tab 状态保持不变。
-    .visibility((this.usageOpen && this.splitLayoutEnabled()) || this.listPaneShown() ? Visibility.Visible : Visibility.None)
+    .visibility(this.listPaneShown() || this.paneLayout().retractedListWidth > 0 ? Visibility.Visible : Visibility.None)
+    .hitTestBehavior(this.listPaneShown() ? HitTestMode.Default : HitTestMode.None)
+    .accessibilityLevel(this.listPaneShown() ? 'auto' : 'no-hide-descendants')
   }
 
   private clearRosterTimers(): void {
@@ -3841,8 +3767,8 @@ struct TaskListPage {
         paneEndActionLabel: !this.usageOpen && this.selectedTaskKey().length > 0
           ? $r('app.string.v134_pane_list_collapse') : undefined,
         leadingWidthVp: this.listPaneWidth(),
-        minWidthVp: taskListPaneWidth(this.foregroundWidth(), 1),
-        maxWidthVp: taskListPaneWidth(this.foregroundWidth(), TASK_SPLIT_MAX_LIST_WIDTH),
+        minWidthVp: this.paneLayout().minListWidth,
+        maxWidthVp: this.paneLayout().maxListWidth,
         overrun: this.dividerOverrun,
         slimIndicator: true,
         onWidthChange: (next: number): void => { this.requestedListPaneWidth = next; },
@@ -3899,6 +3825,7 @@ struct TaskListPage {
             if (handler) this.residentBackHandlers.set(pane.key, handler);
             else {
               this.residentBackHandlers.delete(pane.key);
+              this.expandedAuxByPane.delete(pane.key);
               const presentation = this.routePresentation;
               if (presentation !== undefined && pane.key === residentTaskPaneKey(
                 presentation.accountEpoch, presentation.deviceId, presentation.sessionId,
@@ -3919,12 +3846,24 @@ struct TaskListPage {
             this.showSelectedTask();
             this.routeSelectionKey = this.selectedTaskKey();
           },
-          allowSideBySide: this.splitLayoutEnabled() && !this.safeWindowMultiWindow,
+          onAuxPaneChange: (open: boolean, expanded: boolean): void => {
+            if (!this.paneSelected(pane)) return;
+            const wasVisible = this.listPaneShown();
+            uiAnimateState(this.getUIContext(), () => {
+              if (open) this.expandedAuxByPane.set(pane.key, expanded);
+              else this.expandedAuxByPane.delete(pane.key);
+            });
+            if (wasVisible && !this.listPaneShown() && (this.listSearchFocused || this.splitHandleFocused)) {
+              this.restoreFocusAfterDivider();
+            }
+            this.updateKeyboardAvoidance();
+          },
+          allowSideBySide: this.paneLayout().allowSideBySide,
           paneSessionId: pane.sessionId,
           paneMessageClientId: this.paneSelected(pane) ? this.selectedMessageClientId : '',
           paneMessageRevision: this.paneSelected(pane) ? this.selectedMessageRevision : 0,
           archiveSelected: this.paneSelected(pane) && (this.splitLayoutEnabled() || this.compactDetailOpen),
-          archiveUndoInList: this.splitLayoutEnabled() && !this.compactDetailOpen,
+          archiveUndoInList: this.splitLayoutEnabled() && this.listPaneShown(),
           paneActive: this.paneSelected(pane) && !this.usageOpen && !this.listPaneFullscreen
             && (this.splitLayoutEnabled() || this.compactDetailOpen),
           paneComposerBottomInset: this.detailComposerBottomInset(),
@@ -3955,7 +3894,7 @@ struct TaskListPage {
   }
 
   private narrowListChrome(): boolean {
-    const width = this.splitLayoutEnabled() ? this.listPaneWidth() : this.foregroundWidth();
+    const width = this.listPaneWidth() || this.paneLayout().retractedListWidth;
     return width <= 360;
   }
 

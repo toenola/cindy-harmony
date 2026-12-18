@@ -19800,6 +19800,7 @@ export struct OrcaTaskDetail {
   onBack: (() => void) | undefined = undefined;
   onCompanionDeleted?: () => void;
   onSelectSideChat?: (device: string, sessionId: string) => void;
+  onAuxPaneChange?: (open: boolean, expanded: boolean) => void;
   registerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @Prop @Watch('restoreSplitPresentation') initialPresentation?: TaskSplitDetailPresentation;
   registerSplitDetail?: (detail: OrcaTaskDetail | undefined) => void;
