@@ -19602,6 +19602,7 @@ export struct OrcaTaskDetail {
   private partnerComposerBack?: () => boolean;
   private sideContent?: TaskPageContent;
   private sideComposerBack?: () => boolean;
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private systemBarColorMode: number = -1;
   @State private sideIds: string[] = [];
   @State private sideId: string = '';
   @State private sideRunning: boolean = false;
@@ -20238,7 +20239,7 @@ export struct OrcaTaskDetail {
     if (this.aux.content === 'folder' || AppServices.instance.canReadWorkdir(this.paneDeviceId, this.rootPath)) entries.push(new PanelEntry('folder',
       this.label('task_detail_folder'), $r('sys.symbol.folder'), (): void => this.leadContent?.showProjectActions(),
       (): void => this.folderPanel()));
-    entries.push(new PanelEntry('background', this.label('v163_bg_task'), $r('sys.symbol.list_bullet'),
+    entries.push(new PanelEntry('background', this.label('v163_bg_task'), $r('sys.symbol.clock_arrow_2_circlepath'),
       (): void => this.setAux(new TaskAuxPaneState('background')), (): void => this.backgroundPanel()));
     entries.push(new PanelEntry('composer', this.label('v163_composer_fullscreen'), $r('sys.symbol.square_and_pencil'),
       (): void => this.setAux(new TaskAuxPaneState('composer')), this.leadContent?.fullScreenEditor));
@@ -20305,31 +20306,12 @@ export struct OrcaTaskDetail {
   }
 
   @Builder
-  panelChoice(entry: PanelEntry, current: boolean) {
-    Row({ space: UI_SPACE_INLINE }) {
-      TaskAuxTypeMark({ glyph: entry.glyph })
-      Column() {
-        Text(entry.title).fontSize(UI_FONT_BODY).maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .fontColor(current ? $r('app.color.accent') : $r('app.color.text_primary'))
-        if (entry.detail) {
-          Text(entry.detail).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-        }
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      if (current) {
-        SymbolGlyph($r('sys.symbol.checkmark')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.accent')])
-      }
-    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-    .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
-    .backgroundColor(surfaceSelectionFill(current)).borderRadius(UI_RADIUS_CONTROL)
-    .accessibilitySelected(current)
-  }
-
-  @Builder
   sessionChoices() {
     Menu() {
       ForEach(this.panelSessions(), (entry: PanelEntry) => {
-        MenuItem((): void => this.panelChoice(entry, entry.kind === this.activeSessionKey()))
+        MenuItem({ symbolStartIcon: new SymbolGlyphModifier(entry.glyph), content: entry.title,
+          labelInfo: entry.detail || undefined })
+          .selectIcon(true).selected(entry.kind === this.activeSessionKey())
           .onClick(() => { this.sessionsMenuOpen = false; entry.open(); })
       }, (entry: PanelEntry): string => JSON.stringify([entry.kind, entry.title, entry.detail, this.activeSessionKey()]))
     }
@@ -20340,7 +20322,8 @@ export struct OrcaTaskDetail {
     Menu() {
       MenuItemGroup() {
         ForEach(this.panelEntries(), (entry: PanelEntry) => {
-          MenuItem((): void => this.panelChoice(entry, entry.kind === this.aux.content))
+          MenuItem({ symbolStartIcon: new SymbolGlyphModifier(entry.glyph), content: entry.title })
+            .selectIcon(true).selected(entry.kind === this.aux.content)
             .onClick(() => {
               this.panelMenuOpen = false;
               if (entry.kind === this.aux.content) return;
@@ -20356,17 +20339,20 @@ export struct OrcaTaskDetail {
       }
       if (this.workerVisible()) {
         MenuItemGroup() {
-          MenuItem({ content: $r('app.string.v143_ui_worker_create_title') })
+          MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.plus')),
+            content: $r('app.string.v143_ui_worker_create_title') }).selectIcon(true).selected(false)
             .onClick(() => { this.panelMenuOpen = false; this.createWorkerFromPanel(); })
         }
       } else if (this.aux.content === 'side') {
         MenuItemGroup() {
           if (this.parentActive) {
-            MenuItem({ content: $r('app.string.v142_side_create') })
+            MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.plus')),
+              content: $r('app.string.v142_side_create') }).selectIcon(true).selected(false)
               .onClick(() => { this.panelMenuOpen = false; this.newPanelSide(); })
           }
           if (this.sideId) {
-            MenuItem({ content: $r('app.string.v142_side_close') })
+            MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.xmark')),
+              content: $r('app.string.v142_side_close') }).selectIcon(true).selected(false)
               .onClick(() => { this.panelMenuOpen = false; this.sideContent?.closePanelSide(); })
           }
         }
@@ -20409,7 +20395,7 @@ export struct OrcaTaskDetail {
   folderPanel() {
     ForEach([this.folder], (target: FolderTarget) => {
       WorkdirBrowser({
-        paneGlass: true, device: target.device, workdir: target.root,
+        paneGlass: true, panelEmbedded: true, device: target.device, workdir: target.root,
         deviceName: AppServices.instance.tasks.deviceList.find((peer: PresenceSnapshot): boolean =>
           peer.deviceId === target.device)?.deviceName ?? '',
         initialPath: target.path, initialFile: target.file,
@@ -20426,6 +20412,10 @@ export struct OrcaTaskDetail {
         },
       })
     }, (target: FolderTarget): string => JSON.stringify(target))
+  }
+
+  private panelSystemBarStyle(): window.SystemBarStyle | undefined {
+    return this.paneActive ? { statusBarContentColor: statusBarForeground(this.systemBarColorMode) } : undefined;
   }
 
   @Builder
@@ -20486,6 +20476,7 @@ export struct OrcaTaskDetail {
     .hideToolBar(true)
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
+    .systemBarStyle(this.panelSystemBarStyle(), this.panelSystemBarStyle())
     .width('100%')
     .height('100%')
     .backgroundColor(Color.Transparent)
@@ -20634,7 +20625,7 @@ export struct OrcaTaskDetail {
         }
         .width(this.sideBySide() ? this.widthVp - this.primaryWidth() : '100%').height('100%')
         .visibility(this.aux.content ? Visibility.Visible : Visibility.None)
-        .backgroundColor(this.auxPaneSurface())
+        .background(this.auxPaneSurface(), { ignoresLayoutSafeAreaEdges: [LayoutSafeAreaEdge.BOTTOM] })
       }
       .width('100%').height('100%')
       TaskAuxDivider({

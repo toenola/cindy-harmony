@@ -25,3 +25,8 @@ export function collapsedModelLabelWidth(width: number, fontScale: number, adjac
   const label = width - COMPOSER_COLLAPSED_ROW_INSET * 2 - controls - editor - modelLeading - trailing;
   return label >= UI_TOUCH_TARGET_MIN ? Math.min(label, modelMaxWidth) : 0;
 }
+
+export function collapsedFullScreenVisible(width: number, buttons: number): boolean {
+  return width - COMPOSER_COLLAPSED_ROW_INSET * 2 - buttons * (UI_TOUCH_TARGET_MIN + COMPOSER_COLLAPSED_ROW_GAP)
+    >= UI_TOUCH_TARGET_MIN * 2;
+}

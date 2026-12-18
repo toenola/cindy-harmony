@@ -52,6 +52,7 @@ function workdirSizeLabel(bytes: number): string {
 @Component
 export struct WorkdirBrowser {
   @Prop paneGlass: boolean = false;
+  @Prop panelEmbedded: boolean = false;
   @Prop device: string = '';
   @Prop workdir: string = '';
   @Prop deviceName: string = '';
@@ -1148,9 +1149,11 @@ export struct WorkdirBrowser {
   @Builder
   header() {
     Row() {
-      UiIconButton({ label: this.atRoot() ? '关闭' : '返回',
-        glyph: this.atRoot() ? $r('sys.symbol.xmark') : $r('sys.symbol.chevron_left'),
-        onAction: () => this.back() })
+      if (!this.panelEmbedded || !this.atRoot()) {
+        UiIconButton({ label: this.atRoot() ? '关闭' : '返回',
+          glyph: this.atRoot() ? $r('sys.symbol.xmark') : $r('sys.symbol.chevron_left'),
+          onAction: () => this.back() })
+      }
       Column({ space: 2 }) {
         if (this.preview !== null) {
           Text(this.preview?.name ?? '')
@@ -1188,11 +1191,13 @@ export struct WorkdirBrowser {
           .bindMenu(this.headerMenu === 'path', this.pathMenu(),
             uiMenuOptions((): void => { if (this.headerMenu === 'path') this.headerMenu = ''; }, Placement.Bottom,
               'workdir-path'))
-          Text((this.deviceName || this.device) + ' · 工作目录')
-            .fontSize(UI_FONT_CAPTION)
-            .fontColor($r('app.color.text_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (!this.panelEmbedded) {
+            Text((this.deviceName || this.device) + ' · 工作目录')
+              .fontSize(UI_FONT_CAPTION)
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
         }
       }
       .layoutWeight(1)

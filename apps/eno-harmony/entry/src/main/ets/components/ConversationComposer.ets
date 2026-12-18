@@ -17,7 +17,7 @@ import { PluginEngineMark } from './PluginEngineMark';
 import { composerEditingBodyLimit, composerEditorExpanded } from '../pages/TaskScrollState';
 import { UiIconButton } from './common/UiActions';
 import { ComposerPillChoice } from '../core/model-routing/ComposerPillChoices';
-import { collapsedModelLabelWidth, COMPOSER_COLLAPSED_ROW_GAP, COMPOSER_COLLAPSED_ROW_INSET,
+import { collapsedFullScreenVisible, collapsedModelLabelWidth, COMPOSER_COLLAPSED_ROW_GAP, COMPOSER_COLLAPSED_ROW_INSET,
   COMPOSER_MODEL_ICON_WIDTH, COMPOSER_MODEL_CHEVRON_WIDTH, COMPOSER_MODEL_PILL_GAP,
   COMPOSER_MODEL_LEFT_PADDING, COMPOSER_MODEL_SPLIT_RIGHT_PADDING, COMPOSER_EFFORT_LEFT_PADDING,
   COMPOSER_EFFORT_RIGHT_PADDING, COMPOSER_MODEL_SINGLE_RIGHT_PADDING, COMPOSER_MODEL_DIVIDER_WIDTH,
@@ -554,16 +554,20 @@ export struct ConversationComposer {
       .onClick(() => this.onPillChoice(choice))
   }
 
-  private collapsedModelLabelWidth(): number {
+  private collapsedAdjacentButtons(): number {
     let adjacent = Number(this.showAddButton) + Number(this.toolbarReady && this.hasPermissionOptions)
       + Number(this.voiceAvailable) + Number(this.onOpenFullScreen !== undefined);
     if (this.sending || this.streaming || this.canSend) {
       if (this.streaming && !this.sending) adjacent++;
       if (this.sending || !this.streaming || this.hasContent || this.canSend) adjacent++;
     }
+    return adjacent;
+  }
+
+  private collapsedModelLabelWidth(): number {
     const split = this.pillChoices.length > 0;
     const modelMax = split ? uiScaledMaxWidth(120, 180) : uiScaledMaxWidth(176, 264);
-    return collapsedModelLabelWidth(this.voiceContentWidth, getSystemFontSizeScale(), adjacent,
+    return collapsedModelLabelWidth(this.voiceContentWidth, getSystemFontSizeScale(), this.collapsedAdjacentButtons(),
       split, uiScaledMaxWidth(72, 108), modelMax);
   }
 
@@ -1009,7 +1013,7 @@ export struct ConversationComposer {
   fullScreenButton() {
     if (this.onOpenFullScreen && !this.fullScreen) {
       UiIconButton({
-        glyph: $r('sys.symbol.arrow_up_right'),
+        glyph: $r('sys.symbol.arrow_up_left_and_arrow_down_right'),
         label: harmonyV12String(this.getUIContext().getHostContext(), 'v163_composer_fullscreen'),
         onAction: () => this.onOpenFullScreen?.(),
       })
@@ -1231,7 +1235,10 @@ export struct ConversationComposer {
               this.collapsedInputButton()
             }
 
-            this.fullScreenButton()
+            if (collapsedFullScreenVisible(this.voiceContentWidth,
+              this.collapsedAdjacentButtons() + Number(this.toolbarReady && this.hasModelChip()))) {
+              this.fullScreenButton()
+            }
             this.composerVoiceButton()
             if (this.sending || this.streaming || this.canSend) {
               this.composerPrimaryButton()

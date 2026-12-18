@@ -101,6 +101,6 @@ export struct BackgroundTasksPanel {
           }
         }.width('100%').height('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
       }
-    }.width('100%').height('100%').backgroundColor($r('app.color.task_detail_surface'))
+    }.width('100%').height('100%')
   }
 }
