@@ -2545,6 +2545,14 @@
       "name": "v163_aux_expand",
       "value": "Perluas panel samping"
     },
+    {"name": "v163_bg_running", "value": "Berjalan"},
+    {"name": "v163_bg_ended", "value": "Berakhir"},
+    {"name": "v163_bg_completed", "value": "Selesai"},
+    {"name": "v163_bg_failed", "value": "Gagal"},
+    {"name": "v163_bg_stopped", "value": "Dihentikan"},
+    {"name": "v163_bg_task", "value": "Tugas latar belakang"},
+    {"name": "v163_bg_empty", "value": "Tidak ada tugas latar belakang"},
+    {"name": "v163_composer_fullscreen", "value": "Input layar penuh"},
     {
       "name": "v163_aux_collapse",
       "value": "Ciutkan panel samping"

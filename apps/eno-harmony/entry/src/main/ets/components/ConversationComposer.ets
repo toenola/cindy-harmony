@@ -125,6 +125,9 @@ export struct ConversationComposer {
   onPillChoice: (choice: ComposerPillChoice) => void = () => {};
   onPlanToggle: () => void = () => {};
   onExpand: () => void = () => {};
+  onOpenFullScreen?: () => void;
+  @Prop fullScreen: boolean = false;
+  @Prop keyboardInset: number = 0;
   onSend: () => void = () => {};
   onAbort: () => void = () => {};
   onAnnotateImage?: (draftId: string, path: string) => boolean;
@@ -194,7 +197,7 @@ export struct ConversationComposer {
   }
 
   private expanded(): boolean {
-    return composerEditorExpanded(this.editorViewportHeight,
+    return this.fullScreen || composerEditorExpanded(this.editorViewportHeight,
       this.surfaceExpanded || this.focused || this.editorDragHeight > 0
       || this.images.length > 0 || this.files.length > 0 || this.atoms.length > 0);
   }
@@ -553,7 +556,7 @@ export struct ConversationComposer {
 
   private collapsedModelLabelWidth(): number {
     let adjacent = Number(this.showAddButton) + Number(this.toolbarReady && this.hasPermissionOptions)
-      + Number(this.voiceAvailable);
+      + Number(this.voiceAvailable) + Number(this.onOpenFullScreen !== undefined);
     if (this.sending || this.streaming || this.canSend) {
       if (this.streaming && !this.sending) adjacent++;
       if (this.sending || !this.streaming || this.hasContent || this.canSend) adjacent++;
@@ -1003,6 +1006,76 @@ export struct ConversationComposer {
   onInputTouch: () => void = () => {};
 
   @Builder
+  fullScreenButton() {
+    if (this.onOpenFullScreen && !this.fullScreen) {
+      UiIconButton({
+        glyph: $r('sys.symbol.arrow_up_right'),
+        label: harmonyV12String(this.getUIContext().getHostContext(), 'v163_composer_fullscreen'),
+        onAction: () => this.onOpenFullScreen?.(),
+      })
+    }
+  }
+
+  @Builder
+  editorField() {
+    Row({ space: 6 }) {
+      Column() {
+        ForEach([this.inputGeneration], (generation: number) => {
+          TextArea({ placeholder: this.placeholder, text: this.input, controller: this.inputController })
+            .id(this.inputId)
+            .enableKeyboardOnFocus(this.keyboardOnFocus)
+            .onTextSelectionChange((start: number, end: number) => this.onSelectionChange(start, end))
+            .onAreaChange((_old: Area, area: Area) => {
+              if (Number(area.height) > 0) this.onInputReady();
+            })
+            .onTouch((event: TouchEvent) => {
+              if (event.type === TouchType.Down) this.onInputTouch();
+            })
+            .enabled(this.composerEnabled)
+            .fontSize(UI_FONT_BODY)
+            .placeholderFont({ size: UI_FONT_BODY })
+            .fontColor($r('app.color.text_primary'))
+            .placeholderColor($r('app.color.text_placeholder'))
+            .caretColor($r('app.color.chat_input_caret'))
+            .backgroundColor(Color.Transparent)
+            .maxLength(LONG_PASTE_MAX_CHARS)
+            .align(Alignment.TopStart)
+            .textAlign(TextAlign.Start)
+            .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+            .width('100%')
+            .height(this.fullScreen ? '100%' : undefined)
+            .constraintSize(this.fullScreen ? {} : {
+              minHeight: Math.min(this.editingBodyLimit(), Math.max(52, this.editorDragHeight)),
+              maxHeight: Math.min(this.editingBodyLimit(), Math.max(this.inputMaxHeight, this.editorDragHeight)),
+            })
+            .onAppear(() => this.focusInputAfterAppear())
+            .onFocus(() => this.onFocusChange(true))
+            .onBlur(() => {
+              this.onComposingChange(false);
+              this.onFocusChange(false);
+            })
+            .onChange((value: string, preview?: PreviewText) => {
+              if (!this.acceptsInput(generation)) return;
+              if (preview !== undefined && preview.value.length > 0) {
+                this.onComposingChange(true);
+                return;
+              }
+              this.onComposingChange(false);
+              this.onInputChange(value);
+            })
+        }, (generation: number): string => String(generation))
+      }
+      .layoutWeight(1)
+      .height(this.fullScreen ? '100%' : undefined)
+      .backgroundColor(Color.Transparent)
+      .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .layoutWeight(this.fullScreen ? 1 : 0)
+  }
+
+  @Builder
   composerInputSurface() {
     Column({ space: 6 }) {
       if (this.showStreamingStatus && this.streaming && this.expanded()) {
@@ -1050,113 +1123,69 @@ export struct ConversationComposer {
       Stack({ alignContent: Alignment.TopStart }) {
         Column({ space: this.expanded() ? 6 : 0 }) {
         if (this.expanded()) {
-          Row() {
-            Row().width(36).height(4).borderRadius(UI_RADIUS_PILL).backgroundColor($r('app.color.text_tertiary'))
-          }.width('100%').height(14).justifyContent(FlexAlign.Center)
-            .gesture(PanGesture({ direction: PanDirection.Vertical })
-              .onActionStart(() => this.beginEditorDrag())
-              .onActionUpdate((event: GestureEvent) => this.updateEditorDrag(event.offsetY))
-              .onActionEnd(() => this.endEditorDrag(false))
-              .onActionCancel(() => this.endEditorDrag(true)))
-          Scroll() {
-            Column({ space: 6 }) {
-              if (this.images.length > 0) {
-                List({ space: 0 }) {
-                  ForEach(this.images, (image: ComposerImage) => {
-                    ListItem() {
-                      this.composerImageItem(image)
-                    }
-                  }, (image: ComposerImage) => composerAttachmentRenderKey(
-                    image.localId, image.status, image.uploadRevision) + ':' + image.uploadPercent)
-                }
-                .listDirection(Axis.Horizontal)
-                .width('100%')
-                .height(this.onAnnotateImage || this.images.some((image: ComposerImage): boolean => image.status === 'failed')
-                  ? 106 : Math.max(76, 62 + 16 * getSystemFontSizeScale()))
-                .transition(uiRevealTransition())
-              }
-
-              if (this.files.length > 0) {
-                List({ space: 0 }) {
-                  ForEach(this.files, (file: ComposerFile) => {
-                    ListItem() { this.composerFileItem(file) }
-                  }, (file: ComposerFile) => composerAttachmentRenderKey(
-                    file.localId, file.status, file.uploadRevision) + ':' + file.uploadPercent)
-                }
-                .listDirection(Axis.Horizontal)
-                .width('100%')
-                .height(Math.max(56, 34 * getSystemFontSizeScale() + 8))
-                .transition(uiRevealTransition())
-              }
-
-
-              if (this.atoms.length > 0) {
-                List({ space: 0 }) {
-                  ForEach(this.atoms, (atom: ComposerAtomPresentation) => {
-                    ListItem() { this.composerAtomItem(atom) }
-                  }, (atom: ComposerAtomPresentation) => `${atom.index}-${atom.type}`)
-                }
-                .listDirection(Axis.Horizontal)
-                .width('100%')
-                .height(Math.max(48, 34 * getSystemFontSizeScale() + 8))
-                .transition(uiRevealTransition())
-              }
-
-                Row({ space: 6 }) {
-                  Column() {
-                    ForEach([this.inputGeneration], (generation: number) => {
-                      TextArea({ placeholder: this.placeholder, text: this.input, controller: this.inputController })
-                        .id(this.inputId)
-                        .enableKeyboardOnFocus(this.keyboardOnFocus)
-                        .onTextSelectionChange((start: number, end: number) => this.onSelectionChange(start, end))
-                        .onAreaChange((_old: Area, area: Area) => {
-                          if (Number(area.height) > 0) this.onInputReady();
-                        })
-                        .onTouch((event: TouchEvent) => {
-                          if (event.type === TouchType.Down) this.onInputTouch();
-                        })
-                        .enabled(this.composerEnabled)
-                        .fontSize(UI_FONT_BODY)
-                        .placeholderFont({ size: UI_FONT_BODY })
-                        .fontColor($r('app.color.text_primary'))
-                        .placeholderColor($r('app.color.text_placeholder'))
-                        .caretColor($r('app.color.chat_input_caret'))
-                        .backgroundColor(Color.Transparent)
-                        .maxLength(LONG_PASTE_MAX_CHARS)
-                        .align(Alignment.TopStart)
-                        .textAlign(TextAlign.Start)
-                        .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-                        .width('100%')
-                        .constraintSize({ minHeight: Math.min(this.editingBodyLimit(), Math.max(52, this.editorDragHeight)), maxHeight: Math.min(this.editingBodyLimit(), Math.max(this.inputMaxHeight, this.editorDragHeight)) })
-                        .onAppear(() => this.focusInputAfterAppear())
-                        .onFocus(() => this.onFocusChange(true))
-                        .onBlur(() => {
-                          this.onComposingChange(false);
-                          this.onFocusChange(false);
-                        })
-                        .onChange((value: string, preview?: PreviewText) => {
-                          if (!this.acceptsInput(generation)) return;
-                          if (preview !== undefined && preview.value.length > 0) {
-                            this.onComposingChange(true);
-                            return;
-                          }
-                          this.onComposingChange(false);
-                          this.onInputChange(value);
-                        })
-                    }, (generation: number): string => String(generation))
-                  }
-                  .layoutWeight(1)
-                  .backgroundColor(Color.Transparent)
-                  .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
-                }
-                .width('100%')
-                .alignItems(VerticalAlign.Center)
-
-            }.width('100%')
+          if (!this.fullScreen) {
+            Row() {
+              Row().width(36).height(4).borderRadius(UI_RADIUS_PILL).backgroundColor($r('app.color.text_tertiary'))
+            }.width('100%').height(14).justifyContent(FlexAlign.Center)
+              .gesture(PanGesture({ direction: PanDirection.Vertical })
+                .onActionStart(() => this.beginEditorDrag())
+                .onActionUpdate((event: GestureEvent) => this.updateEditorDrag(event.offsetY))
+                .onActionEnd(() => this.endEditorDrag(false))
+                .onActionCancel(() => this.endEditorDrag(true)))
           }
-          .width('100%')
-          .constraintSize({ maxHeight: this.editingBodyLimit() })
-          .scrollBar(BarState.Off)
+          if (!this.fullScreen || this.images.length || this.files.length || this.atoms.length) {
+            Scroll() {
+              Column({ space: 6 }) {
+                if (this.images.length > 0) {
+                  List({ space: 0 }) {
+                    ForEach(this.images, (image: ComposerImage) => {
+                      ListItem() {
+                        this.composerImageItem(image)
+                      }
+                    }, (image: ComposerImage) => composerAttachmentRenderKey(
+                      image.localId, image.status, image.uploadRevision) + ':' + image.uploadPercent)
+                  }
+                  .listDirection(Axis.Horizontal)
+                  .width('100%')
+                  .height(this.onAnnotateImage || this.images.some((image: ComposerImage): boolean => image.status === 'failed')
+                    ? 106 : Math.max(76, 62 + 16 * getSystemFontSizeScale()))
+                  .transition(uiRevealTransition())
+                }
+
+                if (this.files.length > 0) {
+                  List({ space: 0 }) {
+                    ForEach(this.files, (file: ComposerFile) => {
+                      ListItem() { this.composerFileItem(file) }
+                    }, (file: ComposerFile) => composerAttachmentRenderKey(
+                      file.localId, file.status, file.uploadRevision) + ':' + file.uploadPercent)
+                  }
+                  .listDirection(Axis.Horizontal)
+                  .width('100%')
+                  .height(Math.max(56, 34 * getSystemFontSizeScale() + 8))
+                  .transition(uiRevealTransition())
+                }
+
+
+                if (this.atoms.length > 0) {
+                  List({ space: 0 }) {
+                    ForEach(this.atoms, (atom: ComposerAtomPresentation) => {
+                      ListItem() { this.composerAtomItem(atom) }
+                    }, (atom: ComposerAtomPresentation) => `${atom.index}-${atom.type}`)
+                  }
+                  .listDirection(Axis.Horizontal)
+                  .width('100%')
+                  .height(Math.max(48, 34 * getSystemFontSizeScale() + 8))
+                  .transition(uiRevealTransition())
+                }
+
+                if (!this.fullScreen) { this.editorField() }
+              }.width('100%')
+            }
+            .width('100%')
+            .constraintSize({ maxHeight: this.fullScreen ? '40%' : this.editingBodyLimit() })
+            .scrollBar(BarState.Off)
+          }
+          if (this.fullScreen) { this.editorField() }
 
           // 目录加载只替换左侧工具，右侧发送或停止始终保留。
           Row({ space: 6 }) {
@@ -1173,6 +1202,7 @@ export struct ConversationComposer {
                 this.composerToolbarLoading()
               }.layoutWeight(1)
             }
+            this.fullScreenButton()
             this.composerVoiceButton()
             this.composerPrimaryButton()
           }
@@ -1201,6 +1231,7 @@ export struct ConversationComposer {
               this.collapsedInputButton()
             }
 
+            this.fullScreenButton()
             this.composerVoiceButton()
             if (this.sending || this.streaming || this.canSend) {
               this.composerPrimaryButton()
@@ -1212,6 +1243,7 @@ export struct ConversationComposer {
         }
         }
         .width('100%')
+        .height(this.fullScreen ? '100%' : undefined)
         .constraintSize({ minHeight: 36 })
         .padding({
           left: COMPOSER_COLLAPSED_ROW_INSET,
@@ -1222,6 +1254,7 @@ export struct ConversationComposer {
         .backgroundColor(Color.Transparent)
       }
       .width('100%')
+      .height(this.fullScreen ? '100%' : undefined)
       .constraintSize({ minHeight: 36 })
       .backgroundColor(this.showVoiceHold() ? $r('app.color.bg_chip')
         : this.floatingGlass ? $r('app.color.composer_dock_capsule') : $r('app.color.composer_surface'))
@@ -1253,12 +1286,14 @@ export struct ConversationComposer {
         }))
       }
       .width('100%')
+      .layoutWeight(this.fullScreen ? 1 : 0)
       .onAreaChange((_old: Area, area: Area): void => {
         this.voiceContentWidth = Number(area.width);
       })
       .clip(false)
     }
     .width('100%')
+    .height(this.fullScreen ? '100%' : undefined)
   }
 
   private voiceCoversInput(): boolean {
@@ -1285,6 +1320,7 @@ export struct ConversationComposer {
         this.composerInputSurface()
       }
       .width('100%')
+      .height(this.fullScreen ? '100%' : undefined)
       .padding({
         left: COMPOSER_HORIZONTAL_PADDING,
         right: COMPOSER_HORIZONTAL_PADDING,
@@ -1297,7 +1333,9 @@ export struct ConversationComposer {
     }
     .bindSheet($$this.marking, this.markingEditor(), this.markingSheetOptions())
     .width('100%')
-    .constraintSize({ maxWidth: this.maxContentWidth > 0 ? this.maxContentWidth : (this.floatingGlass ? 720 : 760) })
+    .height(this.fullScreen ? '100%' : undefined)
+    .padding({ bottom: this.fullScreen ? this.keyboardInset : 0 })
+    .constraintSize({ maxWidth: this.fullScreen ? '100%' : this.maxContentWidth > 0 ? this.maxContentWidth : (this.floatingGlass ? 720 : 760) })
     .alignSelf(ItemAlign.Center)
   }
 }

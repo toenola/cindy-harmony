@@ -1,6 +1,7 @@
 import pushRegistrationTests from './PushRegistration.test';
 import desktopTests from './DesktopSession.test';
 import prTasksTests from './PrTasks.test';
+import sessionBackgroundTasksTests from './SessionBackgroundTasks.test';
 import voiceCallTests from './VoiceCall.test';
 import homeActionsTests from './HomeActions.test';
 import automationWritesTests from './AutomationWrites.test';
@@ -130,6 +131,7 @@ export default function testsuite() {
   homeTaskProjectionTests();
   homeActionsTests();
   prTasksTests();
+  sessionBackgroundTasksTests();
   automationWritesTests();
   v152DisplayHomeTests();
 }

@@ -2545,6 +2545,14 @@
       "name": "v163_aux_expand",
       "value": "Expandir o painel lateral"
     },
+    {"name": "v163_bg_running", "value": "Em execução"},
+    {"name": "v163_bg_ended", "value": "Encerradas"},
+    {"name": "v163_bg_completed", "value": "Concluída"},
+    {"name": "v163_bg_failed", "value": "Falhou"},
+    {"name": "v163_bg_stopped", "value": "Interrompida"},
+    {"name": "v163_bg_task", "value": "Tarefa em segundo plano"},
+    {"name": "v163_bg_empty", "value": "Nenhuma tarefa em segundo plano"},
+    {"name": "v163_composer_fullscreen", "value": "Digitar em tela cheia"},
     {
       "name": "v163_aux_collapse",
       "value": "Recolher o painel lateral"
