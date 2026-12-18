@@ -1517,10 +1517,6 @@ export class MessageStore {
     this.hasMoreBySession.set(sessionId, true);
     this.messagesBySession.set(sessionId, trimmed);
     this.projectedHistoryGaps.delete(sessionId);
-    if (!this.historyProjectionSourceIds.has(sessionId)) return;
-    const first = trimmed.find((row: RemoteMessage): boolean => !row.localOnly && !row.isStreaming);
-    if (first) this.historyViews.replaceCursor(this.cachedDeviceBySession.get(sessionId) ?? '', sessionId,
-      projectedHistorySourceId(first));
   }
 
   /** 生成本端唯一的 transcript clientId；不依赖额外原生 UUID API。 */
@@ -3817,12 +3813,12 @@ export class MessageStore {
     if (page.projected) {
       const deviceId = this.subscribed.get(sessionId) ?? '';
       const prior = current.filter((row: RemoteMessage) => !row.localOnly && !row.isStreaming);
-      let prefix = projectedHistoryPrefix(current, page.items, page.hasMore);
-      if (prefix.length === 0) {
-        this.historyViews.replaceCursor(deviceId, sessionId, page.projectionCursor);
-      } else {
+      let prefix = projectedHistoryPrefix(prior, page.items, page.hasMore);
+      if (prefix.length > 0) {
         page.hasMore = this.hasMoreBySession.get(sessionId) ?? page.hasMore;
+        page.projectionCursor = page.hasMore ? projectedHistorySourceId(prefix[0]) : '';
       }
+      this.historyViews.replaceCursor(deviceId, sessionId, page.projectionCursor);
       if (!this.projectedHistoryGaps.has(sessionId) && projectedHistoryNeedsBridge(prior, page.items, page.hasMore)) {
         const gap = new ProjectedHistoryGap();
         gap.prior = prior;

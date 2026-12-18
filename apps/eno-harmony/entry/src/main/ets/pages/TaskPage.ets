@@ -884,7 +884,8 @@ export struct TaskPageContent {
   @State private splitInputReady: boolean = false;
   private splitInputController: TextAreaController = new TextAreaController();
   registerComposerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
-  @Prop @Watch('onPaneMessageChanged') paneMessageClientId: string = '';
+  @Prop paneMessageClientId: string = '';
+  takeSplitMessage?: () => string;
   /** 父页面每次选择任务递增；同一条消息再次选择时也要重新定位。 */
   @Prop @Watch('onReadingVisitChanged') paneMessageRevision: number = 0;
   @Prop readingPane: string = 'lead';
@@ -1450,29 +1451,23 @@ export struct TaskPageContent {
 
   private onReadingVisitChanged(): void {
     if (!this.detailMounted || !this.paneMessageRevision) return;
-    this.routeMessageClientId = this.paneMessageClientId;
+    this.messageFocusGeneration++;
+    this.messageFocusLoadStarted = false;
+    this.focusedMessageClientId = '';
+    this.routeMessageClientId = this.takeSplitMessage?.() || this.paneMessageClientId;
     this.cachedReadingAnchor = '';
     this.openReadingPosition();
     this.initialScrolled = false;
     this.initialScrollGeneration++;
+    this.followScrollGeneration++;
+    this.followScrollScheduled = false;
+    this.followScrollTrailingRequested = false;
+    this.anchoredReplyKey = '';
+    this.explicitReplyBottomKey = '';
     this.historyLastAttemptCursor = '';
     this.historyReviewIntent = false;
     this.followingLatest = !this.restoreReadingPending;
-    if (this.paneActive) this.showReadingVisit();
-  }
-
-  private showReadingVisit(): void {
-    const latest = !this.routeMessageClientId && !this.restoreReadingPending;
-    this.refreshItems();
-    if (latest) this.jumpToLatest(false, true);
-  }
-
-  private onPaneMessageChanged(): void {
-    if (!this.detailMounted || this.paneMessageClientId.length === 0) return;
-    this.routeMessageClientId = this.paneMessageClientId;
-    this.messageFocusGeneration += 1;
-    this.messageFocusLoadStarted = false;
-    if (this.paneActive && this.sessionOpenResolved) this.focusMessageTarget();
+    if (this.paneActive) this.refreshItems();
   }
 
   @State private callAvailable: boolean = false;
@@ -1586,7 +1581,7 @@ export struct TaskPageContent {
       this.paneResumePending = this.initialLoadResolved;
       this.restoreReadingPending = !!this.readingPosition.anchor;
       this.initialScrolled = false;
-      if (this.paneResumePending) this.showReadingVisit();
+      if (this.paneResumePending) this.refreshItems();
       this.refreshNewSessionCreation();
       this.incomingHandoff = false; this.incomingImportBusy = false;
       if (!this.incomingDraftRestored) this.restoreComposerDraft(); else {
@@ -2024,7 +2019,7 @@ export struct TaskPageContent {
     this.refreshCall();
     this.residentCacheLease = AppServices.instance.messages.retainResidentSession(this.deviceId, this.sessionId);
     this.cachedReadingAnchor = '';
-    this.routeMessageClientId = initialTaskPaneMessage(
+    this.routeMessageClientId = this.takeSplitMessage?.() || initialTaskPaneMessage(
       this.isEmbeddedDetailPane() || this.collabEmbedded, this.paneMessageClientId, readStr(params, 'message'));
     this.openReadingPosition();
     this.subagentDetailKey = '';
@@ -6789,7 +6784,7 @@ export struct TaskPageContent {
     return '系统';
   }
 
-  private jumpToLatest(animated: boolean = true, opening: boolean = false): void {
+  private jumpToLatest(animated: boolean = true): void {
     if (!this.paneActive) return;
     const reply = this.latestAnchorableReply();
     this.explicitReplyBottomKey = reply >= 0 ? this.items[reply].key : '';
@@ -6810,7 +6805,7 @@ export struct TaskPageContent {
     this.followScrollGeneration += 1;
     this.followScrollScheduled = false;
     this.followScrollTrailingRequested = false;
-    if (this.readMessageListMounted && (opening || !this.paneResumePending) && (this.items.length > 0 || this.queueBubbles.length > 0)) {
+    if (this.readMessageListMounted && !this.paneResumePending && (this.items.length > 0 || this.queueBubbles.length > 0)) {
       this.listScroller.scrollToIndex(this.bottomSentinelListIndex(), animated, ScrollAlign.END);
     }
   }
@@ -6977,7 +6972,8 @@ export struct TaskPageContent {
 
   private saveReadingPosition(): void {
     if (!this.items.length || !this.initialScrolled || this.restoreReadingPending || this.cachedReadingAnchor) return;
-    if (this.followingLatest || !this.historyReviewIntent || this.nearReadingEnd()) {
+    this.readingPosition.atBottom = this.nearReadingEnd() || (this.followingLatest && !this.anchoredReplyKey);
+    if (this.readingPosition.atBottom) {
       this.readingPosition.anchor = '';
       return;
     }
@@ -7026,6 +7022,11 @@ export struct TaskPageContent {
         this.readingPosition.anchor = '';
         this.restoreReadingPending = false;
       }
+    }
+    if (this.readingPosition.atBottom && !this.initialScrolled) {
+      this.initialScrolled = true;
+      this.jumpToLatest(false);
+      return;
     }
     this.scrollToBottomOnce();
   }
@@ -8157,14 +8158,7 @@ export struct TaskPageContent {
   }
 
   splitReadingMessage(): string {
-    if (this.routeMessageClientId) return this.routeMessageClientId;
-    if (this.followingLatest) return '';
-    const index = firstVisibleMessageRenderIndex(this.hasOlderMessages, this.visibleStartIndex, this.items.length);
-    if (index < 0) return this.routeMessageClientId;
-    for (let i = index; i < this.items.length && i <= index + 8; i++) {
-      const row = this.items[i];
-      if (row.type === 'message') return (row as RenderMessageItem).message?.clientId ?? '';
-    }
+    if (this.paneActive) this.saveReadingPosition();
     return this.routeMessageClientId;
   }
 
@@ -19795,6 +19789,27 @@ export struct OrcaTaskDetail {
       this.sideContent?.flushDraftForSplit(epoch), this.partnerContent?.flushDraftForSplit(epoch)]);
   }
 
+  private takeSplitMessage(pane: string, id: string): string {
+    const snapshot = this.initialPresentation;
+    if (!snapshot || snapshot.readingVisit !== this.paneMessageRevision) return '';
+    if (pane === 'side' && snapshot.sideId === id) {
+      const target = snapshot.sideMessage;
+      snapshot.sideMessage = '';
+      return target;
+    }
+    if (pane === 'worker' && snapshot.workerId === id) {
+      const target = snapshot.workerMessageClientId;
+      snapshot.workerMessageClientId = '';
+      return target;
+    }
+    if (pane === 'lead') {
+      const target = snapshot.leadMessageClientId;
+      snapshot.leadMessageClientId = '';
+      return target;
+    }
+    return '';
+  }
+
   private restoreSplitPresentation(): void {
     const snapshot = taskSplitPresentationFor(this.initialPresentation, AppServices.instance.auth.sessionEpoch,
       this.paneDeviceId, this.paneSessionId);
@@ -20554,6 +20569,7 @@ export struct OrcaTaskDetail {
     TaskPageContent({
       paneDeviceId: this.paneDeviceId, paneSessionId: this.paneSessionId,
       paneMessageClientId: this.paneMessageClientId, paneMessageRevision: this.paneMessageRevision,
+      takeSplitMessage: (): string => this.takeSplitMessage('lead', this.paneSessionId),
       archiveSelected: this.archiveSelected, archiveUndoInList: this.archiveUndoInList,
       paneActive: this.paneActive && (this.leadVisible() || this.aux.content === 'composer' || this.aux.content === 'background'
         || this.collaborationWorkerSheet !== undefined || (this.aux.content === 'side' && !this.sideId)),
@@ -20627,8 +20643,7 @@ export struct OrcaTaskDetail {
             onDetailBack: (): void => { this.returnToLead(); },
             registerComposerBack: (handler): void => { this.sideComposerBack = handler; },
             registerSplitContent: (content: TaskPageContent | undefined): void => { this.sideContent = content; },
-            paneMessageClientId: this.restoredPresentation?.sideId === id
-              ? this.restoredPresentation.sideMessage : '',
+            takeSplitMessage: (): string => this.takeSplitMessage('side', id),
             paneComposerBottomInset: this.paneComposerBottomInset, paneKeyboardInset: this.paneKeyboardInset,
           }).width('100%').height('100%')
         }, (id: string): string => JSON.stringify([this.paneDeviceId, id]))
@@ -20651,8 +20666,7 @@ export struct OrcaTaskDetail {
               paneSurface: this.auxPaneSurface(),
               registerComposerBack: (handler): void => { this.workerComposerBack = handler; },
               registerSplitContent: (content: TaskPageContent | undefined): void => { this.workerContent = content; },
-              paneMessageClientId: this.restoredPresentation?.workerId === worker.id
-                ? this.restoredPresentation?.workerMessageClientId ?? '' : '',
+              takeSplitMessage: (): string => this.takeSplitMessage('worker', worker.id),
               splitFocus: this.restoredPresentation?.focus === 'worker-composer' &&
                 this.restoredPresentation?.workerId === worker.id && this.workerVisible()
                 ? this.restoredPresentation : undefined,

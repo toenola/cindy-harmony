@@ -211,6 +211,29 @@ async function historySettle(): Promise<void> {
 
 export default function v132HistoryTests(): void {
   describe('v132History', () => {
+    it('resumes_retained_projection_before_the_oldest_page', 0, async () => {
+      const client = new HistoryMockDlClient();
+      const store = new MessageStore(new HistoryRecordingCache());
+      store.attach(client);
+      const lease = store.retainResidentSession('device', 'session');
+      client.page = projectedRows(['7', '8'], '7');
+      await store.openSession('device', 'session');
+      client.page = projectedRows(['5', '6'], '5');
+      await store.loadOlder('device', 'session');
+      client.page = projectedRows(['3', '4'], '3');
+      await store.loadOlder('device', 'session');
+      await store.closeSession('session', 'device');
+      client.page = projectedRows(['7', '8'], '7');
+      await store.openSession('device', 'session');
+      client.page = projectedRows(['1', '2']);
+      await store.loadOlder('device', 'session');
+      const views = client.calls.filter((call: DlInvokeOptions) => call.channel === 'local-db:messages:view');
+      expect(readStr(views[views.length - 1].args[1] as Record<string, Object>, 'before')).assertEqual('3');
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('1,2,3,4,5,6,7,8');
+      expect(store.hasMore('session', 'device')).assertFalse();
+      store.releaseResidentSession(lease);
+      await store.closeSession('session', 'device');
+    });
     it('rejects_changes_from_the_sent_editor_but_accepts_new_typing_and_identical_paste', 0, () => {
       const input = new ComposerInputSession();
       let draft = '';

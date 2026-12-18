@@ -221,24 +221,22 @@ test('shared history opens one page, retains local rows and pages without missin
   assert.equal(rows.length,246)
 })
 
-test('opening compacts only an exclusive window and reuses the first retained server cursor',()=>{
+test('opening compacts only an exclusive window and retains local rows',()=>{
  const store=readFileSync(new URL('../core/messages/MessageStore.ets',dir),'utf8')
  const methods=['prepareLatestWindow','compactSessionWindowOnLeave'].map(name=>{
   const start=store.search(new RegExp('  (?:private )?'+name+'\\('))
   return store.slice(start,store.indexOf('\n  }',start)+4)
  }).join('\n')
  const trim=retention.slice(retention.indexOf('export function trimMessageWindow')).replace('export ','')
- const Store=Function('HISTORY_PAGE_LIMIT','projectedHistorySourceId',stripTypeScriptTypes(
-  protectedRow+trim+'class Store{'+methods+'}')+';return Store;')(80,row=>row.id)
+ const Store=Function('HISTORY_PAGE_LIMIT',stripTypeScriptTypes(
+  protectedRow+trim+'class Store{'+methods+'}')+';return Store;')(80)
  const rows=Array.from({length:241},(_,i)=>({id:String(i)}))
  rows[1].localOnly=true
  const key=JSON.stringify(['pc','task'])
- let cursor
  const state=Object.assign(new Store(),{cachedDeviceBySession:new Map([['task','pc']]),subscribed:new Map(),
   residentCacheLeases:new Map([[1,key],[2,key]]),messagesBySession:new Map([['task',rows]]),
   pendingStreamingProjectionKeysBySession:new Map(),historyCoverageBySession:new Map(),hasMoreBySession:new Map(),
-  projectedHistoryGaps:new Map(),historyProjectionSourceIds:new Map([['task',new Set()]]),
-  historyViews:{replaceCursor:(_device,_session,id)=>cursor=id}})
+  projectedHistoryGaps:new Map()})
  state.prepareLatestWindow('pc','task',1)
  assert.equal(state.messagesBySession.get('task'),rows)
  state.residentCacheLeases.delete(2)
@@ -246,7 +244,7 @@ test('opening compacts only an exclusive window and reuses the first retained se
  const latest=state.messagesBySession.get('task')
  assert.equal(latest.length,80)
  assert.equal(latest[0],rows[1])
- assert.equal(cursor,'162')
+ assert.equal(latest[1].id,'162')
  assert.equal(state.hasMoreBySession.get('task'),true)
  assert.deepEqual([...rows.slice(0,162).filter(row=>!row.localOnly),...latest.slice(1)],rows.filter(row=>!row.localOnly))
 })
@@ -275,4 +273,78 @@ test('paging and live-to-stored replacements preserve the boundary and update it
   rows[5]={id:'stored-5',clientId:'c5'}
   assert.deepEqual(position.visible(rows,80,true),rows.slice(5))
   assert.equal(position.firstId,'stored-5')
+})
+
+test('hiding a long answer preserves its opening and partially read offset on resume',()=>{
+ for(const [anchored,y] of [[true,16],[false,-340]]){
+  const cache=new RecentTaskReadingPositions()
+  const previous=page(cache,history).p
+  Object.assign(previous,{initialScrolled:true,followingLatest:anchored,anchoredReplyKey:anchored?'reply':'',historyReviewIntent:false})
+  previous.listScroller.getItemRect=i=>i===0?{y,height:1300}:{y:0,height:0}
+  previous.saveReadingPosition()
+  const {p,moves}=page(cache,history)
+  p.sessionOpenResolved=true
+  p.positionMessagesAfterRefresh(false)
+  assert.deepEqual(moves,['old'])
+  assert.equal(p.readingPosition.offset,y)
+ }
+})
+
+test('fold handoff saves the viewport without replaying a message target on reselect',()=>{
+ const start=source.indexOf('  splitReadingMessage(')
+ const Content=Function('firstVisibleMessageRenderIndex',stripTypeScriptTypes('class Content{'+source.slice(start,source.indexOf('\n  }',start)+4)+'}')+';return Content;')(()=>0)
+ let saves=0
+ const content=Object.assign(new Content(),{paneActive:true,items:[{type:'message',message:{clientId:'old'}}],
+  followingLatest:false,routeMessageClientId:'',saveReadingPosition(){saves++}})
+ const snapshot={readingVisit:1,sideMessage:content.splitReadingMessage()}
+ assert.equal(snapshot.sideMessage,'')
+ assert.equal(saves,1)
+ content.routeMessageClientId='pending'
+ assert.equal(content.splitReadingMessage(),'pending')
+})
+
+test('pending split targets belong to one visit and are consumed once per pane',()=>{
+ const start=source.indexOf('  private takeSplitMessage(')
+ const Detail=Function(stripTypeScriptTypes('class Detail{'+source.slice(start,source.indexOf('\n  }',start)+4)+'}')+';return Detail;')()
+ for(const [pane,field] of [['lead','leadMessageClientId'],['worker','workerMessageClientId'],['side','sideMessage']]){
+  const snapshot={readingVisit:7,workerId:'member',sideId:'member',[field]:'pending'}
+  const page=Object.assign(new Detail(),{initialPresentation:snapshot,paneMessageRevision:7})
+  assert.equal(page.takeSplitMessage(pane,'member'),'pending')
+  assert.equal(page.takeSplitMessage(pane,'member'),'')
+  snapshot[field]='stale'
+  page.paneMessageRevision=8
+  assert.equal(page.takeSplitMessage(pane,'member'),'')
+ }
+})
+
+test('activation and a new visit in either order retire the old target and use the first-opening rule once',()=>{
+ const handlers=['onReadingVisitChanged','onPaneActiveChanged'].map(name=>{
+  const i=source.indexOf('  private '+name+'(')
+  return source.slice(i,source.indexOf('\n  }',i)+4)
+ }).join('\n')
+ const Content=Function('Page','AppServices',stripTypeScriptTypes('class Content extends Page{'+handlers+'}')+';return Content;')(
+  Page,{instance:{isSharedTaskPeer:()=>false}})
+ for(const activateFirst of [true,false]){
+  const cache=new RecentTaskReadingPositions()
+  const {p,moves}=page(cache,history)
+  Object.setPrototypeOf(p,Content.prototype)
+  Object.assign(p,{paneActive:false,detailMounted:true,initialLoadResolved:true,paneMessageRevision:1,
+   paneMessageClientId:'',messageFocusGeneration:7,messageFocusLoadStarted:true,routeMessageClientId:'old',
+   refreshCall(){},syncCallQuestion(){},loadBackgroundTasks(){},syncArchiveSelection(){},refreshNewSessionCreation(){},
+   restoreComposerDraft(){},refreshItems(){this.positionMessagesAfterRefresh(false)},
+   openReadingPosition(){this.readingPosition=cache.open('account','device','task',this.paneMessageRevision,'lead')
+    this.restoreReadingPending=!!this.readingPosition.anchor}})
+  p.readingPosition.anchor='old'
+  const activate=()=>{p.paneActive=true;p.onPaneActiveChanged()}
+  const select=()=>{p.paneMessageRevision=2;p.onReadingVisitChanged()}
+  if(activateFirst){activate();select()}else{select();activate()}
+  assert.deepEqual(moves,[])
+  assert.equal(p.messageFocusGeneration,8)
+  assert.equal(p.messageFocusLoadStarted,false)
+  p.paneResumePending=false
+  p.sessionOpenResolved=true
+  p.refreshItems()
+  p.refreshItems()
+  assert.deepEqual(moves,['past-tail'])
+ }
 })

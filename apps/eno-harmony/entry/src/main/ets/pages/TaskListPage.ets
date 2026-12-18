@@ -651,7 +651,7 @@ struct TaskListPage {
       if (presentation.panel) this.expandedAuxByPane.set(key, presentation.workerExpanded);
       else this.expandedAuxByPane.delete(key);
     }
-    this.setSelectedTask(selection.deviceId, selection.sessionId, selection.messageClientId, presentation?.readingVisit);
+    this.setSelectedTask(selection.deviceId, selection.sessionId, presentation ? '' : selection.messageClientId, presentation?.readingVisit);
     this.routeSelectionKey = this.selectedTaskKey();
     this.routePresentation = presentation;
     this.updateKeyboardAvoidance();

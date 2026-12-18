@@ -83,6 +83,7 @@ export function taskReadingTailAdvanced(previous: TaskReadingTail | undefined, c
 /** Mobile keeps at most eight per-process bookmarks. Never persist a viewport with the message cache. */
 export class TaskReadingPosition {
   anchor: string = '';
+  atBottom: boolean = false;
   offset: number = 0;
   tail: TaskReadingTail | undefined;
   sessionKey: string = '';
