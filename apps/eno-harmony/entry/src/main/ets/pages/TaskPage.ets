@@ -1151,6 +1151,7 @@ export struct TaskPageContent {
   private followScrollTrailingRequested: boolean = false;
   private initialLoadGeneration: number = 0;
   private readonly taskReadDwell: TaskReadDwell = new TaskReadDwell();
+  private widthAnchorPending: boolean = false;
   private pendingReadingRestore?: () => void;
   private readMessageListMounted: boolean = false;
 
@@ -2631,6 +2632,7 @@ export struct TaskPageContent {
   private handleReadingScroll(state: ScrollState, source: ScrollSource): void {
     if (state !== ScrollState.Idle && source !== ScrollSource.SCROLLER && source !== ScrollSource.SCROLLER_ANIMATION) {
       this.readingPosition.anchor = '';
+      this.widthAnchorPending = false;
       this.pendingReadingRestore = undefined;
       if (this.restoreReadingPending) {
         this.restoreReadingPending = false;
@@ -2638,6 +2640,26 @@ export struct TaskPageContent {
         this.initialScrollSettling = false;
       }
     }
+  }
+
+  private restoreWidthAnchor(width: number, reveal: boolean = true): void {
+    const position = this.readingPosition;
+    const target = this.renderItemIndexContainingAnchor(position.anchor);
+    if (target < 0) return;
+    const row = this.renderListIndex(target);
+    const rect = this.readingRect(row);
+    if (!rect) return;
+    if (rect.height === 0) {
+      if (!reveal) return;
+      this.widthAnchorPending = true;
+      this.listScroller.scrollToIndex(row, false, ScrollAlign.START);
+      return;
+    }
+    const offset = position.offsetAt(width, rect.height);
+    this.listScroller.scrollBy(0, rect.y - offset);
+    position.offset = offset;
+    position.width = width;
+    position.rowHeight = rect.height;
   }
 
   private handleMessageAreaChange(_oldArea: Area, newArea: Area): void {
@@ -2648,18 +2670,7 @@ export struct TaskPageContent {
     if (widthChanged) {
       if (hadWidth && this.paneActive && !this.restoreReadingPending && !this.followingLatest &&
         this.readingPosition.anchor && !this.listTouchActive && this.readMessageListMounted) {
-        const target = this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
-        if (target >= 0) {
-          const rect = this.readingRect(this.renderListIndex(target));
-          if (rect && rect.height > 0) {
-            const position = this.readingPosition;
-            const offset = position.offsetAt(width, rect.height);
-            this.listScroller.scrollBy(0, rect.y - offset);
-            position.offset = offset;
-            position.width = width;
-            position.rowHeight = rect.height;
-          }
-        }
+        this.restoreWidthAnchor(width);
       }
       this.messageAreaWidth = width;
       this.tableColumnWidthCache.clear();
@@ -2671,8 +2682,7 @@ export struct TaskPageContent {
     if (heightChanged) this.messageAreaHeight = height;
     if (!widthChanged && (!heightChanged || (this.anchoredReplyKey && shrinking))) return;
     if (this.initialScrolled && this.followingLatest && !this.listTouchActive && !this.loadingOlder && !this.restoreReadingPending) {
-      if (widthChanged && !heightChanged && this.anchoredReplyKey) return;
-      if (widthChanged && hadWidth && !this.sessionStreaming && !this.anchoredReplyKey && !this.initialScrollSettling) {
+      if (widthChanged && hadWidth && !this.followScrollScheduled && !this.sessionStreaming && !this.anchoredReplyKey && !this.initialScrollSettling) {
         const reply = this.latestAnchorableReply();
         if (reply >= 0) this.explicitReplyBottomKey = this.items[reply].key;
       }
@@ -6120,13 +6130,12 @@ export struct TaskPageContent {
       }
     } catch (_) { return false; }
     const question = replyQuestionIndex(this.items, replyIndex);
-    let lead = 0;
-    if (question >= 0) {
+    let lead = estimatedQuestionLead(this.items, question, replyIndex, this.expandedWorkGroups);
+    if (question >= 0 && !lead) {
       try {
         const rect = this.listScroller.getItemRect(this.renderListIndex(question));
-        lead = rect.height > 0 ? this.listScroller.getItemRect(listIndex).y - rect.y
-          : estimatedQuestionLead(this.items, question, replyIndex, this.expandedWorkGroups);
-      } catch (_) { lead = estimatedQuestionLead(this.items, question, replyIndex, this.expandedWorkGroups); }
+        if (rect.height > 0) lead = this.listScroller.getItemRect(listIndex).y - rect.y;
+      } catch (_) { lead = 0; }
     }
     const target = longReplyTarget(replyIndex, question, lead, height, this.messageAreaHeight);
     if (target < 0) return false;
@@ -11066,6 +11075,10 @@ export struct TaskPageContent {
         .onScrollIndex((start: number, end: number, _center: number) => {
           if (!this.paneActive) return;
           this.visibleStartIndex = start;
+          if (this.widthAnchorPending) {
+            this.widthAnchorPending = false;
+            this.restoreWidthAnchor(this.messageAreaWidth, false);
+          }
           this.visibleEndIndex = end;
           if (this.initialScrollSettling && this.initialScrolled && this.followingLatest && !this.listTouchActive &&
             !this.readingPosition.target && !this.restoreReadingPending && end < this.bottomSentinelListIndex()) this.followLatestSoon();
@@ -11077,7 +11090,7 @@ export struct TaskPageContent {
           this.attemptAutoLoadEarlier();
         })
         .onScrollStop((): void => {
-          if (this.paneActive && !this.paneResumePending) this.saveReadingPosition();
+          if (this.paneActive && !this.paneResumePending && !this.widthAnchorPending) this.saveReadingPosition();
         })
         .onWillScroll((_offset: number, state: ScrollState, source: ScrollSource) => {
           if (this.paneActive) this.handleReadingScroll(state, source);

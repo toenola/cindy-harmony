@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const dir = new URL('../entry/src/main/ets/pages/', import.meta.url)
 const source = readFileSync(new URL('TaskPage.ets', dir),'utf8')
-const methods = ['mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon'].map(name => {
+const methods = ['restoreWidthAnchor','mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon'].map(name => {
   const i = source.indexOf('  private ' + name + '(')
   assert.notEqual(i,-1)
   return source.slice(i,source.indexOf('\n  }',i)+4)
@@ -523,7 +523,6 @@ test('keyboard dismissal rechecks anchored replies and width changes preserve bo
   const {p,moves}=page(new RecentTaskReadingPositions(),[{key:'answer'}])
   Object.assign(p,{initialScrolled:true,anchoredReplyKey:'answer',messageAreaWidth:500,messageAreaHeight:600,latestAnchorableReply:()=>0})
   p.handleMessageAreaChange({},{width:500,height:350})
-  p.handleMessageAreaChange({},{width:450,height:350})
   assert.equal(p.anchoredReplyKey,'answer')
   assert.equal(moves.length,0)
   p.handleMessageAreaChange({},{width:450,height:600})
@@ -590,4 +589,27 @@ test('successive width animations exclude intervening same-width growth from the
     p.handleMessageAreaChange({},{width:400+i,height:600})
   }
   assert.ok(Math.abs(rect.y+960*3200/3600)<1e-9)
+})
+
+test('rotation does not mark an in-flight anchor as explicit bottom',()=>{
+  const {p}=page(new RecentTaskReadingPositions(),[{key:'reply'}])
+  Object.assign(p,{initialScrolled:true,anchoredReplyKey:'reply',messageAreaWidth:470,messageAreaHeight:348,
+    latestAnchorableReply:()=>0,explicitReplyBottomKey:'',followLatestSoon(){this.followScrollScheduled=true}})
+  p.handleMessageAreaChange({},{width:470,height:623})
+  p.handleMessageAreaChange({},{width:332,height:623})
+  assert.equal(p.explicitReplyBottomKey,'')
+  assert.equal(p.followScrollScheduled,true)
+})
+
+test('a recycled width anchor is revealed before applying the proportional offset',()=>{
+  const {p,moves}=page(new RecentTaskReadingPositions(),history)
+  Object.assign(p.readingPosition,{anchor:'old',width:470,offset:-700,rowHeight:950})
+  p.listScroller.getItemRect=()=>({height:0,y:0})
+  p.restoreWidthAnchor(540)
+  assert.deepEqual(moves,['old'])
+  assert.equal(p.widthAnchorPending,true)
+  p.listScroller.getItemRect=()=>({height:855,y:24})
+  p.listScroller.scrollBy=(_,delta)=>moves.push(delta)
+  p.restoreWidthAnchor(540,false)
+  assert.deepEqual(moves,['old',654])
 })
