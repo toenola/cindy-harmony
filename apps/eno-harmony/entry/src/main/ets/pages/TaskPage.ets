@@ -1151,6 +1151,7 @@ export struct TaskPageContent {
   private followScrollTrailingRequested: boolean = false;
   private initialLoadGeneration: number = 0;
   private readonly taskReadDwell: TaskReadDwell = new TaskReadDwell();
+  private pendingReadingRestore?: () => void;
   private readMessageListMounted: boolean = false;
 
   private syncTaskRead(): void {
@@ -2602,6 +2603,37 @@ export struct TaskPageContent {
     return !this.standaloneDetail && this.paneDeviceId.length > 0 && this.paneSessionId.length > 0;
   }
 
+  private mountReadingList(): void {
+    this.readMessageListMounted = true;
+    const restore = this.pendingReadingRestore;
+    this.pendingReadingRestore = undefined;
+    restore?.();
+  }
+
+  private readingRect(row: number): RectResult | undefined {
+    try {
+      return this.listScroller.getItemRect(row);
+    } catch (error) {
+      if (error.code !== 100004) throw error as Error;
+      return undefined;
+    }
+  }
+
+  private updateReadingHeight(): void {
+    const position = this.readingPosition;
+    if (!position.anchor || position.width !== this.messageAreaWidth || !this.readMessageListMounted) return;
+    const index = this.renderItemIndexContainingAnchor(position.anchor);
+    if (index < 0) return;
+    const rect = this.readingRect(this.renderListIndex(index));
+    if (rect && rect.height > 0) position.rowHeight = rect.height;
+  }
+
+  private handleReadingScroll(state: ScrollState, source: ScrollSource): void {
+    if (state !== ScrollState.Idle && source !== ScrollSource.SCROLLER && source !== ScrollSource.SCROLLER_ANIMATION) {
+      this.readingPosition.anchor = '';
+    }
+  }
+
   private handleMessageAreaChange(_oldArea: Area, newArea: Area): void {
     const value = newArea.width;
     const width = typeof value === 'number' ? value : 0;
@@ -2611,8 +2643,8 @@ export struct TaskPageContent {
         this.readingPosition.anchor && !this.listTouchActive && this.readMessageListMounted) {
         const target = this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
         if (target >= 0) {
-          const rect = this.listScroller.getItemRect(this.renderListIndex(target));
-          if (rect.height > 0) this.listScroller.scrollBy(0, rect.y - this.readingPosition.offsetAt(width, rect.height));
+          const rect = this.readingRect(this.renderListIndex(target));
+          if (rect && rect.height > 0) this.listScroller.scrollBy(0, rect.y - this.readingPosition.offsetAt(width, rect.height));
         }
       }
       this.messageAreaWidth = width;
@@ -2620,13 +2652,18 @@ export struct TaskPageContent {
     }
     const heightValue = newArea.height;
     const height = typeof heightValue === 'number' ? heightValue : 0;
-    if (Number.isFinite(height) && height > 0 && height !== this.messageAreaHeight) {
-      this.messageAreaHeight = height;
-      if (this.anchoredReplyKey && !widthChanged) return;
-      if (this.initialScrolled && this.followingLatest && !this.listTouchActive && !this.loadingOlder && !this.restoreReadingPending) {
-        this.anchoredReplyKey = '';
-        this.followLatestSoon();
+    const heightChanged = Number.isFinite(height) && height > 0 && height !== this.messageAreaHeight;
+    const shrinking = height < this.messageAreaHeight;
+    if (heightChanged) this.messageAreaHeight = height;
+    if (!widthChanged && (!heightChanged || (this.anchoredReplyKey && shrinking))) return;
+    if (this.initialScrolled && this.followingLatest && !this.listTouchActive && !this.loadingOlder && !this.restoreReadingPending) {
+      if (widthChanged && !heightChanged && this.anchoredReplyKey) return;
+      if (widthChanged && !this.anchoredReplyKey && !this.initialScrollSettling) {
+        const reply = this.latestAnchorableReply();
+        if (reply >= 0) this.explicitReplyBottomKey = this.items[reply].key;
       }
+      this.anchoredReplyKey = '';
+      this.followLatestSoon();
     }
   }
 
@@ -5777,6 +5814,7 @@ export struct TaskPageContent {
     this.reconcileCollapsedTodoCards(this.items, nextItems);
     const prependCount = this.loadingOlder
       ? this.historyRenderPrependCount(previousItems, nextItems) : 0;
+    this.updateReadingHeight();
     this.items = nextItems;
     this.reconcileMessageEdit();
     if (this.subagentDetailKey.length > 0
@@ -5966,6 +6004,7 @@ export struct TaskPageContent {
       this.cachedReadingAnchor = '';
       this.followingLatest = false;
       if (nested) this.revealFocusedMessage(this.items[index], target);
+      this.readingPosition.anchor = '';
       this.focusedMessageClientId = target;
       // 深链定位只在首次找目标期间屏蔽自动分页；定位成功后必须解除，
       // 否则用户随后滚到顶部永远不会触发近顶预取。
@@ -7036,12 +7075,20 @@ export struct TaskPageContent {
         const gesture = this.followScrollGeneration;
         const anchor = this.readingPosition.anchor;
         const position = this.readingPosition;
-        setTimeout((): void => {
+        const restore = (): void => {
           if (generation !== this.initialScrollGeneration || gesture !== this.followScrollGeneration || this.listTouchActive) return;
+          if (!this.readMessageListMounted) {
+            this.pendingReadingRestore = restore;
+            return;
+          }
           const target = this.renderItemIndexContainingAnchor(anchor);
           if (target < 0) return;
           const row = this.renderListIndex(target);
-          const rect = this.listScroller.getItemRect(row);
+          const rect = this.readingRect(row);
+          if (!rect) {
+            this.pendingReadingRestore = restore;
+            return;
+          }
           const offset = position.offsetAt(this.messageAreaWidth, rect.height);
           if (rect.height > 0) {
             if (rect.y !== offset) this.listScroller.scrollBy(0, rect.y - offset);
@@ -7049,7 +7096,8 @@ export struct TaskPageContent {
             this.listScroller.scrollToIndex(row, false, ScrollAlign.START,
               { extraOffset: LengthMetrics.vp(MESSAGE_LIST_TOP_PADDING + this.messageListTopGap(this.items[target]) - offset) });
           }
-        }, 0);
+        };
+        setTimeout(restore, 0);
         return;
       }
       if (confirmed) {
@@ -10938,6 +10986,10 @@ export struct TaskPageContent {
               || (item.type === 'message' && this.renderItemContainsClientId(item, this.focusedMessageClientId)))
               ? $r('app.color.bg_chip') : Color.Transparent)
             .borderRadius(UI_RADIUS_CONTAINER)
+            .onSizeChange((oldSize: SizeOptions, size: SizeOptions) => {
+              if (oldSize.width === size.width && oldSize.height !== size.height && this.readingPosition.anchor &&
+                this.renderAnchorKey(item, this.items) === this.readingPosition.anchor) this.updateReadingHeight();
+            })
             .margin({ top: this.messageListTopGap(item) })
             .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
           }, (item: RenderItem) => this.renderItemNodeKey(item))
@@ -10992,7 +11044,7 @@ export struct TaskPageContent {
         .cachedCount(3, true)
         .maintainVisibleContentPosition(true)
         .onAppear((): void => {
-          this.readMessageListMounted = true;
+          this.mountReadingList();
           this.syncTaskRead();
           if (this.sendTail.active) this.followLatestSoon();
         })
@@ -11012,6 +11064,9 @@ export struct TaskPageContent {
         })
         .onScrollStop((): void => {
           if (this.paneActive && !this.paneResumePending) this.saveReadingPosition();
+        })
+        .onWillScroll((_offset: number, state: ScrollState, source: ScrollSource) => {
+          if (this.paneActive) this.handleReadingScroll(state, source);
         })
         .onDidScroll((_scrollOffset: number, _scrollState: ScrollState) => {
           if (!this.paneActive) return;
@@ -19779,11 +19834,12 @@ export struct OrcaTaskDetail {
       if (status === 'online') void this.refreshWorkers();
       else if (status === 'stopped') this.updateRole();
     });
-    this.registerBack?.((): boolean => this.handleFolderBack() || this.closeCollaborationWorkerSheet()
+    this.registerBack?.((): boolean => this.closeCollaborationWorkerSheet()
       || (this.workerVisible() && !!this.workerComposerBack?.())
       || (!!this.partnerKind() && !!this.partnerComposerBack?.())
       || (this.aux.content === 'side' && !!this.sideComposerBack?.())
-      || ((this.leadVisible() || this.aux.content === 'composer') && !!this.leadComposerBack?.()) || this.returnToLead());
+      || ((this.leadVisible() || this.aux.content === 'composer') && !!this.leadComposerBack?.())
+      || this.handleFolderBack() || this.returnToLead());
     this.syncSideActivity();
     this.updateRole();
     this.syncWorkerActivity();

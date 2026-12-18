@@ -165,3 +165,22 @@ test('navigation inset is added once to both scrolling modes and not below a dow
     page.downloadPhase = '';
   }
 });
+
+test('split folder back dismisses a lead overlay before navigating the folder',()=>{
+  const source=read('pages/TaskPage.ets')
+  const start=source.indexOf('this.registerBack?.(',source.indexOf('struct OrcaTaskDetail'))
+  const register=source.slice(start,source.indexOf(';',start)+1)
+  const Detail=Function(stripTypeScriptTypes('class Detail { bind(){'+register+'}'+pageMethod('TaskPage','handleFolderBack')+'}')+';return Detail')()
+  const actions=[]
+  const detail=Object.assign(new Detail(),{
+    registerBack(handler){this.back=handler},aux:{content:'folder'},closeCollaborationWorkerSheet:()=>false,
+    workerVisible:()=>false,partnerKind:()=>'',leadVisible:()=>true,
+    leadComposerBack:()=>{if(actions.length)return false;actions.push('overlay');return true},
+    folderBack:()=>actions.push('folder')
+  })
+  detail.bind()
+  detail.back()
+  assert.deepEqual(actions,['overlay'])
+  detail.back()
+  assert.deepEqual(actions,['overlay','folder'])
+})

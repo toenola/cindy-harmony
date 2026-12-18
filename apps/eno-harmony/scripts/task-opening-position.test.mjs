@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const dir = new URL('../entry/src/main/ets/pages/', import.meta.url)
 const source = readFileSync(new URL('TaskPage.ets', dir),'utf8')
-const methods = ['restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon'].map(name => {
+const methods = ['mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon'].map(name => {
   const i = source.indexOf('  private ' + name + '(')
   assert.notEqual(i,-1)
   return source.slice(i,source.indexOf('\n  }',i)+4)
@@ -12,15 +12,15 @@ const methods = ['restoreReadingFollow','positionMessagesAfterRefresh','position
 const retention=readFileSync(new URL('../core/messages/MessageRetentionPolicy.ets',dir),'utf8')
 const protectedRow=retention.slice(retention.indexOf('export function isProtectedMessageRow'),retention.indexOf('export function hasProtectedMessageRow')).replace('export ','')
 const positions = protectedRow+readFileSync(new URL('TaskReadingPosition.ets',dir),'utf8').replace(/^import .*\n/gm,'').replace(/^export /gm,'')
-const {Page,RecentTaskReadingPositions,taskReadingTail} = Function('residentPaneAllowsPositioning','firstVisibleMessageRenderIndex','ScrollAlign','LengthMetrics','setTimeout','TouchType','historyWorkSummary','readStr','readNum',stripTypeScriptTypes(source.match(/const MESSAGE_LIST_TOP_PADDING = [0-9]+;/)[0]+positions+'\nclass Page {'+methods+'}')+';return {Page,RecentTaskReadingPositions,taskReadingTail}')(
-  (active,pending)=>active&&!pending,(_header,start)=>start,{START:'start'},{vp:y=>y},fn=>fn(),{Down:'down',Move:'move',Up:'up'},
+const {Page,RecentTaskReadingPositions,taskReadingTail} = Function('ScrollState','ScrollSource','residentPaneAllowsPositioning','firstVisibleMessageRenderIndex','ScrollAlign','LengthMetrics','setTimeout','TouchType','historyWorkSummary','readStr','readNum',stripTypeScriptTypes(source.match(/const MESSAGE_LIST_TOP_PADDING = [0-9]+;/)[0]+positions+'\nclass Page {'+methods+'}')+';return {Page,RecentTaskReadingPositions,taskReadingTail}')(
+  {Idle:0},{SCROLLER:6,SCROLLER_ANIMATION:7},(active,pending)=>active&&!pending,(_header,start)=>start,{START:'start'},{vp:y=>y},fn=>fn(),{Down:'down',Move:'move',Up:'up'},
   row=>row.agentMeta?.historyWork??{},(row,key)=>row[key]??'',(row,key,fallback)=>row[key]??fallback)
 const scrollState = readFileSync(new URL('TaskScrollState.ets', dir), 'utf8')
 const SendTailFollow = Function(stripTypeScriptTypes(scrollState.slice(scrollState.indexOf('export class SendTailFollow')).replace('export ', '')) + ';return SendTailFollow')()
 const tailOf = rows => taskReadingTail(rows.map(row=>typeof row==='string'?{id:row,clientId:row}:row))
 function page(cache, rows, visit=1) {
   const p=new Page(), moves=[]
-  Object.assign(p,{sendTail:new SendTailFollow(),paneActive:true,items:rows,readingPosition:cache.open('account','device','task',visit,'lead'),initialScrollGeneration:1,followScrollGeneration:0,
+  Object.assign(p,{readMessageListMounted:true,tableColumnWidthCache:new Map(),sendTail:new SendTailFollow(),paneActive:true,items:rows,readingPosition:cache.open('account','device','task',visit,'lead'),initialScrollGeneration:1,followScrollGeneration:0,
     sessionOpenResolved:false,initialScrolled:false,followingLatest:true,visibleStartIndex:0,visibleEndIndex:1,
     messageListTopGap:()=>16,renderAnchorKey:row=>row,renderItemIndexContainingAnchor:key=>p.items.indexOf(key),renderListIndex:i=>i,
     bottomSentinelListIndex:()=>p.items.length,attemptAutoLoadEarlier:()=>{},followLatestSoon:()=>moves.push(p.items.at(-1)),listScroller:{getItemRect:()=>({y:-10}),scrollToIndex:i=>moves.push(p.items[i])}})
@@ -483,4 +483,52 @@ test('confirmed page repositions a cached long reply if its index or latest turn
     p.positionMessagesAfterRefresh(items.length>2,cached)
     assert.deepEqual(moves,items===cached?[]:[items.at(-1)])
   }
+})
+
+test('unmounted or unbound list restores the saved inline offset exactly once on appearance',()=>{
+  for(const mounted of [false,true]){
+    const {p,moves}=page(new RecentTaskReadingPositions(),history)
+    Object.assign(p.readingPosition,{anchor:'old',offset:-800})
+    Object.assign(p,{restoreReadingPending:true,readMessageListMounted:mounted})
+    p.listScroller.getItemRect=()=>{assert.ok(mounted);throw Object.assign(new Error(),{code:100004})}
+    p.positionOpeningMessages()
+    assert.deepEqual(moves,[])
+    p.listScroller.getItemRect=()=>({y:-100,height:1500})
+    p.listScroller.scrollBy=(_,y)=>moves.push(y)
+    p.mountReadingList()
+    p.mountReadingList()
+    assert.deepEqual(moves,[700])
+  }
+})
+
+test('same-width reply growth changes the scaling baseline and only user scrolling abandons it',()=>{
+  const {p,moves}=page(new RecentTaskReadingPositions(),history)
+  Object.assign(p,{followingLatest:false,messageAreaWidth:500,messageAreaHeight:600})
+  Object.assign(p.readingPosition,{anchor:'old',offset:-800,rowHeight:1500,width:500})
+  const rect={height:3000,y:-800}
+  p.listScroller.getItemRect=()=>rect
+  p.listScroller.scrollBy=(_,delta)=>moves.push(delta)
+  p.updateReadingHeight()
+  rect.height=3300
+  p.handleMessageAreaChange({},{width:460,height:600})
+  p.handleReadingScroll(1,6)
+  rect.height=3600
+  p.handleMessageAreaChange({},{width:420,height:600})
+  p.handleReadingScroll(2,1)
+  p.handleMessageAreaChange({},{width:380,height:600})
+  assert.deepEqual(moves,[80,160])
+})
+
+test('keyboard dismissal rechecks anchored replies and width changes preserve bottom intent',()=>{
+  const {p,moves}=page(new RecentTaskReadingPositions(),[{key:'answer'}])
+  Object.assign(p,{initialScrolled:true,anchoredReplyKey:'answer',messageAreaWidth:500,messageAreaHeight:600,latestAnchorableReply:()=>0})
+  p.handleMessageAreaChange({},{width:500,height:350})
+  p.handleMessageAreaChange({},{width:450,height:350})
+  assert.equal(p.anchoredReplyKey,'answer')
+  assert.equal(moves.length,0)
+  p.handleMessageAreaChange({},{width:450,height:600})
+  assert.equal(moves.length,1)
+  p.handleMessageAreaChange({},{width:400,height:600})
+  assert.equal(p.explicitReplyBottomKey,'answer')
+  assert.equal(moves.length,2)
 })
