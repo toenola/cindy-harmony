@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v163_switch_panel", "value": "패널 전환"},
     {"name": "v163_panel", "value": "사이드 패널"},
     {"name": "v162_push_key", "value": "푸시 서비스 공개 키"},
     {"name": "v162_push_missing", "value": "중계 서버에 푸시가 설정되지 않았습니다."},

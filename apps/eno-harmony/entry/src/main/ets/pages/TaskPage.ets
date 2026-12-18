@@ -822,8 +822,7 @@ export struct TaskPageContent {
   @StorageProp(QUESTION_FILTER_MINE_KEY) private questionMineOnly: boolean = false;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private systemBarColorMode: number = -1;
 
-  private taskSystemBarStyle(): window.SystemBarStyle | undefined {
-    if (!this.paneActive) return undefined;
+  private taskSystemBarStyle(): window.SystemBarStyle {
     // TaskList also hosts detail-only layouts, so isEmbedded() is not a full-screen test.
     // Every visible task pane uses the same theme foreground in both HDS scroll states.
     return { statusBarContentColor: statusBarForeground(this.systemBarColorMode) };
@@ -9958,8 +9957,8 @@ export struct TaskPageContent {
         scopeActive: (): boolean => this.memoryEntryScopeActive(),
         onClose: (): void => { this.memoryEntry = undefined; } })
         .onAppear(() => this.clearFocusForPaneSheet())
-    } else if (!this.fullScreenInput && this.activePaneSheet() === 'composer') {
-      this.composerControlsSheet()
+    } else if (this.activePaneSheet() === 'composer') {
+      if (!this.fullScreenInput) { this.composerControlsSheet() }
     } else if (this.activePaneSheet() === 'worker-create') {
       BoundWorkerSheet({ binding: this.workerSheetBinding((): void => { this.workerCreateOpen = false; }),
         keyboardInset: this.paneKeyboardInset })
@@ -10237,7 +10236,7 @@ export struct TaskPageContent {
       if (this.shareSelectionActive) {
         this.shareSelectionHeader()
       } else if (this.collabEmbedded) {
-        this.collabHeader()
+        if (this.paneActive) { this.collabHeader() }
       } else {
         this.taskHeader()
       }
@@ -19613,7 +19612,7 @@ export struct OrcaTaskDetail {
   @Prop @Watch('layoutChanged') allowSideBySide: boolean = false;
   onBack: (() => void) | undefined = undefined;
   onCompanionDeleted?: () => void;
-  onAuxPaneChange?: (open: boolean, expanded: boolean) => void;
+  onAuxPaneChange?: (open: boolean, expanded: boolean, content: string) => void;
   registerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @Prop @Watch('restoreSplitPresentation') initialPresentation?: TaskSplitDetailPresentation;
   registerSplitDetail?: (detail: OrcaTaskDetail | undefined) => void;
@@ -19836,7 +19835,7 @@ export struct OrcaTaskDetail {
       if (!this.updateRole()) void this.refreshWorkers();
       this.restoreSplitPresentation();
       if (this.pendingPartner === 'topics' && this.topicBot) this.restorePartner();
-      this.onAuxPaneChange?.(!!this.aux.content, this.aux.expanded);
+      this.onAuxPaneChange?.(!!this.aux.content, this.aux.expanded, this.aux.content);
     }
   }
 
@@ -19957,7 +19956,7 @@ export struct OrcaTaskDetail {
       this.partnerRequest++;
     }
     this.aux = next;
-    this.onAuxPaneChange?.(!!next.content, next.expanded);
+    this.onAuxPaneChange?.(!!next.content, next.expanded, next.content);
   }
 
   private expandAux(): void {
@@ -20408,7 +20407,7 @@ export struct OrcaTaskDetail {
           onAction: (): void => { this.sessionsMenuOpen = true; } })
           .bindMenu(this.sessionsMenuOpen, this.sessionChoices, uiMenuOptions(() => { this.sessionsMenuOpen = false; }))
       }
-      UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: this.label('v163_panel'),
+      UiIconButton({ glyph: $r('sys.symbol.square_stack_3d'), label: this.label('v163_switch_panel'),
         floating: true, onAction: (): void => { this.panelMenuOpen = true; } })
         .bindMenu(this.panelMenuOpen, this.panelChoices, uiMenuOptions(() => { this.panelMenuOpen = false; }))
     }.width('100%').padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
@@ -20442,8 +20441,8 @@ export struct OrcaTaskDetail {
     }, (target: FolderTarget): string => JSON.stringify(target))
   }
 
-  private panelSystemBarStyle(): window.SystemBarStyle | undefined {
-    return this.paneActive ? { statusBarContentColor: statusBarForeground(this.systemBarColorMode) } : undefined;
+  private panelSystemBarStyle(): window.SystemBarStyle {
+    return { statusBarContentColor: statusBarForeground(this.systemBarColorMode) };
   }
 
   @Builder

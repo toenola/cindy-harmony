@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v163_switch_panel", "value": "Bereich wechseln"},
     {"name": "v163_panel", "value": "Seitenleiste"},
     {"name": "v162_push_key", "value": "Öffentlicher Schlüssel des Push-Dienstes"},
     {"name": "v162_push_missing", "value": "Push ist auf dem Relay noch nicht eingerichtet."},

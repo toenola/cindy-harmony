@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v163_switch_panel", "value": "Alternar painel"},
     {"name": "v163_panel", "value": "Painel lateral"},
     {"name": "v162_push_key", "value": "Chave pública do serviço push"},
     {"name": "v162_push_missing", "value": "O relay ainda não está configurado para notificações."},

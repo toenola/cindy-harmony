@@ -144,6 +144,7 @@ import {
   TASK_SPLIT_HANDOFF_PARAM,
   taskSplitDrag,
 } from './TaskSplitLayout';
+import { TaskAuxPaneState } from './TaskAuxPaneState';
 import { readTaskWindowMetrics, TaskWindowMetrics } from './TaskWindowMetrics';
 import { taskViewportSideInset } from './TaskWindowSideInsets';
 import {
@@ -393,7 +394,7 @@ struct TaskListPage {
   private lastSideAvoidance: string = '';
   @State private viewportOriginY: number = 0;
   @State private windowMetrics: TaskWindowMetrics = new TaskWindowMetrics();
-  @State private expandedAuxByPane: Map<string, boolean> = new Map();
+  @State private auxByPane: Map<string, TaskAuxPaneState> = new Map();
   private windowStatusListening: boolean = false;
   @State requestedListPaneWidth: number = 0;
   /**
@@ -482,7 +483,7 @@ struct TaskListPage {
   private keyboardHeightListener: (height: number) => void = (height: number): void => {
     // 输入法出现时 ArkUI 可能按当前焦点重新应用页面级避让。展开分栏与窄屏新建草稿
     // 都由业务内容消费一次键盘高度，避免系统 OFFSET 只托起光标却遮住 Composer 工具栏。
-    if (this.paneLayout().mode !== 'single' || this.newSessionDraftOpen) {
+    if (this.manualKeyboardAvoidance()) {
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
     }
     this.keyboardHeight = Math.max(0, this.getUIContext().px2vp(height));
@@ -664,7 +665,7 @@ struct TaskListPage {
     this.pluginIconGeneration++;
     this.compactDetailOpen = false;
     this.residentPanes = [];
-    this.expandedAuxByPane.clear();
+    this.auxByPane.clear();
     this.taskListReconcileGeneration += 1;
     this.cancelTaskSearch();
     for (const unsubscribe of this.unsubs) {
@@ -1028,8 +1029,7 @@ struct TaskListPage {
     const width = Math.max(0, this.viewportWidth - left - this.foregroundRightInset());
     const detailOpen = this.selectedTaskKey().length > 0 && (this.wideLayout || this.compactDetailOpen)
       && !this.newSessionDraftOpen && !this.usageOpen;
-    const expanded = detailOpen && this.moduleRequest === null ? this.expandedAuxByPane.get(residentTaskPaneKey(
-      this.residentAccountEpoch, this.selectedSessionDeviceId, this.selectedSessionId)) : undefined;
+    const aux = detailOpen ? this.selectedAux() : undefined;
     return taskPaneLayout({
       safeWidth: m.windowWidth > 0 ? Math.min(width, m.safeWidth) : width,
       safeHeight: m.safeHeight,
@@ -1040,9 +1040,9 @@ struct TaskListPage {
       aboveCrease: m.creaseTop - m.topInset,
       belowCrease: m.windowHeight - m.bottomInset - m.creaseBottom,
       detailOpen: detailOpen || (this.wideLayout && this.moduleRequest !== null),
-      auxOpen: expanded !== undefined,
+      auxOpen: aux !== undefined,
       auxListShown: this.auxListKey === this.selectedTaskKey(),
-      auxExpanded: expanded,
+      auxExpanded: aux?.expanded,
       listCollapsed: this.listPaneCollapsed,
       listFullscreen: this.listPaneFullscreen && !this.newSessionDraftOpen,
       requestedListWidth: this.dividerPreviewWidth || this.requestedListPaneWidth,
@@ -1108,8 +1108,18 @@ struct TaskListPage {
       bottom - this.viewportOriginY - this.foregroundY()));
   }
 
+  private selectedAux(): TaskAuxPaneState | undefined {
+    if (this.moduleRequest !== null || this.newSessionDraftOpen || this.usageOpen) return undefined;
+    return this.auxByPane.get(residentTaskPaneKey(this.residentAccountEpoch,
+      this.selectedSessionDeviceId, this.selectedSessionId));
+  }
+
+  private manualKeyboardAvoidance(): boolean {
+    return this.paneLayout().mode !== 'single' || this.newSessionDraftOpen || this.selectedAux()?.content === 'composer';
+  }
+
   private updateKeyboardAvoidance(): void {
-    if (this.paneLayout().mode !== 'single' || this.newSessionDraftOpen) {
+    if (this.manualKeyboardAvoidance()) {
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
       void this.observeKeyboardHeight();
       return;
@@ -1200,7 +1210,8 @@ struct TaskListPage {
   }
 
   private detailKeyboardInset(): number {
-    return this.isListSearchInputActive() ? 0 : this.splitKeyboardInset();
+    return this.isListSearchInputActive() ? 0 : taskDetailKeyboardInset(this.paneLayout(),
+      this.foregroundKeyboardInset(), this.selectedAux()?.content === 'composer');
   }
 
   private isListSearchInputActive(): boolean {
@@ -1302,7 +1313,7 @@ struct TaskListPage {
     if (this.pageActive) this.restoreTeammateView();
     this.compactDetailOpen = false;
     this.residentPanes = [];
-    this.expandedAuxByPane.clear();
+    this.auxByPane.clear();
     this.residentSessionStatuses.clear();
     this.selectedSessionDeviceId = '';
     this.selectedSessionId = '';
@@ -3822,7 +3833,7 @@ struct TaskListPage {
             if (handler) this.residentBackHandlers.set(pane.key, handler);
             else {
               this.residentBackHandlers.delete(pane.key);
-              this.expandedAuxByPane.delete(pane.key);
+              this.auxByPane.delete(pane.key);
               const presentation = this.routePresentation;
               if (presentation !== undefined && pane.key === residentTaskPaneKey(
                 presentation.accountEpoch, presentation.deviceId, presentation.sessionId,
@@ -3837,13 +3848,13 @@ struct TaskListPage {
             this.compactDetailOpen = false;
             this.setSelectedTask('', '', '');
           },
-          onAuxPaneChange: (open: boolean, expanded: boolean): void => {
+          onAuxPaneChange: (open: boolean, expanded: boolean, content: string): void => {
             const selected = this.paneSelected(pane) && !this.usageOpen;
             const wasVisible = selected && this.listPaneShown();
             uiAnimateState(this.getUIContext(), () => {
-              if (open) this.expandedAuxByPane.set(pane.key, expanded);
+              if (open) this.auxByPane.set(pane.key, new TaskAuxPaneState(content, expanded));
               else {
-                this.expandedAuxByPane.delete(pane.key);
+                this.auxByPane.delete(pane.key);
                 if (selected) this.auxListKey = '';
               }
             });
@@ -3856,7 +3867,7 @@ struct TaskListPage {
           },
           compactDetail: this.compactDetailOpen,
           showListToggle: this.paneLayout().mode !== 'single' && (this.paneLayout().canToggleAuxList
-            || (!this.expandedAuxByPane.has(pane.key) && this.listPaneCollapsed)),
+            || (!this.auxByPane.has(pane.key) && this.listPaneCollapsed)),
           onCompactBack: (): void => this.toggleListPane(),
           allowSideBySide: this.paneLayout().allowSideBySide,
           paneSessionId: pane.sessionId,

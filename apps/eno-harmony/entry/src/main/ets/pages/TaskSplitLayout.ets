@@ -252,10 +252,9 @@ export function taskSplitDrag(layout: TaskPaneLayout, startWidth: number, deltaX
 
 /**
  * 展开屏键盘只占用详情栏的可用高度；列表栏仍保持全高并由键盘覆盖。
- * 窄屏继续交给系统的页面级键盘避让处理。
  */
-export function taskDetailKeyboardInset(layout: TaskPaneLayout, keyboardHeight: number): number {
-  if (layout.mode === 'single') return 0;
+export function taskDetailKeyboardInset(layout: TaskPaneLayout, keyboardHeight: number, fullScreenInput: boolean = false): number {
+  if (layout.mode === 'single' && !fullScreenInput) return 0;
   if (!Number.isFinite(keyboardHeight) || keyboardHeight <= 0) return 0;
   return keyboardHeight;
 }
