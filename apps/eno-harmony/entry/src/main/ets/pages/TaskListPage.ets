@@ -256,6 +256,7 @@ struct TaskListPage {
   @State @Watch('usageCardScopeChanged') selectedDeviceId: string = '';
   @State private activeUsageCardId: string = '';
   @State private projectFolderMenuKey: string = '';
+  private projectFolderBack?: () => void;
   @State private projectFolderOpen: boolean = false;
   @State private projectFolderDevice: string = '';
   @State private projectFolderRoot: string = '';
@@ -701,7 +702,7 @@ struct TaskListPage {
   }
 
   onBackPress(): boolean {
-    if (this.projectFolderOpen) { this.projectFolderOpen = false; return true; }
+    if (this.projectFolderOpen) { this.projectFolderBack?.(); return true; }
     if (this.bulkMoreOpen) { this.bulkMoreOpen = false; return true; }
     if (this.moduleRequest !== null) {
       if (this.moduleBack?.()) return true;
@@ -1733,6 +1734,7 @@ struct TaskListPage {
       WorkdirBrowser({
         device: this.projectFolderDevice,
         workdir: this.projectFolderRoot,
+        registerBack: (handler): void => { this.projectFolderBack = handler; },
         paneGlass: true,
         close: (): void => { this.projectFolderOpen = false; },
       })
@@ -3885,6 +3887,7 @@ struct TaskListPage {
             && (this.splitLayoutEnabled() || this.compactDetailOpen),
           paneComposerBottomInset: this.detailComposerBottomInset(),
           paneKeyboardInset: this.detailKeyboardInset(),
+          folderBottomInset: this.horizontalFoldRegionUsable() && !this.foldUsesLowerRegion() ? 0 : this.windowMetrics.bottomInset,
         })
           .width('100%')
           .height('100%')
