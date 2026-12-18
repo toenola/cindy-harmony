@@ -1734,8 +1734,6 @@ struct TaskListPage {
         device: this.projectFolderDevice,
         workdir: this.projectFolderRoot,
         paneGlass: true,
-        deviceName: this.devices.find((peer: PresenceSnapshot): boolean =>
-          peer.deviceId === this.projectFolderDevice)?.deviceName ?? '',
         close: (): void => { this.projectFolderOpen = false; },
       })
     }

@@ -1,11 +1,14 @@
 import { SURFACE_GRID_GAP } from '../../components/common/UiSurfaceTokens';
 import { GlassCard } from '../../components/common/GlassCard';
-import { ModelProviderGroupHeading } from '../../components/model-picker/ModelProviderGroupHeading';
+import { FloatingGlass, StatusSurface } from '../../components/common/UiSurfaceModifiers';
+import { statusBarForeground } from '../../core/SystemBarAppearance';
+import { UI_COLOR_MODE_STORAGE_KEY } from '../../components/UiKit';
+import { BlurStrategy, HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { KeyCode } from '@kit.InputKit';
 import { UiActionButton, UiIconButton } from '../../components/common/UiActions';
 import { UiCard } from '../../components/common/UiList';
 import { image } from '@kit.ImageKit';
-import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { SymbolGlyphModifier, LengthMetrics, window, uiMaterial } from '@kit.ArkUI';
 import { WorkdirAnnotation } from './WorkdirAnnotation';
 import { WorkdirModelLease, stageWorkdirModel } from '../../core/files/WorkdirModel';
 import { WorkdirModelView } from './WorkdirModelView';
@@ -28,7 +31,7 @@ import { MdBlock, parseMarkdown } from '../../core/messages/MarkdownParser';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiToast } from '../../components/common/UiOverlay';
 import { UI_FONT_CHART_LABEL, UI_FONT_LIST_TITLE, UI_FONT_TITLE_S, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_ICON_SIZE_STANDARD, UI_TOUCH_TARGET_MIN, UI_RADIUS_CONTENT, UI_ICON_CLICK_EFFECT, UI_LIST_CLICK_EFFECT, UI_RADIUS_CONTROL, UI_RADIUS_PILL } from '../../components/UiKit';
-import { localDateLabel } from '../../core/HarmonyStrings';
+import { localDateLabel, harmonyV12String } from '../../core/HarmonyStrings';
 import { AppServices } from '../../core/AppServices';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { WorkdirEntry, WorkdirReadFence, WorkdirRequest, WorkdirWatchDebounce, workdirEntries, workdirListRequest, workdirName, workdirParent } from '../../core/files/WorkdirFiles';
@@ -36,7 +39,6 @@ import { WorkdirEntry, WorkdirReadFence, WorkdirRequest, WorkdirWatchDebounce, w
 /** 网格里每个条目的视觉框：文件夹图标、文件图标、内容摘要卡片和图片缩略图都占同样大小，保证对齐。 */
 const THUMB_WIDTH = 76;
 const THUMB_HEIGHT = 96;
-/** 标题栏左右两侧等宽（右侧胶囊放两个 44vp 图标按钮），保证标题居中。 */
 
 /** 文件大小：与 iOS 一致，1 位小数（≥100 取整），如 2.1 KB、7.0 KB、128 KB。 */
 function workdirSizeLabel(bytes: number): string {
@@ -49,13 +51,22 @@ function workdirSizeLabel(bytes: number): string {
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
+@Builder
+function emptyWorkdirAction() {
+}
+
 @Component
 export struct WorkdirBrowser {
   @Prop paneGlass: boolean = false;
   @Prop panelEmbedded: boolean = false;
   @Prop device: string = '';
   @Prop workdir: string = '';
-  @Prop deviceName: string = '';
+  @Prop showPanelBack: boolean = false;
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private systemBarColorMode: number = -1;
+  @BuilderParam panelMark: () => void = emptyWorkdirAction;
+  @BuilderParam panelSwitch: () => void = emptyWorkdirAction;
+  leavePanel: () => void = (): void => {};
+  @State private statsHeight: number = 0;
   @Prop initialFile: string = '';
   private initialFilePending: boolean = true;
   @Prop initialPath: string = '';
@@ -85,7 +96,6 @@ export struct WorkdirBrowser {
   @State private matches: WorkdirEntry[] = [];
   @State private loading: boolean = false;
   @State private error: string = '';
-  @State private watching: boolean = false;
   @State private listMode: boolean = false;
   @State private sort: string = 'name';
   @State private searching: boolean = false;
@@ -225,7 +235,6 @@ export struct WorkdirBrowser {
 
   private resetWatch(want: boolean): void {
     const epoch = ++this.epoch;
-    this.watching = false;
     this.watchDirty = false;
     this.watchDebounce.cancel();
     clearTimeout(this.watchTimer);
@@ -241,7 +250,6 @@ export struct WorkdirBrowser {
       if (!want || epoch !== this.epoch || !this.current()) return;
       this.watchScope = services.moduleScope;
       await services.subscribeWorkdir(device, root, () => epoch === this.epoch && this.current());
-      if (epoch === this.epoch && this.current()) this.watching = true;
     }).catch((): void => {});
   }
 
@@ -1142,32 +1150,39 @@ export struct WorkdirBrowser {
     }
     else if (this.searching) { this.searching = false; ++this.searchSeq; }
     else if (this.path) this.go(workdirParent(this.path));
+    else if (this.panelEmbedded) this.leavePanel();
     else this.close();
+  }
+
+  private headerTitle(): string {
+    const name = this.preview?.name ?? workdirName(this.path || this.workdir);
+    return harmonyV12String(getContext(this), 'task_detail_folder') + ' · ' + name;
   }
 
   /** 左侧返回 / 关闭和路径标题，右侧保留搜索与更多。 */
   @Builder
   header() {
     Row() {
-      if (!this.panelEmbedded || !this.atRoot()) {
-        UiIconButton({ label: this.atRoot() ? '关闭' : '返回',
-          glyph: this.atRoot() ? $r('sys.symbol.xmark') : $r('sys.symbol.chevron_left'),
+      if (!this.panelEmbedded || this.showPanelBack || !this.atRoot()) {
+        UiIconButton({ label: !this.panelEmbedded && this.atRoot() ? '关闭' : '返回', floating: this.panelEmbedded,
+          glyph: !this.panelEmbedded && this.atRoot() ? $r('sys.symbol.xmark') : $r('sys.symbol.chevron_left'),
           onAction: () => this.back() })
       }
+      this.panelMark()
       Column({ space: 2 }) {
         if (this.preview !== null) {
-          Text(this.preview?.name ?? '')
-            .fontSize(UI_FONT_LIST_TITLE)
-            .fontWeight(FontWeight.Medium)
+          Text(this.headerTitle())
+            .fontSize(this.panelEmbedded ? UI_FONT_TITLE_S : UI_FONT_LIST_TITLE)
+            .fontWeight(this.panelEmbedded ? FontWeight.Bold : FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         } else {
           Button({ type: ButtonType.Normal }) {
             Row({ space: UI_SPACE_TIGHT }) {
-              Text(workdirName(this.path || this.workdir))
-                .fontSize(UI_FONT_LIST_TITLE)
-                .fontWeight(FontWeight.Medium)
+              Text(this.headerTitle())
+                .fontSize(this.panelEmbedded ? UI_FONT_TITLE_S : UI_FONT_LIST_TITLE)
+                .fontWeight(this.panelEmbedded ? FontWeight.Bold : FontWeight.Medium)
                 .fontColor($r('app.color.text_primary'))
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1183,7 +1198,7 @@ export struct WorkdirBrowser {
           .padding({ right: UI_SPACE_TIGHT })
           .borderRadius(UI_RADIUS_PILL)
           .clickEffect(UI_ICON_CLICK_EFFECT)
-          .accessibilityText(workdirName(this.path || this.workdir))
+          .accessibilityText(this.headerTitle())
           .onClick((): void => {
             uiOverlayTrace('workdir-path', 'open');
             this.headerMenu = 'path';
@@ -1191,13 +1206,6 @@ export struct WorkdirBrowser {
           .bindMenu(this.headerMenu === 'path', this.pathMenu(),
             uiMenuOptions((): void => { if (this.headerMenu === 'path') this.headerMenu = ''; }, Placement.Bottom,
               'workdir-path'))
-          if (!this.panelEmbedded) {
-            Text((this.deviceName || this.device) + ' · 工作目录')
-              .fontSize(UI_FONT_CAPTION)
-              .fontColor($r('app.color.text_secondary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
         }
       }
       .layoutWeight(1)
@@ -1206,9 +1214,9 @@ export struct WorkdirBrowser {
       Row() {
         if (this.preview === null && !this.drawing) {
           Row() {
-            UiIconButton({ label: '搜索', glyph: $r('sys.symbol.magnifyingglass'),
+            UiIconButton({ label: '搜索', floating: this.panelEmbedded, glyph: $r('sys.symbol.magnifyingglass'),
               onAction: (): void => { this.searching = !this.searching; this.search(); } })
-            UiIconButton({ label: '更多', glyph: $r('sys.symbol.more'),
+            UiIconButton({ label: '更多', floating: this.panelEmbedded, glyph: $r('sys.symbol.more'),
               onAction: (): void => {
                 uiOverlayTrace('workdir-more', 'open');
                 this.headerMenu = 'more';
@@ -1224,16 +1232,26 @@ export struct WorkdirBrowser {
           }
         }
       }
-      .justifyContent(FlexAlign.End)
+      .justifyContent(FlexAlign.End).flexShrink(0)
+      this.panelSwitch()
     }
     .width('100%')
-    .constraintSize({ minHeight: 60 })
+    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
   }
 
   /** 预览底部、搜索切换等文字操作：中性胶囊，44vp 高。 */
   @Builder
   pillButton(label: ResourceStr, enabled: boolean, action: () => void) {
     UiActionButton({ label: label, actionEnabled: enabled, onAction: action })
+  }
+
+  private showStats(): boolean {
+    return !this.searching && this.preview === null && !this.drawing && this.entries.length > 0;
+  }
+
+  private statsInset(): number {
+    return this.showStats() ? this.statsHeight + UI_SPACE_INLINE * 2 : 0;
   }
 
   @Builder
@@ -1250,6 +1268,7 @@ export struct WorkdirBrowser {
           ListItem() { this.item(row, true) }
         }, (row: WorkdirEntry): string => row.path + ':' + row.line + ':' + row.modified)
       }.width('100%').layoutWeight(1).cachedCount(5)
+        .contentEndOffset(this.statsInset())
         .divider({ strokeWidth: 0.5, color: $r('app.color.border'), startMargin: 52 })
     } else {
       Grid() {
@@ -1259,19 +1278,24 @@ export struct WorkdirBrowser {
                 this.thumbnailVisible(row, visible && ratio >= 0.25);
               })
         }, (row: WorkdirEntry): string => row.path + ':' + row.modified)
+        if (this.showStats()) {
+          GridItem() { Row() {} }
+            .columnStart(0).columnEnd(this.columns - 1).height(this.statsInset())
+        }
       }.columnsTemplate('1fr '.repeat(this.columns).trim())
         .rowsGap(this.paneGlass ? SURFACE_GRID_GAP : 8)
         .columnsGap(this.paneGlass ? SURFACE_GRID_GAP : 0)
         .padding(this.paneGlass ? SURFACE_GRID_GAP : 0)
         .clip(!this.paneGlass).width('100%').layoutWeight(1).cachedCount(5)
     }
-    }.layoutWeight(1).width('100%')
+    }.height('100%').width('100%')
       .onRefreshing((): void => { void this.pullRefresh(); })
   }
 
-  build() {
+  @Builder
+  browserBody() {
     Column({ space: 8 }) {
-      this.header()
+      if (!this.panelEmbedded) this.header()
       if (this.drawing) {
         WorkdirAnnotation({ source: this.drawingImage, pixelWidth: this.drawingWidth, pixelHeight: this.drawingHeight,
           cancel: (): void => this.closeDrawing(),
@@ -1311,30 +1335,72 @@ export struct WorkdirBrowser {
         if (this.error) {
           Text(this.error).fontColor($r('app.color.text_secondary')).onClick((): void => { void this.reload(); })
         }
-        if (this.paneGlass) {
-          ModelProviderGroupHeading({ title: this.deviceName || this.device })
-          if (this.listMode || this.searching) {
-            Column() {
-              GlassCard({ fillHeight: true }) { this.directoryListing() }
-            }.width('100%').layoutWeight(1)
+        Stack({ alignContent: Alignment.Bottom }) {
+          if (this.paneGlass && (this.listMode || this.searching)) {
+            GlassCard({ fillHeight: true }) { this.directoryListing() }
           } else {
             this.directoryListing()
           }
-        } else {
-          this.directoryListing()
-        }
-        if (!this.searching) {
-          Text(this.entries.filter((row: WorkdirEntry): boolean => row.folder).length + ' 个文件夹、' +
-            this.entries.filter((row: WorkdirEntry): boolean => !row.folder).length + ' 个文件')
-            .fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-          Text(this.watching ? '已连接 · 即时同步' : '未启用即时同步')
-            .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-        }
+          if (this.showStats()) {
+            Text(this.entries.filter((row: WorkdirEntry): boolean => row.folder).length + ' 个文件夹、' +
+              this.entries.filter((row: WorkdirEntry): boolean => !row.folder).length + ' 个文件')
+              .fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+              .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
+              .attributeModifier(uiMaterial.isImmersiveMaterialSupported() ? new FloatingGlass() : new StatusSurface('turn'))
+              .margin({ bottom: UI_SPACE_INLINE })
+              .hitTestBehavior(HitTestMode.None)
+              .onAreaChange((_old: Area, next: Area): void => { this.statsHeight = Number(next.height); })
+          }
+        }.width('100%').layoutWeight(1)
       }
       this.downloadStatus()
-    }.width('100%').height('100%').padding(16)
+    }.width('100%').height('100%').padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE,
+      bottom: this.downloadPhase || this.downloadError ? UI_SPACE_INLINE : 0 })
       .onAreaChange((_old: Area, next: Area): void => {
         this.columns = Math.min(6, Math.max(3, Math.floor(Number(next.width) / 130)));
       })
+  }
+
+  private barStyle(): window.SystemBarStyle {
+    return { statusBarContentColor: statusBarForeground(this.systemBarColorMode) };
+  }
+
+  build() {
+    if (this.panelEmbedded) {
+      HdsNavigation() {
+        this.browserBody()
+      }
+      .titleBar({
+        enableComponentSafeArea: true,
+        style: {
+          scrollEffectOpts: {
+            enableScrollEffect: false,
+            scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
+            blurEffectiveStartOffset: LengthMetrics.vp(0),
+            blurEffectiveEndOffset: LengthMetrics.vp(20),
+          },
+          blurStrategy: BlurStrategy.ADAPTIVE,
+          thermoCtrl: true,
+          systemMaterialEffect: {
+            materialType: hdsMaterial.MaterialType.IMMERSIVE,
+            materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
+          },
+        },
+        content: {
+          title: { mainTitle: '' },
+          stackBuilder: (): void => this.header(),
+        },
+      })
+      .hideBackButton(true)
+      .hideToolBar(true)
+      .mode(NavigationMode.Stack)
+      .titleMode(HdsNavigationTitleMode.MINI)
+      .systemBarStyle(this.barStyle(), this.barStyle())
+      .width('100%')
+      .height('100%')
+      .backgroundColor(Color.Transparent)
+    } else {
+      this.browserBody()
+    }
   }
 }

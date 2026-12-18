@@ -20326,8 +20326,7 @@ export struct OrcaTaskDetail {
         else this.setAux(new TaskAuxPaneState('side'));
       }));
     if (this.aux.content === 'folder' || AppServices.instance.canReadWorkdir(this.paneDeviceId, this.rootPath)) entries.push(new PanelEntry('folder',
-      this.label('task_detail_folder'), $r('sys.symbol.folder'), (): void => this.leadContent?.showProjectActions(),
-      (): void => this.folderPanel()));
+      this.label('task_detail_folder'), $r('sys.symbol.folder'), (): void => this.leadContent?.showProjectActions()));
     entries.push(new PanelEntry('background', this.label('v163_bg_task'), $r('sys.symbol.clock_arrow_2_circlepath'),
       (): void => this.setAux(new TaskAuxPaneState('background')), (): void => this.backgroundPanel()));
     entries.push(new PanelEntry('composer', this.label('v163_composer_fullscreen'), $r('sys.symbol.square_and_pencil'),
@@ -20454,6 +20453,13 @@ export struct OrcaTaskDetail {
   }
 
   @Builder
+  panelSwitch() {
+    UiIconButton({ glyph: $r('sys.symbol.arrow_left_arrow_right'), label: this.label('v163_switch_panel'),
+      floating: true, onAction: (): void => { this.panelMenuOpen = true; } })
+      .bindMenu(this.panelMenuOpen, this.panelChoices, uiMenuOptions(() => { this.panelMenuOpen = false; }))
+  }
+
+  @Builder
   panelHeader() {
     Row({ space: UI_SPACE_INLINE }) {
       if (!this.sideBySide()) {
@@ -20468,9 +20474,7 @@ export struct OrcaTaskDetail {
           onAction: (): void => { this.sessionsMenuOpen = true; } })
           .bindMenu(this.sessionsMenuOpen, this.sessionChoices, uiMenuOptions(() => { this.sessionsMenuOpen = false; }))
       }
-      UiIconButton({ glyph: $r('sys.symbol.arrow_left_arrow_right'), label: this.label('v163_switch_panel'),
-        floating: true, onAction: (): void => { this.panelMenuOpen = true; } })
-        .bindMenu(this.panelMenuOpen, this.panelChoices, uiMenuOptions(() => { this.panelMenuOpen = false; }))
+      this.panelSwitch()
     }.width('100%').padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
   }
 
@@ -20484,8 +20488,10 @@ export struct OrcaTaskDetail {
     ForEach([this.folder], (target: FolderTarget) => {
       WorkdirBrowser({
         paneGlass: true, panelEmbedded: true, device: target.device, workdir: target.root,
-        deviceName: AppServices.instance.tasks.deviceList.find((peer: PresenceSnapshot): boolean =>
-          peer.deviceId === target.device)?.deviceName ?? '',
+        showPanelBack: !this.sideBySide(),
+        panelMark: (): void => { TaskAuxTypeMark({ glyph: $r('sys.symbol.folder') }) },
+        panelSwitch: (): void => this.panelSwitch(),
+        leavePanel: (): void => { this.returnToLead(); },
         initialPath: target.path, initialFile: target.file,
         close: (): void => this.setAux(new TaskAuxPaneState()),
         annotate: (bytes: ArrayBuffer): boolean => {
@@ -20616,7 +20622,9 @@ export struct OrcaTaskDetail {
   @Builder
   auxiliaryContent() {
     Stack() {
-      if (this.aux.content === 'features' || !!this.currentPanel()?.body || (this.aux.content === 'side' && !this.sideId)) {
+      if (this.aux.content === 'folder') {
+        this.folderPanel()
+      } else if (this.aux.content === 'features' || !!this.currentPanel()?.body || (this.aux.content === 'side' && !this.sideId)) {
         this.standalonePanel()
       }
       if (this.partnerKind()) {
