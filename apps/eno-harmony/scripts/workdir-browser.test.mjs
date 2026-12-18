@@ -187,18 +187,25 @@ test('split folder back dismisses a lead overlay before navigating the folder',(
 
 test('directory layout switches at the measured full title including its arrow and follows resizing', () => {
   const method = browser.match(/  onMeasureSize\([\s\S]*?\n  }/)[0];
-  const Title = Function(stripTypeScriptTypes('class Title {' + method + '}') + '\nreturn Title;')();
+  const Title = Function('UI_SPACE_TIGHT', 'UI_FONT_SECONDARY', 'UI_FONT_TITLE_S', 'UI_FONT_LIST_TITLE', 'FontWeight',
+    stripTypeScriptTypes('class Title {' + method + '}') + '\nreturn Title;')(4, '14fp', '20fp', '18fp', {});
   const title = new Title();
+  let parentWidth;
   const row = width => ({
     width,
     measure({ maxWidth }) {
-      this.rendered = Math.min(this.width, maxWidth);
+      this.rendered = Math.min(this.width, maxWidth, parentWidth);
       return { width: this.rendered, height: 24 };
     },
   });
   const full = row(216);
   const short = row(102);
+  title.getUIContext = () => ({
+    getMeasureUtils: () => ({ measureTextSize: () => ({ width: (full.width - 18) * 2.75 }) }),
+    fp2px: fp => fp * 2.75, px2vp: px => px / 2.75,
+  });
   const layout = maxWidth => {
+    parentWidth = maxWidth;
     const result = title.onMeasureSize({}, [full, short], { maxWidth });
     return [result.width, full.rendered, short.rendered];
   };
@@ -207,6 +214,9 @@ test('directory layout switches at the measured full title including its arrow a
   assert.deepEqual(layout(80), [80, 0, 80]);
   assert.deepEqual(layout(216), [216, 216, 0]);
   assert.deepEqual(layout(216), [216, 216, 0]);
+  full.width = 285.09;
+  assert.deepEqual(layout(227.27), [102, 0, 102]);
+  assert.deepEqual(layout(289.27), [285.09, 285.09, 0]);
   full.width = 248;
   assert.deepEqual(layout(216), [102, 0, 102]);
 });

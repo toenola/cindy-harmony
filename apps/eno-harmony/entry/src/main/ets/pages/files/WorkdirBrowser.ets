@@ -65,10 +65,15 @@ struct WorkdirTitle {
   @Prop panelEmbedded: boolean = false;
 
   onMeasureSize(_self: GeometryInfo, children: Measurable[], constraint: ConstraintSizeOptions): SizeResult {
-    const full = children[0].measure({ maxWidth: Number.MAX_SAFE_INTEGER });
-    if (full.width <= Number(constraint.maxWidth)) {
+    const context = this.getUIContext();
+    const text = context.getMeasureUtils().measureTextSize({
+      textContent: this.fullTitle, fontSize: this.panelEmbedded ? UI_FONT_TITLE_S : UI_FONT_LIST_TITLE,
+      fontWeight: this.panelEmbedded ? FontWeight.Bold : FontWeight.Medium,
+    });
+    const arrow = context.fp2px(parseFloat(UI_FONT_SECONDARY));
+    if (context.px2vp(Number(text.width) + arrow) + UI_SPACE_TIGHT <= Number(constraint.maxWidth)) {
       children[1].measure({ maxWidth: 0, maxHeight: 0 });
-      return full;
+      return children[0].measure(constraint);
     }
     children[0].measure({ maxWidth: 0, maxHeight: 0 });
     return children[1].measure(constraint);
@@ -87,9 +92,9 @@ struct WorkdirTitle {
         .fontColor($r('app.color.text_primary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .flexShrink(1)
+        .constraintSize({ maxWidth: "calc(100% - " + UI_FONT_SECONDARY + " - " + UI_SPACE_TIGHT + "vp)" })
       SymbolGlyph($r('sys.symbol.chevron_down'))
-        .fontSize(UI_FONT_SECONDARY)
+        .fontSize(UI_FONT_SECONDARY).flexShrink(0)
         .fontColor([$r('app.color.text_secondary')])
     }.clip(true).accessibilityLevel('no-hide-descendants')
   }
@@ -1400,10 +1405,12 @@ export struct WorkdirBrowser {
               .onAreaChange((_old: Area, next: Area): void => { this.statsHeight = Number(next.height); })
           }
         }.width('100%').layoutWeight(1)
-        .expandSafeArea([SafeAreaType.SYSTEM], this.listingBottom() > 0 ? [SafeAreaEdge.BOTTOM] : [])
       }
       this.downloadStatus()
-    }.width('100%').height('100%').padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE,
+    }.width('100%')
+      .height(this.panelEmbedded && !this.drawing && this.preview === null
+        ? 'calc(100% + ' + this.listingBottom() + 'vp)' : '100%')
+      .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE,
       bottom: this.downloadPhase || this.downloadError ? UI_SPACE_INLINE : 0 })
       .onAreaChange((_old: Area, next: Area): void => {
         this.columns = Math.min(6, Math.max(3, Math.floor(Number(next.width) / 130)));
@@ -1417,7 +1424,9 @@ export struct WorkdirBrowser {
   build() {
     if (this.panelEmbedded) {
       HdsNavigation() {
-        this.browserBody()
+        Stack({ alignContent: Alignment.Top }) {
+          this.browserBody()
+        }.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
       }
       .titleBar({
         enableComponentSafeArea: true,
