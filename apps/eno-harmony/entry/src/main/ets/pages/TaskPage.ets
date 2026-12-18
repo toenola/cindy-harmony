@@ -9738,6 +9738,8 @@ export struct TaskPageContent {
             Text(row.title || $r('app.string.link162_indexTitle')).fontSize(UI_FONT_ACTION_SMALL)
               .fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .fontColor(this.tabSelected(row) ? $r('app.color.accent') : $r('app.color.text_secondary')).flexShrink(1)
+              .constraintSize({ maxWidth: WORKER_TAB_MAX_WIDTH - 2 * UI_SPACE_INLINE - (this.tabSelected(row) ? UI_ICON_SIZE_COMPACT + 4 : 0)
+                - (this.partnerKind === 'workspace' ? UI_SPACE_INLINE + 4 : 0) })
           }.height(UI_TOUCH_TARGET_MIN).constraintSize({ maxWidth: WORKER_TAB_MAX_WIDTH })
           .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
           .backgroundColor(surfaceSelectionFill(this.tabSelected(row))).borderRadius(UI_RADIUS_PILL)
