@@ -1246,10 +1246,6 @@
       "value": "Reintentar"
     },
     {
-      "name": "v138_workers_empty",
-      "value": "Esperando al Worker"
-    },
-    {
       "name": "v138_lead",
       "value": "Lead de colaboración"
     },
@@ -1268,10 +1264,6 @@
     {
       "name": "v138_collapse",
       "value": "Ver menos"
-    },
-    {
-      "name": "v138_return_to_lead",
-      "value": "Worker de colaboración · Volver al Lead"
     },
     {
       "name": "v138_sort",
@@ -2555,6 +2547,7 @@
     {"name": "v163_composer_keep", "value": "Tu mensaje no se ha enviado. Al cerrar este panel se conservará en el cuadro de texto del chat."},
     {"name": "v163_composer_close", "value": "Cerrar"},
     {"name": "v163_composer_continue", "value": "Seguir escribiendo"},
+    {"name": "v163_composer_pending", "value": "Atiende primero las solicitudes pendientes de la conversación."},
     {"name": "v163_composer_fullscreen", "value": "Escribir en pantalla completa"},
     {
       "name": "v163_aux_collapse",
@@ -2567,10 +2560,6 @@
     {
       "name": "v142_side_create",
       "value": "Nueva conversación secundaria"
-    },
-    {
-      "name": "v142_side_return",
-      "value": "Volver a la tarea principal"
     },
     {
       "name": "v142_side_close",
@@ -5315,10 +5304,6 @@
     {
       "name": "v140_collab_split_widen",
       "value": "Ampliar panel de colaboración"
-    },
-    {
-      "name": "v140_collab_panel_expanded",
-      "value": "Desplegado"
     },
     {
       "name": "task_detail_ai_title",

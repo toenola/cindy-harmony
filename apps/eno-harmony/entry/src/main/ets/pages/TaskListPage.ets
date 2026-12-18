@@ -3855,7 +3855,8 @@ struct TaskListPage {
             else this.updateKeyboardAvoidance();
           },
           compactDetail: this.compactDetailOpen,
-          showListToggle: this.paneLayout().canToggleAuxList || (!this.expandedAuxByPane.has(pane.key) && this.listPaneCollapsed),
+          showListToggle: this.paneLayout().mode !== 'single' && (this.paneLayout().canToggleAuxList
+            || (!this.expandedAuxByPane.has(pane.key) && this.listPaneCollapsed)),
           onCompactBack: (): void => this.toggleListPane(),
           allowSideBySide: this.paneLayout().allowSideBySide,
           paneSessionId: pane.sessionId,

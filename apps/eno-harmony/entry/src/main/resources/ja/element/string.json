@@ -1246,10 +1246,6 @@
       "value": "再試行"
     },
     {
-      "name": "v138_workers_empty",
-      "value": "Worker を待機中"
-    },
-    {
       "name": "v138_lead",
       "value": "協同 Lead"
     },
@@ -1268,10 +1264,6 @@
     {
       "name": "v138_collapse",
       "value": "折りたたむ"
-    },
-    {
-      "name": "v138_return_to_lead",
-      "value": "協同 Worker · Lead に戻る"
     },
     {
       "name": "v138_sort",
@@ -2555,6 +2547,7 @@
     {"name": "v163_composer_keep", "value": "まだ送信していません。閉じても内容は会話の入力欄に残ります。"},
     {"name": "v163_composer_close", "value": "閉じる"},
     {"name": "v163_composer_continue", "value": "入力を続ける"},
+    {"name": "v163_composer_pending", "value": "先に会話内の確認待ちのリクエストに対応してください"},
     {"name": "v163_composer_fullscreen", "value": "全画面入力"},
     {
       "name": "v163_aux_collapse",
@@ -2567,10 +2560,6 @@
     {
       "name": "v142_side_create",
       "value": "新しいサイドチャット"
-    },
-    {
-      "name": "v142_side_return",
-      "value": "元のタスクに戻る"
     },
     {
       "name": "v142_side_close",
@@ -5315,10 +5304,6 @@
     {
       "name": "v140_collab_split_widen",
       "value": "協調ペインを広くする"
-    },
-    {
-      "name": "v140_collab_panel_expanded",
-      "value": "展開済み"
     },
     {
       "name": "task_detail_ai_title",

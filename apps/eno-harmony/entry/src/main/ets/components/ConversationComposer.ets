@@ -116,7 +116,7 @@ export struct ConversationComposer {
   @Prop placeholder: string = '输入远程消息';
 
   onInputChange: (value: string) => void = () => {};
-  onComposingChange: (composing: boolean, preview?: PreviewText) => void = (_composing: boolean): void => {};
+  onComposingChange: (composing: boolean, preview?: string) => void = (_composing: boolean): void => {};
   onFocusChange: (focused: boolean) => void = () => {};
   onAdd: () => void = () => {};
   onPermission: () => void = () => {};
@@ -1057,7 +1057,7 @@ export struct ConversationComposer {
             .onChange((value: string, preview?: PreviewText) => {
               if (!this.acceptsInput(generation)) return;
               if (preview !== undefined && preview.value.length > 0) {
-                this.onComposingChange(true, preview);
+                this.onComposingChange(true, value.slice(0, preview.offset) + preview.value + value.slice(preview.offset));
                 return;
               }
               this.onComposingChange(false);

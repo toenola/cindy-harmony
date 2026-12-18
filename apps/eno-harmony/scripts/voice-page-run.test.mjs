@@ -270,14 +270,14 @@ for (const pageName of ['NewSessionPage', 'TaskPage']) {
   test(pageName + ' submits the inserted draft once through send(), and retains it when disabled', () => {
     const pageSource = readFileSync(new URL('../../pages/' + pageName + '.ets', pageRunUrl), 'utf8')
     const names = ['startComposerVoice', 'submitComposer']
-    if (pageName === 'TaskPage') names.push('noteComposerDictation', 'editingComposerMessage')
+    if (pageName === 'TaskPage') names.push('noteComposerDictation', 'editingComposerMessage', 'cancelPageVoice')
     const methods = names.map(name => {
       const start = pageSource.indexOf('  private ' + name + '(')
       assert.notEqual(start, -1)
       return pageSource.slice(start, pageSource.indexOf('\n  }', start) + 4)
     })
     for (const allowed of [true, false]) {
-      const service = new MemoryVoiceService()
+      let service = new MemoryVoiceService()
       const dependencies = {
         AppServices: { instance: { appInForeground: true, auth: { isLoggedIn: true },
           voiceInputPreferences: { canUseVoice: () => true } } },
@@ -305,6 +305,22 @@ for (const pageName of ['NewSessionPage', 'TaskPage']) {
       assert.equal(page.input, 'draft final')
       assert.equal(page.voiceDictation, true)
       assert.deepEqual(sent, allowed ? ['draft final'] : [])
+      if (pageName === 'TaskPage' && allowed) {
+        for (const phase of [VoicePhase.Done, VoicePhase.Error, VoicePhase.Cancelled, 'user-cancel']) {
+          service = new MemoryVoiceService()
+          const task = Object.assign(new Page(), page, { voiceRun: new VoicePageRun() })
+          task.startComposerVoice()
+          let moves = 0
+          task.afterVoiceInsert = () => moves++
+          if (phase === 'user-cancel') task.cancelPageVoice()
+          else {
+            task.voiceRun.stop()
+            service.emit(1, phase)
+            service.emit(1, phase)
+          }
+          assert.equal(moves, phase === 'user-cancel' ? 0 : 1)
+        }
+      }
     }
   })
 }

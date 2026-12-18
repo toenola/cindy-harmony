@@ -40,7 +40,7 @@ export default function sessionBackgroundTasksTests(): void {
       expect(rows.completed[0].status).assertEqual('stopped');
       expect(rows.completed[1].status).assertEqual('failed');
       expect(rows.completed[2].status).assertEqual('completed');
-      expect(hasRunningBackgroundTasks(messages, updates, false)).assertFalse();
+      expect(hasRunningBackgroundTasks(listSessionBackgroundTasks(messages, updates, false))).assertFalse();
     });
 
     it('merges active bash snapshots by tool ID and lets live terminal updates win', 0, () => {
@@ -50,25 +50,35 @@ export default function sessionBackgroundTasksTests(): void {
       const updates = new Map<string, AgentTaskUpdate>();
       const rows = listSessionBackgroundTasks(messages, updates, false, snapshots);
       expect(rows.running.length).assertEqual(1);
+      expect(hasRunningBackgroundTasks(rows)).assertTrue();
       expect(rows.running[0].title).assertEqual('Build');
       expect(rows.completed.length).assertEqual(0);
       const update = snapshots[0];
       update.status = 'failed';
       updates.set('task1', update);
       const after = listSessionBackgroundTasks(messages, updates, false, backgroundTaskSnapshots(response));
-      expect(after.running.length).assertEqual(0);
+      expect(hasRunningBackgroundTasks(after)).assertFalse();
       expect(after.completed[0].status).assertEqual('failed');
+    });
+
+    it('uses the host snapshot before any history arrives and clears the halo on an empty refresh', 0, () => {
+      const updates = new Map<string, AgentTaskUpdate>();
+      const snapshots = backgroundTaskSnapshots(JSON.parse('{"tasks":[{"taskId":"build","title":"Build"}]}') as Object);
+      const rows = listSessionBackgroundTasks([], updates, false, snapshots);
+      expect(hasRunningBackgroundTasks(rows)).assertTrue();
+      expect(rows.running[0].title).assertEqual('Build');
+      expect(hasRunningBackgroundTasks(listSessionBackgroundTasks([], updates, false, []))).assertFalse();
     });
 
     it('detects running work from existing session data without a panel request', 0, () => {
       const updates = new Map<string, AgentTaskUpdate>();
       const messages = [taskCall('agent')];
-      expect(hasRunningBackgroundTasks(messages, updates, true)).assertTrue();
-      expect(hasRunningBackgroundTasks(messages, updates, false)).assertFalse();
+      expect(hasRunningBackgroundTasks(listSessionBackgroundTasks(messages, updates, true))).assertTrue();
+      expect(hasRunningBackgroundTasks(listSessionBackgroundTasks(messages, updates, false))).assertFalse();
       const update = new AgentTaskUpdate();
       update.taskId = 'workflow1';
       updates.set(update.taskId, update);
-      expect(hasRunningBackgroundTasks([], updates, false)).assertTrue();
+      expect(hasRunningBackgroundTasks(listSessionBackgroundTasks([], updates, false))).assertTrue();
       const rows = listSessionBackgroundTasks([taskCall('flow', 'Workflow'),
         taskResult('flow', 'Task ID: workflow1')], updates, false);
       expect(rows.running.length).assertEqual(1);

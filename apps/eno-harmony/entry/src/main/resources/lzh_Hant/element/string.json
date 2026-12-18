@@ -1842,10 +1842,6 @@
       "value": "再試"
     },
     {
-      "name": "v138_workers_empty",
-      "value": "待 Worker"
-    },
-    {
       "name": "v138_lead",
       "value": "協同 Lead"
     },
@@ -1868,10 +1864,6 @@
     {
       "name": "v138_collapse",
       "value": "收起"
-    },
-    {
-      "name": "v138_return_to_lead",
-      "value": "協同 Worker · 歸 Lead"
     },
     {
       "name": "v138_resize",
@@ -3038,10 +3030,6 @@
       "value": "加寬協同欄"
     },
     {
-      "name": "v140_collab_panel_expanded",
-      "value": "已展開"
-    },
-    {
       "name": "task_detail_folder",
       "value": "案之卷匣"
     },
@@ -3907,6 +3895,7 @@
     {"name": "v163_composer_keep", "value": "尚未傳送，收起後仍存於會話輸入框。"},
     {"name": "v163_composer_close", "value": "收起"},
     {"name": "v163_composer_continue", "value": "繼續輸入"},
+    {"name": "v163_composer_pending", "value": "請先應會話中待決之請"},
     {"name": "v163_composer_fullscreen", "value": "全屏輸入"},
     {
       "name": "v163_aux_collapse",
@@ -3923,10 +3912,6 @@
     {
       "name": "v142_side_description",
       "value": "追問保留主任務的上下文，使用獨立對話，不會打斷主任務。"
-    },
-    {
-      "name": "v142_side_return",
-      "value": "歸主差事"
     },
     {
       "name": "v142_side_close",

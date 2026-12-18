@@ -1246,10 +1246,6 @@
       "value": "Tentar novamente"
     },
     {
-      "name": "v138_workers_empty",
-      "value": "À espera do Worker"
-    },
-    {
       "name": "v138_lead",
       "value": "Lead de colaboração"
     },
@@ -1268,10 +1264,6 @@
     {
       "name": "v138_collapse",
       "value": "Mostrar menos"
-    },
-    {
-      "name": "v138_return_to_lead",
-      "value": "Worker de colaboração · Voltar ao Lead"
     },
     {
       "name": "v138_sort",
@@ -2555,6 +2547,7 @@
     {"name": "v163_composer_keep", "value": "A mensagem ainda não foi enviada. Ao fechar o painel, ficará no campo de texto da conversa."},
     {"name": "v163_composer_close", "value": "Fechar"},
     {"name": "v163_composer_continue", "value": "Continuar a escrever"},
+    {"name": "v163_composer_pending", "value": "Trate primeiro dos pedidos pendentes na conversa."},
     {"name": "v163_composer_fullscreen", "value": "Escrever em ecrã inteiro"},
     {
       "name": "v163_aux_collapse",
@@ -2567,10 +2560,6 @@
     {
       "name": "v142_side_create",
       "value": "Nova conversa lateral"
-    },
-    {
-      "name": "v142_side_return",
-      "value": "Voltar à tarefa principal"
     },
     {
       "name": "v142_side_close",
@@ -5315,10 +5304,6 @@
     {
       "name": "v140_collab_split_widen",
       "value": "Aumentar largura do painel de colaboração"
-    },
-    {
-      "name": "v140_collab_panel_expanded",
-      "value": "Expandido"
     },
     {
       "name": "task_detail_ai_title",
