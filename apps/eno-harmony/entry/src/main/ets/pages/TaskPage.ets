@@ -1347,7 +1347,8 @@ export struct TaskPageContent {
   @State remoteAgentLocationSupported: boolean = false;
   /** 远程目录每次变化递增，驱动模型列表与当前模型重算。 */
   @State remoteAgentRevision: number = 0;
-  private initialReceivedCatalogGeneration: number = -1;
+  private initialReceivedCatalogKey: string = '';
+  private receivedCatalogPushKey: string = '';
   private remoteAgentDevices: RemoteAgentDevice[] = [];
   private remoteAgentCatalogList: RemoteAgentCatalog[] = [];
   private remoteOptionsKey: string = '';
@@ -1921,7 +1922,7 @@ export struct TaskPageContent {
       if (channel === 'app-network-unavailable' || (device === this.deviceId &&
         (channel === 'link-opened' || channel === 'link-closed'))) this.syncCloudStall();
       if (device === this.deviceId && (channel === 'maker:model-catalog:changed' || channel === 'maker:provider:changed')) {
-        this.requestCatalogRefresh();
+        this.requestCatalogRefresh(channel === 'maker:model-catalog:changed');
       }
       if (device !== this.deviceId) return;
       if (channel === 'link-closed') this.markCatalogOffline();
@@ -2840,9 +2841,21 @@ export struct TaskPageContent {
     }
   }
 
-  private requestCatalogRefresh(): void {
+  private requestCatalogRefresh(receivedChanged: boolean = false): void {
+    const app = AppServices.instance;
+    if (receivedChanged && this.paneActive && app.appInForeground && this.currentAgentDeviceId()?.startsWith('share:')) {
+      this.receivedCatalogPushKey = this.receivedCatalogEntryKey();
+    }
     this.catalogRefresh.request(async (): Promise<void> => {
-      if (this.detailMounted && this.paneActive && this.catalogPeerOnline !== false && !this.deviceDisabled && AppServices.instance.client.getStatus() === 'online') {
+      const receivedKey = this.receivedCatalogPushKey;
+      this.receivedCatalogPushKey = '';
+      if (this.detailMounted && this.paneActive && this.catalogPeerOnline !== false && !this.deviceDisabled && app.client.getStatus() === 'online') {
+        if (receivedKey && receivedKey === this.receivedCatalogEntryKey() && app.appInForeground
+          && this.currentAgentDeviceId()?.startsWith('share:') && !app.isSharedTaskPeer(this.deviceId)
+          && !app.remoteAgentCatalogs.hasReceivedCatalogs(this.deviceId)) {
+          this.initialReceivedCatalogKey = receivedKey;
+          void app.remoteAgentCatalogs.refreshReceived(this.deviceId);
+        }
         const reconnect = this.catalogWasOffline;
         this.catalogWasOffline = false;
         if (reconnect && this.composerModelPopupOpen) this.openPickerExtras();
@@ -3074,6 +3087,10 @@ export struct TaskPageContent {
         this.orcaRelocationSupported, this.remoteWorkerRelocationSupported);
   }
 
+  private receivedCatalogEntryKey(): string {
+    return JSON.stringify([this.pageLifecycleGeneration, this.deviceId, this.sessionId]);
+  }
+
   /**
    * 读其他电脑的远程目录。选择器打开时列出所有可用电脑；否则只读 Agent 当前 / 挂着的那台，
    * 用来显示当前模型。读不到只影响那一台。
@@ -3096,9 +3113,9 @@ export struct TaskPageContent {
     app.remoteAgentCatalogs.refresh(devices);
     if (!app.isSharedTaskPeer(this.deviceId) && !this.deviceDisabled && this.catalogPeerOnline !== false
       && app.client.getStatus() === 'online') {
-      const enteringShare = current?.startsWith('share:') === true
-        && this.initialReceivedCatalogGeneration !== this.pageLifecycleGeneration;
-      if (enteringShare) this.initialReceivedCatalogGeneration = this.pageLifecycleGeneration;
+      const entryKey = this.receivedCatalogEntryKey();
+      const enteringShare = current?.startsWith('share:') === true && this.initialReceivedCatalogKey !== entryKey;
+      if (enteringShare) this.initialReceivedCatalogKey = entryKey;
       if ((enteringShare && !app.remoteAgentCatalogs.hasReceivedCatalogs(this.deviceId))
         || (next !== current && next?.startsWith('share:'))
         || (pickerOpen && (this.canSwitchSessionAgent() || keep.some((id: string) => id.startsWith('share:'))))) {

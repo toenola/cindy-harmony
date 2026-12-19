@@ -138,8 +138,10 @@ test('switching computers clears the old model prompt as the next default is res
 
 test('task share catalogs read once on uncached entry, then only for an open picker or pending move', () => {
   const source = readFileSync(new URL('pages/TaskPage.ets', root), 'utf8')
-  const start = source.indexOf('  private refreshRemoteAgentCatalogs(')
-  const method = source.slice(start, source.indexOf('\n  }', start) + 4)
+  const methods = ['receivedCatalogEntryKey', 'refreshRemoteAgentCatalogs'].map(name => {
+    const start = source.indexOf('  private ' + name + '(')
+    return source.slice(start, source.indexOf('\n  }', start) + 4)
+  }).join('\n')
   const hosts = []
   let cached = false
   const store = { cachedDeviceIds: () => [], refresh() {}, hasReceivedCatalogs: () => cached,
@@ -147,9 +149,9 @@ test('task share catalogs read once on uncached entry, then only for an open pic
   const app = { remoteAgentCatalogs: store, client: { getStatus: () => 'online' }, tasks: { deviceList: [] },
     isSharedTaskPeer: () => false }
   const Page = Function('AppServices', 'selectRemoteAgentDevices',
-    stripTypeScriptTypes('class Page {' + method + '}') + ';return Page')({ instance: app }, () => [])
+    stripTypeScriptTypes('class Page {' + methods + '}') + ';return Page')({ instance: app }, () => [])
   let next = 'share:current'
-  const page = Object.assign(new Page(), { deviceId: 'home', pageLifecycleGeneration: 1, initialReceivedCatalogGeneration: -1,
+  const page = Object.assign(new Page(), { deviceId: 'home', sessionId: 'first', pageLifecycleGeneration: 1, initialReceivedCatalogKey: '',
     currentAgentDeviceId: () => 'share:current',
     nextAgentDeviceId: () => next, agentLocationMovable: () => true, canSwitchSessionAgent: () => true,
     v12String: () => '', syncRemoteAgentCatalogs() {} })
@@ -162,10 +164,52 @@ test('task share catalogs read once on uncached entry, then only for an open pic
   cached = false
   page.refreshRemoteAgentCatalogs(false)
   assert.deepEqual(hosts, ['home'])
-  page.pageLifecycleGeneration++
+  page.sessionId = 'second'
+  page.refreshRemoteAgentCatalogs(false)
+  page.deviceId = 'work'
   page.refreshRemoteAgentCatalogs(false)
   page.refreshRemoteAgentCatalogs(true)
   next = 'share:pending'
   page.refreshRemoteAgentCatalogs(false)
-  assert.deepEqual(hosts, ['home', 'home', 'home', 'home'])
+  assert.deepEqual(hosts, ['home', 'home', 'work', 'work', 'work'])
+})
+
+test('pushed share invalidations coalesce and refresh only the foreground session that received them', async () => {
+  const source = readFileSync(new URL('pages/TaskPage.ets', root), 'utf8')
+  const methods = ['receivedCatalogEntryKey', 'requestCatalogRefresh'].map(name => {
+    const start = source.indexOf('  private ' + name + '(')
+    return source.slice(start, source.indexOf('\n  }', start) + 4)
+  }).join('\n')
+  let timer, reads = 0
+  const app = { appInForeground: true, client: { getStatus: () => 'online' },
+    remoteAgentCatalogs: { hasReceivedCatalogs: () => false, refreshReceived() { reads++ } },
+    isSharedTaskPeer: () => false }
+  const gate = leaseSource.slice(leaseSource.indexOf('export class CatalogRefreshGate')).replace('export class', 'class')
+  const { Page, CatalogRefreshGate } = Function('AppServices', 'setTimeout',
+    stripTypeScriptTypes(gate + '\nclass Page {' + methods + '}') + ';return {Page, CatalogRefreshGate}')(
+    { instance: app }, (fn, ms) => { assert.equal(ms, 50); assert.equal(timer, undefined); timer = fn; return 1 })
+  const page = Object.assign(new Page(), { deviceId: 'home', sessionId: 'one', pageLifecycleGeneration: 1,
+    catalogRefresh: new CatalogRefreshGate(), detailMounted: true, paneActive: true,
+    currentAgentDeviceId: () => 'share:current', loadComposerCapabilities: async () => {} })
+  const flush = async () => {
+    const pending = timer
+    timer = undefined
+    pending()
+    await Promise.resolve()
+    await Promise.resolve()
+  }
+  page.requestCatalogRefresh()
+  page.requestCatalogRefresh(true)
+  page.requestCatalogRefresh(true)
+  assert.equal(reads, 0)
+  await flush()
+  assert.equal(reads, 1)
+  page.requestCatalogRefresh(true)
+  page.sessionId = 'two'
+  await flush()
+  assert.equal(reads, 1)
+  page.requestCatalogRefresh(true)
+  app.appInForeground = false
+  await flush()
+  assert.equal(reads, 1)
 })
