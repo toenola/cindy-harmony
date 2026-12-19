@@ -1,4 +1,3 @@
-import { AppServices } from '../../core/AppServices';
 import { HomeGroupRow, GroupAvatarSlot, groupAvatarSlots } from '../../core/chat/HomeGroupRows';
 import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
 import { TeammateAvatar } from '../TeammateAvatar';
@@ -8,10 +7,7 @@ import { UI_ICON_SIZE_STANDARD } from '../UiKit';
 export struct BotGroupDuoAvatar {
   @Prop group: HomeGroupRow = new HomeGroupRow();
   @Prop diameter: number = 44;
-  private online(): boolean {
-    return !this.group.deviceId || AppServices.instance.tasks.deviceList.some(row =>
-      row.deviceId === this.group.deviceId && row.online && row.remoteControlEnabled);
-  }
+  @Prop online: boolean = true;
   @Prop identities: TeammateRosterEntry[] = [];
 
   private picture(): TeammateRosterEntry {
@@ -30,7 +26,7 @@ export struct BotGroupDuoAvatar {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.group.picture) {
-        TeammateAvatar({ teammate: this.picture(), diameter: this.diameter, online: this.online() })
+        TeammateAvatar({ teammate: this.picture(), diameter: this.diameter, online: this.online })
       } else if (!this.group.members.length) {
         Stack() {
           SymbolGlyph($r('sys.symbol.person_2')).fontSize(UI_ICON_SIZE_STANDARD).fontColor([$r('app.color.text_tertiary')])
@@ -38,14 +34,14 @@ export struct BotGroupDuoAvatar {
       } else {
         ForEach(groupAvatarSlots(this.group.members.length, this.diameter, this.diameter === 44 ? 30 : this.diameter * 26 / 36), (slot: GroupAvatarSlot) => {
           Stack() {
-            TeammateAvatar({ teammate: this.member(slot.index), diameter: slot.size, online: this.online() })
+            TeammateAvatar({ teammate: this.member(slot.index), diameter: slot.size, online: this.online })
           }.width(slot.size + slot.ring * 2).height(slot.size + slot.ring * 2)
             .borderRadius((slot.size + slot.ring * 2) / 2)
             .border({ width: slot.ring, color: $r('app.color.bg_page') })
             .position({ x: slot.x, y: slot.y })
         }, (slot: GroupAvatarSlot): string => String(slot.index))
       }
-      if (this.group.working && this.online()) {
+      if (this.group.working && this.online) {
         Circle().width(this.diameter).height(this.diameter).fill(Color.Transparent).stroke($r('app.color.accent')).strokeWidth(2)
       }
     }.width(this.diameter).height(this.diameter).borderRadius(this.diameter / 2).clip(true)

@@ -54,6 +54,8 @@ export class HomeModuleRequest {
 /** Native detail content; parent owns the same single node across folding changes. */
 @Component
 export struct HomeModulePanel {
+  @Prop groupOnlineDevices: string[] = [];
+  homeHostOnline: (device: string) => boolean = (_device: string): boolean => false;
   @Prop homeGroups: HomeGroupRow[] = [];
   @Prop directoryKeys: string[] = [];
   @Prop directoryCompanions: Map<string, TeammateRosterEntry> = new Map();
@@ -321,8 +323,7 @@ export struct HomeModulePanel {
         initialCreate: this.request.createToken, initialGroupId: this.request.groupId, initialCloudRoomId: this.request.cloudRoomId,
         homeDirectory: this.request.homeDirectory, homeGroups: this.homeGroups, directoryKeys: this.directoryKeys,
         directoryCompanions: this.directoryCompanions, registerBack: this.registerBack,
-        homeHostOnline: (device: string): boolean => AppServices.instance.tasks.deviceList.some(row =>
-          row.deviceId === device && row.online && row.remoteControlEnabled),
+        groupOnlineDevices: this.groupOnlineDevices, homeHostOnline: this.homeHostOnline,
         localCompanions: this.localCompanions, onLocalCompanion: this.onLocalCompanion,
         deviceName: (device: string): string => AppServices.instance.tasks.getDeviceName(device),
         canControlDevice: (device: string): boolean => AppServices.instance.tasks.deviceList.some((row): boolean => row.deviceId === device && row.remoteControlEnabled),

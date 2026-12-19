@@ -20,6 +20,7 @@ export struct ChatConversationList {
   @StorageProp(PIN_REVISION) pinRevision: number = 0;
   @Prop showEmpty: boolean = false;
   @Prop homeDirectory: boolean = false;
+  @Prop groupOnlineDevices: string[] = [];
   @Prop groups: HomeGroupRow[] = [];
   @Prop directoryKeys: string[] = [];
   @Prop directoryCompanions: Map<string, TeammateRosterEntry> = new Map();
@@ -109,7 +110,7 @@ export struct ChatConversationList {
                 this.directoryCompanion(this.directoryCompanions.get(key) as TeammateRosterEntry)
               } else {
                 HomeGroupListRow({ group: this.groups.find((row: HomeGroupRow): boolean => row.key() === key) as HomeGroupRow,
-                  identities: this.localCompanions, onOpen: this.onOpenHomeGroup })
+                  identities: this.localCompanions, groupOnlineDevices: this.groupOnlineDevices, onOpen: this.onOpenHomeGroup })
               }
             }
           }, (key: string): string => key)
@@ -152,13 +153,15 @@ export struct ChatConversationList {
 
 @Component
 export struct HomeGroupListRow {
+  @Prop groupOnlineDevices: string[] = [];
   @Prop group: HomeGroupRow = new HomeGroupRow();
   @Prop identities: TeammateRosterEntry[] = [];
   onOpen: (group: HomeGroupRow) => void = (_group: HomeGroupRow): void => {};
 
   build() {
     Row({ space: UI_SPACE_GROUP }) {
-      BotGroupDuoAvatar({ group: this.group, identities: this.identities })
+      BotGroupDuoAvatar({ group: this.group, identities: this.identities,
+        online: !this.group.deviceId || this.groupOnlineDevices.includes(this.group.deviceId) })
       Column({ space: UI_SPACE_TIGHT }) {
         Text(this.group.title).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })

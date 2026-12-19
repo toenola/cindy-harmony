@@ -326,6 +326,8 @@ struct TaskListPage {
   private rosterQueue: Set<string> = new Set();
   private rosterDraining: boolean = false;
   @State private teammateDirectoryKnown: boolean = false;
+  @State private groupOnlineDevices: string[] = [];
+  @State private groupOfflineDevices: string[] = [];
   @State private hostedGroups: HomeGroupRow[] = [];
   @State private cloudGroups: HomeGroupRow[] = [];
   private groupCacheScope: string = '';
@@ -2927,7 +2929,8 @@ struct TaskListPage {
 
           if (this.moduleRequest !== null) {
             HomeModulePanel({ request: this.moduleRequest, registerBack: (handler: (() => boolean) | undefined): void => { this.moduleBack = handler; }, localCompanions: this.scopedTeammates(),
-              homeGroups: this.drawerGroups(), directoryKeys: this.companionGroupKeys(), directoryCompanions: this.visibleTeammateByKey,
+              homeGroups: this.drawerGroups(), groupOnlineDevices: this.groupOnlineDevices,
+              homeHostOnline: (device: string): boolean => this.canOpenDrawerGroupHost(device), directoryKeys: this.companionGroupKeys(), directoryCompanions: this.visibleTeammateByKey,
               onClose: this.closeHomeModule,
               onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
               onChooseComputer: (): void => this.openDeviceScopeMenu(),
@@ -3221,22 +3224,29 @@ struct TaskListPage {
     const scope = app.homeGroupCacheScope;
     if (scope !== this.groupCacheScope) {
       this.groupCacheScope = scope;
+      this.groupOfflineDevices = [];
       this.groupDirectory.clear();
       this.groupDirectory.restore(app.homeGroupSnapshot.restore(scope));
     }
+    const online = this.groupHosts();
+    const offline = new Set(this.groupOfflineDevices.filter((device: string): boolean => !online.includes(device)));
     for (const group of this.hostedGroups) {
       const host = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === group.deviceId);
-      if (app.tasks.confirmedComputerOffline(group.deviceId) || (host?.remoteControlKnown && !host.remoteControlEnabled)
-        || (!host && app.tasks.directoryRevision > 0)) {
+      if (!host && app.tasks.directoryRevision > 0) {
         this.groupDirectory.remove(group.deviceId);
+        offline.delete(group.deviceId);
+      } else if (app.tasks.confirmedComputerOffline(group.deviceId) || (host?.remoteControlKnown && !host.remoteControlEnabled)) {
+        offline.add(group.deviceId);
       }
     }
-    this.groupDirectory.reconcile(this.groupHosts(), AppConfig.locale);
+    this.groupOnlineDevices = online;
+    this.groupOfflineDevices = Array.from(offline);
+    this.groupDirectory.reconcile(online, AppConfig.locale);
   }
 
   private drawerGroups(query: string = ''): HomeGroupRow[] {
-    const online = new Set(this.groupHosts());
-    const hosted = this.hostedGroups.slice().sort((a: HomeGroupRow, b: HomeGroupRow): number =>
+    const online = new Set(this.groupOnlineDevices);
+    const hosted = this.hostedGroups.filter((row: HomeGroupRow): boolean => !this.groupOfflineDevices.includes(row.deviceId)).sort((a: HomeGroupRow, b: HomeGroupRow): number =>
       Number(online.has(b.deviceId)) - Number(online.has(a.deviceId)) || a.deviceId.localeCompare(b.deviceId));
     return mergeHomeGroups(hosted, this.cloudGroups, query);
   }
@@ -3258,8 +3268,15 @@ struct TaskListPage {
     return orderHomeCompanions(rows);
   }
 
+  private canOpenDrawerGroupHost(device: string): boolean {
+    if (this.groupOnlineDevices.includes(device)) return true;
+    uiToast(this.getUIContext(), this.groupOfflineDevices.includes(device) || this.networkUnavailable
+      ? $r('app.string.v138_offline') : $r('app.string.sys_connecting'));
+    return false;
+  }
+
   private openDrawerGroup(group: HomeGroupRow): void {
-    if (group.deviceId && !this.groupHosts().includes(group.deviceId)) return;
+    if (group.deviceId && !this.canOpenDrawerGroupHost(group.deviceId)) return;
     const request = new HomeModuleRequest();
     request.kind = 'chat';
     request.deviceId = group.deviceId;
@@ -3840,7 +3857,7 @@ struct TaskListPage {
           togglePin: (row: TeammateRosterEntry): void => this.toggleCompanionPin(row),
           statusLabel: (row: TeammateRosterEntry): string => this.teammateStatusLabel(row),
           open: (row: TeammateRosterEntry): void => this.openTeammate(row),
-          keys: this.companionGroupKeys(), groups: this.groupMap(), identities: this.visibleTeammates,
+          keys: this.companionGroupKeys(), groups: this.groupMap(), groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
           openGroup: (group: HomeGroupRow): void => this.openDrawerGroup(group),
           byKey: this.visibleTeammateByKey,
         })
@@ -3855,7 +3872,7 @@ struct TaskListPage {
         ListItem() {
           if (this.visibleTeammateByKey.has(key)) this.teammateRow({ row: this.visibleTeammateByKey.get(key) as TeammateRosterEntry })
           else if (this.groupMap().has(key)) {
-            HomeGroupListRow({ group: this.groupMap().get(key) as HomeGroupRow, identities: this.visibleTeammates,
+            HomeGroupListRow({ group: this.groupMap().get(key) as HomeGroupRow, groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
               onOpen: (group: HomeGroupRow): void => this.openDrawerGroup(group) })
           }
         }.transition(uiRevealTransition())
@@ -4156,7 +4173,7 @@ struct TaskListPage {
           if (this.visibleTeammateByKey.has(key)) {
             this.teammateRow({ row: this.visibleTeammateByKey.get(key) as TeammateRosterEntry })
           } else if (this.groupMap().has(key)) {
-            HomeGroupListRow({ group: this.groupMap().get(key) as HomeGroupRow, identities: this.visibleTeammates,
+            HomeGroupListRow({ group: this.groupMap().get(key) as HomeGroupRow, groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
               onOpen: (row: HomeGroupRow): void => this.openDrawerGroup(row) })
           }
         }
