@@ -73,14 +73,14 @@ test('drawer caps narrow widths, reserves both system edges and yields to horizo
   assert.deepEqual([[0.2,0],[0.7,0],[0.2,900],[0.7,-900]].map(args => drawerSettlesOpen(...args)), [false,true,true,false])
 })
 
-const code = ['ModelSpeed', 'TaskModels', 'TaskStore'].map(name =>
+const code = ['ModelSpeed', 'ErrorAttention', 'TaskModels', 'TaskStore'].map(name =>
     readFileSync(new URL('../entry/src/main/ets/core/tasks/' + name + '.ets', import.meta.url), 'utf8')
       .replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?\r?\n/gm, '').replace(/^export /gm, '')).join('\n')
 const Tasks = Function('DlChannels', 'DlInvokeOptions', 'normalizeTaskTags', stripTypeScriptTypes(code) + ';return TaskStore')(
   {SESSION_ACTIVITY:'activity', SESSIONS_LIST:'list'}, class {}, normalizeTaskTags)
 
 test('refreshing the recent page keeps the selected older search hit and its message until selection changes', async () => {
-  const methods = ['openTaskSearchResult','ensureWideSelection','setSelectedTask','selectedTaskKey','helloVisible'].map(name => {
+  const methods = ['openTaskSearchResult','entryForKey','ensureWideSelection','setSelectedTask','selectedTaskKey','helloVisible'].map(name => {
     const start = source.indexOf('  private ' + name + '(')
     assert.notEqual(start, -1)
     return source.slice(start, source.indexOf('\n  }', start) + 4)
@@ -90,7 +90,7 @@ test('refreshing the recent page keeps the selected older search hit and its mes
     const recent = [{id:'recent',status:'active',updatedAt:'2026'}]
     tasks.client = {connectionIdentity:()=>1,invoke:async()=>({payload:{ok:true,result:recent}})}
     tasks.refreshActiveSessions = async () => {}
-    const app = {tasks,taskAccountTransition:{active:false},client:{hasScopedPeer:()=>false}}
+    const app = {tasks,auth:{},taskListPreferences:{rememberView(){}},taskAccountTransition:{active:false},client:{hasScopedPeer:()=>false}}
     const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains',
       stripTypeScriptTypes('class Home {' + methods + '}') + ';return Home')({instance:app},()=>1,()=>false)
     const page = Object.assign(new Home(), {devices:[],moduleRequest:null,teammateSessionKeys:new Set(),
@@ -114,7 +114,7 @@ test('inbox completion accepts desktop echoes and stops for newer turns at remot
   const store = readFileSync(new URL('../entry/src/main/ets/core/tasks/OfflineInboxStore.ets', import.meta.url), 'utf8')
   const start = store.indexOf('  async markRead(')
   const method = store.slice(start, store.indexOf('\n  }', start) + 4)
-  for (const conflict of ['patch', 'index', 'clear', 'waiting', 'replacement', 'delete', 'none']) {
+  for (const conflict of ['patch', 'index', 'clear', 'waiting', 'error', 'replacement', 'delete', 'none']) {
     const calls = []
     const tasks = new Tasks()
     const push = (phase, completionToken = '', attention = true, turnInboxPolicy = '') =>
@@ -137,6 +137,7 @@ test('inbox completion accepts desktop echoes and stops for newer turns at remot
         }
         assert.deepEqual(args, ['task', 'explicit', 'old'])
         if (conflict === 'clear') push('completed', 'new')
+        if (conflict === 'error') push('error')
         if (conflict === 'waiting') push('needs-interaction')
         if (conflict === 'replacement') push('completed', 'old', false, 'always')
         if (conflict === 'delete') { push('completed', 'old', false); push('completed', 'old', false) }
@@ -150,6 +151,93 @@ test('inbox completion accepts desktop echoes and stops for newer turns at remot
     else await assert.rejects(result, /Inbox activity changed/)
     const expected = ['local-db:sessions:patch-meta', 'maker:schedule:list-sidebar-index-runs',
       'notification:clear-session-attention', 'local', 'read']
-    assert.deepEqual(calls, expected.slice(0, { patch: 1, index: 2, clear: 3, waiting: 3, replacement: 5, delete: 5, none: 5 }[conflict]))
+    assert.deepEqual(calls, expected.slice(0, { patch: 1, index: 2, clear: 3, waiting: 3, error: 3, replacement: 5, delete: 5, none: 5 }[conflict]))
   }
+})
+
+function homeStartup() {
+  const read = file => readFileSync(new URL('../entry/src/main/ets/' + file + '.ets', import.meta.url), 'utf8')
+  const prefCode = read('core/tasks/TaskListPreferenceStore').replace(/^import .*$/gm,'').replace(/^export /gm,'')
+  const {Store, serialize, parse} = Function('SecureStore','setTimeout', stripTypeScriptTypes(prefCode) +
+    ';return {Store:TaskListPreferenceStore, serialize:serializeTaskListPreferences, parse:parseTaskListPreferences}')(class {},()=>-1)
+  const prefs = new Store()
+  const app = {auth:{cacheAccountId:'user',sessionEpoch:3},taskAccountTransition:{active:false},taskListPreferences:prefs,
+    client:{getStatus:()=> 'online',hasScopedPeer:()=>false,connectionIdentity:()=>1},appInForeground:true,
+    tasks:{findSessionById:(id,device)=>page.entries.find(row=>row.key===device+':'+id)?.session,loadSession:async()=>undefined,
+      unreadHeld:()=>false,getLiveActivity:()=>({phase:'completed',attention:true})},messages:{historySyncedForRead:()=>true}}
+  const extract = (src, name) => {
+    const start = src.search(new RegExp('  private (?:async )?' + name + '\\('))
+    assert.notEqual(start,-1,name)
+    return src.slice(start,src.indexOf('\n  }',start)+4)
+  }
+  const methods = ['restoreLastView','selectedTaskKey','setSelectedTask','entryForKey','ensureWideSelection',
+    'confirmRestoredView','helloVisible','openNewSession','openUsage','closeUsage'].map(name=>extract(source,name))
+  const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains',stripTypeScriptTypes('class Home {' +
+    methods.join('\n')+extract(read('pages/TaskPage'),'syncTaskRead')+'}')+';return Home')({instance:app},()=>1,()=>false)
+  const page = Object.assign(new Home(), {pageActive:true,startupPending:true,selectedSessionDeviceId:'',selectedSessionId:'',
+    devices:[{deviceId:'B',remoteControlEnabled:true,online:true}],moduleRequest:null,teammateSessionKeys:new Set(),
+    entries:['first','last'].map(id=>({key:'B:'+id,session:{id,status:'active'}})),refreshTaskList:async()=>true,
+    updateKeyboardAvoidance(){},rememberSelectedTask(){},setDrawer(){}})
+  return {app,page,prefs,roundTrip:()=>{prefs.current=parse(serialize(prefs.read()))},read}
+}
+
+test('startup waits for the first list and restores only this account’s last viewed task without reading it', async () => {
+  const {page,prefs,app,roundTrip}=homeStartup()
+  prefs.rememberView('user','B','last')
+  prefs.rememberView('another','B','first')
+  roundTrip()
+  const opening=page.restoreLastView()
+  assert.equal(page.helloVisible(),false)
+  await opening
+  assert.equal(page.selectedTaskKey(),'B:last')
+  const reads=[]
+  app.markTaskRead=(device,id)=>reads.push([device,id])
+  Object.assign(page,{deviceId:'B',sessionId:'last',paneAccountEpoch:3,detailMounted:true,sessionOpenResolved:true,
+    readMessageListMounted:true,items:[{}],isCurrentPageLifecycle:()=>true,
+    taskReadDwell:{update(ready,connection,activity,read){if(ready && activity)read()}}})
+  page.syncTaskRead()
+  assert.deepEqual(reads,[])
+  page.confirmRestoredView()
+  page.syncTaskRead()
+  assert.deepEqual(reads,[['B','last']])
+})
+
+test('missing, removed and archived targets leave Hello stable across later refreshes', async () => {
+  for (const state of ['none','removed','deleted','archived']) {
+    const {page,prefs}=homeStartup()
+    if(state!=='none') prefs.rememberView('user','B','last')
+    if(state==='removed') page.devices=[]
+    if(state==='deleted') page.entries.pop()
+    if(state==='archived') page.entries[1].session.status='archived'
+    await page.restoreLastView()
+    assert.equal(page.helloVisible(),true,state)
+    page.input='typing';page.pickerOpen=true
+    page.entries.push({key:'B:last',session:{id:'last',status:'active'}})
+    page.ensureWideSelection()
+    await page.restoreLastView()
+    assert.equal(page.helloVisible(),true,state)
+    assert.equal(page.selectedTaskKey(),'')
+  }
+})
+
+test('Hello to new draft follows the drawer computer and a late restoration cannot take it over', async () => {
+  const {page,prefs,read}=homeStartup()
+  prefs.rememberView('user','B','last')
+  const opening=page.restoreLastView()
+  page.selectedDeviceId='B'
+  page.openNewSession()
+  await opening
+  const draft=read('pages/NewSessionPage')
+  const start=draft.indexOf('    this.routeDeviceId = this.helloMode')
+  const resolve=Function('params','readStr',stripTypeScriptTypes(draft.slice(start,draft.indexOf('    const editDraft',start))))
+  const form={helloMode:false,paneDeviceId:page.newSessionDraftDeviceId}
+  resolve.call(form,{},()=> 'A')
+  assert.equal(form.routeDeviceId,'B')
+  assert.equal(page.selectedTaskKey(),'')
+  page.openUsage()
+  page.closeUsage()
+  assert.equal(page.newSessionDraftOpen,true)
+  form.helloMode=true
+  resolve.call(form,{},()=> 'A')
+  assert.equal(form.routeDeviceId,'')
 })

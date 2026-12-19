@@ -59,11 +59,15 @@ export class ChatServerApi {
   }
   private clearTimes: Map<string, number> = new Map();
 
+  cachedClearBoundary(actorId: string): number {
+    return this.clearTimes.get(actorId) ?? 0;
+  }
+
   async companionClearBoundary(actorId: string): Promise<number> {
     const key = 'companion.session-clear.v1';
     const rows = await this.request('/v1/preferences?key=' + key, 'GET', undefined, chatId(actorId))
       .catch((): Object[] => []);
-    const previous = this.clearTimes.get(actorId) ?? 0;
+    const previous = this.cachedClearBoundary(actorId);
     if (!Array.isArray(rows)) return previous;
     const row = (rows as Record<string, Object>[]).find((entry: Record<string, Object>): boolean => entry['key'] === key);
     const value = row?.['value'] as Record<string, Object> | undefined;

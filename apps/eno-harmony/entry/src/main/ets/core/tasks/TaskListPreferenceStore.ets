@@ -24,6 +24,7 @@ export class TaskListPreferences {
   inboxFilters: string[] = [];
   pinnedView: string = 'list';
   pinnedSort: string = 'manual';
+  lastViewed: Map<string, string[]> = new Map();
   pinnedOrders: Record<string, string[]> = {};
 }
 
@@ -79,6 +80,15 @@ export function parseTaskListPreferences(raw: string): TaskListPreferences {
     const view = record['pinnedView'];
     if (view === 'text' || view === 'card') out.pinnedView = view as string;
     if (record['pinnedSort'] === 'activity') out.pinnedSort = 'activity';
+    const viewed = record['lastViewed'] as Record<string, Object>;
+    if (viewed && typeof viewed === 'object') {
+      for (const owner of Object.keys(viewed)) {
+        const target = viewed[owner];
+        if (Array.isArray(target) && target.length === 2 && typeof target[0] === 'string' && typeof target[1] === 'string') {
+          out.lastViewed.set(owner, target as string[]);
+        }
+      }
+    }
     const orders = record['pinnedOrders'] as Record<string, Object>;
     if (orders && typeof orders === 'object' && !Array.isArray(orders)) for (const owner of Object.keys(orders)) out.pinnedOrders[owner] = safeKeys(orders[owner]);
   } catch (e) {
@@ -106,6 +116,11 @@ export function serializeTaskListPreferences(value: TaskListPreferences): string
   if (value.inboxMode) out['inboxMode'] = true;
   if (value.pinnedView !== 'list') out['pinnedView'] = value.pinnedView;
   if (value.pinnedSort !== 'manual') out['pinnedSort'] = value.pinnedSort;
+  if (value.lastViewed.size) {
+    const viewed: Record<string, string[]> = {};
+    value.lastViewed.forEach((target: string[], owner: string) => { viewed[owner] = target; });
+    out['lastViewed'] = viewed;
+  }
   if (Object.keys(value.pinnedOrders).length) out['pinnedOrders'] = value.pinnedOrders;
   return JSON.stringify(out);
 }
@@ -122,6 +137,15 @@ export class TaskListPreferenceStore {
 
   read(): TaskListPreferences {
     return this.current;
+  }
+
+  rememberView(owner: string, device: string, session: string): void {
+    if (!owner) return;
+    const previous = this.current.lastViewed.get(owner);
+    if (previous && previous[0] === device && previous[1] === session) return;
+    if (session) this.current.lastViewed.set(owner, [device, session]);
+    else this.current.lastViewed.delete(owner);
+    this.save(this.current);
   }
 
   save(value: TaskListPreferences): void {

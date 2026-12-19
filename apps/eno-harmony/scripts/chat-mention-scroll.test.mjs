@@ -34,10 +34,11 @@ test('opening a direct chat stops history pagination at the companion clear time
     ';return Chat')(() => {}, (a,b) => [...a,...b])
   const snapshot = {room:{id:'room',kind:'direct'}, members:[{id:'bot',kind:'bot',ownerActorId:'me'}]}
   const row = time => ({createdAt:new Date(time).toISOString(), seq:String(time)})
+  const boundary = Promise.withResolvers()
   let pages = 0
   const chat = Object.assign(new Chat(), {me:{actor:{id:'me'}}, navigation:0, current:()=>true,
     clearPanels(){}, notify(){}, acceptSummary(){}, coalesce:(_,fn)=>fn(),
-    api:{companionClearBoundary: async id => {assert.equal(id,'bot');return 100}},
+    api:{cachedClearBoundary:()=>100,companionClearBoundary: id => {assert.equal(id,'bot');return boundary.promise}},
     history:{page: async () => ({snapshot,before:'older',messages: ++pages === 1 ? [row(102)] : [row(101),row(100)]})}})
   await chat.open('room')
   await chat.loadOlder()
@@ -45,7 +46,11 @@ test('opening a direct chat stops history pagination at the companion clear time
   assert.equal(pages,2)
   assert.deepEqual(chat.timelineMessages().map(m=>m.seq),['102','101'])
   assert.equal(chat.page.before,null)
+  boundary.resolve(101)
+  await boundary.promise
+  assert.deepEqual(chat.timelineMessages().map(m=>m.seq),['102'])
+  chat.api.cachedClearBoundary=()=>101
   await chat.open('room')
-  assert.deepEqual(chat.timelineMessages().map(m=>m.seq),['101'])
+  assert.deepEqual(chat.timelineMessages(),[])
   assert.equal(chat.page.before,null)
 })

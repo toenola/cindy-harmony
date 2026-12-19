@@ -125,6 +125,11 @@ test('switching computers clears the old model prompt as the next default is res
   await page.loadRuntimeDefaults('fino', 'codex')
   assert.equal(page.model, 'DeepSeek V4.1 Flash 1017')
   assert.equal(page.error, '')
+  for (const reason of ['v132_model_reselection_required','v131_catalog_retry','v132_defaults_loading']) {
+    page.error = reason
+    page.resetRuntimeDefaults()
+    assert.equal(page.error, '')
+  }
   page.error = 'incoming_share_failed'
   await page.loadRuntimeDefaults('eno-home', 'codex')
   assert.equal(page.error, 'incoming_share_failed')

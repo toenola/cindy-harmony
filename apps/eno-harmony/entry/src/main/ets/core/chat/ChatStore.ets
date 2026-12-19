@@ -139,15 +139,20 @@ export class ChatStore {
   }
   private companionClearTime: number = 0;
 
-  private async openRoomPage(page: ChatRoomPage, generation: number, nav: number): Promise<void> {
+  private openRoomPage(page: ChatRoomPage, generation: number, nav: number): void {
     const peer = page.snapshot.room.kind === 'direct' ? page.snapshot.members.find((member: ChatMember): boolean =>
       member.kind === 'bot' && !member.assistant && member.ownerActorId === this.me?.actor.id) : undefined;
-    const boundary = peer ? await this.api.companionClearBoundary(peer.id) : 0;
-    if (!this.current(generation) || nav !== this.navigation) return;
-    this.companionClearTime = boundary;
+    this.companionClearTime = peer ? this.api.cachedClearBoundary(peer.id) : 0;
     this.applyClearBoundary(page);
     this.page = page;
     if (this.history) this.acceptSummary(page.snapshot);
+    if (!peer) return;
+    void this.api.companionClearBoundary(peer.id).then((boundary: number): void => {
+      if (!this.current(generation) || nav !== this.navigation || !this.page || boundary <= this.companionClearTime) return;
+      this.companionClearTime = boundary;
+      this.applyClearBoundary(this.page);
+      this.notify();
+    });
   }
 
   private applyClearBoundary(page: ChatRoomPage): void {
@@ -246,20 +251,20 @@ export class ChatStore {
       if (this.history) {
         const cached = await this.history.page(room, thread, '', true);
         if (!this.current(g) || nav !== this.navigation) return;
-        await this.openRoomPage(cached, g, nav); return;
+        this.openRoomPage(cached, g, nav); return;
       }
       const snapshot = await this.api.snapshot(room);
       if (!this.current(g) || nav !== this.navigation) return;
       const messages = await this.api.messages(room, thread);
       if (!this.current(g) || nav !== this.navigation) return;
-      await this.openRoomPage({ snapshot, messages: mergeChatMessages([], messages), threadRootId: thread,
+      this.openRoomPage({ snapshot, messages: mergeChatMessages([], messages), threadRootId: thread,
         before: messages.length === 100 ? messages[messages.length - 1].seq : null }, g, nav);
     } catch (e) {
       if (this.current(g) && nav === this.navigation) {
         this.error = chatError(e);
         if (this.history && !(e instanceof ChatHttpError && e.status >= 400 && e.status < 500)) {
           const offline = await this.history.offline(room, thread);
-          if (offline && this.current(g) && nav === this.navigation) await this.openRoomPage(offline, g, nav);
+          if (offline && this.current(g) && nav === this.navigation) this.openRoomPage(offline, g, nav);
         }
       }
     }

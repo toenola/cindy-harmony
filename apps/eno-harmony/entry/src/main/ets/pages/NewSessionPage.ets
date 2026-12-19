@@ -2173,9 +2173,8 @@ export struct NewSessionPageContent {
   }
 
   private resetRuntimeDefaults(): void {
-    if (this.error === harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_required')) {
-      this.error = '';
-    }
+    if (this.error && ['v132_model_required', 'v132_model_reselection_required', 'v131_catalog_retry', 'v132_defaults_loading']
+      .some((key: string): boolean => this.error === harmonyV12String(this.getUIContext().getHostContext(), key))) this.error = '';
     this.model = '';
     this.providerId = '';
     this.agentDeviceId = '';
@@ -4176,6 +4175,7 @@ export struct NewSessionPageContent {
             this.localPickerRow(row.deviceName || row.deviceId, $r('sys.symbol.computer'),
               row.deviceId === this.selectedDeviceId, (): void => {
                 this.deviceMenuOpen = false;
+                if (row.deviceId !== this.selectedDeviceId) this.error = '';
                 AppServices.instance.newSessionPreferences.rememberDevice(row.deviceId);
                 this.refreshDevices(row.deviceId);
               })

@@ -803,7 +803,7 @@ test('unfolding retains all tasks or follows a scoped computer after cold and wa
  const methods=['hydratePreferences','adoptSplitRouteSelection','setSelectedTask'].map(listMethod).join('\n');
  const prefs={manualProjectOrder:[],openProjectKeys:[],fullyExpandedProjectKeys:[],searchQuery:''};
  const deps={nextTaskReadingVisit:()=>1,AppServices:{instance:{auth:{sessionEpoch:1},taskAccountTransition:{active:false},
-  taskListPreferences:{read:()=>prefs},tasks:{getSessions:()=>[]}}},router:{getParams:()=>({})},
+  taskListPreferences:{read:()=>prefs,rememberView(){}},tasks:{getSessions:()=>[]}}},router:{getParams:()=>({})},
   readStr:()=>'',TASK_SPLIT_HANDOFF_PARAM:'handoff',scopedHomeFilters:()=>[],taskSplitPresentationFor:()=>undefined,
   consumeTaskSplitRouteSelection:()=>({deviceId:'target',sessionId:'task',messageClientId:'message'})};
  const Page=Function(...Object.keys(deps),stripTypeScriptTypes('class Page{'+init+methods+'}')+';return Page;')(...Object.values(deps));
@@ -824,7 +824,7 @@ test('unfolding retains all tasks or follows a scoped computer after cold and wa
 test('unfolding leaves the full window for the detail and any restored panel',()=>{
  const methods=['adoptSplitRouteSelection','paneLayout','setSelectedTask'].map(listMethod).join('\n');
  let token;
- const deps={AppServices:{instance:{auth:{sessionEpoch:1},taskAccountTransition:{active:false},tasks:{getSessions:()=>[]}}},
+ const deps={AppServices:{instance:{auth:{sessionEpoch:1},taskAccountTransition:{active:false},taskListPreferences:{rememberView(){}},tasks:{getSessions:()=>[]}}},
   router:{getParams:()=>({})},readStr:()=>token,residentTaskPaneKey:()=>1,
   taskSplitPresentationFor:snapshot=>snapshot};
  const {Page,handoffTaskSplitRouteSelection}=Function(...Object.keys(deps),stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+

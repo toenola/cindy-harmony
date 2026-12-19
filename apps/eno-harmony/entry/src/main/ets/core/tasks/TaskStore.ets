@@ -48,7 +48,7 @@ export class TaskStore {
   private sourceDeviceNames: Map<string, string> = new Map();
   messageSourceDirectoryLoaded: boolean = false;
   private sessionsByDevice: Map<string, RemoteSession[]> = new Map();
-  searchDetailKey: string = '';
+  retainedDetailKey: string = '';
   private botSessionDetails: Map<string, Map<string, RemoteSession>> = new Map();
   private sessionLoadRevisions: Map<string, number> = new Map();
   /** 同一设备的列表恢复 single-flight；代次仍负责拒绝清理后的旧结果。 */
@@ -145,9 +145,9 @@ export class TaskStore {
     return this.incomingEpochs.get(liveActivityKey(device, id))?.epoch ?? 0;
   }
 
-  private noteIncoming(key: string, phase: string, token: string, previous?: SessionLiveActivity): void {
+  private noteIncoming(key: string, phase: string, token: string, previous?: SessionLiveActivity, attention: boolean = false): void {
     const last = this.incomingEpochs.get(key);
-    if (((phase === 'running' || phase === 'needs-interaction') && phase !== previous?.phase)
+    if (((phase === 'running' || phase === 'needs-interaction' || (phase === 'error' && attention)) && phase !== previous?.phase)
       || (token.length > 0 && token !== last?.token)) {
       this.incomingEpochs.set(key, { epoch: ++this.nextIncomingEpoch, token: token || last?.token || '' });
     }
@@ -501,7 +501,7 @@ export class TaskStore {
     this.messageSourceDirectoryLoaded = false;
     this.loadedDevices.clear();
     this.sessionsByDevice.clear();
-    this.searchDetailKey = '';
+    this.retainedDetailKey = '';
     this.botSessionDetails.clear();
     this.sessionLoadRevisions.clear();
     this.resetSessionReads();
@@ -618,7 +618,7 @@ export class TaskStore {
       const previous = this.sessionsByDevice.get(deviceId) ?? [];
       const retainedById = new Map<string, RemoteSession>();
       for (let i = 0; i < previous.length; i++) {
-        if (previous[i].pendingLocalCreation || this.searchDetailKey === deviceId + ':' + previous[i].id
+        if (previous[i].pendingLocalCreation || this.retainedDetailKey === deviceId + ':' + previous[i].id
           || (previous[i].source === 'side-chat' && !previous[i].sideChatPromoted)) {
           retainedById.set(previous[i].id, previous[i]);
         }
@@ -787,12 +787,12 @@ export class TaskStore {
         const previous = this.liveActivityBySession.get(key);
         const phase = readStr(row, 'activityPhase');
         const token = readStr(row, 'activityCompletionToken') || readStr(row, 'completionToken');
-        this.noteIncoming(key, current ? 'running' : phase, token, previous);
         const hasAttention = row['activityAttention'] === true;
         const marker = markers.get(sessionId) ?? '';
         const suppressed = (typeof row['activityAttention'] === 'boolean' || current) &&
           this.reconcileReadAttention(deviceId, sessionId, current ? 'running' : phase, hasAttention, token, marker);
         const attention = hasAttention && !suppressed;
+        this.noteIncoming(key, current ? 'running' : phase, token, previous, attention);
         const policy = snapshotInboxPolicy(phase, token, readStr(row, 'turnInboxPolicy'), previous);
         if (phase === 'needs-interaction' || (phase === 'error' && attention) || (phase === 'completed' && (attention || policy))) {
           if (phase !== 'error' && previous?.phase === phase && previous.attention === attention && previous.completionToken === token && previous.turnInboxPolicy === policy) continue;
@@ -1170,7 +1170,7 @@ export class TaskStore {
     const interactionKind = readStr(p, 'interactionKind');
     this.activeRefreshEvents.get(deviceId)?.add(sessionId);
     const previous = this.liveActivityBySession.get(activityKey);
-    this.noteIncoming(activityKey, phase, readStr(p, 'completionToken'), previous);
+    this.noteIncoming(activityKey, phase, readStr(p, 'completionToken'), previous, attention);
     const policy = phase === 'completed' ? readStr(p, 'turnInboxPolicy') : '';
     let activityChanged = false;
     if (((phase === 'completed' || phase === 'error') && !attention && !policy) || phase === 'idle'
