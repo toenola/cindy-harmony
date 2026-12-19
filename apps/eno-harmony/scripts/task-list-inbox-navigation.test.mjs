@@ -67,10 +67,8 @@ test('drawer caps narrow widths, reserves both system edges and yields to horizo
   assert.equal(DrawerGesture.accepts(160,820),false)
   DrawerGesture.begin(down)
   assert.equal(DrawerGesture.accepts(160,820),true)
-  assert.equal(DrawerGesture.accepts(160,820,true),true)
-  assert.equal(DrawerGesture.accepts(160,820,false),false)
   DrawerGesture.reserve(down)
-  assert.equal(DrawerGesture.accepts(160,820,true),false)
+  assert.equal(DrawerGesture.accepts(160,820),false)
   DrawerGesture.begin({...down,touches:[{id:12}],changedTouches:[{id:12}]})
   assert.equal(DrawerGesture.accepts(160,820),true)
   const judge=(offsetX,atStart,type='pan',builtIn=true)=>DrawerGesture.imageStripGesture({offsetX},{
@@ -437,7 +435,7 @@ test('first online event restores a cache miss only before Hello interaction or 
   }
 })
 
-function splashHarness(read,icon='',reduced=false) {
+function splashHarness(read,icon='',reduced=false,start=true) {
   const phases=[],changes=[]
   const timers=new Map()
   const gateCode=read('components/common/StartupSplash').split('@Component')[0].replace(/^import .*$/gm,'').replace(/^export /gm,'')
@@ -445,7 +443,7 @@ function splashHarness(read,icon='',reduced=false) {
   const gate=Function('AppStorage','setTimeout','clearTimeout','Date',stripTypeScriptTypes(tokens+gateCode)+';return coldStartup')(
     {setOrCreate:(key,value)=>key==='cindyColdStartup'?phases.push(value):changes.push(value)},
     (fn,ms)=>{timers.set(ms,fn);return ms},id=>timers.delete(id),{now:()=>10})
-  gate.start(reduced)
+  if(start) gate.start(reduced)
   if(icon!==null) gate.iconLoaded(icon)
   return {gate,phases,timers,changes}
 }
@@ -522,11 +520,40 @@ test('cold splash times out across routes and signed-out startup goes directly t
   const routes=[]
   const Index=Function('getContext','coldStartup','AppServices','router',stripTypeScriptTypes('class Index {'+bootstrap+'}')+';return Index')(
     ()=>null,gate,{instance:{init(){},auth:{restoreSession:async()=>false},accountClientsReady(){}}},{replaceUrl:r=>routes.push(r.url)})
-  const index=new Index()
+  const index=Object.assign(new Index(),{bootError:''})
   await index.bootstrap()
   assert.deepEqual(routes,['pages/LoginPage'])
   assert.deepEqual(phases,['waiting','done'])
   assert.equal(timers.size,0)
+})
+
+test('a failed accessibility lookup still starts the splash deadline and failed startup can retry',async()=>{
+  const {read}=homeStartup()
+  const {gate,timers}=splashHarness(read,null,false,false)
+  const indexSource=read('pages/Index')
+  const methods=indexSource.slice(indexSource.indexOf('  aboutToAppear()'),indexSource.indexOf('  pageTransition()'))
+  let resolveInit
+  let fail=true
+  const routes=[]
+  const Index=Function('accessibility','readAppIcons','CURRENT_APP_ICON','AppStorage','coldStartup','AppServices','getContext','harmonyV12String','router',
+    stripTypeScriptTypes('class Index {'+methods+'}')+';return Index')(
+    {isAnimationReduceEnabledSync(){throw Error('unavailable')}},()=>Promise.resolve(),'icon',{get:()=>''},gate,
+    {instance:{init(){return fail? Promise.reject(Error('startup')):new Promise(resolve=>{resolveInit=resolve})},auth:{restoreSession:async()=>false},accountClientsReady(){}}},
+    ()=>null,()=> 'Failed',{replaceUrl:route=>routes.push(route)})
+  const page=Object.assign(new Index(),{phase:'waiting',bootError:''})
+  page.aboutToAppear()
+  assert.ok(timers.has(2000))
+  await new Promise(setImmediate)
+  assert.equal(page.bootError,'Failed')
+  fail=false
+  page.phase='done'
+  const retry=page.bootstrap()
+  assert.equal(page.retrying,true)
+  assert.equal(page.onBackPress(),true)
+  resolveInit()
+  await retry
+  assert.equal(page.retrying,false)
+  assert.deepEqual(routes,[{url:'pages/LoginPage',params:{coldSplash:false}}])
 })
 
 test('a newly created session absent from the last snapshot restores on first connection',async()=>{

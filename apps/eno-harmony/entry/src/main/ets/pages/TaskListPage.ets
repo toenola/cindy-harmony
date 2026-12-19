@@ -1,4 +1,3 @@
-import { UI_CURVE_ENTER } from '../components/common/UiSurfaceTokens';
 import { coldStartup, STARTUP_PHASE, StartupSplash } from '../components/common/StartupSplash';
 import { conversationPins, PIN_REVISION } from '../core/chat/ConversationPins';
 import { homeCloudRows } from '../core/chat/ChatListPresentation';
@@ -236,10 +235,6 @@ interface ScopedTaskRowsBinding {
 @Entry
 @Component
 struct TaskListPage {
-  pageTransition() {
-    PageTransitionEnter({ type: RouteType.Push, duration: coldStartup.fadeMs, curve: UI_CURVE_ENTER }).opacity(0)
-  }
-
   @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private colorMode: number = -1;
   @State devices: PresenceSnapshot[] = [];
@@ -2945,8 +2940,7 @@ struct TaskListPage {
           })
           .onActionEnd((event: GestureEvent) => this.setDrawer(drawerSettlesOpen(this.drawerProgress, event.velocityX)))
           .onActionCancel(() => this.setDrawer(false)))
-        .onGestureJudgeBegin(() => !DrawerGesture.accepts(this.drawerStartX, this.foregroundWidth(),
-          this.moduleRequest ? !!this.moduleRequest.create : undefined) ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
+        .onGestureJudgeBegin(() => this.moduleRequest !== null || !DrawerGesture.accepts(this.drawerStartX, this.foregroundWidth()) ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
         Column().height('100%').width('100%')
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .backgroundColor($r('app.color.overlay')).opacity(this.drawerProgress)

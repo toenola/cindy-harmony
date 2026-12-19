@@ -21,8 +21,15 @@ import { UiCard, UiListRow } from '../components/common/UiList';
 @Entry
 @Component
 struct LoginPage {
+  private coldSplashHandoff(): boolean {
+    const params = router.getParams() as Record<string, Object> | undefined;
+    return params?.['coldSplash'] === true;
+  }
+
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.Push, duration: coldStartup.fadeMs, curve: UI_CURVE_ENTER }).opacity(0)
+    if (this.coldSplashHandoff()) {
+      PageTransitionEnter({ type: RouteType.Push, duration: coldStartup.fadeMs, curve: UI_CURVE_ENTER }).opacity(0)
+    }
   }
 
   @State contact: string = '';
