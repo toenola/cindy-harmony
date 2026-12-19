@@ -8841,6 +8841,7 @@ export struct TaskPageContent {
         .width('100%')
         .clip(false)
         .zIndex(3)
+        .visibility(this.splitFullScreenInputKeyboardVisible() ? Visibility.None : Visibility.Visible)
       }
 
 
@@ -11027,6 +11028,10 @@ export struct TaskPageContent {
     return isWideSingleTaskPane(this.messageAreaWidth, this.splitConversationPane);
   }
 
+  private splitFullScreenInputKeyboardVisible(): boolean {
+    return this.splitConversationPane && this.fullScreenInput && this.paneKeyboardInset > 0;
+  }
+
   private messageHorizontalPadding(): number {
     return this.usesWideSinglePaneInsets() ? UI_SPACE_PAGE : MESSAGE_LIST_HORIZONTAL_PADDING;
   }
@@ -11195,7 +11200,7 @@ export struct TaskPageContent {
               .width('100%')
               .height(1)
           }
-          .margin({ top: 16 })
+          .margin({ top: this.splitFullScreenInputKeyboardVisible() ? 0 : UI_SPACE_PAGE })
         }
         .width('100%')
         .height('100%')
