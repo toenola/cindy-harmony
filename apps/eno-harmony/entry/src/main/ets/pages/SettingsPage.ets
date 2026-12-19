@@ -57,7 +57,7 @@ struct SettingsPage {
   private providerShareBack: (() => boolean) | undefined = undefined;
   @State screen: SettingsScreen = 'main';
   private directUsage: boolean = false;
-  @State private usageOverSubscreen: boolean = false;
+  @State private usageOverlayFormId: string = '';
   private usageReceiver?: (formId: string) => void;
   @State private usageFormId: string = '';
   @State category: string = settingsInitialCategory(false);
@@ -231,25 +231,23 @@ struct SettingsPage {
   }
 
   onPageShow(): void {
-    this.usageReceiver = (formId: string): void => this.openDirectUsage(formId);
+    this.usageReceiver = (formId: string): void => {
+      this.bubbleOpen = false;
+      this.usageOverlayFormId = formId;
+    };
     AppServices.instance.visibleUsageSettings = this.usageReceiver;
   }
 
   private openDirectUsage(formId: string): void {
     this.usageFormId = formId;
-    if (this.screen !== 'main' && this.screen !== 'category') {
-      this.usageOverSubscreen = true;
-      return;
-    }
     this.directUsage = true;
     this.category = 'usage';
     this.screen = 'category';
   }
 
   private leaveUsage(): void {
-    if (this.usageOverSubscreen) {
-      this.usageOverSubscreen = false;
-      this.usageFormId = '';
+    if (this.usageOverlayFormId) {
+      this.usageOverlayFormId = '';
     } else if (this.directUsage) router.back();
     else this.screen = 'main';
   }
@@ -1026,8 +1024,8 @@ struct SettingsPage {
   }
 
   @Builder
-  private usagePanel() {
-    UsageDashboardPanel({ active: true, splitPane: this.settingsSplit(), formId: this.usageFormId,
+  private usagePanel(formId: string) {
+    UsageDashboardPanel({ active: true, splitPane: this.settingsSplit(), formId: formId,
       backLabel: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_back')),
       onBack: (): void => this.leaveUsage() })
       .width('100%').height('100%')
@@ -1070,7 +1068,7 @@ struct SettingsPage {
           Divider().vertical(true).color($r('app.color.border'))
           Column() {
             if (this.category === 'usage') {
-              this.usagePanel()
+              this.usagePanel(this.usageFormId)
             } else {
               Text(this.categoryTitle(this.category))
                 .fontSize(UI_FONT_TITLE_S)
@@ -1363,7 +1361,7 @@ struct SettingsPage {
   @State private bubbleOpen: boolean = false;
 
   onBackPress(): boolean {
-    if (this.usageOverSubscreen) { this.leaveUsage(); return true; }
+    if (this.usageOverlayFormId) { this.leaveUsage(); return true; }
     if (this.bubbleOpen) { this.bubbleOpen = false; return true; }
     if (this.screen === 'main' && this.settingsSplit() && settingsCategoryOwnsScroll(this.category)) {
       return this.providerShareBack?.() ?? false;
@@ -1390,10 +1388,11 @@ struct SettingsPage {
   build() {
     Stack() {
       if (this.pageWidth > 0) {
-        this.activeScreen()
+        Stack() { this.activeScreen() }.width('100%').height('100%')
+          .accessibilityLevel(this.usageOverlayFormId ? 'no-hide-descendants' : 'auto')
       }
-      if (this.usageOverSubscreen) {
-        Column() { this.usagePanel() }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
+      if (this.usageOverlayFormId) {
+        Column() { this.usagePanel(this.usageOverlayFormId) }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
       }
       if (this.bubbleOpen) {
         UserBubbleEditor({ close: () => { this.bubbleOpen = false; } })
@@ -1410,7 +1409,7 @@ struct SettingsPage {
   @Builder
   private activeScreen() {
     if (this.screen === 'category' && !this.settingsSplit()) {
-      if (this.category === 'usage') { this.usagePanel() } else { this.categoryScreen(); }
+      if (this.category === 'usage') { this.usagePanel(this.usageFormId) } else { this.categoryScreen(); }
     } else if (this.screen === 'provider_shares') {
       this.providerSharesPanel(false)
     } else if (this.screen === 'voice') {
