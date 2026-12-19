@@ -105,7 +105,7 @@ test('capability flags survive a reconnect but are retired on a relay switch', a
 
 test('switching computers clears the old model prompt as the next default is restored', async () => {
   const source = readFileSync(new URL('pages/NewSessionPage.ets', root), 'utf8')
-  const methods = ['resetRuntimeDefaults', 'loadRuntimeDefaults'].map(name => {
+  const methods = ['resetRemoteDiscovery', 'resetRuntimeDefaults', 'loadRuntimeDefaults'].map(name => {
     const start = source.search(new RegExp('  private (?:async )?' + name + '\\('))
     assert.notEqual(start, -1)
     return source.slice(start, source.indexOf('\n  }', start) + 4)
@@ -117,7 +117,8 @@ test('switching computers clears the old model prompt as the next default is res
   }
   const Page = Function(...Object.keys(deps), stripTypeScriptTypes('class Page {' + methods + '}') + ';return Page')(...Object.values(deps))
   const page = Object.assign(new Page(), {
-    runtimeLoadGeneration: 1, runtimeCatalogScope: 'eno-home', error: 'v132_model_required',
+    runtimeLoadGeneration: 1, remoteDiscoveryGeneration: 0, remoteAgentRevision: 0,
+    runtimeCatalogScope: 'eno-home', error: 'v132_model_required',
     capabilityLease: {begin() {}}, providerLease: {clear() {}}, runtimeChoices: {read: () => null},
     canCreateOnDevice: () => false, runtimeRequestIsCurrent: () => true,
     hasPluginTarget: () => false, getUIContext: () => ({ getHostContext() {} })

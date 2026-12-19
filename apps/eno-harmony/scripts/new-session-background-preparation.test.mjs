@@ -206,3 +206,100 @@ test('the actual outbox attachment replacement preserves document metadata and a
  queue.updateReservedAttachments('pc','session','first',[{url:'oss://ready'}],[]);
  const restored=JSON.parse(disk.persistedContent);assert.equal(restored.images[0].url,'oss://ready');assert.equal(restored.quotesEncoded,true);assert.equal(disk.text,'hello');
 });
+
+function remoteModelPage() {
+ const page = source('pages/NewSessionPage.ets');
+ const methods = ['canOpenModelPicker', 'remotePickerOpen', 'refreshRemoteAgentCatalogs', 'modelChoicesLoading',
+  'modelChoicesEmpty', 'visibleModelOptions', 'createOptions'].map(name => {
+  const start = page.search(new RegExp('  private (?:async )?' + name + '\\('));
+  return page.slice(start, page.indexOf('\n  }', start) + 4);
+ }).join('\n').replace(/  private /g, '  ');
+ const app = { client: { getStatus: () => 'online' }, tasks: { deviceList: [] }, moduleScope: 'account',
+  isSharedTaskPeer: id => id.startsWith('scoped:') };
+ const readStr = (row, key) => typeof row?.[key] === 'string' ? row[key] : '';
+ const catalog = code('core/tasks/RemoteAgentCatalogs.ets');
+ const { Page, Store, select } = Function('AppServices', 'harmonyV12String', 'hasPickerRoutes',
+  'fastModeWireValue', 'recordOrEmpty', 'readStr', 'deviceDisplayName', 'DlInvokeOptions',
+  'providerCatalogUnavailable', 'unwrapInvokeResult',
+  catalog + stripTypeScriptTypes('class Page {' + methods + '}') +
+  ';return {Page, Store: RemoteAgentCatalogStore, select: selectRemoteAgentDevices}')(
+  { instance: app }, () => '', snapshot => !!snapshot.catalog?.routes.length, () => false,
+  row => row && typeof row === 'object' ? row : {}, readStr, (_, name) => name, class {},
+  error => error.includes('CHANNEL_NOT_ALLOWED'), envelope => envelope.result);
+ const discovery = gate(), calls = [], refreshed = [];
+ const store = new Store();
+ store.attach({ invoke: async (device, request) => {
+  calls.push([device, request.channel, request.args]);
+  return { result: await discovery.promise };
+ } }, async () => {}, () => app.moduleScope);
+ store.refresh = devices => refreshed.push(devices.map(row => row.deviceId));
+ app.remoteAgentCatalogs = store;
+ app.tasks.deviceList = ['home', 'work', 'out-of-scope', 'share:someone', 'scoped:pc', 'offline']
+  .map(deviceId => ({ deviceId, deviceName: deviceId, online: deviceId !== 'offline', remoteControlEnabled: true }));
+ const view = Object.assign(new Page(), {
+  pageActive: true, composerModelPopupOpen: true, selectedDeviceId: 'home', selectedAgentKind: 'codex',
+  runtimeDefaultsSettled: true, runtimeCatalogReady: true, remoteAgentLocationSupported: false,
+  remoteDiscoveryGeneration: 0, remoteDiscovery: 'idle', routingSnapshot: { status: 'unsupported' },
+  providerModelAgent: 'codex', providerModelOptions: [], remoteAgentCatalogList: [],
+  remoteModelOptions() { return this.remoteAgentCatalogList.flatMap(catalog => catalog.models ?? []); },
+  syncRemoteAgentCatalogs() { this.remoteAgentCatalogList = store.catalogs(this.remoteAgentDevices); },
+  pickerAllOptions() { return this.visibleModelOptions(); }, pickerPluginEngines: () => [],
+  canCreateOnDevice: () => true, getUIContext: () => ({ getHostContext() {} }),
+  workspaceKind: 'project', workingDir: '/project', agentDeviceId: '', model: '', providerId: '', effort: ''
+ });
+ return { view, store, calls, refreshed, discovery };
+}
+
+test('a task computer without local models opens discovery and creates with the chosen remote source', async () => {
+ const { view, store, calls, refreshed, discovery } = remoteModelPage();
+ assert.equal(view.canOpenModelPicker(), true);
+ assert.equal(view.modelChoicesEmpty(), false);
+ const reading = view.refreshRemoteAgentCatalogs();
+ assert.equal(view.modelChoicesLoading(), true);
+ assert.equal(view.modelChoicesEmpty(), false);
+ discovery.resolve({ status: 'complete', locations: ['work', 'share:someone', 'scoped:pc', 'offline']
+  .map(agentDeviceId => ({ agentDeviceId })) });
+ await reading;
+ assert.deepEqual(calls, [['home', 'maker:model-catalog:read', [{ op: 'locations' }]]]);
+ assert.deepEqual(refreshed, [['work']]);
+ assert.equal(view.modelChoicesLoading(), true);
+ store.catalogs = () => [{ status: 'ready', models: [{ id: 'remote', providerId: 'p', agentDeviceId: 'work' }] }];
+ view.syncRemoteAgentCatalogs();
+ assert.equal(view.modelChoicesEmpty(), false);
+ const [model] = view.visibleModelOptions();
+ Object.assign(view, { model: model.id, providerId: model.providerId, agentDeviceId: model.agentDeviceId });
+ const creation = setup();
+ const params = creation.params();
+ params.deviceId = view.selectedDeviceId;
+ params.createOptions = view.createOptions(params.session.id);
+ creation.store.start(params);
+ await creation.done();
+ const call = creation.events.find(([channel]) => channel === 'create');
+ assert.equal(call[1][0].agentDeviceId, 'work');
+ assert.equal(call[1][0].providerId, 'p');
+ assert.equal(call[1][0].model, 'remote');
+});
+
+test('empty local and remote directories show the prompt only after the remote read settles', async () => {
+ const { view, discovery } = remoteModelPage();
+ const reading = view.refreshRemoteAgentCatalogs();
+ assert.equal(view.modelChoicesEmpty(), false);
+ discovery.resolve({ status: 'complete', locations: [] });
+ await reading;
+ assert.equal(view.modelChoicesEmpty(), true);
+});
+
+test('a computer lacking locations support retains its local picker and skips remote reads', async () => {
+ const { view, store, refreshed, calls } = remoteModelPage();
+ store.attach({ invoke: async (device, request) => {
+  calls.push([device, request.channel]);
+  throw new Error('CHANNEL_NOT_ALLOWED');
+ } }, async () => {}, () => 'account');
+ view.providerModelOptions = [{ id: 'local', providerId: 'p' }];
+ await view.refreshRemoteAgentCatalogs();
+ await view.refreshRemoteAgentCatalogs();
+ assert.deepEqual(calls, [['home', 'maker:model-catalog:read']]);
+ assert.deepEqual(refreshed, [[], []]);
+ assert.equal(view.modelChoicesEmpty(), false);
+ assert.deepEqual(view.visibleModelOptions().map(row => row.id), ['local']);
+});
