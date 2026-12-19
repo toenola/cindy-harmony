@@ -1,7 +1,8 @@
-import { LengthMetrics } from '@kit.ArkUI';
+import { galleryDestination, galleryDrag } from '../core/messages/UserImageStrip';
+import { GLASS_RIM_WIDTH } from './common/UiSurfaceTokens';
 import { UiIconButton } from './common/UiActions';
 import { uiAccessibleString } from './common/UiAccessibility';
-import { UI_FONT_ACTION_SMALL, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale, uiAnimateFastState } from './UiKit';
+import { UI_FONT_ACTION_SMALL, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_PAGE, uiAnimateFastState } from './UiKit';
 
 const MAX_ZOOM: number = 4;
 const DOUBLE_TAP_ZOOM: number = 2.5;
@@ -9,20 +10,18 @@ const DISMISS_DISTANCE: number = 120;
 
 @Component
 export struct ImageViewer {
-  @Prop source: string = '';
-  @Prop imageIndex: number = 0;
-  @Prop imageCount: number = 0;
+  sources: string[] = [];
+  @State imageIndex: number = 0;
+  @State pageX: number = 0;
   onClose: () => void = (): void => {};
-  onStep: (direction: number) => void = (_direction: number): void => {};
   @State zoom: number = 1;
   @State panX: number = 0;
   @State panY: number = 0;
   @State dismissY: number = 0;
   @State chromeVisible: boolean = true;
-  private viewportW: number = 0;
+  @State viewportW: number = 0;
   private viewportH: number = 0;
-  private naturalW: number = 0;
-  private naturalH: number = 0;
+  private ratios: Map<number, number> = new Map<number, number>();
   private pinching: boolean = false;
   private ignorePan: boolean = false;
   private startZoom: number = 1;
@@ -30,18 +29,17 @@ export struct ImageViewer {
   private anchorY: number = 0;
   private panStartX: number = 0;
   private panStartY: number = 0;
-  // Lock direction at recognition so a diagonal drag cannot both page and dismiss.
   private dragAxis: string = '';
 
   private transformedAxis(value: number, horizontal: boolean, rubberBand: boolean): number {
     const viewport = horizontal ? this.viewportW : this.viewportH;
-    if (viewport <= 0 || this.naturalW <= 0 || this.naturalH <= 0 || this.zoom <= 1) return 0;
-    const fit = Math.min(this.viewportW / this.naturalW, this.viewportH / this.naturalH);
-    const content = (horizontal ? this.naturalW : this.naturalH) * fit * this.zoom;
+    const ratio = this.ratios.get(this.imageIndex);
+    if (ratio === undefined || this.zoom <= 1) return 0;
+    const height = Math.min(this.viewportW / ratio, this.viewportH);
+    const content = (horizontal ? height * ratio : height) * this.zoom;
     const limit = Math.max(0, (content - viewport) / 2);
     const clamped = Math.max(-limit, Math.min(limit, value));
     if (!rubberBand || limit <= 0) return clamped;
-    // Only a short elastic overshoot is visible while pulling an image edge.
     const excess = value - clamped;
     return clamped + excess / (3 + Math.abs(excess) / 4);
   }
@@ -51,8 +49,13 @@ export struct ImageViewer {
     this.panY = this.transformedAxis(this.panY, false, false);
   }
 
-  private settlePan(): void {
+  private settlePan(destination: number = this.imageIndex): void {
     uiAnimateFastState(this.getUIContext(), (): void => {
+      if (this.imageIndex !== destination) {
+        this.imageIndex = destination;
+        this.zoom = 1;
+      }
+      this.pageX = 0;
       this.dismissY = 0;
       this.reclamp();
     });
@@ -72,6 +75,7 @@ export struct ImageViewer {
     this.pinching = true;
     this.ignorePan = true;
     this.dismissY = 0;
+    this.pageX = 0;
     this.startZoom = this.zoom;
     this.anchorX = (event.pinchCenterX - this.viewportW / 2 - this.panX) / this.zoom;
     this.anchorY = (event.pinchCenterY - this.viewportH / 2 - this.panY) / this.zoom;
@@ -97,36 +101,36 @@ export struct ImageViewer {
 
   private updatePan(event: GestureEvent): void {
     if (this.ignorePan || this.pinching) return;
-    if (this.zoom > 1) {
-      this.panX = this.transformedAxis(this.panStartX + event.offsetX, true, true);
-      this.panY = this.transformedAxis(this.panStartY + event.offsetY, false, true);
-      return;
-    }
-    if (this.dragAxis.length === 0) {
+    if (!this.dragAxis) {
       this.dragAxis = Math.abs(event.offsetY) > Math.abs(event.offsetX) ? 'vertical' : 'horizontal';
     }
-    this.dismissY = this.dragAxis === 'vertical' ? Math.max(0, event.offsetY) : 0;
+    const targetX = this.panStartX + event.offsetX;
+    this.panX = this.transformedAxis(targetX, true, false);
+    this.panY = this.transformedAxis(this.panStartY + event.offsetY, false, true);
+    if (this.dragAxis === 'horizontal') {
+      this.pageX = galleryDrag(targetX - this.panX, this.imageIndex, this.sources.length, this.viewportW);
+    } else if (this.zoom === 1) {
+      this.dismissY = Math.max(0, event.offsetY);
+    }
   }
 
   private endPan(event: GestureEvent): void {
     if (this.ignorePan || this.pinching) return;
-    if (this.zoom === 1) {
-      if (this.dragAxis === 'vertical' && this.dismissY > 0 &&
-        (this.dismissY >= DISMISS_DISTANCE || event.velocityY >= 800)) {
-        this.onClose();
-        return;
-      }
-      if (this.dragAxis === 'horizontal' &&
-        (Math.abs(event.offsetX) >= 60 || Math.abs(event.offsetX) >= 16 && Math.abs(event.velocityX) >= 650)) {
-        this.onStep(event.offsetX < 0 ? 1 : -1);
-      }
+    if (this.dismissY > 0 && (this.dismissY >= DISMISS_DISTANCE || event.velocityY >= 800)) {
+      this.onClose();
+      return;
     }
-    this.settlePan();
+    this.settlePan(galleryDestination(this.pageX, this.imageIndex, this.sources.length, this.viewportW));
+  }
+
+  private neighbors(): number[] {
+    return [this.imageIndex - 1, this.imageIndex, this.imageIndex + 1]
+      .filter((index: number): boolean => index >= 0 && index < this.sources.length);
   }
 
   private doubleTap(event: GestureEvent): void {
     const finger = event.fingerList.find((point: FingerInfo): boolean => point !== undefined);
-    if (finger === undefined || this.pinching || this.naturalW <= 0) return;
+    if (finger === undefined || this.pinching || !this.ratios.has(this.imageIndex)) return;
     const focalX = finger.localX - this.viewportW / 2;
     const focalY = finger.localY - this.viewportH / 2;
     uiAnimateFastState(this.getUIContext(), (): void => {
@@ -139,18 +143,23 @@ export struct ImageViewer {
   @Builder
   imageCanvas() {
     Stack() {
-      Image(this.source)
-        .width('100%').height('100%')
-        .objectFit(ImageFit.Contain)
-        .onComplete((event) => {
-          if (event === undefined || event.width <= 0 || event.height <= 0) return;
-          this.naturalW = event.width;
-          this.naturalH = event.height;
-          this.reclamp();
-        })
-        .scale({ x: this.zoom, y: this.zoom })
-        .translate({ x: this.panX, y: this.panY + this.dismissY })
+      ForEach(this.neighbors(), (index: number) => {
+        Stack() {
+          Image(this.sources[index])
+            .width('100%').height('100%').objectFit(ImageFit.Contain)
+            .onComplete((event) => {
+              if (event === undefined || event.width <= 0 || event.height <= 0) return;
+              this.ratios.set(index, event.width / event.height);
+              if (index === this.imageIndex) this.reclamp();
+            })
+            .scale({ x: index === this.imageIndex ? this.zoom : 1, y: index === this.imageIndex ? this.zoom : 1 })
+            .translate({ x: index === this.imageIndex ? this.panX : 0,
+              y: index === this.imageIndex ? this.panY + this.dismissY : 0 })
+        }
+        .width('100%').height('100%').clip(true)
+        .translate({ x: (index - this.imageIndex) * (this.viewportW + UI_SPACE_PAGE) + this.pageX })
         .hitTestBehavior(HitTestMode.None)
+      }, (index: number): string => String(index))
     }
     .width('100%').height('100%')
     .onAreaChange((_previous: Area, area: Area): void => this.updateViewport(area))
@@ -176,24 +185,14 @@ export struct ImageViewer {
 
   @Builder
   galleryButton(previous: boolean) {
-    if (getSystemFontSizeScale() >= 1.3) {
-      UiIconButton({
-        glyph: previous ? $r('sys.symbol.chevron_left') : $r('sys.symbol.chevron_right'),
-        label: uiAccessibleString(this.getUIContext(),
-          previous ? $r('app.string.image_viewer_previous') : $r('app.string.image_viewer_next')),
-        iconRole: 'onMedia',
-        onAction: () => this.onStep(previous ? -1 : 1),
-      }).backgroundColor($r('app.color.chat_overlay_surface')).borderRadius(UI_RADIUS_CAPSULE)
-    } else {
-      Button(previous ? $r('app.string.image_viewer_previous') : $r('app.string.image_viewer_next'))
-        .fontSize(UI_FONT_ACTION_SMALL)
-        .fontColor($r('app.color.chat_overlay_text'))
-        .backgroundColor($r('app.color.chat_overlay_surface'))
-        .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN, minWidth: UI_TOUCH_TARGET_MIN })
-        .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
-        .borderRadius(UI_RADIUS_CAPSULE)
-        .onClick((): void => this.onStep(previous ? -1 : 1))
-    }
+    UiIconButton({
+      glyph: previous ? $r('sys.symbol.chevron_left') : $r('sys.symbol.chevron_right'),
+      label: uiAccessibleString(this.getUIContext(),
+        previous ? $r('app.string.image_viewer_previous') : $r('app.string.image_viewer_next')),
+      iconRole: 'onMedia',
+      actionEnabled: previous ? this.imageIndex > 0 : this.imageIndex < this.sources.length - 1,
+      onAction: () => this.settlePan(this.imageIndex + (previous ? -1 : 1)),
+    })
   }
 
   build() {
@@ -214,20 +213,19 @@ export struct ImageViewer {
           .borderRadius(UI_RADIUS_CAPSULE)
           .position({ left: UI_SPACE_GROUP, top: UI_SPACE_GROUP })
 
-        if (this.imageCount > 1) {
-          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center, alignItems: ItemAlign.Center,
-            space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
-            this.galleryButton(true)
-            Text(`${this.imageIndex + 1} / ${this.imageCount}`)
-              .fontSize(UI_FONT_ACTION_SMALL).fontFamily('monospace')
-              .fontColor($r('app.color.chat_overlay_text'))
-              .backgroundColor($r('app.color.chat_overlay_surface'))
-              .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
-              .borderRadius(UI_RADIUS_CAPSULE).textAlign(TextAlign.Center)
-            this.galleryButton(false)
+        if (this.sources.length > 1) {
+          Row() {
+            Row() {
+              this.galleryButton(true)
+              Text(`${this.imageIndex + 1} / ${this.sources.length}`)
+                .fontSize(UI_FONT_ACTION_SMALL).fontFamily('monospace')
+                .fontColor($r('app.color.chat_overlay_text'))
+              this.galleryButton(false)
+            }
+            .backgroundColor($r('app.color.chat_overlay_surface'))
+            .border({ radius: UI_RADIUS_CAPSULE, width: GLASS_RIM_WIDTH, color: $r('app.color.glass_l3_control_rim_top') })
           }
-          .width('100%')
-          .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
+          .width('100%').justifyContent(FlexAlign.Center)
           .hitTestBehavior(HitTestMode.Transparent)
           .position({ left: 0, bottom: UI_SPACE_PAGE })
         }
