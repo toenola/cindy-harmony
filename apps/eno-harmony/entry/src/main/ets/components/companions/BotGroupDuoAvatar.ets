@@ -7,14 +7,12 @@ import { UI_ICON_SIZE_STANDARD } from '../UiKit';
 @Component
 export struct BotGroupDuoAvatar {
   @Prop group: HomeGroupRow = new HomeGroupRow();
-  @Prop strip: boolean = false;
+  @Prop diameter: number = 44;
   private online(): boolean {
     return !this.group.deviceId || AppServices.instance.tasks.deviceList.some(row =>
       row.deviceId === this.group.deviceId && row.online && row.remoteControlEnabled);
   }
   @Prop identities: TeammateRosterEntry[] = [];
-
-  private box(): number { return this.strip ? 36 : 44; }
 
   private picture(): TeammateRosterEntry {
     const row = new TeammateRosterEntry();
@@ -32,23 +30,25 @@ export struct BotGroupDuoAvatar {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.group.picture) {
-        TeammateAvatar({ teammate: this.picture(), diameter: this.box(), online: this.online() })
-        if (this.group.working && this.online()) { Circle().width(this.box()).height(this.box()).fill(Color.Transparent).stroke($r('app.color.accent')).strokeWidth(2) }
+        TeammateAvatar({ teammate: this.picture(), diameter: this.diameter, online: this.online() })
       } else if (!this.group.members.length) {
         Stack() {
           SymbolGlyph($r('sys.symbol.person_2')).fontSize(UI_ICON_SIZE_STANDARD).fontColor([$r('app.color.text_tertiary')])
-        }.width(this.box()).height(this.box()).borderRadius(this.box() / 2).backgroundColor($r('app.color.bg_chip'))
+        }.width(this.diameter).height(this.diameter).borderRadius(this.diameter / 2).backgroundColor($r('app.color.bg_chip'))
       } else {
-        ForEach(groupAvatarSlots(this.group.members.length, this.box(), this.strip ? 26 : 30), (slot: GroupAvatarSlot) => {
+        ForEach(groupAvatarSlots(this.group.members.length, this.diameter, this.diameter === 44 ? 30 : this.diameter * 26 / 36), (slot: GroupAvatarSlot) => {
           Stack() {
             TeammateAvatar({ teammate: this.member(slot.index), diameter: slot.size, online: this.online() })
           }.width(slot.size + slot.ring * 2).height(slot.size + slot.ring * 2)
             .borderRadius((slot.size + slot.ring * 2) / 2)
-            .border({ width: slot.index === 0 && this.group.working && this.online() ? 2 : slot.ring,
-              color: slot.index === 0 && this.group.working && this.online() ? $r('app.color.accent') : $r('app.color.bg_page') })
+            .border({ width: slot.ring, color: $r('app.color.bg_page') })
             .position({ x: slot.x, y: slot.y })
         }, (slot: GroupAvatarSlot): string => String(slot.index))
       }
-    }.width(this.box()).height(this.box()).accessibilityLevel('no-hide-descendants')
+      if (this.group.working && this.online()) {
+        Circle().width(this.diameter).height(this.diameter).fill(Color.Transparent).stroke($r('app.color.accent')).strokeWidth(2)
+      }
+    }.width(this.diameter).height(this.diameter).borderRadius(this.diameter / 2).clip(true)
+      .backgroundColor($r('app.color.bg_chip')).accessibilityLevel('no-hide-descendants')
   }
 }

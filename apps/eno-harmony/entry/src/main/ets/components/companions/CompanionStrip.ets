@@ -98,6 +98,13 @@ export struct CompanionStrip {
   }
 
   @Builder
+  nameLabel(name: string, pinned: boolean, lines: number) {
+    Text(name).fontSize(UI_FONT_CAPTION).fontColor(pinned ? $r('app.color.accent') : $r('app.color.text_primary'))
+      .maxLines(lines).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
+      .width('100%').textAlign(TextAlign.Center)
+  }
+
+  @Builder
   cell($$: CompanionCellBinding, key: string) {
     Column({ space: 5 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
@@ -108,12 +115,7 @@ export struct CompanionStrip {
             .stroke($r('app.color.bg_page')).strokeWidth(1.5)
         }
       }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
-      Text($$.row.name).fontSize(UI_FONT_CAPTION).fontColor(this.pinnedKeys.includes(key) ? $r('app.color.accent') : $r('app.color.text_primary'))
-        .maxLines(this.nameMaxLines($$.row.name))
-        .wordBreak(WordBreak.BREAK_ALL)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
-        .textAlign(TextAlign.Center)
+      this.nameLabel($$.row.name, this.pinnedKeys.includes(key), this.nameMaxLines($$.row.name))
     }
     .width(this.tileWidthVp()).flexShrink(0).padding({ top: 4, bottom: 4 })
     .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT)
@@ -139,11 +141,10 @@ export struct CompanionStrip {
   groupCell(group: HomeGroupRow) {
     Column({ space: 5 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        BotGroupDuoAvatar({ group: group, strip: true, identities: this.identities })
+        BotGroupDuoAvatar({ group: group, diameter: COMPANION_AVATAR_SIZE, identities: this.identities })
         HomeGroupBadge({ group: group })
       }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
-      Text(group.title).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_primary'))
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').textAlign(TextAlign.Center)
+      this.nameLabel(group.title, this.groupPinRevision >= 0 && conversationPins.time(group.id, group.deviceId) > 0, 1)
     }.width(this.tileWidthVp()).flexShrink(0).padding({ top: 4, bottom: 4 })
       .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT).focusable(true)
       .bindContextMenu(this.groupPinMenu(group), ResponseType.LongPress)

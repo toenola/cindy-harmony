@@ -3247,11 +3247,13 @@ struct TaskListPage {
     return groups;
   }
 
-  private companionGroupKeys(): string[] {
-    const rows = this.visibleTeammates.map((row: TeammateRosterEntry): HomeCompanionOrder =>
+  private companionGroupKeys(query: string = ''): string[] {
+    const needle = query.normalize('NFKC').trim().toLowerCase();
+    const rows = this.visibleTeammates.filter((row: TeammateRosterEntry): boolean =>
+      row.name.normalize('NFKC').toLowerCase().includes(needle)).map((row: TeammateRosterEntry): HomeCompanionOrder =>
       new HomeCompanionOrder(this.teammateKey(row), conversationPins.time(row.id, row.deviceId, row), row.timestamp));
-    for (const group of this.drawerGroups()) {
-      rows.push(new HomeCompanionOrder(group.key(), this.pinRevision >= 0 ? conversationPins.time(group.id, group.deviceId) : 0, group.timestamp));
+    for (const group of this.drawerGroups(query)) {
+      rows.push(new HomeCompanionOrder(group.key(), this.pinRevision >= 0 ? conversationPins.time(group.id, group.deviceId) : 0, group.timestamp, true));
     }
     return orderHomeCompanions(rows);
   }
@@ -3538,9 +3540,9 @@ struct TaskListPage {
     Column() {
     Refresh({ refreshing: this.refreshing }) {
       if (this.taskSearchActive()) {
-        if (this.taskSearchStatus === 'searching' && !this.drawerGroups(this.searchQuery).length) {
+        if (this.taskSearchStatus === 'searching' && !this.companionGroupKeys(this.searchQuery).length) {
           this.buildTaskSearchLoading()
-        } else if (this.taskSearchResultsForCategory(category).length === 0 && !this.drawerGroups(this.searchQuery).length) {
+        } else if (this.taskSearchResultsForCategory(category).length === 0 && !this.companionGroupKeys(this.searchQuery).length) {
           this.emptyTaskList()
         } else {
           this.buildTaskSearchEntries(category)
@@ -4149,12 +4151,16 @@ struct TaskListPage {
   @Builder
   buildTaskSearchEntries(category: TaskListCategory) {
     List({ scroller: this.projectsScroller }) {
-      ForEach(this.drawerGroups(this.searchQuery), (group: HomeGroupRow) => {
+      ForEach(this.companionGroupKeys(this.searchQuery), (key: string) => {
         ListItem() {
-          HomeGroupListRow({ group: group, identities: this.visibleTeammates,
-            onOpen: (row: HomeGroupRow): void => this.openDrawerGroup(row) })
+          if (this.visibleTeammateByKey.has(key)) {
+            this.teammateRow({ row: this.visibleTeammateByKey.get(key) as TeammateRosterEntry })
+          } else if (this.groupMap().has(key)) {
+            HomeGroupListRow({ group: this.groupMap().get(key) as HomeGroupRow, identities: this.visibleTeammates,
+              onOpen: (row: HomeGroupRow): void => this.openDrawerGroup(row) })
+          }
         }
-      }, (group: HomeGroupRow): string => group.key())
+      }, (key: string): string => key)
       if (this.taskSearchCoverageLabel().length > 0) {
         ListItem() {
           this.taskSearchCoverageNotice()
