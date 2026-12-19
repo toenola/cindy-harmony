@@ -86,13 +86,30 @@ const blurNames = ['COMPONENT_ULTRA_THIN', 'COMPONENT_THIN', 'COMPONENT_REGULAR'
 const BlurStyle = Object.fromEntries([...blurNames, 'NONE'].map(name => [name, name]))
 const tokens = common('UiSurfaceTokens')
 const levels = tokens.slice(tokens.indexOf('export enum GlassLevel'), tokens.indexOf('export const UI_MOTION_FEEDBACK_MS'))
-const geometry = tokens.match(/^export const (?:GLASS_[A-Z_]+|UI_RADIUS_(?:CONTENT|CARD|NONE|PILL|CAPSULE|SHEET_TOP)|LOCAL_STATUS_BORDER_WIDTH|STATUS_CAPSULE_BORDER_WIDTH) = .*$/gm)
+const geometry = tokens.replace(levels, '').match(/^export const (?:GLASS_[A-Z_]+|UI_RADIUS_(?:CONTENT|CARD|NONE|PILL|CAPSULE|SHEET_TOP)|LOCAL_STATUS_BORDER_WIDTH|STATUS_CAPSULE_BORDER_WIDTH) = .*$/gm)
 const modifiers = common('UiSurfaceModifiers').replace(/^import [\s\S]+?from .*;\n/gm, '')
-const { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, UiCardSurface, LocalControl, StatusSurface, glassTint } =
-  Function('$r', 'Color', 'BlurStyle', 'ThemeColorMode', 'AdaptiveColor', 'GradientDirection',
-    stripTypeScriptTypes([levels, ...geometry, modifiers].join('\n').replace(/^export /gm, ''), { mode: 'transform' }) +
+
+function materialRecipes(mode = 'base', levelTokens = levels) {
+  const colors = new Map(JSON.parse(source('../resources/' + mode + '/element/color.json')).color.map(row => [row.name, row.value]))
+  const colorMetrics = {
+    resourceColor(name) {
+      const hex = colors.get(name)
+      const [alpha, red, green, blue] = hex.slice(1).match(/../g).map(byte => Number.parseInt(byte, 16))
+      return { alpha, red, green, blue }
+    },
+    rgba(red, green, blue, alpha) {
+      return { color: JSON.stringify([red, green, blue, Math.round(alpha * 25500) / 100]) }
+    },
+  }
+  return Function('$r', 'Color', 'BlurStyle', 'ThemeColorMode', 'AdaptiveColor', 'GradientDirection', 'ColorMetrics',
+    stripTypeScriptTypes([levelTokens, ...geometry, modifiers].join('\n').replace(/^export /gm, ''), { mode: 'transform' }) +
     '\nreturn { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, UiCardSurface, LocalControl, StatusSurface, glassTint }')(
-    key => key.split('.').pop(), { Transparent: 'transparent' }, BlurStyle, { SYSTEM: 'system' }, { DEFAULT: 'default' }, { Bottom: 'bottom' })
+    key => key.split('.').pop(), { Transparent: 'transparent' }, BlurStyle, { SYSTEM: 'system' }, { DEFAULT: 'default' }, { Bottom: 'bottom' }, colorMetrics)
+}
+
+const { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass,
+  GlassCardStyle, UiCardSurface, LocalControl, StatusSurface, glassTint } = materialRecipes()
+const glassLevels = [GlassLevel.UltraThin, GlassLevel.Thin, GlassLevel.Regular, GlassLevel.Thick, GlassLevel.UltraThick]
 
 function attributes(modifier) {
   const result = {}
@@ -100,19 +117,30 @@ function attributes(modifier) {
   return result
 }
 
-test('all five glass grades use the system theme and supply their matching light and dark tints', () => {
-  for (const [index, level] of [GlassLevel.UltraThin, GlassLevel.Thin, GlassLevel.Regular, GlassLevel.Thick, GlassLevel.UltraThick].entries()) {
+test('all five glass grades share the default scale and multiply the alpha of their light and dark tints', () => {
+  for (const [index, level] of glassLevels.entries()) {
     assert.deepEqual(attributes(new GlassMaterial(level)), {
-      backgroundBlurStyle: [blurNames[index], { colorMode: 'system', adaptiveColor: 'default' }],
+      backgroundBlurStyle: [blurNames[index], { colorMode: 'system', adaptiveColor: 'default', scale: 0.6 }],
     })
   }
   for (const [mode, expected] of [
-    ['base', ['#19FFFFFF', '#66FFFFFF', '#99FFFFFF', '#CCF1F3F5', '#E5FFFFFF']],
-    ['dark', ['#19000000', '#33000000', '#66000000', '#66000000', '#E52E3033']],
+    ['base', [[255, 255, 255, 15], [255, 255, 255, 61.2], [255, 255, 255, 91.8], [241, 243, 245, 122.4], [255, 255, 255, 137.4]]],
+    ['dark', [[0, 0, 0, 15], [0, 0, 0, 30.6], [0, 0, 0, 61.2], [0, 0, 0, 61.2], [46, 48, 51, 137.4]]],
   ]) {
-    const colors = new Map(JSON.parse(source('../resources/' + mode + '/element/color.json')).color.map(row => [row.name, row.value]))
-    assert.deepEqual([GlassLevel.UltraThin, GlassLevel.Thin, GlassLevel.Regular, GlassLevel.Thick, GlassLevel.UltraThick]
-      .map(level => colors.get(glassTint(level))), expected)
+    const recipes = materialRecipes(mode)
+    assert.deepEqual(glassLevels.map(level => JSON.parse(recipes.glassTint(level))), expected)
+  }
+})
+
+test('a single-grade override changes only that grade in both the material and its matching tint', () => {
+  const regularOverride = levels.replace(
+    'const GLASS_REGULAR_STRENGTH = GLASS_STRENGTH;', 'const GLASS_REGULAR_STRENGTH = 0.4;')
+  const recipes = materialRecipes('base', regularOverride)
+  const scales = glassLevels.map(level => attributes(new recipes.GlassMaterial(level)).backgroundBlurStyle[1].scale)
+  assert.deepEqual(scales, [0.6, 0.6, 0.4, 0.6, 0.6])
+  assert.deepEqual(JSON.parse(recipes.glassTint(GlassLevel.Regular)), [255, 255, 255, 61.2])
+  for (const level of glassLevels.filter(level => level !== GlassLevel.Regular)) {
+    assert.equal(recipes.glassTint(level), glassTint(level))
   }
 })
 
@@ -124,6 +152,7 @@ test('each independent surface applies its glass grade without a second tint or 
   ]) {
     const props = attributes(modifier)
     assert.equal(props.backgroundBlurStyle[0], blurNames[level - 1])
+    assert.equal(props.backgroundBlurStyle[1].scale, 0.6)
     for (const key of ['backgroundColor', 'backdropBlur', 'backgroundEffect', 'linearGradient']) {
       assert.ok(!(key in props), modifier.constructor.name + ' · ' + key)
     }

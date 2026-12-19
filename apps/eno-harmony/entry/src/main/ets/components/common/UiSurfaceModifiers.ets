@@ -1,5 +1,5 @@
 import { ColorMetrics } from '@kit.ArkUI';
-import { FLOATING_GLASS_LEVEL, GlassLevel, SHEET_GLASS_LEVEL, GLASS_CARD_SHEEN_STOP,
+import { FLOATING_GLASS_LEVEL, GlassLevel, glassLevelStrength, SHEET_GLASS_LEVEL, GLASS_CARD_SHEEN_STOP,
   GLASS_LOCAL_SHADOW_OFFSET_Y, GLASS_LOCAL_SHADOW_RADIUS, GLASS_RIM_WIDTH, GLASS_SHADOW_OFFSET_Y, GLASS_SHADOW_RADIUS,
   LOCAL_STATUS_BORDER_WIDTH, STATUS_CAPSULE_BORDER_WIDTH, SURFACE_DISABLED_CONTENT_OPACITY,
   SURFACE_HOVER_OPACITY, SURFACE_PRESSED_OPACITY, SURFACE_SELECTED_OPACITY,
@@ -21,8 +21,9 @@ const GLASS_TINTS: Resource[] = [
   $r('app.color.glass_tint_ultra_thick'),
 ];
 
-export function glassTint(level: GlassLevel): Resource {
-  return GLASS_TINTS[level - 1];
+export function glassTint(level: GlassLevel): ResourceColor {
+  const tint = ColorMetrics.resourceColor(GLASS_TINTS[level - 1]);
+  return ColorMetrics.rgba(tint.red, tint.green, tint.blue, tint.alpha * glassLevelStrength(level) / 255).color;
 }
 
 export function glassBlurStyle(level?: GlassLevel): BlurStyle {
@@ -30,7 +31,8 @@ export function glassBlurStyle(level?: GlassLevel): BlurStyle {
 }
 
 function applyGlassMaterial(target: CommonAttribute, level: GlassLevel | undefined): void {
-  target.backgroundBlurStyle(glassBlurStyle(level), { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT });
+  const scale = level === undefined ? undefined : glassLevelStrength(level);
+  target.backgroundBlurStyle(glassBlurStyle(level), { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT, scale });
 }
 
 function applyGlassSurface(target: CommonAttribute, level: GlassLevel | undefined, underlay: GlassLevel | undefined): void {

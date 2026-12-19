@@ -19,6 +19,25 @@ export enum GlassLevel {
   UltraThick,
 }
 
+export const GLASS_STRENGTH = 0.6;
+const GLASS_ULTRA_THIN_STRENGTH = GLASS_STRENGTH;
+const GLASS_THIN_STRENGTH = GLASS_STRENGTH;
+const GLASS_REGULAR_STRENGTH = GLASS_STRENGTH;
+const GLASS_THICK_STRENGTH = GLASS_STRENGTH;
+const GLASS_ULTRA_THICK_STRENGTH = GLASS_STRENGTH;
+
+const GLASS_LEVEL_STRENGTHS: number[] = [
+  GLASS_ULTRA_THIN_STRENGTH,
+  GLASS_THIN_STRENGTH,
+  GLASS_REGULAR_STRENGTH,
+  GLASS_THICK_STRENGTH,
+  GLASS_ULTRA_THICK_STRENGTH,
+];
+
+export function glassLevelStrength(level: GlassLevel): number {
+  return GLASS_LEVEL_STRENGTHS[level - 1];
+}
+
 export const SHEET_GLASS_LEVEL = GlassLevel.Thin;
 export const FLOATING_GLASS_LEVEL = GlassLevel.Regular;
 
