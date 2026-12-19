@@ -1056,7 +1056,7 @@
     },
     {
       "name": "turn_status_days",
-      "value": "%1$s%2$s%3$s"
+      "value": "%1$s %2$s %3$s"
     },
     {
       "name": "turn_status_tokens",

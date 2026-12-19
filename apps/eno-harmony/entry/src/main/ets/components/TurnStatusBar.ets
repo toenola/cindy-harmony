@@ -9,7 +9,7 @@ import {
 } from '../core/messages/SessionActivityPresentation';
 import {
   UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_SPACE_TIGHT, UI_SPACE_INLINE,
-  UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN,
+  UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN, uiAnimateState,
 } from './UiKit';
 
 @Component
@@ -61,6 +61,11 @@ export struct TurnStatusBar {
     if (elapsed !== this.elapsedMs) this.elapsedMs = elapsed;
   }
 
+  private setVisible(visible: boolean): void {
+    if (this.visible === visible) return;
+    uiAnimateState(this.getUIContext(), (): void => { this.visible = visible; });
+  }
+
   private syncActivity(): void {
     if (!this.running) {
       this.stopClock();
@@ -68,7 +73,7 @@ export struct TurnStatusBar {
         // Mobile keeps the row alive across the send → streaming handoff.
         this.settle = setTimeout((): void => {
           this.settle = -1;
-          this.visible = false;
+          this.setVisible(false);
           this.fallbackStartMs = 0;
         }, 600);
       }
@@ -76,7 +81,7 @@ export struct TurnStatusBar {
     }
     this.cancelSettle();
     if (this.fallbackStartMs === 0) this.fallbackStartMs = Date.now();
-    this.visible = true;
+    this.setVisible(true);
     if (!AppServices.instance.appInForeground) {
       this.stopClock();
       return;
@@ -94,8 +99,12 @@ export struct TurnStatusBar {
   }
 
   private durationUnit(unit: Resource, count: number): string {
-    return this.getUIContext().getHostContext()?.resourceManager
-      .getIntPluralStringValueSync(unit.id, count, count) ?? '';
+    try {
+      return this.getUIContext().getHostContext()?.resourceManager
+        .getIntPluralStringValueSync(unit.id, count, count) ?? String(count);
+    } catch (_error) {
+      return String(count);
+    }
   }
 
   private elapsedLabel(): string {
