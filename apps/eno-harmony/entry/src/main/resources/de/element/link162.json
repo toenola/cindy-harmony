@@ -199,6 +199,22 @@
     {
       "name": "link162_replies",
       "value": "Antworten"
+    },
+    {
+      "name": "link165_screenRecordingHelp",
+      "value": "Erlaube auf dem entfernten Mac der in der Anleitung zum Fernzugriff genannten App die Bildschirmaufnahme. Öffne die App erneut, falls du dazu aufgefordert wirst."
+    },
+    {
+      "name": "link165_credentialAccessibilityRequired",
+      "value": "Prüfe auf dem entfernten Mac die Steuerungsberechtigung der in der Anleitung zum Fernzugriff genannten App und stelle die Verbindung erneut her. Die Steuerungsberechtigung findest du ab macOS 27.3 unter „System & App Protection Override“, auf älteren Versionen unter „Bedienungshilfen“."
+    },
+    {
+      "name": "link165_privacyStartUnsupportedHint",
+      "value": "Dieser Computer unterstützt das Aktivieren des Sichtschutzes vor der Verbindung noch nicht. Trenne die Verbindung, wenn der Bildschirm vor Ort verdeckt bleiben soll; ohne Sichtschutz bleibt er vor Ort sichtbar."
+    },
+    {
+      "name": "link165_privacyConnectWithoutHint",
+      "value": "Trenne die Verbindung, wenn der Bildschirm vor Ort verdeckt bleiben soll. Ohne Sichtschutz bleibt der Bildschirm des entfernten Computers vor Ort sichtbar."
     }
   ]
 }

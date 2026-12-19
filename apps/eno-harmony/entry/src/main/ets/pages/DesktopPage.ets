@@ -10,6 +10,7 @@ import { uiToast } from '../components/common/UiOverlay';
 
 const PHASES: Record<string, Resource> = {
   'privacyStarting': $r('app.string.link162_privacyStarting'),
+  'privacyUnsupported': $r('app.string.link165_privacyStartUnsupportedHint'),
   'privacyStartFailed': $r('app.string.link162_privacyStartFailed'),
   'privacyStartTimeout': $r('app.string.link162_privacyStartTimeout'),
   'privacyReconnect': $r('app.string.link162_privacyReconnect'),
@@ -54,6 +55,7 @@ struct DesktopPage {
   @State private highRate: boolean = false;
   @State private sound: boolean = false;
   @State private routeIndex: number = 0;
+  private remoteMac: boolean = false;
   private privacyKey: string = '';
   private active: boolean = false;
   private unsub: Array<() => void> = [];
@@ -62,6 +64,7 @@ struct DesktopPage {
     const app = AppServices.instance;
     const device = (router.getParams() as Record<string, string>)?.['deviceId'];
     if (!device) { router.back(); return; }
+    this.remoteMac = app.tasks.deviceList.find((row) => row.deviceId === device)?.platform === 'darwin';
     const epoch = app.auth.sessionEpoch;
     const route = RelayRoute.instance.generation;
     const current = (): boolean => epoch === app.auth.sessionEpoch && route === RelayRoute.instance.generation;
@@ -180,8 +183,16 @@ struct DesktopPage {
           .scale({ x: this.zoom, y: this.zoom }).translate({ x: this.panX, y: this.panY })
       } else if (!this.view.streaming) {
         Column({ space: 12 }) {
-          Text(PHASES[this.view.phase] ?? '').fontColor($r('app.color.text_secondary'))
+          if (this.remoteMac && (this.view.phase === 'capture' || this.view.phase === 'permission')) {
+            Text(this.view.phase === 'capture' ? $r('app.string.link165_screenRecordingHelp') :
+              $r('app.string.link165_credentialAccessibilityRequired')).fontColor($r('app.color.text_secondary'))
+          } else {
+            Text(PHASES[this.view.phase] ?? '').fontColor($r('app.color.text_secondary'))
+          }
           if (this.view.phase === 'privacyStartFailed' || this.view.phase === 'privacyStartTimeout') {
+            Text($r('app.string.link165_privacyConnectWithoutHint')).fontColor($r('app.color.text_secondary'))
+          }
+          if (this.view.phase === 'privacyUnsupported' || this.view.phase === 'privacyStartFailed' || this.view.phase === 'privacyStartTimeout') {
             UiActionButton({ label: $r('app.string.link162_privacyDisable'), onAction: () => { void this.setPrivacy(false); } })
           }
           if (!['connecting', 'waiting', 'privacyStarting', 'reconnecting'].includes(this.view.phase)) {

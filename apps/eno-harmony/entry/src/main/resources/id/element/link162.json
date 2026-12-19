@@ -199,6 +199,22 @@
     {
       "name": "link162_replies",
       "value": "Balasan"
+    },
+    {
+      "name": "link165_screenRecordingHelp",
+      "value": "Di Mac jarak jauh, izinkan perekaman layar untuk app yang disebutkan di panduan desktop jarak jauh. Buka kembali app tersebut jika diminta."
+    },
+    {
+      "name": "link165_credentialAccessibilityRequired",
+      "value": "Di Mac jarak jauh, periksa izin kontrol untuk app di panduan desktop jarak jauh, lalu sambungkan lagi. Di macOS 27.3 atau lebih baru, buka System & App Protection Override. Di versi sebelumnya, buka Aksesibilitas."
+    },
+    {
+      "name": "link165_privacyStartUnsupportedHint",
+      "value": "Komputer ini belum mendukung pengaktifan layar privasi sebelum terhubung. Biarkan terputus jika layar perlu tetap tertutup di lokasi; terhubung tanpanya membuat layar komputer jarak jauh tetap terlihat di lokasi."
+    },
+    {
+      "name": "link165_privacyConnectWithoutHint",
+      "value": "Biarkan terputus jika layar perlu tetap tertutup di lokasi. Terhubung tanpa layar privasi membuat layar komputer jarak jauh tetap terlihat di lokasi."
     }
   ]
 }

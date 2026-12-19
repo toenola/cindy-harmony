@@ -199,6 +199,22 @@
     {
       "name": "link162_replies",
       "value": "Respostas"
+    },
+    {
+      "name": "link165_screenRecordingHelp",
+      "value": "No Mac remoto, permita a gravação do ecrã à aplicação indicada no guia da secretária remota. Volte a abrir a aplicação se lhe for pedido."
+    },
+    {
+      "name": "link165_credentialAccessibilityRequired",
+      "value": "No Mac remoto, verifique a permissão de controlo da aplicação indicada no guia da secretária remota e volte a ligar. No macOS 27.3 ou posterior, a permissão de controlo encontra-se em «System & App Protection Override». Nas versões anteriores, abra Acessibilidade."
+    },
+    {
+      "name": "link165_privacyStartUnsupportedHint",
+      "value": "Este computador ainda não suporta ativar o ecrã de privacidade antes da ligação. Mantenha desligado se precisar de privacidade no local; ligar sem ele deixa o ecrã do computador remoto visível no local."
+    },
+    {
+      "name": "link165_privacyConnectWithoutHint",
+      "value": "Mantenha desligado se precisar de privacidade no local. Ligar sem o ecrã de privacidade deixa o ecrã do computador remoto visível no local."
     }
   ]
 }

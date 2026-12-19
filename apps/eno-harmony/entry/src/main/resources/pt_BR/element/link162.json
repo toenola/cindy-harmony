@@ -199,6 +199,22 @@
     {
       "name": "link162_replies",
       "value": "Respostas"
+    },
+    {
+      "name": "link165_screenRecordingHelp",
+      "value": "No Mac remoto, permita a gravação de tela para o app indicado no guia da área de trabalho remota. Reabra esse app se solicitado."
+    },
+    {
+      "name": "link165_credentialAccessibilityRequired",
+      "value": "No Mac remoto, confira a permissão de controle do app indicado no guia da área de trabalho remota e conecte-se novamente. No macOS 27.3 ou posterior, a permissão de controle fica em “System & App Protection Override”. Nas versões anteriores, abra Acessibilidade."
+    },
+    {
+      "name": "link165_privacyStartUnsupportedHint",
+      "value": "Este computador ainda não suporta ativar a tela de privacidade antes da conexão. Mantenha desconectado se precisar de privacidade no local; conectar sem ela deixa a tela do computador remoto visível no local."
+    },
+    {
+      "name": "link165_privacyConnectWithoutHint",
+      "value": "Mantenha desconectado se precisar de privacidade no local. Conectar sem a tela de privacidade deixa a tela do computador remoto visível no local."
     }
   ]
 }

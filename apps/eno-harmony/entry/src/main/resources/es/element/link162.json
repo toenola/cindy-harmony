@@ -199,6 +199,22 @@
     {
       "name": "link162_replies",
       "value": "Respuestas"
+    },
+    {
+      "name": "link165_screenRecordingHelp",
+      "value": "En el Mac remoto, permite grabar la pantalla a la app que indica la guía del escritorio remoto. Vuelve a abrir esa app si se te solicita."
+    },
+    {
+      "name": "link165_credentialAccessibilityRequired",
+      "value": "En el Mac remoto, comprueba el permiso de control de la app que indica la guía del escritorio remoto y vuelve a conectarte. En macOS 27.3 o posterior, el permiso de control está en «System & App Protection Override». En versiones anteriores, está en Accesibilidad."
+    },
+    {
+      "name": "link165_privacyStartUnsupportedHint",
+      "value": "Esta computadora aún no admite activar la pantalla de privacidad antes de conectar. Mantén la conexión detenida si necesitas privacidad presencial; conectar sin ella deja visible la pantalla del equipo remoto."
+    },
+    {
+      "name": "link165_privacyConnectWithoutHint",
+      "value": "Mantén la conexión detenida si necesitas privacidad presencial. Conectar sin la pantalla de privacidad deja visible la pantalla del equipo remoto."
     }
   ]
 }

@@ -199,6 +199,22 @@
     {
       "name": "link162_replies",
       "value": "回复"
+    },
+    {
+      "name": "link165_screenRecordingHelp",
+      "value": "在被控 Mac 上，给远程桌面引导中显示的 App 开启屏幕录制。如果系统提示，请重新打开该 App。"
+    },
+    {
+      "name": "link165_credentialAccessibilityRequired",
+      "value": "在被控 Mac 上，检查远程桌面引导中显示的 App 是否有键鼠控制权限，然后重新连接。在 Mac 上，控制权限位于「系统设置 → 隐私与安全性」。macOS 27.3 起选「System & App Protection Override」，旧版选「辅助功能」。"
+    },
+    {
+      "name": "link165_privacyStartUnsupportedHint",
+      "value": "当前电脑端暂不支持连接前自动开启隐私屏。需要现场保密时请保持断开；关闭隐私屏连接后，远程电脑屏幕将在现场可见。"
+    },
+    {
+      "name": "link165_privacyConnectWithoutHint",
+      "value": "需要现场保密时请保持断开；关闭隐私屏连接后，远程电脑屏幕将在现场可见。"
     }
   ]
 }
