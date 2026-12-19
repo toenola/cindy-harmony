@@ -45,6 +45,7 @@ export class ChatSubscription {
   private listVisible(): boolean { return this.listFlag ?? this.store.page === null; }
   start(): void { this.stop(); this.stopped = false; this.syncPoll(); this.connect(); }
   stop(): void {
+    this.store.invalidateRead();
     this.stopped = true; this.generation++; this.clock.cancelOnce(this.retry); this.clock.cancelOnce(this.deadline); this.clock.cancelRepeat(this.poll);
     this.socket?.close(); this.socket = null; this.scopes.clear(); this.tail = Promise.resolve();
   }
@@ -114,6 +115,7 @@ export class ChatSubscription {
   private send(socket: WsAdapter, command: ChatSocketCommand): void { socket.send(JSON.stringify(command)); }
   private schedule(g: number): void {
     if (this.stopped || !this.current() || g !== this.generation) return;
+    this.store.invalidateRead();
     this.generation++; this.clock.cancelOnce(this.deadline); this.clock.cancelOnce(this.retry); this.socket?.close(); this.socket=null;
     this.retry=this.clock.once((): void => { if (!this.stopped && this.current()) this.connect(); }, Math.max(this.delay,5000)); this.delay=Math.min(this.delay*2,15000);
   }

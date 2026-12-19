@@ -154,6 +154,23 @@ function whenChatChanges(store: ChatStore, ready: () => boolean): Promise<void> 
 }
 export default function chatStoreTests(): void {
   describe('ChatStore', () => {
+    it('sharesOneMemberRequestForConcurrentReactionTabs', 0, async () => {
+      let requests = 0;
+      const api = new ChatServerApi(async (path: string): Promise<Object> => {
+        if (path.endsWith('/members')) {
+          requests++;
+          return snapshot().members;
+        }
+        const row: Record<string, string> = { 'actor_id': SELF };
+        return [row];
+      });
+      const first = api.reactors(ROOM, MESSAGE, '👍', [], () => true);
+      const second = api.reactors(ROOM, MESSAGE, '❤️', [], () => true);
+      expect((await first)[0].id).assertEqual(SELF);
+      expect((await second)[0].id).assertEqual(SELF);
+      expect(requests).assertEqual(1);
+    });
+
     it('loadsDistinctReactorsAndOnlyFetchesMissingMembersWhileOpen', 0, async () => {
       const paths: string[] = [];
       const api = new ChatServerApi(async (path: string): Promise<Object> => {

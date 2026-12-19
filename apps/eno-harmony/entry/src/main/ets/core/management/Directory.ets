@@ -1,7 +1,7 @@
 import { AppServices } from '../AppServices';
 import { RelayRoute } from '../device-link/RelayRoute';
 import { HarmonyHttp, HttpMethod } from '../../network/HarmonyHttp';
-import { completeAccountDirectory, readStr, readObj, recordOrEmpty, parseDeviceView, DeviceView } from '../tasks/TaskModels';
+import { deviceDirectoryCoverage, readStr, readObj, recordOrEmpty, parseDeviceView, DeviceView } from '../tasks/TaskModels';
 import { owner, RemoteOptions, computer, updateEntry } from './portable';
 
 export class ManagedDevice extends DeviceView {
@@ -118,8 +118,8 @@ export class Directory {
     }
     this.check();
     this.items = rows;
-    this.app.tasks.mergeServerDevices(rows, false,
-      completeAccountDirectory(raw, rows, RelayRoute.instance.custom, scope === this.app.moduleScope));
+    const coverage = deviceDirectoryCoverage(raw, rows, RelayRoute.instance.custom, scope === this.app.moduleScope);
+    this.app.tasks.mergeServerDevices(rows, false, coverage.route, coverage.account);
     return rows;
   }
 

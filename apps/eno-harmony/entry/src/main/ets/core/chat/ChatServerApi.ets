@@ -4,7 +4,7 @@ import { util } from '@kit.ArkTS';
 import { chatGroupMemberName } from './groupCards';
 import { ChatMember, ChatThreadPage, ChatExecution, ChatActor, ChatHttpError, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatRequest, ChatSendBody, ChatMedia, chatId, chatCursor, validateChatMessage, chatError, ChatDeltaBatch, ChatMentionsPage, ChatListState } from './ChatModels';
 
-export interface ChatReactor { id: string; name: string; former: boolean }
+export interface ChatReactor { id: string; name: string }
 interface ChatReactionRow { actor_id: string }
 export const CHAT_REACTORS_LIMIT = 100;
 
@@ -161,7 +161,7 @@ export class ChatServerApi {
     }
     return actors.map((id: string): ChatReactor => {
       const member = byId.get(id);
-      return { id, name: member ? chatGroupMemberName(member, members) : '', former: !!member && member.state !== 'joined' };
+      return { id, name: member ? chatGroupMemberName(member, members) : '' };
     });
   }
 

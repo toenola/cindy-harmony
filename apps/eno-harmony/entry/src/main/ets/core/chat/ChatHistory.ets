@@ -204,6 +204,7 @@ export class ChatHistory {
       threadRootId: thread, before: null, verified: false, historyGeneration: state.generation };
   }
   messages(room: string): ChatMessage[] { return this.states.get(room)?.messages.slice() ?? []; }
+  metadataStale(room: string): boolean { return this.states.get(room)?.metadataDirty === true; }
   cursor(room: string): string { return this.states.get(room)?.cursor ?? '0'; }
   async clear(room: string): Promise<void> { this.states.delete(room); await this.disk.write(this.owner, room, null); this.check(); }
   async shutdown(): Promise<void> { this.closed = true; await Promise.all(Array.from(this.chains.values()).map((p: Promise<void>): Promise<void> => p.catch((): void => {}))); this.states.clear(); }

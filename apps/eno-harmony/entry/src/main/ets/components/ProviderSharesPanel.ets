@@ -74,7 +74,6 @@ export struct ProviderSharesPanel {
   }
   private linkExpiry(expiresAt: number): string {
     const remaining = expiresAt - this.view().now;
-    if (remaining <= 0) return this.copy('expired');
     if (remaining >= 3600000) {
       const totalMinutes = Math.ceil(remaining / 60000);
       const hours = Math.floor(totalMinutes / 60), minutes = totalMinutes % 60;

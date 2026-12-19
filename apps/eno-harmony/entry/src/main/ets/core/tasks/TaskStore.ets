@@ -322,8 +322,9 @@ export class TaskStore {
     this.notify();
   }
 
-  mergeServerDevices(views: DeviceView[], connectionCurrent: boolean = false, completeDirectory: boolean = true): void {
-    const usageIds = completeDirectory ? new Set<string>() : this.usageDeviceIds ?? new Set<string>(this.devices.keys());
+  mergeServerDevices(views: DeviceView[], connectionCurrent: boolean = false, completeDirectory: boolean = true,
+    completeAccount: boolean = completeDirectory): void {
+    const usageIds = completeAccount ? new Set<string>() : this.usageDeviceIds ?? new Set<string>(this.devices.keys());
     this.usageDeviceIds = usageIds;
     this.sourceDeviceNames.clear();
     for (const view of views) {

@@ -2,7 +2,7 @@ import { galleryDestination, galleryDrag } from '../core/messages/UserImageStrip
 import { GLASS_RIM_WIDTH } from './common/UiSurfaceTokens';
 import { UiIconButton } from './common/UiActions';
 import { uiAccessibleString } from './common/UiAccessibility';
-import { UI_FONT_ACTION_SMALL, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_PAGE, uiAnimateFastState } from './UiKit';
+import { UI_FONT_ACTION_SMALL, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_PAGE, UI_SPACE_SECTION, uiAnimateFastState } from './UiKit';
 
 const MAX_ZOOM: number = 4;
 const DOUBLE_TAP_ZOOM: number = 2.5;
@@ -10,7 +10,10 @@ const DISMISS_DISTANCE: number = 120;
 
 @Component
 export struct ImageViewer {
-  sources: string[] = [];
+  @Prop sources: string[] = [];
+  @Prop failures: boolean[] = [];
+  onPage: (index: number) => void = (): void => {};
+  onRetry: (index: number) => void = (): void => {};
   @State imageIndex: number = 0;
   @State pageX: number = 0;
   onClose: () => void = (): void => {};
@@ -53,6 +56,7 @@ export struct ImageViewer {
     uiAnimateFastState(this.getUIContext(), (): void => {
       if (this.imageIndex !== destination) {
         this.imageIndex = destination;
+        if (!this.sources[destination]) this.onPage(destination);
         this.zoom = 1;
       }
       this.pageX = 0;
@@ -129,7 +133,7 @@ export struct ImageViewer {
   }
 
   private doubleTap(event: GestureEvent): void {
-    const finger = event.fingerList.find((point: FingerInfo): boolean => point !== undefined);
+    const finger = event.fingerList[0];
     if (finger === undefined || this.pinching || !this.ratios.has(this.imageIndex)) return;
     const focalX = finger.localX - this.viewportW / 2;
     const focalY = finger.localY - this.viewportH / 2;
@@ -145,16 +149,20 @@ export struct ImageViewer {
     Stack() {
       ForEach(this.neighbors(), (index: number) => {
         Stack() {
-          Image(this.sources[index])
-            .width('100%').height('100%').objectFit(ImageFit.Contain)
-            .onComplete((event) => {
-              if (event === undefined || event.width <= 0 || event.height <= 0) return;
-              this.ratios.set(index, event.width / event.height);
-              if (index === this.imageIndex) this.reclamp();
-            })
-            .scale({ x: index === this.imageIndex ? this.zoom : 1, y: index === this.imageIndex ? this.zoom : 1 })
-            .translate({ x: index === this.imageIndex ? this.panX : 0,
-              y: index === this.imageIndex ? this.panY + this.dismissY : 0 })
+          if (this.sources[index]) {
+            Image(this.sources[index])
+              .width('100%').height('100%').objectFit(ImageFit.Contain)
+              .onComplete((event) => {
+                if (event === undefined || event.width <= 0 || event.height <= 0) return;
+                this.ratios.set(index, event.width / event.height);
+                if (index === this.imageIndex) this.reclamp();
+              })
+              .scale({ x: index === this.imageIndex ? this.zoom : 1, y: index === this.imageIndex ? this.zoom : 1 })
+              .translate({ x: index === this.imageIndex ? this.panX : 0,
+                y: index === this.imageIndex ? this.panY + this.dismissY : 0 })
+          } else if (!this.failures[index]) {
+            LoadingProgress().color($r('app.color.chat_overlay_text')).width(UI_SPACE_SECTION).height(UI_SPACE_SECTION)
+          }
         }
         .width('100%').height('100%').clip(true)
         .translate({ x: (index - this.imageIndex) * (this.viewportW + UI_SPACE_PAGE) + this.pageX })
@@ -202,6 +210,12 @@ export struct ImageViewer {
         .opacity(Math.max(0.08, 1 - this.dismissY / (DISMISS_DISTANCE * 2)))
         .hitTestBehavior(HitTestMode.None)
       this.imageCanvas()
+      if (this.failures[this.imageIndex] && !this.sources[this.imageIndex]) {
+        UiIconButton({ glyph: $r('sys.symbol.arrow_clockwise'), iconRole: 'onMedia',
+          label: uiAccessibleString(this.getUIContext(), $r('app.string.relay_retry')),
+          onAction: () => this.onRetry(this.imageIndex) })
+          .position({ x: '50%', y: '50%' }).markAnchor({ x: '50%', y: '50%' })
+      }
       if (this.chromeVisible) {
         UiIconButton({
           glyph: $r('sys.symbol.xmark'),

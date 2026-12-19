@@ -14,7 +14,7 @@ import { SETTINGS_CATEGORIES, settingsCategoryOwnsScroll, settingsCategoryTitleK
   settingsReturnsToCategory, settingsSplitLayout } from '../main/ets/core/settings/SettingsCategories';
 import { TaskStore } from '../main/ets/core/tasks/TaskStore';
 import { CachedTaskListDevice } from '../main/ets/core/tasks/TaskListSnapshotStore';
-import { completeAccountDirectory, DeviceView, RemoteMessage, RemoteSession } from '../main/ets/core/tasks/TaskModels';
+import { deviceDirectoryCoverage, DeviceView, RemoteMessage, RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { AllComputersUsageView, USAGE_ALL_SCOPE, UsageBalanceItem, UsageComputer, UsageComputerPlanSection,
   UsageComputerState, usageComputers, buildAllComputersUsageView, effectiveUsageScope } from '../main/ets/core/usage/AllComputersUsage';
 import { UsageSnapshot, UsageSource } from '../main/ets/core/usage/UsageDashboard';
@@ -289,7 +289,7 @@ export default function v143VisualsBatch2Tests(): void {
       expect(forwardedRequestPreviewText('plain')).assertEqual('plain');
     });
 
-    it('keepsColdStartComputerAndSessionsUntilCompleteAccountDirectory', 0, () => {
+    it('keepsColdStartComputerAndSessionsUntilCompleteRouteDirectory', 0, () => {
       const store = new TaskStore();
       const cached = new CachedTaskListDevice();
       cached.deviceId = 'b';
@@ -301,19 +301,42 @@ export default function v143VisualsBatch2Tests(): void {
       a.remoteControlKnown = true;
       a.remoteControlEnabled = true;
       const response: Record<string, Object> = { 'devices': [a], 'partial': true };
-      store.mergeServerDevices([a], true, completeAccountDirectory(response, [a], false, true));
+      const partial = deviceDirectoryCoverage(response, [a], false, true);
+      store.mergeServerDevices([a], true, partial.route, partial.account);
       expect(store.deviceList.length).assertEqual(2);
       expect(store.getSessions('b').length).assertEqual(1);
       expect(effectiveUsageScope(usageComputers(store.usageDevices, []), 'b')).assertEqual('b');
       response['partial'] = false;
-      response['encryptedOnly'] = true;
-      expect(completeAccountDirectory(response, [a], false, true)).assertFalse();
-      response['encryptedOnly'] = false;
-      expect(completeAccountDirectory(response, [a], true, true)).assertFalse();
-      expect(completeAccountDirectory(response, [a], false, false)).assertFalse();
-      store.mergeServerDevices([a], true, completeAccountDirectory(response, [a], false, true));
+      expect(deviceDirectoryCoverage(response, [a], false, false).route).assertFalse();
+      const complete = deviceDirectoryCoverage(response, [a], false, true);
+      expect(complete.account).assertTrue();
+      store.mergeServerDevices([a], true, complete.route, complete.account);
       expect(store.deviceList.length).assertEqual(1);
       expect(store.getSessions('b').length).assertEqual(0);
+    });
+
+    it('prunesDeletedCachedComputersOnCustomRoutesWithoutReplacingAccountUsage', 0, () => {
+      const store = new TaskStore();
+      const cached = new CachedTaskListDevice();
+      cached.deviceId = 'removed';
+      cached.sessions = [new RemoteSession()];
+      store.hydrateTaskListSnapshot([cached]);
+      const known = new DeviceView();
+      known.deviceId = 'known';
+      known.platform = 'linux';
+      known.remoteControlKnown = true;
+      known.remoteControlEnabled = true;
+      store.mergeServerDevices([known], true, false);
+      const rows: DeviceView[] = [];
+      const encrypted: Record<string, Object> = { 'devices': rows, 'encryptedOnly': true };
+      expect(deviceDirectoryCoverage(encrypted, rows, false, true).route).assertTrue();
+      expect(deviceDirectoryCoverage(encrypted, rows, false, true).account).assertFalse();
+      const coverage = deviceDirectoryCoverage(rows, rows, true, true);
+      expect(coverage.account).assertFalse();
+      store.mergeServerDevices(rows, true, coverage.route, coverage.account);
+      expect(store.getSessions('removed').length).assertEqual(0);
+      expect(store.deviceList.length).assertEqual(1);
+      expect(store.usageDevices[0].deviceId).assertEqual('known');
     });
 
     it('retains_usage_on_partial_directory_only_until_removal_or_revocation', 0, () => {

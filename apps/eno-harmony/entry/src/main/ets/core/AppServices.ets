@@ -70,7 +70,7 @@ import { TaskAccountTransition } from './tasks/ResidentTaskPanes';
 import { PROJECT_ALIASES_CHANGED, TaskProjectAliasStore } from './tasks/TaskProjectAliasStore';
 import { RemoteAgentCatalogStore } from './tasks/RemoteAgentCatalogs';
 import { snapshotDevices, TaskListSnapshotStore } from './tasks/TaskListSnapshotStore';
-import { completeAccountDirectory, DeviceView, RemoteSession, parseDeviceView, readStr, readObj, recordOrEmpty, safeErrorMessage } from './tasks/TaskModels';
+import { deviceDirectoryCoverage, DeviceView, RemoteSession, parseDeviceView, readStr, readObj, recordOrEmpty, safeErrorMessage } from './tasks/TaskModels';
 import { MessageStore } from './messages/MessageStore';
 import { InteractionStore } from './interactions/InteractionStore';
 import { GoalStore } from './goals/GoalStore';
@@ -2022,18 +2022,18 @@ export class AppServices {
         const previousDevices = this.tasks.deviceList;
         const seenDeviceIds = new Set<string>();
         for (let i = 0; i < views.length; i++) seenDeviceIds.add(views[i].deviceId);
-        const completeDirectory = completeAccountDirectory(parsed, views, RelayRoute.instance.custom,
+        const coverage = deviceDirectoryCoverage(parsed, views, RelayRoute.instance.custom,
           deviceConnection === this.linkGeneration);
         this.tasks.mergeServerDevices(views, deviceConnectionOnline && deviceConnection === this.linkGeneration
-          && this.client.getStatus() === 'online', completeDirectory);
-        if (completeDirectory && this.usageCards) {
+          && this.client.getStatus() === 'online', coverage.route, coverage.account);
+        if (coverage.account && this.usageCards) {
           const allowed = new Set<string>(views.filter((row: DeviceView): boolean => !row.remoteControlKnown || row.remoteControlEnabled)
             .map((row: DeviceView): string => row.deviceId));
           void this.usageCards.reconcileDirectory(this.usageCardOwner, authEpoch, allowed).catch((): void => {
             hilog.warn(DOMAIN, TAG, 'usage card directory sync failed');
           });
         }
-        if (completeDirectory) {
+        if (coverage.route) {
           for (const previous of previousDevices) {
             if (!seenDeviceIds.has(previous.deviceId)) this.revokeCatalogAccess(previous.deviceId);
           }
