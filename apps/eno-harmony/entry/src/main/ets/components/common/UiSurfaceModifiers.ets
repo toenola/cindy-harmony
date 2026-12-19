@@ -91,9 +91,12 @@ export class UiCardSurface implements AttributeModifier<CommonAttribute> {
 }
 
 export function surfaceSelectionFill(selected: boolean): ResourceColor {
-  if (!selected) return Color.Transparent;
+  return selected ? brandOverlay(SURFACE_SELECTED_OPACITY) : Color.Transparent;
+}
+
+export function brandOverlay(opacity: number): ResourceColor {
   const brand = ColorMetrics.resourceColor($r('app.color.accent'));
-  return ColorMetrics.rgba(brand.red, brand.green, brand.blue, SURFACE_SELECTED_OPACITY).color;
+  return ColorMetrics.rgba(brand.red, brand.green, brand.blue, opacity).color;
 }
 
 export class LocalControl implements AttributeModifier<CommonAttribute> {

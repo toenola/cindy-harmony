@@ -1,0 +1,13 @@
+{"string": [
+  {"name": "v165_reaction_detailsTitle", "value": "반응"},
+  {"name": "v165_reaction_addMine", "value": "%1$s 반응 남기기"},
+  {"name": "v165_reaction_loadReactorsFailed", "value": "반응한 멤버를 불러올 수 없습니다"},
+  {"name": "v165_reaction_unknownMember", "value": "멤버"},
+  {"name": "v165_reaction_you", "value": "나"},
+  {"name": "v165_reaction_formerMember", "value": "나간 멤버"},
+  {"name": "v165_reaction_remaining_one", "value": "외 %1$d명"},
+  {"name": "v165_reaction_remaining_other", "value": "외 %1$d명"},
+  {"name": "v165_reaction_badgeLabel", "value": "%1$s, %2$d명"},
+  {"name": "v165_reaction_moreLabel", "value": "반응 %1$d개 더 보기"},
+  {"name": "v165_reaction_removeMine", "value": "내 반응 취소"}
+]}

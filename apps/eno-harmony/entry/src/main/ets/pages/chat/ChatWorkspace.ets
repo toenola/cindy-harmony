@@ -1,3 +1,5 @@
+import { ChatReactionSheet } from '../../components/chat/ChatReactions';
+import { ChatReactor } from '../../core/chat/ChatServerApi';
 import { ComposerInputSession } from '../../core/messages/ComposerInputSession';
 import { UiActionButton, UiActionKind, UiIconButton } from '../../components/common/UiActions';
 import { uiAccessibleString } from '../../components/common/UiAccessibility';
@@ -56,6 +58,8 @@ export struct ChatWorkspace {
   @State private quoteId: string = '';
   @State private attachments: ChatBlock[] = [];
   @State @Watch('updateMentionRead') private menu: string = '';
+  @State private detailsId: string = '';
+  private initialEmoji: string = '';
   @State private reactionId: string = '';
   @State private targetMessage: string = '';
   @State private stoppingTopic: boolean = false;
@@ -115,7 +119,7 @@ export struct ChatWorkspace {
       this.readGeneration++; this.reading = false;
       this.draftKey = next; this.applyDraft(this.drafts.read(next));
       this.cancelMentionRead(); this.visibleMessages = [];
-      this.menu = ''; this.reactionId = ''; this.targetMessage = '';
+      this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.targetMessage = '';
       if (!this.store?.me) { this.drafts.clear(); this.positions.clear(); }
     }
     this.syncCooldown();
@@ -257,7 +261,19 @@ export struct ChatWorkspace {
     }.constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CAPSULE)
   }
 
-  build() {
+  private detailsReactions(_version: number): ChatReaction[] {
+    const message = this.store?.page?.messages.find((item: ChatMessage) => item.id === this.detailsId);
+    return message?.deleted ? [] : message?.reactions ?? [];
+  }
+
+  private toggleReaction(id: string, reaction: ChatReaction): void {
+    this.run(async (): Promise<void> => {
+      await this.store?.react(id, reaction.emoji, !reaction.me, util.generateRandomUUID());
+    });
+  }
+
+  @Builder
+  workspaceContent() {
     Column({ space: UI_SPACE_INLINE }) {
       if (this.version >= 0 && this.store?.page) {
         // Conversation header: one row, icon actions on the right.
@@ -332,7 +348,9 @@ export struct ChatWorkspace {
           UiActionButton({ label: chatStrings(this.locale).older, compact: true,
             onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
         }
-        ChatTimeline({ author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.timelineMessages(), labels: chatStrings(this.locale), locale: this.locale,
+        ChatTimeline({ members: this.store.page.snapshot.members,
+          canReact: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
+          author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.timelineMessages(), labels: chatStrings(this.locale), locale: this.locale,
           interactive: this.store.page.snapshot.room.kind !== 'direct', allowTopics: this.store.page.snapshot.room.kind === 'group', initialIndex: this.positions.get(this.draftKey) ?? 0, targetMessage: this.targetMessage,
           onCard: (message: ChatMessage): void => {
             const page = this.store?.page; if (!page || !this.store?.me) return;
@@ -350,7 +368,8 @@ export struct ChatWorkspace {
           onTopic: (message: ChatMessage): void => { const id = this.store?.page?.snapshot.room.id; if (id) this.run(async (): Promise<void> => { await this.store?.open(id, message.threadRootId || message.id); }); },
           onMention: (message: ChatMessage): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(message.authorId)) this.mentions = this.mentions.concat([message.authorId]); this.draft += `@${this.memberName(message.authorId, message.author.name)} `; },
           onMedia: (id: string): void => { const room = this.store?.page?.snapshot.room.id; if (room) this.onMedia(room, id); },
-          onReact: (message: ChatMessage, reaction: ChatReaction): void => { this.run(async (): Promise<void> => { await this.store?.react(message.id, reaction.emoji, !reaction.me, util.generateRandomUUID()); }); },
+          onDetails: (id: string, emoji: string): void => { this.initialEmoji = emoji; this.detailsId = id; },
+          onReact: (message: ChatMessage, reaction: ChatReaction): void => this.toggleReaction(message.id, reaction),
         }).layoutWeight(1)
         if (this.store.threadRoot()?.locked) {
           Text($r('app.string.link162_topicLocked')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
@@ -435,5 +454,22 @@ export struct ChatWorkspace {
         .onRefreshing((): void => { void this.pullRefresh(); }).layoutWeight(1).width('100%')
       }
     }.width('100%').height('100%').padding(this.version >= 0 && !!this.store?.page ? UI_SPACE_GROUP : 0).backgroundColor(Color.Transparent)
+  }
+
+  build() {
+    Stack() {
+      this.workspaceContent()
+      if (this.version >= 0 && this.detailsId && this.store?.page) {
+        ChatReactionSheet({
+          reactions: this.detailsReactions(this.version),
+          emoji: this.initialEmoji, viewerId: this.store.me?.actor.id ?? '',
+          interactive: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
+          load: async (emoji: string, current: () => boolean): Promise<ChatReactor[]> =>
+            this.store ? this.store.reactors(this.detailsId, emoji, current) : [],
+          onToggle: (reaction: ChatReaction): void => this.toggleReaction(this.detailsId, reaction),
+          onClose: (): void => { this.detailsId = ''; },
+        })
+      }
+    }.width('100%').height('100%')
   }
 }

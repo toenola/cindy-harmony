@@ -1,0 +1,13 @@
+{"string": [
+  {"name": "v165_reaction_detailsTitle", "value": "表情回应"},
+  {"name": "v165_reaction_addMine", "value": "回应 %1$s"},
+  {"name": "v165_reaction_loadReactorsFailed", "value": "暂时看不到回应成员"},
+  {"name": "v165_reaction_unknownMember", "value": "群成员"},
+  {"name": "v165_reaction_you", "value": "你"},
+  {"name": "v165_reaction_formerMember", "value": "已退出"},
+  {"name": "v165_reaction_remaining_one", "value": "及另外 %1$d 人"},
+  {"name": "v165_reaction_remaining_other", "value": "及另外 %1$d 人"},
+  {"name": "v165_reaction_badgeLabel", "value": "%1$s，%2$d 人回应"},
+  {"name": "v165_reaction_moreLabel", "value": "另外 %1$d 种表情回应"},
+  {"name": "v165_reaction_removeMine", "value": "取消我的回应"}
+]}

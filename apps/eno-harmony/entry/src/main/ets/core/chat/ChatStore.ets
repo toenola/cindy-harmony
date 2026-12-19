@@ -7,7 +7,7 @@ import { ChatHistory } from './ChatHistory';
 import { chatQuoteBlock } from './ChatQuote';
 import { chatDisplayName, ChatExecution, executionTopic, chatMessageText, ChatActor, ChatListState, ChatHttpError, ChatDelta, ChatDeltaBatch, ChatMember, ChatRead, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatPending, ChatOutboxStorage, ChatSendBody, ChatRoomPage,
   validChatId, chatId, chatManager, chatError, compareChatSequence, mergeChatMessages } from './ChatModels';
-import { ChatServerApi } from './ChatServerApi';
+import { ChatServerApi, ChatReactor } from './ChatServerApi';
 
 interface ChatPreparedManagement { room: string; suffix: string; method: string; body: Record<string, Object | null>; actor?: string; settled?: boolean }
 interface ChatPreparedInvitation { token: string; actor: string }
@@ -437,6 +437,13 @@ export class ChatStore {
       this.acceptSummary(page.snapshot); this.notify();
     }
   }
+  async reactors(message: string, emoji: string, current: () => boolean): Promise<ChatReactor[]> {
+    const page = this.page;
+    if (!page) return [];
+    return this.api.reactors(page.snapshot.room.id, message, emoji, page.snapshot.members,
+      (): boolean => this.page === page && current());
+  }
+
   async react(message: string, emoji: string, present: boolean, operationId: string): Promise<void> {
     const page = this.page; if (!page) return;
     const g = this.generation, nav = this.navigation;

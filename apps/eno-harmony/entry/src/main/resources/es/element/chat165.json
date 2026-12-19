@@ -1,0 +1,13 @@
+{"string": [
+  {"name": "v165_reaction_detailsTitle", "value": "Reacciones"},
+  {"name": "v165_reaction_addMine", "value": "Reaccionar con %1$s"},
+  {"name": "v165_reaction_loadReactorsFailed", "value": "No se pudo cargar quién reaccionó"},
+  {"name": "v165_reaction_unknownMember", "value": "Miembro"},
+  {"name": "v165_reaction_you", "value": "Tú"},
+  {"name": "v165_reaction_formerMember", "value": "Exmiembro"},
+  {"name": "v165_reaction_remaining_one", "value": "y %1$d persona más"},
+  {"name": "v165_reaction_remaining_other", "value": "y %1$d personas más"},
+  {"name": "v165_reaction_badgeLabel", "value": "%1$s, %2$d"},
+  {"name": "v165_reaction_moreLabel", "value": "%1$d reacciones más"},
+  {"name": "v165_reaction_removeMine", "value": "Quitar mi reacción"}
+]}

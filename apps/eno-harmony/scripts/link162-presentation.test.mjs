@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chatGroupMemberName, attachmentPreviewKind } from '../entry/src/main/ets/core/chat/groupCards.js'
+import { chatMentionSegments, chatGroupMemberName, attachmentPreviewKind } from '../entry/src/main/ets/core/chat/groupCards.js'
 import { checkUpdates, verifyUpdate, owner, saveMobilePeerUpdatePolicy, updateEntry, updatePolicy } from '../entry/src/main/ets/core/management/portable.js'
 
 test('group names include the owner only when another joined member occupies that name', () => {
@@ -53,4 +53,14 @@ test('automatic verification forces a fresh check while keeping the available up
   finish({ state: 'up-to-date', currentVersion: '1.6.2', channelChecked: true })
   await pending
   assert.equal(updateEntry('pc').kind, 'up-to-date')
+})
+
+test('group mentions distinguish confirmed self and everyone from another member and email', () => {
+  const members = ['Amy', 'Ben'].map(name => ({ name, id: name, kind: 'human', state: 'joined' }))
+  const message = { mentions: ['Amy', 'Ben'], mentionAudience: 'humans' }
+  const text = '@Amy @Ben @所有人 x@Amy'
+  const parts = chatMentionSegments(text, message, members, 'Amy')
+  assert.equal(parts.map(part => part.text).join(''), text)
+  assert.deepEqual(parts.filter(part => part.tone !== 'text').map(part => part.tone), ['self', 'plain', 'all'])
+  assert.equal(chatMentionSegments('@Amy', {}, members, 'Amy')[0].tone, 'plain')
 })

@@ -1,10 +1,15 @@
 import { validGroupAddress } from './ChatInviteLink';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
-import { ChatThreadPage, ChatExecution, ChatActor, ChatHttpError, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatRequest, ChatSendBody, ChatMedia, chatId, chatCursor, validateChatMessage, chatError, ChatDeltaBatch, ChatMentionsPage, ChatListState } from './ChatModels';
+import { chatGroupMemberName } from './groupCards';
+import { ChatMember, ChatThreadPage, ChatExecution, ChatActor, ChatHttpError, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatRequest, ChatSendBody, ChatMedia, chatId, chatCursor, validateChatMessage, chatError, ChatDeltaBatch, ChatMentionsPage, ChatListState } from './ChatModels';
 
-/** Authenticated request is injected: endpoint discovery/token refresh remain with AuthStore. */
+export interface ChatReactor { id: string; name: string; former: boolean }
+interface ChatReactionRow { actor_id: string }
+export const CHAT_REACTORS_LIMIT = 100;
+
 export class ChatServerApi {
+  private rosterRequests: Map<string, Promise<ChatMember[]>> = new Map();
   private request: ChatRequest;
   constructor(request: ChatRequest) { this.request = request;}
   async listStates(after: string = ''): Promise<ChatListState[]> {
@@ -126,6 +131,40 @@ export class ChatServerApi {
     if (thread) body['threadRootId'] = chatId(thread);
     return this.request(`${this.room(room)}/read`, 'POST', body);
   }
+  private async reactorRoster(room: string): Promise<ChatMember[]> {
+    const pending = this.rosterRequests.get(room);
+    if (pending) return pending;
+    const request = this.request(this.room(room) + '/members', 'GET') as Promise<ChatMember[]>;
+    this.rosterRequests.set(room, request);
+    try {
+      return await request;
+    } finally {
+      this.rosterRequests.delete(room);
+    }
+  }
+
+  async reactors(room: string, message: string, emoji: string, members: ChatMember[],
+    current: () => boolean): Promise<ChatReactor[]> {
+    const path = `${this.room(room)}/messages/${chatId(message)}/reactions?emoji=${encodeURIComponent(emoji)}&limit=${CHAT_REACTORS_LIMIT}`;
+    const rows = await this.request(path, 'GET') as ChatReactionRow[];
+    if (!current()) return [];
+    const ids = new Set<string>();
+    for (const row of rows) {
+      if (typeof row?.actor_id === 'string' && row.actor_id) ids.add(row.actor_id);
+    }
+    const byId = new Map<string, ChatMember>();
+    for (const member of members) byId.set(member.id, member);
+    const actors = Array.from(ids);
+    if (actors.some((id: string) => !byId.has(id))) {
+      members = await this.reactorRoster(room);
+      for (const member of members) byId.set(member.id, member);
+    }
+    return actors.map((id: string): ChatReactor => {
+      const member = byId.get(id);
+      return { id, name: member ? chatGroupMemberName(member, members) : '', former: !!member && member.state !== 'joined' };
+    });
+  }
+
   async react(room: string, message: string, emoji: string, present: boolean, operationId: string): Promise<void> {
     const body: Record<string, Object> = {}; body['operationId'] = operationId; body['emoji'] = emoji; body['present'] = present;
     await this.request(`${this.room(room)}/messages/${chatId(message)}/reactions`, 'POST', body);
