@@ -11,6 +11,11 @@ export function drawerSettlesOpen(progress: number, velocity: number): boolean {
 export class DrawerGesture {
   private static blocked: Set<number> = new Set();
 
+  static begin(event: TouchEvent): HitTestMode {
+    if (event.type === TouchType.Down && event.touches.length === 1) DrawerGesture.blocked.clear();
+    return HitTestMode.Default;
+  }
+
   static imageStripGesture(event: BaseGestureEvent, current: GestureRecognizer): GestureJudgeResult {
     if (!current.isBuiltIn() || current.getType() !== GestureControl.GestureType.PAN_GESTURE) return GestureJudgeResult.CONTINUE;
     const target = current.getEventTargetInfo() as ScrollableTargetInfo;
@@ -24,7 +29,7 @@ export class DrawerGesture {
     }
   }
 
-  static accepts(x: number, width: number): boolean {
-    return !DrawerGesture.blocked.size && x >= DRAWER_EDGE && x <= width - DRAWER_EDGE;
+  static accepts(x: number, width: number, creating?: boolean): boolean {
+    return creating !== false && !DrawerGesture.blocked.size && x >= DRAWER_EDGE && x <= width - DRAWER_EDGE;
   }
 }
