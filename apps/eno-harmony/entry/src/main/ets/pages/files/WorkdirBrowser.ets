@@ -1222,7 +1222,7 @@ export struct WorkdirBrowser {
   header() {
     Row() {
       if (!this.panelEmbedded || this.showPanelBack || !this.atRoot()) {
-        UiIconButton({ label: !this.panelEmbedded && this.atRoot() ? '关闭' : '返回', floating: this.panelEmbedded, glassUnderlay: FLOATING_GLASS_LEVEL,
+        UiIconButton({ label: !this.panelEmbedded && this.atRoot() ? '关闭' : '返回', floating: this.panelEmbedded, glassUnderlay: this.onSheet ? SHEET_GLASS_LEVEL : FLOATING_GLASS_LEVEL,
           glyph: !this.panelEmbedded && this.atRoot() ? $r('sys.symbol.xmark') : $r('sys.symbol.chevron_left'),
           onAction: () => this.back() })
           .margin({ right: this.panelEmbedded ? UI_SPACE_INLINE : 0 })
@@ -1264,9 +1264,9 @@ export struct WorkdirBrowser {
       Row() {
         if (this.preview === null && !this.drawing) {
           Row() {
-            UiIconButton({ label: '搜索', floating: this.panelEmbedded, glassUnderlay: FLOATING_GLASS_LEVEL, glyph: $r('sys.symbol.magnifyingglass'),
+            UiIconButton({ label: '搜索', floating: this.panelEmbedded, glassUnderlay: this.onSheet ? SHEET_GLASS_LEVEL : FLOATING_GLASS_LEVEL, glyph: $r('sys.symbol.magnifyingglass'),
               onAction: (): void => { this.searching = !this.searching; this.search(); } })
-            UiIconButton({ label: '更多', floating: this.panelEmbedded, glassUnderlay: FLOATING_GLASS_LEVEL, glyph: $r('sys.symbol.more'),
+            UiIconButton({ label: '更多', floating: this.panelEmbedded, glassUnderlay: this.onSheet ? SHEET_GLASS_LEVEL : FLOATING_GLASS_LEVEL, glyph: $r('sys.symbol.more'),
               onAction: (): void => {
                 uiOverlayTrace('workdir-more', 'open');
                 this.headerMenu = 'more';

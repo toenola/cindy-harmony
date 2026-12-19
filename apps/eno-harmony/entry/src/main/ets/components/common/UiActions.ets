@@ -110,6 +110,7 @@ export struct UiIconButton {
   @Prop loading: boolean = false;
   @Prop loadingLabel: ResourceStr = $r('app.string.v140_companion_create_loading');
   @Prop floating: boolean = false;
+  @Prop localGlass: boolean = false;
   @Prop glassUnderlay: GlassLevel | undefined = undefined;
   @Prop floatingSelected: boolean = false;
   @Prop faceText: string = '';
@@ -170,7 +171,7 @@ export struct UiIconButton {
         .attributeModifier(new GlassMaterial(FLOATING_GLASS_LEVEL, this.glassUnderlay))
         .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         .hitTestBehavior(HitTestMode.None)
-      } else if (this.glassUnderlay !== undefined) {
+      } else if (this.localGlass) {
         Stack({ alignContent: Alignment.Center }) {
           Row().width(40).height(40).attributeModifier(new LocalControl(this.glassUnderlay, true))
           Column() { this.iconFace() }

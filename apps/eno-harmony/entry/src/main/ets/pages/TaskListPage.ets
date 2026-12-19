@@ -3585,7 +3585,7 @@ struct TaskListPage {
 
   @Builder
   headerSymbolButton(symbol: Resource, action: () => void, accessibilityLabel: string = '') {
-    UiIconButton({ glyph: symbol, label: accessibilityLabel, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: action })
+    UiIconButton({ glyph: symbol, label: accessibilityLabel, localGlass: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: action })
   }
 
   /** 排序按钮：系统操作菜单（见 docs/overlay-standard.md §3.1），无自绘遮罩。 */
@@ -3594,7 +3594,7 @@ struct TaskListPage {
     UiIconButton({
       glyph: $r('sys.symbol.slider_horizontal_2'),
       label: this.v12String('v138_sort'),
-      glassUnderlay: FLOATING_GLASS_LEVEL,
+      localGlass: true, glassUnderlay: FLOATING_GLASS_LEVEL,
       onAction: () => this.openSortMenu(),
     })
     .bindSheet($$this.cloudHistoryOpen, this.cloudHistorySheet(), uiSheetOptions($r('app.string.vh_history'),
