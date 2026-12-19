@@ -241,6 +241,17 @@ interface ScopedTaskRowsBinding {
 @Entry
 @Component
 struct TaskListPage {
+  private coldSplashHandoff(): boolean {
+    const params = router.getParams() as Record<string, Object> | undefined;
+    return params?.['coldSplash'] === true;
+  }
+
+  pageTransition() {
+    if (this.coldSplashHandoff()) {
+      PageTransitionEnter({ type: RouteType.Push, duration: 0 }).opacity(1)
+    }
+  }
+
   @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private colorMode: number = -1;
   @State devices: PresenceSnapshot[] = [];

@@ -610,3 +610,31 @@ test('only a complete device directory can invalidate the restored computer',asy
     assert.equal(prefs.read().lastViewed.has('user'),!complete)
   }
 })
+
+test('authenticated cold startup hands off between opaque pages before the home splash fades', async () => {
+  const {read} = homeStartup()
+  const {gate, phases} = splashHarness(read)
+  const index = read('pages/Index')
+  const bootstrap = index.slice(index.indexOf('  private async bootstrap'), index.indexOf('  onBackPress'))
+  const exit = index.slice(index.indexOf('  pageTransition()'), index.indexOf('  build()'))
+  const enter = source.slice(source.indexOf('  private coldSplashHandoff()'), source.indexOf('  @StorageProp', source.indexOf('  private coldSplashHandoff()')))
+  const transitions = []
+  const capture = direction => options => ({ opacity: value => transitions.push([direction, options, value]) })
+  let params
+  const router = { replaceUrl(route) { assert.equal(route.url, 'pages/TaskListPage'); params = route.params }, getParams: () => params }
+  const services = { instance: { init() {}, auth: { restoreSession: async () => true }, accountClientsReady() {},
+    restoreTaskListSnapshot() {}, client: { start() {} } } }
+  const factory = stripTypeScriptTypes('class Index {' + bootstrap + exit + '} class Home {' + enter + '}')
+  const { boot, home } = Function('getContext', 'coldStartup', 'AppServices', 'router', 'PageTransitionExit', 'PageTransitionEnter', 'RouteType',
+    factory + ';return {boot: Object.assign(new Index(), { bootError: "" }), home: new Home()}')(
+    () => null, gate, services, router, capture('exit'), capture('enter'), { Push:'push' })
+  home.pageTransition()
+  assert.deepEqual(transitions, [])
+  await boot.bootstrap()
+  boot.pageTransition()
+  home.pageTransition()
+  assert.deepEqual(transitions, [['exit', {type:'push', duration:0}, 1], ['enter', {type:'push', duration:0}, 1]])
+  assert.deepEqual(phases, ['waiting'])
+  gate.release()
+  assert.deepEqual(phases, ['waiting','fading'])
+})
