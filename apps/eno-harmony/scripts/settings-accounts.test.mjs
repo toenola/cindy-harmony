@@ -125,7 +125,13 @@ test('a warm usage card stays in the foreground settings page and direct back sk
   const page=Object.assign(new Page(),{screen:'main',pageWidth:390,acceptUsageCardWant:()=>true})
   page.onPageShow()
   page.onNewWant({})
-  assert.deepEqual([page.category,page.usageFormId,calls],['usage','123',[]])
+  assert.deepEqual([page.screen,page.usageOverlayFormId,calls],['main','123',[]])
+  page.onBackPress()
+  assert.deepEqual([page.screen,page.usageOverlayFormId,calls],['main','',[]])
+  page.openDirectUsage('initial')
+  page.onNewWant({})
+  page.leaveUsage()
+  assert.deepEqual([page.category,page.usageFormId,calls],['usage','initial',[]])
   page.onBackPress()
   page.leaveUsage()
   assert.deepEqual(calls,['back','back'])
@@ -142,15 +148,16 @@ test('a warm usage card stays in the foreground settings page and direct back sk
   retiring.onPageShow()
   page.onPageShow()
   retiring.aboutToDisappear()
-  for(const screen of ['rename','deletion','voice','provider_shares']) {
+  for(const screen of ['main','category','rename','deletion','voice','provider_shares']) {
     page.screen=screen
     page.category='general'
+    page.bubbleOpen=true
     services.visibleUsageSettings('456')
+    assert.equal(page.bubbleOpen,false)
     services.visibleUsageSettings('789')
-    assert.equal(page.usageOverSubscreen,true)
-    assert.equal(page.usageFormId,'789')
+    assert.equal(page.usageOverlayFormId,'789')
     assert.equal(page.onBackPress(),true)
-    assert.deepEqual([page.screen,page.category,page.usageOverSubscreen],[screen,'general',false])
+    assert.deepEqual([page.screen,page.category,page.usageOverlayFormId],[screen,'general',''])
   }
   assert.equal(calls.length,2)
 })
