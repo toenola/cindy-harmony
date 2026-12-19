@@ -47,6 +47,8 @@ class NativeSharingWire implements SharingWireSocket {
   close(): void { if (!this.active) return; this.active = false; void this.wire.close().catch((): void => {}); }
 }
 class NativeHost implements SharingNativeHost {
+  transportDeadline?: () => number;
+  deferTransport?: (until: number) => void;
   didDestroy: () => void = (): void => {};
   message: (text: string) => void = (_text: string): void => {};
   close: (code: number) => void = (_code: number): void => {};
@@ -94,6 +96,8 @@ class NativeHost implements SharingNativeHost {
   }
   request(address: string, method: string, headers: string, body: string, binary: boolean): Promise<string> {
     this.check(); this.origin(address, false);
+    const transport = /\/api\/agent-net\/sharing\/transport(?:\/status)?(?:\?|$)/.test(address);
+    if (transport && (this.transportDeadline?.() ?? 0) > Date.now()) throw new SharedTaskFault('TOO_MANY_REQUESTS');
     if (!['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) throw new SharedTaskFault('invalid');
     return new Promise<string>((resolve, reject) => {
       const request = http.createHttp(); this.requests.set(request, reject);
@@ -106,6 +110,17 @@ class NativeHost implements SharingNativeHost {
           this.check(); if (error) throw new SharedTaskFault('AGENT_NET_NETWORK_ERROR');
           const responseHeaders: Record<string, string> = {}, original = recordOrEmpty(response.header as Object);
           for (const key of Object.keys(original)) responseHeaders[key] = String(original[key]);
+          if (transport && response.responseCode === 429 && this.deferTransport) {
+            const normalized: Record<string, string> = {};
+            for (const key of Object.keys(responseHeaders)) normalized[key.toLowerCase()] = responseHeaders[key];
+            const value = normalized['retry-after']?.trim();
+            if (value) {
+              const server = Date.parse(normalized['date'] ?? '');
+              const now = Date.now();
+              const wait = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - (Number.isFinite(server) ? server : now);
+              if (Number.isFinite(wait) && wait > 0) this.deferTransport(now + wait);
+            }
+          }
           const data = response.result instanceof ArrayBuffer ? new Uint8Array(response.result) : new util.TextEncoder().encodeInto(String(response.result));
           const value: Record<string, Object> = {}; value['status'] = response.responseCode; value['headers'] = responseHeaders; value['body'] = base64Url(data);
           resolve(JSON.stringify(value));

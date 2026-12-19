@@ -14,6 +14,8 @@ export interface SharedAgentNetOrigin { v: number; server: string; networkId: st
 export interface SharingWireCallbacks { open: () => void; message: (data: string, binary: boolean) => void; close: (code: number) => void; error: () => void; }
 export interface SharingWireSocket { send: (data: string, binary: boolean) => void; close: () => void; }
 export interface SharingNativeHost {
+  transportDeadline?: () => number;
+  deferTransport?: (until: number) => void;
   check: () => void;
   // Named native engines initialized under the actual account, source root and task-specific secure seed handles.
   command: (engine: string, input: string) => string;
@@ -103,6 +105,10 @@ export class AgentNetSharingSocket implements WsAdapter {
   private async open(): Promise<void> {
     const native = await this.ports.createNative(this.config, this.current);
     if (this.closed || !this.current()) { native.destroy(); return; }
+    native.transportDeadline = (): number => this.deadlines.get(this.key) ?? 0;
+    native.deferTransport = (until: number): void => {
+      if (this.current()) this.deadlines.set(this.key, Math.max(this.deadlines.get(this.key) ?? 0, until));
+    };
     native.message = (text: string): void => { if (!this.closed && this.current()) this.callbacks.onMessage(new SharingText(text)); };
     native.close = (code: number): void => { if (!this.closed && this.current()) { this.close(); this.callbacks.onClose(code, 'sharing-connection-closed'); } };
     native.error = (): void => { if (!this.closed && this.current()) this.callbacks.onError(new Error('AGENT_NET_SHARING_NETWORK_ERROR')); };
