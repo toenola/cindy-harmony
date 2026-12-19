@@ -56,7 +56,7 @@ export class HomeModuleRequest {
 export struct HomeModulePanel {
   @Prop groupOnlineDevices: string[] = [];
   homeHostOnline: (device: string) => boolean = (_device: string): boolean => false;
-  @Prop homeGroups: HomeGroupRow[] = [];
+  @Prop homeGroups: Map<string, HomeGroupRow> = new Map();
   @Prop directoryKeys: string[] = [];
   @Prop directoryCompanions: Map<string, TeammateRosterEntry> = new Map();
   @Prop @Watch('configure') request: HomeModuleRequest = new HomeModuleRequest();

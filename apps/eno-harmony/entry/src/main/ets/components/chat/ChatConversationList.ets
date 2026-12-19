@@ -1,5 +1,6 @@
+import { AppConfig } from '../../AppConfig';
 import { TeammateAvatar } from '../TeammateAvatar';
-import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
+import { homeSearchNeedle, matchesHomeGroup, HomeGroupRow } from '../../core/chat/HomeGroupRows';
 import { BotGroupDuoAvatar } from '../companions/BotGroupDuoAvatar';
 import { HomeGroupBadge } from '../companions/HomeGroupBadge';
 import { uiToast } from '../common/UiOverlay';
@@ -21,7 +22,7 @@ export struct ChatConversationList {
   @Prop showEmpty: boolean = false;
   @Prop homeDirectory: boolean = false;
   @Prop groupOnlineDevices: string[] = [];
-  @Prop groups: HomeGroupRow[] = [];
+  @Prop groups: Map<string, HomeGroupRow> = new Map();
   @Prop directoryKeys: string[] = [];
   @Prop directoryCompanions: Map<string, TeammateRosterEntry> = new Map();
   onOpenHomeGroup: (group: HomeGroupRow) => void = (_group: HomeGroupRow): void => {};
@@ -67,29 +68,25 @@ export struct ChatConversationList {
       .sort((a: ChatListRow, b: ChatListRow): number => this.pinned(b) - this.pinned(a));
   }
 
-  private matches(title: string, subtitle: string): boolean {
-    return (title + ' ' + subtitle).normalize('NFKC').toLowerCase().includes(this.query.normalize('NFKC').trim().toLowerCase());
-  }
-
   private visibleDirectoryKeys(): string[] {
+    const locale = AppConfig.locale;
+    const needle = homeSearchNeedle(this.query, locale);
     return this.directoryKeys.filter((key: string): boolean => {
       const companion = this.directoryCompanions.get(key);
-      if (companion) return this.matches(companion.name, '');
-      const group = this.groups.find((row: HomeGroupRow): boolean => row.key() === key);
-      return !!group && this.matches(group.title, group.subtitle);
+      if (companion) return homeSearchNeedle(companion.name, locale).includes(needle);
+      const group = this.groups.get(key);
+      return group !== undefined && matchesHomeGroup(group, needle, locale);
     });
   }
 
   @Builder
   directoryCompanion(row: TeammateRosterEntry) {
-    if (this.matches(row.name, '')) {
-      Row({ space: UI_SPACE_GROUP }) {
-        TeammateAvatar({ teammate: row, diameter: CHAT_AVATAR_DIAMETER })
-        Text(row.name).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-      }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding(UI_SPACE_PAGE)
-        .focusable(true).onClick(() => this.onLocalCompanion(row))
-    }
+    Row({ space: UI_SPACE_GROUP }) {
+      TeammateAvatar({ teammate: row, diameter: CHAT_AVATAR_DIAMETER })
+      Text(row.name).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+    }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding(UI_SPACE_PAGE)
+      .focusable(true).onClick(() => this.onLocalCompanion(row))
   }
 
   build() {
@@ -109,7 +106,7 @@ export struct ChatConversationList {
               if (this.directoryCompanions.has(key)) {
                 this.directoryCompanion(this.directoryCompanions.get(key) as TeammateRosterEntry)
               } else {
-                HomeGroupListRow({ group: this.groups.find((row: HomeGroupRow): boolean => row.key() === key) as HomeGroupRow,
+                HomeGroupListRow({ group: this.groups.get(key) as HomeGroupRow,
                   identities: this.localCompanions, groupOnlineDevices: this.groupOnlineDevices, onOpen: this.onOpenHomeGroup })
               }
             }

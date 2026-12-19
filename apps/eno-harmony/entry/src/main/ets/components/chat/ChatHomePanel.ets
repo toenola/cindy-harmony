@@ -71,7 +71,7 @@ export struct ChatHomePanel {
   @Prop initialCloudRoomId: string = '';
   @Prop homeDirectory: boolean = false;
   @Prop groupOnlineDevices: string[] = [];
-  @Prop homeGroups: HomeGroupRow[] = [];
+  @Prop homeGroups: Map<string, HomeGroupRow> = new Map();
   @Prop directoryKeys: string[] = [];
   @Prop directoryCompanions: Map<string, TeammateRosterEntry> = new Map();
   /** 首页「+ → 新建群聊」选定电脑后的一次性入口；每次点击递增，0 表示没有。 */

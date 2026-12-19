@@ -1,7 +1,7 @@
 import { AppConfig } from '../AppConfig';
 import { recordOrEmpty } from '../core/tasks/TaskModels';
 import { HomeGroupDirectory } from '../core/chat/HomeGroupDirectory';
-import { HomeGroupRow, HomeCompanionOrder, homeGroups, mergeHomeGroups, orderHomeCompanions } from '../core/chat/HomeGroupRows';
+import { HomeGroupRow, HomeCompanionOrder, homeGroups, homeSearchNeedle, matchesHomeGroup, mergeHomeGroups, orderHomeCompanions } from '../core/chat/HomeGroupRows';
 import { HomeGroupListRow } from '../components/chat/ChatConversationList';
 import { GLASS_RIM_WIDTH } from '../components/common/UiSurfaceTokens';
 import { coldStartup, STARTUP_PHASE, StartupSplash } from '../components/common/StartupSplash';
@@ -328,6 +328,8 @@ struct TaskListPage {
   @State private teammateDirectoryKnown: boolean = false;
   @State private groupOnlineDevices: string[] = [];
   @State private groupOfflineDevices: string[] = [];
+  @State private visibleGroupMap: Map<string, HomeGroupRow> = new Map();
+  private groupVisibilitySignature: string = '';
   @State private hostedGroups: HomeGroupRow[] = [];
   @State private cloudGroups: HomeGroupRow[] = [];
   private groupCacheScope: string = '';
@@ -335,6 +337,7 @@ struct TaskListPage {
     (device: string, channel: string, args: Object[]): Promise<Object | undefined> => AppServices.instance.invokeOwnedModule(device, channel, args),
     (rows: HomeGroupRow[], persist: boolean): void => {
       this.hostedGroups = rows;
+      this.refreshGroupMap();
       if (persist) AppServices.instance.homeGroupSnapshot.save(this.groupCacheScope, rows);
     });
   @State private visibleTeammates: TeammateRosterEntry[] = [];
@@ -527,10 +530,12 @@ struct TaskListPage {
     this.updateTeammateProjection(true);
     const initialChat = AppServices.instance.cloudChat.store;
     this.cloudGroups = homeGroups([], initialChat?.rooms ?? [], initialChat?.summaries ?? [], '');
+    this.refreshGroupMap();
     this.unsubs.push(AppServices.instance.cloudChat.onChanged(() => {
       const store = AppServices.instance.cloudChat.store;
       const signature = JSON.stringify([store?.me?.capabilities?.['companionHome'], store?.actors]);
       this.cloudGroups = homeGroups([], store?.rooms ?? [], store?.summaries ?? [], '');
+      this.refreshGroupMap();
       if (!store) this.cloudHistoryOpen = false;
       if (this.cloudSignature !== signature) { this.cloudSignature = signature; this.updateTeammateProjection(true); }
     }));
@@ -2929,7 +2934,7 @@ struct TaskListPage {
 
           if (this.moduleRequest !== null) {
             HomeModulePanel({ request: this.moduleRequest, registerBack: (handler: (() => boolean) | undefined): void => { this.moduleBack = handler; }, localCompanions: this.scopedTeammates(),
-              homeGroups: this.drawerGroups(), groupOnlineDevices: this.groupOnlineDevices,
+              homeGroups: this.visibleGroupMap, groupOnlineDevices: this.groupOnlineDevices,
               homeHostOnline: (device: string): boolean => this.canOpenDrawerGroupHost(device), directoryKeys: this.companionGroupKeys(), directoryCompanions: this.visibleTeammateByKey,
               onClose: this.closeHomeModule,
               onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
@@ -3111,6 +3116,7 @@ struct TaskListPage {
     this.groupCacheScope = '';
     this.groupDirectory.clear();
     this.cloudGroups = [];
+    this.refreshGroupMap();
     this.rosterReadInFlight.forEach((_queued: boolean, device: string) => this.rosterReadInFlight.set(device, false));
     this.clearPendingTeammate();
   }
@@ -3241,28 +3247,30 @@ struct TaskListPage {
     }
     this.groupOnlineDevices = online;
     this.groupOfflineDevices = Array.from(offline);
+    const visibility = JSON.stringify([online, this.groupOfflineDevices]);
+    if (visibility !== this.groupVisibilitySignature) {
+      this.groupVisibilitySignature = visibility;
+      this.refreshGroupMap();
+    }
     this.groupDirectory.reconcile(online, AppConfig.locale);
   }
 
-  private drawerGroups(query: string = ''): HomeGroupRow[] {
+  private refreshGroupMap(): void {
     const online = new Set(this.groupOnlineDevices);
     const hosted = this.hostedGroups.filter((row: HomeGroupRow): boolean => !this.groupOfflineDevices.includes(row.deviceId)).sort((a: HomeGroupRow, b: HomeGroupRow): number =>
       Number(online.has(b.deviceId)) - Number(online.has(a.deviceId)) || a.deviceId.localeCompare(b.deviceId));
-    return mergeHomeGroups(hosted, this.cloudGroups, query);
-  }
-
-  private groupMap(): Map<string, HomeGroupRow> {
     const groups = new Map<string, HomeGroupRow>();
-    for (const group of this.drawerGroups()) groups.set(group.key(), group);
-    return groups;
+    for (const group of mergeHomeGroups(hosted, this.cloudGroups, '')) groups.set(group.key(), group);
+    this.visibleGroupMap = groups;
   }
 
   private companionGroupKeys(query: string = ''): string[] {
-    const needle = query.normalize('NFKC').trim().toLowerCase();
+    const needle = homeSearchNeedle(query, AppConfig.locale);
     const rows = this.visibleTeammates.filter((row: TeammateRosterEntry): boolean =>
-      row.name.normalize('NFKC').toLowerCase().includes(needle)).map((row: TeammateRosterEntry): HomeCompanionOrder =>
+      homeSearchNeedle(row.name, AppConfig.locale).includes(needle)).map((row: TeammateRosterEntry): HomeCompanionOrder =>
       new HomeCompanionOrder(this.teammateKey(row), conversationPins.time(row.id, row.deviceId, row), row.timestamp));
-    for (const group of this.drawerGroups(query)) {
+    for (const group of this.visibleGroupMap.values()) {
+      if (!matchesHomeGroup(group, needle, AppConfig.locale)) continue;
       rows.push(new HomeCompanionOrder(group.key(), this.pinRevision >= 0 ? conversationPins.time(group.id, group.deviceId) : 0, group.timestamp, true));
     }
     return orderHomeCompanions(rows);
@@ -3857,7 +3865,7 @@ struct TaskListPage {
           togglePin: (row: TeammateRosterEntry): void => this.toggleCompanionPin(row),
           statusLabel: (row: TeammateRosterEntry): string => this.teammateStatusLabel(row),
           open: (row: TeammateRosterEntry): void => this.openTeammate(row),
-          keys: this.companionGroupKeys(), groups: this.groupMap(), groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
+          keys: this.companionGroupKeys(), groups: this.visibleGroupMap, groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
           openGroup: (group: HomeGroupRow): void => this.openDrawerGroup(group),
           byKey: this.visibleTeammateByKey,
         })
@@ -3871,8 +3879,8 @@ struct TaskListPage {
       ForEach(this.companionGroupKeys(), (key: string) => {
         ListItem() {
           if (this.visibleTeammateByKey.has(key)) this.teammateRow({ row: this.visibleTeammateByKey.get(key) as TeammateRosterEntry })
-          else if (this.groupMap().has(key)) {
-            HomeGroupListRow({ group: this.groupMap().get(key) as HomeGroupRow, groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
+          else if (this.visibleGroupMap.has(key)) {
+            HomeGroupListRow({ group: this.visibleGroupMap.get(key) as HomeGroupRow, groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
               onOpen: (group: HomeGroupRow): void => this.openDrawerGroup(group) })
           }
         }.transition(uiRevealTransition())
@@ -4172,8 +4180,8 @@ struct TaskListPage {
         ListItem() {
           if (this.visibleTeammateByKey.has(key)) {
             this.teammateRow({ row: this.visibleTeammateByKey.get(key) as TeammateRosterEntry })
-          } else if (this.groupMap().has(key)) {
-            HomeGroupListRow({ group: this.groupMap().get(key) as HomeGroupRow, groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
+          } else if (this.visibleGroupMap.has(key)) {
+            HomeGroupListRow({ group: this.visibleGroupMap.get(key) as HomeGroupRow, groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
               onOpen: (row: HomeGroupRow): void => this.openDrawerGroup(row) })
           }
         }
