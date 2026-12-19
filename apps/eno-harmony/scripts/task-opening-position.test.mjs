@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const dir = new URL('../entry/src/main/ets/pages/', import.meta.url)
 const source = readFileSync(new URL('TaskPage.ets', dir),'utf8')
-const methods = ['restoreWidthAnchor','mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon'].map(name => {
+const methods = ['openingListIndex','followResizedTail','restoreWidthAnchor','mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon'].map(name => {
   const i = source.indexOf('  private ' + name + '(')
   assert.notEqual(i,-1)
   return source.slice(i,source.indexOf('\n  }',i)+4)
@@ -612,4 +612,34 @@ test('a recycled width anchor is revealed before applying the proportional offse
   p.listScroller.scrollBy=(_,delta)=>moves.push(delta)
   p.restoreWidthAnchor(540,false)
   assert.deepEqual(moves,['old',654])
+})
+
+test('opening pins cached and confirmed replies through late layout until a touch or a new turn',()=>{
+  const helpers=scrollState.slice(scrollState.indexOf('export function replyQuestionIndex')).replaceAll('export ','')
+  const Pane=Function('residentPaneAllowsPositioning','canFollowLatest','ScrollAlign','LengthMetrics','setTimeout','FOLLOW_LATEST_RETRY_DELAYS',
+    stripTypeScriptTypes(helpers+'class Pane {'+methods+'}')+';return Pane')(
+    ()=>true,()=>true,{START:'start',END:'end'},{vp:n=>n},fn=>fn(),[0])
+  const moves=[]
+  const reply=key=>({type:'message',kind:'assistant',key})
+  const p=Object.assign(new Pane(),{openingAtBottom:true,listUntouched:true,readingPosition:{},sendTail:new SendTailFollow(),
+    paneActive:true,readMessageListMounted:true,items:[reply('cache')],pageLifecycleGeneration:1,
+    followScrollGeneration:1,initialScrollGeneration:1,messageAreaHeight:400,latestAnchorableReply:()=>0,
+    renderListIndex:i=>i,bottomSentinelListIndex:()=>1,listScroller:{getItemRect:()=>({height:1200}),
+    scrollToIndex:(index,_,align)=>moves.push([index,align])}})
+  assert.equal(p.openingListIndex(),1)
+  p.positionOpeningMessages()
+  assert.deepEqual(moves,[[1,'end']])
+  p.items=[reply('confirmed')]
+  p.sessionOpenResolved=true
+  p.positionMessagesAfterRefresh(true,[])
+  assert.equal(p.explicitReplyBottomKey,'confirmed')
+  p.followResizedTail()
+  assert.deepEqual(moves,[[1,'end'],[1,'end'],[1,'end']])
+  p.handleListTouch({type:'down',changedTouches:[{displayY:0}]})
+  p.listTouchActive=false
+  p.followResizedTail()
+  assert.equal(moves.length,3)
+  p.items=[reply('next')]
+  p.positionMessagesAfterRefresh(true,[])
+  assert.deepEqual(moves.at(-1),[0,'start'])
 })

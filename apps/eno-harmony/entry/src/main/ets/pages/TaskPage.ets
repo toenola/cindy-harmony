@@ -1143,6 +1143,8 @@ export struct TaskPageContent {
   private readingTail: TaskReadingTail | undefined;
   private initialScrolled: boolean = false;
   /** 初始列表仍在布局/补齐历史时，禁止 onReachStart 抢走底部锚点。 */
+  private openingAtBottom: boolean = false;
+  private listUntouched: boolean = false;
   private initialScrollSettling: boolean = true;
   private initialScrollGeneration: number = 0;
   /** 流式贴底补滚代次；会话切换/主动跳转时作废上一轮布局重试。 */
@@ -1445,6 +1447,8 @@ export struct TaskPageContent {
       this.sessionId, this.paneMessageRevision, this.readingPane);
     this.restoreReadingPending = !!this.readingPosition.anchor;
     this.readingPosition.begin(target);
+    this.openingAtBottom = this.readingPosition.fresh;
+    this.listUntouched = this.readingPosition.fresh;
     if (this.readingPosition.fresh) {
       app.messages.prepareLatestWindow(this.deviceId, this.sessionId, this.residentCacheLease);
     }
@@ -2632,6 +2636,7 @@ export struct TaskPageContent {
   private handleReadingScroll(state: ScrollState, source: ScrollSource): void {
     if (state !== ScrollState.Idle && source !== ScrollSource.SCROLLER && source !== ScrollSource.SCROLLER_ANIMATION) {
       this.readingPosition.anchor = '';
+      this.openingAtBottom = false;
       this.widthAnchorPending = false;
       this.pendingReadingRestore = undefined;
       if (this.restoreReadingPending) {
@@ -5883,6 +5888,10 @@ export struct TaskPageContent {
       return;
     }
     if (this.loadingOlder || this.readingPosition.target) return;
+    if (this.openingAtBottom && this.sessionOpenResolved && this.followingLatest) {
+      this.followLatestSoon();
+      return;
+    }
     if (this.anchoredReplyKey && !this.listTouchActive) {
       const index = this.latestAnchorableReply();
       if (index < 0 || this.items[index].key !== this.anchoredReplyKey || previous[index]?.key !== this.anchoredReplyKey) {
@@ -6179,6 +6188,11 @@ export struct TaskPageContent {
           this.sendTail.observeReply(this.items[reply].key, question < 0 ? '' :
             (this.items[question] as RenderMessageItem).message?.clientId ?? '');
         }
+      }
+      if (this.openingAtBottom) {
+        const reply = this.latestAnchorableReply();
+        this.explicitReplyBottomKey = reply >= 0 ? this.items[reply].key : '';
+        if (this.sessionOpenResolved && this.readMessageListMounted) this.openingAtBottom = false;
       }
       if (this.sendTail.active || !this.holdOrAnchorLatestReply()) {
         this.listScroller.scrollToIndex(this.bottomSentinelListIndex(), false, ScrollAlign.END);
@@ -7157,6 +7171,7 @@ export struct TaskPageContent {
     if (event.changedTouches.length === 0) return;
     const point = event.changedTouches[0];
     if (event.type === TouchType.Down) {
+      this.listUntouched = false;
       this.listTouchStartY = point.displayY;
       this.listTouchActive = true;
       // 使 24/80/180ms 的旧贴底任务立即失效，避免拖动时继续争抢列表几何。
@@ -7196,6 +7211,7 @@ export struct TaskPageContent {
           this.restoreReadingPending = false;
           this.initialScrolled = true;
           this.initialScrollSettling = false;
+          this.openingAtBottom = false;
           this.sendTail.review();
           this.followingLatest = false;
         }
@@ -10898,16 +10914,17 @@ export struct TaskPageContent {
       && !this.isIn(this.expandedWorkGroups, previous.key) ? 6 : 16;
   }
 
+  private followResizedTail(): void {
+    if (this.listUntouched && this.followingLatest && !this.readingPosition.target && !this.restoreReadingPending) this.followLatestSoon();
+  }
+
   private openingListIndex(): number {
     if (this.readingPosition.target) return 0;
     if (this.readingPosition.anchor) {
       const anchor = this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
       if (anchor >= 0) return this.renderListIndex(anchor);
     }
-    const reply = this.latestAnchorableReply();
-    if (reply < 0 || this.readingPosition.atBottom) return this.bottomSentinelListIndex();
-    const question = replyQuestionIndex(this.items, reply);
-    return this.renderListIndex(estimatedQuestionLead(this.items, question, reply, this.expandedWorkGroups) > 0 ? question : reply);
+    return this.bottomSentinelListIndex();
   }
 
   @Builder
@@ -11010,6 +11027,7 @@ export struct TaskPageContent {
               ? $r('app.color.bg_chip') : Color.Transparent)
             .borderRadius(UI_RADIUS_CONTAINER)
             .onSizeChange((oldSize: SizeOptions, size: SizeOptions) => {
+              if (oldSize.height !== size.height) this.followResizedTail();
               if (oldSize.width === size.width && oldSize.height !== size.height && this.readingPosition.anchor &&
                 this.renderAnchorKey(item, this.items) === this.readingPosition.anchor) this.updateReadingHeight();
             })
@@ -11068,6 +11086,7 @@ export struct TaskPageContent {
         .maintainVisibleContentPosition(true)
         .onAppear((): void => {
           this.mountReadingList();
+          if (this.openingAtBottom) this.followLatestSoon();
           this.syncTaskRead();
           if (this.sendTail.active) this.followLatestSoon();
         })
