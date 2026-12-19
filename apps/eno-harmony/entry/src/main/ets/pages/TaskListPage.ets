@@ -1,3 +1,4 @@
+import { GLASS_RIM_WIDTH } from '../components/common/UiSurfaceTokens';
 import { coldStartup, STARTUP_PHASE, StartupSplash } from '../components/common/StartupSplash';
 import { conversationPins, PIN_REVISION } from '../core/chat/ConversationPins';
 import { homeCloudRows } from '../core/chat/ChatListPresentation';
@@ -1197,12 +1198,20 @@ struct TaskListPage {
     return taskDetailKeyboardInset(this.paneLayout(), this.foregroundKeyboardInset());
   }
 
-  private updateKeyboardHeight(rect: window.Rect, reported: number = 0): void {
+  private updateKeyboardHeight(windowLocalKeyboardPx: window.Rect, reportedHeightPx: number = 0): void {
     const context = this.getUIContext();
-    const topDepth = this.windowMetrics.windowHeight - context.px2vp(rect.top);
-    this.keyboardHeight = rect.height > 0 && topDepth > 0
-      ? (reported > 0 ? Math.min(context.px2vp(reported), topDepth) : topDepth)
-      : context.px2vp(reported);
+    const keyboardTopVp = context.px2vp(windowLocalKeyboardPx.top);
+    const keyboardBottomVp = context.px2vp(windowLocalKeyboardPx.top + windowLocalKeyboardPx.height);
+    const keyboardLeftVp = context.px2vp(windowLocalKeyboardPx.left);
+    const keyboardRightVp = context.px2vp(windowLocalKeyboardPx.left + windowLocalKeyboardPx.width);
+    const metrics = this.windowMetrics;
+    if (keyboardBottomVp <= Math.max(0, keyboardTopVp) || keyboardTopVp >= metrics.windowHeight
+      || keyboardRightVp <= Math.max(0, keyboardLeftVp) || keyboardLeftVp >= metrics.windowWidth) {
+      this.keyboardHeight = 0;
+      return;
+    }
+    const depthVp = metrics.windowHeight - Math.max(0, keyboardTopVp);
+    this.keyboardHeight = reportedHeightPx > 0 ? Math.min(context.px2vp(reportedHeightPx), depthVp) : depthVp;
   }
 
   private foregroundKeyboardInset(): number {
@@ -4224,6 +4233,10 @@ struct TaskListPage {
     this.sessionRow(entry, inGroup)
   }
 
+  private isPinnedCard(entry: TaskListEntry): boolean {
+    return !this.showInbox() && !!entry.session.pinnedAt && this.pinnedView === 'card';
+  }
+
   @Builder
   sessionRow(entry: TaskListEntry, inGroup: boolean) {
     Row({ space: 10 }) {
@@ -4279,7 +4292,7 @@ struct TaskListPage {
             Text(taskPreviewText(entry.session.preview))
               .fontSize(UI_FONT_SECONDARY)
               .fontColor($r('app.color.text_secondary'))
-              .maxLines(!this.showInbox() && !!entry.session.pinnedAt && this.pinnedView === 'card' ? 2 : 1)
+              .maxLines(this.isPinnedCard(entry) ? 2 : 1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
             this.taskRightStatus(entry)
@@ -4304,10 +4317,12 @@ struct TaskListPage {
     .padding({ left: 14, right: 14, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
     .margin(inGroup
       ? { left: 6, right: 6 }
-      : { left: LIST_INSET, right: LIST_INSET })
+      : { left: LIST_INSET, right: LIST_INSET, top: this.isPinnedCard(entry) ? UI_SPACE_TIGHT : 0,
+        bottom: this.isPinnedCard(entry) ? UI_SPACE_TIGHT : 0 })
+    .border({ width: this.isPinnedCard(entry) ? GLASS_RIM_WIDTH : 0, color: $r('app.color.border') })
     .backgroundColor(this.entrySelected(entry) || this.selectedEntryKeys.indexOf(entry.key) >= 0
       ? surfaceSelectionFill(true)
-      : (!this.showInbox() && !!entry.session.pinnedAt && this.pinnedView === 'card' ? $r('app.color.bg_card') : Color.Transparent))
+      : (this.isPinnedCard(entry) ? $r('app.color.bg_card') : Color.Transparent))
     .borderRadius(UI_RADIUS_CONTAINER)
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .gesture(
