@@ -283,7 +283,7 @@ test('a full authoritative list drops a missing selected task and a confirmed ar
   }
 })
 
-test('a retiring Hello composer cannot unregister its replacement or lose its device attachments', () => {
+test('a retiring Hello composer cannot unregister its replacement or lose its device attachments', async () => {
   const {read}=homeStartup()
   const src=read('pages/NewSessionPage')
   const host=src.slice(src.indexOf('class DraftComposerHost'),src.indexOf('@Component\nexport struct NewSessionPageContent'))
@@ -310,7 +310,16 @@ test('a retiring Hello composer cannot unregister its replacement or lose its de
   assert.equal(canceled,true)
   const uploading=hello.composerImages[0]
   uploading.status='uploading'
-  uploading.uploadTask=Promise.resolve()
+  const upload=Promise.withResolvers()
+  uploading.uploadTask=upload.promise
+  const file=hello.fileQueue.files[0]
+  file.status='uploading'
+  file.uploadTask=upload.promise
+  const pending=editor('A')
+  pending.pendingEditDraft={}
+  pending.takeDraftAttachments('A')
+  assert.deepEqual(pending.composerImages,[])
+  assert.equal(composerHost.trays.has('A'),true)
   let percent=0
   returned.pageActive=true
   returned.syncComposerImages=()=>{percent=returned.composerImages[0].uploadPercent}
@@ -318,6 +327,10 @@ test('a retiring Hello composer cannot unregister its replacement or lose its de
   uploading.uploadPercent=53
   uploading.onTransferredProgress()
   assert.equal(percent,53)
+  upload.reject(new Error('offline'))
+  await new Promise(setImmediate)
+  assert.equal(uploading.onTransferredProgress,undefined)
+  assert.equal(file.onTransferredProgress,undefined)
   assert.deepEqual(returned.composerImages,hello.composerImages)
   assert.deepEqual(returned.fileQueue.files,hello.fileQueue.files)
   leave()
@@ -376,4 +389,25 @@ test('a rejected snapshot leaves Hello editable during a delayed refresh', async
   network.resolve(true)
   await opening
   assert.equal(page.helloVisible(),true)
+})
+
+
+test('first online event restores a cache miss only before Hello interaction or another visit', async () => {
+  for (const change of ['none','input','visit']) {
+    const {app,page,prefs}=homeStartup()
+    prefs.rememberView('user','B','last')
+    const missing=page.entries.pop()
+    app.client.getStatus=()=> 'connecting'
+    let reads=0
+    app.tasks.loadSession=async()=>{reads++;return missing.session}
+    await page.restoreLastView()
+    assert.equal(page.helloVisible(),true)
+    if (change==='input') page.helloTouched=true
+    if (change==='visit') page.setSelectedTask('B','first','')
+    app.client.getStatus=()=> 'online'
+    await page.restoreOnOnline()
+    assert.equal(page.restoreOnOnline,undefined)
+    assert.equal(reads,change==='none'?1:0)
+    assert.equal(page.selectedTaskKey(),change==='visit'?'B:first':change==='none'?'B:last':'')
+  }
 })

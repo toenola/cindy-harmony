@@ -257,6 +257,7 @@ struct TaskListPage {
    */
   @State selectedMessageRevision: number = 0;
   /** 新任务只在当前页面保留本地草稿；宽屏放在右栏，窄屏覆盖整页。 */
+  private restoreOnOnline?: () => Promise<void>;
   private helloTouched: boolean = false;
   @State private startupPending: boolean = true;
   @State private passiveRestore: boolean = false;
@@ -552,6 +553,7 @@ struct TaskListPage {
         this.prefetchPluginIcons(this.entries, this.devices);
       }
       if (status === 'online') {
+        void this.restoreOnOnline?.();
         if (this.selectedDeviceId.length > 0) void this.refreshProjectOrderForScope();
         this.refreshTeammates();
       } else {
@@ -903,22 +905,27 @@ struct TaskListPage {
         this.updateKeyboardAvoidance();
       }
     }
-    if (app.client.getStatus() !== 'online') return;
     const visit = this.selectedMessageRevision;
-    const loaded = await this.refreshTaskList(false);
-    if (!last || !current() || visit !== this.selectedMessageRevision || this.newSessionDraftOpen || this.moduleRequest || this.usageOpen) return;
-    const device = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === last[0]);
-    let session = device?.remoteControlEnabled ? app.tasks.findSessionById(last[1], last[0]) : undefined;
-    if (!session && device?.remoteControlEnabled && device.online) {
-      session = await app.tasks.loadSession(last[0], last[1]);
-      if (!current() || visit !== this.selectedMessageRevision) return;
-    }
-    if ((!device && loaded) || session?.status === 'archived' || session?.status === 'deleted') {
-      app.taskListPreferences.rememberView(owner, '', '');
-      if (this.passiveRestore) this.setSelectedTask('', '', '');
-    } else if (session?.status === 'active' && !this.helloTouched && this.helloVisible()) {
-      this.setSelectedTask(last[0], last[1], '', undefined, true);
-    }
+    const reconcile = async (): Promise<void> => {
+      this.restoreOnOnline = undefined;
+      if (!current() || this.helloTouched || visit !== this.selectedMessageRevision || this.newSessionDraftOpen) return;
+      const loaded = await this.refreshTaskList(false);
+      if (!last || !current() || visit !== this.selectedMessageRevision || this.newSessionDraftOpen || this.moduleRequest || this.usageOpen) return;
+      const device = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === last[0]);
+      let session = device?.remoteControlEnabled ? app.tasks.findSessionById(last[1], last[0]) : undefined;
+      if (!session && device?.remoteControlEnabled && device.online) {
+        session = await app.tasks.loadSession(last[0], last[1]);
+        if (!current() || visit !== this.selectedMessageRevision) return;
+      }
+      if ((!device && loaded) || session?.status === 'archived' || session?.status === 'deleted') {
+        app.taskListPreferences.rememberView(owner, '', '');
+        if (this.passiveRestore) this.setSelectedTask('', '', '');
+      } else if (session?.status === 'active' && !this.helloTouched && this.helloVisible()) {
+        this.setSelectedTask(last[0], last[1], '', undefined, true);
+      }
+    };
+    if (app.client.getStatus() === 'online') await reconcile();
+    else if (last) this.restoreOnOnline = reconcile;
   }
 
   private confirmRestoredView(): void {
@@ -1240,6 +1247,7 @@ struct TaskListPage {
     if (epoch === this.residentAccountEpoch) return;
     this.residentAccountEpoch = epoch;
     this.draftHost.clear();
+    this.restoreOnOnline = undefined;
     this.helloTouched = false;
     this.startupPending = true;
     this.passiveRestore = false;

@@ -1032,7 +1032,7 @@ export struct NewSessionPageContent {
   }
 
   private parkDraftAttachments(): void {
-    if (this.attachmentsHandedOff || (!this.composerImages.length && !this.fileQueue.files.length)) return;
+    if (this.draftSyncExcluded || this.attachmentsHandedOff || (!this.composerImages.length && !this.fileQueue.files.length)) return;
     const tray = new NewSessionAttachments(this.selectedDeviceId, this.composerImages, this.fileQueue.files);
     this.composerHost.trays.get(this.selectedDeviceId)?.cancel();
     this.composerHost.trays.set(this.selectedDeviceId, tray);
@@ -1041,12 +1041,8 @@ export struct NewSessionPageContent {
 
   private takeDraftAttachments(device: string): void {
     const tray = this.composerHost.trays.get(device);
-    if (!tray) return;
+    if (!tray || this.pendingEditDraft) return;
     this.composerHost.trays.delete(device);
-    if (this.pendingEditDraft) {
-      tray.cancel();
-      return;
-    }
     this.composerImages = tray.images;
     this.fileQueue.swapTray(tray.files);
     for (const image of tray.images) {
@@ -1055,10 +1051,12 @@ export struct NewSessionPageContent {
         if (this.pageActive && this.composerImages.includes(image)) this.syncComposerImages();
       };
       image.onTransferredProgress = refresh;
-      void image.uploadTask.then(() => {
+      const finish = (): void => {
+        if (image.onTransferredProgress !== refresh) return;
         image.onTransferredProgress = undefined;
         refresh();
-      });
+      };
+      void image.uploadTask.then(finish, finish);
     }
     for (const file of tray.files) {
       if (file.status !== 'uploading') continue;
@@ -1066,10 +1064,12 @@ export struct NewSessionPageContent {
         if (this.pageActive && this.fileQueue.files.includes(file)) this.fileQueue.swapTray(this.fileQueue.files);
       };
       file.onTransferredProgress = refresh;
-      void file.uploadTask.then(() => {
+      const finish = (): void => {
+        if (file.onTransferredProgress !== refresh) return;
         file.onTransferredProgress = undefined;
         refresh();
-      });
+      };
+      void file.uploadTask.then(finish, finish);
     }
   }
 
