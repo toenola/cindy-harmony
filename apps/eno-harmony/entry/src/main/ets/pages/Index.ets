@@ -34,7 +34,7 @@ struct Index {
       if (restored) {
         await AppServices.instance.restoreTaskListSnapshot();
         AppServices.instance.client.start();
-        router.replaceUrl({ url: 'pages/TaskListPage' });
+        router.replaceUrl({ url: 'pages/TaskListPage', params: { coldSplash: true } });
       } else {
         this.openingLogin = this.phase === 'waiting';
         coldStartup.release(() => { router.replaceUrl({ url: 'pages/LoginPage', params: { coldSplash: this.openingLogin } }); });
