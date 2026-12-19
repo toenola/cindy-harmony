@@ -1,3 +1,5 @@
+import { AccountAvatar } from '../components/auth/AccountAvatar';
+import { UsageDashboardPanel } from '../components/UsageDashboardPanel';
 import { SettingsHeader } from '../components/common/SettingsHeader';
 import { WallpaperControl } from '../components/WallpaperLayer';
 import { AppIconChoice } from '../components/auth/AppIconChoice';
@@ -54,6 +56,7 @@ type SettingsScreen = 'main' | 'category' | 'voice' | 'rename' | 'deletion' | 'p
 struct SettingsPage {
   private providerShareBack: (() => boolean) | undefined = undefined;
   @State screen: SettingsScreen = 'main';
+  private usageFormId: string = '';
   @State category: string = settingsInitialCategory(false);
   @State pageWidth: number = 0;
   @State deviceId: string = '';
@@ -180,6 +183,11 @@ struct SettingsPage {
     const args = router.getParams() as Record<string, Object> | undefined;
     if (services.hasPendingRelayLink() || args?.['connection'] === true) {
       this.category = settingsInitialCategory(true);
+      this.screen = 'category';
+    }
+    if (args?.['usage'] === true) {
+      this.usageFormId = args['formId'] as string;
+      this.category = 'usage';
       this.screen = 'category';
     }
     if (args?.['account'] === true) {
@@ -525,10 +533,6 @@ struct SettingsPage {
     return '已登录';
   }
 
-  private accountInitial(): string {
-    return this.accountNameLabel().slice(0, 1).toUpperCase();
-  }
-
   private async refreshDeletionAvailability(): Promise<void> {
     if (!AppServices.instance.auth.isLoggedIn) return;
     this.deletionAvailabilityLoading = true;
@@ -628,18 +632,7 @@ struct SettingsPage {
   @Builder
   private accountHeader() {
     Row({ space: 12 }) {
-      Stack({ alignContent: Alignment.Center }) {
-        Text(this.accountInitial())
-          .fontSize(uiFontSize(21))
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
-      }
-      .width(56)
-      .height(56)
-      .backgroundColor($r('app.color.bg_card'))
-      .border({ width: 1, color: $r('app.color.border') })
-      .borderRadius(UI_RADIUS_PILL)
-
+      AccountAvatar({ name: this.accountNameLabel() }).width(56).height(56)
       Column({ space: 3 }) {
         Text(this.accountNameLabel())
           .fontSize(uiFontSize(17))
@@ -1004,6 +997,17 @@ struct SettingsPage {
   }
 
   @Builder
+  private usagePanel() {
+    UsageDashboardPanel({ active: true, splitPane: this.settingsSplit(), formId: this.usageFormId,
+      backLabel: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_back')),
+      onBack: (): void => {
+        if (this.settingsSplit()) router.back();
+        else this.screen = 'main';
+      } })
+      .width('100%').height('100%')
+  }
+
+  @Builder
   private categoryScreen() {
     Column() {
       this.pageHeader(null, () => { this.screen = 'main'; })
@@ -1039,30 +1043,34 @@ struct SettingsPage {
           .height('100%')
           Divider().vertical(true).color($r('app.color.border'))
           Column() {
-            Text(this.categoryTitle(this.category))
-              .fontSize(UI_FONT_TITLE_S)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('sys.color.font_primary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-              .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-              .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
-              .accessibilityLevel('yes')
-            if (settingsCategoryOwnsScroll(this.category)) {
-              Column() {
-                this.providerSharesPanel(true)
-              }
-              .width('100%')
-              .layoutWeight(1)
+            if (this.category === 'usage') {
+              this.usagePanel()
             } else {
-              Scroll() {
-                this.categoryContent()
+              Text(this.categoryTitle(this.category))
+                .fontSize(UI_FONT_TITLE_S)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('sys.color.font_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+                .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+                .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+                .accessibilityLevel('yes')
+              if (settingsCategoryOwnsScroll(this.category)) {
+                Column() {
+                  this.providerSharesPanel(true)
+                }
+                .width('100%')
+                .layoutWeight(1)
+              } else {
+                Scroll() {
+                  this.categoryContent()
+                }
+                .width('100%')
+                .layoutWeight(1)
+                .align(Alignment.Top)
+                .scrollBar(BarState.Auto)
               }
-              .width('100%')
-              .layoutWeight(1)
-              .align(Alignment.Top)
-              .scrollBar(BarState.Auto)
             }
           }
           .layoutWeight(1)
@@ -1371,7 +1379,7 @@ struct SettingsPage {
   @Builder
   private activeScreen() {
     if (this.screen === 'category' && !this.settingsSplit()) {
-      this.categoryScreen();
+      if (this.category === 'usage') { this.usagePanel() } else { this.categoryScreen(); }
     } else if (this.screen === 'provider_shares') {
       this.providerSharesPanel(false)
     } else if (this.screen === 'voice') {

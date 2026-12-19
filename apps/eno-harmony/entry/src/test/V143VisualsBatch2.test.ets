@@ -408,7 +408,7 @@ export default function v143VisualsBatch2Tests(): void {
 
     it('listsEverySettingsGroupAsCategory', 0, () => {
       expect(SETTINGS_CATEGORIES.join(',')).assertEqual(
-        'notifications,appearance,voice,general,connection,sharing,about,developer');
+        'usage,notifications,appearance,voice,general,connection,sharing,about,developer');
       expect(settingsCategoryTitleKey('general')).assertEqual('v143_ui_settings_general');
       expect(settingsCategoryTitleKey('sharing')).assertEqual('v143_ui_settings_sharing');
       expect(settingsCategoryTitleKey('developer')).assertEqual('v143_ui_settings_developer');

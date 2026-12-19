@@ -28,10 +28,10 @@ for (const warm of [false, true]) for (const key of ['usageCardId', 'ohos.extra.
     const parameters = { [key]: '123' }
     if (key === 'usageCardId') parameters['ohos.extra.param.key.form_identity'] = 123
     assert.equal(old.acceptUsageCardWant({ parameters }), true)
-    const dest = Object.assign(new Page(), { openUsage() { calls.push(this.activeUsageCardId) } })
+    const dest = Object.assign(new Page(), { openUsage(formId) { calls.push(formId) } })
     dest.tryOpenUsageCard(); dest.tryOpenUsageCard()
     assert.deepEqual(calls, ['123'])
-    assert.equal(dest.selectedDeviceId, '')
+    assert.equal(dest.selectedDeviceId, undefined)
     assert.equal(old.acceptUsageCardWant({ parameters: { [key]: 'unknown' } }), true)
     dest.tryOpenUsageCard()
     assert.equal(old.acceptUsageCardWant({ parameters: { [key]: '456' } }), true)

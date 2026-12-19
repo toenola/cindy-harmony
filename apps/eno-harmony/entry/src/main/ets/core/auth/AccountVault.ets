@@ -8,6 +8,7 @@ import { AuthApi, AuthApiError, LoginMember, LoginOutcome } from './AuthApi';
 export class SavedAccount {
   id: string = '';
   name: string = '';
+  avatarUrl: string = '';
   email: string = '';
   org: string = '';
   relay: string = '';
@@ -108,6 +109,7 @@ export class AccountVault {
         const linked = new SavedAccount();
         linked.id = member.id;
         linked.name = member.displayName;
+        linked.avatarUrl = member.avatarUrl ?? '';
         linked.email = member.email ?? '';
         linked.org = member.orgName ?? '';
         linked.passport = pair.passportId;
@@ -119,6 +121,7 @@ export class AccountVault {
     account.id = pair.membershipId;
     account.kind = pair.membershipKind;
     account.name = pair.displayName;
+    account.avatarUrl = pair.avatarUrl || previous?.avatarUrl || '';
     account.email = pair.email;
     account.org = pair.orgName;
     account.passport = pair.accountRefreshToken ? pair.passportId : previous?.passport ?? '';
@@ -148,6 +151,13 @@ export class AccountVault {
     await this.store.set(this.key, JSON.stringify(this.directory));
   }
 
+  async saveAvatar(avatarUrl: string): Promise<void> {
+    const account = this.accounts.find((row: SavedAccount): boolean => row.id === this.active);
+    if (!account) return;
+    account.avatarUrl = avatarUrl;
+    await this.store.set(this.key, JSON.stringify(this.directory));
+  }
+
   async refreshMembers(api: AuthApi, device: string): Promise<void> {
     const passport = this.accounts.find((row: SavedAccount): boolean => row.id === this.active)?.passport;
     if (!passport) return;
@@ -167,6 +177,7 @@ export class AccountVault {
       const row = new SavedAccount();
       row.id = member.id;
       row.name = member.displayName;
+      row.avatarUrl = member.avatarUrl ?? '';
       row.email = member.email ?? '';
       row.org = member.orgName ?? '';
       row.passport = passport;

@@ -74,3 +74,29 @@ test('account list shows local rows before refresh and a cancelled running-task 
   assert.equal(page.currentId, 'current');
   assert.deepEqual(page.rows, auth.savedAccounts);
 });
+
+test('login and profile avatars stay with the matching membership across delayed replies', async () => {
+  const apiMethods=methods('core/auth/AuthApi.ets',['parseLoginOutcome','readString','profileAvatar'])
+  const Api=Function('LoginOutcome','AppConfig',stripTypeScriptTypes('class Api {'+apiMethods+'}')+';return Api')(class {},{authApiBaseUrl:'https://example.com'})
+  const api=new Api()
+  const membership={id:'A',avatarUrl:'https://example.com/a.png'}
+  assert.equal(api.parseLoginOutcome({membership}).avatarUrl,membership.avatarUrl)
+  api.http={requestJson:async(url,method)=>{
+    assert.equal(url,'https://example.com/api/me')
+    assert.equal(method,'GET')
+    return {statusCode:200,body:JSON.stringify({membership})}
+  }}
+  const Store=Function(stripTypeScriptTypes('class Store {'+methods('core/auth/AuthStore.ets',['refreshAvatar'])+'}')+';return Store')()
+  const saved=[]
+  const store=Object.assign(new Store(),{api,authEpoch:1,activeMembership:'A',serialize:fn=>fn(),notifyChanged(){},vault:{saveAvatar:url=>saved.push(url)}})
+  await store.refreshAvatar('')
+  const late=store.refreshAvatar('')
+  store.authEpoch++
+  store.activeMembership='B'
+  await late
+  await store.refreshAvatar('')
+  membership.id='B'
+  membership.avatarUrl=null
+  await store.refreshAvatar('')
+  assert.deepEqual(saved,['https://example.com/a.png'])
+})

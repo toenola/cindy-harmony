@@ -171,9 +171,9 @@ function homeStartup() {
     return src.slice(start,src.indexOf('\n  }',start)+4)
   }
   const methods = ['restoreLastView','selectedTaskKey','setSelectedTask','entryForKey','ensureWideSelection',
-    'confirmRestoredView','helloVisible','openNewSession','openUsage','closeUsage'].map(name=>extract(source,name))
-  const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains',stripTypeScriptTypes('class Home {' +
-    methods.join('\n')+extract(read('pages/TaskPage'),'syncTaskRead')+'}')+';return Home')({instance:app},()=>1,()=>false)
+    'confirmRestoredView','helloVisible','openNewSession','openUsage'].map(name=>extract(source,name))
+  const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains','router',stripTypeScriptTypes('class Home {' +
+    methods.join('\n')+extract(read('pages/TaskPage'),'syncTaskRead')+'}')+';return Home')({instance:app},()=>1,()=>false,{pushUrl:route=>{app.route=route}})
   const page = Object.assign(new Home(), {draftHost:{},pageActive:true,startupPending:true,selectedSessionDeviceId:'',selectedSessionId:'',
     devices:[{deviceId:'B',remoteControlEnabled:true,online:true}],moduleRequest:null,teammateSessionKeys:new Set(),
     entries:['first','last'].map(id=>({key:'B:'+id,session:{id,status:'active'}})),refreshTaskList:async()=>true,
@@ -221,7 +221,7 @@ test('missing, removed and archived targets leave Hello stable across later refr
 })
 
 test('Hello to new draft follows the drawer computer and a late restoration cannot take it over', async () => {
-  const {page,prefs,read}=homeStartup()
+  const {page,prefs,read,app}=homeStartup()
   prefs.rememberView('user','B','last')
   const opening=page.restoreLastView()
   page.selectedDeviceId='B'
@@ -235,7 +235,7 @@ test('Hello to new draft follows the drawer computer and a late restoration cann
   assert.equal(form.routeDeviceId,'B')
   assert.equal(page.selectedTaskKey(),'')
   page.openUsage()
-  page.closeUsage()
+  assert.deepEqual(app.route,{url:'pages/SettingsPage',params:{usage:true,formId:''}})
   assert.equal(page.newSessionDraftOpen,true)
   form.helloMode=true
   resolve.call(form,{},()=> 'A')
