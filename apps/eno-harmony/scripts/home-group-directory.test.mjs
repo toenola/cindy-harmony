@@ -36,9 +36,9 @@ test('home groups page through the owned host directory, preserve identity, and 
   const native=runtime.mergeHomeGroups(rows,cloud,'Ａｄａ')[0];
   assert.deepEqual([native.id,native.deviceId,native.unread,native.picture],['native','computer',1,'https://example.com/group.png']);
   assert.deepEqual(result.map(row=>[row.id,row.deviceId,row.unread,row.mentioned]),[['native','computer',1,false],['same','',3,true]]);
-  const order=result.map(row=>new runtime.HomeCompanionOrder(row.key(),row.deviceId?1:0,row.timestamp));
+  const order=result.map(row=>new runtime.HomeCompanionOrder(row.key(),row.deviceId?1:0,row.timestamp,true));
   order.push(new runtime.HomeCompanionOrder('companion',0,40));
-  assert.deepEqual(runtime.orderHomeCompanions(order),[native.key(),cloud[0].key(),'companion']);
+  assert.deepEqual(runtime.orderHomeCompanions(order),['companion',native.key(),cloud[0].key()]);
   directory.reconcile([],'en');
   assert.equal(rows.length,2);
   directory.remove('computer');
@@ -153,4 +153,31 @@ test('a cached host survives unknown presence, disappears once confirmed offline
   await new Promise(setImmediate);
   assert.deepEqual(calls,['pc']);
   assert.deepEqual(view.hostedGroups.map(row=>row.title),['Fresh']);
+});
+
+test('drawer search keeps matching companions ahead of pinned or newer groups',()=>{
+  const page=readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets',import.meta.url),'utf8');
+  const keys=page.match(/  private companionGroupKeys\([\s\S]*?\n  }/)[0];
+  const view=Function('HomeCompanionOrder','orderHomeCompanions','conversationPins',
+    stripTypeScriptTypes('class View {'+keys+'}')+';return new View()')(
+    runtime.HomeCompanionOrder,runtime.orderHomeCompanions,{time:id=>id==='pinnedGroup'?200:id==='pinnedCompanion'?100:0});
+  const group=new runtime.HomeGroupRow();
+  Object.assign(group,{id:'pinnedGroup',title:'Build',timestamp:400});
+  const newer=Object.assign(new runtime.HomeGroupRow(),{id:'newerGroup',title:'Build updates',timestamp:500});
+  Object.assign(view,{pinRevision:1,teammateKey:row=>row.id,drawerGroups:query=>runtime.mergeHomeGroups([newer,group],[],query),
+    visibleTeammates:[{id:'recent',name:'Build helper',timestamp:200},{id:'pinnedCompanion',name:'Build partner',timestamp:50},
+      {id:'other',name:'Unrelated',timestamp:900}]});
+  assert.deepEqual(view.companionGroupKeys('ＢＵＩＬＤ'),['pinnedCompanion','recent',group.key(),newer.key()]);
+});
+
+test('group layouts fit inside the companion strip diameter',()=>{
+  const diameter=50;
+  assert.equal(runtime.groupAvatarSlots(1,diameter,diameter*26/36)[0].size,diameter);
+  for (const count of [2,3,4,5]) {
+    const slots=runtime.groupAvatarSlots(count,diameter,diameter*26/36);
+    assert.equal(slots.length,count);
+    for(const {size, x, y, ring} of slots) {
+      assert.ok(x>=0 && y>=0 && x+size+ring*2<=diameter && y+size+ring*2<=diameter);
+    }
+  }
 });

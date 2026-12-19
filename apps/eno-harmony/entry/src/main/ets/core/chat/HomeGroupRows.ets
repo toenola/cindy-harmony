@@ -85,17 +85,19 @@ export class HomeCompanionOrder {
   readonly key: string;
   readonly pin: number;
   readonly timestamp: number;
+  readonly group: boolean;
 
-  constructor(key: string, pin: number, timestamp: number) {
+  constructor(key: string, pin: number, timestamp: number, group: boolean = false) {
     this.key = key;
     this.pin = pin;
     this.timestamp = timestamp;
+    this.group = group;
   }
 }
 
 export function orderHomeCompanions(rows: HomeCompanionOrder[]): string[] {
   return rows.sort((a: HomeCompanionOrder, b: HomeCompanionOrder): number =>
-    b.pin - a.pin || b.timestamp - a.timestamp || a.key.localeCompare(b.key)).map((row: HomeCompanionOrder): string => row.key);
+    Number(a.group) - Number(b.group) || b.pin - a.pin || b.timestamp - a.timestamp || a.key.localeCompare(b.key)).map((row: HomeCompanionOrder): string => row.key);
 }
 
 export class GroupAvatarSlot {
