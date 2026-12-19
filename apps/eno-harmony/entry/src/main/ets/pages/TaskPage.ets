@@ -844,6 +844,7 @@ export struct TaskPageContent {
   private afterVoiceInsert?: () => void;
   private focusFullScreenInput: boolean = false;
   @Prop panelRunning: boolean = false;
+  onStartupPositioned?: () => void;
   @Prop @Watch('syncTaskRead') passiveRestore: boolean = false;
   onReadingInteraction?: () => void;
   @Prop showListToggle: boolean = false;
@@ -2221,6 +2222,7 @@ export struct TaskPageContent {
       this.refreshNewSessionCreation();
     }));
     this.refreshNewSessionCreation();
+    if (this.onStartupPositioned && this.itemsRefreshScheduled) this.refreshItems();
   }
 
   aboutToDisappear(): void {
@@ -11052,6 +11054,15 @@ export struct TaskPageContent {
       ? this.composerFrameMaxWidth() - 2 * UI_SPACE_PAGE : CHAT_SPLIT_INSET_MAX_WIDTH;
   }
 
+  private reportStartupPosition(): void {
+    if (!this.onStartupPositioned || !this.paneActive || this.messageAreaHeight <= 0) return;
+    if (this.items.length || this.queueBubbles.length) {
+      if (this.visibleEndIndex < this.bottomSentinelListIndex()) return;
+    }
+    this.onStartupPositioned();
+    this.onStartupPositioned = undefined;
+  }
+
   @Builder
   messageArea() {
     Stack({ alignContent: Alignment.BottomEnd }) {
@@ -11224,6 +11235,7 @@ export struct TaskPageContent {
             this.restoreWidthAnchor(this.messageAreaWidth, false);
           }
           this.visibleEndIndex = end;
+          this.reportStartupPosition();
           if (this.initialScrollSettling && this.initialScrolled && this.followingLatest && !this.listTouchActive &&
             !this.readingPosition.target && !this.restoreReadingPending && end < this.bottomSentinelListIndex()) this.followLatestSoon();
           if (this.initialScrolled && this.followingLatest && end >= this.bottomSentinelListIndex()) this.initialScrollSettling = false;
@@ -11268,6 +11280,7 @@ export struct TaskPageContent {
     .layoutWeight(1)
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.handleMessageAreaChange(oldArea, newArea);
+      this.reportStartupPosition();
     })
   }
 
@@ -19939,6 +19952,7 @@ export struct OrcaTaskDetail {
   registerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @Prop @Watch('restoreSplitPresentation') initialPresentation?: TaskSplitDetailPresentation;
   registerSplitDetail?: (detail: OrcaTaskDetail | undefined) => void;
+  onStartupPositioned?: () => void;
   @Prop passiveRestore: boolean = false;
   onReadingInteraction?: () => void;
   @Prop showListToggle: boolean = false;
@@ -20917,6 +20931,7 @@ export struct OrcaTaskDetail {
       fullScreenInput: this.aux.content === 'composer',
       onOpenFullScreen: (): void => this.setAux(new TaskAuxPaneState('composer')),
       onFullScreenSent: (): void => this.setAux(new TaskAuxPaneState(), false),
+      onStartupPositioned: this.onStartupPositioned,
       passiveRestore: this.passiveRestore, onReadingInteraction: this.onReadingInteraction,
       showListToggle: this.showListToggle, onPanel: (): void => this.togglePanel(),
       onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
