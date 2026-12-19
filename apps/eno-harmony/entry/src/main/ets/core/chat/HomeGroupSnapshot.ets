@@ -1,8 +1,10 @@
+import { preferences } from '@kit.ArkData';
 import { SecureStore } from '../storage/SecureStore';
 import { TeammateRosterEntry } from '../tasks/TeammateRoster';
 import { HomeGroupRow } from './HomeGroupRows';
 
 const KEY = 'home.hostedGroups.v1';
+export const HOME_GROUP_CACHE_FILE = 'cindy_home_cache';
 const GROUP_LIMIT = 200;
 
 interface SnapshotMember { id: string; name: string }
@@ -13,12 +15,14 @@ interface Snapshot { scope: string; groups: SnapshotGroup[] }
 
 export class HomeGroupSnapshot {
   private current: string = '';
-  private store?: SecureStore;
+  private store?: preferences.Preferences;
   private tail: Promise<void> = Promise.resolve();
 
-  async init(store: SecureStore): Promise<void> {
+  async init(store: preferences.Preferences, legacy: SecureStore): Promise<void> {
     this.store = store;
-    this.current = await store.get(KEY, '').catch((): string => '');
+    const value = await store.get(KEY, '');
+    this.current = typeof value === 'string' ? value : '';
+    if (await legacy.get(KEY, '')) await legacy.remove(KEY);
   }
 
   restore(scope: string): HomeGroupRow[] {
@@ -60,12 +64,21 @@ export class HomeGroupSnapshot {
     const encoded = JSON.stringify(snapshot);
     if (encoded === this.current) return;
     this.current = encoded;
-    this.tail = this.tail.then(() => this.store?.set(KEY, encoded)).catch((): void => {});
+    const store = this.store;
+    this.tail = this.tail.then(async (): Promise<void> => {
+      await store.put(KEY, encoded);
+      await store.flush();
+    }).catch((): void => {});
   }
 
   clear(): Promise<void> {
     this.current = '';
-    this.tail = this.tail.then(() => this.store?.remove(KEY)).catch((): void => {});
+    const store = this.store;
+    if (!store) return this.tail;
+    this.tail = this.tail.then(async (): Promise<void> => {
+      await store.delete(KEY);
+      await store.flush();
+    }).catch((): void => {});
     return this.tail;
   }
 }

@@ -3226,7 +3226,8 @@ struct TaskListPage {
     }
     for (const group of this.hostedGroups) {
       const host = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === group.deviceId);
-      if ((host?.remoteControlKnown && !host.remoteControlEnabled) || (!host && app.tasks.directoryRevision > 0)) {
+      if (app.tasks.confirmedComputerOffline(group.deviceId) || (host?.remoteControlKnown && !host.remoteControlEnabled)
+        || (!host && app.tasks.directoryRevision > 0)) {
         this.groupDirectory.remove(group.deviceId);
       }
     }
@@ -3256,6 +3257,7 @@ struct TaskListPage {
   }
 
   private openDrawerGroup(group: HomeGroupRow): void {
+    if (group.deviceId && !this.groupHosts().includes(group.deviceId)) return;
     const request = new HomeModuleRequest();
     request.kind = 'chat';
     request.deviceId = group.deviceId;

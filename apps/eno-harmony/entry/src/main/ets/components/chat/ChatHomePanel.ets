@@ -229,9 +229,12 @@ export struct ChatHomePanel {
   }
   private async showHostList():Promise<void>{if(!this.selectedDevice){this.onSelectDevice?.();return;}if(!this.directory){this.hostSource='';this.sourceChanged();}this.mode='host-list';this.syncCloudVisibility();this.releaseHost();await this.directory?.refresh();}
   private async showCreate():Promise<void>{if(!this.selectedDevice){this.onSelectDevice?.();return;}if(!this.directory){this.hostSource='';this.sourceChanged();}try{if(!await this.directory?.probe())throw new Error('UNSUPPORTED_OPERATION');this.mode='create';this.error='';this.syncCloudVisibility();}catch(e){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}}
+  homeHostOnline: (device: string) => boolean = (_device: string): boolean => false;
+
   private async openHomeGroup(group: HomeGroupRow): Promise<void> {
-    if (group.deviceId) await this.openHost(group.id, group.deviceId);
-    else {
+    if (group.deviceId) {
+      if (this.homeHostOnline(group.deviceId)) await this.openHost(group.id, group.deviceId);
+    } else {
       this.mode = 'cloud';
       await this.cloudStore?.open(group.id);
     }
