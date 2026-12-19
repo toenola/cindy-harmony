@@ -1048,15 +1048,15 @@
     },
     {
       "name": "turn_status_minutes",
-      "value": "%d Min. %d Sek."
+      "value": "%1$s %2$s"
     },
     {
       "name": "turn_status_hours",
-      "value": "%d Std. %d Min."
+      "value": "%1$s %2$s"
     },
     {
       "name": "turn_status_days",
-      "value": "%dd %dh %dm"
+      "value": "%1$s %2$s %3$s"
     },
     {
       "name": "turn_status_tokens",
@@ -4456,10 +4456,6 @@
     {
       "name": "v139_model_pending_send",
       "value": "Wird beim nächsten Senden wirksam"
-    },
-    {
-      "name": "turn_status_seconds",
-      "value": "%d Sekunden"
     },
     {
       "name": "v150_cancel_model_switch",

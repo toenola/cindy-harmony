@@ -8831,7 +8831,6 @@ export struct TaskPageContent {
         .width('100%')
         .clip(false)
         .zIndex(3)
-        .visibility(this.splitFullScreenInputKeyboardVisible() ? Visibility.None : Visibility.Visible)
       }
 
 
