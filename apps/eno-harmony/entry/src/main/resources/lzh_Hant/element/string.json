@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v165_partners_and_groups", "value": "同伴與群談"},
     {"name": "v163_switch_panel", "value": "易面板"},
     {"name": "v163_panel", "value": "側欄"},
     {"name": "v162_push_key", "value": "推送服務公鑰"},

@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v165_partners_and_groups", "value": "Teman dan obrolan grup"},
     {"name": "v163_switch_panel", "value": "Ganti panel"},
     {"name": "v163_panel", "value": "Panel samping"},
     {"name": "v162_push_key", "value": "Kunci publik layanan push"},

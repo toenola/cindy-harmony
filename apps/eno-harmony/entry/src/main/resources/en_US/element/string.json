@@ -988,6 +988,7 @@
     {"name": "workdir_show_ignored_dirs", "value": "Show ignored directories"},
     {"name": "workdir_show_ignored_dirs_unsupported", "value": "The remote device is running an older Cindy version that cannot show ignored directories"},
     {"name": "v138_collaboration_mode", "value": "Collaboration mode"},
+    {"name": "v165_partners_and_groups", "value": "Companions and group chats"},
     {"name": "home_companion_expand", "value": "Expand companion list"},
     {"name": "home_companion_compact", "value": "Switch to compact view"},
     {"name": "composer_attachment_draft_interrupted", "value": "Some attachments didn’t finish uploading. Add them again."},

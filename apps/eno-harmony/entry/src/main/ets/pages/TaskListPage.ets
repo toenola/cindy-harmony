@@ -1,3 +1,8 @@
+import { AppConfig } from '../AppConfig';
+import { recordOrEmpty } from '../core/tasks/TaskModels';
+import { HomeGroupDirectory } from '../core/chat/HomeGroupDirectory';
+import { HomeGroupRow, HomeCompanionOrder, homeGroups, mergeHomeGroups, orderHomeCompanions } from '../core/chat/HomeGroupRows';
+import { HomeGroupListRow } from '../components/chat/ChatConversationList';
 import { GLASS_RIM_WIDTH } from '../components/common/UiSurfaceTokens';
 import { coldStartup, STARTUP_PHASE, StartupSplash } from '../components/common/StartupSplash';
 import { conversationPins, PIN_REVISION } from '../core/chat/ConversationPins';
@@ -310,6 +315,11 @@ struct TaskListPage {
   private rosterQueue: Set<string> = new Set();
   private rosterDraining: boolean = false;
   @State private teammateDirectoryKnown: boolean = false;
+  @State private hostedGroups: HomeGroupRow[] = [];
+  @State private cloudGroups: HomeGroupRow[] = [];
+  private groupDirectory: HomeGroupDirectory = new HomeGroupDirectory(
+    (device: string, channel: string, args: Object[]): Promise<Object | undefined> => AppServices.instance.invokeOwnedModule(device, channel, args),
+    (rows: HomeGroupRow[]): void => { this.hostedGroups = rows; });
   @State private visibleTeammates: TeammateRosterEntry[] = [];
   @State private partnerTaskGroups: Map<string, TaskListEntry[]> = new Map();
   @StorageProp(PIN_REVISION) @Watch('pinsChanged') pinRevision: number = 0;
@@ -353,8 +363,6 @@ struct TaskListPage {
   private teammateCacheRevision: number = -1;
   private teammateSessionKeys: Set<string> = new Set();
   private teammateProjectionCount: number = 0;
-  private teammateBuildCount: number = 0;
-  private teammateBuildMs: number = 0;
   private teammateRoster: TeammateRosterEntry[] = [];
   private residentBackHandlers: Map<string, () => boolean> = new Map();
   private rosterReadInFlight: Map<string, boolean> = new Map();
@@ -500,9 +508,12 @@ struct TaskListPage {
     this.networkUnavailable = AppServices.instance.localNetworkUnavailable;
     this.restoreTeammateView();
     this.updateTeammateProjection(true);
+    const initialChat = AppServices.instance.cloudChat.store;
+    this.cloudGroups = homeGroups([], initialChat?.rooms ?? [], initialChat?.summaries ?? [], '');
     this.unsubs.push(AppServices.instance.cloudChat.onChanged(() => {
       const store = AppServices.instance.cloudChat.store;
       const signature = JSON.stringify([store?.me?.capabilities?.['companionHome'], store?.actors]);
+      this.cloudGroups = homeGroups([], store?.rooms ?? [], store?.summaries ?? [], '');
       if (!store) this.cloudHistoryOpen = false;
       if (this.cloudSignature !== signature) { this.cloudSignature = signature; this.updateTeammateProjection(true); }
     }));
@@ -575,9 +586,12 @@ struct TaskListPage {
     }));
     this.unsubs.push(AppServices.instance.onModulePush((_device: string, channel: string,
       payload: Object | undefined): void => {
+      if (channel === 'maker:remote-resources:changed' && readStr(recordOrEmpty(payload), 'collectionId') === 'bot-groups'
+        && this.groupHosts().includes(_device)) void this.groupDirectory.refresh(_device, AppConfig.locale);
       if (channel === 'app-network-unavailable') this.networkUnavailable = payload === true;
       if (channel !== 'app-foreground') return;
       if (payload === true) this.now = Date.now();
+      else this.groupDirectory.reconcile([], AppConfig.locale);
       this.configureInbox();
       this.scheduleErrorExpiry();
       this.pluginIconTargets = '';
@@ -2898,6 +2912,7 @@ struct TaskListPage {
 
           if (this.moduleRequest !== null) {
             HomeModulePanel({ request: this.moduleRequest, registerBack: (handler: (() => boolean) | undefined): void => { this.moduleBack = handler; }, localCompanions: this.scopedTeammates(),
+              homeGroups: this.drawerGroups(), directoryKeys: this.companionGroupKeys(), directoryCompanions: this.visibleTeammateByKey,
               onClose: this.closeHomeModule,
               onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
               onChooseComputer: (): void => this.openDeviceScopeMenu(),
@@ -3075,6 +3090,8 @@ struct TaskListPage {
     this.rosterTimers.clear();
     this.rosterQueue.clear();
     this.rosterEligible.clear();
+    this.groupDirectory.clear();
+    this.cloudGroups = [];
     this.rosterReadInFlight.forEach((_queued: boolean, device: string) => this.rosterReadInFlight.set(device, false));
     this.clearPendingTeammate();
   }
@@ -3162,6 +3179,7 @@ struct TaskListPage {
       }
     }
     this.rosterEligible = online;
+    this.reconcileGroupDirectory();
   }
 
   @State cloudHistoryOpen: boolean = false;
@@ -3176,7 +3194,59 @@ struct TaskListPage {
     } })
   }
 
+  private groupHosts(): string[] {
+    return this.pageActive && AppServices.instance.appInForeground && this.connectionStatus === 'online'
+      ? AppServices.instance.tasks.deviceList.filter((row: PresenceSnapshot): boolean => row.online && row.remoteControlEnabled)
+        .map((row: PresenceSnapshot): string => row.deviceId) : [];
+  }
+
+  private reconcileGroupDirectory(): void {
+    this.groupDirectory.reconcile(this.groupHosts(), AppConfig.locale);
+  }
+
+  private drawerGroups(query: string = ''): HomeGroupRow[] {
+    return mergeHomeGroups(this.hostedGroups, this.cloudGroups, query);
+  }
+
+  private groupMap(): Map<string, HomeGroupRow> {
+    const groups = new Map<string, HomeGroupRow>();
+    for (const group of this.drawerGroups()) groups.set(group.key(), group);
+    return groups;
+  }
+
+  private companionGroupKeys(): string[] {
+    const rows = this.visibleTeammates.map((row: TeammateRosterEntry): HomeCompanionOrder =>
+      new HomeCompanionOrder(this.teammateKey(row), conversationPins.time(row.id, row.deviceId, row), row.timestamp));
+    for (const group of this.drawerGroups()) {
+      rows.push(new HomeCompanionOrder(group.key(), this.pinRevision >= 0 ? conversationPins.time(group.id, group.deviceId) : 0, group.timestamp));
+    }
+    return orderHomeCompanions(rows);
+  }
+
+  private openDrawerGroup(group: HomeGroupRow): void {
+    const request = new HomeModuleRequest();
+    request.kind = 'chat';
+    request.deviceId = group.deviceId;
+    if (group.deviceId) request.groupId = group.id;
+    else request.cloudRoomId = group.id;
+    this.openDrawerChats(request);
+  }
+
+  private openCompanionDirectory(): void {
+    const request = new HomeModuleRequest();
+    request.kind = 'chat';
+    request.homeDirectory = true;
+    this.openDrawerChats(request);
+  }
+
+  private openDrawerChats(request: HomeModuleRequest): void {
+    this.newSessionDraftOpen = false;
+    this.setDrawer(false);
+    this.moduleRequest = request;
+  }
+
   private refreshTeammates(): void {
+    this.reconcileGroupDirectory();
     void AppServices.instance.cloudChat.prepare().then(store => store.loadConversations()).catch((): void => {});
     void this.drainTeammateReads();
     for (const device of AppServices.instance.tasks.deviceList) {
@@ -3357,17 +3427,6 @@ struct TaskListPage {
     return homeTeammateKey(row);
   }
 
-  private teammateRenderKeys(): string[] {
-    const started = Date.now();
-    const keys = this.visibleTeammateKeys;
-    this.teammateBuildMs += Date.now() - started;
-    if (++this.teammateBuildCount % 32 === 1) {
-      hilog.debug(0, 'CindyCompanionPerf', 'list_build_evaluations count=%{public}d input_ms=%{public}d rows=%{public}d',
-        this.teammateBuildCount, this.teammateBuildMs, keys.length);
-    }
-    return keys;
-  }
-
   private doneKeys(owner: string, rows: TaskListEntry[]): string[] {
     return rows.filter((entry: TaskListEntry): boolean => this.taskRightStatusKind(entry) === 'done')
       .map((entry: TaskListEntry): string => JSON.stringify([owner, entry.deviceId, entry.session.id,
@@ -3445,9 +3504,9 @@ struct TaskListPage {
     Column() {
     Refresh({ refreshing: this.refreshing }) {
       if (this.taskSearchActive()) {
-        if (this.taskSearchStatus === 'searching') {
+        if (this.taskSearchStatus === 'searching' && !this.drawerGroups(this.searchQuery).length) {
           this.buildTaskSearchLoading()
-        } else if (this.taskSearchResultsForCategory(category).length === 0) {
+        } else if (this.taskSearchResultsForCategory(category).length === 0 && !this.drawerGroups(this.searchQuery).length) {
           this.emptyTaskList()
         } else {
           this.buildTaskSearchEntries(category)
@@ -3745,19 +3804,24 @@ struct TaskListPage {
           togglePin: (row: TeammateRosterEntry): void => this.toggleCompanionPin(row),
           statusLabel: (row: TeammateRosterEntry): string => this.teammateStatusLabel(row),
           open: (row: TeammateRosterEntry): void => this.openTeammate(row),
-          keys: this.visibleTeammateKeys,
+          keys: this.companionGroupKeys(), groups: this.groupMap(), identities: this.visibleTeammates,
+          openGroup: (group: HomeGroupRow): void => this.openDrawerGroup(group),
           byKey: this.visibleTeammateByKey,
         })
       }.transition(uiRevealTransition())
-    } else if (this.scopedTeammates().length === 0) {
+    } else if (!this.companionGroupKeys().length) {
       ListItem() {
         Text(this.v12String('v138_no_teammates')).fontSize(13).fontColor($r('app.color.text_secondary'))
           .width('100%').padding({ left: LIST_INSET + 14, right: LIST_INSET + 14, top: 8, bottom: 12 })
       }
     } else {
-      ForEach(this.teammateRenderKeys(), (key: string) => {
+      ForEach(this.companionGroupKeys(), (key: string) => {
         ListItem() {
           if (this.visibleTeammateByKey.has(key)) this.teammateRow({ row: this.visibleTeammateByKey.get(key) as TeammateRosterEntry })
+          else if (this.groupMap().has(key)) {
+            HomeGroupListRow({ group: this.groupMap().get(key) as HomeGroupRow, identities: this.visibleTeammates,
+              onOpen: (group: HomeGroupRow): void => this.openDrawerGroup(group) })
+          }
         }.transition(uiRevealTransition())
       }, (key: string): string => key)
     }
@@ -3778,27 +3842,23 @@ struct TaskListPage {
   teammateSectionHeader() {
     Row({ space: 8 }) {
       SymbolGlyph($r('sys.symbol.person_2')).fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')]).width(UI_ICON_SIZE_STANDARD)
-      Text(this.v12String('v138_teammates'))
-        .accessibilityText(this.v12String('v138_teammates') + ', ' + this.visibleTeammateKeys.length)
+      Text($r('app.string.v165_partners_and_groups'))
         .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+        .accessibilityDescription(this.v12String(this.teammateCompact ? 'home_companion_expand' : 'home_companion_compact'))
+        .onClick(() => this.toggleTeammateView())
       this.teammateAddMenu()
-      Text(`${this.visibleTeammateKeys.length}`)
-        .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary')).accessibilityLevel('no')
-      SymbolGlyph($r('sys.symbol.chevron_forward'))
-        .fontSize(UI_ICON_SIZE_COMPACT)
-        .fontColor([$r('app.color.text_secondary')])
-        .width(UI_ICON_SIZE_COMPACT)
-        .rotate({ angle: this.teammateCompact ? 0 : this.projectFolderExpandedAngle() })
-        .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
-        .accessibilityLevel('no')
+      Row({ space: UI_SPACE_INLINE }) {
+        Text(String(this.companionGroupKeys().length)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary'))
+        SymbolGlyph($r('sys.symbol.chevron_forward')).fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')])
+      }.constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, minHeight: UI_TOUCH_TARGET_MIN })
+        .justifyContent(FlexAlign.End).focusable(true).accessibilityText($r('app.string.v165_partners_and_groups'))
+        .onClick(() => this.openCompanionDirectory())
     }
     .width('100%')
     .constraintSize({ minHeight: DRAWER_GROUP_MIN_HEIGHT })
     .padding({ left: LIST_INSET, right: LIST_INSET })
-    .clickEffect(UI_LIST_CLICK_EFFECT)
-    .accessibilityDescription(this.v12String(this.teammateCompact ? 'home_companion_expand' : 'home_companion_compact'))
-    .onClick((): void => this.toggleTeammateView())
   }
 
   @Builder
@@ -4055,6 +4115,12 @@ struct TaskListPage {
   @Builder
   buildTaskSearchEntries(category: TaskListCategory) {
     List({ scroller: this.projectsScroller }) {
+      ForEach(this.drawerGroups(this.searchQuery), (group: HomeGroupRow) => {
+        ListItem() {
+          HomeGroupListRow({ group: group, identities: this.visibleTeammates,
+            onOpen: (row: HomeGroupRow): void => this.openDrawerGroup(row) })
+        }
+      }, (group: HomeGroupRow): string => group.key())
       if (this.taskSearchCoverageLabel().length > 0) {
         ListItem() {
           this.taskSearchCoverageNotice()

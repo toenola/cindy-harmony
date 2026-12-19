@@ -16,7 +16,7 @@ export interface ChatMember {
   role: string; assistant?: boolean; avatar?: string | null; nickname?: string | null; guestAccess?: string; accessRevision?: number;
 }
 export interface ChatRoom {
-  id: string; name: string; kind: string; head?: string; archived: boolean; revision: number;
+  id: string; name: string; kind: string; avatar?: string | null; head?: string; archived: boolean; revision: number;
   created_at: string; updated_at: string; dissolved_at?: string | null;
   assistant?: boolean;
   chat_mode?: string;

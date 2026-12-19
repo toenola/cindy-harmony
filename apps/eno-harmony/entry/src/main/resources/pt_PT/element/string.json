@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v165_partners_and_groups", "value": "Companheiros e conversas de grupo"},
     {"name": "v163_switch_panel", "value": "Mudar de painel"},
     {"name": "v163_panel", "value": "Painel lateral"},
     {"name": "v162_push_key", "value": "Chave pública do serviço push"},
