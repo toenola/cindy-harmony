@@ -1379,15 +1379,17 @@ export struct TaskPageContent {
   private agentSwitchWriteGeneration: number = 0;
   private agentSwitchConfirmed: boolean = false;
   /** 历史图片：ref.url → 可加载的 OSS URL（懒解析 + 缓存）。 */
-  @State imageSources: Map<string, string> = new Map();
-  @State localImagePreviews: Map<string, string> = new Map();
+  @State @Watch('syncPreview') imageSources: Map<string, string> = new Map();
+  @State @Watch('syncPreview') localImagePreviews: Map<string, string> = new Map();
   @State userImageSizes: Map<string, UserImageNaturalSize> = new Map();
-  @State imageStates: Map<string, RemoteMediaViewState> = new Map();
+  @State @Watch('syncPreview') imageStates: Map<string, RemoteMediaViewState> = new Map();
   private interruptedImages: Map<string, () => void> = new Map();
   private messageGalleries: WeakMap<Object, string[]> = new WeakMap<Object, string[]>();
   private imageResolutions: Map<string, Promise<string>> = new Map();
   private ossUrlCache: Map<string, string> = new Map();
   /** 全屏预览中的图片 URL（空 = 无预览）。 */
+  @State previewResolved: string[] = [];
+  @State previewFailures: boolean[] = [];
   @State previewImages: string[] = [];
   private previewRefs: RemoteImageRef[] = [];
   private previewStart: number = 0;
@@ -1650,6 +1652,8 @@ export struct TaskPageContent {
     this.messageActionItemKey = '';
     this.subagentDetailKey = '';
     this.previewImages = [];
+    this.previewResolved = [];
+    this.previewFailures = [];
     this.previewRefs = [];
     this.closeFilePreview();
     this.cancelConversationShare();
@@ -7996,6 +8000,8 @@ export struct TaskPageContent {
   private closeImagePreview(): void {
     uiAnimateFastState(this.getUIContext(), () => {
       this.previewImages = [];
+      this.previewResolved = [];
+      this.previewFailures = [];
       this.previewRefs = [];
     });
   }
@@ -11325,8 +11331,8 @@ export struct TaskPageContent {
   composerImageViewer() {
     if (this.previewImages.length > 0) {
       ImageViewer({
-        sources: this.previewSources(),
-        failures: this.previewImages.map((key: string) => this.imageStatus(key) === 'error'),
+        sources: $previewResolved,
+        failures: $previewFailures,
         onPage: (index: number) => this.loadPreview(index),
         onRetry: (index: number) => this.retryImage(this.previewImages[index], this.previewRefs[index]),
         imageIndex: this.previewStart,
@@ -18749,6 +18755,14 @@ export struct TaskPageContent {
       this.localImagePreviews.get(key) || AppServices.instance.localAttachmentPreviews.read(this.deviceId, this.previewRefs[index].url));
   }
 
+  private syncPreview(): void {
+    if (!this.previewRefs.length) return;
+    const sources = this.previewSources();
+    const failures = this.previewImages.map((key: string) => this.imageStatus(key) === 'error');
+    if (sources.some((source: string, index: number) => source !== this.previewResolved[index])) this.previewResolved = sources;
+    if (failures.some((failed: boolean, index: number) => failed !== this.previewFailures[index])) this.previewFailures = failures;
+  }
+
   private loadPreview(index: number): void {
     if (this.previewRefs.length) this.ensureImageSource(this.previewImages[index], this.previewRefs[index]);
   }
@@ -18759,6 +18773,8 @@ export struct TaskPageContent {
     this.previewRefs = refs;
     uiAnimateFastState(this.getUIContext(), () => {
       this.previewImages = sources;
+      this.previewResolved = this.previewSources();
+      this.previewFailures = sources.map((key: string) => this.imageStatus(key) === 'error');
     });
   }
 

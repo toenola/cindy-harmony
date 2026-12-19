@@ -186,7 +186,9 @@ export class ChatHistory {
     await this.serial(room, async (): Promise<void> => {
       let state = await this.restore(room);
       if (!state || compareChatSequence(subscribedAfter, state.cursor) > 0) { await this.ensure(room); return; }
+      const members = state.snapshot.members;
       state = JSON.parse(JSON.stringify(state)) as ChatHistoryState;
+      state.snapshot.members = members;
       if (!await this.apply(room, state, batch)) { await this.bootstrap(room); return; }
       if (state.metadataDirty) {
         const snapshot = await this.api.snapshot(room); this.check();

@@ -10,8 +10,8 @@ const DISMISS_DISTANCE: number = 120;
 
 @Component
 export struct ImageViewer {
-  @Prop sources: string[] = [];
-  @Prop failures: boolean[] = [];
+  @Link sources: string[];
+  @Link failures: boolean[];
   onPage: (index: number) => void = (): void => {};
   onRetry: (index: number) => void = (): void => {};
   @State imageIndex: number = 0;

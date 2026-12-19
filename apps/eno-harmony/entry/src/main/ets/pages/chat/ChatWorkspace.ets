@@ -111,14 +111,22 @@ export struct ChatWorkspace {
       this.applyDraft(next);
     }
   }
+  private lastMembers?: ChatMember[];
+  private memberCount: number = 0;
   private memberLabels: string = '';
   @State private memberRevision: number = 0;
 
   private sync(): void {
     const page = this.store?.page;
-    const labels = JSON.stringify(page?.snapshot.members.map((member: ChatMember) =>
-      [member.id, member.name, member.nickname, member.kind, member.ownerActorId, member.state, member.assistant]) ?? []);
-    if (labels !== this.memberLabels) { this.memberLabels = labels; this.memberRevision++; }
+    const members = page?.snapshot.members;
+    const count = members?.length ?? 0;
+    if (members !== this.lastMembers || count !== this.memberCount) {
+      this.lastMembers = members;
+      this.memberCount = count;
+      const labels = JSON.stringify(members?.map((member: ChatMember) =>
+        [member.id, member.name, member.nickname, member.kind, member.ownerActorId, member.state, member.assistant]) ?? []);
+      if (labels !== this.memberLabels) { this.memberLabels = labels; this.memberRevision++; }
+    }
     const next = page ? JSON.stringify([this.store?.owner, page.snapshot.room.id, page.threadRootId]) : '';
     if (next !== this.draftKey) {
       if (this.draftKey) this.drafts.write(this.draftKey, this.draftContent());

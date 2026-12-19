@@ -324,7 +324,7 @@ export class ProviderShareStore {
   }
 
   private async setMember(member: ShareMember, status: string): Promise<void> {
-    if (this.writing || !this.available() || !this.share?.members.some((row: ShareMember) => row.id === member.id)) return;
+    if (this.writing || !this.share?.members.some((row: ShareMember) => row.id === member.id)) return;
     const owner = this.ownerEpoch, selection = this.selectionEpoch, device = this.device;
     const current = (): boolean => this.current(owner, selection);
     const command: Record<string, Object> = { 'action': 'set-member', 'memberId': member.id, 'status': status };

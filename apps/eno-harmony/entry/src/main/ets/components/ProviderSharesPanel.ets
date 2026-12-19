@@ -213,13 +213,13 @@ export struct ProviderSharesPanel {
               LoadingProgress().width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT)
             }
             UiActionButton({ label: this.copy(member.status === 'paused' ? 'member_resume' : 'member_pause'),
-              actionEnabled: !this.view().writing && this.view().available(),
+              actionEnabled: !this.view().writing,
               onAction: (): void => { void this.store.toggleMember(member); } }).layoutWeight(1)
             UiActionButton({ label: this.copy('member_remove'), kind: UiActionKind.Danger,
-              actionEnabled: !this.view().writing && this.view().available(),
+              actionEnabled: !this.view().writing,
               onAction: (): void => this.removeMember(member) }).layoutWeight(1)
           }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_GROUP })
-        }, (member: ShareMember, index: number) => JSON.stringify([index, member, this.view().writing, this.view().available()]))
+        }, (member: ShareMember, index: number) => JSON.stringify([index, member, this.view().writing]))
       }
     } else if (!this.view().sharesError) {
       Text(this.copy(this.view().sharesLoaded ? 'no_members' : 'loading'))

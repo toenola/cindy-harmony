@@ -321,3 +321,15 @@ test('a failed or unconfirmed member write keeps the member and releases the wri
   assert.equal(f.store.share.members[0].status, 'active');
   assert.equal(f.store.writing, false);
 });
+
+test('member actions still dispatch when presence is offline and report uncertain delivery', async () => {
+  const f = fixture(({ command }) => {
+    if (command?.action === 'set-member') throw new Error('[DEVICE_OFFLINE] offline')
+  })
+  f.share.members = [shareMember()]
+  await open(f)
+  f.store.configure('owner', true, [{ ...device('pc'), online: false }])
+  await f.store.toggleMember(f.store.share.members[0])
+  assert.equal(f.store.memberNotice, 'uncertain')
+  assert.equal(f.store.share.members[0].status, 'active')
+})
