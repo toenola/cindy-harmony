@@ -5646,10 +5646,9 @@
       "name": "v142_share_create_link",
       "value": "공유 링크 만들기"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "남은 유효 시간"
-    },
+    {"name": "v142_share_expires_in", "value": "%s 후 만료"},
+    {"name": "v142_share_expires_hours", "value": "%1$d시간 후 만료"},
+    {"name": "v142_share_expires_hours_minutes", "value": "%1$d시간 %2$d분 후 만료"},
     {"name": "v165_share_token_limit", "value": "이 공유 제공자는 공유자가 설정한 최근 30일 사용량 한도에 도달했습니다. 다른 제공자로 전환하거나 공유자에게 한도 조정을 요청하세요."},
     {"name": "v142_share_unused", "value": "사용하지 않은 공유 링크"},
     {"name": "v142_share_revoke", "value": "취소"},

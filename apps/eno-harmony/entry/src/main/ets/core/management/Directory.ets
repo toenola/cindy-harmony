@@ -1,7 +1,7 @@
 import { AppServices } from '../AppServices';
 import { RelayRoute } from '../device-link/RelayRoute';
 import { HarmonyHttp, HttpMethod } from '../../network/HarmonyHttp';
-import { readStr, readObj, recordOrEmpty, parseDeviceView, DeviceView } from '../tasks/TaskModels';
+import { completeAccountDirectory, readStr, readObj, recordOrEmpty, parseDeviceView, DeviceView } from '../tasks/TaskModels';
 import { owner, RemoteOptions, computer, updateEntry } from './portable';
 
 export class ManagedDevice extends DeviceView {
@@ -109,6 +109,7 @@ export class Directory {
   }
 
   async list(): Promise<ManagedDevice[]> {
+    const scope = this.app.moduleScope;
     const raw = await this.request('GET');
     const rows = (raw['devices'] as Object[]).map((value: Object): ManagedDevice => deviceRow(recordOrEmpty(value)));
     for (const row of rows) {
@@ -117,7 +118,8 @@ export class Directory {
     }
     this.check();
     this.items = rows;
-    this.app.tasks.mergeServerDevices(rows);
+    this.app.tasks.mergeServerDevices(rows, false,
+      completeAccountDirectory(raw, rows, RelayRoute.instance.custom, scope === this.app.moduleScope));
     return rows;
   }
 

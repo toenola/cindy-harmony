@@ -651,3 +651,12 @@ export function sortSessionsByUpdatedAt(a: RemoteSession, b: RemoteSession): num
   if (a.updatedAt === b.updatedAt) return 0;
   return a.updatedAt > b.updatedAt ? -1 : 1;
 }
+
+export function completeAccountDirectory(response: Object, rows: DeviceView[], customRelay: boolean, current: boolean): boolean {
+  if (customRelay || !current || rows.some((row: DeviceView) => !row.deviceId)) return false;
+  if (Array.isArray(response)) return response.length === rows.length;
+  const directory = response as Record<string, Object>;
+  const devices = directory['devices'];
+  return Array.isArray(devices) && devices.length === rows.length &&
+    directory['partial'] !== true && directory['encryptedOnly'] !== true;
+}

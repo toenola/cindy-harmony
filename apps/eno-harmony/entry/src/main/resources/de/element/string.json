@@ -5646,10 +5646,9 @@
       "name": "v142_share_create_link",
       "value": "Freigabelink erstellen"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "Verbleibende Zeit"
-    },
+    {"name": "v142_share_expires_in", "value": "Läuft in %s ab"},
+    {"name": "v142_share_expires_hours", "value": "Läuft in %1$d Std. ab"},
+    {"name": "v142_share_expires_hours_minutes", "value": "Läuft in %1$d Std. %2$d Min. ab"},
     {"name": "v165_share_token_limit", "value": "Dieser geteilte Anbieter hat das von der teilenden Person festgelegte 30-Tage-Nutzungslimit erreicht. Wechsle zu einem anderen Anbieter oder bitte um Anpassung des Limits."},
     {"name": "v142_share_unused", "value": "Ungenutzte Freigabelinks"},
     {"name": "v142_share_revoke", "value": "Widerrufen"},

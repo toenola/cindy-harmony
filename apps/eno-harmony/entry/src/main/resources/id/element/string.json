@@ -5646,10 +5646,9 @@
       "name": "v142_share_create_link",
       "value": "Buat tautan berbagi"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "Sisa masa berlaku"
-    },
+    {"name": "v142_share_expires_in", "value": "Kedaluwarsa dalam %s"},
+    {"name": "v142_share_expires_hours", "value": "Kedaluwarsa dalam %1$d jam"},
+    {"name": "v142_share_expires_hours_minutes", "value": "Kedaluwarsa dalam %1$d jam %2$d mnt"},
     {"name": "v165_share_token_limit", "value": "Penyedia bersama ini telah mencapai batas penggunaan 30 hari yang ditetapkan pembagi. Beralih ke penyedia lain atau minta pembagi menyesuaikan batas."},
     {"name": "v142_share_unused", "value": "Tautan Berbagi Belum Dipakai"},
     {"name": "v142_share_revoke", "value": "Cabut"},

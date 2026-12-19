@@ -13,7 +13,8 @@ import { hostProjectSymbolNames, hostSupportsProjectIcon, parseProjectSymbolIcon
 import { SETTINGS_CATEGORIES, settingsCategoryOwnsScroll, settingsCategoryTitleKey, settingsInitialCategory,
   settingsReturnsToCategory, settingsSplitLayout } from '../main/ets/core/settings/SettingsCategories';
 import { TaskStore } from '../main/ets/core/tasks/TaskStore';
-import { DeviceView, RemoteMessage } from '../main/ets/core/tasks/TaskModels';
+import { CachedTaskListDevice } from '../main/ets/core/tasks/TaskListSnapshotStore';
+import { completeAccountDirectory, DeviceView, RemoteMessage, RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { AllComputersUsageView, USAGE_ALL_SCOPE, UsageBalanceItem, UsageComputer, UsageComputerPlanSection,
   UsageComputerState, usageComputers, buildAllComputersUsageView, effectiveUsageScope } from '../main/ets/core/usage/AllComputersUsage';
 import { UsageSnapshot, UsageSource } from '../main/ets/core/usage/UsageDashboard';
@@ -286,6 +287,33 @@ export default function v143VisualsBatch2Tests(): void {
       const body = '[Source] Task A\nUser’s original words:"hello"\nAgent supplement:"look here"';
       expect(forwardedRequestPreviewText(body)).assertEqual('look here');
       expect(forwardedRequestPreviewText('plain')).assertEqual('plain');
+    });
+
+    it('keepsColdStartComputerAndSessionsUntilCompleteAccountDirectory', 0, () => {
+      const store = new TaskStore();
+      const cached = new CachedTaskListDevice();
+      cached.deviceId = 'b';
+      cached.sessions = [new RemoteSession()];
+      store.hydrateTaskListSnapshot([cached]);
+      const a = new DeviceView();
+      a.deviceId = 'a';
+      a.platform = 'darwin';
+      a.remoteControlKnown = true;
+      a.remoteControlEnabled = true;
+      const response: Record<string, Object> = { 'devices': [a], 'partial': true };
+      store.mergeServerDevices([a], true, completeAccountDirectory(response, [a], false, true));
+      expect(store.deviceList.length).assertEqual(2);
+      expect(store.getSessions('b').length).assertEqual(1);
+      expect(effectiveUsageScope(usageComputers(store.usageDevices, []), 'b')).assertEqual('b');
+      response['partial'] = false;
+      response['encryptedOnly'] = true;
+      expect(completeAccountDirectory(response, [a], false, true)).assertFalse();
+      response['encryptedOnly'] = false;
+      expect(completeAccountDirectory(response, [a], true, true)).assertFalse();
+      expect(completeAccountDirectory(response, [a], false, false)).assertFalse();
+      store.mergeServerDevices([a], true, completeAccountDirectory(response, [a], false, true));
+      expect(store.deviceList.length).assertEqual(1);
+      expect(store.getSessions('b').length).assertEqual(0);
     });
 
     it('retains_usage_on_partial_directory_only_until_removal_or_revocation', 0, () => {

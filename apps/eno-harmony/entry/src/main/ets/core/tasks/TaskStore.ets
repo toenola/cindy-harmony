@@ -334,19 +334,18 @@ export class TaskStore {
     this.messageSourceDirectoryLoaded = true;
     const serverDeviceIds: Set<string> = new Set();
     for (let i = 0; i < views.length; i++) serverDeviceIds.add(views[i].deviceId);
-    const staleCachedDeviceIds: string[] = [];
-    this.cachedDeviceIds.forEach((deviceId: string) => {
-      if (!serverDeviceIds.has(deviceId)) staleCachedDeviceIds.push(deviceId);
-    });
-    for (let i = 0; i < staleCachedDeviceIds.length; i++) {
-      this.devices.delete(staleCachedDeviceIds[i]);
-      this.invalidateSessions(staleCachedDeviceIds[i]);
-    }
-    this.cachedDeviceIds.clear();
-    if (connectionCurrent) {
-      this.connectionDeviceEvidence.forEach((deviceId: string): void => {
-        if (!serverDeviceIds.has(deviceId)) this.connectionDeviceEvidence.delete(deviceId);
+    if (completeDirectory) {
+      this.cachedDeviceIds.forEach((deviceId: string) => {
+        if (serverDeviceIds.has(deviceId)) return;
+        this.devices.delete(deviceId);
+        this.invalidateSessions(deviceId);
       });
+      this.cachedDeviceIds.clear();
+      if (connectionCurrent) {
+        this.connectionDeviceEvidence.forEach((deviceId: string): void => {
+          if (!serverDeviceIds.has(deviceId)) this.connectionDeviceEvidence.delete(deviceId);
+        });
+      }
     }
     for (let i = 0; i < views.length; i++) {
       const v = views[i];

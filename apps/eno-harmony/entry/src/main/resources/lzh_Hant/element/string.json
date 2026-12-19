@@ -3734,10 +3734,9 @@
       "name": "v142_share_copy_link",
       "value": "錄連結"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "有效期限剩餘"
-    },
+    {"name": "v142_share_expires_in", "value": "%s 後逾期"},
+    {"name": "v142_share_expires_hours", "value": "%1$d 時後失效"},
+    {"name": "v142_share_expires_hours_minutes", "value": "%1$d 時 %2$d 分後失效"},
     {
       "name": "v142_share_expired",
       "value": "關聯連結已逾期"

@@ -5646,10 +5646,9 @@
       "name": "v142_share_create_link",
       "value": "Criar ligação de partilha"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "Tempo de validade restante"
-    },
+    {"name": "v142_share_expires_in", "value": "Expira dentro de %s"},
+    {"name": "v142_share_expires_hours", "value": "Expira em %1$d h"},
+    {"name": "v142_share_expires_hours_minutes", "value": "Expira em %1$d h %2$d min"},
     {"name": "v165_share_token_limit", "value": "Este fornecedor partilhado atingiu o limite de utilização de 30 dias definido por quem partilhou. Mude para outro fornecedor ou peça para ajustar o limite."},
     {"name": "v142_share_unused", "value": "Ligações de partilha não utilizadas"},
     {"name": "v142_share_revoke", "value": "Revogar"},

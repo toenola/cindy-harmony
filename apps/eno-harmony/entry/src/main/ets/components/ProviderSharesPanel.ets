@@ -22,7 +22,9 @@ export struct ProviderSharesPanel {
     (device: string, channel: string, args: Object[], current?: () => boolean): Promise<Object | undefined> =>
       AppServices.instance.invokeOwnedModule(device, channel, args, undefined, current),
     (): void => { if (this.alive) this.revision++; });
-  private copy(key: string): string { return harmonyV12String(this.getUIContext().getHostContext(), 'v142_share_' + key); }
+  private copy(key: string, ...args: Array<string | number>): string {
+    return harmonyV12String(this.getUIContext().getHostContext(), 'v142_share_' + key, ...args);
+  }
   private view(): ProviderShareStore { this.revision; return this.store; }
   private title(): string {
     return this.view().providerId ? this.view().share?.label || this.view().provider()?.name || this.view().label
@@ -69,10 +71,16 @@ export struct ProviderSharesPanel {
     if (share.members.length) return share.members.length + ' ' + this.copy('members');
     return this.copy('unused') + ' ' + (share.links?.length ?? 0);
   }
-  private linkDuration(expiresAt: number): string {
-    const seconds = Math.max(0, Math.ceil((expiresAt - this.view().now) / 1000));
-    if (seconds >= 3600) return `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-    return `${Math.floor(seconds / 60)}:${`${seconds % 60}`.padStart(2, '0')}`;
+  private linkExpiry(expiresAt: number): string {
+    const remaining = expiresAt - this.view().now;
+    if (remaining <= 0) return this.copy('expired');
+    if (remaining >= 3600000) {
+      const totalMinutes = Math.ceil(remaining / 60000);
+      const hours = Math.floor(totalMinutes / 60), minutes = totalMinutes % 60;
+      return minutes ? this.copy('expires_hours_minutes', hours, minutes) : this.copy('expires_hours', hours);
+    }
+    const seconds = Math.ceil(remaining / 1000);
+    return this.copy('expires_in', `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
   }
   private date(time: number): string { return new Date(time).toLocaleString(); }
   private grouped(): boolean { return this.view().group?.grouped ?? this.view().provider()?.grouped ?? false; }
@@ -195,7 +203,7 @@ export struct ProviderSharesPanel {
         if (this.view().notice) { Text(this.copy(this.view().notice)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
         if (this.view().link !== null && (this.view().link?.expiresAt ?? 0) > this.view().now) {
           Text(this.view().link?.text ?? '').fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice).width('100%')
-          Text(this.copy('expires_in') + ' ' + this.linkDuration(this.view().link?.expiresAt ?? 0)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
+          Text(this.linkExpiry(this.view().link?.expiresAt ?? 0)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
           UiActionButton({ label: this.copy('copy_link'), onAction: (): void => { void this.copyLink(); } })
           if (this.copyNotice) { Text(this.copy(this.copyNotice)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
         } else {
@@ -212,7 +220,7 @@ export struct ProviderSharesPanel {
           Row() {
             Column() {
               Text(this.date(link.createdAt)).fontColor($r('app.color.text_primary'))
-              Text(this.copy('expires_in') + ' ' + this.linkDuration(link.expiresAt))
+              Text(this.linkExpiry(link.expiresAt))
                 .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
             UiActionButton({ label: this.copy('revoke'), actionEnabled: this.view().available() && !this.view().writing,

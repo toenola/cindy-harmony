@@ -5646,10 +5646,9 @@
       "name": "v142_share_create_link",
       "value": "生分享链接"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "有效期剩余"
-    },
+    {"name": "v142_share_expires_in", "value": "%s 后逾期"},
+    {"name": "v142_share_expires_hours", "value": "%1$d 时后失效"},
+    {"name": "v142_share_expires_hours_minutes", "value": "%1$d 时 %2$d 分后失效"},
     {"name": "v165_share_token_limit", "value": "此分享已达分享者所设近 30 日耗用上限。可易他供方以续，或请分享者调限。"},
     {"name": "v142_share_unused", "value": "未用之分享链接"},
     {"name": "v142_share_revoke", "value": "撤销"},
