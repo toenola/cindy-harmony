@@ -435,16 +435,40 @@ test('first online event restores a cache miss only before Hello interaction or 
   }
 })
 
-function splashHarness(read) {
-  const phases=[]
+function splashHarness(read,icon='',reduced=false) {
+  const phases=[],changes=[]
   const timers=new Map()
   const gateCode=read('components/common/StartupSplash').split('@Component')[0].replace(/^import .*$/gm,'').replace(/^export /gm,'')
-  const fade=read('components/common/UiSurfaceTokens').match(/const UI_SPLASH_FADE_MS = \d+;/)[0]
-  const gate=Function('AppStorage','setTimeout','clearTimeout',stripTypeScriptTypes(fade+gateCode)+';return coldStartup')(
-    {setOrCreate:(_,phase)=>phases.push(phase)},(fn,ms)=>{timers.set(ms,fn);return ms},id=>timers.delete(id))
-  gate.start()
-  return {gate,phases,timers}
+  const tokens=read('components/common/UiSurfaceTokens').match(/const UI_MOTION_\w+_MS = \d+;/g).join('\n')
+  const gate=Function('AppStorage','setTimeout','clearTimeout','Date',stripTypeScriptTypes(tokens+gateCode)+';return coldStartup')(
+    {setOrCreate:(key,value)=>key==='cindyColdStartup'?phases.push(value):changes.push(value)},
+    (fn,ms)=>{timers.set(ms,fn);return ms},id=>timers.delete(id),{now:()=>10})
+  gate.start(reduced)
+  if(icon!==null) gate.iconLoaded(icon)
+  return {gate,phases,timers,changes}
 }
+
+test('startup waits for icon crossfade and hold, uses reduced motion, and caps a missing icon',()=>{
+  const {read}=homeStartup()
+  for(const reduced of [false,true]) {
+    const {gate,phases,timers,changes}=splashHarness(read,'cat',reduced)
+    gate.release()
+    assert.deepEqual(changes,['cat'])
+    assert.equal(gate.iconMs,reduced?80:150)
+    timers.get(reduced?80:350)()
+    assert.deepEqual(phases,['waiting','fading'])
+    timers.get(reduced?80:200)()
+    assert.equal(phases.at(-1),'done')
+  }
+  const pending=splashHarness(read,null)
+  pending.timers.get(1000)()
+  assert.deepEqual(pending.changes,[true])
+  pending.gate.release()
+  pending.timers.get(1000)()
+  pending.gate.iconLoaded('cat')
+  assert.deepEqual(pending.changes,[true])
+  assert.equal(pending.phases.at(-1),'fading')
+})
 
 test('cold splash covers offline cached history until layout and the bottom sentinel, then fades only once',async()=>{
   const {page,app,prefs,read}=homeStartup()
@@ -464,8 +488,8 @@ test('cold splash covers offline cached history until layout and the bottom sent
   view.visibleEndIndex=1
   view.reportStartupPosition()
   assert.deepEqual(phases,['waiting','fading'])
-  assert.deepEqual([...timers.keys()],[220])
-  timers.get(220)()
+  assert.deepEqual([...timers.keys()],[200])
+  timers.get(200)()
   gate.start()
   assert.deepEqual(phases,['waiting','fading','done'])
 })
@@ -488,7 +512,7 @@ test('cold splash times out across routes and signed-out startup goes directly t
   const {read}=homeStartup()
   const slow=splashHarness(read)
   slow.timers.get(2000)()
-  slow.timers.get(220)()
+  slow.timers.get(200)()
   slow.gate.release()
   assert.deepEqual(slow.phases,['waiting','fading','done'])
   const {gate,phases,timers}=splashHarness(read)

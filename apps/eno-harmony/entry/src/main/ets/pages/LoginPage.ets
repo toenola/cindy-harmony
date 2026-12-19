@@ -1,3 +1,5 @@
+import { coldStartup } from '../components/common/StartupSplash';
+import { UI_CURVE_ENTER } from '../components/common/UiSurfaceTokens';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { decodeLogin, QrLogin } from '../core/auth/QrLogin';
@@ -19,6 +21,10 @@ import { UiCard, UiListRow } from '../components/common/UiList';
 @Entry
 @Component
 struct LoginPage {
+  pageTransition() {
+    PageTransitionEnter({ type: RouteType.Push, duration: coldStartup.fadeMs, curve: UI_CURVE_ENTER }).opacity(0)
+  }
+
   @State contact: string = '';
   @State code: string = '';
   @State codeSent: boolean = false;
