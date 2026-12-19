@@ -238,3 +238,17 @@ test('settings opens quota in the wide detail and keeps the narrow category list
   }
   assert.equal(initial(true),'connection')
 })
+
+test('B4 greeting measures the title and wrapped prompt before choosing the logo size',()=>{
+  const tokens=read('components/common/UiSurfaceTokens.ets')+read('components/UiKit.ets')
+  const values=tokens.match(/^export const (?:HELLO_LOGO(?:_COMPACT)?|UI_SPACE_(?:PAGE|SECTION|GROUP|INLINE)|CHAT_COMPOSER_MAX_WIDTH|UI_FONT_(?:TITLE_L|BODY)) = .*$/gm).join('\n').replaceAll('export ','')
+  const Page=Function('FontWeight',stripTypeScriptTypes(values+'\nclass Page {'+methods('pages/NewSessionPage.ets',['measureGreeting'])+'}')+';return Page')({Bold:1})
+  let title=36,prompt=22
+  const measureTextSize=({maxLines})=>({height:2*(maxLines===1?title:prompt)})
+  const page=Object.assign(new Page(),{helloName:'Ada',taskCopy:key=>key,getUIContext:()=>({getMeasureUtils:()=>({measureTextSize}),px2vp:px=>px/2})})
+  const size=height=>{page.measureGreeting({width:460,height});return page.helloLogoSize}
+  assert.deepEqual([194,193,92,91].map(size),[64,44,44,0])
+  title=52
+  prompt=60
+  assert.deepEqual([248,194,107].map(size),[64,44,0])
+})

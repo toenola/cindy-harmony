@@ -20,7 +20,7 @@ import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDra
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { GlassCardStyle } from '../components/common/UiSurfaceModifiers';
 import { GlassListDivider } from '../components/common/GlassListDivider';
-import { LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
+import { FloatingGlass, LocalControl, surfaceContentOpacity, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { CreationAttachmentFiles } from '../core/attachments/CreationAttachmentFiles';
 import { NewSessionCreationIntent } from '../core/tasks/NewSessionCreationIntent';
 import { bindDurableCreation } from '../core/tasks/NewSessionCreationBindings';
@@ -44,8 +44,8 @@ import { UiActionButton, UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { appIconResource, CURRENT_APP_ICON, readAppIcons } from '../components/auth/AppIconChoice';
-import { HELLO_LOGO } from '../components/common/UiSurfaceTokens';
-import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_RADIUS_PILL, UI_SPACE_PAGE, UI_FONT_TITLE_L, UI_RADIUS_CONTAINER, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
+import { HELLO_LOGO, HELLO_LOGO_COMPACT, UI_RADIUS_LARGE, UI_MOTION_FAST, UI_CURVE_ENTER, UI_CURVE_EXIT } from '../components/common/UiSurfaceTokens';
+import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_SECTION, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_SPACE_PAGE, UI_FONT_TITLE_L, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { pickerEngines } from '../core/plugin-engines/HostPluginPicker';
@@ -264,6 +264,7 @@ export class DraftComposerHost {
 export struct NewSessionPageContent {
   onOpenList?: () => void;
   @StorageProp(CURRENT_APP_ICON) private helloIcon: string = '';
+  @State private helloLogoSize: number = 0;
   @State private helloName: string = '';
   @Prop paneDeviceId: string | undefined = undefined;
   @Prop @Watch('onVoicePageVisibilityChanged') voicePageVisible: boolean = true;
@@ -3945,6 +3946,48 @@ export struct NewSessionPageContent {
     this.previewImageUrl = options[(index + direction + options.length) % options.length];
   }
 
+  private measureGreeting(area: Area): void {
+    const context = this.getUIContext();
+    const measure = context.getMeasureUtils();
+    const width = Math.min(Number(area.width), CHAT_COMPOSER_MAX_WIDTH) - 2 * UI_SPACE_PAGE;
+    const title = measure.measureTextSize({ textContent: this.helloName || this.taskCopy('v165_hello'),
+      fontSize: UI_FONT_TITLE_L, fontWeight: FontWeight.Bold, constraintWidth: width, maxLines: 1 });
+    const prompt = measure.measureTextSize({ textContent: this.taskCopy('v165_hello_prompt'),
+      fontSize: UI_FONT_BODY, constraintWidth: width, maxLines: 2 });
+    const height = Number(area.height);
+    const titleHeight = context.px2vp(Number(title.height));
+    const full = HELLO_LOGO + UI_SPACE_PAGE + titleHeight + UI_SPACE_INLINE + context.px2vp(Number(prompt.height));
+    const compact = HELLO_LOGO_COMPACT + UI_SPACE_GROUP + titleHeight;
+    this.helloLogoSize = height >= full + 2 * UI_SPACE_SECTION ? HELLO_LOGO
+      : height >= compact ? HELLO_LOGO_COMPACT : 0;
+  }
+
+  @Builder
+  greeting() {
+    Column() {
+      Blank().layoutWeight(2)
+      if (this.helloLogoSize && !this.paneKeyboardInset && !this.composerPickerOpen()) {
+        Column() {
+          Image(appIconResource(this.helloIcon)).width(this.helloLogoSize).height(this.helloLogoSize)
+            .borderRadius(UI_RADIUS_LARGE).margin({ bottom: this.helloLogoSize === HELLO_LOGO ? UI_SPACE_PAGE : UI_SPACE_GROUP })
+          Text(this.helloName ? $r('app.string.v165_hello_name', this.helloName) : $r('app.string.v165_hello'))
+            .fontSize(UI_FONT_TITLE_L).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).maxLines(1)
+            .textAlign(TextAlign.Center).textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (this.helloLogoSize === HELLO_LOGO) {
+            Text($r('app.string.v165_hello_prompt')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_secondary'))
+              .textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: UI_SPACE_INLINE })
+          }
+        }.width('100%').constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH }).alignItems(HorizontalAlign.Center)
+          .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+          .transition(TransitionEffect.asymmetric(
+            TransitionEffect.OPACITY.animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_ENTER }),
+            TransitionEffect.OPACITY.animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_EXIT })))
+      }
+      Blank().layoutWeight(3)
+    }.width('100%').layoutWeight(1).alignItems(HorizontalAlign.Center)
+      .onAreaChange((_old: Area, area: Area) => this.measureGreeting(area))
+  }
+
   build() {
     Stack() {
       HdsNavigation() {
@@ -3959,18 +4002,8 @@ export struct NewSessionPageContent {
               floating: true, onAction: this.onOpenList ?? ((): void => {
                 if (!this.dismissActiveComposerPicker()) router.back();
               }) })
-            if (!this.paneKeyboardInset && !this.composerPickerOpen()) {
-              Image(appIconResource(this.helloIcon)).width(HELLO_LOGO).height(HELLO_LOGO)
-                .borderRadius(UI_RADIUS_CONTAINER).margin({ top: HELLO_LOGO })
-              Text(this.helloName ? $r('app.string.v165_hello_name', this.helloName) : $r('app.string.v165_hello'))
-                .fontSize(UI_FONT_TITLE_L).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text($r('app.string.v165_hello_prompt')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_secondary'))
-            }
           }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
-          Blank()
-            .width('100%')
-            .layoutWeight(1)
+          this.greeting()
           Stack({ alignContent: Alignment.Bottom }) {
             ComposerDockBackdrop({ dockHeight: this.composerDockHeight, keyboardInset: this.paneKeyboardInset })
             Column() {
@@ -4189,13 +4222,13 @@ export struct NewSessionPageContent {
   }
 
   @Builder
-  optionLabel(icon: Resource, label: string) {
+  optionLabel(icon: Resource, label: string, enabled: boolean = true) {
     Row({ space: 8 }) {
       SymbolGlyph(icon).width(20).fontSize(17).fontColor([$r('app.color.text_secondary')])
       Text(label).fontSize(uiFontSize(15)).fontColor($r('app.color.text_primary'))
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 180 })
       SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(11).fontColor([$r('app.color.text_secondary')])
-    }
+    }.opacity(surfaceContentOpacity(enabled))
   }
 
   private sparseMissing(): boolean {
@@ -4208,24 +4241,26 @@ export struct NewSessionPageContent {
       Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
         Button() {
           this.optionLabel($r('sys.symbol.computer'), this.devices.find((row: PresenceSnapshot): boolean =>
-            row.deviceId === this.selectedDeviceId)?.deviceName || this.selectedDeviceId.slice(0, 8) || this.taskCopy('v143_ui_usage_scope'))
-        }.type(ButtonType.Normal).height(UI_TOUCH_TARGET_MIN).padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
-          .borderRadius(UI_RADIUS_PILL).margin({ right: UI_SPACE_INLINE })
-          .backgroundColor($r('app.color.bg_chip')).enabled(!this.creating && !this.incomingBusy && this.incomingDelivery === null)
+            row.deviceId === this.selectedDeviceId)?.deviceName || this.selectedDeviceId.slice(0, 8) || this.taskCopy('v143_ui_usage_scope'), !this.creating && !this.incomingBusy && this.incomingDelivery === null)
+        }.type(ButtonType.Capsule).buttonStyle(ButtonStyleMode.TEXTUAL).height(UI_TOUCH_TARGET_MIN)
+          .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP }).margin({ right: UI_SPACE_INLINE })
+          .backgroundColor(Color.Transparent).attributeModifier(new FloatingGlass()).clip(true)
+          .enabled(!this.creating && !this.incomingBusy && this.incomingDelivery === null).opacity(1)
           .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('device'))
         Button() {
           this.optionLabel($r('sys.symbol.folder'), this.workspaceKind === 'dialogue'
-            ? this.taskCopy('v138_chats') : this.projectDisplayTitle(this.workingDir, this.projectAliasRevision))
-        }.type(ButtonType.Normal).height(UI_TOUCH_TARGET_MIN).padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
-          .borderRadius(UI_RADIUS_PILL).margin({ right: UI_SPACE_INLINE })
-          .backgroundColor($r('app.color.bg_chip')).enabled(!this.creating)
+            ? this.taskCopy('v138_chats') : this.projectDisplayTitle(this.workingDir, this.projectAliasRevision), !this.creating)
+        }.type(ButtonType.Capsule).buttonStyle(ButtonStyleMode.TEXTUAL).height(UI_TOUCH_TARGET_MIN)
+          .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP }).margin({ right: UI_SPACE_INLINE })
+          .backgroundColor(Color.Transparent).attributeModifier(new FloatingGlass()).clip(true)
+          .enabled(!this.creating).opacity(1)
           .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('workspace'))
       }.width('100%')
       if (this.workspaceKind === 'project' && this.worktreeTarget.supported) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
           Button() {
             this.optionLabel($r('sys.symbol.split'), displayWorktreeBranch(this.actualBranchMode() ? this.checkoutBranch : this.worktreeBranch))
-          }.type(ButtonType.Normal).height(44).padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent)
+          }.type(ButtonType.Normal).height(44).padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP }).backgroundColor(Color.Transparent)
             .enabled(!this.creating && !this.worktreeLoading && !this.preferenceBusy && !this.checkoutBusy && !this.checkout.branch).clickEffect(UI_CLICK_EFFECT)
             .onClick(() => { void this.openWorktreeBranches(); })
           Toggle({ type: ToggleType.Button, isOn: this.worktreeEnabled }) {
@@ -4237,9 +4272,9 @@ export struct NewSessionPageContent {
             }
           }
           .height(44)
-          .padding({ left: 8, right: 8 })
+          .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
           .backgroundColor(Color.Transparent)
-          .selectedColor($r('app.color.bg_chip'))
+          .selectedColor(Color.Transparent)
           .accessibilityText('worktree')
           .enabled(!this.creating && !this.worktreeLoading && !this.preferenceBusy && !this.checkoutBusy && !this.checkout.branch)
           .onChange((enabled: boolean): void => {
@@ -4264,7 +4299,7 @@ export struct NewSessionPageContent {
         }
       }
     }.width('100%').constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
-      .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, bottom: UI_SPACE_TIGHT })
+      .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, bottom: UI_SPACE_INLINE })
       .alignItems(HorizontalAlign.Start)
   }
 
