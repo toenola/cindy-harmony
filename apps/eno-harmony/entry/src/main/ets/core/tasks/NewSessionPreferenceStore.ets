@@ -5,6 +5,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { readStr, recordOrEmpty } from './TaskModels';
 
 export class NewSessionPreferences {
+  lastDeviceId: string = '';
   workspaceKind: string = '';
   workspaceKindByDevice: Record<string, string> = {};
   workingDirByDevice: Record<string, string> = {};
@@ -14,6 +15,7 @@ export function parseNewSessionPreferences(raw: string): NewSessionPreferences {
   const result = new NewSessionPreferences();
   try {
     const record = recordOrEmpty(JSON.parse(raw) as Object);
+    result.lastDeviceId = readStr(record, 'lastDeviceId');
     const kind = readStr(record, 'workspaceKind');
     if (kind === 'project' || kind === 'dialogue') result.workspaceKind = kind;
     const kinds = recordOrEmpty(record['workspaceKindByDevice']);
@@ -90,14 +92,25 @@ export class NewSessionPreferenceStore {
   save(deviceId: string, kind: string, path: string): void {
     if (this.owner.length === 0 || (kind !== 'dialogue' && kind !== 'project')) return;
     this.editRevision += 1;
+    this.current.lastDeviceId = deviceId;
     this.current.workspaceKind = kind;
     if (deviceId) this.current.workspaceKindByDevice[deviceId] = kind;
     if (deviceId.length > 0 && kind === 'project' && path.trim().length > 0) {
       this.current.workingDirByDevice[deviceId] = path;
     }
+    this.persist();
+  }
+
+  rememberDevice(device: string): void {
+    if (!this.owner || this.current.lastDeviceId === device) return;
+    this.editRevision++;
+    this.current.lastDeviceId = device;
+    this.persist();
+  }
+
+  private persist(): void {
     const key = this.key(this.owner);
     const raw = JSON.stringify(this.current);
-    // Capture both owner and contents now; a later account cannot inherit this write.
     this.writes = this.writes.then(() => this.store.set(key, raw)).catch(() => { hilog.warn(0x0000, 'CindyPreferences', 'workspace preference write failed'); });
   }
 

@@ -182,6 +182,10 @@ struct SettingsPage {
       this.category = settingsInitialCategory(true);
       this.screen = 'category';
     }
+    if (args?.['account'] === true) {
+      this.category = 'accounts';
+      this.screen = 'category';
+    }
     this.pushPublicKey = services.taskCompletionPushPreference.publicKey;
     this.pushUnsubscribe = services.taskCompletionPush.onChanged(() => {
       this.syncTaskCompletionPushState();

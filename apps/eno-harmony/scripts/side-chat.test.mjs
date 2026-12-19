@@ -756,14 +756,14 @@ function listMethod(name){
 }
 
 test('folded details and panels avoid the keyboard until returning to list search',()=>{
- const methods=['paneLayout','handleSplitLayoutChange','toggleListPane','manualKeyboardAvoidance',
+ const methods=['paneLayout','handleSplitLayoutChange','toggleListPane','listPaneShown','setDrawer','manualKeyboardAvoidance',
   'updateKeyboardAvoidance','detailKeyboardInset','splitKeyboardInset'].map(listMethod).join('\n');
- const Page=Function('KeyboardAvoidMode','residentTaskPaneKey',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
-  strip('pages/TaskSplitLayout.ets')+'class Page{'+methods+'}')+';return Page;')({NONE:'none',OFFSET:'offset'},()=>1);
+ const Page=Function('uiAnimateState','KeyboardAvoidMode','residentTaskPaneKey',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
+  strip('pages/TaskSplitLayout.ets')+'class Page{'+methods+'}')+';return Page;')((_,apply)=>apply(),{NONE:'none',OFFSET:'offset'},()=>1);
  let mode;
  const page=Object.assign(new Page(),{viewportWidth:390,viewportOriginX:0,windowMetrics:{safeHeight:750},
   foregroundLeftInset:()=>0,foregroundRightInset:()=>0,wideLayout:true,selectedTaskKey:()=>'task',
-  moduleRequest:null,expandedAuxByPane:new Map(),resetDividerTouch(){},restoreFocusAfterDivider(){},
+  moduleRequest:null,expandedAuxByPane:new Map(),ensureWideSelection(){},drawerProgress:0,
   getUIContext:()=>({setKeyboardAvoidMode:value=>{mode=value}}),observeKeyboardHeight:()=>{},
   isListSearchInputActive:()=>page.listSearchFocused,foregroundKeyboardInset:()=>page.keyboardHeight});
  page.handleSplitLayoutChange(true);
@@ -776,7 +776,7 @@ test('folded details and panels avoid the keyboard until returning to list searc
  }
  page.toggleListPane();
  page.listSearchFocused=true;
- assert.deepEqual([mode,page.keyboardHeight,page.detailKeyboardInset()],['offset',0,0]);
+ assert.deepEqual([mode,page.keyboardHeight,page.detailKeyboardInset()],['none',310,0]);
 });
 
 test('retained task and panel navigation use the same theme foreground as the active task',()=>{
@@ -799,7 +799,7 @@ test('retained task and panel navigation use the same theme foreground as the ac
 test('unfolding retains all tasks or follows a scoped computer after cold and warm starts',()=>{
  const source=read('pages/TaskListPage.ets');
  const start=source.indexOf('  aboutToAppear(): void {');
- const init=source.slice(start,source.indexOf('    this.initialListTabIndex =',start))+'}';
+ const init=source.slice(start,source.indexOf('    this.connectionStatus =',start))+'}';
  const methods=['hydratePreferences','adoptSplitRouteSelection','setSelectedTask'].map(listMethod).join('\n');
  const prefs={manualProjectOrder:[],openProjectKeys:[],fullyExpandedProjectKeys:[],searchQuery:''};
  const deps={nextTaskReadingVisit:()=>1,AppServices:{instance:{auth:{sessionEpoch:1},taskAccountTransition:{active:false},
@@ -821,7 +821,7 @@ test('unfolding retains all tasks or follows a scoped computer after cold and wa
  }
 });
 
-test('unfolding computes list restoration before the detail mounts or reports its panel',()=>{
+test('unfolding leaves the full window for the detail and any restored panel',()=>{
  const methods=['adoptSplitRouteSelection','paneLayout','setSelectedTask'].map(listMethod).join('\n');
  let token;
  const deps={AppServices:{instance:{auth:{sessionEpoch:1},taskAccountTransition:{active:false},tasks:{getSessions:()=>[]}}},
@@ -839,7 +839,8 @@ test('unfolding computes list restoration before the detail mounts or reports it
    page.adoptSplitRouteSelection();
    const layout=page.paneLayout();
    assert.equal(layout.canToggleAuxList,!!kind,panel);
-   assert.equal(layout.listWidth,kind?0:400);
+   assert.equal(layout.listWidth,0);
+   assert.equal(layout.foregroundWidth,940);
   }
  }
 });

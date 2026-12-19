@@ -17,7 +17,9 @@ import { acceptTags, tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { changeProjectArchive } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
-import { LocalControl } from '../components/common/UiSurfaceModifiers';
+import { DRAWER_AVATAR } from '../components/common/UiSurfaceTokens';
+import { DrawerGesture, drawerWidth, drawerSettlesOpen } from '../components/common/TaskDrawer';
+import { DrawerSurface, surfaceSelectionFill, LocalControl } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
 import { FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
@@ -28,14 +30,13 @@ import { DlInvokeOptions } from '../core/device-link/DlClient';
 import { i18n } from '@kit.LocalizationKit';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { CompanionStrip, readCompanionCompact, writeCompanionCompact } from '../components/companions/CompanionStrip';
-import { UiSplitHandle } from '../components/common/SplitHandle';
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
 import { UiPanelHeading } from '../components/common/UiNavigation';
 import { UiEmptyState } from '../components/common/UiStatus';
 import { requestProjectSettingsClose } from '../components/projects/ProjectSettingsPanel';
 import { WorkdirBrowser } from './files/WorkdirBrowser';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
-import { common, ConfigurationConstant } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import { PluginEngineMark } from '../components/PluginEngineMark';
@@ -68,24 +69,10 @@ import { deviceDisplayName } from '../core/tasks/DeviceDisplayName';
 import {
   display,
   KeyboardAvoidMode,
-  LengthMetrics,
   router,
   SymbolGlyphModifier,
   window,
 } from '@kit.ArkUI';
-import {
-  BlurStrategy,
-  DividerMode,
-  HdsAnimationMode,
-  HdsBarLayoutMode,
-  HdsBarStyle,
-  HdsNavigation,
-  HdsNavigationTitleMode,
-  HdsTabs,
-  HdsTabsController,
-  ScrollEffectType,
-  hdsMaterial,
-} from '@kit.UIDesignKit';
 import { AppServices } from '../core/AppServices';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
@@ -93,7 +80,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { buildMobileSessionDeepLink } from '../core/messages/portable/sessionReferences';
 import { RemoteSession, readStr, sessionProjectDirectory } from '../core/tasks/TaskModels';
 import { HomeModulePanel, HomeModuleRequest } from '../components/HomeModulePanel';
-import { SessionLiveActivity, SessionMetaPatch, unwrapInvokeResult } from '../core/tasks/TaskStore';
+import { SessionMetaPatch, unwrapInvokeResult } from '../core/tasks/TaskStore';
 import {
   listTaskSearchProjects,
   TaskSearchAgentFilter,
@@ -141,9 +128,7 @@ import {
   taskPaneLayout,
   TaskPaneLayout,
   TaskSplitDetailPresentation,
-  TASK_SPLIT_DIVIDER_WIDTH,
   TASK_SPLIT_HANDOFF_PARAM,
-  taskSplitDrag,
 } from './TaskSplitLayout';
 import { statusBarForeground } from '../core/SystemBarAppearance';
 import { readTaskWindowMetrics, TaskWindowMetrics } from './TaskWindowMetrics';
@@ -177,12 +162,8 @@ import {
 import {
   UI_COLOR_MODE_STORAGE_KEY,
   UI_FONT_ACTION_SMALL,
-  UI_FONT_BODY,
-  UI_FONT_HINT,
   UI_SPACE_PAGE,
-  UI_SPACE_TIGHT,
   UI_SPACE_INLINE,
-  UI_SPACE_GROUP,
   UI_FONT_CAPTION,
   UI_FONT_LIST_TITLE,
   UI_FONT_SECONDARY,
@@ -219,6 +200,7 @@ interface TaskTeammateRowBinding {
 }
 
 interface TaskSectionHeaderBinding {
+  stateKey?: string;
   title: string;
   count: string;
   icon: Resource;
@@ -282,8 +264,6 @@ struct TaskListPage {
   private pluginIconTargets: string = '';
   private pluginIconOwner: string = '';
   private pluginIconGeneration: number = 0;
-  private taskModeTab: TaskListCategory = 'projects';
-  @State activeListTab: TaskListCategory = 'projects';
   @State private usageOpen: boolean = false;
   @State sortMode: TaskListSortMode = 'recency';
   /** 多设备范围使用本机账本；单设备范围优先使用被控端账本。 */
@@ -399,18 +379,11 @@ struct TaskListPage {
   @State private windowMetrics: TaskWindowMetrics = new TaskWindowMetrics();
   @State private expandedAuxByPane: Map<string, boolean> = new Map();
   private windowStatusListening: boolean = false;
-  @State requestedListPaneWidth: number = 0;
   /**
    * 双栏时用户收起了任务列表（详情标题栏最左侧按钮）。只保存在本次页面生命周期内，
    * 退出双栏即恢复展开；与列表宽度一样不写入偏好（D-015）。
    */
-  @State private listPaneFullscreen: boolean = false;
-  @State private compactDetailOpen: boolean = false;
-  private splitHandleFocused: boolean = false;
-  @State private dividerPreviewWidth: number = 0;
   @State private dividerOverrun: number = 0;
-  @State private auxListKey: string = '';
-  @State listPaneCollapsed: boolean = false;
   @State keyboardHeight: number = 0;
   @State private listSearchFocused: boolean = false;
 
@@ -449,8 +422,6 @@ struct TaskListPage {
   private projectDragStartOrder: string[] = [];
   private projectDragMoved: boolean = false;
   @State private wideLayout: boolean = false;
-  private dividerDragging: boolean = false;
-  private dividerTouchStartWidth: number = 0;
   private pageActive: boolean = false;
   /** 页面重进后，旧的刷新/任务操作 Promise 不能再改写新页面状态。 */
   private pageLifecycleGeneration: number = 0;
@@ -458,7 +429,6 @@ struct TaskListPage {
   private displayOrderScope: string = '';
   private displayEntryKeys: string[] = [];
   private displayProjectKeys: string[] = [];
-  private displayAutomationProjectKeys: string[] = [];
   private keyboardWindow: window.Window | null = null;
   private keyboardHeightListening: boolean = false;
   private avoidAreaListening: boolean = false;
@@ -466,7 +436,6 @@ struct TaskListPage {
   private foldStatusListener: (status: display.FoldStatus) => void =
     (_status: display.FoldStatus): void => {
       const wasSplit = this.splitLayoutEnabled();
-      this.resetDividerTouch();
       this.refreshSafeWindowMetrics();
       this.handleSplitLayoutChange(wasSplit);
     };
@@ -491,14 +460,8 @@ struct TaskListPage {
     }
     this.keyboardHeight = Math.max(0, this.getUIContext().px2vp(height));
   };
-  private listTabController: HdsTabsController = new HdsTabsController();
   private projectsScroller: Scroller = new Scroller();
-  private dialoguesScroller: Scroller = new Scroller();
   private usageScroller: Scroller = new Scroller();
-  private automationsScroller: Scroller = new Scroller();
-  private listTabsAppeared: boolean = false;
-  /** 正数表示向列表末尾浏览，负数表示回看上方；方向改变时重新累计。 */
-  private initialListTabIndex: number = 0;
   private residentAccountEpoch: number = -1;
   private modeSelectionKey: string = '';
   private routeSelectionKey: string = '';
@@ -519,7 +482,6 @@ struct TaskListPage {
     }
     this.hydratePreferences();
     this.adoptSplitRouteSelection();
-    this.initialListTabIndex = this.listTabIndex(this.activeListTab);
     this.connectionStatus = AppServices.instance.client.getStatus();
     this.networkUnavailable = AppServices.instance.localNetworkUnavailable;
     this.restoreTeammateView();
@@ -645,10 +607,8 @@ struct TaskListPage {
       .find((row: RemoteSession): boolean => row.id === selection.sessionId);
     if (this.selectedDeviceId.length > 0) this.selectedDeviceId = selection.deviceId;
     this.newSessionDraftOpen = false;
-    if (session !== undefined) this.setActiveListTab(taskListCategory(session));
     // Window metrics can arrive after the returning route. Show the same resident
     // task in the foreground until the window qualifies for a split.
-    this.compactDetailOpen = !this.splitLayoutEnabled();
     if (presentation !== undefined) {
       const key = residentTaskPaneKey(epoch, selection.deviceId, selection.sessionId);
       if (presentation.panel) this.expandedAuxByPane.set(key, presentation.workerExpanded);
@@ -672,7 +632,6 @@ struct TaskListPage {
     this.routePresentation = undefined;
     this.pluginIconTargets = '';
     this.pluginIconGeneration++;
-    this.compactDetailOpen = false;
     this.residentPanes = [];
     this.expandedAuxByPane.clear();
     this.taskListReconcileGeneration += 1;
@@ -692,7 +651,6 @@ struct TaskListPage {
     this.stopKeyboardHeightObservation();
     this.keyboardHeight = 0;
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
-    this.listTabsAppeared = false;
     void AppServices.instance.taskListPreferences.flush();
     this.scopeMenuOpen = false;
     this.sortMenuOpen = false;
@@ -736,16 +694,17 @@ struct TaskListPage {
       return true;
     }
     if (this.usageOpen) { this.closeUsage(); return true; }
-    if (this.listPaneFullscreen && this.splitLayoutEnabled()) {
-      this.toggleListPane();
+    if (this.listPaneShown()) {
+      if (this.openedByBack) return false;
+      this.setDrawer(false);
       return true;
     }
-    if (this.splitLayoutEnabled() || this.compactDetailOpen) {
+    if (this.selectedTaskKey()) {
       const key = residentTaskPaneKey(this.residentAccountEpoch, this.selectedSessionDeviceId, this.selectedSessionId);
       if (this.residentBackHandlers.get(key)?.()) return true;
-      if (this.compactDetailOpen || this.listPaneCollapsed) { this.toggleListPane(); return true; }
-    }
-    return false;
+    } else if (this.draftComposerBack?.()) return true;
+    this.setDrawer(true, true);
+    return true;
   }
 
   private hydratePreferences(): void {
@@ -754,8 +713,6 @@ struct TaskListPage {
     const prefs = AppServices.instance.taskListPreferences.read();
     if (this.selectedDeviceId.length === 0) this.selectedDeviceId = prefs.selectedDeviceId;
     this.selectedDeviceNameHint = prefs.selectedDeviceName;
-    this.taskModeTab = prefs.activeListTab as TaskListCategory;
-    this.activeListTab = prefs.inboxMode ? 'projects' : this.taskModeTab;
     this.sortMode = prefs.sortMode as TaskListSortMode;
     this.searchQuery = prefs.searchQuery;
     this.searchOpen = prefs.searchQuery.length > 0;
@@ -778,7 +735,6 @@ struct TaskListPage {
     const prefs = new TaskListPreferences();
     prefs.selectedDeviceId = this.selectedDeviceId;
     prefs.selectedDeviceName = this.selectedDeviceLabel();
-    prefs.activeListTab = this.inboxMode ? this.taskModeTab : this.activeListTab;
     prefs.sortMode = this.sortMode;
     prefs.searchQuery = this.searchQuery.slice(0, 256);
     prefs.projectOrder = this.projectOrderMode;
@@ -787,8 +743,7 @@ struct TaskListPage {
     for (let i = 0; i < groups.length; i++) {
       if (!this.projectCollapsed(groups[i].key)) prefs.openProjectKeys.push(groups[i].key);
     }
-    for (const group of projectTaskListEntries(this.regularEntries(), 'automations').groups) {
-      const key = this.taskFolderStateKey(group, 'automations');
+    for (const key of ['home:automations', 'home:dialogues']) {
       if (!this.projectCollapsed(key)) prefs.openProjectKeys.push(key);
     }
     prefs.fullyExpandedProjectKeys = this.expandedProjectKeys.slice();
@@ -816,7 +771,6 @@ struct TaskListPage {
     this.displayOrderScope = scope;
     this.displayEntryKeys = [];
     this.displayProjectKeys = [];
-    this.displayAutomationProjectKeys = [];
   }
 
   private refreshProjection(): void {
@@ -857,7 +811,7 @@ struct TaskListPage {
       });
     }
     const scope = JSON.stringify([AppServices.instance.auth.cacheAccountId, this.selectedDeviceId,
-      this.activeListTab, this.sortMode, this.searchOpen ? this.searchQuery : '']);
+      this.inboxMode, this.sortMode, this.searchOpen ? this.searchQuery : '']);
     if (scope !== this.displayOrderScope) this.resetDisplayOrder(scope);
     const byKey = new Map<string, TaskListEntry>();
     for (const entry of next) byKey.set(entry.key, entry);
@@ -875,10 +829,6 @@ struct TaskListPage {
     this.prefetchPluginIcons(stable, devices);
     const groups = this.projectGroupsFrom(stable);
     this.displayProjectKeys = groups.map((group: TaskProjectGroup) => group.key);
-    if (this.activeListTab === 'automations') {
-      this.displayAutomationProjectKeys = this.taskFolderProjection('automations').groups
-        .map((group: TaskProjectGroup) => group.key);
-    }
     this.pruneResidentPanes();
     this.reconcileTaskSearchProjectKeys();
     this.collapseProjectGroupsOnce();
@@ -902,9 +852,7 @@ struct TaskListPage {
     this.projectCollapseInitialized = true;
     const keys: string[] = [];
     for (const group of this.projectGroups()) keys.push(group.key);
-    for (const group of projectTaskListEntries(this.regularEntries(), 'automations').groups) {
-      keys.push(this.taskFolderStateKey(group, 'automations'));
-    }
+    keys.push('home:automations', 'home:dialogues');
     this.collapsedProjectKeys = keys.filter((key: string) => this.savedOpenProjectKeys.indexOf(key) < 0);
   }
 
@@ -925,8 +873,12 @@ struct TaskListPage {
   private ensureWideSelection(): void {
     if (this.usageOpen) return;
     if (AppServices.instance.taskAccountTransition.active) return;
-    if (!this.splitLayoutEnabled()) return;
-    if (this.newSessionDraftOpen) return;
+    if (this.newSessionDraftOpen || this.moduleRequest) return;
+    if (this.selectedTaskKey() && this.entries.some((row: TaskListEntry): boolean =>
+      row.key === this.selectedTaskKey() && row.session.status === 'active')) {
+      this.rememberSelectedTask();
+      return;
+    }
     if (this.routeSelectionKey.length > 0 && this.routeSelectionKey === this.selectedTaskKey()) {
       this.rememberSelectedTask();
       return;
@@ -938,27 +890,6 @@ struct TaskListPage {
     }
     if (partnerWorkspaceContains(this.partnerTaskGroups, this.selectedSessionDeviceId, this.selectedSessionId)) {
       this.rememberSelectedTask();
-      return;
-    }
-    if (this.taskSearchActive()) {
-      // 搜索请求尚未完成时保留当前详情，避免每次输入一个字符右栏闪空；
-      // 结果落地后再按当前 Tab 选择首条搜索结果。
-      if (this.taskSearchStatus !== 'ready') return;
-      const results = this.taskSearchResultsForCategory(this.activeListTab);
-      for (let i = 0; i < results.length; i++) {
-        if (results[i].deviceId === this.selectedSessionDeviceId
-          && results[i].session.id === this.selectedSessionId) {
-          this.rememberSelectedTask();
-          return;
-        }
-      }
-      if (results.length === 0) {
-        this.selectedSessionDeviceId = '';
-        this.selectedSessionId = '';
-        this.selectedMessageClientId = '';
-        return;
-      }
-      this.setSelectedTask(results[0].deviceId, results[0].session.id, results[0].contentMessageClientId);
       return;
     }
     if (this.modeSelectionKey.length > 0 && this.modeSelectionKey === this.selectedTaskKey()
@@ -990,7 +921,6 @@ struct TaskListPage {
     const y = typeof newArea.globalPosition.y === 'number' ? newArea.globalPosition.y : 0;
     if (width === this.viewportWidth && height === this.viewportHeight
       && x === this.viewportOriginX && y === this.viewportOriginY) return;
-    if (width !== this.viewportWidth) this.resetDividerTouch();
     const wasSplit = this.splitLayoutEnabled();
     this.viewportWidth = width;
     this.viewportHeight = height;
@@ -1002,19 +932,7 @@ struct TaskListPage {
 
   private handleSplitLayoutChange(wasSplit: boolean): void {
     this.wideLayout = this.paneLayout().windowWide;
-    const splitEnabled = this.wideLayout;
-    if (splitEnabled) this.ensureWideSelection();
-    const wasListFullscreen = this.listPaneFullscreen;
-    const searchHadFocus = this.listSearchFocused;
-    if (wasSplit && !splitEnabled) {
-      // Keep the same detail instance across split/stack. No new route and no loss of
-      // per-task drafts, reader position, or in-memory collaboration state.
-      this.compactDetailOpen = !wasListFullscreen && this.selectedTaskKey().length > 0;
-      this.resetDividerTouch();
-      if (this.splitHandleFocused || (searchHadFocus && this.compactDetailOpen)) this.restoreFocusAfterDivider();
-    } else if (splitEnabled && this.compactDetailOpen) {
-      this.compactDetailOpen = false;
-    }
+    this.ensureWideSelection();
     this.updateKeyboardAvoidance();
   }
 
@@ -1039,7 +957,7 @@ struct TaskListPage {
     const left = this.foregroundLeftInset();
     const origin = this.viewportOriginX + left;
     const width = Math.max(0, this.viewportWidth - left - this.foregroundRightInset());
-    const detailOpen = this.selectedTaskKey().length > 0 && (this.wideLayout || this.compactDetailOpen)
+    const detailOpen = this.selectedTaskKey().length > 0
       && !this.newSessionDraftOpen && !this.usageOpen;
     const expanded = detailOpen && this.moduleRequest === null ? this.expandedAuxByPane.get(residentTaskPaneKey(
       this.residentAccountEpoch, this.selectedSessionDeviceId, this.selectedSessionId)) : undefined;
@@ -1054,11 +972,11 @@ struct TaskListPage {
       belowCrease: m.windowHeight - m.bottomInset - m.creaseBottom,
       detailOpen: detailOpen || (this.wideLayout && this.moduleRequest !== null),
       auxOpen: expanded !== undefined,
-      auxListShown: this.auxListKey === this.selectedTaskKey(),
+      auxListShown: false,
       auxExpanded: expanded,
-      listCollapsed: this.listPaneCollapsed,
-      listFullscreen: this.listPaneFullscreen && !this.newSessionDraftOpen,
-      requestedListWidth: this.dividerPreviewWidth || this.requestedListPaneWidth,
+      listCollapsed: true,
+      listFullscreen: false,
+      requestedListWidth: 0,
     });
   }
 
@@ -1122,7 +1040,7 @@ struct TaskListPage {
   }
 
   private manualKeyboardAvoidance(): boolean {
-    return this.paneLayout().manualKeyboardAvoidance || this.newSessionDraftOpen;
+    return this.paneLayout().manualKeyboardAvoidance || this.newSessionDraftOpen || this.helloVisible();
   }
 
   private updateKeyboardAvoidance(): void {
@@ -1170,7 +1088,7 @@ struct TaskListPage {
       this.handleSplitLayoutChange(wasSplit);
     } catch (_err) {
       // 监听不可用时宁可回退为全页避让，也不能让输入框被键盘遮住。
-      if (this.pageActive && (this.paneLayout().mode !== 'single' || this.newSessionDraftOpen)) {
+      if (this.pageActive && (this.manualKeyboardAvoidance())) {
         this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
       }
     }
@@ -1193,23 +1111,6 @@ struct TaskListPage {
     this.keyboardHeightListening = false;
     this.avoidAreaListening = false;
     this.windowStatusListening = false;
-  }
-
-  private floatingBarBottomMargin(): number {
-    // HdsTabs 已按系统安全区定位，业务层只保留视觉间距，不能重复叠加手势区高度。
-    return FLOATING_BAR_BOTTOM_MARGIN;
-  }
-
-  private floatingBarContentInset(): number {
-    // 列表可绘制到导航条下，滚到底时末项仍需退出系统区和浮栏。
-    return (this.inboxMode ? FLOATING_BAR_HEIGHT + UI_SPACE_INLINE : FLOATING_BAR_CONTENT_INSET)
-      + (this.listExtendsIntoBottomSystemArea() ? this.windowMetrics.bottomInset : 0);
-  }
-
-  private listExtendsIntoBottomSystemArea(): boolean {
-    return this.splitLayoutEnabled()
-      && (!this.horizontalFoldRegionUsable() || this.foldUsesLowerRegion())
-      && !(this.isListSearchInputActive() && this.splitKeyboardInset() > 0);
   }
 
   private detailComposerBottomInset(): number {
@@ -1244,43 +1145,30 @@ struct TaskListPage {
     return this.foregroundKeyboardInset();
   }
 
-  private listPaneWidth(): number {
-    return this.paneLayout().listWidth;
-  }
+  @State private drawerProgress: number = 0;
+  private openedByBack: boolean = false;
+  private drawerStartX: number = 0;
 
-  private detailPaneWidth(): number {
-    const layout = this.paneLayout();
-    return layout.detailWidth + layout.auxWidth;
+  private listPaneWidth(): number {
+    return drawerWidth(this.foregroundWidth());
   }
 
   private listPaneShown(): boolean {
-    return this.paneLayout().listWidth > 0;
+    return this.drawerProgress > 0;
+  }
+
+  private setDrawer(open: boolean, byBack: boolean = false): void {
+    this.openedByBack = open && byBack;
+    if (!open && this.listSearchFocused) this.getUIContext().getFocusController().clearFocus();
+    uiAnimateState(this.getUIContext(), () => { this.drawerProgress = open ? 1 : 0; });
   }
 
   private toggleListPane(): void {
-    if (this.compactDetailOpen) {
-      this.compactDetailOpen = false;
-      this.updateKeyboardAvoidance();
-      this.restoreFocusAfterDivider();
-      return;
-    }
-    if (!this.splitLayoutEnabled()) return;
-    if (this.paneLayout().canToggleAuxList) {
-      uiAnimateState(this.getUIContext(), () => {
-        this.auxListKey = this.listPaneShown() ? '' : this.selectedTaskKey();
-      });
-      return;
-    }
-    const searchHadFocus = this.listSearchFocused;
-    uiAnimateState(this.getUIContext(), () => {
-      if (this.listPaneFullscreen) {
-        this.listPaneFullscreen = false;
-        this.listPaneCollapsed = false;
-      } else {
-        this.listPaneCollapsed = !this.listPaneCollapsed;
-      }
-    });
-    if (searchHadFocus && !this.listPaneShown()) this.restoreFocusAfterDivider();
+    this.setDrawer(!this.listPaneShown());
+  }
+
+  private helloVisible(): boolean {
+    return !this.selectedTaskKey() && !this.newSessionDraftOpen && !this.usageOpen && !this.moduleRequest;
   }
 
   private selectedTaskKey(): string {
@@ -1289,7 +1177,7 @@ struct TaskListPage {
   }
 
   private rememberSelectedTask(): void {
-    if (AppServices.instance.taskAccountTransition.active || (!this.splitLayoutEnabled() && !this.compactDetailOpen)) return;
+    if (AppServices.instance.taskAccountTransition.active) return;
     const key = residentTaskPaneKey(this.residentAccountEpoch, this.selectedSessionDeviceId, this.selectedSessionId);
     const last = this.residentPanes[this.residentPanes.length - 1];
     if (last !== undefined && last.key === key && last.messageClientId === this.selectedMessageClientId) return;
@@ -1319,7 +1207,6 @@ struct TaskListPage {
     this.updateTeammateProjection(true);
     this.clearRosterTimers();
     if (this.pageActive) this.restoreTeammateView();
-    this.compactDetailOpen = false;
     this.residentPanes = [];
     this.expandedAuxByPane.clear();
     this.residentSessionStatuses.clear();
@@ -1342,7 +1229,6 @@ struct TaskListPage {
     this.modeSelectionKey = '';
     this.routeSelectionKey = '';
     this.routePresentation = undefined;
-    this.listPaneFullscreen = false;
     this.closeUsage();
     this.moduleRequest = null;
     this.selectedSessionDeviceId = deviceId;
@@ -1358,15 +1244,13 @@ struct TaskListPage {
   }
 
   private entrySelected(entry: TaskListEntry): boolean {
-    return this.splitLayoutEnabled() && !this.newSessionDraftOpen
+    return !this.newSessionDraftOpen
       && entry.deviceId === this.selectedSessionDeviceId
       && entry.session.id === this.selectedSessionId;
   }
 
   private selectSession(entry: TaskListEntry): void {
-    this.closeUsage();
     this.newSessionDraftOpen = false;
-    this.updateKeyboardAvoidance();
     this.setSelectedTask(entry.deviceId, entry.session.id, '');
   }
 
@@ -1480,7 +1364,7 @@ struct TaskListPage {
       const request = new HomeModuleRequest(); request.kind = invitation.kind; request.invitation = invitation.invitation;
       request.deviceId = invitation.group?.deviceId ?? this.moduleDevice();
       request.groupId = invitation.group?.groupId ?? '';
-      this.newSessionDraftOpen = false; this.moduleRequest = request; return;
+      this.newSessionDraftOpen = false; this.setDrawer(false); this.moduleRequest = request; return;
     }
     this.tryOpenUsageCard();
     if (AppServices.instance.hasPendingRelayLink()) {
@@ -1505,27 +1389,16 @@ struct TaskListPage {
     }
     if (deviceId.length === 0 || targetSession === null) return;
     AppServices.instance.consumePendingDeepLink();
-    if (this.splitLayoutEnabled()) {
-      this.setActiveListTab(taskListCategory(targetSession));
-      if (this.selectedDeviceId.length > 0) this.selectedDeviceId = deviceId;
-      this.setSelectedTask(deviceId, intent.sessionId, intent.messageClientId);
-      this.persistPreferences();
-      return;
-    }
-    router.pushUrl({
-      url: 'pages/TaskPage',
-      params: {
-        deviceId: deviceId,
-        sessionId: intent.sessionId,
-        message: intent.messageClientId,
-      },
-    });
+    if (this.selectedDeviceId.length > 0) this.selectedDeviceId = deviceId;
+    this.setSelectedTask(deviceId, intent.sessionId, intent.messageClientId);
+    this.showSelectedTask();
+    this.persistPreferences();
   }
 
   private openUsage(): void {
     this.moduleRequest = null;
     this.newSessionDraftOpen = false;
-    this.listPaneFullscreen = false;
+    this.setDrawer(false);
     this.usageOpen = true;
     this.updateKeyboardAvoidance();
   }
@@ -1533,111 +1406,6 @@ struct TaskListPage {
   private closeUsage(): void {
     this.usageOpen = false;
     this.activeUsageCardId = '';
-  }
-
-  private sidebarCategory(): TaskListCategory { return this.activeListTab; }
-
-  private setActiveListTab(tab: TaskListCategory): void {
-    this.moduleRequest = null;
-    this.closeUsage();
-    this.selectListTab(tab);
-  }
-
-  private selectListTab(tab: TaskListCategory): void {
-    this.activeListTab = this.inboxMode ? 'projects' : tab;
-    const index = this.listTabIndex(this.activeListTab);
-    this.configureInbox();
-    if (!this.listTabsAppeared) {
-      this.initialListTabIndex = index;
-      return;
-    }
-    this.listTabController.changeIndex(index);
-  }
-
-  private listTabIndex(tab: TaskListCategory): number {
-    if (tab === 'dialogues') return 1;
-    if (tab === 'automations') return 2;
-    return 0;
-  }
-
-  private listTabCategory(index: number): TaskListCategory {
-    if (index === 1) return 'dialogues';
-    if (index === 2) return 'automations';
-    return 'projects';
-  }
-
-  private handleListTabChange(index: number): void {
-    const category = this.listTabCategory(index);
-    if (this.inboxMode || category === this.activeListTab) return;
-    this.closeUsage();
-    this.modeSelectionKey = '';
-    this.activeListTab = category;
-    this.configureInbox();
-    this.ensureWideSelection();
-    this.persistPreferences();
-  }
-
-  private handleListTabsAppear(): void {
-    this.listTabsAppeared = true;
-    this.listTabController.changeIndex(this.listTabIndex(this.activeListTab));
-    this.listTabController.applyShowAnimation(HdsAnimationMode.SCROLL_ANIMATION);
-  }
-
-  private scrollerForCategory(category: TaskListCategory): Scroller {
-    if (category === 'dialogues') return this.dialoguesScroller;
-    if (category === 'automations') return this.automationsScroller;
-    return this.projectsScroller;
-  }
-
-  private resetDividerTouch(): void {
-    this.dividerDragging = false;
-    this.dividerOverrun = 0;
-    this.dividerPreviewWidth = 0;
-  }
-
-  private canDragTaskDivider(): boolean {
-    return this.splitLayoutEnabled() && !this.paneLayout().naturalDivider && !this.listPaneFullscreen && !this.newSessionDraftOpen &&
-      this.moduleRequest === null && (this.listPaneShown() || this.usageOpen);
-  }
-
-  private handleDividerPan(deltaX: number, finished: boolean): void {
-    if (!this.dividerDragging) return;
-    if (!this.canDragTaskDivider()) { this.resetDividerTouch(); return; }
-    const drag = taskSplitDrag(this.paneLayout(), this.dividerTouchStartWidth, deltaX);
-    const canFocusDetail = this.selectedTaskKey().length > 0 && !this.usageOpen && !this.listPaneCollapsed;
-    const permitted = !this.usageOpen && (drag.overrun > 0 || canFocusDetail);
-    if (!finished) {
-      this.dividerPreviewWidth = drag.width;
-      this.dividerOverrun = permitted ? drag.overrun : 0;
-      return;
-    }
-    if (drag.target === 'none' && (drag.overrun === 0 || permitted)) {
-      this.requestedListPaneWidth = drag.width;
-    }
-    this.resetDividerTouch();
-    if (!permitted) return;
-    if (drag.target === 'detail') this.toggleListPane();
-    if (drag.target === 'list') this.focusListPane();
-  }
-
-  private restoreFocusAfterDivider(): void {
-    setTimeout((): void => {
-      if (this.pageActive && !this.newSessionDraftOpen && this.moduleRequest === null && !this.usageOpen) {
-        try {
-          this.getUIContext().getFocusController().requestFocus(
-            this.listPaneShown() ? 'home-task-scope' : 'home-task-detail');
-        } catch (_err) {}
-      }
-    }, 0);
-  }
-
-  private focusListPane(): void {
-    if (!this.canDragTaskDivider() || this.usageOpen) return;
-    uiAnimateState(this.getUIContext(), () => {
-      this.listPaneFullscreen = true;
-      this.listPaneCollapsed = false;
-    });
-    if (this.splitHandleFocused) this.restoreFocusAfterDivider();
   }
 
   private deviceCanOpen(device: PresenceSnapshot): boolean {
@@ -1654,19 +1422,8 @@ struct TaskListPage {
   }
 
   private showSelectedTask(): void {
-    if (AppServices.instance.taskAccountTransition.active || this.selectedTaskKey().length === 0) return;
-    if (this.splitLayoutEnabled()) return;
-    if (this.hasForegroundCrease() || this.compactDetailOpen) {
-      this.compactDetailOpen = true;
-      this.updateKeyboardAvoidance();
-      this.rememberSelectedTask();
-      return;
-    }
-    void router.pushUrl({ url: 'pages/TaskPage', params: {
-      deviceId: this.selectedSessionDeviceId,
-      sessionId: this.selectedSessionId,
-      message: this.selectedMessageClientId,
-    } });
+    this.setDrawer(false);
+    this.updateKeyboardAvoidance();
   }
 
   /** 搜索结果先种入摘要，再异步用 sessions:get 对账；这样旧任务也能立即进入详情。 */
@@ -1691,12 +1448,12 @@ struct TaskListPage {
 
     const session = cached ?? result.session;
     this.setSelectedTask(result.deviceId, session.id, result.contentMessageClientId);
-    this.setActiveListTab(taskListCategory(session));
     this.persistPreferences();
     this.showSelectedTask();
   }
 
   private openSettings(): void {
+    this.setDrawer(false);
     router.pushUrl({ url: 'pages/SettingsPage' });
   }
 
@@ -1710,6 +1467,7 @@ struct TaskListPage {
     const request = new HomeModuleRequest();
     request.kind = 'shared';
     this.newSessionDraftOpen = false;
+    this.setDrawer(false);
     this.moduleRequest = request;
   }
 
@@ -1762,7 +1520,7 @@ struct TaskListPage {
     const remoteHost = group.entries[0]?.session.remoteHostId ?? '';
     request.projectKey = remoteHost
       ? 'remote:' + encodeURIComponent(remoteHost) + ':' + group.workingDir : 'local:' + group.workingDir;
-    this.newSessionDraftOpen = false; this.moduleRequest = request;
+    this.newSessionDraftOpen = false; this.setDrawer(false); this.moduleRequest = request;
   }
 
   // 列表顶部不再放文字按钮行（对齐 Mobile 首页）：
@@ -1776,6 +1534,7 @@ struct TaskListPage {
     request.kind = 'project';
     request.deviceId = deviceId;
     request.create = true;
+    this.setDrawer(false);
     this.moduleRequest = request;
   }
 
@@ -1786,6 +1545,7 @@ struct TaskListPage {
     request.deviceId = deviceId;
     request.createToken = ++this.groupCreateToken;
     this.newSessionDraftOpen = false;
+    this.setDrawer(false);
     this.moduleRequest = request;
   }
 
@@ -1796,6 +1556,7 @@ struct TaskListPage {
     request.invitation = link;
     request.deviceId = this.moduleDevice();
     this.newSessionDraftOpen = false;
+    this.setDrawer(false);
     this.moduleRequest = request;
   }
 
@@ -1812,6 +1573,7 @@ struct TaskListPage {
   }
 
   private openNewSession(): void {
+    this.setDrawer(false);
     this.closeUsage();
     this.moduleRequest = null;
     this.newSessionDraftDeviceId = this.selectedDeviceId;
@@ -2176,8 +1938,7 @@ struct TaskListPage {
       entry.key = result.deviceId + ':' + result.session.id;
       const inbox = category === 'projects' && this.inboxMode;
       if (this.partnerClaimedTasks.has(entry.key) || (inbox && this.isTeammateConversation(entry))) continue;
-      if ((inbox || taskListCategory(result.session) === category) &&
-        this.matchesHome(entry, inbox ? this.inboxFilters : this.taskFilters)) out.push(result);
+      if (this.matchesHome(entry, inbox ? this.inboxFilters : this.taskFilters)) out.push(result);
     }
     return out;
   }
@@ -2785,8 +2546,7 @@ struct TaskListPage {
       this.entryVisibleInList(row) && !this.isTeammateConversation(row) && this.matchesHome(row, this.inboxFilters)) : this.scopedEntries();
     for (let i = 0; i < scoped.length; i++) {
       if (scoped[i].session.pinnedAt.length > 0
-        && (inbox || taskListCategory(scoped[i].session) === category)
-        && (category !== 'dialogues' || !this.isTeammateConversation(scoped[i]))) {
+        && !this.isTeammateConversation(scoped[i])) {
         out.push(scoped[i]);
       }
     }
@@ -2821,8 +2581,7 @@ struct TaskListPage {
 
   private taskFolderProjection(category: TaskListCategory): TaskProjectProjection {
     const projection = projectTaskListEntries(this.regularEntries(), category);
-    this.sortTaskFolders(projection.groups,
-      category === 'automations' ? this.displayAutomationProjectKeys : this.displayProjectKeys);
+    this.sortTaskFolders(projection.groups, this.displayProjectKeys);
     return projection;
   }
 
@@ -2921,7 +2680,6 @@ struct TaskListPage {
     return key;
   }
 
-  /** 当前分类可见的任务；置顶任务只出现在自身所属分类。 */
   private activeListEntries(): TaskListEntry[] {
     if (this.showInbox()) {
       const rows = this.pinnedEntries('projects');
@@ -2929,14 +2687,8 @@ struct TaskListPage {
       return rows;
     }
     const out: TaskListEntry[] = [];
-    const pinned = this.pinnedEntries(this.activeListTab);
-    for (let i = 0; i < pinned.length; i++) out.push(pinned[i]);
-    if (this.activeListTab === 'dialogues') {
-      const flatEntries = this.dialogueEntries();
-      for (let i = 0; i < flatEntries.length; i++) out.push(flatEntries[i]);
-      return out;
-    }
-    const projection = this.taskFolderProjection(this.activeListTab);
+    out.push(...this.pinnedEntries('projects'), ...this.flatGroup('automations').entries, ...this.dialogueEntries());
+    const projection = this.taskFolderProjection('projects');
     const groups = projection.groups;
     for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
       for (let entryIndex = 0; entryIndex < groups[groupIndex].entries.length; entryIndex++) {
@@ -3025,127 +2777,108 @@ struct TaskListPage {
     return count;
   }
 
-  private activeTabEmptyTitle(category: TaskListCategory): string {
-    if (category === 'projects') {
-      return this.taskSearchActive() ? '没有找到相关项目任务' : '暂无项目任务';
-    }
-    if (category === 'dialogues') {
-      return this.taskSearchActive() ? '没有找到相关对话任务' : '暂无对话任务';
-    }
-    return this.taskSearchActive() ? '没有找到相关自动化' : '暂无自动化';
-  }
-
-  private activeTabEmptyCopy(category: TaskListCategory): string {
-    if (this.taskSearchActive()) return '换个关键词试试';
-    if (category === 'projects') return '新建项目任务后会显示在这里';
-    if (category === 'dialogues') return '新建对话任务后会显示在这里';
-    return '自动化运行后会显示在这里';
-  }
-
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column()
         .width('100%').height('100%')
-        .backgroundColor(this.splitLayoutEnabled() || this.compactDetailOpen || this.newSessionDraftOpen
-          ? $r('app.color.task_detail_surface') : $r('app.color.bg_page'))
+        .backgroundColor($r('app.color.task_detail_surface'))
         .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT],
           [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
         .hitTestBehavior(HitTestMode.None)
-      Stack() {
-        Row() {
-          this.taskListPane()
-          if (this.foldGapWidth() > 0) { Blank().width(this.foldGapWidth()) }
-          if (this.splitLayoutEnabled() || this.compactDetailOpen || this.residentPanes.length > 0) {
-            Stack() {
-              Column() { this.detailPane() }
-                .width('100%').height('100%')
-                .visibility(this.usageOpen || this.listPaneFullscreen ? Visibility.None : Visibility.Visible)
-              if (this.usageOpen && this.splitLayoutEnabled()) { this.usageDestination() }
-            }
-            .width(this.detailPaneWidth())
-            .height('100%')
-            .visibility(this.detailPaneWidth() > 0 ? Visibility.Visible : Visibility.None)
-            .accessibilityLevel(this.detailPaneWidth() > 0 ? 'auto' : 'no-hide-descendants')
+      Stack({ alignContent: Alignment.TopStart }) {
+        Stack() {
+          Column() { this.detailPane() }.width('100%').height('100%')
+            .visibility(this.usageOpen ? Visibility.Hidden : Visibility.Visible)
+          if (this.usageOpen) { this.usageDestination() }
+
+          if (this.moduleRequest !== null) {
+            HomeModulePanel({ request: this.moduleRequest, registerBack: (handler: (() => boolean) | undefined): void => { this.moduleBack = handler; }, localCompanions: this.scopedTeammates(),
+              onClose: this.closeHomeModule,
+              onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
+              onChooseComputer: (): void => this.openDeviceScopeMenu(),
+              onOpenTask: (device: string, session: string, message?: string): void => {
+                const fromAutomation = this.moduleRequest?.kind === 'automations';
+                this.setSelectedTask(device, session, message ?? '');
+                if (fromAutomation) this.routeSelectionKey = this.selectedTaskKey();
+                this.showSelectedTask();
+              },
+              onProjectSaved: (device: string, key: string): void => {
+                const created = this.moduleRequest?.create === true;
+                const fromDraft = this.newSessionDraftOpen || !this.selectedTaskKey();
+                this.moduleRequest = null;
+                AppServices.instance.taskProjectAliases.refresh(device);
+                if (created && key.startsWith('local:')) {
+                  AppServices.instance.newSessionPreferences.save(device, 'project', key.slice(6));
+                  if (fromDraft) {
+                    this.draftCreatedProject = device + '\n' + key.slice(6) + '\n' + (++this.draftCreatedProjectToken);
+                    return;
+                  }
+                  this.selectedDeviceId = device;
+                  this.openNewSession();
+                }
+              },
+            }).width('100%').height('100%')
+              .position({ x: 0, y: 0 })
+              .zIndex(1)
+          }
+
+          if (this.newSessionDraftOpen || this.helloVisible() || (!this.selectedTaskKey() && this.moduleRequest?.create)) {
+            NewSessionPageContent({
+              helloMode: !this.newSessionDraftOpen,
+              onOpenList: (): void => this.setDrawer(true),
+              registerComposerBack: (handler: (() => boolean) | undefined): void => { this.draftComposerBack = handler; },
+              paneDeviceId: this.newSessionDraftOpen ? this.newSessionDraftDeviceId : '',
+              paneKeyboardInset: this.newSessionKeyboardInset(),
+              paneComposerBottomInset: this.detailComposerBottomInset(),
+              embedded: !this.newSessionDraftOpen,
+              createdProject: this.draftCreatedProject,
+              onCreateProject: (deviceId: string): void => this.openProjectCreateFromDraft(deviceId),
+              onClose: (): void => {
+                this.newSessionDraftOpen = false;
+                this.updateKeyboardAvoidance();
+                this.ensureWideSelection();
+              },
+              onSessionStarted: (deviceId: string, sessionId: string): void => {
+                this.newSessionDraftOpen = false;
+                this.updateKeyboardAvoidance();
+                this.setSelectedTask(deviceId, sessionId, '');
+                this.showSelectedTask();
+              },
+            })
+              .width('100%').height('100%')
+              .transition(uiRevealTransition())
           }
         }
-        .alignItems(VerticalAlign.Top)
-        .width('100%')
-        .height('100%')
-
-        if (this.usageOpen && !this.splitLayoutEnabled()) {
-          this.usageDestination()
-        }
-
-        if (this.moduleRequest !== null) {
-          HomeModulePanel({ request: this.moduleRequest, registerBack: (handler: (() => boolean) | undefined): void => { this.moduleBack = handler; }, localCompanions: this.scopedTeammates(),
-            onClose: this.closeHomeModule,
-            onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
-            onChooseComputer: (): void => this.openDeviceScopeMenu(),
-            onOpenTask: (device: string, session: string, message?: string): void => {
-              const fromAutomation = this.moduleRequest?.kind === 'automations';
-              this.setSelectedTask(device, session, message ?? '');
-              if (fromAutomation) this.routeSelectionKey = this.selectedTaskKey();
-              this.showSelectedTask();
-            },
-            onProjectSaved: (device: string, key: string): void => {
-              const created = this.moduleRequest?.create === true;
-              const fromDraft = this.newSessionDraftOpen;
-              this.moduleRequest = null;
-              AppServices.instance.taskProjectAliases.refresh(device);
-              if (created && key.startsWith('local:')) {
-                AppServices.instance.newSessionPreferences.save(device, 'project', key.slice(6));
-                if (fromDraft) {
-                  // 从新建任务页发起：回到同一个草稿并选中新项目，不改首页电脑筛选。
-                  this.draftCreatedProject = device + '\n' + key.slice(6) + '\n' + (++this.draftCreatedProjectToken);
-                  return;
-                }
-                this.selectedDeviceId = device;
-                this.openNewSession();
-              }
-            },
-          }).width(this.splitLayoutEnabled() ? this.detailPaneWidth() : '100%').height('100%')
-            .position({ x: this.splitLayoutEnabled() ? this.listPaneWidth() + this.foldGapWidth() : 0, y: 0 })
-            // 从新建任务页打开新建项目时，面板盖在草稿上方；其余入口打开前都会先关闭草稿。
-            .zIndex(this.newSessionDraftOpen ? 1 : 0)
-        }
-
-        // 新任务草稿始终由同一个节点持有：窄屏覆盖整页，宽屏只覆盖详情栏。
-        // 旋转或折叠只更新尺寸，避免组件重建时释放尚未发送的附件。
-        if (this.newSessionDraftOpen) {
-          NewSessionPageContent({
-            registerComposerBack: (handler: (() => boolean) | undefined): void => { this.draftComposerBack = handler; },
-            paneDeviceId: this.newSessionDraftDeviceId,
-            paneKeyboardInset: this.newSessionKeyboardInset(),
-            paneComposerBottomInset: this.detailComposerBottomInset(),
-            embedded: this.splitLayoutEnabled(),
-            createdProject: this.draftCreatedProject,
-            onCreateProject: (deviceId: string): void => this.openProjectCreateFromDraft(deviceId),
-            onClose: (): void => {
-              this.newSessionDraftOpen = false;
-              this.updateKeyboardAvoidance();
-              this.ensureWideSelection();
-            },
-            onSessionStarted: (deviceId: string, sessionId: string): void => {
-              this.newSessionDraftOpen = false;
-              this.updateKeyboardAvoidance();
-              this.setSelectedTask(deviceId, sessionId, '');
-              this.showSelectedTask();
-            },
+        .width('100%').height('100%')
+        .hitTestBehavior(this.listPaneShown() ? HitTestMode.None : HitTestMode.Default)
+        .accessibilityLevel(this.listPaneShown() ? 'no-hide-descendants' : 'auto')
+        .onTouch((event: TouchEvent) => {
+          if (event.type === TouchType.Down) this.drawerStartX = event.touches[0].x;
+        })
+        .gesture(PanGesture({ direction: PanDirection.Right })
+          .onActionUpdate((event: GestureEvent) => {
+            this.drawerProgress = Math.min(1, Math.max(0, event.offsetX / this.listPaneWidth()));
           })
-            .width(this.splitLayoutEnabled()
-              ? this.detailPaneWidth() : '100%')
-            .height('100%')
-            .position({ x: this.splitLayoutEnabled() ? this.listPaneWidth() + this.foldGapWidth() : 0, y: 0 })
-            .transition(uiRevealTransition())
-        }
-
-        if (this.canDragTaskDivider()) {
-          this.splitDivider()
-        }
-
-        if (this.listPaneShown() && !this.newSessionDraftOpen && !this.moduleRequest) {
-          Column() { TaskArchiveUndoNotice() }.width(this.splitLayoutEnabled() ? this.listPaneWidth() : '100%')
-            .align(Alignment.BottomStart).padding({ bottom: 84 }).hitTestBehavior(HitTestMode.Transparent)
+          .onActionEnd((event: GestureEvent) => this.setDrawer(drawerSettlesOpen(this.drawerProgress, event.velocityX)))
+          .onActionCancel(() => this.setDrawer(false)))
+        .onGestureJudgeBegin(() => this.newSessionDraftOpen || this.usageOpen || this.moduleRequest ||
+          !DrawerGesture.accepts(this.drawerStartX, this.foregroundWidth()) ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
+        Column().height('100%').width(this.foregroundWidth() - this.drawerProgress * this.listPaneWidth())
+          .position({ x: this.drawerProgress * this.listPaneWidth(), y: 0 })
+          .backgroundColor($r('app.color.overlay')).opacity(this.drawerProgress)
+          .hitTestBehavior(this.listPaneShown() ? HitTestMode.Default : HitTestMode.None)
+          .accessibilityLevel('no')
+          .onClick(() => this.setDrawer(false))
+          .gesture(PanGesture({ direction: PanDirection.Left })
+            .onActionUpdate((event: GestureEvent) => {
+              this.drawerProgress = Math.min(1, Math.max(0, 1 + event.offsetX / this.listPaneWidth()));
+            })
+            .onActionEnd((event: GestureEvent) => this.setDrawer(drawerSettlesOpen(this.drawerProgress, event.velocityX)))
+            .onActionCancel(() => this.setDrawer(true)))
+        this.taskListPane()
+        if (this.listPaneShown()) {
+          Column() { TaskArchiveUndoNotice() }.width(this.listPaneWidth())
+            .align(Alignment.BottomStart).padding({ bottom: UI_TOUCH_TARGET_MIN }).hitTestBehavior(HitTestMode.Transparent)
         }
         Column() { VoiceCallPanel() }.align(Alignment.Top).width('100%')
         Column().width(0).height(0)
@@ -3153,7 +2886,7 @@ struct TaskListPage {
             (): void => { this.quickOpen = false; }))
         IncomingShareSurface({
           activeDeviceId: this.newSessionDraftOpen ? this.newSessionDraftDeviceId
-            : (this.splitLayoutEnabled() || this.compactDetailOpen) && !this.listPaneFullscreen
+            : !!this.selectedTaskKey()
               && this.moduleRequest === null && !this.usageOpen ? this.selectedSessionDeviceId : '',
           activeSessionId: this.newSessionDraftOpen ? '' : this.selectedSessionId,
           onOpen: (target: IncomingShareDestination): void => {
@@ -3203,149 +2936,44 @@ struct TaskListPage {
 
   @Builder
   taskListPane() {
-    // 固定宽度放在外层：expandSafeArea 对固定宽高组件只支持 TOP/START，
-    // 且滚动容器（HdsTabs 内的 Swiper）里的 List 自身不会延伸。与 TaskPage 一致，
-    // HdsNavigation 保持百分比尺寸，由百分比包裹层延伸到底部系统区。
     Column() {
-    Stack() {
-    WallpaperLayer({ active: this.pageActive && !this.compactDetailOpen && !this.moduleRequest && !this.cloudHistoryOpen })
-    HdsNavigation() {
-      Column() {
-      if (this.selectedConnectionNotice().kind === 'computer-offline') {
-        this.connectionBanner()
-      }
-      if (this.searchOpen && (!this.usageOpen || this.splitLayoutEnabled())) {
-        this.taskSearchField()
-      }
-      HdsTabs({ controller: this.listTabController, index: this.initialListTabIndex }) {
-        TabContent() {
-          this.taskListTabPage('projects')
-        }
-        // HdsTabs 内部使用 Swiper 承载 TabContent；允许当前列表延伸至
-        // HdsNavigation 标题栏后方，标题材质才能采样到真实列表内容。
-        .clip(false)
-        .tabBar(this.taskListTabBarStyle(
-          '项目',
-          $r('sys.symbol.folder'),
-        ))
-
-        TabContent() {
-          this.taskListTabPage('dialogues')
-        }
-        .clip(false)
-        .tabBar(this.taskListTabBarStyle(
-          this.v12String('v138_communication'),
-          $r('sys.symbol.ellipsis_message'),
-        ))
-
-        TabContent() {
-          this.taskListTabPage('automations')
-        }
-        .clip(false)
-        .tabBar(this.taskListTabBarStyle(
-          this.v12String('v12_automation'),
-          $r('sys.symbol.bolt'),
-        ))
-      }
-      .barPosition(BarPosition.End)
-      .vertical(false)
-      .scrollable(false)
-      .barHeight(FLOATING_BAR_HEIGHT)
-      .barOverlap(true)
-      .divider({ mode: DividerMode.NONE })
-      .barFloatingStyle({
-        barOpacity: this.inboxMode ? 0 : 1,
-        gradientMask: this.inboxMode ? { maskHeight: 0 } : undefined,
-        barBottomMargin: this.floatingBarBottomMargin(),
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.IMMERSIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
-        },
-        adaptToHandedness: true,
-        thermoCtrl: true,
-        miniBar: {
-          miniBarBuilder: () => this.newSessionMiniBar(),
-          miniBarStyle: HdsBarStyle.COLLAPSE,
-          enableMiniBarBackground: true,
-          enableMiniBarClip: true,
-          barLayoutMode: HdsBarLayoutMode.HORIZONTAL,
-        },
-      })
-      .onContentWillChange((_current: number, next: number): boolean => !this.inboxMode || next === 0)
-      .onChange((index: number) => this.handleListTabChange(index))
-      .layoutWeight(1)
-      .width('100%')
-      .clip(false)
-      .backgroundColor(Color.Transparent)
-      .onAppear(() => this.handleListTabsAppear())
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(Color.Transparent)
+      this.pageHeader()
+      if (this.selectedConnectionNotice().kind === 'computer-offline') { this.connectionBanner() }
+      if (this.searchOpen) { this.taskSearchField() }
+      Column() { this.drawerContent('projects') }.width('100%').layoutWeight(1).clip(true)
+      Divider().color($r('app.color.border'))
+      Row() {
+        Row({ space: UI_SPACE_INLINE }) {
+          Text(this.drawerName().slice(0, 1).toUpperCase())
+            .fontColor($r('app.color.text_primary')).fontWeight(FontWeight.Bold)
+            .backgroundColor(surfaceSelectionFill(true)).textAlign(TextAlign.Center)
+            .width(DRAWER_AVATAR).height(DRAWER_AVATAR).borderRadius(UI_RADIUS_PILL)
+          Text(this.drawerName()).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        }.layoutWeight(1).height(UI_TOUCH_TARGET_MIN).focusable(true).onClick(() => {
+          this.setDrawer(false);
+          router.pushUrl({ url: 'pages/SettingsPage', params: { account: true } });
+        })
+        UiIconButton({ glyph: $r('sys.symbol.square_and_pencil'), label: this.v12String('incoming_share_newTask'),
+          iconRole: 'accent', onAction: () => this.openNewSession() })
+        UiIconButton({ glyph: $r('sys.symbol.gauge_with_dots_needle_33percent'), label: this.v12String('usage_tab'),
+          onAction: () => this.openUsage() })
+        UiIconButton({ glyph: $r('sys.symbol.gearshape'), label: this.v12String('home_list_settings'),
+          onAction: () => this.openSettings() })
+      }.width('100%').padding({ left: LIST_INSET, right: LIST_INSET, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
     }
-    .titleBar({
-      enableComponentSafeArea: true,
-      // 宽屏使用与 TaskPage 相同的系统材质，左右仍各自跟随可见列表滚动。
-      style: {
-        scrollEffectOpts: {
-          // 多栏并排时始终保持玻璃态：滚动前透明会透出页面白底，与已滚动的相邻栏产生色差。
-          enableScrollEffect: !this.splitLayoutEnabled(),
-          scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
-          blurEffectiveStartOffset: LengthMetrics.vp(0),
-          blurEffectiveEndOffset: LengthMetrics.vp(20),
-        },
-        originalStyle: this.splitLayoutEnabled() ? undefined : {
-          backgroundStyle: {
-            maskExtraHeight: LIST_HEADER_MASK_EXTRA_HEIGHT,
-          },
-        },
-        scrollEffectStyle: this.splitLayoutEnabled() ? undefined : {
-          backgroundStyle: {
-            maskExtraHeight: LIST_HEADER_MASK_EXTRA_HEIGHT,
-          },
-        },
-        blurStrategy: BlurStrategy.ADAPTIVE,
-        thermoCtrl: true,
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.IMMERSIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
-        },
-      },
-      content: {
-        title: { mainTitle: '' },
-        stackBuilder: (): void => this.pageHeader(),
-      },
-    })
-    .hideBackButton(true)
-    .hideToolBar(true)
-    // 页面自身已经负责主从双栏；禁止 HdsNavigation 在大于 600vp 时再次进入 Auto Split，
-    // 否则它会把当前列表当成 navBar，并在右侧生成一块没有 NavDestination 的空内容区。
-    .mode(NavigationMode.Stack)
-    .titleMode(HdsNavigationTitleMode.MINI)
-    .systemBarStyle(this.listSystemBarStyle(), this.listSystemBarStyle())
-    // HdsNavigation 嵌套 HdsTabs 时只能绑定当前可见页的 Scroller；同时绑定
-    // 三个隐藏页会让标题栏读取到错误的滚动/模糊状态。
-    .bindToScrollable([this.scrollerForCategory(this.activeListTab)])
-    .width('100%')
-    .height('100%')
-    .backgroundColor(Color.Transparent)
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.splitLayoutEnabled() ? $r('sys.color.background_secondary') : Color.Transparent)
-    .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], this.splitLayoutEnabled()
-      ? (this.horizontalFoldRegionUsable()
-        ? (this.foldUsesLowerRegion() ? [SafeAreaEdge.START, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.TOP, SafeAreaEdge.START])
-        : [SafeAreaEdge.TOP, SafeAreaEdge.START, SafeAreaEdge.BOTTOM])
-      : (this.listExtendsIntoBottomSystemArea() ? [SafeAreaEdge.BOTTOM] : []))
-    }
-    .width(this.listPaneWidth() || this.paneLayout().retractedListWidth)
-    .margin({ left: -this.paneLayout().retractedListWidth })
-    .opacity(this.listPaneShown() ? 1 : 0)
-    .height(this.listPaneHeight())
-    .visibility(this.listPaneShown() || this.paneLayout().retractedListWidth > 0 ? Visibility.Visible : Visibility.None)
+    .width(this.listPaneWidth()).height(this.listPaneHeight())
+    .attributeModifier(new DrawerSurface())
+    .customProperty(UI_GLASS_SCOPE, true)
+    .translate({ x: (this.drawerProgress - 1) * this.listPaneWidth() })
+    .focusable(this.listPaneShown())
     .hitTestBehavior(this.listPaneShown() ? HitTestMode.Default : HitTestMode.None)
     .accessibilityLevel(this.listPaneShown() ? 'auto' : 'no-hide-descendants')
+  }
+
+  private drawerName(): string {
+    const auth = AppServices.instance.auth;
+    return auth.displayName.trim() || auth.email || this.v12String('v142_quota_account');
   }
 
   private clearRosterTimers(): void {
@@ -3727,112 +3355,29 @@ struct TaskListPage {
   }
 
   @Builder
-  taskListTabPage(category: TaskListCategory, scrollCategory: TaskListCategory = category) {
+  drawerContent(category: TaskListCategory) {
     Column() {
-    Refresh({ refreshing: this.refreshing && this.activeListTab === category }) {
+    Refresh({ refreshing: this.refreshing }) {
       if (this.taskSearchActive()) {
         if (this.taskSearchStatus === 'searching') {
           this.buildTaskSearchLoading()
         } else if (this.taskSearchResultsForCategory(category).length === 0) {
-          this.activeTabEmptyState(category)
+          this.emptyTaskList()
         } else {
-          this.buildTaskSearchEntries(category, scrollCategory)
+          this.buildTaskSearchEntries(category)
         }
       } else {
-        this.buildTaskListEntries(category, scrollCategory)
+        this.buildTaskListEntries(category)
       }
     }
     .onRefreshing((): void => {
-      if (this.activeListTab === category && (!this.usageOpen || this.splitLayoutEnabled())) void this.refreshTaskList(true);
+      void this.refreshTaskList(true);
     })
     .width('100%')
     .layoutWeight(1)
-    // List 已 clip(false)，但外层 Refresh 会裁掉超出自身范围的内容，导致列表无法
-    // 绘制到标题栏玻璃和底部导航条下方；与 TaskPage 消息列表一致，这里不裁剪。
     .clip(false)
     .backgroundColor(Color.Transparent)
     }.width('100%').height('100%')
-  }
-
-  private taskListTabBarStyle(label: string, icon: Resource): BottomTabBarStyle {
-    return new BottomTabBarStyle({
-      normal: new SymbolGlyphModifier(icon)
-        .fontSize(22)
-        .fontColor([$r('app.color.text_secondary')]),
-      selected: new SymbolGlyphModifier(icon)
-        .fontSize(22)
-        .fontColor([$r('app.color.accent')]),
-    }, label)
-      .labelStyle({
-        font: { size: UI_FONT_CAPTION, weight: FontWeight.Medium },
-        selectedColor: $r('app.color.text_primary'),
-        unselectedColor: $r('app.color.text_secondary'),
-        maxLines: 1,
-      })
-      .layoutMode(LayoutMode.VERTICAL)
-      .padding({ left: 4, right: 4, top: 4, bottom: 4 });
-  }
-
-  @Builder
-  newSessionMiniBar() {
-    Stack({ alignContent: Alignment.Center }) {
-      UiIconButton({
-        glyph: this.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
-          ? $r('sys.symbol.pencil_waveform_fill') : $r('sys.symbol.pencil_waveform'),
-        label: '新建任务',
-        onAction: () => this.openNewSession(),
-      })
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  @Builder
-  splitDivider() {
-    Stack({ alignContent: Alignment.Center }) {
-      UiSplitHandle({
-        label: this.v12String('home_task_split_resize'),
-        narrowLabel: $r('app.string.home_task_split_narrow'),
-        widenLabel: $r('app.string.home_task_split_widen'),
-        paneStartActionLabel: this.usageOpen ? undefined : $r('app.string.v134_pane_list_expand'),
-        paneEndActionLabel: !this.usageOpen && this.selectedTaskKey().length > 0
-          ? $r('app.string.v134_pane_list_collapse') : undefined,
-        leadingWidthVp: this.listPaneWidth(),
-        minWidthVp: this.paneLayout().minListWidth,
-        maxWidthVp: this.paneLayout().maxListWidth,
-        overrun: this.dividerOverrun,
-        slimIndicator: true,
-        onWidthChange: (next: number): void => { this.requestedListPaneWidth = next; },
-        onPaneStartAction: (): void => this.focusListPane(),
-        onPaneEndAction: (): void => {
-          this.toggleListPane();
-          if (this.splitHandleFocused) this.restoreFocusAfterDivider();
-        },
-      })
-      .onFocus((): void => { this.splitHandleFocused = true; })
-      .onBlur((): void => { this.splitHandleFocused = false; })
-    }
-    .width(UI_TOUCH_TARGET_MIN)
-    .height('100%')
-    .responseRegion([
-      { x: (UI_TOUCH_TARGET_MIN - TASK_SPLIT_DIVIDER_WIDTH) / 2, y: 0,
-        width: TASK_SPLIT_DIVIDER_WIDTH, height: '100%' },
-      { x: 0, y: 'calc(50% - 22vp)', width: UI_TOUCH_TARGET_MIN, height: UI_TOUCH_TARGET_MIN },
-    ])
-    .position({ x: this.listPaneWidth() - UI_TOUCH_TARGET_MIN / 2, y: 0 })
-    // 命中区跨在交界线两侧；只有中部指示符可见，整列不铺底。
-    .backgroundColor(Color.Transparent)
-    // A recognized pan wins over the child Button's tap; a simple tap does not resize.
-    .priorityGesture(
-      PanGesture({ direction: PanDirection.Horizontal, distance: 6 })
-        .onActionStart((): void => {
-          this.dividerTouchStartWidth = this.listPaneWidth();
-          this.dividerDragging = true;
-        })
-        .onActionUpdate((event: GestureEvent): void => this.handleDividerPan(event.offsetX, false))
-        .onActionEnd((event: GestureEvent): void => this.handleDividerPan(event.offsetX, true))
-        .onActionCancel((): void => this.resetDividerTouch()),
-    )
   }
 
   private initialPresentationForPane(pane: ResidentTaskPane): TaskSplitDetailPresentation | undefined {
@@ -3846,9 +3391,6 @@ struct TaskListPage {
   @Builder
   detailPane() {
     Stack() {
-      if (this.selectedTaskKey().length === 0) {
-        this.emptyDetailPane()
-      }
       ForEach(this.residentPanes, (pane: ResidentTaskPane) => {
         // 定位目标与版本号从父级 @State 读取：同 key 复用实例时，替换 pane 对象不会重新执行这里。
         OrcaTaskDetail({
@@ -3868,39 +3410,23 @@ struct TaskListPage {
           paneDeviceId: pane.deviceId,
           onCompanionDeleted: (): void => {
             if (!this.paneSelected(pane)) return;
-            this.compactDetailOpen = false;
             this.setSelectedTask('', '', '');
             this.updateKeyboardAvoidance();
           },
           onAuxPaneChange: (open: boolean, expanded: boolean): void => {
-            const selected = this.paneSelected(pane) && !this.usageOpen;
-            const wasVisible = selected && this.listPaneShown();
-            uiAnimateState(this.getUIContext(), () => {
-              if (open) this.expandedAuxByPane.set(pane.key, expanded);
-              else {
-                this.expandedAuxByPane.delete(pane.key);
-                if (selected) this.auxListKey = '';
-              }
-            });
-            if (!selected) return;
-            if (wasVisible && !this.listPaneShown() && (this.listSearchFocused || this.splitHandleFocused)) {
-              this.restoreFocusAfterDivider();
-            }
-            if (this.wideLayout !== this.paneLayout().windowWide) this.handleSplitLayoutChange(this.wideLayout);
-            else this.updateKeyboardAvoidance();
+            if (open) this.expandedAuxByPane.set(pane.key, expanded);
+            else this.expandedAuxByPane.delete(pane.key);
+            this.updateKeyboardAvoidance();
           },
-          compactDetail: this.compactDetailOpen,
-          showListToggle: this.paneLayout().mode !== 'single' && (this.paneLayout().canToggleAuxList
-            || (!this.expandedAuxByPane.has(pane.key) && this.listPaneCollapsed)),
+          showListToggle: true,
           onCompactBack: (): void => this.toggleListPane(),
           allowSideBySide: this.paneLayout().allowSideBySide,
           paneSessionId: pane.sessionId,
           paneMessageClientId: this.paneSelected(pane) ? this.selectedMessageClientId : '',
           paneMessageRevision: this.paneSelected(pane) ? this.selectedMessageRevision : 0,
-          archiveSelected: this.paneSelected(pane) && (this.splitLayoutEnabled() || this.compactDetailOpen),
-          archiveUndoInList: this.splitLayoutEnabled() && this.listPaneShown(),
-          paneActive: this.paneSelected(pane) && !this.usageOpen && !this.listPaneFullscreen
-            && (this.splitLayoutEnabled() || this.compactDetailOpen),
+          archiveSelected: this.paneSelected(pane),
+          archiveUndoInList: this.listPaneShown(),
+          paneActive: this.paneSelected(pane) && !this.usageOpen,
           paneComposerBottomInset: this.detailComposerBottomInset(),
           paneKeyboardInset: this.detailKeyboardInset(),
           folderBottomInset: this.horizontalFoldRegionUsable() && !this.foldUsesLowerRegion() ? 0 : this.windowMetrics.bottomInset,
@@ -3916,22 +3442,6 @@ struct TaskListPage {
     .height('100%')
     .id('home-task-detail')
     .focusable(true)
-  }
-
-  @Builder
-  emptyDetailPane() {
-    Column() {
-      UiEmptyState({ heading: '选择一个任务' })
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.task_detail_surface'))
-  }
-
-  private narrowListChrome(): boolean {
-    const width = this.listPaneWidth() || this.paneLayout().retractedListWidth;
-    return width <= 360;
   }
 
   @Builder
@@ -3965,19 +3475,8 @@ struct TaskListPage {
       .bindMenu(this.scopeMenuOpen, this.scopeMenuContent(),
         uiMenuOptions((): void => { this.scopeMenuOpen = false; }, Placement.BottomLeft, 'scope-menu'))
 
-      if (!this.narrowListChrome()) {
-        this.headerSymbolButton($r('sys.symbol.gauge_with_dots_needle_33percent'),
-          () => this.openUsage(), this.v12String('usage_tab'))
-      }
       this.sortHeaderButton()
       this.headerSymbolButton($r('sys.symbol.magnifyingglass'), () => this.toggleSearch(), this.v12String('v138_search'))
-      if (this.listPaneFullscreen && this.splitLayoutEnabled()) {
-        this.headerSymbolButton($r('sys.symbol.open_sidebar'), () => this.toggleListPane(),
-          this.v12String('v139_home_restore'))
-      }
-      if (!this.narrowListChrome()) {
-        this.headerSymbolButton($r('sys.symbol.gearshape'), () => this.openSettings(), this.v12String('home_list_settings'))
-      }
     }
     .width('100%')
     .constraintSize({ minHeight: 56 })
@@ -3986,16 +3485,16 @@ struct TaskListPage {
 
   @Builder
   headerSymbolButton(symbol: Resource, action: () => void, accessibilityLabel: string = '') {
-    UiIconButton({ glyph: symbol, label: accessibilityLabel, floating: true, onAction: action })
+    UiIconButton({ glyph: symbol, label: accessibilityLabel, localGlass: true, onAction: action })
   }
 
   /** 排序按钮：系统操作菜单（见 docs/overlay-standard.md §3.1），无自绘遮罩。 */
   @Builder
   sortHeaderButton() {
     UiIconButton({
-      glyph: this.narrowListChrome() ? $r('sys.symbol.ellipsis_circle') : $r('sys.symbol.slider_horizontal_2'),
-      label: this.v12String(this.narrowListChrome() ? 'home_list_more' : 'v138_sort'),
-      floating: true,
+      glyph: $r('sys.symbol.slider_horizontal_2'),
+      label: this.v12String('v138_sort'),
+      localGlass: true,
       onAction: () => this.openSortMenu(),
     })
     .bindSheet($$this.cloudHistoryOpen, this.cloudHistorySheet(), uiSheetOptions($r('app.string.vh_history'),
@@ -4241,7 +3740,7 @@ struct TaskListPage {
     .padding({ left: 14, right: 14, top: 9, bottom: 9 })
     .margin({ left: LIST_INSET, right: LIST_INSET, bottom: 2 })
     .backgroundColor(this.selectedSessionDeviceId === $$.row.deviceId && this.selectedSessionId === $$.row.session.id
-      && this.splitLayoutEnabled() ? $r('app.color.bg_chip') : Color.Transparent)
+      ? surfaceSelectionFill(true) : Color.Transparent)
     .borderRadius(UI_RADIUS_CONTAINER)
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .bindContextMenu(this.companionMenu($$.row), ResponseType.LongPress)
@@ -4252,24 +3751,16 @@ struct TaskListPage {
     const request = new HomeModuleRequest();
     request.kind = 'automations';
     this.newSessionDraftOpen = false;
+    this.setDrawer(false);
     this.moduleRequest = request;
   }
 
   @Builder
-  buildTaskListEntries(category: TaskListCategory, scrollCategory: TaskListCategory = category) {
+  buildTaskListEntries(category: TaskListCategory) {
     // 滑动只负责露出操作按钮；不要配置 actionAreaDistance / onAction，
     // 避免长距离滑动松手时直接置顶或归档，所有操作都必须由按钮点击触发。
-    List({ scroller: this.scrollerForCategory(scrollCategory) }) {
-      if (category === 'projects') {
-        this.teammateSection()
-      } else if (category === 'automations') {
-        ListItem() {
-          UiListRow({ label: $r('app.string.v142_automation_plans'), detail: $r('app.string.v142_automation_directory_hint'), showChevron: true,
-            onRowClick: (): void => this.openAutomationPlans() })
-        }
-      } else if (category === 'dialogues') {
-        ListItem() { this.communicationSectionTitle(this.v12String('v138_chats')) }
-      }
+    List({ scroller: this.projectsScroller }) {
+      this.teammateSection()
       if (this.pinnedEntries(category).length > 0) {
           ListItem() {
             Row() {
@@ -4327,23 +3818,47 @@ struct TaskListPage {
       if (category === 'projects' && this.inboxMode) {
         this.inboxList()
       } else {
-        if (category === 'dialogues') {
-          this.taskCategoryRows({ category: category, entries: this.dialogueEntries() })
-        } else {
-          this.taskFolderRows({ category: category, projection: this.taskFolderProjection(category) })
-        }
+        this.flatSection(this.flatGroup('automations'), 'automations')
+        this.flatSection(this.flatGroup('dialogues'), 'dialogues')
+        this.taskFolderRows({ category: category, projection: this.taskFolderProjection(category) })
       }
     }
     .width('100%')
     .layoutWeight(1)
-    .expandSafeArea([SafeAreaType.SYSTEM], this.listExtendsIntoBottomSystemArea() ? [SafeAreaEdge.BOTTOM] : [])
-    .contentEndOffset(this.floatingBarContentInset())
+    .contentEndOffset(UI_SPACE_INLINE)
     .contentStartOffset(UI_SPACE_PAGE)
     .clip(false)
     .cachedCount(3, true)
     .scrollBar(BarState.Off)
     // Spring 无强度参数；Fade 保留触底反馈，但不会把整列内容明显拉离边界。
     .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: false, effectEdge: EffectEdge.END })
+  }
+
+  private flatGroup(category: TaskListCategory): TaskProjectGroup {
+    const group = new TaskProjectGroup();
+    group.key = 'home:' + category;
+    group.entries = category === 'dialogues' ? this.dialogueEntries() :
+      this.regularEntries().filter((row: TaskListEntry): boolean => taskListCategory(row.session) === 'automations');
+    return group;
+  }
+
+  @Builder
+  flatSection(group: TaskProjectGroup, category: TaskListCategory) {
+    if (group.entries.length) {
+      ListItem() {
+        this.sectionHeader({ title: this.v12String(category === 'automations' ? 'v12_automation' : 'v138_chats'),
+          count: String(group.entries.length), stateKey: group.key,
+          icon: category === 'automations' ? $r('sys.symbol.bolt') : $r('sys.symbol.ellipsis_message'),
+          action: () => this.toggleProject(group.key) })
+      }
+      if (!this.projectCollapsed(group.key)) {
+        this.taskCategoryRows({ category: category, entries: this.visibleProjectEntries(group, group.key) })
+        if (group.entries.length > PROJECT_INLINE_LIMIT) {
+          ListItem() { this.projectExpansionButton(group, group.key) }
+        }
+      }
+      ListItem() { this.projectGroupDivider() }
+    }
   }
 
   @Builder
@@ -4387,7 +3902,7 @@ struct TaskListPage {
         }
       }
     }, (group: TaskProjectGroup) => this.projectGroupRenderKey(group))
-    if ($$.projection.ungrouped.length > 0 || $$.projection.groups.length === 0) {
+    if ($$.projection.ungrouped.length > 0 || this.activeListEntries().length === 0) {
       this.taskCategoryRows({ category: $$.category, entries: $$.projection.ungrouped })
     }
   }
@@ -4415,7 +3930,7 @@ struct TaskListPage {
       }, (entry: TaskListEntry) => this.sessionEntryRenderKey($$.category, entry))
     } else {
       ListItem() {
-        this.activeTabEmptyState($$.category)
+        this.emptyTaskList()
       }
     }
   }
@@ -4438,8 +3953,8 @@ struct TaskListPage {
   }
 
   @Builder
-  buildTaskSearchEntries(category: TaskListCategory, scrollCategory: TaskListCategory = category) {
-    List({ scroller: this.scrollerForCategory(scrollCategory) }) {
+  buildTaskSearchEntries(category: TaskListCategory) {
+    List({ scroller: this.projectsScroller }) {
       if (this.taskSearchCoverageLabel().length > 0) {
         ListItem() {
           this.taskSearchCoverageNotice()
@@ -4453,8 +3968,7 @@ struct TaskListPage {
     }
     .width('100%')
     .layoutWeight(1)
-    .expandSafeArea([SafeAreaType.SYSTEM], this.listExtendsIntoBottomSystemArea() ? [SafeAreaEdge.BOTTOM] : [])
-    .contentEndOffset(this.floatingBarContentInset())
+    .contentEndOffset(UI_SPACE_INLINE)
     .contentStartOffset(UI_SPACE_PAGE)
     .clip(false)
     .cachedCount(3, true)
@@ -4541,7 +4055,7 @@ struct TaskListPage {
     .margin({ left: LIST_INSET, right: LIST_INSET, bottom: 8 })
     .backgroundColor(this.selectedSessionDeviceId === result.deviceId
       && this.selectedSessionId === result.session.id
-      ? $r('app.color.bg_chip') : Color.Transparent)
+      ? surfaceSelectionFill(true) : Color.Transparent)
     .borderRadius(UI_RADIUS_CONTAINER)
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .onClick(() => this.openTaskSearchResult(result))
@@ -4564,9 +4078,9 @@ struct TaskListPage {
   }
 
   @Builder
-  activeTabEmptyState(category: TaskListCategory) {
+  emptyTaskList() {
     Column() {
-      UiEmptyState({ heading: this.activeTabEmptyTitle(category), message: this.activeTabEmptyCopy(category) })
+      UiEmptyState({ heading: this.v12String('v160_home_no_matches'), message: '' })
     }
     .width('100%')
     .constraintSize({ minHeight: 180 })
@@ -4590,7 +4104,7 @@ struct TaskListPage {
       Text($$.count)
         .fontSize(UI_FONT_SECONDARY)
         .fontColor($r('app.color.text_tertiary'))
-      this.projectFolderChevron('')
+      this.projectFolderChevron($$.stateKey ?? '')
     }
     .width('100%')
     .height(44)
@@ -4701,7 +4215,7 @@ struct TaskListPage {
       ? { left: 6, right: 6, bottom: 2 }
       : { left: LIST_INSET, right: LIST_INSET, bottom: 8 })
     .backgroundColor(this.entrySelected(entry) || this.selectedEntryKeys.indexOf(entry.key) >= 0
-      ? $r('app.color.bg_chip')
+      ? surfaceSelectionFill(true)
       : (!this.showInbox() && !!entry.session.pinnedAt && this.pinnedView === 'card' ? $r('app.color.bg_card') : Color.Transparent))
     .borderRadius(UI_RADIUS_CONTAINER)
     .clickEffect(UI_LIST_CLICK_EFFECT)
@@ -5114,7 +4628,7 @@ struct TaskListPage {
     .constraintSize({ minHeight: 52 })
     .padding({ left: LIST_INSET, right: LIST_INSET })
     .backgroundColor(category === 'projects' && this.projectOrderDraggingKey === group.key
-      ? $r('app.color.bg_chip') : Color.Transparent)
+      ? surfaceSelectionFill(true) : Color.Transparent)
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .onClick(() => {
       if (category === 'projects' && this.projectOrderSuppressClick) {
@@ -5328,14 +4842,6 @@ struct TaskListPage {
   @Builder
   sortMenuContent() {
     Menu() {
-      if (this.narrowListChrome()) {
-        MenuItemGroup() {
-          MenuItem({ content: $r('app.string.usage_tab') })
-            .onClick((): void => { this.closeSortMenu(); this.openUsage(); })
-          MenuItem({ content: $r('app.string.home_list_settings') })
-            .onClick((): void => { this.closeSortMenu(); this.openSettings(); })
-        }
-      }
       if (!this.showInbox()) {
         MenuItemGroup() {
           this.sortMenuItem(this.v12String('v160_mode_recent'), 'recency')
@@ -5345,10 +4851,9 @@ struct TaskListPage {
       }
       MenuItem({ content: $r('app.string.v160_home_display') })
         .onClick((): void => { this.closeSortMenu(); this.allFilterProjects = false; this.displayChoice = ''; this.homeOptionsOpen = true; })
-      if (this.inboxMode) {
-        MenuItem({ content: $r('app.string.v142_automation_plans') })
+      MenuItem({ content: $r('app.string.v142_automation_plans') })
           .onClick((): void => { this.closeSortMenu(); this.openAutomationPlans(); })
-      } else if (this.activeListTab === 'projects') {
+      if (!this.inboxMode) {
         if (this.projectOrderMenuHasFooter()) {
           MenuItemGroup({ header: $r('app.string.v12_project_order'), footer: this.projectOrderMenuFooter() }) {
             this.projectOrderMenuItem(this.v12String('v12_recent_project_order'), 'activity')
@@ -5376,7 +4881,7 @@ struct TaskListPage {
   }
 
   private showInbox(): boolean {
-    return this.activeListTab === 'projects' && this.inboxMode;
+    return this.inboxMode;
   }
 
   private syncPinOwner(): void {
@@ -5995,7 +5500,7 @@ struct TaskListPage {
     .width('100%')
     .height(42)
     .padding({ left: 10, right: 10 })
-    .backgroundColor($$.selected ? $r('app.color.bg_chip') : Color.Transparent)
+    .backgroundColor($$.selected ? surfaceSelectionFill(true) : Color.Transparent)
     .borderRadius(UI_RADIUS_CONTROL)
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .onClick($$.action)
@@ -6008,11 +5513,10 @@ struct TaskListPage {
   private switchHomeMode(inbox: boolean): void {
     this.closeScopeMenu();
     if (this.inboxMode === inbox) return;
-    if (inbox) this.taskModeTab = this.activeListTab;
     this.inboxMode = inbox;
+    this.configureInbox();
     this.now = Date.now();
     if (this.splitLayoutEnabled()) this.modeSelectionKey = this.selectedTaskKey();
-    this.selectListTab(this.taskModeTab);
     this.persistPreferences();
   }
 

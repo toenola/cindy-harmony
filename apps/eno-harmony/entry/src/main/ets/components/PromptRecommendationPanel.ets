@@ -1,3 +1,4 @@
+import { DrawerGesture } from './common/TaskDrawer';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { AppServices } from '../core/AppServices';
 import { RelayRoute } from '../core/device-link/RelayRoute';
@@ -96,6 +97,7 @@ export struct PromptRecommendationPanel {
         .clip(true).clickEffect(UI_CLICK_EFFECT)
         .accessibilityText(this.prompt).accessibilityDescription($r('app.string.prompt_recommendation_dismiss'))
         .translate({ x: this.dragX }).onClick(() => this.accept())
+        .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
         .gesture(PanGesture({ direction: PanDirection.Horizontal, distance: 8 })
           .onActionUpdate((event: GestureEvent): void => { this.dragX = event.offsetX; })
           .onActionEnd((event: GestureEvent): void => {

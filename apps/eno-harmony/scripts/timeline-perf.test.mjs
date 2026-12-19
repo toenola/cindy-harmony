@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
+import { normalizeTaskTags } from '../entry/src/main/ets/core/tasks/homeActions.js'
 
 const baseline = process.env.TIMELINE_PERF_BASELINE
 const root = new URL('../entry/src/main/ets/', import.meta.url)
@@ -30,7 +31,7 @@ const store = read('core/messages/MessageStore.ets')
 // preview belongs in the writer. Runtime and usage patches still reach details, but need no list sort.
 test('task pushes avoid duplicate notifications, snapshot work and unchanged-key sorts', () => {
   const { TaskStore, parseSession } = evaluate(clean(read('core/tasks/ModelSpeed.ets')) + '\n' + clean(read('core/tasks/TaskModels.ets')) + '\n' + clean(task),
-    '{TaskStore, parseSession}', { DlChannels: { SESSION_ACTIVITY: 'activity', SESSIONS_PATCHED: 'patch' } })
+    '{TaskStore, parseSession}', { normalizeTaskTags, DlChannels: { SESSION_ACTIVITY: 'activity', SESSIONS_PATCHED: 'patch' } })
   const tasks = new TaskStore()
   const rows = Array.from({ length: 500 }, (_, i) => parseSession({ id: 'task-' + i, updatedAt: String(999 - i) }))
   tasks.sessionsByDevice.set('host', rows)
@@ -59,11 +60,11 @@ test('home projection resolves each device name once without dropping visible ta
   const devices = Array.from({ length: 4 }, (_, i) => ({ deviceId: 'd' + i, deviceName: 'Desk ' + i, remoteControlEnabled: true }))
   const rows = Array.from({ length: 250 }, (_, i) => ({ id: String(i), status: 'active', orcaRole: '' }))
   const Page = evaluate('class Page {' + method(list, 'refreshProjection') + '}', 'Page', {
-    AppServices: { instance: { auth: {}, taskAccountTransition: {}, tasks: { deviceList: devices, getSessions: () => rows } } },
+    AppServices: { instance: { auth: {}, taskAccountTransition: {}, tasks: { isOrcaLeadRunning: () => false, orcaRunningLeadKeys: () => new Set(), deviceList: devices, getSessions: () => rows } } },
     TaskListEntry: class {}, stableTaskKeys: keys => keys,
   })
   const noop = () => {}
-  const p = Object.assign(new Page(), { sortMode: 'default', syncResidentAccount: noop, reconcileTeammateDevices: noop,
+  const p = Object.assign(new Page(), { sortMode: 'default', offlineInbox: { project: (_, row) => row }, configureInbox: noop, syncPinOwner: noop, syncResidentAccount: noop, reconcileTeammateDevices: noop,
     resetDisplayOrder: noop, updateTeammateProjection: noop, prefetchPluginIcons: noop, projectGroupsFrom: () => [],
     pruneResidentPanes: noop, reconcileTaskSearchProjectKeys: noop, collapseProjectGroupsOnce: noop,
     ensureWideSelection: noop, tryOpenPendingDeepLink: noop, taskSearchActive: () => false })

@@ -1,3 +1,4 @@
+import { DrawerGesture } from '../components/common/TaskDrawer';
 import { ComposerInputSession } from '../core/messages/ComposerInputSession';
 import { TaskTag } from '../core/tasks/homeActions';
 import { tagCatalog, runTags } from '../core/tasks/TaskTagStore';
@@ -10417,7 +10418,7 @@ export struct TaskPageContent {
     // HDS 负责现有导航与材质，嵌入标题只占用可用宽度，不给动作预留对称空列。
     Row({ space: 4 }) {
       if (this.showListToggle) {
-        UiIconButton({ glyph: $r('sys.symbol.open_sidebar'), label: this.v12String('v139_home_restore'),
+        UiIconButton({ glyph: $r('sys.symbol.open_sidebar'), label: this.v12String('v134_pane_list_expand'),
           floating: true, onAction: (): void => this.onDetailBack?.() })
       } else if (this.compactDetail || (this.standaloneDetail && this.onDetailBack !== undefined)) {
         this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true, () => {
@@ -12990,6 +12991,7 @@ export struct TaskPageContent {
             }
           }, (ref: RemoteImageRef) => `${item.key}-${ref.url}`)
         }
+        .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
         .listDirection(Axis.Horizontal)
         .height(176)
         .width('100%')
@@ -13677,6 +13679,7 @@ export struct TaskPageContent {
         }
       }
       .layoutWeight(1)
+      .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Off)
     }
@@ -14410,6 +14413,7 @@ export struct TaskPageContent {
           }
         }
         .width('100%')
+        .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
       }
@@ -16063,6 +16067,7 @@ export struct TaskPageContent {
         .width('100%')
         .height(userImageTileHeight(images.length))
         .align(Alignment.Start)
+        .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.None)
@@ -16362,6 +16367,7 @@ export struct TaskPageContent {
             }
           }, (ref: RemoteImageRef) => `${t.toolUseId}-process-${ref.url}`)
         }
+        .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
         .listDirection(Axis.Horizontal)
         .height(176)
         .width('100%')
@@ -17336,6 +17342,7 @@ export struct TaskPageContent {
       .width(this.tableContentWidth(b))
     }
     .width('100%')
+    .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
     .scrollable(ScrollDirection.Horizontal)
     .align(Alignment.TopStart)
     // 表格可以宽于视口，但内容和边线都跟随单元格滚动并裁在表格视口内。
@@ -21016,6 +21023,7 @@ struct TaskAuxDivider {
             { x: 0, y: 'calc(50% - 22vp)', width: UI_TOUCH_TARGET_MIN, height: UI_TOUCH_TARGET_MIN },
           ])
           .position({ x: this.leadPaneWidth() - UI_TOUCH_TARGET_MIN / 2, y: 0 })
+          .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
           .priorityGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 6 })
             .onActionStart(() => {
               this.dividerStartWidth = this.leadPaneWidth();

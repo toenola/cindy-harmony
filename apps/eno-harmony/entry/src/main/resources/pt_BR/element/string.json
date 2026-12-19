@@ -5399,6 +5399,9 @@
       "value": "Não foi possível ler o lote completo de mensagens no momento. Visualize novamente antes de voltar atrás."
     },
     {"name": "v165_queue_update_failed", "value": "Não foi possível atualizar a fila. Tente novamente."},
+    {"name": "v165_hello", "value": "Olá"},
+    {"name": "v165_hello_name", "value": "Olá, %s"},
+    {"name": "v165_hello_prompt", "value": "O que você quer que a Cindy faça hoje?"},
     {"name": "v165_queue_held_count", "value": "%d em pausa"},
     {
       "name": "v142_queue_stop_point",

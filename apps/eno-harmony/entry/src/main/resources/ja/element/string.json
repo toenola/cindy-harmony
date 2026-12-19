@@ -5399,6 +5399,9 @@
       "value": "一括メッセージを一時的に読み込めません。もう一度プレビューしてから巻き戻してください。"
     },
     {"name": "v165_queue_update_failed", "value": "キューを更新できませんでした。もう一度お試しください。"},
+    {"name": "v165_hello", "value": "こんにちは"},
+    {"name": "v165_hello_name", "value": "こんにちは、%sさん"},
+    {"name": "v165_hello_prompt", "value": "今日は Cindy に何を頼みますか？"},
     {"name": "v165_queue_held_count", "value": "%d 件を一時停止中"},
     {
       "name": "v142_queue_stop_point",

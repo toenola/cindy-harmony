@@ -5399,6 +5399,9 @@
       "value": "Impossible de récupérer tout le lot de messages pour le moment. Affichez à nouveau l’aperçu avant d’annuler."
     },
     {"name": "v165_queue_update_failed", "value": "Impossible de mettre à jour la file d’attente. Réessayez."},
+    {"name": "v165_hello", "value": "Bonjour"},
+    {"name": "v165_hello_name", "value": "Bonjour %s"},
+    {"name": "v165_hello_prompt", "value": "Que souhaitez-vous demander à Cindy aujourd’hui ?"},
     {"name": "v165_queue_held_count", "value": "%d en pause"},
     {
       "name": "v142_queue_stop_point",
