@@ -43,6 +43,7 @@ import { ComposerDockBackdrop } from '../components/ComposerDockBackdrop';
 import { UiActionButton, UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
+import { appIconResource, CURRENT_APP_ICON, readAppIcons } from '../components/auth/AppIconChoice';
 import { HELLO_LOGO } from '../components/common/UiSurfaceTokens';
 import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_RADIUS_PILL, UI_SPACE_PAGE, UI_FONT_TITLE_L, UI_RADIUS_CONTAINER, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
@@ -265,6 +266,7 @@ export class DraftComposerHost {
 @Component
 export struct NewSessionPageContent {
   /** 宽屏详情栏直接传入目标设备；独立页面为空时读取路由参数。 */
+  @StorageProp(CURRENT_APP_ICON) private helloIcon: string = '';
   @Prop helloMode: boolean = false;
   onOpenList: () => void = () => {};
   @State private helloName: string = '';
@@ -606,6 +608,7 @@ export struct NewSessionPageContent {
   }
 
   aboutToAppear(): void {
+    if (this.helloMode) void readAppIcons().catch((): void => {});
     this.voiceBackgroundRelease = AppServices.instance.registerBackgroundRelease(() => this.invalidatePageVoice());
     this.catalogOwner = AppServices.instance.catalogOwnerScope;
     this.unsubs.push(AppServices.instance.onCatalogRevoked((device: string): void => {
@@ -3852,7 +3855,7 @@ export struct NewSessionPageContent {
               UiIconButton({ glyph: $r('sys.symbol.open_sidebar'), label: this.taskCopy('v134_pane_list_expand'),
                 floating: true, onAction: this.onOpenList })
               if (!this.paneKeyboardInset && !this.composerPickerOpen()) {
-                Image($r('app.media.mobile_app_icon')).width(HELLO_LOGO).height(HELLO_LOGO)
+                Image(appIconResource(this.helloIcon)).width(HELLO_LOGO).height(HELLO_LOGO)
                   .borderRadius(UI_RADIUS_CONTAINER).margin({ top: HELLO_LOGO })
                 Text(this.helloName ? $r('app.string.v165_hello_name', this.helloName) : $r('app.string.v165_hello'))
                   .fontSize(UI_FONT_TITLE_L).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).maxLines(1)
