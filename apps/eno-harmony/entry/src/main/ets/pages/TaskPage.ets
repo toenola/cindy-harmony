@@ -404,7 +404,7 @@ import {
   PendingQueueBubble,
   QueuedInputItem,
   pendingQueueBubbleRenderKey,
-  isExecutionPaused, isQueueEffectivelyPaused, hasBlockingQueueInteractionLock, shouldShowQueuePauseBanner,
+  isExecutionPaused, isQueueEffectivelyPaused, hasBlockingQueueInteractionLock, shouldShowQueuePauseBanner, allHeldCount,
 } from '../core/messages/InputQueueStore';
 import { shouldApplyComposerDraftRead } from '../core/messages/ComposerDraftStore';
 import { HISTORY_PAGE_LIMIT, oldestMessageCursor, RewindPreview } from '../core/messages/MessageStore';
@@ -980,6 +980,7 @@ export struct TaskPageContent {
   @State queueBubbles: PendingQueueBubble[] = [];
   @State queuePaused: boolean = false;
   @State queueExecutionPaused: boolean = false;
+  @State heldQueueCount: number = 0;
   @State queuePauseBanner: boolean = false;
   @State waitDetailsExpanded: boolean = false;
   @State queueProjectionError: string = '';
@@ -1798,6 +1799,10 @@ export struct TaskPageContent {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     if (!context || !current()) return;
     const original = this.input;
+    const revision = this.composerInputRevision;
+    const images = this.composerImages;
+    const files = this.composerFiles;
+    let changed = false;
     const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
     const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
       known ? this.voiceSelectionEnd : original.length);
@@ -1831,14 +1836,16 @@ export struct TaskPageContent {
             this.voiceRun.offerUndo(insertion.draft, insertion.start, state.transcript, insertion.refinedText, current);
           }
         }
-        if (send && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
+        if (send && !changed && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
         if (state.phase === VoicePhase.Done || state.phase === VoicePhase.Cancelled || state.phase === VoicePhase.Error) {
           const resume = this.afterVoiceInsert;
           this.afterVoiceInsert = undefined;
           if (!send && current()) resume?.();
         }
       }, (text: string): void => {
-        const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
+        changed = this.input !== original || revision !== this.composerInputRevision
+          || images !== this.composerImages || files !== this.composerFiles;
+        const replacement = changed ? VoiceDraftRange.appendTo(this.input) : range;
         const beforeVoiceInsert = this.input;
         const result = replacement.insert(text);
         this.applyComposerTextChange(result);
@@ -2475,6 +2482,7 @@ export struct TaskPageContent {
     this.reconcileMessageEdit();
     this.queueExecutionPaused = isExecutionPaused(projection);
     this.queuePaused = isQueueEffectivelyPaused(projection);
+    this.heldQueueCount = allHeldCount(projection);
     this.queuePauseBanner = shouldShowQueuePauseBanner(projection);
     this.queueNetworkRecoveryWaiting = projection.networkRecoveryWaiting;
     const recovery = !this.queueNetworkRecoveryWaiting && hasPendingModelRecovery(projection.autoResumePending);
@@ -2923,6 +2931,7 @@ export struct TaskPageContent {
   /** 新主机用 planMode.supported；旧主机以 permissionModes 含 plan 兼容。 */
   private async loadComposerCapabilities(): Promise<void> {
     void this.loadForkCapability();
+    void this.loadSideChats(true);
     const generation = ++this.composerCapabilitiesGeneration;
     this.modelCapabilityReads.clear();
     const owner = AppServices.instance.moduleScope;
@@ -5528,6 +5537,20 @@ export struct TaskPageContent {
     }
   }
 
+  private async changeQueueHold(item: PendingQueueBubble): Promise<void> {
+    if (this.queueActionBlocked()) return;
+    const lifecycle = this.pageLifecycleGeneration;
+    this.selectedQueueClientId = '';
+    this.queueBusy = true;
+    try {
+      await AppServices.instance.inputQueue.setHold(this.deviceId, this.sessionId, item.clientId, item.hold === 'available');
+    } catch {
+      if (this.isCurrentPageLifecycle(lifecycle)) uiToast(this.getUIContext(), this.v12String('v165_queue_update_failed'));
+    } finally {
+      if (this.isCurrentPageLifecycle(lifecycle)) this.queueBusy = false;
+    }
+  }
+
   private resumeQueue(): void {
     if (this.queueActionBlocked()) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
@@ -6073,7 +6096,7 @@ export struct TaskPageContent {
   }
 
   private hasQueueStateBanner(): boolean {
-    return this.queuePauseBanner || this.queueProjectionError.length > 0 || this.queueErrorRetryText.length > 0
+    return this.heldQueueCount > 0 || this.queuePauseBanner || this.queueProjectionError.length > 0 || this.queueErrorRetryText.length > 0
       || this.queueCredentialWaiting || this.queueAbortPending || this.queueNetworkRecoveryWaiting.length > 0;
   }
 
@@ -6195,7 +6218,11 @@ export struct TaskPageContent {
    */
   private takeOverTailAfterSend(clientId: string = ''): void {
     const previous = latestTurnReplyIndex(this.items);
-    this.sendTail.accepted(clientId, previous < 0 ? '' : this.items[previous].key);
+    const question = previous < 0 ? -1 : replyQuestionIndex(this.items, previous);
+    const currentReply = !!clientId && question >= 0
+      && (this.items[question] as RenderMessageItem).message?.clientId === clientId;
+    if (currentReply) this.sendTail.review();
+    else this.sendTail.accepted(clientId, previous < 0 ? '' : this.items[previous].key);
     this.messageFocusGeneration++;
     this.readingPosition.target = '';
     this.initialScrolled = true;
@@ -6203,7 +6230,7 @@ export struct TaskPageContent {
     this.listTouchActive = false;
     this.listTouchPulledDown = false;
     this.listTouchPushedUp = false;
-    this.jumpToLatest(false);
+    this.jumpToLatest(false, currentReply);
     this.followLatestSoon();
   }
 
@@ -6864,10 +6891,10 @@ export struct TaskPageContent {
     return '系统';
   }
 
-  private jumpToLatest(animated: boolean = true): void {
+  private jumpToLatest(animated: boolean = true, anchorReply: boolean = false): void {
     if (!this.paneActive) return;
     const reply = this.latestAnchorableReply();
-    this.explicitReplyBottomKey = reply >= 0 ? this.items[reply].key : '';
+    this.explicitReplyBottomKey = !anchorReply && reply >= 0 ? this.items[reply].key : '';
     this.anchoredReplyKey = '';
     this.cachedReadingAnchor = '';
     this.restoreReadingPending = false;
@@ -6886,6 +6913,7 @@ export struct TaskPageContent {
     this.followScrollScheduled = false;
     this.followScrollTrailingRequested = false;
     if (this.readMessageListMounted && !this.paneResumePending && (this.items.length > 0 || this.queueBubbles.length > 0)) {
+      if (anchorReply && this.holdOrAnchorLatestReply()) return;
       this.listScroller.scrollToIndex(this.bottomSentinelListIndex(), animated, ScrollAlign.END);
     }
   }
@@ -9742,10 +9770,15 @@ export struct TaskPageContent {
   private sideChatLoadGeneration: number = 0;
   private sideChatClosed: boolean = false;
 
-  private async loadSideChats(): Promise<void> {
+  private async loadSideChats(cacheOnly: boolean = false): Promise<void> {
     const parent = this.session();
     if (!this.onSideList || !parent || !canUseSideChats(parent, this.deviceId)
       || (parent.source === 'side-chat' && !parent.sideChatPromoted)) return;
+    const cached = (): RemoteSession[] => AppServices.instance.tasks.getSessions(this.deviceId).filter((row: RemoteSession): boolean =>
+      row.source === 'side-chat' && row.parentSessionId === parent.id && row.status === 'active');
+    const initial = cached();
+    if (initial.length > 0 && !this.sideChatIds.length) this.onSideList(initial, this.sideChatSupportsChildId);
+    if (cacheOnly) return;
     const previous = new Set<string>(this.sideChatIds);
     const scope = this.presentationScope(), generation = ++this.sideChatLoadGeneration;
     const current = (): boolean => this.isCurrentPresentationScope(scope) && generation === this.sideChatLoadGeneration;
@@ -9753,7 +9786,8 @@ export struct TaskPageContent {
     try {
       const rows = await service.list(parent, scope.deviceId);
       if (!current()) return;
-      const added = this.sideChatIds.filter((id: string): boolean => !previous.has(id));
+      const added = this.sideChatIds.filter((id: string): boolean => !previous.has(id)
+        && !initial.some((row: RemoteSession): boolean => row.id === id));
       for (const id of added) {
         const child = AppServices.instance.tasks.findSessionById(id, scope.deviceId);
         if (child) rows.push(child);
@@ -9763,8 +9797,8 @@ export struct TaskPageContent {
     } catch (error) {
       if (!current()) return;
       try {
-        const rows = await service.pending(parent, scope.deviceId);
-        if (current() && rows.length > 0) this.onSideList(rows, this.sideChatSupportsChildId);
+        await service.pending(parent, scope.deviceId);
+        if (current()) this.onSideList(cached(), this.sideChatSupportsChildId);
       } catch (pendingError) {
         if (current()) uiToast(this.getUIContext(), this.v12String('v142_side_load_failed'));
       }
@@ -10500,7 +10534,7 @@ export struct TaskPageContent {
     if (item.phase === 'settling') return '已发送，正在同步…';
     if (item.phase === 'editing') return '正在编辑';
     if (item.phase === 'queued' || item.phase === 'paused') {
-      if (item.hold === 'stop') return this.v12String('v142_queue_stop_point', item.queueIndex);
+      if (item.hold === 'held' || item.hold === 'stop') return this.v12String('v142_automation_paused');
       if (item.hold === 'behind') return this.v12String('v142_queue_behind_stop', item.queueIndex);
     }
     if (item.phase === 'paused') return `队列 ${item.queueIndex} · 已暂停`;
@@ -10575,6 +10609,9 @@ export struct TaskPageContent {
             .width(13)
             .height(13)
             .color($r('app.color.text_tertiary'))
+        }
+        if (item.hold === 'held' || item.hold === 'stop') {
+          SymbolGlyph($r('sys.symbol.pause')).fontSize(uiFontSize(11)).fontColor([$r('app.color.text_tertiary')])
         }
         Text(this.pendingQueueStatusText(item))
           .fontSize(uiFontSize(11))
@@ -10705,8 +10742,13 @@ export struct TaskPageContent {
                 && !this.queueActionBlocked(), action: () => this.moveQueueItem(item.clientId, 1) })
             TaskQueueInlineAction({ label: '编辑', symbol: $r('sys.symbol.square_and_pencil'), cta: false,
               actionEnabled: !this.queueActionBlocked(), action: () => this.beginQueueEdit(item.clientId) })
+            if (item.hold === 'available' || item.hold === 'held') {
+              TaskQueueInlineAction({ label: this.v12String(item.hold === 'held' ? 'v131_continue' : 'v142_automation_pause'),
+                symbol: item.hold === 'held' ? $r('sys.symbol.play') : $r('sys.symbol.pause'), cta: false,
+                actionEnabled: !this.queueActionBlocked(), action: () => void this.changeQueueHold(item) })
+            }
             TaskQueueInlineAction({ label: '插话', symbol: $r('sys.symbol.arrow_up'), cta: true,
-              actionEnabled: this.sessionStreaming && !this.queueExecutionPaused && !this.queueActionBlocked(), action: () => this.steerQueueItem(item.clientId) })
+              actionEnabled: item.hold !== 'held' && item.hold !== 'stop' && this.sessionStreaming && !this.queueExecutionPaused && !this.queueActionBlocked(), action: () => this.steerQueueItem(item.clientId) })
           }
           if (!this.isCreateFailureBubble(item)) {
             TaskQueueInlineAction({ label: this.v12String('v143_ui_delete_message'), symbol: $r('sys.symbol.trash'), cta: false, danger: true,
@@ -10823,6 +10865,10 @@ export struct TaskPageContent {
             .layoutWeight(1)
         }
         .width('100%')
+      } else if (this.heldQueueCount > 0) {
+        Text(this.v12String('v165_queue_held_count', this.heldQueueCount))
+          .fontSize(uiFontSize(12))
+          .fontColor($r('app.color.text_secondary'))
       } else if (this.queuePauseBanner) {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.clock'))

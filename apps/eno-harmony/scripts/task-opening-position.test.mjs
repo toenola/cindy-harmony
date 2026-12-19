@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const dir = new URL('../entry/src/main/ets/pages/', import.meta.url)
 const source = readFileSync(new URL('TaskPage.ets', dir),'utf8')
-const methods = ['openingListIndex','followResizedTail','restoreWidthAnchor','mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon'].map(name => {
+const methods = ['openingListIndex','followResizedTail','restoreWidthAnchor','mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon','takeOverTailAfterSend','jumpToLatest'].map(name => {
   const i = source.indexOf('  private ' + name + '(')
   assert.notEqual(i,-1)
   return source.slice(i,source.indexOf('\n  }',i)+4)
@@ -143,7 +143,7 @@ test('latest-reply retries skip stale panes and can recover when either geometry
 })
 
 test('an accepted send stays at the tail past the old reply and anchors its own long reply', () => {
-  const helpers = scrollState.slice(scrollState.indexOf('export function replyQuestionIndex')).replaceAll('export ', '')
+  const helpers = scrollState.slice(scrollState.indexOf('export function latestTurnReplyIndex')).replaceAll('export ', '')
   const callbacks = []
   const Pane = Function('residentPaneAllowsPositioning', 'canFollowLatest', 'ScrollAlign', 'LengthMetrics',
     'setTimeout', 'FOLLOW_LATEST_RETRY_DELAYS',
@@ -166,6 +166,16 @@ test('an accepted send stays at the tail past the old reply and anchors its own 
   follow()
   assert.equal(sendTail.active, false)
   assert.deepEqual(moves.at(-1), [3, 'start'])
+  moves.length = 0
+  pane.readingPosition = {}
+  pane.items[3].body = 'long reply'
+  pane.items[3].orcaCard = null
+  pane.takeOverTailAfterSend('sent')
+  callbacks.splice(0).forEach(callback => callback())
+  assert.equal(sendTail.active, false)
+  assert.deepEqual(moves, [[3, 'start']])
+  pane.jumpToLatest()
+  assert.deepEqual(moves.at(-1), [4, 'end'])
 })
 
 test('a recycled question cannot pull a measured long answer to the bottom', () => {

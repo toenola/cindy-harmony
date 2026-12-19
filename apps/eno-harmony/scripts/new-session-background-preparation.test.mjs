@@ -14,13 +14,13 @@ class Session {id='';workspaceKind='dialogue';agentKind='cc';agentDeviceId='';pe
 function setup(){
  const events=[],projections=new Map(),app={auth:{sessionEpoch:1,isLoggedIn:true,getAccessToken:async()=> 'fake'}};
  const retry={candidate:async()=>({name:'photo'}),uploads:0};
- const Attachments=Function('RemoteImageRef','RemoteSerializedAttachment','AppServices','buildImageCandidate','uploadImage',code('core/attachments/NewSessionAttachments.ets')+';return NewSessionAttachments;')(Ref,FileRef,{instance:app},(...args)=>retry.candidate(...args),async()=>{retry.uploads++;return {url:'oss://retry'};});
+ const Attachments=Function('BackgroundUpload','RemoteImageRef','RemoteSerializedAttachment','AppServices','buildImageCandidate','uploadImage',code('core/attachments/NewSessionAttachments.ets')+';return NewSessionAttachments;')({cancel(){}},Ref,FileRef,{instance:app},(...args)=>retry.candidate(...args),async()=>{retry.uploads++;return {url:'oss://retry'};});
  const readStr=(r,k)=>typeof r[k]==='string'?r[k]:'';
- const Store=Function('RemoteSession','parseSession','DlError','DlChannels','readStr','safeErrorMessage','sessionTopic','setTimeout','clearTimeout',
+ const Store=Function('WorktreeTargetUnavailable','NewSessionAttachmentAccess','RemoteSession','parseSession','DlError','DlChannels','readStr','safeErrorMessage','sessionTopic','setTimeout','clearTimeout',
   code('core/tasks/NewSessionCreationStore.ets')+';return {NewSessionCreationStore,NewSessionCreationParams};')(
-  Session,row=>Object.assign(new Session(),row),class extends Error {},{MAKER_CREATE_SESSION:'create',SESSIONS_GET:'get'},readStr,e=>String(e.message??e),id=>id,()=>0,()=>{});
+  class extends Error{},class {token=()=>app.auth.getAccessToken();rememberImage=()=>{}},Session,row=>Object.assign(new Session(),row),class extends Error {},{MAKER_CREATE_SESSION:'create',SESSIONS_GET:'get'},readStr,e=>String(e.message??e),id=>id,()=>0,()=>{});
  const store=new Store.NewSessionCreationStore();
- const queue={seedOptimisticText:(device,session,text,images,id,replace,files)=>{
+ const queue={updateCreation(){},releaseFinishedCreation(){},creationRecord:()=>undefined,seedOptimisticText:(device,session,text,images,id,replace,files)=>{
    projections.set(id,{text,images,files});events.push(['preview',id,images[0]?.url]);
   },retry:async(device,id,client)=>{events.push(['enqueue',id,client]);},clearLocalFailure(){},
   discardProjection(){},takeDeferred:()=>[],enableDeferredDispatch(){},markLocalFailure(){},
@@ -35,7 +35,7 @@ function setup(){
   if(channel==='get')return {id:task.sessionId,workspaceKind:'dialogue',agentKind:'cc'};
  };
  let running;const actual=store.run.bind(store);store.run=(...args)=>(running=actual(...args));
- Object.assign(app,{newSessionCreations:store,inputQueue:queue,composerDrafts:{clear(){}},localAttachmentPreviews:{remember(){}},incomingComposer:null});
+ Object.assign(app,{client:store.client,newSessionCreations:store,inputQueue:queue,composerDrafts:{clear(){}},localAttachmentPreviews:{remember(){}},incomingComposer:null});
  const params=()=>{const p=new Store.NewSessionCreationParams();p.deviceId='pc';p.session.id='session';p.session.model='m';p.session.providerId='p';p.firstMessageClientId='first';p.firstMessageText='hello';p.createOptions={id:'session'};return p;};
  return {app,store,queue,events,projections,params,Attachments,Store,retry,done:()=>running};
 }
@@ -85,14 +85,19 @@ test('a host ignoring the advisory defer flag still creates once and receives th
 test('the actual send handler navigates without awaiting the old editor catalog',async()=>{
  const t=setup(),upload=gate(),img=image(upload),pageSource=source('pages/NewSessionPage.ets');
  const start=pageSource.indexOf('  private async send()'),method=pageSource.slice(start,pageSource.indexOf('\n  }',start)+4);
- const globals={NewSessionAttachments:t.Attachments,NewSessionCreationParams:t.Store.NewSessionCreationParams,
+ const globals={NewSessionCreationIntent:class{},CreationAttachmentFiles:class{},bindDurableCreation(){},NewSessionAttachments:t.Attachments,NewSessionCreationParams:t.Store.NewSessionCreationParams,
   NewSessionRuntimePreparation:class{validateOrdinary=async()=>{t.events.push(['runtime']);};},
   ModelRoutingContext:class{},AppServices:{instance:t.app},util:{generateRandomUUID:()=> 'session'},
   harmonyV12String:()=> 'preparation failed',serializeComposerDocument:d=>d,emptyComposerDocument:()=>({text:''}),
   NEW_SESSION_COMPOSER_DRAFT_ID:'new',MAX_COMPOSER_IMAGES:20,fastModeWireValue:()=>false};
  const Page=Function(...Object.keys(globals),stripTypeScriptTypes('class Page {'+method+'}')+';return Page')(...Object.values(globals));
+ t.app.newSessionWorktreeLedgerKey=()=> 'scope';
+ t.app.inputQueue.hasPersistedDocument=()=>true;
+ t.app.inputQueue.creationRecord=()=>t.events.some(e=>e[0]==='enqueue') ? {firstAccepted:true} : {item:{clientId:'first'}};
+ t.store.createAndEnqueue=async()=>undefined;
+ t.Attachments.prototype.copyForCreation=async function(){return this;};
  t.app.inputQueue.createDocumentClientId=()=> 'first';
- const page=Object.assign(new Page(),{input:'hello',incomingRestored:true,selectedDeviceId:'pc',selectedAgentKind:'claude-code',
+ const page=Object.assign(new Page(),{inputSession:{advance:()=>1},pageActive:true,input:'hello',incomingRestored:true,selectedDeviceId:'pc',selectedAgentKind:'claude-code',
   composerImages:[img],fileQueue:{files:[],swapTray(){}},runtimeDefaultsSettled:true,runtimeCatalogReady:true,devices:[],
   runtimeLoadGeneration:1,workspaceKind:'dialogue',remoteAgentCatalogList:[],selectedRouteId:'',selectedRouteDevice:'',routingSnapshot:{catalog:null},
   voiceRun:{clearRecovery(){}},runtimeCatalogScope:'scope',newSessionDocument:{text:'hello'},
@@ -144,10 +149,10 @@ test('cancelling while a manual image retry is preprocessing prevents its upload
  const t=setup(),g=gate(),img={uri:'file://picked',name:'kept-name',status:'failed',ref:null,uploadTask:Promise.resolve()};
  const attachments=new t.Attachments('pc',[img],[]);attachments.failureText='failed';
  t.app.auth.getAccessToken=async()=>null;
- await assert.rejects(attachments.prepare(()=>true));
+ await assert.rejects(attachments.prepare(()=>true,t.store.attachmentAccess));
  t.app.auth.getAccessToken=async()=> 'fake';
  t.retry.candidate=()=>g.promise;
- let current=true;const retry=attachments.prepare(()=>current);await Promise.resolve();await Promise.resolve();
+ let current=true;const retry=attachments.prepare(()=>current,t.store.attachmentAccess);await Promise.resolve();await Promise.resolve();
  current=false;g.resolve({name:'derived'});await retry;assert.equal(t.retry.uploads,0);
 });
 test('a failed pre-claim creation prepares a new runtime ticket on retry and cancels retained tickets on disposal',async()=>{
@@ -178,10 +183,10 @@ test('first preparation retries already-failed attachments and persists uploaded
 test('the actual outbox attachment replacement preserves document metadata and atomically writes remote refs',()=>{
  const source=readFileSync(new URL('core/messages/InputQueueStore.ets',root),'utf8');
  const start=source.indexOf('  updateReservedAttachments('),body=source.slice(start,source.indexOf('\n  }',start)+4);
- const Page=Function('recordOrEmpty','readStr',stripTypeScriptTypes('class Queue{'+body+'}')+';return Queue;')(r=>r,(r,k)=>r[k]);
+ const Page=Function('readObj','recordOrEmpty','readStr',stripTypeScriptTypes('class Queue{'+body+'}')+';return Queue;')((r,k)=>r[k]??{},r=>r,(r,k)=>r[k]);
  let disk={clientId:'first',text:'hello',persistedContent:JSON.stringify({text:'hello',quotesEncoded:true,images:[{url:'file://old'}]})};
  const outbox={forSession:()=>[{item:disk,sendStarted:false}],put:(device,session,raw)=>{disk=JSON.parse(JSON.stringify(raw));}};
- const queue=Object.assign(new Page(),{outbox:()=>outbox,writeQueuedAttachments:(raw,chat,persisted,id,images,files)=>{raw.images=images;persisted.images=images;persisted.files=files;}});
+ const queue=Object.assign(new Page(),{deferredBySession:new Map(),outbox:()=>outbox,writeQueuedAttachments:(raw,chat,persisted,id,images,files)=>{raw.images=images;persisted.images=images;persisted.files=files;}});
  queue.updateReservedAttachments('pc','session','first',[{url:'oss://ready'}],[]);
  const restored=JSON.parse(disk.persistedContent);assert.equal(restored.images[0].url,'oss://ready');assert.equal(restored.quotesEncoded,true);assert.equal(disk.text,'hello');
 });

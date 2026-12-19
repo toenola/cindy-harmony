@@ -7,7 +7,7 @@ import { SerializedComposerDocument } from '../main/ets/core/messages/ComposerDo
 import { TeammateRoster } from '../main/ets/core/tasks/TeammateRoster';
 import { RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import {
-  QueueEditLease, InputQueueStore, parseInputProjection, parseQueuedInputItem, pendingQueueBubbleRenderKey, queuedInputDisplayText,
+  allHeldCount, QueueEditLease, InputQueueStore, parseInputProjection, parseQueuedInputItem, pendingQueueBubbleRenderKey, queuedInputDisplayText,
 } from '../main/ets/core/messages/InputQueueStore';
 import {
   readUsageLimitWait, shouldShowUsageLimitWait, usageLimitWaitCancelUnsupported,
@@ -151,7 +151,7 @@ class UsageWaitQueueClient extends DlClient {
       if (this.removeFailure !== undefined) return Promise.reject(this.removeFailure);
       return this.delayedRemove?.promise ?? Promise.resolve(this.projectionResponse);
     }
-    if (options.channel === 'maker:input:resume'
+    if (options.channel === 'maker:input:set-hold' || options.channel === 'maker:input:resume'
       || options.channel === 'maker:input:stop'
       || options.channel === 'maker:input:clear-error'
       || options.channel === 'maker:input:retry-last-error') return Promise.resolve(this.projectionResponse);
@@ -249,6 +249,28 @@ export default function v132QueueTests(): void {
       const result = await store.confirmPendingDeletion(intent, (): boolean => true);
       expect(result).assertEqual('submitted');
       expect(JSON.stringify(client.calls[0].args)).assertEqual('["session",null,{"unsentInput":{"action":"delete","clientId":"held","generation":"new"}}]');
+    });
+
+    it('only changes the selected hold on capable computers and counts a fully held queue', 0, async () => {
+      const client = new UsageWaitQueueClient(), store = new InputQueueStore();
+      store.attach(client);
+      const raw = queueProjection('session', 0, '') as Record<string, Object>;
+      const first = queuedRow('{"clientId":"one","held":true}');
+      raw['pendingQueue'] = [first, queuedRow('{"clientId":"two"}')];
+      store.handleProjectionPush(raw, 'device');
+      await store.setHold('device', 'session', 'one', false);
+      expect(client.calls.length).assertEqual(0);
+      raw['queueHoldPerMessage'] = true;
+      store.handleProjectionPush(raw, 'device');
+      expect(store.getBubbles('session', 'device').map(row => row.hold).join(',')).assertEqual('held,available');
+      expect(allHeldCount(store.getProjection('session', 'device'))).assertEqual(0);
+      raw['pendingQueue'] = [first, queuedRow('{"clientId":"two","held":true}')];
+      client.projectionResponse = queueResponse(raw);
+      await store.setHold('device', 'session', 'two', true);
+      expect(JSON.stringify(client.calls[0].args)).assertEqual('["session","two"]');
+      expect(allHeldCount(store.getProjection('session', 'device'))).assertEqual(2);
+      await store.setHold('device', 'session', 'one', false);
+      expect(JSON.stringify(client.calls[1].args)).assertEqual('["session",null,{"releaseClientId":"one"}]');
     });
 
     // #9064 / unit: only the host-marked boundary and its successors wait, even though queuePaused is false.

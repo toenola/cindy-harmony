@@ -16,6 +16,11 @@ export class VoiceDraftRange {
     return { dictionary: [], history: [], beforeCursor: this.beforeCursor, afterCursor: this.afterCursor };
   }
 
+  static appendTo(current: string): VoiceDraftRange {
+    const base = current.trim() ? current + (/\s$/.test(current) ? '' : '\n') : '';
+    return new VoiceDraftRange(base, base.length, base.length);
+  }
+
   insertionStart(text: string): number {
     return this.beforeCursor.length + (/[a-z0-9]$/i.test(this.beforeCursor) && /^[a-z0-9]/i.test(text) ? 1 : 0);
   }

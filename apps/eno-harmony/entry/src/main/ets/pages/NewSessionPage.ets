@@ -1,3 +1,4 @@
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ComposerInputSession } from '../core/messages/ComposerInputSession';
 import { BackgroundUpload } from '../core/attachments/BackgroundUpload';
 import { RelayRoute } from '../core/device-link/RelayRoute';
@@ -155,7 +156,7 @@ import {
   newSessionDraftPref,
   newSessionRuntimeCanCreate,
   normalizeRemoteDirectoryDrives,
-  pickNewSessionRuntime,
+  hostDraftRuntimeFromDefaults, pickNewSessionRuntime,
   readNewSessionRuntimeDefaults,
   runtimeDefaultsScope,
   shouldRetryRemoteBrowseDrives,
@@ -511,6 +512,10 @@ export struct NewSessionPageContent {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     if (!context || !current()) return;
     const original = this.input;
+    const revision = this.newSessionInputRevision;
+    const images = this.composerImages;
+    const files = this.composerFiles;
+    let changed = false;
     const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
     const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
       known ? this.voiceSelectionEnd : original.length);
@@ -543,9 +548,11 @@ export struct NewSessionPageContent {
             this.voiceRun.offerUndo(insertion.draft, insertion.start, state.transcript, insertion.refinedText, current);
           }
         }
-        if (send && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
+        if (send && !changed && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
       }, (text: string): void => {
-        const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
+        changed = this.input !== original || revision !== this.newSessionInputRevision
+          || images !== this.composerImages || files !== this.composerFiles;
+        const replacement = changed ? VoiceDraftRange.appendTo(this.input) : range;
         const beforeVoiceInsert = this.input;
         const result = replacement.insert(text);
         this.applyNewSessionInput(result);
@@ -667,6 +674,7 @@ export struct NewSessionPageContent {
       this.restoreEditTarget(editDraft);
       this.workspaceKind = editDraft.workspaceKind === 'project' ? 'project' : 'dialogue';
       this.workingDir = editDraft.workingDir;
+      this.recoveredCollab = editDraft.collabDraft ? editDraft : null;
       this.applyNewSessionInput(editDraft.text);
       this.voiceDictation = editDraft.voiceDictation;
       this.composerImages = this.editDraftImages(editDraft.images, editDraft.attachments !== null);
@@ -1159,8 +1167,9 @@ export struct NewSessionPageContent {
       || this.preserveWorkspaceDraft || this.pendingEditDraft !== null
       || AppServices.instance.auth.cacheAccountId !== owner) return;
     const preferences = AppServices.instance.newSessionPreferences.read();
-    if (preferences.workspaceKind.length === 0) return;
-    this.workspaceKind = preferences.workspaceKind === 'project' ? 'project' : 'dialogue';
+    const kind = preferences.workspaceKindByDevice[this.selectedDeviceId] ?? preferences.workspaceKind;
+    if (kind.length === 0) return;
+    this.workspaceKind = kind === 'project' ? 'project' : 'dialogue';
     this.workingDir = preferences.workingDirByDevice[this.selectedDeviceId] ?? '';
   }
 
@@ -1192,8 +1201,9 @@ export struct NewSessionPageContent {
       this.incomingGeneration++; this.incomingConsumedKey = ''; this.incomingDelivery = null;
       if (this.pendingEditDraft === null && !this.preserveWorkspaceDraft) {
         const preferences = AppServices.instance.newSessionPreferences.read();
-        if (preferences.workspaceKind.length > 0) {
-          this.workspaceKind = preferences.workspaceKind === 'project' ? 'project' : 'dialogue';
+        const kind = preferences.workspaceKindByDevice[nextDeviceId] ?? preferences.workspaceKind;
+        if (kind.length > 0) {
+          this.workspaceKind = kind === 'project' ? 'project' : 'dialogue';
           this.workingDir = preferences.workingDirByDevice[nextDeviceId] ?? '';
         }
       }
@@ -2118,6 +2128,7 @@ export struct NewSessionPageContent {
   }
 
   private canSend(): boolean {
+    if (this.collabDraft && !this.collabAllowed) return false;
     if (this.creating || !this.incomingRestored || this.incomingBusy || this.incomingBlocked || !this.incomingDraftMatchesTarget() || this.pickingImages || this.pickingFiles) return false;
     const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
     const plugin = this.selectedPickerPlugin();
@@ -3000,7 +3011,28 @@ export struct NewSessionPageContent {
     this.capabilityLease.begin(JSON.stringify([AppServices.instance.catalogOwnerScope, scope]));
     if (!sameScope) this.providerLease.clear();
     this.composerToolbarReady = sameScope && this.capabilityLease.retain();
-    if (!sameScope) this.resetRuntimeDefaults();
+    const storage = AppServices.instance.privateClientStorage;
+    const cacheKey = 'new.runtime.' + runtimeDefaultsScope(RelayRoute.instance.cacheScope(
+      AppServices.instance.auth.cacheAccountId), deviceId, agent);
+    let cached: NewSessionRuntime | null = null;
+    if (!sameScope) {
+      this.resetRuntimeDefaults();
+      if (deviceId && !this.pendingEditDraft && !this.runtimeChoices.read(scope)) {
+        const raw = await storage.get(cacheKey, '').catch((): string => '');
+        if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope) return;
+        if (raw && this.runtimeModelTouchedGeneration !== generation) {
+          try { cached = hostDraftRuntimeFromDefaults(JSON.parse(raw) as Object); }
+          catch {}
+          if (cached) {
+            this.model = cached.model;
+            this.providerId = cached.providerId;
+            this.effort = cached.effort;
+            this.fastMode = cached.fastMode;
+            this.fastModeTier = cached.fastModeTier;
+          }
+        }
+      }
+    }
     if (!this.canCreateOnDevice(deviceId) || AppServices.instance.client.getStatus() !== 'online') {
       this.catalogWasOffline = true;
       this.runtimeToolbarLoadActive = false;
@@ -3048,18 +3080,27 @@ export struct NewSessionPageContent {
 
       this.planModeNative = this.capabilityHasNativePlan(capabilities);
       this.planModeSupported = this.planModeNative || this.capabilityHasLegacyPlan(capabilities);
+      let defaultsReceived = false;
       const hostRuntime = await readNewSessionRuntimeDefaults(
         async (): Promise<Object | undefined> => {
           const defaultsOptions = new DlInvokeOptions();
           defaultsOptions.channel = 'maker:get-new-maker-defaults';
           defaultsOptions.args = [agent];
-          return unwrapInvokeResult(await AppServices.instance.client.invoke(deviceId, defaultsOptions));
+          defaultsReceived = false;
+          const result = unwrapInvokeResult(await AppServices.instance.client.invoke(deviceId, defaultsOptions));
+          defaultsReceived = true;
+          return result;
         },
         (): boolean => this.runtimeRequestIsCurrent(deviceId, agent, generation),
         (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 1500)),
       );
       if (!this.runtimeRequestIsCurrent(deviceId, agent, generation)) return;
-      const preferredRuntime = this.runtimeChoices.read(scope) ?? hostRuntime;
+      if (owner !== AppServices.instance.moduleScope) return;
+      if (defaultsReceived && (sameScope || !hostRuntime || JSON.stringify(cached) !== JSON.stringify(hostRuntime))) {
+        const write = hostRuntime ? storage.set(cacheKey, JSON.stringify(hostRuntime)) : storage.remove(cacheKey);
+        void write.catch((): void => { hilog.warn(0x0000, 'CindyPreferences', 'runtime preference write failed'); });
+      }
+      const preferredRuntime = this.runtimeChoices.read(scope) ?? (defaultsReceived ? hostRuntime : cached);
       if (this.runtimeModelTouchedGeneration !== generation && preferredRuntime !== null) {
         this.model = preferredRuntime.model;
         this.providerId = preferredRuntime.providerId;
@@ -3303,15 +3344,19 @@ export struct NewSessionPageContent {
   @State private collabDraft: OrcaWorkerDraft | undefined = undefined;
   @State private collabAllowed: boolean = false;
   private collabKey: string = '';
+  private recoveredCollab: NewSessionEditDraft | null = null;
 
   private async probeCollab(): Promise<void> {
     const device = this.selectedDeviceId;
     const agent = this.selectedAgentKind;
     const cwd = this.workspaceKind === 'project' ? this.workingDir.trim() : '';
     const key = JSON.stringify([AppServices.instance.moduleScope, device, agent, cwd, this.workspaceKind]);
-    if (this.collabKey === key) return;
+    if (this.collabKey === key && !this.recoveredCollab) return;
     this.collabKey = key;
-    this.collabDraft = undefined;
+    const recovered = this.recoveredCollab;
+    this.collabDraft = recovered && recovered.deviceId === device && recovered.workspaceKind === this.workspaceKind
+      && (this.workspaceKind === 'dialogue' || recovered.workingDir.trim() === cwd) ? recovered.collabDraft : undefined;
+    if (device) this.recoveredCollab = null;
     this.collabForm = false;
     this.collabAllowed = false;
     const current = (): boolean => this.pageActive && key === this.collabKey;
@@ -3623,6 +3668,7 @@ export struct NewSessionPageContent {
         if (worktreeContext === undefined) throw new Error('NEW_SESSION_STORAGE_UNAVAILABLE');
         const intent = new NewSessionCreationIntent();
         intent.orcaEnable = params.orcaEnable;
+        if (params.orcaEnable) intent.collabDraft = this.collabDraft;
         intent.session = params.session; intent.createOptions = params.createOptions; intent.planModeArm = params.planModeArm;
         intent.routeId = selectedRoute; intent.routeEffort = routeContext.effort;
         intent.routeFastMode = routeContext.fastMode; intent.keptModelName = keptModelName;
@@ -3879,7 +3925,7 @@ export struct NewSessionPageContent {
       onDisappear: (): void => {
         if (this.openCollabAfterDismiss) {
           this.openCollabAfterDismiss = false;
-          this.collabForm = this.collabAllowed;
+          this.collabForm = this.collabAllowed || !!this.collabDraft;
         } else {
           this.restoreComposerFocusAfterSheetDisappear();
         }
@@ -4496,7 +4542,7 @@ export struct NewSessionPageContent {
           .padding({ left: 16, right: 16, top: 8, bottom: 8 })
         }
 
-        if (this.collabAllowed) {
+        if (this.collabAllowed || this.collabDraft) {
           Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
           this.contextActionRow($r('sys.symbol.person_line_turn_down_right_person'), this.taskCopy('v138_collaboration'), () => {
             if (this.creating) return;

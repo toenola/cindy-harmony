@@ -98,6 +98,9 @@ export function pickNewSessionRuntime(
   if (selected === undefined) {
     const primary = usable.filter((option: ComposerModelOption): boolean =>
       option.providerId !== 'xai' && !option.fallbackOnlyDefaultProvider);
+    if (preferred && preferred.model && !primary.length && usable.length > 0
+      && usable.every((option: ComposerModelOption): boolean => option.providerId !== preferred.providerId)
+      && !models.some((option: ComposerModelOption): boolean => option.id === preferred.model)) return preferred;
     const defaults = primary.length > 0 ? primary : usable;
     selected = preferred === null ? resolveNewSessionDefaultModel(defaults, agent) ?? defaults[0] : defaults[0];
   }

@@ -1,9 +1,11 @@
+import { OrcaWorkerDraft } from './OrcaWorkerCreation';
 import { WorktreeReservation, WorktreeUnavailableReason } from './NewSessionWorktree';
 import { RemoteSession, parseSession, readStr, recordOrEmpty } from './TaskModels';
 
 export class NewSessionCreationIntent {
   session: RemoteSession = new RemoteSession();
   orcaEnable?: Record<string, Object>;
+  collabDraft?: OrcaWorkerDraft;
   collabApplied: boolean = false;
   createOptions: Record<string, Object> = {};
   planModeArm: boolean = false;
@@ -31,6 +33,7 @@ export function readNewSessionCreationIntent(text: string, sessionId: string): N
     intent.session = parseSession(session);
     intent.createOptions = options;
     if (row['orcaEnable']) intent.orcaEnable = recordOrEmpty(row['orcaEnable']);
+    if (intent.orcaEnable && row['collabDraft']) intent.collabDraft = row['collabDraft'] as OrcaWorkerDraft;
     intent.collabApplied = row['collabApplied'] === true;
     intent.planModeArm = row['planModeArm'] === true;
     intent.routeId = readStr(row, 'routeId'); intent.routeEffort = readStr(row, 'routeEffort');

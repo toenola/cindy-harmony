@@ -40,6 +40,15 @@ function modelOption(model: string, providerId: string = ''): ComposerModelOptio
 
 export default function v132DefaultsTest(): void {
   describe('V132Defaults', () => {
+    it('retains the host choice when only a fallback provider has loaded', 0, () => {
+      const preferred = new NewSessionRuntime();
+      preferred.model = 'saved';
+      preferred.providerId = 'source';
+      const runtime = pickNewSessionRuntime('pi', preferred, [modelOption('grok', 'xai')], new Map<string, boolean>());
+      expect(runtime.model).assertEqual('saved');
+      expect(runtime.providerId).assertEqual('source');
+    });
+
     it('only uses Grok as an automatic fallback, but preserves an explicit Grok choice', 0, (): void => {
       const grok = modelOption('grok', 'xai');
       grok.newSessionDefaultAgents = ['pi'];

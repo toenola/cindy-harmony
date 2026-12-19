@@ -5398,6 +5398,8 @@
       "name": "v142_rewind_batch_preview_unavailable",
       "value": "No se puede leer todo el lote de mensajes por ahora. Vuelve a previsualizarlo antes de revertir."
     },
+    {"name": "v165_queue_update_failed", "value": "No se pudo actualizar la cola. Vuelve a intentarlo."},
+    {"name": "v165_queue_held_count", "value": "%d en pausa"},
     {
       "name": "v142_queue_stop_point",
       "value": "Cola %d · envíos en pausa a partir de este mensaje"

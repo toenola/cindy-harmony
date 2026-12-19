@@ -1,3 +1,4 @@
+import { OrcaWorkerDraft } from './OrcaWorkerCreation';
 import { applyInputLanguage } from '../messages/InputLanguage';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { NewSessionCreationIntent, readNewSessionCreationIntent } from './NewSessionCreationIntent';
@@ -170,6 +171,7 @@ class NewSessionExactProbeResult {
 
 /** create-failed 返回新建页时的一次性草稿；不落盘，也不改变远端状态。 */
 export class NewSessionEditDraft {
+  collabDraft?: OrcaWorkerDraft;
   voiceDictation: boolean = false;
   attachments: NewSessionAttachments | null = null;
   deviceId: string = '';
@@ -630,6 +632,7 @@ export class NewSessionCreationStore {
     additionalFiles: RemoteSerializedAttachment[],
   ): void {
     const draft = new NewSessionEditDraft();
+    if (!task.params.intent?.collabApplied) draft.collabDraft = task.params.intent?.collabDraft;
     draft.attachments = task.params.attachments;
     draft.deviceId = task.deviceId;
     draft.agentKind = task.session.agentKind === 'cc' ? 'claude-code' : task.session.agentKind;

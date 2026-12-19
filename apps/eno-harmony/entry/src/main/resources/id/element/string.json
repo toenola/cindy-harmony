@@ -5398,6 +5398,8 @@
       "name": "v142_rewind_batch_preview_unavailable",
       "value": "Seluruh kelompok pesan belum dapat dibaca. Tampilkan pratinjau lagi sebelum membatalkan."
     },
+    {"name": "v165_queue_update_failed", "value": "Antrean gagal diperbarui. Coba lagi."},
+    {"name": "v165_queue_held_count", "value": "%d dijeda"},
     {
       "name": "v142_queue_stop_point",
       "value": "Antrean %d · pengiriman dijeda mulai dari pesan ini"

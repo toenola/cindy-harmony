@@ -5398,6 +5398,8 @@
       "name": "v142_rewind_batch_preview_unavailable",
       "value": "暂时读不到整批消息，请重新预览后再回退。"
     },
+    {"name": "v165_queue_update_failed", "value": "队列未更，请再试"},
+    {"name": "v165_queue_held_count", "value": "已停 %d 则"},
     {
       "name": "v142_queue_stop_point",
       "value": "队列 %d · 从这条起暂停发送"

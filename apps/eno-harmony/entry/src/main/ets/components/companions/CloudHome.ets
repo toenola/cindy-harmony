@@ -230,6 +230,7 @@ export struct CloudHistory {
   private scroller: Scroller = new Scroller();
   private firstPage: boolean = true;
   private before: string = '';
+  private clearedAtMs: number = 0;
   private room: string = '';
   aboutToAppear(): void { void this.load(); }
   private textFor(msg: ChatMessage): string {
@@ -264,13 +265,18 @@ export struct CloudHistory {
       }
       if (!this.room) this.room = await api.companionRoom(this.actorId, this.actor.name);
       if (cloud.store !== store) return;
+      const boundary = this.before ? Promise.resolve(this.clearedAtMs) : api.companionClearBoundary(this.actorId);
       const items = await api.messages(this.room, '', this.before);
+      const clearedAt = await boundary;
       if (cloud.store !== store) return;
-      this.rows = mergeChatMessages(this.rows, items).filter((msg: ChatMessage) =>
+      this.clearedAtMs = clearedAt;
+      const merged = mergeChatMessages(this.rows, items);
+      const visible = merged.filter((msg: ChatMessage): boolean => !(Date.parse(msg.createdAt) <= clearedAt));
+      this.rows = visible.filter((msg: ChatMessage) =>
         !msg.deleted && !msg.threadRootId && msg.origin !== 'system' &&
         (!!this.textFor(msg) || msg.content.some((block: ChatBlock) => !!block.mediaId)))
         .sort((a: ChatMessage, b: ChatMessage) => (Date.parse(a.createdAt) - Date.parse(b.createdAt)) || 0);
-      this.more = items.length === 100;
+      this.more = items.length === 100 && visible.length === merged.length;
       if (this.more) this.before = items[items.length - 1].seq;
     } catch { this.failed = true; }
     finally { this.busy = false; }

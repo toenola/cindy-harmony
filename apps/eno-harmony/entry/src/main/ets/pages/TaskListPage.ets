@@ -11,7 +11,7 @@ import { TaskArchiveUndoNotice } from '../components/TaskArchiveUndoNotice';
 import { VoiceCallPanel } from '../components/VoiceCallPanel';
 import { TaskTagDots, TaskTagShortcuts } from '../components/TaskTagsPanel';
 import { TaskSnoozePanel } from '../components/TaskSnoozePanel';
-import { OfflineInboxStore } from '../core/tasks/OfflineInboxStore';
+import { OfflineInboxStore, inboxActivityChanged } from '../core/tasks/OfflineInboxStore';
 import { TaskTag } from '../core/tasks/homeActions';
 import { acceptTags, tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { changeProjectArchive } from '../components/projects/ProjectActions';
@@ -4748,6 +4748,7 @@ struct TaskListPage {
     const app = AppServices.instance, device = entry.deviceId, id = entry.session.id, scope = app.moduleScope;
     const current = (): boolean => this.pageActive && scope === app.moduleScope;
     const session = app.tasks.findSessionById(id, device) ?? entry.session;
+    const activity = app.tasks.getLiveActivity(id, device);
     const pending = this.inboxGroups().find((section: InboxSection): boolean => section.id === 'pending')?.rows ?? [];
     const index = pending.findIndex((row: TaskListEntry): boolean => row.key === entry.key);
     const following = index >= 0 ? pending.slice(index + 1) : [];
@@ -4763,7 +4764,7 @@ struct TaskListPage {
         await this.offlineInbox.snooze(device, id, until, current);
       } else if (session.pinnedAt || this.follows.has(entry.key) || this.follows.has(session.canonicalDeviceId + ':' + id)
         || (session.orcaRole === 'lead' && await this.offlineInbox.leadBound(device, id, current))) {
-        await this.offlineInbox.markRead(device, id, session, current);
+        await this.offlineInbox.markRead(device, id, session, current, () => activity === app.tasks.getLiveActivity(id, device));
       } else {
         const patch = new SessionMetaPatch(); patch.status = 'archived'; patch.pinnedAt = null;
         if (!current() || !await this.commitSessionPatch(entry, patch)) return;
@@ -4773,6 +4774,11 @@ struct TaskListPage {
       const next = following.find((row: TaskListEntry): boolean => !this.completing.includes(row.key));
       if (current() && advance && next && completes && !stays) this.setSelectedTask(next.deviceId, next.session.id, '');
     } catch (err) {
+      if (current() && completes && inboxActivityChanged(err as Error)) {
+        void app.tasks.loadSessions(device);
+        uiToast(this.getUIContext(), this.v12String('v160_action_new_activity'));
+        return;
+      }
       if (current()) uiToast(this.getUIContext(), this.v12String(action === 'complete' ? 'v160_action_failed' : 'v160_action_snoozeFailed'));
     } finally {
       if (!completes) {

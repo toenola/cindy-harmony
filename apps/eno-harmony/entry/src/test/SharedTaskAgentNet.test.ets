@@ -136,7 +136,7 @@ export default function sharedTaskAgentNetTests(): void {
     });
     it('socket_delete_delegates_only_to_its_ready_scoped_connection_and_stops_after_scope_change', 0, async () => {
       const state = new AgentFixture(), opened = new Gate(), callbacks = new WsCallbacks(); let current = true;
-      const socket = new AgentNetSharingSocket(state.ports(), nativeConfig(), (): boolean => current);
+      const socket = new AgentNetSharingSocket(state.ports(), nativeConfig(), (): boolean => current, new Map<string, number>());
       callbacks.onOpen = (): void => { opened.release(); }; socket.setCallbacks(callbacks); socket.connect('', {}); await opened.promise;
       await socket.deleteMedia(rawMediaKey()); expect(state.bridge.connection.deleted.length).assertEqual(1);
       current = false; let rejected = false; try { await socket.deleteMedia(rawMediaKey()); } catch { rejected = true; }
@@ -182,13 +182,13 @@ export default function sharedTaskAgentNetTests(): void {
     });
     it('socket_bridge_failure_closes_native_before_reporting_failed_connection', 0, async () => {
       const state = new AgentFixture(); state.bridge.failed = true;
-      const socket = new AgentNetSharingSocket(state.ports(), nativeConfig(), (): boolean => true), callbacks = new WsCallbacks(), ended = new Gate();
+      const socket = new AgentNetSharingSocket(state.ports(), nativeConfig(), (): boolean => true, new Map<string, number>()), callbacks = new WsCallbacks(), ended = new Gate();
       callbacks.onClose = (): void => { ended.release(); }; socket.setCallbacks(callbacks); socket.connect('', {});
       await ended.promise; expect(state.native.destroyed).assertTrue(); socket.close();
     });
     it('closing_socket_during_bridge_creation_releases_native_and_rejects_late_ready', 0, async () => {
       const state = new AgentFixture(); state.bridge.delay = new Gate();
-      const socket = new AgentNetSharingSocket(state.ports(), nativeConfig(), (): boolean => true), callbacks = new WsCallbacks(); let opened = false;
+      const socket = new AgentNetSharingSocket(state.ports(), nativeConfig(), (): boolean => true, new Map<string, number>()), callbacks = new WsCallbacks(); let opened = false;
       callbacks.onOpen = (): void => { opened = true; }; socket.setCallbacks(callbacks); socket.connect('', {});
       await state.bridge.started.promise; socket.close(); expect(state.native.destroyed).assertTrue();
       state.bridge.delay.release(); await state.bridge.connection.closedSignal.promise;

@@ -6,6 +6,7 @@ import { readStr, recordOrEmpty } from './TaskModels';
 
 export class NewSessionPreferences {
   workspaceKind: string = '';
+  workspaceKindByDevice: Record<string, string> = {};
   workingDirByDevice: Record<string, string> = {};
 }
 
@@ -15,6 +16,11 @@ export function parseNewSessionPreferences(raw: string): NewSessionPreferences {
     const record = recordOrEmpty(JSON.parse(raw) as Object);
     const kind = readStr(record, 'workspaceKind');
     if (kind === 'project' || kind === 'dialogue') result.workspaceKind = kind;
+    const kinds = recordOrEmpty(record['workspaceKindByDevice']);
+    for (const device of Object.keys(kinds)) {
+      const value = readStr(kinds, device);
+      if (value === 'dialogue' || value === 'project') result.workspaceKindByDevice[device] = value;
+    }
     const dirs = recordOrEmpty(record['workingDirByDevice']);
     for (const deviceId of Object.keys(dirs)) {
       const path = dirs[deviceId];
@@ -85,6 +91,7 @@ export class NewSessionPreferenceStore {
     if (this.owner.length === 0 || (kind !== 'dialogue' && kind !== 'project')) return;
     this.editRevision += 1;
     this.current.workspaceKind = kind;
+    if (deviceId) this.current.workspaceKindByDevice[deviceId] = kind;
     if (deviceId.length > 0 && kind === 'project' && path.trim().length > 0) {
       this.current.workingDirByDevice[deviceId] = path;
     }

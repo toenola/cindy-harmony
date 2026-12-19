@@ -2010,7 +2010,7 @@ function buildLinearRenderItems(
         items.push(dispatch);
         continue;
       }
-      if (isAgentTaskToolName(tool.toolName)) {
+      if (isAgentTaskToolName(tool.toolName) && isSubagentCall(tool, m, taskUpdates)) {
         flushTools();
         const task = new RenderToolItem();
         task.toolUseId = tool.toolUseId;
@@ -2413,7 +2413,7 @@ export function buildRenderItems(
   const presentAgentIds = new Set<string>();
   let hasAgent = false;
   for (let i = 0; i < messages.length; i++) {
-    if (!isRawAgentToolUse(messages[i])) continue;
+    if (!isRawAgentToolUse(messages[i], taskUpdates)) continue;
     hasAgent = true;
     const id = rawToolUseId(messages[i]);
     if (id.length > 0) presentAgentIds.add(id);
@@ -2472,8 +2472,16 @@ function rawToolUseId(message: RemoteMessage): string {
   return '';
 }
 
-function isRawAgentToolUse(message: RemoteMessage): boolean {
-  return message.role === 'tool_use' && parseToolUse(message).toolName === 'Agent';
+function isSubagentCall(tool: ToolUseInfo, message: RemoteMessage, updates?: Map<string, AgentTaskUpdate>): boolean {
+  const hints = tool.hints;
+  return (!hints.kind && hints.path === undefined && !hints.machineName)
+    || findAgentTaskUpdate(updates, tool.toolUseId, message.clientId || message.id) !== undefined;
+}
+
+function isRawAgentToolUse(message: RemoteMessage, updates?: Map<string, AgentTaskUpdate>): boolean {
+  if (message.role !== 'tool_use') return false;
+  const tool = parseToolUse(message);
+  return tool.toolName === 'Agent' && isSubagentCall(tool, message, updates);
 }
 
 function compareRemoteMessages(left: RemoteMessage, right: RemoteMessage): number {
@@ -2528,7 +2536,7 @@ function buildSubagentLevel(
   };
   for (let i = 0; i < level.length; i++) {
     const message = level[i];
-    if (isRawAgentToolUse(message) && depth < MAX_SUBAGENT_NEST_DEPTH) {
+    if (isRawAgentToolUse(message, taskUpdates) && depth < MAX_SUBAGENT_NEST_DEPTH) {
       flushRun();
       out.push(buildSubagentGroup(
         message, byParent, resultMeta, streaming, taskUpdates, depth, consumed,

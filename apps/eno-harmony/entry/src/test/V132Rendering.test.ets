@@ -89,6 +89,16 @@ export default function v132RenderingTests() {
       expect(late.status).assertEqual('loading');
       expect(remoteMediaResolveReady(late, retry.generation, 'original').resolvedUrl).assertEqual('original');
     });
+    it('keeps ordinary ACP Task and Agent calls in the tool timeline', 0, () => {
+      const task = renderingRecord('{"toolUseId":"t","toolName":"Task","acpKind":"think","input":{}}');
+      const agent = renderingRecord('{"toolUseId":"a","toolName":"Agent","acpLocations":[],"input":{}}');
+      const rows = buildRenderItems([renderingMessage('t', 'tool_use', task), renderingMessage('a', 'tool_use', agent)]);
+      expect(rows.length).assertEqual(1);
+      expect(rows[0].type).assertEqual('work_group');
+      const children = (rows[0] as RenderWorkGroupItem).children;
+      expect(renderingTypes(children)).assertEqual('tool_group');
+    });
+
     // 测试价值：真实 buildRenderItems 历史入口；Mobile v1.3.6 的已答问题仅在卡片显示一次。
     // 旧覆盖未测该 clientId，最小输入是一条 answered 回复和一条旧格式补充；tier: unit。
     it('anchors the first visible reply after the latest work, not commentary or a prior turn', 0, () => {

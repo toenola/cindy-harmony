@@ -1207,7 +1207,7 @@ export struct ConversationComposer {
   }
 
   private voiceCoversInput(): boolean {
-    return this.voiceAvailable && (this.voiceRecording() || this.voiceProcessing());
+    return this.voiceAvailable && this.voicePhase !== VoicePhase.Refining && (this.voiceRecording() || this.voiceProcessing());
   }
 
   @LocalBuilder
