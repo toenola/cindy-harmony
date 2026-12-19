@@ -233,7 +233,16 @@ struct SettingsPage {
   onPageShow(): void {
     this.usageReceiver = (formId: string): void => {
       this.bubbleOpen = false;
-      this.usageOverlayFormId = formId;
+      const split = this.settingsSplit();
+      const categoryVisible = this.screen === 'category' || (split && this.screen === 'main');
+      if (categoryVisible && this.category === 'usage') {
+        this.usageFormId = formId;
+      } else if (split && categoryVisible) {
+        this.openCategory('usage');
+        this.usageFormId = formId;
+      } else {
+        this.usageOverlayFormId = formId;
+      }
     };
     AppServices.instance.visibleUsageSettings = this.usageReceiver;
   }
@@ -931,6 +940,10 @@ struct SettingsPage {
   }
 
   private openCategory(category: string): void {
+    if (this.usageOverlayFormId) {
+      this.usageOverlayFormId = '';
+      this.screen = 'main';
+    }
     this.directUsage = false;
     this.usageFormId = '';
     this.category = category;
@@ -1025,7 +1038,7 @@ struct SettingsPage {
 
   @Builder
   private usagePanel(formId: string) {
-    UsageDashboardPanel({ active: true, splitPane: this.settingsSplit(), formId: formId,
+    UsageDashboardPanel({ active: true, splitPane: this.settingsSplit() && !this.usageOverlayFormId, formId: formId,
       backLabel: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_back')),
       onBack: (): void => this.leaveUsage() })
       .width('100%').height('100%')
@@ -1049,23 +1062,28 @@ struct SettingsPage {
   }
 
   @Builder
+  private settingsSidebar() {
+    Column() {
+      this.pageHeader($r('app.string.v160_settings_title'), () => router.back())
+      Scroll() {
+        this.homeList()
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .align(Alignment.Top)
+      .scrollBar(BarState.Auto)
+    }
+    .width(SETTINGS_SIDEBAR_WIDTH)
+    .height('100%')
+    Divider().vertical(true).color($r('app.color.border'))
+  }
+
+  @Builder
   private mainScreen() {
     Column() {
       if (this.settingsSplit()) {
         Row() {
-          Column() {
-            this.pageHeader($r('app.string.v160_settings_title'), () => router.back())
-            Scroll() {
-              this.homeList()
-            }
-            .width('100%')
-            .layoutWeight(1)
-            .align(Alignment.Top)
-            .scrollBar(BarState.Auto)
-          }
-          .width(SETTINGS_SIDEBAR_WIDTH)
-          .height('100%')
-          Divider().vertical(true).color($r('app.color.border'))
+          this.settingsSidebar()
           Column() {
             if (this.category === 'usage') {
               this.usagePanel(this.usageFormId)
@@ -1392,7 +1410,10 @@ struct SettingsPage {
           .accessibilityLevel(this.usageOverlayFormId ? 'no-hide-descendants' : 'auto')
       }
       if (this.usageOverlayFormId) {
-        Column() { this.usagePanel(this.usageOverlayFormId) }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
+        Row() {
+          if (this.settingsSplit()) { this.settingsSidebar() }
+          Column() { this.usagePanel(this.usageOverlayFormId) }.layoutWeight(1).height('100%')
+        }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
       }
       if (this.bubbleOpen) {
         UserBubbleEditor({ close: () => { this.bubbleOpen = false; } })
@@ -1402,7 +1423,14 @@ struct SettingsPage {
     .height('100%')
     .onAreaChange((_old: Area, next: Area) => {
       const width = Number(next.width);
-      if (width > 0 && width !== this.pageWidth) this.pageWidth = width;
+      if (width > 0 && width !== this.pageWidth) {
+        this.pageWidth = width;
+        if (this.settingsSplit() && this.usageOverlayFormId && (this.screen === 'main' || this.screen === 'category')) {
+          this.usageFormId = this.usageOverlayFormId;
+          this.usageOverlayFormId = '';
+          this.category = 'usage';
+        }
+      }
     })
   }
 
