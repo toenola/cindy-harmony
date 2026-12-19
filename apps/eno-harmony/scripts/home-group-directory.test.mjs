@@ -100,14 +100,20 @@ test('host changes coalesce before and during a read, and malformed pages retry 
 
 test('cold cache restores the scoped minimal roster before any network read and clears in write order', async()=>{
   const store = new Map();
-  const storage = {async get(key,fallback){return store.get(key)??fallback},async set(key,value){store.set(key,value)},async remove(key){store.delete(key)}};
+  const storage = {async get(key,fallback){return store.get(key)??fallback},async put(key,value){store.set(key,value)},
+    async delete(key){store.delete(key)},async flush(){}};
+  const old = new Map([['home.hostedGroups.v1','old snapshot'],['other.preference','keep']]);
+  const deleted = [];
+  const legacy = {async get(key,fallback){return old.get(key)??fallback},async remove(key){deleted.push(key);old.delete(key)}};
   const cache = new runtime.HomeGroupSnapshot();
-  await cache.init(storage);
+  await cache.init(storage,legacy);
   const source = Object.assign(new runtime.HomeGroupRow(),{id:'group',deviceId:'pc',title:'Build',picture:'https://example.com/avatar?transient=1',subtitle:'unnecessary',working:true});
   cache.save('owner/relay',[source]);
   await new Promise(setImmediate);
   const reloaded = new runtime.HomeGroupSnapshot();
-  await reloaded.init(storage);
+  await reloaded.init(storage,legacy);
+  assert.deepEqual(deleted,['home.hostedGroups.v1']);
+  assert.deepEqual([...old],[['other.preference','keep']]);
   assert.deepEqual(reloaded.restore('owner/other-relay'),[]);
   let rows = [];
   const directory = new runtime.HomeGroupDirectory(()=>assert.fail('cold restore cannot fetch'), result=>{rows=result});
@@ -116,4 +122,35 @@ test('cold cache restores the scoped minimal roster before any network read and 
   cache.save('owner/relay',[Object.assign(source,{title:'new name'})]);
   await cache.clear();
   assert.equal(store.size,0);
+});
+
+test('a cached host survives unknown presence, disappears once confirmed offline, and refreshes when online',async()=>{
+  const taskStore=read('tasks/TaskStore');
+  const confirmed=taskStore.match(/  confirmedComputerOffline\(.*?[\s\S]*?\n  }/)[0];
+  const page=readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets',import.meta.url),'utf8');
+  const reconcile=page.match(/  private reconcileGroupDirectory\(\)[\s\S]*?\n  }/)[0];
+  const tasks=Function(stripTypeScriptTypes('class Tasks {'+confirmed+'}')+';return new Tasks()')();
+  const host={deviceId:'pc',remoteControlEnabled:true,online:false};
+  Object.assign(tasks,{devices:new Map([['pc',host]]),deviceList:[host],directoryRevision:0,connectionDeviceEvidence:new Set()});
+  const stored=Object.assign(new runtime.HomeGroupRow(),{id:'group',deviceId:'pc',title:'Cached'});
+  const app={tasks,homeGroupCacheScope:'owner/route',homeGroupSnapshot:{restore:()=>[stored]}};
+  const view=Function('AppServices','AppConfig',stripTypeScriptTypes('class View {'+reconcile+'}')+';return new View()')(
+    {instance:app},{locale:'en'});
+  const calls=[];
+  view.groupHosts=()=>host.online?['pc']:[];
+  view.hostedGroups=[];
+  view.groupDirectory=new runtime.HomeGroupDirectory(async device=>{
+    calls.push(device);return {collectionId:'bot-groups',items:[group('group','Fresh',1)]};
+  },rows=>{view.hostedGroups=rows});
+  view.reconcileGroupDirectory();
+  assert.deepEqual(view.hostedGroups.map(row=>row.title),['Cached']);
+  tasks.connectionDeviceEvidence.add('pc');
+  view.reconcileGroupDirectory();
+  assert.deepEqual(view.hostedGroups,[]);
+  assert.deepEqual(calls,[]);
+  host.online=true;
+  view.reconcileGroupDirectory();
+  await new Promise(setImmediate);
+  assert.deepEqual(calls,['pc']);
+  assert.deepEqual(view.hostedGroups.map(row=>row.title),['Fresh']);
 });

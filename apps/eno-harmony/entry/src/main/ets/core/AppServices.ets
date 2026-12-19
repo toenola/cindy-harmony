@@ -1,4 +1,5 @@
-import { HomeGroupSnapshot } from './chat/HomeGroupSnapshot';
+import { preferences } from '@kit.ArkData';
+import { HOME_GROUP_CACHE_FILE, HomeGroupSnapshot } from './chat/HomeGroupSnapshot';
 import { VoiceCallController } from './voice-call/VoiceCallController';
 import { ComposerDraftSync, DRAFT_CHANGED, DRAFT_GET, DRAFT_MUTATE } from './messages/ComposerDraftSync';
 import { MinuteClock } from './messages/MinuteClock';
@@ -1059,7 +1060,12 @@ export class AppServices {
       getVoiceHistoryStore().init(context),
       this.voiceInputPreferences.init(context),
       this.readingAppearance.init(context),
-      this.settingsStore.init(context).then(() => this.homeGroupSnapshot.init(this.settingsStore)),
+      this.settingsStore.init(context).then(async (): Promise<void> => {
+        try {
+          const cache = await preferences.getPreferences(context, { name: HOME_GROUP_CACHE_FILE });
+          await this.homeGroupSnapshot.init(cache, this.settingsStore);
+        } catch (_) {}
+      }),
       this.messages.initCache(context),
     ]);
     this.selfDeviceName = (await this.settingsStore.get(KEY_SELF_DEVICE_NAME, '')).trim();
