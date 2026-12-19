@@ -1,7 +1,10 @@
+import { LengthMetrics } from '@kit.ArkUI';
+import { uiAccessibleString } from './common/UiAccessibility';
 import { StatusSurface } from './common/UiSurfaceModifiers';
 import { AppServices } from '../core/AppServices';
 import {
   sessionActivityDuration,
+  sessionActivityMetrics,
   sessionActivityElapsedMs,
 } from '../core/messages/SessionActivityPresentation';
 import {
@@ -99,7 +102,8 @@ export struct TurnStatusBar {
   }
 
   build() {
-    Row({ space: UI_SPACE_INLINE }) {
+    Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center,
+      space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_TIGHT) } }) {
       if (this.visible) {
         Row({ space: UI_SPACE_TIGHT }) {
           Text('✧')
@@ -118,36 +122,18 @@ export struct TurnStatusBar {
               .fontColor($r('app.color.text_secondary')).flexShrink(1)
           }
         }
-        .flexShrink(1)
+        .constraintSize({ maxWidth: '100%' })
         .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
         .attributeModifier(new StatusSurface('turn'))
 
-        Row().layoutWeight(1)
-
-        Row({ space: UI_SPACE_TIGHT }) {
-          Text(this.elapsedLabel())
-            .fontSize(UI_FONT_CAPTION).fontFamily('monospace')
-            .fontColor($r('app.color.text_secondary'))
-            .maxLines(1)
-          if (!this.sideTaskRunning && this.retryPhase.length === 0 && this.outputLabel.length > 0) {
-            Text('·').fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).accessibilityLevel('no')
-            Text(this.outputLabel).fontSize(UI_FONT_CAPTION).fontFamily('monospace')
-              .fontColor($r('app.color.text_secondary')).maxLines(1)
-          }
-          if (!this.sideTaskRunning && this.retryPhase.length === 0
-            && this.outputLabel.length > 0 && this.rateLabel.length > 0) {
-            Text('·')
-              .fontSize(UI_FONT_CAPTION)
-              .fontColor($r('app.color.text_secondary'))
-              .accessibilityLevel('no')
-            Text(this.rateLabel)
-              .fontSize(UI_FONT_CAPTION).fontFamily('monospace')
-              .fontColor($r('app.color.text_secondary'))
-              .maxLines(1)
-          }
-        }
-        .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
-        .attributeModifier(new StatusSurface('turn'))
+        Text(sessionActivityMetrics(uiAccessibleString(this.getUIContext(), this.elapsedLabel()),
+          this.outputLabel, this.rateLabel, !this.sideTaskRunning && this.retryPhase.length === 0))
+          .fontSize(UI_FONT_CAPTION).fontFamily('monospace')
+          .fontColor($r('app.color.text_secondary'))
+          .wordBreak(WordBreak.BREAK_WORD)
+          .constraintSize({ maxWidth: '100%' })
+          .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
+          .attributeModifier(new StatusSurface('turn'))
       }
     }
     .width('100%')

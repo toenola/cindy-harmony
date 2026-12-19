@@ -117,6 +117,7 @@ import {
 import {
   formatSessionActivityElapsed,
   sessionActivityElapsedMs,
+  sessionActivityMetrics,
 } from '../main/ets/core/messages/SessionActivityPresentation';
 import {
   generationStatusLabel,
@@ -156,6 +157,7 @@ import {
   TaskSplitDetailPresentation,
   effectiveTaskSafeWindow,
   handoffTaskSplitRouteSelection,
+  isWideSingleTaskPane,
   isWideTaskLayout,
   orcaLeadPaneWidth,
   taskDetailKeyboardInset,
@@ -3934,6 +3936,13 @@ export default function localUnitTest() {
       expect(shouldTakeOverTail(false, false)).assertEqual(false);
     });
 
+    it('keepsAllLiveTurnMetricsAndHidesOutputDuringRetry', 0, () => {
+      expect(sessionActivityMetrics('3 分 5 秒', '↓ 1.2k tok', '59 tok/s', true))
+        .assertEqual('3 分 5 秒 · ↓ 1.2k tok · 59 tok/s');
+      expect(sessionActivityMetrics('3 分 5 秒', '↓ 1.2k tok', '', true)).assertEqual('3 分 5 秒 · ↓ 1.2k tok');
+      expect(sessionActivityMetrics('3 分 5 秒', '↓ 1.2k tok', '59 tok/s', false)).assertEqual('3 分 5 秒');
+    });
+
     it('formatsTheComposerActivityClockLikeIos', 0, () => {
       expect(sessionActivityElapsedMs(10_999, 10_000)).assertEqual(999);
       expect(sessionActivityElapsedMs(9_000, 10_000)).assertEqual(0);
@@ -5724,6 +5733,13 @@ export default function localUnitTest() {
     // Unit, 20ac940e8c. Existing split tests start after side avoidance is resolved.
     // The smallest regression input has one 32vp right edge and no left edge:
     // the visible foreground must not reserve matching space on the left.
+    it('usesStandardPageInsetsOnlyForWideSingleConversationPanes', 0, () => {
+      expect(isWideSingleTaskPane(820, false)).assertTrue();
+      expect(isWideSingleTaskPane(940, false)).assertTrue();
+      expect(isWideSingleTaskPane(390, false)).assertFalse();
+      expect(isWideSingleTaskPane(680, true)).assertFalse();
+    });
+
     it('does not mirror or double-apply task window edge avoidance', 0, () => {
       // A side-classified rectangle that does not reach the edge is not an outer gutter.
       const noEdge = taskWindowEdgeDepth(900, 600, 842, 100, 32, 48, true);

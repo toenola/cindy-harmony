@@ -15,6 +15,11 @@ export function formatSessionActivityElapsed(elapsedMs: number): string {
   return time.minutes > 0 ? `${time.minutes}m ${time.seconds}s` : `${time.seconds}s`;
 }
 
+export function sessionActivityMetrics(elapsed: string, output: string, rate: string, showOutput: boolean): string {
+  if (!showOutput || !output) return elapsed;
+  return rate ? [elapsed, output, rate].join(' · ') : [elapsed, output].join(' · ');
+}
+
 export class SessionActivityRetry {
   phase: string = '';
   progress: string = '';
