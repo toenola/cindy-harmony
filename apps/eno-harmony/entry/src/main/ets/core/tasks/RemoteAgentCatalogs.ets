@@ -20,11 +20,18 @@ import { readBool, readStr, recordOrEmpty } from './TaskModels';
 import { unwrapInvokeResult } from './TaskStore';
 
 export const PROVIDER_LIST_CHANNEL = 'maker:provider:list';
-const LOCATION_RETRY_DELAYS: number[] = [5000, 10000, 20000, 60000];
+const CATALOG_RETRY_DELAYS: number[] = [5000, 10000, 20000, 60000];
 
-interface LocationBackoff {
+interface CatalogBackoff {
   failures: number;
   retryAt: number;
+}
+
+function recordCatalogFailure(failuresByDevice: Map<string, CatalogBackoff>, device: string): void {
+  const failures = (failuresByDevice.get(device)?.failures ?? 0) + 1;
+  const delay = CATALOG_RETRY_DELAYS[Math.min(failures - 1, CATALOG_RETRY_DELAYS.length - 1)];
+  const next: CatalogBackoff = { failures, retryAt: Date.now() + delay };
+  failuresByDevice.set(device, next);
 }
 
 export class RemoteAgentLocations {
@@ -95,7 +102,7 @@ function receivedShareRows(value: Object | undefined, started: CatalogReadTime,
     row.shareLabel = readStr(share, 'providerLabel') || providerId;
     row.shareOwner = readStr(recordOrEmpty(share['owner']), 'displayName');
     row.sharePaused = status === 'paused';
-    row.shareHostOffline = share['hostOnline'] !== true;
+    row.shareHostOffline = share['hostOnline'] !== true && share['standbyOnline'] !== true;
     row.offline = row.shareHostOffline;
     row.status = 'error';
     result.rows.push(row);
@@ -271,10 +278,11 @@ export class RemoteAgentCatalogStore {
   private leases: Map<string, CatalogDisplayLease> = new Map();
   private failed: Set<string> = new Set();
   private operations: Map<string, Promise<void>> = new Map();
-  private locationBackoff: Map<string, LocationBackoff> = new Map();
+  private locationBackoff: Map<string, CatalogBackoff> = new Map();
   private locations: Map<string, RemoteAgentLocations> = new Map();
   private received: Map<string, ReceivedShareCatalogs> = new Map();
-  private receivedReads: Map<string, Promise<boolean>> = new Map();
+  private receivedBackoff: Map<string, CatalogBackoff> = new Map();
+  private receivedReads: Map<string, Promise<boolean | null>> = new Map();
   private locationReads: Map<string, Promise<RemoteAgentLocations | null>> = new Map();
   private listeners: Array<() => void> = [];
   private generation: number = 0;
@@ -354,10 +362,7 @@ export class RemoteAgentCatalogStore {
     }, (error: Error): RemoteAgentLocations | null => {
       if (this.locationReads.get(device) !== read) throw new Error('MODEL_LOCATIONS_STALE');
       if (error.message === 'MODEL_LOCATIONS_STALE' || catalogAccessDenied(error)) throw error;
-      const failures = (backoff?.failures ?? 0) + 1;
-      const delay = LOCATION_RETRY_DELAYS[Math.min(failures - 1, LOCATION_RETRY_DELAYS.length - 1)];
-      const next: LocationBackoff = { failures, retryAt: Date.now() + delay };
-      this.locationBackoff.set(device, next);
+      recordCatalogFailure(this.locationBackoff, device);
       return this.retainedLocations(cached);
     }).finally(() => {
       if (this.locationReads.get(device) === read) this.locationReads.delete(device);
@@ -411,8 +416,18 @@ export class RemoteAgentCatalogStore {
       const count = (counts.get(countKey) ?? 0) + 1;
       counts.set(countKey, count);
       const display = count > 1 ? numbered(label, count) : label;
-      row.name = row.shareHostOffline && !row.sharePaused ? offline(display) : display;
-      rows.push(row);
+      const projection = new RemoteAgentCatalog();
+      projection.deviceId = row.deviceId;
+      projection.status = row.status;
+      projection.offline = row.offline;
+      projection.payload = row.payload;
+      projection.shareProvider = row.shareProvider;
+      projection.shareLabel = row.shareLabel;
+      projection.shareOwner = row.shareOwner;
+      projection.sharePaused = row.sharePaused;
+      projection.shareHostOffline = row.shareHostOffline;
+      projection.name = row.shareHostOffline && !row.sharePaused ? offline(display) : display;
+      rows.push(projection);
     }
     if (source?.ready && source.supported) {
       for (const id of keep) {
@@ -428,9 +443,11 @@ export class RemoteAgentCatalogStore {
     return rows;
   }
 
-  refreshReceived(host: string): Promise<boolean> {
+  refreshReceived(host: string): Promise<boolean | null> {
     const cached = this.received.get(host);
-    if (cached && Date.now() - cached.readAt < 15000) return Promise.resolve(cached.ready);
+    const now = Date.now();
+    if (cached && now - cached.readAt < 15000) return Promise.resolve(cached.ready);
+    if (now < (this.receivedBackoff.get(host)?.retryAt ?? 0)) return Promise.resolve(false);
     const pending = this.receivedReads.get(host);
     if (pending) return pending;
     const account = this.account();
@@ -443,6 +460,7 @@ export class RemoteAgentCatalogStore {
   }
 
   invalidateReceived(host: string): void {
+    this.receivedBackoff.delete(host);
     this.receivedReads.delete(host);
     const previous = this.received.get(host);
     if (!previous) return;
@@ -451,13 +469,13 @@ export class RemoteAgentCatalogStore {
     this.notify();
   }
 
-  private async loadReceived(host: string, current: () => boolean): Promise<boolean> {
+  private async loadReceived(host: string, current: () => boolean): Promise<boolean | null> {
     const client = this.client;
     if (!client) return false;
     let next: ReceivedShareCatalogs;
     try {
       if (this.openLink) await this.openLink(host);
-      if (!current()) return false;
+      if (!current()) return null;
       const options = new DlInvokeOptions();
       options.channel = 'maker:provider-share:received-catalogs';
       const request = new ProviderListOptions();
@@ -465,16 +483,20 @@ export class RemoteAgentCatalogStore {
       options.args = [request];
       const started = new CatalogReadTime();
       const value = unwrapInvokeResult(await client.invoke(host, options));
-      if (!current()) return false;
+      if (!current()) return null;
       next = receivedShareRows(value, started, () => this.notify());
     } catch (error) {
-      if (!current()) return false;
+      if (!current()) return null;
       if (catalogAccessDenied(error as Object)) this.invalidateReceived(host);
-      if (!providerCatalogUnavailable(String(error))) return false;
+      if (!providerCatalogUnavailable(String(error))) {
+        recordCatalogFailure(this.receivedBackoff, host);
+        return false;
+      }
       next = new ReceivedShareCatalogs();
       next.ready = true;
       next.supported = false;
     }
+    this.receivedBackoff.delete(host);
     const previous = this.received.get(host);
     this.received.set(host, next);
     previous?.leases.forEach((lease: CatalogDisplayLease) => lease.clear());
@@ -489,6 +511,7 @@ export class RemoteAgentCatalogStore {
     this.locationReads.clear();
     this.locationBackoff.clear();
     this.receivedReads.clear();
+    this.receivedBackoff.clear();
     for (const host of Array.from(this.received.keys())) this.invalidateReceived(host);
     this.failed.clear();
     this.leases.forEach((lease: CatalogDisplayLease) => lease.retain());

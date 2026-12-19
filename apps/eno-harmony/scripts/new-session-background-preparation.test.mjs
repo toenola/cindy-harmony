@@ -499,3 +499,74 @@ test('locations use the iOS cache window and progressive retry delays, reset by 
  await t.store.readLocations('home');
  assert.equal(reads, 9);
 });
+
+test('a reachable standby keeps the share selectable and projection labels stay separate', async () => {
+ const t = remoteModelPage();
+ t.shareReply({ shares: [{ ...receivedShare(), hostOnline: false, standbyOnline: true }] });
+ await t.store.refreshReceived('home');
+ const projection = label => t.store.receivedCatalogs('home', true, [], () => label, name => name, name => name + ' offline', 'Unavailable')[0];
+ const first = projection('Amy');
+ assert.equal(projection('Shared by Amy').offline, false);
+ assert.equal(first.name, 'Amy');
+ t.view.syncRemoteAgentCatalogs();
+ assert.equal(t.view.visibleModelOptions().length, 1);
+ assert.equal(t.view.visibleModelOptions()[0].suspended, undefined);
+});
+
+test('invalidating the received read retries once in the same open picker', async () => {
+ const t = remoteModelPage();
+ const old = gate();
+ const started = gate();
+ let reads = 0;
+ t.view.remoteAgentLocationSupported = true;
+ t.store.attach({ invoke: async () => {
+  reads++;
+  if (reads === 1) {
+   started.resolve();
+   return old.promise;
+  }
+  return { result: { shares: [receivedShare()] } };
+ } }, async () => {}, () => 'account');
+ const reading = t.view.refreshRemoteAgentCatalogs();
+ await started.promise;
+ t.store.invalidateReceived('home');
+ old.resolve({ result: { shares: [] } });
+ await reading;
+ assert.equal(reads, 2);
+ assert.equal(t.view.remoteDiscovery, 'ready');
+ assert.equal(t.view.visibleModelOptions()[0].agentDeviceId, 'share:one');
+});
+
+test('received catalog failures use progressive backoff and invalidation reopens reading', async () => {
+ const t = remoteModelPage();
+ let reads = 0;
+ t.store.attach({ invoke: async () => {
+  reads++;
+  throw new Error('timeout');
+ } }, async () => {}, () => 'account');
+ for (const delay of [5000, 10000, 20000, 60000]) {
+  assert.equal(await t.store.refreshReceived('home'), false);
+  const attempt = reads;
+  t.advance(delay - 1);
+  assert.equal(await t.store.refreshReceived('home'), false);
+  assert.equal(reads, attempt);
+  t.advance(1);
+ }
+ assert.equal(reads, 4);
+ await t.store.refreshReceived('home');
+ t.store.invalidateReceived('home');
+ await t.store.refreshReceived('home');
+ assert.equal(reads, 6);
+});
+
+test('first location failure restores only the selected physical source when the page list is empty', async () => {
+ const t = remoteModelPage();
+ t.store.attach({ invoke: async (_, request) => {
+  if (request.channel.endsWith('received-catalogs')) return { result: { shares: [] } };
+  throw new Error('timeout');
+ } }, async () => {}, () => 'account');
+ t.view.agentDeviceId = 'work';
+ await t.view.refreshRemoteAgentCatalogs();
+ assert.deepEqual(t.refreshed, [['work']]);
+ assert.equal(t.view.remoteDiscovery, 'partial');
+});

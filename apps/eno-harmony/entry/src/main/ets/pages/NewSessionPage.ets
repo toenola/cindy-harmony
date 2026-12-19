@@ -2613,8 +2613,9 @@ export struct NewSessionPageContent {
     try {
       if (!this.remoteAgentLocationSupported) locations = await store.readLocations(device);
       if (!current()) return;
-      if (locations !== null && (!locations?.retained || this.remoteAgentDevices.length === 0)) {
-        const allowed = locations?.devices;
+      const selectedFallback = locations === null && this.remoteAgentDevices.length === 0 && this.agentDeviceId.length > 0;
+      if (selectedFallback || (locations !== null && (!locations?.retained || this.remoteAgentDevices.length === 0))) {
+        const allowed = selectedFallback ? new Set<string>([this.agentDeviceId]) : locations?.devices;
         const keep = store.cachedDeviceIds();
         if (this.agentDeviceId) keep.push(this.agentDeviceId);
         this.remoteAgentDevices = selectRemoteAgentDevices(app.tasks.deviceList, device, keep,
@@ -2625,10 +2626,12 @@ export struct NewSessionPageContent {
       }
       this.syncRemoteAgentCatalogs();
       const sharesReady = await received;
-      if (current()) this.remoteDiscovery = !sharesReady ? 'error' : locations === undefined || locations?.complete ? 'ready' : 'partial';
+      if (!current()) return;
+      if (sharesReady === null) throw new Error('MODEL_CATALOG_STALE');
+      this.remoteDiscovery = !sharesReady ? 'error' : locations === undefined || locations?.complete ? 'ready' : 'partial';
     } catch (error) {
       if (!current()) return;
-      if ((error as Error).message === 'MODEL_LOCATIONS_STALE') {
+      if (['MODEL_LOCATIONS_STALE', 'MODEL_CATALOG_STALE'].includes((error as Error).message)) {
         if (retryStale) await this.refreshRemoteAgentCatalogs(false);
         else this.stopRemoteDiscovery(read);
         return;

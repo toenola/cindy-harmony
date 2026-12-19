@@ -1921,7 +1921,6 @@ export struct TaskPageContent {
         (channel === 'link-opened' || channel === 'link-closed'))) this.syncCloudStall();
       if (device === this.deviceId && (channel === 'maker:model-catalog:changed' || channel === 'maker:provider:changed')) {
         this.requestCatalogRefresh();
-        if (channel === 'maker:model-catalog:changed') this.refreshRemoteAgentCatalogs(this.composerModelPopupOpen);
       }
       if (device !== this.deviceId) return;
       if (channel === 'link-closed') this.markCatalogOffline();
@@ -2997,7 +2996,7 @@ export struct TaskPageContent {
       await this.loadPendingAgentSwitchIntent();
       if (generation !== this.composerCapabilitiesGeneration || owner !== AppServices.instance.moduleScope) return;
       // Agent 已在其他电脑（或挂着换过去的意图）时，按那台的目录显示当前模型。
-      this.refreshRemoteAgentCatalogs(false);
+      this.refreshRemoteAgentCatalogs(this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model'));
       if (this.session()?.permissionMode === 'plan') {
         let rememberedSupported = false;
         for (let i = 0; i < this.permissionOptions.length; i++) {
@@ -3095,8 +3094,8 @@ export struct TaskPageContent {
     const app = AppServices.instance;
     app.remoteAgentCatalogs.refresh(devices);
     if (!app.isSharedTaskPeer(this.deviceId) && !this.deviceDisabled && this.catalogPeerOnline !== false
-      && app.client.getStatus() === 'online' && (keep.some((id: string) => id.startsWith('share:'))
-        || (pickerOpen && this.canSwitchSessionAgent()))) {
+      && app.client.getStatus() === 'online' && ((next !== current && next?.startsWith('share:'))
+        || (pickerOpen && (this.canSwitchSessionAgent() || keep.some((id: string) => id.startsWith('share:')))))) {
       void app.remoteAgentCatalogs.refreshReceived(this.deviceId);
     }
     this.syncRemoteAgentCatalogs();
@@ -3912,8 +3911,6 @@ export struct TaskPageContent {
       this.modelQuotaGeneration += 1;
       this.modelQuotaRequested.clear();
       this.modelQuotaValues = [];
-      this.refreshRemoteAgentCatalogs(true);
-      void this.refreshModelQuotas();
       const targetAgent = this.composerAgentKind();
       if (this.providerModelAgent !== targetAgent) {
         // 模型弹窗可能在页面复用期间才收到 provider:list；用当前能力代次
@@ -3934,7 +3931,10 @@ export struct TaskPageContent {
     this.composerPermissionPopupOpen = page === 'permission';
     this.composerAgentPopupOpen = page === 'agent';
     this.composerModelPopupOpen = page === 'model';
-    if (page === 'model') this.openPickerExtras();
+    if (page === 'model') {
+      this.refreshRemoteAgentCatalogs(true);
+      this.openPickerExtras();
+    }
   }
 
   private async refreshModelQuotas(): Promise<void> {
