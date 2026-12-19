@@ -305,6 +305,16 @@ for (const pageName of ['NewSessionPage', 'TaskPage']) {
       assert.equal(page.input, 'draft final')
       assert.equal(page.voiceDictation, true)
       assert.deepEqual(sent, allowed ? ['draft final'] : [])
+      service = new MemoryVoiceService()
+      const edited = Object.assign(new Page(), page, { voiceRun: new VoicePageRun(), input: 'before' })
+      edited.startComposerVoice()
+      edited.voiceRun.stop(true)
+      service.emit(1, VoicePhase.Refining)
+      edited.input = 'new draft'
+      service.options.get(1).onInsert(1, 'polished')
+      service.emit(1, VoicePhase.Done)
+      assert.equal(edited.input, 'new draft\npolished')
+      assert.deepEqual(sent, allowed ? ['draft final'] : [])
       if (pageName === 'TaskPage' && allowed) {
         for (const phase of [VoicePhase.Done, VoicePhase.Error, VoicePhase.Cancelled, 'user-cancel']) {
           service = new MemoryVoiceService()

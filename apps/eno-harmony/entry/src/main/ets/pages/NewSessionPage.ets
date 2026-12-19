@@ -512,6 +512,10 @@ export struct NewSessionPageContent {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     if (!context || !current()) return;
     const original = this.input;
+    const revision = this.newSessionInputRevision;
+    const images = this.composerImages;
+    const files = this.composerFiles;
+    let changed = false;
     const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
     const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
       known ? this.voiceSelectionEnd : original.length);
@@ -544,9 +548,11 @@ export struct NewSessionPageContent {
             this.voiceRun.offerUndo(insertion.draft, insertion.start, state.transcript, insertion.refinedText, current);
           }
         }
-        if (send && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
+        if (send && !changed && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
       }, (text: string): void => {
-        const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
+        changed = this.input !== original || revision !== this.newSessionInputRevision
+          || images !== this.composerImages || files !== this.composerFiles;
+        const replacement = changed ? VoiceDraftRange.appendTo(this.input) : range;
         const beforeVoiceInsert = this.input;
         const result = replacement.insert(text);
         this.applyNewSessionInput(result);

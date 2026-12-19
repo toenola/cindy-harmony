@@ -1799,6 +1799,10 @@ export struct TaskPageContent {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     if (!context || !current()) return;
     const original = this.input;
+    const revision = this.composerInputRevision;
+    const images = this.composerImages;
+    const files = this.composerFiles;
+    let changed = false;
     const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
     const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
       known ? this.voiceSelectionEnd : original.length);
@@ -1832,14 +1836,16 @@ export struct TaskPageContent {
             this.voiceRun.offerUndo(insertion.draft, insertion.start, state.transcript, insertion.refinedText, current);
           }
         }
-        if (send && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
+        if (send && !changed && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
         if (state.phase === VoicePhase.Done || state.phase === VoicePhase.Cancelled || state.phase === VoicePhase.Error) {
           const resume = this.afterVoiceInsert;
           this.afterVoiceInsert = undefined;
           if (!send && current()) resume?.();
         }
       }, (text: string): void => {
-        const replacement = this.input === original ? range : new VoiceDraftRange(this.input, this.input.length, this.input.length);
+        changed = this.input !== original || revision !== this.composerInputRevision
+          || images !== this.composerImages || files !== this.composerFiles;
+        const replacement = changed ? VoiceDraftRange.appendTo(this.input) : range;
         const beforeVoiceInsert = this.input;
         const result = replacement.insert(text);
         this.applyComposerTextChange(result);
