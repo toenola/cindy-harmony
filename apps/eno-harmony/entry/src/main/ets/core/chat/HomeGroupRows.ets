@@ -75,10 +75,17 @@ export function mergeHomeGroups(hosted: HomeGroupRow[], cloud: HomeGroupRow[], q
     seen.add(row.id);
     return true;
   }).concat(cloud);
-  const needle = query.normalize('NFKC').trim().toLowerCase();
-  return rows.filter((row: HomeGroupRow): boolean => !needle ||
-    [row.title, row.subtitle, ...row.members.map((member: TeammateRosterEntry): string => member.name)]
-      .join('\n').normalize('NFKC').toLowerCase().includes(needle));
+  const needle = homeSearchNeedle(query);
+  return rows.filter((row: HomeGroupRow): boolean => matchesHomeGroup(row, needle));
+}
+
+export function homeSearchNeedle(text: string, locale: string = 'en'): string {
+  return text.normalize('NFKC').trim().toLocaleLowerCase(locale);
+}
+
+export function matchesHomeGroup(row: HomeGroupRow, needle: string, locale: string = 'en'): boolean {
+  return !needle || homeSearchNeedle(
+    [row.title, row.subtitle, ...row.members.map((member: TeammateRosterEntry): string => member.name)].join('\n'), locale).includes(needle);
 }
 
 export class HomeCompanionOrder {

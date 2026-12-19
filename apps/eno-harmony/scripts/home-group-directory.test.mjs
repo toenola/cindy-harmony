@@ -10,7 +10,7 @@ const makeRuntime = Function('setTimeout', 'clearTimeout', 'Date', stripTypeScri
   'const recordOrEmpty = value => value ?? {}; const readStr = (row,key) => typeof row[key] === "string" ? row[key] : "";' +
   'const readNum = (row,key,fallback) => typeof row[key] === "number" ? row[key] : fallback; class TeammateRosterEntry {}\n' +
   models + read('chat/HomeGroupRows') + read('chat/ChatResourceAdapter') + read('chat/HomeGroupDirectory') + read('chat/HomeGroupSnapshot')) +
-  ';return {HomeGroupDirectory, HomeGroupSnapshot, HomeGroupRow, homeGroups, mergeHomeGroups, HomeCompanionOrder, orderHomeCompanions, groupAvatarSlots}');
+  ';return {HomeGroupDirectory, HomeGroupSnapshot, HomeGroupRow, homeGroups, mergeHomeGroups, HomeCompanionOrder, orderHomeCompanions, groupAvatarSlots, homeSearchNeedle, matchesHomeGroup}');
 const runtime = makeRuntime(setTimeout, clearTimeout, Date);
 
 function group(id, name, ts, member = 'Ada') {
@@ -134,7 +134,7 @@ test('known offline hides the cached group, reconnect reveals it before refresh,
   Object.assign(tasks,{devices:new Map([['pc',host]]),deviceList:[host],directoryRevision:0,connectionDeviceEvidence:new Set()});
   const stored=Object.assign(new runtime.HomeGroupRow(),{id:'group',deviceId:'pc',title:'Cached'});
   const app={tasks,homeGroupCacheScope:'owner/route',homeGroupSnapshot:{restore:()=>[stored]}};
-  const visible=page.match(/  private drawerGroups\([\s\S]*?\n  }/)[0];
+  const visible=page.match(/  private refreshGroupMap\([\s\S]*?\n  }/)[0];
   const canOpen=page.match(/  private canOpenDrawerGroupHost\([\s\S]*?\n  }/)[0];
   const toasts=[];
   const view=Function('AppServices','AppConfig','mergeHomeGroups','uiToast','$r',stripTypeScriptTypes('class View {'+reconcile+visible+canOpen+'}')+';return new View()')(
@@ -148,28 +148,31 @@ test('known offline hides the cached group, reconnect reveals it before refresh,
   view.hostedGroups=[];
   view.groupDirectory=new runtime.HomeGroupDirectory(async device=>{
     calls.push(device);return fresh.promise;
-  },(rows,persist)=>{view.hostedGroups=rows;if(persist)persisted.push(rows.map(row=>row.title))});
+  },(rows,persist)=>{view.hostedGroups=rows;view.refreshGroupMap();if(persist)persisted.push(rows.map(row=>row.title))});
   view.reconcileGroupDirectory();
-  assert.deepEqual(view.drawerGroups().map(row=>row.title),['Cached']);
+  assert.deepEqual([...view.visibleGroupMap.values()].map(row=>row.title),['Cached']);
   assert.equal(view.canOpenDrawerGroupHost('pc'),false);
   assert.deepEqual(toasts,['app.string.sys_connecting']);
   tasks.connectionDeviceEvidence.add('pc');
   view.reconcileGroupDirectory();
-  assert.deepEqual(view.drawerGroups(),[]);
+  assert.equal(view.visibleGroupMap.size,0);
   assert.deepEqual(view.hostedGroups.map(row=>row.title),['Cached']);
   assert.equal(view.canOpenDrawerGroupHost('pc'),false);
   assert.equal(toasts.at(-1),'app.string.v138_offline');
   assert.deepEqual(persisted,[]);
   assert.deepEqual(calls,[]);
+  const hiddenIndex=view.visibleGroupMap;
+  view.reconcileGroupDirectory();
+  assert.equal(view.visibleGroupMap,hiddenIndex);
   host.online=true;
   view.reconcileGroupDirectory();
-  assert.deepEqual(view.drawerGroups().map(row=>row.title),['Cached']);
+  assert.deepEqual([...view.visibleGroupMap.values()].map(row=>row.title),['Cached']);
   assert.deepEqual(view.groupOnlineDevices,['pc']);
   assert.equal(view.canOpenDrawerGroupHost('pc'),true);
   assert.deepEqual(calls,['pc']);
   fresh.resolve({collectionId:'bot-groups',items:[group('group','Fresh',1)]});
   await new Promise(setImmediate);
-  assert.deepEqual(view.drawerGroups().map(row=>row.title),['Fresh']);
+  assert.deepEqual([...view.visibleGroupMap.values()].map(row=>row.title),['Fresh']);
   host.online=false;
   tasks.deviceList=[];
   tasks.directoryRevision++;
@@ -181,26 +184,31 @@ test('known offline hides the cached group, reconnect reveals it before refresh,
 test('drawer search keeps matching companions ahead of pinned or newer groups',()=>{
   const page=readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets',import.meta.url),'utf8');
   const keys=page.match(/  private companionGroupKeys\([\s\S]*?\n  }/)[0];
-  const view=Function('HomeCompanionOrder','orderHomeCompanions','conversationPins',
+  const view=Function('HomeCompanionOrder','orderHomeCompanions','conversationPins','homeSearchNeedle','matchesHomeGroup','AppConfig',
     stripTypeScriptTypes('class View {'+keys+'}')+';return new View()')(
-    runtime.HomeCompanionOrder,runtime.orderHomeCompanions,{time:id=>id==='pinnedGroup'?200:id==='pinnedCompanion'?100:0});
+    runtime.HomeCompanionOrder,runtime.orderHomeCompanions,{time:id=>id==='pinnedGroup'?200:id==='pinnedCompanion'?100:0},runtime.homeSearchNeedle,runtime.matchesHomeGroup,{locale:'en'});
   const group=new runtime.HomeGroupRow();
   Object.assign(group,{id:'pinnedGroup',title:'Build',timestamp:400});
   const newer=Object.assign(new runtime.HomeGroupRow(),{id:'newerGroup',title:'Build updates',timestamp:500});
-  Object.assign(view,{pinRevision:1,teammateKey:row=>row.id,drawerGroups:query=>runtime.mergeHomeGroups([newer,group],[],query),
+  Object.assign(view,{pinRevision:1,teammateKey:row=>row.id,visibleGroupMap:new Map([[newer.key(),newer],[group.key(),group]]),
     visibleTeammates:[{id:'recent',name:'Build helper',timestamp:200},{id:'pinnedCompanion',name:'Build partner',timestamp:50},
-      {id:'other',name:'Unrelated',timestamp:900}]});
+      {id:'other',name:'Unrelated',preview:'Build',timestamp:900}]});
   assert.deepEqual(view.companionGroupKeys('ＢＵＩＬＤ'),['pinnedCompanion','recent',group.key(),newer.key()]);
+  group.subtitle='Release';
+  group.members=[{name:'Ada'}];
+  assert.deepEqual(view.companionGroupKeys('release'),[group.key()]);
+  assert.deepEqual(view.companionGroupKeys('Ａｄａ'),[group.key()]);
 });
 
 test('group layouts fit inside the companion strip diameter',()=>{
-  const diameter=50;
-  assert.equal(runtime.groupAvatarSlots(1,diameter,diameter*26/36)[0].size,diameter);
+  for(const [diameter,duo] of [[44,30],[50,50*26/36]]) {
+  assert.equal(runtime.groupAvatarSlots(1,diameter,duo)[0].size,diameter);
   for (const count of [2,3,4,5]) {
-    const slots=runtime.groupAvatarSlots(count,diameter,diameter*26/36);
+    const slots=runtime.groupAvatarSlots(count,diameter,duo);
     assert.equal(slots.length,count);
     for(const {size, x, y, ring} of slots) {
       assert.ok(x>=0 && y>=0 && x+size+ring*2<=diameter && y+size+ring*2<=diameter);
     }
+  }
   }
 });

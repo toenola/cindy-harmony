@@ -42,9 +42,10 @@ export struct BotGroupDuoAvatar {
         }, (slot: GroupAvatarSlot): string => String(slot.index))
       }
       if (this.group.working && this.online) {
-        Circle().width(this.diameter).height(this.diameter).fill(Color.Transparent).stroke($r('app.color.accent')).strokeWidth(2)
+        Circle().width(this.diameter - 2).height(this.diameter - 2).position({ x: 1, y: 1 })
+          .fill(Color.Transparent).stroke($r('app.color.accent')).strokeWidth(2)
       }
-    }.width(this.diameter).height(this.diameter).borderRadius(this.diameter / 2).clip(true)
+    }.width(this.diameter).height(this.diameter).borderRadius(this.diameter / 2)
       .backgroundColor($r('app.color.bg_chip')).accessibilityLevel('no-hide-descendants')
   }
 }
