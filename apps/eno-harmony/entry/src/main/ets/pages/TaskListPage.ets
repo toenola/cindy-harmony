@@ -2918,7 +2918,7 @@ struct TaskListPage {
           })
           .onActionEnd((event: GestureEvent) => this.setDrawer(drawerSettlesOpen(this.drawerProgress, event.velocityX)))
           .onActionCancel(() => this.setDrawer(false)))
-        .onGestureJudgeBegin(() => this.newSessionDraftOpen || this.moduleRequest ||
+        .onGestureJudgeBegin(() => this.moduleRequest ||
           !DrawerGesture.accepts(this.drawerStartX, this.foregroundWidth()) ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
         Column().height('100%').width('100%')
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

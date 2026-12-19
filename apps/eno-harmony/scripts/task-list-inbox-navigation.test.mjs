@@ -62,6 +62,27 @@ test('drawer caps narrow widths, reserves both system edges and yields to horizo
   const {drawerWidth, drawerSettlesOpen, DrawerGesture} = Function('TouchType','GestureControl','GestureJudgeResult', stripTypeScriptTypes(
     (tokens + '\n' + common('TaskDrawer')).replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
     ';return {drawerWidth,drawerSettlesOpen,DrawerGesture}')({Down:1, Up:2, Cancel:3},{GestureType:{PAN_GESTURE:'pan'}},{CONTINUE:'keep',REJECT:'yield'})
+  const host=source.slice(source.indexOf('.gesture(PanGesture({ direction: PanDirection.Right })'))
+  const rule=host.match(/\.onGestureJudgeBegin\(\(\) => ([\s\S]*?GestureJudgeResult\.CONTINUE)\)/)[1]
+  const open=Function('DrawerGesture','GestureJudgeResult','return '+rule)
+  const draft=readFileSync(new URL('../entry/src/main/ets/pages/NewSessionPage.ets',import.meta.url),'utf8')
+  const [dock,overlay]=[...draft.matchAll(/\.onTouch\(\(event: TouchEvent\) => \{([^]*?)\n +\}\)/g)]
+    .filter(match=>match[1].includes('DrawerGesture.reserve')).map(match=>Function('DrawerGesture','event',match[1]))
+  for(const newSessionDraftOpen of [false,true]) {
+    const page={newSessionDraftOpen,drawerStartX:160,foregroundWidth:()=>820,onOpenList(){},composerPickerOpen(){return this.picker}}
+    const swipe=()=>open.call(page,DrawerGesture,{CONTINUE:'open',REJECT:'hold'})
+    assert.equal(swipe(),'open')
+    for(const [touch,key] of [[dock,'editor'],[overlay,'picker'],[overlay,'contextSheetOpen'],[overlay,'collabForm'],[overlay,'previewImageUrl']]) {
+      page[key]=true
+      touch.call(page,DrawerGesture,{type:1,changedTouches:[{id:1}]})
+      assert.equal(swipe(),'hold',key)
+      DrawerGesture.reserve({type:2,changedTouches:[{id:1}]})
+      page[key]=false
+      assert.equal(swipe(),'open')
+    }
+    page.moduleRequest={kind:'project'}
+    assert.equal(swipe(),'hold')
+  }
   const judge=(offsetX,atStart,type='pan',builtIn=true)=>DrawerGesture.imageStripGesture({offsetX},{
     isBuiltIn:()=>builtIn,getType:()=>type,getEventTargetInfo:()=>({isBegin:()=>atStart})})
   assert.equal(judge(42,true),'yield')
