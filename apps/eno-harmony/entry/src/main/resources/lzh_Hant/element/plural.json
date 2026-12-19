@@ -1,0 +1,8 @@
+{
+  "plural": [
+    {"name": "turn_duration_second","value": [{"quantity": "other","value": "%d 秒"}]},
+    {"name": "turn_duration_minute","value": [{"quantity": "other","value": "%d 分"}]},
+    {"name": "turn_duration_hour","value": [{"quantity": "other","value": "%d 時"}]},
+    {"name": "turn_duration_day","value": [{"quantity": "other","value": "%d 日"}]}
+  ]
+}

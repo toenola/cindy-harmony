@@ -1415,20 +1415,16 @@
       "value": "請求遭限流，方再試…"
     },
     {
-      "name": "turn_status_seconds",
-      "value": "%d 秒"
-    },
-    {
       "name": "turn_status_minutes",
-      "value": "%d 分 %d 秒"
+      "value": "%1$s %2$s"
     },
     {
       "name": "turn_status_hours",
-      "value": "%d 時 %d 分"
+      "value": "%1$s %2$s"
     },
     {
       "name": "turn_status_days",
-      "value": "%d 日 %d 時 %d 分"
+      "value": "%1$s %2$s %3$s"
     },
     {
       "name": "turn_status_tokens",

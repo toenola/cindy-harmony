@@ -680,25 +680,41 @@ test('a hidden pane consumes missed store changes on activation without reopenin
 test('the message viewport follows the keyboard once even when the editor moves to the other pane',()=>{
   const body=source.slice(0,source.indexOf('  private currentUsageRoute('))
   const padding=Function('return '+body.slice(body.lastIndexOf('.padding(')+9,body.lastIndexOf(')')))
-  const dockVisibility = Function('Visibility',
-    'return function(){ return ' + body.match(/\.visibility\((this\.splitFullScreenInputKeyboardVisible\(\)[^\n]+)\)/)[1] + ' }')(
-    { None: 'none', Visible: 'visible' })
-  for(const [splitConversationPane, fullScreenInput, whileTyping] of [
-    [true, true, 'none'], [true, false, 'visible'], [false, true, 'visible'],
+  const tailGap = Function('UI_SPACE_PAGE',
+    'return function(){ return ' + source.match(/\.margin\(\{ top: (this\.splitFullScreenInputKeyboardVisible\(\)[^}\n]+) \}\)/)[1] + ' }')(16)
+  for(const [splitConversationPane, fullScreenInput, typingGap] of [
+    [true, true, 0], [true, false, 16], [false, true, 16],
   ]) {
     const {p,moves}=page(new RecentTaskReadingPositions(),history)
     Object.assign(p,{splitConversationPane,fullScreenInput,initialScrolled:true,messageAreaWidth:450,messageAreaHeight:620})
     const resize=keyboard=>{
       p.paneKeyboardInset=keyboard
       p.handleMessageAreaChange({},{width:450,height:620-padding.call(p).bottom})
-      return [p.messageAreaHeight, dockVisibility.call(p)]
+      return [p.messageAreaHeight, tailGap.call(p)]
     }
-    assert.deepEqual([resize(310),resize(0)],[[310,whileTyping],[620,'visible']])
+    assert.deepEqual([resize(310),resize(0)],[[310,typingGap],[620,16]])
     assert.deepEqual(moves,['past-tail','past-tail'])
     p.followingLatest=false
     resize(310)
     assert.equal(moves.length,2)
   }
+})
+
+test('the reading pane keeps real dock content and the inactive status takes no space', () => {
+  const body = source.slice(source.indexOf('  taskPageBody()'))
+  const dockStart = body.indexOf('} else if (!pendingInteractionsBlockRemoteComposer')
+  const dock = body.slice(dockStart, body.indexOf('if (this.filePreviewOpen)', dockStart))
+  for (const component of ['TurnStatusBar', 'PromptRecommendationPanel', 'TaskArchiveUndoNotice']) {
+    assert.ok(dock.includes(component + '('))
+  }
+  assert.doesNotMatch(dock, /splitFullScreenInputKeyboardVisible/)
+  const composer = source.slice(source.indexOf('  composerBar()'), source.indexOf('  composerImageViewer()'))
+  assert.match(composer, /if \(!this\.fullScreenInput\) \{ this\.sessionEditor\(false\) \}/)
+  const status = readFileSync(new URL('../components/TurnStatusBar.ets', dir), 'utf8')
+  const height = Function('UI_TOUCH_TARGET_MIN',
+    'return function(){ return ' + status.match(/minHeight: (this\.visible[^}\n]+) \}/)[1] + ' }')(44)
+  assert.equal(height.call({ visible: false }), 0)
+  assert.equal(height.call({ visible: true }), 44)
 })
 
 test('wide single-pane transcript and composer share edges above the former width limits', () => {

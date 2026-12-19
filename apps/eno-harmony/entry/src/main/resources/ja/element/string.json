@@ -1048,15 +1048,15 @@
     },
     {
       "name": "turn_status_minutes",
-      "value": "%d分 %d秒"
+      "value": "%1$s %2$s"
     },
     {
       "name": "turn_status_hours",
-      "value": "%d 時間 %d 分"
+      "value": "%1$s %2$s"
     },
     {
       "name": "turn_status_days",
-      "value": "%d日%d時間%d分"
+      "value": "%1$s%2$s%3$s"
     },
     {
       "name": "turn_status_tokens",
@@ -4456,10 +4456,6 @@
     {
       "name": "v139_model_pending_send",
       "value": "次回の送信から有効"
-    },
-    {
-      "name": "turn_status_seconds",
-      "value": "%d 秒"
     },
     {
       "name": "v150_cancel_model_switch",

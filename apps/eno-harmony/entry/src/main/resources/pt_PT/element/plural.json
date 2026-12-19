@@ -1,0 +1,8 @@
+{
+  "plural": [
+    {"name": "turn_duration_second","value": [{"quantity": "one","value": "%d segundo"},{"quantity": "other","value": "%d segundos"}]},
+    {"name": "turn_duration_minute","value": [{"quantity": "other","value": "%d min"}]},
+    {"name": "turn_duration_hour","value": [{"quantity": "other","value": "%d h"}]},
+    {"name": "turn_duration_day","value": [{"quantity": "one","value": "%d dia"},{"quantity": "other","value": "%d dias"}]}
+  ]
+}

@@ -1,7 +1,7 @@
 import { LengthMetrics } from '@kit.ArkUI';
 import { StatusSurface } from './common/UiSurfaceModifiers';
 import { AppServices } from '../core/AppServices';
-import { harmonyV12String } from '../core/HarmonyStrings';
+import { uiAccessibleString } from './common/UiAccessibility';
 import {
   sessionActivityDuration,
   sessionActivityMetrics,
@@ -93,13 +93,25 @@ export struct TurnStatusBar {
     return $r('app.string.turn_status_thinking');
   }
 
+  private durationUnit(unit: Resource, count: number): string {
+    return this.getUIContext().getHostContext()?.resourceManager
+      .getIntPluralStringValueSync(unit.id, count, count) ?? '';
+  }
+
   private elapsedLabel(): string {
-    const context = this.getUIContext().getHostContext();
+    const context = this.getUIContext();
     const time = sessionActivityDuration(this.elapsedMs);
-    if (time.days > 0) return harmonyV12String(context, 'turn_status_days', time.days, time.hours, time.minutes);
-    if (time.hours > 0) return harmonyV12String(context, 'turn_status_hours', time.hours, time.minutes);
-    if (time.minutes > 0) return harmonyV12String(context, 'turn_status_minutes', time.minutes, time.seconds);
-    return harmonyV12String(context, 'turn_status_seconds', time.seconds);
+    if (time.days > 0) return uiAccessibleString(context, $r('app.string.turn_status_days',
+      this.durationUnit($r('app.plural.turn_duration_day'), time.days),
+      this.durationUnit($r('app.plural.turn_duration_hour'), time.hours),
+      this.durationUnit($r('app.plural.turn_duration_minute'), time.minutes)));
+    if (time.hours > 0) return uiAccessibleString(context, $r('app.string.turn_status_hours',
+      this.durationUnit($r('app.plural.turn_duration_hour'), time.hours),
+      this.durationUnit($r('app.plural.turn_duration_minute'), time.minutes)));
+    const seconds = this.durationUnit($r('app.plural.turn_duration_second'), time.seconds);
+    if (time.minutes > 0) return uiAccessibleString(context, $r('app.string.turn_status_minutes',
+      this.durationUnit($r('app.plural.turn_duration_minute'), time.minutes), seconds));
+    return seconds;
   }
 
   build() {
@@ -138,7 +150,7 @@ export struct TurnStatusBar {
       }
     }
     .width('100%')
-    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .constraintSize({ minHeight: this.visible ? UI_TOUCH_TARGET_MIN : 0 })
     .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
     .hitTestBehavior(HitTestMode.None)
   }

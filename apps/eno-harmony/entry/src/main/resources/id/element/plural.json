@@ -1,0 +1,8 @@
+{
+  "plural": [
+    {"name": "turn_duration_second","value": [{"quantity": "other","value": "%d detik"}]},
+    {"name": "turn_duration_minute","value": [{"quantity": "other","value": "%d menit"}]},
+    {"name": "turn_duration_hour","value": [{"quantity": "other","value": "%d jam"}]},
+    {"name": "turn_duration_day","value": [{"quantity": "other","value": "%d hari"}]}
+  ]
+}
