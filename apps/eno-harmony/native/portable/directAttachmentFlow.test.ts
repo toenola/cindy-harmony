@@ -17,12 +17,22 @@ async function fixture(path: string | null = 'direct') {
   const calls: string[] = [], progress: number[] = [], chunks: Buffer[] = [];
   const auth = { sessionEpoch: 1, getAccessToken: async () => 'token' };
   const state = { path, supported: true, legacy: false, badDigest: false, device: 'pc', onCall: (_op: string) => {} };
-  const route = { agentNet: true, generation: 1, socket: null as any,
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); };
+  const client = { backgroundPauseRevision: 0, status: 'online', getStatus: () => client.status,
+    canStartUpload: () => app.appInForeground && client.status === 'online' };
+  const lifecycle = new Set<(device: string, channel: string, active: boolean) => void>();
+  const app = { auth, client, appInForeground: true, onStatus: subscribe,
+    onModulePush(listener: (device: string, channel: string, active: boolean) => void) {
+      lifecycle.add(listener);
+      return () => lifecycle.delete(listener);
+    } };
+  const route = { onRejectionChanged: subscribe, rejection: null as string | null, agentNet: true, generation: 1, socket: null as any,
     assertGeneration(n: number) { if (n !== this.generation) throw Error('route changed'); } };
   const diagnostics: string[][] = [];
   const deps: Record<string, any> = {
     '@kit.PerformanceAnalysisKit': { hilog: { info: (_domain, _tag, _format, ...args) => diagnostics.push(args) } },
-    RelayRoute: { RelayRoute: { instance: route } }, AppServices: { AppServices: { instance: { auth } } },
+    RelayRoute: { RelayRoute: { instance: route } }, AppServices: { AppServices: { instance: app } },
     BackgroundUpload: { BackgroundUpload: { cancel() {} } },
     ImagePicker: { buildImageCandidate: async () => ({ ...image }) },
     ImagePreprocess: { readFileBytes: async () => data.buffer,
@@ -92,7 +102,23 @@ async function fixture(path: string | null = 'direct') {
   queue.allowDirect = true; queue.files = [file]; queue.targetDevice = () => state.device;
   queue.onChanged = () => { if (progress.at(-1) !== file.uploadPercent) progress.push(file.uploadPercent); };
   async function send() { queue.retry(file.localId); await file.uploadTask; }
-  return { deps, auth, route, state, calls, chunks, progress, queue, file, send, diagnostics };
+  function foreground(active: boolean) {
+    app.appInForeground = active;
+    lifecycle.forEach(listener => listener('', 'app-foreground', active));
+  }
+  function pause() {
+    foreground(false);
+    client.backgroundPauseRevision++;
+    client.status = 'connecting';
+    route.socket = undefined;
+  }
+  function resume() {
+    if (!app.appInForeground) foreground(true);
+    client.status = 'online';
+    route.socket = socket;
+    listeners.forEach(listener => listener());
+  }
+  return { app, pause, resume, foreground, lifecycle, listeners, deps, auth, route, state, calls, chunks, progress, queue, file, send, diagnostics };
 }
 
 test('existing task prefers direct transport and preserves digest, file bytes and progress', async () => {
@@ -373,5 +399,146 @@ test('device switch cancels only editor uploads and releases only owned local re
     assert.deepEqual(recycled, epoch === 1 ? ['photo', 'file'] : []);
     assert.equal(handed.uploadRevision, 1);
     assert.deepEqual(page.fileQueue.files, []);
+  }
+});
+
+const flushUpload = () => new Promise<void>(resolve => setImmediate(resolve));
+
+for (const early of [true, false]) {
+  test(early ? 'picker returns minutes before foreground' : 'picker returns while reconnecting', async t => {
+    const f = await fixture();
+    f.pause();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    if (!early) f.foreground(true);
+    const send = f.send();
+    await flushUpload();
+    if (early) {
+      t.mock.timers.tick(180000);
+      await flushUpload();
+    }
+    assert.equal(f.file.status, 'uploading');
+    assert.deepEqual(f.calls, []);
+    f.resume();
+    await send;
+    assert.equal(f.file.status, 'ready');
+    assert.equal(f.calls.filter(c => c === 'pc/finish').length, 1);
+    assert.equal(f.listeners.size, 0);
+  });
+}
+
+test('offline upload fails five seconds after returning from a long background stay', async t => {
+  const f = await fixture();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  f.pause();
+  const send = f.send();
+  await flushUpload();
+  t.mock.timers.tick(180000);
+  await flushUpload();
+  assert.equal(f.file.status, 'uploading');
+  f.foreground(true);
+  t.mock.timers.tick(4999);
+  await flushUpload();
+  assert.equal(f.file.status, 'uploading');
+  t.mock.timers.tick(1);
+  await send;
+  assert.equal(f.file.status, 'failed');
+  assert.equal(f.listeners.size, 0);
+  assert.equal(f.lifecycle.size, 0);
+  f.resume();
+  assert.deepEqual(f.calls, []);
+});
+
+test('leaving during a reconnect cancels the deadline and the next foreground gets five seconds', async t => {
+  const f = await fixture();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  f.pause();
+  f.foreground(true);
+  const send = f.send();
+  await flushUpload();
+  t.mock.timers.tick(4500);
+  f.pause();
+  t.mock.timers.tick(60000);
+  f.foreground(true);
+  t.mock.timers.tick(4999);
+  await flushUpload();
+  assert.equal(f.file.status, 'uploading');
+  t.mock.timers.tick(1);
+  await send;
+  assert.equal(f.file.status, 'failed');
+  assert.equal(f.lifecycle.size + f.listeners.size, 0);
+});
+
+test('stopping or rejecting a paused connection ends the wait without a foreground event', async () => {
+  for (const stopped of [true, false]) {
+    const f = await fixture();
+    f.pause();
+    const send = f.send();
+    await flushUpload();
+    if (stopped) f.app.client.status = 'stopped';
+    else f.route.rejection = 'ACCESS_REVOKED';
+    f.listeners.forEach(listener => listener());
+    await send;
+    assert.equal(f.file.status, 'failed');
+    assert.equal(f.lifecycle.size + f.listeners.size, 0);
+    assert.deepEqual(f.calls, []);
+  }
+});
+
+test('removed or retargeted uploads cannot transfer on a later connection', async () => {
+  for (const change of ['remove', 'account', 'target', 'route']) {
+    const f = await fixture();
+    f.pause();
+    const send = f.send();
+    await flushUpload();
+    assert.equal(f.file.status, 'uploading');
+    if (change === 'remove') f.queue.remove(f.file.localId);
+    if (change === 'account') f.auth.sessionEpoch++;
+    if (change === 'target') f.state.device = 'other';
+    if (change === 'route') f.route.generation++;
+    f.resume();
+    await send;
+    assert.deepEqual(f.calls, []);
+  }
+});
+
+test('interrupted direct transfer retries once after minutes in background', async t => {
+  const f = await fixture();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  f.state.onCall = op => {
+    if (op === 'begin') {
+      f.pause();
+      throw Error('AGENT_NET_CLOSED');
+    }
+  };
+  const send = f.send();
+  await flushUpload();
+  t.mock.timers.tick(180000);
+  await flushUpload();
+  assert.equal(f.file.status, 'uploading');
+  f.state.onCall = () => {};
+  f.resume();
+  await send;
+  assert.equal(f.file.status, 'ready');
+  assert.equal(f.calls.filter(c => c === 'pc/begin').length, 2);
+  assert.equal(f.calls.filter(c => c === 'pc/finish').length, 1);
+  assert.ok(!f.calls.includes('pc/fallback'));
+});
+
+test('encrypted relay retries only one background closure and never a permission failure', async () => {
+  for (const reason of ['AGENT_NET_ROUTE_CHANGED', 'ACCESS_REVOKED', 'AGENT_NET_CONNECTION_CLOSED']) {
+    const f = await fixture('relay');
+    f.state.onCall = op => {
+      if (op !== 'fallback') return;
+      if (reason !== 'AGENT_NET_CONNECTION_CLOSED') f.pause();
+      throw Error(reason);
+    };
+    const send = f.send();
+    await flushUpload();
+    f.resume();
+    await flushUpload();
+    f.resume();
+    await send;
+    assert.equal(f.file.status, 'failed');
+    assert.equal(f.calls.length, reason === 'AGENT_NET_ROUTE_CHANGED' ? 2 : 1);
   }
 });

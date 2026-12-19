@@ -537,12 +537,16 @@ export default function v132LinkTests(): void {
       const socket = await harness.online();
       try {
         harness.client.enterBackground(0);
+        expect(harness.client.canStartUpload()).assertFalse();
         harness.client.connectNow('foreground', true, true);
+        expect(harness.client.canStartUpload()).assertTrue();
         harness.client.enterBackground(Date.now() + 10000, Date.now() - 12000);
+        expect(harness.client.canStartUpload()).assertTrue();
         harness.client.connectNow('foreground', true, true);
         await flushPromises();
         expect(harness.sockets.length).assertEqual(1);
         expect(socket.terminated).assertEqual(0);
+        expect(harness.client.backgroundPauseRevision).assertEqual(0);
       } finally {
         harness.client.stop();
       }
@@ -556,12 +560,15 @@ export default function v132LinkTests(): void {
       harness.client.registerScopedPeer(peer, port);
       try {
         harness.client.enterBackground(0, Date.now() - 120000);
+        expect(harness.client.canStartUpload()).assertFalse();
         harness.client.connectNow('foreground', true, true);
         await flushPromises();
         expect(socket.terminated).assertEqual(1);
         expect(harness.sockets.length).assertEqual(2);
         expect(harness.client.getStatus(peer)).assertEqual('online');
         expect(port.closed).assertEqual(0);
+        expect(harness.client.backgroundPauseRevision).assertEqual(1);
+        expect(harness.client.canStartUpload()).assertFalse();
       } finally {
         harness.client.stop();
       }

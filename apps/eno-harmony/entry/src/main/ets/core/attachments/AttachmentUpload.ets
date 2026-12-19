@@ -1,3 +1,5 @@
+import { AppServices } from '../AppServices';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BackgroundUpload } from './BackgroundUpload';
 import { scopedAttachments, rememberScopedUpload, deleteScopedUpload } from './ScopedAttachmentRoutes';
 import { requiresScopedMediaCleanup } from '../shared-tasks/SharedTaskMediaKey';
@@ -235,6 +237,32 @@ export function uploadExtForName(name: string): string {
   return 'bin';
 }
 
+async function waitForUploadConnection(): Promise<void> {
+  const app = AppServices.instance;
+  const route = RelayRoute.instance;
+  let timer = -1;
+  const subscriptions: Array<() => void> = [];
+  hilog.info(0, 'CindyUpload', 'attachment wait foreground=%{public}s', String(app.appInForeground));
+  await new Promise<void>((resolve) => {
+    const wake = (): void => {
+      if (app.client.canStartUpload() || app.client.getStatus() === 'stopped' || route.rejection) resolve();
+    };
+    const syncDeadline = (): void => {
+      clearTimeout(timer);
+      timer = app.appInForeground ? setTimeout((): void => resolve(), 5000) : -1;
+      wake();
+    };
+    subscriptions.push(app.onStatus(wake));
+    subscriptions.push(app.onModulePush((_device: string, channel: string): void => {
+      if (channel === 'app-foreground') syncDeadline();
+    }));
+    subscriptions.push(route.onRejectionChanged(wake));
+    syncDeadline();
+  });
+  clearTimeout(timer);
+  subscriptions.forEach((off: () => void): void => off());
+}
+
 async function encryptedAttachment(device: string, bytes: ArrayBuffer, name: string, mime: string,
   sha: string, generation: number, current: () => boolean, progress: (percent: number) => void, allowDirect: boolean): Promise<string> {
   const route = RelayRoute.instance;
@@ -244,26 +272,48 @@ async function encryptedAttachment(device: string, bytes: ArrayBuffer, name: str
       throw new AttachmentUploadError('ACCESS_REVOKED');
     }
   };
-  check();
-  const socket = route.socket;
-  if (!socket) throw new AttachmentUploadError('AGENT_NET_MEDIA_PEER_REQUIRED');
-  let last = 0;
-  const report = (loaded: number, total: number): void => {
+  const client = AppServices.instance.client;
+  let revision = client.backgroundPauseRevision;
+  const send = async (): Promise<string> => {
     check();
-    const percent = Math.min(99, Math.floor(loaded * 100 / total));
-    if (percent > last) { last = percent; progress(last); }
+    if (!client.canStartUpload()) {
+      await waitForUploadConnection();
+      check();
+      if (!client.canStartUpload()) throw new AttachmentUploadError('AGENT_NET_NOT_CONNECTED');
+    }
+    revision = client.backgroundPauseRevision;
+    const socket = route.socket;
+    if (!socket) throw new AttachmentUploadError('AGENT_NET_MEDIA_PEER_REQUIRED');
+    let last = 0;
+    const report = (loaded: number, total: number): void => {
+      check();
+      const percent = Math.min(99, Math.floor(loaded * 100 / total));
+      if (percent > last) { last = percent; progress(last); }
+    };
+    const direct = allowDirect ? await socket.direct(device, bytes, name, mime, sha, check, report) : null;
+    check();
+    if (direct) return direct;
+    if (revision !== client.backgroundPauseRevision) throw new AttachmentUploadError('AGENT_NET_CONNECTION_CLOSED');
+    const fallback = route.socket;
+    if (!fallback) throw new AttachmentUploadError('AGENT_NET_MEDIA_PEER_REQUIRED');
+    if (last > 0) { last = 0; progress(0); }
+    const key = await fallback.upload(device, bytes, mime, sha, check, report);
+    check();
+    const oss = new AttachmentOssRef();
+    oss.ossKey = key; oss.mimeType = mime; oss.originalName = name; oss.size = bytes.byteLength; oss.sha256 = sha;
+    return buildAttachmentOssRef(oss);
   };
-  const direct = allowDirect ? await socket.direct(device, bytes, name, mime, sha, check, report) : null;
-  check();
-  if (direct) return direct;
-  const fallback = route.socket;
-  if (!fallback) throw new AttachmentUploadError('AGENT_NET_MEDIA_PEER_REQUIRED');
-  if (last > 0) { last = 0; progress(0); }
-  const key = await fallback.upload(device, bytes, mime, sha, check, report);
-  check();
-  const oss = new AttachmentOssRef();
-  oss.ossKey = key; oss.mimeType = mime; oss.originalName = name; oss.size = bytes.byteLength; oss.sha256 = sha;
-  return buildAttachmentOssRef(oss);
+  try {
+    return await send();
+  } catch (error) {
+    check();
+    const code = (error as Error).message;
+    if (revision === client.backgroundPauseRevision || (code !== 'AGENT_NET_CONNECTION_CLOSED'
+      && code !== 'AGENT_NET_CLOSED' && code !== 'AGENT_NET_ROUTE_CHANGED')) throw error as Error;
+    hilog.info(0, 'CindyUpload', 'attachment resume after background');
+    progress(0);
+    return send();
+  }
 }
 
 export async function uploadImage(

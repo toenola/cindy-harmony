@@ -301,6 +301,7 @@ export class DlClient {
   private backgroundTimer: number = -1;
   private sendHoldUntil: number = 0;
   private paused: boolean = false;
+  backgroundPauseRevision: number = 0;
   /**
    * 重连退避与 1013 拥塞稳定性状态（纯逻辑，单测覆盖计时语义与代次竞态）。
    * 普通退避连续在线 10 秒清零；1013 拥塞历史必须连续在线 15 分钟才清除——
@@ -330,6 +331,10 @@ export class DlClient {
       return port !== undefined && port.current() ? port.status() : 'stopped';
     }
     return this.status;
+  }
+
+  canStartUpload(): boolean {
+    return this.status === 'online' && (this.backgroundAt < 0 || Date.now() < this.sendHoldUntil);
   }
 
   getDeviceId(): string {
@@ -376,6 +381,7 @@ export class DlClient {
   private pauseBackgroundTransport(): void {
     if (this.backgroundAt < 0 || this.paused || this.stopped) return;
     this.paused = true;
+    this.backgroundPauseRevision++;
     this.connectGeneration++;
     this.clearAllTimers();
     const socket = this.ws;
