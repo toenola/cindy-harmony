@@ -483,8 +483,10 @@ export struct UsageDashboardPanel {
       UiIconButton({ label: this.text(this.loading ? 'usage_loading' : 'usage_refresh'),
         glyph: $r('sys.symbol.arrow_clockwise'), floating: true,
         actionEnabled: !this.loading, onAction: () => void this.refresh(true) })
-      UiIconButton({ label: this.backLabel, glyph: $r('sys.symbol.chevron_left'),
-        floating: true, onAction: () => this.onBack() })
+      if (!this.splitPane) {
+        UiIconButton({ label: this.backLabel, glyph: $r('sys.symbol.chevron_left'),
+          floating: true, onAction: () => this.onBack() })
+      }
     }.width('100%').height('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
   }
 

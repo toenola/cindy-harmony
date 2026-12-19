@@ -13,7 +13,9 @@ export struct AccountAvatar {
     const auth = AppServices.instance.auth;
     this.url = auth.avatarUrl.trim();
     this.unsubscribe = auth.onChanged(() => {
-      this.url = auth.avatarUrl.trim();
+      const url = auth.avatarUrl.trim();
+      if (url === this.url) return;
+      this.url = url;
       this.failed = false;
     });
   }

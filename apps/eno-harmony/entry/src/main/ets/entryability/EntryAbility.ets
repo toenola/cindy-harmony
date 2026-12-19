@@ -45,7 +45,16 @@ export default class EntryAbility extends UIAbility {
       return;
     }
     // The destination home consumes a warm-start invitation. Its predecessor must not consume it before replacement.
-    if (this.acceptUsageCardWant(want) || this.acceptDeepLinkWant(want, true)) {
+    const card = this.acceptUsageCardWant(want);
+    const services = AppServices.instance;
+    if (card && services.visibleUsageSettings && router.getState().name === 'SettingsPage') {
+      const target = services.consumeUsageCardTarget();
+      if (target) {
+        services.visibleUsageSettings(target.formId);
+        return;
+      }
+    }
+    if (card || this.acceptDeepLinkWant(want, true)) {
       router.replaceUrl({ url: AppServices.instance.auth.isLoggedIn
         ? (AppServices.instance.hasPendingRelayLink() ? 'pages/SettingsPage' : 'pages/TaskListPage')
         : 'pages/LoginPage' });

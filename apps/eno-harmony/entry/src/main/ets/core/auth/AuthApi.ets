@@ -110,7 +110,7 @@ export class AuthApi {
     if (response.statusCode !== 200) return '';
     const profile = JSON.parse(response.body) as Record<string, Object>;
     const member = profile['membership'] as Record<string, Object>;
-    return member?.['id'] === membershipId ? this.readString(member, 'avatarUrl').trim() : '';
+    return member && (!membershipId || member['id'] === membershipId) ? this.readString(member, 'avatarUrl').trim() : '';
   }
 
   async providers(): Promise<LoginProviders> {
