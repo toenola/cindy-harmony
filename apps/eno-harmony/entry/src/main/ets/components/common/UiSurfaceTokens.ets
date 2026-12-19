@@ -62,6 +62,8 @@ export const SURFACE_LIST_DIVIDER_START = 48;
 export const SURFACE_LIST_DIVIDER_END = 12;
 export const SURFACE_LIST_DIVIDER_WIDTH = 1;
 
+export function drawerTint(): Resource { return $r('app.color.glass_drawer_tint'); }
+
 export const DRAWER_WIDTH = 320;
 export const DRAWER_NARROW_WINDOW = 380;
 export const DRAWER_NARROW_RATIO = 0.85;

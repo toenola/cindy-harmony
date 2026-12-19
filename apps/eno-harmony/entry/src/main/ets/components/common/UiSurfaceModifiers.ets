@@ -1,5 +1,5 @@
 import { ColorMetrics } from '@kit.ArkUI';
-import { GLASS_CARD_SHEEN_STOP, GLASS_FLOAT_SHEEN_STOP, GLASS_LOCAL_SHADOW_OFFSET_Y, GLASS_LOCAL_SHADOW_RADIUS,
+import { drawerTint, GLASS_CARD_SHEEN_STOP, GLASS_FLOAT_SHEEN_STOP, GLASS_LOCAL_SHADOW_OFFSET_Y, GLASS_LOCAL_SHADOW_RADIUS,
   GLASS_RIM_WIDTH, GLASS_SHADOW_OFFSET_Y, GLASS_SHADOW_RADIUS, UI_GLASS_BLUR_RADIUS, UI_GLASS_SATURATION,
   LOCAL_STATUS_BORDER_WIDTH, STATUS_CAPSULE_BORDER_WIDTH, SURFACE_DISABLED_CONTENT_OPACITY,
   SURFACE_HOVER_OPACITY, SURFACE_PRESSED_OPACITY, SURFACE_SELECTED_OPACITY,
@@ -171,7 +171,7 @@ export class DrawerSurface implements AttributeModifier<CommonAttribute> {
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius({ topRight: UI_RADIUS_SHEET_TOP, bottomRight: UI_RADIUS_SHEET_TOP });
     target.backgroundEffect({ radius: UI_GLASS_BLUR_RADIUS, saturation: UI_GLASS_SATURATION,
-      color: $r('app.color.glass_l1_float_tint') });
+      color: drawerTint() });
     target.shadow(glassSurfaceShadow(false));
     target.border({ width: { right: GLASS_RIM_WIDTH }, color: glassRim(false) });
     target.clip(true);
