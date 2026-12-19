@@ -676,3 +676,22 @@ test('a hidden pane consumes missed store changes on activation without reopenin
   assert.deepEqual(pane.items, rows)
   assert.equal(pane.restoreReadingPending, true)
 })
+
+test('the message viewport follows the keyboard once even when the editor moves to the other pane',()=>{
+  const body=source.slice(0,source.indexOf('  private currentUsageRoute('))
+  const padding=Function('return '+body.slice(body.lastIndexOf('.padding(')+9,body.lastIndexOf(')')))
+  for(const fullScreenInput of [true,false]) {
+    const {p,moves}=page(new RecentTaskReadingPositions(),history)
+    Object.assign(p,{fullScreenInput,initialScrolled:true,messageAreaWidth:450,messageAreaHeight:620})
+    const resize=keyboard=>{
+      p.paneKeyboardInset=keyboard
+      p.handleMessageAreaChange({},{width:450,height:620-padding.call(p).bottom})
+      return p.messageAreaHeight
+    }
+    assert.deepEqual([resize(310),resize(0)],[310,620])
+    assert.deepEqual(moves,['past-tail','past-tail'])
+    p.followingLatest=false
+    resize(310)
+    assert.equal(moves.length,2)
+  }
+})

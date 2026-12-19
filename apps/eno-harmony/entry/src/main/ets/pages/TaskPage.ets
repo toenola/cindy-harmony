@@ -9060,7 +9060,7 @@ export struct TaskPageContent {
     }
     .width('100%')
     .height('100%')
-    .padding({ bottom: this.fullScreenInput ? 0 : this.paneKeyboardInset })
+    .padding({ bottom: this.paneKeyboardInset })
   }
 
   private currentUsageRoute(): string {
