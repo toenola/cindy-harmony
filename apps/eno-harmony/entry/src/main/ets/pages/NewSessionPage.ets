@@ -4044,9 +4044,6 @@ export struct NewSessionPageContent {
             }.width('100%')
           }
           .width('100%').clip(false).zIndex(3)
-          .onTouch((event: TouchEvent) => {
-            if (this.onOpenList) DrawerGesture.reserve(event);
-          })
         }
         .width('100%')
         .height('100%')
@@ -4135,7 +4132,7 @@ export struct NewSessionPageContent {
     .backgroundColor($r('app.color.task_detail_surface'))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     .onTouch((event: TouchEvent) => {
-      if (this.onOpenList && (this.composerPickerOpen() || this.contextSheetOpen || this.collabForm || this.previewImageUrl)) {
+      if (this.onOpenList && (this.composerPickerOpen() || this.collabForm || this.previewImageUrl)) {
         DrawerGesture.reserve(event);
       }
     })

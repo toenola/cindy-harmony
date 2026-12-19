@@ -2915,6 +2915,7 @@ struct TaskListPage {
         .width('100%').height('100%')
         .hitTestBehavior(this.listPaneShown() ? HitTestMode.None : HitTestMode.Default)
         .accessibilityLevel(this.listPaneShown() ? 'no-hide-descendants' : 'auto')
+        .onTouchIntercept((event: TouchEvent) => this.listPaneShown() ? HitTestMode.None : DrawerGesture.begin(event))
         .onTouch((event: TouchEvent) => {
           if (event.type === TouchType.Down) this.drawerStartX = event.touches[0].x;
           else DrawerGesture.reserve(event);
@@ -2925,8 +2926,8 @@ struct TaskListPage {
           })
           .onActionEnd((event: GestureEvent) => this.setDrawer(drawerSettlesOpen(this.drawerProgress, event.velocityX)))
           .onActionCancel(() => this.setDrawer(false)))
-        .onGestureJudgeBegin(() => this.moduleRequest ||
-          !DrawerGesture.accepts(this.drawerStartX, this.foregroundWidth()) ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
+        .onGestureJudgeBegin(() => !DrawerGesture.accepts(this.drawerStartX, this.foregroundWidth(),
+          this.moduleRequest ? !!this.moduleRequest.create : undefined) ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
         Column().height('100%').width('100%')
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .backgroundColor($r('app.color.overlay')).opacity(this.drawerProgress)
