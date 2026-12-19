@@ -102,7 +102,8 @@ try {
     return (await response('invoke-result',{v:1,kind:'invoke',id:randomUUID()+'-'+phase,dst:'desktop',payload})).payload;
   },'agent-net');
   const plain=Buffer.from('encrypted attachment '.repeat(60000));
-  const key=await controller.upload('desktop',plain.toString('base64url'),'image/png');
+  const key=await controller.upload('desktop',plain.toString('base64url'),'image/png',
+    createHash('sha256').update(plain).digest('hex'),()=>assert.ok(connections.includes(controller)));
   const opened=await controller.download(key);
   assert.deepEqual(Buffer.from(opened.split(',')[1],'base64'),plain);
   const desktopOpened=await owner.download(key);
