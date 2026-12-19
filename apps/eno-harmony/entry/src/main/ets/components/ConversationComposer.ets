@@ -1,3 +1,4 @@
+import { DrawerGesture } from './common/TaskDrawer';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { imageDraftId } from '../core/attachments/ComposerDraftTray';
 import { fileIo as markingFiles } from '@kit.CoreFileKit';
@@ -1052,6 +1053,7 @@ export struct ConversationComposer {
                     }, (image: ComposerImage) => composerAttachmentRenderKey(
                       image.localId, image.status, image.uploadRevision) + ':' + image.uploadPercent)
                   }
+                  .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
                   .listDirection(Axis.Horizontal)
                   .width('100%')
                   .height(this.onAnnotateImage || this.images.some((image: ComposerImage): boolean => image.status === 'failed')
@@ -1066,6 +1068,7 @@ export struct ConversationComposer {
                     }, (file: ComposerFile) => composerAttachmentRenderKey(
                       file.localId, file.status, file.uploadRevision) + ':' + file.uploadPercent)
                   }
+                  .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
                   .listDirection(Axis.Horizontal)
                   .width('100%')
                   .height(Math.max(56, 34 * getSystemFontSizeScale() + 8))
@@ -1079,6 +1082,7 @@ export struct ConversationComposer {
                       ListItem() { this.composerAtomItem(atom) }
                     }, (atom: ComposerAtomPresentation) => `${atom.index}-${atom.type}`)
                   }
+                  .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
                   .listDirection(Axis.Horizontal)
                   .width('100%')
                   .height(Math.max(48, 34 * getSystemFontSizeScale() + 8))
@@ -1100,6 +1104,7 @@ export struct ConversationComposer {
               List({ space: 6 }) {
                 this.composerToolbarLeadingItems()
               }
+              .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
               .listDirection(Axis.Horizontal)
               .height(44)
               .layoutWeight(1)

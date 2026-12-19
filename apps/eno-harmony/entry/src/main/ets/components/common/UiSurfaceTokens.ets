@@ -60,3 +60,11 @@ export const SURFACE_GRID_GAP = 12;
 export const SURFACE_LIST_DIVIDER_START = 48;
 export const SURFACE_LIST_DIVIDER_END = 12;
 export const SURFACE_LIST_DIVIDER_WIDTH = 1;
+
+export const DRAWER_WIDTH = 320;
+export const DRAWER_NARROW_WINDOW = 380;
+export const DRAWER_NARROW_RATIO = 0.85;
+export const DRAWER_EDGE = 24;
+export const DRAWER_FLING = 600;
+export const DRAWER_AVATAR = 32;
+export const HELLO_LOGO = 44;

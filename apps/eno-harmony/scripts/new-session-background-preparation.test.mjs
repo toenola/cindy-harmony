@@ -91,6 +91,7 @@ test('the actual send handler navigates without awaiting the old editor catalog'
   harmonyV12String:()=> 'preparation failed',serializeComposerDocument:d=>d,emptyComposerDocument:()=>({text:''}),
   NEW_SESSION_COMPOSER_DRAFT_ID:'new',MAX_COMPOSER_IMAGES:20,fastModeWireValue:()=>false};
  const Page=Function(...Object.keys(globals),stripTypeScriptTypes('class Page {'+method+'}')+';return Page')(...Object.values(globals));
+ t.app.newSessionPreferences={rememberDevice(){}};
  t.app.newSessionWorktreeLedgerKey=()=> 'scope';
  t.app.inputQueue.hasPersistedDocument=()=>true;
  t.app.inputQueue.creationRecord=()=>t.events.some(e=>e[0]==='enqueue') ? {firstAccepted:true} : {item:{clientId:'first'}};

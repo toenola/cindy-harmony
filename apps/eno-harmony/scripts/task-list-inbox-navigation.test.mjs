@@ -4,30 +4,72 @@ import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
 
 const source = readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets', import.meta.url), 'utf8')
-const handlers = ['switchHomeMode', 'setActiveListTab', 'selectListTab', 'listTabIndex', 'listTabCategory',
-  'handleListTabChange'].map(name => {
-  const start = source.indexOf('  private ' + name + '(')
+const handlers = ['switchHomeMode', 'listPaneShown', 'setDrawer', 'onBackPress', 'activeListEntries', 'flatGroup',
+  'projectFullyExpanded', 'visibleProjectEntries', 'dialogueEntries', 'helloVisible'].map(name => {
+  const start = source.search(new RegExp('^  (?:private )?' + name + '\\(', 'm'))
+  assert.notEqual(start, -1, name)
   return source.slice(start, source.indexOf('\n  }', start) + 4)
 }).join('\n')
-const Page = Function(stripTypeScriptTypes('class Page {' + handlers + '}') + ';return Page')()
+const Page = Function('uiAnimateState', 'taskListCategory', 'TaskProjectGroup', stripTypeScriptTypes(
+  source.match(/const PROJECT_INLINE_LIMIT = \d+;/)[0] + 'class Page {' + handlers + '}') + ';return Page')(
+  (_, apply) => apply(), session => session.category, class {})
 
-test('inbox keeps the visible list and restores the previous task tab after a deep link', () => {
-  const indices = []
+test('inbox and drawer preserve the current search and expanded groups while the detail stays selected', () => {
   const page = Object.assign(new Page(), {
-    inboxMode: false, activeListTab: 'dialogues', listTabsAppeared: true,
-    listTabController: { changeIndex(index) { indices.push(index) } },
+    inboxMode: false, searchQuery: 'draft', expandedProjectKeys: ['home:dialogues'], moduleRequest: null,
     closeScopeMenu() {}, splitLayoutEnabled: () => true, selectedTaskKey: () => 'peer:session',
-    closeUsage() {}, configureInbox() {}, persistPreferences() {},
+    configureInbox() {}, persistPreferences() {}, getUIContext() {}
   })
+  page.setDrawer(true)
   page.switchHomeMode(true)
-  assert.equal(indices.at(-1), 0)
-  page.setActiveListTab('automations')
-  page.handleListTabChange(2)
-  assert.equal(page.activeListTab, 'projects')
+  assert.equal(page.inboxMode, true)
+  page.setDrawer(false)
+  page.setDrawer(true)
   page.switchHomeMode(false)
-  assert.equal(page.activeListTab, 'dialogues')
-  assert.equal(indices.at(-1), 1)
-  assert.ok(indices.slice(0, -1).every(index => index === 0))
+  assert.equal(page.inboxMode, false)
+  assert.equal(page.searchQuery, 'draft')
+  assert.deepEqual(page.expandedProjectKeys, ['home:dialogues'])
+  assert.equal(page.modeSelectionKey, 'peer:session')
+})
+
+test('back dismisses a manually opened drawer, reopens from Hello, then yields to the system', () => {
+  const page = Object.assign(new Page(), { moduleRequest: null, selectedTaskKey: () => '', getUIContext() {} })
+  assert.equal(page.helloVisible(), true)
+  page.setDrawer(true)
+  assert.deepEqual([page.onBackPress(), page.listPaneShown()], [true, false])
+  assert.deepEqual([page.onBackPress(), page.listPaneShown()], [true, true])
+  assert.equal(page.onBackPress(), false)
+})
+
+test('automation and dialogue precede projects and expand independently after three entries', () => {
+  const rows = ['dialogues','automations'].flatMap(category => Array.from({length:4}, () => ({ session: {category} })))
+  const page = Object.assign(new Page(), { regularEntries: () => rows, isTeammateConversation: () => false,
+    expandedProjectKeys: [], showInbox: () => false, pinnedEntries: () => [],
+    taskFolderProjection: () => ({ groups: [{ entries: ['project'] }], ungrouped: [] }) })
+  assert.deepEqual(page.activeListEntries(), [...rows.slice(4), ...rows.slice(0,4), 'project'])
+  const group = page.flatGroup('automations')
+  const chats = page.flatGroup('dialogues')
+  assert.equal(page.visibleProjectEntries(group, group.key).length, 3)
+  page.expandedProjectKeys.push(group.key)
+  assert.equal(page.visibleProjectEntries(group, group.key).length, 4)
+  assert.equal(page.visibleProjectEntries(chats, chats.key).length, 3)
+})
+
+test('drawer caps narrow widths, reserves both system edges and yields to horizontal content', () => {
+  const common = name => readFileSync(new URL('../entry/src/main/ets/components/common/' + name + '.ets', import.meta.url), 'utf8')
+  const tokens = common('UiSurfaceTokens').match(/^export const DRAWER_.*$/gm).join('\n')
+  const {drawerWidth, drawerSettlesOpen, DrawerGesture} = Function('TouchType', stripTypeScriptTypes(
+    (tokens + '\n' + common('TaskDrawer')).replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
+    ';return {drawerWidth,drawerSettlesOpen,DrawerGesture}')({Down:1, Up:2, Cancel:3})
+  assert.deepEqual([320, 360, 379, 380, 940].map(drawerWidth), [272, 306, 320, 320, 320])
+  assert.deepEqual([1, 150, 359].map(x => DrawerGesture.accepts(x,360)), [false,true,false])
+  for (const end of [2,3]) {
+    DrawerGesture.reserve({type:1,changedTouches:[{id:7}]})
+    assert.equal(DrawerGesture.accepts(150,360), false)
+    DrawerGesture.reserve({type:end,changedTouches:[{id:7}]})
+    assert.equal(DrawerGesture.accepts(150,360), true)
+  }
+  assert.deepEqual([[0.2,0],[0.7,0],[0.2,900],[0.7,-900]].map(args => drawerSettlesOpen(...args)), [false,true,true,false])
 })
 
 test('a newer inbox turn prevents clearing attention at each remote boundary', async () => {

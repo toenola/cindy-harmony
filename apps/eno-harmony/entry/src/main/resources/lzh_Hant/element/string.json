@@ -3265,6 +3265,9 @@
       "value": "暫時讀不到整批訊息，請重新預覽後再倒回。"
     },
     {"name": "v165_queue_update_failed", "value": "佇列未更，請再試"},
+    {"name": "v165_hello", "value": "安好"},
+    {"name": "v165_hello_name", "value": "%s，安好"},
+    {"name": "v165_hello_prompt", "value": "今日欲使 Cindy 何為？"},
     {"name": "v165_queue_held_count", "value": "已停 %d 則"},
     {
       "name": "v142_queue_stop_point",

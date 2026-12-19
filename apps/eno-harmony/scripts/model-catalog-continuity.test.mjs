@@ -102,3 +102,30 @@ test('capability flags survive a reconnect but are retired on a relay switch', a
   t.app.moduleScope='route2/link3';t.app.catalogOwnerScope='route2';await t.page.loadComposerCapabilities();
   assert.deepEqual(flags(),[false,false,false]);assert.deepEqual(t.page.permissionOptions,[]);
 });
+
+test('switching computers clears the old model prompt as the next default is restored', async () => {
+  const source = readFileSync(new URL('pages/NewSessionPage.ets', root), 'utf8')
+  const methods = ['resetRuntimeDefaults', 'loadRuntimeDefaults'].map(name => {
+    const start = source.search(new RegExp('  private (?:async )?' + name + '\\('))
+    assert.notEqual(start, -1)
+    return source.slice(start, source.indexOf('\n  }', start) + 4)
+  }).join('\n')
+  const deps = {
+    AppServices: {instance: {auth: {}, privateClientStorage: {get: async () => JSON.stringify({model:'DeepSeek V4.1 Flash 1017'})}}},
+    harmonyV12String: (_, key) => key, RelayRoute: {instance: {cacheScope() {}}},
+    runtimeDefaultsScope: (_, device) => device, hostDraftRuntimeFromDefaults: value => value
+  }
+  const Page = Function(...Object.keys(deps), stripTypeScriptTypes('class Page {' + methods + '}') + ';return Page')(...Object.values(deps))
+  const page = Object.assign(new Page(), {
+    runtimeLoadGeneration: 1, runtimeCatalogScope: 'eno-home', error: 'v132_model_required',
+    capabilityLease: {begin() {}}, providerLease: {clear() {}}, runtimeChoices: {read: () => null},
+    canCreateOnDevice: () => false, runtimeRequestIsCurrent: () => true,
+    hasPluginTarget: () => false, getUIContext: () => ({ getHostContext() {} })
+  })
+  await page.loadRuntimeDefaults('fino', 'codex')
+  assert.equal(page.model, 'DeepSeek V4.1 Flash 1017')
+  assert.equal(page.error, '')
+  page.error = 'incoming_share_failed'
+  await page.loadRuntimeDefaults('eno-home', 'codex')
+  assert.equal(page.error, 'incoming_share_failed')
+})

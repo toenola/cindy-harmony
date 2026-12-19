@@ -43,7 +43,8 @@ import { ComposerDockBackdrop } from '../components/ComposerDockBackdrop';
 import { UiActionButton, UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
-import { CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
+import { HELLO_LOGO } from '../components/common/UiSurfaceTokens';
+import { UI_FONT_BODY, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_RADIUS_PILL, UI_SPACE_PAGE, UI_FONT_TITLE_L, UI_RADIUS_CONTAINER, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { pickerEngines } from '../core/plugin-engines/HostPluginPicker';
@@ -243,6 +244,9 @@ function newAgentKindFromSession(session: RemoteSession): NewAgentKind {
 @Component
 export struct NewSessionPageContent {
   /** 宽屏详情栏直接传入目标设备；独立页面为空时读取路由参数。 */
+  @Prop helloMode: boolean = false;
+  onOpenList: () => void = () => {};
+  @State private helloName: string = '';
   @Prop paneDeviceId: string = '';
   @Prop @Watch('onVoicePageVisibilityChanged') voicePageVisible: boolean = true;
 
@@ -662,7 +666,8 @@ export struct NewSessionPageContent {
     const params = (router.getParams() ?? {}) as Record<string, Object>;
     this.selectedDeviceId = '';
     this.deviceMenuOpen = false;
-    this.routeDeviceId = this.paneDeviceId.length > 0
+    this.helloName = AppServices.instance.auth.displayName.trim();
+    this.routeDeviceId = this.helloMode ? '' : this.paneDeviceId.length > 0
       ? this.paneDeviceId : readStr(params, 'deviceId');
     const editDraft = AppServices.instance.newSessionCreations.consumeEditDraft();
     this.preserveWorkspaceDraft = editDraft !== null;
@@ -706,6 +711,7 @@ export struct NewSessionPageContent {
       this.projectAliasRevision += 1;
     }));
     this.unsubs.push(AppServices.instance.auth.onChanged(() => {
+      this.helloName = AppServices.instance.auth.displayName.trim();
       this.syncCatalogOwner();
       this.syncProjectCatalog();
       if (this.voiceEpoch !== AppServices.instance.auth.sessionEpoch) {
@@ -1182,7 +1188,10 @@ export struct NewSessionPageContent {
         target.ownerKey === AppServices.instance.usageCardOwner && target.deviceId === this.routeDeviceId && target.sessionId === '') === true;
     let nextDeviceId = incomingPinned ? this.routeDeviceId : requested || this.routeDeviceId;
     if (!nextDeviceId && !this.deviceMenuOpen) {
-      nextDeviceId = this.devices.find((row: PresenceSnapshot): boolean => this.canCreateOnDevice(row.deviceId))?.deviceId ?? '';
+      const last = AppServices.instance.newSessionPreferences.read().lastDeviceId;
+      nextDeviceId = this.devices.find((row: PresenceSnapshot): boolean =>
+        row.deviceId === last && this.canCreateOnDevice(row.deviceId))?.deviceId
+        ?? this.devices.find((row: PresenceSnapshot): boolean => this.canCreateOnDevice(row.deviceId))?.deviceId ?? '';
     }
     if (nextDeviceId !== this.selectedDeviceId) {
       const materializing = this.syncedDraft?.materializingAttachmentId ?? '';
@@ -2166,6 +2175,9 @@ export struct NewSessionPageContent {
   }
 
   private resetRuntimeDefaults(): void {
+    if (this.error === harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_required')) {
+      this.error = '';
+    }
     this.model = '';
     this.providerId = '';
     this.agentDeviceId = '';
@@ -3728,6 +3740,7 @@ export struct NewSessionPageContent {
         : `消息未保存：${error instanceof Error ? error.message : String(error)}`; return;
     }
     AppServices.instance.newSessionCreations.start(params);
+    AppServices.instance.newSessionPreferences.rememberDevice(deviceId);
     this.cancelNewSessionDraftCheckpoint();
     AppServices.instance.composerDrafts.clear(NEW_SESSION_COMPOSER_DRAFT_ID, this.newSessionDraftDevice);
     this.inputGeneration = this.inputSession.advance();
@@ -3772,7 +3785,20 @@ export struct NewSessionPageContent {
             LoadingProgress().width(20).height(20).color($r('app.color.text_secondary'))
               .alignSelf(ItemAlign.End).margin({ top: 8, right: 16 })
           }
-          // 尚未发送时没有远端消息，也不制造“正在同步”或空态卡片。
+          if (this.helloMode) {
+            Column({ space: UI_SPACE_PAGE }) {
+              UiIconButton({ glyph: $r('sys.symbol.open_sidebar'), label: this.taskCopy('v134_pane_list_expand'),
+                floating: true, onAction: this.onOpenList })
+              if (!this.paneKeyboardInset && !this.composerPickerOpen()) {
+                Image($r('app.media.mobile_app_icon')).width(HELLO_LOGO).height(HELLO_LOGO)
+                  .borderRadius(UI_RADIUS_CONTAINER).margin({ top: HELLO_LOGO })
+                Text(this.helloName ? $r('app.string.v165_hello_name', this.helloName) : $r('app.string.v165_hello'))
+                  .fontSize(UI_FONT_TITLE_L).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text($r('app.string.v165_hello_prompt')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_secondary'))
+              }
+            }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+          }
           Blank()
             .width('100%')
             .layoutWeight(1)
@@ -3833,6 +3859,7 @@ export struct NewSessionPageContent {
           },
         },
       })
+      .hideTitleBar(this.helloMode)
       .hideBackButton(this.embedded)
       .hideToolBar(true)
       .mode(NavigationMode.Stack)
@@ -4048,18 +4075,22 @@ export struct NewSessionPageContent {
   @Builder
   worktreeOptions() {
     Column() {
-      Button() {
-        this.optionLabel($r('sys.symbol.computer'), this.devices.find((row: PresenceSnapshot): boolean =>
-          row.deviceId === this.selectedDeviceId)?.deviceName || this.selectedDeviceId.slice(0, 8) || '选择电脑')
-      }.type(ButtonType.Normal).height(44).padding({ left: 8, right: 8 })
-        .backgroundColor(Color.Transparent).enabled(!this.creating && !this.incomingBusy && this.incomingDelivery === null)
-        .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('device'))
-      Button() {
-        this.optionLabel($r('sys.symbol.folder'), this.workspaceKind === 'dialogue'
-          ? '对话' : this.projectDisplayTitle(this.workingDir, this.projectAliasRevision))
-      }.type(ButtonType.Normal).height(44).padding({ left: 8, right: 8 })
-        .backgroundColor(Color.Transparent).enabled(!this.creating)
-        .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('workspace'))
+      Flex({ direction: this.helloMode ? FlexDirection.Row : FlexDirection.Column, wrap: FlexWrap.Wrap }) {
+        Button() {
+          this.optionLabel($r('sys.symbol.computer'), this.devices.find((row: PresenceSnapshot): boolean =>
+            row.deviceId === this.selectedDeviceId)?.deviceName || this.selectedDeviceId.slice(0, 8) || this.taskCopy('v143_ui_usage_scope'))
+        }.type(ButtonType.Normal).height(UI_TOUCH_TARGET_MIN).padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
+          .borderRadius(UI_RADIUS_PILL).margin({ right: UI_SPACE_INLINE })
+          .backgroundColor(this.helloMode ? $r('app.color.composer_dock_capsule') : Color.Transparent).enabled(!this.creating && !this.incomingBusy && this.incomingDelivery === null)
+          .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('device'))
+        Button() {
+          this.optionLabel($r('sys.symbol.folder'), this.workspaceKind === 'dialogue'
+            ? this.taskCopy('v138_chats') : this.projectDisplayTitle(this.workingDir, this.projectAliasRevision))
+        }.type(ButtonType.Normal).height(UI_TOUCH_TARGET_MIN).padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
+          .borderRadius(UI_RADIUS_PILL).margin({ right: UI_SPACE_INLINE })
+          .backgroundColor(this.helloMode ? $r('app.color.composer_dock_capsule') : Color.Transparent).enabled(!this.creating)
+          .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('workspace'))
+      }.width('100%').height('auto')
       if (this.workspaceKind === 'project' && this.worktreeTarget.supported) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
           Button() {
@@ -4146,6 +4177,7 @@ export struct NewSessionPageContent {
             this.localPickerRow(row.deviceName || row.deviceId, $r('sys.symbol.computer'),
               row.deviceId === this.selectedDeviceId, (): void => {
                 this.deviceMenuOpen = false;
+                AppServices.instance.newSessionPreferences.rememberDevice(row.deviceId);
                 this.refreshDevices(row.deviceId);
               })
         }, (row: PresenceSnapshot) => row.deviceId)

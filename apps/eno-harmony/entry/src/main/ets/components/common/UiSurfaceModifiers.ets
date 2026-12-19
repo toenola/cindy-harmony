@@ -163,3 +163,12 @@ export function surfaceStateLayerOpacity(enabled: boolean, pressed: boolean, hov
 export function surfaceContentOpacity(enabled: boolean): number {
   return enabled ? 1 : SURFACE_DISABLED_CONTENT_OPACITY;
 }
+
+export class DrawerSurface implements AttributeModifier<CommonAttribute> {
+  applyNormalAttribute(target: CommonAttribute): void {
+    target.borderRadius({ topRight: UI_RADIUS_SHEET_TOP, bottomRight: UI_RADIUS_SHEET_TOP });
+    target.backgroundEffect(glassBackdrop(true));
+    target.border({ width: { right: GLASS_RIM_WIDTH }, color: glassRim(false) });
+    target.clip(true);
+  }
+}

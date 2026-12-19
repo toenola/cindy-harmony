@@ -1,0 +1,24 @@
+import { DRAWER_EDGE, DRAWER_WIDTH, DRAWER_NARROW_WINDOW, DRAWER_NARROW_RATIO, DRAWER_FLING } from './UiSurfaceTokens';
+
+export function drawerWidth(width: number): number {
+  return width < DRAWER_NARROW_WINDOW ? Math.min(DRAWER_WIDTH, width * DRAWER_NARROW_RATIO) : DRAWER_WIDTH;
+}
+
+export function drawerSettlesOpen(progress: number, velocity: number): boolean {
+  return Math.abs(velocity) >= DRAWER_FLING ? velocity > 0 : progress >= 0.5;
+}
+
+export class DrawerGesture {
+  private static blocked: Set<number> = new Set();
+
+  static reserve(event: TouchEvent): void {
+    for (const point of event.changedTouches) {
+      if (event.type === TouchType.Down) DrawerGesture.blocked.add(point.id);
+      else if (event.type === TouchType.Up || event.type === TouchType.Cancel) DrawerGesture.blocked.delete(point.id);
+    }
+  }
+
+  static accepts(x: number, width: number): boolean {
+    return !DrawerGesture.blocked.size && x >= DRAWER_EDGE && x <= width - DRAWER_EDGE;
+  }
+}
