@@ -17,7 +17,7 @@ import { acceptTags, tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { changeProjectArchive } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
-import { DRAWER_AVATAR } from '../components/common/UiSurfaceTokens';
+import { DRAWER_AVATAR, DRAWER_GROUP_MIN_HEIGHT, UI_RADIUS_SHEET_TOP } from '../components/common/UiSurfaceTokens';
 import { DrawerGesture, drawerWidth, drawerSettlesOpen } from '../components/common/TaskDrawer';
 import { DrawerSurface, surfaceSelectionFill, LocalControl } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
@@ -165,6 +165,8 @@ import {
   UI_SPACE_PAGE,
   UI_SPACE_INLINE,
   UI_FONT_CAPTION,
+  UI_FONT_BODY,
+  UI_ICON_SIZE_STANDARD,
   UI_FONT_LIST_TITLE,
   UI_FONT_SECONDARY,
   UI_FONT_TITLE_S,
@@ -1152,6 +1154,10 @@ struct TaskListPage {
   private isListSearchInputActive(): boolean {
     return this.listSearchFocused && this.searchOpen && this.listPaneShown()
       && !this.newSessionDraftOpen && this.moduleRequest === null && !this.usageOpen;
+  }
+
+  private drawerOverlayStart(): number {
+    return Math.max(0, this.drawerProgress * this.listPaneWidth() - UI_RADIUS_SHEET_TOP);
   }
 
   private listPaneHeight(): Length {
@@ -2913,8 +2919,9 @@ struct TaskListPage {
           .onActionCancel(() => this.setDrawer(false)))
         .onGestureJudgeBegin(() => this.newSessionDraftOpen || this.usageOpen || this.moduleRequest ||
           !DrawerGesture.accepts(this.drawerStartX, this.foregroundWidth()) ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
-        Column().height('100%').width(this.foregroundWidth() - this.drawerProgress * this.listPaneWidth())
-          .position({ x: this.drawerProgress * this.listPaneWidth(), y: 0 })
+        Column().height('100%').width(this.foregroundWidth() - this.drawerOverlayStart())
+          .position({ x: this.drawerOverlayStart(), y: 0 })
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .backgroundColor($r('app.color.overlay')).opacity(this.drawerProgress)
           .hitTestBehavior(this.listPaneShown() ? HitTestMode.Default : HitTestMode.None)
           .accessibilityLevel('no')
@@ -2997,8 +3004,8 @@ struct TaskListPage {
           Text(this.drawerName().slice(0, 1).toUpperCase())
             .fontColor($r('app.color.text_primary')).fontWeight(FontWeight.Bold)
             .backgroundColor($r('app.color.bg_chip')).textAlign(TextAlign.Center)
-            .width(DRAWER_AVATAR).height(DRAWER_AVATAR).borderRadius(UI_RADIUS_PILL)
-          Text(this.drawerName()).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
+            .width(DRAWER_AVATAR).height(DRAWER_AVATAR).flexShrink(0).borderRadius(UI_RADIUS_PILL)
+          Text(this.drawerName()).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         }.layoutWeight(1).height(UI_TOUCH_TARGET_MIN).focusable(true).onClick(() => {
           this.setDrawer(false);
@@ -3014,6 +3021,7 @@ struct TaskListPage {
     }
     .width(this.listPaneWidth()).height(this.listPaneHeight())
     .visibility(this.listPaneShown() ? Visibility.Visible : Visibility.Hidden)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .attributeModifier(new DrawerSurface())
     .customProperty(UI_GLASS_SCOPE, true)
     .translate({ x: (this.drawerProgress - 1) * this.listPaneWidth() })
@@ -3732,7 +3740,7 @@ struct TaskListPage {
   @Builder
   teammateSectionHeader() {
     Row({ space: 8 }) {
-      SymbolGlyph($r('sys.symbol.person_2')).fontSize(20).fontColor([$r('app.color.text_secondary')]).width(24)
+      SymbolGlyph($r('sys.symbol.person_2')).fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')]).width(UI_ICON_SIZE_STANDARD)
       Text(this.v12String('v138_teammates'))
         .accessibilityText(this.v12String('v138_teammates') + ', ' + this.visibleTeammateKeys.length)
         .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
@@ -3749,7 +3757,7 @@ struct TaskListPage {
         .accessibilityLevel('no')
     }
     .width('100%')
-    .constraintSize({ minHeight: 52 })
+    .constraintSize({ minHeight: DRAWER_GROUP_MIN_HEIGHT })
     .padding({ left: LIST_INSET, right: LIST_INSET })
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .accessibilityDescription(this.v12String(this.teammateCompact ? 'home_companion_expand' : 'home_companion_compact'))
@@ -3816,6 +3824,7 @@ struct TaskListPage {
     // 避免长距离滑动松手时直接置顶或归档，所有操作都必须由按钮点击触发。
     List({ scroller: this.projectsScroller }) {
       this.teammateSection()
+      ListItem() { this.projectGroupDivider() }
       if (this.pinnedEntries(category).length > 0) {
           ListItem() {
             Row() {
@@ -3881,7 +3890,6 @@ struct TaskListPage {
     .width('100%')
     .layoutWeight(1)
     .contentEndOffset(UI_SPACE_INLINE)
-    .contentStartOffset(UI_SPACE_PAGE)
     .clip(false)
     .cachedCount(3, true)
     .scrollBar(BarState.Off)
@@ -3967,7 +3975,7 @@ struct TaskListPage {
     if ($$.entries.length > 0) {
       ForEach($$.entries, (entry: TaskListEntry) => {
         ListItem() {
-          this.sessionEntry(entry, false)
+          this.sessionEntry(entry, $$.category === 'dialogues')
         }
         .swipeAction({
           start: {
@@ -4147,10 +4155,11 @@ struct TaskListPage {
   sectionHeader($$: TaskSectionHeaderBinding) {
     Row({ space: 8 }) {
       SymbolGlyph($$.icon)
-        .fontSize(16)
+        .fontSize($$.stateKey ? UI_ICON_SIZE_COMPACT : 16)
+        .width($$.stateKey ? UI_ICON_SIZE_STANDARD : undefined)
         .fontColor([$r('app.color.text_secondary')])
       Text($$.title)
-        .fontSize(UI_FONT_ACTION_SMALL)
+        .fontSize($$.stateKey ? UI_FONT_LIST_TITLE : UI_FONT_ACTION_SMALL)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary'))
         .maxLines(1)
@@ -4162,7 +4171,7 @@ struct TaskListPage {
       this.projectFolderChevron($$.stateKey ?? '')
     }
     .width('100%')
-    .height(44)
+    .constraintSize({ minHeight: $$.stateKey ? DRAWER_GROUP_MIN_HEIGHT : UI_TOUCH_TARGET_MIN })
     .padding({ left: LIST_INSET, right: LIST_INSET })
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .onClick($$.action)

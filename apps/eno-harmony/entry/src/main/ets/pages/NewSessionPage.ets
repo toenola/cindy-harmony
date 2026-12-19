@@ -4078,14 +4078,14 @@ export struct NewSessionPageContent {
             row.deviceId === this.selectedDeviceId)?.deviceName || this.selectedDeviceId.slice(0, 8) || this.taskCopy('v143_ui_usage_scope'))
         }.type(ButtonType.Normal).height(UI_TOUCH_TARGET_MIN).padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
           .borderRadius(UI_RADIUS_PILL).margin({ right: UI_SPACE_INLINE })
-          .backgroundColor(this.helloMode ? $r('app.color.composer_dock_capsule') : Color.Transparent).enabled(!this.creating && !this.incomingBusy && this.incomingDelivery === null)
+          .backgroundColor($r('app.color.bg_chip')).enabled(!this.creating && !this.incomingBusy && this.incomingDelivery === null)
           .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('device'))
         Button() {
           this.optionLabel($r('sys.symbol.folder'), this.workspaceKind === 'dialogue'
             ? this.taskCopy('v138_chats') : this.projectDisplayTitle(this.workingDir, this.projectAliasRevision))
         }.type(ButtonType.Normal).height(UI_TOUCH_TARGET_MIN).padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
           .borderRadius(UI_RADIUS_PILL).margin({ right: UI_SPACE_INLINE })
-          .backgroundColor(this.helloMode ? $r('app.color.composer_dock_capsule') : Color.Transparent).enabled(!this.creating)
+          .backgroundColor($r('app.color.bg_chip')).enabled(!this.creating)
           .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('workspace'))
       }.width('100%')
       if (this.workspaceKind === 'project' && this.worktreeTarget.supported) {
