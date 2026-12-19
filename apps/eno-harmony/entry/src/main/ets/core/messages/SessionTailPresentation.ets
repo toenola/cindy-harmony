@@ -151,6 +151,7 @@ export function isAgentContextOverflow(text: string, reason: string): boolean {
 }
 
 function isNonRetryableError(text: string): boolean {
+  if (text.includes('[REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]')) return true;
   return /thread not found|invalid_encrypted_content|not authenticated|unauthorized|please login/i.test(text);
 }
 
@@ -161,6 +162,7 @@ function nonRetryableGuidance(text: string): string {
 }
 
 export function requiresAgentErrorConfigurationChange(message: string): boolean {
+  if (message.includes('[REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]')) return true;
   const prefix = /(?:^|: Error: )(?:\[IPC_ERROR\]\s*)?(?:(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED):\s*)?(?=\[)/.exec(message);
   if (prefix === null) return false;
   const error = message.slice(prefix.index + prefix[0].length);

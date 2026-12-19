@@ -64,6 +64,11 @@ export struct ProviderSharesPanel {
       if (this.alive && this.store.link === link) this.copyNotice = 'copied';
     } catch (_) { if (this.alive && this.store.link === link) this.copyNotice = 'copy_failed'; }
   }
+  private shareSummary(share: OwnedProviderShare): string {
+    if (share.requests.length) return this.copy('pending') + ' ' + share.requests.length;
+    if (share.members.length) return share.members.length + ' ' + this.copy('members');
+    return this.copy('unused') + ' ' + (share.links?.length ?? 0);
+  }
   private linkDuration(expiresAt: number): string {
     const seconds = Math.max(0, Math.ceil((expiresAt - this.view().now) / 1000));
     if (seconds >= 3600) return `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
@@ -121,7 +126,7 @@ export struct ProviderSharesPanel {
         else if (computer.loading) { Text(this.copy('loading')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 12 }) }
         if (!computer.online || computer.error || computer.loading) { this.divider() }
         ForEach(this.store.rows(computer), (share: OwnedProviderShare) => {
-          UiListRow({ label: share.label, value: share.requests.length ? this.copy('pending') + ` ${share.requests.length}` : (share.links?.length ?? 0) > 0 ? this.copy('unused') + ' ' + share.links?.length : `${share.members.length} ` + this.copy('members'),
+          UiListRow({ label: share.label, value: this.shareSummary(share),
             showChevron: true, onRowClick: (): void => this.open(computer.id, share.providerId, share.label) })
           this.divider()
         }, (share: OwnedProviderShare) => JSON.stringify([share.id, share.requests.length, share.members.length, share.links?.length, share.label]))

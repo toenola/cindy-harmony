@@ -2,7 +2,7 @@ import { describe, expect, it } from '@ohos/hypium';
 import { RemoteMessage, RemoteSession, parseMessage } from '../main/ets/core/tasks/TaskModels';
 import { codexImportUserDisplayText, turnFinalAssistantIds } from '../main/ets/core/messages/MessageRender';
 import { deriveSystemCardPresentation, handoffCoverageKey } from '../main/ets/core/messages/SystemCardPresentation';
-import { agentErrorGuidance, pluginPoolRetryAtMs } from '../main/ets/core/messages/SessionTailPresentation';
+import { agentErrorGuidance, pluginPoolRetryAtMs, requiresAgentErrorConfigurationChange } from '../main/ets/core/messages/SessionTailPresentation';
 import { SvgFenceCache, sanitizeSvgFence } from '../main/ets/core/messages/SvgFence';
 import { MessageStore } from '../main/ets/core/messages/MessageStore';
 import { applyRemoteSyncedDraftText, composerDocumentProjectedText, emptyComposerDocument, quoteNode } from '../main/ets/core/messages/ComposerDocument';
@@ -157,6 +157,7 @@ export default function v152DisplayHomeTests(): void {
     });
 
     it('maps budget, image input and plugin pool failures to their guidance and retry time', 0, (): void => {
+      expect(requiresAgentErrorConfigurationChange('[IPC_ERROR] [REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]')).assertTrue();
       expect(agentErrorGuidance('[IPC_ERROR] [REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]', '')).assertEqual('v165_share_token_limit');
       expect(agentErrorGuidance('anything', 'request_budget_exceeded')).assertEqual('v152_request_budget_exceeded');
       expect(agentErrorGuidance('[MODEL_IMAGE_INPUT_UNSUPPORTED] no images', '')).assertEqual('v152_model_image_input_unsupported');
