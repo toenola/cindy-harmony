@@ -3724,7 +3724,7 @@
     },
     {
       "name": "v142_share_create_link",
-      "value": "產生五分鐘分享連結"
+      "value": "生分享連結"
     },
     {
       "name": "v142_share_copy_link",
@@ -3738,9 +3738,13 @@
       "name": "v142_share_expired",
       "value": "關聯連結已逾期"
     },
+    {"name": "v165_share_token_limit", "value": "此分享已達分享者所設近 30 日耗用上限。可易他供方以續，或請分享者調限。"},
+    {"name": "v142_share_unused", "value": "未用之分享連結"},
+    {"name": "v142_share_revoke", "value": "撤銷"},
+    {"name": "v142_share_revoked", "value": "已撤銷分享連結，此連結已廢"},
     {
       "name": "v142_share_link_hint",
-      "value": "連結五分鐘有效，僅能使用一次。對方申請後，回到此處核對配對碼並處理申請。"
+      "value": "連結僅可用一次，生後二十四時內有效。傳予彼後即可離此頁，彼啟之即入。"
     },
     {
       "name": "v142_share_checking",

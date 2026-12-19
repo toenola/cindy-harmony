@@ -5640,15 +5640,19 @@
     },
     {
       "name": "v142_share_create_link",
-      "value": "Buat tautan berbagi yang berlaku selama lima menit"
+      "value": "Buat tautan berbagi"
     },
     {
       "name": "v142_share_expires_in",
       "value": "Sisa masa berlaku"
     },
+    {"name": "v165_share_token_limit", "value": "Penyedia bersama ini telah mencapai batas penggunaan 30 hari yang ditetapkan pembagi. Beralih ke penyedia lain atau minta pembagi menyesuaikan batas."},
+    {"name": "v142_share_unused", "value": "Tautan Berbagi Belum Dipakai"},
+    {"name": "v142_share_revoke", "value": "Cabut"},
+    {"name": "v142_share_revoked", "value": "Tautan berbagi dicabut dan tidak berlaku lagi"},
     {
       "name": "v142_share_link_hint",
-      "value": "Tautan berlaku lima menit dan hanya dapat digunakan sekali. Setelah pihak lain mengajukan permintaan, kembali ke sini untuk mencocokkan kode pemasangan dan menanganinya."
+      "value": "Tautan hanya berlaku sekali dan kedaluwarsa 24 jam setelah dibuat. Setelah mengirimnya, Anda dapat meninggalkan halaman ini—mereka bisa langsung bergabung saat membukanya."
     },
     {
       "name": "v142_share_checking",

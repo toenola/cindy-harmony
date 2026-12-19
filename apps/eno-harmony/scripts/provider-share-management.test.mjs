@@ -57,10 +57,10 @@ function fixture(custom) {
 }
 async function open(f) { f.store.open('pc', 'anthropic', 'Claude'); await flush(); }
 
-test('link expiry uses the responding computer clock, is capped at five minutes, and requires linkId', () => {
+test('link expiry uses the responding computer clock, keeps legacy durations, is capped at 24 hours, and requires linkId', () => {
   const value = { respondedAt: 10_000, result: { link: 'https://example.invalid/share/link', linkId: 'a'.repeat(64), expiresAt: new Date(310_000).toISOString() } };
   assert.equal(parseShareLink(value, 50_000).expiresAt, 350_000);
-  value.result.expiresAt = new Date(600_000).toISOString(); assert.equal(parseShareLink(value, 50_000).expiresAt, 350_000);
+  value.result.expiresAt = new Date(90_000_000).toISOString(); assert.equal(parseShareLink(value, 50_000).expiresAt, 86_450_000);
   delete value.result.linkId; assert.throws(() => parseShareLink(value, 50_000), error => error.code === 'needs_update');
 });
 
@@ -201,4 +201,40 @@ test('a dispatched SEND_FAILED link creation is uncertain and is never replayed'
     assert.equal(shareError(new Error(prefix + '[UNAVAILABLE] unavailable')), 'not_ready');
     assert.equal(shareError(new Error(prefix + '[DEVICE_LINK_NOT_CONNECTED] unavailable')), 'not_ready');
   }
+});
+
+const unused = (letter, time = 900_000) => ({
+  linkId: letter.repeat(64), createdAt: new Date(time).toISOString(), expiresAt: new Date(time + 300_000).toISOString(),
+});
+
+test('a link survives delayed or legacy listings and disappears when accepted without an approval request', async () => {
+  const f = fixture();
+  await open(f);
+  f.share.links = [];
+  await f.store.createLink(); await flush();
+  assert.ok(f.store.link);
+  f.share.links = [unused('a')];
+  await f.clock.advance(5000);
+  delete f.share.links;
+  await f.clock.advance(5000);
+  assert.ok(f.store.link);
+  f.share.links = [];
+  await f.clock.advance(5000);
+  assert.equal(f.store.link, null);
+});
+
+test('link-only shares remain visible and revoke sends the link id once, ignoring stale listings', async () => {
+  const f = fixture();
+  f.share.links = [unused('a'), unused('b', 950_000), unused('c', 1)];
+  await flush();
+  assert.equal(f.store.rows(f.store.computers[0]).length, 1);
+  await open(f);
+  await f.store.createLink(); await flush();
+  assert.deepEqual(f.store.unusedLinks().map(row => row.id), ['b'.repeat(64), 'a'.repeat(64)]);
+  const id = 'a'.repeat(64);
+  await Promise.all([f.store.revokeLink(id), f.store.revokeLink(id)]); await flush();
+  assert.deepEqual(f.calls.filter(c => c.action === 'revoke-link').map(c => c.args[0].command), [{ action: 'revoke-link', linkId: id }]);
+  assert.equal(f.store.link, null);
+  assert.equal(f.store.notice, 'revoked');
+  assert.deepEqual(f.store.unusedLinks().map(row => row.id), ['b'.repeat(64)]);
 });

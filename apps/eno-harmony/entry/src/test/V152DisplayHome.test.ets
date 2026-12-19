@@ -157,6 +157,7 @@ export default function v152DisplayHomeTests(): void {
     });
 
     it('maps budget, image input and plugin pool failures to their guidance and retry time', 0, (): void => {
+      expect(agentErrorGuidance('[IPC_ERROR] [REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]', '')).assertEqual('v165_share_token_limit');
       expect(agentErrorGuidance('anything', 'request_budget_exceeded')).assertEqual('v152_request_budget_exceeded');
       expect(agentErrorGuidance('[MODEL_IMAGE_INPUT_UNSUPPORTED] no images', '')).assertEqual('v152_model_image_input_unsupported');
       expect(agentErrorGuidance('[IPC_ERROR] REHYDRATE_FAILED: [PLUGIN_ENGINE_RESUME_TIMEOUT] slow', ''))

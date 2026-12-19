@@ -5640,15 +5640,19 @@
     },
     {
       "name": "v142_share_create_link",
-      "value": "Gerar link de compartilhamento válido por cinco minutos"
+      "value": "Criar link de compartilhamento"
     },
     {
       "name": "v142_share_expires_in",
       "value": "Tempo restante de validade"
     },
+    {"name": "v165_share_token_limit", "value": "Este provedor compartilhado atingiu o limite de uso de 30 dias definido por quem compartilhou. Troque para outro provedor ou peça para ajustar o limite."},
+    {"name": "v142_share_unused", "value": "Links de compartilhamento não usados"},
+    {"name": "v142_share_revoke", "value": "Revogar"},
+    {"name": "v142_share_revoked", "value": "Link de compartilhamento revogado; não funciona mais"},
     {
       "name": "v142_share_link_hint",
-      "value": "O link é válido por cinco minutos e só pode ser usado uma vez. Quando a outra pessoa solicitar entrada, volte aqui para conferir o código de pareamento e processar a solicitação."
+      "value": "O link funciona uma vez e expira 24 horas após a criação. Depois de enviar, você pode sair desta página — a pessoa entra diretamente ao abrir."
     },
     {
       "name": "v142_share_checking",

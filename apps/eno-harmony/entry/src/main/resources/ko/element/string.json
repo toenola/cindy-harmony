@@ -5640,15 +5640,19 @@
     },
     {
       "name": "v142_share_create_link",
-      "value": "5분 동안 유효한 공유 링크 만들기"
+      "value": "공유 링크 만들기"
     },
     {
       "name": "v142_share_expires_in",
       "value": "남은 유효 시간"
     },
+    {"name": "v165_share_token_limit", "value": "이 공유 제공자는 공유자가 설정한 최근 30일 사용량 한도에 도달했습니다. 다른 제공자로 전환하거나 공유자에게 한도 조정을 요청하세요."},
+    {"name": "v142_share_unused", "value": "사용하지 않은 공유 링크"},
+    {"name": "v142_share_revoke", "value": "취소"},
+    {"name": "v142_share_revoked", "value": "공유 링크를 취소했습니다. 더 이상 사용할 수 없습니다"},
     {
       "name": "v142_share_link_hint",
-      "value": "링크는 5분 동안 유효하며 한 번만 사용할 수 있습니다. 상대방이 신청하면 여기로 돌아와 페어링 코드를 확인하고 신청을 처리하세요."
+      "value": "링크는 한 번만 사용할 수 있으며 생성 후 24시간 동안 유효합니다. 보낸 뒤 이 페이지를 나가도 되며, 상대방이 링크를 열면 바로 참여합니다."
     },
     {
       "name": "v142_share_checking",
