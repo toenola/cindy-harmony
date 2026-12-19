@@ -570,3 +570,22 @@ test('first location failure restores only the selected physical source when the
  assert.deepEqual(t.refreshed, [['work']]);
  assert.equal(t.view.remoteDiscovery, 'partial');
 });
+
+test('standalone new session back dismisses the picker before leaving and drawer navigation still opens the list',()=>{
+  const page=source('pages/NewSessionPage.ets');
+  const start=page.indexOf('  private dismissActiveComposerPicker(');
+  const dismiss=page.slice(start,page.indexOf('\n  }',start)+4);
+  const action=page.indexOf('this.onOpenList ??');
+  const button=page.slice(action,page.indexOf('}) })',action)+2);
+  const events=[];
+  const Page=Function('router',stripTypeScriptTypes('class Page {'+dismiss+' button(){return '+button+'}}')+';return Page')({back:()=>events.push('back')});
+  const editor=Object.assign(new Page(),{workspacePopupOpen:true,localPickerTitle(){return this.workspacePopupOpen?'project':''},
+    getUIContext:()=>({getFocusController:()=>({clearFocus(){}})}),composerPickerOpen:()=>false});
+  editor.button()();
+  assert.equal(editor.workspacePopupOpen,false);
+  assert.deepEqual(events,[]);
+  editor.button()();
+  editor.onOpenList=()=>events.push('list');
+  editor.button()();
+  assert.deepEqual(events,['back','list']);
+});

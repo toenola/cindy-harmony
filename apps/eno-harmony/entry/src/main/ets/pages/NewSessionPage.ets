@@ -3956,7 +3956,9 @@ export struct NewSessionPageContent {
           Column({ space: UI_SPACE_PAGE }) {
             UiIconButton({ glyph: this.onOpenList ? $r('sys.symbol.open_sidebar') : $r('sys.symbol.chevron_left'),
               label: this.taskCopy(this.onOpenList ? 'v134_pane_list_expand' : 'v139_home_back'),
-              floating: true, onAction: this.onOpenList ?? ((): void => router.back()) })
+              floating: true, onAction: this.onOpenList ?? ((): void => {
+                if (!this.dismissActiveComposerPicker()) router.back();
+              }) })
             if (!this.paneKeyboardInset && !this.composerPickerOpen()) {
               Image(appIconResource(this.helloIcon)).width(HELLO_LOGO).height(HELLO_LOGO)
                 .borderRadius(UI_RADIUS_CONTAINER).margin({ top: HELLO_LOGO })
