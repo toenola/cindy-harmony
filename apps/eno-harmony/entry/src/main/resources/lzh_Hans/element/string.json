@@ -5701,10 +5701,17 @@
       "name": "v142_share_full",
       "value": "已满载"
     },
-    {
-      "name": "v142_share_no_members",
-      "value": "还没有人加入"
-    },
+    {"name": "v142_share_member_pause", "value": "暂止"},
+    {"name": "v142_share_member_resume", "value": "复启"},
+    {"name": "v142_share_member_remove", "value": "除名"},
+    {"name": "v142_share_member_paused", "value": "已暂止对 %1$s 之分享"},
+    {"name": "v142_share_member_resumed", "value": "已复启对 %1$s 之分享"},
+    {"name": "v142_share_member_removed", "value": "已除 %1$s 之分享"},
+    {"name": "v142_share_member_removeConfirmTitle", "value": "除 %1$s 之分享？"},
+    {"name": "v142_share_member_removeConfirmBody", "value": "%1$s 将即刻不得用 %2$s，进行中之任务亦止。他日再享，须另生新链接。"},
+    {"name": "v142_share_member_removeConfirm", "value": "除名"},
+    {"name": "v142_share_member_footer", "value": "汝可随时于此暂止、复启或除名；若欲调供应商组或用量限额，请于电脑「设置 → 模型供应商」行之。"},
+    {"name": "v142_share_no_members", "value": "尚未分享予人。生链接传之，彼启之即入，汝可随时暂止或除名。"},
     {
       "name": "v142_share_provider_off",
       "value": "供应商未开启远程调用"

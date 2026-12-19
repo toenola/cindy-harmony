@@ -5701,10 +5701,17 @@
       "name": "v142_share_full",
       "value": "Voll ausgelastet"
     },
-    {
-      "name": "v142_share_no_members",
-      "value": "Noch niemand beigetreten"
-    },
+    {"name": "v142_share_member_pause", "value": "Pausieren"},
+    {"name": "v142_share_member_resume", "value": "Fortsetzen"},
+    {"name": "v142_share_member_remove", "value": "Entfernen"},
+    {"name": "v142_share_member_paused", "value": "Freigabe für %1$s pausiert"},
+    {"name": "v142_share_member_resumed", "value": "Freigabe für %1$s fortgesetzt"},
+    {"name": "v142_share_member_removed", "value": "Freigabe für %1$s entfernt"},
+    {"name": "v142_share_member_removeConfirmTitle", "value": "Freigabe für %1$s entfernen?"},
+    {"name": "v142_share_member_removeConfirmBody", "value": "%1$s verliert sofort den Zugriff auf %2$s, und alle laufenden Aufgaben werden beendet. Für eine erneute Freigabe ist ein neuer Link nötig."},
+    {"name": "v142_share_member_removeConfirm", "value": "Entfernen"},
+    {"name": "v142_share_member_footer", "value": "Du kannst Mitglieder hier jederzeit pausieren, fortsetzen oder entfernen. Für Anbietergruppen oder Nutzungslimits nutze Einstellungen → Anbieter auf einem Computer."},
+    {"name": "v142_share_no_members", "value": "Noch mit niemandem geteilt. Erstelle einen Freigabelink und sende ihn weiter; sobald die Person ihn öffnet, erscheint sie hier und du kannst den Zugriff jederzeit pausieren oder entfernen."},
     {
       "name": "v142_share_provider_off",
       "value": "Remote-Aufrufe sind für diesen Anbieter nicht aktiviert"

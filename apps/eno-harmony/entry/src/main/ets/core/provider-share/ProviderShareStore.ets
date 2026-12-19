@@ -1,6 +1,6 @@
 import { PresenceSnapshot } from '../device-link/DlProtocol';
 import { recordOrEmpty, readStr } from '../tasks/TaskModels';
-import { UnusedShareLink, ShareInvoke, ShareProvider, ShareLink, ShareGroup, ShareQuotaAccount, ShareGroupMember, ShareRequest, OwnedProviderShare,
+import { ShareMember, UnusedShareLink, ShareInvoke, ShareProvider, ShareLink, ShareGroup, ShareQuotaAccount, ShareGroupMember, ShareRequest, OwnedProviderShare,
   ShareManagementError, SHARE_WATCH_WINDOW, manageShare, parseOwnedShares, parseShareProviders,
   parseShareLink, parseShareGroup, parseShareQuotas, shareProviderGate, shareError, shareWriteNotice, phoneManageableProvider } from './ProviderShareModels';
 
@@ -15,6 +15,7 @@ class RealShareClock implements ShareClock {
   cancel(timer: number): void { clearTimeout(timer); }
 }
 export class ShareComputer {
+  memberRevision: number = 0;
   id: string = '';
   name: string = '';
   online: boolean = false;
@@ -46,6 +47,10 @@ export class ProviderShareStore {
   quotas: ShareQuotaReading[] = [];
   link: ShareLink | null = null;
   private linkSeen: boolean = false;
+  private memberRevision: number = 0;
+  memberNotice: string = '';
+  memberName: string = '';
+  updatingMember: string = '';
   private revoked: Set<string> = new Set<string>();
   writing: boolean = false;
   notice: string = '';
@@ -119,10 +124,11 @@ export class ProviderShareStore {
     if (!this.visible || !this.scope || !computer?.online) return;
     const owner = this.ownerEpoch;
     computer.loading = true; computer.error = ''; this.changed();
+    const revision = computer.memberRevision;
     const operation = (async (): Promise<void> => {
       try {
         const reply = recordOrEmpty(await manageShare(this.invoke, device, 'owned'));
-        if (owner !== this.ownerEpoch) return;
+        if (owner !== this.ownerEpoch || revision !== computer.memberRevision) return;
         computer.shares = parseOwnedShares(reply['result']);
       } catch (error) { if (owner === this.ownerEpoch) computer.error = shareError(error as Error); }
       finally {
@@ -150,6 +156,7 @@ export class ProviderShareStore {
     this.selectionEpoch++; this.detailFromPicker = false; this.stopTimers(); this.device = ''; this.providerId = ''; this.label = '';
     this.providers = []; this.catalogReady = false; this.catalogLoading = false; this.catalogError = '';
     this.share = null; this.sharesError = ''; this.sharesLoaded = false; this.group = null; this.groupError = ''; this.quotas = [];
+    this.memberNotice = ''; this.updatingMember = ''; this.memberName = '';
     this.link = null; this.writing = false; this.notice = ''; this.watchUntil = 0;
     this.lastGroup = -Infinity; this.lastQuota = -Infinity;
     this.groupBusy = false; this.quotaBusy = false; this.tickBusy = false; this.tickAgain = false; this.revoked.clear(); this.settled.clear(); this.changed();
@@ -185,9 +192,10 @@ export class ProviderShareStore {
   private async loadOwned(): Promise<void> {
     if (!this.visible || !this.providerId) return;
     const owner = this.ownerEpoch, selection = this.selectionEpoch, device = this.device, provider = this.providerId;
+    const revision = this.memberRevision;
     try {
       const reply = recordOrEmpty(await manageShare(this.invoke, device, 'owned'));
-      if (!this.current(owner, selection)) return;
+      if (!this.current(owner, selection) || revision !== this.memberRevision) return;
       const shares = parseOwnedShares(reply['result']);
       const found = shares.find((row: OwnedProviderShare): boolean => row.providerId === provider) ?? null;
       if (found?.links !== undefined) {
@@ -202,7 +210,7 @@ export class ProviderShareStore {
       }
       if (found !== null) found.requests = found.requests.filter((row: ShareRequest): boolean => !this.settled.has(row.id));
       this.share = found; this.sharesError = ''; this.sharesLoaded = true;
-    } catch (error) { if (this.current(owner, selection)) this.sharesError = shareError(error as Error); }
+    } catch (error) { if (this.current(owner, selection) && revision === this.memberRevision) this.sharesError = shareError(error as Error); }
     finally { if (this.current(owner, selection)) { this.changed(); } }
   }
   private async loadGroup(): Promise<void> {
@@ -271,7 +279,7 @@ export class ProviderShareStore {
     if (this.writing || !this.visible || this.gate() !== 'ready') return;
     const owner = this.ownerEpoch, selection = this.selectionEpoch, device = this.device, provider = this.providerId;
     const current = (): boolean => this.current(owner, selection);
-    this.writing = true; this.linkSeen = false; this.link = null; this.notice = ''; this.changed();
+    this.writing = true; this.memberNotice = ''; this.linkSeen = false; this.link = null; this.notice = ''; this.changed();
     try {
       const reply = await manageShare(this.invoke, device, 'create-link', provider, '', current);
       if (!current()) return;
@@ -291,7 +299,7 @@ export class ProviderShareStore {
     if (this.writing || !this.available() || !this.unusedLinks().some((row: UnusedShareLink): boolean => row.id === id)) return;
     const owner = this.ownerEpoch, selection = this.selectionEpoch;
     const current = (): boolean => this.current(owner, selection);
-    this.writing = true; this.notice = ''; this.changed();
+    this.writing = true; this.memberNotice = ''; this.notice = ''; this.changed();
     try {
       const reply = recordOrEmpty(await manageShare(this.invoke, this.device, 'revoke-link', '', id, current));
       if (!current()) return;
@@ -306,11 +314,51 @@ export class ProviderShareStore {
       if (current()) { this.writing = false; this.changed(); void this.tick(); }
     }
   }
+  async removeMember(member: ShareMember, confirm: () => Promise<boolean>): Promise<void> {
+    const selection = this.selectionEpoch;
+    if (await confirm() && selection === this.selectionEpoch) await this.setMember(member, 'remove');
+  }
+
+  async toggleMember(member: ShareMember): Promise<void> {
+    await this.setMember(member, member.status === 'paused' ? 'resume' : 'pause');
+  }
+
+  private async setMember(member: ShareMember, status: string): Promise<void> {
+    if (this.writing || !this.available() || !this.share?.members.some((row: ShareMember) => row.id === member.id)) return;
+    const owner = this.ownerEpoch, selection = this.selectionEpoch, device = this.device;
+    const current = (): boolean => this.current(owner, selection);
+    const command: Record<string, Object> = { 'action': 'set-member', 'memberId': member.id, 'status': status };
+    this.writing = true; this.updatingMember = member.id; this.notice = ''; this.memberNotice = ''; this.changed();
+    try {
+      const reply = recordOrEmpty(await manageShare(this.invoke, device, command, '', '', current));
+      if (!current()) return;
+      if (recordOrEmpty(reply['result'])['ok'] !== true) throw new ShareManagementError('failed');
+      this.memberRevision++;
+      const computer = this.computers.find((row: ShareComputer) => row.id === device);
+      if (computer) computer.memberRevision++;
+      const cached = computer?.shares.find((row: OwnedProviderShare) => row.providerId === this.providerId);
+      for (const share of [this.share, cached]) {
+        if (!share) continue;
+        if (status === 'remove') {
+          share.members = share.members.filter((row: ShareMember) => row.id !== member.id);
+        } else {
+          const target = share.members.find((row: ShareMember) => row.id === member.id);
+          if (target) target.status = status === 'pause' ? 'paused' : 'active';
+        }
+      }
+      this.memberName = member.note || member.name;
+      this.memberNotice = status === 'remove' ? 'member_removed' : status === 'pause' ? 'member_paused' : 'member_resumed';
+    } catch (error) {
+      if (current()) this.memberNotice = shareWriteNotice(error as Error);
+    } finally {
+      if (current()) { this.updatingMember = ''; this.writing = false; this.changed(); void this.tick(); }
+    }
+  }
   async decide(request: ShareRequest, decision: string): Promise<void> {
     if (this.writing || !this.available() || !this.providerId || (decision === 'approve' && (!this.catalogReady || this.provider() === undefined))) return;
     const owner = this.ownerEpoch, selection = this.selectionEpoch, device = this.device;
     const current = (): boolean => this.current(owner, selection);
-    this.writing = true; this.notice = ''; this.changed();
+    this.writing = true; this.memberNotice = ''; this.notice = ''; this.changed();
     try {
       const reply = recordOrEmpty(await manageShare(this.invoke, device, decision, '', request.id, current));
       if (!current()) return;

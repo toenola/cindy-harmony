@@ -3841,10 +3841,17 @@
       "name": "v142_share_exhausted",
       "value": "限額已盡"
     },
-    {
-      "name": "v142_share_no_members",
-      "value": "尚無人加入"
-    },
+    {"name": "v142_share_member_pause", "value": "暫止"},
+    {"name": "v142_share_member_resume", "value": "復啟"},
+    {"name": "v142_share_member_remove", "value": "除名"},
+    {"name": "v142_share_member_paused", "value": "已暫止對 %1$s 之分享"},
+    {"name": "v142_share_member_resumed", "value": "已復啟對 %1$s 之分享"},
+    {"name": "v142_share_member_removed", "value": "已除 %1$s 之分享"},
+    {"name": "v142_share_member_removeConfirmTitle", "value": "除 %1$s 之分享？"},
+    {"name": "v142_share_member_removeConfirmBody", "value": "%1$s 將即刻不得用 %2$s，進行中之任務亦止。他日再享，須另生新連結。"},
+    {"name": "v142_share_member_removeConfirm", "value": "除名"},
+    {"name": "v142_share_member_footer", "value": "汝可隨時於此暫止、復啟或除名；若欲調供應商組或用量限額，請於電腦「設定 → 模型供應商」行之。"},
+    {"name": "v142_share_no_members", "value": "尚未分享予人。生連結傳之，彼啟之即入，汝可隨時暫止或除名。"},
     {
       "name": "v142_share_copied",
       "value": "連結已錄"

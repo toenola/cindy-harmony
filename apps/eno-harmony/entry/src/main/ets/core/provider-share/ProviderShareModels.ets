@@ -237,15 +237,15 @@ export function parseShareQuotas(value: Object | undefined): ShareQuotaAccount[]
   return accounts;
 }
 export type ShareInvoke = (device: string, channel: string, args: Object[], current?: () => boolean) => Promise<Object | undefined>;
-export function shareCommand(action: string, provider: string = '', request: string = ''): Record<string, Object> {
-  const command: Record<string, Object> = {}; command['action'] = action;
+export function shareCommand(action: string | Record<string, Object>, provider: string = '', request: string = ''): Record<string, Object> {
+  const command: Record<string, Object> = typeof action === 'string' ? { 'action': action } : action;
   if (provider) command['providerId'] = provider;
   if (request) command[action === 'revoke-link' ? 'linkId' : 'requestId'] = request;
   if (action === 'owned') { command['range'] = '7d'; command['includeUsage'] = false; }
   const envelope: Record<string, Object> = {}; envelope['action'] = 'manage-share'; envelope['command'] = command;
   return envelope;
 }
-export async function manageShare(invoke: ShareInvoke, device: string, action: string, provider: string = '', request: string = '', current?: () => boolean): Promise<Object> {
+export async function manageShare(invoke: ShareInvoke, device: string, action: string | Record<string, Object>, provider: string = '', request: string = '', current?: () => boolean): Promise<Object> {
   const reply = await invoke(device, 'provider-group:remote', [shareCommand(action, provider, request)], current);
   const raw = recordOrEmpty(reply);
   if (raw['result'] === undefined || !Number.isFinite(readNum(raw, 'respondedAt', NaN))) throw new ShareManagementError('failed');

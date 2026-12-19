@@ -238,3 +238,86 @@ test('link-only shares remain visible and revoke sends the link id once, ignorin
   assert.equal(f.store.notice, 'revoked');
   assert.deepEqual(f.store.unusedLinks().map(row => row.id), ['b'.repeat(64)]);
 });
+
+const shareMember = () => ({ memberId: 'm1', displayName: 'Amy', note: 'A', status: 'active', runningTasks: 0 });
+
+test('member writes use the exact command, refresh state and require confirmation only for removal', async () => {
+  const writes = [];
+  const f = fixture(({ command, share }) => {
+    if (command?.action !== 'set-member') return;
+    writes.push(command);
+    if (command.status === 'remove') share.members = [];
+    else share.members[0].status = command.status === 'pause' ? 'paused' : 'active';
+  });
+  f.share.members = [shareMember()];
+  await open(f);
+  const member = () => f.store.share.members[0];
+  await f.store.toggleMember(member()); await flush();
+  assert.equal(member().status, 'paused');
+  assert.equal(f.store.memberName, 'A');
+  assert.equal(f.store.memberNotice, 'member_paused');
+  await f.store.toggleMember(member()); await flush();
+  assert.equal(member().status, 'active');
+  await f.store.removeMember(member(), async () => false);
+  assert.equal(writes.length, 2);
+  await f.store.removeMember(member(), async () => true); await flush();
+  assert.deepEqual(writes, ['pause', 'resume', 'remove'].map(status => ({ action: 'set-member', memberId: 'm1', status })));
+  assert.equal(f.store.share.members.length, 0);
+  assert.equal(f.store.memberNotice, 'member_removed');
+});
+
+test('an older owned list cannot restore a removed member while the next refresh is pending', async () => {
+  const old = gate(), latest = gate();
+  let pending;
+  const f = fixture(({ command }) => {
+    if (command?.action === 'owned' && pending) return pending.promise;
+  });
+  f.share.members = [shareMember()];
+  await open(f);
+  pending = old;
+  const refresh = f.store.refreshDetail(); await flush();
+  await f.store.removeMember(f.store.share.members[0], async () => true);
+  pending = latest;
+  old.resolve(f.reply({ ready: true, shares: [f.share] }));
+  await refresh; await flush();
+  assert.deepEqual(f.store.share.members, []);
+  latest.resolve(f.reply({ ready: true, shares: [f.share] })); await flush();
+  assert.equal(f.store.share.members.length, 1);
+});
+
+test('member confirmation and dispatched writes are scoped to the open share', async () => {
+  const dialog = gate(), write = gate();
+  const f = fixture(({ command }) => command?.action === 'set-member' ? write.promise : undefined);
+  f.share.members = [shareMember()];
+  await open(f);
+  const removal = f.store.removeMember(f.store.share.members[0], () => dialog.promise);
+  await open(f);
+  dialog.resolve(true); await removal;
+  assert.equal(f.calls.some(call => call.action === 'set-member'), false);
+  const pause = f.store.toggleMember(f.store.share.members[0]);
+  await f.store.toggleMember(f.store.share.members[0]);
+  assert.equal(f.calls.filter(call => call.action === 'set-member').length, 1);
+  f.store.configure('new-owner', true, [device('pc')]);
+  assert.equal(f.calls.find(call => call.action === 'set-member').current(), false);
+  write.resolve(f.reply({ ok: true })); await pause;
+  assert.equal(f.store.memberNotice, '');
+  assert.equal(f.store.share, null);
+});
+
+test('a failed or unconfirmed member write keeps the member and releases the write lock', async () => {
+  let disconnected = false;
+  const f = fixture(({ command, reply }) => {
+    if (command?.action !== 'set-member') return;
+    if (disconnected) throw Object.assign(new Error('disconnected'), { inFlight: true });
+    return reply({ ok: false });
+  });
+  f.share.members = [shareMember()];
+  await open(f);
+  await f.store.removeMember(f.store.share.members[0], async () => true);
+  assert.equal(f.store.memberNotice, 'failed');
+  disconnected = true;
+  await f.store.toggleMember(f.store.share.members[0]);
+  assert.equal(f.store.memberNotice, 'uncertain');
+  assert.equal(f.store.share.members[0].status, 'active');
+  assert.equal(f.store.writing, false);
+});
