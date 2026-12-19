@@ -29,7 +29,7 @@ export class DrawerGesture {
     }
   }
 
-  static accepts(x: number, width: number, creating?: boolean): boolean {
-    return creating !== false && !DrawerGesture.blocked.size && x >= DRAWER_EDGE && x <= width - DRAWER_EDGE;
+  static accepts(x: number, width: number): boolean {
+    return !DrawerGesture.blocked.size && x >= DRAWER_EDGE && x <= width - DRAWER_EDGE;
   }
 }

@@ -1,7 +1,7 @@
 import { appIconResource } from '../auth/AppIconChoice';
 import { UI_FONT_SECONDARY, UI_ICON_SIZE_STANDARD, UI_SPACE_GROUP, UI_SPACE_SECTION } from '../UiKit';
 import { UiActionButton, UiActionKind } from './UiActions';
-import { UI_CURVE_EXIT, UI_CURVE_MOVE, UI_MOTION_BUSY_CYCLE_MS, UI_MOTION_FEEDBACK_MS, UI_MOTION_LAYOUT_MS, UI_MOTION_REVEAL_MS, UI_RADIUS_DIALOG, UI_SPLASH_ICON_SIZE } from './UiSurfaceTokens';
+import { UI_CURVE_EXIT, UI_CURVE_MOVE, UI_MOTION_BUSY_CYCLE_MS, UI_MOTION_FEEDBACK_MS, UI_MOTION_LAYOUT_MS, UI_MOTION_REVEAL_MS, UI_SPLASH_ICON_PX } from './UiSurfaceTokens';
 
 export const STARTUP_PHASE = 'cindyColdStartup';
 const STARTUP_ICON = 'coldStartupIcon';
@@ -17,6 +17,7 @@ export class StartupGate {
   private iconResolved: boolean = false;
   private iconUntil: number = 0;
   private login?: () => void;
+  private reduced: boolean = false;
   fadeMs: number = UI_MOTION_LAYOUT_MS;
   iconMs: number = UI_MOTION_REVEAL_MS;
 
@@ -27,6 +28,7 @@ export class StartupGate {
 
   start(reduced: boolean = false): void {
     if (this.phase !== 'idle') return;
+    this.reduced = reduced;
     if (reduced) this.fadeMs = this.iconMs = UI_MOTION_FEEDBACK_MS;
     this.change('waiting');
     this.busy = setTimeout(() => AppStorage.setOrCreate(STARTUP_BUSY, true), UI_MOTION_BUSY_CYCLE_MS);
@@ -38,7 +40,7 @@ export class StartupGate {
     this.iconResolved = true;
     if (name) {
       AppStorage.setOrCreate(STARTUP_ICON, name);
-      this.iconUntil = Date.now() + this.iconMs + (this.fadeMs === UI_MOTION_FEEDBACK_MS ? 0 : UI_MOTION_LAYOUT_MS);
+      this.iconUntil = Date.now() + this.iconMs + (this.reduced ? 0 : UI_MOTION_LAYOUT_MS);
     }
     if (this.ready) this.scheduleFade();
   }
@@ -93,15 +95,16 @@ export struct StartupSplash {
   @StorageProp(STARTUP_ICON) icon: string = '';
   @StorageProp(STARTUP_BUSY) busy: boolean = false;
   @StorageProp(STARTUP_PHASE) phase: string = 'idle';
+  @Prop retrying: boolean = false;
   @Prop error: string = '';
   retry: () => void = (): void => {};
 
   build() {
     Stack() {
-      Image($r('app.media.mobile_splash_icon')).width(UI_SPLASH_ICON_SIZE).height(UI_SPLASH_ICON_SIZE)
+      Image($r('app.media.mobile_splash_icon')).width(UI_SPLASH_ICON_PX + 'px').height(UI_SPLASH_ICON_PX + 'px')
         .opacity(this.icon ? 0 : 1).animation({ duration: coldStartup.iconMs, curve: UI_CURVE_MOVE })
-      Image(appIconResource(this.icon)).width(UI_SPLASH_ICON_SIZE).height(UI_SPLASH_ICON_SIZE)
-        .borderRadius(UI_RADIUS_DIALOG).opacity(this.icon ? 1 : 0)
+      Image(appIconResource(this.icon)).width(UI_SPLASH_ICON_PX + 'px').height(UI_SPLASH_ICON_PX + 'px')
+        .borderRadius(this.getUIContext().px2vp(UI_SPLASH_ICON_PX) / 4).opacity(this.icon ? 1 : 0)
         .animation({ duration: coldStartup.iconMs, curve: UI_CURVE_MOVE })
       Column({ space: UI_SPACE_GROUP }) {
         if (this.error) {
@@ -109,9 +112,9 @@ export struct StartupSplash {
           UiActionButton({ label: $r('app.string.v160_action_retry'), kind: UiActionKind.Primary, onAction: this.retry })
         } else {
           LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD).color($r('app.color.text_secondary'))
-            .opacity(this.busy ? 1 : 0).animation({ duration: coldStartup.iconMs, curve: UI_CURVE_MOVE })
+            .opacity(this.busy || this.retrying ? 1 : 0).animation({ duration: coldStartup.iconMs, curve: UI_CURVE_MOVE })
         }
-      }.position({ x: '50%', y: '50%' }).markAnchor({ x: '50%' }).offset({ y: UI_SPLASH_ICON_SIZE / 2 + UI_SPACE_SECTION })
+      }.position({ x: '50%', y: '50%' }).markAnchor({ x: '50%' }).offset({ y: this.getUIContext().px2vp(UI_SPLASH_ICON_PX) / 2 + UI_SPACE_SECTION })
     }.width('100%').height('100%').backgroundColor($r('app.color.start_window_background'))
       .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
       .hitTestBehavior(this.error ? HitTestMode.Default : HitTestMode.Block)

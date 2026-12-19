@@ -24,7 +24,7 @@ export const FLOATING_GLASS_LEVEL = GlassLevel.Regular;
 
 export const UI_MOTION_FEEDBACK_MS = 80;
 export const UI_MOTION_REVEAL_MS = 150;
-export const UI_SPLASH_ICON_SIZE = 96;
+export const UI_SPLASH_ICON_PX = 256;
 export const UI_MOTION_LAYOUT_MS = 200;
 export const UI_MOTION_BUSY_CYCLE_MS = 1000;
 export const UI_MOTION_INSTANT = UI_MOTION_FEEDBACK_MS;
