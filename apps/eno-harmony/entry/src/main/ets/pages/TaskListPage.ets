@@ -282,6 +282,7 @@ struct TaskListPage {
   private pluginIconTargets: string = '';
   private pluginIconOwner: string = '';
   private pluginIconGeneration: number = 0;
+  private taskModeTab: TaskListCategory = 'projects';
   @State activeListTab: TaskListCategory = 'projects';
   @State private usageOpen: boolean = false;
   @State sortMode: TaskListSortMode = 'recency';
@@ -499,6 +500,7 @@ struct TaskListPage {
   /** 正数表示向列表末尾浏览，负数表示回看上方；方向改变时重新累计。 */
   private initialListTabIndex: number = 0;
   private residentAccountEpoch: number = -1;
+  private modeSelectionKey: string = '';
   private routeSelectionKey: string = '';
   @State private routePresentation: TaskSplitDetailPresentation | undefined = undefined;
   private residentSessionStatuses: Map<string, string> = new Map();
@@ -752,7 +754,8 @@ struct TaskListPage {
     const prefs = AppServices.instance.taskListPreferences.read();
     if (this.selectedDeviceId.length === 0) this.selectedDeviceId = prefs.selectedDeviceId;
     this.selectedDeviceNameHint = prefs.selectedDeviceName;
-    this.activeListTab = prefs.activeListTab as TaskListCategory;
+    this.taskModeTab = prefs.activeListTab as TaskListCategory;
+    this.activeListTab = prefs.inboxMode ? 'projects' : this.taskModeTab;
     this.sortMode = prefs.sortMode as TaskListSortMode;
     this.searchQuery = prefs.searchQuery;
     this.searchOpen = prefs.searchQuery.length > 0;
@@ -775,7 +778,7 @@ struct TaskListPage {
     const prefs = new TaskListPreferences();
     prefs.selectedDeviceId = this.selectedDeviceId;
     prefs.selectedDeviceName = this.selectedDeviceLabel();
-    prefs.activeListTab = this.activeListTab;
+    prefs.activeListTab = this.inboxMode ? this.taskModeTab : this.activeListTab;
     prefs.sortMode = this.sortMode;
     prefs.searchQuery = this.searchQuery.slice(0, 256);
     prefs.projectOrder = this.projectOrderMode;
@@ -958,6 +961,8 @@ struct TaskListPage {
       this.setSelectedTask(results[0].deviceId, results[0].session.id, results[0].contentMessageClientId);
       return;
     }
+    if (this.modeSelectionKey.length > 0 && this.modeSelectionKey === this.selectedTaskKey()
+      && this.entryForKey(this.modeSelectionKey) !== null) return;
     const scoped = this.activeListEntries();
     for (let i = 0; i < scoped.length; i++) {
       if (scoped[i].deviceId === this.selectedSessionDeviceId
@@ -1197,7 +1202,7 @@ struct TaskListPage {
 
   private floatingBarContentInset(): number {
     // 列表可绘制到导航条下，滚到底时末项仍需退出系统区和浮栏。
-    return FLOATING_BAR_CONTENT_INSET
+    return (this.inboxMode ? FLOATING_BAR_HEIGHT + UI_SPACE_INLINE : FLOATING_BAR_CONTENT_INSET)
       + (this.listExtendsIntoBottomSystemArea() ? this.windowMetrics.bottomInset : 0);
   }
 
@@ -1305,6 +1310,7 @@ struct TaskListPage {
     this.residentAccountEpoch = epoch;
     this.taskMenuKey = '';
     this.titleUnsupportedHosts = new Map();
+    this.modeSelectionKey = '';
     this.routeSelectionKey = '';
     this.routePresentation = undefined;
     this.closeUsage();
@@ -1333,6 +1339,7 @@ struct TaskListPage {
 
   private setSelectedTask(deviceId: string, sessionId: string, messageClientId: string, visit?: number): void {
     if (AppServices.instance.taskAccountTransition.active) return;
+    this.modeSelectionKey = '';
     this.routeSelectionKey = '';
     this.routePresentation = undefined;
     this.listPaneFullscreen = false;
@@ -1533,8 +1540,12 @@ struct TaskListPage {
   private setActiveListTab(tab: TaskListCategory): void {
     this.moduleRequest = null;
     this.closeUsage();
-    const index = this.listTabIndex(tab);
-    this.activeListTab = tab;
+    this.selectListTab(tab);
+  }
+
+  private selectListTab(tab: TaskListCategory): void {
+    this.activeListTab = this.inboxMode ? 'projects' : tab;
+    const index = this.listTabIndex(this.activeListTab);
     this.configureInbox();
     if (!this.listTabsAppeared) {
       this.initialListTabIndex = index;
@@ -1557,8 +1568,9 @@ struct TaskListPage {
 
   private handleListTabChange(index: number): void {
     const category = this.listTabCategory(index);
-    if (category === this.activeListTab) return;
+    if (this.inboxMode || category === this.activeListTab) return;
     this.closeUsage();
+    this.modeSelectionKey = '';
     this.activeListTab = category;
     this.configureInbox();
     this.ensureWideSelection();
@@ -2071,6 +2083,7 @@ struct TaskListPage {
   }
 
   private selectDevice(deviceId: string): void {
+    this.modeSelectionKey = '';
     this.routeSelectionKey = '';
     this.animateMenu(() => {
       this.selectedDeviceId = deviceId;
@@ -3241,6 +3254,8 @@ struct TaskListPage {
       .barOverlap(true)
       .divider({ mode: DividerMode.NONE })
       .barFloatingStyle({
+        barOpacity: this.inboxMode ? 0 : 1,
+        gradientMask: this.inboxMode ? { maskHeight: 0 } : undefined,
         barBottomMargin: this.floatingBarBottomMargin(),
         systemMaterialEffect: {
           materialType: hdsMaterial.MaterialType.IMMERSIVE,
@@ -3256,6 +3271,7 @@ struct TaskListPage {
           barLayoutMode: HdsBarLayoutMode.HORIZONTAL,
         },
       })
+      .onContentWillChange((_current: number, next: number): boolean => !this.inboxMode || next === 0)
       .onChange((index: number) => this.handleListTabChange(index))
       .layoutWeight(1)
       .width('100%')
@@ -4232,6 +4248,13 @@ struct TaskListPage {
     .onClick(() => this.openTeammate($$.row))
   }
 
+  private openAutomationPlans(): void {
+    const request = new HomeModuleRequest();
+    request.kind = 'automations';
+    this.newSessionDraftOpen = false;
+    this.moduleRequest = request;
+  }
+
   @Builder
   buildTaskListEntries(category: TaskListCategory, scrollCategory: TaskListCategory = category) {
     // 滑动只负责露出操作按钮；不要配置 actionAreaDistance / onAction，
@@ -4242,10 +4265,7 @@ struct TaskListPage {
       } else if (category === 'automations') {
         ListItem() {
           UiListRow({ label: $r('app.string.v142_automation_plans'), detail: $r('app.string.v142_automation_directory_hint'), showChevron: true,
-            onRowClick: (): void => {
-              const request = new HomeModuleRequest(); request.kind = 'automations';
-              this.newSessionDraftOpen = false; this.moduleRequest = request;
-            } })
+            onRowClick: (): void => this.openAutomationPlans() })
         }
       } else if (category === 'dialogues') {
         ListItem() { this.communicationSectionTitle(this.v12String('v138_chats')) }
@@ -5319,7 +5339,10 @@ struct TaskListPage {
       }
       MenuItem({ content: $r('app.string.v160_home_display') })
         .onClick((): void => { this.closeSortMenu(); this.allFilterProjects = false; this.displayChoice = ''; this.homeOptionsOpen = true; })
-      if (this.activeListTab === 'projects' && !this.inboxMode) {
+      if (this.inboxMode) {
+        MenuItem({ content: $r('app.string.v142_automation_plans') })
+          .onClick((): void => { this.closeSortMenu(); this.openAutomationPlans(); })
+      } else if (this.activeListTab === 'projects') {
         if (this.projectOrderMenuHasFooter()) {
           MenuItemGroup({ header: $r('app.string.v12_project_order'), footer: this.projectOrderMenuFooter() }) {
             this.projectOrderMenuItem(this.v12String('v12_recent_project_order'), 'activity')
@@ -5979,25 +6002,24 @@ struct TaskListPage {
   private switchHomeMode(inbox: boolean): void {
     this.closeScopeMenu();
     if (this.inboxMode === inbox) return;
+    if (inbox) this.taskModeTab = this.activeListTab;
     this.inboxMode = inbox;
     this.now = Date.now();
-    this.configureInbox();
+    if (this.splitLayoutEnabled()) this.modeSelectionKey = this.selectedTaskKey();
+    this.selectListTab(this.taskModeTab);
     this.persistPreferences();
-    this.ensureWideSelection();
   }
 
   @Builder
   scopeMenuContent() {
     Menu() {
-      if (this.activeListTab === 'projects') {
-        MenuItemGroup({ header: $r('app.string.v160_mode_switch') }) {
-          MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.list_bullet')),
-            content: $r('app.string.v160_home_tasks') })
-            .selectIcon(true).selected(!this.inboxMode).onClick(() => this.switchHomeMode(false))
-          MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.envelope')),
-            content: $r('app.string.v160_home_inbox') })
-            .selectIcon(true).selected(this.inboxMode).onClick(() => this.switchHomeMode(true))
-        }
+      MenuItemGroup({ header: $r('app.string.v160_mode_switch') }) {
+        MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.list_bullet')),
+          content: $r('app.string.v160_home_tasks') })
+          .selectIcon(true).selected(!this.inboxMode).onClick(() => this.switchHomeMode(false))
+        MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.envelope')),
+          content: $r('app.string.v160_home_inbox') })
+          .selectIcon(true).selected(this.inboxMode).onClick(() => this.switchHomeMode(true))
       }
       MenuItemGroup() {
         MenuItem({
