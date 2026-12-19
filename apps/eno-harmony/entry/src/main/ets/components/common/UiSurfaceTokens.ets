@@ -16,6 +16,7 @@ export const UI_GLASS_SATURATION = 1.6;
 
 export const UI_MOTION_FEEDBACK_MS = 80;
 export const UI_MOTION_REVEAL_MS = 150;
+export const UI_SPLASH_FADE_MS = 220;
 export const UI_MOTION_LAYOUT_MS = 200;
 export const UI_MOTION_BUSY_CYCLE_MS = 1000;
 export const UI_MOTION_INSTANT = UI_MOTION_FEEDBACK_MS;

@@ -1,3 +1,5 @@
+import { coldStartup, STARTUP_PHASE, StartupSplash } from '../components/common/StartupSplash';
+import { readAppIcons } from '../components/auth/AppIconChoice';
 import { harmonyV12String } from '../core/HarmonyStrings';
 /**
  * 入口页：初始化服务 + 会话恢复 → 路由到登录页或首页。
@@ -11,10 +13,13 @@ import { UI_FONT_SECONDARY, UI_FONT_TITLE_M, UI_SPACE_PAGE } from '../components
 @Entry
 @Component
 struct Index {
+  @StorageProp(STARTUP_PHASE) phase: string = 'idle';
   @State booting: boolean = true;
   @State bootError: string = '';
 
   aboutToAppear(): void {
+    coldStartup.start();
+    void readAppIcons().catch((): void => {});
     this.bootstrap();
   }
 
@@ -31,34 +36,46 @@ struct Index {
         AppServices.instance.client.start();
         router.replaceUrl({ url: 'pages/TaskListPage' });
       } else {
+        coldStartup.finish();
         router.replaceUrl({ url: 'pages/LoginPage' });
       }
     } catch (e) {
+      coldStartup.finish();
       this.bootError = harmonyV12String(getContext(this), 'v160_boot_failed');
       this.booting = false;
     }
   }
 
+  onBackPress(): boolean {
+    return this.phase === 'waiting' || this.phase === 'fading';
+  }
+
   build() {
-    Column({ space: UI_SPACE_PAGE }) {
-      Text('Cindy Harmony')
-        .fontSize(UI_FONT_TITLE_M)
-        .fontWeight(FontWeight.Bold)
-      if (this.booting) {
-        LoadingProgress()
-          .width(40)
-          .height(40)
+    Stack() {
+      if (this.phase === 'waiting' || this.phase === 'fading') {
+        StartupSplash()
+      } else {
+        Column({ space: UI_SPACE_PAGE }) {
+          Text('Cindy Harmony')
+            .fontSize(UI_FONT_TITLE_M)
+            .fontWeight(FontWeight.Bold)
+          if (this.booting) {
+            LoadingProgress()
+              .width(40)
+              .height(40)
+          }
+          if (this.bootError.length > 0) {
+            UiActionButton({ label: $r('app.string.v160_action_retry'), kind: UiActionKind.Primary, onAction: () => { void this.bootstrap(); } })
+            Text(this.bootError)
+              .fontSize(UI_FONT_SECONDARY)
+              .fontColor($r('app.color.danger'))
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor($r('app.color.bg_page'))
       }
-      if (this.bootError.length > 0) {
-        UiActionButton({ label: $r('app.string.v160_action_retry'), kind: UiActionKind.Primary, onAction: () => { void this.bootstrap(); } })
-        Text(this.bootError)
-          .fontSize(UI_FONT_SECONDARY)
-          .fontColor($r('app.color.danger'))
-      }
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.bg_page'))
+    }.width('100%').height('100%')
   }
 }

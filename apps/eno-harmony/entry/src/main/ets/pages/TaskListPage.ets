@@ -1,3 +1,4 @@
+import { coldStartup, STARTUP_PHASE, StartupSplash } from '../components/common/StartupSplash';
 import { conversationPins, PIN_REVISION } from '../core/chat/ConversationPins';
 import { homeCloudRows } from '../core/chat/ChatListPresentation';
 import { CloudHistory } from '../components/companions/CloudHome';
@@ -258,6 +259,7 @@ struct TaskListPage {
   /** 新任务只在当前页面保留本地草稿；宽屏放在右栏，窄屏覆盖整页。 */
   private restoreOnOnline?: () => Promise<void>;
   private helloTouched: boolean = false;
+  @StorageProp(STARTUP_PHASE) private splashPhase: string = 'done';
   @State private startupPending: boolean = true;
   @State private passiveRestore: boolean = false;
   @State newSessionDraftOpen: boolean = false;
@@ -669,6 +671,7 @@ struct TaskListPage {
   }
 
   onBackPress(): boolean {
+    if (this.splashPhase === 'waiting' || this.splashPhase === 'fading') return true;
     if (this.projectFolderOpen) { this.projectFolderBack?.(); return true; }
     if (this.bulkMoreOpen) { this.bulkMoreOpen = false; return true; }
     if (this.moduleRequest !== null) {
@@ -2843,6 +2846,9 @@ struct TaskListPage {
       },
     })
       .width('100%').height('100%')
+      .onAreaChange((_old: Area, area: Area) => {
+        if (this.helloVisible() && Number(area.height) > 0) coldStartup.release();
+      })
       .onTouch(() => { this.helloTouched = true; })
       .onKeyEvent((): boolean => { this.helloTouched = true; return false; })
       .transition(uiRevealTransition())
@@ -2971,7 +2977,11 @@ struct TaskListPage {
       .height(this.horizontalFoldRegionUsable() ? this.foregroundHeight() : '100%')
       .align(Alignment.TopStart)
       .offset({ x: this.foregroundX(), y: this.foregroundY() })
-
+      .enabled(this.splashPhase === 'done')
+      .accessibilityLevel(this.splashPhase === 'done' ? 'auto' : 'no-hide-descendants')
+      if (this.splashPhase === 'waiting' || this.splashPhase === 'fading') {
+        StartupSplash()
+      }
 
     }
     .width('100%')
@@ -3464,6 +3474,9 @@ struct TaskListPage {
             else this.expandedAuxByPane.delete(pane.key);
             this.updateKeyboardAvoidance();
           },
+          onStartupPositioned: this.splashPhase === 'waiting' ? (): void => {
+            if (this.paneSelected(pane)) coldStartup.release();
+          } : undefined,
           passiveRestore: this.paneSelected(pane) && this.passiveRestore,
           onReadingInteraction: (): void => this.confirmRestoredView(),
           showListToggle: true,

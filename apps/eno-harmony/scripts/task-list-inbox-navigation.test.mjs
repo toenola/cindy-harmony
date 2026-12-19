@@ -422,3 +422,71 @@ test('first online event restores a cache miss only before Hello interaction or 
     assert.equal(page.selectedTaskKey(),change==='visit'?'B:first':change==='none'?'B:last':'')
   }
 })
+
+function splashHarness(read) {
+  const phases=[]
+  const timers=new Map()
+  const gateCode=read('components/common/StartupSplash').split('@Component')[0].replace(/^import .*$/gm,'').replace(/^export /gm,'')
+  const fade=read('components/common/UiSurfaceTokens').match(/const UI_SPLASH_FADE_MS = \d+;/)[0]
+  const gate=Function('AppStorage','setTimeout','clearTimeout',stripTypeScriptTypes(fade+gateCode)+';return coldStartup')(
+    {setOrCreate:(_,phase)=>phases.push(phase)},(fn,ms)=>{timers.set(ms,fn);return ms},id=>timers.delete(id))
+  gate.start()
+  return {gate,phases,timers}
+}
+
+test('cold splash covers offline cached history until layout and the bottom sentinel, then fades only once',async()=>{
+  const {page,app,prefs,read}=homeStartup()
+  const {gate,phases,timers}=splashHarness(read)
+  app.client.getStatus=()=> 'stopped'
+  prefs.rememberView('user','B','last')
+  await page.restoreLastView()
+  assert.equal(page.passiveRestore,true)
+  const method=read('pages/TaskPage').match(/  private reportStartupPosition\(\)[\s\S]*?\n  }/)[0]
+  const Detail=Function(stripTypeScriptTypes('class Detail {'+method+'}')+';return Detail')()
+  const view=Object.assign(new Detail(),{onStartupPositioned:()=>gate.release(),paneActive:true,messageAreaHeight:0,
+    items:['cached'],queueBubbles:[],visibleEndIndex:0,bottomSentinelListIndex:()=>1})
+  view.reportStartupPosition()
+  view.messageAreaHeight=600
+  view.reportStartupPosition()
+  assert.deepEqual(phases,['waiting'])
+  view.visibleEndIndex=1
+  view.reportStartupPosition()
+  assert.deepEqual(phases,['waiting','fading'])
+  assert.deepEqual([...timers.keys()],[220])
+  timers.get(220)()
+  gate.start()
+  assert.deepEqual(phases,['waiting','fading','done'])
+})
+
+test('cold splash releases on Hello layout without a saved visit or an online connection',async()=>{
+  const {page,app,read}=homeStartup()
+  const {gate,phases}=splashHarness(read)
+  app.client.getStatus=()=> 'stopped'
+  const layout=source.slice(source.indexOf('  draftContent(')).match(/\.onAreaChange\(\(_old: Area, area: Area\) => \{([\s\S]*?)\n      }\)/)[1]
+  const render=Function('coldStartup','area',layout).bind(page,gate)
+  render({height:500})
+  await page.restoreLastView()
+  render({height:0})
+  assert.deepEqual(phases,['waiting'])
+  render({height:500})
+  assert.deepEqual(phases,['waiting','fading'])
+})
+
+test('cold splash times out across routes and signed-out startup goes directly to login',async()=>{
+  const {read}=homeStartup()
+  const slow=splashHarness(read)
+  slow.timers.get(2000)()
+  slow.timers.get(220)()
+  slow.gate.release()
+  assert.deepEqual(slow.phases,['waiting','fading','done'])
+  const {gate,phases,timers}=splashHarness(read)
+  const bootstrap=read('pages/Index').match(/  private async bootstrap[\s\S]*?\n  }/)[0]
+  const routes=[]
+  const Index=Function('getContext','coldStartup','AppServices','router',stripTypeScriptTypes('class Index {'+bootstrap+'}')+';return Index')(
+    ()=>null,gate,{instance:{init(){},auth:{restoreSession:async()=>false},accountClientsReady(){}}},{replaceUrl:r=>routes.push(r.url)})
+  const index=new Index()
+  await index.bootstrap()
+  assert.deepEqual(routes,['pages/LoginPage'])
+  assert.deepEqual(phases,['waiting','done'])
+  assert.equal(timers.size,0)
+})
