@@ -115,6 +115,19 @@ export default function desktopTests(): void {
         } finally { await session.stop(); }
       }));
     });
+    it('windows_without_privacy_on_start_explains_the_risk_before_any_capture', 0, async () => {
+      const host = new DesktopHost();
+      const session = new DesktopSession(async (request: Record<string, Object>): Promise<Object> => {
+        const result = await host.invoke(request) as Record<string, Object>;
+        result['platform'] = 'win32';
+        result['autoControl'] = true;
+        result['privacyScreen'] = true;
+        return result;
+      }, (_state: DesktopState): void => {});
+      await session.connect();
+      expect(host.calls.join(',')).assertEqual('capabilities');
+      expect(session.state.phase).assertEqual('privacyUnsupported');
+    });
     it('windows_privacy_requires_a_confirmed_private_lease_before_capture', 0, async () => {
       const host = new DesktopHost();
       const session = new DesktopSession(async (request: Record<string, Object>): Promise<Object> => {
