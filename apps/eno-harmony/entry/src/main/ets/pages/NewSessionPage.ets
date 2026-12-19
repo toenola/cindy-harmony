@@ -2574,8 +2574,8 @@ export struct NewSessionPageContent {
       && modelNeedsReselection(this.modelVisibilityOverrides, agent, this.model, this.providerId);
   }
 
-  private stopRemoteDiscovery(): void {
-    if (this.remoteDiscovery === 'loading') {
+  private stopRemoteDiscovery(read: number = this.remoteDiscoveryGeneration): void {
+    if (read === this.remoteDiscoveryGeneration && this.remoteDiscovery === 'loading') {
       this.remoteDiscoveryGeneration++;
       this.remoteDiscovery = 'idle';
     }
@@ -2607,35 +2607,36 @@ export struct NewSessionPageContent {
     const current = (): boolean => this.pageActive && this.remotePickerOpen() && read === this.remoteDiscoveryGeneration
       && device === this.selectedDeviceId && scope === app.moduleScope;
     const store = app.remoteAgentCatalogs;
-    let locations: RemoteAgentLocations | undefined = undefined;
+    let locations: RemoteAgentLocations | null | undefined = undefined;
     this.remoteDiscovery = 'loading';
     const received = store.refreshReceived(device);
     try {
       if (!this.remoteAgentLocationSupported) locations = await store.readLocations(device);
       if (!current()) return;
-      const keep = store.cachedDeviceIds();
-      if (this.agentDeviceId) keep.push(this.agentDeviceId);
-      this.remoteAgentDevices = selectRemoteAgentDevices(app.tasks.deviceList, device, keep,
-        harmonyV12String(this.getUIContext().getHostContext(), 'v134_unnamed_computer'))
-        .filter((row: RemoteAgentDevice): boolean => !app.isSharedTaskPeer(row.deviceId) &&
-          !row.deviceId.startsWith('share:') && (locations === undefined || locations.devices.has(row.deviceId)));
-      store.refresh(this.remoteAgentDevices);
+      if (locations !== null && (!locations?.retained || this.remoteAgentDevices.length === 0)) {
+        const allowed = locations?.devices;
+        const keep = store.cachedDeviceIds();
+        if (this.agentDeviceId) keep.push(this.agentDeviceId);
+        this.remoteAgentDevices = selectRemoteAgentDevices(app.tasks.deviceList, device, keep,
+          harmonyV12String(this.getUIContext().getHostContext(), 'v134_unnamed_computer'))
+          .filter((row: RemoteAgentDevice): boolean => !app.isSharedTaskPeer(row.deviceId) &&
+            !row.deviceId.startsWith('share:') && (allowed === undefined || allowed.has(row.deviceId)));
+        store.refresh(this.remoteAgentDevices);
+      }
       this.syncRemoteAgentCatalogs();
       const sharesReady = await received;
-      if (current()) this.remoteDiscovery = !sharesReady ? 'error' : locations === undefined || locations.complete ? 'ready' : 'partial';
+      if (current()) this.remoteDiscovery = !sharesReady ? 'error' : locations === undefined || locations?.complete ? 'ready' : 'partial';
     } catch (error) {
       if (!current()) return;
       if ((error as Error).message === 'MODEL_LOCATIONS_STALE') {
         if (retryStale) await this.refreshRemoteAgentCatalogs(false);
-        else this.remoteDiscovery = 'idle';
+        else this.stopRemoteDiscovery(read);
         return;
       }
       this.remoteDiscovery = 'error';
       if (catalogAccessDenied(error as Object)) this.retireCatalogs();
     } finally {
-      if (read === this.remoteDiscoveryGeneration && !current() && this.remoteDiscovery === 'loading') {
-        this.remoteDiscovery = 'idle';
-      }
+      if (!current()) this.stopRemoteDiscovery(read);
     }
   }
 

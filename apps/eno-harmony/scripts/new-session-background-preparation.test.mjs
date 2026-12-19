@@ -208,9 +208,10 @@ test('the actual outbox attachment replacement preserves document metadata and a
 });
 
 function remoteModelPage() {
+ let now = 0;
  const page = source('pages/NewSessionPage.ets');
  const methods = ['canOpenModelPicker', 'remotePickerOpen', 'refreshRemoteAgentCatalogs', 'modelChoicesLoading',
-  'modelChoicesEmpty', 'visibleModelOptions', 'createOptions'].map(name => {
+  'modelChoicesEmpty', 'visibleModelOptions', 'createOptions', 'stopRemoteDiscovery'].map(name => {
   const start = page.search(new RegExp('  private (?:async )?' + name + '\\('));
   return page.slice(start, page.indexOf('\n  }', start) + 4);
  }).join('\n').replace(/  private /g, '  ');
@@ -221,7 +222,7 @@ function remoteModelPage() {
  const { Page, Store, modelOptions } = Function('AppServices', 'harmonyV12String', 'hasPickerRoutes',
   'fastModeWireValue', 'recordOrEmpty', 'readStr', 'deviceDisplayName', 'DlInvokeOptions', 'ProviderListOptions',
   'providerCatalogUnavailable', 'unwrapInvokeResult', 'readBool', 'parseProviderModelOptions',
-  'parseModelVisibilityOverrides', 'CatalogDisplayLease', 'CatalogReadTime', 'catalogAccessDenied',
+  'parseModelVisibilityOverrides', 'CatalogDisplayLease', 'CatalogReadTime', 'catalogAccessDenied', 'Date',
   catalog + stripTypeScriptTypes('class Page {' + methods + '}') +
   ';return {Page, Store: RemoteAgentCatalogStore, modelOptions: remoteAgentModelOptions}')(
   { instance: app }, () => '', snapshot => !!snapshot.catalog?.routes.length, () => false,
@@ -231,7 +232,7 @@ function remoteModelPage() {
   (payload, harness) => payload.providers.flatMap(provider => (provider.models[harness] ?? [])
    .map(model => ({ id: model.id, providerId: provider.id }))), () => new Map(),
   class { accept(raw) { return raw.providerContinuity?.remainingMs !== 0; } clear() {} },
-  class {}, () => false);
+  class {}, () => false, { now: () => now });
  const discovery = gate(), calls = [], refreshed = [];
  let shareReply = { ready: true, shares: [] };
  const store = new Store();
@@ -251,7 +252,7 @@ function remoteModelPage() {
   pageActive: true, composerModelPopupOpen: true, selectedDeviceId: 'home', selectedAgentKind: 'codex',
   runtimeDefaultsSettled: true, runtimeCatalogReady: true, remoteAgentLocationSupported: false,
   remoteDiscoveryGeneration: 0, remoteDiscovery: 'idle', routingSnapshot: { status: 'unsupported' },
-  providerModelAgent: 'codex', providerModelOptions: [], remoteAgentCatalogList: [],
+  providerModelAgent: 'codex', providerModelOptions: [], remoteAgentCatalogList: [], remoteAgentDevices: [],
   remoteModelOptions() { return this.remoteAgentCatalogList.flatMap(catalog => catalog.models ??
    modelOptions([catalog], this.selectedAgentKind, undefined, null)); },
   syncRemoteAgentCatalogs() { this.remoteAgentCatalogList = store.catalogs(this.remoteAgentDevices ?? []).concat(
@@ -262,7 +263,7 @@ function remoteModelPage() {
   workspaceKind: 'project', workingDir: '/project', agentDeviceId: '', model: '', providerId: '', effort: ''
  });
  store.onChanged(() => view.syncRemoteAgentCatalogs());
- return { view, store, calls, refreshed, discovery, shareReply(value) { shareReply = value; } };
+ return { view, store, calls, refreshed, discovery, advance(ms) { now += ms; }, shareReply(value) { shareReply = value; } };
 }
 
 test('a task computer without local models opens discovery and creates with the chosen remote source', async () => {
@@ -395,8 +396,8 @@ test('location read failure backs off until invalidated', async () => {
   reads++;
   throw new Error('timeout');
  } }, async () => {}, () => 'account');
- assert.equal((await t.store.readLocations('home')).complete, false);
- assert.equal((await t.store.readLocations('home')).complete, false);
+ assert.equal(await t.store.readLocations('home'), null);
+ assert.equal(await t.store.readLocations('home'), null);
  assert.equal(reads, 1);
  t.store.invalidateLocations('home');
  await t.store.readLocations('home');
@@ -438,4 +439,63 @@ test('offline send with draft content reaches the send handler for feedback', ()
   incomingDraftMatchesTarget: () => true, canCreateOnDevice: () => false, hasComposerContent: () => true, send: () => sends++ });
  view.submitComposer();
  assert.equal(sends, 1);
+});
+
+test('failed location reads and backoff retain the existing selected remote model without a location cache', async () => {
+ const t = remoteModelPage();
+ let locations = 0;
+ t.store.attach({ invoke: async (_, request) => {
+  if (request.channel.endsWith('received-catalogs')) return { result: { shares: [] } };
+  locations++;
+  throw new Error('timeout');
+ } }, async () => {}, () => 'account');
+ t.view.remoteAgentDevices = [{ deviceId: 'work', canOpen: true }];
+ t.store.catalogs = devices => devices.map(device => ({
+  deviceId: device.deviceId, status: 'ready', models: [{ id: 'remote', providerId: 'p', agentDeviceId: device.deviceId }]
+ }));
+ Object.assign(t.view, { model: 'remote', providerId: 'p', agentDeviceId: 'work' });
+ for (const expected of [1, 1]) {
+  await t.view.refreshRemoteAgentCatalogs();
+  assert.deepEqual(t.view.visibleModelOptions().map(row => row.id), ['remote']);
+  assert.equal(t.view.createOptions().agentDeviceId, 'work');
+  assert.equal(t.view.modelChoicesEmpty(), false);
+  assert.equal(locations, expected);
+ }
+});
+
+test('locations use the iOS cache window and progressive retry delays, reset by a successful read', async () => {
+ const t = remoteModelPage();
+ let reads = 0;
+ let failing = false;
+ t.store.attach({ invoke: async () => {
+  reads++;
+  if (failing) throw new Error('timeout');
+  return { result: { status: 'degraded', locations: [{ agentDeviceId: 'work' }] } };
+ } }, async () => {}, () => 'account');
+ await t.store.readLocations('home');
+ t.advance(14999);
+ await t.store.readLocations('home');
+ assert.equal(reads, 1);
+ t.advance(1);
+ failing = true;
+ for (const delay of [5000, 10000, 20000, 60000, 60000]) {
+  const retained = await t.store.readLocations('home');
+  assert.deepEqual([...retained.devices], ['work']);
+  assert.equal(retained.complete, false);
+  const attempt = reads;
+  t.advance(delay - 1);
+  await t.store.readLocations('home');
+  assert.equal(reads, attempt);
+  t.advance(1);
+ }
+ assert.equal(reads, 6);
+ failing = false;
+ await t.store.readLocations('home');
+ assert.equal(reads, 7);
+ t.advance(15000);
+ failing = true;
+ await t.store.readLocations('home');
+ t.advance(5000);
+ await t.store.readLocations('home');
+ assert.equal(reads, 9);
 });

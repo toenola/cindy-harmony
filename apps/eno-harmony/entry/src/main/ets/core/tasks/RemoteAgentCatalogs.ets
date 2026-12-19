@@ -20,11 +20,18 @@ import { readBool, readStr, recordOrEmpty } from './TaskModels';
 import { unwrapInvokeResult } from './TaskStore';
 
 export const PROVIDER_LIST_CHANNEL = 'maker:provider:list';
+const LOCATION_RETRY_DELAYS: number[] = [5000, 10000, 20000, 60000];
+
+interface LocationBackoff {
+  failures: number;
+  retryAt: number;
+}
 
 export class RemoteAgentLocations {
   devices: Set<string> = new Set();
   complete: boolean = false;
   readAt: number = Date.now();
+  retained: boolean = false;
 }
 
 function parseRemoteAgentLocations(value: Object | undefined): RemoteAgentLocations {
@@ -264,11 +271,11 @@ export class RemoteAgentCatalogStore {
   private leases: Map<string, CatalogDisplayLease> = new Map();
   private failed: Set<string> = new Set();
   private operations: Map<string, Promise<void>> = new Map();
-  private locationBackoff: Map<string, number> = new Map();
+  private locationBackoff: Map<string, LocationBackoff> = new Map();
   private locations: Map<string, RemoteAgentLocations> = new Map();
   private received: Map<string, ReceivedShareCatalogs> = new Map();
   private receivedReads: Map<string, Promise<boolean>> = new Map();
-  private locationReads: Map<string, Promise<RemoteAgentLocations>> = new Map();
+  private locationReads: Map<string, Promise<RemoteAgentLocations | null>> = new Map();
   private listeners: Array<() => void> = [];
   private generation: number = 0;
 
@@ -323,12 +330,20 @@ export class RemoteAgentCatalogStore {
     }
   }
 
-  readLocations(device: string): Promise<RemoteAgentLocations> {
+  private retainedLocations(cached: RemoteAgentLocations | undefined): RemoteAgentLocations | null {
+    if (!cached) return null;
+    const retained = new RemoteAgentLocations();
+    retained.devices = cached.devices;
+    retained.retained = true;
+    return retained;
+  }
+
+  readLocations(device: string): Promise<RemoteAgentLocations | null> {
     const cached = this.locations.get(device);
-    if (cached && Date.now() - cached.readAt < (cached.complete ? 15000 : 5000)) return Promise.resolve(cached);
-    if (Date.now() < (this.locationBackoff.get(device) ?? 0)) {
-      return Promise.resolve(cached ?? new RemoteAgentLocations());
-    }
+    const now = Date.now();
+    if (cached && now - cached.readAt < 15000) return Promise.resolve(cached);
+    const backoff = this.locationBackoff.get(device);
+    if (backoff && now < backoff.retryAt) return Promise.resolve(this.retainedLocations(cached));
     const pending = this.locationReads.get(device);
     if (pending) return pending;
     const read = this.loadLocations(device).then((result: RemoteAgentLocations): RemoteAgentLocations => {
@@ -336,11 +351,14 @@ export class RemoteAgentCatalogStore {
       this.locations.set(device, result);
       this.locationBackoff.delete(device);
       return result;
-    }, (error: Error): RemoteAgentLocations => {
+    }, (error: Error): RemoteAgentLocations | null => {
       if (this.locationReads.get(device) !== read) throw new Error('MODEL_LOCATIONS_STALE');
       if (error.message === 'MODEL_LOCATIONS_STALE' || catalogAccessDenied(error)) throw error;
-      this.locationBackoff.set(device, Date.now() + 5000);
-      return cached ?? new RemoteAgentLocations();
+      const failures = (backoff?.failures ?? 0) + 1;
+      const delay = LOCATION_RETRY_DELAYS[Math.min(failures - 1, LOCATION_RETRY_DELAYS.length - 1)];
+      const next: LocationBackoff = { failures, retryAt: Date.now() + delay };
+      this.locationBackoff.set(device, next);
+      return this.retainedLocations(cached);
     }).finally(() => {
       if (this.locationReads.get(device) === read) this.locationReads.delete(device);
     });
