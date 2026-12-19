@@ -397,6 +397,10 @@ export class RemoteAgentCatalogStore {
     }
   }
 
+  hasReceivedCatalogs(host: string): boolean {
+    return this.received.has(host);
+  }
+
   receivedSupported(host: string): boolean {
     const source = this.received.get(host);
     return source?.ready === true && source.supported;

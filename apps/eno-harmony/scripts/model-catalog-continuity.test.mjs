@@ -136,24 +136,36 @@ test('switching computers clears the old model prompt as the next default is res
   assert.equal(page.error, 'incoming_share_failed')
 })
 
-test('task share catalog reads require an open picker or a pending move to a share', () => {
+test('task share catalogs read once on uncached entry, then only for an open picker or pending move', () => {
   const source = readFileSync(new URL('pages/TaskPage.ets', root), 'utf8')
   const start = source.indexOf('  private refreshRemoteAgentCatalogs(')
   const method = source.slice(start, source.indexOf('\n  }', start) + 4)
   const hosts = []
-  const store = { cachedDeviceIds: () => [], refresh() {}, refreshReceived(host) { hosts.push(host) } }
+  let cached = false
+  const store = { cachedDeviceIds: () => [], refresh() {}, hasReceivedCatalogs: () => cached,
+    refreshReceived(host) { hosts.push(host) } }
   const app = { remoteAgentCatalogs: store, client: { getStatus: () => 'online' }, tasks: { deviceList: [] },
     isSharedTaskPeer: () => false }
   const Page = Function('AppServices', 'selectRemoteAgentDevices',
     stripTypeScriptTypes('class Page {' + method + '}') + ';return Page')({ instance: app }, () => [])
   let next = 'share:current'
-  const page = Object.assign(new Page(), { deviceId: 'home', currentAgentDeviceId: () => 'share:current',
+  const page = Object.assign(new Page(), { deviceId: 'home', pageLifecycleGeneration: 1, initialReceivedCatalogGeneration: -1,
+    currentAgentDeviceId: () => 'share:current',
     nextAgentDeviceId: () => next, agentLocationMovable: () => true, canSwitchSessionAgent: () => true,
     v12String: () => '', syncRemoteAgentCatalogs() {} })
   page.refreshRemoteAgentCatalogs(false)
-  assert.deepEqual(hosts, [])
+  page.refreshRemoteAgentCatalogs(false)
+  assert.deepEqual(hosts, ['home'])
+  page.pageLifecycleGeneration++
+  cached = true
+  page.refreshRemoteAgentCatalogs(false)
+  cached = false
+  page.refreshRemoteAgentCatalogs(false)
+  assert.deepEqual(hosts, ['home'])
+  page.pageLifecycleGeneration++
+  page.refreshRemoteAgentCatalogs(false)
   page.refreshRemoteAgentCatalogs(true)
   next = 'share:pending'
   page.refreshRemoteAgentCatalogs(false)
-  assert.deepEqual(hosts, ['home', 'home'])
+  assert.deepEqual(hosts, ['home', 'home', 'home', 'home'])
 })

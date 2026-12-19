@@ -1347,6 +1347,7 @@ export struct TaskPageContent {
   @State remoteAgentLocationSupported: boolean = false;
   /** 远程目录每次变化递增，驱动模型列表与当前模型重算。 */
   @State remoteAgentRevision: number = 0;
+  private initialReceivedCatalogGeneration: number = -1;
   private remoteAgentDevices: RemoteAgentDevice[] = [];
   private remoteAgentCatalogList: RemoteAgentCatalog[] = [];
   private remoteOptionsKey: string = '';
@@ -3094,9 +3095,15 @@ export struct TaskPageContent {
     const app = AppServices.instance;
     app.remoteAgentCatalogs.refresh(devices);
     if (!app.isSharedTaskPeer(this.deviceId) && !this.deviceDisabled && this.catalogPeerOnline !== false
-      && app.client.getStatus() === 'online' && ((next !== current && next?.startsWith('share:'))
-        || (pickerOpen && (this.canSwitchSessionAgent() || keep.some((id: string) => id.startsWith('share:')))))) {
-      void app.remoteAgentCatalogs.refreshReceived(this.deviceId);
+      && app.client.getStatus() === 'online') {
+      const enteringShare = current?.startsWith('share:') === true
+        && this.initialReceivedCatalogGeneration !== this.pageLifecycleGeneration;
+      if (enteringShare) this.initialReceivedCatalogGeneration = this.pageLifecycleGeneration;
+      if ((enteringShare && !app.remoteAgentCatalogs.hasReceivedCatalogs(this.deviceId))
+        || (next !== current && next?.startsWith('share:'))
+        || (pickerOpen && (this.canSwitchSessionAgent() || keep.some((id: string) => id.startsWith('share:'))))) {
+        void app.remoteAgentCatalogs.refreshReceived(this.deviceId);
+      }
     }
     this.syncRemoteAgentCatalogs();
   }
