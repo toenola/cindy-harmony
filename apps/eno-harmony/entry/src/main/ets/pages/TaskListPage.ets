@@ -453,7 +453,10 @@ struct TaskListPage {
     };
   private avoidAreaListener: (options: window.AvoidAreaOptions) => void =
     (options: window.AvoidAreaOptions): void => {
-      if (options.type === window.AvoidAreaType.TYPE_KEYBOARD) return;
+      if (options.type === window.AvoidAreaType.TYPE_KEYBOARD) {
+        this.updateKeyboardHeight(options.area.bottomRect);
+        return;
+      }
       const wasSplit = this.splitLayoutEnabled();
       this.refreshSafeWindowMetrics();
       this.handleSplitLayoutChange(wasSplit);
@@ -470,7 +473,10 @@ struct TaskListPage {
     if (this.manualKeyboardAvoidance()) {
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
     }
-    this.keyboardHeight = Math.max(0, this.getUIContext().px2vp(height));
+    if (!height) this.keyboardHeight = 0;
+    else if (this.keyboardWindow) {
+      this.updateKeyboardHeight(this.keyboardWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD).bottomRect, height);
+    }
   };
   private projectsScroller: Scroller = new Scroller();
   private residentAccountEpoch: number = -1;
@@ -900,7 +906,7 @@ struct TaskListPage {
     try {
       await app.taskListSnapshotReady.catch((): void => {});
       if (!current() || !this.startupPending || this.selectedTaskKey() || this.moduleRequest) return;
-      if (last && this.devices.some((row: PresenceSnapshot): boolean => row.deviceId === last[0] && row.remoteControlEnabled)
+      if (last && app.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === last[0] && row.remoteControlEnabled)
         && app.tasks.findSessionById(last[1], last[0])?.status === 'active') {
         this.setSelectedTask(last[0], last[1], '', undefined, true);
       }
@@ -910,20 +916,21 @@ struct TaskListPage {
         this.updateKeyboardAvoidance();
       }
     }
-    const restoreOnFirstLoad = !app.tasks.restoredListSnapshot && this.helloVisible();
+    const restoreOnFirstLoad = this.helloVisible();
     const visit = this.selectedMessageRevision;
     const reconcile = async (): Promise<void> => {
       this.restoreOnOnline = undefined;
       if (!current() || this.helloTouched || visit !== this.selectedMessageRevision || this.newSessionDraftOpen) return;
-      const loaded = await this.refreshTaskList(false);
+      const directoryRevision = app.tasks.directoryRevision;
+      await this.refreshTaskList(false);
       if (!last || !current() || visit !== this.selectedMessageRevision || this.newSessionDraftOpen || this.moduleRequest) return;
-      const device = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === last[0]);
+      const device = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === last[0]);
       let session = device?.remoteControlEnabled ? app.tasks.findSessionById(last[1], last[0]) : undefined;
       if (!session && device?.remoteControlEnabled && device.online) {
         session = await app.tasks.loadSession(last[0], last[1]);
         if (!current() || visit !== this.selectedMessageRevision) return;
       }
-      if ((!device && loaded) || session?.status === 'archived' || session?.status === 'deleted') {
+      if ((!device && directoryRevision !== app.tasks.directoryRevision) || session?.status === 'archived' || session?.status === 'deleted') {
         app.taskListPreferences.rememberView(owner, '', '');
         if (this.passiveRestore) this.setSelectedTask('', '', '');
       } else if (restoreOnFirstLoad && session?.status === 'active' && !this.helloTouched && this.helloVisible()) {
@@ -1195,8 +1202,15 @@ struct TaskListPage {
     return taskDetailKeyboardInset(this.paneLayout(), this.foregroundKeyboardInset());
   }
 
+  private updateKeyboardHeight(rect: window.Rect, reported: number = 0): void {
+    const context = this.getUIContext();
+    const topDepth = this.windowMetrics.windowHeight - context.px2vp(rect.top);
+    this.keyboardHeight = rect.height > 0 && topDepth > 0
+      ? (reported > 0 ? Math.min(context.px2vp(reported), topDepth) : topDepth)
+      : context.px2vp(reported);
+  }
+
   private foregroundKeyboardInset(): number {
-    if (!this.horizontalFoldRegionUsable()) return this.keyboardHeight;
     const foregroundEnd = this.viewportOriginY + this.foregroundY() + this.foregroundHeight();
     return Math.max(0, this.keyboardHeight - Math.max(0, this.windowMetrics.windowHeight - foregroundEnd));
   }
@@ -3507,6 +3521,7 @@ struct TaskListPage {
         })
           .width('100%')
           .height('100%')
+          .transition(uiRevealTransition())
           .visibility(this.paneSelected(pane) ? Visibility.Visible : Visibility.Hidden)
           .hitTestBehavior(this.paneSelected(pane) ? HitTestMode.Default : HitTestMode.None)
           .accessibilityLevel(this.paneSelected(pane) ? 'auto' : 'no-hide-descendants')
@@ -4291,11 +4306,11 @@ struct TaskListPage {
     }
     .width('auto')
     .constraintSize({ minHeight: !this.homeCompact(entry) && taskPreviewText(entry.session.preview).length > 0
-      ? 72 : this.showInbox() ? UI_TOUCH_TARGET_MIN + 2 * UI_SPACE_TIGHT : 56 })
-    .padding({ left: 14, right: 14, top: this.showInbox() ? UI_SPACE_TIGHT : 9, bottom: this.showInbox() ? UI_SPACE_TIGHT : 9 })
+      ? 72 : UI_TOUCH_TARGET_MIN + 2 * UI_SPACE_TIGHT })
+    .padding({ left: 14, right: 14, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
     .margin(inGroup
-      ? { left: 6, right: 6, bottom: 2 }
-      : { left: LIST_INSET, right: LIST_INSET, bottom: this.showInbox() ? 0 : UI_SPACE_INLINE })
+      ? { left: 6, right: 6 }
+      : { left: LIST_INSET, right: LIST_INSET })
     .backgroundColor(this.entrySelected(entry) || this.selectedEntryKeys.indexOf(entry.key) >= 0
       ? surfaceSelectionFill(true)
       : (!this.showInbox() && !!entry.session.pinnedAt && this.pinnedView === 'card' ? $r('app.color.bg_card') : Color.Transparent))

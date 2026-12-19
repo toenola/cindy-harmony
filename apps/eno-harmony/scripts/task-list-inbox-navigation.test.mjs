@@ -182,7 +182,7 @@ function homeStartup() {
   const prefs = new Store()
   const app = {taskListSnapshotReady:Promise.resolve(),auth:{cacheAccountId:'user',sessionEpoch:3},taskAccountTransition:{active:false},taskListPreferences:prefs,
     client:{getStatus:()=> 'online',hasScopedPeer:()=>false,connectionIdentity:()=>1},appInForeground:true,
-    tasks:{findSessionById:(id,device)=>page.entries.find(row=>row.key===device+':'+id)?.session,loadSession:async()=>undefined,
+    tasks:{get deviceList(){return page.devices},directoryRevision:0,findSessionById:(id,device)=>page.entries.find(row=>row.key===device+':'+id)?.session,loadSession:async()=>undefined,
       unreadHeld:()=>false,getLiveActivity:()=>({phase:'completed',attention:true})},messages:{historySyncedForRead:()=>true}}
   const extract = (src, name) => {
     const start = src.search(new RegExp('  private (?:async )?' + name + '\\('))
@@ -292,6 +292,7 @@ test('a full authoritative list drops a missing selected task and a confirmed ar
   for(const result of [[],[{id:'last',status:'archived',updatedAt:'2026'}]]) {
     const {page,app,prefs}=homeStartup()
     const tasks=app.tasks=new Tasks()
+    Object.defineProperty(tasks,"deviceList",{get:()=>page.devices})
     tasks.onSessionUnavailable=()=>prefs.rememberView('user','','')
     tasks.upsertSession('B',{id:'last',status:'active',updatedAt:'2025'})
     tasks.client={connectionIdentity:()=>1,invoke:async()=>({payload:{ok:true,result}})}
@@ -367,6 +368,7 @@ test('only a confirmed missing or deleted detail clears the matching account his
     const services=read('core/AppServices')
     const bind=services.slice(services.indexOf('    this.tasks.accountOwner ='),services.indexOf('    this.tasks.flushArchivedSnapshot ='))
     const tasks=app.tasks=new Tasks()
+    Object.defineProperty(tasks,"deviceList",{get:()=>page.devices})
     Function(stripTypeScriptTypes(bind)).call(app)
     prefs.rememberView('user','B','last')
     prefs.rememberView('another','B','last')
@@ -527,29 +529,46 @@ test('cold splash times out across routes and signed-out startup goes directly t
   assert.equal(timers.size,0)
 })
 
-test('a local snapshot keeps Hello when its missing last session arrives after splash release',async()=>{
+test('a newly created session absent from the last snapshot restores on first connection',async()=>{
   const {app,page,prefs}=homeStartup()
   prefs.rememberView('user','B','last')
-  app.tasks.restoredListSnapshot=true
   const missing=page.entries.pop()
   app.client.getStatus=()=> 'connecting'
   await page.restoreLastView()
   page.entries.push(missing)
   await page.restoreOnOnline()
-  assert.equal(page.helloVisible(),true)
+  assert.equal(page.selectedTaskKey(),'B:last')
   assert.deepEqual(prefs.read().lastViewed.get('user'),['B','last'])
 })
 
-test('inbox single lines fit a 44vp menu in 52vp without compacting ordinary rows or clipping previews',()=>{
+test('inbox and ordinary grouped rows fit a 44vp menu in 52vp and expand for large text',()=>{
   const kit=readFileSync(new URL('../entry/src/main/ets/components/UiKit.ets',import.meta.url),'utf8')
   const tokens=kit.match(/^export const (UI_SPACE_TIGHT|UI_SPACE_INLINE|UI_TOUCH_TARGET_MIN) = .*$/gm).join('\n').replaceAll('export ','')
   const row=source.slice(source.indexOf('  sessionRow(entry:'))
   const layout=row.slice(row.indexOf(".width('auto')"),row.indexOf('.backgroundColor(this.entrySelected'))
   const measure=Function('entry','inGroup','taskPreviewText','LIST_INSET',tokens+'\nreturn this'+layout)
   const view={homeCompact:()=>false,width(){return this},constraintSize({minHeight}){this.min=minHeight;return this},
-    padding({top,bottom}){this.paddingHeight=top+bottom;return this},margin({bottom}){return Math.max(this.min,44+this.paddingHeight)+bottom}}
-  for(const [inbox,preview,expected] of [[true,'',52],[true,'preview',72],[false,'',70]]) {
+    padding({top,bottom}){this.paddingHeight=top+bottom;return this},margin({bottom=0}){return Math.max(this.min,this.content+this.paddingHeight)+bottom}}
+  for(const [inbox,group] of [[true,false],[false,false],[false,true]]) {
     view.showInbox=()=>inbox
-    assert.equal(measure.call(view,{session:{preview}},false,text=>text,0),expected)
+    for(const [preview,content,expected] of [['',44,52],['preview',44,72],['',62,70]]) {
+      view.content=content
+      assert.equal(measure.call(view,{session:{preview}},group,text=>text,0),expected)
+    }
+  }
+})
+
+test('only a complete device directory can invalidate the restored computer',async()=>{
+  for(const complete of [false,true]) {
+    const {app,page,prefs}=homeStartup()
+    prefs.rememberView('user','B','last')
+    page.refreshTaskList=async()=>{
+      page.devices=[]
+      if(complete) app.tasks.directoryRevision++
+      return true
+    }
+    await page.restoreLastView()
+    assert.equal(page.selectedTaskKey(),complete?'':'B:last')
+    assert.equal(prefs.read().lastViewed.has('user'),!complete)
   }
 })
