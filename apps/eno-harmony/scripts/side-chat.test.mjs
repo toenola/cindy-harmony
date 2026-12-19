@@ -859,13 +859,18 @@ test('side menu and selected title use the same ordinal regardless of the host n
 
 test('keyboard overlap follows panel top and excludes the part below the two-pane viewport',()=>{
  const Page=Function(stripTypeScriptTypes('class Page{'+['updateKeyboardHeight','foregroundKeyboardInset'].map(listMethod).join('\n')+'}')+';return Page')()
- const page=Object.assign(new Page(),{getUIContext:()=>({px2vp:px=>px/2}),windowMetrics:{windowHeight:800},
+ const page=Object.assign(new Page(),{getUIContext:()=>({px2vp:px=>px/2}),windowMetrics:{windowHeight:800,windowWidth:800},
   viewportOriginY:32,foregroundY:()=>0,foregroundHeight:()=>740})
- for(const [height,top,expected] of [[620,980,282],[620,1040,252],[0,920,312],[0,0,0]]) {
-  page.updateKeyboardHeight({height:top?1600-top:0,top},height)
+ for(const [height,top,expected] of [[620,980,282],[620,1040,252],[0,920,312],[620,0,0]]) {
+  page.updateKeyboardHeight({left:0,width:1600,height:top?1600-top:0,top},height)
   assert.equal(page.foregroundKeyboardInset(),expected)
  }
  page.foregroundHeight=()=>768
- page.updateKeyboardHeight({height:620,top:980},620)
+ page.updateKeyboardHeight({left:0,width:1600,height:620,top:980},620)
  assert.equal(page.foregroundKeyboardInset(),310)
+ for(const rect of [{left:0,width:1200,top:1600,height:620},{left:1600,width:300,top:980,height:620},
+   {left:0,width:1200,top:-620,height:620}]) {
+  page.updateKeyboardHeight(rect,620)
+  assert.equal(page.foregroundKeyboardInset(),0)
+ }
 })

@@ -573,15 +573,26 @@ test('inbox and ordinary grouped rows fit a 44vp menu in 52vp and expand for lar
   const tokens=kit.match(/^export const (UI_SPACE_TIGHT|UI_SPACE_INLINE|UI_TOUCH_TARGET_MIN) = .*$/gm).join('\n').replaceAll('export ','')
   const row=source.slice(source.indexOf('  sessionRow(entry:'))
   const layout=row.slice(row.indexOf(".width('auto')"),row.indexOf('.backgroundColor(this.entrySelected'))
-  const measure=Function('entry','inGroup','taskPreviewText','LIST_INSET',tokens+'\nreturn this'+layout)
+  const measure=Function('entry','inGroup','taskPreviewText','LIST_INSET','GLASS_RIM_WIDTH','$r',tokens+'\nreturn this'+layout)
   const view={homeCompact:()=>false,width(){return this},constraintSize({minHeight}){this.min=minHeight;return this},
-    padding({top,bottom}){this.paddingHeight=top+bottom;return this},margin({bottom=0}){return Math.max(this.min,this.content+this.paddingHeight)+bottom}}
+    padding({top,bottom}){this.paddingHeight=top+bottom;return this},
+    margin({top=0,bottom=0}){this.height=Math.max(this.min,this.content+this.paddingHeight)+top+bottom;return this},
+    border({width}){return [this.height,width]}}
+  const pinnedCard=source.match(/  private isPinnedCard[\s\S]*?\n  }/)[0]
+  view.isPinnedCard=Function(stripTypeScriptTypes('class Page {'+pinnedCard+'}')+';return new Page().isPinnedCard')()
   for(const [inbox,group] of [[true,false],[false,false],[false,true]]) {
     view.showInbox=()=>inbox
     for(const [preview,content,expected] of [['',44,52],['preview',44,72],['',62,70]]) {
       view.content=content
-      assert.equal(measure.call(view,{session:{preview}},group,text=>text,0),expected)
+      assert.deepEqual(measure.call(view,{session:{preview}},group,text=>text,0,'1px',String),[expected,0])
     }
+  }
+  view.pinnedView='card'
+  view.content=44
+  for (const inbox of [false,true]) {
+    view.showInbox=()=>inbox
+    assert.deepEqual(measure.call(view,{session:{preview:'',pinnedAt:'today'}},false,text=>text,0,'1px',String),
+      inbox?[52,0]:[60,'1px'])
   }
 })
 
