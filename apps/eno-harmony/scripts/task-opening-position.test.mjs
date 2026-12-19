@@ -695,3 +695,33 @@ test('the message viewport follows the keyboard once even when the editor moves 
     assert.equal(moves.length,2)
   }
 })
+
+test('wide single-pane transcript and composer use the same inset inside the same readable frame', () => {
+  const methods = ['usesWideSinglePaneInsets', 'messageHorizontalPadding'].map(name => {
+    const start = source.indexOf('  private ' + name + '(')
+    return source.slice(start, source.indexOf('\n  }', start) + 4)
+  }).join('\n')
+  const layout = readFileSync(new URL('TaskSplitLayout.ets', dir), 'utf8')
+  const start = layout.indexOf('export function isWideSingleTaskPane(')
+  const helper = layout.slice(start, layout.indexOf('\n}', start) + 2).replace('export ', '')
+  const tokens = readFileSync(new URL('../components/UiKit.ets', dir), 'utf8')
+  const declarations = [layout.match(/const WIDE_TASK_LAYOUT_MIN_WIDTH = \d+;/)[0],
+    tokens.match(/const UI_SPACE_PAGE = \d+;/)[0], source.match(/const MESSAGE_LIST_HORIZONTAL_PADDING = \d+;/)[0]]
+  const Pane = Function(stripTypeScriptTypes(declarations.join('\n') + '\n' + helper + '\nclass Pane {' + methods + '}') + ';return Pane')()
+  const pane = new Pane()
+  for (const [width, split, inset] of [[390, false, 22], [820, false, 16], [940, false, 16], [680, true, 22]]) {
+    Object.assign(pane, { messageAreaWidth: width, splitConversationPane: split })
+    assert.equal(pane.messageHorizontalPadding(), inset)
+  }
+  assert.match(source, /left: this\.messageHorizontalPadding\(\),\s*right: this\.messageHorizontalPadding\(\)/)
+  assert.match(source, /maxContentWidth: this\.usesWideSinglePaneInsets\(\) \? CHAT_STREAM_MAX_WIDTH : CHAT_COMPOSER_MAX_WIDTH/)
+  assert.match(source, /horizontalPadding: !full && this\.usesWideSinglePaneInsets\(\) \? UI_SPACE_PAGE : UI_SPACE_GROUP/)
+})
+
+test('the live turn capsules fit the status frame and let all metrics wrap', () => {
+  const bar = readFileSync(new URL('../components/TurnStatusBar.ets', dir), 'utf8')
+  const build = bar.slice(bar.indexOf('  build()'))
+  assert.match(build, /Flex\(\{ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween/)
+  assert.match(build, /Text\(sessionActivityMetrics[\s\S]*?\.wordBreak\(WordBreak.BREAK_WORD\)\s*\.constraintSize\(\{ maxWidth: '100%' \}\)/)
+  assert.doesNotMatch(build, /\.layoutWeight\(/)
+})

@@ -117,6 +117,7 @@ import {
 import {
   formatSessionActivityElapsed,
   sessionActivityElapsedMs,
+  sessionActivityMetrics,
 } from '../main/ets/core/messages/SessionActivityPresentation';
 import {
   generationStatusLabel,
@@ -3933,6 +3934,13 @@ export default function localUnitTest() {
       // 收到新 push 不得无条件抢回阅读位置：只有本就贴底才继续跟随。
       expect(shouldTakeOverTail(false, true)).assertEqual(true);
       expect(shouldTakeOverTail(false, false)).assertEqual(false);
+    });
+
+    it('keepsAllLiveTurnMetricsAndHidesOutputDuringRetry', 0, () => {
+      expect(sessionActivityMetrics('3 分 5 秒', '↓ 1.2k tok', '59 tok/s', true))
+        .assertEqual('3 分 5 秒 · ↓ 1.2k tok · 59 tok/s');
+      expect(sessionActivityMetrics('3 分 5 秒', '↓ 1.2k tok', '', true)).assertEqual('3 分 5 秒 · ↓ 1.2k tok');
+      expect(sessionActivityMetrics('3 分 5 秒', '↓ 1.2k tok', '59 tok/s', false)).assertEqual('3 分 5 秒');
     });
 
     it('formatsTheComposerActivityClockLikeIos', 0, () => {
