@@ -5649,10 +5649,9 @@
       "name": "v142_share_create_link",
       "value": "共有リンクを作成"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "残り有効時間"
-    },
+    {"name": "v142_share_expires_in", "value": "あと %s で期限切れ"},
+    {"name": "v142_share_expires_hours", "value": "%1$d 時間後に期限切れ"},
+    {"name": "v142_share_expires_hours_minutes", "value": "%1$d 時間 %2$d 分後に期限切れ"},
     {"name": "v165_share_token_limit", "value": "この共有プロバイダーは共有者が設定した直近 30 日の使用量上限に達しました。別のプロバイダーに切り替えるか、共有者に上限の調整を依頼してください。"},
     {"name": "v142_share_unused", "value": "未使用の共有リンク"},
     {"name": "v142_share_revoke", "value": "取り消す"},
@@ -5705,10 +5704,17 @@
       "name": "v142_share_full",
       "value": "満杯"
     },
-    {
-      "name": "v142_share_no_members",
-      "value": "まだ参加者はいません"
-    },
+    {"name": "v142_share_member_pause", "value": "一時停止"},
+    {"name": "v142_share_member_resume", "value": "再開"},
+    {"name": "v142_share_member_remove", "value": "削除"},
+    {"name": "v142_share_member_paused", "value": "%1$s への共有を一時停止しました"},
+    {"name": "v142_share_member_resumed", "value": "%1$s への共有を再開しました"},
+    {"name": "v142_share_member_removed", "value": "%1$s への共有を削除しました"},
+    {"name": "v142_share_member_removeConfirmTitle", "value": "%1$s への共有を削除しますか？"},
+    {"name": "v142_share_member_removeConfirmBody", "value": "%1$s はすぐに %2$s を利用できなくなり、実行中のタスクは停止します。再度共有するには新しいリンクが必要です。"},
+    {"name": "v142_share_member_removeConfirm", "value": "削除"},
+    {"name": "v142_share_member_footer", "value": "メンバーの一時停止・再開・削除はここからいつでも行えます。プロバイダーグループや利用上限の調整はコンピューターの「設定 → プロバイダー」で行ってください。"},
+    {"name": "v142_share_no_members", "value": "まだ誰にも共有していません。共有リンクを作成して送ると、相手がリンクを開いたときにそのまま参加し、いつでも一時停止・削除できます。"},
     {
       "name": "v142_share_provider_off",
       "value": "プロバイダーでリモート呼び出しが有効になっていません"

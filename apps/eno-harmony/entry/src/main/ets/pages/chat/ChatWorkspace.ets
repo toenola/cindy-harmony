@@ -111,8 +111,22 @@ export struct ChatWorkspace {
       this.applyDraft(next);
     }
   }
+  private lastMembers?: ChatMember[];
+  private memberCount: number = 0;
+  private memberLabels: string = '';
+  @State private memberRevision: number = 0;
+
   private sync(): void {
     const page = this.store?.page;
+    const members = page?.snapshot.members;
+    const count = members?.length ?? 0;
+    if (members !== this.lastMembers || count !== this.memberCount) {
+      this.lastMembers = members;
+      this.memberCount = count;
+      const labels = JSON.stringify(members?.map((member: ChatMember) =>
+        [member.id, member.name, member.nickname, member.kind, member.ownerActorId, member.state, member.assistant]) ?? []);
+      if (labels !== this.memberLabels) { this.memberLabels = labels; this.memberRevision++; }
+    }
     const next = page ? JSON.stringify([this.store?.owner, page.snapshot.room.id, page.threadRootId]) : '';
     if (next !== this.draftKey) {
       if (this.draftKey) this.drafts.write(this.draftKey, this.draftContent());
@@ -348,7 +362,7 @@ export struct ChatWorkspace {
           UiActionButton({ label: chatStrings(this.locale).older, compact: true,
             onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
         }
-        ChatTimeline({ members: this.store.page.snapshot.members,
+        ChatTimeline({ members: this.store.page.snapshot.members, memberRevision: this.memberRevision,
           canReact: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.timelineMessages(), labels: chatStrings(this.locale), locale: this.locale,
           interactive: this.store.page.snapshot.room.kind !== 'direct', allowTopics: this.store.page.snapshot.room.kind === 'group', initialIndex: this.positions.get(this.draftKey) ?? 0, targetMessage: this.targetMessage,
@@ -461,7 +475,7 @@ export struct ChatWorkspace {
       this.workspaceContent()
       if (this.version >= 0 && this.detailsId && this.store?.page) {
         ChatReactionSheet({
-          reactions: this.detailsReactions(this.version),
+          messageId: this.detailsId, reactions: this.detailsReactions(this.version),
           emoji: this.initialEmoji, viewerId: this.store.me?.actor.id ?? '',
           interactive: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           load: async (emoji: string, current: () => boolean): Promise<ChatReactor[]> =>

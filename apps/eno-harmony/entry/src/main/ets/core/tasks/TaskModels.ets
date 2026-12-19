@@ -651,3 +651,17 @@ export function sortSessionsByUpdatedAt(a: RemoteSession, b: RemoteSession): num
   if (a.updatedAt === b.updatedAt) return 0;
   return a.updatedAt > b.updatedAt ? -1 : 1;
 }
+
+export interface DeviceDirectoryCoverage {
+  route: boolean;
+  account: boolean;
+}
+
+export function deviceDirectoryCoverage(response: Object, rows: DeviceView[], customRelay: boolean,
+  current: boolean): DeviceDirectoryCoverage {
+  const directory = recordOrEmpty(response);
+  const devices = Array.isArray(response) ? response : directory['devices'];
+  const route = current && directory['partial'] !== true && Array.isArray(devices) &&
+    devices.length === rows.length && rows.every((row: DeviceView) => row.deviceId.length > 0);
+  return { route, account: route && !customRelay && directory['encryptedOnly'] !== true };
+}

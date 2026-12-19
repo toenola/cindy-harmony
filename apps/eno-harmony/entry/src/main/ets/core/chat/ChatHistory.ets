@@ -186,7 +186,9 @@ export class ChatHistory {
     await this.serial(room, async (): Promise<void> => {
       let state = await this.restore(room);
       if (!state || compareChatSequence(subscribedAfter, state.cursor) > 0) { await this.ensure(room); return; }
+      const members = state.snapshot.members;
       state = JSON.parse(JSON.stringify(state)) as ChatHistoryState;
+      state.snapshot.members = members;
       if (!await this.apply(room, state, batch)) { await this.bootstrap(room); return; }
       if (state.metadataDirty) {
         const snapshot = await this.api.snapshot(room); this.check();
@@ -204,6 +206,7 @@ export class ChatHistory {
       threadRootId: thread, before: null, verified: false, historyGeneration: state.generation };
   }
   messages(room: string): ChatMessage[] { return this.states.get(room)?.messages.slice() ?? []; }
+  metadataStale(room: string): boolean { return this.states.get(room)?.metadataDirty === true; }
   cursor(room: string): string { return this.states.get(room)?.cursor ?? '0'; }
   async clear(room: string): Promise<void> { this.states.delete(room); await this.disk.write(this.owner, room, null); this.check(); }
   async shutdown(): Promise<void> { this.closed = true; await Promise.all(Array.from(this.chains.values()).map((p: Promise<void>): Promise<void> => p.catch((): void => {}))); this.states.clear(); }

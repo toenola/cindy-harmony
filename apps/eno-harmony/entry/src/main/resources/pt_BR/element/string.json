@@ -5649,10 +5649,9 @@
       "name": "v142_share_create_link",
       "value": "Criar link de compartilhamento"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "Tempo restante de validade"
-    },
+    {"name": "v142_share_expires_in", "value": "Expira em %s"},
+    {"name": "v142_share_expires_hours", "value": "Expira em %1$dh"},
+    {"name": "v142_share_expires_hours_minutes", "value": "Expira em %1$dh %2$dmin"},
     {"name": "v165_share_token_limit", "value": "Este provedor compartilhado atingiu o limite de uso de 30 dias definido por quem compartilhou. Troque para outro provedor ou peça para ajustar o limite."},
     {"name": "v142_share_unused", "value": "Links de compartilhamento não usados"},
     {"name": "v142_share_revoke", "value": "Revogar"},
@@ -5705,10 +5704,17 @@
       "name": "v142_share_full",
       "value": "Capacidade esgotada"
     },
-    {
-      "name": "v142_share_no_members",
-      "value": "Ninguém entrou ainda"
-    },
+    {"name": "v142_share_member_pause", "value": "Pausar"},
+    {"name": "v142_share_member_resume", "value": "Retomar"},
+    {"name": "v142_share_member_remove", "value": "Remover"},
+    {"name": "v142_share_member_paused", "value": "Compartilhamento pausado para %1$s"},
+    {"name": "v142_share_member_resumed", "value": "Compartilhamento retomado para %1$s"},
+    {"name": "v142_share_member_removed", "value": "Compartilhamento removido para %1$s"},
+    {"name": "v142_share_member_removeConfirmTitle", "value": "Remover compartilhamento com %1$s?"},
+    {"name": "v142_share_member_removeConfirmBody", "value": "%1$s perderá imediatamente o acesso a %2$s, e todas as tarefas em execução serão interrompidas. Para compartilhar novamente, será necessário um novo link."},
+    {"name": "v142_share_member_removeConfirm", "value": "Remover"},
+    {"name": "v142_share_member_footer", "value": "Você pode pausar, retomar ou remover membros aqui a qualquer momento. Para ajustar grupos de provedores ou limites, use Configurações → Provedores no computador."},
+    {"name": "v142_share_no_members", "value": "Você ainda não compartilhou com ninguém. Crie um link e envie; assim que a pessoa abrir, ela aparecerá aqui e você poderá pausar ou remover o acesso a qualquer momento."},
     {
       "name": "v142_share_provider_off",
       "value": "O provedor não ativou chamadas remotas"

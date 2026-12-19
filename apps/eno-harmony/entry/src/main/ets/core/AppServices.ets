@@ -70,7 +70,7 @@ import { TaskAccountTransition } from './tasks/ResidentTaskPanes';
 import { PROJECT_ALIASES_CHANGED, TaskProjectAliasStore } from './tasks/TaskProjectAliasStore';
 import { RemoteAgentCatalogStore } from './tasks/RemoteAgentCatalogs';
 import { snapshotDevices, TaskListSnapshotStore } from './tasks/TaskListSnapshotStore';
-import { DeviceView, RemoteSession, parseDeviceView, readStr, readObj, recordOrEmpty, safeErrorMessage } from './tasks/TaskModels';
+import { deviceDirectoryCoverage, DeviceView, RemoteSession, parseDeviceView, readStr, readObj, recordOrEmpty, safeErrorMessage } from './tasks/TaskModels';
 import { MessageStore } from './messages/MessageStore';
 import { InteractionStore } from './interactions/InteractionStore';
 import { GoalStore } from './goals/GoalStore';
@@ -1991,7 +1991,6 @@ export class AppServices {
         }
         // 兼容两种响应形态：直接数组，或 { devices: [...] }。
         let rawList: Object[] = [];
-        let completeDirectory = Array.isArray(parsed);
         if (Array.isArray(parsed)) {
           rawList = parsed as Object[];
         } else if (parsed !== undefined && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -1999,7 +1998,6 @@ export class AppServices {
           const inner = obj['devices'];
           if (Array.isArray(inner)) {
             rawList = inner as Object[];
-            completeDirectory = obj['partial'] !== true && obj['stale'] !== true && obj['accountDirectory'] !== false;
           }
         }
         for (let i = 0; i < rawList.length; i++) {
@@ -2024,19 +2022,21 @@ export class AppServices {
         const previousDevices = this.tasks.deviceList;
         const seenDeviceIds = new Set<string>();
         for (let i = 0; i < views.length; i++) seenDeviceIds.add(views[i].deviceId);
-        completeDirectory = completeDirectory && views.length === rawList.length && !seenDeviceIds.has('')
-          && deviceConnection === this.linkGeneration;
+        const coverage = deviceDirectoryCoverage(parsed, views, RelayRoute.instance.custom,
+          deviceConnection === this.linkGeneration);
         this.tasks.mergeServerDevices(views, deviceConnectionOnline && deviceConnection === this.linkGeneration
-          && this.client.getStatus() === 'online', completeDirectory);
-        if (completeDirectory && this.usageCards) {
+          && this.client.getStatus() === 'online', coverage.route, coverage.account);
+        if (coverage.account && this.usageCards) {
           const allowed = new Set<string>(views.filter((row: DeviceView): boolean => !row.remoteControlKnown || row.remoteControlEnabled)
             .map((row: DeviceView): string => row.deviceId));
           void this.usageCards.reconcileDirectory(this.usageCardOwner, authEpoch, allowed).catch((): void => {
             hilog.warn(DOMAIN, TAG, 'usage card directory sync failed');
           });
         }
-        for (const previous of previousDevices) {
-          if (!seenDeviceIds.has(previous.deviceId)) this.revokeCatalogAccess(previous.deviceId);
+        if (coverage.route) {
+          for (const previous of previousDevices) {
+            if (!seenDeviceIds.has(previous.deviceId)) this.revokeCatalogAccess(previous.deviceId);
+          }
         }
         const availableDeviceIds = new Set<string>();
         const onlineDeviceIds = new Set<string>();

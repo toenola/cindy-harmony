@@ -37,7 +37,7 @@ test('opening a direct chat stops history pagination at the companion clear time
   const boundary = Promise.withResolvers()
   let pages = 0
   const chat = Object.assign(new Chat(), {me:{actor:{id:'me'}}, navigation:0, current:()=>true,
-    clearPanels(){}, notify(){}, acceptSummary(){}, coalesce:(_,fn)=>fn(),
+    clearPanels(){}, notify(){}, acceptSummary(){}, invalidateRead(){}, fullRead(){}, coalesce:(_,fn)=>fn(),
     api:{cachedClearBoundary:()=>100,companionClearBoundary: id => {assert.equal(id,'bot');return boundary.promise}},
     history:{page: async () => ({snapshot,before:'older',messages: ++pages === 1 ? [row(102)] : [row(101),row(100)]})}})
   await chat.open('room')
@@ -53,4 +53,34 @@ test('opening a direct chat stops history pagination at the companion clear time
   await chat.open('room')
   assert.deepEqual(chat.timelineMessages(),[])
   assert.equal(chat.page.before,null)
+})
+
+test('the open sheet ignores count changes and drops late results after a tab change or dismissal', async () => {
+  const sheet = source('components/chat/ChatReactions')
+  const methods = sheet.slice(sheet.indexOf('  aboutToAppear()'), sheet.indexOf('  @Builder\n  member('))
+  const Sheet = Function(stripTypeScriptTypes('class Sheet {' + methods + '}') + ';return Sheet')()
+  const requests = []
+  const view = Object.assign(new Sheet(), {
+    messageId: 'one', reactions: [{ emoji: '👍', count: 1 }, { emoji: '❤️', count: 2 }],
+    generation: 0, selection: '', emoji: '👍',
+    load: (emoji, current) => new Promise(resolve => requests.push({ emoji, current, resolve }))
+  })
+  view.aboutToAppear()
+  view.reactions[0] = { emoji: '👍', count: 2, me: true }
+  view.syncSelection()
+  assert.equal(requests.length, 1)
+  view.emoji = '❤️'
+  view.syncSelection()
+  requests[1].resolve(['second'])
+  await Promise.resolve()
+  requests[0].resolve(['stale'])
+  await Promise.resolve()
+  assert.deepEqual(view.rows, ['second'])
+  view.messageId = 'two'
+  view.syncSelection()
+  view.aboutToDisappear()
+  assert.equal(requests[2].current(), false)
+  requests[2].resolve(['closed'])
+  await Promise.resolve()
+  assert.deepEqual(view.rows, [])
 })

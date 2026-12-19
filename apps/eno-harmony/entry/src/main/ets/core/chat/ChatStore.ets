@@ -12,7 +12,19 @@ import { ChatServerApi, ChatReactor } from './ChatServerApi';
 interface ChatPreparedManagement { room: string; suffix: string; method: string; body: Record<string, Object | null>; actor?: string; settled?: boolean }
 interface ChatPreparedInvitation { token: string; actor: string }
 /** Account-owned state, not a page-owned network connection. No polling and no blind write replay. */
+const FULL_READ_REUSE_MS = 30000;
+
 export class ChatStore {
+  private freshRead: boolean = false;
+  private lastFullRead: number = 0;
+
+  invalidateRead(): void { this.freshRead = false; }
+
+  private fullRead(): void {
+    this.freshRead = true;
+    this.lastFullRead = Date.now();
+  }
+
   rooms: ChatRoom[] = [];
   actors: ChatActor[] = [];
   me: ChatMe | null = null;
@@ -246,17 +258,19 @@ export class ChatStore {
     chatId(room); if (thread) chatId(thread);
     this.clearPanels();
     const nav = ++this.navigation, g = this.generation;
+    this.invalidateRead(); this.lastFullRead = 0;
     this.page = null; this.loading = true; this.error = ''; this.notify();
     try {
       if (this.history) {
         const cached = await this.history.page(room, thread, '', true);
         if (!this.current(g) || nav !== this.navigation) return;
-        this.openRoomPage(cached, g, nav); return;
+        this.openRoomPage(cached, g, nav); this.fullRead(); return;
       }
       const snapshot = await this.api.snapshot(room);
       if (!this.current(g) || nav !== this.navigation) return;
       const messages = await this.api.messages(room, thread);
       if (!this.current(g) || nav !== this.navigation) return;
+      this.fullRead();
       this.openRoomPage({ snapshot, messages: mergeChatMessages([], messages), threadRootId: thread,
         before: messages.length === 100 ? messages[messages.length - 1].seq : null }, g, nav);
     } catch (e) {
@@ -273,6 +287,7 @@ export class ChatStore {
   /** Push handlers must filter the authorized room, then call this; no timer fallback. */
   async refresh(): Promise<void> {
     const page = this.page; if (!page) return;
+    this.invalidateRead();
     return this.coalesce(`refresh:${page.snapshot.room.id}:${page.threadRootId}`, async (): Promise<void> => {
       const g = this.generation, nav = this.navigation, room = page.snapshot.room.id;
       try {
@@ -280,13 +295,13 @@ export class ChatStore {
           const next = await this.history.page(room, page.threadRootId, '', true);
           if (!this.current(g) || nav !== this.navigation) return;
           if (next.historyGeneration === page.historyGeneration) { const length = next.messages.length; next.messages = mergeChatMessages(page.messages, this.history.messages(room).filter((m: ChatMessage): boolean => (m.threadRootId ?? '') === page.threadRootId)); if (page.messages.length > length) next.before = page.before; }
-          this.applyClearBoundary(next); this.page = next; this.acceptSummary(next.snapshot); this.error = ''; this.notify(); return;
+          this.applyClearBoundary(next); this.page = next; this.fullRead(); this.acceptSummary(next.snapshot); this.error = ''; this.notify(); return;
         }
         const snapshot = await this.api.snapshot(room);
         if (!this.current(g) || nav !== this.navigation) return;
         const messages = await this.api.messages(room, page.threadRootId);
         if (!this.current(g) || nav !== this.navigation) return;
-        page.snapshot = snapshot; page.messages = mergeChatMessages(page.messages, messages); this.applyClearBoundary(page); this.error = ''; this.notify();
+        this.fullRead(); page.snapshot = snapshot; page.messages = mergeChatMessages(page.messages, messages); this.applyClearBoundary(page); this.error = ''; this.notify();
       } catch (e) {
         if (!this.current(g) || nav !== this.navigation) return;
         this.error = chatError(e);
@@ -461,8 +476,11 @@ export class ChatStore {
   async reactors(message: string, emoji: string, current: () => boolean): Promise<ChatReactor[]> {
     const page = this.page;
     if (!page) return [];
-    return this.api.reactors(page.snapshot.room.id, message, emoji, page.snapshot.members,
-      (): boolean => this.page === page && current());
+    const room = page.snapshot.room.id, nav = this.navigation, generation = this.generation;
+    const recent = this.freshRead || Date.now() - this.lastFullRead < FULL_READ_REUSE_MS;
+    const members = recent && page.verified !== false && !this.history?.metadataStale(room) ? page.snapshot.members : [];
+    return this.api.reactors(room, message, emoji, members,
+      (): boolean => this.current(generation) && nav === this.navigation && current());
   }
 
   async react(message: string, emoji: string, present: boolean, operationId: string): Promise<void> {

@@ -129,3 +129,33 @@ test('link recovery does not replenish the single native force refresh', async (
   assert.equal(f.calls.length, 3)
   assert.equal(f.page.imageStatus(f.ref.url), 'error')
 })
+
+test('a four-image gallery keeps unloaded positions and requests only the page selected', () => {
+  const pageMethods = source.slice(source.indexOf('  private openImagePreview('), source.indexOf('\n  //', source.indexOf('  private showGallery(')))
+  const viewer = read('components/ImageViewer')
+  const settle = viewer.slice(viewer.indexOf('  private settlePan('), viewer.indexOf('  private updateViewport('))
+  const Gallery = Function('AppServices', 'uiAnimateFastState', stripTypeScriptTypes('class Gallery {' + pageMethods + settle + '}') + ';return Gallery')(
+    { instance: { localAttachmentPreviews: { read: () => '' } } }, (_, apply) => apply())
+  const calls = []
+  const gallery = Object.assign(new Gallery(), {
+    imageSources: new Map([['one', '1'], ['three', '3']]), localImagePreviews: new Map(), messageGalleries: new WeakMap(),
+    imageStatus() { return 'idle' },
+    getUIContext() {}, reclamp() {}, ensureImageSource(key, ref) { calls.push([key, ref.url]) },
+    onPage(index) { this.loadPreview(index) }
+  })
+  const group = ['one', 'two', 'three', 'four'].map(url => ({ url }))
+  gallery.openImagePreview(group[2], group)
+  gallery.imageIndex = gallery.previewStart
+  gallery.sources = gallery.previewResolved
+  gallery.imageSources.set('unrelated', '5')
+  gallery.syncPreview()
+  assert.equal(gallery.previewResolved, gallery.sources)
+  assert.equal(gallery.imageIndex, 2)
+  assert.deepEqual(gallery.sources, ['1', '', '3', ''])
+  assert.deepEqual(calls, [])
+  gallery.settlePan(1)
+  assert.deepEqual(calls, [['two', 'two']])
+  gallery.imageSources.set('two', '2')
+  gallery.syncPreview()
+  assert.deepEqual(gallery.previewResolved, ['1', '2', '3', ''])
+})

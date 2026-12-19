@@ -1382,16 +1382,19 @@ export struct TaskPageContent {
   private agentSwitchWriteGeneration: number = 0;
   private agentSwitchConfirmed: boolean = false;
   /** 历史图片：ref.url → 可加载的 OSS URL（懒解析 + 缓存）。 */
-  @State imageSources: Map<string, string> = new Map();
-  @State localImagePreviews: Map<string, string> = new Map();
+  @State @Watch('syncPreview') imageSources: Map<string, string> = new Map();
+  @State @Watch('syncPreview') localImagePreviews: Map<string, string> = new Map();
   @State userImageSizes: Map<string, UserImageNaturalSize> = new Map();
-  @State imageStates: Map<string, RemoteMediaViewState> = new Map();
+  @State @Watch('syncPreview') imageStates: Map<string, RemoteMediaViewState> = new Map();
   private interruptedImages: Map<string, () => void> = new Map();
   private messageGalleries: WeakMap<Object, string[]> = new WeakMap<Object, string[]>();
   private imageResolutions: Map<string, Promise<string>> = new Map();
   private ossUrlCache: Map<string, string> = new Map();
   /** 全屏预览中的图片 URL（空 = 无预览）。 */
+  @State previewResolved: string[] = [];
+  @State previewFailures: boolean[] = [];
   @State previewImages: string[] = [];
+  private previewRefs: RemoteImageRef[] = [];
   private previewStart: number = 0;
   @State filePreviewOpen: boolean = false;
   @State filePreviewTitle: string = '';
@@ -1652,6 +1655,9 @@ export struct TaskPageContent {
     this.messageActionItemKey = '';
     this.subagentDetailKey = '';
     this.previewImages = [];
+    this.previewResolved = [];
+    this.previewFailures = [];
+    this.previewRefs = [];
     this.closeFilePreview();
     this.cancelConversationShare();
     this.imageQueue.cancelPicking();
@@ -7997,6 +8003,9 @@ export struct TaskPageContent {
   private closeImagePreview(): void {
     uiAnimateFastState(this.getUIContext(), () => {
       this.previewImages = [];
+      this.previewResolved = [];
+      this.previewFailures = [];
+      this.previewRefs = [];
     });
   }
 
@@ -11325,7 +11334,10 @@ export struct TaskPageContent {
   composerImageViewer() {
     if (this.previewImages.length > 0) {
       ImageViewer({
-        sources: this.previewImages,
+        sources: $previewResolved,
+        failures: $previewFailures,
+        onPage: (index: number) => this.loadPreview(index),
+        onRetry: (index: number) => this.retryImage(this.previewImages[index], this.previewRefs[index]),
         imageIndex: this.previewStart,
         onClose: (): void => this.closeImagePreview(),
       })
@@ -18730,27 +18742,48 @@ export struct TaskPageContent {
   }
 
   private openImagePreview(ref: RemoteImageRef, group: RemoteImageRef[]): void {
-    this.openGalleryUrls(ref.url, this.messageGalleries.get(ref) ?? group.map((item: RemoteImageRef) => item.url));
+    this.openGalleryUrls(ref.url, this.messageGalleries.get(ref) ?? group.map((item: RemoteImageRef) => item.url), group);
   }
 
-  private openGalleryUrls(url: string, urls: string[]): void {
-    const sources: string[] = [];
-    let start = -1;
-    for (const key of urls) {
-      const source = this.imageSources.get(key) || this.localImagePreviews.get(key) ||
-        AppServices.instance.localAttachmentPreviews.read(this.deviceId, key);
-      if (!source) continue;
-      if (key === url) start = sources.length;
-      sources.push(source);
-    }
-    this.showGallery(sources, start);
+  private openGalleryUrls(url: string, urls: string[], group: RemoteImageRef[] = []): void {
+    const byUrl = new Map<string, RemoteImageRef>();
+    for (const item of group) byUrl.set(item.url, item);
+    const refs = urls.map((key: string): RemoteImageRef => {
+      const original = byUrl.get(key);
+      if (original) return original;
+      const ref = new RemoteImageRef();
+      ref.url = this.imageStates.get(key)?.sourceKey ?? this.normalizeMarkdownImageUrl(key);
+      return ref;
+    });
+    this.showGallery(urls, urls.indexOf(url), refs);
   }
 
-  private showGallery(sources: string[], start: number): void {
+  private previewSources(): string[] {
+    if (!this.previewRefs.length) return this.previewImages;
+    return this.previewImages.map((key: string, index: number): string => this.imageSources.get(key) ||
+      this.localImagePreviews.get(key) || AppServices.instance.localAttachmentPreviews.read(this.deviceId, this.previewRefs[index].url));
+  }
+
+  private syncPreview(): void {
+    if (!this.previewRefs.length) return;
+    const sources = this.previewSources();
+    const failures = this.previewImages.map((key: string) => this.imageStatus(key) === 'error');
+    if (sources.some((source: string, index: number) => source !== this.previewResolved[index])) this.previewResolved = sources;
+    if (failures.some((failed: boolean, index: number) => failed !== this.previewFailures[index])) this.previewFailures = failures;
+  }
+
+  private loadPreview(index: number): void {
+    if (this.previewRefs.length) this.ensureImageSource(this.previewImages[index], this.previewRefs[index]);
+  }
+
+  private showGallery(sources: string[], start: number, refs: RemoteImageRef[] = []): void {
     if (start < 0) return;
     this.previewStart = start;
+    this.previewRefs = refs;
     uiAnimateFastState(this.getUIContext(), () => {
       this.previewImages = sources;
+      this.previewResolved = this.previewSources();
+      this.previewFailures = sources.map((key: string) => this.imageStatus(key) === 'error');
     });
   }
 

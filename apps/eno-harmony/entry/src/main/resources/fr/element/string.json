@@ -5649,10 +5649,9 @@
       "name": "v142_share_create_link",
       "value": "Créer un lien de partage"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "Temps restant"
-    },
+    {"name": "v142_share_expires_in", "value": "Expire dans %s"},
+    {"name": "v142_share_expires_hours", "value": "Expire dans %1$d h"},
+    {"name": "v142_share_expires_hours_minutes", "value": "Expire dans %1$d h %2$d min"},
     {"name": "v165_share_token_limit", "value": "Ce fournisseur partagé a atteint la limite d’utilisation sur 30 jours fixée par la personne qui partage. Passez à un autre fournisseur ou demandez-lui d’ajuster la limite."},
     {"name": "v142_share_unused", "value": "Liens de partage non utilisés"},
     {"name": "v142_share_revoke", "value": "Révoquer"},
@@ -5705,10 +5704,17 @@
       "name": "v142_share_full",
       "value": "Au maximum"
     },
-    {
-      "name": "v142_share_no_members",
-      "value": "Personne n’a encore rejoint"
-    },
+    {"name": "v142_share_member_pause", "value": "Suspendre"},
+    {"name": "v142_share_member_resume", "value": "Reprendre"},
+    {"name": "v142_share_member_remove", "value": "Retirer"},
+    {"name": "v142_share_member_paused", "value": "Partage suspendu pour %1$s"},
+    {"name": "v142_share_member_resumed", "value": "Partage repris pour %1$s"},
+    {"name": "v142_share_member_removed", "value": "Partage retiré pour %1$s"},
+    {"name": "v142_share_member_removeConfirmTitle", "value": "Retirer le partage avec %1$s ?"},
+    {"name": "v142_share_member_removeConfirmBody", "value": "%1$s perdra immédiatement l’accès à %2$s, et toutes les tâches en cours s’arrêteront. Pour partager de nouveau, il faudra un nouveau lien."},
+    {"name": "v142_share_member_removeConfirm", "value": "Retirer"},
+    {"name": "v142_share_member_footer", "value": "Vous pouvez suspendre, reprendre ou retirer des membres ici à tout moment. Pour modifier les groupes de fournisseurs ou limites, utilisez Réglages → Fournisseurs sur ordinateur."},
+    {"name": "v142_share_no_members", "value": "Vous n’avez encore partagé avec personne. Créez un lien et envoyez-le ; dès qu’il est ouvert, la personne apparaît ici et vous pouvez suspendre ou retirer son accès à tout moment."},
     {
       "name": "v142_share_provider_off",
       "value": "Les appels à distance ne sont pas activés pour ce fournisseur"

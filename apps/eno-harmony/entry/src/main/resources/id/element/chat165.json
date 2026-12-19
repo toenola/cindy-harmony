@@ -4,7 +4,6 @@
   {"name": "v165_reaction_loadReactorsFailed", "value": "Tidak dapat memuat siapa yang bereaksi"},
   {"name": "v165_reaction_unknownMember", "value": "Anggota"},
   {"name": "v165_reaction_you", "value": "Kamu"},
-  {"name": "v165_reaction_formerMember", "value": "Mantan anggota"},
   {"name": "v165_reaction_remaining_one", "value": "dan %1$d orang lainnya"},
   {"name": "v165_reaction_remaining_other", "value": "dan %1$d orang lainnya"},
   {"name": "v165_reaction_badgeLabel", "value": "%1$s, %2$d"},

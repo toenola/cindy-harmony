@@ -5649,10 +5649,9 @@
       "name": "v142_share_create_link",
       "value": "Crear enlace para compartir"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "Tiempo restante"
-    },
+    {"name": "v142_share_expires_in", "value": "Caduca en %s"},
+    {"name": "v142_share_expires_hours", "value": "Caduca en %1$d h"},
+    {"name": "v142_share_expires_hours_minutes", "value": "Caduca en %1$d h %2$d min"},
     {"name": "v165_share_token_limit", "value": "Este proveedor compartido alcanzó el límite de uso de 30 días fijado por quien comparte. Cambia a otro proveedor o pide que ajuste el límite."},
     {"name": "v142_share_unused", "value": "Enlaces sin usar"},
     {"name": "v142_share_revoke", "value": "Revocar"},
@@ -5705,10 +5704,17 @@
       "name": "v142_share_full",
       "value": "A plena capacidad"
     },
-    {
-      "name": "v142_share_no_members",
-      "value": "Aún no se ha unido nadie"
-    },
+    {"name": "v142_share_member_pause", "value": "Pausar"},
+    {"name": "v142_share_member_resume", "value": "Reanudar"},
+    {"name": "v142_share_member_remove", "value": "Quitar"},
+    {"name": "v142_share_member_paused", "value": "Uso compartido pausado para %1$s"},
+    {"name": "v142_share_member_resumed", "value": "Uso compartido reanudado para %1$s"},
+    {"name": "v142_share_member_removed", "value": "Uso compartido quitado para %1$s"},
+    {"name": "v142_share_member_removeConfirmTitle", "value": "¿Quitar uso compartido con %1$s?"},
+    {"name": "v142_share_member_removeConfirmBody", "value": "%1$s perderá inmediatamente el acceso a %2$s y se detendrá cualquier tarea en ejecución. Para volver a compartir, necesitarás un enlace nuevo."},
+    {"name": "v142_share_member_removeConfirm", "value": "Quitar"},
+    {"name": "v142_share_member_footer", "value": "Puedes pausar, reanudar o quitar miembros aquí en cualquier momento. Para ajustar grupos de proveedores o límites de uso, usa Ajustes → Proveedores en un ordenador."},
+    {"name": "v142_share_no_members", "value": "Todavía no lo has compartido con nadie. Crea un enlace y envíalo; cuando lo abran, aparecerán aquí y podrás pausar o quitar su acceso en cualquier momento."},
     {
       "name": "v142_share_provider_off",
       "value": "Las llamadas remotas no están activadas para este proveedor"

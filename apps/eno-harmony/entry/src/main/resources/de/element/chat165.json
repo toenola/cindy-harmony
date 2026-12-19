@@ -4,7 +4,6 @@
   {"name": "v165_reaction_loadReactorsFailed", "value": "Reaktionen konnten nicht geladen werden"},
   {"name": "v165_reaction_unknownMember", "value": "Mitglied"},
   {"name": "v165_reaction_you", "value": "Du"},
-  {"name": "v165_reaction_formerMember", "value": "Ehemaliges Mitglied"},
   {"name": "v165_reaction_remaining_one", "value": "und %1$d weitere Person"},
   {"name": "v165_reaction_remaining_other", "value": "und %1$d weitere Personen"},
   {"name": "v165_reaction_badgeLabel", "value": "%1$s, %2$d"},

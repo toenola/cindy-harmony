@@ -5649,10 +5649,9 @@
       "name": "v142_share_create_link",
       "value": "Buat tautan berbagi"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "Sisa masa berlaku"
-    },
+    {"name": "v142_share_expires_in", "value": "Kedaluwarsa dalam %s"},
+    {"name": "v142_share_expires_hours", "value": "Kedaluwarsa dalam %1$d jam"},
+    {"name": "v142_share_expires_hours_minutes", "value": "Kedaluwarsa dalam %1$d jam %2$d mnt"},
     {"name": "v165_share_token_limit", "value": "Penyedia bersama ini telah mencapai batas penggunaan 30 hari yang ditetapkan pembagi. Beralih ke penyedia lain atau minta pembagi menyesuaikan batas."},
     {"name": "v142_share_unused", "value": "Tautan Berbagi Belum Dipakai"},
     {"name": "v142_share_revoke", "value": "Cabut"},
@@ -5705,10 +5704,17 @@
       "name": "v142_share_full",
       "value": "Kapasitas penuh"
     },
-    {
-      "name": "v142_share_no_members",
-      "value": "Belum ada yang bergabung"
-    },
+    {"name": "v142_share_member_pause", "value": "Jeda"},
+    {"name": "v142_share_member_resume", "value": "Lanjutkan"},
+    {"name": "v142_share_member_remove", "value": "Hapus"},
+    {"name": "v142_share_member_paused", "value": "Berbagi dengan %1$s dijeda"},
+    {"name": "v142_share_member_resumed", "value": "Berbagi dengan %1$s dilanjutkan"},
+    {"name": "v142_share_member_removed", "value": "Berbagi dengan %1$s dihapus"},
+    {"name": "v142_share_member_removeConfirmTitle", "value": "Hapus Berbagi dengan %1$s?"},
+    {"name": "v142_share_member_removeConfirmBody", "value": "%1$s akan langsung kehilangan akses ke %2$s, dan tugas yang sedang berjalan akan berhenti. Untuk berbagi lagi, buat tautan baru."},
+    {"name": "v142_share_member_removeConfirm", "value": "Hapus"},
+    {"name": "v142_share_member_footer", "value": "Anda dapat menjeda, melanjutkan, atau menghapus anggota di sini kapan saja. Untuk mengatur grup penyedia atau batas pemakaian, gunakan Pengaturan → Penyedia di komputer."},
+    {"name": "v142_share_no_members", "value": "Belum dibagikan kepada siapa pun. Buat tautan berbagi lalu kirimkan; begitu mereka membukanya, mereka akan muncul di sini dan Anda dapat menjeda atau menghapus akses kapan saja."},
     {
       "name": "v142_share_provider_off",
       "value": "Pemanggilan jarak jauh belum diaktifkan untuk penyedia ini"

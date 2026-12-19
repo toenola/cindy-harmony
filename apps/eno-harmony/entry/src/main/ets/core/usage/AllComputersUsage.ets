@@ -78,7 +78,7 @@ class UsageRemoteSourceId {
 
 function isUsageComputer(device: PresenceSnapshot): boolean {
   return device.remoteControlEnabled
-    && (device.platform === 'darwin' || device.platform === 'win32' || device.platform === 'linux');
+    && ((!device.platform && !device.remoteControlKnown) || device.platform === 'darwin' || device.platform === 'win32' || device.platform === 'linux');
 }
 
 export function usageComputers(devices: PresenceSnapshot[], previous: UsageComputer[]): UsageComputer[] {

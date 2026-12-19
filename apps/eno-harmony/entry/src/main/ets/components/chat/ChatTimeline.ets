@@ -18,6 +18,7 @@ import { ChatStrings } from '../../core/chat/ChatStrings';
 export struct ChatTimeline {
   @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   author: (m: ChatMessage) => string = (m: ChatMessage): string => m.author.name;
+  @Prop memberRevision: number = 0;
   @Prop members: ChatMember[] = [];
   @Prop viewerId: string = '';
   @StorageProp('cindyUserBubble') preference: string = 'default';
@@ -142,7 +143,7 @@ export struct ChatTimeline {
           if (visible && ratio >= 0.5) this.visible.add(message.id); else this.visible.delete(message.id);
           this.onViewport(Array.from(this.visible), this.end >= this.messages.length - 1, this.first);
         })
-      }, (message: ChatMessage): string => JSON.stringify([message, this.canLock(message), this.author(message), this.viewerId, this.canReact, this.preference, this.mode, this.locale, this.targetMessage === message.id]))
+      }, (message: ChatMessage): string => JSON.stringify([message, this.memberRevision, this.canLock(message), this.author(message), this.viewerId, this.canReact, this.preference, this.mode, this.locale, this.targetMessage === message.id]))
     }.onScrollIndex((start: number, end: number): void => { this.first = start; this.end = end; this.onViewport(Array.from(this.visible), end >= this.messages.length - 1, start); })
     .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
       const user = source === ScrollSource.DRAG || source === ScrollSource.SCROLL_BAR || source === ScrollSource.OTHER_USER_INPUT;

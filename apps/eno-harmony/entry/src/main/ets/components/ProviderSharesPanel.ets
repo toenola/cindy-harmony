@@ -5,9 +5,10 @@ import { harmonyV12String } from '../core/HarmonyStrings';
 import { ProviderShareStore, ShareComputer, ShareQuotaReading } from '../core/provider-share/ProviderShareStore';
 import { UnusedShareLink, OwnedProviderShare, ShareProvider, ShareRequest, ShareMember, ShareGroupMember, ShareQuotaAccount, ShareQuotaWindow } from '../core/provider-share/ProviderShareModels';
 import { UiListGroup, UiListRow } from './common/UiList';
-import { UiIconButton, UiActionButton } from './common/UiActions';
+import { uiConfirm, uiConfirmCopy } from './common/UiOverlay';
+import { UiIconButton, UiActionButton, UiActionKind } from './common/UiActions';
 import { UiEmptyState } from './common/UiStatus';
-import { uiFontSize, uiLineHeight, UI_SPACE_PAGE, UI_FONT_TITLE_S } from './UiKit';
+import { uiFontSize, uiLineHeight, UI_SPACE_PAGE, UI_FONT_TITLE_S, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT } from './UiKit';
 
 @Component
 export struct ProviderSharesPanel {
@@ -22,7 +23,9 @@ export struct ProviderSharesPanel {
     (device: string, channel: string, args: Object[], current?: () => boolean): Promise<Object | undefined> =>
       AppServices.instance.invokeOwnedModule(device, channel, args, undefined, current),
     (): void => { if (this.alive) this.revision++; });
-  private copy(key: string): string { return harmonyV12String(this.getUIContext().getHostContext(), 'v142_share_' + key); }
+  private copy(key: string, ...args: Array<string | number>): string {
+    return harmonyV12String(this.getUIContext().getHostContext(), 'v142_share_' + key, ...args);
+  }
   private view(): ProviderShareStore { this.revision; return this.store; }
   private title(): string {
     return this.view().providerId ? this.view().share?.label || this.view().provider()?.name || this.view().label
@@ -69,10 +72,15 @@ export struct ProviderSharesPanel {
     if (share.members.length) return share.members.length + ' ' + this.copy('members');
     return this.copy('unused') + ' ' + (share.links?.length ?? 0);
   }
-  private linkDuration(expiresAt: number): string {
-    const seconds = Math.max(0, Math.ceil((expiresAt - this.view().now) / 1000));
-    if (seconds >= 3600) return `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-    return `${Math.floor(seconds / 60)}:${`${seconds % 60}`.padStart(2, '0')}`;
+  private linkExpiry(expiresAt: number): string {
+    const remaining = expiresAt - this.view().now;
+    if (remaining >= 3600000) {
+      const totalMinutes = Math.ceil(remaining / 60000);
+      const hours = Math.floor(totalMinutes / 60), minutes = totalMinutes % 60;
+      return minutes ? this.copy('expires_hours_minutes', hours, minutes) : this.copy('expires_hours', hours);
+    }
+    const seconds = Math.ceil(remaining / 1000);
+    return this.copy('expires_in', `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
   }
   private date(time: number): string { return new Date(time).toLocaleString(); }
   private grouped(): boolean { return this.view().group?.grouped ?? this.view().provider()?.grouped ?? false; }
@@ -180,6 +188,45 @@ export struct ProviderSharesPanel {
       }
     }
   }
+  private removeMember(member: ShareMember): void {
+    const name = member.note || member.name;
+    void this.store.removeMember(member, () => uiConfirm(this.getUIContext(),
+      uiConfirmCopy(this.copy('member_removeConfirmTitle', name), this.copy('member_removeConfirmBody', name, this.title()),
+        this.copy('member_removeConfirm'), $r('app.string.vh_cancel'), true)));
+  }
+
+  @Builder
+  private members() {
+    if (this.view().memberNotice) {
+      Text(this.copy(this.view().memberNotice, this.view().memberName))
+        .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%')
+        .accessibilityLevel('yes')
+    }
+    if (this.view().share?.members.length) {
+      UiListGroup({ outlined: true, heading: this.copy('members'), footer: this.copy('member_footer') }) {
+        ForEach(this.view().share?.members ?? [], (member: ShareMember, index: number) => {
+          if (index > 0) { this.divider() }
+          UiListRow({ label: member.note || member.name, value: this.copy(member.status),
+            detail: member.running > 0 ? this.copy('running') + ` ${member.running}` : undefined })
+          Row({ space: UI_SPACE_INLINE }) {
+            if (this.view().updatingMember === member.id) {
+              LoadingProgress().width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT)
+            }
+            UiActionButton({ label: this.copy(member.status === 'paused' ? 'member_resume' : 'member_pause'),
+              actionEnabled: !this.view().writing,
+              onAction: (): void => { void this.store.toggleMember(member); } }).layoutWeight(1)
+            UiActionButton({ label: this.copy('member_remove'), kind: UiActionKind.Danger,
+              actionEnabled: !this.view().writing,
+              onAction: (): void => this.removeMember(member) }).layoutWeight(1)
+          }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_GROUP })
+        }, (member: ShareMember, index: number) => JSON.stringify([index, member, this.view().writing]))
+      }
+    } else if (!this.view().sharesError) {
+      Text(this.copy(this.view().sharesLoaded ? 'no_members' : 'loading'))
+        .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%')
+    }
+  }
+
   @Builder
   private detail() {
     this.requests()
@@ -195,7 +242,7 @@ export struct ProviderSharesPanel {
         if (this.view().notice) { Text(this.copy(this.view().notice)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
         if (this.view().link !== null && (this.view().link?.expiresAt ?? 0) > this.view().now) {
           Text(this.view().link?.text ?? '').fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice).width('100%')
-          Text(this.copy('expires_in') + ' ' + this.linkDuration(this.view().link?.expiresAt ?? 0)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
+          Text(this.linkExpiry(this.view().link?.expiresAt ?? 0)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
           UiActionButton({ label: this.copy('copy_link'), onAction: (): void => { void this.copyLink(); } })
           if (this.copyNotice) { Text(this.copy(this.copyNotice)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
         } else {
@@ -212,7 +259,7 @@ export struct ProviderSharesPanel {
           Row() {
             Column() {
               Text(this.date(link.createdAt)).fontColor($r('app.color.text_primary'))
-              Text(this.copy('expires_in') + ' ' + this.linkDuration(link.expiresAt))
+              Text(this.linkExpiry(link.expiresAt))
                 .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
             UiActionButton({ label: this.copy('revoke'), actionEnabled: this.view().available() && !this.view().writing,
@@ -242,15 +289,7 @@ export struct ProviderSharesPanel {
         this.quotaBlock('host')
       }
     }
-    UiListGroup({ outlined: true, heading: this.copy('members') }) {
-      ForEach(this.view().share?.members ?? [], (member: ShareMember, index: number) => {
-        if (index > 0) { this.divider() }
-        UiListRow({ label: member.note || member.name, value: this.copy(member.status), detail: member.running > 0 ? this.copy('running') + ` ${member.running}` : undefined })
-      }, (member: ShareMember, index: number) => JSON.stringify([index, member]))
-      if ((this.view().share?.members.length ?? 0) === 0) {
-        Text(this.copy(this.view().sharesLoaded ? 'no_members' : 'loading')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 12 })
-      }
-    }
+    this.members()
   }
   build() {
     Column() {

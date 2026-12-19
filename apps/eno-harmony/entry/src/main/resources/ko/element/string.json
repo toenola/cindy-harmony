@@ -5649,10 +5649,9 @@
       "name": "v142_share_create_link",
       "value": "공유 링크 만들기"
     },
-    {
-      "name": "v142_share_expires_in",
-      "value": "남은 유효 시간"
-    },
+    {"name": "v142_share_expires_in", "value": "%s 후 만료"},
+    {"name": "v142_share_expires_hours", "value": "%1$d시간 후 만료"},
+    {"name": "v142_share_expires_hours_minutes", "value": "%1$d시간 %2$d분 후 만료"},
     {"name": "v165_share_token_limit", "value": "이 공유 제공자는 공유자가 설정한 최근 30일 사용량 한도에 도달했습니다. 다른 제공자로 전환하거나 공유자에게 한도 조정을 요청하세요."},
     {"name": "v142_share_unused", "value": "사용하지 않은 공유 링크"},
     {"name": "v142_share_revoke", "value": "취소"},
@@ -5705,10 +5704,17 @@
       "name": "v142_share_full",
       "value": "가득 참"
     },
-    {
-      "name": "v142_share_no_members",
-      "value": "아직 참여한 사람이 없습니다"
-    },
+    {"name": "v142_share_member_pause", "value": "일시 중지"},
+    {"name": "v142_share_member_resume", "value": "재개"},
+    {"name": "v142_share_member_remove", "value": "제거"},
+    {"name": "v142_share_member_paused", "value": "%1$s 님과의 공유를 일시 중지했습니다"},
+    {"name": "v142_share_member_resumed", "value": "%1$s 님과의 공유를 재개했습니다"},
+    {"name": "v142_share_member_removed", "value": "%1$s 님과의 공유를 제거했습니다"},
+    {"name": "v142_share_member_removeConfirmTitle", "value": "%1$s 님과의 공유를 제거할까요?"},
+    {"name": "v142_share_member_removeConfirmBody", "value": "%1$s 님은 즉시 %2$s에 접근할 수 없으며 실행 중인 작업은 중지됩니다. 다시 공유하려면 새 링크가 필요합니다."},
+    {"name": "v142_share_member_removeConfirm", "value": "제거"},
+    {"name": "v142_share_member_footer", "value": "여기에서 언제든 멤버를 일시 중지, 재개 또는 제거할 수 있습니다. 제공자 그룹이나 사용량 제한을 변경하려면 컴퓨터의 「설정 → 제공자」를 이용하세요."},
+    {"name": "v142_share_no_members", "value": "아직 공유한 사람이 없습니다. 공유 링크를 만들어 보내면 상대방이 링크를 열 때 바로 참여하며, 언제든 일시 중지하거나 제거할 수 있습니다."},
     {
       "name": "v142_share_provider_off",
       "value": "공급자에서 원격 호출이 활성화되지 않았습니다"

@@ -62,6 +62,7 @@ export struct ChatReactionBar {
 
 @Component
 export struct ChatReactionSheet {
+  @Prop @Watch('syncSelection') messageId: string = '';
   @Prop @Watch('syncSelection') reactions: ChatReaction[] = [];
   @Prop viewerId: string = '';
   @Prop interactive: boolean = true;
@@ -76,7 +77,7 @@ export struct ChatReactionSheet {
   onToggle: (reaction: ChatReaction) => void = (): void => {};
 
   aboutToAppear(): void { this.syncSelection(); }
-  aboutToDisappear(): void { this.generation++; }
+  aboutToDisappear(): void { this.generation++; this.selection = ''; }
 
   private selected(): ChatReaction {
     return this.reactions.find((item: ChatReaction) => item.emoji === this.emoji) ?? this.reactions[0];
@@ -89,7 +90,7 @@ export struct ChatReactionSheet {
     }
     const reaction = this.selected();
     this.emoji = reaction.emoji;
-    const key = JSON.stringify(reaction);
+    const key = JSON.stringify([this.messageId, reaction.emoji]);
     if (this.selection === key) return;
     this.selection = key;
     void this.read();
@@ -117,11 +118,11 @@ export struct ChatReactionSheet {
       Text(Array.from(row.name)[0] ?? '?').fontSize(UI_FONT_BODY)
         .fontColor($r('sys.color.font_emphasize')).textAlign(TextAlign.Center)
         .width(CHAT_REACTION_SIZE).height(CHAT_REACTION_SIZE)
-        .borderRadius(UI_RADIUS_CAPSULE).backgroundColor(surfaceSelectionFill(true))
+        .borderRadius(UI_RADIUS_CAPSULE).backgroundColor($r('app.color.bg_chip'))
       Text(row.name || $r('app.string.v165_reaction_unknownMember')).fontSize(UI_FONT_BODY)
         .fontColor($r('app.color.text_primary')).layoutWeight(1)
-      if (row.id === this.viewerId || row.former) {
-        Text(row.id === this.viewerId ? $r('app.string.v165_reaction_you') : $r('app.string.v165_reaction_formerMember'))
+      if (row.id === this.viewerId) {
+        Text($r('app.string.v165_reaction_you'))
           .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
       }
     }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })

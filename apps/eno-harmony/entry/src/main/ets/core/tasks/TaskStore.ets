@@ -341,8 +341,9 @@ export class TaskStore {
     this.notify();
   }
 
-  mergeServerDevices(views: DeviceView[], connectionCurrent: boolean = false, completeDirectory: boolean = true): void {
-    const usageIds = completeDirectory ? new Set<string>() : this.usageDeviceIds ?? new Set<string>(this.devices.keys());
+  mergeServerDevices(views: DeviceView[], connectionCurrent: boolean = false, completeDirectory: boolean = true,
+    completeAccount: boolean = completeDirectory): void {
+    const usageIds = completeAccount ? new Set<string>() : this.usageDeviceIds ?? new Set<string>(this.devices.keys());
     this.usageDeviceIds = usageIds;
     this.sourceDeviceNames.clear();
     for (const view of views) {
@@ -353,19 +354,18 @@ export class TaskStore {
     this.messageSourceDirectoryLoaded = true;
     const serverDeviceIds: Set<string> = new Set();
     for (let i = 0; i < views.length; i++) serverDeviceIds.add(views[i].deviceId);
-    const staleCachedDeviceIds: string[] = [];
-    this.cachedDeviceIds.forEach((deviceId: string) => {
-      if (!serverDeviceIds.has(deviceId)) staleCachedDeviceIds.push(deviceId);
-    });
-    for (let i = 0; i < staleCachedDeviceIds.length; i++) {
-      this.devices.delete(staleCachedDeviceIds[i]);
-      this.invalidateSessions(staleCachedDeviceIds[i]);
-    }
-    this.cachedDeviceIds.clear();
-    if (connectionCurrent) {
-      this.connectionDeviceEvidence.forEach((deviceId: string): void => {
-        if (!serverDeviceIds.has(deviceId)) this.connectionDeviceEvidence.delete(deviceId);
+    if (completeDirectory) {
+      this.cachedDeviceIds.forEach((deviceId: string) => {
+        if (serverDeviceIds.has(deviceId)) return;
+        this.devices.delete(deviceId);
+        this.invalidateSessions(deviceId);
       });
+      this.cachedDeviceIds.clear();
+      if (connectionCurrent) {
+        this.connectionDeviceEvidence.forEach((deviceId: string): void => {
+          if (!serverDeviceIds.has(deviceId)) this.connectionDeviceEvidence.delete(deviceId);
+        });
+      }
     }
     for (let i = 0; i < views.length; i++) {
       const v = views[i];
