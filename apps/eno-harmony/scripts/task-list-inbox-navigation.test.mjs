@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
+import { normalizeTaskTags } from '../entry/src/main/ets/core/tasks/homeActions.js'
 
 const source = readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets', import.meta.url), 'utf8')
 const handlers = ['switchHomeMode', 'listPaneShown', 'setDrawer', 'onBackPress', 'activeListEntries', 'flatGroup',
@@ -72,14 +73,47 @@ test('drawer caps narrow widths, reserves both system edges and yields to horizo
   assert.deepEqual([[0.2,0],[0.7,0],[0.2,900],[0.7,-900]].map(args => drawerSettlesOpen(...args)), [false,true,true,false])
 })
 
+const code = ['ModelSpeed', 'TaskModels', 'TaskStore'].map(name =>
+    readFileSync(new URL('../entry/src/main/ets/core/tasks/' + name + '.ets', import.meta.url), 'utf8')
+      .replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?\r?\n/gm, '').replace(/^export /gm, '')).join('\n')
+const Tasks = Function('DlChannels', 'DlInvokeOptions', 'normalizeTaskTags', stripTypeScriptTypes(code) + ';return TaskStore')(
+  {SESSION_ACTIVITY:'activity', SESSIONS_LIST:'list'}, class {}, normalizeTaskTags)
+
+test('refreshing the recent page keeps the selected older search hit and its message until selection changes', async () => {
+  const methods = ['openTaskSearchResult','ensureWideSelection','setSelectedTask','selectedTaskKey','helloVisible'].map(name => {
+    const start = source.indexOf('  private ' + name + '(')
+    assert.notEqual(start, -1)
+    return source.slice(start, source.indexOf('\n  }', start) + 4)
+  }).join('\n')
+  for (const status of ['active', 'archived']) {
+    const tasks = new Tasks()
+    const recent = [{id:'recent',status:'active',updatedAt:'2026'}]
+    tasks.client = {connectionIdentity:()=>1,invoke:async()=>({payload:{ok:true,result:recent}})}
+    tasks.refreshActiveSessions = async () => {}
+    const app = {tasks,taskAccountTransition:{active:false},client:{hasScopedPeer:()=>false}}
+    const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains',
+      stripTypeScriptTypes('class Home {' + methods + '}') + ';return Home')({instance:app},()=>1,()=>false)
+    const page = Object.assign(new Home(), {devices:[],moduleRequest:null,teammateSessionKeys:new Set(),
+      closeUsage(){},rememberSelectedTask(){},persistPreferences(){},showSelectedTask(){},activeListEntries:()=>[]})
+    page.openTaskSearchResult({deviceId:'pc',session:{id:'old',status,updatedAt:'2022'},contentMessageClientId:'hit'})
+    const refresh = async () => {
+      assert.equal(await tasks.loadSessions('pc'), true)
+      page.entries = tasks.getSessions('pc').map(session=>({session,key:'pc:'+session.id,deviceId:'pc'}))
+      page.ensureWideSelection()
+    }
+    await refresh()
+    assert.deepEqual([page.selectedTaskKey(), page.selectedMessageClientId, page.helloVisible()], ['pc:old','hit',false])
+    page.setSelectedTask('pc','recent','')
+    await refresh()
+    assert.deepEqual(tasks.getSessions('pc').map(row=>row.id),['recent'])
+    assert.equal(page.selectedTaskKey(),'pc:recent')
+  }
+})
+
 test('inbox completion accepts desktop echoes and stops for newer turns at remote boundaries', async () => {
   const store = readFileSync(new URL('../entry/src/main/ets/core/tasks/OfflineInboxStore.ets', import.meta.url), 'utf8')
   const start = store.indexOf('  async markRead(')
   const method = store.slice(start, store.indexOf('\n  }', start) + 4)
-  const code = ['ModelSpeed', 'TaskModels', 'TaskStore'].map(name =>
-    readFileSync(new URL('../entry/src/main/ets/core/tasks/' + name + '.ets', import.meta.url), 'utf8')
-      .replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?\r?\n/gm, '').replace(/^export /gm, '')).join('\n')
-  const Tasks = Function('DlChannels', stripTypeScriptTypes(code) + ';return TaskStore')({SESSION_ACTIVITY:'activity'})
   for (const conflict of ['patch', 'index', 'clear', 'waiting', 'replacement', 'delete', 'none']) {
     const calls = []
     const tasks = new Tasks()

@@ -48,7 +48,7 @@ export class TaskStore {
   private sourceDeviceNames: Map<string, string> = new Map();
   messageSourceDirectoryLoaded: boolean = false;
   private sessionsByDevice: Map<string, RemoteSession[]> = new Map();
-  // 伙伴主对话由 sessions:get 读取，普通任务列表不会包含它。
+  searchDetailKey: string = '';
   private botSessionDetails: Map<string, Map<string, RemoteSession>> = new Map();
   private sessionLoadRevisions: Map<string, number> = new Map();
   /** 同一设备的列表恢复 single-flight；代次仍负责拒绝清理后的旧结果。 */
@@ -501,6 +501,7 @@ export class TaskStore {
     this.messageSourceDirectoryLoaded = false;
     this.loadedDevices.clear();
     this.sessionsByDevice.clear();
+    this.searchDetailKey = '';
     this.botSessionDetails.clear();
     this.sessionLoadRevisions.clear();
     this.resetSessionReads();
@@ -617,7 +618,7 @@ export class TaskStore {
       const previous = this.sessionsByDevice.get(deviceId) ?? [];
       const retainedById = new Map<string, RemoteSession>();
       for (let i = 0; i < previous.length; i++) {
-        if (previous[i].pendingLocalCreation
+        if (previous[i].pendingLocalCreation || this.searchDetailKey === deviceId + ':' + previous[i].id
           || (previous[i].source === 'side-chat' && !previous[i].sideChatPromoted)) {
           retainedById.set(previous[i].id, previous[i]);
         }

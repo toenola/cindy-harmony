@@ -621,6 +621,7 @@ struct TaskListPage {
   }
 
   aboutToDisappear(): void {
+    AppServices.instance.tasks.searchDetailKey = '';
     this.offlineInbox.configure('', false, []);
     this.inboxSchedules.configure('', false, []);
     if (this.snoozeTimer >= 0) clearTimeout(this.snoozeTimer);
@@ -875,7 +876,7 @@ struct TaskListPage {
     if (AppServices.instance.taskAccountTransition.active) return;
     if (this.newSessionDraftOpen || this.moduleRequest) return;
     if (this.selectedTaskKey() && this.entries.some((row: TaskListEntry): boolean =>
-      row.key === this.selectedTaskKey() && row.session.status === 'active')) {
+      row.key === this.selectedTaskKey() && (row.session.status === 'active' || row.key === AppServices.instance.tasks.searchDetailKey))) {
       this.rememberSelectedTask();
       return;
     }
@@ -1231,6 +1232,7 @@ struct TaskListPage {
     this.routePresentation = undefined;
     this.closeUsage();
     this.moduleRequest = null;
+    AppServices.instance.tasks.searchDetailKey = '';
     this.selectedSessionDeviceId = deviceId;
     this.selectedSessionId = sessionId;
     this.selectedMessageClientId = messageClientId;
@@ -1448,6 +1450,7 @@ struct TaskListPage {
 
     const session = cached ?? result.session;
     this.setSelectedTask(result.deviceId, session.id, result.contentMessageClientId);
+    AppServices.instance.tasks.searchDetailKey = this.selectedTaskKey();
     this.persistPreferences();
     this.showSelectedTask();
   }

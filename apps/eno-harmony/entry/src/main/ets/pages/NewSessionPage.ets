@@ -44,7 +44,7 @@ import { UiActionButton, UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { HELLO_LOGO } from '../components/common/UiSurfaceTokens';
-import { UI_FONT_BODY, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_RADIUS_PILL, UI_SPACE_PAGE, UI_FONT_TITLE_L, UI_RADIUS_CONTAINER, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
+import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_RADIUS_PILL, UI_SPACE_PAGE, UI_FONT_TITLE_L, UI_RADIUS_CONTAINER, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { pickerEngines } from '../core/plugin-engines/HostPluginPicker';
@@ -4073,7 +4073,7 @@ export struct NewSessionPageContent {
   @Builder
   worktreeOptions() {
     Column() {
-      Flex({ direction: this.helloMode ? FlexDirection.Row : FlexDirection.Column, wrap: FlexWrap.Wrap }) {
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
         Button() {
           this.optionLabel($r('sys.symbol.computer'), this.devices.find((row: PresenceSnapshot): boolean =>
             row.deviceId === this.selectedDeviceId)?.deviceName || this.selectedDeviceId.slice(0, 8) || this.taskCopy('v143_ui_usage_scope'))
@@ -4088,7 +4088,7 @@ export struct NewSessionPageContent {
           .borderRadius(UI_RADIUS_PILL).margin({ right: UI_SPACE_INLINE })
           .backgroundColor(this.helloMode ? $r('app.color.composer_dock_capsule') : Color.Transparent).enabled(!this.creating)
           .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('workspace'))
-      }.width('100%').height('auto')
+      }.width('100%')
       if (this.workspaceKind === 'project' && this.worktreeTarget.supported) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
           Button() {
@@ -4131,7 +4131,8 @@ export struct NewSessionPageContent {
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         }
       }
-    }.width('100%').constraintSize({ maxWidth: 720 }).padding({ left: 12, right: 12, bottom: 2 })
+    }.width('100%').constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
+      .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, bottom: UI_SPACE_TIGHT })
       .alignItems(HorizontalAlign.Start)
   }
 
@@ -5074,7 +5075,8 @@ export struct NewSessionPageContent {
           .width('100%')
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .padding({ left: 12, right: 12 })
+          .constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
+          .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
       }
       if (this.incomingBlocked && !this.incomingBusy && !this.creating) {
         Button(harmonyV12String(this.getUIContext().getHostContext(), 'incoming_share_resume'))
