@@ -433,22 +433,7 @@ export struct UsageDashboardPanel {
     return this.pickedDay >= 0 ? this.pickedDay === index : index >= this.rangeStart();
   }
   private rangeLabels(): string[] {
-    const locale = this.data().locale.toLowerCase();
-    if (locale.startsWith('zh')) return [this.text('usage_today'), '近 7 天', '近 30 天'];
-    return [this.text('usage_today'), 'Last 7 days', 'Last 30 days'];
-  }
-  private usageCopy(key: string): string {
-    const locale = this.data().locale.toLowerCase();
-    if (key === 'models') {
-      if (locale.startsWith('zh')) return '僅顯示近 30 天常用模型，其餘合併為其他';
-      return 'Shows top models from the last 30 days. The rest are grouped as Other.';
-    }
-    if (key === 'unused') {
-      if (locale.startsWith('zh')) return '依目前用量，重置時可能仍有剩餘額度';
-      return 'Some quota may remain at reset at the current pace.';
-    }
-    if (locale.startsWith('zh')) return '窗口 ' + key;
-    return 'Window ' + key;
+    return [this.text('usage_today'), this.text('usage_last_week'), this.text('usage_last_month')];
   }
   private today(): UsageDay { const days = this.data().days; return days[days.length - 1] ?? new UsageDay(); }
   private rangeCaption(): string {
@@ -853,7 +838,7 @@ export struct UsageDashboardPanel {
       const percentSuffix = ' ' + this.quotaPercent(remaining);
       // The account legend already appends the percentage. The reset on the source is only for the primary window.
       const label = window.label.endsWith(percentSuffix) ? window.label.slice(0, -percentSuffix.length) : window.label;
-      return new QuotaDetailWindow(quotaWindowLabel(label || this.usageCopy(String(index + 1))), remaining,
+      return new QuotaDetailWindow(quotaWindowLabel(label || this.text('usage_window_number', index + 1)), remaining,
         windows.length === 1 ? source.resetsAtMs : 0);
     }).sort((a: QuotaDetailWindow, b: QuotaDetailWindow): number => quotaWindowOrder(a.label) - quotaWindowOrder(b.label));
     return group;
@@ -955,10 +940,10 @@ export struct UsageDashboardPanel {
     Button({ type: ButtonType.Circle }) {
       SymbolGlyph($r('sys.symbol.exclamationmark_circle')).fontSize('16vp').fontColor([$r('app.color.warn')])
     }.width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).padding(0).backgroundColor(Color.Transparent).flexShrink(0)
-      .accessibilityText(this.usageCopy('unused'))
+      .accessibilityText(this.text('usage_unused_hint'))
       .onClick((): void => { this.quotaWarningId = source.id; })
       .bindPopup(this.quotaWarningId === source.id, {
-        message: this.usageCopy('unused'),
+        message: this.text('usage_unused_hint'),
         placement: Placement.Bottom,
         autoCancel: true,
         onStateChange: (event): void => {
@@ -1092,7 +1077,7 @@ export struct UsageDashboardPanel {
           }.width('100%')
           Divider().color($r('app.color.border'))
           if (usageHasModels(this.data())) {
-            Text(this.usageCopy('models')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
+            Text(this.text('usage_models_hint')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
           }
           Column({ space: 4 }) {
             ForEach(this.chartRows, (series: UsageSeries) => {

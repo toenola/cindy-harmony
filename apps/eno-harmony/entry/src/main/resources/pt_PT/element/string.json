@@ -7529,6 +7529,11 @@
     {"name": "card_reset_in_d", "value": "Repõe em %1$d d"},
     {"name": "card_reset_in_hm", "value": "Repõe em %1$d h %2$d min"},
     {"name": "card_reset_in_h", "value": "Repõe em %1$d h"},
-    {"name": "card_reset_in_m", "value": "Repõe em %1$d min"}
+    {"name": "card_reset_in_m", "value": "Repõe em %1$d min"},
+    {"name": "usage_last_week", "value": "Últimos 7 dias"},
+    {"name": "usage_last_month", "value": "Últimos 30 dias"},
+    {"name": "usage_models_hint", "value": "São apresentados os modelos mais utilizados nos últimos 30 dias. Os restantes ficam em Outros."},
+    {"name": "usage_unused_hint", "value": "A este ritmo, poderá sobrar quota na altura da renovação."},
+    {"name": "usage_window_number", "value": "Período %d"}
   ]
 }

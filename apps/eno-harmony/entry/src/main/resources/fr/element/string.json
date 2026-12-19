@@ -7529,6 +7529,11 @@
     {"name": "card_reset_in_d", "value": "Réinit. %1$d j"},
     {"name": "card_reset_in_hm", "value": "Réinit. %1$d h %2$d min"},
     {"name": "card_reset_in_h", "value": "Réinit. %1$d h"},
-    {"name": "card_reset_in_m", "value": "Réinit. %1$d min"}
+    {"name": "card_reset_in_m", "value": "Réinit. %1$d min"},
+    {"name": "usage_last_week", "value": "7 derniers jours"},
+    {"name": "usage_last_month", "value": "30 derniers jours"},
+    {"name": "usage_models_hint", "value": "Seuls les modèles les plus utilisés au cours des 30 derniers jours sont affichés. Les autres sont regroupés sous « Autres »."},
+    {"name": "usage_unused_hint", "value": "À ce rythme, il pourrait rester du quota à la réinitialisation."},
+    {"name": "usage_window_number", "value": "Période %d"}
   ]
 }

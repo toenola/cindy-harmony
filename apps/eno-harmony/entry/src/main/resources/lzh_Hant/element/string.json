@@ -7529,6 +7529,11 @@
     {"name": "card_reset_in_d", "value": "%1$d日後重置"},
     {"name": "card_reset_in_hm", "value": "%1$d時%2$d分後重置"},
     {"name": "card_reset_in_h", "value": "%1$d時後重置"},
-    {"name": "card_reset_in_m", "value": "%1$d分後重置"}
+    {"name": "card_reset_in_m", "value": "%1$d分後重置"},
+    {"name": "usage_last_week", "value": "近七日"},
+    {"name": "usage_last_month", "value": "近三十日"},
+    {"name": "usage_models_hint", "value": "僅列近三十日常用之模型，餘歸「其他」"},
+    {"name": "usage_unused_hint", "value": "依今用量，重置時或有餘數"},
+    {"name": "usage_window_number", "value": "視窗 %d"}
   ]
 }
