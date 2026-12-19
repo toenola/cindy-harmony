@@ -264,6 +264,9 @@ export class DraftComposerHost {
 export struct NewSessionPageContent {
   onOpenList?: () => void;
   @StorageProp(CURRENT_APP_ICON) private helloIcon: string = '';
+  @StorageProp('cindySystemFontSizeScale') @Watch('refreshGreeting') greetingFontScale: number = 1;
+  private greetingArea?: Area;
+  private greetingTimer: number = -1;
   @State private helloLogoSize: number = 0;
   @State private helloName: string = '';
   @Prop paneDeviceId: string | undefined = undefined;
@@ -276,7 +279,7 @@ export struct NewSessionPageContent {
     }
   }
   /** 键盘高度由实际页面承载者消费，宽屏时只缩小右侧详情栏。 */
-  @Prop paneKeyboardInset: number = 0;
+  @Prop @Watch('onGreetingCoverChanged') paneKeyboardInset: number = 0;
   @Prop paneComposerBottomInset: number = 16;
   onSessionStarted: (deviceId: string, sessionId: string) => void =
     (deviceId: string, sessionId: string): void => {
@@ -297,8 +300,8 @@ export struct NewSessionPageContent {
   @State private worktreeTarget: NewSessionWorktreeTarget = new NewSessionWorktreeTarget();
   @State private worktreeLoading: boolean = false;
   @State private worktreeBranches: NewSessionWorktreeBranches = new NewSessionWorktreeBranches();
-  @State private worktreeBranchOpen: boolean = false;
-  @State private deviceMenuOpen: boolean = false;
+  @State @Watch('onGreetingCoverChanged') private worktreeBranchOpen: boolean = false;
+  @State @Watch('onGreetingCoverChanged') private deviceMenuOpen: boolean = false;
   @State private worktreeBranchQuery: string = '';
   @State private worktreeBranch: string = 'HEAD';
   @State private sparseRows: SparseProfile[] = [];
@@ -359,9 +362,9 @@ export struct NewSessionPageContent {
       AppServices.instance.invokeOwnedModule(deviceId, PROJECT_CATALOG_CHANNEL, []),
     (): number => Date.now(),
     (): void => { this.projectCatalogView = this.projectCatalog.view(); });
-  @State composerPermissionPopupOpen: boolean = false;
-  @State composerAgentPopupOpen: boolean = false;
-  @State composerModelPopupOpen: boolean = false;
+  @State @Watch('onGreetingCoverChanged') composerPermissionPopupOpen: boolean = false;
+  @State @Watch('onGreetingCoverChanged') composerAgentPopupOpen: boolean = false;
+  @State @Watch('onGreetingCoverChanged') composerModelPopupOpen: boolean = false;
   @State private modelQuotaValues: ModelPickerQuota[] = [];
   private modelQuotaGeneration: number = 0;
   private modelQuotaRequested: Set<string> = new Set();
@@ -757,6 +760,7 @@ export struct NewSessionPageContent {
   }
 
   aboutToDisappear(): void {
+    clearTimeout(this.greetingTimer);
     const materializingAttachmentId = this.syncedDraft?.materializingAttachmentId ?? '';
     this.closeDraftSync();
     this.invalidatePageVoice();
@@ -1310,6 +1314,7 @@ export struct NewSessionPageContent {
   }
 
   onWorkspacePopupChanged(): void {
+    this.onGreetingCoverChanged();
     if (this.workspacePopupOpen) this.projectCatalog.refreshOnOpen();
   }
 
@@ -3946,6 +3951,24 @@ export struct NewSessionPageContent {
     this.previewImageUrl = options[(index + direction + options.length) % options.length];
   }
 
+  private onGreetingCoverChanged(): void {
+    clearTimeout(this.greetingTimer);
+    if (this.paneKeyboardInset || this.composerPickerOpen()) {
+      this.helloLogoSize = 0;
+      return;
+    }
+    this.greetingTimer = setTimeout(() => {
+      this.greetingTimer = -1;
+      this.refreshGreeting();
+    }, UI_MOTION_FAST);
+  }
+
+  private refreshGreeting(): void {
+    if (!this.greetingArea || this.paneKeyboardInset || this.composerPickerOpen()) return;
+    if (this.greetingTimer !== -1) this.onGreetingCoverChanged();
+    else this.measureGreeting(this.greetingArea);
+  }
+
   private measureGreeting(area: Area): void {
     const context = this.getUIContext();
     const measure = context.getMeasureUtils();
@@ -3966,7 +3989,7 @@ export struct NewSessionPageContent {
   greeting() {
     Column() {
       Blank().layoutWeight(2)
-      if (this.helloLogoSize && !this.paneKeyboardInset && !this.composerPickerOpen()) {
+      if (this.helloLogoSize) {
         Column() {
           Image(appIconResource(this.helloIcon)).width(this.helloLogoSize).height(this.helloLogoSize)
             .borderRadius(UI_RADIUS_LARGE).margin({ bottom: this.helloLogoSize === HELLO_LOGO ? UI_SPACE_PAGE : UI_SPACE_GROUP })
@@ -3985,7 +4008,10 @@ export struct NewSessionPageContent {
       }
       Blank().layoutWeight(3)
     }.width('100%').layoutWeight(1).alignItems(HorizontalAlign.Center)
-      .onAreaChange((_old: Area, area: Area) => this.measureGreeting(area))
+      .onAreaChange((_old: Area, area: Area) => {
+        this.greetingArea = area;
+        this.refreshGreeting();
+      })
   }
 
   build() {

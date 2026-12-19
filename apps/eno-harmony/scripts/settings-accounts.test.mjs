@@ -252,3 +252,31 @@ test('B4 greeting measures the title and wrapped prompt before choosing the logo
   prompt=60
   assert.deepEqual([248,194,107].map(size),[64,44,0])
 })
+
+test('B4 waits through keyboard and picker resize frames and remeasures font changes at fixed bounds',()=>{
+  const timers=new Map()
+  let id=0,scale=1
+  const source=methods('pages/NewSessionPage.ets',['onGreetingCoverChanged','refreshGreeting'])
+  const Page=Function('setTimeout','clearTimeout','UI_MOTION_FAST',stripTypeScriptTypes('class Page {'+source+'}')+';return Page')(
+    fn=>{timers.set(++id,fn);return id},key=>timers.delete(key),150)
+  const page=Object.assign(new Page(),{greetingTimer:-1,paneKeyboardInset:0,deviceMenuOpen:false,
+    composerPickerOpen(){return this.deviceMenuOpen},measureGreeting(area){this.helloLogoSize=area.height>=200*scale?64:44}})
+  for(const cover of ['paneKeyboardInset','deviceMenuOpen']) {
+    page[cover]=cover==='paneKeyboardInset'?300:true
+    page.onGreetingCoverChanged()
+    page[cover]=cover==='paneKeyboardInset'?0:false
+    page.onGreetingCoverChanged()
+    for(const height of [105,160,220]) {
+      page.greetingArea={height}
+      page.refreshGreeting()
+      assert.equal(page.helloLogoSize,0)
+      assert.equal(timers.size,1)
+    }
+    timers.get(id)()
+    timers.clear()
+    assert.equal(page.helloLogoSize,64)
+  }
+  scale=1.5
+  page.refreshGreeting()
+  assert.equal(page.helloLogoSize,44)
+})

@@ -44,6 +44,7 @@ let systemFontSizeScale = 1;
 export function setSystemFontSizeScale(scale: number | undefined): void {
   systemFontSizeScale = typeof scale === 'number' && Number.isFinite(scale) && scale > 0
     ? scale : 1;
+  AppStorage.setOrCreate('cindySystemFontSizeScale', systemFontSizeScale);
 }
 
 export function getSystemFontSizeScale(): number {
