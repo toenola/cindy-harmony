@@ -7,7 +7,7 @@ import { RenderItem, RenderMessageItem, RenderWorkGroupItem } from '../main/ets/
 import { forwardedRequestPreviewText } from '../main/ets/core/messages/MessageSourcePresentation';
 import { QuestionEntry, currentQuestionClientId, deriveQuestionEntries, filterQuestionEntries, questionPreviewLine,
   questionSourcesMixed } from '../main/ets/core/messages/QuestionNavigation';
-import { UserImageNaturalSize, resolveUserImageTileGeometry, userImageTileHeight } from '../main/ets/core/messages/UserImageStrip';
+import { galleryDestination, galleryDrag, UserImageNaturalSize, resolveUserImageTileGeometry, userImageTileHeight } from '../main/ets/core/messages/UserImageStrip';
 import { hostProjectSymbolNames, hostSupportsProjectIcon, parseProjectSymbolIcon, projectSymbolFilled,
   projectSymbolShowsAccent } from '../main/ets/core/projects/ProjectSymbolPaths';
 import { SETTINGS_CATEGORIES, settingsCategoryOwnsScroll, settingsCategoryTitleKey, settingsInitialCategory,
@@ -127,6 +127,15 @@ function questionFixture(): RenderItem[] {
 
 export default function v143VisualsBatch2Tests(): void {
   describe('v143VisualsBatch2', () => {
+    it('pagesOnlyBeyondHalfAndResistsOutsideGallery', 0, () => {
+      expect(galleryDestination(-180, 1, 3, 360)).assertEqual(1);
+      expect(galleryDestination(-181, 1, 3, 360)).assertEqual(2);
+      expect(galleryDestination(181, 1, 3, 360)).assertEqual(0);
+      expect(galleryDrag(360, 0, 3, 360)).assertEqual(90);
+      expect(galleryDrag(-360, 2, 3, 360)).assertEqual(-90);
+      expect(galleryDrag(-180, 0, 3, 360)).assertEqual(-180);
+    });
+
     it('sizesUserImageRowsByCount', 0, () => {
       expect(userImageTileHeight(1)).assertEqual(176);
       expect(userImageTileHeight(2)).assertEqual(132);

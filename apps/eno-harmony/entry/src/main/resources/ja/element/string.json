@@ -7532,6 +7532,11 @@
     {"name": "card_reset_in_d", "value": "%1$d日後リセット"},
     {"name": "card_reset_in_hm", "value": "%1$d時間%2$d分後リセット"},
     {"name": "card_reset_in_h", "value": "%1$d時間後リセット"},
-    {"name": "card_reset_in_m", "value": "%1$d分後リセット"}
+    {"name": "card_reset_in_m", "value": "%1$d分後リセット"},
+    {"name": "usage_last_week", "value": "過去 7 日間"},
+    {"name": "usage_last_month", "value": "過去 30 日間"},
+    {"name": "usage_models_hint", "value": "過去 30 日間によく使ったモデルのみを表示し、残りは「その他」にまとめます。"},
+    {"name": "usage_unused_hint", "value": "今のペースでは、リセット時に利用枠が残る可能性があります。"},
+    {"name": "usage_window_number", "value": "期間 %d"}
   ]
 }

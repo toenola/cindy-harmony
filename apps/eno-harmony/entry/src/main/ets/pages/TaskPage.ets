@@ -1385,10 +1385,12 @@ export struct TaskPageContent {
   @State userImageSizes: Map<string, UserImageNaturalSize> = new Map();
   @State imageStates: Map<string, RemoteMediaViewState> = new Map();
   private interruptedImages: Map<string, () => void> = new Map();
+  private messageGalleries: WeakMap<Object, string[]> = new WeakMap<Object, string[]>();
   private imageResolutions: Map<string, Promise<string>> = new Map();
   private ossUrlCache: Map<string, string> = new Map();
   /** 全屏预览中的图片 URL（空 = 无预览）。 */
-  @State previewImageUrl: string = '';
+  @State previewImages: string[] = [];
+  private previewStart: number = 0;
   @State filePreviewOpen: boolean = false;
   @State filePreviewTitle: string = '';
   @State filePreviewPath: string = '';
@@ -1647,7 +1649,7 @@ export struct TaskPageContent {
     this.accountUsageRefreshTimer = -1;
     this.messageActionItemKey = '';
     this.subagentDetailKey = '';
-    this.previewImageUrl = '';
+    this.previewImages = [];
     this.closeFilePreview();
     this.cancelConversationShare();
     this.imageQueue.cancelPicking();
@@ -1933,7 +1935,7 @@ export struct TaskPageContent {
       }
     });
     this.registerComposerBack?.((): boolean => {
-      if (this.previewImageUrl.length > 0) {
+      if (this.previewImages.length > 0) {
         this.closeImagePreview();
         return true;
       }
@@ -7992,7 +7994,7 @@ export struct TaskPageContent {
 
   private closeImagePreview(): void {
     uiAnimateFastState(this.getUIContext(), () => {
-      this.previewImageUrl = '';
+      this.previewImages = [];
     });
   }
 
@@ -11319,18 +11321,14 @@ export struct TaskPageContent {
 
   @Builder
   composerImageViewer() {
-    if (this.previewImageUrl.length > 0) {
-      ForEach([this.previewImageUrl], (source: string) => {
-        ImageViewer({
-          source,
-          imageIndex: this.previewImageOptions().indexOf(source),
-          imageCount: this.previewImageOptions().length,
-          onClose: (): void => this.closeImagePreview(),
-          onStep: (direction: number): void => this.stepImagePreview(direction),
-        })
-        .zIndex(99)
-        .transition(uiOverlayTransition())
-      }, (source: string) => source)
+    if (this.previewImages.length > 0) {
+      ImageViewer({
+        sources: this.previewImages,
+        imageIndex: this.previewStart,
+        onClose: (): void => this.closeImagePreview(),
+      })
+      .zIndex(99)
+      .transition(uiOverlayTransition())
     }
   }
 
@@ -11493,9 +11491,9 @@ export struct TaskPageContent {
         onAnnotateImage: (draftId: string, path: string): boolean => this.replaceMarkedImage(draftId, path),
         onPreviewImage: (image: ComposerImage): void => {
           if (image.status !== 'ready' || image.uri.length === 0) return;
-          uiAnimateFastState(this.getUIContext(), () => {
-            this.previewImageUrl = composerImageSource(image.uri);
-          });
+          const ready = this.composerImages.filter((item: ComposerImage) => item.status === 'ready' && item.uri.length > 0);
+          this.showGallery(ready.map((item: ComposerImage) => composerImageSource(item.uri)),
+            ready.findIndex((item: ComposerImage) => item.localId === image.localId));
         },
         onRemoveImage: (localId: string): void => this.removeIncomingAttachment(localId, true),
         onRetryImage: (localId: string): void => this.imageQueue.retry(localId),
@@ -12987,7 +12985,7 @@ export struct TaskPageContent {
         List({ space: 8 }) {
           ForEach(item.images, (ref: RemoteImageRef) => {
             ListItem() {
-              this.toolMediaImage(ref)
+              this.toolMediaImage(ref, item.images)
             }
           }, (ref: RemoteImageRef) => `${item.key}-${ref.url}`)
         }
@@ -13048,7 +13046,7 @@ export struct TaskPageContent {
   }
 
   @Builder
-  toolMediaImage(ref: RemoteImageRef) {
+  toolMediaImage(ref: RemoteImageRef, group: RemoteImageRef[]) {
     if ((this.imageSources.get(ref.url) ?? '').length > 0) {
       Image(this.imageSources.get(ref.url) ?? '')
         .width(220)
@@ -13056,7 +13054,7 @@ export struct TaskPageContent {
         .borderRadius(UI_RADIUS_CONTROL)
         .objectFit(ImageFit.Contain)
         .clickEffect(UI_CLICK_EFFECT)
-        .onClick(() => this.openImagePreview(ref))
+        .onClick(() => this.openImagePreview(ref, group))
         .onError(() => this.handleNativeImageError(ref.url, ref))
     } else if (this.imageStatus(ref.url) === 'error') {
       this.mediaErrorFrame(220, 165, () => this.retryImage(ref.url, ref))
@@ -13602,7 +13600,7 @@ export struct TaskPageContent {
 
   /** 历史消息图片缩略图（点击全屏预览）。 */
   @Builder
-  imageThumb(ref: RemoteImageRef) {
+  imageThumb(ref: RemoteImageRef, group: RemoteImageRef[]) {
     if ((this.imageSources.get(ref.url) ?? '').length > 0) {
       Stack() {
         if (this.localImagePreviews.has(ref.url)) {
@@ -13613,7 +13611,7 @@ export struct TaskPageContent {
       .width(88).height(88).borderRadius(UI_RADIUS_CONTROL).clip(true)
       .clickEffect(UI_CLICK_EFFECT)
       .onClick(() => {
-        if (!this.shareSelectionActive) this.openImagePreview(ref);
+        if (!this.shareSelectionActive) this.openImagePreview(ref, group);
       })
     } else if (this.imageStatus(ref.url) === 'error') {
       this.mediaErrorFrame(88, 88, () => {
@@ -15754,7 +15752,7 @@ export struct TaskPageContent {
       if (item.kind !== 'user' && item.images.length > 0) {
         Column({ space: 6 }) {
           ForEach(item.images, (ref: RemoteImageRef) => {
-            this.imageThumb(ref)
+            this.imageThumb(ref, item.images)
           }, (ref: RemoteImageRef) => ref.url)
         }
         .width('100%')
@@ -16057,7 +16055,7 @@ export struct TaskPageContent {
         Scroll() {
           Row({ space: USER_IMAGE_TILE_GAP }) {
             ForEach(images, (ref: RemoteImageRef) => {
-              this.userBubbleImageThumb(ref, pending
+              this.userBubbleImageThumb(ref, images, pending
                 ? AppServices.instance.localAttachmentPreviews.read(this.deviceId, ref.url) : '',
                 this.userImageTile(ref, images.length))
             }, (ref: RemoteImageRef, index: number) => `${index}:${ref.url}`)
@@ -16086,7 +16084,7 @@ export struct TaskPageContent {
   }
 
   @Builder
-  userBubbleImageThumb(ref: RemoteImageRef, localPreview: string, tile: UserImageTileGeometry) {
+  userBubbleImageThumb(ref: RemoteImageRef, group: RemoteImageRef[], localPreview: string, tile: UserImageTileGeometry) {
     Stack({ alignContent: tile.anchor === 'top' ? Alignment.Top : Alignment.Center }) {
       if ((this.imageSources.get(ref.url) ?? '').length > 0) {
         this.resolvedImageThumb(ref, tile.height, tile)
@@ -16119,11 +16117,11 @@ export struct TaskPageContent {
     .onClick(() => {
       if (this.shareSelectionActive) return;
       if ((this.imageSources.get(ref.url) ?? '').length > 0 || localPreview.length > 0) {
-        this.openImagePreview(ref, localPreview);
+        this.openImagePreview(ref, group);
       } else if (this.imageStatus(ref.url) === 'error') {
         this.retryImage(ref.url, ref);
       } else {
-        void this.fetchToolProcessImage(ref);
+        void this.fetchToolProcessImage(ref, group);
       }
     })
   }
@@ -16363,7 +16361,7 @@ export struct TaskPageContent {
         List({ space: 8 }) {
           ForEach(this.processMediaImages(t), (ref: RemoteImageRef) => {
             ListItem() {
-              this.toolProcessImage(ref)
+              this.toolProcessImage(ref, this.processMediaImages(t))
             }
           }, (ref: RemoteImageRef) => `${t.toolUseId}-process-${ref.url}`)
         }
@@ -16382,9 +16380,9 @@ export struct TaskPageContent {
   }
 
   @Builder
-  toolProcessImage(ref: RemoteImageRef) {
+  toolProcessImage(ref: RemoteImageRef, group: RemoteImageRef[]) {
     if ((this.imageSources.get(ref.url) ?? '').length > 0 || this.imageStatus(ref.url) === 'error') {
-      this.toolMediaImage(ref)
+      this.toolMediaImage(ref, group)
     } else {
       Column({ space: 8 }) {
         if (this.imageStatus(ref.url) === 'loading') {
@@ -16405,11 +16403,11 @@ export struct TaskPageContent {
       .accessibilityLevel('yes')
       .accessibilityText($r('app.string.v133_process_image_fetch'))
       .clickEffect(UI_CLICK_EFFECT)
-      .onClick(() => void this.fetchToolProcessImage(ref))
+      .onClick(() => void this.fetchToolProcessImage(ref, group))
     }
   }
 
-  private async fetchToolProcessImage(ref: RemoteImageRef): Promise<void> {
+  private async fetchToolProcessImage(ref: RemoteImageRef, group: RemoteImageRef[]): Promise<void> {
     const generation = this.pageLifecycleGeneration;
     this.ensureImageSource(ref.url, ref);
     const pending = this.imageResolutions.get(ref.url);
@@ -16417,7 +16415,7 @@ export struct TaskPageContent {
     try {
       const source = await pending;
       if (!this.isCurrentPageLifecycle(generation) || source.length === 0) return;
-      this.previewImageUrl = source;
+      this.openImagePreview(ref, group);
     } catch (_error) {
       // Existing media state owns the failure and exposes a manual retry on the card.
     }
@@ -16804,7 +16802,7 @@ export struct TaskPageContent {
         .clickEffect(UI_CLICK_EFFECT)
         .onClick(() => {
           if (this.shareSelectionActive) return;
-          this.openInlineImagePreview(token.url);
+          this.openGalleryUrls(token.url, this.messageGalleries.get(token) ?? [token.url]);
         })
         .onError(() => this.handleNativeImageError(token.url, this.markdownImageRef(token)))
     } else if (this.imageStatus(token.url) === 'error') {
@@ -18415,8 +18413,10 @@ export struct TaskPageContent {
       }
       if (item.type !== 'message') continue;
       const message = item as RenderMessageItem;
+      const gallery = message.images.map((image: RemoteImageRef) => image.url);
       for (let j = 0; j < message.images.length; j++) {
         const ref = message.images[j];
+        this.messageGalleries.set(ref, gallery);
         this.ensureImageSource(ref.url, ref);
       }
       const blocks: MdBlock[] = [];
@@ -18430,27 +18430,31 @@ export struct TaskPageContent {
       }
       for (let j = 0; j < blocks.length; j++) {
         const block = blocks[j];
-        this.ensureInlineImageSources(block.inlineTokens);
+        this.ensureInlineImageSources(block.inlineTokens, gallery);
         for (let k = 0; k < block.itemTokens.length; k++) {
-          this.ensureInlineImageSources(block.itemTokens[k]);
+          this.ensureInlineImageSources(block.itemTokens[k], gallery);
         }
         for (let k = 0; k < block.headerTokens.length; k++) {
-          this.ensureInlineImageSources(block.headerTokens[k]);
+          this.ensureInlineImageSources(block.headerTokens[k], gallery);
         }
         for (let k = 0; k < block.rowTokens.length; k++) {
           const rowTokens = block.rowTokens[k];
           for (let c = 0; c < rowTokens.length; c++) {
-            this.ensureInlineImageSources(rowTokens[c]);
+            this.ensureInlineImageSources(rowTokens[c], gallery);
           }
         }
       }
     }
   }
 
-  private ensureInlineImageSources(tokens: InlineToken[]): void {
+  private ensureInlineImageSources(tokens: InlineToken[], gallery?: string[]): void {
     for (let i = 0; i < tokens.length; i++) {
       const token = tokens[i];
       if (token.kind !== 'image' || token.url.length === 0) continue;
+      if (gallery) {
+        if (!gallery.includes(token.url)) gallery.push(token.url);
+        this.messageGalleries.set(token, gallery);
+      }
       const ref = this.markdownImageRef(token);
       this.ensureImageSource(token.url, ref);
     }
@@ -18723,43 +18727,29 @@ export struct TaskPageContent {
     });
   }
 
-  private openInlineImagePreview(url: string): void {
-    const src = this.imageSources.get(url) ?? '';
-    if (src.length > 0) {
-      uiAnimateFastState(this.getUIContext(), () => {
-        this.previewImageUrl = src;
-      });
-    }
+  private openImagePreview(ref: RemoteImageRef, group: RemoteImageRef[]): void {
+    this.openGalleryUrls(ref.url, this.messageGalleries.get(ref) ?? group.map((item: RemoteImageRef) => item.url));
   }
 
-  private openImagePreview(ref: RemoteImageRef, localPreview: string = ''): void {
-    const src = this.imageSources.get(ref.url) ?? localPreview;
-    if (src.length > 0) {
-      uiAnimateFastState(this.getUIContext(), () => {
-        this.previewImageUrl = src;
-      });
+  private openGalleryUrls(url: string, urls: string[]): void {
+    const sources: string[] = [];
+    let start = -1;
+    for (const key of urls) {
+      const source = this.imageSources.get(key) || this.localImagePreviews.get(key) ||
+        AppServices.instance.localAttachmentPreviews.read(this.deviceId, key);
+      if (!source) continue;
+      if (key === url) start = sources.length;
+      sources.push(source);
     }
+    this.showGallery(sources, start);
   }
 
-  private previewImageOptions(): string[] {
-    const options: string[] = [];
-    for (const source of this.imageSources.values()) {
-      if (source.length > 0 && !options.includes(source)) options.push(source);
-    }
-    for (const image of this.composerImages) {
-      if (image.uri.length > 0 && !options.includes(image.uri)) options.push(image.uri);
-    }
-    if (this.previewImageUrl.length > 0 && !options.includes(this.previewImageUrl)) {
-      options.push(this.previewImageUrl);
-    }
-    return options;
-  }
-
-  private stepImagePreview(direction: number): void {
-    const options = this.previewImageOptions();
-    const index = options.indexOf(this.previewImageUrl);
-    if (index < 0 || options.length < 2) return;
-    this.previewImageUrl = options[(index + direction + options.length) % options.length];
+  private showGallery(sources: string[], start: number): void {
+    if (start < 0) return;
+    this.previewStart = start;
+    uiAnimateFastState(this.getUIContext(), () => {
+      this.previewImages = sources;
+    });
   }
 
   // ─── 交互确认（Permission / Ask User / Plan Review）──────────────────────────

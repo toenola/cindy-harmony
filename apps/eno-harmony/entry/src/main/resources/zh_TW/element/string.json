@@ -1983,6 +1983,11 @@
     {"name": "card_reset_in_d", "value": "%1$d天後重設"},
     {"name": "card_reset_in_hm", "value": "%1$d時%2$d分後重設"},
     {"name": "card_reset_in_h", "value": "%1$d小時後重設"},
-    {"name": "card_reset_in_m", "value": "%1$d分鐘後重設"}
+    {"name": "card_reset_in_m", "value": "%1$d分鐘後重設"},
+    {"name": "usage_last_week", "value": "近 7 天"},
+    {"name": "usage_last_month", "value": "近 30 天"},
+    {"name": "usage_models_hint", "value": "僅顯示近 30 天常用模型，其餘合併為「其他」"},
+    {"name": "usage_unused_hint", "value": "依目前用量，重置時可能仍有剩餘額度"},
+    {"name": "usage_window_number", "value": "視窗 %d"}
   ]
 }

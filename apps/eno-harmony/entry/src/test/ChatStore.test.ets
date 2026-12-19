@@ -154,6 +154,25 @@ function whenChatChanges(store: ChatStore, ready: () => boolean): Promise<void> 
 }
 export default function chatStoreTests(): void {
   describe('ChatStore', () => {
+    it('loadsDistinctReactorsAndOnlyFetchesMissingMembersWhileOpen', 0, async () => {
+      const paths: string[] = [];
+      const api = new ChatServerApi(async (path: string): Promise<Object> => {
+        paths.push(path);
+        if (path.endsWith('/members')) return snapshot().members;
+        const row: Record<string, string> = { 'actor_id': SELF };
+        return [row, row];
+      });
+      const rows = await api.reactors(ROOM, MESSAGE, '👍', snapshot().members, () => true);
+      expect(rows.length).assertEqual(1);
+      expect(rows[0].name).assertEqual('self');
+      expect(paths[0]).assertEqual(`/v1/conversations/${ROOM}/messages/${MESSAGE}/reactions?emoji=%F0%9F%91%8D&limit=100`);
+      expect(paths.length).assertEqual(1);
+      await api.reactors(ROOM, MESSAGE, '👍', [], () => false);
+      expect(paths.length).assertEqual(2);
+      await api.reactors(ROOM, MESSAGE, '👍', [], () => true);
+      expect(paths[3]).assertEqual(`/v1/conversations/${ROOM}/members`);
+    });
+
     it('a locked root outside the latest snapshot stays with the cached reply page', 0, async () => {
       const root = message();
       root.locked = true;

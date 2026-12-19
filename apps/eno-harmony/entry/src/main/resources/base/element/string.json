@@ -2364,6 +2364,11 @@
     {"name": "card_reset_in_d", "value": "%1$d天后重置"},
     {"name": "card_reset_in_hm", "value": "%1$d时%2$d分后重置"},
     {"name": "card_reset_in_h", "value": "%1$d小时后重置"},
-    {"name": "card_reset_in_m", "value": "%1$d分钟后重置"}
+    {"name": "card_reset_in_m", "value": "%1$d分钟后重置"},
+    {"name": "usage_last_week", "value": "近 7 天"},
+    {"name": "usage_last_month", "value": "近 30 天"},
+    {"name": "usage_models_hint", "value": "仅显示近 30 天常用模型，其余合并为「其他」"},
+    {"name": "usage_unused_hint", "value": "按当前用量，重置时可能仍有剩余额度"},
+    {"name": "usage_window_number", "value": "窗口 %d"}
   ]
 }

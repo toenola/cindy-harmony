@@ -76,3 +76,16 @@ export function resolveUserImageTileGeometry(size: UserImageNaturalSize | undefi
   if (top) geometry.contentHeight = Math.round(width / aspect);
   return geometry;
 }
+
+export function galleryDrag(distance: number, index: number, count: number, width: number): number {
+  if (distance > 0 && index === 0 || distance < 0 && index === count - 1) {
+    return distance / (3 + Math.abs(distance) / width);
+  }
+  return Math.max(-width, Math.min(width, distance));
+}
+
+export function galleryDestination(distance: number, index: number, count: number, width: number): number {
+  if (distance < -width / 2 && index < count - 1) return index + 1;
+  if (distance > width / 2 && index > 0) return index - 1;
+  return index;
+}

@@ -7532,6 +7532,11 @@
     {"name": "card_reset_in_d", "value": "Reset %1$d hr"},
     {"name": "card_reset_in_hm", "value": "Reset %1$d jam %2$d mnt"},
     {"name": "card_reset_in_h", "value": "Reset %1$d jam"},
-    {"name": "card_reset_in_m", "value": "Reset %1$d mnt"}
+    {"name": "card_reset_in_m", "value": "Reset %1$d mnt"},
+    {"name": "usage_last_week", "value": "7 hari terakhir"},
+    {"name": "usage_last_month", "value": "30 hari terakhir"},
+    {"name": "usage_models_hint", "value": "Hanya model yang paling sering digunakan dalam 30 hari terakhir yang ditampilkan. Sisanya dikelompokkan dalam Lainnya."},
+    {"name": "usage_unused_hint", "value": "Dengan laju saat ini, kuota mungkin masih tersisa saat diatur ulang."},
+    {"name": "usage_window_number", "value": "Periode %d"}
   ]
 }

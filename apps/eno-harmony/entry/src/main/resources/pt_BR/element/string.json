@@ -7532,6 +7532,11 @@
     {"name": "card_reset_in_d", "value": "Reinicia em %1$d d"},
     {"name": "card_reset_in_hm", "value": "Reinicia em %1$d h %2$d min"},
     {"name": "card_reset_in_h", "value": "Reinicia em %1$d h"},
-    {"name": "card_reset_in_m", "value": "Reinicia em %1$d min"}
+    {"name": "card_reset_in_m", "value": "Reinicia em %1$d min"},
+    {"name": "usage_last_week", "value": "Últimos 7 dias"},
+    {"name": "usage_last_month", "value": "Últimos 30 dias"},
+    {"name": "usage_models_hint", "value": "Apenas os modelos mais usados nos últimos 30 dias são exibidos. Os demais ficam em Outros."},
+    {"name": "usage_unused_hint", "value": "Nesse ritmo, pode sobrar cota na hora da renovação."},
+    {"name": "usage_window_number", "value": "Período %d"}
   ]
 }

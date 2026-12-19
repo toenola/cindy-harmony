@@ -24,3 +24,5 @@ export interface GroupCooldown { intervalSeconds: number; lastSentAt: number; se
 export function activeBotGroupSlowmodeSeconds(input: GroupInterval): number
 export function canLockBotGroupTopic(input: GroupLock): boolean
 export function computeBotGroupSlowmodeCooldownMs(input: GroupCooldown): number
+export interface ChatMentionSegment { text: string; tone: string }
+export function chatMentionSegments(text: string, message: Object, roster: Object[], selfMemberId: string): ChatMentionSegment[]

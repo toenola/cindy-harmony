@@ -35,7 +35,7 @@ export interface ChatMessage {
   id: string; seq: string; authorId: string; author: ChatAuthor; createdAt: string;
   locked?: boolean;
   deleted: boolean; threadRootId: string | null; content: ChatBlock[]; replyCount?: number;
-  reactions?: ChatReaction[]; revision?: number; origin?: string; mentions?: string[];
+  reactions?: ChatReaction[]; revision?: number; origin?: string; mentions?: string[]; mentionAudience?: string;
 }
 export interface ChatRead { thread_key: string; read_seq: string; muted?: boolean; following?: boolean; notification_scope?: string | null }
 export interface ChatSnapshot {

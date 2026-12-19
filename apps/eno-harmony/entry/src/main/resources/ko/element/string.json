@@ -7532,6 +7532,11 @@
     {"name": "card_reset_in_d", "value": "%1$d일 후 초기화"},
     {"name": "card_reset_in_hm", "value": "%1$d시간 %2$d분 후 초기화"},
     {"name": "card_reset_in_h", "value": "%1$d시간 후 초기화"},
-    {"name": "card_reset_in_m", "value": "%1$d분 후 초기화"}
+    {"name": "card_reset_in_m", "value": "%1$d분 후 초기화"},
+    {"name": "usage_last_week", "value": "최근 7일"},
+    {"name": "usage_last_month", "value": "최근 30일"},
+    {"name": "usage_models_hint", "value": "최근 30일간 자주 사용한 모델만 표시하고 나머지는 기타로 묶습니다."},
+    {"name": "usage_unused_hint", "value": "현재 속도라면 초기화 시점에 할당량이 남을 수 있습니다."},
+    {"name": "usage_window_number", "value": "기간 %d"}
   ]
 }

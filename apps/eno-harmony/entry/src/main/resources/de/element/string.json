@@ -7532,6 +7532,11 @@
     {"name": "card_reset_in_d", "value": "Reset %1$d T"},
     {"name": "card_reset_in_hm", "value": "Reset %1$d h %2$d min"},
     {"name": "card_reset_in_h", "value": "Reset %1$d h"},
-    {"name": "card_reset_in_m", "value": "Reset %1$d min"}
+    {"name": "card_reset_in_m", "value": "Reset %1$d min"},
+    {"name": "usage_last_week", "value": "Letzte 7 Tage"},
+    {"name": "usage_last_month", "value": "Letzte 30 Tage"},
+    {"name": "usage_models_hint", "value": "Nur die meistgenutzten Modelle der letzten 30 Tage werden angezeigt. Die übrigen stehen unter „Sonstige“."},
+    {"name": "usage_unused_hint", "value": "Bei diesem Verbrauch bleibt beim Zurücksetzen möglicherweise Kontingent übrig."},
+    {"name": "usage_window_number", "value": "Zeitfenster %d"}
   ]
 }
