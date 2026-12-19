@@ -265,10 +265,9 @@ export class DraftComposerHost {
 
 @Component
 export struct NewSessionPageContent {
-  /** 宽屏详情栏直接传入目标设备；独立页面为空时读取路由参数。 */
-  @StorageProp(CURRENT_APP_ICON) private helloIcon: string = '';
   @Prop helloMode: boolean = false;
   onOpenList: () => void = () => {};
+  @StorageProp(CURRENT_APP_ICON) private helloIcon: string = '';
   @State private helloName: string = '';
   @Prop paneDeviceId: string = '';
   @Prop @Watch('onVoicePageVisibilityChanged') voicePageVisible: boolean = true;
