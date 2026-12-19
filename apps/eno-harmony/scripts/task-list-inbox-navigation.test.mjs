@@ -72,19 +72,24 @@ test('drawer caps narrow widths, reserves both system edges and yields to horizo
   assert.deepEqual([[0.2,0],[0.7,0],[0.2,900],[0.7,-900]].map(args => drawerSettlesOpen(...args)), [false,true,true,false])
 })
 
-test('a newer inbox turn prevents clearing attention at each remote boundary', async () => {
+test('inbox completion accepts desktop echoes and stops for newer turns at remote boundaries', async () => {
   const store = readFileSync(new URL('../entry/src/main/ets/core/tasks/OfflineInboxStore.ets', import.meta.url), 'utf8')
   const start = store.indexOf('  async markRead(')
   const method = store.slice(start, store.indexOf('\n  }', start) + 4)
-  for (const conflict of ['patch', 'index', 'clear', 'none']) {
+  const code = ['ModelSpeed', 'TaskModels', 'TaskStore'].map(name =>
+    readFileSync(new URL('../entry/src/main/ets/core/tasks/' + name + '.ets', import.meta.url), 'utf8')
+      .replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?\r?\n/gm, '').replace(/^export /gm, '')).join('\n')
+  const Tasks = Function('DlChannels', stripTypeScriptTypes(code) + ';return TaskStore')({SESSION_ACTIVITY:'activity'})
+  for (const conflict of ['patch', 'index', 'clear', 'waiting', 'replacement', 'delete', 'none']) {
     const calls = []
-    let same = true
+    const tasks = new Tasks()
+    const push = (phase, completionToken = '', attention = true, turnInboxPolicy = '') =>
+      tasks.handleSessionsPush('device', 'activity', {sessionId:'task', phase, completionToken, attention, turnInboxPolicy})
+    push('completed', 'old')
+    const epoch = tasks.incomingEpoch('device', 'task')
+    tasks.clearReadAttention = () => calls.push('local')
     const app = {
-      tasks: {
-        getLiveActivity: () => ({ phase: 'completed', completionToken: 'old' }),
-        applyHomePatch() {},
-        clearReadAttention: () => calls.push('local')
-      },
+      tasks,
       async invokeOwnedModule(device, channel, args) {
         calls.push(channel)
         if (channel === 'local-db:sessions:patch-meta') {
@@ -93,21 +98,24 @@ test('a newer inbox turn prevents clearing attention at each remote boundary', a
           return { inboxHandledAt: 'original' }
         }
         if (channel === 'maker:schedule:list-sidebar-index-runs') {
-          same = conflict !== 'index'
+          if (conflict === 'index') { push('running'); push('idle') }
           return { runs: [] }
         }
         assert.deepEqual(args, ['task', 'explicit', 'old'])
-        same = conflict !== 'clear'
+        if (conflict === 'clear') push('completed', 'new')
+        if (conflict === 'waiting') push('needs-interaction')
+        if (conflict === 'replacement') push('completed', 'old', false, 'always')
+        if (conflict === 'delete') { push('completed', 'old', false); push('completed', 'old', false) }
       }
     }
     const Store = Function('AppServices', 'recordOrEmpty', 'readStr', 'isWorktreeChannelNotAllowedError',
       stripTypeScriptTypes('class Store {' + method + '}') + ';return Store')({ instance: app }, v => v, (row, key) => row[key], () => false)
     const instance = Object.assign(new Store(), { read: () => calls.push('read') })
-    const result = instance.markRead('device', 'task', { inboxHandledAt: '', lastActivityAt: 'original' }, () => true, () => same)
-    if (conflict === 'none') await result
+    const result = instance.markRead('device', 'task', { inboxHandledAt: '', lastActivityAt: 'original' }, () => true, epoch)
+    if (['replacement', 'delete', 'none'].includes(conflict)) await result
     else await assert.rejects(result, /Inbox activity changed/)
     const expected = ['local-db:sessions:patch-meta', 'maker:schedule:list-sidebar-index-runs',
       'notification:clear-session-attention', 'local', 'read']
-    assert.deepEqual(calls, expected.slice(0, { patch: 1, index: 2, clear: 3, none: 5 }[conflict]))
+    assert.deepEqual(calls, expected.slice(0, { patch: 1, index: 2, clear: 3, waiting: 3, replacement: 5, delete: 5, none: 5 }[conflict]))
   }
 })

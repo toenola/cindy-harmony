@@ -23,3 +23,29 @@ test('only the first user drag after location rechecks an unchanged bottom viewp
   assert.equal(pane.locatedTail, '')
   assert.equal(calls.length, 1)
 })
+
+test('opening a direct chat stops history pagination at the companion clear time', async () => {
+  const methods = ['open','openRoomPage','applyClearBoundary','timelineMessages','loadOlder'].map(name => {
+    const start = store.search(new RegExp('^  (?:private )?(?:async )?' + name + '\\(', 'm'))
+    assert.notEqual(start, -1)
+    return store.slice(start, store.indexOf('\n  }', start) + 4)
+  }).join('\n')
+  const Chat = Function('chatId','mergeChatMessages',stripTypeScriptTypes('class Chat {' + methods + '}') +
+    ';return Chat')(() => {}, (a,b) => [...a,...b])
+  const snapshot = {room:{id:'room',kind:'direct'}, members:[{id:'bot',kind:'bot',ownerActorId:'me'}]}
+  const row = time => ({createdAt:new Date(time).toISOString(), seq:String(time)})
+  let pages = 0
+  const chat = Object.assign(new Chat(), {me:{actor:{id:'me'}}, navigation:0, current:()=>true,
+    clearPanels(){}, notify(){}, acceptSummary(){}, coalesce:(_,fn)=>fn(),
+    api:{companionClearBoundary: async id => {assert.equal(id,'bot');return 100}},
+    history:{page: async () => ({snapshot,before:'older',messages: ++pages === 1 ? [row(102)] : [row(101),row(100)]})}})
+  await chat.open('room')
+  await chat.loadOlder()
+  await chat.loadOlder()
+  assert.equal(pages,2)
+  assert.deepEqual(chat.timelineMessages().map(m=>m.seq),['102','101'])
+  assert.equal(chat.page.before,null)
+  await chat.open('room')
+  assert.deepEqual(chat.timelineMessages().map(m=>m.seq),['101'])
+  assert.equal(chat.page.before,null)
+})

@@ -517,8 +517,7 @@ export struct NewSessionPageContent {
     if (!context || !current()) return;
     const original = this.input;
     const revision = this.newSessionInputRevision;
-    const images = this.composerImages;
-    const files = this.composerFiles;
+    const originalAttachments = VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
     let changed = false;
     const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
     const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
@@ -555,7 +554,7 @@ export struct NewSessionPageContent {
         if (send && !changed && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
       }, (text: string): void => {
         changed = this.input !== original || revision !== this.newSessionInputRevision
-          || images !== this.composerImages || files !== this.composerFiles;
+          || originalAttachments !== VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
         const replacement = changed ? VoiceDraftRange.appendTo(this.input) : range;
         const beforeVoiceInsert = this.input;
         const result = replacement.insert(text);
@@ -2137,7 +2136,6 @@ export struct NewSessionPageContent {
   }
 
   private canSend(): boolean {
-    if (this.collabDraft && !this.collabAllowed) return false;
     if (this.creating || !this.incomingRestored || this.incomingBusy || this.incomingBlocked || !this.incomingDraftMatchesTarget() || this.pickingImages || this.pickingFiles) return false;
     const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
     const plugin = this.selectedPickerPlugin();
@@ -3559,7 +3557,7 @@ export struct NewSessionPageContent {
     params.attachments = attachments;
     params.session = this.buildOptimisticSession(sessionId, text, readyImages, readyFiles);
     params.createOptions = this.createOptions(sessionId);
-    if (this.collabAllowed && this.collabDraft) {
+    if (this.collabDraft) {
       params.orcaEnable = workerCreateArgs(new OrcaWorkerEntry(), this.collabDraft, [])[1] as Record<string, Object>;
     }
     if (pluginChosen && plugin !== undefined) {

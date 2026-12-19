@@ -1,7 +1,14 @@
 import { VoiceFailure, VoicePhase } from './VoiceContract';
 import type { VoiceContext, VoicePermission, VoiceService, VoiceSnapshot, VoiceStartOptions } from './VoiceContract';
 
+interface VoiceAttachment { localId: string }
+
 export class VoiceDraftRange {
+  static attachmentIds(images: VoiceAttachment[], files: VoiceAttachment[]): string {
+    return JSON.stringify([images.map((image: VoiceAttachment) => image.localId),
+      files.map((file: VoiceAttachment) => file.localId)]);
+  }
+
   beforeCursor: string = '';
   afterCursor: string = '';
 

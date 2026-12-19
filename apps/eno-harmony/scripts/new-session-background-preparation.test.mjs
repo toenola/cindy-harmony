@@ -82,15 +82,17 @@ test('a host ignoring the advisory defer flag still creates once and receives th
  assert.equal(t.store.getTask('session'),null);assert.equal(t.events.filter(e=>e[0]==='create').length,1);
  assert.equal(t.events.filter(e=>e[0]==='enqueue').length,1);
 });
-test('the actual send handler navigates without awaiting the old editor catalog',async()=>{
+for (const recovered of [false, true]) test(recovered ? 'offline creation keeps restored collaboration while its probe is pending' :
+ 'the actual send handler navigates without awaiting the old editor catalog',async()=>{
  const t=setup(),upload=gate(),img=image(upload),pageSource=source('pages/NewSessionPage.ets');
  const start=pageSource.indexOf('  private async send()'),method=pageSource.slice(start,pageSource.indexOf('\n  }',start)+4);
- const globals={NewSessionCreationIntent:class{},CreationAttachmentFiles:class{},bindDurableCreation(){},NewSessionAttachments:t.Attachments,NewSessionCreationParams:t.Store.NewSessionCreationParams,
+ const canStart=pageSource.indexOf('  private canSend()'),canSend=pageSource.slice(canStart,pageSource.indexOf('\n  }',canStart)+4);
+ const globals={OrcaWorkerEntry:class{},workerCreateArgs:(_,draft)=>['',draft],NewSessionCreationIntent:class{},CreationAttachmentFiles:class{},bindDurableCreation(){},NewSessionAttachments:t.Attachments,NewSessionCreationParams:t.Store.NewSessionCreationParams,
   NewSessionRuntimePreparation:class{validateOrdinary=async()=>{t.events.push(['runtime']);};},
   ModelRoutingContext:class{},AppServices:{instance:t.app},util:{generateRandomUUID:()=> 'session'},
   harmonyV12String:()=> 'preparation failed',serializeComposerDocument:d=>d,emptyComposerDocument:()=>({text:''}),
   NEW_SESSION_COMPOSER_DRAFT_ID:'new',MAX_COMPOSER_IMAGES:20,fastModeWireValue:()=>false};
- const Page=Function(...Object.keys(globals),stripTypeScriptTypes('class Page {'+method+'}')+';return Page')(...Object.values(globals));
+ const Page=Function(...Object.keys(globals),stripTypeScriptTypes('class Page {'+method+canSend+'}')+';return Page')(...Object.values(globals));
  t.app.newSessionPreferences={rememberDevice(){}};
  t.app.newSessionWorktreeLedgerKey=()=> 'scope';
  t.app.inputQueue.hasPersistedDocument=()=>true;
@@ -109,7 +111,20 @@ test('the actual send handler navigates without awaiting the old editor catalog'
   createOptions:()=>({id:'session'}),cancelNewSessionDraftCheckpoint(){},
   onSessionStarted:()=>{t.events.push(['open']);page.pageActive=false;page.runtimeLoadGeneration++;},
  });
+ let saved
+ if(recovered){
+  Object.assign(page,{collabDraft:{initialTask:'review'},collabAllowed:false,composerFiles:[],
+   canCreateOnDevice:()=>false,canQueueOfflineCreation:()=>true,hasComposerContent:()=>true})
+  assert.equal(page.canSend(),true)
+  t.app.newSessionCreations={start(params){saved=params.intent}}
+ }
  await page.send();assert.ok(t.events.some(e=>e[0]==='open'));
+ if(recovered){
+  assert.deepEqual(saved.collabDraft,{initialTask:'review'})
+  assert.deepEqual(saved.orcaEnable,{initialTask:'review'})
+  upload.resolve()
+  return
+ }
  assert.equal(t.events.some(e=>e[0]==='create'),false);
  upload.resolve();await t.done();assert.equal(t.events.filter(e=>e[0]==='enqueue').length,1);
 });

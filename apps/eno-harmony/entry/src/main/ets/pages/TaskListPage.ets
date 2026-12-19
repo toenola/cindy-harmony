@@ -4262,7 +4262,7 @@ struct TaskListPage {
     const app = AppServices.instance, device = entry.deviceId, id = entry.session.id, scope = app.moduleScope;
     const current = (): boolean => this.pageActive && scope === app.moduleScope;
     const session = app.tasks.findSessionById(id, device) ?? entry.session;
-    const activity = app.tasks.getLiveActivity(id, device);
+    const epoch = app.tasks.incomingEpoch(device, id);
     const pending = this.inboxGroups().find((section: InboxSection): boolean => section.id === 'pending')?.rows ?? [];
     const index = pending.findIndex((row: TaskListEntry): boolean => row.key === entry.key);
     const following = index >= 0 ? pending.slice(index + 1) : [];
@@ -4278,7 +4278,7 @@ struct TaskListPage {
         await this.offlineInbox.snooze(device, id, until, current);
       } else if (session.pinnedAt || this.follows.has(entry.key) || this.follows.has(session.canonicalDeviceId + ':' + id)
         || (session.orcaRole === 'lead' && await this.offlineInbox.leadBound(device, id, current))) {
-        await this.offlineInbox.markRead(device, id, session, current, () => activity === app.tasks.getLiveActivity(id, device));
+        await this.offlineInbox.markRead(device, id, session, current, epoch);
       } else {
         const patch = new SessionMetaPatch(); patch.status = 'archived'; patch.pinnedAt = null;
         if (!current() || !await this.commitSessionPatch(entry, patch)) return;

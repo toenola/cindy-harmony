@@ -39,6 +39,8 @@ export class SessionLiveActivity {
   interactionKind: string = '';
 }
 
+interface IncomingTurn { epoch: number; token: string }
+
 export class TaskStore {
   private client: DlClient | undefined = undefined;
   private listeners: Array<(snapshotChanged: boolean) => void> = [];
@@ -107,7 +109,9 @@ export class TaskStore {
     activity.attention = true;
     activity.completionToken = token;
     this.activeRefreshEvents.get(device)?.add(id);
-    this.liveActivityBySession.set(liveActivityKey(device, id), activity);
+    const key = liveActivityKey(device, id);
+    this.noteIncoming(key, activity.phase, token, previous ?? undefined);
+    this.liveActivityBySession.set(key, activity);
     this.notify(false);
   }
 
@@ -134,6 +138,21 @@ export class TaskStore {
 
   private pendingActivityByDevice: Map<string, Map<string, string>> = new Map();
   /** sessionId 可能跨设备重复；运行态投影使用 deviceId + sessionId 复合键。 */
+  private incomingEpochs: Map<string, IncomingTurn> = new Map();
+  private nextIncomingEpoch: number = 0;
+
+  incomingEpoch(device: string, id: string): number {
+    return this.incomingEpochs.get(liveActivityKey(device, id))?.epoch ?? 0;
+  }
+
+  private noteIncoming(key: string, phase: string, token: string, previous?: SessionLiveActivity): void {
+    const last = this.incomingEpochs.get(key);
+    if (((phase === 'running' || phase === 'needs-interaction') && phase !== previous?.phase)
+      || (token.length > 0 && token !== last?.token)) {
+      this.incomingEpochs.set(key, { epoch: ++this.nextIncomingEpoch, token: token || last?.token || '' });
+    }
+  }
+
   private liveActivityBySession: Map<string, SessionLiveActivity> = new Map();
   /** 同一任务的元数据写使用字段级代次；旧响应/旧失败不能覆盖新操作。 */
   private metaWriteGenerations: Map<string, number> = new Map();
@@ -400,6 +419,9 @@ export class TaskStore {
     this.activeRefreshOperations.delete(deviceId);
     this.activeRefreshEvents.delete(deviceId);
     const activityPrefix = liveActivityKeyPrefix(deviceId);
+    this.incomingEpochs.forEach((_turn: IncomingTurn, key: string): void => {
+      if (key.startsWith(activityPrefix)) this.incomingEpochs.delete(key);
+    });
     const ownedActivityKeys: string[] = [];
     this.liveActivityBySession.forEach((_activity: SessionLiveActivity, key: string) => {
       if (key.startsWith(activityPrefix)) ownedActivityKeys.push(key);
@@ -485,6 +507,7 @@ export class TaskStore {
     this.pendingActivityByDevice.clear();
     this.heldUnread.clear();
     this.liveActivityBySession.clear();
+    this.incomingEpochs.clear();
     this.orcaWorkerActivityHosts.clear();
     this.orcaTeamActivity.clear();
     this.metaWriteGenerations.clear();
@@ -763,6 +786,7 @@ export class TaskStore {
         const previous = this.liveActivityBySession.get(key);
         const phase = readStr(row, 'activityPhase');
         const token = readStr(row, 'activityCompletionToken') || readStr(row, 'completionToken');
+        this.noteIncoming(key, current ? 'running' : phase, token, previous);
         const hasAttention = row['activityAttention'] === true;
         const marker = markers.get(sessionId) ?? '';
         const suppressed = (typeof row['activityAttention'] === 'boolean' || current) &&
@@ -1037,6 +1061,7 @@ export class TaskStore {
 
   private clearLiveActivity(deviceId: string, sessionId: string): void {
     this.liveActivityBySession.delete(liveActivityKey(deviceId, sessionId));
+    this.incomingEpochs.delete(liveActivityKey(deviceId, sessionId));
   }
 
   setPendingLocalCreation(deviceId: string, sessionId: string, pending: boolean): void {
@@ -1144,6 +1169,7 @@ export class TaskStore {
     const interactionKind = readStr(p, 'interactionKind');
     this.activeRefreshEvents.get(deviceId)?.add(sessionId);
     const previous = this.liveActivityBySession.get(activityKey);
+    this.noteIncoming(activityKey, phase, readStr(p, 'completionToken'), previous);
     const policy = phase === 'completed' ? readStr(p, 'turnInboxPolicy') : '';
     let activityChanged = false;
     if (((phase === 'completed' || phase === 'error') && !attention && !policy) || phase === 'idle'

@@ -1801,8 +1801,7 @@ export struct TaskPageContent {
     if (!context || !current()) return;
     const original = this.input;
     const revision = this.composerInputRevision;
-    const images = this.composerImages;
-    const files = this.composerFiles;
+    const originalAttachments = VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
     let changed = false;
     const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
     const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
@@ -1845,7 +1844,7 @@ export struct TaskPageContent {
         }
       }, (text: string): void => {
         changed = this.input !== original || revision !== this.composerInputRevision
-          || images !== this.composerImages || files !== this.composerFiles;
+          || originalAttachments !== VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
         const replacement = changed ? VoiceDraftRange.appendTo(this.input) : range;
         const beforeVoiceInsert = this.input;
         const result = replacement.insert(text);
