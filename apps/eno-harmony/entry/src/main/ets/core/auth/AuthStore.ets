@@ -112,6 +112,21 @@ export class AuthStore {
     return this.relayUserId;
   }
 
+  get avatarUrl(): string {
+    return this.savedAccounts.find((row: SavedAccount): boolean => row.id === this.activeMembership)?.avatarUrl ?? '';
+  }
+
+  private async refreshAvatar(token: string): Promise<void> {
+    const epoch = this.authEpoch;
+    const avatar = await this.api.profileAvatar(token, this.activeMembership);
+    if (!avatar) return;
+    await this.serialize(async (): Promise<void> => {
+      if (epoch !== this.authEpoch || avatar === this.avatarUrl) return;
+      await this.vault.saveAvatar(avatar);
+      this.notifyChanged();
+    });
+  }
+
   get displayName(): string {
     return this.accountName;
   }
@@ -248,6 +263,7 @@ export class AuthStore {
     await this.secrets.remove(KEY_ACCOUNT_DELETION_RECEIPT).catch((): void => {});
     await this.store.remove(KEY_ACCOUNT_DELETION_RECEIPT).catch((): void => {});
     this.notifyChanged();
+    void this.refreshAvatar(pair.accessToken).catch((): void => {});
   }
 
   async getAccessToken(): Promise<string | null> {
@@ -287,11 +303,15 @@ export class AuthStore {
         const outcome = await this.api.refresh(refreshToken, await this.ensureDeviceId());
         if (this.activeMembership && outcome.membershipId !== this.activeMembership) throw new Error('SAVED_ACCOUNT_MISMATCH');
         const migrating = !this.activeMembership;
+        const firstAccess = !this.accessToken;
+        const previousAvatar = this.avatarUrl;
         await this.vault.save(outcome, this.relayUserId);
         this.accessToken = outcome.accessToken;
         this.refreshToken = outcome.refreshToken;
         this.restoreProfile();
         if (migrating) await this.removeLegacy();
+        if (previousAvatar !== this.avatarUrl) this.notifyChanged();
+        if (firstAccess) void this.refreshAvatar(outcome.accessToken).catch((): void => {});
       });
       return this.authEpoch === epoch ? this.accessToken : null;
     } catch (e) {

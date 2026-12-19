@@ -46,7 +46,7 @@ import { projectIconColorId, projectIconForeground } from '../core/projects/Proj
 import { parseProjectSymbolIcon } from '../core/projects/ProjectSymbolPaths';
 import { IncomingShareSurface } from '../components/IncomingShareSurface';
 import { IncomingShareDestination } from '../core/incoming-share/IncomingShareStore';
-import { UsageDashboardPanel } from '../components/UsageDashboardPanel';
+import { AccountAvatar } from '../components/auth/AccountAvatar';
 import { TeammateAvatar } from '../components/TeammateAvatar';
 import { CompanionCreateMenu, CompanionHostOption } from '../components/companions/CompanionCreateMenu';
 import {
@@ -238,7 +238,6 @@ struct TaskListPage {
   @State devices: PresenceSnapshot[] = [];
   @State entries: TaskListEntry[] = [];
   @State @Watch('usageCardScopeChanged') selectedDeviceId: string = '';
-  @State private activeUsageCardId: string = '';
   @State private projectFolderMenuKey: string = '';
   private projectFolderBack?: () => void;
   @State private projectFolderOpen: boolean = false;
@@ -270,7 +269,6 @@ struct TaskListPage {
   private pluginIconTargets: string = '';
   private pluginIconOwner: string = '';
   private pluginIconGeneration: number = 0;
-  @State private usageOpen: boolean = false;
   @State sortMode: TaskListSortMode = 'recency';
   /** 多设备范围使用本机账本；单设备范围优先使用被控端账本。 */
   @State projectOrderMode: TaskProjectOrderMode = 'activity';
@@ -467,7 +465,6 @@ struct TaskListPage {
     this.keyboardHeight = Math.max(0, this.getUIContext().px2vp(height));
   };
   private projectsScroller: Scroller = new Scroller();
-  private usageScroller: Scroller = new Scroller();
   private residentAccountEpoch: number = -1;
   private modeSelectionKey: string = '';
   private searchSelectionKey: string = '';
@@ -696,7 +693,6 @@ struct TaskListPage {
       this.closeSortMenu();
       return true;
     }
-    if (this.usageOpen) { this.closeUsage(); return true; }
     if (this.newSessionDraftOpen) {
       if (this.draftHost.back?.()) return true;
       if (!this.selectedTaskKey()) this.draftHost.park?.();
@@ -894,7 +890,7 @@ struct TaskListPage {
     if (!this.startupPending) return;
     try {
       await app.taskListSnapshotReady.catch((): void => {});
-      if (!current() || !this.startupPending || this.selectedTaskKey() || this.moduleRequest || this.usageOpen) return;
+      if (!current() || !this.startupPending || this.selectedTaskKey() || this.moduleRequest) return;
       if (last && this.devices.some((row: PresenceSnapshot): boolean => row.deviceId === last[0] && row.remoteControlEnabled)
         && app.tasks.findSessionById(last[1], last[0])?.status === 'active') {
         this.setSelectedTask(last[0], last[1], '', undefined, true);
@@ -910,7 +906,7 @@ struct TaskListPage {
       this.restoreOnOnline = undefined;
       if (!current() || this.helloTouched || visit !== this.selectedMessageRevision || this.newSessionDraftOpen) return;
       const loaded = await this.refreshTaskList(false);
-      if (!last || !current() || visit !== this.selectedMessageRevision || this.newSessionDraftOpen || this.moduleRequest || this.usageOpen) return;
+      if (!last || !current() || visit !== this.selectedMessageRevision || this.newSessionDraftOpen || this.moduleRequest) return;
       const device = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === last[0]);
       let session = device?.remoteControlEnabled ? app.tasks.findSessionById(last[1], last[0]) : undefined;
       if (!session && device?.remoteControlEnabled && device.online) {
@@ -937,7 +933,6 @@ struct TaskListPage {
 
   private ensureWideSelection(): void {
     if (!this.selectedTaskKey()) return;
-    if (this.usageOpen) return;
     if (AppServices.instance.taskAccountTransition.active) return;
     if (this.newSessionDraftOpen || this.moduleRequest) return;
     const selected = this.entryForKey(this.selectedTaskKey());
@@ -1009,7 +1004,7 @@ struct TaskListPage {
     const origin = this.viewportOriginX + left;
     const width = Math.max(0, this.viewportWidth - left - this.foregroundRightInset());
     const detailOpen = this.selectedTaskKey().length > 0
-      && !this.newSessionDraftOpen && !this.usageOpen;
+      && !this.newSessionDraftOpen;
     const expanded = detailOpen && this.moduleRequest === null ? this.expandedAuxByPane.get(residentTaskPaneKey(
       this.residentAccountEpoch, this.selectedSessionDeviceId, this.selectedSessionId)) : undefined;
     return taskPaneLayout({
@@ -1174,7 +1169,7 @@ struct TaskListPage {
 
   private isListSearchInputActive(): boolean {
     return this.listSearchFocused && this.searchOpen && this.listPaneShown()
-      && !this.newSessionDraftOpen && this.moduleRequest === null && !this.usageOpen;
+      && !this.newSessionDraftOpen && this.moduleRequest === null;
   }
 
   private drawerKeyboardInset(): number {
@@ -1257,7 +1252,6 @@ struct TaskListPage {
     this.modeSelectionKey = '';
     this.routeSelectionKey = '';
     this.routePresentation = undefined;
-    this.closeUsage();
     this.moduleRequest = null;
     this.teammateRoster = [];
     this.updateTeammateProjection(true);
@@ -1286,7 +1280,6 @@ struct TaskListPage {
     this.modeSelectionKey = '';
     this.routeSelectionKey = '';
     this.routePresentation = undefined;
-    this.closeUsage();
     this.moduleRequest = null;
     const app = AppServices.instance;
     this.startupPending = false;
@@ -1320,9 +1313,7 @@ struct TaskListPage {
   private tryOpenUsageCard(): void {
     const target = AppServices.instance.consumeUsageCardTarget();
     if (target === null) return;
-    this.activeUsageCardId = target.formId;
-    this.selectedDeviceId = target.deviceId;
-    this.openUsage();
+    this.openUsage(target.formId);
   }
 
   private usageCardScopeChanged(): void {
@@ -1456,17 +1447,10 @@ struct TaskListPage {
     this.persistPreferences();
   }
 
-  private openUsage(): void {
-    this.moduleRequest = null;
+  private openUsage(formId: string = ''): void {
     this.draftHost.back?.();
     this.setDrawer(false);
-    this.usageOpen = true;
-    this.updateKeyboardAvoidance();
-  }
-
-  private closeUsage(): void {
-    this.usageOpen = false;
-    this.activeUsageCardId = '';
+    router.pushUrl({ url: 'pages/SettingsPage', params: { usage: true, formId: formId } });
   }
 
   private deviceCanOpen(device: PresenceSnapshot): boolean {
@@ -1637,7 +1621,6 @@ struct TaskListPage {
 
   private openNewSession(): void {
     this.setDrawer(false);
-    this.closeUsage();
     this.moduleRequest = null;
     if (this.helloVisible()) this.draftHost.park?.();
     this.newSessionDraftDeviceId = this.selectedDeviceId;
@@ -2871,7 +2854,6 @@ struct TaskListPage {
       .onTouch(() => { if (hello) this.helloTouched = true; })
       .onKeyEvent((): boolean => { if (hello) this.helloTouched = true; return false; })
       .transition(uiRevealTransition())
-      .visibility(this.usageOpen ? Visibility.Hidden : Visibility.Visible)
   }
 
   build() {
@@ -2885,8 +2867,6 @@ struct TaskListPage {
       Stack({ alignContent: Alignment.TopStart }) {
         Stack() {
           Column() { this.detailPane() }.width('100%').height('100%')
-            .visibility(this.usageOpen ? Visibility.Hidden : Visibility.Visible)
-          if (this.usageOpen) { this.usageDestination() }
 
           if (this.moduleRequest !== null) {
             HomeModulePanel({ request: this.moduleRequest, registerBack: (handler: (() => boolean) | undefined): void => { this.moduleBack = handler; }, localCompanions: this.scopedTeammates(),
@@ -2923,7 +2903,7 @@ struct TaskListPage {
             this.draftContent(false)
           } else if (this.helloVisible() || (!this.selectedTaskKey() && this.moduleRequest?.create)) {
             this.draftContent(true)
-          } else if (this.startupPending && !this.selectedTaskKey() && !this.moduleRequest && !this.usageOpen) {
+          } else if (this.startupPending && !this.selectedTaskKey() && !this.moduleRequest) {
             LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
           }
         }
@@ -2940,7 +2920,7 @@ struct TaskListPage {
           })
           .onActionEnd((event: GestureEvent) => this.setDrawer(drawerSettlesOpen(this.drawerProgress, event.velocityX)))
           .onActionCancel(() => this.setDrawer(false)))
-        .onGestureJudgeBegin(() => this.newSessionDraftOpen || this.usageOpen || this.moduleRequest ||
+        .onGestureJudgeBegin(() => this.newSessionDraftOpen || this.moduleRequest ||
           !DrawerGesture.accepts(this.drawerStartX, this.foregroundWidth()) ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
         Column().height('100%').width('100%')
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
@@ -2966,7 +2946,7 @@ struct TaskListPage {
         IncomingShareSurface({
           activeDeviceId: this.newSessionDraftOpen ? this.newSessionDraftDeviceId
             : !!this.selectedTaskKey()
-              && this.moduleRequest === null && !this.usageOpen ? this.selectedSessionDeviceId : '',
+              && this.moduleRequest === null ? this.selectedSessionDeviceId : '',
           activeSessionId: this.newSessionDraftOpen ? '' : this.selectedSessionId,
           onOpen: (target: IncomingShareDestination): void => {
           if (target.ownerKey !== AppServices.instance.usageCardOwner) return;
@@ -3040,22 +3020,14 @@ struct TaskListPage {
       Divider().color($r('app.color.border'))
       Row() {
         Row({ space: UI_SPACE_INLINE }) {
-          Text(this.drawerName().slice(0, 1).toUpperCase())
-            .fontColor($r('app.color.text_primary')).fontWeight(FontWeight.Bold)
-            .backgroundColor($r('app.color.bg_chip')).textAlign(TextAlign.Center)
-            .width(DRAWER_AVATAR).height(DRAWER_AVATAR).flexShrink(0).borderRadius(UI_RADIUS_PILL)
+          AccountAvatar({ name: this.drawerName() }).width(DRAWER_AVATAR).height(DRAWER_AVATAR).flexShrink(0)
           Text(this.drawerName()).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         }.layoutWeight(1).height(UI_TOUCH_TARGET_MIN).focusable(true).onClick(() => {
-          this.setDrawer(false);
-          router.pushUrl({ url: 'pages/SettingsPage', params: { account: true } });
+          this.openSettings();
         })
         UiIconButton({ glyph: $r('sys.symbol.square_and_pencil'), label: this.v12String('incoming_share_newTask'),
           iconRole: 'accent', onAction: () => this.openNewSession() })
-        UiIconButton({ glyph: $r('sys.symbol.gauge_with_dots_needle_33percent'), label: this.v12String('usage_tab'),
-          onAction: () => this.openUsage() })
-        UiIconButton({ glyph: $r('sys.symbol.gearshape'), label: this.v12String('home_list_settings'),
-          onAction: () => this.openSettings() })
       }.width('100%').padding({ left: LIST_INSET, right: LIST_INSET, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
     }
     .width('100%').height('100%')
@@ -3437,14 +3409,6 @@ struct TaskListPage {
   }
 
   @Builder
-  usageDestination() {
-    UsageDashboardPanel({ active: this.usageOpen, splitPane: this.splitLayoutEnabled(),
-      backLabel: this.v12String('v139_home_back'), onBack: (): void => this.closeUsage(),
-      formId: this.activeUsageCardId, scroller: this.usageScroller })
-      .width('100%').height('100%').clip(false)
-  }
-
-  @Builder
   drawerContent(category: TaskListCategory) {
     Column() {
     Refresh({ refreshing: this.refreshing }) {
@@ -3518,7 +3482,7 @@ struct TaskListPage {
           paneMessageRevision: this.paneSelected(pane) ? this.selectedMessageRevision : 0,
           archiveSelected: this.paneSelected(pane),
           archiveUndoInList: this.listPaneShown(),
-          paneActive: this.paneSelected(pane) && !this.usageOpen,
+          paneActive: this.paneSelected(pane),
           paneComposerBottomInset: this.detailComposerBottomInset(),
           paneKeyboardInset: this.detailKeyboardInset(),
           folderBottomInset: this.horizontalFoldRegionUsable() && !this.foldUsesLowerRegion() ? 0 : this.windowMetrics.bottomInset,

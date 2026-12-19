@@ -15,6 +15,7 @@ export class LoginProviders {
 export class LoginMember {
   id: string = '';
   displayName: string = '';
+  avatarUrl: string = '';
   email: string = '';
   orgName: string = '';
   passportId: string = '';
@@ -27,6 +28,7 @@ export class LoginOutcome {
   membershipKind: string = '';
   membershipId: string = '';
   displayName: string = '';
+  avatarUrl: string = '';
   email: string = '';
   /** 后续登录需要确认账号时服务端给的票据 */
   accounts: LoginMember[] = [];
@@ -100,6 +102,15 @@ export class AuthApi {
       if (value && typeof value === 'object' && !Array.isArray(value)) return value;
     } catch (_) {}
     throw new AuthApiError('INVALID_RESPONSE', 'Invalid authentication response');
+  }
+
+  async profileAvatar(token: string, membershipId: string): Promise<string> {
+    const headers: Record<string, string> = { 'Authorization': 'Bearer ' + token };
+    const response = await this.http.requestJson(AppConfig.authApiBaseUrl + '/api/me', 'GET', headers, undefined, undefined, true);
+    if (response.statusCode !== 200) return '';
+    const profile = JSON.parse(response.body) as Record<string, Object>;
+    const member = profile['membership'] as Record<string, Object>;
+    return member?.['id'] === membershipId ? this.readString(member, 'avatarUrl').trim() : '';
   }
 
   async providers(): Promise<LoginProviders> {
@@ -286,6 +297,7 @@ export class AuthApi {
       outcome.membershipKind = this.readString(m, 'kind');
       outcome.membershipId = this.readString(m, 'id');
       outcome.displayName = this.readString(m, 'displayName');
+      outcome.avatarUrl = this.readString(m, 'avatarUrl');
       outcome.email = this.readString(m, 'email');
     }
     return outcome;
