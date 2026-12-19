@@ -34,7 +34,7 @@ export struct VoiceOverlay {
 
   build() {
     Column({ space: UI_SPACE_PAGE }) {
-      VoiceRecordingPill({ phase: this.phase, elapsedMs: this.elapsedMs, level: this.level, onDock: true,
+      VoiceRecordingPill({ phase: this.phase, elapsedMs: this.elapsedMs, level: this.level, onSheet: true,
         cancelArmed: this.held && this.target === 'cancel' })
       if (this.preview) {
         Text(this.preview).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))

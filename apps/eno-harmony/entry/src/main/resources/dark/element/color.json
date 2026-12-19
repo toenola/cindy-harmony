@@ -141,16 +141,8 @@
       "value": "#441C1C1E"
     },
     {
-      "name": "composer_dock_capsule",
-      "value": "#88353538"
-    },
-    {
       "name": "composer_dock_hairline",
       "value": "#40FFFFFF"
-    },
-    {
-      "name": "composer_glass_surface",
-      "value": "#E62C2C2A"
     },
     {
       "name": "composer_control_surface",
@@ -177,10 +169,6 @@
       "value": "$ohos:color:brand"
     },
     {
-      "name": "chat_fab_surface",
-      "value": "#CC2C2C2A"
-    },
-    {
       "name": "chat_fab_border",
       "value": "#593C3C3A"
     },
@@ -201,20 +189,20 @@
     {"name": "usage_chart_blue", "value": "#80ACF6"},
     {"name": "usage_chart_amber", "value": "#F4B75C"},
     {"name": "floating_control_rim", "value": "#383838"},
-    {"name": "glass_l1_base_tint", "value": "#591E1E1E"},
-    {"name": "glass_l2_card_tint", "value": "#731E1E1E"},
-    {"name": "glass_l2_card_sheen", "value": "#802A2A2A"},
-    {"name": "glass_l1_float_tint", "value": "#8C1E1E1E"},
-    {"name": "glass_l1_float_sheen", "value": "#992A2A2A"},
     {"name": "glass_state_layer", "value": "#FFFFFF"},
+    {"name": "glass_tint_ultra_thin", "value": "#19000000"},
+    {"name": "glass_tint_thin", "value": "#33000000"},
+    {"name": "glass_tint_regular", "value": "#66000000"},
+    {"name": "glass_tint_thick", "value": "#66000000"},
+    {"name": "glass_tint_ultra_thick", "value": "#E52E3033"},
+    {"name": "glass_card_highlight", "value": "#0DFFFFFF"},
     {"name": "glass_rim_top", "value": "#40FFFFFF"},
     {"name": "glass_rim_side", "value": "#1AFFFFFF"},
     {"name": "glass_rim_bottom", "value": "#0DFFFFFF"},
     {"name": "glass_shadow", "value": "#66000000"},
-    {"name": "glass_l1_float_rim_side", "value": "#1AFFFFFF"},
-    {"name": "glass_l1_float_rim_bottom", "value": "#0DFFFFFF"},
-    {"name": "glass_l1_float_shadow", "value": "#66000000"},
-    {"name": "glass_l3_control_tint", "value": "#1F1E1E1E"},
+    {"name": "glass_float_rim_side", "value": "#1AFFFFFF"},
+    {"name": "glass_float_rim_bottom", "value": "#0DFFFFFF"},
+    {"name": "glass_float_shadow", "value": "#66000000"},
     {"name": "glass_l3_control_rim_top", "value": "#26FFFFFF"},
     {"name": "glass_l3_control_shadow", "value": "#33000000"},
     {"name": "project_icon_peach", "value": "#fab79e"},

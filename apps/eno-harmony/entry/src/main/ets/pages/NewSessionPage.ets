@@ -40,7 +40,6 @@ import { VoiceMicrophonePermission } from '../core/voice/VoiceCapture';
 import { VoiceDraftRange, VoicePageRun, VoiceRecoveryCallbacks } from '../core/voice/VoicePageRun';
 import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory, replaceVoiceHistory } from '../core/voice/VoiceDictionaryContext';
 import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
-import { ComposerDockBackdrop } from '../components/ComposerDockBackdrop';
 import { UiActionButton, UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
@@ -351,7 +350,6 @@ export struct NewSessionPageContent {
   /** 新建页待发送图片的全屏预览 URL（空 = 无预览）。 */
   @State previewImageUrl: string = '';
   @State private composerPickerViewport: number = 0;
-  @State private composerDockHeight: number = 0;
   composerHost: DraftComposerHost = new DraftComposerHost();
   private unregisterComposer?: () => void;
   @State contextSheetOpen: boolean = false;
@@ -4031,17 +4029,9 @@ export struct NewSessionPageContent {
               }) })
           }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
           this.greeting()
-          Stack({ alignContent: Alignment.Bottom }) {
-            ComposerDockBackdrop({ dockHeight: this.composerDockHeight, keyboardInset: this.paneKeyboardInset })
-            Column() {
-              if (!this.composerPickerOpen()) { this.worktreeOptions() }
-              Column() { this.composer() }
-                .width('100%')
-                .onAreaChange((_old: Area, area: Area) => {
-                  const height = Number(area.height);
-                  if (height > 0 && height !== this.composerDockHeight) this.composerDockHeight = height;
-                })
-            }.width('100%')
+          Column() {
+            if (!this.composerPickerOpen()) { this.worktreeOptions() }
+            this.composer()
           }
           .width('100%').clip(false).zIndex(3)
         }
@@ -4276,7 +4266,7 @@ export struct NewSessionPageContent {
             row.deviceId === this.selectedDeviceId)?.deviceName || this.selectedDeviceId.slice(0, 8) || this.taskCopy('v143_ui_usage_scope'), !this.creating && !this.incomingBusy && this.incomingDelivery === null)
         }.type(ButtonType.Capsule).buttonStyle(ButtonStyleMode.TEXTUAL).height(UI_TOUCH_TARGET_MIN)
           .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP }).margin({ right: UI_SPACE_INLINE })
-          .backgroundColor(Color.Transparent).attributeModifier(new FloatingGlass()).clip(true)
+          .attributeModifier(new FloatingGlass()).clip(true)
           .enabled(!this.creating && !this.incomingBusy && this.incomingDelivery === null).opacity(1)
           .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('device'))
         Button() {
@@ -4284,7 +4274,7 @@ export struct NewSessionPageContent {
             ? this.taskCopy('v138_chats') : this.projectDisplayTitle(this.workingDir, this.projectAliasRevision), !this.creating)
         }.type(ButtonType.Capsule).buttonStyle(ButtonStyleMode.TEXTUAL).height(UI_TOUCH_TARGET_MIN)
           .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP }).margin({ right: UI_SPACE_INLINE })
-          .backgroundColor(Color.Transparent).attributeModifier(new FloatingGlass()).clip(true)
+          .attributeModifier(new FloatingGlass()).clip(true)
           .enabled(!this.creating).opacity(1)
           .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('workspace'))
       }.width('100%')

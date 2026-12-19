@@ -72,12 +72,12 @@ Cindy 面向大众用户，让人以简单高效的方式用 AI 完成工作。�
   必须停止并交给用户在 DevEco Studio 中处理，不得自行修改签名配置。
 - 新增或修改 `apps/eno-harmony` 的界面、弹层、卡片或选中态前，必须先读
   `apps/eno-harmony/docs/harmony-ui-design.md` §3.3「材质与 Z 轴层级」，弹窗再读
-  `apps/eno-harmony/docs/overlay-standard.md`。普通页面与设置页为 L0（无玻璃、无投影，描边组 12vp）；
-  自绘弹层用 `UiPaneSheet` 的 L1 玻璃基座，弹层内分组用 L2 `GlassCard`／`UiListGroup`，卡内控件
-  为 L3 且不叠第四层；选中态用 12% 品牌色膜加勾选或描边；操作放页头，分组标题左对齐，
-  开关项用 Toggle、单选项行尾打勾。色值、几何与转场只取 `UiSurfaceTokens.ets`、
-  `UiSurfaceModifiers.ets`、`GlassCard.ets`，以现行模型选择器弹层为质感基准；不得在页面内
-  自写颜色、圆角、模糊或裸按钮布局。派活给其他 Agent 时须把这两份文档写进任务说明。
+  `apps/eno-harmony/docs/overlay-standard.md`。普通页面与设置页为 L0（无玻璃、无投影，描边组 12vp）。
+  玻璃统一使用五档系统材质（1 超薄、2 薄、3 常规、4 厚、5 超厚），各场景映射见 §3.3。
+  `UiPaneSheet` 底板用第 2 档。玻璃上层只用同档着色。选中态用 12% 品牌色膜加勾选或描边。
+  操作放页头，分组标题左对齐，开关用 Toggle，单选行尾打勾。色值、档位、几何与转场使用
+  `UiSurfaceTokens.ets` 和 `UiSurfaceModifiers.ets` 的共享定义，页面使用标准组件。
+  派活给其他 Agent 时须把这两份文档写进任务说明。
 - 只为检查界面而需要启动 Desktop 或 Mobile 模拟器、且不需要真实账号时，用 `--mock`
   免登录模拟数据启动。`--mock` 不阻止 Desktop 调用真实模型（会沿用本机命令行登录），只看
   界面时不要在里面发送消息；新增或修改模拟任务、`--mock` 行为前先读 `docs/dev-rules/ui-mock-data.md`。

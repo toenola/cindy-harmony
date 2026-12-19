@@ -1,15 +1,17 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { glassBackdrop, glassSurfaceShadow, glassSurfaceSheen, sheetSurfaceCorners, statusSurfaceBlur,
+import { glassBlurStyle, glassSurfaceShadow, sheetSurfaceCorners,
   surfaceContentOpacity, surfaceStateLayerOpacity } from '../main/ets/components/common/UiSurfaceModifiers';
+import { GlassLevel } from '../main/ets/components/common/UiSurfaceTokens';
 
 export default function uiSurfaceRecipesTests(): void {
   describe('uiSurfaceRecipes', (): void => {
-    it('only samples the background when the status surface is not already on the dock', 0, (): void => {
-      expect(statusSurfaceBlur('turn', false)).assertEqual(BlurStyle.COMPONENT_REGULAR);
-      expect(statusSurfaceBlur('recording', false)).assertEqual(BlurStyle.COMPONENT_REGULAR);
-      expect(statusSurfaceBlur('thinking', false)).assertEqual(BlurStyle.COMPONENT_THIN);
-      expect(statusSurfaceBlur('recording', true)).assertEqual(BlurStyle.NONE);
-      expect(statusSurfaceBlur('thinking', true)).assertEqual(BlurStyle.NONE);
+    it('maps the five grades to ArkUI and clears sampling when a surface has no grade', 0, (): void => {
+      expect(glassBlurStyle(GlassLevel.UltraThin)).assertEqual(BlurStyle.COMPONENT_ULTRA_THIN);
+      expect(glassBlurStyle(GlassLevel.Thin)).assertEqual(BlurStyle.COMPONENT_THIN);
+      expect(glassBlurStyle(GlassLevel.Regular)).assertEqual(BlurStyle.COMPONENT_REGULAR);
+      expect(glassBlurStyle(GlassLevel.Thick)).assertEqual(BlurStyle.COMPONENT_THICK);
+      expect(glassBlurStyle(GlassLevel.UltraThick)).assertEqual(BlurStyle.COMPONENT_ULTRA_THICK);
+      expect(glassBlurStyle()).assertEqual(BlurStyle.NONE);
     });
 
     it('uses one feedback layer and dims only disabled content', 0, (): void => {
@@ -21,15 +23,7 @@ export default function uiSurfaceRecipesTests(): void {
       expect(surfaceContentOpacity(false)).assertEqual(0.38);
     });
 
-    it('keeps the approved backdrop sampling and the flush bottom edge', 0, (): void => {
-      const sheet = glassBackdrop(true);
-      const chip = glassBackdrop(false);
-      expect(sheet.radius).assertEqual(30);
-      expect(sheet.saturation).assertEqual(1.6);
-      expect(sheet.color !== undefined).assertTrue();
-      expect(chip.radius).assertEqual(sheet.radius);
-      expect(chip.saturation).assertEqual(sheet.saturation);
-      expect(chip.color === undefined).assertTrue();
+    it('keeps the sheet bottom edge flush', 0, (): void => {
       const corners = sheetSurfaceCorners();
       expect(corners.topLeft).assertEqual(32);
       expect(corners.topRight).assertEqual(32);
@@ -37,9 +31,7 @@ export default function uiSurfaceRecipesTests(): void {
       expect(corners.bottomRight).assertEqual(0);
     });
 
-    it('preserves the individual sheen falloffs and matches shadow geometry across layers', 0, (): void => {
-      expect(glassSurfaceSheen(false).colors[1][1]).assertEqual(0.45);
-      expect(glassSurfaceSheen(true).colors[1][1]).assertEqual(0.6);
+    it('matches shadow geometry across layers', 0, (): void => {
       const sheet = glassSurfaceShadow(false);
       const chip = glassSurfaceShadow(true);
       expect(sheet.radius).assertEqual(24);

@@ -1,7 +1,7 @@
 import { UI_FONT_ACTION, UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
   UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
-import { LocalControl, surfaceSelectionFill } from './UiSurfaceModifiers';
-import { SHEET_DISABLED_OPACITY, SHEET_PRIMARY_ACTION_HEIGHT, SURFACE_DISABLED_CONTENT_OPACITY } from './UiSurfaceTokens';
+import { GlassMaterial, LocalControl, surfaceSelectionFill } from './UiSurfaceModifiers';
+import { FLOATING_GLASS_LEVEL, GlassLevel, SHEET_DISABLED_OPACITY, SHEET_PRIMARY_ACTION_HEIGHT, SURFACE_DISABLED_CONTENT_OPACITY } from './UiSurfaceTokens';
 import { uiAccessibleString } from './UiAccessibility';
 
 export enum UiActionKind {
@@ -110,7 +110,9 @@ export struct UiIconButton {
   @Prop loading: boolean = false;
   @Prop loadingLabel: ResourceStr = $r('app.string.v140_companion_create_loading');
   @Prop floating: boolean = false;
+  @Prop floatingUnderlay: GlassLevel | undefined = undefined;
   @Prop localGlass: boolean = false;
+  @Prop localGlassLevel: GlassLevel = FLOATING_GLASS_LEVEL;
   @Prop floatingSelected: boolean = false;
   @Prop faceText: string = '';
   @State private floatingPressed: boolean = false;
@@ -167,12 +169,12 @@ export struct UiIconButton {
         }
         .width(40).height(40).borderRadius(20)
         .border({ width: '1px', color: $r('app.color.floating_control_rim') })
-        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
+        .attributeModifier(new GlassMaterial(FLOATING_GLASS_LEVEL, this.floatingUnderlay))
         .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         .hitTestBehavior(HitTestMode.None)
       } else if (this.localGlass) {
         Stack({ alignContent: Alignment.Center }) {
-          Row().width(40).height(40).attributeModifier(new LocalControl(true, true))
+          Row().width(40).height(40).attributeModifier(new LocalControl(true, true, false, this.localGlassLevel))
           Column() { this.iconFace() }
             .opacity(!this.actionEnabled ? SURFACE_DISABLED_CONTENT_OPACITY : 1)
         }.width(40).height(40).hitTestBehavior(HitTestMode.None)

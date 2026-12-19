@@ -1567,7 +1567,7 @@ struct TaskListPage {
         device: this.projectFolderDevice,
         workdir: this.projectFolderRoot,
         registerBack: (handler): void => { this.projectFolderBack = handler; },
-        paneGlass: true,
+        paneGlass: true, onSheet: true,
         close: (): void => { this.projectFolderOpen = false; },
       })
     }

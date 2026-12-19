@@ -42,7 +42,7 @@ test('sheet cards share the L2 recipe and sheet builders do not declare opaque c
   assert.match(list, /new UiCardSurface\(this\.onGlass, this\.outlined\)/)
   assert.match(list, /this\.onGlass = cardIsOnGlass\(this\.getUIContext\(\), this\.surfaceId\)/)
   assert.match(list, /UiCard\(\{ inset: 0, outlined: this\.outlined \}\)/)
-  assert.match(style, /if \(this\.onGlass\) \{\s*target\.backgroundColor\(Color\.Transparent\);\s*new GlassCardStyle\(\)\.applyNormalAttribute\(target\);/)
+  assert.match(style, /if \(this\.onGlass\) \{\s*new GlassCardStyle\(\)\.applyNormalAttribute\(target\);/)
   assert.doesNotMatch(list, /\.backgroundColor\(\$r\('app\.color\.bg_card'\)\)/)
 
   const nativeScopes = new Map([
@@ -82,19 +82,81 @@ test('sheet cards share the L2 recipe and sheet builders do not declare opaque c
   }
 })
 
-test('drawer applies the floating composer tint and dock blur in both themes', () => {
-  const tokens = common('UiSurfaceTokens')
-  const modifier = common('UiSurfaceModifiers').split('export class DrawerSurface')[1].split('\n}')[0]
-  const apply = Function('$r', 'glassSurfaceShadow', 'glassRim', stripTypeScriptTypes(
-    tokens.match(/^export const (?:COMPOSER_DOCK_BLUR_RADIUS|GLASS_RIM_WIDTH|UI_RADIUS_SHEET_TOP) = .*$/gm)
-      .join('\n').replaceAll('export ', '') + '\nclass Drawer' + modifier.replace(' implements AttributeModifier<CommonAttribute>', '') +
-      '\n}') + ';return new Drawer()')(key => key.split('.').pop(), () => 'shadow', () => 'rim')
+const blurNames = ['COMPONENT_ULTRA_THIN', 'COMPONENT_THIN', 'COMPONENT_REGULAR', 'COMPONENT_THICK', 'COMPONENT_ULTRA_THICK']
+const BlurStyle = Object.fromEntries([...blurNames, 'NONE'].map(name => [name, name]))
+const tokens = common('UiSurfaceTokens')
+const levels = tokens.slice(tokens.indexOf('export enum GlassLevel'), tokens.indexOf('export const UI_MOTION_FEEDBACK_MS'))
+const geometry = tokens.match(/^export const (?:GLASS_[A-Z_]+|UI_RADIUS_(?:CONTENT|CARD|NONE|PILL|CAPSULE|SHEET_TOP)|LOCAL_STATUS_BORDER_WIDTH|STATUS_CAPSULE_BORDER_WIDTH) = .*$/gm)
+const modifiers = common('UiSurfaceModifiers').replace(/^import [\s\S]+?from .*;\n/gm, '')
+const { GlassLevel, GlassMaterial, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, LocalControl, StatusSurface, glassTint } =
+  Function('$r', 'Color', 'BlurStyle', 'ThemeColorMode', 'AdaptiveColor', 'GradientDirection',
+    stripTypeScriptTypes([levels, ...geometry, modifiers].join('\n').replace(/^export /gm, ''), { mode: 'transform' }) +
+    '\nreturn { GlassLevel, GlassMaterial, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, LocalControl, StatusSurface, glassTint }')(
+    key => key.split('.').pop(), { Transparent: 'transparent' }, BlurStyle, { SYSTEM: 'system' }, { DEFAULT: 'default' }, { Bottom: 'bottom' })
+
+function attributes(modifier) {
   const result = {}
-  apply.applyNormalAttribute(new Proxy({}, {get: (_, key) => value => { result[key] = value }}))
-  assert.equal(result.backdropBlur, 16)
-  assert.equal(result.shadow, 'shadow')
-  for (const [mode, tint] of [['base', '#99FFFFFF'], ['dark', '#88353538']]) {
-    const colors = JSON.parse(source('../resources/' + mode + '/element/color.json')).color
-    assert.equal(colors.find(color => color.name === result.backgroundColor).value, tint)
+  modifier.applyNormalAttribute(new Proxy({}, { get: (_, key) => (...values) => { result[key] = values } }))
+  return result
+}
+
+test('all five glass grades use the system theme and supply their matching light and dark tints', () => {
+  for (const [index, level] of [GlassLevel.UltraThin, GlassLevel.Thin, GlassLevel.Regular, GlassLevel.Thick, GlassLevel.UltraThick].entries()) {
+    assert.deepEqual(attributes(new GlassMaterial(level)), {
+      backgroundBlurStyle: [blurNames[index], { colorMode: 'system', adaptiveColor: 'default' }],
+    })
+  }
+  for (const [mode, expected] of [
+    ['base', ['#19FFFFFF', '#66FFFFFF', '#99FFFFFF', '#CCF1F3F5', '#E5FFFFFF']],
+    ['dark', ['#19000000', '#33000000', '#66000000', '#66000000', '#E52E3033']],
+  ]) {
+    const colors = new Map(JSON.parse(source('../resources/' + mode + '/element/color.json')).color.map(row => [row.name, row.value]))
+    assert.deepEqual([GlassLevel.UltraThin, GlassLevel.Thin, GlassLevel.Regular, GlassLevel.Thick, GlassLevel.UltraThick]
+      .map(level => colors.get(glassTint(level))), expected)
+  }
+})
+
+test('each independent surface applies its glass grade without a second tint or blur', () => {
+  for (const [modifier, level] of [
+    [new SheetBase(), GlassLevel.Thin], [new DrawerSurface(), GlassLevel.Regular], [new FloatingGlass(), GlassLevel.Regular],
+    [new StatusSurface('recording'), GlassLevel.Regular], [new StatusSurface('turn'), GlassLevel.Thick],
+    [new StatusSurface('thinking'), GlassLevel.UltraThick], [new StatusSurface('voiceRecording'), GlassLevel.UltraThick],
+  ]) {
+    const props = attributes(modifier)
+    assert.equal(props.backgroundBlurStyle[0], blurNames[level - 1])
+    for (const key of ['backgroundColor', 'backdropBlur', 'backgroundEffect', 'linearGradient']) {
+      assert.ok(!(key in props), modifier.constructor.name + ' · ' + key)
+    }
+  }
+})
+
+test('glass content layers use their underlay tint without sampling the background again', () => {
+  for (const [modifier, level] of [
+    [new GlassCardStyle(), GlassLevel.Thin], [new LocalControl(true), GlassLevel.Thin],
+    [new LocalControl(true, true, false, GlassLevel.Regular), GlassLevel.Regular],
+    [new GlassMaterial(GlassLevel.Regular, GlassLevel.Regular), GlassLevel.Regular],
+    [new FloatingGlass(GlassLevel.Thin), GlassLevel.Thin],
+    [new StatusSurface('voiceRecording', GlassLevel.Thin), GlassLevel.Thin],
+    [new StatusSurface('thinking', GlassLevel.Regular), GlassLevel.Regular],
+  ]) {
+    const props = attributes(modifier)
+    assert.equal(props.backgroundColor[0], glassTint(level))
+    assert.ok(!props.backgroundBlurStyle || props.backgroundBlurStyle[0] === 'NONE')
+    assert.ok(!props.backgroundEffect && !props.backdropBlur)
+  }
+  const card = attributes(new GlassCardStyle())
+  assert.ok(card.linearGradient && card.border && card.shadow)
+  assert.equal(card.linearGradient[0].colors[1][1], 0.45)
+})
+
+test('application surfaces share one blur entry and contain no legacy backdrops or tint tokens', () => {
+  const obsolete = /ComposerDockBackdrop|COMPOSER_DOCK_BLUR_RADIUS|UI_GLASS_(?:BLUR_RADIUS|SATURATION)|composer_dock_capsule|glass_l[12]_|glass_l3_control_tint|glass_drawer_tint/
+  for (const path of readdirSync(root, { recursive: true }).filter(path => path.endsWith('.ets'))) {
+    assert.doesNotMatch(source(path), obsolete, path)
+    assert.doesNotMatch(source(path), /\.(?:backgroundEffect|backdropBlur)\(/, path)
+    if (path !== 'components/common/UiSurfaceModifiers.ets') assert.doesNotMatch(source(path), /\.backgroundBlurStyle\(/, path)
+  }
+  for (const mode of ['base', 'dark']) {
+    assert.doesNotMatch(source('../resources/' + mode + '/element/color.json'), obsolete)
   }
 })

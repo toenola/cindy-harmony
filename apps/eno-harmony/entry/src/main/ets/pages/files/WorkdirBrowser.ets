@@ -1,6 +1,6 @@
-import { SURFACE_GRID_GAP, SURFACE_LIST_DIVIDER_END } from '../../components/common/UiSurfaceTokens';
+import { FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_GRID_GAP, SURFACE_LIST_DIVIDER_END } from '../../components/common/UiSurfaceTokens';
 import { GlassCard } from '../../components/common/GlassCard';
-import { FloatingGlass, StatusSurface } from '../../components/common/UiSurfaceModifiers';
+import { FloatingGlass } from '../../components/common/UiSurfaceModifiers';
 import { statusBarForeground } from '../../core/SystemBarAppearance';
 import { UI_COLOR_MODE_STORAGE_KEY } from '../../components/UiKit';
 import { BlurStrategy, HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
@@ -8,7 +8,7 @@ import { KeyCode } from '@kit.InputKit';
 import { UiActionButton, UiIconButton } from '../../components/common/UiActions';
 import { UiCard } from '../../components/common/UiList';
 import { image } from '@kit.ImageKit';
-import { SymbolGlyphModifier, LengthMetrics, window, uiMaterial } from '@kit.ArkUI';
+import { SymbolGlyphModifier, LengthMetrics, window } from '@kit.ArkUI';
 import { WorkdirAnnotation } from './WorkdirAnnotation';
 import { WorkdirModelLease, stageWorkdirModel } from '../../core/files/WorkdirModel';
 import { WorkdirModelView } from './WorkdirModelView';
@@ -110,6 +110,7 @@ struct WorkdirTitle {
 @Component
 export struct WorkdirBrowser {
   @Prop paneGlass: boolean = false;
+  @Prop onSheet: boolean = false;
   @Prop panelEmbedded: boolean = false;
   @Prop device: string = '';
   @Prop workdir: string = '';
@@ -1221,7 +1222,7 @@ export struct WorkdirBrowser {
   header() {
     Row() {
       if (!this.panelEmbedded || this.showPanelBack || !this.atRoot()) {
-        UiIconButton({ label: !this.panelEmbedded && this.atRoot() ? '关闭' : '返回', floating: this.panelEmbedded,
+        UiIconButton({ label: !this.panelEmbedded && this.atRoot() ? '关闭' : '返回', floating: this.panelEmbedded, floatingUnderlay: FLOATING_GLASS_LEVEL,
           glyph: !this.panelEmbedded && this.atRoot() ? $r('sys.symbol.xmark') : $r('sys.symbol.chevron_left'),
           onAction: () => this.back() })
           .margin({ right: this.panelEmbedded ? UI_SPACE_INLINE : 0 })
@@ -1263,9 +1264,9 @@ export struct WorkdirBrowser {
       Row() {
         if (this.preview === null && !this.drawing) {
           Row() {
-            UiIconButton({ label: '搜索', floating: this.panelEmbedded, glyph: $r('sys.symbol.magnifyingglass'),
+            UiIconButton({ label: '搜索', floating: this.panelEmbedded, floatingUnderlay: FLOATING_GLASS_LEVEL, glyph: $r('sys.symbol.magnifyingglass'),
               onAction: (): void => { this.searching = !this.searching; this.search(); } })
-            UiIconButton({ label: '更多', floating: this.panelEmbedded, glyph: $r('sys.symbol.more'),
+            UiIconButton({ label: '更多', floating: this.panelEmbedded, floatingUnderlay: FLOATING_GLASS_LEVEL, glyph: $r('sys.symbol.more'),
               onAction: (): void => {
                 uiOverlayTrace('workdir-more', 'open');
                 this.headerMenu = 'more';
@@ -1400,7 +1401,7 @@ export struct WorkdirBrowser {
               this.entries.filter((row: WorkdirEntry): boolean => !row.folder).length + ' 个文件')
               .fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
               .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
-              .attributeModifier(uiMaterial.isImmersiveMaterialSupported() ? new FloatingGlass() : new StatusSurface('turn'))
+              .attributeModifier(new FloatingGlass(this.onSheet ? SHEET_GLASS_LEVEL : undefined))
               .margin({ bottom: UI_SPACE_INLINE + this.listingBottom() })
               .hitTestBehavior(HitTestMode.None)
               .onAreaChange((_old: Area, next: Area): void => { this.statsHeight = Number(next.height); })
