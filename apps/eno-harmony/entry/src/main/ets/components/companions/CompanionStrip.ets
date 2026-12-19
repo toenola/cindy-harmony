@@ -1,3 +1,8 @@
+import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
+import { uiToast } from '../common/UiOverlay';
+import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
+import { BotGroupDuoAvatar } from './BotGroupDuoAvatar';
+import { HomeGroupBadge } from './HomeGroupBadge';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
@@ -39,7 +44,11 @@ interface CompanionCellBinding {
 
 @Component
 export struct CompanionStrip {
+  @StorageProp(PIN_REVISION) private groupPinRevision: number = 0;
   @Prop keys: string[] = [];
+  @Prop groups: Map<string, HomeGroupRow> = new Map();
+  @Prop identities: TeammateRosterEntry[] = [];
+  openGroup: (group: HomeGroupRow) => void = (_group: HomeGroupRow): void => {};
   @Prop byKey: Map<string, TeammateRosterEntry> = new Map();
   private buildEvaluations: number = 0;
   private buildInputMs: number = 0;
@@ -114,11 +123,39 @@ export struct CompanionStrip {
     .onClick((): void => this.open($$.row))
   }
 
+  @Builder
+  groupPinMenu(group: HomeGroupRow) {
+    Menu() {
+      MenuItem({ content: this.groupPinRevision >= 0 && conversationPins.time(group.id, group.deviceId)
+        ? $r('app.string.link162_unpin') : $r('app.string.link162_pin') }).onClick(() => {
+        void conversationPins.toggle(group.id, group.deviceId).catch((): void => {
+          uiToast(this.getUIContext(), $r('app.string.link162_pinFailed'));
+        });
+      })
+    }
+  }
+
+  @Builder
+  groupCell(group: HomeGroupRow) {
+    Column({ space: 5 }) {
+      Stack({ alignContent: Alignment.TopEnd }) {
+        BotGroupDuoAvatar({ group: group, strip: true, identities: this.identities })
+        HomeGroupBadge({ group: group })
+      }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
+      Text(group.title).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_primary'))
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').textAlign(TextAlign.Center)
+    }.width(this.tileWidthVp()).flexShrink(0).padding({ top: 4, bottom: 4 })
+      .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT).focusable(true)
+      .bindContextMenu(this.groupPinMenu(group), ResponseType.LongPress)
+      .onClick(() => this.openGroup(group))
+  }
+
   build() {
     Scroll() {
       Row({ space: 8 }) {
         ForEach(this.renderKeys(), (key: string) => {
           if (this.byKey.has(key)) this.cell({ row: this.byKey.get(key) as TeammateRosterEntry }, key)
+          else if (this.groups.has(key)) this.groupCell(this.groups.get(key) as HomeGroupRow)
         }, (key: string): string => key)
       }.justifyContent(FlexAlign.Start).alignItems(VerticalAlign.Top).padding({ left: 16, right: 16 })
     }.width('100%').align(Alignment.Start).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)

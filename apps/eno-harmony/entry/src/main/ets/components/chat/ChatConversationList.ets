@@ -1,3 +1,7 @@
+import { TeammateAvatar } from '../TeammateAvatar';
+import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
+import { BotGroupDuoAvatar } from '../companions/BotGroupDuoAvatar';
+import { HomeGroupBadge } from '../companions/HomeGroupBadge';
 import { uiToast } from '../common/UiOverlay';
 import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
 import { UiEmptyState } from '../common/UiStatus';
@@ -15,6 +19,11 @@ const CHAT_AVATAR_DIAMETER = UI_TOUCH_TARGET_MIN;
 export struct ChatConversationList {
   @StorageProp(PIN_REVISION) pinRevision: number = 0;
   @Prop showEmpty: boolean = false;
+  @Prop homeDirectory: boolean = false;
+  @Prop groups: HomeGroupRow[] = [];
+  @Prop directoryKeys: string[] = [];
+  @Prop directoryCompanions: Map<string, TeammateRosterEntry> = new Map();
+  onOpenHomeGroup: (group: HomeGroupRow) => void = (_group: HomeGroupRow): void => {};
   @Prop rooms: ChatRoom[] = [];
   @Prop actors: ChatActor[] = [];
   @Prop localCompanions: TeammateRosterEntry[] = [];
@@ -52,8 +61,34 @@ export struct ChatConversationList {
     }
   }
   private visibleRows(): ChatListRow[] {
+    if (this.homeDirectory) return [];
     return chatListRows(this.actors, this.rooms, this.summaries, this.query, this.localCompanions)
       .sort((a: ChatListRow, b: ChatListRow): number => this.pinned(b) - this.pinned(a));
+  }
+
+  private matches(title: string, subtitle: string): boolean {
+    return (title + ' ' + subtitle).normalize('NFKC').toLowerCase().includes(this.query.normalize('NFKC').trim().toLowerCase());
+  }
+
+  private visibleDirectoryKeys(): string[] {
+    return this.directoryKeys.filter((key: string): boolean => {
+      const companion = this.directoryCompanions.get(key);
+      if (companion) return this.matches(companion.name, '');
+      const group = this.groups.find((row: HomeGroupRow): boolean => row.key() === key);
+      return !!group && this.matches(group.title, group.subtitle);
+    });
+  }
+
+  @Builder
+  directoryCompanion(row: TeammateRosterEntry) {
+    if (this.matches(row.name, '')) {
+      Row({ space: UI_SPACE_GROUP }) {
+        TeammateAvatar({ teammate: row, diameter: CHAT_AVATAR_DIAMETER })
+        Text(row.name).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+      }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding(UI_SPACE_PAGE)
+        .focusable(true).onClick(() => this.onLocalCompanion(row))
+    }
   }
 
   build() {
@@ -66,6 +101,18 @@ export struct ChatConversationList {
       List() {
         if (this.showEmpty && this.visibleRows().length === 0) {
           ListItem() { UiEmptyState({ heading: this.labels.empty }) }
+        }
+        if (this.homeDirectory) {
+          ForEach(this.visibleDirectoryKeys(), (key: string) => {
+            ListItem() {
+              if (this.directoryCompanions.has(key)) {
+                this.directoryCompanion(this.directoryCompanions.get(key) as TeammateRosterEntry)
+              } else {
+                HomeGroupListRow({ group: this.groups.find((row: HomeGroupRow): boolean => row.key() === key) as HomeGroupRow,
+                  identities: this.localCompanions, onOpen: this.onOpenHomeGroup })
+              }
+            }
+          }, (key: string): string => key)
         }
         ForEach(this.visibleRows(), (row: ChatListRow) => {
           ListItem() {
@@ -100,5 +147,28 @@ export struct ChatConversationList {
       }.layoutWeight(1).width('100%').scrollBar(BarState.Off)
       .divider({ strokeWidth: 0.5, color: $r('app.color.border'), startMargin: 72, endMargin: 16 })
     }.width('100%').height('100%').backgroundColor(Color.Transparent)
+  }
+}
+
+@Component
+export struct HomeGroupListRow {
+  @Prop group: HomeGroupRow = new HomeGroupRow();
+  @Prop identities: TeammateRosterEntry[] = [];
+  onOpen: (group: HomeGroupRow) => void = (_group: HomeGroupRow): void => {};
+
+  build() {
+    Row({ space: UI_SPACE_GROUP }) {
+      BotGroupDuoAvatar({ group: this.group, identities: this.identities })
+      Column({ space: UI_SPACE_TIGHT }) {
+        Text(this.group.title).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.group.subtitle) {
+          Text(this.group.subtitle).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      HomeGroupBadge({ group: this.group })
+    }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
+      .focusable(true).onClick(() => this.onOpen(this.group))
   }
 }

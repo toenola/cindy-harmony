@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "v165_partners_and_groups", "value": "パートナーとグループチャット"},
     {"name": "v163_switch_panel", "value": "パネルを切り替える"},
     {"name": "v163_panel", "value": "サイドパネル"},
     {"name": "v162_push_key", "value": "プッシュサービスの公開鍵"},

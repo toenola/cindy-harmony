@@ -75,6 +75,8 @@ export struct TeammateAvatar {
   }
 
   private imageSource(): ResourceStr {
+    const avatar = this.teammate.avatarValue;
+    if (this.teammate.avatarKind === 'image' && /^https:\/\/[^/@\s]+\/[^\s]*$/i.test(avatar)) return avatar;
     return this.source || this.preset() || '';
   }
 

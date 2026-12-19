@@ -1,3 +1,4 @@
+import { HomeGroupRow } from '../core/chat/HomeGroupRows';
 import { WorkdirDownload } from '../core/files/WorkdirDownload';
 import { attachmentPreviewKind } from '../core/chat/groupCards';
 import { AutomationsPanel } from './AutomationsPanel';
@@ -41,6 +42,8 @@ export class HomeModuleRequest {
   sessionId: string = '';
   invitation: string = '';
   groupId: string = '';
+  cloudRoomId: string = '';
+  homeDirectory: boolean = false;
   projectKey: string = '';
   title: string = '';
   create: boolean = false;
@@ -51,6 +54,9 @@ export class HomeModuleRequest {
 /** Native detail content; parent owns the same single node across folding changes. */
 @Component
 export struct HomeModulePanel {
+  @Prop homeGroups: HomeGroupRow[] = [];
+  @Prop directoryKeys: string[] = [];
+  @Prop directoryCompanions: Map<string, TeammateRosterEntry> = new Map();
   @Prop @Watch('configure') request: HomeModuleRequest = new HomeModuleRequest();
   registerBack: (handler: (() => boolean) | undefined) => void = () => {};
   onClose: () => void = (): void => {};
@@ -151,7 +157,8 @@ export struct HomeModulePanel {
     try {
       const store = await services.cloudChat.prepare(); if (!current()) return;
       this.cloud = store; this.chatReady = true;
-      await store.loadConversations(); if (current()) this.revision++;
+      if (!this.request.homeDirectory && !this.request.groupId && !this.request.cloudRoomId) await store.loadConversations();
+      if (current()) this.revision++;
     } catch (_error) { if (current()) this.error = this.copy('unavailable'); }
   }
   private async exportAttachment(url: string, name: string, current: () => boolean): Promise<void> {
@@ -311,7 +318,9 @@ export struct HomeModulePanel {
         foreground: this.foreground, locale: this.locale, region: AppConfig.region, realm: AppConfig.region,
         chatBaseUrl: AppConfig.chatApiBaseUrl, shareBaseUrl: AppConfig.shareBaseUrl, ossBaseUrl: AppConfig.ossApiBaseUrl,
         initialInvitation: this.request.invitation, title: this.request.title || this.copy('chat'),
-        initialCreate: this.request.createToken, initialGroupId: this.request.groupId,
+        initialCreate: this.request.createToken, initialGroupId: this.request.groupId, initialCloudRoomId: this.request.cloudRoomId,
+        homeDirectory: this.request.homeDirectory, homeGroups: this.homeGroups, directoryKeys: this.directoryKeys,
+        directoryCompanions: this.directoryCompanions, registerBack: this.registerBack,
         localCompanions: this.localCompanions, onLocalCompanion: this.onLocalCompanion,
         deviceName: (device: string): string => AppServices.instance.tasks.getDeviceName(device),
         canControlDevice: (device: string): boolean => AppServices.instance.tasks.deviceList.some((row): boolean => row.deviceId === device && row.remoteControlEnabled),

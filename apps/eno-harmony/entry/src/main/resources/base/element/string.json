@@ -1408,6 +1408,7 @@
     {"name": "workdir_show_ignored_dirs", "value": "显示被忽略的目录"},
     {"name": "workdir_show_ignored_dirs_unsupported", "value": "对方设备的 Cindy 版本过旧，暂不支持显示被忽略的目录"},
     {"name": "v138_collaboration_mode", "value": "协同模式"},
+    {"name": "v165_partners_and_groups", "value": "伙伴与群聊"},
     {"name": "home_companion_expand", "value": "展开伙伴列表"},
     {"name": "home_companion_compact", "value": "收起为紧凑模式"},
     {"name": "composer_attachment_draft_interrupted", "value": "有附件未上传完成，请重新添加。"},
