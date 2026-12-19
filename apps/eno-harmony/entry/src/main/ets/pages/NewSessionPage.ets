@@ -1,3 +1,4 @@
+import { DrawerGesture } from '../components/common/TaskDrawer';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ComposerInputSession } from '../core/messages/ComposerInputSession';
 import { BackgroundUpload } from '../core/attachments/BackgroundUpload';
@@ -4043,6 +4044,9 @@ export struct NewSessionPageContent {
             }.width('100%')
           }
           .width('100%').clip(false).zIndex(3)
+          .onTouch((event: TouchEvent) => {
+            if (this.onOpenList) DrawerGesture.reserve(event);
+          })
         }
         .width('100%')
         .height('100%')
@@ -4130,6 +4134,11 @@ export struct NewSessionPageContent {
     .padding({ bottom: this.paneKeyboardInset })
     .backgroundColor($r('app.color.task_detail_surface'))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    .onTouch((event: TouchEvent) => {
+      if (this.onOpenList && (this.composerPickerOpen() || this.contextSheetOpen || this.collabForm || this.previewImageUrl)) {
+        DrawerGesture.reserve(event);
+      }
+    })
     .bindSheet($$this.contextSheetOpen, this.contextSheet(), {
       detents: this.contextSheetPage === 'model'
         ? [420] : [SheetSize.MEDIUM, SheetSize.LARGE],
