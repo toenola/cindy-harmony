@@ -179,6 +179,7 @@ export class TaskStore {
     }
     return ready;
   }
+  restoredListSnapshot: boolean = false;
   private cachedDeviceIds: Set<string> = new Set();
   private connectionDeviceEvidence: Set<string> = new Set();
   private orcaWorkerActivityHosts: Set<string> = new Set();
@@ -502,7 +503,8 @@ export class TaskStore {
       this.sessionsByDevice.set(device.deviceId, cached.sessions.slice());
       this.cachedDeviceIds.add(device.deviceId);
     }
-    if (this.cachedDeviceIds.size > 0) this.notify();
+    this.restoredListSnapshot = this.cachedDeviceIds.size > 0;
+    if (this.restoredListSnapshot) this.notify();
   }
 
   /** 显式登出时同时清掉内存镜像，防止下一账号看到上一账号的 last-known 列表。 */
@@ -514,6 +516,7 @@ export class TaskStore {
     this.sourceDeviceNames.clear();
     this.messageSourceDirectoryLoaded = false;
     this.loadedDevices.clear();
+    this.restoredListSnapshot = false;
     this.sessionsByDevice.clear();
     this.retainedDetailKey = '';
     this.botSessionDetails.clear();
@@ -660,6 +663,12 @@ export class TaskStore {
       sessions.sort(sortSessionsByUpdatedAt);
       this.applyPendingActivity(deviceId, sessions);
       for (const session of sessions) this.reconcileErrorTurn(deviceId, session);
+      if (result.length < limit && this.retainedDetailKey) {
+        const retained = previous.find((row: RemoteSession): boolean => deviceId + ':' + row.id === this.retainedDetailKey);
+        if (retained && !sessions.some((row: RemoteSession): boolean => row.id === retained.id)) {
+          this.onSessionUnavailable?.(deviceId, retained.id);
+        }
+      }
       this.loadedDevices.add(deviceId);
       this.sessionsByDevice.set(deviceId, sessions);
       const leads = sessions.filter((session: RemoteSession): boolean => session.status === 'active' && session.orcaRole === 'lead')

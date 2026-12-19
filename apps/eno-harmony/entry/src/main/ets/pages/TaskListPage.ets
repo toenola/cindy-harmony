@@ -904,6 +904,7 @@ struct TaskListPage {
         this.updateKeyboardAvoidance();
       }
     }
+    const restoreOnFirstLoad = !app.tasks.restoredListSnapshot && this.helloVisible();
     const visit = this.selectedMessageRevision;
     const reconcile = async (): Promise<void> => {
       this.restoreOnOnline = undefined;
@@ -919,7 +920,7 @@ struct TaskListPage {
       if ((!device && loaded) || session?.status === 'archived' || session?.status === 'deleted') {
         app.taskListPreferences.rememberView(owner, '', '');
         if (this.passiveRestore) this.setSelectedTask('', '', '');
-      } else if (session?.status === 'active' && !this.helloTouched && this.helloVisible()) {
+      } else if (restoreOnFirstLoad && session?.status === 'active' && !this.helloTouched && this.helloVisible()) {
         this.setSelectedTask(last[0], last[1], '', undefined, true);
       }
     };
@@ -957,6 +958,11 @@ struct TaskListPage {
       return;
     }
     if (selected && this.modeSelectionKey === selected.key) return;
+    if (!selected && this.passiveRestore) {
+      const app = AppServices.instance;
+      const last = app.taskListPreferences.read().lastViewed.get(app.auth.cacheAccountId);
+      if (last && last[0] === this.selectedSessionDeviceId && last[1] === this.selectedSessionId) return;
+    }
     this.setSelectedTask('', '', '');
   }
 

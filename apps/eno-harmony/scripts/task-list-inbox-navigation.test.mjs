@@ -294,7 +294,7 @@ test('stopped startup opens the cached task as soon as the snapshot arrives with
   assert.equal(page.selectedTaskKey(),'B:last')
   page.entries=[]
   page.ensureWideSelection()
-  assert.equal(page.helloVisible(),true)
+  assert.equal(page.selectedTaskKey(),'B:last')
   assert.deepEqual(prefs.read().lastViewed.get('user'),['B','last'])
 })
 
@@ -302,6 +302,7 @@ test('a full authoritative list drops a missing selected task and a confirmed ar
   for(const result of [[],[{id:'last',status:'archived',updatedAt:'2026'}]]) {
     const {page,app,prefs}=homeStartup()
     const tasks=app.tasks=new Tasks()
+    tasks.onSessionUnavailable=()=>prefs.rememberView('user','','')
     tasks.upsertSession('B',{id:'last',status:'active',updatedAt:'2025'})
     tasks.client={connectionIdentity:()=>1,invoke:async()=>({payload:{ok:true,result}})}
     tasks.refreshActiveSessions=async()=>{}
@@ -510,4 +511,17 @@ test('cold splash times out across routes and signed-out startup goes directly t
   assert.deepEqual(routes,['pages/LoginPage'])
   assert.deepEqual(phases,['waiting','done'])
   assert.equal(timers.size,0)
+})
+
+test('a local snapshot keeps Hello when its missing last session arrives after splash release',async()=>{
+  const {app,page,prefs}=homeStartup()
+  prefs.rememberView('user','B','last')
+  app.tasks.restoredListSnapshot=true
+  const missing=page.entries.pop()
+  app.client.getStatus=()=> 'connecting'
+  await page.restoreLastView()
+  page.entries.push(missing)
+  await page.restoreOnOnline()
+  assert.equal(page.helloVisible(),true)
+  assert.deepEqual(prefs.read().lastViewed.get('user'),['B','last'])
 })
