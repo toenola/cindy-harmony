@@ -42,6 +42,7 @@ export { ComposerImage } from '../core/attachments/ComposerAttachmentItems';
 /** Keep input chrome and its replacement panel on the same corner radius. */
 const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in TaskListPage.
 const COMPOSER_HORIZONTAL_PADDING = 12;
+const COMPOSER_MODEL_BORDER = 1;
 const COMPOSER_SURFACE_RADIUS = COMPOSER_COLLAPSED_HEIGHT / 2;
 
 export function composerPermissionSymbol(mode: string): Resource {
@@ -449,23 +450,7 @@ export struct ConversationComposer {
   /** 大字号时省略胶囊文案，保留引擎图标及完整读屏名称。 */
   @Builder
   composerModelButton(iconOnly: boolean = false, collapsed: boolean = false) {
-    if (iconOnly || getSystemFontSizeScale() >= COMPOSER_MODEL_ICON_ONLY_FONT_SCALE) {
-      this.composerModelSingleButton(true)
-    } else {
-      Row() {
-        this.composerModelSingleButton(false, collapsed)
-      }
-      .background(this.composerPillCapsule(), { align: Alignment.Center })
-    }
-  }
-
-  @Builder
-  composerPillCapsule() {
-    Column()
-      .width('100%')
-      .height(34)
-      .borderRadius(UI_RADIUS_PILL)
-      .border({ width: 1, color: $r('app.color.border') })
+    this.composerModelSingleButton(iconOnly || getSystemFontSizeScale() >= COMPOSER_MODEL_ICON_ONLY_FONT_SCALE, collapsed)
   }
 
   private collapsedAdjacentButtons(): number {
@@ -503,13 +488,21 @@ export struct ConversationComposer {
             .fontSize(COMPOSER_MODEL_CHEVRON_WIDTH)
             .fontColor([$r('app.color.text_tertiary')])
         }
-      }.alignItems(VerticalAlign.Center)
+      }
+      .alignItems(VerticalAlign.Center)
+      .height(34)
+      .padding({
+        left: iconOnly ? 0 : COMPOSER_MODEL_LEFT_PADDING - COMPOSER_MODEL_BORDER,
+        right: iconOnly ? 0 : COMPOSER_MODEL_SINGLE_RIGHT_PADDING - COMPOSER_MODEL_BORDER,
+      })
+      .borderRadius(UI_RADIUS_PILL)
+      .border({ width: iconOnly ? 0 : COMPOSER_MODEL_BORDER, color: $r('app.color.border') })
     }
     .type(ButtonType.Normal)
     .buttonStyle(ButtonStyleMode.TEXTUAL)
     .height(UI_TOUCH_TARGET_MIN)
     .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, maxWidth: uiScaledMaxWidth(208, 300) })
-    .padding({ left: COMPOSER_MODEL_LEFT_PADDING, right: COMPOSER_MODEL_SINGLE_RIGHT_PADDING })
+    .padding(iconOnly ? { left: COMPOSER_MODEL_LEFT_PADDING, right: COMPOSER_MODEL_SINGLE_RIGHT_PADDING } : 0)
     .borderRadius(UI_RADIUS_PILL)
     .backgroundColor(Color.Transparent)
     .enabled(this.modelControlsEnabled())
