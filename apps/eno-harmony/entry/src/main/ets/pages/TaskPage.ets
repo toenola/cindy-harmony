@@ -162,7 +162,7 @@ import { ComposerPillChoice, RememberedRowSpeed, composerPillChoices, modelRowEf
   rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
 import {
   MODEL_SOURCE_ALL, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource, filterPluginsBySource,
-  modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
+  addReceivedShareTiles, modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
 } from '../core/model-routing/ModelSourceRail';
 import { ModelQuotaPresentation } from '../core/messages/ModelQuotaPool';
 import { ModelQuotaBar } from '../components/model-picker/ModelQuotaBar';
@@ -2996,7 +2996,7 @@ export struct TaskPageContent {
       await this.loadPendingAgentSwitchIntent();
       if (generation !== this.composerCapabilitiesGeneration || owner !== AppServices.instance.moduleScope) return;
       // Agent 已在其他电脑（或挂着换过去的意图）时，按那台的目录显示当前模型。
-      this.refreshRemoteAgentCatalogs(false);
+      this.refreshRemoteAgentCatalogs(this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model'));
       if (this.session()?.permissionMode === 'plan') {
         let rememberedSupported = false;
         for (let i = 0; i < this.permissionOptions.length; i++) {
@@ -3068,6 +3068,7 @@ export struct TaskPageContent {
   private agentLocationMovable(): boolean {
     return !AppServices.instance.isSharedTaskPeer(this.deviceId)
       && supportsAgentRelocation(this.session(), this.sessionAgentSwitchSupported, this.remoteAgentLocationSupported
+        || AppServices.instance.remoteAgentCatalogs.receivedSupported(this.deviceId)
         || (this.currentAgentDeviceId() !== null && isPluginEngineSession(this.composerEngineKind(), this.composerEngineProvider())),
         this.orcaRelocationSupported, this.remoteWorkerRelocationSupported);
   }
@@ -3090,7 +3091,13 @@ export struct TaskPageContent {
         .filter((device: RemoteAgentDevice): boolean => listAll || keep.indexOf(device.deviceId) >= 0)
       : [];
     this.remoteAgentDevices = devices;
-    AppServices.instance.remoteAgentCatalogs.refresh(devices);
+    const app = AppServices.instance;
+    app.remoteAgentCatalogs.refresh(devices);
+    if (!app.isSharedTaskPeer(this.deviceId) && !this.deviceDisabled && this.catalogPeerOnline !== false
+      && app.client.getStatus() === 'online' && ((next !== current && next?.startsWith('share:'))
+        || (pickerOpen && (this.canSwitchSessionAgent() || keep.some((id: string) => id.startsWith('share:')))))) {
+      void app.remoteAgentCatalogs.refreshReceived(this.deviceId);
+    }
     this.syncRemoteAgentCatalogs();
   }
 
@@ -3113,6 +3120,16 @@ export struct TaskPageContent {
 
   private syncRemoteAgentCatalogs(): void {
     this.remoteAgentCatalogList = AppServices.instance.remoteAgentCatalogs.catalogs(this.remoteAgentDevices);
+    if (!AppServices.instance.isSharedTaskPeer(this.deviceId)) {
+      const keep: string[] = [this.currentAgentDeviceId() ?? '', this.nextAgentDeviceId() ?? ''];
+      this.remoteAgentCatalogList = this.remoteAgentCatalogList.concat(AppServices.instance.remoteAgentCatalogs.receivedCatalogs(
+        this.deviceId, (this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model'))
+          && this.agentLocationMovable(), keep,
+        (owner: string): string => this.v12String('v142_share_picker_name', owner),
+        (label: string, index: number): string => this.v12String('v142_share_picker_numbered', label, index),
+        (label: string): string => this.v12String('v142_share_picker_offline', label),
+        this.v12String('v142_share_picker_unavailable')));
+    }
     const nameAgent = this.currentAgentTab();
     AppServices.instance.modelDisplayNames.record(this.deviceId, nameAgent,
       remoteAgentModelOptions(this.remoteAgentCatalogList, nameAgent, undefined, null));
@@ -3335,7 +3352,8 @@ export struct TaskPageContent {
       const remote = this.remoteModelOptions();
       return remote.length > 0 ? this.providerModelOptions.concat(remote) : this.providerModelOptions;
     }
-    return this.browsingCurrentAgent() ? this.modelOptions : this.alternateModelOptions;
+    return (this.browsingCurrentAgent() ? this.modelOptions : this.alternateModelOptions).concat(this.remoteModelOptions()
+      .filter((row: ComposerModelOption): boolean => row.agentDeviceId.startsWith('share:')));
   }
 
   private visibleEffortOptions(): ComposerChoiceOption[] {
@@ -3441,12 +3459,14 @@ export struct TaskPageContent {
     labels.all = this.v12String('v143_ui_source_all');
     labels.favorites = this.v12String('v143_ui_source_favorites');
     labels.smart = this.v12String('v143_ui_source_smart');
-    return modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.deviceId, this.pickerHostName()),
+    const tiles = modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.deviceId, this.pickerHostName()),
       this.pickerPluginEngines().filter((engine: PluginEngine): boolean =>
         !engine.providerId.includes('@')), this.deviceId, this.pickerHostName(),
       this.pickerFavoritesReady && this.pickerFavoriteItems.length > 0,
       (this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0,
       labels);
+    return addReceivedShareTiles(tiles, this.remoteAgentCatalogList, this.v12String('v142_share_picker_unavailable'),
+      this.v12String('v142_share_share_paused'));
   }
 
   private pickerEffectiveSource(): string {
@@ -3891,8 +3911,6 @@ export struct TaskPageContent {
       this.modelQuotaGeneration += 1;
       this.modelQuotaRequested.clear();
       this.modelQuotaValues = [];
-      this.refreshRemoteAgentCatalogs(true);
-      void this.refreshModelQuotas();
       const targetAgent = this.composerAgentKind();
       if (this.providerModelAgent !== targetAgent) {
         // 模型弹窗可能在页面复用期间才收到 provider:list；用当前能力代次
@@ -3913,7 +3931,10 @@ export struct TaskPageContent {
     this.composerPermissionPopupOpen = page === 'permission';
     this.composerAgentPopupOpen = page === 'agent';
     this.composerModelPopupOpen = page === 'model';
-    if (page === 'model') this.openPickerExtras();
+    if (page === 'model') {
+      this.refreshRemoteAgentCatalogs(true);
+      this.openPickerExtras();
+    }
   }
 
   private async refreshModelQuotas(): Promise<void> {
@@ -3931,7 +3952,7 @@ export struct TaskPageContent {
     const options: ComposerModelOption[] = [];
     for (const group of this.groupedModelOptions()) {
       for (const option of group.options) {
-        if (!option.subscription && !option.openAiSubscription) continue;
+        if (option.agentDeviceId.startsWith('share:') || (!option.subscription && !option.openAiSubscription)) continue;
         const key = modelQuotaKey(deviceId, option);
         if (this.modelQuotaRequested.has(key)) continue;
         this.modelQuotaRequested.add(key);
@@ -4279,6 +4300,11 @@ export struct TaskPageContent {
     locationConfirmed: boolean = false, ticket: ModelRoutingTicket | null = null, offer: ModelRoutingOffer | null = null,
     expectedTailRecoveryId: string = this.queueTailRecoveryId,
     confirmedRecoveryClientId: string = this.queueRecoveryClientId): Promise<void> {
+    if (option.agentDeviceId.startsWith('share:') && !this.remoteAgentCatalogList.some((catalog: RemoteAgentCatalog): boolean =>
+      catalog.deviceId === option.agentDeviceId && catalog.payload !== undefined && !catalog.offline)) {
+      this.cancelRoutingSelection(ticket);
+      return;
+    }
     if (this.creationModelRecovery) {
       this.cancelRoutingSelection(ticket);
       await this.applyCreationRecoveryModel(option);

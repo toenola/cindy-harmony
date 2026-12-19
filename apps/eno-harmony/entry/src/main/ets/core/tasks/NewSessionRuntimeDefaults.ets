@@ -149,9 +149,10 @@ export function newSessionRuntimeCanCreate(
   agent: string,
   runtime: NewSessionRuntime,
   visibility: Map<string, boolean>,
+  agentDeviceId: string = '',
 ): boolean {
   return settled && catalogReady && runtime.model.trim().length > 0
-    && !modelNeedsReselection(visibility, agent, runtime.model, runtime.providerId);
+    && (agentDeviceId.length > 0 || !modelNeedsReselection(visibility, agent, runtime.model, runtime.providerId));
 }
 
 export class NewSessionRuntimeChoices {

@@ -1,4 +1,5 @@
 import { ComposerModelGroup, ComposerModelOption, modelProviderKind } from '../ComposerCatalog';
+import { RemoteAgentCatalog } from '../tasks/RemoteAgentCatalogs';
 import { PluginEngine } from '../plugin-engines/PluginEngines';
 import { PickerComputerPresentation, PickerSourcePresentation, pickerSourceKey } from './ModelPickerPresentation';
 
@@ -100,6 +101,25 @@ export function modelSourceTiles(computers: PickerComputerPresentation[], plugin
       list[i].startsComputer = i === 0 && deviceId !== hostDeviceId;
       tiles.push(list[i]);
     }
+  }
+  return tiles;
+}
+
+export function addReceivedShareTiles(tiles: ModelSourceTile[], catalogs: RemoteAgentCatalog[],
+  unavailable: string, paused: string): ModelSourceTile[] {
+  for (const catalog of catalogs) {
+    if (!catalog.deviceId.startsWith('share:') || tiles.some((tile: ModelSourceTile) => tile.deviceId === catalog.deviceId)) continue;
+    const tile = new ModelSourceTile();
+    tile.key = JSON.stringify([catalog.deviceId, catalog.shareProvider, '']);
+    tile.kind = 'provider';
+    tile.label = catalog.shareLabel;
+    tile.initials = catalog.shareLabel.trim().slice(0, 1).toUpperCase();
+    tile.deviceId = catalog.deviceId;
+    tile.deviceName = catalog.sharePaused ? paused : catalog.shareHostOffline ? catalog.name : unavailable;
+    tile.remote = true;
+    tile.available = false;
+    tile.startsComputer = true;
+    tiles.push(tile);
   }
   return tiles;
 }

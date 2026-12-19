@@ -7544,6 +7544,10 @@
     {"name": "usage_last_month", "value": "Letzte 30 Tage"},
     {"name": "usage_models_hint", "value": "Nur die meistgenutzten Modelle der letzten 30 Tage werden angezeigt. Die übrigen stehen unter „Sonstige“."},
     {"name": "usage_unused_hint", "value": "Bei diesem Verbrauch bleibt beim Zurücksetzen möglicherweise Kontingent übrig."},
-    {"name": "usage_window_number", "value": "Zeitfenster %d"}
+    {"name": "usage_window_number", "value": "Zeitfenster %d"},
+    {"name": "v142_share_picker_name", "value": "Von %s freigegeben"},
+    {"name": "v142_share_picker_offline", "value": "%s · Vorübergehend offline"},
+    {"name": "v142_share_picker_numbered", "value": "%1$s (%2$d)"},
+    {"name": "v142_share_picker_unavailable", "value": "Freigabe nicht verfügbar"}
   ]
 }

@@ -105,7 +105,7 @@ test('capability flags survive a reconnect but are retired on a relay switch', a
 
 test('switching computers clears the old model prompt as the next default is restored', async () => {
   const source = readFileSync(new URL('pages/NewSessionPage.ets', root), 'utf8')
-  const methods = ['resetRuntimeDefaults', 'loadRuntimeDefaults'].map(name => {
+  const methods = ['resetRemoteDiscovery', 'resetRuntimeDefaults', 'loadRuntimeDefaults'].map(name => {
     const start = source.search(new RegExp('  private (?:async )?' + name + '\\('))
     assert.notEqual(start, -1)
     return source.slice(start, source.indexOf('\n  }', start) + 4)
@@ -117,7 +117,8 @@ test('switching computers clears the old model prompt as the next default is res
   }
   const Page = Function(...Object.keys(deps), stripTypeScriptTypes('class Page {' + methods + '}') + ';return Page')(...Object.values(deps))
   const page = Object.assign(new Page(), {
-    runtimeLoadGeneration: 1, runtimeCatalogScope: 'eno-home', error: 'v132_model_required',
+    runtimeLoadGeneration: 1, remoteDiscoveryGeneration: 0, remoteAgentRevision: 0,
+    runtimeCatalogScope: 'eno-home', error: 'v132_model_required',
     capabilityLease: {begin() {}}, providerLease: {clear() {}}, runtimeChoices: {read: () => null},
     canCreateOnDevice: () => false, runtimeRequestIsCurrent: () => true,
     hasPluginTarget: () => false, getUIContext: () => ({ getHostContext() {} })
@@ -133,4 +134,26 @@ test('switching computers clears the old model prompt as the next default is res
   page.error = 'incoming_share_failed'
   await page.loadRuntimeDefaults('eno-home', 'codex')
   assert.equal(page.error, 'incoming_share_failed')
+})
+
+test('task share catalog reads require an open picker or a pending move to a share', () => {
+  const source = readFileSync(new URL('pages/TaskPage.ets', root), 'utf8')
+  const start = source.indexOf('  private refreshRemoteAgentCatalogs(')
+  const method = source.slice(start, source.indexOf('\n  }', start) + 4)
+  const hosts = []
+  const store = { cachedDeviceIds: () => [], refresh() {}, refreshReceived(host) { hosts.push(host) } }
+  const app = { remoteAgentCatalogs: store, client: { getStatus: () => 'online' }, tasks: { deviceList: [] },
+    isSharedTaskPeer: () => false }
+  const Page = Function('AppServices', 'selectRemoteAgentDevices',
+    stripTypeScriptTypes('class Page {' + method + '}') + ';return Page')({ instance: app }, () => [])
+  let next = 'share:current'
+  const page = Object.assign(new Page(), { deviceId: 'home', currentAgentDeviceId: () => 'share:current',
+    nextAgentDeviceId: () => next, agentLocationMovable: () => true, canSwitchSessionAgent: () => true,
+    v12String: () => '', syncRemoteAgentCatalogs() {} })
+  page.refreshRemoteAgentCatalogs(false)
+  assert.deepEqual(hosts, [])
+  page.refreshRemoteAgentCatalogs(true)
+  next = 'share:pending'
+  page.refreshRemoteAgentCatalogs(false)
+  assert.deepEqual(hosts, ['home', 'home'])
 })

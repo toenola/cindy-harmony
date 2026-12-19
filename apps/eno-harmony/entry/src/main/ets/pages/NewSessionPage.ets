@@ -64,7 +64,7 @@ import { ComposerPillChoice, RememberedRowSpeed, composerPillChoices, modelRowEf
   rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
 import {
   MODEL_SOURCE_ALL, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource, filterPluginsBySource,
-  modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
+  addReceivedShareTiles, modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
 } from '../core/model-routing/ModelSourceRail';
 import { ModelQuotaPresentation } from '../core/messages/ModelQuotaPool';
 import { ModelQuotaBar } from '../components/model-picker/ModelQuotaBar';
@@ -128,6 +128,7 @@ import {
 import {
   RemoteAgentCatalog,
   RemoteAgentDevice,
+  RemoteAgentLocations,
   remoteAgentLocationSupported,
   remoteAgentModelOptions,
   selectRemoteAgentDevices,
@@ -416,6 +417,9 @@ export struct NewSessionPageContent {
   /** 被控电脑认得新建时的 agentDeviceId 才提供远程模型（目录带「允许被远程调用」标记）。 */
   @State remoteAgentLocationSupported: boolean = false;
   @State remoteAgentRevision: number = 0;
+  @State private remoteDiscovery: string = 'idle';
+  @State private pickerPluginsLoading: boolean = false;
+  private remoteDiscoveryGeneration: number = 0;
   private remoteAgentDevices: RemoteAgentDevice[] = [];
   private remoteAgentCatalogList: RemoteAgentCatalog[] = [];
   private remoteOptionsKey: string = '';
@@ -645,6 +649,7 @@ export struct NewSessionPageContent {
         }
       }
       if (device === this.selectedDeviceId && (channel === 'maker:model-catalog:changed' || channel === 'maker:provider:changed')) {
+        AppServices.instance.remoteAgentCatalogs.invalidateLocations(device);
         this.requestCatalogRefresh();
       }
       if (device === this.selectedDeviceId && channel === 'link-closed') this.markCatalogOffline();
@@ -1394,6 +1399,7 @@ export struct NewSessionPageContent {
   }
 
   private selectModel(option: RuntimeModelOption): void {
+    if (option.agentDeviceId.startsWith('share:') && !this.receivedModelAvailable(option.agentDeviceId, option.providerId, option.id)) return;
     // 被控电脑的模型隐藏设置不适用于其他电脑的目录（那份目录已按它自己的设置过滤）。
     if (option.suspended || (option.agentDeviceId.length === 0 && modelNeedsReselection(
       this.modelVisibilityOverrides, this.selectedAgentKind, option.id, option.providerId))) {
@@ -1751,7 +1757,10 @@ export struct NewSessionPageContent {
     }
     this.getUIContext().getFocusController().clearFocus();
     this.contextSheetOpen = true;
-    if (page === 'model') void this.refreshModelQuotas();
+    if (page === 'model') {
+      void this.refreshRemoteAgentCatalogs();
+      void this.refreshModelQuotas();
+    }
   }
 
   private openComposerControlPopup(page: string): void {
@@ -1781,7 +1790,7 @@ export struct NewSessionPageContent {
     this.composerAgentPopupOpen = page === 'agent';
     this.composerModelPopupOpen = page === 'model';
     if (page === 'model') this.openPickerExtras();
-    if (page === 'model') this.refreshRemoteAgentCatalogs(true);
+    if (page === 'model') void this.refreshRemoteAgentCatalogs();
     if (page === 'model') void this.refreshModelQuotas();
   }
 
@@ -1797,7 +1806,7 @@ export struct NewSessionPageContent {
     if (generation !== this.modelQuotaGeneration || accountId !== AppServices.instance.auth.cacheAccountId) return;
     this.routingSnapshot = AppServices.instance.modelRouting.snapshot(deviceId);
     const options = this.visibleModelOptions().filter((option: RuntimeModelOption): boolean => {
-      if (!option.subscription && !option.openAiSubscription) return false;
+      if (option.agentDeviceId.startsWith('share:') || (!option.subscription && !option.openAiSubscription)) return false;
       const key = modelQuotaKey(deviceId, option);
       if (this.modelQuotaRequested.has(key)) return false;
       this.modelQuotaRequested.add(key);
@@ -1871,7 +1880,8 @@ export struct NewSessionPageContent {
     if (page === 'agent') this.composerAgentPopupOpen = false;
     if (page === 'model') {
       if (this.composerModelPopupOpen) this.getUIContext().getFocusController().clearFocus();
-    this.composerModelPopupOpen = false;
+      this.composerModelPopupOpen = false;
+      this.stopRemoteDiscovery();
       this.modelEffortPickerKey = '';
       pendingModelSelection = this.pendingPopupModelSelection;
       this.pendingPopupModelSelection = null;
@@ -1919,6 +1929,7 @@ export struct NewSessionPageContent {
     this.composerAgentPopupOpen = false;
     if (this.composerModelPopupOpen) this.getUIContext().getFocusController().clearFocus();
     this.composerModelPopupOpen = false;
+    this.stopRemoteDiscovery();
     this.modelEffortPickerKey = '';
     this.composerBlurGeneration += 1;
     this.composerSurfaceVisible = true;
@@ -2202,18 +2213,24 @@ export struct NewSessionPageContent {
       && !this.hostModelNeedsReselection(this.selectedAgentKind);
   }
 
+  private receivedModelAvailable(device: string, provider: string, model: string): boolean {
+    return this.remoteModelOptions().some((row: RuntimeModelOption): boolean =>
+      row.agentDeviceId === device && row.providerId === provider && row.id === model
+      && !row.suspended && row.availability !== 'requires_payment');
+  }
+
   private canSend(): boolean {
     if (this.creating || !this.incomingRestored || this.incomingBusy || this.incomingBlocked || !this.incomingDraftMatchesTarget() || this.pickingImages || this.pickingFiles) return false;
+    if (!this.canCreateOnDevice(this.selectedDeviceId) || AppServices.instance.client.getStatus() !== 'online') {
+      return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && this.hasComposerContent();
+    }
+    if (this.agentDeviceId.startsWith('share:') && !this.receivedModelAvailable(this.agentDeviceId, this.providerId, this.model)) return false;
     const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
     const plugin = this.selectedPickerPlugin();
     if (this.hasPluginTarget() && plugin?.availability !== 'available') return false;
-    if ((!this.canCreateOnDevice(this.selectedDeviceId) || AppServices.instance.client.getStatus() !== 'online')
-      && this.canQueueOfflineCreation()) {
-      return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && this.hasComposerContent();
-    }
-    if (!this.canCreateOnDevice(this.selectedDeviceId) || this.runtimeCatalogScope !== this.currentRuntimeScope()
+    if (this.runtimeCatalogScope !== this.currentRuntimeScope()
       || !this.runtimeDefaultsSettled || (!routeChosen && plugin?.availability !== 'available' && !newSessionRuntimeCanCreate(this.runtimeDefaultsSettled, this.runtimeCatalogReady,
-        this.selectedAgentKind, this.currentRuntimeChoice(), this.modelVisibilityOverrides))) return false;
+        this.selectedAgentKind, this.currentRuntimeChoice(), this.modelVisibilityOverrides, this.agentDeviceId))) return false;
     return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && this.hasComposerContent();
   }
 
@@ -2242,6 +2259,7 @@ export struct NewSessionPageContent {
   private resetRuntimeDefaults(): void {
     if (this.error && ['v132_model_required', 'v132_model_reselection_required', 'v131_catalog_retry', 'v132_defaults_loading']
       .some((key: string): boolean => this.error === harmonyV12String(this.getUIContext().getHostContext(), key))) this.error = '';
+    this.resetRemoteDiscovery();
     this.model = '';
     this.providerId = '';
     this.agentDeviceId = '';
@@ -2381,6 +2399,9 @@ export struct NewSessionPageContent {
   private catalogWasOffline: boolean = false;
 
   private markCatalogOffline(): void {
+    this.remoteDiscoveryGeneration++;
+    this.remoteDiscovery = 'idle';
+    this.pickerPluginsLoading = false;
     this.catalogWasOffline = true;
     this.pluginPickerGeneration++;
     this.catalogRefresh.reset();
@@ -2443,6 +2464,7 @@ export struct NewSessionPageContent {
     this.pickerCatalogPayload = undefined;
     this.modelVisibilityOverrides = new Map();
     this.remoteAgentLocationSupported = false;
+    this.resetRemoteDiscovery();
     this.runtimeCatalogReady = false;
   }
 
@@ -2451,6 +2473,7 @@ export struct NewSessionPageContent {
     this.catalogWasOffline = false;
     this.capabilityLease.clear();
     this.providerLease.clear();
+    this.resetRemoteDiscovery();
   }
 
   private async loadProviderModelOptions(
@@ -2543,11 +2566,9 @@ export struct NewSessionPageContent {
   }
 
   private visibleModelOptions(): RuntimeModelOption[] {
-    if (this.providerModelAgent.length > 0 && this.providerModelAgent === this.selectedAgentKind) {
-      const remote = this.remoteModelOptions();
-      return remote.length > 0 ? this.providerModelOptions.concat(remote) : this.providerModelOptions;
-    }
-    return this.modelOptions;
+    const local = this.providerModelAgent === this.selectedAgentKind ? this.providerModelOptions : this.modelOptions;
+    const remote = this.remoteModelOptions();
+    return remote.length ? local.concat(remote) : local;
   }
 
   private hostModelNeedsReselection(agent: NewAgentKind): boolean {
@@ -2555,23 +2576,109 @@ export struct NewSessionPageContent {
       && modelNeedsReselection(this.modelVisibilityOverrides, agent, this.model, this.providerId);
   }
 
-  /** 读其他电脑的远程目录：选择器打开时列出所有可用电脑，否则只读已选模型所在那台。 */
-  private refreshRemoteAgentCatalogs(pickerOpen: boolean): void {
-    const keep: string[] = this.agentDeviceId.length > 0 ? [this.agentDeviceId] : [];
-    const listAll = pickerOpen && this.remoteAgentLocationSupported;
-    if (listAll) keep.push(...AppServices.instance.remoteAgentCatalogs.cachedDeviceIds());
-    const devices = listAll || keep.length > 0
-      ? selectRemoteAgentDevices(AppServices.instance.tasks.deviceList, this.selectedDeviceId, keep,
-        harmonyV12String(this.getUIContext().getHostContext(), 'v134_unnamed_computer'))
-        .filter((device: RemoteAgentDevice): boolean => listAll || keep.indexOf(device.deviceId) >= 0)
-      : [];
-    this.remoteAgentDevices = devices;
-    AppServices.instance.remoteAgentCatalogs.refresh(devices);
-    this.syncRemoteAgentCatalogs();
+  private stopRemoteDiscovery(read: number = this.remoteDiscoveryGeneration): void {
+    if (read === this.remoteDiscoveryGeneration && this.remoteDiscovery === 'loading') {
+      this.remoteDiscoveryGeneration++;
+      this.remoteDiscovery = 'idle';
+    }
+  }
+
+  private resetRemoteDiscovery(): void {
+    this.remoteDiscoveryGeneration++;
+    this.remoteDiscovery = 'idle';
+    this.remoteAgentDevices = [];
+    this.remoteAgentCatalogList = [];
+    this.remoteAgentRevision++;
+  }
+
+  private remotePickerOpen(): boolean {
+    return this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model');
+  }
+
+  private async refreshRemoteAgentCatalogs(retryStale: boolean = true): Promise<void> {
+    if (!this.runtimeDefaultsSettled || !this.runtimeCatalogReady || !this.remotePickerOpen()) return;
+    const app = AppServices.instance;
+    const device = this.selectedDeviceId;
+    if (!this.canCreateOnDevice(device) || app.client.getStatus() !== 'online') return;
+    if (app.isSharedTaskPeer(device)) {
+      this.remoteDiscovery = 'ready';
+      return;
+    }
+    const scope = app.moduleScope;
+    const read = ++this.remoteDiscoveryGeneration;
+    const current = (): boolean => this.pageActive && this.remotePickerOpen() && read === this.remoteDiscoveryGeneration
+      && device === this.selectedDeviceId && scope === app.moduleScope;
+    const store = app.remoteAgentCatalogs;
+    let locations: RemoteAgentLocations | null | undefined = undefined;
+    this.remoteDiscovery = 'loading';
+    const received = store.refreshReceived(device);
+    try {
+      if (!this.remoteAgentLocationSupported) locations = await store.readLocations(device);
+      if (!current()) return;
+      const selectedFallback = locations === null && this.remoteAgentDevices.length === 0 && this.agentDeviceId.length > 0;
+      if (selectedFallback || (locations !== null && (!locations?.retained || this.remoteAgentDevices.length === 0))) {
+        const allowed = selectedFallback ? new Set<string>([this.agentDeviceId]) : locations?.devices;
+        const keep = store.cachedDeviceIds();
+        if (this.agentDeviceId) keep.push(this.agentDeviceId);
+        this.remoteAgentDevices = selectRemoteAgentDevices(app.tasks.deviceList, device, keep,
+          harmonyV12String(this.getUIContext().getHostContext(), 'v134_unnamed_computer'))
+          .filter((row: RemoteAgentDevice): boolean => !app.isSharedTaskPeer(row.deviceId) &&
+            !row.deviceId.startsWith('share:') && (allowed === undefined || allowed.has(row.deviceId)));
+        store.refresh(this.remoteAgentDevices);
+      }
+      this.syncRemoteAgentCatalogs();
+      const sharesReady = await received;
+      if (!current()) return;
+      if (sharesReady === null) throw new Error('MODEL_CATALOG_STALE');
+      this.remoteDiscovery = !sharesReady ? 'error' : locations === undefined || locations?.complete ? 'ready' : 'partial';
+    } catch (error) {
+      if (!current()) return;
+      if (['MODEL_LOCATIONS_STALE', 'MODEL_CATALOG_STALE'].includes((error as Error).message)) {
+        if (retryStale) await this.refreshRemoteAgentCatalogs(false);
+        else this.stopRemoteDiscovery(read);
+        return;
+      }
+      this.remoteDiscovery = 'error';
+      if (catalogAccessDenied(error as Object)) this.retireCatalogs();
+    } finally {
+      if (!current()) this.stopRemoteDiscovery(read);
+    }
+  }
+
+  private canOpenModelPicker(): boolean {
+    return (this.canCreateOnDevice(this.selectedDeviceId) && AppServices.instance.client.getStatus() === 'online')
+      || this.visibleModelOptions().length > 0 || hasPickerRoutes(this.routingSnapshot, '');
+  }
+
+  private modelChoicesLoading(): boolean {
+    return !this.runtimeDefaultsSettled || this.remoteDiscovery === 'loading' || this.pickerPluginsLoading
+      || this.routingSnapshot.status === 'loading'
+      || this.remoteAgentCatalogList.some((catalog: RemoteAgentCatalog) => catalog.status === 'loading');
+  }
+
+  private modelChoicesEmpty(): boolean {
+    if (!this.runtimeCatalogReady || this.remoteDiscovery !== 'ready'
+      || (this.routingSnapshot.status !== 'ready' && this.routingSnapshot.status !== 'unsupported')) return false;
+    const options = this.pickerAllOptions();
+    return !this.modelChoicesLoading()
+      && !this.remoteAgentCatalogList.some((catalog: RemoteAgentCatalog) => !catalog.offline && catalog.status === 'error')
+      && !options.some((row: ComposerModelOption) => !row.suspended && row.availability !== 'requires_payment')
+      && !this.pickerPluginEngines().some((row: PluginEngine) => row.availability === 'available'
+        && !(this.worktreeEnabled && this.workspaceKind === 'project'))
+      && !hasPickerRoutes(this.routingSnapshot, '');
   }
 
   private syncRemoteAgentCatalogs(): void {
     this.remoteAgentCatalogList = AppServices.instance.remoteAgentCatalogs.catalogs(this.remoteAgentDevices);
+    const context = this.getUIContext().getHostContext();
+    if (!AppServices.instance.isSharedTaskPeer(this.selectedDeviceId)) {
+      this.remoteAgentCatalogList = this.remoteAgentCatalogList.concat(AppServices.instance.remoteAgentCatalogs.receivedCatalogs(
+        this.selectedDeviceId, true, this.agentDeviceId ? [this.agentDeviceId] : [],
+        (owner: string): string => harmonyV12String(context, 'v142_share_picker_name', owner),
+        (label: string, index: number): string => harmonyV12String(context, 'v142_share_picker_numbered', label, index),
+        (label: string): string => harmonyV12String(context, 'v142_share_picker_offline', label),
+        harmonyV12String(context, 'v142_share_picker_unavailable')));
+    }
     const nameAgent = this.selectedAgentKind;
     AppServices.instance.modelDisplayNames.record(this.selectedDeviceId, nameAgent,
       remoteAgentModelOptions(this.remoteAgentCatalogList, nameAgent, undefined, null));
@@ -2582,7 +2689,6 @@ export struct NewSessionPageContent {
   }
 
   private remoteModelOptions(): RuntimeModelOption[] {
-    if (!this.remoteAgentLocationSupported) return [];
     const agent = this.selectedAgentKind;
     const selected = this.agentDeviceId.length > 0 ? this.agentDeviceId : null;
     const key = JSON.stringify([this.remoteAgentRevision, agent, this.model, this.providerId, selected ?? '']);
@@ -2687,9 +2793,12 @@ export struct NewSessionPageContent {
         peers.push(peer);
       }
     }
+    this.pickerPluginsLoading = true;
     void app.pluginEngines.loadPicker(device, peers, (): boolean => this.composerModelPopupOpen
       && generation === this.pluginPickerGeneration && device === this.selectedDeviceId && scope === app.moduleScope,
-      (rows: PluginEngine[]): void => { this.pickerPluginRows = rows; });
+      (rows: PluginEngine[]): void => { this.pickerPluginRows = rows; }).finally(() => {
+        if (generation === this.pluginPickerGeneration) this.pickerPluginsLoading = false;
+      });
     void this.refreshPickerFavorites();
   }
 
@@ -2738,12 +2847,14 @@ export struct NewSessionPageContent {
     labels.all = harmonyV12String(context, 'v143_ui_source_all');
     labels.favorites = harmonyV12String(context, 'v143_ui_source_favorites');
     labels.smart = harmonyV12String(context, 'v143_ui_source_smart');
-    return modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.selectedDeviceId, this.pickerHostName()),
+    const tiles = modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.selectedDeviceId, this.pickerHostName()),
       this.pickerPluginEngines().filter((engine: PluginEngine): boolean =>
         !engine.providerId.includes('@')), this.selectedDeviceId, this.pickerHostName(),
       this.pickerFavoritesReady && this.pickerFavoriteItems.length > 0,
       (this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0,
       labels);
+    return addReceivedShareTiles(tiles, this.remoteAgentCatalogList, harmonyV12String(context, 'v142_share_picker_unavailable'),
+      harmonyV12String(context, 'v142_share_share_paused'));
   }
 
   private pickerSourceQuota(tile: ModelSourceTile): ModelQuotaPresentation {
@@ -3116,7 +3227,7 @@ export struct NewSessionPageContent {
       return;
     }
     const localChoice = this.runtimeChoices.read(scope);
-    if (localChoice !== null) {
+    if (localChoice !== null && (!sameScope || !this.agentDeviceId)) {
       this.model = localChoice.model;
       this.providerId = localChoice.providerId;
       this.agentDeviceId = '';
@@ -3199,7 +3310,7 @@ export struct NewSessionPageContent {
         this.permissionMode = recent.permissionMode;
         this.permissionModeBeforePlan = recent.permissionMode;
       }
-      const source = this.visibleModelOptions();
+      const source = this.providerModelAgent === agent ? this.providerModelOptions : this.modelOptions;
       let selectedModel: RuntimeModelOption | undefined = undefined;
       if (!modelTouched) {
         const runtime = pickNewSessionRuntime(agent, preferredRuntime, source, this.modelVisibilityOverrides);
@@ -3258,8 +3369,8 @@ export struct NewSessionPageContent {
           this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v131_catalog_retry');
         } else if (this.hostModelNeedsReselection(agent)) {
           this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_reselection_required');
-        } else if (this.model.trim().length === 0) {
-          this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_required');
+        } else {
+          void this.refreshRemoteAgentCatalogs();
         }
       }
     }
@@ -3594,7 +3705,8 @@ export struct NewSessionPageContent {
       && !selectedModel.suspended && selectedModel.availability !== 'requires_payment'
       && !this.hostModelNeedsReselection(agent);
     if (!pluginChosen && !routeChosen && !ordinaryModelReady) {
-      this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_required');
+      if (offline) this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_required');
+      else this.openComposerControlPopup('model');
       return;
     }
     if (this.workspaceKind === 'project' && this.workingDir.trim().length === 0) {
@@ -5034,7 +5146,8 @@ export struct NewSessionPageContent {
           if (this.pickerGroups().length === 0 && !this.filteredPickerPluginRows().length
               && !(this.pickerAllProviders && sourceShowsRoutes(this.pickerEffectiveSource())
                 && hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch))) {
-            Text(this.pickerModelSearch.trim() ? this.taskCopy('v160_task_no_match') : this.taskCopy('v160_task_no_list'))
+            Text(this.modelChoicesLoading() ? this.taskCopy('v160_task_models_loading')
+              : this.pickerModelSearch.trim() ? this.taskCopy('v160_task_no_match') : this.taskCopy('v160_task_no_list'))
               .fontSize(uiFontSize(14))
               .fontColor($r('app.color.text_secondary'))
               .width('100%')
@@ -5135,8 +5248,8 @@ export struct NewSessionPageContent {
   @Builder
   composer() {
     Column({ space: 6 }) {
-      if (this.error.length > 0) {
-        Text(this.error)
+      if (this.error.length > 0 || this.modelChoicesEmpty()) {
+        Text(this.error || harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_required'))
           .fontSize(12)
           .fontColor($r('app.color.danger'))
           .width('100%')
@@ -5202,8 +5315,7 @@ export struct NewSessionPageContent {
         toolbarReady: this.composerToolbarReady,
         hasPermissionOptions: this.permissionOptions.length > 0,
         hasAgentOptions: NEW_AGENT_OPTIONS.length > 1,
-        hasModelOptions: (this.visibleModelOptions().length > 0 && this.currentModelLabel().length > 0)
-          || (this.routingSnapshot.catalog?.routes.length ?? 0) > 0 || (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0,
+        hasModelOptions: this.canOpenModelPicker(),
         permissionMode: this.permissionMode,
         permissionLabel: this.currentPermissionModeLabel(),
         planModeEnabled: this.planModeEnabled,
