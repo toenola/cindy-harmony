@@ -2,12 +2,13 @@ import { SHEET_GLASS_LEVEL } from '../common/UiSurfaceTokens';
 import { ProfileField, ProfileOption, ProfilePortrait, ProfileValues } from '../../core/tasks/CompanionProfile';
 import { companionPortraits, pickCompanionAvatar } from '../../core/tasks/CompanionAvatar';
 import { readStr } from '../../core/tasks/TaskModels';
-import { LocalControl } from '../common/UiSurfaceModifiers';
+import { glassTint, LocalControl } from '../common/UiSurfaceModifiers';
 import { UiActionButton } from '../common/UiActions';
-import { uiFontSize } from '../UiKit';
+import { UI_COLOR_MODE_STORAGE_KEY, uiFontSize } from '../UiKit';
 
 @Component
 export struct CompanionSettingsFields {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Prop fields: ProfileField[] = [];
   @Prop values: ProfileValues = {};
   @Prop portraits: ProfilePortrait[] = [];
@@ -75,11 +76,11 @@ export struct CompanionSettingsFields {
             .enabled(!this.blocked).onSelect((index: number) => this.onChange(field.id, field.options[index].value))
         } else if (field.kind === 'multiline') {
           TextArea({ text: readStr(this.values, field.id) }).constraintSize({ minHeight: 80, maxHeight: 180 }).width('100%')
-            .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL)).enabled(!this.blocked).accessibilityText(field.label)
+            .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode))).enabled(!this.blocked).accessibilityText(field.label)
             .onChange((value: string) => this.onChange(field.id, value))
         } else {
           TextInput({ text: readStr(this.values, field.id) }).height(44).width('100%')
-            .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL)).enabled(!this.blocked).accessibilityText(field.label)
+            .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode))).enabled(!this.blocked).accessibilityText(field.label)
             .onChange((value: string) => this.onChange(field.id, value))
         }
       }

@@ -19,7 +19,7 @@ import { orderEffortsForDisplay } from '../core/ComposerCatalog';
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, DRAFT_NEW } from '../core/messages/ComposerDraftSync';
 import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
-import { GlassCardStyle } from '../components/common/UiSurfaceModifiers';
+import { glassTint, GlassCardStyle } from '../components/common/UiSurfaceModifiers';
 import { GlassListDivider } from '../components/common/GlassListDivider';
 import { FloatingGlass, LocalControl, surfaceContentOpacity, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { CreationAttachmentFiles } from '../core/attachments/CreationAttachmentFiles';
@@ -45,7 +45,7 @@ import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { appIconResource, CURRENT_APP_ICON, readAppIcons } from '../components/auth/AppIconChoice';
 import { SHEET_GLASS_LEVEL, HELLO_LOGO, HELLO_LOGO_COMPACT, UI_RADIUS_LARGE, UI_MOTION_FAST, UI_CURVE_ENTER, UI_CURVE_EXIT } from '../components/common/UiSurfaceTokens';
-import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_SECTION, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_SPACE_PAGE, UI_FONT_TITLE_L, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_SECTION, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_SPACE_PAGE, UI_FONT_TITLE_L, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { pickerEngines } from '../core/plugin-engines/HostPluginPicker';
@@ -262,6 +262,7 @@ export class DraftComposerHost {
 
 @Component
 export struct NewSessionPageContent {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   onOpenList?: () => void;
   @StorageProp(CURRENT_APP_ICON) private helloIcon: string = '';
   @StorageProp('cindySystemFontSizeScale') @Watch('refreshGreeting') greetingFontScale: number = 1;
@@ -4424,7 +4425,7 @@ export struct NewSessionPageContent {
           Text($r('app.string.v162_onDemandHint')).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary')).padding(8)
         }
         TextInput({ placeholder: '搜索分支', text: this.worktreeBranchQuery }).height(44).width('100%')
-          .fontColor($r('app.color.text_primary')).attributeModifier(new LocalControl(SHEET_GLASS_LEVEL))
+          .fontColor($r('app.color.text_primary')).attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode)))
           .onChange((query: string) => { this.worktreeBranchQuery = query; })
         if (this.worktreeBranches.remote.length > 0) {
           Text($r('app.string.v151_worktree_remote_branches')).fontSize(uiFontSize(13))
@@ -4594,7 +4595,7 @@ export struct NewSessionPageContent {
     }
     .width('100%')
     .padding(6)
-    .attributeModifier(new GlassCardStyle())
+    .attributeModifier(new GlassCardStyle(this.glassColorMode))
   }
 
   @Builder
@@ -5152,7 +5153,7 @@ export struct NewSessionPageContent {
             onOrdinary: (): void => { this.selectedRouteId = ''; this.selectedRouteDevice = ''; },
             onRefresh: (): void => { void this.loadRouting(true); },
           })
-          }.width('calc(100% - 24vp)').attributeModifier(new GlassCardStyle())
+          }.width('calc(100% - 24vp)').attributeModifier(new GlassCardStyle(this.glassColorMode))
           }
           if (this.pickerGroups().length === 0 && !this.filteredPickerPluginRows().length
               && !(this.pickerAllProviders && sourceShowsRoutes(this.pickerEffectiveSource())

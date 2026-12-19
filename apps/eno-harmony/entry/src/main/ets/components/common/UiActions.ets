@@ -1,6 +1,6 @@
-import { UI_FONT_ACTION, UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_ACTION, UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
   UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
-import { GlassMaterial, LocalControl, surfaceSelectionFill } from './UiSurfaceModifiers';
+import { glassTint, GlassMaterial, LocalControl, surfaceSelectionFill } from './UiSurfaceModifiers';
 import { FLOATING_GLASS_LEVEL, GlassLevel, SHEET_DISABLED_OPACITY, SHEET_PRIMARY_ACTION_HEIGHT, SURFACE_DISABLED_CONTENT_OPACITY } from './UiSurfaceTokens';
 import { uiAccessibleString } from './UiAccessibility';
 
@@ -102,6 +102,7 @@ export type UiIconRole = 'normal' | 'danger' | 'onMedia' | 'accent';
 
 @Component
 export struct UiIconButton {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Require @Prop label: string = '';
   @Require @Prop glyph: Resource = $r('sys.symbol.plus');
   @Prop actionEnabled: boolean = true;
@@ -116,6 +117,10 @@ export struct UiIconButton {
   @Prop faceText: string = '';
   @State private floatingPressed: boolean = false;
   onAction: () => void = () => {};
+
+  private glassUnderlayTint(): string | undefined {
+    return this.glassUnderlay === undefined ? undefined : glassTint(this.glassUnderlay, this.glassColorMode);
+  }
 
   private iconTint(): Resource {
     if ((this.iconRole === 'accent' || this.floatingSelected) && this.actionEnabled) return $r('app.color.accent');
@@ -168,12 +173,12 @@ export struct UiIconButton {
         }
         .width(40).height(40).borderRadius(20)
         .border({ width: '1px', color: $r('app.color.floating_control_rim') })
-        .attributeModifier(new GlassMaterial(FLOATING_GLASS_LEVEL, this.glassUnderlay))
+        .attributeModifier(new GlassMaterial(FLOATING_GLASS_LEVEL, this.glassUnderlayTint()))
         .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         .hitTestBehavior(HitTestMode.None)
       } else if (this.localGlass) {
         Stack({ alignContent: Alignment.Center }) {
-          Row().width(40).height(40).attributeModifier(new LocalControl(this.glassUnderlay, true))
+          Row().width(40).height(40).attributeModifier(new LocalControl(this.glassUnderlayTint(), true))
           Column() { this.iconFace() }
             .opacity(!this.actionEnabled ? SURFACE_DISABLED_CONTENT_OPACITY : 1)
         }.width(40).height(40).hitTestBehavior(HitTestMode.None)

@@ -1,6 +1,6 @@
 import { FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_GRID_GAP, SURFACE_LIST_DIVIDER_END } from '../../components/common/UiSurfaceTokens';
 import { GlassCard } from '../../components/common/GlassCard';
-import { FloatingGlass } from '../../components/common/UiSurfaceModifiers';
+import { glassTint, FloatingGlass } from '../../components/common/UiSurfaceModifiers';
 import { statusBarForeground } from '../../core/SystemBarAppearance';
 import { UI_COLOR_MODE_STORAGE_KEY } from '../../components/UiKit';
 import { BlurStrategy, HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
@@ -1401,7 +1401,7 @@ export struct WorkdirBrowser {
               this.entries.filter((row: WorkdirEntry): boolean => !row.folder).length + ' 个文件')
               .fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
               .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
-              .attributeModifier(new FloatingGlass(this.onSheet ? SHEET_GLASS_LEVEL : undefined))
+              .attributeModifier(new FloatingGlass(this.onSheet ? glassTint(SHEET_GLASS_LEVEL, this.systemBarColorMode) : undefined))
               .margin({ bottom: UI_SPACE_INLINE + this.listingBottom() })
               .hitTestBehavior(HitTestMode.None)
               .onAreaChange((_old: Area, next: Area): void => { this.statsHeight = Number(next.height); })

@@ -1,5 +1,5 @@
 import { OperationType, SubHeader } from '@kit.ArkUI';
-import { UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
   UI_RADIUS_CONTROL, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { uiAccessibleString } from './UiAccessibility';
 import { newCardSurfaceId, cardIsOnGlass } from './UiGlassScope';
@@ -7,6 +7,7 @@ import { UiCardSurface, surfaceSelectionFill } from './UiSurfaceModifiers';
 
 @Component
 export struct UiCard {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @BuilderParam content: () => void = this.emptyContent;
   @Prop inset: number = UI_SPACE_PAGE;
   @Prop outlined: boolean = false;
@@ -24,7 +25,7 @@ export struct UiCard {
     .alignItems(HorizontalAlign.Start)
     .padding(this.inset)
     .id(this.surfaceId)
-    .attributeModifier(new UiCardSurface(this.onGlass, this.outlined))
+    .attributeModifier(new UiCardSurface(this.onGlass, this.outlined, this.glassColorMode))
     .onAttach((): void => { this.onGlass = cardIsOnGlass(this.getUIContext(), this.surfaceId); })
   }
 }

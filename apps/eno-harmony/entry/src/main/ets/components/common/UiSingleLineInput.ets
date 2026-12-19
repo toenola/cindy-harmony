@@ -1,11 +1,12 @@
 import { SHEET_GLASS_LEVEL } from './UiSurfaceTokens';
-import { UI_FONT_BODY, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { UiIconButton } from './UiActions';
 import { uiAccessibleString } from './UiAccessibility';
-import { LocalControl } from './UiSurfaceModifiers';
+import { glassTint, LocalControl } from './UiSurfaceModifiers';
 
 @Component
 export struct UiSingleLineInput {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Prop value: string = '';
   @Prop label: ResourceStr = '';
   @Prop fieldEnabled: boolean = true;
@@ -43,7 +44,7 @@ export struct UiSingleLineInput {
             actionEnabled: this.fieldEnabled, loading: this.generating,
             loadingLabel: $r('app.string.task_detail_ai_title'), onAction: () => this.onGenerate?.() })
         }
-      }.layoutWeight(1).attributeModifier(new LocalControl(SHEET_GLASS_LEVEL, true))
+      }.layoutWeight(1).attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode), true))
       UiIconButton({ glyph: $r('sys.symbol.xmark'),
         label: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_cancel')),
         localGlass: true, glassUnderlay: SHEET_GLASS_LEVEL, actionEnabled: this.fieldEnabled, onAction: () => this.onCancel() })

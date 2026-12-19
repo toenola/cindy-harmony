@@ -4,10 +4,11 @@ import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { InlineToken, tokenizeInline } from '../../core/messages/MarkdownParser';
 import { workdirName } from '../../core/files/WorkdirFiles';
 import { GlassCardStyle } from '../common/UiSurfaceModifiers';
-import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_TOUCH_TARGET_MIN, UI_CLICK_EFFECT } from '../UiKit';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_FONT_SECONDARY, UI_TOUCH_TARGET_MIN, UI_CLICK_EFFECT } from '../UiKit';
 
 @Component
 export struct CompanionTaskResultCard {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Require card: ResultCard;
   device: string = '';
   parentSession: string = '';
@@ -101,6 +102,6 @@ export struct CompanionTaskResultCard {
           }
         }
       }
-    }.alignItems(HorizontalAlign.Start).width('100%').padding(14).attributeModifier(new GlassCardStyle())
+    }.alignItems(HorizontalAlign.Start).width('100%').padding(14).attributeModifier(new GlassCardStyle(this.glassColorMode))
   }
 }

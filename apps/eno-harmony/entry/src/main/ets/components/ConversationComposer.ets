@@ -7,7 +7,7 @@ import { image as imageKit } from '@kit.ImageKit';
 import { WorkdirAnnotation } from '../pages/files/WorkdirAnnotation';
 import { uiSheetOptions, uiToast } from './common/UiOverlay';
 import { composerImageSource, annotationSource, discardComposerImage, saveComposerImage } from '../core/attachments/ComposerImageFiles';
-import { ComposerInputSurface, StatusSurface } from './common/UiSurfaceModifiers';
+import { glassTint, ComposerInputSurface, StatusSurface } from './common/UiSurfaceModifiers';
 import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
 import { VoiceFeedbackPort, VoiceFeedbackTiming } from './VoiceFeedbackTiming';
@@ -21,7 +21,7 @@ import { UiIconButton } from './common/UiActions';
 import { collapsedFullScreenVisible, collapsedModelLabelWidth, COMPOSER_COLLAPSED_ROW_GAP, COMPOSER_COLLAPSED_ROW_INSET,
   COMPOSER_MODEL_ICON_WIDTH, COMPOSER_MODEL_CHEVRON_WIDTH, COMPOSER_MODEL_PILL_GAP,
   COMPOSER_MODEL_LEFT_PADDING, COMPOSER_MODEL_SINGLE_RIGHT_PADDING, COMPOSER_MODEL_ICON_ONLY_FONT_SCALE } from './ComposerModelPillLayout';
-import { UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
 import { composerAttachmentRenderKey } from '../core/attachments/AttachmentModels';
 import { ComposerImage, ComposerFile } from '../core/attachments/ComposerAttachmentItems';
 import {
@@ -68,6 +68,7 @@ export function composerPermissionTint(mode: string): Resource {
  */
 @Component
 export struct ConversationComposer {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Prop input: string = '';
   @Prop focused: boolean = false;
   /** 父页面在选择层打开期间保留完整 Composer，避免清焦后退回收起态。 */
@@ -1006,7 +1007,7 @@ export struct ConversationComposer {
         .width('100%')
         .height(30)
         .padding({ left: 12, right: 12 })
-        .attributeModifier(new StatusSurface('thinking', this.floatingGlass ? FLOATING_GLASS_LEVEL : undefined))
+        .attributeModifier(new StatusSurface('thinking', this.floatingGlass ? glassTint(FLOATING_GLASS_LEVEL, this.glassColorMode) : undefined))
         .clip(true)
         .transition(uiRevealTransition())
       }

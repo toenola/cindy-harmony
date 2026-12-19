@@ -7,7 +7,7 @@ import { ModelProviderGroupHeading } from '../model-picker/ModelProviderGroupHea
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { QuestionEntry } from '../../core/messages/QuestionNavigation';
 import { UiSegmented } from '../common/UiSegmented';
-import { UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_LIST_CLICK_EFFECT,
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_LIST_CLICK_EFFECT,
   UI_RADIUS_CONTAINER, UI_RADIUS_PILL, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN,
   uiFontSize } from '../UiKit';
 
@@ -17,6 +17,7 @@ const QUESTION_SOURCE_ICON = 14;
 
 @Component
 export struct QuestionNavigatorSheet {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Prop questions: QuestionEntry[] = [];
   @Prop currentClientId: string = '';
   @Prop mixedSources: boolean = false;
@@ -159,7 +160,7 @@ export struct QuestionNavigatorSheet {
         Row() { this.previewLine(question) }
           .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
           .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN - 2 * UI_SPACE_TIGHT })
-          .backgroundColor(glassTint(SHEET_GLASS_LEVEL))
+          .backgroundColor(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode))
           .border({ width: 1, color: $r('app.color.chat_bubble_border') })
           .borderRadius(UI_RADIUS_CONTAINER)
           .flexShrink(1)

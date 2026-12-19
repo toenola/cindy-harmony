@@ -21,9 +21,20 @@ const GLASS_TINTS: Resource[] = [
   $r('app.color.glass_tint_ultra_thick'),
 ];
 
-export function glassTint(level: GlassLevel): ResourceColor {
+const glassTintCache: Map<GlassLevel, string> = new Map();
+let glassTintColorMode: number = -1;
+
+export function glassTint(level: GlassLevel, colorMode: number): string {
+  if (glassTintColorMode !== colorMode) {
+    glassTintColorMode = colorMode;
+    glassTintCache.clear();
+  }
+  const cached = glassTintCache.get(level);
+  if (cached !== undefined) return cached;
   const tint = ColorMetrics.resourceColor(GLASS_TINTS[level - 1]);
-  return ColorMetrics.rgba(tint.red, tint.green, tint.blue, tint.alpha * glassLevelStrength(level) / 255).color;
+  const color = ColorMetrics.rgba(tint.red, tint.green, tint.blue, tint.alpha * glassLevelStrength(level) / 255).color;
+  glassTintCache.set(level, color);
+  return color;
 }
 
 export function glassBlurStyle(level?: GlassLevel): BlurStyle {
@@ -35,26 +46,26 @@ function applyGlassMaterial(target: CommonAttribute, level: GlassLevel | undefin
   target.backgroundBlurStyle(glassBlurStyle(level), { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT, scale });
 }
 
-function applyGlassSurface(target: CommonAttribute, level: GlassLevel | undefined, underlay: GlassLevel | undefined): void {
-  if (underlay === undefined) {
+function applyGlassSurface(target: CommonAttribute, level: GlassLevel | undefined, underlayTint: string | undefined): void {
+  if (underlayTint === undefined) {
     applyGlassMaterial(target, level);
   } else {
     applyGlassMaterial(target, undefined);
-    target.backgroundColor(glassTint(underlay));
+    target.backgroundColor(underlayTint);
   }
 }
 
 export class GlassMaterial implements AttributeModifier<CommonAttribute> {
   private level: GlassLevel | undefined;
-  private underlay?: GlassLevel;
+  private underlayTint?: string;
 
-  constructor(level: GlassLevel | undefined, underlay?: GlassLevel) {
+  constructor(level: GlassLevel | undefined, underlayTint?: string) {
     this.level = level;
-    this.underlay = underlay;
+    this.underlayTint = underlayTint;
   }
 
   applyNormalAttribute(target: CommonAttribute): void {
-    applyGlassSurface(target, this.level, this.underlay);
+    applyGlassSurface(target, this.level, this.underlayTint);
   }
 }
 
@@ -107,14 +118,14 @@ export class SheetBase implements AttributeModifier<CommonAttribute> {
 }
 
 export class FloatingGlass implements AttributeModifier<CommonAttribute> {
-  private underlay?: GlassLevel;
+  private underlayTint?: string;
 
-  constructor(underlay?: GlassLevel) {
-    this.underlay = underlay;
+  constructor(underlayTint?: string) {
+    this.underlayTint = underlayTint;
   }
 
   applyNormalAttribute(target: CommonAttribute): void {
-    applyGlassSurface(target, FLOATING_GLASS_LEVEL, this.underlay);
+    applyGlassSurface(target, FLOATING_GLASS_LEVEL, this.underlayTint);
     target.border({ width: GLASS_RIM_WIDTH, color: glassRim(true) });
     target.shadow(glassSurfaceShadow(true));
     target.borderRadius(UI_RADIUS_PILL);
@@ -122,8 +133,14 @@ export class FloatingGlass implements AttributeModifier<CommonAttribute> {
 }
 
 export class GlassCardStyle implements AttributeModifier<CommonAttribute> {
+  private colorMode: number;
+
+  constructor(colorMode: number) {
+    this.colorMode = colorMode;
+  }
+
   applyNormalAttribute(target: CommonAttribute): void {
-    target.backgroundColor(glassTint(SHEET_GLASS_LEVEL));
+    target.backgroundColor(glassTint(SHEET_GLASS_LEVEL, this.colorMode));
     target.linearGradient({ direction: GradientDirection.Bottom,
       colors: [[$r('app.color.glass_card_highlight'), 0], [Color.Transparent, GLASS_CARD_SHEEN_STOP], [Color.Transparent, 1]] });
     target.border({ width: GLASS_RIM_WIDTH, color: glassRim(false) });
@@ -135,15 +152,17 @@ export class GlassCardStyle implements AttributeModifier<CommonAttribute> {
 export class UiCardSurface implements AttributeModifier<CommonAttribute> {
   private onGlass: boolean;
   private outlined: boolean;
+  private colorMode: number;
 
-  constructor(onGlass: boolean, outlined: boolean) {
+  constructor(onGlass: boolean, outlined: boolean, colorMode: number = -1) {
     this.onGlass = onGlass;
     this.outlined = outlined;
+    this.colorMode = colorMode;
   }
 
   applyNormalAttribute(target: CommonAttribute): void {
     if (this.onGlass) {
-      new GlassCardStyle().applyNormalAttribute(target);
+      new GlassCardStyle(this.colorMode).applyNormalAttribute(target);
       target.clip(true);
     } else {
       target.backgroundColor($r('app.color.bg_card'));
@@ -165,17 +184,17 @@ export function brandOverlay(opacity: number): ResourceColor {
 export class LocalControl implements AttributeModifier<CommonAttribute> {
   private capsule: boolean;
   private selected: boolean;
-  private underlay?: GlassLevel;
+  private underlayTint?: string;
 
-  constructor(underlay?: GlassLevel, capsule: boolean = false, selected: boolean = false) {
+  constructor(underlayTint?: string, capsule: boolean = false, selected: boolean = false) {
     this.capsule = capsule;
     this.selected = selected;
-    this.underlay = underlay;
+    this.underlayTint = underlayTint;
   }
 
   private fill(): ResourceColor {
     if (this.selected) return surfaceSelectionFill(true);
-    return this.underlay === undefined ? Color.Transparent : glassTint(this.underlay);
+    return this.underlayTint ?? Color.Transparent;
   }
 
   applyNormalAttribute(target: CommonAttribute): void {
@@ -197,16 +216,16 @@ function statusSurfaceLevel(kind: StatusSurfaceKind): GlassLevel {
 
 export class StatusSurface implements AttributeModifier<CommonAttribute> {
   private kind: StatusSurfaceKind;
-  private underlay?: GlassLevel;
+  private underlayTint?: string;
 
-  constructor(kind: StatusSurfaceKind, underlay?: GlassLevel) {
+  constructor(kind: StatusSurfaceKind, underlayTint?: string) {
     this.kind = kind;
-    this.underlay = underlay;
+    this.underlayTint = underlayTint;
   }
 
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius(UI_RADIUS_PILL);
-    applyGlassSurface(target, statusSurfaceLevel(this.kind), this.underlay);
+    applyGlassSurface(target, statusSurfaceLevel(this.kind), this.underlayTint);
     if (this.kind === 'turn') {
       target.border({ width: STATUS_CAPSULE_BORDER_WIDTH, color: $r('app.color.chat_fab_border') });
     } else if (this.kind === 'thinking') {

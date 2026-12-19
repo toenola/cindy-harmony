@@ -39,10 +39,10 @@ test('sheet cards share the L2 recipe and sheet builders do not declare opaque c
   const list = common('UiList')
   const style = common('UiSurfaceModifiers')
   assert.match(common('UiPaneSheet'), /\.attributeModifier\(new SheetBase\(\)\)\s*\.translate\(\{ y: this\.keyboardGap \}\)\s*\.customProperty\(UI_GLASS_SCOPE, true\)/)
-  assert.match(list, /new UiCardSurface\(this\.onGlass, this\.outlined\)/)
+  assert.match(list, /new UiCardSurface\(this\.onGlass, this\.outlined, this\.glassColorMode\)/)
   assert.match(list, /this\.onGlass = cardIsOnGlass\(this\.getUIContext\(\), this\.surfaceId\)/)
   assert.match(list, /UiCard\(\{ inset: 0, outlined: this\.outlined \}\)/)
-  assert.match(style, /if \(this\.onGlass\) \{\s*new GlassCardStyle\(\)\.applyNormalAttribute\(target\);/)
+  assert.match(style, /if \(this\.onGlass\) \{\s*new GlassCardStyle\(this\.colorMode\)\.applyNormalAttribute\(target\);/)
   assert.doesNotMatch(list, /\.backgroundColor\(\$r\('app\.color\.bg_card'\)\)/)
 
   const nativeScopes = new Map([
@@ -90,9 +90,12 @@ const geometry = tokens.replace(levels, '').match(/^export const (?:GLASS_[A-Z_]
 const modifiers = common('UiSurfaceModifiers').replace(/^import [\s\S]+?from .*;\n/gm, '')
 
 function materialRecipes(mode = 'base', levelTokens = levels) {
-  const colors = new Map(JSON.parse(source('../resources/' + mode + '/element/color.json')).color.map(row => [row.name, row.value]))
+  const palette = name => new Map(JSON.parse(source('../resources/' + name + '/element/color.json')).color.map(row => [row.name, row.value]))
+  let colors = palette(mode)
+  let reads = 0
   const colorMetrics = {
     resourceColor(name) {
+      reads += 1
       const hex = colors.get(name)
       const [alpha, red, green, blue] = hex.slice(1).match(/../g).map(byte => Number.parseInt(byte, 16))
       return { alpha, red, green, blue }
@@ -101,10 +104,14 @@ function materialRecipes(mode = 'base', levelTokens = levels) {
       return { color: JSON.stringify([red, green, blue, Math.round(alpha * 25500) / 100]) }
     },
   }
-  return Function('$r', 'Color', 'BlurStyle', 'ThemeColorMode', 'AdaptiveColor', 'GradientDirection', 'ColorMetrics',
+  const recipes = Function('$r', 'Color', 'BlurStyle', 'ThemeColorMode', 'AdaptiveColor', 'GradientDirection', 'ColorMetrics',
     stripTypeScriptTypes([levelTokens, ...geometry, modifiers].join('\n').replace(/^export /gm, ''), { mode: 'transform' }) +
     '\nreturn { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, UiCardSurface, LocalControl, StatusSurface, glassTint }')(
     key => key.split('.').pop(), { Transparent: 'transparent' }, BlurStyle, { SYSTEM: 'system' }, { DEFAULT: 'default' }, { Bottom: 'bottom' }, colorMetrics)
+  return Object.assign(recipes, {
+    usePalette: mode => { colors = palette(mode) },
+    resourceReads: () => reads,
+  })
 }
 
 const { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass,
@@ -128,7 +135,7 @@ test('all five glass grades share the default scale and multiply the alpha of th
     ['dark', [[0, 0, 0, 15], [0, 0, 0, 30.6], [0, 0, 0, 61.2], [0, 0, 0, 61.2], [46, 48, 51, 137.4]]],
   ]) {
     const recipes = materialRecipes(mode)
-    assert.deepEqual(glassLevels.map(level => JSON.parse(recipes.glassTint(level))), expected)
+    assert.deepEqual(glassLevels.map(level => JSON.parse(recipes.glassTint(level, mode === 'dark' ? 0 : 1))), expected)
   }
 })
 
@@ -138,9 +145,9 @@ test('a single-grade override changes only that grade in both the material and i
   const recipes = materialRecipes('base', regularOverride)
   const scales = glassLevels.map(level => attributes(new recipes.GlassMaterial(level)).backgroundBlurStyle[1].scale)
   assert.deepEqual(scales, [0.6, 0.6, 0.4, 0.6, 0.6])
-  assert.deepEqual(JSON.parse(recipes.glassTint(GlassLevel.Regular)), [255, 255, 255, 61.2])
+  assert.deepEqual(JSON.parse(recipes.glassTint(GlassLevel.Regular, 1)), [255, 255, 255, 61.2])
   for (const level of glassLevels.filter(level => level !== GlassLevel.Regular)) {
-    assert.equal(recipes.glassTint(level), glassTint(level))
+    assert.equal(recipes.glassTint(level, 1), glassTint(level, 1))
   }
 })
 
@@ -160,22 +167,54 @@ test('each independent surface applies its glass grade without a second tint or 
 })
 
 test('glass content layers use their underlay tint without sampling the background again', () => {
-  for (const [modifier, level] of [
-    [new GlassCardStyle(), GlassLevel.Thin], [new LocalControl(GlassLevel.Thin), GlassLevel.Thin],
-    [new LocalControl(GlassLevel.Regular, true), GlassLevel.Regular],
-    [new GlassMaterial(GlassLevel.Regular, GlassLevel.Regular), GlassLevel.Regular],
-    [new FloatingGlass(GlassLevel.Thin), GlassLevel.Thin],
-    [new StatusSurface('voiceRecording', GlassLevel.Thin), GlassLevel.Thin],
-    [new StatusSurface('thinking', GlassLevel.Regular), GlassLevel.Regular],
+  const thin = glassTint(GlassLevel.Thin, 1)
+  const regular = glassTint(GlassLevel.Regular, 1)
+  for (const [modifier, tint] of [
+    [new GlassCardStyle(1), thin], [new LocalControl(thin), thin],
+    [new LocalControl(regular, true), regular],
+    [new GlassMaterial(GlassLevel.Regular, regular), regular],
+    [new FloatingGlass(thin), thin],
+    [new StatusSurface('voiceRecording', thin), thin],
+    [new StatusSurface('thinking', regular), regular],
   ]) {
     const props = attributes(modifier)
-    assert.equal(props.backgroundColor[0], glassTint(level))
+    assert.equal(props.backgroundColor[0], tint)
     assert.ok(!props.backgroundBlurStyle || props.backgroundBlurStyle[0] === 'NONE')
     assert.ok(!props.backgroundEffect && !props.backdropBlur)
   }
-  const card = attributes(new GlassCardStyle())
+  const card = attributes(new GlassCardStyle(1))
   assert.ok(card.linearGradient && card.border && card.shadow)
   assert.equal(card.linearGradient[0].colors[1][1], 0.45)
+})
+
+test('existing glass surfaces can repaint in the new palette with one resource read per needed grade', () => {
+  const recipes = materialRecipes()
+  const tintOf = modifier => JSON.parse(attributes(modifier).backgroundColor[0])
+  const paint = mode => {
+    const thin = recipes.glassTint(GlassLevel.Thin, mode)
+    const regular = recipes.glassTint(GlassLevel.Regular, mode)
+    return [
+      tintOf(new recipes.GlassCardStyle(mode)),
+      tintOf(new recipes.UiCardSurface(true, true, mode)),
+      tintOf(new recipes.LocalControl(thin)),
+      tintOf(new recipes.GlassMaterial(GlassLevel.Regular, regular)),
+      tintOf(new recipes.FloatingGlass(thin)),
+      tintOf(new recipes.StatusSurface('thinking', regular)),
+    ]
+  }
+  const light = [[255, 255, 255, 61.2], [255, 255, 255, 61.2], [255, 255, 255, 61.2], [255, 255, 255, 91.8],
+    [255, 255, 255, 61.2], [255, 255, 255, 91.8]]
+  const dark = [[0, 0, 0, 30.6], [0, 0, 0, 30.6], [0, 0, 0, 30.6], [0, 0, 0, 61.2], [0, 0, 0, 30.6], [0, 0, 0, 61.2]]
+  assert.deepEqual(paint(1), light)
+  assert.deepEqual(paint(1), light)
+  assert.equal(recipes.resourceReads(), 2)
+  recipes.usePalette('dark')
+  assert.deepEqual(paint(0), dark)
+  assert.deepEqual(paint(0), dark)
+  assert.equal(recipes.resourceReads(), 4)
+  recipes.usePalette('base')
+  assert.deepEqual(paint(1), light)
+  assert.equal(recipes.resourceReads(), 6)
 })
 
 test('composer and outlined L0 surfaces use only the attributes their hosts need', () => {

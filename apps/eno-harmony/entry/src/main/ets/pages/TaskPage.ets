@@ -52,7 +52,7 @@ import { CHAT_SINGLE_PANE_MAX_WIDTH, FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SU
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
-import { GlassCardStyle, LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
+import { glassTint, GlassCardStyle, LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { JumpToLatestButton } from '../components/task/JumpToLatestButton';
 import { orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
 import { canUseSideChats, sideChatErrorKey, sideChatVisibleMessages, mergeVisibleSideChats, truncateSideChatQuote } from '../core/tasks/SideChatStore';
@@ -9804,7 +9804,7 @@ export struct TaskPageContent {
           .width('100%')
           .onChange((value: string) => this.sessionActionProjectPath = value)
           .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
-          .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL)).padding(10)
+          .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.systemBarColorMode))).padding(10)
         Button(this.sessionActionBusy ? '迁移中…' : '移到此目录')
           .width('100%').height(44).fontSize(uiFontSize(14))
           .fontColor($r('app.color.chat_cta_text')).backgroundColor($r('app.color.chat_cta'))
@@ -12219,7 +12219,7 @@ export struct TaskPageContent {
             onUnbind: (): void => { void this.stopRouting(); },
             onOrdinary: (): void => { void this.stopRouting(); },
           })
-          }.width('calc(100% - 24vp)').attributeModifier(new GlassCardStyle())
+          }.width('calc(100% - 24vp)').attributeModifier(new GlassCardStyle(this.systemBarColorMode))
           }
           if (this.pendingAgentSwitchIntent !== null || pendingRuntimeModelName(this.session())) {
             Row({ space: 9 }) {
