@@ -1,3 +1,5 @@
+import { InteractionStore } from '../main/ets/core/interactions/InteractionStore';
+import { RemoteReadRetries } from '../main/ets/core/messages/RemoteReadRetries';
 import { RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { describe, expect, it } from '@ohos/hypium';
 import { DlClient, DlClientOptions, DlInvokeOptions } from '../main/ets/core/device-link/DlClient';
@@ -182,6 +184,27 @@ class HistoryMockDlClient extends DlClient {
   }
 }
 
+class HistoryRetrySteps extends RemoteReadRetries {
+  private nextId: number = 0;
+  private pending: Map<number, () => void> = new Map();
+
+  protected startTimer(run: () => void, _delay: number): number {
+    this.pending.set(++this.nextId, run);
+    return this.nextId;
+  }
+
+  protected stopTimer(id: number): void {
+    this.pending.delete(id);
+  }
+
+  async advance(): Promise<void> {
+    const pending = this.pending;
+    this.pending = new Map();
+    pending.forEach((run: () => void): void => run());
+    await historySettle();
+  }
+}
+
 class LifecycleHistoryClient extends HistoryMockDlClient {
   topics: string[] = [];
   releaseReply: Promise<Envelope> | undefined = undefined;
@@ -194,6 +217,25 @@ class LifecycleHistoryClient extends HistoryMockDlClient {
   async unsubscribe(deviceId: string, topics: string[]): Promise<Envelope> {
     this.topics.push('-' + deviceId + '/' + topics.join(','));
     return this.releaseReply ?? historySuccess(true);
+  }
+}
+
+class RecoveringHistoryClient extends LifecycleHistoryClient {
+  linked: boolean = true;
+  running: boolean = false;
+
+  async subscribe(deviceId: string, topics: string[]): Promise<Envelope> {
+    if (!this.linked) throw new Error('LINK_NOT_OPEN');
+    return super.subscribe(deviceId, topics);
+  }
+
+  async invoke(deviceId: string, options: DlInvokeOptions): Promise<Envelope> {
+    if (!this.linked) throw new Error('LINK_NOT_OPEN');
+    if (options.channel === 'maker:session-in-turn') return historySuccess(this.running);
+    if (options.channel === 'maker:get-pending-interactions') {
+      return historySuccess(JSON.parse('[{"request":{"requestId":"next","kind":"permission"}}]') as Object);
+    }
+    return super.invoke(deviceId, options);
   }
 }
 
@@ -351,6 +393,113 @@ export default function v132HistoryTests(): void {
       expect(queue.getBubbles('session', 'device').length).assertEqual(0);
       queue.clearAll();
     });
+    it('heals_the_current_session_when_peer_identity_changes_during_projection', 0, async () => {
+      const client = new RecoveringHistoryClient();
+      const store = new MessageStore();
+      store.attach(client);
+      client.page = projectedRows(['1']);
+      await store.openSession('device', 'session');
+      const pending = new HistoryDeferred();
+      client.pageReplies.push(pending.promise);
+      store.setForeground(false);
+      await historySettle();
+      store.setForeground(true);
+      await historyWaitForCalls(client, 'local-db:messages:view', 2);
+      client.epoch++;
+      client.page = projectedRows(['1', '3']);
+      client.running = true;
+      pending.resolve(historySuccess(projectedRows(['1', '2'])));
+      await historySettle();
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('1,3');
+      expect(store.isSessionRunning('session', 'device')).assertTrue();
+      await store.closeSession('session', 'device');
+    });
+
+    it('replaces_old_retry_timers_when_a_peer_lease_changes', 0, async () => {
+      const client = new RecoveringHistoryClient();
+      const retries = new HistoryRetrySteps([250]);
+      const store = new MessageStore(new HistoryRecordingCache(), retries);
+      store.attach(client);
+      client.page = projectedRows(['1']);
+      await store.openSession('device', 'session');
+      client.linked = false;
+      await store.resubscribeAndHeal('device', 'session');
+      client.epoch++;
+      store.invalidatePeerLiveTailTrust('device');
+      await store.resubscribeAndHeal('device', 'session');
+      await historySettle();
+      client.linked = true;
+      client.page = projectedRows(['1', '4']);
+      await retries.advance();
+      expect(client.subscriptionCount).assertEqual(2);
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('1,4');
+      await store.closeSession('session', 'device');
+    });
+
+    it('refreshes_running_state_when_subscription_recovers_on_retry', 0, async () => {
+      const client = new RecoveringHistoryClient();
+      const retries = new HistoryRetrySteps([250]);
+      const store = new MessageStore(new HistoryRecordingCache(), retries);
+      store.attach(client);
+      await store.openSession('device', 'session');
+      client.linked = false;
+      await store.resubscribeAndHeal('device', 'session');
+      await historySettle();
+      client.linked = true;
+      client.running = true;
+      await retries.advance();
+      expect(store.isSessionRunning('session', 'device')).assertTrue();
+      await store.closeSession('session', 'device');
+    });
+
+    it('restores_pending_cards_when_the_peer_returns_after_the_last_retry', 0, async () => {
+      const client = new RecoveringHistoryClient();
+      const retries = new HistoryRetrySteps();
+      const cards = new InteractionStore(retries);
+      cards.attach(client);
+      cards.activateSession('device', 'session');
+      client.linked = false;
+      await cards.resyncActiveSessions();
+      for (let i = 0; i < 3; i++) await retries.advance();
+      client.linked = true;
+      client.epoch++;
+      cards.recoverPeerReads('other');
+      await historySettle();
+      expect(cards.getPending('session', 'device').length).assertEqual(0);
+      cards.recoverPeerReads('device');
+      await historySettle();
+      expect(cards.getPending('session', 'device').length).assertEqual(1);
+      cards.deactivateSession('device', 'session');
+    });
+
+    it('recovers_an_open_session_when_link_accept_follows_exhausted_retries', 0, async () => {
+      const client = new RecoveringHistoryClient();
+      const retries = new HistoryRetrySteps([250, 500, 1000, 2000, 3000]);
+      const store = new MessageStore(new HistoryRecordingCache(), retries);
+      store.attach(client);
+      client.page = projectedRows(['1']);
+      await store.openSession('device', 'session');
+      store.setForeground(false);
+      await historySettle();
+      client.linked = false;
+      store.setForeground(true);
+      await historySettle();
+      for (let i = 0; i < 5; i++) await retries.advance();
+      client.linked = true;
+      client.epoch++;
+      client.page = projectedRows(['1', '5']);
+      client.running = true;
+      store.recoverPeerReads('other');
+      await historySettle();
+      expect(client.subscriptionCount).assertEqual(1);
+      store.recoverPeerReads('device');
+      await retries.advance();
+      expect(client.subscriptionCount).assertEqual(2);
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('1,5');
+      expect(store.isSessionRunning('session', 'device')).assertTrue();
+      await store.closeSession('session', 'device');
+    });
+
     it('recovers_after_foreground_before_online_across_reconnects_with_unresolved_requests', 0, async () => {
       const client = new LifecycleHistoryClient();
       const store = new MessageStore();

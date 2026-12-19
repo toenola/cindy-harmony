@@ -958,6 +958,12 @@ export class AppServices {
     }
   }
 
+  private recoverPeerReads(deviceId: string): void {
+    if (!this.appInForeground) return;
+    this.messages.recoverPeerReads(deviceId);
+    this.interactions.recoverPeerReads(deviceId);
+  }
+
   private async openLinkOnce(deviceId: string): Promise<void> {
     await this.client.waitUntilOnline(5000);
     const linkGeneration = this.linkGeneration;
@@ -983,6 +989,7 @@ export class AppServices {
         || this.client.getStatus() !== 'online'
         || !this.auth.isLoggedIn) return;
       this.linkedDevices.add(deviceId);
+      this.recoverPeerReads(deviceId);
       this.teammateDisplay()?.linkOpened(deviceId);
       this.modulePushListeners.forEach((listener): void => listener(deviceId, 'link-opened', undefined));
       this.tasks.setOrcaWorkerActivityHost(deviceId, this.client.hasPeerCapability(deviceId, ORCA_WORKER_ACTIVITY_CAPABILITY));
@@ -1595,6 +1602,10 @@ export class AppServices {
   onAppForeground(): void {
     const resumed = !this.appInForeground;
     this.appInForeground = true;
+    if (this.auth.isLoggedIn) {
+      this.client.connectNow('foreground', true, true);
+      if (this.parallelLegacy.getStatus() !== 'stopped') this.parallelLegacy.connectNow('foreground', true, true);
+    }
     this.newSessionCreations.setForeground(true);
     this.messages.setForeground(true);
     if (resumed) void this.interactions.resyncActiveSessions();
@@ -1608,8 +1619,6 @@ export class AppServices {
     void this.incomingShare?.expire().catch((): void => { this.incomingShareError = true; });
     this.modulePushListeners.forEach((listener): void => listener('', 'app-foreground', true));
     if (this.auth.isLoggedIn) {
-      this.client.connectNow('foreground', true, true);
-      if (this.parallelLegacy.getStatus() !== 'stopped') this.parallelLegacy.connectNow('foreground', true, true);
       this.sessionSubscribedDevices.forEach((deviceId: string): void => this.taskProjectAliases.refresh(deviceId));
       if (resumed && this.client.getStatus() === 'online') {
         this.syncSessionSubscriptions();
@@ -1626,12 +1635,14 @@ export class AppServices {
    * 目前只有会话分享：截图位图与临时文件可能占用数十 MB，退后台后不该继续持有；
    * 由页面注册回调，避免 core 反向依赖页面。
    */
-  onAppBackground(): void {
+  onAppBackground(sendHoldUntil: number): void {
     this.appInForeground = false;
     this.linkOperations.clear();
     this.newSessionCreations.setForeground(false);
     this.messages.setForeground(false);
     this.voiceCall.background();
+    this.client.enterBackground(sendHoldUntil);
+    this.parallelLegacy.enterBackground(sendHoldUntil);
     clearInterval(this.usageInterval);
     this.composerDraftSync.flushAll();
     this.minuteClock.setForeground(false);
@@ -1641,6 +1652,11 @@ export class AppServices {
     for (let i = 0; i < this.backgroundReleaseHandlers.length; i++) {
       this.backgroundReleaseHandlers[i]();
     }
+  }
+
+  releaseBackgroundSend(): void {
+    this.client.releaseBackgroundSend();
+    this.parallelLegacy.releaseBackgroundSend();
   }
 
   /** 注册退后台释放回调；返回反注册函数。 */
@@ -1853,6 +1869,7 @@ export class AppServices {
       } else if (!snap.remoteControlEnabled) {
         this.inputQueue.invalidateDevice(snap.deviceId);
       } else {
+        this.recoverPeerReads(snap.deviceId);
         this.newSessionCreations.onCreationTargetReady(snap.deviceId);
         void this.inputQueue.resyncDevice(snap.deviceId);
       }

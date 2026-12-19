@@ -32,6 +32,8 @@ export { DlError } from './DlProtocol';
 
 const DOMAIN = 0x0000;
 const TAG = 'CindyDl';
+const BACKGROUND_STOP_GRACE_MS = 2500;
+const BACKGROUND_SUSPEND_SUSPECT_MS = 10000;
 
 /** 只有能证明请求尚未发出的连接错误，才允许进入本地 outbox 自动续发。 */
 export function isSafeUnsentDlError(value: Object | undefined): boolean {
@@ -295,6 +297,10 @@ export class DlClient {
     return (this.peerCapabilities.get(deviceId) ?? []).indexOf('history-view-v1') >= 0;
   }
   private stopped = true;
+  private backgroundAt: number = -1;
+  private backgroundTimer: number = -1;
+  private sendHoldUntil: number = 0;
+  private paused: boolean = false;
   /**
    * 重连退避与 1013 拥塞稳定性状态（纯逻辑，单测覆盖计时语义与代次竞态）。
    * 普通退避连续在线 10 秒清零；1013 拥塞历史必须连续在线 15 分钟才清除——
@@ -337,7 +343,7 @@ export class DlClient {
     }
     if (this.reconnectTimer >= 0) this.connectNow('wait-until-online');
     const deadline = Date.now() + timeoutMs;
-    while (this.status !== 'online' && Date.now() < deadline && !this.stopped) {
+    while (this.status !== 'online' && Date.now() < deadline && !this.stopped && !this.paused) {
       await delay(200);
     }
     return this.status === 'online';
@@ -352,10 +358,51 @@ export class DlClient {
     void this.connect('start');
   }
 
+  enterBackground(sendHoldUntil: number, now: number = Date.now()): void {
+    if (this.stopped || this.backgroundAt >= 0) return;
+    this.backgroundAt = now;
+    this.sendHoldUntil = sendHoldUntil;
+    this.backgroundTimer = setTimeout((): void => {
+      this.backgroundTimer = -1;
+      if (Date.now() >= this.sendHoldUntil) this.pauseBackgroundTransport();
+    }, BACKGROUND_STOP_GRACE_MS);
+  }
+
+  releaseBackgroundSend(): void {
+    this.sendHoldUntil = 0;
+    if (this.backgroundTimer < 0) this.pauseBackgroundTransport();
+  }
+
+  private pauseBackgroundTransport(): void {
+    if (this.backgroundAt < 0 || this.paused || this.stopped) return;
+    this.paused = true;
+    this.connectGeneration++;
+    this.clearAllTimers();
+    const socket = this.ws;
+    this.ws = undefined;
+    this.failAllPending(new DlError('NOT_CONNECTED', 'background'));
+    socket?.terminate();
+    this.setStatus('connecting');
+  }
+
+  private clearBackground(): void {
+    this.clearTimer(this.backgroundTimer);
+    this.backgroundTimer = -1;
+    this.backgroundAt = -1;
+    this.sendHoldUntil = 0;
+    this.paused = false;
+  }
+
   /** 前台恢复可显式绕过当前 1013 timer；普通请求不能打穿拥塞冷却。 */
   connectNow(reason: string, overrideCongestionCooldown: boolean = false,
     keepInFlightAttempt: boolean = false): void {
-    if (this.status === 'online') return;
+    if (reason === 'foreground') {
+      const now = Date.now();
+      if (this.backgroundAt >= 0 && now - this.backgroundAt > BACKGROUND_SUSPEND_SUSPECT_MS
+        && now >= this.sendHoldUntil) this.pauseBackgroundTransport();
+      this.clearBackground();
+    }
+    if (this.paused || this.status === 'online') return;
     if (reason === 'foreground' && keepInFlightAttempt && !this.stopped
       && this.connectionAttempt.shouldKeep(this.status, this.reconnectTimer >= 0, Date.now())) return;
     if (this.stopped) {
@@ -375,6 +422,7 @@ export class DlClient {
 
   stop(): void {
     if (this.stopped) return;
+    this.clearBackground();
     this.stopped = true;
     this.lifecycleEpoch += 1;
     this.connectGeneration += 1;
@@ -387,7 +435,7 @@ export class DlClient {
   }
 
   private async connect(reason: string): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || this.paused) return;
     this.connectGeneration += 1;
     const generation = this.connectGeneration;
     this.transportEpoch += 1;

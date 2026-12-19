@@ -8,6 +8,8 @@ export function backgroundSendBudget(grantMs: number): number {
 }
 
 export class BackgroundSendWindow {
+  expiresAt: number = 0;
+  private onRelease?: () => void;
   private requestId: number | undefined;
   private timer: number = -1;
   private idleCheck: number = -1;
@@ -15,13 +17,16 @@ export class BackgroundSendWindow {
   private releaseChat?: () => void;
   private releaseCreation?: () => void;
 
-  begin(queue: InputQueueStore, creations: NewSessionCreationStore): void {
+  begin(queue: InputQueueStore, creations: NewSessionCreationStore, onRelease: () => void): void {
     const pending = (): boolean => queue.hasBackgroundSend() || creations.hasBackgroundCreation() || chatSendActivity.pending();
     if (this.requestId !== undefined || !pending()) return;
     try {
       const grant = backgroundTaskManager.requestSuspendDelay('完成待发消息', (): void => this.end());
       this.requestId = grant.requestId;
-      this.timer = setTimeout((): void => this.end(), backgroundSendBudget(grant.actualDelayTime));
+      const budget = backgroundSendBudget(grant.actualDelayTime);
+      this.expiresAt = Date.now() + budget;
+      this.onRelease = onRelease;
+      this.timer = setTimeout((): void => this.end(), budget);
       const check = (): void => {
         clearTimeout(this.idleCheck);
         this.idleCheck = setTimeout((): void => {
@@ -46,5 +51,8 @@ export class BackgroundSendWindow {
     this.releaseCreation = undefined;
     try { backgroundTaskManager.cancelSuspendDelay(this.requestId); } catch (_) {}
     this.requestId = undefined;
+    this.expiresAt = 0;
+    this.onRelease?.();
+    this.onRelease = undefined;
   }
 }

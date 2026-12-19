@@ -247,7 +247,7 @@ export class TerminalErrorIdentity {
 }
 
 export class MessageStore {
-  private historyRetries: RemoteReadRetries = new RemoteReadRetries([250, 500, 1000, 2000, 3000]);
+  private historyRetries: RemoteReadRetries;
   private snapshotReads: SnapshotReadPool<HistoryPage> = new SnapshotReadPool();
   private snapshotResetEpoch: number = 0;
   private messagePushRevisions: Map<string, Map<string, number>> = new Map();
@@ -605,7 +605,9 @@ export class MessageStore {
   private pendingTextDeltaNotificationSessions: Set<string> = new Set();
   private textDeltaNotificationTimer: number = -1;
 
-  constructor(cache: SessionMessageCacheStore = new SessionMessageCacheStore()) {
+  constructor(cache: SessionMessageCacheStore = new SessionMessageCacheStore(),
+    retries: RemoteReadRetries = new RemoteReadRetries([250, 500, 1000, 2000, 3000])) {
+    this.historyRetries = retries;
     this.sessionMessageCache = cache;
   }
 
@@ -1602,11 +1604,17 @@ export class MessageStore {
         sessionId, this.hasMoreAfterPage(sessionId, page, merged));
       this.notify();
       if (page.projected) this.startProjectedHistoryBridge(deviceId, sessionId);
-      this.scheduleHistoryHeal(deviceId, sessionId, true);
-      void this.refreshSessionRunningState(deviceId, sessionId, lease);
     } catch (e) {
-      if (current() && isTransientRemoteError(e as Error)) this.retryHistory(deviceId, sessionId, lease);
+      if (!current()) return;
+      if ((e as Error).message !== 'History read superseded') {
+        if (isTransientRemoteError(e as Error)) this.retryHistory(deviceId, sessionId, lease);
+        return;
+      }
+      const refreshed = await this.refreshHistoryView(deviceId, sessionId, this.historyReadLease(deviceId, sessionId));
+      if (!refreshed || !current()) return;
     }
+    this.scheduleHistoryHeal(deviceId, sessionId, true);
+    void this.refreshSessionRunningState(deviceId, sessionId, lease);
   }
 
   /**
@@ -1766,6 +1774,23 @@ export class MessageStore {
     });
     devices.forEach((deviceId: string) => {
       void this.hydrateActiveSessions(deviceId);
+    });
+  }
+
+  recoverPeerReads(peer: string): void {
+    if (!this.foreground) return;
+    this.subscribed.forEach((device: string, session: string): void => {
+      if (device !== peer) return;
+      const subscription = this.historyRetries.takeExhausted(session + ':subscription');
+      const history = this.historyRetries.takeExhausted(session);
+      if (subscription) {
+        void this.resubscribeAndHeal(peer, session);
+      } else if (history) {
+        const lease = this.currentSessionLease(peer, session);
+        const recovery = this.recoveryGeneration;
+        void this.healSessionHistory(peer, session, lease, (): boolean => recovery === this.recoveryGeneration
+          && this.sessionLeaseCurrent(session, peer, lease));
+      }
     });
   }
 
@@ -2920,6 +2945,7 @@ export class MessageStore {
       this.subscriptionAckedSessions.add(sessionId);
       this.historyRetries.cancel(sessionId + ':subscription');
       void this.refreshHistoryView(deviceId, sessionId, this.historyReadLease(deviceId, sessionId));
+      void this.refreshSessionRunningState(deviceId, sessionId, lease);
     } catch (e) { if (current() && isTransientRemoteError(e as Error)) this.retrySubscription(deviceId, sessionId, lease); }
   }
 

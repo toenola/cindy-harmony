@@ -532,6 +532,41 @@ export default function v132LinkTests(): void {
       expect(attempt.shouldKeep('connecting', false, 7000)).assertFalse();
     });
 
+    it('keeps_short_background_visits_and_live_send_grants_on_the_current_socket', 0, async () => {
+      const harness = new LinkHarness();
+      const socket = await harness.online();
+      try {
+        harness.client.enterBackground(0);
+        harness.client.connectNow('foreground', true, true);
+        harness.client.enterBackground(Date.now() + 10000, Date.now() - 12000);
+        harness.client.connectNow('foreground', true, true);
+        await flushPromises();
+        expect(harness.sockets.length).assertEqual(1);
+        expect(socket.terminated).assertEqual(0);
+      } finally {
+        harness.client.stop();
+      }
+    });
+
+    it('replaces_a_suspended_online_socket_before_foreground_reads', 0, async () => {
+      const harness = new LinkHarness();
+      const socket = await harness.online();
+      const peer = '["shared-1","host",null,"host-a"]'.padEnd(129, '~');
+      const port = new SharedScopeTestPort();
+      harness.client.registerScopedPeer(peer, port);
+      try {
+        harness.client.enterBackground(0, Date.now() - 120000);
+        harness.client.connectNow('foreground', true, true);
+        await flushPromises();
+        expect(socket.terminated).assertEqual(1);
+        expect(harness.sockets.length).assertEqual(2);
+        expect(harness.client.getStatus(peer)).assertEqual('online');
+        expect(port.closed).assertEqual(0);
+      } finally {
+        harness.client.stop();
+      }
+    });
+
     it('foreground_flicker_keeps_handshake_but_network_change_restarts', 0, async () => {
       const harness = new LinkHarness();
       harness.client.start();

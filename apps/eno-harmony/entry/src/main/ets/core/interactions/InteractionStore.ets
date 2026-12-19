@@ -69,7 +69,7 @@ class InteractionScopeParts {
 }
 
 export class InteractionStore {
-  private readRetries: RemoteReadRetries = new RemoteReadRetries();
+  private readRetries: RemoteReadRetries;
   private client: DlClient | undefined = undefined;
   /** 已通知电脑端「开始作答」的非阻塞提问（scope + requestId）。 */
   private questionsInProgress: Set<string> = new Set();
@@ -95,6 +95,10 @@ export class InteractionStore {
   private refreshOperations: Map<string, Promise<void>> = new Map();
   /** 登出/账号切换后，旧 resolve 回包不得写回新账号的交互状态。 */
   private stateGeneration: number = 0;
+
+  constructor(retries: RemoteReadRetries = new RemoteReadRetries()) {
+    this.readRetries = retries;
+  }
 
   attach(client: DlClient): void {
     this.client = client;
@@ -406,6 +410,14 @@ export class InteractionStore {
     if (target === undefined) return;
     target.references -= 1;
     if (target.references <= 0) this.activeTargets.delete(scope);
+  }
+
+  recoverPeerReads(peer: string): void {
+    this.activeTargets.forEach((target: ActiveInteractionTarget, scope: string): void => {
+      if (target.deviceId === peer && this.readRetries.takeExhausted(scope)) {
+        void this.refreshPending(peer, target.sessionId);
+      }
+    });
   }
 
   /** Relay 重连后只补拉当前打开任务的 pending interactions。 */

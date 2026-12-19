@@ -643,3 +643,26 @@ test('opening pins cached and confirmed replies through late layout until a touc
   p.positionMessagesAfterRefresh(true,[])
   assert.deepEqual(moves.at(-1),[0,'start'])
 })
+
+test('a hidden pane consumes missed store changes on activation without reopening the task', () => {
+  const handlers = ['scheduleItemsRefresh', 'onPaneActiveChanged'].map(name => {
+    const start = source.indexOf('  private ' + name + '(')
+    return source.slice(start, source.indexOf('\n  }', start) + 4)
+  }).join('\n')
+  const Pane = Function('AppServices', stripTypeScriptTypes('class Pane {' + handlers + '}') + ';return Pane')(
+    { instance: { isSharedTaskPeer: () => false } })
+  const rows = ['first']
+  const pane = Object.assign(new Pane(), {
+    detailMounted: true, paneActive: false, initialLoadResolved: true,
+    items: rows.slice(), readingPosition: { anchor: 'first', fresh: false },
+    refreshCall() {}, syncCallQuestion() {}, loadBackgroundTasks() {}, syncArchiveSelection() {},
+    refreshNewSessionCreation() {}, restoreComposerDraft() {}, refreshItems() { this.items = rows.slice() },
+  })
+  rows.push('missed')
+  pane.scheduleItemsRefresh()
+  assert.deepEqual(pane.items, ['first'])
+  pane.paneActive = true
+  pane.onPaneActiveChanged()
+  assert.deepEqual(pane.items, rows)
+  assert.equal(pane.restoreReadingPending, true)
+})

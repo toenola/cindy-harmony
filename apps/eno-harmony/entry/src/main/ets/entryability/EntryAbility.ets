@@ -88,7 +88,6 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
-    this.sendWindow.end();
     // Ability has brought to foreground
     hilog.info(DOMAIN, 'CindyHarmony', '%{public}s', 'Ability onForeground');
     if (this.mainWindowStage !== null) {
@@ -96,6 +95,7 @@ export default class EntryAbility extends UIAbility {
     }
     // 回前台：立即重连（后台期间 WS 可能已断），并触发重连后的订阅恢复。
     AppServices.instance.onAppForeground();
+    this.sendWindow.end();
     this.publishColorMode();
     AppStorage.setOrCreate<boolean>(UI_APP_FOREGROUND_STORAGE_KEY, true);
   }
@@ -117,13 +117,14 @@ export default class EntryAbility extends UIAbility {
   }
 
   onBackground(): void {
-    this.sendWindow.begin(AppServices.instance.inputQueue, AppServices.instance.newSessionCreations);
+    this.sendWindow.begin(AppServices.instance.inputQueue, AppServices.instance.newSessionCreations,
+      (): void => AppServices.instance.releaseBackgroundSend());
     // Ability has back to background
     hilog.info(DOMAIN, 'CindyHarmony', '%{public}s', 'Ability onBackground');
     // 富组件视图值与 Mobile 一致：离开前台时落盘。
     void AppServices.instance.richAnswerMemory.flush();
     // 退后台释放分享位图与临时文件，避免长会话分享图在后台继续占用内存。
-    AppServices.instance.onAppBackground();
+    AppServices.instance.onAppBackground(this.sendWindow.expiresAt);
     AppStorage.setOrCreate<boolean>(UI_APP_FOREGROUND_STORAGE_KEY, false);
   }
 
