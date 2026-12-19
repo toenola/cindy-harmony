@@ -69,7 +69,12 @@ export function homeGroups(hosted: HomeGroupRow[], rooms: ChatRoom[], summaries:
 
 export function mergeHomeGroups(hosted: HomeGroupRow[], cloud: HomeGroupRow[], query: string): HomeGroupRow[] {
   const cloudIds = new Set(cloud.map((row: HomeGroupRow): string => row.id));
-  const rows = hosted.filter((row: HomeGroupRow): boolean => !cloudIds.has(row.id)).concat(cloud);
+  const seen = new Set(cloudIds);
+  const rows = hosted.filter((row: HomeGroupRow): boolean => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+    return true;
+  }).concat(cloud);
   const needle = query.normalize('NFKC').trim().toLowerCase();
   return rows.filter((row: HomeGroupRow): boolean => !needle ||
     [row.title, row.subtitle, ...row.members.map((member: TeammateRosterEntry): string => member.name)]

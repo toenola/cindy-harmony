@@ -515,6 +515,7 @@ export class TaskStore {
     this.clearConnectionDeviceEvidence();
     this.sourceDeviceNames.clear();
     this.messageSourceDirectoryLoaded = false;
+    this.directoryRevision = 0;
     this.loadedDevices.clear();
     this.sessionsByDevice.clear();
     this.retainedDetailKey = '';
