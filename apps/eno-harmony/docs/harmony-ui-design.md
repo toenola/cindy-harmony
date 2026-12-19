@@ -88,7 +88,7 @@
 
 | 新增语义色 | 浅／深 | 用途 |
 | --- | --- | --- |
-| `glass_l3_control_tint / glass_l3_control_rim_top` | `#1FF9F9F7 / #1F1E1E1E`、`#40FFFFFF / #26FFFFFF` | 卡内小控件色膜约 12%，顶光 25/15%，C |
+| `glass_l3_control_rim_top` | `#40FFFFFF / #26FFFFFF` | 卡内小控件的顶光为 25/15%，需底色时使用宿主的同档着色。 |
 | `glass_l3_control_shadow` | `#14000000 / #33000000` | 卡内局部影 8/20%，C |
 
 ### 2.2 字阶和间距
@@ -185,7 +185,7 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 - **层级**。普通页面和设置页是 L0，沿用 12vp 描边组。玻璃宿主是 L1，只采样一次背景。L2 的 `GlassCard`、`UiCard` 和 `UiListGroup` 用宿主同档着色，保留 20vp 圆角、顶端高光和阴影。有分组时才使用 L2。L3 的 `LocalControl` 默认透明，需着色时用宿主同档着色，保留顶边和局部阴影。嵌入玻璃的状态与录音胶囊、文件浏览浮控同样只使用宿主档位的着色。每个自绘玻璃宿主只应用一档材质。
 - **轮廓**。弹层上角为 32vp，底角贴屏，顶边和两侧保留 1px 高光边。分组卡的顶光在 45% 位置变为透明，分组卡与独立浮控沿用各自的高光边和投影。工作目录网格保持 12vp 间距和边距。卡片内分隔线只出现在相邻两行之间。
 - **状态与遮罩**。按压 10%、悬停 8%，选择为 12% 品牌色膜加勾选或等价语义。禁用前景 38%。现行自绘模态遮罩浅色 40%、深色 45%。单行编辑弹层一行排列输入框、取消和保存，清空等输入动作放在输入框内右侧。
-- **动效与原生表面**。自绘 Sheet 入场 200ms EaseOut、退场 150ms EaseIn、遮罩显隐 150ms。减弱动效优先无位移缩放与短淡变。Orca 光环只用于活动状态，离开或进入后台时停动。HDS 标题栏与 Tabs 保留原生沉浸材质，标题栏里的自绘圆形按钮使用第 3 档同档着色。菜单、Popup、系统弹窗和原生 `bindSheet` 沿用各自的现行配置。[华为沉浸光感适配](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/arkts-immersive-light-sense-component-adaptation/)
+- **动效与原生表面**。自绘 Sheet 入场 200ms EaseOut、退场 150ms EaseIn、遮罩显隐 150ms。减弱动效优先无位移缩放与短淡变。Orca 光环只用于活动状态，离开或进入后台时停动。HDS 标题栏与 Tabs 保留原生沉浸材质，HDS 标题栏上的浮控只使用第 3 档同档着色，不模糊。菜单、Popup、系统弹窗和原生 `bindSheet` 沿用各自的现行配置。[华为沉浸光感适配](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/arkts-immersive-light-sense-component-adaptation/)
 - **输入框和安全区**。会话和新建会话页由浮动输入胶囊自身承担第 3 档玻璃。输入区与当前栏的键盘避让沿用现行布局。真机验收需同时查看滚动经过胶囊边缘时的过渡，以及分栏全屏输入和键盘收起时的可视高度。
 - **共享入口**。档位在 `UiSurfaceTokens.ets` 和 `UiSurfaceModifiers.ets` 定义。同档着色使用 base/dark 颜色资源，页面通过共享组件或修饰器选择材质。会变化的样式直接绑定属性，避免在 `.background(@Builder)` 中捕获首帧值。
 

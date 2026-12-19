@@ -48,7 +48,7 @@ import { OrcaDispatchTarget, ORCA_DISPATCH_NAME_LIMIT, resolveOrcaDispatchTarget
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, validDraftKey } from '../core/messages/ComposerDraftSync';
 import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
-import { CHAT_SINGLE_PANE_MAX_WIDTH, FLOATING_GLASS_LEVEL, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
+import { CHAT_SINGLE_PANE_MAX_WIDTH, FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
@@ -6844,7 +6844,7 @@ export struct TaskPageContent {
   shareSelectionHeader() {
     Row({ space: 8 }) {
       UiIconButton({ glyph: $r('sys.symbol.xmark'),
-        label: this.v12String('v12_cancel_selection'), floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL, onAction: () => this.exitShareSelection() })
+        label: this.v12String('v12_cancel_selection'), floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: () => this.exitShareSelection() })
       Text($r('app.string.v12_selected_messages', this.shareSelectionCount))
         .fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
@@ -9804,7 +9804,7 @@ export struct TaskPageContent {
           .width('100%')
           .onChange((value: string) => this.sessionActionProjectPath = value)
           .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
-          .attributeModifier(new LocalControl(true)).padding(10)
+          .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL)).padding(10)
         Button(this.sessionActionBusy ? '迁移中…' : '移到此目录')
           .width('100%').height(44).fontSize(uiFontSize(14))
           .fontColor($r('app.color.chat_cta_text')).backgroundColor($r('app.color.chat_cta'))
@@ -10404,7 +10404,7 @@ export struct TaskPageContent {
   @Builder
   taskIconButton(symbol: Resource, label: string, enabled: boolean, action: () => void, floating: boolean = false) {
     UiIconButton({ glyph: symbol, label, actionEnabled: enabled, onAction: action, floating: floating,
-      floatingUnderlay: floating ? FLOATING_GLASS_LEVEL : undefined })
+      glassUnderlay: floating ? FLOATING_GLASS_LEVEL : undefined })
   }
 
   private headerFolderInMenu(): boolean {
@@ -10415,7 +10415,7 @@ export struct TaskPageContent {
   sessionActionButton() {
     UiIconButton({
       glyph: $r('sys.symbol.ellipsis_circle'),
-      floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL,
+      floating: true, glassUnderlay: FLOATING_GLASS_LEVEL,
       label: this.isTeammateConversation() ? this.v12String('v138_settings') : this.v12String('v138_task_actions'),
       actionEnabled: !this.isCreationBlockingRemoteOps(),
       onAction: () => this.showSessionActions()
@@ -10472,7 +10472,7 @@ export struct TaskPageContent {
   taskHeaderLeading() {
     if (this.showListToggle) {
       UiIconButton({ glyph: $r('sys.symbol.open_sidebar'), label: this.v12String('v134_pane_list_expand'),
-        floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => this.onDetailBack?.() })
+        floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => this.onDetailBack?.() })
     } else if (this.compactDetail || (this.standaloneDetail && this.onDetailBack !== undefined)) {
       this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true, () => {
         if (this.dismissActiveComposerPicker()) return;
@@ -20745,7 +20745,7 @@ export struct OrcaTaskDetail {
   @Builder
   panelSwitch() {
     UiIconButton({ glyph: $r('sys.symbol.arrow_left_arrow_right'), label: this.label('v163_switch_panel'),
-      floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => { this.panelMenuOpen = true; } })
+      floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => { this.panelMenuOpen = true; } })
       .bindMenu(this.panelMenuOpen, this.panelChoices, uiMenuOptions(() => { this.panelMenuOpen = false; }))
   }
 
@@ -20753,7 +20753,7 @@ export struct OrcaTaskDetail {
   panelHeaderLeading() {
     if (!this.sideBySide()) {
       UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.label('vh_back'),
-        floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => { this.returnToLead(); } })
+        floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => { this.returnToLead(); } })
     }
   }
 
@@ -21098,7 +21098,7 @@ struct TaskAuxIcon {
         OrcaWorkerHalo()
       }
       UiIconButton({ glyph: this.glyph, label: this.label,
-        floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL, floatingSelected: this.selected, onAction: this.onAction })
+        floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, floatingSelected: this.selected, onAction: this.onAction })
         .accessibilitySelected(this.selected)
     }.width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).flexShrink(0).clip(false)
   }

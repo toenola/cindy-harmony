@@ -3,7 +3,7 @@ import { VoicePhase } from '../core/voice/VoiceContract';
 import { VoiceRecordingPill } from './VoiceRecordingPill';
 import { VoiceHoldTarget, VoiceHoldFeedback, VoiceTargetBounds } from './VoiceHoldFeedback';
 import { UiActionKind, UiSheetBarButton } from './common/UiActions';
-import { SheetBase } from './common/UiSurfaceModifiers';
+import { SheetBase, surfaceSelectionFill } from './common/UiSurfaceModifiers';
 import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE } from './UiKit';
 
 @Component
@@ -13,6 +13,7 @@ export struct VoiceOverlay {
   @Prop elapsedMs: number = 0;
   @Prop level: number = 0;
   @Prop held: boolean = false;
+  @Prop tintHeldInput: boolean = false;
   @Prop target: VoiceHoldTarget = 'insert';
   @Prop bottomInset: number = 0;
   @Prop coveredHeight: number = 0;
@@ -63,6 +64,7 @@ export struct VoiceOverlay {
           Text($r('app.string.voice_ui_release_insert')).fontSize(UI_FONT_BODY)
             .fontColor(this.target === 'insert' ? $r('app.color.text_primary') : $r('app.color.text_placeholder'))
         }.width('100%').height(this.coveredHeight).justifyContent(FlexAlign.Center)
+          .backgroundColor(surfaceSelectionFill(this.tintHeldInput))
           .padding({ bottom: this.bottomInset })
       }
     }.width('100%')

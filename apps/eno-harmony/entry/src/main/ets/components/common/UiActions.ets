@@ -110,9 +110,7 @@ export struct UiIconButton {
   @Prop loading: boolean = false;
   @Prop loadingLabel: ResourceStr = $r('app.string.v140_companion_create_loading');
   @Prop floating: boolean = false;
-  @Prop floatingUnderlay: GlassLevel | undefined = undefined;
-  @Prop localGlass: boolean = false;
-  @Prop localGlassLevel: GlassLevel = FLOATING_GLASS_LEVEL;
+  @Prop glassUnderlay: GlassLevel | undefined = undefined;
   @Prop floatingSelected: boolean = false;
   @Prop faceText: string = '';
   @State private floatingPressed: boolean = false;
@@ -169,12 +167,12 @@ export struct UiIconButton {
         }
         .width(40).height(40).borderRadius(20)
         .border({ width: '1px', color: $r('app.color.floating_control_rim') })
-        .attributeModifier(new GlassMaterial(FLOATING_GLASS_LEVEL, this.floatingUnderlay))
+        .attributeModifier(new GlassMaterial(FLOATING_GLASS_LEVEL, this.glassUnderlay))
         .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         .hitTestBehavior(HitTestMode.None)
-      } else if (this.localGlass) {
+      } else if (this.glassUnderlay !== undefined) {
         Stack({ alignContent: Alignment.Center }) {
-          Row().width(40).height(40).attributeModifier(new LocalControl(true, true, false, this.localGlassLevel))
+          Row().width(40).height(40).attributeModifier(new LocalControl(this.glassUnderlay, true))
           Column() { this.iconFace() }
             .opacity(!this.actionEnabled ? SURFACE_DISABLED_CONTENT_OPACITY : 1)
         }.width(40).height(40).hitTestBehavior(HitTestMode.None)

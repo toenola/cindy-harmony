@@ -1,3 +1,4 @@
+import { SHEET_GLASS_LEVEL } from '../common/UiSurfaceTokens';
 import { ProfileField, ProfileOption, ProfilePortrait, ProfileValues } from '../../core/tasks/CompanionProfile';
 import { companionPortraits, pickCompanionAvatar } from '../../core/tasks/CompanionAvatar';
 import { readStr } from '../../core/tasks/TaskModels';
@@ -74,11 +75,11 @@ export struct CompanionSettingsFields {
             .enabled(!this.blocked).onSelect((index: number) => this.onChange(field.id, field.options[index].value))
         } else if (field.kind === 'multiline') {
           TextArea({ text: readStr(this.values, field.id) }).constraintSize({ minHeight: 80, maxHeight: 180 }).width('100%')
-            .attributeModifier(new LocalControl(true)).enabled(!this.blocked).accessibilityText(field.label)
+            .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL)).enabled(!this.blocked).accessibilityText(field.label)
             .onChange((value: string) => this.onChange(field.id, value))
         } else {
           TextInput({ text: readStr(this.values, field.id) }).height(44).width('100%')
-            .attributeModifier(new LocalControl(true)).enabled(!this.blocked).accessibilityText(field.label)
+            .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL)).enabled(!this.blocked).accessibilityText(field.label)
             .onChange((value: string) => this.onChange(field.id, value))
         }
       }

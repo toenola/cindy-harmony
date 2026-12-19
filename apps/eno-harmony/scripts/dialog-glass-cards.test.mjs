@@ -88,10 +88,10 @@ const tokens = common('UiSurfaceTokens')
 const levels = tokens.slice(tokens.indexOf('export enum GlassLevel'), tokens.indexOf('export const UI_MOTION_FEEDBACK_MS'))
 const geometry = tokens.match(/^export const (?:GLASS_[A-Z_]+|UI_RADIUS_(?:CONTENT|CARD|NONE|PILL|CAPSULE|SHEET_TOP)|LOCAL_STATUS_BORDER_WIDTH|STATUS_CAPSULE_BORDER_WIDTH) = .*$/gm)
 const modifiers = common('UiSurfaceModifiers').replace(/^import [\s\S]+?from .*;\n/gm, '')
-const { GlassLevel, GlassMaterial, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, LocalControl, StatusSurface, glassTint } =
+const { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, UiCardSurface, LocalControl, StatusSurface, glassTint } =
   Function('$r', 'Color', 'BlurStyle', 'ThemeColorMode', 'AdaptiveColor', 'GradientDirection',
     stripTypeScriptTypes([levels, ...geometry, modifiers].join('\n').replace(/^export /gm, ''), { mode: 'transform' }) +
-    '\nreturn { GlassLevel, GlassMaterial, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, LocalControl, StatusSurface, glassTint }')(
+    '\nreturn { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, UiCardSurface, LocalControl, StatusSurface, glassTint }')(
     key => key.split('.').pop(), { Transparent: 'transparent' }, BlurStyle, { SYSTEM: 'system' }, { DEFAULT: 'default' }, { Bottom: 'bottom' })
 
 function attributes(modifier) {
@@ -132,8 +132,8 @@ test('each independent surface applies its glass grade without a second tint or 
 
 test('glass content layers use their underlay tint without sampling the background again', () => {
   for (const [modifier, level] of [
-    [new GlassCardStyle(), GlassLevel.Thin], [new LocalControl(true), GlassLevel.Thin],
-    [new LocalControl(true, true, false, GlassLevel.Regular), GlassLevel.Regular],
+    [new GlassCardStyle(), GlassLevel.Thin], [new LocalControl(GlassLevel.Thin), GlassLevel.Thin],
+    [new LocalControl(GlassLevel.Regular, true), GlassLevel.Regular],
     [new GlassMaterial(GlassLevel.Regular, GlassLevel.Regular), GlassLevel.Regular],
     [new FloatingGlass(GlassLevel.Thin), GlassLevel.Thin],
     [new StatusSurface('voiceRecording', GlassLevel.Thin), GlassLevel.Thin],
@@ -147,6 +147,29 @@ test('glass content layers use their underlay tint without sampling the backgrou
   const card = attributes(new GlassCardStyle())
   assert.ok(card.linearGradient && card.border && card.shadow)
   assert.equal(card.linearGradient[0].colors[1][1], 0.45)
+})
+
+test('composer and outlined L0 surfaces use only the attributes their hosts need', () => {
+  const plain = attributes(new ComposerInputSurface(false, false))
+  const held = attributes(new ComposerInputSurface(false, true))
+  assert.equal(plain.backgroundColor[0], 'composer_surface')
+  assert.equal(held.backgroundColor[0], 'bg_chip')
+  assert.equal(plain.backgroundBlurStyle, undefined)
+  assert.equal(held.backgroundBlurStyle, undefined)
+  const floating = attributes(new ComposerInputSurface(true, true))
+  assert.equal(floating.backgroundBlurStyle[0], 'COMPONENT_REGULAR')
+  assert.equal(floating.backgroundColor, undefined)
+  const card = attributes(new UiCardSurface(false, true))
+  assert.equal(card.backgroundColor[0], 'bg_card')
+  assert.deepEqual(card.border, [{ width: 1, color: 'border' }])
+  assert.equal(card.shadow, undefined)
+})
+
+test('the voice overlay carries the held-input state film when it covers a floating composer', () => {
+  const overlay = source('components/VoiceOverlay.ets')
+  const heldArea = overlay.slice(overlay.indexOf('      if (this.held)'), overlay.indexOf('.attributeModifier(new SheetBase())'))
+  assert.match(heldArea, /coveredHeight\)[\s\S]+?\.backgroundColor\(surfaceSelectionFill\(this\.tintHeldInput\)\)/)
+  assert.match(source('components/ConversationComposer.ets'), /held: this\.showVoiceHold\(\), tintHeldInput: this\.floatingGlass/)
 })
 
 test('application surfaces share one blur entry and contain no legacy backdrops or tint tokens', () => {

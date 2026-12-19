@@ -43,13 +43,13 @@ export struct UiSingleLineInput {
             actionEnabled: this.fieldEnabled, loading: this.generating,
             loadingLabel: $r('app.string.task_detail_ai_title'), onAction: () => this.onGenerate?.() })
         }
-      }.layoutWeight(1).attributeModifier(new LocalControl(true, true))
+      }.layoutWeight(1).attributeModifier(new LocalControl(SHEET_GLASS_LEVEL, true))
       UiIconButton({ glyph: $r('sys.symbol.xmark'),
         label: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_cancel')),
-        localGlass: true, localGlassLevel: SHEET_GLASS_LEVEL, actionEnabled: this.fieldEnabled, onAction: () => this.onCancel() })
+        glassUnderlay: SHEET_GLASS_LEVEL, actionEnabled: this.fieldEnabled, onAction: () => this.onCancel() })
       UiIconButton({ glyph: $r('sys.symbol.checkmark'),
         label: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_save')),
-        localGlass: true, localGlassLevel: SHEET_GLASS_LEVEL, iconRole: 'accent', actionEnabled: this.canSave, onAction: () => this.onSave() })
+        glassUnderlay: SHEET_GLASS_LEVEL, iconRole: 'accent', actionEnabled: this.canSave, onAction: () => this.onSave() })
     }
     .width('100%')
     .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_PAGE })
