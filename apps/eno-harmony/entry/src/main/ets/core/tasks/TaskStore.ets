@@ -43,6 +43,7 @@ export class TaskStore {
   private client: DlClient | undefined = undefined;
   private listeners: Array<(snapshotChanged: boolean) => void> = [];
   private devices: Map<string, PresenceSnapshot> = new Map();
+  private usageDeviceIds: Set<string> | null = null;
   private sourceDeviceNames: Map<string, string> = new Map();
   messageSourceDirectoryLoaded: boolean = false;
   private sessionsByDevice: Map<string, RemoteSession[]> = new Map();
@@ -298,6 +299,10 @@ export class TaskStore {
     return snap ? snap.deviceName : deviceId.slice(0, 8);
   }
 
+  get usageDevices(): PresenceSnapshot[] {
+    return this.deviceList.filter((row: PresenceSnapshot): boolean => this.usageDeviceIds === null || this.usageDeviceIds.has(row.deviceId));
+  }
+
   get messageSourceDeviceNames(): Map<string, string> {
     return new Map(this.sourceDeviceNames);
   }
@@ -308,6 +313,7 @@ export class TaskStore {
    * 用「presence 已见过的设备不降级」策略避免把刚上线的设备打回离线。
    */
   forgetManagedDevice(id: string): void {
+    this.usageDeviceIds?.delete(id);
     this.sourceDeviceNames.delete(id);
     this.connectionDeviceEvidence.delete(id);
     this.cachedDeviceIds.delete(id);
@@ -316,9 +322,13 @@ export class TaskStore {
     this.notify();
   }
 
-  mergeServerDevices(views: DeviceView[], connectionCurrent: boolean = false): void {
+  mergeServerDevices(views: DeviceView[], connectionCurrent: boolean = false, completeDirectory: boolean = true): void {
+    const usageIds = completeDirectory ? new Set<string>() : this.usageDeviceIds ?? new Set<string>(this.devices.keys());
+    this.usageDeviceIds = usageIds;
     this.sourceDeviceNames.clear();
     for (const view of views) {
+      if (view.remoteControlKnown && !view.remoteControlEnabled) usageIds.delete(view.deviceId);
+      else usageIds.add(view.deviceId);
       if (view.deviceId.length > 0) this.sourceDeviceNames.set(view.deviceId, view.name);
     }
     this.messageSourceDirectoryLoaded = true;
@@ -375,6 +385,7 @@ export class TaskStore {
 
   handlePresence(snap: PresenceSnapshot): void {
     if (snap.deviceId.length === 0) return;
+    this.usageDeviceIds?.add(snap.deviceId);
     this.sourceDeviceNames.set(snap.deviceId, snap.deviceName);
     if (snap.deviceId === this.selfDeviceId || !isDesktopPlatform(snap.platform)) {
       this.notify();
@@ -473,6 +484,7 @@ export class TaskStore {
   /** 显式登出时同时清掉内存镜像，防止下一账号看到上一账号的 last-known 列表。 */
   clearAll(): void {
     this.stateGeneration += 1;
+    this.usageDeviceIds = null;
     this.devices.clear();
     this.clearConnectionDeviceEvidence();
     this.sourceDeviceNames.clear();

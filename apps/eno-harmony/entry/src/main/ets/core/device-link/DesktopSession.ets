@@ -109,7 +109,8 @@ export class DesktopSession {
       if (epoch !== this.generation) return;
       if (privacy) {
         if (!start['control'] || !caps['privacyScreen'] || !caps['privacyScreenOnStart']) {
-          throw new Error('DESKTOP_PRIVACY_UNAVAILABLE');
+          await this.stop('privacyUnsupported');
+          return;
         }
         start['privacyScreenOnStart'] = true;
         this.state.phase = 'privacyStarting';

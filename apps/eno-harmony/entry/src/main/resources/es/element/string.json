@@ -1866,6 +1866,8 @@
       "name": "usage_total",
       "value": "Tokens totales"
     },
+    {"name": "v165_usage_missing", "value": "Los detalles de este registro no están disponibles."},
+    {"name": "v165_usage_plugin", "value": "Motor de complemento"},
     {
       "name": "usage_other",
       "value": "Otros"
@@ -5642,15 +5644,19 @@
     },
     {
       "name": "v142_share_create_link",
-      "value": "Generar enlace para compartir válido durante cinco minutos"
+      "value": "Crear enlace para compartir"
     },
     {
       "name": "v142_share_expires_in",
       "value": "Tiempo restante"
     },
+    {"name": "v165_share_token_limit", "value": "Este proveedor compartido alcanzó el límite de uso de 30 días fijado por quien comparte. Cambia a otro proveedor o pide que ajuste el límite."},
+    {"name": "v142_share_unused", "value": "Enlaces sin usar"},
+    {"name": "v142_share_revoke", "value": "Revocar"},
+    {"name": "v142_share_revoked", "value": "Enlace revocado; ya no funciona"},
     {
       "name": "v142_share_link_hint",
-      "value": "El enlace es válido durante cinco minutos y solo puede usarse una vez. Cuando la otra persona envíe la solicitud, vuelve aquí para comprobar el código de emparejamiento y gestionarla."
+      "value": "El enlace funciona una sola vez y caduca a las 24 horas. Después de enviarlo puedes salir de esta página: podrán abrirlo para unirse directamente."
     },
     {
       "name": "v142_share_checking",

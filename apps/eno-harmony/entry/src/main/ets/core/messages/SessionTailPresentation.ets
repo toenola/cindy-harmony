@@ -151,6 +151,7 @@ export function isAgentContextOverflow(text: string, reason: string): boolean {
 }
 
 function isNonRetryableError(text: string): boolean {
+  if (text.includes('[REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]')) return true;
   return /thread not found|invalid_encrypted_content|not authenticated|unauthorized|please login/i.test(text);
 }
 
@@ -161,6 +162,7 @@ function nonRetryableGuidance(text: string): string {
 }
 
 export function requiresAgentErrorConfigurationChange(message: string): boolean {
+  if (message.includes('[REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]')) return true;
   const prefix = /(?:^|: Error: )(?:\[IPC_ERROR\]\s*)?(?:(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED):\s*)?(?=\[)/.exec(message);
   if (prefix === null) return false;
   const error = message.slice(prefix.index + prefix[0].length);
@@ -179,6 +181,7 @@ export function agentErrorGuidance(message: string, reason: string): string {
   const refusal = '[PRECONDITION_FAILED] 请先选择已开启的伙伴模型';
   const text = message.trim();
   if (text === refusal || text === '[IPC_ERROR] ' + refusal) return 'v151_companion_model_required';
+  if (message.includes('[REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]')) return 'v165_share_token_limit';
   if (reason === 'request_budget_exceeded') return 'v152_request_budget_exceeded';
   if (message.includes('[MODEL_IMAGE_INPUT_UNSUPPORTED]')) return 'v152_model_image_input_unsupported';
   const coded = /(?:^|: Error: )(?:\[IPC_ERROR\]\s*)?(?:(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED):\s*)?\[([A-Z0-9_]+)\]\s*([\s\S]*)$/.exec(message);

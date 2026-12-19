@@ -2,7 +2,7 @@ import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
 import { unwrapInvokeResult } from '../tasks/TaskStore';
 import { recordOrEmpty } from '../tasks/TaskModels';
-import { UsageSnapshot, UsageSource, parseUsageSnapshot } from './UsageDashboard';
+import { UsageSnapshot, UsageSource, usageQuotaTabs, parseUsageSnapshot } from './UsageDashboard';
 
 export const USAGE_ALL_SCOPE = 'all';
 export const USAGE_ALL_COMPUTERS_CONCURRENCY = 4;
@@ -81,8 +81,10 @@ function isUsageComputer(device: PresenceSnapshot): boolean {
     && (device.platform === 'darwin' || device.platform === 'win32' || device.platform === 'linux');
 }
 
-export function usageComputers(devices: PresenceSnapshot[]): UsageComputer[] {
-  return devices.filter(isUsageComputer).map((device: PresenceSnapshot): UsageComputer => {
+export function usageComputers(devices: PresenceSnapshot[], previous: UsageComputer[]): UsageComputer[] {
+  const retained = new Set<string>(previous.map((row: UsageComputer): string => row.id));
+  return devices.filter((device: PresenceSnapshot): boolean => isUsageComputer(device)
+    || (!device.remoteControlKnown && retained.has(device.deviceId))).map((device: PresenceSnapshot): UsageComputer => {
     const computer = new UsageComputer();
     computer.id = device.deviceId;
     computer.name = device.selfName || device.deviceName;
@@ -221,7 +223,7 @@ export function buildAllComputersUsageView(computers: UsageComputer[],
 
   for (const entry of entries) {
     const sources = planSourcesFor(entry, localIds, owners);
-    if (sources.length === 0) continue;
+    if (sources.length === 0 && usageQuotaTabs(entry.snapshot, sources).length === 0) continue;
     const section = new UsageComputerPlanSection();
     section.deviceId = entry.deviceId;
     section.deviceName = entry.deviceName;

@@ -2,7 +2,7 @@ import { invokeErrorCode } from '../device-link/InvokeError';
 import { readStr, readNum, recordOrEmpty } from '../tasks/TaskModels';
 import { DlError } from '../device-link/DlProtocol';
 
-export const SHARE_LINK_TTL = 5 * 60_000;
+export const SHARE_LINK_TTL = 24 * 60 * 60_000;
 export const SHARE_WATCH_WINDOW = 7 * 60_000;
 export class ShareManagementError extends Error {
   code: string;
@@ -42,7 +42,13 @@ export class ShareRequest {
   pairingCode: string = '';
   createdAt: number = 0;
 }
+export class UnusedShareLink {
+  id: string = '';
+  createdAt: number = 0;
+  expiresAt: number = 0;
+}
 export class OwnedProviderShare {
+  links?: UnusedShareLink[];
   id: string = '';
   providerId: string = '';
   label: string = '';
@@ -60,6 +66,21 @@ export function parseOwnedShares(value: Object | undefined): OwnedProviderShare[
     share.id = validText(row['shareId'], 128); share.providerId = validText(row['providerId'], 256); share.label = validText(row['providerLabel'], 256);
     if (!share.id || !share.providerId || !share.label || !Array.isArray(row['members']) || !Array.isArray(row['requests'])
       || (row['members'] as Object[]).length > 10_000 || (row['requests'] as Object[]).length > 10_000) throw new ShareManagementError('failed');
+    if (row['links'] !== undefined) {
+      if (!Array.isArray(row['links']) || (row['links'] as Object[]).length > 10_000) throw new ShareManagementError('failed');
+      const links: UnusedShareLink[] = [];
+      for (const item of row['links'] as Object[]) {
+        const rawLink = recordOrEmpty(item), link = new UnusedShareLink();
+        link.id = readStr(rawLink, 'linkId');
+        link.createdAt = Date.parse(readStr(rawLink, 'createdAt'));
+        link.expiresAt = Date.parse(readStr(rawLink, 'expiresAt'));
+        if (!/^[a-f0-9]{64}$/.test(link.id) || !Number.isFinite(link.createdAt) || !Number.isFinite(link.expiresAt)) {
+          throw new ShareManagementError('failed');
+        }
+        links.push(link);
+      }
+      share.links = links.sort((a: UnusedShareLink, b: UnusedShareLink): number => b.createdAt - a.createdAt);
+    }
     for (const item of row['members'] as Object[]) {
       const rawMember = recordOrEmpty(item), member = new ShareMember();
       member.id = validText(rawMember['memberId'], 128); member.name = validText(rawMember['displayName'], 128);
@@ -219,7 +240,7 @@ export type ShareInvoke = (device: string, channel: string, args: Object[], curr
 export function shareCommand(action: string, provider: string = '', request: string = ''): Record<string, Object> {
   const command: Record<string, Object> = {}; command['action'] = action;
   if (provider) command['providerId'] = provider;
-  if (request) command['requestId'] = request;
+  if (request) command[action === 'revoke-link' ? 'linkId' : 'requestId'] = request;
   if (action === 'owned') { command['range'] = '7d'; command['includeUsage'] = false; }
   const envelope: Record<string, Object> = {}; envelope['action'] = 'manage-share'; envelope['command'] = command;
   return envelope;

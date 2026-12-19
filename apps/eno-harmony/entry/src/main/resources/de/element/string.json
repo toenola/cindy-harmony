@@ -1866,6 +1866,8 @@
       "name": "usage_total",
       "value": "Tokens gesamt"
     },
+    {"name": "v165_usage_missing", "value": "Für diesen Eintrag sind keine Details verfügbar."},
+    {"name": "v165_usage_plugin", "value": "Plugin-Engine"},
     {
       "name": "usage_other",
       "value": "Sonstige"
@@ -5642,15 +5644,19 @@
     },
     {
       "name": "v142_share_create_link",
-      "value": "Freigabelink mit fünf Minuten Gültigkeit erstellen"
+      "value": "Freigabelink erstellen"
     },
     {
       "name": "v142_share_expires_in",
       "value": "Verbleibende Zeit"
     },
+    {"name": "v165_share_token_limit", "value": "Dieser geteilte Anbieter hat das von der teilenden Person festgelegte 30-Tage-Nutzungslimit erreicht. Wechsle zu einem anderen Anbieter oder bitte um Anpassung des Limits."},
+    {"name": "v142_share_unused", "value": "Ungenutzte Freigabelinks"},
+    {"name": "v142_share_revoke", "value": "Widerrufen"},
+    {"name": "v142_share_revoked", "value": "Freigabelink widerrufen; er funktioniert nicht mehr"},
     {
       "name": "v142_share_link_hint",
-      "value": "Der Link ist fünf Minuten gültig und kann nur einmal verwendet werden. Sobald die andere Person eine Anfrage stellt, prüfen Sie hier den Kopplungscode und bearbeiten Sie die Anfrage."
+      "value": "Der Link funktioniert einmal und ist 24 Stunden gültig. Nach dem Senden kannst du diese Seite verlassen – die Person tritt beim Öffnen direkt bei."
     },
     {
       "name": "v142_share_checking",

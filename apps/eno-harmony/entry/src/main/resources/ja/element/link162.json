@@ -199,6 +199,22 @@
     {
       "name": "link162_replies",
       "value": "返信"
+    },
+    {
+      "name": "link165_screenRecordingHelp",
+      "value": "接続先の Mac で、リモートデスクトップのガイドに表示されたアプリに画面収録を許可してください。求められたらそのアプリを開き直してください。"
+    },
+    {
+      "name": "link165_credentialAccessibilityRequired",
+      "value": "接続先の Mac で、リモートデスクトップのガイドに表示されたアプリの操作権限を確認し、再接続してください。操作の許可は macOS 27.3 以降では「System & App Protection Override」、以前のバージョンでは「アクセシビリティ」で確認できます。"
+    },
+    {
+      "name": "link165_privacyStartUnsupportedHint",
+      "value": "このパソコンは接続前のプライバシースクリーン自動有効化にまだ対応していません。現地の画面を隠したい場合は接続しないままにしてください。プライバシースクリーンなしで接続すると、リモートパソコンの画面が現地で見える状態になります。"
+    },
+    {
+      "name": "link165_privacyConnectWithoutHint",
+      "value": "現地の画面を隠したい場合は接続しないままにしてください。プライバシースクリーンなしで接続すると、リモートパソコンの画面が現地で見える状態になります。"
     }
   ]
 }

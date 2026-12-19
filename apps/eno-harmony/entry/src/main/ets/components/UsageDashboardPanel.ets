@@ -15,7 +15,7 @@ import { AppServices } from '../core/AppServices';
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import {
-  UsageSnapshot, UsageSource, UsageSeries, UsageDay, UsageWindow, UsageTotals, usageCompact, usageEstimateLabel, usageSeries, usageTotals, usageRangeStart, usageHasModels,
+  UsageSnapshot, UsageSource, UsageSeries, UsageDay, UsageWindow, UsageTotals, usageCompact, usageEstimateLabel, usageChartSeries, UsageModelTotal, usageQuotaTabs, UsageQuotaTab, usageTotals, usageRangeStart, usageHasModels,
   usageResetLabel, readUsageDashboard, usageCandidates,
 } from '../core/usage/UsageDashboard';
 import { AllComputersUsageView, USAGE_ALL_SCOPE, UsageBalanceItem, UsageComputer, UsageComputerPlanSection,
@@ -35,6 +35,20 @@ interface UsageQuotaColumnBinding {
   group: UsageSource[];
   owner: UsageSnapshot;
   expandKey: string;
+  onOpen: (source: UsageSource) => void;
+}
+
+class QuotaSelection {
+  key: string = '';
+  tab: string = '';
+  path: string[] = [];
+}
+class QuotaView {
+  tabs: UsageQuotaTab[] = [];
+  tab: string = '';
+  path: string[] = [];
+  parent: UsageSource | null = null;
+  rows: UsageSource[] = [];
 }
 
 class QuotaDetailWindow {
@@ -85,6 +99,8 @@ export struct UsageDashboardPanel {
   @State private rangeIndex: number = 0;
   @State private pickedDay: number = -1;
   @State private modelKey: string = '';
+  @State private quotaSelections: QuotaSelection[] = [];
+  @State private otherExpanded: boolean = false;
   @State private expandedQuota: string = '';
   @State private quotaWarningId: string = '';
   @State private quotaResetPopupId: string = '';
@@ -118,14 +134,27 @@ export struct UsageDashboardPanel {
   private unsubs: Array<() => void> = [];
 
   private currentCandidateKey(): string {
-    return usageCandidates(AppServices.instance.tasks.deviceList, '')
+    return usageCandidates(AppServices.instance.tasks.usageDevices, '')
       .map((device: PresenceSnapshot): string => device.deviceId).sort().join(':');
   }
 
   private syncComputers(): void {
-    const next = usageComputers(AppServices.instance.tasks.deviceList);
+    const next = usageComputers(AppServices.instance.tasks.usageDevices, this.computers);
     const key = (rows: UsageComputer[]): string => rows.map((row: UsageComputer): string => row.id + '=' + row.name).join('|');
-    if (key(next) !== key(this.computers)) this.computers = next;
+    if (key(next) === key(this.computers)) return;
+    const previous = this.computers;
+    this.computers = next;
+    const ids = new Set<string>(next.map((row: UsageComputer): string => row.id));
+    if (previous.some((row: UsageComputer): boolean => !ids.has(row.id))) {
+      this.generation++;
+      this.computerStates.forEach((_state: UsageComputerState, id: string): void => {
+        if (!ids.has(id)) this.computerStates.delete(id);
+      });
+      this.selectedScope = this.currentScope();
+      this.clearPluginQuota();
+      if (this.request) this.reloadRequested = true;
+    }
+    if (previous.length > 0) this.applyComputerStates(false, (): boolean => false);
   }
 
   private multiComputer(): boolean {
@@ -142,6 +171,7 @@ export struct UsageDashboardPanel {
     this.candidateKey = this.currentCandidateKey();
     this.unsubs.push(AppServices.instance.auth.onChanged(() => this.contextChanged()));
     this.unsubs.push(AppServices.instance.tasks.onChanged(() => {
+      this.syncIdentity();
       this.syncComputers();
       const key = this.currentCandidateKey();
       if (key === this.candidateKey) return;
@@ -168,8 +198,10 @@ export struct UsageDashboardPanel {
     if (identity === this.identity) return;
     this.identity = identity; this.generation++;
     this.snapshot = null; this.deviceName = ''; this.issue = '';
+    this.computers = [];
     this.computerStates = new Map<string, UsageComputerState>();
     this.allView = new AllComputersUsageView();
+    this.quotaSelections = []; this.otherExpanded = false;
     this.selectedScope = USAGE_ALL_SCOPE;
     this.pickedDay = -1; this.modelKey = ''; this.expandedQuota = ''; this.quotaWarningId = ''; this.rebuildUsage();
     this.quotaResetPopupId = '';
@@ -219,7 +251,7 @@ export struct UsageDashboardPanel {
     this.request = true; this.loading = true; this.issue = '';
     try {
       const result = await readUsageDashboard(AppServices.instance.client,
-        AppServices.instance.tasks.deviceList, '', current, '', (id: string): Promise<void> => AppServices.instance.openLink(id));
+        AppServices.instance.tasks.usageDevices, '', current, '', (id: string): Promise<void> => AppServices.instance.openLink(id));
       if (!current()) return;
       this.issue = result.issue;
       if (result.snapshot !== null) {
@@ -243,6 +275,7 @@ export struct UsageDashboardPanel {
       if (result.snapshot || result.issue === 'unsupported') {
         const state = new UsageComputerState(); state.kind = result.snapshot ? 'snapshot' : 'update-desktop';
         state.deviceName = result.deviceName; state.snapshot = result.snapshot; state.receivedAtMs = Date.now();
+        this.computerStates.set(result.deviceId, state);
         results.set(result.deviceId, state);
         this.publishCards(results, epoch, started, current);
       }
@@ -274,7 +307,7 @@ export struct UsageDashboardPanel {
       && epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation;
     this.request = true; this.loading = true; this.issue = '';
     try {
-      await readAllComputersUsage(AppServices.instance.client, AppServices.instance.tasks.deviceList,
+      await readAllComputersUsage(AppServices.instance.client, AppServices.instance.tasks.usageDevices,
         '', current, (deviceId: string, state: UsageComputerState): void => {
           results.set(deviceId, state);
           this.computerStates.set(deviceId, state);
@@ -321,6 +354,7 @@ export struct UsageDashboardPanel {
 
   private selectScope(scope: string): void {
     if (scope === this.currentScope()) return;
+    this.otherExpanded = false;
     this.selectedScope = scope; this.issue = '';
     this.pickedDay = -1; this.quotaWarningId = ''; this.quotaResetPopupId = '';
     this.modelKey = '';
@@ -382,7 +416,8 @@ export struct UsageDashboardPanel {
     const snapshot = this.data();
     const start = this.pickedDay >= 0 ? this.pickedDay : this.rangeStart();
     const end = this.pickedDay >= 0 ? start + 1 : snapshot.days.length;
-    const series = usageSeries(snapshot, this.text('usage_other'), start, end);
+    const series = usageChartSeries(snapshot, this.text('usage_other'), start, end,
+      this.text('v165_usage_plugin'), this.text('v165_usage_missing'));
     const filter = usageHasModels(snapshot) ? series.find((row: UsageSeries): boolean => row.key === this.modelKey) : undefined;
     if (filter === undefined) this.modelKey = '';
     this.chartRows = series;
@@ -510,7 +545,7 @@ export struct UsageDashboardPanel {
                 UiInlineError({ message: this.notice() })
               }
               if (this.snapshot !== null) {
-                if (this.accounts().length > 0 || this.pluginQuotaRows.length > 0) this.quotaCard()
+                if (this.accounts().length > 0 || this.data().routing.length > 0 || this.pluginQuotaRows.length > 0) this.quotaCard()
                 this.tokenCard()
                 if (this.data().updatedAtMs || this.data().generatedAtMs) {
                   Text(this.text('usage_updated') + ' ' + new Date(this.data().updatedAtMs || this.data().generatedAtMs).toLocaleString())
@@ -562,26 +597,29 @@ export struct UsageDashboardPanel {
   }
 
   @Builder
-  scopeChip(scope: string, label: string) {
+  scopeChip(scope: string, label: string, quotaKey: string = '', quotaTab: string = '') {
     Button({ type: ButtonType.Normal }) {
       Text(label)
         .fontSize(UI_FONT_SECONDARY)
-        .fontWeight(scope === this.currentScope() ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(scope === this.currentScope() ? $r('app.color.chat_cta_text') : $r('app.color.text_secondary'))
+        .fontWeight((quotaKey ? scope === quotaTab : scope === this.currentScope()) ? FontWeight.Medium : FontWeight.Regular)
+        .fontColor((quotaKey ? scope === quotaTab : scope === this.currentScope()) ? $r('app.color.chat_cta_text') : $r('app.color.text_secondary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .constraintSize({ maxWidth: 160 })
         .height(USAGE_SCOPE_CHIP_HEIGHT)
         .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
         .borderRadius(UI_RADIUS_PILL)
-        .backgroundColor(scope === this.currentScope() ? $r('app.color.chat_cta') : $r('app.color.bg_chip'))
+        .backgroundColor((quotaKey ? scope === quotaTab : scope === this.currentScope()) ? $r('app.color.chat_cta') : $r('app.color.bg_chip'))
     }
     .height(UI_TOUCH_TARGET_MIN)
     .padding(0)
     .backgroundColor(Color.Transparent)
     .clickEffect(UI_CLICK_EFFECT)
-    .accessibilitySelected(scope === this.currentScope())
-    .onClick(() => this.selectScope(scope))
+    .accessibilitySelected(quotaKey ? scope === quotaTab : scope === this.currentScope())
+    .onClick(() => {
+      if (quotaKey) this.selectQuota(quotaKey, scope, []);
+      else this.selectScope(scope);
+    })
   }
 
   @Builder
@@ -631,7 +669,7 @@ export struct UsageDashboardPanel {
               Text(item.source.value || item.source.label).fontSize(UI_FONT_SECONDARY)
                 .fontColor($r('app.color.text_secondary')).maxLines(1)
             }.width('100%').constraintSize({ minHeight: 28 })
-          }, (item: UsageBalanceItem) => item.key)
+          }, (item: UsageBalanceItem) => JSON.stringify([item.key, item.source.value, item.source.label, this.balanceLabel(item)]))
         }.width('100%')
       }
       if (this.allView.latestUpdatedAtMs > 0) {
@@ -666,7 +704,8 @@ export struct UsageDashboardPanel {
             }.width('100%')
             this.quotaGrid(section.sources, section.snapshot, section.deviceId + ':')
           }.width('100%').alignItems(HorizontalAlign.Start)
-        }, (section: UsageComputerPlanSection) => JSON.stringify([section.deviceId, section.snapshot.generatedAtMs, section.snapshot.updatedAtMs]))
+        }, (section: UsageComputerPlanSection) => JSON.stringify([section.deviceId, section.deviceName,
+          section.sources.map((source: UsageSource): string => source.id), section.snapshot.generatedAtMs, section.snapshot.updatedAtMs]))
         if (this.allView.outdatedDevices.length > 0 || this.allView.waitingDevices.length > 0) {
           Column({ space: UI_SPACE_TIGHT }) {
             if (this.allView.planSections.length > 0) {
@@ -686,13 +725,63 @@ export struct UsageDashboardPanel {
     }
   }
 
+  private selectQuota(key: string, tab: string, path: string[]): void {
+    const selection = new QuotaSelection();
+    selection.key = key; selection.tab = tab; selection.path = path;
+    this.quotaSelections = this.quotaSelections.filter((entry: QuotaSelection): boolean => entry.key !== key).concat([selection]);
+    this.expandedQuota = '';
+  }
+
+  private quotaView(sources: UsageSource[], owner: UsageSnapshot, key: string): QuotaView {
+    const view = new QuotaView();
+    const selection = this.quotaSelections.find((entry: QuotaSelection): boolean => entry.key === key);
+    view.tabs = usageQuotaTabs(owner, sources);
+    const tab = view.tabs.find((row: UsageQuotaTab): boolean => row.id === selection?.tab)
+      ?? view.tabs.find((row: UsageQuotaTab): boolean => row.id === owner.defaultScope) ?? view.tabs[0];
+    view.rows = tab?.sources ?? sources;
+    view.tab = tab?.id ?? '';
+    if (selection !== undefined && selection.tab === view.tab) {
+      for (const id of selection.path) {
+        const next = view.rows.find((row: UsageSource): boolean => row.id === id);
+        if (!next || !next.children.length) break;
+        view.parent = next; view.path.push(id); view.rows = next.children;
+      }
+    }
+    return view;
+  }
+
   @Builder
   quotaGrid(sources: UsageSource[], owner: UsageSnapshot, keyPrefix: string) {
+    ForEach([this.quotaView(sources, owner, keyPrefix)], (view: QuotaView) => {
+      if (view.tabs.length > 1) {
+        Scroll() {
+          Row({ space: UI_SPACE_INLINE }) {
+            ForEach(view.tabs, (tab: UsageQuotaTab) => {
+              this.scopeChip(tab.id, tab.label, keyPrefix, view.tab)
+            }, (tab: UsageQuotaTab) => tab.id)
+          }
+        }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').align(Alignment.Start)
+      }
+      if (view.parent !== null) {
+        Row() {
+          UiIconButton({ label: this.backLabel, glyph: $r('sys.symbol.chevron_left'),
+            onAction: (): void => this.selectQuota(keyPrefix, view.tab, view.path.slice(0, -1)) })
+          Text(view.parent?.title || view.parent?.name).layoutWeight(1).fontColor($r('app.color.text_primary'))
+          Text((view.parent?.value ?? '') + (view.parent?.unit ?? '')).fontColor($r('app.color.text_secondary'))
+        }.width('100%')
+      }
+      this.quotaRows(view.rows, owner, keyPrefix, view)
+    }, (view: QuotaView) => JSON.stringify([keyPrefix, view.tab, view.path, owner.generatedAtMs, owner.updatedAtMs]))
+  }
+
+  @Builder
+  quotaRows(sources: UsageSource[], owner: UsageSnapshot, keyPrefix: string, view: QuotaView) {
     GridRow({ columns: this.quotaColumnCount(sources.length), gutter: { y: 12 } }) {
       ForEach(sources, (source: UsageSource) => {
         GridCol({ span: 1 }) {
           this.quotaColumn({ source: source, compact: this.quotaGridWidth / this.quotaColumnCount(sources.length) < 100,
-            group: sources, owner: owner, expandKey: keyPrefix + source.id })
+            group: sources, owner: owner, expandKey: keyPrefix + source.id,
+            onOpen: (row: UsageSource): void => this.selectQuota(keyPrefix, view.tab, view.path.concat([row.id])) })
         }
       }, (source: UsageSource) => JSON.stringify([keyPrefix, source.id, owner.generatedAtMs, owner.updatedAtMs]))
     }.width('100%').alignItems(ItemAlign.Start)
@@ -724,7 +813,7 @@ export struct UsageDashboardPanel {
           if (this.stale()) Text($r('app.string.usage_stale')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.warn'))
         }.width('100%')
         ForEach([this.data()], (owner: UsageSnapshot) => {
-          if (this.accounts(owner).length > 0) {
+          if (this.accounts(owner).length > 0 || owner.routing.length > 0) {
             this.quotaGrid(this.accounts(owner), owner, this.currentScope() + ':')
           }
         }, (owner: UsageSnapshot) => JSON.stringify([this.currentScope(), owner.generatedAtMs, owner.updatedAtMs]))
@@ -881,7 +970,7 @@ export struct UsageDashboardPanel {
   @Builder
   quotaColumn($$: UsageQuotaColumnBinding) {
     Column({ space: $$.compact ? 5 : 8 }) {
-      Text(($$.source.value || $$.source.label || '—') + ($$.source.reserve ? '' : $$.source.unit))
+      Text(($$.source.value || $$.source.label || '—') + ($$.source.reserve || !$$.source.value ? '' : $$.source.unit))
         .fontSize($$.compact ? UI_FONT_LIST_TITLE : UI_FONT_TITLE_S).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
         .width('100%').textAlign(TextAlign.Center).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       if ($$.group.some((source: UsageSource): boolean => source.reserve && source.unit.length > 0)) {
@@ -889,6 +978,10 @@ export struct UsageDashboardPanel {
           .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).maxLines(1)
       }
       Stack({ alignContent: Alignment.Bottom }) {
+        if (!$$.source.reserve && $$.source.cycleFill > $$.source.fill + 0.01) {
+          Column().width('100%').height(`${$$.source.cycleFill * 100}%`)
+            .backgroundColor($r('app.color.text_secondary')).opacity(0.12).borderRadius(UI_RADIUS_PILL)
+        }
         Column().width('100%').height($$.source.fill > 0 ? Math.max(3, ($$.compact ? 58 : 68) * $$.source.fill) : 0)
           .backgroundColor(this.quotaTint($$.source)).borderRadius(10)
       }.width($$.compact ? 26 : 30).height($$.compact ? 64 : 74).padding(3).clip(true).borderRadius(14)
@@ -904,6 +997,9 @@ export struct UsageDashboardPanel {
             .fontSize(UI_FONT_CAPTION_SMALL).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
             .width($$.compact ? 16 : 18).height($$.compact ? 16 : 18).textAlign(TextAlign.Center).align(Alignment.Center).flexShrink(0)
             .border({ width: 1, color: $r('app.color.text_primary') }).borderRadius(4)
+        }
+        if ($$.source.accountCount > 1) {
+          Text('×' + $$.source.accountCount).fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.text_secondary'))
         }
         Text($$.source.name).fontSize($$.compact ? UI_FONT_CAPTION : UI_FONT_BODY).fontColor($r('app.color.text_primary'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
@@ -925,7 +1021,10 @@ export struct UsageDashboardPanel {
           .fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.warn')).textAlign(TextAlign.Center)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      if ($$.source.detail !== null) {
+      if ($$.source.children.length > 0) {
+        UiIconButton({ label: $$.source.title || $$.source.name, glyph: $r('sys.symbol.chevron_right'),
+          onAction: (): void => $$.onOpen($$.source) })
+      } else if ($$.source.detail !== null) {
         Button({ type: ButtonType.Normal }) {
           SymbolGlyph(this.expandedQuota === $$.expandKey ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
             .fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_secondary')])
@@ -1008,12 +1107,21 @@ export struct UsageDashboardPanel {
                     .accessibilityLevel('no').flexShrink(0)
                 }
                 UiListRow({ label: series.name, detail: this.modelRowDetail(series), value: usageCompact(series.total),
-                  showChevron: usageHasModels(this.data()), onRowClick: usageHasModels(this.data())
+                  showChevron: !series.other && usageHasModels(this.data()), onRowClick: usageHasModels(this.data())
                     ? (): void => { this.modelKey = this.modelKey === series.key ? '' : series.key; this.rebuildUsage(); }
                     : undefined }).layoutWeight(1)
+                if (series.other && series.details.length > 0) {
+                  UiIconButton({ label: series.name, glyph: this.otherExpanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'),
+                    onAction: (): void => { this.otherExpanded = !this.otherExpanded; } })
+                }
               }.width('100%').alignItems(VerticalAlign.Center)
                 .borderRadius(UI_RADIUS_CONTENT).backgroundColor(this.modelKey === series.key ? $r('app.color.bg_chip') : Color.Transparent)
-            }, (series: UsageSeries) => this.currentScope() + ':' + series.key)
+              if (series.other && this.otherExpanded) {
+                ForEach(series.details, (row: UsageModelTotal) => {
+                  UiListRow({ label: row.name, value: usageCompact(row.tokens) })
+                }, (row: UsageModelTotal, index: number) => JSON.stringify([index, row.name, row.tokens]))
+              }
+            }, (series: UsageSeries) => JSON.stringify([this.currentScope(), series.key, series.total, series.estimated, series.details]))
           }.width('100%')
         } else {
           UiEmptyState({ heading: $r('app.string.usage_no_history') })

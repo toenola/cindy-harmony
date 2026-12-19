@@ -199,6 +199,22 @@
     {
       "name": "link162_replies",
       "value": "Replies"
+    },
+    {
+      "name": "link165_screenRecordingHelp",
+      "value": "On the remote Mac, allow screen recording for the app named in the remote desktop guide. Reopen that app if prompted."
+    },
+    {
+      "name": "link165_credentialAccessibilityRequired",
+      "value": "On the remote Mac, check control access for the app named in the remote desktop guide, then reconnect. On macOS 27.3 or later, control access is in System & App Protection Override. On earlier versions, use Accessibility."
+    },
+    {
+      "name": "link165_privacyStartUnsupportedHint",
+      "value": "This computer doesn’t support turning on the privacy screen before connecting yet. Keep disconnected if you need on-site privacy; connecting without it leaves the computer’s screen visible on site."
+    },
+    {
+      "name": "link165_privacyConnectWithoutHint",
+      "value": "Keep disconnected if you need on-site privacy. Connecting without the privacy screen leaves the computer’s screen visible on site."
     }
   ]
 }

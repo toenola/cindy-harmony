@@ -3,7 +3,7 @@ import { AppServices } from '../core/AppServices';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { ProviderShareStore, ShareComputer, ShareQuotaReading } from '../core/provider-share/ProviderShareStore';
-import { OwnedProviderShare, ShareProvider, ShareRequest, ShareMember, ShareGroupMember, ShareQuotaAccount, ShareQuotaWindow } from '../core/provider-share/ProviderShareModels';
+import { UnusedShareLink, OwnedProviderShare, ShareProvider, ShareRequest, ShareMember, ShareGroupMember, ShareQuotaAccount, ShareQuotaWindow } from '../core/provider-share/ProviderShareModels';
 import { UiListGroup, UiListRow } from './common/UiList';
 import { UiIconButton, UiActionButton } from './common/UiActions';
 import { UiEmptyState } from './common/UiStatus';
@@ -64,8 +64,14 @@ export struct ProviderSharesPanel {
       if (this.alive && this.store.link === link) this.copyNotice = 'copied';
     } catch (_) { if (this.alive && this.store.link === link) this.copyNotice = 'copy_failed'; }
   }
-  private countdown(): string {
-    const seconds = Math.max(0, Math.ceil(((this.view().link?.expiresAt ?? 0) - this.view().now) / 1000));
+  private shareSummary(share: OwnedProviderShare): string {
+    if (share.requests.length) return this.copy('pending') + ' ' + share.requests.length;
+    if (share.members.length) return share.members.length + ' ' + this.copy('members');
+    return this.copy('unused') + ' ' + (share.links?.length ?? 0);
+  }
+  private linkDuration(expiresAt: number): string {
+    const seconds = Math.max(0, Math.ceil((expiresAt - this.view().now) / 1000));
+    if (seconds >= 3600) return `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
     return `${Math.floor(seconds / 60)}:${`${seconds % 60}`.padStart(2, '0')}`;
   }
   private date(time: number): string { return new Date(time).toLocaleString(); }
@@ -120,10 +126,10 @@ export struct ProviderSharesPanel {
         else if (computer.loading) { Text(this.copy('loading')).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 12, bottom: 12 }) }
         if (!computer.online || computer.error || computer.loading) { this.divider() }
         ForEach(this.store.rows(computer), (share: OwnedProviderShare) => {
-          UiListRow({ label: share.label, value: share.requests.length ? this.copy('pending') + ` ${share.requests.length}` : `${share.members.length} ` + this.copy('members'),
+          UiListRow({ label: share.label, value: this.shareSummary(share),
             showChevron: true, onRowClick: (): void => this.open(computer.id, share.providerId, share.label) })
           this.divider()
-        }, (share: OwnedProviderShare) => JSON.stringify([share.id, share.requests.length, share.members.length, share.label]))
+        }, (share: OwnedProviderShare) => JSON.stringify([share.id, share.requests.length, share.members.length, share.links?.length, share.label]))
         UiListRow({ label: this.copy('other_provider'), rowEnabled: computer.online, showChevron: true,
           onRowClick: (): void => { this.copyNotice = ''; this.store.pick(computer.id); } })
       }
@@ -189,7 +195,7 @@ export struct ProviderSharesPanel {
         if (this.view().notice) { Text(this.copy(this.view().notice)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
         if (this.view().link !== null && (this.view().link?.expiresAt ?? 0) > this.view().now) {
           Text(this.view().link?.text ?? '').fontSize(uiFontSize(13)).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice).width('100%')
-          Text(this.copy('expires_in') + ' ' + this.countdown()).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
+          Text(this.copy('expires_in') + ' ' + this.linkDuration(this.view().link?.expiresAt ?? 0)).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
           UiActionButton({ label: this.copy('copy_link'), onAction: (): void => { void this.copyLink(); } })
           if (this.copyNotice) { Text(this.copy(this.copyNotice)).fontSize(uiFontSize(14)).lineHeight(uiLineHeight(21)).fontColor($r('app.color.text_secondary')).width('100%') }
         } else {
@@ -198,6 +204,22 @@ export struct ProviderSharesPanel {
             onAction: (): void => { this.copyNotice = ''; void this.store.createLink(); } })
         }
       }.width('100%').padding(UI_SPACE_PAGE).alignItems(HorizontalAlign.Start)
+    }
+    if (this.view().unusedLinks().length > 0) {
+      UiListGroup({ outlined: true, heading: this.copy('unused') }) {
+        ForEach(this.view().unusedLinks(), (link: UnusedShareLink, index: number) => {
+          if (index > 0) { this.divider() }
+          Row() {
+            Column() {
+              Text(this.date(link.createdAt)).fontColor($r('app.color.text_primary'))
+              Text(this.copy('expires_in') + ' ' + this.linkDuration(link.expiresAt))
+                .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            UiActionButton({ label: this.copy('revoke'), actionEnabled: this.view().available() && !this.view().writing,
+              onAction: (): void => { void this.store.revokeLink(link.id); } })
+          }.width('100%').padding(UI_SPACE_PAGE)
+        }, (link: UnusedShareLink, index: number) => JSON.stringify([link.id, index, this.view().writing, this.view().available(), Math.floor(this.view().now / 15000)]))
+      }
     }
     UiListGroup({ outlined: true, heading: this.copy('computers_quotas') }) {
       if (this.view().groupError) { Row({ space: 12 }) {

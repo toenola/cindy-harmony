@@ -1998,7 +1998,8 @@ export class AppServices {
           const obj = parsed as Record<string, Object>;
           const inner = obj['devices'];
           if (Array.isArray(inner)) {
-            rawList = inner as Object[]; completeDirectory = true;
+            rawList = inner as Object[];
+            completeDirectory = obj['partial'] !== true && obj['stale'] !== true && obj['accountDirectory'] !== false;
           }
         }
         for (let i = 0; i < rawList.length; i++) {
@@ -2021,11 +2022,13 @@ export class AppServices {
           }
         }
         const previousDevices = this.tasks.deviceList;
-        this.tasks.mergeServerDevices(views, deviceConnectionOnline && deviceConnection === this.linkGeneration
-          && this.client.getStatus() === 'online');
         const seenDeviceIds = new Set<string>();
         for (let i = 0; i < views.length; i++) seenDeviceIds.add(views[i].deviceId);
-        if (completeDirectory && views.length === rawList.length && !seenDeviceIds.has('') && this.usageCards) {
+        completeDirectory = completeDirectory && views.length === rawList.length && !seenDeviceIds.has('')
+          && deviceConnection === this.linkGeneration;
+        this.tasks.mergeServerDevices(views, deviceConnectionOnline && deviceConnection === this.linkGeneration
+          && this.client.getStatus() === 'online', completeDirectory);
+        if (completeDirectory && this.usageCards) {
           const allowed = new Set<string>(views.filter((row: DeviceView): boolean => !row.remoteControlKnown || row.remoteControlEnabled)
             .map((row: DeviceView): string => row.deviceId));
           void this.usageCards.reconcileDirectory(this.usageCardOwner, authEpoch, allowed).catch((): void => {

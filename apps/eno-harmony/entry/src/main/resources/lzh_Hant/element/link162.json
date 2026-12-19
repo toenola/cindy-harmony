@@ -199,6 +199,22 @@
     {
       "name": "link162_replies",
       "value": "覆"
+    },
+    {
+      "name": "link165_screenRecordingHelp",
+      "value": "於受控 Mac 上，許遠端桌面指引所示之應用錄屏。若系統有請，重啟該應用。"
+    },
+    {
+      "name": "link165_credentialAccessibilityRequired",
+      "value": "於受控 Mac 上，驗遠端桌面指引所示之應用可否控鍵鼠，再連。在 Mac 上，控制權限位於「系統設定 → 隱私權與安全性」。macOS 27.3 起選「System & App Protection Override」，舊版選「輔助使用」。"
+    },
+    {
+      "name": "link165_privacyStartUnsupportedHint",
+      "value": "彼機暫不支連前啟隱私畫面。欲保現場隱密，宜續斷連；若閉隱私畫面而連，彼機螢幕於現場可見。"
+    },
+    {
+      "name": "link165_privacyConnectWithoutHint",
+      "value": "欲保現場隱密，宜續斷連；若閉隱私畫面而連，彼機螢幕於現場可見。"
     }
   ]
 }

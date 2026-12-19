@@ -119,27 +119,27 @@ var on = "device-link:voice:dictionary-learning";
 var sn = "device-link:voice:dictionary:get";
 var an = "device-link:voice:dictionary:mutate";
 var be = "maker:session:create-and-enqueue";
-var ln = ["maker:create-session", be, "maker:close-session", "maker:abort-session", "maker:send", "maker:mcp-apps:v1", "maker:answer-plugin-call:v1", ye, "maker:steer", "maker:session:prewarm", "maker:list-active", "maker:any-session-in-turn", "maker:session-in-turn", "maker:review:start", Zt, "maker:input:get-projection", "maker:input:enqueue", "maker:input:compact", "maker:compact-session", "maker:input:steer", "maker:input:stop", "maker:input:resume", "maker:images:retry", "maker:input:retry-last-error", "maker:input:clear-error", "maker:input:cancel-usage-limit-wait", "maker:input:remove", "maker:input:update-text", "maker:input:update-content", "maker:input:move", "maker:input:set-expanded", "maker:input:set-interaction-lock", "maker:input:set-edit-lock", "maker:input:set-hold", "maker:input:clear-session", "maker:persist-turn-error-deferred", "maker:resolve-interaction", "maker:get-pending-interactions", "maker:set-model", "maker:switch-session-agent", "maker:get-session-agent-switch-intent", "maker:set-effort", "maker:set-permission-mode", "maker:set-fast-mode", "maker:set-thinking-enabled", "maker:set-plan-mode", "maker:set-context-window-budget", "maker:get-context-window-bounds", "maker:model-context-limit:get", "maker:set-extra-dirs", "maker:set-writable-dirs", "maker:get-session-tree", "maker:navigate-session-tree", "maker:set-session-model-pref", "model-groups:get", "model-groups:resolve", "model-groups:commit", "model-groups:bind-session", "model-groups:unbind-session", "model-groups:get-session-binding", "model-groups:switch-offer", "model-groups:route-note", "maker:get-capabilities", "maker:list-available-agents", "maker:list-plugin-engines", "maker:refresh-plugin-engines", "maker:get-plugin-engine-usage", "maker:get-new-maker-defaults", xe, Le, J, "maker:model-favorites:get", "maker:model-favorites:apply", "maker:worker-roles:get", "maker:worker-roles:apply", "maker:worker-permission-preference", "maker:apply-new-maker-draft-pref", "maker:apply-new-maker-worktree-pref", "maker:get-new-maker-worktree-branch-pref", "maker:apply-new-maker-worktree-branch-pref", "sidebar-settings:get-project-order", "sidebar-settings:apply-project-order", "sidebar-settings:get-project-aliases", "sidebar-settings:set-project-info", "sidebar-settings:list-project-imports", "sidebar-settings:cancel-project-import", "sidebar-settings:dismiss-project-import", "sidebar-settings:get-project-icon-image", "sidebar-settings:get-project-auto-icon", "maker:provider:list", "maker:provider:models-auto-refresh", "maker:provider-share:received-catalogs", "maker:model-catalog:read", "maker:git-safety:get", "git-context:get-for-session", "git-context:pr-refs:list", "git-context:pr-refs:list-all", "git-context:pr-refs:manage", "git-context:pr-status", "git-context:mr-status", "git-context:github-read", ...Xe, "maker:settings:navigate", "local-db:sessions:list", "local-db:task-tags:execute", "local-db:sessions:get", Z, "local-db:sessions:get-many", "local-db:conversations:search", Yt, Xt, "local-db:messages:list", "local-db:messages:view", "local-db:messages:work-details", "local-db:messages:view-intent", "local-db:messages:around", "local-db:messages:around-client-id", "local-db:messages:estimatedSessionValue", "local-db:recent-workdirs:list", "local-db:project-aliases:list", "local-db:recent-workdirs:remove", "local-db:sessions:patch-meta", "local-db:sessions:project-archive", "local-db:sessions:discard-unused", "local-db:sessions:interrupted-pending", "local-db:sessions:ack-interrupted", "local-db:messages:dismiss-error", "maker:message:delete", et, jt, Jt, D, ae, le, ce, Q, ee, Ue, te, ne, re, L, oe, en, tn, on, sn, an, ie, V];
+var ln = ["maker:create-session", be, "maker:close-session", "maker:abort-session", "maker:send", "maker:mcp-apps:v1", "maker:answer-plugin-call:v1", ye, "maker:steer", "maker:session:prewarm", "maker:list-active", "maker:any-session-in-turn", "maker:session-in-turn", "maker:review:start", Zt, "maker:input:get-projection", "maker:input:enqueue", "maker:input:compact", "maker:compact-session", "maker:input:steer", "maker:input:stop", "maker:input:resume", "maker:images:retry", "maker:input:retry-last-error", "maker:input:clear-error", "maker:input:cancel-usage-limit-wait", "maker:input:remove", "maker:input:update-text", "maker:input:update-content", "maker:input:move", "maker:input:set-expanded", "maker:input:set-interaction-lock", "maker:input:set-edit-lock", "maker:input:set-hold", "maker:input:clear-session", "maker:persist-turn-error-deferred", "maker:resolve-interaction", "maker:get-pending-interactions", "maker:set-model", "maker:switch-session-agent", "maker:get-session-agent-switch-intent", "maker:set-effort", "maker:set-permission-mode", "maker:set-fast-mode", "maker:set-thinking-enabled", "maker:set-plan-mode", "maker:set-context-window-budget", "maker:get-context-window-bounds", "maker:model-context-limit:get", "maker:set-extra-dirs", "maker:set-writable-dirs", "maker:get-session-tree", "maker:navigate-session-tree", "maker:set-session-model-pref", "model-groups:get", "model-groups:resolve", "model-groups:commit", "model-groups:bind-session", "model-groups:unbind-session", "model-groups:get-session-binding", "model-groups:switch-offer", "model-groups:route-note", "maker:get-capabilities", "maker:list-available-agents", "maker:list-plugin-engines", "maker:refresh-plugin-engines", "maker:get-plugin-engine-usage", "maker:get-new-maker-defaults", xe, Le, J, "maker:model-favorites:get", "maker:model-favorites:apply", "maker:worker-roles:get", "maker:worker-roles:apply", "maker:worker-permission-preference", "maker:apply-new-maker-draft-pref", "maker:apply-new-maker-worktree-pref", "maker:get-new-maker-worktree-branch-pref", "maker:apply-new-maker-worktree-branch-pref", "sidebar-settings:get-project-order", "sidebar-settings:apply-project-order", "sidebar-settings:get-project-aliases", "sidebar-settings:set-project-info", "sidebar-settings:list-project-imports", "sidebar-settings:cancel-project-import", "sidebar-settings:dismiss-project-import", "sidebar-settings:get-project-icon-image", "sidebar-settings:get-project-auto-icon", "maker:provider:list", "maker:provider:models-auto-refresh", "maker:provider-share:received-catalogs", "maker:model-catalog:read", "maker:git-safety:get", "git-context:get-for-session", "git-context:pr-refs:list", "git-context:pr-refs:list-all", "git-context:pr-refs:manage", "git-context:pr-status", "git-context:mr-status", "git-context:github-read", ...Xe, "maker:settings:navigate", "local-db:sessions:list", "local-db:task-tags:execute", "local-db:sessions:get", Z, "local-db:sessions:get-many", "local-db:conversations:search", Yt, Xt, "local-db:messages:list", "local-db:messages:view", "local-db:messages:work-details", "local-db:messages:view-intent", "local-db:messages:around", "local-db:messages:around-client-id", "local-db:messages:nav-index", "local-db:messages:estimatedSessionValue", "local-db:recent-workdirs:list", "local-db:project-aliases:list", "local-db:recent-workdirs:remove", "local-db:sessions:patch-meta", "local-db:sessions:project-archive", "local-db:sessions:discard-unused", "local-db:sessions:interrupted-pending", "local-db:sessions:ack-interrupted", "local-db:messages:dismiss-error", "maker:message:delete", et, jt, Jt, D, ae, le, ce, Q, ee, Ue, te, ne, re, L, oe, en, tn, on, sn, an, ie, V];
 var cn = ["maker:schedule:list", "maker:schedule:get", "maker:schedule:create", "maker:schedule:update", "maker:schedule:delete", "maker:schedule:pause", "maker:schedule:resume", "maker:schedule:run-now", "maker:schedule:list-runs", "maker:schedule:list-sidebar-index-runs", "maker:schedule:list-cost-summaries", "maker:schedule:delete-run", "maker:schedule:get-runtime-state", "maker:schedule:get-inflight-count", "maker:schedule:get-unread-count", "maker:schedule:mark-run-read", "maker:schedule:mark-all-runs-read", "maker:schedule:mark-schedule-runs-read", "maker:schedule:list-templates", "maker:schedule:create-from-template", "maker:schedule:script-capability-status", "maker:schedule:webhook-status", "maker:schedule:webhook-receiver", "maker:schedule:webhook-account", "maker:schedule:webhook-release", "maker:schedule:webhook-restore", "notification:clear-session-attention", "notification:mark-session-unread", Je, "agent-island:completion-action", "maker:project-automation:reconcile", "maker:project-automation:pending-imports", "maker:project-automation:list-consents", "maker:project-automation:revoke-consent", "maker:project-automation:upsert-schedule", "maker:project-automation:remove-schedule", "maker:worker:create", "maker:worker:project-context", "maker:worker:dispatch-ui-assignment", "maker:worker:list", "maker:worker:switch-focus", "maker:worker:idle", "maker:worker:acknowledge-done", "maker:worker:archive", "maker:worker:update", "maker:team:end", "maker:session:enable-orca", "maker:session:disable-orca", "maker:mark-orca-role", "maker:collaboration-settings:get", "local-db:orca-workflows:get-by-lead", "local-db:orca-workflows:get-by-worker-session", "local-db:orca-workflows:list-workers-by-lead", Ve, Ke, He, q, se, qe, We, Ge, Be, $e, ze, je, de, ue, "maker:rewind:preview", "maker:rewind:commit", "maker:turn-change-set:apply", "maker:fork", "maker:side-chat:v1", "maker:side-chat:list:v1", "maker:fork-strip-encrypted", "maker:generate-title", "maker:regenerate-title", "maker:predict-prompt", "maker:get-context-usage", "maker:get-workflow-progress", "maker:background-task:output-tail", "maker:session-background-tasks:list", "maker:session-background-activity", "maker:agent-task:stop", "maker:session-background-tasks:stop", "local-db:subagent-runs:list", "local-db:subagent-runs:detail", "local-db:subagent-runs:transcript", "maker:pi-subagent:control", "maker:goal:set", "maker:goal:clear", "maker:goal:get-status", "maker:goal:pause", "maker:goal:resume", "maker:goal:update", "maker:agent:status", "maker:agent:binary-version", "maker:auth:get-state", "maker:usage:today", "maker:usage:account", "maker:usage:codex-rate-limits", "maker:subscription-accounts", "maker:subscription-pool:quota", "maker:usage:codex-rate-limit-reset", "maker:usage:codex-reset-auto-use", Qt, "maker:usage:claude-subscription", "maker:usage:xai-subscription", "maker:usage:zhipu-coding-plan", "maker:usage:kimi-coding", "maker:usage:opencode-go", "maker:claude-session-route:get", "maker:usage:model-pricing", "maker:usage:device-rows", "maker:api-key:present", "local-db:bots:list", "local-db:bots:get", "local-db:bots:dm-thread:list", "local-db:bots:dm-thread:ensure", "local-db:bots:autonomy:glance", "maker:bot-delegations:list", "maker:bot-delegation:cancel", "maker:bot-direct-message-thread:get", "maker:memory:get", "maker:memory:get-settings", "maker:list-desktop-commands", "maker:list-agent-commands", "maker:list-agent-skills", "maker:list-customizations", "maker:scan-at-resources", "ghosts:composer-list", "maker:plugins:list", "maker:plugins:get-state", "fs:resolve-path", "fs:resolve-path-batch", "fs:list-dir", "fs:stat-path", "fs:mkdir-p", "file-browser:remote-op", "git-review:remote-op", "text-file:read-preview", "learn:start", "learn:list-runs", "learn:get-proposal-diff", "learn:apply", "learn:discard", "learn:cancel", "desktop-cmd:run", "worktree:detect-cwd", "worktree:list-branches", "worktree:list-sparse-profiles", "worktree:checkout", "worktree:branch-sync-status", "worktree:sync-branch", "worktree:suggest-name", "worktree:create", "worktree:discard-precreated", "worktree:cancel-precreated", "worktree:removal-preview", "worktree:restore-status", "worktree:restore-for-session", nn, rn];
 var Re = /* @__PURE__ */ new Set(["maker:shared-task", "device-link:plugin-oauth:v3", "device-link:remote-desktop:v1", me, ...ln, ...cn]);
 var dn = { "maker:review:start": 9e4, "maker:turn-change-set:apply": 9e4, [D]: 3e4, [J]: Me, "device-link:remote-desktop:v1": ge, [me]: 15e3, "desktop-cmd:run": 4e4, "worktree:create": 3e5, "worktree:restore-for-session": 3e5, "maker:create-session": 12e4, [be]: 12e4, "worktree:sync-branch": 9e4, "worktree:discard-precreated": 6e4, "worktree:cancel-precreated": 6e4, "maker:compact-session": 11 * 6e4, "maker:predict-prompt": 45e3, "maker:answer-plugin-call:v1": 5 * 6e4 + 3e4, "maker:worker:dispatch-ui-assignment": 65e3, [ye]: 65e3, [q]: 18e4, [se]: 6e4, [de]: 42e4, [ue]: 42e4, [le]: 6e4, [ce]: 3e5, [Q]: 15e3, [te]: 2e4, [ne]: 3e4, [re]: Fe, "local-db:sessions:list": 12e3, "local-db:sessions:get": 12e3, [Z]: 12e3, "local-db:sessions:get-many": 12e3 };
 var hn = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((e) => `Key${e}`), ..."0123456789".split("").map((e) => `Digit${e}`), ...Array.from({ length: 12 }, (e, n) => `F${n + 1}`), "Enter", "Escape", "Tab", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ControlLeft", "AltLeft", "MetaLeft", "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Semicolon", "Quote", "Backquote", "Comma", "Period", "Slash"];
-var Oo = new Set(hn);
-var ys = 61 * 6e4;
-var bs = 4 * 1024;
+var Lo = new Set(hn);
+var Es = 61 * 6e4;
+var ks = 4 * 1024;
 var mn = 12;
 var yn = 4;
 var bn = 2;
-var Ds = mn - yn - bn;
-var Ls = 30 * 6e4;
+var xs = mn - yn - bn;
+var Us = 30 * 6e4;
 var rt = /* @__PURE__ */ new Set(["maker:provider:changed", "maker:agents:changed", "maker:model-catalog:changed", H]);
-var Ms = 8 * 1024 * 1024;
-var Gs = /* @__PURE__ */ new Set([...rt, fe, he]);
-var Js = 4 * 1024 * 1024;
-var Qs = 2 * 1024 * 1024;
+var Fs = 8 * 1024 * 1024;
+var js = /* @__PURE__ */ new Set([...rt, fe, he]);
+var ta = 4 * 1024 * 1024;
+var na = 2 * 1024 * 1024;
 var En = 32 * 1024;
 var kn = 128 * 1024;
-var ra = 4 * 1024 * 1024;
+var sa = 4 * 1024 * 1024;
 var An = 16 * 1024 * 1024;
 var Sn = 16 * 1024 * 1024;
 var In = 8 * 1024 * 1024;
@@ -148,14 +148,14 @@ var at = 5;
 var lt = 8;
 var _n = 5 * 6e4;
 var vn = 8 * 1024 * 1024;
-var oa = vn / 2;
-var ha = 4 * 1024;
-var ga = 4 * 1024 * 1024;
-var ma = 4 * 1024;
+var la = vn / 2;
+var ya = 4 * 1024;
+var ba = 4 * 1024 * 1024;
+var Ra = 4 * 1024;
 var wn = ['"source":"pi"', '"source":"codex"', '"agentKind":"codex"', '"agentKind":"pi"', '"remoteContentTruncated":true', '"mobileToolResultProjected":true', "\\n[remote content truncated]", '"outputOmitted":true', '"inputSummary":"', '"processMedia":[', '{"sessionId":"","patch":{"title":"","status":"archived"}}', '{"sessionId":"","activity":{"status":"idle","isRunning":false,"updatedAt":,"unread":false,"title":"","lastMessagePreview":""}}', '{"sessionId":"","status":"idle"}', '{"sessionId":"","status":"running"}', '{"sessionId":""}', '{"type":"done","data":{"type":"result","subtype":"success","is_error":false,"duration_ms":,"num_turns":,"result":"","stop_reason":"end_turn","total_cost_usd":,"usage":{"input_tokens":,"output_tokens":,"cache_read_input_tokens":,"cache_creation_input_tokens":},"modelUsage":{},"requestUsage":{},"usageSegments":[],"usageSegmentsComplete":true},"source":"claude-code"}', '{"type":"status","data":{"status":"Done","tokenUsage":,"contextTokens":,"contextWindow":,"outputTokens":,"durationMs":,"tokenSpeed":,"generationReliable":false,"generationActive":false,"requestUsage":{"epoch":,"models":[{"model":"claude-","inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreateTokens":}]},"isRunning":false},"source":"claude-code"}', '{"type":"usage","data":{"inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreationTokens":,"contextTokens":,"contextWindow":}}', '{"sessionId":"","message":{"id":"","rowid":,"clientId":"","sessionId":"","role":"tool_result","content":"","toolUseId":"toolu_","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"agentKind":"cc","createdAt":"2026-"}}', '"role":"user"', '"role":"thinking"', '"role":"tool_use","content":{"toolName":"","input":{}}', '"role":"assistant"', '{"type":"tool_result_full","data":{"toolUseId":"toolu_","fullText":""}}', '{"type":"tool_result","data":{"summary":"","toolUseIds":["toolu_"]}}', '{"type":"tool_result","data":{"toolUseId":"toolu_","content":"","isError":false},"source":"claude-code"}', '"toolName":"TodoWrite","input":{"todos":[{"content":"","status":"pending","activeForm":""}]}', '"toolName":"Write","input":{"file_path":"","content":""}', '"toolName":"Edit","input":{"file_path":"","old_string":"","new_string":"","replace_all":false}', '"toolName":"Grep","input":{"pattern":"","path":"","output_mode":"content","-n":true}', '"toolName":"Read","input":{"file_path":""}', '{"type":"tool_use","data":{"toolUseId":"toolu_","toolName":"Bash","input":{"command":"","description":""}},"source":"claude-code"}', '{"type":"status","data":{"status":"Generating...","isRunning":true},"source":"claude-code"}', '{"type":"thinking","data":{"stage":"start","blockId":"thinking-","startedAt":}', '{"type":"thinking","data":{"stage":"final","blockId":"thinking-","text":"","durationMs":}', '{"type":"thinking","data":{"stage":"delta","blockId":"thinking-","text":""},"source":"claude-code"', '{"type":"text","data":{"text":"","isFinal":true},"source":"claude-code"', '{"sessionId":"","events":[{"sessionId":"","event":{"type":"text","data":{"text":"","isFinal":false},"source":"claude-code","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"turnOrigin":{"kind":"user"},"turnAttemptToken":},"persistId":""}]}'];
 var ct = wn.join("");
 if (!/^[\x20-\x7e]*$/.test(ct)) throw new Error("PUSH_TRANSFER_DICTIONARY_V1 must be printable ASCII");
-var Ia = 512 * 1024;
+var Ta = 512 * 1024;
 var Cn = 4 * 1024 * 1024;
 var ke = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 var K = Uint8Array.from(ke, (e) => e.charCodeAt(0));
@@ -202,32 +202,32 @@ function Se(e) {
   return Uint8Array.from(n);
 }
 var Mn = 128 * 1024;
-var ld = 2 * 6e4;
-var cd = 10 * 6e4;
-var dd = 10 * 6e4;
-var ud = 512 * 1024;
-var pd = 128 * 1024;
-var fd = 64 * 1024;
-var hd = 64 * 1024;
-var gd = 256 * 1024;
-var md = 16 * 1024;
-var yd = 16 * 1024 * 1024;
-var bd = { reconnectBaseMs: 1e3, reconnectMaxMs: 3e4, reconnectStableResetMs: 1e4, pingIntervalMs: 2e4, pongMissLimit: 3, requestTimeoutMs: 3e4, getTokenTimeoutMs: 15e3, handshakeTimeoutMs: 15e3, transportRetryIntervalMs: st, transportMaxRetryAttempts: at, transportRetryPassBudget: lt, presenceRetryIntervalMs: 500, stalledLinkPendingMaxAgeMs: 6e4, congestionBackoffBaseMs: 5e3, congestionBackoffMaxMs: 3e4, congestionStableResetMs: 15 * 6e4, duplicateIdentityCooldownBaseMs: 5e3, duplicateIdentityCooldownMaxMs: 6e4, duplicateIdentityStreakResetMs: 5 * 6e4 };
+var ud = 2 * 6e4;
+var pd = 10 * 6e4;
+var fd = 10 * 6e4;
+var hd = 512 * 1024;
+var gd = 128 * 1024;
+var md = 64 * 1024;
+var yd = 64 * 1024;
+var bd = 256 * 1024;
+var Rd = 16 * 1024;
+var Ed = 16 * 1024 * 1024;
+var kd = { reconnectBaseMs: 1e3, reconnectMaxMs: 3e4, reconnectStableResetMs: 1e4, pingIntervalMs: 2e4, pongMissLimit: 3, requestTimeoutMs: 3e4, getTokenTimeoutMs: 15e3, handshakeTimeoutMs: 15e3, transportRetryIntervalMs: st, transportMaxRetryAttempts: at, transportRetryPassBudget: lt, presenceRetryIntervalMs: 500, stalledLinkPendingMaxAgeMs: 6e4, congestionBackoffBaseMs: 5e3, congestionBackoffMaxMs: 3e4, congestionStableResetMs: 15 * 6e4, duplicateIdentityCooldownBaseMs: 5e3, duplicateIdentityCooldownMaxMs: 6e4, duplicateIdentityStreakResetMs: 5 * 6e4 };
 var qn = /* @__PURE__ */ new Set(["DESKTOP_VIDEO_BUSY", "DESKTOP_VIDEO_STOPPED", "DESKTOP_VIDEO_UNAVAILABLE"]);
-var Hd = /* @__PURE__ */ new Set([...qn, "DESKTOP_VIDEO_TIMEOUT", "DESKTOP_CAPTURE_PENDING", "DESKTOP_AUDIO_UNAVAILABLE", "DESKTOP_SCREEN_PERMISSION_REQUIRED", "DESKTOP_LOCK_SCREEN_SERVICE_REQUIRED", "DESKTOP_DISPLAY_MISSING", "DESKTOP_LEASE_EXPIRED", "DESKTOP_DISABLED", "DESKTOP_STOPPED", "DESKTOP_BUSY", "DESKTOP_UNAVAILABLE", "INVOKE_TIMEOUT", "NOT_CONNECTED", "DEVICE_OFFLINE"]);
-var hu = 32 * 1024;
-var bu = 64 * 1024;
-var Nu = 5 * 6e4;
-var xu = 30 * 6e4;
-var Lu = 5 * 6e4;
-var Yu = 5 * 6e4;
-var Ep = 600 * 1e3;
-var kp = 45 * 1e3;
-var Ap = 12 * 1e3;
-var Ip = 64 * 1024 * 1024;
-var _p = 48 * 1024;
-var Op = 5 * 6e4;
-var tf = 32 * 1024 * 1024;
+var Gd = /* @__PURE__ */ new Set([...qn, "DESKTOP_VIDEO_TIMEOUT", "DESKTOP_CAPTURE_PENDING", "DESKTOP_AUDIO_UNAVAILABLE", "DESKTOP_SCREEN_PERMISSION_REQUIRED", "DESKTOP_LOCK_SCREEN_SERVICE_REQUIRED", "DESKTOP_DISPLAY_MISSING", "DESKTOP_LEASE_EXPIRED", "DESKTOP_DISABLED", "DESKTOP_STOPPED", "DESKTOP_BUSY", "DESKTOP_UNAVAILABLE", "INVOKE_TIMEOUT", "NOT_CONNECTED", "DEVICE_OFFLINE"]);
+var bu = 32 * 1024;
+var Au = 64 * 1024;
+var Bu = 5 * 6e4;
+var Uu = 30 * 6e4;
+var Fu = 5 * 6e4;
+var Qu = 1440 * 6e4;
+var Ip = 600 * 1e3;
+var _p = 45 * 1e3;
+var vp = 12 * 1e3;
+var wp = 64 * 1024 * 1024;
+var Pp = 48 * 1024;
+var Mp = 5 * 6e4;
+var sf = 32 * 1024 * 1024;
 function G(e) {
   let n = gt(e);
   if (n === null) throw new Error("INVALID_BASE64URL");
@@ -264,7 +264,7 @@ function _e(e) {
   }
   return t.length && l.push(String.fromCharCode(...t)), l.join("");
 }
-function fg(e, n, l, t) {
+function bg(e, n, l, t) {
   let s = t(), i = { identity: n({ op: "identity" }), random: async () => n({ op: "random" }), sign: async (d) => n({ op: "sign", text: d }) }, c = { ed25519Verify: (d, y, w) => n({ op: "verify", key: $(d), text: _e(y), signature: $(w) }) === true }, I = (d) => JSON.stringify(["cindy-agent-net-lan/2", d.network, d.device, d.key, d.port, d.at, d.nonce]);
   function _(d, y, w, Et = () => y) {
     let b = false, ve = false, N, z, Te, P = /* @__PURE__ */ new Map();
@@ -1123,6 +1123,7 @@ var CORE_INVOKE_CHANNELS = [
   "local-db:messages:view-intent",
   "local-db:messages:around",
   "local-db:messages:around-client-id",
+  "local-db:messages:nav-index",
   "local-db:messages:estimatedSessionValue",
   "local-db:recent-workdirs:list",
   "local-db:project-aliases:list",
@@ -1365,6 +1366,12 @@ var INVOKE_TIMEOUT_OVERRIDES_MS = {
   "local-db:sessions:get-many": 12e3
 };
 
+// ../../packages/device-link/src/desktopFiles.ts
+var DESKTOP_FILE_CHUNK = 48 * 1024;
+var DESKTOP_FILE_STREAM_CHUNK = 192 * 1024;
+var DESKTOP_FILE_LIMIT = 1024 * 1024 * 1024;
+var DESKTOP_FILE_PAGE_CHARS = 48 * 1024;
+
 // ../../packages/device-link/src/remoteClipboard.ts
 var CLIPBOARD_CHUNK_CHARS = 64 * 1024;
 var CLIPBOARD_MAX_CHARS = 32 * 1024 * 1024;
@@ -1600,17 +1607,20 @@ function normalizeRemoteListingArgsKey(channel, args, options) {
     if (rawArgs.length < 1 || rawArgs.length > 2 || typeof rawArgs[0] !== "string") return null;
     const rawOptions2 = rawArgs[1];
     if (rawOptions2 !== void 0 && !isPlainRecord(rawOptions2)) return null;
+    const fresh2 = rawOptions2?.forceReload === true;
     const entries = [];
     if (rawOptions2) {
       for (const key4 of Object.keys(rawOptions2).sort()) {
         const value = rawOptions2[key4];
         if (value === void 0) continue;
+        if (key4 === "forceReload" && typeof value === "boolean") continue;
         entries.push([key4, value]);
       }
     }
     return serializeListingKey(
       channel,
-      entries.length > 0 ? [rawArgs[0], Object.fromEntries(entries)] : [rawArgs[0]]
+      entries.length > 0 ? [rawArgs[0], Object.fromEntries(entries)] : [rawArgs[0]],
+      fresh2
     );
   }
   if (channel === "maker:list-agent-skills") {
@@ -2295,7 +2305,7 @@ var REMOTE_DISABLED_COOLDOWN_MAX_MS = 30 * 6e4;
 var PEER_UNREACHABLE_BACKOFF_MAX_MS = 5 * 6e4;
 
 // ../../packages/device-link/src/providerShareInvitation.ts
-var PROVIDER_SHARE_LINK_TTL_MS = 5 * 6e4;
+var PROVIDER_SHARE_LINK_TTL_MS = 24 * 60 * 6e4;
 
 // ../../packages/device-link/src/selfHostedRelay.ts
 var RELAY_APPS = /* @__PURE__ */ new Set(["cindy", "cindycn", "cindydev"]);
@@ -5022,11 +5032,11 @@ var AgentNetSocket = class extends SocketEvents {
     const resolvedId = this.sessionDevice(deviceId) ?? deviceId;
     this.peers.get(resolvedId)?.channel.directStalled?.();
   }
-  replaceRelayConnection() {
+  replaceRelayConnection(options) {
     if (this.closed) return;
     this.retryMs = 500;
     this.options.client.resetMediaRoutes?.();
-    this.transport?.networkChanged?.();
+    this.transport?.networkChanged?.(options);
     const old = this.uplink;
     if (old) {
       this.uplink = null;
@@ -5047,7 +5057,7 @@ var AgentNetSocket = class extends SocketEvents {
       this.options.onPathChanged?.(id, null);
       peer.channel.close({ drain: false });
     }
-    this.replaceRelayConnection();
+    this.replaceRelayConnection({ resetWebRtcBackoff: false });
     this.dialRoster();
   }
   reconnectRelayNow(force) {
@@ -8090,6 +8100,7 @@ var AgentNetWebRtcOverlay = class {
   constructor(options) {
     __publicField(this, "options", options);
     __publicField(this, "peers", /* @__PURE__ */ new Map());
+    __publicField(this, "detachedRetries", /* @__PURE__ */ new Map());
     __publicField(this, "rttHysteresisMs");
     __publicField(this, "negotiationTimeoutMs");
     __publicField(this, "pingIntervalMs");
@@ -8130,7 +8141,13 @@ var AgentNetWebRtcOverlay = class {
   attachPeer(deviceId, port) {
     if (this.closed) return;
     const existing = this.peers.get(deviceId);
-    if (existing) this.cleanupPeer(existing, true);
+    if (existing) {
+      this.rememberRetry(existing);
+      this.cleanupPeer(existing, true);
+    }
+    const saved = this.detachedRetries.get(deviceId);
+    this.detachedRetries.delete(deviceId);
+    const retry = saved && saved.retryAt > this.now() ? saved : void 0;
     const peer = {
       deviceId,
       port,
@@ -8141,9 +8158,9 @@ var AgentNetWebRtcOverlay = class {
       active: false,
       route: null,
       rttMs: null,
-      failures: 0,
-      negotiationFailures: 0,
-      retryAt: null,
+      failures: retry?.failures ?? 0,
+      negotiationFailures: retry?.negotiationFailures ?? 0,
+      retryAt: retry?.retryAt ?? null,
       responderCooldownUntil: 0,
       attempt: null,
       retryTimer: null
@@ -8159,7 +8176,17 @@ var AgentNetWebRtcOverlay = class {
     if (!peer) return;
     if (port && peer.port !== port) return;
     this.peers.delete(deviceId);
+    this.rememberRetry(peer);
     this.cleanupPeer(peer, false);
+  }
+  rememberRetry(peer) {
+    const { deviceId, failures, negotiationFailures, retryAt } = peer;
+    if (this.options.role !== "initiator" || !failures || retryAt === null || retryAt <= this.now()) return;
+    if (this.detachedRetries.size >= 128) {
+      const oldest = this.detachedRetries.keys().next().value;
+      if (oldest !== void 0) this.detachedRetries.delete(oldest);
+    }
+    this.detachedRetries.set(deviceId, { failures, negotiationFailures, retryAt });
   }
   setRelayPreferred(deviceId, preferred, port) {
     const peer = this.peers.get(deviceId);
@@ -8257,7 +8284,7 @@ var AgentNetWebRtcOverlay = class {
       peer.capable = true;
       if (peerResponds) peer.peerResponds = true;
       if (newlyEligible && this.options.role === "initiator" && peer.peerResponds && !peer.attempt) {
-        this.startOffer(peer);
+        this.resumeOffer(peer);
       }
     }
     if (message.rtcSignal !== void 0) {
@@ -8278,6 +8305,7 @@ var AgentNetWebRtcOverlay = class {
     if (this.closed) return;
     const resetBackoff = options?.resetBackoff !== false;
     if (resetBackoff) {
+      this.detachedRetries.clear();
       this.nextOfferSlotAt = 0;
     }
     for (const peer of this.peers.values()) {
@@ -8331,6 +8359,7 @@ var AgentNetWebRtcOverlay = class {
     if (this.closed) return;
     this.closed = true;
     this.offAvailability?.();
+    this.detachedRetries.clear();
     for (const peer of this.peers.values()) {
       this.cleanupPeer(peer, false);
     }
@@ -11240,7 +11269,7 @@ async function connect(configText, host) {
       },
       onRelayConnected: () => host.relayConnected?.(),
       bindings: {
-        createDiscovery: (options) => fg(options, command, guard, host.createLan),
+        createDiscovery: (options) => bg(options, command, guard, host.createLan),
         verifyCertificate,
         // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
         // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.

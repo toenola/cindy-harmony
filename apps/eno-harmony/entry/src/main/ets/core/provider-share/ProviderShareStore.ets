@@ -1,6 +1,6 @@
 import { PresenceSnapshot } from '../device-link/DlProtocol';
 import { recordOrEmpty, readStr } from '../tasks/TaskModels';
-import { ShareInvoke, ShareProvider, ShareLink, ShareGroup, ShareQuotaAccount, ShareGroupMember, ShareRequest, OwnedProviderShare,
+import { UnusedShareLink, ShareInvoke, ShareProvider, ShareLink, ShareGroup, ShareQuotaAccount, ShareGroupMember, ShareRequest, OwnedProviderShare,
   ShareManagementError, SHARE_WATCH_WINDOW, manageShare, parseOwnedShares, parseShareProviders,
   parseShareLink, parseShareGroup, parseShareQuotas, shareProviderGate, shareError, shareWriteNotice, phoneManageableProvider } from './ProviderShareModels';
 
@@ -45,6 +45,8 @@ export class ProviderShareStore {
   groupError: string = '';
   quotas: ShareQuotaReading[] = [];
   link: ShareLink | null = null;
+  private linkSeen: boolean = false;
+  private revoked: Set<string> = new Set<string>();
   writing: boolean = false;
   notice: string = '';
   now: number = 0;
@@ -131,7 +133,7 @@ export class ProviderShareStore {
   }
   rows(computer: ShareComputer): OwnedProviderShare[] {
     return computer.shares.filter((share: OwnedProviderShare): boolean => phoneManageableProvider(share.providerId)
-      && (share.requests.length > 0 || share.members.length > 0)).sort((a: OwnedProviderShare, b: OwnedProviderShare): number =>
+      && (share.requests.length > 0 || share.members.length > 0 || (share.links?.length ?? 0) > 0)).sort((a: OwnedProviderShare, b: OwnedProviderShare): number =>
         Number(b.requests.length > 0) - Number(a.requests.length > 0) || a.label.localeCompare(b.label));
   }
   pick(device: string): void {
@@ -150,7 +152,7 @@ export class ProviderShareStore {
     this.share = null; this.sharesError = ''; this.sharesLoaded = false; this.group = null; this.groupError = ''; this.quotas = [];
     this.link = null; this.writing = false; this.notice = ''; this.watchUntil = 0;
     this.lastGroup = -Infinity; this.lastQuota = -Infinity;
-    this.groupBusy = false; this.quotaBusy = false; this.tickBusy = false; this.tickAgain = false; this.settled.clear(); this.changed();
+    this.groupBusy = false; this.quotaBusy = false; this.tickBusy = false; this.tickAgain = false; this.revoked.clear(); this.settled.clear(); this.changed();
   }
   back(): void {
     if (this.providerId && this.detailFromPicker) {
@@ -188,8 +190,15 @@ export class ProviderShareStore {
       if (!this.current(owner, selection)) return;
       const shares = parseOwnedShares(reply['result']);
       const found = shares.find((row: OwnedProviderShare): boolean => row.providerId === provider) ?? null;
-      if (this.link !== null && found?.requests.some((row: ShareRequest): boolean => row.linkId === this.link?.id)) {
-        this.link = null; this.clock.cancel(this.countdown);
+      if (found?.links !== undefined) {
+        found.links = found.links.filter((row: UnusedShareLink): boolean => !this.revoked.has(row.id));
+      }
+      const link = this.link;
+      if (link !== null) {
+        const present = found?.links?.some((row: UnusedShareLink): boolean => row.id === link.id);
+        if (present) this.linkSeen = true;
+        if (found?.requests.some((row: ShareRequest): boolean => row.linkId === link.id)
+          || (this.linkSeen && present === false)) this.clearLink();
       }
       if (found !== null) found.requests = found.requests.filter((row: ShareRequest): boolean => !this.settled.has(row.id));
       this.share = found; this.sharesError = ''; this.sharesLoaded = true;
@@ -262,7 +271,7 @@ export class ProviderShareStore {
     if (this.writing || !this.visible || this.gate() !== 'ready') return;
     const owner = this.ownerEpoch, selection = this.selectionEpoch, device = this.device, provider = this.providerId;
     const current = (): boolean => this.current(owner, selection);
-    this.writing = true; this.link = null; this.notice = ''; this.changed();
+    this.writing = true; this.linkSeen = false; this.link = null; this.notice = ''; this.changed();
     try {
       const reply = await manageShare(this.invoke, device, 'create-link', provider, '', current);
       if (!current()) return;
@@ -270,6 +279,32 @@ export class ProviderShareStore {
       this.watchUntil = this.now + SHARE_WATCH_WINDOW; this.startCountdown();
     } catch (error) { if (current()) this.notice = shareWriteNotice(error as Error); }
     finally { if (current()) { this.writing = false; this.changed(); void this.tick(); } }
+  }
+  unusedLinks(): UnusedShareLink[] {
+    return (this.share?.links ?? []).filter((row: UnusedShareLink): boolean => row.expiresAt > this.now);
+  }
+  private clearLink(): void {
+    this.link = null;
+    this.clock.cancel(this.countdown);
+  }
+  async revokeLink(id: string): Promise<void> {
+    if (this.writing || !this.available() || !this.unusedLinks().some((row: UnusedShareLink): boolean => row.id === id)) return;
+    const owner = this.ownerEpoch, selection = this.selectionEpoch;
+    const current = (): boolean => this.current(owner, selection);
+    this.writing = true; this.notice = ''; this.changed();
+    try {
+      const reply = recordOrEmpty(await manageShare(this.invoke, this.device, 'revoke-link', '', id, current));
+      if (!current()) return;
+      if (recordOrEmpty(reply['result'])['ok'] !== true) throw new ShareManagementError('failed');
+      this.revoked.add(id);
+      if (this.share !== null) this.share.links = this.unusedLinks().filter((row: UnusedShareLink): boolean => row.id !== id);
+      if (this.link?.id === id) this.clearLink();
+      this.notice = 'revoked';
+    } catch (error) {
+      if (current()) this.notice = shareWriteNotice(error as Error);
+    } finally {
+      if (current()) { this.writing = false; this.changed(); void this.tick(); }
+    }
   }
   async decide(request: ShareRequest, decision: string): Promise<void> {
     if (this.writing || !this.available() || !this.providerId || (decision === 'approve' && (!this.catalogReady || this.provider() === undefined))) return;
@@ -296,7 +331,7 @@ export class ProviderShareStore {
   private startCountdown(): void {
     this.clock.cancel(this.countdown); this.now = this.clock.now(); this.changed();
     if (this.visible && this.link !== null && this.link.expiresAt > this.now) {
-      this.countdown = this.clock.after((): void => this.startCountdown(), 1000);
+      this.countdown = this.clock.after((): void => this.startCountdown(), this.link.expiresAt - this.now >= 3_600_000 ? 30_000 : 1000);
     }
   }
   private stopTimers(): void { this.clock.cancel(this.timer); this.clock.cancel(this.countdown); }

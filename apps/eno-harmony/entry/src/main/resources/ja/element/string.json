@@ -1866,6 +1866,8 @@
       "name": "usage_total",
       "value": "累計トークン"
     },
+    {"name": "v165_usage_missing", "value": "この記録の内訳は取得できません。"},
+    {"name": "v165_usage_plugin", "value": "プラグインエンジン"},
     {
       "name": "usage_other",
       "value": "その他"
@@ -5642,15 +5644,19 @@
     },
     {
       "name": "v142_share_create_link",
-      "value": "5 分間有効な共有リンクを作成"
+      "value": "共有リンクを作成"
     },
     {
       "name": "v142_share_expires_in",
       "value": "残り有効時間"
     },
+    {"name": "v165_share_token_limit", "value": "この共有プロバイダーは共有者が設定した直近 30 日の使用量上限に達しました。別のプロバイダーに切り替えるか、共有者に上限の調整を依頼してください。"},
+    {"name": "v142_share_unused", "value": "未使用の共有リンク"},
+    {"name": "v142_share_revoke", "value": "取り消す"},
+    {"name": "v142_share_revoked", "value": "共有リンクを取り消しました。このリンクは無効です"},
     {
       "name": "v142_share_link_hint",
-      "value": "リンクは 5 分間有効で、1 回のみ使用できます。相手が申請したら、ここに戻ってペアリングコードを確認し、申請を処理してください。"
+      "value": "リンクは 1 回限り、作成から 24 時間有効です。送信後はこのページを閉じて構いません。相手がリンクを開くとそのまま参加できます。"
     },
     {
       "name": "v142_share_checking",
