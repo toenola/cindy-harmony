@@ -1,8 +1,9 @@
+import { TaskCenteredHeader } from './TaskCenteredHeader';
 import { DrawerGesture } from '../components/common/TaskDrawer';
 import { ComposerInputSession } from '../core/messages/ComposerInputSession';
 import { TaskTag } from '../core/tasks/homeActions';
 import { tagCatalog, runTags } from '../core/tasks/TaskTagStore';
-import { UI_ICON_SIZE_COMPACT, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../components/UiKit';
+import { UI_ICON_SIZE_COMPACT, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../components/UiKit';
 import { PARTNER_PANEL_ROWS, PartnerPanelRow, homeTeammateKey } from './TaskListPresentation';
 import { WallpaperLayer } from '../components/WallpaperLayer';
 import { WallpaperStore, wallpaperKey } from '../core/settings/WallpaperStore';
@@ -10478,59 +10479,65 @@ export struct TaskPageContent {
   }
 
   @Builder
-  taskHeader() {
-    // HDS 负责现有导航与材质，嵌入标题只占用可用宽度，不给动作预留对称空列。
-    Row({ space: 4 }) {
-      if (this.showListToggle) {
-        UiIconButton({ glyph: $r('sys.symbol.open_sidebar'), label: this.v12String('v134_pane_list_expand'),
-          floating: true, onAction: (): void => this.onDetailBack?.() })
-      } else if (this.compactDetail || (this.standaloneDetail && this.onDetailBack !== undefined)) {
-        this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true, () => {
-          if (this.dismissActiveComposerPicker()) return;
-          this.collapseComposerSurface();
-          this.onDetailBack?.();
-        }, true)
-      } else if (!this.isEmbedded()) {
-        this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true,
-          () => { if (!this.dismissActiveComposerPicker()) this.leaveDetailPage(); }, true)
-      }
-      Row({ space: 8 }) {
+  taskHeaderLeading() {
+    if (this.showListToggle) {
+      UiIconButton({ glyph: $r('sys.symbol.open_sidebar'), label: this.v12String('v134_pane_list_expand'),
+        floating: true, onAction: (): void => this.onDetailBack?.() })
+    } else if (this.compactDetail || (this.standaloneDetail && this.onDetailBack !== undefined)) {
+      this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true, () => {
+        if (this.dismissActiveComposerPicker()) return;
+        this.collapseComposerSurface();
+        this.onDetailBack?.();
+      }, true)
+    } else if (!this.isEmbedded()) {
+      this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true,
+        () => { if (!this.dismissActiveComposerPicker()) this.leaveDetailPage(); }, true)
+    }
+  }
+
+  @Builder
+  taskHeaderTitle() {
+    Column() {
+      Row({ space: UI_SPACE_TIGHT }) {
         if (this.teammate !== undefined) {
           TeammateAvatar({ teammate: this.teammate, online: this.teammateOnline, diameter: this.headerFolderInMenu() ? 24 : 32 })
         }
-        Column() {
-          Row({ space: 6 }) {
-            TaskTagDots({ tags: this.detailTaskTags })
-          Text(this.sessionTitle()).flexShrink(1)
-            .fontSize(UI_FONT_TITLE_S)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-          if (!this.headerFolderInMenu() && this.headerNotice().length > 0) {
-            Text(this.headerNotice())
-              .fontSize(UI_FONT_CAPTION)
-              .fontColor(this.sessionStreaming ? $r('app.color.chat_status_accent') : $r('app.color.chat_text_secondary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      }.layoutWeight(1).constraintSize({ minWidth: 80 }).alignItems(VerticalAlign.Center)
-
-      Row({ space: 4 }) {
-        TaskAuxIcon({ glyph: $r('sys.symbol.split'), label: this.v12String('v163_panel'),
-          running: this.paneActive && this.panelRunning, selected: this.panelOpen,
-          onAction: (): void => this.onPanel?.() })
-        this.sessionActionButton()
+        TaskTagDots({ tags: this.detailTaskTags })
+        Text(this.sessionTitle()).flexShrink(1)
+          .fontSize(UI_FONT_TITLE_S)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      .flexShrink(0)
-      .clip(false)
-    }
+      if (!this.headerFolderInMenu() && this.headerNotice().length > 0) {
+        Text(this.headerNotice())
+          .fontSize(UI_FONT_CAPTION)
+          .fontColor(this.sessionStreaming ? $r('app.color.chat_status_accent') : $r('app.color.chat_text_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+    }.alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
+  taskHeaderTrailing() {
+    TaskAuxIcon({ glyph: $r('sys.symbol.split'), label: this.v12String('v163_panel'),
+      running: this.paneActive && this.panelRunning, selected: this.panelOpen,
+      onAction: (): void => this.onPanel?.() })
+    this.sessionActionButton()
+  }
+
+  @Builder
+  taskHeader() {
+    TaskCenteredHeader({
+      leading: (): void => this.taskHeaderLeading(),
+      title: (): void => this.taskHeaderTitle(),
+      trailing: (): void => this.taskHeaderTrailing(),
+    })
     .width('100%')
     .clip(false)
     .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-    .padding({ left: 8, right: 8 })
     .onAreaChange((_old: Area, area: Area) => {
       const width = Number(area.width);
       const narrow = width < 360;
@@ -20714,21 +20721,50 @@ export struct OrcaTaskDetail {
   }
 
   @Builder
+  panelHeaderLeading() {
+    if (!this.sideBySide()) {
+      UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.label('vh_back'),
+        floating: true, onAction: (): void => { this.returnToLead(); } })
+    }
+  }
+
+  @Builder
+  panelHeaderTrailing() {
+    if (this.panelSessions().length > 1) {
+      UiActionButton({ label: panelExtraLabel(this.panelSessions().length), compact: true,
+        onAction: (): void => { this.sessionsMenuOpen = true; } })
+        .bindMenu(this.sessionsMenuOpen, this.sessionChoices, uiMenuOptions(() => { this.sessionsMenuOpen = false; }))
+    }
+    this.panelSwitch()
+  }
+
+  @Builder
+  panelConversationTitle() {
+    Row({ space: UI_SPACE_INLINE }) {
+      TaskAuxTypeMark({ glyph: this.currentPanel()?.glyph ?? $r('sys.symbol.open_sidebar') })
+      Text(this.panelTitle()).flexShrink(1).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+  }
+
+  @Builder
+  panelConversationHeader() {
+    TaskCenteredHeader({
+      gap: UI_SPACE_INLINE,
+      leading: (): void => this.panelHeaderLeading(),
+      title: (): void => this.panelConversationTitle(),
+      trailing: (): void => this.panelHeaderTrailing(),
+    }).width('100%').clip(false)
+  }
+
+  @Builder
   panelHeader() {
     Row({ space: UI_SPACE_INLINE }) {
-      if (!this.sideBySide()) {
-        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.label('vh_back'),
-          floating: true, onAction: (): void => { this.returnToLead(); } })
-      }
+      this.panelHeaderLeading()
       TaskAuxTypeMark({ glyph: this.currentPanel()?.glyph ?? $r('sys.symbol.open_sidebar') })
       Text(this.panelTitle()).layoutWeight(1).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      if (this.panelSessions().length > 1) {
-        UiActionButton({ label: panelExtraLabel(this.panelSessions().length), compact: true,
-          onAction: (): void => { this.sessionsMenuOpen = true; } })
-          .bindMenu(this.sessionsMenuOpen, this.sessionChoices, uiMenuOptions(() => { this.sessionsMenuOpen = false; }))
-      }
-      this.panelSwitch()
+      this.panelHeaderTrailing()
     }.width('100%').padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
   }
 
@@ -20898,7 +20934,7 @@ export struct OrcaTaskDetail {
             onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
             paneActive: this.paneActive, standaloneDetail: !this.sideBySide(), splitConversationPane: this.sideBySide(),
             archiveUndoInList: true, archiveSelected: false, paneSurface: this.auxPaneSurface(),
-            collabEmbedded: true, collabHeader: (): void => this.panelHeader(),
+            collabEmbedded: true, collabHeader: (): void => this.panelConversationHeader(),
             onDetailBack: (): void => { this.returnToLead(); },
             registerComposerBack: (handler): void => { this.partnerComposerBack = handler; },
             registerSplitContent: (content: TaskPageContent | undefined): void => { this.partnerContent = content; },
@@ -20915,7 +20951,7 @@ export struct OrcaTaskDetail {
             paneActive: this.paneActive, standaloneDetail: !this.sideBySide(), splitConversationPane: this.sideBySide(),
             archiveUndoInList: true, archiveSelected: false,
             paneSurface: this.auxPaneSurface(),
-            sideParentId: this.paneSessionId, collabEmbedded: true, collabHeader: (): void => this.panelHeader(),
+            sideParentId: this.paneSessionId, collabEmbedded: true, collabHeader: (): void => this.panelConversationHeader(),
             sideParentSupportsChildId: this.supportsChildId, sideChatIds: this.sideIds,
             onShowSide: (next: string): void => this.showSideChat(next),
             onCloseSide: (closed: string): void => this.sideClosed(closed),
@@ -20949,9 +20985,7 @@ export struct OrcaTaskDetail {
               splitFocus: this.restoredPresentation?.focus === 'worker-composer' &&
                 this.restoredPresentation?.workerId === worker.id && this.workerVisible()
                 ? this.restoredPresentation : undefined,
-              collabHeader: (): void => {
-                this.panelHeader();
-              },
+              collabHeader: (): void => this.panelConversationHeader(),
               paneComposerBottomInset: this.paneComposerBottomInset, paneKeyboardInset: this.paneKeyboardInset,
               resolveSourceTask: (target: TaskSourceTarget): TaskSourceTarget =>
                 resolveWorkerTaskSource(target, this.paneDeviceId, this.workers),

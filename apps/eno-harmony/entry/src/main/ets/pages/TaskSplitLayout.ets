@@ -267,37 +267,10 @@ export function taskDetailKeyboardInset(layout: TaskPaneLayout, keyboardHeight: 
   return keyboardHeight;
 }
 
-export class TaskHeaderTitleInsets {
-  left: number = 0;
-  right: number = 0;
+export function taskHeaderTitleWidth(barWidth: number, leadingWidth: number, trailingWidth: number,
+  edgeAndGap: number): number {
+  return Math.max(0, barWidth - 2 * (Math.max(leadingWidth, trailingWidth) + edgeAndGap));
 }
-
-/**
- * 会话详情标题居中（D-015）。左右按钮组宽度不同：标题放得下时两侧都按较宽一组留白，
- * 严格对准标题栏中线；放不下时改为填满两组按钮之间的空间并由省略号截断，
- * 不为了居中把标题挤到几乎不可见。宽度单位均为 vp，gap 是标题与按钮组的间距。
- */
-export function taskHeaderTitleInsets(
-  barWidth: number,
-  leadingWidth: number,
-  trailingWidth: number,
-  titleWidth: number,
-  gap: number,
-): TaskHeaderTitleInsets {
-  const insets = new TaskHeaderTitleInsets();
-  const leading = Math.max(0, leadingWidth) + gap;
-  const trailing = Math.max(0, trailingWidth) + gap;
-  const side = Math.max(leading, trailing);
-  if (Number.isFinite(barWidth) && Number.isFinite(titleWidth) && titleWidth <= barWidth - side * 2) {
-    insets.left = side;
-    insets.right = side;
-  } else {
-    insets.left = leading;
-    insets.right = trailing;
-  }
-  return insets;
-}
-
 
 let readingVisitSequence: number = 0;
 

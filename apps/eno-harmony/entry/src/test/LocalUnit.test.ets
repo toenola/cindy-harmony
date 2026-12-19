@@ -161,7 +161,7 @@ import {
   isWideTaskLayout,
   orcaLeadPaneWidth,
   taskDetailKeyboardInset,
-  taskHeaderTitleInsets,
+  taskHeaderTitleWidth,
   taskPaneLayout,
   taskSplitDrag,
 } from '../main/ets/pages/TaskSplitLayout';
@@ -5910,18 +5910,12 @@ export default function localUnitTest() {
         aboveCrease: 270, belowCrease: 279 }).horizontalFold).assertFalse();
     });
 
-    it('centersHeaderTitleOnlyWhenItFitsBetweenTheWiderButtonGroup', 0, () => {
-      const centered = taskHeaderTitleInsets(700, 44, 220, 120, 4);
-      expect(centered.left).assertEqual(224);
-      expect(centered.right).assertEqual(224);
-      // 竖屏双栏约 480vp：对称留白只剩约 30vp，改为填满两组按钮之间。
-      const crowded = taskHeaderTitleInsets(466, 44, 220, 180, 4);
-      expect(crowded.left).assertEqual(48);
-      expect(crowded.right).assertEqual(224);
-      // 尚未测量到栏宽时不假装居中。
-      const unmeasured = taskHeaderTitleInsets(0, 0, 0, 100, 4);
-      expect(unmeasured.left).assertEqual(4);
-      expect(unmeasured.right).assertEqual(4);
+    it('reservesSymmetricTitleSpaceWhenSessionActionsAreWiderThanNavigation', 0, () => {
+      expect(taskHeaderTitleWidth(320, 44, 92, 12)).assertEqual(112);
+      expect(taskHeaderTitleWidth(820, 44, 92, 12)).assertEqual(612);
+      expect(taskHeaderTitleWidth(320, 0, 112, 16)).assertEqual(64);
+      expect(taskHeaderTitleWidth(320, 112, 44, 16)).assertEqual(64);
+      expect(taskHeaderTitleWidth(320, 0, 44, 16)).assertEqual(200);
     });
 
     // Unit tier: a temporarily IME-compressed page cannot become the source of split eligibility.
