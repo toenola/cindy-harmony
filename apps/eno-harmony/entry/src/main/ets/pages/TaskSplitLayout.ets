@@ -267,9 +267,26 @@ export function taskDetailKeyboardInset(layout: TaskPaneLayout, keyboardHeight: 
   return keyboardHeight;
 }
 
-export function taskHeaderTitleWidth(barWidth: number, leadingWidth: number, trailingWidth: number,
-  edgeAndGap: number): number {
-  return Math.max(0, barWidth - 2 * (Math.max(leadingWidth, trailingWidth) + edgeAndGap));
+export class TaskHeaderTitleSpace {
+  private barWidth: number;
+  private left: number;
+  private right: number;
+
+  constructor(barWidth: number, leadingWidth: number, trailingWidth: number, edgeAndGap: number) {
+    this.barWidth = barWidth;
+    this.left = leadingWidth + edgeAndGap;
+    this.right = barWidth - trailingWidth - edgeAndGap;
+  }
+
+  width(): number {
+    return Math.max(0, this.right - this.left);
+  }
+
+  titleX(titleWidth: number): number {
+    const centered = (this.barWidth - titleWidth) / 2;
+    if (centered >= this.left && centered + titleWidth <= this.right) return centered;
+    return (this.left + this.right - titleWidth) / 2;
+  }
 }
 
 let readingVisitSequence: number = 0;
