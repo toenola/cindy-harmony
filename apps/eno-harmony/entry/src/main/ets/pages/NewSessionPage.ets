@@ -2166,6 +2166,9 @@ export struct NewSessionPageContent {
   }
 
   private resetRuntimeDefaults(): void {
+    if (this.error === harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_required')) {
+      this.error = '';
+    }
     this.model = '';
     this.providerId = '';
     this.agentDeviceId = '';
