@@ -288,17 +288,17 @@ export default function v143VisualsBatch2Tests(): void {
       }
       store.mergeServerDevices([a, b]);
       store.mergeServerDevices([a], true, false);
-      const retained = usageComputers(store.usageDevices);
+      const retained = usageComputers(store.usageDevices, []);
       expect(effectiveUsageScope(retained, 'b')).assertEqual('b');
       const states = new Map<string, UsageComputerState>();
       states.set('b', snapshotState(snapshot(100, 'all', [subscription('plan'), balance('api', '$3')])));
       expect(buildAllComputersUsageView(retained, states).balances[0].source.value).assertEqual('$3');
       store.mergeServerDevices([a]);
-      expect(usageComputers(store.usageDevices).length).assertEqual(1);
+      expect(usageComputers(store.usageDevices, retained).length).assertEqual(1);
       store.mergeServerDevices([a, b]);
       b.remoteControlEnabled = false;
       store.mergeServerDevices([b], true, false);
-      expect(usageComputers(store.usageDevices).length).assertEqual(1);
+      expect(usageComputers(store.usageDevices, retained).length).assertEqual(1);
     });
     it('aggregatesUsageAcrossComputers', 0, () => {
       const states = new Map<string, UsageComputerState>();

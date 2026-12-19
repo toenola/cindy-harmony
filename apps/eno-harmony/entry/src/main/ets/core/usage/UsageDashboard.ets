@@ -172,7 +172,7 @@ function visibleRoutes(sources: UsageSource[], smart: boolean, excluded: Set<str
   const visible: UsageSource[] = [];
   for (const source of sources) {
     if (source.kind !== 'subscription') continue;
-    if (!excluded.size || !routeExcluded(source, excluded)) visible.push(source);
+    if (!routeExcluded(source, excluded)) visible.push(source);
     else if (!smart && !source.sourceId) visible.push(...visibleRoutes(source.children, false, excluded));
   }
   return visible;
@@ -261,8 +261,8 @@ export function usageRangeStart(snapshot: UsageSnapshot, days: number): number {
 }
 
 /** Chart uses full daily series; legend and totals sum only the selected calendar buckets. */
-export function usageSeries(snapshot: UsageSnapshot, other: string, start: number = 0,
-  end: number = snapshot.days.length, plugin: string = 'ACP'): UsageSeries[] {
+export function usageSeries(snapshot: UsageSnapshot, other: string, plugin: string, start: number = 0,
+  end: number = snapshot.days.length): UsageSeries[] {
   const modelMode = usageHasModels(snapshot);
   const names = modelMode ? snapshot.models.concat([other]) : ['Codex', 'Claude Code', 'Pi', plugin, other];
   const indices = modelMode ? names.map((_name: string, i: number): number => i) : [1, 0, 2, 4, 3];
@@ -288,7 +288,7 @@ export function usageSeries(snapshot: UsageSnapshot, other: string, start: numbe
 
 export function usageChartSeries(snapshot: UsageSnapshot, other: string, start: number, end: number,
   plugin: string, unavailable: string): UsageSeries[] {
-  const rows = usageSeries(snapshot, other, start, end, plugin).filter((row: UsageSeries): boolean => usageSum(row.values) > 0);
+  const rows = usageSeries(snapshot, other, plugin, start, end).filter((row: UsageSeries): boolean => usageSum(row.values) > 0);
   const named = rows.filter((row: UsageSeries): boolean => !row.other);
   const rest = rows.find((row: UsageSeries): boolean => row.other) ?? new UsageSeries();
   let top: UsageSeries[] = [];

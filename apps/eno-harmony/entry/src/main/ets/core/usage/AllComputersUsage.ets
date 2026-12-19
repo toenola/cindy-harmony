@@ -81,7 +81,7 @@ function isUsageComputer(device: PresenceSnapshot): boolean {
     && (device.platform === 'darwin' || device.platform === 'win32' || device.platform === 'linux');
 }
 
-export function usageComputers(devices: PresenceSnapshot[], previous: UsageComputer[] = []): UsageComputer[] {
+export function usageComputers(devices: PresenceSnapshot[], previous: UsageComputer[]): UsageComputer[] {
   const retained = new Set<string>(previous.map((row: UsageComputer): string => row.id));
   return devices.filter((device: PresenceSnapshot): boolean => isUsageComputer(device)
     || (!device.remoteControlKnown && retained.has(device.deviceId))).map((device: PresenceSnapshot): UsageComputer => {

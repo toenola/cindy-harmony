@@ -87,7 +87,7 @@ export default function v133PresentationTest(): void {
       expect(snapshot !== null).assertTrue();
       if (snapshot === null) return;
       expect(snapshot.days[0].paid).assertEqual(0);
-      const series = usageSeries(snapshot, 'Other');
+      const series = usageSeries(snapshot, 'Other', 'ACP');
       expect(series[0].name).assertEqual('Codex');
       expect(series[0].total).assertEqual(20);
       expect(series[1].name).assertEqual('Claude Code');
@@ -129,7 +129,7 @@ export default function v133PresentationTest(): void {
       const raw = presentationRecord('{"version":1,"sources":[{"id":"a","kind":"subscription","fill":2,"value":"80","resetsAtMs":3600000,"when":"old"}],"strings":{"durationShort.hours":"{{h}}h","resetsIn":"Resets in {{duration}}"},"usage":{"days":["2026-11-26"],"models":[{"name":"A"},{"name":"B"},{"name":"C"},{"name":"D"}],"daily":[{"tokens":[100,50,0],"models":[0,0,0,0,0],"modelTokens":[50,40,30,20,10]}]}}');
       const snapshot = parseUsageSnapshot(raw);
       if (snapshot === null) { expect(false).assertTrue(); return; }
-      const series = usageSeries(snapshot, 'Other');
+      const series = usageSeries(snapshot, 'Other', 'ACP');
       expect(series.length).assertEqual(5);
       expect(series[3].name).assertEqual('D');
       expect(series[4].name).assertEqual('Other');
@@ -140,8 +140,8 @@ export default function v133PresentationTest(): void {
       expect(usageResetLabel(snapshot.sources[0], snapshot.strings, 3600000, 'Reset pending')).assertEqual('Reset pending');
       // One missing daily bucket array must fall back for the entire period, like Mobile.
       snapshot.days.push(new UsageDay());
-      expect(usageSeries(snapshot, 'Other')[0].name).assertEqual('Codex');
-      expect(usageSeries(snapshot, 'Other')[0].total).assertEqual(50);
+      expect(usageSeries(snapshot, 'Other', 'ACP')[0].name).assertEqual('Codex');
+      expect(usageSeries(snapshot, 'Other', 'ACP')[0].total).assertEqual(50);
     });
     // Unit: the last seven buckets include the last day and do not mix estimated and paid.
     it('usage_range_and_model_totals_keep_money_at_its_reported_scope', 0, () => {
@@ -158,14 +158,14 @@ export default function v133PresentationTest(): void {
       expect(start).assertEqual(23);
       expect(usageTotals(snapshot, start, 30).tokens).assertEqual(189);
       expect(usageTotals(snapshot, usageRangeStart(snapshot, 30), 30).tokens).assertEqual(465);
-      const model = usageSeries(snapshot, 'Other', start, 30)[0];
+      const model = usageSeries(snapshot, 'Other', 'ACP', start, 30)[0];
       expect(model.harness).assertEqual('codex');
       const filtered = usageTotals(snapshot, start, 30, model);
       expect(filtered.tokens).assertEqual(7);
       expect(filtered.estimated).assertEqual(14);
       expect(filtered.paid).assertEqual(null);
       snapshot.days[29].modelMoney = [];
-      expect(usageSeries(snapshot, 'Other', start, 30)[0].estimated).assertEqual(12);
+      expect(usageSeries(snapshot, 'Other', 'ACP', start, 30)[0].estimated).assertEqual(12);
     });
 
     // Unit: two days distinguish all-zero/missing and partial data through the production projection.
@@ -177,11 +177,11 @@ export default function v133PresentationTest(): void {
       if (snapshot === null) { expect(false).assertTrue(); return; }
       expect(usageTotals(snapshot, 0, 2).estimated).assertEqual(null);
       expect(usageTotals(snapshot, 0, 2).paid).assertEqual(null);
-      expect(usageSeries(snapshot, 'Other')[0].hasEstimate).assertFalse();
+      expect(usageSeries(snapshot, 'Other', 'ACP')[0].hasEstimate).assertFalse();
       snapshot.days[0].money = [4, 0];
       snapshot.days[0].paid = 2;
       snapshot.days[0].modelMoney = [4, 0];
-      const series = usageSeries(snapshot, 'Other');
+      const series = usageSeries(snapshot, 'Other', 'ACP');
       expect(usageTotals(snapshot, 0, 2).estimated).assertEqual(4);
       expect(usageTotals(snapshot, 0, 2).paid).assertEqual(2);
       expect(usageTotals(snapshot, 1, 2).estimated).assertEqual(null);
