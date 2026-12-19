@@ -1031,10 +1031,10 @@ export struct NewSessionPageContent {
     this.newSessionDraftCheckpointTimer = -1;
   }
 
-  /** 直接返回时使在途上传失效，并回收所有仍由新建页持有的 OSS 引用。 */
   private parkDraftAttachments(): void {
     if (this.attachmentsHandedOff || (!this.composerImages.length && !this.fileQueue.files.length)) return;
     const tray = new NewSessionAttachments(this.selectedDeviceId, this.composerImages, this.fileQueue.files);
+    this.composerHost.trays.get(this.selectedDeviceId)?.cancel();
     this.composerHost.trays.set(this.selectedDeviceId, tray);
     this.attachmentsHandedOff = true;
   }
@@ -1043,16 +1043,32 @@ export struct NewSessionPageContent {
     const tray = this.composerHost.trays.get(device);
     if (!tray) return;
     this.composerHost.trays.delete(device);
+    if (this.pendingEditDraft) {
+      tray.cancel();
+      return;
+    }
     this.composerImages = tray.images;
     this.fileQueue.swapTray(tray.files);
     for (const image of tray.images) {
-      if (image.status === 'uploading') void image.uploadTask.then(() => {
+      if (image.status !== 'uploading') continue;
+      const refresh = (): void => {
         if (this.pageActive && this.composerImages.includes(image)) this.syncComposerImages();
+      };
+      image.onTransferredProgress = refresh;
+      void image.uploadTask.then(() => {
+        image.onTransferredProgress = undefined;
+        refresh();
       });
     }
     for (const file of tray.files) {
-      if (file.status === 'uploading') void file.uploadTask.then(() => {
+      if (file.status !== 'uploading') continue;
+      const refresh = (): void => {
         if (this.pageActive && this.fileQueue.files.includes(file)) this.fileQueue.swapTray(this.fileQueue.files);
+      };
+      file.onTransferredProgress = refresh;
+      void file.uploadTask.then(() => {
+        file.onTransferredProgress = undefined;
+        refresh();
       });
     }
   }
@@ -1251,7 +1267,7 @@ export struct NewSessionPageContent {
       }
       if (this.selectedDeviceId && !this.attachmentsHandedOff) this.releaseUnsentTray(materializing, true);
       this.selectedDeviceId = nextDeviceId;
-      if (this.pendingEditDraft === null) this.takeDraftAttachments(nextDeviceId);
+      this.takeDraftAttachments(nextDeviceId);
       this.consumeShortcutVoice();
       this.invalidatePluginVerification();
       this.catalogPeerOnline = undefined;
@@ -2082,7 +2098,7 @@ export struct NewSessionPageContent {
     const current = (): boolean => epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation
       && this.isCurrentComposerImageUpload(image, revision) && (image.creationOwned || uploadDevice === this.selectedDeviceId);
     const progress = (percent: number): void => {
-      if (current()) { image.uploadPercent = percent; this.syncComposerImages(); }
+      if (current()) { image.uploadPercent = percent; image.onTransferredProgress?.(); this.syncComposerImages(); }
     };
     image.uploadTask = buildImageCandidate(image.uri, index).then((candidate) => {
       if (!current()) {

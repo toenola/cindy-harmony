@@ -14,6 +14,7 @@ export class ComposerImage {
   removed: boolean = false;
   uploadRevision: number = 0;
   uploadPercent: number = 0;
+  onTransferredProgress?: () => void;
 }
 
 export class ComposerFile {
@@ -31,5 +32,6 @@ export class ComposerFile {
   removed: boolean = false;
   uploadRevision: number = 0;
   uploadPercent: number = 0;
+  onTransferredProgress?: () => void;
 }
 

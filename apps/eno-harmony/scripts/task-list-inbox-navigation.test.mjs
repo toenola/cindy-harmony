@@ -161,7 +161,7 @@ function homeStartup() {
   const {Store, serialize, parse} = Function('SecureStore','setTimeout', stripTypeScriptTypes(prefCode) +
     ';return {Store:TaskListPreferenceStore, serialize:serializeTaskListPreferences, parse:parseTaskListPreferences}')(class {},()=>-1)
   const prefs = new Store()
-  const app = {auth:{cacheAccountId:'user',sessionEpoch:3},taskAccountTransition:{active:false},taskListPreferences:prefs,
+  const app = {taskListSnapshotReady:Promise.resolve(),auth:{cacheAccountId:'user',sessionEpoch:3},taskAccountTransition:{active:false},taskListPreferences:prefs,
     client:{getStatus:()=> 'online',hasScopedPeer:()=>false,connectionIdentity:()=>1},appInForeground:true,
     tasks:{findSessionById:(id,device)=>page.entries.find(row=>row.key===device+':'+id)?.session,loadSession:async()=>undefined,
       unreadHeld:()=>false,getLiveActivity:()=>({phase:'completed',attention:true})},messages:{historySyncedForRead:()=>true}}
@@ -243,22 +243,16 @@ test('Hello to new draft follows the drawer computer and a late restoration cann
 })
 
 
-test('stopped startup keeps the placeholder until the snapshot and connection arrive', async () => {
+test('stopped startup opens the cached task as soon as the snapshot arrives without a connection', async () => {
   const {page,app,prefs}=homeStartup()
   prefs.rememberView('user','B','last')
   const devices=page.devices, entries=page.entries
   page.devices=[]
   page.entries=[]
-  let status='stopped', notify
-  app.client.getStatus=()=>status
-  app.onStatus=fn=>{notify=fn;return ()=>{notify=null}}
-  const opening=page.restoreLastView()
-  await Promise.resolve()
-  assert.equal(page.helloVisible(),false)
+  app.client.getStatus=()=> 'stopped'
   const snapshot=Promise.withResolvers()
   app.taskListSnapshotReady=snapshot.promise
-  status='online'
-  notify(status)
+  const opening=page.restoreLastView()
   await new Promise(setImmediate)
   assert.equal(page.helloVisible(),false)
   page.devices=devices
@@ -309,7 +303,21 @@ test('a retiring Hello composer cannot unregister its replacement or lose its de
   draft.takeDraftAttachments('B')
   assert.deepEqual(draft.composerImages,[])
   const returned=editor('A')
+  let canceled=false
+  composerHost.trays.set('B',{cancel(){canceled=true}})
+  draft.composerImages=[{localId:'replacement'}]
+  draft.parkDraftAttachments()
+  assert.equal(canceled,true)
+  const uploading=hello.composerImages[0]
+  uploading.status='uploading'
+  uploading.uploadTask=Promise.resolve()
+  let percent=0
+  returned.pageActive=true
+  returned.syncComposerImages=()=>{percent=returned.composerImages[0].uploadPercent}
   returned.takeDraftAttachments('A')
+  uploading.uploadPercent=53
+  uploading.onTransferredProgress()
+  assert.equal(percent,53)
   assert.deepEqual(returned.composerImages,hello.composerImages)
   assert.deepEqual(returned.fileQueue.files,hello.fileQueue.files)
   leave()
@@ -318,18 +326,54 @@ test('a retiring Hello composer cannot unregister its replacement or lose its de
 
 
 test('only a confirmed missing or deleted detail clears the matching account history', async () => {
-  for (const code of ['NOT_FOUND','deleted','TIMEOUT']) {
+  for (const code of ['NOT_FOUND','deleted','TIMEOUT','switch']) {
     const {read,prefs,app,page}=homeStartup()
     const services=read('core/AppServices')
-    const bind=services.slice(services.indexOf('    this.tasks.onSessionUnavailable ='),services.indexOf('    this.tasks.flushArchivedSnapshot ='))
+    const bind=services.slice(services.indexOf('    this.tasks.accountOwner ='),services.indexOf('    this.tasks.flushArchivedSnapshot ='))
     const tasks=app.tasks=new Tasks()
     Function(stripTypeScriptTypes(bind)).call(app)
     prefs.rememberView('user','B','last')
     prefs.rememberView('another','B','last')
-    tasks.client={invoke:async()=>({payload:code==='deleted' ? {ok:true,result:{id:'last',status:code}} : {ok:false,error:{code}}})}
+    tasks.client={invoke:async()=>{
+      if(code==='switch') app.auth.cacheAccountId='another'
+      return {payload:code==='deleted' ? {ok:true,result:{id:'last',status:code}} : {ok:false,error:{code:code==='switch'?'NOT_FOUND':code}}}
+    }}
     await page.restoreLastView()
     assert.equal(page.helloVisible(),true)
-    assert.equal(prefs.read().lastViewed.has('user'),code==='TIMEOUT')
+    assert.equal(prefs.read().lastViewed.has('user'),code==='TIMEOUT'||code==='switch')
     assert.deepEqual(prefs.read().lastViewed.get('another'),['B','last'])
   }
+})
+
+
+test('a slow refresh never blocks the cached task and an archive returns it to Hello', async () => {
+  const {page,prefs}=homeStartup()
+  prefs.rememberView('user','B','last')
+  const network=Promise.withResolvers()
+  page.refreshTaskList=()=>network.promise
+  const opening=page.restoreLastView()
+  await new Promise(setImmediate)
+  assert.equal(page.selectedTaskKey(),'B:last')
+  assert.equal(page.passiveRestore,true)
+  page.entries[1].session.status='archived'
+  network.resolve(true)
+  await opening
+  assert.equal(page.helloVisible(),true)
+})
+
+test('a rejected snapshot leaves Hello editable during a delayed refresh', async () => {
+  const {page,prefs,app}=homeStartup()
+  prefs.rememberView('user','B','last')
+  const cached=page.entries.pop()
+  app.taskListSnapshotReady=Promise.reject(new Error('unavailable'))
+  const network=Promise.withResolvers()
+  page.refreshTaskList=()=>network.promise
+  const opening=page.restoreLastView()
+  await new Promise(setImmediate)
+  assert.equal(page.helloVisible(),true)
+  page.helloTouched=true
+  page.entries.push(cached)
+  network.resolve(true)
+  await opening
+  assert.equal(page.helloVisible(),true)
 })

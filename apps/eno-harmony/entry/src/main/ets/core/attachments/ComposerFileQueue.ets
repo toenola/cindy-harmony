@@ -226,7 +226,7 @@ export class ComposerFileQueue {
     const current = (): boolean => epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation
       && this.isCurrentUpload(file, revision) && (file.creationOwned || device === this.targetDevice());
     const progress = (percent: number): void => {
-      if (current()) { file.uploadPercent = percent; this.emit(); }
+      if (current()) { file.uploadPercent = percent; file.onTransferredProgress?.(); this.emit(); }
     };
     file.uploadTask = AppServices.instance.auth.getAccessToken().then((token: string | null) => {
       if (!current()) throw new Error('stale file upload');

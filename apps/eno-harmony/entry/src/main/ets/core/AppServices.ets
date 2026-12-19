@@ -462,6 +462,7 @@ export class AppServices {
       (): string => JSON.stringify([this.auth.sessionEpoch, this.auth.cacheAccountId]));
     this.remoteAgentCatalogs.attach(this.client, (deviceId: string) => this.openLink(deviceId),
       (): string => this.catalogOwnerScope);
+    this.tasks.accountOwner = (): string => this.auth.cacheAccountId;
     this.tasks.onSessionUnavailable = (device: string, session: string): void => {
       const owner = this.auth.cacheAccountId;
       const last = this.taskListPreferences.read().lastViewed.get(owner);

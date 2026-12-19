@@ -49,6 +49,7 @@ export class TaskStore {
   messageSourceDirectoryLoaded: boolean = false;
   private sessionsByDevice: Map<string, RemoteSession[]> = new Map();
   retainedDetailKey: string = '';
+  accountOwner: () => string = (): string => '';
   onSessionUnavailable?: (deviceId: string, sessionId: string) => void;
   private botSessionDetails: Map<string, Map<string, RemoteSession>> = new Map();
   private sessionLoadRevisions: Map<string, number> = new Map();
@@ -594,6 +595,7 @@ export class TaskStore {
   private async loadSessionsOnce(deviceId: string): Promise<boolean> {
     const client = this.client;
     if (!client) return false;
+    const owner = this.accountOwner();
     const stateGeneration = this.stateGeneration;
     const revision = (this.sessionLoadRevisions.get(deviceId) ?? 0) + 1;
     const titleRevision = this.titleReadRevisions.get(deviceId) ?? 0;
@@ -607,7 +609,7 @@ export class TaskStore {
       const limit = 200;
       opts.args = [limit, 'all', includePinned];
       const env = await client.invoke(deviceId, opts);
-      if (stateGeneration !== this.stateGeneration
+      if (owner !== this.accountOwner() || stateGeneration !== this.stateGeneration
         || client.connectionIdentity(deviceId) !== connection
         || this.sessionLoadRevisions.get(deviceId) !== revision
         || titleRevision !== (this.titleReadRevisions.get(deviceId) ?? 0)) return false;
@@ -688,6 +690,7 @@ export class TaskStore {
   async loadSession(deviceId: string, sessionId: string, expectedSource: string = ''): Promise<RemoteSession | undefined> {
     const client = this.client;
     if (!client || sessionId.length === 0) return undefined;
+    const owner = this.accountOwner();
     const stateGeneration = this.stateGeneration;
     const revision = this.sessionLoadRevisions.get(deviceId) ?? 0;
     const titleRevision = this.titleReadRevisions.get(deviceId) ?? 0;
@@ -696,7 +699,7 @@ export class TaskStore {
       opts.channel = DlChannels.SESSIONS_GET;
       opts.args = [sessionId];
       const result = unwrapInvokeResult(await client.invoke(deviceId, opts));
-      if (stateGeneration !== this.stateGeneration
+      if (owner !== this.accountOwner() || stateGeneration !== this.stateGeneration
         || titleRevision !== (this.titleReadRevisions.get(deviceId) ?? 0)
         || revision !== (this.sessionLoadRevisions.get(deviceId) ?? 0)) {
         if (expectedSource === 'bot') hilog.debug(0, 'CindyCompanionPerf', 'open_metadata_discard generation_or_list_revision');
@@ -721,7 +724,7 @@ export class TaskStore {
       }
       return session;
     } catch (_error) {
-      if ((_error as Error).message.startsWith('[NOT_FOUND]') && stateGeneration === this.stateGeneration
+      if ((_error as Error).message.startsWith('[NOT_FOUND]') && owner === this.accountOwner() && stateGeneration === this.stateGeneration
         && revision === (this.sessionLoadRevisions.get(deviceId) ?? 0)) this.removeSession(deviceId, sessionId);
       if (expectedSource === 'bot') hilog.debug(0, 'CindyCompanionPerf', 'open_metadata_discard invoke_failed');
       // 搜索结果仍可用摘要打开；详情页的消息 Store 会继续按 sessionId 拉历史。

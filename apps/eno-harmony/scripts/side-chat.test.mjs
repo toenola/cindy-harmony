@@ -757,7 +757,7 @@ function listMethod(name){
 
 test('folded details and panels avoid the keyboard until returning to list search',()=>{
  const methods=['paneLayout','handleSplitLayoutChange','toggleListPane','listPaneShown','setDrawer','manualKeyboardAvoidance',
-  'updateKeyboardAvoidance','detailKeyboardInset','splitKeyboardInset'].map(listMethod).join('\n');
+  'updateKeyboardAvoidance','detailKeyboardInset','splitKeyboardInset','newSessionKeyboardInset','drawerKeyboardInset'].map(listMethod).join('\n');
  const Page=Function('uiAnimateState','KeyboardAvoidMode','residentTaskPaneKey',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
   strip('pages/TaskSplitLayout.ets')+'class Page{'+methods+'}')+';return Page;')((_,apply)=>apply(),{NONE:'none',OFFSET:'offset'},()=>1);
  let mode;
@@ -776,7 +776,7 @@ test('folded details and panels avoid the keyboard until returning to list searc
  }
  page.toggleListPane();
  page.listSearchFocused=true;
- assert.deepEqual([mode,page.keyboardHeight,page.detailKeyboardInset()],['none',310,0]);
+ assert.deepEqual([mode,page.drawerKeyboardInset(),page.detailKeyboardInset(),page.newSessionKeyboardInset()],['none',310,0,0]);
 });
 
 test('retained task and panel navigation use the same theme foreground as the active task',()=>{
