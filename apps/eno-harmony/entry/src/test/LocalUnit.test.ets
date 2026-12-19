@@ -161,7 +161,7 @@ import {
   isWideTaskLayout,
   orcaLeadPaneWidth,
   taskDetailKeyboardInset,
-  taskHeaderTitleWidth,
+  TaskHeaderTitleSpace,
   taskPaneLayout,
   taskSplitDrag,
 } from '../main/ets/pages/TaskSplitLayout';
@@ -5910,12 +5910,21 @@ export default function localUnitTest() {
         aboveCrease: 270, belowCrease: 279 }).horizontalFold).assertFalse();
     });
 
-    it('reservesSymmetricTitleSpaceWhenSessionActionsAreWiderThanNavigation', 0, () => {
-      expect(taskHeaderTitleWidth(320, 44, 92, 12)).assertEqual(112);
-      expect(taskHeaderTitleWidth(820, 44, 92, 12)).assertEqual(612);
-      expect(taskHeaderTitleWidth(320, 0, 112, 16)).assertEqual(64);
-      expect(taskHeaderTitleWidth(320, 112, 44, 16)).assertEqual(64);
-      expect(taskHeaderTitleWidth(320, 0, 44, 16)).assertEqual(200);
+    it('centersAFittingTitleInThePaneWithAsymmetricControls', 0, () => {
+      const narrow = new TaskHeaderTitleSpace(320, 0, 112, 16);
+      expect(narrow.titleX(64)).assertEqual(128);
+      const wide = new TaskHeaderTitleSpace(820, 44, 92, 12);
+      expect(wide.titleX(280)).assertEqual(270);
+    });
+
+    it('centersLargerTitleTextBetweenControlsWhenItDoesNotFitInTheMiddle', 0, () => {
+      const trailingActions = new TaskHeaderTitleSpace(320, 0, 112, 16);
+      expect(trailingActions.width()).assertEqual(176);
+      expect(trailingActions.titleX(144)).assertEqual(32);
+      expect(trailingActions.titleX(trailingActions.width())).assertEqual(16);
+      const leadingActions = new TaskHeaderTitleSpace(320, 112, 44, 16);
+      expect(leadingActions.width()).assertEqual(132);
+      expect(leadingActions.titleX(120)).assertEqual(134);
     });
 
     // Unit tier: a temporarily IME-compressed page cannot become the source of split eligibility.
