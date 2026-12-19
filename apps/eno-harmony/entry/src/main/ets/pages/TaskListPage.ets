@@ -165,6 +165,7 @@ import {
   UI_FONT_ACTION_SMALL,
   UI_SPACE_PAGE,
   UI_SPACE_INLINE,
+  UI_SPACE_TIGHT,
   UI_FONT_CAPTION,
   UI_FONT_BODY,
   UI_ICON_SIZE_STANDARD,
@@ -904,6 +905,7 @@ struct TaskListPage {
         this.updateKeyboardAvoidance();
       }
     }
+    const restoreOnFirstLoad = !app.tasks.restoredListSnapshot && this.helloVisible();
     const visit = this.selectedMessageRevision;
     const reconcile = async (): Promise<void> => {
       this.restoreOnOnline = undefined;
@@ -919,7 +921,7 @@ struct TaskListPage {
       if ((!device && loaded) || session?.status === 'archived' || session?.status === 'deleted') {
         app.taskListPreferences.rememberView(owner, '', '');
         if (this.passiveRestore) this.setSelectedTask('', '', '');
-      } else if (session?.status === 'active' && !this.helloTouched && this.helloVisible()) {
+      } else if (restoreOnFirstLoad && session?.status === 'active' && !this.helloTouched && this.helloVisible()) {
         this.setSelectedTask(last[0], last[1], '', undefined, true);
       }
     };
@@ -957,6 +959,11 @@ struct TaskListPage {
       return;
     }
     if (selected && this.modeSelectionKey === selected.key) return;
+    if (!selected && this.passiveRestore) {
+      const app = AppServices.instance;
+      const last = app.taskListPreferences.read().lastViewed.get(app.auth.cacheAccountId);
+      if (last && last[0] === this.selectedSessionDeviceId && last[1] === this.selectedSessionId) return;
+    }
     this.setSelectedTask('', '', '');
   }
 
@@ -4277,13 +4284,12 @@ struct TaskListPage {
       }
     }
     .width('auto')
-    .constraintSize({
-      minHeight: !this.homeCompact(entry) && taskPreviewText(entry.session.preview).length > 0 ? 72 : 56,
-    })
-    .padding({ left: 14, right: 14, top: 9, bottom: 9 })
+    .constraintSize({ minHeight: !this.homeCompact(entry) && taskPreviewText(entry.session.preview).length > 0
+      ? 72 : this.showInbox() ? UI_TOUCH_TARGET_MIN + 2 * UI_SPACE_TIGHT : 56 })
+    .padding({ left: 14, right: 14, top: this.showInbox() ? UI_SPACE_TIGHT : 9, bottom: this.showInbox() ? UI_SPACE_TIGHT : 9 })
     .margin(inGroup
       ? { left: 6, right: 6, bottom: 2 }
-      : { left: LIST_INSET, right: LIST_INSET, bottom: 8 })
+      : { left: LIST_INSET, right: LIST_INSET, bottom: this.showInbox() ? 0 : UI_SPACE_INLINE })
     .backgroundColor(this.entrySelected(entry) || this.selectedEntryKeys.indexOf(entry.key) >= 0
       ? surfaceSelectionFill(true)
       : (!this.showInbox() && !!entry.session.pinnedAt && this.pinnedView === 'card' ? $r('app.color.bg_card') : Color.Transparent))

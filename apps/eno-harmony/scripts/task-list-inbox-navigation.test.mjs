@@ -294,7 +294,7 @@ test('stopped startup opens the cached task as soon as the snapshot arrives with
   assert.equal(page.selectedTaskKey(),'B:last')
   page.entries=[]
   page.ensureWideSelection()
-  assert.equal(page.helloVisible(),true)
+  assert.equal(page.selectedTaskKey(),'B:last')
   assert.deepEqual(prefs.read().lastViewed.get('user'),['B','last'])
 })
 
@@ -302,6 +302,7 @@ test('a full authoritative list drops a missing selected task and a confirmed ar
   for(const result of [[],[{id:'last',status:'archived',updatedAt:'2026'}]]) {
     const {page,app,prefs}=homeStartup()
     const tasks=app.tasks=new Tasks()
+    tasks.onSessionUnavailable=()=>prefs.rememberView('user','','')
     tasks.upsertSession('B',{id:'last',status:'active',updatedAt:'2025'})
     tasks.client={connectionIdentity:()=>1,invoke:async()=>({payload:{ok:true,result}})}
     tasks.refreshActiveSessions=async()=>{}
@@ -510,4 +511,31 @@ test('cold splash times out across routes and signed-out startup goes directly t
   assert.deepEqual(routes,['pages/LoginPage'])
   assert.deepEqual(phases,['waiting','done'])
   assert.equal(timers.size,0)
+})
+
+test('a local snapshot keeps Hello when its missing last session arrives after splash release',async()=>{
+  const {app,page,prefs}=homeStartup()
+  prefs.rememberView('user','B','last')
+  app.tasks.restoredListSnapshot=true
+  const missing=page.entries.pop()
+  app.client.getStatus=()=> 'connecting'
+  await page.restoreLastView()
+  page.entries.push(missing)
+  await page.restoreOnOnline()
+  assert.equal(page.helloVisible(),true)
+  assert.deepEqual(prefs.read().lastViewed.get('user'),['B','last'])
+})
+
+test('inbox single lines fit a 44vp menu in 52vp without compacting ordinary rows or clipping previews',()=>{
+  const kit=readFileSync(new URL('../entry/src/main/ets/components/UiKit.ets',import.meta.url),'utf8')
+  const tokens=kit.match(/^export const (UI_SPACE_TIGHT|UI_SPACE_INLINE|UI_TOUCH_TARGET_MIN) = .*$/gm).join('\n').replaceAll('export ','')
+  const row=source.slice(source.indexOf('  sessionRow(entry:'))
+  const layout=row.slice(row.indexOf(".width('auto')"),row.indexOf('.backgroundColor(this.entrySelected'))
+  const measure=Function('entry','inGroup','taskPreviewText','LIST_INSET',tokens+'\nreturn this'+layout)
+  const view={homeCompact:()=>false,width(){return this},constraintSize({minHeight}){this.min=minHeight;return this},
+    padding({top,bottom}){this.paddingHeight=top+bottom;return this},margin({bottom}){return Math.max(this.min,44+this.paddingHeight)+bottom}}
+  for(const [inbox,preview,expected] of [[true,'',52],[true,'preview',72],[false,'',70]]) {
+    view.showInbox=()=>inbox
+    assert.equal(measure.call(view,{session:{preview}},false,text=>text,0),expected)
+  }
 })
