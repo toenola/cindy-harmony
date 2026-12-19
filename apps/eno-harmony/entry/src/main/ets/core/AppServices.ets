@@ -1,3 +1,4 @@
+import { HomeGroupSnapshot } from './chat/HomeGroupSnapshot';
 import { VoiceCallController } from './voice-call/VoiceCallController';
 import { ComposerDraftSync, DRAFT_CHANGED, DRAFT_GET, DRAFT_MUTATE } from './messages/ComposerDraftSync';
 import { MinuteClock } from './messages/MinuteClock';
@@ -166,6 +167,7 @@ export class AppServices {
   readonly newSessionPreferences: NewSessionPreferenceStore = new NewSessionPreferenceStore();
   readonly modelDisplayNames: ModelDisplayNameCache = new ModelDisplayNameCache();
   readonly remoteModelPreferences: RemoteModelPreferenceStore = new RemoteModelPreferenceStore();
+  readonly homeGroupSnapshot: HomeGroupSnapshot = new HomeGroupSnapshot();
   readonly taskListSnapshot: TaskListSnapshotStore = new TaskListSnapshotStore();
   readonly taskCompletionPushPreference: TaskCompletionPushPreferenceStore =
     new TaskCompletionPushPreferenceStore();
@@ -529,6 +531,7 @@ export class AppServices {
       this.interactions.clearAll();
       await this.messages.clearAllCachedSessions();
       await this.taskListSnapshot.clear();
+      await this.homeGroupSnapshot.clear();
       await teammateDisplayCleared;
       this.taskProjectOrder.clearAll();
       this.taskProjectAliases.clearAll();
@@ -1056,7 +1059,7 @@ export class AppServices {
       getVoiceHistoryStore().init(context),
       this.voiceInputPreferences.init(context),
       this.readingAppearance.init(context),
-      this.settingsStore.init(context),
+      this.settingsStore.init(context).then(() => this.homeGroupSnapshot.init(this.settingsStore)),
       this.messages.initCache(context),
     ]);
     this.selfDeviceName = (await this.settingsStore.get(KEY_SELF_DEVICE_NAME, '')).trim();
@@ -1477,6 +1480,10 @@ export class AppServices {
   consumeSharedTaskOpen(): SharedTaskSessionTarget | null {
     const target = this.pendingSharedOpen; this.pendingSharedOpen = null;
     return target && (!target.guest || this.client.hasScopedPeer(target.peer)) ? target : null;
+  }
+
+  get homeGroupCacheScope(): string {
+    return this.auth.isLoggedIn ? RelayRoute.instance.cacheScope(this.auth.cacheAccountId) : '';
   }
 
   get privateClientStorage(): SecureStore { return this.settingsStore; }
@@ -2115,6 +2122,7 @@ export class AppServices {
       const teammateDisplayCleared = this.teammateDisplayCache.clear();
       await this.messages.clearAllCachedSessions();
       await this.taskListSnapshot.clear();
+      await this.homeGroupSnapshot.clear();
       await teammateDisplayCleared;
       this.taskProjectOrder.clearAll();
       this.taskProjectAliases.clearAll();

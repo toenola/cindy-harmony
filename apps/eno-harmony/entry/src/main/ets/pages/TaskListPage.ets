@@ -328,9 +328,13 @@ struct TaskListPage {
   @State private teammateDirectoryKnown: boolean = false;
   @State private hostedGroups: HomeGroupRow[] = [];
   @State private cloudGroups: HomeGroupRow[] = [];
+  private groupCacheScope: string = '';
   private groupDirectory: HomeGroupDirectory = new HomeGroupDirectory(
     (device: string, channel: string, args: Object[]): Promise<Object | undefined> => AppServices.instance.invokeOwnedModule(device, channel, args),
-    (rows: HomeGroupRow[]): void => { this.hostedGroups = rows; });
+    (rows: HomeGroupRow[], persist: boolean): void => {
+      this.hostedGroups = rows;
+      if (persist) AppServices.instance.homeGroupSnapshot.save(this.groupCacheScope, rows);
+    });
   @State private visibleTeammates: TeammateRosterEntry[] = [];
   @State private partnerTaskGroups: Map<string, TaskListEntry[]> = new Map();
   @StorageProp(PIN_REVISION) @Watch('pinsChanged') pinRevision: number = 0;
@@ -598,7 +602,7 @@ struct TaskListPage {
     this.unsubs.push(AppServices.instance.onModulePush((_device: string, channel: string,
       payload: Object | undefined): void => {
       if (channel === 'maker:remote-resources:changed' && readStr(recordOrEmpty(payload), 'collectionId') === 'bot-groups'
-        && this.groupHosts().includes(_device)) void this.groupDirectory.refresh(_device, AppConfig.locale);
+        && this.groupHosts().includes(_device)) void this.groupDirectory.changedOnHost(_device, AppConfig.locale);
       if (channel === 'app-network-unavailable') this.networkUnavailable = payload === true;
       if (channel !== 'app-foreground') return;
       if (payload === true) this.now = Date.now();
@@ -3101,6 +3105,7 @@ struct TaskListPage {
     this.rosterTimers.clear();
     this.rosterQueue.clear();
     this.rosterEligible.clear();
+    this.groupCacheScope = '';
     this.groupDirectory.clear();
     this.cloudGroups = [];
     this.rosterReadInFlight.forEach((_queued: boolean, device: string) => this.rosterReadInFlight.set(device, false));
@@ -3212,11 +3217,27 @@ struct TaskListPage {
   }
 
   private reconcileGroupDirectory(): void {
+    const app = AppServices.instance;
+    const scope = app.homeGroupCacheScope;
+    if (scope !== this.groupCacheScope) {
+      this.groupCacheScope = scope;
+      this.groupDirectory.clear();
+      this.groupDirectory.restore(app.homeGroupSnapshot.restore(scope));
+    }
+    for (const group of this.hostedGroups) {
+      const host = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === group.deviceId);
+      if ((host?.remoteControlKnown && !host.remoteControlEnabled) || (!host && app.tasks.directoryRevision > 0)) {
+        this.groupDirectory.remove(group.deviceId);
+      }
+    }
     this.groupDirectory.reconcile(this.groupHosts(), AppConfig.locale);
   }
 
   private drawerGroups(query: string = ''): HomeGroupRow[] {
-    return mergeHomeGroups(this.hostedGroups, this.cloudGroups, query);
+    const online = new Set(this.groupHosts());
+    const hosted = this.hostedGroups.slice().sort((a: HomeGroupRow, b: HomeGroupRow): number =>
+      Number(online.has(b.deviceId)) - Number(online.has(a.deviceId)) || a.deviceId.localeCompare(b.deviceId));
+    return mergeHomeGroups(hosted, this.cloudGroups, query);
   }
 
   private groupMap(): Map<string, HomeGroupRow> {

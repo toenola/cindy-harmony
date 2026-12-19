@@ -6,11 +6,12 @@ import test from 'node:test';
 const read = path => readFileSync(new URL('../entry/src/main/ets/core/' + path + '.ets', import.meta.url), 'utf8')
   .replace(/^import .*$/gm, '').replace(/^export /gm, '');
 const models = read('resources/ResourceModels');
-const runtime = Function(stripTypeScriptTypes(
+const makeRuntime = Function('setTimeout', 'clearTimeout', 'Date', stripTypeScriptTypes(
   'const recordOrEmpty = value => value ?? {}; const readStr = (row,key) => typeof row[key] === "string" ? row[key] : "";' +
   'const readNum = (row,key,fallback) => typeof row[key] === "number" ? row[key] : fallback; class TeammateRosterEntry {}\n' +
-  models + read('chat/HomeGroupRows') + read('chat/ChatResourceAdapter') + read('chat/HomeGroupDirectory')) +
-  ';return {HomeGroupDirectory, homeGroups, mergeHomeGroups, HomeCompanionOrder, orderHomeCompanions, groupAvatarSlots}')();
+  models + read('chat/HomeGroupRows') + read('chat/ChatResourceAdapter') + read('chat/HomeGroupDirectory') + read('chat/HomeGroupSnapshot')) +
+  ';return {HomeGroupDirectory, HomeGroupSnapshot, HomeGroupRow, homeGroups, mergeHomeGroups, HomeCompanionOrder, orderHomeCompanions, groupAvatarSlots}');
+const runtime = makeRuntime(setTimeout, clearTimeout, Date);
 
 function group(id, name, ts, member = 'Ada') {
   return { ref: { collectionId:'bot-groups', kind:'bot-group', id }, revision:'1',
@@ -26,11 +27,12 @@ test('home groups page through the owned host directory, preserve identity, and 
     return {collectionId:'bot-groups',items:[request.cursor ? group('same','Mirror',50) : group('native','Dev',20)],
       nextCursor:request.cursor ? '' : 'next'};
   },result=>{rows=result});
-  await directory.refresh('computer','en');
   directory.reconcile(['computer'],'en');
+  await new Promise(setImmediate);
   assert.deepEqual(calls,[['computer','maker:remote-resources:list',undefined],['computer','maker:remote-resources:list','next']]);
   const cloud=runtime.homeGroups([],[{id:'same',kind:'group',name:'Cloud'}],[{roomId:'same',unread:3,mentioned:true,timestamp:80}],'');
-  const result=runtime.mergeHomeGroups(rows,cloud,'');
+  const twin=Object.assign(new runtime.HomeGroupRow(),rows[0],{deviceId:'other'});
+  const result=runtime.mergeHomeGroups([...rows,twin],cloud,'');
   const native=runtime.mergeHomeGroups(rows,cloud,'Ａｄａ')[0];
   assert.deepEqual([native.id,native.deviceId,native.unread,native.picture],['native','computer',1,'https://example.com/group.png']);
   assert.deepEqual(result.map(row=>[row.id,row.deviceId,row.unread,row.mentioned]),[['native','computer',1,false],['same','',3,true]]);
@@ -38,6 +40,8 @@ test('home groups page through the owned host directory, preserve identity, and 
   order.push(new runtime.HomeCompanionOrder('companion',0,40));
   assert.deepEqual(runtime.orderHomeCompanions(order),[native.key(),cloud[0].key(),'companion']);
   directory.reconcile([],'en');
+  assert.equal(rows.length,2);
+  directory.remove('computer');
   assert.deepEqual(rows,[]);
 });
 
@@ -47,4 +51,69 @@ test('group avatars keep iOS front-left back ordering and limit the orbit to fiv
   assert.deepEqual(slots(2,36,26).map(s=>[s.index,s.size,s.x,s.y,s.ring]),[[1,26,0,0,0],[0,26,6,6,2]]);
   assert.deepEqual([3,4,8].map(n=>slots(n,44,30).map(s=>[s.index,Math.round(s.size*10)])),
     [[[2,224],[1,224],[0,224]],[[3,202],[2,202],[1,202],[0,202]],[[4,180],[3,180],[2,180],[1,180],[0,180]]]);
+});
+
+function fakeDirectoryClock() {
+  let now = 100;
+  let sequence = 0;
+  const timers = new Map();
+  const runtime = makeRuntime((run,delay) => { timers.set(++sequence,{at:now+delay,run});return sequence },
+    id => timers.delete(id), {now:() => now});
+  return {runtime, timers, async advance(ms) {
+    now += ms;
+    for (const [id, timer] of timers) if (timer.at <= now) { timers.delete(id);timer.run() }
+    await new Promise(setImmediate);
+  }};
+}
+
+test('host changes coalesce before and during a read, and malformed pages retry at the backoff deadline', async()=>{
+  const {runtime, advance} = fakeDirectoryClock();
+  const calls = [];
+  let rows = [];
+  const directory = new runtime.HomeGroupDirectory(() => {
+    const gate = Promise.withResolvers();calls.push(gate);return gate.promise;
+  }, result=>{rows=result});
+  const valid = {collectionId:'bot-groups',items:[group('valid','Build',10)]};
+  directory.reconcile(['pc'],'en');
+  calls[0].resolve(valid);
+  await advance(0);
+  for(let i=0;i<10;i++) directory.changedOnHost('pc','en');
+  await advance(249);
+  assert.equal(calls.length,1);
+  await advance(1);
+  assert.equal(calls.length,2);
+  for(let i=0;i<10;i++) directory.changedOnHost('pc','en');
+  await advance(500);
+  assert.equal(calls.length,2);
+  calls[1].resolve({collectionId:'bot-groups'});
+  await advance(0);
+  assert.equal(rows[0].id,'valid');
+  for(let i=0;i<10;i++) directory.reconcile(['pc'],'en');
+  await advance(899);
+  assert.equal(calls.length,2);
+  await advance(1);
+  assert.equal(calls.length,3);
+  calls[2].resolve({collectionId:'bot-groups',items:[]});
+  await advance(0);
+  assert.deepEqual(rows,[]);
+});
+
+test('cold cache restores the scoped minimal roster before any network read and clears in write order', async()=>{
+  const store = new Map();
+  const storage = {async get(key,fallback){return store.get(key)??fallback},async set(key,value){store.set(key,value)},async remove(key){store.delete(key)}};
+  const cache = new runtime.HomeGroupSnapshot();
+  await cache.init(storage);
+  const source = Object.assign(new runtime.HomeGroupRow(),{id:'group',deviceId:'pc',title:'Build',picture:'https://example.com/avatar?transient=1',subtitle:'unnecessary',working:true});
+  cache.save('owner/relay',[source]);
+  await new Promise(setImmediate);
+  const reloaded = new runtime.HomeGroupSnapshot();
+  await reloaded.init(storage);
+  assert.deepEqual(reloaded.restore('owner/other-relay'),[]);
+  let rows = [];
+  const directory = new runtime.HomeGroupDirectory(()=>assert.fail('cold restore cannot fetch'), result=>{rows=result});
+  directory.restore(reloaded.restore('owner/relay'));
+  assert.deepEqual(rows.map(row=>[row.id,row.title,row.picture,row.subtitle,row.working]),[['group','Build','','',false]]);
+  cache.save('owner/relay',[Object.assign(source,{title:'new name'})]);
+  await cache.clear();
+  assert.equal(store.size,0);
 });
