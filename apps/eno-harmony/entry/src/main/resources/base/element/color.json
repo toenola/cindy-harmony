@@ -205,7 +205,6 @@
     {"name": "glass_l1_base_tint", "value": "#59F9F9F7"},
     {"name": "glass_l2_card_tint", "value": "#73F9F9F7"},
     {"name": "glass_l2_card_sheen", "value": "#80FFFFFF"},
-    {"name": "glass_drawer_tint", "value": "#E6FFFFFF"},
     {"name": "glass_l1_float_tint", "value": "#8CF9F9F7"},
     {"name": "glass_l1_float_sheen", "value": "#99FFFFFF"},
     {"name": "glass_state_layer", "value": "#000000"},

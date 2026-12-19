@@ -1,4 +1,5 @@
 import { window } from '@kit.ArkUI';
+import { COMPOSER_DOCK_BLUR_RADIUS } from './common/UiSurfaceTokens';
 
 const DOCK_FADE_HEIGHT = 10;
 
@@ -25,7 +26,7 @@ export struct ComposerDockBackdrop {
     Stack() {
       Row()
         .width('100%').height('100%')
-        .backdropBlur(16)
+        .backdropBlur(COMPOSER_DOCK_BLUR_RADIUS)
       Row()
         .width('100%').height('100%')
         .backgroundColor(this.paneSurface)
