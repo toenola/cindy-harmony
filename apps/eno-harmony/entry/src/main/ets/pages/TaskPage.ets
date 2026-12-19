@@ -13053,7 +13053,7 @@ export struct TaskPageContent {
             }
           }, (ref: RemoteImageRef) => `${item.key}-${ref.url}`)
         }
-        .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
+        .onGestureRecognizerJudgeBegin(DrawerGesture.imageStripGesture)
         .listDirection(Axis.Horizontal)
         .height(176)
         .width('100%')
@@ -13112,7 +13112,7 @@ export struct TaskPageContent {
   @Builder
   toolMediaImage(ref: RemoteImageRef, group: RemoteImageRef[]) {
     if ((this.imageSources.get(ref.url) ?? '').length > 0) {
-      Image(this.imageSources.get(ref.url) ?? '')
+      Image(this.imageSources.get(ref.url) ?? '').draggable(false)
         .width(220)
         .height(165)
         .borderRadius(UI_RADIUS_CONTROL)
@@ -13646,7 +13646,7 @@ export struct TaskPageContent {
     // A replaced URL gets its own image node and completion callback. A late
     // callback from the old source must not release the new local preview.
     ForEach([this.imageSources.get(ref.url) ?? ''], (source: string) => {
-      Image(source)
+      Image(source).draggable(false)
         .width(tile === null ? thumbnailSide : tile.contentWidth)
         .height(tile === null ? thumbnailSide : tile.contentHeight)
         .objectFit(tile !== null && tile.fit === 'cover' && tile.anchor === 'center' ? ImageFit.Cover : ImageFit.Contain)
@@ -16129,7 +16129,7 @@ export struct TaskPageContent {
         .width('100%')
         .height(userImageTileHeight(images.length))
         .align(Alignment.Start)
-        .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
+        .onGestureRecognizerJudgeBegin(DrawerGesture.imageStripGesture)
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.None)
@@ -16153,7 +16153,7 @@ export struct TaskPageContent {
       if ((this.imageSources.get(ref.url) ?? '').length > 0) {
         this.resolvedImageThumb(ref, tile.height, tile)
       } else if (localPreview.length > 0) {
-        Image(localPreview)
+        Image(localPreview).draggable(false)
           .width(tile.contentWidth)
           .height(tile.contentHeight)
           .objectFit(tile.fit === 'cover' && tile.anchor === 'center' ? ImageFit.Cover : ImageFit.Contain)
@@ -16429,7 +16429,7 @@ export struct TaskPageContent {
             }
           }, (ref: RemoteImageRef) => `${t.toolUseId}-process-${ref.url}`)
         }
-        .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
+        .onGestureRecognizerJudgeBegin(DrawerGesture.imageStripGesture)
         .listDirection(Axis.Horizontal)
         .height(176)
         .width('100%')

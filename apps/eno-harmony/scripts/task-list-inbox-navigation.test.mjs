@@ -59,9 +59,17 @@ test('automation and dialogue precede projects and expand independently after th
 test('drawer caps narrow widths, reserves both system edges and yields to horizontal content', () => {
   const common = name => readFileSync(new URL('../entry/src/main/ets/components/common/' + name + '.ets', import.meta.url), 'utf8')
   const tokens = common('UiSurfaceTokens').match(/^export const DRAWER_.*$/gm).join('\n')
-  const {drawerWidth, drawerSettlesOpen, DrawerGesture} = Function('TouchType', stripTypeScriptTypes(
+  const {drawerWidth, drawerSettlesOpen, DrawerGesture} = Function('TouchType','GestureControl','GestureJudgeResult', stripTypeScriptTypes(
     (tokens + '\n' + common('TaskDrawer')).replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
-    ';return {drawerWidth,drawerSettlesOpen,DrawerGesture}')({Down:1, Up:2, Cancel:3})
+    ';return {drawerWidth,drawerSettlesOpen,DrawerGesture}')({Down:1, Up:2, Cancel:3},{GestureType:{PAN_GESTURE:'pan'}},{CONTINUE:'keep',REJECT:'yield'})
+  const judge=(offsetX,atStart,type='pan',builtIn=true)=>DrawerGesture.imageStripGesture({offsetX},{
+    isBuiltIn:()=>builtIn,getType:()=>type,getEventTargetInfo:()=>({isBegin:()=>atStart})})
+  assert.equal(judge(42,true),'yield')
+  assert.equal(judge(42,false),'keep')
+  assert.equal(judge(-42,true),'keep')
+  assert.equal(judge(0,true),'keep')
+  assert.equal(judge(42,true,'longPress'),'keep')
+  assert.equal(judge(42,true,'tap',false),'keep')
   assert.deepEqual([320, 360, 379, 380, 940].map(drawerWidth), [272, 306, 320, 320, 320])
   assert.deepEqual([1, 150, 359].map(x => DrawerGesture.accepts(x,360)), [false,true,false])
   for (const end of [2,3]) {
