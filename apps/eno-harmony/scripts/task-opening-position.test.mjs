@@ -696,8 +696,9 @@ test('the message viewport follows the keyboard once even when the editor moves 
   }
 })
 
-test('wide single-pane transcript and composer use the same inset inside the same readable frame', () => {
-  const methods = ['usesWideSinglePaneInsets', 'messageHorizontalPadding'].map(name => {
+test('wide single-pane transcript and composer share edges above the former width limits', () => {
+  const methods = ['usesWideSinglePaneInsets', 'messageHorizontalPadding', 'messageFrameMaxWidth',
+    'composerFrameMaxWidth', 'composerHorizontalPadding', 'composerAccessoryMaxWidth'].map(name => {
     const start = source.indexOf('  private ' + name + '(')
     return source.slice(start, source.indexOf('\n  }', start) + 4)
   }).join('\n')
@@ -705,17 +706,32 @@ test('wide single-pane transcript and composer use the same inset inside the sam
   const start = layout.indexOf('export function isWideSingleTaskPane(')
   const helper = layout.slice(start, layout.indexOf('\n}', start) + 2).replace('export ', '')
   const tokens = readFileSync(new URL('../components/UiKit.ets', dir), 'utf8')
-  const declarations = [layout.match(/const WIDE_TASK_LAYOUT_MIN_WIDTH = \d+;/)[0],
-    tokens.match(/const UI_SPACE_PAGE = \d+;/)[0], source.match(/const MESSAGE_LIST_HORIZONTAL_PADDING = \d+;/)[0]]
+  const surfaceTokens = readFileSync(new URL('../components/common/UiSurfaceTokens.ets', dir), 'utf8')
+  const constant = (file, name) => file.match(new RegExp('const ' + name + ' = \\d+;'))[0]
+  const declarations = [
+    constant(layout, 'WIDE_TASK_LAYOUT_MIN_WIDTH'),
+    constant(tokens, 'UI_SPACE_PAGE'), constant(tokens, 'UI_SPACE_GROUP'), constant(tokens, 'CHAT_COMPOSER_MAX_WIDTH'),
+    constant(surfaceTokens, 'CHAT_SINGLE_PANE_MAX_WIDTH'),
+    constant(source, 'MESSAGE_LIST_HORIZONTAL_PADDING'), constant(source, 'CHAT_SPLIT_STREAM_MAX_WIDTH'),
+    constant(source, 'CHAT_SPLIT_INSET_MAX_WIDTH'),
+  ]
   const Pane = Function(stripTypeScriptTypes(declarations.join('\n') + '\n' + helper + '\nclass Pane {' + methods + '}') + ';return Pane')()
   const pane = new Pane()
-  for (const [width, split, inset] of [[390, false, 22], [820, false, 16], [940, false, 16], [680, true, 22]]) {
-    Object.assign(pane, { messageAreaWidth: width, splitConversationPane: split })
-    assert.equal(pane.messageHorizontalPadding(), inset)
+  for (const [width, split, expectedMessageWidth, expectedComposerWidth] of [
+    [390, false, 346, 366],
+    [680, true, 636, 656],
+    [1105, true, 896, 876],
+    [1105, false, 1073, 1073],
+    [1280, false, 1248, 1248],
+    [1500, false, 1248, 1248],
+  ]) {
+    pane.splitConversationPane = split
+    pane.messageAreaWidth = Math.min(width, pane.messageFrameMaxWidth())
+    assert.equal(pane.messageAreaWidth - 2 * pane.messageHorizontalPadding(), expectedMessageWidth)
+    assert.equal(Math.min(width, pane.composerFrameMaxWidth()) - 2 * pane.composerHorizontalPadding(false), expectedComposerWidth)
   }
-  assert.match(source, /left: this\.messageHorizontalPadding\(\),\s*right: this\.messageHorizontalPadding\(\)/)
-  assert.match(source, /maxContentWidth: this\.usesWideSinglePaneInsets\(\) \? CHAT_STREAM_MAX_WIDTH : CHAT_COMPOSER_MAX_WIDTH/)
-  assert.match(source, /horizontalPadding: !full && this\.usesWideSinglePaneInsets\(\) \? UI_SPACE_PAGE : UI_SPACE_GROUP/)
+  assert.equal(pane.composerAccessoryMaxWidth(), 1248)
+  assert.equal(pane.composerHorizontalPadding(true), 12)
 })
 
 test('the live turn capsules fit the status frame and let all metrics wrap', () => {
