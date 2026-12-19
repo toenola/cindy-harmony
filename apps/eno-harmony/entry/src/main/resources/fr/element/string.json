@@ -1866,6 +1866,8 @@
       "name": "usage_total",
       "value": "Total des jetons"
     },
+    {"name": "v165_usage_missing", "value": "Les détails de cet enregistrement ne sont pas disponibles."},
+    {"name": "v165_usage_plugin", "value": "Moteur de plugin"},
     {
       "name": "usage_other",
       "value": "Autres"

@@ -920,6 +920,8 @@
     {"name": "usage_paid", "value": "Actual cost"},
     {"name": "usage_average", "value": "Daily average"},
     {"name": "usage_total", "value": "Total tokens"},
+    {"name": "v165_usage_missing", "value": "Details are unavailable for this record."},
+    {"name": "v165_usage_plugin", "value": "Plugin engine"},
     {"name": "usage_other", "value": "Other"},
     {"name": "usage_updated", "value": "Last updated"},
     {"name": "usage_stale", "value": "Outdated readings"},

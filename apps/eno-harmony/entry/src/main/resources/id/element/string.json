@@ -1866,6 +1866,8 @@
       "name": "usage_total",
       "value": "Total token"
     },
+    {"name": "v165_usage_missing", "value": "Rincian untuk catatan ini belum tersedia."},
+    {"name": "v165_usage_plugin", "value": "Mesin plugin"},
     {
       "name": "usage_other",
       "value": "Lainnya"

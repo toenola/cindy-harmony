@@ -1866,6 +1866,8 @@
       "name": "usage_total",
       "value": "누적 토큰"
     },
+    {"name": "v165_usage_missing", "value": "이 기록의 내역을 확인할 수 없습니다."},
+    {"name": "v165_usage_plugin", "value": "플러그인 엔진"},
     {
       "name": "usage_other",
       "value": "기타"

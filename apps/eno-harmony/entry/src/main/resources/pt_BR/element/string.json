@@ -1866,6 +1866,8 @@
       "name": "usage_total",
       "value": "Total de tokens"
     },
+    {"name": "v165_usage_missing", "value": "Os detalhes deste registro não estão disponíveis."},
+    {"name": "v165_usage_plugin", "value": "Mecanismo de plugin"},
     {
       "name": "usage_other",
       "value": "Outros"

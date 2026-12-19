@@ -1866,6 +1866,8 @@
       "name": "usage_total",
       "value": "Tokens gesamt"
     },
+    {"name": "v165_usage_missing", "value": "Für diesen Eintrag sind keine Details verfügbar."},
+    {"name": "v165_usage_plugin", "value": "Plugin-Engine"},
     {
       "name": "usage_other",
       "value": "Sonstige"

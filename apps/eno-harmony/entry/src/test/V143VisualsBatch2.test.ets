@@ -12,9 +12,10 @@ import { hostProjectSymbolNames, hostSupportsProjectIcon, parseProjectSymbolIcon
   projectSymbolShowsAccent } from '../main/ets/core/projects/ProjectSymbolPaths';
 import { SETTINGS_CATEGORIES, settingsCategoryOwnsScroll, settingsCategoryTitleKey, settingsInitialCategory,
   settingsReturnsToCategory, settingsSplitLayout } from '../main/ets/core/settings/SettingsCategories';
-import { RemoteMessage } from '../main/ets/core/tasks/TaskModels';
+import { TaskStore } from '../main/ets/core/tasks/TaskStore';
+import { DeviceView, RemoteMessage } from '../main/ets/core/tasks/TaskModels';
 import { AllComputersUsageView, USAGE_ALL_SCOPE, UsageBalanceItem, UsageComputer, UsageComputerPlanSection,
-  UsageComputerState, buildAllComputersUsageView, effectiveUsageScope } from '../main/ets/core/usage/AllComputersUsage';
+  UsageComputerState, usageComputers, buildAllComputersUsageView, effectiveUsageScope } from '../main/ets/core/usage/AllComputersUsage';
 import { UsageSnapshot, UsageSource } from '../main/ets/core/usage/UsageDashboard';
 import { resolveTaskRowRightSlots, taskRightStatusLabelKey } from '../main/ets/pages/TaskListPresentation';
 
@@ -278,6 +279,27 @@ export default function v143VisualsBatch2Tests(): void {
       expect(forwardedRequestPreviewText('plain')).assertEqual('plain');
     });
 
+    it('retains_usage_on_partial_directory_only_until_removal_or_revocation', 0, () => {
+      const store = new TaskStore();
+      const a = new DeviceView(), b = new DeviceView();
+      a.deviceId = 'a'; b.deviceId = 'b';
+      for (const row of [a, b]) {
+        row.platform = 'darwin'; row.remoteControlKnown = true; row.remoteControlEnabled = true;
+      }
+      store.mergeServerDevices([a, b]);
+      store.mergeServerDevices([a], true, false);
+      const retained = usageComputers(store.usageDevices);
+      expect(effectiveUsageScope(retained, 'b')).assertEqual('b');
+      const states = new Map<string, UsageComputerState>();
+      states.set('b', snapshotState(snapshot(100, 'all', [subscription('plan'), balance('api', '$3')])));
+      expect(buildAllComputersUsageView(retained, states).balances[0].source.value).assertEqual('$3');
+      store.mergeServerDevices([a]);
+      expect(usageComputers(store.usageDevices).length).assertEqual(1);
+      store.mergeServerDevices([a, b]);
+      b.remoteControlEnabled = false;
+      store.mergeServerDevices([b], true, false);
+      expect(usageComputers(store.usageDevices).length).assertEqual(1);
+    });
     it('aggregatesUsageAcrossComputers', 0, () => {
       const states = new Map<string, UsageComputerState>();
       states.set('a', snapshotState(snapshot(100, 'local', [subscription('claude'), subscription('share:1'),

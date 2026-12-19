@@ -1866,6 +1866,8 @@
       "name": "usage_total",
       "value": "累計トークン"
     },
+    {"name": "v165_usage_missing", "value": "この記録の内訳は取得できません。"},
+    {"name": "v165_usage_plugin", "value": "プラグインエンジン"},
     {
       "name": "usage_other",
       "value": "その他"

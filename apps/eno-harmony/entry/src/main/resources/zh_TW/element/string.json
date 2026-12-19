@@ -920,6 +920,8 @@
     {"name": "usage_paid", "value": "實際費用"},
     {"name": "usage_average", "value": "日均"},
     {"name": "usage_total", "value": "累計 Token"},
+    {"name": "v165_usage_missing", "value": "這筆記錄暫無明細。"},
+    {"name": "v165_usage_plugin", "value": "插件引擎"},
     {"name": "usage_other", "value": "其他"},
     {"name": "usage_updated", "value": "上次更新"},
     {"name": "usage_stale", "value": "資料較舊"},

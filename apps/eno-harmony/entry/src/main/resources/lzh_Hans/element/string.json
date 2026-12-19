@@ -1866,6 +1866,8 @@
       "name": "usage_total",
       "value": "累计 Token"
     },
+    {"name": "v165_usage_missing", "value": "此录暂无明细。"},
+    {"name": "v165_usage_plugin", "value": "法器引擎"},
     {
       "name": "usage_other",
       "value": "其余"
