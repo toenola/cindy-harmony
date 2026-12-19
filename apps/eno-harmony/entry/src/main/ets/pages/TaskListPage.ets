@@ -4306,11 +4306,11 @@ struct TaskListPage {
     }
     .width('auto')
     .constraintSize({ minHeight: !this.homeCompact(entry) && taskPreviewText(entry.session.preview).length > 0
-      ? 72 : this.showInbox() ? UI_TOUCH_TARGET_MIN + 2 * UI_SPACE_TIGHT : 56 })
-    .padding({ left: 14, right: 14, top: this.showInbox() ? UI_SPACE_TIGHT : 9, bottom: this.showInbox() ? UI_SPACE_TIGHT : 9 })
+      ? 72 : UI_TOUCH_TARGET_MIN + 2 * UI_SPACE_TIGHT })
+    .padding({ left: 14, right: 14, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
     .margin(inGroup
-      ? { left: 6, right: 6, bottom: 2 }
-      : { left: LIST_INSET, right: LIST_INSET, bottom: this.showInbox() ? 0 : UI_SPACE_INLINE })
+      ? { left: 6, right: 6 }
+      : { left: LIST_INSET, right: LIST_INSET })
     .backgroundColor(this.entrySelected(entry) || this.selectedEntryKeys.indexOf(entry.key) >= 0
       ? surfaceSelectionFill(true)
       : (!this.showInbox() && !!entry.session.pinnedAt && this.pinnedView === 'card' ? $r('app.color.bg_card') : Color.Transparent))

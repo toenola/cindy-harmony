@@ -541,17 +541,20 @@ test('a newly created session absent from the last snapshot restores on first co
   assert.deepEqual(prefs.read().lastViewed.get('user'),['B','last'])
 })
 
-test('inbox single lines fit a 44vp menu in 52vp without compacting ordinary rows or clipping previews',()=>{
+test('inbox and ordinary grouped rows fit a 44vp menu in 52vp and expand for large text',()=>{
   const kit=readFileSync(new URL('../entry/src/main/ets/components/UiKit.ets',import.meta.url),'utf8')
   const tokens=kit.match(/^export const (UI_SPACE_TIGHT|UI_SPACE_INLINE|UI_TOUCH_TARGET_MIN) = .*$/gm).join('\n').replaceAll('export ','')
   const row=source.slice(source.indexOf('  sessionRow(entry:'))
   const layout=row.slice(row.indexOf(".width('auto')"),row.indexOf('.backgroundColor(this.entrySelected'))
   const measure=Function('entry','inGroup','taskPreviewText','LIST_INSET',tokens+'\nreturn this'+layout)
   const view={homeCompact:()=>false,width(){return this},constraintSize({minHeight}){this.min=minHeight;return this},
-    padding({top,bottom}){this.paddingHeight=top+bottom;return this},margin({bottom}){return Math.max(this.min,44+this.paddingHeight)+bottom}}
-  for(const [inbox,preview,expected] of [[true,'',52],[true,'preview',72],[false,'',70]]) {
+    padding({top,bottom}){this.paddingHeight=top+bottom;return this},margin({bottom=0}){return Math.max(this.min,this.content+this.paddingHeight)+bottom}}
+  for(const [inbox,group] of [[true,false],[false,false],[false,true]]) {
     view.showInbox=()=>inbox
-    assert.equal(measure.call(view,{session:{preview}},false,text=>text,0),expected)
+    for(const [preview,content,expected] of [['',44,52],['preview',44,72],['',62,70]]) {
+      view.content=content
+      assert.equal(measure.call(view,{session:{preview}},group,text=>text,0),expected)
+    }
   }
 })
 
