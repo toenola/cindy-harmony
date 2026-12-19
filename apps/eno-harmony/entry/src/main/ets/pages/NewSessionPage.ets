@@ -2945,13 +2945,6 @@ export struct NewSessionPageContent {
       this.providerId, this.selectedAgentKind, this.model, name, pending) || '选择模型';
   }
 
-  private composerPillChoices(): ComposerPillChoice[] {
-    if (this.hasPluginTarget() || this.selectedDraftRoute() !== undefined) return [];
-    const option = this.findModelOption(this.model, this.providerId);
-    if (option === undefined) return [];
-    return this.modelRowChoices(option);
-  }
-
   private modelRowChoices(option: RuntimeModelOption): ComposerPillChoice[] {
     const pill = pickerPillPresentation(option, this.modelEffortForRow(option), pillSpeedFromRow(this.modelSpeedForRow(option)));
     const speeds: string[] = [];
@@ -2963,12 +2956,6 @@ export struct NewSessionPageContent {
     return composerPillChoices(pill, speeds, (id: string): string => this.modelEffortLabel(option, id),
       (id: string): string => harmonyV12String(context, id === 'ultrafast' ? 'v133_speed_ultrafast'
         : id === 'fast' ? 'v133_speed_fast' : 'v133_speed_standard'));
-  }
-
-  private applyPillChoice(choice: ComposerPillChoice): void {
-    const option = this.findModelOption(this.model, this.providerId);
-    if (option === undefined) return;
-    this.applyModelRowChoice(option, choice);
   }
 
   private applyModelRowChoice(option: RuntimeModelOption, choice: ComposerPillChoice): void {
@@ -3311,6 +3298,7 @@ export struct NewSessionPageContent {
     this.contextSheetOpen = false;
   }
 
+  private openCollabAfterDismiss: boolean = false;
   @State private collabForm: boolean = false;
   @State private collabDraft: OrcaWorkerDraft | undefined = undefined;
   @State private collabAllowed: boolean = false;
@@ -3773,10 +3761,16 @@ export struct NewSessionPageContent {
           },
           // 关闭随滚动变化后，系统默认标题色会变为反白（font_on_primary）；显式固定为正文主色。
           originalStyle: {
-            contentStyle: { titleStyle: { mainTitleColor: $r('sys.color.font_primary') } },
+            contentStyle: {
+              titleStyle: { mainTitleColor: $r('sys.color.font_primary') },
+              backIconStyle: { iconColor: $r('sys.color.font_primary') },
+            },
           },
           scrollEffectStyle: {
-            contentStyle: { titleStyle: { mainTitleColor: $r('sys.color.font_primary') } },
+            contentStyle: {
+              titleStyle: { mainTitleColor: $r('sys.color.font_primary') },
+              backIconStyle: { iconColor: $r('sys.color.font_primary') },
+            },
           },
           blurStrategy: BlurStrategy.ADAPTIVE,
           thermoCtrl: true,
@@ -3856,7 +3850,12 @@ export struct NewSessionPageContent {
         .transition(uiOverlayTransition())
       }
       if (this.collabForm) {
-        WorkerCreateSheet({ draftOnly: true, ownerDevice: this.selectedDeviceId, leadAgent: this.selectedAgentKind,
+        WorkerCreateSheet({ draftOnly: true, initialDraft: this.collabDraft,
+          onRemoveDraft: () => {
+            this.collabDraft = undefined;
+            this.collabForm = false;
+          },
+          ownerDevice: this.selectedDeviceId, leadAgent: this.selectedAgentKind,
           options: this.collabModels(), catalogReady: this.pickerCatalogPayload !== undefined, keyboardInset: this.paneKeyboardInset,
           loadRemembered: () => AppServices.instance.orca.readRememberedWorker(this.selectedDeviceId, () => this.collabForm),
           loadPermission: () => AppServices.instance.orca.readWorkerPermission(this.selectedDeviceId, () => this.collabForm),
@@ -3877,7 +3876,14 @@ export struct NewSessionPageContent {
       preferType: this.contextSheetPage === 'model' ? SheetType.CENTER : SheetType.BOTTOM,
       backgroundColor: $r('app.color.bg_card'),
       maskColor: $r('app.color.overlay'),
-      onDisappear: (): void => this.restoreComposerFocusAfterSheetDisappear(),
+      onDisappear: (): void => {
+        if (this.openCollabAfterDismiss) {
+          this.openCollabAfterDismiss = false;
+          this.collabForm = this.collabAllowed;
+        } else {
+          this.restoreComposerFocusAfterSheetDisappear();
+        }
+      },
     })
   }
 
@@ -4008,13 +4014,6 @@ export struct NewSessionPageContent {
       }.type(ButtonType.Normal).height(44).padding({ left: 8, right: 8 })
         .backgroundColor(Color.Transparent).enabled(!this.creating)
         .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('workspace'))
-      if (this.collabAllowed) {
-        UiActionButton({ label: this.collabDraft ? this.taskCopy('v160_task_disable_team') + this.collabDraft.role : this.taskCopy('v160_task_configure'),
-          actionEnabled: !this.creating, onAction: () => {
-            if (this.collabDraft) this.collabDraft = undefined;
-            else this.collabForm = true;
-          } })
-      }
       if (this.workspaceKind === 'project' && this.worktreeTarget.supported) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
           Button() {
@@ -4388,13 +4387,18 @@ export struct NewSessionPageContent {
   }
 
   @Builder
-  contextActionRow(symbol: Resource, title: string, action: () => void) {
+  contextActionRow(symbol: Resource, title: string, action: () => void, status: string = '') {
     Row({ space: 12 }) {
       this.contextRowIcon(symbol)
       Text(title)
         .fontSize(uiFontSize(16))
         .fontColor($r('app.color.text_primary'))
         .layoutWeight(1)
+      if (status) {
+        Text(status)
+          .fontSize(uiFontSize(12))
+          .fontColor($r('app.color.text_secondary'))
+      }
       SymbolGlyph($r('sys.symbol.chevron_right'))
         .fontSize(uiFontSize(14))
         .fontColor([$r('app.color.text_tertiary')])
@@ -4490,6 +4494,15 @@ export struct NewSessionPageContent {
           .width('100%')
           .constraintSize({ minHeight: 64 })
           .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+        }
+
+        if (this.collabAllowed) {
+          Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
+          this.contextActionRow($r('sys.symbol.person_line_turn_down_right_person'), this.taskCopy('v138_collaboration'), () => {
+            if (this.creating) return;
+            this.openCollabAfterDismiss = true;
+            this.contextSheetOpen = false;
+          }, this.collabDraft ? this.taskCopy('v142_automation_active') : '')
         }
       }
       .width('100%')
@@ -5052,7 +5065,6 @@ export struct NewSessionPageContent {
         agentLabel: this.hasPluginTarget() ? (this.selectedPickerPlugin()?.name ?? this.pickerPluginProvider) : agentLabel(this.selectedAgentKind),
         modelLabel: this.hasPluginTarget() ? this.pickerPluginModelLabel : this.currentModelLabel(),
         effortLabel: this.currentEffortLabel(),
-        pillChoices: this.composerPillChoices(),
         showAddButton: true,
         showStreamingStatus: false,
         floatingGlass: true,
@@ -5077,7 +5089,6 @@ export struct NewSessionPageContent {
         onPermission: (): void => this.openComposerControlPopup('permission'),
         onAgent: (): void => this.openComposerControlPopup('agent'),
         onModel: (): void => this.openComposerControlPopup('model'),
-        onPillChoice: (choice: ComposerPillChoice): void => this.applyPillChoice(choice),
         onPlanToggle: (): void => this.togglePlanMode(),
         onExpand: (): void => this.expandComposerForEditing(),
         onSend: (): void => this.submitComposer(),

@@ -16,13 +16,9 @@ import { builtinEngineMark } from './BuiltinEngineMark';
 import { PluginEngineMark } from './PluginEngineMark';
 import { composerEditingBodyLimit, composerEditorExpanded } from '../pages/TaskScrollState';
 import { UiIconButton } from './common/UiActions';
-import { ComposerPillChoice } from '../core/model-routing/ComposerPillChoices';
 import { collapsedFullScreenVisible, collapsedModelLabelWidth, COMPOSER_COLLAPSED_ROW_GAP, COMPOSER_COLLAPSED_ROW_INSET,
   COMPOSER_MODEL_ICON_WIDTH, COMPOSER_MODEL_CHEVRON_WIDTH, COMPOSER_MODEL_PILL_GAP,
-  COMPOSER_MODEL_LEFT_PADDING, COMPOSER_MODEL_SPLIT_RIGHT_PADDING, COMPOSER_EFFORT_LEFT_PADDING,
-  COMPOSER_EFFORT_RIGHT_PADDING, COMPOSER_MODEL_SINGLE_RIGHT_PADDING, COMPOSER_MODEL_DIVIDER_WIDTH,
-  COMPOSER_MODEL_ICON_ONLY_FONT_SCALE } from './ComposerModelPillLayout';
-import { SymbolGlyphModifier } from '@kit.ArkUI';
+  COMPOSER_MODEL_LEFT_PADDING, COMPOSER_MODEL_SINGLE_RIGHT_PADDING, COMPOSER_MODEL_ICON_ONLY_FONT_SCALE } from './ComposerModelPillLayout';
 import { UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
 import { composerAttachmentRenderKey } from '../core/attachments/AttachmentModels';
 import { ComposerImage, ComposerFile } from '../core/attachments/ComposerAttachmentItems';
@@ -101,7 +97,6 @@ export struct ConversationComposer {
   @Prop stopEnabled: boolean = true;
   @Prop modelLabel: string = '';
   @Prop effortLabel: string = '';
-  @Prop pillChoices: ComposerPillChoice[] = [];
   @Prop showAddButton: boolean = true;
   @Prop showStreamingStatus: boolean = true;
   /** 会话详情与新建任务共用华为官方浮动操作栏同款组件材质。 */
@@ -122,7 +117,6 @@ export struct ConversationComposer {
   onPermission: () => void = () => {};
   onAgent: () => void = () => {};
   onModel: () => void = () => {};
-  onPillChoice: (choice: ComposerPillChoice) => void = () => {};
   onPlanToggle: () => void = () => {};
   onExpand: () => void = () => {};
   onOpenFullScreen?: () => void;
@@ -457,59 +451,10 @@ export struct ConversationComposer {
   composerModelButton(iconOnly: boolean = false, collapsed: boolean = false) {
     if (iconOnly || getSystemFontSizeScale() >= COMPOSER_MODEL_ICON_ONLY_FONT_SCALE) {
       this.composerModelSingleButton(true)
-    } else if (this.pillChoices.length === 0) {
+    } else {
       Row() {
         this.composerModelSingleButton(false, collapsed)
       }
-      .background(this.composerPillCapsule(), { align: Alignment.Center })
-    } else {
-      Row() {
-        Button() {
-          Row({ space: COMPOSER_MODEL_PILL_GAP }) {
-            Stack() { this.composerEngineMark() }.accessibilityLevel('no-hide-descendants')
-            Text(this.modelLabel)
-              .fontSize(UI_FONT_CAPTION)
-              .fontColor($r('app.color.text_secondary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: collapsed ? this.collapsedModelLabelWidth() : uiScaledMaxWidth(120, 180) })
-          }.alignItems(VerticalAlign.Center)
-        }
-        .type(ButtonType.Normal)
-        .height(UI_TOUCH_TARGET_MIN)
-        .padding({ left: COMPOSER_MODEL_LEFT_PADDING, right: COMPOSER_MODEL_SPLIT_RIGHT_PADDING })
-        .backgroundColor(Color.Transparent)
-        .enabled(this.modelControlsEnabled())
-        .accessibilityText(this.agentLabel ? this.agentLabel + ' ' + this.modelLabel : this.modelLabel)
-        .onClick(() => this.onModel())
-        Divider()
-          .vertical(true)
-          .height(12)
-          .strokeWidth(COMPOSER_MODEL_DIVIDER_WIDTH)
-          .color($r('app.color.border'))
-        Button() {
-          Row({ space: COMPOSER_MODEL_PILL_GAP }) {
-            Text(this.effortLabel)
-              .fontSize(UI_FONT_CAPTION)
-              .fontColor($r('app.color.text_secondary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: uiScaledMaxWidth(72, 108) })
-            SymbolGlyph($r('sys.symbol.chevron_down'))
-              .fontSize(COMPOSER_MODEL_CHEVRON_WIDTH)
-              .fontColor([$r('app.color.text_tertiary')])
-          }.alignItems(VerticalAlign.Center)
-        }
-        .type(ButtonType.Normal)
-        .height(UI_TOUCH_TARGET_MIN)
-        .padding({ left: COMPOSER_EFFORT_LEFT_PADDING, right: COMPOSER_EFFORT_RIGHT_PADDING })
-        .backgroundColor(Color.Transparent)
-        .enabled(this.modelControlsEnabled())
-        .accessibilityText($r('app.string.v143_ui_effort'))
-        .accessibilityDescription(this.effortLabel)
-        .bindMenu(this.composerPillMenu())
-      }
-      .alignItems(VerticalAlign.Center)
       .background(this.composerPillCapsule(), { align: Alignment.Center })
     }
   }
@@ -523,37 +468,6 @@ export struct ConversationComposer {
       .border({ width: 1, color: $r('app.color.border') })
   }
 
-  @Builder
-  composerPillMenu() {
-    Menu() {
-      if (this.pillChoices.some((choice: ComposerPillChoice): boolean => choice.group === 'effort')) {
-        MenuItemGroup({ header: $r('app.string.v143_ui_effort') }) {
-          ForEach(this.pillChoices.filter((choice: ComposerPillChoice): boolean => choice.group === 'effort'),
-            (choice: ComposerPillChoice) => {
-              this.composerPillMenuItem(choice)
-            }, (choice: ComposerPillChoice) => 'effort:' + choice.id + (choice.selected ? ':on' : ''))
-        }
-      }
-      if (this.pillChoices.some((choice: ComposerPillChoice): boolean => choice.group === 'speed')) {
-        MenuItemGroup({ header: $r('app.string.v133_speed_label') }) {
-          ForEach(this.pillChoices.filter((choice: ComposerPillChoice): boolean => choice.group === 'speed'),
-            (choice: ComposerPillChoice) => {
-              this.composerPillMenuItem(choice)
-            }, (choice: ComposerPillChoice) => 'speed:' + choice.id + (choice.selected ? ':on' : ''))
-        }
-      }
-    }
-  }
-
-  @Builder
-  composerPillMenuItem(choice: ComposerPillChoice) {
-    MenuItem({
-      content: choice.label,
-      symbolEndIcon: choice.selected ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
-    })
-      .onClick(() => this.onPillChoice(choice))
-  }
-
   private collapsedAdjacentButtons(): number {
     let adjacent = Number(this.showAddButton) + Number(this.toolbarReady && this.hasPermissionOptions)
       + Number(this.voiceAvailable) + Number(this.onOpenFullScreen !== undefined);
@@ -565,10 +479,8 @@ export struct ConversationComposer {
   }
 
   private collapsedModelLabelWidth(): number {
-    const split = this.pillChoices.length > 0;
-    const modelMax = split ? uiScaledMaxWidth(120, 180) : uiScaledMaxWidth(176, 264);
     return collapsedModelLabelWidth(this.voiceContentWidth, getSystemFontSizeScale(), this.collapsedAdjacentButtons(),
-      split, uiScaledMaxWidth(72, 108), modelMax);
+      uiScaledMaxWidth(176, 264));
   }
 
   private modelControlsEnabled(): boolean {
@@ -581,9 +493,7 @@ export struct ConversationComposer {
       Row({ space: COMPOSER_MODEL_PILL_GAP }) {
         Stack() { this.composerEngineMark() }.accessibilityLevel('no-hide-descendants')
         if (!iconOnly) {
-          Text(this.effortLabel.length > 0
-            ? `${this.modelLabel} · ${this.effortLabel}`
-            : this.modelLabel)
+          Text(this.modelLabel)
             .fontSize(UI_FONT_CAPTION)
             .fontColor($r('app.color.text_secondary'))
             .maxLines(1)

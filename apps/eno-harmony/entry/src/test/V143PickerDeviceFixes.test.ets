@@ -6,16 +6,15 @@ import { modelRowEffortConfigurable, modelRowMemoryAgent, modelRowOffersSpeed, r
 
 export default function v143PickerDeviceFixesTests() {
   describe('v143PickerDeviceFixes', () => {
-    it('keeps a model name alongside effort in the measured split-pane composer', 0, () => {
-      expect(collapsedModelLabelWidth(514, 1, 3, true, 72, 120)).assertEqual(112);
-      expect(collapsedModelLabelWidth(514, 1, 4, true, 72, 120)).assertEqual(64);
-      expect(collapsedModelLabelWidth(650, 1, 3, true, 72, 120)).assertEqual(120);
+    it('limits the model name to the space left beside the input and adjacent buttons', 0, () => {
+      expect(collapsedModelLabelWidth(514, 1, 3, 176)).assertEqual(176);
+      expect(collapsedModelLabelWidth(514, 1, 4, 176)).assertEqual(153);
+      expect(collapsedModelLabelWidth(400, 1, 3, 176)).assertEqual(87);
     });
 
-    it('reserves room for the input and preserves the narrow and large-text icon mode', 0, () => {
-      expect(collapsedModelLabelWidth(400, 1, 3, true, 72, 120)).assertEqual(0);
-      expect(collapsedModelLabelWidth(514, 1.3, 3, true, 94, 156)).assertEqual(0);
-      expect(collapsedModelLabelWidth(400, 1, 3, false, 72, 176)).assertEqual(87);
+    it('uses the icon alone under one touch target of space or at large font scale', 0, () => {
+      expect(collapsedModelLabelWidth(400, 1, 4, 176)).assertEqual(0);
+      expect(collapsedModelLabelWidth(514, 1.3, 3, 229)).assertEqual(0);
     });
 
     it('extends the scrim across the same measured keyboard gap as the sheet', 0, () => {

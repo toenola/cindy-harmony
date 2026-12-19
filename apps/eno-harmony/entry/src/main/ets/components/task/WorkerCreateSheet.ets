@@ -2,6 +2,7 @@ import { AppServices } from '../../core/AppServices';
 import { readTaskDetail } from '../../core/tasks/TaskDetails';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { orcaWorkerHostModelOptions } from '../../core/tasks/OrcaWorkerFormPresentation';
+import { UiListRow } from '../common/UiList';
 import { UiActionButton } from '../common/UiActions';
 import { GlassListDivider } from '../common/GlassListDivider';
 import { GlassCard } from '../common/GlassCard';
@@ -39,6 +40,9 @@ class ExecutionDevice {
 export struct WorkerCreateSheet {
   @Prop ownerDevice: string = '';
   @Prop draftOnly: boolean = false;
+  initialDraft?: OrcaWorkerDraft;
+  onRemoveDraft: () => void = () => {};
+  private restoredModel: OrcaWorkerModelChoice | null = null;
   @State private devices: ExecutionDevice[] = [];
   @State private execution: string = '';
   @State private remoteOptions: ComposerModelOption[] = [];
@@ -66,6 +70,7 @@ export struct WorkerCreateSheet {
     this.remoteDir = '';
     this.manualDir = false;
     this.permissionMode = ORCA_PERMISSION_DEFAULT;
+    this.restoredModel = null;
     this.userPickedModel = false;
     this.choiceKey = '';
     this.choice = null;
@@ -150,6 +155,18 @@ export struct WorkerCreateSheet {
 
   aboutToAppear(): void {
     this.alive = true;
+    const draft = this.initialDraft;
+    if (draft) {
+      if (draft.executionDeviceId) void this.chooseExecution(draft.executionDeviceId);
+      this.role = draft.role;
+      this.customRole = !ORCA_PRESET_ROLES.includes(draft.role);
+      this.initialTask = draft.initialTask;
+      this.taskEdited = true;
+      this.restoredModel = draft.model;
+      this.permissionMode = draft.followPermissionDefault ? ORCA_PERMISSION_DEFAULT : draft.permissionMode;
+      this.remoteDir = draft.workingDir;
+      this.manualDir = !!draft.workingDir;
+    }
     void this.loadDefaults();
     void this.listDevices();
   }
@@ -164,10 +181,10 @@ export struct WorkerCreateSheet {
 
   private async loadDefaults(): Promise<void> {
     const remembered = this.loadRemembered().catch((): OrcaWorkerModelChoice | null => null);
-    const permission = this.loadPermission().catch((): Object | undefined => undefined);
+    const permission = this.execution ? undefined : this.loadPermission().catch((): Object | undefined => undefined);
     this.remembered = await remembered;
     const initialPermission = await permission;
-    if (!this.execution) this.permissionDefault = parseOrcaWorkerPermissionDefault(initialPermission);
+    if (permission && !this.execution) this.permissionDefault = parseOrcaWorkerPermissionDefault(initialPermission);
     if (!this.alive) return;
     this.rememberedLoaded = true;
     this.resolveModel();
@@ -188,7 +205,8 @@ export struct WorkerCreateSheet {
       return option !== undefined && orcaWorkerOptionAvailable(option);
     };
     const state: OrcaWorkerFormState = resolveOrcaWorkerFormModel((this.execution ? !this.loadingRemote : this.catalogReady) && this.rememberedLoaded,
-      this.execution ? null : this.remembered, this.execution ? null : this.leadChoice, orcaWorkerCatalogDefault(options, this.leadAgent), available);
+      this.restoredModel ?? (this.execution ? null : this.remembered), this.execution ? null : this.leadChoice,
+      orcaWorkerCatalogDefault(options, this.leadAgent), available);
     const firstResolution = this.modelState === 'loading' && state.state !== 'loading';
     this.modelState = state.state;
     const option = state.state === 'ready' ? orcaWorkerOptionForChoice(options, state.choice) : undefined;
@@ -507,6 +525,12 @@ export struct WorkerCreateSheet {
           .width('100%')
           .fontSize(UI_FONT_CAPTION)
           .fontColor($r('app.color.danger'))
+      }
+      if (this.draftOnly && this.initialDraft) {
+        GlassCard() {
+          UiListRow({ label: $r('app.string.v164_remove_collab'), destructive: true,
+            rowEnabled: !this.submitting, onRowClick: this.onRemoveDraft })
+        }
       }
     }
     .width('100%')

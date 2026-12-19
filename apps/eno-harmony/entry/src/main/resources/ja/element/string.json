@@ -6935,8 +6935,8 @@
       "value": "閉じる"
     },
     {
-      "name": "v160_task_disable_team",
-      "value": "協調を閉じる · "
+      "name": "v164_remove_collab",
+      "value": "協同を解除"
     },
     {
       "name": "v160_task_overwrite",
@@ -7245,10 +7245,6 @@
     {
       "name": "v160_task_follow",
       "value": "フォローアップ"
-    },
-    {
-      "name": "v160_task_configure",
-      "value": "協調を設定"
     },
     {
       "name": "v160_task_errors",

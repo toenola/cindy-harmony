@@ -6935,8 +6935,8 @@
       "value": "닫기"
     },
     {
-      "name": "v160_task_disable_team",
-      "value": "협업 닫기 · "
+      "name": "v164_remove_collab",
+      "value": "협업 제거"
     },
     {
       "name": "v160_task_overwrite",
@@ -7245,10 +7245,6 @@
     {
       "name": "v160_task_follow",
       "value": "후속 확인"
-    },
-    {
-      "name": "v160_task_configure",
-      "value": "협업 설정"
     },
     {
       "name": "v160_task_errors",

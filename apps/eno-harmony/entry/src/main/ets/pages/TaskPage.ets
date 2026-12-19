@@ -3713,13 +3713,6 @@ export struct TaskPageContent {
     }
   }
 
-  private composerPillChoices(): ComposerPillChoice[] {
-    if (this.pendingAgentSwitchIntent !== null || this.runtimeRouteLocked() || !this.browsingCurrentAgent()) return [];
-    const option = this.currentModelOption();
-    if (option === null) return [];
-    return this.modelRowChoices(option);
-  }
-
   private modelRowChoices(option: ComposerModelOption): ComposerPillChoice[] {
     const pill = pickerPillPresentation(option, this.modelEffortForRow(option), pillSpeedFromRow(this.modelSpeedForRow(option)));
     const speeds: string[] = [];
@@ -3732,12 +3725,6 @@ export struct TaskPageContent {
       (id: string): string => option.effortDisplayNames[id] ?? this.effortOptionLabel(id, id),
       (id: string): string => this.v12String(id === 'ultrafast' ? 'v133_speed_ultrafast'
         : id === 'fast' ? 'v133_speed_fast' : 'v133_speed_standard'));
-  }
-
-  private applyPillChoice(choice: ComposerPillChoice): void {
-    const option = this.currentModelOption();
-    if (option === null) return;
-    this.applyModelRowChoice(option, choice);
   }
 
   private applyModelRowChoice(option: ComposerModelOption, choice: ComposerPillChoice): void {
@@ -11398,7 +11385,6 @@ export struct TaskPageContent {
         modelLabel: pendingSessionModelLabel(this.currentModelLabel(), this.pendingAgentSwitchIntent,
           this.v12String('v139_model_pending_send')),
         effortLabel: this.pendingAgentSwitchIntent === null ? this.currentModelEffortLabel() : '',
-        pillChoices: this.composerPillChoices(),
         showAddButton: true,
         showStreamingStatus: false,
         floatingGlass: !full,
@@ -11446,7 +11432,6 @@ export struct TaskPageContent {
         onPermission: (): void => this.openComposerControlPopup('permission'),
         onAgent: (): void => this.openComposerControlPopup('agent'),
         onModel: (): void => this.openComposerControlPopup('model'),
-        onPillChoice: (choice: ComposerPillChoice): void => this.applyPillChoice(choice),
         onPlanToggle: (): void => {
           void this.togglePlanMode();
         },

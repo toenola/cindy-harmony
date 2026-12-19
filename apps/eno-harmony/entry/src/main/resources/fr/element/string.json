@@ -6935,8 +6935,8 @@
       "value": "Fermer"
     },
     {
-      "name": "v160_task_disable_team",
-      "value": "Fermer la collaboration · "
+      "name": "v164_remove_collab",
+      "value": "Retirer la collaboration"
     },
     {
       "name": "v160_task_overwrite",
@@ -7245,10 +7245,6 @@
     {
       "name": "v160_task_follow",
       "value": "À suivre"
-    },
-    {
-      "name": "v160_task_configure",
-      "value": "Configurer la collaboration"
     },
     {
       "name": "v160_task_errors",

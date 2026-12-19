@@ -6935,8 +6935,8 @@
       "value": "Tutup"
     },
     {
-      "name": "v160_task_disable_team",
-      "value": "Tutup kolaborasi · "
+      "name": "v164_remove_collab",
+      "value": "Hapus kolaborasi"
     },
     {
       "name": "v160_task_overwrite",
@@ -7245,10 +7245,6 @@
     {
       "name": "v160_task_follow",
       "value": "Perlu ditindaklanjuti"
-    },
-    {
-      "name": "v160_task_configure",
-      "value": "Konfigurasikan kolaborasi"
     },
     {
       "name": "v160_task_errors",
