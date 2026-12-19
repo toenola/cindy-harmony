@@ -63,7 +63,7 @@ import { ComposerPillChoice, RememberedRowSpeed, composerPillChoices, modelRowEf
   rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
 import {
   MODEL_SOURCE_ALL, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource, filterPluginsBySource,
-  modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
+  addReceivedShareTiles, modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
 } from '../core/model-routing/ModelSourceRail';
 import { ModelQuotaPresentation } from '../core/messages/ModelQuotaPool';
 import { ModelQuotaBar } from '../components/model-picker/ModelQuotaBar';
@@ -1397,6 +1397,7 @@ export struct NewSessionPageContent {
   }
 
   private selectModel(option: RuntimeModelOption): void {
+    if (option.agentDeviceId.startsWith('share:') && !this.receivedModelAvailable(option.agentDeviceId, option.providerId, option.id)) return;
     // 被控电脑的模型隐藏设置不适用于其他电脑的目录（那份目录已按它自己的设置过滤）。
     if (option.suspended || (option.agentDeviceId.length === 0 && modelNeedsReselection(
       this.modelVisibilityOverrides, this.selectedAgentKind, option.id, option.providerId))) {
@@ -1803,7 +1804,7 @@ export struct NewSessionPageContent {
     if (generation !== this.modelQuotaGeneration || accountId !== AppServices.instance.auth.cacheAccountId) return;
     this.routingSnapshot = AppServices.instance.modelRouting.snapshot(deviceId);
     const options = this.visibleModelOptions().filter((option: RuntimeModelOption): boolean => {
-      if (!option.subscription && !option.openAiSubscription) return false;
+      if (option.agentDeviceId.startsWith('share:') || (!option.subscription && !option.openAiSubscription)) return false;
       const key = modelQuotaKey(deviceId, option);
       if (this.modelQuotaRequested.has(key)) return false;
       this.modelQuotaRequested.add(key);
@@ -2208,8 +2209,15 @@ export struct NewSessionPageContent {
       && !this.hostModelNeedsReselection(this.selectedAgentKind);
   }
 
+  private receivedModelAvailable(device: string, provider: string, model: string): boolean {
+    return this.remoteModelOptions().some((row: RuntimeModelOption): boolean =>
+      row.agentDeviceId === device && row.providerId === provider && row.id === model
+      && !row.suspended && row.availability !== 'requires_payment');
+  }
+
   private canSend(): boolean {
     if (this.creating || !this.incomingRestored || this.incomingBusy || this.incomingBlocked || !this.incomingDraftMatchesTarget() || this.pickingImages || this.pickingFiles) return false;
+    if (this.agentDeviceId.startsWith('share:') && !this.receivedModelAvailable(this.agentDeviceId, this.providerId, this.model)) return false;
     const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
     const plugin = this.selectedPickerPlugin();
     if (this.hasPluginTarget() && plugin?.availability !== 'available') return false;
@@ -2593,6 +2601,7 @@ export struct NewSessionPageContent {
     const store = app.remoteAgentCatalogs;
     let locations: RemoteAgentLocations | undefined = undefined;
     this.remoteDiscovery = 'loading';
+    const received = store.refreshReceived(device);
     try {
       if (!this.remoteAgentLocationSupported) locations = await store.readLocations(device);
       if (!current()) return;
@@ -2602,9 +2611,10 @@ export struct NewSessionPageContent {
         harmonyV12String(this.getUIContext().getHostContext(), 'v134_unnamed_computer'))
         .filter((row: RemoteAgentDevice): boolean => !app.isSharedTaskPeer(row.deviceId) &&
           !row.deviceId.startsWith('share:') && (locations === undefined || locations.devices.has(row.deviceId)));
-      this.remoteDiscovery = locations === undefined || locations.complete ? 'ready' : 'error';
       store.refresh(this.remoteAgentDevices);
       this.syncRemoteAgentCatalogs();
+      const sharesReady = await received;
+      if (current()) this.remoteDiscovery = sharesReady && (locations === undefined || locations.complete) ? 'ready' : 'error';
     } catch (error) {
       if (!current()) return;
       this.remoteDiscovery = 'error';
@@ -2636,6 +2646,15 @@ export struct NewSessionPageContent {
 
   private syncRemoteAgentCatalogs(): void {
     this.remoteAgentCatalogList = AppServices.instance.remoteAgentCatalogs.catalogs(this.remoteAgentDevices);
+    const context = this.getUIContext().getHostContext();
+    if (!AppServices.instance.isSharedTaskPeer(this.selectedDeviceId)) {
+      this.remoteAgentCatalogList = this.remoteAgentCatalogList.concat(AppServices.instance.remoteAgentCatalogs.receivedCatalogs(
+        this.selectedDeviceId, true, this.agentDeviceId ? [this.agentDeviceId] : [],
+        (owner: string): string => harmonyV12String(context, 'v142_share_picker_name', owner),
+        (label: string, index: number): string => harmonyV12String(context, 'v142_share_picker_numbered', label, index),
+        (label: string): string => harmonyV12String(context, 'v142_share_picker_offline', label),
+        harmonyV12String(context, 'v142_share_picker_unavailable')));
+    }
     const nameAgent = this.selectedAgentKind;
     AppServices.instance.modelDisplayNames.record(this.selectedDeviceId, nameAgent,
       remoteAgentModelOptions(this.remoteAgentCatalogList, nameAgent, undefined, null));
@@ -2804,12 +2823,14 @@ export struct NewSessionPageContent {
     labels.all = harmonyV12String(context, 'v143_ui_source_all');
     labels.favorites = harmonyV12String(context, 'v143_ui_source_favorites');
     labels.smart = harmonyV12String(context, 'v143_ui_source_smart');
-    return modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.selectedDeviceId, this.pickerHostName()),
+    const tiles = modelSourceTiles(pickerComputerSources(this.pickerAllOptions(), this.selectedDeviceId, this.pickerHostName()),
       this.pickerPluginEngines().filter((engine: PluginEngine): boolean =>
         !engine.providerId.includes('@')), this.selectedDeviceId, this.pickerHostName(),
       this.pickerFavoritesReady && this.pickerFavoriteItems.length > 0,
       (this.routingSnapshot.catalog?.routes.length ?? 0) + (this.routingSnapshot.catalog?.expandedRoutes.length ?? 0) > 0,
       labels);
+    return addReceivedShareTiles(tiles, this.remoteAgentCatalogList, harmonyV12String(context, 'v142_share_picker_unavailable'),
+      harmonyV12String(context, 'v142_share_share_paused'));
   }
 
   private pickerSourceQuota(tile: ModelSourceTile): ModelQuotaPresentation {

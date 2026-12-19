@@ -2179,6 +2179,7 @@ export class AppServices {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, outcome));
       return;
     }
+    if (channel === 'maker:model-catalog:changed') this.remoteAgentCatalogs.invalidateReceived(deviceId);
     if (channel === 'git-context:pr-refs-changed' || channel === 'git-context:pr-status-changed'
       || channel === 'device-link:remote-terminal:event' || channel === 'local-db:task-tags:changed' || channel === 'maker:schedule:event' || channel === 'maker:remote-resources:changed'
       || channel === 'maker:bot-delegation:changed' || channel === PROJECT_ALIASES_CHANGED

@@ -7544,6 +7544,10 @@
     {"name": "usage_last_month", "value": "30 hari terakhir"},
     {"name": "usage_models_hint", "value": "Hanya model yang paling sering digunakan dalam 30 hari terakhir yang ditampilkan. Sisanya dikelompokkan dalam Lainnya."},
     {"name": "usage_unused_hint", "value": "Dengan laju saat ini, kuota mungkin masih tersisa saat diatur ulang."},
-    {"name": "usage_window_number", "value": "Periode %d"}
+    {"name": "usage_window_number", "value": "Periode %d"},
+    {"name": "v142_share_picker_name", "value": "Dibagikan oleh %s"},
+    {"name": "v142_share_picker_offline", "value": "%s · sedang offline"},
+    {"name": "v142_share_picker_numbered", "value": "%1$s (%2$d)"},
+    {"name": "v142_share_picker_unavailable", "value": "Berbagi yang sudah tidak tersedia"}
   ]
 }

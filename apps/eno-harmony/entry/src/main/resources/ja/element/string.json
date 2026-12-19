@@ -7544,6 +7544,10 @@
     {"name": "usage_last_month", "value": "過去 30 日間"},
     {"name": "usage_models_hint", "value": "過去 30 日間によく使ったモデルのみを表示し、残りは「その他」にまとめます。"},
     {"name": "usage_unused_hint", "value": "今のペースでは、リセット時に利用枠が残る可能性があります。"},
-    {"name": "usage_window_number", "value": "期間 %d"}
+    {"name": "usage_window_number", "value": "期間 %d"},
+    {"name": "v142_share_picker_name", "value": "%s からの共有"},
+    {"name": "v142_share_picker_offline", "value": "%s · 一時的にオフライン"},
+    {"name": "v142_share_picker_numbered", "value": "%1$s (%2$d)"},
+    {"name": "v142_share_picker_unavailable", "value": "利用できなくなった共有"}
   ]
 }

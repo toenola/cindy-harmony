@@ -100,7 +100,7 @@ for (const recovered of [false, true]) test(recovered ? 'offline creation keeps 
  t.store.createAndEnqueue=async()=>undefined;
  t.Attachments.prototype.copyForCreation=async function(){return this;};
  t.app.inputQueue.createDocumentClientId=()=> 'first';
- const page=Object.assign(new Page(),{inputSession:{advance:()=>1},pageActive:true,input:'hello',incomingRestored:true,selectedDeviceId:'pc',selectedAgentKind:'claude-code',
+ const page=Object.assign(new Page(),{inputSession:{advance:()=>1},pageActive:true,input:'hello',incomingRestored:true,selectedDeviceId:'pc',agentDeviceId:'',selectedAgentKind:'claude-code',
   composerImages:[img],fileQueue:{files:[],swapTray(){}},runtimeDefaultsSettled:true,runtimeCatalogReady:true,devices:[],
   runtimeLoadGeneration:1,workspaceKind:'dialogue',remoteAgentCatalogList:[],selectedRouteId:'',selectedRouteDevice:'',routingSnapshot:{catalog:null},
   voiceRun:{clearRecovery(){}},runtimeCatalogScope:'scope',newSessionDocument:{text:'hello'},
@@ -218,18 +218,29 @@ function remoteModelPage() {
   isSharedTaskPeer: id => id.startsWith('scoped:') };
  const readStr = (row, key) => typeof row?.[key] === 'string' ? row[key] : '';
  const catalog = code('core/tasks/RemoteAgentCatalogs.ets');
- const { Page, Store, select } = Function('AppServices', 'harmonyV12String', 'hasPickerRoutes',
-  'fastModeWireValue', 'recordOrEmpty', 'readStr', 'deviceDisplayName', 'DlInvokeOptions',
-  'providerCatalogUnavailable', 'unwrapInvokeResult',
+ const { Page, Store, modelOptions } = Function('AppServices', 'harmonyV12String', 'hasPickerRoutes',
+  'fastModeWireValue', 'recordOrEmpty', 'readStr', 'deviceDisplayName', 'DlInvokeOptions', 'ProviderListOptions',
+  'providerCatalogUnavailable', 'unwrapInvokeResult', 'readBool', 'parseProviderModelOptions',
+  'parseModelVisibilityOverrides', 'CatalogDisplayLease', 'CatalogReadTime', 'catalogAccessDenied',
   catalog + stripTypeScriptTypes('class Page {' + methods + '}') +
-  ';return {Page, Store: RemoteAgentCatalogStore, select: selectRemoteAgentDevices}')(
+  ';return {Page, Store: RemoteAgentCatalogStore, modelOptions: remoteAgentModelOptions}')(
   { instance: app }, () => '', snapshot => !!snapshot.catalog?.routes.length, () => false,
-  row => row && typeof row === 'object' ? row : {}, readStr, (_, name) => name, class {},
-  error => error.includes('CHANNEL_NOT_ALLOWED'), envelope => envelope.result);
+  row => row && typeof row === 'object' ? row : {}, readStr, (_, name) => name, class {}, class {},
+  error => error.includes('CHANNEL_NOT_ALLOWED'), envelope => envelope.result,
+  (row, key, fallback) => row[key] ?? fallback,
+  (payload, harness) => payload.providers.flatMap(provider => (provider.models[harness] ?? [])
+   .map(model => ({ id: model.id, providerId: provider.id }))), () => new Map(),
+  class { accept(raw) { return raw.providerContinuity?.remainingMs !== 0; } clear() {} },
+  class {}, () => false);
  const discovery = gate(), calls = [], refreshed = [];
+ let shareReply = { ready: true, shares: [] };
  const store = new Store();
  store.attach({ invoke: async (device, request) => {
   calls.push([device, request.channel, request.args]);
+  if (request.channel === 'maker:provider-share:received-catalogs') {
+   if (shareReply instanceof Error) throw shareReply;
+   return { result: shareReply };
+  }
   return { result: await discovery.promise };
  } }, async () => {}, () => app.moduleScope);
  store.refresh = devices => refreshed.push(devices.map(row => row.deviceId));
@@ -241,13 +252,17 @@ function remoteModelPage() {
   runtimeDefaultsSettled: true, runtimeCatalogReady: true, remoteAgentLocationSupported: false,
   remoteDiscoveryGeneration: 0, remoteDiscovery: 'idle', routingSnapshot: { status: 'unsupported' },
   providerModelAgent: 'codex', providerModelOptions: [], remoteAgentCatalogList: [],
-  remoteModelOptions() { return this.remoteAgentCatalogList.flatMap(catalog => catalog.models ?? []); },
-  syncRemoteAgentCatalogs() { this.remoteAgentCatalogList = store.catalogs(this.remoteAgentDevices); },
+  remoteModelOptions() { return this.remoteAgentCatalogList.flatMap(catalog => catalog.models ??
+   modelOptions([catalog], this.selectedAgentKind, undefined, null)); },
+  syncRemoteAgentCatalogs() { this.remoteAgentCatalogList = store.catalogs(this.remoteAgentDevices ?? []).concat(
+   store.receivedCatalogs(this.selectedDeviceId, true, this.agentDeviceId ? [this.agentDeviceId] : [],
+    owner => 'Shared by ' + owner, (label, index) => label + ' (' + index + ')', label => label + ' offline', 'Unavailable')); },
   pickerAllOptions() { return this.visibleModelOptions(); }, pickerPluginEngines: () => [],
   canCreateOnDevice: () => true, getUIContext: () => ({ getHostContext() {} }),
   workspaceKind: 'project', workingDir: '/project', agentDeviceId: '', model: '', providerId: '', effort: ''
  });
- return { view, store, calls, refreshed, discovery };
+ store.onChanged(() => view.syncRemoteAgentCatalogs());
+ return { view, store, calls, refreshed, discovery, shareReply(value) { shareReply = value; } };
 }
 
 test('a task computer without local models opens discovery and creates with the chosen remote source', async () => {
@@ -260,7 +275,10 @@ test('a task computer without local models opens discovery and creates with the 
  discovery.resolve({ status: 'complete', locations: ['work', 'share:someone', 'scoped:pc', 'offline']
   .map(agentDeviceId => ({ agentDeviceId })) });
  await reading;
- assert.deepEqual(calls, [['home', 'maker:model-catalog:read', [{ op: 'locations' }]]]);
+ assert.deepEqual(calls.map(([host, channel]) => [host, channel]).sort(),
+  [['home', 'maker:model-catalog:read'], ['home', 'maker:provider-share:received-catalogs']]);
+ assert.deepEqual(calls.find(([, channel]) => channel === 'maker:model-catalog:read')[2], [{ op: 'locations' }]);
+ assert.deepEqual(calls.find(([, channel]) => channel.endsWith('received-catalogs'))[2][0].capabilities, ['provider-logo-kinds-v2']);
  assert.deepEqual(refreshed, [['work']]);
  assert.equal(view.modelChoicesLoading(), true);
  store.catalogs = () => [{ status: 'ready', models: [{ id: 'remote', providerId: 'p', agentDeviceId: 'work' }] }];
@@ -298,8 +316,63 @@ test('a computer lacking locations support retains its local picker and skips re
  view.providerModelOptions = [{ id: 'local', providerId: 'p' }];
  await view.refreshRemoteAgentCatalogs();
  await view.refreshRemoteAgentCatalogs();
- assert.deepEqual(calls, [['home', 'maker:model-catalog:read']]);
+ assert.deepEqual(calls.map(([host, channel]) => [host, channel]).sort(),
+  [['home', 'maker:model-catalog:read'], ['home', 'maker:provider-share:received-catalogs']]);
  assert.deepEqual(refreshed, [[], []]);
  assert.equal(view.modelChoicesEmpty(), false);
  assert.deepEqual(view.visibleModelOptions().map(row => row.id), ['local']);
+});
+
+function receivedShare(status = 'active', catalog) {
+ return { shareId: 'one', agentDeviceId: 'share:one', providerId: 'p', providerLabel: 'Provider',
+  status, hostOnline: true, owner: { displayName: 'Amy' }, catalog: catalog ?? {
+   providers: [{ id: 'p', remoteInvocationEnabled: true, models: { codex: [{ id: 'received' }] } }]
+  } };
+}
+
+test('the received share is grouped under its owner and the actual creation request keeps its share id', async () => {
+ const t = remoteModelPage();
+ t.shareReply({ shares: [receivedShare()] });
+ t.discovery.resolve({ status: 'complete', locations: [] });
+ await t.view.refreshRemoteAgentCatalogs();
+ assert.equal(t.view.remoteAgentCatalogList[0].name, 'Shared by Amy');
+ const [model] = t.view.visibleModelOptions();
+ assert.equal(model.id, 'received');
+ Object.assign(t.view, { model: model.id, providerId: model.providerId, agentDeviceId: model.agentDeviceId });
+ const creation = setup();
+ const params = creation.params();
+ params.createOptions = t.view.createOptions(params.session.id);
+ creation.store.start(params);
+ await creation.done();
+ assert.equal(creation.events.find(([channel]) => channel === 'create')[1][0].agentDeviceId, 'share:one');
+});
+
+test('a received catalog change retires selectable models for paused, denied and revoked shares', async () => {
+ const t = remoteModelPage();
+ t.shareReply({ shares: [receivedShare()] });
+ t.discovery.resolve({ status: 'complete', locations: [] });
+ await t.view.refreshRemoteAgentCatalogs();
+ assert.equal(t.view.visibleModelOptions().length, 1);
+ t.view.agentDeviceId = 'share:one';
+ for (const shares of [[receivedShare('paused')], [receivedShare('active', {
+  providers: [], providerContinuity: { stale: true, remainingMs: 0 }
+ })], []]) {
+  t.store.invalidateReceived('home');
+  assert.deepEqual(t.view.visibleModelOptions(), []);
+  t.shareReply({ shares });
+  await t.view.refreshRemoteAgentCatalogs();
+  assert.deepEqual(t.view.visibleModelOptions(), []);
+ }
+ assert.equal(t.view.remoteAgentCatalogList[0].name, 'Unavailable');
+});
+
+test('older task computers without received catalogs preserve the ordinary picker', async () => {
+ const t = remoteModelPage();
+ t.shareReply(new Error('CHANNEL_NOT_ALLOWED'));
+ t.discovery.resolve({ status: 'complete', locations: [] });
+ t.view.providerModelOptions = [{ id: 'local' }];
+ await t.view.refreshRemoteAgentCatalogs();
+ assert.equal(t.view.remoteDiscovery, 'ready');
+ assert.deepEqual(t.view.visibleModelOptions(), [{ id: 'local' }]);
+ assert.equal(t.store.receivedSupported('home'), false);
 });

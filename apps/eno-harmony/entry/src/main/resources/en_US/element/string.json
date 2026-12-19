@@ -1980,6 +1980,10 @@
     {"name": "usage_last_month", "value": "Last 30 days"},
     {"name": "usage_models_hint", "value": "Shows the most used models from the last 30 days. The rest are grouped under Other."},
     {"name": "usage_unused_hint", "value": "At this rate, you may have quota left at reset."},
-    {"name": "usage_window_number", "value": "Window %d"}
+    {"name": "usage_window_number", "value": "Window %d"},
+    {"name": "v142_share_picker_name", "value": "Shared by %s"},
+    {"name": "v142_share_picker_offline", "value": "%s · Offline for now"},
+    {"name": "v142_share_picker_numbered", "value": "%1$s (%2$d)"},
+    {"name": "v142_share_picker_unavailable", "value": "Unavailable share"}
   ]
 }

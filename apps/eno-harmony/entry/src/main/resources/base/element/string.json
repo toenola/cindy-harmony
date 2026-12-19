@@ -2382,6 +2382,10 @@
     {"name": "usage_last_month", "value": "近 30 天"},
     {"name": "usage_models_hint", "value": "仅显示近 30 天常用模型，其余合并为「其他」"},
     {"name": "usage_unused_hint", "value": "按当前用量，重置时可能仍有剩余额度"},
-    {"name": "usage_window_number", "value": "窗口 %d"}
+    {"name": "usage_window_number", "value": "窗口 %d"},
+    {"name": "v142_share_picker_name", "value": "来自 %s 的分享"},
+    {"name": "v142_share_picker_offline", "value": "%s · 暂时离线"},
+    {"name": "v142_share_picker_numbered", "value": "%1$s (%2$d)"},
+    {"name": "v142_share_picker_unavailable", "value": "已不可用的分享"}
   ]
 }

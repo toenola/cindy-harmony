@@ -7544,6 +7544,10 @@
     {"name": "usage_last_month", "value": "최근 30일"},
     {"name": "usage_models_hint", "value": "최근 30일간 자주 사용한 모델만 표시하고 나머지는 기타로 묶습니다."},
     {"name": "usage_unused_hint", "value": "현재 속도라면 초기화 시점에 할당량이 남을 수 있습니다."},
-    {"name": "usage_window_number", "value": "기간 %d"}
+    {"name": "usage_window_number", "value": "기간 %d"},
+    {"name": "v142_share_picker_name", "value": "%s님의 공유"},
+    {"name": "v142_share_picker_offline", "value": "%s · 일시적으로 오프라인"},
+    {"name": "v142_share_picker_numbered", "value": "%1$s (%2$d)"},
+    {"name": "v142_share_picker_unavailable", "value": "사용할 수 없는 공유"}
   ]
 }
