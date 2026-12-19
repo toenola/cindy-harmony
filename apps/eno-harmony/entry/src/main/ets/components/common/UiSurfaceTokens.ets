@@ -68,6 +68,7 @@ export const DRAWER_NARROW_RATIO = 0.85;
 export const DRAWER_EDGE = 24;
 export const DRAWER_FLING = 600;
 export const DRAWER_AVATAR = 32;
+export const DRAWER_GROUP_MIN_HEIGHT = 52;
 export const HELLO_LOGO = 44;
 export const CHAT_REACTION_SIZE = 32;
 export const CHAT_REACTION_INSET = 10;

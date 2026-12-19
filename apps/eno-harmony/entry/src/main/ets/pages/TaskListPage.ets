@@ -17,7 +17,7 @@ import { acceptTags, tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { changeProjectArchive } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
-import { DRAWER_AVATAR } from '../components/common/UiSurfaceTokens';
+import { DRAWER_AVATAR, DRAWER_GROUP_MIN_HEIGHT, UI_RADIUS_SHEET_TOP } from '../components/common/UiSurfaceTokens';
 import { DrawerGesture, drawerWidth, drawerSettlesOpen } from '../components/common/TaskDrawer';
 import { DrawerSurface, surfaceSelectionFill, LocalControl } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
@@ -165,6 +165,8 @@ import {
   UI_SPACE_PAGE,
   UI_SPACE_INLINE,
   UI_FONT_CAPTION,
+  UI_FONT_BODY,
+  UI_ICON_SIZE_STANDARD,
   UI_FONT_LIST_TITLE,
   UI_FONT_SECONDARY,
   UI_FONT_TITLE_S,
@@ -255,6 +257,8 @@ struct TaskListPage {
    */
   @State selectedMessageRevision: number = 0;
   /** 新任务只在当前页面保留本地草稿；宽屏放在右栏，窄屏覆盖整页。 */
+  @State private startupPending: boolean = true;
+  @State private passiveRestore: boolean = false;
   @State newSessionDraftOpen: boolean = false;
   private draftComposerBack: (() => boolean) | undefined = undefined;
   @State newSessionDraftDeviceId: string = '';
@@ -464,6 +468,7 @@ struct TaskListPage {
   private usageScroller: Scroller = new Scroller();
   private residentAccountEpoch: number = -1;
   private modeSelectionKey: string = '';
+  private searchSelectionKey: string = '';
   private routeSelectionKey: string = '';
   @State private routePresentation: TaskSplitDetailPresentation | undefined = undefined;
   private residentSessionStatuses: Map<string, string> = new Map();
@@ -579,7 +584,7 @@ struct TaskListPage {
     this.refreshProjection();
     void this.refreshProjectOrderForScope();
     AppServices.instance.syncSessionSubscriptions();
-    if (AppServices.instance.client.getStatus() === 'online') void this.refreshTaskList(false);
+    void this.restoreLastView();
     this.unsubs.push(AppServices.instance.minuteClock.subscribe((now: number): void => { this.now = now; }));
     // best-effort push 可能在弱网/订阅恢复窗口丢失；前台可见时低频补拉最终收敛。
     this.taskListReconcileTimer = setInterval(() => {
@@ -621,6 +626,7 @@ struct TaskListPage {
   }
 
   aboutToDisappear(): void {
+    AppServices.instance.tasks.retainedDetailKey = '';
     this.offlineInbox.configure('', false, []);
     this.inboxSchedules.configure('', false, []);
     if (this.snoozeTimer >= 0) clearTimeout(this.snoozeTimer);
@@ -686,6 +692,7 @@ struct TaskListPage {
       this.closeSortMenu();
       return true;
     }
+    if (this.usageOpen) { this.closeUsage(); return true; }
     if (this.newSessionDraftOpen) {
       if (this.draftComposerBack?.()) return true;
       this.newSessionDraftOpen = false;
@@ -693,7 +700,6 @@ struct TaskListPage {
       this.ensureWideSelection();
       return true;
     }
-    if (this.usageOpen) { this.closeUsage(); return true; }
     if (this.listPaneShown()) {
       if (this.openedByBack) return false;
       this.setDrawer(false);
@@ -754,7 +760,9 @@ struct TaskListPage {
     prefs.inboxMode = this.inboxMode;
     prefs.pinnedView = this.pinnedView;
     prefs.pinnedSort = this.pinnedSort;
-    const orders = AppServices.instance.taskListPreferences.read().pinnedOrders;
+    const stored = AppServices.instance.taskListPreferences.read();
+    prefs.lastViewed = stored.lastViewed;
+    const orders = stored.pinnedOrders;
     for (const owner of Object.keys(orders)) {
       if (owner !== this.pinOwner) prefs.pinnedOrders[owner] = orders[owner].slice();
     }
@@ -870,12 +878,49 @@ struct TaskListPage {
     });
   }
 
+  private async restoreLastView(): Promise<void> {
+    const app = AppServices.instance;
+    const epoch = app.auth.sessionEpoch;
+    const generation = this.pageLifecycleGeneration;
+    const current = (): boolean => this.pageActive && this.pageLifecycleGeneration === generation && this.startupPending
+      && app.auth.sessionEpoch === epoch;
+    if (app.client.getStatus() === 'connecting') await app.client.waitUntilOnline(5000);
+    if (!current()) return;
+    const loaded = app.client.getStatus() === 'online' && await this.refreshTaskList(false);
+    if (!current()) return;
+    const owner = app.auth.cacheAccountId;
+    const last = app.taskListPreferences.read().lastViewed.get(owner);
+    if (last && !this.selectedTaskKey() && !this.moduleRequest && !this.usageOpen) {
+      const device = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === last[0] && row.remoteControlEnabled);
+      let session = device ? app.tasks.findSessionById(last[1], last[0]) : undefined;
+      if (!session && device?.online && app.client.getStatus() === 'online') {
+        session = await app.tasks.loadSession(last[0], last[1]);
+        if (!current()) return;
+      }
+      if (session?.status === 'active') {
+        this.setSelectedTask(last[0], last[1], '', undefined, true);
+      } else if ((!device && loaded) || session?.status === 'archived') {
+        app.taskListPreferences.rememberView(owner, '', '');
+      }
+    }
+    this.startupPending = false;
+    this.updateKeyboardAvoidance();
+  }
+
+  private confirmRestoredView(): void {
+    if (!this.passiveRestore) return;
+    this.passiveRestore = false;
+    const app = AppServices.instance;
+    app.taskListPreferences.rememberView(app.auth.cacheAccountId, this.selectedSessionDeviceId, this.selectedSessionId);
+  }
+
   private ensureWideSelection(): void {
+    if (!this.selectedTaskKey()) return;
     if (this.usageOpen) return;
     if (AppServices.instance.taskAccountTransition.active) return;
     if (this.newSessionDraftOpen || this.moduleRequest) return;
-    if (this.selectedTaskKey() && this.entries.some((row: TaskListEntry): boolean =>
-      row.key === this.selectedTaskKey() && row.session.status === 'active')) {
+    const selected = this.entryForKey(this.selectedTaskKey());
+    if (selected && (selected.session.status === 'active' || selected.key === this.searchSelectionKey)) {
       this.rememberSelectedTask();
       return;
     }
@@ -892,23 +937,8 @@ struct TaskListPage {
       this.rememberSelectedTask();
       return;
     }
-    if (this.modeSelectionKey.length > 0 && this.modeSelectionKey === this.selectedTaskKey()
-      && this.entryForKey(this.modeSelectionKey) !== null) return;
-    const scoped = this.activeListEntries();
-    for (let i = 0; i < scoped.length; i++) {
-      if (scoped[i].deviceId === this.selectedSessionDeviceId
-        && scoped[i].session.id === this.selectedSessionId) {
-        this.rememberSelectedTask();
-        return;
-      }
-    }
-    if (scoped.length === 0) {
-      this.selectedSessionDeviceId = '';
-      this.selectedSessionId = '';
-      this.selectedMessageClientId = '';
-      return;
-    }
-    this.setSelectedTask(scoped[0].deviceId, scoped[0].session.id, '');
+    if (selected && this.modeSelectionKey === selected.key) return;
+    this.setSelectedTask('', '', '');
   }
 
   private handleAreaChange(_oldArea: Area, newArea: Area): void {
@@ -1126,6 +1156,10 @@ struct TaskListPage {
       && !this.newSessionDraftOpen && this.moduleRequest === null && !this.usageOpen;
   }
 
+  private drawerOverlayStart(): number {
+    return Math.max(0, this.drawerProgress * this.listPaneWidth() - UI_RADIUS_SHEET_TOP);
+  }
+
   private listPaneHeight(): Length {
     const inset = this.isListSearchInputActive() ? this.splitKeyboardInset() : 0;
     return inset > 0 ? `calc(100% - ${inset}vp)` : '100%';
@@ -1168,7 +1202,7 @@ struct TaskListPage {
   }
 
   private helloVisible(): boolean {
-    return !this.selectedTaskKey() && !this.newSessionDraftOpen && !this.usageOpen && !this.moduleRequest;
+    return !this.startupPending && !this.selectedTaskKey() && !this.newSessionDraftOpen && !this.moduleRequest;
   }
 
   private selectedTaskKey(): string {
@@ -1196,6 +1230,9 @@ struct TaskListPage {
     const epoch = AppServices.instance.auth.sessionEpoch;
     if (epoch === this.residentAccountEpoch) return;
     this.residentAccountEpoch = epoch;
+    this.startupPending = true;
+    this.passiveRestore = false;
+    this.searchSelectionKey = '';
     this.taskMenuKey = '';
     this.titleUnsupportedHosts = new Map();
     this.modeSelectionKey = '';
@@ -1214,6 +1251,7 @@ struct TaskListPage {
     this.selectedSessionId = '';
     this.selectedMessageClientId = '';
     this.cancelTaskSearch();
+    void this.restoreLastView();
     if (AppServices.instance.taskAccountTransition.active) {
       this.selectedDeviceId = '';
       this.taskSearchProjectKeys = [];
@@ -1224,13 +1262,19 @@ struct TaskListPage {
     }
   }
 
-  private setSelectedTask(deviceId: string, sessionId: string, messageClientId: string, visit?: number): void {
+  private setSelectedTask(deviceId: string, sessionId: string, messageClientId: string, visit?: number, passive: boolean = false): void {
     if (AppServices.instance.taskAccountTransition.active) return;
     this.modeSelectionKey = '';
     this.routeSelectionKey = '';
     this.routePresentation = undefined;
     this.closeUsage();
     this.moduleRequest = null;
+    const app = AppServices.instance;
+    this.startupPending = false;
+    this.passiveRestore = passive;
+    this.searchSelectionKey = '';
+    app.tasks.retainedDetailKey = passive ? deviceId + ':' + sessionId : '';
+    if (!passive) app.taskListPreferences.rememberView(app.auth.cacheAccountId, deviceId, sessionId);
     this.selectedSessionDeviceId = deviceId;
     this.selectedSessionId = sessionId;
     this.selectedMessageClientId = messageClientId;
@@ -1257,8 +1301,6 @@ struct TaskListPage {
   private tryOpenUsageCard(): void {
     const target = AppServices.instance.consumeUsageCardTarget();
     if (target === null) return;
-    this.moduleRequest = null;
-    this.newSessionDraftOpen = false;
     this.activeUsageCardId = target.formId;
     this.selectedDeviceId = target.deviceId;
     this.openUsage();
@@ -1397,7 +1439,7 @@ struct TaskListPage {
 
   private openUsage(): void {
     this.moduleRequest = null;
-    this.newSessionDraftOpen = false;
+    this.draftComposerBack?.();
     this.setDrawer(false);
     this.usageOpen = true;
     this.updateKeyboardAvoidance();
@@ -1448,6 +1490,8 @@ struct TaskListPage {
 
     const session = cached ?? result.session;
     this.setSelectedTask(result.deviceId, session.id, result.contentMessageClientId);
+    this.searchSelectionKey = this.selectedTaskKey();
+    AppServices.instance.tasks.retainedDetailKey = this.searchSelectionKey;
     this.persistPreferences();
     this.showSelectedTask();
   }
@@ -1577,6 +1621,7 @@ struct TaskListPage {
     this.closeUsage();
     this.moduleRequest = null;
     this.newSessionDraftDeviceId = this.selectedDeviceId;
+    this.startupPending = false;
     this.newSessionDraftOpen = true;
     this.updateKeyboardAvoidance();
   }
@@ -2777,6 +2822,35 @@ struct TaskListPage {
     return count;
   }
 
+  @Builder
+  draftContent(hello: boolean) {
+    NewSessionPageContent({
+      helloMode: hello,
+      onOpenList: (): void => this.setDrawer(true),
+      registerComposerBack: (handler: (() => boolean) | undefined): void => { this.draftComposerBack = handler; },
+      paneDeviceId: hello ? '' : this.newSessionDraftDeviceId,
+      paneKeyboardInset: this.newSessionKeyboardInset(),
+      paneComposerBottomInset: this.detailComposerBottomInset(),
+      embedded: hello,
+      createdProject: this.draftCreatedProject,
+      onCreateProject: (deviceId: string): void => this.openProjectCreateFromDraft(deviceId),
+      onClose: (): void => {
+        this.newSessionDraftOpen = false;
+        this.updateKeyboardAvoidance();
+        this.ensureWideSelection();
+      },
+      onSessionStarted: (deviceId: string, sessionId: string): void => {
+        this.newSessionDraftOpen = false;
+        this.updateKeyboardAvoidance();
+        this.setSelectedTask(deviceId, sessionId, '');
+        this.showSelectedTask();
+      },
+    })
+      .width('100%').height('100%')
+      .transition(uiRevealTransition())
+      .visibility(this.usageOpen ? Visibility.Hidden : Visibility.Visible)
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column()
@@ -2822,31 +2896,12 @@ struct TaskListPage {
               .zIndex(1)
           }
 
-          if (this.newSessionDraftOpen || this.helloVisible() || (!this.selectedTaskKey() && this.moduleRequest?.create)) {
-            NewSessionPageContent({
-              helloMode: !this.newSessionDraftOpen,
-              onOpenList: (): void => this.setDrawer(true),
-              registerComposerBack: (handler: (() => boolean) | undefined): void => { this.draftComposerBack = handler; },
-              paneDeviceId: this.newSessionDraftOpen ? this.newSessionDraftDeviceId : '',
-              paneKeyboardInset: this.newSessionKeyboardInset(),
-              paneComposerBottomInset: this.detailComposerBottomInset(),
-              embedded: !this.newSessionDraftOpen,
-              createdProject: this.draftCreatedProject,
-              onCreateProject: (deviceId: string): void => this.openProjectCreateFromDraft(deviceId),
-              onClose: (): void => {
-                this.newSessionDraftOpen = false;
-                this.updateKeyboardAvoidance();
-                this.ensureWideSelection();
-              },
-              onSessionStarted: (deviceId: string, sessionId: string): void => {
-                this.newSessionDraftOpen = false;
-                this.updateKeyboardAvoidance();
-                this.setSelectedTask(deviceId, sessionId, '');
-                this.showSelectedTask();
-              },
-            })
-              .width('100%').height('100%')
-              .transition(uiRevealTransition())
+          if (this.newSessionDraftOpen) {
+            this.draftContent(false)
+          } else if (this.helloVisible() || (!this.selectedTaskKey() && this.moduleRequest?.create)) {
+            this.draftContent(true)
+          } else if (this.startupPending && !this.selectedTaskKey() && !this.moduleRequest && !this.usageOpen) {
+            LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
           }
         }
         .width('100%').height('100%')
@@ -2854,6 +2909,7 @@ struct TaskListPage {
         .accessibilityLevel(this.listPaneShown() ? 'no-hide-descendants' : 'auto')
         .onTouch((event: TouchEvent) => {
           if (event.type === TouchType.Down) this.drawerStartX = event.touches[0].x;
+          else DrawerGesture.reserve(event);
         })
         .gesture(PanGesture({ direction: PanDirection.Right })
           .onActionUpdate((event: GestureEvent) => {
@@ -2863,8 +2919,9 @@ struct TaskListPage {
           .onActionCancel(() => this.setDrawer(false)))
         .onGestureJudgeBegin(() => this.newSessionDraftOpen || this.usageOpen || this.moduleRequest ||
           !DrawerGesture.accepts(this.drawerStartX, this.foregroundWidth()) ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
-        Column().height('100%').width(this.foregroundWidth() - this.drawerProgress * this.listPaneWidth())
-          .position({ x: this.drawerProgress * this.listPaneWidth(), y: 0 })
+        Column().height('100%').width(this.foregroundWidth() - this.drawerOverlayStart())
+          .position({ x: this.drawerOverlayStart(), y: 0 })
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .backgroundColor($r('app.color.overlay')).opacity(this.drawerProgress)
           .hitTestBehavior(this.listPaneShown() ? HitTestMode.Default : HitTestMode.None)
           .accessibilityLevel('no')
@@ -2946,9 +3003,9 @@ struct TaskListPage {
         Row({ space: UI_SPACE_INLINE }) {
           Text(this.drawerName().slice(0, 1).toUpperCase())
             .fontColor($r('app.color.text_primary')).fontWeight(FontWeight.Bold)
-            .backgroundColor(surfaceSelectionFill(true)).textAlign(TextAlign.Center)
-            .width(DRAWER_AVATAR).height(DRAWER_AVATAR).borderRadius(UI_RADIUS_PILL)
-          Text(this.drawerName()).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary'))
+            .backgroundColor($r('app.color.bg_chip')).textAlign(TextAlign.Center)
+            .width(DRAWER_AVATAR).height(DRAWER_AVATAR).flexShrink(0).borderRadius(UI_RADIUS_PILL)
+          Text(this.drawerName()).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         }.layoutWeight(1).height(UI_TOUCH_TARGET_MIN).focusable(true).onClick(() => {
           this.setDrawer(false);
@@ -2963,6 +3020,8 @@ struct TaskListPage {
       }.width('100%').padding({ left: LIST_INSET, right: LIST_INSET, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
     }
     .width(this.listPaneWidth()).height(this.listPaneHeight())
+    .visibility(this.listPaneShown() ? Visibility.Visible : Visibility.Hidden)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .attributeModifier(new DrawerSurface())
     .customProperty(UI_GLASS_SCOPE, true)
     .translate({ x: (this.drawerProgress - 1) * this.listPaneWidth() })
@@ -3418,6 +3477,8 @@ struct TaskListPage {
             else this.expandedAuxByPane.delete(pane.key);
             this.updateKeyboardAvoidance();
           },
+          passiveRestore: this.paneSelected(pane) && this.passiveRestore,
+          onReadingInteraction: (): void => this.confirmRestoredView(),
           showListToggle: true,
           onCompactBack: (): void => this.toggleListPane(),
           allowSideBySide: this.paneLayout().allowSideBySide,
@@ -3440,6 +3501,8 @@ struct TaskListPage {
     }
     .width('100%')
     .height('100%')
+    .parallelGesture(TapGesture().onAction(() => this.confirmRestoredView()))
+    .onKeyEvent((): boolean => { this.confirmRestoredView(); return false; })
     .id('home-task-detail')
     .focusable(true)
   }
@@ -3677,7 +3740,7 @@ struct TaskListPage {
   @Builder
   teammateSectionHeader() {
     Row({ space: 8 }) {
-      SymbolGlyph($r('sys.symbol.person_2')).fontSize(20).fontColor([$r('app.color.text_secondary')]).width(24)
+      SymbolGlyph($r('sys.symbol.person_2')).fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')]).width(UI_ICON_SIZE_STANDARD)
       Text(this.v12String('v138_teammates'))
         .accessibilityText(this.v12String('v138_teammates') + ', ' + this.visibleTeammateKeys.length)
         .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
@@ -3694,7 +3757,7 @@ struct TaskListPage {
         .accessibilityLevel('no')
     }
     .width('100%')
-    .constraintSize({ minHeight: 52 })
+    .constraintSize({ minHeight: DRAWER_GROUP_MIN_HEIGHT })
     .padding({ left: LIST_INSET, right: LIST_INSET })
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .accessibilityDescription(this.v12String(this.teammateCompact ? 'home_companion_expand' : 'home_companion_compact'))
@@ -3761,6 +3824,7 @@ struct TaskListPage {
     // 避免长距离滑动松手时直接置顶或归档，所有操作都必须由按钮点击触发。
     List({ scroller: this.projectsScroller }) {
       this.teammateSection()
+      ListItem() { this.projectGroupDivider() }
       if (this.pinnedEntries(category).length > 0) {
           ListItem() {
             Row() {
@@ -3826,7 +3890,6 @@ struct TaskListPage {
     .width('100%')
     .layoutWeight(1)
     .contentEndOffset(UI_SPACE_INLINE)
-    .contentStartOffset(UI_SPACE_PAGE)
     .clip(false)
     .cachedCount(3, true)
     .scrollBar(BarState.Off)
@@ -3912,7 +3975,7 @@ struct TaskListPage {
     if ($$.entries.length > 0) {
       ForEach($$.entries, (entry: TaskListEntry) => {
         ListItem() {
-          this.sessionEntry(entry, false)
+          this.sessionEntry(entry, $$.category === 'dialogues')
         }
         .swipeAction({
           start: {
@@ -4092,10 +4155,11 @@ struct TaskListPage {
   sectionHeader($$: TaskSectionHeaderBinding) {
     Row({ space: 8 }) {
       SymbolGlyph($$.icon)
-        .fontSize(16)
+        .fontSize($$.stateKey ? UI_ICON_SIZE_COMPACT : 16)
+        .width($$.stateKey ? UI_ICON_SIZE_STANDARD : undefined)
         .fontColor([$r('app.color.text_secondary')])
       Text($$.title)
-        .fontSize(UI_FONT_ACTION_SMALL)
+        .fontSize($$.stateKey ? UI_FONT_LIST_TITLE : UI_FONT_ACTION_SMALL)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary'))
         .maxLines(1)
@@ -4107,7 +4171,7 @@ struct TaskListPage {
       this.projectFolderChevron($$.stateKey ?? '')
     }
     .width('100%')
-    .height(44)
+    .constraintSize({ minHeight: $$.stateKey ? DRAWER_GROUP_MIN_HEIGHT : UI_TOUCH_TARGET_MIN })
     .padding({ left: LIST_INSET, right: LIST_INSET })
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .onClick($$.action)
@@ -4262,11 +4326,11 @@ struct TaskListPage {
     const app = AppServices.instance, device = entry.deviceId, id = entry.session.id, scope = app.moduleScope;
     const current = (): boolean => this.pageActive && scope === app.moduleScope;
     const session = app.tasks.findSessionById(id, device) ?? entry.session;
-    const activity = app.tasks.getLiveActivity(id, device);
+    const epoch = app.tasks.incomingEpoch(device, id);
     const pending = this.inboxGroups().find((section: InboxSection): boolean => section.id === 'pending')?.rows ?? [];
     const index = pending.findIndex((row: TaskListEntry): boolean => row.key === entry.key);
     const following = index >= 0 ? pending.slice(index + 1) : [];
-    const advance = this.splitLayoutEnabled() && this.selectedTaskKey() === entry.key;
+    const advance = this.selectedTaskKey() === entry.key;
     const stays = this.taskRightStatusKind(entry) === 'waiting' || snoozeUntil(entry.session) > this.now;
     if (!completes) this.sessionActionBusy = true;
     else if (!stays) uiAnimateState(this.getUIContext(), (): void => { this.completing = this.completing.concat([entry.key]); });
@@ -4278,7 +4342,7 @@ struct TaskListPage {
         await this.offlineInbox.snooze(device, id, until, current);
       } else if (session.pinnedAt || this.follows.has(entry.key) || this.follows.has(session.canonicalDeviceId + ':' + id)
         || (session.orcaRole === 'lead' && await this.offlineInbox.leadBound(device, id, current))) {
-        await this.offlineInbox.markRead(device, id, session, current, () => activity === app.tasks.getLiveActivity(id, device));
+        await this.offlineInbox.markRead(device, id, session, current, epoch);
       } else {
         const patch = new SessionMetaPatch(); patch.status = 'archived'; patch.pinnedAt = null;
         if (!current() || !await this.commitSessionPatch(entry, patch)) return;
@@ -4286,7 +4350,7 @@ struct TaskListPage {
       }
       done = true;
       const next = following.find((row: TaskListEntry): boolean => !this.completing.includes(row.key));
-      if (current() && advance && next && completes && !stays) this.setSelectedTask(next.deviceId, next.session.id, '');
+      if (current() && advance && next && completes && !stays) this.setSelectedTask(next.deviceId, next.session.id, '', undefined, true);
     } catch (err) {
       if (current() && completes && inboxActivityChanged(err as Error)) {
         void app.tasks.loadSessions(device);

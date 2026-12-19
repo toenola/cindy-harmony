@@ -170,7 +170,9 @@ export function surfaceContentOpacity(enabled: boolean): number {
 export class DrawerSurface implements AttributeModifier<CommonAttribute> {
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius({ topRight: UI_RADIUS_SHEET_TOP, bottomRight: UI_RADIUS_SHEET_TOP });
-    target.backgroundEffect(glassBackdrop(true));
+    target.backgroundEffect({ radius: UI_GLASS_BLUR_RADIUS, saturation: UI_GLASS_SATURATION,
+      color: $r('app.color.glass_l1_float_tint') });
+    target.shadow(glassSurfaceShadow(false));
     target.border({ width: { right: GLASS_RIM_WIDTH }, color: glassRim(false) });
     target.clip(true);
   }

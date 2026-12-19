@@ -137,22 +137,41 @@ export class ChatStore {
     const task = run().finally((): void => { if (this.summaryTask === task) this.summaryTask = null; });
     this.summaryTask = task; return task;
   }
-  private companionClearTimes: Map<string, number> = new Map();
+  private companionClearTime: number = 0;
+
+  private openRoomPage(page: ChatRoomPage, generation: number, nav: number): void {
+    const peer = page.snapshot.room.kind === 'direct' ? page.snapshot.members.find((member: ChatMember): boolean =>
+      member.kind === 'bot' && !member.assistant && member.ownerActorId === this.me?.actor.id) : undefined;
+    this.companionClearTime = peer ? this.api.cachedClearBoundary(peer.id) : 0;
+    this.applyClearBoundary(page);
+    this.page = page;
+    if (this.history) this.acceptSummary(page.snapshot);
+    if (!peer) return;
+    void this.api.companionClearBoundary(peer.id).then((boundary: number): void => {
+      if (!this.current(generation) || nav !== this.navigation || !this.page || boundary <= this.companionClearTime) return;
+      this.companionClearTime = boundary;
+      this.applyClearBoundary(this.page);
+      this.notify();
+    });
+  }
+
+  private applyClearBoundary(page: ChatRoomPage): void {
+    if (!this.companionClearTime) return;
+    const visible = page.messages.filter((row: ChatMessage): boolean => !(Date.parse(row.createdAt) <= this.companionClearTime));
+    if (visible.length < page.messages.length) {
+      page.before = null;
+      page.messages = visible;
+    }
+  }
 
   timelineMessages(): ChatMessage[] {
-    if (!this.page) return [];
-    const boundary = this.companionClearTimes.get(this.page.snapshot.room.id);
-    if (!boundary) return this.page.messages.slice();
-    return this.page.messages.filter((row: ChatMessage): boolean => !(Date.parse(row.createdAt) <= boundary));
+    return this.page?.messages.slice() ?? [];
   }
 
   async openCompanion(actor: ChatActor): Promise<void> {
     if (this.me?.capabilities?.['companionHome'] !== true || !this.actors.some((a: ChatActor): boolean => a.id === actor.id)) throw new Error('UNSUPPORTED_OPERATION');
     const g = this.generation; const room = await this.api.companionRoom(actor.id, actor.name);
     if (!this.current(g)) return;
-    const boundary = await this.api.companionClearBoundary(actor.id);
-    if (!this.current(g)) return;
-    this.companionClearTimes.set(room, boundary);
     await this.open(room);
   }
   private mergeListState(row: ChatListState): void {
@@ -231,20 +250,21 @@ export class ChatStore {
     try {
       if (this.history) {
         const cached = await this.history.page(room, thread, '', true);
-        if (!this.current(g) || nav !== this.navigation) return; this.page = cached; this.acceptSummary(cached.snapshot); return;
+        if (!this.current(g) || nav !== this.navigation) return;
+        this.openRoomPage(cached, g, nav); return;
       }
       const snapshot = await this.api.snapshot(room);
       if (!this.current(g) || nav !== this.navigation) return;
       const messages = await this.api.messages(room, thread);
       if (!this.current(g) || nav !== this.navigation) return;
-      this.page = { snapshot, messages: mergeChatMessages([], messages), threadRootId: thread,
-        before: messages.length === 100 ? messages[messages.length - 1].seq : null };
+      this.openRoomPage({ snapshot, messages: mergeChatMessages([], messages), threadRootId: thread,
+        before: messages.length === 100 ? messages[messages.length - 1].seq : null }, g, nav);
     } catch (e) {
       if (this.current(g) && nav === this.navigation) {
         this.error = chatError(e);
         if (this.history && !(e instanceof ChatHttpError && e.status >= 400 && e.status < 500)) {
           const offline = await this.history.offline(room, thread);
-          if (this.current(g) && nav === this.navigation) this.page = offline;
+          if (offline && this.current(g) && nav === this.navigation) this.openRoomPage(offline, g, nav);
         }
       }
     }
@@ -260,13 +280,13 @@ export class ChatStore {
           const next = await this.history.page(room, page.threadRootId, '', true);
           if (!this.current(g) || nav !== this.navigation) return;
           if (next.historyGeneration === page.historyGeneration) { const length = next.messages.length; next.messages = mergeChatMessages(page.messages, this.history.messages(room).filter((m: ChatMessage): boolean => (m.threadRootId ?? '') === page.threadRootId)); if (page.messages.length > length) next.before = page.before; }
-          this.page = next; this.acceptSummary(next.snapshot); this.error = ''; this.notify(); return;
+          this.applyClearBoundary(next); this.page = next; this.acceptSummary(next.snapshot); this.error = ''; this.notify(); return;
         }
         const snapshot = await this.api.snapshot(room);
         if (!this.current(g) || nav !== this.navigation) return;
         const messages = await this.api.messages(room, page.threadRootId);
         if (!this.current(g) || nav !== this.navigation) return;
-        page.snapshot = snapshot; page.messages = mergeChatMessages(page.messages, messages); this.error = ''; this.notify();
+        page.snapshot = snapshot; page.messages = mergeChatMessages(page.messages, messages); this.applyClearBoundary(page); this.error = ''; this.notify();
       } catch (e) {
         if (!this.current(g) || nav !== this.navigation) return;
         this.error = chatError(e);
@@ -283,7 +303,8 @@ export class ChatStore {
       const rows = loaded?.messages ?? await this.api.messages(page.snapshot.room.id, page.threadRootId, before);
       if (!this.current(g) || nav !== this.navigation) return;
       page.messages = mergeChatMessages(page.messages, rows);
-      page.before = loaded ? loaded.before : rows.length === 100 ? rows[rows.length - 1].seq : null; this.notify();
+      page.before = loaded ? loaded.before : rows.length === 100 ? rows[rows.length - 1].seq : null;
+      this.applyClearBoundary(page); this.notify();
     });
   }
   /** Persist EXACT bytes before sending. onEnqueued transfers the immutable draft
@@ -451,6 +472,7 @@ export class ChatStore {
     if (!this.current(g) || nav !== this.navigation) return;
     const saved = await this.api.message(page.snapshot.room.id, message);
     if (!this.current(g) || nav !== this.navigation) return;
+    if (Date.parse(saved.createdAt) <= this.companionClearTime) return;
     page.messages = mergeChatMessages(page.messages, [saved]); this.notify();
   }
   /** Managers are reselected from a NEW authorized snapshot before each write. */
@@ -595,7 +617,7 @@ export class ChatStore {
     if (this.topicsVisible) {
       for (const message of history.messages(room)) this.noteLatestReply(message);
     }
-    this.page = next; this.acceptSummary(next.snapshot); this.notify();
+    this.applyClearBoundary(next); this.page = next; this.acceptSummary(next.snapshot); this.notify();
   }
   topicText(root: ChatMessage, running: string): string {
     const latest = this.latestReplies.get(root.id);
@@ -812,6 +834,7 @@ export class ChatStore {
       if (this.navigation !== nav + 1) return '';
     }
     if (!this.page || this.page.snapshot.room.id !== room || this.page.threadRootId !== thread) return '';
+    if (Date.parse(fresh.createdAt) <= this.companionClearTime) throw new Error('MESSAGE_UNAVAILABLE');
     this.page.messages = mergeChatMessages(this.page.messages, [fresh]);
     if (unread) this.unreadMentions.add(message.id);
     this.locatedTail = this.page.messages[this.page.messages.length - 1].seq;

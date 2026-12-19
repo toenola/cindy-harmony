@@ -44,7 +44,7 @@ import { UiActionButton, UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { HELLO_LOGO } from '../components/common/UiSurfaceTokens';
-import { UI_FONT_BODY, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_RADIUS_PILL, UI_SPACE_PAGE, UI_FONT_TITLE_L, UI_RADIUS_CONTAINER, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
+import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_RADIUS_PILL, UI_SPACE_PAGE, UI_FONT_TITLE_L, UI_RADIUS_CONTAINER, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { pickerEngines } from '../core/plugin-engines/HostPluginPicker';
@@ -517,8 +517,7 @@ export struct NewSessionPageContent {
     if (!context || !current()) return;
     const original = this.input;
     const revision = this.newSessionInputRevision;
-    const images = this.composerImages;
-    const files = this.composerFiles;
+    const originalAttachments = VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
     let changed = false;
     const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
     const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
@@ -555,7 +554,7 @@ export struct NewSessionPageContent {
         if (send && !changed && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
       }, (text: string): void => {
         changed = this.input !== original || revision !== this.newSessionInputRevision
-          || images !== this.composerImages || files !== this.composerFiles;
+          || originalAttachments !== VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
         const replacement = changed ? VoiceDraftRange.appendTo(this.input) : range;
         const beforeVoiceInsert = this.input;
         const result = replacement.insert(text);
@@ -2137,7 +2136,6 @@ export struct NewSessionPageContent {
   }
 
   private canSend(): boolean {
-    if (this.collabDraft && !this.collabAllowed) return false;
     if (this.creating || !this.incomingRestored || this.incomingBusy || this.incomingBlocked || !this.incomingDraftMatchesTarget() || this.pickingImages || this.pickingFiles) return false;
     const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
     const plugin = this.selectedPickerPlugin();
@@ -2175,9 +2173,8 @@ export struct NewSessionPageContent {
   }
 
   private resetRuntimeDefaults(): void {
-    if (this.error === harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_required')) {
-      this.error = '';
-    }
+    if (this.error && ['v132_model_required', 'v132_model_reselection_required', 'v131_catalog_retry', 'v132_defaults_loading']
+      .some((key: string): boolean => this.error === harmonyV12String(this.getUIContext().getHostContext(), key))) this.error = '';
     this.model = '';
     this.providerId = '';
     this.agentDeviceId = '';
@@ -3559,7 +3556,7 @@ export struct NewSessionPageContent {
     params.attachments = attachments;
     params.session = this.buildOptimisticSession(sessionId, text, readyImages, readyFiles);
     params.createOptions = this.createOptions(sessionId);
-    if (this.collabAllowed && this.collabDraft) {
+    if (this.collabDraft) {
       params.orcaEnable = workerCreateArgs(new OrcaWorkerEntry(), this.collabDraft, [])[1] as Record<string, Object>;
     }
     if (pluginChosen && plugin !== undefined) {
@@ -4075,22 +4072,22 @@ export struct NewSessionPageContent {
   @Builder
   worktreeOptions() {
     Column() {
-      Flex({ direction: this.helloMode ? FlexDirection.Row : FlexDirection.Column, wrap: FlexWrap.Wrap }) {
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
         Button() {
           this.optionLabel($r('sys.symbol.computer'), this.devices.find((row: PresenceSnapshot): boolean =>
             row.deviceId === this.selectedDeviceId)?.deviceName || this.selectedDeviceId.slice(0, 8) || this.taskCopy('v143_ui_usage_scope'))
         }.type(ButtonType.Normal).height(UI_TOUCH_TARGET_MIN).padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
           .borderRadius(UI_RADIUS_PILL).margin({ right: UI_SPACE_INLINE })
-          .backgroundColor(this.helloMode ? $r('app.color.composer_dock_capsule') : Color.Transparent).enabled(!this.creating && !this.incomingBusy && this.incomingDelivery === null)
+          .backgroundColor($r('app.color.bg_chip')).enabled(!this.creating && !this.incomingBusy && this.incomingDelivery === null)
           .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('device'))
         Button() {
           this.optionLabel($r('sys.symbol.folder'), this.workspaceKind === 'dialogue'
             ? this.taskCopy('v138_chats') : this.projectDisplayTitle(this.workingDir, this.projectAliasRevision))
         }.type(ButtonType.Normal).height(UI_TOUCH_TARGET_MIN).padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
           .borderRadius(UI_RADIUS_PILL).margin({ right: UI_SPACE_INLINE })
-          .backgroundColor(this.helloMode ? $r('app.color.composer_dock_capsule') : Color.Transparent).enabled(!this.creating)
+          .backgroundColor($r('app.color.bg_chip')).enabled(!this.creating)
           .clickEffect(UI_CLICK_EFFECT).onClick(() => this.openLocalPicker('workspace'))
-      }.width('100%').height('auto')
+      }.width('100%')
       if (this.workspaceKind === 'project' && this.worktreeTarget.supported) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
           Button() {
@@ -4133,7 +4130,8 @@ export struct NewSessionPageContent {
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         }
       }
-    }.width('100%').constraintSize({ maxWidth: 720 }).padding({ left: 12, right: 12, bottom: 2 })
+    }.width('100%').constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
+      .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, bottom: UI_SPACE_TIGHT })
       .alignItems(HorizontalAlign.Start)
   }
 
@@ -4177,6 +4175,7 @@ export struct NewSessionPageContent {
             this.localPickerRow(row.deviceName || row.deviceId, $r('sys.symbol.computer'),
               row.deviceId === this.selectedDeviceId, (): void => {
                 this.deviceMenuOpen = false;
+                if (row.deviceId !== this.selectedDeviceId) this.error = '';
                 AppServices.instance.newSessionPreferences.rememberDevice(row.deviceId);
                 this.refreshDevices(row.deviceId);
               })
@@ -5076,7 +5075,8 @@ export struct NewSessionPageContent {
           .width('100%')
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .padding({ left: 12, right: 12 })
+          .constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
+          .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
       }
       if (this.incomingBlocked && !this.incomingBusy && !this.creating) {
         Button(harmonyV12String(this.getUIContext().getHostContext(), 'incoming_share_resume'))

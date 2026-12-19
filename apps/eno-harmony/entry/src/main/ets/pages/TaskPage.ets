@@ -846,6 +846,8 @@ export struct TaskPageContent {
   private afterVoiceInsert?: () => void;
   private focusFullScreenInput: boolean = false;
   @Prop panelRunning: boolean = false;
+  @Prop @Watch('syncTaskRead') passiveRestore: boolean = false;
+  onReadingInteraction?: () => void;
   @Prop showListToggle: boolean = false;
   onPanel?: () => void;
   onFolder?: (device: string, root: string, path: string, file: string) => void;
@@ -1161,7 +1163,7 @@ export struct TaskPageContent {
 
   private syncTaskRead(): void {
     const app = AppServices.instance;
-    const ready = !app.tasks.unreadHeld(this.deviceId, this.sessionId)
+    const ready = !this.passiveRestore && !app.tasks.unreadHeld(this.deviceId, this.sessionId)
       && this.isCurrentPageLifecycle(this.pageLifecycleGeneration) && this.detailMounted && app.appInForeground
       && this.paneAccountEpoch === app.auth.sessionEpoch && this.sessionOpenResolved && !this.loadFailed
       && !this.deviceDisabled && this.readMessageListMounted && this.items.length > 0
@@ -1803,8 +1805,7 @@ export struct TaskPageContent {
     if (!context || !current()) return;
     const original = this.input;
     const revision = this.composerInputRevision;
-    const images = this.composerImages;
-    const files = this.composerFiles;
+    const originalAttachments = VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
     let changed = false;
     const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
     const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
@@ -1847,7 +1848,7 @@ export struct TaskPageContent {
         }
       }, (text: string): void => {
         changed = this.input !== original || revision !== this.composerInputRevision
-          || images !== this.composerImages || files !== this.composerFiles;
+          || originalAttachments !== VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
         const replacement = changed ? VoiceDraftRange.appendTo(this.input) : range;
         const beforeVoiceInsert = this.input;
         const result = replacement.insert(text);
@@ -2650,6 +2651,7 @@ export struct TaskPageContent {
 
   private handleReadingScroll(state: ScrollState, source: ScrollSource): void {
     if (state !== ScrollState.Idle && source !== ScrollSource.SCROLLER && source !== ScrollSource.SCROLLER_ANIMATION) {
+      if (this.passiveRestore) this.onReadingInteraction?.();
       this.readingPosition.anchor = '';
       this.openingAtBottom = false;
       this.widthAnchorPending = false;
@@ -19815,6 +19817,8 @@ export struct OrcaTaskDetail {
   registerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
   @Prop @Watch('restoreSplitPresentation') initialPresentation?: TaskSplitDetailPresentation;
   registerSplitDetail?: (detail: OrcaTaskDetail | undefined) => void;
+  @Prop passiveRestore: boolean = false;
+  onReadingInteraction?: () => void;
   @Prop showListToggle: boolean = false;
   @State private folder: FolderTarget = new FolderTarget();
   @State private rootPath: string = '';
@@ -20761,6 +20765,7 @@ export struct OrcaTaskDetail {
       fullScreenInput: this.aux.content === 'composer',
       onOpenFullScreen: (): void => this.setAux(new TaskAuxPaneState('composer')),
       onFullScreenSent: (): void => this.setAux(new TaskAuxPaneState(), false),
+      passiveRestore: this.passiveRestore, onReadingInteraction: this.onReadingInteraction,
       showListToggle: this.showListToggle, onPanel: (): void => this.togglePanel(),
       onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
       onPartnerScope: (owner: string, bot: string): void => { void this.syncPartnerScope(owner, bot); },

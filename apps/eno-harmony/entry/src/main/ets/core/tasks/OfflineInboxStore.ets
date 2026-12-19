@@ -108,13 +108,13 @@ export class OfflineInboxStore {
     const fields: Record<string, Object> = { 'snoozedUntil': readStr(updated, 'snoozedUntil'), 'snoozedAt': readStr(updated, 'snoozedAt') };
     if (current()) app.tasks.applyHomePatch(device, id, fields);
   }
-  async markRead(device: string, id: string, session: Object, current: () => boolean, sameTurn: () => boolean): Promise<void> {
+  async markRead(device: string, id: string, session: Object, current: () => boolean, epoch: number): Promise<void> {
     const app = AppServices.instance, raw = recordOrEmpty(session);
     const activity = app.tasks.getLiveActivity(id, device);
     const token = activity?.phase === 'completed' ? activity.completionToken : '';
     const check = (): boolean => {
       if (!current()) return false;
-      if (!sameTurn()) throw new Error('[PRECONDITION_FAILED] Inbox activity changed before completion');
+      if (app.tasks.incomingEpoch(device, id) !== epoch) throw new Error('[PRECONDITION_FAILED] Inbox activity changed before completion');
       return true;
     };
     if (!check()) return;
@@ -154,7 +154,7 @@ export class OfflineInboxStore {
     const app = AppServices.instance, device = row.deviceId, id = row.sessionId;
     const invoke = (channel: string, args: Object[]): Promise<Object | undefined> =>
       app.invokeOwnedModule(device, channel, args, undefined, current);
-    const activity = app.tasks.getLiveActivity(id, device);
+    const epoch = app.tasks.incomingEpoch(device, id);
     const fresh = recordOrEmpty(await invoke('local-db:sessions:get', [id]));
     if (!current()) return '';
     const decision = evaluateOfflineInboxIntentReplay(row, typeof fresh['id'] === 'string' ? fresh : null,
@@ -165,7 +165,7 @@ export class OfflineInboxStore {
       await this.snooze(device, id, row.snoozedUntil ?? null, current); return '';
     }
     if (fresh['pinnedAt'] != null || await this.binding(device, id, current)) {
-      await this.markRead(device, id, fresh, current, () => activity === app.tasks.getLiveActivity(id, device)); return '';
+      await this.markRead(device, id, fresh, current, epoch); return '';
     }
     const request: Record<string, Object> = { 'action': 'state', 'sessionId': id };
     try {

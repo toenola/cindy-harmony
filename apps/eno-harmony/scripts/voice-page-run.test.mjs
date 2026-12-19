@@ -290,7 +290,7 @@ for (const pageName of ['NewSessionPage', 'TaskPage']) {
       const page = new Page()
       const sent = []
       Object.assign(page, {
-        voiceRun: new VoicePageRun(), paneActive: true, pageActive: true, voicePageVisible: true, input: 'draft',
+        voiceRun: new VoicePageRun(), paneActive: true, pageActive: true, voicePageVisible: true, input: 'draft', composerImages: [], composerFiles: [],
         presentationScope: () => ({}), isCurrentPresentationScope: () => true, getUIContext: () => ({getHostContext: () => ({})}),
         voiceLearningCurrent: () => true, projectVoiceState() {}, expandComposerForEditing() {},
         applyNewSessionInput(text) { this.input = text }, applyComposerTextChange(text) { this.input = text },
@@ -305,6 +305,16 @@ for (const pageName of ['NewSessionPage', 'TaskPage']) {
       assert.equal(page.input, 'draft final')
       assert.equal(page.voiceDictation, true)
       assert.deepEqual(sent, allowed ? ['draft final'] : [])
+      service = new MemoryVoiceService()
+      const uploading = Object.assign(new Page(), page, { voiceRun: new VoicePageRun(), input: 'left right',
+        voiceStartText: 'left right', voiceSelectionStart: 5, voiceSelectionEnd: 5,
+        composerImages: [{localId:'image'}], composerFiles: [{localId:'file'}] })
+      uploading.startComposerVoice()
+      uploading.voiceRun.stop()
+      uploading.composerImages = [{localId:'image', progress: 0.8}]
+      uploading.composerFiles = [{localId:'file', status: 'ready'}]
+      service.options.get(1).onInsert(1, 'final')
+      assert.equal(uploading.input, 'left final right')
       service = new MemoryVoiceService()
       const edited = Object.assign(new Page(), page, { voiceRun: new VoicePageRun(), input: 'before' })
       edited.startComposerVoice()
