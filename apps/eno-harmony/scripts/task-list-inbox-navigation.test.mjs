@@ -34,7 +34,7 @@ test('inbox and drawer preserve the current search and expanded groups while the
 })
 
 test('back dismisses a manually opened drawer, reopens from Hello, then yields to the system', () => {
-  const page = Object.assign(new Page(), { moduleRequest: null, selectedTaskKey: () => '', getUIContext() {} })
+  const page = Object.assign(new Page(), { draftHost: {}, moduleRequest: null, selectedTaskKey: () => '', getUIContext() {} })
   assert.equal(page.helloVisible(), true)
   page.setDrawer(true)
   assert.deepEqual([page.onBackPress(), page.listPaneShown()], [true, false])
@@ -87,7 +87,7 @@ test('refreshing the recent page keeps the selected older search hit and its mes
   }).join('\n')
   for (const status of ['active', 'archived']) {
     const tasks = new Tasks()
-    const recent = [{id:'recent',status:'active',updatedAt:'2026'}]
+    const recent = Array.from({length:200}, (_,i)=>({id:i ? 'row'+i : 'recent',status:'active',updatedAt:'2026'}))
     tasks.client = {connectionIdentity:()=>1,invoke:async()=>({payload:{ok:true,result:recent}})}
     tasks.refreshActiveSessions = async () => {}
     const app = {tasks,auth:{},taskListPreferences:{rememberView(){}},taskAccountTransition:{active:false},client:{hasScopedPeer:()=>false}}
@@ -105,7 +105,7 @@ test('refreshing the recent page keeps the selected older search hit and its mes
     assert.deepEqual([page.selectedTaskKey(), page.selectedMessageClientId, page.helloVisible()], ['pc:old','hit',false])
     page.setSelectedTask('pc','recent','')
     await refresh()
-    assert.deepEqual(tasks.getSessions('pc').map(row=>row.id),['recent'])
+    assert.deepEqual(tasks.getSessions('pc').map(row=>row.id),recent.map(row=>row.id))
     assert.equal(page.selectedTaskKey(),'pc:recent')
   }
 })
@@ -174,7 +174,7 @@ function homeStartup() {
     'confirmRestoredView','helloVisible','openNewSession','openUsage','closeUsage'].map(name=>extract(source,name))
   const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains',stripTypeScriptTypes('class Home {' +
     methods.join('\n')+extract(read('pages/TaskPage'),'syncTaskRead')+'}')+';return Home')({instance:app},()=>1,()=>false)
-  const page = Object.assign(new Home(), {pageActive:true,startupPending:true,selectedSessionDeviceId:'',selectedSessionId:'',
+  const page = Object.assign(new Home(), {draftHost:{},pageActive:true,startupPending:true,selectedSessionDeviceId:'',selectedSessionId:'',
     devices:[{deviceId:'B',remoteControlEnabled:true,online:true}],moduleRequest:null,teammateSessionKeys:new Set(),
     entries:['first','last'].map(id=>({key:'B:'+id,session:{id,status:'active'}})),refreshTaskList:async()=>true,
     updateKeyboardAvoidance(){},rememberSelectedTask(){},setDrawer(){}})
@@ -240,4 +240,96 @@ test('Hello to new draft follows the drawer computer and a late restoration cann
   form.helloMode=true
   resolve.call(form,{},()=> 'A')
   assert.equal(form.routeDeviceId,'')
+})
+
+
+test('stopped startup keeps the placeholder until the snapshot and connection arrive', async () => {
+  const {page,app,prefs}=homeStartup()
+  prefs.rememberView('user','B','last')
+  const devices=page.devices, entries=page.entries
+  page.devices=[]
+  page.entries=[]
+  let status='stopped', notify
+  app.client.getStatus=()=>status
+  app.onStatus=fn=>{notify=fn;return ()=>{notify=null}}
+  const opening=page.restoreLastView()
+  await Promise.resolve()
+  assert.equal(page.helloVisible(),false)
+  const snapshot=Promise.withResolvers()
+  app.taskListSnapshotReady=snapshot.promise
+  status='online'
+  notify(status)
+  await new Promise(setImmediate)
+  assert.equal(page.helloVisible(),false)
+  page.devices=devices
+  page.entries=entries
+  snapshot.resolve()
+  await opening
+  assert.equal(page.selectedTaskKey(),'B:last')
+  page.entries=[]
+  page.ensureWideSelection()
+  assert.equal(page.helloVisible(),true)
+  assert.deepEqual(prefs.read().lastViewed.get('user'),['B','last'])
+})
+
+test('a full authoritative list drops a missing selected task and a confirmed archive replaces the active row', async () => {
+  for(const result of [[],[{id:'last',status:'archived',updatedAt:'2026'}]]) {
+    const {page,app,prefs}=homeStartup()
+    const tasks=app.tasks=new Tasks()
+    tasks.upsertSession('B',{id:'last',status:'active',updatedAt:'2025'})
+    tasks.client={connectionIdentity:()=>1,invoke:async()=>({payload:{ok:true,result}})}
+    tasks.refreshActiveSessions=async()=>{}
+    prefs.rememberView('user','B','last')
+    await page.restoreLastView()
+    assert.equal(page.selectedTaskKey(),'B:last')
+    assert.equal(await tasks.loadSessions('B'),true)
+    page.entries=tasks.getSessions('B').map(session=>({session,key:'B:'+session.id}))
+    page.ensureWideSelection()
+    assert.equal(page.helloVisible(),true)
+  }
+})
+
+test('a retiring Hello composer cannot unregister its replacement or lose its device attachments', () => {
+  const {read}=homeStartup()
+  const src=read('pages/NewSessionPage')
+  const host=src.slice(src.indexOf('class DraftComposerHost'),src.indexOf('@Component\nexport struct NewSessionPageContent'))
+  const methods=src.slice(src.indexOf('  private parkDraftAttachments('),src.indexOf('  private disposeUnsentAttachments('))
+  const tray=read('core/attachments/NewSessionAttachments')
+  const {Host,Editor}=Function(stripTypeScriptTypes(tray.slice(tray.indexOf('class NewSessionAttachments {'),tray.indexOf('  transferIds('))+'}\n'+host+'class Editor {'+methods+'}')+';return {Host:DraftComposerHost,Editor}')()
+  const composerHost=new Host()
+  const editor=device=>Object.assign(new Editor(),{composerHost,selectedDeviceId:device,composerImages:[],fileQueue:{files:[],swapTray(files){this.files=files}}})
+  const hello=editor('A'), draft=editor('B')
+  hello.composerImages=[{localId:'photo'}]
+  hello.fileQueue.files=[{localId:'document'}]
+  const exit=composerHost.register(()=>false,()=>hello.parkDraftAttachments())
+  composerHost.park()
+  const leave=composerHost.register(()=>true,()=>draft.parkDraftAttachments())
+  exit()
+  assert.equal(composerHost.back(),true)
+  draft.takeDraftAttachments('B')
+  assert.deepEqual(draft.composerImages,[])
+  const returned=editor('A')
+  returned.takeDraftAttachments('A')
+  assert.deepEqual(returned.composerImages,hello.composerImages)
+  assert.deepEqual(returned.fileQueue.files,hello.fileQueue.files)
+  leave()
+  assert.equal(composerHost.back,undefined)
+})
+
+
+test('only a confirmed missing or deleted detail clears the matching account history', async () => {
+  for (const code of ['NOT_FOUND','deleted','TIMEOUT']) {
+    const {read,prefs,app,page}=homeStartup()
+    const services=read('core/AppServices')
+    const bind=services.slice(services.indexOf('    this.tasks.onSessionUnavailable ='),services.indexOf('    this.tasks.flushArchivedSnapshot ='))
+    const tasks=app.tasks=new Tasks()
+    Function(stripTypeScriptTypes(bind)).call(app)
+    prefs.rememberView('user','B','last')
+    prefs.rememberView('another','B','last')
+    tasks.client={invoke:async()=>({payload:code==='deleted' ? {ok:true,result:{id:'last',status:code}} : {ok:false,error:{code}}})}
+    await page.restoreLastView()
+    assert.equal(page.helloVisible(),true)
+    assert.equal(prefs.read().lastViewed.has('user'),code==='TIMEOUT')
+    assert.deepEqual(prefs.read().lastViewed.get('another'),['B','last'])
+  }
 })

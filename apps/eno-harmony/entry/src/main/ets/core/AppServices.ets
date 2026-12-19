@@ -462,6 +462,11 @@ export class AppServices {
       (): string => JSON.stringify([this.auth.sessionEpoch, this.auth.cacheAccountId]));
     this.remoteAgentCatalogs.attach(this.client, (deviceId: string) => this.openLink(deviceId),
       (): string => this.catalogOwnerScope);
+    this.tasks.onSessionUnavailable = (device: string, session: string): void => {
+      const owner = this.auth.cacheAccountId;
+      const last = this.taskListPreferences.read().lastViewed.get(owner);
+      if (last && last[0] === device && last[1] === session) this.taskListPreferences.rememberView(owner, '', '');
+    };
     this.tasks.flushArchivedSnapshot = (): Promise<void> => this.taskListSnapshot.flush();
     this.tasks.onChanged((snapshotChanged: boolean) => {
       this.syncSessionSubscriptions();
@@ -1073,7 +1078,14 @@ export class AppServices {
   }
 
   /** 登录态确认后、网络握手前恢复可丢弃的任务列表首屏快照。 */
-  async restoreTaskListSnapshot(): Promise<void> {
+  taskListSnapshotReady: Promise<void> = Promise.resolve();
+
+  restoreTaskListSnapshot(): Promise<void> {
+    this.taskListSnapshotReady = this.hydrateTaskListSnapshot();
+    return this.taskListSnapshotReady;
+  }
+
+  private async hydrateTaskListSnapshot(): Promise<void> {
     const epoch = this.auth.sessionEpoch;
     const accountId = this.auth.cacheAccountId;
     // A stored custom route that cannot be read must still allow Settings to open; never connect officially.

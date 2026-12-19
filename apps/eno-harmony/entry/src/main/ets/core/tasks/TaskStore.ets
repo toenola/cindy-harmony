@@ -49,6 +49,7 @@ export class TaskStore {
   messageSourceDirectoryLoaded: boolean = false;
   private sessionsByDevice: Map<string, RemoteSession[]> = new Map();
   retainedDetailKey: string = '';
+  onSessionUnavailable?: (deviceId: string, sessionId: string) => void;
   private botSessionDetails: Map<string, Map<string, RemoteSession>> = new Map();
   private sessionLoadRevisions: Map<string, number> = new Map();
   /** 同一设备的列表恢复 single-flight；代次仍负责拒绝清理后的旧结果。 */
@@ -555,6 +556,7 @@ export class TaskStore {
       this.removeSession(deviceId, session.id);
       return;
     }
+    if (session.status === 'archived') this.onSessionUnavailable?.(deviceId, session.id);
     this.reconcileErrorTurn(deviceId, session);
     const list = this.sessionsByDevice.get(deviceId) ?? [];
     for (let i = 0; i < list.length; i++) {
@@ -602,7 +604,8 @@ export class TaskStore {
       opts.channel = DlChannels.SESSIONS_LIST;
       const includePinned: Record<string, Object> = {};
       includePinned['includePinned'] = true;
-      opts.args = [200, 'all', includePinned];
+      const limit = 200;
+      opts.args = [limit, 'all', includePinned];
       const env = await client.invoke(deviceId, opts);
       if (stateGeneration !== this.stateGeneration
         || client.connectionIdentity(deviceId) !== connection
@@ -616,14 +619,18 @@ export class TaskStore {
       if (!Array.isArray(result)) return false;
       const sessions = this.parseSessionList(result);
       const previous = this.sessionsByDevice.get(deviceId) ?? [];
+      const cutoff = sessions[limit - 1]?.updatedAt;
       const retainedById = new Map<string, RemoteSession>();
       for (let i = 0; i < previous.length; i++) {
-        if (previous[i].pendingLocalCreation || this.retainedDetailKey === deviceId + ':' + previous[i].id
-          || (previous[i].source === 'side-chat' && !previous[i].sideChatPromoted)) {
-          retainedById.set(previous[i].id, previous[i]);
+        const row = previous[i];
+        const outsideWindow = cutoff && row.updatedAt && row.updatedAt < cutoff && !row.pinnedAt
+          && this.retainedDetailKey === deviceId + ':' + row.id;
+        if (row.pendingLocalCreation || outsideWindow || (row.source === 'side-chat' && !row.sideChatPromoted)) {
+          retainedById.set(row.id, row);
         }
       }
       for (let i = 0; i < sessions.length; i++) {
+        if (sessions[i].status === 'archived') this.onSessionUnavailable?.(deviceId, sessions[i].id);
         sessions[i].title = this.pendingTitles.get(deviceId)?.get(sessions[i].id) ?? sessions[i].title;
         if (retainedById.has(sessions[i].id)) {
           const preview = retainedById.get(sessions[i].id);
@@ -714,6 +721,8 @@ export class TaskStore {
       }
       return session;
     } catch (_error) {
+      if ((_error as Error).message.startsWith('[NOT_FOUND]') && stateGeneration === this.stateGeneration
+        && revision === (this.sessionLoadRevisions.get(deviceId) ?? 0)) this.removeSession(deviceId, sessionId);
       if (expectedSource === 'bot') hilog.debug(0, 'CindyCompanionPerf', 'open_metadata_discard invoke_failed');
       // 搜索结果仍可用摘要打开；详情页的消息 Store 会继续按 sessionId 拉历史。
       return undefined;
@@ -1051,6 +1060,7 @@ export class TaskStore {
   }
 
   private removeSession(deviceId: string, sessionId: string): void {
+    this.onSessionUnavailable?.(deviceId, sessionId);
     const removedDetail = this.botSessionDetails.get(deviceId)?.delete(sessionId) ?? false;
     const list = this.getSessions(deviceId);
     const filtered = list.filter((item: RemoteSession) => item.id !== sessionId);
@@ -1126,6 +1136,7 @@ export class TaskStore {
     if (sessionId.length === 0) return;
     const patch = readObj(p, 'patch');
     const status = readStr(patch, 'status');
+    if (status === 'archived') this.onSessionUnavailable?.(deviceId, sessionId);
     if (status === 'deleted') {
       this.removeSession(deviceId, sessionId);
       return;

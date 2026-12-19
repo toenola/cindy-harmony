@@ -241,6 +241,27 @@ function newAgentKindFromSession(session: RemoteSession): NewAgentKind {
   return 'claude-code';
 }
 
+export class DraftComposerHost {
+  back?: () => boolean;
+  park?: () => void;
+  trays: Map<string, NewSessionAttachments> = new Map();
+
+  register(back: () => boolean, park: () => void): () => void {
+    this.back = back;
+    this.park = park;
+    return (): void => {
+      if (this.back !== back) return;
+      this.back = undefined;
+      this.park = undefined;
+    };
+  }
+
+  clear(): void {
+    this.trays.forEach((tray: NewSessionAttachments) => tray.cancel());
+    this.trays.clear();
+  }
+}
+
 @Component
 export struct NewSessionPageContent {
   /** 宽屏详情栏直接传入目标设备；独立页面为空时读取路由参数。 */
@@ -331,7 +352,8 @@ export struct NewSessionPageContent {
   @State previewImageUrl: string = '';
   @State private composerPickerViewport: number = 0;
   @State private composerDockHeight: number = 0;
-  registerComposerBack: ((handler: (() => boolean) | undefined) => void) | undefined = undefined;
+  composerHost: DraftComposerHost = new DraftComposerHost();
+  private unregisterComposer?: () => void;
   @State contextSheetOpen: boolean = false;
   @State @Watch('onWorkspacePopupChanged') workspacePopupOpen: boolean = false;
   @State projectCatalogView: ProjectCatalogView = new ProjectCatalogView();
@@ -628,7 +650,8 @@ export struct NewSessionPageContent {
       if (channel === 'maker:model-favorites:changed' && this.composerModelPopupOpen && !this.pickerFavoritesBusy
         && device === this.selectedDeviceId) void this.refreshPickerFavorites();
     });
-    this.registerComposerBack?.((): boolean => this.dismissActiveComposerPicker());
+    this.unregisterComposer = this.composerHost.register((): boolean => this.dismissActiveComposerPicker(),
+      (): void => this.parkDraftAttachments());
     this.unsubs.push(AppServices.instance.modelRouting.onChanged((): void => {
       this.routingSnapshot = AppServices.instance.modelRouting.snapshot(this.selectedDeviceId);
     }));
@@ -742,7 +765,7 @@ export struct NewSessionPageContent {
     this.pickerFavoriteUnsubscribe?.();
     this.pickerFavoriteUnsubscribe = undefined;
     this.pickerRefreshRevision += 1;
-    this.registerComposerBack?.(undefined);
+    this.unregisterComposer?.();
     this.worktreeKey = '';
     this.pageActive = false;
     this.incomingGeneration++;
@@ -1009,6 +1032,31 @@ export struct NewSessionPageContent {
   }
 
   /** 直接返回时使在途上传失效，并回收所有仍由新建页持有的 OSS 引用。 */
+  private parkDraftAttachments(): void {
+    if (this.attachmentsHandedOff || (!this.composerImages.length && !this.fileQueue.files.length)) return;
+    const tray = new NewSessionAttachments(this.selectedDeviceId, this.composerImages, this.fileQueue.files);
+    this.composerHost.trays.set(this.selectedDeviceId, tray);
+    this.attachmentsHandedOff = true;
+  }
+
+  private takeDraftAttachments(device: string): void {
+    const tray = this.composerHost.trays.get(device);
+    if (!tray) return;
+    this.composerHost.trays.delete(device);
+    this.composerImages = tray.images;
+    this.fileQueue.swapTray(tray.files);
+    for (const image of tray.images) {
+      if (image.status === 'uploading') void image.uploadTask.then(() => {
+        if (this.pageActive && this.composerImages.includes(image)) this.syncComposerImages();
+      });
+    }
+    for (const file of tray.files) {
+      if (file.status === 'uploading') void file.uploadTask.then(() => {
+        if (this.pageActive && this.fileQueue.files.includes(file)) this.fileQueue.swapTray(this.fileQueue.files);
+      });
+    }
+  }
+
   private disposeUnsentAttachments(materializingAttachmentId: string = ''): void {
     if (this.attachmentsDisposed) return;
     this.attachmentsDisposed = true;
@@ -1203,6 +1251,7 @@ export struct NewSessionPageContent {
       }
       if (this.selectedDeviceId && !this.attachmentsHandedOff) this.releaseUnsentTray(materializing, true);
       this.selectedDeviceId = nextDeviceId;
+      if (this.pendingEditDraft === null) this.takeDraftAttachments(nextDeviceId);
       this.consumeShortcutVoice();
       this.invalidatePluginVerification();
       this.catalogPeerOnline = undefined;
@@ -5247,10 +5296,10 @@ struct NewSessionPage {
     this.keyboardHeightListening = false;
   }
 
-  private composerBack: (() => boolean) | undefined = undefined;
+  private composerHost: DraftComposerHost = new DraftComposerHost();
 
   onBackPress(): boolean {
-    return this.composerBack?.() ?? false;
+    return this.composerHost.back?.() ?? false;
   }
 
   build() {
@@ -5258,7 +5307,7 @@ struct NewSessionPage {
       NewSessionPageContent({
         voicePageVisible: this.voicePageVisible,
         paneKeyboardInset: this.keyboardHeight,
-        registerComposerBack: (handler): void => { this.composerBack = handler; },
+        composerHost: this.composerHost,
       })
     }
     .width('100%')
