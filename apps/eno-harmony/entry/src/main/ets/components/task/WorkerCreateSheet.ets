@@ -7,7 +7,7 @@ import { UiListRow } from '../common/UiList';
 import { UiActionButton } from '../common/UiActions';
 import { GlassListDivider } from '../common/GlassListDivider';
 import { GlassCard } from '../common/GlassCard';
-import { LocalControl } from '../common/UiSurfaceModifiers';
+import { glassTint, LocalControl } from '../common/UiSurfaceModifiers';
 import { ModelProviderGroupHeading } from '../model-picker/ModelProviderGroupHeading';
 import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
 import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
@@ -21,7 +21,7 @@ import { ORCA_PERMISSION_DEFAULT, ORCA_PRESET_ROLES, ORCA_ROLE_NAME_MAX_LENGTH, 
   orcaWorkerSubmittable, parseOrcaWorkerPermissionDefault } from '../../core/tasks/OrcaWorkerFormPresentation';
 import { ModelPickerListRow } from '../ModelPickerListRow';
 import { uiConfirm, uiConfirmCopy, uiToast } from '../common/UiOverlay';
-import { UI_FONT_ACTION, UI_FONT_CAPTION, UI_FONT_SECONDARY,
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_ACTION, UI_FONT_CAPTION, UI_FONT_SECONDARY,
   UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 
 const ROLE_CHIP_HEIGHT = 36;
@@ -39,6 +39,7 @@ class ExecutionDevice {
 
 @Component
 export struct WorkerCreateSheet {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Prop ownerDevice: string = '';
   @Prop draftOnly: boolean = false;
   initialDraft?: OrcaWorkerDraft;
@@ -365,7 +366,7 @@ export struct WorkerCreateSheet {
               .maxLength(ORCA_ROLE_NAME_MAX_LENGTH)
               .height(UI_TOUCH_TARGET_MIN)
               .fontSize(UI_FONT_ACTION)
-              .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL))
+              .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode)))
               .enabled(!this.submitting)
               .defaultFocus(true)
               .onChange((value: string) => { this.role = value; })
@@ -387,7 +388,7 @@ export struct WorkerCreateSheet {
             .width('100%')
             .constraintSize({ minHeight: TASK_MIN_HEIGHT, maxHeight: TASK_MAX_HEIGHT })
             .fontSize(UI_FONT_ACTION)
-            .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL))
+            .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode)))
             .enabled(!this.submitting)
             .onChange((value: string) => {
               this.initialTask = value;

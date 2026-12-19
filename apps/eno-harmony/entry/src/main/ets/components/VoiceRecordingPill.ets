@@ -1,6 +1,6 @@
-import { StatusSurface } from './common/UiSurfaceModifiers';
+import { glassTint, StatusSurface } from './common/UiSurfaceModifiers';
 import { VoicePhase } from '../core/voice/VoiceContract';
-import { UI_FONT_CAPTION } from './UiKit';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_CAPTION } from './UiKit';
 import { SHEET_GLASS_LEVEL } from './common/UiSurfaceTokens';
 
 export function voiceRecordingClock(elapsedMs: number): string {
@@ -10,6 +10,7 @@ export function voiceRecordingClock(elapsedMs: number): string {
 
 @Component
 export struct VoiceRecordingPill {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Prop phase: VoicePhase = VoicePhase.Idle;
   @Prop elapsedMs: number = 0;
   @Prop level: number = 0;
@@ -51,6 +52,6 @@ export struct VoiceRecordingPill {
     }
     .height(36)
     .padding({ left: 9, right: 9 })
-    .attributeModifier(new StatusSurface('voiceRecording', this.onSheet ? SHEET_GLASS_LEVEL : undefined))
+    .attributeModifier(new StatusSurface('voiceRecording', this.onSheet ? glassTint(SHEET_GLASS_LEVEL, this.glassColorMode) : undefined))
   }
 }

@@ -2,14 +2,15 @@ import { SHEET_GLASS_LEVEL } from '../common/UiSurfaceTokens';
 import { MakerMemoryEntry, MakerMemoryError, MakerMemoryInvoke, MakerMemoryRead, MakerMemoryRemote,
   MemoryEntryTarget, MEMORY_TITLE_MAX, normalizedMemoryTitle, validateMemoryDraft } from '../../core/messages/MakerMemoryEntry';
 import { harmonyV12String } from '../../core/HarmonyStrings';
-import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_RADIUS_CONTROL, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../UiKit';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_RADIUS_CONTROL, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../UiKit';
 import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
-import { LocalControl } from '../common/UiSurfaceModifiers';
+import { glassTint, LocalControl } from '../common/UiSurfaceModifiers';
 
 @Component
 export struct MakerMemoryEntrySheet {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Prop target: MemoryEntryTarget = new MemoryEntryTarget();
   @Prop online: boolean = false;
   @Prop keyboardInset: number = 0;
@@ -307,7 +308,7 @@ export struct MakerMemoryEntrySheet {
       .width('100%')
       .maxLength(MEMORY_TITLE_MAX)
       .borderRadius(UI_RADIUS_CONTROL)
-      .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL))
+      .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode)))
       .enabled(!this.busy && this.online && !this.conflict())
       .onChange((value: string) => { this.draftTitle = value; })
     this.note($r('app.string.v151_memory_body'))
@@ -316,7 +317,7 @@ export struct MakerMemoryEntrySheet {
       .constraintSize({ minHeight: 120, maxHeight: 320 })
       .fontSize(UI_FONT_BODY)
       .borderRadius(UI_RADIUS_CONTROL)
-      .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL))
+      .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode)))
       .enabled(!this.busy && this.online && !this.conflict())
       .onChange((value: string) => { this.draftBody = value; })
     if (this.validation()) {
