@@ -124,8 +124,15 @@ export class AuthStore {
     const epoch = this.authEpoch;
     const owner = this.activeMembership || this.relayUserId;
     if (this.avatarRequests.has(owner)) return;
-    this.avatarRequests.add(owner);
-    const avatar = await this.api.profileAvatar(token, this.activeMembership);
+    const requests = this.avatarRequests;
+    requests.add(owner);
+    let avatar: string;
+    try {
+      avatar = await this.api.profileAvatar(token, this.activeMembership);
+    } catch {
+      requests.delete(owner);
+      return;
+    }
     if (!avatar) return;
     await this.serialize(async (): Promise<void> => {
       if (epoch !== this.authEpoch || avatar === this.avatarUrl) return;
@@ -417,6 +424,7 @@ export class AuthStore {
     this.authEpoch += 1;
     this.accessToken = '';
     this.refreshToken = '';
+    this.avatarRequests = new Set();
     this.legacyAvatar = '';
     this.relayUserId = '';
     this.accountName = '';

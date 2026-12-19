@@ -120,9 +120,9 @@ test('a warm usage card stays in the foreground settings page and direct back sk
   const services={consumeUsageCardTarget:()=>({formId:'123'})}
   const calls=[]
   const router={getState:()=>({name:'SettingsPage'}),back:()=>calls.push('back'),replaceUrl:()=>calls.push('replace')}
-  const src=methods('pages/SettingsPage.ets',['onPageShow','openDirectUsage','leaveUsage'])+methods('entryability/EntryAbility.ets',['onNewWant'])
+  const src=methods('pages/SettingsPage.ets',['onPageShow','openDirectUsage','leaveUsage','aboutToDisappear'])+methods('entryability/EntryAbility.ets',['onNewWant'])
   const Page=Function('AppServices','router',stripTypeScriptTypes(categories+'class Page {'+navigation+src+'}')+';return Page')({instance:services},router)
-  const page=Object.assign(new Page(),{pageWidth:390,acceptUsageCardWant:()=>true})
+  const page=Object.assign(new Page(),{screen:'main',pageWidth:390,acceptUsageCardWant:()=>true})
   page.onPageShow()
   page.onNewWant({})
   assert.deepEqual([page.category,page.usageFormId,calls],['usage','123',[]])
@@ -137,4 +137,38 @@ test('a warm usage card stays in the foreground settings page and direct back sk
   page.openDirectUsage('456')
   assert.equal(page.onBackPress(),false)
   assert.equal(calls.length,2)
+  const retiring=Object.assign(new Page(),{pushUnsubscribe:null,deepLinkUnsubscribe:null,statusUnsubscribe:null,
+    taskUnsubscribe:null,voiceUnsubscribe:null,authUnsubscribe:null})
+  retiring.onPageShow()
+  page.onPageShow()
+  retiring.aboutToDisappear()
+  for(const screen of ['rename','deletion','voice','provider_shares']) {
+    page.screen=screen
+    page.category='general'
+    services.visibleUsageSettings('456')
+    services.visibleUsageSettings('789')
+    assert.equal(page.usageOverSubscreen,true)
+    assert.equal(page.usageFormId,'789')
+    assert.equal(page.onBackPress(),true)
+    assert.deepEqual([page.screen,page.category,page.usageOverSubscreen],[screen,'general',false])
+  }
+  assert.equal(calls.length,2)
+})
+
+
+test('profile failure allows the next request and logout resets a successful avatar lookup',async()=>{
+  const keys=['KEY_ACCESS','KEY_REFRESH','KEY_RELAY_USER_ID','KEY_ACCOUNT_NAME','KEY_ACCOUNT_EMAIL','KEY_ACCOUNT_DELETION_RECEIPT']
+  const code=methods('core/auth/AuthStore.ets',['refreshAvatar','clearSession'])
+  const Store=Function(...keys,stripTypeScriptTypes('class Store {'+code+'}')+';return Store')(...keys)
+  let calls=0
+  const storage={remove:async()=>{}}
+  const store=Object.assign(new Store(),{authEpoch:1,activeMembership:'A',avatarRequests:new Set(),vault:{clear:async()=>{}},
+    notifyChanged(){},store:storage,secrets:storage,api:{profileAvatar:async()=>{if(++calls===1) throw new Error('offline');return ''}}})
+  await store.refreshAvatar('')
+  await store.refreshAvatar('')
+  await store.refreshAvatar('')
+  assert.equal(calls,2)
+  await store.clearSession(false)
+  await store.refreshAvatar('')
+  assert.equal(calls,3)
 })

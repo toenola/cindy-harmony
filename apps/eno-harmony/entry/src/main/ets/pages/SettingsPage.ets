@@ -57,6 +57,8 @@ struct SettingsPage {
   private providerShareBack: (() => boolean) | undefined = undefined;
   @State screen: SettingsScreen = 'main';
   private directUsage: boolean = false;
+  @State private usageOverSubscreen: boolean = false;
+  private usageReceiver?: (formId: string) => void;
   @State private usageFormId: string = '';
   @State category: string = settingsInitialCategory(false);
   @State pageWidth: number = 0;
@@ -229,23 +231,32 @@ struct SettingsPage {
   }
 
   onPageShow(): void {
-    AppServices.instance.visibleUsageSettings = (formId: string): void => this.openDirectUsage(formId);
+    this.usageReceiver = (formId: string): void => this.openDirectUsage(formId);
+    AppServices.instance.visibleUsageSettings = this.usageReceiver;
   }
 
   private openDirectUsage(formId: string): void {
-    this.directUsage = true;
     this.usageFormId = formId;
+    if (this.screen !== 'main' && this.screen !== 'category') {
+      this.usageOverSubscreen = true;
+      return;
+    }
+    this.directUsage = true;
     this.category = 'usage';
     this.screen = 'category';
   }
 
   private leaveUsage(): void {
-    if (this.directUsage) router.back();
+    if (this.usageOverSubscreen) {
+      this.usageOverSubscreen = false;
+      this.usageFormId = '';
+    } else if (this.directUsage) router.back();
     else this.screen = 'main';
   }
 
   aboutToDisappear(): void {
-    AppServices.instance.visibleUsageSettings = undefined;
+    const services = AppServices.instance;
+    if (services.visibleUsageSettings === this.usageReceiver) services.visibleUsageSettings = undefined;
     if (this.renameTimer >= 0) {
       clearTimeout(this.renameTimer);
       this.renameTimer = -1;
@@ -1352,6 +1363,7 @@ struct SettingsPage {
   @State private bubbleOpen: boolean = false;
 
   onBackPress(): boolean {
+    if (this.usageOverSubscreen) { this.leaveUsage(); return true; }
     if (this.bubbleOpen) { this.bubbleOpen = false; return true; }
     if (this.screen === 'main' && this.settingsSplit() && settingsCategoryOwnsScroll(this.category)) {
       return this.providerShareBack?.() ?? false;
@@ -1379,6 +1391,9 @@ struct SettingsPage {
     Stack() {
       if (this.pageWidth > 0) {
         this.activeScreen()
+      }
+      if (this.usageOverSubscreen) {
+        Column() { this.usagePanel() }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
       }
       if (this.bubbleOpen) {
         UserBubbleEditor({ close: () => { this.bubbleOpen = false; } })

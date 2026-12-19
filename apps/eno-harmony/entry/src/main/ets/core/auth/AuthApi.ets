@@ -107,7 +107,7 @@ export class AuthApi {
   async profileAvatar(token: string, membershipId: string): Promise<string> {
     const headers: Record<string, string> = { 'Authorization': 'Bearer ' + token };
     const response = await this.http.requestJson(AppConfig.authApiBaseUrl + '/api/me', 'GET', headers, undefined, undefined, true);
-    if (response.statusCode !== 200) return '';
+    if (response.statusCode !== 200) throw this.responseError(response.body, response.statusCode, 'me');
     const profile = JSON.parse(response.body) as Record<string, Object>;
     const member = profile['membership'] as Record<string, Object>;
     return member && (!membershipId || member['id'] === membershipId) ? this.readString(member, 'avatarUrl').trim() : '';
