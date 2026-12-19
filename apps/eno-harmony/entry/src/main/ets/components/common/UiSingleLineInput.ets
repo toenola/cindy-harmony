@@ -46,10 +46,10 @@ export struct UiSingleLineInput {
       }.layoutWeight(1).attributeModifier(new LocalControl(SHEET_GLASS_LEVEL, true))
       UiIconButton({ glyph: $r('sys.symbol.xmark'),
         label: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_cancel')),
-        glassUnderlay: SHEET_GLASS_LEVEL, actionEnabled: this.fieldEnabled, onAction: () => this.onCancel() })
+        localGlass: true, glassUnderlay: SHEET_GLASS_LEVEL, actionEnabled: this.fieldEnabled, onAction: () => this.onCancel() })
       UiIconButton({ glyph: $r('sys.symbol.checkmark'),
         label: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_save')),
-        glassUnderlay: SHEET_GLASS_LEVEL, iconRole: 'accent', actionEnabled: this.canSave, onAction: () => this.onSave() })
+        localGlass: true, glassUnderlay: SHEET_GLASS_LEVEL, iconRole: 'accent', actionEnabled: this.canSave, onAction: () => this.onSave() })
     }
     .width('100%')
     .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_PAGE })

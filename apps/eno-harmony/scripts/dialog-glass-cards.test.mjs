@@ -172,6 +172,35 @@ test('the voice overlay carries the held-input state film when it covers a float
   assert.match(source('components/ConversationComposer.ets'), /held: this\.showVoiceHold\(\), tintHeldInput: this\.floatingGlass/)
 })
 
+test('icon buttons keep the plain face in the folder sheet and preserve explicitly styled local controls', () => {
+  const icon = common('UiActions').split('export struct UiIconButton')[1].split('  build()')[1]
+  const [floating, local] = [...icon.matchAll(/if \((this\.[^)]+)\) \{\s*Stack\(/g)].map(match => match[1])
+  const face = Function('return function(){ return ' + floating + ' ? "floating" : ' + local + ' ? "local" : "plain" }')()
+  const folder = source('pages/files/WorkdirBrowser.ets')
+  const header = folder.slice(folder.indexOf('  header()'), folder.indexOf('  pillButton('))
+  const folderButtons = [...header.matchAll(/floating: ([^,]+), glassUnderlay: ([^,]+),/g)]
+  assert.equal(folderButtons.length, 3)
+  assert.doesNotMatch(header, /localGlass: true/)
+  for (const [, floatingValue, underlay] of folderButtons) {
+    const params = Function('SHEET_GLASS_LEVEL', 'FLOATING_GLASS_LEVEL',
+      'return function(){ return { floating: ' + floatingValue + ', glassUnderlay: ' + underlay + ' } }')(
+      GlassLevel.Thin, GlassLevel.Regular)
+    const inSheet = params.call({ onSheet: true, panelEmbedded: false })
+    assert.equal(inSheet.glassUnderlay, GlassLevel.Thin)
+    assert.equal(face.call(inSheet), 'plain')
+    const inPanel = params.call({ onSheet: false, panelEmbedded: true })
+    assert.equal(inPanel.glassUnderlay, GlassLevel.Regular)
+    assert.equal(face.call(inPanel), 'floating')
+  }
+  for (const [file, level] of [
+    ['pages/TaskListPage.ets', 'FLOATING_GLASS_LEVEL'],
+    ['components/common/UiSingleLineInput.ets', 'SHEET_GLASS_LEVEL'],
+  ]) {
+    assert.equal(source(file).match(new RegExp('localGlass: true, glassUnderlay: ' + level, 'g')).length, 2)
+  }
+  assert.equal(face.call({ floating: false, localGlass: true, glassUnderlay: GlassLevel.Thin }), 'local')
+})
+
 test('application surfaces share one blur entry and contain no legacy backdrops or tint tokens', () => {
   const obsolete = /ComposerDockBackdrop|COMPOSER_DOCK_BLUR_RADIUS|UI_GLASS_(?:BLUR_RADIUS|SATURATION)|composer_dock_capsule|glass_l[12]_|glass_l3_control_tint|glass_drawer_tint/
   for (const path of readdirSync(root, { recursive: true }).filter(path => path.endsWith('.ets'))) {
