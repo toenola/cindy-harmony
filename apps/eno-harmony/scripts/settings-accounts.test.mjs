@@ -81,15 +81,21 @@ test('login and profile avatars stay with the matching membership across delayed
   const api=new Api()
   const membership={id:'A',avatarUrl:'https://example.com/a.png'}
   assert.equal(api.parseLoginOutcome({membership}).avatarUrl,membership.avatarUrl)
+  let requests=0
   api.http={requestJson:async(url,method)=>{
+    requests++
     assert.equal(url,'https://example.com/api/me')
     assert.equal(method,'GET')
     return {statusCode:200,body:JSON.stringify({membership})}
   }}
   const Store=Function(stripTypeScriptTypes('class Store {'+methods('core/auth/AuthStore.ets',['refreshAvatar'])+'}')+';return Store')()
   const saved=[]
-  const store=Object.assign(new Store(),{api,authEpoch:1,activeMembership:'A',serialize:fn=>fn(),notifyChanged(){},vault:{saveAvatar:url=>saved.push(url)}})
+  const store=Object.assign(new Store(),{api,avatarRequests:new Set(),authEpoch:1,activeMembership:'A',serialize:fn=>fn(),notifyChanged(){},vault:{saveAvatar:url=>saved.push(url)}})
   await store.refreshAvatar('')
+  await store.refreshAvatar('')
+  assert.equal(requests,1)
+  store.activeMembership='C'
+  membership.id='C'
   const late=store.refreshAvatar('')
   store.authEpoch++
   store.activeMembership='B'
@@ -98,5 +104,37 @@ test('login and profile avatars stay with the matching membership across delayed
   membership.id='B'
   membership.avatarUrl=null
   await store.refreshAvatar('')
+  assert.equal(requests,3)
   assert.deepEqual(saved,['https://example.com/a.png'])
+  store.activeMembership=''
+  store.relayUserId='legacy'
+  membership.avatarUrl='https://example.com/legacy.png'
+  await store.refreshAvatar('')
+  await store.refreshAvatar('')
+  assert.equal(store.legacyAvatar,membership.avatarUrl)
+  assert.equal(requests,4)
+})
+
+
+test('a warm usage card stays in the foreground settings page and direct back skips the category list',()=>{
+  const services={consumeUsageCardTarget:()=>({formId:'123'})}
+  const calls=[]
+  const router={getState:()=>({name:'SettingsPage'}),back:()=>calls.push('back'),replaceUrl:()=>calls.push('replace')}
+  const src=methods('pages/SettingsPage.ets',['onPageShow','openDirectUsage','leaveUsage'])+methods('entryability/EntryAbility.ets',['onNewWant'])
+  const Page=Function('AppServices','router',stripTypeScriptTypes(categories+'class Page {'+navigation+src+'}')+';return Page')({instance:services},router)
+  const page=Object.assign(new Page(),{pageWidth:390,acceptUsageCardWant:()=>true})
+  page.onPageShow()
+  page.onNewWant({})
+  assert.deepEqual([page.category,page.usageFormId,calls],['usage','123',[]])
+  page.onBackPress()
+  page.leaveUsage()
+  assert.deepEqual(calls,['back','back'])
+  page.openCategory('usage')
+  page.onBackPress()
+  assert.equal(page.screen,'main')
+  assert.equal(page.usageFormId,'')
+  page.pageWidth=800
+  page.openDirectUsage('456')
+  assert.equal(page.onBackPress(),false)
+  assert.equal(calls.length,2)
 })

@@ -112,17 +112,25 @@ export class AuthStore {
     return this.relayUserId;
   }
 
+  private avatarRequests: Set<string> = new Set();
+  private legacyAvatar: string = '';
+
   get avatarUrl(): string {
+    if (!this.activeMembership) return this.legacyAvatar;
     return this.savedAccounts.find((row: SavedAccount): boolean => row.id === this.activeMembership)?.avatarUrl ?? '';
   }
 
   private async refreshAvatar(token: string): Promise<void> {
     const epoch = this.authEpoch;
+    const owner = this.activeMembership || this.relayUserId;
+    if (this.avatarRequests.has(owner)) return;
+    this.avatarRequests.add(owner);
     const avatar = await this.api.profileAvatar(token, this.activeMembership);
     if (!avatar) return;
     await this.serialize(async (): Promise<void> => {
       if (epoch !== this.authEpoch || avatar === this.avatarUrl) return;
-      await this.vault.saveAvatar(avatar);
+      if (this.activeMembership) await this.vault.saveAvatar(avatar);
+      else this.legacyAvatar = avatar;
       this.notifyChanged();
     });
   }
@@ -184,6 +192,7 @@ export class AuthStore {
     this.refreshToken = refresh;
     if (access.length > 0 || refresh.length > 0) {
       this.authEpoch += 1;
+      if (access) void this.refreshAvatar(access).catch((): void => {});
       this.notifyChanged();
       return true;
     }
@@ -303,15 +312,16 @@ export class AuthStore {
         const outcome = await this.api.refresh(refreshToken, await this.ensureDeviceId());
         if (this.activeMembership && outcome.membershipId !== this.activeMembership) throw new Error('SAVED_ACCOUNT_MISMATCH');
         const migrating = !this.activeMembership;
-        const firstAccess = !this.accessToken;
+        if (migrating && this.avatarRequests.has(this.relayUserId)) this.avatarRequests.add(outcome.membershipId);
         const previousAvatar = this.avatarUrl;
+        if (migrating && !outcome.avatarUrl) outcome.avatarUrl = this.legacyAvatar;
         await this.vault.save(outcome, this.relayUserId);
         this.accessToken = outcome.accessToken;
         this.refreshToken = outcome.refreshToken;
         this.restoreProfile();
         if (migrating) await this.removeLegacy();
         if (previousAvatar !== this.avatarUrl) this.notifyChanged();
-        if (firstAccess) void this.refreshAvatar(outcome.accessToken).catch((): void => {});
+        void this.refreshAvatar(outcome.accessToken).catch((): void => {});
       });
       return this.authEpoch === epoch ? this.accessToken : null;
     } catch (e) {
@@ -407,6 +417,7 @@ export class AuthStore {
     this.authEpoch += 1;
     this.accessToken = '';
     this.refreshToken = '';
+    this.legacyAvatar = '';
     this.relayUserId = '';
     this.accountName = '';
     this.accountEmail = '';

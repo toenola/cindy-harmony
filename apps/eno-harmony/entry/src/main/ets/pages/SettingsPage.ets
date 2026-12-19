@@ -56,7 +56,8 @@ type SettingsScreen = 'main' | 'category' | 'voice' | 'rename' | 'deletion' | 'p
 struct SettingsPage {
   private providerShareBack: (() => boolean) | undefined = undefined;
   @State screen: SettingsScreen = 'main';
-  private usageFormId: string = '';
+  private directUsage: boolean = false;
+  @State private usageFormId: string = '';
   @State category: string = settingsInitialCategory(false);
   @State pageWidth: number = 0;
   @State deviceId: string = '';
@@ -186,9 +187,7 @@ struct SettingsPage {
       this.screen = 'category';
     }
     if (args?.['usage'] === true) {
-      this.usageFormId = args['formId'] as string;
-      this.category = 'usage';
-      this.screen = 'category';
+      this.openDirectUsage(args['formId'] as string);
     }
     if (args?.['account'] === true) {
       this.category = 'accounts';
@@ -229,7 +228,24 @@ struct SettingsPage {
     void this.refreshDeletionAvailability();
   }
 
+  onPageShow(): void {
+    AppServices.instance.visibleUsageSettings = (formId: string): void => this.openDirectUsage(formId);
+  }
+
+  private openDirectUsage(formId: string): void {
+    this.directUsage = true;
+    this.usageFormId = formId;
+    this.category = 'usage';
+    this.screen = 'category';
+  }
+
+  private leaveUsage(): void {
+    if (this.directUsage) router.back();
+    else this.screen = 'main';
+  }
+
   aboutToDisappear(): void {
+    AppServices.instance.visibleUsageSettings = undefined;
     if (this.renameTimer >= 0) {
       clearTimeout(this.renameTimer);
       this.renameTimer = -1;
@@ -906,6 +922,8 @@ struct SettingsPage {
   }
 
   private openCategory(category: string): void {
+    this.directUsage = false;
+    this.usageFormId = '';
     this.category = category;
     if (this.settingsSplit()) return;
     this.screen = settingsCategoryOwnsScroll(category) ? 'provider_shares' : 'category';
@@ -1000,10 +1018,7 @@ struct SettingsPage {
   private usagePanel() {
     UsageDashboardPanel({ active: true, splitPane: this.settingsSplit(), formId: this.usageFormId,
       backLabel: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_back')),
-      onBack: (): void => {
-        if (this.settingsSplit()) router.back();
-        else this.screen = 'main';
-      } })
+      onBack: (): void => this.leaveUsage() })
       .width('100%').height('100%')
   }
 
@@ -1343,7 +1358,8 @@ struct SettingsPage {
     }
     if (this.screen === 'category') {
       if (this.settingsSplit()) return false;
-      this.screen = 'main';
+      if (this.category === 'usage') this.leaveUsage();
+      else this.screen = 'main';
       return true;
     }
     if (this.screen === 'voice') {

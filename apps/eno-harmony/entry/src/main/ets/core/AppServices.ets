@@ -227,6 +227,7 @@ export class AppServices {
   private incomingReceiver: HarmonyIncomingShareReceiver | null = null;
   private incomingReady: Promise<void> | null = null;
   private accountClientsRestored: boolean = false;
+  visibleUsageSettings?: (formId: string) => void;
   private pendingUsageCard: string = '';
   private selfDeviceName: string = '';
   private sharedPresenceScope: string = '';
