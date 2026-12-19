@@ -70,6 +70,7 @@ export struct ChatHomePanel {
   @Prop initialGroupId:string='';
   @Prop initialCloudRoomId: string = '';
   @Prop homeDirectory: boolean = false;
+  @Prop groupOnlineDevices: string[] = [];
   @Prop homeGroups: HomeGroupRow[] = [];
   @Prop directoryKeys: string[] = [];
   @Prop directoryCompanions: Map<string, TeammateRosterEntry> = new Map();
@@ -399,7 +400,7 @@ export struct ChatHomePanel {
         })}
       }
       if (this.mode === 'home-directory') {
-        ChatConversationList({ homeDirectory: true, groups: this.homeGroups, directoryKeys: this.directoryKeys,
+        ChatConversationList({ homeDirectory: true, groups: this.homeGroups, groupOnlineDevices: this.groupOnlineDevices, directoryKeys: this.directoryKeys,
           directoryCompanions: this.directoryCompanions, labels: chatStrings(this.locale), localCompanions: this.localCompanions,
           onLocalCompanion: this.onLocalCompanion, onOpenHomeGroup: (row: HomeGroupRow): void => { void this.openHomeGroup(row); } }).layoutWeight(1)
       } else if(this.mode==='host-list'){

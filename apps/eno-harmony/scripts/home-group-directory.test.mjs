@@ -124,7 +124,7 @@ test('cold cache restores the scoped minimal roster before any network read and 
   assert.equal(store.size,0);
 });
 
-test('a cached host survives unknown presence, disappears once confirmed offline, and refreshes when online',async()=>{
+test('known offline hides the cached group, reconnect reveals it before refresh, and removal prunes it',async()=>{
   const taskStore=read('tasks/TaskStore');
   const confirmed=taskStore.match(/  confirmedComputerOffline\(.*?[\s\S]*?\n  }/)[0];
   const page=readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets',import.meta.url),'utf8');
@@ -134,25 +134,48 @@ test('a cached host survives unknown presence, disappears once confirmed offline
   Object.assign(tasks,{devices:new Map([['pc',host]]),deviceList:[host],directoryRevision:0,connectionDeviceEvidence:new Set()});
   const stored=Object.assign(new runtime.HomeGroupRow(),{id:'group',deviceId:'pc',title:'Cached'});
   const app={tasks,homeGroupCacheScope:'owner/route',homeGroupSnapshot:{restore:()=>[stored]}};
-  const view=Function('AppServices','AppConfig',stripTypeScriptTypes('class View {'+reconcile+'}')+';return new View()')(
-    {instance:app},{locale:'en'});
+  const visible=page.match(/  private drawerGroups\([\s\S]*?\n  }/)[0];
+  const canOpen=page.match(/  private canOpenDrawerGroupHost\([\s\S]*?\n  }/)[0];
+  const toasts=[];
+  const view=Function('AppServices','AppConfig','mergeHomeGroups','uiToast','$r',stripTypeScriptTypes('class View {'+reconcile+visible+canOpen+'}')+';return new View()')(
+    {instance:app},{locale:'en'},runtime.mergeHomeGroups,(_context,label)=>toasts.push(label),key=>key);
+  view.getUIContext=()=>null;
+  view.cloudGroups=[];
   const calls=[];
+  const persisted=[];
+  const fresh=Promise.withResolvers();
   view.groupHosts=()=>host.online?['pc']:[];
   view.hostedGroups=[];
   view.groupDirectory=new runtime.HomeGroupDirectory(async device=>{
-    calls.push(device);return {collectionId:'bot-groups',items:[group('group','Fresh',1)]};
-  },rows=>{view.hostedGroups=rows});
+    calls.push(device);return fresh.promise;
+  },(rows,persist)=>{view.hostedGroups=rows;if(persist)persisted.push(rows.map(row=>row.title))});
   view.reconcileGroupDirectory();
-  assert.deepEqual(view.hostedGroups.map(row=>row.title),['Cached']);
+  assert.deepEqual(view.drawerGroups().map(row=>row.title),['Cached']);
+  assert.equal(view.canOpenDrawerGroupHost('pc'),false);
+  assert.deepEqual(toasts,['app.string.sys_connecting']);
   tasks.connectionDeviceEvidence.add('pc');
   view.reconcileGroupDirectory();
-  assert.deepEqual(view.hostedGroups,[]);
+  assert.deepEqual(view.drawerGroups(),[]);
+  assert.deepEqual(view.hostedGroups.map(row=>row.title),['Cached']);
+  assert.equal(view.canOpenDrawerGroupHost('pc'),false);
+  assert.equal(toasts.at(-1),'app.string.v138_offline');
+  assert.deepEqual(persisted,[]);
   assert.deepEqual(calls,[]);
   host.online=true;
   view.reconcileGroupDirectory();
-  await new Promise(setImmediate);
+  assert.deepEqual(view.drawerGroups().map(row=>row.title),['Cached']);
+  assert.deepEqual(view.groupOnlineDevices,['pc']);
+  assert.equal(view.canOpenDrawerGroupHost('pc'),true);
   assert.deepEqual(calls,['pc']);
-  assert.deepEqual(view.hostedGroups.map(row=>row.title),['Fresh']);
+  fresh.resolve({collectionId:'bot-groups',items:[group('group','Fresh',1)]});
+  await new Promise(setImmediate);
+  assert.deepEqual(view.drawerGroups().map(row=>row.title),['Fresh']);
+  host.online=false;
+  tasks.deviceList=[];
+  tasks.directoryRevision++;
+  view.reconcileGroupDirectory();
+  assert.deepEqual(view.hostedGroups,[]);
+  assert.deepEqual(persisted,[['Fresh'],[]]);
 });
 
 test('drawer search keeps matching companions ahead of pinned or newer groups',()=>{

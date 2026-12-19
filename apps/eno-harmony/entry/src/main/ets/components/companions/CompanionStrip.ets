@@ -46,6 +46,7 @@ interface CompanionCellBinding {
 export struct CompanionStrip {
   @StorageProp(PIN_REVISION) private groupPinRevision: number = 0;
   @Prop keys: string[] = [];
+  @Prop groupOnlineDevices: string[] = [];
   @Prop groups: Map<string, HomeGroupRow> = new Map();
   @Prop identities: TeammateRosterEntry[] = [];
   openGroup: (group: HomeGroupRow) => void = (_group: HomeGroupRow): void => {};
@@ -141,7 +142,8 @@ export struct CompanionStrip {
   groupCell(group: HomeGroupRow) {
     Column({ space: 5 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        BotGroupDuoAvatar({ group: group, diameter: COMPANION_AVATAR_SIZE, identities: this.identities })
+        BotGroupDuoAvatar({ group: group, diameter: COMPANION_AVATAR_SIZE, identities: this.identities,
+          online: !group.deviceId || this.groupOnlineDevices.includes(group.deviceId) })
         HomeGroupBadge({ group: group })
       }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
       this.nameLabel(group.title, this.groupPinRevision >= 0 && conversationPins.time(group.id, group.deviceId) > 0, 1)
