@@ -264,6 +264,7 @@ export class RemoteAgentCatalogStore {
   private leases: Map<string, CatalogDisplayLease> = new Map();
   private failed: Set<string> = new Set();
   private operations: Map<string, Promise<void>> = new Map();
+  private locationBackoff: Map<string, number> = new Map();
   private locations: Map<string, RemoteAgentLocations> = new Map();
   private received: Map<string, ReceivedShareCatalogs> = new Map();
   private receivedReads: Map<string, Promise<boolean>> = new Map();
@@ -324,13 +325,22 @@ export class RemoteAgentCatalogStore {
 
   readLocations(device: string): Promise<RemoteAgentLocations> {
     const cached = this.locations.get(device);
-    if (cached && Date.now() - cached.readAt < 15000) return Promise.resolve(cached);
+    if (cached && Date.now() - cached.readAt < (cached.complete ? 15000 : 5000)) return Promise.resolve(cached);
+    if (Date.now() < (this.locationBackoff.get(device) ?? 0)) {
+      return Promise.resolve(cached ?? new RemoteAgentLocations());
+    }
     const pending = this.locationReads.get(device);
     if (pending) return pending;
     const read = this.loadLocations(device).then((result: RemoteAgentLocations): RemoteAgentLocations => {
       if (this.locationReads.get(device) !== read) throw new Error('MODEL_LOCATIONS_STALE');
-      if (result.complete) this.locations.set(device, result);
+      this.locations.set(device, result);
+      this.locationBackoff.delete(device);
       return result;
+    }, (error: Error): RemoteAgentLocations => {
+      if (this.locationReads.get(device) !== read) throw new Error('MODEL_LOCATIONS_STALE');
+      if (error.message === 'MODEL_LOCATIONS_STALE' || catalogAccessDenied(error)) throw error;
+      this.locationBackoff.set(device, Date.now() + 5000);
+      return cached ?? new RemoteAgentLocations();
     }).finally(() => {
       if (this.locationReads.get(device) === read) this.locationReads.delete(device);
     });
@@ -339,6 +349,7 @@ export class RemoteAgentCatalogStore {
   }
 
   invalidateLocations(device: string): void {
+    this.locationBackoff.delete(device);
     this.locations.delete(device);
     this.locationReads.delete(device);
   }
@@ -458,6 +469,7 @@ export class RemoteAgentCatalogStore {
     this.operations.clear();
     this.locations.clear();
     this.locationReads.clear();
+    this.locationBackoff.clear();
     this.receivedReads.clear();
     for (const host of Array.from(this.received.keys())) this.invalidateReceived(host);
     this.failed.clear();

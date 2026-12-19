@@ -376,3 +376,66 @@ test('older task computers without received catalogs preserve the ordinary picke
  assert.deepEqual(t.view.visibleModelOptions(), [{ id: 'local' }]);
  assert.equal(t.store.receivedSupported('home'), false);
 });
+
+test('degraded location discovery keeps its usable sources and caches the partial result', async () => {
+ const t = remoteModelPage();
+ t.discovery.resolve({ status: 'degraded', locations: [{ agentDeviceId: 'work' }] });
+ await t.view.refreshRemoteAgentCatalogs();
+ await t.view.refreshRemoteAgentCatalogs();
+ assert.deepEqual(t.refreshed, [['work'], ['work']]);
+ assert.equal(t.calls.filter(([, channel]) => channel === 'maker:model-catalog:read').length, 1);
+ assert.equal(t.view.remoteDiscovery, 'partial');
+ assert.equal(t.view.modelChoicesEmpty(), false);
+});
+
+test('location read failure backs off until invalidated', async () => {
+ const t = remoteModelPage();
+ let reads = 0;
+ t.store.attach({ invoke: async () => {
+  reads++;
+  throw new Error('timeout');
+ } }, async () => {}, () => 'account');
+ assert.equal((await t.store.readLocations('home')).complete, false);
+ assert.equal((await t.store.readLocations('home')).complete, false);
+ assert.equal(reads, 1);
+ t.store.invalidateLocations('home');
+ await t.store.readLocations('home');
+ assert.equal(reads, 2);
+});
+
+test('an invalidated location read is retried without presenting an error', async () => {
+ const t = remoteModelPage();
+ const reading = t.view.refreshRemoteAgentCatalogs();
+ await Promise.resolve();
+ t.store.invalidateLocations('home');
+ assert.equal(t.view.remoteDiscovery, 'loading');
+ t.discovery.resolve({ status: 'complete', locations: [] });
+ await reading;
+ assert.equal(t.view.remoteDiscovery, 'ready');
+ assert.equal(t.calls.filter(([, channel]) => channel === 'maker:model-catalog:read').length, 2);
+});
+
+test('closing the picker while reading locations retires its loading state', async () => {
+ const t = remoteModelPage();
+ const reading = t.view.refreshRemoteAgentCatalogs();
+ t.view.composerModelPopupOpen = false;
+ t.discovery.resolve({ status: 'complete', locations: [] });
+ await reading;
+ assert.equal(t.view.modelChoicesLoading(), false);
+ assert.equal(t.view.remoteDiscovery, 'idle');
+});
+
+test('offline send with draft content reaches the send handler for feedback', () => {
+ const page = source('pages/NewSessionPage.ets');
+ const methods = ['canSend', 'submitComposer'].map(name => {
+  const start = page.indexOf('  private ' + name + '(');
+  return page.slice(start, page.indexOf('\n  }', start) + 4);
+ }).join('\n');
+ const Page = Function('MAX_COMPOSER_IMAGES', 'AppServices',
+  stripTypeScriptTypes('class Page {' + methods + '}') + ';return Page')(20, { instance: { client: { getStatus: () => 'offline' } } });
+ let sends = 0;
+ const view = Object.assign(new Page(), { selectedDeviceId: 'home', incomingRestored: true, composerImages: [], composerFiles: [],
+  incomingDraftMatchesTarget: () => true, canCreateOnDevice: () => false, hasComposerContent: () => true, send: () => sends++ });
+ view.submitComposer();
+ assert.equal(sends, 1);
+});

@@ -1878,7 +1878,8 @@ export struct NewSessionPageContent {
     if (page === 'agent') this.composerAgentPopupOpen = false;
     if (page === 'model') {
       if (this.composerModelPopupOpen) this.getUIContext().getFocusController().clearFocus();
-    this.composerModelPopupOpen = false;
+      this.composerModelPopupOpen = false;
+      this.stopRemoteDiscovery();
       this.modelEffortPickerKey = '';
       pendingModelSelection = this.pendingPopupModelSelection;
       this.pendingPopupModelSelection = null;
@@ -1926,6 +1927,7 @@ export struct NewSessionPageContent {
     this.composerAgentPopupOpen = false;
     if (this.composerModelPopupOpen) this.getUIContext().getFocusController().clearFocus();
     this.composerModelPopupOpen = false;
+    this.stopRemoteDiscovery();
     this.modelEffortPickerKey = '';
     this.composerBlurGeneration += 1;
     this.composerSurfaceVisible = true;
@@ -2217,15 +2219,14 @@ export struct NewSessionPageContent {
 
   private canSend(): boolean {
     if (this.creating || !this.incomingRestored || this.incomingBusy || this.incomingBlocked || !this.incomingDraftMatchesTarget() || this.pickingImages || this.pickingFiles) return false;
+    if (!this.canCreateOnDevice(this.selectedDeviceId) || AppServices.instance.client.getStatus() !== 'online') {
+      return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && this.hasComposerContent();
+    }
     if (this.agentDeviceId.startsWith('share:') && !this.receivedModelAvailable(this.agentDeviceId, this.providerId, this.model)) return false;
     const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
     const plugin = this.selectedPickerPlugin();
     if (this.hasPluginTarget() && plugin?.availability !== 'available') return false;
-    if ((!this.canCreateOnDevice(this.selectedDeviceId) || AppServices.instance.client.getStatus() !== 'online')
-      && this.canQueueOfflineCreation()) {
-      return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && this.hasComposerContent();
-    }
-    if (!this.canCreateOnDevice(this.selectedDeviceId) || this.runtimeCatalogScope !== this.currentRuntimeScope()
+    if (this.runtimeCatalogScope !== this.currentRuntimeScope()
       || !this.runtimeDefaultsSettled || (!routeChosen && plugin?.availability !== 'available' && !newSessionRuntimeCanCreate(this.runtimeDefaultsSettled, this.runtimeCatalogReady,
         this.selectedAgentKind, this.currentRuntimeChoice(), this.modelVisibilityOverrides, this.agentDeviceId))) return false;
     return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && this.hasComposerContent();
@@ -2573,6 +2574,13 @@ export struct NewSessionPageContent {
       && modelNeedsReselection(this.modelVisibilityOverrides, agent, this.model, this.providerId);
   }
 
+  private stopRemoteDiscovery(): void {
+    if (this.remoteDiscovery === 'loading') {
+      this.remoteDiscoveryGeneration++;
+      this.remoteDiscovery = 'idle';
+    }
+  }
+
   private resetRemoteDiscovery(): void {
     this.remoteDiscoveryGeneration++;
     this.remoteDiscovery = 'idle';
@@ -2585,7 +2593,7 @@ export struct NewSessionPageContent {
     return this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model');
   }
 
-  private async refreshRemoteAgentCatalogs(): Promise<void> {
+  private async refreshRemoteAgentCatalogs(retryStale: boolean = true): Promise<void> {
     if (!this.runtimeDefaultsSettled || !this.runtimeCatalogReady || !this.remotePickerOpen()) return;
     const app = AppServices.instance;
     const device = this.selectedDeviceId;
@@ -2614,11 +2622,20 @@ export struct NewSessionPageContent {
       store.refresh(this.remoteAgentDevices);
       this.syncRemoteAgentCatalogs();
       const sharesReady = await received;
-      if (current()) this.remoteDiscovery = sharesReady && (locations === undefined || locations.complete) ? 'ready' : 'error';
+      if (current()) this.remoteDiscovery = !sharesReady ? 'error' : locations === undefined || locations.complete ? 'ready' : 'partial';
     } catch (error) {
       if (!current()) return;
+      if ((error as Error).message === 'MODEL_LOCATIONS_STALE') {
+        if (retryStale) await this.refreshRemoteAgentCatalogs(false);
+        else this.remoteDiscovery = 'idle';
+        return;
+      }
       this.remoteDiscovery = 'error';
       if (catalogAccessDenied(error as Object)) this.retireCatalogs();
+    } finally {
+      if (read === this.remoteDiscoveryGeneration && !current() && this.remoteDiscovery === 'loading') {
+        this.remoteDiscovery = 'idle';
+      }
     }
   }
 
@@ -2634,11 +2651,12 @@ export struct NewSessionPageContent {
   }
 
   private modelChoicesEmpty(): boolean {
-    this.remoteAgentRevision;
-    if (!this.runtimeCatalogReady || this.remoteDiscovery !== 'ready' || this.modelChoicesLoading()
-      || (this.routingSnapshot.status !== 'ready' && this.routingSnapshot.status !== 'unsupported')
-      || this.remoteAgentCatalogList.some((catalog: RemoteAgentCatalog) => !catalog.offline && catalog.status === 'error')) return false;
-    return !this.pickerAllOptions().some((row: ComposerModelOption) => !row.suspended && row.availability !== 'requires_payment')
+    if (!this.runtimeCatalogReady || this.remoteDiscovery !== 'ready'
+      || (this.routingSnapshot.status !== 'ready' && this.routingSnapshot.status !== 'unsupported')) return false;
+    const options = this.pickerAllOptions();
+    return !this.modelChoicesLoading()
+      && !this.remoteAgentCatalogList.some((catalog: RemoteAgentCatalog) => !catalog.offline && catalog.status === 'error')
+      && !options.some((row: ComposerModelOption) => !row.suspended && row.availability !== 'requires_payment')
       && !this.pickerPluginEngines().some((row: PluginEngine) => row.availability === 'available'
         && !(this.worktreeEnabled && this.workspaceKind === 'project'))
       && !hasPickerRoutes(this.routingSnapshot, '');
@@ -3681,7 +3699,8 @@ export struct NewSessionPageContent {
       && !selectedModel.suspended && selectedModel.availability !== 'requires_payment'
       && !this.hostModelNeedsReselection(agent);
     if (!pluginChosen && !routeChosen && !ordinaryModelReady) {
-      if (!offline) this.openComposerControlPopup('model');
+      if (offline) this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_required');
+      else this.openComposerControlPopup('model');
       return;
     }
     if (this.workspaceKind === 'project' && this.workingDir.trim().length === 0) {
