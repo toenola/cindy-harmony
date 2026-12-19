@@ -453,7 +453,10 @@ struct TaskListPage {
     };
   private avoidAreaListener: (options: window.AvoidAreaOptions) => void =
     (options: window.AvoidAreaOptions): void => {
-      if (options.type === window.AvoidAreaType.TYPE_KEYBOARD) return;
+      if (options.type === window.AvoidAreaType.TYPE_KEYBOARD) {
+        this.updateKeyboardHeight(options.area.bottomRect);
+        return;
+      }
       const wasSplit = this.splitLayoutEnabled();
       this.refreshSafeWindowMetrics();
       this.handleSplitLayoutChange(wasSplit);
@@ -470,7 +473,10 @@ struct TaskListPage {
     if (this.manualKeyboardAvoidance()) {
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
     }
-    this.keyboardHeight = Math.max(0, this.getUIContext().px2vp(height));
+    if (!height) this.keyboardHeight = 0;
+    else if (this.keyboardWindow) {
+      this.updateKeyboardHeight(this.keyboardWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD).bottomRect, height);
+    }
   };
   private projectsScroller: Scroller = new Scroller();
   private residentAccountEpoch: number = -1;
@@ -1195,8 +1201,15 @@ struct TaskListPage {
     return taskDetailKeyboardInset(this.paneLayout(), this.foregroundKeyboardInset());
   }
 
+  private updateKeyboardHeight(rect: window.Rect, reported: number = 0): void {
+    const context = this.getUIContext();
+    const topDepth = this.windowMetrics.windowHeight - context.px2vp(rect.top);
+    this.keyboardHeight = rect.height > 0 && topDepth > 0
+      ? (reported > 0 ? Math.min(context.px2vp(reported), topDepth) : topDepth)
+      : context.px2vp(reported);
+  }
+
   private foregroundKeyboardInset(): number {
-    if (!this.horizontalFoldRegionUsable()) return this.keyboardHeight;
     const foregroundEnd = this.viewportOriginY + this.foregroundY() + this.foregroundHeight();
     return Math.max(0, this.keyboardHeight - Math.max(0, this.windowMetrics.windowHeight - foregroundEnd));
   }
