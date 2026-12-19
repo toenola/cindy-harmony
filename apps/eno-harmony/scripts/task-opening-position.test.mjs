@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const dir = new URL('../entry/src/main/ets/pages/', import.meta.url)
 const source = readFileSync(new URL('TaskPage.ets', dir),'utf8')
-const methods = ['openingListIndex','followResizedTail','restoreWidthAnchor','mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon','takeOverTailAfterSend','jumpToLatest'].map(name => {
+const methods = ['openingListIndex','followResizedTail','restoreWidthAnchor','mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon','takeOverTailAfterSend','jumpToLatest','splitFullScreenInputKeyboardVisible'].map(name => {
   const i = source.indexOf('  private ' + name + '(')
   assert.notEqual(i,-1)
   return source.slice(i,source.indexOf('\n  }',i)+4)
@@ -680,15 +680,20 @@ test('a hidden pane consumes missed store changes on activation without reopenin
 test('the message viewport follows the keyboard once even when the editor moves to the other pane',()=>{
   const body=source.slice(0,source.indexOf('  private currentUsageRoute('))
   const padding=Function('return '+body.slice(body.lastIndexOf('.padding(')+9,body.lastIndexOf(')')))
-  for(const fullScreenInput of [true,false]) {
+  const dockVisibility = Function('Visibility',
+    'return function(){ return ' + body.match(/\.visibility\((this\.splitFullScreenInputKeyboardVisible\(\)[^\n]+)\)/)[1] + ' }')(
+    { None: 'none', Visible: 'visible' })
+  for(const [splitConversationPane, fullScreenInput, whileTyping] of [
+    [true, true, 'none'], [true, false, 'visible'], [false, true, 'visible'],
+  ]) {
     const {p,moves}=page(new RecentTaskReadingPositions(),history)
-    Object.assign(p,{fullScreenInput,initialScrolled:true,messageAreaWidth:450,messageAreaHeight:620})
+    Object.assign(p,{splitConversationPane,fullScreenInput,initialScrolled:true,messageAreaWidth:450,messageAreaHeight:620})
     const resize=keyboard=>{
       p.paneKeyboardInset=keyboard
       p.handleMessageAreaChange({},{width:450,height:620-padding.call(p).bottom})
-      return p.messageAreaHeight
+      return [p.messageAreaHeight, dockVisibility.call(p)]
     }
-    assert.deepEqual([resize(310),resize(0)],[310,620])
+    assert.deepEqual([resize(310),resize(0)],[[310,whileTyping],[620,'visible']])
     assert.deepEqual(moves,['past-tail','past-tail'])
     p.followingLatest=false
     resize(310)
