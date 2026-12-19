@@ -13122,7 +13122,7 @@ export struct TaskPageContent {
   @Builder
   toolMediaImage(ref: RemoteImageRef, group: RemoteImageRef[]) {
     if ((this.imageSources.get(ref.url) ?? '').length > 0) {
-      Image(this.imageSources.get(ref.url) ?? '').draggable(false)
+      Image(this.imageSources.get(ref.url) ?? '')
         .width(220)
         .height(165)
         .borderRadius(UI_RADIUS_CONTROL)
@@ -13656,7 +13656,7 @@ export struct TaskPageContent {
     // A replaced URL gets its own image node and completion callback. A late
     // callback from the old source must not release the new local preview.
     ForEach([this.imageSources.get(ref.url) ?? ''], (source: string) => {
-      Image(source).draggable(false)
+      Image(source)
         .width(tile === null ? thumbnailSide : tile.contentWidth)
         .height(tile === null ? thumbnailSide : tile.contentHeight)
         .objectFit(tile !== null && tile.fit === 'cover' && tile.anchor === 'center' ? ImageFit.Cover : ImageFit.Contain)
@@ -16163,7 +16163,7 @@ export struct TaskPageContent {
       if ((this.imageSources.get(ref.url) ?? '').length > 0) {
         this.resolvedImageThumb(ref, tile.height, tile)
       } else if (localPreview.length > 0) {
-        Image(localPreview).draggable(false)
+        Image(localPreview)
           .width(tile.contentWidth)
           .height(tile.contentHeight)
           .objectFit(tile.fit === 'cover' && tile.anchor === 'center' ? ImageFit.Cover : ImageFit.Contain)
