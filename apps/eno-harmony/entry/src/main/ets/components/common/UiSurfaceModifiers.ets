@@ -56,6 +56,26 @@ export class GlassMaterial implements AttributeModifier<CommonAttribute> {
   }
 }
 
+export class ComposerInputSurface implements AttributeModifier<CommonAttribute> {
+  private floating: boolean;
+  private voiceHeld: boolean;
+
+  constructor(floating: boolean, voiceHeld: boolean) {
+    this.floating = floating;
+    this.voiceHeld = voiceHeld;
+  }
+
+  applyNormalAttribute(target: CommonAttribute): void {
+    if (this.floating) {
+      applyGlassMaterial(target, FLOATING_GLASS_LEVEL);
+    } else {
+      target.backgroundColor(this.voiceHeld ? $r('app.color.bg_chip') : $r('app.color.composer_surface'));
+    }
+    target.border({ width: 1, color: this.floating
+      ? $r('app.color.composer_dock_hairline') : $r('app.color.composer_border') });
+  }
+}
+
 export function sheetSurfaceCorners(): BorderRadiuses {
   return { topLeft: UI_RADIUS_SHEET_TOP, topRight: UI_RADIUS_SHEET_TOP,
     bottomLeft: UI_RADIUS_NONE, bottomRight: UI_RADIUS_NONE };
@@ -142,13 +162,10 @@ export function brandOverlay(opacity: number): ResourceColor {
 
 export class LocalControl implements AttributeModifier<CommonAttribute> {
   private capsule: boolean;
-  private tinted: boolean;
   private selected: boolean;
-  private underlay: GlassLevel;
+  private underlay?: GlassLevel;
 
-  constructor(tinted: boolean = false, capsule: boolean = false, selected: boolean = false,
-    underlay: GlassLevel = SHEET_GLASS_LEVEL) {
-    this.tinted = tinted;
+  constructor(underlay?: GlassLevel, capsule: boolean = false, selected: boolean = false) {
     this.capsule = capsule;
     this.selected = selected;
     this.underlay = underlay;
@@ -156,7 +173,7 @@ export class LocalControl implements AttributeModifier<CommonAttribute> {
 
   private fill(): ResourceColor {
     if (this.selected) return surfaceSelectionFill(true);
-    return this.tinted ? glassTint(this.underlay) : Color.Transparent;
+    return this.underlay === undefined ? Color.Transparent : glassTint(this.underlay);
   }
 
   applyNormalAttribute(target: CommonAttribute): void {

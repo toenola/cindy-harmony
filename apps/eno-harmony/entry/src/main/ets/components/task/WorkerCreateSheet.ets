@@ -1,3 +1,4 @@
+import { SHEET_GLASS_LEVEL } from '../common/UiSurfaceTokens';
 import { AppServices } from '../../core/AppServices';
 import { readTaskDetail } from '../../core/tasks/TaskDetails';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
@@ -331,7 +332,7 @@ export struct WorkerCreateSheet {
     }
     .height(ROLE_CHIP_HEIGHT)
     .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
-    .attributeModifier(new LocalControl(false, true, selected))
+    .attributeModifier(new LocalControl(undefined, true, selected))
     .responseRegion({ x: 0, y: (ROLE_CHIP_HEIGHT - UI_TOUCH_TARGET_MIN) / 2, width: '100%', height: UI_TOUCH_TARGET_MIN })
     .enabled(!this.submitting)
     .accessibilityGroup(true)
@@ -364,7 +365,7 @@ export struct WorkerCreateSheet {
               .maxLength(ORCA_ROLE_NAME_MAX_LENGTH)
               .height(UI_TOUCH_TARGET_MIN)
               .fontSize(UI_FONT_ACTION)
-              .attributeModifier(new LocalControl(true))
+              .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL))
               .enabled(!this.submitting)
               .defaultFocus(true)
               .onChange((value: string) => { this.role = value; })
@@ -386,7 +387,7 @@ export struct WorkerCreateSheet {
             .width('100%')
             .constraintSize({ minHeight: TASK_MIN_HEIGHT, maxHeight: TASK_MAX_HEIGHT })
             .fontSize(UI_FONT_ACTION)
-            .attributeModifier(new LocalControl(true))
+            .attributeModifier(new LocalControl(SHEET_GLASS_LEVEL))
             .enabled(!this.submitting)
             .onChange((value: string) => {
               this.initialTask = value;

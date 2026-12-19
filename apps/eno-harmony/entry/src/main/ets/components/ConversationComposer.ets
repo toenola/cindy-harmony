@@ -7,7 +7,7 @@ import { image as imageKit } from '@kit.ImageKit';
 import { WorkdirAnnotation } from '../pages/files/WorkdirAnnotation';
 import { uiSheetOptions, uiToast } from './common/UiOverlay';
 import { composerImageSource, annotationSource, discardComposerImage, saveComposerImage } from '../core/attachments/ComposerImageFiles';
-import { GlassMaterial, StatusSurface } from './common/UiSurfaceModifiers';
+import { ComposerInputSurface, StatusSurface } from './common/UiSurfaceModifiers';
 import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
 import { VoiceFeedbackPort, VoiceFeedbackTiming } from './VoiceFeedbackTiming';
@@ -1173,14 +1173,7 @@ export struct ConversationComposer {
       .width('100%')
       .height(this.fullScreen ? '100%' : undefined)
       .constraintSize({ minHeight: 36 })
-      .attributeModifier(new GlassMaterial(this.floatingGlass ? FLOATING_GLASS_LEVEL : undefined))
-      .backgroundColor(this.floatingGlass ? undefined
-        : this.showVoiceHold() ? $r('app.color.bg_chip') : $r('app.color.composer_surface'))
-      .border({
-        width: 1,
-        color: this.floatingGlass
-          ? $r('app.color.composer_dock_hairline') : $r('app.color.composer_border'),
-      })
+      .attributeModifier(new ComposerInputSurface(this.floatingGlass, this.showVoiceHold()))
       .borderRadius(COMPOSER_SURFACE_RADIUS)
       .clip(true)
       // 手势挂在常驻背板上，收起态拖出编辑区后仍能收到同一次手势的更新和结束。
@@ -1224,7 +1217,7 @@ export struct ConversationComposer {
       Column().width('100%').height(this.inputSurfaceHeight)
       VoiceOverlay({ phase: this.voicePhase, elapsedMs: this.voiceElapsedMs, level: this.voiceLevel,
         coveredHeight: this.inputSurfaceHeight, bottomInset: this.floatingGlass ? this.floatingBottomInset : 2,
-        preview: this.voicePreview, held: this.showVoiceHold(), target: this.voiceHoldTarget,
+        preview: this.voicePreview, held: this.showVoiceHold(), tintHeldInput: this.floatingGlass, target: this.voiceHoldTarget,
         feedback: this.voiceHoldFeedback, choose: (target: VoiceHoldTarget) => {
           if (target === 'cancel') this.onVoiceCancel();
           else this.onVoiceStop(target === 'send');

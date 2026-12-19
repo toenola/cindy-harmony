@@ -44,7 +44,7 @@ import { UiActionButton, UiIconButton } from '../components/common/UiActions';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { appIconResource, CURRENT_APP_ICON, readAppIcons } from '../components/auth/AppIconChoice';
-import { HELLO_LOGO, HELLO_LOGO_COMPACT, UI_RADIUS_LARGE, UI_MOTION_FAST, UI_CURVE_ENTER, UI_CURVE_EXIT } from '../components/common/UiSurfaceTokens';
+import { SHEET_GLASS_LEVEL, HELLO_LOGO, HELLO_LOGO_COMPACT, UI_RADIUS_LARGE, UI_MOTION_FAST, UI_CURVE_ENTER, UI_CURVE_EXIT } from '../components/common/UiSurfaceTokens';
 import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_SECTION, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_SPACE_PAGE, UI_FONT_TITLE_L, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
@@ -4424,7 +4424,7 @@ export struct NewSessionPageContent {
           Text($r('app.string.v162_onDemandHint')).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary')).padding(8)
         }
         TextInput({ placeholder: '搜索分支', text: this.worktreeBranchQuery }).height(44).width('100%')
-          .fontColor($r('app.color.text_primary')).attributeModifier(new LocalControl(true))
+          .fontColor($r('app.color.text_primary')).attributeModifier(new LocalControl(SHEET_GLASS_LEVEL))
           .onChange((query: string) => { this.worktreeBranchQuery = query; })
         if (this.worktreeBranches.remote.length > 0) {
           Text($r('app.string.v151_worktree_remote_branches')).fontSize(uiFontSize(13))

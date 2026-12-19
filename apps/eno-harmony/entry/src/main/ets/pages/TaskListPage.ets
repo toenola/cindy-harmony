@@ -19,9 +19,9 @@ import { acceptTags, tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { changeProjectArchive } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
-import { DRAWER_AVATAR, DRAWER_GROUP_MIN_HEIGHT } from '../components/common/UiSurfaceTokens';
+import { DRAWER_AVATAR, DRAWER_GROUP_MIN_HEIGHT, FLOATING_GLASS_LEVEL } from '../components/common/UiSurfaceTokens';
 import { DrawerGesture, drawerWidth, drawerSettlesOpen } from '../components/common/TaskDrawer';
-import { DrawerSurface, surfaceSelectionFill, LocalControl } from '../components/common/UiSurfaceModifiers';
+import { DrawerSurface, surfaceSelectionFill, UiCardSurface } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
 import { FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
@@ -3567,7 +3567,7 @@ struct TaskListPage {
 
   @Builder
   headerSymbolButton(symbol: Resource, action: () => void, accessibilityLabel: string = '') {
-    UiIconButton({ glyph: symbol, label: accessibilityLabel, localGlass: true, onAction: action })
+    UiIconButton({ glyph: symbol, label: accessibilityLabel, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: action })
   }
 
   /** 排序按钮：系统操作菜单（见 docs/overlay-standard.md §3.1），无自绘遮罩。 */
@@ -3576,7 +3576,7 @@ struct TaskListPage {
     UiIconButton({
       glyph: $r('sys.symbol.slider_horizontal_2'),
       label: this.v12String('v138_sort'),
-      localGlass: true,
+      glassUnderlay: FLOATING_GLASS_LEVEL,
       onAction: () => this.openSortMenu(),
     })
     .bindSheet($$this.cloudHistoryOpen, this.cloudHistorySheet(), uiSheetOptions($r('app.string.vh_history'),
@@ -4902,7 +4902,7 @@ struct TaskListPage {
       }
       .width('100%')
       .padding(12)
-      .attributeModifier(new LocalControl())
+      .attributeModifier(new UiCardSurface(false, true))
     }
     .width('100%').height('100%')
     .padding({ left: 12, right: 12, bottom: 12 })
