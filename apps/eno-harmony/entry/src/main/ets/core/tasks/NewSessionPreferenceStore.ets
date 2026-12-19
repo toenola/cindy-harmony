@@ -18,7 +18,7 @@ export function parseNewSessionPreferences(raw: string): NewSessionPreferences {
     if (kind === 'project' || kind === 'dialogue') result.workspaceKind = kind;
     const kinds = recordOrEmpty(record['workspaceKindByDevice']);
     for (const device of Object.keys(kinds)) {
-      const value = kinds[device];
+      const value = readStr(kinds, device);
       if (value === 'dialogue' || value === 'project') result.workspaceKindByDevice[device] = value;
     }
     const dirs = recordOrEmpty(record['workingDirByDevice']);

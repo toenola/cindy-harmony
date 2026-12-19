@@ -2931,6 +2931,7 @@ export struct TaskPageContent {
   /** 新主机用 planMode.supported；旧主机以 permissionModes 含 plan 兼容。 */
   private async loadComposerCapabilities(): Promise<void> {
     void this.loadForkCapability();
+    void this.loadSideChats(true);
     const generation = ++this.composerCapabilitiesGeneration;
     this.modelCapabilityReads.clear();
     const owner = AppServices.instance.moduleScope;
@@ -9769,7 +9770,7 @@ export struct TaskPageContent {
   private sideChatLoadGeneration: number = 0;
   private sideChatClosed: boolean = false;
 
-  private async loadSideChats(): Promise<void> {
+  private async loadSideChats(cacheOnly: boolean = false): Promise<void> {
     const parent = this.session();
     if (!this.onSideList || !parent || !canUseSideChats(parent, this.deviceId)
       || (parent.source === 'side-chat' && !parent.sideChatPromoted)) return;
@@ -9777,6 +9778,7 @@ export struct TaskPageContent {
       row.source === 'side-chat' && row.parentSessionId === parent.id && row.status === 'active');
     const initial = cached();
     if (initial.length > 0 && !this.sideChatIds.length) this.onSideList(initial, this.sideChatSupportsChildId);
+    if (cacheOnly) return;
     const previous = new Set<string>(this.sideChatIds);
     const scope = this.presentationScope(), generation = ++this.sideChatLoadGeneration;
     const current = (): boolean => this.isCurrentPresentationScope(scope) && generation === this.sideChatLoadGeneration;
@@ -9784,7 +9786,8 @@ export struct TaskPageContent {
     try {
       const rows = await service.list(parent, scope.deviceId);
       if (!current()) return;
-      const added = this.sideChatIds.filter((id: string): boolean => !previous.has(id));
+      const added = this.sideChatIds.filter((id: string): boolean => !previous.has(id)
+        && !initial.some((row: RemoteSession): boolean => row.id === id));
       for (const id of added) {
         const child = AppServices.instance.tasks.findSessionById(id, scope.deviceId);
         if (child) rows.push(child);
