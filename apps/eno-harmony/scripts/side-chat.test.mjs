@@ -335,10 +335,27 @@ test('divider commits a shared width and resolves each overrun only on release',
  assert.equal(pane.leadPaneWidth(),550);
 });
 
+test('an offline side list keeps confirmed children together with pending drafts', async () => {
+ const parent = fixture().parent;
+ const rows = [child({ id: 'confirmed', parentSessionId: parent.id })];
+ const app = { tasks: { getSessions: () => rows }, sideChats: {
+  list: async () => { throw new Error('offline'); },
+  pending: async () => rows.push(child({ id: 'local', parentSessionId: parent.id, pendingLocalCreation: true }))
+ }};
+ const Page = Function('AppServices','canUseSideChats',stripTypeScriptTypes('class Page{'+extract('loadSideChats')+
+  '}')+';return Page;')({instance:app},api.canUseSideChats);
+ const seen = [];
+ const page = Object.assign(new Page(), { session:()=>parent, deviceId:'pc', sideChatIds:[],
+  sideChatLoadGeneration:0, presentationScope:()=>({deviceId:'pc'}), isCurrentPresentationScope:()=>true,
+  onSideList:list=>seen.push(list.map(row=>row.id)) });
+ await page.loadSideChats();
+ assert.deepEqual(seen, [['confirmed'], ['confirmed','local']]);
+});
+
 test('a late list reply preserves a newly opened child and cannot restore a closed tab',async()=>{
  let finish;
  const pending=new Promise(resolve=>finish=resolve);
- const app={sideChats:{list:()=>pending},tasks:{findSessionById:id=>child({id})}};
+ const app={sideChats:{list:()=>pending},tasks:{getSessions:()=>[],findSessionById:id=>child({id})}};
  const Page=Function('AppServices','canUseSideChats',stripTypeScriptTypes('class Page{'+extract('loadSideChats')+
   '}')+';return Page;')({instance:app},api.canUseSideChats);
  let ids;

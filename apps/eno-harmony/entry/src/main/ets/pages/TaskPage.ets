@@ -9762,6 +9762,10 @@ export struct TaskPageContent {
     const parent = this.session();
     if (!this.onSideList || !parent || !canUseSideChats(parent, this.deviceId)
       || (parent.source === 'side-chat' && !parent.sideChatPromoted)) return;
+    const cached = (): RemoteSession[] => AppServices.instance.tasks.getSessions(this.deviceId).filter((row: RemoteSession): boolean =>
+      row.source === 'side-chat' && row.parentSessionId === parent.id && row.status === 'active');
+    const initial = cached();
+    if (initial.length > 0 && !this.sideChatIds.length) this.onSideList(initial, this.sideChatSupportsChildId);
     const previous = new Set<string>(this.sideChatIds);
     const scope = this.presentationScope(), generation = ++this.sideChatLoadGeneration;
     const current = (): boolean => this.isCurrentPresentationScope(scope) && generation === this.sideChatLoadGeneration;
@@ -9779,8 +9783,8 @@ export struct TaskPageContent {
     } catch (error) {
       if (!current()) return;
       try {
-        const rows = await service.pending(parent, scope.deviceId);
-        if (current() && rows.length > 0) this.onSideList(rows, this.sideChatSupportsChildId);
+        await service.pending(parent, scope.deviceId);
+        if (current()) this.onSideList(cached(), this.sideChatSupportsChildId);
       } catch (pendingError) {
         if (current()) uiToast(this.getUIContext(), this.v12String('v142_side_load_failed'));
       }
