@@ -179,7 +179,7 @@ export class TaskStore {
     }
     return ready;
   }
-  restoredListSnapshot: boolean = false;
+  directoryRevision: number = 0;
   private cachedDeviceIds: Set<string> = new Set();
   private connectionDeviceEvidence: Set<string> = new Set();
   private orcaWorkerActivityHosts: Set<string> = new Set();
@@ -358,6 +358,7 @@ export class TaskStore {
     const serverDeviceIds: Set<string> = new Set();
     for (let i = 0; i < views.length; i++) serverDeviceIds.add(views[i].deviceId);
     if (completeDirectory) {
+      this.directoryRevision += 1;
       this.cachedDeviceIds.forEach((deviceId: string) => {
         if (serverDeviceIds.has(deviceId)) return;
         this.devices.delete(deviceId);
@@ -503,8 +504,7 @@ export class TaskStore {
       this.sessionsByDevice.set(device.deviceId, cached.sessions.slice());
       this.cachedDeviceIds.add(device.deviceId);
     }
-    this.restoredListSnapshot = this.cachedDeviceIds.size > 0;
-    if (this.restoredListSnapshot) this.notify();
+    if (this.cachedDeviceIds.size > 0) this.notify();
   }
 
   /** 显式登出时同时清掉内存镜像，防止下一账号看到上一账号的 last-known 列表。 */
@@ -516,7 +516,6 @@ export class TaskStore {
     this.sourceDeviceNames.clear();
     this.messageSourceDirectoryLoaded = false;
     this.loadedDevices.clear();
-    this.restoredListSnapshot = false;
     this.sessionsByDevice.clear();
     this.retainedDetailKey = '';
     this.botSessionDetails.clear();

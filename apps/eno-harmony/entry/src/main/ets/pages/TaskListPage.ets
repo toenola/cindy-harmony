@@ -906,7 +906,7 @@ struct TaskListPage {
     try {
       await app.taskListSnapshotReady.catch((): void => {});
       if (!current() || !this.startupPending || this.selectedTaskKey() || this.moduleRequest) return;
-      if (last && this.devices.some((row: PresenceSnapshot): boolean => row.deviceId === last[0] && row.remoteControlEnabled)
+      if (last && app.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === last[0] && row.remoteControlEnabled)
         && app.tasks.findSessionById(last[1], last[0])?.status === 'active') {
         this.setSelectedTask(last[0], last[1], '', undefined, true);
       }
@@ -916,20 +916,21 @@ struct TaskListPage {
         this.updateKeyboardAvoidance();
       }
     }
-    const restoreOnFirstLoad = !app.tasks.restoredListSnapshot && this.helloVisible();
+    const restoreOnFirstLoad = this.helloVisible();
     const visit = this.selectedMessageRevision;
     const reconcile = async (): Promise<void> => {
       this.restoreOnOnline = undefined;
       if (!current() || this.helloTouched || visit !== this.selectedMessageRevision || this.newSessionDraftOpen) return;
-      const loaded = await this.refreshTaskList(false);
+      const directoryRevision = app.tasks.directoryRevision;
+      await this.refreshTaskList(false);
       if (!last || !current() || visit !== this.selectedMessageRevision || this.newSessionDraftOpen || this.moduleRequest) return;
-      const device = this.devices.find((row: PresenceSnapshot): boolean => row.deviceId === last[0]);
+      const device = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === last[0]);
       let session = device?.remoteControlEnabled ? app.tasks.findSessionById(last[1], last[0]) : undefined;
       if (!session && device?.remoteControlEnabled && device.online) {
         session = await app.tasks.loadSession(last[0], last[1]);
         if (!current() || visit !== this.selectedMessageRevision) return;
       }
-      if ((!device && loaded) || session?.status === 'archived' || session?.status === 'deleted') {
+      if ((!device && directoryRevision !== app.tasks.directoryRevision) || session?.status === 'archived' || session?.status === 'deleted') {
         app.taskListPreferences.rememberView(owner, '', '');
         if (this.passiveRestore) this.setSelectedTask('', '', '');
       } else if (restoreOnFirstLoad && session?.status === 'active' && !this.helloTouched && this.helloVisible()) {
@@ -3520,6 +3521,7 @@ struct TaskListPage {
         })
           .width('100%')
           .height('100%')
+          .transition(uiRevealTransition())
           .visibility(this.paneSelected(pane) ? Visibility.Visible : Visibility.Hidden)
           .hitTestBehavior(this.paneSelected(pane) ? HitTestMode.Default : HitTestMode.None)
           .accessibilityLevel(this.paneSelected(pane) ? 'auto' : 'no-hide-descendants')
