@@ -32,6 +32,7 @@ import {
   UI_CURVE_MOVE,
   UI_MOTION_FAST,
   UI_SPACE_PAGE,
+  UI_SPACE_GROUP,
   UI_RADIUS_CONTROL,
   UI_RADIUS_PILL,
   uiFontSize,
@@ -42,7 +43,6 @@ export { ComposerImage } from '../core/attachments/ComposerAttachmentItems';
 
 /** Keep input chrome and its replacement panel on the same corner radius. */
 const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in TaskListPage.
-const COMPOSER_HORIZONTAL_PADDING = 12;
 const COMPOSER_MODEL_BORDER = 1;
 const COMPOSER_SURFACE_RADIUS = COMPOSER_COLLAPSED_HEIGHT / 2;
 
@@ -110,6 +110,7 @@ export struct ConversationComposer {
   @Prop inputId: string = 'task-composer-input';
   /** 宽度上限；0 时沿用默认（悬浮样式 720，普通样式 760）。会话详情会传入更宽的值。 */
   @Prop maxContentWidth: number = 0;
+  @Prop horizontalPadding: number = UI_SPACE_GROUP;
   @Prop placeholder: string = '输入远程消息';
 
   onInputChange: (value: string) => void = () => {};
@@ -1237,8 +1238,8 @@ export struct ConversationComposer {
       .width('100%')
       .height(this.fullScreen ? '100%' : undefined)
       .padding({
-        left: COMPOSER_HORIZONTAL_PADDING,
-        right: COMPOSER_HORIZONTAL_PADDING,
+        left: this.horizontalPadding,
+        right: this.horizontalPadding,
         top: this.floatingGlass ? 0 : 4,
         bottom: this.floatingGlass ? this.floatingBottomInset : 2,
       })

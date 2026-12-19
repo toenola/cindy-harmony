@@ -2,7 +2,7 @@ import { DrawerGesture } from '../components/common/TaskDrawer';
 import { ComposerInputSession } from '../core/messages/ComposerInputSession';
 import { TaskTag } from '../core/tasks/homeActions';
 import { tagCatalog, runTags } from '../core/tasks/TaskTagStore';
-import { UI_ICON_SIZE_COMPACT, UI_SPACE_INLINE, UI_SPACE_PAGE } from '../components/UiKit';
+import { UI_ICON_SIZE_COMPACT, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../components/UiKit';
 import { PARTNER_PANEL_ROWS, PartnerPanelRow, homeTeammateKey } from './TaskListPresentation';
 import { WallpaperLayer } from '../components/WallpaperLayer';
 import { WallpaperStore, wallpaperKey } from '../core/settings/WallpaperStore';
@@ -134,7 +134,7 @@ import { USER_IMAGE_TILE_GAP, UserImageNaturalSize, UserImageTileGeometry, resol
 import { BackgroundTasksPanel } from '../components/task/BackgroundTasksPanel';
 import { BackgroundTaskLists, backgroundTaskSnapshots, hasRunningBackgroundTasks, listSessionBackgroundTasks } from '../core/messages/SessionBackgroundTasks';
 import { TaskAuxPaneState, defaultTaskPanel, panelExtraLabel, lastTaskPanels, rememberTaskPanel, confirmComposerExit } from './TaskAuxPaneState';
-import { ORCA_DETAIL_MIN_WIDTH, orcaLeadPaneWidth } from './TaskSplitLayout';
+import { ORCA_DETAIL_MIN_WIDTH, isWideSingleTaskPane, orcaLeadPaneWidth } from './TaskSplitLayout';
 import { providerCatalogUnavailable } from '../core/ComposerCatalog';
 /**
  * 任务详情页：按渲染模型展示消息流 + Composer。
@@ -857,6 +857,7 @@ export struct TaskPageContent {
   onShowSide?: (id: string, supportsId?: boolean) => void;
   onCloseSide?: (id: string) => void;
   @Prop standaloneDetail: boolean = false;
+  @Prop splitConversationPane: boolean = false;
   @Prop paneSurface: Resource = $r('app.color.task_detail_surface');
   /**
    * 嵌在协同面板里的 Worker 会话：标题栏不再显示本会话的返回、标题、分支、文件夹和更多菜单，
@@ -11016,6 +11017,14 @@ export struct TaskPageContent {
     return this.bottomSentinelListIndex();
   }
 
+  private usesWideSinglePaneInsets(): boolean {
+    return isWideSingleTaskPane(this.messageAreaWidth, this.splitConversationPane);
+  }
+
+  private messageHorizontalPadding(): number {
+    return this.usesWideSinglePaneInsets() ? UI_SPACE_PAGE : MESSAGE_LIST_HORIZONTAL_PADDING;
+  }
+
   @Builder
   messageArea() {
     Stack({ alignContent: Alignment.BottomEnd }) {
@@ -11164,8 +11173,8 @@ export struct TaskPageContent {
         .width('100%')
         .height('100%')
         .padding({
-          left: MESSAGE_LIST_HORIZONTAL_PADDING,
-          right: MESSAGE_LIST_HORIZONTAL_PADDING,
+          left: this.messageHorizontalPadding(),
+          right: this.messageHorizontalPadding(),
           top: MESSAGE_LIST_TOP_PADDING,
           bottom: 16,
         })
@@ -11502,7 +11511,8 @@ export struct TaskPageContent {
         showAddButton: true,
         showStreamingStatus: false,
         floatingGlass: !full,
-        maxContentWidth: CHAT_COMPOSER_MAX_WIDTH,
+        maxContentWidth: this.usesWideSinglePaneInsets() ? CHAT_STREAM_MAX_WIDTH : CHAT_COMPOSER_MAX_WIDTH,
+        horizontalPadding: !full && this.usesWideSinglePaneInsets() ? UI_SPACE_PAGE : UI_SPACE_GROUP,
         floatingBottomInset: this.paneComposerBottomInset,
         inputId: this.composerInputId,
         inputController: this.splitInputController,
@@ -14842,7 +14852,7 @@ export struct TaskPageContent {
   private userMessageBubbleMaxWidth(): number {
     const areaWidth = this.messageAreaWidth > 0
       ? this.messageAreaWidth : USER_MESSAGE_BUBBLE_FALLBACK_AREA_WIDTH;
-    const contentWidth = Math.max(1, areaWidth - MESSAGE_LIST_HORIZONTAL_PADDING * 2);
+    const contentWidth = Math.max(1, areaWidth - this.messageHorizontalPadding() * 2);
     return Math.max(1, Math.floor(contentWidth * USER_MESSAGE_BUBBLE_MAX_RATIO));
   }
 
@@ -20840,6 +20850,7 @@ export struct OrcaTaskDetail {
         || this.collaborationWorkerSheet !== undefined || (this.aux.content === 'side' && !this.sideId)),
       onWorkerSheetCatalogChanged: (): void => this.refreshCollaborationWorkerSheet(),
       standaloneDetail: this.onBack !== undefined && !this.sideBySide(),
+      splitConversationPane: this.sideBySide(),
       compactDetail: this.compactDetail,
       onDetailBack: this.onBack ?? this.onCompactBack,
       onCompanionDeleted: this.onCompanionDeleted,
@@ -20885,7 +20896,7 @@ export struct OrcaTaskDetail {
             paneDeviceId: row.deviceId, paneSessionId: row.sessionId,
             paneMessageRevision: this.paneMessageRevision, readingPane: 'partner',
             onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
-            paneActive: this.paneActive, standaloneDetail: !this.sideBySide(),
+            paneActive: this.paneActive, standaloneDetail: !this.sideBySide(), splitConversationPane: this.sideBySide(),
             archiveUndoInList: true, archiveSelected: false, paneSurface: this.auxPaneSurface(),
             collabEmbedded: true, collabHeader: (): void => this.panelHeader(),
             onDetailBack: (): void => { this.returnToLead(); },
@@ -20901,7 +20912,7 @@ export struct OrcaTaskDetail {
             paneDeviceId: this.paneDeviceId, paneSessionId: id,
             paneMessageRevision: this.paneMessageRevision, readingPane: 'side',
             onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
-            paneActive: this.paneActive, standaloneDetail: !this.sideBySide(),
+            paneActive: this.paneActive, standaloneDetail: !this.sideBySide(), splitConversationPane: this.sideBySide(),
             archiveUndoInList: true, archiveSelected: false,
             paneSurface: this.auxPaneSurface(),
             sideParentId: this.paneSessionId, collabEmbedded: true, collabHeader: (): void => this.panelHeader(),
@@ -20928,7 +20939,7 @@ export struct OrcaTaskDetail {
               paneMessageRevision: this.paneMessageRevision, readingPane: 'worker',
               archiveUndoInList: true, archiveSelected: false,
               paneActive: this.paneActive && this.workerVisible(),
-              standaloneDetail: !this.sideBySide(),
+              standaloneDetail: !this.sideBySide(), splitConversationPane: this.sideBySide(),
               onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
               collabEmbedded: true,
               paneSurface: this.auxPaneSurface(),

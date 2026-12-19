@@ -14,6 +14,10 @@ export const TASK_SPLIT_MAX_LIST_WIDTH = 420;
 export const ORCA_MIN_PANE_WIDTH = TASK_SPLIT_MIN_DETAIL_WIDTH;
 export const ORCA_DETAIL_MIN_WIDTH = ORCA_MIN_PANE_WIDTH * 2;
 
+export function isWideSingleTaskPane(width: number, split: boolean): boolean {
+  return !split && width >= WIDE_TASK_LAYOUT_MIN_WIDTH;
+}
+
 export function orcaLeadPaneWidth(width: number, fraction: number): number {
   if (width < ORCA_DETAIL_MIN_WIDTH) return Math.max(0, width);
   return Math.min(width - ORCA_MIN_PANE_WIDTH, Math.max(ORCA_MIN_PANE_WIDTH, Math.round(width * fraction)));
