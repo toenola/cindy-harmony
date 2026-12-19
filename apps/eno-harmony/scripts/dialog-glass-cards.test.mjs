@@ -38,7 +38,7 @@ test('cards find the nearest sheet through rendered wrappers without changing th
 test('sheet cards share the L2 recipe and sheet builders do not declare opaque card fills', () => {
   const list = common('UiList')
   const style = common('UiSurfaceModifiers')
-  assert.match(common('UiPaneSheet'), /\.attributeModifier\(new SheetBase\(\)\)\s*\.customProperty\(UI_GLASS_SCOPE, true\)/)
+  assert.match(common('UiPaneSheet'), /\.attributeModifier\(new SheetBase\(\)\)\s*\.translate\(\{ y: this\.keyboardGap \}\)\s*\.customProperty\(UI_GLASS_SCOPE, true\)/)
   assert.match(list, /new UiCardSurface\(this\.onGlass, this\.outlined\)/)
   assert.match(list, /this\.onGlass = cardIsOnGlass\(this\.getUIContext\(\), this\.surfaceId\)/)
   assert.match(list, /UiCard\(\{ inset: 0, outlined: this\.outlined \}\)/)
@@ -79,5 +79,22 @@ test('sheet cards share the L2 recipe and sheet builders do not declare opaque c
         pending.push(called)
       }
     }
+  }
+})
+
+test('drawer applies the floating composer tint and dock blur in both themes', () => {
+  const tokens = common('UiSurfaceTokens')
+  const modifier = common('UiSurfaceModifiers').split('export class DrawerSurface')[1].split('\n}')[0]
+  const apply = Function('$r', 'glassSurfaceShadow', 'glassRim', stripTypeScriptTypes(
+    tokens.match(/^export const (?:COMPOSER_DOCK_BLUR_RADIUS|GLASS_RIM_WIDTH|UI_RADIUS_SHEET_TOP) = .*$/gm)
+      .join('\n').replaceAll('export ', '') + '\nclass Drawer' + modifier.replace(' implements AttributeModifier<CommonAttribute>', '') +
+      '\n}') + ';return new Drawer()')(key => key.split('.').pop(), () => 'shadow', () => 'rim')
+  const result = {}
+  apply.applyNormalAttribute(new Proxy({}, {get: (_, key) => value => { result[key] = value }}))
+  assert.equal(result.backdropBlur, 16)
+  assert.equal(result.shadow, 'shadow')
+  for (const [mode, tint] of [['base', '#99FFFFFF'], ['dark', '#88353538']]) {
+    const colors = JSON.parse(source('../resources/' + mode + '/element/color.json')).color
+    assert.equal(colors.find(color => color.name === result.backgroundColor).value, tint)
   }
 })
