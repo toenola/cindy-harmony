@@ -120,7 +120,7 @@ test('a warm usage card stays in the foreground settings page and direct back sk
   const services={consumeUsageCardTarget:()=>({formId:'123'})}
   const calls=[]
   const router={getState:()=>({name:'SettingsPage'}),back:()=>calls.push('back'),replaceUrl:()=>calls.push('replace')}
-  const src=methods('pages/SettingsPage.ets',['onPageShow','openDirectUsage','leaveUsage','aboutToDisappear'])+methods('entryability/EntryAbility.ets',['onNewWant'])
+  const src=methods('pages/SettingsPage.ets',['resizeSettings','onPageShow','openDirectUsage','leaveUsage','aboutToDisappear'])+methods('entryability/EntryAbility.ets',['onNewWant'])
   const Page=Function('AppServices','router',stripTypeScriptTypes(categories+'class Page {'+navigation+src+'}')+';return Page')({instance:services},router)
   const page=Object.assign(new Page(),{screen:'main',pageWidth:390,acceptUsageCardWant:()=>true})
   page.onPageShow()
@@ -128,6 +128,22 @@ test('a warm usage card stays in the foreground settings page and direct back sk
   assert.deepEqual([page.screen,page.usageOverlayFormId,calls],['main','123',[]])
   page.onBackPress()
   assert.deepEqual([page.screen,page.usageOverlayFormId,calls],['main','',[]])
+  for (const origin of ['main','category']) {
+    page.screen=origin
+    page.category='notifications'
+    page.onNewWant({})
+    page.resizeSettings(800)
+    assert.deepEqual([page.category,page.usageFormId,page.usageOverlayFormId],['usage','123',''])
+    page.resizeSettings(390)
+    assert.deepEqual([page.screen,page.category,page.usageOverlayFormId],[origin,'notifications','123'])
+    assert.equal(page.onBackPress(),true)
+    assert.deepEqual([page.screen,page.category,page.usageOverlayFormId,calls],[origin,'notifications','',[]])
+  }
+  page.onNewWant({})
+  page.resizeSettings(800)
+  page.openCategory('general')
+  page.resizeSettings(390)
+  assert.deepEqual([page.category,page.usageOverlayFormId],['general',''])
   page.openDirectUsage('initial')
   page.onNewWant({})
   assert.deepEqual([page.category,page.usageFormId,page.usageOverlayFormId,calls],['usage','123','',[]])

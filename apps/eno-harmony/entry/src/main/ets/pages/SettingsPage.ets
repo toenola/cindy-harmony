@@ -57,6 +57,7 @@ struct SettingsPage {
   private providerShareBack: (() => boolean) | undefined = undefined;
   @State screen: SettingsScreen = 'main';
   private directUsage: boolean = false;
+  private foldedUsageCategory: string = '';
   @State private usageOverlayFormId: string = '';
   private usageReceiver?: (formId: string) => void;
   @State private usageFormId: string = '';
@@ -940,6 +941,7 @@ struct SettingsPage {
   }
 
   private openCategory(category: string): void {
+    this.foldedUsageCategory = '';
     if (this.usageOverlayFormId) {
       this.usageOverlayFormId = '';
       this.screen = 'main';
@@ -1422,16 +1424,26 @@ struct SettingsPage {
     .width('100%')
     .height('100%')
     .onAreaChange((_old: Area, next: Area) => {
-      const width = Number(next.width);
-      if (width > 0 && width !== this.pageWidth) {
-        this.pageWidth = width;
-        if (this.settingsSplit() && this.usageOverlayFormId && (this.screen === 'main' || this.screen === 'category')) {
-          this.usageFormId = this.usageOverlayFormId;
-          this.usageOverlayFormId = '';
-          this.category = 'usage';
-        }
-      }
+      this.resizeSettings(Number(next.width));
     })
+  }
+
+  private resizeSettings(width: number): void {
+    if (width <= 0 || width === this.pageWidth) return;
+    this.pageWidth = width;
+    if (this.settingsSplit()) {
+      if (this.usageOverlayFormId && (this.screen === 'main' || this.screen === 'category')) {
+        this.foldedUsageCategory = this.category;
+        this.usageFormId = this.usageOverlayFormId;
+        this.usageOverlayFormId = '';
+        this.category = 'usage';
+      }
+    } else if (this.foldedUsageCategory) {
+      this.category = this.foldedUsageCategory;
+      this.foldedUsageCategory = '';
+      this.usageOverlayFormId = this.usageFormId;
+      this.usageFormId = '';
+    }
   }
 
   @Builder
