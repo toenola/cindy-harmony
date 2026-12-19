@@ -137,10 +137,23 @@ export class ChatStore {
     const task = run().finally((): void => { if (this.summaryTask === task) this.summaryTask = null; });
     this.summaryTask = task; return task;
   }
+  private companionClearTimes: Map<string, number> = new Map();
+
+  timelineMessages(): ChatMessage[] {
+    if (!this.page) return [];
+    const boundary = this.companionClearTimes.get(this.page.snapshot.room.id);
+    if (!boundary) return this.page.messages.slice();
+    return this.page.messages.filter((row: ChatMessage): boolean => !(Date.parse(row.createdAt) <= boundary));
+  }
+
   async openCompanion(actor: ChatActor): Promise<void> {
     if (this.me?.capabilities?.['companionHome'] !== true || !this.actors.some((a: ChatActor): boolean => a.id === actor.id)) throw new Error('UNSUPPORTED_OPERATION');
     const g = this.generation; const room = await this.api.companionRoom(actor.id, actor.name);
-    if (this.current(g)) await this.open(room);
+    if (!this.current(g)) return;
+    const boundary = await this.api.companionClearBoundary(actor.id);
+    if (!this.current(g)) return;
+    this.companionClearTimes.set(room, boundary);
+    await this.open(room);
   }
   private mergeListState(row: ChatListState): void {
     chatId(row.conversationId); if (typeof row.hidden !== 'boolean' || !Number.isSafeInteger(row.revision) || row.revision < 1) throw new Error('INVALID_CHAT_LIST_STATE');

@@ -57,6 +57,22 @@ export class ChatServerApi {
     if (!me.actor || me.actor.kind !== 'human') throw new Error('INVALID_CHAT_IDENTITY');
     chatId(me.actor.id); return me;
   }
+  private clearTimes: Map<string, number> = new Map();
+
+  async companionClearBoundary(actorId: string): Promise<number> {
+    const key = 'companion.session-clear.v1';
+    const rows = await this.request('/v1/preferences?key=' + key, 'GET', undefined, chatId(actorId))
+      .catch((): Object[] => []);
+    const previous = this.clearTimes.get(actorId) ?? 0;
+    if (!Array.isArray(rows)) return previous;
+    const row = (rows as Record<string, Object>[]).find((entry: Record<string, Object>): boolean => entry['key'] === key);
+    const value = row?.['value'] as Record<string, Object> | undefined;
+    const ms = value?.['clearedAtMs'];
+    if (typeof ms !== 'number' || !Number.isSafeInteger(ms) || ms <= previous) return previous;
+    this.clearTimes.set(actorId, ms);
+    return ms;
+  }
+
   async companionRoom(actorId: string, name: string): Promise<string> {
     const body: Record<string, Object> = {}; body['kind'] = 'direct'; body['name'] = name.trim().slice(0, 160) || '伙伴';
     body['participants'] = [chatId(actorId)]; body['sourceId'] = actorId; body['operationId'] = `companion-room:${actorId}`;

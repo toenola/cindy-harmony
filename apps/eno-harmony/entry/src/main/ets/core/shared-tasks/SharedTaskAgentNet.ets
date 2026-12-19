@@ -72,10 +72,30 @@ export class AgentNetSharingSocket implements WsAdapter {
   private connection: AgentNetSharingConnection | null = null;
   private native: SharingNativeHost | null = null;
   private closed: boolean = false;
-  constructor(ports: SharedTaskAgentNetPorts, config: SharedAgentNetConfig, current: () => boolean) { this.ports = ports; this.config = config; this.current = current; }
+  private deadlines: Map<string, number>;
+  private key: string;
+  private retryTimer: number = -1;
+  constructor(ports: SharedTaskAgentNetPorts, config: SharedAgentNetConfig, current: () => boolean,
+    deadlines: Map<string, number> = new Map<string, number>()) {
+    this.ports = ports; this.config = config; this.current = current;
+    this.deadlines = deadlines;
+    this.key = JSON.stringify([config.accountId, routeKey(config), config.memberId]);
+  }
   setCallbacks(callbacks: WsCallbacks): void { this.callbacks = callbacks; }
   connect(_address: string, _headers: Record<string, string>): void {
+    const remaining = (this.deadlines.get(this.key) ?? 0) - Date.now();
+    if (remaining > 0) {
+      this.retryTimer = setTimeout((): void => {
+        if (!this.closed && this.current()) this.connect(_address, _headers);
+      }, Math.min(remaining, 2147483647));
+      return;
+    }
+    this.deadlines.delete(this.key);
     void this.open().catch((error: Object): void => {
+      const deadline = (error as Record<string, Object>)['retryAt'];
+      if (this.current() && typeof deadline === 'number' && Number.isFinite(deadline) && deadline > Date.now()) {
+        this.deadlines.set(this.key, Math.max(this.deadlines.get(this.key) ?? 0, deadline));
+      }
       const notify = !this.closed && this.current(); this.close();
       if (notify) { this.callbacks.onError(error instanceof Error ? error : new Error('AGENT_NET_SHARING_FAILED')); this.callbacks.onClose(1006, 'sharing-unavailable'); }
     });
@@ -110,12 +130,13 @@ export class AgentNetSharingSocket implements WsAdapter {
     if (this.closed || !this.current()) throw new SharedTaskFault('ACCESS_REVOKED');
   }
   send(text: string): boolean { if (this.closed || !this.current() || !this.connection) return false; this.connection.send(text); return true; }
-  close(_code?: number, _reason?: string): void { this.closed = true; this.connection?.close(); this.connection = null; this.native?.destroy(); this.native = null; }
+  close(_code?: number, _reason?: string): void { clearTimeout(this.retryTimer); this.closed = true; this.connection?.close(); this.connection = null; this.native?.destroy(); this.native = null; }
   terminate(): void { this.close(); }
 }
 function routeKey(route: SharedAgentNetRoute): string { return JSON.stringify([route.v, route.server, route.networkId, route.rootPublicKey, route.hostDeviceId, route.resourceId]); }
 class ActualAgentNetSharing implements SharedTaskAgentNetAdapter {
   private ports: SharedTaskAgentNetPorts;
+  private deadlines: Map<string, number> = new Map();
   private routes: SharedAgentNetRoute[] = [];
   private owner: string = '';
   private loaded: Promise<void> | null = null;
@@ -308,7 +329,7 @@ class ActualAgentNetSharing implements SharedTaskAgentNetAdapter {
     let socket: AgentNetSharingSocket | null = null;
     const ports: SharedTaskGuestClientPorts = { accountId: this.ports.accountId(), wsUrl: route.server.replace(/^http/, 'ws') + '/api/agent-net/guest/ws',
       getToken: async (): Promise<string> => 'agent-net-scoped-native', getHello: this.ports.getHello,
-      createWs: (): WsAdapter => { socket = new AgentNetSharingSocket(this.ports, config, current); return socket; }, current, refreshAuth: (): void => {}, media: this.ports.media, transport: 'agent-net' };
+      createWs: (): WsAdapter => { socket = new AgentNetSharingSocket(this.ports, config, current, this.deadlines); return socket; }, current, refreshAuth: (): void => {}, media: this.ports.media, transport: 'agent-net' };
     const guest = await createSharedTaskGuestClient(detail, route.memberId, ports); this.guests.add(guest);
     const media: SharedTaskAgentNetMedia = {
       upload: async (size: number, mime: string, read: (offset: number, length: number) => Promise<string>): Promise<string> => {

@@ -6211,7 +6211,11 @@ export struct TaskPageContent {
    */
   private takeOverTailAfterSend(clientId: string = ''): void {
     const previous = latestTurnReplyIndex(this.items);
-    this.sendTail.accepted(clientId, previous < 0 ? '' : this.items[previous].key);
+    const question = previous < 0 ? -1 : replyQuestionIndex(this.items, previous);
+    const currentReply = !!clientId && question >= 0
+      && (this.items[question] as RenderMessageItem).message?.clientId === clientId;
+    if (currentReply) this.sendTail.review();
+    else this.sendTail.accepted(clientId, previous < 0 ? '' : this.items[previous].key);
     this.messageFocusGeneration++;
     this.readingPosition.target = '';
     this.initialScrolled = true;
@@ -6219,7 +6223,7 @@ export struct TaskPageContent {
     this.listTouchActive = false;
     this.listTouchPulledDown = false;
     this.listTouchPushedUp = false;
-    this.jumpToLatest(false);
+    this.jumpToLatest(false, currentReply);
     this.followLatestSoon();
   }
 
@@ -6880,10 +6884,10 @@ export struct TaskPageContent {
     return '系统';
   }
 
-  private jumpToLatest(animated: boolean = true): void {
+  private jumpToLatest(animated: boolean = true, anchorReply: boolean = false): void {
     if (!this.paneActive) return;
     const reply = this.latestAnchorableReply();
-    this.explicitReplyBottomKey = reply >= 0 ? this.items[reply].key : '';
+    this.explicitReplyBottomKey = !anchorReply && reply >= 0 ? this.items[reply].key : '';
     this.anchoredReplyKey = '';
     this.cachedReadingAnchor = '';
     this.restoreReadingPending = false;
@@ -6902,6 +6906,7 @@ export struct TaskPageContent {
     this.followScrollScheduled = false;
     this.followScrollTrailingRequested = false;
     if (this.readMessageListMounted && !this.paneResumePending && (this.items.length > 0 || this.queueBubbles.length > 0)) {
+      if (anchorReply && this.holdOrAnchorLatestReply()) return;
       this.listScroller.scrollToIndex(this.bottomSentinelListIndex(), animated, ScrollAlign.END);
     }
   }
