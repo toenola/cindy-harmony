@@ -80,17 +80,13 @@ import { providerCatalogUnavailable } from '../core/ComposerCatalog';
 
 import {
   KeyboardAvoidMode,
-  LengthMetrics,
   router,
   SymbolGlyphModifier,
   window,
 } from '@kit.ArkUI';
 import {
-  BlurStrategy,
   HdsNavigation,
   HdsNavigationTitleMode,
-  ScrollEffectType,
-  hdsMaterial,
 } from '@kit.UIDesignKit';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
@@ -266,11 +262,10 @@ export class DraftComposerHost {
 
 @Component
 export struct NewSessionPageContent {
-  @Prop helloMode: boolean = false;
-  onOpenList: () => void = () => {};
+  onOpenList?: () => void;
   @StorageProp(CURRENT_APP_ICON) private helloIcon: string = '';
   @State private helloName: string = '';
-  @Prop paneDeviceId: string = '';
+  @Prop paneDeviceId: string | undefined = undefined;
   @Prop @Watch('onVoicePageVisibilityChanged') voicePageVisible: boolean = true;
 
   private onVoicePageVisibilityChanged(): void {
@@ -282,8 +277,6 @@ export struct NewSessionPageContent {
   /** 键盘高度由实际页面承载者消费，宽屏时只缩小右侧详情栏。 */
   @Prop paneKeyboardInset: number = 0;
   @Prop paneComposerBottomInset: number = 16;
-  @Prop embedded: boolean = false;
-  onClose: () => void = () => router.back();
   onSessionStarted: (deviceId: string, sessionId: string) => void =
     (deviceId: string, sessionId: string): void => {
       router.replaceUrl({
@@ -611,7 +604,7 @@ export struct NewSessionPageContent {
   }
 
   aboutToAppear(): void {
-    if (this.helloMode) void readAppIcons().catch((): void => {});
+    void readAppIcons().catch((): void => {});
     this.voiceBackgroundRelease = AppServices.instance.registerBackgroundRelease(() => this.invalidatePageVoice());
     this.catalogOwner = AppServices.instance.catalogOwnerScope;
     this.unsubs.push(AppServices.instance.onCatalogRevoked((device: string): void => {
@@ -696,8 +689,7 @@ export struct NewSessionPageContent {
     this.selectedDeviceId = '';
     this.deviceMenuOpen = false;
     this.helloName = AppServices.instance.auth.displayName.trim();
-    this.routeDeviceId = this.helloMode ? '' : this.paneDeviceId.length > 0
-      ? this.paneDeviceId : readStr(params, 'deviceId');
+    this.routeDeviceId = this.paneDeviceId ?? readStr(params, 'deviceId');
     const editDraft = AppServices.instance.newSessionCreations.consumeEditDraft();
     this.preserveWorkspaceDraft = editDraft !== null;
     this.draftSyncExcluded = editDraft !== null;
@@ -3961,20 +3953,19 @@ export struct NewSessionPageContent {
             LoadingProgress().width(20).height(20).color($r('app.color.text_secondary'))
               .alignSelf(ItemAlign.End).margin({ top: 8, right: 16 })
           }
-          if (this.helloMode) {
-            Column({ space: UI_SPACE_PAGE }) {
-              UiIconButton({ glyph: $r('sys.symbol.open_sidebar'), label: this.taskCopy('v134_pane_list_expand'),
-                floating: true, onAction: this.onOpenList })
-              if (!this.paneKeyboardInset && !this.composerPickerOpen()) {
-                Image(appIconResource(this.helloIcon)).width(HELLO_LOGO).height(HELLO_LOGO)
-                  .borderRadius(UI_RADIUS_CONTAINER).margin({ top: HELLO_LOGO })
-                Text(this.helloName ? $r('app.string.v165_hello_name', this.helloName) : $r('app.string.v165_hello'))
-                  .fontSize(UI_FONT_TITLE_L).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text($r('app.string.v165_hello_prompt')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_secondary'))
-              }
-            }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
-          }
+          Column({ space: UI_SPACE_PAGE }) {
+            UiIconButton({ glyph: this.onOpenList ? $r('sys.symbol.open_sidebar') : $r('sys.symbol.chevron_left'),
+              label: this.taskCopy(this.onOpenList ? 'v134_pane_list_expand' : 'v139_home_back'),
+              floating: true, onAction: this.onOpenList ?? ((): void => router.back()) })
+            if (!this.paneKeyboardInset && !this.composerPickerOpen()) {
+              Image(appIconResource(this.helloIcon)).width(HELLO_LOGO).height(HELLO_LOGO)
+                .borderRadius(UI_RADIUS_CONTAINER).margin({ top: HELLO_LOGO })
+              Text(this.helloName ? $r('app.string.v165_hello_name', this.helloName) : $r('app.string.v165_hello'))
+                .fontSize(UI_FONT_TITLE_L).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text($r('app.string.v165_hello_prompt')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_secondary'))
+            }
+          }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
           Blank()
             .width('100%')
             .layoutWeight(1)
@@ -3997,46 +3988,7 @@ export struct NewSessionPageContent {
         .onAreaChange((_old: Area, next: Area) => { this.composerPickerViewport = Number(next.height); })
         .backgroundColor($r('app.color.task_detail_surface'))
       }
-      .titleBar({
-        enableComponentSafeArea: true,
-        style: {
-          scrollEffectOpts: {
-            // 多栏并排时始终保持玻璃态：滚动前透明会透出页面白底，与已滚动的相邻栏产生色差。
-            enableScrollEffect: !this.embedded,
-            scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
-            blurEffectiveStartOffset: LengthMetrics.vp(0),
-            blurEffectiveEndOffset: LengthMetrics.vp(20),
-          },
-          // 关闭随滚动变化后，系统默认标题色会变为反白（font_on_primary）；显式固定为正文主色。
-          originalStyle: {
-            contentStyle: {
-              titleStyle: { mainTitleColor: $r('sys.color.font_primary') },
-              backIconStyle: { iconColor: $r('sys.color.font_primary') },
-            },
-          },
-          scrollEffectStyle: {
-            contentStyle: {
-              titleStyle: { mainTitleColor: $r('sys.color.font_primary') },
-              backIconStyle: { iconColor: $r('sys.color.font_primary') },
-            },
-          },
-          blurStrategy: BlurStrategy.ADAPTIVE,
-          thermoCtrl: true,
-          systemMaterialEffect: {
-            materialType: hdsMaterial.MaterialType.IMMERSIVE,
-            materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
-          },
-        },
-        content: {
-          title: { mainTitle: '新任务' },
-          backIcon: {
-            label: '返回任务列表',
-            action: (): void => { if (!this.dismissActiveComposerPicker()) this.onClose(); },
-          },
-        },
-      })
-      .hideTitleBar(this.helloMode)
-      .hideBackButton(this.embedded)
+      .hideTitleBar(true)
       .hideToolBar(true)
       .mode(NavigationMode.Stack)
       .titleMode(HdsNavigationTitleMode.MINI)

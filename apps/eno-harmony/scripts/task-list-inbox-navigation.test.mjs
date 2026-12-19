@@ -228,18 +228,21 @@ test('Hello to new draft follows the drawer computer and a late restoration cann
   page.openNewSession()
   await opening
   const draft=read('pages/NewSessionPage')
-  const start=draft.indexOf('    this.routeDeviceId = this.helloMode')
+  const start=draft.indexOf('    this.routeDeviceId = this.paneDeviceId')
   const resolve=Function('params','readStr',stripTypeScriptTypes(draft.slice(start,draft.indexOf('    const editDraft',start))))
-  const form={helloMode:false,paneDeviceId:page.newSessionDraftDeviceId}
+  const form={paneDeviceId:page.newSessionDraftDeviceId}
   resolve.call(form,{},()=> 'A')
   assert.equal(form.routeDeviceId,'B')
   assert.equal(page.selectedTaskKey(),'')
   page.openUsage()
   assert.deepEqual(app.route,{url:'pages/SettingsPage',params:{usage:true,formId:''}})
   assert.equal(page.newSessionDraftOpen,true)
-  form.helloMode=true
+  form.paneDeviceId=''
   resolve.call(form,{},()=> 'A')
   assert.equal(form.routeDeviceId,'')
+  delete form.paneDeviceId
+  resolve.call(form,{},()=> 'A')
+  assert.equal(form.routeDeviceId,'A')
 })
 
 

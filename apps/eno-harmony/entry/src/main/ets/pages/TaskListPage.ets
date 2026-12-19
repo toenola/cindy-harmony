@@ -2826,23 +2826,15 @@ struct TaskListPage {
   }
 
   @Builder
-  draftContent(hello: boolean) {
+  draftContent(deviceId: string) {
     NewSessionPageContent({
-      helloMode: hello,
       onOpenList: (): void => this.setDrawer(true),
       composerHost: this.draftHost,
-      paneDeviceId: hello ? '' : this.newSessionDraftDeviceId,
+      paneDeviceId: deviceId,
       paneKeyboardInset: this.newSessionKeyboardInset(),
       paneComposerBottomInset: this.detailComposerBottomInset(),
-      embedded: hello,
       createdProject: this.draftCreatedProject,
       onCreateProject: (deviceId: string): void => this.openProjectCreateFromDraft(deviceId),
-      onClose: (): void => {
-        if (!this.selectedTaskKey()) this.draftHost.park?.();
-        this.newSessionDraftOpen = false;
-        this.updateKeyboardAvoidance();
-        this.ensureWideSelection();
-      },
       onSessionStarted: (deviceId: string, sessionId: string): void => {
         this.newSessionDraftOpen = false;
         this.updateKeyboardAvoidance();
@@ -2851,8 +2843,8 @@ struct TaskListPage {
       },
     })
       .width('100%').height('100%')
-      .onTouch(() => { if (hello) this.helloTouched = true; })
-      .onKeyEvent((): boolean => { if (hello) this.helloTouched = true; return false; })
+      .onTouch(() => { this.helloTouched = true; })
+      .onKeyEvent((): boolean => { this.helloTouched = true; return false; })
       .transition(uiRevealTransition())
   }
 
@@ -2900,9 +2892,9 @@ struct TaskListPage {
           }
 
           if (this.newSessionDraftOpen) {
-            this.draftContent(false)
+            this.draftContent(this.newSessionDraftDeviceId)
           } else if (this.helloVisible() || (!this.selectedTaskKey() && this.moduleRequest?.create)) {
-            this.draftContent(true)
+            this.draftContent('')
           } else if (this.startupPending && !this.selectedTaskKey() && !this.moduleRequest) {
             LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
           }

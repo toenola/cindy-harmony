@@ -394,7 +394,7 @@ export default function v143VisualsBatch2Tests(): void {
       expect(settingsCategoryTitleKey('voice')).assertEqual('v143_ui_settings_voice');
       expect(settingsCategoryTitleKey('unknown')).assertEqual('');
       expect(settingsInitialCategory(true)).assertEqual('connection');
-      expect(settingsInitialCategory(false)).assertEqual('notifications');
+      expect(settingsInitialCategory(false)).assertEqual('usage');
       expect(settingsReturnsToCategory('voice')).assertTrue();
       expect(settingsReturnsToCategory('')).assertFalse();
     });

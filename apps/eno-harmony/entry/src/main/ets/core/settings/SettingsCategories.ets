@@ -14,7 +14,7 @@ export function settingsCategoryTitleKey(category: string): string {
 }
 
 export function settingsInitialCategory(pendingRelayLink: boolean): string {
-  return pendingRelayLink ? 'connection' : 'notifications';
+  return pendingRelayLink ? 'connection' : 'usage';
 }
 
 export function settingsReturnsToCategory(category: string): boolean {

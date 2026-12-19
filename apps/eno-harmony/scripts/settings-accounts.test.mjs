@@ -225,3 +225,16 @@ test('Hello follows the system icon at launch and changes with the settings sele
     assert.equal(hello.call(view),'app.media.'+resource)
   }
 })
+
+
+test('settings opens quota in the wide detail and keeps the narrow category list',()=>{
+  const initial=Function(stripTypeScriptTypes(categories)+';return settingsInitialCategory')()
+  for(const pageWidth of [390,800]) {
+    const page=Object.assign(new Settings(),{pageWidth,category:initial(false),screen:'main',
+      mainScreen(){this.view=this.settingsSplit()?this.category:'list'}})
+    page.activeScreen()
+    assert.equal(page.view,pageWidth===390?'list':'usage')
+    assert.equal(page.onBackPress(),false)
+  }
+  assert.equal(initial(true),'connection')
+})
