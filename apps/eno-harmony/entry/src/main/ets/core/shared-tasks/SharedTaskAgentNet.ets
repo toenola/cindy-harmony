@@ -78,7 +78,7 @@ export class AgentNetSharingSocket implements WsAdapter {
   private key: string;
   private retryTimer: number = -1;
   constructor(ports: SharedTaskAgentNetPorts, config: SharedAgentNetConfig, current: () => boolean,
-    deadlines: Map<string, number> = new Map<string, number>()) {
+    deadlines: Map<string, number>) {
     this.ports = ports; this.config = config; this.current = current;
     this.deadlines = deadlines;
     this.key = JSON.stringify([config.accountId, routeKey(config), config.memberId]);
@@ -88,7 +88,7 @@ export class AgentNetSharingSocket implements WsAdapter {
     const remaining = (this.deadlines.get(this.key) ?? 0) - Date.now();
     if (remaining > 0) {
       this.retryTimer = setTimeout((): void => {
-        if (!this.closed && this.current()) this.connect(_address, _headers);
+        if (this.current()) this.connect(_address, _headers);
       }, Math.min(remaining, 2147483647));
       return;
     }

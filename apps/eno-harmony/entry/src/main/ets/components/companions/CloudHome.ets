@@ -271,7 +271,7 @@ export struct CloudHistory {
       if (cloud.store !== store) return;
       this.clearedAtMs = clearedAt;
       const merged = mergeChatMessages(this.rows, items);
-      const visible = merged.filter((msg: ChatMessage): boolean => !clearedAt || !(Date.parse(msg.createdAt) <= clearedAt));
+      const visible = merged.filter((msg: ChatMessage): boolean => !(Date.parse(msg.createdAt) <= clearedAt));
       this.rows = visible.filter((msg: ChatMessage) =>
         !msg.deleted && !msg.threadRootId && msg.origin !== 'system' &&
         (!!this.textFor(msg) || msg.content.some((block: ChatBlock) => !!block.mediaId)))

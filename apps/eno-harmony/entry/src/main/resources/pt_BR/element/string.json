@@ -5398,6 +5398,7 @@
       "name": "v142_rewind_batch_preview_unavailable",
       "value": "Não foi possível ler o lote completo de mensagens no momento. Visualize novamente antes de voltar atrás."
     },
+    {"name": "v165_queue_update_failed", "value": "Não foi possível atualizar a fila. Tente novamente."},
     {"name": "v165_queue_held_count", "value": "%d em pausa"},
     {
       "name": "v142_queue_stop_point",

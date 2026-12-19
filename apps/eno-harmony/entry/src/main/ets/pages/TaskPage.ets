@@ -5545,7 +5545,7 @@ export struct TaskPageContent {
     try {
       await AppServices.instance.inputQueue.setHold(this.deviceId, this.sessionId, item.clientId, item.hold === 'available');
     } catch {
-      if (this.isCurrentPageLifecycle(lifecycle)) uiToast(this.getUIContext(), '队列更新失败，请重试');
+      if (this.isCurrentPageLifecycle(lifecycle)) uiToast(this.getUIContext(), this.v12String('v165_queue_update_failed'));
     } finally {
       if (this.isCurrentPageLifecycle(lifecycle)) this.queueBusy = false;
     }

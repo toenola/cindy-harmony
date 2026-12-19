@@ -123,9 +123,9 @@ export class OfflineInboxStore {
       const result = recordOrEmpty(await app.invokeOwnedModule(device, 'local-db:sessions:patch-meta', [id, request], undefined, check));
       if (typeof result['inboxHandledAt'] !== 'string') throw new Error('failed');
       const fields: Record<string, Object> = { 'inboxHandledAt': result['inboxHandledAt'] };
-      if (check()) app.tasks.applyHomePatch(device, id, fields);
+      if (!check()) return;
+      app.tasks.applyHomePatch(device, id, fields);
     }
-    if (!check()) return;
     const request: Record<string, Object> = { 'compact': true };
     try {
       const index = recordOrEmpty(await app.invokeOwnedModule(device, 'maker:schedule:list-sidebar-index-runs', [request], undefined, check));
@@ -145,7 +145,7 @@ export class OfflineInboxStore {
     } catch (err) { if (!isWorktreeChannelNotAllowedError(err as Error)) throw err as Error; }
     if (!check()) return;
     app.tasks.clearReadAttention(device, id);
-    if (current()) this.read();
+    this.read();
   }
   async leadBound(device: string, id: string, current: () => boolean): Promise<boolean> {
     try { return await this.binding(device, id, current); } catch { return false; }

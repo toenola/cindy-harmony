@@ -3022,7 +3022,7 @@ export struct NewSessionPageContent {
         if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope) return;
         if (raw && this.runtimeModelTouchedGeneration !== generation) {
           try { cached = hostDraftRuntimeFromDefaults(JSON.parse(raw) as Object); }
-          catch { cached = null; }
+          catch {}
           if (cached) {
             this.model = cached.model;
             this.providerId = cached.providerId;
@@ -3453,7 +3453,6 @@ export struct NewSessionPageContent {
   }
 
   private async send(): Promise<void> {
-    if (this.collabDraft && !this.collabAllowed) return;
     const text = this.input.trim();
     if (this.creating || !this.incomingRestored || this.incomingBusy || this.incomingBlocked || this.pickingImages || this.pickingFiles) return;
     if (!this.incomingDraftMatchesTarget()) {
