@@ -1,15 +1,59 @@
 import { ColorMetrics } from '@kit.ArkUI';
-import { COMPOSER_DOCK_BLUR_RADIUS, GLASS_CARD_SHEEN_STOP, GLASS_FLOAT_SHEEN_STOP, GLASS_LOCAL_SHADOW_OFFSET_Y, GLASS_LOCAL_SHADOW_RADIUS,
-  GLASS_RIM_WIDTH, GLASS_SHADOW_OFFSET_Y, GLASS_SHADOW_RADIUS, UI_GLASS_BLUR_RADIUS, UI_GLASS_SATURATION,
+import { FLOATING_GLASS_LEVEL, GlassLevel, SHEET_GLASS_LEVEL, GLASS_CARD_SHEEN_STOP,
+  GLASS_LOCAL_SHADOW_OFFSET_Y, GLASS_LOCAL_SHADOW_RADIUS, GLASS_RIM_WIDTH, GLASS_SHADOW_OFFSET_Y, GLASS_SHADOW_RADIUS,
   LOCAL_STATUS_BORDER_WIDTH, STATUS_CAPSULE_BORDER_WIDTH, SURFACE_DISABLED_CONTENT_OPACITY,
   SURFACE_HOVER_OPACITY, SURFACE_PRESSED_OPACITY, SURFACE_SELECTED_OPACITY,
   UI_RADIUS_CARD, UI_RADIUS_CONTENT, UI_RADIUS_NONE, UI_RADIUS_PILL, UI_RADIUS_SHEET_TOP } from './UiSurfaceTokens';
 
-export function glassBackdrop(sheet: boolean): BackgroundEffectOptions {
-  if (sheet) {
-    return { radius: UI_GLASS_BLUR_RADIUS, saturation: UI_GLASS_SATURATION, color: $r('app.color.glass_l1_base_tint') };
+const GLASS_BLUR_STYLES: BlurStyle[] = [
+  BlurStyle.COMPONENT_ULTRA_THIN,
+  BlurStyle.COMPONENT_THIN,
+  BlurStyle.COMPONENT_REGULAR,
+  BlurStyle.COMPONENT_THICK,
+  BlurStyle.COMPONENT_ULTRA_THICK,
+];
+
+const GLASS_TINTS: Resource[] = [
+  $r('app.color.glass_tint_ultra_thin'),
+  $r('app.color.glass_tint_thin'),
+  $r('app.color.glass_tint_regular'),
+  $r('app.color.glass_tint_thick'),
+  $r('app.color.glass_tint_ultra_thick'),
+];
+
+export function glassTint(level: GlassLevel): Resource {
+  return GLASS_TINTS[level - 1];
+}
+
+export function glassBlurStyle(level?: GlassLevel): BlurStyle {
+  return level === undefined ? BlurStyle.NONE : GLASS_BLUR_STYLES[level - 1];
+}
+
+function applyGlassMaterial(target: CommonAttribute, level: GlassLevel | undefined): void {
+  target.backgroundBlurStyle(glassBlurStyle(level), { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT });
+}
+
+function applyGlassSurface(target: CommonAttribute, level: GlassLevel | undefined, underlay: GlassLevel | undefined): void {
+  if (underlay === undefined) {
+    applyGlassMaterial(target, level);
+  } else {
+    applyGlassMaterial(target, undefined);
+    target.backgroundColor(glassTint(underlay));
   }
-  return { radius: UI_GLASS_BLUR_RADIUS, saturation: UI_GLASS_SATURATION };
+}
+
+export class GlassMaterial implements AttributeModifier<CommonAttribute> {
+  private level: GlassLevel | undefined;
+  private underlay?: GlassLevel;
+
+  constructor(level: GlassLevel | undefined, underlay?: GlassLevel) {
+    this.level = level;
+    this.underlay = underlay;
+  }
+
+  applyNormalAttribute(target: CommonAttribute): void {
+    applyGlassSurface(target, this.level, this.underlay);
+  }
 }
 
 export function sheetSurfaceCorners(): BorderRadiuses {
@@ -18,31 +62,22 @@ export function sheetSurfaceCorners(): BorderRadiuses {
 }
 
 function glassRim(floating: boolean): EdgeColors {
-  const side = floating ? $r('app.color.glass_l1_float_rim_side') : $r('app.color.glass_rim_side');
+  const side = floating ? $r('app.color.glass_float_rim_side') : $r('app.color.glass_rim_side');
   return {
     top: $r('app.color.glass_rim_top'), left: side, right: side,
-    bottom: floating ? $r('app.color.glass_l1_float_rim_bottom') : $r('app.color.glass_rim_bottom')
+    bottom: floating ? $r('app.color.glass_float_rim_bottom') : $r('app.color.glass_rim_bottom')
   };
 }
 
 export function glassSurfaceShadow(floating: boolean): ShadowOptions {
   return { radius: GLASS_SHADOW_RADIUS, offsetX: 0, offsetY: GLASS_SHADOW_OFFSET_Y,
-    color: floating ? $r('app.color.glass_l1_float_shadow') : $r('app.color.glass_shadow') };
-}
-
-export function glassSurfaceSheen(floating: boolean): LinearGradientOptions {
-  const tint = floating ? $r('app.color.glass_l1_float_tint') : $r('app.color.glass_l2_card_tint');
-  const sheen = floating ? $r('app.color.glass_l1_float_sheen') : $r('app.color.glass_l2_card_sheen');
-  return {
-    direction: GradientDirection.Bottom,
-    colors: [[sheen, 0], [tint, floating ? GLASS_FLOAT_SHEEN_STOP : GLASS_CARD_SHEEN_STOP], [tint, 1]]
-  };
+    color: floating ? $r('app.color.glass_float_shadow') : $r('app.color.glass_shadow') };
 }
 
 export class SheetBase implements AttributeModifier<CommonAttribute> {
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius(sheetSurfaceCorners());
-    target.backgroundEffect(glassBackdrop(true));
+    applyGlassMaterial(target, SHEET_GLASS_LEVEL);
     target.border({ width: { top: GLASS_RIM_WIDTH, left: GLASS_RIM_WIDTH,
       right: GLASS_RIM_WIDTH, bottom: 0 }, color: glassRim(false) });
     target.shadow(glassSurfaceShadow(false));
@@ -50,9 +85,14 @@ export class SheetBase implements AttributeModifier<CommonAttribute> {
 }
 
 export class FloatingGlass implements AttributeModifier<CommonAttribute> {
+  private underlay?: GlassLevel;
+
+  constructor(underlay?: GlassLevel) {
+    this.underlay = underlay;
+  }
+
   applyNormalAttribute(target: CommonAttribute): void {
-    target.backgroundEffect(glassBackdrop(false));
-    target.linearGradient(glassSurfaceSheen(true));
+    applyGlassSurface(target, FLOATING_GLASS_LEVEL, this.underlay);
     target.border({ width: GLASS_RIM_WIDTH, color: glassRim(true) });
     target.shadow(glassSurfaceShadow(true));
     target.borderRadius(UI_RADIUS_PILL);
@@ -61,7 +101,9 @@ export class FloatingGlass implements AttributeModifier<CommonAttribute> {
 
 export class GlassCardStyle implements AttributeModifier<CommonAttribute> {
   applyNormalAttribute(target: CommonAttribute): void {
-    target.linearGradient(glassSurfaceSheen(false));
+    target.backgroundColor(glassTint(SHEET_GLASS_LEVEL));
+    target.linearGradient({ direction: GradientDirection.Bottom,
+      colors: [[$r('app.color.glass_card_highlight'), 0], [Color.Transparent, GLASS_CARD_SHEEN_STOP], [Color.Transparent, 1]] });
     target.border({ width: GLASS_RIM_WIDTH, color: glassRim(false) });
     target.borderRadius(UI_RADIUS_CARD);
     target.shadow(glassSurfaceShadow(false));
@@ -79,7 +121,6 @@ export class UiCardSurface implements AttributeModifier<CommonAttribute> {
 
   applyNormalAttribute(target: CommonAttribute): void {
     if (this.onGlass) {
-      target.backgroundColor(Color.Transparent);
       new GlassCardStyle().applyNormalAttribute(target);
       target.clip(true);
     } else {
@@ -103,16 +144,19 @@ export class LocalControl implements AttributeModifier<CommonAttribute> {
   private capsule: boolean;
   private tinted: boolean;
   private selected: boolean;
+  private underlay: GlassLevel;
 
-  constructor(tinted: boolean = false, capsule: boolean = false, selected: boolean = false) {
+  constructor(tinted: boolean = false, capsule: boolean = false, selected: boolean = false,
+    underlay: GlassLevel = SHEET_GLASS_LEVEL) {
     this.tinted = tinted;
     this.capsule = capsule;
     this.selected = selected;
+    this.underlay = underlay;
   }
 
   private fill(): ResourceColor {
     if (this.selected) return surfaceSelectionFill(true);
-    return this.tinted ? $r('app.color.glass_l3_control_tint') : Color.Transparent;
+    return this.tinted ? glassTint(this.underlay) : Color.Transparent;
   }
 
   applyNormalAttribute(target: CommonAttribute): void {
@@ -125,34 +169,29 @@ export class LocalControl implements AttributeModifier<CommonAttribute> {
   }
 }
 
-export type StatusSurfaceKind = 'turn' | 'thinking' | 'recording';
+export type StatusSurfaceKind = 'turn' | 'thinking' | 'recording' | 'voiceRecording';
 
-export function statusSurfaceBlur(kind: StatusSurfaceKind, onDock: boolean): BlurStyle {
-  if (onDock) return BlurStyle.NONE;
-  return kind === 'thinking' ? BlurStyle.COMPONENT_THIN : BlurStyle.COMPONENT_REGULAR;
+function statusSurfaceLevel(kind: StatusSurfaceKind): GlassLevel {
+  if (kind === 'turn') return GlassLevel.Thick;
+  return kind === 'recording' ? FLOATING_GLASS_LEVEL : GlassLevel.UltraThick;
 }
 
 export class StatusSurface implements AttributeModifier<CommonAttribute> {
   private kind: StatusSurfaceKind;
-  private onDock: boolean;
+  private underlay?: GlassLevel;
 
-  constructor(kind: StatusSurfaceKind, onDock: boolean = false) {
+  constructor(kind: StatusSurfaceKind, underlay?: GlassLevel) {
     this.kind = kind;
-    this.onDock = onDock;
+    this.underlay = underlay;
   }
 
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius(UI_RADIUS_PILL);
-    target.backgroundBlurStyle(statusSurfaceBlur(this.kind, this.onDock),
-      { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT });
+    applyGlassSurface(target, statusSurfaceLevel(this.kind), this.underlay);
     if (this.kind === 'turn') {
-      target.backgroundColor($r('app.color.chat_fab_surface'));
       target.border({ width: STATUS_CAPSULE_BORDER_WIDTH, color: $r('app.color.chat_fab_border') });
     } else if (this.kind === 'thinking') {
-      target.backgroundColor($r('app.color.composer_glass_surface'));
       target.border({ width: LOCAL_STATUS_BORDER_WIDTH, color: $r('app.color.composer_hairline') });
-    } else {
-      target.backgroundColor($r('app.color.composer_dock_capsule'));
     }
   }
 }
@@ -170,8 +209,7 @@ export function surfaceContentOpacity(enabled: boolean): number {
 export class DrawerSurface implements AttributeModifier<CommonAttribute> {
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius({ topRight: UI_RADIUS_SHEET_TOP, bottomRight: UI_RADIUS_SHEET_TOP });
-    target.backdropBlur(COMPOSER_DOCK_BLUR_RADIUS);
-    target.backgroundColor($r('app.color.composer_dock_capsule'));
+    applyGlassMaterial(target, FLOATING_GLASS_LEVEL);
     target.shadow(glassSurfaceShadow(false));
     target.border({ width: { right: GLASS_RIM_WIDTH }, color: glassRim(false) });
     target.clip(true);

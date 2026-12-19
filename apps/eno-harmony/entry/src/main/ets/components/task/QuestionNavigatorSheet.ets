@@ -1,7 +1,8 @@
+import { SHEET_GLASS_LEVEL } from '../common/UiSurfaceTokens';
 import { glassListDividerColor } from '../common/GlassListDivider';
 import { SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../common/UiSurfaceTokens';
 import { GlassCard } from '../common/GlassCard';
-import { LocalControl, surfaceSelectionFill } from '../common/UiSurfaceModifiers';
+import { glassTint, LocalControl, surfaceSelectionFill } from '../common/UiSurfaceModifiers';
 import { ModelProviderGroupHeading } from '../model-picker/ModelProviderGroupHeading';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { QuestionEntry } from '../../core/messages/QuestionNavigation';
@@ -158,7 +159,7 @@ export struct QuestionNavigatorSheet {
         Row() { this.previewLine(question) }
           .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
           .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN - 2 * UI_SPACE_TIGHT })
-          .backgroundColor($r('app.color.glass_l3_control_tint'))
+          .backgroundColor(glassTint(SHEET_GLASS_LEVEL))
           .border({ width: 1, color: $r('app.color.chat_bubble_border') })
           .borderRadius(UI_RADIUS_CONTAINER)
           .flexShrink(1)

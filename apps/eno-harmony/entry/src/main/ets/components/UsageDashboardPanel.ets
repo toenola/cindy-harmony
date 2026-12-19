@@ -1,3 +1,4 @@
+import { FLOATING_GLASS_LEVEL } from './common/UiSurfaceTokens';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { UsageCardOptions } from './UsageCardOptions';
 import { BlurStrategy, HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
@@ -501,11 +502,11 @@ export struct UsageDashboardPanel {
         .fontColor($r('sys.color.font_primary')).maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       UiIconButton({ label: this.text(this.loading ? 'usage_loading' : 'usage_refresh'),
-        glyph: $r('sys.symbol.arrow_clockwise'), floating: true,
+        glyph: $r('sys.symbol.arrow_clockwise'), floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL,
         actionEnabled: !this.loading, onAction: () => void this.refresh(true) })
       if (!this.splitPane) {
         UiIconButton({ label: this.backLabel, glyph: $r('sys.symbol.chevron_left'),
-          floating: true, onAction: () => this.onBack() })
+          floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL, onAction: () => this.onBack() })
       }
     }.width('100%').height('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
   }

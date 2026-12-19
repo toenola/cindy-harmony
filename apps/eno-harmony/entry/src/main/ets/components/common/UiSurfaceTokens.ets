@@ -11,8 +11,16 @@ export const UI_RADIUS_CONTROL = UI_RADIUS_SMALL_CONTROL;
 export const UI_RADIUS_CONTAINER = UI_RADIUS_CONTENT;
 export const UI_RADIUS_PILL = UI_RADIUS_CAPSULE;
 
-export const UI_GLASS_BLUR_RADIUS = 30;
-export const UI_GLASS_SATURATION = 1.6;
+export enum GlassLevel {
+  UltraThin = 1,
+  Thin,
+  Regular,
+  Thick,
+  UltraThick,
+}
+
+export const SHEET_GLASS_LEVEL = GlassLevel.Thin;
+export const FLOATING_GLASS_LEVEL = GlassLevel.Regular;
 
 export const UI_MOTION_FEEDBACK_MS = 80;
 export const UI_MOTION_REVEAL_MS = 150;
@@ -40,7 +48,6 @@ export const LOCAL_STATUS_BORDER_WIDTH = 1;
 export const GLASS_SHADOW_RADIUS = 24;
 export const GLASS_SHADOW_OFFSET_Y = 6;
 export const GLASS_CARD_SHEEN_STOP = 0.45;
-export const GLASS_FLOAT_SHEEN_STOP = 0.6;
 export const GLASS_LOCAL_SHADOW_RADIUS = 4;
 export const GLASS_LOCAL_SHADOW_OFFSET_Y = 1;
 export const SURFACE_HOVER_OPACITY = 0.08;
@@ -64,7 +71,6 @@ export const SURFACE_LIST_DIVIDER_START = 48;
 export const SURFACE_LIST_DIVIDER_END = 12;
 export const SURFACE_LIST_DIVIDER_WIDTH = 1;
 
-export const COMPOSER_DOCK_BLUR_RADIUS = 16;
 
 export const DRAWER_WIDTH = 320;
 export const DRAWER_NARROW_WINDOW = 380;

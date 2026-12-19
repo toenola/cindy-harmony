@@ -48,7 +48,7 @@ import { OrcaDispatchTarget, ORCA_DISPATCH_NAME_LIMIT, resolveOrcaDispatchTarget
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, validDraftKey } from '../core/messages/ComposerDraftSync';
 import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
-import { CHAT_SINGLE_PANE_MAX_WIDTH, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
+import { CHAT_SINGLE_PANE_MAX_WIDTH, FLOATING_GLASS_LEVEL, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
@@ -83,7 +83,6 @@ import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/
 import { i18n } from '@kit.LocalizationKit';
 import { UI_FONT_CHAT_BODY, UI_CHAT_BODY_LINE_FP, UI_CHAT_BODY_LINE_HEIGHT, UI_CHAT_PARAGRAPH_GAP } from '../components/UiKit';
 import { PermissionRequestCard } from '../components/PermissionRequestCard';
-import { ComposerDockBackdrop } from '../components/ComposerDockBackdrop';
 import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
 import { ComposerAttachmentDraft } from '../core/attachments/ComposerAttachmentDraftStore';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
@@ -1140,7 +1139,6 @@ export struct TaskPageContent {
   /** 标题栏只展示可信的 branch HEAD；非 Git / detached HEAD 均保持为空。 */
   private unsubs: Array<() => void> = [];
   private listScroller: Scroller = new Scroller();
-  @State private composerDockHeight: number = 0;
   private readingPosition: TaskReadingPosition = new TaskReadingPosition();
   private restoreReadingPending: boolean = false;
   private cachedReadingAnchor: string = '';
@@ -6846,7 +6844,7 @@ export struct TaskPageContent {
   shareSelectionHeader() {
     Row({ space: 8 }) {
       UiIconButton({ glyph: $r('sys.symbol.xmark'),
-        label: this.v12String('v12_cancel_selection'), floating: true, onAction: () => this.exitShareSelection() })
+        label: this.v12String('v12_cancel_selection'), floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL, onAction: () => this.exitShareSelection() })
       Text($r('app.string.v12_selected_messages', this.shareSelectionCount))
         .fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
@@ -8790,55 +8788,45 @@ export struct TaskPageContent {
           .padding({ left: 16, right: 16, top: 12, bottom: 16 })
           .border({ width: { top: 1 }, color: { top: $r('app.color.chat_header_divider') } })
       } else if (!pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) {
-        Stack({ alignContent: Alignment.Bottom }) {
-          if (!this.fullScreenInput) {
-            ComposerDockBackdrop({ paneSurface: this.paneSurface, dockHeight: this.composerDockHeight, keyboardInset: this.paneKeyboardInset })
+        Column() {
+          if (this.paneActive && this.teammate === undefined) {
+            TurnStatusBar({
+              running: (this.sessionStreaming || this.sending || this.newSessionCreationStatus === 'running')
+                && (this.initialLoadResolved || this.items.length > 0 || this.sending),
+              startedAtMs: this.turnStartedAtMs,
+              outputLabel: generationOutputLabel(this.generationStatusSnapshot()),
+              rateLabel: generationRateLabel(this.generationStatusSnapshot()),
+              sideTaskRunning: this.turnSideTaskRunning,
+              retryPhase: this.turnRetryPhase,
+              retryProgress: this.turnRetryProgress,
+            })
+            .constraintSize({ maxWidth: this.messageFrameMaxWidth() })
+            .alignSelf(ItemAlign.Center)
           }
+          // 只有 Mobile 本端可终结的 pending 接管 Composer；桌面专属/未知卡仅作提示。
+          if (!this.fullScreenInput && this.composerPaletteMode.length > 0) {
+            this.composerPalettePanel()
+          }
+          PromptRecommendationPanel({
+            maxWidth: this.composerFrameMaxWidth(), horizontalPadding: this.composerHorizontalPadding(false),
+            state: this.promptRecommendationInput(), draft: this.input,
+            composerActive: this.composerFocused || this.composerSurfaceVisible
+              || this.composerModelPopupOpen || this.composerPermissionPopupOpen || this.composerAgentPopupOpen,
+            show: this.paneActive && !this.shareSelectionActive && !this.deviceDisabled
+              && !this.sending && !this.queueBusy && !this.sessionStreaming
+              && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions)
+              && this.composerPaletteMode.length === 0,
+            onAccept: (prompt: string): void => {
+              this.applyComposerTextChange(this.input ? `${this.input}\n${prompt}` : prompt);
+              this.expandComposerForEditing(true);
+            },
+          })
           Column() {
-            if (this.paneActive && this.teammate === undefined) {
-              TurnStatusBar({
-                running: (this.sessionStreaming || this.sending || this.newSessionCreationStatus === 'running')
-                  && (this.initialLoadResolved || this.items.length > 0 || this.sending),
-                startedAtMs: this.turnStartedAtMs,
-                outputLabel: generationOutputLabel(this.generationStatusSnapshot()),
-                rateLabel: generationRateLabel(this.generationStatusSnapshot()),
-                sideTaskRunning: this.turnSideTaskRunning,
-                retryPhase: this.turnRetryPhase,
-                retryProgress: this.turnRetryProgress,
-              })
-              .constraintSize({ maxWidth: this.messageFrameMaxWidth() })
-              .alignSelf(ItemAlign.Center)
-            }
-            // 只有 Mobile 本端可终结的 pending 接管 Composer；桌面专属/未知卡仅作提示。
-            if (!this.fullScreenInput && this.composerPaletteMode.length > 0) {
-              this.composerPalettePanel()
-            }
-            PromptRecommendationPanel({
-              maxWidth: this.composerFrameMaxWidth(), horizontalPadding: this.composerHorizontalPadding(false),
-              state: this.promptRecommendationInput(), draft: this.input,
-              composerActive: this.composerFocused || this.composerSurfaceVisible
-                || this.composerModelPopupOpen || this.composerPermissionPopupOpen || this.composerAgentPopupOpen,
-              show: this.paneActive && !this.shareSelectionActive && !this.deviceDisabled
-                && !this.sending && !this.queueBusy && !this.sessionStreaming
-                && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions)
-                && this.composerPaletteMode.length === 0,
-              onAccept: (prompt: string): void => {
-                this.applyComposerTextChange(this.input ? `${this.input}\n${prompt}` : prompt);
-                this.expandComposerForEditing(true);
-              },
-            })
-            Column() {
-              if (this.paneActive && !this.archiveUndoInList) { TaskArchiveUndoNotice() }
-              this.composerBar()
-            }
-            .width('100%')
-            .onAreaChange((_old: Area, area: Area) => {
-              const height = Number(area.height);
-              if (height > 0 && height !== this.composerDockHeight) this.composerDockHeight = height;
-            })
-            .transition(uiRevealTransition())
+            if (this.paneActive && !this.archiveUndoInList) { TaskArchiveUndoNotice() }
+            this.composerBar()
           }
           .width('100%')
+          .transition(uiRevealTransition())
         }
         .width('100%')
         .clip(false)
@@ -10416,7 +10404,8 @@ export struct TaskPageContent {
 
   @Builder
   taskIconButton(symbol: Resource, label: string, enabled: boolean, action: () => void, floating: boolean = false) {
-    UiIconButton({ glyph: symbol, label, actionEnabled: enabled, onAction: action, floating: floating })
+    UiIconButton({ glyph: symbol, label, actionEnabled: enabled, onAction: action, floating: floating,
+      floatingUnderlay: floating ? FLOATING_GLASS_LEVEL : undefined })
   }
 
   private headerFolderInMenu(): boolean {
@@ -10427,7 +10416,7 @@ export struct TaskPageContent {
   sessionActionButton() {
     UiIconButton({
       glyph: $r('sys.symbol.ellipsis_circle'),
-      floating: true,
+      floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL,
       label: this.isTeammateConversation() ? this.v12String('v138_settings') : this.v12String('v138_task_actions'),
       actionEnabled: !this.isCreationBlockingRemoteOps(),
       onAction: () => this.showSessionActions()
@@ -10484,7 +10473,7 @@ export struct TaskPageContent {
   taskHeaderLeading() {
     if (this.showListToggle) {
       UiIconButton({ glyph: $r('sys.symbol.open_sidebar'), label: this.v12String('v134_pane_list_expand'),
-        floating: true, onAction: (): void => this.onDetailBack?.() })
+        floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => this.onDetailBack?.() })
     } else if (this.compactDetail || (this.standaloneDetail && this.onDetailBack !== undefined)) {
       this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true, () => {
         if (this.dismissActiveComposerPicker()) return;
@@ -14393,7 +14382,7 @@ export struct TaskPageContent {
                   if (this.voiceAskId === item.requestId && this.askVoiceInProgress()) {
                     VoiceRecordingPill({
                       phase: this.voicePhase, elapsedMs: this.voiceElapsedMs, level: this.voiceLevel,
-                      cancelArmed: this.askVoiceCancelArmed,
+                      cancelArmed: this.askVoiceCancelArmed, onSheet: true,
                     })
                   }
                   if (this.voiceAskId === item.requestId && this.voicePermissionDenied) {
@@ -20757,7 +20746,7 @@ export struct OrcaTaskDetail {
   @Builder
   panelSwitch() {
     UiIconButton({ glyph: $r('sys.symbol.arrow_left_arrow_right'), label: this.label('v163_switch_panel'),
-      floating: true, onAction: (): void => { this.panelMenuOpen = true; } })
+      floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => { this.panelMenuOpen = true; } })
       .bindMenu(this.panelMenuOpen, this.panelChoices, uiMenuOptions(() => { this.panelMenuOpen = false; }))
   }
 
@@ -20765,7 +20754,7 @@ export struct OrcaTaskDetail {
   panelHeaderLeading() {
     if (!this.sideBySide()) {
       UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.label('vh_back'),
-        floating: true, onAction: (): void => { this.returnToLead(); } })
+        floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => { this.returnToLead(); } })
     }
   }
 
@@ -21110,7 +21099,7 @@ struct TaskAuxIcon {
         OrcaWorkerHalo()
       }
       UiIconButton({ glyph: this.glyph, label: this.label,
-        floating: true, floatingSelected: this.selected, onAction: this.onAction })
+        floating: true, floatingUnderlay: FLOATING_GLASS_LEVEL, floatingSelected: this.selected, onAction: this.onAction })
         .accessibilitySelected(this.selected)
     }.width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).flexShrink(0).clip(false)
   }

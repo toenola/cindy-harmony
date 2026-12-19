@@ -1,3 +1,4 @@
+import { FLOATING_GLASS_LEVEL } from './common/UiSurfaceTokens';
 import { DrawerGesture } from './common/TaskDrawer';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { imageDraftId } from '../core/attachments/ComposerDraftTray';
@@ -6,7 +7,7 @@ import { image as imageKit } from '@kit.ImageKit';
 import { WorkdirAnnotation } from '../pages/files/WorkdirAnnotation';
 import { uiSheetOptions, uiToast } from './common/UiOverlay';
 import { composerImageSource, annotationSource, discardComposerImage, saveComposerImage } from '../core/attachments/ComposerImageFiles';
-import { StatusSurface } from './common/UiSurfaceModifiers';
+import { GlassMaterial, StatusSurface } from './common/UiSurfaceModifiers';
 import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
 import { VoiceFeedbackPort, VoiceFeedbackTiming } from './VoiceFeedbackTiming';
@@ -1005,7 +1006,7 @@ export struct ConversationComposer {
         .width('100%')
         .height(30)
         .padding({ left: 12, right: 12 })
-        .attributeModifier(new StatusSurface('thinking', this.floatingGlass))
+        .attributeModifier(new StatusSurface('thinking', this.floatingGlass ? FLOATING_GLASS_LEVEL : undefined))
         .clip(true)
         .transition(uiRevealTransition())
       }
@@ -1172,8 +1173,9 @@ export struct ConversationComposer {
       .width('100%')
       .height(this.fullScreen ? '100%' : undefined)
       .constraintSize({ minHeight: 36 })
-      .backgroundColor(this.showVoiceHold() ? $r('app.color.bg_chip')
-        : this.floatingGlass ? $r('app.color.composer_dock_capsule') : $r('app.color.composer_surface'))
+      .attributeModifier(new GlassMaterial(this.floatingGlass ? FLOATING_GLASS_LEVEL : undefined))
+      .backgroundColor(this.floatingGlass ? undefined
+        : this.showVoiceHold() ? $r('app.color.bg_chip') : $r('app.color.composer_surface'))
       .border({
         width: 1,
         color: this.floatingGlass
