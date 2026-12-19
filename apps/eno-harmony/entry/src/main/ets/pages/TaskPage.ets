@@ -1382,6 +1382,7 @@ export struct TaskPageContent {
   @State localImagePreviews: Map<string, string> = new Map();
   @State userImageSizes: Map<string, UserImageNaturalSize> = new Map();
   @State imageStates: Map<string, RemoteMediaViewState> = new Map();
+  private interruptedImages: Map<string, () => void> = new Map();
   private imageResolutions: Map<string, Promise<string>> = new Map();
   private ossUrlCache: Map<string, string> = new Map();
   /** 全屏预览中的图片 URL（空 = 无预览）。 */
@@ -1906,7 +1907,10 @@ export struct TaskPageContent {
       }
       if (device !== this.deviceId) return;
       if (channel === 'link-closed') this.markCatalogOffline();
-      if (channel === 'link-opened' && this.catalogWasOffline) this.requestCatalogRefresh();
+      if (channel === 'link-opened') {
+        this.interruptedImages.forEach((resume: () => void): void => resume());
+        if (this.catalogWasOffline) this.requestCatalogRefresh();
+      }
       if (channel === 'maker:model-favorites:changed' && this.composerModelPopupOpen && !this.pickerFavoritesBusy) {
         void this.refreshPickerFavorites();
       }
@@ -2100,6 +2104,7 @@ export struct TaskPageContent {
     this.localImagePreviews = new Map();
     this.imageStates = new Map();
     this.imageResolutions.clear();
+    this.interruptedImages.clear();
     this.sentInlineTokenCache.clear();
     this.sentMessageChipCache.clear();
     this.sentInlineTokenSeq = -1;
@@ -18415,7 +18420,11 @@ export struct TaskPageContent {
     this.startImageResolve(key, ref, intent);
   }
 
-  private startImageResolve(key: string, ref: RemoteImageRef, intent: RemoteMediaResolveIntent): void {
+  private startImageResolve(key: string, ref: RemoteImageRef, intent: RemoteMediaResolveIntent,
+    recovering: boolean = false): void {
+    this.interruptedImages.delete(key);
+    const app = AppServices.instance;
+    const connection = app.client.connectionIdentity(this.deviceId);
     const pending = this.resolveImageUrl(ref, intent.forceRefresh, intent.skipCache);
     this.imageResolutions.set(key, pending);
     pending.then((url: string) => {
@@ -18430,6 +18439,7 @@ export struct TaskPageContent {
       const nextState = remoteMediaResolveReady(current, intent.generation, url);
       this.setImageState(key, nextState);
       if (nextState.status === 'ready') {
+        if (recovering) hilog.info(0, 'CindyMedia', 'link retry ready generation=%{public}d', intent.generation);
         const next = new Map(this.imageSources);
         next.set(key, nextState.resolvedUrl);
         this.imageSources = next;
@@ -18437,11 +18447,22 @@ export struct TaskPageContent {
       this.imageResolutions.delete(key);
     }).catch((error: Error) => {
       if (this.imageResolutions.get(key) !== pending) return;
-      const current = this.imageStates.get(key);
-      if (current !== undefined) {
-        this.setImageState(key, remoteMediaResolveFailed(current, intent.generation, error.message));
-      }
       this.imageResolutions.delete(key);
+      const current = this.imageStates.get(key);
+      if (current === undefined) return;
+      const failed = remoteMediaResolveFailed(current, intent.generation, error.message);
+      this.setImageState(key, failed);
+      if (failed === current || app.isSharedTaskPeer(this.deviceId) || !(error instanceof DlError)
+        || !['LINK_NOT_OPEN', 'NOT_CONNECTED', 'DEVICE_OFFLINE', 'NETWORK_UNAVAILABLE'].includes(error.code)) return;
+      const resume = (): void => {
+        if (connection === app.client.connectionIdentity(this.deviceId)) return;
+        const retry = beginRemoteMediaResolve(failed, ref.url);
+        this.setImageState(key, retry.state);
+        hilog.info(0, 'CindyMedia', 'link retry start generation=%{public}d', retry.generation);
+        this.startImageResolve(key, ref, retry, true);
+      };
+      this.interruptedImages.set(key, resume);
+      if (app.hasDeviceLink(this.deviceId)) resume();
     });
   }
 
@@ -18592,11 +18613,9 @@ export struct TaskPageContent {
           return '';
         }
         if (forceRefresh) this.ossUrlCache.delete(fetched.ossKey);
-        return this.resolveOssUrl(fetched.ossKey);
+        return this.resolveOssUrl(fetched.ossKey).catch(() => '');
       },
-    ).catch(() => {
-      return '';
-    });
+    );
   }
 
   /** 解析被控端历史媒体 URL 的最小图片 scheme 集合。 */
