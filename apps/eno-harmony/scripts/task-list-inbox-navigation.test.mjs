@@ -525,3 +525,17 @@ test('a local snapshot keeps Hello when its missing last session arrives after s
   assert.equal(page.helloVisible(),true)
   assert.deepEqual(prefs.read().lastViewed.get('user'),['B','last'])
 })
+
+test('inbox single lines fit a 44vp menu in 52vp without compacting ordinary rows or clipping previews',()=>{
+  const kit=readFileSync(new URL('../entry/src/main/ets/components/UiKit.ets',import.meta.url),'utf8')
+  const tokens=kit.match(/^export const (UI_SPACE_TIGHT|UI_SPACE_INLINE|UI_TOUCH_TARGET_MIN) = .*$/gm).join('\n').replaceAll('export ','')
+  const row=source.slice(source.indexOf('  sessionRow(entry:'))
+  const layout=row.slice(row.indexOf(".width('auto')"),row.indexOf('.backgroundColor(this.entrySelected'))
+  const measure=Function('entry','inGroup','taskPreviewText','LIST_INSET',tokens+'\nreturn this'+layout)
+  const view={homeCompact:()=>false,width(){return this},constraintSize({minHeight}){this.min=minHeight;return this},
+    padding({top,bottom}){this.paddingHeight=top+bottom;return this},margin({bottom}){return Math.max(this.min,44+this.paddingHeight)+bottom}}
+  for(const [inbox,preview,expected] of [[true,'',52],[true,'preview',72],[false,'',70]]) {
+    view.showInbox=()=>inbox
+    assert.equal(measure.call(view,{session:{preview}},false,text=>text,0),expected)
+  }
+})

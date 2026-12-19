@@ -165,6 +165,7 @@ import {
   UI_FONT_ACTION_SMALL,
   UI_SPACE_PAGE,
   UI_SPACE_INLINE,
+  UI_SPACE_TIGHT,
   UI_FONT_CAPTION,
   UI_FONT_BODY,
   UI_ICON_SIZE_STANDARD,
@@ -4283,13 +4284,12 @@ struct TaskListPage {
       }
     }
     .width('auto')
-    .constraintSize({
-      minHeight: !this.homeCompact(entry) && taskPreviewText(entry.session.preview).length > 0 ? 72 : 56,
-    })
-    .padding({ left: 14, right: 14, top: 9, bottom: 9 })
+    .constraintSize({ minHeight: !this.homeCompact(entry) && taskPreviewText(entry.session.preview).length > 0
+      ? 72 : this.showInbox() ? UI_TOUCH_TARGET_MIN + 2 * UI_SPACE_TIGHT : 56 })
+    .padding({ left: 14, right: 14, top: this.showInbox() ? UI_SPACE_TIGHT : 9, bottom: this.showInbox() ? UI_SPACE_TIGHT : 9 })
     .margin(inGroup
       ? { left: 6, right: 6, bottom: 2 }
-      : { left: LIST_INSET, right: LIST_INSET, bottom: 8 })
+      : { left: LIST_INSET, right: LIST_INSET, bottom: this.showInbox() ? 0 : UI_SPACE_INLINE })
     .backgroundColor(this.entrySelected(entry) || this.selectedEntryKeys.indexOf(entry.key) >= 0
       ? surfaceSelectionFill(true)
       : (!this.showInbox() && !!entry.session.pinnedAt && this.pinnedView === 'card' ? $r('app.color.bg_card') : Color.Transparent))
