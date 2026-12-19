@@ -203,3 +203,25 @@ test('profile failure allows the next request and logout resets a successful ava
   await store.refreshAvatar('')
   assert.equal(calls,3)
 })
+
+test('Hello follows the system icon at launch and changes with the settings selection',async()=>{
+  const file='components/auth/AppIconChoice.ets'
+  const source=read(file)
+  const shared=source.slice(source.indexOf('export const CURRENT_APP_ICON'),source.indexOf('@Component')).replaceAll('export ','')
+  const page=read('pages/NewSessionPage.ets')
+  const render=page.match(/Image\((appIconResource\(this\.helloIcon\))\)/)[1]
+  const state=new Map()
+  let selected='cat'
+  const system={getAlternateIcons:async()=>['cat','mark','wordmark'].map(iconName=>({iconName,enabled:selected===iconName})),
+    setAlternateIcon:async name=>{selected=name}}
+  const code=shared+'class Choice {'+methods(file,['choose','read'])+'}'
+  const {choice,hello}=Function('bundleManager','AppStorage','$r',stripTypeScriptTypes(code)+
+    ';return {choice:new Choice(),hello:function(){return '+render+'}}')(system,{setOrCreate:(key,value)=>state.set(key,value)},key=>key)
+  const view={get helloIcon(){return state.get('cindyCurrentAppIcon')}}
+  await choice.read()
+  assert.equal(hello.call(view),'app.media.icon_cat')
+  for(const [name,resource] of [['wordmark','icon_wordmark'],['mark','icon_mark'],['','mobile_app_icon']]) {
+    await choice.choose(name)
+    assert.equal(hello.call(view),'app.media.'+resource)
+  }
+})

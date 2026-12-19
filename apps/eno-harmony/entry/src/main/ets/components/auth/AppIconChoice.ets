@@ -5,10 +5,24 @@ import { UI_SPACE_PAGE, UI_RADIUS_CONTENT, UI_TOUCH_TARGET_MIN } from '../UiKit'
 import { bundleManager } from '@kit.AbilityKit';
 import { uiToast } from '../common/UiOverlay';
 
+export const CURRENT_APP_ICON = 'cindyCurrentAppIcon';
+
+export function appIconResource(name: string): Resource {
+  return name === 'cat' ? $r('app.media.icon_cat') : name === 'wordmark' ? $r('app.media.icon_wordmark') :
+    name === 'mark' ? $r('app.media.icon_mark') : $r('app.media.mobile_app_icon');
+}
+
+export async function readAppIcons(): Promise<string[]> {
+  const list = await bundleManager.getAlternateIcons();
+  const current = list.find((icon: bundleManager.AlternateIconInfo): boolean => icon.enabled)?.iconName ?? '';
+  AppStorage.setOrCreate(CURRENT_APP_ICON, current);
+  return [''].concat(list.map((icon: bundleManager.AlternateIconInfo): string => icon.iconName));
+}
+
 @Component
 export struct AppIconChoice {
   @State private available: string[] = [];
-  @State private current: string = '';
+  @StorageProp(CURRENT_APP_ICON) private current: string = '';
   @State private busy: boolean = false;
   @State private expanded: boolean = false;
 
@@ -16,9 +30,7 @@ export struct AppIconChoice {
 
   private async read(): Promise<void> {
     try {
-      const list = await bundleManager.getAlternateIcons();
-      this.available = [''].concat(list.map((icon: bundleManager.AlternateIconInfo): string => icon.iconName));
-      this.current = list.find((icon: bundleManager.AlternateIconInfo): boolean => icon.enabled)?.iconName ?? '';
+      this.available = await readAppIcons();
     } catch (_) { this.available = []; }
   }
 
@@ -54,8 +66,7 @@ export struct AppIconChoice {
           Row() {
             ForEach(this.available, (name: string) => {
               Column({ space: 5 }) {
-                Image(name === 'cat' ? $r('app.media.icon_cat') : name === 'wordmark' ? $r('app.media.icon_wordmark') :
-                  name === 'mark' ? $r('app.media.icon_mark') : $r('app.media.mobile_app_icon'))
+                Image(appIconResource(name))
                   .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).borderRadius(UI_RADIUS_CONTENT)
                   .overlay(this.selectionTint(name))
                   .outline({ width: this.current === name ? SELECTION_OUTLINE_WIDTH : 0,
