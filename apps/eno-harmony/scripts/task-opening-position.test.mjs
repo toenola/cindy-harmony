@@ -616,9 +616,9 @@ test('a recycled width anchor is revealed before applying the proportional offse
 
 test('opening pins cached and confirmed replies through late layout until a touch or a new turn',()=>{
   const helpers=scrollState.slice(scrollState.indexOf('export function replyQuestionIndex')).replaceAll('export ','')
-  const Pane=Function('residentPaneAllowsPositioning','canFollowLatest','ScrollAlign','LengthMetrics','setTimeout','FOLLOW_LATEST_RETRY_DELAYS',
+  const Pane=Function('residentPaneAllowsPositioning','canFollowLatest','ScrollAlign','LengthMetrics','setTimeout','FOLLOW_LATEST_RETRY_DELAYS','TouchType',
     stripTypeScriptTypes(helpers+'class Pane {'+methods+'}')+';return Pane')(
-    ()=>true,()=>true,{START:'start',END:'end'},{vp:n=>n},fn=>fn(),[0])
+    ()=>true,()=>true,{START:'start',END:'end'},{vp:n=>n},fn=>fn(),[0],{Down:'down'})
   const moves=[]
   const reply=key=>({type:'message',kind:'assistant',key})
   const p=Object.assign(new Pane(),{openingAtBottom:true,listUntouched:true,readingPosition:{},sendTail:new SendTailFollow(),
