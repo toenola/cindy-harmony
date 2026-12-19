@@ -5398,6 +5398,7 @@
       "name": "v142_rewind_batch_preview_unavailable",
       "value": "Der gesamte Nachrichtenblock ist derzeit nicht lesbar. Öffnen Sie die Vorschau erneut, bevor Sie zurücksetzen."
     },
+    {"name": "v165_queue_held_count", "value": "%d pausiert"},
     {
       "name": "v142_queue_stop_point",
       "value": "Warteschlange %d · Senden ab dieser Nachricht angehalten"

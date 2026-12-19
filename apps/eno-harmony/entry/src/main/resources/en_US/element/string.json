@@ -1059,6 +1059,7 @@
     {"name": "v142_rewind_batch_preview", "value": "These messages were sent together. Rewinding removes the whole batch and the conversation after it."},
     {"name": "v142_rewind_batch_no_text", "value": "No text"},
     {"name": "v142_rewind_batch_preview_unavailable", "value": "Couldn’t load the full batch. Preview it again before rewinding."},
+    {"name": "v165_queue_held_count", "value": "%d paused"},
     {"name": "v142_queue_stop_point", "value": "Queue %d · Pauses before this message"},
     {"name": "v142_queue_behind_stop", "value": "Queue %d · Waiting for the pause to be lifted"},
     {"name": "ask_recommended", "value": "Recommended"},

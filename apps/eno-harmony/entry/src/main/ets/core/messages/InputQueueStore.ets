@@ -132,6 +132,7 @@ export class InputProjectionState {
   pendingQueue: QueuedInputItem[] = [];
   steeringQueueClientIds: string[] = [];
   withdrawnQueueClientIds: string[] = [];
+  queueHoldPerMessage: boolean = false;
   queuePaused: boolean = false;
   queueExpanded: boolean = false;
   queueInteractionLocks: string[] = [];
@@ -168,6 +169,13 @@ export class InputProjectionState {
     return this.error.length > 0 && this.errorRetryText.length === 0 && this.hostCanContinueAfterError
       && !requiresAgentErrorConfigurationChange(this.error);
   }
+}
+
+export function allHeldCount(projection: InputProjectionState): number {
+  if (!projection.queueHoldPerMessage || isQueueEffectivelyPaused(projection) || projection.queueAbortPending) return 0;
+  const visible = projection.pendingQueue.filter((item: QueuedInputItem): boolean =>
+    !item.clientId.startsWith('question-reply:answered:') && !item.clientId.startsWith('remote-exec-bg:'));
+  return visible.every((item: QueuedInputItem): boolean => item.raw['held'] === true) ? visible.length : 0;
 }
 
 export function shouldShowQueuePauseBanner(projection: InputProjectionState): boolean {
@@ -276,7 +284,7 @@ export class PendingQueueBubble {
   text: string = '';
   phase: string = 'queued';
   queueIndex: number = 0;
-  hold: string = ''; // stop | behind (host projection only)
+  hold: string = '';
   errorText: string = '';
   deliveryState: InputDeliveryState = 'unknown';
   deliveryRetryAllowed: boolean = true;
@@ -452,6 +460,7 @@ export function parseInputProjection(
   }
   state.withdrawnQueueClientIds = readStringArray(raw['withdrawnQueueClientIds']);
   state.steeringQueueClientIds = readStringArray(raw['steeringQueueClientIds']);
+  state.queueHoldPerMessage = raw['queueHoldPerMessage'] === true;
   state.queuePaused = readBool(raw, 'queuePaused', false);
   state.queueExpanded = readBool(raw, 'queueExpanded', false);
   state.queueInteractionLocks = readStringArray(raw['queueInteractionLocks']);
@@ -477,7 +486,9 @@ export function parseInputProjection(
   const recovery = readObj(raw, 'recovery');
   if (recovery['kind'] === 'active-turn') state.recoveryClientId = readStr(readObj(recovery, 'item'), 'clientId').trim();
   else if (recovery['kind'] === 'queue-head') state.recoveryClientId = readStr(recovery, 'clientId').trim();
-  const headClientId = state.pendingQueue[0]?.clientId ?? '';
+  const head = state.queueHoldPerMessage
+    ? state.pendingQueue.find((item: QueuedInputItem): boolean => item.raw['held'] !== true) : state.pendingQueue[0];
+  const headClientId = head?.clientId ?? '';
   state.piRestoreTimeoutQueued = headClientId.length > 0 && recovery['kind'] === 'queue-head'
     && recovery['clientId'] === headClientId
     && /^LAZY_CREATE_FAILED: pi rpc timeout after \d+ms: switch_session$/.test(state.error);
@@ -1141,7 +1152,8 @@ export class InputQueueStore {
       bubble.clientId = item.clientId;
       bubble.text = queuedInputDisplayText(item);
       bubble.queueIndex = i + 1;
-      if (holdIndex >= 0 && i >= holdIndex) bubble.hold = i === holdIndex ? 'stop' : 'behind';
+      if (projection.queueHoldPerMessage) bubble.hold = item.raw['held'] === true ? 'held' : 'available';
+      else if (holdIndex >= 0 && i >= holdIndex) bubble.hold = i === holdIndex ? 'stop' : 'behind';
       bubble.images = item.images;
       bubble.files = item.files;
       bubble.errorText = this.failedByClientId.get(item.clientId) ?? '';
@@ -2571,10 +2583,26 @@ export class InputQueueStore {
     this.notify();
   }
 
+  async setHold(deviceId: string, sessionId: string, clientId: string, held: boolean): Promise<void> {
+    const projection = this.getProjection(sessionId, deviceId);
+    const item = projection.pendingQueue.find((row: QueuedInputItem): boolean => row.clientId === clientId);
+    if (!projection.queueHoldPerMessage || !item || (item.raw['held'] === true) === held
+      || projection.queueAbortPending || hasBlockingQueueInteractionLock(projection)
+      || projection.steeringQueueClientIds.includes(clientId)) return;
+    const dispatchEpoch = this.captureDispatchEpoch(sessionId);
+    const expectedEpoch = this.captureAuthorityEpoch(sessionId);
+    const options: Record<string, Object> = { 'releaseClientId': clientId };
+    const args: Object[] = held ? [sessionId, clientId] : JSON.parse(JSON.stringify([sessionId, null, options])) as Object[];
+    const result = await this.invoke(deviceId, 'maker:input:set-hold', args);
+    if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)) return;
+    this.applyProjectionResultIfCurrent(sessionId, result, expectedEpoch, '', deviceId);
+    this.notify();
+  }
+
   async steer(deviceId: string, sessionId: string, clientId: string): Promise<void> {
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     const item = this.findItem(sessionId, clientId, deviceId);
-    if (item === null) return;
+    if (item === null || item.raw['held'] === true) return;
     const projection = this.getProjection(sessionId, deviceId);
     if (projection.queueAbortPending || isExecutionPaused(projection) || hasBlockingQueueInteractionLock(projection)) return;
     const dispatchEpoch = this.captureDispatchEpoch(sessionId);

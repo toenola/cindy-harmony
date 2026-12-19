@@ -5398,6 +5398,7 @@
       "name": "v142_rewind_batch_preview_unavailable",
       "value": "Impossible de récupérer tout le lot de messages pour le moment. Affichez à nouveau l’aperçu avant d’annuler."
     },
+    {"name": "v165_queue_held_count", "value": "%d en pause"},
     {
       "name": "v142_queue_stop_point",
       "value": "File d’attente %d · envoi suspendu à partir de ce message"

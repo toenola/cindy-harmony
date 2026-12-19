@@ -404,7 +404,7 @@ import {
   PendingQueueBubble,
   QueuedInputItem,
   pendingQueueBubbleRenderKey,
-  isExecutionPaused, isQueueEffectivelyPaused, hasBlockingQueueInteractionLock, shouldShowQueuePauseBanner,
+  isExecutionPaused, isQueueEffectivelyPaused, hasBlockingQueueInteractionLock, shouldShowQueuePauseBanner, allHeldCount,
 } from '../core/messages/InputQueueStore';
 import { shouldApplyComposerDraftRead } from '../core/messages/ComposerDraftStore';
 import { HISTORY_PAGE_LIMIT, oldestMessageCursor, RewindPreview } from '../core/messages/MessageStore';
@@ -980,6 +980,7 @@ export struct TaskPageContent {
   @State queueBubbles: PendingQueueBubble[] = [];
   @State queuePaused: boolean = false;
   @State queueExecutionPaused: boolean = false;
+  @State heldQueueCount: number = 0;
   @State queuePauseBanner: boolean = false;
   @State waitDetailsExpanded: boolean = false;
   @State queueProjectionError: string = '';
@@ -2475,6 +2476,7 @@ export struct TaskPageContent {
     this.reconcileMessageEdit();
     this.queueExecutionPaused = isExecutionPaused(projection);
     this.queuePaused = isQueueEffectivelyPaused(projection);
+    this.heldQueueCount = allHeldCount(projection);
     this.queuePauseBanner = shouldShowQueuePauseBanner(projection);
     this.queueNetworkRecoveryWaiting = projection.networkRecoveryWaiting;
     const recovery = !this.queueNetworkRecoveryWaiting && hasPendingModelRecovery(projection.autoResumePending);
@@ -5528,6 +5530,20 @@ export struct TaskPageContent {
     }
   }
 
+  private async changeQueueHold(item: PendingQueueBubble): Promise<void> {
+    if (this.queueActionBlocked()) return;
+    const lifecycle = this.pageLifecycleGeneration;
+    this.selectedQueueClientId = '';
+    this.queueBusy = true;
+    try {
+      await AppServices.instance.inputQueue.setHold(this.deviceId, this.sessionId, item.clientId, item.hold === 'available');
+    } catch {
+      if (this.isCurrentPageLifecycle(lifecycle)) uiToast(this.getUIContext(), '队列更新失败，请重试');
+    } finally {
+      if (this.isCurrentPageLifecycle(lifecycle)) this.queueBusy = false;
+    }
+  }
+
   private resumeQueue(): void {
     if (this.queueActionBlocked()) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
@@ -6073,7 +6089,7 @@ export struct TaskPageContent {
   }
 
   private hasQueueStateBanner(): boolean {
-    return this.queuePauseBanner || this.queueProjectionError.length > 0 || this.queueErrorRetryText.length > 0
+    return this.heldQueueCount > 0 || this.queuePauseBanner || this.queueProjectionError.length > 0 || this.queueErrorRetryText.length > 0
       || this.queueCredentialWaiting || this.queueAbortPending || this.queueNetworkRecoveryWaiting.length > 0;
   }
 
@@ -10500,7 +10516,7 @@ export struct TaskPageContent {
     if (item.phase === 'settling') return '已发送，正在同步…';
     if (item.phase === 'editing') return '正在编辑';
     if (item.phase === 'queued' || item.phase === 'paused') {
-      if (item.hold === 'stop') return this.v12String('v142_queue_stop_point', item.queueIndex);
+      if (item.hold === 'held' || item.hold === 'stop') return this.v12String('v142_automation_paused');
       if (item.hold === 'behind') return this.v12String('v142_queue_behind_stop', item.queueIndex);
     }
     if (item.phase === 'paused') return `队列 ${item.queueIndex} · 已暂停`;
@@ -10575,6 +10591,9 @@ export struct TaskPageContent {
             .width(13)
             .height(13)
             .color($r('app.color.text_tertiary'))
+        }
+        if (item.hold === 'held' || item.hold === 'stop') {
+          SymbolGlyph($r('sys.symbol.pause')).fontSize(uiFontSize(11)).fontColor([$r('app.color.text_tertiary')])
         }
         Text(this.pendingQueueStatusText(item))
           .fontSize(uiFontSize(11))
@@ -10705,8 +10724,13 @@ export struct TaskPageContent {
                 && !this.queueActionBlocked(), action: () => this.moveQueueItem(item.clientId, 1) })
             TaskQueueInlineAction({ label: '编辑', symbol: $r('sys.symbol.square_and_pencil'), cta: false,
               actionEnabled: !this.queueActionBlocked(), action: () => this.beginQueueEdit(item.clientId) })
+            if (item.hold === 'available' || item.hold === 'held') {
+              TaskQueueInlineAction({ label: this.v12String(item.hold === 'held' ? 'v131_continue' : 'v142_automation_pause'),
+                symbol: item.hold === 'held' ? $r('sys.symbol.play') : $r('sys.symbol.pause'), cta: false,
+                actionEnabled: !this.queueActionBlocked(), action: () => void this.changeQueueHold(item) })
+            }
             TaskQueueInlineAction({ label: '插话', symbol: $r('sys.symbol.arrow_up'), cta: true,
-              actionEnabled: this.sessionStreaming && !this.queueExecutionPaused && !this.queueActionBlocked(), action: () => this.steerQueueItem(item.clientId) })
+              actionEnabled: item.hold !== 'held' && item.hold !== 'stop' && this.sessionStreaming && !this.queueExecutionPaused && !this.queueActionBlocked(), action: () => this.steerQueueItem(item.clientId) })
           }
           if (!this.isCreateFailureBubble(item)) {
             TaskQueueInlineAction({ label: this.v12String('v143_ui_delete_message'), symbol: $r('sys.symbol.trash'), cta: false, danger: true,
@@ -10823,6 +10847,10 @@ export struct TaskPageContent {
             .layoutWeight(1)
         }
         .width('100%')
+      } else if (this.heldQueueCount > 0) {
+        Text(this.v12String('v165_queue_held_count', this.heldQueueCount))
+          .fontSize(uiFontSize(12))
+          .fontColor($r('app.color.text_secondary'))
       } else if (this.queuePauseBanner) {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.clock'))

@@ -3262,6 +3262,7 @@
       "name": "v142_rewind_batch_preview_unavailable",
       "value": "暫時讀不到整批訊息，請重新預覽後再倒回。"
     },
+    {"name": "v165_queue_held_count", "value": "已停 %d 則"},
     {
       "name": "v142_queue_stop_point",
       "value": "佇列 %d · 從這則起暫停傳送"

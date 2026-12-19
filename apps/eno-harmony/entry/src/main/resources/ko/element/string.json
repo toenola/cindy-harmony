@@ -5398,6 +5398,7 @@
       "name": "v142_rewind_batch_preview_unavailable",
       "value": "메시지 묶음을 일시적으로 읽을 수 없습니다. 다시 미리 본 다음 되돌리세요."
     },
+    {"name": "v165_queue_held_count", "value": "%d개 일시 중지됨"},
     {
       "name": "v142_queue_stop_point",
       "value": "대기열 %d · 여기서부터 전송 일시 중지"
