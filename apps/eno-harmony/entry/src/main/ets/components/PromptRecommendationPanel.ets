@@ -6,7 +6,7 @@ import {
   PromptRecommendationInput, PromptRecommendationResult, PromptRecommendationController, PromptRecommendationVisibility,
   recommendationScope, requestPromptRecommendation,
 } from '../core/messages/PromptRecommendation';
-import { CHAT_COMPOSER_MAX_WIDTH, UI_CLICK_EFFECT, uiAnimateFastState, uiFontSize, uiLineHeight } from './UiKit';
+import { CHAT_COMPOSER_MAX_WIDTH, UI_CLICK_EFFECT, UI_SPACE_GROUP, uiAnimateFastState, uiFontSize, uiLineHeight } from './UiKit';
 import { HarmonySettingsGroup } from './SettingsRows';
 import { FloatingGlass } from './common/UiSurfaceModifiers';
 import { harmonyV12String } from '../core/HarmonyStrings';
@@ -17,6 +17,8 @@ export struct PromptRecommendationPanel {
   @Prop @Watch('reconcile') draft: string = '';
   @Prop @Watch('reconcile') composerActive: boolean = false;
   @Prop @Watch('reconcile') show: boolean = true;
+  @Prop maxWidth: number = CHAT_COMPOSER_MAX_WIDTH;
+  @Prop horizontalPadding: number = UI_SPACE_GROUP;
   onAccept: (prompt: string) => void = (_prompt: string): void => {};
   @State private prompt: string = '';
   @State private visible: boolean = false;
@@ -109,9 +111,9 @@ export struct PromptRecommendationPanel {
           .onActionCancel(() => { this.dragX = 0; }))
       }
     }
-    .width('100%').constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH }).alignSelf(ItemAlign.Center)
+    .width('100%').constraintSize({ maxWidth: this.maxWidth }).alignSelf(ItemAlign.Center)
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: 12, right: 12, bottom: this.visible ? 8 : 0 })
+    .padding({ left: this.horizontalPadding, right: this.horizontalPadding, bottom: this.visible ? 8 : 0 })
     .onAreaChange((_old: Area, area: Area): void => { this.cardWidth = Number(area.width); })
   }
 }

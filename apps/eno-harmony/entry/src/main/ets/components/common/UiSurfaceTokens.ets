@@ -29,6 +29,7 @@ export const UI_CURVE_MOVE: Curve = Curve.EaseInOut;
 
 
 export const WALLPAPER_GRID_BREAKPOINT = '480vp';
+export const CHAT_SINGLE_PANE_MAX_WIDTH = 1280;
 export const SELECTION_OUTLINE_WIDTH = 2;
 export const SHEET_PRIMARY_ACTION_HEIGHT = 50;
 export const SHEET_DISABLED_OPACITY = 0.45;

@@ -48,7 +48,7 @@ import { OrcaDispatchTarget, ORCA_DISPATCH_NAME_LIMIT, resolveOrcaDispatchTarget
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, validDraftKey } from '../core/messages/ComposerDraftSync';
 import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
-import { SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
+import { CHAT_SINGLE_PANE_MAX_WIDTH, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
@@ -546,12 +546,9 @@ const TRACE_SESSION_VALUE = false;
 const SESSION_VALUE_TIMEOUT_MS = 30_000;
 const MESSAGE_LIST_HORIZONTAL_PADDING = 22;
 const MESSAGE_LIST_TOP_PADDING = 8;
-/**
- * 会话内容区的宽度上限。聊天流按设计规范铺满所在区域，只在超宽窗口留白；
- * 展开屏收起任务列表后（约 1105vp）原 760 / 736 两侧各空约 172vp，用户要求缩减一半。
- */
-const CHAT_STREAM_MAX_WIDTH = 940;
-const CHAT_INSET_MAX_WIDTH = 916;
+const CHAT_SPLIT_STREAM_MAX_WIDTH = 940;
+const CHAT_SHARE_CANVAS_MAX_WIDTH = 940;
+const CHAT_SPLIT_INSET_MAX_WIDTH = 916;
 const USER_MESSAGE_BUBBLE_MAX_RATIO = 0.86;
 const USER_MESSAGE_BUBBLE_FALLBACK_AREA_WIDTH = 360;
 /** 历史提问卡的补答草稿：单选、多选与自填分开保存，提交时按原题编码。 */
@@ -6611,7 +6608,7 @@ export struct TaskPageContent {
   /** 分享图宽度：用实际测量的消息区宽度，导出排版与屏幕一致。 */
   private shareContentWidthVp(): number {
     return this.messageAreaWidth > 0
-      ? this.messageAreaWidth : SHARE_CONTENT_DEFAULT_WIDTH_VP;
+      ? Math.min(this.messageAreaWidth, CHAT_SHARE_CANVAS_MAX_WIDTH) : SHARE_CONTENT_DEFAULT_WIDTH_VP;
   }
 
   /** 冻结用户此刻真正可见的正文：视觉行折叠与粘贴 chip 展开态都必须一致。 */
@@ -6883,8 +6880,9 @@ export struct TaskPageContent {
           actionEnabled: this.shareSelectionCanShare(),
           onAction: () => void this.shareConversationAsImage() })
       }
-      .width('100%').constraintSize({ maxWidth: CHAT_INSET_MAX_WIDTH })
-      .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+      .width('100%')
+      .constraintSize({ maxWidth: this.usesWideSinglePaneInsets() ? this.messageFrameMaxWidth() : CHAT_SPLIT_INSET_MAX_WIDTH })
+      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 8, bottom: 8 })
     }
     .width('100%').backgroundColor($r('app.color.bg_card'))
   }
@@ -8770,7 +8768,7 @@ export struct TaskPageContent {
           }
         }
         .width('100%')
-        .constraintSize({ maxWidth: CHAT_STREAM_MAX_WIDTH })
+        .constraintSize({ maxWidth: this.messageFrameMaxWidth() })
         .alignSelf(ItemAlign.Center)
         .padding({ left: 16, right: 16, top: 4, bottom: 4 })
         .backgroundColor(this.pendingInteractions[this.activeInteractionIndex()]?.kind === 'permission'
@@ -8806,7 +8804,7 @@ export struct TaskPageContent {
                 retryPhase: this.turnRetryPhase,
                 retryProgress: this.turnRetryProgress,
               })
-              .constraintSize({ maxWidth: CHAT_STREAM_MAX_WIDTH })
+              .constraintSize({ maxWidth: this.messageFrameMaxWidth() })
               .alignSelf(ItemAlign.Center)
             }
             // 只有 Mobile 本端可终结的 pending 接管 Composer；桌面专属/未知卡仅作提示。
@@ -8814,6 +8812,7 @@ export struct TaskPageContent {
               this.composerPalettePanel()
             }
             PromptRecommendationPanel({
+              maxWidth: this.composerFrameMaxWidth(), horizontalPadding: this.composerHorizontalPadding(false),
               state: this.promptRecommendationInput(), draft: this.input,
               composerActive: this.composerFocused || this.composerSurfaceVisible
                 || this.composerModelPopupOpen || this.composerPermissionPopupOpen || this.composerAgentPopupOpen,
@@ -11032,6 +11031,27 @@ export struct TaskPageContent {
     return this.usesWideSinglePaneInsets() ? UI_SPACE_PAGE : MESSAGE_LIST_HORIZONTAL_PADDING;
   }
 
+  private messageFrameMaxWidth(): number {
+    return this.splitConversationPane ? CHAT_SPLIT_STREAM_MAX_WIDTH : CHAT_SINGLE_PANE_MAX_WIDTH;
+  }
+
+  private composerFrameMaxWidth(): number {
+    return this.splitConversationPane ? CHAT_COMPOSER_MAX_WIDTH : this.messageFrameMaxWidth();
+  }
+
+  private composerHorizontalPadding(full: boolean): number {
+    return !full && this.usesWideSinglePaneInsets() ? this.messageHorizontalPadding() : UI_SPACE_GROUP;
+  }
+
+  private composerAccessoryWidth(): string {
+    return `calc(100% - ${2 * this.composerHorizontalPadding(false)}vp)`;
+  }
+
+  private composerAccessoryMaxWidth(): number {
+    return this.usesWideSinglePaneInsets()
+      ? this.composerFrameMaxWidth() - 2 * UI_SPACE_PAGE : CHAT_SPLIT_INSET_MAX_WIDTH;
+  }
+
   @Builder
   messageArea() {
     Stack({ alignContent: Alignment.BottomEnd }) {
@@ -11240,10 +11260,10 @@ export struct TaskPageContent {
       }
       .alignItems(HorizontalAlign.Center)
       .width(44)
-      .margin({ right: 19, bottom: 12 })
+      .margin({ right: this.usesWideSinglePaneInsets() ? this.messageHorizontalPadding() : 19, bottom: 12 })
     }
     .width('100%')
-    .constraintSize({ maxWidth: CHAT_STREAM_MAX_WIDTH })
+    .constraintSize({ maxWidth: this.messageFrameMaxWidth() })
     .alignSelf(ItemAlign.Center)
     .layoutWeight(1)
     .onAreaChange((oldArea: Area, newArea: Area) => {
@@ -11308,10 +11328,11 @@ export struct TaskPageContent {
         .constraintSize({ maxHeight: this.fullScreenInput && this.paneKeyboardInset > 0 ? 96 : 220 })
       }
     }
-    .width('calc(100% - 24vp)')
-    .constraintSize({ maxWidth: CHAT_INSET_MAX_WIDTH })
+    .width(this.composerAccessoryWidth())
+    .constraintSize({ maxWidth: this.composerAccessoryMaxWidth() })
     .alignSelf(ItemAlign.Center)
-    .margin({ left: 12, right: 12, top: 4 })
+    .margin({ left: this.usesWideSinglePaneInsets() ? 0 : UI_SPACE_GROUP,
+      right: this.usesWideSinglePaneInsets() ? 0 : UI_SPACE_GROUP, top: 4 })
     .backgroundColor($r('app.color.task_list_menu_surface'))
     .border({ width: 1, color: $r('app.color.border') })
     .borderRadius(UI_RADIUS_CONTAINER)
@@ -11351,8 +11372,8 @@ export struct TaskPageContent {
       .accessibilityText(this.v12String('v135_edit_discard'))
       .onClick(() => this.cancelMessageEdit())
     }
-    .width('calc(100% - 24vp)')
-    .constraintSize({ maxWidth: CHAT_INSET_MAX_WIDTH })
+    .width(this.composerAccessoryWidth())
+    .constraintSize({ maxWidth: this.composerAccessoryMaxWidth() })
     .alignSelf(ItemAlign.Center)
     .padding({ left: 12 })
     .backgroundColor($r('app.color.bg_card'))
@@ -11419,7 +11440,7 @@ export struct TaskPageContent {
         .fontSize(uiFontSize(12))
         .fontColor($r('app.color.danger'))
         .width('100%')
-        .constraintSize({ maxWidth: CHAT_STREAM_MAX_WIDTH })
+        .constraintSize({ maxWidth: this.messageFrameMaxWidth() })
         .alignSelf(ItemAlign.Center)
         .padding({ left: 16, right: 16, top: 4 })
     }
@@ -11434,7 +11455,8 @@ export struct TaskPageContent {
         .fontSize(uiFontSize(12))
         .lineHeight(uiLineHeight(18))
         .fontColor($r('app.color.danger'))
-        .width('calc(100% - 24vp)')
+        .width(this.composerAccessoryWidth())
+        .constraintSize({ maxWidth: this.usesWideSinglePaneInsets() ? this.composerAccessoryMaxWidth() : '100%' })
         .alignSelf(ItemAlign.Center)
     }
   }
@@ -11518,8 +11540,8 @@ export struct TaskPageContent {
         showAddButton: true,
         showStreamingStatus: false,
         floatingGlass: !full,
-        maxContentWidth: this.usesWideSinglePaneInsets() ? CHAT_STREAM_MAX_WIDTH : CHAT_COMPOSER_MAX_WIDTH,
-        horizontalPadding: !full && this.usesWideSinglePaneInsets() ? UI_SPACE_PAGE : UI_SPACE_GROUP,
+        maxContentWidth: this.composerFrameMaxWidth(),
+        horizontalPadding: this.composerHorizontalPadding(full),
         floatingBottomInset: this.paneComposerBottomInset,
         inputId: this.composerInputId,
         inputController: this.splitInputController,
