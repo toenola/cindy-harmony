@@ -10,7 +10,7 @@ import { readTaskDetail } from '../core/tasks/TaskDetails';
 import { removeRecentDirectory } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { BranchPreference, pushedWorktreeToggle, CheckoutState, CheckoutStash, runCheckout } from '../core/tasks/WorktreeActions';
-import { ComposerImagePaste } from '../components/ComposerImagePaste';
+import { ComposerRecentPhotos } from '../components/ComposerRecentPhotos';
 import { composerImageSource, discardComposerImage } from '../core/attachments/ComposerImageFiles';
 import { searchedRoutes, hasPickerRoutes } from '../core/model-routing/ModelPickerSearch';
 import { orderEffortsForDisplay } from '../core/ComposerCatalog';
@@ -91,10 +91,7 @@ import {
 } from '@kit.UIDesignKit';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
-import {
-  photoAccessHelper, PhotoPickerComponent, PickerController, PickerOptions,
-  SelectMode, PickerOrientation, SingleLineConfig, DataType,
-} from '@kit.MediaLibraryKit';
+import { PickerController, DataType } from '@kit.MediaLibraryKit';
 import { IncomingComposerPagePort } from '../core/IncomingComposerPagePort';
 import { IncomingShareDestination } from '../core/incoming-share/IncomingShareStore';
 import { IncomingComposerDelivery, IncomingComposerFile, incomingComposerReceipts } from '../core/incoming-share/IncomingComposerDraftBridge';
@@ -132,7 +129,7 @@ import {
   remoteAgentModelOptions,
   selectRemoteAgentDevices,
 } from '../core/tasks/RemoteAgentCatalogs';
-import { pickImageUris, pickScreenshotUris, takePhotoUri, buildImageCandidate } from '../core/attachments/ImagePicker';
+import { pickImageUris, takePhotoUri, buildImageCandidate } from '../core/attachments/ImagePicker';
 import {
   uploadImage, deleteUpload, presignGet, isUploadRevisionCurrent,
 } from '../core/attachments/AttachmentUpload';
@@ -217,21 +214,6 @@ const MAX_COMPOSER_IMAGES = 20;
 /** 新建任务尚无 sessionId，使用保留键复用会话 Composer 的防抖持久化。 */
 const NEW_SESSION_COMPOSER_DRAFT_ID = '__new-session__';
 const NEW_SESSION_DRAFT_CHECKPOINT_MS = 1500;
-function createRecentPickerOptions(): PickerOptions {
-  const options = new PickerOptions();
-  options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
-  options.maxSelectNumber = MAX_COMPOSER_IMAGES;
-  options.maxPhotoSelectNumber = MAX_COMPOSER_IMAGES;
-  options.selectMode = SelectMode.MULTI_SELECT;
-  options.orientation = PickerOrientation.HORIZONTAL;
-  options.isPhotoTakingSupported = false;
-  const singleLine = new SingleLineConfig();
-  singleLine.itemBorderRadius = 6;
-  singleLine.itemGap = 6;
-  options.singleLineConfig = singleLine;
-  return options;
-}
-
 function agentLabel(kind: NewAgentKind): string {
   if (kind === 'codex') return 'Codex';
   if (kind === 'pi') return 'Pi';
@@ -419,7 +401,6 @@ export struct NewSessionPageContent {
   @State creating: boolean = false;
   @State error: string = '';
   @State taskRevision: number = 0;
-  private recentPickerOptions: PickerOptions = createRecentPickerOptions();
   @State recentPickerController: PickerController = new PickerController();
 
   private unsubs: Array<() => void> = [];
@@ -1923,39 +1904,6 @@ export struct NewSessionPageContent {
       }).catch(() => {
         if (generation !== this.imagePickerGeneration) return;
         this.pickingImages = false;
-      });
-    }, 160);
-  }
-
-  private pickScreenshots(): void {
-    if (this.pickingImages || this.creating) return;
-    const remaining = this.remainingImageSlots();
-    if (remaining <= 0) {
-      uiToast(this.getUIContext(), `最多添加 ${MAX_COMPOSER_IMAGES} 张图片`);
-      return;
-    }
-    this.contextSheetOpen = false;
-    this.pickingImages = true;
-    const context = getContext(this) as common.UIAbilityContext;
-    const generation = ++this.imagePickerGeneration;
-    setTimeout(() => {
-      if (generation !== this.imagePickerGeneration) return;
-      if (!this.pageActive || this.creating || this.attachmentsDisposed) {
-        this.pickingImages = false;
-        return;
-      }
-      pickScreenshotUris(context, remaining).then((uris: string[]) => {
-        if (generation !== this.imagePickerGeneration) return;
-        this.pickingImages = false;
-        if (this.pageActive && !this.creating && !this.attachmentsDisposed) {
-          this.enqueueImageUris(uris);
-        }
-      }).catch(() => {
-        if (generation !== this.imagePickerGeneration) return;
-        this.pickingImages = false;
-        if (this.pageActive && !this.creating && !this.attachmentsDisposed) {
-          uiToast(this.getUIContext(), '无法打开截图选择器');
-        }
       });
     }, 160);
   }
@@ -4498,18 +4446,12 @@ export struct NewSessionPageContent {
   contextMainView() {
     Scroll() {
       Column() {
-        Column({ space: 6 }) {
-          PhotoPickerComponent({
-            pickerOptions: this.recentPickerOptions,
-            pickerController: this.recentPickerController,
-            onSelect: (uri: string): void => this.selectRecentImage(uri),
-            onDeselect: (uri: string): void => this.deselectRecentImage(uri),
-          })
-            .width('100%')
-            .height(104)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        ComposerRecentPhotos({
+          controller: $recentPickerController,
+          takePhoto: () => this.takePhoto(),
+          selectImage: (uri: string) => this.selectRecentImage(uri),
+          deselectImage: (uri: string) => this.deselectRecentImage(uri),
+        })
 
         if (this.contextSelectedUris.length > 0) {
           Button(`加入对话 (${this.contextSelectedUris.length})`)
@@ -4518,14 +4460,17 @@ export struct NewSessionPageContent {
             .fontSize(uiFontSize(15))
             .fontColor($r('app.color.chat_cta_text'))
             .backgroundColor($r('app.color.chat_cta'))
-            .borderRadius(8)
+            .borderRadius(UI_RADIUS_CONTROL)
             .margin({ left: 16, right: 16, bottom: 10 })
             .onClick(() => this.addRecentSelection())
         }
 
+        this.contextActionRow($r('sys.symbol.picture'), '相册', () => this.pickImages())
         Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
+        this.contextActionRow($r('sys.symbol.doc'), '文件', () => this.pickFiles())
 
         if (this.planModeSupported) {
+          Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
           Row({ space: 12 }) {
             this.contextRowIcon($r('sys.symbol.list_bullet'))
             Column({ space: 2 }) {
@@ -4537,6 +4482,7 @@ export struct NewSessionPageContent {
                 .fontColor($r('app.color.text_tertiary'))
             }
             .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
             Toggle({ type: ToggleType.Switch, isOn: this.planModeEnabled })
               .enabled(!this.creating)
               .onChange(() => this.togglePlanMode())
@@ -4544,31 +4490,13 @@ export struct NewSessionPageContent {
           .width('100%')
           .constraintSize({ minHeight: 64 })
           .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-
-          Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
         }
-
-        ComposerImagePaste({
-          slots: (): number => this.remainingImageSlots(),
-          insert: (path: string): boolean => {
-            if (this.creating || this.remainingImageSlots() <= 0) return false;
-            this.uploadComposerImage(path, this.composerImages.length);
-            return true;
-          },
-          finish: (): void => { this.contextSheetOpen = false; },
-        })
-        this.contextActionRow($r('sys.symbol.picture'), '照片', () => this.pickImages())
-        Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
-        this.contextActionRow($r('sys.symbol.snapshot'), '截图', () => this.pickScreenshots())
-        Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
-        this.contextActionRow($r('sys.symbol.camera'), '拍照', () => this.takePhoto())
-        Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
-        this.contextActionRow($r('sys.symbol.doc'), '文件', () => this.pickFiles())
       }
       .width('100%')
       .padding({ bottom: 24 })
     }
     .width('100%')
+    .align(Alignment.Top)
     .layoutWeight(1)
   }
 

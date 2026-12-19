@@ -31,31 +31,6 @@ export async function pickImageUris(maxCount: number): Promise<string[]> {
   }
 }
 
-/** 从系统截图目录选图；无法定位截图目录时显式失败，不退化为普通照片。 */
-export async function pickScreenshotUris(context: common.Context, maxCount: number): Promise<string[]> {
-  if (maxCount <= 0) {
-    return [];
-  }
-  try {
-    const helper = photoAccessHelper.getPhotoAccessHelper(context);
-    const albumId = await helper.getAlbumIdByLpath('/Pictures/Screenshots');
-    const filter = new photoAccessHelper.OperationItem();
-    filter.operationType = photoAccessHelper.OperationType.EQUAL_TO;
-    filter.field = photoAccessHelper.PhotoKeys.OWNER_ALBUM_ID;
-    filter.value = [albumId];
-    const picker = new photoAccessHelper.PhotoViewPicker();
-    const options: photoAccessHelper.PhotoSelectOptions = {
-      MIMEType: photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE,
-      maxSelectNumber: maxCount,
-      assetFilter: [filter],
-    };
-    const result = await picker.select(options);
-    return result.photoUris;
-  } catch (e) {
-    throw pickerError(e);
-  }
-}
-
 /** 拉起系统相机 picker 拍照；取消或失败返回空串。 */
 export async function takePhotoUri(context: common.Context): Promise<string> {
   const profile: cameraPicker.PickerProfile = {

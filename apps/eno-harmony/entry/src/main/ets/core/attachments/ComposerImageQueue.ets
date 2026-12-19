@@ -1,7 +1,7 @@
 import { RelayRoute } from '../device-link/RelayRoute';
 import { BackgroundUpload } from './BackgroundUpload';
 /**
- * Composer 图片附件队列：选择（相册/截图/拍照）、上传、重试与回收。
+ * Composer 图片附件队列：选择（相册/拍照）、上传、重试与回收。
  *
  * 任务详情页与新建任务页共用同一套图片流转；页面只持有 @State 镜像并响应
  * onChanged 回调，上传状态机与中转 OSS 对象回收集中在这里维护。
@@ -9,33 +9,14 @@ import { BackgroundUpload } from './BackgroundUpload';
 
 import { promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
-import {
-  photoAccessHelper, PickerOptions, SelectMode, PickerOrientation, SingleLineConfig,
-} from '@kit.MediaLibraryKit';
 import { AppServices } from '../AppServices';
-import { pickImageUris, pickScreenshotUris, takePhotoUri, buildImageCandidate } from './ImagePicker';
+import { pickImageUris, takePhotoUri, buildImageCandidate } from './ImagePicker';
 import { uploadImage, deleteUpload, presignGet, isUploadRevisionCurrent } from './AttachmentUpload';
 import { RemoteImageRef } from './AttachmentModels';
 import { parseAttachmentOssRef } from './AttachmentOssRef';
 import { ComposerImage } from '../../components/ConversationComposer';
 
 export const MAX_COMPOSER_IMAGES = 20;
-
-/** 上下文 Sheet 内嵌的最近照片选择器配置（两页一致）。 */
-export function createRecentPickerOptions(): PickerOptions {
-  const options = new PickerOptions();
-  options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
-  options.maxSelectNumber = MAX_COMPOSER_IMAGES;
-  options.maxPhotoSelectNumber = MAX_COMPOSER_IMAGES;
-  options.selectMode = SelectMode.MULTI_SELECT;
-  options.orientation = PickerOrientation.HORIZONTAL;
-  options.isPhotoTakingSupported = false;
-  const singleLine = new SingleLineConfig();
-  singleLine.itemBorderRadius = 6;
-  singleLine.itemGap = 6;
-  options.singleLineConfig = singleLine;
-  return options;
-}
 
 export class ComposerImageQueue {
   /** 页面 @State 镜像同步：images 变化时回调（切片触发刷新）。 */
@@ -218,32 +199,6 @@ export class ComposerImageQueue {
       }).catch(() => {
         if (generation !== this.pickerGeneration) return;
         this.setPicking(false);
-      });
-    }, 160);
-  }
-
-  pickScreenshots(context: common.UIAbilityContext): void {
-    if (this.picking || this.isBusy()) return;
-    const remaining = this.remainingSlots();
-    if (remaining <= 0) {
-      promptAction.showToast({ message: `最多添加 ${MAX_COMPOSER_IMAGES} 张图片` });
-      return;
-    }
-    const generation = ++this.pickerGeneration;
-    this.setPicking(true);
-    setTimeout(() => {
-      if (generation !== this.pickerGeneration || this.isBusy()) {
-        if (generation === this.pickerGeneration) this.setPicking(false);
-        return;
-      }
-      pickScreenshotUris(context, remaining).then((uris: string[]) => {
-        if (generation !== this.pickerGeneration) return;
-        this.setPicking(false);
-        if (!this.isBusy()) this.enqueue(uris);
-      }).catch(() => {
-        if (generation !== this.pickerGeneration) return;
-        this.setPicking(false);
-        if (!this.isBusy()) promptAction.showToast({ message: '无法打开截图选择器' });
       });
     }, 160);
   }

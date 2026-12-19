@@ -24,7 +24,7 @@ import { CodexResetPanel } from '../components/CodexResetPanel';
 import { canControlCodexReset } from '../core/usage/CodexResetStore';
 import { SessionExtraDirs } from '../components/task/SessionExtraDirs';
 import { WorktreeRestoreBanner } from '../components/task/WorktreeRestoreBanner';
-import { ComposerImagePaste } from '../components/ComposerImagePaste';
+import { ComposerRecentPhotos } from '../components/ComposerRecentPhotos';
 import { composerImageSource, discardComposerImage } from '../core/attachments/ComposerImageFiles';
 import { buildMobileSessionDeepLink, buildMobileSessionMessageDeepLink } from '../core/messages/portable/sessionReferences';
 import { resultCards, ResultCard, turnPrice } from '../core/tasks/portable/details';
@@ -181,7 +181,7 @@ import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { accessibility } from '@kit.AccessibilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { PhotoPickerComponent, PickerController, PickerOptions, DataType } from '@kit.MediaLibraryKit';
+import { PickerController, DataType } from '@kit.MediaLibraryKit';
 import { AppServices } from '../core/AppServices';
 import { AppConfig } from '../AppConfig';
 import { remoteModelPreferenceKey } from '../core/tasks/RemoteModelPreferenceStore';
@@ -214,7 +214,7 @@ import {
 import { parseAttachmentOssRef } from '../core/attachments/AttachmentOssRef';
 import { CreationAttachmentFiles } from '../core/attachments/CreationAttachmentFiles';
 import { NewSessionAttachments } from '../core/attachments/NewSessionAttachments';
-import { ComposerImageQueue, MAX_COMPOSER_IMAGES, createRecentPickerOptions } from '../core/attachments/ComposerImageQueue';
+import { ComposerImageQueue, MAX_COMPOSER_IMAGES } from '../core/attachments/ComposerImageQueue';
 import { ComposerFile, ComposerFileQueue } from '../core/attachments/ComposerFileQueue';
 import {
   AskUserDraft,
@@ -1370,7 +1370,6 @@ export struct TaskPageContent {
   @State goalBudgetTokens: string = '';
   @State goalNoProgressLimit: string = '3';
   @State goalActionBusy: boolean = false;
-  private recentPickerOptions: PickerOptions = createRecentPickerOptions();
   @State recentPickerController: PickerController = new PickerController();
   private permissionModeBeforePlan: string = 'default';
   private composerCapabilitiesGeneration: number = 0;
@@ -5675,18 +5674,6 @@ export struct TaskPageContent {
     }
     this.closeContextSheet();
     this.imageQueue.pickImages();
-  }
-
-  private pickScreenshots(): void {
-    if (this.pickingImages || this.sending) {
-      return;
-    }
-    if (this.imageQueue.remainingSlots() <= 0) {
-      uiToast(this.getUIContext(), `最多添加 ${MAX_COMPOSER_IMAGES} 张图片`);
-      return;
-    }
-    this.closeContextSheet();
-    this.imageQueue.pickScreenshots(getContext(this) as common.UIAbilityContext);
   }
 
   private takePhoto(): void {
@@ -11549,18 +11536,12 @@ export struct TaskPageContent {
   contextMainView() {
     Scroll() {
       Column() {
-        Column({ space: 6 }) {
-          PhotoPickerComponent({
-            pickerOptions: this.recentPickerOptions,
-            pickerController: this.recentPickerController,
-            onSelect: (uri: string): void => this.selectRecentImage(uri),
-            onDeselect: (uri: string): void => this.deselectRecentImage(uri),
-          })
-            .width('100%')
-            .height(104)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        ComposerRecentPhotos({
+          controller: $recentPickerController,
+          takePhoto: () => this.takePhoto(),
+          selectImage: (uri: string) => this.selectRecentImage(uri),
+          deselectImage: (uri: string) => this.deselectRecentImage(uri),
+        })
 
         if (this.contextSelectedUris.length > 0) {
           Button(`加入对话 (${this.contextSelectedUris.length})`)
@@ -11575,9 +11556,12 @@ export struct TaskPageContent {
             .onClick(() => this.addRecentSelection())
         }
 
+        this.contextActionRow($r('sys.symbol.picture'), '相册', '', () => this.pickImages())
         Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
+        this.contextActionRow($r('sys.symbol.doc'), '文件', 'PDF、Office 与文本文件', () => this.pickFiles())
 
         if (this.planModeSupported) {
+          Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
           Row({ space: 12 }) {
             this.contextRowIcon($r('sys.symbol.list_bullet'))
             Column({ space: 2 }) {
@@ -11601,10 +11585,8 @@ export struct TaskPageContent {
           .width('100%')
           .constraintSize({ minHeight: 64 })
           .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-
-          Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
         }
-
+        Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
         this.contextActionRow(
           $r('sys.symbol.flag'),
           '目标模式',
@@ -11618,24 +11600,12 @@ export struct TaskPageContent {
             void AppServices.instance.goals.refresh(this.deviceId, this.sessionId);
           },
         )
-        Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
-        ComposerImagePaste({
-          slots: (): number => this.imageQueue.remainingSlots(),
-          insert: (path: string): boolean => !this.sending && this.imageQueue.enqueueManaged(path, () => discardComposerImage(path)),
-          finish: (): void => this.closeContextSheet(),
-        })
-        this.contextActionRow($r('sys.symbol.picture'), '照片', '', () => this.pickImages())
-        Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
-        this.contextActionRow($r('sys.symbol.snapshot'), '截图', '', () => this.pickScreenshots())
-        Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
-        this.contextActionRow($r('sys.symbol.camera'), '拍照', '', () => this.takePhoto())
-        Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
-        this.contextActionRow($r('sys.symbol.doc'), '文件', 'PDF、Office 与文本文件', () => this.pickFiles())
       }
       .width('100%')
       .padding({ bottom: 24 })
     }
     .width('100%')
+    .align(Alignment.Top)
     .layoutWeight(1)
   }
 
