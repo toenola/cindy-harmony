@@ -1,4 +1,4 @@
-import { UI_FONT_CAPTION, UI_SPACE_INLINE, UI_SPACE_TIGHT } from '../components/UiKit';
+import { getSystemFontSizeScale, UI_FONT_CAPTION, UI_SPACE_INLINE, UI_SPACE_TIGHT } from '../components/UiKit';
 import { TaskHeaderTitleSpace } from './TaskSplitLayout';
 
 @Component
@@ -38,8 +38,9 @@ export struct TaskCenteredHeader {
       this.trailingSize.height);
     if (children.length > 3) {
       this.statusX = titleSpace.statusX(this.titleSize.width, this.gap);
-      this.statusSize = children[3].measure({ maxWidth: titleSpace.statusWidth(this.titleSize.width, this.gap),
-        maxHeight: this.barHeight });
+      const minimumStatusWidth = 3 * Number.parseFloat(UI_FONT_CAPTION) * getSystemFontSizeScale();
+      const statusWidth = titleSpace.statusWidth(this.titleSize.width, this.gap, minimumStatusWidth);
+      this.statusSize = children[3].measure({ maxWidth: statusWidth, maxHeight: statusWidth > 0 ? this.barHeight : 0 });
     }
     return { width: this.barWidth, height: this.barHeight };
   }

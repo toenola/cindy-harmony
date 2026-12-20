@@ -292,8 +292,9 @@ export class TaskHeaderTitleSpace {
     return this.titleX(titleWidth) + titleWidth + gap;
   }
 
-  statusWidth(titleWidth: number, gap: number): number {
-    return Math.max(0, this.right - this.statusX(titleWidth, gap));
+  statusWidth(titleWidth: number, gap: number, minimumWidth: number): number {
+    const available = this.right - this.statusX(titleWidth, gap);
+    return available >= minimumWidth ? available : 0;
   }
 }
 

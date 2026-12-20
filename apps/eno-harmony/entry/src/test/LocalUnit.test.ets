@@ -5931,11 +5931,19 @@ export default function localUnitTest() {
       const space = new TaskHeaderTitleSpace(360, 44, 84, 12);
       expect(space.titleX(100)).assertEqual(130);
       expect(space.statusX(100, 4)).assertEqual(234);
-      expect(space.statusWidth(100, 4)).assertEqual(30);
+      expect(space.statusWidth(100, 4, 30)).assertEqual(30);
       expect(space.titleX(170)).assertEqual(75);
-      expect(space.statusWidth(170, 4)).assertEqual(15);
+      expect(space.statusWidth(170, 4, 30)).assertEqual(0);
       expect(space.width()).assertEqual(208);
-      expect(space.statusWidth(space.width(), 4)).assertEqual(0);
+      expect(space.statusWidth(space.width(), 4, 30)).assertEqual(0);
+    });
+
+    it('hidesHeaderStatusBelowItsReadableWidthIncludingAtLargerFontSizes', 0, () => {
+      const space = new TaskHeaderTitleSpace(360, 44, 84, 12);
+      expect(space.statusWidth(86, 4, 36)).assertEqual(37);
+      expect(space.statusWidth(88, 4, 36)).assertEqual(36);
+      expect(space.statusWidth(90, 4, 36)).assertEqual(0);
+      expect(space.statusWidth(86, 4, 54)).assertEqual(0);
     });
 
     // Unit tier: a temporarily IME-compressed page cannot become the source of split eligibility.
