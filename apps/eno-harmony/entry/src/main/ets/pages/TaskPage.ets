@@ -1,3 +1,5 @@
+import { ConversationContextSheet, conversationContextSheetOptions } from '../components/ConversationContextSheet';
+import { ConversationNavigation, ConversationHeaderSurface, ConversationHeaderButton } from '../components/ConversationNavigation';
 import { ComposerAttachmentActions } from '../components/ComposerAttachmentActions';
 import { TaskCenteredHeader } from './TaskCenteredHeader';
 import { DrawerGesture } from '../components/common/TaskDrawer';
@@ -129,7 +131,6 @@ import { QuestionNavigatorSheet } from '../components/task/QuestionNavigatorShee
 import { QuestionEntry, currentQuestionClientId, deriveQuestionEntries, filterQuestionEntries,
   questionSourcesMixed } from '../core/messages/QuestionNavigation';
 import { PlanStepLight } from '../components/task/PlanStepLight';
-import { OrcaWorkerHalo } from '../components/task/OrcaWorkerHalo';
 import { USER_IMAGE_TILE_GAP, UserImageNaturalSize, UserImageTileGeometry, resolveUserImageTileGeometry,
   userImageTileHeight } from '../core/messages/UserImageStrip';
 import { BackgroundTasksPanel } from '../components/task/BackgroundTasksPanel';
@@ -822,13 +823,6 @@ export struct TaskPageContent {
   @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @StorageProp(QUESTION_FILTER_MINE_KEY) private questionMineOnly: boolean = false;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private systemBarColorMode: number = -1;
-
-  private taskSystemBarStyle(): window.SystemBarStyle {
-    // TaskList also hosts detail-only layouts, so isEmbedded() is not a full-screen test.
-    // Every visible task pane uses the same theme foreground in both HDS scroll states.
-    return { statusBarContentColor: statusBarForeground(this.systemBarColorMode) };
-  }
-
   /** 宽屏双栏中由父页面传入；为空时沿用独立详情页的路由参数。 */
   @Prop @Watch('onVoicePaneIdentityChanged') paneDeviceId: string = '';
   @Prop @Watch('onVoicePaneIdentityChanged') paneSessionId: string = '';
@@ -8723,7 +8717,28 @@ export struct TaskPageContent {
   @Builder
   taskPageBody() {
     Stack({ alignContent: Alignment.Bottom }) {
-          HdsNavigation() {
+      ConversationNavigation({
+        navigationSurface: this.isEmbedded() ? Color.Transparent : this.paneSurface,
+        scrollEffect: !this.isEmbedded(), blurEnd: this.collabEmbedded || this.panelOpen ? 40 : 20,
+        scroller: this.listScroller, bottomBuilder: (): BottomBuilderParams | undefined =>
+          this.collabEmbedded ? undefined : this.taskCreationSourceBar(),
+        header: (): void => this.titleBarContent(),
+        content: (): void => this.taskNavigationBody(),
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.isEmbedded() ? Color.Transparent : this.paneSurface)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    .bindSheet($$this.contextSheetOpen, this.contextSheet(),
+      conversationContextSheetOptions((): void => this.restoreComposerFocusAfterSheetDisappear()))
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.isEmbedded() ? Color.Transparent : this.paneSurface)
+  }
+
+  @Builder
+  taskNavigationBody() {
             Stack() {
               WallpaperLayer({ buddyKey: this.taskWallKey, active: this.paneActive && this.wallForeground && this.wallMotion })
             Column() {
@@ -8974,59 +8989,6 @@ export struct TaskPageContent {
             }
             .width('100%').height('100%')
             .backgroundColor(this.paneSurface)
-          }
-          .titleBar({
-        enableComponentSafeArea: true,
-        style: {
-          scrollEffectOpts: {
-            // 多栏并排时始终保持玻璃态：滚动前透明会透出页面白底，与已滚动的相邻栏产生色差。
-            enableScrollEffect: !this.isEmbedded(),
-            scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
-            blurEffectiveStartOffset: LengthMetrics.vp(0),
-            blurEffectiveEndOffset: LengthMetrics.vp(this.collabEmbedded || this.panelOpen ? 40 : 20),
-          },
-          blurStrategy: BlurStrategy.ADAPTIVE,
-          thermoCtrl: true,
-          systemMaterialEffect: {
-            materialType: hdsMaterial.MaterialType.IMMERSIVE,
-            materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
-          },
-        },
-        content: {
-          title: { mainTitle: '' },
-          stackBuilder: (): void => this.titleBarContent(),
-          bottomBuilder: this.collabEmbedded ? undefined : this.taskCreationSourceBar(),
-        },
-          })
-          .hideBackButton(true)
-          .hideToolBar(true)
-      // 嵌入任务列表的详情栏本身就是最终内容，不能让 NavigationMode.Auto 在宽栏内
-      // 再创建一层 navBar/content 分栏，否则 content 侧会显示成大块空白占位区。
-          .mode(NavigationMode.Stack)
-          .titleMode(HdsNavigationTitleMode.MINI)
-          .systemBarStyle(this.taskSystemBarStyle(), this.taskSystemBarStyle())
-          .bindToScrollable([this.listScroller])
-          .width('100%')
-          .height('100%')
-          .backgroundColor(this.isEmbedded() ? Color.Transparent : this.paneSurface)
-
-        }
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.isEmbedded() ? Color.Transparent : this.paneSurface)
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
-        .bindSheet($$this.contextSheetOpen, this.contextSheet(), {
-          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-          dragBar: true,
-          showClose: false,
-          preferType: SheetType.BOTTOM,
-          backgroundColor: $r('app.color.bg_card'),
-          maskColor: $r('app.color.overlay'),
-          onDisappear: (): void => this.restoreComposerFocusAfterSheetDisappear(),
-        })
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.isEmbedded() ? Color.Transparent : this.paneSurface)
   }
 
   build() {
@@ -10436,27 +10398,12 @@ export struct TaskPageContent {
   /** Only tint behind title controls. The HDS backdrop still samples the scrolling content. */
   @Builder
   titleBarContent() {
-    Stack({ alignContent: Alignment.Center }) {
-      if (this.collabEmbedded || this.panelOpen) {
-        Stack() {
-          Row().width('100%').height('100%')
-            .backgroundColor(this.paneSurface).opacity(0.96)
-          Row().width('100%').height('100%')
-            .linearGradient({
-              direction: GradientDirection.Bottom,
-              // Meet the status area's native HDS glass before tinting behind the controls.
-              colors: [['#00FFFFFF', 0], ['#FFFFFFFF', 0.20], ['#FFFFFFFF', 0.69], ['#BFFFFFFF', 0.81],
-                ['#40FFFFFF', 0.94], ['#00FFFFFF', 1]],
-            })
-            .blendMode(BlendMode.DST_IN, BlendApplyType.OFFSCREEN)
-        }
-        // Fade below the 56vp title slot instead of dropping the tint or blur within it.
-        .width('100%').height(94)
-        .position({ x: 0, y: 0 })
-        .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
-        .hitTestBehavior(HitTestMode.None)
-        .accessibilityLevel('no-hide-descendants')
-      }
+    ConversationHeaderSurface({ surface: this.paneSurface, tintControls: this.collabEmbedded || this.panelOpen,
+      content: (): void => this.titleBarControls() })
+  }
+
+  @Builder
+  titleBarControls() {
       if (this.shareSelectionActive) {
         this.shareSelectionHeader()
       } else if (this.collabEmbedded) {
@@ -10464,9 +10411,6 @@ export struct TaskPageContent {
       } else {
         this.taskHeader()
       }
-    }
-    .width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-    .clip(false)
   }
 
   @Builder
@@ -10513,7 +10457,7 @@ export struct TaskPageContent {
 
   @Builder
   taskHeaderTrailing() {
-    TaskAuxIcon({ glyph: $r('sys.symbol.split'), label: this.v12String('v163_panel'),
+    ConversationHeaderButton({ glyph: $r('sys.symbol.split'), label: this.v12String('v163_panel'),
       running: this.paneActive && this.panelRunning, selected: this.panelOpen,
       onAction: (): void => this.onPanel?.() })
     this.sessionActionButton()
@@ -11617,64 +11561,33 @@ export struct TaskPageContent {
 
   @Builder
   contextSheet() {
-    Column() {
-      Row() {
-        if (this.contextSheetPage !== 'main') {
-          this.taskIconButton($r('sys.symbol.chevron_left'), '返回', true, () => {
-            if (this.contextSheetPage === 'goal') {
-              uiAnimateState(this.getUIContext(), () => {
-                this.contextSheetPage = 'main';
-              });
-            } else if (this.contextSheetPage === 'model') {
-              this.returnToComposerAfterModelSheet();
-            } else {
-              this.closeContextSheet();
-            }
-          })
-        } else {
-          Row().width(36).height(36)
-        }
-        Text(this.contextSheetPage === 'goal'
-          ? '目标模式'
-          : this.contextSheetPage === 'permission'
-            ? '权限模式'
-            : this.contextSheetPage === 'agent'
-              ? '引擎'
-              : this.contextSheetPage === 'model'
-                ? '模型'
-                : '上下文')
-          .fontSize(uiFontSize(17))
-          .lineHeight(uiLineHeight(24))
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary'))
-          .textAlign(TextAlign.Center)
-          .layoutWeight(1)
-        this.taskIconButton($r('sys.symbol.xmark'), this.v12String('v131_close'), true, () => this.closeContextSheet())
-      }
-      .width('100%')
-      .height(44)
-      .padding({ left: 12, right: 12 })
+    ConversationContextSheet({
+      title: this.contextSheetPage === 'goal' ? '目标模式' : this.contextSheetPage === 'permission' ? '权限模式'
+        : this.contextSheetPage === 'agent' ? '引擎' : this.contextSheetPage === 'model' ? '模型' : '上下文',
+      nested: this.contextSheetPage !== 'main',
+      onBack: (): void => {
+        if (this.contextSheetPage === 'goal') uiAnimateState(this.getUIContext(), () => { this.contextSheetPage = 'main'; });
+        else if (this.contextSheetPage === 'model') this.returnToComposerAfterModelSheet();
+        else this.closeContextSheet();
+      },
+      onClose: (): void => this.closeContextSheet(),
+      content: (): void => this.contextSheetContent(),
+    })
+  }
 
-      Divider()
-        .strokeWidth(0.5)
-        .color($r('app.color.border'))
-
-      if (this.contextSheetPage === 'goal') {
-        this.goalContextView()
-      } else if (this.contextSheetPage === 'permission') {
-        this.permissionContextView()
-      } else if (this.contextSheetPage === 'agent') {
-        this.agentContextView()
-      } else if (this.contextSheetPage === 'model') {
-        this.modelContextView()
-      } else {
-        this.contextMainView()
-      }
+  @Builder
+  contextSheetContent() {
+    if (this.contextSheetPage === 'goal') {
+      this.goalContextView()
+    } else if (this.contextSheetPage === 'permission') {
+      this.permissionContextView()
+    } else if (this.contextSheetPage === 'agent') {
+      this.agentContextView()
+    } else if (this.contextSheetPage === 'model') {
+      this.modelContextView()
+    } else {
+      this.contextMainView()
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor($r('app.color.bg_card'))
-    .customProperty(UI_GLASS_SCOPE, true)
   }
 
   @Builder
@@ -21081,26 +20994,6 @@ struct TaskAuxTypeMark {
       .flexShrink(0)
       .hitTestBehavior(HitTestMode.None)
       .accessibilityLevel('no')
-  }
-}
-
-@Component
-struct TaskAuxIcon {
-  @Require @Prop glyph: Resource;
-  @Require @Prop label: string;
-  @Prop running: boolean = false;
-  @Prop selected: boolean = false;
-  onAction: () => void = () => {};
-
-  build() {
-    Stack() {
-      if (this.running) {
-        OrcaWorkerHalo()
-      }
-      UiIconButton({ glyph: this.glyph, label: this.label,
-        floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, floatingSelected: this.selected, onAction: this.onAction })
-        .accessibilitySelected(this.selected)
-    }.width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).flexShrink(0).clip(false)
   }
 }
 

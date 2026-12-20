@@ -9,6 +9,7 @@ import { uploadChatAttachment, ChatUploadCandidate } from './ChatUpload';
 export type ChatAttachmentSource = 'photos' | 'camera' | 'files';
 
 export interface ChatAttachmentPickerPort {
+  uploadPhotos(room: string, uris: string[], uploaded: (block: ChatBlock, imageUri: string) => void): Promise<void>;
   pick(room: string, source: ChatAttachmentSource, remaining: number, uploaded: (block: ChatBlock, imageUri: string) => void): Promise<void>;
 }
 /** Native pickers authorize URI access; only sealed cloud media IDs enter the durable outbox. */
@@ -24,7 +25,6 @@ export class ChatAttachmentPicker implements ChatAttachmentPickerPort {
   async pick(room: string, source: ChatAttachmentSource, remaining: number, uploaded: (block: ChatBlock, imageUri: string) => void): Promise<void> {
     if (remaining <= 0 || !this.current()) return;
     const g = this.generation;
-    const live = (): boolean => this.current() && g === this.generation;
     let uris: string[];
     if (source === 'camera') {
       const uri = await takePhotoUri(this.context);
@@ -35,11 +35,20 @@ export class ChatAttachmentPicker implements ChatAttachmentPickerPort {
       options.maxSelectNumber = Math.min(20, remaining); options.selectMode = picker.DocumentSelectMode.FILE;
       uris = await view.select(options);
     }
-    if (!live()) return;
+    if (g === this.generation) await this.upload(room, uris, source !== 'files', uploaded);
+  }
+
+  async uploadPhotos(room: string, uris: string[], uploaded: (block: ChatBlock, imageUri: string) => void): Promise<void> {
+    await this.upload(room, uris, true, uploaded);
+  }
+
+  private async upload(room: string, uris: string[], photos: boolean, uploaded: (block: ChatBlock, imageUri: string) => void): Promise<void> {
+    const g = this.generation;
+    const live = (): boolean => this.current() && g === this.generation;
     for (let i = 0; i < uris.length; i++) {
       if (!live()) return;
       let candidate: ChatUploadCandidate;
-      if (source !== 'files') {
+      if (photos) {
         const image = await buildImageCandidate(uris[i], i);
         candidate = { name: image.name, uri: image.uri, size: image.size, type: image.mimeType };
       } else {
@@ -57,7 +66,7 @@ export class ChatAttachmentPicker implements ChatAttachmentPickerPort {
           try { const status = await new HarmonyHttp().uploadBytes(address, 'PUT', headers, bytes); if (status >= 300) throw new Error('MEDIA_UPLOAD_FAILED'); }
           catch (_) { throw new Error('MEDIA_UPLOAD_FAILED'); }
         }, live);
-      if (live()) uploaded(block, source === 'files' ? '' : candidate.uri);
+      if (live()) uploaded(block, photos ? candidate.uri : '');
     }
   }
 }

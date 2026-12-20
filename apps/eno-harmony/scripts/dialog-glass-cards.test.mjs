@@ -58,7 +58,12 @@ test('sheet cards share the L2 recipe and sheet builders do not declare opaque c
     const pending = [...builders].filter(([, body]) => body.includes('UiPaneSheet(')).map(([name]) => name)
     const native = nativeScopes.get(path)
     if (native) {
-      assert.match(builders.get(native), /\.customProperty\(UI_GLASS_SCOPE, true\)/)
+      if (path === 'pages/TaskPage.ets') {
+        assert.match(builders.get(native), /ConversationContextSheet\(/)
+        assert.match(source('components/ConversationContextSheet.ets'), /\.customProperty\(UI_GLASS_SCOPE, true\)/)
+      } else {
+        assert.match(builders.get(native), /\.customProperty\(UI_GLASS_SCOPE, true\)/)
+      }
       pending.push(native)
     }
     const checked = new Set()

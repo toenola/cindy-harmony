@@ -35,6 +35,7 @@ export struct UiPaneSheet {
   @BuilderParam content: () => void = this.emptyContent;
   onRequestClose: () => void = (): void => {};
   onDismissed: () => void = (): void => {};
+  @Prop bodyTopAligned: boolean = false;
   @State private paneExtent: number = 0;
   @State private keyboardGap: number = 0;
   private paneBottom: number = 0;
@@ -180,6 +181,7 @@ export struct UiPaneSheet {
           Column() { this.content() }.width('100%')
         }
         .width('100%')
+        .align(this.bodyTopAligned ? Alignment.TopStart : Alignment.Center)
         .layoutWeight(this.detent === UiPaneSheetDetent.Content && this.dragExtent === 0 &&
           !this.atLargeDetent ? 0 : 1)
       } else {

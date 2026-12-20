@@ -10,11 +10,12 @@ const VoiceHoldFeedback = Function(stripTypeScriptTypes(feedback.replace(/^expor
   '; return VoiceHoldFeedback')()
 const methods = ['voiceRecording', 'voiceProcessing', 'finishVoicePointer', 'handleVoicePointer',
   'collapsedLabel', 'startCollapsedHold', 'collapsedTouch', 'activateCollapsedInput',
-  'showVoiceHold', 'beginVoiceHoldFeedback', 'voiceFeedback']
+  'showVoiceHold', 'beginVoiceHoldFeedback', 'voiceFeedback', 'hasVoice', 'shownVoicePhase', 'startVoice', 'stopVoice', 'cancelVoice']
 const body = methods.map(name => {
   const start = source.indexOf('  private ' + name + '(')
   assert.notEqual(start, -1)
-  return source.slice(start, source.indexOf('\n  }', start) + 4)
+  const firstLine = source.slice(start, source.indexOf('\n', start))
+  return firstLine.endsWith(' }') ? firstLine : source.slice(start, source.indexOf('\n  }', start) + 4)
 }).join('\n')
 const TouchType = { Down: 0, Move: 1, Up: 2, Cancel: 3 }
 const VoicePhase = { Listening: 'listening', Preparing: 'preparing', Idle: 'idle' }
