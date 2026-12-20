@@ -17,7 +17,7 @@ import { UiPaneSheet, UiPaneSheetDetent } from '../../components/common/UiPaneSh
 import { UiCard, UiListRow } from '../../components/common/UiList';
 import { BotGroupDuoAvatar } from '../../components/companions/BotGroupDuoAvatar';
 import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
-import { UI_FONT_TITLE_S, UI_FONT_CAPTION } from '../../components/UiKit';
+import { UI_FONT_TITLE_S } from '../../components/UiKit';
 import { ConversationComposer, ComposerImage } from '../../components/ConversationComposer';
 import { ComposerFile } from '../../core/attachments/ComposerAttachmentItems';
 import { ConversationAttachmentPicker } from '../../components/ComposerAttachmentActions';
@@ -25,7 +25,7 @@ import { ChatReactionSheet } from '../../components/chat/ChatReactions';
 import { ChatReactor } from '../../core/chat/ChatServerApi';
 import { ComposerInputSession } from '../../core/messages/ComposerInputSession';
 import { UiActionButton, UiActionKind, UiIconButton } from '../../components/common/UiActions';
-import { UI_FONT_SECONDARY, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
+import { UI_FONT_SECONDARY, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE,
   UI_TOUCH_TARGET_MIN } from '../../components/UiKit';
 import { slowDuration } from '../../components/chat/ChatSlowmode';
 import { harmonyV12String } from '../../core/HarmonyStrings';
@@ -272,21 +272,24 @@ export struct ChatWorkspace {
       onAction: (): void => { if (!this.handlePaneBack()) this.onBack(); } })
   }
 
+  private headerStatusText(): string {
+    return this.store?.page?.snapshot.room.kind === 'group' ?
+      harmonyV12String(getContext(this), 'g1_member_count', String(this.groupMark().members.length)) : '';
+  }
+
+  private openHeaderSettings(): void {
+    if (this.store?.page?.snapshot.room.kind === 'group') this.onSettings(this.store);
+  }
+
   @Builder
   headerTitle() {
     Row({ space: UI_SPACE_INLINE }) {
       if (this.store?.page?.snapshot.room.kind === 'group') {
         BotGroupDuoAvatar({ group: this.groupMark(), diameter: GROUP_HEADER_AVATAR_SIZE })
       }
-      Column({ space: UI_SPACE_TIGHT }) {
-        Text(this.store?.page?.snapshot.room.name ?? '').fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (this.store?.page?.snapshot.room.kind === 'group') {
-          Text(harmonyV12String(getContext(this), 'g1_member_count', String(this.groupMark().members.length)))
-            .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).maxLines(1)
-        }
-      }.alignItems(HorizontalAlign.Start)
-    }.onClick((): void => { if (this.store?.page?.snapshot.room.kind === 'group') this.onSettings(this.store); })
+      Text(this.store?.page?.snapshot.room.name ?? '').fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+        .flexShrink(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+    }.onClick((): void => this.openHeaderSettings())
   }
 
   @Builder
@@ -323,6 +326,8 @@ export struct ChatWorkspace {
   @Builder
   centeredHeader() {
     TaskCenteredHeader({ leading: (): void => this.headerLeading(), title: (): void => this.headerTitle(),
+      titleText: this.store?.page?.snapshot.room.name ?? '', statusText: this.headerStatusText(),
+      onStatusPress: (): void => this.openHeaderSettings(),
       trailing: (): void => this.headerTrailing() }).width('100%').clip(false).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
   }
 

@@ -10469,27 +10469,18 @@ export struct TaskPageContent {
 
   @Builder
   taskHeaderTitle() {
-    Column() {
-      Row({ space: UI_SPACE_TIGHT }) {
-        if (this.teammate !== undefined) {
-          TeammateAvatar({ teammate: this.teammate, online: this.teammateOnline, diameter: this.headerFolderInMenu() ? 24 : 32 })
-        }
-        TaskTagDots({ tags: this.detailTaskTags })
-        Text(this.sessionTitle()).flexShrink(1)
-          .fontSize(UI_FONT_TITLE_S)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+    Row({ space: UI_SPACE_TIGHT }) {
+      if (this.teammate !== undefined) {
+        TeammateAvatar({ teammate: this.teammate, online: this.teammateOnline, diameter: this.headerFolderInMenu() ? 24 : 32 })
       }
-      if (!this.headerFolderInMenu() && this.headerNotice().length > 0) {
-        Text(this.headerNotice())
-          .fontSize(UI_FONT_CAPTION)
-          .fontColor(this.sessionStreaming ? $r('app.color.chat_status_accent') : $r('app.color.chat_text_secondary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-    }.alignItems(HorizontalAlign.Center)
+      TaskTagDots({ tags: this.detailTaskTags })
+      Text(this.sessionTitle()).flexShrink(1)
+        .fontSize(UI_FONT_TITLE_S)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
   }
 
   @Builder
@@ -10505,6 +10496,9 @@ export struct TaskPageContent {
     TaskCenteredHeader({
       leading: (): void => this.taskHeaderLeading(),
       title: (): void => this.taskHeaderTitle(),
+      titleText: this.sessionTitle(),
+      statusText: this.headerNotice(),
+      statusColor: this.sessionStreaming ? $r('app.color.chat_status_accent') : $r('app.color.chat_text_secondary'),
       trailing: (): void => this.taskHeaderTrailing(),
     })
     .width('100%')

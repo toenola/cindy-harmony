@@ -287,6 +287,14 @@ export class TaskHeaderTitleSpace {
     if (centered >= this.left && centered + titleWidth <= this.right) return centered;
     return (this.left + this.right - titleWidth) / 2;
   }
+
+  statusX(titleWidth: number, gap: number): number {
+    return this.titleX(titleWidth) + titleWidth + gap;
+  }
+
+  statusWidth(titleWidth: number, gap: number): number {
+    return Math.max(0, this.right - this.statusX(titleWidth, gap));
+  }
 }
 
 let readingVisitSequence: number = 0;
