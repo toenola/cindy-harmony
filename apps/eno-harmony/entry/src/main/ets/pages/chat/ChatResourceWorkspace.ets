@@ -282,7 +282,8 @@ export struct ChatResourceWorkspace {
   build() {
     Stack() {
     Column({ space: UI_SPACE_INLINE }) {
-      TaskCenteredHeader({ leading: this.headerLeading, title: this.headerTitle, trailing: this.headerTrailing })
+      TaskCenteredHeader({ leading: (): void => this.headerLeading(), title: (): void => this.headerTitle(),
+          trailing: (): void => this.headerTrailing() })
       if (this.version >= 0 && this.store?.loading && !this.store.resource) {
         LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
       } else if (this.error || this.store?.error) {
@@ -403,7 +404,7 @@ export struct ChatResourceWorkspace {
     }
     if (this.topicsOpen) {
       UiPaneSheet({ heading: chatActionStrings(this.locale).topics, detent: UiPaneSheetDetent.Medium, canExpand: true,
-        content: this.topicContent, onRequestClose: (): void => { this.topicsOpen = false; } })
+        content: (): void => this.topicContent(), onRequestClose: (): void => { this.topicsOpen = false; } })
     }
     }.width('100%').height('100%').onAreaChange((_old: Area, area: Area): void => { this.wideTimeline = Number(area.width) >= 600; })
   }

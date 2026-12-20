@@ -9,6 +9,22 @@ const store = source('core/chat/ChatStore')
 const resume = store.slice(store.indexOf('  resumeRoomReading('), store.indexOf('  async markRead('))
 const callback = timeline.slice(timeline.indexOf('.onWillScroll('), timeline.indexOf('.onAreaChange('))
 const Pane = Function('ScrollSource', stripTypeScriptTypes('class Pane { ' + resume + ' bind() { this' + callback + ' } }') + ';return Pane')({ DRAG: 0, SCROLL_BAR: 4, OTHER_USER_INPUT: 3, SCROLLER: 6 })
+
+test('group headers use the workspace locale when ArkUI invokes their builders on a child', () => {
+  for (const file of ['ChatWorkspace', 'ChatResourceWorkspace']) {
+    const workspace = source('pages/chat/' + file);
+    const start = workspace.indexOf('TaskCenteredHeader({');
+    assert.notEqual(start, -1);
+    const invocation = workspace.slice(start, workspace.indexOf('})', start) + 2);
+    const render = Function('TaskCenteredHeader', 'return function () {' + stripTypeScriptTypes(invocation) + '}');
+    const rendered = [];
+    const leading = function () { rendered.push(this.locale.startsWith('zh')); };
+    const owner = { locale: 'zh-CN', headerLeading: leading,
+      headerTitle() { rendered.push(this.locale); }, headerTrailing() { rendered.push(this.locale); } };
+    render(child => { child.leading(); child.title(); child.trailing(); }).call(owner);
+    assert.deepEqual(rendered, [true, 'zh-CN', 'zh-CN']);
+  }
+});
 test('only the first user drag after location rechecks an unchanged bottom viewport', () => {
   const calls = []
   const pane = Object.assign(new Pane(), { locatedTail: '30', visible: new Set(['mention', 'tail']),

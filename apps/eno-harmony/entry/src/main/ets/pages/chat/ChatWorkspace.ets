@@ -519,7 +519,8 @@ export struct ChatWorkspace {
   workspaceContent() {
     Column({ space: UI_SPACE_INLINE }) {
       if (this.version >= 0 && this.store?.page) {
-        TaskCenteredHeader({ leading: this.headerLeading, title: this.headerTitle, trailing: this.headerTrailing })
+        TaskCenteredHeader({ leading: (): void => this.headerLeading(), title: (): void => this.headerTitle(),
+          trailing: (): void => this.headerTrailing() })
       } else if (this.showConversationList()) {
         Row() {
           Column() { this.listLeading() }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -703,7 +704,7 @@ export struct ChatWorkspace {
       }
       if (this.menu === 'topics' || this.menu === 'mentions') {
         UiPaneSheet({ heading: this.menu === 'topics' ? chatActionStrings(this.locale).topics : chatActionStrings(this.locale).mentions,
-          detent: UiPaneSheetDetent.Medium, canExpand: true, headerAction: this.panelHeaderAction, content: this.panelContent,
+          detent: UiPaneSheetDetent.Medium, canExpand: true, headerAction: (): void => this.panelHeaderAction(), content: (): void => this.panelContent(),
           onRequestClose: (): void => this.closeMenu() })
       }
       if (this.version >= 0 && this.detailsId && this.store?.page) {
