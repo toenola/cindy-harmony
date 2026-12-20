@@ -1,5 +1,7 @@
 {
   "string": [
+    {"name": "v165_group_no_messages", "value": "No messages yet"},
+    {"name": "v165_group_preview_unavailable", "value": "Preview unavailable"},
     {"name": "v163_switch_panel", "value": "Switch panel"},
     {"name": "v163_panel", "value": "Side panel"},
     {"name": "v162_push_key", "value": "Push service public key"},

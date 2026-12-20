@@ -9,6 +9,7 @@ export class HomeGroupRow {
   deviceId: string = '';
   title: string = '';
   subtitle: string = '';
+  preview?: string;
   picture: string = '';
   timestamp: number = 0;
   unread: number = 0;
@@ -32,6 +33,7 @@ export function hostedGroupRow(device: string, raw: Object, locale: string): Hom
   row.id = item.ref.id;
   row.title = item.title;
   row.subtitle = item.subtitle;
+  row.preview = item.preview.replace(/\s+/g, ' ').trim();
   row.picture = readStr(avatar, 'kind') === 'image' ? groupPicture(readStr(avatar, 'value')) : '';
   row.timestamp = readNum(display, 'timestamp', item.lastReplyAt);
   row.unread = item.lastReplyAt > item.lastReadAt ? 1 : 0;
@@ -57,6 +59,7 @@ export function homeGroups(hosted: HomeGroupRow[], rooms: ChatRoom[], summaries:
     const row = new HomeGroupRow();
     row.id = room.id;
     row.title = room.name;
+    row.preview = summary?.text.replace(/\s+/g, ' ').trim();
     row.picture = groupPicture(room.avatar ?? '');
     row.timestamp = summary?.timestamp ?? (Date.parse(room.created_at) || 0);
     row.unread = summary?.unread ?? 0;

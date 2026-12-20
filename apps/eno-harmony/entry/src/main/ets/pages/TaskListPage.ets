@@ -2,7 +2,9 @@ import { AppConfig } from '../AppConfig';
 import { recordOrEmpty } from '../core/tasks/TaskModels';
 import { HomeGroupDirectory } from '../core/chat/HomeGroupDirectory';
 import { HomeGroupRow, HomeCompanionOrder, homeGroups, homeSearchNeedle, matchesHomeGroup, mergeHomeGroups, orderHomeCompanions } from '../core/chat/HomeGroupRows';
-import { HomeGroupListRow } from '../components/chat/ChatConversationList';
+import { BotGroupDuoAvatar } from '../components/companions/BotGroupDuoAvatar';
+import { DrawerCompanionRow } from '../components/companions/DrawerCompanionRow';
+import { HomeGroupBadge } from '../components/companions/HomeGroupBadge';
 import { GLASS_RIM_WIDTH } from '../components/common/UiSurfaceTokens';
 import { coldStartup, STARTUP_PHASE, StartupSplash } from '../components/common/StartupSplash';
 import { conversationPins, PIN_REVISION } from '../core/chat/ConversationPins';
@@ -24,7 +26,7 @@ import { acceptTags, tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { changeProjectArchive } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
-import { DRAWER_AVATAR, DRAWER_GROUP_MIN_HEIGHT, FLOATING_GLASS_LEVEL } from '../components/common/UiSurfaceTokens';
+import { DRAWER_AVATAR, DRAWER_COMPANION_AVATAR, DRAWER_GROUP_MIN_HEIGHT, FLOATING_GLASS_LEVEL } from '../components/common/UiSurfaceTokens';
 import { DrawerGesture, drawerWidth, drawerSettlesOpen } from '../components/common/TaskDrawer';
 import { DrawerSurface, surfaceSelectionFill, UiCardSurface } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
@@ -205,9 +207,8 @@ const LIST_HEADER_MASK_EXTRA_HEIGHT = 0;
 /** 项目组内联展示的任务数上限，超出后由「展开更多」就地展开。 */
 const PROJECT_INLINE_LIMIT = 3;
 
-interface TaskTeammateRowBinding {
-  row: TeammateRosterEntry;
-}
+interface DrawerTeammateBinding { row: TeammateRosterEntry }
+interface DrawerGroupBinding { row: HomeGroupRow }
 
 interface TaskSectionHeaderBinding {
   stateKey?: string;
@@ -3465,9 +3466,9 @@ struct TaskListPage {
     return this.teammateSessionKeys.has(entry.key);
   }
 
-  private teammateDeviceLabel(row: TeammateRosterEntry): string {
-    const device = this.devices.find((item: PresenceSnapshot) => item.deviceId === row.deviceId);
-    return this.displayDeviceName(row.deviceId, device?.deviceName ?? '');
+  private companionDeviceLabel(deviceId: string): string {
+    const device = this.devices.find((item: PresenceSnapshot) => item.deviceId === deviceId);
+    return this.displayDeviceName(deviceId, device?.deviceName ?? '');
   }
 
   private teammateAvatarOnline(row: TeammateRosterEntry): boolean {
@@ -3884,11 +3885,7 @@ struct TaskListPage {
     } else {
       ForEach(this.companionGroupKeys(), (key: string) => {
         ListItem() {
-          if (this.visibleTeammateByKey.has(key)) this.teammateRow({ row: this.visibleTeammateByKey.get(key) as TeammateRosterEntry })
-          else if (this.visibleGroupMap.has(key)) {
-            HomeGroupListRow({ group: this.visibleGroupMap.get(key) as HomeGroupRow, groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
-              onOpen: (group: HomeGroupRow): void => this.openDrawerGroup(group) })
-          }
+          this.drawerCompanionEntry(key)
         }.transition(uiRevealTransition())
       }, (key: string): string => key)
     }
@@ -3929,49 +3926,59 @@ struct TaskListPage {
   }
 
   @Builder
-  teammateRow($$: TaskTeammateRowBinding) {
-    Row({ space: 10 }) {
-      Stack({ alignContent: Alignment.TopEnd }) {
-        TeammateAvatar({ teammate: $$.row, online: this.teammateAvatarOnline($$.row), diameter: 44 })
-          .opacity(this.teammateOfflineDeviceIds().includes($$.row.deviceId) ? 0.55 : 1)
-        if (this.partnerAlerts.includes(homeTeammateKey($$.row)) || this.partnerDone.includes(homeTeammateKey($$.row))) {
-          Circle().width(10).height(10).fill(this.partnerAlerts.includes(homeTeammateKey($$.row)) ?
-            $r('app.color.project_icon_yellow') : this.taskStatusTint('done'))
-            .stroke($r('app.color.bg_page')).strokeWidth(1.5).accessibilityText(this.teammateStatusLabel($$.row))
-        }
-      }
-      Column({ space: 4 }) {
-        if (this.pinnedTeammates.includes(this.teammateKey($$.row))) {
-          Text($r('app.string.link162_pinned')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.accent'))
-        }
-        Text($$.row.name)
-          .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.teammateDeviceLabel($$.row))
-          .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (this.teammateRunning($$.row)) {
-          Text($r('app.string.teammate_activity_running')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-        } else if ($$.row.preview.length > 0) {
-          Text($$.row.preview).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(UI_FONT_SECONDARY)
-        .fontColor([$r('app.color.text_tertiary')])
+  drawerCompanionEntry(key: string) {
+    if (this.visibleTeammateByKey.has(key)) {
+      this.teammateRow({ row: this.visibleTeammateByKey.get(key) as TeammateRosterEntry })
+    } else if (this.visibleGroupMap.has(key)) {
+      this.drawerGroupRow({ row: this.visibleGroupMap.get(key) as HomeGroupRow })
     }
-    .constraintSize({ minHeight: 56 })
-    .padding({ left: 14, right: 14, top: 9, bottom: 9 })
-    .margin({ left: LIST_INSET, right: LIST_INSET, bottom: 2 })
-    .backgroundColor(this.selectedSessionDeviceId === $$.row.deviceId && this.selectedSessionId === $$.row.session.id
-      ? surfaceSelectionFill(true) : Color.Transparent)
-    .borderRadius(UI_RADIUS_CONTAINER)
-    .clickEffect(UI_LIST_CLICK_EFFECT)
-    .bindContextMenu(this.companionMenu($$.row), ResponseType.LongPress)
-    .onClick(() => this.openTeammate($$.row))
+  }
+
+  @Builder
+  drawerTeammateAvatar($$: DrawerTeammateBinding) {
+    Stack({ alignContent: Alignment.TopEnd }) {
+      TeammateAvatar({ teammate: $$.row, online: this.teammateAvatarOnline($$.row), diameter: DRAWER_COMPANION_AVATAR })
+        .opacity(this.teammateOfflineDeviceIds().includes($$.row.deviceId) ? 0.55 : 1)
+      if (this.partnerAlerts.includes(homeTeammateKey($$.row)) || this.partnerDone.includes(homeTeammateKey($$.row))) {
+        Circle().width(10).height(10).fill(this.partnerAlerts.includes(homeTeammateKey($$.row)) ?
+          $r('app.color.project_icon_yellow') : this.taskStatusTint('done'))
+          .stroke($r('app.color.bg_page')).strokeWidth(1.5).accessibilityText(this.teammateStatusLabel($$.row))
+      }
+    }
+  }
+
+  @Builder
+  teammateRow($$: DrawerTeammateBinding) {
+    DrawerCompanionRow({ title: $$.row.name, deviceLabel: this.companionDeviceLabel($$.row.deviceId),
+      preview: this.teammateRunning($$.row) ? $r('app.string.teammate_activity_running') : $$.row.preview,
+      pinned: this.pinnedTeammates.includes(this.teammateKey($$.row)),
+      selected: this.selectedSessionDeviceId === $$.row.deviceId && this.selectedSessionId === $$.row.session.id,
+      avatar: (): void => this.drawerTeammateAvatar({ row: $$.row }),
+      onOpen: (): void => this.openTeammate($$.row),
+    }).bindContextMenu(this.companionMenu($$.row), ResponseType.LongPress)
+  }
+
+  @Builder
+  drawerGroupAvatar($$: DrawerGroupBinding) {
+    BotGroupDuoAvatar({ group: $$.row, diameter: DRAWER_COMPANION_AVATAR, identities: this.visibleTeammates,
+      online: !$$.row.deviceId || this.groupOnlineDevices.includes($$.row.deviceId) })
+  }
+
+  @Builder
+  drawerGroupBadge($$: DrawerGroupBinding) {
+    HomeGroupBadge({ group: $$.row })
+  }
+
+  @Builder
+  drawerGroupRow($$: DrawerGroupBinding) {
+    DrawerCompanionRow({ title: $$.row.title, deviceLabel: $$.row.deviceId ? this.companionDeviceLabel($$.row.deviceId) : '',
+      preview: $$.row.preview === undefined ? $r('app.string.v165_group_preview_unavailable') :
+        ($$.row.preview || $r('app.string.v165_group_no_messages')),
+      pinned: this.pinRevision >= 0 && conversationPins.time($$.row.id, $$.row.deviceId) > 0,
+      avatar: (): void => this.drawerGroupAvatar({ row: $$.row }),
+      badge: (): void => this.drawerGroupBadge({ row: $$.row }),
+      onOpen: (): void => this.openDrawerGroup($$.row),
+    })
   }
 
   private openAutomationPlans(): void {
@@ -4184,12 +4191,7 @@ struct TaskListPage {
     List({ scroller: this.projectsScroller }) {
       ForEach(this.companionGroupKeys(this.searchQuery), (key: string) => {
         ListItem() {
-          if (this.visibleTeammateByKey.has(key)) {
-            this.teammateRow({ row: this.visibleTeammateByKey.get(key) as TeammateRosterEntry })
-          } else if (this.visibleGroupMap.has(key)) {
-            HomeGroupListRow({ group: this.visibleGroupMap.get(key) as HomeGroupRow, groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
-              onOpen: (row: HomeGroupRow): void => this.openDrawerGroup(row) })
-          }
+          this.drawerCompanionEntry(key)
         }
       }, (key: string): string => key)
       if (this.taskSearchCoverageLabel().length > 0) {

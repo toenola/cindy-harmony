@@ -10,7 +10,7 @@ const makeRuntime = Function('setTimeout', 'clearTimeout', 'Date', stripTypeScri
   'const recordOrEmpty = value => value ?? {}; const readStr = (row,key) => typeof row[key] === "string" ? row[key] : "";' +
   'const readNum = (row,key,fallback) => typeof row[key] === "number" ? row[key] : fallback; class TeammateRosterEntry {}\n' +
   models + read('chat/HomeGroupRows') + read('chat/ChatResourceAdapter') + read('chat/HomeGroupDirectory') + read('chat/HomeGroupSnapshot')) +
-  ';return {HomeGroupDirectory, HomeGroupSnapshot, HomeGroupRow, homeGroups, mergeHomeGroups, HomeCompanionOrder, orderHomeCompanions, groupAvatarSlots, homeSearchNeedle, matchesHomeGroup}');
+  ';return {HomeGroupDirectory, HomeGroupSnapshot, HomeGroupRow, hostedGroupRow, homeGroups, mergeHomeGroups, HomeCompanionOrder, orderHomeCompanions, groupAvatarSlots, homeSearchNeedle, matchesHomeGroup}');
 const runtime = makeRuntime(setTimeout, clearTimeout, Date);
 
 function group(id, name, ts, member = 'Ada') {
@@ -30,7 +30,7 @@ test('home groups page through the owned host directory, preserve identity, and 
   directory.reconcile(['computer'],'en');
   await new Promise(setImmediate);
   assert.deepEqual(calls,[['computer','maker:remote-resources:list',undefined],['computer','maker:remote-resources:list','next']]);
-  const cloud=runtime.homeGroups([],[{id:'same',kind:'group',name:'Cloud'}],[{roomId:'same',unread:3,mentioned:true,timestamp:80}],'');
+  const cloud=runtime.homeGroups([],[{id:'same',kind:'group',name:'Cloud'}],[{roomId:'same',text:'Ada: Cloud reply',unread:3,mentioned:true,timestamp:80}],'');
   const twin=Object.assign(new runtime.HomeGroupRow(),rows[0],{deviceId:'other'});
   const result=runtime.mergeHomeGroups([...rows,twin],cloud,'');
   const native=runtime.mergeHomeGroups(rows,cloud,'Ａｄａ')[0];
@@ -211,6 +211,55 @@ test('group layouts fit inside the companion strip diameter',()=>{
     }
   }
   }
+});
+
+test('drawer groups and partners share a row with the host, preview and group attention in their proper slots', () => {
+  const page = readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets', import.meta.url), 'utf8');
+  const builders = ['drawerCompanionEntry', 'teammateRow', 'drawerGroupRow'].map(name =>
+    page.match(new RegExp('  ' + name + '\\([\\s\\S]*?\\n  }'))[0]);
+  const rows = [];
+  const deck = Function('DrawerCompanionRow', 'ResponseType', 'conversationPins', '$r',
+    stripTypeScriptTypes(`class Drawer {\n${builders.join('\n')}\n}`) + '\nreturn new Drawer()')(
+    props => { rows.push(props); return { bindContextMenu() {} }; }, { LongPress: 1 }, { time: () => 0 }, key => key);
+  const hostedSource = group('hosted', 'Build', 1);
+  Object.assign(hostedSource.display, { subtitle: 'Ada', preview: 'Ada: Ready\nfor review' });
+  const hosted = runtime.hostedGroupRow('pc', hostedSource, 'en');
+  const cloudRoom = { id: 'cloud', kind: 'group', name: 'Cloud' };
+  const [cloud] = runtime.homeGroups([], [cloudRoom], [
+    { roomId: 'cloud', text: 'Bob: Shipping today', unread: 2, mentioned: true, timestamp: 2 },
+  ], '');
+  const teammate = { name: 'Ada', deviceId: 'pc', session: { id: 'session' }, preview: 'I am available' };
+  const opened = [];
+  Object.assign(deck, {
+    visibleGroupMap: new Map([[cloud.key(), cloud], [hosted.key(), hosted]]),
+    visibleTeammateByKey: new Map([['partner', teammate]]),
+    companionDeviceLabel: () => 'eno-work',
+    teammateRunning: () => false,
+    pinnedTeammates: [],
+    teammateKey: () => 'partner',
+    companionMenu() {},
+    drawerGroupBadge: ({ row }) => [row.unread, row.mentioned],
+    openDrawerGroup: row => opened.push(row.id),
+  });
+  for (const key of ['partner', hosted.key(), cloud.key()]) deck.drawerCompanionEntry(key);
+  assert.deepEqual(rows.map(({ title, deviceLabel, preview }) => [title, deviceLabel, preview]), [
+    ['Ada', 'eno-work', 'I am available'],
+    ['Build', 'eno-work', 'Ada: Ready for review'],
+    ['Cloud', '', 'Bob: Shipping today'],
+  ]);
+  assert.deepEqual(rows[2].badge(), [2, true]);
+  rows[1].onOpen();
+  rows[2].onOpen();
+  assert.deepEqual(opened, ['hosted', 'cloud']);
+
+  for (const summary of [[], [{ roomId: 'cloud', text: '' }]]) {
+    const [updated] = runtime.homeGroups([], [cloudRoom], summary, '');
+    deck.visibleGroupMap.set(updated.key(), updated);
+    deck.drawerCompanionEntry(updated.key());
+  }
+  assert.deepEqual(rows.slice(-2).map(row => row.preview), [
+    'app.string.v165_group_preview_unavailable', 'app.string.v165_group_no_messages',
+  ]);
 });
 
 test('drawer group detail keeps the list hidden during loading and closes back to the drawer', async () => {

@@ -1,5 +1,7 @@
 {
   "string": [
+    {"name": "v165_group_no_messages", "value": "아직 메시지가 없습니다"},
+    {"name": "v165_group_preview_unavailable", "value": "미리보기를 불러올 수 없습니다"},
     {"name": "v165_partners_and_groups", "value": "파트너 및 그룹 채팅"},
     {"name": "v163_switch_panel", "value": "패널 전환"},
     {"name": "v163_panel", "value": "사이드 패널"},
