@@ -1,3 +1,5 @@
+import { ChatUploadOperations, expiredChatUploadCache } from '../main/ets/core/chat/ChatUploadLifetime';
+import { HttpPreviewPrefix } from '../main/ets/network/HttpPreviewPrefix';
 import { TEXT_ATTACHMENT_PREVIEW_BYTES, textPreviewUtf8PrefixLength } from '../main/ets/core/files/TextAttachmentPreview';
 import { readExactFileBytes } from '../main/ets/core/attachments/ReadExactFileBytes';
 import { parseMessageFiles } from '../main/ets/core/messages/MessagePayload';
@@ -162,6 +164,51 @@ export default function incomingComposerDraftBridgeTests(): void {
       let error = '';
       try { assertChatUploadSize(100, 99); } catch (e) { error = (e as Error).message; }
       expect(error).assertEqual('ATTACHMENT_READ_FAILED');
+    });
+    it('expires_only_old_inactive_upload_cache_files', 0, () => {
+      const name = 'cindy-chat-upload-00000000-0000-0000-0000-000000000001';
+      const now = 7200000;
+      expect(expiredChatUploadCache(name, 3600, now, false)).assertTrue();
+      expect(expiredChatUploadCache(name, 3600, now, true)).assertFalse();
+      expect(expiredChatUploadCache(name, 3601, now, false)).assertFalse();
+      expect(expiredChatUploadCache('cindy-chat-upload-other', 3600, now, false)).assertFalse();
+    });
+    it('cancels_each_active_upload_even_when_no_progress_event_arrives', 0, () => {
+      const operations = new ChatUploadOperations();
+      const running = operations.begin();
+      const staging = operations.begin();
+      const finished = operations.begin();
+      let interrupted = 0;
+      running.onCancel((): void => { interrupted++; });
+      finished.onCancel((): void => { interrupted += 100; });
+      operations.finish(finished);
+      operations.cancel();
+      expect(interrupted).assertEqual(1);
+      staging.onCancel((): void => { interrupted++; });
+      expect(interrupted).assertEqual(2);
+      operations.cancel();
+      expect(interrupted).assertEqual(2);
+    });
+    it('can_stop_a_full_200_response_as_soon_as_the_preview_prefix_is_complete', 0, () => {
+      const prefix = new HttpPreviewPrefix(5);
+      const headers: Record<string, string> = { 'HTTP/1.1 200 OK': '' };
+      prefix.headers(headers);
+      const first = new ArrayBuffer(2);
+      new Uint8Array(first).fill(3);
+      prefix.append(first);
+      expect(prefix.ready()).assertFalse();
+      const remainder = new ArrayBuffer(12);
+      new Uint8Array(remainder).fill(7);
+      prefix.append(remainder);
+      expect(prefix.ready()).assertTrue();
+      expect(new Uint8Array(prefix.result()).join(',')).assertEqual('3,3,7,7,7');
+    });
+    it('does_not_treat_a_large_error_body_as_a_truncated_success', 0, () => {
+      const prefix = new HttpPreviewPrefix(5);
+      const headers: Record<string, string> = { 'HTTP/1.1 403 Forbidden': '' };
+      prefix.headers(headers);
+      prefix.append(new ArrayBuffer(12));
+      expect(prefix.ready()).assertFalse();
     });
     it('routes_original_video_to_the_file_upload_with_its_mime', 0, async () => {
       const selection = composerMediaSelection([

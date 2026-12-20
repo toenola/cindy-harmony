@@ -7,6 +7,7 @@
  */
 
 import { http } from '@kit.NetworkKit';
+import { HttpPreviewPrefix } from './HttpPreviewPrefix';
 import { util } from '@kit.ArkTS';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -156,7 +157,7 @@ export class HarmonyHttp {
   }
 
   /** 下载二进制内容（远端文件预览 / 系统分享临时文件）。 */
-  downloadBytes(url: string, timeoutMs?: number, prefixLength?: number): Promise<ArrayBuffer> {
+  downloadBytes(url: string, timeoutMs?: number): Promise<ArrayBuffer> {
     return new Promise<ArrayBuffer>((resolve, reject) => {
       const req = http.createHttp();
       const options: http.HttpRequestOptions = {
@@ -165,11 +166,6 @@ export class HarmonyHttp {
         readTimeout: timeoutMs ?? 120000,
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
       };
-      if (prefixLength !== undefined) {
-        const headers: Record<string, string> = { 'Range': 'bytes=0-' + (prefixLength - 1) };
-        options.header = headers;
-        options.maxLimit = prefixLength;
-      }
       req.request(url, options, (err: BusinessError, data: http.HttpResponse) => {
         req.destroy();
         if (err) {
@@ -188,4 +184,51 @@ export class HarmonyHttp {
       });
     });
   }
+  downloadPreviewPrefix(url: string, limit: number): Promise<ArrayBuffer> {
+    return new Promise<ArrayBuffer>((resolve, reject) => {
+      const req = http.createHttp();
+      const prefix = new HttpPreviewPrefix(limit);
+      let ended = false;
+      let code = 0;
+      let settled = false;
+      const finish = (error: string = ''): void => {
+        if (settled) return;
+        settled = true;
+        req.destroy();
+        if (error) reject(new Error(error));
+        else resolve(prefix.result());
+      };
+      const finishWhenReady = (): void => {
+        if (prefix.ready() || (ended && code >= 200 && code < 300)) finish();
+      };
+      req.on('headersReceive', (headers: Object): void => {
+        if (settled) return;
+        prefix.headers(headers);
+        finishWhenReady();
+      });
+      req.on('dataReceive', (data: ArrayBuffer): void => {
+        if (settled) return;
+        prefix.append(data);
+        finishWhenReady();
+      });
+      req.on('dataEnd', (): void => {
+        ended = true;
+        finishWhenReady();
+      });
+      const headers: Record<string, string> = { 'Range': 'bytes=0-' + (limit - 1) };
+      const options: http.HttpRequestOptions = {
+        method: http.RequestMethod.GET, header: headers, usingCache: false,
+        connectTimeout: 15000, readTimeout: 120000,
+      };
+      try {
+        void req.requestInStream(url, options).then((status: number): void => {
+          if (settled) return;
+          if (status < 200 || status >= 300) { finish('DOWNLOAD_HTTP'); return; }
+          code = status;
+          finishWhenReady();
+        }).catch((): void => finish('DOWNLOAD_HTTP'));
+      } catch (_) { finish('DOWNLOAD_HTTP'); }
+    });
+  }
+
 }

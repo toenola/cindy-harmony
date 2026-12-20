@@ -31,7 +31,7 @@ export function limitTextAttachmentPreview(text: string): TextAttachmentPreview 
 export async function loadTextAttachmentPreview(url: string): Promise<TextAttachmentPreview> {
   const probeBytes = TEXT_ATTACHMENT_PREVIEW_BYTES + 1;
   if (/^https?:\/\//i.test(url)) {
-    const bytes = await new HarmonyHttp().downloadBytes(url, undefined, probeBytes);
+    const bytes = await new HarmonyHttp().downloadPreviewPrefix(url, probeBytes);
     return decodeTextAttachmentPreview(new Uint8Array(bytes));
   }
   const file = fileIo.openSync(url, fileIo.OpenMode.READ_ONLY);
