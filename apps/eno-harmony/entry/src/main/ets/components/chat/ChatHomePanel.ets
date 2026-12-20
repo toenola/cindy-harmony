@@ -69,6 +69,9 @@ export struct ChatHomePanel {
   current:()=>boolean=():boolean=>false;
   resourceInvoke:ChatRemoteInvoke|null=null;
   subscribePush:ChatHomePushSubscribe|null=null;
+  subscribeStatus?: (listener: (status: string) => void) => () => void;
+  relayOnline: () => boolean = (): boolean => true;
+  private offStatus?: () => void;
   @Prop @Watch('receiveInitialInvitation') initialInvitation:string='';
   @Prop initialGroupId:string='';
   @Prop initialCloudRoomId: string = '';
@@ -140,9 +143,14 @@ export struct ChatHomePanel {
     if (this.homeDirectory || this.directGroup()) this.registerBack((): boolean => this.groupBack());
     this.alive=true;this.offCloud=this.cloudStore?.onChanged(():void=>{if(this.alive){this.version++;this.syncCloudVisibility();this.checkCloudRestore();}})??null;
     this.offPush=this.subscribePush?.((device:string,channel:string,payload:Object|undefined):void=>this.push(device,channel,payload))??null;
+    this.offStatus = this.subscribeStatus?.((status: string): void => {
+      if (!this.current() || this.mode !== 'host') return;
+      if (status !== 'online') this.host?.disconnect();
+      else if (this.foreground) void this.host?.refresh();
+    });
     this.reconcile();
   }
-  aboutToDisappear():void{if(this.homeDirectory||this.directGroup())this.registerBack(undefined);this.alive=false;this.generation++;this.offCloud?.();this.offPush?.();this.offDirectory?.();this.offHost?.();this.offInvitation?.();this.services?.dispose();this.picker?.dispose();this.directory?.dispose();this.releaseHost();this.onCloudVisibility(false,false);}
+  aboutToDisappear():void{if(this.homeDirectory||this.directGroup())this.registerBack(undefined);this.alive=false;this.generation++;this.offCloud?.();this.offPush?.();this.offStatus?.();this.offDirectory?.();this.offHost?.();this.offInvitation?.();this.services?.dispose();this.picker?.dispose();this.directory?.dispose();this.releaseHost();this.onCloudVisibility(false,false);}
   private syncCloudVisibility(): void {
     const cloud = this.mode === 'cloud' && !this.pendingHostGroup();
     this.onCloudVisibility(this.alive && this.foreground && cloud,
@@ -160,7 +168,7 @@ export struct ChatHomePanel {
       this.sourceChanged();this.receiveInitialInvitation();this.receiveInitialCreate();
       const invitation=this.services?.invitation,joined=invitation?.joinedRoom;
       if(this.mode==='invite'&&invitation?.phase==='joined'&&joined){this.invitationJoined(joined);return;}
-      if(this.mode==='host-list')this.directory?.refresh();else if(this.mode==='host')this.host?.refresh();
+      if(this.mode==='host-list')this.directory?.refresh();else if(this.mode==='host' && this.relayOnline())void this.host?.refresh();
     }
   }
   private async prepare():Promise<void>{
@@ -365,7 +373,16 @@ export struct ChatHomePanel {
   }
   private push(device:string,channel:string,payload:Object|undefined):void{
     if(!this.alive||!this.current()||device!==(this.host ? this.activeHostDevice : this.selectedDevice))return;
-    if(channel==='link-closed'){if(this.host || this.mode==='host-list') this.hostOpenFailed('SOURCE_OFFLINE');this.directory?.dispose();this.directory=null;this.hostSource='';return;}
+    if (channel === 'link-closed') {
+      if (this.host && payload !== 'revoked') { this.host.disconnect(); return; }
+      if (this.host || this.mode === 'host-list') this.hostOpenFailed('SOURCE_OFFLINE');
+      this.directory?.dispose(); this.directory = null; this.hostSource = '';
+      return;
+    }
+    if (channel === 'link-opened' && this.foreground && this.mode === 'host' && this.host?.error === 'SOURCE_OFFLINE') {
+      void this.host.refresh();
+      return;
+    }
     if(!this.foreground||channel!=='maker:remote-resources:changed')return;
     const data=recordOrEmpty(payload);if(readStr(data,'collectionId')!=='bot-groups')return;
     if(this.mode==='host-list')this.directory?.refresh();

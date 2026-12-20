@@ -500,6 +500,33 @@ export default function v132HistoryTests(): void {
       await store.closeSession('session', 'device');
     });
 
+    it('recovers a visible session interrupted before its first subscription', 0, async () => {
+      const client = new LifecycleHistoryClient();
+      const store = new MessageStore();
+      store.attach(client);
+      const oldLink = new HistoryDeferred();
+      let linkCalls = 0;
+      store.setLinkOpener(async (): Promise<void> => {
+        if (++linkCalls === 1) await oldLink.promise;
+      });
+      const pending = store.openSession('device', 'session');
+      store.setForeground(false);
+      client.connectionStatus = 'connecting';
+      store.invalidateOwnerLiveTailTrust();
+      store.setForeground(true);
+      client.connectionStatus = 'online'; client.epoch++;
+      client.page = projectedRows(['1', '5']);
+      store.resubscribeAll(true);
+      await historySettle();
+      expect(client.subscriptionCount).assertEqual(1);
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('1,5');
+      expect(store.loadFailed('session', 'device')).assertFalse();
+      oldLink.resolve(historySuccess(true));
+      expect(await pending).assertFalse();
+      expect(client.subscriptionCount).assertEqual(1);
+      await store.closeSession('session', 'device');
+    });
+
     it('recovers_after_foreground_before_online_across_reconnects_with_unresolved_requests', 0, async () => {
       const client = new LifecycleHistoryClient();
       const store = new MessageStore();

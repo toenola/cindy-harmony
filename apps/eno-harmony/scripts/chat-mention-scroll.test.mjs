@@ -70,9 +70,11 @@ test('a local link closing leaves the open cloud room alone and reports a host d
     hostOpenFailed(error) { failures.push(error); } });
   group.push('pc', 'link-closed');
   assert.deepEqual(failures, []);
-  group.mode = 'host'; group.host = {}; group.activeHostDevice = 'pc';
+  group.mode = 'host'; group.host = { disconnect() { failures.push('disconnected'); } }; group.activeHostDevice = 'pc';
   group.push('pc', 'link-closed');
-  assert.deepEqual(failures, ['SOURCE_OFFLINE']);
+  assert.deepEqual(failures, ['disconnected']);
+  group.push('pc', 'link-closed', 'revoked');
+  assert.deepEqual(failures, ['disconnected', 'SOURCE_OFFLINE']);
 });
 
 test('opening a direct chat stops history pagination at the companion clear time', async () => {

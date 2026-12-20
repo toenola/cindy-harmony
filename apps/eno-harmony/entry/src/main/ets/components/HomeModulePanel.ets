@@ -330,6 +330,8 @@ export struct HomeModulePanel {
         resourceInvoke: (device: string, channel: string, args: Object[]): Promise<Object | undefined> =>
           AppServices.instance.invokeOwnedModule(device, channel, args),
         subscribePush: (listener) => AppServices.instance.onModulePush(listener),
+        subscribeStatus: (listener: (status: string) => void): (() => void) => AppServices.instance.onStatus(listener),
+        relayOnline: (): boolean => AppServices.instance.client.getStatus() === 'online',
         foreground: this.foreground, locale: this.locale, region: AppConfig.region, realm: AppConfig.region,
         chatBaseUrl: AppConfig.chatApiBaseUrl, shareBaseUrl: AppConfig.shareBaseUrl, ossBaseUrl: AppConfig.ossApiBaseUrl,
         initialInvitation: this.request.invitation, title: this.request.title || this.copy('chat'),

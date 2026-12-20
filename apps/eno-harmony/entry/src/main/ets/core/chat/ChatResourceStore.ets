@@ -133,22 +133,33 @@ export class ChatResourceStore {
     const task = this.load().finally((): void => { if (this.loadingTask === task) this.loadingTask = null; });
     this.loadingTask = task; return task;
   }
+  private refreshRevision: number = 0;
+
+  disconnect(): void {
+    this.refreshRevision++;
+    this.loadingTask = null;
+    this.loading = false;
+    this.error = 'SOURCE_OFFLINE';
+    this.notify();
+  }
+
   private async load(): Promise<void> {
     if (this.disposed) return;
+    const revision = this.refreshRevision;
     this.resourceUnavailable = false;
     this.loading = true; this.notify();
     try {
-      const resource = await this.adapter.get(this.groupId); if (this.disposed) return;
+      const resource = await this.adapter.get(this.groupId); if (this.disposed || revision !== this.refreshRevision) return;
       const messages = chatHostMessages(resource); this.resource = resource; this.messages = messages; this.error = '';
     } catch (e) {
-      if (!this.disposed) {
+      if (!this.disposed && revision === this.refreshRevision) {
         this.error = chatError(e);
         this.resourceUnavailable = e instanceof DlError ? e.code === 'NOT_FOUND' || e.code === 'FORBIDDEN'
           : this.error.startsWith('[NOT_FOUND] ') || this.error.startsWith('[FORBIDDEN] ');
         this.resource = null; this.messages = [];
       }
     }
-    finally { if (!this.disposed) { this.loading = false; this.notify(); } }
+    finally { if (!this.disposed && revision === this.refreshRevision) { this.loading = false; this.notify(); } }
   }
   /** Exact original Mobile resource send body, persisted with its clientId before
    * invoking. onEnqueued transfers only that snapshot, independently of RPC result. */
