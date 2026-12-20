@@ -1,5 +1,7 @@
 {
   "string": [
+    {"name": "v165_group_no_messages", "value": "Aún no hay mensajes"},
+    {"name": "v165_group_preview_unavailable", "value": "Vista previa no disponible"},
     {"name": "v165_partners_and_groups", "value": "Compañeros y chats de grupo"},
     {"name": "v163_switch_panel", "value": "Cambiar de panel"},
     {"name": "v163_panel", "value": "Panel lateral"},
