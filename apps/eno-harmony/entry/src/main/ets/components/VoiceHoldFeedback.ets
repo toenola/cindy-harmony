@@ -32,6 +32,20 @@ export class VoiceHoldFeedback {
   }
 }
 
+export class VoicePressClick {
+  private handled: boolean = false;
+
+  begin(): void { this.handled = false; }
+
+  handlePress(): void { this.handled = true; }
+
+  consume(pointerClick: boolean): boolean {
+    if (!pointerClick || !this.handled) return false;
+    this.handled = false;
+    return true;
+  }
+}
+
 export type VoiceComposerPresentation = 'editor' | 'refiningHint' | 'recordingToolbar' | 'recordingCapsule';
 
 export function voiceComposerPresentation(available: boolean, phase: VoicePhase, fullScreen: boolean): VoiceComposerPresentation {

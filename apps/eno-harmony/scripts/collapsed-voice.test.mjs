@@ -6,11 +6,11 @@ import test from 'node:test'
 const source = readFileSync(new URL('../entry/src/main/ets/components/ConversationComposer.ets', import.meta.url), 'utf8')
 const VoicePhase = { Listening: 'listening', Preparing: 'preparing', Idle: 'idle', Cancelled: 'cancelled', Error: 'error', Refining: 'refining' }
 const feedback = readFileSync(new URL('../entry/src/main/ets/components/VoiceHoldFeedback.ets', import.meta.url), 'utf8')
-const {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired, voiceComposerPresentation} = Function('VoicePhase',
+const {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired, voiceComposerPresentation, VoicePressClick} = Function('VoicePhase',
   stripTypeScriptTypes(feedback.replace(/^import .*\n/gm, '').replace(/^export /gm, '')) +
-  '; return {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired, voiceComposerPresentation}')(VoicePhase)
+  '; return {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired, voiceComposerPresentation, VoicePressClick}')(VoicePhase)
 const methods = ['voiceRecording', 'voiceProcessing', 'finishVoicePointer', 'handleVoicePointer',
-  'collapsedLabel', 'startCollapsedHold', 'collapsedTouch', 'activateCollapsedInput', 'voiceCoversInput', 'voicePresentation',
+  'collapsedLabel', 'startCollapsedHold', 'collapsedTouch', 'activateCollapsedInput', 'activateMicrophone', 'voiceCoversInput', 'voicePresentation',
   'resetVoicePointer', 'resetExpiredVoicePointer', 'onVoiceFeedbackPhase', 'endCueAllowed', 'shownVoiceElapsed',
   'readVoiceMotionPreference', 'applyVoiceAction', 'voiceFeedback', 'hasVoice', 'shownVoicePhase', 'startVoice', 'stopVoice', 'cancelVoice']
 const body = methods.map(name => {
@@ -28,7 +28,7 @@ function setup(available = true) {
   const events = []
   const feedbackPort = {targetEntered: () => events.push('haptic')}
   Object.assign(composer, {voiceAvailable: available, composerEnabled: true, voicePhase: 'idle', input: '',
-    placeholder: '输入远程消息', collapsedReleased: 0, expanded: () => false,
+    placeholder: '输入远程消息', microphoneClick: new VoicePressClick(), collapsedInputClick: new VoicePressClick(), expanded: () => false,
     voiceHoldFeedback: new VoiceHoldFeedback(), voiceFeedbackPort: feedbackPort,
     voiceFeedbackTiming: {update: () => {}},
     getUIContext: () => ({getHostContext: () => ({resourceManager: {getStringSync: key => key}})}),
@@ -50,7 +50,7 @@ test('tap opens editor and disabled voice keeps the caller placeholder', () => {
     if (!available) composer.startCollapsedHold()
     assert.equal(composer.collapsedLabel(), available ? 'app.string.collapsed_voice_placeholder' : composer.placeholder)
     touch(TouchType.Up)
-    composer.activateCollapsedInput()
+    composer.activateCollapsedInput(true)
     assert.deepEqual(events, ['edit'])
   }
 })
@@ -67,7 +67,7 @@ for (const [label, y, moves, expected] of [
     for (const move of moves) touch(TouchType.Move, 210, move)
     touch(TouchType.Up, 280, y)
     touch(TouchType.Up, 280, y)
-    composer.activateCollapsedInput()
+    composer.activateCollapsedInput(true)
     assert.deepEqual(events, ['start', ...expected])
   })
 }
@@ -163,4 +163,49 @@ test('full-screen recording switches the toolbar only and refinement uncovers ei
     assert.equal(composer.voicePresentation(), 'refiningHint')
     assert.equal(composer.voiceCoversInput(), false)
   }
+})
+
+test('late release after recording ends never restarts the microphone or expands the editor', (t) => {
+  let clock = 1000
+  t.mock.method(Date, 'now', () => clock)
+  for (const phase of [VoicePhase.Error, VoicePhase.Cancelled]) {
+    for (const collapsed of [false, true]) {
+      const {composer, touch, mic, events} = setup()
+      if (collapsed) composer.startCollapsedHold()
+      else mic(TouchType.Down)
+      clock += 600
+      composer.voicePhase = phase
+      composer.onVoiceFeedbackPhase()
+      assert.equal(composer.voicePointerActive, false)
+      clock += 5000
+      if (collapsed) {
+        touch(TouchType.Up)
+        composer.activateCollapsedInput(true)
+        assert.deepEqual(events, ['start'])
+        touch(TouchType.Down)
+        touch(TouchType.Up)
+        composer.activateCollapsedInput(true)
+        assert.deepEqual(events, ['start', 'edit'])
+      } else {
+        mic(TouchType.Up)
+        composer.activateMicrophone(true)
+        assert.deepEqual(events, ['start'])
+        mic(TouchType.Down)
+        composer.voicePhase = VoicePhase.Listening
+        mic(TouchType.Up)
+        composer.activateMicrophone(true)
+        assert.deepEqual(events, ['start', 'start'])
+      }
+    }
+  }
+})
+
+test('refinement keeps microphone activation from starting another run', () => {
+  const {composer, mic, events} = setup()
+  composer.voicePhase = VoicePhase.Refining
+  mic(TouchType.Down)
+  mic(TouchType.Up)
+  composer.activateMicrophone(true)
+  composer.activateMicrophone(false)
+  assert.deepEqual(events, [])
 })
