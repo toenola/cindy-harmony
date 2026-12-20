@@ -5301,6 +5301,7 @@
     {"name": "composer_attachment_empty", "value": "空のファイルは追加できません"},
     {"name": "composer_attachment_read_failed", "value": "ファイルを読み取れません"},
     {"name": "composer_attachment_upload_failed", "value": "アップロードに失敗しました"},
+    {"name": "attachment_preview_truncated", "value": "プレビューは途中までです。続きはファイルを開いて確認できます。"},
     {"name": "chat_attachment_too_large", "value": "ファイルが100 MBを超えています"},
     {"name": "composer_attachment_too_large", "value": "ファイルが30 MBを超えています"},
     {

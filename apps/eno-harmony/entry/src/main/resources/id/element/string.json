@@ -5301,6 +5301,7 @@
     {"name": "composer_attachment_empty", "value": "File kosong tidak dapat ditambahkan"},
     {"name": "composer_attachment_read_failed", "value": "File tidak dapat dibaca"},
     {"name": "composer_attachment_upload_failed", "value": "Gagal mengunggah file"},
+    {"name": "attachment_preview_truncated", "value": "Pratinjau dipotong. Buka file lengkap untuk melihat sisanya."},
     {"name": "chat_attachment_too_large", "value": "Ukuran file melebihi 100 MB"},
     {"name": "composer_attachment_too_large", "value": "Ukuran file melebihi 30 MB"},
     {

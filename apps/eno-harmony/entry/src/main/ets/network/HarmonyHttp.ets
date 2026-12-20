@@ -156,7 +156,7 @@ export class HarmonyHttp {
   }
 
   /** 下载二进制内容（远端文件预览 / 系统分享临时文件）。 */
-  downloadBytes(url: string, timeoutMs?: number): Promise<ArrayBuffer> {
+  downloadBytes(url: string, timeoutMs?: number, prefixLength?: number): Promise<ArrayBuffer> {
     return new Promise<ArrayBuffer>((resolve, reject) => {
       const req = http.createHttp();
       const options: http.HttpRequestOptions = {
@@ -165,6 +165,11 @@ export class HarmonyHttp {
         readTimeout: timeoutMs ?? 120000,
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
       };
+      if (prefixLength !== undefined) {
+        const headers: Record<string, string> = { 'Range': 'bytes=0-' + (prefixLength - 1) };
+        options.header = headers;
+        options.maxLimit = prefixLength;
+      }
       req.request(url, options, (err: BusinessError, data: http.HttpResponse) => {
         req.destroy();
         if (err) {

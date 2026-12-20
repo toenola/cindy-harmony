@@ -2,6 +2,10 @@ import { composerFileSizeError } from '../attachments/ComposerFileCandidate';
 import { ChatBlock, ChatRequest, chatId } from './ChatModels';
 export const CHAT_MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 
+export function assertChatUploadSize(expected: number, actual: number): void {
+  if (actual !== expected) throw new Error('ATTACHMENT_READ_FAILED');
+}
+
 export interface ChatUploadCandidate { name: string; type: string; size: number; uri: string }
 export type ChatUploadPut = (url: string, uri: string, mime: string) => Promise<void>;
 /** Signed PUT URLs receive no Cindy token. URI read/copy belongs to the system picker owner. */

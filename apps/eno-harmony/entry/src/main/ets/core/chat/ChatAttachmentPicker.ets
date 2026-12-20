@@ -2,12 +2,11 @@ import { common } from '@kit.AbilityKit';
 import { picker, fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { pickComposerMedia, takePhotoUri, buildImageCandidate } from '../attachments/ImagePicker';
-import { COMPOSER_FILE_READ_FAILED, ComposerFileCandidate, composerFileCandidate, composerFileSizeError } from '../attachments/ComposerFileCandidate';
+import { COMPOSER_FILE_READ_FAILED, ComposerFileCandidate, composerFileCandidate } from '../attachments/ComposerFileCandidate';
 import { composerFileMimeType } from '../attachments/AttachmentFileTypes';
-import { readFileBytes } from '../attachments/ImagePreprocess';
-import { HarmonyHttp } from '../../network/HarmonyHttp';
+import { ChatFilePut } from './ChatFilePut';
 import { ChatBlock, ChatRequest } from './ChatModels';
-import { CHAT_MAX_ATTACHMENT_BYTES, uploadChatAttachment, ChatUploadCandidate } from './ChatUpload';
+import { uploadChatAttachment, ChatUploadCandidate } from './ChatUpload';
 export type ChatAttachmentSource = 'photos' | 'camera' | 'files';
 
 export type ChatAttachmentUploaded = (block: ChatBlock, imageUri: string, size: number) => void;
@@ -19,13 +18,14 @@ export interface ChatAttachmentPickerPort {
 /** Native pickers authorize URI access; only sealed cloud media IDs enter the durable outbox. */
 export class ChatAttachmentPicker implements ChatAttachmentPickerPort {
   private context: common.UIAbilityContext;
+  private filePut: ChatFilePut;
   private request: ChatRequest;
   private current: () => boolean;
   private generation: number = 0;
   constructor(context: common.UIAbilityContext, request: ChatRequest, current: () => boolean) {
-    this.context = context; this.request = request; this.current = current;
+    this.context = context; this.filePut = new ChatFilePut(context); this.request = request; this.current = current;
   }
-  dispose(): void { this.generation++; }
+  dispose(): void { this.generation++; this.filePut.cancel(); }
   async pick(room: string, source: ChatAttachmentSource, remaining: number, uploaded: ChatAttachmentUploaded): Promise<void> {
     if (remaining <= 0 || !this.current()) return;
     const g = this.generation;
@@ -69,10 +69,7 @@ export class ChatAttachmentPicker implements ChatAttachmentPickerPort {
       }
       const block = await uploadChatAttachment(this.request, room, candidate, util.generateRandomUUID(),
         async (address: string, uri: string, mime: string): Promise<void> => {
-          if (!live()) throw new Error('OWNER_CHANGED');
-          const bytes = await readFileBytes(uri, (size: number): string => composerFileSizeError(size, CHAT_MAX_ATTACHMENT_BYTES)); if (!live()) throw new Error('OWNER_CHANGED');
-          const headers: Record<string, string> = {}; headers['Content-Type'] = mime;
-          try { const status = await new HarmonyHttp().uploadBytes(address, 'PUT', headers, bytes); if (status >= 300) throw new Error('MEDIA_UPLOAD_FAILED'); }
+          try { await this.filePut.put(address, uri, mime, candidate.size, live); }
           catch (_) { throw new Error('MEDIA_UPLOAD_FAILED'); }
         }, live);
       if (live()) uploaded(block, candidate.type.startsWith('image/') ? candidate.uri : '', candidate.size);

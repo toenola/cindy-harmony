@@ -1,8 +1,9 @@
+import { TEXT_ATTACHMENT_PREVIEW_BYTES, textPreviewUtf8PrefixLength } from '../main/ets/core/files/TextAttachmentPreview';
 import { readExactFileBytes } from '../main/ets/core/attachments/ReadExactFileBytes';
 import { parseMessageFiles } from '../main/ets/core/messages/MessagePayload';
 import { attachmentCategoryForName, composerFileMimeType } from '../main/ets/core/attachments/AttachmentFileTypes';
 import { composerFileSizeError, composerMediaSelection, resolveComposerMediaSelection, ComposerMediaAsset } from '../main/ets/core/attachments/ComposerFileCandidate';
-import { CHAT_MAX_ATTACHMENT_BYTES, uploadChatAttachment } from '../main/ets/core/chat/ChatUpload';
+import { CHAT_MAX_ATTACHMENT_BYTES, assertChatUploadSize, uploadChatAttachment } from '../main/ets/core/chat/ChatUpload';
 import { ChatRequest } from '../main/ets/core/chat/ChatModels';
 import { MAX_ATTACHMENT_BYTES } from '../main/ets/core/attachments/AttachmentModels';
 import { ComposerAttachmentDraft, ComposerAttachmentDraftCodec, ComposerAttachmentDraftStore } from '../main/ets/core/attachments/ComposerAttachmentDraftStore';
@@ -143,6 +144,23 @@ export default function incomingComposerDraftBridgeTests(): void {
         error = (e as Error).message;
       }
       expect(requests).assertEqual(2);
+      expect(error).assertEqual('ATTACHMENT_READ_FAILED');
+    });
+    it('caps_the_utf8_preview_without_splitting_a_multibyte_character', 0, () => {
+      const limit = TEXT_ATTACHMENT_PREVIEW_BYTES;
+      const bytes = new Uint8Array(limit + 1);
+      bytes.fill(65);
+      expect(textPreviewUtf8PrefixLength(bytes.subarray(0, limit), limit)).assertEqual(limit);
+      expect(textPreviewUtf8PrefixLength(bytes, limit)).assertEqual(limit);
+      bytes[limit - 2] = 0xe4;
+      bytes[limit - 1] = 0xb8;
+      bytes[limit] = 0xad;
+      expect(textPreviewUtf8PrefixLength(bytes, limit)).assertEqual(limit - 2);
+    });
+    it('rejects_a_staged_upload_that_no_longer_matches_its_presigned_size', 0, () => {
+      assertChatUploadSize(CHAT_MAX_ATTACHMENT_BYTES, CHAT_MAX_ATTACHMENT_BYTES);
+      let error = '';
+      try { assertChatUploadSize(100, 99); } catch (e) { error = (e as Error).message; }
       expect(error).assertEqual('ATTACHMENT_READ_FAILED');
     });
     it('routes_original_video_to_the_file_upload_with_its_mime', 0, async () => {

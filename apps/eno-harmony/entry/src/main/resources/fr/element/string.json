@@ -5301,6 +5301,7 @@
     {"name": "composer_attachment_empty", "value": "Impossible d’ajouter un fichier vide"},
     {"name": "composer_attachment_read_failed", "value": "Impossible de lire le fichier"},
     {"name": "composer_attachment_upload_failed", "value": "Échec du téléversement"},
+    {"name": "attachment_preview_truncated", "value": "Aperçu tronqué. Ouvrez le fichier complet pour voir la suite."},
     {"name": "chat_attachment_too_large", "value": "Le fichier dépasse 100 Mo"},
     {"name": "composer_attachment_too_large", "value": "Le fichier dépasse 30 Mo"},
     {

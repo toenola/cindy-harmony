@@ -90,11 +90,14 @@ iOS 在 `apps/mobile/app/sessions/new.tsx:1584–1598` 检查被控电脑的供�
 视频和音频复用文件浏览器的播放器。云端群消息用现有媒体接口在打开时解析附件，
 首屏消息元数据未提供大小时不预取附件。草稿托盘点按文件后进入预览，视频、音频和普通文本直接显示，
 其他文件在预览页提供保存操作。iOS 的入口见 `ComposerAttachmentTray.tsx` 与
-`ComposerAttachmentPreview.tsx`。云端群聊沿用 iOS `chatServerUpload.ts` 的 100 MB 单文件上限。
+`ComposerAttachmentPreview.tsx`。云端群聊沿用 iOS `chatServerUpload.ts` 的 100 MB 单文件上限，
+鸿蒙通过系统文件传输服务向现有签名地址发单文件流式 PUT。草稿与会话消息的纯文本预览最多渲染前
+256 KiB，截断时提示可打开完整文件。iOS `BotGroupTextAttachmentPreview.tsx` 的全文预览读取上限为
+10 MiB，鸿蒙限制单个 ArkUI 文本节点的大小，以保持长文件预览的滚动响应。
 
-鸿蒙例外：会话附件当前需要将整个文件读入内存，并在加密链路上加密后上传，因此会话附件
-保持 30 MB 上限。iOS 的会话 OSS 上限为 2 GiB（`OSS_ATTACHMENT_MAX_BYTES`）。
-流式或分块上传留待后续版本处理。
+鸿蒙例外：会话及托管群聊的附件当前需要将整个文件读入内存，并在加密链路上加密后上传，
+因此都保持 30 MB 上限。iOS 的托管群聊复用会话 OSS 链路，两者的上限均为 2 GiB
+（`OSS_ATTACHMENT_MAX_BYTES`）。这条电脑附件链路的流式或分块上传留待后续版本处理。
 
 ### 宽屏单栏会话宽度
 

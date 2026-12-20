@@ -5301,6 +5301,7 @@
     {"name": "composer_attachment_empty", "value": "빈 파일은 추가할 수 없습니다"},
     {"name": "composer_attachment_read_failed", "value": "파일을 읽을 수 없습니다"},
     {"name": "composer_attachment_upload_failed", "value": "업로드에 실패했습니다"},
+    {"name": "attachment_preview_truncated", "value": "미리 보기가 잘렸습니다. 나머지는 전체 파일을 열어 확인하세요."},
     {"name": "chat_attachment_too_large", "value": "파일이 100 MB를 초과합니다"},
     {"name": "composer_attachment_too_large", "value": "파일이 30MB를 초과합니다"},
     {
