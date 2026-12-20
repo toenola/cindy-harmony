@@ -44,6 +44,7 @@ export class HomeModuleRequest {
   groupId: string = '';
   cloudRoomId: string = '';
   homeDirectory: boolean = false;
+  passiveGroupRestore: boolean = false;
   restoreDrawer: boolean = false;
   projectKey: string = '';
   title: string = '';
@@ -55,6 +56,7 @@ export class HomeModuleRequest {
 /** Native detail content; parent owns the same single node across folding changes. */
 @Component
 export struct HomeModulePanel {
+  @Prop conversationDetail: boolean = false;
   @Prop conversationKeyboardInset: number = 0;
   @Prop conversationBottomInset: number = 0;
   @Prop groupOnlineDevices: string[] = [];
@@ -64,6 +66,8 @@ export struct HomeModulePanel {
   @Prop directoryCompanions: Map<string, TeammateRosterEntry> = new Map();
   @Prop @Watch('configure') request: HomeModuleRequest = new HomeModuleRequest();
   registerBack: (handler: (() => boolean) | undefined) => void = () => {};
+  onToggleConversationDrawer?: () => void;
+  onGroupSelection: (device: string, group: string) => void = (): void => {};
   onClose: () => void = (): void => {};
   onOpenTask: (device: string, session: string, message?: string) => void = (): void => {};
   onProjectSaved: (device: string, projectKey: string) => void = (): void => {};
@@ -324,6 +328,8 @@ export struct HomeModulePanel {
         chatBaseUrl: AppConfig.chatApiBaseUrl, shareBaseUrl: AppConfig.shareBaseUrl, ossBaseUrl: AppConfig.ossApiBaseUrl,
         initialInvitation: this.request.invitation, title: this.request.title || this.copy('chat'),
         initialCreate: this.request.createToken, initialGroupId: this.request.groupId, initialCloudRoomId: this.request.cloudRoomId,
+        onToggleConversationDrawer: this.onToggleConversationDrawer, onGroupSelection: this.onGroupSelection,
+        passiveGroupRestore: this.request.passiveGroupRestore,
         homeDirectory: this.request.homeDirectory, homeGroups: this.homeGroups, directoryKeys: this.directoryKeys,
         directoryCompanions: this.directoryCompanions, registerBack: this.registerBack,
         groupOnlineDevices: this.groupOnlineDevices, homeHostOnline: this.homeHostOnline,
@@ -351,6 +357,9 @@ export struct HomeModulePanel {
   }
   build() {
     Stack() {
+      if (this.conversationDetail && this.chatReady && !this.choosingDirectory) {
+        this.content()
+      } else {
       Column() {
         // Project settings owns its title bar, including discard confirmation.
         // Chat also owns its title bar once ready.
@@ -382,6 +391,7 @@ export struct HomeModulePanel {
         }
         Column() { if (this.revision >= 0) this.content() }.width('100%').layoutWeight(1)
       }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
+      }
       if (this.mediaUrl && this.mediaImage && this.mediaOwner && this.mediaOwner === this.mediaScope()) {
         Stack({ alignContent: Alignment.TopEnd }) {
           Image(this.mediaUrl).width('100%').height('100%').objectFit(ImageFit.Contain)

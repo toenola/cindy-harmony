@@ -12,7 +12,7 @@ const methods = ['openingListIndex','followResizedTail','restoreWidthAnchor','mo
 const retention=readFileSync(new URL('../core/messages/MessageRetentionPolicy.ets',dir),'utf8')
 const protectedRow=retention.slice(retention.indexOf('export function isProtectedMessageRow'),retention.indexOf('export function hasProtectedMessageRow')).replace('export ','')
 const positions = protectedRow+readFileSync(new URL('TaskReadingPosition.ets',dir),'utf8').replace(/^import .*\n/gm,'').replace(/^export /gm,'')
-const {Page,RecentTaskReadingPositions,taskReadingTail} = Function('ScrollState','ScrollSource','residentPaneAllowsPositioning','firstVisibleMessageRenderIndex','ScrollAlign','LengthMetrics','setTimeout','TouchType','historyWorkSummary','readStr','readNum',stripTypeScriptTypes(source.match(/const MESSAGE_LIST_TOP_PADDING = [0-9]+;/)[0]+positions+'\nclass Page {'+methods+'}')+';return {Page,RecentTaskReadingPositions,taskReadingTail}')(
+const {Page,RecentTaskReadingPositions,taskReadingTail} = Function('ScrollState','ScrollSource','residentPaneAllowsPositioning','firstVisibleMessageRenderIndex','ScrollAlign','LengthMetrics','setTimeout','TouchType','historyWorkSummary','readStr','readNum',stripTypeScriptTypes(readFileSync(new URL('../components/common/UiSurfaceTokens.ets', dir), 'utf8').match(/const CONVERSATION_LIST_TOP_INSET = [0-9]+;/)[0]+positions+'\nclass Page {'+methods+'}')+';return {Page,RecentTaskReadingPositions,taskReadingTail}')(
   {Idle:0},{SCROLLER:6,SCROLLER_ANIMATION:7},(active,pending)=>active&&!pending,(_header,start)=>start,{START:'start'},{vp:y=>y},fn=>fn(),{Down:'down',Move:'move',Up:'up'},
   row=>row.agentMeta?.historyWork??{},(row,key)=>row[key]??'',(row,key,fallback)=>row[key]??fallback)
 const scrollState = readFileSync(new URL('TaskScrollState.ets', dir), 'utf8')
@@ -702,8 +702,9 @@ test('the message viewport follows the keyboard once even when the editor moves 
 
 test('the reading pane keeps real dock content and the inactive status takes no space', () => {
   const body = source.slice(source.indexOf('  taskPageBody()'))
-  const dockStart = body.indexOf('} else if (!pendingInteractionsBlockRemoteComposer')
-  const dock = body.slice(dockStart, body.indexOf('if (this.filePreviewOpen)', dockStart))
+  assert.match(body, /dockVisible: !this\.shareSelectionActive && !this\.deviceDisabled && !pendingInteractionsBlockRemoteComposer/);
+  const dockStart = body.indexOf('  taskDockAccessories()')
+  const dock = body.slice(dockStart, body.indexOf('  taskFilePreview()', dockStart))
   for (const component of ['TurnStatusBar', 'PromptRecommendationPanel', 'TaskArchiveUndoNotice']) {
     assert.ok(dock.includes(component + '('))
   }
@@ -733,7 +734,7 @@ test('wide single-pane transcript and composer share edges above the former widt
     constant(layout, 'WIDE_TASK_LAYOUT_MIN_WIDTH'),
     constant(tokens, 'UI_SPACE_PAGE'), constant(tokens, 'UI_SPACE_GROUP'), constant(tokens, 'CHAT_COMPOSER_MAX_WIDTH'),
     constant(surfaceTokens, 'CHAT_SINGLE_PANE_MAX_WIDTH'),
-    constant(source, 'MESSAGE_LIST_HORIZONTAL_PADDING'), constant(source, 'CHAT_SPLIT_STREAM_MAX_WIDTH'),
+    constant(source, 'MESSAGE_LIST_HORIZONTAL_PADDING'), constant(surfaceTokens, 'CHAT_SPLIT_STREAM_MAX_WIDTH'),
     constant(source, 'CHAT_SPLIT_INSET_MAX_WIDTH'),
   ]
   const Pane = Function(stripTypeScriptTypes(declarations.join('\n') + '\n' + helper + '\nclass Pane {' + methods + '}') + ';return Pane')()

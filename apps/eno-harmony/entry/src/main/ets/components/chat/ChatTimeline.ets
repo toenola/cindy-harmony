@@ -1,3 +1,5 @@
+import { CONVERSATION_LIST_TOP_INSET } from '../common/UiSurfaceTokens';
+import { DrawerGesture } from '../common/TaskDrawer';
 import { ChatThreadEntry } from './ChatThreadEntry';
 import { ThreadResponder, latestThreadResponders } from '../../core/chat/ChatTimelinePresentation';
 import { ChatRead, compareChatSequence } from '../../core/chat/ChatModels';
@@ -61,7 +63,7 @@ export struct ChatTimeline {
   @Prop @Watch('locate') targetMessage: string = '';
   @Prop @Watch('jumpLatest') scrollToLatestRevision: number = 0;
   private jumpLatest(): void {
-    if (this.messages.length) this.scroller.scrollToIndex(this.messages.length - 1, false, ScrollAlign.END);
+    if (this.messages.length) this.scroller.scrollEdge(Edge.Bottom);
   }
   onSelectText: (text: string) => void = () => {};
   canDelete: (message: ChatMessage) => boolean = () => false;
@@ -213,6 +215,8 @@ export struct ChatTimeline {
         }, (block: ChatBlock): string => block.mediaId ?? '')
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+      .onGestureRecognizerJudgeBegin(DrawerGesture.imageStripGesture)
+      .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
   }
 
   @Builder
@@ -248,6 +252,8 @@ export struct ChatTimeline {
     });
     return result;
   }
+
+  @Prop bottomOffset: number = 0;
 
   build() {
     List({ scroller: this.scroller, initialIndex: this.targetIndex() >= 0 ? this.targetIndex() : this.initialIndex }) {
@@ -359,6 +365,6 @@ export struct ChatTimeline {
       }
     })
     .onAreaChange((_old: Area, area: Area): void => { this.wideTimeline = Number(area.width) >= 600; })
-    .width('100%').height('100%').backgroundColor($r('app.color.task_detail_surface'))
+    .width('100%').height('100%').contentStartOffset(CONVERSATION_LIST_TOP_INSET).contentEndOffset(this.bottomOffset).clip(false)
   }
 }

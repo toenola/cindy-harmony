@@ -1,5 +1,6 @@
+import { ConversationScaffold } from '../components/ConversationScaffold';
 import { ConversationContextSheet, conversationContextSheetOptions } from '../components/ConversationContextSheet';
-import { ConversationNavigation, ConversationHeaderSurface, ConversationHeaderButton } from '../components/ConversationNavigation';
+import { ConversationHeaderSurface, ConversationHeaderButton } from '../components/ConversationNavigation';
 import { ComposerAttachmentActions } from '../components/ComposerAttachmentActions';
 import { TaskCenteredHeader } from './TaskCenteredHeader';
 import { DrawerGesture } from '../components/common/TaskDrawer';
@@ -51,7 +52,7 @@ import { OrcaDispatchTarget, ORCA_DISPATCH_NAME_LIMIT, resolveOrcaDispatchTarget
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, validDraftKey } from '../core/messages/ComposerDraftSync';
 import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
-import { CHAT_SINGLE_PANE_MAX_WIDTH, CONVERSATION_NAVIGATION_BLUR_END, CONVERSATION_NAVIGATION_PANEL_BLUR_END,
+import { CHAT_SINGLE_PANE_MAX_WIDTH, CHAT_SPLIT_STREAM_MAX_WIDTH, CONVERSATION_LIST_TOP_INSET, CONVERSATION_NAVIGATION_BLUR_END, CONVERSATION_NAVIGATION_PANEL_BLUR_END,
   FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
@@ -546,8 +547,8 @@ const TODO_STATUS_ACTIVE_DOT_SIZE = 6;
 const TRACE_SESSION_VALUE = false;
 const SESSION_VALUE_TIMEOUT_MS = 30_000;
 const MESSAGE_LIST_HORIZONTAL_PADDING = 22;
-const MESSAGE_LIST_TOP_PADDING = 8;
-const CHAT_SPLIT_STREAM_MAX_WIDTH = 940;
+
+
 const CHAT_SHARE_CANVAS_MAX_WIDTH = 940;
 const CHAT_SPLIT_INSET_MAX_WIDTH = 916;
 const USER_MESSAGE_BUBBLE_MAX_RATIO = 0.86;
@@ -7194,7 +7195,7 @@ export struct TaskPageContent {
             if (rect.y !== offset) this.listScroller.scrollBy(0, rect.y - offset);
           } else {
             this.listScroller.scrollToIndex(row, false, ScrollAlign.START,
-              { extraOffset: LengthMetrics.vp(MESSAGE_LIST_TOP_PADDING + this.messageListTopGap(this.items[target]) - offset) });
+              { extraOffset: LengthMetrics.vp(CONVERSATION_LIST_TOP_INSET + this.messageListTopGap(this.items[target]) - offset) });
           }
         };
         setTimeout(restore, 0);
@@ -8716,20 +8717,20 @@ export struct TaskPageContent {
 
   @Builder
   taskPageBody() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      ConversationNavigation({
-        embedded: this.isEmbedded(), surface: this.paneSurface,
-        blurEnd: this.collabEmbedded || this.panelOpen ? CONVERSATION_NAVIGATION_PANEL_BLUR_END : CONVERSATION_NAVIGATION_BLUR_END,
-        scroller: this.listScroller, showBottom: !this.collabEmbedded && this.taskCreationSourceShown(),
-        bottomContent: (): void => this.taskCreationSourceLink(),
-        header: (): void => this.titleBarContent(),
-        content: (): void => this.taskNavigationBody(),
-      })
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.isEmbedded() ? Color.Transparent : this.paneSurface)
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    ConversationScaffold({
+      embedded: this.isEmbedded(), surface: this.paneSurface, dockInFlow: true,
+      blurEnd: this.collabEmbedded || this.panelOpen ? CONVERSATION_NAVIGATION_PANEL_BLUR_END : CONVERSATION_NAVIGATION_BLUR_END,
+      scroller: this.listScroller, showBottom: !this.collabEmbedded && this.taskCreationSourceShown(),
+      bottomContent: (): void => this.taskCreationSourceLink(),
+      header: (): void => this.titleBarContent(),
+      backdrop: (): void => this.taskBackdrop(),
+      messages: (): void => this.taskNavigationBody(),
+      dockVisible: !this.shareSelectionActive && !this.deviceDisabled && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions),
+      accessories: (): void => this.taskDockAccessories(),
+      composer: (): void => this.taskDockComposer(),
+      cover: (): void => this.taskFilePreview(),
+      onViewportHeight: (height: number): void => { if (height > 0) this.interactionViewportHeight = height; },
+    })
     .bindSheet($$this.contextSheetOpen, this.contextSheet(),
       conversationContextSheetOptions((): void => this.restoreComposerFocusAfterSheetDisappear()))
     .width('100%')
@@ -8738,257 +8739,251 @@ export struct TaskPageContent {
   }
 
   @Builder
+  taskBackdrop() {
+    WallpaperLayer({ buddyKey: this.taskWallKey, active: this.paneActive && this.wallForeground && this.wallMotion })
+  }
+
+  @Builder
   taskNavigationBody() {
-            Stack() {
-              WallpaperLayer({ buddyKey: this.taskWallKey, active: this.paneActive && this.wallForeground && this.wallMotion })
-            Column() {
-      if (this.searchOpen) {
-        this.sessionSearchBar()
-      }
-      if (this.session()?.worktreePath && this.catalogPeerOnline && !this.deviceDisabled
-        && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
-        ForEach([this.sessionId], (id: string) => {
-          WorktreeRestoreBanner({ device: this.deviceId, task: id })
-        }, (id: string): string => JSON.stringify([this.deviceId, id, this.session()?.worktreePath]))
-      }
-      if (this.sideChatPending) {
-        this.sideChatStatus()
-      }
-      this.messageArea()
-      if (this.cloudHomeBot && this.paneActive) {
-        CloudHomeControl({ botId: this.cloudHomeBot, deviceId: this.deviceId, available: this.isCloudHome, guide: true, stalled: this.cloudHomeStalled,
-          onOpen: (): void => { this.homeDeviceOpen = true; } })
-      }
+    if (this.searchOpen) {
+      this.sessionSearchBar()
+    }
+    if (this.session()?.worktreePath && this.catalogPeerOnline && !this.deviceDisabled
+      && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
+      ForEach([this.sessionId], (id: string) => {
+        WorktreeRestoreBanner({ device: this.deviceId, task: id })
+      }, (id: string): string => JSON.stringify([this.deviceId, id, this.session()?.worktreePath]))
+    }
+    if (this.sideChatPending) {
+      this.sideChatStatus()
+    }
+    this.messageArea()
+    if (this.cloudHomeBot && this.paneActive) {
+      CloudHomeControl({ botId: this.cloudHomeBot, deviceId: this.deviceId, available: this.isCloudHome, guide: true, stalled: this.cloudHomeStalled,
+        onOpen: (): void => { this.homeDeviceOpen = true; } })
+    }
 
-      if (this.pendingInteractions.length > 0) {
-        // 与 Mobile 一致只展开一张 active 卡；其它请求按桌面优先级排队切换。
-        Column({ space: 6 }) {
-          if (this.pendingInteractions.length > 1) {
-            this.pendingInteractionSwitcher()
-          }
-          if (this.activeInteractionIndex() >= 0
-            && this.pendingInteractions[this.activeInteractionIndex()].kind === 'ask_user_question') {
-            UiActionButton({ label: this.v12String('ask_waiting_label'), actionEnabled: true,
-              onAction: () => { this.minimizedAskId = ''; } })
-          } else if (this.activeInteractionIndex() >= 0
-            && this.pendingInteractions[this.activeInteractionIndex()].kind === 'permission') {
-            this.permissionCard({ item: this.pendingInteractions[this.activeInteractionIndex()] })
-          } else {
-            Scroll() {
-              if (this.activeInteractionIndex() >= 0) {
-                this.pendingInteractionCard(this.pendingInteractions[this.activeInteractionIndex()])
-              }
+    if (this.pendingInteractions.length > 0) {
+      // 与 Mobile 一致只展开一张 active 卡；其它请求按桌面优先级排队切换。
+      Column({ space: 6 }) {
+        if (this.pendingInteractions.length > 1) {
+          this.pendingInteractionSwitcher()
+        }
+        if (this.activeInteractionIndex() >= 0
+          && this.pendingInteractions[this.activeInteractionIndex()].kind === 'ask_user_question') {
+          UiActionButton({ label: this.v12String('ask_waiting_label'), actionEnabled: true,
+            onAction: () => { this.minimizedAskId = ''; } })
+        } else if (this.activeInteractionIndex() >= 0
+          && this.pendingInteractions[this.activeInteractionIndex()].kind === 'permission') {
+          this.permissionCard({ item: this.pendingInteractions[this.activeInteractionIndex()] })
+        } else {
+          Scroll() {
+            if (this.activeInteractionIndex() >= 0) {
+              this.pendingInteractionCard(this.pendingInteractions[this.activeInteractionIndex()])
             }
-            .width('100%')
-            .constraintSize({ maxHeight: 240 })
-          }
-        }
-        .width('100%')
-        .constraintSize({ maxWidth: this.messageFrameMaxWidth() })
-        .alignSelf(ItemAlign.Center)
-        .padding({ left: 16, right: 16, top: 4, bottom: 4 })
-        .backgroundColor(this.pendingInteractions[this.activeInteractionIndex()]?.kind === 'permission'
-          ? this.paneSurface : Color.Transparent)
-      }
-
-      if (!this.fullScreenInput) { this.composerError() }
-
-      if (this.shareSelectionActive) {
-        this.shareSelectionBar()
-      } else if (this.deviceDisabled) {
-        Text('设备已关闭远程控制，仅可查看')
-          .fontSize(uiFontSize(12))
-          .fontColor($r('app.color.chat_text_secondary'))
-          .textAlign(TextAlign.Center)
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 16 })
-          .border({ width: { top: 1 }, color: { top: $r('app.color.chat_header_divider') } })
-      } else if (!pendingInteractionsBlockRemoteComposer(this.pendingInteractions)) {
-        Column() {
-          if (this.paneActive && this.teammate === undefined) {
-            TurnStatusBar({
-              running: (this.sessionStreaming || this.sending || this.newSessionCreationStatus === 'running')
-                && (this.initialLoadResolved || this.items.length > 0 || this.sending),
-              startedAtMs: this.turnStartedAtMs,
-              outputLabel: generationOutputLabel(this.generationStatusSnapshot()),
-              rateLabel: generationRateLabel(this.generationStatusSnapshot()),
-              sideTaskRunning: this.turnSideTaskRunning,
-              retryPhase: this.turnRetryPhase,
-              retryProgress: this.turnRetryProgress,
-            })
-            .constraintSize({ maxWidth: this.messageFrameMaxWidth() })
-            .alignSelf(ItemAlign.Center)
-          }
-          // 只有 Mobile 本端可终结的 pending 接管 Composer；桌面专属/未知卡仅作提示。
-          if (!this.fullScreenInput && this.composerPaletteMode.length > 0) {
-            this.composerPalettePanel()
-          }
-          PromptRecommendationPanel({
-            maxWidth: this.composerFrameMaxWidth(), horizontalPadding: this.composerHorizontalPadding(false),
-            state: this.promptRecommendationInput(), draft: this.input,
-            composerActive: this.composerFocused || this.composerSurfaceVisible
-              || this.composerModelPopupOpen || this.composerPermissionPopupOpen || this.composerAgentPopupOpen,
-            show: this.paneActive && !this.shareSelectionActive && !this.deviceDisabled
-              && !this.sending && !this.queueBusy && !this.sessionStreaming
-              && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions)
-              && this.composerPaletteMode.length === 0,
-            onAccept: (prompt: string): void => {
-              this.applyComposerTextChange(this.input ? `${this.input}\n${prompt}` : prompt);
-              this.expandComposerForEditing(true);
-            },
-          })
-          Column() {
-            if (this.paneActive && !this.archiveUndoInList) { TaskArchiveUndoNotice() }
-            this.composerBar()
           }
           .width('100%')
-          .transition(uiRevealTransition())
+          .constraintSize({ maxHeight: 240 })
         }
-        .width('100%')
-        .clip(false)
-        .zIndex(3)
       }
+      .width('100%')
+      .constraintSize({ maxWidth: this.messageFrameMaxWidth() })
+      .alignSelf(ItemAlign.Center)
+      .padding({ left: 16, right: 16, top: 4, bottom: 4 })
+      .backgroundColor(this.pendingInteractions[this.activeInteractionIndex()]?.kind === 'permission'
+        ? this.paneSurface : Color.Transparent)
+    }
 
+    if (!this.fullScreenInput) { this.composerError() }
 
-      if (this.filePreviewOpen) {
-        Stack({ alignContent: Alignment.Center }) {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor($r('app.color.overlay'))
-            .onClick(() => this.closeFilePreview())
-          Column({ space: 10 }) {
-            Row({ space: 8 }) {
-              SymbolGlyph($r('sys.symbol.doc_text'))
-                .fontSize(uiFontSize(18))
+    if (this.shareSelectionActive) {
+      this.shareSelectionBar()
+    } else if (this.deviceDisabled) {
+      Text('设备已关闭远程控制，仅可查看')
+        .fontSize(uiFontSize(12))
+        .fontColor($r('app.color.chat_text_secondary'))
+        .textAlign(TextAlign.Center)
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 12, bottom: 16 })
+        .border({ width: { top: 1 }, color: { top: $r('app.color.chat_header_divider') } })
+    }
+  }
+
+  @Builder
+  taskDockAccessories() {
+    if (this.paneActive && this.teammate === undefined) {
+      TurnStatusBar({
+        running: (this.sessionStreaming || this.sending || this.newSessionCreationStatus === 'running')
+          && (this.initialLoadResolved || this.items.length > 0 || this.sending),
+        startedAtMs: this.turnStartedAtMs,
+        outputLabel: generationOutputLabel(this.generationStatusSnapshot()),
+        rateLabel: generationRateLabel(this.generationStatusSnapshot()),
+        sideTaskRunning: this.turnSideTaskRunning,
+        retryPhase: this.turnRetryPhase,
+        retryProgress: this.turnRetryProgress,
+      })
+      .constraintSize({ maxWidth: this.messageFrameMaxWidth() })
+      .alignSelf(ItemAlign.Center)
+    }
+    // 只有 Mobile 本端可终结的 pending 接管 Composer；桌面专属/未知卡仅作提示。
+    if (!this.fullScreenInput && this.composerPaletteMode.length > 0) {
+      this.composerPalettePanel()
+    }
+    PromptRecommendationPanel({
+      maxWidth: this.composerFrameMaxWidth(), horizontalPadding: this.composerHorizontalPadding(false),
+      state: this.promptRecommendationInput(), draft: this.input,
+      composerActive: this.composerFocused || this.composerSurfaceVisible
+        || this.composerModelPopupOpen || this.composerPermissionPopupOpen || this.composerAgentPopupOpen,
+      show: this.paneActive && !this.shareSelectionActive && !this.deviceDisabled
+        && !this.sending && !this.queueBusy && !this.sessionStreaming
+        && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions)
+        && this.composerPaletteMode.length === 0,
+      onAccept: (prompt: string): void => {
+        this.applyComposerTextChange(this.input ? `${this.input}\n${prompt}` : prompt);
+        this.expandComposerForEditing(true);
+      },
+    })
+  }
+
+  @Builder
+  taskDockComposer() {
+    Column() {
+      if (this.paneActive && !this.archiveUndoInList) { TaskArchiveUndoNotice() }
+      this.composerBar()
+    }.width('100%').transition(uiRevealTransition())
+  }
+
+  @Builder
+  taskFilePreview() {
+    if (this.filePreviewOpen) {
+      Stack({ alignContent: Alignment.Center }) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor($r('app.color.overlay'))
+          .onClick(() => this.closeFilePreview())
+        Column({ space: 10 }) {
+          Row({ space: 8 }) {
+            SymbolGlyph($r('sys.symbol.doc_text'))
+              .fontSize(uiFontSize(18))
+              .fontColor([$r('app.color.text_secondary')])
+            Column({ space: 1 }) {
+              Text(this.filePreviewTitle)
+                .fontSize(uiFontSize(16))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+              Text(this.filePreviewPath)
+                .fontSize(uiFontSize(11))
+                .fontColor($r('app.color.text_tertiary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+            Button() {
+              SymbolGlyph($r('sys.symbol.xmark'))
+                .fontSize(uiFontSize(14))
                 .fontColor([$r('app.color.text_secondary')])
-              Column({ space: 1 }) {
-                Text(this.filePreviewTitle)
-                  .fontSize(uiFontSize(16))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_primary'))
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%')
-                Text(this.filePreviewPath)
-                  .fontSize(uiFontSize(11))
-                  .fontColor($r('app.color.text_tertiary'))
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%')
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-              Button() {
-                SymbolGlyph($r('sys.symbol.xmark'))
-                  .fontSize(uiFontSize(14))
-                  .fontColor([$r('app.color.text_secondary')])
-              }
-              .type(ButtonType.Circle)
-              .width(36)
-              .height(36)
-              .padding(0)
-              .backgroundColor($r('app.color.bg_chip'))
-              .onClick(() => this.closeFilePreview())
             }
-            .width('100%')
-
-            if (this.filePreviewStatus === 'loading') {
-              Row({ space: 8 }) {
-                LoadingProgress().width(16).height(16).color($r('app.color.text_tertiary'))
-                Text('正在读取文件')
-                  .fontSize(uiFontSize(13))
-                  .fontColor($r('app.color.text_secondary'))
-              }
-              .width('100%')
-              .layoutWeight(1)
-              .justifyContent(FlexAlign.Center)
-            } else if (this.filePreviewStatus === 'ready') {
-              if (this.filePreviewImageUrl.length > 0) {
-                Image(this.filePreviewImageUrl)
-                  .width('100%')
-                  .layoutWeight(1)
-                  .objectFit(ImageFit.Contain)
-                  .onError(() => { this.filePreviewImageUrl = ''; })
-              } else {
-                Scroll() {
-                Text(this.filePreviewText)
-                  .fontSize(uiFontSize(13))
-                  .fontFamily('monospace')
-                  .lineHeight(uiLineHeight(20))
-                  .fontColor($r('app.color.code_text'))
-                  .copyOption(CopyOptions.LocalDevice)
-                  .width('100%')
-                  .padding(12)
-              }
-              .width('100%')
-              .layoutWeight(1)
-              .backgroundColor($r('app.color.bg_code'))
-              .border({ width: 1, color: $r('app.color.border') })
-              .borderRadius(UI_RADIUS_CONTROL)
-              }
-            } else {
-              Column({ space: 6 }) {
-                Text(this.filePreviewStatus === 'error'
-                  ? this.filePreviewError : '此文件可通过系统分享交给其他应用打开')
-                  .fontSize(uiFontSize(13))
-                  .lineHeight(uiLineHeight(20))
-                  .fontColor(this.filePreviewStatus === 'error'
-                    ? $r('app.color.danger') : $r('app.color.text_secondary'))
-                  .textAlign(TextAlign.Center)
-              }
-              .width('100%')
-              .layoutWeight(1)
-              .justifyContent(FlexAlign.Center)
-            }
-
-            if (this.fileBrowserRelative(this.filePreviewPath) !== null) {
-              UiSheetActionRow({ label: '在文件夹中显示', symbol: $r('sys.symbol.folder'), onAction: (): void => {
-                const relative = this.fileBrowserRelative(this.filePreviewPath);
-                if (relative === null) return;
-                this.closeFilePreview();
-                this.showProjectActions(workdirParent(relative));
-              } })
-            }
-            if (this.fileShareError) {
-              Text(this.fileShareError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).width('100%')
-            }
-            Button(this.fileShareBusy ? '正在准备…' : this.filePreviewIsPdf() ? '用系统阅读器打开' : '分享给其他应用')
-              .fontSize(uiFontSize(14))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.chat_cta_text'))
-              .width('100%')
-              .height(44)
-              .enabled(!this.fileShareBusy)
-              .backgroundColor($r('app.color.chat_cta'))
-              .borderRadius(UI_RADIUS_CONTROL)
-              .onClick(() => void this.sharePreviewFile())
+            .type(ButtonType.Circle)
+            .width(36)
+            .height(36)
+            .padding(0)
+            .backgroundColor($r('app.color.bg_chip'))
+            .onClick(() => this.closeFilePreview())
           }
-          .width('calc(100% - 24vp)')
-          .height('82%')
-          .constraintSize({ maxWidth: 760 })
-          .padding(14)
-          .backgroundColor($r('app.color.bg_card'))
-          .border({ width: 1, color: $r('app.color.border') })
-          .borderRadius(UI_RADIUS_CONTAINER)
-        }
-        .width('100%')
-        .height('100%')
-        .position({ x: 0, y: 0 })
-        .zIndex(100)
-        .transition(uiOverlayTransition())
-      }
+          .width('100%')
 
+          if (this.filePreviewStatus === 'loading') {
+            Row({ space: 8 }) {
+              LoadingProgress().width(16).height(16).color($r('app.color.text_tertiary'))
+              Text('正在读取文件')
+                .fontSize(uiFontSize(13))
+                .fontColor($r('app.color.text_secondary'))
             }
             .width('100%')
-            .height('100%')
-            .onAreaChange((_old: Area, area: Area) => {
-              const height = Number(area.height);
-              if (height > 0) this.interactionViewportHeight = height;
-            })
+            .layoutWeight(1)
+            .justifyContent(FlexAlign.Center)
+          } else if (this.filePreviewStatus === 'ready') {
+            if (this.filePreviewImageUrl.length > 0) {
+              Image(this.filePreviewImageUrl)
+                .width('100%')
+                .layoutWeight(1)
+                .objectFit(ImageFit.Contain)
+                .onError(() => { this.filePreviewImageUrl = ''; })
+            } else {
+              Scroll() {
+              Text(this.filePreviewText)
+                .fontSize(uiFontSize(13))
+                .fontFamily('monospace')
+                .lineHeight(uiLineHeight(20))
+                .fontColor($r('app.color.code_text'))
+                .copyOption(CopyOptions.LocalDevice)
+                .width('100%')
+                .padding(12)
             }
-            .width('100%').height('100%')
-            .backgroundColor(this.paneSurface)
+            .width('100%')
+            .layoutWeight(1)
+            .backgroundColor($r('app.color.bg_code'))
+            .border({ width: 1, color: $r('app.color.border') })
+            .borderRadius(UI_RADIUS_CONTROL)
+            }
+          } else {
+            Column({ space: 6 }) {
+              Text(this.filePreviewStatus === 'error'
+                ? this.filePreviewError : '此文件可通过系统分享交给其他应用打开')
+                .fontSize(uiFontSize(13))
+                .lineHeight(uiLineHeight(20))
+                .fontColor(this.filePreviewStatus === 'error'
+                  ? $r('app.color.danger') : $r('app.color.text_secondary'))
+                .textAlign(TextAlign.Center)
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .justifyContent(FlexAlign.Center)
+          }
+
+          if (this.fileBrowserRelative(this.filePreviewPath) !== null) {
+            UiSheetActionRow({ label: '在文件夹中显示', symbol: $r('sys.symbol.folder'), onAction: (): void => {
+              const relative = this.fileBrowserRelative(this.filePreviewPath);
+              if (relative === null) return;
+              this.closeFilePreview();
+              this.showProjectActions(workdirParent(relative));
+            } })
+          }
+          if (this.fileShareError) {
+            Text(this.fileShareError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).width('100%')
+          }
+          Button(this.fileShareBusy ? '正在准备…' : this.filePreviewIsPdf() ? '用系统阅读器打开' : '分享给其他应用')
+            .fontSize(uiFontSize(14))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.chat_cta_text'))
+            .width('100%')
+            .height(44)
+            .enabled(!this.fileShareBusy)
+            .backgroundColor($r('app.color.chat_cta'))
+            .borderRadius(UI_RADIUS_CONTROL)
+            .onClick(() => void this.sharePreviewFile())
+        }
+        .width('calc(100% - 24vp)')
+        .height('82%')
+        .constraintSize({ maxWidth: 760 })
+        .padding(14)
+        .backgroundColor($r('app.color.bg_card'))
+        .border({ width: 1, color: $r('app.color.border') })
+        .borderRadius(UI_RADIUS_CONTAINER)
+      }
+      .width('100%')
+      .height('100%')
+      .position({ x: 0, y: 0 })
+      .zIndex(100)
+      .transition(uiOverlayTransition())
+    }
+
   }
 
   build() {
@@ -11151,7 +11146,7 @@ export struct TaskPageContent {
         .padding({
           left: this.messageHorizontalPadding(),
           right: this.messageHorizontalPadding(),
-          top: MESSAGE_LIST_TOP_PADDING,
+          top: CONVERSATION_LIST_TOP_INSET,
           bottom: 16,
         })
         .clip(false)

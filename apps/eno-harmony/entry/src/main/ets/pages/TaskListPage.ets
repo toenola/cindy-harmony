@@ -265,6 +265,16 @@ struct TaskListPage {
   @State private projectFolderRoot: string = '';
   @State private moduleRequest: HomeModuleRequest | null = null;
   private moduleBack: (() => boolean) | undefined = undefined;
+  @State private chatDetailRequest: HomeModuleRequest | null = null;
+  @State private selectedGroupKey: string = '';
+  private chatDetailBack?: () => boolean;
+  private readonly closeChatDetail: () => void = (): void => {
+    const restoreDrawer = this.chatDetailRequest?.restoreDrawer === true;
+    this.chatDetailRequest = null;
+    this.selectedGroupKey = '';
+    this.updateKeyboardAvoidance();
+    if (restoreDrawer) this.setDrawer(true);
+  };
   private readonly closeHomeModule: () => void = (): void => {
     const restoreDrawer = this.moduleRequest?.restoreDrawer === true;
     this.moduleRequest = null;
@@ -758,6 +768,10 @@ struct TaskListPage {
       this.setDrawer(false);
       return true;
     }
+    if (this.chatDetailRequest !== null) {
+      if (!this.chatDetailBack?.()) this.closeChatDetail();
+      return true;
+    }
     if (this.selectedTaskKey()) {
       const key = residentTaskPaneKey(this.residentAccountEpoch, this.selectedSessionDeviceId, this.selectedSessionId);
       if (this.residentBackHandlers.get(key)?.()) return true;
@@ -815,6 +829,7 @@ struct TaskListPage {
     prefs.pinnedSort = this.pinnedSort;
     const stored = AppServices.instance.taskListPreferences.read();
     prefs.lastViewed = stored.lastViewed;
+    prefs.lastGroupViewed = stored.lastGroupViewed;
     const orders = stored.pinnedOrders;
     for (const owner of Object.keys(orders)) {
       if (owner !== this.pinOwner) prefs.pinnedOrders[owner] = orders[owner].slice();
@@ -938,11 +953,26 @@ struct TaskListPage {
     const current = (): boolean => this.pageActive && this.pageLifecycleGeneration === generation
       && app.auth.sessionEpoch === epoch;
     const owner = app.auth.cacheAccountId;
-    const last = app.taskListPreferences.read().lastViewed.get(owner);
+    const prefs = app.taskListPreferences.read();
+    const last = prefs.lastViewed.get(owner);
+    const group = prefs.lastGroupViewed.get(owner);
     if (!this.startupPending) return;
     try {
       await app.taskListSnapshotReady.catch((): void => {});
-      if (!current() || !this.startupPending || this.selectedTaskKey() || this.moduleRequest) return;
+      if (!current() || !this.startupPending || this.selectedTaskKey() || this.moduleRequest || this.chatDetailRequest) return;
+      if (group && (!group[0] || app.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
+        row.deviceId === group[0] && row.remoteControlEnabled))) {
+        const request = new HomeModuleRequest();
+        request.kind = 'chat';
+        request.deviceId = group[0];
+        request.groupId = group[0] ? group[1] : '';
+        request.cloudRoomId = group[0] ? '' : group[1];
+        request.restoreDrawer = true;
+        request.passiveGroupRestore = true;
+        this.chatDetailRequest = request;
+        this.selectedGroupKey = JSON.stringify(['group', group[0], group[1]]);
+        return;
+      }
       if (last && app.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === last[0] && row.remoteControlEnabled)
         && app.tasks.findSessionById(last[1], last[0])?.status === 'active') {
         this.setSelectedTask(last[0], last[1], '', undefined, true);
@@ -960,7 +990,7 @@ struct TaskListPage {
       if (!current() || this.helloTouched || visit !== this.selectedMessageRevision || this.newSessionDraftOpen) return;
       const directoryRevision = app.tasks.directoryRevision;
       await this.refreshTaskList(false);
-      if (!last || !current() || visit !== this.selectedMessageRevision || this.newSessionDraftOpen || this.moduleRequest) return;
+      if (!last || !current() || visit !== this.selectedMessageRevision || this.newSessionDraftOpen || this.moduleRequest || this.chatDetailRequest) return;
       const device = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === last[0]);
       let session = device?.remoteControlEnabled ? app.tasks.findSessionById(last[1], last[0]) : undefined;
       if (!session && device?.remoteControlEnabled && device.online) {
@@ -988,7 +1018,7 @@ struct TaskListPage {
   private ensureWideSelection(): void {
     if (!this.selectedTaskKey()) return;
     if (AppServices.instance.taskAccountTransition.active) return;
-    if (this.newSessionDraftOpen || this.moduleRequest) return;
+    if (this.newSessionDraftOpen || this.moduleRequest || this.chatDetailRequest) return;
     const selected = this.entryForKey(this.selectedTaskKey());
     if (selected && (selected.session.status === 'active' || selected.key === this.searchSelectionKey)) {
       this.rememberSelectedTask();
@@ -1064,7 +1094,7 @@ struct TaskListPage {
     const width = Math.max(0, this.viewportWidth - left - this.foregroundRightInset());
     const detailOpen = this.selectedTaskKey().length > 0
       && !this.newSessionDraftOpen;
-    const expanded = detailOpen && this.moduleRequest === null ? this.expandedAuxByPane.get(residentTaskPaneKey(
+    const expanded = detailOpen && this.moduleRequest === null && this.chatDetailRequest === null ? this.expandedAuxByPane.get(residentTaskPaneKey(
       this.residentAccountEpoch, this.selectedSessionDeviceId, this.selectedSessionId)) : undefined;
     return taskPaneLayout({
       safeWidth: m.windowWidth > 0 ? Math.min(width, m.safeWidth) : width,
@@ -1075,7 +1105,7 @@ struct TaskListPage {
       horizontalHover: m.horizontalHover,
       aboveCrease: m.creaseTop - m.topInset,
       belowCrease: m.windowHeight - m.bottomInset - m.creaseBottom,
-      detailOpen: detailOpen || (this.wideLayout && this.moduleRequest !== null),
+      detailOpen: detailOpen || this.chatDetailRequest !== null || (this.wideLayout && this.moduleRequest !== null),
       auxOpen: expanded !== undefined,
       auxListShown: false,
       auxExpanded: expanded,
@@ -1287,7 +1317,7 @@ struct TaskListPage {
   }
 
   private helloVisible(): boolean {
-    return !this.startupPending && !this.selectedTaskKey() && !this.newSessionDraftOpen && !this.moduleRequest;
+    return !this.startupPending && !this.selectedTaskKey() && !this.newSessionDraftOpen && !this.moduleRequest && !this.chatDetailRequest;
   }
 
   private selectedTaskKey(): string {
@@ -1327,6 +1357,7 @@ struct TaskListPage {
     this.routeSelectionKey = '';
     this.routePresentation = undefined;
     this.moduleRequest = null;
+    this.chatDetailRequest = null; this.selectedGroupKey = '';
     this.teammateRoster = [];
     this.updateTeammateProjection(true);
     this.clearRosterTimers();
@@ -1355,6 +1386,7 @@ struct TaskListPage {
     this.routeSelectionKey = '';
     this.routePresentation = undefined;
     this.moduleRequest = null;
+    this.chatDetailRequest = null; this.selectedGroupKey = '';
     const app = AppServices.instance;
     this.startupPending = false;
     this.passiveRestore = passive;
@@ -1369,12 +1401,12 @@ struct TaskListPage {
   }
 
   private paneSelected(pane: ResidentTaskPane): boolean {
-    return this.moduleRequest === null && !this.newSessionDraftOpen && pane.deviceId === this.selectedSessionDeviceId
+    return this.moduleRequest === null && this.chatDetailRequest === null && !this.newSessionDraftOpen && pane.deviceId === this.selectedSessionDeviceId
       && pane.sessionId === this.selectedSessionId;
   }
 
   private entrySelected(entry: TaskListEntry): boolean {
-    return !this.newSessionDraftOpen
+    return this.chatDetailRequest === null && !this.newSessionDraftOpen
       && entry.deviceId === this.selectedSessionDeviceId
       && entry.session.id === this.selectedSessionId;
   }
@@ -1665,9 +1697,7 @@ struct TaskListPage {
     request.kind = 'chat';
     request.deviceId = deviceId;
     request.createToken = ++this.groupCreateToken;
-    this.newSessionDraftOpen = false;
-    this.setDrawer(false);
-    this.moduleRequest = request;
+    this.openDrawerChats(request);
   }
 
   /** 「+ → 加入群聊」：链接交给现有邀请预览（ChatInvitePanel），是否加入仍由用户在预览里确认。 */
@@ -1676,9 +1706,7 @@ struct TaskListPage {
     request.kind = 'chat';
     request.invitation = link;
     request.deviceId = this.moduleDevice();
-    this.newSessionDraftOpen = false;
-    this.setDrawer(false);
-    this.moduleRequest = request;
+    this.openDrawerChats(request);
   }
 
   /** 新建群聊可选的电脑：与 Mobile groupTargets 一致，只列在线且可控制的电脑，不受首页电脑筛选限制。 */
@@ -1696,6 +1724,7 @@ struct TaskListPage {
   private openNewSession(): void {
     this.setDrawer(false);
     this.moduleRequest = null;
+    this.chatDetailRequest = null; this.selectedGroupKey = '';
     if (this.helloVisible()) this.draftHost.park?.();
     this.newSessionDraftDeviceId = this.selectedDeviceId;
     this.startupPending = false;
@@ -1971,9 +2000,7 @@ struct TaskListPage {
     this.routeSelectionKey = '';
     this.animateMenu(() => {
       this.selectedDeviceId = deviceId;
-      if (this.moduleRequest?.kind === 'chat') {
-        const request = new HomeModuleRequest(); request.kind = 'chat'; request.deviceId = deviceId; this.moduleRequest = request;
-      }
+
       this.reconcileTaskSearchProjectKeys();
     });
     this.scopeMenuOpen = false;
@@ -3018,8 +3045,8 @@ struct TaskListPage {
         IncomingShareSurface({
           activeDeviceId: this.newSessionDraftOpen ? this.newSessionDraftDeviceId
             : !!this.selectedTaskKey()
-              && this.moduleRequest === null ? this.selectedSessionDeviceId : '',
-          activeSessionId: this.newSessionDraftOpen ? '' : this.selectedSessionId,
+              && this.moduleRequest === null && this.chatDetailRequest === null ? this.selectedSessionDeviceId : '',
+          activeSessionId: this.newSessionDraftOpen || this.chatDetailRequest !== null ? '' : this.selectedSessionId,
           onOpen: (target: IncomingShareDestination): void => {
           if (target.ownerKey !== AppServices.instance.usageCardOwner) return;
           this.moduleRequest = null;
@@ -3298,6 +3325,7 @@ struct TaskListPage {
     if (group.deviceId) request.groupId = group.id;
     else request.cloudRoomId = group.id;
     this.openDrawerChats(request);
+    this.selectGroupDetail(group.deviceId, group.id);
   }
 
   private openCompanionDirectory(): void {
@@ -3311,7 +3339,17 @@ struct TaskListPage {
     request.restoreDrawer = this.listPaneShown();
     this.newSessionDraftOpen = false;
     this.setDrawer(false);
-    this.moduleRequest = request;
+    this.moduleRequest = null;
+    this.chatDetailRequest = request;
+    this.selectedGroupKey = '';
+    this.startupPending = false;
+    this.updateKeyboardAvoidance();
+  }
+
+  private selectGroupDetail(device: string, group: string): void {
+    this.selectedGroupKey = group ? JSON.stringify(['group', device, group]) : '';
+    const app = AppServices.instance;
+    app.taskListPreferences.rememberGroupView(app.auth.cacheAccountId, device, group);
   }
 
   private refreshTeammates(): void {
@@ -3657,6 +3695,27 @@ struct TaskListPage {
           .hitTestBehavior(this.paneSelected(pane) ? HitTestMode.Default : HitTestMode.None)
           .accessibilityLevel(this.paneSelected(pane) ? 'auto' : 'no-hide-descendants')
       }, (pane: ResidentTaskPane) => pane.key)
+      ForEach(this.chatDetailRequest ? [this.chatDetailRequest] : [], (request: HomeModuleRequest) => {
+        HomeModulePanel({ request: request, conversationDetail: true, conversationKeyboardInset: this.detailKeyboardInset(),
+          conversationBottomInset: this.detailComposerBottomInset(), localCompanions: this.scopedTeammates(),
+          homeGroups: this.visibleGroupMap, groupOnlineDevices: this.groupOnlineDevices,
+          homeHostOnline: (device: string): boolean => this.canOpenDrawerGroupHost(device),
+          directoryKeys: this.companionGroupKeys(), directoryCompanions: this.visibleTeammateByKey,
+          registerBack: (handler: (() => boolean) | undefined): void => { this.chatDetailBack = handler; },
+          onClose: this.closeChatDetail,
+          onToggleConversationDrawer: (): void => this.toggleListPane(),
+          onGroupSelection: (device: string, group: string): void => this.selectGroupDetail(device, group),
+          onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
+          onChooseComputer: (): void => this.openDeviceScopeMenu(),
+          onOpenTask: (device: string, session: string, message?: string): void => {
+            this.setSelectedTask(device, session, message ?? '');
+            this.showSelectedTask();
+          },
+        }).width('100%').height('100%')
+          .onAreaChange((_old: Area, area: Area) => {
+            if (this.splashPhase === 'waiting' && Number(area.height) > 0) coldStartup.release();
+          })
+      }, (request: HomeModuleRequest): string => JSON.stringify([request.homeDirectory, request.deviceId, request.groupId, request.cloudRoomId]))
     }
     .width('100%')
     .height('100%')
@@ -3873,7 +3932,7 @@ struct TaskListPage {
           togglePin: (row: TeammateRosterEntry): void => this.toggleCompanionPin(row),
           statusLabel: (row: TeammateRosterEntry): string => this.teammateStatusLabel(row),
           open: (row: TeammateRosterEntry): void => this.openTeammate(row),
-          keys: this.companionGroupKeys(), groups: this.visibleGroupMap, groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
+          keys: this.companionGroupKeys(), selectedGroupKey: this.selectedGroupKey, groups: this.visibleGroupMap, groupOnlineDevices: this.groupOnlineDevices, identities: this.visibleTeammates,
           openGroup: (group: HomeGroupRow): void => this.openDrawerGroup(group),
           byKey: this.visibleTeammateByKey,
         })
@@ -3953,7 +4012,7 @@ struct TaskListPage {
     DrawerCompanionRow({ title: $$.row.name, deviceLabel: this.companionDeviceLabel($$.row.deviceId),
       preview: this.teammateRunning($$.row) ? $r('app.string.teammate_activity_running') : $$.row.preview,
       pinned: this.pinnedTeammates.includes(this.teammateKey($$.row)),
-      selected: this.selectedSessionDeviceId === $$.row.deviceId && this.selectedSessionId === $$.row.session.id,
+      selected: this.chatDetailRequest === null && this.selectedSessionDeviceId === $$.row.deviceId && this.selectedSessionId === $$.row.session.id,
       avatar: (): void => this.drawerTeammateAvatar({ row: $$.row }),
       onOpen: (): void => this.openTeammate($$.row),
     }).bindContextMenu(this.companionMenu($$.row), ResponseType.LongPress)
@@ -3976,6 +4035,7 @@ struct TaskListPage {
       preview: $$.row.previewUnavailable ? $r('app.string.v165_group_preview_unavailable') :
         ($$.row.preview || ($$.row.deviceId || $$.row.preview === '' ? $r('app.string.v165_group_no_messages') : '')),
       pinned: this.pinRevision >= 0 && conversationPins.time($$.row.id, $$.row.deviceId) > 0,
+      selected: this.selectedGroupKey === $$.row.key(),
       avatar: (): void => this.drawerGroupAvatar({ row: $$.row }),
       badge: (): void => this.drawerGroupBadge({ row: $$.row }),
       onOpen: (): void => this.openDrawerGroup($$.row),

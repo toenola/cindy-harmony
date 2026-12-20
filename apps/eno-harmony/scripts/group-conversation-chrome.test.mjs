@@ -15,10 +15,13 @@ test('task and group conversations share the immersive title, composer, context 
   assert.match(navigation, /@Prop surface: ResourceColor = \$r\('app.color.task_detail_surface'\)/);
   assert.match(navigation, /\.bindToScrollable\(\[this\.scroller\]\)/);
   assert.match(navigation, /glassUnderlay: FLOATING_GLASS_LEVEL/);
+  const scaffold = read('components/ConversationScaffold.ets');
+  assert.match(scaffold, /ConversationNavigation\(\{/);
+  assert.match(scaffold, /JumpToLatestButton\(\{/);
   for (const page of ['TaskPage', 'chat/ChatWorkspace', 'chat/ChatResourceWorkspace']) {
     const source = read('pages/' + page + '.ets');
-    for (const component of ['ConversationNavigation', 'ConversationHeaderSurface', 'TaskCenteredHeader',
-      'ConversationHeaderButton', 'ConversationComposer', 'ConversationContextSheet', 'JumpToLatestButton']) {
+    for (const component of ['ConversationScaffold', 'ConversationHeaderSurface', 'TaskCenteredHeader',
+      'ConversationHeaderButton', 'ConversationComposer', 'ConversationContextSheet']) {
       assert.ok(source.includes(component + '({'), page + ' uses ' + component);
     }
     assert.ok(source.includes('conversationContextSheetOptions('), page + ' shares sheet detents and dimming');

@@ -73,6 +73,9 @@ export struct ChatHomePanel {
   @Prop initialGroupId:string='';
   @Prop initialCloudRoomId: string = '';
   @Prop homeDirectory: boolean = false;
+  @Prop passiveGroupRestore: boolean = false;
+  onToggleConversationDrawer?: () => void;
+  onGroupSelection: (device: string, group: string) => void = (): void => {};
   @Prop groupOnlineDevices: string[] = [];
   @Prop homeGroups: Map<string, HomeGroupRow> = new Map();
   @Prop directoryKeys: string[] = [];
@@ -199,6 +202,7 @@ export struct ChatHomePanel {
       await store.loadConversations();
       if(!this.alive||g!==this.generation||!this.current()||!this.foreground||this.mode!=='invite'||key!==this.invitationSeen)return;
       this.mode='cloud';this.syncCloudVisibility();await store.open(id);
+      if (this.alive && g === this.generation && store.page?.snapshot.room.id === id) this.onGroupSelection('', id);
     }catch(e){if(this.alive&&g===this.generation)this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}
     finally{if(this.invitationNavigating===id)this.invitationNavigating='';}
   }
@@ -252,6 +256,7 @@ export struct ChatHomePanel {
     if (group.deviceId && !this.homeHostOnline(group.deviceId)) return;
     this.getUIContext().getFocusController().clearFocus();
     this.directoryGroup = group;
+    this.onGroupSelection(group.deviceId, group.id);
     this.mode = 'cloud';
     this.syncCloudVisibility();
     void this.openGroupDetail();
@@ -277,6 +282,7 @@ export struct ChatHomePanel {
   private returnToDirectory(): boolean {
     if (!this.directoryGroup) return false;
     this.directoryGroup = null;
+    this.onGroupSelection('', '');
     this.mode = 'home-directory';
     this.error = '';
     this.releaseHost();
@@ -395,7 +401,11 @@ export struct ChatHomePanel {
       this.error = '';
     }catch(e){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}finally{this.hostBusy=false;}
   }
-  private cloudBack():void{if(this.directGroup())this.closeGroup();else if(this.cloudStore?.page)this.cloudStore.closePage();else this.onClose();}
+  private groupHeaderBack(): void {
+    if (this.directoryGroup || !this.onToggleConversationDrawer) this.closeGroup();
+    else this.onToggleConversationDrawer();
+  }
+  private cloudBack():void{if(this.directGroup())this.groupHeaderBack();else if(this.cloudStore?.page)this.cloudStore.closePage();else this.onClose();}
   private inCloudConversation():boolean{return this.version>=0&&this.mode==='cloud'&&!!this.cloudStore?.page;}
   private disabledTabs():number[]{const off:number[]=[];if(!this.selectedDevice&&this.onSelectDevice===null)off.push(1);return off;}
   private selectedTabIndex():number{return this.mode==='host-list'?1:0;}
@@ -568,7 +578,7 @@ export struct ChatHomePanel {
           acceptLabel:chatActionStrings(this.locale).join,openLabel:chatStrings(this.locale).groups,retryLabel:chatStrings(this.locale).retry,
           uncertainLabel:chatStrings(this.locale).unknown,onJoined:(id:string):void=>{this.invitationJoined(id);}}).layoutWeight(1)
       }else if(this.mode==='create'){
-        ChatGroupCreatePanel({adapter:this.adapter,actors:this.cloudStore?.actors??[],locale:this.locale,onCreated:(id:string,_device:string):void=>{this.openHost(id);},onReviewUnknown:():void=>{this.showHostList();}}).layoutWeight(1)
+        ChatGroupCreatePanel({adapter:this.adapter,actors:this.cloudStore?.actors??[],locale:this.locale,onCreated:(id:string,device:string):void=>{this.onGroupSelection(device, id);void this.openHost(id);},onReviewUnknown:():void=>{this.showHostList();}}).layoutWeight(1)
       }else if(this.mode==='host-list'){
         if(this.version>=0&&this.directory?.loading){LoadingProgress().width(32).height(32)}
         if(this.version>=0&&this.directory?.error){UiInlineError({ message: chatErrorText(this.locale,this.directory.error) })}
@@ -585,15 +595,15 @@ export struct ChatHomePanel {
         }
         .onRefreshing((): void => { void this.pullHostRefresh(); }).layoutWeight(1).width('100%')
       }else if(this.mode==='host'){
-        ChatResourceWorkspace({ keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.host,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
+        ChatResourceWorkspace({ passiveRestore: this.passiveGroupRestore, keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.host,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
           resolveHostMedia:(device:string,reference:string,thumbnail:boolean):Promise<string>=>this.hostThumbnail(device,reference,thumbnail),
           onHostMedia:(device:string,reference:string,name:string,mime:string):void=>this.openHostMedia(device,reference,name,mime),
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.hostPaneBack = handler; },
-          onBack:():void=>{if(this.directGroup())this.closeGroup();else this.showHostList();},onSettings:(resource:ChatResource):void=>{const name=resource.blocks.find((b:ChatResourceBlock):boolean=>b.primitive==='bot-group-chat')?.data['name'];this.hostName=typeof name==='string'?name:'';this.getUIContext().getFocusController().clearFocus();this.settingsOpen=true;}}).layoutWeight(1)
+          onBack:():void=>{if(this.directGroup())this.groupHeaderBack();else this.showHostList();},onSettings:(resource:ChatResource):void=>{const name=resource.blocks.find((b:ChatResourceBlock):boolean=>b.primitive==='bot-group-chat')?.data['name'];this.hostName=typeof name==='string'?name:'';this.getUIContext().getFocusController().clearFocus();this.settingsOpen=true;}}).layoutWeight(1)
       }else if(this.mode==='cloud'){
         ChatWorkspace({ keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.cloudStore,locale:this.locale,foreground:this.foreground,localCompanions:this.localCompanions,invitation:this.services?.invitation??null,attachmentPicker:this.picker,
           listLeading:this.cloudTabs, conversationOnly:this.directGroup(),
-          onRetryOpen: (): void => this.retryGroup(),
+          passiveRestore: this.passiveGroupRestore, onRetryOpen: (): void => this.retryGroup(),
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.cloudPaneBack = handler; },
           onBack:():void=>this.cloudBack(),onLocalCompanion:this.onLocalCompanion,deviceName:this.deviceName,canControlDevice:this.canControlDevice,onOwnedTask:this.onOwnedTask,onMedia:this.onMedia,onSettings:():void=>{this.getUIContext().getFocusController().clearFocus();this.settingsOpen=true;}}).layoutWeight(1)
       }
