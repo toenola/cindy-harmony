@@ -1024,10 +1024,6 @@
       "value": "发"
     },
     {
-      "name": "voice_ui_release_send",
-      "value": "释指 则发"
-    },
-    {
       "name": "voice_ui_release_cancel",
       "value": "释指 则弃"
     },
@@ -4425,10 +4421,6 @@
     {
       "name": "voice_ui_release_insert",
       "value": "松手插入"
-    },
-    {
-      "name": "voice_ui_collapsed_gesture_hint",
-      "value": "按住说话，拖到取消或发送后松手。"
     },
     {
       "name": "voice_ui_gesture_hint",

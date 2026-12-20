@@ -1024,10 +1024,6 @@
       "value": "Kirim"
     },
     {
-      "name": "voice_ui_release_send",
-      "value": "Lepas untuk kirim"
-    },
-    {
       "name": "voice_ui_release_cancel",
       "value": "Lepas untuk batal"
     },
@@ -4425,10 +4421,6 @@
     {
       "name": "voice_ui_release_insert",
       "value": "Lepaskan untuk menyisipkan"
-    },
-    {
-      "name": "voice_ui_collapsed_gesture_hint",
-      "value": "Tekan dan tahan untuk berbicara, seret ke batal atau kirim, lalu lepaskan."
     },
     {
       "name": "voice_ui_gesture_hint",

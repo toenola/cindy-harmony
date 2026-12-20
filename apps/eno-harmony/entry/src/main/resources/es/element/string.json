@@ -1024,10 +1024,6 @@
       "value": "Enviar"
     },
     {
-      "name": "voice_ui_release_send",
-      "value": "Suelta para enviar"
-    },
-    {
       "name": "voice_ui_release_cancel",
       "value": "Suelta para cancelar"
     },
@@ -4425,10 +4421,6 @@
     {
       "name": "voice_ui_release_insert",
       "value": "Suelta para insertar"
-    },
-    {
-      "name": "voice_ui_collapsed_gesture_hint",
-      "value": "Mantén pulsado para hablar, arrastra a Cancelar o Enviar y suelta."
     },
     {
       "name": "voice_ui_gesture_hint",

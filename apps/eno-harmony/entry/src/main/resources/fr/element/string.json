@@ -1024,10 +1024,6 @@
       "value": "Envoyer"
     },
     {
-      "name": "voice_ui_release_send",
-      "value": "Relâchez pour envoyer"
-    },
-    {
       "name": "voice_ui_release_cancel",
       "value": "Relâchez pour annuler"
     },
@@ -4425,10 +4421,6 @@
     {
       "name": "voice_ui_release_insert",
       "value": "Relâcher pour insérer"
-    },
-    {
-      "name": "voice_ui_collapsed_gesture_hint",
-      "value": "Maintenez pour parler, faites glisser vers Annuler ou Envoyer, puis relâchez."
     },
     {
       "name": "voice_ui_gesture_hint",

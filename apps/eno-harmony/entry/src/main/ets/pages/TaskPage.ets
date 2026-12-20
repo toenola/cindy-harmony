@@ -1723,7 +1723,6 @@ export struct TaskPageContent {
   }
 
   @State private voicePhase: VoicePhase = VoicePhase.Idle;
-  @State private voicePreview: string = '';
   @State private voiceElapsedMs: number = 0;
   @State private voiceLevel: number = 0;
   @State private voicePermissionDenied: boolean = false;
@@ -1789,7 +1788,6 @@ export struct TaskPageContent {
     this.askVoiceCancelArmed = false;
     this.voicePermissionDenied = false;
     this.voicePhase = VoicePhase.Idle;
-    this.voicePreview = '';
     this.voiceElapsedMs = 0;
     this.voiceLevel = 0;
   }
@@ -1876,7 +1874,6 @@ export struct TaskPageContent {
       }
     }
     this.voicePhase = state.phase;
-    this.voicePreview = state.partial;
     this.voiceElapsedMs = state.elapsedMs;
     this.voiceLevel = state.level;
     if (state.phase === VoicePhase.Error && state.failure !== VoiceFailure.Permission) {
@@ -11443,7 +11440,6 @@ export struct TaskPageContent {
         voiceAvailable: voiceInputVisible(AppServices.instance.auth.isLoggedIn, this.voiceInputEnabled),
         voiceEndCueAllowed: this.voiceEndCueAllowed,
         voicePhase: this.voiceAskId ? VoicePhase.Idle : this.voicePhase,
-        voicePreview: this.voicePreview,
         voiceElapsedMs: this.voiceElapsedMs,
         voiceLevel: this.voiceLevel,
         voicePermissionDenied: !this.voiceAskId && this.voicePermissionDenied,

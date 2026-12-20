@@ -71,18 +71,16 @@ export class GlassMaterial implements AttributeModifier<CommonAttribute> {
 
 export class ComposerInputSurface implements AttributeModifier<CommonAttribute> {
   private floating: boolean;
-  private voiceHeld: boolean;
 
-  constructor(floating: boolean, voiceHeld: boolean) {
+  constructor(floating: boolean) {
     this.floating = floating;
-    this.voiceHeld = voiceHeld;
   }
 
   applyNormalAttribute(target: CommonAttribute): void {
     if (this.floating) {
       applyGlassMaterial(target, FLOATING_GLASS_LEVEL);
     } else {
-      target.backgroundColor(this.voiceHeld ? $r('app.color.bg_chip') : $r('app.color.composer_surface'));
+      target.backgroundColor($r('app.color.composer_surface'));
     }
     target.border({ width: 1, color: this.floating
       ? $r('app.color.composer_dock_hairline') : $r('app.color.composer_border') });
