@@ -17,3 +17,26 @@ export function chatInsertMention(text: string, label: string): string {
   const prefix = query === undefined ? text + (text && !/\s$/.test(text) ? ' ' : '') : text.slice(0, -query.length - 1);
   return prefix + label + ' ';
 }
+
+export function groupReplyDrag(offset: number, threshold: number, limit: number): number {
+  const distance = Math.max(0, -offset);
+  return Math.min(limit, distance <= threshold ? distance : threshold + (distance - threshold) * 0.3);
+}
+
+export function groupImageRatio(width: number, height: number): number {
+  return width > 0 && height > 0 ? width / height : 1;
+}
+
+export interface ThreadResponder { id: string; name: string }
+
+export function latestThreadResponders(newest: ThreadResponder[]): ThreadResponder[] {
+  const seen = new Set<string>();
+  return newest.filter((author: ThreadResponder): boolean => {
+    if (seen.has(author.id)) return false;
+    seen.add(author.id);
+    return true;
+  }).slice(0, 3).reverse();
+}
+export function groupReplyDirection(x: number, y: number, start: number): boolean {
+  return -x >= start && -x > Math.abs(y) * 1.5;
+}

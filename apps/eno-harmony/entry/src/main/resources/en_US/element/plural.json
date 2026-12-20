@@ -1,5 +1,6 @@
 {
   "plural": [
+    {"name": "g1_thread_replies", "value": [{"quantity": "one", "value": "%d reply"}, {"quantity": "other", "value": "%d replies"}]},
     {"name": "turn_duration_second","value": [{"quantity": "other","value": "%ds"}]},
     {"name": "turn_duration_minute","value": [{"quantity": "other","value": "%dm"}]},
     {"name": "turn_duration_hour","value": [{"quantity": "other","value": "%dh"}]},

@@ -1,3 +1,4 @@
+import { ThreadResponder } from './ChatTimelinePresentation';
 import { chatSendActivity } from './ChatSendActivity';
 import { activeBotGroupSlowmodeSeconds, computeBotGroupSlowmodeCooldownMs } from './groupCards';
 import { HostCard } from './HostCards';
@@ -14,6 +15,7 @@ export interface ChatHostMessage {
   locked?: boolean; canLock?: boolean; isSelf?: boolean; kind?: string; replyCount?: number;
   authorKind: string; content: string; deleted: boolean; createdAt: number; threadRootId: string;
   attachments: ChatHostAttachment[];
+  responders?: ThreadResponder[]; threadUnread?: boolean;
 }
 export interface ChatHostPending {
   owner: string; deviceId: string; groupId: string; clientId: string;
@@ -50,7 +52,12 @@ export function chatHostMessages(resource: ChatResource): ChatHostMessage[] {
       || !Number.isFinite(r['sequence'] as number) || typeof r['createdAt'] !== 'number'
       || !['message', 'round-end', 'notice', 'plan', 'plan-end'].includes(r['kind'] as string)
       || !['user', 'bot', 'system'].includes(r['authorKind'] as string)) return;
-    result.push({ id: (r['id'] as string).slice(0, 256), sequence: r['sequence'] as number,
+    const preview = r['threadPreview'] as Record<string, Object> | undefined;
+    const responders = preview?.['responders'] ?? preview?.['replies'];
+    const unread = r['threadUnread'] as Record<string, Object> | undefined;
+    result.push({ responders: Array.isArray(responders) ? (responders as Record<string, Object>[]).slice(0, 3)
+        .map((reply: Record<string, Object>): ThreadResponder => ({ id: String(reply['authorBotId'] ?? reply['id'] ?? ''), name: String(reply['authorName'] ?? '') })) : [],
+      threadUnread: Number(unread?.['count'] ?? 0) > 0, id: (r['id'] as string).slice(0, 256), sequence: r['sequence'] as number,
       isSelf: r['isSelf'] === true, kind: r['kind'] as string,
       replyCount: typeof r['replyCount'] === 'number' ? r['replyCount'] as number : 0,
       card: r['deleted'] === true ? undefined : raw as HostCard,

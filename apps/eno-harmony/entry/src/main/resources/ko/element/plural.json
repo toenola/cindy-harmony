@@ -1,5 +1,6 @@
 {
   "plural": [
+    {"name": "g1_thread_replies", "value": [{"quantity": "one", "value": "답글 %d개"}, {"quantity": "other", "value": "답글 %d개"}]},
     {"name": "turn_duration_second","value": [{"quantity": "other","value": "%d초"}]},
     {"name": "turn_duration_minute","value": [{"quantity": "other","value": "%d분"}]},
     {"name": "turn_duration_hour","value": [{"quantity": "other","value": "%d시간"}]},

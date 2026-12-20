@@ -1,5 +1,6 @@
 {
   "plural": [
+    {"name": "g1_thread_replies", "value": [{"quantity": "one", "value": "覆 %d 则"}, {"quantity": "other", "value": "覆 %d 则"}]},
     {"name": "turn_duration_second","value": [{"quantity": "other","value": "%d 秒"}]},
     {"name": "turn_duration_minute","value": [{"quantity": "other","value": "%d 分"}]},
     {"name": "turn_duration_hour","value": [{"quantity": "other","value": "%d 时"}]},

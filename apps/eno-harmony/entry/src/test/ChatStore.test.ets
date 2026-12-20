@@ -17,7 +17,9 @@ import { describe, expect, it } from '@ohos/hypium';
 import { ChatStore } from '../main/ets/core/chat/ChatStore';
 import { homeGroups } from '../main/ets/core/chat/HomeGroupRows';
 import { ChatServerApi } from '../main/ets/core/chat/ChatServerApi';
-import { chatContinuesAuthor, chatInsertMention, chatMentionQuery } from '../main/ets/core/chat/ChatTimelinePresentation';
+import { chatContinuesAuthor, chatInsertMention, chatMentionQuery, groupReplyDirection, groupReplyDrag,
+  groupImageRatio, latestThreadResponders } from '../main/ets/core/chat/ChatTimelinePresentation';
+import { quickGroupReactions } from '../main/ets/core/chat/ChatRecentReactions';
 import { ChatActor, ChatDelta, ChatMe, ChatHttpError, ChatDeltaBatch, ChatPending, ChatOutboxStorage, ChatSnapshot, ChatMessage, ChatSendBody, compareChatSequence } from '../main/ets/core/chat/ChatModels';
 
 // Unit tier. Exercise the production Store/API boundary, no timers, disk or sockets.
@@ -369,6 +371,27 @@ export default function chatStoreTests(): void {
       expect(chatContinuesAuthor('a', 'a', at, at + 300_000)).assertFalse();
       expect(chatContinuesAuthor('a', 'b', at, at)).assertFalse();
       expect(chatContinuesAuthor('a', 'a', midnight - 1, midnight)).assertFalse();
+    });
+    it('keeps diagonal scrolls and rightward drawer motion outside reply gestures', 0, () => {
+      expect(groupReplyDirection(-9, 0, 10)).assertFalse();
+      expect(groupReplyDirection(-55, 45, 10)).assertFalse();
+      expect(groupReplyDirection(80, 0, 10)).assertFalse();
+      expect(groupReplyDirection(-52, 12, 10)).assertTrue();
+      expect(groupReplyDrag(-51, 52, 80)).assertEqual(51);
+      expect(groupReplyDrag(-52, 52, 80)).assertEqual(52);
+      expect(groupReplyDrag(-400, 52, 80)).assertEqual(80);
+    });
+    it('uses the three latest distinct thread respondents in display order', 0, () => {
+      expect(latestThreadResponders([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'a', name: 'A' },
+        { id: 'c', name: 'C' }, { id: 'd', name: 'D' }]).map((row): string => row.id).join(',')).assertEqual('c,b,a');
+    });
+    it('keeps the natural portrait and landscape ratio with a placeholder for unknown dimensions', 0, () => {
+      expect(groupImageRatio(900, 450)).assertEqual(2);
+      expect(groupImageRatio(450, 900)).assertEqual(0.5);
+      expect(groupImageRatio(0, 0)).assertEqual(1);
+    });
+    it('puts recent reactions first and fills the six slots from iOS defaults without duplicates', 0, () => {
+      expect(quickGroupReactions(['🚀', '👍', '🚀']).join(',')).assertEqual('🚀,👍,❤️,😂,🎉,👀');
     });
     it('replaces an active mention prefix while preserving typed text and ignoring emails', 0, () => {
       expect(chatMentionQuery('你好 @小')).assertEqual('小');
