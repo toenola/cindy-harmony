@@ -8,7 +8,7 @@ import { UiPanelHeading } from '../../components/common/UiNavigation';
 import { UiInlineError } from '../../components/common/UiStatus';
 import { uiAccessibleString } from '../../components/common/UiAccessibility';
 import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_TIGHT,
-  UI_TOUCH_TARGET_MIN } from '../../components/UiKit';
+  UI_TOUCH_TARGET_MIN, UI_ICON_SIZE_STANDARD } from '../../components/UiKit';
 import { ComposerImage } from '../../components/ConversationComposer';
 import { common } from '@kit.AbilityKit';
 import { LengthMetrics } from '@kit.ArkUI';
@@ -135,8 +135,12 @@ export struct ChatResourceWorkspace {
             onAction: (): void => { if (this.store?.resource) this.onSettings(this.store.resource); } })
         }
       }.width('100%')
-      if (this.error || this.store?.error) {
-        UiInlineError({ message: chatErrorText(this.locale, this.error || this.store?.error || '') })
+      if (this.version >= 0 && this.store?.loading && !this.store.resource) {
+        LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
+      } else if (this.error || this.store?.error) {
+        UiInlineError({ message: chatErrorText(this.locale, this.error || this.store?.error || ''),
+          actionLabel: chatStrings(this.locale).retry,
+          onAction: this.store && !this.store.resource ? (): void => { void this.store?.refresh(); } : undefined })
       }
       List({ space: 12 }) {
         ForEach(this.version >= 0 ? this.store?.messages.filter((m: ChatHostMessage): boolean => !m.threadRootId) ?? [] : [], (message: ChatHostMessage) => {
