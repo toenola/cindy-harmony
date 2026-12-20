@@ -295,7 +295,7 @@ test('drawer group detail keeps the list hidden during loading and closes back t
   const workspace = readView('pages/chat/ChatWorkspace');
   const view = (name, methods) => stripTypeScriptTypes(`class ${name} {\n${methods.join('\n')}\n}`) +
     `\nreturn new ${name}()`;
-  const drawerMethods = ['openCompanionDirectory', 'openDrawerGroup', 'openDrawerChats'].map(name => body(page, name));
+  const drawerMethods = ['openCompanionDirectory', 'openDrawerGroup', 'openDrawerChats', 'cancelDeferredHostedGroupRestore'].map(name => body(page, name));
   drawerMethods.push(page.match(/  private readonly closeChatDetail:[\s\S]*?\n  };/)[0]);
   const drawer = Function('HomeModuleRequest', view('Drawer', drawerMethods))(class HomeModuleRequest {});
   const panelMethods = ['openHomeGroup', 'openGroupDetail', 'directGroup', 'pendingHostGroup', 'groupBack', 'syncCloudVisibility',

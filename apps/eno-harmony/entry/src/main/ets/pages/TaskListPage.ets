@@ -982,6 +982,7 @@ struct TaskListPage {
       if (group) {
         this.restoreOnOnline = undefined;
         const device = group[0];
+        const groupId = group[1];
         const hostOnline = (): boolean => app.appInForeground && app.client.getStatus() === 'online'
           && app.tasks.confirmedComputerOnline(device);
         if (device && !hostOnline()) {
@@ -991,19 +992,21 @@ struct TaskListPage {
           }
           const visit = this.selectedMessageRevision;
           this.restoreHostedGroupWhenOnline = (): void => {
-            if (!current() || this.helloTouched || visit !== this.selectedMessageRevision || !this.helloVisible() ||
-              app.taskListPreferences.read().lastGroupViewed.get(owner) !== group) {
+            const selectedGroup = app.taskListPreferences.read().lastGroupViewed.get(owner);
+            if (!current() || app.auth.cacheAccountId !== owner || this.helloTouched ||
+              visit !== this.selectedMessageRevision || !this.helloVisible() ||
+              selectedGroup?.[0] !== device || selectedGroup[1] !== groupId) {
               this.restoreHostedGroupWhenOnline = undefined;
               return;
             }
             if (!hostOnline()) return;
             this.restoreHostedGroupWhenOnline = undefined;
-            uiAnimateState(this.getUIContext(), () => this.showRestoredGroup(group));
+            uiAnimateState(this.getUIContext(), () => this.showRestoredGroup(device, groupId));
             this.updateKeyboardAvoidance();
           };
           return;
         }
-        this.showRestoredGroup(group);
+        this.showRestoredGroup(device, groupId);
         return;
       }
       if (last && app.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === last[0] && row.remoteControlEnabled)
@@ -1041,17 +1044,17 @@ struct TaskListPage {
     else if (last) this.restoreOnOnline = reconcile;
   }
 
-  private showRestoredGroup(group: string[]): void {
+  private showRestoredGroup(device: string, groupId: string): void {
     const request = new HomeModuleRequest();
     request.kind = 'chat';
-    request.deviceId = group[0];
-    request.groupId = group[0] ? group[1] : '';
-    request.cloudRoomId = group[0] ? '' : group[1];
+    request.deviceId = device;
+    request.groupId = device ? groupId : '';
+    request.cloudRoomId = device ? '' : groupId;
     request.restoreDrawer = true;
     request.passiveGroupRestore = true;
     request.presentationId = ++this.chatDetailVisit;
     this.chatDetailRequest = request;
-    this.selectedGroupKey = JSON.stringify(['group', group[0], group[1]]);
+    this.selectedGroupKey = JSON.stringify(['group', device, groupId]);
   }
 
   private confirmRestoredView(): void {
@@ -1497,6 +1500,7 @@ struct TaskListPage {
     }
     const action = request.action === 'open' ? options.destination : request.action;
     if (action === 'configure' || action === 'call') {
+      this.cancelDeferredHostedGroupRestore();
       this.quickKey = key; this.quickSettings = options; this.quickCall = action === 'call'; this.quickOpen = true;
       return;
     }
@@ -1511,11 +1515,14 @@ struct TaskListPage {
       this.openNewSession();
     } else if (action === 'desktop') {
       const device = options.device || computer?.deviceId;
-      if (device) void router.pushUrl({ url: 'pages/DesktopPage', params: { deviceId: device } });
+      if (device) {
+        this.cancelDeferredHostedGroupRestore();
+        void router.pushUrl({ url: 'pages/DesktopPage', params: { deviceId: device } });
+      }
     } else if (action === 'usage') this.openUsage();
     else if (action === 'automations') {
       const module = new HomeModuleRequest(); module.kind = 'automations'; module.deviceId = this.moduleDevice();
-      this.moduleRequest = module;
+      this.openHomeModule(module);
     } else if (action === 'pending') {
       let best: TaskListEntry | undefined;
       let score = 0;
@@ -1554,6 +1561,7 @@ struct TaskListPage {
       if (quick) { void this.openQuick(quick); return; }
     }
     if (AppServices.instance.hasGiftUri()) {
+      this.cancelDeferredHostedGroupRestore();
       void router.pushUrl({ url: 'pages/GiftCardPage' });
       return;
     }
@@ -1570,11 +1578,12 @@ struct TaskListPage {
       request.deviceId = invitation.group?.deviceId ?? this.moduleDevice();
       request.groupId = invitation.group?.groupId ?? '';
       if (request.kind === 'chat') this.openDrawerChats(request);
-      else { this.newSessionDraftOpen = false; this.setDrawer(false); this.moduleRequest = request; }
+      else { this.newSessionDraftOpen = false; this.setDrawer(false); this.openHomeModule(request); }
       return;
     }
     this.tryOpenUsageCard();
     if (AppServices.instance.hasPendingRelayLink()) {
+      this.cancelDeferredHostedGroupRestore();
       void router.pushUrl({ url: 'pages/SettingsPage' });
       return;
     }
@@ -1602,7 +1611,17 @@ struct TaskListPage {
     this.persistPreferences();
   }
 
+  private cancelDeferredHostedGroupRestore(): void {
+    this.restoreHostedGroupWhenOnline = undefined;
+  }
+
+  private openHomeModule(request: HomeModuleRequest): void {
+    this.cancelDeferredHostedGroupRestore();
+    this.moduleRequest = request;
+  }
+
   private openUsage(formId: string = ''): void {
+    this.cancelDeferredHostedGroupRestore();
     this.draftHost.back?.();
     this.setDrawer(false);
     router.pushUrl({ url: 'pages/SettingsPage', params: { usage: true, formId: formId } });
@@ -1655,6 +1674,7 @@ struct TaskListPage {
   }
 
   private openSettings(): void {
+    this.cancelDeferredHostedGroupRestore();
     this.setDrawer(false);
     router.pushUrl({ url: 'pages/SettingsPage' });
   }
@@ -1670,7 +1690,7 @@ struct TaskListPage {
     request.kind = 'shared';
     this.newSessionDraftOpen = false;
     this.setDrawer(false);
-    this.moduleRequest = request;
+    this.openHomeModule(request);
   }
 
   @Builder
@@ -1681,6 +1701,7 @@ struct TaskListPage {
           this.projectFolderMenuKey = '';
           this.projectFolderDevice = group.deviceId;
           this.projectFolderRoot = group.workingDir;
+          this.cancelDeferredHostedGroupRestore();
           this.projectFolderOpen = true;
         })
       }
@@ -1722,7 +1743,7 @@ struct TaskListPage {
     const remoteHost = group.entries[0]?.session.remoteHostId ?? '';
     request.projectKey = remoteHost
       ? 'remote:' + encodeURIComponent(remoteHost) + ':' + group.workingDir : 'local:' + group.workingDir;
-    this.newSessionDraftOpen = false; this.setDrawer(false); this.moduleRequest = request;
+    this.newSessionDraftOpen = false; this.setDrawer(false); this.openHomeModule(request);
   }
 
   // 列表顶部不再放文字按钮行（对齐 Mobile 首页）：
@@ -1737,7 +1758,7 @@ struct TaskListPage {
     request.deviceId = deviceId;
     request.create = true;
     this.setDrawer(false);
-    this.moduleRequest = request;
+    this.openHomeModule(request);
   }
 
   /** 「+ → 新建群聊」选定电脑后，直接进入该电脑的现有新建群聊流程（ChatHomePanel create）。 */
@@ -1771,6 +1792,7 @@ struct TaskListPage {
   }
 
   private openNewSession(): void {
+    this.cancelDeferredHostedGroupRestore();
     this.setDrawer(false);
     this.moduleRequest = null;
     this.chatDetailRequest = null; this.selectedGroupKey = '';
@@ -3392,6 +3414,7 @@ struct TaskListPage {
   }
 
   private openDrawerChats(request: HomeModuleRequest): void {
+    this.cancelDeferredHostedGroupRestore();
     request.restoreDrawer = this.listPaneShown();
     request.presentationId = ++this.chatDetailVisit;
     this.newSessionDraftOpen = false;
@@ -3632,6 +3655,7 @@ struct TaskListPage {
     const lifecycle = this.pageLifecycleGeneration;
     if (row.cloudActorId) {
       this.cloudHistoryId = row.cloudActorId;
+      this.cancelDeferredHostedGroupRestore();
       this.cloudHistoryOpen = true;
       this.acknowledgeDone(row);
       return;
@@ -4107,7 +4131,7 @@ struct TaskListPage {
     request.kind = 'automations';
     this.newSessionDraftOpen = false;
     this.setDrawer(false);
-    this.moduleRequest = request;
+    this.openHomeModule(request);
   }
 
   @Builder
