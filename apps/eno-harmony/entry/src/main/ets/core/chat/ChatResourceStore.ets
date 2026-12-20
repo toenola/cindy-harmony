@@ -11,7 +11,7 @@ import { ChatHostAttachment, chatHostAttachments } from './ChatHostMedia';
 export interface ChatHostMessage {
   card?: HostCard;
   id: string; sequence: number; serverSequence?: string; authorName: string; authorBotId: string;
-  locked?: boolean; canLock?: boolean;
+  locked?: boolean; canLock?: boolean; isSelf?: boolean; kind?: string; replyCount?: number;
   authorKind: string; content: string; deleted: boolean; createdAt: number; threadRootId: string;
   attachments: ChatHostAttachment[];
 }
@@ -51,6 +51,8 @@ export function chatHostMessages(resource: ChatResource): ChatHostMessage[] {
       || !['message', 'round-end', 'notice', 'plan', 'plan-end'].includes(r['kind'] as string)
       || !['user', 'bot', 'system'].includes(r['authorKind'] as string)) return;
     result.push({ id: (r['id'] as string).slice(0, 256), sequence: r['sequence'] as number,
+      isSelf: r['isSelf'] === true, kind: r['kind'] as string,
+      replyCount: typeof r['replyCount'] === 'number' ? r['replyCount'] as number : 0,
       card: r['deleted'] === true ? undefined : raw as HostCard,
       serverSequence: typeof r['serverSequence'] === 'string' ? r['serverSequence'] as string : undefined,
       locked: r['locked'] === true, canLock: r['canLock'] === true && data?.['supportsTopicLock'] === true
@@ -133,10 +135,10 @@ export class ChatResourceStore {
   }
   /** Exact original Mobile resource send body, persisted with its clientId before
    * invoking. onEnqueued transfers only that snapshot, independently of RPC result. */
-  send(text: string, botIds: string[], clientId: string, attachments: RemoteSerializedAttachment[] = [], onEnqueued: (() => void) | null = null): Promise<void> {
-    return chatSendActivity.track(this.sendDraft(text, botIds, clientId, attachments, onEnqueued));
+  send(text: string, botIds: string[], clientId: string, attachments: RemoteSerializedAttachment[] = [], onEnqueued: (() => void) | null = null, quoteId: string = ''): Promise<void> {
+    return chatSendActivity.track(this.sendDraft(text, botIds, clientId, attachments, onEnqueued, quoteId));
   }
-  private async sendDraft(text: string, botIds: string[], clientId: string, attachments: RemoteSerializedAttachment[] = [], onEnqueued: (() => void) | null = null): Promise<void> {
+  private async sendDraft(text: string, botIds: string[], clientId: string, attachments: RemoteSerializedAttachment[], onEnqueued: (() => void) | null, quoteId: string): Promise<void> {
     if (!this.resource || !clientId || (!text.trim() && !attachments.length) || this.pending.length >= 100 || this.disposed) throw new Error('CHAT_NOT_READY');
     if (this.pending.some((p: ChatHostPending): boolean => p.clientId === clientId)) throw new Error('CHAT_OPERATION_EXISTS');
     if (attachments.length) {
@@ -146,6 +148,7 @@ export class ChatResourceStore {
     }
     const mentions: Record<string, Object> = {}; mentions['all'] = false; mentions['botIds'] = botIds.slice();
     const input: Record<string, Object> = {}; input['text'] = text; input['clientId'] = clientId; input['mentions'] = mentions; if (attachments.length) input['attachments'] = attachments;
+    if (quoteId) input['quote'] = { 'messageId': quoteId } as Record<string, Object>;
     const row: ChatHostPending = { owner: this.owner, deviceId: this.adapter.deviceId, groupId: this.groupId, clientId,
       input: JSON.parse(JSON.stringify(input)) as Record<string, Object>, state: 'queued', error: '' };
     this.enqueuing.add(clientId); this.pending.push(row);

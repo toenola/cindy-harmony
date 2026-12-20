@@ -17,6 +17,7 @@ import { describe, expect, it } from '@ohos/hypium';
 import { ChatStore } from '../main/ets/core/chat/ChatStore';
 import { homeGroups } from '../main/ets/core/chat/HomeGroupRows';
 import { ChatServerApi } from '../main/ets/core/chat/ChatServerApi';
+import { chatContinuesAuthor, chatInsertMention, chatMentionQuery } from '../main/ets/core/chat/ChatTimelinePresentation';
 import { ChatActor, ChatDelta, ChatMe, ChatHttpError, ChatDeltaBatch, ChatPending, ChatOutboxStorage, ChatSnapshot, ChatMessage, ChatSendBody, compareChatSequence } from '../main/ets/core/chat/ChatModels';
 
 // Unit tier. Exercise the production Store/API boundary, no timers, disk or sockets.
@@ -341,6 +342,39 @@ export default function chatStoreTests(): void {
       const tail = message(); tail.id = ROOM; tail.seq = '90071992547409930002'; store.page?.messages.push(tail);
       await store.markRead([ROOM], true, true); expect(writes.length).assertEqual(2);
       expect(store.mentionUnread(SELF)).assertTrue();
+    });
+    it('batches unread personal mentions without marking the group timeline read', 0, async () => {
+      const first = message(), second = message(); second.id = SELF; second.seq = '20';
+      const writes: string[] = [];
+      const api = new ChatServerApi(async (path: string, method: string, body?: Object): Promise<Object> => {
+        if (method === 'POST') { writes.push(path + JSON.stringify(body)); return true; }
+        if (path.endsWith('/snapshot')) return snapshot();
+        if (path.includes('/mentions?')) return { 'messages': [first, second], 'hasMore': false } as Record<string, Object>;
+        return [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); store.me = identity();
+      store.me.capabilities = { 'personalMask': 1 };
+      await store.open(ROOM); await store.loadMentions();
+      expect(store.unreadMentionCount()).assertEqual(2);
+      await store.markLoadedMentionsRead('mark-all');
+      expect(writes.length).assertEqual(1);
+      expect(writes[0].includes('/mentions/read')).assertTrue();
+      expect(writes[0].includes(MESSAGE) && writes[0].includes(SELF)).assertTrue();
+      expect(store.unreadMentionCount()).assertEqual(0);
+    });
+    it('splits author groups at midnight and at the iOS grouping window', 0, () => {
+      const at = new Date(2026, 11, 20, 12, 0).getTime();
+      const midnight = new Date(2026, 11, 21).getTime();
+      expect(chatContinuesAuthor('a', 'a', at, at + 299_999)).assertTrue();
+      expect(chatContinuesAuthor('a', 'a', at, at + 300_000)).assertFalse();
+      expect(chatContinuesAuthor('a', 'b', at, at)).assertFalse();
+      expect(chatContinuesAuthor('a', 'a', midnight - 1, midnight)).assertFalse();
+    });
+    it('replaces an active mention prefix while preserving typed text and ignoring emails', 0, () => {
+      expect(chatMentionQuery('你好 @小')).assertEqual('小');
+      expect(chatInsertMention('你好 @小', '@小林')).assertEqual('你好 @小林 ');
+      expect(chatMentionQuery('name@example')).assertUndefined();
+      expect(chatInsertMention('你好', '@小林')).assertEqual('你好 @小林 ');
     });
     it('resumes_room_read_only_for_a_new_tail_after_personal_location', 0, async () => {
       const first = message(); first.seq = '1'; let reads = 0;

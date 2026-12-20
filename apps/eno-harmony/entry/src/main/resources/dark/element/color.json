@@ -1,5 +1,6 @@
 {
   "color": [
+    {"name": "group_quote_fill", "value": "#0FFFFFFF"},
     {
       "name": "status_friendly_positive",
       "value": "#56B4E9"

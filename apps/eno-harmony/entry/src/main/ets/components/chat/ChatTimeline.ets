@@ -1,5 +1,17 @@
+import { ChatHostAttachmentRow } from './ChatHostAttachmentRow';
+import { ChatHostAttachment, ChatHostThumbnailQueue } from '../../core/chat/ChatHostMedia';
+import { attachmentPreviewKind } from '../../core/chat/groupCards';
+import { GROUP_IMAGE_TILE_NARROW, GROUP_IMAGE_TILE_WIDE, GROUP_IMAGE_TILE_SINGLE } from '../common/UiSurfaceTokens';
+import { chatContinuesAuthor, chatSameDay } from '../../core/chat/ChatTimelinePresentation';
+import { localDateLabel } from '../../core/HarmonyStrings';
+import { pasteboard } from '@kit.BasicServicesKit';
+import { TeammateAvatar } from '../TeammateAvatar';
+import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
+import { UI_FONT_CAPTION, UI_SPACE_SECTION, UI_RADIUS_CONTROL } from '../UiKit';
+import { GROUP_AVATAR_SIZE, GROUP_AUTHOR_GAP, GROUP_QUOTE_DARK_OPACITY, GROUP_QUOTE_LIGHT_OPACITY,
+  GROUP_QUOTE_MAX_WIDTH, GROUP_QUOTE_STRIPE, GROUP_QUOTE_TRIGGER, GROUP_UNREAD_LINE_OPACITY } from '../common/UiSurfaceTokens';
 import { ChatReactionBar } from './ChatReactions';
-import { UiActionButton, UiActionKind } from '../common/UiActions';
+import { UiActionButton, UiActionKind, UiIconButton } from '../common/UiActions';
 import { bubbleColors } from '../../core/settings/UserBubble';
 import { BubbleColors } from '../../core/settings/display';
 import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
@@ -10,7 +22,6 @@ import { CHAT_BROADCAST_DARK_OPACITY, SURFACE_SELECTED_OPACITY, UI_RADIUS_XS } f
 import { brandOverlay, UiCardSurface } from '../common/UiSurfaceModifiers';
 import { chatCards, ChatCardView } from '../../core/chat/ChatCards';
 import { ChatMessage, ChatMember, ChatBlock, ChatReaction, chatMessageText } from '../../core/chat/ChatModels';
-import { chatQuotePreview } from '../../core/chat/ChatQuote';
 import { chatActionStrings } from '../../core/chat/ChatStrings';
 import { ChatStrings } from '../../core/chat/ChatStrings';
 
@@ -33,8 +44,21 @@ export struct ChatTimeline {
   @Prop canReact: boolean = true;
   @Prop interactive: boolean = true;
   @Prop allowTopics: boolean = true;
+  @Prop roomId: string = '';
+  @Prop foreground: boolean = true;
+  @State private wideTimeline: boolean = false;
+  thumbnailQueue: ChatHostThumbnailQueue | null = null;
+  onGallery: (ids: string[], index: number) => void = () => {};
+  @Prop firstUnreadId: string = '';
   @Prop initialIndex: number = 0;
   @Prop @Watch('locate') targetMessage: string = '';
+  @Prop @Watch('jumpLatest') scrollToLatestRevision: number = 0;
+  private jumpLatest(): void {
+    if (this.messages.length) this.scroller.scrollToIndex(this.messages.length - 1, false, ScrollAlign.END);
+  }
+  @State private selectedMessage: string = '';
+  canDelete: (message: ChatMessage) => boolean = () => false;
+  onDelete: (message: ChatMessage) => void = () => {};
   private scroller: Scroller = new Scroller();
   private visible: Set<string> = new Set();
   onCard: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
@@ -60,14 +84,133 @@ export struct ChatTimeline {
   onMedia: (id: string) => void = (_id: string): void => {};
   onDetails: (id: string, emoji: string) => void = (): void => {};
   onReact: (message: ChatMessage, reaction: ChatReaction) => void = (_m: ChatMessage, _r: ChatReaction): void => {};
+  private isOwn(message: ChatMessage): boolean { return !!this.viewerId && this.viewerId === message.authorId; }
+
+  private avatar(message: ChatMessage): TeammateRosterEntry {
+    const entry = new TeammateRosterEntry();
+    entry.avatarFallback = Array.from(this.author(message))[0] ?? '';
+    const picture = this.members.find((member: ChatMember): boolean => member.id === message.authorId)?.avatar ?? '';
+    if (/^https:\/\//i.test(picture)) { entry.avatarKind = 'image'; entry.avatarValue = picture; }
+    return entry;
+  }
+
+  private continued(message: ChatMessage, index: number): boolean {
+    const previous = this.messages[index - 1];
+    if (!previous || message.id === this.firstUnreadId || message.origin === 'system' || previous.origin === 'system' ||
+      previous.replyCount || previous.reactions?.length || message.content.some((block: ChatBlock): boolean => block.namespace === 'cindy.quote')) return false;
+    const at = Date.parse(message.createdAt), before = Date.parse(previous.createdAt);
+    if (this.isOwn(message)) return this.isOwn(previous) && Math.floor(at / 60_000) === Math.floor(before / 60_000);
+    return chatContinuesAuthor(previous.authorId, message.authorId, before, at);
+  }
+
+  private time(message: ChatMessage): string {
+    return message.createdAt ? new Intl.DateTimeFormat(this.locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(message.createdAt)) : '';
+  }
+
+  private copy(text: string): void {
+    void pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
+  }
+
+  @Builder
+  authorMenu(message: ChatMessage) {
+    Menu() {
+      MenuItem({ content: '@' + this.author(message) }).onClick((): void => this.onMention(message))
+      MenuItem({ content: $r('app.string.v132_source_copy_id') }).onClick((): void => this.copy(this.author(message)))
+    }
+  }
+
+  private ownReaction(message: ChatMessage, emoji: string): ChatReaction {
+    return message.reactions?.find((reaction: ChatReaction): boolean => reaction.emoji === emoji) ?? { emoji: emoji, count: 0, me: false };
+  }
+
+  @Builder
+  quickReactions(message: ChatMessage) {
+    Row() {
+      ForEach(['👍', '❤️', '🎉', '👀', '✅', '🙏'], (emoji: string) => {
+        UiActionButton({ label: emoji, compact: true,
+          onAction: (): void => this.onReact(message, this.ownReaction(message, emoji)) })
+      }, (emoji: string): string => emoji)
+      UiIconButton({ glyph: $r('sys.symbol.plus'), label: chatActionStrings(this.locale).react,
+        onAction: (): void => this.onAddReaction(message) })
+    }
+  }
+
+  @Builder
+  messageMenu(message: ChatMessage) {
+    Menu() {
+      if (this.interactive && this.canReact && !message.deleted) {
+        MenuItem(this.quickReactions(message))
+      }
+      if (this.interactive && !message.deleted) { MenuItem({ content: chatActionStrings(this.locale).quote }).onClick((): void => this.onQuote(message)) }
+      if (this.allowTopics) {
+        MenuItem({ content: this.labels.topic }).onClick((): void => this.onTopic(message))
+      }
+      MenuItem({ content: $r('app.string.g1_copy_message') }).onClick((): void => this.copy(chatMessageText(message)))
+      MenuItem({ content: $r('app.string.g1_select_text') }).onClick((): void => { this.selectedMessage = message.id; })
+      if (this.canLock(message)) {
+        MenuItem({ content: message.locked ? $r('app.string.link162_unlockTopic') : $r('app.string.link162_lockTopic') })
+          .onClick((): void => this.toggleLock(message))
+      }
+      if (this.canDelete(message)) {
+        MenuItem({ content: $r('app.string.g1_delete_message') }).contentFontColor($r('app.color.danger'))
+          .onClick((): void => this.onDelete(message))
+      }
+    }
+  }
+
+  private imageBlocks(message: ChatMessage): ChatBlock[] {
+    return message.content.filter((block: ChatBlock): boolean => this.isImage(block));
+  }
+
+  private isImage(block: ChatBlock): boolean {
+    return this.interactive && block.type === 'media' && !!block.mediaId && attachmentPreviewKind(block.caption ?? '') === 'image';
+  }
+
+  private imageAttachment(block: ChatBlock): ChatHostAttachment {
+    return { id: block.mediaId ?? '', name: block.caption ?? '', category: 'image', mimeType: 'image/*',
+      size: 0, reference: block.mediaId ?? '', state: '', annotated: false };
+  }
+
+  @Builder
+  imageStrip(message: ChatMessage) {
+    Scroll() {
+      Row({ space: UI_SPACE_TIGHT }) {
+        ForEach(this.imageBlocks(message), (block: ChatBlock, index: number) => {
+          ChatHostAttachmentRow({ attachment: this.imageAttachment(block), deviceId: this.roomId, locale: this.locale,
+            tile: this.imageBlocks(message).length === 1 ? GROUP_IMAGE_TILE_SINGLE : this.wideTimeline ? GROUP_IMAGE_TILE_WIDE : GROUP_IMAGE_TILE_NARROW,
+            foreground: this.foreground, queue: this.thumbnailQueue,
+            onOpen: (): void => this.onGallery(this.imageBlocks(message).map((item: ChatBlock): string => item.mediaId ?? ''), index) })
+        }, (block: ChatBlock): string => block.mediaId ?? '')
+      }
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+  }
+
+  @Builder
+  quoteCard(block: ChatBlock) {
+    Row({ space: UI_SPACE_INLINE }) {
+      Row().width(GROUP_QUOTE_STRIPE).height(UI_TOUCH_TARGET_MIN)
+        .backgroundColor(brandOverlay(this.mode === 0 ? GROUP_QUOTE_DARK_OPACITY : GROUP_QUOTE_LIGHT_OPACITY))
+      Column({ space: UI_SPACE_TIGHT }) {
+        Text(String(block.data?.['authorName'] ?? '')).fontSize(UI_FONT_CAPTION).fontWeight(FontWeight.Medium).maxLines(1)
+        Text(String(block.data?.['excerpt'] ?? block.fallback ?? '')).fontSize(UI_FONT_CAPTION)
+          .fontColor($r('app.color.text_secondary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start).padding({ right: UI_SPACE_INLINE })
+    }.width('100%').constraintSize({ maxWidth: GROUP_QUOTE_MAX_WIDTH }).borderRadius(UI_RADIUS_CONTROL)
+      .clip(true).backgroundColor($r('app.color.group_quote_fill'))
+      .onClick((): void => {
+        const id = block.data?.['messageId'];
+        if (typeof id === 'string') this.onLocateQuote(id);
+      })
+  }
+
+  onLocateQuote: (id: string) => void = () => {};
+
   private segments(message: ChatMessage): ChatMentionSegment[] {
     if (message.deleted) return [{ text: this.labels.removed, tone: 'text' }];
     const result: ChatMentionSegment[] = [];
     message.content.forEach((block: ChatBlock, index: number) => {
-      if (index) result.push({ text: '\n', tone: 'text' });
-      if (block.namespace === 'cindy.quote') {
-        result.push({ text: chatQuotePreview(block, this.messages, this.labels.removed), tone: 'text' });
-      } else {
+      if (block.namespace !== 'cindy.quote' && block.type !== 'media') {
+        if (index && result.length) result.push({ text: '\n', tone: 'text' });
         const text = block.text ?? block.fallback ?? block.caption ?? '';
         if (this.interactive) result.push(...chatMentionSegments(text, message, this.members, this.viewerId));
         else result.push({ text, tone: 'text' });
@@ -77,12 +220,45 @@ export struct ChatTimeline {
   }
 
   build() {
-    List({ space: UI_SPACE_PAGE, scroller: this.scroller, initialIndex: this.targetIndex() >= 0 ? this.targetIndex() : this.initialIndex }) {
-      ForEach(this.messages, (message: ChatMessage) => {
+    List({ scroller: this.scroller, initialIndex: this.targetIndex() >= 0 ? this.targetIndex() : this.initialIndex }) {
+      ForEach(this.messages, (message: ChatMessage, index: number) => {
         ListItem() {
           Column({ space: UI_SPACE_INLINE }) {
-            Text(this.author(message)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-              .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.onMention(message)))
+          if (index > 0 && !chatSameDay(Date.parse(message.createdAt), Date.parse(this.messages[index - 1].createdAt))) {
+            Text(localDateLabel(Date.parse(message.createdAt))).fontSize(UI_FONT_CAPTION)
+              .fontColor($r('app.color.text_tertiary')).width('100%').textAlign(TextAlign.Center)
+          }
+          if (message.id === this.firstUnreadId) {
+            Row({ space: UI_SPACE_INLINE }) {
+              Divider().layoutWeight(1).color(brandOverlay(GROUP_UNREAD_LINE_OPACITY))
+              Text($r('app.string.g1_new_messages')).fontSize(UI_FONT_CAPTION).fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.accent'))
+              Divider().layoutWeight(1).color(brandOverlay(GROUP_UNREAD_LINE_OPACITY))
+            }.width('100%')
+          }
+          if (message.origin === 'system' || message.author.kind === 'system') {
+            Text(chatMessageText(message)).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
+              .width('100%').textAlign(TextAlign.Center)
+          } else {
+          Row({ space: GROUP_AUTHOR_GAP }) {
+            if (!this.isOwn(message)) {
+              if (this.continued(message, index)) { Blank().width(GROUP_AVATAR_SIZE) }
+              else {
+                TeammateAvatar({ teammate: this.avatar(message), diameter: GROUP_AVATAR_SIZE })
+                  .bindMenu(this.authorMenu(message))
+                  .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.onMention(message)))
+              }
+            }
+            Column({ space: UI_SPACE_INLINE }) {
+              if (!this.continued(message, index)) {
+                Row({ space: UI_SPACE_INLINE }) {
+                  if (!this.isOwn(message)) { Text(this.author(message)).fontSize(UI_FONT_SECONDARY).maxLines(1) }
+                  Text(this.time(message)).fontSize(UI_FONT_CAPTION)
+                }.height(GROUP_AVATAR_SIZE).alignItems(VerticalAlign.Center).foregroundColor($r('app.color.text_tertiary'))
+              }
+              Column({ space: UI_SPACE_INLINE }) {
+                ForEach(message.content.filter((block: ChatBlock): boolean => block.namespace === 'cindy.quote'),
+                  (block: ChatBlock) => { this.quoteCard(block) })
             Text() {
               ForEach(this.segments(message), (part: ChatMentionSegment) => {
                 if (part.tone === 'text') {
@@ -99,8 +275,8 @@ export struct ChatTimeline {
               })
             }.fontSize(readingFont(UI_FONT_BODY, this.readingSize))
               .fontColor(this.colorsFor(message)?.foreground ?? $r('app.color.text_primary'))
-              .backgroundColor(this.colorsFor(message)?.background ?? Color.Transparent)
-              .padding(this.colorsFor(message) ? UI_SPACE_GROUP : 0).borderRadius(UI_RADIUS_CONTENT).copyOption(CopyOptions.LocalDevice).width('100%')
+              .copyOption(CopyOptions.LocalDevice)
+              .selection(this.selectedMessage === message.id ? 0 : -1, this.selectedMessage === message.id ? chatMessageText(message).length : -1)
             if (!message.deleted) {
               ForEach(chatCards(message), (card: ChatCardView) => {
                 Column({ space: UI_SPACE_TIGHT }) {
@@ -109,41 +285,42 @@ export struct ChatTimeline {
                 }.width('100%').padding(UI_SPACE_GROUP).attributeModifier(new UiCardSurface(false, true))
                 .onClick((): void => this.onCard(message))
               }, (card: ChatCardView): string => card.key)
-              ForEach(message.content.filter((block: ChatBlock): boolean => block.type === 'media' && !!block.mediaId), (block: ChatBlock) => {
+              if (this.imageBlocks(message).length) { this.imageStrip(message) }
+              ForEach(message.content.filter((block: ChatBlock): boolean => block.type === 'media' && !!block.mediaId && !this.isImage(block)), (block: ChatBlock) => {
                 UiActionButton({ label: block.caption ?? this.labels.message, compact: true, kind: UiActionKind.Primary,
                   onAction: (): void => this.onMedia(block.mediaId ?? '') })
               }, (block: ChatBlock): string => block.mediaId ?? '')
+            }
+              }.alignItems(this.isOwn(message) ? HorizontalAlign.End : HorizontalAlign.Start)
+                .padding(this.isOwn(message) ? UI_SPACE_GROUP : 0)
+                .backgroundColor(this.isOwn(message) ? this.colorsFor(message)?.background ?? $r('app.color.bg_chip') : Color.Transparent)
+                .borderRadius(UI_RADIUS_CONTENT)
+                .bindContextMenu(this.messageMenu(message), ResponseType.LongPress, { preview: MenuPreviewMode.IMAGE })
+                .bindContextMenu(this.messageMenu(message), ResponseType.RightClick)
+                .parallelGesture(PanGesture({ direction: PanDirection.Left, distance: GROUP_QUOTE_TRIGGER })
+                  .onActionEnd((): void => { if (this.interactive && !message.deleted) this.onQuote(message); }))
+              if (message.replyCount && this.allowTopics && !message.deleted) {
+                UiActionButton({ label: this.labels.topic + ' · ' + String(message.replyCount), compact: true,
+                  onAction: (): void => this.onTopic(message) })
+              }
               if (message.reactions?.length && this.interactive) {
                 ChatReactionBar({ reactions: message.reactions,
                   onToggle: (reaction: ChatReaction) => { if (this.canReact) this.onReact(message, reaction); },
                   onDetails: (emoji: string) => this.onDetails(message.id, emoji) })
               }
-              if (this.interactive) { Flex({ wrap: FlexWrap.Wrap }) {
-                if (message.locked) {
-                  Text($r('app.string.link162_lockedBadge')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-                    .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
-                }
-                if (this.canLock(message)) {
-                  UiActionButton({ label: message.locked ? $r('app.string.link162_unlockTopic') : $r('app.string.link162_lockTopic'),
-                    compact: true, onAction: (): void => this.toggleLock(message) })
-                }
-                if (this.allowTopics) {
-                  UiActionButton({ label: `${this.labels.topic}${message.replyCount ? ` · ${message.replyCount}` : ''}`, compact: true,
-                    onAction: (): void => this.onTopic(message) })
-                }
-                UiActionButton({ label: chatActionStrings(this.locale).quote, compact: true, onAction: (): void => this.onQuote(message) })
-                if (this.canReact) {
-                  UiActionButton({ label: chatActionStrings(this.locale).react, compact: true, onAction: (): void => this.onAddReaction(message) })
-                }
-              }.width('100%') }
-            }
-          }.alignItems(HorizontalAlign.Start).width('100%').padding(UI_SPACE_GROUP)
-          .border({ width: this.targetMessage === message.id ? 1 : 0, color: $r('app.color.accent') })
-        }.onVisibleAreaChange([0, 0.5, 1], (visible: boolean, ratio: number): void => {
+            }.alignItems(this.isOwn(message) ? HorizontalAlign.End : HorizontalAlign.Start)
+              .layoutWeight(this.isOwn(message) ? 0 : 1)
+              .constraintSize({ maxWidth: this.isOwn(message) ? '82%' : '100%' })
+          }.alignItems(VerticalAlign.Top).justifyContent(this.isOwn(message) ? FlexAlign.End : FlexAlign.Start)
+            .width('100%').border({ width: this.targetMessage === message.id ? 1 : 0, color: $r('app.color.accent') })
+          }
+          }.width('100%')
+        }.padding({ top: index === 0 ? 0 : this.continued(message, index) ? UI_SPACE_INLINE : UI_SPACE_SECTION,
+          left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }).onVisibleAreaChange([0, 0.5, 1], (visible: boolean, ratio: number): void => {
           if (visible && ratio >= 0.5) this.visible.add(message.id); else this.visible.delete(message.id);
           this.onViewport(Array.from(this.visible), this.end >= this.messages.length - 1, this.first);
         })
-      }, (message: ChatMessage): string => JSON.stringify([message, this.memberRevision, this.canLock(message), this.author(message), this.viewerId, this.canReact, this.preference, this.mode, this.locale, this.targetMessage === message.id]))
+      }, (message: ChatMessage, index: number): string => JSON.stringify([message, this.memberRevision, this.canLock(message), this.author(message), this.viewerId, this.canReact, this.preference, this.mode, this.locale, this.targetMessage === message.id, this.continued(message, index), this.firstUnreadId === message.id]))
     }.onScrollIndex((start: number, end: number): void => { this.first = start; this.end = end; this.onViewport(Array.from(this.visible), end >= this.messages.length - 1, start); })
     .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
       const user = source === ScrollSource.DRAG || source === ScrollSource.SCROLL_BAR || source === ScrollSource.OTHER_USER_INPUT;
@@ -151,6 +328,7 @@ export struct ChatTimeline {
         this.onViewport(Array.from(this.visible), true, this.first);
       }
     })
-    .width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
+    .onAreaChange((_old: Area, area: Area): void => { this.wideTimeline = Number(area.width) >= 600; })
+    .width('100%').height('100%').backgroundColor($r('app.color.task_detail_surface'))
   }
 }

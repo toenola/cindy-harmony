@@ -109,3 +109,17 @@ export const HELLO_LOGO_COMPACT = 44;
 export const CHAT_REACTION_SIZE = 32;
 export const CHAT_REACTION_INSET = 10;
 export const CHAT_REACTION_BORDER_OPACITY = 0.5;
+
+export const GROUP_AVATAR_SIZE = 28;
+export const GROUP_HEADER_AVATAR_SIZE = 32;
+export const GROUP_AUTHOR_GAP = 10;
+export const GROUP_QUOTE_STRIPE = 3;
+export const GROUP_QUOTE_LIGHT_OPACITY = 0.40;
+export const GROUP_QUOTE_DARK_OPACITY = 0.55;
+export const GROUP_QUOTE_MAX_WIDTH = 560;
+export const GROUP_QUOTE_TRIGGER = 52;
+export const GROUP_UNREAD_LINE_OPACITY = 0.30;
+export const GROUP_IMAGE_TILE_NARROW = 96;
+export const GROUP_IMAGE_TILE_WIDE = 168;
+export const GROUP_IMAGE_TILE_SINGLE = 240;
+export const GROUP_HEADER_NOTIFICATION_DOT = 7;

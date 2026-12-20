@@ -1,3 +1,4 @@
+import { ComposerAttachmentActions } from '../components/ComposerAttachmentActions';
 import { TaskCenteredHeader } from './TaskCenteredHeader';
 import { DrawerGesture } from '../components/common/TaskDrawer';
 import { ComposerInputSession } from '../core/messages/ComposerInputSession';
@@ -11700,9 +11701,8 @@ export struct TaskPageContent {
             .onClick(() => this.addRecentSelection())
         }
 
-        this.contextActionRow($r('sys.symbol.picture'), '相册', '', () => this.pickImages())
-        Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })
-        this.contextActionRow($r('sys.symbol.doc'), '文件', 'PDF、Office 与文本文件', () => this.pickFiles())
+        ComposerAttachmentActions({ onPhotos: (): void => this.pickImages(), onCamera: (): void => this.takePhoto(),
+          onFiles: (): void => this.pickFiles() })
 
         if (this.planModeSupported) {
           Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: 64 })

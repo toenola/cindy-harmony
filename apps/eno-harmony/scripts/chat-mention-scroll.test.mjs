@@ -7,7 +7,7 @@ const source = name => readFileSync(new URL('../entry/src/main/ets/' + name + '.
 const timeline = source('components/chat/ChatTimeline')
 const store = source('core/chat/ChatStore')
 const resume = store.slice(store.indexOf('  resumeRoomReading('), store.indexOf('  async markRead('))
-const callback = timeline.slice(timeline.indexOf('.onWillScroll('), timeline.indexOf(".width('100%').height('100%').backgroundColor($r('app.color.bg_page'))"))
+const callback = timeline.slice(timeline.indexOf('.onWillScroll('), timeline.indexOf('.onAreaChange('))
 const Pane = Function('ScrollSource', stripTypeScriptTypes('class Pane { ' + resume + ' bind() { this' + callback + ' } }') + ';return Pane')({ DRAG: 0, SCROLL_BAR: 4, OTHER_USER_INPUT: 3, SCROLLER: 6 })
 test('only the first user drag after location rechecks an unchanged bottom viewport', () => {
   const calls = []
@@ -23,6 +23,41 @@ test('only the first user drag after location rechecks an unchanged bottom viewp
   assert.equal(pane.locatedTail, '')
   assert.equal(calls.length, 1)
 })
+
+test('back closes the group overlay before returning from a topic to its root in the group', async () => {
+  const workspace = source('pages/chat/ChatWorkspace');
+  const methods = workspace.slice(workspace.indexOf('  private closeMenu()'), workspace.indexOf('  private openMenu('));
+  const Group = Function(stripTypeScriptTypes('class Group {' + methods + '}') + ';return Group')();
+  const visits = [];
+  const page = { snapshot: { room: { id: 'group' } }, threadRootId: 'topic' };
+  const store = { page, closeTopics() { visits.push('close topics'); }, async open(room, topic = '') {
+    visits.push([room, topic]); this.page = { snapshot: page.snapshot, threadRootId: topic };
+  } };
+  let navigation;
+  const group = Object.assign(new Group(), { store, menu: 'topics', gallery: [], run(action) { navigation = action(); } });
+
+  assert.equal(group.handlePaneBack(), true);
+  assert.deepEqual(visits, ['close topics']);
+  assert.equal(group.handlePaneBack(), true);
+  await navigation;
+  assert.deepEqual(visits, ['close topics', ['group', '']]);
+  assert.equal(group.targetMessage, 'topic');
+  assert.equal(group.handlePaneBack(), false);
+});
+
+test('a local link closing leaves the open cloud room alone and reports a host disconnection', () => {
+  const panel = source('components/chat/ChatHomePanel');
+  const push = panel.slice(panel.indexOf('  private push('), panel.indexOf('  private async confirm('));
+  const Group = Function(stripTypeScriptTypes('class Group {' + push + '}') + ';return Group')();
+  const failures = [];
+  const group = Object.assign(new Group(), { alive: true, current: () => true, selectedDevice: 'pc', mode: 'cloud',
+    hostOpenFailed(error) { failures.push(error); } });
+  group.push('pc', 'link-closed');
+  assert.deepEqual(failures, []);
+  group.mode = 'host'; group.host = {}; group.activeHostDevice = 'pc';
+  group.push('pc', 'link-closed');
+  assert.deepEqual(failures, ['SOURCE_OFFLINE']);
+});
 
 test('opening a direct chat stops history pagination at the companion clear time', async () => {
   const methods = ['open','openRoomPage','applyClearBoundary','timelineMessages','loadOlder'].map(name => {
