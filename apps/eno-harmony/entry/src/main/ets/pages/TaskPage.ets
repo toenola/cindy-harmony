@@ -2457,10 +2457,10 @@ export struct TaskPageContent {
 
   private resumeResidentSession(): void {
     const generation = this.initialLoadGeneration;
-    AppServices.instance.messages.openSession(this.deviceId, this.sessionId).then((loaded: boolean) => {
+    AppServices.instance.messages.openSession(this.deviceId, this.sessionId).then(() => {
       if (generation !== this.initialLoadGeneration || !this.paneActive) return;
       this.sessionOpenResolved = true;
-      this.loadFailed = !loaded || AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
+      this.loadFailed = AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
       this.paneResumePending = false;
       this.refreshItems();
       if (this.sendTail.active) this.followLatestSoon();
@@ -2600,7 +2600,7 @@ export struct TaskPageContent {
       this.sessionOpenResolved = true;
       this.initialLoadResolved = true;
       this.showInitialSync = false;
-      this.loadFailed = !loaded || AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
+      this.loadFailed = AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
       this.refreshItems();
       if (loaded && !this.loadFailed && this.paneActive && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
         AppServices.instance.teammateRoster.noteVisible(this.deviceId, this.sessionId);

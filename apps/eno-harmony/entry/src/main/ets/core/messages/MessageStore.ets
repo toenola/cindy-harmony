@@ -1410,31 +1410,18 @@ export class MessageStore {
       this.notify();
       return false;
     }
+    const alreadyOpen = this.subscribed.get(sessionId) === deviceId;
     const lease = this.nextSessionLease(sessionId);
-    if (this.subscribed.get(sessionId) === deviceId) {
-      if (!this.subscriptionAckedSessions.has(sessionId)) this.subscribeOpenedSession(client, deviceId, sessionId, lease);
-      // 已打开：重新拉一次历史（重进页面恢复用）。
-      const loaded = await this.loadInitial(deviceId, sessionId, lease);
-      if (!this.sessionLeaseCurrent(sessionId, deviceId, lease)) return false;
-      if (loaded) this.scheduleHistoryHeal(deviceId, sessionId, true);
-      void this.refreshSessionRunningState(deviceId, sessionId, lease);
-      return loaded;
-    }
-    // 先确保控制链路（link-open），否则 subscribe / history 会挂起或失败。
-    if (this.linkOpener !== undefined) {
-      try {
-        await this.linkOpener(deviceId);
-      } catch (e) {
-        // link 失败不阻断历史加载尝试
-      }
-    }
-    if (this.sessionLeaseRevisions.get(sessionId) !== lease) return false;
     this.subscribed.set(sessionId, deviceId);
-    this.subscriptionAckedSessions.delete(sessionId);
-    const existingCoverage = this.historyCoverageBySession.get(sessionId);
-    if (existingCoverage !== undefined) existingCoverage.liveTailTrusted = false;
-    // 订阅实时流（并行，失败不阻塞历史）；与旧 unsubscribe 串行，快速重进不会丢订阅。
-    this.subscribeOpenedSession(client, deviceId, sessionId, lease);
+    const recovery = this.recoveryGeneration;
+    if (!alreadyOpen) {
+      this.subscriptionAckedSessions.delete(sessionId);
+      const coverage = this.historyCoverageBySession.get(sessionId);
+      if (coverage !== undefined) coverage.liveTailTrusted = false;
+      try { await this.linkOpener?.(deviceId); } catch (_) {}
+    }
+    if (recovery !== this.recoveryGeneration || !this.sessionLeaseCurrent(sessionId, deviceId, lease)) return false;
+    if (!this.subscriptionAckedSessions.has(sessionId)) this.subscribeOpenedSession(client, deviceId, sessionId, lease);
     const loaded = await this.loadInitial(deviceId, sessionId, lease);
     if (!this.sessionLeaseCurrent(sessionId, deviceId, lease)) return false;
     if (loaded) this.scheduleHistoryHeal(deviceId, sessionId, true);
@@ -1554,6 +1541,15 @@ export class MessageStore {
     }
   }
 
+  private syncDiagnosticTimes: Map<string, number> = new Map();
+
+  private recordRecovery(phase: string): void {
+    const now = Date.now(), previous = this.syncDiagnosticTimes.get(phase);
+    if (previous !== undefined && now - previous >= 0 && now - previous < 10_000) return;
+    this.syncDiagnosticTimes.set(phase, now);
+    hilog.info(DOMAIN, TAG, 'visible session recovery phase=%{public}s', phase);
+  }
+
   private async resubscribeAndHealOnce(deviceId: string, sessionId: string): Promise<void> {
     const client = this.client;
     if (!client) {
@@ -1568,10 +1564,15 @@ export class MessageStore {
     if (previousCoverage !== undefined) previousCoverage.liveTailTrusted = false;
     const current = (): boolean => recoveryGeneration === this.recoveryGeneration
       && this.sessionLeaseCurrent(sessionId, deviceId, lease);
+    this.recordRecovery('START');
     try {
       if (this.linkOpener !== undefined) await this.linkOpener(deviceId);
     } catch (e) {
-      if (current() && isTransientRemoteError(e as Error)) {
+      if (!current()) return;
+      this.recordRecovery('LINK_FAILED');
+      this.loadFailedBySession.set(sessionId, true);
+      this.notify();
+      if (isTransientRemoteError(e as Error)) {
         this.retrySubscription(deviceId, sessionId, lease);
         this.retryHistory(deviceId, sessionId, lease);
       }
@@ -1600,6 +1601,7 @@ export class MessageStore {
       this.historyRetries.cancel(sessionId);
       this.latestHistorySyncedLeases.set(sessionId, lease);
       this.loadFailedBySession.delete(sessionId);
+      this.recordRecovery('HISTORY_SYNCED');
       this.setOlderAvailability(
         sessionId, this.hasMoreAfterPage(sessionId, page, merged));
       this.notify();
@@ -1607,6 +1609,9 @@ export class MessageStore {
     } catch (e) {
       if (!current()) return;
       if ((e as Error).message !== 'History read superseded') {
+        this.recordRecovery('HISTORY_FAILED');
+        this.loadFailedBySession.set(sessionId, true);
+        this.notify();
         if (isTransientRemoteError(e as Error)) this.retryHistory(deviceId, sessionId, lease);
         return;
       }
