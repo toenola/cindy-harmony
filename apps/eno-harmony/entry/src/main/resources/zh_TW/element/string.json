@@ -1018,6 +1018,7 @@
     {"name": "composer_attachment_empty", "value": "無法加入空檔案"},
     {"name": "composer_attachment_read_failed", "value": "無法讀取檔案"},
     {"name": "composer_attachment_upload_failed", "value": "上傳失敗"},
+    {"name": "attachment_preview_truncated", "value": "文字預覽已截斷，可開啟完整檔案。"},
     {"name": "chat_attachment_too_large", "value": "檔案超過 100 MB"},
     {"name": "composer_attachment_too_large", "value": "檔案超過 30MB"},
     {"name": "composer_attachment_draft_interrupted", "value": "有附件未上傳完成，請重新加入。"},

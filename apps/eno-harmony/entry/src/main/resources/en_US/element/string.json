@@ -1018,6 +1018,7 @@
     {"name": "composer_attachment_empty", "value": "Empty files cannot be added"},
     {"name": "composer_attachment_read_failed", "value": "Unable to read the file"},
     {"name": "composer_attachment_upload_failed", "value": "Upload failed"},
+    {"name": "attachment_preview_truncated", "value": "Preview truncated. Open the full file for the rest."},
     {"name": "chat_attachment_too_large", "value": "File exceeds 100 MB"},
     {"name": "composer_attachment_too_large", "value": "File exceeds 30 MB"},
     {"name": "composer_attachment_draft_interrupted", "value": "Some attachments didn’t finish uploading. Add them again."},

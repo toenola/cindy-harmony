@@ -3008,6 +3008,7 @@
     {"name": "composer_attachment_empty", "value": "空卷不可附"},
     {"name": "composer_attachment_read_failed", "value": "檔案不可讀"},
     {"name": "composer_attachment_upload_failed", "value": "上傳未成"},
+    {"name": "attachment_preview_truncated", "value": "預覽從略，可啟全文。"},
     {"name": "chat_attachment_too_large", "value": "檔案逾 100 MB"},
     {"name": "composer_attachment_too_large", "value": "檔案逾 30 MB"},
     {

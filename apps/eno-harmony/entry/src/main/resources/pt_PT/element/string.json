@@ -5301,6 +5301,7 @@
     {"name": "composer_attachment_empty", "value": "Não é possível adicionar ficheiros vazios"},
     {"name": "composer_attachment_read_failed", "value": "Não foi possível ler o ficheiro"},
     {"name": "composer_attachment_upload_failed", "value": "Falha no envio"},
+    {"name": "attachment_preview_truncated", "value": "Pré-visualização truncada. Abra o ficheiro completo para ver o resto."},
     {"name": "chat_attachment_too_large", "value": "O ficheiro excede 100 MB"},
     {"name": "composer_attachment_too_large", "value": "O ficheiro excede 30 MB"},
     {

@@ -1,3 +1,4 @@
+import { limitTextAttachmentPreview, loadTextAttachmentPreview } from '../core/files/TextAttachmentPreview';
 import { DraftFileSource } from '../components/common/ComposerDraftFilePreview';
 import { FileMediaPlayer } from '../components/common/FileMediaPlayer';
 import { attachmentPreviewKind } from '../core/chat/groupCards';
@@ -114,7 +115,6 @@ import { WorkdirEntry, WorkdirRequest, workdirEntries, workdirName, workdirParen
 import { WorkdirBrowser } from './files/WorkdirBrowser';
 import { IncomingComposerIdleGate } from '../core/incoming-share/IncomingComposerIdleGate';
 import { HomeModulePanel, HomeModuleRequest } from '../components/HomeModulePanel';
-import { readFileBytes } from '../core/attachments/ImagePreprocess';
 import { IncomingComposerDelivery, IncomingComposerFile, incomingComposerReceipts } from '../core/incoming-share/IncomingComposerDraftBridge';
 import { IncomingShareDestination } from '../core/incoming-share/IncomingShareStore';
 import { IncomingComposerPagePort } from '../core/IncomingComposerPagePort';
@@ -1401,6 +1401,7 @@ export struct TaskPageContent {
   @State filePreviewDownloadRaw: string = '';
   @State filePreviewMimeType: string = '';
   @State filePreviewText: string = '';
+  @State private filePreviewTruncated: boolean = false;
   @State filePreviewImageUrl: string = '';
   @State filePreviewMediaUrl: string = '';
   @State filePreviewStatus: string = 'idle';
@@ -1967,6 +1968,7 @@ export struct TaskPageContent {
     this.filePreviewOpen = false;
     this.filePreviewStatus = 'idle';
     this.filePreviewText = '';
+    this.filePreviewTruncated = false;
     this.filePreviewImageUrl = '';
     this.filePreviewMediaUrl = '';
     this.filePreviewError = '';
@@ -2258,6 +2260,7 @@ export struct TaskPageContent {
     this.filePreviewOpen = false;
     this.filePreviewStatus = 'idle';
     this.filePreviewText = '';
+    this.filePreviewTruncated = false;
     this.filePreviewImageUrl = '';
     this.filePreviewMediaUrl = '';
     this.filePreviewError = '';
@@ -8951,6 +8954,10 @@ export struct TaskPageContent {
                 .objectFit(ImageFit.Contain)
                 .onError(() => { this.filePreviewImageUrl = ''; })
             } else {
+              if (this.filePreviewTruncated) {
+                Text($r('app.string.attachment_preview_truncated'))
+                  .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+              }
               Scroll() {
               Text(this.filePreviewText)
                 .fontSize(uiFontSize(13))
@@ -14644,6 +14651,7 @@ export struct TaskPageContent {
     this.filePreviewDownloadRaw = downloadableRaw;
     this.filePreviewMimeType = mimeType;
     this.filePreviewText = '';
+    this.filePreviewTruncated = false;
     this.filePreviewImageUrl = '';
     this.filePreviewMediaUrl = '';
     this.filePreviewError = '';
@@ -14664,15 +14672,18 @@ export struct TaskPageContent {
         if (generation !== this.filePreviewGeneration
           || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
         if (readBool(result, 'success', false) && typeof result['data'] === 'string') {
-          this.filePreviewText = result['data'] as string;
-          this.prepareSvgPreview();
+          const preview = limitTextAttachmentPreview(result['data'] as string);
+          this.filePreviewText = preview.text;
+          this.filePreviewTruncated = preview.truncated;
+          if (!preview.truncated) this.prepareSvgPreview();
           this.filePreviewStatus = 'ready';
           return;
         }
-        this.filePreviewError = readStr(result, 'error').length > 0
-          ? readStr(result, 'error') : '文件暂时无法读取';
-        this.filePreviewStatus = 'error';
-        return;
+        if (readStr(result, 'reason') !== 'oversize' && !readBool(result, 'transferRequired', false)) {
+          this.filePreviewError = readStr(result, 'error') || '文件暂时无法读取';
+          this.filePreviewStatus = 'error';
+          return;
+        }
       }
       // SSH 文件必须保留 sessionId / remoteHostId / workdir，让 Desktop 在远端主机
       // 上读取；绝不能把相同路径降级为 Desktop 本机文件。
@@ -14688,12 +14699,12 @@ export struct TaskPageContent {
         this.filePreviewStatus = 'ready';
         return;
       }
-      const bytes = url.startsWith('file://') ? await readFileBytes(url) : await new HarmonyHttp().downloadBytes(url);
+      const preview = await loadTextAttachmentPreview(url);
       if (generation !== this.filePreviewGeneration
         || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
-      if (bytes.byteLength > 4 * 1024 * 1024) throw new Error('文件超过 4MB，请使用分享打开');
-      this.filePreviewText = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(bytes));
-      this.prepareSvgPreview();
+      this.filePreviewText = preview.text;
+      this.filePreviewTruncated = preview.truncated;
+      if (!preview.truncated) this.prepareSvgPreview();
       this.filePreviewStatus = 'ready';
     } catch (e) {
       if (generation !== this.filePreviewGeneration
@@ -14708,6 +14719,7 @@ export struct TaskPageContent {
     this.filePreviewOpen = false;
     this.filePreviewStatus = 'idle';
     this.filePreviewText = '';
+    this.filePreviewTruncated = false;
     this.filePreviewImageUrl = '';
     this.filePreviewMediaUrl = '';
     this.filePreviewError = '';

@@ -5301,6 +5301,7 @@
     {"name": "composer_attachment_empty", "value": "空卷不可附"},
     {"name": "composer_attachment_read_failed", "value": "文件不可读"},
     {"name": "composer_attachment_upload_failed", "value": "上传未成"},
+    {"name": "attachment_preview_truncated", "value": "预览从略，可启全文。"},
     {"name": "chat_attachment_too_large", "value": "文件逾 100 MB"},
     {"name": "composer_attachment_too_large", "value": "文件逾 30 MB"},
     {

@@ -1,11 +1,10 @@
 import { common } from '@kit.AbilityKit';
-import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import { presignGet } from '../../core/attachments/AttachmentUpload';
 import { parseAttachmentOssRef } from '../../core/attachments/AttachmentOssRef';
 import { ComposerFile } from '../../core/attachments/ComposerAttachmentItems';
-import { readFileBytes } from '../../core/attachments/ImagePreprocess';
-import { COMPOSER_FILE_TOO_LARGE, attachmentSizeLabel } from '../../core/attachments/ComposerFileCandidate';
+import { loadTextAttachmentPreview } from '../../core/files/TextAttachmentPreview';
+import { attachmentSizeLabel } from '../../core/attachments/ComposerFileCandidate';
 import { AppServices } from '../../core/AppServices';
 import { RelayRoute } from '../../core/device-link/RelayRoute';
 import { isTextFileReference } from '../../core/files/FileReference';
@@ -14,8 +13,6 @@ import { attachmentPreviewKind } from '../../core/chat/groupCards';
 import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../UiKit';
 import { UiSheetActionRow, uiToast } from './UiOverlay';
 import { FileMediaPlayer } from './FileMediaPlayer';
-
-const MAX_TEXT_PREVIEW_BYTES = 4 * 1024 * 1024;
 
 export interface DraftFileSource {
   url: string;
@@ -32,6 +29,7 @@ export struct ComposerDraftFilePreview {
   @State private saving: boolean = false;
   @State private media: string = '';
   @State private text: string = '';
+  @State private truncated: boolean = false;
   @State private fileBytes: number = 0;
   private handle?: fileIo.File;
   private alive: boolean = false;
@@ -86,25 +84,18 @@ export struct ComposerDraftFilePreview {
         } else {
           this.media = source.url;
         }
-      } else if (isTextFileReference(this.file.name) && source.size > 0 && source.size <= MAX_TEXT_PREVIEW_BYTES) {
-        await this.loadText(source);
+      } else if (isTextFileReference(this.file.name)) {
+        const preview = await loadTextAttachmentPreview(source.url);
+        if (this.current()) {
+          this.text = preview.text;
+          this.truncated = preview.truncated;
+        }
       }
     } catch (_) {
       if (this.current()) this.failed = true;
     } finally {
       if (this.current()) this.loading = false;
     }
-  }
-
-  private async loadText(source: DraftFileSource): Promise<void> {
-    const download = new WorkdirDownload(this.context());
-    try {
-      if (!this.file.pickerUri) await download.receive(source.url, (): boolean => this.current(), (): void => {});
-      if (!this.current()) return;
-      const bytes = await readFileBytes(this.file.pickerUri || download.path,
-        (size: number): string => size > MAX_TEXT_PREVIEW_BYTES ? COMPOSER_FILE_TOO_LARGE : '');
-      if (this.current()) this.text = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(bytes));
-    } finally { download.state.finish(); }
   }
 
   private async save(): Promise<void> {
@@ -133,6 +124,9 @@ export struct ComposerDraftFilePreview {
       } else if (this.media) {
         Column() { FileMediaPlayer({ source: this.media }) }.layoutWeight(1).width('100%')
       } else if (this.text) {
+        if (this.truncated) {
+          Text($r('app.string.attachment_preview_truncated')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        }
         Scroll() { Text(this.text).fontSize(UI_FONT_BODY).width('100%').copyOption(CopyOptions.LocalDevice) }
           .layoutWeight(1).width('100%')
       } else {
