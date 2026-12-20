@@ -258,7 +258,7 @@ test('drawer groups and partners share a row with the host, preview and group at
     deck.drawerCompanionEntry(updated.key());
   }
   assert.deepEqual(rows.slice(-3).map(row => row.preview), [
-    'app.string.v165_group_no_messages', 'app.string.v165_group_no_messages', 'app.string.v165_group_preview_unavailable',
+    '', 'app.string.v165_group_no_messages', 'app.string.v165_group_preview_unavailable',
   ]);
   const cachedDisk = new Map();
   const write = Promise.withResolvers();

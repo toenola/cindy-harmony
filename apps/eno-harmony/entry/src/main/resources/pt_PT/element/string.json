@@ -2,6 +2,7 @@
   "string": [
     {"name": "v165_group_no_messages", "value": "Ainda não há mensagens"},
     {"name": "v165_group_preview_unavailable", "value": "Pré-visualização indisponível"},
+    {"name": "v165_group_untitled_attachment", "value": "Anexo"},
     {"name": "v165_partners_and_groups", "value": "Companheiros e conversas de grupo"},
     {"name": "v163_switch_panel", "value": "Mudar de painel"},
     {"name": "v163_panel", "value": "Painel lateral"},

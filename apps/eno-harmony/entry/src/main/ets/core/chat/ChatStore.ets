@@ -81,7 +81,12 @@ export class ChatStore {
   readonly owner: string;
   private api: ChatServerApi;
   private storage: ChatOutboxStorage;
-  constructor(owner: string, api: ChatServerApi, storage: ChatOutboxStorage) { this.owner = owner; this.api = api; this.storage = storage;}
+  private readonly attachmentLabel: () => string;
+  constructor(owner: string, api: ChatServerApi, storage: ChatOutboxStorage,
+    attachmentLabel: () => string = (): string => 'Attachment') {
+    this.owner = owner; this.api = api; this.storage = storage;
+    this.attachmentLabel = attachmentLabel;
+  }
   onChanged(listener: () => void): () => void {
     this.listeners.push(listener);
     return (): void => { this.listeners = this.listeners.filter((l: () => void): boolean => l !== listener); };
@@ -126,7 +131,7 @@ export class ChatStore {
     }); this.notify();
   }
   private acceptSummary(snapshot: ChatSnapshot): void {
-    if (!this.me) return; const summary = chatConversationSummary(snapshot, this.me.actor.id);
+    if (!this.me) return; const summary = chatConversationSummary(snapshot, this.me.actor.id, this.attachmentLabel);
     const listed = this.rooms.find((r: ChatRoom): boolean => r.id === snapshot.room.id);
     summary.head = listed?.head ?? String(listed?.revision ?? snapshot.room.revision);
     this.summaries = this.summaries.filter((r: ChatConversationSummary): boolean => r.roomId !== summary.roomId).concat([summary]);
@@ -138,7 +143,7 @@ export class ChatStore {
     const g = this.generation;
     const run = async (): Promise<void> => {
       while (this.summaryRequested.size && this.current(g)) {
-        const batch = Array.from(this.summaryRequested).slice(0, 4); batch.forEach((id: string): void => { this.summaryRequested.delete(id); });
+        const batch = Array.from(this.summaryRequested).slice(0, 4);
         await Promise.all(batch.map(async (id: string): Promise<void> => {
           const room = this.rooms.find((r: ChatRoom): boolean => r.id === id);
           const prior = this.summaries.find((r: ChatConversationSummary): boolean => r.roomId === id);
@@ -150,6 +155,7 @@ export class ChatStore {
             if (this.current(g)) this.summaryFailures.add(id);
           }
         }));
+        batch.forEach((id: string): void => { this.summaryRequested.delete(id); });
         if (this.current(g)) this.notify();
       }
     };
@@ -250,7 +256,8 @@ export class ChatStore {
         const value = this.roster; const snapshot: ChatCachedRoster = { rooms: this.rooms, actors: this.actors, me };
         this.rosterWrites = value.write(this.owner, snapshot); await this.rosterWrites;
       }
-      await this.loadSummaries(this.rooms.slice(0, 20).map((r: ChatRoom): string => r.id));
+      await this.loadSummaries(rows.filter((room: ChatRoom): boolean => !room.archived && !room.dissolved_at)
+        .map((room: ChatRoom): string => room.id));
     });
   }
   async loadMoreConversations(): Promise<void> {
@@ -260,7 +267,10 @@ export class ChatStore {
       const g = this.generation, rows = await this.api.list(after);
       if (!this.current(g)) return;
       const known = new Set(this.rooms.map((r: ChatRoom): string => r.id));
-      this.rooms = this.rooms.concat(rows.filter((r: ChatRoom): boolean => !known.has(r.id))); this.notify();
+      const added = rows.filter((room: ChatRoom): boolean => !known.has(room.id));
+      this.rooms = this.rooms.concat(added); this.notify();
+      await this.loadSummaries(added.filter((room: ChatRoom): boolean => !room.archived && !room.dissolved_at)
+        .map((room: ChatRoom): string => room.id));
     });
   }
   closePage():void{this.clearPanels();this.navigation++;this.page=null;this.loading=false;this.notify();}

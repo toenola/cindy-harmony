@@ -1,9 +1,9 @@
 import { TeammateRosterEntry } from '../tasks/TeammateRoster';
 import { markdownPlainText } from '../messages/MarkdownParser';
-import { chatDisplayName, ChatSnapshot, ChatMessage, ChatMember, ChatRead, chatMessageText, compareChatSequence } from './ChatModels';
+import { chatDisplayName, ChatSnapshot, ChatBlock, ChatMessage, ChatMember, ChatRead, chatMessageText, compareChatSequence } from './ChatModels';
 import { botGroupListTaskTitle, isBotGroupListMessage, readBotGroupAssistantNotice, isBotGroupAssistantNoticeHidden } from './groupCards';
 export interface ChatConversationSummary { roomId: string; text: string; unread: number; mentioned: boolean; timestamp: number; avatars: string[]; members?: TeammateRosterEntry[]; head: string }
-export function chatConversationSummary(snapshot: ChatSnapshot, self: string): ChatConversationSummary {
+export function chatConversationSummary(snapshot: ChatSnapshot, self: string, attachmentLabel: () => string): ChatConversationSummary {
   const group = snapshot.room.kind === 'group';
   const shown = group ? snapshot.messages.filter((message: ChatMessage): boolean => {
     const notice = readBotGroupAssistantNotice(message);
@@ -20,10 +20,16 @@ export function chatConversationSummary(snapshot: ChatSnapshot, self: string): C
     .sort((a: ChatMessage, b: ChatMessage): number => compareChatSequence(b.seq, a.seq))[0];
   let text = '';
   if (latest) {
-    const raw = chatMessageText(latest);
-    const body = group ? markdownPlainText(raw.trim() || botGroupListTaskTitle(latest) || '').replace(/\s+/g, ' ').trim() : raw;
+    let body = chatMessageText(latest);
+    if (group) {
+      const words = latest.content.filter((block: ChatBlock): boolean => block.type !== 'media')
+        .map((block: ChatBlock): string => block.text ?? block.fallback ?? '').join('\n').trim();
+      const raw = words || botGroupListTaskTitle(latest) || latest.content.filter((block: ChatBlock): boolean => block.type === 'media')
+        .map((block: ChatBlock): string => block.caption?.trim() || attachmentLabel()).join(', ');
+      body = markdownPlainText(raw).replace(/\s+/g, ' ').trim();
+    }
     const name = chatDisplayName(snapshot, latest.authorId, latest.author.name);
-    text = `${name}: ${body}`.slice(0, 160);
+    text = group && !body ? '' : `${name}: ${body}`.slice(0, 160);
   }
   const muted = main?.muted || snapshot.room.archived || !!snapshot.room.dissolved_at;
   return { roomId: snapshot.room.id, text,

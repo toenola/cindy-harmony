@@ -28,7 +28,11 @@ export class CloudChatRuntime {
   private pending: Promise<ChatStore> | null = null;
   private closeTail: Promise<void> = Promise.resolve();
   private listeners: Set<() => void> = new Set();
-  constructor(auth: AuthStore, storage: SecureStore) { this.auth = auth; this.storage = storage; }
+  private readonly attachmentLabel: () => string;
+  constructor(auth: AuthStore, storage: SecureStore, attachmentLabel: () => string) {
+    this.auth = auth; this.storage = storage;
+    this.attachmentLabel = attachmentLabel;
+  }
   onChanged(listener: () => void): () => void {
     this.listeners.add(listener);
     return (): void => { this.listeners.delete(listener); };
@@ -75,7 +79,7 @@ export class CloudChatRuntime {
     await this.closeTail;
     if (!current()) throw new Error('OWNER_CHANGED');
     const api = new ChatServerApi(createChatAuthenticatedRequest(this.auth, AppConfig.chatApiBaseUrl, current));
-    const store = new ChatStore(owner, api, new ChatOutbox(this.storage));
+    const store = new ChatStore(owner, api, new ChatOutbox(this.storage), this.attachmentLabel);
     store.attachRoster(new ChatRosterPreferences(this.storage));
     store.attachHistory(new ChatHistory(owner, api, new ChatHistoryPreferences(this.storage), current,
       (): string => util.generateRandomUUID()));

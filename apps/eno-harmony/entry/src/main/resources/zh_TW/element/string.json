@@ -2,6 +2,7 @@
   "string": [
     {"name": "v165_group_no_messages", "value": "還沒有訊息"},
     {"name": "v165_group_preview_unavailable", "value": "暫時無法讀取訊息預覽"},
+    {"name": "v165_group_untitled_attachment", "value": "附件"},
     {"name": "v163_switch_panel", "value": "切換面板"},
     {"name": "v163_panel", "value": "側邊面板"},
     {"name": "v162_push_key", "value": "推播服務公鑰"},

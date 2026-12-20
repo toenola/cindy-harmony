@@ -757,6 +757,55 @@ export default function chatStoreTests(): void {
       expect(row.previewUnavailable).assertFalse();
       expect(row.unread).assertEqual(0);
     });
+    it('loads the twenty-first group on the same page in batches of four and reuses the matching heads', 0, async () => {
+      const snapshots = new Map<string, ChatSnapshot>();
+      for (let index = 0; index < 21; index++) {
+        const value = snapshot();
+        value.room.id = '00000000-0000-4000-8000-' + String(index + 10).padStart(12, '0');
+        snapshots.set(value.room.id, value);
+      }
+      const rooms = Array.from(snapshots.values()).map((value: ChatSnapshot) => value.room);
+      let inFlight = 0;
+      let maximum = 0;
+      let reads = 0;
+      const api = new ChatServerApi(async (path: string, _method: string): Promise<Object> => {
+        if (path === '/v1/me') return identity();
+        if (path.startsWith('/v1/conversations?')) return rooms;
+        if (path.endsWith('/snapshot')) {
+          reads++;
+          maximum = Math.max(maximum, ++inFlight);
+          await Promise.resolve();
+          inFlight--;
+          return snapshots.get(path.split('/')[3])!;
+        }
+        return [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage());
+      await store.loadConversations();
+      expect(store.summaries.some(summary => summary.roomId === rooms[20].id)).assertTrue();
+      expect(maximum).assertEqual(4);
+      await store.loadConversations();
+      expect(reads).assertEqual(21);
+    });
+    it('uses attachment captions and localized defaults only when the group message has no text', 0, async () => {
+      const group = snapshot();
+      const latest = message();
+      latest.content = [{ type: 'media', mediaId: ROOM, caption: ' example.png ' }, { type: 'media', mediaId: SELF }];
+      group.messages = [latest];
+      const api = new ChatServerApi(async (path: string, _method: string): Promise<Object> => {
+        if (path === '/v1/me') return identity();
+        if (path.startsWith('/v1/conversations?')) return [group.room];
+        if (path.endsWith('/snapshot')) return group;
+        return [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage(), (): string => '附件');
+      await store.loadConversations();
+      expect(store.summaries[0].text).assertEqual('self: example.png, 附件');
+      latest.content.unshift({ type: 'text', text: '**Review**' });
+      group.room.revision++;
+      await store.loadSummaries([ROOM]);
+      expect(store.summaries[0].text).assertEqual('self: Review');
+    });
     it('authoritative_invite_revocation_survives_public_share_cleanup_failure',0,async()=>{
       let posts=0,actor='';
       const api=new ChatServerApi(async(path:string,method:string,_body?:Object,asActor?:string):Promise<Object>=>{
