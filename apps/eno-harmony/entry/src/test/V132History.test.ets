@@ -510,6 +510,7 @@ export default function v132HistoryTests(): void {
         if (++linkCalls === 1) await oldLink.promise;
       });
       const pending = store.openSession('device', 'session');
+      await historySettle();
       store.setForeground(false);
       client.connectionStatus = 'connecting';
       store.invalidateOwnerLiveTailTrust();
@@ -524,6 +525,75 @@ export default function v132HistoryTests(): void {
       oldLink.resolve(historySuccess(true));
       expect(await pending).assertFalse();
       expect(client.subscriptionCount).assertEqual(1);
+      await store.closeSession('session', 'device');
+    });
+
+    it('resolves an interrupted empty initial load as failed when relay stays offline', 0, async () => {
+      const client = new LifecycleHistoryClient();
+      const store = new MessageStore();
+      store.attach(client);
+      const link = new HistoryDeferred();
+      store.setLinkOpener(async (): Promise<void> => { await link.promise; });
+      const opening = store.openSession('device', 'session');
+      await historySettle();
+      store.setForeground(false);
+      client.connectionStatus = 'connecting';
+      store.invalidateOwnerLiveTailTrust();
+      store.setForeground(true);
+      link.resolve(historySuccess(true));
+      expect(await opening).assertFalse();
+      expect(store.isSessionSyncing('device', 'session')).assertFalse();
+      expect(store.historySyncedForRead('device', 'session')).assertFalse();
+      expect(store.loadFailed('session', 'device')).assertTrue();
+      expect(store.getMessages('session', 'device').length).assertEqual(0);
+      await store.closeSession('session', 'device');
+    });
+
+    it('joins concurrent open and recovery without duplicating subscription or history', 0, async () => {
+      const client = new LifecycleHistoryClient();
+      const store = new MessageStore();
+      store.attach(client);
+      const link = new HistoryDeferred();
+      store.setLinkOpener(async (): Promise<void> => { await link.promise; });
+      client.page = projectedRows(['1']);
+      const opening = store.openSession('device', 'session');
+      const recovery = store.resubscribeAndHeal('device', 'session');
+      const secondOpen = store.openSession('device', 'session');
+      expect(store.isSessionSyncing('device', 'session')).assertTrue();
+      link.resolve(historySuccess(true));
+      expect(await opening).assertTrue();
+      expect(await secondOpen).assertTrue();
+      await recovery;
+      expect(client.subscriptionCount).assertEqual(1);
+      expect(client.calls.filter((call: DlInvokeOptions): boolean => call.channel === 'local-db:messages:view').length).assertEqual(1);
+      await store.closeSession('session', 'device');
+    });
+
+    it('leaves the empty initial load pending until its replacement reports failure', 0, async () => {
+      const client = new LifecycleHistoryClient();
+      const store = new MessageStore();
+      store.attach(client);
+      const oldLink = new HistoryDeferred(), newLink = new HistoryDeferred();
+      let first = true;
+      store.setLinkOpener(async (): Promise<void> => {
+        const link = first ? oldLink : newLink;
+        first = false;
+        await link.promise;
+      });
+      const opening = store.openSession('device', 'session');
+      await historySettle();
+      store.invalidateOwnerLiveTailTrust();
+      const recovery = store.resubscribeAndHeal('device', 'session');
+      const joinedOpen = store.openSession('device', 'session');
+      oldLink.reject(new Error('LINK_NOT_OPEN'));
+      expect(await opening).assertFalse();
+      expect(store.loadFailed('session', 'device')).assertFalse();
+      expect(store.isSessionSyncing('device', 'session')).assertTrue();
+      newLink.reject(new Error('PERMISSION_DENIED'));
+      await recovery;
+      expect(await joinedOpen).assertFalse();
+      expect(store.isSessionSyncing('device', 'session')).assertFalse();
+      expect(store.loadFailed('session', 'device')).assertTrue();
       await store.closeSession('session', 'device');
     });
 

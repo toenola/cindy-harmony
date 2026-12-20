@@ -2459,9 +2459,6 @@ export struct TaskPageContent {
     const generation = this.initialLoadGeneration;
     AppServices.instance.messages.openSession(this.deviceId, this.sessionId).then(() => {
       if (generation !== this.initialLoadGeneration || !this.paneActive) return;
-      this.sessionOpenResolved = true;
-      this.loadFailed = AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
-      this.paneResumePending = false;
       this.refreshItems();
       if (this.sendTail.active) this.followLatestSoon();
     });
@@ -2595,16 +2592,9 @@ export struct TaskPageContent {
         this.showInitialSync = true;
       }
     }, 200);
-    AppServices.instance.messages.openSession(this.deviceId, this.sessionId).then((loaded: boolean) => {
+    AppServices.instance.messages.openSession(this.deviceId, this.sessionId).then(() => {
       if (generation !== this.initialLoadGeneration) return;
-      this.sessionOpenResolved = true;
-      this.initialLoadResolved = true;
-      this.showInitialSync = false;
-      this.loadFailed = AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
       this.refreshItems();
-      if (loaded && !this.loadFailed && this.paneActive && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
-        AppServices.instance.teammateRoster.noteVisible(this.deviceId, this.sessionId);
-      }
     });
   }
 
@@ -5825,6 +5815,25 @@ export struct TaskPageContent {
     }, 0);
   }
 
+  private syncInitialHistoryState(): void {
+    const app = AppServices.instance;
+    this.loadFailed = app.messages.loadFailed(this.sessionId, this.deviceId);
+    if (!this.sessionSyncStarted || this.paneAccountEpoch !== app.auth.sessionEpoch) return;
+    const confirmed = app.messages.historySyncedForRead(this.deviceId, this.sessionId);
+    if (confirmed || this.loadFailed) {
+      const firstRead = confirmed && !this.sessionOpenResolved;
+      this.sessionOpenResolved = confirmed;
+      this.initialLoadResolved = true;
+      this.showInitialSync = false;
+      this.paneResumePending = false;
+      if (firstRead) app.teammateRoster.noteVisible(this.deviceId, this.sessionId);
+    } else if (app.messages.isSessionSyncing(this.deviceId, this.sessionId) && this.items.length === 0) {
+      if (this.initialLoadResolved) this.showInitialSync = true;
+      this.initialLoadResolved = false;
+      this.sessionOpenResolved = false;
+    }
+  }
+
   /** 历史 + 流式统一进入同一个渲染模型，并把会话是否正在流式传入聚合层。 */
   private refreshItems(): void {
     if (this.itemsRefreshScheduled) {
@@ -5841,7 +5850,7 @@ export struct TaskPageContent {
       AppServices.instance.messages.getMessagesWithStreaming(this.sessionId, this.deviceId));
     this.readingTail = taskReadingTail(source);
     if (this.readingPosition.target) this.readingPosition.unrestricted = true;
-    this.loadFailed = AppServices.instance.messages.loadFailed(this.sessionId, this.deviceId);
+    this.syncInitialHistoryState();
     const visible = this.readingPosition.visible(source, HISTORY_PAGE_LIMIT, this.sessionOpenResolved && !this.loadFailed);
     if (this.readingPosition.hidden > 0) this.hasOlderMessages = true;
     let messages = appendAutoResumePendingMessage(visible, projection.autoResumePending);

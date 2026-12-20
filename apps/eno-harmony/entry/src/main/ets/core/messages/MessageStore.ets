@@ -240,6 +240,11 @@ class HistoryRefreshOperation {
   requestedVersion: number = 1;
 }
 
+interface SessionSyncOperation {
+  key: string;
+  promise: Promise<boolean>;
+}
+
 /** 当前终止错误的落库身份（maker:event 的 persistId），用于错误条与历史行去重。 */
 export class TerminalErrorIdentity {
   clientId: string = '';
@@ -587,8 +592,7 @@ export class MessageStore {
   private sessionLeaseRevisions: Map<string, number> = new Map();
   /** 同一会话的 subscribe / unsubscribe 串行，避免快速重进时旧退订撤销新订阅。 */
   private subscriptionOperations: Map<string, Promise<void>> = new Map();
-  /** 同一会话的断线恢复 single-flight；新连接代次会主动清掉旧操作。 */
-  private resubscribeOperations: Map<string, Promise<void>> = new Map();
+  private sessionSyncOperations: Map<string, SessionSyncOperation> = new Map();
   /** 同一设备的 active 快照 single-flight；避免在线事件与设备刷新重复探针。 */
   private activeHydrationOperations: Map<string, Promise<void>> = new Map();
   /** 同一会话的运行态探针 single-flight。 */
@@ -741,7 +745,7 @@ export class MessageStore {
     this.historyHealGenerations.clear();
     this.sessionLeaseRevisions.clear();
     this.subscriptionOperations.clear();
-    this.resubscribeOperations.clear();
+    this.sessionSyncOperations.clear();
     this.activeHydrationOperations.clear();
     this.runningStateOperations.clear();
     this.deferredAuthoritativeEmptySessions.clear();
@@ -904,7 +908,7 @@ export class MessageStore {
     this.loadFailedBySession.delete(sessionId);
     this.consideredHistoryGaps.delete(sessionId);
     this.historyCoverageBySession.delete(sessionId);
-    this.resubscribeOperations.delete(sessionId);
+    this.sessionSyncOperations.delete(sessionId);
     this.runningStateOperations.delete(sessionId);
     this.bumpRunningStateRevision(sessionId);
     this.historyHealGenerations.set(sessionId,
@@ -1410,20 +1414,85 @@ export class MessageStore {
       this.notify();
       return false;
     }
+    const existing = this.currentSessionSync(deviceId, sessionId);
+    if (existing !== undefined) return await existing.promise;
     const alreadyOpen = this.subscribed.get(sessionId) === deviceId;
     const lease = this.nextSessionLease(sessionId);
     this.subscribed.set(sessionId, deviceId);
-    const recovery = this.recoveryGeneration;
-    if (!alreadyOpen) {
+    return await this.syncSession(deviceId, sessionId, lease, false, !alreadyOpen);
+  }
+
+  private sessionSyncKey(deviceId: string, sessionId: string): string {
+    return JSON.stringify([deviceId, this.recoveryGeneration, this.sessionLeaseRevisions.get(sessionId)]);
+  }
+
+  private currentSessionSync(deviceId: string, sessionId: string): SessionSyncOperation | undefined {
+    const operation = this.sessionSyncOperations.get(sessionId);
+    return operation?.key === this.sessionSyncKey(deviceId, sessionId) ? operation : undefined;
+  }
+
+  isSessionSyncing(deviceId: string, sessionId: string): boolean {
+    return this.currentSessionSync(deviceId, sessionId) !== undefined;
+  }
+
+  private async syncSession(deviceId: string, sessionId: string, lease: number, recover: boolean, openLink: boolean): Promise<boolean> {
+    const existing = this.currentSessionSync(deviceId, sessionId);
+    if (existing !== undefined) return await existing.promise;
+    const key = this.sessionSyncKey(deviceId, sessionId);
+    const current = (): boolean => this.sessionLeaseCurrent(sessionId, deviceId, lease) &&
+      key === this.sessionSyncKey(deviceId, sessionId);
+    const promise = Promise.resolve().then((): Promise<boolean> =>
+      this.syncSessionOnce(deviceId, sessionId, lease, recover, openLink, current));
+    const operation: SessionSyncOperation = { key, promise };
+    this.sessionSyncOperations.set(sessionId, operation);
+    this.loadFailedBySession.delete(sessionId);
+    this.notify(new Set<string>([sessionId]));
+    try {
+      const loaded = await promise;
+      if (!current() && this.isSessionOpen(sessionId, deviceId) && this.client?.getStatus(deviceId) !== 'online'
+        && !this.historySyncedForRead(deviceId, sessionId) && !this.isSessionSyncing(deviceId, sessionId)) {
+        this.loadFailedBySession.set(sessionId, true);
+        this.notify();
+      }
+      return loaded;
+    } finally {
+      if (this.sessionSyncOperations.get(sessionId) === operation) this.sessionSyncOperations.delete(sessionId);
+    }
+  }
+
+  private async syncSessionOnce(deviceId: string, sessionId: string, lease: number, recover: boolean, openLink: boolean,
+    current: () => boolean): Promise<boolean> {
+    const client = this.client;
+    if (!client || !current()) return false;
+    if (openLink) {
       this.subscriptionAckedSessions.delete(sessionId);
       const coverage = this.historyCoverageBySession.get(sessionId);
       if (coverage !== undefined) coverage.liveTailTrusted = false;
-      try { await this.linkOpener?.(deviceId); } catch (_) {}
     }
-    if (recovery !== this.recoveryGeneration || !this.sessionLeaseCurrent(sessionId, deviceId, lease)) return false;
+    if (recover) this.recordRecovery('START');
+    try {
+      if (openLink && this.linkOpener !== undefined) await this.linkOpener(deviceId);
+    } catch (e) {
+      if (!current()) return false;
+      if (recover) {
+        this.recordRecovery('LINK_FAILED');
+        this.loadFailedBySession.set(sessionId, true);
+        this.notify();
+        if (isTransientRemoteError(e as Error)) {
+          this.retrySubscription(deviceId, sessionId, lease);
+          this.retryHistory(deviceId, sessionId, lease);
+        }
+        return false;
+      }
+    }
+    if (!current()) return false;
     if (!this.subscriptionAckedSessions.has(sessionId)) this.subscribeOpenedSession(client, deviceId, sessionId, lease);
-    const loaded = await this.loadInitial(deviceId, sessionId, lease);
-    if (!this.sessionLeaseCurrent(sessionId, deviceId, lease)) return false;
+    if (recover) {
+      await this.healSessionHistory(deviceId, sessionId, lease, current);
+      return current() && this.historySyncedForRead(deviceId, sessionId) && !this.loadFailed(sessionId, deviceId);
+    }
+    const loaded = await this.loadInitial(deviceId, sessionId, lease, current);
+    if (!current()) return false;
     if (loaded) this.scheduleHistoryHeal(deviceId, sessionId, true);
     void this.refreshSessionRunningState(deviceId, sessionId, lease);
     return loaded;
@@ -1455,7 +1524,7 @@ export class MessageStore {
     this.persistSessionMessages(sessionId);
     // 让关闭前发出的运行探针失效；缓存中的 running 状态留给重进后的新探针裁定。
     this.bumpRunningStateRevision(sessionId);
-    this.resubscribeOperations.delete(sessionId);
+    this.sessionSyncOperations.delete(sessionId);
     this.runningStateOperations.delete(sessionId);
     this.clearGenerationMetrics(sessionId);
     this.historyHealGenerations.set(sessionId,
@@ -1525,20 +1594,8 @@ export class MessageStore {
    */
   async resubscribeAndHeal(deviceId: string, sessionId: string): Promise<void> {
     if (!this.foreground) return;
-    const existing = this.resubscribeOperations.get(sessionId);
-    if (existing !== undefined) {
-      await existing;
-      return;
-    }
-    const operation = this.resubscribeAndHealOnce(deviceId, sessionId);
-    this.resubscribeOperations.set(sessionId, operation);
-    try {
-      await operation;
-    } finally {
-      if (this.resubscribeOperations.get(sessionId) === operation) {
-        this.resubscribeOperations.delete(sessionId);
-      }
-    }
+    const lease = this.currentSessionLease(deviceId, sessionId);
+    if (lease >= 0) await this.syncSession(deviceId, sessionId, lease, true, true);
   }
 
   private syncDiagnosticTimes: Map<string, number> = new Map();
@@ -1548,39 +1605,6 @@ export class MessageStore {
     if (previous !== undefined && now - previous >= 0 && now - previous < 10_000) return;
     this.syncDiagnosticTimes.set(phase, now);
     hilog.info(DOMAIN, TAG, 'visible session recovery phase=%{public}s', phase);
-  }
-
-  private async resubscribeAndHealOnce(deviceId: string, sessionId: string): Promise<void> {
-    const client = this.client;
-    if (!client) {
-      return;
-    }
-    const recoveryGeneration = this.recoveryGeneration;
-    const lease = this.sessionLeaseRevisions.get(sessionId) ?? 0;
-    if (!this.sessionLeaseCurrent(sessionId, deviceId, lease)) return;
-    // relay 新连接后旧订阅失效，需重新 subscribe。
-    this.subscriptionAckedSessions.delete(sessionId);
-    const previousCoverage = this.historyCoverageBySession.get(sessionId);
-    if (previousCoverage !== undefined) previousCoverage.liveTailTrusted = false;
-    const current = (): boolean => recoveryGeneration === this.recoveryGeneration
-      && this.sessionLeaseCurrent(sessionId, deviceId, lease);
-    this.recordRecovery('START');
-    try {
-      if (this.linkOpener !== undefined) await this.linkOpener(deviceId);
-    } catch (e) {
-      if (!current()) return;
-      this.recordRecovery('LINK_FAILED');
-      this.loadFailedBySession.set(sessionId, true);
-      this.notify();
-      if (isTransientRemoteError(e as Error)) {
-        this.retrySubscription(deviceId, sessionId, lease);
-        this.retryHistory(deviceId, sessionId, lease);
-      }
-      return;
-    }
-    if (!current()) return;
-    this.subscribeOpenedSession(client, deviceId, sessionId, lease);
-    await this.healSessionHistory(deviceId, sessionId, lease, current);
   }
 
   private async healSessionHistory(deviceId: string, sessionId: string, lease: number, current: () => boolean): Promise<void> {
@@ -1742,7 +1766,7 @@ export class MessageStore {
       this.recoveryGeneration += 1;
       this.historyRetries.clear();
       this.subscriptionAckedSessions.clear();
-      this.resubscribeOperations.clear();
+      this.sessionSyncOperations.clear();
       this.runningStateOperations.clear();
     }
     this.subscribed.forEach((deviceId: string, sessionId: string): void => {
@@ -1816,7 +1840,7 @@ export class MessageStore {
     for (const id of ids) {
       this.nextSessionLease(id);
       this.subscriptionOperations.delete(id);
-      this.resubscribeOperations.delete(id); this.runningStateOperations.delete(id); this.subscriptionAckedSessions.delete(id);
+      this.sessionSyncOperations.delete(id); this.runningStateOperations.delete(id); this.subscriptionAckedSessions.delete(id);
       const coverage = this.historyCoverageBySession.get(id); if (coverage) coverage.liveTailTrusted = false;
       const status = this.generationStatusBySession.get(id);
       if (status) {
@@ -1843,7 +1867,7 @@ export class MessageStore {
     this.historyRetries.clear();
     this.recoveryGeneration += 1;
     this.subscriptionOperations.clear();
-    this.resubscribeOperations.clear();
+    this.sessionSyncOperations.clear();
     this.activeHydrationOperations.clear();
     this.runningStateOperations.clear();
     this.subscriptionAckedSessions.clear();
