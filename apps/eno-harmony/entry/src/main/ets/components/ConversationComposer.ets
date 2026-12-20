@@ -19,7 +19,7 @@ import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
 import { VoiceFeedbackPort, VoiceFeedbackTiming } from './VoiceFeedbackTiming';
 import { applyVoiceRecordingAction, VOICE_MIC_HOLD_MS, VoiceHoldRelease, VoiceRecordingAction, VoiceHoldFeedback,
-  VoiceComposerPresentation, voiceComposerPresentation, voicePointerExpired } from './VoiceHoldFeedback';
+  VoiceComposerPresentation, voiceComposerPresentation, VoicePressClick, voicePointerExpired } from './VoiceHoldFeedback';
 import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceContract';
 import { builtinEngineMark } from './BuiltinEngineMark';
 import { PluginEngineMark } from './PluginEngineMark';
@@ -583,7 +583,8 @@ export struct ConversationComposer {
   private voicePointerId: number = -1;
   @State private voiceContentWidth: number = 0;
   private voiceDownAt: number = 0;
-  private voiceLastRelease: number = 0;
+  private readonly microphoneClick = new VoicePressClick();
+  private readonly collapsedInputClick = new VoicePressClick();
 
   voiceFeedbackPort?: VoiceFeedbackPort;
   @Prop @Watch('onVoiceEndCuePreferenceChanged') voiceEndCueAllowed: boolean = true;
@@ -658,7 +659,6 @@ export struct ConversationComposer {
     this.resetVoicePointer();
     this.nativeVoiceFeedback?.invalidate();
     this.voiceFeedbackTiming = new VoiceFeedbackTiming();
-    this.voiceLastRelease = 0;
   }
 
   private onVoiceEndCuePreferenceChanged(): void {
@@ -716,7 +716,6 @@ export struct ConversationComposer {
   }
 
   private resetVoicePointer(): void {
-    if (this.collapsedHeld) this.collapsedReleased = Date.now();
     this.collapsedHeld = false;
     this.voicePointerActive = false;
     this.voicePointerId = -1;
@@ -732,7 +731,6 @@ export struct ConversationComposer {
   private finishVoicePointer(release: VoiceHoldRelease): void {
     if (!this.voicePointerActive) return;
     this.resetVoicePointer();
-    this.voiceLastRelease = Date.now();
     if (release === 'cancel' || (release === 'insert' && this.shownVoicePhase() === VoicePhase.Preparing)) {
       this.cancelVoice();
     } else if (release === 'insert') {
@@ -755,6 +753,7 @@ export struct ConversationComposer {
       this.resetExpiredVoicePointer();
       if (this.voicePointerActive || this.voiceRecording() || this.voiceProcessing() || !this.composerEnabled || this.sending) return;
       const point = event.changedTouches[0];
+      this.microphoneClick.handlePress();
       this.voiceEditorWasExpanded = this.expanded();
       this.voicePointerActive = true;
       this.voicePointerId = point.id;
@@ -776,7 +775,6 @@ export struct ConversationComposer {
   }
 
   private collapsedHeld: boolean = false;
-  private collapsedReleased: number = 0;
 
   private collapsedLabel(): string {
     if (this.input.length > 0) return this.input;
@@ -786,6 +784,7 @@ export struct ConversationComposer {
   private startCollapsedHold(): void {
     if (!this.hasVoice() || !this.composerEnabled || this.sending || this.voiceRecording() ||
       this.voiceProcessing() || this.voicePointerActive) return;
+    this.collapsedInputClick.handlePress();
     this.voiceEditorWasExpanded = false;
     this.collapsedHeld = true;
     this.voicePointerActive = true;
@@ -799,15 +798,23 @@ export struct ConversationComposer {
       if (this.voicePointerActive) return;
       this.voicePointerId = event.changedTouches[0].id;
       this.voiceHoldFeedback.begin(event.changedTouches[0].displayY);
-      this.collapsedReleased = 0;
+      this.collapsedInputClick.begin();
       this.voiceDownAt = Date.now();
     } else if (this.collapsedHeld) {
       this.handleVoicePointer(event);
     }
   }
 
-  private activateCollapsedInput(): void {
-    if (!this.collapsedHeld && Date.now() - this.collapsedReleased > 300) this.onExpand();
+  private activateCollapsedInput(pointerClick: boolean): void {
+    if (this.collapsedHeld || this.collapsedInputClick.consume(pointerClick)) return;
+    this.onExpand();
+  }
+
+  private activateMicrophone(pointerClick: boolean): void {
+    if (this.voicePointerActive || this.microphoneClick.consume(pointerClick) || this.voiceRecording() || this.voiceProcessing()) return;
+    this.voiceEditorWasExpanded = this.expanded();
+    this.readVoiceMotionPreference();
+    this.startVoice();
   }
 
   @Builder
@@ -829,7 +836,7 @@ export struct ConversationComposer {
     .stateEffect(false)
     .accessibilityText(this.collapsedLabel())
     .accessibilityDescription(this.hasVoice() ? this.getUIContext().getHostContext()!.resourceManager.getStringSync($r('app.string.collapsed_voice_hint').id) : '')
-    .onClick(() => this.activateCollapsedInput())
+    .onClick((event: ClickEvent) => this.activateCollapsedInput(event.source === SourceType.TouchScreen || event.source === SourceType.Mouse))
   }
 
   @Builder
@@ -843,8 +850,9 @@ export struct ConversationComposer {
       .buttonStyle(ButtonStyleMode.TEXTUAL)
       .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, minHeight: UI_TOUCH_TARGET_MIN })
       .padding(0)
-      .enabled(this.composerEnabled && !this.sending)
-      .accessibilityText(this.voiceRecording() ? $r('app.string.voice_ui_stop')
+      .enabled(this.composerEnabled && !this.sending && this.shownVoicePhase() !== VoicePhase.Refining)
+      .accessibilityText(this.shownVoicePhase() === VoicePhase.Refining ? $r('app.string.voice_ui_refining')
+        : this.voiceRecording() ? $r('app.string.voice_ui_stop')
         : this.voiceProcessing() ? $r('app.string.voice_ui_transcribing') : $r('app.string.voice_ui_start'))
       .focusOnTouch(false)
       .accessibilityDescription($r('app.string.voice_ui_composer_mic_hint'))
@@ -852,12 +860,7 @@ export struct ConversationComposer {
         event.stopPropagation();
         this.handleVoicePointer(event);
       })
-      .onClick(() => {
-        if (Date.now() - this.voiceLastRelease < 300) return;
-        this.voiceEditorWasExpanded = this.expanded();
-        this.readVoiceMotionPreference();
-        this.startVoice();
-      })
+      .onClick((event: ClickEvent) => this.activateMicrophone(event.source === SourceType.TouchScreen || event.source === SourceType.Mouse))
     }
   }
 
@@ -1190,6 +1193,7 @@ export struct ConversationComposer {
                 UiIconButton({ glyph: $r('sys.symbol.at'), label: this.mentionLabel,
                   onAction: (): void => { this.onMention?.(); } })
               }
+              if (this.voicePresentation() === 'refiningHint') { this.voiceRefiningHint() }
               this.composerVoiceButton()
               this.composerPrimaryButton()
             }
@@ -1240,11 +1244,8 @@ export struct ConversationComposer {
           .constraintSize({ minHeight: COMPOSER_COLLAPSED_HEIGHT })
           .alignItems(VerticalAlign.Center)
         }
-        if (this.voicePresentation() === 'refiningHint') {
-          Text($r('app.string.voice_ui_refining')).fontSize(UI_FONT_CAPTION)
-            .fontColor($r('app.color.text_secondary')).maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, bottom: UI_SPACE_TIGHT })
+        if (this.voicePresentation() === 'refiningHint' && !this.expanded()) {
+          Row() { this.voiceRefiningHint() }.padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, bottom: UI_SPACE_TIGHT })
         }
         }
         .width('100%')
@@ -1324,6 +1325,13 @@ export struct ConversationComposer {
   private voiceBarHeight(bar: number): number {
     const level = this.voiceReduceMotion ? 0.45 : Math.min(1, Math.max(0, this.shownVoiceLevel()));
     return UI_SPACE_TIGHT + UI_SPACE_GROUP * level * (0.5 + 0.5 * Math.abs(Math.cos(bar)));
+  }
+
+  @Builder
+  voiceRefiningHint() {
+    Text($r('app.string.voice_ui_refining')).fontSize(UI_FONT_CAPTION)
+      .fontColor($r('app.color.text_secondary')).maxLines(1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
   }
 
   @Builder

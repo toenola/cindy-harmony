@@ -1,6 +1,6 @@
 import { VoicePhase } from '../main/ets/core/voice/VoiceContract';
 import { describe, expect, it } from '@ohos/hypium';
-import { applyVoiceRecordingAction, VoiceHoldFeedback, voiceComposerPresentation, voicePointerExpired } from '../main/ets/components/VoiceHoldFeedback';
+import { applyVoiceRecordingAction, VoiceHoldFeedback, voiceComposerPresentation, VoicePressClick, voicePointerExpired } from '../main/ets/components/VoiceHoldFeedback';
 
 export default function voiceHoldFeedbackTests(): void {
   describe('VoiceHoldFeedback', (): void => {
@@ -44,6 +44,18 @@ export default function voiceHoldFeedbackTests(): void {
         VoicePhase.Transcribing, VoicePhase.Refining]) {
         expect(voicePointerExpired(phase, 1000)).assertFalse();
       }
+    });
+
+    it('consumes the click from an expired hold while preserving keyboard activation and fresh taps', 0, (): void => {
+      const click = new VoicePressClick();
+      click.handlePress();
+      expect(voicePointerExpired(VoicePhase.Error, 1000)).assertTrue();
+      expect(click.consume(false)).assertFalse();
+      expect(click.consume(true)).assertTrue();
+      expect(click.consume(true)).assertFalse();
+      click.handlePress();
+      click.begin();
+      expect(click.consume(true)).assertFalse();
     });
 
     it('keeps the editor available during refinement in both layouts', 0, (): void => {
