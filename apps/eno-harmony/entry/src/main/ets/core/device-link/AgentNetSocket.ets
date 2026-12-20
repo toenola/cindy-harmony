@@ -1,3 +1,4 @@
+import { AgentNetOpenDiagnostics, AgentNetOpenStep } from './AgentNetOpenDiagnostics';
 import { NativeLan } from './portable/discovery';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { webSocket, http, connection } from '@kit.NetworkKit';
@@ -9,6 +10,43 @@ import { WsAdapter, WsCallbacks, WsMessage } from '../../network/WsAdapter';
 import { HarmonyHttp, HttpMethod } from '../../network/HarmonyHttp';
 import { AgentNetEngine, AgentNetEngineOptions } from './AgentNetEngine';
 import { base64Url } from './AgentNetPairing';
+
+const agentNetOpenDiagnostics = new AgentNetOpenDiagnostics();
+
+function networkBearerLabel(bearer: connection.NetBearType): string {
+  switch (bearer) {
+    case connection.NetBearType.BEARER_WIFI: return 'wifi';
+    case connection.NetBearType.BEARER_CELLULAR: return 'cellular';
+    case connection.NetBearType.BEARER_ETHERNET: return 'ethernet';
+    case connection.NetBearType.BEARER_BLUETOOTH: return 'bluetooth';
+    case connection.NetBearType.BEARER_VPN: return 'vpn';
+    default: return 'other';
+  }
+}
+
+async function logAgentNetOpenAttempt(attempt: number, foregroundMs: number): Promise<void> {
+  let defaultNetwork = 'unknown';
+  let bearer = 'unknown';
+  try {
+    const handle = await connection.getDefaultNet();
+    defaultNetwork = handle.netId > 0 ? 'present' : 'absent';
+    if (handle.netId > 0) {
+      const capabilities = await connection.getNetCapabilities(handle);
+      bearer = networkBearerLabel(capabilities.bearerTypes[0]);
+    } else {
+      bearer = 'none';
+    }
+  } catch (_) { bearer = 'unknown'; }
+  hilog.info(0, 'CindyRelay', 'agent-net open attempt attempt=%{public}d foregroundMs=%{public}d defaultNetwork=%{public}s bearer=%{public}s',
+    attempt, foregroundMs, defaultNetwork, bearer);
+}
+
+function logAgentNetOpenFailure(attempt: number, step: AgentNetOpenStep, error: Object): void {
+  const failure = agentNetOpenDiagnostics.failure(step, error, Date.now());
+  if (!failure) return;
+  hilog.warn(0, 'CindyRelay', 'agent-net open failed attempt=%{public}d stage=%{public}s operation=%{public}s name=%{public}s businessError=%{public}s code=%{public}d',
+    attempt, failure.stage, failure.operation, failure.name, String(failure.businessError), failure.code);
+}
 
 export class AgentNetSocketConfig {
   baseUrl: string = '';
@@ -76,6 +114,8 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
   createLan?: () => NativeLan;
   private config: AgentNetSocketConfig;
   private guard: () => void;
+  private readonly lastForegroundAt: () => number;
+  private openStep: AgentNetOpenStep = AgentNetOpenStep.Prepare;
   private callbacks: WsCallbacks = new WsCallbacks();
   private connection: Connection | undefined;
   private engine: AgentNetEngine | undefined;
@@ -90,27 +130,29 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
 
   constructor(config: AgentNetSocketConfig, guard: () => void,
     onLocalNetworkChanged: (unavailable: boolean) => void = () => {},
-    onIdentityState: (reason: string) => void = (_reason: string): void => {}) {
+    onIdentityState: (reason: string) => void = (_reason: string): void => {},
+    lastForegroundAt: () => number = (): number => -1) {
     this.config = config;
     this.guard = guard;
     this.onLocalNetworkChanged = onLocalNetworkChanged;
     this.onIdentityState = onIdentityState;
+    this.lastForegroundAt = lastForegroundAt;
   }
   setCallbacks(callbacks: WsCallbacks): void { this.callbacks = callbacks; }
   connect(_url: string, _headers: Record<string, string>): void {
-    void this.open().catch((error: Object) => {
+    const attempt = agentNetOpenDiagnostics.begin();
+    const foregroundAt = this.lastForegroundAt();
+    void logAgentNetOpenAttempt(attempt, foregroundAt < 0 ? -1 : Math.max(0, Date.now() - foregroundAt));
+    void this.open(attempt).catch((error: Object) => {
       if (this.active) {
-        // Only the error type and upper-case codes; never messages that could carry paths or secrets.
-        const message = error instanceof Error ? error.message : '';
-        hilog.warn(0, 'CindyRelay', 'agent-net open failed name=%{public}s code=%{public}s',
-          error instanceof Error ? error.name : typeof error,
-          /^[A-Z][A-Z0-9_]{2,100}$/.test(message) ? message : String((error as Record<string, Object>)['code']));
+        logAgentNetOpenFailure(attempt, this.openStep, error);
         this.destroy();
         this.callbacks.onError(new Error('AGENT_NET_CONNECTION_FAILED'));
       }
     });
   }
-  private async open(): Promise<void> {
+  private async open(attempt: number): Promise<void> {
+    this.openStep = AgentNetOpenStep.Prepare;
     this.check();
     const options = new AgentNetEngineOptions();
     options.seed = this.config.seed;
@@ -120,19 +162,24 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     // relay's UDP path and direct paths, so relayed packets and acknowledgements no longer pass through this thread.
     options.udp = true;
     options.enhancedTransport = true;
+    this.openStep = AgentNetOpenStep.NativeEngine;
     this.engine = await AgentNetEngine.create(options, () => this.check());
+    this.openStep = AgentNetOpenStep.PortableHandshake;
     const connection = await connect(JSON.stringify(this.config), this);
+    this.openStep = AgentNetOpenStep.NotifyOpen;
     try {
       this.check();
       this.connection = connection;
       this.callbacks.onOpen();
-      this.watchNetwork();
-    } catch (_error) {
+      this.openStep = AgentNetOpenStep.NetworkObserver;
+      this.watchNetwork(attempt);
+    } catch (error) {
+      if (this.active) logAgentNetOpenFailure(attempt, this.openStep, error);
       connection.close();
     }
   }
   /** The phone's default network, as Mobile's network listener (DeviceLinkContext.tsx onNetworkState) reads it. */
-  private watchNetwork(): void {
+  private watchNetwork(attempt: number): void {
     const network = connection.createNetConnection();
     // As Mobile's networkRevision: a capability read that a later event overtook is not applied.
     network.on('netAvailable', (handle: connection.NetHandle): void => {
@@ -149,7 +196,9 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
       this.networkRevision += 1;
       this.networkState(false, undefined);
     });
-    network.register((): void => undefined);
+    network.register((error: BusinessError): void => {
+      if (this.active && error) logAgentNetOpenFailure(attempt, AgentNetOpenStep.NetworkObserver, error);
+    });
     this.network = network;
   }
   /**

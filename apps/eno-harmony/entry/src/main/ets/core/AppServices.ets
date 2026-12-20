@@ -196,6 +196,7 @@ export class AppServices {
   private agentNetAnnouncedGeneration: number = -1;
   readonly pluginEngines: PluginEngineStore;
   appInForeground: boolean = true;
+  private lastForegroundAt: number = -1;
   readonly minuteClock: MinuteClock = new MinuteClock();
   private readonly routingStore: ModelRoutingStore;
   readonly orca: OrcaCollaboration;
@@ -298,7 +299,8 @@ export class AppServices {
             rows.forEach((receipt: TaskReadReceipt): void => { receipt.needsSnapshot = true; });
           });
           this.modulePushListeners.forEach((listener): void => listener('', 'app-network-unavailable', unavailable));
-        }, (reason: string): void => route.noteAgentNetIdentity(socket, generation, reason));
+        }, (reason: string): void => route.noteAgentNetIdentity(socket, generation, reason),
+        (): number => this.lastForegroundAt);
         const context = this.sharedContext;
         if (context) socket.createLan = (): AgentNetLan => new AgentNetLan(context);
         socket.invokeFile = async (device: string, request: Record<string, Object>, check: () => void): Promise<Object | undefined> => {
@@ -1627,6 +1629,7 @@ export class AppServices {
 
   /** App 回到前台：已登录才立即重连（未登录不启动网络重试循环）。 */
   onAppForeground(): void {
+    this.lastForegroundAt = Date.now();
     const resumed = !this.appInForeground;
     this.appInForeground = true;
     if (this.auth.isLoggedIn) {
