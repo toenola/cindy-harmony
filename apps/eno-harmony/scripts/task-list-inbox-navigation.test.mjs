@@ -189,7 +189,8 @@ function homeStartup() {
     return src.slice(start,src.indexOf('\n  }',start)+4)
   }
   const methods = ['restoreLastView','showRestoredGroup','selectedTaskKey','setSelectedTask','entryForKey','ensureWideSelection',
-    'confirmRestoredView','helloVisible','openNewSession','openUsage'].map(name=>extract(source,name))
+    'confirmRestoredView','helloVisible','openNewSession','openUsage','openSettings','openHomeModule',
+    'openProjectSettings','cancelDeferredHostedGroupRestore'].map(name=>extract(source,name))
   const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains','router','HomeModuleRequest','uiAnimateState',stripTypeScriptTypes('class Home {' +
     methods.join('\n')+extract(read('pages/TaskPage'),'syncTaskRead')+'}')+';return Home')({instance:app},()=>1,()=>false,{pushUrl:route=>{app.route=route}},class HomeModuleRequest {},(_context,apply)=>apply())
   const page = Object.assign(new Home(), {chatDetailVisit:0,chatDetailRequest:null,draftHost:{},pageActive:true,startupPending:true,selectedSessionDeviceId:'',selectedSessionId:'',
@@ -675,6 +676,9 @@ test('an offline hosted group takes priority over an older task and waits for li
   page.devices[0].online=true
   page.restoreHostedGroupWhenOnline()
   assert.equal(page.helloVisible(),true)
+  const original=prefs.read().lastGroupViewed.get('user')
+  roundTrip()
+  assert.notEqual(prefs.read().lastGroupViewed.get('user'),original)
   page.devices[0].live=true
   page.restoreHostedGroupWhenOnline()
   assert.equal(page.chatDetailRequest.groupId,'hosted-room')
@@ -693,6 +697,43 @@ test('a deferred hosted group does not interrupt an active Hello draft', async (
   assert.equal(page.helloVisible(),true)
   assert.equal(page.restoreHostedGroupWhenOnline,undefined)
   assert.deepEqual(prefs.read().lastGroupViewed.get('user'),['B','hosted-room'])
+})
+
+test('opening and closing a module cancels the pending hosted group restore', async () => {
+  const modules=[
+    page=>page.openProjectSettings({deviceId:'B',title:'Project',entries:[],workingDir:'/project'}),
+    page=>page.openUsage(),
+    page=>page.openSettings(),
+  ]
+  for (const open of modules) {
+    const {page,prefs}=homeStartup()
+    prefs.rememberGroupView('user','B','hosted-room')
+    await page.restoreLastView()
+    assert.equal(typeof page.restoreHostedGroupWhenOnline,'function')
+    open(page)
+    page.moduleRequest=null
+    page.devices[0].live=true
+    page.restoreHostedGroupWhenOnline?.()
+    assert.equal(page.restoreHostedGroupWhenOnline,undefined)
+    assert.equal(page.helloVisible(),true)
+    assert.deepEqual(prefs.read().lastGroupViewed.get('user'),['B','hosted-room'])
+  }
+})
+
+test('a changed account or group cancels the deferred restore', async () => {
+  for (const change of [
+    (_app,prefs)=>prefs.rememberGroupView('user','B','another-room'),
+    app=>{app.auth.cacheAccountId='another'},
+  ]) {
+    const {app,page,prefs}=homeStartup()
+    prefs.rememberGroupView('user','B','hosted-room')
+    await page.restoreLastView()
+    change(app,prefs)
+    page.devices[0].live=true
+    page.restoreHostedGroupWhenOnline()
+    assert.equal(page.helloVisible(),true)
+    assert.equal(page.restoreHostedGroupWhenOnline,undefined)
+  }
 })
 
 test('closing the group detail clears its restore marker and leaves the last task intact', () => {
