@@ -1,4 +1,5 @@
-import { ChatUploadOperations, expiredChatUploadCache } from '../main/ets/core/chat/ChatUploadLifetime';
+import { CHAT_UPLOAD_CACHE_PREFIX, WORKDIR_DOWNLOAD_CACHE_PREFIX, expiredTransferCache } from '../main/ets/core/files/TransferCache';
+import { ChatUploadOperation, ChatUploadOperations } from '../main/ets/core/chat/ChatUploadLifetime';
 import { HttpPreviewPrefix } from '../main/ets/network/HttpPreviewPrefix';
 import { TEXT_ATTACHMENT_PREVIEW_BYTES, textPreviewUtf8PrefixLength } from '../main/ets/core/files/TextAttachmentPreview';
 import { readExactFileBytes } from '../main/ets/core/attachments/ReadExactFileBytes';
@@ -165,13 +166,34 @@ export default function incomingComposerDraftBridgeTests(): void {
       try { assertChatUploadSize(100, 99); } catch (e) { error = (e as Error).message; }
       expect(error).assertEqual('ATTACHMENT_READ_FAILED');
     });
-    it('expires_only_old_inactive_upload_cache_files', 0, () => {
-      const name = 'cindy-chat-upload-00000000-0000-0000-0000-000000000001';
+    it('expires_only_old_inactive_cache_files_with_the_requested_prefix', 0, () => {
+      const uuid = '00000000-0000-0000-0000-000000000001';
       const now = 7200000;
-      expect(expiredChatUploadCache(name, 3600, now, false)).assertTrue();
-      expect(expiredChatUploadCache(name, 3600, now, true)).assertFalse();
-      expect(expiredChatUploadCache(name, 3601, now, false)).assertFalse();
-      expect(expiredChatUploadCache('cindy-chat-upload-other', 3600, now, false)).assertFalse();
+      for (const prefix of [CHAT_UPLOAD_CACHE_PREFIX, WORKDIR_DOWNLOAD_CACHE_PREFIX]) {
+        const name = prefix + uuid;
+        expect(expiredTransferCache(prefix, name, 3600, now, false)).assertTrue();
+        expect(expiredTransferCache(prefix, name, 3600, now, true)).assertFalse();
+        expect(expiredTransferCache(prefix, name, 3601, now, false)).assertFalse();
+        expect(expiredTransferCache(prefix, prefix + 'other', 3600, now, false)).assertFalse();
+      }
+      expect(expiredTransferCache(WORKDIR_DOWNLOAD_CACHE_PREFIX, CHAT_UPLOAD_CACHE_PREFIX + uuid, 3600, now, false)).assertFalse();
+      expect(expiredTransferCache(WORKDIR_DOWNLOAD_CACHE_PREFIX, uuid + '.part', 3600, now, false)).assertFalse();
+    });
+    it('cancels_only_the_upload_owned_by_the_page_that_leaves', 0, () => {
+      const picker = new ChatUploadOperations();
+      const leaving = new ChatUploadOperation();
+      const staying = new ChatUploadOperation();
+      let removed = 0;
+      picker.begin(leaving);
+      picker.begin(staying);
+      leaving.onCancel((): void => { removed += 1; });
+      staying.onCancel((): void => { removed += 10; });
+      leaving.cancel();
+      expect(removed).assertEqual(1);
+      expect(staying.active).assertTrue();
+      picker.finish(leaving);
+      picker.cancel();
+      expect(removed).assertEqual(11);
     });
     it('cancels_each_active_upload_even_when_no_progress_event_arrives', 0, () => {
       const operations = new ChatUploadOperations();
