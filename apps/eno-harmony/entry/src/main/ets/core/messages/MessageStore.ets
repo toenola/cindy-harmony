@@ -593,6 +593,7 @@ export class MessageStore {
   /** 同一会话的 subscribe / unsubscribe 串行，避免快速重进时旧退订撤销新订阅。 */
   private subscriptionOperations: Map<string, Promise<void>> = new Map();
   private sessionSyncOperations: Map<string, SessionSyncOperation> = new Map();
+  private sessionsAwaitingOwnerConnection: Set<string> = new Set();
   /** 同一设备的 active 快照 single-flight；避免在线事件与设备刷新重复探针。 */
   private activeHydrationOperations: Map<string, Promise<void>> = new Map();
   /** 同一会话的运行态探针 single-flight。 */
@@ -746,6 +747,7 @@ export class MessageStore {
     this.sessionLeaseRevisions.clear();
     this.subscriptionOperations.clear();
     this.sessionSyncOperations.clear();
+    this.sessionsAwaitingOwnerConnection.clear();
     this.activeHydrationOperations.clear();
     this.runningStateOperations.clear();
     this.deferredAuthoritativeEmptySessions.clear();
@@ -909,6 +911,7 @@ export class MessageStore {
     this.consideredHistoryGaps.delete(sessionId);
     this.historyCoverageBySession.delete(sessionId);
     this.sessionSyncOperations.delete(sessionId);
+    this.sessionsAwaitingOwnerConnection.delete(sessionId);
     this.runningStateOperations.delete(sessionId);
     this.bumpRunningStateRevision(sessionId);
     this.historyHealGenerations.set(sessionId,
@@ -1432,7 +1435,16 @@ export class MessageStore {
   }
 
   isSessionSyncing(deviceId: string, sessionId: string): boolean {
-    return this.currentSessionSync(deviceId, sessionId) !== undefined;
+    return this.currentSessionSync(deviceId, sessionId) !== undefined ||
+      (this.isSessionOpen(sessionId, deviceId) && this.sessionsAwaitingOwnerConnection.has(sessionId));
+  }
+
+  failSessionsAwaitingOwnerConnection(): void {
+    if (!this.sessionsAwaitingOwnerConnection.size) return;
+    const failed = new Set<string>(this.sessionsAwaitingOwnerConnection);
+    this.sessionsAwaitingOwnerConnection.clear();
+    failed.forEach((sessionId: string): void => { this.loadFailedBySession.set(sessionId, true); });
+    this.notify(failed);
   }
 
   private async syncSession(deviceId: string, sessionId: string, lease: number, recover: boolean, openLink: boolean): Promise<boolean> {
@@ -1445,14 +1457,21 @@ export class MessageStore {
       this.syncSessionOnce(deviceId, sessionId, lease, recover, openLink, current));
     const operation: SessionSyncOperation = { key, promise };
     this.sessionSyncOperations.set(sessionId, operation);
+    this.sessionsAwaitingOwnerConnection.delete(sessionId);
     this.loadFailedBySession.delete(sessionId);
     this.notify(new Set<string>([sessionId]));
     try {
       const loaded = await promise;
-      if (!current() && this.isSessionOpen(sessionId, deviceId) && this.client?.getStatus(deviceId) !== 'online'
-        && !this.historySyncedForRead(deviceId, sessionId) && !this.isSessionSyncing(deviceId, sessionId)) {
-        this.loadFailedBySession.set(sessionId, true);
-        this.notify();
+      const status = this.client?.getStatus(deviceId);
+      if (!current() && this.isSessionOpen(sessionId, deviceId) && status !== 'online'
+        && !this.historySyncedForRead(deviceId, sessionId) && this.currentSessionSync(deviceId, sessionId) === undefined) {
+        if (status === 'connecting' && invokePhysicalPeerId(deviceId) === deviceId && !this.client?.ownerConnectionAttemptFailed()) {
+          this.sessionsAwaitingOwnerConnection.add(sessionId);
+        } else {
+          this.sessionsAwaitingOwnerConnection.delete(sessionId);
+          this.loadFailedBySession.set(sessionId, true);
+        }
+        this.notify(new Set<string>([sessionId]));
       }
       return loaded;
     } finally {
@@ -1520,6 +1539,7 @@ export class MessageStore {
     this.historyRetries.cancel(sessionId + ':subscription');
     const closeLease = this.nextSessionLease(sessionId);
     this.subscribed.delete(sessionId);
+    this.sessionsAwaitingOwnerConnection.delete(sessionId);
     this.touchSessionCache(sessionId);
     this.persistSessionMessages(sessionId);
     // 让关闭前发出的运行探针失效；缓存中的 running 状态留给重进后的新探针裁定。
