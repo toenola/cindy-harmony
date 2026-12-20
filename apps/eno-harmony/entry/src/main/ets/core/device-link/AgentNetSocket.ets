@@ -42,10 +42,12 @@ async function logAgentNetOpenAttempt(attempt: number, foregroundMs: number): Pr
 }
 
 function logAgentNetOpenFailure(attempt: number, step: AgentNetOpenStep, error: Object): void {
-  const failure = agentNetOpenDiagnostics.failure(step, error, Date.now());
-  if (!failure) return;
-  hilog.warn(0, 'CindyRelay', 'agent-net open failed attempt=%{public}d stage=%{public}s operation=%{public}s name=%{public}s businessError=%{public}s code=%{public}d',
-    attempt, failure.stage, failure.operation, failure.name, String(failure.businessError), failure.code);
+  try {
+    const failure = agentNetOpenDiagnostics.failure(step, error, Date.now());
+    if (!failure) return;
+    hilog.warn(0, 'CindyRelay', 'agent-net open failed attempt=%{public}d stage=%{public}s operation=%{public}s name=%{public}s businessError=%{public}s code=%{public}d errorCode=%{public}s',
+      attempt, failure.stage, failure.operation, failure.name, String(failure.businessError), failure.code, failure.errorCode);
+  } catch (_) {}
 }
 
 export class AgentNetSocketConfig {
