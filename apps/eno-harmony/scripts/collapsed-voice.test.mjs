@@ -4,12 +4,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 const source = readFileSync(new URL('../entry/src/main/ets/components/ConversationComposer.ets', import.meta.url), 'utf8')
+const VoicePhase = { Listening: 'listening', Preparing: 'preparing', Idle: 'idle', Cancelled: 'cancelled', Error: 'error' }
 const feedback = readFileSync(new URL('../entry/src/main/ets/components/VoiceHoldFeedback.ets', import.meta.url), 'utf8')
-const {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction} = Function(
-  stripTypeScriptTypes(feedback.replace(/^export /gm, '')) +
-  '; return {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction}')()
+const {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired} = Function('VoicePhase',
+  stripTypeScriptTypes(feedback.replace(/^import .*\n/gm, '').replace(/^export /gm, '')) +
+  '; return {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired}')(VoicePhase)
 const methods = ['voiceRecording', 'voiceProcessing', 'finishVoicePointer', 'handleVoicePointer',
   'collapsedLabel', 'startCollapsedHold', 'collapsedTouch', 'activateCollapsedInput', 'voiceCoversInput',
+  'resetVoicePointer', 'resetExpiredVoicePointer', 'onVoiceFeedbackPhase', 'endCueAllowed', 'shownVoiceElapsed',
   'readVoiceMotionPreference', 'applyVoiceAction', 'voiceFeedback', 'hasVoice', 'shownVoicePhase', 'startVoice', 'stopVoice', 'cancelVoice']
 const body = methods.map(name => {
   const start = source.indexOf('  private ' + name + '(')
@@ -18,9 +20,8 @@ const body = methods.map(name => {
   return firstLine.endsWith(' }') ? firstLine : source.slice(start, source.indexOf('\n  }', start) + 4)
 }).join('\n')
 const TouchType = { Down: 0, Move: 1, Up: 2, Cancel: 3 }
-const VoicePhase = { Listening: 'listening', Preparing: 'preparing', Idle: 'idle' }
-const Composer = Function('TouchType', 'VoicePhase', '$r', 'accessibility', 'VOICE_MIC_HOLD_MS', 'applyVoiceRecordingAction', stripTypeScriptTypes('class Composer {' + body + '}') +
-  '; return Composer')(TouchType, VoicePhase, id => ({id}), {isAnimationReduceEnabledSync: () => false}, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction)
+const Composer = Function('TouchType', 'VoicePhase', '$r', 'accessibility', 'VOICE_MIC_HOLD_MS', 'applyVoiceRecordingAction', 'voicePointerExpired', stripTypeScriptTypes('class Composer {' + body + '}') +
+  '; return Composer')(TouchType, VoicePhase, id => ({id}), {isAnimationReduceEnabledSync: () => false}, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired)
 
 function setup(available = true) {
   const composer = new Composer()
@@ -29,6 +30,7 @@ function setup(available = true) {
   Object.assign(composer, {voiceAvailable: available, composerEnabled: true, voicePhase: 'idle', input: '',
     placeholder: '输入远程消息', collapsedReleased: 0, expanded: () => false,
     voiceHoldFeedback: new VoiceHoldFeedback(), voiceFeedbackPort: feedbackPort,
+    voiceFeedbackTiming: {update: () => {}},
     getUIContext: () => ({getHostContext: () => ({resourceManager: {getStringSync: key => key}})}),
     onExpand: () => events.push('edit'), onVoiceStart: () => events.push('start'),
     onVoiceStop: send => events.push(send ? 'send' : 'stop'), onVoiceCancel: () => events.push('cancel')})
@@ -54,7 +56,7 @@ test('tap opens editor and disabled voice keeps the caller placeholder', () => {
 })
 for (const [label, y, moves, expected] of [
   ['release inserts', 100, [], ['stop']],
-  ['upward release cancels', 56, [], ['haptic', 'cancel']],
+  ['upward release cancels', 56, [], ['cancel']],
   ['sliding back restores insert', 57, [40, 41, 57], ['haptic', 'haptic', 'stop']],
 ]) {
   test(label, () => {
@@ -95,7 +97,7 @@ for (const [action, outcome] of [['finish', 'stop'], ['send', 'send'], ['cancel'
 test('held microphone uses the same upward threshold and cannot send', (t) => {
   let clock = 1000
   t.mock.method(Date, 'now', () => clock)
-  for (const [y, expected] of [[57, ['stop']], [56, ['haptic', 'cancel']]]) {
+  for (const [y, expected] of [[57, ['stop']], [56, ['cancel']]]) {
     const {composer, events, mic} = setup()
     mic(TouchType.Down)
     composer.voicePhase = VoicePhase.Listening
@@ -103,4 +105,43 @@ test('held microphone uses the same upward threshold and cannot send', (t) => {
     mic(TouchType.Up, y)
     assert.deepEqual(events, ['start', ...expected])
   }
+})
+
+test('terminal phase drops the missing Cancel and the next mic tap offers hands-free actions', (t) => {
+  let clock = 1000
+  t.mock.method(Date, 'now', () => clock)
+  const {composer, touch, mic, events} = setup()
+  composer.startCollapsedHold()
+  composer.voicePhase = VoicePhase.Listening
+  touch(TouchType.Move, 70, 55)
+  clock += 600
+  composer.voicePhase = VoicePhase.Cancelled
+  composer.onVoiceFeedbackPhase()
+  assert.equal(composer.voicePointerActive, false)
+  assert.equal(composer.voiceCancelArmed, false)
+  assert.equal(composer.collapsedHeld, false)
+  mic(TouchType.Down)
+  composer.voicePhase = VoicePhase.Listening
+  clock += 100
+  mic(TouchType.Up)
+  assert.equal(composer.voicePointerActive, false)
+  composer.applyVoiceAction('send')
+  assert.deepEqual(events, ['start', 'haptic', 'start', 'send'])
+})
+
+test('next collapsed press recovers a terminal phase that arrived before the hold interval', (t) => {
+  let clock = 1000
+  t.mock.method(Date, 'now', () => clock)
+  const {composer, touch, events} = setup()
+  composer.startCollapsedHold()
+  clock += 100
+  composer.voicePhase = VoicePhase.Error
+  composer.onVoiceFeedbackPhase()
+  assert.equal(composer.voicePointerActive, true)
+  clock += 500
+  touch(TouchType.Down, 50, 100, 2)
+  composer.startCollapsedHold()
+  composer.voicePhase = VoicePhase.Listening
+  touch(TouchType.Up, 50, 100, 2)
+  assert.deepEqual(events, ['start', 'start', 'stop'])
 })

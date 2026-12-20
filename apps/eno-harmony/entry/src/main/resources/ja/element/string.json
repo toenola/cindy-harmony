@@ -1004,6 +1004,14 @@
       "value": "録音を停止"
     },
     {
+      "name": "voice_ui_recording",
+      "value": "録音中"
+    },
+    {
+      "name": "voice_ui_composer_mic_hint",
+      "value": "タップして録音。長押しして話し、上にスライドしてキャンセル。"
+    },
+    {
       "name": "voice_ui_preparing",
       "value": "準備中"
     },

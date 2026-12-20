@@ -1004,6 +1004,14 @@
       "value": "Arrêter l'enregistrement"
     },
     {
+      "name": "voice_ui_recording",
+      "value": "Enregistrement en cours"
+    },
+    {
+      "name": "voice_ui_composer_mic_hint",
+      "value": "Touchez pour enregistrer. Maintenez appuyé pour parler et glissez vers le haut pour annuler."
+    },
+    {
       "name": "voice_ui_preparing",
       "value": "Préparation"
     },

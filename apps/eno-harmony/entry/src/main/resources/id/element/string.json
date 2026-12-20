@@ -1004,6 +1004,14 @@
       "value": "Hentikan rekaman"
     },
     {
+      "name": "voice_ui_recording",
+      "value": "Sedang merekam"
+    },
+    {
+      "name": "voice_ui_composer_mic_hint",
+      "value": "Ketuk untuk merekam. Tekan dan tahan untuk berbicara, lalu geser ke atas untuk membatalkan."
+    },
+    {
       "name": "voice_ui_preparing",
       "value": "Sedang bersiap"
     },

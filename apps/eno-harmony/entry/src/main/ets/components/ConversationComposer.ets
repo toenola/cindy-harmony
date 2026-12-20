@@ -18,7 +18,7 @@ import { glassTint, ComposerInputSurface, StatusSurface } from './common/UiSurfa
 import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
 import { VoiceFeedbackPort, VoiceFeedbackTiming } from './VoiceFeedbackTiming';
-import { applyVoiceRecordingAction, VOICE_MIC_HOLD_MS, VoiceHoldRelease, VoiceRecordingAction, VoiceHoldFeedback } from './VoiceHoldFeedback';
+import { applyVoiceRecordingAction, VOICE_MIC_HOLD_MS, VoiceHoldRelease, VoiceRecordingAction, VoiceHoldFeedback, voicePointerExpired } from './VoiceHoldFeedback';
 import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceContract';
 import { builtinEngineMark } from './BuiltinEngineMark';
 import { PluginEngineMark } from './PluginEngineMark';
@@ -613,6 +613,7 @@ export struct ConversationComposer {
   private cancelLocalVoice(): void {
     this.localVoice.cancel();
     this.localVoiceState = undefined;
+    this.resetExpiredVoicePointer();
   }
 
   private startVoice(): void {
@@ -653,12 +654,9 @@ export struct ConversationComposer {
   private onVoiceAvailabilityChanged(): void {
     if (this.hasVoice()) return;
     if (this.dictationScope) this.cancelLocalVoice();
-    this.collapsedHeld = false;
+    this.resetVoicePointer();
     this.nativeVoiceFeedback?.invalidate();
     this.voiceFeedbackTiming = new VoiceFeedbackTiming();
-    this.voicePointerActive = false;
-    this.voicePointerId = -1;
-    this.voiceCancelArmed = false;
     this.voiceLastRelease = 0;
   }
 
@@ -667,6 +665,7 @@ export struct ConversationComposer {
   }
 
   private onVoiceFeedbackPhase(): void {
+    this.resetExpiredVoicePointer();
     if (!this.hasVoice()) return;
     const port = this.voiceFeedback();
     if (port !== undefined) {
@@ -715,11 +714,23 @@ export struct ConversationComposer {
     }
   }
 
-  private finishVoicePointer(release: VoiceHoldRelease): void {
-    if (!this.voicePointerActive) return;
+  private resetVoicePointer(): void {
+    if (this.collapsedHeld) this.collapsedReleased = Date.now();
+    this.collapsedHeld = false;
     this.voicePointerActive = false;
     this.voicePointerId = -1;
     this.voiceCancelArmed = false;
+  }
+
+  private resetExpiredVoicePointer(): void {
+    if (this.voicePointerActive && voicePointerExpired(this.shownVoicePhase(), Date.now() - this.voiceDownAt)) {
+      this.resetVoicePointer();
+    }
+  }
+
+  private finishVoicePointer(release: VoiceHoldRelease): void {
+    if (!this.voicePointerActive) return;
+    this.resetVoicePointer();
     this.voiceLastRelease = Date.now();
     if (release === 'cancel' || (release === 'insert' && this.shownVoicePhase() === VoicePhase.Preparing)) {
       this.cancelVoice();
@@ -740,6 +751,7 @@ export struct ConversationComposer {
     }
     if (event.changedTouches.length === 0) return;
     if (event.type === TouchType.Down) {
+      this.resetExpiredVoicePointer();
       if (this.voicePointerActive || this.voiceCoversInput() || !this.composerEnabled || this.sending) return;
       const point = event.changedTouches[0];
       this.voiceEditorWasExpanded = this.expanded();
@@ -753,12 +765,11 @@ export struct ConversationComposer {
       if (!this.voicePointerActive) return;
       const owner = event.changedTouches.find((touch: TouchObject): boolean => touch.id === this.voicePointerId);
       if (!owner) return;
-      const pulse = (): void => { this.voiceFeedback()?.targetEntered?.(); };
       if (event.type === TouchType.Up) {
         const held = this.collapsedHeld || Date.now() - this.voiceDownAt >= VOICE_MIC_HOLD_MS;
-        this.finishVoicePointer(this.voiceHoldFeedback.release(owner.displayY, held, pulse));
+        this.finishVoicePointer(this.voiceHoldFeedback.release(owner.displayY, held));
       } else {
-        this.voiceCancelArmed = this.voiceHoldFeedback.update(owner.displayY, pulse);
+        this.voiceCancelArmed = this.voiceHoldFeedback.update(owner.displayY, (): void => { this.voiceFeedback()?.targetEntered?.(); });
       }
     }
   }
@@ -783,6 +794,7 @@ export struct ConversationComposer {
 
   private collapsedTouch(event: TouchEvent): void {
     if (event.type === TouchType.Down && event.changedTouches.length > 0) {
+      this.resetExpiredVoicePointer();
       if (this.voicePointerActive) return;
       this.voicePointerId = event.changedTouches[0].id;
       this.voiceHoldFeedback.begin(event.changedTouches[0].displayY);
@@ -790,10 +802,6 @@ export struct ConversationComposer {
       this.voiceDownAt = Date.now();
     } else if (this.collapsedHeld) {
       this.handleVoicePointer(event);
-      if (!this.voicePointerActive && (event.type === TouchType.Cancel || event.type === TouchType.Up)) {
-        this.collapsedReleased = Date.now();
-        this.collapsedHeld = false;
-      }
     }
   }
 
@@ -837,13 +845,14 @@ export struct ConversationComposer {
       .enabled(this.composerEnabled && !this.sending)
       .accessibilityText(this.voiceRecording() ? $r('app.string.voice_ui_stop')
         : this.voiceProcessing() ? $r('app.string.voice_ui_transcribing') : $r('app.string.voice_ui_start'))
+      .focusOnTouch(false)
       .accessibilityDescription($r('app.string.voice_ui_composer_mic_hint'))
       .onTouch((event: TouchEvent) => {
         event.stopPropagation();
         this.handleVoicePointer(event);
       })
       .onClick(() => {
-        if (Date.now() - this.voiceLastRelease < 300 || this.voiceCoversInput()) return;
+        if (Date.now() - this.voiceLastRelease < 300) return;
         this.voiceEditorWasExpanded = this.expanded();
         this.readVoiceMotionPreference();
         this.startVoice();
@@ -1089,7 +1098,7 @@ export struct ConversationComposer {
             Row() {
               Row().width(36).height(4).borderRadius(UI_RADIUS_PILL).backgroundColor($r('app.color.text_tertiary'))
             }.width('100%').height(14).justifyContent(FlexAlign.Center)
-              .visibility(this.voiceCoversInput() ? Visibility.None : Visibility.Visible)
+              .hitTestBehavior(this.voiceCoversInput() ? HitTestMode.None : HitTestMode.Default)
               .gesture(PanGesture({ direction: PanDirection.Vertical })
                 .onActionStart(() => this.beginEditorDrag())
                 .onActionUpdate((event: GestureEvent) => this.updateEditorDrag(event.offsetY))
@@ -1150,12 +1159,12 @@ export struct ConversationComposer {
             .width('100%')
             .constraintSize({ maxHeight: this.fullScreen ? '40%' : this.editingBodyLimit() })
             .scrollBar(BarState.Off)
-            .visibility(this.voiceCoversInput() ? Visibility.None : Visibility.Visible)
+            .hitTestBehavior(this.voiceCoversInput() ? HitTestMode.None : HitTestMode.Default)
           }
           if (this.fullScreen) {
             Column() { this.editorField() }
               .width('100%').layoutWeight(1)
-              .visibility(this.voiceCoversInput() ? Visibility.None : Visibility.Visible)
+              .hitTestBehavior(this.voiceCoversInput() ? HitTestMode.None : HitTestMode.Default)
           }
 
           // 目录加载只替换左侧工具，右侧发送或停止始终保留。

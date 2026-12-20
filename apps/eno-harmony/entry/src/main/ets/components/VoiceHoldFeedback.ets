@@ -1,3 +1,5 @@
+import { VoicePhase } from '../core/voice/VoiceContract';
+
 export const VOICE_HOLD_CANCEL_DISTANCE = 44;
 export const VOICE_MIC_HOLD_MS = 320;
 
@@ -14,16 +16,25 @@ export class VoiceHoldFeedback {
   }
 
   update(displayY: number, pulse: () => void): boolean {
-    const armed = this.downY - displayY >= VOICE_HOLD_CANCEL_DISTANCE;
+    const armed = this.cancelsAt(displayY);
     if (armed !== this.cancelArmed) pulse();
     this.cancelArmed = armed;
     return armed;
   }
 
-  release(displayY: number, held: boolean, pulse: () => void): VoiceHoldRelease {
-    if (this.update(displayY, pulse)) return 'cancel';
+  private cancelsAt(displayY: number): boolean {
+    return this.downY - displayY >= VOICE_HOLD_CANCEL_DISTANCE;
+  }
+
+  release(displayY: number, held: boolean): VoiceHoldRelease {
+    if (this.cancelsAt(displayY)) return 'cancel';
     return held ? 'insert' : 'continue';
   }
+}
+
+export function voicePointerExpired(phase: VoicePhase, elapsedMs: number): boolean {
+  return elapsedMs >= VOICE_MIC_HOLD_MS && (phase === VoicePhase.Idle || phase === VoicePhase.Done ||
+    phase === VoicePhase.Error || phase === VoicePhase.Cancelled);
 }
 
 export function applyVoiceRecordingAction(action: VoiceRecordingAction, listening: boolean,
