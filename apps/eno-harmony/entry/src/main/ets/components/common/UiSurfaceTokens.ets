@@ -19,7 +19,7 @@ export enum GlassLevel {
   UltraThick,
 }
 
-export const GLASS_STRENGTH = 0.6;
+export const GLASS_STRENGTH = 0.3;
 const GLASS_ULTRA_THIN_STRENGTH = GLASS_STRENGTH;
 const GLASS_THIN_STRENGTH = GLASS_STRENGTH;
 const GLASS_REGULAR_STRENGTH = GLASS_STRENGTH;
