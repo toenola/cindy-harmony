@@ -1,17 +1,32 @@
 import { TeammateRosterEntry } from '../tasks/TeammateRoster';
+import { markdownPlainText } from '../messages/MarkdownParser';
 import { chatDisplayName, ChatSnapshot, ChatMessage, ChatMember, ChatRead, chatMessageText, compareChatSequence } from './ChatModels';
+import { botGroupListTaskTitle, isBotGroupListMessage, readBotGroupAssistantNotice, isBotGroupAssistantNoticeHidden } from './groupCards';
 export interface ChatConversationSummary { roomId: string; text: string; unread: number; mentioned: boolean; timestamp: number; avatars: string[]; members?: TeammateRosterEntry[]; head: string }
 export function chatConversationSummary(snapshot: ChatSnapshot, self: string): ChatConversationSummary {
+  const group = snapshot.room.kind === 'group';
+  const shown = group ? snapshot.messages.filter((message: ChatMessage): boolean => {
+    const notice = readBotGroupAssistantNotice(message);
+    return !notice || !snapshot.members.some((member: ChatMember): boolean => member.id === message.authorId && member.assistant === true)
+      || !isBotGroupAssistantNoticeHidden(notice, self);
+  }) : snapshot.messages;
   const main = snapshot.reads?.find((r: ChatRead): boolean => r.thread_key === 'main');
-  const incoming = snapshot.messages.filter((m: ChatMessage): boolean => {
+  const incoming = shown.filter((m: ChatMessage): boolean => {
     if (m.deleted || m.authorId === self || m.origin === 'system' || m.origin === 'import') return false;
     const read = m.threadRootId ? snapshot.reads?.find((r: ChatRead): boolean => r.thread_key === m.threadRootId) : main;
     return !read?.muted && compareChatSequence(m.seq, read?.read_seq ?? '0') > 0 && (!m.threadRootId || read?.following || !!m.mentions?.includes(self));
   });
-  const latest = snapshot.messages.filter((m: ChatMessage): boolean => !m.deleted)
+  const latest = shown.filter((m: ChatMessage): boolean => group ? isBotGroupListMessage(m) : !m.deleted)
     .sort((a: ChatMessage, b: ChatMessage): number => compareChatSequence(b.seq, a.seq))[0];
+  let text = '';
+  if (latest) {
+    const raw = chatMessageText(latest);
+    const body = group ? markdownPlainText(raw.trim() || botGroupListTaskTitle(latest) || '').replace(/\s+/g, ' ').trim() : raw;
+    const name = chatDisplayName(snapshot, latest.authorId, latest.author.name);
+    text = `${name}: ${body}`.slice(0, 160);
+  }
   const muted = main?.muted || snapshot.room.archived || !!snapshot.room.dissolved_at;
-  return { roomId: snapshot.room.id, text: latest ? `${chatDisplayName(snapshot, latest.authorId, latest.author.name)}: ${chatMessageText(latest)}`.slice(0, 160) : '',
+  return { roomId: snapshot.room.id, text,
     unread: muted ? 0 : incoming.length, mentioned: !muted && incoming.some((m: ChatMessage): boolean => !!m.mentions?.includes(self)),
     timestamp: Math.max(Date.parse(snapshot.room.created_at) || 0, latest ? Date.parse(latest.createdAt) || 0 : 0),
     members: snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined').slice(0, 5).map((member: ChatMember): TeammateRosterEntry => {

@@ -10,6 +10,7 @@ export class HomeGroupRow {
   title: string = '';
   subtitle: string = '';
   preview?: string;
+  previewUnavailable: boolean = false;
   picture: string = '';
   timestamp: number = 0;
   unread: number = 0;
@@ -50,7 +51,8 @@ export function hostedGroupRow(device: string, raw: Object, locale: string): Hom
   return row;
 }
 
-export function homeGroups(hosted: HomeGroupRow[], rooms: ChatRoom[], summaries: ChatConversationSummary[], query: string): HomeGroupRow[] {
+export function homeGroups(hosted: HomeGroupRow[], rooms: ChatRoom[], summaries: ChatConversationSummary[],
+  query: string, summaryFailures?: Set<string>): HomeGroupRow[] {
   const serverIds = new Set(rooms.map((room: ChatRoom): string => room.id));
   const rows = hosted.filter((row: HomeGroupRow): boolean => !serverIds.has(row.id));
   for (const room of rooms) {
@@ -60,6 +62,7 @@ export function homeGroups(hosted: HomeGroupRow[], rooms: ChatRoom[], summaries:
     row.id = room.id;
     row.title = room.name;
     row.preview = summary?.text.replace(/\s+/g, ' ').trim();
+    row.previewUnavailable = !summary && summaryFailures?.has(room.id) === true;
     row.picture = groupPicture(room.avatar ?? '');
     row.timestamp = summary?.timestamp ?? (Date.parse(room.created_at) || 0);
     row.unread = summary?.unread ?? 0;

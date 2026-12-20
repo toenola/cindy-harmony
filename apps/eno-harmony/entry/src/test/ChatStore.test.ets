@@ -15,6 +15,7 @@ import { ChatHistory, ChatHistoryState, ChatHistoryStorage } from '../main/ets/c
 import { ChatInvitationStore, ChatInviteShares, ChatInvitationPreview, parseChatInviteReference } from '../main/ets/core/chat/ChatInvitationStore';
 import { describe, expect, it } from '@ohos/hypium';
 import { ChatStore } from '../main/ets/core/chat/ChatStore';
+import { homeGroups } from '../main/ets/core/chat/HomeGroupRows';
 import { ChatServerApi } from '../main/ets/core/chat/ChatServerApi';
 import { ChatActor, ChatDelta, ChatMe, ChatHttpError, ChatDeltaBatch, ChatPending, ChatOutboxStorage, ChatSnapshot, ChatMessage, ChatSendBody, compareChatSequence } from '../main/ets/core/chat/ChatModels';
 
@@ -715,6 +716,46 @@ export default function chatStoreTests(): void {
       });
       const store=new ChatStore('account',api,new ChatMemoryStorage());await store.loadConversations();expect(store.summaries[0].unread).assertEqual(1);
       alreadyRead=true;const batch:ChatDeltaBatch={cursor:'12',changes:[{type:'read.changed',entityId:ROOM}]};await store.actorChanged(batch,true);expect(store.summaries[0].unread).assertEqual(0);
+    });
+    it('projects the latest visible main chat message as plain text after a summary read recovers', 0, async () => {
+      const group = snapshot();
+      const bot = '00000000-0000-4000-8000-000000000004';
+      group.members.push({ id: bot, kind: 'bot', name: 'assistant', state: 'joined', ownerActorId: SELF, role: 'member', assistant: true });
+      const main = message();
+      main.content = [{ type: 'text', text: '## **Ready**\n\n- [Review](https://example.org) `build` ![image](https://example.org/a.png)' }];
+      const reply = message();
+      reply.id = ROOM;
+      reply.seq = '90071992547409930002';
+      reply.threadRootId = main.id;
+      reply.content = [{ type: 'text', text: 'Newer topic reply' }];
+      const notice = message();
+      notice.id = bot;
+      notice.seq = '90071992547409930003';
+      notice.authorId = bot;
+      notice.author = { name: 'assistant', kind: 'bot' };
+      notice.origin = 'bot';
+      notice.content = [{ type: 'card', namespace: 'cindy.group-assistant', schemaRevision: 1, fallback: 'Private notice',
+        data: { 'type': 'executor_unavailable', 'requesterId': ROOM, 'reason': 'offline' } }];
+      group.messages = [reply, main, notice];
+      let failed = true;
+      const api = new ChatServerApi(async (path: string, _method: string): Promise<Object> => {
+        if (path === '/v1/me') return identity();
+        if (path.startsWith('/v1/conversations?')) return [group.room];
+        if (path.endsWith('/snapshot')) {
+          if (failed) throw new Error('SOURCE_OFFLINE');
+          return group;
+        }
+        return [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage());
+      await store.loadConversations();
+      expect(homeGroups([], store.rooms, store.summaries, '', store.summaryFailures)[0].previewUnavailable).assertTrue();
+      failed = false;
+      await store.loadSummaries([ROOM]);
+      const row = homeGroups([], store.rooms, store.summaries, '', store.summaryFailures)[0];
+      expect(row.preview).assertEqual('self: Ready Review build image');
+      expect(row.previewUnavailable).assertFalse();
+      expect(row.unread).assertEqual(0);
     });
     it('authoritative_invite_revocation_survives_public_share_cleanup_failure',0,async()=>{
       let posts=0,actor='';

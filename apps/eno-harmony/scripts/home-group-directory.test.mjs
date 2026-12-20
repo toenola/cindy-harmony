@@ -213,7 +213,7 @@ test('group layouts fit inside the companion strip diameter',()=>{
   }
 });
 
-test('drawer groups and partners share a row with the host, preview and group attention in their proper slots', () => {
+test('drawer groups and partners share a row with the host, preview and group attention in their proper slots', async () => {
   const page = readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets', import.meta.url), 'utf8');
   const builders = ['drawerCompanionEntry', 'teammateRow', 'drawerGroupRow'].map(name =>
     page.match(new RegExp('  ' + name + '\\([\\s\\S]*?\\n  }'))[0]);
@@ -252,14 +252,29 @@ test('drawer groups and partners share a row with the host, preview and group at
   rows[2].onOpen();
   assert.deepEqual(opened, ['hosted', 'cloud']);
 
-  for (const summary of [[], [{ roomId: 'cloud', text: '' }]]) {
-    const [updated] = runtime.homeGroups([], [cloudRoom], summary, '');
+  for (const [summary, failures] of [[[], new Set()], [[{ roomId: 'cloud', text: '' }], new Set()], [[], new Set(['cloud'])]]) {
+    const [updated] = runtime.homeGroups([], [cloudRoom], summary, '', failures);
     deck.visibleGroupMap.set(updated.key(), updated);
     deck.drawerCompanionEntry(updated.key());
   }
-  assert.deepEqual(rows.slice(-2).map(row => row.preview), [
-    'app.string.v165_group_preview_unavailable', 'app.string.v165_group_no_messages',
+  assert.deepEqual(rows.slice(-3).map(row => row.preview), [
+    'app.string.v165_group_no_messages', 'app.string.v165_group_no_messages', 'app.string.v165_group_preview_unavailable',
   ]);
+  const cachedDisk = new Map();
+  const write = Promise.withResolvers();
+  const preferences = { get: async key => cachedDisk.get(key) ?? '', put: async (key, value) => cachedDisk.set(key, value),
+    flush: async () => { write.resolve(); } };
+  const legacy = { get: async () => '' };
+  const snapshot = new runtime.HomeGroupSnapshot();
+  await snapshot.init(preferences, legacy);
+  snapshot.save('owner', [hosted]);
+  await write.promise;
+  const restarted = new runtime.HomeGroupSnapshot();
+  await restarted.init(preferences, legacy);
+  const [restored] = restarted.restore('owner');
+  deck.visibleGroupMap.set(restored.key(), restored);
+  deck.drawerCompanionEntry(restored.key());
+  assert.equal(rows.at(-1).preview, 'app.string.v165_group_no_messages');
 });
 
 test('drawer group detail keeps the list hidden during loading and closes back to the drawer', async () => {

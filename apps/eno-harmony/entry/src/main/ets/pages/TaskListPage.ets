@@ -534,12 +534,12 @@ struct TaskListPage {
     this.restoreTeammateView();
     this.updateTeammateProjection(true);
     const initialChat = AppServices.instance.cloudChat.store;
-    this.cloudGroups = homeGroups([], initialChat?.rooms ?? [], initialChat?.summaries ?? [], '');
+    this.cloudGroups = homeGroups([], initialChat?.rooms ?? [], initialChat?.summaries ?? [], '', initialChat?.summaryFailures);
     this.refreshGroupMap();
     this.unsubs.push(AppServices.instance.cloudChat.onChanged(() => {
       const store = AppServices.instance.cloudChat.store;
       const signature = JSON.stringify([store?.me?.capabilities?.['companionHome'], store?.actors]);
-      this.cloudGroups = homeGroups([], store?.rooms ?? [], store?.summaries ?? [], '');
+      this.cloudGroups = homeGroups([], store?.rooms ?? [], store?.summaries ?? [], '', store?.summaryFailures);
       this.refreshGroupMap();
       if (!store) this.cloudHistoryOpen = false;
       if (this.cloudSignature !== signature) { this.cloudSignature = signature; this.updateTeammateProjection(true); }
@@ -3972,8 +3972,8 @@ struct TaskListPage {
   @Builder
   drawerGroupRow($$: DrawerGroupBinding) {
     DrawerCompanionRow({ title: $$.row.title, deviceLabel: $$.row.deviceId ? this.companionDeviceLabel($$.row.deviceId) : '',
-      preview: $$.row.preview === undefined ? $r('app.string.v165_group_preview_unavailable') :
-        ($$.row.preview || $r('app.string.v165_group_no_messages')),
+      preview: $$.row.preview || ($$.row.previewUnavailable ? $r('app.string.v165_group_preview_unavailable') :
+        $r('app.string.v165_group_no_messages')),
       pinned: this.pinRevision >= 0 && conversationPins.time($$.row.id, $$.row.deviceId) > 0,
       avatar: (): void => this.drawerGroupAvatar({ row: $$.row }),
       badge: (): void => this.drawerGroupBadge({ row: $$.row }),

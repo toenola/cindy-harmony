@@ -55,6 +55,7 @@ export class ChatStore {
   private management: Map<string, ChatPreparedManagement> = new Map();
   private invitations: Map<string, ChatPreparedInvitation> = new Map();
   summaries: ChatConversationSummary[] = [];
+  readonly summaryFailures: Set<string> = new Set();
   private summaryRequested: Set<string> = new Set();
   private summaryTask: Promise<void> | null = null;
   private listStates: Map<string, ChatListState> = new Map();
@@ -93,7 +94,7 @@ export class ChatStore {
     this.clearPanels();
     this.generation++; this.navigation++;
     this.directoryVerified=false;this.rooms = []; this.actors = []; this.summaries = []; this.page = null; this.pending = []; this.me = null;
-    this.reads.clear(); this.summaryRequested.clear(); this.listStates.clear(); this.management.clear(); this.invitations.clear(); this.notify(); this.disposed = true; this.listeners = [];
+    this.reads.clear(); this.summaryRequested.clear(); this.summaryFailures.clear(); this.listStates.clear(); this.management.clear(); this.invitations.clear(); this.notify(); this.disposed = true; this.listeners = [];
   }
   /** Await before AuthStore clears credentials so no older durable write survives logout. */
   shutdown(): Promise<void> {
@@ -129,6 +130,7 @@ export class ChatStore {
     const listed = this.rooms.find((r: ChatRoom): boolean => r.id === snapshot.room.id);
     summary.head = listed?.head ?? String(listed?.revision ?? snapshot.room.revision);
     this.summaries = this.summaries.filter((r: ChatConversationSummary): boolean => r.roomId !== summary.roomId).concat([summary]);
+    this.summaryFailures.delete(summary.roomId);
   }
   loadSummaries(ids: string[]): Promise<void> {
     ids.forEach((id: string): void => { this.summaryRequested.add(id); });
@@ -141,7 +143,12 @@ export class ChatStore {
           const room = this.rooms.find((r: ChatRoom): boolean => r.id === id);
           const prior = this.summaries.find((r: ChatConversationSummary): boolean => r.roomId === id);
           if (prior && prior.head === (room?.head ?? String(room?.revision))) return;
-          try { const snapshot = await this.api.snapshot(id); if (this.current(g)) this.acceptSummary(snapshot); } catch (_) {}
+          try {
+            const snapshot = await this.api.snapshot(id);
+            if (this.current(g)) this.acceptSummary(snapshot);
+          } catch (_) {
+            if (this.current(g)) this.summaryFailures.add(id);
+          }
         }));
         if (this.current(g)) this.notify();
       }
@@ -234,7 +241,10 @@ export class ChatStore {
       const first = await this.api.list(after);
       if (!this.current(g)) return;
       this.me=me; await this.syncListState(); if (!this.current(g)) return;
-      rows.push(...first.filter((r: ChatRoom): boolean => this.listStates.get(r.id)?.hidden!==true)); this.me = me; this.actors = actors; this.rooms = rows; this.directoryVerified=true;this.notify();
+      rows.push(...first.filter((r: ChatRoom): boolean => this.listStates.get(r.id)?.hidden!==true)); this.me = me; this.actors = actors; this.rooms = rows; this.directoryVerified=true;
+      const visibleIds = new Set(rows.map((room: ChatRoom): string => room.id));
+      this.summaryFailures.forEach((id: string): void => { if (!visibleIds.has(id)) this.summaryFailures.delete(id); });
+      this.notify();
       if (!this.current(g)) return;
       if (this.roster) {
         const value = this.roster; const snapshot: ChatCachedRoster = { rooms: this.rooms, actors: this.actors, me };

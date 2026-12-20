@@ -698,3 +698,42 @@ export function parseMarkdown(text: string): MdBlock[] {
 
   return blocks;
 }
+
+const MAX_EMPHASIS_REPARSE_DEPTH = 4;
+
+function inlinesPlainText(tokens: InlineToken[], depth: number = 0): string {
+  return tokens.map((token: InlineToken): string => {
+    const nestedText = token.kind === 'strong' || token.kind === 'emphasis'
+      || token.kind === 'strikethrough' || token.kind === 'link';
+    return nestedText && depth < MAX_EMPHASIS_REPARSE_DEPTH
+      ? inlinesPlainText(tokenizeInline(token.value), depth + 1) : token.value;
+  }).join('');
+}
+
+export function markdownPlainText(text: string): string {
+  const parts: string[] = [];
+  const blocks = parseMarkdown(text);
+  for (let blockIndex = 0; blockIndex < blocks.length; blockIndex++) {
+    const block = blocks[blockIndex];
+    if (block.type === 'table') {
+      for (let columnIndex = 0; columnIndex < block.headerTokens.length; columnIndex++) {
+        parts.push(inlinesPlainText(block.headerTokens[columnIndex]));
+      }
+      for (let rowIndex = 0; rowIndex < block.rowTokens.length; rowIndex++) {
+        const row = block.rowTokens[rowIndex];
+        for (let columnIndex = 0; columnIndex < row.length; columnIndex++) {
+          parts.push(inlinesPlainText(row[columnIndex]));
+        }
+      }
+    } else if (block.type === 'list') {
+      for (let itemIndex = 0; itemIndex < block.itemTokens.length; itemIndex++) {
+        parts.push(inlinesPlainText(block.itemTokens[itemIndex]));
+      }
+    } else if (block.type === 'code' || block.type === 'math') {
+      parts.push(block.code);
+    } else {
+      parts.push(inlinesPlainText(block.inlineTokens));
+    }
+  }
+  return parts.join(' ');
+}
