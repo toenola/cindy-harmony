@@ -3,19 +3,28 @@ import { BlurStrategy, BottomBuilderParams, HdsNavigation, HdsNavigationTitleMod
 import { statusBarForeground } from '../core/SystemBarAppearance';
 import { UI_COLOR_MODE_STORAGE_KEY, UI_TOUCH_TARGET_MIN, UI_SPACE_TIGHT } from './UiKit';
 import { UiIconButton } from './common/UiActions';
-import { FLOATING_GLASS_LEVEL, GROUP_HEADER_NOTIFICATION_DOT } from './common/UiSurfaceTokens';
+import { CONVERSATION_HEADER_MASK, CONVERSATION_HEADER_MASK_HEIGHT, CONVERSATION_HEADER_MASK_OPACITY,
+  CONVERSATION_NAVIGATION_BLUR_END, FLOATING_GLASS_LEVEL, GROUP_HEADER_NOTIFICATION_DOT } from './common/UiSurfaceTokens';
 import { OrcaWorkerHalo } from './task/OrcaWorkerHalo';
 
 @Component
 export struct ConversationNavigation {
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private colorMode: number = -1;
-  @Prop navigationSurface: ResourceColor = Color.Transparent;
-  @Prop scrollEffect: boolean = false;
-  @Prop blurEnd: number = 20;
+  @Prop embedded: boolean = false;
+  @Prop surface: ResourceColor = $r('app.color.task_detail_surface');
+  @Prop blurEnd: number = CONVERSATION_NAVIGATION_BLUR_END;
+  @Prop showBottom: boolean = false;
   scroller: Scroller = new Scroller();
-  bottomBuilder: () => BottomBuilderParams | undefined = (): BottomBuilderParams | undefined => undefined;
+  @BuilderParam bottomContent: () => void = this.emptyBottom;
   @BuilderParam header: () => void;
   @BuilderParam content: () => void;
+
+  @Builder
+  private emptyBottom() {}
+
+  private bottomBar(): BottomBuilderParams | undefined {
+    return this.showBottom ? { builder: (): void => this.bottomContent(), height: UI_TOUCH_TARGET_MIN } : undefined;
+  }
 
   private barStyle(): window.SystemBarStyle {
     return { statusBarContentColor: statusBarForeground(this.colorMode) };
@@ -29,7 +38,7 @@ export struct ConversationNavigation {
       enableComponentSafeArea: true,
       style: {
         scrollEffectOpts: {
-          enableScrollEffect: this.scrollEffect,
+          enableScrollEffect: !this.embedded,
           scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
           blurEffectiveStartOffset: LengthMetrics.vp(0),
           blurEffectiveEndOffset: LengthMetrics.vp(this.blurEnd),
@@ -44,7 +53,7 @@ export struct ConversationNavigation {
       content: {
         title: { mainTitle: '' },
         stackBuilder: (): void => this.header(),
-        bottomBuilder: this.bottomBuilder(),
+        bottomBuilder: this.bottomBar(),
       },
     })
     .hideBackButton(true)
@@ -54,7 +63,7 @@ export struct ConversationNavigation {
     .systemBarStyle(this.barStyle(), this.barStyle())
     .bindToScrollable([this.scroller])
     .width('100%').height('100%')
-    .backgroundColor(this.navigationSurface)
+    .backgroundColor(this.embedded ? Color.Transparent : this.surface)
   }
 }
 
@@ -69,16 +78,15 @@ export struct ConversationHeaderSurface {
       if (this.tintControls) {
         Stack() {
           Row().width('100%').height('100%')
-            .backgroundColor(this.surface).opacity(0.96)
+            .backgroundColor(this.surface).opacity(CONVERSATION_HEADER_MASK_OPACITY)
           Row().width('100%').height('100%')
             .linearGradient({
               direction: GradientDirection.Bottom,
-              colors: [['#00FFFFFF', 0], ['#FFFFFFFF', 0.20], ['#FFFFFFFF', 0.69], ['#BFFFFFFF', 0.81],
-                ['#40FFFFFF', 0.94], ['#00FFFFFF', 1]],
+              colors: CONVERSATION_HEADER_MASK,
             })
             .blendMode(BlendMode.DST_IN, BlendApplyType.OFFSCREEN)
         }
-        .width('100%').height(94)
+        .width('100%').height(CONVERSATION_HEADER_MASK_HEIGHT)
         .position({ x: 0, y: 0 })
         .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
         .hitTestBehavior(HitTestMode.None)

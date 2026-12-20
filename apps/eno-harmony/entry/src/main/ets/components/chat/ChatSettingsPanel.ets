@@ -7,12 +7,19 @@ import { chatDisplayName } from '../../core/chat/ChatModels';
 import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { UiInlineError } from '../common/UiStatus';
+import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
 import { ChatStore } from '../../core/chat/ChatStore';
 import { ChatRead, ChatMember, ChatActor, chatManager } from '../../core/chat/ChatModels';
 import { ChatInviteShares } from '../../core/chat/ChatInvitationStore';
 import { chatActionStrings, chatErrorText, chatDestructiveText, chatRevokeInviteText } from '../../core/chat/ChatStrings';
 import { util } from '@kit.ArkTS';
 import { pasteboard } from '@kit.BasicServicesKit';
+
+export function confirmGroupSettingsDiscard(context: UIContext): Promise<boolean> {
+  return uiConfirm(context, uiConfirmCopy($r('app.string.v140_companion_create_unsaved_title'),
+    $r('app.string.v140_companion_create_unsaved_body'), $r('app.string.v140_companion_create_discard'),
+    $r('app.string.v140_companion_create_cancel'), true));
+}
 
 @Component
 export struct ChatSettingsPanel {
@@ -23,6 +30,7 @@ export struct ChatSettingsPanel {
   @Prop locale: string = 'zh-CN';
   @Prop keyboardInset: number = 0;
   onClose: () => void = (): void => {};
+  registerClose: (handler: (() => void) | undefined) => void = (): void => {};
   @Prop nameLabel: string = '';
   @Prop saveLabel: string = '';
   @Prop archiveLabel: string = '';
@@ -33,6 +41,7 @@ export struct ChatSettingsPanel {
   @State private busy: boolean = false;
   @State private version: number = 0;
   @State private invite: string = '';
+  private confirmingClose: boolean = false;
   private off: (() => void) | null = null;
   private operations: Map<string, string> = new Map();
   private inviteOperation: string = '';
@@ -40,9 +49,25 @@ export struct ChatSettingsPanel {
   aboutToAppear(): void {
     this.name = this.store?.page?.snapshot.room.name ?? '';
     this.nickname = this.store?.page?.snapshot.members.find((m: ChatMember): boolean => m.id === this.store?.me?.actor.id)?.nickname ?? '';
+    this.registerClose((): void => { void this.requestClose(); });
     this.off = this.store?.onChanged((): void => { this.version++; }) ?? null;
   }
-  aboutToDisappear(): void { this.off?.(); this.off = null; }
+  aboutToDisappear(): void {
+    this.registerClose(undefined);
+    this.off?.();
+    this.off = null;
+  }
+
+  private async requestClose(): Promise<void> {
+    if (this.busy || this.confirmingClose) return;
+    if (this.profileChanged()) {
+      this.confirmingClose = true;
+      const discard = await confirmGroupSettingsDiscard(this.getUIContext());
+      this.confirmingClose = false;
+      if (!discard) return;
+    }
+    this.onClose();
+  }
   private manager(): boolean { const page = this.store?.page, self = this.store?.me?.actor.id; return !!page && !!self && !!chatManager(page.snapshot, self); }
   private owner(): boolean { const page = this.store?.page, self = this.store?.me?.actor.id; return !!page && !!self && chatManager(page.snapshot, self)?.role === 'owner'; }
   private editable(): boolean { return this.manager() && !this.store?.page?.snapshot.room.archived && !this.store?.page?.snapshot.room.dissolved_at; }
@@ -107,7 +132,7 @@ export struct ChatSettingsPanel {
     const page = this.store?.page;
     if (!page || page.snapshot.room.archived || page.snapshot.room.dissolved_at) return false;
     const original = page.snapshot.members.find((m: ChatMember): boolean => m.id === this.store?.me?.actor.id)?.nickname ?? '';
-    return (this.editable() && !!this.name.trim() && this.name.trim() !== page.snapshot.room.name) || this.nickname.trim() !== original;
+    return (this.editable() && this.name.trim() !== page.snapshot.room.name) || this.nickname.trim() !== original;
   }
 
   private async saveProfile(): Promise<void> {
@@ -125,14 +150,43 @@ export struct ChatSettingsPanel {
   profileActions() {
     if (this.version >= 0 && this.profileChanged()) {
       UiActionButton({ label: this.saveLabel || chatActionStrings(this.locale).save, compact: true,
-        kind: UiActionKind.Primary, actionEnabled: !this.busy, onAction: (): void => { void this.saveProfile(); } })
+        kind: UiActionKind.Primary, actionEnabled: !this.busy && (!this.editable() || !!this.name.trim()),
+        onAction: (): void => { void this.saveProfile(); } })
     }
   }
 
   build() {
     UiPaneSheet({ bodyTopAligned: true, heading: chatStrings(this.locale).settings,
-      detent: UiPaneSheetDetent.Medium, canExpand: true, keyboardInset: this.keyboardInset, onRequestClose: this.onClose,
+      detent: UiPaneSheetDetent.Medium, canExpand: true, keyboardInset: this.keyboardInset, onRequestClose: (): void => { void this.requestClose(); },
       headerAction: (): void => this.profileActions(), content: (): void => this.settingsBody() })
+  }
+
+  @Builder
+  private memberRows(member: ChatMember) {
+    UiListRow({ label: chatDisplayName(this.store!.page!.snapshot, member.id, member.nickname || member.name),
+      value: this.role(member.role) })
+    if (this.editable() && this.owner() && member.role !== 'owner') {
+      GlassListDivider({ start: UI_SPACE_PAGE })
+      UiListRow({ label: this.role(member.role === 'admin' ? 'member' : 'admin'), rowEnabled: !this.busy,
+        onRowClick: (): void => { void this.member(member, 'role'); } })
+    }
+    if (this.own(member) && member.accessRevision !== undefined) {
+      ForEach(['none', 'chat', 'tools'], (value: string) => {
+        GlassListDivider({ start: UI_SPACE_PAGE })
+        UiListRow({ label: value, rowEnabled: !this.busy,
+          onRowClick: (): void => { void this.access(member, value); } })
+      }, (value: string): string => value)
+    }
+    if ((this.editable() && member.role !== 'owner') || this.own(member)) {
+      GlassListDivider({ start: UI_SPACE_PAGE })
+      UiListRow({ label: chatActionStrings(this.locale).remove, destructive: true, rowEnabled: !this.busy,
+        onRowClick: (): void => { void this.member(member, 'remove'); } })
+      if (this.editable() && this.owner() && member.role !== 'owner') {
+        GlassListDivider({ start: UI_SPACE_PAGE })
+        UiListRow({ label: chatActionStrings(this.locale).transfer, destructive: true, rowEnabled: !this.busy,
+          onRowClick: (): void => { void this.transfer(member); } })
+      }
+    }
   }
 
   @Builder
@@ -182,51 +236,61 @@ export struct ChatSettingsPanel {
               }
             }
             if (this.editable() && this.store.capability('groupSlowmode')) {
-              Text($r('app.string.link162_slowmodeSection'))
-              if (this.store.page.snapshot.room.chat_mode === 'topic') {
-                ChatSlowmode({ label: $r('app.string.link162_topicPostSlowmode'), busy: this.busy,
-                  seconds: this.store.page.snapshot.room.topic_post_slowmode_seconds ?? 0,
-                  change: (seconds: number) => { void this.act('update', { 'topicPostSlowmodeSeconds': seconds }); } })
+              UiListGroup({ heading: $r('app.string.link162_slowmodeSection') }) {
+                if (this.store.page.snapshot.room.chat_mode === 'topic') {
+                  ChatSlowmode({ label: $r('app.string.link162_topicPostSlowmode'), busy: this.busy,
+                    seconds: this.store.page.snapshot.room.topic_post_slowmode_seconds ?? 0,
+                    change: (seconds: number) => { void this.act('update', { 'topicPostSlowmodeSeconds': seconds }); } })
+                  GlassListDivider({ start: UI_SPACE_PAGE })
+                }
+                ChatSlowmode({ label: this.store.page.snapshot.room.chat_mode === 'topic' ?
+                  $r('app.string.link162_topicReplySlowmode') : $r('app.string.link162_messageSlowmode'),
+                  busy: this.busy, seconds: this.store.page.snapshot.room.slowmode_seconds ?? 0,
+                  change: (seconds: number) => { void this.act('update', { 'slowmodeSeconds': seconds }); } })
               }
-              ChatSlowmode({ label: this.store.page.snapshot.room.chat_mode === 'topic' ?
-                $r('app.string.link162_topicReplySlowmode') : $r('app.string.link162_messageSlowmode'),
-                busy: this.busy, seconds: this.store.page.snapshot.room.slowmode_seconds ?? 0,
-                change: (seconds: number) => { void this.act('update', { 'slowmodeSeconds': seconds }); } })
             }
-            if (this.editable() && this.store.capability('groupMemberInvites')) { Row() { Text(chatActionStrings(this.locale).invite).layoutWeight(1); Toggle({ type: ToggleType.Switch, isOn: this.store.page.snapshot.room.allow_member_invites === true }).enabled(!this.busy).onChange((value: boolean): void => { this.toggle('allowMemberInvites', value); }) } }
-            if (this.editable() && this.store.capability('groupMemberMentionAll')) { Row() { Text(chatActionStrings(this.locale).mentionAll).layoutWeight(1); Toggle({ type: ToggleType.Switch, isOn: this.store.page.snapshot.room.allow_member_mention_all === true }).enabled(!this.busy).onChange((value: boolean): void => { this.toggle('allowMemberMentionAll', value); }) } }
+            if (this.editable() && (this.store.capability('groupMemberInvites') || this.store.capability('groupMemberMentionAll'))) {
+              UiListGroup({ heading: '', headingHidden: true }) {
+                if (this.store.capability('groupMemberInvites')) {
+                  UiListRow({ label: chatActionStrings(this.locale).invite, rowEnabled: !this.busy,
+                    switchValue: this.store.page.snapshot.room.allow_member_invites === true,
+                    onRowClick: (): void => { void this.toggle('allowMemberInvites', !this.store?.page?.snapshot.room.allow_member_invites); } })
+                }
+                if (this.store.capability('groupMemberInvites') && this.store.capability('groupMemberMentionAll')) {
+                  GlassListDivider({ start: UI_SPACE_PAGE })
+                }
+                if (this.store.capability('groupMemberMentionAll')) {
+                  UiListRow({ label: chatActionStrings(this.locale).mentionAll, rowEnabled: !this.busy,
+                    switchValue: this.store.page.snapshot.room.allow_member_mention_all === true,
+                    onRowClick: (): void => { void this.toggle('allowMemberMentionAll', !this.store?.page?.snapshot.room.allow_member_mention_all); } })
+                }
+              }
+            }
             UiListGroup({ heading: chatActionStrings(this.locale).members }) {
-            ForEach(this.store.page.snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined'), (member: ChatMember) => {
-              Column({ space: 8 }) {
-                UiListRow({ label: chatDisplayName(this.store!.page!.snapshot, member.id, member.nickname || member.name),
-                  value: this.role(member.role) })
-                Flex({ wrap: FlexWrap.Wrap }) {
-                  if (this.editable() && this.owner() && member.role !== 'owner') {
-                    UiActionButton({ label: this.role(member.role === 'admin' ? 'member' : 'admin'), actionEnabled: !this.busy, onAction: (): void => { this.member(member, 'role'); } })
+              ForEach(this.store.page.snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined'),
+                (member: ChatMember, index: number) => {
+                  if (index > 0) { GlassListDivider({ start: UI_SPACE_PAGE }) }
+                  this.memberRows(member)
+                }, (member: ChatMember): string => [member.id, member.nickname, member.name, member.role,
+                  member.accessRevision].join(':'))
+              ForEach(this.store.actors.filter((a: ChatActor): boolean => !this.store?.page?.snapshot.members.some((m: ChatMember): boolean => m.id === a.id && m.state === 'joined')),
+                (actor: ChatActor, index: number) => {
+                  if (index > 0 || this.store?.page?.snapshot.members.some((member: ChatMember): boolean => member.state === 'joined')) {
+                    GlassListDivider({ start: UI_SPACE_PAGE })
                   }
-                  if (this.own(member) && member.accessRevision !== undefined) {
-                    ForEach(['none', 'chat', 'tools'], (value: string) => { UiActionButton({ label: value, kind: UiActionKind.Secondary, actionEnabled: !this.busy, onAction: (): void => { this.access(member, value); } }) }, (value: string): string => value)
-                  }
-                }
-                if ((this.editable() && member.role !== 'owner') || this.own(member)) {
-                  Divider().color($r('app.color.border'))
-                  Flex({ wrap: FlexWrap.Wrap }) {
-                    UiActionButton({ label: chatActionStrings(this.locale).remove, kind: UiActionKind.Danger,
-                      actionEnabled: !this.busy, onAction: (): void => { this.member(member, 'remove'); } })
-                    if (this.editable() && this.owner() && member.role !== 'owner') {
-                      UiActionButton({ label: chatActionStrings(this.locale).transfer, kind: UiActionKind.Danger,
-                        actionEnabled: !this.busy, onAction: (): void => { this.transfer(member); } })
-                    }
-                  }
-                }
-              }.width('100%').padding(UI_SPACE_INLINE)
-            }, (member: ChatMember): string => member.id)
-            ForEach(this.store.actors.filter((a: ChatActor): boolean => !this.store?.page?.snapshot.members.some((m: ChatMember): boolean => m.id === a.id && m.state === 'joined')), (actor: ChatActor) => { UiActionButton({ label: `+ ${actor.name}`, kind: UiActionKind.Secondary, actionEnabled: !this.busy, onAction: (): void => { this.addBot(actor); } }) }, (actor: ChatActor): string => actor.id)
+                  UiListRow({ label: `+ ${actor.name}`, rowEnabled: !this.busy, onRowClick: (): void => { void this.addBot(actor); } })
+                }, (actor: ChatActor): string => actor.id)
             }
             if (this.confirm) {
-              Divider().color($r('app.color.border')).margin({ top: UI_SPACE_GROUP })
-              UiActionButton({ label: chatActionStrings(this.locale).leave, kind: UiActionKind.Danger, actionEnabled: !this.busy, onAction: (): void => { this.simple('leave'); } })
-              if (this.owner() && this.store.capability('groupLifecycleVersion')) { UiActionButton({ label: chatActionStrings(this.locale).dissolve, kind: UiActionKind.Danger, actionEnabled: !this.busy, onAction: (): void => { this.simple('dissolve'); } }) }
+              UiListGroup({ heading: '', headingHidden: true }) {
+                UiListRow({ label: chatActionStrings(this.locale).leave, destructive: true, rowEnabled: !this.busy,
+                  onRowClick: (): void => { void this.simple('leave'); } })
+                if (this.owner() && this.store.capability('groupLifecycleVersion')) {
+                  GlassListDivider({ start: UI_SPACE_PAGE })
+                  UiListRow({ label: chatActionStrings(this.locale).dissolve, destructive: true, rowEnabled: !this.busy,
+                    onRowClick: (): void => { void this.simple('dissolve'); } })
+                }
+              }
             }
           }
         }

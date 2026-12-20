@@ -542,7 +542,7 @@ export struct ChatWorkspace {
 
   @Builder
   attachmentActions() {
-    ConversationContextSheet({ onClose: (): void => { this.attachmentMenu = false; },
+    ConversationContextSheet({ title: $r('app.string.conversation_context_title'), onClose: (): void => { this.attachmentMenu = false; },
       content: (): void => this.contextActions() })
   }
 

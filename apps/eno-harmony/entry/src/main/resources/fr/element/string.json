@@ -23,6 +23,7 @@
     {"name": "v165_group_no_messages", "value": "Aucun message"},
     {"name": "v165_group_preview_unavailable", "value": "Aperçu indisponible"},
     {"name": "v165_group_untitled_attachment", "value": "Pièce jointe"},
+    {"name": "conversation_context_title", "value": "Contexte"},
     {"name": "v165_partners_and_groups", "value": "Compagnons et discussions de groupe"},
     {"name": "v163_switch_panel", "value": "Changer de panneau"},
     {"name": "v163_panel", "value": "Panneau latéral"},

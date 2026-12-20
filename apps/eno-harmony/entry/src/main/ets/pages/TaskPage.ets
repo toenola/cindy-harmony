@@ -51,7 +51,8 @@ import { OrcaDispatchTarget, ORCA_DISPATCH_NAME_LIMIT, resolveOrcaDispatchTarget
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, validDraftKey } from '../core/messages/ComposerDraftSync';
 import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
-import { CHAT_SINGLE_PANE_MAX_WIDTH, FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
+import { CHAT_SINGLE_PANE_MAX_WIDTH, CONVERSATION_NAVIGATION_BLUR_END, CONVERSATION_NAVIGATION_PANEL_BLUR_END,
+  FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
@@ -174,7 +175,6 @@ import { WorkRhythmCountView, encodeWorkRhythm, workRhythmCountViews } from '../
 import { uiSheetOptions, uiMenuOptions, uiOverlayTrace, uiOverlayBuildId, uiConfirm, uiConfirmCopy, uiToast, UiSheetActionRow } from '../components/common/UiOverlay';
 import {
   BlurStrategy,
-  BottomBuilderParams,
   HdsNavigation,
   HdsNavigationTitleMode,
   ScrollEffectType,
@@ -8718,10 +8718,10 @@ export struct TaskPageContent {
   taskPageBody() {
     Stack({ alignContent: Alignment.Bottom }) {
       ConversationNavigation({
-        navigationSurface: this.isEmbedded() ? Color.Transparent : this.paneSurface,
-        scrollEffect: !this.isEmbedded(), blurEnd: this.collabEmbedded || this.panelOpen ? 40 : 20,
-        scroller: this.listScroller, bottomBuilder: (): BottomBuilderParams | undefined =>
-          this.collabEmbedded ? undefined : this.taskCreationSourceBar(),
+        embedded: this.isEmbedded(), surface: this.paneSurface,
+        blurEnd: this.collabEmbedded || this.panelOpen ? CONVERSATION_NAVIGATION_PANEL_BLUR_END : CONVERSATION_NAVIGATION_BLUR_END,
+        scroller: this.listScroller, showBottom: !this.collabEmbedded && this.taskCreationSourceShown(),
+        bottomContent: (): void => this.taskCreationSourceLink(),
         header: (): void => this.titleBarContent(),
         content: (): void => this.taskNavigationBody(),
       })
@@ -11563,7 +11563,7 @@ export struct TaskPageContent {
   contextSheet() {
     ConversationContextSheet({
       title: this.contextSheetPage === 'goal' ? '目标模式' : this.contextSheetPage === 'permission' ? '权限模式'
-        : this.contextSheetPage === 'agent' ? '引擎' : this.contextSheetPage === 'model' ? '模型' : '上下文',
+        : this.contextSheetPage === 'agent' ? '引擎' : this.contextSheetPage === 'model' ? '模型' : $r('app.string.conversation_context_title'),
       nested: this.contextSheetPage !== 'main',
       onBack: (): void => {
         if (this.contextSheetPage === 'goal') uiAnimateState(this.getUIContext(), () => { this.contextSheetPage = 'main'; });
@@ -15016,15 +15016,6 @@ export struct TaskPageContent {
   private taskCreationSourceLabel(): string {
     const title = this.shownTaskCreationSource?.title ?? '';
     return title ? this.v12String('v142_task_created_by_named', title) : this.v12String('v142_task_created_by');
-  }
-
-  private taskCreationSourceBar(): BottomBuilderParams | undefined {
-    if (!this.taskCreationSourceShown()) return undefined;
-    const bar: BottomBuilderParams = {
-      builder: (): void => this.taskCreationSourceLink(),
-      height: UI_TOUCH_TARGET_MIN,
-    };
-    return bar;
   }
 
   @Builder
