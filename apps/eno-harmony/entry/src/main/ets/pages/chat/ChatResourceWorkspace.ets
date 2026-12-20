@@ -1,8 +1,10 @@
+import { CONVERSATION_LIST_TOP_INSET } from '../../components/common/UiSurfaceTokens';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { isWideSingleTaskPane } from '../TaskSplitLayout';
-import { ConversationNavigation, ConversationHeaderSurface, ConversationHeaderButton } from '../../components/ConversationNavigation';
+import { ConversationHeaderSurface, ConversationHeaderButton } from '../../components/ConversationNavigation';
 import { ConversationContextSheet, conversationContextSheetOptions } from '../../components/ConversationContextSheet';
-import { JumpToLatestButton } from '../../components/task/JumpToLatestButton';
+import { ConversationScaffold } from '../../components/ConversationScaffold';
+import { DrawerGesture } from '../../components/common/TaskDrawer';
 import { ChatSelectText } from '../../components/chat/ChatSelectText';
 import { ChatThreadEntry } from '../../components/chat/ChatThreadEntry';
 import { ThreadResponder, latestThreadResponders } from '../../core/chat/ChatTimelinePresentation';
@@ -50,6 +52,9 @@ export struct ChatResourceWorkspace {
   @Prop keyboardInset: number = 0;
   @Prop bottomInset: number = 0;
   private conversationScroller: Scroller = new Scroller();
+  @Prop passiveRestore: boolean = false;
+  private interactedAfterRestore: boolean = false;
+  @State private dockHeight: number = 0;
   @State private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
   @State private paneWidth: number = 0;
@@ -82,7 +87,9 @@ export struct ChatResourceWorkspace {
   private fileQueue: ComposerFileQueue = new ComposerFileQueue();
   private visibleIds: Set<string> = new Set();
   @State private atEnd: boolean = true;
-  private async readVisible(): Promise<void> { try { await this.store?.markRead(Array.from(this.visibleIds), this.atEnd, this.foreground); } catch (_) {} }
+  private async readVisible(): Promise<void> {
+    if (this.passiveRestore && !this.interactedAfterRestore) return;
+    try { await this.store?.markRead(Array.from(this.visibleIds), this.atEnd, this.foreground); } catch (_) {} }
   private off: (() => void) | null = null;
   private alive: boolean = false;
   private media: ChatHostThumbnailQueue | null = null;
@@ -335,6 +342,8 @@ export struct ChatResourceWorkspace {
         }, (attachment: ChatHostAttachment): string => attachment.id)
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+      .onGestureRecognizerJudgeBegin(DrawerGesture.imageStripGesture)
+      .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
   }
 
   @Builder
@@ -405,8 +414,7 @@ export struct ChatResourceWorkspace {
   }
 
   @Builder
-  workspaceContent() {
-    Column({ space: UI_SPACE_INLINE }) {
+  conversationMessages() {
       if (this.version >= 0 && this.store?.loading && !this.store.resource) {
         LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
       } else if (this.error || this.store?.error) {
@@ -463,29 +471,33 @@ export struct ChatResourceWorkspace {
         }, (message: ChatHostMessage): string => message.id + JSON.stringify([message.locked, message.canLock, message.card, message.replyCount, message.responders, message.threadUnread]) +
           (message.card?.kind === 'plan' ? String(this.version) : ''))
       }.onScrollIndex((_start: number,end: number): void => { this.atEnd=end >= this.listedMessages().length - 1; this.readVisible(); }).layoutWeight(1).width('100%')
-      if (!this.atEnd) {
-        JumpToLatestButton({ onAction: (): void => this.conversationScroller.scrollEdge(Edge.Bottom) })
-          .alignSelf(ItemAlign.End).margin({ right: UI_SPACE_PAGE })
-      }
+        .contentStartOffset(CONVERSATION_LIST_TOP_INSET).contentEndOffset(this.dockHeight).clip(false)
+  }
+
+  @Builder
+  conversationDockAccessories() {
+    if (this.fullScreenInput) {
+      this.conversationAccessories()
+    } else {
+      Column({ space: UI_SPACE_INLINE }) {
       ForEach(this.store?.pending ?? [], (pending: ChatHostPending) => {
         Row({ space: UI_SPACE_INLINE }) {
           Text(pending.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, pending.state))
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
           UiActionButton({ label: chatStrings(this.locale).retry, compact: true, actionEnabled: pending.state !== 'sending',
             onAction: (): void => { this.store?.retry(pending.clientId); } })
-        }.width('100%')
+        }.width('100%').padding(UI_SPACE_INLINE).attributeModifier(new FloatingGlass())
       }, (pending: ChatHostPending): string => pending.clientId)
       if (this.version >= 0 && this.store?.interval()) {
         Text(harmonyV12String(getContext(this), this.store?.groupData()?.['chatMode'] === 'topic' ?
           (this.remaining ? 'link162_slowmodeTopicCooldown' : 'link162_slowmodeTopicActive') :
           (this.remaining ? 'link162_slowmodeCooldown' : 'link162_slowmodeActive'),
           slowDuration(getContext(this), this.remaining || this.store!.interval()))).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          .padding(UI_SPACE_INLINE).attributeModifier(new FloatingGlass())
       }
       this.conversationAccessories()
-      if (!this.topicId) {
-      this.conversationEditor()
-      }
-    }.width('100%').height('100%').constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
+      }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+    }
   }
 
   @Builder
@@ -547,23 +559,18 @@ export struct ChatResourceWorkspace {
         .bindSheet($$this.attachmentMenu, this.attachmentActions(), conversationContextSheetOptions((): void => { this.attachmentMenu = false; }))
   }
 
-  @Builder
-  navigationContent() {
-    if (this.fullScreenInput) {
-      Column() {
-        this.conversationAccessories()
-        Column() { this.conversationEditor() }.layoutWeight(1).width('100%')
-      }.width('100%').height('100%')
-    } else {
-      this.workspaceContent()
-    }
-  }
-
   build() {
     Stack() {
-    ConversationNavigation({ scroller: this.conversationScroller,
-      header: (): void => this.conversationHeader(), content: (): void => this.navigationContent() })
-      .padding({ bottom: this.keyboardInset })
+    ConversationScaffold({ scroller: this.conversationScroller, keyboardInset: this.keyboardInset,
+      fullScreenInput: this.fullScreenInput, showJump: !this.atEnd,
+      header: (): void => this.conversationHeader(),
+      messages: (): void => this.conversationMessages(),
+      accessories: (): void => this.conversationDockAccessories(),
+      composer: (): void => { if (!this.topicId || this.fullScreenInput) this.conversationEditor(); },
+      onJump: (): void => this.conversationScroller.scrollEdge(Edge.Bottom),
+      onDockHeight: (height: number): void => { this.dockHeight = height; },
+    })
+          .onTouch((event: TouchEvent) => { if (event.type === TouchType.Down) this.interactedAfterRestore = true; })
           .onAreaChange((_old: Area, area: Area) => {
             this.paneHeight = Number(area.height) - this.keyboardInset;
             this.paneWidth = Number(area.width);
