@@ -37,6 +37,7 @@ export struct ChatWorkspace {
   onOwnedTask: (target: ChatOwnedTaskTarget) => void = (_target: ChatOwnedTaskTarget): void => {};
   attachmentPicker: ChatAttachmentPickerPort | null = null;
   @Prop locale: string = 'zh-CN';
+  @Prop conversationOnly: boolean = false;
   @Prop @Watch('foregroundChanged') foreground: boolean = true;
   onBack: () => void = (): void => {};
   @Builder noLeading() {}
@@ -286,6 +287,10 @@ export struct ChatWorkspace {
     });
   }
 
+  private showConversationList(): boolean {
+    return !this.conversationOnly && !this.store?.page;
+  }
+
   @Builder
   workspaceContent() {
     Column({ space: UI_SPACE_INLINE }) {
@@ -309,8 +314,7 @@ export struct ChatWorkspace {
           }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
         }
 
-      } else {
-        // Conversation list header: the parent supplies the leading switch; refresh / join stay as quiet icon actions.
+      } else if (this.showConversationList()) {
         Row() {
           Column() { this.listLeading() }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           ChatIconButton({ symbol: $r('sys.symbol.arrow_clockwise'), label: chatStrings(this.locale).refresh, onTap: (): void => { this.refreshNow(); } })
@@ -452,7 +456,7 @@ export struct ChatWorkspace {
             onAction: (): void => { this.send(); } })
         }.width('100%')
         }
-      } else {
+      } else if (this.showConversationList()) {
         if (this.menu === 'join' && this.invitation) {
           ChatInvitePanel({store:this.invitation,locale:this.locale,inputLabel:chatActionStrings(this.locale).invite,previewLabel:chatActionStrings(this.locale).preview,
             acceptLabel:chatActionStrings(this.locale).join,openLabel:chatStrings(this.locale).groups,retryLabel:chatStrings(this.locale).retry,

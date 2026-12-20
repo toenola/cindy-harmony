@@ -44,6 +44,7 @@ export class HomeModuleRequest {
   groupId: string = '';
   cloudRoomId: string = '';
   homeDirectory: boolean = false;
+  restoreDrawer: boolean = false;
   projectKey: string = '';
   title: string = '';
   create: boolean = false;

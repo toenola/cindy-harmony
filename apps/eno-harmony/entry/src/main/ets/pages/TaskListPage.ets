@@ -264,7 +264,11 @@ struct TaskListPage {
   @State private projectFolderRoot: string = '';
   @State private moduleRequest: HomeModuleRequest | null = null;
   private moduleBack: (() => boolean) | undefined = undefined;
-  private readonly closeHomeModule: () => void = (): void => { this.moduleRequest = null; };
+  private readonly closeHomeModule: () => void = (): void => {
+    const restoreDrawer = this.moduleRequest?.restoreDrawer === true;
+    this.moduleRequest = null;
+    if (restoreDrawer) this.setDrawer(true);
+  };
   @State selectedSessionDeviceId: string = '';
   @State selectedSessionId: string = '';
   @State selectedMessageClientId: string = '';
@@ -3288,6 +3292,7 @@ struct TaskListPage {
     const request = new HomeModuleRequest();
     request.kind = 'chat';
     request.deviceId = group.deviceId;
+    request.title = group.title;
     if (group.deviceId) request.groupId = group.id;
     else request.cloudRoomId = group.id;
     this.openDrawerChats(request);
@@ -3301,6 +3306,7 @@ struct TaskListPage {
   }
 
   private openDrawerChats(request: HomeModuleRequest): void {
+    request.restoreDrawer = this.listPaneShown();
     this.newSessionDraftOpen = false;
     this.setDrawer(false);
     this.moduleRequest = request;
