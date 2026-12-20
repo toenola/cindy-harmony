@@ -1,5 +1,5 @@
 import { ChatRoom } from './ChatModels';
-import { ChatConversationSummary } from './ChatConversationSummary';
+import { ChatConversationSummary, ChatSummaryFailure } from './ChatConversationSummary';
 import { parseResourceItem } from '../resources/ResourceModels';
 import { TeammateRosterEntry } from '../tasks/TeammateRoster';
 import { readStr, readNum, recordOrEmpty } from '../tasks/TaskModels';
@@ -52,7 +52,7 @@ export function hostedGroupRow(device: string, raw: Object, locale: string): Hom
 }
 
 export function homeGroups(hosted: HomeGroupRow[], rooms: ChatRoom[], summaries: ChatConversationSummary[],
-  query: string, summaryFailures?: Set<string>): HomeGroupRow[] {
+  query: string, summaryFailures?: Map<string, ChatSummaryFailure>): HomeGroupRow[] {
   const serverIds = new Set(rooms.map((room: ChatRoom): string => room.id));
   const rows = hosted.filter((row: HomeGroupRow): boolean => !serverIds.has(row.id));
   for (const room of rooms) {

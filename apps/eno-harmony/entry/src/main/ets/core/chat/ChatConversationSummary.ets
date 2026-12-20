@@ -3,6 +3,7 @@ import { markdownPlainText } from '../messages/MarkdownParser';
 import { chatDisplayName, ChatSnapshot, ChatBlock, ChatMessage, ChatMember, ChatRead, chatMessageText, compareChatSequence } from './ChatModels';
 import { botGroupListTaskTitle, isBotGroupListMessage, readBotGroupAssistantNotice, isBotGroupAssistantNoticeHidden } from './groupCards';
 export interface ChatConversationSummary { roomId: string; text: string; unread: number; mentioned: boolean; timestamp: number; avatars: string[]; members?: TeammateRosterEntry[]; head: string }
+export interface ChatSummaryFailure { attempts: number; retryAt: number }
 export function chatConversationSummary(snapshot: ChatSnapshot, self: string, attachmentLabel: () => string): ChatConversationSummary {
   const group = snapshot.room.kind === 'group';
   const shown = group ? snapshot.messages.filter((message: ChatMessage): boolean => {
