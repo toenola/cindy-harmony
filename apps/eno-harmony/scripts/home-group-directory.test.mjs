@@ -212,3 +212,78 @@ test('group layouts fit inside the companion strip diameter',()=>{
   }
   }
 });
+
+test('drawer group detail keeps the list hidden during loading and closes back to the drawer', async () => {
+  const readView = path => readFileSync(new URL('../entry/src/main/ets/' + path + '.ets', import.meta.url), 'utf8');
+  const body = (source, name) => source.match(new RegExp('  private (?:async )?' + name + '\\([\\s\\S]*?\\n  }'))[0];
+  const page = readView('pages/TaskListPage');
+  const chat = readView('components/chat/ChatHomePanel');
+  const workspace = readView('pages/chat/ChatWorkspace');
+  const view = (name, methods) => stripTypeScriptTypes(`class ${name} {\n${methods.join('\n')}\n}`) +
+    `\nreturn new ${name}()`;
+  const drawerMethods = ['openCompanionDirectory', 'openDrawerGroup', 'openDrawerChats'].map(name => body(page, name));
+  drawerMethods.push(page.match(/  private readonly closeHomeModule:[\s\S]*?\n  };/)[0]);
+  const drawer = Function('HomeModuleRequest', view('Drawer', drawerMethods))(class HomeModuleRequest {});
+  const panelMethods = ['openHomeGroup', 'openGroupDetail', 'directGroup', 'pendingHostGroup', 'groupBack', 'syncCloudVisibility']
+    .map(name => body(chat, name));
+  const makePanel = Function(view('Chat', panelMethods));
+  const listVisible = Function(view('Workspace', [body(workspace, 'showConversationList')]))().showConversationList;
+  const group = { id: 'group', title: 'Build', deviceId: '' };
+  const calls = [];
+  const room = Promise.withResolvers();
+  const store = { page: null, async open(id) { calls.push(['cloud', id]); this.page = await room.promise; } };
+  Object.assign(drawer, {
+    drawerOpen: true, search: 'Build', selectedSessionId: 'session',
+    listPaneShown() { return this.drawerOpen; },
+    setDrawer(open) { this.drawerOpen = open; },
+    canOpenDrawerGroupHost: () => true,
+  });
+  const panelForRequest = () => Object.assign(makePanel(), {
+    alive: true, foreground: true, mode: 'cloud', cloudStore: store,
+    initialCloudRoomId: drawer.moduleRequest.cloudRoomId,
+    initialGroupId: drawer.moduleRequest.groupId,
+    onCloudVisibility: (_visible, list) => calls.push(['list', list]),
+    homeHostOnline: () => true,
+    openHost: async (id, device) => { calls.push(['host', id, device]); },
+  });
+
+  drawer.openDrawerGroup(group);
+  const direct = panelForRequest();
+  assert.equal(drawer.drawerOpen, false);
+  assert.equal(drawer.moduleRequest.cloudRoomId, group.id);
+  assert.equal(listVisible.call({ conversationOnly: direct.directGroup(), store }), false);
+  assert.equal(direct.groupBack(), false);
+  drawer.closeHomeModule();
+  assert.deepEqual([drawer.drawerOpen, drawer.search, drawer.selectedSessionId], [true, 'Build', 'session']);
+
+  drawer.openCompanionDirectory();
+  const directory = panelForRequest();
+  directory.mode = 'home-directory';
+  assert.equal(directory.directGroup(), false);
+  directory.openHomeGroup(group);
+  assert.deepEqual(calls, [['list', false], ['cloud', group.id]]);
+  assert.equal(directory.mode, 'cloud');
+  assert.equal(listVisible.call({ conversationOnly: directory.directGroup(), store }), false);
+  room.resolve({ id: group.id });
+  await Promise.resolve();
+  assert.equal(listVisible.call({ conversationOnly: directory.directGroup(), store }), false);
+  assert.equal(directory.groupBack(), false);
+  drawer.closeHomeModule();
+  assert.equal(drawer.drawerOpen, true);
+
+  const hosted = { ...group, deviceId: 'pc' };
+  drawer.openDrawerGroup(hosted);
+  assert.equal(panelForRequest().pendingHostGroup(), true);
+  drawer.closeHomeModule();
+  drawer.openCompanionDirectory();
+  const hostedDirectory = panelForRequest();
+  hostedDirectory.mode = 'home-directory';
+  hostedDirectory.homeHostOnline = () => false;
+  hostedDirectory.openHomeGroup(hosted);
+  assert.equal(hostedDirectory.mode, 'home-directory');
+  assert.equal(hostedDirectory.directGroup(), false);
+  hostedDirectory.homeHostOnline = () => true;
+  hostedDirectory.openHomeGroup(hosted);
+  assert.equal(hostedDirectory.pendingHostGroup(), true);
+  assert.deepEqual(calls.slice(-2), [['list', false], ['host', group.id, 'pc']]);
+});
