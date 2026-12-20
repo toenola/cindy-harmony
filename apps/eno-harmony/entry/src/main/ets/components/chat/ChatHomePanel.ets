@@ -170,10 +170,8 @@ export struct ChatHomePanel {
       this.offInvitation=this.services.invitation.onChanged(():void=>{if(live()){this.version++;if(this.services?.invitation.phase!=='joining')this.receiveInitialInvitation();}});
       this.picker=new ChatAttachmentPicker(context,createChatAuthenticatedRequest(auth,this.chatBaseUrl,live),live);
       this.mode='cloud';this.ready=true;this.error='';this.sourceChanged();
-      if (this.directoryGroup) await this.openGroupDetail(this.directoryGroup);
+      if (this.directGroup()) await this.openGroupDetail();
       else if (this.homeDirectory) { this.mode = 'home-directory'; this.syncCloudVisibility(); }
-      else if (this.initialCloudRoomId) await store.open(this.initialCloudRoomId);
-      else if(this.initialGroupId)await this.openHost(this.initialGroupId);
       else{this.receiveInitialInvitation();this.receiveInitialCreate();this.syncCloudVisibility();}
       if(!this.incomingVisible() && !this.homeDirectory && !this.initialGroupId && !this.initialCloudRoomId)await store.ensureConversations();
     }catch(e){if(live())this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}
@@ -248,23 +246,49 @@ export struct ChatHomePanel {
 
   private openHomeGroup(group: HomeGroupRow): void {
     if (group.deviceId && !this.homeHostOnline(group.deviceId)) return;
+    this.getUIContext().getFocusController().clearFocus();
     this.directoryGroup = group;
     this.mode = 'cloud';
     this.syncCloudVisibility();
-    void this.openGroupDetail(group);
+    void this.openGroupDetail();
   }
 
-  private async openGroupDetail(group: HomeGroupRow): Promise<void> {
-    if (group.deviceId) {
-      await this.openHost(group.id, group.deviceId);
+  private async openGroupDetail(): Promise<void> {
+    const group = this.directoryGroup;
+    const id = group?.id ?? (this.initialGroupId || this.initialCloudRoomId);
+    const device = group?.deviceId ?? (this.initialGroupId ? this.selectedDevice : '');
+    if (device) {
+      await this.openHost(id, device);
     } else {
-      await this.cloudStore?.open(group.id);
+      await this.cloudStore?.open(id);
     }
   }
+
+  private retryGroup(): void {
+    this.error = '';
+    if (this.ready) void this.openGroupDetail();
+    else void this.prepare();
+  }
+
+  private returnToDirectory(): boolean {
+    if (!this.directoryGroup) return false;
+    this.directoryGroup = null;
+    this.mode = 'home-directory';
+    this.error = '';
+    this.releaseHost();
+    this.cloudStore?.closePage();
+    this.syncCloudVisibility();
+    return true;
+  }
+
+  private closeGroup(): void {
+    if (!this.returnToDirectory()) this.onClose();
+  }
+
   private groupBack(): boolean {
     if (this.mode === 'host-settings') { this.mode = 'host'; return true; }
     if (this.mode === 'settings') { this.mode = 'cloud'; this.syncCloudVisibility(); return true; }
-    return false;
+    return this.returnToDirectory();
   }
 
   private async openHost(id:string, device: string = this.selectedDevice):Promise<void>{
@@ -274,11 +298,19 @@ export struct ChatHomePanel {
     const adapter=new ChatResourceAdapter(this.scopedInvoke(device),device,this.locale),host=new ChatResourceStore(owner,id,adapter,new ChatHostOutbox(storage));
     this.activeHostDevice=device;this.host=host;this.offHostDrain=this.cloudStore?.registerOwnedDrain(():Promise<void>=>host.shutdown())??null;this.offHost=host.onChanged(():void=>{this.version++;});this.mode='host';this.syncCloudVisibility();
     try{await host.restore();if(!this.alive||g!==this.generation||nav!==this.hostNavigation||!this.current()){await host.shutdown();return;}await host.refresh();}
-    catch(e){if(this.alive&&g===this.generation&&nav===this.hostNavigation){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';this.releaseHost();}}
+    catch(e){if(this.alive&&g===this.generation&&nav===this.hostNavigation)this.hostOpenFailed(e instanceof Error?e.message:'CHAT_UNAVAILABLE');}
+  }
+  private hostOpenFailed(error: string): void {
+    this.releaseHost();
+    this.error = error;
+    if (this.directGroup()) {
+      this.mode = 'cloud';
+      this.syncCloudVisibility();
+    }
   }
   private push(device:string,channel:string,payload:Object|undefined):void{
     if(!this.alive||!this.current()||device!==(this.host ? this.activeHostDevice : this.selectedDevice))return;
-    if(channel==='link-closed'){this.releaseHost();this.directory?.dispose();this.directory=null;this.hostSource='';this.error='SOURCE_OFFLINE';return;}
+    if(channel==='link-closed'){this.hostOpenFailed('SOURCE_OFFLINE');this.directory?.dispose();this.directory=null;this.hostSource='';return;}
     if(!this.foreground||channel!=='maker:remote-resources:changed')return;
     const data=recordOrEmpty(payload);if(readStr(data,'collectionId')!=='bot-groups')return;
     if(this.mode==='host-list')this.directory?.refresh();
@@ -329,7 +361,7 @@ export struct ChatHomePanel {
       if(action==='leave'||action==='dissolve')await this.showHostList();this.error='';
     }catch(e){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}finally{this.hostBusy=false;}
   }
-  private cloudBack():void{if(!this.directGroup()&&this.cloudStore?.page)this.cloudStore.closePage();else this.onClose();}
+  private cloudBack():void{if(this.directGroup())this.closeGroup();else if(this.cloudStore?.page)this.cloudStore.closePage();else this.onClose();}
   private inCloudConversation():boolean{return this.version>=0&&this.mode==='cloud'&&!!this.cloudStore?.page;}
   private disabledTabs():number[]{const off:number[]=[];if(!this.selectedDevice&&this.onSelectDevice===null)off.push(1);return off;}
   private selectedTabIndex():number{return this.mode==='host-list'?1:0;}
@@ -377,6 +409,20 @@ export struct ChatHomePanel {
   build(){
     Stack(){
     WallpaperLayer({active:this.foreground})
+    if (this.homeDirectory) {
+      Column() {
+        this.headerBar({
+          title: getContext(this).resourceManager.getStringByNameSync('v165_partners_and_groups'),
+          onBack: this.onClose,
+          backEnabled: true,
+          showCreate: true,
+        })
+        ChatConversationList({ homeDirectory: true, groups: this.homeGroups, groupOnlineDevices: this.groupOnlineDevices, directoryKeys: this.directoryKeys,
+          directoryCompanions: this.directoryCompanions, labels: chatStrings(this.locale), localCompanions: this.localCompanions,
+          onLocalCompanion: this.onLocalCompanion, onOpenHomeGroup: (row: HomeGroupRow): void => this.openHomeGroup(row) }).layoutWeight(1)
+      }.width('100%').height('100%').visibility(this.mode === 'home-directory' ? Visibility.Visible : Visibility.Hidden)
+    }
+    if (this.mode !== 'home-directory') {
     Column(){
       if(!this.inCloudConversation()&&this.mode!=='host'){
         if(this.mode==='invite'){this.headerBar({
@@ -404,24 +450,25 @@ export struct ChatHomePanel {
           showCreate: false,
         })}
         else{this.headerBar({
-          title: this.directoryGroup?.title || (this.homeDirectory ? getContext(this).resourceManager.getStringByNameSync('v165_partners_and_groups') : this.title||chatStrings(this.locale).groups),
-          onBack: this.onClose,
+          title: this.directoryGroup?.title || this.title || chatStrings(this.locale).groups,
+          onBack: (): void => this.closeGroup(),
           backEnabled: true,
           showCreate: !this.directGroup(),
         })}
       }
-      if (this.mode === 'home-directory') {
-        ChatConversationList({ homeDirectory: true, groups: this.homeGroups, groupOnlineDevices: this.groupOnlineDevices, directoryKeys: this.directoryKeys,
-          directoryCompanions: this.directoryCompanions, labels: chatStrings(this.locale), localCompanions: this.localCompanions,
-          onLocalCompanion: this.onLocalCompanion, onOpenHomeGroup: (row: HomeGroupRow): void => this.openHomeGroup(row) }).layoutWeight(1)
-      } else if(this.mode==='host-list'){
+      if(this.mode==='host-list'){
         Row(){
           Column(){ChatSegmented({labels:this.tabLabels(),selected:this.selectedTabIndex(),disabledIndexes:this.disabledTabs(),onSelect:(index:number):void=>{this.selectTab(index);}})}.layoutWeight(1)
           ChatIconButton({symbol:$r('sys.symbol.arrow_clockwise'),label:chatStrings(this.locale).refresh,onTap:():void=>{if(!this.directory){this.hostSource='';this.sourceChanged();}this.directory?.refresh();}})
         }.width('100%').alignItems(VerticalAlign.Center).padding({left:16,right:8})
       }
-      if(this.error){UiInlineError({ message: chatErrorText(this.locale,this.error) })}
-      if(!this.ready || (this.pendingHostGroup() && !this.error)){LoadingProgress().width(32).height(32)}
+      if(this.error){
+        UiInlineError({ message: chatErrorText(this.locale,this.error), actionLabel: chatStrings(this.locale).retry,
+          onAction: this.directGroup() && (!this.ready || this.pendingHostGroup()) ? (): void => this.retryGroup() : undefined })
+      }
+      if(!this.ready || this.pendingHostGroup()){
+        if(!this.error){LoadingProgress().width(32).height(32)}
+      }
       else if(this.mode==='invite'){
         ChatInvitePanel({store:this.services?.invitation??null,initialInput:this.initialInvitation,locale:this.locale,
           inputLabel:chatActionStrings(this.locale).invite,previewLabel:chatActionStrings(this.locale).preview,
@@ -475,13 +522,15 @@ export struct ChatHomePanel {
         ChatResourceWorkspace({store:this.host,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
           resolveHostMedia:(device:string,reference:string,thumbnail:boolean):Promise<string>=>this.hostThumbnail(device,reference,thumbnail),
           onHostMedia:(device:string,reference:string,name:string,mime:string):void=>this.openHostMedia(device,reference,name,mime),
-          onBack:():void=>{if(this.directGroup())this.onClose();else this.showHostList();},onSettings:(resource:ChatResource):void=>{const name=resource.blocks.find((b:ChatResourceBlock):boolean=>b.primitive==='bot-group-chat')?.data['name'];this.hostName=typeof name==='string'?name:'';this.mode='host-settings';}}).layoutWeight(1)
-      }else if(this.mode==='cloud' && !this.pendingHostGroup()){
+          onBack:():void=>{if(this.directGroup())this.closeGroup();else this.showHostList();},onSettings:(resource:ChatResource):void=>{const name=resource.blocks.find((b:ChatResourceBlock):boolean=>b.primitive==='bot-group-chat')?.data['name'];this.hostName=typeof name==='string'?name:'';this.mode='host-settings';}}).layoutWeight(1)
+      }else if(this.mode==='cloud'){
         ChatWorkspace({store:this.cloudStore,locale:this.locale,foreground:this.foreground,localCompanions:this.localCompanions,invitation:this.services?.invitation??null,attachmentPicker:this.picker,
           listLeading:this.cloudTabs, conversationOnly:this.directGroup(),
+          onRetryOpen: (): void => this.retryGroup(),
           onBack:():void=>this.cloudBack(),onLocalCompanion:this.onLocalCompanion,deviceName:this.deviceName,canControlDevice:this.canControlDevice,onOwnedTask:this.onOwnedTask,onMedia:this.onMedia,onSettings:():void=>{this.mode='settings';this.syncCloudVisibility();}}).layoutWeight(1)
       }
     }.width('100%').height('100%')
+    }
     }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }
 }

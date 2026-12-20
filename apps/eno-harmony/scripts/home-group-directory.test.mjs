@@ -273,14 +273,19 @@ test('drawer group detail keeps the list hidden during loading and closes back t
   const drawerMethods = ['openCompanionDirectory', 'openDrawerGroup', 'openDrawerChats'].map(name => body(page, name));
   drawerMethods.push(page.match(/  private readonly closeHomeModule:[\s\S]*?\n  };/)[0]);
   const drawer = Function('HomeModuleRequest', view('Drawer', drawerMethods))(class HomeModuleRequest {});
-  const panelMethods = ['openHomeGroup', 'openGroupDetail', 'directGroup', 'pendingHostGroup', 'groupBack', 'syncCloudVisibility']
+  const panelMethods = ['openHomeGroup', 'openGroupDetail', 'directGroup', 'pendingHostGroup', 'groupBack', 'syncCloudVisibility',
+    'returnToDirectory', 'closeGroup', 'retryGroup', 'hostOpenFailed']
     .map(name => body(chat, name));
   const makePanel = Function(view('Chat', panelMethods));
   const listVisible = Function(view('Workspace', [body(workspace, 'showConversationList')]))().showConversationList;
   const group = { id: 'group', title: 'Build', deviceId: '' };
   const calls = [];
   const room = Promise.withResolvers();
-  const store = { page: null, async open(id) { calls.push(['cloud', id]); this.page = await room.promise; } };
+  const store = {
+    page: null,
+    async open(id) { calls.push(['cloud', id]); this.page = await room.promise; },
+    closePage() { this.page = null; },
+  };
   Object.assign(drawer, {
     drawerOpen: true, search: 'Build', selectedSessionId: 'session',
     listPaneShown() { return this.drawerOpen; },
@@ -288,12 +293,16 @@ test('drawer group detail keeps the list hidden during loading and closes back t
     canOpenDrawerGroupHost: () => true,
   });
   const panelForRequest = () => Object.assign(makePanel(), {
-    alive: true, foreground: true, mode: 'cloud', cloudStore: store,
+    alive: true, foreground: true, ready: true, mode: 'cloud', cloudStore: store,
     initialCloudRoomId: drawer.moduleRequest.cloudRoomId,
     initialGroupId: drawer.moduleRequest.groupId,
+    selectedDevice: drawer.moduleRequest.deviceId,
     onCloudVisibility: (_visible, list) => calls.push(['list', list]),
+    getUIContext: () => ({ getFocusController: () => ({ clearFocus() {} }) }),
     homeHostOnline: () => true,
     openHost: async (id, device) => { calls.push(['host', id, device]); },
+    releaseHost: () => {},
+    onClose: drawer.closeHomeModule,
   });
 
   drawer.openDrawerGroup(group);
@@ -316,14 +325,22 @@ test('drawer group detail keeps the list hidden during loading and closes back t
   room.resolve({ id: group.id });
   await Promise.resolve();
   assert.equal(listVisible.call({ conversationOnly: directory.directGroup(), store }), false);
-  assert.equal(directory.groupBack(), false);
+  assert.equal(directory.groupBack(), true);
+  assert.equal(directory.mode, 'home-directory');
+  assert.equal(directory.directoryGroup, null);
+  assert.equal(store.page, null);
+  assert.equal(drawer.moduleRequest.homeDirectory, true);
+  assert.equal(drawer.drawerOpen, false);
   drawer.closeHomeModule();
   assert.equal(drawer.drawerOpen, true);
 
   const hosted = { ...group, deviceId: 'pc' };
   drawer.openDrawerGroup(hosted);
-  assert.equal(panelForRequest().pendingHostGroup(), true);
-  drawer.closeHomeModule();
+  const hostedDirect = panelForRequest();
+  assert.equal(hostedDirect.pendingHostGroup(), true);
+  hostedDirect.closeGroup();
+  assert.equal(drawer.moduleRequest, null);
+  assert.equal(drawer.drawerOpen, true);
   drawer.openCompanionDirectory();
   const hostedDirectory = panelForRequest();
   hostedDirectory.mode = 'home-directory';
@@ -335,4 +352,21 @@ test('drawer group detail keeps the list hidden during loading and closes back t
   hostedDirectory.openHomeGroup(hosted);
   assert.equal(hostedDirectory.pendingHostGroup(), true);
   assert.deepEqual(calls.slice(-2), [['list', false], ['host', group.id, 'pc']]);
+  hostedDirectory.mode = 'host';
+  hostedDirectory.hostOpenFailed('SOURCE_OFFLINE');
+  assert.equal(hostedDirectory.pendingHostGroup(), true);
+  hostedDirectory.retryGroup();
+  assert.equal(hostedDirectory.error, '');
+  assert.deepEqual(calls.at(-1), ['host', group.id, 'pc']);
+  hostedDirectory.closeGroup();
+  assert.equal(hostedDirectory.mode, 'home-directory');
+  assert.equal(drawer.moduleRequest.homeDirectory, true);
+  assert.equal(drawer.drawerOpen, false);
+
+  drawer.closeHomeModule();
+  drawer.openDrawerGroup(group);
+  const failedCloud = panelForRequest();
+  failedCloud.retryGroup();
+  assert.deepEqual(calls.at(-1), ['cloud', group.id]);
+  assert.equal(listVisible.call({ conversationOnly: failedCloud.directGroup(), store }), false);
 });

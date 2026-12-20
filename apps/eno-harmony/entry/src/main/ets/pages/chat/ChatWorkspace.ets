@@ -40,6 +40,7 @@ export struct ChatWorkspace {
   @Prop conversationOnly: boolean = false;
   @Prop @Watch('foregroundChanged') foreground: boolean = true;
   onBack: () => void = (): void => {};
+  onRetryOpen: () => void = (): void => {};
   @Builder noLeading() {}
   @BuilderParam listLeading: () => void = this.noLeading;
   onCompanion: ((actor: ChatActor) => void) | null = null;
@@ -323,7 +324,11 @@ export struct ChatWorkspace {
           }
         }.width('100%').alignItems(VerticalAlign.Center).padding({ left: 16, right: 8 })
       }
-      if (this.error || this.store?.error) { UiInlineError({ message: this.errorText(this.error || this.store?.error || '') }) }
+      if (this.error || this.store?.error) {
+        UiInlineError({ message: this.errorText(this.error || this.store?.error || ''),
+          actionLabel: chatStrings(this.locale).retry,
+          onAction: this.conversationOnly && !this.store?.page && !this.store?.loading ? this.onRetryOpen : undefined })
+      }
       if (this.version >= 0 && this.store?.loading) { LoadingProgress().width(32).height(32) }
       if (this.version >= 0 && this.store?.page) {
         if (this.store.page.verified === false) { Text(chatActionStrings(this.locale).offline).fontColor($r('app.color.warn')) }
