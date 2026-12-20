@@ -1,4 +1,9 @@
 export function chatGroupMemberName(member: Object, members: Object[]): string
+export function isBotGroupListMessage(message: Object): boolean
+export function botGroupListTaskTitle(message: Object): string | undefined
+export interface GroupAssistantNotice { type: string; requesterId: string | null; reason?: string }
+export function readBotGroupAssistantNotice(message: Object): GroupAssistantNotice | null
+export function isBotGroupAssistantNoticeHidden(notice: GroupAssistantNotice, selfId: string): boolean
 export function attachmentPreviewKind(name: string, mimeType?: string): string
 export interface GroupStep {
   position: number; botId: string; botName: string; task: string; status: string; canStop?: boolean
