@@ -18,13 +18,13 @@ import { glassTint, ComposerInputSurface, StatusSurface } from './common/UiSurfa
 import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
 import { VoiceFeedbackPort, VoiceFeedbackTiming } from './VoiceFeedbackTiming';
-import { VoiceHoldTarget, VoiceHoldFeedback } from './VoiceHoldFeedback';
+import { applyVoiceRecordingAction, VOICE_MIC_HOLD_MS, VoiceHoldRelease, VoiceRecordingAction, VoiceHoldFeedback } from './VoiceHoldFeedback';
 import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceContract';
-import { VoiceOverlay } from './VoiceOverlay';
 import { builtinEngineMark } from './BuiltinEngineMark';
 import { PluginEngineMark } from './PluginEngineMark';
 import { composerEditingBodyLimit, composerEditorExpanded } from '../pages/TaskScrollState';
 import { UiIconButton } from './common/UiActions';
+import { uiAccessibleString } from './common/UiAccessibility';
 import { collapsedFullScreenVisible, collapsedModelLabelWidth, COMPOSER_COLLAPSED_ROW_GAP, COMPOSER_COLLAPSED_ROW_INSET,
   COMPOSER_MODEL_ICON_WIDTH, COMPOSER_MODEL_CHEVRON_WIDTH, COMPOSER_MODEL_PILL_GAP,
   COMPOSER_MODEL_LEFT_PADDING, COMPOSER_MODEL_SINGLE_RIGHT_PADDING, COMPOSER_MODEL_ICON_ONLY_FONT_SCALE } from './ComposerModelPillLayout';
@@ -41,6 +41,8 @@ import {
   UI_MOTION_FAST,
   UI_SPACE_PAGE,
   UI_SPACE_GROUP,
+  UI_SPACE_INLINE,
+  UI_SPACE_TIGHT,
   UI_RADIUS_CONTROL,
   UI_RADIUS_PILL,
   uiFontSize,
@@ -562,7 +564,6 @@ export struct ConversationComposer {
   /** The page owns its run, permission and selection-aware onInsert callback. */
   @Prop @Watch('onVoiceAvailabilityChanged') voiceAvailable: boolean = false;
   @Prop @Watch('onVoiceFeedbackPhase') voicePhase: VoicePhase = VoicePhase.Idle;
-  @Prop voicePreview: string = '';
   @Prop @Watch('onVoiceFeedbackPhase') voiceElapsedMs: number = 0;
   @Prop voiceLevel: number = 0;
   @Prop canRetryVoice: boolean = false;
@@ -575,17 +576,12 @@ export struct ConversationComposer {
   onVoiceCancel: () => void = () => {};
   @State private voiceCancelArmed: boolean = false;
   @State private voicePointerActive: boolean = false;
-  @State private voicePointerStartedRun: boolean = false;
-  @State private voiceHoldTarget: VoiceHoldTarget = 'insert';
+  @State private voiceEditorWasExpanded: boolean = false;
   private readonly voiceHoldFeedback: VoiceHoldFeedback = new VoiceHoldFeedback();
   @State private voiceReduceMotion: boolean = false;
   private voicePointerId: number = -1;
   @State private voiceContentWidth: number = 0;
-  @State private inputSurfaceHeight: number = 0;
-  private voiceAnchorWindowX: number = 0;
   private voiceDownAt: number = 0;
-  private voiceDownX: number = 0;
-  private voiceDownY: number = 0;
   private voiceLastRelease: number = 0;
 
   voiceFeedbackPort?: VoiceFeedbackPort;
@@ -607,7 +603,6 @@ export struct ConversationComposer {
   }
 
   private shownVoicePhase(): VoicePhase { return this.dictationScope ? this.localVoiceState?.phase ?? VoicePhase.Idle : this.voicePhase; }
-  private shownVoicePreview(): string { return this.dictationScope ? this.localVoiceState?.partial ?? '' : this.voicePreview; }
   private shownVoiceElapsed(): number { return this.dictationScope ? this.localVoiceState?.elapsedMs ?? 0 : this.voiceElapsedMs; }
   private shownVoiceLevel(): number { return this.dictationScope ? this.localVoiceState?.level ?? 0 : this.voiceLevel; }
   private shownVoicePermissionDenied(): boolean {
@@ -663,10 +658,7 @@ export struct ConversationComposer {
     this.voiceFeedbackTiming = new VoiceFeedbackTiming();
     this.voicePointerActive = false;
     this.voicePointerId = -1;
-    this.voicePointerStartedRun = false;
     this.voiceCancelArmed = false;
-    this.voiceHoldFeedback.reset();
-    this.voiceHoldTarget = 'insert';
     this.voiceLastRelease = 0;
   }
 
@@ -715,14 +707,7 @@ export struct ConversationComposer {
       || this.shownVoicePhase() === VoicePhase.Refining;
   }
 
-  private showVoiceHold(): boolean {
-    return this.hasVoice() && this.voicePointerActive && this.voicePointerStartedRun
-      && this.voiceRecording();
-  }
-
-  private beginVoiceHoldFeedback(): void {
-    this.voiceHoldFeedback.reset();
-    this.voiceHoldTarget = 'insert';
+  private readVoiceMotionPreference(): void {
     try {
       this.voiceReduceMotion = accessibility.isAnimationReduceEnabledSync();
     } catch (_) {
@@ -730,24 +715,22 @@ export struct ConversationComposer {
     }
   }
 
-  private finishVoicePointer(target: VoiceHoldTarget): void {
+  private finishVoicePointer(release: VoiceHoldRelease): void {
     if (!this.voicePointerActive) return;
-    const startedRun = this.voicePointerStartedRun;
-    const held = Date.now() - this.voiceDownAt >= 320;
     this.voicePointerActive = false;
     this.voicePointerId = -1;
-    this.voicePointerStartedRun = false;
     this.voiceCancelArmed = false;
-    this.voiceHoldFeedback.reset();
-    this.voiceHoldTarget = 'insert';
     this.voiceLastRelease = Date.now();
-    if (target === 'cancel') {
-      if (startedRun || this.voiceRecording()) this.cancelVoice();
-    } else if (!startedRun || held || this.collapsedHeld) {
-      // The service contract requires cancellation rather than stop before capture is ready.
-      if (this.shownVoicePhase() === VoicePhase.Preparing || (startedRun && !this.voiceRecording())) this.cancelVoice();
-      else this.stopVoice(target === 'send');
+    if (release === 'cancel' || (release === 'insert' && this.shownVoicePhase() === VoicePhase.Preparing)) {
+      this.cancelVoice();
+    } else if (release === 'insert') {
+      this.applyVoiceAction('finish');
     }
+  }
+
+  private applyVoiceAction(action: VoiceRecordingAction): void {
+    applyVoiceRecordingAction(action, this.shownVoicePhase() === VoicePhase.Listening,
+      (send: boolean): void => this.stopVoice(send), (): void => this.cancelVoice());
   }
 
   private handleVoicePointer(event: TouchEvent): void {
@@ -756,36 +739,26 @@ export struct ConversationComposer {
       return;
     }
     if (event.changedTouches.length === 0) return;
-    const point = event.changedTouches[0];
     if (event.type === TouchType.Down) {
-      if (this.voicePointerActive || this.voiceProcessing() || !this.composerEnabled || this.sending) return;
+      if (this.voicePointerActive || this.voiceCoversInput() || !this.composerEnabled || this.sending) return;
+      const point = event.changedTouches[0];
+      this.voiceEditorWasExpanded = this.expanded();
       this.voicePointerActive = true;
       this.voicePointerId = point.id;
-      this.voicePointerStartedRun = !this.voiceRecording();
       this.voiceDownAt = Date.now();
-      this.voiceDownX = point.displayX;
-      this.voiceDownY = point.displayY;
-      if (this.voicePointerStartedRun) {
-        this.beginVoiceHoldFeedback();
-        this.startVoice();
-      }
+      this.voiceHoldFeedback.begin(point.displayY);
+      this.readVoiceMotionPreference();
+      this.startVoice();
     } else if (event.type === TouchType.Move || event.type === TouchType.Up) {
       if (!this.voicePointerActive) return;
       const owner = event.changedTouches.find((touch: TouchObject): boolean => touch.id === this.voicePointerId);
       if (!owner) return;
-      if (this.showVoiceHold()) {
-        if (event.type === TouchType.Up) {
-          this.finishVoicePointer(this.voiceHoldFeedback.targetAt(owner.windowX, owner.windowY));
-        } else {
-          this.voiceHoldTarget = this.voiceHoldFeedback.update(owner.windowX, owner.windowY, (): void => {
-            this.voiceFeedback()?.targetEntered?.();
-          });
-        }
+      const pulse = (): void => { this.voiceFeedback()?.targetEntered?.(); };
+      if (event.type === TouchType.Up) {
+        const held = this.collapsedHeld || Date.now() - this.voiceDownAt >= VOICE_MIC_HOLD_MS;
+        this.finishVoicePointer(this.voiceHoldFeedback.release(owner.displayY, held, pulse));
       } else {
-        // The expanded microphone has its own existing drag gesture; the collapsed row uses measured targets.
-        this.voiceCancelArmed = this.expanded() && (this.voiceDownY - owner.displayY >= 44 ||
-          Math.abs(owner.displayX - this.voiceDownX) >= 68);
-        if (event.type === TouchType.Up) this.finishVoicePointer(this.voiceCancelArmed ? 'cancel' : 'insert');
+        this.voiceCancelArmed = this.voiceHoldFeedback.update(owner.displayY, pulse);
       }
     }
   }
@@ -801,10 +774,10 @@ export struct ConversationComposer {
   private startCollapsedHold(): void {
     if (!this.hasVoice() || !this.composerEnabled || this.sending || this.voiceRecording() ||
       this.voiceProcessing() || this.voicePointerActive) return;
+    this.voiceEditorWasExpanded = false;
     this.collapsedHeld = true;
     this.voicePointerActive = true;
-    this.voicePointerStartedRun = true;
-    this.beginVoiceHoldFeedback();
+    this.readVoiceMotionPreference();
     this.startVoice();
   }
 
@@ -812,7 +785,7 @@ export struct ConversationComposer {
     if (event.type === TouchType.Down && event.changedTouches.length > 0) {
       if (this.voicePointerActive) return;
       this.voicePointerId = event.changedTouches[0].id;
-      this.voiceAnchorWindowX = event.changedTouches[0].windowX;
+      this.voiceHoldFeedback.begin(event.changedTouches[0].displayY);
       this.collapsedReleased = 0;
       this.voiceDownAt = Date.now();
     } else if (this.collapsedHeld) {
@@ -831,7 +804,7 @@ export struct ConversationComposer {
   @Builder
   collapsedInputButton() {
     Button() {
-      Text(this.showVoiceHold() && !this.input.length ? $r('app.string.voice_ui_release_insert') : this.collapsedLabel())
+      Text(this.collapsedLabel())
         .fontSize(UI_FONT_BODY)
         .fontColor(this.input.length > 0 ? $r('app.color.text_primary') : $r('app.color.text_placeholder'))
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -864,17 +837,16 @@ export struct ConversationComposer {
       .enabled(this.composerEnabled && !this.sending)
       .accessibilityText(this.voiceRecording() ? $r('app.string.voice_ui_stop')
         : this.voiceProcessing() ? $r('app.string.voice_ui_transcribing') : $r('app.string.voice_ui_start'))
-      .accessibilityDescription(this.expanded() ? $r('app.string.voice_ui_gesture_hint') : $r('app.string.voice_ui_collapsed_gesture_hint'))
+      .accessibilityDescription($r('app.string.voice_ui_composer_mic_hint'))
       .onTouch((event: TouchEvent) => {
         event.stopPropagation();
         this.handleVoicePointer(event);
       })
       .onClick(() => {
-        // Touch already owns start/stop. A keyboard or assistive click has no touch lifecycle.
-        if (Date.now() - this.voiceLastRelease < 300 || this.voiceProcessing()) return;
-        if (this.shownVoicePhase() === VoicePhase.Preparing) this.cancelVoice();
-        else if (this.shownVoicePhase() === VoicePhase.Listening) this.stopVoice();
-        else this.startVoice();
+        if (Date.now() - this.voiceLastRelease < 300 || this.voiceCoversInput()) return;
+        this.voiceEditorWasExpanded = this.expanded();
+        this.readVoiceMotionPreference();
+        this.startVoice();
       })
     }
   }
@@ -1110,13 +1082,14 @@ export struct ConversationComposer {
           .padding({ left: 12, right: 12, bottom: 4 })
       }
       Column() {
-      Stack({ alignContent: Alignment.TopStart }) {
-        Column({ space: this.expanded() ? 6 : 0 }) {
-        if (this.expanded()) {
+      Stack({ alignContent: Alignment.Bottom }) {
+        Column({ space: this.expanded() && !this.voiceCoversInput() ? 6 : 0 }) {
+        if (this.voiceCoversInput() ? this.voiceEditorWasExpanded : this.expanded()) {
           if (!this.fullScreen) {
             Row() {
               Row().width(36).height(4).borderRadius(UI_RADIUS_PILL).backgroundColor($r('app.color.text_tertiary'))
             }.width('100%').height(14).justifyContent(FlexAlign.Center)
+              .visibility(this.voiceCoversInput() ? Visibility.None : Visibility.Visible)
               .gesture(PanGesture({ direction: PanDirection.Vertical })
                 .onActionStart(() => this.beginEditorDrag())
                 .onActionUpdate((event: GestureEvent) => this.updateEditorDrag(event.offsetY))
@@ -1177,8 +1150,13 @@ export struct ConversationComposer {
             .width('100%')
             .constraintSize({ maxHeight: this.fullScreen ? '40%' : this.editingBodyLimit() })
             .scrollBar(BarState.Off)
+            .visibility(this.voiceCoversInput() ? Visibility.None : Visibility.Visible)
           }
-          if (this.fullScreen) { this.editorField() }
+          if (this.fullScreen) {
+            Column() { this.editorField() }
+              .width('100%').layoutWeight(1)
+              .visibility(this.voiceCoversInput() ? Visibility.None : Visibility.Visible)
+          }
 
           // 目录加载只替换左侧工具，右侧发送或停止始终保留。
           Row({ space: 6 }) {
@@ -1248,26 +1226,30 @@ export struct ConversationComposer {
         }
         }
         .width('100%')
-        .height(this.fullScreen ? '100%' : undefined)
+        .height(this.fullScreen && !this.voiceCoversInput() ? '100%' : undefined)
         .constraintSize({ minHeight: 36 })
         .padding({
           left: COMPOSER_COLLAPSED_ROW_INSET,
           right: COMPOSER_COLLAPSED_ROW_INSET,
-          top: this.expanded() ? 8 : 0,
-          bottom: this.expanded() ? 8 : 0,
+          top: this.expanded() && !this.voiceCoversInput() ? 8 : 0,
+          bottom: this.expanded() && !this.voiceCoversInput() ? 8 : 0,
         })
         .backgroundColor(Color.Transparent)
+        .opacity(this.voiceCoversInput() ? 0 : 1)
+        .hitTestBehavior(this.voiceCoversInput() && !this.voicePointerActive ? HitTestMode.None : HitTestMode.Default)
+        .accessibilityLevel(this.voiceCoversInput() ? 'no-hide-descendants' : 'auto')
+        if (this.voiceCoversInput()) { this.voiceRecordingRow() }
       }
       .width('100%')
-      .height(this.fullScreen ? '100%' : undefined)
+      .height(this.fullScreen && !this.voiceCoversInput() ? '100%' : undefined)
       .constraintSize({ minHeight: 36 })
-      .attributeModifier(new ComposerInputSurface(this.floatingGlass, this.showVoiceHold()))
+      .attributeModifier(new ComposerInputSurface(this.floatingGlass || this.voiceCoversInput()))
       .borderRadius(COMPOSER_SURFACE_RADIUS)
       .clip(true)
       // 手势挂在常驻背板上，收起态拖出编辑区后仍能收到同一次手势的更新和结束。
       .gesture(PanGesture({ direction: PanDirection.Vertical })
         .onActionStart(() => {
-          this.collapsedSurfaceDragging = !this.expanded() && !this.collapsedHeld && !this.voicePointerActive;
+          this.collapsedSurfaceDragging = !this.expanded() && !this.voicePointerActive && !this.voiceCoversInput();
           if (this.collapsedSurfaceDragging) this.beginEditorDrag();
         })
         .onActionUpdate((event: GestureEvent) => {
@@ -1286,6 +1268,7 @@ export struct ConversationComposer {
       }
       .width('100%')
       .layoutWeight(this.fullScreen ? 1 : 0)
+      .justifyContent(FlexAlign.End)
       .onAreaChange((_old: Area, area: Area): void => {
         this.voiceContentWidth = Number(area.width);
       })
@@ -1296,21 +1279,59 @@ export struct ConversationComposer {
   }
 
   private voiceCoversInput(): boolean {
-    return this.hasVoice() && this.shownVoicePhase() !== VoicePhase.Refining && (this.voiceRecording() || this.voiceProcessing());
+    return this.hasVoice() && (this.voiceRecording() || this.voiceProcessing());
   }
 
-  @LocalBuilder
-  voiceLayer() {
-    if (this.voiceCoversInput()) {
-      Column().width('100%').height(this.inputSurfaceHeight)
-      VoiceOverlay({ phase: this.shownVoicePhase(), elapsedMs: this.shownVoiceElapsed(), level: this.shownVoiceLevel(),
-        coveredHeight: this.inputSurfaceHeight, bottomInset: this.floatingGlass ? this.floatingBottomInset : 2,
-        preview: this.shownVoicePreview(), held: this.showVoiceHold(), tintHeldInput: this.floatingGlass, target: this.voiceHoldTarget,
-        feedback: this.voiceHoldFeedback, choose: (target: VoiceHoldTarget) => {
-          if (target === 'cancel') this.cancelVoice();
-          else this.stopVoice(target === 'send');
-        } })
+  private voiceRecordingLabel(): Resource {
+    if (this.voiceCancelArmed) return $r('app.string.voice_ui_release_cancel');
+    if (this.shownVoicePhase() === VoicePhase.Preparing) return $r('app.string.voice_ui_preparing');
+    if (this.shownVoicePhase() === VoicePhase.Refining) return $r('app.string.voice_ui_refining');
+    if (this.voiceProcessing()) return $r('app.string.voice_ui_transcribing');
+    return this.voicePointerActive ? $r('app.string.voice_ui_release_insert') : $r('app.string.voice_ui_recording');
+  }
+
+  private voiceWaveColor(): Resource {
+    return this.voiceCancelArmed ? $r('app.color.danger') : $r('app.color.text_secondary');
+  }
+
+  private readonly voiceWaveBars: number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+
+  private voiceBarHeight(bar: number): number {
+    const level = this.voiceReduceMotion ? 0.45 : Math.min(1, Math.max(0, this.shownVoiceLevel()));
+    return UI_SPACE_TIGHT + UI_SPACE_GROUP * level * (0.5 + 0.5 * Math.abs(Math.cos(bar)));
+  }
+
+  @Builder
+  voiceRecordingRow() {
+    Row({ space: UI_SPACE_INLINE }) {
+      Column({ space: UI_SPACE_TIGHT }) {
+        if (this.shownVoicePhase() === VoicePhase.Listening || this.voiceCancelArmed) {
+          Row({ space: UI_SPACE_TIGHT }) {
+            ForEach(this.voiceWaveBars, (bar: number) => {
+              Row().layoutWeight(1).height(this.voiceBarHeight(bar)).borderRadius(UI_RADIUS_PILL)
+                .backgroundColor(this.voiceWaveColor())
+            }, (bar: number): string => String(bar))
+          }.width('100%').height(UI_SPACE_PAGE).accessibilityLevel('no-hide-descendants')
+        }
+        Text(this.voiceRecordingLabel()).fontSize(UI_FONT_CAPTION).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.voiceWaveColor())
+          .accessibilityText(this.voiceRecordingLabel())
+      }.layoutWeight(1)
+      if (!this.voicePointerActive && this.voiceRecording()) {
+        UiIconButton({ glyph: $r('sys.symbol.xmark'), label: uiAccessibleString(this.getUIContext(), $r('app.string.voice_ui_cancel')),
+          iconRole: 'danger', localGlass: true, glassUnderlay: FLOATING_GLASS_LEVEL,
+          onAction: (): void => this.applyVoiceAction('cancel') })
+        UiIconButton({ glyph: $r('sys.symbol.checkmark'), label: uiAccessibleString(this.getUIContext(), $r('app.string.vh_done')),
+          actionEnabled: this.shownVoicePhase() === VoicePhase.Listening,
+          localGlass: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => this.applyVoiceAction('finish') })
+        UiIconButton({ glyph: $r('sys.symbol.arrow_up'), label: uiAccessibleString(this.getUIContext(), $r('app.string.voice_ui_send')),
+          iconRole: 'accent', actionEnabled: this.shownVoicePhase() === VoicePhase.Listening,
+          localGlass: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => this.applyVoiceAction('send') })
+      }
     }
+    .width('100%').constraintSize({ minHeight: COMPOSER_COLLAPSED_HEIGHT })
+    .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
+    .hitTestBehavior(this.voicePointerActive ? HitTestMode.None : HitTestMode.Default)
   }
 
   build() {
@@ -1326,9 +1347,6 @@ export struct ConversationComposer {
         top: this.floatingGlass ? 0 : 4,
         bottom: this.floatingGlass ? this.floatingBottomInset : 2,
       })
-      .opacity(this.voiceCoversInput() ? 0 : 1)
-      .onAreaChange((_old: Area, area: Area): void => { this.inputSurfaceHeight = Number(area.height); })
-      this.voiceLayer()
     }
     .bindSheet($$this.marking, this.markingEditor(), this.markingSheetOptions())
     .width('100%')

@@ -1332,16 +1332,8 @@
       "value": "發"
     },
     {
-      "name": "voice_ui_release_send",
-      "value": "釋指 則發"
-    },
-    {
       "name": "voice_ui_release_insert",
       "value": "放開插入"
-    },
-    {
-      "name": "voice_ui_collapsed_gesture_hint",
-      "value": "按住說話，拖到取消或傳送後放開。"
     },
     {
       "name": "voice_ui_release_cancel",

@@ -1024,10 +1024,6 @@
       "value": "전송"
     },
     {
-      "name": "voice_ui_release_send",
-      "value": "손을 떼면 전송"
-    },
-    {
       "name": "voice_ui_release_cancel",
       "value": "손을 떼면 취소"
     },
@@ -4425,10 +4421,6 @@
     {
       "name": "voice_ui_release_insert",
       "value": "놓으면 삽입"
-    },
-    {
-      "name": "voice_ui_collapsed_gesture_hint",
-      "value": "누른 채 말하고 취소 또는 전송까지 끌어 놓은 다음 손을 떼세요."
     },
     {
       "name": "voice_ui_gesture_hint",

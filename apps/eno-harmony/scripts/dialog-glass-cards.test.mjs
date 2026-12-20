@@ -223,26 +223,16 @@ test('existing glass surfaces can repaint in the new palette with one resource r
 })
 
 test('composer and outlined L0 surfaces use only the attributes their hosts need', () => {
-  const plain = attributes(new ComposerInputSurface(false, false))
-  const held = attributes(new ComposerInputSurface(false, true))
+  const plain = attributes(new ComposerInputSurface(false))
   assert.equal(plain.backgroundColor[0], 'composer_surface')
-  assert.equal(held.backgroundColor[0], 'bg_chip')
   assert.equal(plain.backgroundBlurStyle, undefined)
-  assert.equal(held.backgroundBlurStyle, undefined)
-  const floating = attributes(new ComposerInputSurface(true, true))
+  const floating = attributes(new ComposerInputSurface(true))
   assert.equal(floating.backgroundBlurStyle[0], 'COMPONENT_REGULAR')
   assert.equal(floating.backgroundColor, undefined)
   const card = attributes(new UiCardSurface(false, true))
   assert.equal(card.backgroundColor[0], 'bg_card')
   assert.deepEqual(card.border, [{ width: 1, color: 'border' }])
   assert.equal(card.shadow, undefined)
-})
-
-test('the voice overlay carries the held-input state film when it covers a floating composer', () => {
-  const overlay = source('components/VoiceOverlay.ets')
-  const heldArea = overlay.slice(overlay.indexOf('      if (this.held)'), overlay.indexOf('.attributeModifier(new SheetBase())'))
-  assert.match(heldArea, /coveredHeight\)[\s\S]+?\.backgroundColor\(surfaceSelectionFill\(this\.tintHeldInput\)\)/)
-  assert.match(source('components/ConversationComposer.ets'), /held: this\.showVoiceHold\(\), tintHeldInput: this\.floatingGlass/)
 })
 
 test('icon buttons keep the plain face in the folder sheet and preserve explicitly styled local controls', () => {

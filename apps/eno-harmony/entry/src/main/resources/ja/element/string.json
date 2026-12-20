@@ -1024,10 +1024,6 @@
       "value": "送信"
     },
     {
-      "name": "voice_ui_release_send",
-      "value": "指を離して送信"
-    },
-    {
       "name": "voice_ui_release_cancel",
       "value": "指を離してキャンセル"
     },
@@ -4425,10 +4421,6 @@
     {
       "name": "voice_ui_release_insert",
       "value": "離して挿入"
-    },
-    {
-      "name": "voice_ui_collapsed_gesture_hint",
-      "value": "押したまま話し、キャンセルまたは送信までドラッグしてから指を離します。"
     },
     {
       "name": "voice_ui_gesture_hint",

@@ -1024,10 +1024,6 @@
       "value": "Senden"
     },
     {
-      "name": "voice_ui_release_send",
-      "value": "Loslassen zum Senden"
-    },
-    {
       "name": "voice_ui_release_cancel",
       "value": "Loslassen zum Abbrechen"
     },
@@ -4425,10 +4421,6 @@
     {
       "name": "voice_ui_release_insert",
       "value": "Zum Einfügen loslassen"
-    },
-    {
-      "name": "voice_ui_collapsed_gesture_hint",
-      "value": "Zum Sprechen gedrückt halten, auf Abbrechen oder Senden ziehen und dann loslassen."
     },
     {
       "name": "voice_ui_gesture_hint",

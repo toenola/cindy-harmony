@@ -1,54 +1,33 @@
-export type VoiceHoldTarget = 'insert' | 'cancel' | 'send';
+export const VOICE_HOLD_CANCEL_DISTANCE = 44;
+export const VOICE_MIC_HOLD_MS = 320;
 
-export interface VoiceTargetBounds {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-export const VOICE_HOLD_MAX_WIDTH = 292;
-
-/** All values are vp. Return the left edge within the composer's padded content. */
-export function voiceHoldRowLeft(windowX: number, contentWindowX: number, contentWidth: number, inset: number): number {
-  const available = Math.max(0, contentWidth - 2 * inset);
-  const rowWidth = Math.min(VOICE_HOLD_MAX_WIDTH, available);
-  const desired = windowX - contentWindowX - rowWidth / 2;
-  return Math.max(inset, Math.min(desired, inset + available - rowWidth));
-}
-
-function contains(bounds: VoiceTargetBounds | undefined, x: number, y: number, active: boolean): boolean {
-  if (!bounds || bounds.width <= 0 || bounds.height <= 0) return false;
-  const padding = active ? 16 : 10;
-  return x >= bounds.left - padding && x <= bounds.left + bounds.width + padding &&
-    y >= bounds.top - padding && y <= bounds.top + bounds.height + padding;
-}
-
-export function voiceTargetScale(active: boolean, reduceMotion: boolean): number {
-  return active && !reduceMotion ? 1.08 : 1;
-}
+export type VoiceHoldRelease = 'insert' | 'cancel' | 'continue';
+export type VoiceRecordingAction = 'finish' | 'send' | 'cancel';
 
 export class VoiceHoldFeedback {
-  private active: VoiceHoldTarget = 'insert';
-  cancelBounds?: VoiceTargetBounds;
-  sendBounds?: VoiceTargetBounds;
+  private downY: number = 0;
+  private cancelArmed: boolean = false;
 
-  reset(): void {
-    this.active = 'insert';
-    this.cancelBounds = undefined;
-    this.sendBounds = undefined;
+  begin(displayY: number): void {
+    this.downY = displayY;
+    this.cancelArmed = false;
   }
 
-  targetAt(x: number, y: number): VoiceHoldTarget {
-    if (contains(this.cancelBounds, x, y, this.active === 'cancel')) return 'cancel';
-    if (contains(this.sendBounds, x, y, this.active === 'send')) return 'send';
-    return 'insert';
+  update(displayY: number, pulse: () => void): boolean {
+    const armed = this.downY - displayY >= VOICE_HOLD_CANCEL_DISTANCE;
+    if (armed !== this.cancelArmed) pulse();
+    this.cancelArmed = armed;
+    return armed;
   }
 
-  update(x: number, y: number, onEnter: () => void): VoiceHoldTarget {
-    const target = this.targetAt(x, y);
-    if (target !== this.active && target !== 'insert') onEnter();
-    this.active = target;
-    return target;
+  release(displayY: number, held: boolean, pulse: () => void): VoiceHoldRelease {
+    if (this.update(displayY, pulse)) return 'cancel';
+    return held ? 'insert' : 'continue';
   }
+}
+
+export function applyVoiceRecordingAction(action: VoiceRecordingAction, listening: boolean,
+  stop: (send: boolean) => void, cancel: () => void): void {
+  if (action === 'cancel') cancel();
+  else if (listening) stop(action === 'send');
 }
