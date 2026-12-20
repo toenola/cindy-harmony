@@ -34,7 +34,7 @@ test('inbox and drawer preserve the current search and expanded groups while the
 })
 
 test('back dismisses a manually opened drawer, reopens from Hello, then yields to the system', () => {
-  const page = Object.assign(new Page(), { draftHost: {}, moduleRequest: null, selectedTaskKey: () => '', getUIContext() {} })
+  const page = Object.assign(new Page(), { draftHost: {}, moduleRequest: null, chatDetailRequest: null, selectedTaskKey: () => '', getUIContext() {} })
   assert.equal(page.helloVisible(), true)
   page.setDrawer(true)
   assert.deepEqual([page.onBackPress(), page.listPaneShown()], [true, false])
@@ -189,9 +189,9 @@ function homeStartup() {
   }
   const methods = ['restoreLastView','selectedTaskKey','setSelectedTask','entryForKey','ensureWideSelection',
     'confirmRestoredView','helloVisible','openNewSession','openUsage'].map(name=>extract(source,name))
-  const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains','router',stripTypeScriptTypes('class Home {' +
-    methods.join('\n')+extract(read('pages/TaskPage'),'syncTaskRead')+'}')+';return Home')({instance:app},()=>1,()=>false,{pushUrl:route=>{app.route=route}})
-  const page = Object.assign(new Home(), {draftHost:{},pageActive:true,startupPending:true,selectedSessionDeviceId:'',selectedSessionId:'',
+  const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains','router','HomeModuleRequest',stripTypeScriptTypes('class Home {' +
+    methods.join('\n')+extract(read('pages/TaskPage'),'syncTaskRead')+'}')+';return Home')({instance:app},()=>1,()=>false,{pushUrl:route=>{app.route=route}},class HomeModuleRequest {})
+  const page = Object.assign(new Home(), {chatDetailRequest:null,draftHost:{},pageActive:true,startupPending:true,selectedSessionDeviceId:'',selectedSessionId:'',
     devices:[{deviceId:'B',remoteControlEnabled:true,online:true}],moduleRequest:null,teammateSessionKeys:new Set(),
     entries:['first','last'].map(id=>({key:'B:'+id,session:{id,status:'active'}})),refreshTaskList:async()=>true,
     updateKeyboardAvoidance(){},rememberSelectedTask(){},setDrawer(){}})
@@ -637,4 +637,20 @@ test('authenticated cold startup hands off between opaque pages before the home 
   assert.deepEqual(phases, ['waiting'])
   gate.release()
   assert.deepEqual(phases, ['waiting','fading'])
+})
+
+test('cold startup restores the last group into the detail area without selecting a task', async () => {
+  const {app,page,prefs,roundTrip}=homeStartup()
+  prefs.rememberView('user','B','first')
+  prefs.rememberGroupView('another','B','other-room')
+  prefs.rememberGroupView('user','','cloud-room')
+  roundTrip()
+  await page.restoreLastView()
+  assert.equal(page.chatDetailRequest.cloudRoomId,'cloud-room')
+  assert.equal(page.chatDetailRequest.passiveGroupRestore,true)
+  assert.equal(page.selectedSessionId,'')
+  page.setSelectedTask('B','first','')
+  assert.equal(page.chatDetailRequest,null)
+  assert.equal(prefs.read().lastGroupViewed.has('user'),false)
+  assert.deepEqual(prefs.read().lastGroupViewed.get('another'),['B','other-room'])
 })

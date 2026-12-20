@@ -1,3 +1,4 @@
+import { surfaceSelectionFill } from '../common/UiSurfaceModifiers';
 import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
 import { uiToast } from '../common/UiOverlay';
 import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
@@ -46,6 +47,7 @@ interface CompanionCellBinding {
 export struct CompanionStrip {
   @StorageProp(PIN_REVISION) private groupPinRevision: number = 0;
   @Prop keys: string[] = [];
+  @Prop selectedGroupKey: string = '';
   @Prop groupOnlineDevices: string[] = [];
   @Prop groups: Map<string, HomeGroupRow> = new Map();
   @Prop identities: TeammateRosterEntry[] = [];
@@ -149,6 +151,8 @@ export struct CompanionStrip {
       this.nameLabel(group.title, this.groupPinRevision >= 0 && conversationPins.time(group.id, group.deviceId) > 0, 1)
     }.width(this.tileWidthVp()).flexShrink(0).padding({ top: 4, bottom: 4 })
       .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT).focusable(true)
+      .backgroundColor(surfaceSelectionFill(this.selectedGroupKey === group.key()))
+      .accessibilitySelected(this.selectedGroupKey === group.key())
       .bindContextMenu(this.groupPinMenu(group), ResponseType.LongPress)
       .onClick(() => this.openGroup(group))
   }
