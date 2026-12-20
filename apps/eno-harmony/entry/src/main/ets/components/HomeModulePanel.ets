@@ -45,6 +45,7 @@ export class HomeModuleRequest {
   cloudRoomId: string = '';
   homeDirectory: boolean = false;
   passiveGroupRestore: boolean = false;
+  presentationId: number = 0;
   restoreDrawer: boolean = false;
   projectKey: string = '';
   title: string = '';
@@ -67,6 +68,7 @@ export struct HomeModulePanel {
   @Prop @Watch('configure') request: HomeModuleRequest = new HomeModuleRequest();
   registerBack: (handler: (() => boolean) | undefined) => void = () => {};
   onToggleConversationDrawer?: () => void;
+  onUnavailableRestore: () => void = (): void => {};
   onGroupSelection: (device: string, group: string) => void = (): void => {};
   onClose: () => void = (): void => {};
   onOpenTask: (device: string, session: string, message?: string) => void = (): void => {};
@@ -94,6 +96,7 @@ export struct HomeModulePanel {
   private cloud: ChatStore | null = null;
   private picker: ChatAttachmentPicker | null = null;
   private generation: number = 0;
+  private chatNavigation: number = 0;
   private alive: boolean = false;
   private foreground: boolean = true;
   private configuration: string = '';
@@ -105,6 +108,7 @@ export struct HomeModulePanel {
   aboutToAppear(): void {
     this.alive = true;
     const services = AppServices.instance;
+    if (this.request.kind === 'chat') this.chatNavigation = services.cloudChat.claimNavigation();
     this.off.push(services.auth.onChanged((): void => this.configure()));
     this.off.push(services.onStatus((): void => this.configure()));
     this.off.push(services.tasks.onChanged((): void => this.configure()));
@@ -128,7 +132,7 @@ export struct HomeModulePanel {
     for (const off of this.off) off(); this.off = [];
     this.picker?.dispose(); this.picker = null;
     this.projects.dispose();
-    AppServices.instance.cloudChat.setVisible(false);
+    if (this.chatNavigation > 0) AppServices.instance.cloudChat.releaseNavigation(this.chatNavigation);
   }
   private configure(): void {
     if (!this.alive) return;
@@ -144,7 +148,6 @@ export struct HomeModulePanel {
     this.hostMedia?.dispose(); this.hostMedia = services.createOwnedHostMedia();
     this.projects.configure(services.moduleScope, this.request.deviceId, online);
     this.projects.setVisible(this.request.kind === 'project' && this.foreground);
-    if (this.request.kind !== 'chat') services.cloudChat.setVisible(false);
     if (this.request.kind === 'chat' && services.auth.isLoggedIn && this.foreground) void this.prepareChat();
     if (this.request.kind === 'shared' && services.auth.isLoggedIn && this.foreground) void this.prepareShared();
     this.revision++;
@@ -320,7 +323,8 @@ export struct HomeModulePanel {
       ChatHomePanel({ conversationKeyboardInset: this.conversationKeyboardInset, conversationBottomInset: this.conversationBottomInset, cloudStore: this.cloud, cloudApi: AppServices.instance.cloudChat.api,
         auth: AppServices.instance.auth, secureStore: AppServices.instance.privateClientStorage,
         scopeKey: AppServices.instance.moduleScope, selectedDevice: this.request.deviceId,
-        current: (): boolean => this.alive && this.cloud === AppServices.instance.cloudChat.store && AppServices.instance.auth.isLoggedIn,
+        current: (): boolean => this.alive && AppServices.instance.cloudChat.ownsNavigation(this.chatNavigation)
+          && this.cloud === AppServices.instance.cloudChat.store && AppServices.instance.auth.isLoggedIn,
         resourceInvoke: (device: string, channel: string, args: Object[]): Promise<Object | undefined> =>
           AppServices.instance.invokeOwnedModule(device, channel, args),
         subscribePush: (listener) => AppServices.instance.onModulePush(listener),
@@ -329,7 +333,7 @@ export struct HomeModulePanel {
         initialInvitation: this.request.invitation, title: this.request.title || this.copy('chat'),
         initialCreate: this.request.createToken, initialGroupId: this.request.groupId, initialCloudRoomId: this.request.cloudRoomId,
         onToggleConversationDrawer: this.onToggleConversationDrawer, onGroupSelection: this.onGroupSelection,
-        passiveGroupRestore: this.request.passiveGroupRestore,
+        passiveGroupRestore: this.request.passiveGroupRestore, onUnavailableRestore: this.onUnavailableRestore,
         homeDirectory: this.request.homeDirectory, homeGroups: this.homeGroups, directoryKeys: this.directoryKeys,
         directoryCompanions: this.directoryCompanions, registerBack: this.registerBack,
         groupOnlineDevices: this.groupOnlineDevices, homeHostOnline: this.homeHostOnline,
@@ -342,7 +346,10 @@ export struct HomeModulePanel {
           this.hostMedia?.resolve(device, reference, thumbnail) ?? Promise.reject(new Error('OWNER_CHANGED')),
         onHostMedia: (device: string, reference: string, name: string, mime: string): void => { void this.previewHost(device, reference, name, mime); },
         onSelectDevice: this.onChooseComputer,
-        onCloudVisibility: (visible: boolean, list: boolean): void => AppServices.instance.cloudChat.setVisible(visible, list),
+        onCloudVisibility: (visible: boolean, list: boolean): void => {
+          const runtime = AppServices.instance.cloudChat;
+          if (runtime.ownsNavigation(this.chatNavigation)) runtime.setVisible(visible, list);
+        },
       })
     } else if (this.request.kind === 'project') {
       ProjectSettingsPanel({ deviceId: this.request.deviceId, restoreProject: this.request.restoreProject, store: this.projects, projectKey: this.request.projectKey, title: this.request.title,

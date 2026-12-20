@@ -174,3 +174,38 @@ test('opening and closing hosted settings ignores absent names and equivalent su
   assert.equal(dialogs, 1);
   assert.equal(sheet.settingsOpen, true);
 });
+
+test('a changed dock height follows the latest message without pulling back a reader of older messages', () => {
+  for (const [page, flag] of [['ChatWorkspace', 'atLatest'], ['ChatResourceWorkspace', 'atEnd']]) {
+    const source = read('pages/chat/' + page + '.ets');
+    const method = source.match(/^  private dockResized[\s\S]+?^  \}/m)[0];
+    const workspace = Function('Edge', stripTypeScriptTypes(`class Workspace { ${method} }`) + 'return new Workspace()')({ Bottom: 'bottom' });
+    const moves = [];
+    Object.assign(workspace, { dockHeight: 0, conversationScroller: { scrollEdge: edge => moves.push(edge) }, [flag]: true });
+    workspace.dockResized(50);
+    workspace.dockResized(50);
+    assert.deepEqual(moves, []);
+    workspace.dockResized(100);
+    assert.deepEqual(moves, ['bottom']);
+    workspace[flag] = false;
+    workspace.dockResized(150);
+    assert.deepEqual(moves, ['bottom']);
+  }
+});
+
+test('passive group restore stays unread until there is a transcript interaction', async () => {
+  const source = read('pages/chat/ChatResourceWorkspace.ets');
+  const interaction = source.match(/^  private markTranscriptInteraction[\s\S]+?^  \}/m)[0];
+  const markRead = source.match(/^  private async readVisible[\s\S]+?\) \{\} \}/m)
+    ?? source.match(/^  private async readVisible[\s\S]+?(?=^  private )/m);
+  const create = Function(stripTypeScriptTypes(`class Workspace { ${interaction} ${markRead[0]} }`) + 'return new Workspace()');
+  const reads = [];
+  const workspace = Object.assign(create(), {
+    passiveRestore: true, atEnd: true, foreground: true, visibleIds: new Set(['new']),
+    store: { markRead: (...args) => { reads.push(args); } },
+  });
+  await workspace.readVisible();
+  assert.deepEqual(reads, []);
+  workspace.markTranscriptInteraction();
+  assert.deepEqual(reads, [[['new'], true, true]]);
+});

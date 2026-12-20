@@ -390,3 +390,56 @@ test('drawer group detail keeps the list hidden during loading and closes back t
   assert.deepEqual(calls.at(-1), ['cloud', group.id]);
   assert.equal(listVisible.call({ conversationOnly: failedCloud.directGroup(), store }), false);
 });
+
+test('releasing an old invitation or conversation cannot close the active cloud page', () => {
+  const source = readFileSync(new URL('../entry/src/main/ets/core/CloudChatRuntime.ets', import.meta.url), 'utf8');
+  const methods = source.slice(source.indexOf('  claimNavigation()'), source.indexOf('  setVisible('));
+  const runtime = Function(stripTypeScriptTypes(`class Runtime { ${methods} }`) + 'return new Runtime()')();
+  let page = 'existing room';
+  const visibility = [];
+  Object.assign(runtime, {
+    navigationOwner: 0,
+    store: { closePage: () => { page = ''; } },
+    setVisible: visible => visibility.push(visible),
+  });
+  const conversation = runtime.claimNavigation();
+  assert.equal(page, '');
+  const invitation = runtime.claimNavigation();
+  assert.equal(runtime.ownsNavigation(conversation), false);
+  page = 'joined room';
+  runtime.releaseNavigation(conversation);
+  assert.equal(page, 'joined room');
+  assert.equal(runtime.ownsNavigation(invitation), true);
+  runtime.releaseNavigation(invitation);
+  assert.equal(page, '');
+  assert.equal(runtime.ownsNavigation(invitation), false);
+  assert.deepEqual(visibility, [false, false, false]);
+});
+
+test('a passive cloud restore abandons a removed or dissolved room while explicit navigation stays retryable', async () => {
+  const source = readFileSync(new URL('../entry/src/main/ets/components/chat/ChatHomePanel.ets', import.meta.url), 'utf8');
+  const open = source.match(/^  private async openGroupDetail[\s\S]+?^  \}/m)[0];
+  const makePanel = Function(stripTypeScriptTypes(`class Panel { ${open} }`) + 'return new Panel()');
+  for (const [room, error, passive, expected] of [
+    [null, 'HTTP_404', true, 1],
+    [{ dissolved_at: 'closed' }, '', true, 1],
+    [{}, '', true, 1],
+    [null, 'HTTP_503', true, 0],
+    [null, 'HTTP_404', false, 0],
+  ]) {
+    let exits = 0;
+    const panel = Object.assign(makePanel(), {
+      initialCloudRoomId: 'room',
+      passiveGroupRestore: passive,
+      alive: true,
+      current: () => true,
+      cloudStore: {
+        page: room ? { snapshot: { room, members: [] } } : null,
+        error, me: { actor: { id: 'self' } }, async open() {},
+      },
+      onUnavailableRestore: () => { exits++; },
+    });
+    await panel.openGroupDetail();
+    assert.equal(exits, expected);
+  }
+});

@@ -190,7 +190,7 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 - **共享入口**。档位在 `UiSurfaceTokens.ets` 和 `UiSurfaceModifiers.ets` 定义。同档着色使用 base/dark 颜色资源，页面通过共享组件或修饰器选择材质。会变化的样式直接绑定属性，避免在 `.background(@Builder)` 中捕获首帧值。
 - **子组件的 Builder 与回调**。用捕获父组件 `this` 的箭头函数传递，例如 `leading: (): void => this.headerLeading()`。Builder 也可用 `@LocalBuilder`。普通方法或 `@Builder` 作为组件属性或普通函数的位置参数传递时，都要保留接收者。同组件的 `@Builder` 可以直接用于原生 `bindMenu` 的菜单内容参数。
 
-- **会话页外壳**。会话详情、云端群、托管群和话题都在首页详情区打开，并通过 `ConversationScaffold` 装配 HDS 标题栏、消息区和输入坞。页面以槽位提供标题、消息、输入和附加内容，由骨架绑定滚动联动并布置输入坞。`ConversationNavigation` 在骨架内部实例化。三页共用 `ConversationHeaderSurface`、`TaskCenteredHeader`、`ConversationHeaderButton`、`ConversationComposer` 与 `JumpToLatestButton`。附件入口共用 `ConversationContextSheet`、相册预览和附件操作行，设置、话题和提及共用栏内 `UiPaneSheet`。页面只提供标题、操作及消息内容。页面内不得自建标题栏、输入坞、添加附件弹层或设置弹层。
+- **会话页外壳**。会话详情、云端群、托管群和话题都在首页详情区打开，并通过 `ConversationScaffold` 装配 HDS 标题栏、消息区和输入坞。页面以槽位提供标题、消息、输入和附加内容，由骨架绑定滚动联动并布置输入坞。三页使用同一个底部玻璃坞与跳到最新按钮，消息在坞上方保留阅读空间，滚动时可从玻璃下方经过。`ConversationNavigation` 在骨架内部实例化。三页共用 `ConversationHeaderSurface`、`TaskCenteredHeader`、`ConversationHeaderButton`、`ConversationComposer` 与 `JumpToLatestButton`。附件入口共用 `ConversationContextSheet`、相册预览和附件操作行，设置、话题和提及共用栏内 `UiPaneSheet`。页面只提供标题、操作及消息内容。页面内不得自建标题栏、输入坞、添加附件弹层或设置弹层。
 
 ### 3.4 详情页
 

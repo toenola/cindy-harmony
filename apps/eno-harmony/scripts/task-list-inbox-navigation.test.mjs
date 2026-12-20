@@ -654,3 +654,35 @@ test('cold startup restores the last group into the detail area without selectin
   assert.equal(prefs.read().lastGroupViewed.has('user'),false)
   assert.deepEqual(prefs.read().lastGroupViewed.get('another'),['B','other-room'])
 })
+
+test('restoring an offline hosted group clears the group selection and opens Hello', async () => {
+  const {page,prefs,roundTrip}=homeStartup()
+  prefs.rememberGroupView('user','B','hosted-room')
+  page.devices[0].online=false
+  roundTrip()
+  await page.restoreLastView()
+  assert.equal(page.chatDetailRequest,null)
+  assert.equal(page.helloVisible(),true)
+  assert.equal(prefs.read().lastGroupViewed.has('user'),false)
+})
+
+test('closing the group detail clears its restore marker and leaves the last task intact', () => {
+  const {app,page,prefs,read}=homeStartup()
+  const code=read('pages/TaskListPage')
+  const close=code.match(/  private readonly closeChatDetail:[\s\S]+?\n  };/)[0]
+  const select=code.match(/  private selectGroupDetail\([\s\S]+?\n  }/)[0]
+  const Detail=Function('AppServices',stripTypeScriptTypes(`class Detail { ${close}\n${select} }`)+';return Detail')({instance:app})
+  const detail=Object.assign(new Detail(),{
+    chatDetailRequest:{restoreDrawer:true},
+    updateKeyboardAvoidance(){},
+    setDrawer(open){page.drawerOpen=open},
+  })
+  prefs.rememberView('user','B','first')
+  detail.selectGroupDetail('','cloud-room')
+  detail.closeChatDetail()
+  assert.equal(detail.chatDetailRequest,null)
+  assert.equal(detail.selectedGroupKey,'')
+  assert.equal(page.drawerOpen,true)
+  assert.equal(prefs.read().lastGroupViewed.has('user'),false)
+  assert.deepEqual(prefs.read().lastViewed.get('user'),['B','first'])
+})

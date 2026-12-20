@@ -52,13 +52,12 @@ import { OrcaDispatchTarget, ORCA_DISPATCH_NAME_LIMIT, resolveOrcaDispatchTarget
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, validDraftKey } from '../core/messages/ComposerDraftSync';
 import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
-import { CHAT_SINGLE_PANE_MAX_WIDTH, CHAT_SPLIT_STREAM_MAX_WIDTH, CONVERSATION_LIST_TOP_INSET, CONVERSATION_NAVIGATION_BLUR_END, CONVERSATION_NAVIGATION_PANEL_BLUR_END,
+import { CHAT_SINGLE_PANE_MAX_WIDTH, CHAT_SPLIT_STREAM_MAX_WIDTH, CONVERSATION_LIST_TOP_INSET, CONVERSATION_JUMP_RIGHT_INSET, CONVERSATION_NAVIGATION_BLUR_END, CONVERSATION_NAVIGATION_PANEL_BLUR_END,
   FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { glassTint, GlassCardStyle, LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
-import { JumpToLatestButton } from '../components/task/JumpToLatestButton';
 import { orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
 import { canUseSideChats, sideChatErrorKey, sideChatVisibleMessages, mergeVisibleSideChats, truncateSideChatQuote } from '../core/tasks/SideChatStore';
 import { closeSideChat, SideChatCloseOptions } from '../core/tasks/SideChatClose';
@@ -8718,13 +8717,25 @@ export struct TaskPageContent {
   @Builder
   taskPageBody() {
     ConversationScaffold({
-      embedded: this.isEmbedded(), surface: this.paneSurface, dockInFlow: true,
+      embedded: this.isEmbedded(), surface: this.paneSurface,
       blurEnd: this.collabEmbedded || this.panelOpen ? CONVERSATION_NAVIGATION_PANEL_BLUR_END : CONVERSATION_NAVIGATION_BLUR_END,
       scroller: this.listScroller, showBottom: !this.collabEmbedded && this.taskCreationSourceShown(),
       bottomContent: (): void => this.taskCreationSourceLink(),
       header: (): void => this.titleBarContent(),
       backdrop: (): void => this.taskBackdrop(),
-      messages: (): void => this.taskNavigationBody(),
+      beforeMessages: (): void => this.taskBeforeMessages(),
+      messages: (): void => this.messageArea(),
+      afterMessages: (): void => this.taskAfterMessages(),
+      messageFrameMaxWidth: this.messageFrameMaxWidth(),
+      onMessageAreaChange: (oldArea: Area, area: Area): void => {
+        this.handleMessageAreaChange(oldArea, area);
+        this.reportStartupPosition();
+      },
+      showJump: (this.items.length > 0 || this.queueBubbles.length > 0) &&
+        (!this.followingLatest || this.anchoredReplyKey.length > 0),
+      hasNewMessages: this.hasNewMessages, jumpEnabled: this.paneActive,
+      jumpRight: this.usesWideSinglePaneInsets() ? this.messageHorizontalPadding() : CONVERSATION_JUMP_RIGHT_INSET,
+      onJump: (): void => this.jumpToLatest(),
       dockVisible: !this.shareSelectionActive && !this.deviceDisabled && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions),
       accessories: (): void => this.taskDockAccessories(),
       composer: (): void => this.taskDockComposer(),
@@ -8744,7 +8755,7 @@ export struct TaskPageContent {
   }
 
   @Builder
-  taskNavigationBody() {
+  taskBeforeMessages() {
     if (this.searchOpen) {
       this.sessionSearchBar()
     }
@@ -8757,7 +8768,10 @@ export struct TaskPageContent {
     if (this.sideChatPending) {
       this.sideChatStatus()
     }
-    this.messageArea()
+  }
+
+  @Builder
+  taskAfterMessages() {
     if (this.cloudHomeBot && this.paneActive) {
       CloudHomeControl({ botId: this.cloudHomeBot, deviceId: this.deviceId, available: this.isCloudHome, guide: true, stalled: this.cloudHomeStalled,
         onOpen: (): void => { this.homeDeviceOpen = true; } })
@@ -10998,223 +11012,203 @@ export struct TaskPageContent {
 
   @Builder
   messageArea() {
-    Stack({ alignContent: Alignment.BottomEnd }) {
-      if (this.items.length === 0 && this.queueBubbles.length === 0) {
-        Column({ space: 8 }) {
-          if (this.sideChatPending) {
-            Blank()
-          } else if (this.loadFailed) {
-            Text('加载失败，请检查连接后重试')
-              .fontSize(uiFontSize(12))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.danger'))
-            Button('重试')
-              .fontSize(uiFontSize(12))
-              .fontColor($r('app.color.text_primary'))
-              .height(32)
-              .padding({ left: 12, right: 12 })
-              .borderRadius(UI_RADIUS_PILL)
-              .backgroundColor($r('app.color.bg_chip'))
-              .clickEffect(UI_CLICK_EFFECT)
-              .onClick(() => this.retryLoad())
-          } else if (this.newSessionCreationStatus === 'running') {
-            LoadingProgress()
-              .width(14)
-              .height(14)
-              .color($r('app.color.text_tertiary'))
-            Text('正在创建任务')
-              .fontSize(uiFontSize(12))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_tertiary'))
-          } else if (this.newSessionCreationStatus === 'create-failed') {
-            Text(this.newSessionCreationError.length > 0
-              ? this.newSessionCreationError : '任务创建失败，请返回编辑后重试')
-              .fontSize(uiFontSize(12))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.danger'))
-              .textAlign(TextAlign.Center)
-          } else if (!this.initialLoadResolved && this.showInitialSync) {
-            LoadingProgress()
-              .width(14)
-              .height(14)
-              .color($r('app.color.text_tertiary'))
-            Text('正在同步')
-              .fontSize(uiFontSize(12))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_tertiary'))
-          } else if (this.initialLoadResolved) {
-            Text('暂无消息')
-              .fontSize(uiFontSize(12))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_tertiary'))
-          }
+    if (this.items.length === 0 && this.queueBubbles.length === 0) {
+      Column({ space: 8 }) {
+        if (this.sideChatPending) {
+          Blank()
+        } else if (this.loadFailed) {
+          Text('加载失败，请检查连接后重试')
+            .fontSize(uiFontSize(12))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.danger'))
+          Button('重试')
+            .fontSize(uiFontSize(12))
+            .fontColor($r('app.color.text_primary'))
+            .height(32)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(UI_RADIUS_PILL)
+            .backgroundColor($r('app.color.bg_chip'))
+            .clickEffect(UI_CLICK_EFFECT)
+            .onClick(() => this.retryLoad())
+        } else if (this.newSessionCreationStatus === 'running') {
+          LoadingProgress()
+            .width(14)
+            .height(14)
+            .color($r('app.color.text_tertiary'))
+          Text('正在创建任务')
+            .fontSize(uiFontSize(12))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_tertiary'))
+        } else if (this.newSessionCreationStatus === 'create-failed') {
+          Text(this.newSessionCreationError.length > 0
+            ? this.newSessionCreationError : '任务创建失败，请返回编辑后重试')
+            .fontSize(uiFontSize(12))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.danger'))
+            .textAlign(TextAlign.Center)
+        } else if (!this.initialLoadResolved && this.showInitialSync) {
+          LoadingProgress()
+            .width(14)
+            .height(14)
+            .color($r('app.color.text_tertiary'))
+          Text('正在同步')
+            .fontSize(uiFontSize(12))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_tertiary'))
+        } else if (this.initialLoadResolved) {
+          Text('暂无消息')
+            .fontSize(uiFontSize(12))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_tertiary'))
         }
-        .width('100%')
-        .height('100%')
-        .constraintSize({ minHeight: 168 })
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
-      } else {
-        List({ scroller: this.listScroller, initialIndex: this.openingListIndex() }) {
-          if (this.hasOlderMessages) {
-            ListItem() {
-              Row({ space: 6 }) {
-                if (this.loadingOlder) {
-                  LoadingProgress()
-                    .width(14)
-                    .height(14)
-                    .color($r('app.color.text_tertiary'))
-                  Text('正在加载')
-                    .fontSize(uiFontSize(12))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.text_tertiary'))
-                } else {
-                  Button('加载更早消息')
-                    .fontSize(uiFontSize(12))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.text_tertiary'))
-                    .height(32)
-                    .padding({ left: 12, right: 12 })
-                    .borderRadius(UI_RADIUS_PILL)
-                    .backgroundColor(Color.Transparent)
-                    .clickEffect(UI_CLICK_EFFECT)
-                    .onClick(() => this.loadOlder())
-                }
+      }
+      .width('100%')
+      .height('100%')
+      .constraintSize({ minHeight: 168 })
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+    } else {
+      List({ scroller: this.listScroller, initialIndex: this.openingListIndex() }) {
+        if (this.hasOlderMessages) {
+          ListItem() {
+            Row({ space: 6 }) {
+              if (this.loadingOlder) {
+                LoadingProgress()
+                  .width(14)
+                  .height(14)
+                  .color($r('app.color.text_tertiary'))
+                Text('正在加载')
+                  .fontSize(uiFontSize(12))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.text_tertiary'))
+              } else {
+                Button('加载更早消息')
+                  .fontSize(uiFontSize(12))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.text_tertiary'))
+                  .height(32)
+                  .padding({ left: 12, right: 12 })
+                  .borderRadius(UI_RADIUS_PILL)
+                  .backgroundColor(Color.Transparent)
+                  .clickEffect(UI_CLICK_EFFECT)
+                  .onClick(() => this.loadOlder())
               }
-              .width('100%')
-              .height(32)
-              .justifyContent(FlexAlign.Center)
-              .alignItems(VerticalAlign.Center)
-            }
-          }
-          LazyForEach(this.messageDataSource, (item: RenderItem) => {
-            ListItem() {
-              this.renderItem(item)
-            }
-            .backgroundColor((item.key === this.focusedSearchItemKey
-              || (item.type === 'message' && this.renderItemContainsClientId(item, this.focusedMessageClientId)))
-              ? $r('app.color.bg_chip') : Color.Transparent)
-            .borderRadius(UI_RADIUS_CONTAINER)
-            .onSizeChange((oldSize: SizeOptions, size: SizeOptions) => {
-              if (oldSize.height !== size.height) this.followResizedTail();
-              if (oldSize.width === size.width && oldSize.height !== size.height && this.readingPosition.anchor &&
-                this.renderAnchorKey(item, this.items) === this.readingPosition.anchor) this.updateReadingHeight();
-            })
-            .margin({ top: this.messageListTopGap(item) })
-            .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
-          }, (item: RenderItem) => this.renderItemNodeKey(item))
-          if (this.hasQueueStateBanner()) {
-            ListItem() {
-              this.queueStateBanner()
-            }
-            .margin({ top: this.hasOlderMessages || this.items.length > 0 ? 16 : 0 })
-          }
-          if (this.tailPresentation() !== null) {
-            ListItem() {
-              this.sessionTailBanner()
-            }
-            .margin({ top: this.hasOlderMessages || this.items.length > 0 || this.hasQueueStateBanner() ? 16 : 0 })
-          }
-          ForEach(this.queueBubbles, (item: PendingQueueBubble, index: number) => {
-            ListItem() {
-              // ListItem 不是 Flex 容器，气泡自身的 alignSelf(End) 在这里不会稳定生效。
-              // 待发送队列本质上仍是用户消息，显式用全宽行把它推到消息区右侧。
-              Row() {
-                this.pendingQueueBubble(item)
-              }
-              .width('100%')
-              .justifyContent(FlexAlign.End)
             }
             .width('100%')
-            .margin({ top: index > 0 || this.hasOlderMessages || this.items.length > 0
-              || this.hasQueueStateBanner() || this.tailPresentation() !== null ? 16 : 0 })
-          }, (item: PendingQueueBubble) => pendingQueueBubbleRenderKey(item)
-            + JSON.stringify(item.images.map((ref: RemoteImageRef): string => ref.url))
-            + JSON.stringify(item.files.map((file: RemoteSerializedAttachment): string =>
-              JSON.stringify([file.id, file.path, file.url, file.name]))))
-          // 稳定尾锚不能复用正在流式增高的消息节点，否则 ArkUI 重测同一项时会
-          // 把 scrollToIndex 的旧几何解释成历史位置，造成每次新内容都反向跳动。
+            .height(32)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+          }
+        }
+        LazyForEach(this.messageDataSource, (item: RenderItem) => {
           ListItem() {
-            Row()
-              .width('100%')
-              .height(1)
+            this.renderItem(item)
           }
-          .margin({ top: this.splitFullScreenInputKeyboardVisible() ? 0 : UI_SPACE_PAGE })
+          .backgroundColor((item.key === this.focusedSearchItemKey
+            || (item.type === 'message' && this.renderItemContainsClientId(item, this.focusedMessageClientId)))
+            ? $r('app.color.bg_chip') : Color.Transparent)
+          .borderRadius(UI_RADIUS_CONTAINER)
+          .onSizeChange((oldSize: SizeOptions, size: SizeOptions) => {
+            if (oldSize.height !== size.height) this.followResizedTail();
+            if (oldSize.width === size.width && oldSize.height !== size.height && this.readingPosition.anchor &&
+              this.renderAnchorKey(item, this.items) === this.readingPosition.anchor) this.updateReadingHeight();
+          })
+          .margin({ top: this.messageListTopGap(item) })
+          .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_MOVE })
+        }, (item: RenderItem) => this.renderItemNodeKey(item))
+        if (this.hasQueueStateBanner()) {
+          ListItem() {
+            this.queueStateBanner()
+          }
+          .margin({ top: this.hasOlderMessages || this.items.length > 0 ? 16 : 0 })
         }
-        .width('100%')
-        .height('100%')
-        .padding({
-          left: this.messageHorizontalPadding(),
-          right: this.messageHorizontalPadding(),
-          top: CONVERSATION_LIST_TOP_INSET,
-          bottom: 16,
-        })
-        .clip(false)
-        .id(this.sourceFocusNodeId(''))
-        .cachedCount(3, true)
-        .maintainVisibleContentPosition(true)
-        .onAppear((): void => {
-          this.mountReadingList();
-          if (this.openingAtBottom) this.followLatestSoon();
-          this.syncTaskRead();
-          if (this.sendTail.active) this.followLatestSoon();
-        })
-        .onDisAppear((): void => { this.readMessageListMounted = false; this.taskReadDwell.stop(); })
-        .onScrollIndex((start: number, end: number, _center: number) => {
-          if (!this.paneActive) return;
-          this.visibleStartIndex = start;
-          if (this.widthAnchorPending) {
-            this.widthAnchorPending = false;
-            this.restoreWidthAnchor(this.messageAreaWidth, false);
+        if (this.tailPresentation() !== null) {
+          ListItem() {
+            this.sessionTailBanner()
           }
-          this.visibleEndIndex = end;
-          this.reportStartupPosition();
-          if (this.initialScrollSettling && this.initialScrolled && this.followingLatest && !this.listTouchActive &&
-            !this.readingPosition.target && !this.restoreReadingPending && end < this.bottomSentinelListIndex()) this.followLatestSoon();
-          if (this.initialScrolled && this.followingLatest && end >= this.bottomSentinelListIndex()) this.initialScrollSettling = false;
-          if (this.listTouchPushedUp && end >= this.bottomSentinelListIndex()) {
-            this.followingLatest = true;
-            this.hasNewMessages = false;
-          }
-          this.attemptAutoLoadEarlier();
-        })
-        .onScrollStop((): void => {
-          if (this.paneActive && !this.paneResumePending && !this.widthAnchorPending) this.saveReadingPosition();
-        })
-        .onWillScroll((_offset: number, state: ScrollState, source: ScrollSource) => {
-          if (this.paneActive) this.handleReadingScroll(state, source);
-        })
-        .onDidScroll((_scrollOffset: number, _scrollState: ScrollState) => {
-          if (!this.paneActive) return;
-          this.attemptAutoLoadEarlier();
-        })
-        .onTouch((event: TouchEvent) => {
-          this.handleListTouch(event);
-        })
-        .onReachStart(() => {
-          if (!this.paneActive) return;
-          this.attemptAutoLoadEarlier();
-        })
-      }
-
-      Column({ space: 8 }) {
-        if ((this.items.length > 0 || this.queueBubbles.length > 0) && (!this.followingLatest || this.anchoredReplyKey.length > 0)) {
-          JumpToLatestButton({ hasNewMessages: this.hasNewMessages, actionEnabled: this.paneActive,
-            onAction: () => this.jumpToLatest() })
+          .margin({ top: this.hasOlderMessages || this.items.length > 0 || this.hasQueueStateBanner() ? 16 : 0 })
         }
+        ForEach(this.queueBubbles, (item: PendingQueueBubble, index: number) => {
+          ListItem() {
+            // ListItem 不是 Flex 容器，气泡自身的 alignSelf(End) 在这里不会稳定生效。
+            // 待发送队列本质上仍是用户消息，显式用全宽行把它推到消息区右侧。
+            Row() {
+              this.pendingQueueBubble(item)
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.End)
+          }
+          .width('100%')
+          .margin({ top: index > 0 || this.hasOlderMessages || this.items.length > 0
+            || this.hasQueueStateBanner() || this.tailPresentation() !== null ? 16 : 0 })
+        }, (item: PendingQueueBubble) => pendingQueueBubbleRenderKey(item)
+          + JSON.stringify(item.images.map((ref: RemoteImageRef): string => ref.url))
+          + JSON.stringify(item.files.map((file: RemoteSerializedAttachment): string =>
+            JSON.stringify([file.id, file.path, file.url, file.name]))))
+        // 稳定尾锚不能复用正在流式增高的消息节点，否则 ArkUI 重测同一项时会
+        // 把 scrollToIndex 的旧几何解释成历史位置，造成每次新内容都反向跳动。
+        ListItem() {
+          Row()
+            .width('100%')
+            .height(1)
+        }
+        .margin({ top: this.splitFullScreenInputKeyboardVisible() ? 0 : UI_SPACE_PAGE })
       }
-      .alignItems(HorizontalAlign.Center)
-      .width(44)
-      .margin({ right: this.usesWideSinglePaneInsets() ? this.messageHorizontalPadding() : 19, bottom: 12 })
+      .width('100%')
+      .height('100%')
+      .padding({
+        left: this.messageHorizontalPadding(),
+        right: this.messageHorizontalPadding(),
+        top: CONVERSATION_LIST_TOP_INSET,
+        bottom: 16,
+      })
+      .clip(false)
+      .id(this.sourceFocusNodeId(''))
+      .cachedCount(3, true)
+      .maintainVisibleContentPosition(true)
+      .onAppear((): void => {
+        this.mountReadingList();
+        if (this.openingAtBottom) this.followLatestSoon();
+        this.syncTaskRead();
+        if (this.sendTail.active) this.followLatestSoon();
+      })
+      .onDisAppear((): void => { this.readMessageListMounted = false; this.taskReadDwell.stop(); })
+      .onScrollIndex((start: number, end: number, _center: number) => {
+        if (!this.paneActive) return;
+        this.visibleStartIndex = start;
+        if (this.widthAnchorPending) {
+          this.widthAnchorPending = false;
+          this.restoreWidthAnchor(this.messageAreaWidth, false);
+        }
+        this.visibleEndIndex = end;
+        this.reportStartupPosition();
+        if (this.initialScrollSettling && this.initialScrolled && this.followingLatest && !this.listTouchActive &&
+          !this.readingPosition.target && !this.restoreReadingPending && end < this.bottomSentinelListIndex()) this.followLatestSoon();
+        if (this.initialScrolled && this.followingLatest && end >= this.bottomSentinelListIndex()) this.initialScrollSettling = false;
+        if (this.listTouchPushedUp && end >= this.bottomSentinelListIndex()) {
+          this.followingLatest = true;
+          this.hasNewMessages = false;
+        }
+        this.attemptAutoLoadEarlier();
+      })
+      .onScrollStop((): void => {
+        if (this.paneActive && !this.paneResumePending && !this.widthAnchorPending) this.saveReadingPosition();
+      })
+      .onWillScroll((_offset: number, state: ScrollState, source: ScrollSource) => {
+        if (this.paneActive) this.handleReadingScroll(state, source);
+      })
+      .onDidScroll((_scrollOffset: number, _scrollState: ScrollState) => {
+        if (!this.paneActive) return;
+        this.attemptAutoLoadEarlier();
+      })
+      .onTouch((event: TouchEvent) => {
+        this.handleListTouch(event);
+      })
+      .onReachStart(() => {
+        if (!this.paneActive) return;
+        this.attemptAutoLoadEarlier();
+      })
     }
-    .width('100%')
-    .constraintSize({ maxWidth: this.messageFrameMaxWidth() })
-    .alignSelf(ItemAlign.Center)
-    .layoutWeight(1)
-    .onAreaChange((oldArea: Area, newArea: Area) => {
-      this.handleMessageAreaChange(oldArea, newArea);
-      this.reportStartupPosition();
-    })
   }
 
   /** Mobile 同款 Composer：活动状态独立于 50vp 输入胶囊，焦点态再展开为卡片。 */

@@ -267,14 +267,21 @@ struct TaskListPage {
   private moduleBack: (() => boolean) | undefined = undefined;
   @State private chatDetailRequest: HomeModuleRequest | null = null;
   @State private selectedGroupKey: string = '';
+  private chatDetailVisit: number = 0;
   private chatDetailBack?: () => boolean;
   private readonly closeChatDetail: () => void = (): void => {
     const restoreDrawer = this.chatDetailRequest?.restoreDrawer === true;
     this.chatDetailRequest = null;
-    this.selectedGroupKey = '';
+    this.selectGroupDetail('', '');
     this.updateKeyboardAvoidance();
     if (restoreDrawer) this.setDrawer(true);
   };
+  private unavailableGroupRestore(): void {
+    if (!this.chatDetailRequest?.passiveGroupRestore) return;
+    this.selectGroupDetail('', '');
+    uiAnimateState(this.getUIContext(), () => { this.chatDetailRequest = null; });
+    this.updateKeyboardAvoidance();
+  }
   private readonly closeHomeModule: () => void = (): void => {
     const restoreDrawer = this.moduleRequest?.restoreDrawer === true;
     this.moduleRequest = null;
@@ -960,8 +967,12 @@ struct TaskListPage {
     try {
       await app.taskListSnapshotReady.catch((): void => {});
       if (!current() || !this.startupPending || this.selectedTaskKey() || this.moduleRequest || this.chatDetailRequest) return;
-      if (group && (!group[0] || app.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
-        row.deviceId === group[0] && row.remoteControlEnabled))) {
+      if (group) {
+        if (group[0] && !app.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
+          row.deviceId === group[0] && row.online && row.remoteControlEnabled)) {
+          app.taskListPreferences.rememberGroupView(owner, '', '');
+          return;
+        }
         const request = new HomeModuleRequest();
         request.kind = 'chat';
         request.deviceId = group[0];
@@ -969,6 +980,7 @@ struct TaskListPage {
         request.cloudRoomId = group[0] ? '' : group[1];
         request.restoreDrawer = true;
         request.passiveGroupRestore = true;
+        request.presentationId = ++this.chatDetailVisit;
         this.chatDetailRequest = request;
         this.selectedGroupKey = JSON.stringify(['group', group[0], group[1]]);
         return;
@@ -1522,7 +1534,9 @@ struct TaskListPage {
       const request = new HomeModuleRequest(); request.kind = invitation.kind; request.invitation = invitation.invitation;
       request.deviceId = invitation.group?.deviceId ?? this.moduleDevice();
       request.groupId = invitation.group?.groupId ?? '';
-      this.newSessionDraftOpen = false; this.setDrawer(false); this.moduleRequest = request; return;
+      if (request.kind === 'chat') this.openDrawerChats(request);
+      else { this.newSessionDraftOpen = false; this.setDrawer(false); this.moduleRequest = request; }
+      return;
     }
     this.tryOpenUsageCard();
     if (AppServices.instance.hasPendingRelayLink()) {
@@ -3337,6 +3351,7 @@ struct TaskListPage {
 
   private openDrawerChats(request: HomeModuleRequest): void {
     request.restoreDrawer = this.listPaneShown();
+    request.presentationId = ++this.chatDetailVisit;
     this.newSessionDraftOpen = false;
     this.setDrawer(false);
     this.moduleRequest = null;
@@ -3702,7 +3717,7 @@ struct TaskListPage {
           homeHostOnline: (device: string): boolean => this.canOpenDrawerGroupHost(device),
           directoryKeys: this.companionGroupKeys(), directoryCompanions: this.visibleTeammateByKey,
           registerBack: (handler: (() => boolean) | undefined): void => { this.chatDetailBack = handler; },
-          onClose: this.closeChatDetail,
+          onClose: this.closeChatDetail, onUnavailableRestore: (): void => this.unavailableGroupRestore(),
           onToggleConversationDrawer: (): void => this.toggleListPane(),
           onGroupSelection: (device: string, group: string): void => this.selectGroupDetail(device, group),
           onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
@@ -3715,7 +3730,7 @@ struct TaskListPage {
           .onAreaChange((_old: Area, area: Area) => {
             if (this.splashPhase === 'waiting' && Number(area.height) > 0) coldStartup.release();
           })
-      }, (request: HomeModuleRequest): string => JSON.stringify([request.homeDirectory, request.deviceId, request.groupId, request.cloudRoomId]))
+      }, (request: HomeModuleRequest): string => String(request.presentationId))
     }
     .width('100%')
     .height('100%')

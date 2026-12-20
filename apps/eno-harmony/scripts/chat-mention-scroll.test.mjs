@@ -7,7 +7,7 @@ const source = name => readFileSync(new URL('../entry/src/main/ets/' + name + '.
 const timeline = source('components/chat/ChatTimeline')
 const store = source('core/chat/ChatStore')
 const resume = store.slice(store.indexOf('  resumeRoomReading('), store.indexOf('  async markRead('))
-const callback = timeline.slice(timeline.indexOf('.onWillScroll('), timeline.indexOf('.onAreaChange('))
+const callback = timeline.slice(timeline.indexOf('.onWillScroll('), timeline.indexOf('.parallelGesture(TapGesture()', timeline.indexOf('.onWillScroll(')))
 const Pane = Function('ScrollSource', stripTypeScriptTypes('class Pane { ' + resume + ' bind() { this' + callback + ' } }') + ';return Pane')({ DRAG: 0, SCROLL_BAR: 4, OTHER_USER_INPUT: 3, SCROLLER: 6 })
 
 test('group headers use the workspace locale when ArkUI invokes their builders on a child', () => {

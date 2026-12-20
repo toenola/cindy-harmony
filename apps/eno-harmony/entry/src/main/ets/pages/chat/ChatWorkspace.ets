@@ -1,3 +1,4 @@
+import { CONVERSATION_JUMP_RIGHT_INSET } from '../../components/common/UiSurfaceTokens';
 import { isWideSingleTaskPane } from '../TaskSplitLayout';
 import { UI_CONVERSATION_SEGMENT_MAX_WIDTH } from '../../components/common/UiSurfaceTokens';
 import { ConversationHeaderSurface, ConversationHeaderButton } from '../../components/ConversationNavigation';
@@ -53,7 +54,9 @@ export struct ChatWorkspace {
   private conversationScroller: Scroller = new Scroller();
   @Prop passiveRestore: boolean = false;
   private interactedAfterRestore: boolean = false;
-  @State private dockHeight: number = 0;
+  private dockHeight: number = 0;
+  @State private hasNewMessages: boolean = false;
+  private lastMessageId: string = '';
   @State private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
   @State private paneWidth: number = 0;
@@ -178,11 +181,16 @@ export struct ChatWorkspace {
       if (labels !== this.memberLabels) { this.memberLabels = labels; this.memberRevision++; }
     }
     const next = page ? JSON.stringify([this.store?.owner, page.snapshot.room.id, page.threadRootId]) : '';
+    const messages = this.store?.timelineMessages() ?? [];
+    const tail = messages[messages.length - 1];
+    if (next === this.draftKey && !this.atLatest && this.lastMessageId && tail?.id !== this.lastMessageId &&
+      messages.some((message: ChatMessage): boolean => message.id === this.lastMessageId)) this.hasNewMessages = true;
+    this.lastMessageId = tail?.id ?? '';
     if (next !== this.draftKey) {
       if (this.draftKey) this.drafts.write(this.draftKey, this.draftContent());
       this.readGeneration++; this.reading = false;
       this.draftKey = next; this.applyDraft(this.drafts.read(next));
-      this.cancelMentionRead(); this.visibleMessages = []; this.atLatest = true;
+      this.cancelMentionRead(); this.visibleMessages = []; this.atLatest = true; this.hasNewMessages = false;
       const read = page?.snapshot.reads?.find((row: ChatRead): boolean => row.thread_key === (page?.threadRootId || 'main'));
       this.firstUnreadId = read && read.read_seq !== '0' ? page?.messages.find((message: ChatMessage): boolean =>
         !message.deleted && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
@@ -472,9 +480,16 @@ export struct ChatWorkspace {
   private refreshNow(): void {
     this.run(async (): Promise<void> => { if (this.store?.page) await this.store.refresh(); else await this.store?.loadConversations(); });
   }
+  private markTranscriptInteraction(): boolean {
+    if (!this.passiveRestore || this.interactedAfterRestore) return false;
+    this.interactedAfterRestore = true;
+    return true;
+  }
+
   private async viewport(ids: string[], atEnd: boolean, first: number): Promise<void> {
     this.visibleMessages = ids;
     this.atLatest = atEnd;
+    if (atEnd) this.hasNewMessages = false;
     this.updateMentionRead();
     if (this.draftKey) this.positions.set(this.draftKey, first);
     if (this.targetMessage && !ids.includes(this.targetMessage) && atEnd) this.targetMessage = '';
@@ -690,7 +705,7 @@ export struct ChatWorkspace {
           UiActionButton({ label: chatStrings(this.locale).older, compact: true,
             onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
         }
-        ChatTimeline({ scroller: this.conversationScroller, bottomOffset: this.dockHeight, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id, foreground: this.foreground, thumbnailQueue: this.thumbnails,
+        ChatTimeline({ scroller: this.conversationScroller, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id, foreground: this.foreground, thumbnailQueue: this.thumbnails,
           onGallery: (ids: string[], index: number): void => { this.galleryIndex = index; this.gallery = ids; }, firstUnreadId: this.firstUnreadId, scrollToLatestRevision: this.scrollToLatestRevision, members: this.store.page.snapshot.members, memberRevision: this.memberRevision,
           canReact: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.timelineMessages(), labels: chatStrings(this.locale), locale: this.locale,
@@ -702,7 +717,13 @@ export struct ChatWorkspace {
               if (target) { this.onOwnedTask(target); return; }
             }
           },
-          onUserScroll: (): boolean => this.store?.resumeRoomReading() ?? false,
+          onUserScroll: (): boolean => {
+            const firstInteraction = this.markTranscriptInteraction();
+            return (this.store?.resumeRoomReading() ?? false) || firstInteraction;
+          },
+          onMessageTap: (): void => {
+            if (this.markTranscriptInteraction()) void this.viewport(this.visibleMessages, this.atLatest, this.positions.get(this.draftKey) ?? 0);
+          },
           onViewport: (ids: string[], atEnd: boolean, first: number): void => { this.viewport(ids, atEnd, first); },
           onLocateQuote: (id: string): void => { this.targetMessage = id; },
           onQuote: (message: ChatMessage): void => { this.quoteRevision++; this.quoteId = message.id; },
@@ -758,6 +779,7 @@ export struct ChatWorkspace {
         }
         if (this.store.threadRoot()?.locked) {
           Text($r('app.string.link162_topicLocked')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+            .padding(UI_SPACE_INLINE).attributeModifier(new FloatingGlass())
           if (this.store.canLock(this.store.threadRoot()!)) {
             UiActionButton({ label: $r('app.string.link162_unlockTopic'), onAction: () => this.toggleLock(this.store!.threadRoot()!) })
           }
@@ -789,19 +811,26 @@ export struct ChatWorkspace {
     }
   }
 
+  private dockResized(height: number): void {
+    if (height === this.dockHeight) return;
+    const resized = this.dockHeight > 0;
+    this.dockHeight = height;
+    if (resized && this.atLatest && !this.fullScreenInput) this.conversationScroller.scrollEdge(Edge.Bottom);
+  }
+
   build() {
     Stack() {
       if (this.version >= 0 && this.store?.page) {
         ConversationScaffold({ scroller: this.conversationScroller, keyboardInset: this.keyboardInset,
-          fullScreenInput: this.fullScreenInput, showJump: !this.atLatest,
+          fullScreenInput: this.fullScreenInput, showJump: !this.atLatest, hasNewMessages: this.hasNewMessages, jumpEnabled: this.foreground,
+          jumpRight: isWideSingleTaskPane(this.paneWidth, false) ? UI_SPACE_PAGE : CONVERSATION_JUMP_RIGHT_INSET,
           header: (): void => this.conversationHeader(),
           messages: (): void => this.conversationMessages(),
           accessories: (): void => this.conversationDockAccessories(),
           composer: (): void => { if (this.canShowEditor()) this.conversationEditor(); },
           onJump: (): void => { this.targetMessage = ''; this.scrollToLatestRevision++; },
-          onDockHeight: (height: number): void => { this.dockHeight = height; },
+          onDockHeight: (height: number): void => this.dockResized(height),
         })
-          .onTouch((event: TouchEvent) => { if (event.type === TouchType.Down) this.interactedAfterRestore = true; })
           .onAreaChange((_old: Area, area: Area) => {
             this.paneHeight = Number(area.height) - this.keyboardInset;
             this.paneWidth = Number(area.width);
