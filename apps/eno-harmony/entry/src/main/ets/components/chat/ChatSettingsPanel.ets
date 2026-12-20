@@ -4,7 +4,7 @@ import { UiListGroup, UiListRow } from '../common/UiList';
 import { GlassListDivider } from '../common/GlassListDivider';
 import { ChatSlowmode } from './ChatSlowmode';
 import { chatDisplayName } from '../../core/chat/ChatModels';
-import { UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { UI_FONT_BODY, UI_ICON_SIZE_STANDARD, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { UiInlineError } from '../common/UiStatus';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
@@ -148,9 +148,12 @@ export struct ChatSettingsPanel {
 
   @Builder
   profileActions() {
-    if (this.version >= 0 && this.profileChanged()) {
+    if (this.busy) {
+      LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
+        .accessibilityText($r('app.string.task_detail_saving'))
+    } else if (this.version >= 0 && this.profileChanged()) {
       UiActionButton({ label: this.saveLabel || chatActionStrings(this.locale).save, compact: true,
-        kind: UiActionKind.Primary, actionEnabled: !this.busy && (!this.editable() || !!this.name.trim()),
+        kind: UiActionKind.Primary, actionEnabled: !this.editable() || !!this.name.trim(),
         onAction: (): void => { void this.saveProfile(); } })
     }
   }

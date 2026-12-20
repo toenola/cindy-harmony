@@ -93,19 +93,22 @@ test('the context sheet title is available in every application locale', () => {
 
 test('dismissing either group settings sheet preserves an edited draft until discard is confirmed', async () => {
   const cases = [
-    ['ChatSettingsPanel', 'requestClose', 'profileChanged', 'busy', 'confirmingClose'],
-    ['ChatHomePanel', 'requestHostSettingsClose', 'hostNameChanged', 'hostBusy', 'confirmingHostSettingsClose'],
+    ['ChatSettingsPanel', 'requestClose', 'profileActions', 'profileChanged', 'busy', 'confirmingClose'],
+    ['ChatHomePanel', 'requestHostSettingsClose', 'hostSettingsAction', 'hostNameChanged', 'hostBusy', 'confirmingHostSettingsClose'],
   ];
-  for (const [component, close, changed, busy, confirming] of cases) {
+  for (const [component, close, actions, changed, busy, confirming] of cases) {
     const source = read(`components/chat/${component}.ets`);
-    const method = source.match(new RegExp(`  private async ${close}\\(\\)[\\s\\S]+?^  \\}`, 'm'))[0];
+    const closeMethod = source.match(new RegExp(`  private async ${close}\\(\\)[\\s\\S]+?^  \\}`, 'm'))[0];
+    const actionsMethod = source.match(new RegExp(`^  ${actions}\\(\\)[\\s\\S]+?^  \\}`, 'm'))[0];
     let settle;
     let dialogs = 0;
-    const sheet = Function('confirmGroupSettingsDiscard', stripTypeScriptTypes(`class Settings { ${method} }`) +
-      'return new Settings();')(() => {
+    let feedback;
+    const progress = { width: () => progress, height: () => progress, accessibilityText: text => { feedback = text; } };
+    const sheet = Function('confirmGroupSettingsDiscard', 'LoadingProgress', 'UI_ICON_SIZE_STANDARD', '$r',
+      stripTypeScriptTypes(`class Settings { ${closeMethod} ${actionsMethod} }`) + 'return new Settings();')(() => {
       dialogs++;
       return new Promise(resolve => { settle = resolve; });
-    });
+    }, () => progress, 24, key => key);
     sheet.getUIContext = () => ({});
     sheet.settingsOpen = true;
     sheet.onClose = () => { sheet.settingsOpen = false; };
@@ -113,6 +116,9 @@ test('dismissing either group settings sheet preserves an edited draft until dis
 
     sheet[busy] = true;
     await sheet[close]();
+    sheet[actions]();
+    assert.equal(sheet.settingsOpen, true);
+    assert.equal(feedback, 'app.string.task_detail_saving');
     assert.equal(dialogs, 0);
     sheet[busy] = false;
     const pending = sheet[close]();
@@ -128,4 +134,40 @@ test('dismissing either group settings sheet preserves an edited draft until dis
     await discard;
     assert.equal(sheet.settingsOpen, false);
   }
+});
+
+test('opening and closing hosted settings ignores absent names and equivalent surrounding whitespace', async () => {
+  const source = read('components/chat/ChatHomePanel.ets');
+  const methods = ['private hostNameChanged', 'hostSettingsAction', 'private async requestHostSettingsClose']
+    .map(name => source.slice(source.indexOf(`  ${name}()`)).match(/^[\s\S]+?^  \}/m)[0]);
+  const readStr = read('core/tasks/TaskModels.ets').match(/^export function readStr[\s\S]+?^}/m)[0].replace('export ', '');
+  let dialogs = 0;
+  let saveActions = 0;
+  const sheet = Function('confirmGroupSettingsDiscard', 'UiActionButton', 'chatActionStrings', 'UiActionKind',
+    stripTypeScriptTypes(`${readStr}\nclass Settings { ${methods.join('\n')} }`) + 'return new Settings();')(
+    async () => { dialogs++; return false; },
+    () => { saveActions++; },
+    () => ({ save: 'Save' }),
+    { Primary: 'primary' },
+  );
+  sheet.version = 0;
+  sheet.getUIContext = () => ({});
+  sheet.hostAction = () => true;
+  for (const [group, draft] of [[{}, ''], [{ name: '  Project  ' }, 'Project'], [{ name: 'Project' }, ' Project ']]) {
+    sheet.host = { groupData: () => group };
+    sheet.hostName = draft;
+    sheet.settingsOpen = true;
+    sheet.hostSettingsAction();
+    await sheet.requestHostSettingsClose();
+    assert.equal(sheet.settingsOpen, false);
+  }
+  assert.equal(saveActions, 0);
+  assert.equal(dialogs, 0);
+  sheet.hostName = 'Renamed';
+  sheet.settingsOpen = true;
+  sheet.hostSettingsAction();
+  await sheet.requestHostSettingsClose();
+  assert.equal(saveActions, 1);
+  assert.equal(dialogs, 1);
+  assert.equal(sheet.settingsOpen, true);
 });

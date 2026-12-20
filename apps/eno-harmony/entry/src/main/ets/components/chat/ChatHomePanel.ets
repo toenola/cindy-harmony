@@ -8,7 +8,7 @@ import { UiPanelHeading } from '../common/UiNavigation';
 import { UiCard, UiListGroup, UiListRow } from '../common/UiList';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { GlassListDivider } from '../common/GlassListDivider';
-import { UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { UI_ICON_SIZE_STANDARD, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { UiInlineError } from '../common/UiStatus';
 import { uiToast } from '../common/UiOverlay';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
@@ -295,7 +295,7 @@ export struct ChatHomePanel {
   private confirmingHostSettingsClose: boolean = false;
 
   private hostNameChanged(): boolean {
-    return this.hostAction('update') && this.hostName.trim() !== this.host?.groupData()?.['name'];
+    return this.hostAction('update') && this.hostName.trim() !== readStr(this.host?.groupData(), 'name').trim();
   }
 
   private async requestHostSettingsClose(): Promise<void> {
@@ -484,9 +484,12 @@ export struct ChatHomePanel {
 
   @Builder
   hostSettingsAction() {
-    if (this.version >= 0 && this.hostNameChanged()) {
+    if (this.hostBusy) {
+      LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
+        .accessibilityText($r('app.string.task_detail_saving'))
+    } else if (this.version >= 0 && this.hostNameChanged()) {
       UiActionButton({ label: chatActionStrings(this.locale).save, kind: UiActionKind.Primary, compact: true,
-        actionEnabled: !this.hostBusy && !!this.hostName.trim(),
+        actionEnabled: !!this.hostName.trim(),
         onAction: (): void => { void this.hostAct('update'); } })
     }
   }
