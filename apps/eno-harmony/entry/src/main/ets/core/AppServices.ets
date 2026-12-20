@@ -1,4 +1,5 @@
 import { preferences } from '@kit.ArkData';
+import { harmonyV12String } from './HarmonyStrings';
 import { HOME_GROUP_CACHE_FILE, HomeGroupSnapshot } from './chat/HomeGroupSnapshot';
 import { VoiceCallController } from './voice-call/VoiceCallController';
 import { ComposerDraftSync, DRAFT_CHANGED, DRAFT_GET, DRAFT_MUTATE } from './messages/ComposerDraftSync';
@@ -222,7 +223,8 @@ export class AppServices {
     });
   readonly readingAppearance: ReadingAppearance = new ReadingAppearance();
   private readonly settingsStore: SecureStore = new SecureStore();
-  readonly cloudChat: CloudChatRuntime = new CloudChatRuntime(this.auth, this.settingsStore);
+  readonly cloudChat: CloudChatRuntime = new CloudChatRuntime(this.auth, this.settingsStore,
+    (): string => harmonyV12String(this.sharedContext ?? undefined, 'v165_group_untitled_attachment') || 'Attachment');
   usageCards: UsageCardStore | null = null;
   private usageInterval: number = -1;
   incomingShare: IncomingShareStore | null = null;
