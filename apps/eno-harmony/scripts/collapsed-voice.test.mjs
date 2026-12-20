@@ -4,13 +4,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 const source = readFileSync(new URL('../entry/src/main/ets/components/ConversationComposer.ets', import.meta.url), 'utf8')
-const VoicePhase = { Listening: 'listening', Preparing: 'preparing', Idle: 'idle', Cancelled: 'cancelled', Error: 'error' }
+const VoicePhase = { Listening: 'listening', Preparing: 'preparing', Idle: 'idle', Cancelled: 'cancelled', Error: 'error', Refining: 'refining' }
 const feedback = readFileSync(new URL('../entry/src/main/ets/components/VoiceHoldFeedback.ets', import.meta.url), 'utf8')
-const {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired} = Function('VoicePhase',
+const {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired, voiceComposerPresentation} = Function('VoicePhase',
   stripTypeScriptTypes(feedback.replace(/^import .*\n/gm, '').replace(/^export /gm, '')) +
-  '; return {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired}')(VoicePhase)
+  '; return {VoiceHoldFeedback, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired, voiceComposerPresentation}')(VoicePhase)
 const methods = ['voiceRecording', 'voiceProcessing', 'finishVoicePointer', 'handleVoicePointer',
-  'collapsedLabel', 'startCollapsedHold', 'collapsedTouch', 'activateCollapsedInput', 'voiceCoversInput',
+  'collapsedLabel', 'startCollapsedHold', 'collapsedTouch', 'activateCollapsedInput', 'voiceCoversInput', 'voicePresentation',
   'resetVoicePointer', 'resetExpiredVoicePointer', 'onVoiceFeedbackPhase', 'endCueAllowed', 'shownVoiceElapsed',
   'readVoiceMotionPreference', 'applyVoiceAction', 'voiceFeedback', 'hasVoice', 'shownVoicePhase', 'startVoice', 'stopVoice', 'cancelVoice']
 const body = methods.map(name => {
@@ -20,8 +20,8 @@ const body = methods.map(name => {
   return firstLine.endsWith(' }') ? firstLine : source.slice(start, source.indexOf('\n  }', start) + 4)
 }).join('\n')
 const TouchType = { Down: 0, Move: 1, Up: 2, Cancel: 3 }
-const Composer = Function('TouchType', 'VoicePhase', '$r', 'accessibility', 'VOICE_MIC_HOLD_MS', 'applyVoiceRecordingAction', 'voicePointerExpired', stripTypeScriptTypes('class Composer {' + body + '}') +
-  '; return Composer')(TouchType, VoicePhase, id => ({id}), {isAnimationReduceEnabledSync: () => false}, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired)
+const Composer = Function('TouchType', 'VoicePhase', '$r', 'accessibility', 'VOICE_MIC_HOLD_MS', 'applyVoiceRecordingAction', 'voicePointerExpired', 'voiceComposerPresentation', stripTypeScriptTypes('class Composer {' + body + '}') +
+  '; return Composer')(TouchType, VoicePhase, id => ({id}), {isAnimationReduceEnabledSync: () => false}, VOICE_MIC_HOLD_MS, applyVoiceRecordingAction, voicePointerExpired, voiceComposerPresentation)
 
 function setup(available = true) {
   const composer = new Composer()
@@ -144,4 +144,23 @@ test('next collapsed press recovers a terminal phase that arrived before the hol
   composer.voicePhase = VoicePhase.Listening
   touch(TouchType.Up, 50, 100, 2)
   assert.deepEqual(events, ['start', 'start', 'stop'])
+})
+
+test('full-screen recording switches the toolbar only and refinement uncovers either editor', () => {
+  const {composer, mic, events} = setup()
+  composer.fullScreen = true
+  mic(TouchType.Down)
+  composer.voicePhase = VoicePhase.Listening
+  assert.equal(composer.voicePresentation(), 'recordingToolbar')
+  assert.equal(composer.voiceCoversInput(), false)
+  assert.deepEqual(events, ['start'])
+  composer.fullScreen = false
+  assert.equal(composer.voicePresentation(), 'recordingCapsule')
+  assert.equal(composer.voiceCoversInput(), true)
+  composer.voicePhase = VoicePhase.Refining
+  for (const fullScreen of [false, true]) {
+    composer.fullScreen = fullScreen
+    assert.equal(composer.voicePresentation(), 'refiningHint')
+    assert.equal(composer.voiceCoversInput(), false)
+  }
 })

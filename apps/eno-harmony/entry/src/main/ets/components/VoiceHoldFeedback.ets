@@ -32,6 +32,16 @@ export class VoiceHoldFeedback {
   }
 }
 
+export type VoiceComposerPresentation = 'editor' | 'refiningHint' | 'recordingToolbar' | 'recordingCapsule';
+
+export function voiceComposerPresentation(available: boolean, phase: VoicePhase, fullScreen: boolean): VoiceComposerPresentation {
+  if (!available) return 'editor';
+  if (phase === VoicePhase.Refining) return 'refiningHint';
+  if (phase === VoicePhase.Preparing || phase === VoicePhase.Listening || phase === VoicePhase.Stopping ||
+    phase === VoicePhase.Transcribing) return fullScreen ? 'recordingToolbar' : 'recordingCapsule';
+  return 'editor';
+}
+
 export function voicePointerExpired(phase: VoicePhase, elapsedMs: number): boolean {
   return elapsedMs >= VOICE_MIC_HOLD_MS && (phase === VoicePhase.Idle || phase === VoicePhase.Done ||
     phase === VoicePhase.Error || phase === VoicePhase.Cancelled);

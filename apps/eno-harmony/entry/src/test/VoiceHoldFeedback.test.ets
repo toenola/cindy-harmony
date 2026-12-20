@@ -1,6 +1,6 @@
 import { VoicePhase } from '../main/ets/core/voice/VoiceContract';
 import { describe, expect, it } from '@ohos/hypium';
-import { applyVoiceRecordingAction, VoiceHoldFeedback, voicePointerExpired } from '../main/ets/components/VoiceHoldFeedback';
+import { applyVoiceRecordingAction, VoiceHoldFeedback, voiceComposerPresentation, voicePointerExpired } from '../main/ets/components/VoiceHoldFeedback';
 
 export default function voiceHoldFeedbackTests(): void {
   describe('VoiceHoldFeedback', (): void => {
@@ -44,6 +44,20 @@ export default function voiceHoldFeedbackTests(): void {
         VoicePhase.Transcribing, VoicePhase.Refining]) {
         expect(voicePointerExpired(phase, 1000)).assertFalse();
       }
+    });
+
+    it('keeps the editor available during refinement in both layouts', 0, (): void => {
+      expect(voiceComposerPresentation(true, VoicePhase.Refining, false)).assertEqual('refiningHint');
+      expect(voiceComposerPresentation(true, VoicePhase.Refining, true)).assertEqual('refiningHint');
+      expect(voiceComposerPresentation(true, VoicePhase.Done, true)).assertEqual('editor');
+    });
+
+    it('replaces only the toolbar in full-screen recording and uses the capsule elsewhere', 0, (): void => {
+      for (const phase of [VoicePhase.Preparing, VoicePhase.Listening, VoicePhase.Stopping, VoicePhase.Transcribing]) {
+        expect(voiceComposerPresentation(true, phase, true)).assertEqual('recordingToolbar');
+        expect(voiceComposerPresentation(true, phase, false)).assertEqual('recordingCapsule');
+      }
+      expect(voiceComposerPresentation(false, VoicePhase.Listening, true)).assertEqual('editor');
     });
 
     it('routes hands-free completion and sending separately and permits cancellation while preparing', 0, (): void => {

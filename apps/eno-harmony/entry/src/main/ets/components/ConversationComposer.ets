@@ -18,7 +18,8 @@ import { glassTint, ComposerInputSurface, StatusSurface } from './common/UiSurfa
 import { accessibility } from '@kit.AccessibilityKit';
 import { NativeVoiceFeedback } from './NativeVoiceFeedback';
 import { VoiceFeedbackPort, VoiceFeedbackTiming } from './VoiceFeedbackTiming';
-import { applyVoiceRecordingAction, VOICE_MIC_HOLD_MS, VoiceHoldRelease, VoiceRecordingAction, VoiceHoldFeedback, voicePointerExpired } from './VoiceHoldFeedback';
+import { applyVoiceRecordingAction, VOICE_MIC_HOLD_MS, VoiceHoldRelease, VoiceRecordingAction, VoiceHoldFeedback,
+  VoiceComposerPresentation, voiceComposerPresentation, voicePointerExpired } from './VoiceHoldFeedback';
 import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceContract';
 import { builtinEngineMark } from './BuiltinEngineMark';
 import { PluginEngineMark } from './PluginEngineMark';
@@ -752,7 +753,7 @@ export struct ConversationComposer {
     if (event.changedTouches.length === 0) return;
     if (event.type === TouchType.Down) {
       this.resetExpiredVoicePointer();
-      if (this.voicePointerActive || this.voiceCoversInput() || !this.composerEnabled || this.sending) return;
+      if (this.voicePointerActive || this.voiceRecording() || this.voiceProcessing() || !this.composerEnabled || this.sending) return;
       const point = event.changedTouches[0];
       this.voiceEditorWasExpanded = this.expanded();
       this.voicePointerActive = true;
@@ -1167,33 +1168,39 @@ export struct ConversationComposer {
               .hitTestBehavior(this.voiceCoversInput() ? HitTestMode.None : HitTestMode.Default)
           }
 
-          // 目录加载只替换左侧工具，右侧发送或停止始终保留。
-          Row({ space: 6 }) {
-            if (this.toolbarReady) {
-              List({ space: 6 }) {
-                this.composerToolbarLeadingItems()
+          Stack({ alignContent: Alignment.Center }) {
+            // 目录加载只替换左侧工具，右侧发送或停止始终保留。
+            Row({ space: 6 }) {
+              if (this.toolbarReady) {
+                List({ space: 6 }) {
+                  this.composerToolbarLeadingItems()
+                }
+                .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
+                .listDirection(Axis.Horizontal)
+                .height(UI_TOUCH_TARGET_MIN)
+                .layoutWeight(1)
+                .scrollBar(BarState.Off)
+              } else {
+                Row() {
+                  this.composerToolbarLoading()
+                }.layoutWeight(1)
               }
-              .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
-              .listDirection(Axis.Horizontal)
-              .height(44)
-              .layoutWeight(1)
-              .scrollBar(BarState.Off)
-            } else {
-              Row() {
-                this.composerToolbarLoading()
-              }.layoutWeight(1)
+              this.fullScreenButton()
+              if (this.onMention) {
+                UiIconButton({ glyph: $r('sys.symbol.at'), label: this.mentionLabel,
+                  onAction: (): void => { this.onMention?.(); } })
+              }
+              this.composerVoiceButton()
+              this.composerPrimaryButton()
             }
-            this.fullScreenButton()
-            if (this.onMention) {
-              UiIconButton({ glyph: $r('sys.symbol.at'), label: this.mentionLabel,
-                onAction: (): void => { this.onMention?.(); } })
-            }
-            this.composerVoiceButton()
-            this.composerPrimaryButton()
-          }
-          .width('100%')
-          .height(44)
-          .alignItems(VerticalAlign.Center)
+            .width('100%')
+            .height(UI_TOUCH_TARGET_MIN)
+            .alignItems(VerticalAlign.Center)
+            .opacity(this.voicePresentation() === 'recordingToolbar' ? 0 : 1)
+            .hitTestBehavior(this.voicePresentation() === 'recordingToolbar' && !this.voicePointerActive ? HitTestMode.None : HitTestMode.Default)
+            .accessibilityLevel(this.voicePresentation() === 'recordingToolbar' ? 'no-hide-descendants' : 'auto')
+            if (this.voicePresentation() === 'recordingToolbar') { this.voiceRecordingRow() }
+          }.width('100%')
         } else {
           Row({ space: COMPOSER_COLLAPSED_ROW_GAP }) {
             if (this.showAddButton) {
@@ -1233,9 +1240,15 @@ export struct ConversationComposer {
           .constraintSize({ minHeight: COMPOSER_COLLAPSED_HEIGHT })
           .alignItems(VerticalAlign.Center)
         }
+        if (this.voicePresentation() === 'refiningHint') {
+          Text($r('app.string.voice_ui_refining')).fontSize(UI_FONT_CAPTION)
+            .fontColor($r('app.color.text_secondary')).maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, bottom: UI_SPACE_TIGHT })
+        }
         }
         .width('100%')
-        .height(this.fullScreen && !this.voiceCoversInput() ? '100%' : undefined)
+        .height(this.fullScreen ? '100%' : undefined)
         .constraintSize({ minHeight: 36 })
         .padding({
           left: COMPOSER_COLLAPSED_ROW_INSET,
@@ -1250,9 +1263,9 @@ export struct ConversationComposer {
         if (this.voiceCoversInput()) { this.voiceRecordingRow() }
       }
       .width('100%')
-      .height(this.fullScreen && !this.voiceCoversInput() ? '100%' : undefined)
+      .height(this.fullScreen ? '100%' : undefined)
       .constraintSize({ minHeight: 36 })
-      .attributeModifier(new ComposerInputSurface(this.floatingGlass || this.voiceCoversInput()))
+      .attributeModifier(new ComposerInputSurface(!this.fullScreen && (this.floatingGlass || this.voiceCoversInput())))
       .borderRadius(COMPOSER_SURFACE_RADIUS)
       .clip(true)
       // 手势挂在常驻背板上，收起态拖出编辑区后仍能收到同一次手势的更新和结束。
@@ -1287,14 +1300,17 @@ export struct ConversationComposer {
     .height(this.fullScreen ? '100%' : undefined)
   }
 
+  private voicePresentation(): VoiceComposerPresentation {
+    return voiceComposerPresentation(this.hasVoice(), this.shownVoicePhase(), this.fullScreen);
+  }
+
   private voiceCoversInput(): boolean {
-    return this.hasVoice() && (this.voiceRecording() || this.voiceProcessing());
+    return this.voicePresentation() === 'recordingCapsule';
   }
 
   private voiceRecordingLabel(): Resource {
     if (this.voiceCancelArmed) return $r('app.string.voice_ui_release_cancel');
     if (this.shownVoicePhase() === VoicePhase.Preparing) return $r('app.string.voice_ui_preparing');
-    if (this.shownVoicePhase() === VoicePhase.Refining) return $r('app.string.voice_ui_refining');
     if (this.voiceProcessing()) return $r('app.string.voice_ui_transcribing');
     return this.voicePointerActive ? $r('app.string.voice_ui_release_insert') : $r('app.string.voice_ui_recording');
   }
@@ -1328,17 +1344,17 @@ export struct ConversationComposer {
       }.layoutWeight(1)
       if (!this.voicePointerActive && this.voiceRecording()) {
         UiIconButton({ glyph: $r('sys.symbol.xmark'), label: uiAccessibleString(this.getUIContext(), $r('app.string.voice_ui_cancel')),
-          iconRole: 'danger', localGlass: true, glassUnderlay: FLOATING_GLASS_LEVEL,
+          iconRole: 'danger', localGlass: !this.fullScreen, glassUnderlay: FLOATING_GLASS_LEVEL,
           onAction: (): void => this.applyVoiceAction('cancel') })
         UiIconButton({ glyph: $r('sys.symbol.checkmark'), label: uiAccessibleString(this.getUIContext(), $r('app.string.vh_done')),
           actionEnabled: this.shownVoicePhase() === VoicePhase.Listening,
-          localGlass: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => this.applyVoiceAction('finish') })
+          localGlass: !this.fullScreen, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => this.applyVoiceAction('finish') })
         UiIconButton({ glyph: $r('sys.symbol.arrow_up'), label: uiAccessibleString(this.getUIContext(), $r('app.string.voice_ui_send')),
           iconRole: 'accent', actionEnabled: this.shownVoicePhase() === VoicePhase.Listening,
-          localGlass: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => this.applyVoiceAction('send') })
+          localGlass: !this.fullScreen, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => this.applyVoiceAction('send') })
       }
     }
-    .width('100%').constraintSize({ minHeight: COMPOSER_COLLAPSED_HEIGHT })
+    .width('100%').constraintSize({ minHeight: this.fullScreen ? UI_TOUCH_TARGET_MIN : COMPOSER_COLLAPSED_HEIGHT })
     .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
     .hitTestBehavior(this.voicePointerActive ? HitTestMode.None : HitTestMode.Default)
   }
