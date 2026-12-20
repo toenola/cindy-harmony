@@ -1,3 +1,4 @@
+import { DlError } from '../device-link/DlProtocol';
 import { ThreadResponder } from './ChatTimelinePresentation';
 import { chatSendActivity } from './ChatSendActivity';
 import { activeBotGroupSlowmodeSeconds, computeBotGroupSlowmodeCooldownMs } from './groupCards';
@@ -76,6 +77,7 @@ export class ChatResourceStore {
   messages: ChatHostMessage[] = [];
   pending: ChatHostPending[] = [];
   error: string = '';
+  resourceUnavailable: boolean = false;
   loading: boolean = false;
   private lastRead: string = '';
   private shutdownTask:Promise<void>|null=null;
@@ -133,11 +135,19 @@ export class ChatResourceStore {
   }
   private async load(): Promise<void> {
     if (this.disposed) return;
+    this.resourceUnavailable = false;
     this.loading = true; this.notify();
     try {
       const resource = await this.adapter.get(this.groupId); if (this.disposed) return;
       const messages = chatHostMessages(resource); this.resource = resource; this.messages = messages; this.error = '';
-    } catch (e) { if (!this.disposed) { this.error = chatError(e); this.resource = null; this.messages = []; } }
+    } catch (e) {
+      if (!this.disposed) {
+        this.error = chatError(e);
+        this.resourceUnavailable = e instanceof DlError ? e.code === 'NOT_FOUND' || e.code === 'FORBIDDEN'
+          : this.error.startsWith('[NOT_FOUND] ') || this.error.startsWith('[FORBIDDEN] ');
+        this.resource = null; this.messages = [];
+      }
+    }
     finally { if (!this.disposed) { this.loading = false; this.notify(); } }
   }
   /** Exact original Mobile resource send body, persisted with its clientId before

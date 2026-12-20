@@ -655,7 +655,7 @@ test('cold startup restores the last group into the detail area without selectin
   assert.deepEqual(prefs.read().lastGroupViewed.get('another'),['B','other-room'])
 })
 
-test('restoring an offline hosted group clears the group selection and opens Hello', async () => {
+test('restoring an offline hosted group opens Hello and retains a cached selection', async () => {
   const {page,prefs,roundTrip}=homeStartup()
   prefs.rememberGroupView('user','B','hosted-room')
   page.devices[0].online=false
@@ -663,7 +663,7 @@ test('restoring an offline hosted group clears the group selection and opens Hel
   await page.restoreLastView()
   assert.equal(page.chatDetailRequest,null)
   assert.equal(page.helloVisible(),true)
-  assert.equal(prefs.read().lastGroupViewed.has('user'),false)
+  assert.deepEqual(prefs.read().lastGroupViewed.get('user'),['B','hosted-room'])
 })
 
 test('closing the group detail clears its restore marker and leaves the last task intact', () => {
@@ -685,4 +685,27 @@ test('closing the group detail clears its restore marker and leaves the last tas
   assert.equal(page.drawerOpen,true)
   assert.equal(prefs.read().lastGroupViewed.has('user'),false)
   assert.deepEqual(prefs.read().lastViewed.get('user'),['B','first'])
+})
+
+test('a delayed unavailable result cannot dismiss a restored group after transcript interaction', () => {
+  const {read}=homeStartup()
+  const source=read('pages/TaskListPage')
+  const methods=['groupRestorePending','confirmGroupRestore','unavailableGroupRestore']
+    .map(name=>source.match(new RegExp('  private '+name+'\\([\\s\\S]+?\\n  }'))[0])
+  const create=Function('uiAnimateState',stripTypeScriptTypes(`class Detail { ${methods.join('\n')} }`)+';return new Detail()')
+  const events=[]
+  const detail=Object.assign(create((_context,apply)=>apply()),{
+    chatDetailRequest:{passiveGroupRestore:true,presentationId:2},
+    observedChatDetailVisit:0, selectGroupDetail(){events.push('clear')}, updateKeyboardAvoidance(){}, getUIContext(){},
+  })
+  detail.unavailableGroupRestore(1)
+  assert.ok(detail.chatDetailRequest)
+  detail.confirmGroupRestore(2)
+  detail.unavailableGroupRestore(2)
+  assert.ok(detail.chatDetailRequest)
+  assert.deepEqual(events,[])
+  detail.chatDetailRequest={passiveGroupRestore:true,presentationId:3}
+  detail.unavailableGroupRestore(3)
+  assert.equal(detail.chatDetailRequest,null)
+  assert.deepEqual(events,['clear'])
 })

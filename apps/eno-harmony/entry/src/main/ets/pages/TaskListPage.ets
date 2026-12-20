@@ -267,6 +267,7 @@ struct TaskListPage {
   private moduleBack: (() => boolean) | undefined = undefined;
   @State private chatDetailRequest: HomeModuleRequest | null = null;
   @State private selectedGroupKey: string = '';
+  @State private observedChatDetailVisit: number = 0;
   private chatDetailVisit: number = 0;
   private chatDetailBack?: () => boolean;
   private readonly closeChatDetail: () => void = (): void => {
@@ -276,8 +277,17 @@ struct TaskListPage {
     this.updateKeyboardAvoidance();
     if (restoreDrawer) this.setDrawer(true);
   };
-  private unavailableGroupRestore(): void {
-    if (!this.chatDetailRequest?.passiveGroupRestore) return;
+  private groupRestorePending(request: HomeModuleRequest): boolean {
+    return request.passiveGroupRestore && request.presentationId !== this.observedChatDetailVisit;
+  }
+
+  private confirmGroupRestore(visit: number): void {
+    if (this.chatDetailRequest?.presentationId === visit) this.observedChatDetailVisit = visit;
+  }
+
+  private unavailableGroupRestore(visit: number): void {
+    const request = this.chatDetailRequest;
+    if (!request || request.presentationId !== visit || !this.groupRestorePending(request)) return;
     this.selectGroupDetail('', '');
     uiAnimateState(this.getUIContext(), () => { this.chatDetailRequest = null; });
     this.updateKeyboardAvoidance();
@@ -968,10 +978,10 @@ struct TaskListPage {
       await app.taskListSnapshotReady.catch((): void => {});
       if (!current() || !this.startupPending || this.selectedTaskKey() || this.moduleRequest || this.chatDetailRequest) return;
       if (group) {
-        if (group[0] && !app.tasks.deviceList.some((row: PresenceSnapshot): boolean =>
-          row.deviceId === group[0] && row.online && row.remoteControlEnabled)) {
-          app.taskListPreferences.rememberGroupView(owner, '', '');
-          return;
+        if (group[0]) {
+          const host = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === group[0]);
+          if (!host && app.tasks.directoryRevision > 0) app.taskListPreferences.rememberGroupView(owner, '', '');
+          if (!host?.online || !host.remoteControlEnabled) return;
         }
         const request = new HomeModuleRequest();
         request.kind = 'chat';
@@ -3281,6 +3291,12 @@ struct TaskListPage {
       this.groupDirectory.clear();
       this.groupDirectory.restore(app.homeGroupSnapshot.restore(scope));
     }
+    const owner = app.auth.cacheAccountId;
+    const lastGroupHost = app.taskListPreferences.read().lastGroupViewed.get(owner)?.[0];
+    if (lastGroupHost && app.tasks.directoryRevision > 0 &&
+      !app.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === lastGroupHost)) {
+      app.taskListPreferences.rememberGroupView(owner, '', '');
+    }
     const online = this.groupHosts();
     const offline = new Set(this.groupOfflineDevices.filter((device: string): boolean => !online.includes(device)));
     for (const group of this.hostedGroups) {
@@ -3717,7 +3733,9 @@ struct TaskListPage {
           homeHostOnline: (device: string): boolean => this.canOpenDrawerGroupHost(device),
           directoryKeys: this.companionGroupKeys(), directoryCompanions: this.visibleTeammateByKey,
           registerBack: (handler: (() => boolean) | undefined): void => { this.chatDetailBack = handler; },
-          onClose: this.closeChatDetail, onUnavailableRestore: (): void => this.unavailableGroupRestore(),
+          onClose: this.closeChatDetail, passiveGroupRestore: this.groupRestorePending(request),
+          onRestoredInteraction: (): void => this.confirmGroupRestore(request.presentationId),
+          onUnavailableRestore: (): void => this.unavailableGroupRestore(request.presentationId),
           onToggleConversationDrawer: (): void => this.toggleListPane(),
           onGroupSelection: (device: string, group: string): void => this.selectGroupDetail(device, group),
           onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),

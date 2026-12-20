@@ -57,6 +57,8 @@ export class HomeModuleRequest {
 /** Native detail content; parent owns the same single node across folding changes. */
 @Component
 export struct HomeModulePanel {
+  @Prop passiveGroupRestore: boolean = false;
+  onRestoredInteraction: () => void = (): void => {};
   @Prop conversationDetail: boolean = false;
   @Prop conversationKeyboardInset: number = 0;
   @Prop conversationBottomInset: number = 0;
@@ -333,7 +335,7 @@ export struct HomeModulePanel {
         initialInvitation: this.request.invitation, title: this.request.title || this.copy('chat'),
         initialCreate: this.request.createToken, initialGroupId: this.request.groupId, initialCloudRoomId: this.request.cloudRoomId,
         onToggleConversationDrawer: this.onToggleConversationDrawer, onGroupSelection: this.onGroupSelection,
-        passiveGroupRestore: this.request.passiveGroupRestore, onUnavailableRestore: this.onUnavailableRestore,
+        passiveGroupRestore: this.passiveGroupRestore, onRestoredInteraction: this.onRestoredInteraction, onUnavailableRestore: this.onUnavailableRestore,
         homeDirectory: this.request.homeDirectory, homeGroups: this.homeGroups, directoryKeys: this.directoryKeys,
         directoryCompanions: this.directoryCompanions, registerBack: this.registerBack,
         groupOnlineDevices: this.groupOnlineDevices, homeHostOnline: this.homeHostOnline,

@@ -133,7 +133,10 @@ test('known offline hides the cached group, reconnect reveals it before refresh,
   const host={deviceId:'pc',remoteControlEnabled:true,online:false};
   Object.assign(tasks,{devices:new Map([['pc',host]]),deviceList:[host],directoryRevision:0,connectionDeviceEvidence:new Set()});
   const stored=Object.assign(new runtime.HomeGroupRow(),{id:'group',deviceId:'pc',title:'Cached'});
-  const app={tasks,homeGroupCacheScope:'owner/route',homeGroupSnapshot:{restore:()=>[stored]}};
+  const viewed=new Map([['owner',['pc','group']]]);
+  const app={tasks,auth:{cacheAccountId:'owner'},taskListPreferences:{
+    read:()=>({lastGroupViewed:viewed}),rememberGroupView:owner=>viewed.delete(owner),
+  },homeGroupCacheScope:'owner/route',homeGroupSnapshot:{restore:()=>[stored]}};
   const visible=page.match(/  private refreshGroupMap\([\s\S]*?\n  }/)[0];
   const canOpen=page.match(/  private canOpenDrawerGroupHost\([\s\S]*?\n  }/)[0];
   const toasts=[];
@@ -160,6 +163,7 @@ test('known offline hides the cached group, reconnect reveals it before refresh,
   assert.equal(view.canOpenDrawerGroupHost('pc'),false);
   assert.equal(toasts.at(-1),'app.string.v138_offline');
   assert.deepEqual(persisted,[]);
+  assert.deepEqual(viewed.get('owner'),['pc','group']);
   assert.deepEqual(calls,[]);
   const hiddenIndex=view.visibleGroupMap;
   view.reconcileGroupDirectory();
@@ -179,6 +183,7 @@ test('known offline hides the cached group, reconnect reveals it before refresh,
   view.reconcileGroupDirectory();
   assert.deepEqual(view.hostedGroups,[]);
   assert.deepEqual(persisted,[['Fresh'],[]]);
+  assert.equal(viewed.has('owner'),false);
 });
 
 test('drawer search keeps matching companions ahead of pinned or newer groups',()=>{
@@ -416,30 +421,73 @@ test('releasing an old invitation or conversation cannot close the active cloud 
   assert.deepEqual(visibility, [false, false, false]);
 });
 
-test('a passive cloud restore abandons a removed or dissolved room while explicit navigation stays retryable', async () => {
+test('the authoritative cloud refresh only dismisses the matching room while passive', () => {
   const source = readFileSync(new URL('../entry/src/main/ets/components/chat/ChatHomePanel.ets', import.meta.url), 'utf8');
-  const open = source.match(/^  private async openGroupDetail[\s\S]+?^  \}/m)[0];
-  const makePanel = Function(stripTypeScriptTypes(`class Panel { ${open} }`) + 'return new Panel()');
-  for (const [room, error, passive, expected] of [
-    [null, 'HTTP_404', true, 1],
-    [{ dissolved_at: 'closed' }, '', true, 1],
-    [{}, '', true, 1],
-    [null, 'HTTP_503', true, 0],
-    [null, 'HTTP_404', false, 0],
+  const check = source.match(/^  private checkCloudRestore[\s\S]+?^  \}/m)[0];
+  const makePanel = Function(stripTypeScriptTypes(`class Panel { ${check} }`) + 'return new Panel()');
+  let exits = 0;
+  const panel = Object.assign(makePanel(), {
+    initialCloudRoomId: 'room', passiveGroupRestore: true, current: () => true,
+    onUnavailableRestore: () => { exits++; },
+    cloudStore: { unavailableRoomId: '', page: { snapshot: { room: { id: 'room' }, members: [] } } },
+  });
+  panel.checkCloudRestore();
+  assert.equal(exits, 0);
+  panel.cloudStore.page = null;
+  panel.cloudStore.unavailableRoomId = 'another room';
+  panel.checkCloudRestore();
+  assert.equal(exits, 0);
+  panel.cloudStore.unavailableRoomId = 'room';
+  panel.checkCloudRestore();
+  assert.equal(exits, 1);
+  panel.passiveGroupRestore = false;
+  panel.checkCloudRestore();
+  assert.equal(exits, 1);
+});
+
+test('hosted restore preserves transient load failures and exits only on resource results', async () => {
+  const panelSource = readFileSync(new URL('../entry/src/main/ets/components/chat/ChatHomePanel.ets', import.meta.url), 'utf8');
+  const panelMethod = panelSource.match(/^  private checkHostedRestore[\s\S]+?^  \}/m)[0];
+  const hostSource = read('chat/ChatResourceStore');
+  const load = hostSource.match(/^  private async load\(\)[\s\S]+?^  \}/m)[0];
+  class DlError extends Error { constructor(code) { super(code); this.code = code; } }
+  const makeHost = Function('DlError','chatError','chatHostMessages',
+    stripTypeScriptTypes(`class Host { ${load} }`) + 'return () => new Host()')(DlError, error => error.message, () => []);
+  const makePanel = Function(stripTypeScriptTypes(`class Panel { ${panelMethod} }`) + 'return new Panel()');
+  for (const [error, expected] of [
+    [new DlError('TIMEOUT'), false], [new DlError('PERMISSION_DENIED'), false],
+    [Error('OWNER_CHANGED'), false], [Error('[NOT_FOUND] Resource unavailable'), true],
+    [new DlError('FORBIDDEN'), true],
   ]) {
     let exits = 0;
-    const panel = Object.assign(makePanel(), {
-      initialCloudRoomId: 'room',
-      passiveGroupRestore: passive,
-      alive: true,
-      current: () => true,
-      cloudStore: {
-        page: room ? { snapshot: { room, members: [] } } : null,
-        error, me: { actor: { id: 'self' } }, async open() {},
-      },
-      onUnavailableRestore: () => { exits++; },
+    const host = Object.assign(makeHost(), {
+      adapter: { async get() { throw error; } }, notify() {}, groupData() {},
     });
-    await panel.openGroupDetail();
-    assert.equal(exits, expected);
+    await host.load();
+    assert.equal(host.error, error.message);
+    const panel = Object.assign(makePanel(), {
+      host, passiveGroupRestore: true, current: () => true, onUnavailableRestore() { exits++; },
+    });
+    panel.checkHostedRestore(host);
+    assert.equal(exits, Number(expected));
+  }
+});
+
+test('a terminal authoritative refresh identifies the unavailable cached room', async () => {
+  const source = read('chat/ChatStore');
+  const refresh = source.slice(source.indexOf('  async refresh()'), source.indexOf('  async loadOlder()'));
+  class ChatHttpError extends Error { constructor(status) { super('HTTP_' + status); this.status = status; } }
+  const makeStore = Function('ChatHttpError','chatError',
+    stripTypeScriptTypes(`class Store { ${refresh} }`) + 'return () => new Store()')(ChatHttpError, failure => failure.message);
+  for (const status of [403, 404, 410, 503]) {
+    const page = { snapshot: { room: { id: 'room' } }, threadRootId: '' };
+    const store = Object.assign(makeStore(), {
+      page, unavailableRoomId: '', navigation: 1, generation: 1,
+      invalidateRead() {}, current: () => true, coalesce: (_key, read) => read(), notify() {},
+      history: { async page() { throw new ChatHttpError(status); } },
+    });
+    await assert.rejects(store.refresh(), { message: 'HTTP_' + status });
+    assert.equal(store.unavailableRoomId, status === 503 ? '' : 'room');
+    assert.equal(store.page, status === 503 ? page : null);
   }
 });

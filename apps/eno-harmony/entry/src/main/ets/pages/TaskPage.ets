@@ -52,7 +52,7 @@ import { OrcaDispatchTarget, ORCA_DISPATCH_NAME_LIMIT, resolveOrcaDispatchTarget
 import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, validDraftKey } from '../core/messages/ComposerDraftSync';
 import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
-import { CHAT_SINGLE_PANE_MAX_WIDTH, CHAT_SPLIT_STREAM_MAX_WIDTH, CONVERSATION_LIST_TOP_INSET, CONVERSATION_JUMP_RIGHT_INSET, CONVERSATION_NAVIGATION_BLUR_END, CONVERSATION_NAVIGATION_PANEL_BLUR_END,
+import { CHAT_SINGLE_PANE_MAX_WIDTH, CHAT_SPLIT_STREAM_MAX_WIDTH, CONVERSATION_LIST_TOP_INSET, CONVERSATION_NAVIGATION_BLUR_END, CONVERSATION_NAVIGATION_PANEL_BLUR_END,
   FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
@@ -2686,7 +2686,7 @@ export struct TaskPageContent {
     position.rowHeight = rect.height;
   }
 
-  private handleMessageAreaChange(_oldArea: Area, newArea: Area): void {
+  private handleMessageAreaChange(_oldArea: Area, newArea: Area): boolean {
     const value = newArea.width;
     const width = typeof value === 'number' ? value : 0;
     const hadWidth = this.messageAreaWidth > 0;
@@ -2704,15 +2704,16 @@ export struct TaskPageContent {
     const heightChanged = Number.isFinite(height) && height > 0 && height !== this.messageAreaHeight;
     const shrinking = height < this.messageAreaHeight;
     if (heightChanged) this.messageAreaHeight = height;
-    if (!widthChanged && (!heightChanged || (this.anchoredReplyKey && shrinking))) return;
+    if (!widthChanged && (!heightChanged || (this.anchoredReplyKey && shrinking))) return false;
     if (this.initialScrolled && this.followingLatest && !this.listTouchActive && !this.loadingOlder && !this.restoreReadingPending) {
       if (widthChanged && hadWidth && !this.followScrollScheduled && !this.sessionStreaming && !this.anchoredReplyKey && !this.initialScrollSettling) {
         const reply = this.latestAnchorableReply();
         if (reply >= 0) this.explicitReplyBottomKey = this.items[reply].key;
       }
       this.anchoredReplyKey = '';
-      this.followLatestSoon();
+      return true;
     }
+    return false;
   }
 
   private session(): RemoteSession | undefined {
@@ -8727,14 +8728,16 @@ export struct TaskPageContent {
       messages: (): void => this.messageArea(),
       afterMessages: (): void => this.taskAfterMessages(),
       messageFrameMaxWidth: this.messageFrameMaxWidth(),
-      onMessageAreaChange: (oldArea: Area, area: Area): void => {
-        this.handleMessageAreaChange(oldArea, area);
+      onMessageAreaChange: (oldArea: Area, area: Area): boolean => {
+        const follow = this.handleMessageAreaChange(oldArea, area);
         this.reportStartupPosition();
+        return follow;
       },
+      onFollowLatest: (): void => this.followLatestSoon(),
       showJump: (this.items.length > 0 || this.queueBubbles.length > 0) &&
         (!this.followingLatest || this.anchoredReplyKey.length > 0),
       hasNewMessages: this.hasNewMessages, jumpEnabled: this.paneActive,
-      jumpRight: this.usesWideSinglePaneInsets() ? this.messageHorizontalPadding() : CONVERSATION_JUMP_RIGHT_INSET,
+      split: this.splitConversationPane,
       onJump: (): void => this.jumpToLatest(),
       dockVisible: !this.shareSelectionActive && !this.deviceDisabled && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions),
       accessories: (): void => this.taskDockAccessories(),

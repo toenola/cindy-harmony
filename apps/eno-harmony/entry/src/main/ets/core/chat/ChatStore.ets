@@ -33,6 +33,7 @@ export class ChatStore {
   page: ChatRoomPage | null = null;
   pending: ChatPending[] = [];
   error: string = '';
+  unavailableRoomId: string = '';
   loading: boolean = false;
   private directoryVerified:boolean=false;
   ensureConversations():Promise<void>{return this.directoryVerified?Promise.resolve():this.loadConversations();}
@@ -311,13 +312,13 @@ export class ChatStore {
       void this.loadSummaries(added.map((room: ChatRoom): string => room.id));
     });
   }
-  closePage():void{this.clearPanels();this.navigation++;this.page=null;this.loading=false;this.notify();}
+  closePage():void{this.clearPanels();this.navigation++;this.page=null;this.unavailableRoomId='';this.loading=false;this.notify();}
   async open(room: string, thread: string = ''): Promise<void> {
     chatId(room); if (thread) chatId(thread);
     this.clearPanels();
     const nav = ++this.navigation, g = this.generation;
     this.invalidateRead(); this.lastFullRead = 0;
-    this.page = null; this.loading = true; this.error = ''; this.notify();
+    this.page = null; this.loading = true; this.error = ''; this.unavailableRoomId = ''; this.notify();
     try {
       if (this.history) {
         const cached = await this.history.page(room, thread, '', true);
@@ -333,7 +334,7 @@ export class ChatStore {
         before: messages.length === 100 ? messages[messages.length - 1].seq : null }, g, nav);
     } catch (e) {
       if (this.current(g) && nav === this.navigation) {
-        this.error = chatError(e);
+        this.noteRoomLoadFailure(room, e);
         if (this.history && !(e instanceof ChatHttpError && e.status >= 400 && e.status < 500)) {
           const offline = await this.history.offline(room, thread);
           if (offline && this.current(g) && nav === this.navigation) this.openRoomPage(offline, g, nav);
@@ -362,12 +363,19 @@ export class ChatStore {
         this.fullRead(); page.snapshot = snapshot; page.messages = mergeChatMessages(page.messages, messages); this.applyClearBoundary(page); this.error = ''; this.notify();
       } catch (e) {
         if (!this.current(g) || nav !== this.navigation) return;
-        this.error = chatError(e);
-        if (this.error === 'HTTP_403' || this.error === 'HTTP_404') { this.page = null; this.navigation++; }
+        this.noteRoomLoadFailure(room, e);
+        if (this.unavailableRoomId === room) { this.page = null; this.navigation++; }
         this.notify(); throw e instanceof Error ? e : new Error(chatError(e));
       }
     });
   }
+  private noteRoomLoadFailure(room: string, failure: Object): void {
+    this.error = chatError(failure);
+    if (failure instanceof ChatHttpError && (failure.status === 403 || failure.status === 404 || failure.status === 410)) {
+      this.unavailableRoomId = room;
+    }
+  }
+
   async loadOlder(): Promise<void> {
     const page = this.page; if (!page?.before) return;
     const before = page.before, nav = this.navigation, g = this.generation;

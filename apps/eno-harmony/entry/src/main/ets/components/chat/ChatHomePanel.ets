@@ -1,4 +1,3 @@
-import { ChatMember } from '../../core/chat/ChatModels';
 import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
 import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
 import { ChatConversationList } from './ChatConversationList';
@@ -76,6 +75,7 @@ export struct ChatHomePanel {
   @Prop homeDirectory: boolean = false;
   @Prop passiveGroupRestore: boolean = false;
   onToggleConversationDrawer?: () => void;
+  onRestoredInteraction: () => void = (): void => {};
   onUnavailableRestore: () => void = (): void => {};
   onGroupSelection: (device: string, group: string) => void = (): void => {};
   @Prop groupOnlineDevices: string[] = [];
@@ -138,7 +138,7 @@ export struct ChatHomePanel {
   private closeTail:Promise<void>=Promise.resolve();
   aboutToAppear():void{
     if (this.homeDirectory || this.directGroup()) this.registerBack((): boolean => this.groupBack());
-    this.alive=true;this.offCloud=this.cloudStore?.onChanged(():void=>{if(this.alive){this.version++;this.syncCloudVisibility();}})??null;
+    this.alive=true;this.offCloud=this.cloudStore?.onChanged(():void=>{if(this.alive){this.version++;this.syncCloudVisibility();this.checkCloudRestore();}})??null;
     this.offPush=this.subscribePush?.((device:string,channel:string,payload:Object|undefined):void=>this.push(device,channel,payload))??null;
     this.reconcile();
   }
@@ -166,7 +166,7 @@ export struct ChatHomePanel {
   private async prepare():Promise<void>{
     const g=++this.generation,store=this.cloudStore,api=this.cloudApi,auth=this.auth;
     this.ready=false;this.invitationSeen='';this.offInvitation?.();this.offInvitation=null;this.services?.dispose();this.picker?.dispose();this.releaseHost();this.offDirectory?.();this.directory?.dispose();this.adapter?.dispose();this.directory=null;this.adapter=null;this.hostSource='';
-    this.offCloud?.();this.offCloud=store?.onChanged(():void=>{if(this.alive){this.version++;this.syncCloudVisibility();}})??null;
+    this.offCloud?.();this.offCloud=store?.onChanged(():void=>{if(this.alive){this.version++;this.syncCloudVisibility();this.checkCloudRestore();}})??null;
     if(!store||!api||!auth||!this.current()){this.error='CHAT_UNAVAILABLE';return;}
     const accountCurrent=captureChatHomeAccount(new ChatHomeAuthIdentity(auth),this.current);
     const live=():boolean=>this.alive&&g===this.generation&&accountCurrent();
@@ -271,15 +271,25 @@ export struct ChatHomePanel {
     if (device) {
       await this.openHost(id, device);
     } else {
-      const store = this.cloudStore;
-      await store?.open(id);
-      if (!this.passiveGroupRestore || !this.alive || !this.current() || !store) return;
-      const snapshot = store.page?.snapshot;
-      if (store.error === 'HTTP_403' || store.error === 'HTTP_404' || store.error === 'HTTP_410' ||
-        snapshot?.room.archived || snapshot?.room.dissolved_at ||
-        (snapshot && store.page?.verified !== false && store.me && !snapshot.members.some((member: ChatMember): boolean =>
-          member.id === store.me?.actor.id && member.state === 'joined'))) this.onUnavailableRestore();
+      await this.cloudStore?.open(id);
     }
+  }
+
+  private checkCloudRestore(): void {
+    if (!this.passiveGroupRestore || !this.initialCloudRoomId || !this.current()) return;
+    const store = this.cloudStore;
+    const page = store?.page;
+    const room = page?.snapshot.room;
+    if (store?.unavailableRoomId === this.initialCloudRoomId ||
+      (room?.id === this.initialCloudRoomId && page?.verified !== false && (room.archived || room.dissolved_at))) {
+      this.onUnavailableRestore();
+    }
+  }
+
+  private checkHostedRestore(host: ChatResourceStore): void {
+    if (!this.passiveGroupRestore || host !== this.host || !this.current()) return;
+    const group = host.groupData();
+    if (host.resourceUnavailable || group?.['archived'] === true || !!group?.['dissolvedAt']) this.onUnavailableRestore();
   }
 
   private retryGroup(): void {
@@ -340,16 +350,13 @@ export struct ChatHomePanel {
     if(!device||!storage||!owner)return;this.releaseHost();const nav=this.hostNavigation;await this.closeTail;
     if(!this.alive||g!==this.generation||nav!==this.hostNavigation||!this.current()||!this.cloudStore)return;
     const adapter=new ChatResourceAdapter(this.scopedInvoke(device),device,this.locale),host=new ChatResourceStore(owner,id,adapter,new ChatHostOutbox(storage));
-    this.activeHostDevice=device;this.host=host;this.offHostDrain=this.cloudStore?.registerOwnedDrain(():Promise<void>=>host.shutdown())??null;this.offHost=host.onChanged(():void=>{this.version++;});this.mode='host';this.syncCloudVisibility();
+    this.activeHostDevice=device;this.host=host;this.offHostDrain=this.cloudStore?.registerOwnedDrain(():Promise<void>=>host.shutdown())??null;this.offHost=host.onChanged(():void=>{this.version++;this.checkHostedRestore(host);});this.mode='host';this.syncCloudVisibility();
     try{await host.restore();if(!this.alive||g!==this.generation||nav!==this.hostNavigation||!this.current()){await host.shutdown();return;}await host.refresh();
-      if (this.passiveGroupRestore && this.alive && this.current() && host === this.host &&
-        (!host.resource || host.groupData()?.['archived'] === true || !!host.groupData()?.['dissolvedAt'])) this.onUnavailableRestore();
     }
     catch(e){if(this.alive&&g===this.generation&&nav===this.hostNavigation)this.hostOpenFailed(e instanceof Error?e.message:'CHAT_UNAVAILABLE');}
   }
   private hostOpenFailed(error: string): void {
     this.releaseHost();
-    if (this.passiveGroupRestore) { this.onUnavailableRestore(); return; }
     this.error = error;
     if (this.directGroup()) {
       this.mode = 'cloud';
@@ -608,7 +615,7 @@ export struct ChatHomePanel {
         }
         .onRefreshing((): void => { void this.pullHostRefresh(); }).layoutWeight(1).width('100%')
       }else if(this.mode==='host'){
-        ChatResourceWorkspace({ passiveRestore: this.passiveGroupRestore, keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.host,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
+        ChatResourceWorkspace({ passiveRestore: this.passiveGroupRestore, onRestoredInteraction: this.onRestoredInteraction, keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.host,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
           resolveHostMedia:(device:string,reference:string,thumbnail:boolean):Promise<string>=>this.hostThumbnail(device,reference,thumbnail),
           onHostMedia:(device:string,reference:string,name:string,mime:string):void=>this.openHostMedia(device,reference,name,mime),
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.hostPaneBack = handler; },
@@ -616,7 +623,7 @@ export struct ChatHomePanel {
       }else if(this.mode==='cloud'){
         ChatWorkspace({ keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.cloudStore,locale:this.locale,foreground:this.foreground,localCompanions:this.localCompanions,invitation:this.services?.invitation??null,attachmentPicker:this.picker,
           listLeading:this.cloudTabs, conversationOnly:this.directGroup(),
-          passiveRestore: this.passiveGroupRestore, onRetryOpen: (): void => this.retryGroup(),
+          passiveRestore: this.passiveGroupRestore, onRestoredInteraction: this.onRestoredInteraction, onRetryOpen: (): void => this.retryGroup(),
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.cloudPaneBack = handler; },
           onBack:():void=>this.cloudBack(),onLocalCompanion:this.onLocalCompanion,deviceName:this.deviceName,canControlDevice:this.canControlDevice,onOwnedTask:this.onOwnedTask,onMedia:this.onMedia,onSettings:():void=>{this.getUIContext().getFocusController().clearFocus();this.settingsOpen=true;}}).layoutWeight(1)
       }
