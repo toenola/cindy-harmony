@@ -58,7 +58,7 @@ test('automation and dialogue precede projects and expand independently after th
 
 test('drawer caps narrow widths, reserves both system edges and yields to horizontal content', () => {
   const common = name => readFileSync(new URL('../entry/src/main/ets/components/common/' + name + '.ets', import.meta.url), 'utf8')
-  const tokens = common('UiSurfaceTokens').match(/^export const DRAWER_.*$/gm).join('\n')
+  const tokens = common('UiSurfaceTokens').match(/^export const DRAWER_(?:EDGE|WIDTH|NARROW_WINDOW|NARROW_RATIO|FLING) = .*$/gm).join('\n')
   const {drawerWidth, drawerSettlesOpen, DrawerGesture} = Function('HitTestMode','TouchType','GestureControl','GestureJudgeResult', stripTypeScriptTypes(
     (tokens + '\n' + common('TaskDrawer')).replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
     ';return {drawerWidth,drawerSettlesOpen,DrawerGesture}')({Default:0},{Down:1, Up:2, Cancel:3},{GestureType:{PAN_GESTURE:'pan'}},{CONTINUE:'keep',REJECT:'yield'})

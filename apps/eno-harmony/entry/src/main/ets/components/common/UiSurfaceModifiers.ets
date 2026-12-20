@@ -1,5 +1,5 @@
 import { ColorMetrics } from '@kit.ArkUI';
-import { FLOATING_GLASS_LEVEL, GlassLevel, glassLevelStrength, SHEET_GLASS_LEVEL, GLASS_CARD_SHEEN_STOP,
+import { DRAWER_GLASS_LEVEL, FLOATING_GLASS_LEVEL, GlassLevel, glassLevelStrength, SHEET_GLASS_LEVEL, GLASS_CARD_SHEEN_STOP,
   GLASS_LOCAL_SHADOW_OFFSET_Y, GLASS_LOCAL_SHADOW_RADIUS, GLASS_RIM_WIDTH, GLASS_SHADOW_OFFSET_Y, GLASS_SHADOW_RADIUS,
   LOCAL_STATUS_BORDER_WIDTH, STATUS_CAPSULE_BORDER_WIDTH, SURFACE_DISABLED_CONTENT_OPACITY,
   SURFACE_HOVER_OPACITY, SURFACE_PRESSED_OPACITY, SURFACE_SELECTED_OPACITY,
@@ -245,7 +245,7 @@ export function surfaceContentOpacity(enabled: boolean): number {
 export class DrawerSurface implements AttributeModifier<CommonAttribute> {
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius({ topRight: UI_RADIUS_SHEET_TOP, bottomRight: UI_RADIUS_SHEET_TOP });
-    applyGlassMaterial(target, FLOATING_GLASS_LEVEL);
+    applyGlassMaterial(target, DRAWER_GLASS_LEVEL);
     target.shadow(glassSurfaceShadow(false));
     target.border({ width: { right: GLASS_RIM_WIDTH }, color: glassRim(false) });
     target.clip(true);

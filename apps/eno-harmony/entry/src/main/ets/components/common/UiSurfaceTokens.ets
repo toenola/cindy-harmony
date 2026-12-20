@@ -40,6 +40,7 @@ export function glassLevelStrength(level: GlassLevel): number {
 
 export const SHEET_GLASS_LEVEL = GlassLevel.Thin;
 export const FLOATING_GLASS_LEVEL = GlassLevel.Regular;
+export const DRAWER_GLASS_LEVEL = GlassLevel.Thick;
 
 export const UI_MOTION_FEEDBACK_MS = 80;
 export const UI_MOTION_REVEAL_MS = 150;
