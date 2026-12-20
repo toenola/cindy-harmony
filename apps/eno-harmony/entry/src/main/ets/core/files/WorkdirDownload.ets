@@ -3,12 +3,15 @@ import { util } from '@kit.ArkTS';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
 import { WorkdirDownloadState } from './WorkdirDownloadState';
+import { TransferCache, WORKDIR_DOWNLOAD_CACHE_PREFIX } from './TransferCache';
 
 export const WORKDIR_DOWNLOAD_MAX_BYTES = 100 * 1024 * 1024;
 const STREAM_CONNECT_TIMEOUT_MS = 15000;
 const STREAM_READ_TIMEOUT_MS = 120000;
 
 export class WorkdirDownload {
+  private static cache = new TransferCache(WORKDIR_DOWNLOAD_CACHE_PREFIX);
+  private cacheDir: string;
   readonly state: WorkdirDownloadState;
   readonly path: string;
   private retain: boolean = false;
@@ -17,11 +20,15 @@ export class WorkdirDownload {
   private written: number = 0;
 
   constructor(context: common.UIAbilityContext, path?: string) {
-    this.path = path ?? context.cacheDir + '/cindy-workdir-download-' + util.generateRandomUUID();
+    this.cacheDir = context.cacheDir;
+    this.path = path ?? this.cacheDir + '/' + WORKDIR_DOWNLOAD_CACHE_PREFIX + util.generateRandomUUID();
+    if (path === undefined) WorkdirDownload.cache.retain(this.path);
     this.state = new WorkdirDownloadState((): void => {
       this.close();
-      if (this.retain) return;
-      try { fileIo.unlinkSync(this.path); } catch (_) { /* not staged or already removed */ }
+      try {
+        if (!this.retain && fileIo.accessSync(this.path)) fileIo.unlinkSync(this.path);
+      } catch (_) {}
+      finally { if (path === undefined) WorkdirDownload.cache.release(this.path); }
     });
   }
 
@@ -48,6 +55,7 @@ export class WorkdirDownload {
   }
 
   async receive(url: string, current: () => boolean, progress: (received: number, total: number) => void): Promise<void> {
+    await WorkdirDownload.cache.sweep(this.cacheDir);
     if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
     this.file = fileIo.openSync(this.path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
     try {
@@ -128,6 +136,7 @@ export class WorkdirDownload {
   }
 
   async receiveLocal(uri: string, current: () => boolean): Promise<void> {
+    await WorkdirDownload.cache.sweep(this.cacheDir);
     if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
     const source = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
     try {
@@ -139,6 +148,7 @@ export class WorkdirDownload {
   }
 
   async save(context: common.UIAbilityContext, fileName: string, current: () => boolean): Promise<boolean> {
+    await WorkdirDownload.cache.sweep(this.cacheDir);
     if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
     const options = new picker.DocumentSaveOptions();
     options.newFileNames = [fileName];

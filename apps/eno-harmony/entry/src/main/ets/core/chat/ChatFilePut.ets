@@ -3,42 +3,21 @@ import { request } from '@kit.BasicServicesKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { assertChatUploadSize } from './ChatUpload';
-import { CHAT_UPLOAD_CACHE_PREFIX, ChatUploadOperation, ChatUploadOperations, expiredChatUploadCache } from './ChatUploadLifetime';
+import { ChatUploadOperation } from './ChatUploadLifetime';
+import { CHAT_UPLOAD_CACHE_PREFIX, TransferCache } from '../files/TransferCache';
 
 export class ChatFilePut {
-  private static activePaths: Set<string> = new Set();
-  private static swept: Set<string> = new Set();
+  private static cache = new TransferCache(CHAT_UPLOAD_CACHE_PREFIX);
   private context: common.UIAbilityContext;
-  private operations: ChatUploadOperations = new ChatUploadOperations();
 
   constructor(context: common.UIAbilityContext) { this.context = context; }
 
-  cancel(): void { this.operations.cancel(); }
-
-  private static async sweep(cacheDir: string): Promise<void> {
-    if (ChatFilePut.swept.has(cacheDir)) return;
-    ChatFilePut.swept.add(cacheDir);
-    const now = Date.now();
-    try {
-      const names = await fileIo.listFile(cacheDir, { filter: { displayName: [CHAT_UPLOAD_CACHE_PREFIX + '*'] } });
-      for (const name of names) {
-        const path = cacheDir + '/' + name;
-        try {
-          const stat = await fileIo.stat(path);
-          if (stat.isFile() && expiredChatUploadCache(name, stat.mtime, now, ChatFilePut.activePaths.has(path))) {
-            await fileIo.unlink(path);
-          }
-        } catch (_) {}
-      }
-    } catch (_) { ChatFilePut.swept.delete(cacheDir); }
-  }
-
-  async put(url: string, uri: string, mimeType: string, size: number, current: () => boolean): Promise<void> {
-    const operation = this.operations.begin();
+  async put(url: string, uri: string, mimeType: string, size: number,
+    operation: ChatUploadOperation, current: () => boolean): Promise<void> {
     const path = this.context.cacheDir + '/' + CHAT_UPLOAD_CACHE_PREFIX + util.generateRandomUUID(false);
-    ChatFilePut.activePaths.add(path);
+    ChatFilePut.cache.retain(path);
     try {
-      await ChatFilePut.sweep(this.context.cacheDir);
+      await ChatFilePut.cache.sweep(this.context.cacheDir);
       operation.check(current);
       const source = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       try {
@@ -62,9 +41,8 @@ export class ChatFilePut {
       try { await this.send(task, operation, current); }
       finally { await request.agent.remove(task.tid).catch((): void => {}); }
     } finally {
-      this.operations.finish(operation);
       try { if (fileIo.accessSync(path)) await fileIo.unlink(path); }
-      finally { ChatFilePut.activePaths.delete(path); }
+      finally { ChatFilePut.cache.release(path); }
     }
   }
 

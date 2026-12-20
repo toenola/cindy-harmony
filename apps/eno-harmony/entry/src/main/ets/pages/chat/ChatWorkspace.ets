@@ -1,3 +1,5 @@
+import { AppServices } from '../../core/AppServices';
+import { ChatUploadOperation } from '../../core/chat/ChatUploadLifetime';
 import { DraftFileSource } from '../../components/common/ComposerDraftFilePreview';
 import { isWideSingleTaskPane } from '../TaskSplitLayout';
 import { UI_CONVERSATION_SEGMENT_MAX_WIDTH } from '../../components/common/UiSurfaceTokens';
@@ -135,6 +137,9 @@ export struct ChatWorkspace {
     }, 800);
   }
   private draftKey: string = '';
+  private attachmentPick?: ChatUploadOperation;
+  private attachmentRoom: string = '';
+  private stopAttachmentAuthWatch?: () => void;
   private drafts: ChatDraftBook = new ChatDraftBook();
   private draftRevision: number = 0;
   private quoteRevision: number = 0;
@@ -171,6 +176,7 @@ export struct ChatWorkspace {
 
   private sync(): void {
     const page = this.store?.page;
+    if (this.attachmentPick && page?.snapshot.room.id !== this.attachmentRoom) this.cancelAttachmentPick();
     const members = page?.snapshot.members;
     const count = members?.length ?? 0;
     if (members !== this.lastMembers || count !== this.memberCount) {
@@ -215,7 +221,7 @@ export struct ChatWorkspace {
     this.off = store?.onChanged((): void => this.sync()) ?? null;
     this.sync();
   }
-  aboutToDisappear(): void { this.thumbnails?.release(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.readGeneration++; this.reading = false; this.cancelMentionRead(); this.alive = false; this.off?.(); this.off = null; }
+  aboutToDisappear(): void { this.cancelAttachmentPick(); this.thumbnails?.release(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.readGeneration++; this.reading = false; this.cancelMentionRead(); this.alive = false; this.off?.(); this.off = null; }
   private closeMenu(): void {
     if (this.menu === 'topics') this.store?.closeTopics();
     this.menu = '';
@@ -379,19 +385,51 @@ export struct ChatWorkspace {
   private async run(action: () => Promise<void>): Promise<void> {
     try { await action(); this.error = ''; } catch (e) { this.error = e instanceof Error ? e.message : 'CHAT_UNAVAILABLE'; }
   }
+  private cancelAttachmentPick(): void {
+    this.attachmentPick?.cancel();
+    this.finishAttachmentPick();
+  }
+
+  private finishAttachmentPick(): void {
+    this.stopAttachmentAuthWatch?.();
+    this.stopAttachmentAuthWatch = undefined;
+    this.attachmentPick = undefined;
+    this.attachmentRoom = '';
+    this.picking = false;
+  }
+
   private async pick(source: ChatAttachmentSource, recent: string[] = []): Promise<void> {
-    const picker = this.attachmentPicker, page = this.store?.page; if (!picker || !page || this.picking) return;
-    const key = this.draftKey; this.attachmentMenu = false; this.picking = true;
-    await this.run(async (): Promise<void> => {
-      const upload = (block: ChatBlock, imageUri: string, size: number): void => {
-        if (imageUri) this.imageUris.set(block.mediaId ?? '', imageUri);
-        else this.fileSizes.set(block.mediaId ?? '', size);
-        if (key === this.draftKey) this.attachments = this.attachments.concat([block]);
-        else { const draft = this.drafts.read(key); draft.attachments.push(block); this.drafts.write(key, draft); }
-      };
-      if (recent.length) await picker.uploadPhotos(page.snapshot.room.id, recent.slice(0, 20 - this.attachments.length), upload);
-      else await picker.pick(page.snapshot.room.id, source, 20 - this.attachments.length, upload);
-    }); this.picking = false;
+    const picker = this.attachmentPicker, page = this.store?.page;
+    if (!picker || !page || this.picking) return;
+    const key = this.draftKey;
+    const room = page.snapshot.room.id;
+    const operation = new ChatUploadOperation();
+    const auth = AppServices.instance.auth;
+    const epoch = auth.sessionEpoch;
+    const account = auth.cacheAccountId;
+    this.attachmentPick = operation;
+    this.attachmentRoom = room;
+    this.stopAttachmentAuthWatch = auth.onChanged((): void => {
+      if (auth.sessionEpoch !== epoch || auth.cacheAccountId !== account) this.cancelAttachmentPick();
+    });
+    this.attachmentMenu = false;
+    this.picking = true;
+    const upload = (block: ChatBlock, imageUri: string, size: number): void => {
+      if (imageUri) this.imageUris.set(block.mediaId ?? '', imageUri);
+      else this.fileSizes.set(block.mediaId ?? '', size);
+      if (key === this.draftKey) this.attachments = this.attachments.concat([block]);
+      else { const draft = this.drafts.read(key); draft.attachments.push(block); this.drafts.write(key, draft); }
+    };
+    try {
+      const remaining = 20 - this.attachments.length;
+      if (recent.length) await picker.uploadPhotos(room, recent.slice(0, remaining), upload, operation);
+      else await picker.pick(room, source, remaining, upload, operation);
+      if (operation.active) this.error = '';
+    } catch (e) {
+      if (operation.active) this.error = e instanceof Error ? e.message : 'CHAT_UNAVAILABLE';
+    } finally {
+      if (this.attachmentPick === operation) this.finishAttachmentPick();
+    }
   }
   private copy(key: string): string {
     return harmonyV12String(this.getUIContext().getHostContext(), key);

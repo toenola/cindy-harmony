@@ -1,14 +1,8 @@
-export const CHAT_UPLOAD_CACHE_PREFIX = 'cindy-chat-upload-';
-const CHAT_UPLOAD_CACHE_TTL_SECONDS = 60 * 60;
-
-export function expiredChatUploadCache(name: string, modifiedSeconds: number, nowMs: number, active: boolean): boolean {
-  return !active && /^cindy-chat-upload-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(name)
-    && modifiedSeconds <= nowMs / 1000 - CHAT_UPLOAD_CACHE_TTL_SECONDS;
-}
-
 export class ChatUploadOperation {
   private cancelled: boolean = false;
   private interrupt?: () => void;
+
+  get active(): boolean { return !this.cancelled; }
 
   onCancel(interrupt?: () => void): void {
     this.interrupt = interrupt;
@@ -29,8 +23,7 @@ export class ChatUploadOperation {
 export class ChatUploadOperations {
   private active: Set<ChatUploadOperation> = new Set();
 
-  begin(): ChatUploadOperation {
-    const operation = new ChatUploadOperation();
+  begin(operation: ChatUploadOperation = new ChatUploadOperation()): ChatUploadOperation {
     this.active.add(operation);
     return operation;
   }
