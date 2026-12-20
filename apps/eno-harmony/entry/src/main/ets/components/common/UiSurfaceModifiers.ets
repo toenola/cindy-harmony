@@ -210,7 +210,7 @@ export class LocalControl implements AttributeModifier<CommonAttribute> {
 export type StatusSurfaceKind = 'turn' | 'thinking' | 'recording' | 'voiceRecording';
 
 function statusSurfaceLevel(kind: StatusSurfaceKind): GlassLevel {
-  if (kind === 'turn') return GlassLevel.Thick;
+  if (kind === 'turn' || kind === 'thinking') return GlassLevel.Thick;
   return kind === 'recording' ? FLOATING_GLASS_LEVEL : GlassLevel.UltraThick;
 }
 

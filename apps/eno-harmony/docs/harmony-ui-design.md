@@ -171,15 +171,15 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 
 ### 3.3 材质与 Z 轴层级
 
-2026-12-20 用户真机对比后选定「常规 ×0.6」，五档统一使用强度 0.6，保留单档覆盖。实际着色透明度和模糊半径为各档原值乘以强度，系统材质通过 `scale` 应用，同档着色使用同一个档位强度。模型选择器采用第 2 档，和其他栏内弹层共用配方。
+2026-12-20 用户真机对比后选定五档系统材质。2026-12-21 用户将五档默认强度从 0.6 调整为 0.3，并将独立的「思考中」胶囊改为第 4 档。各档可单独覆盖强度。实际着色透明度和模糊半径为各档原值乘以强度，系统材质通过 `scale` 应用，同档着色使用同一个档位强度。模型选择器采用第 2 档，和其他栏内弹层共用配方。
 
 | 档位 | ArkUI `BlurStyle` | 同档着色原值（浅色 / 深色） | 使用位置 |
 | --- | --- | --- | --- |
 | 1 超薄 | `COMPONENT_ULTRA_THIN` | `#19FFFFFF / #19000000` | 保留共享档位 |
 | 2 薄 | `COMPONENT_THIN` | `#66FFFFFF / #33000000` | `SheetBase`，用于栏内 `UiPaneSheet` 与 `VoiceOverlay` |
 | 3 常规 | `COMPONENT_REGULAR` | `#99FFFFFF / #66000000` | 会话列表抽屉、浮动输入框、`FloatingGlass`（推荐回复、跳到最新、新建会话的电脑和项目胶囊、文件浏览浮控）、浮动圆形图标按钮、`StatusSurface('recording')` |
-| 4 厚 | `COMPONENT_THICK` | `#CCF1F3F5 / #66000000` | `StatusSurface('turn')` 运行状态胶囊 |
-| 5 超厚 | `COMPONENT_ULTRA_THICK` | `#E5FFFFFF / #E52E3033` | 独立的 `StatusSurface('thinking')` 和 `VoiceRecordingPill` |
+| 4 厚 | `COMPONENT_THICK` | `#CCF1F3F5 / #66000000` | `StatusSurface('turn')` 运行状态胶囊、独立的 `StatusSurface('thinking')` 思考中胶囊 |
+| 5 超厚 | `COMPONENT_ULTRA_THICK` | `#E5FFFFFF / #E52E3033` | `VoiceRecordingPill` |
 
 - **材质和单位**。各档使用 `backgroundBlurStyle`，色彩模式为 `ThemeColorMode.SYSTEM`，自适应取色使用 `AdaptiveColor.DEFAULT`。半径由系统按 vp 换算，饱和度、亮度和底色由系统材质提供。若后续确需 `backgroundEffect`，链式调用按 vp 传值，`AttributeModifier` 的桥接按 px 处理，需要先用 `vp2px`。旧接口 `backdropBlur` 的半径单位为 px。[ArkUI 背景设置](https://developer.huawei.com/consumer/cn/doc/harmonyOS-references/ts-universal-attributes-background/)
 - **层级**。普通页面和设置页是 L0，沿用 12vp 描边组。玻璃宿主是 L1，只采样一次背景。L2 的 `GlassCard`、`UiCard` 和 `UiListGroup` 用宿主同档着色，保留 20vp 圆角、顶端高光和阴影。有分组时才使用 L2。L3 的 `LocalControl` 默认透明，需着色时用宿主同档着色，保留顶边和局部阴影。嵌入玻璃的状态与录音胶囊、文件浏览浮控同样只使用宿主档位的着色。每个自绘玻璃宿主只应用一档材质。

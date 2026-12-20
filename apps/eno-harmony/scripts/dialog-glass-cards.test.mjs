@@ -132,12 +132,12 @@ function attributes(modifier) {
 test('all five glass grades share the default scale and multiply the alpha of their light and dark tints', () => {
   for (const [index, level] of glassLevels.entries()) {
     assert.deepEqual(attributes(new GlassMaterial(level)), {
-      backgroundBlurStyle: [blurNames[index], { colorMode: 'system', adaptiveColor: 'default', scale: 0.6 }],
+      backgroundBlurStyle: [blurNames[index], { colorMode: 'system', adaptiveColor: 'default', scale: 0.3 }],
     })
   }
   for (const [mode, expected] of [
-    ['base', [[255, 255, 255, 15], [255, 255, 255, 61.2], [255, 255, 255, 91.8], [241, 243, 245, 122.4], [255, 255, 255, 137.4]]],
-    ['dark', [[0, 0, 0, 15], [0, 0, 0, 30.6], [0, 0, 0, 61.2], [0, 0, 0, 61.2], [46, 48, 51, 137.4]]],
+    ['base', [[255, 255, 255, 7.5], [255, 255, 255, 30.6], [255, 255, 255, 45.9], [241, 243, 245, 61.2], [255, 255, 255, 68.7]]],
+    ['dark', [[0, 0, 0, 7.5], [0, 0, 0, 15.3], [0, 0, 0, 30.6], [0, 0, 0, 30.6], [46, 48, 51, 68.7]]],
   ]) {
     const recipes = materialRecipes(mode)
     assert.deepEqual(glassLevels.map(level => JSON.parse(recipes.glassTint(level, mode === 'dark' ? 0 : 1))), expected)
@@ -149,7 +149,7 @@ test('a single-grade override changes only that grade in both the material and i
     'const GLASS_REGULAR_STRENGTH = GLASS_STRENGTH;', 'const GLASS_REGULAR_STRENGTH = 0.4;')
   const recipes = materialRecipes('base', regularOverride)
   const scales = glassLevels.map(level => attributes(new recipes.GlassMaterial(level)).backgroundBlurStyle[1].scale)
-  assert.deepEqual(scales, [0.6, 0.6, 0.4, 0.6, 0.6])
+  assert.deepEqual(scales, [0.3, 0.3, 0.4, 0.3, 0.3])
   assert.deepEqual(JSON.parse(recipes.glassTint(GlassLevel.Regular, 1)), [255, 255, 255, 61.2])
   for (const level of glassLevels.filter(level => level !== GlassLevel.Regular)) {
     assert.equal(recipes.glassTint(level, 1), glassTint(level, 1))
@@ -160,11 +160,11 @@ test('each independent surface applies its glass grade without a second tint or 
   for (const [modifier, level] of [
     [new SheetBase(), GlassLevel.Thin], [new DrawerSurface(), GlassLevel.Regular], [new FloatingGlass(), GlassLevel.Regular],
     [new StatusSurface('recording'), GlassLevel.Regular], [new StatusSurface('turn'), GlassLevel.Thick],
-    [new StatusSurface('thinking'), GlassLevel.UltraThick], [new StatusSurface('voiceRecording'), GlassLevel.UltraThick],
+    [new StatusSurface('thinking'), GlassLevel.Thick], [new StatusSurface('voiceRecording'), GlassLevel.UltraThick],
   ]) {
     const props = attributes(modifier)
     assert.equal(props.backgroundBlurStyle[0], blurNames[level - 1])
-    assert.equal(props.backgroundBlurStyle[1].scale, 0.6)
+    assert.equal(props.backgroundBlurStyle[1].scale, 0.3)
     for (const key of ['backgroundColor', 'backdropBlur', 'backgroundEffect', 'linearGradient']) {
       assert.ok(!(key in props), modifier.constructor.name + ' · ' + key)
     }
@@ -207,9 +207,9 @@ test('existing glass surfaces can repaint in the new palette with one resource r
       tintOf(new recipes.StatusSurface('thinking', regular)),
     ]
   }
-  const light = [[255, 255, 255, 61.2], [255, 255, 255, 61.2], [255, 255, 255, 61.2], [255, 255, 255, 91.8],
-    [255, 255, 255, 61.2], [255, 255, 255, 91.8]]
-  const dark = [[0, 0, 0, 30.6], [0, 0, 0, 30.6], [0, 0, 0, 30.6], [0, 0, 0, 61.2], [0, 0, 0, 30.6], [0, 0, 0, 61.2]]
+  const light = [[255, 255, 255, 30.6], [255, 255, 255, 30.6], [255, 255, 255, 30.6], [255, 255, 255, 45.9],
+    [255, 255, 255, 30.6], [255, 255, 255, 45.9]]
+  const dark = [[0, 0, 0, 15.3], [0, 0, 0, 15.3], [0, 0, 0, 15.3], [0, 0, 0, 30.6], [0, 0, 0, 15.3], [0, 0, 0, 30.6]]
   assert.deepEqual(paint(1), light)
   assert.deepEqual(paint(1), light)
   assert.equal(recipes.resourceReads(), 2)
