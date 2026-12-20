@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 
 const root = new URL('../entry/src/main/ets/', import.meta.url);
@@ -9,6 +10,9 @@ test('task and group conversations share the immersive title, composer, context 
   const navigation = read('components/ConversationNavigation.ets');
   assert.match(navigation, /enableComponentSafeArea: true/);
   assert.match(navigation, /IMMERSIVE_GRADIENT_BLUR/);
+  assert.match(navigation, /@Prop embedded: boolean = false/);
+  assert.match(navigation, /enableScrollEffect: !this\.embedded/);
+  assert.match(navigation, /@Prop surface: ResourceColor = \$r\('app.color.task_detail_surface'\)/);
   assert.match(navigation, /\.bindToScrollable\(\[this\.scroller\]\)/);
   assert.match(navigation, /glassUnderlay: FLOATING_GLASS_LEVEL/);
   for (const page of ['TaskPage', 'chat/ChatWorkspace', 'chat/ChatResourceWorkspace']) {
@@ -32,5 +36,96 @@ test('group settings and topics use the rounded pane sheet with top-leading cont
   assert.match(cloud, /topicScope = index/);
   assert.match(settings, /headerAction: \(\): void => this\.profileActions\(\)/);
   assert.match(settings, /checkedRow: this\.notificationSelected\('mentions'\)/);
-  assert.match(settings, /ToggleType\.Switch/);
+  assert.match(settings, /UiListRow\(\{ label: chatActionStrings\(this.locale\).mentionAll,[\s\S]+?switchValue:/);
+});
+
+test('task creation source appears and disappears on the same navigation when parent state changes', () => {
+  const navigation = read('components/ConversationNavigation.ets');
+  const task = read('pages/TaskPage.ets');
+  const bottomBar = navigation.match(/  private bottomBar\(\)[\s\S]+?^  \}/m)[0];
+  const visibility = task.match(/  private taskCreationSourceShown\(\)[\s\S]+?^  \}/m)[0];
+  const showBottom = task.match(/scroller: this\.listScroller, showBottom: ([^,]+),/)[1];
+  assert.match(navigation, /@Prop showBottom: boolean/);
+  assert.match(navigation, /bottomBuilder: this\.bottomBar\(\)/);
+  assert.match(task, /bottomContent: \(\): void => this\.taskCreationSourceLink\(\)/);
+
+  const create = Function('UI_TOUCH_TARGET_MIN', stripTypeScriptTypes(`
+    class Navigation { ${bottomBar} }
+    class Task {
+      ${visibility}
+      isTeammateConversation() { return false; }
+      sync(nav) { nav.showBottom = ${showBottom}; }
+    }
+  `) + 'return [new Task(), new Navigation()];');
+  const [page, nav] = create(44);
+  let opened = 0;
+  nav.bottomContent = () => { opened++; };
+  const update = () => { page.sync(nav); return nav.bottomBar(); };
+  assert.equal(update(), undefined);
+  page.shownTaskCreationSource = { title: 'Delegated task' };
+  const bottom = update();
+  assert.equal(bottom.height, 44);
+  bottom.builder();
+  assert.equal(opened, 1);
+  page.collabEmbedded = true;
+  assert.equal(update(), undefined);
+  page.collabEmbedded = false;
+  assert.ok(update());
+  page.shareSelectionActive = true;
+  assert.equal(update(), undefined);
+  page.shareSelectionActive = false;
+  page.shownTaskCreationSource = undefined;
+  assert.equal(update(), undefined);
+});
+
+test('the context sheet title is available in every application locale', () => {
+  const resources = new URL('../entry/src/main/resources/', import.meta.url);
+  const locales = readdirSync(resources, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && (entry.name === 'base' || entry.name.includes('_') || entry.name.length === 2));
+  assert.equal(locales.length, 13);
+  for (const locale of locales) {
+    const strings = JSON.parse(readFileSync(new URL(`${locale.name}/element/string.json`, resources), 'utf8')).string;
+    const title = strings.find(entry => entry.name === 'conversation_context_title')?.value;
+    assert.ok(title, locale.name);
+    assert.notEqual(title, strings.find(entry => entry.name === 'v165_group_untitled_attachment')?.value, locale.name);
+  }
+});
+
+test('dismissing either group settings sheet preserves an edited draft until discard is confirmed', async () => {
+  const cases = [
+    ['ChatSettingsPanel', 'requestClose', 'profileChanged', 'busy', 'confirmingClose'],
+    ['ChatHomePanel', 'requestHostSettingsClose', 'hostNameChanged', 'hostBusy', 'confirmingHostSettingsClose'],
+  ];
+  for (const [component, close, changed, busy, confirming] of cases) {
+    const source = read(`components/chat/${component}.ets`);
+    const method = source.match(new RegExp(`  private async ${close}\\(\\)[\\s\\S]+?^  \\}`, 'm'))[0];
+    let settle;
+    let dialogs = 0;
+    const sheet = Function('confirmGroupSettingsDiscard', stripTypeScriptTypes(`class Settings { ${method} }`) +
+      'return new Settings();')(() => {
+      dialogs++;
+      return new Promise(resolve => { settle = resolve; });
+    });
+    sheet.getUIContext = () => ({});
+    sheet.settingsOpen = true;
+    sheet.onClose = () => { sheet.settingsOpen = false; };
+    sheet[changed] = () => true;
+
+    sheet[busy] = true;
+    await sheet[close]();
+    assert.equal(dialogs, 0);
+    sheet[busy] = false;
+    const pending = sheet[close]();
+    assert.equal(sheet[confirming], true);
+    await sheet[close]();
+    assert.equal(dialogs, 1);
+    settle(false);
+    await pending;
+    assert.equal(sheet.settingsOpen, true);
+
+    const discard = sheet[close]();
+    settle(true);
+    await discard;
+    assert.equal(sheet.settingsOpen, false);
+  }
 });

@@ -23,6 +23,7 @@
     {"name": "v165_group_no_messages", "value": "メッセージはまだありません"},
     {"name": "v165_group_preview_unavailable", "value": "プレビューを読み込めません"},
     {"name": "v165_group_untitled_attachment", "value": "添付ファイル"},
+    {"name": "conversation_context_title", "value": "コンテキスト"},
     {"name": "v165_partners_and_groups", "value": "パートナーとグループチャット"},
     {"name": "v163_switch_panel", "value": "パネルを切り替える"},
     {"name": "v163_panel", "value": "サイドパネル"},

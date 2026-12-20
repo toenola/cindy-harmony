@@ -30,7 +30,7 @@ import { pickChatAvatar } from '../../core/chat/ChatAvatarPicker';
 import { ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
 import { ChatWorkspace } from '../../pages/chat/ChatWorkspace';
 import { ChatResourceWorkspace } from '../../pages/chat/ChatResourceWorkspace';
-import { ChatSettingsPanel } from './ChatSettingsPanel';
+import { ChatSettingsPanel, confirmGroupSettingsDiscard } from './ChatSettingsPanel';
 import { ChatIconButton, ChatTextButton, ChatSegmented } from './ChatChrome';
 import { ChatInvitePanel } from './ChatInvitePanel';
 import { ChatGroupCreatePanel } from './ChatGroupCreatePanel';
@@ -291,9 +291,30 @@ export struct ChatHomePanel {
 
   private cloudPaneBack?: () => boolean;
   private hostPaneBack?: () => boolean;
+  private cloudSettingsClose?: () => void;
+  private confirmingHostSettingsClose: boolean = false;
+
+  private hostNameChanged(): boolean {
+    return this.hostAction('update') && this.hostName.trim() !== this.host?.groupData()?.['name'];
+  }
+
+  private async requestHostSettingsClose(): Promise<void> {
+    if (this.hostBusy || this.confirmingHostSettingsClose) return;
+    if (this.hostNameChanged()) {
+      this.confirmingHostSettingsClose = true;
+      const discard = await confirmGroupSettingsDiscard(this.getUIContext());
+      this.confirmingHostSettingsClose = false;
+      if (!discard) return;
+    }
+    this.settingsOpen = false;
+  }
 
   private groupBack(): boolean {
-    if (this.settingsOpen) { this.settingsOpen = false; return true; }
+    if (this.settingsOpen) {
+      if (this.mode === 'host') void this.requestHostSettingsClose();
+      else this.cloudSettingsClose?.();
+      return true;
+    }
     if (this.mode === 'cloud' && this.cloudPaneBack?.()) return true;
     if (this.mode === 'host' && this.hostPaneBack?.()) return true;
     return this.returnToDirectory();
@@ -429,15 +450,18 @@ export struct ChatHomePanel {
           }.width('100%')
           }
           if (this.version >= 0 && this.hostAction('update') && this.host?.groupData()?.['supportsSlowmode'] === true) {
-            if (this.host?.groupData()?.['chatMode'] === 'topic') {
-              ChatSlowmode({ label: $r('app.string.link162_topicPostSlowmode'), busy: this.hostBusy,
-                seconds: (this.host?.groupData()?.['topicPostSlowmodeSeconds'] as number) ?? 0,
-                change: (value: number) => { void this.hostAct('update', 'topicPostSlowmodeSeconds', value); } })
+            UiListGroup({ heading: $r('app.string.link162_slowmodeSection') }) {
+              if (this.host?.groupData()?.['chatMode'] === 'topic') {
+                ChatSlowmode({ label: $r('app.string.link162_topicPostSlowmode'), busy: this.hostBusy,
+                  seconds: (this.host?.groupData()?.['topicPostSlowmodeSeconds'] as number) ?? 0,
+                  change: (value: number) => { void this.hostAct('update', 'topicPostSlowmodeSeconds', value); } })
+                GlassListDivider({ start: UI_SPACE_PAGE })
+              }
+              ChatSlowmode({ label: this.host?.groupData()?.['chatMode'] === 'topic' ?
+                $r('app.string.link162_topicReplySlowmode') : $r('app.string.link162_messageSlowmode'), busy: this.hostBusy,
+                seconds: (this.host?.groupData()?.['slowmodeSeconds'] as number) ?? 0,
+                change: (value: number) => { void this.hostAct('update', 'slowmodeSeconds', value); } })
             }
-            ChatSlowmode({ label: this.host?.groupData()?.['chatMode'] === 'topic' ?
-              $r('app.string.link162_topicReplySlowmode') : $r('app.string.link162_messageSlowmode'), busy: this.hostBusy,
-              seconds: (this.host?.groupData()?.['slowmodeSeconds'] as number) ?? 0,
-              change: (value: number) => { void this.hostAct('update', 'slowmodeSeconds', value); } })
           }
           if (this.version >= 0 && this.host?.groupData()?.['members']) {
             UiListGroup({ heading: chatActionStrings(this.locale).members }) {
@@ -460,7 +484,7 @@ export struct ChatHomePanel {
 
   @Builder
   hostSettingsAction() {
-    if (this.hostAction('update')) {
+    if (this.version >= 0 && this.hostNameChanged()) {
       UiActionButton({ label: chatActionStrings(this.locale).save, kind: UiActionKind.Primary, compact: true,
         actionEnabled: !this.hostBusy && !!this.hostName.trim(),
         onAction: (): void => { void this.hostAct('update'); } })
@@ -471,11 +495,12 @@ export struct ChatHomePanel {
   groupSettingsOverlay() {
     if (this.settingsOpen && this.mode === 'host') {
       UiPaneSheet({ bodyTopAligned: true, heading: chatStrings(this.locale).settings, detent: UiPaneSheetDetent.Medium, canExpand: true,
-        keyboardInset: this.conversationKeyboardInset, onRequestClose: (): void => { this.settingsOpen = false; },
+        keyboardInset: this.conversationKeyboardInset, onRequestClose: (): void => { void this.requestHostSettingsClose(); },
         headerAction: (): void => this.hostSettingsAction(), content: (): void => this.settingsContent() })
     } else if (this.settingsOpen && this.inCloudConversation()) {
       ChatSettingsPanel({ store: this.cloudStore, locale: this.locale, shares: this.services?.shares ?? null,
         keyboardInset: this.conversationKeyboardInset, onClose: (): void => { this.settingsOpen = false; },
+        registerClose: (handler: (() => void) | undefined): void => { this.cloudSettingsClose = handler; },
         pickAvatar: (): Promise<string> => this.avatar(),
         confirm: (title: string, body: string): Promise<boolean> => this.confirm(title, body) })
     }

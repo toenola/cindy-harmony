@@ -7,6 +7,33 @@ import test from 'node:test';
 const ETS_ROOT = 'entry/src/main/ets';
 const root = fileURLToPath(new URL('../' + ETS_ROOT, import.meta.url));
 
+const NON_CALL_PREFIX = new Set(['if', 'while', 'for', 'switch', 'catch', 'with', 'return', 'throw', 'typeof', 'void', 'yield']);
+
+function positionalMethodReferences(code, builders) {
+  const references = [];
+  const stack = [];
+  let previous = '';
+  for (const match of code.matchAll(/this\.[\w$]+|\.?[a-zA-Z_$][\w$]*|[^\s]/g)) {
+    const token = match[0];
+    const current = stack.at(-1);
+    if (token.startsWith('this.') && current?.open === '(' && current.name &&
+      (previous === '(' || previous === ',') && /^\s*[,)]/.test(code.slice(match.index + token.length))) {
+      const menuBuilder = current.name === '.bindMenu' && current.argument <= 1 && builders.has(token.slice(5));
+      if (!menuBuilder) references.push([token, match.index]);
+    }
+    if ('([{'.includes(token)) {
+      const name = /^\.?[a-zA-Z_$][\w$]*$/.test(previous) && !NON_CALL_PREFIX.has(previous) ? previous : '';
+      stack.push({ open: token, name, argument: 0 });
+    } else if (')]}'.includes(token)) {
+      stack.pop();
+    } else if (token === ',' && current?.open === '(') {
+      current.argument++;
+    }
+    previous = token;
+  }
+  return references;
+}
+
 function unboundMethods(source, file) {
   const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|'(?:\\.|[^'\\\r\n])*'|"(?:\\.|[^"\\\r\n])*"|`(?:\\[\s\S]|[^`\\])*`/g,
     literal => literal.replace(/[^\r\n]/g, ' '));
@@ -15,14 +42,20 @@ function unboundMethods(source, file) {
   const diagnostics = [];
   for (const scope of code.matchAll(scopes)) {
     const methods = new Set();
+    const builders = new Set();
     for (const [, decorators, method] of scope[0].matchAll(declarations)) {
       if (!/@LocalBuilder\b/.test(decorators)) methods.add(method);
+      if (/@Builder\b/.test(decorators)) builders.add(method);
     }
+    const references = positionalMethodReferences(scope[0], builders);
     for (const match of scope[0].matchAll(/[{,]\s*[\w$]+\s*:\s*(this\.([\w$]+))\s*(?=[,}])/g)) {
-      const [, reference, method] = match;
+      const reference = match[1];
+      references.push([reference, match.index + match[0].indexOf(reference)]);
+    }
+    for (const [reference, index] of references.sort((a, b) => a[1] - b[1])) {
+      const method = reference.slice(5);
       if (!methods.has(method)) continue;
-      const offset = scope.index + match.index + match[0].indexOf(reference);
-      const line = code.slice(0, offset).split('\n').length;
+      const line = code.slice(0, scope.index + index).split('\n').length;
       diagnostics.push(`${file}:${line}  ${reference} will lose its receiver. Pass an arrow that calls ${reference}(...) or use @LocalBuilder for a builder.`);
     }
   }
@@ -64,4 +97,28 @@ struct Sibling {
 `;
   assert.deepEqual(unboundMethods(source, 'Parent.ets').map(message => message.split('  ')[0]),
     ['Parent.ets:11', 'Parent.ets:12']);
+});
+
+test('ArkTS method guard checks ordinary call arguments and permits native bindMenu builders', () => {
+  const source = `
+struct Parent {
+  @Builder
+  menu() {}
+
+  save() {}
+  @LocalBuilder localMenu() {}
+  close = (): void => {};
+  build() {
+    Row().bindMenu(this.menu)
+    Row().bindMenu(true, this.menu, options(this.save))
+    Row().bindMenu(true, this.save)
+    options(this.save, true)
+    options({ value: true }, this.menu)
+    options([this.save], this.close)
+    options(this.localMenu, () => this.save())
+  }
+}
+`;
+  assert.deepEqual(unboundMethods(source, 'Parent.ets').map(message => message.split('  ')[0]),
+    ['Parent.ets:11', 'Parent.ets:12', 'Parent.ets:13', 'Parent.ets:14']);
 });
