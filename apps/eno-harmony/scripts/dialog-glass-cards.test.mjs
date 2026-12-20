@@ -158,7 +158,7 @@ test('a single-grade override changes only that grade in both the material and i
 
 test('each independent surface applies its glass grade without a second tint or blur', () => {
   for (const [modifier, level] of [
-    [new SheetBase(), GlassLevel.Thin], [new DrawerSurface(), GlassLevel.Regular], [new FloatingGlass(), GlassLevel.Regular],
+    [new SheetBase(), GlassLevel.Thin], [new DrawerSurface(), GlassLevel.Thick], [new FloatingGlass(), GlassLevel.Regular],
     [new StatusSurface('recording'), GlassLevel.Regular], [new StatusSurface('turn'), GlassLevel.Thick],
     [new StatusSurface('thinking'), GlassLevel.Thick], [new StatusSurface('voiceRecording'), GlassLevel.UltraThick],
   ]) {
@@ -198,28 +198,30 @@ test('existing glass surfaces can repaint in the new palette with one resource r
   const paint = mode => {
     const thin = recipes.glassTint(GlassLevel.Thin, mode)
     const regular = recipes.glassTint(GlassLevel.Regular, mode)
+    const thick = recipes.glassTint(GlassLevel.Thick, mode)
     return [
       tintOf(new recipes.GlassCardStyle(mode)),
       tintOf(new recipes.UiCardSurface(true, true, mode)),
       tintOf(new recipes.LocalControl(thin)),
+      tintOf(new recipes.LocalControl(thick, true)),
       tintOf(new recipes.GlassMaterial(GlassLevel.Regular, regular)),
       tintOf(new recipes.FloatingGlass(thin)),
       tintOf(new recipes.StatusSurface('thinking', regular)),
     ]
   }
-  const light = [[255, 255, 255, 30.6], [255, 255, 255, 30.6], [255, 255, 255, 30.6], [255, 255, 255, 45.9],
+  const light = [[255, 255, 255, 30.6], [255, 255, 255, 30.6], [255, 255, 255, 30.6], [241, 243, 245, 61.2], [255, 255, 255, 45.9],
     [255, 255, 255, 30.6], [255, 255, 255, 45.9]]
-  const dark = [[0, 0, 0, 15.3], [0, 0, 0, 15.3], [0, 0, 0, 15.3], [0, 0, 0, 30.6], [0, 0, 0, 15.3], [0, 0, 0, 30.6]]
+  const dark = [[0, 0, 0, 15.3], [0, 0, 0, 15.3], [0, 0, 0, 15.3], [0, 0, 0, 30.6], [0, 0, 0, 30.6], [0, 0, 0, 15.3], [0, 0, 0, 30.6]]
   assert.deepEqual(paint(1), light)
   assert.deepEqual(paint(1), light)
-  assert.equal(recipes.resourceReads(), 2)
+  assert.equal(recipes.resourceReads(), 3)
   recipes.usePalette('dark')
   assert.deepEqual(paint(0), dark)
   assert.deepEqual(paint(0), dark)
-  assert.equal(recipes.resourceReads(), 4)
+  assert.equal(recipes.resourceReads(), 6)
   recipes.usePalette('base')
   assert.deepEqual(paint(1), light)
-  assert.equal(recipes.resourceReads(), 6)
+  assert.equal(recipes.resourceReads(), 9)
 })
 
 test('composer and outlined L0 surfaces use only the attributes their hosts need', () => {
@@ -256,7 +258,7 @@ test('icon buttons keep the plain face in the folder sheet and preserve explicit
     assert.equal(face.call(inPanel), 'floating')
   }
   for (const [file, level] of [
-    ['pages/TaskListPage.ets', 'FLOATING_GLASS_LEVEL'],
+    ['pages/TaskListPage.ets', 'DRAWER_GLASS_LEVEL'],
     ['components/common/UiSingleLineInput.ets', 'SHEET_GLASS_LEVEL'],
   ]) {
     assert.equal(source(file).match(new RegExp('localGlass: true, glassUnderlay: ' + level, 'g')).length, 2)
