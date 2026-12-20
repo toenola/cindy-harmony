@@ -188,6 +188,7 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 - **动效与原生表面**。自绘 Sheet 入场 200ms EaseOut、退场 150ms EaseIn、遮罩显隐 150ms。减弱动效优先无位移缩放与短淡变。Orca 光环只用于活动状态，离开或进入后台时停动。HDS 标题栏与 Tabs 保留原生沉浸材质，HDS 标题栏上的浮控只使用第 3 档同档着色，不模糊。菜单、Popup、系统弹窗和原生 `bindSheet` 沿用各自的现行配置。[华为沉浸光感适配](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/arkts-immersive-light-sense-component-adaptation/)
 - **输入框和安全区**。会话和新建会话页由浮动输入胶囊自身承担第 3 档玻璃。输入区与当前栏的键盘避让沿用现行布局。真机验收需同时查看滚动经过胶囊边缘时的过渡，以及分栏全屏输入和键盘收起时的可视高度。
 - **共享入口**。档位在 `UiSurfaceTokens.ets` 和 `UiSurfaceModifiers.ets` 定义。同档着色使用 base/dark 颜色资源，页面通过共享组件或修饰器选择材质。会变化的样式直接绑定属性，避免在 `.background(@Builder)` 中捕获首帧值。
+- **子组件的 Builder 与回调**。用捕获父组件 `this` 的箭头函数传递，例如 `leading: (): void => this.headerLeading()`。Builder 也可用 `@LocalBuilder`。直接传普通方法或 `@Builder` 引用会让 ArkUI 用子组件的 `this` 调用它。
 
 ### 3.4 详情页
 
