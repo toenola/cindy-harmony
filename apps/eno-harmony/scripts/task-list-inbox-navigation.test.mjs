@@ -180,21 +180,22 @@ function homeStartup() {
   const prefs = new Store()
   const app = {taskListSnapshotReady:Promise.resolve(),auth:{cacheAccountId:'user',sessionEpoch:3},taskAccountTransition:{active:false},taskListPreferences:prefs,
     client:{getStatus:()=> 'online',hasScopedPeer:()=>false,connectionIdentity:()=>1},appInForeground:true,
-    tasks:{get deviceList(){return page.devices},directoryRevision:0,findSessionById:(id,device)=>page.entries.find(row=>row.key===device+':'+id)?.session,loadSession:async()=>undefined,
+    tasks:{get deviceList(){return page.devices},directoryRevision:0,
+      confirmedComputerOnline:id=>page.devices.some(row=>row.deviceId===id&&row.online&&row.remoteControlEnabled&&row.live),findSessionById:(id,device)=>page.entries.find(row=>row.key===device+':'+id)?.session,loadSession:async()=>undefined,
       unreadHeld:()=>false,getLiveActivity:()=>({phase:'completed',attention:true})},messages:{historySyncedForRead:()=>true}}
   const extract = (src, name) => {
     const start = src.search(new RegExp('  private (?:async )?' + name + '\\('))
     assert.notEqual(start,-1,name)
     return src.slice(start,src.indexOf('\n  }',start)+4)
   }
-  const methods = ['restoreLastView','selectedTaskKey','setSelectedTask','entryForKey','ensureWideSelection',
+  const methods = ['restoreLastView','showRestoredGroup','selectedTaskKey','setSelectedTask','entryForKey','ensureWideSelection',
     'confirmRestoredView','helloVisible','openNewSession','openUsage'].map(name=>extract(source,name))
-  const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains','router','HomeModuleRequest',stripTypeScriptTypes('class Home {' +
-    methods.join('\n')+extract(read('pages/TaskPage'),'syncTaskRead')+'}')+';return Home')({instance:app},()=>1,()=>false,{pushUrl:route=>{app.route=route}},class HomeModuleRequest {})
-  const page = Object.assign(new Home(), {chatDetailRequest:null,draftHost:{},pageActive:true,startupPending:true,selectedSessionDeviceId:'',selectedSessionId:'',
+  const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains','router','HomeModuleRequest','uiAnimateState',stripTypeScriptTypes('class Home {' +
+    methods.join('\n')+extract(read('pages/TaskPage'),'syncTaskRead')+'}')+';return Home')({instance:app},()=>1,()=>false,{pushUrl:route=>{app.route=route}},class HomeModuleRequest {},(_context,apply)=>apply())
+  const page = Object.assign(new Home(), {chatDetailVisit:0,chatDetailRequest:null,draftHost:{},pageActive:true,startupPending:true,selectedSessionDeviceId:'',selectedSessionId:'',
     devices:[{deviceId:'B',remoteControlEnabled:true,online:true}],moduleRequest:null,teammateSessionKeys:new Set(),
     entries:['first','last'].map(id=>({key:'B:'+id,session:{id,status:'active'}})),refreshTaskList:async()=>true,
-    updateKeyboardAvoidance(){},rememberSelectedTask(){},setDrawer(){}})
+    updateKeyboardAvoidance(){},rememberSelectedTask(){},setDrawer(){},getUIContext(){}})
   return {app,page,prefs,roundTrip:()=>{prefs.current=parse(serialize(prefs.read()))},read}
 }
 
@@ -655,14 +656,42 @@ test('cold startup restores the last group into the detail area without selectin
   assert.deepEqual(prefs.read().lastGroupViewed.get('another'),['B','other-room'])
 })
 
-test('restoring an offline hosted group opens Hello and retains a cached selection', async () => {
-  const {page,prefs,roundTrip}=homeStartup()
+test('an offline hosted group takes priority over an older task and waits for live presence', async () => {
+  const {app,page,prefs,roundTrip}=homeStartup()
+  prefs.rememberView('user','B','last')
   prefs.rememberGroupView('user','B','hosted-room')
   page.devices[0].online=false
+  app.client.getStatus=()=> 'connecting'
   roundTrip()
   await page.restoreLastView()
   assert.equal(page.chatDetailRequest,null)
   assert.equal(page.helloVisible(),true)
+  assert.equal(page.restoreOnOnline,undefined)
+  assert.deepEqual(prefs.read().lastGroupViewed.get('user'),['B','hosted-room'])
+
+  app.client.getStatus=()=> 'online'
+  page.restoreHostedGroupWhenOnline()
+  assert.equal(page.helloVisible(),true)
+  page.devices[0].online=true
+  page.restoreHostedGroupWhenOnline()
+  assert.equal(page.helloVisible(),true)
+  page.devices[0].live=true
+  page.restoreHostedGroupWhenOnline()
+  assert.equal(page.chatDetailRequest.groupId,'hosted-room')
+  assert.equal(page.chatDetailRequest.passiveGroupRestore,true)
+  assert.equal(page.selectedSessionId,'')
+  assert.equal(page.restoreHostedGroupWhenOnline,undefined)
+})
+
+test('a deferred hosted group does not interrupt an active Hello draft', async () => {
+  const {page,prefs}=homeStartup()
+  prefs.rememberGroupView('user','B','hosted-room')
+  await page.restoreLastView()
+  page.helloTouched=true
+  page.devices[0].live=true
+  page.restoreHostedGroupWhenOnline()
+  assert.equal(page.helloVisible(),true)
+  assert.equal(page.restoreHostedGroupWhenOnline,undefined)
   assert.deepEqual(prefs.read().lastGroupViewed.get('user'),['B','hosted-room'])
 })
 

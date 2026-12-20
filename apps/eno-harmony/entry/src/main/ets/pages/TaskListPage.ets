@@ -308,6 +308,7 @@ struct TaskListPage {
   @State selectedMessageRevision: number = 0;
   /** 新任务只在当前页面保留本地草稿；宽屏放在右栏，窄屏覆盖整页。 */
   private restoreOnOnline?: () => Promise<void>;
+  private restoreHostedGroupWhenOnline?: () => void;
   private helloTouched: boolean = false;
   @StorageProp(STARTUP_PHASE) private splashPhase: string = 'done';
   @State private startupPending: boolean = true;
@@ -711,6 +712,7 @@ struct TaskListPage {
     if (this.snoozeTimer >= 0) clearTimeout(this.snoozeTimer);
     this.pageLifecycleGeneration += 1;
     this.pageActive = false;
+    this.restoreHostedGroupWhenOnline = undefined;
     this.scheduleErrorExpiry();
     this.taskMenuKey = '';
     this.titleGeneratingKey = '';
@@ -978,21 +980,30 @@ struct TaskListPage {
       await app.taskListSnapshotReady.catch((): void => {});
       if (!current() || !this.startupPending || this.selectedTaskKey() || this.moduleRequest || this.chatDetailRequest) return;
       if (group) {
-        if (group[0]) {
-          const host = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === group[0]);
-          if (!host && app.tasks.directoryRevision > 0) app.taskListPreferences.rememberGroupView(owner, '', '');
-          if (!host?.online || !host.remoteControlEnabled) return;
+        this.restoreOnOnline = undefined;
+        const device = group[0];
+        const hostOnline = (): boolean => app.appInForeground && app.client.getStatus() === 'online'
+          && app.tasks.confirmedComputerOnline(device);
+        if (device && !hostOnline()) {
+          if (app.tasks.directoryRevision > 0 && !app.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === device)) {
+            app.taskListPreferences.rememberGroupView(owner, '', '');
+            return;
+          }
+          const visit = this.selectedMessageRevision;
+          this.restoreHostedGroupWhenOnline = (): void => {
+            if (!current() || this.helloTouched || visit !== this.selectedMessageRevision || !this.helloVisible() ||
+              app.taskListPreferences.read().lastGroupViewed.get(owner) !== group) {
+              this.restoreHostedGroupWhenOnline = undefined;
+              return;
+            }
+            if (!hostOnline()) return;
+            this.restoreHostedGroupWhenOnline = undefined;
+            uiAnimateState(this.getUIContext(), () => this.showRestoredGroup(group));
+            this.updateKeyboardAvoidance();
+          };
+          return;
         }
-        const request = new HomeModuleRequest();
-        request.kind = 'chat';
-        request.deviceId = group[0];
-        request.groupId = group[0] ? group[1] : '';
-        request.cloudRoomId = group[0] ? '' : group[1];
-        request.restoreDrawer = true;
-        request.passiveGroupRestore = true;
-        request.presentationId = ++this.chatDetailVisit;
-        this.chatDetailRequest = request;
-        this.selectedGroupKey = JSON.stringify(['group', group[0], group[1]]);
+        this.showRestoredGroup(group);
         return;
       }
       if (last && app.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === last[0] && row.remoteControlEnabled)
@@ -1028,6 +1039,19 @@ struct TaskListPage {
     };
     if (app.client.getStatus() === 'online') await reconcile();
     else if (last) this.restoreOnOnline = reconcile;
+  }
+
+  private showRestoredGroup(group: string[]): void {
+    const request = new HomeModuleRequest();
+    request.kind = 'chat';
+    request.deviceId = group[0];
+    request.groupId = group[0] ? group[1] : '';
+    request.cloudRoomId = group[0] ? '' : group[1];
+    request.restoreDrawer = true;
+    request.passiveGroupRestore = true;
+    request.presentationId = ++this.chatDetailVisit;
+    this.chatDetailRequest = request;
+    this.selectedGroupKey = JSON.stringify(['group', group[0], group[1]]);
   }
 
   private confirmRestoredView(): void {
@@ -1369,6 +1393,7 @@ struct TaskListPage {
     this.residentAccountEpoch = epoch;
     this.draftHost.clear();
     this.restoreOnOnline = undefined;
+    this.restoreHostedGroupWhenOnline = undefined;
     this.helloTouched = false;
     this.startupPending = true;
     this.passiveRestore = false;
@@ -3316,6 +3341,7 @@ struct TaskListPage {
       this.refreshGroupMap();
     }
     this.groupDirectory.reconcile(online, AppConfig.locale);
+    this.restoreHostedGroupWhenOnline?.();
   }
 
   private refreshGroupMap(): void {
@@ -3745,6 +3771,7 @@ struct TaskListPage {
             this.showSelectedTask();
           },
         }).width('100%').height('100%')
+          .transition(uiRevealTransition())
           .onAreaChange((_old: Area, area: Area) => {
             if (this.splashPhase === 'waiting' && Number(area.height) > 0) coldStartup.release();
           })
