@@ -15,6 +15,16 @@ const positions = protectedRow+readFileSync(new URL('TaskReadingPosition.ets',di
 const {Page,RecentTaskReadingPositions,taskReadingTail} = Function('ScrollState','ScrollSource','residentPaneAllowsPositioning','firstVisibleMessageRenderIndex','ScrollAlign','LengthMetrics','setTimeout','TouchType','historyWorkSummary','readStr','readNum',stripTypeScriptTypes(readFileSync(new URL('../components/common/UiSurfaceTokens.ets', dir), 'utf8').match(/const CONVERSATION_LIST_TOP_INSET = [0-9]+;/)[0]+positions+'\nclass Page {'+methods+'}')+';return {Page,RecentTaskReadingPositions,taskReadingTail}')(
   {Idle:0},{SCROLLER:6,SCROLLER_ANIMATION:7},(active,pending)=>active&&!pending,(_header,start)=>start,{START:'start'},{vp:y=>y},fn=>fn(),{Down:'down',Move:'move',Up:'up'},
   row=>row.agentMeta?.historyWork??{},(row,key)=>row[key]??'',(row,key,fallback)=>row[key]??fallback)
+const scaffoldSource = readFileSync(new URL('../components/ConversationScaffold.ets',dir),'utf8')
+const resizeMethod = scaffoldSource.match(/^  private messageAreaChanged[\s\S]+?^  \}/m)[0]
+const makeResizeScaffold = Function(stripTypeScriptTypes(`class Scaffold { ${resizeMethod} }`)+';return () => new Scaffold()')()
+function resizeMessageArea(page, area) {
+  const scaffold=Object.assign(makeResizeScaffold(),{
+    onMessageAreaChange: (oldArea,newArea)=>page.handleMessageAreaChange(oldArea,newArea),
+    onFollowLatest: ()=>page.followLatestSoon(),
+  })
+  scaffold.messageAreaChanged({},area)
+}
 const scrollState = readFileSync(new URL('TaskScrollState.ets', dir), 'utf8')
 const SendTailFollow = Function(stripTypeScriptTypes(scrollState.slice(scrollState.indexOf('export class SendTailFollow')).replace('export ', '')) + ';return SendTailFollow')()
 const tailOf = rows => taskReadingTail(rows.map(row=>typeof row==='string'?{id:row,clientId:row}:row))
@@ -520,24 +530,24 @@ test('same-width reply growth changes the scaling baseline and only user scrolli
   p.listScroller.scrollBy=(_,delta)=>moves.push(delta)
   p.updateReadingHeight()
   rect.height=3300
-  p.handleMessageAreaChange({},{width:460,height:600})
+  resizeMessageArea(p,{width:460,height:600})
   p.handleReadingScroll(1,6)
   rect.height=3600
-  p.handleMessageAreaChange({},{width:420,height:600})
+  resizeMessageArea(p,{width:420,height:600})
   p.handleReadingScroll(2,1)
-  p.handleMessageAreaChange({},{width:380,height:600})
+  resizeMessageArea(p,{width:380,height:600})
   assert.deepEqual(moves,[80,160])
 })
 
 test('keyboard dismissal rechecks anchored replies and width changes preserve bottom intent',()=>{
   const {p,moves}=page(new RecentTaskReadingPositions(),[{key:'answer'}])
   Object.assign(p,{initialScrolled:true,anchoredReplyKey:'answer',messageAreaWidth:500,messageAreaHeight:600,latestAnchorableReply:()=>0})
-  p.handleMessageAreaChange({},{width:500,height:350})
+  resizeMessageArea(p,{width:500,height:350})
   assert.equal(p.anchoredReplyKey,'answer')
   assert.equal(moves.length,0)
-  p.handleMessageAreaChange({},{width:450,height:600})
+  resizeMessageArea(p,{width:450,height:600})
   assert.equal(moves.length,1)
-  p.handleMessageAreaChange({},{width:400,height:600})
+  resizeMessageArea(p,{width:400,height:600})
   assert.equal(p.explicitReplyBottomKey,'answer')
   assert.equal(moves.length,2)
 })
@@ -560,7 +570,7 @@ test('scrolling before reconnect cancels both pending restoration and opening sc
 test('first width measurement does not force a bottom landing',()=>{
   const {p,moves}=page(new RecentTaskReadingPositions(),[{key:'answer'}])
   Object.assign(p,{initialScrolled:true,messageAreaWidth:0,latestAnchorableReply:()=>0,explicitReplyBottomKey:''})
-  p.handleMessageAreaChange({},{width:450,height:600})
+  resizeMessageArea(p,{width:450,height:600})
   assert.equal(p.explicitReplyBottomKey,'')
   assert.equal(moves.length,1)
 })
@@ -575,7 +585,7 @@ test('streaming reply follows after resizing and anchors once taller than the vi
     items:[{type:'message',kind:'assistant',key:'answer'}],latestAnchorableReply:()=>0,renderListIndex:i=>i,
     listScroller:{getItemRect:()=>({height}),scrollToIndex:(_,__,align)=>moves.push(align)},
     followLatestSoon(){if(!this.holdOrAnchorLatestReply()) moves.push('end')}})
-  p.handleMessageAreaChange({},{width:420,height:400})
+  resizeMessageArea(p,{width:420,height:400})
   height=800
   p.followLatestSoon()
   assert.deepEqual(moves,['end','start'])
@@ -590,13 +600,13 @@ test('successive width animations exclude intervening same-width growth from the
   p.listScroller.scrollBy=(_,delta)=>{rect.y-=delta}
   for(let i=1;i<=100;i++){
     rect.height=1500+i*3
-    p.handleMessageAreaChange({},{width:500-i,height:600})
+    resizeMessageArea(p,{width:500-i,height:600})
   }
   rect.height=3600
   p.updateReadingHeight()
   for(let i=1;i<=100;i++){
     rect.height=3600-i*4
-    p.handleMessageAreaChange({},{width:400+i,height:600})
+    resizeMessageArea(p,{width:400+i,height:600})
   }
   assert.ok(Math.abs(rect.y+960*3200/3600)<1e-9)
 })
@@ -605,8 +615,8 @@ test('rotation does not mark an in-flight anchor as explicit bottom',()=>{
   const {p}=page(new RecentTaskReadingPositions(),[{key:'reply'}])
   Object.assign(p,{initialScrolled:true,anchoredReplyKey:'reply',messageAreaWidth:470,messageAreaHeight:348,
     latestAnchorableReply:()=>0,explicitReplyBottomKey:'',followLatestSoon(){this.followScrollScheduled=true}})
-  p.handleMessageAreaChange({},{width:470,height:623})
-  p.handleMessageAreaChange({},{width:332,height:623})
+  resizeMessageArea(p,{width:470,height:623})
+  resizeMessageArea(p,{width:332,height:623})
   assert.equal(p.explicitReplyBottomKey,'')
   assert.equal(p.followScrollScheduled,true)
 })
@@ -689,7 +699,7 @@ test('the message viewport follows the keyboard once even when the editor moves 
     Object.assign(p,{splitConversationPane,fullScreenInput,initialScrolled:true,messageAreaWidth:450,messageAreaHeight:620})
     const resize=keyboard=>{
       p.paneKeyboardInset=keyboard
-      p.handleMessageAreaChange({},{width:450,height:620-padding.call(p).bottom})
+      resizeMessageArea(p,{width:450,height:620-padding.call(p).bottom})
       return [p.messageAreaHeight, tailGap.call(p)]
     }
     assert.deepEqual([resize(310),resize(0)],[[310,typingGap],[620,16]])

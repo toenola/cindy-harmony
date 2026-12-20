@@ -1,7 +1,8 @@
 import { ConversationNavigation } from './ConversationNavigation';
 import { JumpToLatestButton } from './task/JumpToLatestButton';
 import { CONVERSATION_NAVIGATION_BLUR_END, CHAT_SINGLE_PANE_MAX_WIDTH, CONVERSATION_JUMP_RIGHT_INSET } from './common/UiSurfaceTokens';
-import { UI_SPACE_GROUP, UI_TOUCH_TARGET_MIN } from './UiKit';
+import { isWideSingleTaskPane } from '../pages/TaskSplitLayout';
+import { UI_SPACE_GROUP, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from './UiKit';
 
 @Component
 export struct ConversationScaffold {
@@ -15,12 +16,14 @@ export struct ConversationScaffold {
   @Prop showJump: boolean = false;
   @Prop hasNewMessages: boolean = false;
   @Prop jumpEnabled: boolean = true;
-  @Prop jumpRight: number = CONVERSATION_JUMP_RIGHT_INSET;
+  @Prop atLatest: boolean = false;
+  @Prop split: boolean = false;
+  @State private messageWidth: number = 0;
   @Prop messageFrameMaxWidth: number = CHAT_SINGLE_PANE_MAX_WIDTH;
   scroller: Scroller = new Scroller();
   onViewportHeight: (height: number) => void = (): void => {};
-  onDockHeight: (height: number) => void = (): void => {};
-  onMessageAreaChange: (oldArea: Area, area: Area) => void = (): void => {};
+  onMessageAreaChange: (oldArea: Area, area: Area) => boolean | undefined = (): undefined => undefined;
+  onFollowLatest?: () => void;
   onJump: () => void = (): void => {};
   @BuilderParam header: () => void;
   @BuilderParam messages: () => void;
@@ -35,6 +38,15 @@ export struct ConversationScaffold {
   @Builder
   private empty() {}
 
+  private messageAreaChanged(oldArea: Area, area: Area): void {
+    this.messageWidth = Number(area.width);
+    const follow = this.onMessageAreaChange(oldArea, area) ?? (this.atLatest && !this.fullScreenInput &&
+      Number(oldArea.height) > 0 && Number(area.height) > 0 && (oldArea.height !== area.height || oldArea.width !== area.width));
+    if (!follow) return;
+    if (this.onFollowLatest) this.onFollowLatest();
+    else this.scroller.scrollEdge(Edge.Bottom);
+  }
+
   @Builder
   private messageArea() {
     Stack({ alignContent: Alignment.BottomEnd }) {
@@ -42,10 +54,10 @@ export struct ConversationScaffold {
       if (this.showJump) {
         JumpToLatestButton({ hasNewMessages: this.hasNewMessages, actionEnabled: this.jumpEnabled, onAction: this.onJump })
           .width(UI_TOUCH_TARGET_MIN)
-          .margin({ right: this.jumpRight, bottom: UI_SPACE_GROUP })
+          .margin({ right: isWideSingleTaskPane(this.messageWidth, this.split) ? UI_SPACE_PAGE : CONVERSATION_JUMP_RIGHT_INSET, bottom: UI_SPACE_GROUP })
       }
     }.width('100%').constraintSize({ maxWidth: this.messageFrameMaxWidth }).alignSelf(ItemAlign.Center)
-      .layoutWeight(1).onAreaChange((oldArea: Area, area: Area) => this.onMessageAreaChange(oldArea, area))
+      .layoutWeight(1).onAreaChange((oldArea: Area, area: Area) => this.messageAreaChanged(oldArea, area))
   }
 
   @Builder
@@ -65,7 +77,6 @@ export struct ConversationScaffold {
               this.accessories()
               this.composer()
             }.width('100%').clip(false).zIndex(3)
-              .onSizeChange((_old: SizeOptions, size: SizeOptions) => this.onDockHeight(Number(size.height)))
           }
           this.cover()
         }

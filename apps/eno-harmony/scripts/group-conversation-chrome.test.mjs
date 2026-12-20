@@ -175,22 +175,22 @@ test('opening and closing hosted settings ignores absent names and equivalent su
   assert.equal(sheet.settingsOpen, true);
 });
 
-test('a changed dock height follows the latest message without pulling back a reader of older messages', () => {
-  for (const [page, flag] of [['ChatWorkspace', 'atLatest'], ['ChatResourceWorkspace', 'atEnd']]) {
-    const source = read('pages/chat/' + page + '.ets');
-    const method = source.match(/^  private dockResized[\s\S]+?^  \}/m)[0];
-    const workspace = Function('Edge', stripTypeScriptTypes(`class Workspace { ${method} }`) + 'return new Workspace()')({ Bottom: 'bottom' });
-    const moves = [];
-    Object.assign(workspace, { dockHeight: 0, conversationScroller: { scrollEdge: edge => moves.push(edge) }, [flag]: true });
-    workspace.dockResized(50);
-    workspace.dockResized(50);
-    assert.deepEqual(moves, []);
-    workspace.dockResized(100);
-    assert.deepEqual(moves, ['bottom']);
-    workspace[flag] = false;
-    workspace.dockResized(150);
-    assert.deepEqual(moves, ['bottom']);
-  }
+test('message area resizes from a keyboard or dock change follow the tail only when already there', () => {
+  const source = read('components/ConversationScaffold.ets');
+  const method = source.match(/^  private messageAreaChanged[\s\S]+?^  \}/m)[0];
+  const scaffold = Function('Edge', stripTypeScriptTypes(`class Scaffold { ${method} }`) + 'return new Scaffold()')({ Bottom: 'bottom' });
+  const moves = [];
+  Object.assign(scaffold, { atLatest: true, onMessageAreaChange() {}, scroller: { scrollEdge: edge => moves.push(edge) } });
+  const area = height => ({ width: 400, height });
+  scaffold.messageAreaChanged(area(0), area(600));
+  scaffold.messageAreaChanged(area(600), area(600));
+  assert.deepEqual(moves, []);
+  scaffold.messageAreaChanged(area(600), area(350));
+  scaffold.messageAreaChanged(area(350), area(600));
+  assert.deepEqual(moves, ['bottom', 'bottom']);
+  scaffold.atLatest = false;
+  scaffold.messageAreaChanged(area(600), area(300));
+  assert.deepEqual(moves, ['bottom', 'bottom']);
 });
 
 test('passive group restore stays unread until there is a transcript interaction', async () => {
@@ -202,10 +202,11 @@ test('passive group restore stays unread until there is a transcript interaction
   const reads = [];
   const workspace = Object.assign(create(), {
     passiveRestore: true, atEnd: true, foreground: true, visibleIds: new Set(['new']),
+    onRestoredInteraction: () => { reads.push('interaction'); },
     store: { markRead: (...args) => { reads.push(args); } },
   });
   await workspace.readVisible();
   assert.deepEqual(reads, []);
   workspace.markTranscriptInteraction();
-  assert.deepEqual(reads, [[['new'], true, true]]);
+  assert.deepEqual(reads, ['interaction', [['new'], true, true]]);
 });

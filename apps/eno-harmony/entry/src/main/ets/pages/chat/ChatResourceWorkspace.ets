@@ -1,4 +1,3 @@
-import { CONVERSATION_JUMP_RIGHT_INSET } from '../../components/common/UiSurfaceTokens';
 import { CONVERSATION_LIST_TOP_INSET } from '../../components/common/UiSurfaceTokens';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { isWideSingleTaskPane } from '../TaskSplitLayout';
@@ -54,8 +53,8 @@ export struct ChatResourceWorkspace {
   @Prop bottomInset: number = 0;
   private conversationScroller: Scroller = new Scroller();
   @Prop passiveRestore: boolean = false;
+  onRestoredInteraction: () => void = (): void => {};
   private interactedAfterRestore: boolean = false;
-  private dockHeight: number = 0;
   @State private hasNewMessages: boolean = false;
   private lastMessageId: string = '';
   @State private fullScreenInput: boolean = false;
@@ -93,6 +92,7 @@ export struct ChatResourceWorkspace {
   private markTranscriptInteraction(): void {
     if (!this.passiveRestore || this.interactedAfterRestore) return;
     this.interactedAfterRestore = true;
+    this.onRestoredInteraction();
     void this.readVisible();
   }
 
@@ -602,24 +602,15 @@ export struct ChatResourceWorkspace {
     this.lastMessageId = tail?.id ?? '';
   }
 
-  private dockResized(height: number): void {
-    if (height === this.dockHeight) return;
-    const resized = this.dockHeight > 0;
-    this.dockHeight = height;
-    if (resized && this.atEnd && !this.fullScreenInput) this.conversationScroller.scrollEdge(Edge.Bottom);
-  }
-
   build() {
     Stack() {
     ConversationScaffold({ scroller: this.conversationScroller, keyboardInset: this.keyboardInset,
-      fullScreenInput: this.fullScreenInput, showJump: !this.atEnd, hasNewMessages: this.hasNewMessages, jumpEnabled: this.foreground,
-      jumpRight: isWideSingleTaskPane(this.paneWidth, false) ? UI_SPACE_PAGE : CONVERSATION_JUMP_RIGHT_INSET,
+      fullScreenInput: this.fullScreenInput, atLatest: this.atEnd, showJump: !this.atEnd, hasNewMessages: this.hasNewMessages, jumpEnabled: this.foreground,
       header: (): void => this.conversationHeader(),
       messages: (): void => this.conversationMessages(),
       accessories: (): void => this.conversationDockAccessories(),
       composer: (): void => { if (!this.topicId) this.conversationEditor(); },
       onJump: (): void => this.conversationScroller.scrollEdge(Edge.Bottom),
-      onDockHeight: (height: number): void => this.dockResized(height),
     })
           .onAreaChange((_old: Area, area: Area) => {
             this.paneHeight = Number(area.height) - this.keyboardInset;
