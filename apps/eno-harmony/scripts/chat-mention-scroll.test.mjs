@@ -148,10 +148,10 @@ test('status appearance changes neither the header height nor the title position
   const titleSpace = layout.slice(layout.indexOf('export class TaskHeaderTitleSpace'), layout.indexOf('let readingVisitSequence'));
   const header = source('pages/TaskCenteredHeader');
   const production = header.slice(header.indexOf('  private leadingSize'), header.indexOf('  build()'));
-  const create = Function('UI_SPACE_INLINE', stripTypeScriptTypes(titleSpace.replace('export ', '') +
+  const create = Function('UI_SPACE_INLINE', 'UI_FONT_CAPTION', 'getSystemFontSizeScale', stripTypeScriptTypes(titleSpace.replace('export ', '') +
     'class Header { ' + production + '}') + '; return new Header()');
-  const exercise = (status, titleWidth) => {
-    const bar = Object.assign(create(8), {gap: 4});
+  const exercise = (status, titleWidth, scale = 1) => {
+    const bar = Object.assign(create(8, '12fp', () => scale), {gap: 4, titleText: 'Cindy', statusText: status ? '正在同步' : ''});
     const boxes = [[44, 44], [titleWidth, 28], [84, 44]];
     if (status) boxes.push([200, 70]);
     const measured = [], positions = [];
@@ -161,13 +161,15 @@ test('status appearance changes neither the header height nor the title position
     }));
     const size = bar.onMeasureSize({}, children, {maxWidth: 360, maxHeight: 80, minHeight: 44});
     bar.onPlaceChildren({}, children, {});
-    return {size, measured, positions};
+    return {size, measured, positions, spokenTitle: bar.spokenTitle()};
   };
-  for (const titleWidth of [100, 260]) {
-    const plain = exercise(false, titleWidth), withStatus = exercise(true, titleWidth);
+  for (const [titleWidth, scale, statusWidth] of [[86, 1, 37], [88, 1, 36], [90, 1, 0], [86, 1.5, 0], [260, 1, 0]]) {
+    const plain = exercise(false, titleWidth, scale), withStatus = exercise(true, titleWidth, scale);
     assert.deepEqual(withStatus.positions.slice(0, 3), plain.positions);
     assert.deepEqual(withStatus.size, plain.size);
     assert.equal(withStatus.measured[1].width, plain.measured[1].width);
-    assert.equal(withStatus.measured[3].width, titleWidth === 100 ? 30 : 0);
+    assert.equal(withStatus.measured[3].width, statusWidth);
+    if (statusWidth === 0) assert.equal(withStatus.measured[3].height, 0);
+    assert.equal(withStatus.spokenTitle, 'Cindy · 正在同步');
   }
 });
