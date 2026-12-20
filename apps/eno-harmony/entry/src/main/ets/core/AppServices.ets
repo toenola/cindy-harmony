@@ -1772,6 +1772,7 @@ export class AppServices {
 
   private buildEvents(): DlEvents {
     const events = new DlEvents();
+    events.onConnectionAttemptFailed = (): void => this.messages.failSessionsAwaitingOwnerConnection();
     events.onStatus = (status: string) => {
       if (status === 'online') this.connectPushBridge();
       else this.taskCompletionPush.bridge.offline();
@@ -1806,6 +1807,7 @@ export class AppServices {
         this.remoteAgentCatalogs.resetConnection();
         this.resetSessionSubscriptions();
         this.messages.invalidateOwnerLiveTailTrust();
+        if (status === 'stopped') this.messages.failSessionsAwaitingOwnerConnection();
         if (status === 'stopped' && !this.client.hasScopedPeers()) {
           this.orca.clear();
           this.teammateRoster.clear();

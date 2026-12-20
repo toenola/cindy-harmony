@@ -528,7 +528,7 @@ export default function v132HistoryTests(): void {
       await store.closeSession('session', 'device');
     });
 
-    it('resolves an interrupted empty initial load as failed when relay stays offline', 0, async () => {
+    it('keeps an interrupted empty initial load pending until the connection attempt fails', 0, async () => {
       const client = new LifecycleHistoryClient();
       const store = new MessageStore();
       store.attach(client);
@@ -542,10 +542,40 @@ export default function v132HistoryTests(): void {
       store.setForeground(true);
       link.resolve(historySuccess(true));
       expect(await opening).assertFalse();
+      expect(store.isSessionSyncing('device', 'session')).assertTrue();
+      expect(store.loadFailed('session', 'device')).assertFalse();
+      store.failSessionsAwaitingOwnerConnection();
       expect(store.isSessionSyncing('device', 'session')).assertFalse();
       expect(store.historySyncedForRead('device', 'session')).assertFalse();
       expect(store.loadFailed('session', 'device')).assertTrue();
       expect(store.getMessages('session', 'device').length).assertEqual(0);
+      await store.closeSession('session', 'device');
+    });
+
+    it('loads an interrupted empty session on online without reporting failure while connecting', 0, async () => {
+      const client = new LifecycleHistoryClient();
+      const store = new MessageStore();
+      store.attach(client);
+      const link = new HistoryDeferred();
+      store.setLinkOpener(async (): Promise<void> => { await link.promise; });
+      const opening = store.openSession('device', 'session');
+      await historySettle();
+      store.setForeground(false);
+      client.connectionStatus = 'connecting';
+      store.invalidateOwnerLiveTailTrust();
+      store.setForeground(true);
+      link.resolve(historySuccess(true));
+      expect(await opening).assertFalse();
+      expect(store.isSessionSyncing('device', 'session')).assertTrue();
+      expect(store.loadFailed('session', 'device')).assertFalse();
+      client.connectionStatus = 'online';
+      client.page = projectedRows(['1']);
+      store.resubscribeAll(true);
+      await historySettle();
+      expect(store.isSessionSyncing('device', 'session')).assertFalse();
+      expect(store.loadFailed('session', 'device')).assertFalse();
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('1');
+      expect(client.subscriptionCount).assertEqual(1);
       await store.closeSession('session', 'device');
     });
 

@@ -123,6 +123,7 @@ export class DlEvents {
   /** 'stopped' | 'connecting' | 'online' */
   onStatus: (status: string) => void = (status: string) => {
   };
+  onConnectionAttemptFailed: () => void = () => {};
   onPresence: (snap: PresenceSnapshot) => void = (snap: PresenceSnapshot) => {
   };
   /** push 帧（src=deviceId） */
@@ -1154,6 +1155,10 @@ export class DlClient {
     }, PING_INTERVAL_MS);
   }
 
+  ownerConnectionAttemptFailed(): boolean {
+    return this.status === 'connecting' && !this.helloAcked && this.reconnectTimer >= 0;
+  }
+
   private scheduleReconnect(reason: string): void {
     if (this.stopped) return;
     if (this.reconnectTimer >= 0) return;
@@ -1166,6 +1171,7 @@ export class DlClient {
       this.reconnectTimer = -1;
       void this.connect(reason);
     }, delay);
+    if (this.ownerConnectionAttemptFailed()) this.opts.events.onConnectionAttemptFailed();
   }
 
   private setStatus(s: string): void {
