@@ -1,28 +1,42 @@
+import { ChatImageGallery } from '../../components/chat/ChatImageGallery';
+import { ChatConversationSummary } from '../../core/chat/ChatConversationSummary';
+import { ChatHostThumbnailQueue } from '../../core/chat/ChatHostMedia';
+import { chatMentionQuery, chatInsertMention } from '../../core/chat/ChatTimelinePresentation';
+import { FloatingGlass } from '../../components/common/UiSurfaceModifiers';
+import { GROUP_HEADER_AVATAR_SIZE, GROUP_HEADER_NOTIFICATION_DOT, CHAT_SINGLE_PANE_MAX_WIDTH } from '../../components/common/UiSurfaceTokens';
+import { TaskCenteredHeader } from '../TaskCenteredHeader';
+import { UiPaneSheet, UiPaneSheetDetent } from '../../components/common/UiPaneSheet';
+import { UiCard, UiListRow } from '../../components/common/UiList';
+import { BotGroupDuoAvatar } from '../../components/companions/BotGroupDuoAvatar';
+import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
+import { UI_FONT_TITLE_S, UI_FONT_CAPTION } from '../../components/UiKit';
+import { ConversationComposer, ComposerImage } from '../../components/ConversationComposer';
+import { ComposerFile } from '../../core/attachments/ComposerAttachmentItems';
+import { ComposerAttachmentActions } from '../../components/ComposerAttachmentActions';
+import { uiSheetOptions } from '../../components/common/UiOverlay';
 import { ChatReactionSheet } from '../../components/chat/ChatReactions';
 import { ChatReactor } from '../../core/chat/ChatServerApi';
 import { ComposerInputSession } from '../../core/messages/ComposerInputSession';
 import { UiActionButton, UiActionKind, UiIconButton } from '../../components/common/UiActions';
-import { uiAccessibleString } from '../../components/common/UiAccessibility';
 import { UI_FONT_SECONDARY, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
   UI_TOUCH_TARGET_MIN } from '../../components/UiKit';
-import { LengthMetrics } from '@kit.ArkUI';
 import { slowDuration } from '../../components/chat/ChatSlowmode';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { UiPanelHeading } from '../../components/common/UiNavigation';
 import { UiInlineError } from '../../components/common/UiStatus';
-import { uiToast } from '../../components/common/UiOverlay';
+import { uiToast, uiConfirm, uiConfirmCopy } from '../../components/common/UiOverlay';
 import { ChatInvitationStore } from '../../core/chat/ChatInvitationStore';
 import { ChatInvitePanel } from '../../components/chat/ChatInvitePanel';
 import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
 import { ownedChatTask, ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
 import { util } from '@kit.ArkTS';
 import { ChatStore } from '../../core/chat/ChatStore';
-import { chatDisplayName, ChatActor, ChatMember, ChatMessage, ChatPending, ChatSendBody, ChatReaction, ChatBlock, chatMessageText, chatManager } from '../../core/chat/ChatModels';
+import { chatDisplayName, ChatActor, ChatMember, ChatMessage, ChatPending, ChatSendBody, ChatReaction, ChatBlock, chatMessageText, chatManager, compareChatSequence, ChatRead } from '../../core/chat/ChatModels';
 import { chatStrings, chatActionStrings, chatErrorText, chatDestructiveText } from '../../core/chat/ChatStrings';
-import { ChatAttachmentPickerPort } from '../../core/chat/ChatAttachmentPicker';
+import { ChatAttachmentPickerPort, ChatAttachmentSource } from '../../core/chat/ChatAttachmentPicker';
 import { ChatConversationList } from '../../components/chat/ChatConversationList';
 import { ChatTimeline } from '../../components/chat/ChatTimeline';
-import { ChatIconButton, ChatTextButton } from '../../components/chat/ChatChrome';
+import { ChatIconButton, ChatTextButton, ChatSegmented } from '../../components/chat/ChatChrome';
 import { ChatDraftBook, ChatDraftContent } from '../../core/chat/ChatDraftHandoff';
 
 /** Embeddable native detail pane. Root owns fold navigation, account lifecycle and media presentation. */
@@ -39,6 +53,7 @@ export struct ChatWorkspace {
   @Prop locale: string = 'zh-CN';
   @Prop conversationOnly: boolean = false;
   @Prop @Watch('foregroundChanged') foreground: boolean = true;
+  registerPaneBack: (handler: (() => boolean) | undefined) => void = () => {};
   onBack: () => void = (): void => {};
   onRetryOpen: () => void = (): void => {};
   @Builder noLeading() {}
@@ -47,7 +62,7 @@ export struct ChatWorkspace {
   onSettings: (store: ChatStore) => void = (_store: ChatStore): void => {};
   onMedia: (room: string, mediaId: string) => void = (_room: string, _media: string): void => {};
   @State private version: number = 0;
-  private inputFocused: boolean = false;
+  @State private inputFocused: boolean = false;
   private restoreInputFocus: boolean = false;
   private inputSession: ComposerInputSession = new ComposerInputSession();
   @State private inputGeneration: number = 0;
@@ -64,6 +79,15 @@ export struct ChatWorkspace {
   private initialEmoji: string = '';
   @State private reactionId: string = '';
   @State private targetMessage: string = '';
+  @State private gallery: string[] = [];
+  @State private galleryIndex: number = 0;
+  private thumbnails: ChatHostThumbnailQueue | null = null;
+  @State private topicSearch: string = '';
+  @State private topicScope: number = 1;
+  @State private showMentionNotice: boolean = true;
+  @State private firstUnreadId: string = '';
+  @State private atLatest: boolean = true;
+  @State private scrollToLatestRevision: number = 0;
   @State private stoppingTopic: boolean = false;
   private locatingMention: boolean = false;
   private visibleMessages: string[] = [];
@@ -111,6 +135,7 @@ export struct ChatWorkspace {
         this.inputGeneration = this.inputSession.advance();
       }
       this.applyDraft(next);
+      sent.attachments.forEach((block: ChatBlock): void => { this.imageUris.delete(block.mediaId ?? ''); });
     }
   }
   private lastMembers?: ChatMember[];
@@ -134,23 +159,181 @@ export struct ChatWorkspace {
       if (this.draftKey) this.drafts.write(this.draftKey, this.draftContent());
       this.readGeneration++; this.reading = false;
       this.draftKey = next; this.applyDraft(this.drafts.read(next));
-      this.cancelMentionRead(); this.visibleMessages = [];
+      this.cancelMentionRead(); this.visibleMessages = []; this.atLatest = true;
+      const read = page?.snapshot.reads?.find((row: ChatRead): boolean => row.thread_key === (page?.threadRootId || 'main'));
+      this.firstUnreadId = read && read.read_seq !== '0' ? page?.messages.find((message: ChatMessage): boolean =>
+        !message.deleted && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
+      this.gallery = []; this.thumbnails?.reset(); this.showMentionNotice = true;
       this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.targetMessage = '';
-      if (!this.store?.me) { this.drafts.clear(); this.positions.clear(); }
+      if (!this.store?.me) { this.drafts.clear(); this.positions.clear(); this.imageUris.clear(); }
     }
     this.syncCooldown();
     this.version++;
   }
-  aboutToAppear(): void { this.alive = true; this.off = this.store?.onChanged((): void => this.sync()) ?? null; this.sync(); }
-  aboutToDisappear(): void { clearTimeout(this.cooldownTimer); this.readGeneration++; this.reading = false; this.cancelMentionRead(); this.alive = false; this.off?.(); this.off = null; }
+  aboutToAppear(): void {
+    this.registerPaneBack((): boolean => this.handlePaneBack());
+    this.alive = true;
+    const store = this.store;
+    if (store) this.thumbnails = new ChatHostThumbnailQueue((room: string, id: string): Promise<string> => store.imageSource(room, id),
+      (): boolean => this.alive && this.foreground && this.store === store);
+    this.off = store?.onChanged((): void => this.sync()) ?? null;
+    this.sync();
+  }
+  aboutToDisappear(): void { this.thumbnails?.release(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.readGeneration++; this.reading = false; this.cancelMentionRead(); this.alive = false; this.off?.(); this.off = null; }
+  private closeMenu(): void {
+    if (this.menu === 'topics') this.store?.closeTopics();
+    this.menu = '';
+  }
+
+  private handlePaneBack(): boolean {
+    if (this.gallery.length) { this.gallery = []; return true; }
+    if (this.detailsId) { this.detailsId = ''; return true; }
+    if (this.attachmentMenu) { this.attachmentMenu = false; return true; }
+    if (this.menu) { this.closeMenu(); return true; }
+    const store = this.store;
+    const page = store?.page;
+    if (!store || !page?.threadRootId) return false;
+    const anchor = page.threadRootId;
+    void this.run(async (): Promise<void> => {
+      await store.open(page.snapshot.room.id);
+      if (store.page?.snapshot.room.id === page.snapshot.room.id && !store.page.threadRootId) this.targetMessage = anchor;
+    });
+    return true;
+  }
+
+  private openMenu(menu: string): void {
+    this.closeMenu();
+    this.menu = menu;
+    this.topicSearch = '';
+    void this.run(async (): Promise<void> => {
+      if (menu === 'topics') await this.store?.loadTopics();
+      else await this.store?.loadMentions();
+    });
+  }
+
+  private groupMark(): HomeGroupRow {
+    const row = new HomeGroupRow();
+    const snapshot = this.store?.page?.snapshot;
+    row.title = snapshot?.room.name ?? '';
+    const avatar = snapshot?.room.avatar ?? '';
+    row.picture = /^https:\/\//i.test(avatar) ? avatar : '';
+    row.members = (snapshot?.members ?? []).filter((member: ChatMember): boolean => member.state === 'joined')
+      .map((member: ChatMember): TeammateRosterEntry => {
+        const entry = new TeammateRosterEntry();
+        entry.name = member.nickname || member.name;
+        entry.avatarFallback = Array.from(entry.name)[0] ?? '';
+        return entry;
+      });
+    return row;
+  }
+
+  @Builder
+  headerLeading() {
+    UiIconButton({ glyph: this.conversationOnly && !this.store?.page?.threadRootId ? $r('sys.symbol.open_sidebar') : $r('sys.symbol.chevron_left'),
+      label: this.conversationOnly && !this.store?.page?.threadRootId ? this.copy('v134_pane_list_expand') : chatStrings(this.locale).back, floating: true,
+      onAction: (): void => { if (!this.handlePaneBack()) this.onBack(); } })
+  }
+
+  @Builder
+  headerTitle() {
+    Row({ space: UI_SPACE_INLINE }) {
+      if (this.store?.page?.snapshot.room.kind === 'group') {
+        BotGroupDuoAvatar({ group: this.groupMark(), diameter: GROUP_HEADER_AVATAR_SIZE })
+      }
+      Column({ space: UI_SPACE_TIGHT }) {
+        Text(this.store?.page?.snapshot.room.name ?? '').fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.store?.page?.snapshot.room.kind === 'group') {
+          Text(harmonyV12String(getContext(this), 'g1_member_count', String(this.groupMark().members.length)))
+            .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).maxLines(1)
+        }
+      }.alignItems(HorizontalAlign.Start)
+    }.onClick((): void => { if (this.store?.page?.snapshot.room.kind === 'group') this.onSettings(this.store); })
+  }
+
+  @Builder
+  headerTrailing() {
+    if (this.store?.page?.snapshot.room.kind === 'group') {
+      if (this.store.capability('personalMask')) {
+        Stack({ alignContent: Alignment.TopEnd }) {
+        UiIconButton({ glyph: $r('sys.symbol.at'), label: chatActionStrings(this.locale).mentions, floating: true,
+          onAction: (): void => this.openMenu('mentions') })
+        if (this.store.unreadMentionCount() || this.store.summaries.find((row: ChatConversationSummary): boolean => row.roomId === this.store?.page?.snapshot.room.id)?.mentioned) {
+          Circle().width(GROUP_HEADER_NOTIFICATION_DOT).height(GROUP_HEADER_NOTIFICATION_DOT)
+            .fill($r('app.color.accent')).margin(UI_SPACE_TIGHT).hitTestBehavior(HitTestMode.None)
+        }
+        }
+      }
+      Stack({ alignContent: Alignment.TopEnd }) {
+      UiIconButton({ glyph: $r('sys.symbol.message'), label: chatActionStrings(this.locale).topics,
+        floating: true, onAction: (): void => this.openMenu('topics') })
+      if (this.store.unreadTopics().length) {
+        Circle().width(GROUP_HEADER_NOTIFICATION_DOT).height(GROUP_HEADER_NOTIFICATION_DOT)
+          .fill($r('app.color.accent')).margin(UI_SPACE_TIGHT).hitTestBehavior(HitTestMode.None)
+      }
+      }
+      UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: chatStrings(this.locale).settings, floating: true,
+        onAction: (): void => { if (this.store) this.onSettings(this.store); } })
+    }
+  }
+
+  private panelRows(): ChatMessage[] {
+    if (this.menu !== 'topics') return this.store?.mentionMessages ?? [];
+    const rows = (this.store?.topicRoots ?? []).filter((row: ChatMessage): boolean => this.topicScope === 1 ||
+      this.store?.topicRelevant(row) === true);
+    const query = this.topicSearch.trim().toLocaleLowerCase();
+    return query ? rows.filter((message: ChatMessage): boolean => this.panelText(message).toLocaleLowerCase().includes(query)) : rows;
+  }
+
+  @Builder
+  panelHeaderAction() {
+    if (this.menu === 'mentions' && this.version >= 0 && this.store?.unreadMentionCount()) {
+      UiActionButton({ label: $r('app.string.g1_mark_mentions_read'), compact: true,
+        onAction: (): void => { void this.run(async (): Promise<void> => { await this.store?.markLoadedMentionsRead(util.generateRandomUUID()); }); } })
+    }
+  }
+
+  @Builder
+  panelContent() {
+    Column({ space: UI_SPACE_INLINE }) {
+      if (this.menu === 'topics' && this.store?.activityError) {
+        UiInlineError({ message: this.errorText(this.store.activityError) })
+      }
+      if (this.menu === 'topics') {
+        ChatSegmented({ labels: [this.copy('g1_thread_related'), this.copy('g1_thread_all')], selected: this.topicScope,
+          onSelect: (index: number): void => { this.topicScope = index; } }).constraintSize({ maxWidth: 360 })
+        Search({ value: this.topicSearch, placeholder: $r('app.string.g1_search_topics') })
+          .onChange((value: string): void => { this.topicSearch = value; })
+      }
+      UiCard({ inset: 0 }) {
+        ForEach(this.panelRows(), (message: ChatMessage) => {
+          UiListRow({ label: this.memberName(message.authorId, message.author.name), detail: this.panelText(message), showChevron: true,
+            leadingDot: this.store?.mentionUnread(message.id) ? $r('app.color.accent') : undefined, onRowClick: (): void => {
+            if (this.menu === 'mentions') { void this.run((): Promise<void> => this.selectMention(message)); return; }
+            const store = this.store;
+            if (!store?.page) return;
+            const room = store.page.snapshot.room.id;
+            this.closeMenu();
+            void this.run((): Promise<void> => store.open(room, message.id));
+          } })
+        }, (message: ChatMessage): string => message.id + ':' + this.panelText(message))
+      }
+      if (this.menu === 'topics' && this.store?.topicBefore) {
+        UiActionButton({ label: chatStrings(this.locale).older, compact: true,
+          onAction: (): void => { void this.run(async (): Promise<void> => { await this.store?.loadTopics(true); }); } })
+      }
+    }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+  }
+
   private async run(action: () => Promise<void>): Promise<void> {
     try { await action(); this.error = ''; } catch (e) { this.error = e instanceof Error ? e.message : 'CHAT_UNAVAILABLE'; }
   }
-  private async pick(images: boolean): Promise<void> {
+  private async pick(source: ChatAttachmentSource): Promise<void> {
     const picker = this.attachmentPicker, page = this.store?.page; if (!picker || !page || this.picking) return;
-    const key = this.draftKey; this.picking = true;
+    const key = this.draftKey; this.attachmentMenu = false; this.picking = true;
     await this.run(async (): Promise<void> => {
-      await picker.pick(page.snapshot.room.id, images, 20 - this.attachments.length, (block: ChatBlock): void => {
+      await picker.pick(page.snapshot.room.id, source, 20 - this.attachments.length, (block: ChatBlock, imageUri: string): void => {
+        if (imageUri) this.imageUris.set(block.mediaId ?? '', imageUri);
         if (key === this.draftKey) this.attachments = this.attachments.concat([block]);
         else { const draft = this.drafts.read(key); draft.attachments.push(block); this.drafts.write(key, draft); }
       });
@@ -205,6 +388,17 @@ export struct ChatWorkspace {
     tick();
   }
 
+  private async deleteMessage(message: ChatMessage): Promise<void> {
+    const store = this.store, page = store?.page;
+    if (!store || !page) return;
+    const confirmed = await uiConfirm(this.getUIContext(), uiConfirmCopy(this.copy('g1_delete_message_title'),
+      this.copy('g1_delete_message_body'), this.copy('g1_delete_message'), chatActionStrings(this.locale).cancel, true));
+    if (!confirmed || this.store !== store || store.page?.snapshot.room.id !== page.snapshot.room.id) return;
+    await this.run(async (): Promise<void> => {
+      await store.manage('deleteMessage', { 'messageId': message.id }, util.generateRandomUUID());
+    });
+  }
+
   private toggleLock(message: ChatMessage): void {
     const input: Record<string, Object | null> = { 'messageId': message.id, 'locked': !message.locked };
     this.run(async (): Promise<void> => { await this.store?.manage('lockTopic', input, util.generateRandomUUID()); });
@@ -235,6 +429,7 @@ export struct ChatWorkspace {
   }
   private async viewport(ids: string[], atEnd: boolean, first: number): Promise<void> {
     this.visibleMessages = ids;
+    this.atLatest = atEnd;
     this.updateMentionRead();
     if (this.draftKey) this.positions.set(this.draftKey, first);
     if (this.targetMessage && !ids.includes(this.targetMessage) && atEnd) this.targetMessage = '';
@@ -267,14 +462,42 @@ export struct ChatWorkspace {
     }
   }
 
+  @State private attachmentMenu: boolean = false;
+  private imageUris: Map<string, string> = new Map();
+
+  private draftImages(): ComposerImage[] {
+    return this.attachments.filter((block: ChatBlock): boolean => this.imageUris.has(block.mediaId ?? ''))
+      .map((block: ChatBlock): ComposerImage => {
+        const image = new ComposerImage();
+        image.localId = block.mediaId ?? '';
+        image.uri = this.imageUris.get(image.localId) ?? '';
+        image.name = block.caption ?? '';
+        image.status = 'ready';
+        return image;
+      });
+  }
+
+  private draftFiles(): ComposerFile[] {
+    return this.attachments.filter((block: ChatBlock): boolean => !this.imageUris.has(block.mediaId ?? ''))
+      .map((block: ChatBlock): ComposerFile => {
+        const file = new ComposerFile();
+        file.localId = block.mediaId ?? '';
+        file.name = block.caption ?? '';
+        file.status = 'ready';
+        return file;
+      });
+  }
+
+  private removeAttachment(id: string): void {
+    this.attachments = this.attachments.filter((block: ChatBlock): boolean => block.mediaId !== id);
+    this.imageUris.delete(id);
+  }
+
   @Builder
-  attachmentChip(name: string, remove: () => void) {
-    Row() {
-      Text(name).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 200 }).padding({ left: UI_SPACE_GROUP })
-      UiIconButton({ glyph: $r('sys.symbol.xmark'), label: uiAccessibleString(this.getUIContext(), $r('app.string.vh_remove')) + ' ' + name,
-        onAction: remove })
-    }.constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CAPSULE)
+  attachmentActions() {
+    ComposerAttachmentActions({ actionEnabled: !this.picking && this.attachments.length < 20,
+      onPhotos: (): void => { void this.pick('photos'); }, onCamera: (): void => { void this.pick('camera'); },
+      onFiles: (): void => { void this.pick('files'); } })
   }
 
   private detailsReactions(_version: number): ChatReaction[] {
@@ -296,25 +519,7 @@ export struct ChatWorkspace {
   workspaceContent() {
     Column({ space: UI_SPACE_INLINE }) {
       if (this.version >= 0 && this.store?.page) {
-        // Conversation header: one row, icon actions on the right.
-        Row() {
-          ChatIconButton({ symbol: $r('sys.symbol.chevron_left'), label: chatStrings(this.locale).back, onTap: this.onBack })
-          Column() { UiPanelHeading({ heading: this.store.page.snapshot.room.name }) }.layoutWeight(1)
-          ChatIconButton({ symbol: $r('sys.symbol.arrow_clockwise'), label: chatStrings(this.locale).refresh, onTap: (): void => { this.refreshNow(); } })
-          if (this.store.page.snapshot.room.kind === 'group') {
-            ChatIconButton({ symbol: $r('sys.symbol.gearshape'), label: chatStrings(this.locale).settings, onTap: (): void => { if (this.store) this.onSettings(this.store); } })
-
-          }
-        }.width('100%').alignItems(VerticalAlign.Center)
-        if (this.store.page.snapshot.room.kind === 'group') {
-          Flex({ wrap: FlexWrap.Wrap }) {
-            ChatTextButton({ label: chatActionStrings(this.locale).topics, onTap: (): void => { this.menu = this.menu === 'topics' ? '' : 'topics'; if (!this.menu) { this.store?.closeTopics(); return; } this.run(async (): Promise<void> => { await this.store?.loadTopics(); }); } })
-            if (this.store.capability('personalMask')) {
-              ChatTextButton({ label: chatActionStrings(this.locale).mentions, onTap: (): void => { this.store?.closeTopics(); this.menu = this.menu === 'mentions' ? '' : 'mentions'; if (!this.menu) return; this.run(async (): Promise<void> => { await this.store?.loadMentions(); }); } })
-            }
-          }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
-        }
-
+        TaskCenteredHeader({ leading: this.headerLeading, title: this.headerTitle, trailing: this.headerTrailing })
       } else if (this.showConversationList()) {
         Row() {
           Column() { this.listLeading() }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -327,51 +532,24 @@ export struct ChatWorkspace {
       if (this.error || this.store?.error) {
         UiInlineError({ message: this.errorText(this.error || this.store?.error || ''),
           actionLabel: chatStrings(this.locale).retry,
-          onAction: this.conversationOnly && !this.store?.page && !this.store?.loading ? this.onRetryOpen : undefined })
+          onAction: this.store?.loading ? undefined : this.store?.page ? (): void => this.refreshNow() : this.onRetryOpen })
       }
       if (this.version >= 0 && this.store?.loading) { LoadingProgress().width(32).height(32) }
       if (this.version >= 0 && this.store?.page) {
-        if (this.store.page.verified === false) { Text(chatActionStrings(this.locale).offline).fontColor($r('app.color.warn')) }
-        if (this.menu === 'topics' && this.store.activityError) {
-          UiInlineError({ message: this.errorText(this.store.activityError) })
-        }
-        if (this.menu === 'topics' || this.menu === 'mentions') {
-          List() {
-            ForEach(this.menu === 'topics' ? this.store.topicRoots : this.store.mentionMessages, (m: ChatMessage) => {
-              ListItem() {
-                ChatTextButton({ label: this.panelText(m), onTap: (): void => {
-                  this.run(async (): Promise<void> => {
-                    if (this.menu === 'topics') await this.store?.open(this.store.page?.snapshot.room.id ?? '', m.id);
-                    else return this.selectMention(m);
-                    this.menu = '';
-                  });
-                } })
-              }
-            }, (m: ChatMessage): string => m.id + ':' + this.panelText(m))
-            if (this.menu === 'topics' && this.store.topicBefore) {
-              ListItem() {
-                Row() {
-                  UiActionButton({ label: chatStrings(this.locale).older, compact: true,
-                    onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadTopics(true); }); } })
-                }.width('100%').justifyContent(FlexAlign.Center)
-              }
-            }
-          }.constraintSize({ maxHeight: 220 }).width('100%')
-        }
         if (this.store.page.threadRootId) {
           if (this.store.capability('groupSingleSpeaker') && this.store.page.verified !== false) {
             ChatTextButton({ label: this.copy('v161_stop_topic'), enable: !this.stoppingTopic,
               onTap: (): void => { this.run(async (): Promise<void> => this.stopTopic()); } })
           }
-          UiActionButton({ label: chatStrings(this.locale).main, onAction: (): void => {
-            const id = this.store?.page?.snapshot.room.id; if (id) this.run(async (): Promise<void> => { await this.store?.open(id); });
-          } })
+
         }
         if (this.store.page.before) {
           UiActionButton({ label: chatStrings(this.locale).older, compact: true,
             onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
         }
-        ChatTimeline({ members: this.store.page.snapshot.members, memberRevision: this.memberRevision,
+        Stack({ alignContent: Alignment.BottomEnd }) {
+        ChatTimeline({ roomId: this.store.page.snapshot.room.id, foreground: this.foreground, thumbnailQueue: this.thumbnails,
+          onGallery: (ids: string[], index: number): void => { this.galleryIndex = index; this.gallery = ids; }, firstUnreadId: this.firstUnreadId, scrollToLatestRevision: this.scrollToLatestRevision, members: this.store.page.snapshot.members, memberRevision: this.memberRevision,
           canReact: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.timelineMessages(), labels: chatStrings(this.locale), locale: this.locale,
           interactive: this.store.page.snapshot.room.kind !== 'direct', allowTopics: this.store.page.snapshot.room.kind === 'group', initialIndex: this.positions.get(this.draftKey) ?? 0, targetMessage: this.targetMessage,
@@ -384,8 +562,11 @@ export struct ChatWorkspace {
           },
           onUserScroll: (): boolean => this.store?.resumeRoomReading() ?? false,
           onViewport: (ids: string[], atEnd: boolean, first: number): void => { this.viewport(ids, atEnd, first); },
+          onLocateQuote: (id: string): void => { this.targetMessage = id; },
           onQuote: (message: ChatMessage): void => { this.quoteRevision++; this.quoteId = message.id; },
           onAddReaction: (message: ChatMessage): void => { this.reactionId = message.id; },
+          canDelete: (message: ChatMessage): boolean => this.store?.canDeleteMessage(message) === true,
+          onDelete: (message: ChatMessage): void => { void this.deleteMessage(message); },
           canLock: (message: ChatMessage): boolean => this.store?.canLock(message) === true,
           toggleLock: (message: ChatMessage): void => this.toggleLock(message),
           onTopic: (message: ChatMessage): void => { const id = this.store?.page?.snapshot.room.id; if (id) this.run(async (): Promise<void> => { await this.store?.open(id, message.threadRootId || message.id); }); },
@@ -393,7 +574,39 @@ export struct ChatWorkspace {
           onMedia: (id: string): void => { const room = this.store?.page?.snapshot.room.id; if (room) this.onMedia(room, id); },
           onDetails: (id: string, emoji: string): void => { this.initialEmoji = emoji; this.detailsId = id; },
           onReact: (message: ChatMessage, reaction: ChatReaction): void => this.toggleReaction(message.id, reaction),
-        }).layoutWeight(1)
+        })
+        Column({ space: UI_SPACE_INLINE }) {
+        if (!this.atLatest) {
+          UiIconButton({ glyph: $r('sys.symbol.chevron_down'), label: this.copy('g1_jump_latest'), floating: true,
+            onAction: (): void => { this.targetMessage = ''; this.scrollToLatestRevision++; } })
+        }
+        if (this.showMentionNotice && this.store.unreadMentionCount()) {
+          Row({ space: UI_SPACE_INLINE }) {
+            UiActionButton({ label: chatActionStrings(this.locale).mentions + ' · ' + String(this.store.unreadMentionCount()), compact: true,
+              onAction: (): void => {
+                const message = this.store?.mentionMessages.find((item: ChatMessage): boolean => this.store?.mentionUnread(item.id) === true);
+                if (message) { this.menu = 'mentions'; void this.run((): Promise<void> => this.selectMention(message)); }
+              } })
+            UiIconButton({ glyph: $r('sys.symbol.xmark'), label: chatActionStrings(this.locale).cancel,
+              onAction: (): void => { this.showMentionNotice = false; } })
+          }.attributeModifier(new FloatingGlass())
+        }
+        if (this.store.unreadTopics().length) {
+          UiActionButton({ label: harmonyV12String(getContext(this), 'g1_topics_with_replies', String(this.store.unreadTopics().length)),
+            compact: true, onAction: (): void => {
+              const store = this.store;
+              const unread = store?.unreadTopics() ?? [];
+              if (unread.length === 1 && store?.page) {
+                const room = store.page.snapshot.room.id;
+                void this.run((): Promise<void> => store.open(room, unread[0].id));
+              } else {
+                this.topicScope = 0;
+                this.openMenu('topics');
+              }
+            } }).attributeModifier(new FloatingGlass())
+        }
+        }.alignItems(HorizontalAlign.End).margin(UI_SPACE_GROUP)
+        }.layoutWeight(1).width('100%')
         if (this.store.threadRoot()?.locked) {
           Text($r('app.string.link162_topicLocked')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
           if (this.store.canLock(this.store.threadRoot()!)) {
@@ -417,24 +630,16 @@ export struct ChatWorkspace {
             Text(`${chatActionStrings(this.locale).quote}: ${this.store.page.messages.find((m: ChatMessage): boolean => m.id === this.quoteId)?.author.name ?? ''}`)
               .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             UiIconButton({ glyph: $r('sys.symbol.xmark'), label: chatActionStrings(this.locale).cancel, onAction: (): void => { this.quoteRevision++; this.quoteId = ''; } })
-          }.width('100%')
+          }.width('100%').attributeModifier(new FloatingGlass())
         }
         if (this.menu === 'members') {
           Scroll() { Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach(this.store.page.snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined'), (m: ChatMember) => { UiActionButton({ label: `@${this.memberName(m.id, m.name)}`, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(m.id)) this.mentions = this.mentions.concat([m.id]); this.draft += `@${this.memberName(m.id, m.name)} `; this.menu = ''; } }) }, (m: ChatMember): string => m.id)
+            ForEach(this.store.page.snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined' && this.memberName(m.id, m.name).toLocaleLowerCase().includes((chatMentionQuery(this.draft) ?? '').toLocaleLowerCase())), (m: ChatMember) => { UiActionButton({ label: `@${this.memberName(m.id, m.name)}`, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(m.id)) this.mentions = this.mentions.concat([m.id]); this.draft = chatInsertMention(this.draft, '@' + this.memberName(m.id, m.name)); this.menu = ''; } }) }, (m: ChatMember): string => m.id)
             if (this.store.capability('groupMentionAudiences') && this.store.page.snapshot.room.kind === 'group' && (this.store.page.snapshot.room.allow_member_mention_all || chatManager(this.store.page.snapshot, this.store.me?.actor.id ?? ''))) {
-              UiActionButton({ label: chatActionStrings(this.locale).mentionAll, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; this.mentionAll = true; this.draft += `${chatActionStrings(this.locale).mentionAll} `; this.menu = ''; } })
+              UiActionButton({ label: chatActionStrings(this.locale).mentionAll, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; this.mentionAll = true; this.draft = chatInsertMention(this.draft, chatActionStrings(this.locale).mentionAll); this.menu = ''; } })
             }
-          } }.constraintSize({ maxHeight: 160 })
+          } }.constraintSize({ maxHeight: 160 }).attributeModifier(new FloatingGlass())
         }
-        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(UI_SPACE_TIGHT), cross: LengthMetrics.vp(UI_SPACE_TIGHT) } }) {
-          ForEach(this.attachments, (block: ChatBlock) => { this.attachmentChip(block.caption ?? '', (): void => { this.attachments = this.attachments.filter((b: ChatBlock): boolean => b.mediaId !== block.mediaId); }) }, (block: ChatBlock): string => block.mediaId ?? '')
-          if (this.attachmentPicker) {
-            UiIconButton({ glyph: $r('sys.symbol.picture'), label: chatActionStrings(this.locale).photos, actionEnabled: !this.picking && this.attachments.length < 20, onAction: (): void => { this.pick(true); } })
-            UiIconButton({ glyph: $r('sys.symbol.doc'), label: chatActionStrings(this.locale).files, actionEnabled: !this.picking && this.attachments.length < 20, onAction: (): void => { this.pick(false); } })
-          }
-          UiIconButton({ glyph: $r('sys.symbol.at'), label: chatActionStrings(this.locale).members, onAction: (): void => { this.menu = this.menu === 'members' ? '' : 'members'; } })
-        }.width('100%')
         ForEach(this.store.pending.filter((p: ChatPending): boolean => p.roomId === this.store?.page?.snapshot.room.id), (p: ChatPending) => {
           Row({ space: UI_SPACE_INLINE }) {
             Text(p.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, p.state)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
@@ -443,23 +648,31 @@ export struct ChatWorkspace {
             }
           }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
         }, (p: ChatPending): string => p.body.operationId)
-        Row({ space: UI_SPACE_INLINE }) {
-          ForEach([this.inputGeneration], (generation: number) => {
-            TextInput({ text: this.draft, placeholder: chatStrings(this.locale).message }).layoutWeight(1).fontColor($r('app.color.text_primary'))
-              .id('ChatWorkspace-input')
-              .onFocus((): void => { this.inputFocused = true; })
-              .onBlur((): void => { if (this.inputSession.accepts(generation)) this.inputFocused = false; })
-              .onAppear((): void => {
-                if (!this.restoreInputFocus) return;
-                this.restoreInputFocus = false;
-                focusControl.requestFocus('ChatWorkspace-input');
-              })
-              .onChange((value: string): void => { if (!this.inputSession.accepts(generation)) return; this.draftRevision++; this.draft = value; })
-          }, (generation: number): string => String(generation))
-          UiActionButton({ label: chatStrings(this.locale).send, kind: UiActionKind.Primary,
-            actionEnabled: !this.remaining && !this.sending && !this.picking && (!!this.draft.trim() || !!this.attachments.length),
-            onAction: (): void => { this.send(); } })
-        }.width('100%')
+        ConversationComposer({ input: this.draft, inputId: 'ChatWorkspace-input', focused: this.inputFocused,
+          inputGeneration: this.inputGeneration, acceptsInput: (generation: number): boolean => this.inputSession.accepts(generation),
+          images: this.draftImages(), files: this.draftFiles(), sending: this.sending, floatingGlass: true,
+          showAddButton: this.attachmentPicker !== null, showStreamingStatus: false, placeholder: this.store.page.threadRootId ? this.copy('g1_thread_reply') : this.copy('g1_group_draft'),
+          hasContent: !!this.draft.trim() || this.attachments.length > 0,
+          canSend: !this.remaining && !this.sending && !this.picking && (!!this.draft.trim() || this.attachments.length > 0),
+          onInputChange: (text: string): void => {
+            this.draftRevision++; this.draft = text;
+            if (chatMentionQuery(text) !== undefined) this.menu = 'members';
+            else if (this.menu === 'members') this.menu = '';
+          },
+          onFocusChange: (focused: boolean): void => { this.inputFocused = focused; },
+          onInputReady: (): void => {
+            if (!this.restoreInputFocus) return;
+            this.restoreInputFocus = false;
+            focusControl.requestFocus('ChatWorkspace-input');
+          },
+          mentionLabel: chatActionStrings(this.locale).members,
+          onMention: (): void => {
+            if (chatMentionQuery(this.draft) === undefined) this.draft = chatInsertMention(this.draft, '@').trimEnd();
+            this.draftRevision++; this.menu = 'members'; focusControl.requestFocus('ChatWorkspace-input');
+          },
+          onAdd: (): void => { this.closeMenu(); this.attachmentMenu = true; }, onSend: (): void => { void this.send(); },
+          onRemoveImage: (id: string): void => this.removeAttachment(id), onRemoveFile: (id: string): void => this.removeAttachment(id) })
+          .bindSheet($$this.attachmentMenu, this.attachmentActions(), uiSheetOptions('', (): void => { this.attachmentMenu = false; }))
         }
       } else if (this.showConversationList()) {
         if (this.menu === 'join' && this.invitation) {
@@ -476,12 +689,23 @@ export struct ChatWorkspace {
         }
         .onRefreshing((): void => { void this.pullRefresh(); }).layoutWeight(1).width('100%')
       }
-    }.width('100%').height('100%').padding(this.version >= 0 && !!this.store?.page ? UI_SPACE_GROUP : 0).backgroundColor(Color.Transparent)
+    }.width('100%').height('100%').constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
+      .backgroundColor(this.store?.page ? $r('app.color.task_detail_surface') : Color.Transparent)
   }
 
   build() {
     Stack() {
       this.workspaceContent()
+      if (this.gallery.length && this.store?.page) {
+        ChatImageGallery({ references: this.gallery, initialIndex: this.galleryIndex,
+          load: (id: string): Promise<string> => this.store!.imageSource(this.store!.page!.snapshot.room.id, id),
+          onClose: (): void => { this.gallery = []; } })
+      }
+      if (this.menu === 'topics' || this.menu === 'mentions') {
+        UiPaneSheet({ heading: this.menu === 'topics' ? chatActionStrings(this.locale).topics : chatActionStrings(this.locale).mentions,
+          detent: UiPaneSheetDetent.Medium, canExpand: true, headerAction: this.panelHeaderAction, content: this.panelContent,
+          onRequestClose: (): void => this.closeMenu() })
+      }
       if (this.version >= 0 && this.detailsId && this.store?.page) {
         ChatReactionSheet({
           messageId: this.detailsId, reactions: this.detailsReactions(this.version),

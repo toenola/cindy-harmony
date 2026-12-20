@@ -50,6 +50,10 @@ export class ChatServerApi {
     const body: Record<string, Object> = { 'operationId': 'mention:' + chatId(id), 'messageIds': [id] };
     await this.request(this.room(room) + '/mentions/read', 'POST', body);
   }
+  async readMentions(room: string, ids: string[], operationId: string): Promise<void> {
+    const body: Record<string, Object> = { 'operationId': operationId, 'messageIds': ids.map(chatId) };
+    await this.request(this.room(room) + '/mentions/read', 'POST', body);
+  }
   async mentions(room: string, before: string = '', history: boolean = false, scoped: boolean = true): Promise<ChatMentionsPage> {
     const scope = scoped ? (history ? '&scope=personal-history' : '&scope=personal-unread') : '';
     return await this.request(`${this.room(room)}/mentions?limit=100${scope}${before ? `&before=${chatCursor(before)}` : ''}`, 'GET') as ChatMentionsPage;

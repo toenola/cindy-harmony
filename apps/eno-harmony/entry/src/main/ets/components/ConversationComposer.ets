@@ -119,6 +119,8 @@ export struct ConversationComposer {
   onComposingChange: (composing: boolean, preview?: string) => void = (_composing: boolean): void => {};
   onFocusChange: (focused: boolean) => void = () => {};
   onAdd: () => void = () => {};
+  onMention?: () => void;
+  @Prop mentionLabel: string = '';
   onPermission: () => void = () => {};
   onAgent: () => void = () => {};
   onModel: () => void = () => {};
@@ -1118,6 +1120,10 @@ export struct ConversationComposer {
               }.layoutWeight(1)
             }
             this.fullScreenButton()
+            if (this.onMention) {
+              UiIconButton({ glyph: $r('sys.symbol.at'), label: this.mentionLabel,
+                onAction: (): void => { this.onMention?.(); } })
+            }
             this.composerVoiceButton()
             this.composerPrimaryButton()
           }
@@ -1149,6 +1155,10 @@ export struct ConversationComposer {
             if (collapsedFullScreenVisible(this.voiceContentWidth,
               this.collapsedAdjacentButtons() + Number(this.toolbarReady && this.hasModelChip()))) {
               this.fullScreenButton()
+            }
+            if (this.onMention) {
+              UiIconButton({ glyph: $r('sys.symbol.at'), label: this.mentionLabel,
+                onAction: (): void => { this.onMention?.(); } })
             }
             this.composerVoiceButton()
             if (this.sending || this.streaming || this.canSend) {

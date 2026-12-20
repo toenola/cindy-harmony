@@ -1,3 +1,18 @@
+import { ChatImageGallery } from '../../components/chat/ChatImageGallery';
+import { TaskCenteredHeader } from '../TaskCenteredHeader';
+import { UiPaneSheet, UiPaneSheetDetent } from '../../components/common/UiPaneSheet';
+import { UiCard, UiListRow } from '../../components/common/UiList';
+import { BotGroupDuoAvatar } from '../../components/companions/BotGroupDuoAvatar';
+import { TeammateAvatar } from '../../components/TeammateAvatar';
+import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
+import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
+import { GROUP_HEADER_AVATAR_SIZE, GROUP_AVATAR_SIZE, GROUP_AUTHOR_GAP, GROUP_QUOTE_TRIGGER,
+  CHAT_SINGLE_PANE_MAX_WIDTH, GROUP_IMAGE_TILE_NARROW, GROUP_IMAGE_TILE_WIDE, GROUP_IMAGE_TILE_SINGLE } from '../../components/common/UiSurfaceTokens';
+import { UI_FONT_TITLE_S, UI_FONT_CAPTION, UI_RADIUS_CONTENT, UI_SPACE_SECTION, UI_SPACE_PAGE } from '../../components/UiKit';
+import { chatContinuesAuthor, chatInsertMention, chatMentionQuery } from '../../core/chat/ChatTimelinePresentation';
+import { FloatingGlass } from '../../components/common/UiSurfaceModifiers';
+import { ComposerAttachmentActions } from '../../components/ComposerAttachmentActions';
+import { uiSheetOptions } from '../../components/common/UiOverlay';
 import { ComposerInputSession } from '../../core/messages/ComposerInputSession';
 import { slowDuration } from '../../components/chat/ChatSlowmode';
 import { harmonyV12String } from '../../core/HarmonyStrings';
@@ -6,12 +21,10 @@ import { ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
 import { UiActionButton, UiActionKind, UiIconButton } from '../../components/common/UiActions';
 import { UiPanelHeading } from '../../components/common/UiNavigation';
 import { UiInlineError } from '../../components/common/UiStatus';
-import { uiAccessibleString } from '../../components/common/UiAccessibility';
 import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_TIGHT,
   UI_TOUCH_TARGET_MIN, UI_ICON_SIZE_STANDARD } from '../../components/UiKit';
-import { ComposerImage } from '../../components/ConversationComposer';
+import { ConversationComposer, ComposerImage } from '../../components/ConversationComposer';
 import { common } from '@kit.AbilityKit';
-import { LengthMetrics } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { ChatResourceStore, ChatHostMessage, ChatHostPending } from '../../core/chat/ChatResourceStore';
 import { ChatResource, ChatResourceBlock } from '../../core/chat/ChatResourceAdapter';
@@ -32,10 +45,11 @@ export struct ChatResourceWorkspace {
   @Prop @Watch('foregroundChanged') foreground: boolean = true;
   resolveHostMedia: ChatHostMediaResolver = async (_device: string, _reference: string, _thumbnail: boolean): Promise<string> => '';
   onHostMedia: ChatHostMediaOpen = (_device: string, _reference: string, _name: string, _mime: string): void => {};
+  registerPaneBack: (handler: (() => boolean) | undefined) => void = () => {};
   onBack: () => void = (): void => {};
   onSettings: (resource: ChatResource) => void = (_resource: ChatResource): void => {};
   @State private version: number = 0;
-  private inputFocused: boolean = false;
+  @State private inputFocused: boolean = false;
   private restoreInputFocus: boolean = false;
   private inputSession: ComposerInputSession = new ComposerInputSession();
   @State private inputGeneration: number = 0;
@@ -66,7 +80,7 @@ export struct ChatResourceWorkspace {
     tick();
   }
   aboutToAppear(): void {
-    this.alive = true;
+    this.alive = true; this.registerPaneBack((): boolean => this.handleBack());
     const store = this.store;
     this.media = new ChatHostThumbnailQueue(this.resolveHostMedia, (): boolean => this.alive && this.foreground && this.store === store && (store?.isActive() ?? false));
     this.off = this.store?.onChanged((): void => { this.version++; this.syncCooldown(); }) ?? null;
@@ -80,7 +94,7 @@ export struct ChatResourceWorkspace {
     this.imageQueue.onChanged = (rows: ComposerImage[]): void => { this.images = rows; };
     this.fileQueue.onChanged = (rows: ComposerFile[]): void => { this.files = rows; };
   }
-  aboutToDisappear(): void { clearTimeout(this.cooldownTimer); this.alive = false; this.media?.release(); this.media = null; this.off?.(); this.off = null; this.imageQueue.cancelPicking(); this.fileQueue.cancelPicking(); }
+  aboutToDisappear(): void { this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.alive = false; this.media?.release(); this.media = null; this.off?.(); this.off = null; this.imageQueue.cancelPicking(); this.fileQueue.cancelPicking(); }
   private attachmentsAllowed(): boolean { return this.store?.resource?.blocks.find((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')?.data['supportsAttachments'] === true; }
   private title(): string { const value = this.store?.resource?.blocks.find((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')?.data['name']; return typeof value === 'string' ? value : chatStrings(this.locale).groups; }
   private async toggleLock(message: ChatHostMessage): Promise<void> {
@@ -93,6 +107,7 @@ export struct ChatResourceWorkspace {
   private async send(): Promise<void> {
     const store = this.store; if (!store || this.sending || !this.imageQueue.allSettled() || !this.fileQueue.allSettled()) return;
     this.sending = true; const sent: ChatDraftText = { text: this.draft, revision: this.draftRevision };
+    const quote = this.quoteId;
     const attachments = this.fileQueue.readyFiles().slice();
     this.imageQueue.readyImages().forEach((image: RemoteImageRef): void => {
       const file = new RemoteSerializedAttachment(); file.id = util.generateRandomUUID(); file.name = image.originalName; file.path = image.url;
@@ -100,7 +115,7 @@ export struct ChatResourceWorkspace {
     });
     const imageIds = this.images.map((i: ComposerImage): string => i.localId), fileIds = this.files.map((f: ComposerFile): string => f.localId);
     try {
-      await store.send(sent.text, [], util.generateRandomUUID(), attachments, (): void => {
+      await store.send(sent.text, this.mentionIds.filter((id: string): boolean => this.groupMark().members.some((member: TeammateRosterEntry): boolean => member.id === id && sent.text.includes('@' + member.name))), util.generateRandomUUID(), attachments, (): void => {
         if (!this.alive || this.store !== store) return;
         const current: ChatDraftText = { text: this.draft, revision: this.draftRevision };
         if (current.revision === sent.revision && current.text === sent.text) {
@@ -109,75 +124,220 @@ export struct ChatResourceWorkspace {
         }
         this.draft = consumeChatDraftText(current, sent).text;
         this.imageQueue.removeSent(imageIds); this.fileQueue.removeSent(fileIds);
-      }); this.error = '';
+        if (this.quoteId === quote) this.quoteId = '';
+      }, quote); this.error = '';
     }
     catch (e) { this.error = e instanceof Error ? e.message : 'CHAT_UNAVAILABLE'; }
     finally { this.sending = false; }
   }
-  @Builder
-  attachmentChip(name: string, remove: () => void) {
-    Row() {
-      Text(name).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 200 }).padding({ left: UI_SPACE_GROUP })
-      UiIconButton({ glyph: $r('sys.symbol.xmark'), label: uiAccessibleString(this.getUIContext(), $r('app.string.vh_remove')) + ' ' + name,
-        actionEnabled: !this.sending, onAction: remove })
-    }.constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CAPSULE)
+  @State private gallery: string[] = [];
+  @State private galleryIndex: number = 0;
+  @State private wideTimeline: boolean = false;
+  @State private topicId: string = '';
+  @State private topicsOpen: boolean = false;
+  @State private quoteId: string = '';
+  @State private mentionOpen: boolean = false;
+  private mentionIds: string[] = [];
+
+  private listedMessages(): ChatHostMessage[] {
+    const rows = this.store?.messages ?? [];
+    return rows.filter((row: ChatHostMessage): boolean => this.topicId ? row.id === this.topicId || row.threadRootId === this.topicId : !row.threadRootId);
   }
-  build() {
-    Column({ space: UI_SPACE_INLINE }) {
-      Row() {
-        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: chatStrings(this.locale).back, onAction: this.onBack })
-        Column() { UiPanelHeading({ heading: this.title() }) }.layoutWeight(1)
-        UiIconButton({ glyph: $r('sys.symbol.arrow_clockwise'), label: chatStrings(this.locale).refresh,
-          onAction: (): void => { this.store?.refresh(); } })
-        if (this.version >= 0 && this.store?.resource) {
-          UiIconButton({ glyph: $r('sys.symbol.gearshape'), label: chatStrings(this.locale).settings,
-            onAction: (): void => { if (this.store?.resource) this.onSettings(this.store.resource); } })
+
+  private topics(): ChatHostMessage[] {
+    const rows = this.store?.messages ?? [];
+    const roots = new Set(rows.filter((row: ChatHostMessage): boolean => !!row.threadRootId).map((row: ChatHostMessage): string => row.threadRootId));
+    return rows.filter((row: ChatHostMessage): boolean => !row.threadRootId && !row.deleted && (!!row.replyCount || roots.has(row.id))).reverse();
+  }
+
+  private groupMark(): HomeGroupRow {
+    const row = new HomeGroupRow();
+    row.title = this.title();
+    const members = this.store?.groupData()?.['members'] as Record<string, Object>[] | undefined;
+    row.members = (members ?? []).map((member: Record<string, Object>): TeammateRosterEntry => {
+      const entry = new TeammateRosterEntry();
+      entry.id = String(member['botId'] ?? '');
+      entry.name = String(member['name'] ?? member['botName'] ?? '');
+      entry.avatarFallback = Array.from(entry.name)[0] ?? '';
+      return entry;
+    });
+    return row;
+  }
+
+  private avatar(message: ChatHostMessage): TeammateRosterEntry {
+    const entry = new TeammateRosterEntry();
+    entry.avatarFallback = Array.from(message.authorName)[0] ?? '';
+    return entry;
+  }
+
+  private continued(message: ChatHostMessage, previous?: ChatHostMessage): boolean {
+    if (!previous || previous.kind !== 'message' || message.kind !== 'message' || previous.isSelf !== message.isSelf) return false;
+    if (message.isSelf) return Math.floor(previous.createdAt / 60_000) === Math.floor(message.createdAt / 60_000);
+    return chatContinuesAuthor(previous.authorBotId || previous.authorName, message.authorBotId || message.authorName,
+      previous.createdAt, message.createdAt);
+  }
+
+  private mention(entry: TeammateRosterEntry): void {
+    if (!this.mentionIds.includes(entry.id)) this.mentionIds = this.mentionIds.concat([entry.id]);
+    this.draft = chatInsertMention(this.draft, '@' + entry.name);
+    this.draftRevision++;
+    this.mentionOpen = false;
+  }
+
+  private handleBack(): boolean {
+    if (this.gallery.length) { this.gallery = []; return true; }
+    if (this.attachmentMenu) { this.attachmentMenu = false; return true; }
+    if (this.topicsOpen) { this.topicsOpen = false; return true; }
+    if (this.mentionOpen) { this.mentionOpen = false; return true; }
+    if (this.topicId) { this.topicId = ''; return true; }
+    return false;
+  }
+
+  @Builder
+  headerLeading() {
+    UiIconButton({ glyph: this.topicId ? $r('sys.symbol.chevron_left') : $r('sys.symbol.open_sidebar'),
+      label: this.topicId ? chatStrings(this.locale).back : harmonyV12String(getContext(this), 'v134_pane_list_expand'), floating: true,
+      onAction: (): void => { if (!this.handleBack()) this.onBack(); } })
+  }
+
+  @Builder
+  headerTitle() {
+    Row({ space: UI_SPACE_INLINE }) {
+      BotGroupDuoAvatar({ group: this.groupMark(), diameter: GROUP_HEADER_AVATAR_SIZE })
+      Column({ space: UI_SPACE_TIGHT }) {
+        Text(this.title()).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(harmonyV12String(getContext(this), 'g1_member_count', String(this.groupMark().members.length)))
+          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).maxLines(1)
+      }.alignItems(HorizontalAlign.Start)
+    }.onClick((): void => { if (this.store?.resource) this.onSettings(this.store.resource); })
+  }
+
+  @Builder
+  headerTrailing() {
+    UiIconButton({ glyph: $r('sys.symbol.message'), label: chatActionStrings(this.locale).topics,
+      floating: true, onAction: (): void => { this.topicsOpen = true; } })
+    UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: chatStrings(this.locale).settings, floating: true,
+      actionEnabled: !!this.store?.resource, onAction: (): void => { if (this.store?.resource) this.onSettings(this.store.resource); } })
+  }
+
+  private openGallery(message: ChatHostMessage, id: string): void {
+    const images = this.imagesFor(message).filter((image: ChatHostAttachment): boolean => !!image.reference && !image.state);
+    this.galleryIndex = images.findIndex((image: ChatHostAttachment): boolean => image.id === id);
+    this.gallery = images.map((image: ChatHostAttachment): string => image.reference);
+  }
+
+  private imagesFor(message: ChatHostMessage): ChatHostAttachment[] {
+    return message.attachments.filter((attachment: ChatHostAttachment): boolean => attachment.category === 'image');
+  }
+
+  @Builder
+  imageStrip(message: ChatHostMessage) {
+    Scroll() {
+      Row({ space: UI_SPACE_TIGHT }) {
+        ForEach(this.imagesFor(message), (attachment: ChatHostAttachment) => {
+          ChatHostAttachmentRow({ attachment, deviceId: this.store?.adapter.deviceId ?? '', locale: this.locale,
+            tile: this.imagesFor(message).length === 1 ? GROUP_IMAGE_TILE_SINGLE : this.wideTimeline ? GROUP_IMAGE_TILE_WIDE : GROUP_IMAGE_TILE_NARROW,
+            foreground: this.foreground, queue: this.media,
+            onOpen: (): void => this.openGallery(message, attachment.id) })
+        }, (attachment: ChatHostAttachment): string => attachment.id)
+      }
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+  }
+
+  @Builder
+  topicContent() {
+    UiCard({ inset: 0 }) {
+      ForEach(this.topics(), (message: ChatHostMessage) => {
+        UiListRow({ label: message.authorName, detail: message.content, showChevron: true,
+          onRowClick: (): void => { this.topicsOpen = false; this.topicId = message.id; } })
+      }, (message: ChatHostMessage): string => message.id)
+    }
+  }
+
+  @Builder
+  messageMenu(message: ChatHostMessage) {
+    Menu() {
+      if (!message.deleted && message.kind === 'message') {
+        MenuItem({ content: chatActionStrings(this.locale).quote }).onClick((): void => { this.quoteId = message.id; })
+        if (!message.threadRootId && !!message.replyCount) {
+          MenuItem({ content: chatActionStrings(this.locale).topics }).onClick((): void => { this.topicId = message.id; })
         }
-      }.width('100%')
+      }
+      if (message.canLock && !message.deleted) {
+        MenuItem({ content: message.locked ? $r('app.string.link162_unlockTopic') : $r('app.string.link162_lockTopic') })
+          .onClick((): void => { void this.toggleLock(message); })
+      }
+    }
+  }
+
+  @State private attachmentMenu: boolean = false;
+
+  @Builder
+  attachmentActions() {
+    ComposerAttachmentActions({ onPhotos: (): void => { this.attachmentMenu = false; this.imageQueue.pickImages(); },
+      onCamera: (): void => { this.attachmentMenu = false; this.imageQueue.takePhoto(getContext(this) as common.UIAbilityContext); },
+      onFiles: (): void => { this.attachmentMenu = false; void this.fileQueue.pick(getContext(this) as common.UIAbilityContext); } })
+  }
+
+  build() {
+    Stack() {
+    Column({ space: UI_SPACE_INLINE }) {
+      TaskCenteredHeader({ leading: this.headerLeading, title: this.headerTitle, trailing: this.headerTrailing })
       if (this.version >= 0 && this.store?.loading && !this.store.resource) {
         LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
       } else if (this.error || this.store?.error) {
         UiInlineError({ message: chatErrorText(this.locale, this.error || this.store?.error || ''),
           actionLabel: chatStrings(this.locale).retry,
-          onAction: this.store && !this.store.resource ? (): void => { void this.store?.refresh(); } : undefined })
+          onAction: this.store ? (): void => { void this.store?.refresh(); } : undefined })
       }
-      List({ space: 12 }) {
-        ForEach(this.version >= 0 ? this.store?.messages.filter((m: ChatHostMessage): boolean => !m.threadRootId) ?? [] : [], (message: ChatHostMessage) => {
+      List() {
+        ForEach(this.version >= 0 ? this.listedMessages() : [], (message: ChatHostMessage, index: number) => {
           ListItem() {
+            Row({ space: GROUP_AUTHOR_GAP }) {
+            if (!message.isSelf && message.authorKind !== 'system') {
+              if (this.continued(message, this.listedMessages()[index - 1])) { Blank().width(GROUP_AVATAR_SIZE) }
+              else { TeammateAvatar({ teammate: this.avatar(message), diameter: GROUP_AVATAR_SIZE }) }
+            }
             Column({ space: UI_SPACE_INLINE }) {
-              Text(message.authorName).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+              if (!this.continued(message, this.listedMessages()[index - 1])) {
+                Row({ space: UI_SPACE_INLINE }) {
+                  if (!message.isSelf) { Text(message.authorName).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary')) }
+                  Text(new Intl.DateTimeFormat(this.locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(message.createdAt)))
+                    .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
+                }
+              }
               if (message.deleted || message.content) {
-                Text(message.deleted ? chatStrings(this.locale).removed : message.content).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
+                Text(message.deleted ? chatStrings(this.locale).removed : message.content).fontSize(UI_FONT_BODY)
+                  .fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
+                  .padding(message.isSelf ? UI_SPACE_GROUP : 0).borderRadius(UI_RADIUS_CONTENT)
+                  .backgroundColor(message.isSelf ? $r('app.color.bg_chip') : Color.Transparent)
+                  .bindContextMenu(this.messageMenu(message), ResponseType.LongPress, { preview: MenuPreviewMode.IMAGE })
+                  .bindContextMenu(this.messageMenu(message), ResponseType.RightClick)
+                  .parallelGesture(PanGesture({ direction: PanDirection.Left, distance: GROUP_QUOTE_TRIGGER })
+                    .onActionEnd((): void => { if (!message.deleted && message.kind === 'message' && !this.topicId) this.quoteId = message.id; }))
               }
               if (message.card && this.store && (message.card.kind === 'plan' || message.card.task || message.card.liveTask ||
                 message.card.liveTasks?.length || message.card.process?.startedTasks?.length)) {
                 HostMessageCards({ store: this.store, card: message.card, foreground: this.foreground, onTask: this.onTask })
               }
               if (message.locked) { Text($r('app.string.link162_lockedBadge')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')) }
-              if (message.canLock && !message.deleted) {
-                UiActionButton({ label: message.locked ? $r('app.string.link162_unlockTopic') : $r('app.string.link162_lockTopic'),
-                  compact: true, onAction: () => { void this.toggleLock(message); } })
+              if (!this.topicId && message.replyCount) {
+                UiActionButton({ label: chatStrings(this.locale).topic + ' · ' + String(message.replyCount), compact: true,
+                  onAction: (): void => { this.topicId = message.id; } })
               }
-              ForEach(message.attachments, (attachment: ChatHostAttachment) => {
+              if (this.imagesFor(message).length) { this.imageStrip(message) }
+              ForEach(message.attachments.filter((item: ChatHostAttachment): boolean => item.category !== 'image'), (attachment: ChatHostAttachment) => {
                 ChatHostAttachmentRow({ attachment, deviceId: this.store?.adapter.deviceId ?? '', locale: this.locale,
                   foreground: this.foreground, queue: this.media, onOpen: this.onHostMedia })
               }, (attachment: ChatHostAttachment): string => JSON.stringify([attachment.id, attachment.reference, attachment.state, attachment.category]))
-            }.width('100%').padding(UI_SPACE_GROUP).alignItems(HorizontalAlign.Start)
-          }.onVisibleAreaChange([0,0.5,1], (visible: boolean, ratio: number): void => { if (visible && ratio>=0.5) this.visibleIds.add(message.id); else this.visibleIds.delete(message.id); this.readVisible(); })
+            }.constraintSize({ maxWidth: message.isSelf ? '82%' : '100%' })
+              .alignItems(message.isSelf ? HorizontalAlign.End : HorizontalAlign.Start)
+            }.width('100%').alignItems(VerticalAlign.Top).justifyContent(message.isSelf ? FlexAlign.End : FlexAlign.Start)
+          }.padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: index === 0 ? 0 :
+            this.continued(message, this.listedMessages()[index - 1]) ? UI_SPACE_INLINE : UI_SPACE_SECTION }).onVisibleAreaChange([0,0.5,1], (visible: boolean, ratio: number): void => { if (visible && ratio>=0.5) this.visibleIds.add(message.id); else this.visibleIds.delete(message.id); this.readVisible(); })
         }, (message: ChatHostMessage): string => message.id + JSON.stringify([message.locked, message.canLock, message.card]) +
           (message.card?.kind === 'plan' ? String(this.version) : ''))
       }.onScrollIndex((_start: number,end: number): void => { this.atEnd=end >= (this.store?.messages.filter((m: ChatHostMessage): boolean => !m.threadRootId).length ?? 0)-1; this.readVisible(); }).layoutWeight(1).width('100%')
-      if (this.attachmentsAllowed()) {
-        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(UI_SPACE_TIGHT), cross: LengthMetrics.vp(UI_SPACE_TIGHT) } }) {
-          UiIconButton({ glyph: $r('sys.symbol.picture'), label: chatActionStrings(this.locale).photos, actionEnabled: !this.sending,
-            onAction: (): void => { this.imageQueue.pickImages(); } })
-          UiIconButton({ glyph: $r('sys.symbol.doc'), label: chatActionStrings(this.locale).files, actionEnabled: !this.sending,
-            onAction: (): void => { this.fileQueue.pick(getContext(this) as common.UIAbilityContext); } })
-          ForEach(this.images, (image: ComposerImage) => { this.attachmentChip(image.name, (): void => { this.imageQueue.remove(image.localId); }) }, (image: ComposerImage): string => `${image.localId}:${image.status}`)
-          ForEach(this.files, (file: ComposerFile) => { this.attachmentChip(file.name, (): void => { this.fileQueue.remove(file.localId); }) }, (file: ComposerFile): string => `${file.localId}:${file.status}`)
-        }.width('100%')
-      }
       ForEach(this.store?.pending ?? [], (pending: ChatHostPending) => {
         Row({ space: UI_SPACE_INLINE }) {
           Text(pending.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, pending.state))
@@ -192,23 +352,59 @@ export struct ChatResourceWorkspace {
           (this.remaining ? 'link162_slowmodeCooldown' : 'link162_slowmodeActive'),
           slowDuration(getContext(this), this.remaining || this.store!.interval()))).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
       }
-      Row({ space: UI_SPACE_INLINE }) {
-        ForEach([this.inputGeneration], (generation: number) => {
-          TextInput({ text: this.draft, placeholder: chatStrings(this.locale).message }).layoutWeight(1)
-            .id('ChatResourceWorkspace-input')
-            .onFocus((): void => { this.inputFocused = true; })
-            .onBlur((): void => { if (this.inputSession.accepts(generation)) this.inputFocused = false; })
-            .onAppear((): void => {
-              if (!this.restoreInputFocus) return;
-              this.restoreInputFocus = false;
-              focusControl.requestFocus('ChatResourceWorkspace-input');
-            })
-            .onChange((value: string): void => { if (!this.inputSession.accepts(generation)) return; this.draftRevision++; this.draft = value; })
-        }, (generation: number): string => String(generation))
-        UiActionButton({ label: chatStrings(this.locale).send, kind: UiActionKind.Primary,
-          actionEnabled: !this.remaining && !this.sending && (!!this.draft.trim() || !!this.files.length || !!this.images.length),
-          onAction: (): void => { this.send(); } })
-      }.width('100%')
-    }.padding(12).width('100%').height('100%').backgroundColor(Color.Transparent)
+      if (this.quoteId && !this.topicId) {
+        Row({ space: UI_SPACE_INLINE }) {
+          Text(this.store?.messages.find((message: ChatHostMessage): boolean => message.id === this.quoteId)?.content ?? '')
+            .fontSize(UI_FONT_SECONDARY).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          UiIconButton({ glyph: $r('sys.symbol.xmark'), label: chatActionStrings(this.locale).cancel,
+            onAction: (): void => { this.quoteId = ''; } })
+        }.width('100%').padding({ left: UI_SPACE_GROUP }).attributeModifier(new FloatingGlass())
+      }
+      if (this.mentionOpen && !this.topicId) {
+        Scroll() {
+          Column() {
+            ForEach(this.groupMark().members.filter((member: TeammateRosterEntry): boolean => !!member.id && !!member.name &&
+              member.name.toLocaleLowerCase().includes((chatMentionQuery(this.draft) ?? '').toLocaleLowerCase())), (member: TeammateRosterEntry) => {
+              UiListRow({ label: member.name, onRowClick: (): void => this.mention(member) })
+            }, (member: TeammateRosterEntry): string => member.id)
+          }.width('100%')
+        }.constraintSize({ maxHeight: 240 }).width('100%').attributeModifier(new FloatingGlass())
+      }
+      if (!this.topicId) {
+      ConversationComposer({ input: this.draft, inputId: 'ChatResourceWorkspace-input', focused: this.inputFocused,
+        inputGeneration: this.inputGeneration, acceptsInput: (generation: number): boolean => this.inputSession.accepts(generation),
+        images: this.images, files: this.files, sending: this.sending, floatingGlass: true,
+        showAddButton: this.attachmentsAllowed(), showStreamingStatus: false, placeholder: chatStrings(this.locale).message,
+        hasContent: !!this.draft.trim() || this.images.length > 0 || this.files.length > 0,
+        canSend: !this.remaining && !this.sending && this.imageQueue.allSettled() && this.fileQueue.allSettled() &&
+          (!!this.draft.trim() || this.images.length > 0 || this.files.length > 0),
+        onInputChange: (text: string): void => { this.draftRevision++; this.draft = text; this.mentionOpen = chatMentionQuery(text) !== undefined; },
+        onFocusChange: (focused: boolean): void => { this.inputFocused = focused; },
+        onInputReady: (): void => {
+          if (!this.restoreInputFocus) return;
+          this.restoreInputFocus = false;
+          focusControl.requestFocus('ChatResourceWorkspace-input');
+        },
+        mentionLabel: chatActionStrings(this.locale).members,
+        onMention: (): void => {
+          if (chatMentionQuery(this.draft) === undefined) this.draft = chatInsertMention(this.draft, '@').trimEnd();
+          this.draftRevision++; this.mentionOpen = true; focusControl.requestFocus('ChatResourceWorkspace-input');
+        },
+        onAdd: (): void => { this.attachmentMenu = true; }, onSend: (): void => { void this.send(); },
+        onRemoveImage: (id: string): void => this.imageQueue.remove(id), onRetryImage: (id: string): void => this.imageQueue.retry(id),
+        onRemoveFile: (id: string): void => this.fileQueue.remove(id), onRetryFile: (id: string): void => this.fileQueue.retry(id) })
+        .bindSheet($$this.attachmentMenu, this.attachmentActions(), uiSheetOptions('', (): void => { this.attachmentMenu = false; }))
+      }
+    }.width('100%').height('100%').constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH }).backgroundColor($r('app.color.task_detail_surface'))
+    if (this.gallery.length) {
+      ChatImageGallery({ references: this.gallery, initialIndex: this.galleryIndex,
+        load: (source: string): Promise<string> => this.resolveHostMedia(this.store?.adapter.deviceId ?? '', source, false),
+        onClose: (): void => { this.gallery = []; } })
+    }
+    if (this.topicsOpen) {
+      UiPaneSheet({ heading: chatActionStrings(this.locale).topics, detent: UiPaneSheetDetent.Medium, canExpand: true,
+        content: this.topicContent, onRequestClose: (): void => { this.topicsOpen = false; } })
+    }
+    }.width('100%').height('100%').onAreaChange((_old: Area, area: Area): void => { this.wideTimeline = Number(area.width) >= 600; })
   }
 }

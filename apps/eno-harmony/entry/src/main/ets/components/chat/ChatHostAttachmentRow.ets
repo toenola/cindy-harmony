@@ -8,6 +8,7 @@ import { UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_RADIUS_CONTENT, UI_SPACE_GROUP, 
 @Component
 export struct ChatHostAttachmentRow {
   @Prop @Watch('changed') attachment: ChatHostAttachment = { id: '', name: '', category: 'file', mimeType: '', size: 0, reference: '', state: '', annotated: false };
+  @Prop tile: number = 0;
   @Prop deviceId: string = '';
   @Prop locale: string = 'zh-CN';
   @Prop @Watch('foregroundChanged') foreground: boolean = true;
@@ -50,6 +51,20 @@ export struct ChatHostAttachmentRow {
   }
   build() {
     Column({ space: UI_SPACE_TIGHT }) {
+      if (this.tile) {
+        Button({ type: ButtonType.Normal }) {
+          if (this.url) {
+            Image(this.url).width('100%').height('100%').objectFit(ImageFit.Cover)
+              .onError((): void => { this.url = ''; this.failed = true; })
+          } else {
+            SymbolGlyph($r('sys.symbol.picture')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_secondary')])
+          }
+        }.width(this.tile).height(this.tile).borderRadius(UI_RADIUS_CONTENT).clip(true)
+          .backgroundColor($r('app.color.bg_chip')).accessibilityText(this.name())
+          .enabled(this.foreground && !this.attachment.state && !!this.attachment.reference)
+          .onClick((): void => this.onOpen(this.deviceId, this.attachment.reference, this.name(), this.attachment.mimeType))
+          .onVisibleAreaChange([0, 0.1, 1], (visible: boolean, ratio: number): void => this.visibilityChanged(visible, ratio))
+      } else {
       Button({ type: ButtonType.Normal }) {
         Column({ space: UI_SPACE_TIGHT }) {
           if (this.url && this.attachment.category === 'image') {
@@ -66,15 +81,20 @@ export struct ChatHostAttachmentRow {
           const mime = this.attachment.mimeType || (this.attachment.category === 'image' ? 'image/*' : '');
           this.onOpen(this.deviceId, this.attachment.reference, this.name(), mime);
         })
-        .onVisibleAreaChange([0, 0.1, 1], (visible: boolean, ratio: number): void => {
-          const next = visible && ratio > 0; if (next === this.visible) return; this.visible = next;
-          if (this.visible) { this.failed = false; this.load(); }
-          else { this.generation++; this.loading = false; this.url = ''; }
-        })
+        .onVisibleAreaChange([0, 0.1, 1], (visible: boolean, ratio: number): void => this.visibilityChanged(visible, ratio))
       if (this.failed && this.attachment.category === 'image' && !this.attachment.state && this.attachment.reference) {
         UiActionButton({ label: chatStrings(this.locale).retry, compact: true, actionEnabled: this.foreground && !this.loading,
           onAction: (): void => { this.failed = false; this.load(true); } })
       }
-    }.width('100%').alignItems(HorizontalAlign.Start)
+      }
+    }.width(this.tile || '100%').alignItems(HorizontalAlign.Start)
+  }
+
+  private visibilityChanged(visible: boolean, ratio: number): void {
+    const next = visible && ratio > 0;
+    if (next === this.visible) return;
+    this.visible = next;
+    if (next) { this.failed = false; void this.load(); }
+    else { this.generation++; this.loading = false; this.url = ''; }
   }
 }

@@ -285,7 +285,12 @@ export struct ChatHomePanel {
     if (!this.returnToDirectory()) this.onClose();
   }
 
+  private cloudPaneBack?: () => boolean;
+  private hostPaneBack?: () => boolean;
+
   private groupBack(): boolean {
+    if (this.mode === 'cloud' && this.cloudPaneBack?.()) return true;
+    if (this.mode === 'host' && this.hostPaneBack?.()) return true;
     if (this.mode === 'host-settings') { this.mode = 'host'; return true; }
     if (this.mode === 'settings') { this.mode = 'cloud'; this.syncCloudVisibility(); return true; }
     return this.returnToDirectory();
@@ -310,7 +315,7 @@ export struct ChatHomePanel {
   }
   private push(device:string,channel:string,payload:Object|undefined):void{
     if(!this.alive||!this.current()||device!==(this.host ? this.activeHostDevice : this.selectedDevice))return;
-    if(channel==='link-closed'){this.hostOpenFailed('SOURCE_OFFLINE');this.directory?.dispose();this.directory=null;this.hostSource='';return;}
+    if(channel==='link-closed'){if(this.host || this.mode==='host-list') this.hostOpenFailed('SOURCE_OFFLINE');this.directory?.dispose();this.directory=null;this.hostSource='';return;}
     if(!this.foreground||channel!=='maker:remote-resources:changed')return;
     const data=recordOrEmpty(payload);if(readStr(data,'collectionId')!=='bot-groups')return;
     if(this.mode==='host-list')this.directory?.refresh();
@@ -522,11 +527,13 @@ export struct ChatHomePanel {
         ChatResourceWorkspace({store:this.host,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
           resolveHostMedia:(device:string,reference:string,thumbnail:boolean):Promise<string>=>this.hostThumbnail(device,reference,thumbnail),
           onHostMedia:(device:string,reference:string,name:string,mime:string):void=>this.openHostMedia(device,reference,name,mime),
+          registerPaneBack: (handler: (() => boolean) | undefined): void => { this.hostPaneBack = handler; },
           onBack:():void=>{if(this.directGroup())this.closeGroup();else this.showHostList();},onSettings:(resource:ChatResource):void=>{const name=resource.blocks.find((b:ChatResourceBlock):boolean=>b.primitive==='bot-group-chat')?.data['name'];this.hostName=typeof name==='string'?name:'';this.mode='host-settings';}}).layoutWeight(1)
       }else if(this.mode==='cloud'){
         ChatWorkspace({store:this.cloudStore,locale:this.locale,foreground:this.foreground,localCompanions:this.localCompanions,invitation:this.services?.invitation??null,attachmentPicker:this.picker,
           listLeading:this.cloudTabs, conversationOnly:this.directGroup(),
           onRetryOpen: (): void => this.retryGroup(),
+          registerPaneBack: (handler: (() => boolean) | undefined): void => { this.cloudPaneBack = handler; },
           onBack:():void=>this.cloudBack(),onLocalCompanion:this.onLocalCompanion,deviceName:this.deviceName,canControlDevice:this.canControlDevice,onOwnedTask:this.onOwnedTask,onMedia:this.onMedia,onSettings:():void=>{this.mode='settings';this.syncCloudVisibility();}}).layoutWeight(1)
       }
     }.width('100%').height('100%')

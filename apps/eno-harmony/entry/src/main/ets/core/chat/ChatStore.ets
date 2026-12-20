@@ -552,6 +552,17 @@ export class ChatStore {
     page.messages = mergeChatMessages(page.messages, [saved]); this.notify();
   }
   /** Managers are reselected from a NEW authorized snapshot before each write. */
+  canDeleteMessage(message: ChatMessage, snapshot: ChatSnapshot | undefined = this.page?.snapshot): boolean {
+    const self = this.me?.actor.id;
+    if (!snapshot || !self || message.deleted || message.origin === 'system' || message.author.kind === 'system' ||
+      snapshot.room.kind !== 'group' || snapshot.room.archived || snapshot.room.dissolved_at || !this.capability('groupMessageDelete')) return false;
+    const role = snapshot.members.find((member: ChatMember): boolean => member.id === self && member.state === 'joined')?.role;
+    const authorRole = snapshot.members.find((member: ChatMember): boolean => member.id === message.authorId)?.role;
+    return message.authorId === self || role === 'owner' || (role === 'admin' &&
+      (message.author.kind === 'bot' || message.author.kind === 'integration' ||
+        (authorRole !== 'owner' && authorRole !== 'admin')));
+  }
+
   async manage(type: string, input: Record<string, Object | null>, operationId: string): Promise<Object> {
     const page = this.page, me = this.me; if (!page || !me || !operationId) throw new Error('CHAT_NOT_READY');
     const g = this.generation, nav = this.navigation, room = page.snapshot.room.id;
@@ -580,6 +591,12 @@ export class ChatStore {
     } else if (type === 'notifications') {
       if (!self || !this.capability('groupNotificationSettings')) throw new Error('UNSUPPORTED_OPERATION');
       suffix = '/read'; body['readSeq'] = '0'; body['notificationMode'] = input['mode'];
+    } else if (type === 'deleteMessage') {
+      const id = chatId(input['messageId'] as string);
+      const target = page.messages.find((message: ChatMessage): boolean => message.id === id);
+      if (!self || !target || !this.canDeleteMessage(target, snapshot)) throw new Error('ROLE_REQUIRED');
+      suffix = '/messages/' + id;
+      method = 'DELETE';
     } else if (type === 'leave') {
       if (!self) throw new Error('ROLE_REQUIRED');
       suffix = '/members'; body['actorId'] = self.id; body['action'] = 'leave';
@@ -632,7 +649,7 @@ export class ChatStore {
     prepared.settled = true;
     if (!this.current(g) || nav !== this.navigation) throw new Error('OWNER_CHANGED');
     if (type === 'leave') { this.page = null; this.navigation++; this.notify(); }
-    else if (type === 'lockTopic' || input['slowmodeSeconds'] !== undefined || input['topicPostSlowmodeSeconds'] !== undefined) {
+    else if (type === 'lockTopic' || type === 'deleteMessage' || input['slowmodeSeconds'] !== undefined || input['topicPostSlowmodeSeconds'] !== undefined) {
       await this.refresh();
     } else await this.refresh().catch((): void => {});
     return result;
@@ -695,6 +712,26 @@ export class ChatStore {
     }
     this.applyClearBoundary(next); this.page = next; this.acceptSummary(next.snapshot); this.notify();
   }
+  unreadTopics(): ChatMessage[] {
+    const reads = this.page?.snapshot.reads ?? [];
+    const self = this.me?.actor.id;
+    return this.topicRoots.filter((root: ChatMessage): boolean => {
+      if (!this.topicRelevant(root)) return false;
+      const latest = this.latestReplies.get(root.id);
+      const read = reads.find((row: ChatRead): boolean => row.thread_key === root.id);
+      return !!latest && !latest.deleted && latest.authorId !== self && !read?.muted &&
+        compareChatSequence(latest.seq, read?.read_seq ?? '0') > 0;
+    });
+  }
+
+  topicRelevant(root: ChatMessage): boolean {
+    const self = this.me?.actor.id ?? '';
+    const latest = this.latestReplies.get(root.id);
+    return root.authorId === self || root.mentions?.includes(self) === true || latest?.authorId === self ||
+      latest?.mentions?.includes(self) === true || this.page?.snapshot.reads?.some((row: ChatRead): boolean =>
+        row.thread_key === root.id && row.following === true) === true;
+  }
+
   topicText(root: ChatMessage, running: string): string {
     const latest = this.latestReplies.get(root.id);
     const parts: string[] = [];
@@ -879,6 +916,22 @@ export class ChatStore {
     for (const message of unread.messages) this.unreadMentions.add(message.id);
     this.mentionMessages = mergeChatMessages(before ? this.mentionMessages : [], result.messages).reverse(); this.notify();
   }
+  async imageSource(room: string, id: string): Promise<string> {
+    const media = await this.api.media(room, id);
+    if (!media.type.startsWith('image/')) throw new Error('ATTACHMENT_UNAVAILABLE');
+    return media.url;
+  }
+
+  unreadMentionCount(): number { return this.unreadMentions.size; }
+  async markLoadedMentionsRead(operationId: string): Promise<void> {
+    const page = this.page, nav = this.navigation, ids = Array.from(this.unreadMentions);
+    if (!page || !ids.length || !this.capability('personalMask')) return;
+    await this.api.readMentions(page.snapshot.room.id, ids, operationId);
+    if (nav !== this.navigation) return;
+    for (const id of ids) this.unreadMentions.delete(id);
+    this.notify();
+  }
+
   mentionUnread(id: string): boolean { return this.unreadMentions.has(id); }
   async markMentionRead(id: string): Promise<void> {
     const page = this.page;
