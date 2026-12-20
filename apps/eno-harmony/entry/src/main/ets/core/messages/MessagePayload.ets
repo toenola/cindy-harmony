@@ -5,6 +5,7 @@
  * 所有入口都限制条目数和字符串长度，避免损坏的远端 payload 撑爆消息列表。
  */
 
+import { attachmentCategoryForName } from '../attachments/AttachmentFileTypes';
 import { RemoteSerializedAttachment } from '../attachments/AttachmentModels';
 import { readStr } from '../tasks/TaskModels';
 
@@ -54,13 +55,14 @@ function normalizedMime(value: string): string {
   return value.trim().toLowerCase().split(';')[0];
 }
 
-function attachmentCategory(mimeType: string, ext: string): string {
+function attachmentCategory(mimeType: string, ext: string, name: string): string {
   if (mimeType.startsWith('image/')) return 'image';
   if (mimeType === 'application/pdf' || ext === 'pdf') return 'pdf';
   if (mimeType.startsWith('text/') || ['txt', 'md', 'json', 'csv', 'log', 'diff', 'patch'].includes(ext)) {
     return 'text';
   }
-  return 'office';
+  const category = attachmentCategoryForName(name);
+  return category === 'file' && ext ? attachmentCategoryForName('file.' + ext) : category;
 }
 
 function attachmentFromRecord(raw: Record<string, Object>): RemoteSerializedAttachment | null {
@@ -85,7 +87,7 @@ function attachmentFromRecord(raw: Record<string, Object>): RemoteSerializedAtta
   attachment.ext = clipped(ext, 32);
   attachment.category = clipped(readStr(raw, 'category'), 32);
   if (attachment.category.length === 0) {
-    attachment.category = attachmentCategory(attachment.mimeType, attachment.ext);
+    attachment.category = attachmentCategory(attachment.mimeType, attachment.ext, attachment.name);
   }
   return attachment;
 }

@@ -38,6 +38,7 @@ import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { ChatResourceStore, ChatHostMessage, ChatHostPending } from '../../core/chat/ChatResourceStore';
 import { ChatResource, ChatResourceBlock } from '../../core/chat/ChatResourceAdapter';
+import { ComposerFileCandidate } from '../../core/attachments/ComposerFileCandidate';
 import { ComposerFileQueue, ComposerFile } from '../../core/attachments/ComposerFileQueue';
 import { ComposerImageQueue } from '../../core/attachments/ComposerImageQueue';
 import { RemoteSerializedAttachment, RemoteImageRef } from '../../core/attachments/AttachmentModels';
@@ -417,9 +418,11 @@ export struct ChatResourceWorkspace {
   contextActions() {
     ConversationAttachmentPicker({ remaining: this.imageQueue.remainingSlots(),
       onRecent: (uris: string[]): void => { this.attachmentMenu = false; this.imageQueue.enqueue(uris); },
-      onPhotos: (): void => { this.attachmentMenu = false; this.imageQueue.pickImages(); },
+      onPhotos: (): void => { this.attachmentMenu = false; this.imageQueue.pickImages(getContext(this) as common.UIAbilityContext,
+        (files: ComposerFileCandidate[]): void => this.fileQueue.enqueueFiles(files)); },
       onCamera: (): void => { this.attachmentMenu = false; this.imageQueue.takePhoto(getContext(this) as common.UIAbilityContext); },
-      onFiles: (): void => { this.attachmentMenu = false; void this.fileQueue.pick(getContext(this) as common.UIAbilityContext); } })
+      onFiles: (): void => { this.attachmentMenu = false; void this.fileQueue.pick(getContext(this) as common.UIAbilityContext,
+        (uris: string[]): void => this.imageQueue.enqueue(uris)); } })
   }
 
   @Builder

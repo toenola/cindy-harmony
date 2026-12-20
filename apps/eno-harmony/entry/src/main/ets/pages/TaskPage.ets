@@ -1,3 +1,5 @@
+import { FileMediaPlayer } from '../components/common/FileMediaPlayer';
+import { attachmentPreviewKind } from '../core/chat/groupCards';
 import { ConversationScaffold } from '../components/ConversationScaffold';
 import { ConversationContextSheet, conversationContextSheetOptions } from '../components/ConversationContextSheet';
 import { ConversationHeaderSurface, ConversationHeaderButton } from '../components/ConversationNavigation';
@@ -218,6 +220,7 @@ import { parseAttachmentOssRef } from '../core/attachments/AttachmentOssRef';
 import { CreationAttachmentFiles } from '../core/attachments/CreationAttachmentFiles';
 import { NewSessionAttachments } from '../core/attachments/NewSessionAttachments';
 import { ComposerImageQueue, MAX_COMPOSER_IMAGES } from '../core/attachments/ComposerImageQueue';
+import { ComposerFileCandidate, attachmentSizeLabel } from '../core/attachments/ComposerFileCandidate';
 import { ComposerFile, ComposerFileQueue } from '../core/attachments/ComposerFileQueue';
 import {
   AskUserDraft,
@@ -1398,6 +1401,7 @@ export struct TaskPageContent {
   @State filePreviewMimeType: string = '';
   @State filePreviewText: string = '';
   @State filePreviewImageUrl: string = '';
+  @State filePreviewMediaUrl: string = '';
   @State filePreviewStatus: string = 'idle';
   @State filePreviewError: string = '';
   @State fileShareError: ResourceStr = '';
@@ -1963,6 +1967,7 @@ export struct TaskPageContent {
     this.filePreviewStatus = 'idle';
     this.filePreviewText = '';
     this.filePreviewImageUrl = '';
+    this.filePreviewMediaUrl = '';
     this.filePreviewError = '';
     this.sessionTreeLoading = false;
     this.sessionTreeSwitchingId = '';
@@ -2253,6 +2258,7 @@ export struct TaskPageContent {
     this.filePreviewStatus = 'idle';
     this.filePreviewText = '';
     this.filePreviewImageUrl = '';
+    this.filePreviewMediaUrl = '';
     this.filePreviewError = '';
     // 页面销毁必须收口分享：释放 PixelMap、临时文件与面板订阅，并解绑 UIContext。
     this.shareService.release();
@@ -5731,7 +5737,8 @@ export struct TaskPageContent {
       return;
     }
     this.closeContextSheet();
-    this.imageQueue.pickImages();
+    this.imageQueue.pickImages(getContext(this) as common.UIAbilityContext,
+        (files: ComposerFileCandidate[]): void => this.fileQueue.enqueueFiles(files));
   }
 
   private takePhoto(): void {
@@ -5753,7 +5760,8 @@ export struct TaskPageContent {
       return;
     }
     this.closeContextSheet();
-    this.fileQueue.pick(getContext(this) as common.UIAbilityContext);
+    this.fileQueue.pick(getContext(this) as common.UIAbilityContext,
+        (uris: string[]): void => this.imageQueue.enqueue(uris));
   }
 
   private abort(): void {
@@ -8343,7 +8351,8 @@ export struct TaskPageContent {
       if (!current()) return;
       const files = delivery.files.filter((file: IncomingComposerFile): boolean => !queued.includes(file.uri));
       this.imageQueue.enqueue(files.filter((file: IncomingComposerFile): boolean => file.mime.startsWith('image/')).map((file: IncomingComposerFile): string => file.uri));
-      this.fileQueue.enqueue(files.filter((file: IncomingComposerFile): boolean => !file.mime.startsWith('image/')).map((file: IncomingComposerFile): string => file.uri));
+      this.fileQueue.enqueueFiles(files.filter((file: IncomingComposerFile): boolean => !file.mime.startsWith('image/'))
+        .map((file: IncomingComposerFile): ComposerFileCandidate => ({ uri: file.uri, name: file.name, mimeType: file.mime })));
       bridge.ack(delivery, this.imageQueue.images.map((row: ComposerImage): string => row.uri)
         .concat(this.fileQueue.files.map((row: ComposerFile): string => row.uri)));
       this.incomingDelivery = delivery.batchIds.length > 0 ? delivery : null;
@@ -8932,7 +8941,9 @@ export struct TaskPageContent {
             .layoutWeight(1)
             .justifyContent(FlexAlign.Center)
           } else if (this.filePreviewStatus === 'ready') {
-            if (this.filePreviewImageUrl.length > 0) {
+            if (this.filePreviewMediaUrl.length > 0) {
+              Column() { FileMediaPlayer({ source: this.filePreviewMediaUrl }) }.width('100%').layoutWeight(1)
+            } else if (this.filePreviewImageUrl.length > 0) {
               Image(this.filePreviewImageUrl)
                 .width('100%')
                 .layoutWeight(1)
@@ -11550,6 +11561,7 @@ export struct TaskPageContent {
         onRetryImage: (localId: string): void => this.imageQueue.retry(localId),
         onRemoveFile: (localId: string): void => this.removeIncomingAttachment(localId, false),
         onRetryFile: (localId: string): void => this.fileQueue.retry(localId),
+        onOpenFile: (file: ComposerFile): void => { if (file.ref) void this.openMessageFile(file.ref); },
         onRemoveAtom: (atom: ComposerAtomPresentation): void => {
           this.setComposerDocument(removeComposerNode(this.composerDocument, atom.index));
         },
@@ -14555,14 +14567,8 @@ export struct TaskPageContent {
     const parts: string[] = [];
     if (file.ext.length > 0) parts.push(file.ext.toUpperCase());
     else if (file.category.length > 0) parts.push(file.category.toUpperCase());
-    if (file.size > 0) parts.push(this.fileSizeLabel(file.size));
+    if (file.size > 0) parts.push(attachmentSizeLabel(file.size));
     return parts.length > 0 ? parts.join(' · ') : '文件';
-  }
-
-  private fileSizeLabel(bytes: number): string {
-    if (bytes < 1024) return `${Math.round(bytes)} B`;
-    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
   private async openMessageFile(file: RemoteSerializedAttachment): Promise<void> {
@@ -14632,12 +14638,15 @@ export struct TaskPageContent {
     this.filePreviewMimeType = mimeType;
     this.filePreviewText = '';
     this.filePreviewImageUrl = '';
+    this.filePreviewMediaUrl = '';
     this.filePreviewError = '';
     const remotePath = this.absoluteRemoteFilePath(raw);
     const textPreviewable = isTextFileReference(remotePath)
       || isTextFileReference(raw) || isTextFileReference(this.filePreviewTitle);
-    this.filePreviewStatus = textPreviewable ? 'loading' : 'unsupported';
-    if (!textPreviewable) return;
+    const mediaKind = attachmentPreviewKind(this.filePreviewTitle, mimeType);
+    const playable = mediaKind === 'video' || mediaKind === 'audio';
+    this.filePreviewStatus = textPreviewable || playable ? 'loading' : 'unsupported';
+    if (!textPreviewable && !playable) return;
 
     const session = this.session();
     const canUseDirectTextRead = !AppServices.instance.isSharedTaskPeer(deviceId) && remotePath.length > 0
@@ -14667,6 +14676,11 @@ export struct TaskPageContent {
       if (generation !== this.filePreviewGeneration
         || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       if (url.length === 0) throw new Error('文件暂时无法读取');
+      if (playable) {
+        this.filePreviewMediaUrl = url;
+        this.filePreviewStatus = 'ready';
+        return;
+      }
       const bytes = url.startsWith('file://') ? await readFileBytes(url) : await new HarmonyHttp().downloadBytes(url);
       if (generation !== this.filePreviewGeneration
         || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
@@ -14688,6 +14702,7 @@ export struct TaskPageContent {
     this.filePreviewStatus = 'idle';
     this.filePreviewText = '';
     this.filePreviewImageUrl = '';
+    this.filePreviewMediaUrl = '';
     this.filePreviewError = '';
   }
 

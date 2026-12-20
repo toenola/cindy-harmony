@@ -1,3 +1,4 @@
+import { FileMediaPlayer } from '../../components/common/FileMediaPlayer';
 import { FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_GRID_GAP, SURFACE_LIST_DIVIDER_END } from '../../components/common/UiSurfaceTokens';
 import { GlassCard } from '../../components/common/GlassCard';
 import { glassTint, FloatingGlass } from '../../components/common/UiSurfaceModifiers';
@@ -830,7 +831,7 @@ export struct WorkdirBrowser {
     } else if (this.previewUrl && this.previewKind === 'image') {
       Image(this.previewUrl).width('100%').height('100%').objectFit(ImageFit.Contain)
     } else if (this.previewUrl && (this.previewKind === 'video' || this.previewKind === 'audio')) {
-      Video({ src: this.previewUrl }).controls(true).autoPlay(false).width('100%').height('100%')
+      FileMediaPlayer({ source: this.previewUrl })
     } else if (this.previewKind === 'drawio' && this.diagramReady) {
       WorkdirDrawio({ source: this.body })
     } else if (this.previewKind === 'mermaid' && this.diagramReady) {

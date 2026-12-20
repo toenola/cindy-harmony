@@ -5298,6 +5298,7 @@
       "name": "home_companion_compact",
       "value": "收起为紧凑模式"
     },
+    {"name": "composer_attachment_too_large", "value": "文件逾 30 MB"},
     {
       "name": "composer_attachment_draft_interrupted",
       "value": "有附件未上传完成，请重新添加。"

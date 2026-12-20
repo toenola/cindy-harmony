@@ -17,7 +17,7 @@ import { UI_FONT_CAPTION, UI_SPACE_SECTION, UI_RADIUS_CONTROL } from '../UiKit';
 import { GROUP_AVATAR_SIZE, GROUP_AUTHOR_GAP, GROUP_QUOTE_DARK_OPACITY, GROUP_QUOTE_LIGHT_OPACITY,
   GROUP_QUOTE_MAX_WIDTH, GROUP_QUOTE_STRIPE, GROUP_UNREAD_LINE_OPACITY } from '../common/UiSurfaceTokens';
 import { ChatReactionBar } from './ChatReactions';
-import { UiActionButton, UiActionKind, UiIconButton } from '../common/UiActions';
+import { UiActionButton, UiIconButton } from '../common/UiActions';
 import { bubbleColors } from '../../core/settings/UserBubble';
 import { BubbleColors } from '../../core/settings/display';
 import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
@@ -204,6 +204,11 @@ export struct ChatTimeline {
       size: 0, reference: block.mediaId ?? '', state: '', annotated: false };
   }
 
+  private fileAttachment(block: ChatBlock): ChatHostAttachment {
+    return { id: block.mediaId ?? '', name: block.caption ?? '', category: 'file', mimeType: '',
+      size: 0, reference: block.mediaId ?? '', state: '', annotated: false };
+  }
+
   @Builder
   imageStrip(message: ChatMessage) {
     Scroll() {
@@ -322,8 +327,8 @@ export struct ChatTimeline {
               }, (card: ChatCardView): string => card.key)
               if (this.imageBlocks(message).length) { this.imageStrip(message) }
               ForEach(message.content.filter((block: ChatBlock): boolean => block.type === 'media' && !!block.mediaId && !this.isImage(block)), (block: ChatBlock) => {
-                UiActionButton({ label: block.caption ?? this.labels.message, compact: true, kind: UiActionKind.Primary,
-                  onAction: (): void => this.onMedia(block.mediaId ?? '') })
+                ChatHostAttachmentRow({ attachment: this.fileAttachment(block), foreground: this.foreground, locale: this.locale,
+                  onOpen: (_device: string, reference: string): void => this.onMedia(reference) })
               }, (block: ChatBlock): string => block.mediaId ?? '')
             }
               }.alignItems(this.isOwn(message) ? HorizontalAlign.End : HorizontalAlign.Start)

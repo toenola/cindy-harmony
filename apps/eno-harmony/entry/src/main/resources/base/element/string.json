@@ -1435,6 +1435,7 @@
     {"name": "v165_partners_and_groups", "value": "伙伴与群聊"},
     {"name": "home_companion_expand", "value": "展开伙伴列表"},
     {"name": "home_companion_compact", "value": "收起为紧凑模式"},
+    {"name": "composer_attachment_too_large", "value": "文件超过 30MB"},
     {"name": "composer_attachment_draft_interrupted", "value": "有附件未上传完成，请重新添加。"},
     {"name": "composer_attachment_draft_write_failed", "value": "附件草稿未保存，请重试。"},
     {"name": "home_project_expand_more", "value": "展开更多（%d）"},

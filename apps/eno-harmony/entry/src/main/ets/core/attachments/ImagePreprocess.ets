@@ -58,11 +58,13 @@ export function planImagePreprocess(
 }
 
 /** 读取本地文件字节。 */
-export async function readFileBytes(uri: string): Promise<ArrayBuffer> {
+export async function readFileBytes(uri: string, sizeError?: (size: number) => string): Promise<ArrayBuffer> {
   try {
     const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
     try {
       const stat = fileIo.statSync(file.fd);
+      const error = sizeError?.(stat.size);
+      if (error) throw new Error(error);
       const buf = new ArrayBuffer(stat.size);
       fileIo.readSync(file.fd, buf);
       return buf;

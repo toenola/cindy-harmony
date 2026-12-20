@@ -160,7 +160,7 @@ export struct ChatWorkspace {
         this.inputGeneration = this.inputSession.advance();
       }
       this.applyDraft(next);
-      sent.attachments.forEach((block: ChatBlock): void => { this.imageUris.delete(block.mediaId ?? ''); });
+      sent.attachments.forEach((block: ChatBlock): void => { this.imageUris.delete(block.mediaId ?? ''); this.fileSizes.delete(block.mediaId ?? ''); });
     }
   }
   private lastMembers?: ChatMember[];
@@ -195,7 +195,7 @@ export struct ChatWorkspace {
         !message.deleted && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
       this.selectionText = ''; this.gallery = []; this.thumbnails?.reset(); this.showMentionNotice = true;
       this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.targetMessage = '';
-      if (!this.store?.me) { this.drafts.clear(); this.positions.clear(); this.imageUris.clear(); }
+      if (!this.store?.me) { this.drafts.clear(); this.positions.clear(); this.imageUris.clear(); this.fileSizes.clear(); }
     }
     this.syncCooldown();
     this.version++;
@@ -382,8 +382,9 @@ export struct ChatWorkspace {
     const picker = this.attachmentPicker, page = this.store?.page; if (!picker || !page || this.picking) return;
     const key = this.draftKey; this.attachmentMenu = false; this.picking = true;
     await this.run(async (): Promise<void> => {
-      const upload = (block: ChatBlock, imageUri: string): void => {
+      const upload = (block: ChatBlock, imageUri: string, size: number): void => {
         if (imageUri) this.imageUris.set(block.mediaId ?? '', imageUri);
+        else this.fileSizes.set(block.mediaId ?? '', size);
         if (key === this.draftKey) this.attachments = this.attachments.concat([block]);
         else { const draft = this.drafts.read(key); draft.attachments.push(block); this.drafts.write(key, draft); }
       };
@@ -395,6 +396,7 @@ export struct ChatWorkspace {
     return harmonyV12String(this.getUIContext().getHostContext(), key);
   }
   private errorText(code: string): string {
+    if (code === 'ATTACHMENT_TOO_LARGE') return this.copy('composer_attachment_too_large');
     if (code === 'HTTP_409') return this.copy('v161_chat_conflict');
     if (code === 'NOTHING_TO_STOP') return this.copy('v161_nothing_to_stop');
     if (code === 'MESSAGE_UNAVAILABLE' || code === 'QUOTE_UNAVAILABLE') return this.copy('v161_message_unavailable');
@@ -524,6 +526,7 @@ export struct ChatWorkspace {
 
   @State private attachmentMenu: boolean = false;
   private imageUris: Map<string, string> = new Map();
+  private fileSizes: Map<string, number> = new Map();
 
   private draftImages(): ComposerImage[] {
     return this.attachments.filter((block: ChatBlock): boolean => this.imageUris.has(block.mediaId ?? ''))
@@ -543,6 +546,7 @@ export struct ChatWorkspace {
         const file = new ComposerFile();
         file.localId = block.mediaId ?? '';
         file.name = block.caption ?? '';
+        file.size = this.fileSizes.get(file.localId) ?? 0;
         file.status = 'ready';
         return file;
       });
@@ -551,6 +555,7 @@ export struct ChatWorkspace {
   private removeAttachment(id: string): void {
     this.attachments = this.attachments.filter((block: ChatBlock): boolean => block.mediaId !== id);
     this.imageUris.delete(id);
+    this.fileSizes.delete(id);
   }
 
   private openAttachmentMenu(): void {
@@ -681,6 +686,10 @@ export struct ChatWorkspace {
             this.draftRevision++; this.menu = 'members'; focusControl.requestFocus('ChatWorkspace-input');
           },
           onAdd: (): void => { this.closeMenu(); this.openAttachmentMenu(); }, onSend: (): void => { void this.send(); },
+          onOpenFile: (file: ComposerFile): void => {
+            const room = this.store?.page?.snapshot.room.id;
+            if (room) this.onMedia(room, file.localId);
+          },
           onRemoveImage: (id: string): void => this.removeAttachment(id), onRemoveFile: (id: string): void => this.removeAttachment(id) })
           .bindSheet($$this.attachmentMenu, this.attachmentActions(), conversationContextSheetOptions((): void => { this.attachmentMenu = false; }))
   }

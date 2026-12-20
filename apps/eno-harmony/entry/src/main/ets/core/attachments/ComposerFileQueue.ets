@@ -12,6 +12,8 @@ import { deleteUpload, uploadDocument, isUploadRevisionCurrent } from './Attachm
 import { ComposerFile } from './ComposerAttachmentItems';
 import { DRAFT_FILE_LIMIT } from '../messages/ComposerDraftSync';
 import { parseAttachmentOssRef } from './AttachmentOssRef';
+import { attachmentCategoryForName } from './AttachmentFileTypes';
+import { ComposerFileCandidate, composerFileCandidate, composerFileSizeError } from './ComposerFileCandidate';
 export { ComposerFile } from './ComposerAttachmentItems';
 
 export const MAX_COMPOSER_ATTACHMENTS = 20;
@@ -77,6 +79,7 @@ export class ComposerFileQueue {
       file.uri = ref.path;
       file.name = ref.name.length > 0 ? ref.name : `attachment-${next.length + 1}`;
       file.size = ref.size;
+      file.mimeType = ref.mimeType;
       file.status = ref.path.startsWith('file://') ? 'failed' : 'ready';
       if (file.status === 'ready') file.ref = ref;
       next.push(file);
@@ -119,7 +122,7 @@ export class ComposerFileQueue {
     return this.files.some((item: ComposerFile) => item.status === 'failed');
   }
 
-  pick(context: common.UIAbilityContext): void {
+  pick(context: common.UIAbilityContext, onImages: (images: string[]) => void): void {
     if (this.picking || this.isBusy()) return;
     const remaining = this.remainingSlots();
     if (remaining <= 0) {
@@ -145,7 +148,12 @@ export class ComposerFileQueue {
         if (generation !== this.pickerGeneration) return;
         this.picking = false;
         this.onPickingChanged(false);
-        if (!this.isBusy()) this.enqueue(uris);
+        if (!this.isBusy()) {
+          const candidates = uris.map((uri: string): ComposerFileCandidate => composerFileCandidate(uri));
+          const images = candidates.filter((file: ComposerFileCandidate): boolean => attachmentCategoryForName(file.name) === 'image');
+          onImages(images.map((file: ComposerFileCandidate): string => file.uri));
+          this.enqueueFiles(candidates.filter((file: ComposerFileCandidate): boolean => attachmentCategoryForName(file.name) !== 'image'));
+        }
       }).catch(() => {
         if (generation !== this.pickerGeneration) return;
         this.picking = false;
@@ -161,49 +169,50 @@ export class ComposerFileQueue {
     this.onPickingChanged(false);
   }
 
-  enqueue(uris: string[]): void {
+  enqueueFiles(candidates: ComposerFileCandidate[]): void {
     if (this.isBusy()) return;
     const max = this.remainingSlots();
     let accepted = 0;
-    for (let i = 0; i < uris.length && accepted < max; i++) {
-      const uri = uris[i];
-      if (this.files.some((item: ComposerFile) => item.uri === uri)) continue;
-      this.upload(uri);
+    for (let i = 0; i < candidates.length && accepted < max; i++) {
+      const candidate = candidates[i];
+      if (this.files.some((item: ComposerFile) => item.uri === candidate.uri)) continue;
+      this.upload(candidate);
       accepted += 1;
     }
-    if (uris.length > accepted && accepted >= max) {
+    if (candidates.length > accepted && accepted >= max) {
       promptAction.showToast({ message: `每条消息最多添加 ${MAX_COMPOSER_ATTACHMENTS} 个附件` });
     }
   }
 
-  private fileName(uri: string): string {
-    const slash = uri.lastIndexOf('/');
-    const raw = slash >= 0 ? uri.slice(slash + 1) : uri;
-    try { return decodeURIComponent(raw) || 'attachment'; } catch (e) { return raw || 'attachment'; }
-  }
-
-  private upload(uri: string): void {
+  private upload(candidate: ComposerFileCandidate): void {
     const file = new ComposerFile();
-    file.uri = uri;
-    file.name = this.fileName(uri);
+    file.uri = candidate.uri;
+    file.pickerUri = candidate.uri;
+    file.name = candidate.name;
+    file.mimeType = candidate.mimeType;
     this.files = this.files.concat([file]);
-    if (this.deferLargeUploads() && this.deferIfLarge(file)) {
+    try {
+      const opened = fileIo.openSync(file.uri, fileIo.OpenMode.READ_ONLY);
+      try { file.size = fileIo.statSync(opened.fd).size; } finally { fileIo.closeSync(opened.fd); }
+      const error = composerFileSizeError(file.size);
+      if (error) {
+        file.status = 'failed';
+        file.errorText = error;
+        this.emit();
+        return;
+      }
+      if (this.deferLargeUploads() && file.size > DRAFT_FILE_LIMIT) {
+        file.status = 'local';
+        this.emit();
+        return;
+      }
+    } catch (_) {
+      file.status = 'failed';
+      file.errorText = '无法读取文件';
       this.emit();
       return;
     }
     this.startUpload(file);
-  }
-
-  private deferIfLarge(file: ComposerFile): boolean {
-    try {
-      const opened = fileIo.openSync(file.uri, fileIo.OpenMode.READ_ONLY);
-      try { file.size = fileIo.statSync(opened.fd).size; } finally { fileIo.closeSync(opened.fd); }
-      if (file.size > DRAFT_FILE_LIMIT) {
-        file.status = 'local';
-        return true;
-      }
-    } catch {}
-    return false;
   }
 
   private isCurrentUpload(file: ComposerFile, revision: number): boolean {
@@ -231,7 +240,7 @@ export class ComposerFileQueue {
     file.uploadTask = AppServices.instance.auth.getAccessToken().then((token: string | null) => {
       if (!current()) throw new Error('stale file upload');
       if (token === null || token.length === 0) throw new Error('未登录');
-      return uploadDocument(file.uri, file.name, token, device, file.localId, current, progress, this.allowDirect);
+      return uploadDocument(file.uri, file.name, token, device, file.localId, current, progress, this.allowDirect, file.mimeType);
     }).then((attachment: RemoteSerializedAttachment) => {
       if (!current()) {
         if (epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation) this.recycleAttachment(attachment);

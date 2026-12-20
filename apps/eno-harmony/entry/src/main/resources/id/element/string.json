@@ -5298,6 +5298,7 @@
       "name": "home_companion_compact",
       "value": "Ciutkan ke mode ringkas"
     },
+    {"name": "composer_attachment_too_large", "value": "Ukuran file melebihi 30 MB"},
     {
       "name": "composer_attachment_draft_interrupted",
       "value": "Ada lampiran yang belum selesai diunggah, tambahkan lagi."

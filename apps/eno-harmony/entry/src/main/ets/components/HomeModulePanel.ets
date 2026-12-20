@@ -1,3 +1,4 @@
+import { FileMediaPlayer } from './common/FileMediaPlayer';
 import { HomeGroupRow } from '../core/chat/HomeGroupRows';
 import { WorkdirDownload } from '../core/files/WorkdirDownload';
 import { attachmentPreviewKind } from '../core/chat/groupCards';
@@ -94,7 +95,7 @@ export struct HomeModulePanel {
   @State private directoryLoading: boolean = false;
   private directoryResolve: ((path: string) => void) | null = null;
   private directoryGeneration: number = 0;
-  @State private mediaImage: boolean = true;
+  @State private mediaKind: string = '';
   private cloud: ChatStore | null = null;
   private picker: ChatAttachmentPicker | null = null;
   private generation: number = 0;
@@ -191,16 +192,12 @@ export struct HomeModulePanel {
       const current = (): boolean => this.alive && generation === this.generation && !!owner && owner === this.mediaScope();
       const media = await AppServices.instance.cloudChat.api?.media(room, id);
       if (!current() || media === undefined) return;
-      if (attachmentPreviewKind(media.name, media.type) === 'file') {
+      const kind = attachmentPreviewKind(media.name, media.type);
+      if (kind === 'file') {
         await this.exportAttachment(media.url, media.name, current);
         return;
       }
-      this.mediaImage = media.type.startsWith('image/'); this.mediaOwner = this.mediaScope(); this.mediaUrl = media.url;
-      if (!this.mediaImage) {
-        const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-        await context.startAbility({ action: 'ohos.want.action.viewData', uri: media.url, type: media.type });
-        this.mediaUrl = '';
-      }
+      await this.openResolvedMedia(kind, media.url, media.type, owner);
     } catch (_error) { if (this.alive && generation === this.generation) this.error = this.copy('unavailable'); }
   }
   private mediaScope(): string {
@@ -213,13 +210,18 @@ export struct HomeModulePanel {
     const current = (): boolean => this.alive && generation === this.generation && owner === this.mediaScope();
     try {
       const source = await resolver.resolve(device, reference, false); if (!current()) return;
-      if (attachmentPreviewKind(name, mime) === 'file') await this.exportAttachment(source, name, current);
-      else if (mime.startsWith('image/')) { this.mediaImage = true; this.mediaOwner = owner; this.mediaUrl = source; }
-      else {
-        const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-        await context.startAbility({ action: 'ohos.want.action.viewData', uri: source, type: mime || 'application/octet-stream' });
-      }
+      const kind = attachmentPreviewKind(name, mime);
+      if (kind === 'file') await this.exportAttachment(source, name, current);
+      else await this.openResolvedMedia(kind, source, mime, owner);
     } catch (_error) { if (current()) this.error = this.copy('unavailable'); }
+  }
+  private async openResolvedMedia(kind: string, url: string, mime: string, owner: string): Promise<void> {
+    if (kind === 'image' || kind === 'video' || kind === 'audio') {
+      this.mediaKind = kind; this.mediaOwner = owner; this.mediaUrl = url;
+      return;
+    }
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    await context.startAbility({ action: 'ohos.want.action.viewData', uri: url, type: mime || 'application/octet-stream' });
   }
   private chooseDirectory(): Promise<string> {
     if (this.directoryResolve) return Promise.resolve('');
@@ -403,9 +405,13 @@ export struct HomeModulePanel {
         Column() { if (this.revision >= 0) this.content() }.width('100%').layoutWeight(1)
       }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
       }
-      if (this.mediaUrl && this.mediaImage && this.mediaOwner && this.mediaOwner === this.mediaScope()) {
+      if (this.mediaUrl && this.mediaOwner && this.mediaOwner === this.mediaScope()) {
         Stack({ alignContent: Alignment.TopEnd }) {
-          Image(this.mediaUrl).width('100%').height('100%').objectFit(ImageFit.Contain)
+          if (this.mediaKind === 'image') {
+            Image(this.mediaUrl).width('100%').height('100%').objectFit(ImageFit.Contain)
+          } else {
+            FileMediaPlayer({ source: this.mediaUrl })
+          }
           UiActionButton({ label: this.copy('back'), onAction: (): void => { this.mediaUrl = ''; } }).margin(UI_SPACE_PAGE)
         }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
       }

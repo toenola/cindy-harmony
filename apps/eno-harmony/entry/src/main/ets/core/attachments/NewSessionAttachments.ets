@@ -74,7 +74,7 @@ export class NewSessionAttachments {
     return this.files.map((file: ComposerFile): RemoteSerializedAttachment => {
       if (file.ref !== null) return file.ref;
       const ref = new RemoteSerializedAttachment();
-      ref.id = file.localId; ref.path = file.uri; ref.name = file.name; ref.size = file.size; return ref;
+      ref.id = file.localId; ref.path = file.uri; ref.name = file.name; ref.size = file.size; ref.mimeType = file.mimeType; return ref;
     });
   }
   async copyForCreation(files: CreationAttachmentFiles, sessionId: string): Promise<NewSessionAttachments> {
@@ -98,7 +98,7 @@ export class NewSessionAttachments {
     }
     for (const source of this.files) {
       const document = new ComposerFile();
-      document.localId = source.localId; document.name = source.name; document.size = source.size; document.ref = source.ref;
+      document.localId = source.localId; document.name = source.name; document.size = source.size; document.mimeType = source.mimeType; document.ref = source.ref;
       document.status = document.ref === null ? 'failed' : 'ready';
       document.uri = document.ref === null ? await files.copy(sessionId, index++, source.uri) : source.uri;
       if (source.status === 'uploading' || source.ref !== null) {
@@ -127,7 +127,7 @@ export class NewSessionAttachments {
     });
     const fileRows = files.map((ref: RemoteSerializedAttachment): ComposerFile => {
       const file = new ComposerFile();
-      file.name = ref.name; file.uri = ref.path; file.size = ref.size;
+      file.name = ref.name; file.uri = ref.path; file.size = ref.size; file.mimeType = ref.mimeType;
       file.status = ref.path.startsWith('file://') ? 'failed' : 'ready';
       if (file.status === 'ready') file.ref = ref;
       return file;
@@ -166,7 +166,7 @@ export class NewSessionAttachments {
         if (file.status !== 'failed' && file.status !== 'local') continue;
         jobs.push(async (): Promise<void> => {
           file.status = 'uploading';
-          file.uploadTask = uploadDocument(file.uri, file.name, token, this.device, file.localId, (): boolean => current() && !file.removed, undefined, true).then((ref: RemoteSerializedAttachment): void => {
+          file.uploadTask = uploadDocument(file.uri, file.name, token, this.device, file.localId, (): boolean => current() && !file.removed, undefined, true, file.mimeType).then((ref: RemoteSerializedAttachment): void => {
             if (!current()) {
               const parsed = parseAttachmentOssRef(ref.path);
               if (parsed?.ossKey) void deleteUpload(parsed.ossKey, token).catch((): void => {});

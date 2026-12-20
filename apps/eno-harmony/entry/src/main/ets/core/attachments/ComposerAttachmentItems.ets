@@ -24,8 +24,10 @@ export class ComposerFile {
   uploadTask: Promise<void> = Promise.resolve();
   localId: string = createComposerAttachmentLocalId();
   uri: string = '';
+  pickerUri: string = '';
   name: string = '';
   size: number = 0;
+  mimeType: string = '';
   status: string = 'uploading';
   errorText: string = '';
   ref: RemoteSerializedAttachment | null = null;
