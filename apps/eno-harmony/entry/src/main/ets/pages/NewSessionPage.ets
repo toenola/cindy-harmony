@@ -130,7 +130,8 @@ import {
   remoteAgentModelOptions,
   selectRemoteAgentDevices,
 } from '../core/tasks/RemoteAgentCatalogs';
-import { pickImageUris, takePhotoUri, buildImageCandidate } from '../core/attachments/ImagePicker';
+import { ComposerMediaSelection } from '../core/attachments/ComposerFileCandidate';
+import { pickComposerMedia, takePhotoUri, buildImageCandidate } from '../core/attachments/ImagePicker';
 import {
   uploadImage, deleteUpload, presignGet, isUploadRevisionCurrent,
 } from '../core/attachments/AttachmentUpload';
@@ -993,7 +994,7 @@ export struct NewSessionPageContent {
         if (file.mime.startsWith('image/')) {
           const image = new ComposerImage(); image.uri = file.uri; image.name = file.name;
           this.composerImages = this.composerImages.concat([image]); this.startComposerImageUpload(image, this.composerImages.length - 1, true);
-        } else this.fileQueue.enqueue([file.uri]);
+        } else this.fileQueue.enqueueFiles([{ uri: file.uri, name: file.name, mimeType: file.mime }]);
       }
       bridge.ack(delivery, this.incomingUriSet()); this.incomingConsumedKey = key; this.incomingBlocked = false;
       this.composerSurfaceVisible = true;
@@ -1980,6 +1981,7 @@ export struct NewSessionPageContent {
     }
     this.contextSheetOpen = false;
     this.pickingImages = true;
+    const context = getContext(this) as common.UIAbilityContext;
     const generation = ++this.imagePickerGeneration;
     setTimeout(() => {
       if (generation !== this.imagePickerGeneration) return;
@@ -1987,11 +1989,12 @@ export struct NewSessionPageContent {
         this.pickingImages = false;
         return;
       }
-      pickImageUris(remaining).then((uris: string[]) => {
+      pickComposerMedia(context, remaining).then((selection: ComposerMediaSelection) => {
         if (generation !== this.imagePickerGeneration) return;
         this.pickingImages = false;
         if (this.pageActive && !this.creating && !this.attachmentsDisposed) {
-          this.enqueueImageUris(uris);
+          this.enqueueImageUris(selection.images);
+          this.fileQueue.enqueueFiles(selection.files);
         }
       }).catch(() => {
         if (generation !== this.imagePickerGeneration) return;
@@ -2040,7 +2043,8 @@ export struct NewSessionPageContent {
       return;
     }
     this.contextSheetOpen = false;
-    this.fileQueue.pick(getContext(this) as common.UIAbilityContext);
+    this.fileQueue.pick(getContext(this) as common.UIAbilityContext,
+        (uris: string[]): void => this.enqueueImageUris(uris));
   }
 
   private enqueueImageUris(uris: string[]): void {

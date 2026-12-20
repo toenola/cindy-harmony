@@ -70,7 +70,6 @@ export class ImageAttachmentCandidate {
   height: number = 0;
 }
 
-/** 最大附件字节数（对齐 MOBILE_MAX_ATTACHMENT_BYTES，30MB）。 */
 export const MAX_ATTACHMENT_BYTES = 30 * 1024 * 1024;
 
 /**

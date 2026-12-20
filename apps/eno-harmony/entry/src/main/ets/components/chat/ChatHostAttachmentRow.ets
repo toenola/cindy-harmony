@@ -1,3 +1,4 @@
+import { attachmentSizeLabel } from '../../core/attachments/ComposerFileCandidate';
 import { groupImageRatio } from '../../core/chat/ChatTimelinePresentation';
 import { ChatHostAttachment, ChatHostThumbnailQueue, ChatHostMediaOpen, chatHostMediaStrings } from '../../core/chat/ChatHostMedia';
 import { chatStrings } from '../../core/chat/ChatStrings';
@@ -76,8 +77,12 @@ export struct ChatHostAttachmentRow {
             Image(this.url).width('100%').height(180).objectFit(ImageFit.Contain)
               .onError((): void => { this.url = ''; this.failed = true; })
           }
-          Text(this.name()).fontSize(UI_FONT_SECONDARY).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_primary'))
-          Text(this.status()).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+          Row({ space: UI_SPACE_INLINE }) {
+            SymbolGlyph($r('sys.symbol.doc')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_secondary')])
+            Text(this.name()).fontSize(UI_FONT_SECONDARY).maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_primary')).layoutWeight(1)
+          }.width('100%')
+          Text(this.attachment.size > 0 ? attachmentSizeLabel(this.attachment.size) + ' · ' + this.status() : this.status()).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
         }.padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE }).width('100%').alignItems(HorizontalAlign.Start)
       }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).borderRadius(UI_RADIUS_CONTENT)
         .backgroundColor($r('app.color.bg_page')).border({ width: 1, color: $r('app.color.border') })

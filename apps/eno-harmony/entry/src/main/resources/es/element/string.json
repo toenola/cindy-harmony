@@ -5298,6 +5298,7 @@
       "name": "home_companion_compact",
       "value": "Cambiar a modo compacto"
     },
+    {"name": "composer_attachment_too_large", "value": "El archivo supera los 30 MB"},
     {
       "name": "composer_attachment_draft_interrupted",
       "value": "Hay archivos adjuntos que aún no se han subido. Vuelve a añadirlos."

@@ -1015,6 +1015,7 @@
     {"name": "v165_partners_and_groups", "value": "夥伴與群聊"},
     {"name": "home_companion_expand", "value": "展開夥伴清單"},
     {"name": "home_companion_compact", "value": "收合為緊湊模式"},
+    {"name": "composer_attachment_too_large", "value": "檔案超過 30MB"},
     {"name": "composer_attachment_draft_interrupted", "value": "有附件未上傳完成，請重新加入。"},
     {"name": "composer_attachment_draft_write_failed", "value": "附件草稿未儲存，請重試。"},
     {"name": "home_project_expand_more", "value": "展開更多（%d）"},

@@ -75,17 +75,17 @@ export async function receiveHarmonyShare(want: Want, receiptId: string, store: 
       item.kind = record.utd === 'general.hyperlink' ? 'url' : 'text'; item.text = record.content;
     } else if (record.uri) {
       item.kind = 'file'; item.uri = record.uri;
+      if (!item.name) item.name = new fileUri.FileUri(record.uri).name;
       try {
         const descriptor = uniformTypeDescriptor.getTypeDescriptor(record.utd);
         item.mime = descriptor.mimeTypes[0] ?? 'application/octet-stream';
-        if (!item.name) item.name = new fileUri.FileUri(record.uri).name;
         const extension = descriptor.filenameExtensions[0] ?? '';
         if (/^\.?[a-zA-Z0-9]{1,16}$/.test(extension)) {
           const suffix = extension.startsWith('.') ? extension : '.' + extension;
           if (!descriptor.filenameExtensions.some((ext: string): boolean => item.name.toLowerCase().endsWith(ext.startsWith('.') ? ext.toLowerCase() : '.' + ext.toLowerCase()))) item.name += suffix;
         }
         if (descriptor.belongsTo('general.image')) item.kind = 'image';
-      } catch { throw new Error('INCOMING_SHARE_TYPE_UNSUPPORTED'); }
+      } catch (_) { item.mime = 'application/octet-stream'; }
     } else throw new Error('INCOMING_SHARE_EMPTY_RECORD');
     items.push(item);
   }

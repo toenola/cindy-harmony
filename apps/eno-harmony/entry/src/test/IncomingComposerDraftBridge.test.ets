@@ -1,3 +1,8 @@
+import { attachmentCategoryForName, composerFileMimeType } from '../main/ets/core/attachments/AttachmentFileTypes';
+import { composerFileSizeError, composerMediaSelection } from '../main/ets/core/attachments/ComposerFileCandidate';
+import { uploadChatAttachment } from '../main/ets/core/chat/ChatUpload';
+import { ChatRequest } from '../main/ets/core/chat/ChatModels';
+import { MAX_ATTACHMENT_BYTES } from '../main/ets/core/attachments/AttachmentModels';
 import { ComposerAttachmentDraft, ComposerAttachmentDraftCodec, ComposerAttachmentDraftStore } from '../main/ets/core/attachments/ComposerAttachmentDraftStore';
 import { AttachmentOssRef } from '../main/ets/core/attachments/AttachmentOssRef';
 import { RemoteImageRef, RemoteSerializedAttachment } from '../main/ets/core/attachments/AttachmentModels';
@@ -37,10 +42,18 @@ class DraftAttachmentCodecFixture implements ComposerAttachmentDraftCodec {
   private readonly sealed: string =
     'xdt-oss-attach://m/eyJvc3NLZXkiOiJ0ZXN0L2RyYWZ0Iiwib3JpZ2luYWxOYW1lIjoiZHJhZnQucG5nIn0';
 
-  encode(_ref: AttachmentOssRef): string { return this.sealed; }
+  private readonly file: string =
+    'xdt-oss-attach://m/eyJvc3NLZXkiOiJ0ZXN0L2FyY2hpdmUifQ';
+
+  encode(ref: AttachmentOssRef): string { return ref.ossKey === 'test/archive' ? this.file : this.sealed; }
   decode(value: string): AttachmentOssRef | null {
-    if (value !== this.sealed) throw new Error('Unexpected reference reached OSS codec');
     const ref = new AttachmentOssRef();
+    if (value === this.file) {
+      ref.ossKey = 'test/archive'; ref.originalName = 'archive.custom';
+      ref.mimeType = 'application/octet-stream'; ref.size = 1024;
+      return ref;
+    }
+    if (value !== this.sealed) throw new Error('Unexpected reference reached OSS codec');
     ref.ossKey = 'test/draft'; ref.originalName = 'draft.png';
     return ref;
   }
@@ -92,6 +105,48 @@ async function failure(promise: Promise<Object | void>): Promise<string> {
   try { await promise; return ''; } catch (error) { return String(error); }
 }
 export default function incomingComposerDraftBridgeTests(): void {
+  describe('composerFileSelection', () => {
+    it('routes_original_video_to_the_file_upload_with_its_mime', 0, async () => {
+      const selection = composerMediaSelection([
+        { uri: 'file://photo', name: 'photo.jpg', mimeType: 'image/jpeg', isVideo: false },
+        { uri: 'file://clip', name: 'clip.mov', mimeType: 'video/quicktime', isVideo: true },
+      ]);
+      expect(selection.images.join(',')).assertEqual('file://photo');
+      expect(selection.files.length).assertEqual(1);
+      const file = selection.files[0];
+      let declaredType = '';
+      const request: ChatRequest = async (path: string, _method: string, body?: Object): Promise<Object> => {
+        if (path.endsWith('/complete')) return new Object();
+        declaredType = (body as Record<string, string>)['type'];
+        const result: Record<string, string> = { 'id': 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'uploadUrl': 'https://example.invalid/upload' };
+        return result;
+      };
+      const uploaded = await uploadChatAttachment(request, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        { name: file.name, uri: file.uri, size: 1024, type: composerFileMimeType(file.name, file.mimeType) },
+        'one', async (_address: string, uri: string, mime: string): Promise<void> => {
+          expect(uri).assertEqual('file://clip');
+          expect(mime).assertEqual('video/quicktime');
+        }, (): boolean => true);
+      expect(declaredType).assertEqual('video/quicktime');
+      expect(uploaded.caption).assertEqual('clip.mov');
+      expect(attachmentCategoryForName(file.name)).assertEqual('file');
+    });
+    it('allows_unknown_extensions_and_rejects_oversized_files_before_presign', 0, async () => {
+      expect(attachmentCategoryForName('archive.custom')).assertEqual('file');
+      expect(attachmentCategoryForName('.unknown')).assertEqual('file');
+      expect(attachmentCategoryForName('project.csproj.user')).assertEqual('text');
+      expect(composerFileMimeType('archive.custom', '')).assertEqual('application/octet-stream');
+      expect(composerFileSizeError(MAX_ATTACHMENT_BYTES)).assertEqual('');
+      expect(composerFileSizeError(MAX_ATTACHMENT_BYTES + 1)).assertEqual('ATTACHMENT_TOO_LARGE');
+      let requests = 0;
+      const request: ChatRequest = async (): Promise<Object> => { requests++; return new Object(); };
+      const outcome = await failure(uploadChatAttachment(request, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        { name: 'archive.custom', uri: 'file://archive', size: MAX_ATTACHMENT_BYTES + 1, type: 'application/octet-stream' },
+        'oversize', async (): Promise<void> => {}, (): boolean => true));
+      expect(outcome.includes('ATTACHMENT_TOO_LARGE')).assertTrue();
+      expect(requests).assertEqual(0);
+    });
+  });
   describe('composerAttachmentDraft', () => {
     // Unit: real save/read with a fresh store; existing tests only exercise the text document
     // and incoming-share bridge. Regression input: one uploaded image, one file and one signed preview URL.
@@ -108,14 +163,20 @@ export default function incomingComposerDraftBridgeTests(): void {
       const preview = new RemoteImageRef();
       preview.url = 'https://example.invalid/draft.png?signature=never-persist';
       const file = new RemoteSerializedAttachment();
-      file.path = image.url; file.category = 'pdf'; file.ext = 'pdf';
+      const document = new AttachmentOssRef();
+      document.ossKey = 'test/archive'; document.originalName = 'archive.custom';
+      document.mimeType = 'application/octet-stream'; document.size = 1024;
+      file.path = codec.encode(document); file.category = 'file'; file.ext = 'custom';
       draft.images = [image, preview]; draft.files = [file]; draft.interrupted = 1;
       await writer.save('owner', 'device', 'task', draft);
       const restarted = new ComposerAttachmentDraftStore(disk, codec);
       const restored = await restarted.read('owner', 'device', 'task');
       expect(restored.images.length).assertEqual(1);
       expect(restored.images[0].url).assertEqual(image.url);
-      expect(restored.files[0].category).assertEqual('pdf');
+      expect(restored.files[0].category).assertEqual('file');
+      expect(restored.files[0].name).assertEqual('archive.custom');
+      expect(restored.files[0].mimeType).assertEqual('application/octet-stream');
+      expect(restored.files[0].size).assertEqual(1024);
       expect(restored.interrupted).assertEqual(2);
       expect(Array.from(disk.values.values()).join('').indexOf('never-persist')).assertEqual(-1);
       expect((await restarted.read('other-account', 'device', 'task')).images.length).assertEqual(0);

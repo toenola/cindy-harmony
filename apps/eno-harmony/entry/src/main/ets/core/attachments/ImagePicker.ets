@@ -5,22 +5,28 @@
 import { common } from '@kit.AbilityKit';
 import { camera, cameraPicker } from '@kit.CameraKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { dataSharePredicates, uniformTypeDescriptor } from '@kit.ArkData';
 import { image } from '@kit.ImageKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { ImageAttachmentCandidate } from './AttachmentModels';
+import { ComposerMediaAsset, ComposerMediaSelection, composerMediaSelection } from './ComposerFileCandidate';
 
 function pickerError(error: Object): Error {
   return error instanceof Error ? error : new Error('image picker failed');
 }
 
 /** 从相册选图（多选），返回 photo uri 列表。 */
-export async function pickImageUris(maxCount: number): Promise<string[]> {
+export function pickImageUris(maxCount: number): Promise<string[]> {
+  return pickPhotoUris(maxCount, photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE);
+}
+
+async function pickPhotoUris(maxCount: number, mimeType: photoAccessHelper.PhotoViewMIMETypes): Promise<string[]> {
   if (maxCount <= 0) {
     return [];
   }
   const picker = new photoAccessHelper.PhotoViewPicker();
   const options: photoAccessHelper.PhotoSelectOptions = {
-    MIMEType: photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE,
+    MIMEType: mimeType,
     maxSelectNumber: maxCount,
   };
   try {
@@ -29,6 +35,31 @@ export async function pickImageUris(maxCount: number): Promise<string[]> {
   } catch (e) {
     throw pickerError(e);
   }
+}
+
+export async function pickComposerMedia(context: common.Context, maxCount: number): Promise<ComposerMediaSelection> {
+  const uris = await pickPhotoUris(maxCount, photoAccessHelper.PhotoViewMIMETypes.IMAGE_VIDEO_TYPE);
+  if (uris.length === 0) return composerMediaSelection([]);
+  const helper = photoAccessHelper.getPhotoAccessHelper(context);
+  try {
+    const assets: ComposerMediaAsset[] = [];
+    for (const uri of uris) {
+      const predicates = new dataSharePredicates.DataSharePredicates();
+      predicates.equalTo(photoAccessHelper.PhotoKeys.URI, uri);
+      const result = await helper.getAssets({ fetchColumns: [], predicates });
+      try {
+        const asset = await result.getFirstObject();
+        const isVideo = asset.photoType === photoAccessHelper.PhotoType.VIDEO;
+        const name = asset.displayName;
+        const extension = name.slice(name.lastIndexOf('.'));
+        const type = isVideo && extension.startsWith('.')
+          ? uniformTypeDescriptor.getUniformDataTypeByFilenameExtension(extension, 'general.video') : '';
+        const mimeType = type ? uniformTypeDescriptor.getTypeDescriptor(type).mimeTypes[0] ?? '' : '';
+        assets.push({ uri, name, mimeType, isVideo });
+      } finally { result.close(); }
+    }
+    return composerMediaSelection(assets);
+  } finally { await helper.release(); }
 }
 
 /** 拉起系统相机 picker 拍照；取消或失败返回空串。 */

@@ -20,6 +20,9 @@ import {
 } from './AttachmentModels';
 import { AttachmentOssRef, buildAttachmentOssRef, parseAttachmentOssRef } from './AttachmentOssRef';
 import { preprocessImage, readFileBytes } from './ImagePreprocess';
+import { attachmentCategoryForName, composerFileMimeType, uploadExtForName } from './AttachmentFileTypes';
+import { composerFileSizeError } from './ComposerFileCandidate';
+export { attachmentCategoryForName, attachmentMimeType, uploadExtForName } from './AttachmentFileTypes';
 
 export class AttachmentUploadError extends Error {
   constructor(message: string) {
@@ -227,16 +230,6 @@ export async function deleteUpload(
   }
 }
 
-/** 从文件名提取扩展名（不带点，小写；无则 'bin'）。 */
-export function uploadExtForName(name: string): string {
-  const dotIdx = name.lastIndexOf('.');
-  if (dotIdx >= 0 && dotIdx < name.length - 1) {
-    const ext = name.slice(dotIdx + 1).toLowerCase();
-    if (ext.length > 0 && ext.length <= 10) return ext;
-  }
-  return 'bin';
-}
-
 async function waitForUploadConnection(): Promise<void> {
   const app = AppServices.instance;
   const route = RelayRoute.instance;
@@ -401,40 +394,6 @@ export async function uploadImage(
   return imageRef;
 }
 
-const OFFICE_EXTENSIONS: string[] = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'];
-const TEXT_EXTENSIONS: string[] = [
-  'txt', 'text', 'md', 'markdown', 'mdx', 'rst', 'log', 'csv', 'tsv', 'json', 'json5',
-  'jsonc', 'jsonl', 'yaml', 'yml', 'xml', 'toml', 'ini', 'conf', 'cfg', 'properties',
-  'js', 'ts', 'tsx', 'jsx', 'mjs', 'cjs', 'py', 'go', 'rs', 'java', 'c', 'cpp', 'cc',
-  'h', 'hpp', 'cs', 'rb', 'php', 'swift', 'kt', 'kts', 'sh', 'bash', 'zsh', 'fish',
-  'html', 'htm', 'css', 'scss', 'less', 'vue', 'svelte', 'sql', 'graphql', 'proto',
-  'diff', 'patch', 'tex', 'bib', 'srt', 'vtt', 'env', 'lock',
-];
-
-export function attachmentCategoryForName(name: string): string {
-  const ext = uploadExtForName(name);
-  if (ext === 'pdf') return 'pdf';
-  if (OFFICE_EXTENSIONS.indexOf(ext) >= 0) return 'office';
-  if (TEXT_EXTENSIONS.indexOf(ext) >= 0) return 'text';
-  const lower = name.toLowerCase();
-  if (lower === 'dockerfile' || lower === 'makefile' || lower === 'gemfile'
-    || lower === 'rakefile' || lower === 'jenkinsfile' || lower.startsWith('.')) return 'text';
-  return '';
-}
-
-export function attachmentMimeType(name: string, category: string): string {
-  const ext = uploadExtForName(name);
-  if (category === 'pdf') return 'application/pdf';
-  if (category === 'text') return 'text/plain';
-  if (ext === 'docx') return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-  if (ext === 'xlsx') return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  if (ext === 'pptx') return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-  if (ext === 'doc') return 'application/msword';
-  if (ext === 'xls') return 'application/vnd.ms-excel';
-  if (ext === 'ppt') return 'application/vnd.ms-powerpoint';
-  return 'application/octet-stream';
-}
-
 /** 普通文档上传：不做图片重编码，保留原文件 SHA 与体积。 */
 export async function uploadDocument(
   uri: string,
@@ -445,26 +404,24 @@ export async function uploadDocument(
   current: () => boolean = (): boolean => true,
   progress: (percent: number) => void = (): void => {},
   allowDirect: boolean = false,
+  mimeHint: string = '',
 ): Promise<RemoteSerializedAttachment> {
+  const category = attachmentCategoryForName(name);
+  const mimeType = composerFileMimeType(name, mimeHint);
   const scoped = scopedAttachments(deviceId);
   if (scoped !== null) {
-    const value = await scoped.upload(uri, name, attachmentMimeType(name, attachmentCategoryForName(name)));
+    const value = await scoped.upload(uri, name, mimeType);
     if (!scoped.current()) throw new AttachmentUploadError('ACCESS_REVOKED');
     const parsed = parseAttachmentOssRef(value);
     if (!parsed) throw new AttachmentUploadError('SHARED_TASK_MEDIA_INVALID');
     const ref = new RemoteSerializedAttachment(); ref.id = 'shared-upload:' + parsed.ossKey;
     rememberScopedUpload(deviceId, parsed.ossKey);
     ref.path = value; ref.name = name; ref.originalName = name; ref.mimeType = parsed.mimeType;
-    ref.ext = uploadExtForName(name); ref.category = attachmentCategoryForName(name);
+    ref.ext = uploadExtForName(name); ref.category = category;
     ref.size = parsed.size; ref.sha256 = parsed.sha256; return ref;
   }
   const generation = RelayRoute.instance.generation;
-  const category = attachmentCategoryForName(name);
-  if (category.length === 0) throw new AttachmentUploadError('不支持这种文件类型');
-  const bytes = await readFileBytes(uri);
-  if (bytes.byteLength <= 0) throw new AttachmentUploadError('不能添加空文件');
-  if (bytes.byteLength > MAX_ATTACHMENT_BYTES) throw new AttachmentUploadError('文件超过 30MB');
-  const mimeType = attachmentMimeType(name, category);
+  const bytes = await readFileBytes(uri, composerFileSizeError);
   const sha = await sha256Hex(bytes);
   RelayRoute.instance.assertGeneration(generation);
   if (RelayRoute.instance.agentNet) {

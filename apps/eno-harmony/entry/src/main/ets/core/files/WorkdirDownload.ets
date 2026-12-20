@@ -127,6 +127,17 @@ export class WorkdirDownload {
     });
   }
 
+  async receiveLocal(uri: string, current: () => boolean): Promise<void> {
+    if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
+    const source = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+    try {
+      if (fileIo.statSync(source.fd).size > WORKDIR_DOWNLOAD_MAX_BYTES) throw new Error('DOWNLOAD_LIMIT');
+      await fileIo.copyFile(source.fd, this.path);
+    } finally {
+      await fileIo.close(source);
+    }
+  }
+
   async save(context: common.UIAbilityContext, fileName: string, current: () => boolean): Promise<boolean> {
     if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
     const options = new picker.DocumentSaveOptions();

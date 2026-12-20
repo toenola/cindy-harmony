@@ -5298,6 +5298,7 @@
       "name": "home_companion_compact",
       "value": "간결 모드로 접기"
     },
+    {"name": "composer_attachment_too_large", "value": "파일이 30MB를 초과합니다"},
     {
       "name": "composer_attachment_draft_interrupted",
       "value": "업로드되지 않은 첨부 파일이 있습니다. 다시 추가하세요."

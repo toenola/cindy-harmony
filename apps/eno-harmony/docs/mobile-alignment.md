@@ -77,6 +77,21 @@ iOS 在 `apps/mobile/app/sessions/new.tsx:1584–1598` 检查被控电脑的供�
 本机供应商，仍可使用同账号其他电脑上允许远程调用的模型。选模器打开时才读取目录，仅查询返回的
 可用物理电脑。旧电脑不支持该查询时保留本机目录。
 
+### 相册视频与任意文件
+
+会话详情、新建会话及群聊的相册同时选图片与视频。视频保留原文件、文件名及可取得的 MIME，
+经普通文件通道上传。图片沿用图片处理。参考 iOS 的
+`useMobileLocalAttachments.ts`、`deferredPhotoLibrary.ts` 与 `mobileAttachmentUpload.ts`。
+文件选择器接受任意扩展名。按 iOS `attachments.ts` 分类，未知扩展名归为 `file`，
+无来源 MIME 时使用 `application/octet-stream`。系统分享经当前收件箱导入目标会话，
+保留文件名及可取得的 MIME，未知类型按普通文件处理。
+
+已上传文件的草稿恢复保留类别、文件名、MIME 和大小。消息使用已有的附件解析、预览与导出流程。
+视频和音频复用文件浏览器的播放器。云端群消息用现有媒体接口在打开时解析附件，
+首屏消息元数据未提供大小时不预取文件。iOS 的云端群文件同样在打开时解析，见
+`BotGroupMessageAttachments.tsx`。鸿蒙单个文件上限沿用本版要求的 30 MB，
+iOS 普通 OSS 附件的上限为 2 GiB（`OSS_ATTACHMENT_MAX_BYTES`）。
+
 ### 宽屏单栏会话宽度
 
 iOS 会话的可读外框上限为 760pt（`apps/mobile/src/session/responsiveViewportLayout.ts`）。2026-12-20 用户确认，鸿蒙折叠屏展开成单栏后应充分利用栏宽，约 1105vp 的单栏只留两侧各 16vp 的标准页边距。宽屏单栏的消息和输入框共用宽度，栏宽超过 1280vp 时外框居中封顶在 1280vp，内容宽上限为 1248vp。窄屏和分栏沿用原有边距与上限。

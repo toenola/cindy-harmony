@@ -10,7 +10,8 @@ import { BackgroundUpload } from './BackgroundUpload';
 import { promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { AppServices } from '../AppServices';
-import { pickImageUris, takePhotoUri, buildImageCandidate } from './ImagePicker';
+import { ComposerFileCandidate, ComposerMediaSelection } from './ComposerFileCandidate';
+import { pickComposerMedia, takePhotoUri, buildImageCandidate } from './ImagePicker';
 import { uploadImage, deleteUpload, presignGet, isUploadRevisionCurrent } from './AttachmentUpload';
 import { RemoteImageRef } from './AttachmentModels';
 import { parseAttachmentOssRef } from './AttachmentOssRef';
@@ -178,7 +179,7 @@ export class ComposerImageQueue {
     this.emit();
   }
 
-  pickImages(): void {
+  pickImages(context: common.UIAbilityContext, onFiles: (files: ComposerFileCandidate[]) => void): void {
     if (this.picking || this.isBusy()) return;
     const remaining = this.remainingSlots();
     if (remaining <= 0) {
@@ -192,10 +193,13 @@ export class ComposerImageQueue {
         if (generation === this.pickerGeneration) this.setPicking(false);
         return;
       }
-      pickImageUris(remaining).then((uris: string[]) => {
+      pickComposerMedia(context, remaining).then((selection: ComposerMediaSelection) => {
         if (generation !== this.pickerGeneration) return;
         this.setPicking(false);
-        if (!this.isBusy()) this.enqueue(uris);
+        if (!this.isBusy()) {
+          this.enqueue(selection.images);
+          onFiles(selection.files);
+        }
       }).catch(() => {
         if (generation !== this.pickerGeneration) return;
         this.setPicking(false);

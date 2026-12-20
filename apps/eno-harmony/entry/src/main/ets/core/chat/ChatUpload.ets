@@ -1,3 +1,5 @@
+import { COMPOSER_FILE_TOO_LARGE } from '../attachments/ComposerFileCandidate';
+import { MAX_ATTACHMENT_BYTES } from '../attachments/AttachmentModels';
 import { ChatBlock, ChatRequest, chatId } from './ChatModels';
 export interface ChatUploadCandidate { name: string; type: string; size: number; uri: string }
 export type ChatUploadPut = (url: string, uri: string, mime: string) => Promise<void>;
@@ -7,7 +9,7 @@ export async function uploadChatAttachment(request: ChatRequest, room: string, c
   const check = (): void => { if (!current()) throw new Error('OWNER_CHANGED'); };
   check();
   if (!Number.isSafeInteger(candidate.size) || candidate.size <= 0) throw new Error('ATTACHMENT_UNAVAILABLE');
-  if (candidate.size > 100 * 1024 * 1024) throw new Error('ATTACHMENT_TOO_LARGE');
+  if (candidate.size > MAX_ATTACHMENT_BYTES) throw new Error(COMPOSER_FILE_TOO_LARGE);
   const base = `/v1/conversations/${chatId(room)}/media`;
   const body: Record<string, Object> = {}; body['operationId'] = `media:${operationId}`; body['name'] = candidate.name;
   body['type'] = candidate.type || 'application/octet-stream'; body['size'] = candidate.size;
