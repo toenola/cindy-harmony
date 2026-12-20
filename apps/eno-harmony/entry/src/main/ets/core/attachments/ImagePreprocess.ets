@@ -11,6 +11,8 @@
 
 import { image } from '@kit.ImageKit';
 import { fileIo } from '@kit.CoreFileKit';
+import { COMPOSER_FILE_READ_FAILED } from './ComposerFileCandidate';
+import { readExactFileBytes } from './ReadExactFileBytes';
 
 export class PreprocessPlan {
   resize: boolean = false;
@@ -59,21 +61,20 @@ export function planImagePreprocess(
 
 /** 读取本地文件字节。 */
 export async function readFileBytes(uri: string, sizeError?: (size: number) => string): Promise<ArrayBuffer> {
+  let error = '';
   try {
     const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
     try {
       const stat = fileIo.statSync(file.fd);
-      const error = sizeError?.(stat.size);
+      error = sizeError?.(stat.size) ?? '';
       if (error) throw new Error(error);
-      const buf = new ArrayBuffer(stat.size);
-      fileIo.readSync(file.fd, buf);
-      return buf;
+      return readExactFileBytes(stat.size, (buffer: ArrayBuffer, length: number): number =>
+        fileIo.readSync(file.fd, buffer, { length }));
     } finally {
       fileIo.closeSync(file);
     }
-  } catch (e) {
-    if (e instanceof Error) throw e;
-    throw new Error('read image bytes failed');
+  } catch (_) {
+    throw new Error(error || COMPOSER_FILE_READ_FAILED);
   }
 }
 

@@ -24,12 +24,23 @@ export function composerMediaSelection(assets: ComposerMediaAsset[]): ComposerMe
   return selection;
 }
 
+export const COMPOSER_FILE_EMPTY = 'ATTACHMENT_EMPTY';
+export const COMPOSER_FILE_READ_FAILED = 'ATTACHMENT_READ_FAILED';
 export const COMPOSER_FILE_TOO_LARGE = 'ATTACHMENT_TOO_LARGE';
 
-export function composerFileSizeError(size: number): string {
-  if (size <= 0) return '不能添加空文件';
-  if (size > MAX_ATTACHMENT_BYTES) return COMPOSER_FILE_TOO_LARGE;
+export function composerFileSizeError(size: number, limit: number = MAX_ATTACHMENT_BYTES): string {
+  if (size <= 0) return COMPOSER_FILE_EMPTY;
+  if (size > limit) return COMPOSER_FILE_TOO_LARGE;
   return '';
+}
+
+export async function resolveComposerMediaSelection(uris: string[],
+  resolve: (uri: string) => Promise<ComposerMediaAsset>): Promise<ComposerMediaSelection> {
+  const assets: ComposerMediaAsset[] = [];
+  for (const uri of uris) {
+    try { assets.push(await resolve(uri)); } catch (_) {}
+  }
+  return composerMediaSelection(assets);
 }
 
 export function attachmentSizeLabel(bytes: number): string {

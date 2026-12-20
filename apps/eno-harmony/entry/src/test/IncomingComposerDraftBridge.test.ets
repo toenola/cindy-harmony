@@ -1,6 +1,8 @@
+import { readExactFileBytes } from '../main/ets/core/attachments/ReadExactFileBytes';
+import { parseMessageFiles } from '../main/ets/core/messages/MessagePayload';
 import { attachmentCategoryForName, composerFileMimeType } from '../main/ets/core/attachments/AttachmentFileTypes';
-import { composerFileSizeError, composerMediaSelection } from '../main/ets/core/attachments/ComposerFileCandidate';
-import { uploadChatAttachment } from '../main/ets/core/chat/ChatUpload';
+import { composerFileSizeError, composerMediaSelection, resolveComposerMediaSelection, ComposerMediaAsset } from '../main/ets/core/attachments/ComposerFileCandidate';
+import { CHAT_MAX_ATTACHMENT_BYTES, uploadChatAttachment } from '../main/ets/core/chat/ChatUpload';
 import { ChatRequest } from '../main/ets/core/chat/ChatModels';
 import { MAX_ATTACHMENT_BYTES } from '../main/ets/core/attachments/AttachmentModels';
 import { ComposerAttachmentDraft, ComposerAttachmentDraftCodec, ComposerAttachmentDraftStore } from '../main/ets/core/attachments/ComposerAttachmentDraftStore';
@@ -106,6 +108,43 @@ async function failure(promise: Promise<Object | void>): Promise<string> {
 }
 export default function incomingComposerDraftBridgeTests(): void {
   describe('composerFileSelection', () => {
+    it('keeps_the_rest_of_a_mixed_selection_when_one_asset_cannot_be_read', 0, async () => {
+      const selection = await resolveComposerMediaSelection(['photo', 'gone', 'clip'], async (uri: string): Promise<ComposerMediaAsset> => {
+        if (uri === 'gone') throw new Error('ASSET_UNAVAILABLE');
+        return { uri, name: uri, mimeType: '', isVideo: uri === 'clip' };
+      });
+      expect(selection.images.join(',')).assertEqual('photo');
+      expect(selection.files.length).assertEqual(1);
+      expect(selection.files[0].uri).assertEqual('clip');
+    });
+    it('preserves_files_with_image_like_names_when_legacy_mime_is_not_an_image', 0, () => {
+      const content = JSON.parse('{"files":[{"name":"export.png","path":"file-ref","mimeType":"application/octet-stream"},{"name":"photo.png","path":"image-ref","mimeType":"image/png"}]}') as Object;
+      const files = parseMessageFiles(content);
+      expect(files.length).assertEqual(1);
+      expect(files[0].name).assertEqual('export.png');
+      expect(files[0].category).assertEqual('file');
+    });
+    it('copies_short_reads_at_the_next_destination_offset', 0, () => {
+      let offset = 0;
+      const bytes = new Uint8Array(readExactFileBytes(5, (chunk: ArrayBuffer, length: number): number => {
+        const count = Math.min(length, 2);
+        const target = new Uint8Array(chunk);
+        for (let index = 0; index < count; index++) target[index] = ++offset;
+        return count;
+      }));
+      expect(bytes.join(',')).assertEqual('1,2,3,4,5');
+    });
+    it('rejects_eof_before_the_reported_file_size', 0, () => {
+      let requests = 0;
+      let error = '';
+      try {
+        readExactFileBytes(5, (_chunk: ArrayBuffer, _length: number): number => ++requests === 1 ? 2 : 0);
+      } catch (e) {
+        error = (e as Error).message;
+      }
+      expect(requests).assertEqual(2);
+      expect(error).assertEqual('ATTACHMENT_READ_FAILED');
+    });
     it('routes_original_video_to_the_file_upload_with_its_mime', 0, async () => {
       const selection = composerMediaSelection([
         { uri: 'file://photo', name: 'photo.jpg', mimeType: 'image/jpeg', isVideo: false },
@@ -122,7 +161,7 @@ export default function incomingComposerDraftBridgeTests(): void {
         return result;
       };
       const uploaded = await uploadChatAttachment(request, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-        { name: file.name, uri: file.uri, size: 1024, type: composerFileMimeType(file.name, file.mimeType) },
+        { name: file.name, uri: file.uri, size: CHAT_MAX_ATTACHMENT_BYTES, type: composerFileMimeType(file.name, file.mimeType) },
         'one', async (_address: string, uri: string, mime: string): Promise<void> => {
           expect(uri).assertEqual('file://clip');
           expect(mime).assertEqual('video/quicktime');
@@ -141,7 +180,7 @@ export default function incomingComposerDraftBridgeTests(): void {
       let requests = 0;
       const request: ChatRequest = async (): Promise<Object> => { requests++; return new Object(); };
       const outcome = await failure(uploadChatAttachment(request, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-        { name: 'archive.custom', uri: 'file://archive', size: MAX_ATTACHMENT_BYTES + 1, type: 'application/octet-stream' },
+        { name: 'archive.custom', uri: 'file://archive', size: CHAT_MAX_ATTACHMENT_BYTES + 1, type: 'application/octet-stream' },
         'oversize', async (): Promise<void> => {}, (): boolean => true));
       expect(outcome.includes('ATTACHMENT_TOO_LARGE')).assertTrue();
       expect(requests).assertEqual(0);

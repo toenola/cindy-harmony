@@ -5298,6 +5298,10 @@
       "name": "home_companion_compact",
       "value": "Cambiar a modo compacto"
     },
+    {"name": "composer_attachment_empty", "value": "No se pueden añadir archivos vacíos"},
+    {"name": "composer_attachment_read_failed", "value": "No se puede leer el archivo"},
+    {"name": "composer_attachment_upload_failed", "value": "No se pudo subir el archivo"},
+    {"name": "chat_attachment_too_large", "value": "El archivo supera los 100 MB"},
     {"name": "composer_attachment_too_large", "value": "El archivo supera los 30 MB"},
     {
       "name": "composer_attachment_draft_interrupted",

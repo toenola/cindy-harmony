@@ -2,12 +2,12 @@ import { common } from '@kit.AbilityKit';
 import { picker, fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { pickComposerMedia, takePhotoUri, buildImageCandidate } from '../attachments/ImagePicker';
-import { ComposerFileCandidate, composerFileCandidate, composerFileSizeError } from '../attachments/ComposerFileCandidate';
+import { COMPOSER_FILE_READ_FAILED, ComposerFileCandidate, composerFileCandidate, composerFileSizeError } from '../attachments/ComposerFileCandidate';
 import { composerFileMimeType } from '../attachments/AttachmentFileTypes';
 import { readFileBytes } from '../attachments/ImagePreprocess';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
 import { ChatBlock, ChatRequest } from './ChatModels';
-import { uploadChatAttachment, ChatUploadCandidate } from './ChatUpload';
+import { CHAT_MAX_ATTACHMENT_BYTES, uploadChatAttachment, ChatUploadCandidate } from './ChatUpload';
 export type ChatAttachmentSource = 'photos' | 'camera' | 'files';
 
 export type ChatAttachmentUploaded = (block: ChatBlock, imageUri: string, size: number) => void;
@@ -60,15 +60,17 @@ export class ChatAttachmentPicker implements ChatAttachmentPickerPort {
         candidate = { name: image.name, uri: image.uri, size: image.size, type: image.mimeType };
       } else {
         const selected = files[i - images.length];
-        const file = fileIo.openSync(selected.uri, fileIo.OpenMode.READ_ONLY);
         let size: number;
-        try { size = fileIo.statSync(file.fd).size; } finally { fileIo.closeSync(file); }
+        try {
+          const file = fileIo.openSync(selected.uri, fileIo.OpenMode.READ_ONLY);
+          try { size = fileIo.statSync(file.fd).size; } finally { fileIo.closeSync(file); }
+        } catch (_) { throw new Error(COMPOSER_FILE_READ_FAILED); }
         candidate = { name: selected.name, uri: selected.uri, size, type: composerFileMimeType(selected.name, selected.mimeType) };
       }
       const block = await uploadChatAttachment(this.request, room, candidate, util.generateRandomUUID(),
         async (address: string, uri: string, mime: string): Promise<void> => {
           if (!live()) throw new Error('OWNER_CHANGED');
-          const bytes = await readFileBytes(uri, composerFileSizeError); if (!live()) throw new Error('OWNER_CHANGED');
+          const bytes = await readFileBytes(uri, (size: number): string => composerFileSizeError(size, CHAT_MAX_ATTACHMENT_BYTES)); if (!live()) throw new Error('OWNER_CHANGED');
           const headers: Record<string, string> = {}; headers['Content-Type'] = mime;
           try { const status = await new HarmonyHttp().uploadBytes(address, 'PUT', headers, bytes); if (status >= 300) throw new Error('MEDIA_UPLOAD_FAILED'); }
           catch (_) { throw new Error('MEDIA_UPLOAD_FAILED'); }

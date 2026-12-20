@@ -1,3 +1,4 @@
+import { DraftFileSource } from '../components/common/ComposerDraftFilePreview';
 import { FileMediaPlayer } from '../components/common/FileMediaPlayer';
 import { attachmentPreviewKind } from '../core/chat/groupCards';
 import { ConversationScaffold } from '../components/ConversationScaffold';
@@ -11561,7 +11562,13 @@ export struct TaskPageContent {
         onRetryImage: (localId: string): void => this.imageQueue.retry(localId),
         onRemoveFile: (localId: string): void => this.removeIncomingAttachment(localId, false),
         onRetryFile: (localId: string): void => this.fileQueue.retry(localId),
-        onOpenFile: (file: ComposerFile): void => { if (file.ref) void this.openMessageFile(file.ref); },
+        resolveDraftFile: async (file: ComposerFile): Promise<DraftFileSource> => {
+          const ref = file.ref;
+          if (!ref) throw new Error('ATTACHMENT_UNAVAILABLE');
+          const url = await this.resolveDownloadableUrl(ref.url || ref.path, ref.mimeType, false);
+          if (!url) throw new Error('ATTACHMENT_UNAVAILABLE');
+          return { url, mimeType: ref.mimeType, size: ref.size };
+        },
         onRemoveAtom: (atom: ComposerAtomPresentation): void => {
           this.setComposerDocument(removeComposerNode(this.composerDocument, atom.index));
         },

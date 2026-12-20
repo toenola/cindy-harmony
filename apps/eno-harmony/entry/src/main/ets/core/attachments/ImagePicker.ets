@@ -9,7 +9,7 @@ import { dataSharePredicates, uniformTypeDescriptor } from '@kit.ArkData';
 import { image } from '@kit.ImageKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { ImageAttachmentCandidate } from './AttachmentModels';
-import { ComposerMediaAsset, ComposerMediaSelection, composerMediaSelection } from './ComposerFileCandidate';
+import { ComposerMediaAsset, ComposerMediaSelection, resolveComposerMediaSelection } from './ComposerFileCandidate';
 
 function pickerError(error: Object): Error {
   return error instanceof Error ? error : new Error('image picker failed');
@@ -39,11 +39,10 @@ async function pickPhotoUris(maxCount: number, mimeType: photoAccessHelper.Photo
 
 export async function pickComposerMedia(context: common.Context, maxCount: number): Promise<ComposerMediaSelection> {
   const uris = await pickPhotoUris(maxCount, photoAccessHelper.PhotoViewMIMETypes.IMAGE_VIDEO_TYPE);
-  if (uris.length === 0) return composerMediaSelection([]);
+  if (uris.length === 0) return { images: [], files: [] };
   const helper = photoAccessHelper.getPhotoAccessHelper(context);
   try {
-    const assets: ComposerMediaAsset[] = [];
-    for (const uri of uris) {
+    return await resolveComposerMediaSelection(uris, async (uri: string): Promise<ComposerMediaAsset> => {
       const predicates = new dataSharePredicates.DataSharePredicates();
       predicates.equalTo(photoAccessHelper.PhotoKeys.URI, uri);
       const result = await helper.getAssets({ fetchColumns: [], predicates });
@@ -55,10 +54,9 @@ export async function pickComposerMedia(context: common.Context, maxCount: numbe
         const type = isVideo && extension.startsWith('.')
           ? uniformTypeDescriptor.getUniformDataTypeByFilenameExtension(extension, 'general.video') : '';
         const mimeType = type ? uniformTypeDescriptor.getTypeDescriptor(type).mimeTypes[0] ?? '' : '';
-        assets.push({ uri, name, mimeType, isVideo });
+        return { uri, name, mimeType, isVideo };
       } finally { result.close(); }
-    }
-    return composerMediaSelection(assets);
+    });
   } finally { await helper.release(); }
 }
 

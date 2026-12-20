@@ -1,3 +1,4 @@
+import { DraftFileSource } from '../../components/common/ComposerDraftFilePreview';
 import { isWideSingleTaskPane } from '../TaskSplitLayout';
 import { UI_CONVERSATION_SEGMENT_MAX_WIDTH } from '../../components/common/UiSurfaceTokens';
 import { ConversationHeaderSurface, ConversationHeaderButton } from '../../components/ConversationNavigation';
@@ -396,7 +397,10 @@ export struct ChatWorkspace {
     return harmonyV12String(this.getUIContext().getHostContext(), key);
   }
   private errorText(code: string): string {
-    if (code === 'ATTACHMENT_TOO_LARGE') return this.copy('composer_attachment_too_large');
+    if (code === 'ATTACHMENT_TOO_LARGE') return this.copy('chat_attachment_too_large');
+    if (code === 'ATTACHMENT_EMPTY') return this.copy('composer_attachment_empty');
+    if (code === 'ATTACHMENT_READ_FAILED') return this.copy('composer_attachment_read_failed');
+    if (code === 'MEDIA_UPLOAD_FAILED') return this.copy('composer_attachment_upload_failed');
     if (code === 'HTTP_409') return this.copy('v161_chat_conflict');
     if (code === 'NOTHING_TO_STOP') return this.copy('v161_nothing_to_stop');
     if (code === 'MESSAGE_UNAVAILABLE' || code === 'QUOTE_UNAVAILABLE') return this.copy('v161_message_unavailable');
@@ -686,9 +690,12 @@ export struct ChatWorkspace {
             this.draftRevision++; this.menu = 'members'; focusControl.requestFocus('ChatWorkspace-input');
           },
           onAdd: (): void => { this.closeMenu(); this.openAttachmentMenu(); }, onSend: (): void => { void this.send(); },
-          onOpenFile: (file: ComposerFile): void => {
-            const room = this.store?.page?.snapshot.room.id;
-            if (room) this.onMedia(room, file.localId);
+          resolveDraftFile: async (file: ComposerFile): Promise<DraftFileSource> => {
+            const store = this.store;
+            const room = store?.page?.snapshot.room.id;
+            if (!store || !room) throw new Error('ATTACHMENT_UNAVAILABLE');
+            const media = await store.attachmentSource(room, file.localId);
+            return { url: media.url, mimeType: media.type, size: Number(media.size) };
           },
           onRemoveImage: (id: string): void => this.removeAttachment(id), onRemoveFile: (id: string): void => this.removeAttachment(id) })
           .bindSheet($$this.attachmentMenu, this.attachmentActions(), conversationContextSheetOptions((): void => { this.attachmentMenu = false; }))
