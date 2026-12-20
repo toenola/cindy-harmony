@@ -1,3 +1,7 @@
+import { ChatThreadEntry } from './ChatThreadEntry';
+import { ThreadResponder, latestThreadResponders } from '../../core/chat/ChatTimelinePresentation';
+import { ChatRead, compareChatSequence } from '../../core/chat/ChatModels';
+import { ChatSwipeReply } from './ChatSwipeReply';
 import { ChatHostAttachmentRow } from './ChatHostAttachmentRow';
 import { ChatHostAttachment, ChatHostThumbnailQueue } from '../../core/chat/ChatHostMedia';
 import { attachmentPreviewKind } from '../../core/chat/groupCards';
@@ -9,7 +13,7 @@ import { TeammateAvatar } from '../TeammateAvatar';
 import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
 import { UI_FONT_CAPTION, UI_SPACE_SECTION, UI_RADIUS_CONTROL } from '../UiKit';
 import { GROUP_AVATAR_SIZE, GROUP_AUTHOR_GAP, GROUP_QUOTE_DARK_OPACITY, GROUP_QUOTE_LIGHT_OPACITY,
-  GROUP_QUOTE_MAX_WIDTH, GROUP_QUOTE_STRIPE, GROUP_QUOTE_TRIGGER, GROUP_UNREAD_LINE_OPACITY } from '../common/UiSurfaceTokens';
+  GROUP_QUOTE_MAX_WIDTH, GROUP_QUOTE_STRIPE, GROUP_UNREAD_LINE_OPACITY } from '../common/UiSurfaceTokens';
 import { ChatReactionBar } from './ChatReactions';
 import { UiActionButton, UiActionKind, UiIconButton } from '../common/UiActions';
 import { bubbleColors } from '../../core/settings/UserBubble';
@@ -44,6 +48,9 @@ export struct ChatTimeline {
   @Prop canReact: boolean = true;
   @Prop interactive: boolean = true;
   @Prop allowTopics: boolean = true;
+  @Prop quickReactions: string[] = [];
+  @Prop threadReplies: ChatMessage[] = [];
+  @Prop threadReads: ChatRead[] = [];
   @Prop roomId: string = '';
   @Prop foreground: boolean = true;
   @State private wideTimeline: boolean = false;
@@ -56,7 +63,7 @@ export struct ChatTimeline {
   private jumpLatest(): void {
     if (this.messages.length) this.scroller.scrollToIndex(this.messages.length - 1, false, ScrollAlign.END);
   }
-  @State private selectedMessage: string = '';
+  onSelectText: (text: string) => void = () => {};
   canDelete: (message: ChatMessage) => boolean = () => false;
   onDelete: (message: ChatMessage) => void = () => {};
   private scroller: Scroller = new Scroller();
@@ -84,6 +91,29 @@ export struct ChatTimeline {
   onMedia: (id: string) => void = (_id: string): void => {};
   onDetails: (id: string, emoji: string) => void = (): void => {};
   onReact: (message: ChatMessage, reaction: ChatReaction) => void = (_m: ChatMessage, _r: ChatReaction): void => {};
+  private replies(root: string): ChatMessage[] {
+    return this.threadReplies.filter((message: ChatMessage): boolean => message.threadRootId === root && !message.deleted && message.origin !== 'system');
+  }
+
+  private threadAvatars(root: string): TeammateRosterEntry[] {
+    const people = this.replies(root).sort((a: ChatMessage, b: ChatMessage): number => compareChatSequence(b.seq, a.seq))
+      .map((message: ChatMessage): ThreadResponder => ({ id: message.authorId, name: this.author(message) }));
+    return latestThreadResponders(people).map((person: ThreadResponder): TeammateRosterEntry => {
+      const entry = new TeammateRosterEntry();
+      entry.id = person.id;
+      entry.avatarFallback = Array.from(person.name)[0] ?? '';
+      entry.avatarValue = this.members.find((member: ChatMember): boolean => member.id === person.id)?.avatar ?? '';
+      entry.avatarKind = entry.avatarValue.startsWith('cindy://avatar/') ? 'asset' : entry.avatarValue.startsWith('https://') ? 'image' : 'emoji';
+      return entry;
+    });
+  }
+
+  private threadUnread(root: string): boolean {
+    const read = this.threadReads.find((row: ChatRead): boolean => row.thread_key === root);
+    return this.replies(root).some((message: ChatMessage): boolean => message.origin !== 'import' && message.authorId !== this.viewerId &&
+      compareChatSequence(message.seq, read?.read_seq ?? '0') > 0);
+  }
+
   private isOwn(message: ChatMessage): boolean { return !!this.viewerId && this.viewerId === message.authorId; }
 
   private avatar(message: ChatMessage): TeammateRosterEntry {
@@ -124,9 +154,9 @@ export struct ChatTimeline {
   }
 
   @Builder
-  quickReactions(message: ChatMessage) {
+  quickReactionMenu(message: ChatMessage) {
     Row() {
-      ForEach(['👍', '❤️', '🎉', '👀', '✅', '🙏'], (emoji: string) => {
+      ForEach(this.quickReactions, (emoji: string) => {
         UiActionButton({ label: emoji, compact: true,
           onAction: (): void => this.onReact(message, this.ownReaction(message, emoji)) })
       }, (emoji: string): string => emoji)
@@ -139,14 +169,14 @@ export struct ChatTimeline {
   messageMenu(message: ChatMessage) {
     Menu() {
       if (this.interactive && this.canReact && !message.deleted) {
-        MenuItem(this.quickReactions(message))
+        MenuItem(this.quickReactionMenu(message))
       }
       if (this.interactive && !message.deleted) { MenuItem({ content: chatActionStrings(this.locale).quote }).onClick((): void => this.onQuote(message)) }
       if (this.allowTopics) {
         MenuItem({ content: this.labels.topic }).onClick((): void => this.onTopic(message))
       }
       MenuItem({ content: $r('app.string.g1_copy_message') }).onClick((): void => this.copy(chatMessageText(message)))
-      MenuItem({ content: $r('app.string.g1_select_text') }).onClick((): void => { this.selectedMessage = message.id; })
+      MenuItem({ content: $r('app.string.g1_select_text') }).onClick((): void => { this.onSelectText(chatMessageText(message)); })
       if (this.canLock(message)) {
         MenuItem({ content: message.locked ? $r('app.string.link162_unlockTopic') : $r('app.string.link162_lockTopic') })
           .onClick((): void => this.toggleLock(message))
@@ -177,7 +207,7 @@ export struct ChatTimeline {
       Row({ space: UI_SPACE_TIGHT }) {
         ForEach(this.imageBlocks(message), (block: ChatBlock, index: number) => {
           ChatHostAttachmentRow({ attachment: this.imageAttachment(block), deviceId: this.roomId, locale: this.locale,
-            tile: this.imageBlocks(message).length === 1 ? GROUP_IMAGE_TILE_SINGLE : this.wideTimeline ? GROUP_IMAGE_TILE_WIDE : GROUP_IMAGE_TILE_NARROW,
+            singleImage: this.imageBlocks(message).length === 1, tile: this.imageBlocks(message).length === 1 ? GROUP_IMAGE_TILE_SINGLE : this.wideTimeline ? GROUP_IMAGE_TILE_WIDE : GROUP_IMAGE_TILE_NARROW,
             foreground: this.foreground, queue: this.thumbnailQueue,
             onOpen: (): void => this.onGallery(this.imageBlocks(message).map((item: ChatBlock): string => item.mediaId ?? ''), index) })
         }, (block: ChatBlock): string => block.mediaId ?? '')
@@ -256,6 +286,7 @@ export struct ChatTimeline {
                   Text(this.time(message)).fontSize(UI_FONT_CAPTION)
                 }.height(GROUP_AVATAR_SIZE).alignItems(VerticalAlign.Center).foregroundColor($r('app.color.text_tertiary'))
               }
+              ChatSwipeReply({ replyEnabled: this.interactive && !message.deleted, onReply: (): void => this.onQuote(message) }) {
               Column({ space: UI_SPACE_INLINE }) {
                 ForEach(message.content.filter((block: ChatBlock): boolean => block.namespace === 'cindy.quote'),
                   (block: ChatBlock) => { this.quoteCard(block) })
@@ -276,7 +307,7 @@ export struct ChatTimeline {
             }.fontSize(readingFont(UI_FONT_BODY, this.readingSize))
               .fontColor(this.colorsFor(message)?.foreground ?? $r('app.color.text_primary'))
               .copyOption(CopyOptions.LocalDevice)
-              .selection(this.selectedMessage === message.id ? 0 : -1, this.selectedMessage === message.id ? chatMessageText(message).length : -1)
+              .textSelectable(TextSelectableMode.UNSELECTABLE)
             if (!message.deleted) {
               ForEach(chatCards(message), (card: ChatCardView) => {
                 Column({ space: UI_SPACE_TIGHT }) {
@@ -297,11 +328,10 @@ export struct ChatTimeline {
                 .borderRadius(UI_RADIUS_CONTENT)
                 .bindContextMenu(this.messageMenu(message), ResponseType.LongPress, { preview: MenuPreviewMode.IMAGE })
                 .bindContextMenu(this.messageMenu(message), ResponseType.RightClick)
-                .parallelGesture(PanGesture({ direction: PanDirection.Left, distance: GROUP_QUOTE_TRIGGER })
-                  .onActionEnd((): void => { if (this.interactive && !message.deleted) this.onQuote(message); }))
+              }
               if (message.replyCount && this.allowTopics && !message.deleted) {
-                UiActionButton({ label: this.labels.topic + ' · ' + String(message.replyCount), compact: true,
-                  onAction: (): void => this.onTopic(message) })
+                ChatThreadEntry({ count: message.replyCount, avatars: this.threadAvatars(message.id), unread: this.threadUnread(message.id),
+                  onOpen: (): void => this.onTopic(message) })
               }
               if (message.reactions?.length && this.interactive) {
                 ChatReactionBar({ reactions: message.reactions,

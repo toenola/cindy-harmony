@@ -1,3 +1,4 @@
+import { groupImageRatio } from '../../core/chat/ChatTimelinePresentation';
 import { ChatHostAttachment, ChatHostThumbnailQueue, ChatHostMediaOpen, chatHostMediaStrings } from '../../core/chat/ChatHostMedia';
 import { chatStrings } from '../../core/chat/ChatStrings';
 import { UiActionButton } from '../common/UiActions';
@@ -8,6 +9,8 @@ import { UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_RADIUS_CONTENT, UI_SPACE_GROUP, 
 @Component
 export struct ChatHostAttachmentRow {
   @Prop @Watch('changed') attachment: ChatHostAttachment = { id: '', name: '', category: 'file', mimeType: '', size: 0, reference: '', state: '', annotated: false };
+  @Prop singleImage: boolean = false;
+  @State private ratio: number = 1;
   @Prop tile: number = 0;
   @Prop deviceId: string = '';
   @Prop locale: string = 'zh-CN';
@@ -22,7 +25,7 @@ export struct ChatHostAttachmentRow {
   private generation: number = 0;
   aboutToAppear(): void { this.alive = true; }
   aboutToDisappear(): void { this.alive = false; this.generation++; this.url = ''; }
-  private changed(): void { this.generation++; this.url = ''; this.failed = false; this.loading = false; this.load(); }
+  private changed(): void { this.ratio = 1; this.generation++; this.url = ''; this.failed = false; this.loading = false; this.load(); }
   private foregroundChanged(): void {
     if (!this.foreground) { this.generation++; this.loading = false; this.url = ''; this.failed = false; }
     else this.load();
@@ -54,12 +57,14 @@ export struct ChatHostAttachmentRow {
       if (this.tile) {
         Button({ type: ButtonType.Normal }) {
           if (this.url) {
-            Image(this.url).width('100%').height('100%').objectFit(ImageFit.Cover)
+            Image(this.url).width('100%').height('100%').objectFit(this.singleImage ? ImageFit.Contain : ImageFit.Cover)
+              .onComplete(event => { if (event && this.singleImage) this.ratio = groupImageRatio(event.width, event.height); })
               .onError((): void => { this.url = ''; this.failed = true; })
           } else {
             SymbolGlyph($r('sys.symbol.picture')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_secondary')])
           }
-        }.width(this.tile).height(this.tile).borderRadius(UI_RADIUS_CONTENT).clip(true)
+        }.width(this.singleImage ? this.tile * Math.min(1, this.ratio) : this.tile)
+          .aspectRatio(this.singleImage ? this.ratio : 1).borderRadius(UI_RADIUS_CONTENT).clip(true)
           .backgroundColor($r('app.color.bg_chip')).accessibilityText(this.name())
           .enabled(this.foreground && !this.attachment.state && !!this.attachment.reference)
           .onClick((): void => this.onOpen(this.deviceId, this.attachment.reference, this.name(), this.attachment.mimeType))
@@ -87,7 +92,7 @@ export struct ChatHostAttachmentRow {
           onAction: (): void => { this.failed = false; this.load(true); } })
       }
       }
-    }.width(this.tile || '100%').alignItems(HorizontalAlign.Start)
+    }.width(this.tile ? this.tile * (this.singleImage ? Math.min(1, this.ratio) : 1) : '100%').alignItems(HorizontalAlign.Start)
   }
 
   private visibilityChanged(visible: boolean, ratio: number): void {

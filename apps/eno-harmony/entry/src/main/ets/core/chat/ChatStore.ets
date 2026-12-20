@@ -541,10 +541,11 @@ export class ChatStore {
       (): boolean => this.current(generation) && nav === this.navigation && current());
   }
 
-  async react(message: string, emoji: string, present: boolean, operationId: string): Promise<void> {
+  async react(message: string, emoji: string, present: boolean, operationId: string, onAccepted: () => void = () => {}): Promise<void> {
     const page = this.page; if (!page) return;
     const g = this.generation, nav = this.navigation;
     await this.api.react(page.snapshot.room.id, message, emoji, present, operationId);
+    if (this.current(g)) onAccepted();
     if (!this.current(g) || nav !== this.navigation) return;
     const saved = await this.api.message(page.snapshot.room.id, message);
     if (!this.current(g) || nav !== this.navigation) return;
@@ -970,6 +971,11 @@ export class ChatStore {
     this.notify();
     return fresh.id;
   }
+  threadReplySamples(): ChatMessage[] {
+    return mergeChatMessages(this.cachedMessages(), Array.from(this.latestReplies.values()))
+      .filter((message: ChatMessage): boolean => !!message.threadRootId);
+  }
+
   cachedMessages(): ChatMessage[] { return this.page && this.history ? this.history.messages(this.page.snapshot.room.id) : this.page?.snapshot.messages ?? []; }
   capability(key: string): boolean { return this.me?.capabilities?.[key] === 1; }
   private assertSend(snapshot: ChatSnapshot): void {

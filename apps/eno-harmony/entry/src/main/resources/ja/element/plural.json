@@ -1,5 +1,6 @@
 {
   "plural": [
+    {"name": "g1_thread_replies", "value": [{"quantity": "one", "value": "%d 件の返信"}, {"quantity": "other", "value": "%d 件の返信"}]},
     {"name": "turn_duration_second","value": [{"quantity": "other","value": "%d秒"}]},
     {"name": "turn_duration_minute","value": [{"quantity": "other","value": "%d分"}]},
     {"name": "turn_duration_hour","value": [{"quantity": "other","value": "%d時間"}]},

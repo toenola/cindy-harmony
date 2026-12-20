@@ -1,3 +1,5 @@
+import { ChatSelectText } from '../../components/chat/ChatSelectText';
+import { ChatRecentReactions, GROUP_REACTION_EMOJIS, quickGroupReactions } from '../../core/chat/ChatRecentReactions';
 import { ChatImageGallery } from '../../components/chat/ChatImageGallery';
 import { ChatConversationSummary } from '../../core/chat/ChatConversationSummary';
 import { ChatHostThumbnailQueue } from '../../core/chat/ChatHostMedia';
@@ -64,6 +66,8 @@ export struct ChatWorkspace {
   @State private version: number = 0;
   @State private inputFocused: boolean = false;
   private restoreInputFocus: boolean = false;
+  private recentReactions?: ChatRecentReactions;
+  @State private quickReactions: string[] = quickGroupReactions([]);
   private inputSession: ComposerInputSession = new ComposerInputSession();
   @State private inputGeneration: number = 0;
   @State private draft: string = '';
@@ -79,6 +83,7 @@ export struct ChatWorkspace {
   private initialEmoji: string = '';
   @State private reactionId: string = '';
   @State private targetMessage: string = '';
+  @State private selectionText: string = '';
   @State private gallery: string[] = [];
   @State private galleryIndex: number = 0;
   private thumbnails: ChatHostThumbnailQueue | null = null;
@@ -163,7 +168,7 @@ export struct ChatWorkspace {
       const read = page?.snapshot.reads?.find((row: ChatRead): boolean => row.thread_key === (page?.threadRootId || 'main'));
       this.firstUnreadId = read && read.read_seq !== '0' ? page?.messages.find((message: ChatMessage): boolean =>
         !message.deleted && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
-      this.gallery = []; this.thumbnails?.reset(); this.showMentionNotice = true;
+      this.selectionText = ''; this.gallery = []; this.thumbnails?.reset(); this.showMentionNotice = true;
       this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.targetMessage = '';
       if (!this.store?.me) { this.drafts.clear(); this.positions.clear(); this.imageUris.clear(); }
     }
@@ -174,6 +179,11 @@ export struct ChatWorkspace {
     this.registerPaneBack((): boolean => this.handlePaneBack());
     this.alive = true;
     const store = this.store;
+    const context = this.getUIContext().getHostContext();
+    if (store && context) {
+      this.recentReactions = new ChatRecentReactions(context, store.owner);
+      this.quickReactions = this.recentReactions.choices();
+    }
     if (store) this.thumbnails = new ChatHostThumbnailQueue((room: string, id: string): Promise<string> => store.imageSource(room, id),
       (): boolean => this.alive && this.foreground && this.store === store);
     this.off = store?.onChanged((): void => this.sync()) ?? null;
@@ -186,6 +196,7 @@ export struct ChatWorkspace {
   }
 
   private handlePaneBack(): boolean {
+    if (this.selectionText) { this.selectionText = ''; return true; }
     if (this.gallery.length) { this.gallery = []; return true; }
     if (this.detailsId) { this.detailsId = ''; return true; }
     if (this.attachmentMenu) { this.attachmentMenu = false; return true; }
@@ -506,8 +517,12 @@ export struct ChatWorkspace {
   }
 
   private toggleReaction(id: string, reaction: ChatReaction): void {
+    const recent = this.recentReactions;
+    const order = reaction.me ? undefined : recent?.reserve();
     this.run(async (): Promise<void> => {
-      await this.store?.react(id, reaction.emoji, !reaction.me, util.generateRandomUUID());
+      await this.store?.react(id, reaction.emoji, !reaction.me, util.generateRandomUUID(), (): void => {
+        if (recent && order !== undefined) this.quickReactions = recent.accept(reaction.emoji, order);
+      });
     });
   }
 
@@ -549,7 +564,7 @@ export struct ChatWorkspace {
             onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
         }
         Stack({ alignContent: Alignment.BottomEnd }) {
-        ChatTimeline({ roomId: this.store.page.snapshot.room.id, foreground: this.foreground, thumbnailQueue: this.thumbnails,
+        ChatTimeline({ onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id, foreground: this.foreground, thumbnailQueue: this.thumbnails,
           onGallery: (ids: string[], index: number): void => { this.galleryIndex = index; this.gallery = ids; }, firstUnreadId: this.firstUnreadId, scrollToLatestRevision: this.scrollToLatestRevision, members: this.store.page.snapshot.members, memberRevision: this.memberRevision,
           canReact: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.timelineMessages(), labels: chatStrings(this.locale), locale: this.locale,
@@ -622,7 +637,7 @@ export struct ChatWorkspace {
         }
         if (this.reactionId) {
           Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-            ForEach(['👍', '❤️', '🎉', '👀', '✅', '🙏'], (emoji: string) => { UiActionButton({ label: emoji, compact: true, onAction: (): void => { const id = this.reactionId; this.run(async (): Promise<void> => { await this.store?.react(id, emoji, true, util.generateRandomUUID()); }); this.reactionId = ''; } }) }, (emoji: string): string => emoji)
+            ForEach(GROUP_REACTION_EMOJIS, (emoji: string) => { UiActionButton({ label: emoji, compact: true, onAction: (): void => { const id = this.reactionId; const picked = this.store?.page?.messages.find((message: ChatMessage): boolean => message.id === id)?.reactions?.find((reaction: ChatReaction): boolean => reaction.emoji === emoji); this.toggleReaction(id, picked ?? { emoji, count: 0, me: false }); this.reactionId = ''; } }) }, (emoji: string): string => emoji)
             UiActionButton({ label: chatActionStrings(this.locale).cancel, compact: true, onAction: (): void => { this.reactionId = ''; } })
           }.width('100%')
         }
@@ -697,6 +712,9 @@ export struct ChatWorkspace {
   build() {
     Stack() {
       this.workspaceContent()
+      if (this.selectionText) {
+        ChatSelectText({ text: this.selectionText, onClose: (): void => { this.selectionText = ''; } })
+      }
       if (this.gallery.length && this.store?.page) {
         ChatImageGallery({ references: this.gallery, initialIndex: this.galleryIndex,
           load: (id: string): Promise<string> => this.store!.imageSource(this.store!.page!.snapshot.room.id, id),
