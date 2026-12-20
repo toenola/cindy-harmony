@@ -1004,6 +1004,14 @@
       "value": "녹음 중지"
     },
     {
+      "name": "voice_ui_recording",
+      "value": "녹음 중"
+    },
+    {
+      "name": "voice_ui_composer_mic_hint",
+      "value": "탭하여 녹음하세요. 길게 눌러 말하고 위로 밀어 취소하세요."
+    },
+    {
       "name": "voice_ui_preparing",
       "value": "준비 중"
     },

@@ -1004,6 +1004,14 @@
       "value": "止录"
     },
     {
+      "name": "voice_ui_recording",
+      "value": "录音中"
+    },
+    {
+      "name": "voice_ui_composer_mic_hint",
+      "value": "轻点以录音，按住而言，上滑则取消。"
+    },
+    {
       "name": "voice_ui_preparing",
       "value": "将备"
     },

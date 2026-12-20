@@ -566,6 +566,8 @@
     {"name":"voice_recognition_failed","value":"語音辨識失敗，請再試一次。"},
     {"name": "voice_ui_start", "value": "開始語音輸入"},
     {"name": "voice_ui_stop", "value": "停止錄音"},
+    {"name": "voice_ui_recording", "value": "錄音中"},
+    {"name": "voice_ui_composer_mic_hint", "value": "輕點錄音，按住說話，向上滑動即可取消。"},
     {"name": "voice_ui_preparing", "value": "正在準備"},
     {"name": "voice_ui_transcribing", "value": "正在轉寫"},
     {"name": "voice_ui_refining", "value": "正在潤飾"},

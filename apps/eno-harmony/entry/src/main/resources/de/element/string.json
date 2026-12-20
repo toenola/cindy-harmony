@@ -1004,6 +1004,14 @@
       "value": "Aufnahme beenden"
     },
     {
+      "name": "voice_ui_recording",
+      "value": "Aufnahme läuft"
+    },
+    {
+      "name": "voice_ui_composer_mic_hint",
+      "value": "Zum Aufnehmen tippen. Zum Sprechen gedrückt halten und zum Abbrechen nach oben wischen."
+    },
+    {
       "name": "voice_ui_preparing",
       "value": "Wird vorbereitet"
     },
