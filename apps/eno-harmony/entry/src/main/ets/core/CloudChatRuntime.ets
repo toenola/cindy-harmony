@@ -17,6 +17,7 @@ export class CloudChatRuntime {
   private auth: AuthStore;
   private storage: SecureStore;
   private generation: number = 0;
+  private navigationOwner: number = 0;
   private epoch: number = -1;
   private owner: string = '';
   private visible: boolean = false;
@@ -95,6 +96,22 @@ export class CloudChatRuntime {
       throw failure instanceof Error ? failure : new Error('CHAT_UNAVAILABLE');
     }
   }
+  claimNavigation(): number {
+    const ticket = ++this.navigationOwner;
+    this.setVisible(false);
+    this.store?.closePage();
+    return ticket;
+  }
+
+  ownsNavigation(ticket: number): boolean {
+    return ticket === this.navigationOwner;
+  }
+
+  releaseNavigation(ticket: number): void {
+    if (!this.ownsNavigation(ticket)) return;
+    this.claimNavigation();
+  }
+
   setVisible(visible: boolean, listVisible?: boolean): void {
     this.visible = visible;
     if (listVisible !== undefined) this.listVisible = listVisible;

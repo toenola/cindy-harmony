@@ -74,6 +74,7 @@ export struct ChatTimeline {
   onQuote: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
   onAddReaction: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
   onUserScroll: () => boolean = (): boolean => false;
+  onMessageTap: () => void = (): void => {};
   onViewport: (ids: string[], atEnd: boolean, first: number) => void = (_ids: string[], _atEnd: boolean, _first: number): void => {};
   private first: number = 0;
   private end: number = -1;
@@ -216,7 +217,6 @@ export struct ChatTimeline {
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
       .onGestureRecognizerJudgeBegin(DrawerGesture.imageStripGesture)
-      .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
   }
 
   @Builder
@@ -252,8 +252,6 @@ export struct ChatTimeline {
     });
     return result;
   }
-
-  @Prop bottomOffset: number = 0;
 
   build() {
     List({ scroller: this.scroller, initialIndex: this.targetIndex() >= 0 ? this.targetIndex() : this.initialIndex }) {
@@ -364,7 +362,8 @@ export struct ChatTimeline {
         this.onViewport(Array.from(this.visible), true, this.first);
       }
     })
+    .parallelGesture(TapGesture().onAction((): void => this.onMessageTap()))
     .onAreaChange((_old: Area, area: Area): void => { this.wideTimeline = Number(area.width) >= 600; })
-    .width('100%').height('100%').contentStartOffset(CONVERSATION_LIST_TOP_INSET).contentEndOffset(this.bottomOffset).clip(false)
+    .width('100%').height('100%').contentStartOffset(CONVERSATION_LIST_TOP_INSET).clip(false)
   }
 }

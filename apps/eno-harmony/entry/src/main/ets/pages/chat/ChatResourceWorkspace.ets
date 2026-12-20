@@ -1,3 +1,4 @@
+import { CONVERSATION_JUMP_RIGHT_INSET } from '../../components/common/UiSurfaceTokens';
 import { CONVERSATION_LIST_TOP_INSET } from '../../components/common/UiSurfaceTokens';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { isWideSingleTaskPane } from '../TaskSplitLayout';
@@ -54,7 +55,9 @@ export struct ChatResourceWorkspace {
   private conversationScroller: Scroller = new Scroller();
   @Prop passiveRestore: boolean = false;
   private interactedAfterRestore: boolean = false;
-  @State private dockHeight: number = 0;
+  private dockHeight: number = 0;
+  @State private hasNewMessages: boolean = false;
+  private lastMessageId: string = '';
   @State private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
   @State private paneWidth: number = 0;
@@ -87,6 +90,12 @@ export struct ChatResourceWorkspace {
   private fileQueue: ComposerFileQueue = new ComposerFileQueue();
   private visibleIds: Set<string> = new Set();
   @State private atEnd: boolean = true;
+  private markTranscriptInteraction(): void {
+    if (!this.passiveRestore || this.interactedAfterRestore) return;
+    this.interactedAfterRestore = true;
+    void this.readVisible();
+  }
+
   private async readVisible(): Promise<void> {
     if (this.passiveRestore && !this.interactedAfterRestore) return;
     try { await this.store?.markRead(Array.from(this.visibleIds), this.atEnd, this.foreground); } catch (_) {} }
@@ -109,7 +118,8 @@ export struct ChatResourceWorkspace {
     this.alive = true; this.registerPaneBack((): boolean => this.handleBack());
     const store = this.store;
     this.media = new ChatHostThumbnailQueue(this.resolveHostMedia, (): boolean => this.alive && this.foreground && this.store === store && (store?.isActive() ?? false));
-    this.off = this.store?.onChanged((): void => { this.version++; this.syncCooldown(); }) ?? null;
+    this.topicChanged();
+    this.off = this.store?.onChanged((): void => { this.version++; this.syncCooldown(); this.trackLatestMessage(); }) ?? null;
     this.syncCooldown();
     this.imageQueue.targetDevice = (): string => this.store?.adapter.deviceId ?? '';
     this.fileQueue.targetDevice = (): string => this.store?.adapter.deviceId ?? '';
@@ -160,7 +170,7 @@ export struct ChatResourceWorkspace {
   @State private gallery: string[] = [];
   @State private galleryIndex: number = 0;
   @State private wideTimeline: boolean = false;
-  @State private topicId: string = '';
+  @State @Watch('topicChanged') private topicId: string = '';
   @State private topicsOpen: boolean = false;
   @State private mentionsOpen: boolean = false;
   @State private mentionRows: Record<string, Object>[] = [];
@@ -343,7 +353,6 @@ export struct ChatResourceWorkspace {
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
       .onGestureRecognizerJudgeBegin(DrawerGesture.imageStripGesture)
-      .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
   }
 
   @Builder
@@ -470,8 +479,18 @@ export struct ChatResourceWorkspace {
             this.continued(message, this.listedMessages()[index - 1]) ? UI_SPACE_INLINE : UI_SPACE_SECTION }).onVisibleAreaChange([0,0.5,1], (visible: boolean, ratio: number): void => { if (visible && ratio>=0.5) this.visibleIds.add(message.id); else this.visibleIds.delete(message.id); this.readVisible(); })
         }, (message: ChatHostMessage): string => message.id + JSON.stringify([message.locked, message.canLock, message.card, message.replyCount, message.responders, message.threadUnread]) +
           (message.card?.kind === 'plan' ? String(this.version) : ''))
-      }.onScrollIndex((_start: number,end: number): void => { this.atEnd=end >= this.listedMessages().length - 1; this.readVisible(); }).layoutWeight(1).width('100%')
-        .contentStartOffset(CONVERSATION_LIST_TOP_INSET).contentEndOffset(this.dockHeight).clip(false)
+      }.onScrollIndex((_start: number,end: number): void => { this.atEnd=end >= this.listedMessages().length - 1; if (this.atEnd) this.hasNewMessages = false; this.readVisible(); }).layoutWeight(1).width('100%')
+        .contentStartOffset(CONVERSATION_LIST_TOP_INSET).clip(false)
+        .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
+          if (source !== ScrollSource.DRAG && source !== ScrollSource.SCROLL_BAR && source !== ScrollSource.OTHER_USER_INPUT) return;
+          this.markTranscriptInteraction();
+        })
+        .parallelGesture(TapGesture().onAction((): void => this.markTranscriptInteraction()))
+  }
+
+  private lockedTopic(): ChatHostMessage | undefined {
+    if (!this.topicId) return undefined;
+    return this.store?.messages.find((message: ChatHostMessage): boolean => message.id === this.topicId && message.locked === true);
   }
 
   @Builder
@@ -480,6 +499,15 @@ export struct ChatResourceWorkspace {
       this.conversationAccessories()
     } else {
       Column({ space: UI_SPACE_INLINE }) {
+      if (this.version >= 0 && this.lockedTopic()) {
+        Row({ space: UI_SPACE_INLINE }) {
+          Text($r('app.string.link162_topicLocked')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          if (this.lockedTopic()?.canLock && !this.lockedTopic()?.deleted) {
+            UiActionButton({ label: $r('app.string.link162_unlockTopic'), compact: true,
+              onAction: (): void => { const topic = this.lockedTopic(); if (topic) void this.toggleLock(topic); } })
+          }
+        }.padding(UI_SPACE_INLINE).attributeModifier(new FloatingGlass())
+      }
       ForEach(this.store?.pending ?? [], (pending: ChatHostPending) => {
         Row({ space: UI_SPACE_INLINE }) {
           Text(pending.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, pending.state))
@@ -559,18 +587,40 @@ export struct ChatResourceWorkspace {
         .bindSheet($$this.attachmentMenu, this.attachmentActions(), conversationContextSheetOptions((): void => { this.attachmentMenu = false; }))
   }
 
+  private topicChanged(): void {
+    this.lastMessageId = '';
+    this.hasNewMessages = false;
+    this.atEnd = true;
+    this.trackLatestMessage();
+  }
+
+  private trackLatestMessage(): void {
+    const rows = this.listedMessages();
+    const tail = rows[rows.length - 1];
+    if (!this.atEnd && this.lastMessageId && tail?.id !== this.lastMessageId &&
+      rows.some((message: ChatHostMessage): boolean => message.id === this.lastMessageId)) this.hasNewMessages = true;
+    this.lastMessageId = tail?.id ?? '';
+  }
+
+  private dockResized(height: number): void {
+    if (height === this.dockHeight) return;
+    const resized = this.dockHeight > 0;
+    this.dockHeight = height;
+    if (resized && this.atEnd && !this.fullScreenInput) this.conversationScroller.scrollEdge(Edge.Bottom);
+  }
+
   build() {
     Stack() {
     ConversationScaffold({ scroller: this.conversationScroller, keyboardInset: this.keyboardInset,
-      fullScreenInput: this.fullScreenInput, showJump: !this.atEnd,
+      fullScreenInput: this.fullScreenInput, showJump: !this.atEnd, hasNewMessages: this.hasNewMessages, jumpEnabled: this.foreground,
+      jumpRight: isWideSingleTaskPane(this.paneWidth, false) ? UI_SPACE_PAGE : CONVERSATION_JUMP_RIGHT_INSET,
       header: (): void => this.conversationHeader(),
       messages: (): void => this.conversationMessages(),
       accessories: (): void => this.conversationDockAccessories(),
-      composer: (): void => { if (!this.topicId || this.fullScreenInput) this.conversationEditor(); },
+      composer: (): void => { if (!this.topicId) this.conversationEditor(); },
       onJump: (): void => this.conversationScroller.scrollEdge(Edge.Bottom),
-      onDockHeight: (height: number): void => { this.dockHeight = height; },
+      onDockHeight: (height: number): void => this.dockResized(height),
     })
-          .onTouch((event: TouchEvent) => { if (event.type === TouchType.Down) this.interactedAfterRestore = true; })
           .onAreaChange((_old: Area, area: Area) => {
             this.paneHeight = Number(area.height) - this.keyboardInset;
             this.paneWidth = Number(area.width);

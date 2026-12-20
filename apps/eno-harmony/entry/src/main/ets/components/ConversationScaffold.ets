@@ -1,7 +1,7 @@
 import { ConversationNavigation } from './ConversationNavigation';
 import { JumpToLatestButton } from './task/JumpToLatestButton';
-import { CONVERSATION_NAVIGATION_BLUR_END, CHAT_SINGLE_PANE_MAX_WIDTH } from './common/UiSurfaceTokens';
-import { UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE } from './UiKit';
+import { CONVERSATION_NAVIGATION_BLUR_END, CHAT_SINGLE_PANE_MAX_WIDTH, CONVERSATION_JUMP_RIGHT_INSET } from './common/UiSurfaceTokens';
+import { UI_SPACE_GROUP, UI_TOUCH_TARGET_MIN } from './UiKit';
 
 @Component
 export struct ConversationScaffold {
@@ -9,17 +9,23 @@ export struct ConversationScaffold {
   @Prop surface: ResourceColor = $r('app.color.task_detail_surface');
   @Prop blurEnd: number = CONVERSATION_NAVIGATION_BLUR_END;
   @Prop showBottom: boolean = false;
-  @Prop dockInFlow: boolean = false;
   @Prop dockVisible: boolean = true;
   @Prop fullScreenInput: boolean = false;
   @Prop keyboardInset: number = 0;
   @Prop showJump: boolean = false;
+  @Prop hasNewMessages: boolean = false;
+  @Prop jumpEnabled: boolean = true;
+  @Prop jumpRight: number = CONVERSATION_JUMP_RIGHT_INSET;
+  @Prop messageFrameMaxWidth: number = CHAT_SINGLE_PANE_MAX_WIDTH;
   scroller: Scroller = new Scroller();
   onViewportHeight: (height: number) => void = (): void => {};
   onDockHeight: (height: number) => void = (): void => {};
+  onMessageAreaChange: (oldArea: Area, area: Area) => void = (): void => {};
   onJump: () => void = (): void => {};
   @BuilderParam header: () => void;
   @BuilderParam messages: () => void;
+  @BuilderParam beforeMessages: () => void = this.empty;
+  @BuilderParam afterMessages: () => void = this.empty;
   @BuilderParam composer: () => void;
   @BuilderParam backdrop: () => void = this.empty;
   @BuilderParam bottomContent: () => void = this.empty;
@@ -30,51 +36,41 @@ export struct ConversationScaffold {
   private empty() {}
 
   @Builder
-  private floatingDock() {
-    Column({ space: UI_SPACE_INLINE }) {
-      this.accessories()
-      this.composer()
-    }
-    .width('100%')
-    .constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
-    .clip(false)
-    .hitTestBehavior(HitTestMode.Transparent)
-    .onSizeChange((_old: SizeOptions, size: SizeOptions) => this.onDockHeight(Number(size.height)))
+  private messageArea() {
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      this.messages()
+      if (this.showJump) {
+        JumpToLatestButton({ hasNewMessages: this.hasNewMessages, actionEnabled: this.jumpEnabled, onAction: this.onJump })
+          .width(UI_TOUCH_TARGET_MIN)
+          .margin({ right: this.jumpRight, bottom: UI_SPACE_GROUP })
+      }
+    }.width('100%').constraintSize({ maxWidth: this.messageFrameMaxWidth }).alignSelf(ItemAlign.Center)
+      .layoutWeight(1).onAreaChange((oldArea: Area, area: Area) => this.onMessageAreaChange(oldArea, area))
   }
 
   @Builder
   private content() {
-    Stack({ alignContent: this.dockInFlow ? Alignment.Center : Alignment.Bottom }) {
+    Stack() {
       this.backdrop()
-      if (this.fullScreenInput) {
-        Column() {
+      Column() {
+        if (this.fullScreenInput) {
           this.accessories()
           Column() { this.composer() }.layoutWeight(1).width('100%')
-        }.width('100%').height('100%')
-      } else if (this.dockInFlow) {
-        Column() {
-          this.messages()
+        } else {
+          this.beforeMessages()
+          this.messageArea()
+          this.afterMessages()
           if (this.dockVisible) {
-            Column() { this.accessories(); this.composer() }.width('100%').clip(false).zIndex(3)
+            Column() {
+              this.accessories()
+              this.composer()
+            }.width('100%').clip(false).zIndex(3)
+              .onSizeChange((_old: SizeOptions, size: SizeOptions) => this.onDockHeight(Number(size.height)))
           }
           this.cover()
-        }.width('100%').height('100%')
-          .onAreaChange((_old: Area, area: Area) => this.onViewportHeight(Number(area.height)))
-      } else {
-        Column() { this.messages() }
-          .width('100%').height('100%').constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
-          .clip(false)
-        Column() {
-          if (this.showJump) {
-            JumpToLatestButton({ onAction: this.onJump }).alignSelf(ItemAlign.End)
-              .margin({ right: UI_SPACE_PAGE, bottom: UI_SPACE_GROUP })
-          }
-          this.floatingDock()
         }
-        .width('100%').constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
-        .hitTestBehavior(HitTestMode.Transparent).zIndex(3)
-        this.cover()
-      }
+      }.width('100%').height('100%')
+        .onAreaChange((_old: Area, area: Area) => this.onViewportHeight(Number(area.height)))
     }.width('100%').height('100%').backgroundColor(this.surface)
   }
 

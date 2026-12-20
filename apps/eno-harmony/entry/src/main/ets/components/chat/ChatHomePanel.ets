@@ -1,3 +1,4 @@
+import { ChatMember } from '../../core/chat/ChatModels';
 import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
 import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
 import { ChatConversationList } from './ChatConversationList';
@@ -75,6 +76,7 @@ export struct ChatHomePanel {
   @Prop homeDirectory: boolean = false;
   @Prop passiveGroupRestore: boolean = false;
   onToggleConversationDrawer?: () => void;
+  onUnavailableRestore: () => void = (): void => {};
   onGroupSelection: (device: string, group: string) => void = (): void => {};
   @Prop groupOnlineDevices: string[] = [];
   @Prop homeGroups: Map<string, HomeGroupRow> = new Map();
@@ -140,7 +142,7 @@ export struct ChatHomePanel {
     this.offPush=this.subscribePush?.((device:string,channel:string,payload:Object|undefined):void=>this.push(device,channel,payload))??null;
     this.reconcile();
   }
-  aboutToDisappear():void{if(this.homeDirectory||this.directGroup())this.registerBack(undefined);if(this.initialCloudRoomId||this.homeDirectory)this.cloudStore?.closePage();this.alive=false;this.generation++;this.offCloud?.();this.offPush?.();this.offDirectory?.();this.offHost?.();this.offInvitation?.();this.services?.dispose();this.picker?.dispose();this.directory?.dispose();this.releaseHost();this.onCloudVisibility(false,false);}
+  aboutToDisappear():void{if(this.homeDirectory||this.directGroup())this.registerBack(undefined);this.alive=false;this.generation++;this.offCloud?.();this.offPush?.();this.offDirectory?.();this.offHost?.();this.offInvitation?.();this.services?.dispose();this.picker?.dispose();this.directory?.dispose();this.releaseHost();this.onCloudVisibility(false,false);}
   private syncCloudVisibility(): void {
     const cloud = this.mode === 'cloud' && !this.pendingHostGroup();
     this.onCloudVisibility(this.alive && this.foreground && cloud,
@@ -269,7 +271,14 @@ export struct ChatHomePanel {
     if (device) {
       await this.openHost(id, device);
     } else {
-      await this.cloudStore?.open(id);
+      const store = this.cloudStore;
+      await store?.open(id);
+      if (!this.passiveGroupRestore || !this.alive || !this.current() || !store) return;
+      const snapshot = store.page?.snapshot;
+      if (store.error === 'HTTP_403' || store.error === 'HTTP_404' || store.error === 'HTTP_410' ||
+        snapshot?.room.archived || snapshot?.room.dissolved_at ||
+        (snapshot && store.page?.verified !== false && store.me && !snapshot.members.some((member: ChatMember): boolean =>
+          member.id === store.me?.actor.id && member.state === 'joined'))) this.onUnavailableRestore();
     }
   }
 
@@ -332,11 +341,15 @@ export struct ChatHomePanel {
     if(!this.alive||g!==this.generation||nav!==this.hostNavigation||!this.current()||!this.cloudStore)return;
     const adapter=new ChatResourceAdapter(this.scopedInvoke(device),device,this.locale),host=new ChatResourceStore(owner,id,adapter,new ChatHostOutbox(storage));
     this.activeHostDevice=device;this.host=host;this.offHostDrain=this.cloudStore?.registerOwnedDrain(():Promise<void>=>host.shutdown())??null;this.offHost=host.onChanged(():void=>{this.version++;});this.mode='host';this.syncCloudVisibility();
-    try{await host.restore();if(!this.alive||g!==this.generation||nav!==this.hostNavigation||!this.current()){await host.shutdown();return;}await host.refresh();}
+    try{await host.restore();if(!this.alive||g!==this.generation||nav!==this.hostNavigation||!this.current()){await host.shutdown();return;}await host.refresh();
+      if (this.passiveGroupRestore && this.alive && this.current() && host === this.host &&
+        (!host.resource || host.groupData()?.['archived'] === true || !!host.groupData()?.['dissolvedAt'])) this.onUnavailableRestore();
+    }
     catch(e){if(this.alive&&g===this.generation&&nav===this.hostNavigation)this.hostOpenFailed(e instanceof Error?e.message:'CHAT_UNAVAILABLE');}
   }
   private hostOpenFailed(error: string): void {
     this.releaseHost();
+    if (this.passiveGroupRestore) { this.onUnavailableRestore(); return; }
     this.error = error;
     if (this.directGroup()) {
       this.mode = 'cloud';
