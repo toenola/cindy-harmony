@@ -1,3 +1,4 @@
+import { ChatMedia } from './ChatModels';
 import { chatSendActivity } from './ChatSendActivity';
 import { activeBotGroupSlowmodeSeconds, canLockBotGroupTopic, computeBotGroupSlowmodeCooldownMs } from './groupCards';
 import { ChatRosterStorage, ChatCachedRoster } from './ChatRosterCache';
@@ -929,8 +930,11 @@ export class ChatStore {
     for (const message of unread.messages) this.unreadMentions.add(message.id);
     this.mentionMessages = mergeChatMessages(before ? this.mentionMessages : [], result.messages).reverse(); this.notify();
   }
+  async attachmentSource(room: string, id: string): Promise<ChatMedia> {
+    return await this.api.media(room, id);
+  }
   async imageSource(room: string, id: string): Promise<string> {
-    const media = await this.api.media(room, id);
+    const media = await this.attachmentSource(room, id);
     if (!media.type.startsWith('image/')) throw new Error('ATTACHMENT_UNAVAILABLE');
     return media.url;
   }

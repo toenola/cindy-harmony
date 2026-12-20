@@ -88,9 +88,13 @@ iOS 在 `apps/mobile/app/sessions/new.tsx:1584–1598` 检查被控电脑的供�
 
 已上传文件的草稿恢复保留类别、文件名、MIME 和大小。消息使用已有的附件解析、预览与导出流程。
 视频和音频复用文件浏览器的播放器。云端群消息用现有媒体接口在打开时解析附件，
-首屏消息元数据未提供大小时不预取文件。iOS 的云端群文件同样在打开时解析，见
-`BotGroupMessageAttachments.tsx`。鸿蒙单个文件上限沿用本版要求的 30 MB，
-iOS 普通 OSS 附件的上限为 2 GiB（`OSS_ATTACHMENT_MAX_BYTES`）。
+首屏消息元数据未提供大小时不预取附件。草稿托盘点按文件后进入预览，视频、音频和普通文本直接显示，
+其他文件在预览页提供保存操作。iOS 的入口见 `ComposerAttachmentTray.tsx` 与
+`ComposerAttachmentPreview.tsx`。云端群聊沿用 iOS `chatServerUpload.ts` 的 100 MB 单文件上限。
+
+鸿蒙例外：会话附件当前需要将整个文件读入内存，并在加密链路上加密后上传，因此会话附件
+保持 30 MB 上限。iOS 的会话 OSS 上限为 2 GiB（`OSS_ATTACHMENT_MAX_BYTES`）。
+流式或分块上传留待后续版本处理。
 
 ### 宽屏单栏会话宽度
 

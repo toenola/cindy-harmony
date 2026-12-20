@@ -1,4 +1,4 @@
-import { COMPOSER_FILE_TOO_LARGE, attachmentSizeLabel } from '../core/attachments/ComposerFileCandidate';
+import { COMPOSER_FILE_EMPTY, COMPOSER_FILE_READ_FAILED, COMPOSER_FILE_TOO_LARGE, attachmentSizeLabel } from '../core/attachments/ComposerFileCandidate';
 import { common } from '@kit.AbilityKit';
 import { i18n } from '@kit.LocalizationKit';
 import { AppServices } from '../core/AppServices';
@@ -32,9 +32,7 @@ import { collapsedFullScreenVisible, collapsedModelLabelWidth, COMPOSER_COLLAPSE
   COMPOSER_MODEL_LEFT_PADDING, COMPOSER_MODEL_SINGLE_RIGHT_PADDING, COMPOSER_MODEL_ICON_ONLY_FONT_SCALE } from './ComposerModelPillLayout';
 import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
 import { composerAttachmentRenderKey } from '../core/attachments/AttachmentModels';
-import { presignGet } from '../core/attachments/AttachmentUpload';
-import { parseAttachmentOssRef } from '../core/attachments/AttachmentOssRef';
-import { WorkdirDownload } from '../core/files/WorkdirDownload';
+import { ComposerDraftFilePreview, DraftFileSource } from './common/ComposerDraftFilePreview';
 import { ComposerImage, ComposerFile } from '../core/attachments/ComposerAttachmentItems';
 import {
   ComposerAtomPresentation,
@@ -159,9 +157,9 @@ export struct ConversationComposer {
   onPreviewImage: (image: ComposerImage) => void = () => {};
   onRemoveImage: (localId: string) => void = () => {};
   onRetryImage: (localId: string) => void = () => {};
-  onOpenFile?: (file: ComposerFile) => void;
-  private openingDraftFile: boolean = false;
-  private draftFileOpenGeneration: number = 0;
+  resolveDraftFile?: (file: ComposerFile) => Promise<DraftFileSource>;
+  @State private draftFilePreviewOpen: boolean = false;
+  @State private draftFile: ComposerFile | null = null;
   onRemoveFile: (localId: string) => void = () => {};
   onRetryFile: (localId: string) => void = () => {};
   onRemoveAtom: (atom: ComposerAtomPresentation) => void = () => {};
@@ -361,42 +359,17 @@ export struct ConversationComposer {
     if (file.status === 'uploading') return this.uploadLabel(file.uploadPercent);
     if (file.status === 'failed') {
       if (file.errorText === COMPOSER_FILE_TOO_LARGE) return $r('app.string.composer_attachment_too_large');
-      return file.errorText || '上传失败';
+      if (file.errorText === COMPOSER_FILE_EMPTY) return $r('app.string.composer_attachment_empty');
+      if (file.errorText === COMPOSER_FILE_READ_FAILED) return $r('app.string.composer_attachment_read_failed');
+      return $r('app.string.composer_attachment_upload_failed');
     }
     return file.size > 0 ? attachmentSizeLabel(file.size) : '已就绪';
   }
 
-  private async openDraftFile(file: ComposerFile): Promise<void> {
-    if (this.openingDraftFile) return;
-    if (!file.pickerUri && this.onOpenFile) {
-      this.onOpenFile(file);
-      return;
-    }
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    const auth = AppServices.instance.auth;
-    const epoch = auth.sessionEpoch;
-    const generation = this.draftFileOpenGeneration;
-    const current = (): boolean => generation === this.draftFileOpenGeneration && epoch === auth.sessionEpoch
-      && this.files.some((item: ComposerFile): boolean => item.localId === file.localId);
-    this.openingDraftFile = true;
-    const download = new WorkdirDownload(context);
-    try {
-      if (file.pickerUri) {
-        await download.receiveLocal(file.pickerUri, current);
-      } else {
-        const ref = parseAttachmentOssRef(file.ref?.path ?? '');
-        const token = await auth.getAccessToken();
-        if (!current()) return;
-        if (!ref || !token) throw new Error('ATTACHMENT_UNAVAILABLE');
-        const url = await presignGet(ref.ossKey, token);
-        await download.receive(url, current, (): void => {});
-      }
-      await download.save(context, file.name, current);
-    } catch (_) {
-      if (current()) uiToast(this.getUIContext(), $r('app.string.generated_file_failed'));
-    } finally {
-      download.state.finish();
-      this.openingDraftFile = false;
+  @Builder
+  draftFilePreview() {
+    if (this.draftFile !== null) {
+      ComposerDraftFilePreview({ file: this.draftFile, resolve: this.resolveDraftFile })
     }
   }
 
@@ -423,7 +396,11 @@ export struct ConversationComposer {
       }
       .accessibilityText(file.name)
       .onClick((): void => {
-        if (file.status === 'ready' || file.status === 'local') void this.openDraftFile(file);
+        if (file.status === 'ready' || file.status === 'local') {
+          this.getUIContext().getFocusController().clearFocus();
+          this.draftFile = file;
+          this.draftFilePreviewOpen = true;
+        }
       })
       if (file.status === 'failed') {
         Button('重试')
@@ -738,7 +715,6 @@ export struct ConversationComposer {
   }
 
   aboutToDisappear(): void {
-    this.draftFileOpenGeneration += 1;
     this.localVoice.cancel();
     this.releaseVoiceBackground?.();
     this.releaseVoiceBackground = undefined;
@@ -1427,6 +1403,8 @@ export struct ConversationComposer {
       Column() {
         this.composerInputSurface()
       }
+      .bindSheet($$this.draftFilePreviewOpen, this.draftFilePreview(),
+        uiSheetOptions(this.draftFile?.name ?? '', (): void => { this.draftFile = null; }, SheetSize.LARGE))
       .width('100%')
       .height(this.fullScreen ? '100%' : undefined)
       .padding({

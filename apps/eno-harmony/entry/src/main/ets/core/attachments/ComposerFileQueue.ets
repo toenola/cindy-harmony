@@ -13,7 +13,7 @@ import { ComposerFile } from './ComposerAttachmentItems';
 import { DRAFT_FILE_LIMIT } from '../messages/ComposerDraftSync';
 import { parseAttachmentOssRef } from './AttachmentOssRef';
 import { attachmentCategoryForName } from './AttachmentFileTypes';
-import { ComposerFileCandidate, composerFileCandidate, composerFileSizeError } from './ComposerFileCandidate';
+import { COMPOSER_FILE_READ_FAILED, ComposerFileCandidate, composerFileCandidate, composerFileSizeError } from './ComposerFileCandidate';
 export { ComposerFile } from './ComposerAttachmentItems';
 
 export const MAX_COMPOSER_ATTACHMENTS = 20;
@@ -208,7 +208,7 @@ export class ComposerFileQueue {
       }
     } catch (_) {
       file.status = 'failed';
-      file.errorText = '无法读取文件';
+      file.errorText = COMPOSER_FILE_READ_FAILED;
       this.emit();
       return;
     }

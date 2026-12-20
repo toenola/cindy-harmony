@@ -62,7 +62,8 @@ function attachmentCategory(mimeType: string, ext: string, name: string): string
     return 'text';
   }
   const category = attachmentCategoryForName(name);
-  return category === 'file' && ext ? attachmentCategoryForName('file.' + ext) : category;
+  const inferred = category === 'file' && ext ? attachmentCategoryForName('file.' + ext) : category;
+  return inferred === 'image' ? 'file' : inferred;
 }
 
 function attachmentFromRecord(raw: Record<string, Object>): RemoteSerializedAttachment | null {

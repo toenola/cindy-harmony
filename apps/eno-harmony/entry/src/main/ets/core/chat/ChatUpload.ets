@@ -1,6 +1,7 @@
-import { COMPOSER_FILE_TOO_LARGE } from '../attachments/ComposerFileCandidate';
-import { MAX_ATTACHMENT_BYTES } from '../attachments/AttachmentModels';
+import { composerFileSizeError } from '../attachments/ComposerFileCandidate';
 import { ChatBlock, ChatRequest, chatId } from './ChatModels';
+export const CHAT_MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
+
 export interface ChatUploadCandidate { name: string; type: string; size: number; uri: string }
 export type ChatUploadPut = (url: string, uri: string, mime: string) => Promise<void>;
 /** Signed PUT URLs receive no Cindy token. URI read/copy belongs to the system picker owner. */
@@ -8,8 +9,9 @@ export async function uploadChatAttachment(request: ChatRequest, room: string, c
   operationId: string, put: ChatUploadPut, current: () => boolean): Promise<ChatBlock> {
   const check = (): void => { if (!current()) throw new Error('OWNER_CHANGED'); };
   check();
-  if (!Number.isSafeInteger(candidate.size) || candidate.size <= 0) throw new Error('ATTACHMENT_UNAVAILABLE');
-  if (candidate.size > MAX_ATTACHMENT_BYTES) throw new Error(COMPOSER_FILE_TOO_LARGE);
+  if (!Number.isSafeInteger(candidate.size)) throw new Error('ATTACHMENT_UNAVAILABLE');
+  const sizeError = composerFileSizeError(candidate.size, CHAT_MAX_ATTACHMENT_BYTES);
+  if (sizeError) throw new Error(sizeError);
   const base = `/v1/conversations/${chatId(room)}/media`;
   const body: Record<string, Object> = {}; body['operationId'] = `media:${operationId}`; body['name'] = candidate.name;
   body['type'] = candidate.type || 'application/octet-stream'; body['size'] = candidate.size;
