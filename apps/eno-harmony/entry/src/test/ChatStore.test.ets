@@ -714,8 +714,8 @@ export default function chatStoreTests(): void {
         if(path.startsWith('/v1/conversations?'))return [snapshot().room];
         if(path.endsWith('/snapshot')){const value=snapshot();value.messages=[incoming];if(alreadyRead)value.reads=[{thread_key:'main',read_seq:incoming.seq}];return value;}return [];
       });
-      const store=new ChatStore('account',api,new ChatMemoryStorage());await store.loadConversations();expect(store.summaries[0].unread).assertEqual(1);
-      alreadyRead=true;const batch:ChatDeltaBatch={cursor:'12',changes:[{type:'read.changed',entityId:ROOM}]};await store.actorChanged(batch,true);expect(store.summaries[0].unread).assertEqual(0);
+      const store=new ChatStore('account',api,new ChatMemoryStorage());await store.loadConversations();await store.loadSummaries([]);expect(store.summaries[0].unread).assertEqual(1);
+      alreadyRead=true;const batch:ChatDeltaBatch={cursor:'12',changes:[{type:'read.changed',entityId:ROOM}]};await store.actorChanged(batch,true);await store.loadSummaries([]);expect(store.summaries[0].unread).assertEqual(0);
     });
     it('projects the latest visible main chat message as plain text after a summary read recovers', 0, async () => {
       const group = snapshot();
@@ -747,10 +747,13 @@ export default function chatStoreTests(): void {
         }
         return [];
       });
-      const store = new ChatStore('account', api, new ChatMemoryStorage());
+      let now = 0;
+      const store = new ChatStore('account', api, new ChatMemoryStorage(), (): string => 'Attachment', (): number => now);
       await store.loadConversations();
+      await store.loadSummaries([]);
       expect(homeGroups([], store.rooms, store.summaries, '', store.summaryFailures)[0].previewUnavailable).assertTrue();
       failed = false;
+      now += 5000;
       await store.loadSummaries([ROOM]);
       const row = homeGroups([], store.rooms, store.summaries, '', store.summaryFailures)[0];
       expect(row.preview).assertEqual('self: Ready Review build image');
@@ -782,9 +785,11 @@ export default function chatStoreTests(): void {
       });
       const store = new ChatStore('account', api, new ChatMemoryStorage());
       await store.loadConversations();
+      await store.loadSummaries([]);
       expect(store.summaries.some(summary => summary.roomId === rooms[20].id)).assertTrue();
       expect(maximum).assertEqual(4);
       await store.loadConversations();
+      await store.loadSummaries([]);
       expect(reads).assertEqual(21);
     });
     it('uses attachment captions and localized defaults only when the group message has no text', 0, async () => {
@@ -800,11 +805,92 @@ export default function chatStoreTests(): void {
       });
       const store = new ChatStore('account', api, new ChatMemoryStorage(), (): string => '附件');
       await store.loadConversations();
+      await store.loadSummaries([]);
       expect(store.summaries[0].text).assertEqual('self: example.png, 附件');
       latest.content.unshift({ type: 'text', text: '**Review**' });
       group.room.revision++;
       await store.loadSummaries([ROOM]);
       expect(store.summaries[0].text).assertEqual('self: Review');
+    });
+    it('refreshes the list while a summary is blocked and rereads the latest head', 0, async () => {
+      const old = snapshot();
+      old.room.head = '1';
+      const current = snapshot();
+      current.room.head = '2';
+      current.room.name = 'Renamed';
+      current.messages = [message()];
+      let listed = old.room;
+      let started = (): void => {};
+      const firstRead = new Promise<void>((resolve) => { started = resolve; });
+      let release = (_snapshot: ChatSnapshot): void => {};
+      const oldResponse = new Promise<ChatSnapshot>((resolve) => { release = resolve; });
+      let reads = 0;
+      let lists = 0;
+      const api = new ChatServerApi(async (path: string, _method: string): Promise<Object> => {
+        if (path === '/v1/me') return identity();
+        if (path.startsWith('/v1/conversations?')) { lists++; return [listed]; }
+        if (path.endsWith('/snapshot')) {
+          reads++;
+          if (reads === 1) { started(); return oldResponse; }
+          return current;
+        }
+        return [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage());
+      let firstListReturned = false;
+      const firstList = store.loadConversations().then((): void => { firstListReturned = true; });
+      await firstRead;
+      await chatMicrotasks();
+      expect(firstListReturned).assertTrue();
+      await firstList;
+      listed = current.room;
+      await store.loadConversations();
+      expect(lists).assertEqual(2);
+      expect(store.rooms[0].name).assertEqual('Renamed');
+      expect(reads).assertEqual(1);
+      let publishedOldSummary = false;
+      store.onChanged((): void => {
+        if (store.summaries.some(summary => !summary.text)) publishedOldSummary = true;
+      });
+      release(old);
+      await store.loadSummaries([]);
+      expect(publishedOldSummary).assertFalse();
+      expect(reads).assertEqual(2);
+      expect(store.summaries[0].head).assertEqual('2');
+      expect(store.summaries[0].text).assertEqual('self: hello');
+    });
+    it('paces failing summaries per room and honors Retry-After on existing triggers', 0, async () => {
+      const group = snapshot();
+      let now = 1000;
+      let reads = 0;
+      const api = new ChatServerApi(async (path: string, _method: string): Promise<Object> => {
+        if (path === '/v1/me') return identity();
+        if (path.startsWith('/v1/conversations?')) return [group.room];
+        if (path.endsWith('/snapshot')) {
+          reads++;
+          if (reads === 1) throw new ChatHttpError(429, 8000);
+          if (reads === 2) throw new Error('SOURCE_OFFLINE');
+          return group;
+        }
+        return [];
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage(), (): string => 'Attachment', (): number => now);
+      await store.loadConversations();
+      await store.loadSummaries([]);
+      now = 7999;
+      await store.loadConversations();
+      await store.loadSummaries([ROOM]);
+      expect(reads).assertEqual(1);
+      now = 8000;
+      await store.loadSummaries([ROOM]);
+      expect(reads).assertEqual(2);
+      now = 17999;
+      await store.loadSummaries([ROOM]);
+      expect(reads).assertEqual(2);
+      now = 18000;
+      await store.loadSummaries([ROOM]);
+      expect(reads).assertEqual(3);
+      expect(store.summaryFailures.has(ROOM)).assertFalse();
     });
     it('authoritative_invite_revocation_survives_public_share_cleanup_failure',0,async()=>{
       let posts=0,actor='';

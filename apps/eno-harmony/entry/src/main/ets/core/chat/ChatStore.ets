@@ -1,7 +1,7 @@
 import { chatSendActivity } from './ChatSendActivity';
 import { activeBotGroupSlowmodeSeconds, canLockBotGroupTopic, computeBotGroupSlowmodeCooldownMs } from './groupCards';
 import { ChatRosterStorage, ChatCachedRoster } from './ChatRosterCache';
-import { ChatConversationSummary, chatConversationSummary } from './ChatConversationSummary';
+import { ChatConversationSummary, ChatSummaryFailure, chatConversationSummary } from './ChatConversationSummary';
 import { ChatInviteShares, parseChatInviteReference } from './ChatInvitationStore';
 import { ChatHistory } from './ChatHistory';
 import { chatQuoteBlock } from './ChatQuote';
@@ -11,8 +11,10 @@ import { ChatServerApi, ChatReactor } from './ChatServerApi';
 
 interface ChatPreparedManagement { room: string; suffix: string; method: string; body: Record<string, Object | null>; actor?: string; settled?: boolean }
 interface ChatPreparedInvitation { token: string; actor: string }
+interface ChatSummaryRead { id: string; head: string }
 /** Account-owned state, not a page-owned network connection. No polling and no blind write replay. */
 const FULL_READ_REUSE_MS = 30000;
+const SUMMARY_RETRY_DELAYS = [5000, 10000, 20000, 60000];
 
 export class ChatStore {
   private freshRead: boolean = false;
@@ -55,8 +57,8 @@ export class ChatStore {
   private management: Map<string, ChatPreparedManagement> = new Map();
   private invitations: Map<string, ChatPreparedInvitation> = new Map();
   summaries: ChatConversationSummary[] = [];
-  readonly summaryFailures: Set<string> = new Set();
-  private summaryRequested: Set<string> = new Set();
+  readonly summaryFailures: Map<string, ChatSummaryFailure> = new Map();
+  private summaryRequested: Map<string, ChatSummaryRead> = new Map();
   private summaryTask: Promise<void> | null = null;
   private listStates: Map<string, ChatListState> = new Map();
   private listSynced: boolean = false;
@@ -82,10 +84,12 @@ export class ChatStore {
   private api: ChatServerApi;
   private storage: ChatOutboxStorage;
   private readonly attachmentLabel: () => string;
+  private readonly summaryNow: () => number;
   constructor(owner: string, api: ChatServerApi, storage: ChatOutboxStorage,
-    attachmentLabel: () => string = (): string => 'Attachment') {
+    attachmentLabel: () => string = (): string => 'Attachment', summaryNow: () => number = Date.now) {
     this.owner = owner; this.api = api; this.storage = storage;
     this.attachmentLabel = attachmentLabel;
+    this.summaryNow = summaryNow;
   }
   onChanged(listener: () => void): () => void {
     this.listeners.push(listener);
@@ -130,37 +134,59 @@ export class ChatStore {
       if (r.state === 'sending') r.state = 'unknown'; return r;
     }); this.notify();
   }
-  private acceptSummary(snapshot: ChatSnapshot): void {
+  private acceptSummary(snapshot: ChatSnapshot, head?: string): void {
     if (!this.me) return; const summary = chatConversationSummary(snapshot, this.me.actor.id, this.attachmentLabel);
     const listed = this.rooms.find((r: ChatRoom): boolean => r.id === snapshot.room.id);
-    summary.head = listed?.head ?? String(listed?.revision ?? snapshot.room.revision);
+    summary.head = head ?? listed?.head ?? String(listed?.revision ?? snapshot.room.revision);
     this.summaries = this.summaries.filter((r: ChatConversationSummary): boolean => r.roomId !== summary.roomId).concat([summary]);
     this.summaryFailures.delete(summary.roomId);
   }
   loadSummaries(ids: string[]): Promise<void> {
-    ids.forEach((id: string): void => { this.summaryRequested.add(id); });
-    if (this.summaryTask) return this.summaryTask;
-    const g = this.generation;
-    const run = async (): Promise<void> => {
+    const wanted = new Set(ids);
+    for (const room of this.rooms) {
+      if (!wanted.has(room.id) || room.archived || room.dissolved_at) continue;
+      const head = room.head ?? String(room.revision);
+      if (this.summaryRequested.get(room.id)?.head !== head) this.summaryRequested.set(room.id, { id: room.id, head });
+    }
+    if (!this.summaryTask && this.summaryRequested.size) {
+      const g = this.generation;
+      this.summaryTask = Promise.resolve().then((): Promise<void> => this.drainSummaries(g));
+    }
+    return this.summaryTask ?? Promise.resolve();
+  }
+
+  private async drainSummaries(g: number): Promise<void> {
+    try {
       while (this.summaryRequested.size && this.current(g)) {
-        const batch = Array.from(this.summaryRequested).slice(0, 4);
-        await Promise.all(batch.map(async (id: string): Promise<void> => {
-          const room = this.rooms.find((r: ChatRoom): boolean => r.id === id);
-          const prior = this.summaries.find((r: ChatConversationSummary): boolean => r.roomId === id);
-          if (prior && prior.head === (room?.head ?? String(room?.revision))) return;
-          try {
-            const snapshot = await this.api.snapshot(id);
-            if (this.current(g)) this.acceptSummary(snapshot);
-          } catch (_) {
-            if (this.current(g)) this.summaryFailures.add(id);
-          }
-        }));
-        batch.forEach((id: string): void => { this.summaryRequested.delete(id); });
-        if (this.current(g)) this.notify();
+        const batch = Array.from(this.summaryRequested.values()).slice(0, 4);
+        const changed = await Promise.all(batch.map((read: ChatSummaryRead): Promise<boolean> => this.readSummary(read, g)));
+        for (const read of batch) {
+          if (this.summaryRequested.get(read.id) === read) this.summaryRequested.delete(read.id);
+        }
+        if (this.current(g) && changed.includes(true)) this.notify();
       }
-    };
-    const task = run().finally((): void => { if (this.summaryTask === task) this.summaryTask = null; });
-    this.summaryTask = task; return task;
+    } finally {
+      this.summaryTask = null;
+    }
+  }
+
+  private async readSummary(read: ChatSummaryRead, g: number): Promise<boolean> {
+    const prior = this.summaries.find((row: ChatConversationSummary): boolean => row.roomId === read.id);
+    const failure = this.summaryFailures.get(read.id);
+    if (prior?.head === read.head || (failure && this.summaryNow() < failure.retryAt)) return false;
+    const current = (): boolean => this.current(g) && this.summaryRequested.get(read.id) === read;
+    try {
+      const snapshot = await this.api.snapshot(read.id);
+      if (!current()) return false;
+      this.acceptSummary(snapshot, read.head);
+      return true;
+    } catch (error) {
+      if (!current()) return false;
+      const index = Math.min(failure?.attempts ?? 0, SUMMARY_RETRY_DELAYS.length - 1);
+      const retryAt = Math.max(this.summaryNow() + SUMMARY_RETRY_DELAYS[index], error instanceof ChatHttpError ? error.retryAt : 0);
+      this.summaryFailures.set(read.id, { attempts: index + 1, retryAt });
+      return failure === undefined;
+    }
   }
   private companionClearTime: number = 0;
 
@@ -203,7 +229,12 @@ export class ChatStore {
     chatId(row.conversationId); if (typeof row.hidden !== 'boolean' || !Number.isSafeInteger(row.revision) || row.revision < 1) throw new Error('INVALID_CHAT_LIST_STATE');
     if ((this.listStates.get(row.conversationId)?.revision ?? 0) >= row.revision) return;
     this.listStates.set(row.conversationId,row);
-    if (row.hidden) { this.rooms=this.rooms.filter((r: ChatRoom): boolean => r.id!==row.conversationId); if (this.page?.snapshot.room.id===row.conversationId) { this.page=null; this.navigation++; } }
+    if (row.hidden) {
+      this.rooms=this.rooms.filter((r: ChatRoom): boolean => r.id!==row.conversationId);
+      this.summaryRequested.delete(row.conversationId);
+      this.summaryFailures.delete(row.conversationId);
+      if (this.page?.snapshot.room.id===row.conversationId) { this.page=null; this.navigation++; }
+    }
   }
   async syncListState(force: boolean = false): Promise<void> {
     if (!this.capability('conversationListStateVersion') || (this.listSynced && !force)) return;
@@ -226,7 +257,10 @@ export class ChatStore {
   async actorChanged(changes: ChatDeltaBatch, listVisible: boolean): Promise<void> {
     const room = this.page?.snapshot.room.id;
     const invalid = new Set(changes.changes.filter((c: ChatDelta): boolean => c.type === 'read.changed' || c.type === 'membership.changed').map((c: ChatDelta): string => c.entityId ?? ''));
-    if (invalid.size) this.summaries = this.summaries.filter((s: ChatConversationSummary): boolean => !invalid.has(s.roomId));
+    if (invalid.size) {
+      this.summaries = this.summaries.filter((s: ChatConversationSummary): boolean => !invalid.has(s.roomId));
+      invalid.forEach((id: string): void => { this.summaryRequested.delete(id); });
+    }
     changes.changes.forEach((c: ChatDelta): void => {
       if (c.type==='conversation.list.changed' && c.data?.conversationId && typeof c.data.hidden==='boolean' && c.data.revision!==undefined) {
         const row: ChatListState={conversationId:c.data.conversationId,hidden:c.data.hidden,revision:c.data.revision}; this.mergeListState(row);
@@ -248,16 +282,21 @@ export class ChatStore {
       if (!this.current(g)) return;
       this.me=me; await this.syncListState(); if (!this.current(g)) return;
       rows.push(...first.filter((r: ChatRoom): boolean => this.listStates.get(r.id)?.hidden!==true)); this.me = me; this.actors = actors; this.rooms = rows; this.directoryVerified=true;
-      const visibleIds = new Set(rows.map((room: ChatRoom): string => room.id));
-      this.summaryFailures.forEach((id: string): void => { if (!visibleIds.has(id)) this.summaryFailures.delete(id); });
+      const visibleIds = new Set(rows.filter((room: ChatRoom): boolean => !room.archived && !room.dissolved_at)
+        .map((room: ChatRoom): string => room.id));
+      this.summaryFailures.forEach((_failure: ChatSummaryFailure, id: string): void => {
+        if (!visibleIds.has(id)) this.summaryFailures.delete(id);
+      });
+      this.summaryRequested.forEach((_read: ChatSummaryRead, id: string): void => {
+        if (!visibleIds.has(id)) this.summaryRequested.delete(id);
+      });
       this.notify();
       if (!this.current(g)) return;
+      void this.loadSummaries(Array.from(visibleIds));
       if (this.roster) {
         const value = this.roster; const snapshot: ChatCachedRoster = { rooms: this.rooms, actors: this.actors, me };
         this.rosterWrites = value.write(this.owner, snapshot); await this.rosterWrites;
       }
-      await this.loadSummaries(rows.filter((room: ChatRoom): boolean => !room.archived && !room.dissolved_at)
-        .map((room: ChatRoom): string => room.id));
     });
   }
   async loadMoreConversations(): Promise<void> {
@@ -269,8 +308,7 @@ export class ChatStore {
       const known = new Set(this.rooms.map((r: ChatRoom): string => r.id));
       const added = rows.filter((room: ChatRoom): boolean => !known.has(room.id));
       this.rooms = this.rooms.concat(added); this.notify();
-      await this.loadSummaries(added.filter((room: ChatRoom): boolean => !room.archived && !room.dissolved_at)
-        .map((room: ChatRoom): string => room.id));
+      void this.loadSummaries(added.map((room: ChatRoom): string => room.id));
     });
   }
   closePage():void{this.clearPanels();this.navigation++;this.page=null;this.loading=false;this.notify();}
