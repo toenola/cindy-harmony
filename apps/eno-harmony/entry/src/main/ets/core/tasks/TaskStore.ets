@@ -269,6 +269,11 @@ export class TaskStore {
     this.connectionDeviceEvidence.clear();
   }
 
+  confirmedComputerOnline(deviceId: string): boolean {
+    const device = this.devices.get(deviceId);
+    return this.connectionDeviceEvidence.has(deviceId) && device?.online === true && device.remoteControlEnabled;
+  }
+
   confirmedComputerOffline(deviceId: string): boolean {
     const device = this.devices.get(deviceId);
     return this.connectionDeviceEvidence.has(deviceId) && device?.online === false

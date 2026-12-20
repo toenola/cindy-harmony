@@ -129,7 +129,8 @@ test('known offline hides the cached group, reconnect reveals it before refresh,
   const confirmed=taskStore.match(/  confirmedComputerOffline\(.*?[\s\S]*?\n  }/)[0];
   const page=readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets',import.meta.url),'utf8');
   const reconcile=page.match(/  private reconcileGroupDirectory\(\)[\s\S]*?\n  }/)[0];
-  const tasks=Function(stripTypeScriptTypes('class Tasks {'+confirmed+'}')+';return new Tasks()')();
+  const confirmedOnline=taskStore.match(/  confirmedComputerOnline\(.*?[\s\S]*?\n  }/)[0];
+  const tasks=Function(stripTypeScriptTypes('class Tasks {'+confirmed+confirmedOnline+'}')+';return new Tasks()')();
   const host={deviceId:'pc',remoteControlEnabled:true,online:false};
   Object.assign(tasks,{devices:new Map([['pc',host]]),deviceList:[host],directoryRevision:0,connectionDeviceEvidence:new Set()});
   const stored=Object.assign(new runtime.HomeGroupRow(),{id:'group',deviceId:'pc',title:'Cached'});
@@ -165,13 +166,17 @@ test('known offline hides the cached group, reconnect reveals it before refresh,
   assert.deepEqual(persisted,[]);
   assert.deepEqual(viewed.get('owner'),['pc','group']);
   assert.deepEqual(calls,[]);
+  let restored=false;
+  view.restoreHostedGroupWhenOnline=()=>{restored ||= tasks.confirmedComputerOnline('pc')};
   const hiddenIndex=view.visibleGroupMap;
   view.reconcileGroupDirectory();
   assert.equal(view.visibleGroupMap,hiddenIndex);
+  assert.equal(restored,false);
   host.online=true;
   view.reconcileGroupDirectory();
   assert.deepEqual([...view.visibleGroupMap.values()].map(row=>row.title),['Cached']);
   assert.deepEqual(view.groupOnlineDevices,['pc']);
+  assert.equal(restored,true);
   assert.equal(view.canOpenDrawerGroupHost('pc'),true);
   assert.deepEqual(calls,['pc']);
   fresh.resolve({collectionId:'bot-groups',items:[group('group','Fresh',1)]});
