@@ -1,10 +1,11 @@
+import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
 import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
 import { ChatConversationList } from './ChatConversationList';
 import { ChatSlowmode } from './ChatSlowmode';
 import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
 import { WallpaperLayer } from '../WallpaperLayer';
 import { UiPanelHeading } from '../common/UiNavigation';
-import { UiCard, UiListRow } from '../common/UiList';
+import { UiCard, UiListGroup, UiListRow } from '../common/UiList';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { GlassListDivider } from '../common/GlassListDivider';
 import { UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
@@ -58,6 +59,8 @@ interface ChatHomeHeaderBinding {
 
 @Component
 export struct ChatHomePanel {
+  @Prop conversationKeyboardInset: number = 0;
+  @Prop conversationBottomInset: number = 0;
   @StorageProp(PIN_REVISION) pinRevision: number = 0;
   cloudStore:ChatStore|null=null;
   cloudApi:ChatServerApi|null=null;
@@ -101,6 +104,7 @@ export struct ChatHomePanel {
   @State private ready:boolean=false;
   @State private version:number=0;
   @State private error:string='';
+  @State private settingsOpen: boolean = false;
   @State private hostName:string='';
   @State private hostBusy:boolean=false;
   @State private directoryGroup: HomeGroupRow | null = null;
@@ -136,7 +140,7 @@ export struct ChatHomePanel {
   aboutToDisappear():void{if(this.homeDirectory||this.directGroup())this.registerBack(undefined);if(this.initialCloudRoomId||this.homeDirectory)this.cloudStore?.closePage();this.alive=false;this.generation++;this.offCloud?.();this.offPush?.();this.offDirectory?.();this.offHost?.();this.offInvitation?.();this.services?.dispose();this.picker?.dispose();this.directory?.dispose();this.releaseHost();this.onCloudVisibility(false,false);}
   private syncCloudVisibility(): void {
     const cloud = this.mode === 'cloud' && !this.pendingHostGroup();
-    this.onCloudVisibility(this.alive && this.foreground && (cloud || this.mode === 'settings'),
+    this.onCloudVisibility(this.alive && this.foreground && cloud,
       cloud && !this.directGroup() && this.cloudStore?.page === null);
   }
   private cloudScope():string{
@@ -289,10 +293,9 @@ export struct ChatHomePanel {
   private hostPaneBack?: () => boolean;
 
   private groupBack(): boolean {
+    if (this.settingsOpen) { this.settingsOpen = false; return true; }
     if (this.mode === 'cloud' && this.cloudPaneBack?.()) return true;
     if (this.mode === 'host' && this.hostPaneBack?.()) return true;
-    if (this.mode === 'host-settings') { this.mode = 'host'; return true; }
-    if (this.mode === 'settings') { this.mode = 'cloud'; this.syncCloudVisibility(); return true; }
     return this.returnToDirectory();
   }
 
@@ -320,7 +323,7 @@ export struct ChatHomePanel {
     const data=recordOrEmpty(payload);if(readStr(data,'collectionId')!=='bot-groups')return;
     if(this.mode==='host-list')this.directory?.refresh();
     const refs=data['resourceRefs'];
-    if((this.mode==='host'||this.mode==='host-settings')&&this.host&&(!Array.isArray(refs)||(refs as Object[]).some((r:Object):boolean=>readStr(recordOrEmpty(r),'id')===this.host?.groupId)))this.host.refresh();
+    if((this.mode==='host')&&this.host&&(!Array.isArray(refs)||(refs as Object[]).some((r:Object):boolean=>readStr(recordOrEmpty(r),'id')===this.host?.groupId)))this.host.refresh();
   }
   private async confirm(title:string,body:string):Promise<boolean>{return uiConfirm(this.getUIContext(),uiConfirmCopy(title,body,chatActionStrings(this.locale).confirm,chatActionStrings(this.locale).cancel,true));}
   private async avatar():Promise<string>{const auth=this.auth,g=this.generation;if(!auth)return '';const accountCurrent=captureChatHomeAccount(new ChatHomeAuthIdentity(auth),this.current);const live=():boolean=>this.alive&&g===this.generation&&accountCurrent();return pickChatAvatar(createAuthenticatedCloudRequest(auth,this.ossBaseUrl||(this.region==='cn'?'https://oss.cindy.com.cn':'https://oss.cindy.app'),'/api/',live),live);}
@@ -363,7 +366,12 @@ export struct ChatHomePanel {
         else input['name'] = this.hostName.trim();
       }
       await host.perform(action, input);
-      if(action==='leave'||action==='dissolve')await this.showHostList();this.error='';
+      if (action === 'leave' || action === 'dissolve') {
+        this.settingsOpen = false;
+        if (this.directGroup()) this.closeGroup();
+        else await this.showHostList();
+      }
+      this.error = '';
     }catch(e){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}finally{this.hostBusy=false;}
   }
   private cloudBack():void{if(this.directGroup())this.closeGroup();else if(this.cloudStore?.page)this.cloudStore.closePage();else this.onClose();}
@@ -411,6 +419,68 @@ export struct ChatHomePanel {
     }
   }
 
+  @Builder
+  settingsContent() {
+    if (this.mode === 'host') {
+        Column({space:UI_SPACE_GROUP}){
+          UiCard({ inset: UI_SPACE_GROUP }) {
+          Row({space:UI_SPACE_INLINE}){
+            TextInput({text:this.hostName,placeholder:chatActionStrings(this.locale).name}).height(UI_TOUCH_TARGET_MIN).layoutWeight(1).enabled(!this.hostBusy&&this.hostAction('update')).onChange((value:string):void=>{this.hostName=value;})
+          }.width('100%')
+          }
+          if (this.version >= 0 && this.hostAction('update') && this.host?.groupData()?.['supportsSlowmode'] === true) {
+            if (this.host?.groupData()?.['chatMode'] === 'topic') {
+              ChatSlowmode({ label: $r('app.string.link162_topicPostSlowmode'), busy: this.hostBusy,
+                seconds: (this.host?.groupData()?.['topicPostSlowmodeSeconds'] as number) ?? 0,
+                change: (value: number) => { void this.hostAct('update', 'topicPostSlowmodeSeconds', value); } })
+            }
+            ChatSlowmode({ label: this.host?.groupData()?.['chatMode'] === 'topic' ?
+              $r('app.string.link162_topicReplySlowmode') : $r('app.string.link162_messageSlowmode'), busy: this.hostBusy,
+              seconds: (this.host?.groupData()?.['slowmodeSeconds'] as number) ?? 0,
+              change: (value: number) => { void this.hostAct('update', 'slowmodeSeconds', value); } })
+          }
+          if (this.version >= 0 && this.host?.groupData()?.['members']) {
+            UiListGroup({ heading: chatActionStrings(this.locale).members }) {
+              ForEach(this.host.groupData()?.['members'] as Record<string, Object>[], (member: Record<string, Object>, index: number) => {
+                if (index) { GlassListDivider() }
+                UiListRow({ label: readStr(member, 'name') })
+              }, (member: Record<string, Object>): string => readStr(member, 'id') || readStr(member, 'botId'))
+            }
+          }
+          if(this.hostAction('leave')||this.hostAction('dissolve')){
+            UiCard({inset:0}){
+              if(this.hostAction('leave')){UiListRow({label:chatActionStrings(this.locale).leave,destructive:true,rowEnabled:!this.hostBusy,onRowClick:():void=>{this.hostAct('leave');}})}
+              if(this.hostAction('leave')&&this.hostAction('dissolve')){GlassListDivider({start:UI_SPACE_PAGE})}
+              if(this.hostAction('dissolve')){UiListRow({label:chatActionStrings(this.locale).dissolve,destructive:true,rowEnabled:!this.hostBusy,onRowClick:():void=>{this.hostAct('dissolve');}})}
+            }
+          }
+        }.width('100%').padding({left:UI_SPACE_PAGE,right:UI_SPACE_PAGE})
+    }
+  }
+
+  @Builder
+  hostSettingsAction() {
+    if (this.hostAction('update')) {
+      UiActionButton({ label: chatActionStrings(this.locale).save, kind: UiActionKind.Primary, compact: true,
+        actionEnabled: !this.hostBusy && !!this.hostName.trim(),
+        onAction: (): void => { void this.hostAct('update'); } })
+    }
+  }
+
+  @Builder
+  groupSettingsOverlay() {
+    if (this.settingsOpen && this.mode === 'host') {
+      UiPaneSheet({ bodyTopAligned: true, heading: chatStrings(this.locale).settings, detent: UiPaneSheetDetent.Medium, canExpand: true,
+        keyboardInset: this.conversationKeyboardInset, onRequestClose: (): void => { this.settingsOpen = false; },
+        headerAction: (): void => this.hostSettingsAction(), content: (): void => this.settingsContent() })
+    } else if (this.settingsOpen && this.inCloudConversation()) {
+      ChatSettingsPanel({ store: this.cloudStore, locale: this.locale, shares: this.services?.shares ?? null,
+        keyboardInset: this.conversationKeyboardInset, onClose: (): void => { this.settingsOpen = false; },
+        pickAvatar: (): Promise<string> => this.avatar(),
+        confirm: (title: string, body: string): Promise<boolean> => this.confirm(title, body) })
+    }
+  }
+
   build(){
     Stack(){
     WallpaperLayer({active:this.foreground})
@@ -436,24 +506,14 @@ export struct ChatHomePanel {
           backEnabled: this.version>=0&&this.services?.invitation.phase!=='joining',
           showCreate: false,
         })}
-        else if(this.mode==='settings'){this.headerBar({
-          title: chatStrings(this.locale).settings,
-          onBack: ():void=>{this.mode='cloud';this.syncCloudVisibility();},
-          backEnabled: true,
-          showCreate: false,
-        })}
+
         else if(this.mode==='create'){this.headerBar({
           title: homeLabels(this.locale).create,
           onBack: ():void=>{this.mode='cloud';this.syncCloudVisibility();},
           backEnabled: true,
           showCreate: false,
         })}
-        else if(this.mode==='host-settings'){this.headerBar({
-          title: chatStrings(this.locale).settings,
-          onBack: ():void=>{this.mode='host';},
-          backEnabled: true,
-          showCreate: false,
-        })}
+
         else{this.headerBar({
           title: this.directoryGroup?.title || this.title || chatStrings(this.locale).groups,
           onBack: (): void => this.closeGroup(),
@@ -479,8 +539,6 @@ export struct ChatHomePanel {
           inputLabel:chatActionStrings(this.locale).invite,previewLabel:chatActionStrings(this.locale).preview,
           acceptLabel:chatActionStrings(this.locale).join,openLabel:chatStrings(this.locale).groups,retryLabel:chatStrings(this.locale).retry,
           uncertainLabel:chatStrings(this.locale).unknown,onJoined:(id:string):void=>{this.invitationJoined(id);}}).layoutWeight(1)
-      }else if(this.mode==='settings'){
-        ChatSettingsPanel({store:this.cloudStore,locale:this.locale,shares:this.services?.shares??null,pickAvatar:():Promise<string>=>this.avatar(),confirm:(title:string,body:string):Promise<boolean>=>this.confirm(title,body)})
       }else if(this.mode==='create'){
         ChatGroupCreatePanel({adapter:this.adapter,actors:this.cloudStore?.actors??[],locale:this.locale,onCreated:(id:string,_device:string):void=>{this.openHost(id);},onReviewUnknown:():void=>{this.showHostList();}}).layoutWeight(1)
       }else if(this.mode==='host-list'){
@@ -498,46 +556,22 @@ export struct ChatHomePanel {
         }.width('100%').layoutWeight(1).scrollBar(BarState.Off).divider({strokeWidth:0.5,color:$r('app.color.border'),startMargin:16,endMargin:16})
         }
         .onRefreshing((): void => { void this.pullHostRefresh(); }).layoutWeight(1).width('100%')
-      }else if(this.mode==='host-settings'){
-        Column({space:UI_SPACE_GROUP}){
-          Row({space:UI_SPACE_INLINE}){
-            TextInput({text:this.hostName,placeholder:chatActionStrings(this.locale).name}).height(UI_TOUCH_TARGET_MIN).layoutWeight(1).enabled(!this.hostBusy&&this.hostAction('update')).onChange((value:string):void=>{this.hostName=value;})
-            if(this.hostAction('update')){UiActionButton({label:chatActionStrings(this.locale).save,kind:UiActionKind.Primary,actionEnabled:!this.hostBusy&&!!this.hostName.trim(),onAction:():void=>{this.hostAct('update');}})}
-          }.width('100%')
-          if (this.version >= 0 && this.hostAction('update') && this.host?.groupData()?.['supportsSlowmode'] === true) {
-            if (this.host?.groupData()?.['chatMode'] === 'topic') {
-              ChatSlowmode({ label: $r('app.string.link162_topicPostSlowmode'), busy: this.hostBusy,
-                seconds: (this.host?.groupData()?.['topicPostSlowmodeSeconds'] as number) ?? 0,
-                change: (value: number) => { void this.hostAct('update', 'topicPostSlowmodeSeconds', value); } })
-            }
-            ChatSlowmode({ label: this.host?.groupData()?.['chatMode'] === 'topic' ?
-              $r('app.string.link162_topicReplySlowmode') : $r('app.string.link162_messageSlowmode'), busy: this.hostBusy,
-              seconds: (this.host?.groupData()?.['slowmodeSeconds'] as number) ?? 0,
-              change: (value: number) => { void this.hostAct('update', 'slowmodeSeconds', value); } })
-          }
-          if(this.hostAction('leave')||this.hostAction('dissolve')){
-            UiCard({inset:0,outlined:true}){
-              if(this.hostAction('leave')){UiListRow({label:chatActionStrings(this.locale).leave,destructive:true,rowEnabled:!this.hostBusy,onRowClick:():void=>{this.hostAct('leave');}})}
-              if(this.hostAction('leave')&&this.hostAction('dissolve')){GlassListDivider({start:UI_SPACE_PAGE})}
-              if(this.hostAction('dissolve')){UiListRow({label:chatActionStrings(this.locale).dissolve,destructive:true,rowEnabled:!this.hostBusy,onRowClick:():void=>{this.hostAct('dissolve');}})}
-            }
-          }
-        }.width('100%').padding({left:UI_SPACE_PAGE,right:UI_SPACE_PAGE})
       }else if(this.mode==='host'){
-        ChatResourceWorkspace({store:this.host,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
+        ChatResourceWorkspace({ keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.host,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
           resolveHostMedia:(device:string,reference:string,thumbnail:boolean):Promise<string>=>this.hostThumbnail(device,reference,thumbnail),
           onHostMedia:(device:string,reference:string,name:string,mime:string):void=>this.openHostMedia(device,reference,name,mime),
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.hostPaneBack = handler; },
-          onBack:():void=>{if(this.directGroup())this.closeGroup();else this.showHostList();},onSettings:(resource:ChatResource):void=>{const name=resource.blocks.find((b:ChatResourceBlock):boolean=>b.primitive==='bot-group-chat')?.data['name'];this.hostName=typeof name==='string'?name:'';this.mode='host-settings';}}).layoutWeight(1)
+          onBack:():void=>{if(this.directGroup())this.closeGroup();else this.showHostList();},onSettings:(resource:ChatResource):void=>{const name=resource.blocks.find((b:ChatResourceBlock):boolean=>b.primitive==='bot-group-chat')?.data['name'];this.hostName=typeof name==='string'?name:'';this.getUIContext().getFocusController().clearFocus();this.settingsOpen=true;}}).layoutWeight(1)
       }else if(this.mode==='cloud'){
-        ChatWorkspace({store:this.cloudStore,locale:this.locale,foreground:this.foreground,localCompanions:this.localCompanions,invitation:this.services?.invitation??null,attachmentPicker:this.picker,
+        ChatWorkspace({ keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.cloudStore,locale:this.locale,foreground:this.foreground,localCompanions:this.localCompanions,invitation:this.services?.invitation??null,attachmentPicker:this.picker,
           listLeading:this.cloudTabs, conversationOnly:this.directGroup(),
           onRetryOpen: (): void => this.retryGroup(),
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.cloudPaneBack = handler; },
-          onBack:():void=>this.cloudBack(),onLocalCompanion:this.onLocalCompanion,deviceName:this.deviceName,canControlDevice:this.canControlDevice,onOwnedTask:this.onOwnedTask,onMedia:this.onMedia,onSettings:():void=>{this.mode='settings';this.syncCloudVisibility();}}).layoutWeight(1)
+          onBack:():void=>this.cloudBack(),onLocalCompanion:this.onLocalCompanion,deviceName:this.deviceName,canControlDevice:this.canControlDevice,onOwnedTask:this.onOwnedTask,onMedia:this.onMedia,onSettings:():void=>{this.getUIContext().getFocusController().clearFocus();this.settingsOpen=true;}}).layoutWeight(1)
       }
     }.width('100%').height('100%')
     }
+    this.groupSettingsOverlay()
     }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }
 }

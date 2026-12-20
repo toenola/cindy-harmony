@@ -66,7 +66,7 @@ export struct ChatTimeline {
   onSelectText: (text: string) => void = () => {};
   canDelete: (message: ChatMessage) => boolean = () => false;
   onDelete: (message: ChatMessage) => void = () => {};
-  private scroller: Scroller = new Scroller();
+  scroller: Scroller = new Scroller();
   private visible: Set<string> = new Set();
   onCard: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
   onQuote: (message: ChatMessage) => void = (_m: ChatMessage): void => {};

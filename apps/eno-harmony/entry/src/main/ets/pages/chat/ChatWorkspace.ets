@@ -1,3 +1,8 @@
+import { isWideSingleTaskPane } from '../TaskSplitLayout';
+import { UI_CONVERSATION_SEGMENT_MAX_WIDTH } from '../../components/common/UiSurfaceTokens';
+import { ConversationNavigation, ConversationHeaderSurface, ConversationHeaderButton } from '../../components/ConversationNavigation';
+import { ConversationContextSheet, conversationContextSheetOptions } from '../../components/ConversationContextSheet';
+import { JumpToLatestButton } from '../../components/task/JumpToLatestButton';
 import { ChatSelectText } from '../../components/chat/ChatSelectText';
 import { ChatRecentReactions, GROUP_REACTION_EMOJIS, quickGroupReactions } from '../../core/chat/ChatRecentReactions';
 import { ChatImageGallery } from '../../components/chat/ChatImageGallery';
@@ -14,8 +19,7 @@ import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
 import { UI_FONT_TITLE_S, UI_FONT_CAPTION } from '../../components/UiKit';
 import { ConversationComposer, ComposerImage } from '../../components/ConversationComposer';
 import { ComposerFile } from '../../core/attachments/ComposerAttachmentItems';
-import { ComposerAttachmentActions } from '../../components/ComposerAttachmentActions';
-import { uiSheetOptions } from '../../components/common/UiOverlay';
+import { ConversationAttachmentPicker } from '../../components/ComposerAttachmentActions';
 import { ChatReactionSheet } from '../../components/chat/ChatReactions';
 import { ChatReactor } from '../../core/chat/ChatServerApi';
 import { ComposerInputSession } from '../../core/messages/ComposerInputSession';
@@ -44,6 +48,17 @@ import { ChatDraftBook, ChatDraftContent } from '../../core/chat/ChatDraftHandof
 /** Embeddable native detail pane. Root owns fold navigation, account lifecycle and media presentation. */
 @Component
 export struct ChatWorkspace {
+  @Prop keyboardInset: number = 0;
+  @Prop bottomInset: number = 0;
+  private conversationScroller: Scroller = new Scroller();
+  @State private fullScreenInput: boolean = false;
+  @State private paneHeight: number = 0;
+  @State private paneWidth: number = 0;
+
+  private changeFullScreen(open: boolean): void {
+    this.restoreInputFocus = open || this.inputFocused;
+    this.fullScreenInput = open;
+  }
   @Prop localCompanions: TeammateRosterEntry[] = [];
   onLocalCompanion: (entry: TeammateRosterEntry) => void = (_entry: TeammateRosterEntry): void => {};
   deviceName: (deviceId: string) => string = (_device: string): string => '';
@@ -201,6 +216,7 @@ export struct ChatWorkspace {
     if (this.detailsId) { this.detailsId = ''; return true; }
     if (this.attachmentMenu) { this.attachmentMenu = false; return true; }
     if (this.menu) { this.closeMenu(); return true; }
+    if (this.fullScreenInput) { this.changeFullScreen(false); return true; }
     const store = this.store;
     const page = store?.page;
     if (!store || !page?.threadRootId) return false;
@@ -240,8 +256,8 @@ export struct ChatWorkspace {
 
   @Builder
   headerLeading() {
-    UiIconButton({ glyph: this.conversationOnly && !this.store?.page?.threadRootId ? $r('sys.symbol.open_sidebar') : $r('sys.symbol.chevron_left'),
-      label: this.conversationOnly && !this.store?.page?.threadRootId ? this.copy('v134_pane_list_expand') : chatStrings(this.locale).back, floating: true,
+    ConversationHeaderButton({ glyph: this.conversationOnly && !this.store?.page?.threadRootId ? $r('sys.symbol.open_sidebar') : $r('sys.symbol.chevron_left'),
+      label: this.conversationOnly && !this.store?.page?.threadRootId ? this.copy('v134_pane_list_expand') : chatStrings(this.locale).back,
       onAction: (): void => { if (!this.handlePaneBack()) this.onBack(); } })
   }
 
@@ -264,28 +280,39 @@ export struct ChatWorkspace {
 
   @Builder
   headerTrailing() {
+    if (this.fullScreenInput) {
+      ConversationHeaderButton({ glyph: $r('sys.symbol.xmark'), label: harmonyV12String(getContext(this), 'v131_close'),
+        onAction: (): void => this.changeFullScreen(false) })
+    } else {
+      this.groupHeaderActions()
+    }
+  }
+
+  @Builder
+  groupHeaderActions() {
     if (this.store?.page?.snapshot.room.kind === 'group') {
       if (this.store.capability('personalMask')) {
-        Stack({ alignContent: Alignment.TopEnd }) {
-        UiIconButton({ glyph: $r('sys.symbol.at'), label: chatActionStrings(this.locale).mentions, floating: true,
+        ConversationHeaderButton({ glyph: $r('sys.symbol.at'), label: chatActionStrings(this.locale).mentions,
+          unread: this.store.unreadMentionCount() > 0 || this.store.summaries.some((row: ChatConversationSummary): boolean =>
+            row.roomId === this.store?.page?.snapshot.room.id && row.mentioned),
           onAction: (): void => this.openMenu('mentions') })
-        if (this.store.unreadMentionCount() || this.store.summaries.find((row: ChatConversationSummary): boolean => row.roomId === this.store?.page?.snapshot.room.id)?.mentioned) {
-          Circle().width(GROUP_HEADER_NOTIFICATION_DOT).height(GROUP_HEADER_NOTIFICATION_DOT)
-            .fill($r('app.color.accent')).margin(UI_SPACE_TIGHT).hitTestBehavior(HitTestMode.None)
-        }
-        }
       }
-      Stack({ alignContent: Alignment.TopEnd }) {
-      UiIconButton({ glyph: $r('sys.symbol.message'), label: chatActionStrings(this.locale).topics,
-        floating: true, onAction: (): void => this.openMenu('topics') })
-      if (this.store.unreadTopics().length) {
-        Circle().width(GROUP_HEADER_NOTIFICATION_DOT).height(GROUP_HEADER_NOTIFICATION_DOT)
-          .fill($r('app.color.accent')).margin(UI_SPACE_TIGHT).hitTestBehavior(HitTestMode.None)
-      }
-      }
-      UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: chatStrings(this.locale).settings, floating: true,
+      ConversationHeaderButton({ glyph: $r('sys.symbol.message'), label: chatActionStrings(this.locale).topics,
+        unread: this.store.unreadTopics().length > 0, onAction: (): void => this.openMenu('topics') })
+      ConversationHeaderButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: chatStrings(this.locale).settings,
         onAction: (): void => { if (this.store) this.onSettings(this.store); } })
     }
+  }
+
+  @Builder
+  conversationHeader() {
+    ConversationHeaderSurface({ content: (): void => this.centeredHeader() })
+  }
+
+  @Builder
+  centeredHeader() {
+    TaskCenteredHeader({ leading: (): void => this.headerLeading(), title: (): void => this.headerTitle(),
+      trailing: (): void => this.headerTrailing() }).width('100%').clip(false).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
   }
 
   private panelRows(): ChatMessage[] {
@@ -311,8 +338,10 @@ export struct ChatWorkspace {
         UiInlineError({ message: this.errorText(this.store.activityError) })
       }
       if (this.menu === 'topics') {
+        Row() {
         ChatSegmented({ labels: [this.copy('g1_thread_related'), this.copy('g1_thread_all')], selected: this.topicScope,
-          onSelect: (index: number): void => { this.topicScope = index; } }).constraintSize({ maxWidth: 360 })
+          onSelect: (index: number): void => { this.topicScope = index; } })
+        }.width('100%').constraintSize({ maxWidth: UI_CONVERSATION_SEGMENT_MAX_WIDTH })
         Search({ value: this.topicSearch, placeholder: $r('app.string.g1_search_topics') })
           .onChange((value: string): void => { this.topicSearch = value; })
       }
@@ -333,21 +362,23 @@ export struct ChatWorkspace {
         UiActionButton({ label: chatStrings(this.locale).older, compact: true,
           onAction: (): void => { void this.run(async (): Promise<void> => { await this.store?.loadTopics(true); }); } })
       }
-    }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
   }
 
   private async run(action: () => Promise<void>): Promise<void> {
     try { await action(); this.error = ''; } catch (e) { this.error = e instanceof Error ? e.message : 'CHAT_UNAVAILABLE'; }
   }
-  private async pick(source: ChatAttachmentSource): Promise<void> {
+  private async pick(source: ChatAttachmentSource, recent: string[] = []): Promise<void> {
     const picker = this.attachmentPicker, page = this.store?.page; if (!picker || !page || this.picking) return;
     const key = this.draftKey; this.attachmentMenu = false; this.picking = true;
     await this.run(async (): Promise<void> => {
-      await picker.pick(page.snapshot.room.id, source, 20 - this.attachments.length, (block: ChatBlock, imageUri: string): void => {
+      const upload = (block: ChatBlock, imageUri: string): void => {
         if (imageUri) this.imageUris.set(block.mediaId ?? '', imageUri);
         if (key === this.draftKey) this.attachments = this.attachments.concat([block]);
         else { const draft = this.drafts.read(key); draft.attachments.push(block); this.drafts.write(key, draft); }
-      });
+      };
+      if (recent.length) await picker.uploadPhotos(page.snapshot.room.id, recent.slice(0, 20 - this.attachments.length), upload);
+      else await picker.pick(page.snapshot.room.id, source, 20 - this.attachments.length, upload);
     }); this.picking = false;
   }
   private copy(key: string): string {
@@ -504,9 +535,21 @@ export struct ChatWorkspace {
     this.imageUris.delete(id);
   }
 
+  private openAttachmentMenu(): void {
+    this.getUIContext().getFocusController().clearFocus();
+    this.attachmentMenu = true;
+  }
+
   @Builder
   attachmentActions() {
-    ComposerAttachmentActions({ actionEnabled: !this.picking && this.attachments.length < 20,
+    ConversationContextSheet({ onClose: (): void => { this.attachmentMenu = false; },
+      content: (): void => this.contextActions() })
+  }
+
+  @Builder
+  contextActions() {
+    ConversationAttachmentPicker({ remaining: 20 - this.attachments.length,
+      onRecent: (uris: string[]): void => { void this.pick('photos', uris); }, actionEnabled: !this.picking && this.attachments.length < 20,
       onPhotos: (): void => { void this.pick('photos'); }, onCamera: (): void => { void this.pick('camera'); },
       onFiles: (): void => { void this.pick('files'); } })
   }
@@ -533,10 +576,7 @@ export struct ChatWorkspace {
   @Builder
   workspaceContent() {
     Column({ space: UI_SPACE_INLINE }) {
-      if (this.version >= 0 && this.store?.page) {
-        TaskCenteredHeader({ leading: (): void => this.headerLeading(), title: (): void => this.headerTitle(),
-          trailing: (): void => this.headerTrailing() })
-      } else if (this.showConversationList()) {
+      if (this.showConversationList()) {
         Row() {
           Column() { this.listLeading() }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           ChatIconButton({ symbol: $r('sys.symbol.arrow_clockwise'), label: chatStrings(this.locale).refresh, onTap: (): void => { this.refreshNow(); } })
@@ -564,7 +604,7 @@ export struct ChatWorkspace {
             onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
         }
         Stack({ alignContent: Alignment.BottomEnd }) {
-        ChatTimeline({ onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id, foreground: this.foreground, thumbnailQueue: this.thumbnails,
+        ChatTimeline({ scroller: this.conversationScroller, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id, foreground: this.foreground, thumbnailQueue: this.thumbnails,
           onGallery: (ids: string[], index: number): void => { this.galleryIndex = index; this.gallery = ids; }, firstUnreadId: this.firstUnreadId, scrollToLatestRevision: this.scrollToLatestRevision, members: this.store.page.snapshot.members, memberRevision: this.memberRevision,
           canReact: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.timelineMessages(), labels: chatStrings(this.locale), locale: this.locale,
@@ -593,7 +633,7 @@ export struct ChatWorkspace {
         })
         Column({ space: UI_SPACE_INLINE }) {
         if (!this.atLatest) {
-          UiIconButton({ glyph: $r('sys.symbol.chevron_down'), label: this.copy('g1_jump_latest'), floating: true,
+          JumpToLatestButton({
             onAction: (): void => { this.targetMessage = ''; this.scrollToLatestRevision++; } })
         }
         if (this.showMentionNotice && this.store.unreadMentionCount()) {
@@ -641,21 +681,7 @@ export struct ChatWorkspace {
             UiActionButton({ label: chatActionStrings(this.locale).cancel, compact: true, onAction: (): void => { this.reactionId = ''; } })
           }.width('100%')
         }
-        if (this.quoteId) {
-          Row({ space: UI_SPACE_INLINE }) {
-            Text(`${chatActionStrings(this.locale).quote}: ${this.store.page.messages.find((m: ChatMessage): boolean => m.id === this.quoteId)?.author.name ?? ''}`)
-              .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            UiIconButton({ glyph: $r('sys.symbol.xmark'), label: chatActionStrings(this.locale).cancel, onAction: (): void => { this.quoteRevision++; this.quoteId = ''; } })
-          }.width('100%').attributeModifier(new FloatingGlass())
-        }
-        if (this.menu === 'members') {
-          Scroll() { Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach(this.store.page.snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined' && this.memberName(m.id, m.name).toLocaleLowerCase().includes((chatMentionQuery(this.draft) ?? '').toLocaleLowerCase())), (m: ChatMember) => { UiActionButton({ label: `@${this.memberName(m.id, m.name)}`, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(m.id)) this.mentions = this.mentions.concat([m.id]); this.draft = chatInsertMention(this.draft, '@' + this.memberName(m.id, m.name)); this.menu = ''; } }) }, (m: ChatMember): string => m.id)
-            if (this.store.capability('groupMentionAudiences') && this.store.page.snapshot.room.kind === 'group' && (this.store.page.snapshot.room.allow_member_mention_all || chatManager(this.store.page.snapshot, this.store.me?.actor.id ?? ''))) {
-              UiActionButton({ label: chatActionStrings(this.locale).mentionAll, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; this.mentionAll = true; this.draft = chatInsertMention(this.draft, chatActionStrings(this.locale).mentionAll); this.menu = ''; } })
-            }
-          } }.constraintSize({ maxHeight: 160 }).attributeModifier(new FloatingGlass())
-        }
+        this.conversationAccessories()
         ForEach(this.store.pending.filter((p: ChatPending): boolean => p.roomId === this.store?.page?.snapshot.room.id), (p: ChatPending) => {
           Row({ space: UI_SPACE_INLINE }) {
             Text(p.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, p.state)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
@@ -664,10 +690,61 @@ export struct ChatWorkspace {
             }
           }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
         }, (p: ChatPending): string => p.body.operationId)
-        ConversationComposer({ input: this.draft, inputId: 'ChatWorkspace-input', focused: this.inputFocused,
+        this.conversationEditor()
+        }
+      } else if (this.showConversationList()) {
+        if (this.menu === 'join' && this.invitation) {
+          ChatInvitePanel({store:this.invitation,locale:this.locale,inputLabel:chatActionStrings(this.locale).invite,previewLabel:chatActionStrings(this.locale).preview,
+            acceptLabel:chatActionStrings(this.locale).join,openLabel:chatStrings(this.locale).groups,retryLabel:chatStrings(this.locale).retry,
+            uncertainLabel:chatStrings(this.locale).unknown,onJoined:(id:string):void=>{this.run(async():Promise<void>=>{await this.store?.loadConversations();await this.store?.open(id);this.menu='';});}})
+        }
+        Refresh({ refreshing: this.pullRefreshing }) {
+        ChatConversationList({ showEmpty: this.store !== null && !this.store?.loading && !this.error && !this.store?.error, localCompanions: this.localCompanions, onLocalCompanion: this.onLocalCompanion, deviceName: this.deviceName, summaries: this.store?.summaries ?? [],
+          onVisibleGroups: (ids: string[]): void => { this.run(async (): Promise<void> => { await this.store?.loadSummaries(ids); }); }, rooms: (this.store?.rooms ?? []).slice(), actors: this.store?.me?.capabilities?.['companionHome'] === true ? this.store.actors : [], labels: chatStrings(this.locale),
+          onOpenCompanion: (actor: ChatActor): void => { if (this.onCompanion) this.onCompanion(actor); else this.run(async (): Promise<void> => { await this.store?.openCompanion(actor); }); },
+          onOpenGroup: (id: string): void => { this.run(async (): Promise<void> => { await this.store?.open(id); }); },
+        }).layoutWeight(1)
+        }
+        .onRefreshing((): void => { void this.pullRefresh(); }).layoutWeight(1).width('100%')
+      }
+    }.width('100%').height('100%').constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
+  }
+
+  @Builder
+  conversationAccessories() {
+    Column({ space: UI_SPACE_INLINE }) {
+        if (this.quoteId) {
+          Row({ space: UI_SPACE_INLINE }) {
+            Text(`${chatActionStrings(this.locale).quote}: ${this.store?.page?.messages.find((m: ChatMessage): boolean => m.id === this.quoteId)?.author.name ?? ''}`)
+              .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            UiIconButton({ glyph: $r('sys.symbol.xmark'), label: chatActionStrings(this.locale).cancel, onAction: (): void => { this.quoteRevision++; this.quoteId = ''; } })
+          }.width('100%').attributeModifier(new FloatingGlass())
+        }
+        if (this.menu === 'members') {
+          Scroll() { Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach((this.store?.page?.snapshot.members ?? []).filter((m: ChatMember): boolean => m.state === 'joined' && this.memberName(m.id, m.name).toLocaleLowerCase().includes((chatMentionQuery(this.draft) ?? '').toLocaleLowerCase())), (m: ChatMember) => { UiActionButton({ label: `@${this.memberName(m.id, m.name)}`, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(m.id)) this.mentions = this.mentions.concat([m.id]); this.draft = chatInsertMention(this.draft, '@' + this.memberName(m.id, m.name)); this.menu = ''; } }) }, (m: ChatMember): string => m.id)
+            if (this.store?.capability('groupMentionAudiences') && this.store?.page?.snapshot.room.kind === 'group' && (this.store.page.snapshot.room.allow_member_mention_all || this.store.page && chatManager(this.store.page.snapshot, this.store.me?.actor.id ?? ''))) {
+              UiActionButton({ label: chatActionStrings(this.locale).mentionAll, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; this.mentionAll = true; this.draft = chatInsertMention(this.draft, chatActionStrings(this.locale).mentionAll); this.menu = ''; } })
+            }
+          } }.constraintSize({ maxHeight: 160 }).attributeModifier(new FloatingGlass())
+        }
+    }.width('100%')
+      .constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
+      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+      .alignSelf(ItemAlign.Center)
+  }
+
+  @Builder
+  conversationEditor() {
+    ConversationComposer({ input: this.draft, inputId: 'ChatWorkspace-input', focused: this.inputFocused,
           inputGeneration: this.inputGeneration, acceptsInput: (generation: number): boolean => this.inputSession.accepts(generation),
-          images: this.draftImages(), files: this.draftFiles(), sending: this.sending, floatingGlass: true,
-          showAddButton: this.attachmentPicker !== null, showStreamingStatus: false, placeholder: this.store.page.threadRootId ? this.copy('g1_thread_reply') : this.copy('g1_group_draft'),
+          images: this.draftImages(), files: this.draftFiles(), sending: this.sending, floatingGlass: !this.fullScreenInput, fullScreen: this.fullScreenInput,
+          dictationScope: this.draftKey, editorViewportHeight: this.paneHeight, pickerWindowHeight: this.paneHeight + this.keyboardInset,
+          onOpenFullScreen: (): void => this.changeFullScreen(true),
+          onExpand: (): void => { this.inputFocused = true; },
+          maxContentWidth: CHAT_SINGLE_PANE_MAX_WIDTH,
+          horizontalPadding: !this.fullScreenInput && isWideSingleTaskPane(this.paneWidth, false) ? UI_SPACE_PAGE : UI_SPACE_GROUP, floatingBottomInset: this.bottomInset,
+          showAddButton: this.attachmentPicker !== null, showStreamingStatus: false, placeholder: this.store?.page?.threadRootId ? this.copy('g1_thread_reply') : this.copy('g1_group_draft'),
           hasContent: !!this.draft.trim() || this.attachments.length > 0,
           canSend: !this.remaining && !this.sending && !this.picking && (!!this.draft.trim() || this.attachments.length > 0),
           onInputChange: (text: string): void => {
@@ -686,32 +763,36 @@ export struct ChatWorkspace {
             if (chatMentionQuery(this.draft) === undefined) this.draft = chatInsertMention(this.draft, '@').trimEnd();
             this.draftRevision++; this.menu = 'members'; focusControl.requestFocus('ChatWorkspace-input');
           },
-          onAdd: (): void => { this.closeMenu(); this.attachmentMenu = true; }, onSend: (): void => { void this.send(); },
+          onAdd: (): void => { this.closeMenu(); this.openAttachmentMenu(); }, onSend: (): void => { void this.send(); },
           onRemoveImage: (id: string): void => this.removeAttachment(id), onRemoveFile: (id: string): void => this.removeAttachment(id) })
-          .bindSheet($$this.attachmentMenu, this.attachmentActions(), uiSheetOptions('', (): void => { this.attachmentMenu = false; }))
-        }
-      } else if (this.showConversationList()) {
-        if (this.menu === 'join' && this.invitation) {
-          ChatInvitePanel({store:this.invitation,locale:this.locale,inputLabel:chatActionStrings(this.locale).invite,previewLabel:chatActionStrings(this.locale).preview,
-            acceptLabel:chatActionStrings(this.locale).join,openLabel:chatStrings(this.locale).groups,retryLabel:chatStrings(this.locale).retry,
-            uncertainLabel:chatStrings(this.locale).unknown,onJoined:(id:string):void=>{this.run(async():Promise<void>=>{await this.store?.loadConversations();await this.store?.open(id);this.menu='';});}})
-        }
-        Refresh({ refreshing: this.pullRefreshing }) {
-        ChatConversationList({ showEmpty: this.store !== null && !this.store?.loading && !this.error && !this.store?.error, localCompanions: this.localCompanions, onLocalCompanion: this.onLocalCompanion, deviceName: this.deviceName, summaries: this.store?.summaries ?? [],
-          onVisibleGroups: (ids: string[]): void => { this.run(async (): Promise<void> => { await this.store?.loadSummaries(ids); }); }, rooms: (this.store?.rooms ?? []).slice(), actors: this.store?.me?.capabilities?.['companionHome'] === true ? this.store.actors : [], labels: chatStrings(this.locale),
-          onOpenCompanion: (actor: ChatActor): void => { if (this.onCompanion) this.onCompanion(actor); else this.run(async (): Promise<void> => { await this.store?.openCompanion(actor); }); },
-          onOpenGroup: (id: string): void => { this.run(async (): Promise<void> => { await this.store?.open(id); }); },
-        }).layoutWeight(1)
-        }
-        .onRefreshing((): void => { void this.pullRefresh(); }).layoutWeight(1).width('100%')
-      }
-    }.width('100%').height('100%').constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
-      .backgroundColor(this.store?.page ? $r('app.color.task_detail_surface') : Color.Transparent)
+          .bindSheet($$this.attachmentMenu, this.attachmentActions(), conversationContextSheetOptions((): void => { this.attachmentMenu = false; }))
+  }
+
+  @Builder
+  navigationContent() {
+    if (this.fullScreenInput) {
+      Column() {
+        this.conversationAccessories()
+        Column() { this.conversationEditor() }.layoutWeight(1).width('100%')
+      }.width('100%').height('100%')
+    } else {
+      this.workspaceContent()
+    }
   }
 
   build() {
     Stack() {
-      this.workspaceContent()
+      if (this.version >= 0 && this.store?.page) {
+        ConversationNavigation({ scroller: this.conversationScroller,
+          header: (): void => this.conversationHeader(), content: (): void => this.navigationContent() })
+          .padding({ bottom: this.keyboardInset })
+          .onAreaChange((_old: Area, area: Area) => {
+            this.paneHeight = Number(area.height) - this.keyboardInset;
+            this.paneWidth = Number(area.width);
+          })
+      } else {
+        this.workspaceContent()
+      }
       if (this.selectionText) {
         ChatSelectText({ text: this.selectionText, onClose: (): void => { this.selectionText = ''; } })
       }
@@ -721,8 +802,8 @@ export struct ChatWorkspace {
           onClose: (): void => { this.gallery = []; } })
       }
       if (this.menu === 'topics' || this.menu === 'mentions') {
-        UiPaneSheet({ heading: this.menu === 'topics' ? chatActionStrings(this.locale).topics : chatActionStrings(this.locale).mentions,
-          detent: UiPaneSheetDetent.Medium, canExpand: true, headerAction: (): void => this.panelHeaderAction(), content: (): void => this.panelContent(),
+        UiPaneSheet({ bodyTopAligned: true, heading: this.menu === 'topics' ? chatActionStrings(this.locale).topics : chatActionStrings(this.locale).mentions,
+          detent: UiPaneSheetDetent.Medium, canExpand: true, keyboardInset: this.keyboardInset, headerAction: (): void => this.panelHeaderAction(), content: (): void => this.panelContent(),
           onRequestClose: (): void => this.closeMenu() })
       }
       if (this.version >= 0 && this.detailsId && this.store?.page) {

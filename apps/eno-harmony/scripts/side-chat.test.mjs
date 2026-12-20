@@ -780,17 +780,18 @@ test('folded details and panels avoid the keyboard until returning to list searc
 });
 
 test('retained task and panel navigation use the same theme foreground as the active task',()=>{
- const Page=Function('statusBarForeground',stripTypeScriptTypes('class Page{'+extract('taskSystemBarStyle')+
+ const barStyle = read('components/ConversationNavigation.ets').match(/  private barStyle\(\)[\s\S]*?\n  }/)[0];
+ const Page=Function('statusBarForeground',stripTypeScriptTypes('class Page{'+barStyle+
   extract('panelSystemBarStyle')+listMethod('listSystemBarStyle')+'}')+';return Page;')(mode=>mode===1?'light':'dark');
  const page=new Page();
  for(const mode of [0,1]){
   page.colorMode=mode;
   page.systemBarColorMode=mode;
   page.paneActive=true;
-  const visible=page.taskSystemBarStyle();
+  const visible=page.barStyle();
   page.paneActive=false;
   assert.equal(visible.statusBarContentColor,mode===1?'light':'dark');
-  assert.deepEqual(page.taskSystemBarStyle(),visible);
+  assert.deepEqual(page.barStyle(),visible);
   assert.deepEqual(page.panelSystemBarStyle(),visible);
   assert.deepEqual(page.listSystemBarStyle(),visible);
  }

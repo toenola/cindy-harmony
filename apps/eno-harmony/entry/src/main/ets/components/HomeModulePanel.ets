@@ -55,6 +55,8 @@ export class HomeModuleRequest {
 /** Native detail content; parent owns the same single node across folding changes. */
 @Component
 export struct HomeModulePanel {
+  @Prop conversationKeyboardInset: number = 0;
+  @Prop conversationBottomInset: number = 0;
   @Prop groupOnlineDevices: string[] = [];
   homeHostOnline: (device: string) => boolean = (_device: string): boolean => false;
   @Prop homeGroups: Map<string, HomeGroupRow> = new Map();
@@ -311,7 +313,7 @@ export struct HomeModulePanel {
           await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
         } })
     } else if (this.request.kind === 'chat' && this.chatReady) {
-      ChatHomePanel({ cloudStore: this.cloud, cloudApi: AppServices.instance.cloudChat.api,
+      ChatHomePanel({ conversationKeyboardInset: this.conversationKeyboardInset, conversationBottomInset: this.conversationBottomInset, cloudStore: this.cloud, cloudApi: AppServices.instance.cloudChat.api,
         auth: AppServices.instance.auth, secureStore: AppServices.instance.privateClientStorage,
         scopeKey: AppServices.instance.moduleScope, selectedDevice: this.request.deviceId,
         current: (): boolean => this.alive && this.cloud === AppServices.instance.cloudChat.store && AppServices.instance.auth.isLoggedIn,

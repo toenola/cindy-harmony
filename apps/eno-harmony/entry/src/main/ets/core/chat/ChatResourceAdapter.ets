@@ -40,6 +40,14 @@ export class ChatResourceAdapter {
   /** Only host-declared enabled actions can be executed. No local role extrapolation. */
   async act(resource: ChatResource, actionId: string, input: Record<string, Object>): Promise<Object | undefined> {
     if (actionId === 'mask' || actionId === 'mask-mentions') throw new Error('UNSUPPORTED_OPERATION');
+    return this.invokeDeclaredAction(resource, actionId, input);
+  }
+
+  async readMentions(resource: ChatResource): Promise<Object | undefined> {
+    return this.invokeDeclaredAction(resource, 'mask-mentions', {});
+  }
+
+  private async invokeDeclaredAction(resource: ChatResource, actionId: string, input: Record<string, Object>): Promise<Object | undefined> {
     const fresh = await this.get(resource.ref.id);
     const action = fresh.actions?.find((a: ChatResourceAction): boolean => a.id === actionId);
     if (!action || action.disabled === true) throw new Error('UNSUPPORTED_OPERATION');

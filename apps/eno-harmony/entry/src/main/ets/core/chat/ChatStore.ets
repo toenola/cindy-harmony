@@ -621,6 +621,10 @@ export class ChatStore {
             body[field] = input[field];
           }
           ['name', 'topic', 'description'].forEach((key: string): void => { if (input[key] !== undefined) body[key] = input[key]; });
+          if (input['avatar'] !== undefined) {
+            if (!this.capability('groupAvatar')) throw new Error('UNSUPPORTED_OPERATION');
+            body['avatar'] = input['avatar'];
+          }
           if (input['allowMemberInvites'] !== undefined && this.capability('groupMemberInvites')) body['allowMemberInvites'] = input['allowMemberInvites'];
           if (input['allowMemberMentionAll'] !== undefined && this.capability('groupMemberMentionAll')) body['allowMemberMentionAll'] = input['allowMemberMentionAll'];
         }

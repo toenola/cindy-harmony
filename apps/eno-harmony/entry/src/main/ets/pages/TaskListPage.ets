@@ -2938,7 +2938,8 @@ struct TaskListPage {
           Column() { this.detailPane() }.width('100%').height('100%')
 
           if (this.moduleRequest !== null) {
-            HomeModulePanel({ request: this.moduleRequest, registerBack: (handler: (() => boolean) | undefined): void => { this.moduleBack = handler; }, localCompanions: this.scopedTeammates(),
+            HomeModulePanel({ request: this.moduleRequest, conversationKeyboardInset: this.detailKeyboardInset(),
+              conversationBottomInset: this.detailComposerBottomInset(), registerBack: (handler: (() => boolean) | undefined): void => { this.moduleBack = handler; }, localCompanions: this.scopedTeammates(),
               homeGroups: this.visibleGroupMap, groupOnlineDevices: this.groupOnlineDevices,
               homeHostOnline: (device: string): boolean => this.canOpenDrawerGroupHost(device), directoryKeys: this.companionGroupKeys(), directoryCompanions: this.visibleTeammateByKey,
               onClose: this.closeHomeModule,
