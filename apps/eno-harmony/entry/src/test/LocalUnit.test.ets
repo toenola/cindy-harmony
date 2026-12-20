@@ -5927,6 +5927,17 @@ export default function localUnitTest() {
       expect(leadingActions.titleX(120)).assertEqual(134);
     });
 
+    it('fitsHeaderStatusAfterTheIndependentTitleAndYieldsAllSpaceToLongTitles', 0, () => {
+      const space = new TaskHeaderTitleSpace(360, 44, 84, 12);
+      expect(space.titleX(100)).assertEqual(130);
+      expect(space.statusX(100, 4)).assertEqual(234);
+      expect(space.statusWidth(100, 4)).assertEqual(30);
+      expect(space.titleX(170)).assertEqual(75);
+      expect(space.statusWidth(170, 4)).assertEqual(15);
+      expect(space.width()).assertEqual(208);
+      expect(space.statusWidth(space.width(), 4)).assertEqual(0);
+    });
+
     // Unit tier: a temporarily IME-compressed page cannot become the source of split eligibility.
     it('retainsLastNonImeWindowSampleAndAppliesTheEnterExitHeightBand', 0, () => {
       const pending = effectiveTaskSafeWindow(939, 0, 0);

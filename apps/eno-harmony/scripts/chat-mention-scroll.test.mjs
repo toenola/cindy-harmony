@@ -15,14 +15,19 @@ test('group headers use the workspace locale when ArkUI invokes their builders o
     const workspace = source('pages/chat/' + file);
     const start = workspace.indexOf('TaskCenteredHeader({');
     assert.notEqual(start, -1);
-    const invocation = workspace.slice(start, workspace.indexOf('})', start) + 2);
+    const invocation = workspace.slice(start, workspace.indexOf('}).width', start) + 2);
     const render = Function('TaskCenteredHeader', 'return function () {' + stripTypeScriptTypes(invocation) + '}');
     const rendered = [];
     const leading = function () { rendered.push(this.locale.startsWith('zh')); };
-    const owner = { locale: 'zh-CN', headerLeading: leading,
+    const owner = { locale: 'zh-CN', headerLeading: leading, store: {page: {snapshot: {room: {name: 'Cindy'}}}},
+      title: () => 'Cindy', headerStatusText: () => '2 位成员', openHeaderSettings() { rendered.push(this.locale); },
       headerTitle() { rendered.push(this.locale); }, headerTrailing() { rendered.push(this.locale); } };
-    render(child => { child.leading(); child.title(); child.trailing(); }).call(owner);
-    assert.deepEqual(rendered, [true, 'zh-CN', 'zh-CN']);
+    render(child => {
+      assert.equal(child.titleText, 'Cindy');
+      assert.equal(child.statusText, '2 位成员');
+      child.leading(); child.title(); child.trailing(); child.onStatusPress();
+    }).call(owner);
+    assert.deepEqual(rendered, [true, 'zh-CN', 'zh-CN', 'zh-CN']);
   }
 });
 test('only the first user drag after location rechecks an unchanged bottom viewport', () => {
@@ -137,3 +142,32 @@ test('the open sheet ignores count changes and drops late results after a tab ch
   await Promise.resolve()
   assert.deepEqual(view.rows, [])
 })
+
+test('status appearance changes neither the header height nor the title position', () => {
+  const layout = source('pages/TaskSplitLayout');
+  const titleSpace = layout.slice(layout.indexOf('export class TaskHeaderTitleSpace'), layout.indexOf('let readingVisitSequence'));
+  const header = source('pages/TaskCenteredHeader');
+  const production = header.slice(header.indexOf('  private leadingSize'), header.indexOf('  build()'));
+  const create = Function('UI_SPACE_INLINE', stripTypeScriptTypes(titleSpace.replace('export ', '') +
+    'class Header { ' + production + '}') + '; return new Header()');
+  const exercise = (status, titleWidth) => {
+    const bar = Object.assign(create(8), {gap: 4});
+    const boxes = [[44, 44], [titleWidth, 28], [84, 44]];
+    if (status) boxes.push([200, 70]);
+    const measured = [], positions = [];
+    const children = boxes.map(([width, height], index) => ({
+      measure({maxWidth, maxHeight}) { return measured[index] = {width: Math.min(width, maxWidth), height: Math.min(height, maxHeight)}; },
+      layout(position) { positions[index] = position; },
+    }));
+    const size = bar.onMeasureSize({}, children, {maxWidth: 360, maxHeight: 80, minHeight: 44});
+    bar.onPlaceChildren({}, children, {});
+    return {size, measured, positions};
+  };
+  for (const titleWidth of [100, 260]) {
+    const plain = exercise(false, titleWidth), withStatus = exercise(true, titleWidth);
+    assert.deepEqual(withStatus.positions.slice(0, 3), plain.positions);
+    assert.deepEqual(withStatus.size, plain.size);
+    assert.equal(withStatus.measured[1].width, plain.measured[1].width);
+    assert.equal(withStatus.measured[3].width, titleWidth === 100 ? 30 : 0);
+  }
+});

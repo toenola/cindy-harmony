@@ -285,16 +285,21 @@ export struct ChatResourceWorkspace {
       onAction: (): void => { if (!this.handleBack()) this.onBack(); } })
   }
 
+  private headerStatusText(): string {
+    return harmonyV12String(getContext(this), 'g1_member_count', String(this.groupMark().members.length));
+  }
+
+  private openHeaderSettings(): void {
+    if (this.store?.resource) this.onSettings(this.store.resource);
+  }
+
   @Builder
   headerTitle() {
     Row({ space: UI_SPACE_INLINE }) {
       BotGroupDuoAvatar({ group: this.groupMark(), diameter: GROUP_HEADER_AVATAR_SIZE })
-      Column({ space: UI_SPACE_TIGHT }) {
-        Text(this.title()).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(harmonyV12String(getContext(this), 'g1_member_count', String(this.groupMark().members.length)))
-          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).maxLines(1)
-      }.alignItems(HorizontalAlign.Start)
-    }.onClick((): void => { if (this.store?.resource) this.onSettings(this.store.resource); })
+      Text(this.title()).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+        .flexShrink(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+    }.onClick((): void => this.openHeaderSettings())
   }
 
   @Builder
@@ -328,6 +333,8 @@ export struct ChatResourceWorkspace {
   @Builder
   centeredHeader() {
     TaskCenteredHeader({ leading: (): void => this.headerLeading(), title: (): void => this.headerTitle(),
+      titleText: this.title(), statusText: this.headerStatusText(),
+      onStatusPress: (): void => this.openHeaderSettings(),
       trailing: (): void => this.headerTrailing() }).width('100%').clip(false).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
   }
 
