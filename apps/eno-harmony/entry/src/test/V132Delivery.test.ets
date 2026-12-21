@@ -438,8 +438,8 @@ export default function v132DeliveryTests(): void {
       }
     });
 
-    it('stops automatic resend after a host refusal but keeps the window after CANCELLED', 0, async () => {
-      for (const refused of [true, false]) {
+    it('stops automatic resend after a host refusal and keeps the window after maintenance or cancellation', 0, async () => {
+      for (const outcome of ['refusal', 'maintenance', 'cancelled']) {
         const client = new DeliveryClient();
         const store = ownedDeliveryStore(client);
         expect(await store.refresh('device', 'session')).assertTrue();
@@ -447,24 +447,29 @@ export default function v132DeliveryTests(): void {
         client.enqueueFailure = new DlError('INVOKE_TIMEOUT', 'uncertain delivery', true);
         await failedDelivery(store);
         client.epoch += 1;
-        const reply = new DeliveryDeferred<Envelope>();
-        const rejection: Record<string, Object> = { 'code': 'INVALID_PARAMS', 'message': 'invalid input' };
-        const payload: Record<string, Object> = { 'ok': false, 'error': rejection };
-        const envelope = new Envelope();
-        envelope.payload = payload;
-        reply.resolve(envelope);
+        const refused = outcome === 'refusal';
         client.enqueueFailure = undefined;
-        if (refused) client.delayedEnqueue = reply;
-        else client.beforeEnqueue = async (): Promise<void> => { client.epoch += 1; };
+        if (outcome === 'cancelled') {
+          client.beforeEnqueue = async (): Promise<void> => { client.epoch += 1; };
+        } else {
+          const message = refused ? '[INVALID_PARAMS] invalid input' : '[PRECONDITION_FAILED] MAINTENANCE_RETRY: try again';
+          const rejection: Record<string, Object> = { 'code': 'IPC_ERROR', 'message': message };
+          const payload: Record<string, Object> = { 'ok': false, 'error': rejection };
+          const envelope = new Envelope();
+          envelope.payload = payload;
+          const reply = new DeliveryDeferred<Envelope>();
+          reply.resolve(envelope);
+          client.delayedEnqueue = reply;
+        }
         await store.resyncDevice('device');
-        expect(client.writes()).assertEqual(refused ? 2 : 1);
+        expect(client.writes()).assertEqual(outcome === 'cancelled' ? 1 : 2);
 
         client.epoch += 1;
         client.delayedEnqueue = undefined;
         client.beforeEnqueue = undefined;
         client.enqueueResult = deliveryProjection('own', 'accepted');
         await store.resyncDevice('device');
-        expect(client.writes()).assertEqual(2);
+        expect(client.writes()).assertEqual(outcome === 'maintenance' ? 3 : 2);
         expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual(refused ? 'unknown' : 'accepted');
         store.clearAll();
       }

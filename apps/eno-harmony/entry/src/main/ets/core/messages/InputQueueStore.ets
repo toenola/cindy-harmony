@@ -18,7 +18,6 @@ import { InputOutboxFilePort, PersistedInput, PersistentInputOutbox } from './Pe
  */
 import { fastModeWireValue } from '../tasks/ModelSpeed';
 import { DlClient, DlError, DlInvokeOptions, isSafeUnsentDlError } from '../device-link/DlClient';
-import { isRemoteBusyError } from '../device-link/RemoteInvokePresentation';
 import { RemoteImageRef, RemoteSerializedAttachment } from '../attachments/AttachmentModels';
 import { RemoteMessage, RemoteSession, readBool, readObj, readStr, recordOrEmpty, safeErrorMessage } from '../tasks/TaskModels';
 import { unwrapInvokeResult } from '../tasks/TaskStore';
@@ -3915,13 +3914,13 @@ export class InputQueueStore {
           const rejection = readObj(reply, 'error');
           const code = readStr(rejection, 'code');
           const message = readStr(rejection, 'message');
-          const refused = code === 'INVALID_PARAMS' || code === 'UNSUPPORTED_CAPABILITY'
-            || code === 'CHANNEL_NOT_ALLOWED' || code === 'REMOTE_DISABLED'
-            || (code === 'NOT_FOUND' && /^Session \S+ not found$/.test(message))
-            || (code === 'PRECONDITION_FAILED' && (message === 'Session is not active'
-              || message === 'Account changed before input'
-              || /^(REMOTE_OPTIMISTIC_INPUT_CLEARED|REMOTE_OPTIMISTIC_INPUT_SUPERSEDED|HOST_PROFILE_IN_USE_BY_DESKTOP):/.test(message)));
-          if (refused && !isRemoteBusyError(message)) {
+          const refusalText = code === 'IPC_ERROR' || code === '' ? message : '[' + code + '] ' + message;
+          const refused = refusalText === 'session is not active'
+            || refusalText === '[PRECONDITION_FAILED] Session is not active'
+            || /^\[(?:UNSUPPORTED_CAPABILITY|INVALID_PARAMS|CHANNEL_NOT_ALLOWED|REMOTE_DISABLED)\] /.test(refusalText)
+            || /^\[NOT_FOUND\] Session \S+ not found$/.test(refusalText)
+            || /^\[PRECONDITION_FAILED\] (?:HOST_PROFILE_IN_USE_BY_DESKTOP:|REMOTE_OPTIMISTIC_INPUT_CLEARED:|REMOTE_OPTIMISTIC_INPUT_SUPERSEDED:|Account changed before input$)/.test(refusalText);
+          if (refused) {
             delivery.autoRetryUntil = 0;
           }
         }
