@@ -1,3 +1,4 @@
+import { CHAT_JOIN_NOTE_LIMIT, CHAT_JOIN_REQUEST_PAGE_LIMIT, ChatJoinReceipt, ChatJoinRequestPage, chatJoinControlEnabled } from './ChatJoinControl';
 import { validGroupAddress } from './ChatInviteLink';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
@@ -11,6 +12,7 @@ export const CHAT_REACTORS_LIMIT = 100;
 export class ChatServerApi {
   private rosterRequests: Map<string, Promise<ChatMember[]>> = new Map();
   private request: ChatRequest;
+  private joinControlCapability: boolean | undefined;
   constructor(request: ChatRequest) { this.request = request;}
   async listStates(after: string = ''): Promise<ChatListState[]> {
     return await this.request(`/v1/conversation-list-state?limit=100${after ? `&after=${chatId(after)}` : ''}`, 'GET') as ChatListState[];
@@ -64,7 +66,13 @@ export class ChatServerApi {
   async me(): Promise<ChatMe> {
     const me = await this.request('/v1/me', 'GET') as ChatMe;
     if (!me.actor || me.actor.kind !== 'human') throw new Error('INVALID_CHAT_IDENTITY');
-    chatId(me.actor.id); return me;
+    chatId(me.actor.id);
+    this.joinControlCapability = chatJoinControlEnabled(me.capabilities?.['groupJoinControl']);
+    return me;
+  }
+  async joinControlAvailable(): Promise<boolean> {
+    if (this.joinControlCapability === undefined) await this.me();
+    return this.joinControlCapability === true;
   }
   private clearTimes: Map<string, number> = new Map();
 
@@ -186,13 +194,12 @@ export class ChatServerApi {
     body['address'] = address;
     return this.request('/v1/public-addresses/preview', 'POST', body);
   }
-  async joinPublicAddress(address: string, operationId: string): Promise<string> {
+  async joinPublicAddress(address: string, operationId: string): Promise<ChatJoinReceipt> {
     if (!validGroupAddress(address)) throw new Error('INVALID_INVITATION_LINK');
     const body: Record<string, Object> = {};
     body['address'] = address;
     body['operationId'] = operationId;
-    const receipt = await this.request('/v1/public-addresses/join', 'POST', body) as Record<string, Object>;
-    return chatId(receipt['groupId'] as string);
+    return this.joinReceipt('/v1/public-addresses/join', body);
   }
   async previewInvite(token: string): Promise<Object> {
     this.checkToken(token); const body: Record<string, Object> = {}; body['token'] = token; return this.request('/v1/invite-links/preview', 'POST', body);
@@ -202,11 +209,34 @@ export class ChatServerApi {
     const result=await this.request(`${this.room(room)}/invite-links/revoke`,'POST',body,chatId(actor)) as Record<string,Object>;
     if(result['revoked']!==true) throw new Error('INVALID_CHAT_RESPONSE');
   }
-  async join(token: string, operationId: string): Promise<string> {
+  async join(token: string, operationId: string): Promise<ChatJoinReceipt> {
     this.checkToken(token);
     const body: Record<string, Object> = {}; body['token'] = token; body['operationId'] = operationId;
-    const result = await this.request('/v1/invite-links/accept', 'POST', body) as Record<string, Object>;
-    return chatId(result['groupId'] as string);
+    return this.joinReceipt('/v1/invite-links/accept', body);
+  }
+  async requestJoin(target: string, publicAddress: boolean, operationId: string, note: string): Promise<ChatJoinReceipt> {
+    if (publicAddress) {
+      if (!validGroupAddress(target)) throw new Error('INVALID_INVITATION_LINK');
+    } else this.checkToken(target);
+    const body: Record<string, Object> = { 'operationId': operationId };
+    body[publicAddress ? 'address' : 'token'] = target;
+    const normalized = Array.from(note.trim()).slice(0, CHAT_JOIN_NOTE_LIMIT).join('');
+    if (normalized) body['note'] = normalized;
+    return this.joinReceipt(publicAddress ? '/v1/public-addresses/request' : '/v1/invite-links/request', body);
+  }
+  private async joinReceipt(path: string, body: Record<string, Object>): Promise<ChatJoinReceipt> {
+    const result = await this.request(path, 'POST', body) as ChatJoinReceipt;
+    chatId(result.groupId);
+    return result;
+  }
+  async withdrawJoinRequest(room: string, operationId: string): Promise<void> {
+    await this.request(this.room(room) + '/join-requests/mine', 'DELETE', { 'operationId': operationId });
+  }
+  async joinRequests(room: string, manager: string): Promise<ChatJoinRequestPage> {
+    const page = await this.request(this.room(room) + '/join-requests?status=pending&limit=' + CHAT_JOIN_REQUEST_PAGE_LIMIT,
+      'GET', undefined, chatId(manager)) as ChatJoinRequestPage;
+    if (!Array.isArray(page.requests)) throw new Error('INVALID_CHAT_RESPONSE');
+    return page;
   }
   async media(room: string, id: string): Promise<ChatMedia> {
     const value = await this.request(`${this.room(room)}/media/${chatId(id)}`, 'GET') as ChatMedia;

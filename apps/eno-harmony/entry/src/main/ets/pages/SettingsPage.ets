@@ -9,7 +9,7 @@ import { AccountControls } from '../components/auth/AccountControls';
 import { legalLink } from '../core/auth/LoginFlow';
 import { ProviderSharesPanel } from '../components/ProviderSharesPanel';
 import { UiSegmented } from '../components/common/UiSegmented';
-import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, READING_SIZE_KEY, readingFont, readingStatusColor, StatusTone } from '../core/settings/ReadingAppearance';
+import { DRAWER_RIGHT_KEY, DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, READING_SIZE_KEY, readingFont, readingStatusColor, StatusTone } from '../core/settings/ReadingAppearance';
 import { UiEmptyState } from '../components/common/UiStatus';
 import { uiAccessibleString } from '../components/common/UiAccessibility';
 import {
@@ -79,6 +79,7 @@ struct SettingsPage {
 
   @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
+  @StorageProp(DRAWER_RIGHT_KEY) private drawerRight: boolean = false;
   @State private appearanceSaving: boolean = false;
 
   private async saveAppearance(size: number, friendly: boolean): Promise<void> {
@@ -88,6 +89,18 @@ struct SettingsPage {
       const appearance = AppServices.instance.readingAppearance;
       if (size !== this.readingSize) await appearance.setReadingSize(size);
       else await appearance.setFriendlyStatus(friendly);
+    } catch (_) {
+      uiToast(this.getUIContext(), $r('app.string.reading_appearance_save_failed'));
+    } finally {
+      this.appearanceSaving = false;
+    }
+  }
+
+  private async saveDrawerPosition(right: boolean): Promise<void> {
+    if (this.appearanceSaving || right === this.drawerRight) return;
+    this.appearanceSaving = true;
+    try {
+      await AppServices.instance.readingAppearance.setDrawerRight(right);
     } catch (_) {
       uiToast(this.getUIContext(), $r('app.string.reading_appearance_save_failed'));
     } finally {
@@ -1021,6 +1034,12 @@ struct SettingsPage {
         }
         AppIconChoice()
         this.readingAppearanceGroup()
+        UiListGroup({ outlined: true, heading: $r('app.string.v166_drawer_position') }) {
+          UiListRow({ label: $r('app.string.v166_drawer_left'), checkedRow: !this.drawerRight,
+            rowEnabled: !this.appearanceSaving, onRowClick: (): void => { void this.saveDrawerPosition(false); } })
+          UiListRow({ label: $r('app.string.v166_drawer_right'), checkedRow: this.drawerRight,
+            rowEnabled: !this.appearanceSaving, onRowClick: (): void => { void this.saveDrawerPosition(true); } })
+        }
       } else if (this.category === 'voice') {
         this.voiceGroup()
       } else if (this.category === 'general') {

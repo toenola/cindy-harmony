@@ -1,3 +1,4 @@
+import { CHAT_JOIN_REQUEST_PAGE_LIMIT, ChatJoinRequestPage, HostedJoinAction, hostedJoinControlAvailable } from './ChatJoinControl';
 import { DlError } from '../device-link/DlProtocol';
 import { ThreadResponder } from './ChatTimelinePresentation';
 import { chatSendActivity } from './ChatSendActivity';
@@ -206,6 +207,21 @@ export class ChatResourceStore {
       if (accepted && !this.disposed) { this.error = 'OUTBOX_NOT_SAVED'; throw e instanceof Error ? e : new Error(chatError(e)); }
       if (!this.disposed) { row.state = 'unknown'; row.error = chatError(e); await this.persist(); }
     } finally { this.sending.delete(row.clientId); this.notify(); }
+  }
+  async listJoinRequests(): Promise<ChatJoinRequestPage> {
+    const response = await this.joinControl('list-join-requests', { 'limit': CHAT_JOIN_REQUEST_PAGE_LIMIT });
+    const page = (response as Record<string, Object> | undefined)?.['result'] as ChatJoinRequestPage | undefined;
+    if (!page || !Array.isArray(page.requests)) throw new Error('INVALID_CHAT_RESPONSE');
+    return page;
+  }
+  async joinControl(action: HostedJoinAction, input: Record<string, Object>): Promise<Object | undefined> {
+    const resource = this.resource, group = this.groupData();
+    if (!resource || this.disposed || !hostedJoinControlAvailable(group)) throw new Error('UNSUPPORTED_OPERATION');
+    if (group?.['supportsSettingsManagement'] === true) input['expectedRevision'] = group['revision'];
+    const result = await this.adapter.joinControl(resource, action, input);
+    if (this.disposed) throw new Error('OWNER_CHANGED');
+    if (action !== 'list-join-requests') await this.refresh();
+    return result;
   }
   async perform(action:string,input:Record<string,Object>):Promise<void>{
     const resource=this.resource;if(!resource||this.disposed)throw new Error('CHAT_NOT_READY');

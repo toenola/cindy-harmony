@@ -1,3 +1,7 @@
+import { uiAccessibleString } from '../common/UiAccessibility';
+import { ChatJoinSettings } from './ChatJoinSettings';
+import { ChatJoinRequestsPanel } from './ChatJoinRequestsPanel';
+import { ChatJoinRequestPage, cloudJoinPolicy } from '../../core/chat/ChatJoinControl';
 import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
 import { chatStrings } from '../../core/chat/ChatStrings';
 import { UiListGroup, UiListRow } from '../common/UiList';
@@ -5,11 +9,11 @@ import { GlassListDivider } from '../common/GlassListDivider';
 import { ChatSlowmode } from './ChatSlowmode';
 import { chatDisplayName } from '../../core/chat/ChatModels';
 import { UI_FONT_BODY, UI_ICON_SIZE_STANDARD, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
-import { UiActionButton, UiActionKind } from '../common/UiActions';
+import { UiActionButton, UiActionKind, UiIconButton } from '../common/UiActions';
 import { UiInlineError } from '../common/UiStatus';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
 import { ChatStore } from '../../core/chat/ChatStore';
-import { ChatRead, ChatMember, ChatActor, chatManager } from '../../core/chat/ChatModels';
+import { ChatRead, ChatMember, ChatActor, ChatHttpError, ChatJoinDecision, chatManager } from '../../core/chat/ChatModels';
 import { ChatInviteShares } from '../../core/chat/ChatInvitationStore';
 import { chatActionStrings, chatErrorText, chatDestructiveText, chatRevokeInviteText } from '../../core/chat/ChatStrings';
 import { util } from '@kit.ArkTS';
@@ -41,6 +45,7 @@ export struct ChatSettingsPanel {
   @State private busy: boolean = false;
   @State private version: number = 0;
   @State private invite: string = '';
+  @State private joinRequestsOpen: boolean = false;
   private confirmingClose: boolean = false;
   private off: (() => void) | null = null;
   private operations: Map<string, string> = new Map();
@@ -60,6 +65,7 @@ export struct ChatSettingsPanel {
 
   private async requestClose(): Promise<void> {
     if (this.busy || this.confirmingClose) return;
+    if (this.showJoinRequests()) { this.joinRequestsOpen = false; return; }
     if (this.profileChanged()) {
       this.confirmingClose = true;
       const discard = await confirmGroupSettingsDiscard(this.getUIContext());
@@ -74,6 +80,13 @@ export struct ChatSettingsPanel {
   private own(member: ChatMember): boolean { return member.kind === 'bot' && member.ownerActorId === this.store?.me?.actor.id && !member.assistant; }
   private role(role: string): string { const s = chatActionStrings(this.locale); return role === 'owner' ? s.owner : role === 'admin' ? s.admin : s.member; }
   private async act(type: string, input: Record<string, Object | null>, destructive: boolean = false): Promise<void> {
+    try { await this.runAction(type, input, destructive); }
+    catch (error) {
+      this.error = error instanceof ChatHttpError && error.code === 'ORG_POLICY_LOCKED' ? error.code :
+        error instanceof Error ? error.message : 'CHAT_UNAVAILABLE';
+    }
+  }
+  private async runAction(type: string, input: Record<string, Object | null>, destructive: boolean = false): Promise<void> {
     const store = this.store; if (!store || this.busy) return;
     const page = store.page; this.busy = true;
     try {
@@ -82,8 +95,7 @@ export struct ChatSettingsPanel {
       const key = JSON.stringify([type, input]); let operation = this.operations.get(key);
       if (!operation) { operation = util.generateRandomUUID(); this.operations.set(key, operation); }
       await store.manage(type, input, operation); this.operations.delete(key); this.error = '';
-    } catch (e) { this.error = e instanceof Error ? e.message : 'CHAT_UNAVAILABLE'; }
-    finally { this.busy = false; }
+    } finally { this.busy = false; }
   }
   private async saveName(): Promise<void> { const input: Record<string, Object> = {}; input['name'] = this.name.trim(); await this.act('update', input); }
   private async saveNickname(): Promise<void> { const input: Record<string, Object | null> = {}; input['nickname'] = this.nickname.trim() || null; await this.act('nickname', input); }
@@ -119,6 +131,15 @@ export struct ChatSettingsPanel {
     }catch(e){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}finally{this.busy=false;}
   }
   private publicInvite(): boolean { return this.invite.includes('/g/'); }
+  private legacyMemberInvites(): boolean {
+    return this.store?.supportsJoinControl() !== true && this.store?.capability('groupMemberInvites') === true;
+  }
+  private updateJoinPolicy(input: Record<string, Object>): void {
+    void this.act('update', input);
+  }
+  private async decideJoinRequest(requestId: string, decision: ChatJoinDecision): Promise<void> {
+    await this.runAction('decideJoinRequest', { 'requestId': requestId, 'decision': decision });
+  }
   private async copyInvite(): Promise<void> { if (this.invite) await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.invite)); }
   private notificationSelected(mode: string): boolean {
     const reads = this.store?.page?.snapshot.reads;
@@ -146,11 +167,18 @@ export struct ChatSettingsPanel {
     if (this.nickname.trim() !== original) await this.saveNickname();
   }
 
+  private showJoinRequests(): boolean {
+    return this.joinRequestsOpen && this.version >= 0 && this.editable() && this.store?.supportsJoinControl() === true;
+  }
+
   @Builder
   profileActions() {
     if (this.busy) {
       LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
         .accessibilityText($r('app.string.task_detail_saving'))
+    } else if (this.showJoinRequests()) {
+      UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_back')),
+        onAction: (): void => { this.joinRequestsOpen = false; } })
     } else if (this.version >= 0 && this.profileChanged()) {
       UiActionButton({ label: this.saveLabel || chatActionStrings(this.locale).save, compact: true,
         kind: UiActionKind.Primary, actionEnabled: !this.editable() || !!this.name.trim(),
@@ -159,9 +187,9 @@ export struct ChatSettingsPanel {
   }
 
   build() {
-    UiPaneSheet({ bodyTopAligned: true, heading: chatStrings(this.locale).settings,
+    UiPaneSheet({ bodyTopAligned: true, heading: this.showJoinRequests() ? $r('app.string.v166_join_requests') : chatStrings(this.locale).settings,
       detent: UiPaneSheetDetent.Medium, canExpand: true, keyboardInset: this.keyboardInset, onRequestClose: (): void => { void this.requestClose(); },
-      headerAction: (): void => this.profileActions(), content: (): void => this.settingsBody() })
+      headerAction: (): void => this.profileActions(), content: (): void => this.sheetBody() })
   }
 
   @Builder
@@ -193,6 +221,17 @@ export struct ChatSettingsPanel {
   }
 
   @Builder
+  private sheetBody() {
+    if (this.showJoinRequests()) {
+      ChatJoinRequestsPanel({ locale: this.locale, writable: !this.busy,
+        load: (): Promise<ChatJoinRequestPage> => this.store!.listJoinRequests(),
+        decide: (id: string, decision: ChatJoinDecision): Promise<void> => this.decideJoinRequest(id, decision) })
+    } else {
+      this.settingsBody()
+    }
+  }
+
+  @Builder
   settingsBody() {
       Column({ space: UI_SPACE_GROUP }) {
         if (this.version >= 0 && this.store?.page) {
@@ -216,8 +255,8 @@ export struct ChatSettingsPanel {
                 onRowClick: (): void => { void this.avatar(true); } })
             }
             if (this.pickAvatar && this.store.capability('groupMemberAvatar')) { UiListRow({ label: chatActionStrings(this.locale).photos, rowEnabled: !this.busy, onRowClick: (): void => { void this.avatar(); } }) }
-            if (this.shares && (this.store.groupPublicAddress() || this.manager() || this.store.page.snapshot.room.allow_member_invites)) { UiListRow({ label: chatActionStrings(this.locale).invite, rowEnabled: !this.busy, onRowClick: (): void => { void this.createInvite(); } }) }
-            if (this.invite) {
+            if (this.shares && this.store.canInviteMembers()) { UiListRow({ label: chatActionStrings(this.locale).invite, rowEnabled: !this.busy, onRowClick: (): void => { void this.createInvite(); } }) }
+            if (this.invite && (!this.publicInvite() || !!this.store.groupPublicAddress())) {
               Text(this.invite).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
               if (this.publicInvite()) { Text($r('app.string.chat_public_address_shared')).fontColor($r('app.color.text_secondary')) }
               UiActionButton({ label: chatActionStrings(this.locale).copy, kind: UiActionKind.Secondary, actionEnabled: true, onAction: (): void => { this.copyInvite(); } })
@@ -252,14 +291,19 @@ export struct ChatSettingsPanel {
                   change: (seconds: number) => { void this.act('update', { 'slowmodeSeconds': seconds }); } })
               }
             }
-            if (this.editable() && (this.store.capability('groupMemberInvites') || this.store.capability('groupMemberMentionAll'))) {
+            if (this.editable() && this.store.supportsJoinControl()) {
+              ChatJoinSettings({ policy: cloudJoinPolicy(this.store.page.snapshot.room, this.store.page.snapshot.members), busy: this.busy,
+                onOpenRequests: (): void => { this.joinRequestsOpen = true; },
+                onUpdate: (input: Record<string, Object>): void => this.updateJoinPolicy(input) })
+            }
+            if (this.editable() && (this.legacyMemberInvites() || this.store.capability('groupMemberMentionAll'))) {
               UiListGroup({ heading: '', headingHidden: true }) {
-                if (this.store.capability('groupMemberInvites')) {
+                if (this.legacyMemberInvites()) {
                   UiListRow({ label: chatActionStrings(this.locale).invite, rowEnabled: !this.busy,
                     switchValue: this.store.page.snapshot.room.allow_member_invites === true,
                     onRowClick: (): void => { void this.toggle('allowMemberInvites', !this.store?.page?.snapshot.room.allow_member_invites); } })
                 }
-                if (this.store.capability('groupMemberInvites') && this.store.capability('groupMemberMentionAll')) {
+                if (this.legacyMemberInvites() && this.store.capability('groupMemberMentionAll')) {
                   GlassListDivider({ start: UI_SPACE_PAGE })
                 }
                 if (this.store.capability('groupMemberMentionAll')) {
@@ -276,7 +320,7 @@ export struct ChatSettingsPanel {
                   this.memberRows(member)
                 }, (member: ChatMember): string => [member.id, member.nickname, member.name, member.role,
                   member.accessRevision].join(':'))
-              ForEach(this.store.actors.filter((a: ChatActor): boolean => !this.store?.page?.snapshot.members.some((m: ChatMember): boolean => m.id === a.id && m.state === 'joined')),
+              ForEach(this.store.canAddBots() ? this.store.actors.filter((a: ChatActor): boolean => !this.store?.page?.snapshot.members.some((m: ChatMember): boolean => m.id === a.id && m.state === 'joined')) : [],
                 (actor: ChatActor, index: number) => {
                   if (index > 0 || this.store?.page?.snapshot.members.some((member: ChatMember): boolean => member.state === 'joined')) {
                     GlassListDivider({ start: UI_SPACE_PAGE })
@@ -297,7 +341,8 @@ export struct ChatSettingsPanel {
             }
           }
         }
-        if (this.error) { UiInlineError({ message: chatErrorText(this.locale, this.error) }) }
+        if (this.error) { UiInlineError({ message: this.error === 'ORG_POLICY_LOCKED' ?
+          $r('app.string.v166_join_org_locked') : chatErrorText(this.locale, this.error) }) }
       }.width('100%').alignItems(HorizontalAlign.Start).padding(UI_SPACE_PAGE)
   }
 }

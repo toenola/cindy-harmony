@@ -1,3 +1,8 @@
+import { uiAccessibleString } from '../common/UiAccessibility';
+import { ChatJoinSettings } from './ChatJoinSettings';
+import { ChatJoinRequestsPanel } from './ChatJoinRequestsPanel';
+import { ChatJoinRequestPage, hostedJoinControlAvailable, hostedJoinPolicy } from '../../core/chat/ChatJoinControl';
+import { ChatJoinDecision } from '../../core/chat/ChatModels';
 import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
 import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
 import { ChatConversationList } from './ChatConversationList';
@@ -6,7 +11,7 @@ import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins
 import { WallpaperLayer } from '../WallpaperLayer';
 import { UiPanelHeading } from '../common/UiNavigation';
 import { UiCard, UiListGroup, UiListRow } from '../common/UiList';
-import { UiActionButton, UiActionKind } from '../common/UiActions';
+import { UiActionButton, UiActionKind, UiIconButton } from '../common/UiActions';
 import { GlassListDivider } from '../common/GlassListDivider';
 import { UI_ICON_SIZE_STANDARD, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { UiInlineError } from '../common/UiStatus';
@@ -113,6 +118,8 @@ export struct ChatHomePanel {
   @State private version:number=0;
   @State private error:string='';
   @State private settingsOpen: boolean = false;
+  @State private hostJoinRequestsOpen: boolean = false;
+  @State private hostJoinPolicyError: string = '';
   @State private hostName:string='';
   @State private hostBusy:boolean=false;
   @State private directoryGroup: HomeGroupRow | null = null;
@@ -333,6 +340,7 @@ export struct ChatHomePanel {
 
   private async requestHostSettingsClose(): Promise<void> {
     if (this.hostBusy || this.confirmingHostSettingsClose) return;
+    if (this.showHostJoinRequests()) { this.hostJoinRequestsOpen = false; return; }
     if (this.hostNameChanged()) {
       this.confirmingHostSettingsClose = true;
       const discard = await confirmGroupSettingsDiscard(this.getUIContext());
@@ -438,6 +446,26 @@ export struct ChatHomePanel {
       this.error = '';
     }catch(e){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}finally{this.hostBusy=false;}
   }
+  private showHostJoinRequests(): boolean {
+    return this.mode === 'host' && this.hostJoinRequestsOpen && this.version >= 0 && this.supportsHostJoinControl();
+  }
+  private supportsHostJoinControl(): boolean {
+    return hostedJoinControlAvailable(this.host?.groupData());
+  }
+  private async updateHostJoinPolicy(input: Record<string, Object>): Promise<void> {
+    const host = this.host;
+    if (!host || this.hostBusy || !this.relayOnline()) return;
+    this.hostBusy = true;
+    this.hostJoinPolicyError = '';
+    try { await host.joinControl('update', input); }
+    catch (error) { this.hostJoinPolicyError = error instanceof Error ? error.message : 'CHAT_UNAVAILABLE'; }
+    finally { this.hostBusy = false; }
+  }
+  private async decideHostJoinRequest(id: string, decision: ChatJoinDecision): Promise<void> {
+    const host = this.host;
+    if (!host || !this.relayOnline()) throw new Error('CHAT_UNAVAILABLE');
+    await host.joinControl('decide-join-request', { 'requestId': id, 'decision': decision });
+  }
   private groupHeaderBack(): void {
     if (this.directoryGroup || !this.onToggleConversationDrawer) this.closeGroup();
     else this.onToggleConversationDrawer();
@@ -489,12 +517,25 @@ export struct ChatHomePanel {
 
   @Builder
   settingsContent() {
-    if (this.mode === 'host') {
+    if (this.showHostJoinRequests()) {
+      ChatJoinRequestsPanel({ locale: this.locale, writable: this.relayOnline(),
+        load: (): Promise<ChatJoinRequestPage> => this.host!.listJoinRequests(),
+        decide: (id: string, decision: ChatJoinDecision): Promise<void> => this.decideHostJoinRequest(id, decision) })
+    } else if (this.mode === 'host') {
         Column({space:UI_SPACE_GROUP}){
           UiCard({ inset: UI_SPACE_GROUP }) {
           Row({space:UI_SPACE_INLINE}){
             TextInput({text:this.hostName,placeholder:chatActionStrings(this.locale).name}).height(UI_TOUCH_TARGET_MIN).layoutWeight(1).enabled(!this.hostBusy&&this.hostAction('update')).onChange((value:string):void=>{this.hostName=value;})
           }.width('100%')
+          }
+          if (this.version >= 0 && this.supportsHostJoinControl()) {
+            ChatJoinSettings({ policy: hostedJoinPolicy(this.host?.groupData()), busy: this.hostBusy || !this.relayOnline(),
+              onOpenRequests: (): void => { this.hostJoinRequestsOpen = true; },
+              onUpdate: (input: Record<string, Object>): void => { void this.updateHostJoinPolicy(input); } })
+            if (this.hostJoinPolicyError) {
+              UiInlineError({ message: this.hostJoinPolicyError.includes('ORG_POLICY_LOCKED') ?
+                $r('app.string.v166_join_org_locked') : chatErrorText(this.locale, this.hostJoinPolicyError) })
+            }
           }
           if (this.version >= 0 && this.hostAction('update') && this.host?.groupData()?.['supportsSlowmode'] === true) {
             UiListGroup({ heading: $r('app.string.link162_slowmodeSection') }) {
@@ -534,6 +575,9 @@ export struct ChatHomePanel {
     if (this.hostBusy) {
       LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
         .accessibilityText($r('app.string.task_detail_saving'))
+    } else if (this.showHostJoinRequests()) {
+      UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_back')),
+        onAction: (): void => { this.hostJoinRequestsOpen = false; } })
     } else if (this.version >= 0 && this.hostNameChanged()) {
       UiActionButton({ label: chatActionStrings(this.locale).save, kind: UiActionKind.Primary, compact: true,
         actionEnabled: !!this.hostName.trim(),
@@ -544,7 +588,7 @@ export struct ChatHomePanel {
   @Builder
   groupSettingsOverlay() {
     if (this.settingsOpen && this.mode === 'host') {
-      UiPaneSheet({ bodyTopAligned: true, heading: chatStrings(this.locale).settings, detent: UiPaneSheetDetent.Medium, canExpand: true,
+      UiPaneSheet({ bodyTopAligned: true, heading: this.showHostJoinRequests() ? $r('app.string.v166_join_requests') : chatStrings(this.locale).settings, detent: UiPaneSheetDetent.Medium, canExpand: true,
         keyboardInset: this.conversationKeyboardInset, onRequestClose: (): void => { void this.requestHostSettingsClose(); },
         headerAction: (): void => this.hostSettingsAction(), content: (): void => this.settingsContent() })
     } else if (this.settingsOpen && this.inCloudConversation()) {
@@ -636,7 +680,7 @@ export struct ChatHomePanel {
           resolveHostMedia:(device:string,reference:string,thumbnail:boolean):Promise<string>=>this.hostThumbnail(device,reference,thumbnail),
           onHostMedia:(device:string,reference:string,name:string,mime:string):void=>this.openHostMedia(device,reference,name,mime),
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.hostPaneBack = handler; },
-          onBack:():void=>{if(this.directGroup())this.groupHeaderBack();else this.showHostList();},onSettings:(resource:ChatResource):void=>{const name=resource.blocks.find((b:ChatResourceBlock):boolean=>b.primitive==='bot-group-chat')?.data['name'];this.hostName=typeof name==='string'?name:'';this.getUIContext().getFocusController().clearFocus();this.settingsOpen=true;}}).layoutWeight(1)
+          onBack:():void=>{if(this.directGroup())this.groupHeaderBack();else this.showHostList();},onSettings:(resource:ChatResource):void=>{const name=resource.blocks.find((b:ChatResourceBlock):boolean=>b.primitive==='bot-group-chat')?.data['name'];this.hostName=typeof name==='string'?name:'';this.hostJoinRequestsOpen=false;this.hostJoinPolicyError='';this.getUIContext().getFocusController().clearFocus();this.settingsOpen=true;}}).layoutWeight(1)
       }else if(this.mode==='cloud'){
         ChatWorkspace({ keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.cloudStore,locale:this.locale,foreground:this.foreground,localCompanions:this.localCompanions,invitation:this.services?.invitation??null,attachmentPicker:this.picker,
           listLeading:this.cloudTabs, conversationOnly:this.directGroup(),

@@ -243,11 +243,16 @@ export function surfaceContentOpacity(enabled: boolean): number {
 }
 
 export class DrawerSurface implements AttributeModifier<CommonAttribute> {
+  private right: boolean;
+
+  constructor(right: boolean = false) { this.right = right; }
+
   applyNormalAttribute(target: CommonAttribute): void {
-    target.borderRadius({ topRight: UI_RADIUS_SHEET_TOP, bottomRight: UI_RADIUS_SHEET_TOP });
+    target.borderRadius({ topLeft: this.right ? UI_RADIUS_SHEET_TOP : 0, bottomLeft: this.right ? UI_RADIUS_SHEET_TOP : 0,
+      topRight: this.right ? 0 : UI_RADIUS_SHEET_TOP, bottomRight: this.right ? 0 : UI_RADIUS_SHEET_TOP });
     applyGlassMaterial(target, DRAWER_GLASS_LEVEL);
     target.shadow(glassSurfaceShadow(false));
-    target.border({ width: { right: GLASS_RIM_WIDTH }, color: glassRim(false) });
+    target.border({ width: { left: this.right ? GLASS_RIM_WIDTH : 0, right: this.right ? 0 : GLASS_RIM_WIDTH }, color: glassRim(false) });
     target.clip(true);
   }
 }

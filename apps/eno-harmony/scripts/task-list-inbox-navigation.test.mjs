@@ -59,9 +59,10 @@ test('automation and dialogue precede projects and expand independently after th
 test('drawer caps narrow widths, reserves both system edges and yields to horizontal content', () => {
   const common = name => readFileSync(new URL('../entry/src/main/ets/components/common/' + name + '.ets', import.meta.url), 'utf8')
   const tokens = common('UiSurfaceTokens').match(/^export const DRAWER_(?:EDGE|WIDTH|NARROW_WINDOW|NARROW_RATIO|FLING) = .*$/gm).join('\n')
-  const {drawerWidth, drawerSettlesOpen, DrawerGesture} = Function('HitTestMode','TouchType','GestureControl','GestureJudgeResult', stripTypeScriptTypes(
+  let right = false
+  const {drawerWidth, drawerSettlesOpen, DrawerGesture} = Function('HitTestMode','TouchType','GestureControl','GestureJudgeResult','AppStorage','DRAWER_RIGHT_KEY', stripTypeScriptTypes(
     (tokens + '\n' + common('TaskDrawer')).replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
-    ';return {drawerWidth,drawerSettlesOpen,DrawerGesture}')({Default:0},{Down:1, Up:2, Cancel:3},{GestureType:{PAN_GESTURE:'pan'}},{CONTINUE:'keep',REJECT:'yield'})
+    ';return {drawerWidth,drawerSettlesOpen,DrawerGesture}')({Default:0},{Down:1, Up:2, Cancel:3},{GestureType:{PAN_GESTURE:'pan'}},{CONTINUE:'keep',REJECT:'yield'}, {get: () => right}, 'cindyDrawerRight')
   const down={type:1,touches:[{id:7}],changedTouches:[{id:7}]}
   DrawerGesture.reserve(down)
   assert.equal(DrawerGesture.accepts(160,820),false)
@@ -71,14 +72,18 @@ test('drawer caps narrow widths, reserves both system edges and yields to horizo
   assert.equal(DrawerGesture.accepts(160,820),false)
   DrawerGesture.begin({...down,touches:[{id:12}],changedTouches:[{id:12}]})
   assert.equal(DrawerGesture.accepts(160,820),true)
-  const judge=(offsetX,atStart,type='pan',builtIn=true)=>DrawerGesture.imageStripGesture({offsetX},{
-    isBuiltIn:()=>builtIn,getType:()=>type,getEventTargetInfo:()=>({isBegin:()=>atStart})})
+  const judge=(offsetX,atStart,type='pan',builtIn=true,atEnd=false)=>DrawerGesture.imageStripGesture({offsetX},{
+    isBuiltIn:()=>builtIn,getType:()=>type,getEventTargetInfo:()=>({isBegin:()=>atStart,isEnd:()=>atEnd})})
   assert.equal(judge(42,true),'yield')
   assert.equal(judge(42,false),'keep')
   assert.equal(judge(-42,true),'keep')
   assert.equal(judge(0,true),'keep')
   assert.equal(judge(42,true,'longPress'),'keep')
   assert.equal(judge(42,true,'tap',false),'keep')
+  right = true
+  assert.equal(judge(-42,false,'pan',true,true),'yield')
+  assert.equal(judge(-42,true),'keep')
+  assert.equal(judge(42,false,'pan',true,true),'keep')
   assert.deepEqual([320, 360, 379, 380, 940].map(drawerWidth), [272, 306, 320, 320, 320])
   assert.deepEqual([1, 150, 359].map(x => DrawerGesture.accepts(x,360)), [false,true,false])
   for (const end of [2,3]) {
@@ -108,9 +113,10 @@ test('refreshing the recent page keeps the selected older search hit and its mes
     tasks.client = {connectionIdentity:()=>1,invoke:async()=>({payload:{ok:true,result:recent}})}
     tasks.refreshActiveSessions = async () => {}
     const app = {tasks,auth:{},taskListPreferences:{rememberView(){}},taskAccountTransition:{active:false},client:{hasScopedPeer:()=>false}}
-    const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains',
-      stripTypeScriptTypes('class Home {' + methods + '}') + ';return Home')({instance:app},()=>1,()=>false)
+    const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains','taskSearchResultInScope',
+      stripTypeScriptTypes('class Home {' + methods + '}') + ';return Home')({instance:app},()=>1,()=>false, (deviceId, _session, origins) => origins.some(origin => origin.deviceId === deviceId))
     const page = Object.assign(new Home(), {devices:[],moduleRequest:null,teammateSessionKeys:new Set(),
+      taskSearchOrigins: () => [{deviceId:'pc'}],
       closeUsage(){},rememberSelectedTask(){},persistPreferences(){},showSelectedTask(){},activeListEntries:()=>[]})
     page.openTaskSearchResult({deviceId:'pc',session:{id:'old',status,updatedAt:'2022'},contentMessageClientId:'hit'})
     const refresh = async () => {

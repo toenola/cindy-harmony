@@ -17,7 +17,7 @@ function fixture() {
     flush: async () => { if (fail) throw new Error('flush') },
   }
   const production = Function('preferences', 'AppStorage', stripTypeScriptTypes(body) +
-    '\nreturn { ReadingAppearance, readingFont, READING_SIZE_KEY, FRIENDLY_STATUS_KEY }')(
+    '\nreturn { ReadingAppearance, readingFont, READING_SIZE_KEY, FRIENDLY_STATUS_KEY, DRAWER_RIGHT_KEY }')(
     { getPreferences: async () => adapter }, { setOrCreate: (key, value) => { visible.set(key, value) } },
   )
   return { ...production, disk, visible, fail: () => { fail = true } }
@@ -30,13 +30,16 @@ test('five reading sizes preserve the default and scale both text and line heigh
 })
 
 test('local setting changes restore on startup, and a failed save does not change the live preference', async () => {
-  const { ReadingAppearance, READING_SIZE_KEY, FRIENDLY_STATUS_KEY, disk, visible, fail } = fixture()
+  const { ReadingAppearance, READING_SIZE_KEY, FRIENDLY_STATUS_KEY, DRAWER_RIGHT_KEY, disk, visible, fail } = fixture()
   const original = new ReadingAppearance()
   await original.init(null)
+  assert.equal(visible.get(DRAWER_RIGHT_KEY), false)
+  await original.setDrawerRight(true)
   await original.setReadingSize(4)
   await original.setFriendlyStatus(true)
   visible.clear()
   await new ReadingAppearance().init(null)
+  assert.equal(visible.get(DRAWER_RIGHT_KEY), true)
   assert.equal(visible.get(READING_SIZE_KEY), 4)
   assert.equal(visible.get(FRIENDLY_STATUS_KEY), true)
   await original.setReadingSize(2)
@@ -45,4 +48,7 @@ test('local setting changes restore on startup, and a failed save does not chang
   await assert.rejects(() => original.setFriendlyStatus(false), /flush/)
   assert.equal(visible.get(FRIENDLY_STATUS_KEY), true)
   assert.equal(disk.get(FRIENDLY_STATUS_KEY), true)
+  await assert.rejects(() => original.setDrawerRight(false), /flush/)
+  assert.equal(visible.get(DRAWER_RIGHT_KEY), true)
+  assert.equal(disk.get(DRAWER_RIGHT_KEY), true)
 })

@@ -1,11 +1,21 @@
 import { DRAWER_EDGE, DRAWER_WIDTH, DRAWER_NARROW_WINDOW, DRAWER_NARROW_RATIO, DRAWER_FLING } from './UiSurfaceTokens';
 
+import { DRAWER_RIGHT_KEY } from '../../core/settings/ReadingAppearance';
+
 export function drawerWidth(width: number): number {
   return width < DRAWER_NARROW_WINDOW ? Math.min(DRAWER_WIDTH, width * DRAWER_NARROW_RATIO) : DRAWER_WIDTH;
 }
 
-export function drawerSettlesOpen(progress: number, velocity: number): boolean {
-  return Math.abs(velocity) >= DRAWER_FLING ? velocity > 0 : progress >= 0.5;
+export function drawerOpeningMotion(horizontal: number, right: boolean): number {
+  return right ? -horizontal : horizontal;
+}
+
+export function drawerSettlesOpen(progress: number, velocity: number, right: boolean = false): boolean {
+  return Math.abs(velocity) >= DRAWER_FLING ? drawerOpeningMotion(velocity, right) > 0 : progress >= 0.5;
+}
+
+export function drawerImageStripYields(offset: number, atStart: boolean, atEnd: boolean, right: boolean): boolean {
+  return drawerOpeningMotion(offset, right) > 0 && (right ? atEnd : atStart);
 }
 
 export class DrawerGesture {
@@ -19,7 +29,9 @@ export class DrawerGesture {
   static imageStripGesture(event: BaseGestureEvent, current: GestureRecognizer): GestureJudgeResult {
     if (!current.isBuiltIn() || current.getType() !== GestureControl.GestureType.PAN_GESTURE) return GestureJudgeResult.CONTINUE;
     const target = current.getEventTargetInfo() as ScrollableTargetInfo;
-    return (event as PanGestureEvent).offsetX > 0 && target.isBegin() ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE;
+    const right = AppStorage.get<boolean>(DRAWER_RIGHT_KEY) === true;
+    return drawerImageStripYields((event as PanGestureEvent).offsetX, !right && target.isBegin(), right && target.isEnd(), right)
+      ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE;
   }
 
   static reserve(event: TouchEvent): void {
