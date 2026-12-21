@@ -68,6 +68,7 @@ registerHooks({
   },
 })
 const { LegacyRelaySocket } = await import(new URL('core/device-link/LegacyRelaySocket.ets', ets))
+const { DlError } = await import(new URL('core/device-link/DlProtocol.ets', ets))
 const { RelayFrameAuthenticator, createRelaySigningKey, issueRelayDeviceCert } = await import(new URL('selfHostedRelayAuth.ts', shared))
 const { nodeRelayAuthCrypto: crypto } = await import(new URL('nodeRelayCrypto.ts', shared))
 
@@ -120,6 +121,42 @@ test('a desktop that drops the first challenge still links within the handshake 
 
 // The fake desktop answers synchronously inside send(), before send() itself returns.
 test('a desktop that answers the first challenge at once leaves no probe running', () => linkThroughDesktop(true))
+
+test('a relay handshake flush rejects only unsent frames and preserves send guard errors', () => {
+  const relay = new LegacyRelaySocket({ deviceId: 'phone', relayId: 'relay' }, () => {})
+  const replied = [], sent = []
+  relay.setCallbacks({ onMessage: message => replied.push(JSON.parse(message.toString())) })
+  relay.signRaw = () => 'fixture-signature'
+  relay.socket.send = text => {
+    const frame = JSON.parse(text)
+    if (frame.id === 'closed') return false
+    if (frame.kind === 'invoke') sent.push(frame.id)
+    return true
+  }
+  const frame = id => JSON.stringify({ v: 1, kind: 'invoke', id, dst: 'desktop', payload: { channel: 'echo', args: [] } })
+  const cancelled = new DlError('CANCELLED', 'input scope changed')
+  let guardCalls = 0
+  const guard = () => { guardCalls++; throw cancelled }
+  try {
+    assert.equal(relay.send(frame('cancelled'), guard), true)
+    assert.equal(relay.send(frame('closed')), true)
+    assert.equal(relay.send(frame('next')), true)
+    assert.equal(guardCalls, 0)
+    assert.deepEqual(sent, [])
+
+    relay.peers.set('desktop', { ready: true, boot: 'desktop-boot' })
+    relay.deliver({ src: 'desktop', kind: 'push', id: 'response', payload: { channel: 'device-link:relay-auth', payload: { type: 'response' } } }, '')
+    assert.equal(guardCalls, 1)
+    assert.deepEqual(replied.map(row => [row.kind, row.id, row.payload.code]), [
+      ['relay-error', 'cancelled', 'CANCELLED'],
+      ['relay-error', 'closed', 'NOT_CONNECTED'],
+    ])
+    assert.deepEqual(sent, ['next'])
+    assert.throws(() => relay.send(frame('direct'), guard), error => error === cancelled)
+  } finally {
+    relay.close()
+  }
+})
 
 test('an open failure logs only its type and code, then reports the relay as unavailable', async () => {
   for (const [error, code] of [[new Error('AGENT_NET_NATIVE_EXPORTS_UNAVAILABLE'), 'AGENT_NET_NATIVE_EXPORTS_UNAVAILABLE'],

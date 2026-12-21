@@ -5,6 +5,7 @@ import { HarmonyWsAdapter } from '../../network/HarmonyWsAdapter';
 import { WsAdapter, WsCallbacks, WsMessage } from '../../network/WsAdapter';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
 import { AgentNetEngine, AgentNetEngineOptions } from './AgentNetEngine';
+import { DlError } from './DlProtocol';
 import { LegacyRelayMembership } from './LegacyRelayPairing';
 import { base64Url, engineCall } from './AgentNetPairing';
 import { readStr, readObj, readNum, recordOrEmpty } from '../tasks/TaskModels';
@@ -279,7 +280,17 @@ export class LegacyRelaySocket implements WsAdapter {
       this.stopChallenge(src);
       const queue = this.queued.get(src) ?? [];
       this.queued.delete(src);
-      for (const pending of queue) this.send(pending.data, pending.beforeSend);
+      for (const pending of queue) {
+        let sent: boolean;
+        try {
+          sent = this.send(pending.data, pending.beforeSend);
+        } catch (error) {
+          this.rejectQueuedFrame(pending.data, error instanceof DlError ? error.code : 'SEND_FAILED',
+            error instanceof Error ? error.message : 'queued send failed');
+          continue;
+        }
+        if (!sent) this.rejectQueuedFrame(pending.data, 'NOT_CONNECTED', 'socket unavailable before send');
+      }
     } else {
       this.callbacks.onMessage(new RelaySocketMessage(text));
     }
@@ -298,7 +309,17 @@ export class LegacyRelaySocket implements WsAdapter {
     this.send(JSON.stringify(frame));
   }
 
+  private rejectQueuedFrame(data: string, code: string, message: string): void {
+    const pending = recordOrEmpty(JSON.parse(data) as Object);
+    const id = readStr(pending, 'id');
+    if (!id) return;
+    const payload: Record<string, Object> = { 'code': code, 'message': message };
+    const reply: Record<string, Object> = { 'v': 1, 'kind': 'relay-error', 'id': id, 'payload': payload };
+    this.callbacks.onMessage(new RelaySocketMessage(JSON.stringify(reply)));
+  }
+
   send(data: string, beforeSend?: () => void): boolean {
+    let guardError: Error | undefined;
     try {
       this.guard();
       const frame = recordOrEmpty(JSON.parse(data) as Object);
@@ -325,12 +346,7 @@ export class LegacyRelaySocket implements WsAdapter {
             // A peer timeout is not a failure of the shared relay WebSocket.
             // Complete only that peer's queued requests through the existing request error path.
             for (const entry of failed) {
-              const pending = recordOrEmpty(JSON.parse(entry.data) as Object);
-              const id = readStr(pending, 'id');
-              if (!id) continue;
-              const payload: Record<string, Object> = { 'code': 'RELAY_PEER_AUTH_TIMEOUT', 'message': 'peer authentication timed out' };
-              const reply: Record<string, Object> = { 'v': 1, 'kind': 'relay-error', 'id': id, 'payload': payload };
-              this.callbacks.onMessage(new RelaySocketMessage(JSON.stringify(reply)));
+              this.rejectQueuedFrame(entry.data, 'RELAY_PEER_AUTH_TIMEOUT', 'peer authentication timed out');
             }
           }, 10000));
           // After the timers exist, so a reply delivered synchronously clears them.
@@ -345,9 +361,15 @@ export class LegacyRelaySocket implements WsAdapter {
       const signature = this.signRaw(hash);
       const auth: Record<string, Object> = { 't': at, 'b': this.boot, 'r': receiver, 'c': count, 's': signature };
       frame['auth'] = auth;
-      beforeSend?.();
+      try {
+        beforeSend?.();
+      } catch (error) {
+        guardError = error as Error;
+        throw guardError;
+      }
       return this.socket.send(JSON.stringify(frame));
     } catch (_error) {
+      if (guardError !== undefined) throw guardError;
       const message = _error instanceof Error ? _error.name : 'Error';
       const code = (_error as Record<string, Object>)['code'];
       hilog.warn(0, 'CindyRelay', 'frame signing failed code=%{public}s detail=%{public}s', String(code),

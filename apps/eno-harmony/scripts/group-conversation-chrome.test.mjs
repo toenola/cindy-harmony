@@ -13,7 +13,11 @@ test('task and group conversations share the immersive title, composer, context 
   assert.match(navigation, /@Prop embedded: boolean = false/);
   assert.match(navigation, /enableScrollEffect: !this\.embedded/);
   assert.match(navigation, /@Prop surface: ResourceColor = \$r\('app.color.task_detail_surface'\)/);
-  assert.match(navigation, /\.bindToScrollable\(\[this\.scroller\]\)/);
+  const boundScrollers = navigation.match(/\.bindToScrollable\(([^)]+)\)/)[1];
+  const scrollables = Function('return ' + boundScrollers);
+  const scroller = {}, questionReadingScroller = {};
+  assert.deepEqual(scrollables.call({ scroller }), [scroller]);
+  assert.deepEqual(scrollables.call({ scroller, questionReadingScroller }), [scroller, questionReadingScroller]);
   assert.match(navigation, /glassUnderlay: FLOATING_GLASS_LEVEL/);
   const scaffold = read('components/ConversationScaffold.ets');
   assert.match(scaffold, /ConversationNavigation\(\{/);

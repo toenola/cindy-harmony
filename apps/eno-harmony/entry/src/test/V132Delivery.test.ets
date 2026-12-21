@@ -4,6 +4,7 @@ import { Envelope } from '../main/ets/core/device-link/DlProtocol';
 import { RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { InputOutboxFilePort } from '../main/ets/core/messages/PersistentInputOutbox';
 import { SerializedComposerDocument } from '../main/ets/core/messages/ComposerDocument';
+import { RemoteReadRetries } from '../main/ets/core/messages/RemoteReadRetries';
 import { InputQueueStore, PendingQueueBubble, parseInputProjection, pendingQueueBubbleRenderKey } from '../main/ets/core/messages/InputQueueStore';
 import {
   InputDeliveryState, boundedDeliveryClientIds, inputDeliveryResendAllowed, parseInputDeliveryProjection,
@@ -32,6 +33,26 @@ class DeliveryDeferred<T> {
       this.resolve = resolve;
       this.reject = reject;
     });
+  }
+}
+
+class DeliveryReadRetries extends RemoteReadRetries {
+  private action?: () => void;
+
+  protected startTimer(run: () => void, _delay: number): number {
+    this.action = run;
+    return 1;
+  }
+
+  protected stopTimer(_id: number): void {
+    this.action = undefined;
+  }
+
+  runNext(): boolean {
+    const run = this.action;
+    this.action = undefined;
+    run?.();
+    return run !== undefined;
   }
 }
 
@@ -384,6 +405,69 @@ export default function v132DeliveryTests(): void {
       expect(client.writes()).assertEqual(2);
       expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual('accepted');
       store.clearAll();
+    });
+
+    it('retries a failed delivery projection after the task page closes', 0, async () => {
+      const client = new DeliveryClient();
+      const retries = new DeliveryReadRetries();
+      const store = new InputQueueStore(undefined, undefined, retries);
+      store.attach(client);
+      store.activateSession('device', 'session');
+      expect(await store.refresh('device', 'session')).assertTrue();
+      client.enqueueFailure = new DlError('INVOKE_TIMEOUT', 'uncertain delivery', true);
+      client.projection = deliveryProjection('own', 'unknown');
+      const failure = await store.enqueueText('device', deliverySession(), 'original', [], 'own')
+        .catch((error: Error): string => error.message);
+      expect(failure).assertEqual('uncertain delivery');
+      store.deactivateSession('device', 'session');
+      client.epoch += 1;
+      client.projectionFailure = new DlError('INVOKE_TIMEOUT', 'projection timed out', true);
+      await store.resyncActiveSessions();
+
+      client.projectionFailure = undefined;
+      client.enqueueFailure = undefined;
+      client.enqueueResult = deliveryProjection('own', 'accepted');
+      client.sendStarted = new DeliveryDeferred<boolean>();
+      try {
+        const scheduled = retries.runNext();
+        expect(scheduled).assertTrue();
+        if (scheduled) await client.sendStarted.promise;
+        expect(client.writes()).assertEqual(2);
+      } finally {
+        store.clearAll();
+      }
+    });
+
+    it('stops automatic resend after a host refusal but keeps the window after CANCELLED', 0, async () => {
+      for (const refused of [true, false]) {
+        const client = new DeliveryClient();
+        const store = ownedDeliveryStore(client);
+        expect(await store.refresh('device', 'session')).assertTrue();
+        client.projection = deliveryProjection('own', 'unknown');
+        client.enqueueFailure = new DlError('INVOKE_TIMEOUT', 'uncertain delivery', true);
+        await failedDelivery(store);
+        client.epoch += 1;
+        const reply = new DeliveryDeferred<Envelope>();
+        const rejection: Record<string, Object> = { 'code': 'INVALID_PARAMS', 'message': 'invalid input' };
+        const payload: Record<string, Object> = { 'ok': false, 'error': rejection };
+        const envelope = new Envelope();
+        envelope.payload = payload;
+        reply.resolve(envelope);
+        client.enqueueFailure = undefined;
+        if (refused) client.delayedEnqueue = reply;
+        else client.beforeEnqueue = async (): Promise<void> => { client.epoch += 1; };
+        await store.resyncDevice('device');
+        expect(client.writes()).assertEqual(refused ? 2 : 1);
+
+        client.epoch += 1;
+        client.delayedEnqueue = undefined;
+        client.beforeEnqueue = undefined;
+        client.enqueueResult = deliveryProjection('own', 'accepted');
+        await store.resyncDevice('device');
+        expect(client.writes()).assertEqual(2);
+        expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual(refused ? 'unknown' : 'accepted');
+        store.clearAll();
+      }
     });
 
     it('keeps durable delivery across a versionless push and recovers a disconnected active send', 0, async () => {

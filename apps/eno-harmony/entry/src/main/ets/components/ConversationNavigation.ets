@@ -15,6 +15,7 @@ export struct ConversationNavigation {
   @Prop blurEnd: number = CONVERSATION_NAVIGATION_BLUR_END;
   @Prop showBottom: boolean = false;
   scroller: Scroller = new Scroller();
+  questionReadingScroller?: Scroller;
   @BuilderParam bottomContent: () => void = this.emptyBottom;
   @BuilderParam header: () => void;
   @BuilderParam content: () => void;
@@ -61,7 +62,8 @@ export struct ConversationNavigation {
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.MINI)
     .systemBarStyle(this.barStyle(), this.barStyle())
-    .bindToScrollable([this.scroller])
+    .bindToScrollable(this.questionReadingScroller !== undefined
+      ? [this.scroller, this.questionReadingScroller] : [this.scroller])
     .width('100%').height('100%')
     .backgroundColor(this.embedded ? Color.Transparent : this.surface)
   }

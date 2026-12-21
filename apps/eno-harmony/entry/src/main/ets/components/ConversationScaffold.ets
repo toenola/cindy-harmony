@@ -21,6 +21,7 @@ export struct ConversationScaffold {
   @State private messageWidth: number = 0;
   @Prop messageFrameMaxWidth: number = CHAT_SINGLE_PANE_MAX_WIDTH;
   scroller: Scroller = new Scroller();
+  questionReadingScroller?: Scroller;
   onViewportHeight: (height: number) => void = (): void => {};
   onMessageAreaChange: (oldArea: Area, area: Area) => boolean | undefined = (): undefined => undefined;
   onFollowLatest?: () => void;
@@ -89,7 +90,7 @@ export struct ConversationScaffold {
     Stack({ alignContent: Alignment.Bottom }) {
       ConversationNavigation({
         embedded: this.embedded, surface: this.surface, blurEnd: this.blurEnd,
-        scroller: this.scroller, showBottom: this.showBottom,
+        scroller: this.scroller, questionReadingScroller: this.questionReadingScroller, showBottom: this.showBottom,
         bottomContent: (): void => this.bottomContent(), header: (): void => this.header(),
         content: (): void => this.content(),
       })

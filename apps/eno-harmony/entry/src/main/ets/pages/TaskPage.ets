@@ -5606,17 +5606,19 @@ export struct TaskPageContent {
     this.queueBusy = true;
     this.cancelArchiveForSend();
     AppServices.instance.inputQueue.retry(scope.deviceId, scope.sessionId, clientId).catch((error: Error) => {
-      if (this.isCurrentPresentationScope(scope)) {
-        const queue = AppServices.instance.inputQueue;
-        const safe = queue.canRetryInputDelivery(scope.sessionId, clientId, scope.deviceId);
-        const deliveryHint = queue.showDeliveryCheckAndRetry(scope.deviceId, scope.sessionId, clientId)
-          ? 'v166_delivery_unknown' : 'v132_delivery_unknown';
-        uiToast(this.getUIContext(), this.v12String(isRemoteBusyError(error)
-          ? 'v132_remote_busy' : safe ? 'v132_delivery_send_failed' : deliveryHint));
-      }
+      if (this.isCurrentPresentationScope(scope)) this.showQueueRetryFailure(scope, clientId, error);
     }).finally(() => {
       if (this.isCurrentPresentationScope(scope)) this.queueBusy = false;
     });
+  }
+
+  private showQueueRetryFailure(scope: TaskPresentationScope, clientId: string, error: Object): void {
+    const queue = AppServices.instance.inputQueue;
+    const safe = queue.canRetryInputDelivery(scope.sessionId, clientId, scope.deviceId);
+    const deliveryHint = queue.showDeliveryCheckAndRetry(scope.deviceId, scope.sessionId, clientId)
+      ? 'v166_delivery_unknown' : 'v132_delivery_unknown';
+    uiToast(this.getUIContext(), this.v12String(isRemoteBusyError(error)
+      ? 'v132_remote_busy' : safe ? 'v132_delivery_send_failed' : deliveryHint));
   }
 
   private async recheckQueueDelivery(clientId: string, retryAfterCheck: boolean = false): Promise<void> {
@@ -5624,6 +5626,7 @@ export struct TaskPageContent {
     const scope = this.presentationScope();
     this.queueBusy = true;
     try {
+      if (retryAfterCheck) this.cancelArchiveForSend();
       const queue = AppServices.instance.inputQueue;
       const refreshed = retryAfterCheck
         ? await queue.retryDeliveryWithCheck(scope.deviceId, scope.sessionId, clientId)
@@ -5640,7 +5643,8 @@ export struct TaskPageContent {
       uiToast(this.getUIContext(), this.v12String(key));
     } catch (error) {
       if (this.isCurrentPresentationScope(scope)) {
-        uiToast(this.getUIContext(), this.v12String(isRemoteBusyError(error)
+        if (retryAfterCheck) this.showQueueRetryFailure(scope, clientId, error);
+        else uiToast(this.getUIContext(), this.v12String(isRemoteBusyError(error)
           ? 'v132_remote_busy' : 'v132_delivery_check_failed'));
       }
     } finally {
@@ -8848,7 +8852,8 @@ export struct TaskPageContent {
     ConversationScaffold({
       embedded: this.isEmbedded(), surface: this.paneSurface,
       blurEnd: this.collabEmbedded || this.panelOpen ? CONVERSATION_NAVIGATION_PANEL_BLUR_END : CONVERSATION_NAVIGATION_BLUR_END,
-      scroller: this.questionReadingSection !== null ? this.questionReadingScroller : this.listScroller, showBottom: !this.collabEmbedded && this.taskCreationSourceShown(),
+      scroller: this.listScroller, questionReadingScroller: this.questionReadingScroller,
+      showBottom: !this.collabEmbedded && this.taskCreationSourceShown(),
       bottomContent: (): void => this.taskCreationSourceLink(),
       header: (): void => this.titleBarContent(),
       backdrop: (): void => this.taskBackdrop(),
@@ -11379,6 +11384,10 @@ export struct TaskPageContent {
 
   private openingListIndex(): number {
     if (this.readingPosition.target) return 0;
+    if (this.focusedMessageClientId) {
+      const focused = this.messageRenderIndex(this.focusedMessageClientId);
+      if (focused >= 0) return this.renderListIndex(focused);
+    }
     if (this.readingPosition.anchor) {
       const anchor = this.renderItemIndexContainingAnchor(this.readingPosition.anchor);
       if (anchor >= 0) return this.renderListIndex(anchor);

@@ -18,6 +18,7 @@ import { InputOutboxFilePort, PersistedInput, PersistentInputOutbox } from './Pe
  */
 import { fastModeWireValue } from '../tasks/ModelSpeed';
 import { DlClient, DlError, DlInvokeOptions, isSafeUnsentDlError } from '../device-link/DlClient';
+import { isRemoteBusyError } from '../device-link/RemoteInvokePresentation';
 import { RemoteImageRef, RemoteSerializedAttachment } from '../attachments/AttachmentModels';
 import { RemoteMessage, RemoteSession, readBool, readObj, readStr, recordOrEmpty, safeErrorMessage } from '../tasks/TaskModels';
 import { unwrapInvokeResult } from '../tasks/TaskStore';
@@ -552,7 +553,8 @@ export class InputQueueStore {
   private readonly persistentOutbox: PersistentInputOutbox;
   private readonly sharedPersistentOutbox: PersistentInputOutbox;
 
-  constructor(files?: InputOutboxFilePort, filesDir?: string) {
+  constructor(files?: InputOutboxFilePort, filesDir?: string, readRetries: RemoteReadRetries = new RemoteReadRetries()) {
+    this.readRetries = readRetries;
     this.persistentOutbox = new PersistentInputOutbox(files);
     this.sharedPersistentOutbox = new PersistentInputOutbox(files);
     if (files !== undefined && filesDir !== undefined) {
@@ -664,7 +666,7 @@ export class InputQueueStore {
     }
     this.pruneFinishedCreation(deviceId, sessionId);
   }
-  private readRetries: RemoteReadRetries = new RemoteReadRetries();
+  private readRetries: RemoteReadRetries;
   private client: DlClient | undefined = undefined;
   private linkOpener: ((deviceId: string) => Promise<void>) | undefined = undefined;
   private listeners: Array<() => void> = [];
@@ -1615,7 +1617,7 @@ export class InputQueueStore {
       return accepted;
     } catch (e) {
       this.readRetries.schedule(sessionId, (): boolean => this.client?.getStatus(deviceId) === 'online'
-        && this.activeTargets.get(sessionId)?.deviceId === deviceId
+        && this.deliveryTargets().get(sessionId) === deviceId
         && this.captureAuthorityEpoch(sessionId) === expectedEpoch,
         (): void => { void this.refreshThenPumpConnection(deviceId, sessionId); });
       return false;
@@ -3906,6 +3908,23 @@ export class InputQueueStore {
         || this.localDeliveries.get(sessionId)?.get(clientId) !== delivery
         || !this.dispatchEpochIsCurrent(sessionId, dispatchEpoch))) {
         throw new DlError('CANCELLED', 'Input delivery response is stale', true);
+      }
+      if (delivery !== undefined && delivery.autoRetryUntil > 0) {
+        const reply = recordOrEmpty(envelope.payload);
+        if (reply['ok'] === false) {
+          const rejection = readObj(reply, 'error');
+          const code = readStr(rejection, 'code');
+          const message = readStr(rejection, 'message');
+          const refused = code === 'INVALID_PARAMS' || code === 'UNSUPPORTED_CAPABILITY'
+            || code === 'CHANNEL_NOT_ALLOWED' || code === 'REMOTE_DISABLED'
+            || (code === 'NOT_FOUND' && /^Session \S+ not found$/.test(message))
+            || (code === 'PRECONDITION_FAILED' && (message === 'Session is not active'
+              || message === 'Account changed before input'
+              || /^(REMOTE_OPTIMISTIC_INPUT_CLEARED|REMOTE_OPTIMISTIC_INPUT_SUPERSEDED|HOST_PROFILE_IN_USE_BY_DESKTOP):/.test(message)));
+          if (refused && !isRemoteBusyError(message)) {
+            delivery.autoRetryUntil = 0;
+          }
+        }
       }
       const result = unwrapInvokeResult(envelope);
       if (result !== undefined && result !== null && typeof result === 'object' && !Array.isArray(result)
