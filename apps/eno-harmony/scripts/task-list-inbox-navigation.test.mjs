@@ -56,6 +56,17 @@ test('automation and dialogue precede projects and expand independently after th
   assert.equal(page.visibleProjectEntries(chats, chats.key).length, 3)
 })
 
+test('flat sections and expansion buttons receive one live Builder binding', () => {
+  for (const name of ['flatSection', 'projectExpansionButton']) {
+    const signature = new RegExp(String.raw`@Builder\s+${name}\(\$\$:\s*\w+\)`, 'u')
+    assert.ok(signature.test(source), name + ' must take one $$ parameter')
+    const call = new RegExp(String.raw`\bthis\.${name}\s*\(\s*(.*)`, 'gu')
+    const args = [...source.matchAll(call)].map(match => match[1])
+    assert.equal(args.length, 2, name)
+    for (const argument of args) assert.match(argument, /^\{[^{}]*\}\)/u, name)
+  }
+})
+
 test('drawer caps narrow widths, reserves both system edges and yields to horizontal content', () => {
   const common = name => readFileSync(new URL('../entry/src/main/ets/components/common/' + name + '.ets', import.meta.url), 'utf8')
   const tokens = common('UiSurfaceTokens').match(/^export const DRAWER_(?:EDGE|WIDTH|NARROW_WINDOW|NARROW_RATIO|FLING) = .*$/gm).join('\n')

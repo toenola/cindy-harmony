@@ -241,6 +241,16 @@ interface ScopedTaskRowsBinding {
   entries: TaskListEntry[];
 }
 
+interface TaskProjectSectionBinding {
+  group: TaskProjectGroup;
+  category: TaskListCategory;
+}
+
+interface ProjectExpansionBinding {
+  group: TaskProjectGroup;
+  stateKey: string;
+}
+
 @Entry
 @Component
 struct TaskListPage {
@@ -2897,7 +2907,7 @@ struct TaskListPage {
   private projectGroupRenderKey(group: TaskProjectGroup): string {
     // 外层项目节点也会捕获旧 entries；成员不仅新增/移除，任一行的可见状态变化
     // 都必须进入外层 key，否则内部 ForEach 连重新计算 key 的机会都没有。
-    let key = JSON.stringify(['project', group.key, group.title, this.projectMachineLabel(group)]);
+    let key = JSON.stringify(['project', group.key, group.title, this.projectMachineLabel(group), this.projectNativeKey(group)]);
     for (let i = 0; i < group.entries.length; i++) {
       key += `:${this.sessionEntryRenderKey('member', group.entries[i])}`;
     }
@@ -4209,8 +4219,8 @@ struct TaskListPage {
       if (category === 'projects' && this.inboxMode) {
         this.inboxList()
       } else {
-        this.flatSection(this.flatGroup('automations'), 'automations')
-        this.flatSection(this.flatGroup('dialogues'), 'dialogues')
+        this.flatSection({ group: this.flatGroup('automations'), category: 'automations' })
+        this.flatSection({ group: this.flatGroup('dialogues'), category: 'dialogues' })
         this.taskFolderRows({ category: category, projection: this.taskFolderProjection(category) })
       }
     }
@@ -4233,18 +4243,18 @@ struct TaskListPage {
   }
 
   @Builder
-  flatSection(group: TaskProjectGroup, category: TaskListCategory) {
-    if (group.entries.length) {
+  flatSection($$: TaskProjectSectionBinding) {
+    if ($$.group.entries.length) {
       ListItem() {
-        this.sectionHeader({ title: this.v12String(category === 'automations' ? 'v12_automation' : 'v138_chats'),
-          count: String(group.entries.length), stateKey: group.key,
-          icon: category === 'automations' ? $r('sys.symbol.bolt') : $r('sys.symbol.ellipsis_message'),
-          action: () => this.toggleProject(group.key) })
+        this.sectionHeader({ title: this.v12String($$.category === 'automations' ? 'v12_automation' : 'v138_chats'),
+          count: String($$.group.entries.length), stateKey: $$.group.key,
+          icon: $$.category === 'automations' ? $r('sys.symbol.bolt') : $r('sys.symbol.ellipsis_message'),
+          action: () => this.toggleProject($$.group.key) })
       }
-      if (!this.projectCollapsed(group.key)) {
-        this.taskCategoryRows({ category: category, entries: this.visibleProjectEntries(group, group.key) })
-        if (group.entries.length > PROJECT_INLINE_LIMIT) {
-          ListItem() { this.projectExpansionButton(group, group.key) }
+      if (!this.projectCollapsed($$.group.key)) {
+        this.taskCategoryRows({ category: $$.category, entries: this.visibleProjectEntries($$.group, $$.group.key) })
+        if ($$.group.entries.length > PROJECT_INLINE_LIMIT) {
+          ListItem() { this.projectExpansionButton({ group: $$.group, stateKey: $$.group.key }) }
         }
       }
       ListItem() { this.projectGroupDivider() }
@@ -4256,7 +4266,7 @@ struct TaskListPage {
     ForEach($$.projection.groups, (group: TaskProjectGroup) => {
       ListItemGroup() {
         ListItem() {
-          this.projectGroupHeader(group, $$.category)
+          this.projectGroupHeader({ group: group, category: $$.category })
         }
         if (!this.projectCollapsed(this.taskFolderStateKey(group, $$.category))) {
           ForEach(this.visibleProjectEntries(group, this.taskFolderStateKey(group, $$.category)), (entry: TaskListEntry) => {
@@ -4279,7 +4289,7 @@ struct TaskListPage {
           }, (entry: TaskListEntry) => this.sessionEntryRenderKey('project', entry))
           if (group.entries.length > PROJECT_INLINE_LIMIT) {
             ListItem() {
-              Column() { this.projectExpansionButton(group, this.taskFolderStateKey(group, $$.category)) }
+              Column() { this.projectExpansionButton({ group: group, stateKey: this.taskFolderStateKey(group, $$.category) }) }
                 .width('100%').padding({ left: 6, right: 6 })
             }
           }
@@ -4981,19 +4991,19 @@ struct TaskListPage {
   }
 
   @Builder
-  projectGroupHeader(group: TaskProjectGroup, category: TaskListCategory) {
+  projectGroupHeader($$: TaskProjectSectionBinding) {
     Row({ space: 8 }) {
-      this.projectBadge(group.deviceId, this.projectNativeKey(group), 24)
+      this.projectBadge($$.group.deviceId, this.projectNativeKey($$.group), 24)
       Column({ space: 2 }) {
-        Text(AppServices.instance.taskProjectAliases.alias(group.deviceId, this.projectNativeKey(group)) || group.title)
+        Text(AppServices.instance.taskProjectAliases.alias($$.group.deviceId, this.projectNativeKey($$.group)) || $$.group.title)
           .fontSize(UI_FONT_LIST_TITLE)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
-        Text(this.projectMachineLabel(group).length > 0 ? `${this.projectMachineLabel(group)} · ${group.entries.length}`
-          : `${group.entries.length}`)
+        Text(this.projectMachineLabel($$.group).length > 0 ? `${this.projectMachineLabel($$.group)} · ${$$.group.entries.length}`
+          : `${$$.group.entries.length}`)
           .fontSize(UI_FONT_CAPTION)
           .fontColor($r('app.color.text_secondary'))
           .maxLines(1)
@@ -5002,40 +5012,40 @@ struct TaskListPage {
       }
       .layoutWeight(1)
       .padding({ top: 4, bottom: 4 })
-      if (category === 'projects') {
+      if ($$.category === 'projects') {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.gearshape')).fontSize(16).fontColor([$r('app.color.text_secondary')])
         }.width(44).height(44).backgroundColor(Color.Transparent)
           .accessibilityText(this.v12String('v139_home_project'))
-          .onClick((): void => { this.projectFolderMenuKey = group.key; })
-          .bindMenu(this.projectFolderMenuKey === group.key, this.projectFolderMenu(group),
+          .onClick((): void => { this.projectFolderMenuKey = $$.group.key; })
+          .bindMenu(this.projectFolderMenuKey === $$.group.key, this.projectFolderMenu($$.group),
             uiMenuOptions((): void => {
-              if (this.projectFolderMenuKey === group.key) this.projectFolderMenuKey = '';
+              if (this.projectFolderMenuKey === $$.group.key) this.projectFolderMenuKey = '';
             }))
       }
-      if (category === 'projects' && this.displayedProjectOrderMode() === 'custom') {
+      if ($$.category === 'projects' && this.displayedProjectOrderMode() === 'custom') {
         SymbolGlyph($r('sys.symbol.slider_horizontal_2'))
           .fontSize(16)
           .fontColor([$r('app.color.text_tertiary')])
-          .opacity(this.projectOrderDraggingKey === group.key ? 0.55 : 1)
+          .opacity(this.projectOrderDraggingKey === $$.group.key ? 0.55 : 1)
       }
-      this.projectFolderChevron(this.taskFolderStateKey(group, category))
+      this.projectFolderChevron(this.taskFolderStateKey($$.group, $$.category))
     }
     .width('100%')
     .constraintSize({ minHeight: 52 })
     .padding({ left: LIST_INSET, right: LIST_INSET })
-    .backgroundColor(category === 'projects' && this.projectOrderDraggingKey === group.key
+    .backgroundColor($$.category === 'projects' && this.projectOrderDraggingKey === $$.group.key
       ? surfaceSelectionFill(true) : Color.Transparent)
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .onClick(() => {
-      if (category === 'projects' && this.projectOrderSuppressClick) {
+      if ($$.category === 'projects' && this.projectOrderSuppressClick) {
         this.projectOrderSuppressClick = false;
         return;
       }
-      this.toggleProject(this.taskFolderStateKey(group, category));
+      this.toggleProject(this.taskFolderStateKey($$.group, $$.category));
     })
     .onTouch((event: TouchEvent) => {
-      if (category === 'projects') this.handleProjectOrderTouch(group, event);
+      if ($$.category === 'projects') this.handleProjectOrderTouch($$.group, event);
     })
   }
 
@@ -5064,18 +5074,18 @@ struct TaskListPage {
   }
 
   @Builder
-  projectExpansionButton(group: TaskProjectGroup, stateKey: string) {
+  projectExpansionButton($$: ProjectExpansionBinding) {
     Button() {
       Row({ space: 6 }) {
-        Text(this.projectFullyExpanded(stateKey)
+        Text(this.projectFullyExpanded($$.stateKey)
           ? $r('app.string.v138_collapse')
-          : $r('app.string.home_project_expand_more', group.entries.length - PROJECT_INLINE_LIMIT))
+          : $r('app.string.home_project_expand_more', $$.group.entries.length - PROJECT_INLINE_LIMIT))
           .fontSize(UI_FONT_ACTION_SMALL)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_secondary'))
           .layoutWeight(1)
           .textAlign(TextAlign.Start)
-        SymbolGlyph(this.projectFullyExpanded(stateKey)
+        SymbolGlyph(this.projectFullyExpanded($$.stateKey)
           ? $r('sys.symbol.chevron_up')
           : $r('sys.symbol.chevron_forward'))
           .fontSize(UI_ICON_SIZE_COMPACT)
@@ -5088,7 +5098,7 @@ struct TaskListPage {
     .buttonStyle(ButtonStyleMode.TEXTUAL)
     .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
     .padding({ left: 14, right: 14, top: 0, bottom: 0 })
-    .onClick(() => this.toggleProjectExpanded(stateKey))
+    .onClick(() => this.toggleProjectExpanded($$.stateKey))
   }
 
   private resetPluginIconOwner(): void {
