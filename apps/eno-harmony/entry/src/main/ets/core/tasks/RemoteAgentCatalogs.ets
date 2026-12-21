@@ -406,6 +406,11 @@ export class RemoteAgentCatalogStore {
     return source?.ready === true && source.supported;
   }
 
+  receivedShareOwner(host: string, deviceId: string): string {
+    return this.received.get(host)?.rows.find((row: RemoteAgentCatalog): boolean =>
+      row.deviceId === deviceId)?.shareOwner.trim() ?? '';
+  }
+
   receivedCatalogs(host: string, all: boolean, keep: string[],
     name: (owner: string) => string, numbered: (label: string, index: number) => string,
     offline: (label: string) => string, unavailable: string): RemoteAgentCatalog[] {

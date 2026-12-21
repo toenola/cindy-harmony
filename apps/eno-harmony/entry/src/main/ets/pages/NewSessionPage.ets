@@ -3807,7 +3807,6 @@ export struct NewSessionPageContent {
     const routeUnavailableText = harmonyV12String(this.getUIContext().getHostContext(), 'v139_route_unavailable');
     const routeEngineText = harmonyV12String(this.getUIContext().getHostContext(), 'v139_route_engine');
     const keptModelName = this.currentModelLabel();
-    const deviceNames = this.devices.slice();
     let runtimeTicket: ModelRoutingTicket | null = null;
     params.cancelRuntime = (): void => {
       if (runtimeTicket !== null) AppServices.instance.modelRouting.cancel(runtimeTicket);
@@ -3835,7 +3834,8 @@ export struct NewSessionPageContent {
         const hostContext = this.getUIContext().getHostContext();
         const note = buildModelRoutingNote(ready.result, keptModelName, modelRoutingReason(ready.result,
           (key: string, args: string[]): string => harmonyV12String(hostContext, key, ...args)), (id: string): string =>
-          deviceNames.find((device: PresenceSnapshot): boolean => device.deviceId === id)?.deviceName || id);
+          AppServices.instance.modelRouteDeviceName(deviceId, id,
+            (key: string, args: string[]): string => harmonyV12String(hostContext, key, ...args)));
         params.beforeFirstInput = (): Promise<void> => routing.bindBeforeFirstInput(ready, sessionId);
         params.onFirstInputAccepted = (): Promise<void> => routing.accepted(ready, sessionId, note)
           .finally((): void => routing.release(ready));

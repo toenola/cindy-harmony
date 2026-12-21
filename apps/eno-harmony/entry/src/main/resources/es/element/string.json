@@ -5083,6 +5083,42 @@
       "value": "No se pudo confirmar la entrega. Pulsa «Reintentar enviar» para comprobar el estado y reenviar el mensaje si no llegó."
     },
     {
+      "name": "v166_group_cooling",
+      "value": "Los equipos del grupo de equipos están en período de espera. Cambia de modelo o vuelve a intentarlo cuando termine."
+    },
+    {
+      "name": "v166_group_cooling_until",
+      "value": "Los equipos del grupo de equipos están en período de espera hasta %s. Cambia de modelo o vuelve a intentarlo cuando termine."
+    },
+    {
+      "name": "v166_group_model_cooling",
+      "value": "El modelo %s está en período de espera en el grupo de equipos. Cambia de modelo o vuelve a intentarlo cuando termine."
+    },
+    {
+      "name": "v166_group_model_cooling_until",
+      "value": "El modelo %1$s está en período de espera en el grupo de equipos hasta %2$s. Cambia de modelo o vuelve a intentarlo cuando termine."
+    },
+    {
+      "name": "v166_worktree_reservation_conflict",
+      "value": "Otros archivos o carpetas impidieron el cambio de versión. Se conservó todo. Solo si este espacio de trabajo sigue pendiente de preparación, revisa también los elementos ocultos en el equipo que ejecuta la tarea. Deja .git en su sitio, mueve solo los elementos adicionales confirmados y reintenta."
+    },
+    {
+      "name": "v166_model_route_routed",
+      "value": "%1$s eligió %2$s para esta tarea"
+    },
+    {
+      "name": "v166_model_route_failed",
+      "value": "%1$s no respondió a tiempo; esta tarea usa %2$s"
+    },
+    {
+      "name": "v166_model_route_unavailable",
+      "value": "%1$s eligió un modelo que no puedes usar; esta tarea usa %2$s"
+    },
+    {
+      "name": "v166_model_route_no_opinion",
+      "value": "%1$s no cambió el modelo esta vez; esta tarea usa %2$s"
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "El ordenador ha guardado y recibido este mensaje."
     },
@@ -5882,6 +5918,22 @@
     {
       "name": "v143_ui_question_menu",
       "value": "Navegación por preguntas · %d"
+    },
+    {
+      "name": "v166_question_menu_more",
+      "value": "Navegación por preguntas · %d+"
+    },
+    {
+      "name": "v166_question_count_more",
+      "value": "%d+ preguntas"
+    },
+    {
+      "name": "v166_question_reading_load_earlier",
+      "value": "Cargar mensajes anteriores"
+    },
+    {
+      "name": "v166_question_reading_load_failed",
+      "value": "No se pudieron cargar los mensajes anteriores. Inténtalo de nuevo."
     },
     {
       "name": "v143_ui_question_count",

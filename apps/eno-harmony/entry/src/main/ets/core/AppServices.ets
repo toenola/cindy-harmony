@@ -1,3 +1,4 @@
+import { knownDeviceName } from './tasks/DeviceDisplayName';
 import { preferences } from '@kit.ArkData';
 import { harmonyV12String } from './HarmonyStrings';
 import { HOME_GROUP_CACHE_FILE, HomeGroupSnapshot } from './chat/HomeGroupSnapshot';
@@ -945,6 +946,14 @@ export class AppServices {
     const token = await this.auth.getAccessToken();
     verify();
     return token ? presignGet(media.ossKey, token) : '';
+  }
+
+  modelRouteDeviceName(host: string, deviceId: string, text: (key: string, args: string[]) => string): string {
+    const owner = this.remoteAgentCatalogs.receivedShareOwner(host, deviceId);
+    if (owner) return text('v142_share_picker_name', [owner]);
+    const presence = this.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === deviceId);
+    return knownDeviceName(deviceId, presence?.deviceName ?? '', [this.tasks.messageSourceDeviceNames])
+      || text('v143_other_computer', []);
   }
 
   async openLink(deviceId: string): Promise<void> {

@@ -9,6 +9,8 @@ export class SystemCardRow {
 
 export class SystemCardPresentation {
   title: string = '';
+  summary: string = '';
+  routeKind: string = '';
   handoffNotice: string = '';
   subtitle: string = '';
   body: string = '';
@@ -34,6 +36,7 @@ export function deriveSystemCardPresentation(
   type: string,
   data: Record<string, Object>,
   text: TaskMoveLocalizer = defaultTaskMoveText,
+  effortLabel: (effort: string) => string = (effort: string): string => effort,
 ): SystemCardPresentation {
   const out = new SystemCardPresentation();
   if (type === 'goal-complete') {
@@ -69,6 +72,21 @@ export function deriveSystemCardPresentation(
     const from = readString(model, 'from').trim();
     const to = readString(model, 'to').trim();
     if (from && to) out.handoffNotice = text('v143_task_move_model', [from, to]);
+  } else if (type === 'plugin-model-route') {
+    const plugin = readString(data, 'pluginName').trim();
+    const name = readString(data, 'modelName').trim();
+    if (!plugin || !name) return out;
+    const effort = readString(data, 'effort').trim();
+    const model = effort ? name + ' · ' + effortLabel(effort) : name;
+    const routed = data['outcome'] === 'routed';
+    const why = readString(data, 'why');
+    const key = routed ? 'v166_model_route_routed' : why === 'failed' ? 'v166_model_route_failed'
+      : why === 'unavailable-route' ? 'v166_model_route_unavailable' : 'v166_model_route_no_opinion';
+    out.title = text(key, [plugin, model]);
+    const repeated = model.split(' · ').some((part: string): boolean => part.trim().toLowerCase() === plugin.toLowerCase());
+    out.summary = routed ? ((repeated ? '' : plugin + ' · ') + model) : out.title;
+    out.routeKind = !routed ? 'kept' : data['source'] === 'model-group' ? 'model-group' : 'plugin';
+    out.body = routed ? readString(data, 'reason').trim() : '';
   } else if (type === 'compact') {
     out.title = compactBoundaryTitle(data);
   } else if (type === 'help') {

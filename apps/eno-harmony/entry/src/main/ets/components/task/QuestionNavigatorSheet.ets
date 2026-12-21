@@ -1,3 +1,4 @@
+import { QuestionNavigatorDataSource, QuestionNavigatorRow } from './QuestionNavigatorDataSource';
 import { SHEET_GLASS_LEVEL } from '../common/UiSurfaceTokens';
 import { glassListDividerColor } from '../common/GlassListDivider';
 import { SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../common/UiSurfaceTokens';
@@ -12,40 +13,36 @@ import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_FO
   uiFontSize } from '../UiKit';
 
 const QUESTION_MARKER_WIDTH = 2;
-const QUESTION_EARLIER_KEY = 'question-earlier';
 const QUESTION_SOURCE_ICON = 14;
 
 @Component
 export struct QuestionNavigatorSheet {
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
-  @Prop questions: QuestionEntry[] = [];
+  @Prop @Watch('syncRows') questions: QuestionEntry[] = [];
   @Prop currentClientId: string = '';
   @Prop mixedSources: boolean = false;
   @Prop mineOnly: boolean = false;
-  @Prop hasOlder: boolean = false;
+  @Prop @Watch('syncRows') hasOlder: boolean = false;
+  @Prop hasMoreCount: boolean = false;
   @Prop loadingOlder: boolean = false;
   onJump: (clientId: string) => void = () => {};
   onLoadEarlier: () => void = () => {};
   onMineOnlyChange: (mineOnly: boolean) => void = () => {};
   private listScroller: Scroller = new Scroller();
   private positioned: boolean = false;
+  private dataSource: QuestionNavigatorDataSource = new QuestionNavigatorDataSource();
 
   private text(name: string, ...args: Array<string | number>): string {
     return harmonyV12String(this.getUIContext().getHostContext(), name, ...args);
   }
 
-  private rowKeys(): string[] {
-    const keys: string[] = this.hasOlder ? [QUESTION_EARLIER_KEY] : [];
-    return keys.concat(this.questions.map((question: QuestionEntry): string => question.clientId));
-  }
+  aboutToAppear(): void { this.syncRows(); }
 
-  private questionFor(key: string): QuestionEntry | undefined {
-    return this.questions.find((question: QuestionEntry): boolean => question.clientId === key);
-  }
+  private syncRows(): void { this.dataSource.replace(this.questions, this.hasOlder); }
 
   private positionAtCurrent(): void {
     if (this.positioned) return;
-    const index = this.rowKeys().indexOf(this.currentClientId);
+    const index = this.dataSource.indexOf('question:' + this.currentClientId);
     if (index < 0) return;
     this.positioned = true;
     this.listScroller.scrollToIndex(index, false, ScrollAlign.CENTER);
@@ -96,7 +93,7 @@ export struct QuestionNavigatorSheet {
           },
         }).width('100%')
       }
-      Text(this.text('v143_ui_question_count', this.questions.length))
+      Text(this.text(this.hasMoreCount ? 'v166_question_count_more' : 'v143_ui_question_count', this.questions.length))
         .fontSize(UI_FONT_CAPTION)
         .fontColor($r('app.color.text_tertiary'))
         .width('100%')
@@ -214,19 +211,20 @@ export struct QuestionNavigatorSheet {
       Column() {
         GlassCard({ fillHeight: true }) {
           List({ scroller: this.listScroller }) {
-            ForEach(this.rowKeys(), (key: string) => {
+            LazyForEach(this.dataSource, (row: QuestionNavigatorRow) => {
               ListItem() {
-                if (key === QUESTION_EARLIER_KEY) {
+                if (row.question !== undefined) {
+                  this.questionRow(row.question)
+                } else {
                   this.earlierRow()
-                } else if (this.questionFor(key) !== undefined) {
-                  this.questionRow(this.questionFor(key) as QuestionEntry)
                 }
               }
-            }, (key: string): string => key)
+            }, (row: QuestionNavigatorRow): string => row.key)
           }
           .width('100%')
           .layoutWeight(1)
           .edgeEffect(EdgeEffect.None)
+          .maintainVisibleContentPosition(true)
           .divider({ strokeWidth: SURFACE_LIST_DIVIDER_WIDTH, color: glassListDividerColor(),
             startMargin: SURFACE_LIST_DIVIDER_START, endMargin: SURFACE_LIST_DIVIDER_END })
           .scrollBar(BarState.Auto)

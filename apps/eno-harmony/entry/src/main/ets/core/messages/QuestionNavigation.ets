@@ -1,3 +1,4 @@
+import { DlError } from '../device-link/DlProtocol';
 import { RenderItem, RenderMessageItem } from './MessageRender';
 import { forwardedRequestPreviewText, sanitizeSourceName } from './MessageSourcePresentation';
 import { readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
@@ -17,6 +18,8 @@ const HOOK_SCHEDULE_ID_PREFIX = 'hook:';
 export class QuestionEntry {
   clientId: string = '';
   rowKey: string = '';
+  createdAtMs: number = NaN;
+  answerRequestId: string = '';
   preview: string = '';
   isOwn: boolean = true;
   sourceKind: string = '';
@@ -130,6 +133,8 @@ export function deriveQuestionEntries(items: RenderItem[]): QuestionEntry[] {
       const entry = new QuestionEntry();
       entry.clientId = message.clientId || message.id;
       entry.rowKey = item.key;
+      entry.createdAtMs = Date.parse(message.createdAt);
+      entry.answerRequestId = card.requestId;
       entry.isOwn = card.answeredByKind !== 'shared_member';
       if (!entry.isOwn) { entry.sourceKind = 'shared'; entry.sourceName = sanitizeSourceName(card.answeredByName); }
       const parts: string[] = [];
@@ -157,6 +162,8 @@ export function deriveQuestionEntries(items: RenderItem[]): QuestionEntry[] {
     const entry = new QuestionEntry();
     entry.clientId = message.clientId.length > 0 ? message.clientId : message.id;
     entry.rowKey = item.key;
+    entry.createdAtMs = Date.parse(message.createdAt);
+    entry.answerRequestId = reply;
     entry.isOwn = questionIsOwn(item, meta, hook, hasHook);
     if (!entry.isOwn) {
       entry.sourceKind = questionSourceKind(item, meta, originKind, hasHook);
@@ -191,7 +198,7 @@ export function currentQuestionClientId(questions: QuestionEntry[], items: Rende
     const clientId = byRow.get(items[index].key);
     if (clientId !== undefined) return clientId;
   }
-  return questions[0].clientId;
+  return questions.find((question: QuestionEntry): boolean => !!question.rowKey)?.clientId ?? questions[0].clientId;
 }
 
 export function questionSourcesMixed(questions: QuestionEntry[]): boolean {
@@ -202,4 +209,187 @@ export function questionSourcesMixed(questions: QuestionEntry[]): boolean {
 export function filterQuestionEntries(questions: QuestionEntry[], mineOnly: boolean): QuestionEntry[] {
   if (!mineOnly || !questionSourcesMixed(questions)) return questions;
   return questions.filter((question: QuestionEntry): boolean => question.isOwn);
+}
+
+export class QuestionIndexCursor {
+  createdAt: number = 0;
+  rowid: number = 0;
+}
+
+export class QuestionIndexPage {
+  entries: QuestionEntry[] = [];
+  before: QuestionIndexCursor | null = null;
+  clearedAtMs: number | null = null;
+}
+
+function indexedQuestion(raw: Object): QuestionEntry | null {
+  const row = recordOrEmpty(raw);
+  const sender = recordOrEmpty(row['sender']);
+  if (typeof row['id'] !== 'string' || !readStr(row, 'id').trim()
+    || typeof row['isOwn'] !== 'boolean' || typeof row['preview'] !== 'string'
+    || row['sender'] === null || typeof row['sender'] !== 'object' || Array.isArray(row['sender'])) return null;
+  const entry = new QuestionEntry();
+  entry.clientId = readStr(row, 'id');
+  entry.createdAtMs = Date.parse(readStr(sender, 'createdAt'));
+  entry.isOwn = row['isOwn'] === true;
+  entry.preview = readStr(row, 'preview');
+  const end = entry.clientId.lastIndexOf(':');
+  const queuedRequest = QUEUED_REPLY.test(entry.clientId) && end > 'question-reply:'.length
+    && end < entry.clientId.length - 1 ? entry.clientId.slice('question-reply:'.length, end) : '';
+  entry.answerRequestId = readStr(row, 'answerRequestId') || queuedRequest;
+  const attachments = row['attachmentsOnly'];
+  if (typeof attachments === 'number' && Number.isSafeInteger(attachments) && attachments > 0) {
+    entry.attachmentCount = attachments;
+    entry.attachmentKind = row['isAnswer'] === true ? 'image' : 'file';
+  }
+  if (entry.isOwn) return entry;
+  const origin = readObj(sender, 'automationOrigin');
+  const plugin = readObj(sender, 'sourcePlugin');
+  const hook = readObj(sender, 'hookSource');
+  const kind = readStr(origin, 'kind');
+  const shared = sanitizeSourceName(readStr(sender, 'sharedAuthorName') || readStr(row, 'responderName'));
+  if (readStr(row, 'orcaSource') || origin['orca'] === true) {
+    entry.sourceKind = 'orca';
+    entry.sourceName = sanitizeSourceName(readStr(origin, 'orcaSenderLabel'));
+  } else if (readStr(plugin, 'pluginId')) {
+    entry.sourceKind = 'plugin';
+    entry.sourceName = sanitizeSourceName(readStr(plugin, 'name'));
+  } else if (kind === 'session') {
+    entry.sourceKind = 'session';
+    entry.sourceName = sanitizeSourceName(readStr(origin, 'senderSessionTitle')
+      || readStr(origin, 'senderBotName') || readStr(origin, 'senderBotId'));
+  } else if (readStr(hook, 'im')) {
+    entry.sourceKind = 'im';
+    const author = readObj(readObj(hook, 'origin'), 'sender');
+    entry.sourceName = sanitizeSourceName(readStr(author, 'name') || readStr(author, 'id'));
+  } else if (kind === 'scheduler') {
+    entry.sourceKind = 'automation';
+    entry.sourceName = sanitizeSourceName(readStr(origin, 'scheduleName'));
+  } else if (shared) {
+    entry.sourceKind = 'shared';
+    entry.sourceName = shared;
+  }
+  return entry;
+}
+
+export function parseQuestionIndexPage(raw: Object | undefined, clearedAtMs: number | null,
+  visibleAfter: number): QuestionIndexPage | null {
+  const result = new QuestionIndexPage();
+  result.clearedAtMs = clearedAtMs;
+  const record = recordOrEmpty(raw);
+  const rows = Array.isArray(raw) ? raw : record['entries'];
+  if (!Array.isArray(rows)) return null;
+  if (!Array.isArray(raw)) {
+    const boundary = record['clearedAtMs'];
+    if (typeof record['hasMore'] !== 'boolean'
+      || (boundary !== null && (typeof boundary !== 'number' || !Number.isFinite(boundary)))) return null;
+    result.clearedAtMs = typeof boundary === 'number' ? boundary : null;
+    const cursor = record['nextCursor'];
+    if (cursor === null) {
+      if (record['hasMore'] === true) return null;
+    } else {
+      const next = recordOrEmpty(cursor);
+      const createdAt = next['createdAt'];
+      const rowid = next['rowid'];
+      if (typeof createdAt !== 'number' || !Number.isFinite(createdAt)
+        || typeof rowid !== 'number' || !Number.isSafeInteger(rowid) || rowid <= 0) return null;
+      if (record['hasMore'] === true && !(createdAt < visibleAfter)) {
+        const before = new QuestionIndexCursor();
+        before.createdAt = createdAt;
+        before.rowid = rowid;
+        result.before = before;
+      }
+    }
+  }
+  for (const rawRow of rows as Object[]) {
+    const entry = indexedQuestion(rawRow);
+    if (entry === null) return null;
+    if (entry.createdAtMs < visibleAfter) {
+      result.before = null;
+    } else {
+      result.entries.push(entry);
+    }
+  }
+  return result;
+}
+
+export async function readQuestionIndexPage(invoke: (args: Object[]) => Promise<Object | undefined>,
+  sessionId: string, before: QuestionIndexCursor | null, clearedAtMs: number | null,
+  visibleAfter: number, previous: QuestionIndexPage | null = null): Promise<QuestionIndexPage | null> {
+  const options: Record<string, Object | null> = { 'limit': 200, 'before': before, 'clearedAtMs': clearedAtMs };
+  try {
+    const result = parseQuestionIndexPage(await invoke([sessionId, options]), clearedAtMs, visibleAfter);
+    const next = result?.before;
+    if (next && before && result?.clearedAtMs === clearedAtMs
+      && (next.createdAt > before.createdAt || (next.createdAt === before.createdAt && next.rowid >= before.rowid))) return previous;
+    return result ?? previous;
+  } catch (error) {
+    const message = error instanceof Error ? error.message.slice(0, 240) : '';
+    const prefix = /^(?:\[IPC_ERROR\]\s*)?\[([A-Z_0-9]+)\]/.exec(message)?.[1] ?? message;
+    const code = error instanceof DlError && error.code !== 'IPC_ERROR' ? error.code : prefix;
+    return code === 'UNSUPPORTED_CAPABILITY' || code === 'DEVICE_LINK_CHANNEL_NOT_ALLOWED' || code === 'CHANNEL_NOT_ALLOWED'
+      || code === 'PERMISSION_DENIED' || code === 'ACCESS_REVOKED' || code === 'PAYLOAD_TOO_LARGE'
+      || (code === 'PRECONDITION_FAILED' && /\bREMOTE_NAV_INDEX_TOO_LARGE\b/.test(message)) ? null : previous;
+  }
+}
+
+class OrderedQuestion {
+  question: QuestionEntry = new QuestionEntry();
+  time: number = Number.NEGATIVE_INFINITY;
+  anchor: number = 0;
+}
+
+function orderQuestions(items: QuestionEntry[], otherTimes: Map<string, number>,
+  indexed: Map<string, OrderedQuestion> | null, indexedLength: number): OrderedQuestion[] {
+  let nextTime = Number.NEGATIVE_INFINITY;
+  let nextAnchor = indexedLength;
+  const rows: OrderedQuestion[] = new Array<OrderedQuestion>(items.length);
+  for (let i = items.length - 1; i >= 0; i--) {
+    const question = items[i];
+    const known = indexed?.get(question.clientId);
+    const time = Number.isFinite(question.createdAtMs) ? question.createdAtMs : otherTimes.get(question.clientId);
+    if (known) nextAnchor = known.anchor;
+    if (time !== undefined && Number.isFinite(time)) nextTime = time;
+    else if (known) nextTime = known.time;
+    const row = new OrderedQuestion();
+    row.question = question;
+    row.time = nextTime;
+    row.anchor = known?.anchor ?? (indexed !== null ? nextAnchor - (items.length - i) / (items.length + 1) : i);
+    rows[i] = row;
+  }
+  let prior = Number.NEGATIVE_INFINITY;
+  for (const row of rows) {
+    if (Number.isFinite(row.time)) prior = row.time;
+    else row.time = prior;
+  }
+  return rows;
+}
+
+export function mergeQuestionIndex(indexed: QuestionEntry[] | null, loaded: QuestionEntry[]): QuestionEntry[] {
+  if (indexed === null) return loaded;
+  const indexedTimes = new Map<string, number>();
+  const loadedTimes = new Map<string, number>();
+  for (const entry of indexed) indexedTimes.set(entry.clientId, entry.createdAtMs);
+  for (const entry of loaded) loadedTimes.set(entry.clientId, entry.createdAtMs);
+  const byId = new Map<string, OrderedQuestion>();
+  const base = orderQuestions(indexed, loadedTimes, null, indexed.length);
+  for (const row of base) byId.set(row.question.clientId, row);
+  for (const row of orderQuestions(loaded, indexedTimes, byId, indexed.length)) {
+    if (!byId.has(row.question.clientId) || row.question.rowKey) byId.set(row.question.clientId, row);
+  }
+  const rows = Array.from(byId.values()).sort((a: OrderedQuestion, b: OrderedQuestion): number =>
+    (a.time === b.time ? 0 : a.time < b.time ? -1 : 1) || a.anchor - b.anchor);
+  const byAnswer = new Map<string, QuestionEntry>();
+  for (const row of rows) {
+    const question = row.question;
+    if (!question.answerRequestId) continue;
+    const existing = byAnswer.get(question.answerRequestId);
+    const reply = QUEUED_REPLY.test(question.clientId);
+    const existingReply = existing !== undefined && QUEUED_REPLY.test(existing.clientId);
+    if (!existing || (reply && !existingReply) || (reply === existingReply && question.rowKey && !existing.rowKey)) {
+      byAnswer.set(question.answerRequestId, question);
+    }
+  }
+  return rows.map((row: OrderedQuestion): QuestionEntry => row.question).filter((question: QuestionEntry): boolean =>
+    !question.answerRequestId || byAnswer.get(question.answerRequestId) === question);
 }

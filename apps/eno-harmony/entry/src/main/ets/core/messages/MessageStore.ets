@@ -23,7 +23,7 @@ import { SnapshotReadPool } from './SnapshotReadPool';
  */
 
 import { common } from '@kit.AbilityKit';
-import { HistoryViewAdapter, historyViewUnavailable, parseHistoryProjection, HISTORY_PLACEHOLDER_PREFIX } from './HistoryViewAdapter';
+import { HistoryViewAdapter, historyViewUnavailable, parseHistoryProjection, HISTORY_PLACEHOLDER_PREFIX, QuestionHistoryLocation, QuestionReadingSection } from './HistoryViewAdapter';
 import {
   canApplyHistoryWorkPatch, historyDetailWindow, historyWorkReferenceIdentity, historyWorkSummary,
   HistoryWorkPresentation, projectHistoryWorkPresentation,
@@ -1228,16 +1228,28 @@ export class MessageStore {
     clientId: string,
     radius: number = 60,
   ): Promise<boolean> {
+    const lease = this.currentSessionLease(deviceId, sessionId);
+    const rows = await this.readAroundClientId(deviceId, sessionId, clientId, radius);
+    if (rows === null || !this.sessionLeaseCurrent(sessionId, deviceId, lease)) return false;
+    if (rows.length > 0) {
+      this.mergeHistoryRows(sessionId, rows);
+      this.notify();
+    }
+    return this.hasMessageClientId(sessionId, clientId, deviceId);
+  }
+
+  private async readAroundClientId(deviceId: string, sessionId: string, clientId: string, radius: number,
+    current: () => boolean = (): boolean => true): Promise<RemoteMessage[] | null> {
     const client = this.client;
-    if (!client || clientId.length === 0) return false;
-    if (!this.sessionReadAllowed(sessionId, deviceId)) return false;
+    if (!client || clientId.length === 0) return null;
+    if (!this.sessionReadAllowed(sessionId, deviceId)) return null;
     // 同一 sessionId 可能在 A → B → A 间快速切换；仅比较当前 deviceId
     // 无法区分第一台 A 的迟到回包与第二台 A 的新页面。around 只服务当前打开的
     // 会话，因此固定本次订阅 lease，回包只能写回发起时的那一代。
     const expectedLease = this.currentSessionLease(deviceId, sessionId);
-    if (expectedLease < 0) return false;
+    if (expectedLease < 0) return null;
     if (this.linkOpener !== undefined) await this.linkOpener(deviceId);
-    if (!this.sessionLeaseCurrent(sessionId, deviceId, expectedLease)) return false;
+    if (!current() || !this.sessionLeaseCurrent(sessionId, deviceId, expectedLease)) return null;
     const options: Record<string, Object> = {};
     options['radius'] = Math.max(1, Math.min(100, Math.floor(radius)));
     const invoke = new DlInvokeOptions();
@@ -1246,7 +1258,7 @@ export class MessageStore {
     const env = await client.invoke(deviceId, invoke);
     // 定位请求可能跨越会话切换；旧设备返回后再次确认 owner，禁止把旧窗口
     // 的 around 结果合并到当前设备的同名任务；同一设备重新打开也必须拒绝旧 lease。
-    if (!this.sessionLeaseCurrent(sessionId, deviceId, expectedLease)) return false;
+    if (!current() || !this.sessionLeaseCurrent(sessionId, deviceId, expectedLease)) return null;
     const result = unwrapInvokeResult(env);
     const rows: RemoteMessage[] = [];
     if (Array.isArray(result)) {
@@ -1257,14 +1269,82 @@ export class MessageStore {
         rows.push(parseMessage(raw as Record<string, Object>));
       }
     }
-    if (rows.length > 0) {
-      const current = this.messagesBySession.get(sessionId) ?? [];
-      const merged = this.mergeWithoutDuplicates(rows, current);
-      merged.sort(sortMessagesAsc);
-      this.setSessionMessages(sessionId, merged);
-      this.notify();
+    return rows;
+  }
+
+  private currentQuestionProjection(deviceId: string, sessionId: string, lease: string): boolean {
+    return !!lease && lease === this.historyReadLease(deviceId, sessionId)
+      && lease === this.historyProjectedLeases.get(sessionId);
+  }
+
+  isQuestionSectionCurrent(section: QuestionReadingSection): boolean {
+    return this.currentQuestionProjection(section.deviceId, section.sessionId, section.lease);
+  }
+
+  async locateQuestion(deviceId: string, sessionId: string, clientId: string, isCurrent: () => boolean,
+    visible: (row: RemoteMessage) => boolean): Promise<QuestionHistoryLocation> {
+    const result = new QuestionHistoryLocation();
+    const client = this.client;
+    if (!client || !isCurrent()) return result;
+    const lease = this.historyReadLease(deviceId, sessionId);
+    const liveContainsTarget = (): boolean => this.getMessages(sessionId, deviceId).some((row: RemoteMessage): boolean =>
+      row.clientId === clientId && visible(row));
+    if (liveContainsTarget()) {
+      result.found = true;
+      return result;
     }
-    return this.hasMessageClientId(sessionId, clientId, deviceId);
+    const projected = this.currentQuestionProjection(deviceId, sessionId, lease);
+    const current = (): boolean => isCurrent() && this.client === client && lease === this.historyReadLease(deviceId, sessionId);
+    const rows = await this.readAroundClientId(deviceId, sessionId, clientId, projected ? 8 : 60, current);
+    if (rows === null || !current()) return result;
+    if (!projected && !this.currentQuestionProjection(deviceId, sessionId, lease)) {
+      if (rows.length > 0) {
+        this.mergeHistoryRows(sessionId, rows);
+        this.notify();
+        this.scheduleHistoryHeal(deviceId, sessionId, true);
+      }
+      result.found = liveContainsTarget();
+      return result;
+    }
+    if (liveContainsTarget()) {
+      result.found = true;
+      return result;
+    }
+    const historyRows = rows.filter((row: RemoteMessage): boolean => row.sessionId === sessionId);
+    const index = historyRows.findIndex((row: RemoteMessage): boolean => row.clientId === clientId && visible(row));
+    if (index < 0 || index === historyRows.length - 1) return result;
+    const successor = historyRows[Math.min(index + 8, historyRows.length - 1)].id;
+    const projectionCurrent = (): boolean => current() && this.currentQuestionProjection(deviceId, sessionId, lease);
+    const page = await this.historyViews.detachedPage(client, deviceId, sessionId, successor, projectionCurrent);
+    if (page === null || !projectionCurrent()) return result;
+    if (liveContainsTarget()) {
+      result.found = true;
+      return result;
+    }
+    if (page.messages.some((row: RemoteMessage): boolean => row.clientId === clientId && visible(row))) {
+      result.found = true;
+      result.section = new QuestionReadingSection(deviceId, sessionId, lease, page);
+    }
+    return result;
+  }
+
+  async loadOlderQuestionSection(section: QuestionReadingSection, isCurrent: () => boolean): Promise<boolean> {
+    const client = this.client;
+    if (!client || !section.hasMore) return false;
+    const before = section.nextCursor;
+    const current = (): boolean => isCurrent() && this.isQuestionSectionCurrent(section) && section.nextCursor === before;
+    const page = await this.historyViews.detachedPage(client, section.deviceId, section.sessionId, before, current);
+    if (page === null || !current()) return false;
+    section.prepend(page);
+    return true;
+  }
+
+  async readQuestionSectionDetails(section: QuestionReadingSection, summary: Record<string, Object>,
+    isCurrent: () => boolean, onPage: (rows: RemoteMessage[]) => void): Promise<void> {
+    const client = this.client;
+    if (!client) return;
+    await this.historyViews.details(client, section.deviceId, section.sessionId, summary,
+      (): boolean => isCurrent() && this.isQuestionSectionCurrent(section), onPage, false);
   }
 
   /**

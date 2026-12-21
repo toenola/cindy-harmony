@@ -5083,6 +5083,42 @@
       "value": "전송 여부를 확인할 수 없습니다. ‘전송 재시도’를 눌러 상태를 확인하고, 도착하지 않은 경우 다시 보냅니다."
     },
     {
+      "name": "v166_group_cooling",
+      "value": "컴퓨터 그룹의 컴퓨터가 대기 중입니다. 다른 모델로 전환하거나 대기 시간이 끝난 뒤 다시 시도하세요."
+    },
+    {
+      "name": "v166_group_cooling_until",
+      "value": "컴퓨터 그룹의 컴퓨터가 %s까지 대기 중입니다. 다른 모델로 전환하거나 대기 시간이 끝난 뒤 다시 시도하세요."
+    },
+    {
+      "name": "v166_group_model_cooling",
+      "value": "컴퓨터 그룹에서 모델 %s은(는) 대기 중입니다. 다른 모델로 전환하거나 대기 시간이 끝난 뒤 다시 시도하세요."
+    },
+    {
+      "name": "v166_group_model_cooling_until",
+      "value": "컴퓨터 그룹에서 모델 %1$s은(는) %2$s까지 대기 중입니다. 다른 모델로 전환하거나 대기 시간이 끝난 뒤 다시 시도하세요."
+    },
+    {
+      "name": "v166_worktree_reservation_conflict",
+      "value": "다른 파일이나 폴더가 있어 체크아웃하지 못했습니다. 모두 그대로 두었습니다. 이 작업의 폴더가 아직 체크아웃 전인 경우에만 실행 컴퓨터에서 숨겨진 항목도 확인하세요. .git은 그대로 두고 추가된 항목만 확인 후 옮긴 다음 다시 시도하세요."
+    },
+    {
+      "name": "v166_model_route_routed",
+      "value": "%1$s이(가) 이 작업에 %2$s을(를) 선택했습니다"
+    },
+    {
+      "name": "v166_model_route_failed",
+      "value": "%1$s이(가) 제때 응답하지 않아 이 작업은 %2$s을(를) 사용합니다"
+    },
+    {
+      "name": "v166_model_route_unavailable",
+      "value": "%1$s이(가) 고른 모델을 쓸 수 없어 이 작업은 %2$s을(를) 사용합니다"
+    },
+    {
+      "name": "v166_model_route_no_opinion",
+      "value": "%1$s이(가) 이번에는 모델을 바꾸지 않아 이 작업은 %2$s을(를) 사용합니다"
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "컴퓨터에 메시지가 저장되어 수신되었습니다."
     },
@@ -5882,6 +5918,22 @@
     {
       "name": "v143_ui_question_menu",
       "value": "질문 탐색 · %d"
+    },
+    {
+      "name": "v166_question_menu_more",
+      "value": "질문 탐색 · %d+"
+    },
+    {
+      "name": "v166_question_count_more",
+      "value": "%d+개"
+    },
+    {
+      "name": "v166_question_reading_load_earlier",
+      "value": "이전 메시지 불러오기"
+    },
+    {
+      "name": "v166_question_reading_load_failed",
+      "value": "이전 메시지를 불러오지 못했습니다. 다시 시도해 주세요."
     },
     {
       "name": "v143_ui_question_count",

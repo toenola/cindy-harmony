@@ -5083,6 +5083,42 @@
       "value": "Pengiriman belum dapat dikonfirmasi. Ketuk Coba kirim lagi untuk memeriksa status dan mengirim ulang jika pesan belum sampai."
     },
     {
+      "name": "v166_group_cooling",
+      "value": "Komputer di grup komputer sedang dalam masa tunggu. Ganti model atau coba lagi setelah masa tunggu berakhir."
+    },
+    {
+      "name": "v166_group_cooling_until",
+      "value": "Komputer di grup komputer sedang dalam masa tunggu hingga %s. Ganti model atau coba lagi setelah masa tunggu berakhir."
+    },
+    {
+      "name": "v166_group_model_cooling",
+      "value": "Model %s sedang dalam masa tunggu di grup komputer. Ganti model atau coba lagi setelah masa tunggu berakhir."
+    },
+    {
+      "name": "v166_group_model_cooling_until",
+      "value": "Model %1$s sedang dalam masa tunggu di grup komputer hingga %2$s. Ganti model atau coba lagi setelah masa tunggu berakhir."
+    },
+    {
+      "name": "v166_worktree_reservation_conflict",
+      "value": "File atau folder tambahan menghalangi checkout. Semuanya tetap tersimpan. Hanya jika ruang kerja tugas ini masih menunggu checkout, periksa juga item tersembunyi di komputer yang menjalankan tugas. Biarkan .git di tempatnya, pindahkan hanya item yang dipastikan tambahan, lalu coba lagi."
+    },
+    {
+      "name": "v166_model_route_routed",
+      "value": "%1$s memilih %2$s untuk tugas ini"
+    },
+    {
+      "name": "v166_model_route_failed",
+      "value": "%1$s tidak merespons tepat waktu, jadi tugas ini memakai %2$s"
+    },
+    {
+      "name": "v166_model_route_unavailable",
+      "value": "Model pilihan %1$s tidak bisa dipakai sekarang, jadi tugas ini memakai %2$s"
+    },
+    {
+      "name": "v166_model_route_no_opinion",
+      "value": "%1$s tidak mengganti model kali ini; tugas ini memakai %2$s"
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "Komputer telah menyimpan dan menerima pesan ini."
     },
@@ -5882,6 +5918,22 @@
     {
       "name": "v143_ui_question_menu",
       "value": "Navigasi pertanyaan · %d"
+    },
+    {
+      "name": "v166_question_menu_more",
+      "value": "Navigasi pertanyaan · %d+"
+    },
+    {
+      "name": "v166_question_count_more",
+      "value": "%d+ pertanyaan"
+    },
+    {
+      "name": "v166_question_reading_load_earlier",
+      "value": "Muat pesan sebelumnya"
+    },
+    {
+      "name": "v166_question_reading_load_failed",
+      "value": "Pesan sebelumnya tidak dapat dimuat. Coba lagi."
     },
     {
       "name": "v143_ui_question_count",

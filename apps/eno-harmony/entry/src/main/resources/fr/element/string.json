@@ -5083,6 +5083,42 @@
       "value": "Impossible de confirmer la livraison. Touchez « Réessayer l'envoi » pour vérifier l’état et renvoyer le message s’il n’est pas arrivé."
     },
     {
+      "name": "v166_group_cooling",
+      "value": "Les ordinateurs du groupe d’ordinateurs sont temporairement en pause. Changez de modèle ou réessayez à la fin du délai."
+    },
+    {
+      "name": "v166_group_cooling_until",
+      "value": "Les ordinateurs du groupe d’ordinateurs sont temporairement en pause jusqu’à %s. Changez de modèle ou réessayez à la fin du délai."
+    },
+    {
+      "name": "v166_group_model_cooling",
+      "value": "Le modèle %s est temporairement en pause dans le groupe d’ordinateurs. Changez de modèle ou réessayez à la fin du délai."
+    },
+    {
+      "name": "v166_group_model_cooling_until",
+      "value": "Le modèle %1$s est temporairement en pause dans le groupe d’ordinateurs jusqu’à %2$s. Changez de modèle ou réessayez à la fin du délai."
+    },
+    {
+      "name": "v166_worktree_reservation_conflict",
+      "value": "Des fichiers ou dossiers supplémentaires ont bloqué l’extraction. Tout a été conservé. Si cet espace de travail attend toujours l’extraction, vérifiez aussi les éléments masqués sur l’ordinateur qui exécute la tâche. Laissez .git en place, déplacez uniquement les ajouts confirmés hors du dossier et réessayez."
+    },
+    {
+      "name": "v166_model_route_routed",
+      "value": "%1$s a choisi %2$s pour cette tâche"
+    },
+    {
+      "name": "v166_model_route_failed",
+      "value": "%1$s n’a pas répondu à temps ; cette tâche utilise %2$s"
+    },
+    {
+      "name": "v166_model_route_unavailable",
+      "value": "%1$s a choisi un modèle indisponible ; cette tâche utilise %2$s"
+    },
+    {
+      "name": "v166_model_route_no_opinion",
+      "value": "%1$s n’a pas changé de modèle cette fois ; cette tâche utilise %2$s"
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "L’ordinateur a enregistré et reçu ce message."
     },
@@ -5882,6 +5918,22 @@
     {
       "name": "v143_ui_question_menu",
       "value": "Navigation des questions · %d"
+    },
+    {
+      "name": "v166_question_menu_more",
+      "value": "Navigation des questions · %d+"
+    },
+    {
+      "name": "v166_question_count_more",
+      "value": "%d+ questions"
+    },
+    {
+      "name": "v166_question_reading_load_earlier",
+      "value": "Charger les messages précédents"
+    },
+    {
+      "name": "v166_question_reading_load_failed",
+      "value": "Impossible de charger les messages précédents. Réessayez."
     },
     {
       "name": "v143_ui_question_count",

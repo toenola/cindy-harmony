@@ -1,3 +1,4 @@
+import { providerGroupCoolingModel } from '../device-link/portable/index';
 import { isProviderSafetyRefusalError } from './portable/safety';
 import { invokeErrorCode } from '../device-link/InvokeError';
 import { AppConfig } from '../../AppConfig';
@@ -182,9 +183,11 @@ export function agentErrorGuidance(message: string, reason: string): string {
   const text = message.trim();
   if (text === refusal || text === '[IPC_ERROR] ' + refusal) return 'v151_companion_model_required';
   if (message.includes('[REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]')) return 'v165_share_token_limit';
+  if (reason === 'worktree-reservation-conflict') return 'v166_worktree_reservation_conflict';
   if (reason === 'request_budget_exceeded') return 'v152_request_budget_exceeded';
   if (message.includes('[MODEL_IMAGE_INPUT_UNSUPPORTED]')) return 'v152_model_image_input_unsupported';
   const coded = /(?:^|: Error: )(?:\[IPC_ERROR\]\s*)?(?:(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED):\s*)?\[([A-Z0-9_]+)\]\s*([\s\S]*)$/.exec(message);
+  if (coded !== null && coded[1] === 'REMOTE_AGENT_GROUP_COOLING') return 'v166_group_cooling';
   if (coded !== null && coded[1] === 'PLUGIN_ENGINE_RESUME_TIMEOUT') return 'v152_plugin_engine_resume_timeout';
   if (coded !== null && coded[1] === 'PLUGIN_ENGINE_POOL_UNAVAILABLE') {
     const rejection = coded[2].split('\n', 1)[0];
@@ -198,10 +201,21 @@ export function agentErrorGuidance(message: string, reason: string): string {
 }
 
 export function pluginPoolRetryAtMs(guidance: string, message: string, now: number): number {
-  if (guidance !== 'v152_pool_model_limited' && guidance !== 'v152_pool_cooling') return 0;
+  if (guidance !== 'v152_pool_model_limited' && guidance !== 'v152_pool_cooling' && guidance !== 'v166_group_cooling') return 0;
   const match = /(?:^|\n)resetAtMs=(\d{1,16})(?:\n|$)/.exec(message);
   const reset = match === null ? NaN : Number(match[1]);
   return Number.isSafeInteger(reset) && reset > now && reset <= 8.64e15 ? reset : 0;
+}
+
+export function groupCoolingGuidance(message: string, now: number, date: (ms: number) => string,
+  text: (key: string, args: string[]) => string): string {
+  const details = message.slice(message.indexOf('[REMOTE_AGENT_GROUP_COOLING]') + '[REMOTE_AGENT_GROUP_COOLING]'.length).trimStart();
+  const model = providerGroupCoolingModel(/(?:^|\n)model=([^\r\n]{1,512})(?:\n|$)/.exec(details)?.[1]);
+  const retryAt = pluginPoolRetryAtMs('v166_group_cooling', details, now);
+  if (model && retryAt) return text('v166_group_model_cooling_until', [model, date(retryAt)]);
+  if (model) return text('v166_group_model_cooling', [model]);
+  if (retryAt) return text('v166_group_cooling_until', [date(retryAt)]);
+  return text('v166_group_cooling', []);
 }
 
 export function externalErrorProviderName(providerId: string, providerName: string): string {
