@@ -27,11 +27,11 @@ import { changeProjectArchive } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { DRAWER_AVATAR, DRAWER_COMPANION_AVATAR, DRAWER_GLASS_LEVEL, DRAWER_GROUP_MIN_HEIGHT } from '../components/common/UiSurfaceTokens';
-import { DrawerGesture, drawerWidth, drawerSettlesOpen } from '../components/common/TaskDrawer';
+import { DrawerGesture, drawerWidth, drawerSettlesOpen, drawerOpeningMotion } from '../components/common/TaskDrawer';
 import { DrawerSurface, surfaceSelectionFill, UiCardSurface } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
-import { FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
+import { DRAWER_RIGHT_KEY, FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
 import { GlassListDivider } from '../components/common/GlassListDivider';
 import { UiListGroup, UiListRow } from '../components/common/UiList';
 import { generateTaskTitle, taskAllowsAiRename, taskTitleGenerationCanApply, taskTitleFailureKey } from '../core/tasks/TaskTitleGeneration';
@@ -92,6 +92,8 @@ import { HomeModulePanel, HomeModuleRequest } from '../components/HomeModulePane
 import { SessionMetaPatch, unwrapInvokeResult } from '../core/tasks/TaskStore';
 import {
   listTaskSearchProjects,
+  retainTaskSearchResults,
+  taskSearchResultInScope,
   TaskSearchAgentFilter,
   TaskSearchFilters,
   TaskSearchLastActivityFilter,
@@ -253,6 +255,7 @@ struct TaskListPage {
     }
   }
 
+  @StorageProp(DRAWER_RIGHT_KEY) private drawerRight: boolean = false;
   @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private colorMode: number = -1;
   @State devices: PresenceSnapshot[] = [];
@@ -1655,6 +1658,7 @@ struct TaskListPage {
         break;
       }
     }
+    if (!taskSearchResultInScope(result.deviceId, cached ?? result.session, this.taskSearchOrigins())) return;
     if (cached === undefined) {
       AppServices.instance.tasks.upsertSession(result.deviceId, result.session);
     }
@@ -2146,11 +2150,12 @@ struct TaskListPage {
 
   private taskSearchResultsForCategory(category: TaskListCategory): TaskSearchResult[] {
     const out: TaskSearchResult[] = [];
+    const origins = this.taskSearchOrigins();
     for (let i = 0; i < this.taskSearchResults.length; i++) {
       const result = this.taskSearchResults[i];
-      if (this.selectedDeviceId.length > 0 && result.deviceId !== this.selectedDeviceId) continue;
       const latest = this.entries.find((item: TaskListEntry): boolean =>
         item.deviceId === result.deviceId && item.session.id === result.session.id);
+      if (!taskSearchResultInScope(result.deviceId, latest?.session ?? result.session, origins)) continue;
       if (latest && this.taskSearchStatusFilter !== 'all' && latest.session.status !== this.taskSearchStatusFilter) continue;
       const entry = new TaskListEntry();
       entry.session = latest?.session ?? result.session;
@@ -2193,7 +2198,7 @@ struct TaskListPage {
   }
 
   private taskSearchOrigins(): TaskSearchOrigin[] {
-    const projects = this.taskSearchProjects();
+    const projects = this.taskSearchProjectKeys.length > 0 ? this.taskSearchProjects() : [];
     const dirsByDevice: Map<string, string[]> = new Map();
     for (let i = 0; i < projects.length; i++) {
       const project = projects[i];
@@ -2254,15 +2259,14 @@ struct TaskListPage {
       this.taskSearchTimer = -1;
     }
     const query = this.searchQuery.trim();
+    this.taskSearchResults = retainTaskSearchResults(query, this.taskSearchResults);
     if (query.length === 0) {
       this.taskSearchStatus = 'idle';
-      this.taskSearchResults = [];
       this.taskSearchUsedCacheFallback = false;
       this.ensureWideSelection();
       return;
     }
     this.taskSearchStatus = 'searching';
-    this.taskSearchResults = [];
     this.taskSearchUsedCacheFallback = false;
     this.taskSearchTimer = setTimeout(() => {
       this.taskSearchTimer = -1;
@@ -3085,11 +3089,11 @@ struct TaskListPage {
           if (event.type === TouchType.Down) this.drawerStartX = event.touches[0].x;
           else DrawerGesture.reserve(event);
         })
-        .gesture(PanGesture({ direction: PanDirection.Right })
+        .gesture(PanGesture({ direction: this.drawerRight ? PanDirection.Left : PanDirection.Right })
           .onActionUpdate((event: GestureEvent) => {
-            this.drawerProgress = Math.min(1, Math.max(0, event.offsetX / this.listPaneWidth()));
+            this.drawerProgress = Math.min(1, Math.max(0, drawerOpeningMotion(event.offsetX, this.drawerRight) / this.listPaneWidth()));
           })
-          .onActionEnd((event: GestureEvent) => this.setDrawer(drawerSettlesOpen(this.drawerProgress, event.velocityX)))
+          .onActionEnd((event: GestureEvent) => this.setDrawer(drawerSettlesOpen(this.drawerProgress, event.velocityX, this.drawerRight)))
           .onActionCancel(() => this.setDrawer(false)))
         .onGestureJudgeBegin(() => this.moduleRequest !== null || !DrawerGesture.accepts(this.drawerStartX, this.foregroundWidth()) ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
         Column().height('100%').width('100%')
@@ -3098,16 +3102,17 @@ struct TaskListPage {
           .hitTestBehavior(this.listPaneShown() ? HitTestMode.Default : HitTestMode.None)
           .accessibilityLevel('no')
           .onClick(() => this.setDrawer(false))
-          .gesture(PanGesture({ direction: PanDirection.Left })
+          .gesture(PanGesture({ direction: this.drawerRight ? PanDirection.Right : PanDirection.Left })
             .onActionUpdate((event: GestureEvent) => {
-              this.drawerProgress = Math.min(1, Math.max(0, 1 + event.offsetX / this.listPaneWidth()));
+              this.drawerProgress = Math.min(1, Math.max(0, 1 + drawerOpeningMotion(event.offsetX, this.drawerRight) / this.listPaneWidth()));
             })
-            .onActionEnd((event: GestureEvent) => this.setDrawer(drawerSettlesOpen(this.drawerProgress, event.velocityX)))
+            .onActionEnd((event: GestureEvent) => this.setDrawer(drawerSettlesOpen(this.drawerProgress, event.velocityX, this.drawerRight)))
             .onActionCancel(() => this.setDrawer(true)))
         this.taskListPane()
         if (this.listPaneShown()) {
           Column() { TaskArchiveUndoNotice() }.width(this.listPaneWidth())
-            .align(Alignment.BottomStart).padding({ bottom: UI_TOUCH_TARGET_MIN }).hitTestBehavior(HitTestMode.Transparent)
+            .layoutGravity(this.drawerRight ? LocalizedAlignment.TOP_END : LocalizedAlignment.TOP_START)
+            .padding({ bottom: UI_TOUCH_TARGET_MIN }).hitTestBehavior(HitTestMode.Transparent)
         }
         Column() { VoiceCallPanel() }.align(Alignment.Top).width('100%')
         Column().width(0).height(0)
@@ -3172,13 +3177,14 @@ struct TaskListPage {
     Stack() {
       Column().width('100%').height('100%')
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-        .attributeModifier(new DrawerSurface())
+        .attributeModifier(new DrawerSurface(this.drawerRight))
       this.drawerBody()
     }
     .width(this.listPaneWidth()).height('100%')
     .visibility(this.listPaneShown() ? Visibility.Visible : Visibility.Hidden)
     .customProperty(UI_GLASS_SCOPE, true)
-    .translate({ x: (this.drawerProgress - 1) * this.listPaneWidth() })
+    .layoutGravity(this.drawerRight ? LocalizedAlignment.TOP_END : LocalizedAlignment.TOP_START)
+    .translate({ x: drawerOpeningMotion((this.drawerProgress - 1) * this.listPaneWidth(), this.drawerRight) })
     .focusable(this.listPaneShown())
     .hitTestBehavior(this.listPaneShown() ? HitTestMode.Default : HitTestMode.None)
     .accessibilityLevel(this.listPaneShown() ? 'auto' : 'no-hide-descendants')
@@ -3692,7 +3698,8 @@ struct TaskListPage {
     Column() {
     Refresh({ refreshing: this.refreshing }) {
       if (this.taskSearchActive()) {
-        if (this.taskSearchStatus === 'searching' && !this.companionGroupKeys(this.searchQuery).length) {
+        if (this.taskSearchStatus === 'searching' && this.taskSearchResultsForCategory(category).length === 0
+          && !this.companionGroupKeys(this.searchQuery).length) {
           this.buildTaskSearchLoading()
         } else if (this.taskSearchResultsForCategory(category).length === 0 && !this.companionGroupKeys(this.searchQuery).length) {
           this.emptyTaskList()
@@ -3933,6 +3940,10 @@ struct TaskListPage {
           this.ensureWideSelection();
           this.persistPreferences();
         })
+      if (this.taskSearchStatus === 'searching') {
+        LoadingProgress().width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT)
+          .color($r('app.color.text_secondary')).accessibilityText($r('app.string.v12_searching_tasks'))
+      }
       this.taskSearchFilterButton()
     }
     .width('calc(100% - 32vp)')
@@ -4316,11 +4327,7 @@ struct TaskListPage {
 
   @Builder
   buildTaskSearchLoading() {
-    Column({ space: 10 }) {
-      LoadingProgress()
-        .width(24)
-        .height(24)
-        .color($r('app.color.text_secondary'))
+    Column() {
       Text($r('app.string.v12_searching_tasks'))
         .fontSize(14)
         .fontColor($r('app.color.text_secondary'))

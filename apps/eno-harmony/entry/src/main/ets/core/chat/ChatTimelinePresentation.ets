@@ -18,8 +18,8 @@ export function chatInsertMention(text: string, label: string): string {
   return prefix + label + ' ';
 }
 
-export function groupReplyDrag(offset: number, threshold: number, limit: number): number {
-  const distance = Math.max(0, -offset);
+export function groupReplyDrag(offset: number, threshold: number, limit: number, drawerRight: boolean = false): number {
+  const distance = Math.max(0, drawerRight ? offset : -offset);
   return Math.min(limit, distance <= threshold ? distance : threshold + (distance - threshold) * 0.3);
 }
 
@@ -37,6 +37,7 @@ export function latestThreadResponders(newest: ThreadResponder[]): ThreadRespond
     return true;
   }).slice(0, 3).reverse();
 }
-export function groupReplyDirection(x: number, y: number, start: number): boolean {
-  return -x >= start && -x > Math.abs(y) * 1.5;
+export function groupReplyDirection(x: number, y: number, start: number, drawerRight: boolean = false): boolean {
+  const travel = drawerRight ? x : -x;
+  return travel >= start && travel > Math.abs(y) * 1.5;
 }

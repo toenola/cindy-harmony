@@ -3,6 +3,7 @@ import { preferences } from '@kit.ArkData';
 
 export const READING_SIZE_KEY = 'cindyReadingSize';
 export const FRIENDLY_STATUS_KEY = 'cindyFriendlyStatus';
+export const DRAWER_RIGHT_KEY = 'cindyDrawerRight';
 export const QUESTION_FILTER_MINE_KEY = 'cindyQuestionFilterMine';
 export const DEFAULT_READING_SIZE = 2;
 const READING_MULTIPLIERS: number[] = [0.88, 0.94, 1, 1.12, 1.25];
@@ -40,6 +41,8 @@ export class ReadingAppearance {
       const index = await store.get(READING_SIZE_KEY, DEFAULT_READING_SIZE);
       const friendly = await store.get(FRIENDLY_STATUS_KEY, false);
       const questionMine = await store.get(QUESTION_FILTER_MINE_KEY, false);
+      const drawerRight = await store.get(DRAWER_RIGHT_KEY, false);
+      AppStorage.setOrCreate<boolean>(DRAWER_RIGHT_KEY, drawerRight === true);
       AppStorage.setOrCreate<number>(READING_SIZE_KEY, typeof index === 'number'
         && Number.isInteger(index) && index >= 0 && index < READING_MULTIPLIERS.length ? index : DEFAULT_READING_SIZE);
       AppStorage.setOrCreate<boolean>(FRIENDLY_STATUS_KEY, friendly === true);
@@ -57,6 +60,11 @@ export class ReadingAppearance {
   async setFriendlyStatus(friendly: boolean): Promise<void> {
     await this.save(FRIENDLY_STATUS_KEY, friendly, false);
     AppStorage.setOrCreate<boolean>(FRIENDLY_STATUS_KEY, friendly);
+  }
+
+  async setDrawerRight(right: boolean): Promise<void> {
+    await this.save(DRAWER_RIGHT_KEY, right, false);
+    AppStorage.setOrCreate<boolean>(DRAWER_RIGHT_KEY, right);
   }
 
   async setQuestionFilterMine(mine: boolean): Promise<void> {

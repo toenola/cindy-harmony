@@ -492,6 +492,15 @@ function taskSearchResultMatchesFilters(
   return true;
 }
 
+export function taskSearchResultInScope(deviceId: string, session: RemoteSession, origins: TaskSearchOrigin[]): boolean {
+  const origin = origins.find((item: TaskSearchOrigin): boolean => item.deviceId === deviceId);
+  return origin !== undefined && matchesTaskSearchWorkingDir(sessionProjectDirectory(session), origin.workingDirs);
+}
+
+export function retainTaskSearchResults(query: string, results: TaskSearchResult[]): TaskSearchResult[] {
+  return query.trim().length === 0 ? [] : results;
+}
+
 function matchesTaskSearchWorkingDir(workingDir: string, allowed: string[] | null): boolean {
   if (allowed === null || allowed.length === 0) return true;
   const current = normalizeTaskSearchWorkingDir(workingDir);

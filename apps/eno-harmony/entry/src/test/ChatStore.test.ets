@@ -7,7 +7,7 @@ import { ChatResourceStore, ChatHostPersistence, ChatHostPending } from '../main
 import { ChatHostDirectory } from '../main/ets/core/chat/ChatHostDirectory';
 import { ChatResourceAdapter, ChatResourceRef, ChatResourceAction, ChatResource, ChatResourceBlock } from '../main/ets/core/chat/ChatResourceAdapter';
 import { createOfficialChatInviteShares, ChatInviteServiceScope } from '../main/ets/core/chat/ChatInviteShares';
-import { ChatCloudAuth, ChatCloudHttp } from '../main/ets/core/chat/ChatAuthenticatedRequest';
+import { ChatCloudAuth, ChatCloudHttp, createAuthenticatedCloudRequest } from '../main/ets/core/chat/ChatAuthenticatedRequest';
 import { ChatSubscription, ChatSubscriptionClock } from '../main/ets/core/chat/ChatSubscription';
 import { HttpMethod, HttpResponseData } from '../main/ets/network/HarmonyHttp';
 import { WsAdapter, WsCallbacks, WsMessage } from '../main/ets/network/WsAdapter';
@@ -724,6 +724,24 @@ export default function chatStoreTests(): void {
       let settled=false; const observed=shutdown.catch((): void => { settled=true; });
       await Promise.resolve(); await Promise.resolve(); expect(settled).assertFalse();
       disk.finish(); await sending; await observed; expect(settled).assertTrue();
+    });
+    it('advertises join control only to Chat Server and keeps it after refreshing auth', 0, async () => {
+      const auth = new ChatServiceAuth(), http = new ChatServiceHttp();
+      const current = (): boolean => true;
+      const chat = createAuthenticatedCloudRequest(auth, 'https://chat.example.test', '/v1/', current, http);
+      const share = createAuthenticatedCloudRequest(auth, 'https://share.example.test', '/api/', current, http);
+      http.responses = [{ statusCode: 401, body: '' },
+        { statusCode: 409, body: '{"error":{"code":"ORG_MEMBERSHIP_REQUIRED"}}' }, { statusCode: 200, body: '{}' }];
+      let code = '';
+      try { await chat('/v1/conversations/' + ROOM + '/join-requests/' + MESSAGE + '/decide', 'POST', undefined, SELF); }
+      catch (error) { if (error instanceof ChatHttpError) code = error.code; }
+      await share('/api/shares', 'POST');
+      expect(code).assertEqual('ORG_MEMBERSHIP_REQUIRED');
+      expect(http.calls.length).assertEqual(3);
+      expect(http.calls[0].headers['X-Chat-Join-Control']).assertEqual('1');
+      expect(http.calls[1].headers['X-Chat-Join-Control']).assertEqual('1');
+      expect(http.calls[1].headers['X-Chat-Actor']).assertEqual(SELF);
+      expect(http.calls[2].headers['X-Chat-Join-Control'] === undefined).assertTrue();
     });
     it('official_share_factory_uses_build_origin_realm_refresh_and_public_resolution_without_token',0,async()=>{
       const auth=new ChatServiceAuth(), http=new ChatServiceHttp(), shareId='BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';

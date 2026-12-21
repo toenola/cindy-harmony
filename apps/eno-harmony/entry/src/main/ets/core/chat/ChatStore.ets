@@ -1,3 +1,4 @@
+import { ChatJoinRequestPage, chatBotInvitationActor, chatInvitationActor, chatJoinControlEnabled } from './ChatJoinControl';
 import { ChatMedia } from './ChatModels';
 import { chatSendActivity } from './ChatSendActivity';
 import { activeBotGroupSlowmodeSeconds, canLockBotGroupTopic, computeBotGroupSlowmodeCooldownMs } from './groupCards';
@@ -573,6 +574,35 @@ export class ChatStore {
         (authorRole !== 'owner' && authorRole !== 'admin')));
   }
 
+  supportsJoinControl(snapshot: ChatSnapshot | undefined = this.page?.snapshot): boolean {
+    return snapshot?.room.kind === 'group' && chatJoinControlEnabled(this.me?.capabilities?.['groupJoinControl']);
+  }
+
+  canInviteMembers(): boolean {
+    const snapshot = this.page?.snapshot, self = this.me?.actor.id;
+    if (!snapshot || !self) return false;
+    if (!this.supportsJoinControl(snapshot)) return !!this.groupPublicAddress() || !!chatManager(snapshot, self) || snapshot.room.allow_member_invites === true;
+    return !!this.groupPublicAddress() || !!chatInvitationActor(snapshot, self, true, false);
+  }
+
+  canAddBots(): boolean {
+    const snapshot = this.page?.snapshot, self = this.me?.actor.id;
+    return !!snapshot && !!self && (!this.supportsJoinControl(snapshot) || !!chatBotInvitationActor(snapshot, self, true));
+  }
+
+  async listJoinRequests(): Promise<ChatJoinRequestPage> {
+    const page = this.page, self = this.me?.actor.id;
+    if (!page || !self || !this.supportsJoinControl()) throw new Error('UNSUPPORTED_OPERATION');
+    const room = page.snapshot.room.id, generation = this.generation, navigation = this.navigation;
+    const snapshot = await this.api.snapshot(room);
+    if (!this.current(generation) || navigation !== this.navigation) throw new Error('OWNER_CHANGED');
+    const manager = chatManager(snapshot, self);
+    if (!manager || snapshot.room.archived || snapshot.room.dissolved_at) throw new Error('ROLE_REQUIRED');
+    const requests = await this.api.joinRequests(room, manager.id);
+    if (!this.current(generation) || navigation !== this.navigation) throw new Error('OWNER_CHANGED');
+    return requests;
+  }
+
   async manage(type: string, input: Record<string, Object | null>, operationId: string): Promise<Object> {
     const page = this.page, me = this.me; if (!page || !me || !operationId) throw new Error('CHAT_NOT_READY');
     const g = this.generation, nav = this.navigation, room = page.snapshot.room.id;
@@ -586,11 +616,21 @@ export class ChatStore {
     const targetMember = snapshot.members.find((m: ChatMember): boolean => m.id === input['actorId']);
     const ownedBot = targetMember?.kind === 'bot' && targetMember.ownerActorId === me.actor.id && !targetMember.assistant;
     if (type === 'invite') {
-      if (!self || (!manager && !(this.capability('groupMemberInvites') && snapshot.room.allow_member_invites))) throw new Error('ROLE_REQUIRED');
-      suffix = '/invite-links'; actor = manager?.id ?? self.id;
+      const inviter = chatInvitationActor(snapshot, me.actor.id, this.supportsJoinControl(snapshot), this.capability('groupMemberInvites'));
+      if (!inviter) throw new Error('ROLE_REQUIRED');
+      suffix = '/invite-links'; actor = inviter.id;
     } else if (type === 'member' && ((input['action'] === 'invite' && this.actors.some((a: ChatActor): boolean => a.id === input['actorId'])) || (input['action'] === 'remove' && ownedBot))) {
-      if (!self) throw new Error('ROLE_REQUIRED'); suffix = '/members'; body['actorId'] = chatId(input['actorId'] as string);
-      if (input['action'] === 'remove') { body['action'] = 'leave'; actor = targetMember?.id; } else body['action'] = 'invite';
+      suffix = '/members'; body['actorId'] = chatId(input['actorId'] as string);
+      if (input['action'] === 'remove') {
+        if (!self) throw new Error('ROLE_REQUIRED');
+        body['action'] = 'leave'; actor = targetMember?.id;
+      } else {
+        const supportsJoinControl = this.supportsJoinControl(snapshot);
+        const inviter = chatBotInvitationActor(snapshot, me.actor.id, supportsJoinControl);
+        if (!inviter) throw new Error('ROLE_REQUIRED');
+        body['action'] = 'invite';
+        if (supportsJoinControl) actor = inviter.id;
+      }
     } else if (type === 'botAccess') {
       if (!self || !ownedBot || !Number.isSafeInteger(input['expectedRevision'])) throw new Error('ROLE_REQUIRED');
       suffix = '/bot-access'; body['actorId'] = chatId(input['actorId'] as string); body['access'] = input['access']; body['expectedRevision'] = input['expectedRevision'];
@@ -620,6 +660,10 @@ export class ChatStore {
         suffix = '/messages/' + id + '/lock';
         method = 'PATCH';
         body['locked'] = input['locked'];
+      } else if (type === 'decideJoinRequest') {
+        if (!this.supportsJoinControl(snapshot)) throw new Error('UNSUPPORTED_OPERATION');
+        suffix = '/join-requests/' + chatId(input['requestId'] as string) + '/decide';
+        body['decision'] = input['decision'];
       } else if (type === 'update' || type === 'archive' || type === 'restore') {
         method = 'PATCH'; body['expectedRevision'] = snapshot.room.revision;
         if (type !== 'update') body['archived'] = type === 'archive';
@@ -634,7 +678,12 @@ export class ChatStore {
             if (!this.capability('groupAvatar')) throw new Error('UNSUPPORTED_OPERATION');
             body['avatar'] = input['avatar'];
           }
-          if (input['allowMemberInvites'] !== undefined && this.capability('groupMemberInvites')) body['allowMemberInvites'] = input['allowMemberInvites'];
+          for (const field of ['joinScope', 'joinVerification', 'memberInvitePermission', 'botInvitePermission', 'disablePublicAddress']) {
+            if (input[field] === undefined) continue;
+            if (!this.supportsJoinControl(snapshot)) throw new Error('UNSUPPORTED_OPERATION');
+            body[field] = input[field];
+          }
+          if (input['allowMemberInvites'] !== undefined && !this.supportsJoinControl(snapshot) && this.capability('groupMemberInvites')) body['allowMemberInvites'] = input['allowMemberInvites'];
           if (input['allowMemberMentionAll'] !== undefined && this.capability('groupMemberMentionAll')) body['allowMemberMentionAll'] = input['allowMemberMentionAll'];
         }
       } else if (type === 'member') {

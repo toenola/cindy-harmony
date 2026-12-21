@@ -96,19 +96,20 @@ test('the context sheet title is available in every application locale', () => {
 
 test('dismissing either group settings sheet preserves an edited draft until discard is confirmed', async () => {
   const cases = [
-    ['ChatSettingsPanel', 'requestClose', 'profileActions', 'profileChanged', 'busy', 'confirmingClose'],
-    ['ChatHomePanel', 'requestHostSettingsClose', 'hostSettingsAction', 'hostNameChanged', 'hostBusy', 'confirmingHostSettingsClose'],
+    ['ChatSettingsPanel', 'requestClose', 'profileActions', 'profileChanged', 'busy', 'confirmingClose', 'showJoinRequests'],
+    ['ChatHomePanel', 'requestHostSettingsClose', 'hostSettingsAction', 'hostNameChanged', 'hostBusy', 'confirmingHostSettingsClose', 'showHostJoinRequests'],
   ];
-  for (const [component, close, actions, changed, busy, confirming] of cases) {
+  for (const [component, close, actions, changed, busy, confirming, visibility] of cases) {
     const source = read(`components/chat/${component}.ets`);
     const closeMethod = source.match(new RegExp(`  private async ${close}\\(\\)[\\s\\S]+?^  \\}`, 'm'))[0];
     const actionsMethod = source.match(new RegExp(`^  ${actions}\\(\\)[\\s\\S]+?^  \\}`, 'm'))[0];
+    const visibilityMethod = source.slice(source.indexOf('  private ' + visibility + '()')).match(/^[\s\S]+?^  \}/m)[0];
     let settle;
     let dialogs = 0;
     let feedback;
     const progress = { width: () => progress, height: () => progress, accessibilityText: text => { feedback = text; } };
     const sheet = Function('confirmGroupSettingsDiscard', 'LoadingProgress', 'UI_ICON_SIZE_STANDARD', '$r',
-      stripTypeScriptTypes(`class Settings { ${closeMethod} ${actionsMethod} }`) + 'return new Settings();')(() => {
+      stripTypeScriptTypes(`class Settings { ${closeMethod} ${actionsMethod} ${visibilityMethod} }`) + 'return new Settings();')(() => {
       dialogs++;
       return new Promise(resolve => { settle = resolve; });
     }, () => progress, 24, key => key);
@@ -141,7 +142,7 @@ test('dismissing either group settings sheet preserves an edited draft until dis
 
 test('opening and closing hosted settings ignores absent names and equivalent surrounding whitespace', async () => {
   const source = read('components/chat/ChatHomePanel.ets');
-  const methods = ['private hostNameChanged', 'hostSettingsAction', 'private async requestHostSettingsClose']
+  const methods = ['private hostNameChanged', 'hostSettingsAction', 'private async requestHostSettingsClose', 'private showHostJoinRequests']
     .map(name => source.slice(source.indexOf(`  ${name}()`)).match(/^[\s\S]+?^  \}/m)[0]);
   const readStr = read('core/tasks/TaskModels.ets').match(/^export function readStr[\s\S]+?^}/m)[0].replace('export ', '');
   let dialogs = 0;

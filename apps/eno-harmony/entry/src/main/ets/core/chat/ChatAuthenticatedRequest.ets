@@ -28,6 +28,7 @@ export function createAuthenticatedCloudRequest(auth: ChatCloudAuthSource, endpo
     if (!token) throw new Error('UNAUTHENTICATED');
     const headers: Record<string, string> = {};
     headers['Authorization'] = `Bearer ${token}`;
+    if (prefix === '/v1/') headers['X-Chat-Join-Control'] = '1';
     if (actor) headers['X-Chat-Actor'] = actor;
     let response = await http.requestJson(`${base}${path}`, method as HttpMethod, headers,
       body === undefined ? undefined : JSON.stringify(body), timeoutMs, true);

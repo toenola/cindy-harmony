@@ -13,8 +13,20 @@ export interface ChatActor {
 }
 export interface ChatMember {
   id: string; kind: string; name: string; state: string; ownerActorId: string;
-  role: string; assistant?: boolean; avatar?: string | null; nickname?: string | null; guestAccess?: string; accessRevision?: number;
+  role: string; external?: boolean; assistant?: boolean; avatar?: string | null; nickname?: string | null; guestAccess?: string; accessRevision?: number;
 }
+export type ChatJoinScope = 'any' | 'org_only';
+export type ChatJoinVerification = 'open' | 'external_approval' | 'approval_required' | 'closed';
+export type ChatInvitePermission = 'managers_only' | 'org_members' | 'all_members';
+export type ChatJoinDecision = 'approve' | 'reject' | 'reject_and_ban';
+export type ChatJoinSetting = 'joinScope' | 'joinVerification' | 'memberInvitePermission' | 'botInvitePermission';
+
+export interface ChatOrgPolicyLocks {
+  joinScope?: 'org_only';
+  minExternalVerification?: 'external_approval' | 'approval_required';
+  disallowPublicAddress?: boolean;
+}
+
 export interface ChatRoom {
   id: string; name: string; kind: string; avatar?: string | null; head?: string; archived: boolean; revision: number;
   created_at: string; updated_at: string; dissolved_at?: string | null;
@@ -24,6 +36,10 @@ export interface ChatRoom {
   topic_post_slowmode_seconds?: number;
   public_address?: string | null;
   allow_member_mention_all?: boolean; allow_member_invites?: boolean;
+  org_id?: string | null; org_name?: string | null;
+  join_scope?: ChatJoinScope; join_verification?: ChatJoinVerification;
+  member_invite_permission?: ChatInvitePermission; bot_invite_permission?: ChatInvitePermission;
+  pending_join_request_count?: number; org_policy_locks?: ChatOrgPolicyLocks | null;
 }
 export interface ChatBlock {
   type: string; text?: string; fallback?: string; mediaId?: string; caption?: string;

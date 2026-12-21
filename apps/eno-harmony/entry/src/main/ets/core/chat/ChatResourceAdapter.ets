@@ -1,3 +1,4 @@
+import { HostedJoinAction, hostedJoinControlAvailable } from './ChatJoinControl';
 import { recordOrEmpty, readStr } from '../tasks/TaskModels';
 /** Desktop groups keep their host resource identity; never pass these IDs to ChatServerApi. */
 export type ChatRemoteInvoke = (deviceId: string, channel: string, args: Object[]) => Promise<Object | undefined>;
@@ -47,13 +48,25 @@ export class ChatResourceAdapter {
     return this.invokeDeclaredAction(resource, 'mask-mentions', {});
   }
 
+  async joinControl(resource: ChatResource, action: HostedJoinAction, input: Record<string, Object>): Promise<Object | undefined> {
+    const fresh = await this.get(resource.ref.id);
+    const group = fresh.blocks.find((block: ChatResourceBlock): boolean => block.primitive === 'bot-group-chat')?.data;
+    const declared = fresh.actions?.find((item: ChatResourceAction): boolean => item.id === action);
+    if (!hostedJoinControlAvailable(group) || declared?.disabled === true) throw new Error('UNSUPPORTED_OPERATION');
+    return this.invokeAction(fresh.ref.id, action, input);
+  }
+
   private async invokeDeclaredAction(resource: ChatResource, actionId: string, input: Record<string, Object>): Promise<Object | undefined> {
     const fresh = await this.get(resource.ref.id);
     const action = fresh.actions?.find((a: ChatResourceAction): boolean => a.id === actionId);
     if (!action || action.disabled === true) throw new Error('UNSUPPORTED_OPERATION');
+    return this.invokeAction(resource.ref.id, actionId, input);
+  }
+
+  private async invokeAction(groupId: string, actionId: string, input: Record<string, Object>): Promise<Object | undefined> {
     const g = this.generation;
     const request: Record<string, Object> = {}; request['client'] = this.client(); request['collectionId'] = 'bot-groups';
-    request['resourceRef'] = this.ref(resource.ref.id); request['actionId'] = actionId; request['input'] = input;
+    request['resourceRef'] = this.ref(groupId); request['actionId'] = actionId; request['input'] = input;
     const result = await this.invoke(this.deviceId, 'maker:remote-resources:invoke', [request]);
     if (g !== this.generation) throw new Error('OWNER_CHANGED'); return result;
   }
