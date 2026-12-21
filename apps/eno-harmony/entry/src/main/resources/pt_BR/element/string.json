@@ -5083,6 +5083,42 @@
       "value": "Não foi possível confirmar a entrega. Toque em “Tentar enviar novamente” para verificar o status e reenviar a mensagem se ela não chegou."
     },
     {
+      "name": "v166_group_cooling",
+      "value": "Os computadores do grupo de computadores estão em período de espera. Troque de modelo ou tente novamente quando ele terminar."
+    },
+    {
+      "name": "v166_group_cooling_until",
+      "value": "Os computadores do grupo de computadores estão em período de espera até %s. Troque de modelo ou tente novamente quando ele terminar."
+    },
+    {
+      "name": "v166_group_model_cooling",
+      "value": "O modelo %s está em período de espera no grupo de computadores. Troque de modelo ou tente novamente quando ele terminar."
+    },
+    {
+      "name": "v166_group_model_cooling_until",
+      "value": "O modelo %1$s está em período de espera no grupo de computadores até %2$s. Troque de modelo ou tente novamente quando ele terminar."
+    },
+    {
+      "name": "v166_worktree_reservation_conflict",
+      "value": "Arquivos ou pastas extras impediram o checkout. Tudo foi mantido. Só se o checkout deste espaço de trabalho ainda estiver pendente, confira os itens ocultos no computador que executa a tarefa. Deixe .git no lugar, mova apenas os itens extras confirmados e tente novamente."
+    },
+    {
+      "name": "v166_model_route_routed",
+      "value": "%1$s escolheu %2$s para esta tarefa"
+    },
+    {
+      "name": "v166_model_route_failed",
+      "value": "%1$s não respondeu a tempo; esta tarefa usa %2$s"
+    },
+    {
+      "name": "v166_model_route_unavailable",
+      "value": "%1$s escolheu um modelo indisponível; esta tarefa usa %2$s"
+    },
+    {
+      "name": "v166_model_route_no_opinion",
+      "value": "%1$s não mudou o modelo desta vez; esta tarefa usa %2$s"
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "O computador salvou e recebeu esta mensagem."
     },
@@ -5882,6 +5918,22 @@
     {
       "name": "v143_ui_question_menu",
       "value": "Navegação de perguntas · %d"
+    },
+    {
+      "name": "v166_question_menu_more",
+      "value": "Navegação de perguntas · %d+"
+    },
+    {
+      "name": "v166_question_count_more",
+      "value": "%d+ perguntas"
+    },
+    {
+      "name": "v166_question_reading_load_earlier",
+      "value": "Carregar mensagens anteriores"
+    },
+    {
+      "name": "v166_question_reading_load_failed",
+      "value": "Não foi possível carregar as mensagens anteriores. Tente novamente."
     },
     {
       "name": "v143_ui_question_count",

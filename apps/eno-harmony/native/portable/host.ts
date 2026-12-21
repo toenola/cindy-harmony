@@ -244,3 +244,5 @@ export function listingFlightKey(channel: string, args: unknown[]): string {
   const normalized = normalizeRemoteListingArgsKey(channel, args, { allowedChannels: CONTROLLER_COALESCIBLE_LISTING_CHANNELS });
   return normalized && !normalized.fresh ? normalized.key : '';
 }
+
+export { providerGroupCoolingModel } from '../../../../packages/maker-shared/src/errorRedaction';

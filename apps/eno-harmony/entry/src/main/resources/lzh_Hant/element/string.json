@@ -2456,6 +2456,42 @@
       "value": "未能驗其已達。按「再遣」可核其狀，未達則復發。"
     },
     {
+      "name": "v166_group_cooling",
+      "value": "機組中諸機尚在冷卻。可先易他模型，或俟冷卻期滿再試。"
+    },
+    {
+      "name": "v166_group_cooling_until",
+      "value": "機組中諸機尚在冷卻，期至 %s 止。可先易他模型，或俟冷卻期滿再試。"
+    },
+    {
+      "name": "v166_group_model_cooling",
+      "value": "機組中模型 %s 尚在冷卻。可先易他模型，或俟冷卻期滿再試。"
+    },
+    {
+      "name": "v166_group_model_cooling_until",
+      "value": "機組中模型 %1$s 尚在冷卻，期至 %2$s 止。可先易他模型，或俟冷卻期滿再試。"
+    },
+    {
+      "name": "v166_worktree_reservation_conflict",
+      "value": "另有檔案或目錄，故未能檢出，內容皆已保全。惟此任務之預留工作區尚未檢出，方可於執行之電腦察看隱藏項，保留 .git，僅移出確屬多餘者，再試之。"
+    },
+    {
+      "name": "v166_model_route_routed",
+      "value": "%1$s 為此差事擇用 %2$s"
+    },
+    {
+      "name": "v166_model_route_failed",
+      "value": "%1$s 未及回應，此差事用 %2$s"
+    },
+    {
+      "name": "v166_model_route_unavailable",
+      "value": "%1$s 所擇之模型今不可用，此差事用 %2$s"
+    },
+    {
+      "name": "v166_model_route_no_opinion",
+      "value": "%1$s 此番未改模型，此差事用 %2$s"
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "電腦已儲存並接收這則訊息。"
     },
@@ -4269,6 +4305,22 @@
     {
       "name": "v143_ui_question_menu",
       "value": "提問導航 · %d"
+    },
+    {
+      "name": "v166_question_menu_more",
+      "value": "提問導航 · %d+"
+    },
+    {
+      "name": "v166_question_count_more",
+      "value": "%d+ 則"
+    },
+    {
+      "name": "v166_question_reading_load_earlier",
+      "value": "載入前訊"
+    },
+    {
+      "name": "v166_question_reading_load_failed",
+      "value": "前訊未能載入，請再試。"
     },
     {
       "name": "v143_ui_question_count",

@@ -11306,6 +11306,155 @@ var NativeChannel = class {
 };
 var isPrivate = isPrivateCandidateAddress;
 
+// ../../packages/maker-shared/src/errorRedaction.ts
+var CERTIFICATE_CODES = /* @__PURE__ */ new Set([
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "CERT_REJECTED",
+  "CERT_REVOKED",
+  "CERT_CHAIN_TOO_LONG",
+  "CERT_SIGNATURE_FAILURE",
+  "CRL_HAS_EXPIRED",
+  "CRL_NOT_YET_VALID",
+  "CRL_SIGNATURE_FAILURE",
+  "ERROR_IN_CERT_NOT_AFTER_FIELD",
+  "ERROR_IN_CERT_NOT_BEFORE_FIELD",
+  "ERROR_IN_CRL_LAST_UPDATE_FIELD",
+  "ERROR_IN_CRL_NEXT_UPDATE_FIELD",
+  "HOSTNAME_MISMATCH",
+  "INVALID_CA",
+  "INVALID_PURPOSE",
+  "PATH_LENGTH_EXCEEDED",
+  "UNABLE_TO_DECODE_ISSUER_PUBLIC_KEY",
+  "UNABLE_TO_DECRYPT_CERT_SIGNATURE",
+  "UNABLE_TO_DECRYPT_CRL_SIGNATURE",
+  "UNABLE_TO_GET_CRL",
+  "CERT_UNTRUSTED",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE"
+]);
+var CERTIFICATE_ERROR_MESSAGE = new RegExp(
+  `\\b(?:${[...CERTIFICATE_CODES].join("|")}|unable to get local issuer certificate)\\b`,
+  "i"
+);
+function redactSensitiveText(input) {
+  if (!input) return input;
+  let output = redactCredentialHeaderFields(input);
+  output = output.replace(
+    /((?:["']?)key(?:["']?)\s*(?:\([^)\r\n]{0,256}\)\s*)?(?:=|:)\s*)(?:sk|pk|rk)-[A-Za-z0-9][A-Za-z0-9._-]{6,}\b/gi,
+    "$1[REDACTED_KEY]"
+  );
+  output = output.replace(
+    /((?:["']?)(?:x-api-key|api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|id[-_ ]?token|proxy[-_ ]?token|client[-_ ]?secret|received\s+api\s+key|key\s+hash|key|secret|password|passwd|token)(?:["']?)\s*(?:\([^)\r\n]{0,256}\)\s*)?(?:=|:)\s*)(?!\[REDACTED(?:_KEY)?\])(?:"[^"]*"|'[^']*'|<[^>]*>|Bearer\s+[A-Za-z0-9._~+/=-]+|[^\s,;}\]]+)/gi,
+    "$1[REDACTED]"
+  );
+  output = output.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]");
+  output = output.replace(/\b(?:sk|pk|rk)-[A-Za-z0-9][A-Za-z0-9._-]{6,}\b/g, "[REDACTED_KEY]");
+  output = output.replace(
+    /([?&](?:api[-_]?key|access[-_]?token|refresh[-_]?token|token)=)[^&#\s]+/gi,
+    "$1[REDACTED]"
+  );
+  output = output.replace(/\baigw:(?!\[REDACTED\])[^\s"'`,;)\]}]+/gi, "aigw:[REDACTED]");
+  return output;
+}
+var BILLING_CODES = [
+  "credit_balance_exhausted",
+  "organization_spend_limit_exceeded",
+  "project_spend_limit_exceeded",
+  "organization_usage_limit_exceeded",
+  "insufficient_quota"
+];
+var billingCodes = new Set(BILLING_CODES);
+function redactCredentialHeaderFields(input) {
+  return redactHeaderFields(
+    redactHeaderFields(input, ["www-authenticate", "authorization", "proxy-authorization"], true),
+    ["set-cookie", "cookie"],
+    false
+  );
+}
+function redactHeaderFields(input, names, stopAtSemicolon) {
+  let output = "";
+  let copyFrom = 0;
+  let cursor = 0;
+  while (cursor < input.length) {
+    const valueStart = matchHeaderField(input, cursor, names);
+    if (valueStart === null) {
+      cursor += 1;
+      continue;
+    }
+    let boundary = valueStart;
+    while (boundary < input.length && (!stopAtSemicolon || input[boundary] !== ";") && input[boundary] !== "\r" && input[boundary] !== "\n") {
+      boundary += 1;
+    }
+    output += input.slice(copyFrom, valueStart);
+    output += "[REDACTED]";
+    copyFrom = boundary;
+    cursor = boundary;
+  }
+  return copyFrom === 0 ? input : output + input.slice(copyFrom);
+}
+function matchHeaderField(input, start, names) {
+  const quote = input[start];
+  const quoted = quote === '"' || quote === "'";
+  const nameStart = quoted ? start + 1 : start;
+  const maxNameLength = names.reduce((max, candidate) => Math.max(max, candidate.length), 0);
+  const lower = input.slice(nameStart, nameStart + maxNameLength).toLowerCase();
+  const name = names.find((candidate) => lower.startsWith(candidate)) ?? null;
+  if (!name) return null;
+  let cursor = nameStart + name.length;
+  if (quoted) {
+    if (input[cursor] !== quote) return null;
+    cursor += 1;
+  }
+  while (/\s/.test(input[cursor] ?? "")) cursor += 1;
+  if (input[cursor] === "(") {
+    let closing = -1;
+    for (let offset = 1; offset <= 256 && cursor + offset < input.length; offset += 1) {
+      if (input[cursor + offset] === ")") {
+        closing = cursor + offset;
+        break;
+      }
+    }
+    if (closing < 0) return null;
+    cursor = closing + 1;
+    while (/\s/.test(input[cursor] ?? "")) cursor += 1;
+  }
+  if (input[cursor] !== "=" && input[cursor] !== ":") return null;
+  cursor += 1;
+  while (/\s/.test(input[cursor] ?? "")) cursor += 1;
+  return cursor;
+}
+var MCP_AUTO_BLOCK_REASONS = new Map([
+  ...[
+    "File-write review needs a concrete destination path.",
+    "Command review needs concrete command text.",
+    "Network review needs a concrete destination or query.",
+    "Unknown actions cannot be reviewed without concrete action details.",
+    "File-change review needs concrete paths."
+  ].map((reason) => [reason, "MISSING_EVIDENCE"]),
+  ["User instructions changed; retry against the current request.", "INSTRUCTIONS_CHANGED"],
+  ["User instructions changed; retry against the latest authorization.", "INSTRUCTIONS_CHANGED"],
+  ["Current user instructions are not synchronized with task history; automatic authorization is blocked.", "INSTRUCTIONS_CHANGED"],
+  ["Directory permissions changed; retry with the current scope.", "PERMISSIONS_CHANGED"],
+  ["Delegated authorization changed; retry against the current scope.", "AUTHORIZATION_CHANGED"],
+  ["Plugin or task Auto authorization is no longer active.", "AUTHORIZATION_INACTIVE"],
+  ["No user request authorizes this action; only reads may run without one.", "NO_USER_AUTHORIZATION"],
+  ["Team plan exceeds the supported size; automatic authorization is blocked.", "PLAN_TOO_LARGE"],
+  ["Coordinator does not match its registered route.", "PLAN_MISMATCH"],
+  ["Worker does not match the active registered plan.", "PLAN_MISMATCH"],
+  ["Task working directory changed.", "WORKING_DIRECTORY_CHANGED"],
+  ["Host-registered delegated task scope is missing or invalid.", "DELEGATION_MISSING"]
+]);
+function providerGroupCoolingModel(value) {
+  if (typeof value !== "string" || value.length > 512 || /[\p{C}\p{Zl}\p{Zp}{}]/u.test(value)) return void 0;
+  const model = value.trim();
+  return model && redactSensitiveText(model) === model ? model : void 0;
+}
+
 // native/portable/host.ts
 function createInvokeTransfers(gunzip) {
   const cache = new InvokeResultCache({
@@ -11659,6 +11808,7 @@ export {
   listingFlightKey,
   parseRelayAccountJoinBoard,
   parseRelayAccountOffers,
+  providerGroupCoolingModel,
   resolveInvokePriority,
   serializeRelayAccountJoinBoard
 };

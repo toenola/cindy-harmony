@@ -5083,6 +5083,42 @@
       "value": "Die Zustellung konnte nicht bestätigt werden. Tippe auf „Erneut senden“, um den Status zu prüfen und die Nachricht bei Bedarf erneut zu senden."
     },
     {
+      "name": "v166_group_cooling",
+      "value": "Die Computer in der Computergruppe befinden sich in einer Wartezeit. Wechsle das Modell oder versuche es danach erneut."
+    },
+    {
+      "name": "v166_group_cooling_until",
+      "value": "Die Computer in der Computergruppe befinden sich bis %s in einer Wartezeit. Wechsle das Modell oder versuche es danach erneut."
+    },
+    {
+      "name": "v166_group_model_cooling",
+      "value": "Modell %s befindet sich in der Computergruppe in einer Wartezeit. Wechsle das Modell oder versuche es danach erneut."
+    },
+    {
+      "name": "v166_group_model_cooling_until",
+      "value": "Modell %1$s befindet sich in der Computergruppe bis %2$s in einer Wartezeit. Wechsle das Modell oder versuche es danach erneut."
+    },
+    {
+      "name": "v166_worktree_reservation_conflict",
+      "value": "Zusätzliche Dateien oder Ordner haben den Checkout blockiert. Alles blieb erhalten. Nur wenn der Checkout für diesen Arbeitsbereich noch aussteht, prüfe auch versteckte Einträge auf dem ausführenden Computer. Lass .git an Ort und Stelle, verschiebe nur eindeutig zusätzliche Einträge und versuche es erneut."
+    },
+    {
+      "name": "v166_model_route_routed",
+      "value": "%1$s hat für diese Aufgabe %2$s gewählt"
+    },
+    {
+      "name": "v166_model_route_failed",
+      "value": "%1$s hat nicht rechtzeitig geantwortet, diese Aufgabe nutzt %2$s"
+    },
+    {
+      "name": "v166_model_route_unavailable",
+      "value": "%1$s hat ein nicht nutzbares Modell gewählt, diese Aufgabe nutzt %2$s"
+    },
+    {
+      "name": "v166_model_route_no_opinion",
+      "value": "%1$s hat das Modell diesmal nicht geändert, diese Aufgabe nutzt %2$s"
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "Der Computer hat diese Nachricht gespeichert und empfangen."
     },
@@ -5882,6 +5918,22 @@
     {
       "name": "v143_ui_question_menu",
       "value": "Fragenavigation · %d"
+    },
+    {
+      "name": "v166_question_menu_more",
+      "value": "Fragenavigation · %d+"
+    },
+    {
+      "name": "v166_question_count_more",
+      "value": "%d+ Fragen"
+    },
+    {
+      "name": "v166_question_reading_load_earlier",
+      "value": "Ältere Nachrichten laden"
+    },
+    {
+      "name": "v166_question_reading_load_failed",
+      "value": "Ältere Nachrichten konnten nicht geladen werden. Versuche es erneut."
     },
     {
       "name": "v143_ui_question_count",

@@ -234,7 +234,9 @@ export function buildModelRoutingNote(result: ModelRoutingResult, keptModelName:
     kept['why'] = 'unavailable-route'; kept['source'] = 'model-group'; return kept;
   }
   const route = result.route;
-  const source = result.sourceName + (route.agentDeviceId ? ' · ' + deviceName(route.agentDeviceId) : '');
+  const device = route.agentDeviceId ? deviceName(route.agentDeviceId) : '';
+  const source = device.startsWith(result.sourceName + ' · ') ? device
+    : [result.sourceName, device].filter((part: string): boolean => part.length > 0).join(' · ');
   const note: Record<string, Object> = {};
   note['pluginName'] = result.groupName; note['outcome'] = 'routed';
   note['modelName'] = result.modelName + ' · ' + source; note['source'] = 'model-group';

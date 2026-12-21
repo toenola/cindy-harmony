@@ -1,6 +1,5 @@
 import { findPluginEngine, PluginEngineModel, acceptsPluginModel } from '../plugin-engines/PluginEngines';
 import { common } from '@kit.AbilityKit';
-import { PresenceSnapshot } from '../device-link/DlProtocol';
 import type { AppServices } from '../AppServices';
 import { CreationAttachmentFiles } from '../attachments/CreationAttachmentFiles';
 import { ModelRoute, buildModelRoutingNote, modelRoutingReason } from '../model-routing/ModelRoutingModels';
@@ -69,7 +68,8 @@ export function bindDurableCreation(params: NewSessionCreationParams, context: c
     if (!current()) { app.modelRouting.cancel(selected); return; }
     const note = buildModelRoutingNote(selected.result, intent.keptModelName, modelRoutingReason(selected.result,
       (key: string, args: string[]): string => harmonyV12String(context, key, ...args)), (id: string): string =>
-      app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === id)?.deviceName || id);
+      app.modelRouteDeviceName(device, id,
+        (key: string, args: string[]): string => harmonyV12String(context, key, ...args)));
     params.beforeFirstInput = (): Promise<void> => app.modelRouting.bindBeforeFirstInput(selected, sessionId);
     params.onFirstInputAccepted = (): Promise<void> => app.modelRouting.accepted(selected, sessionId, note)
       .finally((): void => app.modelRouting.release(selected));

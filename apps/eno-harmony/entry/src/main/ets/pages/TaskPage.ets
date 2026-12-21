@@ -1,3 +1,5 @@
+import { QuestionReadingSection } from '../core/messages/HistoryViewAdapter';
+import { ModelRouteNotice } from '../components/task/ModelRouteNotice';
 import { limitTextAttachmentPreview, loadTextAttachmentPreview } from '../core/files/TextAttachmentPreview';
 import { DraftFileSource } from '../components/common/ComposerDraftFilePreview';
 import { FileMediaPlayer } from '../components/common/FileMediaPlayer';
@@ -133,7 +135,7 @@ import { workerSheetTarget } from '../core/tasks/WorkerSheetLayout';
 import { WorkerCreateSheet } from '../components/task/WorkerCreateSheet';
 import { QuestionNavigatorSheet } from '../components/task/QuestionNavigatorSheet';
 import { QuestionEntry, currentQuestionClientId, deriveQuestionEntries, filterQuestionEntries,
-  questionSourcesMixed } from '../core/messages/QuestionNavigation';
+  mergeQuestionIndex, QuestionIndexPage, readQuestionIndexPage, questionSourcesMixed } from '../core/messages/QuestionNavigation';
 import { PlanStepLight } from '../components/task/PlanStepLight';
 import { USER_IMAGE_TILE_GAP, UserImageNaturalSize, UserImageTileGeometry, resolveUserImageTileGeometry,
   userImageTileHeight } from '../core/messages/UserImageStrip';
@@ -201,7 +203,7 @@ import { AccountUsageSummary, AccountUsageWindow, projectAccountUsage } from '..
 import {
   modelQuotaCopy, ModelPickerQuota, modelQuotaKey, modelQuotaLine, presentModelQuota, projectModelQuota, readModelPickerQuotas,
 } from '../core/messages/ModelPickerQuota';
-import { HistoryWorkPresentation } from '../core/messages/HistoryWorkPresentation';
+import { historyWorkSummary, projectHistoryWorkPresentation, HistoryWorkPresentation } from '../core/messages/HistoryWorkPresentation';
 import { formatHistoryWorkLine } from '../core/messages/HistoryLinePresentation';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { ModelRoutingContext, ModelRoutingSnapshot, ModelRoutingSession, ModelRoutingTicket } from '../core/model-routing/ModelRoutingStore';
@@ -304,7 +306,7 @@ import {
 } from '../core/ComposerCatalog';
 import { TaskReadDwell } from '../core/tasks/TaskReadState';
 import { SessionMetaPatch, unwrapInvokeResult } from '../core/tasks/TaskStore';
-import { RemoteMessage, RemoteSession, parseSession, readBool, readNum, readObj, readStr, recordOrEmpty } from '../core/tasks/TaskModels';
+import { RemoteMessage, RemoteSession, parseSession, readBool, readNum, readObj, readStr, recordOrEmpty, sortMessagesAsc } from '../core/tasks/TaskModels';
 import {
   NewSessionCreationTask,
   NewSessionRecoveryPresentation,
@@ -441,6 +443,7 @@ import {
   SessionTailPresentation,
   deriveSessionTailPresentation,
   agentErrorGuidance,
+  groupCoolingGuidance,
   errorContent,
   externalErrorProviderName,
   isAgentContextOverflow,
@@ -1160,7 +1163,7 @@ export struct TaskPageContent {
 
   private syncTaskRead(): void {
     const app = AppServices.instance;
-    const ready = !this.passiveRestore && !app.tasks.unreadHeld(this.deviceId, this.sessionId)
+    const ready = this.questionReadingSection === null && !this.passiveRestore && !app.tasks.unreadHeld(this.deviceId, this.sessionId)
       && this.isCurrentPageLifecycle(this.pageLifecycleGeneration) && this.detailMounted && app.appInForeground
       && this.paneAccountEpoch === app.auth.sessionEpoch && this.sessionOpenResolved && !this.loadFailed
       && !this.deviceDisabled && this.readMessageListMounted && this.items.length > 0
@@ -1178,6 +1181,20 @@ export struct TaskPageContent {
   private sessionOpenResolved: boolean = false;
   private sessionSyncStarted: boolean = false;
   private messageFocusGeneration: number = 0;
+  @State private questionReadingSection: QuestionReadingSection | null = null;
+  @State private questionReadingItems: RenderItem[] = [];
+  @State private questionReadingHasOlder: boolean = false;
+  @State private questionReadingLoading: boolean = false;
+  private questionReadingBoundary: number | null = null;
+  private questionReadingStartIndex: number = 0;
+  private questionReadingVisibleStart: number = 0;
+  private questionReadingVisibleEnd: number = -1;
+  private questionLocatePending: boolean = false;
+  private questionReadingScroller: Scroller = new Scroller();
+  private questionReadingData: RenderItemDataSource = new RenderItemDataSource();
+  private questionReadingWorkStates: Map<string, string> = new Map();
+  private questionReadingWorkBodies: Map<string, RemoteMessage[]> = new Map();
+  private questionFocusAtTop: boolean = false;
   private messageFocusLoadStarted: boolean = false;
   private inputQueueActivated: boolean = false;
   private creationDraftHandoffDone: boolean = false;
@@ -1278,6 +1295,14 @@ export struct TaskPageContent {
   @State workerCreateOpen: boolean = false;
   onWorkerSheetCatalogChanged: () => void = (): void => {};
   @State questionNavigatorOpen: boolean = false;
+  @State private questionIndexPage: QuestionIndexPage | null = null;
+  @State private questionIndexLoading: boolean = false;
+  private questionIndexGeneration: number = 0;
+  private questionIndexRestarted: boolean = false;
+  private questionIndexClearBoundary: number | null = null;
+  private questionIndexCachePage: QuestionIndexPage | null = null;
+  private questionIndexCacheLoaded: QuestionEntry[] | null = null;
+  private questionIndexCache: QuestionEntry[] = [];
   private questionCacheItems: RenderItem[] | null = null;
   private questionCache: QuestionEntry[] = [];
   @State sourceBadgeSheetTitle: string = '';
@@ -1466,6 +1491,7 @@ export struct TaskPageContent {
 
   private onReadingVisitChanged(): void {
     if (!this.detailMounted || !this.paneMessageRevision) return;
+    this.closeQuestionReading();
     this.messageFocusGeneration++;
     this.messageFocusLoadStarted = false;
     this.focusedMessageClientId = '';
@@ -1585,7 +1611,18 @@ export struct TaskPageContent {
   }
 
   private onPaneActiveChanged(): void {
-    if (!this.paneActive) { this.focusFullScreenInput = false; this.closeUsageDetails(); this.leaveCallTarget(); }
+    const wasReadingQuestion = this.questionReadingSection !== null;
+    if (!this.paneActive) {
+      this.focusFullScreenInput = false;
+      this.closeUsageDetails();
+      this.leaveCallTarget();
+      this.closeQuestionNavigator();
+      this.closeQuestionReading();
+      if (this.questionFocusAtTop) {
+        this.readingPosition.target = '';
+        this.questionFocusAtTop = false;
+      }
+    }
     else { this.refreshCall(); this.syncCallQuestion(); this.backgroundDirty = true; void this.loadBackgroundTasks(); }
     if (!this.paneActive) {
       AppServices.instance.tasks.holdUnread(this.deviceId, this.sessionId, false);
@@ -1613,7 +1650,7 @@ export struct TaskPageContent {
       return;
     }
     this.closeDraftSync();
-    this.saveReadingPosition();
+    if (!wasReadingQuestion) this.saveReadingPosition();
     this.pageLifecycleGeneration += 1;
     this.itemsRefreshGeneration += 1;
     this.itemsRefreshScheduled = false;
@@ -2068,7 +2105,9 @@ export struct TaskPageContent {
     this.leavingForCreationEdit = false;
     this.sideChatClosed = false; this.sideChatPending = false;
     this.workerCreateOpen = false;
-    this.questionNavigatorOpen = false;
+    this.closeQuestionNavigator();
+    this.closeQuestionReading();
+    this.questionFocusAtTop = false;
     this.sideChatBusy = false;
     this.sideChatSupportsChildId = false; this.sideChatLoadGeneration++;
     this.newSessionCreationStatus = '';
@@ -2231,6 +2270,7 @@ export struct TaskPageContent {
     this.readMessageListMounted = false;
     this.closeDraftSync();
     if (this.paneActive) this.saveReadingPosition();
+    this.closeQuestionReading();
     this.invalidatePageVoice();
     this.voiceBackgroundRelease?.();
     this.voiceBackgroundRelease = undefined;
@@ -2689,7 +2729,7 @@ export struct TaskPageContent {
     const hadWidth = this.messageAreaWidth > 0;
     const widthChanged = Number.isFinite(width) && width > 0 && width !== this.messageAreaWidth;
     if (widthChanged) {
-      if (hadWidth && this.paneActive && !this.restoreReadingPending && !this.followingLatest &&
+      if (this.questionReadingSection === null && hadWidth && this.paneActive && !this.restoreReadingPending && !this.followingLatest &&
         this.readingPosition.anchor && !this.listTouchActive && this.readMessageListMounted) {
         this.restoreWidthAnchor(width);
       }
@@ -2701,6 +2741,7 @@ export struct TaskPageContent {
     const heightChanged = Number.isFinite(height) && height > 0 && height !== this.messageAreaHeight;
     const shrinking = height < this.messageAreaHeight;
     if (heightChanged) this.messageAreaHeight = height;
+    if (this.questionReadingSection !== null) return false;
     if (!widthChanged && (!heightChanged || (this.anchoredReplyKey && shrinking))) return false;
     if (this.initialScrolled && this.followingLatest && !this.listTouchActive && !this.loadingOlder && !this.restoreReadingPending) {
       if (widthChanged && hadWidth && !this.followScrollScheduled && !this.sessionStreaming && !this.anchoredReplyKey && !this.initialScrollSettling) {
@@ -4171,8 +4212,12 @@ export struct TaskPageContent {
 
   private async completeRoutingSelection(ticket: ModelRoutingTicket): Promise<void> {
     const store = AppServices.instance.modelRouting;
-    try { await store.accepted(ticket, this.sessionId, buildModelRoutingNote(ticket.result, this.session()?.model ?? '', modelRoutingReason(ticket.result, (key: string, args: string[]): string => this.v12String(key, ...args)), (id: string): string => AppServices.instance.tasks.deviceList.find((device): boolean => device.deviceId === id)?.deviceName || id)); }
-    catch (_error) { uiToast(this.getUIContext(), this.v12String('v139_route_unavailable')); }
+    try {
+      const text = (key: string, args: string[]): string => this.v12String(key, ...args);
+      const note = buildModelRoutingNote(ticket.result, this.session()?.model ?? '', modelRoutingReason(ticket.result, text),
+        (id: string): string => AppServices.instance.modelRouteDeviceName(this.deviceId, id, text));
+      await store.accepted(ticket, this.sessionId, note);
+    } catch (_error) { uiToast(this.getUIContext(), this.v12String('v139_route_unavailable')); }
     finally {
       store.release(ticket);
       if (this.routingTicket === ticket) this.routingTicket = null;
@@ -4790,6 +4835,8 @@ export struct TaskPageContent {
     if (!this.incomingDraftRestored || this.incomingBlocked || !this.incomingDocumentReady()) { void this.consumeIncomingShare(); return; }
     const learn = parseLearnCommand(text, this.selectedLearnRoute === 'agent-skill');
     if (learn.matched && !this.sideChatPending && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
+      if (this.questionReadingSection !== null) this.jumpToLatest(false);
+      else this.closeQuestionReading();
       this.sendLearnCommand(learn);
       return;
     }
@@ -4820,6 +4867,8 @@ export struct TaskPageContent {
       this.openComposerControlPopup('model');
       return;
     }
+    if (this.questionReadingSection !== null) this.jumpToLatest(false);
+    else this.closeQuestionReading();
     this.voiceRun.clearRecovery();
     this.voiceLearning?.flush();
     this.selectedLearnRoute = '';
@@ -5859,6 +5908,9 @@ export struct TaskPageContent {
       this.itemsRefreshScheduled = false;
     }
     if (!this.paneActive) return;
+    if (this.questionReadingSection !== null && !this.questionReadingIsCurrent(this.questionReadingSection)) {
+      this.closeQuestionReading();
+    }
     this.syncMessageCount();
     const previousItems = this.items;
     const previousTailToken = this.renderTailToken(this.items);
@@ -5931,8 +5983,7 @@ export struct TaskPageContent {
     this.updateReadingHeight();
     this.items = nextItems;
     this.reconcileMessageEdit();
-    if (this.subagentDetailKey.length > 0
-      && findSubagentGroupByKey(this.items, this.subagentDetailKey) === null) {
+    if (this.subagentDetailKey.length > 0 && this.currentSubagentDetail() === null) {
       this.subagentDetailKey = '';
     }
     this.reconcileShareSelection();
@@ -5940,7 +5991,7 @@ export struct TaskPageContent {
       (item: RenderItem): string => this.renderItemNodeKey(item));
     this.backfillIncompleteTaskPlan(messages);
     this.reconcileSearchSelection();
-    this.ensureImageUrls();
+    this.ensureImageUrls(this.items);
     this.positionMessagesAfterRefresh(tailChanged, previousItems);
     this.syncTaskRead();
   }
@@ -5953,6 +6004,10 @@ export struct TaskPageContent {
   }
 
   private positionMessagesAfterRefresh(tailChanged: boolean, previous: RenderItem[]): void {
+    if (this.questionReadingSection !== null) {
+      if (tailChanged) this.hasNewMessages = true;
+      return;
+    }
     if (this.paneResumePending) {
       if (tailChanged) this.hasNewMessages = true;
       return;
@@ -6128,12 +6183,16 @@ export struct TaskPageContent {
       // 否则用户随后滚到顶部永远不会触发近顶预取。
       this.readingPosition.target = '';
       const generation = this.messageFocusGeneration;
+      const atTop = this.questionFocusAtTop;
+      if (atTop) this.closeSearch();
+      this.questionFocusAtTop = false;
       setTimeout(() => {
         if (generation !== this.messageFocusGeneration) return;
         const currentIndex = this.messageRenderIndex(target);
         if (currentIndex < 0) return;
-        this.listScroller.scrollToIndex(this.renderListIndex(currentIndex), !nested, nested ? ScrollAlign.START : ScrollAlign.CENTER);
-        if (nested) this.centerFocusedWorkChild(target, generation);
+        this.listScroller.scrollToIndex(this.renderListIndex(currentIndex), !nested,
+          nested || atTop ? ScrollAlign.START : ScrollAlign.CENTER);
+        if (nested) this.centerFocusedWorkChild(target, generation, atTop);
       }, 80);
       setTimeout(() => {
         if (generation === this.messageFocusGeneration
@@ -6144,28 +6203,34 @@ export struct TaskPageContent {
     if (!this.sessionOpenResolved || this.messageFocusLoadStarted) return;
     this.messageFocusLoadStarted = true;
     const generation = ++this.messageFocusGeneration;
-    AppServices.instance.messages.loadAroundClientId(
-      this.deviceId, this.sessionId, target, 60,
-    ).then((found: boolean) => {
+    AppServices.instance.messages.loadAroundClientId(this.deviceId, this.sessionId, target, 60).then((found: boolean) => {
       if (generation !== this.messageFocusGeneration) return;
       this.refreshItems();
       this.messageFocusLoadStarted = false;
       if (found && this.messageRenderIndex(target) >= 0) {
         this.focusMessageTarget();
       } else {
-        this.initialScrolled = false;
+        const questionJump = this.questionFocusAtTop;
         this.readingPosition.target = '';
-        this.scrollToBottomOnce();
+        this.questionFocusAtTop = false;
+        if (!questionJump) {
+          this.initialScrolled = false;
+          this.scrollToBottomOnce();
+        }
         uiToast(this.getUIContext(), '找不到这条消息，可能已被删除');
       }
     }).catch(() => {
       if (generation !== this.messageFocusGeneration) return;
       this.messageFocusLoadStarted = false;
+      if (this.questionFocusAtTop) {
+        this.readingPosition.target = '';
+        this.questionFocusAtTop = false;
+      }
       uiToast(this.getUIContext(), '消息定位失败，请检查连接后重试');
     });
   }
 
-  private centerFocusedWorkChild(target: string, generation: number): void {
+  private centerFocusedWorkChild(target: string, generation: number, atTop: boolean = false): void {
     setTimeout((): void => {
       if (generation !== this.messageFocusGeneration || this.listTouchActive) return;
       const context = this.getUIContext();
@@ -6173,8 +6238,10 @@ export struct TaskPageContent {
       const row = geometry.getRectangleById(this.sourceFocusNodeId(target));
       const list = geometry.getRectangleById(this.sourceFocusNodeId(''));
       if (row.size.height <= 0 || list.size.height <= 0) return;
-      const delta = row.windowOffset.y - list.windowOffset.y + (row.size.height - list.size.height) / 2;
-      this.listScroller.scrollBy(0, context.px2vp(delta));
+      const delta = row.windowOffset.y - list.windowOffset.y
+        + (atTop ? 0 : (row.size.height - list.size.height) / 2);
+      const scroller = this.questionReadingSection !== null ? this.questionReadingScroller : this.listScroller;
+      scroller.scrollBy(0, context.px2vp(delta));
     }, 0);
   }
 
@@ -6241,6 +6308,7 @@ export struct TaskPageContent {
 
   /** 贴底态的流式补滚；不在用户回看历史或 prepend 期间抢阅读位置。 */
   private followLatestSoon(): void {
+    if (this.questionReadingSection !== null) return;
     if (!residentPaneAllowsPositioning(this.paneActive, this.paneResumePending)) return;
     // 手势期间不排队自动滚动；尾部仍会更新，松手后由用户位置决定是否继续跟随。
     if (this.listTouchActive) return;
@@ -6374,7 +6442,7 @@ export struct TaskPageContent {
 
   private visibleShareableMessages(): RenderMessageItem[] {
     const output: RenderMessageItem[] = [];
-    this.collectVisibleShareableMessages(this.items, output);
+    this.collectVisibleShareableMessages(this.currentReadingItems(), output);
     return output;
   }
 
@@ -6412,8 +6480,12 @@ export struct TaskPageContent {
     this.shareSelection.reconcile(this.visibleShareableMessageIds());
   }
 
+  private readingItemsStreaming(): boolean {
+    return this.questionReadingSection === null && this.sessionStreaming;
+  }
+
   private enterShareSelection(item: RenderMessageItem | null = null): void {
-    if (this.sessionStreaming) {
+    if (this.readingItemsStreaming()) {
       uiToast(this.getUIContext(), this.v12String('v12_share_still_generating'));
       return;
     }
@@ -6450,7 +6522,7 @@ export struct TaskPageContent {
   private shareSelectionCanShare(): boolean {
     // 流式尾部尚未稳定时不生成快照，避免选择范围对应的前后内容不一致。
     return this.shareSelectionCount > 0
-      && !this.sessionStreaming
+      && !this.readingItemsStreaming()
       && !this.shareSelectionBusy
       && !shareFlowBusy(this.shareStage);
   }
@@ -6465,12 +6537,12 @@ export struct TaskPageContent {
     if (shareFlowBusy(this.shareStage)) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const selectionMode = this.shareSelection.isActive();
-    if (selectionMode && this.sessionStreaming) {
+    if (selectionMode && this.readingItemsStreaming()) {
       uiToast(this.getUIContext(), this.v12String('v12_share_still_generating'));
       return;
     }
     const sourceItems: RenderItem[] = selectionMode
-      ? this.selectedShareableMessages() : this.items;
+      ? this.selectedShareableMessages() : this.currentReadingItems();
     if (selectionMode && sourceItems.length === 0) {
       uiToast(this.getUIContext(), this.v12String('v12_select_messages_first'));
       return;
@@ -6896,7 +6968,7 @@ export struct TaskPageContent {
     Column() {
       Divider().color($r('app.color.border'))
       Row({ space: 12 }) {
-        Text(this.sessionStreaming
+        Text(this.readingItemsStreaming()
           ? $r('app.string.v12_wait_generation') : $r('app.string.v12_visible_messages_only'))
           .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).layoutWeight(1)
         UiActionButton({ label: $r('app.string.v12_share'), kind: UiActionKind.Primary,
@@ -6977,6 +7049,12 @@ export struct TaskPageContent {
 
   private jumpToLatest(animated: boolean = true, anchorReply: boolean = false): void {
     if (!this.paneActive) return;
+    const fromQuestionSection = this.questionReadingSection !== null;
+    this.closeQuestionReading();
+    if (fromQuestionSection) {
+      this.openingAtBottom = true;
+      this.initialScrolled = true;
+    }
     const reply = this.latestAnchorableReply();
     this.explicitReplyBottomKey = !anchorReply && reply >= 0 ? this.items[reply].key : '';
     this.anchoredReplyKey = '';
@@ -7015,6 +7093,10 @@ export struct TaskPageContent {
         option.providerId === providerId)?.providerName ?? '' : '';
       const provider = externalErrorProviderName(providerId, providerName);
       if (provider) return this.v12String('v151_upstream_server_error_provider', provider);
+    }
+    if (guidance === 'v166_group_cooling') {
+      return groupCoolingGuidance(message, Date.now(), (ms: number): string => new Date(ms).toLocaleString(),
+        (key: string, args: string[]): string => this.v12String(key, ...args));
     }
     const retryAt = pluginPoolRetryAtMs(guidance, message, Date.now());
     if (retryAt > 0) {
@@ -7163,6 +7245,7 @@ export struct TaskPageContent {
   }
 
   private saveReadingPosition(): void {
+    if (this.questionReadingSection !== null) return;
     if (!this.items.length || !this.initialScrolled || this.restoreReadingPending || this.cachedReadingAnchor) return;
     this.readingPosition.replyKey = this.followingLatest ? this.anchoredReplyKey : '';
     this.readingPosition.tail = this.readingTail;
@@ -7586,7 +7669,8 @@ export struct TaskPageContent {
     uiAnimateState(this.getUIContext(), () => {
       this.expandedWorkGroups = this.toggleExpanded(this.expandedWorkGroups, key);
     });
-    this.loadDeferredWork(this.items, key, this.expandedWorkGroups.indexOf(key) >= 0);
+    this.loadDeferredWork(this.questionReadingSection !== null ? this.questionReadingItems : this.items,
+      key, this.expandedWorkGroups.indexOf(key) >= 0);
   }
 
   private loadDeferredWork(items: RenderItem[], target: string, expanded: boolean): void {
@@ -7601,14 +7685,16 @@ export struct TaskPageContent {
   private loadDeferredWorkChildren(items: RenderItem[], expanded: boolean): void {
     for (const item of items) {
       for (const work of this.historyPresentations(item)) {
-        if (expanded) void AppServices.instance.messages.loadHistoryDetails(this.deviceId, this.sessionId, work.messageId);
+        if (this.questionReadingSection !== null) {
+          if (expanded) void this.loadQuestionReadingWork(work);
+        } else if (expanded) void AppServices.instance.messages.loadHistoryDetails(this.deviceId, this.sessionId, work.messageId);
         else AppServices.instance.messages.hideHistoryDetails(this.deviceId, this.sessionId, work.messageId);
       }
     }
   }
 
   private currentSubagentDetail(): RenderSubagentGroupItem | null {
-    return findSubagentGroupByKey(this.items, this.subagentDetailKey);
+    return findSubagentGroupByKey(this.questionReadingSection !== null ? this.questionReadingItems : this.items, this.subagentDetailKey);
   }
 
   private openSubagentDetail(item: RenderSubagentGroupItem): void {
@@ -7642,6 +7728,8 @@ export struct TaskPageContent {
     const nextCards: RenderTodoCardItem[] = [];
     this.collectTodoCards(previous, previousCards);
     this.collectTodoCards(next, nextCards);
+    const readingCards: RenderTodoCardItem[] = [];
+    if (this.questionReadingSection !== null) this.collectTodoCards(this.questionReadingItems, readingCards);
     const migrated: string[] = [];
     const used = new Set<string>();
     for (let i = 0; i < this.collapsedTodoCards.length; i++) {
@@ -7653,7 +7741,10 @@ export struct TaskPageContent {
         continue;
       }
       const oldCard = previousCards.find((card: RenderTodoCardItem) => card.key === oldKey);
-      if (oldCard === undefined) continue;
+      if (oldCard === undefined) {
+        if (readingCards.some((card: RenderTodoCardItem): boolean => card.key === oldKey)) migrated.push(oldKey);
+        continue;
+      }
       const signature = todoCardContentSignature(oldCard);
       const rank = todoCardRankFromTail(previousCards, oldCard.key);
       const replacementIndex = todoCardIndexAtRankFromTail(nextCards, signature, rank);
@@ -7760,12 +7851,12 @@ export struct TaskPageContent {
   }
 
   private historyPresentations(item: RenderItem): HistoryWorkPresentation[] {
-    const direct = AppServices.instance.messages.historyWorkPresentation(this.deviceId, this.sessionId, item.key);
+    const direct = this.historyWorkPresentationForReading(item.key);
     if (direct !== undefined) return [direct];
     if (item.type === 'tool_group') {
       const works: HistoryWorkPresentation[] = [];
       for (const tool of (item as RenderToolGroupItem).tools) {
-        const work = AppServices.instance.messages.historyWorkPresentation(this.deviceId, this.sessionId, tool.toolUseId);
+        const work = this.historyWorkPresentationForReading(tool.toolUseId);
         if (work !== undefined && !works.some((candidate: HistoryWorkPresentation) => candidate.messageId === work.messageId)) {
           works.push(work);
         }
@@ -7888,8 +7979,20 @@ export struct TaskPageContent {
     return location;
   }
 
+  private currentReadingItems(): RenderItem[] {
+    return this.questionReadingSection !== null ? this.questionReadingItems : this.items;
+  }
+
+  private currentReadingScroller(): Scroller {
+    return this.questionReadingSection !== null ? this.questionReadingScroller : this.listScroller;
+  }
+
+  private currentReadingListIndex(index: number): number {
+    return this.questionReadingSection !== null ? index + (this.questionReadingHasOlder ? 1 : 0) : this.renderListIndex(index);
+  }
+
   private searchHits(): MessageSearchHit[] {
-    return findMessageSearchHits(this.items, this.searchQuery);
+    return findMessageSearchHits(this.currentReadingItems(), this.searchQuery);
   }
 
   private reconcileSearchSelection(): void {
@@ -7915,21 +8018,18 @@ export struct TaskPageContent {
   }
 
   private focusSearchHit(hit: MessageSearchHit): void {
-    let index = -1;
-    for (let i = 0; i < this.items.length; i++) {
-      if (this.items[i].key === hit.itemKey) {
-        index = i;
-        break;
-      }
-    }
+    const index = this.currentReadingItems().findIndex((item: RenderItem): boolean => item.key === hit.itemKey);
     if (index < 0) return;
-    this.sendTail.review();
-    this.followingLatest = false;
+    const section = this.questionReadingSection;
+    if (section === null) {
+      this.sendTail.review();
+      this.followingLatest = false;
+    }
     this.focusedSearchItemKey = hit.itemKey;
-    this.listScroller.scrollToIndex(this.renderListIndex(index), true, ScrollAlign.CENTER);
+    this.currentReadingScroller().scrollToIndex(this.currentReadingListIndex(index), true, ScrollAlign.CENTER);
     const sourceKey = hit.sourceKey;
     setTimeout(() => {
-      if (this.searchActiveSourceKey === sourceKey) this.focusedSearchItemKey = '';
+      if (this.questionReadingSection === section && this.searchActiveSourceKey === sourceKey) this.focusedSearchItemKey = '';
     }, 1600);
   }
 
@@ -7946,8 +8046,8 @@ export struct TaskPageContent {
   private searchPaging(): MessageSearchPagingPresentation {
     return messageSearchPagingPresentation(
       this.searchQuery,
-      this.hasOlderMessages,
-      this.loadingOlder,
+      this.questionReadingSection !== null ? this.questionReadingHasOlder : this.hasOlderMessages,
+      this.questionReadingSection !== null ? this.questionReadingLoading : this.loadingOlder,
       this.searchHits().length,
     );
   }
@@ -8748,7 +8848,7 @@ export struct TaskPageContent {
     ConversationScaffold({
       embedded: this.isEmbedded(), surface: this.paneSurface,
       blurEnd: this.collabEmbedded || this.panelOpen ? CONVERSATION_NAVIGATION_PANEL_BLUR_END : CONVERSATION_NAVIGATION_BLUR_END,
-      scroller: this.listScroller, showBottom: !this.collabEmbedded && this.taskCreationSourceShown(),
+      scroller: this.questionReadingSection !== null ? this.questionReadingScroller : this.listScroller, showBottom: !this.collabEmbedded && this.taskCreationSourceShown(),
       bottomContent: (): void => this.taskCreationSourceLink(),
       header: (): void => this.titleBarContent(),
       backdrop: (): void => this.taskBackdrop(),
@@ -8758,12 +8858,13 @@ export struct TaskPageContent {
       messageFrameMaxWidth: this.messageFrameMaxWidth(),
       onMessageAreaChange: (oldArea: Area, area: Area): boolean => {
         const follow = this.handleMessageAreaChange(oldArea, area);
+        if (this.questionReadingSection !== null) return false;
         this.reportStartupPosition();
         return follow;
       },
       onFollowLatest: (): void => this.followLatestSoon(),
-      showJump: (this.items.length > 0 || this.queueBubbles.length > 0) &&
-        (!this.followingLatest || this.anchoredReplyKey.length > 0),
+      showJump: this.questionReadingSection !== null || ((this.items.length > 0 || this.queueBubbles.length > 0) &&
+        (!this.followingLatest || this.anchoredReplyKey.length > 0)),
       hasNewMessages: this.hasNewMessages, jumpEnabled: this.paneActive,
       split: this.splitConversationPane,
       onJump: (): void => this.jumpToLatest(),
@@ -8856,7 +8957,7 @@ export struct TaskPageContent {
 
   @Builder
   taskDockAccessories() {
-    if (this.paneActive && this.teammate === undefined) {
+    if (this.questionReadingSection === null && this.paneActive && this.teammate === undefined) {
       TurnStatusBar({
         running: (this.sessionStreaming || this.sending || this.newSessionCreationStatus === 'running')
           && (this.initialLoadResolved || this.items.length > 0 || this.sending),
@@ -8879,7 +8980,7 @@ export struct TaskPageContent {
       state: this.promptRecommendationInput(), draft: this.input,
       composerActive: this.composerFocused || this.composerSurfaceVisible
         || this.composerModelPopupOpen || this.composerPermissionPopupOpen || this.composerAgentPopupOpen,
-      show: this.paneActive && !this.shareSelectionActive && !this.deviceDisabled
+      show: this.questionReadingSection === null && this.paneActive && !this.shareSelectionActive && !this.deviceDisabled
         && !this.sending && !this.queueBusy && !this.sessionStreaming
         && !pendingInteractionsBlockRemoteComposer(this.pendingInteractions)
         && this.composerPaletteMode.length === 0,
@@ -9076,8 +9177,10 @@ export struct TaskPageContent {
       if (this.accountUsageRefreshTimer >= 0) clearTimeout(this.accountUsageRefreshTimer);
       this.accountUsageRefreshTimer = -1;
       this.accountUsageLoading = false;
+      if (!this.questionNavigatorOpen) this.resetQuestionIndex();
       return;
     }
+    this.prepareQuestionIndex();
     if (!this.isTeammateConversation()) void this.loadAccountUsage();
   }
 
@@ -9563,7 +9666,8 @@ export struct TaskPageContent {
           })
         }
         if (this.questionNavigatorAvailable()) {
-          this.sessionMenuItem(this.v12String('v143_ui_question_menu', this.questionEntries().length), $r('sys.symbol.list_bullet'),
+          this.sessionMenuItem(this.v12String(this.hasMoreIndexedQuestions() ? 'v166_question_menu_more' : 'v143_ui_question_menu',
+            this.indexedQuestionEntries().length), $r('sys.symbol.list_bullet'),
             false, () => this.openQuestionNavigator())
         }
         if (this.session()?.orcaRole !== 'worker') {
@@ -9599,7 +9703,7 @@ export struct TaskPageContent {
       this.sessionMenuItem($r('app.string.task_detail_copy_link'), $r('sys.symbol.link'), false, () => {
         this.copyPlainText(buildMobileSessionDeepLink(this.sessionId, { deviceId: this.linkSourceDevice() }), this.v12String('task_detail_copied'));
       })
-      if (this.items.length > 0) {
+      if (this.currentReadingItems().length > 0) {
         this.sessionMenuItem(this.v12String('v12_select_messages_share'), $r('sys.symbol.checkmark_circle'), false, () => {
           this.closeSessionActions();
           this.enterShareSelection();
@@ -9989,7 +10093,7 @@ export struct TaskPageContent {
       case 'home-device': this.homeDeviceOpen = false; break;
       case 'worker-create': this.workerCreateOpen = false; break;
       case 'usage': this.closeUsageDetails(); break;
-      case 'questions': this.questionNavigatorOpen = false; break;
+      case 'questions': this.closeQuestionNavigator(); break;
       case 'rename': this.sessionRenameMode = false; break;
       case 'project': this.sessionActionProjectMode = false; break;
       case 'teammate': this.teammateSettingsCloseSignal += 1; break;
@@ -10021,36 +10125,315 @@ export struct TaskPageContent {
   }
 
   private questionEntries(): QuestionEntry[] {
-    if (this.questionCacheItems !== this.items) {
-      this.questionCacheItems = this.items;
-      this.questionCache = deriveQuestionEntries(this.items);
+    const items = this.currentReadingItems();
+    if (this.questionCacheItems !== items) {
+      this.questionCacheItems = items;
+      this.questionCache = deriveQuestionEntries(items);
     }
     return this.questionCache;
   }
 
   private questionNavigatorAvailable(): boolean {
     return this.session()?.orcaRole !== 'worker'
-      && this.questionEntries().some((question: QuestionEntry): boolean => question.isOwn);
+      && this.indexedQuestionEntries().some((question: QuestionEntry): boolean => question.isOwn);
+  }
+
+  private indexedQuestionEntries(): QuestionEntry[] {
+    const loaded = this.questionEntries();
+    const page = this.questionIndexClearBoundary === this.questionClearBoundary() ? this.questionIndexPage : null;
+    if (this.questionIndexCachePage !== page || this.questionIndexCacheLoaded !== loaded) {
+      this.questionIndexCachePage = page;
+      this.questionIndexCacheLoaded = loaded;
+      this.questionIndexCache = mergeQuestionIndex(page?.entries ?? null, loaded);
+    }
+    return this.questionIndexCache;
   }
 
   private visibleQuestionEntries(): QuestionEntry[] {
-    return filterQuestionEntries(this.questionEntries(), this.questionMineOnly);
+    return filterQuestionEntries(this.indexedQuestionEntries(), this.questionMineOnly);
   }
 
   private currentQuestionId(): string {
+    if (this.questionReadingSection !== null) {
+      return currentQuestionClientId(this.visibleQuestionEntries(), this.questionReadingItems,
+        firstVisibleMessageRenderIndex(this.questionReadingHasOlder, this.questionReadingVisibleStart, this.questionReadingItems.length), false);
+    }
     return currentQuestionClientId(this.visibleQuestionEntries(), this.items,
       firstVisibleMessageRenderIndex(this.hasOlderMessages, this.visibleStartIndex, this.items.length),
       this.followingLatest);
   }
 
+  private questionClearBoundary(): number | null {
+    const boundary = Date.parse(this.session()?.clearedAt ?? '');
+    return Number.isFinite(boundary) ? boundary : null;
+  }
+
   private openQuestionNavigator(): void {
-    this.closeSessionActions();
     this.questionNavigatorOpen = true;
+    this.closeSessionActions();
+  }
+
+  private prepareQuestionIndex(): void {
+    this.resetQuestionIndex();
+    if ((this.hasOlderMessages || this.questionReadingSection !== null) && this.session()?.orcaRole !== 'worker'
+      && !this.isTeammateConversation() && this.session()?.source !== 'bot'
+      && this.sessionOpenResolved && !this.sideChatPending && !this.isCreationBlockingRemoteOps()
+      && AppServices.instance.client.getStatus(this.deviceId) === 'online') {
+      void this.loadQuestionIndex();
+    }
+  }
+
+  private closeQuestionNavigator(): void {
+    this.questionNavigatorOpen = false;
+    this.resetQuestionIndex();
+  }
+
+  private resetQuestionIndex(): void {
+    this.questionIndexGeneration++;
+    this.questionIndexPage = null;
+    this.questionIndexLoading = false;
+    this.questionIndexRestarted = false;
+    this.questionIndexClearBoundary = this.questionClearBoundary();
+  }
+
+  private async loadQuestionIndex(): Promise<void> {
+    if (this.questionIndexLoading) return;
+    const scope = this.presentationScope();
+    const generation = this.questionIndexGeneration;
+    const ready = (): boolean => (this.sessionActionOpen || this.questionNavigatorOpen) && generation === this.questionIndexGeneration
+      && this.isCurrentPresentationScope(scope) && this.questionIndexClearBoundary === this.questionClearBoundary();
+    const previous = this.questionIndexPage;
+    const session = this.session();
+    const boundary = session !== undefined && (session.source === 'side-chat' || session.sideChatPromoted)
+      ? Date.parse(session.createdAt) : Number.NEGATIVE_INFINITY;
+    const clearedAtMs = previous ? previous.clearedAtMs : this.questionIndexClearBoundary;
+    const invoke = (args: Object[]): Promise<Object | undefined> =>
+      this.invokeContextRpc('local-db:messages:nav-index', args, undefined, ready);
+    this.questionIndexLoading = true;
+    try {
+      let page = await readQuestionIndexPage(invoke, scope.sessionId, previous?.before ?? null, clearedAtMs, boundary, previous);
+      if (!ready() || (previous !== null && page === previous)) return;
+      if (page !== null && previous !== null && page.clearedAtMs !== previous.clearedAtMs) {
+        this.questionIndexPage = null;
+        if (this.questionIndexRestarted) return;
+        this.questionIndexRestarted = true;
+        page = await readQuestionIndexPage(invoke, scope.sessionId, null, page.clearedAtMs, boundary);
+        if (!ready()) return;
+      } else if (page !== null && previous !== null) {
+        page.entries = mergeQuestionIndex(page.entries.concat(previous.entries), []);
+      }
+      this.questionIndexPage = page;
+    } finally {
+      if (generation === this.questionIndexGeneration && this.isCurrentPresentationScope(scope)) {
+        this.questionIndexLoading = false;
+      }
+    }
+  }
+
+  private hasMoreIndexedQuestions(): boolean {
+    return this.questionIndexPage?.before != null && this.questionIndexClearBoundary === this.questionClearBoundary();
+  }
+
+  private hasEarlierQuestions(): boolean {
+    return this.questionIndexLoading || (this.questionIndexPage !== null
+      && this.questionIndexClearBoundary === this.questionClearBoundary()
+      ? this.questionIndexPage.before !== null : this.questionReadingSection !== null ? this.questionReadingHasOlder : this.hasOlderMessages);
+  }
+
+  private loadEarlierQuestions(): void {
+    if (this.questionIndexPage?.before && this.questionIndexClearBoundary === this.questionClearBoundary()) {
+      void this.loadQuestionIndex();
+    } else if (this.questionReadingSection !== null) {
+      void this.loadOlderQuestionReading();
+    } else {
+      this.loadOlder();
+    }
   }
 
   private jumpToQuestion(clientId: string): void {
-    this.questionNavigatorOpen = false;
-    this.jumpToMessageClientId(clientId);
+    this.closeQuestionNavigator();
+    if (this.questionReadingItems.some((row: RenderItem): boolean => this.renderItemContainsClientId(row, clientId))) {
+      this.focusQuestionInSection(clientId);
+      return;
+    }
+    if (this.messageRenderIndex(clientId) >= 0) {
+      this.jumpToMessageClientId(clientId, true);
+      return;
+    }
+    void this.locateQuestionTarget(clientId);
+  }
+
+  private async locateQuestionTarget(clientId: string): Promise<void> {
+    this.questionLocatePending = true;
+    const generation = ++this.messageFocusGeneration;
+    const scope = this.presentationScope();
+    const boundary = this.questionClearBoundary();
+    const session = this.session();
+    const visibleAfter = session !== undefined && (session.source === 'side-chat' || session.sideChatPromoted)
+      ? Date.parse(session.createdAt) : Number.NEGATIVE_INFINITY;
+    const current = (): boolean => generation === this.messageFocusGeneration
+      && this.isCurrentPresentationScope(scope) && boundary === this.questionClearBoundary();
+    const visible = (row: RemoteMessage): boolean => {
+      const time = Date.parse(row.createdAt);
+      return row.sessionId === scope.sessionId && time >= visibleAfter && (boundary === null || time > boundary);
+    };
+    try {
+      const result = await AppServices.instance.messages.locateQuestion(scope.deviceId, scope.sessionId, clientId, current, visible);
+      if (!current()) return;
+      if (!result.found) {
+        uiToast(this.getUIContext(), '找不到这条消息，可能已被删除');
+        return;
+      }
+      if (result.section === null) {
+        this.closeQuestionReading();
+        this.refreshItems();
+        this.jumpToMessageClientId(clientId, true);
+        return;
+      }
+      this.saveReadingPosition();
+      this.closeQuestionReading();
+      this.questionReadingBoundary = boundary;
+      this.questionReadingSection = result.section;
+      this.taskReadDwell.stop();
+      this.followScrollGeneration++;
+      this.followScrollScheduled = false;
+      this.refreshQuestionReading();
+      this.focusQuestionInSection(clientId);
+    } catch (_error) {
+      if (current()) uiToast(this.getUIContext(), '消息定位失败，请检查连接后重试');
+    } finally {
+      if (generation === this.messageFocusGeneration) this.questionLocatePending = false;
+    }
+  }
+
+  private questionReadingIsCurrent(section: QuestionReadingSection): boolean {
+    return this.paneActive && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch
+      && section.deviceId === this.deviceId && section.sessionId === this.sessionId
+      && this.questionReadingBoundary === this.questionClearBoundary()
+      && AppServices.instance.messages.isQuestionSectionCurrent(section);
+  }
+
+  private closeQuestionReading(): void {
+    if (this.questionLocatePending || this.questionReadingSection !== null) this.messageFocusGeneration++;
+    this.questionLocatePending = false;
+    if (this.questionReadingSection === null) return;
+    this.questionReadingSection = null;
+    this.questionReadingItems = [];
+    this.questionReadingHasOlder = false;
+    this.questionReadingLoading = false;
+    this.questionReadingWorkStates.clear();
+    this.questionReadingWorkBodies.clear();
+    this.questionReadingData.replace([], 0, (row: RenderItem): string => row.key);
+    this.questionReadingStartIndex = 0;
+    this.questionReadingVisibleStart = 0;
+    this.questionReadingVisibleEnd = -1;
+    this.focusedSearchItemKey = '';
+    this.reconcileSearchSelection();
+    this.reconcileShareSelection();
+    this.focusedMessageClientId = '';
+    this.subagentDetailKey = '';
+  }
+
+  private refreshQuestionReading(): void {
+    const section = this.questionReadingSection;
+    if (section === null) return;
+    const rows = section.messages.slice();
+    const ids = new Set(rows.map((row: RemoteMessage): string => row.id));
+    for (const body of this.questionReadingWorkBodies.values()) {
+      for (const row of body) {
+        if (ids.has(row.id)) continue;
+        ids.add(row.id);
+        rows.push(row);
+      }
+    }
+    rows.sort(sortMessagesAsc);
+    const visible = sideChatVisibleMessages(this.session(), rows);
+    const previous = this.questionReadingItems;
+    const next = buildRenderItems(visible, false, undefined, false, '', 'unknown', false, section.hasMore);
+    this.questionReadingHasOlder = section.hasMore && visible.length === rows.length;
+    this.questionReadingItems = next;
+    this.ensureImageUrls(next);
+    this.reconcileSearchSelection();
+    this.reconcileShareSelection();
+    this.questionReadingData.replace(next, this.historyRenderPrependCount(previous, next),
+      (item: RenderItem): string => this.renderItemNodeKey(item));
+  }
+
+  private focusQuestionInSection(clientId: string): void {
+    const section = this.questionReadingSection;
+    const index = this.questionReadingItems.findIndex((row: RenderItem): boolean => this.renderItemContainsClientId(row, clientId));
+    if (index < 0 || section === null) return;
+    this.closeSearch();
+    const item = this.questionReadingItems[index];
+    this.revealFocusedMessage(item, clientId);
+    this.focusedMessageClientId = clientId;
+    this.questionReadingStartIndex = index + (this.questionReadingHasOlder ? 1 : 0);
+    const generation = ++this.messageFocusGeneration;
+    this.questionLocatePending = false;
+    setTimeout((): void => {
+      if (this.questionReadingSection !== section || generation !== this.messageFocusGeneration) return;
+      this.questionReadingScroller.scrollToIndex(this.questionReadingStartIndex, false, ScrollAlign.START);
+      if (item.type !== 'message') this.centerFocusedWorkChild(clientId, generation, true);
+    }, 80);
+    setTimeout((): void => {
+      if (this.questionReadingSection === section && generation === this.messageFocusGeneration) this.focusedMessageClientId = '';
+    }, 1800);
+  }
+
+  private async loadOlderQuestionReading(continueSearch: boolean = false): Promise<void> {
+    const section = this.questionReadingSection;
+    if (section === null || !this.questionReadingHasOlder || this.questionReadingLoading) return;
+    this.questionReadingLoading = true;
+    const current = (): boolean => this.questionReadingSection === section && this.questionReadingIsCurrent(section);
+    try {
+      if (await AppServices.instance.messages.loadOlderQuestionSection(section, current) && current()) {
+        this.refreshQuestionReading();
+        if (continueSearch && this.searchOpen && this.searchQuery.trim()) {
+          const hits = this.searchHits();
+          if (hits.length > 0) this.focusSearchHit(hits[this.searchActiveIndex]);
+        }
+      }
+    } catch (_error) {
+      if (current()) uiToast(this.getUIContext(), this.v12String('v166_question_reading_load_failed'));
+    } finally {
+      if (this.questionReadingSection === section) this.questionReadingLoading = false;
+    }
+  }
+
+  private historyWorkPresentationForReading(id: string): HistoryWorkPresentation | undefined {
+    const section = this.questionReadingSection;
+    if (section === null) return AppServices.instance.messages.historyWorkPresentation(this.deviceId, this.sessionId, id);
+    const row = section.messages.find((message: RemoteMessage): boolean => {
+      if (message.id === id) return true;
+      if (!readBool(message.agentMeta, 'historyWorkDeferred', false)) return false;
+      const summary = historyWorkSummary(message);
+      const parent = readStr(summary, 'parentToolUseId');
+      return id === (readStr(summary, 'anchorClientId') || message.clientId) || id === 'subagent-' + message.id
+        || (!!parent && (id === parent || id === 'subagent-' + parent));
+    });
+    if (row === undefined || !readStr(historyWorkSummary(row), 'key')) return undefined;
+    const body = this.questionReadingWorkBodies.get(row.id) ?? [];
+    return projectHistoryWorkPresentation(row, this.questionReadingWorkStates.get(row.id) ?? 'idle', false, body);
+  }
+
+  private async loadQuestionReadingWork(work: HistoryWorkPresentation): Promise<void> {
+    const section = this.questionReadingSection;
+    if (section === null || work.loading || work.complete) return;
+    const current = (): boolean => this.questionReadingSection === section && this.questionReadingIsCurrent(section);
+    this.questionReadingWorkStates.set(work.messageId, 'loading');
+    this.refreshQuestionReading();
+    const rows: RemoteMessage[] = [];
+    try {
+      await AppServices.instance.messages.readQuestionSectionDetails(section, work.summary, current,
+        (page: RemoteMessage[]): void => { rows.push(...page); });
+      if (!current()) return;
+      this.questionReadingWorkBodies.set(work.messageId, rows);
+      this.questionReadingWorkStates.set(work.messageId, 'complete');
+    } catch (_error) {
+      if (!current()) return;
+      this.questionReadingWorkStates.set(work.messageId, 'failed');
+    }
+    this.refreshQuestionReading();
   }
 
   @Builder
@@ -10058,12 +10441,13 @@ export struct TaskPageContent {
     QuestionNavigatorSheet({
       questions: this.visibleQuestionEntries(),
       currentClientId: this.currentQuestionId(),
-      mixedSources: questionSourcesMixed(this.questionEntries()),
+      mixedSources: questionSourcesMixed(this.indexedQuestionEntries()),
       mineOnly: this.questionMineOnly,
-      hasOlder: this.hasOlderMessages,
-      loadingOlder: this.loadingOlder,
+      hasOlder: this.hasEarlierQuestions(),
+      hasMoreCount: this.hasMoreIndexedQuestions(),
+      loadingOlder: this.questionIndexLoading || this.loadingOlder || this.questionReadingLoading,
       onJump: (clientId: string): void => this.jumpToQuestion(clientId),
-      onLoadEarlier: (): void => this.loadOlder(),
+      onLoadEarlier: (): void => this.loadEarlierQuestions(),
       onMineOnlyChange: (mineOnly: boolean): void => {
         void AppServices.instance.readingAppearance.setQuestionFilterMine(mineOnly).catch((): void => {});
       },
@@ -10559,7 +10943,10 @@ export struct TaskPageContent {
           .backgroundColor(Color.Transparent)
           .enabled(this.searchPaging().enabled)
           .clickEffect(UI_CLICK_EFFECT)
-          .onClick(() => this.loadOlder(true))
+          .onClick((): void => {
+            if (this.questionReadingSection !== null) void this.loadOlderQuestionReading(true);
+            else this.loadOlder(true);
+          })
       }
     }
     .width('100%')
@@ -11042,8 +11429,47 @@ export struct TaskPageContent {
   }
 
   @Builder
+  questionReadingList() {
+    List({ scroller: this.questionReadingScroller, initialIndex: this.questionReadingStartIndex }) {
+      if (this.questionReadingHasOlder) {
+        ListItem() {
+          UiActionButton({
+            label: this.v12String(this.questionReadingLoading ? 'v143_ui_question_loading' : 'v166_question_reading_load_earlier'),
+            actionEnabled: !this.questionReadingLoading,
+            onAction: (): void => { void this.loadOlderQuestionReading(); },
+          })
+        }
+      }
+      LazyForEach(this.questionReadingData, (item: RenderItem) => {
+        ListItem() {
+          this.renderItem(item)
+        }
+        .backgroundColor((item.key === this.focusedSearchItemKey
+          || (item.type === 'message' && this.renderItemContainsClientId(item, this.focusedMessageClientId)))
+          ? $r('app.color.bg_chip') : Color.Transparent)
+        .borderRadius(UI_RADIUS_CONTAINER)
+        .margin({ top: UI_SPACE_PAGE })
+      }, (item: RenderItem): string => this.renderItemNodeKey(item))
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: this.messageHorizontalPadding(), right: this.messageHorizontalPadding(),
+      top: CONVERSATION_LIST_TOP_INSET, bottom: UI_SPACE_PAGE })
+    .clip(false)
+    .id(this.sourceFocusNodeId(''))
+    .cachedCount(3, true)
+    .maintainVisibleContentPosition(true)
+    .onScrollIndex((start: number, end: number, _center: number): void => {
+      this.questionReadingVisibleStart = start;
+      this.questionReadingVisibleEnd = end;
+    })
+  }
+
+  @Builder
   messageArea() {
-    if (this.items.length === 0 && this.queueBubbles.length === 0) {
+    if (this.questionReadingSection !== null) {
+      this.questionReadingList()
+    } else if (this.items.length === 0 && this.queueBubbles.length === 0) {
       Column({ space: 8 }) {
         if (this.sideChatPending) {
           Blank()
@@ -12472,6 +12898,8 @@ export struct TaskPageContent {
             initialHeight: readNum((item as RenderMessageItem).message?.systemCardData, 'initialHeight', 320),
             navigate: (target: TaskSourceTarget): void => this.openTaskSource(target)
           })
+        } else if ((item as RenderMessageItem).message?.systemCardType === 'plugin-model-route') {
+          this.modelRouteNotice(this.systemCardPresentation(item as RenderMessageItem))
         } else if ((item as RenderMessageItem).message?.systemCardType.length) {
           this.systemCardBlock(item as RenderMessageItem)
         } else {
@@ -13356,7 +13784,8 @@ export struct TaskPageContent {
           .constraintSize({ minHeight: 44 })
           .enabled(!work.loading)
           .onClick(() => {
-            void AppServices.instance.messages.loadHistoryDetails(this.deviceId, this.sessionId, work.messageId);
+            if (this.questionReadingSection !== null) void this.loadQuestionReadingWork(work);
+            else void AppServices.instance.messages.loadHistoryDetails(this.deviceId, this.sessionId, work.messageId);
           })
       }
     }
@@ -13568,7 +13997,15 @@ export struct TaskPageContent {
       item.message.systemCardType,
       item.message.systemCardData,
       (key: string, args: string[]): string => this.v12String(key, ...args),
+      (effort: string): string => this.effortOptionLabel(effort, effort),
     );
+  }
+
+  @Builder
+  modelRouteNotice(card: SystemCardPresentation) {
+    if (card.summary) {
+      ModelRouteNotice({ card: card })
+    }
   }
 
   @Builder
@@ -14915,20 +15352,25 @@ export struct TaskPageContent {
     this.toggleTextBlock(this.plainMessageExpandKey(item));
     if (!wasExpanded) return;
     const generation = this.pageLifecycleGeneration;
+    const section = this.questionReadingSection;
     setTimeout((): void => {
-      if (!this.isCurrentPageLifecycle(generation) || !this.isUserBodyFolded(item) || this.listTouchActive) return;
-      const index = this.items.findIndex((row: RenderItem): boolean => row.key === item.key);
+      if (!this.isCurrentPageLifecycle(generation) || section !== this.questionReadingSection
+        || !this.isUserBodyFolded(item) || this.listTouchActive) return;
+      const index = this.currentReadingItems().findIndex((row: RenderItem): boolean => row.key === item.key);
       if (index < 0) return;
-      const listIndex = this.renderListIndex(index);
+      const listIndex = this.currentReadingListIndex(index);
+      const scroller = this.currentReadingScroller();
+      const start = section !== null ? this.questionReadingVisibleStart : this.visibleStartIndex;
+      const end = section !== null ? this.questionReadingVisibleEnd : this.visibleEndIndex;
       try {
-        const rect = this.listScroller.getItemRect(listIndex);
+        const rect = scroller.getItemRect(listIndex);
         if (rect.height > 0) {
           const bottom = rect.y + rect.height;
           if (rect.y >= 0 || (bottom > UI_TOUCH_TARGET_MIN && bottom <= this.messageAreaHeight)) return;
-        } else if (listIndex >= this.visibleStartIndex && listIndex <= this.visibleEndIndex) {
+        } else if (listIndex >= start && listIndex <= end) {
           return;
         }
-        this.listScroller.scrollToIndex(listIndex, true, ScrollAlign.START);
+        scroller.scrollToIndex(listIndex, true, ScrollAlign.START);
       } catch (_) {
         // The virtualized row can unmount between this check and the scroll call.
       }
@@ -15008,7 +15450,7 @@ export struct TaskPageContent {
   }
 
   private currentPresentationItem(item: RenderMessageItem): RenderMessageItem | null {
-    return resolvePresentationMessage(this.items, item, this.sessionId);
+    return resolvePresentationMessage(this.currentReadingItems(), item, this.sessionId);
   }
 
   private sourceTaskForMessage(item: RenderMessageItem): TaskSourceTarget | undefined {
@@ -15029,10 +15471,7 @@ export struct TaskPageContent {
     const target = this.resolveSourceTask(source);
     if (target.deviceId === this.deviceId && target.sessionId === this.sessionId) {
       if (!target.messageClientId) return;
-      this.readingPosition.target = target.messageClientId;
-      this.messageFocusGeneration += 1;
-      this.messageFocusLoadStarted = false;
-      this.focusMessageTarget();
+      this.jumpToMessageClientId(target.messageClientId);
       return;
     }
     const scope = this.presentationScope();
@@ -15548,8 +15987,11 @@ export struct TaskPageContent {
     this.askFollowUpIndex = index;
   }
 
-  private jumpToMessageClientId(clientId: string): void {
+  private jumpToMessageClientId(clientId: string, atTop: boolean = false): void {
     if (clientId.length === 0) return;
+    this.closeQuestionReading();
+    this.messageFocusGeneration++;
+    this.questionFocusAtTop = atTop;
     this.messageFocusLoadStarted = false;
     this.readingPosition.target = clientId;
     this.focusMessageTarget();
@@ -17645,6 +18087,9 @@ export struct TaskPageContent {
   @State private detailTaskTags: TaskTag[] = [];
 
   private syncSessionTitle(): void {
+    if (this.questionReadingSection !== null && !this.questionReadingIsCurrent(this.questionReadingSection)) {
+      this.closeQuestionReading();
+    }
     const session = this.session();
     const title = session?.title ?? '';
     const tags = session?.tags ?? [];
@@ -17697,8 +18142,8 @@ export struct TaskPageContent {
 
   /** 判断是否为消息流中的首条 user 消息。 */
   private isFirstUserMessage(item: RenderMessageItem): boolean {
-    for (let i = 0; i < this.items.length; i++) {
-      const it = this.items[i];
+    if (this.questionReadingSection !== null && this.questionReadingHasOlder) return false;
+    for (const it of this.currentReadingItems()) {
       if (it.type === 'message') {
         const m = it as RenderMessageItem;
         if (m.kind === 'user') {
@@ -18166,7 +18611,7 @@ export struct TaskPageContent {
   }
 
   private messageActionItem(): RenderMessageItem | null {
-    return findPresentationMessage(this.items, this.messageActionItemKey);
+    return findPresentationMessage(this.currentReadingItems(), this.messageActionItemKey);
   }
 
   private closeMessageActions(): void {
@@ -18219,7 +18664,7 @@ export struct TaskPageContent {
     scope: TaskPresentationScope,
   ): Promise<void> {
     if (!this.isCurrentPresentationScope(scope) || this.messageActionBusyId.length > 0) return;
-    const target = findPresentationMessage(this.items, messageKey);
+    const target = findPresentationMessage(this.currentReadingItems(), messageKey);
     if (target === null || target.message?.clientId !== clientId || !this.canDeleteMessage(target)) return;
     this.messageActionBusyId = clientId;
     try {
@@ -18447,9 +18892,8 @@ export struct TaskPageContent {
   // ─── 历史图片（懒解析 OSS URL / 缩略图 / 全屏预览）─────────────────────────
 
   /** 遍历当前消息流的图片引用，补齐附件和 Markdown 图片的可加载 URL。 */
-  private ensureImageUrls(): void {
-    for (let i = 0; i < this.items.length; i++) {
-      const item = this.items[i];
+  private ensureImageUrls(items: RenderItem[]): void {
+    for (const item of items) {
       if (item.type === 'tool_media') {
         const media = item as RenderToolMediaItem;
         for (let j = 0; j < media.images.length; j++) {

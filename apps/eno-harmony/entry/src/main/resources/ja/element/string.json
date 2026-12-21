@@ -5083,6 +5083,42 @@
       "value": "配信を確認できませんでした。「送信を再試行」をタップすると配信状況を確認し、届いていなければ再送します。"
     },
     {
+      "name": "v166_group_cooling",
+      "value": "コンピューターグループ内のコンピューターはクールダウン中です。別のモデルに切り替えるか、終了後に再試行してください。"
+    },
+    {
+      "name": "v166_group_cooling_until",
+      "value": "コンピューターグループ内のコンピューターは %s までクールダウン中です。別のモデルに切り替えるか、終了後に再試行してください。"
+    },
+    {
+      "name": "v166_group_model_cooling",
+      "value": "コンピューターグループでモデル %s はクールダウン中です。別のモデルに切り替えるか、終了後に再試行してください。"
+    },
+    {
+      "name": "v166_group_model_cooling_until",
+      "value": "コンピューターグループでモデル %1$s は %2$s までクールダウン中です。別のモデルに切り替えるか、終了後に再試行してください。"
+    },
+    {
+      "name": "v166_worktree_reservation_conflict",
+      "value": "他のファイルやフォルダがあり、チェックアウトできませんでした。すべて保持されています。このタスクの作業フォルダがまだチェックアウト前の場合のみ、実行中のパソコンで隠し項目も確認してください。.git は残し、余分と確認できた項目だけを移動してから再試行してください。"
+    },
+    {
+      "name": "v166_model_route_routed",
+      "value": "%1$s がこのタスクに %2$s を選びました"
+    },
+    {
+      "name": "v166_model_route_failed",
+      "value": "%1$s から時間内に応答がなかったため、このタスクは %2$s を使います"
+    },
+    {
+      "name": "v166_model_route_unavailable",
+      "value": "%1$s が選んだモデルは使えないため、このタスクは %2$s を使います"
+    },
+    {
+      "name": "v166_model_route_no_opinion",
+      "value": "%1$s は今回モデルを変えませんでした。このタスクは %2$s を使います"
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "コンピューターでメッセージを保存し、受信しました。"
     },
@@ -5882,6 +5918,22 @@
     {
       "name": "v143_ui_question_menu",
       "value": "質問ナビゲーション · %d"
+    },
+    {
+      "name": "v166_question_menu_more",
+      "value": "質問ナビゲーション · %d+"
+    },
+    {
+      "name": "v166_question_count_more",
+      "value": "%d+ 件"
+    },
+    {
+      "name": "v166_question_reading_load_earlier",
+      "value": "以前のメッセージを読み込む"
+    },
+    {
+      "name": "v166_question_reading_load_failed",
+      "value": "以前のメッセージを読み込めませんでした。再試行してください。"
     },
     {
       "name": "v143_ui_question_count",

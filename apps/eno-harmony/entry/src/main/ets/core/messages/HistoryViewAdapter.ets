@@ -12,6 +12,36 @@ export class HistoryProjectionPage {
   hasMore: boolean = false;
 }
 
+export class QuestionReadingSection {
+  readonly deviceId: string;
+  readonly sessionId: string;
+  readonly lease: string;
+  messages: RemoteMessage[];
+  nextCursor: string;
+  hasMore: boolean;
+
+  constructor(deviceId: string, sessionId: string, lease: string, page: HistoryProjectionPage) {
+    this.deviceId = deviceId;
+    this.sessionId = sessionId;
+    this.lease = lease;
+    this.messages = page.messages;
+    this.nextCursor = page.nextCursor;
+    this.hasMore = page.hasMore;
+  }
+
+  prepend(page: HistoryProjectionPage): void {
+    const existing = new Set(this.messages.map((row: RemoteMessage): string => row.id));
+    this.messages = page.messages.filter((row: RemoteMessage): boolean => !existing.has(row.id)).concat(this.messages);
+    this.nextCursor = page.nextCursor;
+    this.hasMore = page.hasMore;
+  }
+}
+
+export class QuestionHistoryLocation {
+  found: boolean = false;
+  section: QuestionReadingSection | null = null;
+}
+
 export function projectedHistorySourceId(row: RemoteMessage): string {
   return readStr(readObj(row.agentMeta, 'historyWork'), 'firstMessageId') || row.id;
 }
@@ -185,6 +215,17 @@ export class HistoryViewAdapter {
     finally { if (this.pending.get(requestKey) === operation) this.pending.delete(requestKey); }
   }
 
+  async detachedPage(client: DlClient, deviceId: string, sessionId: string, before: string,
+    isCurrent: () => boolean): Promise<HistoryProjectionPage | null> {
+    if (!isCurrent()) return null;
+    const options: Record<string, Object> = { 'before': before, 'lazyDetails': true, 'workLines': true };
+    const page = parseHistoryProjection(
+      await this.invoke(client, deviceId, 'local-db:messages:view', [sessionId, options]), sessionId);
+    if (!isCurrent()) return null;
+    if (page.hasMore && page.nextCursor === before) throw new Error('History cursor did not advance');
+    return page;
+  }
+
   private async readPage(client: DlClient, deviceId: string, sessionId: string, before: string,
     generation: number, older: boolean, isCurrent: () => boolean): Promise<HistoryProjectionPage> {
     const key = this.key(deviceId, sessionId);
@@ -240,7 +281,8 @@ export class HistoryViewAdapter {
   }
 
   async details(client: DlClient, deviceId: string, sessionId: string,
-    summary: Record<string, Object>, isCurrent: () => boolean, onPage: (rows: RemoteMessage[]) => void): Promise<void> {
+    summary: Record<string, Object>, isCurrent: () => boolean, onPage: (rows: RemoteMessage[]) => void,
+    retain: boolean = true): Promise<void> {
     if (!isCurrent()) return;
     validateHistoryReference(summary);
     const key = this.key(deviceId, sessionId);
@@ -248,7 +290,7 @@ export class HistoryViewAdapter {
     const connection = client.connectionIdentity(deviceId);
     const current = (): boolean => isCurrent() && generation === (this.generations.get(key) ?? 0)
       && connection === client.connectionIdentity(deviceId);
-    await this.retain(client, deviceId, sessionId, summary, current);
+    if (retain) await this.retain(client, deviceId, sessionId, summary, current);
     let after = '';
     const seen = new Set<string>();
     while (current()) {
