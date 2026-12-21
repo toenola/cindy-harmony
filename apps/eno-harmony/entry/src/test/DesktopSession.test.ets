@@ -14,6 +14,7 @@ class DesktopHost {
     if (op === 'capabilities') {
       result['enabled'] = this.enabled; result['version'] = 1; result['displays'] = [display];
       result['canControl'] = true;
+      result['iceTransportPolicy'] = true;
     }
     if (op === 'start') { result['lease'] = 'active'; result['display'] = display; }
     if (op === 'control') result['controlling'] = request['enabled'];
@@ -177,6 +178,26 @@ export default function desktopTests(): void {
       await session.stop();
       session.videoActive(true);
       expect(session.state.streaming).assertFalse();
+    });
+    it('keeps the direct-only failure visible until video returns or the route is changed', 0, async () => {
+      const host = new DesktopHost();
+      const session = host.session();
+      const routes: string[] = [];
+      session.onVideo = (config?: Record<string, Object>): void => { if (config) routes.push(config['route'] as string); };
+      try {
+        await session.connect();
+        session.configureVideo('auto', 30, false, 'preferDirect');
+        session.videoActive(false, true);
+        expect(session.state.directFailure).assertFalse();
+        session.configureVideo('auto', 30, false, 'direct');
+        session.videoActive(false, true);
+        expect(session.state.directFailure).assertTrue();
+        session.videoActive(false);
+        expect(session.state.directFailure).assertTrue();
+        session.configureVideo('auto', 30, false, 'auto');
+        expect(session.state.directFailure).assertFalse();
+        expect(routes.join(',')).assertEqual('auto,preferDirect,direct,auto');
+      } finally { await session.stop(); }
     });
     it('quick_requests_only_accept_navigation_and_are_consumed_once', 0, () => {
       expect(quickRequest('send', '1') === undefined).assertTrue();

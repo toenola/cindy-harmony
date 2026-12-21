@@ -23,3 +23,7 @@ export function isHydratedScheduleFresh(summary: Object, detail: Object): boolea
 export function collectGeneratedSessionIds(runs: Object[], known: string[], target: string): string[]
 export function isUnreadScheduleRun(run: Object): boolean
 export const ALL_INTERVAL_OPTION_MINUTES: number[]
+export function isAutomationFormDirty(initial: FormState | null, draft: Record<string, Object>, cadence: Cadence, cadenceTouched: boolean): boolean
+export function activeScheduleFailures(runs: Object[]): Set<string>
+export function showsExpiredScheduleRetention(schedule: Object): boolean
+export const SCHEDULE_STATUS_RANK: Record<string, number>

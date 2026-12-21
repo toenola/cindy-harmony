@@ -7620,6 +7620,18 @@
     {"name": "v166_join_bot_permission", "value": "Quién puede añadir amigos"},
     {"name": "v166_join_invite_managers", "value": "Propietario y administradores"},
     {"name": "v166_join_invite_org", "value": "Miembros de la organización"},
-    {"name": "v166_join_invite_all", "value": "Todos los miembros"}
+    {"name": "v166_join_invite_all", "value": "Todos los miembros"},
+    {"name": "v166_automation_expired_retention", "value": "Esta automatización y su historial se eliminan 7 días después de vencer. Los errores sin leer aplazan la limpieza. Las tareas vinculadas se conservan."},
+    {"name": "v166_automation_runs_capped", "value": "Solo las últimas %s ejecuciones"},
+    {"name": "v166_automation_unsaved_title", "value": "¿Descartar cambios?"},
+    {"name": "v166_automation_unsaved_body", "value": "Tus cambios no se han guardado."},
+    {"name": "v166_automation_keep_editing", "value": "Seguir editando"},
+    {"name": "v166_automation_discard", "value": "Descartar cambios"},
+    {"name": "v166_desktop_prefer_direct", "value": "Preferir directa"},
+    {"name": "v166_desktop_direct_only", "value": "Solo directa"},
+    {"name": "v166_desktop_direct_failed", "value": "Falló el vídeo directo. Se activó el modo de capturas."},
+    {"name": "v166_desktop_switch_auto", "value": "Cambiar a automático"},
+    {"name": "v166_desktop_privacy_hint", "value": "Oculta todas las pantallas del equipo remoto antes de conectar. Pulsa Esc dos veces en el equipo remoto para desconectar."},
+    {"name": "v166_desktop_privacy_active", "value": "La pantalla de privacidad está activa. Pulsa Esc dos veces en el equipo remoto para desconectar."}
   ]
 }

@@ -3,7 +3,7 @@ import { harmonyV12String } from '../core/HarmonyStrings';
 import { readStr } from '../core/tasks/TaskModels';
 import { AutomationComputer, AutomationSchedule } from '../core/scheduler/AutomationReadStore';
 import { ALL_INTERVAL_OPTION_MINUTES, buildValidatedAutomationWriteInput, createInitialAutomationFormState,
-  FormRequest, FormState } from '../core/scheduler/automationPortable';
+  FormRequest, FormState, isAutomationFormDirty } from '../core/scheduler/automationPortable';
 import { ComposerModelOption, parseModelVisibilityOverrides, parseProviderModelOptions } from '../core/ComposerCatalog';
 import { RemoteAgentDevice, remoteAgentLocationSupported, remoteAgentModelOptions, selectRemoteAgentDevices } from '../core/tasks/RemoteAgentCatalogs';
 import { PluginEngine, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
@@ -22,6 +22,7 @@ export struct AutomationFormPanel {
   initialDevice: string = '';
   @Link saving: boolean;
   saved: (device: string) => void = () => {};
+  registerDirty: (check: (() => boolean) | undefined) => void = () => {};
   @State private device: string = '';
   @State private errorText: string = '';
   @State private preset: string = '';
@@ -41,6 +42,9 @@ export struct AutomationFormPanel {
   }
   aboutToAppear(): void {
     this.form = createInitialAutomationFormState(this.original?.raw);
+    const initial = this.original ? createInitialAutomationFormState(this.original.raw) : null;
+    this.touched = false;
+    this.registerDirty((): boolean => isAutomationFormDirty(initial, this.form.draft, this.form.cadence, this.touched));
     this.preset = this.form.cadence.preset;
     this.workspace = readStr(this.form.draft, 'workspaceKind');
     this.modelName = readStr(this.form.draft, 'model');
@@ -49,7 +53,7 @@ export struct AutomationFormPanel {
     this.off = AppServices.instance.remoteAgentCatalogs.onChanged((): void => this.collect());
     void this.loadModels();
   }
-  aboutToDisappear(): void { this.generation++; this.off(); }
+  aboutToDisappear(): void { this.generation++; this.off(); this.registerDirty(undefined); }
 
   private collect(): void {
     const choices: ComposerModelOption[] = [];
@@ -176,10 +180,10 @@ export struct AutomationFormPanel {
           })
         if (this.preset === 'daily' || this.preset === 'weekdays') {
           TextInput({ text: this.form.cadence.clock, placeholder: '09:00' })
-            .onChange((value: string): void => { this.form.cadence.clock = value; this.touched = true; })
+            .onChange((value: string): void => { if (this.form.cadence.clock !== value) { this.form.cadence.clock = value; this.touched = true; } })
         } else if (this.preset === 'custom') {
           TextInput({ text: this.form.cadence.cronExpr, placeholder: '0 9 * * *' })
-            .onChange((value: string): void => { this.form.cadence.cronExpr = value; this.touched = true; })
+            .onChange((value: string): void => { if (this.form.cadence.cronExpr !== value) { this.form.cadence.cronExpr = value; this.touched = true; } })
         } else if (this.preset === 'interval') {
           Select(this.options(this.intervals())).value((this.form.cadence.intervalMinutes || '15') + ' min')
             .onSelect((i: number): void => {

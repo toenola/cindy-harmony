@@ -2,13 +2,13 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { uiConfirm, uiConfirmCopy, uiToast } from './common/UiOverlay';
 import { AutomationFormPanel } from './AutomationFormPanel';
 import { AutomationWriteStore } from '../core/scheduler/AutomationWriteStore';
-import { createInitialAutomationFormState, isHydratedScheduleFresh } from '../core/scheduler/automationPortable';
+import { createInitialAutomationFormState, isHydratedScheduleFresh, showsExpiredScheduleRetention } from '../core/scheduler/automationPortable';
 import { AppServices } from '../core/AppServices';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { readStr, recordOrEmpty, safeErrorMessage } from '../core/tasks/TaskModels';
 import { harmonyV12String, localDateLabel } from '../core/HarmonyStrings';
 import { AutomationReadStore, AutomationSchedule, AutomationRun, AutomationComputer,
-  displayAutomationRuns, activeAutomationFailure } from '../core/scheduler/AutomationReadStore';
+  AUTOMATION_MAX_RUNS, displayAutomationRuns, activeAutomationFailure } from '../core/scheduler/AutomationReadStore';
 import { UiCard, UiListGroup, UiListRow } from './common/UiList';
 import { UiIconButton, UiActionButton } from './common/UiActions';
 import { UiEmptyState } from './common/UiStatus';
@@ -51,6 +51,8 @@ export struct AutomationsPanel {
   @State private saving: boolean = false;
   private owner: string = '';
   private editSchedule: AutomationSchedule | null = null;
+  private formDirty?: () => boolean;
+  private confirmingDiscard: boolean = false;
   private writes: AutomationWriteStore = new AutomationWriteStore(
     (device: string, channel: string, args: Object[]): Promise<Object | undefined> =>
       AppServices.instance.invokeOwnedModule(device, channel, args));
@@ -69,7 +71,7 @@ export struct AutomationsPanel {
   aboutToAppear(): void {
     this.alive = true;
     this.registerBack((): boolean => {
-      if (this.editing) { if (!this.saving) this.editing = false; return true; }
+      if (this.editing) { void this.closeForm(); return true; }
       if (!this.store.selectedId) return false;
       this.store.closeDetail(); return true;
     });
@@ -176,6 +178,18 @@ export struct AutomationsPanel {
     return this.store.computers.find((row: AutomationComputer): boolean => row.id === device)
       ?.schedules.find((row: AutomationSchedule): boolean => row.id === id);
   }
+  private async closeForm(): Promise<void> {
+    if (this.saving || this.confirmingDiscard) return;
+    if (!this.formDirty?.()) { this.editing = false; return; }
+    const owner = this.owner, form = this.formDirty;
+    this.confirmingDiscard = true;
+    try {
+      const discard = await uiConfirm(this.getUIContext(), uiConfirmCopy($r('app.string.v166_automation_unsaved_title'),
+        $r('app.string.v166_automation_unsaved_body'), $r('app.string.v166_automation_discard'),
+        $r('app.string.v166_automation_keep_editing'), true));
+      if (discard && this.alive && owner === this.owner && this.formDirty === form) this.editing = false;
+    } finally { this.confirmingDiscard = false; }
+  }
   private async edit(): Promise<void> {
     const device = this.store.selectedDevice, id = this.store.selectedId, scope = this.owner;
     const summary = this.summary(device, id);
@@ -281,6 +295,10 @@ export struct AutomationsPanel {
       this.field(this.copy('timing'), this.timing(), false, this.view().detail?.manual ? '' : this.view().detail?.cronExpr ?? '')
       if ((this.view().detail?.expireAt ?? 0) > 0) {
         this.field(this.copy('expires'), this.date(this.view().detail?.expireAt ?? 0))
+      }
+      if (showsExpiredScheduleRetention(this.view().detail!.raw)) {
+        Text($r('app.string.v166_automation_expired_retention')).fontSize(UI_FONT_SECONDARY)
+          .fontColor($r('app.color.text_secondary')).width('100%')
       }
     }
     UiCard({ outlined: true }) {
@@ -459,6 +477,9 @@ export struct AutomationsPanel {
           else if (!this.view().runs.length && !this.view().runsError) { Text(this.copy('no_runs')).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')) }
           if (this.view().hasMore) {
             UiActionButton({ label: this.copy('more'), actionEnabled: !this.view().runsLoading, onAction: (): void => { void this.store.loadRuns(true); } })
+          } else if (this.view().runs.length >= AUTOMATION_MAX_RUNS) {
+            Text($r('app.string.v166_automation_runs_capped', String(this.view().runs.length)))
+              .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
           }
         }.width('100%')
       }
@@ -476,7 +497,7 @@ export struct AutomationsPanel {
     Column() {
       Row({ space: 8 }) {
         UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.copy('back'), onAction: (): void => {
-          if (this.editing) { if (!this.saving) this.editing = false; return; }
+          if (this.editing) { void this.closeForm(); return; }
           if (this.store.selectedId) this.store.closeDetail(); else this.onClose();
         } })
         Text(this.editing ? this.copy(this.editSchedule ? 'edit' : 'create') : this.view().selectedId ? this.name() : this.copy('plans')).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Medium)
@@ -493,8 +514,9 @@ export struct AutomationsPanel {
       if (this.editing) {
         AutomationFormPanel({ computers: this.view().computers.filter((row: AutomationComputer): boolean => row.online),
           original: this.editSchedule, initialDevice: this.store.selectedDevice || this.computerFilter,
-          saving: $saving, saved: (device: string): void => {
-            this.editing = false; void this.store.loadComputer(device, true);
+          saving: $saving, registerDirty: (check: (() => boolean) | undefined): void => { this.formDirty = check; },
+          saved: (device: string): void => {
+            this.saving = false; this.editing = false; void this.store.loadComputer(device, true);
             if (this.store.selectedId) void this.store.loadDetail(true);
           } })
       } else if (this.view().selectedId) { this.detailView() }

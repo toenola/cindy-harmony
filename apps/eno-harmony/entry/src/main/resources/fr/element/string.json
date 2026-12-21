@@ -7620,6 +7620,18 @@
     {"name": "v166_join_bot_permission", "value": "Qui peut ajouter des amis"},
     {"name": "v166_join_invite_managers", "value": "Responsable et admins"},
     {"name": "v166_join_invite_org", "value": "Membres de l'organisation"},
-    {"name": "v166_join_invite_all", "value": "Tous les membres"}
+    {"name": "v166_join_invite_all", "value": "Tous les membres"},
+    {"name": "v166_automation_expired_retention", "value": "Cette automatisation et son historique sont supprimés 7 jours après expiration. Les échecs non lus retardent la suppression. Les tâches associées sont conservées."},
+    {"name": "v166_automation_runs_capped", "value": "Les %s dernières exécutions seulement"},
+    {"name": "v166_automation_unsaved_title", "value": "Abandonner les modifications ?"},
+    {"name": "v166_automation_unsaved_body", "value": "Vos modifications n'ont pas été enregistrées."},
+    {"name": "v166_automation_keep_editing", "value": "Continuer"},
+    {"name": "v166_automation_discard", "value": "Abandonner les modifications"},
+    {"name": "v166_desktop_prefer_direct", "value": "Priorité au direct"},
+    {"name": "v166_desktop_direct_only", "value": "Direct uniquement"},
+    {"name": "v166_desktop_direct_failed", "value": "Échec de la vidéo directe. Mode capture d’écran activé."},
+    {"name": "v166_desktop_switch_auto", "value": "Passer en automatique"},
+    {"name": "v166_desktop_privacy_hint", "value": "Masque tous les écrans de l’ordinateur distant avant la connexion. Pour couper la connexion, appuyez deux fois sur Échap sur l’ordinateur distant."},
+    {"name": "v166_desktop_privacy_active", "value": "L’écran de confidentialité est activé. Pour couper la connexion, appuyez deux fois sur Échap sur l’ordinateur distant."}
   ]
 }

@@ -7,6 +7,7 @@ import { DesktopSession } from './DesktopSession';
 export class DesktopVideo {
   controller = new webview.WebviewController();
   private ready: boolean = false;
+  private configuration: number = 0;
   private session?: DesktopSession;
   private config?: Record<string, Object>;
   private load?: () => Promise<Object>;
@@ -36,6 +37,8 @@ export class DesktopVideo {
   }
 
   configure(config?: Record<string, Object>): void {
+    this.configuration++;
+    if (config) config['configuration'] = this.configuration;
     this.config = config;
     const stop: Record<string, Object> = { 'type': 'stop' };
     this.send(config ?? stop);
@@ -50,10 +53,11 @@ export class DesktopVideo {
   postMessage = (raw: string): void => {
     const data = recordOrEmpty(JSON.parse(raw) as Object);
     const config = this.config;
-    if (!config || !this.ready || data['epoch'] !== readObj(config, 'lease')['lease']) return;
+    if (!config || !this.ready || data['configuration'] !== config['configuration'] || data['epoch'] !== readObj(config, 'lease')['lease']) return;
     const type = readStr(data, 'type');
     if (type === 'reconnecting') this.session?.videoReconnecting();
-    if (type === 'video') this.session?.videoActive(data['active'] === true);
+    if (type === 'video') this.session?.videoActive(data['active'] === true, data['directFailed'] === true ? true : undefined);
+    if (type === 'channelClosed') void this.session?.stop();
     if (type === 'route') this.session?.videoPath(readStr(data, 'route'));
     if (type === 'turn') this.session?.turnAvailable(data['available'] === true);
     if (type === 'request') void this.respond(config, data);

@@ -1,5 +1,5 @@
+import { activeAutomationFailure, AutomationSchedule, parseAutomationRuns, parseAutomationSchedules } from '../main/ets/core/scheduler/AutomationReadStore';
 import { describe, expect, it } from '@ohos/hypium';
-import { AutomationSchedule, parseAutomationRuns } from '../main/ets/core/scheduler/AutomationReadStore';
 import { AutomationWriteStore } from '../main/ets/core/scheduler/AutomationWriteStore';
 import { buildValidatedAutomationWriteInput, createInitialAutomationFormState, FormRequest,
   isHydratedScheduleFresh } from '../main/ets/core/scheduler/automationPortable';
@@ -7,6 +7,33 @@ import { canControlCodexReset, CodexResetStore, resetPatch } from '../main/ets/c
 
 export default function automationWritesTests(): void {
   describe('AutomationWrites', (): void => {
+    it('orders expired automations after active and paused even when they are newest', 0, () => {
+      const rows: Record<string, Object>[] = [
+        { 'id': 'expired', 'status': 'expired', 'lastFiredAt': 9 },
+        { 'id': 'paused', 'status': 'paused', 'lastFiredAt': 8 },
+        { 'id': 'older-active', 'status': 'active', 'lastFiredAt': 1 },
+        { 'id': 'newer-active', 'status': 'active', 'lastFiredAt': 2 },
+      ];
+      expect(parseAutomationSchedules(rows).map((row: AutomationSchedule): string => row.id).join(','))
+        .assertEqual('newer-active,older-active,paused,expired');
+    });
+
+    it('keeps a PR status failure after a healthy plugin check and clears it after a matching recovery or execution', 0, () => {
+      const failedCheck: Record<string, Object> = { 'checkSource': 'pr-status' };
+      const successfulPluginCheck: Record<string, Object> = { 'checkSource': 'plugin', 'checkSucceeded': true };
+      const successfulPrCheck: Record<string, Object> = { 'checkSource': 'pr-status', 'checkSucceeded': true };
+      const failure: Record<string, Object> = { 'id': 'pr-failure', 'status': 'failed', 'scheduleId': 'one', 'firedAt': 2,
+        'failureKind': 'precheck', 'preRunHookResult': failedCheck };
+      const unrelated: Record<string, Object> = { 'id': 'plugin-ok', 'status': 'skipped', 'scheduleId': 'one', 'firedAt': 3,
+        'preRunHookResult': successfulPluginCheck };
+      const matched: Record<string, Object> = { 'id': 'pr-ok', 'status': 'skipped', 'scheduleId': 'one', 'firedAt': 4,
+        'preRunHookResult': successfulPrCheck };
+      const executed: Record<string, Object> = { 'id': 'ran', 'status': 'success', 'scheduleId': 'one', 'firedAt': 5 };
+      expect(activeAutomationFailure(parseAutomationRuns([failure, unrelated]))?.id).assertEqual('pr-failure');
+      expect(activeAutomationFailure(parseAutomationRuns([failure, unrelated, matched])) === undefined).assertTrue();
+      expect(activeAutomationFailure(parseAutomationRuns([failure, unrelated, executed])) === undefined).assertTrue();
+    });
+
     it('acceptsOnlySafePrecheckContextFromHost', 0, (): void => {
       const runs = parseAutomationRuns(JSON.parse('[{"id":"b","scheduleId":"s","preRunHookResult":{"decision":"block","precheckContext":{"script":"检查.mjs","code":"HTTP 404","failures":4}}},{"id":"a","scheduleId":"s","preRunBlocked":true,"precheckContext":{"script":"/private/a","code":"stderr: data","failures":-1}}]') as Object);
       expect(runs[0].checkScript).assertEqual('检查.mjs');
