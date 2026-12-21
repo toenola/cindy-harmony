@@ -5549,7 +5549,8 @@ export struct TaskPageContent {
   private retryQueueItem(clientId: string): void {
     if (this.queueActionBlocked()) return;
     if (!AppServices.instance.inputQueue.canRetryInputDelivery(this.sessionId, clientId, this.deviceId)) {
-      void this.recheckQueueDelivery(clientId);
+      void this.recheckQueueDelivery(clientId, AppServices.instance.inputQueue.showDeliveryCheckAndRetry(
+        this.deviceId, this.sessionId, clientId));
       return;
     }
     const scope = this.presentationScope();
@@ -5557,28 +5558,36 @@ export struct TaskPageContent {
     this.cancelArchiveForSend();
     AppServices.instance.inputQueue.retry(scope.deviceId, scope.sessionId, clientId).catch((error: Error) => {
       if (this.isCurrentPresentationScope(scope)) {
-        const safe = AppServices.instance.inputQueue.canRetryInputDelivery(scope.sessionId, clientId, scope.deviceId);
+        const queue = AppServices.instance.inputQueue;
+        const safe = queue.canRetryInputDelivery(scope.sessionId, clientId, scope.deviceId);
+        const deliveryHint = queue.showDeliveryCheckAndRetry(scope.deviceId, scope.sessionId, clientId)
+          ? 'v166_delivery_unknown' : 'v132_delivery_unknown';
         uiToast(this.getUIContext(), this.v12String(isRemoteBusyError(error)
-          ? 'v132_remote_busy' : safe ? 'v132_delivery_send_failed' : 'v132_delivery_unknown'));
+          ? 'v132_remote_busy' : safe ? 'v132_delivery_send_failed' : deliveryHint));
       }
     }).finally(() => {
       if (this.isCurrentPresentationScope(scope)) this.queueBusy = false;
     });
   }
 
-  private async recheckQueueDelivery(clientId: string): Promise<void> {
+  private async recheckQueueDelivery(clientId: string, retryAfterCheck: boolean = false): Promise<void> {
     if (this.queueActionBlocked()) return;
     const scope = this.presentationScope();
     this.queueBusy = true;
     try {
-      const refreshed = await AppServices.instance.inputQueue.refresh(scope.deviceId, scope.sessionId);
+      const queue = AppServices.instance.inputQueue;
+      const refreshed = retryAfterCheck
+        ? await queue.retryDeliveryWithCheck(scope.deviceId, scope.sessionId, clientId)
+        : await queue.refresh(scope.deviceId, scope.sessionId);
       if (!this.isCurrentPresentationScope(scope)) return;
-      if (!refreshed) throw new Error('Input delivery status unavailable');
+      if (retryAfterCheck && refreshed) return;
+      if (!retryAfterCheck && !refreshed) throw new Error('Input delivery status unavailable');
       const state = AppServices.instance.inputQueue.getInputDeliveryState(scope.sessionId, clientId, scope.deviceId);
       const safe = AppServices.instance.inputQueue.canRetryInputDelivery(scope.sessionId, clientId, scope.deviceId);
+      const deliveryHint = retryAfterCheck ? 'v166_delivery_unknown' : 'v132_delivery_unknown';
       const key = state === 'accepted' ? 'v132_delivery_accepted' : state === 'pending'
         ? 'v132_delivery_pending' : state === 'removed' ? 'v132_delivery_removed'
-          : safe ? (state === 'unknown' ? 'v132_delivery_absent' : 'v132_delivery_check_done') : 'v132_delivery_unknown';
+          : safe ? (state === 'unknown' ? 'v132_delivery_absent' : 'v132_delivery_check_done') : deliveryHint;
       uiToast(this.getUIContext(), this.v12String(key));
     } catch (error) {
       if (this.isCurrentPresentationScope(scope)) {
@@ -10703,7 +10712,7 @@ export struct TaskPageContent {
       }
 
       if (item.phase === 'failed' && !this.isCreateFailureBubble(item) && !item.deliveryRetryAllowed) {
-        Text(this.v12String('v132_delivery_unknown'))
+        Text(this.v12String(item.deliveryCheckAndRetry ? 'v166_delivery_unknown' : 'v132_delivery_unknown'))
           .fontSize(uiFontSize(12))
           .lineHeight(uiLineHeight(18))
           .fontColor($r('app.color.text_secondary'))
@@ -10764,7 +10773,7 @@ export struct TaskPageContent {
               TaskQueueInlineAction({ label: '编辑', symbol: $r('sys.symbol.square_and_pencil'), cta: false,
                 actionEnabled: !this.queueBusy, action: () => this.editMaintenance(item.clientId) })
             }
-            if (item.deliveryRetryAllowed) {
+            if (item.deliveryRetryAllowed || item.deliveryCheckAndRetry) {
               TaskQueueInlineAction({ label: this.v12String('v132_delivery_retry'), symbol: $r('sys.symbol.arrow_clockwise'), cta: true,
                 actionEnabled: !this.queueBusy, action: () => this.retryQueueItem(item.clientId) })
             } else {

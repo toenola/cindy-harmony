@@ -386,15 +386,28 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
   }
   terminate(): void { this.close(1000); }
   send(text: string, beforeSend?: () => void): boolean {
+    let guardError: Error | undefined;
+    const sendGuard = beforeSend === undefined ? undefined : (): void => {
+      try {
+        beforeSend();
+      } catch (error) {
+        guardError = error as Error;
+        throw error as Error;
+      }
+    };
     try {
       this.check();
       if (!this.connection) return false;
-      this.connection.send(text, beforeSend);
+      this.connection.send(text, sendGuard);
       return true;
-    } catch (error) {
-      if (beforeSend) throw error as Error;
+    } catch (_error) {
+      if (guardError !== undefined) throw guardError;
       return false;
     }
+  }
+
+  watchRead(deviceId: string, channel: string): (() => void) | undefined {
+    return this.connection?.watchRead(deviceId, channel);
   }
   async apiRequest(method: string, path: string, body: string = ''): Promise<string> {
     this.check();

@@ -1,6 +1,7 @@
 import { discovery } from "../../entry/src/main/ets/core/device-link/portable/discovery.js";
 import './polyfill';
 import { directAttachment } from './directAttachment';
+import { createDirectReadWatch } from './directReadWatch';
 import { uploadNativeMedia, openNativeMediaReader } from '../../../../packages/agent-net/src/nativeMedia';
 import { buildAgentNetMediaKey, parseAgentNetMediaKey } from '../../../../packages/agent-net-protocol/src/index';
 import { AgentNetSocket } from '../../../../packages/agent-net/src/portableSocket';
@@ -146,10 +147,15 @@ export async function connect(configText, host) {
         }
       }
     });
+    const directReads = createDirectReadWatch(
+      deviceId => socket.pathTo(deviceId),
+      deviceId => socket.directStalled(deviceId),
+    );
     socket.on('message', event => host.message(typeof event === 'string' ? event : event.toString()));
-    socket.on('close', code=>host.close(code||1006));
+    socket.on('close', code => { directReads.clear(); host.close(code || 1006); });
     socket.on('error', ()=>host.error());
     return {
+      watchRead: directReads.watchRead,
       send(text, beforeSend) {
         guard();
         if (!beforeSend) return socket.send(text);
@@ -199,7 +205,7 @@ export async function connect(configText, host) {
         if(!ref||ref.slot!==config.relayId||ref.networkId!==config.certificate.networkId)throw new Error('AGENT_NET_MEDIA_SCOPE_MISMATCH');
         await client.request('DELETE','/media/'+encodeURIComponent(ref.id));
       },
-      close() {if(closed)return;socket.close();sockets.forEach(wire=>wire.close());sockets.clear();host.destroy();closed=true;},
+      close() {if(closed)return;directReads.clear();socket.close();sockets.forEach(wire=>wire.close());sockets.clear();host.destroy();closed=true;},
       async request(method,resource,body){guard();return JSON.stringify(await client.request(method,resource,body?JSON.parse(body):undefined));},
       async directory() {guard();const devices=await client.directory();return JSON.stringify(devices);}
     };

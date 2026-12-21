@@ -33,9 +33,9 @@ export class SharedTaskSocket implements WsAdapter {
     if (!this.current()) return;
     this.socket.connect(address, headers);
   }
-  send(text: string): boolean {
+  send(text: string, beforeSend?: () => void): boolean {
     if (!this.active || !this.current()) return false;
-    return this.socket.send(this.codec.encode(text));
+    return this.socket.send(this.codec.encode(text), beforeSend);
   }
   close(code?: number, reason?: string): void { this.active = false; this.socket.close(code, reason); }
   terminate(): void { this.active = false; this.socket.terminate(); }

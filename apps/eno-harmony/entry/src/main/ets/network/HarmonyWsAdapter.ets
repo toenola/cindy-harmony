@@ -97,12 +97,13 @@ export class HarmonyWsAdapter implements WsAdapter {
     ws.connect(url, { header: headers });
   }
 
-  send(data: string): boolean {
+  send(data: string, beforeSend?: () => void): boolean {
     const ws = this.ws;
     if (!ws || this.closed) {
       hilog.warn(DOMAIN, TAG, 'send on closed ws, drop');
       return false;
     }
+    beforeSend?.();
     ws.send(data);
     return true;
   }

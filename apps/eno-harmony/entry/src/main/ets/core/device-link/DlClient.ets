@@ -343,15 +343,18 @@ export class DlClient {
   }
 
   /** 有界等待连接就绪；超时返回 false（调用方决定是否继续）。 */
-  async waitUntilOnline(timeoutMs: number): Promise<boolean> {
+  async waitUntilOnline(timeoutMs: number, signal?: InvokeSignal): Promise<boolean> {
+    if (signal?.aborted) throw invokeCancelled(signal);
     if (this.status === 'online') {
       return true;
     }
     if (this.reconnectTimer >= 0) this.connectNow('wait-until-online');
     const deadline = Date.now() + timeoutMs;
     while (this.status !== 'online' && Date.now() < deadline && !this.stopped && !this.paused) {
-      await delay(200);
+      if (signal?.aborted) throw invokeCancelled(signal);
+      await delay(Math.max(0, Math.min(200, deadline - Date.now())));
     }
+    if (signal?.aborted) throw invokeCancelled(signal);
     return this.status === 'online';
   }
 
@@ -834,12 +837,12 @@ export class DlClient {
         return this.scopedResponse(result);
       };
       const wait = block ? await waitForBlock() : Math.min(timeout, 30_000);
-      return this.invokeScheduler.run<Envelope>(deviceId, priority === 'background', wait, send, priority === 'interactive', signal);
+      return this.invokeScheduler.run<Envelope>(deviceId, priority === 'background', wait, send, priority === 'interactive', signal, options.channel, options.args);
     }
     const lifecycle = this.lifecycleEpoch;
     const account = this.userId;
     options.preSend?.();
-    if (this.status !== 'online' && !await this.waitUntilOnline(timeout)) {
+    if (this.status !== 'online' && !await this.waitUntilOnline(timeout, signal)) {
       throw new DlError('NOT_CONNECTED', 'wait online timeout');
     }
     if (lifecycle !== this.lifecycleEpoch || (account.length > 0 && account !== this.userId)) {
@@ -893,7 +896,7 @@ export class DlClient {
     const wait = block ? await waitForBlock() : Math.min(timeout, 30_000);
     const dispatch = (): Promise<Envelope> => bypassInvokeScheduling(options.channel, options.args) ? send()
       : this.invokeScheduler.run<Envelope>(deviceId, priority === 'background',
-        wait, send, priority === 'interactive', signal);
+        wait, send, priority === 'interactive', signal, options.channel, options.args);
     // Per-call fences and trace hooks belong to the caller, never to a coalesced operation.
     if (options.preSend || options.traceRequest) return dispatch();
     const listing = SESSION_READS.includes(options.channel) ? JSON.stringify([options.channel, options.args])
@@ -1030,8 +1033,9 @@ export class DlClient {
         const req = new PendingRequest();
         req.deviceId = dst;
         req.boundedRead = kind === EnvelopeKind.INVOKE && (SESSION_READS.includes(channel) || isControllerCoalescibleListingChannel(channel) || channel === 'local-db:messages:view' || transfer !== undefined);
-        req.resolve = resolve;
-        req.reject = reject;
+        let finishRead: (() => void) | undefined;
+        req.resolve = (value: Envelope): void => { finishRead?.(); resolve(value); };
+        req.reject = (error: DlError): void => { finishRead?.(); reject(error); };
         if (kind === EnvelopeKind.LINK_OPEN) {
           const opening = new LinkOpenRetry(env);
           req.opening = opening;
@@ -1057,17 +1061,24 @@ export class DlClient {
         let sent = false;
         try {
           trace?.('adapter_send_start', id);
-          sent = this.sendEnvelope(env, channel === 'device-link:file-peer' ? (): void => {
-            if (!this.pending.has(id)) throw new Error('FILE_PEER_EXPIRED');
+          sent = this.sendEnvelope(env, channel === 'device-link:file-peer' || channel === 'maker:input:enqueue' ? (): void => {
+            if (!this.pending.has(id)) {
+              if (channel === 'device-link:file-peer') throw new Error('FILE_PEER_EXPIRED');
+              throw new DlError('CANCELLED', 'invoke no longer pending', false);
+            }
             preSend?.();
           } : undefined);
+          if (sent && kind === EnvelopeKind.INVOKE && invokePhysicalPeerId(dst) === dst && this.pending.has(id)) {
+            finishRead = this.ws?.watchRead?.(dst, channel);
+          }
           trace?.(sent ? 'adapter_accepted' : 'adapter_rejected', id);
         } catch (e) {
           this.pending.delete(id);
           this.clearTimer(req.timer);
           const message = safeErrorMessage(e);
           trace?.('adapter_error', id);
-          if (channel === 'device-link:file-peer' && e instanceof Error) reject(e);
+          finishRead?.();
+          if ((channel === 'device-link:file-peer' || channel === 'maker:input:enqueue') && e instanceof Error) reject(e);
           else req.reject(new DlError('SEND_FAILED', message, true));
           return;
         }

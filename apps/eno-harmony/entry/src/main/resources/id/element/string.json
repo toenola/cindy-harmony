@@ -5079,6 +5079,10 @@
       "value": "Untuk sementara tidak dapat memastikan apakah pesan terkirim, pengiriman ulang dijeda. Periksa status pengiriman atau komputer terlebih dahulu."
     },
     {
+      "name": "v166_delivery_unknown",
+      "value": "Pengiriman belum dapat dikonfirmasi. Ketuk Coba kirim lagi untuk memeriksa status dan mengirim ulang jika pesan belum sampai."
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "Komputer telah menyimpan dan menerima pesan ini."
     },

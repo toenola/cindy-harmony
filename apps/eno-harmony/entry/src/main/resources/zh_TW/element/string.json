@@ -874,6 +874,7 @@
     {"name":"v132_delivery_retry","value":"重試傳送"},
     {"name":"v132_delivery_check","value":"核對投遞狀態"},
     {"name":"v132_delivery_unknown","value":"暫時無法確認是否已送達，已暫停重發。請先核對投遞狀態或檢查電腦端。"},
+    {"name":"v166_delivery_unknown","value":"暫時無法確認是否已送達。點一下「重試傳送」即可核對狀態，並在確認未送達後補送。"},
     {"name":"v132_delivery_accepted","value":"電腦已儲存並接收這則訊息。"},
     {"name":"v132_delivery_pending","value":"電腦已排隊，尚未確認已儲存。"},
     {"name":"v132_delivery_removed","value":"這則訊息已從電腦佇列移除。"},

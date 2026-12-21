@@ -5079,6 +5079,10 @@
       "value": "Não foi possível confirmar se a mensagem foi entregue. O reenvio foi pausado. Confira primeiro o status da entrega ou o computador."
     },
     {
+      "name": "v166_delivery_unknown",
+      "value": "Não foi possível confirmar a entrega. Toque em “Tentar enviar novamente” para verificar o status e reenviar a mensagem se ela não chegou."
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "O computador salvou e recebeu esta mensagem."
     },

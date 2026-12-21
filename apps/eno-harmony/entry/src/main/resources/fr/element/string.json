@@ -5079,6 +5079,10 @@
       "value": "Impossible de confirmer pour le moment si le message a été livré. Le renvoi a été suspendu. Vérifiez d’abord l’état de livraison ou l’ordinateur."
     },
     {
+      "name": "v166_delivery_unknown",
+      "value": "Impossible de confirmer la livraison. Touchez « Réessayer l'envoi » pour vérifier l’état et renvoyer le message s’il n’est pas arrivé."
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "L’ordinateur a enregistré et reçu ce message."
     },

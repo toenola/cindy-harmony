@@ -27,6 +27,11 @@ class ReplayCounter {
   at: number = 0;
 }
 
+class PendingRelayFrame {
+  data: string = '';
+  beforeSend?: () => void;
+}
+
 class RelaySocketMessage implements WsMessage {
   private text: string;
   constructor(text: string) { this.text = text; }
@@ -43,7 +48,7 @@ export class LegacyRelaySocket implements WsAdapter {
   private peers: Map<string, PeerBoot> = new Map();
   private signers: Map<string, string> = new Map();
   private replay: Map<string, ReplayCounter> = new Map();
-  private queued: Map<string, string[]> = new Map();
+  private queued: Map<string, PendingRelayFrame[]> = new Map();
   private lastCertificatesAt: number = 0;
   private certificatesPending: Promise<void> | undefined;
   private handshakeTimers: Map<string, number> = new Map();
@@ -274,7 +279,7 @@ export class LegacyRelaySocket implements WsAdapter {
       this.stopChallenge(src);
       const queue = this.queued.get(src) ?? [];
       this.queued.delete(src);
-      for (const pending of queue) this.send(pending);
+      for (const pending of queue) this.send(pending.data, pending.beforeSend);
     } else {
       this.callbacks.onMessage(new RelaySocketMessage(text));
     }
@@ -293,7 +298,7 @@ export class LegacyRelaySocket implements WsAdapter {
     this.send(JSON.stringify(frame));
   }
 
-  send(data: string): boolean {
+  send(data: string, beforeSend?: () => void): boolean {
     try {
       this.guard();
       const frame = recordOrEmpty(JSON.parse(data) as Object);
@@ -303,7 +308,10 @@ export class LegacyRelaySocket implements WsAdapter {
       if (!type && this.peers.get(dst)?.ready !== true) {
         const queue = this.queued.get(dst) ?? [];
         if (queue.length >= 128 || this.queued.size >= 32) return false;
-        queue.push(data);
+        const entry = new PendingRelayFrame();
+        entry.data = data;
+        entry.beforeSend = beforeSend;
+        queue.push(entry);
         this.queued.set(dst, queue);
         if (!this.handshakeTimers.has(dst)) {
           // A peer that has not yet loaded this device's certificate drops the request and refreshes;
@@ -316,8 +324,8 @@ export class LegacyRelaySocket implements WsAdapter {
             this.stopChallenge(dst);
             // A peer timeout is not a failure of the shared relay WebSocket.
             // Complete only that peer's queued requests through the existing request error path.
-            for (const text of failed) {
-              const pending = recordOrEmpty(JSON.parse(text) as Object);
+            for (const entry of failed) {
+              const pending = recordOrEmpty(JSON.parse(entry.data) as Object);
               const id = readStr(pending, 'id');
               if (!id) continue;
               const payload: Record<string, Object> = { 'code': 'RELAY_PEER_AUTH_TIMEOUT', 'message': 'peer authentication timed out' };
@@ -337,6 +345,7 @@ export class LegacyRelaySocket implements WsAdapter {
       const signature = this.signRaw(hash);
       const auth: Record<string, Object> = { 't': at, 'b': this.boot, 'r': receiver, 'c': count, 's': signature };
       frame['auth'] = auth;
+      beforeSend?.();
       return this.socket.send(JSON.stringify(frame));
     } catch (_error) {
       const message = _error instanceof Error ? _error.name : 'Error';

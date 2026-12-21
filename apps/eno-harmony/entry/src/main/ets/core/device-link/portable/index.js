@@ -4,38 +4,38 @@ var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "
 
 // entry/src/main/ets/core/device-link/portable/discovery.js
 var B = 2 * 1024 * 1024;
-var Zn = 4 * 1024 * 1024;
+var Jn = 4 * 1024 * 1024;
 var Z = "local-db:sessions:delete-status:v1";
-var wt = "cindy-oss-attach";
-var Pt = "xdt-oss-attach";
-var Or = `${wt}://m/`;
+var Pt = "cindy-oss-attach";
+var Ct = "xdt-oss-attach";
 var Nr = `${Pt}://m/`;
-var Br = 2 * 1024 ** 3;
+var xr = `${Ct}://m/`;
+var Ur = 2 * 1024 ** 3;
 var xe = "maker:composer-draft:get";
 var Le = "maker:composer-draft:list";
 var J = "maker:composer-draft:mutate";
-var Wr = 512 * 1024;
-var Kr = 720 * 60 * 60 * 1e3;
-var Gr = 20 * 1024 * 1024;
+var Kr = 512 * 1024;
+var Gr = 720 * 60 * 60 * 1e3;
+var $r = 20 * 1024 * 1024;
 var Me = 3e4;
-var $r = 15 * 6e4;
+var zr = 15 * 6e4;
 var D = "device-link:file-peer";
-var Xr = 128 * 1024;
-var Zr = 1024 * 1024;
-var Jr = 16 * 1024;
-var Qr = 2 * 1024 * 1024 * 1024;
-var Dt = 5 * 6e4;
-var Ot = 256 * 1024;
+var Zr = 128 * 1024;
+var Jr = 1024 * 1024;
+var Qr = 16 * 1024;
+var ei = 2 * 1024 * 1024 * 1024;
+var Ot = 5 * 6e4;
+var Be = 256 * 1024;
 var Nt = 60 * 6e4;
-var ei = 4 * 1024 * 1024;
-var ti = Math.ceil(1048576 / 3) * 4;
-var Be = "maker:machine:status";
+var ti = 4 * 1024 * 1024;
+var ni = Math.ceil(1048576 / 3) * 4;
+var Ue = "maker:machine:status";
 var Q = "device-link:agent-net-switch:v1";
 var ee = "device-link:ssh-access:v1";
 var p = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7";
 var U = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaGP9ZBWsUOAER5H5Zf4eYmzMBURk1Zj2heBDSMKSOi";
 var h = { user: "ubuntu", port: 22, addresses: [{ kind: "public", host: "203.0.113.7" }, { kind: "lan", host: "10.0.0.5" }, { kind: "mdns", host: "studio.local" }], hostKeys: [U] };
-var oi = { publicKey: { valid: [{ input: p, expected: { publicKey: p, comment: null } }, { input: `${p} dash@laptop
+var si = { publicKey: { valid: [{ input: p, expected: { publicKey: p, comment: null } }, { input: `${p} dash@laptop
 `, expected: { publicKey: p, comment: "dash@laptop" } }, { input: `  ${U}	work key  `, expected: { publicKey: U, comment: "work key" } }], invalid: ["", `from="10.0.0.1" ${p}`, `command="/bin/true" ${p}`, `${p}
 ${U}`, `${p}\r
 \r
@@ -44,66 +44,66 @@ ${U}`, `${p}\r
 ProxyCommand evil` }], hostKeys: [`${p}
 Host *`] } }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 7, endpoint: { ...h, addresses: [], hostKeys: [] } } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: { ...h, user: `root
 Host *` } }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: null } }, { input: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null }, expected: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 11, endpoint: h, transports: ["quic", "tunnel", "tunnel"] }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 11, endpoint: h, transports: ["tunnel"] } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 12, endpoint: h, transports: "tunnel" }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 12, endpoint: h } }], invalid: [null, { enabled: "yes", blocked: null, authorized: true, revision: 1, endpoint: null }, { enabled: true, blocked: null, authorized: true, revision: -1, endpoint: null }, { enabled: true, blocked: null, authorized: true, revision: 1.5, endpoint: null }, { enabled: true, blocked: null, revision: 1, endpoint: null }] }, announce: { valid: [{ input: { version: 1, enabled: true, revision: 9, authorized: false }, expected: { version: 1, enabled: true, revision: 9, authorized: false } }, { input: { enabled: false, revision: 0, authorized: false, extra: "x" }, expected: { version: 1, enabled: false, revision: 0, authorized: false } }], invalid: [null, { enabled: true, revision: "9", authorized: false }, { enabled: true, revision: 9 }] } };
-var Ue = "device-link:ssh-tunnel:v1";
+var Fe = "device-link:ssh-tunnel:v1";
 var xt = Math.ceil(10922.666666666666) * 4;
 var a = "tunnel_0123456789abcdef";
 var F = "A".repeat(xt - 4) + "AAA=";
-var ai = { request: { valid: [{ input: { action: "open", tunnelId: a }, expected: { action: "open", tunnelId: a } }, { input: { action: "open", tunnelId: a, future: 1 }, expected: { action: "open", tunnelId: a } }, { input: { action: "write", tunnelId: a, seq: 0, data: "U1NILTIuMC0=" }, expected: { action: "write", tunnelId: a, seq: 0, data: "U1NILTIuMC0=" } }, { input: { action: "write", tunnelId: a, seq: 7, data: "AA==" }, expected: { action: "write", tunnelId: a, seq: 7, data: "AA==" } }, { input: { action: "read", tunnelId: a, offset: 0 }, expected: { action: "read", tunnelId: a, offset: 0 } }, { input: { action: "read", tunnelId: a, offset: 65536 }, expected: { action: "read", tunnelId: a, offset: 65536 } }, { input: { action: "close", tunnelId: a }, expected: { action: "close", tunnelId: a } }], invalid: [null, [], { action: "open" }, { action: "open", tunnelId: "short" }, { action: "open", tunnelId: `${a}/../x` }, { action: "connect", tunnelId: a, host: "10.0.0.5", port: 22 }, { action: "write", tunnelId: a, seq: 0, data: "" }, { action: "write", tunnelId: a, seq: -1, data: "AA==" }, { action: "write", tunnelId: a, seq: 1.5, data: "AA==" }, { action: "write", tunnelId: a, seq: 0, data: "AA=" }, { action: "write", tunnelId: a, seq: 0, data: `A
+var li = { request: { valid: [{ input: { action: "open", tunnelId: a }, expected: { action: "open", tunnelId: a } }, { input: { action: "open", tunnelId: a, future: 1 }, expected: { action: "open", tunnelId: a } }, { input: { action: "write", tunnelId: a, seq: 0, data: "U1NILTIuMC0=" }, expected: { action: "write", tunnelId: a, seq: 0, data: "U1NILTIuMC0=" } }, { input: { action: "write", tunnelId: a, seq: 7, data: "AA==" }, expected: { action: "write", tunnelId: a, seq: 7, data: "AA==" } }, { input: { action: "read", tunnelId: a, offset: 0 }, expected: { action: "read", tunnelId: a, offset: 0 } }, { input: { action: "read", tunnelId: a, offset: 65536 }, expected: { action: "read", tunnelId: a, offset: 65536 } }, { input: { action: "close", tunnelId: a }, expected: { action: "close", tunnelId: a } }], invalid: [null, [], { action: "open" }, { action: "open", tunnelId: "short" }, { action: "open", tunnelId: `${a}/../x` }, { action: "connect", tunnelId: a, host: "10.0.0.5", port: 22 }, { action: "write", tunnelId: a, seq: 0, data: "" }, { action: "write", tunnelId: a, seq: -1, data: "AA==" }, { action: "write", tunnelId: a, seq: 1.5, data: "AA==" }, { action: "write", tunnelId: a, seq: 0, data: "AA=" }, { action: "write", tunnelId: a, seq: 0, data: `A
 A=` }, { action: "write", tunnelId: a, seq: 0, data: `${F}AAAA` }, { action: "write", tunnelId: a, seq: 0 }, { action: "read", tunnelId: a }, { action: "read", tunnelId: a, offset: "0" }] }, readReply: { valid: [{ offset: 0, input: { offset: 0, data: "", eof: false }, expected: { offset: 0, data: "", eof: false } }, { offset: 9, input: { offset: 9, data: F, eof: true, extra: 1 }, expected: { offset: 9, data: F, eof: true } }], invalid: [{ offset: 0, input: null }, { offset: 0, input: { offset: 4, data: "", eof: false } }, { offset: 0, input: { offset: 0, data: "", eof: "no" } }, { offset: 0, input: { offset: 0, data: `${F}AAAA`, eof: false } }] } };
 var te = "device-link:peer-app-update:v1";
 var ne = "device-link:remote-settings:v1";
 var re = "device-link:wol:wake:v1";
-var Fe = 15e3;
-var ui = 15 * 6e4;
+var Ve = 15e3;
+var pi = 15 * 6e4;
 var ie = "device-link:voice:call";
 var V = "device-link:remote-terminal:v1";
 var oe = "provider-group:remote";
 var H = "provider-group:changed";
 var L = "maker:remote-agent:v1";
 var Lt = ["claude-code", "codex", "pi"];
-var yi = [...Lt, "acp"];
+var bi = [...Lt, "acp"];
 var Mt = 512 * 1024;
 var Bt = 64 * 1024 * 1024;
-var bi = Bt / Mt;
-var Ri = 1024 * 1024;
-var Ei = 512 * 1024;
-var ki = 1536 * 1024;
-var Ai = 64 * 1024;
-var Si = 768 * 1024;
-var Ii = 3 * 1024 * 1024;
-var _i = 2 * 1024 * 1024;
-var Ve = "maker:orca:remote-worker:caps";
-var He = "maker:orca:remote-worker:models";
+var Ri = Bt / Mt;
+var Ei = 1024 * 1024;
+var ki = 512 * 1024;
+var Ai = 1536 * 1024;
+var Si = 64 * 1024;
+var Ii = 768 * 1024;
+var _i = 3 * 1024 * 1024;
+var vi = 2 * 1024 * 1024;
+var He = "maker:orca:remote-worker:caps";
+var qe = "maker:orca:remote-worker:models";
 var se = "maker:orca:remote-worker:open";
 var q = "maker:orca:remote-worker:worktree:v1";
-var qe = "maker:orca:remote-worker:archive";
-var We = "maker:orca:remote-worker:release";
-var Ke = "maker:orca:remote-worker:bridge";
-var Ge = "maker:orca:execution-devices";
+var We = "maker:orca:remote-worker:archive";
+var Ke = "maker:orca:remote-worker:release";
+var Ge = "maker:orca:remote-worker:bridge";
+var $e = "maker:orca:execution-devices";
 var ae = "maker:task-copy";
 var le = "maker:setup-snapshot";
 var ce = "maker:setup-transfer";
-var Ci = Math.ceil(716800 / 3) * 4;
-var $e = "maker:companion-cloud:caps";
-var ze = "maker:companion-live:read";
-var je = "maker:companion-cloud:targets";
+var Di = Math.ceil(716800 / 3) * 4;
+var ze = "maker:companion-cloud:caps";
+var je = "maker:companion-live:read";
+var Ye = "maker:companion-cloud:targets";
 var de = "maker:companion-cloud:hand-over";
 var ue = "maker:companion-cloud:flush";
 var Ut = "maker:remote-resources:manifest";
 var pe = "maker:remote-resources:list";
 var Ft = "maker:remote-resources:get";
-var Ye = "maker:remote-resources:invoke";
-var Xe = [Ut, pe, Ft, Ye];
-var Ni = 64 * 1024;
-var Je = "agent-island:task-activity";
+var Xe = "maker:remote-resources:invoke";
+var Ze = [Ut, pe, Ft, Xe];
+var xi = 64 * 1024;
+var Qe = "agent-island:task-activity";
 var fe = "maker:plugin-engines:changed";
 var he = "maker:controlled-plugin-engines:changed";
 var W = 8e3;
 var M = { captureReadyMs: 1e4, platformStatusMs: 8e3, platformHandshakeMs: 13e3, sourcesMs: 5e3, hostMs: 18e3 };
 var ge = M.captureReadyMs + M.platformStatusMs + M.platformHandshakeMs + M.sourcesMs + M.hostMs + 5e3;
-var Fi = { iceConfigMs: W, iceConfigBridgeMs: 500, maxCandidates: 128, batchSize: 16, pollMs: 250, exchangeMs: 3e4, disconnectedMs: 5e3, answerMs: ge + 2e3, connectMs: 15e3, legacyGatherMs: 5e3, stableMs: 3e4, retryMs: [1e3, 3e3, 8e3] };
+var Vi = { iceConfigMs: W, iceConfigBridgeMs: 500, maxCandidates: 128, batchSize: 16, pollMs: 250, exchangeMs: 3e4, disconnectedMs: 5e3, answerMs: ge + 2e3, connectMs: 15e3, autoDirectConnectMs: 6e3, legacyGatherMs: 5e3, stableMs: 3e4, retryMs: [1e3, 3e3, 8e3] };
 var me = "device-link:ai-virtual-display:v1";
-var et = "device-link:subscribe";
+var tt = "device-link:subscribe";
 var jt = "device-link:unsubscribe";
 var Yt = "local-db:history:messages";
 var Xt = "local-db:history:query";
@@ -119,56 +119,56 @@ var on = "device-link:voice:dictionary-learning";
 var sn = "device-link:voice:dictionary:get";
 var an = "device-link:voice:dictionary:mutate";
 var be = "maker:session:create-and-enqueue";
-var ln = ["maker:create-session", be, "maker:close-session", "maker:abort-session", "maker:send", "maker:mcp-apps:v1", "maker:answer-plugin-call:v1", ye, "maker:steer", "maker:session:prewarm", "maker:list-active", "maker:any-session-in-turn", "maker:session-in-turn", "maker:review:start", Zt, "maker:input:get-projection", "maker:input:enqueue", "maker:input:compact", "maker:compact-session", "maker:input:steer", "maker:input:stop", "maker:input:resume", "maker:images:retry", "maker:input:retry-last-error", "maker:input:clear-error", "maker:input:cancel-usage-limit-wait", "maker:input:remove", "maker:input:update-text", "maker:input:update-content", "maker:input:move", "maker:input:set-expanded", "maker:input:set-interaction-lock", "maker:input:set-edit-lock", "maker:input:set-hold", "maker:input:clear-session", "maker:persist-turn-error-deferred", "maker:resolve-interaction", "maker:get-pending-interactions", "maker:set-model", "maker:switch-session-agent", "maker:get-session-agent-switch-intent", "maker:set-effort", "maker:set-permission-mode", "maker:set-fast-mode", "maker:set-thinking-enabled", "maker:set-plan-mode", "maker:set-context-window-budget", "maker:get-context-window-bounds", "maker:model-context-limit:get", "maker:set-extra-dirs", "maker:set-writable-dirs", "maker:get-session-tree", "maker:navigate-session-tree", "maker:set-session-model-pref", "model-groups:get", "model-groups:resolve", "model-groups:commit", "model-groups:bind-session", "model-groups:unbind-session", "model-groups:get-session-binding", "model-groups:switch-offer", "model-groups:route-note", "maker:get-capabilities", "maker:list-available-agents", "maker:list-plugin-engines", "maker:refresh-plugin-engines", "maker:get-plugin-engine-usage", "maker:get-new-maker-defaults", xe, Le, J, "maker:model-favorites:get", "maker:model-favorites:apply", "maker:worker-roles:get", "maker:worker-roles:apply", "maker:worker-permission-preference", "maker:apply-new-maker-draft-pref", "maker:apply-new-maker-worktree-pref", "maker:get-new-maker-worktree-branch-pref", "maker:apply-new-maker-worktree-branch-pref", "sidebar-settings:get-project-order", "sidebar-settings:apply-project-order", "sidebar-settings:get-project-aliases", "sidebar-settings:set-project-info", "sidebar-settings:list-project-imports", "sidebar-settings:cancel-project-import", "sidebar-settings:dismiss-project-import", "sidebar-settings:get-project-icon-image", "sidebar-settings:get-project-auto-icon", "maker:provider:list", "maker:provider:models-auto-refresh", "maker:provider-share:received-catalogs", "maker:model-catalog:read", "maker:git-safety:get", "git-context:get-for-session", "git-context:pr-refs:list", "git-context:pr-refs:list-all", "git-context:pr-refs:manage", "git-context:pr-status", "git-context:mr-status", "git-context:github-read", ...Xe, "maker:settings:navigate", "local-db:sessions:list", "local-db:task-tags:execute", "local-db:sessions:get", Z, "local-db:sessions:get-many", "local-db:conversations:search", Yt, Xt, "local-db:messages:list", "local-db:messages:view", "local-db:messages:work-details", "local-db:messages:view-intent", "local-db:messages:around", "local-db:messages:around-client-id", "local-db:messages:nav-index", "local-db:messages:estimatedSessionValue", "local-db:recent-workdirs:list", "local-db:project-aliases:list", "local-db:recent-workdirs:remove", "local-db:sessions:patch-meta", "local-db:sessions:project-archive", "local-db:sessions:discard-unused", "local-db:sessions:interrupted-pending", "local-db:sessions:ack-interrupted", "local-db:messages:dismiss-error", "maker:message:delete", et, jt, Jt, D, ae, le, ce, Q, ee, Ue, te, ne, re, L, oe, en, tn, on, sn, an, ie, V];
-var cn = ["maker:schedule:list", "maker:schedule:get", "maker:schedule:create", "maker:schedule:update", "maker:schedule:delete", "maker:schedule:pause", "maker:schedule:resume", "maker:schedule:run-now", "maker:schedule:list-runs", "maker:schedule:list-sidebar-index-runs", "maker:schedule:list-cost-summaries", "maker:schedule:delete-run", "maker:schedule:get-runtime-state", "maker:schedule:get-inflight-count", "maker:schedule:get-unread-count", "maker:schedule:mark-run-read", "maker:schedule:mark-all-runs-read", "maker:schedule:mark-schedule-runs-read", "maker:schedule:list-templates", "maker:schedule:create-from-template", "maker:schedule:script-capability-status", "maker:schedule:webhook-status", "maker:schedule:webhook-receiver", "maker:schedule:webhook-account", "maker:schedule:webhook-release", "maker:schedule:webhook-restore", "notification:clear-session-attention", "notification:mark-session-unread", Je, "agent-island:completion-action", "maker:project-automation:reconcile", "maker:project-automation:pending-imports", "maker:project-automation:list-consents", "maker:project-automation:revoke-consent", "maker:project-automation:upsert-schedule", "maker:project-automation:remove-schedule", "maker:worker:create", "maker:worker:project-context", "maker:worker:dispatch-ui-assignment", "maker:worker:list", "maker:worker:switch-focus", "maker:worker:idle", "maker:worker:acknowledge-done", "maker:worker:archive", "maker:worker:update", "maker:team:end", "maker:session:enable-orca", "maker:session:disable-orca", "maker:mark-orca-role", "maker:collaboration-settings:get", "local-db:orca-workflows:get-by-lead", "local-db:orca-workflows:get-by-worker-session", "local-db:orca-workflows:list-workers-by-lead", Ve, Ke, He, q, se, qe, We, Ge, Be, $e, ze, je, de, ue, "maker:rewind:preview", "maker:rewind:commit", "maker:turn-change-set:apply", "maker:fork", "maker:side-chat:v1", "maker:side-chat:list:v1", "maker:fork-strip-encrypted", "maker:generate-title", "maker:regenerate-title", "maker:predict-prompt", "maker:get-context-usage", "maker:get-workflow-progress", "maker:background-task:output-tail", "maker:session-background-tasks:list", "maker:session-background-activity", "maker:agent-task:stop", "maker:session-background-tasks:stop", "local-db:subagent-runs:list", "local-db:subagent-runs:detail", "local-db:subagent-runs:transcript", "maker:pi-subagent:control", "maker:goal:set", "maker:goal:clear", "maker:goal:get-status", "maker:goal:pause", "maker:goal:resume", "maker:goal:update", "maker:agent:status", "maker:agent:binary-version", "maker:auth:get-state", "maker:usage:today", "maker:usage:account", "maker:usage:codex-rate-limits", "maker:subscription-accounts", "maker:subscription-pool:quota", "maker:usage:codex-rate-limit-reset", "maker:usage:codex-reset-auto-use", Qt, "maker:usage:claude-subscription", "maker:usage:xai-subscription", "maker:usage:zhipu-coding-plan", "maker:usage:kimi-coding", "maker:usage:opencode-go", "maker:claude-session-route:get", "maker:usage:model-pricing", "maker:usage:device-rows", "maker:api-key:present", "local-db:bots:list", "local-db:bots:get", "local-db:bots:dm-thread:list", "local-db:bots:dm-thread:ensure", "local-db:bots:autonomy:glance", "maker:bot-delegations:list", "maker:bot-delegation:cancel", "maker:bot-direct-message-thread:get", "maker:memory:get", "maker:memory:get-settings", "maker:list-desktop-commands", "maker:list-agent-commands", "maker:list-agent-skills", "maker:list-customizations", "maker:scan-at-resources", "ghosts:composer-list", "maker:plugins:list", "maker:plugins:get-state", "fs:resolve-path", "fs:resolve-path-batch", "fs:list-dir", "fs:stat-path", "fs:mkdir-p", "file-browser:remote-op", "git-review:remote-op", "text-file:read-preview", "learn:start", "learn:list-runs", "learn:get-proposal-diff", "learn:apply", "learn:discard", "learn:cancel", "desktop-cmd:run", "worktree:detect-cwd", "worktree:list-branches", "worktree:list-sparse-profiles", "worktree:checkout", "worktree:branch-sync-status", "worktree:sync-branch", "worktree:suggest-name", "worktree:create", "worktree:discard-precreated", "worktree:cancel-precreated", "worktree:removal-preview", "worktree:restore-status", "worktree:restore-for-session", nn, rn];
+var ln = ["maker:create-session", be, "maker:close-session", "maker:abort-session", "maker:send", "maker:mcp-apps:v1", "maker:answer-plugin-call:v1", ye, "maker:steer", "maker:session:prewarm", "maker:list-active", "maker:any-session-in-turn", "maker:session-in-turn", "maker:review:start", Zt, "maker:input:get-projection", "maker:input:enqueue", "maker:input:compact", "maker:compact-session", "maker:input:steer", "maker:input:stop", "maker:input:resume", "maker:images:retry", "maker:input:retry-last-error", "maker:input:clear-error", "maker:input:cancel-usage-limit-wait", "maker:input:remove", "maker:input:update-text", "maker:input:update-content", "maker:input:move", "maker:input:set-expanded", "maker:input:set-interaction-lock", "maker:input:set-edit-lock", "maker:input:set-hold", "maker:input:clear-session", "maker:persist-turn-error-deferred", "maker:resolve-interaction", "maker:get-pending-interactions", "maker:set-model", "maker:switch-session-agent", "maker:get-session-agent-switch-intent", "maker:set-effort", "maker:set-permission-mode", "maker:set-fast-mode", "maker:set-thinking-enabled", "maker:set-plan-mode", "maker:set-context-window-budget", "maker:get-context-window-bounds", "maker:model-context-limit:get", "maker:set-extra-dirs", "maker:set-writable-dirs", "maker:get-session-tree", "maker:navigate-session-tree", "maker:set-session-model-pref", "model-groups:get", "model-groups:resolve", "model-groups:commit", "model-groups:bind-session", "model-groups:unbind-session", "model-groups:get-session-binding", "model-groups:switch-offer", "model-groups:route-note", "maker:get-capabilities", "maker:list-available-agents", "maker:list-plugin-engines", "maker:refresh-plugin-engines", "maker:get-plugin-engine-usage", "maker:get-new-maker-defaults", xe, Le, J, "maker:model-favorites:get", "maker:model-favorites:apply", "maker:worker-roles:get", "maker:worker-roles:apply", "maker:worker-permission-preference", "maker:apply-new-maker-draft-pref", "maker:apply-new-maker-worktree-pref", "maker:get-new-maker-worktree-branch-pref", "maker:apply-new-maker-worktree-branch-pref", "sidebar-settings:get-project-order", "sidebar-settings:apply-project-order", "sidebar-settings:get-project-aliases", "sidebar-settings:set-project-info", "sidebar-settings:list-project-imports", "sidebar-settings:cancel-project-import", "sidebar-settings:dismiss-project-import", "sidebar-settings:get-project-icon-image", "sidebar-settings:get-project-auto-icon", "maker:provider:list", "maker:provider:models-auto-refresh", "maker:provider-share:received-catalogs", "maker:model-catalog:read", "maker:git-safety:get", "git-context:get-for-session", "git-context:pr-refs:list", "git-context:pr-refs:list-all", "git-context:pr-refs:manage", "git-context:pr-status", "git-context:mr-status", "git-context:github-read", ...Ze, "maker:settings:navigate", "local-db:sessions:list", "local-db:task-tags:execute", "local-db:sessions:get", Z, "local-db:sessions:get-many", "local-db:conversations:search", Yt, Xt, "local-db:messages:list", "local-db:messages:view", "local-db:messages:work-details", "local-db:messages:view-intent", "local-db:messages:around", "local-db:messages:around-client-id", "local-db:messages:nav-index", "local-db:messages:estimatedSessionValue", "local-db:recent-workdirs:list", "local-db:project-aliases:list", "local-db:recent-workdirs:remove", "local-db:sessions:patch-meta", "local-db:sessions:project-archive", "local-db:sessions:discard-unused", "local-db:sessions:interrupted-pending", "local-db:sessions:ack-interrupted", "local-db:messages:dismiss-error", "maker:message:delete", tt, jt, Jt, D, ae, le, ce, Q, ee, Fe, te, ne, re, L, oe, en, tn, on, sn, an, ie, V];
+var cn = ["maker:schedule:list", "maker:schedule:get", "maker:schedule:create", "maker:schedule:update", "maker:schedule:delete", "maker:schedule:pause", "maker:schedule:resume", "maker:schedule:run-now", "maker:schedule:list-runs", "maker:schedule:list-sidebar-index-runs", "maker:schedule:list-cost-summaries", "maker:schedule:delete-run", "maker:schedule:get-runtime-state", "maker:schedule:get-inflight-count", "maker:schedule:get-unread-count", "maker:schedule:mark-run-read", "maker:schedule:mark-all-runs-read", "maker:schedule:mark-schedule-runs-read", "maker:schedule:list-templates", "maker:schedule:create-from-template", "maker:schedule:script-capability-status", "maker:schedule:webhook-status", "maker:schedule:webhook-receiver", "maker:schedule:webhook-account", "maker:schedule:webhook-release", "maker:schedule:webhook-restore", "notification:clear-session-attention", "notification:mark-session-unread", Qe, "agent-island:completion-action", "maker:project-automation:reconcile", "maker:project-automation:pending-imports", "maker:project-automation:list-consents", "maker:project-automation:revoke-consent", "maker:project-automation:upsert-schedule", "maker:project-automation:remove-schedule", "maker:worker:create", "maker:worker:project-context", "maker:worker:dispatch-ui-assignment", "maker:worker:list", "maker:worker:switch-focus", "maker:worker:idle", "maker:worker:acknowledge-done", "maker:worker:archive", "maker:worker:update", "maker:team:end", "maker:session:enable-orca", "maker:session:disable-orca", "maker:mark-orca-role", "maker:collaboration-settings:get", "local-db:orca-workflows:get-by-lead", "local-db:orca-workflows:get-by-worker-session", "local-db:orca-workflows:list-workers-by-lead", He, Ge, qe, q, se, We, Ke, $e, Ue, ze, je, Ye, de, ue, "maker:rewind:preview", "maker:rewind:commit", "maker:turn-change-set:apply", "maker:fork", "maker:side-chat:v1", "maker:side-chat:list:v1", "maker:fork-strip-encrypted", "maker:generate-title", "maker:regenerate-title", "maker:predict-prompt", "maker:get-context-usage", "maker:get-workflow-progress", "maker:background-task:output-tail", "maker:session-background-tasks:list", "maker:session-background-activity", "maker:agent-task:stop", "maker:session-background-tasks:stop", "local-db:subagent-runs:list", "local-db:subagent-runs:detail", "local-db:subagent-runs:transcript", "maker:pi-subagent:control", "maker:goal:set", "maker:goal:clear", "maker:goal:get-status", "maker:goal:pause", "maker:goal:resume", "maker:goal:update", "maker:agent:status", "maker:agent:binary-version", "maker:auth:get-state", "maker:usage:today", "maker:usage:account", "maker:usage:codex-rate-limits", "maker:subscription-accounts", "maker:subscription-pool:quota", "maker:usage:codex-rate-limit-reset", "maker:usage:codex-reset-auto-use", Qt, "maker:usage:claude-subscription", "maker:usage:xai-subscription", "maker:usage:zhipu-coding-plan", "maker:usage:kimi-coding", "maker:usage:opencode-go", "maker:claude-session-route:get", "maker:usage:model-pricing", "maker:usage:device-rows", "maker:api-key:present", "local-db:bots:list", "local-db:bots:get", "local-db:bots:dm-thread:list", "local-db:bots:dm-thread:ensure", "local-db:bots:autonomy:glance", "maker:bot-delegations:list", "maker:bot-delegation:cancel", "maker:bot-direct-message-thread:get", "maker:memory:get", "maker:memory:get-settings", "maker:list-desktop-commands", "maker:list-agent-commands", "maker:list-agent-skills", "maker:list-customizations", "maker:scan-at-resources", "ghosts:composer-list", "maker:plugins:list", "maker:plugins:get-state", "fs:resolve-path", "fs:resolve-path-batch", "fs:list-dir", "fs:stat-path", "fs:mkdir-p", "file-browser:remote-op", "git-review:remote-op", "text-file:read-preview", "learn:start", "learn:list-runs", "learn:get-proposal-diff", "learn:apply", "learn:discard", "learn:cancel", "desktop-cmd:run", "worktree:detect-cwd", "worktree:list-branches", "worktree:list-sparse-profiles", "worktree:checkout", "worktree:branch-sync-status", "worktree:sync-branch", "worktree:suggest-name", "worktree:create", "worktree:discard-precreated", "worktree:cancel-precreated", "worktree:removal-preview", "worktree:restore-status", "worktree:restore-for-session", nn, rn];
 var Re = /* @__PURE__ */ new Set(["maker:shared-task", "device-link:plugin-oauth:v3", "device-link:remote-desktop:v1", me, ...ln, ...cn]);
-var dn = { "maker:review:start": 9e4, "maker:turn-change-set:apply": 9e4, [D]: 3e4, [J]: Me, "device-link:remote-desktop:v1": ge, [me]: 15e3, "desktop-cmd:run": 4e4, "worktree:create": 3e5, "worktree:restore-for-session": 3e5, "maker:create-session": 12e4, [be]: 12e4, "worktree:sync-branch": 9e4, "worktree:discard-precreated": 6e4, "worktree:cancel-precreated": 6e4, "maker:compact-session": 11 * 6e4, "maker:predict-prompt": 45e3, "maker:answer-plugin-call:v1": 5 * 6e4 + 3e4, "maker:worker:dispatch-ui-assignment": 65e3, [ye]: 65e3, [q]: 18e4, [se]: 6e4, [de]: 42e4, [ue]: 42e4, [le]: 6e4, [ce]: 3e5, [Q]: 15e3, [te]: 2e4, [ne]: 3e4, [re]: Fe, "local-db:sessions:list": 12e3, "local-db:sessions:get": 12e3, [Z]: 12e3, "local-db:sessions:get-many": 12e3 };
+var dn = { "maker:review:start": 9e4, "maker:turn-change-set:apply": 9e4, [D]: 3e4, [J]: Me, "device-link:remote-desktop:v1": ge, [me]: 15e3, "desktop-cmd:run": 4e4, "worktree:create": 3e5, "worktree:restore-for-session": 3e5, "maker:create-session": 12e4, [be]: 12e4, "worktree:sync-branch": 9e4, "worktree:discard-precreated": 6e4, "worktree:cancel-precreated": 6e4, "maker:compact-session": 11 * 6e4, "maker:predict-prompt": 45e3, "maker:answer-plugin-call:v1": 5 * 6e4 + 3e4, "maker:worker:dispatch-ui-assignment": 65e3, [ye]: 65e3, [q]: 18e4, [se]: 6e4, [de]: 42e4, [ue]: 42e4, [le]: 6e4, [ce]: 3e5, [Q]: 15e3, [te]: 2e4, [ne]: 3e4, [re]: Ve, "local-db:sessions:list": 12e3, "local-db:sessions:get": 12e3, [Z]: 12e3, "local-db:sessions:get-many": 12e3 };
 var hn = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((e) => `Key${e}`), ..."0123456789".split("").map((e) => `Digit${e}`), ...Array.from({ length: 12 }, (e, n) => `F${n + 1}`), "Enter", "Escape", "Tab", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ControlLeft", "AltLeft", "MetaLeft", "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Semicolon", "Quote", "Backquote", "Comma", "Period", "Slash"];
-var Lo = new Set(hn);
-var Es = 61 * 6e4;
-var ks = 4 * 1024;
+var Mo = new Set(hn);
+var ks = 61 * 6e4;
+var As = 4 * 1024;
 var mn = 12;
 var yn = 4;
 var bn = 2;
-var xs = mn - yn - bn;
-var Us = 30 * 6e4;
-var rt = /* @__PURE__ */ new Set(["maker:provider:changed", "maker:agents:changed", "maker:model-catalog:changed", H]);
-var Fs = 8 * 1024 * 1024;
-var js = /* @__PURE__ */ new Set([...rt, fe, he]);
-var ta = 4 * 1024 * 1024;
-var na = 2 * 1024 * 1024;
+var Ls = mn - yn - bn;
+var Fs = 30 * 6e4;
+var it = /* @__PURE__ */ new Set(["maker:provider:changed", "maker:agents:changed", "maker:model-catalog:changed", H]);
+var Vs = 8 * 1024 * 1024;
+var Ys = /* @__PURE__ */ new Set([...it, fe, he]);
+var na = 4 * 1024 * 1024;
+var ra = 2 * 1024 * 1024;
 var En = 32 * 1024;
 var kn = 128 * 1024;
-var sa = 4 * 1024 * 1024;
+var aa = 4 * 1024 * 1024;
 var An = 16 * 1024 * 1024;
 var Sn = 16 * 1024 * 1024;
 var In = 8 * 1024 * 1024;
-var st = 2e3;
-var at = 5;
-var lt = 8;
+var at = 2e3;
+var lt = 5;
+var ct = 8;
 var _n = 5 * 6e4;
 var vn = 8 * 1024 * 1024;
-var la = vn / 2;
-var ya = 4 * 1024;
-var ba = 4 * 1024 * 1024;
-var Ra = 4 * 1024;
+var ca = vn / 2;
+var ba = 4 * 1024;
+var Ra = 4 * 1024 * 1024;
+var Ea = 4 * 1024;
 var wn = ['"source":"pi"', '"source":"codex"', '"agentKind":"codex"', '"agentKind":"pi"', '"remoteContentTruncated":true', '"mobileToolResultProjected":true', "\\n[remote content truncated]", '"outputOmitted":true', '"inputSummary":"', '"processMedia":[', '{"sessionId":"","patch":{"title":"","status":"archived"}}', '{"sessionId":"","activity":{"status":"idle","isRunning":false,"updatedAt":,"unread":false,"title":"","lastMessagePreview":""}}', '{"sessionId":"","status":"idle"}', '{"sessionId":"","status":"running"}', '{"sessionId":""}', '{"type":"done","data":{"type":"result","subtype":"success","is_error":false,"duration_ms":,"num_turns":,"result":"","stop_reason":"end_turn","total_cost_usd":,"usage":{"input_tokens":,"output_tokens":,"cache_read_input_tokens":,"cache_creation_input_tokens":},"modelUsage":{},"requestUsage":{},"usageSegments":[],"usageSegmentsComplete":true},"source":"claude-code"}', '{"type":"status","data":{"status":"Done","tokenUsage":,"contextTokens":,"contextWindow":,"outputTokens":,"durationMs":,"tokenSpeed":,"generationReliable":false,"generationActive":false,"requestUsage":{"epoch":,"models":[{"model":"claude-","inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreateTokens":}]},"isRunning":false},"source":"claude-code"}', '{"type":"usage","data":{"inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreationTokens":,"contextTokens":,"contextWindow":}}', '{"sessionId":"","message":{"id":"","rowid":,"clientId":"","sessionId":"","role":"tool_result","content":"","toolUseId":"toolu_","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"agentKind":"cc","createdAt":"2026-"}}', '"role":"user"', '"role":"thinking"', '"role":"tool_use","content":{"toolName":"","input":{}}', '"role":"assistant"', '{"type":"tool_result_full","data":{"toolUseId":"toolu_","fullText":""}}', '{"type":"tool_result","data":{"summary":"","toolUseIds":["toolu_"]}}', '{"type":"tool_result","data":{"toolUseId":"toolu_","content":"","isError":false},"source":"claude-code"}', '"toolName":"TodoWrite","input":{"todos":[{"content":"","status":"pending","activeForm":""}]}', '"toolName":"Write","input":{"file_path":"","content":""}', '"toolName":"Edit","input":{"file_path":"","old_string":"","new_string":"","replace_all":false}', '"toolName":"Grep","input":{"pattern":"","path":"","output_mode":"content","-n":true}', '"toolName":"Read","input":{"file_path":""}', '{"type":"tool_use","data":{"toolUseId":"toolu_","toolName":"Bash","input":{"command":"","description":""}},"source":"claude-code"}', '{"type":"status","data":{"status":"Generating...","isRunning":true},"source":"claude-code"}', '{"type":"thinking","data":{"stage":"start","blockId":"thinking-","startedAt":}', '{"type":"thinking","data":{"stage":"final","blockId":"thinking-","text":"","durationMs":}', '{"type":"thinking","data":{"stage":"delta","blockId":"thinking-","text":""},"source":"claude-code"', '{"type":"text","data":{"text":"","isFinal":true},"source":"claude-code"', '{"sessionId":"","events":[{"sessionId":"","event":{"type":"text","data":{"text":"","isFinal":false},"source":"claude-code","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"turnOrigin":{"kind":"user"},"turnAttemptToken":},"persistId":""}]}'];
-var ct = wn.join("");
-if (!/^[\x20-\x7e]*$/.test(ct)) throw new Error("PUSH_TRANSFER_DICTIONARY_V1 must be printable ASCII");
-var Ta = 512 * 1024;
+var dt = wn.join("");
+if (!/^[\x20-\x7e]*$/.test(dt)) throw new Error("PUSH_TRANSFER_DICTIONARY_V1 must be printable ASCII");
+var wa = 512 * 1024;
 var Cn = 4 * 1024 * 1024;
 var ke = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 var K = Uint8Array.from(ke, (e) => e.charCodeAt(0));
-var ht = new Int16Array(128).fill(-1);
-for (let e = 0; e < ke.length; e++) ht[ke.charCodeAt(e)] = e;
-var pt = typeof TextEncoder < "u" ? new TextEncoder() : null;
-var ft = 12288;
+var gt = new Int16Array(128).fill(-1);
+for (let e = 0; e < ke.length; e++) gt[ke.charCodeAt(e)] = e;
+var ft = typeof TextEncoder < "u" ? new TextEncoder() : null;
+var ht = 12288;
 function Ae(e) {
   let n = e.length;
   if (n === 0) return "";
   let l = [], t = [];
-  for (let s = 0; s < n; s += ft) {
-    let u = Math.min(n, s + ft);
+  for (let s = 0; s < n; s += ht) {
+    let u = Math.min(n, s + ht);
     t.length = 0;
     for (let i = s; i < u; i += 3) {
       let c = e[i], I = i + 1 < u, _ = i + 2 < u, m = I ? e[i + 1] : 0, O = _ ? e[i + 2] : 0;
@@ -178,18 +178,18 @@ function Ae(e) {
   }
   return l.length === 1 ? l[0] : l.join("");
 }
-function gt(e) {
+function mt(e) {
   if (e.length % 4 === 1) return null;
   let n = new Uint8Array(Math.floor(e.length * 3 / 4)), l = 0, t = 0, s = 0;
   for (let u = 0; u < e.length; u++) {
-    let i = e.charCodeAt(u), c = i < 128 ? ht[i] : -1;
+    let i = e.charCodeAt(u), c = i < 128 ? gt[i] : -1;
     if (c < 0) return null;
     t = t << 6 | c, l += 6, l >= 8 && (l -= 8, n[s++] = t >> l & 255);
   }
   return (t & (1 << l) - 1) !== 0 ? null : n;
 }
 function Se(e) {
-  if (pt) return pt.encode(e);
+  if (ft) return ft.encode(e);
   let n = [];
   for (let l = 0; l < e.length; l++) {
     let t = e.charCodeAt(l);
@@ -202,49 +202,51 @@ function Se(e) {
   return Uint8Array.from(n);
 }
 var Mn = 128 * 1024;
-var ud = 2 * 6e4;
-var pd = 10 * 6e4;
+var pd = 2 * 6e4;
 var fd = 10 * 6e4;
-var hd = 512 * 1024;
-var gd = 128 * 1024;
-var md = 64 * 1024;
+var hd = 10 * 6e4;
+var gd = 512 * 1024;
+var md = 128 * 1024;
 var yd = 64 * 1024;
-var bd = 256 * 1024;
-var Rd = 16 * 1024;
-var Ed = 16 * 1024 * 1024;
-var kd = { reconnectBaseMs: 1e3, reconnectMaxMs: 3e4, reconnectStableResetMs: 1e4, pingIntervalMs: 2e4, pongMissLimit: 3, requestTimeoutMs: 3e4, getTokenTimeoutMs: 15e3, handshakeTimeoutMs: 15e3, transportRetryIntervalMs: st, transportMaxRetryAttempts: at, transportRetryPassBudget: lt, presenceRetryIntervalMs: 500, stalledLinkPendingMaxAgeMs: 6e4, congestionBackoffBaseMs: 5e3, congestionBackoffMaxMs: 3e4, congestionStableResetMs: 15 * 6e4, duplicateIdentityCooldownBaseMs: 5e3, duplicateIdentityCooldownMaxMs: 6e4, duplicateIdentityStreakResetMs: 5 * 6e4 };
+var bd = 64 * 1024;
+var Rd = 256 * 1024;
+var Ed = 16 * 1024;
+var kd = 16 * 1024 * 1024;
+var Ad = { reconnectBaseMs: 1e3, reconnectMaxMs: 3e4, reconnectStableResetMs: 1e4, pingIntervalMs: 2e4, pongMissLimit: 3, requestTimeoutMs: 3e4, getTokenTimeoutMs: 15e3, handshakeTimeoutMs: 15e3, transportRetryIntervalMs: at, transportMaxRetryAttempts: lt, transportRetryPassBudget: ct, presenceRetryIntervalMs: 500, stalledLinkPendingMaxAgeMs: 6e4, congestionBackoffBaseMs: 5e3, congestionBackoffMaxMs: 3e4, congestionStableResetMs: 15 * 6e4, duplicateIdentityCooldownBaseMs: 5e3, duplicateIdentityCooldownMaxMs: 6e4, duplicateIdentityStreakResetMs: 5 * 6e4 };
 var qn = /* @__PURE__ */ new Set(["DESKTOP_VIDEO_BUSY", "DESKTOP_VIDEO_STOPPED", "DESKTOP_VIDEO_UNAVAILABLE"]);
-var Gd = /* @__PURE__ */ new Set([...qn, "DESKTOP_VIDEO_TIMEOUT", "DESKTOP_CAPTURE_PENDING", "DESKTOP_AUDIO_UNAVAILABLE", "DESKTOP_SCREEN_PERMISSION_REQUIRED", "DESKTOP_LOCK_SCREEN_SERVICE_REQUIRED", "DESKTOP_DISPLAY_MISSING", "DESKTOP_LEASE_EXPIRED", "DESKTOP_DISABLED", "DESKTOP_STOPPED", "DESKTOP_BUSY", "DESKTOP_UNAVAILABLE", "INVOKE_TIMEOUT", "NOT_CONNECTED", "DEVICE_OFFLINE"]);
-var bu = 32 * 1024;
-var Au = 64 * 1024;
-var Bu = 5 * 6e4;
-var Uu = 30 * 6e4;
+var $d = /* @__PURE__ */ new Set([...qn, "DESKTOP_VIDEO_TIMEOUT", "DESKTOP_CAPTURE_PENDING", "DESKTOP_AUDIO_UNAVAILABLE", "DESKTOP_SCREEN_PERMISSION_REQUIRED", "DESKTOP_LOCK_SCREEN_SERVICE_REQUIRED", "DESKTOP_DISPLAY_MISSING", "DESKTOP_LEASE_EXPIRED", "DESKTOP_DISABLED", "DESKTOP_STOPPED", "DESKTOP_BUSY", "DESKTOP_UNAVAILABLE", "INVOKE_TIMEOUT", "NOT_CONNECTED", "DEVICE_OFFLINE"]);
+var Wn = 4;
+var Ru = 32 * 1024;
+var Eu = [{ bytes: 64 * 1024, limit: 1 }, { bytes: 128 * 1024, limit: 2 }, { bytes: Be, limit: Wn }];
+var Iu = 64 * 1024;
 var Fu = 5 * 6e4;
-var Qu = 1440 * 6e4;
-var Ip = 600 * 1e3;
-var _p = 45 * 1e3;
-var vp = 12 * 1e3;
-var wp = 64 * 1024 * 1024;
-var Pp = 48 * 1024;
-var Mp = 5 * 6e4;
-var sf = 32 * 1024 * 1024;
+var Vu = 30 * 6e4;
+var Hu = 5 * 6e4;
+var tp = 1440 * 6e4;
+var vp = 600 * 1e3;
+var Tp = 45 * 1e3;
+var wp = 12 * 1e3;
+var Cp = 64 * 1024 * 1024;
+var Dp = 48 * 1024;
+var Up = 5 * 6e4;
+var lf = 32 * 1024 * 1024;
 function G(e) {
-  let n = gt(e);
+  let n = mt(e);
   if (n === null) throw new Error("INVALID_BASE64URL");
   return n;
 }
 var $ = Ae;
-var mt;
-var yt = null;
-var bt;
-var Rt = null;
+var yt;
+var bt = null;
+var Rt;
+var Et = null;
 var Ie = (e) => {
   let n = globalThis.TextEncoder;
-  return typeof n == "function" ? (n !== mt && (mt = n, yt = new n()), yt.encode(e)) : Se(e);
+  return typeof n == "function" ? (n !== yt && (yt = n, bt = new n()), bt.encode(e)) : Se(e);
 };
 function _e(e) {
   let n = globalThis.TextDecoder;
-  if (typeof n == "function") return n !== bt && (bt = n, Rt = new n("utf-8", { fatal: true })), Rt.decode(e);
+  if (typeof n == "function") return n !== Rt && (Rt = n, Et = new n("utf-8", { fatal: true })), Et.decode(e);
   let l = [], t = [], s = (u) => {
     let i = e[u];
     if (i === void 0 || (i & 192) !== 128) throw new Error("INVALID_UTF8");
@@ -264,13 +266,13 @@ function _e(e) {
   }
   return t.length && l.push(String.fromCharCode(...t)), l.join("");
 }
-function bg(e, n, l, t) {
+function Eg(e, n, l, t) {
   let s = t(), i = { identity: n({ op: "identity" }), random: async () => n({ op: "random" }), sign: async (d) => n({ op: "sign", text: d }) }, c = { ed25519Verify: (d, y, w) => n({ op: "verify", key: $(d), text: _e(y), signature: $(w) }) === true }, I = (d) => JSON.stringify(["cindy-agent-net-lan/2", d.network, d.device, d.key, d.port, d.at, d.nonce]);
-  function _(d, y, w, Et = () => y) {
+  function _(d, y, w, kt = () => y) {
     let b = false, ve = false, N, z, Te, P = /* @__PURE__ */ new Map();
     async function we() {
       w();
-      let f = Et();
+      let f = kt();
       if (f.identity.signingKey !== y.identity.signingKey || f.identity.transportKey !== y.identity.transportKey) throw new Error("AGENT_NET_IDENTITY_CHANGED");
       let R = { v: 2, network: d.networkId, device: y.identity.deviceId, key: y.identity.transportKey, port: d.port, at: Date.now(), nonce: (await f.random()).slice(0, 16) }, E = { ...R, signature: await f.sign(I(R)) };
       w();
@@ -979,6 +981,7 @@ var REMOTE_DESKTOP_NETWORK = {
   disconnectedMs: 5e3,
   answerMs: REMOTE_DESKTOP_INVOKE_MS + 2e3,
   connectMs: 15e3,
+  autoDirectConnectMs: 6e3,
   legacyGatherMs: 5e3,
   stableMs: 3e4,
   retryMs: [1e3, 3e3, 8e3]
@@ -2294,7 +2297,13 @@ var DIAGNOSTIC_OFFER_CODES = /* @__PURE__ */ new Set([
 ]);
 
 // ../../packages/device-link/src/fileTransferPolicy.ts
+var FILE_PEER_STREAM_READS_DIRECT = 4;
 var FILE_PEER_MIN_BYTES_PER_SECOND = 32 * 1024;
+var STREAM_STEPS = [
+  { bytes: 64 * 1024, limit: 1 },
+  { bytes: 128 * 1024, limit: 2 },
+  { bytes: FILE_PEER_WRITE_BATCH_BYTES, limit: FILE_PEER_STREAM_READS_DIRECT }
+];
 
 // ../../packages/device-link/src/fileAccess.ts
 var FILE_INLINE_MAX_BYTES = 64 * 1024;
@@ -2602,6 +2611,74 @@ async function directAttachment(socket, device, bytes, metadata, invoke, current
     if (connection) void call({ action: "close", connection }, cleanup).catch(() => {
     });
   }
+}
+
+// native/portable/directReadWatch.ts
+var READ_STALL_WINDOW_MS = 4e3;
+var WATCHED_READ_CHANNELS = /* @__PURE__ */ new Set([
+  "local-db:sessions:list",
+  "local-db:sessions:get",
+  "local-db:messages:view",
+  "maker:model-catalog:read",
+  "maker:remote-resources:list",
+  "maker:session-background-activity",
+  "git-context:pr-status",
+  "git-context:mr-status"
+]);
+function createDirectReadWatch(pathTo, directStalled) {
+  const peers = /* @__PURE__ */ new Map();
+  const watchRead = (deviceId, channel) => {
+    if (!WATCHED_READ_CHANNELS.has(channel)) return;
+    let watch = peers.get(deviceId);
+    if (!watch) {
+      watch = { pending: /* @__PURE__ */ new Map() };
+      peers.set(deviceId, watch);
+    }
+    const state = watch;
+    const pending = state.pending;
+    const requests = pending.get(channel) ?? /* @__PURE__ */ new Set();
+    const request = { startedAt: performance.now() };
+    requests.add(request);
+    pending.set(channel, requests);
+    const arm = (reported = false, delayMs = READ_STALL_WINDOW_MS) => {
+      if (pending.size < 2 || state.timer !== void 0) return;
+      const path = pathTo(deviceId);
+      const armedAt = performance.now();
+      state.timer = setTimeout(() => {
+        state.timer = void 0;
+        const now2 = performance.now();
+        if (path !== pathTo(deviceId) || now2 - armedAt >= READ_STALL_WINDOW_MS * 2) {
+          arm();
+          return;
+        }
+        if (path === "direct" && !reported) {
+          const oldest = Array.from(pending.values(), (reads) => reads.values().next().value.startedAt).sort((a2, b) => a2 - b);
+          const overlapMs = now2 - oldest[1];
+          if (overlapMs < READ_STALL_WINDOW_MS) {
+            arm(false, Math.ceil(READ_STALL_WINDOW_MS - overlapMs));
+            return;
+          }
+          directStalled(deviceId);
+          reported = true;
+        }
+        if (peers.get(deviceId) === state) arm(pathTo(deviceId) === path && reported);
+      }, delayMs);
+    };
+    arm();
+    return () => {
+      if (peers.get(deviceId) !== state || !requests.delete(request)) return;
+      if (!requests.size) pending.delete(channel);
+      if (pending.size >= 2) return;
+      clearTimeout(state.timer);
+      state.timer = void 0;
+      if (!pending.size) peers.delete(deviceId);
+    };
+  };
+  const clear = () => {
+    for (const watch of peers.values()) clearTimeout(watch.timer);
+    peers.clear();
+  };
+  return { watchRead, clear };
 }
 
 // ../../packages/agent-net-protocol/src/sharingOrigins.ts
@@ -3608,10 +3685,12 @@ var SessionLanes = class {
         if (this.options.onInlineResult && state.length >= INLINE_RESULT_PREFIX_BYTES && state.length - bytes.length < INLINE_RESULT_PREFIX_BYTES) {
           const prefix2 = decoder.decode(peek(state, INLINE_RESULT_PREFIX_BYTES).subarray(4));
           const id = /^\{"m":\{"t":"result","id":"([^"\\]+)",/.exec(prefix2)?.[1];
-          if (id) this.options.onInlineResult(id);
+          state.inlineResultId = id;
         }
+        if (state.inlineResultId && bytes.length) this.options.onInlineResult?.(state.inlineResultId, false);
         break;
       }
+      state.inlineResultId = void 0;
       const body = take(state, 4 + length).subarray(4);
       let frame;
       try {
@@ -3631,7 +3710,7 @@ var SessionLanes = class {
       if (frame.z && !this.expectBody(frame)) return;
       if (frame.c === "result" && !frame.z) {
         const message = frame.m;
-        if (message?.t === "result" && typeof message.id === "string") this.options.onInlineResult?.(message.id);
+        if (message?.t === "result" && typeof message.id === "string") this.options.onInlineResult?.(message.id, true);
       }
       state.queue.push({ frame, bytes: length });
       this.heldBytes += length;
@@ -3868,7 +3947,10 @@ var SessionPeer = class {
       onError: (error) => this.dispose(error.message),
       ...openBody ? { openBody } : {},
       onProgress: (id, received, total) => this.progress(id, received >= total),
-      onInlineResult: (id) => this.resultStarted(id)
+      onInlineResult: (id, complete) => {
+        this.resultStarted(id);
+        this.reportResultProgress(id, complete);
+      }
     });
     options.wire.onData((lane, bytes) => {
       this.receivedAt = performance.now();
@@ -3946,7 +4028,14 @@ var SessionPeer = class {
         options.onSettled?.(result);
         done(result);
       };
-      const entry = { resolve, timer: null, written: false, sentAt: now2, onResultStarted: options.onResultStarted };
+      const entry = {
+        resolve,
+        timer: null,
+        written: false,
+        sentAt: now2,
+        onResultStarted: options.onResultStarted,
+        onResultProgress: options.onResultProgress
+      };
       const timeoutMs = options.timeoutMs;
       if (timeoutMs !== void 0) {
         entry.timer = setTimeout(() => this.expire(id, entry, `no result within ${timeoutMs}ms`), timeoutMs);
@@ -4008,12 +4097,24 @@ var SessionPeer = class {
       if (this.pending.get(id) === entry) notify();
     });
   }
+  reportResultProgress(id, complete, entry = this.pending.get(id)) {
+    if (!entry?.onResultProgress) return;
+    const now2 = performance.now();
+    if (!complete && entry.progressNotifiedAt !== void 0 && now2 - entry.progressNotifiedAt < 500) return;
+    entry.progressNotifiedAt = now2;
+    const notify = entry.onResultProgress;
+    if (complete) entry.onResultProgress = void 0;
+    queueMicrotask(() => {
+      if (this.pending.get(id) === entry) notify(complete);
+    });
+  }
   progress(id, complete) {
     const entry = this.pending.get(id);
     if (!entry) return;
     const first = entry.progressAt === void 0;
     entry.progressAt = performance.now();
     entry.complete || (entry.complete = complete);
+    this.reportResultProgress(id, complete, entry);
     if (!first) return;
     this.resultStarted(id, entry);
     if (!entry.timer) return;
@@ -4299,6 +4400,8 @@ var AgentNetSocket = class extends SocketEvents {
     __publicField(this, "lastLinkOpens", /* @__PURE__ */ new Map());
     __publicField(this, "connections", 0);
     __publicField(this, "closed", false);
+    __publicField(this, "recoveryCheck");
+    __publicField(this, "hadConnectedPeer", false);
     __publicField(this, "ready", false);
     __publicField(this, "arriving", true);
     __publicField(this, "localHello", null);
@@ -4403,6 +4506,7 @@ var AgentNetSocket = class extends SocketEvents {
           socket.lan?.updatePort?.(port);
           options.onUdpRebound?.(reason);
         },
+        onFatal: () => socket.close(1006),
         onIncoming: (channel) => socket.adopt(channel, false)
       });
       if (socket.closed) {
@@ -4606,6 +4710,7 @@ var AgentNetSocket = class extends SocketEvents {
     const old = this.uplink;
     this.uplink = null;
     this.lastRelayConnectMs = null;
+    this.clearRecoveryCheck();
     old?.close();
     if (this.ready) this.acknowledgeHello(false);
     if (this.reconnect) {
@@ -4941,6 +5046,7 @@ var AgentNetSocket = class extends SocketEvents {
     }
     if (live) this.options.onDirectory?.([...next.values()]);
     this.dialRoster();
+    this.syncRecoveryCheck();
   }
   supersedes(a2, b) {
     if (a2.deviceId === this.deviceId || b.deviceId === this.deviceId) return a2.deviceId === this.deviceId;
@@ -5001,12 +5107,51 @@ var AgentNetSocket = class extends SocketEvents {
   memberAccepted(deviceId) {
     return !this.peerRule.refused.has(deviceId) && (this.peerRule.allowed === null || this.peerRule.allowed.has(deviceId));
   }
+  hasRecoverableOnlinePeer() {
+    for (const [id, view] of this.roster) {
+      if (view.online && !this.isSelfPeer(id) && this.authorized(id)) return true;
+    }
+    return false;
+  }
+  clearRecoveryCheck() {
+    if (!this.recoveryCheck) return;
+    clearTimeout(this.recoveryCheck);
+    this.recoveryCheck = void 0;
+  }
+  syncRecoveryCheck() {
+    if (this.closed || !this.ready || !this.uplink || !this.hadConnectedPeer || this.peers.size > 0 || !this.hasRecoverableOnlinePeer()) {
+      this.clearRecoveryCheck();
+      return;
+    }
+    if (this.recoveryCheck) return;
+    this.recoveryCheck = setTimeout(() => {
+      this.recoveryCheck = void 0;
+      if (this.closed || !this.ready || !this.uplink || !this.hadConnectedPeer || this.peers.size > 0) return;
+      if (this.hasRecoverableOnlinePeer()) this.close(1006);
+    }, REDIAL_MAX_MS);
+    unrefTimer(this.recoveryCheck);
+  }
+  recoverPeerPaths() {
+    if (!this.ready || !this.uplink || this.closed) return;
+    for (const [id, timer] of this.redials) {
+      if (this.peers.has(id) || this.dialing.has(id) || !this.roster.get(id)?.online || !this.authorized(id)) continue;
+      clearTimeout(timer);
+      this.redials.delete(id);
+      this.redialSteps.delete(id);
+      void this.dial(id).catch(() => this.scheduleRedial(id));
+    }
+    this.syncRecoveryCheck();
+  }
   networkChanged(options) {
     if (this.closed) return;
     this.options.client.resetMediaRoutes?.();
     this.transport?.networkChanged?.(options);
     if (!this.uplink) this.reconnectRelayNow(false);
-    else this.uplink.probeRelay?.();
+    else {
+      this.uplink.probeRelay?.();
+      this.recoverPeerPaths();
+      void this.refreshDirectory().catch(() => void 0);
+    }
   }
   refreshLocalCandidates() {
     if (!this.closed) this.transport?.refreshLocalCandidates?.();
@@ -5041,6 +5186,7 @@ var AgentNetSocket = class extends SocketEvents {
     if (old) {
       this.uplink = null;
       this.lastRelayConnectMs = null;
+      this.clearRecoveryCheck();
       old.close();
       if (this.ready) this.acknowledgeHello(false);
     }
@@ -5079,6 +5225,7 @@ var AgentNetSocket = class extends SocketEvents {
     if (old) {
       this.uplink = null;
       this.lastRelayConnectMs = null;
+      this.clearRecoveryCheck();
       old.close();
       if (this.ready) this.acknowledgeHello(false);
     }
@@ -5115,6 +5262,7 @@ var AgentNetSocket = class extends SocketEvents {
     this.transport?.admissionChanged?.();
     this.dropUnauthorizedPeers();
     this.dialRoster();
+    this.syncRecoveryCheck();
   }
   sanitizeRelayError(error) {
     const code = error?.code;
@@ -5175,6 +5323,7 @@ var AgentNetSocket = class extends SocketEvents {
       }
       this.openingRelay = null;
       this.uplink = uplink;
+      this.clearRecoveryCheck();
       this.lastRelayConnectMs = Math.max(0, Math.round(performance.now() - connectStartedAt));
       this.initialDialFailures.clear();
       this.pendingInitialRetryPeers.clear();
@@ -5188,7 +5337,10 @@ var AgentNetSocket = class extends SocketEvents {
       }
       this.updateDirectory(uplink.devices, true, uplink.delegations ?? []);
       this.options.onDelegationRequests?.(uplink.delegationRequests ?? []);
-      uplink.onDatagram((id, data) => this.receive(id, data));
+      this.recoverPeerPaths();
+      uplink.onDatagram((id, data) => {
+        if (this.uplink === uplink) this.receive(id, data);
+      });
       uplink.on("directory", () => {
         if (this.closed || this.uplink !== uplink) return;
         this.updateDirectory(uplink.devices, true, uplink.delegations ?? []);
@@ -5198,6 +5350,7 @@ var AgentNetSocket = class extends SocketEvents {
         if (this.uplink !== uplink || this.closed) return;
         this.uplink = null;
         this.lastRelayConnectMs = null;
+        this.clearRecoveryCheck();
         if (Date.now() - connectedAt >= RELAY_STABLE_MS) this.retryMs = 500;
         this.options.onRelayClosed?.(code, serverReason, localReason);
         if ([4410, 4401, 4403].includes(code)) {
@@ -5321,6 +5474,7 @@ var AgentNetSocket = class extends SocketEvents {
           if (!this.openingRelay && !this.peers.has(id) && !this.roster.get(id)?.online) this.presence(id, false);
         });
       }
+      this.syncRecoveryCheck();
       return;
     }
     if (frame.kind === "ping") {
@@ -5500,6 +5654,7 @@ var AgentNetSocket = class extends SocketEvents {
       }
       if (this.peers.get(deviceId) === peer) {
         this.peers.delete(deviceId);
+        this.syncRecoveryCheck();
         this.initialDialFailures.set(deviceId, INITIAL_ONLINE_DIAL_OFFLINE_AFTER_FAILURES);
         this.pendingInitialRetryPeers.delete(deviceId);
         this.presence(deviceId, false);
@@ -5584,9 +5739,12 @@ var AgentNetSocket = class extends SocketEvents {
       this.options.onPathChanged?.(deviceId, null);
       if (performance.now() - peer.since >= REDIAL_MAX_MS) this.redialSteps.delete(deviceId);
       this.scheduleRedial(deviceId);
+      this.syncRecoveryCheck();
     });
     if (!retired && !closed) {
       this.peers.set(deviceId, peer);
+      this.hadConnectedPeer = true;
+      this.clearRecoveryCheck();
       if (previous) {
         previous.channel.close();
         this.trackDrainingChannel(previous.channel);
@@ -5892,6 +6050,7 @@ var AgentNetSocket = class extends SocketEvents {
     if (this.closed) return;
     this.closed = true;
     this.generation++;
+    this.clearRecoveryCheck();
     clearTimeout(this.openTimer);
     for (const timer of this.drainingChannels.values()) clearTimeout(timer);
     this.notificationAbort.abort();
@@ -7639,7 +7798,18 @@ var PathRouter = class {
     const now2 = this.now();
     const active = this.port.path();
     const pick = (path, shown) => this.bestIdleRtt(path, now2) ?? (path === active && this.busy ? null : shown);
-    return { directRttMs: pick("direct", metrics.directRttMs), relayRttMs: pick("relay", metrics.relayRttMs) };
+    const directRttMs = pick("direct", metrics.directRttMs);
+    const relayRttMs = pick("relay", metrics.relayRttMs);
+    if (!this.busy && metrics.directRttMs !== null && metrics.relayRttMs !== null) {
+      const current = decideAutoPreferRelay({
+        currentPreferRelay: this.autoPreferRelay,
+        directRttMs: metrics.directRttMs,
+        relayRttMs: metrics.relayRttMs,
+        msSinceLastSwitch: Infinity
+      });
+      if (current === this.autoPreferRelay) return metrics;
+    }
+    return { directRttMs, relayRttMs };
   }
   pathMetrics(mode) {
     const now2 = this.now();
@@ -7717,6 +7887,11 @@ var PathRouter = class {
     this.measuredDirectRttMs = null;
     this.measuredDirectAt = 0;
     this.samples.direct = [];
+    this.measuredRelayRttMs = null;
+    this.measuredRelayAt = 0;
+    this.samples.relay = [];
+    this.trafficMark = null;
+    this.busy = false;
     this.autoDecided = false;
     this.pendingAutoFlip = null;
     this.pendingPeerReleaseSince = null;
@@ -9669,7 +9844,7 @@ var NativeTransport = class _NativeTransport {
         }
       } catch {
         this.polling = false;
-        await this.close();
+        this.fail("poll");
         return;
       }
       this.polling = false;
@@ -9817,8 +9992,20 @@ var NativeTransport = class _NativeTransport {
       }
     }).catch(() => {
       this.resting = false;
-      if (!this.closed) void this.close();
+      this.fail("idle read");
     });
+  }
+  fail(stage) {
+    if (this.closed) return;
+    try {
+      this.options.onLog?.("warn", `agent-net native transport failed during ${stage}; closing transport`);
+    } catch {
+    }
+    try {
+      this.options.onFatal?.();
+    } catch {
+    }
+    void this.close().catch(() => void 0);
   }
   kickRest() {
     if (this.engine.kick) {
@@ -11269,7 +11456,7 @@ async function connect(configText, host) {
       },
       onRelayConnected: () => host.relayConnected?.(),
       bindings: {
-        createDiscovery: (options) => bg(options, command, guard, host.createLan),
+        createDiscovery: (options) => Eg(options, command, guard, host.createLan),
         verifyCertificate,
         // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
         // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.
@@ -11299,10 +11486,18 @@ async function connect(configText, host) {
         }
       }
     });
+    const directReads = createDirectReadWatch(
+      (deviceId) => socket.pathTo(deviceId),
+      (deviceId) => socket.directStalled(deviceId)
+    );
     socket.on("message", (event) => host.message(typeof event === "string" ? event : event.toString()));
-    socket.on("close", (code) => host.close(code || 1006));
+    socket.on("close", (code) => {
+      directReads.clear();
+      host.close(code || 1006);
+    });
     socket.on("error", () => host.error());
     return {
+      watchRead: directReads.watchRead,
       send(text2, beforeSend) {
         guard();
         if (!beforeSend) return socket.send(text2);
@@ -11390,6 +11585,7 @@ async function connect(configText, host) {
       },
       close() {
         if (closed) return;
+        directReads.clear();
         socket.close();
         sockets.forEach((wire) => wire.close());
         sockets.clear();
