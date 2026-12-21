@@ -3,6 +3,7 @@ import { DlError } from './DlProtocol';
 
 const MAX_ACTIVE = 12;
 const MAX_BACKGROUND_ACTIVE = 4;
+const DETAIL_RESERVE_DELAY_MS = 250;
 const MAX_QUEUED = 128;
 const MAX_BACKGROUND_QUEUED = 96;
 
@@ -50,6 +51,8 @@ class InvokeJob {
   peerId: string = '';
   background: boolean = false;
   interactive: boolean = false;
+  latestTask: string = '';
+  detailSince: number = -1;
   start: () => void = () => {};
   cancel: (error: DlError) => void = (_error: DlError) => {};
 }
@@ -59,6 +62,7 @@ class PeerQueue {
   interactive: number = 0;
   background: number = 0;
   jobs: InvokeJob[] = [];
+  running: Set<InvokeJob> = new Set();
 }
 
 export class InvokeScheduler {
@@ -75,7 +79,7 @@ export class InvokeScheduler {
   }
 
   run<T>(peerId: string, background: boolean, waitMs: number, run: () => Promise<T>, interactive: boolean = false,
-    signal?: InvokeSignal): Promise<T> {
+    signal?: InvokeSignal, channel: string = '', args: Object[] = []): Promise<T> {
     if (signal?.aborted) return Promise.reject(invokeCancelled(signal));
     const deviceId = invokePhysicalPeerId(peerId);
     let peer = this.peers.get(deviceId);
@@ -91,14 +95,26 @@ export class InvokeScheduler {
       const queuedAt = this.now();
       const job = new InvokeJob();
       let timer: number = -1;
+      let detailTimer: number = -1;
       job.peerId = peerId;
       job.background = background;
       job.interactive = interactive;
+      if (!background && !interactive) {
+        const request = args[1] as Record<string, Object> | undefined;
+        if (channel === 'local-db:messages:view' && typeof args[0] === 'string' && request?.['before'] == null) {
+          job.latestTask = args[0] as string;
+        }
+        if (channel === 'local-db:sessions:get') job.detailSince = queuedAt;
+      }
+      const clearTimers = (): void => {
+        if (timer >= 0) clearTimeout(timer);
+        if (detailTimer >= 0) clearTimeout(detailTimer);
+      };
       const abort = (): void => {
         const index = state.jobs.indexOf(job);
         if (index < 0 || !signal) return;
         state.jobs.splice(index, 1);
-        clearTimeout(timer);
+        clearTimers();
         signal.removeEventListener('abort', abort);
         reject(invokeCancelled(signal));
         this.drain(deviceId, state);
@@ -106,17 +122,18 @@ export class InvokeScheduler {
       signal?.addEventListener('abort', abort);
       job.cancel = (error: DlError): void => {
         signal?.removeEventListener('abort', abort);
-        if (timer >= 0) clearTimeout(timer);
+        clearTimers();
         reject(new DlError(error.code, error.message));
       };
       job.start = (): void => {
         signal?.removeEventListener('abort', abort);
-        if (timer >= 0) clearTimeout(timer);
+        clearTimers();
         if (this.now() - queuedAt >= waitMs) {
           reject(new DlError('BACKPRESSURE', 'remote invoke expired before dispatch'));
           return;
         }
         state.active += 1;
+        state.running.add(job);
         if (interactive) state.interactive += 1;
         if (background) state.background += 1;
         let result: Promise<T>;
@@ -127,6 +144,7 @@ export class InvokeScheduler {
         }
         void result.then(resolve, reject).finally(() => {
           state.active -= 1;
+          state.running.delete(job);
           if (interactive) state.interactive -= 1;
           if (background) state.background -= 1;
           this.drain(deviceId, state);
@@ -141,6 +159,9 @@ export class InvokeScheduler {
       }, waitMs);
       state.jobs.push(job);
       this.drain(deviceId, state);
+      if (job.detailSince >= 0 && state.jobs.includes(job) && waitMs > DETAIL_RESERVE_DELAY_MS) {
+        detailTimer = setTimeout((): void => this.drain(deviceId, state), DETAIL_RESERVE_DELAY_MS);
+      }
     });
   }
 
@@ -174,6 +195,22 @@ export class InvokeScheduler {
   private drain(peerId: string, state: PeerQueue): void {
     while (state.active < MAX_ACTIVE + 2 && state.jobs.length > 0) {
       let index = state.jobs.findIndex((job: InvokeJob) => job.interactive);
+      if (index < 0 && state.active === MAX_ACTIVE) {
+        const running = Array.from(state.running);
+        const pages = running.filter((job: InvokeJob): boolean => job.latestTask.length > 0);
+        if (pages.length === 0) {
+          index = state.jobs.findIndex((job: InvokeJob): boolean => job.latestTask.length > 0);
+        } else if (pages.length === 1) {
+          const current = pages[0];
+          index = state.jobs.findIndex((job: InvokeJob): boolean => job.latestTask.length > 0
+            && (job.latestTask !== current.latestTask || job.peerId !== current.peerId));
+        }
+        if (index < 0 && !running.some((job: InvokeJob): boolean => job.detailSince >= 0)) {
+          const now = this.now();
+          index = state.jobs.findIndex((job: InvokeJob): boolean =>
+            job.detailSince >= 0 && now - job.detailSince >= DETAIL_RESERVE_DELAY_MS);
+        }
+      }
       if (index < 0 && state.active >= MAX_ACTIVE) break;
       if (index < 0) index = state.jobs.findIndex((job: InvokeJob) => !job.background);
       if (index < 0) {

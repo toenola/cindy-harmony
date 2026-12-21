@@ -874,6 +874,7 @@
     {"name":"v132_delivery_retry","value":"Retry sending"},
     {"name":"v132_delivery_check","value":"Check delivery status"},
     {"name":"v132_delivery_unknown","value":"Delivery is unconfirmed, so resending is paused. Check delivery status or the computer first."},
+    {"name":"v166_delivery_unknown","value":"Delivery could not be confirmed. Tap Retry sending to check and resend if the message did not arrive."},
     {"name":"v132_delivery_accepted","value":"The computer has durably accepted this message."},
     {"name":"v132_delivery_pending","value":"Queued on the computer; durable receipt is not yet confirmed."},
     {"name":"v132_delivery_removed","value":"This message was removed from the computer queue."},

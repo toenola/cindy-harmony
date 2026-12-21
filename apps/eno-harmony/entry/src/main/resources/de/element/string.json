@@ -5079,6 +5079,10 @@
       "value": "Es kann derzeit nicht bestätigt werden, ob die Nachricht zugestellt wurde. Der erneute Versand wurde pausiert. Prüfen Sie zuerst den Zustellstatus oder den Computer."
     },
     {
+      "name": "v166_delivery_unknown",
+      "value": "Die Zustellung konnte nicht bestätigt werden. Tippe auf „Erneut senden“, um den Status zu prüfen und die Nachricht bei Bedarf erneut zu senden."
+    },
+    {
       "name": "v132_delivery_accepted",
       "value": "Der Computer hat diese Nachricht gespeichert und empfangen."
     },

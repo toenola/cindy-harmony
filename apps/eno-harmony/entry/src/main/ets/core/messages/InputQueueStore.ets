@@ -221,6 +221,9 @@ class LocalInputDelivery {
    * 并按 clientId 对远程入队去重，所以可用原 clientId 重新投递。新一轮投递开始即作废。
    */
   hostConfirmedAbsent: boolean = false;
+  absenceConnection: string = '';
+  autoRetryUntil: number = 0;
+  durableSendAttempt: boolean = false;
   attemptToken: number = 0;
   sendingAttempts: number = 0;
   activeReferences: number = 0;
@@ -288,6 +291,7 @@ export class PendingQueueBubble {
   errorText: string = '';
   deliveryState: InputDeliveryState = 'unknown';
   deliveryRetryAllowed: boolean = true;
+  deliveryCheckAndRetry: boolean = false;
   images: RemoteImageRef[] = [];
   files: RemoteSerializedAttachment[] = [];
 }
@@ -304,7 +308,7 @@ export function pendingQueueBubbleRenderKey(item: PendingQueueBubble): string {
     contentHash = ((contentHash * 31) + content.charCodeAt(i)) >>> 0;
   }
   return `message-${item.clientId}-${item.phase}-${item.queueIndex}-${contentHash}`
-    + `-${item.images.length}-${item.files.length}-${item.deliveryState}-${item.deliveryRetryAllowed}-${item.unsentGeneration}-${item.hold}`;
+    + `-${item.images.length}-${item.files.length}-${item.deliveryState}-${item.deliveryRetryAllowed}-${item.deliveryCheckAndRetry}-${item.unsentGeneration}-${item.hold}`;
 }
 
 function readStringArray(value: Object | undefined): string[] {
@@ -582,6 +586,7 @@ export class InputQueueStore {
 
   setAccountScope(accountId: string, sharedAccountId: string = accountId): void {
     if (accountId !== this.creationAccountId) {
+      this.durableInputConnections.clear();
       this.topicRetries.forEach((retry: TopicRetry): void => clearTimeout(retry.timer));
       this.topicRetries.clear();
       this.finishedCreations.clear();
@@ -740,12 +745,14 @@ export class InputQueueStore {
   private usageLimitCancelUnsupportedScopes: Map<string, string> = new Map();
   private usageLimitCancellations: Map<string, UsageLimitWaitCancellation> = new Map();
   private localDeliveries: Map<string, Map<string, LocalInputDelivery>> = new Map();
+  private durableInputConnections: Map<string, string> = new Map();
 
   attach(client: DlClient): void {
     if (this.client !== client) {
       if (this.client !== undefined) {
         this.pendingUnlocks.clear();
         this.localDeliveries.clear();
+        this.durableInputConnections.clear();
         this.remoteEvidenceBySession.clear();
         this.remoteEvidenceEpochs.clear();
         this.remoteEvidenceEpochFloor = ++this.nextRemoteEvidenceEpoch;
@@ -834,6 +841,18 @@ export class InputQueueStore {
     return count;
   }
 
+  supportsDeliveryCheckAndRetry(deviceId: string, sessionId: string): boolean {
+    const connection = this.durableInputConnections.get(deviceId);
+    return connection !== undefined && connection === this.client?.connectionIdentity(deviceId)
+      && this.sessionDeviceMatches(sessionId, deviceId);
+  }
+
+  showDeliveryCheckAndRetry(deviceId: string, sessionId: string, clientId: string): boolean {
+    if (this.supportsDeliveryCheckAndRetry(deviceId, sessionId)) return true;
+    const delivery = this.localDeliveries.get(sessionId)?.get(clientId);
+    return delivery?.deviceId === deviceId && delivery.versionKnown;
+  }
+
   canRetryInputDelivery(sessionId: string, clientId: string, deviceId: string): boolean {
     this.recoveredInputs(deviceId, sessionId);
     return this.sessionDeviceMatches(sessionId, deviceId) && !this.enqueueingClientIds.has(clientId)
@@ -878,6 +897,7 @@ export class InputQueueStore {
       const delivery = deliveries?.get(clientId);
       if (delivery === undefined || delivery.deviceId !== deviceId || delivery.sendingAttempts > 0
         || this.enqueueingClientIds.has(clientId)) continue;
+      delivery.hostConfirmedAbsent = false;
       candidates.set(clientId, delivery.attemptToken);
     }
     return candidates;
@@ -897,6 +917,7 @@ export class InputQueueStore {
         || delivery.cancelled || delivery.hostObserved || delivery.historyConfirmed
         || this.enqueueingClientIds.has(receipt.clientId)) continue;
       delivery.hostConfirmedAbsent = true;
+      delivery.absenceConnection = this.client?.connectionIdentity(deviceId) ?? '';
     }
   }
 
@@ -911,7 +932,7 @@ export class InputQueueStore {
     const delivery = new LocalInputDelivery();
     delivery.deviceId = deviceId;
     delivery.clientId = clientId;
-    delivery.versionKnown = this.getProjection(sessionId, deviceId).inputDeliveryVersion === 1;
+    delivery.versionKnown = this.supportsDeliveryCheckAndRetry(deviceId, sessionId);
     deliveries.set(clientId, delivery);
   }
 
@@ -920,11 +941,12 @@ export class InputQueueStore {
     if ((this.remoteEvidenceBySession.get(sessionId)?.get(clientId) ?? 0) !== 0) return false;
     const delivery = this.localDeliveries.get(sessionId)?.get(clientId);
     if (delivery === undefined || delivery.deviceId !== deviceId) {
-      return this.getProjection(sessionId, deviceId).inputDeliveryVersion !== 1;
+      return !this.supportsDeliveryCheckAndRetry(deviceId, sessionId);
     }
     if (delivery.cancelled || delivery.historyConfirmed || delivery.hostObserved) return false;
     return !delivery.versionKnown || inputDeliveryResendAllowed(delivery.state,
-      delivery.locallyProvenUnsent || delivery.hostConfirmedAbsent);
+      delivery.locallyProvenUnsent || (delivery.hostConfirmedAbsent
+        && delivery.absenceConnection === this.client?.connectionIdentity(deviceId)));
   }
 
   private pruneConfirmedInputDeliveries(sessionId: string): void {
@@ -1217,6 +1239,7 @@ export class InputQueueStore {
     for (const bubble of visible) {
       bubble.deliveryState = this.getInputDeliveryState(sessionId, bubble.clientId, ownerDeviceId);
       bubble.deliveryRetryAllowed = this.canRetryInputDelivery(sessionId, bubble.clientId, ownerDeviceId);
+      bubble.deliveryCheckAndRetry = this.showDeliveryCheckAndRetry(ownerDeviceId, sessionId, bubble.clientId);
     }
     return visible;
   }
@@ -1657,6 +1680,15 @@ export class InputQueueStore {
     const devices = new Map<string, string>();
     this.activeTargets.forEach((target: ActiveInputTarget, id: string): void => { devices.set(id, target.deviceId); });
     this.connectionDispatchTargets.forEach((target: ConnectionDispatchTarget, id: string): void => { devices.set(id, target.deviceId); });
+    const now = Date.now();
+    this.localDeliveries.forEach((deliveries: Map<string, LocalInputDelivery>, sessionId: string): void => {
+      for (const delivery of deliveries.values()) {
+        if (delivery.autoRetryUntil > now && !delivery.hostObserved && !delivery.cancelled) {
+          devices.set(sessionId, delivery.deviceId);
+          break;
+        }
+      }
+    });
     return devices;
   }
 
@@ -1688,7 +1720,16 @@ export class InputQueueStore {
 
   private async refreshThenPumpConnection(deviceId: string, sessionId: string): Promise<void> {
     const refreshed = await this.refresh(deviceId, sessionId);
-    if (refreshed) await this.pumpConnectionWaiting(sessionId);
+    if (!refreshed) return;
+    if (this.supportsDeliveryCheckAndRetry(deviceId, sessionId)) {
+      const deliveries = this.localDeliveries.get(sessionId);
+      for (const delivery of Array.from(deliveries?.values() ?? [])) {
+        if (delivery.deviceId !== deviceId || delivery.autoRetryUntil <= Date.now()
+          || !this.failedByClientId.has(delivery.clientId) || !delivery.hostConfirmedAbsent) continue;
+        await this.retry(deviceId, sessionId, delivery.clientId, delivery.autoRetryUntil).catch(() => undefined);
+      }
+    }
+    await this.pumpConnectionWaiting(sessionId);
   }
 
   pauseDevice(deviceId: string): void {
@@ -1703,6 +1744,7 @@ export class InputQueueStore {
   }
 
   invalidateDevice(deviceId: string): void {
+    this.durableInputConnections.delete(deviceId);
     if (deviceId.length > 0) this.unavailableDevices.add(deviceId);
     for (const unlock of Array.from(this.pendingUnlocks)) {
       if (unlock.device === deviceId) this.pendingUnlocks.delete(unlock);
@@ -1793,6 +1835,7 @@ export class InputQueueStore {
     this.preparingUploads.clear();
     this.pendingUnlocks.clear();
     this.localDeliveries.clear();
+    this.durableInputConnections.clear();
     this.usageLimitScopeGeneration += 1;
     this.usageLimitCancelUnsupportedScopes.clear();
     this.usageLimitCancellations.clear();
@@ -2018,6 +2061,7 @@ export class InputQueueStore {
       session, serialized, images, files, stableClientId, planModeOverride);
     this.outbox(deviceId).put(deviceId, session.id, item.raw, false);
     this.ownInputDelivery(deviceId, session.id, item.clientId);
+    const delivery = this.localDeliveries.get(session.id)?.get(item.clientId);
     if (!this.canSendInputDelivery(deviceId, session.id, item.clientId)) return item.clientId;
     const remoteEvidenceAtRequestStart = this.captureRemoteEvidenceEpoch(session.id);
     const dispatchEpoch = this.captureDispatchEpoch(session.id);
@@ -2065,29 +2109,23 @@ export class InputQueueStore {
     } catch (e) {
       if (!this.dispatchEpochIsCurrent(session.id, dispatchEpoch)) {
         this.requeueInterruptedTopic(deviceId, session.id, item, e, session);
-      }
-      if (e instanceof TopicValidationFailure && !e.retryable) {
-        if (this.dispatchEpochIsCurrent(session.id, dispatchEpoch)) {
-          this.restoreFailedQueueItem(deviceId, session.id, item.clientId, e.message, item);
-          throw e;
-        }
-        this.releaseEnqueueingForItemIfCurrent(session.id, item);
+        this.recoverInterruptedEnqueue(deviceId, session.id, item, delivery, e);
         return item.clientId;
       }
+      if (e instanceof TopicValidationFailure && !e.retryable) {
+        this.restoreFailedQueueItem(deviceId, session.id, item.clientId, e.message, item);
+        throw e;
+      }
       if (isSafeUnsentDlError(e) || e instanceof TopicValidationFailure) {
-        if (!this.dispatchEpochIsCurrent(session.id, dispatchEpoch)) {
-          this.releaseEnqueueingForItemIfCurrent(session.id, item);
-          return item.clientId;
-        }
         this.removeLocalProjectionItem(deviceId, session.id, item.clientId);
         this.parkForConnection(deviceId, session.id, item, session);
         if (e instanceof TopicValidationFailure) this.scheduleTopicRetry(deviceId, session.id, item.clientId);
         return item.clientId;
       }
       // NOT_CONNECTED 可能发生在 host 已接收之后；先权威对账再决定是否标失败。
-        const applied = await this.refresh(deviceId, session.id, dispatchEpoch);
+      const applied = await this.refresh(deviceId, session.id, dispatchEpoch);
       if (!this.dispatchEpochIsCurrent(session.id, dispatchEpoch)) {
-        this.releaseEnqueueingForItemIfCurrent(session.id, item);
+        this.recoverInterruptedEnqueue(deviceId, session.id, item, delivery, e);
         return item.clientId;
       }
       if ((applied && this.findItem(session.id, item.clientId, deviceId) !== null)
@@ -2101,6 +2139,7 @@ export class InputQueueStore {
       // 空权威投影会先把乐观项移到 settling；恢复失败入口前必须清掉同 id
       // 的 settling，否则 UI 会同时出现“同步中 + 发送失败”两张气泡。
       this.restoreFailedQueueItem(deviceId, session.id, item.clientId, message, item);
+      this.noteUnconfirmedEnqueue(deviceId, session.id, item.clientId, delivery, e);
       throw new Error(message);
     }
   }
@@ -2180,7 +2219,47 @@ export class InputQueueStore {
     }
   }
 
-  async retry(deviceId: string, sessionId: string, clientId: string): Promise<void> {
+  private noteUnconfirmedEnqueue(deviceId: string, sessionId: string, clientId: string,
+    delivery: LocalInputDelivery | undefined, error: Object): boolean {
+    if (delivery === undefined || delivery.deviceId !== deviceId || !delivery.durableSendAttempt
+      || this.localDeliveries.get(sessionId)?.get(clientId) !== delivery
+      || this.sessionDevices.get(sessionId) !== deviceId || this.taskMoveBlocked(deviceId, sessionId)
+      || delivery.hostObserved || delivery.historyConfirmed || delivery.cancelled || delivery.state !== 'unknown'
+      || !(error instanceof DlError) || !error.inFlight || taskReadFailure(error) !== 'replay') return false;
+    if (delivery.autoRetryUntil === 0) delivery.autoRetryUntil = Date.now() + 5 * 60_000;
+    const dispatch = this.captureDispatchEpoch(sessionId);
+    this.readRetries.schedule(sessionId, (): boolean =>
+      this.client?.getStatus(deviceId) === 'online' && this.dispatchEpochIsCurrent(sessionId, dispatch)
+      && this.localDeliveries.get(sessionId)?.get(clientId) === delivery
+      && !delivery.hostObserved && !delivery.cancelled && delivery.autoRetryUntil > Date.now(),
+      (): void => { void this.refreshThenPumpConnection(deviceId, sessionId); });
+    return true;
+  }
+
+  private recoverInterruptedEnqueue(deviceId: string, sessionId: string, item: QueuedInputItem,
+    delivery: LocalInputDelivery | undefined, error: Object, wasWaiting: boolean = false): void {
+    if (this.noteUnconfirmedEnqueue(deviceId, sessionId, item.clientId, delivery, error)) {
+      if (wasWaiting) this.consumeConnectionWaitingHead(sessionId, item.clientId);
+      this.restoreFailedQueueItem(deviceId, sessionId, item.clientId, safeErrorMessage(error), item, true);
+      return;
+    }
+    this.releaseEnqueueingForItemIfCurrent(sessionId, item);
+  }
+
+  async retryDeliveryWithCheck(deviceId: string, sessionId: string, clientId: string): Promise<boolean> {
+    if (this.enqueueingClientIds.has(clientId)) return false;
+    this.recoveredInputs(deviceId, sessionId);
+    const delivery = this.localDeliveries.get(sessionId)?.get(clientId);
+    if (delivery === undefined || delivery.deviceId !== deviceId) return false;
+    if (!await this.refresh(deviceId, sessionId)) return false;
+    if (this.localDeliveries.get(sessionId)?.get(clientId) !== delivery
+      || !this.supportsDeliveryCheckAndRetry(deviceId, sessionId)
+      || !this.canRetryInputDelivery(sessionId, clientId, deviceId)) return false;
+    await this.retry(deviceId, sessionId, clientId);
+    return true;
+  }
+
+  async retry(deviceId: string, sessionId: string, clientId: string, autoRetryUntil: number = 0): Promise<void> {
     if (this.preparingUploads.has(clientId)) return;
     const pending = this.outbox(deviceId).forSession(deviceId, sessionId)
       .find((row: PersistedInput): boolean => row.item['clientId'] === clientId && row.item['pendingUpload'] === true);
@@ -2230,7 +2309,10 @@ export class InputQueueStore {
       }
     }
     if (item === null || this.enqueueingClientIds.has(clientId)) return;
+    if (autoRetryUntil > 0 && (!delivery?.hostConfirmedAbsent || Date.now() >= autoRetryUntil)) return;
     const rawInput = item.raw;
+    const resendConnection = delivery?.hostConfirmedAbsent ? delivery.absenceConnection : undefined;
+    const resendToken = delivery?.attemptToken ?? 0;
     this.enqueueingClientIds.add(clientId);
     this.failedByClientId.delete(clientId);
     const remoteEvidenceAtRequestStart = this.captureRemoteEvidenceEpoch(sessionId);
@@ -2241,11 +2323,23 @@ export class InputQueueStore {
     sendOptions['sendAtMs'] = this.outbox(deviceId).sendTime(deviceId, sessionId, clientId);
     try {
       const durable = this.creationRecord(deviceId, sessionId, clientId);
-      const beforeSend = durable !== undefined || !!this.outbox(deviceId).topicBinding(deviceId, sessionId, clientId);
+      const beforeSend = resendConnection !== undefined || durable !== undefined
+        || !!this.outbox(deviceId).topicBinding(deviceId, sessionId, clientId);
       if (!beforeSend) this.outbox(deviceId).put(deviceId, sessionId, rawInput, true, false, '', false, sendOptions['sendAtMs'] as number);
       const expectedEpoch = this.captureAuthorityEpoch(sessionId);
       let marked = false;
       const markStarted = !beforeSend ? undefined : (): void => {
+        if (resendConnection !== undefined && (delivery === undefined
+          || this.localDeliveries.get(sessionId)?.get(clientId) !== delivery
+          || this.client?.getStatus(deviceId) !== 'online'
+          || this.client?.connectionIdentity(deviceId) !== resendConnection
+          || delivery.attemptToken !== resendToken + 1
+          || readStr(rawInput, 'clientId') !== clientId
+          || delivery.state !== 'unknown' || delivery.historyConfirmed || delivery.hostObserved || delivery.cancelled
+          || !this.supportsDeliveryCheckAndRetry(deviceId, sessionId)
+          || (autoRetryUntil > 0 && Date.now() >= autoRetryUntil))) {
+          throw new DlError('CANCELLED', 'Input delivery confirmation changed', false);
+        }
         if (marked) return;
         this.outbox(deviceId).put(deviceId, sessionId, rawInput, true, false, '', false, sendOptions['sendAtMs'] as number);
         marked = true;
@@ -2266,7 +2360,7 @@ export class InputQueueStore {
     } catch (e) {
       if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)) {
         this.requeueInterruptedTopic(deviceId, sessionId, item, e);
-        this.releaseEnqueueingForItemIfCurrent(sessionId, item);
+        this.recoverInterruptedEnqueue(deviceId, sessionId, item, delivery, e);
         return;
       }
       if (deferredDispatch && !this.deferredDispatchClientIds.has(clientId)) {
@@ -2287,7 +2381,7 @@ export class InputQueueStore {
       if (!(e instanceof TopicValidationFailure) && !isSafeUnsentDlError(e)) {
         const applied = await this.refresh(deviceId, sessionId, dispatchEpoch);
         if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)) {
-          this.releaseEnqueueingForItemIfCurrent(sessionId, item);
+          this.recoverInterruptedEnqueue(deviceId, sessionId, item, delivery, e);
           return;
         }
         if ((applied && this.findItem(sessionId, clientId, deviceId) !== null)
@@ -2308,6 +2402,7 @@ export class InputQueueStore {
         if (e instanceof DlError) throw e;
       }
       this.restoreFailedQueueItem(deviceId, sessionId, clientId, message, item);
+      this.noteUnconfirmedEnqueue(deviceId, sessionId, clientId, delivery, e);
       throw new Error(message);
     }
   }
@@ -3139,7 +3234,8 @@ export class InputQueueStore {
         }
         if (!this.sessionDeviceMatches(sessionId, currentTarget.deviceId)) return;
         const item = waiting[0];
-        if (!this.localDeliveries.get(sessionId)?.has(item.clientId)
+        const delivery = this.localDeliveries.get(sessionId)?.get(item.clientId);
+        if (delivery === undefined
           || !this.canSendInputDelivery(currentTarget.deviceId, sessionId, item.clientId)) return;
         const retry = this.topicRetries.get(sessionId);
         if (retry) clearTimeout(retry.timer);
@@ -3171,7 +3267,7 @@ export class InputQueueStore {
         } catch (e) {
           if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)
             || this.connectionPumps.get(sessionId) !== pumpToken) {
-            this.releaseEnqueueingForItemIfCurrent(sessionId, item);
+            this.recoverInterruptedEnqueue(currentTarget.deviceId, sessionId, item, delivery, e, true);
             const head = this.connectionWaitingBySession.get(sessionId)?.[0];
             if (head && topicSendInterrupted(e)) this.scheduleTopicRetry(currentTarget.deviceId, sessionId, head.clientId);
             return;
@@ -3188,12 +3284,11 @@ export class InputQueueStore {
             this.notify();
             return;
           }
-          // 已发出但 ACK 不确定：只做一次权威对账；无法确认时转人工失败，绝不自动重放。
           const applied = await this.refresh(
             currentTarget.deviceId, sessionId, dispatchEpoch);
           if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)
             || this.connectionPumps.get(sessionId) !== pumpToken) {
-            this.releaseEnqueueingForItemIfCurrent(sessionId, item);
+            this.recoverInterruptedEnqueue(currentTarget.deviceId, sessionId, item, delivery, e, true);
             return;
           }
           if ((applied && this.findItem(
@@ -3207,6 +3302,7 @@ export class InputQueueStore {
           const message = safeErrorMessage(e);
           this.restoreFailedQueueItem(
             currentTarget.deviceId, sessionId, item.clientId, message, item);
+          this.noteUnconfirmedEnqueue(currentTarget.deviceId, sessionId, item.clientId, delivery, e);
           return;
         }
       }
@@ -3420,8 +3516,10 @@ export class InputQueueStore {
     clientId: string,
     message: string,
     fallback: QueuedInputItem | null,
+    allowUnavailable: boolean = false,
   ): void {
-    if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
+    if (!this.sessionDeviceMatches(sessionId, deviceId)
+      && (!allowUnavailable || this.sessionDevices.get(sessionId) !== deviceId)) return;
     let recovered = fallback;
     const settling = this.settlingBySession.get(sessionId);
     if (settling !== undefined) {
@@ -3437,7 +3535,7 @@ export class InputQueueStore {
       if (next.length > 0) this.settlingBySession.set(sessionId, next);
       else this.settlingBySession.delete(sessionId);
     }
-    const projection = this.getProjection(sessionId, deviceId);
+    const projection = this.projections.get(sessionId) ?? new InputProjectionState();
     if (recovered !== null && !projection.pendingQueue.some(
       (item: QueuedInputItem) => item.clientId === clientId)) {
       projection.sessionId = sessionId;
@@ -3760,6 +3858,15 @@ export class InputQueueStore {
         options.args[index] = await this.prepareReferences(deviceId, raw, channel === 'maker:input:steer');
       }
     }
+    const durableSend = channel === 'maker:input:enqueue' && this.supportsDeliveryCheckAndRetry(deviceId, sessionId);
+    if (durableSend) {
+      const prepared = options.args[1] as Record<string, Object>;
+      const durable: Record<string, Object> = {};
+      Object.keys(prepared).forEach((key: string): void => { durable[key] = prepared[key]; });
+      durable['durableDelivery'] = true;
+      if (options.args === args) options.args = args.slice();
+      options.args[1] = durable;
+    }
     const connection = client.connectionIdentity(deviceId);
     const wasProvenUnsent = delivery?.locallyProvenUnsent ?? false;
     const wasConfirmedAbsent = delivery?.hostConfirmedAbsent ?? false;
@@ -3772,6 +3879,7 @@ export class InputQueueStore {
         throw new DlError('CANCELLED', 'Input delivery scope changed', false);
       }
       attemptToken = ++delivery.attemptToken;
+      delivery.durableSendAttempt = durableSend;
       delivery.locallyProvenUnsent = false;
       delivery.hostConfirmedAbsent = false;
       delivery.sendingAttempts += 1;
@@ -3799,7 +3907,15 @@ export class InputQueueStore {
         || !this.dispatchEpochIsCurrent(sessionId, dispatchEpoch))) {
         throw new DlError('CANCELLED', 'Input delivery response is stale', true);
       }
-      return unwrapInvokeResult(envelope);
+      const result = unwrapInvokeResult(envelope);
+      if (result !== undefined && result !== null && typeof result === 'object' && !Array.isArray(result)
+        && (result as Record<string, Object>)['inputDeliveryVersion'] === 1
+        && client === this.client && scopeGeneration === this.usageLimitScopeGeneration
+        && client.connectionIdentity(deviceId) === connection
+        && this.dispatchEpochIsCurrent(sessionId, dispatchEpoch) && this.sessionDeviceMatches(sessionId, deviceId)) {
+        this.durableInputConnections.set(deviceId, connection);
+      }
+      return result;
     } catch (error) {
       if (delivery !== undefined && wasProvenUnsent && isSafeUnsentDlError(error)
         && scopeGeneration === this.usageLimitScopeGeneration

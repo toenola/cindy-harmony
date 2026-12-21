@@ -37,6 +37,7 @@ export interface PortableHost {
 }
 export interface Connection {
   send(text: string, beforeSend?: () => void): void;
+  watchRead(deviceId: string, channel: string): (() => void) | undefined;
   direct(device: string, bytes: Uint8Array, name: string, mime: string, sha: string,
     invoke: (device: string, request: Record<string, Object>, guard: () => void) => Promise<Object | undefined>,
     current: () => void, progress: (loaded: number, total: number) => void): Promise<string>;

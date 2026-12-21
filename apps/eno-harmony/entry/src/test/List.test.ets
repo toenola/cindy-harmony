@@ -1,3 +1,4 @@
+import v166InvokeSchedulerTests from './V166InvokeScheduler.test';
 import pushRegistrationTests from './PushRegistration.test';
 import desktopTests from './DesktopSession.test';
 import prTasksTests from './PrTasks.test';
@@ -124,6 +125,7 @@ export default function testsuite() {
   v132PresentationTests();
   v132DeletionTests();
   v132DeliveryTests();
+  v166InvokeSchedulerTests();
   v133RichAnswerTests();
   v133SpeedTests();
   v133PresentationTests();

@@ -32,6 +32,7 @@ export interface WsAdapter {
 
   /** 发送文本帧；false 表示适配器在进入平台 send 前已确认连接关闭。 */
   send(data: string, beforeSend?: () => void): boolean;
+  watchRead?(deviceId: string, channel: string): (() => void) | undefined;
 
   /** 正常关闭（发 close 帧）。 */
   close(code?: number, reason?: string): void;

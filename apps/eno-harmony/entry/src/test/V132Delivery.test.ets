@@ -2,11 +2,25 @@ import { describe, expect, it } from '@ohos/hypium';
 import { DlClient, DlClientOptions, DlError, DlInvokeOptions } from '../main/ets/core/device-link/DlClient';
 import { Envelope } from '../main/ets/core/device-link/DlProtocol';
 import { RemoteSession } from '../main/ets/core/tasks/TaskModels';
+import { InputOutboxFilePort } from '../main/ets/core/messages/PersistentInputOutbox';
 import { SerializedComposerDocument } from '../main/ets/core/messages/ComposerDocument';
 import { InputQueueStore, PendingQueueBubble, parseInputProjection, pendingQueueBubbleRenderKey } from '../main/ets/core/messages/InputQueueStore';
 import {
   InputDeliveryState, boundedDeliveryClientIds, inputDeliveryResendAllowed, parseInputDeliveryProjection,
 } from '../main/ets/core/messages/InputDeliveryProjection';
+
+class DeliveryOutboxFiles implements InputOutboxFilePort {
+  private rows: Map<string, string> = new Map();
+  mkdir(_path: string): void {}
+  list(path: string): string[] {
+    const prefix = path + '/';
+    return Array.from(this.rows.keys()).filter((key: string): boolean => key.startsWith(prefix))
+      .map((key: string): string => key.slice(prefix.length));
+  }
+  readText(path: string): string | undefined { return this.rows.get(path); }
+  writeAtomic(_temp: string, path: string, raw: string): void { this.rows.set(path, raw); }
+  unlink(path: string): void { this.rows.delete(path); }
+}
 
 class DeliveryDeferred<T> {
   promise: Promise<T>;
@@ -71,6 +85,7 @@ class DeliveryClient extends DlClient {
   delayedProjection: DeliveryDeferred<Envelope> | undefined = undefined;
   delayedEnqueue: DeliveryDeferred<Envelope> | undefined = undefined;
   readStarted: DeliveryDeferred<boolean> = new DeliveryDeferred<boolean>();
+  beforeEnqueue: (() => Promise<void>) | undefined = undefined;
   sendStarted: DeliveryDeferred<boolean> = new DeliveryDeferred<boolean>();
 
   constructor() {
@@ -85,7 +100,8 @@ class DeliveryClient extends DlClient {
     return String(this.epoch);
   }
 
-  invoke(deviceId: string, options: DlInvokeOptions): Promise<Envelope> {
+  async invoke(deviceId: string, options: DlInvokeOptions): Promise<Envelope> {
+    if (options.channel === 'maker:input:enqueue' && this.beforeEnqueue !== undefined) await this.beforeEnqueue();
     if (options.preSend !== undefined) options.preSend();
     const call = new DeliveryCall();
     call.deviceId = deviceId;
@@ -219,7 +235,7 @@ export default function v132DeliveryTests(): void {
       const client = new DeliveryClient();
       const store = ownedDeliveryStore(client);
       store.seedOptimisticText('other-device', deliverySession('other-session'), 'other', [], 'other-id');
-      const remote = deliveryProjection('foreign', 'accepted');
+      const remote = deliveryProjection('', 'unknown', 0);
       remote['pendingQueue'] = JSON.parse('[{"clientId":"foreign","text":"foreign","persistedContent":"foreign","model":"model","workingDir":"","createOpts":{},"chatMessage":{"role":"user"}}]') as Object;
       store.handleProjectionPush(remote, 'device');
       expect(await store.refresh('device', 'session')).assertTrue();
@@ -257,7 +273,7 @@ export default function v132DeliveryTests(): void {
         await store.refresh('device', 'session');
         expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual(state);
         expect(store.canRetryInputDelivery('session', 'own', 'device')).assertFalse();
-        store.handleProjectionPush(deliveryProjection(), 'device');
+        store.handleProjectionPush(deliveryProjection('', 'unknown', 0), 'device');
         await store.enqueueText('device', deliverySession(), 'original', [], 'own');
         await store.retry('device', 'session', 'own');
         expect(client.writes()).assertEqual(0);
@@ -304,6 +320,135 @@ export default function v132DeliveryTests(): void {
       expect(client.writes()).assertEqual(1);
       expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual('unknown');
       store.clearAll();
+    });
+
+    it('checks once and resends with the same client id after an explicit unknown receipt', 0, async () => {
+      const client = new DeliveryClient();
+      client.projection = deliveryProjection('own', 'unknown');
+      client.enqueueFailure = new DlError('INVOKE_TIMEOUT', 'uncertain delivery', true);
+      const store = ownedDeliveryStore(client);
+      await failedDelivery(store);
+      client.enqueueFailure = undefined;
+      client.enqueueResult = deliveryProjection('own', 'accepted');
+
+      expect(await store.retryDeliveryWithCheck('device', 'session', 'own')).assertTrue();
+      const writes = client.calls.filter((call: DeliveryCall) => call.channel === 'maker:input:enqueue');
+      expect(writes.length).assertEqual(2);
+      const resent = writes[1].args[1] as Record<string, Object>;
+      expect(resent['clientId']).assertEqual('own');
+      expect(resent['durableDelivery']).assertTrue();
+      expect(store.isLocallyFailed('own')).assertFalse();
+      store.clearAll();
+    });
+
+    it('blocks a confirmed resend when a late receipt arrives before the write', 0, async () => {
+      const client = new DeliveryClient();
+      client.projection = deliveryProjection('own', 'unknown');
+      client.enqueueFailure = new DlError('INVOKE_TIMEOUT', 'uncertain delivery', true);
+      const store = ownedDeliveryStore(client);
+      await failedDelivery(store);
+      client.enqueueFailure = undefined;
+      const ready = new DeliveryDeferred<boolean>();
+      const resume = new DeliveryDeferred<boolean>();
+      client.beforeEnqueue = async (): Promise<void> => {
+        ready.resolve(true);
+        await resume.promise;
+      };
+
+      const retry = store.retryDeliveryWithCheck('device', 'session', 'own').catch(() => false);
+      await ready.promise;
+      client.projection = deliveryProjection('own', 'accepted');
+      expect(await store.refresh('device', 'session')).assertTrue();
+      resume.resolve(true);
+      await retry;
+      expect(client.writes()).assertEqual(1);
+      expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual('accepted');
+      expect(store.isLocallyFailed('own')).assertFalse();
+      store.clearAll();
+    });
+
+    it('recovers a recent durable send on reconnection even with the task closed', 0, async () => {
+      const client = new DeliveryClient();
+      const store = ownedDeliveryStore(client);
+      expect(await store.refresh('device', 'session')).assertTrue();
+      client.enqueueFailure = new DlError('INVOKE_TIMEOUT', 'uncertain delivery', true);
+      client.projection = deliveryProjection('own', 'unknown');
+      await failedDelivery(store);
+      expect(client.writes()).assertEqual(1);
+      client.epoch += 1;
+      client.enqueueFailure = undefined;
+      client.enqueueResult = deliveryProjection('own', 'accepted');
+
+      await store.resyncDevice('device');
+      await store.resyncDevice('device');
+      expect(client.writes()).assertEqual(2);
+      expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual('accepted');
+      store.clearAll();
+    });
+
+    it('keeps durable delivery across a versionless push and recovers a disconnected active send', 0, async () => {
+      const client = new DeliveryClient();
+      const store = new InputQueueStore();
+      store.attach(client);
+      store.activateSession('device', 'session');
+      expect(await store.refresh('device', 'session')).assertTrue();
+      store.handleProjectionPush(deliveryProjection('', 'unknown', 0), 'device');
+      expect(store.supportsDeliveryCheckAndRetry('device', 'session')).assertTrue();
+      const disconnected = new DeliveryDeferred<Envelope>();
+      client.delayedEnqueue = disconnected;
+      const sending = store.enqueueText('device', deliverySession(), 'original', [], 'own');
+      await client.sendStarted.promise;
+      const firstWrite = client.calls.find((call: DeliveryCall) => call.channel === 'maker:input:enqueue');
+      expect((firstWrite?.args[1] as Record<string, Object>)['durableDelivery']).assertTrue();
+
+      client.online = false;
+      client.epoch += 1;
+      store.invalidateActiveAuthorities();
+      disconnected.reject(new DlError('NOT_CONNECTED', 'socket closed', true));
+      await sending;
+      expect(store.isLocallyFailed('own')).assertTrue();
+      expect(store.supportsDeliveryCheckAndRetry('device', 'session')).assertFalse();
+      const failed = store.getBubbles('session', 'device').find((bubble: PendingQueueBubble) => bubble.clientId === 'own');
+      expect(failed?.deliveryCheckAndRetry).assertTrue();
+
+      client.online = true;
+      client.delayedEnqueue = undefined;
+      client.projection = deliveryProjection('own', 'unknown');
+      client.enqueueResult = deliveryProjection('own', 'accepted');
+      await store.resyncActiveSessions(true);
+      expect(client.writes()).assertEqual(2);
+      expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual('accepted');
+      store.clearAll();
+    });
+
+    it('checks a restored failed input even without a live failure entry', 0, async () => {
+      const client = new DeliveryClient();
+      const files = new DeliveryOutboxFiles();
+      const store = new InputQueueStore(files, '/fixture');
+      store.attach(client);
+      store.setAccountScope('owner');
+      expect(await store.refresh('device', 'session')).assertTrue();
+      client.enqueueFailure = new DlError('INVOKE_TIMEOUT', 'uncertain delivery', true);
+      try {
+        await store.enqueueText('device', deliverySession(), 'original', [], 'own');
+      } catch (_error) {
+      }
+      expect(store.hasPersistedDocument('device', 'session', 'own')).assertTrue();
+      store.clearAll();
+      const reopened = new InputQueueStore(files, '/fixture');
+      reopened.attach(client);
+      reopened.setAccountScope('owner');
+      expect(reopened.isLocallyFailed('own')).assertFalse();
+
+      client.enqueueFailure = undefined;
+      client.enqueueResult = deliveryProjection('own', 'accepted');
+      expect(await reopened.refresh('device', 'session')).assertTrue();
+      const restored = reopened.getBubbles('session', 'device').find((bubble: PendingQueueBubble) => bubble.clientId === 'own');
+      expect(restored?.phase).assertEqual('failed');
+      client.projection = deliveryProjection('own', 'unknown');
+      expect(await reopened.retryDeliveryWithCheck('device', 'session', 'own')).assertTrue();
+      expect(client.writes()).assertEqual(2);
+      reopened.clearAll();
     });
 
     it('explicit_unknown_from_an_idle_recheck_allows_manual_resend_with_the_same_client_id', 0, async () => {
@@ -455,9 +600,9 @@ export default function v132DeliveryTests(): void {
       for (const version of [0, 1]) {
         const client = new DeliveryClient();
         client.enqueueFailure = new DlError('TIMEOUT', 'uncertain send', true);
-        client.projectionFailure = new DlError('CHANNEL_NOT_ALLOWED', 'old host read denied', false);
         const store = ownedDeliveryStore(client);
-        if (version === 1) store.handleProjectionPush(deliveryProjection('own'), 'device');
+        if (version === 1) expect(await store.refresh('device', 'session')).assertTrue();
+        client.projectionFailure = new DlError('CHANNEL_NOT_ALLOWED', 'old host read denied', false);
         await failedDelivery(store);
         expect(client.writes()).assertEqual(1);
         expect(store.isLocallyFailed('own')).assertTrue();
@@ -546,7 +691,7 @@ export default function v132DeliveryTests(): void {
 
     it('b1_cancel_readback_includes_current_owned_delivery_ids', 0, async () => {
       const client = new DeliveryClient();
-      const waiting = deliveryProjection('own');
+      const waiting = deliveryProjection('', 'unknown', 0);
       waiting['error'] = 'usage limited';
       waiting['usageLimitWait'] = JSON.parse('{"resumeAt":1000}') as Object;
       const store = ownedDeliveryStore(client);
@@ -566,12 +711,14 @@ export default function v132DeliveryTests(): void {
       const store = ownedDeliveryStore(client);
       const refreshing = store.refresh('device', 'session');
       await client.readStarted.promise;
-      const latest = deliveryProjection('own', 'pending');
+      const latest = deliveryProjection('', 'unknown', 0);
+      latest['pendingQueue'] = [store.getProjection('session', 'device').pendingQueue[0].raw];
       latest['error'] = 'new error';
       store.handleProjectionPush(latest, 'device');
       delayed.resolve(deliveryEnvelope(deliveryProjection('own', 'accepted')));
       expect(await refreshing).assertFalse();
-      expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual('pending');
+      expect(store.getInputDeliveryState('session', 'own', 'device')).assertEqual('unknown');
+      expect(store.canRetryInputDelivery('session', 'own', 'device')).assertFalse();
       expect(store.getProjection('session', 'device').error).assertEqual('new error');
       store.clearAll();
     });
@@ -653,10 +800,11 @@ export default function v132DeliveryTests(): void {
       store.clearAll();
     });
 
-    it('unsolicited_foreign_receipt_never_changes_local_ownership_or_retry_proof', 0, async () => {
+    it('foreign_receipt_never_changes_local_ownership_or_retry_proof', 0, async () => {
       const client = new DeliveryClient();
       const store = ownedDeliveryStore(client);
-      store.handleProjectionPush(deliveryProjection('foreign', 'removed'), 'device');
+      client.projection = deliveryProjection('foreign', 'removed');
+      expect(await store.refresh('device', 'session')).assertTrue();
       expect(store.getInputDeliveryState('session', 'foreign', 'device')).assertEqual('unknown');
       expect(store.getInputDeliveryClientIds('session', 'device').includes('foreign')).assertFalse();
       await store.enqueueText('device', deliverySession(), 'original', [], 'own');
@@ -737,13 +885,13 @@ export default function v132DeliveryTests(): void {
     it('history_confirmed_input_is_retained_while_queue_locks_still_reference_it', 0, () => {
       const client = new DeliveryClient();
       const store = ownedDeliveryStore(client);
-      const locked = deliveryProjection('own', 'pending');
+      const locked = deliveryProjection('', 'unknown', 0);
       locked['pendingQueue'] = [store.getProjection('session', 'device').pendingQueue[0].raw];
       locked['queueEditLocks'] = ['own'];
       store.handleProjectionPush(locked, 'device');
       store.setDeliveredClientIds('session', new Set<string>(['own']), 'device');
       expect(store.getInputDeliveryTrackingCount('session', 'device')).assertEqual(1);
-      store.handleProjectionPush(deliveryProjection(), 'device');
+      store.handleProjectionPush(deliveryProjection('', 'unknown', 0), 'device');
       expect(store.getInputDeliveryTrackingCount('session', 'device')).assertEqual(0);
       expect(store.canRetryInputDelivery('session', 'own', 'device')).assertFalse();
       store.clearAll();
