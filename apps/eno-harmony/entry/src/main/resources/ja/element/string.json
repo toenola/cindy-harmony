@@ -7624,6 +7624,18 @@
     {"name": "v166_join_bot_permission", "value": "仲間を追加できる人"},
     {"name": "v166_join_invite_managers", "value": "オーナーと管理者"},
     {"name": "v166_join_invite_org", "value": "組織メンバー"},
-    {"name": "v166_join_invite_all", "value": "すべてのメンバー"}
+    {"name": "v166_join_invite_all", "value": "すべてのメンバー"},
+    {"name": "v166_automation_expired_retention", "value": "期限切れから7日後に、この自動化と実行履歴を削除します。未読の失敗通知がある場合は削除を延期します。関連タスクは残ります。"},
+    {"name": "v166_automation_runs_capped", "value": "直近 %s 件の実行のみ表示します。"},
+    {"name": "v166_automation_unsaved_title", "value": "変更を破棄しますか？"},
+    {"name": "v166_automation_unsaved_body", "value": "変更はまだ保存されていません。"},
+    {"name": "v166_automation_keep_editing", "value": "編集を続ける"},
+    {"name": "v166_automation_discard", "value": "変更を破棄"},
+    {"name": "v166_desktop_prefer_direct", "value": "直接接続を優先"},
+    {"name": "v166_desktop_direct_only", "value": "直接接続のみ"},
+    {"name": "v166_desktop_direct_failed", "value": "映像を直接接続できないため、スクリーンショットモードに切り替えました。"},
+    {"name": "v166_desktop_switch_auto", "value": "自動に切り替える"},
+    {"name": "v166_desktop_privacy_hint", "value": "接続前に接続先のパソコンの全画面を覆います。接続先のパソコンで Esc キーを 2 回押すと切断できます。"},
+    {"name": "v166_desktop_privacy_active", "value": "プライバシースクリーンがオンです。接続先のパソコンで Esc キーを 2 回押すと切断できます。"}
   ]
 }

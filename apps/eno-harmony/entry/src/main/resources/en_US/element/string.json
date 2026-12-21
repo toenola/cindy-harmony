@@ -2060,6 +2060,18 @@
     {"name": "v166_join_bot_permission", "value": "Who can add buddies"},
     {"name": "v166_join_invite_managers", "value": "Owner and admins"},
     {"name": "v166_join_invite_org", "value": "Organization members"},
-    {"name": "v166_join_invite_all", "value": "All members"}
+    {"name": "v166_join_invite_all", "value": "All members"},
+    {"name": "v166_automation_expired_retention", "value": "Cindy removes this automation and its run history 7 days after it expires. Unread failures delay cleanup. Linked sessions are kept."},
+    {"name": "v166_automation_runs_capped", "value": "Showing the latest %s runs only"},
+    {"name": "v166_automation_unsaved_title", "value": "Discard changes?"},
+    {"name": "v166_automation_unsaved_body", "value": "Your changes haven’t been saved."},
+    {"name": "v166_automation_keep_editing", "value": "Keep editing"},
+    {"name": "v166_automation_discard", "value": "Discard changes"},
+    {"name": "v166_desktop_prefer_direct", "value": "Prefer direct"},
+    {"name": "v166_desktop_direct_only", "value": "Direct only"},
+    {"name": "v166_desktop_direct_failed", "value": "Direct video failed. Using screenshot mode."},
+    {"name": "v166_desktop_switch_auto", "value": "Switch to Auto"},
+    {"name": "v166_desktop_privacy_hint", "value": "Covers all screens on the remote computer before connecting. Press Esc twice on that computer to disconnect."},
+    {"name": "v166_desktop_privacy_active", "value": "Privacy screen is on. Press Esc twice on that computer to disconnect."}
   ]
 }

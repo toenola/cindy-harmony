@@ -1,7 +1,9 @@
-import { isUnreadScheduleRun } from './automationPortable';
+import { activeScheduleFailures, isUnreadScheduleRun, SCHEDULE_STATUS_RANK } from './automationPortable';
 import { invokeErrorCode } from '../device-link/InvokeError';
 import { readStr, readNum, readObj, recordOrEmpty } from '../tasks/TaskModels';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
+
+export const AUTOMATION_MAX_RUNS = 100;
 
 export function automationMillis(value: Object | undefined): number {
   if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
@@ -60,10 +62,11 @@ export function parseAutomationSchedules(value: Object | undefined): AutomationS
     result.push(schedule);
   }
   return result.sort((a: AutomationSchedule, b: AutomationSchedule): number =>
-    (a.status === 'paused' ? 1 : 0) - (b.status === 'paused' ? 1 : 0)
+    SCHEDULE_STATUS_RANK[a.status] - SCHEDULE_STATUS_RANK[b.status]
     || b.lastFiredAt - a.lastFiredAt || b.updatedAt - a.updatedAt);
 }
 export class AutomationRun {
+  raw: Record<string, Object> = {};
   unread: boolean = false;
   canDelete: boolean = false;
   canMarkRead: boolean = false;
@@ -79,20 +82,8 @@ export class AutomationRun {
   checkScript: string = '';
   checkCode: string = '';
   checkFailures: number = 0;
-  failureRecovered: boolean = false;
-  checkSucceeded: boolean = false;
   missingPlugin: string = '';
   diagnosis: string = '';
-  costAttribution: string = '';
-  hasHook: boolean = false;
-  mergedPrFollowEnded: boolean = false;
-}
-const PR_MERGED_FOLLOW_END_PREFIX = 'PR merged; follow-up ended: ';
-const ALL_PRS_MERGED_FOLLOW_END_PREFIX = 'All followed PRs merged; follow-up ended: ';
-function isMergedPrFollowEndedRun(run: AutomationRun, hook: Record<string, Object>): boolean {
-  if (run.status !== 'skipped') return false;
-  if (run.hasHook && !(readObj(hook, 'automationHost')['hostOnly'] === true && hook['decision'] === 'run')) return false;
-  return run.resultText.startsWith(PR_MERGED_FOLLOW_END_PREFIX) || run.resultText.startsWith(ALL_PRS_MERGED_FOLLOW_END_PREFIX);
 }
 export function parseAutomationRuns(value: Object | undefined): AutomationRun[] {
   if (!Array.isArray(value)) return [];
@@ -113,8 +104,6 @@ export function parseAutomationRuns(value: Object | undefined): AutomationRun[] 
     run.errorMsg = readStr(row, 'errorMsg'); run.resultText = readStr(row, 'resultText');
     const hook = recordOrEmpty(row['preRunHookResult']);
     if (!run.errorMsg) run.errorMsg = readStr(hook, 'stderr');
-    run.hasHook = row['preRunHookResult'] !== undefined && row['preRunHookResult'] !== null;
-    run.costAttribution = readStr(row, 'costAttribution');
     run.failureKind = readStr(row, 'failureKind') || (hook['decision'] === 'block'
       ? /rate limit/i.test(readStr(hook, 'stderr')) ? 'rate-limit' : 'precheck'
       : row['preRunBlocked'] === true || run.errorMsg.startsWith('pre-run hook') ? 'precheck' : 'execution');
@@ -124,10 +113,13 @@ export function parseAutomationRuns(value: Object | undefined): AutomationRun[] 
     if (/^[\p{L}\p{N}_. -]{1,128}$/u.test(script)) run.checkScript = script;
     if (/^(?:HTTP [45]\d{2}|exit -?\d{1,10}|[a-zA-Z_]{2,32})$/.test(code)) run.checkCode = code;
     if (typeof failures === 'number' && Number.isSafeInteger(failures) && failures > 0) run.checkFailures = failures;
-    run.failureRecovered = row['failureRecovered'] === true; run.checkSucceeded = hook['checkSucceeded'] === true;
     run.missingPlugin = readStr(recordOrEmpty(row['missingPlugin'] ?? hook['missingPlugin']), 'name');
     run.diagnosis = readStr(recordOrEmpty(row['prCheckDiagnosis'] ?? hook['prCheckDiagnosis']), 'kind');
-    run.mergedPrFollowEnded = isMergedPrFollowEndedRun(run, hook);
+    const failureInput: Record<string, Object> = {};
+    for (const key of Object.keys(row)) failureInput[key] = row[key];
+    failureInput['status'] = run.status;
+    failureInput['failureKind'] = run.failureKind;
+    run.raw = failureInput;
     result.push(run);
   }
   return result.sort((a: AutomationRun, b: AutomationRun): number => b.firedAt - a.firedAt || b.id.localeCompare(a.id));
@@ -141,15 +133,8 @@ export function displayAutomationRuns(runs: AutomationRun[]): AutomationRun[] {
   });
 }
 export function activeAutomationFailure(runs: AutomationRun[]): AutomationRun | undefined {
-  return runs.find((run: AutomationRun): boolean => {
-    if (!['failed', 'interrupted'].includes(run.status) || run.failureRecovered) return false;
-    const recoverByCheck = run.failureKind !== 'execution' || (run.status === 'interrupted'
-      && run.errorMsg === 'app restarted' && !run.sessionId && !run.hasHook && run.costAttribution === 'unavailable');
-    return !runs.some((other: AutomationRun): boolean => other.scheduleId === run.scheduleId
-      && (other.firedAt > run.firedAt || (other.firedAt === run.firedAt && other.id > run.id))
-      && (other.status === 'success' || (recoverByCheck && ((other.checkSucceeded
-        && ['success', 'failed', 'skipped'].includes(other.status)) || other.mergedPrFollowEnded))));
-  });
+  const active = activeScheduleFailures(runs.map((run: AutomationRun): Object => run.raw));
+  return runs.find((run: AutomationRun): boolean => active.has(run.id));
 }
 export function automationError(error: Error): string {
   const effective = invokeErrorCode(error);
@@ -275,13 +260,13 @@ export class AutomationReadStore {
     if (this.runsLoading) { if (event) this.pendingRuns = true; return; }
     const generation = this.generation, selection = this.selectionGeneration;
     const device = this.selectedDevice, id = this.selectedId;
-    const limit = more ? Math.min(this.runsLimit + 25, 100) : this.runsLimit;
+    const limit = more ? Math.min(this.runsLimit + 25, AUTOMATION_MAX_RUNS) : this.runsLimit;
     this.runsLoading = true; this.runsError = ''; this.changed();
     try {
       const raw = await this.invoke(device, 'maker:schedule:list-runs', [id, limit]);
       if (!this.currentSelection(generation, selection)) return;
       this.runs = parseAutomationRuns(raw); this.runsLimit = limit;
-      this.hasMore = this.runs.length >= limit && limit < 100;
+      this.hasMore = this.runs.length >= limit && limit < AUTOMATION_MAX_RUNS;
     } catch (error) { if (this.currentSelection(generation, selection)) this.runsError = automationError(error as Error); }
     finally { if (this.currentSelection(generation, selection)) { this.runsLoading = false; this.changed();
       if (this.pendingRuns) { this.pendingRuns = false; void this.loadRuns(); }

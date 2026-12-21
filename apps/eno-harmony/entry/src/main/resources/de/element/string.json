@@ -7624,6 +7624,18 @@
     {"name": "v166_join_bot_permission", "value": "Wer Teamkollegen hinzufügen darf"},
     {"name": "v166_join_invite_managers", "value": "Leitung & Admins"},
     {"name": "v166_join_invite_org", "value": "Organisationsmitglieder"},
-    {"name": "v166_join_invite_all", "value": "Alle Mitglieder"}
+    {"name": "v166_join_invite_all", "value": "Alle Mitglieder"},
+    {"name": "v166_automation_expired_retention", "value": "Diese Automatisierung und ihr Verlauf werden 7 Tage nach Ablauf gelöscht. Ungelesene Fehlermeldungen verzögern die Löschung. Verknüpfte Aufgaben bleiben erhalten."},
+    {"name": "v166_automation_runs_capped", "value": "Nur die letzten %s Ausführungen"},
+    {"name": "v166_automation_unsaved_title", "value": "Änderungen verwerfen?"},
+    {"name": "v166_automation_unsaved_body", "value": "Deine Änderungen wurden nicht gespeichert."},
+    {"name": "v166_automation_keep_editing", "value": "Weiter bearbeiten"},
+    {"name": "v166_automation_discard", "value": "Änderungen verwerfen"},
+    {"name": "v166_desktop_prefer_direct", "value": "Direkt bevorzugen"},
+    {"name": "v166_desktop_direct_only", "value": "Nur direkt"},
+    {"name": "v166_desktop_direct_failed", "value": "Direkte Videoverbindung fehlgeschlagen. Bildschirmfotos sind aktiv."},
+    {"name": "v166_desktop_switch_auto", "value": "Auf Automatisch umstellen"},
+    {"name": "v166_desktop_privacy_hint", "value": "Vor dem Verbinden werden alle Bildschirme des entfernten Computers verdeckt. Zum Trennen am entfernten Computer zweimal Esc drücken."},
+    {"name": "v166_desktop_privacy_active", "value": "Der Sichtschutz ist aktiv. Zum Trennen am entfernten Computer zweimal Esc drücken."}
   ]
 }

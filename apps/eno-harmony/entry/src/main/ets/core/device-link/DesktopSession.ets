@@ -11,6 +11,7 @@ export class DesktopState {
   displays: DesktopDisplay[] = [];
   display: DesktopDisplay = new DesktopDisplay();
   windows: boolean = false;
+  privacySupported: boolean = false;
   privacy: boolean = false;
   controlling: boolean = false;
   canControl: boolean = false;
@@ -24,6 +25,7 @@ export class DesktopState {
   systemAudio: boolean = false;
   turn: boolean = false;
   routing: boolean = false;
+  directFailure: boolean = false;
 }
 
 export type DesktopRpc = (request: Record<string, Object>, timeout: number,
@@ -105,10 +107,11 @@ export class DesktopSession {
       const start: Record<string, Object> = { 'op': 'start', 'displayId': display.id };
       if (caps['autoControl'] && caps['canControl']) start['control'] = true;
       this.state.windows = caps['platform'] === 'win32';
+      this.state.privacySupported = this.state.windows && caps['privacyScreen'] === true && caps['privacyScreenOnStart'] === true;
       const privacy = this.state.windows && await this.readPrivacy();
       if (epoch !== this.generation) return;
       if (privacy) {
-        if (!start['control'] || !caps['privacyScreen'] || !caps['privacyScreenOnStart']) {
+        if (!start['control'] || !this.state.privacySupported) {
           await this.stop('privacyUnsupported');
           return;
         }
@@ -215,15 +218,18 @@ export class DesktopSession {
   configureVideo(quality: string, fps: number, audio: boolean, route: string): void {
     this.quality = quality; this.fps = fps; this.audio = audio; this.route = route;
     if (!this.lease || !this.caps) return;
-    this.videoActive(false);
+    this.videoActive(false, false);
     const lease: Record<string, Object> = { 'lease': this.lease, 'display': this.state.display };
     const settings: Record<string, Object> = { 'quality': quality, 'fps': fps, 'audio': audio && this.state.systemAudio };
     this.onVideo?.({ 'type': 'init', 'lease': lease, 'caps': this.caps, 'settings': settings,
-      'route': this.state.routing ? route : 'auto' });
+      'route': this.state.routing ? route : 'auto', 'privacyActive': this.state.privacy });
   }
 
-  videoActive(active: boolean): void {
-    if (!this.lease || (this.state.streaming === active && this.state.phase !== 'reconnecting')) return;
+  videoActive(active: boolean, directFailed?: boolean): void {
+    if (!this.lease) return;
+    const failure = !active && this.route === 'direct' && (directFailed ?? this.state.directFailure);
+    if (this.state.streaming === active && this.state.phase !== 'reconnecting' && failure === this.state.directFailure) return;
+    this.state.directFailure = failure;
     this.state.streaming = active;
     this.state.jpeg = '';
     if (!active) {

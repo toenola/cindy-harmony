@@ -7624,6 +7624,18 @@
     {"name": "v166_join_bot_permission", "value": "동반자를 추가할 수 있는 사람"},
     {"name": "v166_join_invite_managers", "value": "소유자 및 관리자"},
     {"name": "v166_join_invite_org", "value": "조직 구성원"},
-    {"name": "v166_join_invite_all", "value": "모든 멤버"}
+    {"name": "v166_join_invite_all", "value": "모든 멤버"},
+    {"name": "v166_automation_expired_retention", "value": "만료 7일 후 이 자동화와 실행 기록이 삭제됩니다. 읽지 않은 실패 기록이 있으면 삭제가 연기됩니다. 연결된 작업은 유지됩니다."},
+    {"name": "v166_automation_runs_capped", "value": "최근 실행 %s건만 표시합니다"},
+    {"name": "v166_automation_unsaved_title", "value": "변경 사항을 버릴까요?"},
+    {"name": "v166_automation_unsaved_body", "value": "변경 사항이 아직 저장되지 않았습니다."},
+    {"name": "v166_automation_keep_editing", "value": "계속 편집"},
+    {"name": "v166_automation_discard", "value": "변경 사항 버리기"},
+    {"name": "v166_desktop_prefer_direct", "value": "직접 연결 우선"},
+    {"name": "v166_desktop_direct_only", "value": "직접 연결만"},
+    {"name": "v166_desktop_direct_failed", "value": "영상 직접 연결에 실패해 스크린샷 모드로 전환했습니다."},
+    {"name": "v166_desktop_switch_auto", "value": "자동으로 전환"},
+    {"name": "v166_desktop_privacy_hint", "value": "연결 전에 원격 컴퓨터의 모든 화면을 가립니다. 원격 컴퓨터에서 Esc 키를 두 번 누르면 연결이 끊어집니다."},
+    {"name": "v166_desktop_privacy_active", "value": "프라이버시 화면이 켜져 있습니다. 원격 컴퓨터에서 Esc 키를 두 번 누르면 연결이 끊어집니다."}
   ]
 }

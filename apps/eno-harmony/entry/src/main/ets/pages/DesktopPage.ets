@@ -1,3 +1,5 @@
+import { UiInlineError } from '../components/common/UiStatus';
+import { UI_FONT_SECONDARY, UI_SPACE_PAGE } from '../components/UiKit';
 import { SettingsHeader } from '../components/common/SettingsHeader';
 import { UiActionButton, UiActionKind } from '../components/common/UiActions';
 import { DesktopVideo } from '../core/device-link/DesktopVideo';
@@ -30,6 +32,9 @@ const PHASES: Record<string, Resource> = {
   'disconnected': $r('app.string.sys_disconnected'),
   'offline': $r('app.string.sys_offline')
 };
+const VIDEO_ROUTES: string[] = ['auto', 'preferDirect', 'direct', 'relay'];
+const VIDEO_ROUTE_LABELS: Resource[] = [$r('app.string.sys_route'), $r('app.string.v166_desktop_prefer_direct'),
+  $r('app.string.v166_desktop_direct_only'), $r('app.string.sys_relay')];
 const MINUTES: number[] = [0, 1, 5, 10, 15, 30];
 const KEYS: string[] = ['Enter', 'Backspace', 'Escape', 'Tab', 'Space', 'Delete', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'];
 
@@ -118,7 +123,7 @@ struct DesktopPage {
 
   private updateVideo(): void {
     this.session?.configureVideo(['auto', 'saver', 'hd'][this.quality], this.highRate ? 60 : 30, this.sound,
-      ['auto', 'direct', 'relay'][this.routeIndex]);
+      VIDEO_ROUTES[this.routeIndex]);
   }
 
   private async setPrivacy(value: boolean): Promise<void> {
@@ -138,10 +143,9 @@ struct DesktopPage {
             .onChange((value: boolean) => { void this.setPrivacy(value); })
         }
         if (this.view.routing) {
-          Select(this.view.turn || this.routeIndex === 2 ?
-            [{ value: $r('app.string.sys_route') }, { value: $r('app.string.sys_direct') }, { value: $r('app.string.sys_relay') }] :
-            [{ value: $r('app.string.sys_route') }, { value: $r('app.string.sys_direct') }])
-            .selected(this.routeIndex).value([$r('app.string.sys_route'), $r('app.string.sys_direct'), $r('app.string.sys_relay')][this.routeIndex])
+          Select(VIDEO_ROUTE_LABELS.slice(0, this.view.turn || this.routeIndex === 3 ? 4 : 3)
+            .map((value: Resource): SelectOption => ({ value })))
+            .selected(this.routeIndex).value(VIDEO_ROUTE_LABELS[this.routeIndex])
             .onSelect((index: number) => {
               if (index === this.routeIndex) return;
               this.routeIndex = index;
@@ -263,6 +267,10 @@ struct DesktopPage {
         }
       }
       this.viewer()
+      if (this.view.privacySupported && this.view.phase === 'privacyStarting') {
+        Text($r('app.string.v166_desktop_privacy_hint')).fontSize(UI_FONT_SECONDARY)
+          .fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+      }
       if (this.view.displays.length) {
         Row({ space: 8 }) {
           Select(this.view.displays.map((item: DesktopDisplay): SelectOption => ({ value: item.name })))
@@ -283,6 +291,15 @@ struct DesktopPage {
             })
         }.width('100%')
         this.mediaOptions()
+        if (this.view.directFailure) {
+          UiInlineError({ message: $r('app.string.v166_desktop_direct_failed'), actionLabel: $r('app.string.v166_desktop_switch_auto'),
+            onAction: (): void => { this.routeIndex = 0; this.updateVideo(); } })
+        }
+        if (this.view.privacySupported) {
+          Text(this.view.privacy ? $r('app.string.v166_desktop_privacy_active') : $r('app.string.v166_desktop_privacy_hint'))
+            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%')
+            .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+        }
         if (this.view.controlling) { this.touchpad() }
         else if (!this.view.canControl) {
           Text($r('app.string.sys_readonly')).fontColor($r('app.color.text_secondary'))

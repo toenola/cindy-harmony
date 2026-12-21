@@ -4,7 +4,7 @@ import { groupReplyDirection, groupReplyDrag } from '../main/ets/core/chat/ChatT
 import { retainTaskSearchResults, taskSearchResultInScope, TaskSearchOrigin, TaskSearchResult } from '../main/ets/core/tasks/TaskSearchStore';
 import { ChatServerApi } from '../main/ets/core/chat/ChatServerApi';
 import { ChatInvitationPreview, ChatInvitationStore, ChatInviteShares } from '../main/ets/core/chat/ChatInvitationStore';
-import { ChatJoinRequestPage, chatVerificationOptions, cloudJoinPolicy } from '../main/ets/core/chat/ChatJoinControl';
+import { ChatJoinReceipt, ChatJoinRequestPage, chatVerificationOptions, cloudJoinPolicy } from '../main/ets/core/chat/ChatJoinControl';
 import { ChatStore } from '../main/ets/core/chat/ChatStore';
 import { ChatResource, ChatResourceAdapter } from '../main/ets/core/chat/ChatResourceAdapter';
 import { ChatResourceStore, ChatHostPersistence, ChatHostPending } from '../main/ets/core/chat/ChatResourceStore';
@@ -106,9 +106,11 @@ export default function v166ListAndGroupTests(): void {
         }
         if (path.endsWith('/request')) {
           note = (body as Record<string, Object>)['note'] as string;
-          return { 'groupId': ROOM, 'status': 'pending', 'requestId': REQUEST };
+          const receipt: ChatJoinReceipt = { groupId: ROOM, status: 'pending', requestId: REQUEST };
+          return receipt;
         }
-        return {};
+        const empty: Record<string, Object> = {};
+        return empty;
       });
       let sequence = 0;
       const invite = new ChatInvitationStore('account', api, new JoinTestShares(), (): string => 'operation-' + (++sequence), (): boolean => true);
@@ -137,7 +139,8 @@ export default function v166ListAndGroupTests(): void {
           const preview: ChatInvitationPreview = { groupId: ROOM, name: 'Garden', joined: false, requiresApproval: true };
           return preview;
         }
-        return { 'groupId': ROOM };
+        const receipt: ChatJoinReceipt = { groupId: ROOM };
+        return receipt;
       });
       const invite = new ChatInvitationStore('account', api, new JoinTestShares(), (): string => 'operation-1', (): boolean => true);
       await invite.read('https://example.test/g/garden');
@@ -193,7 +196,9 @@ export default function v166ListAndGroupTests(): void {
         const request = args[0] as Record<string, Object>;
         expect(request['actionId']).assertEqual('list-join-requests');
         expect((request['input'] as Record<string, Object>)['expectedRevision']).assertEqual(7);
-        return { 'result': { 'requests': [], 'hasMore': false } };
+        const page: ChatJoinRequestPage = { requests: [], hasMore: false };
+        const response: Record<string, Object> = { 'result': page };
+        return response;
       }, 'computer');
       const store = new ChatResourceStore('account', ROOM, adapter, new JoinTestHostDisk());
       store.resource = resource;

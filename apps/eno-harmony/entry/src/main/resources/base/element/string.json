@@ -2462,6 +2462,18 @@
     {"name": "v166_join_bot_permission", "value": "谁可以添加伙伴"},
     {"name": "v166_join_invite_managers", "value": "仅群主和管理员"},
     {"name": "v166_join_invite_org", "value": "仅本组织成员"},
-    {"name": "v166_join_invite_all", "value": "所有成员"}
+    {"name": "v166_join_invite_all", "value": "所有成员"},
+    {"name": "v166_automation_expired_retention", "value": "到期 7 天后自动清理此自动化和运行记录，保留关联任务。如有未读的失败记录，会暂缓清理。"},
+    {"name": "v166_automation_runs_capped", "value": "仅显示最近 %s 条运行记录。"},
+    {"name": "v166_automation_unsaved_title", "value": "放弃更改？"},
+    {"name": "v166_automation_unsaved_body", "value": "你的更改尚未保存。"},
+    {"name": "v166_automation_keep_editing", "value": "继续编辑"},
+    {"name": "v166_automation_discard", "value": "放弃更改"},
+    {"name": "v166_desktop_prefer_direct", "value": "优先直连"},
+    {"name": "v166_desktop_direct_only", "value": "仅直连"},
+    {"name": "v166_desktop_direct_failed", "value": "视频直连失败，已进入截图模式。"},
+    {"name": "v166_desktop_switch_auto", "value": "切换到自动"},
+    {"name": "v166_desktop_privacy_hint", "value": "连接前先遮住被控电脑的所有屏幕。在被控电脑上连按两次 Esc 可断开连接。"},
+    {"name": "v166_desktop_privacy_active", "value": "隐私屏已打开。在被控电脑上连按两次 Esc 可断开连接。"}
   ]
 }

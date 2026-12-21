@@ -7624,6 +7624,18 @@
     {"name": "v166_join_bot_permission", "value": "纳同伴之权"},
     {"name": "v166_join_invite_managers", "value": "唯群主与管理员"},
     {"name": "v166_join_invite_org", "value": "唯本组织成员"},
-    {"name": "v166_join_invite_all", "value": "诸成员"}
+    {"name": "v166_join_invite_all", "value": "诸成员"},
+    {"name": "v166_automation_expired_retention", "value": "期满七日，自动清除此项及运行记录，所系任务仍存。若有未阅之败报，暂缓清理。"},
+    {"name": "v166_automation_runs_capped", "value": "仅示近 %s 次施行之录。"},
+    {"name": "v166_automation_unsaved_title", "value": "弃所改乎？"},
+    {"name": "v166_automation_unsaved_body", "value": "君之所改尚未存之。"},
+    {"name": "v166_automation_keep_editing", "value": "继续编辑"},
+    {"name": "v166_automation_discard", "value": "弃所改"},
+    {"name": "v166_desktop_prefer_direct", "value": "直连为先"},
+    {"name": "v166_desktop_direct_only", "value": "仅直连"},
+    {"name": "v166_desktop_direct_failed", "value": "直连传影未成，暂以截图示之。"},
+    {"name": "v166_desktop_switch_auto", "value": "改为自动"},
+    {"name": "v166_desktop_privacy_hint", "value": "先蔽彼机诸屏，乃连。于彼机连按 Esc 两次，即断连。"},
+    {"name": "v166_desktop_privacy_active", "value": "诸屏已蔽。于彼机连按 Esc 两次，即断连。"}
   ]
 }

@@ -3,7 +3,8 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 process.chdir(fileURLToPath(new URL('../..',import.meta.url)));
 const build = (...args) => execFileSync(process.env.ESBUILD || 'esbuild', [...args, '--bundle','--minify','--legal-comments=none','--target=es2020'], {encoding:'utf8'});
-const js = build('native/portable/desktopVideo.ts','--platform=browser');
+const js = build('native/portable/desktopVideo.ts','--platform=browser',
+  '--alias:@cindy/device-link=../../packages/device-link/src/remoteDesktopVideoRoute.ts');
 const shell = build('../../packages/maker-shared/src/remote-desktop/mobileHtml.ts','--format=cjs');
 const api = {};
 new Function('module', shell)(api);

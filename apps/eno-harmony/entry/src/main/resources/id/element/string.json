@@ -7624,6 +7624,18 @@
     {"name": "v166_join_bot_permission", "value": "Siapa yang dapat menambahkan rekan"},
     {"name": "v166_join_invite_managers", "value": "Pemilik & admin"},
     {"name": "v166_join_invite_org", "value": "Anggota organisasi"},
-    {"name": "v166_join_invite_all", "value": "Semua anggota"}
+    {"name": "v166_join_invite_all", "value": "Semua anggota"},
+    {"name": "v166_automation_expired_retention", "value": "Otomatisasi ini dan riwayatnya dihapus 7 hari setelah kedaluwarsa. Kegagalan yang belum dibaca menunda penghapusan. Tugas terkait tetap disimpan."},
+    {"name": "v166_automation_runs_capped", "value": "Hanya menampilkan %s eksekusi terbaru"},
+    {"name": "v166_automation_unsaved_title", "value": "Buang perubahan?"},
+    {"name": "v166_automation_unsaved_body", "value": "Perubahanmu belum disimpan."},
+    {"name": "v166_automation_keep_editing", "value": "Lanjut mengubah"},
+    {"name": "v166_automation_discard", "value": "Buang perubahan"},
+    {"name": "v166_desktop_prefer_direct", "value": "Utamakan langsung"},
+    {"name": "v166_desktop_direct_only", "value": "Hanya langsung"},
+    {"name": "v166_desktop_direct_failed", "value": "Video langsung gagal. Mode tangkapan layar aktif."},
+    {"name": "v166_desktop_switch_auto", "value": "Beralih ke Otomatis"},
+    {"name": "v166_desktop_privacy_hint", "value": "Menutupi semua layar komputer jarak jauh sebelum terhubung. Tekan Esc dua kali di komputer tersebut untuk memutuskan koneksi."},
+    {"name": "v166_desktop_privacy_active", "value": "Layar privasi aktif. Tekan Esc dua kali di komputer tersebut untuk memutuskan koneksi."}
   ]
 }

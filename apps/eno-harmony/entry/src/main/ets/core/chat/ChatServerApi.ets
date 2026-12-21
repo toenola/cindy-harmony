@@ -230,7 +230,8 @@ export class ChatServerApi {
     return result;
   }
   async withdrawJoinRequest(room: string, operationId: string): Promise<void> {
-    await this.request(this.room(room) + '/join-requests/mine', 'DELETE', { 'operationId': operationId });
+    const body: Record<string, Object> = { 'operationId': operationId };
+    await this.request(this.room(room) + '/join-requests/mine', 'DELETE', body);
   }
   async joinRequests(room: string, manager: string): Promise<ChatJoinRequestPage> {
     const page = await this.request(this.room(room) + '/join-requests?status=pending&limit=' + CHAT_JOIN_REQUEST_PAGE_LIMIT,
