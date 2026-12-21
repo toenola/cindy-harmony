@@ -47,7 +47,7 @@ test('task creation source appears and disappears on the same navigation when pa
   const task = read('pages/TaskPage.ets');
   const bottomBar = navigation.match(/  private bottomBar\(\)[\s\S]+?^  \}/m)[0];
   const visibility = task.match(/  private taskCreationSourceShown\(\)[\s\S]+?^  \}/m)[0];
-  const showBottom = task.match(/scroller: this\.listScroller, showBottom: ([^,]+),/)[1];
+  const showBottom = task.match(/showBottom: ([^,]+),\s*bottomContent: \(\): void => this\.taskCreationSourceLink\(\)/)[1];
   assert.match(navigation, /@Prop showBottom: boolean/);
   assert.match(navigation, /bottomBuilder: this\.bottomBar\(\)/);
   assert.match(task, /bottomContent: \(\): void => this\.taskCreationSourceLink\(\)/);

@@ -218,7 +218,7 @@ test('startup waits for the first list and restores only this account’s last v
   const reads=[]
   app.markTaskRead=(device,id)=>reads.push([device,id])
   Object.assign(page,{deviceId:'B',sessionId:'last',paneAccountEpoch:3,detailMounted:true,sessionOpenResolved:true,
-    readMessageListMounted:true,items:[{}],isCurrentPageLifecycle:()=>true,
+    readMessageListMounted:true,questionReadingSection:null,items:[{}],isCurrentPageLifecycle:()=>true,
     taskReadDwell:{update(ready,connection,activity,read){if(ready && activity)read()}}})
   page.syncTaskRead()
   assert.deepEqual(reads,[])
