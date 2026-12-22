@@ -24,6 +24,7 @@ export struct UiCard {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding(this.inset)
+    .clip(this.outlined)
     .id(this.surfaceId)
     .attributeModifier(new UiCardSurface(this.onGlass, this.outlined, this.glassColorMode))
     .onAttach((): void => { this.onGlass = cardIsOnGlass(this.getUIContext(), this.surfaceId); })

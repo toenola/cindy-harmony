@@ -61,6 +61,7 @@ export struct PluginMarketPanel {
   private mounted: boolean = false;
   private chosenHost: string = '';
   private searchTicket: number = 0;
+  private detailTicket: number = 0;
   private searchTimer: number = -1;
   private ownerOff?: () => void;
 
@@ -91,6 +92,7 @@ export struct PluginMarketPanel {
   }
 
   private closeDetail(): void {
+    this.detailTicket += 1;
     this.target = null;
     this.detail = null;
     this.error = '';
@@ -245,11 +247,13 @@ export struct PluginMarketPanel {
     this.target = item;
     this.detail = null;
     this.error = '';
+    this.detailTicket += 1;
+    const ticket = this.detailTicket;
     try {
       const detail = await session.select(item);
-      if (session === this.session && this.target === item) this.detail = detail;
+      if (session === this.session && ticket === this.detailTicket) this.detail = detail;
     } catch (failure) {
-      if (session === this.session && this.target === item) this.error = this.failureText(failure as Error);
+      if (session === this.session && ticket === this.detailTicket) this.error = this.failureText(failure as Error);
     }
   }
 
@@ -405,7 +409,7 @@ export struct PluginMarketPanel {
   private tabsShown(): boolean { return this.snapshot?.capability === 'supported' && !this.snapshot.open; }
 
   @Builder
-  private toolbar() {
+  private hostToolbar() {
     if (this.paneExtent >= TOOLBAR_ROW_MIN_WIDTH * this.fontScale) {
       Row({ space: UI_SPACE_GROUP }) {
         Row() {
@@ -449,7 +453,7 @@ export struct PluginMarketPanel {
       Text(this.copy('v167_plug_cat_' + category)).fontSize(UI_FONT_ACTION_SMALL).maxLines(1)
         .fontColor(this.shownCategory() === category ? $r('app.color.accent') : $r('app.color.text_secondary'))
         .backgroundColor(this.shownCategory() === category ? surfaceSelectionFill(true) : $r('app.color.bg_card'))
-        .border({ width: 1, color: this.shownCategory() === category ? $r('app.color.accent') : $r('app.color.border') })
+        .borderWidth(1).borderColor(this.shownCategory() === category ? $r('app.color.accent') : $r('app.color.border'))
         .borderRadius(UI_RADIUS_PILL)
         .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
     }
@@ -483,7 +487,6 @@ export struct PluginMarketPanel {
     if (marketShowsCategories(this.activeFilter())) {
       Scroll() {
         Row({ space: UI_SPACE_INLINE }) {
-          this.categoryPill('all')
           ForEach(pluginMarketCategories, (category: string) => {
             this.categoryPill(category)
           }, (category: string): string => category)
@@ -604,7 +607,7 @@ export struct PluginMarketPanel {
       Stack({ alignContent: Alignment.Top }) {
         Scroll() {
           Column({ space: UI_SPACE_GROUP }) {
-            if (this.devices.length) { this.toolbar() }
+            if (this.devices.length) { this.hostToolbar() }
             this.notices()
             if (this.working() && !this.market) { this.progress() }
             this.hostContent()

@@ -24,7 +24,7 @@ export struct PluginCard {
   @Builder
   private title() {
     Text(this.face.name).fontSize(UI_FONT_ACTION).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).wordBreak(WordBreak.BREAK_ALL).flexShrink(1)
   }
 
   @Builder
@@ -40,7 +40,7 @@ export struct PluginCard {
   @Builder
   private intro() {
     Text(this.face.intro).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).wordBreak(WordBreak.BREAK_ALL).width('100%')
   }
 
   @Builder
@@ -95,7 +95,7 @@ export struct PluginCard {
     Button() { this.content() }
       .type(ButtonType.Normal).buttonStyle(ButtonStyleMode.TEXTUAL).width('100%').padding(0)
       .backgroundColor($r('app.color.bg_card')).borderRadius(UI_RADIUS_CONTENT)
-      .border({ width: 1, color: $r('app.color.border') })
+      .borderWidth(1).borderColor($r('app.color.border'))
       .accessibilityLevel('yes')
       .accessibilityText([this.face.name, this.face.official, this.face.time, this.face.intro, this.face.action, this.face.status]
         .filter((part: string): boolean => !!part).join(' · '))

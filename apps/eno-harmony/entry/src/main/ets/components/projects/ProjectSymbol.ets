@@ -29,6 +29,7 @@ export struct ProjectSymbol {
       } else if (this.name === 'CindyMark') {
         Image($r('app.media.project_symbol_cindy_mark'))
           .width(24).height(24).objectFit(ImageFit.Contain)
+          .fillColor(projectIconForeground(this.symbolColor))
           .colorFilter(markInkFilter(this.getUIContext().getHostContext(), projectIconForeground(this.symbolColor)))
         if (projectSymbolShowsAccent(this.name, this.symbolColor)) {
           Shape() {

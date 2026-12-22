@@ -57,7 +57,7 @@ export struct GiftCardFace {
         }
       }
       .width('100%').aspectRatio(CARD_WIDTH / CARD_HEIGHT).constraintSize({ maxWidth: CARD_MAX_WIDTH })
-      .borderRadius(UI_RADIUS_CONTENT).border({ width: 1, color: $r('app.color.border') }).clip(true)
+      .borderRadius(UI_RADIUS_CONTENT).borderWidth(1).borderColor($r('app.color.border')).clip(true)
       .accessibilityGroup(true).accessibilityText(this.spoken)
       if (!this.printedAmount()) {
         Text(this.amount).fontSize(UI_FONT_TITLE_L).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))

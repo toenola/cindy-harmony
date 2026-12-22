@@ -170,7 +170,8 @@ export struct PluginDetailView {
       }
       Row() { this.heading(this.copy('v167_plug_details')) }.width('100%')
       UiListGroup({ heading: '', headingHidden: true, outlined: true }) {
-        ForEach(this.facts(), (fact: PluginFact) => {
+        ForEach(this.facts(), (fact: PluginFact, index: number) => {
+          if (index > 0) { Divider().color($r('app.color.border')).margin({ left: UI_SPACE_PAGE }) }
           UiFactRow({ label: fact.label, value: fact.value })
         }, (fact: PluginFact): string => fact.label + fact.value)
       }

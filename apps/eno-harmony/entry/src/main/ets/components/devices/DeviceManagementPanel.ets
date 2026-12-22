@@ -1,3 +1,4 @@
+import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { AppServices } from '../../core/AppServices';
 import { harmonyV12String, localDateLabel } from '../../core/HarmonyStrings';
 import { PeerSnapshot } from '../../core/device-link/portable/index';
@@ -50,7 +51,8 @@ export struct DeviceManagementPanel {
   @State private policy: UpdatePolicy | undefined = undefined;
   @State private saving: boolean = false;
   @State private paneExtent: number = 0;
-  @State private renaming: DeviceEntry | null = null;
+  @State @Watch('onRenaming') private renaming: DeviceEntry | null = null;
+  @State private keyboardOverlap: number = 0;
   @State private draft: string = '';
   @State private iconEditing: DeviceEntry | null = null;
   private directory: Directory = new Directory();
@@ -65,6 +67,10 @@ export struct DeviceManagementPanel {
   private offLink?: () => void;
   private verificationKey: string = '';
   private unsupported: boolean = false;
+  private paneBottom: number = 0;
+  private hostWindow?: window.Window;
+  private priorAvoidMode?: KeyboardAvoidMode;
+  private keyboardListener: (height: number) => void = (height: number): void => this.syncKeyboard(height);
 
   aboutToAppear(): void {
     this.mounted = true;
@@ -97,6 +103,7 @@ export struct DeviceManagementPanel {
   aboutToDisappear(): void {
     this.mounted = false;
     this.stopTimers();
+    this.stopKeyboard();
     this.offOwner?.();
     this.offUpdates?.();
     this.offTasks?.();
@@ -462,6 +469,39 @@ export struct DeviceManagementPanel {
     } finally { if (directory.current()) this.busy = false; }
   }
 
+  private onRenaming(): void {
+    if (this.renaming) void this.watchKeyboard();
+    else this.stopKeyboard();
+  }
+
+  private async watchKeyboard(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (this.priorAvoidMode !== undefined || context === undefined) return;
+    this.priorAvoidMode = this.getUIContext().getKeyboardAvoidMode();
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
+    const hostWindow = await window.getLastWindow(context);
+    if (!this.mounted || !this.renaming || this.hostWindow) return;
+    this.hostWindow = hostWindow;
+    hostWindow.on('keyboardHeightChange', this.keyboardListener);
+  }
+
+  private stopKeyboard(): void {
+    this.hostWindow?.off('keyboardHeightChange', this.keyboardListener);
+    this.hostWindow = undefined;
+    this.keyboardOverlap = 0;
+    if (this.priorAvoidMode !== undefined) this.getUIContext().setKeyboardAvoidMode(this.priorAvoidMode);
+    this.priorAvoidMode = undefined;
+  }
+
+  private syncKeyboard(height: number): void {
+    if (!height || !this.hostWindow) {
+      this.keyboardOverlap = 0;
+      return;
+    }
+    const windowBottom = this.getUIContext().px2vp(this.hostWindow.getWindowProperties().windowRect.height);
+    this.keyboardOverlap = Math.max(0, this.paneBottom - windowBottom + this.getUIContext().px2vp(height));
+  }
+
   private startRename(entry: DeviceEntry): void {
     this.draft = entry.row.name;
     this.renaming = entry;
@@ -539,7 +579,7 @@ export struct DeviceManagementPanel {
       .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
       .borderRadius(UI_RADIUS_SMALL_CONTROL)
       .backgroundColor(surfaceSelectionFill(this.iconEditing?.row.icon === iconId))
-      .border({ width: 1, color: this.iconEditing?.row.icon === iconId ? $r('app.color.accent') : Color.Transparent })
+      .borderWidth(1).borderColor(this.iconEditing?.row.icon === iconId ? $r('app.color.accent') : Color.Transparent)
       .accessibilityText(label).accessibilitySelected(this.iconEditing?.row.icon === iconId)
       .onClick(() => this.chooseIcon(iconId))
     }
@@ -603,10 +643,15 @@ export struct DeviceManagementPanel {
           onRequestClose: (): void => { this.iconEditing = null; }, content: (): void => this.iconChoices() })
       }
       if (this.renaming) {
-        UiPaneSheet({ heading: $r('app.string.v12_interaction_rename_label'), showHeaderClose: false,
-          onRequestClose: (): void => { this.renaming = null; }, content: (): void => this.nameEditor() })
+        Column() {
+          UiPaneSheet({ heading: $r('app.string.v12_interaction_rename_label'), showHeaderClose: false, keyboardInset: this.keyboardOverlap,
+            onRequestClose: (): void => { this.renaming = null; }, content: (): void => this.nameEditor() })
+        }.width('100%').height('100%').padding({ bottom: this.keyboardOverlap })
       }
     }.width('100%').height('100%')
-    .onAreaChange((_old: Area, area: Area) => { this.paneExtent = Number(area.width); })
+    .onAreaChange((_old: Area, area: Area) => {
+      this.paneExtent = Number(area.width);
+      this.paneBottom = Number(area.globalPosition.y ?? 0) + Number(area.height);
+    })
   }
 }

@@ -1,4 +1,5 @@
 import { AppServices } from '../AppServices';
+import { PresenceSnapshot } from '../device-link/DlProtocol';
 import { installPlatformUrl } from '../device-link/PlatformUrl';
 import { RelayRoute } from '../device-link/RelayRoute';
 import { HarmonyHttp, HttpMethod } from '../../network/HarmonyHttp';
@@ -38,7 +39,7 @@ export function deviceRow(raw: Record<string, Object>): ManagedDevice {
   return row;
 }
 
-export function liveDevice(row: ManagedDevice, live: DeviceView): ManagedDevice | null {
+export function liveDevice(row: ManagedDevice, live: PresenceSnapshot): ManagedDevice | null {
   if (row.online === live.online && row.busy === live.busy && row.remoteControlEnabled === live.remoteControlEnabled &&
     row.appVersion === live.appVersion) return null;
   const next = new ManagedDevice();

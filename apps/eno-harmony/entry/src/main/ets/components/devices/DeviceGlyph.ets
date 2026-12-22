@@ -60,6 +60,7 @@ export struct DeviceGlyph {
     Stack() {
       Image(DEVICE_GLYPHS[this.iconId] ?? DEVICE_GLYPHS['desktop'])
         .width(this.extent).height(this.extent).objectFit(ImageFit.Contain)
+        .fillColor(this.tint)
         .colorFilter(this.inkFilter(this.colorMode))
       if (this.iconId === 'cindy') {
         Shape() {

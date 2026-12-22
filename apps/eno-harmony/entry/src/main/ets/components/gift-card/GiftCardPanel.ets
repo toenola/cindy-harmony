@@ -138,7 +138,7 @@ export struct GiftCardPanel {
           .enabled(!this.busy).maxLength(INPUT_LIMIT).enterKeyType(EnterKeyType.Go)
           .fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).placeholderColor($r('app.color.text_placeholder'))
           .backgroundColor($r('app.color.bg_page')).borderRadius(UI_RADIUS_CONTENT)
-          .border({ width: 1, color: $r('app.color.border') })
+          .borderWidth(1).borderColor($r('app.color.border'))
           .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).width('100%')
           .accessibilityText($r('app.string.v167_gift_label'))
           .onChange((value: string) => { this.input = value; })

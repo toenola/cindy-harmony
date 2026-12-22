@@ -35,11 +35,14 @@ export function settingsCategoryOwnsScroll(category: string): boolean {
   return category === 'sharing';
 }
 
-export function settingsCategoryScreen(category: string): string {
+export type SettingsScreen = 'main' | 'category' | 'voice' | 'rename' | 'deletion' | 'provider_shares';
+
+export function settingsCategoryScreen(category: string): SettingsScreen {
   return settingsCategoryOwnsScroll(category) ? 'provider_shares' : 'category';
 }
 
-export function settingsScreenAfterResize(wasSplit: boolean, split: boolean, screen: string, category: string): string {
+export function settingsScreenAfterResize(wasSplit: boolean, split: boolean, screen: SettingsScreen,
+  category: string): SettingsScreen {
   if (wasSplit && !split && screen === 'main') return settingsCategoryScreen(category);
   if (!wasSplit && split && screen === 'provider_shares' && settingsCategoryOwnsScroll(category)) return 'main';
   return screen;

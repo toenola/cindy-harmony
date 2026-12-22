@@ -105,7 +105,7 @@ export struct DeviceDetail {
             .width('100%').height('100%')
           SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(UI_FONT_HINT).fontColor([$r('app.color.text_secondary')])
             .padding(3).backgroundColor($r('app.color.bg_card')).borderRadius(UI_RADIUS_PILL)
-            .border({ width: 1, color: $r('app.color.border') })
+            .borderWidth(1).borderColor($r('app.color.border'))
         }.width('100%').height('100%').accessibilityLevel('no-hide-descendants')
       }
       .type(ButtonType.Normal).buttonStyle(ButtonStyleMode.TEXTUAL).padding(0)

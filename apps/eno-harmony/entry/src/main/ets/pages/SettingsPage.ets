@@ -26,7 +26,7 @@ import { PromptRecommendationSettings } from '../components/PromptRecommendation
 import { RelaySettingsPanel } from '../components/RelaySettingsPanel';
 import { SETTINGS_CATEGORIES, SETTINGS_SERVICE_CATEGORIES, SETTINGS_SIDEBAR_WIDTH, settingsCategoryHostsPane,
   settingsCategoryOwnsScroll, settingsCategoryScreen, settingsCategoryTitleKey, settingsInitialCategory, settingsReturnsToCategory,
-  settingsScreenAfterResize, settingsSplitLayout } from '../core/settings/SettingsCategories';
+  settingsScreenAfterResize, settingsSplitLayout, SettingsScreen } from '../core/settings/SettingsCategories';
 /**
  * 设置页：按 Mobile 的信息架构呈现账号、版本、通知、设备、调试与法律信息。
  *
@@ -53,7 +53,6 @@ import {
   uiFontSize, uiLineHeight,
 } from '../components/UiKit';
 
-type SettingsScreen = 'main' | 'category' | 'voice' | 'rename' | 'deletion' | 'provider_shares';
 
 @Entry
 @Component

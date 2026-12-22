@@ -190,7 +190,7 @@ export struct DeviceCard {
         .width('100%').padding(0)
         .backgroundColor($r('app.color.bg_card'))
         .borderRadius(UI_RADIUS_CONTENT)
-        .border({ width: 1, color: deviceToneColor(this.entry.face.tone) })
+        .borderWidth(1).borderColor(deviceToneColor(this.entry.face.tone))
         .opacity(this.entry.face.online ? 1 : 0.75)
         .accessibilityLevel('yes').accessibilityText(this.entry.face.spoken)
         .onClick(() => this.onOpen())
