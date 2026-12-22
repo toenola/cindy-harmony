@@ -49,7 +49,7 @@ iOS 与 Android 行为不同时以 iOS 为准。上游官方鸿蒙端 `apps/harm
 | 输入投影（发送中 / 队列 / 失败重试 / 暂停） | `apps/mobile/src/session/inputProjection.ts` | `core/messages/InputQueueStore.ets`、`ComposerDocument.ets`；附件见 `core/attachments/` |
 | 行内原子（quote / 粘贴段 / slash） | `apps/mobile/src/session/sentMessageAtoms.ts` | `core/messages/ComposerDocument.ets`、`MessageRender.ets` |
 | Composer 文档模型（手打 / 粘贴 / 引用恢复） | `apps/mobile/src/session/composerDocument.ts` | `core/messages/ComposerDocument.ets`、`ComposerDraftStore.ets` |
-| 用量概览（额度 / 30 天趋势 / 模型分组） | `apps/mobile/src/widgets/UsageDashboard.tsx`、`UsageQuotaColumns.tsx`、`usageWidgetSync.ts`；共享 `deviceLinkContract.ts` | `core/usage/UsageDashboard.ets`、`components/UsageDashboardPanel.ets` |
+| 用量概览（额度 / 30 天趋势 / 模型分组） | `apps/mobile/src/widgets/UsageDashboard.tsx`、`UsageQuotaColumns.tsx`、`usageWidgetSync.ts`；共享 `deviceLinkContract.ts` | `core/usage/UsageDashboard.ets`、`core/usage/UsageHistory.ets`、`components/UsageDashboardPanel.ets` |
 | 图片 / 附件（选择 / 压缩 / 上传 / 恢复） | `apps/mobile/src/session/mobileImageAttachment.ts`、`mobileImagePreprocess.ts`、`mobileAttachmentUpload.ts`、`messageAttachments.ts` | `core/attachments/ComposerImageQueue.ets`、`ImagePreprocess.ets`、`AttachmentUpload.ets`；`core/messages/MessagePayload.ets` |
 | 会话引用 / 历史窗口 | `apps/mobile/src/session/sessionReferences.ts` | `core/messages/HistoryViewAdapter.ets`、`pages/TaskPage.ets` |
 | 交互确认（Permission / Ask User / Plan Review） | `apps/mobile/src/session/` 的交互实现；共享交互契约 | `core/interactions/InteractionStore.ets`、`InteractionPresentation.ets`、`pages/TaskPage.ets` |
@@ -111,16 +111,16 @@ v1.6.5 取代原底部三标签及用量占右栏的安排。2026-12-20 用户�
 原任务详情节点和选择保留，点击左侧任务可返回会话。品牌额度图标使用与 iOS 同源的
 OpenAI / Anthropic provider path，不使用 CLI Agent mark；不展示底部 Cindy 余额行。
 
-用量复用 iOS 的 `device-link:usage-widget:snapshot:v1` 只读快照，额度和历史均由电脑端获取，
+额度和桌面卡片复用 iOS 的 `device-link:usage-widget:snapshot:v1` 只读快照，额度和历史均由电脑端获取，
 不在手机直连模型厂商。始终读取全部在线可控制电脑（优先 macOS，最多四台并行），不提供电脑切换；
-快照里的 `usage.scope` 决定历史是本机还是全部电脑。打开、手动刷新或连接恢复
+快照里的 `usage.scope` 只影响桌面卡片取哪台电脑的合计。打开、手动刷新或连接恢复
 时读取；在线候选电脑变化后可恢复读取，不对会话 push 重复拉取，也不增加网络定时轮询。
 
 v1.6.7 鸿蒙专属：2026-12-22 用户改定，「方案剩余额度」不按电脑分组，也不沿用 iOS 的竖条和方案页签。
 所有电脑的账号去重后汇成一个列表，样式与 4×4 桌面卡片一致：品牌图标加名字，下方「5 小时」和「本周」
 两条品牌色横条并排；只有一个周期的账号显示一整条，没有这两种周期的账号按自己的周期显示。
 列表不限数量；同品牌同名账号在名字后标出电脑名。窄屏或大字体下两条改为上下排列，重置时间放不下时换行。
-点账号展开原有明细，「重置时可能仍有剩余」提醒保留，用量趋势固定为全部电脑。
+点账号展开原有明细，「重置时可能仍有剩余」提醒保留。
 
 「5 小时」显示本地 24 小时制的重置时刻（如「20:00 重置」），「本周」显示剩余时长；到期未更新显示「等待重置」，
 未知则留空。快照每个账号只有一个重置时间，缺少的由 `core/usage/UsageResetTimes.ets` 在刷新用量时
@@ -128,9 +128,22 @@ v1.6.7 鸿蒙专属：2026-12-22 用户改定，「方案剩余额度」不按�
 `maker:get-plugin-engine-usage`，同一 provider 每次刷新只读一次账号池。分享账号、经其他电脑转来的账号和其余订阅
 不补读。补读失败不影响额度显示；切换账号或中转后，迟到结果丢弃。桌面大卡片使用同一份投影和补读结果。
 
-图表和图例共用同一模型分组：模型数据结构完整时使用模型桶，缺失时整体回退到旧版 harness
-桶；超过四个非空分组保留前三个模型，其余合并。空快照或不支持与真实零用量分开呈现。
-跨账号、设备范围或中转代次清理旧快照，迟到结果不得回写；保留同范围失败前的快照和更新时间。
+v1.6.7 鸿蒙专属：2026-12-22 用户改定，额度列表下方改为三张卡片，结构对齐电脑端「用量历史」，不沿用 iOS 的
+时段切换、金额、日均和模型筛选：近 30 天每日 token（按模型堆叠，一条刻度线）、按 Agent / Harness、按模型
+（列全，不合并成「其他」）。默认显示近 30 天合计；点某天后该柱保持原色、其他变淡，后两张卡片换成当天，
+再点一次恢复。没有用量的日期也能点，显示空状态。
+
+- 数据：只读通道 `maker:usage:device-rows`（`modelsOnly`，从今天往前 29 天起），不用快照里的 `models`。
+  token 为输入、输出、缓存读、缓存写四项之和。日期按手机本地日历取 30 天。
+- 归并：按 agentKind 加模型归并所有电脑，去掉计费、供应商前缀、上下文窗口和日期后缀。推理强度等后缀不合并，
+  电脑端有模型目录可以判断，手机没有。按 Agent 的合计不含辅助请求，按模型的合计包含。
+- 名称：先用新建任务时记下的模型名，没有再按电脑端 `formatModelShort` 的规则生成。返回里没有插件引擎的名称，
+  所有插件引擎归为「插件引擎」一类。
+- 颜色：按近 30 天用量排名固定，选中某天后不变。前 5 个用 `usage_chart_*` 原色，之后同色降低不透明度，第 16 个起颜色会重复。
+- 读取：与快照共用一次刷新和四台并行上限，每台先读额度、再读明细。明细失败不影响额度，额度失败也不影响明细；
+  桌面卡片在额度读完后即发布，后台刷新不读明细。刷新期间保留旧数据，读到一台合并一台。
+- 离线、版本太旧、数据过大或读取失败的电脑不计入合计，在卡片下方列出名称，不用快照补。
+  跨账号、设备范围或中转代次清空旧数据，迟到结果不得回写。
 
 真机统一验收项：Light / Dark、折叠 / 展开、底栏切换、自动化对话及搜索、真实额度与历史、
 手动刷新、离线恢复、电脑版本不支持、切换账号/设备/中转后的旧数据隔离。
@@ -157,8 +170,8 @@ v1.6.7 鸿蒙专属：2026-12-22 用户改定，「方案剩余额度」不按�
 ## 8. 用量图形和提问面板布局
 
 用量页品牌图标使用与 iOS 相同的 provider SVG 几何，分别提供 Light / Dark 原生图片资源，
-不依赖 ArkUI Shape 子路径继承主题色；24vp 图标与 16vp 账号文字按中心对齐。日均虚线用
-独立的短横条覆盖在走势图上，位置仍按同一平均值/峰值比例计算，不能被柱形或绘图裁剪吞掉。
+不依赖 ArkUI Shape 子路径继承主题色；24vp 图标与 16vp 账号文字按中心对齐。走势图的
+刻度线覆盖在柱形上方，位置按刻度值/峰值比例计算，不拦截柱形点击。
 
 Ask User 提问面板根据扣除标题栏和键盘后的实际可用高度设置上限，按正文和底部操作的真实测量高度收缩。
 短内容不得用固定高度或 layoutWeight 撑开正文；仅长内容超过上限时滚动。标题仅显示文字，不加图标。问题、选项、自定义回答和错误

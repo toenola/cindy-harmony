@@ -825,14 +825,6 @@
       "value": "Kann nicht als Bild angezeigt werden"
     },
     {
-      "name": "v152_usage_estimate_unavailable",
-      "value": "Keine Schätzung"
-    },
-    {
-      "name": "v152_usage_partial_estimate",
-      "value": "Teilweise ohne Schätzung"
-    },
-    {
       "name": "v152_routing_credits_fallback",
       "value": "Das Abo-Kontingent ist überall aufgebraucht; es geht mit Credits weiter"
     },
@@ -1877,35 +1869,14 @@
       "value": "Nutzungsübersicht"
     },
     {
-      "name": "usage_today",
-      "value": "Heute"
-    },
-    {
       "name": "usage_all_devices",
       "value": "Alle Computer"
-    },
-    {
-      "name": "usage_estimated",
-      "value": "Geschätzter Wert"
-    },
-    {
-      "name": "usage_paid",
-      "value": "Tatsächliche Kosten"
-    },
-    {
-      "name": "usage_average",
-      "value": "Tagesdurchschnitt"
     },
     {
       "name": "usage_total",
       "value": "Tokens gesamt"
     },
-    {"name": "v165_usage_missing", "value": "Für diesen Eintrag sind keine Details verfügbar."},
     {"name": "v165_usage_plugin", "value": "Plugin-Engine"},
-    {
-      "name": "usage_other",
-      "value": "Sonstige"
-    },
     {
       "name": "usage_updated",
       "value": "Letzte Aktualisierung"
@@ -5260,10 +5231,6 @@
       "value": "Täglicher Tokenverbrauch und heutige Kosten"
     },
     {
-      "name": "usage_only_device",
-      "value": "Nur %s"
-    },
-    {
       "name": "usage_stale",
       "value": "Veraltete Daten"
     },
@@ -7627,11 +7594,15 @@
     {"name": "card_reset_in_d", "value": "Reset %1$d T"},
     {"name": "card_reset_in_hm", "value": "Reset %1$d h %2$d min"},
     {"name": "v167_reset_at", "value": "Reset %1$s"},
+    {"name": "v167_usage_daily", "value": "Tägliche Tokens (30 Tage)"},
+    {"name": "v167_usage_stacked", "value": "Nach Modell gestapelt"},
+    {"name": "v167_usage_by_agent", "value": "Nach Agent / Harness"},
+    {"name": "v167_usage_by_model", "value": "Nach Modell"},
+    {"name": "v167_usage_auxiliary", "value": "Hilfsanfrage"},
+    {"name": "v167_usage_unread", "value": "Nutzung dieser Computer nicht enthalten: %s"},
     {"name": "card_reset_in_h", "value": "Reset %1$d h"},
     {"name": "card_reset_in_m", "value": "Reset %1$d min"},
-    {"name": "usage_last_week", "value": "Letzte 7 Tage"},
     {"name": "usage_last_month", "value": "Letzte 30 Tage"},
-    {"name": "usage_models_hint", "value": "Nur die meistgenutzten Modelle der letzten 30 Tage werden angezeigt. Die übrigen stehen unter „Sonstige“."},
     {"name": "usage_unused_hint", "value": "Bei diesem Verbrauch bleibt beim Zurücksetzen möglicherweise Kontingent übrig."},
     {"name": "usage_window_number", "value": "Zeitfenster %d"},
     {"name": "v142_share_picker_name", "value": "Von %s freigegeben"},

@@ -825,14 +825,6 @@
       "value": "Não é possível mostrar como imagem"
     },
     {
-      "name": "v152_usage_estimate_unavailable",
-      "value": "Sem estimativa"
-    },
-    {
-      "name": "v152_usage_partial_estimate",
-      "value": "Parte da utilização sem estimativa"
-    },
-    {
       "name": "v152_routing_credits_fallback",
       "value": "A quota de todas as subscrições esgotou-se; a continuar com créditos"
     },
@@ -1877,35 +1869,14 @@
       "value": "Resumo de utilização"
     },
     {
-      "name": "usage_today",
-      "value": "Hoje"
-    },
-    {
       "name": "usage_all_devices",
       "value": "Todos os computadores"
-    },
-    {
-      "name": "usage_estimated",
-      "value": "Valor estimado"
-    },
-    {
-      "name": "usage_paid",
-      "value": "Custo real"
-    },
-    {
-      "name": "usage_average",
-      "value": "Média diária"
     },
     {
       "name": "usage_total",
       "value": "Total de tokens"
     },
-    {"name": "v165_usage_missing", "value": "Os detalhes deste registo não estão disponíveis."},
     {"name": "v165_usage_plugin", "value": "Motor de plugin"},
-    {
-      "name": "usage_other",
-      "value": "Outros"
-    },
     {
       "name": "usage_updated",
       "value": "Última atualização"
@@ -5260,10 +5231,6 @@
       "value": "Tendência diária de utilização de tokens e custos de hoje"
     },
     {
-      "name": "usage_only_device",
-      "value": "Apenas %s"
-    },
-    {
       "name": "usage_stale",
       "value": "Dados desatualizados"
     },
@@ -7627,11 +7594,15 @@
     {"name": "card_reset_in_d", "value": "Repõe em %1$d d"},
     {"name": "card_reset_in_hm", "value": "Repõe em %1$d h %2$d min"},
     {"name": "v167_reset_at", "value": "Repõe às %1$s"},
+    {"name": "v167_usage_daily", "value": "Tokens diários (30d)"},
+    {"name": "v167_usage_stacked", "value": "Empilhados por modelo"},
+    {"name": "v167_usage_by_agent", "value": "Por Agent / Harness"},
+    {"name": "v167_usage_by_model", "value": "Por modelo"},
+    {"name": "v167_usage_auxiliary", "value": "Auxiliar"},
+    {"name": "v167_usage_unread", "value": "A utilização destes computadores não foi incluída: %s"},
     {"name": "card_reset_in_h", "value": "Repõe em %1$d h"},
     {"name": "card_reset_in_m", "value": "Repõe em %1$d min"},
-    {"name": "usage_last_week", "value": "Últimos 7 dias"},
     {"name": "usage_last_month", "value": "Últimos 30 dias"},
-    {"name": "usage_models_hint", "value": "São apresentados os modelos mais utilizados nos últimos 30 dias. Os restantes ficam em Outros."},
     {"name": "usage_unused_hint", "value": "A este ritmo, poderá sobrar quota na altura da renovação."},
     {"name": "usage_window_number", "value": "Período %d"},
     {"name": "v142_share_picker_name", "value": "Partilhado por %s"},

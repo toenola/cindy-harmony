@@ -70,16 +70,8 @@ export class UsageDay {
   paid: number = 0;
   acpEstimate: number | null = null;
   acpMissingPrice: boolean = false;
-  modelTokens: number[] = [];
-  modelMoney: number[] = [];
-}
-export class UsageModelTotal {
-  name: string = '';
-  tokens: number = 0;
-  constructor(name: string, tokens: number) { this.name = name; this.tokens = tokens; }
 }
 export class UsageSnapshot {
-  otherModels: UsageModelTotal[] = [];
   generatedAtMs: number = 0;
   updatedAtMs: number = 0;
   moneySymbol: string = '';
@@ -87,21 +79,7 @@ export class UsageSnapshot {
   scope: string = '';
   sources: UsageSource[] = [];
   days: UsageDay[] = [];
-  models: string[] = [];
-  modelHarnesses: string[] = [];
   strings: Record<string, Object> = {};
-}
-export class UsageSeries {
-  name: string = '';
-  colorIndex: number = 0;
-  values: number[] = [];
-  total: number = 0;
-  estimated: number | null = null;
-  hasEstimate: boolean = false;
-  harness: string = '';
-  key: string = '';
-  other: boolean = false;
-  details: UsageModelTotal[] = [];
 }
 export function usageSum(values: number[]): number {
   return values.reduce((sum: number, value: number): number => sum + value, 0);
@@ -138,18 +116,6 @@ function parseUsageSources(values: Object | undefined): UsageSource[] {
   return sources;
 }
 
-function parseOtherModels(value: Object | undefined): UsageModelTotal[] {
-  const rows: UsageModelTotal[] = [];
-  if (!Array.isArray(value)) return rows;
-  for (const item of value as Object[]) {
-    const row = recordOrEmpty(item);
-    const name = readStr(row, 'name').trim(), tokens = readNum(row, 'tokens', 0);
-    if (!name || !Number.isFinite(tokens) || tokens <= 0) return [];
-    rows.push(new UsageModelTotal(name, tokens));
-  }
-  return rows;
-}
-
 export function parseUsageSnapshot(value: Object | undefined): UsageSnapshot | null {
   const root = recordOrEmpty(value);
   const usage = readObj(root, 'usage');
@@ -163,13 +129,6 @@ export function parseUsageSnapshot(value: Object | undefined): UsageSnapshot | n
   out.scope = readStr(usage, 'scope');
   out.strings = readObj(root, 'strings');
   out.sources = parseUsageSources(root['sources']);
-  out.otherModels = parseOtherModels(usage['otherModelTokens']);
-  if (Array.isArray(usage['models'])) {
-    out.models = (usage['models'] as Object[]).slice(0, 64).map((model: Object): string =>
-      readStr(recordOrEmpty(model), 'name'));
-    out.modelHarnesses = (usage['models'] as Object[]).slice(0, 64).map((model: Object): string =>
-      readStr(recordOrEmpty(model), 'harness'));
-  }
   const daily = usage['daily'] as Object[];
   const dates = usage['days'] as Object[];
   const start = Math.max(0, daily.length - 30);
@@ -184,121 +143,29 @@ export function parseUsageSnapshot(value: Object | undefined): UsageSnapshot | n
     day.acpEstimate = typeof quote === 'number' && Number.isFinite(quote) && quote >= 0 ? quote : null;
     day.acpMissingPrice = typeof raw['acpMissingPrice'] === 'boolean' ? raw['acpMissingPrice'] === true
       : day.acpEstimate === null && (day.tokens[4] ?? 0) > 0;
-    day.modelTokens = numbers(raw['modelTokens']); day.modelMoney = numbers(raw['models'], true);
     out.days.push(day);
   }
   return out;
 }
 
-export function usageHasModels(snapshot: UsageSnapshot): boolean {
-  return snapshot.models.length > 0 && snapshot.days.length > 0 && snapshot.days.every((day: UsageDay): boolean =>
-    day.modelTokens.length === snapshot.models.length + 1);
-}
-
-export function usageRangeStart(snapshot: UsageSnapshot, days: number): number {
-  return Math.max(0, snapshot.days.length - Math.max(1, Math.min(30, days)));
-}
-
-/** Chart uses full daily series; legend and totals sum only the selected calendar buckets. */
-export function usageSeries(snapshot: UsageSnapshot, other: string, plugin: string, start: number = 0,
-  end: number = snapshot.days.length): UsageSeries[] {
-  const modelMode = usageHasModels(snapshot);
-  const names = modelMode ? snapshot.models.concat([other]) : ['Codex', 'Claude Code', 'Pi', plugin, other];
-  const indices = modelMode ? names.map((_name: string, i: number): number => i) : [1, 0, 2, 4, 3];
-  const days = snapshot.days.slice(start, end);
-  const pricedDays = days.filter((day: UsageDay): boolean => day.modelMoney.length === names.length);
-  const all = names.map((name: string, index: number): UsageSeries => {
-    const series = new UsageSeries();
-    series.name = name; series.colorIndex = index;
-    series.other = index === names.length - 1;
-    series.harness = modelMode ? snapshot.modelHarnesses[index] ?? '' : ['codex', 'claude-code', 'pi', 'acp', ''][index];
-    series.key = (modelMode ? 'model:' : 'harness:') + index + ':' + name + ':' + series.harness;
-    series.values = snapshot.days.map((day: UsageDay): number =>
-      (modelMode ? day.modelTokens : day.tokens)[indices[index]] ?? 0);
-    series.total = usageSum(series.values.slice(start, end));
-    if (modelMode && pricedDays.length > 0) {
-      series.estimated = pricedDays.reduce((sum: number, day: UsageDay): number => sum + day.modelMoney[index], 0);
-      series.hasEstimate = pricedDays.some((day: UsageDay): boolean => day.modelMoney[index] !== 0);
-    }
-    return series;
-  });
-  return modelMode ? all : all.filter((series: UsageSeries): boolean => series.values.some((value: number) => value > 0));
-}
-
-export function usageChartSeries(snapshot: UsageSnapshot, other: string, start: number, end: number,
-  plugin: string, unavailable: string): UsageSeries[] {
-  const rows = usageSeries(snapshot, other, plugin, start, end).filter((row: UsageSeries): boolean => usageSum(row.values) > 0);
-  const named = rows.filter((row: UsageSeries): boolean => !row.other);
-  const rest = rows.find((row: UsageSeries): boolean => row.other) ?? new UsageSeries();
-  let top: UsageSeries[] = [];
-  if (rows.length > 4) {
-    top = named.slice().sort((a: UsageSeries, b: UsageSeries): number => usageSum(b.values) - usageSum(a.values)).slice(0, 3);
-    const hidden = named.filter((row: UsageSeries): boolean => !top.includes(row));
-    rest.name = other; rest.key = 'other'; rest.other = true;
-    rest.values = snapshot.days.map((_day: UsageDay, i: number): number =>
-      (rest.values[i] ?? 0) + usageSum(hidden.map((row: UsageSeries): number => row.values[i])));
-    for (const row of hidden) {
-      rest.total += row.total;
-      if (row.total > 0) rest.details.push(new UsageModelTotal(row.name, row.total));
-      if (row.hasEstimate) {
-        rest.hasEstimate = true;
-        rest.estimated = (rest.estimated ?? 0) + (row.estimated ?? 0);
-      }
-    }
-  }
-  if (!rest.other) return rows;
-  let missing = rest.total - usageSum(rest.details.map((row: UsageModelTotal): number => row.tokens));
-  if (start === 0 && end === snapshot.days.length && usageHasModels(snapshot)) {
-    const reported = usageSum(snapshot.otherModels.map((row: UsageModelTotal): number => row.tokens));
-    if (reported <= missing) {
-      rest.details.push(...snapshot.otherModels);
-      missing -= reported;
-    }
-  }
-  rest.details.sort((a: UsageModelTotal, b: UsageModelTotal): number => b.tokens - a.tokens);
-  if (missing > 0) rest.details.push(new UsageModelTotal(unavailable, missing));
-  if (rows.length <= 4) return rows;
-  return named.filter((row: UsageSeries): boolean => top.includes(row)).concat([rest]);
-}
-
 export class UsageTotals {
   tokens: number = 0;
   estimated: number | null = null;
-  paid: number | null = null;
   estimateQuoted: boolean = false;
   estimateMissing: boolean = false;
-  average: number = 0;
 }
-export function usageTotals(snapshot: UsageSnapshot, start: number, end: number,
-  filter: UsageSeries | undefined = undefined): UsageTotals {
+export function usageTotals(snapshot: UsageSnapshot, start: number, end: number): UsageTotals {
   const days = snapshot.days.slice(start, end);
   const totals = new UsageTotals();
-  totals.tokens = filter === undefined
-    ? days.reduce((sum: number, day: UsageDay): number => sum + usageSum(day.tokens), 0)
-    : usageSum(filter.values.slice(start, end));
-  if (filter !== undefined) {
-    totals.estimated = filter.hasEstimate ? filter.estimated : null;
-  } else {
-    totals.estimateQuoted = days.some((day: UsageDay): boolean => day.acpEstimate !== null);
-    totals.estimateMissing = days.some((day: UsageDay): boolean => day.acpMissingPrice);
-    if (totals.estimateQuoted || totals.estimateMissing
-      || days.some((day: UsageDay): boolean => day.money.some((value: number): boolean => value !== 0))) {
-      totals.estimated = days.reduce((sum: number, day: UsageDay): number =>
-        sum + usageSum(day.money) + (day.acpEstimate ?? 0), 0);
-    }
-    if (days.some((day: UsageDay): boolean => day.paid !== 0)) {
-      totals.paid = days.reduce((sum: number, day: UsageDay): number => sum + day.paid, 0);
-    }
+  totals.tokens = days.reduce((sum: number, day: UsageDay): number => sum + usageSum(day.tokens), 0);
+  totals.estimateQuoted = days.some((day: UsageDay): boolean => day.acpEstimate !== null);
+  totals.estimateMissing = days.some((day: UsageDay): boolean => day.acpMissingPrice);
+  if (totals.estimateQuoted || totals.estimateMissing
+    || days.some((day: UsageDay): boolean => day.money.some((value: number): boolean => value !== 0))) {
+    totals.estimated = days.reduce((sum: number, day: UsageDay): number =>
+      sum + usageSum(day.money) + (day.acpEstimate ?? 0), 0);
   }
-  totals.average = days.length > 0 ? totals.tokens / days.length : 0;
   return totals;
-}
-export function usageEstimateLabel(totals: UsageTotals, money: (value: number) => string,
-  unavailable: string, partial: string): string {
-  const value = totals.estimated ?? 0;
-  if (totals.estimateMissing && !totals.estimateQuoted && value === 0) return unavailable;
-  const formatted = value > 0 && value < 0.01 ? '<' + money(0.01) : money(value);
-  return totals.estimateMissing ? formatted + ' · ' + partial : formatted;
 }
 export function usageCompact(value: number): string {
   const n = nonnegative(value);

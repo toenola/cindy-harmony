@@ -2,27 +2,26 @@ import { FLOATING_GLASS_LEVEL } from './common/UiSurfaceTokens';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { UsageCardOptions } from './UsageCardOptions';
 import { BlurStrategy, HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
-import { builtinEngineMark } from './BuiltinEngineMark';
-import { CapsuleSegmentButtonV2, SegmentButtonV2ItemOptions, SegmentButtonV2Items, LengthMetrics } from '@kit.ArkUI';
-import { UiCard, UiListRow } from './common/UiList';
+import { LengthMetrics } from '@kit.ArkUI';
+import { UiCard } from './common/UiList';
 import { UiInlineError, UiEmptyState } from './common/UiStatus';
 import { UiIconButton } from './common/UiActions';
 import { uiToast } from './common/UiOverlay';
 import { CardBrandMark, CardQuotaBar, cardPercent, cardResetClock, cardResetLabel } from '../usageformextension/UsageCardViews';
 
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
+import { AppConfig } from '../AppConfig';
 import { AppServices } from '../core/AppServices';
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import { harmonyV12String } from '../core/HarmonyStrings';
-import {
-  UsageSnapshot, UsageSource, UsageSeries, UsageDay, UsageWindow, UsageTotals, usageCompact, usageEstimateLabel, usageChartSeries, UsageModelTotal, usageTotals, usageRangeStart, usageHasModels,
-  usageResetLabel, usageCandidates,
-} from '../core/usage/UsageDashboard';
+import { UsageSnapshot, UsageSource, UsageWindow, usageCompact, usageResetLabel, usageCandidates } from '../core/usage/UsageDashboard';
+import { UsageHistory, UsageHistoryDay, UsageHistoryRow, UsageHistoryShare, buildUsageHistory, usageHistoryAgents,
+  usageHistoryDates, usageHistoryModels, usageHistoryPercent, usageHistoryTick } from '../core/usage/UsageHistory';
 import { UsagePeriod, usageAccountPeriods } from '../core/usage/UsageAccounts';
-import { AllComputersUsageView, UsageAccountRow, UsageBalanceItem, UsageComputer, UsageComputerState,
+import { AllComputersUsageView, UsageAccountRow, UsageBalanceItem, UsageComputer, UsageComputerState, UsageHistoryRequest,
   buildAllComputersUsageView, readAllComputersUsage, usageAccountRows, usageComputers } from '../core/usage/AllComputersUsage';
-import { UI_FONT_TITLE_L, UI_FONT_TITLE_S, UI_FONT_LIST_TITLE, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION,
-  UI_FONT_CAPTION_SMALL, UI_RADIUS_CONTENT, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
+import { UI_FONT_TITLE_S, UI_FONT_LIST_TITLE, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION,
+  UI_FONT_CAPTION_SMALL, UI_RADIUS_CONTENT, UI_RADIUS_PILL, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
   UI_TOUCH_TARGET_MIN } from './UiKit';
 
 class QuotaDetailWindow {
@@ -52,6 +51,12 @@ interface QuotaRingBinding {
 const QUOTA_WARN_REMAINING_PERCENT = 30;
 const QUOTA_CRIT_REMAINING_PERCENT = 10;
 const PERIOD_COLUMN_MIN = 120;
+const HISTORY_ROW_MIN = 240;
+const HISTORY_PERCENT_MIN = 44;
+const HISTORY_CHART_HEIGHT = 120;
+const HISTORY_BAR_MIN = 3;
+const HISTORY_EMPTY_BAR = 2;
+const HISTORY_FADED_OPACITY = 0.23;
 
 function quotaWindowLabel(label: string): string {
   return label.toLowerCase() === 'weekly' ? '7d' : label;
@@ -70,29 +75,28 @@ export struct UsageDashboardPanel {
   @Prop backLabel: string = '';
   onBack: () => void = (): void => {};
   scroller: Scroller = new Scroller();
-  @State private rangeIndex: number = 0;
-  @State private pickedDay: number = -1;
-  @State private modelKey: string = '';
-  @State private otherExpanded: boolean = false;
+  @State private history: UsageHistory = new UsageHistory();
+  @State private historyReady: boolean = false;
+  @State private historySettled: boolean = false;
+  @State private historyUnread: UsageComputer[] = [];
+  @State private historyAgents: UsageHistoryShare[] = [];
+  @State private historyModels: UsageHistoryShare[] = [];
+  @State private historyWidth: number = 288;
+  @State private selectedDay: string = '';
+  private historyReads: Map<string, UsageHistoryRow[] | null> = new Map<string, UsageHistoryRow[] | null>();
   @State private expandedQuota: string = '';
   @State private quotaWarningId: string = '';
   @State private quotaResetPopupId: string = '';
-  @State private chartRows: UsageSeries[] = [];
-  @State private summary: UsageTotals = new UsageTotals();
-  @State private graphMax: number = 1;
-  @State private snapshot: UsageSnapshot | null = null;
   @State private computers: UsageComputer[] = [];
   @State private allView: AllComputersUsageView = new AllComputersUsageView();
   @State private accountRows: UsageAccountRow[] = [];
   @StorageProp('cindySystemFontSizeScale') private fontScale: number = 1;
   private computerStates: Map<string, UsageComputerState> = new Map<string, UsageComputerState>();
   @State private cardRevision: number = 0;
-  @State private deviceName: string = '';
   @State private loading: boolean = false;
   @State private issue: string = '';
   @State private now: number = Date.now();
   @State private accountsWidth: number = 288;
-  @State private chartWidth: number = 320;
   private mounted: boolean = false;
   private identity: string = '';
   private generation: number = 0;
@@ -119,9 +123,15 @@ export struct UsageDashboardPanel {
       this.computerStates.forEach((_state: UsageComputerState, id: string): void => {
         if (!ids.has(id)) this.computerStates.delete(id);
       });
+      this.historyReads.forEach((_rows: UsageHistoryRow[] | null, id: string): void => {
+        if (!ids.has(id)) this.historyReads.delete(id);
+      });
       if (this.request) this.reloadRequested = true;
     }
-    if (previous.length > 0) this.applyComputerStates();
+    if (previous.length > 0) {
+      this.applyComputerStates();
+      this.applyHistory();
+    }
   }
 
   aboutToAppear(): void {
@@ -156,12 +166,14 @@ export struct UsageDashboardPanel {
     const identity = `${AppServices.instance.auth.sessionEpoch}:${RelayRoute.instance.generation}`;
     if (identity === this.identity) return;
     this.identity = identity; this.generation++;
-    this.snapshot = null; this.deviceName = ''; this.issue = '';
+    this.issue = '';
     this.computers = [];
     this.computerStates = new Map<string, UsageComputerState>();
     this.allView = new AllComputersUsageView(); this.accountRows = [];
-    this.otherExpanded = false;
-    this.pickedDay = -1; this.modelKey = ''; this.expandedQuota = ''; this.quotaWarningId = ''; this.rebuildUsage();
+    this.historyReads = new Map<string, UsageHistoryRow[] | null>();
+    this.historySettled = false; this.selectedDay = '';
+    this.applyHistory();
+    this.expandedQuota = ''; this.quotaWarningId = '';
     this.quotaResetPopupId = '';
     if (this.request) this.reloadRequested = true;
   }
@@ -192,6 +204,19 @@ export struct UsageDashboardPanel {
     const results = new Map<string, UsageComputerState>();
     const current = (): boolean => this.mounted && this.active && generation === this.generation
       && epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation;
+    const history = new UsageHistoryRequest();
+    const historyRound = new Set<string>();
+    history.sinceDay = usageHistoryDates(new Date())[0];
+    history.onQuotaRead = (): void => {
+      if (!results.size) this.issue = this.currentCandidateKey() ? 'unavailable' : 'offline';
+      this.publishCards(results, epoch, started, current);
+      this.now = Date.now();
+    };
+    history.onRows = (deviceId: string, rows: UsageHistoryRow[] | null): void => {
+      historyRound.add(deviceId);
+      this.historyReads.set(deviceId, rows);
+      this.applyHistory();
+    };
     this.request = true; this.loading = true; this.issue = '';
     try {
       await readAllComputersUsage(AppServices.instance.client, AppServices.instance.tasks.usageDevices,
@@ -200,11 +225,9 @@ export struct UsageDashboardPanel {
           results.set(deviceId, state);
           this.computerStates.set(deviceId, state);
           this.applyComputerStates();
-        }, (id: string): Promise<void> => AppServices.instance.openLink(id));
+        }, (id: string): Promise<void> => AppServices.instance.openLink(id), history);
       if (!current()) return;
-      if (!results.size) this.issue = this.currentCandidateKey() ? 'unavailable' : 'offline';
-      this.publishCards(results, epoch, started, current);
-      this.now = Date.now();
+      this.finishHistory(historyRound);
     } catch (_error) {
       if (current()) this.issue = 'unavailable';
     } finally {
@@ -221,15 +244,34 @@ export struct UsageDashboardPanel {
   }
 
   private applyComputerStates(): void {
-    const previousDays = this.snapshot?.days ?? [];
     this.allView = buildAllComputersUsageView(this.computers, this.computerStates);
     this.accountRows = usageAccountRows(this.allView, this.computers);
-    this.snapshot = this.allView.tokenSnapshot;
-    this.deviceName = this.allView.tokenDeviceName;
-    if (this.pickedDay >= 0 && previousDays[this.pickedDay]?.date !== this.snapshot?.days[this.pickedDay]?.date) {
-      this.pickedDay = -1;
-    }
-    this.rebuildUsage();
+  }
+
+  private finishHistory(round: Set<string>): void {
+    this.historyReads.forEach((_rows: UsageHistoryRow[] | null, id: string): void => {
+      if (!round.has(id)) this.historyReads.delete(id);
+    });
+    this.historySettled = true;
+    this.applyHistory();
+  }
+
+  private applyHistory(): void {
+    const dates = usageHistoryDates(new Date());
+    this.history = buildUsageHistory(this.historyReads, dates, (deviceId: string, agentKind: string, model: string): string =>
+      AppServices.instance.modelDisplayNames.read(deviceId, '', agentKind, model));
+    this.historyReady = Array.from(this.historyReads.values()).some((rows: UsageHistoryRow[] | null): boolean => rows !== null);
+    this.historyUnread = this.computers.filter((computer: UsageComputer): boolean => {
+      const rows = this.historyReads.get(computer.id);
+      return rows === null || (rows === undefined && this.historySettled);
+    });
+    this.selectDay(dates.includes(this.selectedDay) ? this.selectedDay : '');
+  }
+
+  private selectDay(date: string): void {
+    this.selectedDay = date;
+    this.historyAgents = usageHistoryAgents(this.history, date);
+    this.historyModels = usageHistoryModels(this.history, date);
   }
 
   private balanceLabel(item: UsageBalanceItem): string {
@@ -241,61 +283,24 @@ export struct UsageDashboardPanel {
     return rows.map((row: UsageComputer): string => row.name || this.text('v134_unnamed_computer')).join(' · ');
   }
 
-  private data(): UsageSnapshot { return this.snapshot ?? new UsageSnapshot(); }
-  private rangeStart(): number {
-    return usageRangeStart(this.data(), [1, 7, 30][this.rangeIndex]);
-  }
-  private rebuildUsage(): void {
-    const snapshot = this.data();
-    const start = this.pickedDay >= 0 ? this.pickedDay : this.rangeStart();
-    const end = this.pickedDay >= 0 ? start + 1 : snapshot.days.length;
-    const series = usageChartSeries(snapshot, this.text('usage_other'), start, end,
-      this.text('v165_usage_plugin'), this.text('v165_usage_missing'));
-    const filter = usageHasModels(snapshot) ? series.find((row: UsageSeries): boolean => row.key === this.modelKey) : undefined;
-    if (filter === undefined) this.modelKey = '';
-    this.chartRows = series;
-    this.summary = usageTotals(snapshot, start, end, filter);
-    const displayed = filter === undefined ? series : [filter];
-    this.graphMax = Math.max(1, ...snapshot.days.map((_day: UsageDay, index: number): number =>
-      displayed.reduce((sum: number, row: UsageSeries): number => sum + (row.values[index] ?? 0), 0)));
-  }
-  private chartSeries(): UsageSeries[] {
-    return this.chartRows.filter((row: UsageSeries): boolean => !this.modelKey || row.key === this.modelKey).reverse();
-  }
-  private dayActive(index: number): boolean {
-    return this.pickedDay >= 0 ? this.pickedDay === index : index >= this.rangeStart();
-  }
-  private rangeLabels(): string[] {
-    return [this.text('usage_today'), this.text('usage_last_week'), this.text('usage_last_month')];
-  }
-  private today(): UsageDay { const days = this.data().days; return days[days.length - 1] ?? new UsageDay(); }
-  private rangeCaption(): string {
-    if (this.pickedDay >= 0) return this.data().days[this.pickedDay]?.date ?? '';
-    const end = this.today().date;
-    const start = this.data().days[this.rangeStart()]?.date ?? '';
-    return start && start !== end ? start + ' – ' + end : end;
-  }
-  private todayLabel(): string {
-    const date = new Date(this.now);
-    const local = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-    return this.today().date && this.today().date !== local ? this.today().date : this.text('usage_today');
-  }
-  private modelRowDetail(series: UsageSeries): string {
-    const estimate = this.showModelEstimates() && series.estimated !== null
-      ? this.text('usage_estimated') + ' ' + this.money(series.estimated) : '';
-    return [series.harness, estimate].filter((part: string): boolean => part.length > 0).join(' · ');
-  }
-  private showModelEstimates(): boolean {
-    return this.chartRows.some((row: UsageSeries): boolean => (!this.modelKey || row.key === this.modelKey) && row.hasEstimate);
-  }
-  private money(value: number): string { return this.data().moneySymbol + value.toFixed(2); }
   private snapshotStale(d: UsageSnapshot): boolean { return this.now - (d.updatedAtMs || d.generatedAtMs) >= 3600000; }
-  // P2-13: data-series colors are not action colors. Keep legend and chart on the same mapping.
-  private tint(series: UsageSeries): Resource {
-    if (series.other) return $r('app.color.usage_chart_other');
+  private modelTint(rank: number): Resource {
     const colors: Resource[] = [$r('app.color.usage_chart_teal'), $r('app.color.usage_chart_pink'),
       $r('app.color.usage_chart_purple'), $r('app.color.usage_chart_blue'), $r('app.color.usage_chart_amber')];
-    return colors[series.colorIndex % colors.length];
+    return colors[rank % colors.length];
+  }
+  private modelShade(rank: number): number {
+    return rank < 5 ? 1 : rank < 10 ? 0.6 : 0.35;
+  }
+  private agentTint(agentKind: string): Resource {
+    if (agentKind === 'codex') return $r('app.color.usage_chart_blue');
+    if (agentKind === 'claude-code') return $r('app.color.usage_chart_amber');
+    if (agentKind === 'pi') return $r('app.color.usage_chart_teal');
+    return agentKind === 'acp' ? $r('app.color.usage_chart_purple') : $r('app.color.usage_chart_other');
+  }
+  private agentLabel(agentKind: string): string {
+    if (agentKind === 'auxiliary') return this.text('v167_usage_auxiliary');
+    return agentKind === 'acp' ? this.text('v165_usage_plugin') : agentKind;
   }
   private quotaLevelTint(level: string): Resource {
     return level === 'error' ? $r('app.color.danger') : level === 'warn'
@@ -399,7 +404,7 @@ export struct UsageDashboardPanel {
 
   @Builder
   allComputersBody() {
-    if (this.allView.snapshotCount > 0) {
+    if (this.allView.snapshotCount > 0 || this.historyReady) {
       if (this.issue) {
         UiInlineError({ message: this.notice() })
       }
@@ -407,7 +412,7 @@ export struct UsageDashboardPanel {
         || this.allView.waitingDevices.length > 0) {
         this.allPlansCard()
       }
-      this.tokenCard()
+      this.historyCards()
       if (this.allView.balances.length > 0) {
         Column({ space: UI_SPACE_TIGHT }) {
           ForEach(this.allView.balances, (item: UsageBalanceItem) => {
@@ -670,141 +675,200 @@ export struct UsageDashboardPanel {
       })
   }
 
-  private rangeItems(): SegmentButtonV2Items {
-    return new SegmentButtonV2Items(this.rangeLabels().map((label: string): SegmentButtonV2ItemOptions => {
-      return { text: label };
-    }));
+  private historyDate(date: string): string {
+    return new Intl.DateTimeFormat(AppConfig.locale, { year: 'numeric', month: 'short', day: 'numeric' })
+      .format(new Date(date + 'T12:00:00'));
+  }
+
+  private historyAxisDate(date: string): string {
+    return new Intl.DateTimeFormat(AppConfig.locale, { month: 'short', day: 'numeric' }).format(new Date(date + 'T12:00:00'));
+  }
+
+  private historyStacked(): boolean {
+    return this.historyWidth < HISTORY_ROW_MIN * this.fontScale;
   }
 
   @Builder
-  tokenCard() {
-    UiCard({ inset: UI_SPACE_PAGE, outlined: true }) {
-      Column({ space: UI_SPACE_GROUP }) {
-        Row({ space: 12 }) {
-          Text(this.pickedDay >= 0 ? this.rangeCaption() : this.rangeIndex === 0 ? this.todayLabel()
-            : this.rangeLabels()[this.rangeIndex]).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_primary')).layoutWeight(1)
-          if (this.data().scope !== 'local' || this.deviceName) {
-            Text(this.data().scope === 'local'
-              ? harmonyV12String(this.getUIContext().getHostContext(), 'usage_only_device', this.deviceName)
-              : $r('app.string.usage_all_devices'))
-              .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).maxLines(2)
-              .constraintSize({ maxWidth: '45%' }).textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-        }.width('100%')
-        if (this.data().days.length > 0) {
-          CapsuleSegmentButtonV2({ items: this.rangeItems(), selectedIndex: this.rangeIndex,
-            onItemClicked: (index: number): void => {
-              this.rangeIndex = index; this.pickedDay = -1; this.rebuildUsage();
-            } })
-          Column({ space: 6 }) {
-            Text(this.rangeCaption()).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
-            Text(usageCompact(this.summary.tokens) + ' token').fontSize(UI_FONT_TITLE_L).fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'))
-            if (this.summary.estimated !== null) {
-              Text(this.text('usage_estimated') + ' ' + usageEstimateLabel(this.summary,
-                (value: number): string => this.money(value), this.text('v152_usage_estimate_unavailable'),
-                this.text('v152_usage_partial_estimate')))
-                .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-            }
-            if (this.summary.paid !== null) {
-              Text(this.text('usage_paid') + ' ' + this.money(this.summary.paid))
-                .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-            }
-          }.width('100%').alignItems(HorizontalAlign.Start)
-          Column({ space: 8 }) {
-            Text(this.text('usage_average') + ' ' + usageCompact(this.summary.average) + ' token')
-              .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.End)
-            this.historyChart()
-            Row() {
-              Text(this.data().days[0].date).layoutWeight(1).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
-                .wordBreak(WordBreak.BREAK_ALL)
-              Text(this.today().date).layoutWeight(1).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
-                .textAlign(TextAlign.End).wordBreak(WordBreak.BREAK_ALL)
-            }.width('100%').constraintSize({ minHeight: 30 })
-              .onClick((): void => { if (this.pickedDay >= 0) { this.pickedDay = -1; this.rebuildUsage(); } })
-          }.width('100%')
-          Divider().color($r('app.color.border'))
-          if (usageHasModels(this.data())) {
-            Text(this.text('usage_models_hint')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
-          }
-          Column({ space: 4 }) {
-            ForEach(this.chartRows, (series: UsageSeries) => {
-              Row({ space: 8 }) {
-                if (this.modelKey === series.key) {
-                  SymbolGlyph($r('sys.symbol.checkmark')).fontSize(16).fontColor([$r('app.color.accent')]).flexShrink(0)
-                } else {
-                  Circle().width(8).height(8).fill(this.tint(series)).flexShrink(0)
-                }
-                if (builtinEngineMark(series.harness) !== '') {
-                  Image(builtinEngineMark(series.harness)).width(16).height(16).objectFit(ImageFit.Contain)
-                    .accessibilityLevel('no').flexShrink(0)
-                }
-                UiListRow({ label: series.name, detail: this.modelRowDetail(series), value: usageCompact(series.total),
-                  showChevron: !series.other && usageHasModels(this.data()), onRowClick: usageHasModels(this.data())
-                    ? (): void => { this.modelKey = this.modelKey === series.key ? '' : series.key; this.rebuildUsage(); }
-                    : undefined }).layoutWeight(1)
-                if (series.other && series.details.length > 0) {
-                  UiIconButton({ label: series.name, glyph: this.otherExpanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'),
-                    onAction: (): void => { this.otherExpanded = !this.otherExpanded; } })
-                }
-              }.width('100%').alignItems(VerticalAlign.Center)
-                .borderRadius(UI_RADIUS_CONTENT).backgroundColor(this.modelKey === series.key ? $r('app.color.bg_chip') : Color.Transparent)
-              if (series.other && this.otherExpanded) {
-                ForEach(series.details, (row: UsageModelTotal) => {
-                  UiListRow({ label: row.name, value: usageCompact(row.tokens) })
-                }, (row: UsageModelTotal, index: number) => JSON.stringify([index, row.name, row.tokens]))
-              }
-            }, (series: UsageSeries) => JSON.stringify([series.key, series.total, series.estimated, series.details]))
-          }.width('100%')
-        } else {
-          UiEmptyState({ heading: $r('app.string.usage_no_history') })
-        }
-      }.width('100%').alignItems(HorizontalAlign.Start)
+  historyCards() {
+    this.historyChartCard()
+    if (this.history.peak > 0) {
+      this.historyAgentCard()
+      this.historyModelCard()
+    }
+    if (this.historyUnread.length > 0) {
+      Text(this.text('v167_usage_unread', this.computerNames(this.historyUnread)))
+        .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).width('100%')
     }
   }
-  private chartColumnGap(): number {
-    const count = this.data().days.length;
-    return count < 2 ? 0 : Math.max(0, Math.min(3, (this.chartWidth - count * 4) / (count - 1)));
-  }
 
-  private averageDashes(): number[] {
-    const indices: number[] = [];
-    const count = Math.ceil(Math.max(0, this.chartWidth) / 8);
-    for (let i = 0; i < count; i++) indices.push(i);
-    return indices;
+  @Builder
+  historyChartCard() {
+    UiCard({ inset: UI_SPACE_PAGE, outlined: true }) {
+      Column({ space: UI_SPACE_GROUP }) {
+        Column({ space: UI_SPACE_TIGHT }) {
+          Text($r('app.string.v167_usage_daily')).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary')).width('100%')
+          Text($r('app.string.v167_usage_stacked')).fontSize(UI_FONT_CAPTION)
+            .fontColor($r('app.color.text_secondary')).width('100%')
+        }.width('100%')
+        if (this.history.peak > 0) {
+          this.historyChart()
+        } else if (this.loading) {
+          Row() {
+            LoadingProgress().width(32).height(32)
+          }.width('100%').height(HISTORY_CHART_HEIGHT).justifyContent(FlexAlign.Center)
+        } else if (this.historyReady) {
+          UiEmptyState({ heading: $r('app.string.usage_no_history') })
+        } else {
+          Text($r('app.string.usage_unavailable')).fontSize(UI_FONT_SECONDARY)
+            .fontColor($r('app.color.text_secondary')).width('100%')
+        }
+      }.width('100%')
+    }
   }
 
   @Builder
   historyChart() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      Row({ space: this.chartColumnGap() }) {
-        ForEach(this.data().days, (_day: UsageDay, index: number) => {
+    Column({ space: UI_SPACE_TIGHT }) {
+      Stack() {
+        Row() {
+          ForEach(this.history.days, (day: UsageHistoryDay) => {
+            this.historyColumn(day)
+          }, (day: UsageHistoryDay) => JSON.stringify([day, this.history.peak]))
+        }.width('100%').height(HISTORY_CHART_HEIGHT)
+        if (usageHistoryTick(this.history.peak) > 0) {
           Column() {
-            ForEach(this.chartSeries(), (series: UsageSeries) => {
-              Column().width('100%').height(180 * (series.values[index] ?? 0) / this.graphMax)
-                .backgroundColor(this.tint(series))
-            }, (series: UsageSeries) => `${series.colorIndex}:${series.name}`)
-          }.layoutWeight(1).height(180).justifyContent(FlexAlign.End).borderRadius(2).clip(true)
-            .opacity(this.dayActive(index) ? 1 : 0.23)
-            .backgroundColor(this.pickedDay === index ? $r('app.color.bg_chip') : Color.Transparent)
-            .accessibilityText(_day.date)
-            .onClick((): void => { this.pickedDay = this.pickedDay === index ? -1 : index; this.rebuildUsage(); })
-        }, (day: UsageDay, index: number) => `${index}:${day.date}`)
-      }.width('100%').height(180)
-      if (this.summary.average > 0) {
-        Row({ space: 4 }) {
-          ForEach(this.averageDashes(), (index: number) => {
-            Rect().width(4).height(1.5).fill($r('app.color.text_secondary'))
-          }, (index: number) => String(index))
-        }.width('100%').height(2).clip(true).zIndex(1)
-          .position({ x: 0, y: Math.min(178, 180 * (1 - this.summary.average / this.graphMax)) })
-          .hitTestBehavior(HitTestMode.None)
+            Text(usageCompact(usageHistoryTick(this.history.peak))).fontSize(UI_FONT_CAPTION_SMALL)
+              .fontColor($r('app.color.text_secondary'))
+            Divider().color($r('app.color.border'))
+          }.width('100%').alignItems(HorizontalAlign.Start).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+            .position({ left: 0, bottom: HISTORY_CHART_HEIGHT * usageHistoryTick(this.history.peak) / this.history.peak })
+        }
+      }.width('100%').height(HISTORY_CHART_HEIGHT)
+      Row({ space: UI_SPACE_INLINE }) {
+        Text(this.historyAxisDate(this.history.days[0].date)).fontSize(UI_FONT_CAPTION)
+          .fontColor($r('app.color.text_tertiary')).layoutWeight(1)
+        Text(this.historyAxisDate(this.history.days[this.history.days.length - 1].date)).fontSize(UI_FONT_CAPTION)
+          .fontColor($r('app.color.text_tertiary')).textAlign(TextAlign.End).layoutWeight(1)
+      }.width('100%')
+    }.width('100%').margin({ top: UI_SPACE_INLINE })
+  }
+
+  @Builder
+  historyColumn(day: UsageHistoryDay) {
+    Column() {
+      if (day.tokens > 0) {
+        Column() {
+          ForEach(day.models.slice().sort((a: UsageHistoryShare, b: UsageHistoryShare): number => b.rank - a.rank),
+            (model: UsageHistoryShare) => {
+              Column().width('100%').height(this.historyBarHeight(day) * model.share)
+                .backgroundColor(this.modelTint(model.rank)).opacity(this.modelShade(model.rank))
+            }, (model: UsageHistoryShare) => model.key)
+        }.width('100%').height(this.historyBarHeight(day)).borderRadius(2).clip(true)
+      } else {
+        Column().width('100%').height(HISTORY_EMPTY_BAR).backgroundColor($r('app.color.border'))
       }
-    }.width('100%').height(180)
-      .onAreaChange((_old: Area, area: Area) => {
+    }.layoutWeight(1).height('100%').padding({ left: 1, right: 1 }).justifyContent(FlexAlign.End)
+      .backgroundColor(this.selectedDay === day.date ? $r('app.color.bg_chip') : Color.Transparent)
+      .opacity(!this.selectedDay || this.selectedDay === day.date ? 1 : HISTORY_FADED_OPACITY)
+      .accessibilityGroup(true).accessibilityText(this.historyDate(day.date) + ' ' + usageCompact(day.tokens) + ' token')
+      .accessibilitySelected(this.selectedDay === day.date)
+      .onClick((): void => this.selectDay(this.selectedDay === day.date ? '' : day.date))
+  }
+
+  private historyBarHeight(day: UsageHistoryDay): number {
+    return Math.max(HISTORY_BAR_MIN, HISTORY_CHART_HEIGHT * day.tokens / this.history.peak);
+  }
+
+  @Builder
+  historyHeading(title: Resource) {
+    Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+      Text(title).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary')).margin({ right: UI_SPACE_INLINE })
+      Text(this.selectedDay ? this.historyDate(this.selectedDay) : this.text('usage_last_month'))
+        .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+    }.width('100%')
+  }
+
+  @Builder
+  historyAgentCard() {
+    UiCard({ inset: UI_SPACE_PAGE, outlined: true }) {
+      Column({ space: UI_SPACE_GROUP }) {
+        this.historyHeading($r('app.string.v167_usage_by_agent'))
+        if (this.historyAgents.length > 0) {
+          Row() {
+            ForEach(this.historyAgents, (agent: UsageHistoryShare) => {
+              Column().width(agent.share * 100 + '%').height('100%').backgroundColor(this.agentTint(agent.agentKind))
+            }, (agent: UsageHistoryShare) => JSON.stringify([agent.key, agent.share]))
+          }.width('100%').height(8).borderRadius(UI_RADIUS_PILL).clip(true).accessibilityLevel('no')
+          ForEach(this.historyAgents, (agent: UsageHistoryShare) => {
+            this.historyRow(agent, false)
+          }, (agent: UsageHistoryShare) => JSON.stringify(agent))
+        } else {
+          UiEmptyState({ heading: $r('app.string.usage_no_history') })
+        }
+      }.width('100%')
+    }
+  }
+
+  @Builder
+  historyModelCard() {
+    UiCard({ inset: UI_SPACE_PAGE, outlined: true }) {
+      Column({ space: UI_SPACE_GROUP }) {
+        this.historyHeading($r('app.string.v167_usage_by_model'))
+        if (this.historyModels.length > 0) {
+          ForEach(this.historyModels, (model: UsageHistoryShare, index: number) => {
+            Column({ space: UI_SPACE_GROUP }) {
+              if (index > 0) {
+                Divider().color($r('app.color.border'))
+              }
+              this.historyRow(model, true)
+            }.width('100%')
+          }, (model: UsageHistoryShare, index: number) => JSON.stringify([index > 0, model]))
+        } else {
+          UiEmptyState({ heading: $r('app.string.usage_no_history') })
+        }
+      }.width('100%').onAreaChange((_old: Area, area: Area) => {
         const width = Number(area.width);
-        if (width > 0 && width !== this.chartWidth) this.chartWidth = width;
+        if (width > 0 && width !== this.historyWidth) this.historyWidth = width;
       })
+    }
+  }
+
+  @Builder
+  historyRow(row: UsageHistoryShare, model: boolean) {
+    Column({ space: UI_SPACE_TIGHT }) {
+      Row({ space: UI_SPACE_INLINE }) {
+        Column().width(8).height(8).borderRadius(2).flexShrink(0)
+          .backgroundColor(model ? this.modelTint(row.rank) : this.agentTint(row.agentKind))
+          .opacity(model ? this.modelShade(row.rank) : 1)
+        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+          Text(model ? row.name : this.agentLabel(row.agentKind)).fontSize(UI_FONT_SECONDARY)
+            .fontColor($r('app.color.text_primary')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_WORD).margin({ right: UI_SPACE_INLINE })
+          if (model) {
+            Text(this.agentLabel(row.agentKind)).fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.text_secondary'))
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .padding({ left: 6, right: 6, top: 1, bottom: 1 }).borderRadius(UI_RADIUS_PILL)
+              .borderWidth(1).borderColor($r('app.color.border'))
+          }
+        }.layoutWeight(1)
+        if (!this.historyStacked()) {
+          this.historyNumbers(row)
+        }
+      }.width('100%')
+      if (this.historyStacked()) {
+        this.historyNumbers(row)
+      }
+    }.width('100%').alignItems(HorizontalAlign.End).accessibilityGroup(true)
+  }
+
+  @Builder
+  historyNumbers(row: UsageHistoryShare) {
+    Row({ space: UI_SPACE_INLINE }) {
+      Text(usageCompact(row.tokens)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).maxLines(1)
+      Text(usageHistoryPercent(row.share)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).maxLines(1)
+        .textAlign(TextAlign.End).constraintSize({ minWidth: HISTORY_PERCENT_MIN * this.fontScale })
+    }.flexShrink(0)
   }
 }

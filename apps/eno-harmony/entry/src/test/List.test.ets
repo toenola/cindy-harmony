@@ -52,6 +52,7 @@ import modelRoutingTests from './ModelRouting.test';
 import chatStoreTests from './ChatStore.test';
 import projectsStoreTests from './ProjectsStore.test';
 import usageCardTests from './UsageCard.test';
+import usageHistoryTests from './UsageHistory.test';
 import usageResetTimesTests from './UsageResetTimes.test';
 import incomingShareTests from './IncomingShare.test';
 import localUnitTest from './LocalUnit.test';
@@ -118,6 +119,7 @@ export default function testsuite() {
   chatStoreTests();
   projectsStoreTests();
   usageCardTests();
+  usageHistoryTests();
   usageResetTimesTests();
   incomingShareTests();
   promptRecommendationTests();

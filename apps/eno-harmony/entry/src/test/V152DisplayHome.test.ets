@@ -12,7 +12,7 @@ import {
 } from '../main/ets/core/tasks/TaskListPreferenceStore';
 import { isUnknownDevicePlaceholder, knownDeviceName } from '../main/ets/core/tasks/DeviceDisplayName';
 import {
-  parseUsageSnapshot, usageEstimateLabel, usageTotals, UsageSnapshot,
+  parseUsageSnapshot, usageTotals, UsageSnapshot,
 } from '../main/ets/core/usage/UsageDashboard';
 import {
   ModelRoutingResult, modelRoutingReason, parseModelRoutingResult,
@@ -230,7 +230,7 @@ export default function v152DisplayHomeTests(): void {
       expect(knownDeviceName('b', '', [twins])).assertEqual('Mac (2)');
     });
 
-    it('labels missing, partial and zero ACP estimates without inflating model totals', 0, (): void => {
+    it('separates missing, partial and zero ACP estimates', 0, (): void => {
       const parsed = parseUsageSnapshot(JSON.parse('{"version":1,"moneySymbol":"$","sources":[],"usage":{'
         + '"days":["d1","d2","d3"],"daily":['
         + '{"tokens":[0,0,0,0,500],"money":[0,0,0],"paid":0},'
@@ -238,12 +238,13 @@ export default function v152DisplayHomeTests(): void {
         + '{"tokens":[0,0,0,0,10],"money":[0,0,0],"paid":0,"acpEstimate":0,"acpMissingPrice":false}]}}') as Object);
       expect(parsed !== null).assertTrue();
       const snapshot = parsed ?? new UsageSnapshot();
-      const label = (start: number, end: number): string => usageEstimateLabel(usageTotals(snapshot, start, end),
-        (value: number): string => '$' + value.toFixed(2), 'none', 'partial');
-      expect(label(0, 1)).assertEqual('none');
-      expect(label(1, 2)).assertEqual('$2.00 · partial');
-      expect(label(2, 3)).assertEqual('$0.00');
-      expect(label(0, 3)).assertEqual('$2.00 · partial');
+      const missing = usageTotals(snapshot, 0, 1);
+      expect(missing.estimateMissing).assertTrue();
+      expect(missing.estimateQuoted).assertFalse();
+      expect(missing.estimated).assertEqual(0);
+      expect(usageTotals(snapshot, 1, 2).estimated).assertEqual(2);
+      expect(usageTotals(snapshot, 0, 3).estimated).assertEqual(2);
+      expect(usageTotals(snapshot, 2, 3).estimateMissing).assertFalse();
       expect(usageTotals(snapshot, 2, 3).estimated).assertEqual(0);
     });
 

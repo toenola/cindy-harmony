@@ -825,14 +825,6 @@
       "value": "Tidak dapat ditampilkan sebagai gambar"
     },
     {
-      "name": "v152_usage_estimate_unavailable",
-      "value": "Tidak ada perkiraan"
-    },
-    {
-      "name": "v152_usage_partial_estimate",
-      "value": "Sebagian pemakaian tanpa perkiraan"
-    },
-    {
       "name": "v152_routing_credits_fallback",
       "value": "Kuota semua langganan habis; lanjut memakai credits"
     },
@@ -1877,35 +1869,14 @@
       "value": "Ringkasan pemakaian"
     },
     {
-      "name": "usage_today",
-      "value": "Hari ini"
-    },
-    {
       "name": "usage_all_devices",
       "value": "Semua komputer"
-    },
-    {
-      "name": "usage_estimated",
-      "value": "Perkiraan nilai"
-    },
-    {
-      "name": "usage_paid",
-      "value": "Biaya sebenarnya"
-    },
-    {
-      "name": "usage_average",
-      "value": "Rata-rata harian"
     },
     {
       "name": "usage_total",
       "value": "Total token"
     },
-    {"name": "v165_usage_missing", "value": "Rincian untuk catatan ini belum tersedia."},
     {"name": "v165_usage_plugin", "value": "Mesin plugin"},
-    {
-      "name": "usage_other",
-      "value": "Lainnya"
-    },
     {
       "name": "usage_updated",
       "value": "Terakhir diperbarui"
@@ -5260,10 +5231,6 @@
       "value": "Tren penggunaan Token harian dan biaya hari ini"
     },
     {
-      "name": "usage_only_device",
-      "value": "Hanya %s"
-    },
-    {
       "name": "usage_stale",
       "value": "Data sudah lama"
     },
@@ -7627,11 +7594,15 @@
     {"name": "card_reset_in_d", "value": "Reset %1$d hr"},
     {"name": "card_reset_in_hm", "value": "Reset %1$d jam %2$d mnt"},
     {"name": "v167_reset_at", "value": "Reset %1$s"},
+    {"name": "v167_usage_daily", "value": "Token harian (30 hari)"},
+    {"name": "v167_usage_stacked", "value": "Ditumpuk per model"},
+    {"name": "v167_usage_by_agent", "value": "Per Agent / Harness"},
+    {"name": "v167_usage_by_model", "value": "Per model"},
+    {"name": "v167_usage_auxiliary", "value": "Permintaan bantu"},
+    {"name": "v167_usage_unread", "value": "Penggunaan komputer berikut tidak disertakan: %s"},
     {"name": "card_reset_in_h", "value": "Reset %1$d jam"},
     {"name": "card_reset_in_m", "value": "Reset %1$d mnt"},
-    {"name": "usage_last_week", "value": "7 hari terakhir"},
     {"name": "usage_last_month", "value": "30 hari terakhir"},
-    {"name": "usage_models_hint", "value": "Hanya model yang paling sering digunakan dalam 30 hari terakhir yang ditampilkan. Sisanya dikelompokkan dalam Lainnya."},
     {"name": "usage_unused_hint", "value": "Dengan laju saat ini, kuota mungkin masih tersisa saat diatur ulang."},
     {"name": "usage_window_number", "value": "Periode %d"},
     {"name": "v142_share_picker_name", "value": "Dibagikan oleh %s"},
