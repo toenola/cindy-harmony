@@ -336,6 +336,38 @@ for (const recovered of [true, false]) {
   })
 }
 
+test('a long Chinese recording survives every later disconnect once recognition resumes', async () => {
+  let local, cloud, attempts = 0
+  const phases = [], inserted = []
+  globalThis.localFixture = () => ({
+    setListener(value){local=value},
+    startListening({sessionId}){local.onStart(sessionId,'')},
+    writeAudio(){}, finish(){}, shutdown(){}
+  })
+  globalThis.fixtureAsr = () => ({
+    async start(){}, async stop(){}, appendAudio(){}, onEvent(fn){cloud=fn},
+    async recover(){attempts++},
+    async flushAudio(){cloud({type:'stable',text:'一二三四'})}
+  })
+  globalThis.refineFixture = async input => ({text:input.transcript,refined:false,fallback:true})
+  const service = new VoiceInputService()
+  service.subscribe(state => phases.push(state.phase))
+  const id=service.start({language:'zh-CN',context:{},permission:{request:async()=>true},
+    onInsert:(_,text)=>inserted.push(text)})
+  await tick()
+  local.onError('',1002200003,'')
+  for (const text of ['一','一二','一二三']) {
+    cloud({type:'disconnected'})
+    await tick()
+    cloud({type:'partial',text})
+  }
+  assert.equal(attempts,3)
+  assert.equal(phases.at(-1),'listening')
+  service.stop(id)
+  await tick()
+  assert.deepEqual(inserted,['一二三四'])
+})
+
 test('unavailable Chinese engine permits repeated cloud recovery beyond three seconds', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   let cloud, attempts = 0

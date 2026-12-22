@@ -804,9 +804,7 @@ export class MobileVolcengineSaucAsrProvider {
         this.finalizedTranscript = '';
         this.sessionTranscriptPrefix = '';
         this.unconfirmedAudio = [];
-        this.currentLocalAudioTurnId = 1;
-        this.localTurnHasVoice = false;
-        this.localTurnSilenceMs = 0;
+        this.connectionAudioMs = 0;
         this.finalRequested = false;
         this.stableEmitted = false;
         // Stop-time fast finish compares positions on the transmitted PCM clock:
@@ -949,7 +947,7 @@ export class MobileVolcengineSaucAsrProvider {
     appendAudio(chunk, trace) {
         const durationMs = trace?.durationMs ?? estimatePcmDurationMs(chunk.byteLength, trace?.sampleRate ?? this.pcmSampleRate);
         const pcm = new Uint8Array(chunk);
-        const entry = this.addUnconfirmedAudio(pcm, durationMs, this.assignVolcengineAudioTurnId(chunk, durationMs));
+        const entry = this.addUnconfirmedAudio(pcm, durationMs);
         // Capture already runs at pcmSampleRate. Fast-finish positions use the
         // transmitted PCM clock so they match utterance end_time (milliseconds).
         this.sentAudioMs += estimatePcmDurationMs(chunk.byteLength, this.pcmSampleRate);
@@ -1084,7 +1082,9 @@ export class MobileVolcengineSaucAsrProvider {
             : definiteVolcengineTranscriptPrefix(message.payload, rawTranscript);
         if (definiteText || (isLastResponse && transcript)) {
             this.finalizedTranscript = mergeRecoveredTranscript(this.sessionTranscriptPrefix, definiteText);
-            this.clearConfirmedVolcengineAudio();
+            this.clearConfirmedVolcengineAudio(isLastResponse
+                ? this.connectionAudioMs
+                : definiteVolcengineEndMs(message.payload, rawTranscript));
         }
         if (rawTranscript)
             this.confirmedEndMs = confirmation.endMs;
@@ -1146,61 +1146,25 @@ export class MobileVolcengineSaucAsrProvider {
             return false;
         const sequence = this.nextSequence();
         sendBinary(socket, () => encodeVolcengineAudioOnlyRequest(entry.pcm, sequence));
-        entry.sent = true;
+        this.connectionAudioMs += entry.durationMs;
+        entry.sentEndMs = this.connectionAudioMs;
         return true;
     }
-    addUnconfirmedAudio(pcm, durationMs, localTurnId) {
+    addUnconfirmedAudio(pcm, durationMs) {
         const entry = {
             pcm,
             durationMs,
-            addedAt: Date.now(),
-            sent: false,
-            localTurnId,
+            sentEndMs: undefined,
         };
         this.unconfirmedAudio.push(entry);
         return entry;
     }
     clearUnconfirmedAudio() {
         this.unconfirmedAudio = [];
-        this.currentLocalAudioTurnId = 1;
-        this.localTurnHasVoice = false;
-        this.localTurnSilenceMs = 0;
+        this.connectionAudioMs = 0;
     }
-    assignVolcengineAudioTurnId(chunk, durationMs) {
-        const voiced = isPcm16ChunkVoiced(chunk);
-        if (voiced && this.localTurnHasVoice && this.localTurnSilenceMs >= VOLCENGINE_NONSTREAM_END_WINDOW_MS) {
-            this.currentLocalAudioTurnId += 1;
-            this.localTurnHasVoice = false;
-            this.localTurnSilenceMs = 0;
-        }
-        const turnId = this.currentLocalAudioTurnId;
-        if (voiced) {
-            this.localTurnHasVoice = true;
-            this.localTurnSilenceMs = 0;
-        }
-        else if (this.localTurnHasVoice) {
-            this.localTurnSilenceMs += durationMs;
-        }
-        return turnId;
-    }
-    clearConfirmedVolcengineAudio() {
-        const confirmedTurnId = this.unconfirmedAudio.find((entry) => entry.sent)?.localTurnId;
-        if (confirmedTurnId !== undefined) {
-            this.unconfirmedAudio = this.unconfirmedAudio.filter((entry) => entry.localTurnId !== confirmedTurnId);
-            if (this.currentLocalAudioTurnId <= confirmedTurnId) {
-                this.currentLocalAudioTurnId = confirmedTurnId + 1;
-                this.localTurnHasVoice = false;
-                this.localTurnSilenceMs = 0;
-            }
-        }
-        else {
-            this.trimConfirmedVolcengineAudioOlderThan(Date.now() - CONFIRMED_AUDIO_RETENTION_MS);
-        }
-    }
-    trimConfirmedVolcengineAudioOlderThan(cutoffMs) {
-        while (this.unconfirmedAudio.length > 0 && this.unconfirmedAudio[0].sent && this.unconfirmedAudio[0].addedAt < cutoffMs) {
-            this.unconfirmedAudio.shift();
-        }
+    clearConfirmedVolcengineAudio(confirmedEndMs) {
+        this.unconfirmedAudio = this.unconfirmedAudio.filter((entry) => entry.sentEndMs === undefined || entry.sentEndMs > confirmedEndMs);
     }
     async performRecover() {
         const resourceId = this.credential.asr.resourceId;
@@ -1228,6 +1192,7 @@ export class MobileVolcengineSaucAsrProvider {
         if (!nextSocket) {
             throw new Error('Volcengine SAUC ASR recover reconnected without an open socket.');
         }
+        this.connectionAudioMs = 0;
         const replay = [...this.unconfirmedAudio];
         for (const entry of replay) {
             if (!this.sendVolcengineAudioEntry(entry, nextSocket)) {
@@ -1607,6 +1572,20 @@ export function getVolcengineTranscriptConfirmation(payload, transcript) {
     const endMs = typeof last.end_time === 'number' && Number.isFinite(last.end_time) && last.end_time > 0
         ? last.end_time : 0;
     return { confirmed: true, endMs };
+}
+export function definiteVolcengineEndMs(payload, transcript) {
+    const results = isRecord(payload) ? (Array.isArray(payload.result) ? payload.result : [payload.result]) : [];
+    const result = results.find((item) => isRecord(item) && item.text === transcript);
+    if (!isRecord(result) || !Array.isArray(result.utterances))
+        return 0;
+    let endMs = 0;
+    for (const item of result.utterances) {
+        if (!isRecord(item) || item.definite !== true)
+            break;
+        if (typeof item.end_time === 'number' && Number.isFinite(item.end_time))
+            endMs = item.end_time;
+    }
+    return endMs;
 }
 /**
  * The part of the aggregate transcript covered by its leading definite

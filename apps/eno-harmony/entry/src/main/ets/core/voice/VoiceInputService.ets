@@ -116,6 +116,7 @@ export class VoiceInputService implements VoiceService {
           if (!recovered) this.useLocal(run, issue)
         }, () => this.useLocal(run, issue)).finally(() => { run.recovering = false })
       } else if (event.type === 'stable' || event.type === 'partial') {
+        if (!run.recovering) run.cloudRecovery = undefined
         run.raw = event.text ?? ''
         run.pause.noteTranscript(run.raw, Date.now())
         run.state.partial = run.raw

@@ -6,6 +6,7 @@ import { NativeSocket, SocketEvents } from './portable/HostedAsrAdapters'
 export class VoiceWsClient implements NativeSocket {
   private socket: webSocket.WebSocket = webSocket.createWebSocket()
   private sent: number = 0
+  private outgoing: Promise<void> = Promise.resolve()
   private closed: boolean = false
   private events: SocketEvents
   constructor(address: string, headers: Record<string, string>, events: SocketEvents) {
@@ -24,7 +25,9 @@ export class VoiceWsClient implements NativeSocket {
     this.socket.connect(address, options).catch(() => { if (!this.closed) events.error() })
   }
   send(data: string | ArrayBuffer): void {
-    this.socket.send(data).then((ok: boolean) => { if (ok) this.sent++ }).catch(() => { if (!this.closed) this.events.error() })
+    this.outgoing = this.outgoing.then(async (): Promise<void> => {
+      if (!this.closed && await this.socket.send(data)) this.sent++
+    }).catch(() => { if (!this.closed) this.events.error() })
   }
   close(): void {
     if (this.closed) return

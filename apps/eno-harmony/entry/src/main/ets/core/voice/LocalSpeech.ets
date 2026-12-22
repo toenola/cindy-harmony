@@ -1,5 +1,7 @@
 import { speechRecognizer } from '@kit.CoreSpeechKit';
 
+const LOCAL_SPEECH_MAX_AUDIO_MS = 28800000;
+
 export class LocalSpeech {
   private engine?: speechRecognizer.SpeechRecognitionEngine;
   private pending: ArrayBuffer[] = [];
@@ -52,7 +54,8 @@ export class LocalSpeech {
         onError: () => this.unavailable()
       });
       engine.startListening({ sessionId: this.session,
-        audioInfo: { audioType: 'pcm', sampleRate: 16000, soundChannel: 1, sampleBit: 16 } });
+        audioInfo: { audioType: 'pcm', sampleRate: 16000, soundChannel: 1, sampleBit: 16 },
+        extraParams: { 'maxAudioDuration': LOCAL_SPEECH_MAX_AUDIO_MS } as Record<string, Object> });
     } catch (error) {
       this.unavailable();
     }

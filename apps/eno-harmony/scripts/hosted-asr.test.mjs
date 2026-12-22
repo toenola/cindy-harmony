@@ -73,6 +73,46 @@ test('Volcengine handshake, gzip audio, transcript and final packet use the Mobi
   await asr.stop()
 })
 
+test('reconnecting resends every packet after the last confirmed sentence and nothing before it', async () => {
+  const sockets = [], output = []
+  const asr = createHosted('zh-CN', async () => ({websocketUrl:'wss://invalid.test',authorizationToken:'fixture'}),
+    (_address, _headers, callbacks) => {
+      const sent = []
+      sockets.push({ sent, callbacks })
+      queueMicrotask(callbacks.open)
+      return {send(data){sent.push(new Uint8Array(data))},close(){}}
+    }, value=>new TextEncoder().encode(value),bytes=>new TextDecoder().decode(bytes), gzip)
+  const settle = async () => { for (let i=0;i<20;i++) await new Promise(resolve=>setImmediate(resolve)) }
+  const reply = (socket, text, utterances) => {
+    const payload = gzipSync(JSON.stringify({result:{text,utterances}}))
+    const packet = Buffer.alloc(12 + payload.length)
+    packet.set([0x11,0x91,0x11,0]);packet.writeInt32BE(2,4);packet.writeUInt32BE(payload.length,8)
+    packet.set(payload,12)
+    socket.callbacks.message(Uint8Array.from(packet).buffer)
+  }
+  const audio = socket => socket.sent.slice(1).map(bytes => gunzipSync(bytes.subarray(12)).readInt16LE(0))
+  asr.onEvent(event=>output.push(event))
+  await asr.start()
+  for (let value=1;value<=10;value++) asr.appendAudio(new Int16Array(3200).fill(value).buffer)
+  await settle()
+  const first = {text:'第一句。',definite:true,end_time:800}
+  for (const tail of ['第','第二','第二句']) {
+    reply(sockets[0], '第一句。'+tail, [first,{text:tail,definite:false,end_time:2000}])
+    await settle()
+  }
+  await asr.recover()
+  asr.appendAudio(new Int16Array(3200).fill(11).buffer)
+  await settle()
+  assert.deepEqual(audio(sockets[1]), [5,6,7,8,9,10,11])
+  reply(sockets[1], '第二句。', [{text:'第二句。',definite:true,end_time:600}])
+  await settle()
+  assert.equal(output.at(-1).text, '第一句。第二句。')
+  await asr.recover()
+  await settle()
+  assert.deepEqual(audio(sockets[2]), [8,9,10,11])
+  await asr.stop()
+})
+
 test('Qwen receives corpus text and realtime whisper omits the unsupported prompt', () => {
   const hints = {hotwords:['Cindy'], recentContext:['prior term']}
   const qwen = buildSessionUpdateMessage('qwen3-asr-flash-realtime','en',16000,'qwen-asr-server-vad',hints)
