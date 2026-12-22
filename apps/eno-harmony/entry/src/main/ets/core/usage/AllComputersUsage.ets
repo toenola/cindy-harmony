@@ -2,11 +2,13 @@ import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
 import { unwrapInvokeResult } from '../tasks/TaskStore';
 import { recordOrEmpty } from '../tasks/TaskModels';
-import { UsageSnapshot, UsageSource, usageQuotaTabs, parseUsageSnapshot } from './UsageDashboard';
+import { CardAccount, projectUsageAccount } from './UsageAccounts';
+import { readUsageResetTimes, usageResetProviders } from './UsageResetTimes';
+import { UsageSnapshot, UsageSource, parseUsageSnapshot } from './UsageDashboard';
 
-export const USAGE_ALL_SCOPE = 'all';
 export const USAGE_ALL_COMPUTERS_CONCURRENCY = 4;
 const USAGE_SNAPSHOT_CHANNEL = 'device-link:usage-widget:snapshot:v1';
+const USAGE_RESET_TIMEOUT_MS = 8000;
 
 export class UsageComputer {
   id: string = '';
@@ -25,6 +27,15 @@ export class UsageComputerPlanSection {
   deviceName: string = '';
   snapshot: UsageSnapshot = new UsageSnapshot();
   sources: UsageSource[] = [];
+}
+
+export class UsageAccountRow {
+  key: string = '';
+  deviceName: string = '';
+  sameName: boolean = false;
+  source: UsageSource = new UsageSource();
+  owner: UsageSnapshot = new UsageSnapshot();
+  account: CardAccount = new CardAccount();
 }
 
 export class UsageBalanceItem {
@@ -90,15 +101,6 @@ export function usageComputers(devices: PresenceSnapshot[], previous: UsageCompu
     computer.name = device.selfName || device.deviceName;
     return computer;
   });
-}
-
-export function usageScopeSwitcherVisible(computers: UsageComputer[]): boolean {
-  return computers.length >= 2;
-}
-
-export function effectiveUsageScope(computers: UsageComputer[], selected: string): string {
-  return usageScopeSwitcherVisible(computers) && selected !== USAGE_ALL_SCOPE
-    && computers.some((computer: UsageComputer): boolean => computer.id === selected) ? selected : USAGE_ALL_SCOPE;
 }
 
 function snapshotFreshness(snapshot: UsageSnapshot): number {
@@ -223,7 +225,7 @@ export function buildAllComputersUsageView(computers: UsageComputer[],
 
   for (const entry of entries) {
     const sources = planSourcesFor(entry, localIds, owners);
-    if (sources.length === 0 && usageQuotaTabs(entry.snapshot, sources).length === 0) continue;
+    if (sources.length === 0) continue;
     const section = new UsageComputerPlanSection();
     section.deviceId = entry.deviceId;
     section.deviceName = entry.deviceName;
@@ -289,6 +291,39 @@ export function buildAllComputersUsageView(computers: UsageComputer[],
   return view;
 }
 
+export function usageAccountRows(view: AllComputersUsageView, computers: UsageComputer[]): UsageAccountRow[] {
+  const rows: UsageAccountRow[] = [];
+  const counts = new Map<string, number>();
+  const nameKey = (row: UsageAccountRow): string => JSON.stringify([row.account.logo, row.account.name]);
+  for (const section of view.planSections) {
+    for (const source of section.sources) {
+      const row = new UsageAccountRow();
+      const peer = parseRemoteSourceId(source.id)?.peerId;
+      row.key = section.deviceId + ':' + source.id;
+      row.deviceName = computers.find((computer: UsageComputer): boolean => computer.id === peer)?.name || section.deviceName;
+      row.source = source;
+      row.owner = section.snapshot;
+      row.account = projectUsageAccount(source);
+      rows.push(row);
+      counts.set(nameKey(row), (counts.get(nameKey(row)) ?? 0) + 1);
+    }
+  }
+  rows.forEach((row: UsageAccountRow): void => { row.sameName = (counts.get(nameKey(row)) ?? 0) > 1; });
+  return rows;
+}
+
+async function readComputerResets(client: DlClient, deviceId: string, snapshot: UsageSnapshot,
+  isCurrent: () => boolean): Promise<void> {
+  await readUsageResetTimes(snapshot, async (channel: string, args: Object[]): Promise<Object | undefined> => {
+    const options = new DlInvokeOptions();
+    options.channel = channel;
+    options.args = args;
+    options.timeoutMs = USAGE_RESET_TIMEOUT_MS;
+    options.preSend = (): void => { if (!isCurrent()) throw new Error('USAGE_RESET_STALE'); };
+    return unwrapInvokeResult(await client.invoke(deviceId, options));
+  }, isCurrent);
+}
+
 async function readComputerUsage(client: DlClient, device: PresenceSnapshot): Promise<UsageComputerState | null> {
   try {
     const options = new DlInvokeOptions();
@@ -314,7 +349,7 @@ async function readComputerUsage(client: DlClient, device: PresenceSnapshot): Pr
 }
 
 export async function readAllComputersUsage(client: DlClient, devices: PresenceSnapshot[], preferred: string,
-  isCurrent: () => boolean, onState: (deviceId: string, state: UsageComputerState) => void,
+  isCurrent: () => boolean, onState: (deviceId: string, state: UsageComputerState, complete: boolean) => void,
   open?: (id: string) => Promise<void>): Promise<void> {
   const rank = (device: PresenceSnapshot): number =>
     device.deviceId === preferred ? 0 : device.platform === 'darwin' ? 1 : 2;
@@ -331,7 +366,13 @@ export async function readAllComputersUsage(client: DlClient, devices: PresenceS
       }
       const state = await readComputerUsage(client, device);
       if (!isCurrent()) return;
-      if (state !== null) onState(device.deviceId, state);
+      if (state === null) continue;
+      if (state.snapshot !== null && usageResetProviders(state.snapshot).length > 0) {
+        onState(device.deviceId, state, false);
+        await readComputerResets(client, device.deviceId, state.snapshot, isCurrent);
+        if (!isCurrent()) return;
+      }
+      onState(device.deviceId, state, true);
     }
   };
   const workers: Promise<void>[] = [];

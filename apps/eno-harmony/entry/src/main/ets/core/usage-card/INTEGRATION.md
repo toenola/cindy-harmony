@@ -18,13 +18,15 @@ LocalStorageProp接收更新数据，2*2显示一项订阅余额，2*4并排两�
    `await cards.setOwner(ownerKey,authGeneration)`。generation是**认证代次**；同owner仅换generation更新请求fence并保留电脑范围及可过期快照，只有owner变化/显式logout清scope。不要把每次普通重连当
    切账号来清卡片。已有物理卡片保留，其旧账号缓存与设备选择会清除，不能展示前账号额度。
 2. 原用量读取成功时，调用 `cards.sync(ownerKey,generation,result.snapshot,result.deviceId,result.deviceName)`。
-   不新增厂商调用。前台可复用原readUsageDashboard，按card对应范围读取，失败保留已有快照/年龄；
+   前台面板与后台刷新都用readAllComputersUsage读取全部电脑，失败保留已有快照/年龄；
+   快照缺少的5小时/本周重置时间在同一次读取内由UsageResetTimes补读，补读前先回调一次快照
+   （complete=false），补完再回调一次，卡片不另发请求；
    后台FormExtension只发布缓存，无常驻socket，也不偷偷启动AppServices连接。
 3. 卡片点击/配置打开Want携带的usageCardId或formInfo.FormParam.IDENTITY_KEY只作为formId。
    `cards.target(formId,currentOwner)` 返回null则无有效授权实例；空串表示自动范围，非空为指定电脑。
    打开现有用量详情并保持右栏/单栏语义，不能把untrusted Want里的deviceId直接当授权来源。
-4. 对该卡片的用量范围选择更改后 `cards.configure(formId,deviceId)`；每张卡片各自存scope。
-   可复用现有用量页设备范围选择器。设备被移除/撤权调用invalidateDevice(deviceId)清其投影，
+4. 卡片和用量页都汇总全部电脑，不提供电脑范围选择；每张卡片只存固定和隐藏的账号
+   （`cards.configureAccounts`）。设备被移除/撤权调用invalidateDevice(deviceId)清其投影，
    暂时离线不要调用此方法：离线应继续显示上次数据和过期提示。
 5. form_config.json配置交给Lead统一注册：把独立目录
    `usageformextension/form_config.json` 复制为 `resources/base/profile/usage_form_config.json`。
@@ -32,6 +34,13 @@ LocalStorageProp接收更新数据，2*2显示一项订阅余额，2*4并排两�
    `./ets/usageformextension/UsageFormExtensionAbility.ets`、type=form、
    metadata=[{name:"ohos.extension.form",resource:"$profile:usage_form_config"}]。
    配置的formConfigAbility复用EntryAbility。未修改签名、EntryAbility或module.json5。
+
+## 账号投影与重置时间
+
+- `core/usage/UsageAccounts.ets` 的 projectUsageAccount 由桌面卡片和用量页共用；卡片另外过滤过期来源、
+  没有5小时/周额度的账号和Antigravity的Claude/GPT池，用量页显示全部账号。
+- 4*4卡片「5小时」用 cardResetClock 显示 `HH:mm`，「本周」用 cardResetLabel 显示剩余时长，未知留空。
+  2*2、2*4不显示重置时间。
 
 ## 存储和刷新
 

@@ -1,4 +1,4 @@
-import { CardAccount } from '../core/usage-card/UsageCardStore';
+import { CardAccount } from '../core/usage/UsageAccounts';
 import {
   CardEmpty, CardStaleMark, DailyCompact, DailyLarge, DailyMedium, QuotaCompact, QuotaLarge, QuotaMedium
 } from './UsageCardViews';

@@ -15,8 +15,8 @@ import { SETTINGS_CATEGORIES, settingsCategoryOwnsScroll, settingsCategoryTitleK
 import { TaskStore } from '../main/ets/core/tasks/TaskStore';
 import { CachedTaskListDevice } from '../main/ets/core/tasks/TaskListSnapshotStore';
 import { deviceDirectoryCoverage, DeviceView, RemoteMessage, RemoteSession } from '../main/ets/core/tasks/TaskModels';
-import { AllComputersUsageView, USAGE_ALL_SCOPE, UsageBalanceItem, UsageComputer, UsageComputerPlanSection,
-  UsageComputerState, usageComputers, buildAllComputersUsageView, effectiveUsageScope } from '../main/ets/core/usage/AllComputersUsage';
+import { AllComputersUsageView, UsageAccountRow, UsageBalanceItem, UsageComputer, UsageComputerPlanSection,
+  UsageComputerState, usageComputers, buildAllComputersUsageView, usageAccountRows } from '../main/ets/core/usage/AllComputersUsage';
 import { UsageSnapshot, UsageSource } from '../main/ets/core/usage/UsageDashboard';
 import { resolveTaskRowRightSlots, taskRightStatusLabelKey } from '../main/ets/pages/TaskListPresentation';
 
@@ -305,7 +305,7 @@ export default function v143VisualsBatch2Tests(): void {
       store.mergeServerDevices([a], true, partial.route, partial.account);
       expect(store.deviceList.length).assertEqual(2);
       expect(store.getSessions('b').length).assertEqual(1);
-      expect(effectiveUsageScope(usageComputers(store.usageDevices, []), 'b')).assertEqual('b');
+      expect(usageComputers(store.usageDevices, []).some((row: UsageComputer): boolean => row.id === 'b')).assertTrue();
       response['partial'] = false;
       expect(deviceDirectoryCoverage(response, [a], false, false).route).assertFalse();
       const complete = deviceDirectoryCoverage(response, [a], false, true);
@@ -349,7 +349,7 @@ export default function v143VisualsBatch2Tests(): void {
       store.mergeServerDevices([a, b]);
       store.mergeServerDevices([a], true, false);
       const retained = usageComputers(store.usageDevices, []);
-      expect(effectiveUsageScope(retained, 'b')).assertEqual('b');
+      expect(retained.some((row: UsageComputer): boolean => row.id === 'b')).assertTrue();
       const states = new Map<string, UsageComputerState>();
       states.set('b', snapshotState(snapshot(100, 'all', [subscription('plan'), balance('api', '$3')])));
       expect(buildAllComputersUsageView(retained, states).balances[0].source.value).assertEqual('$3');
@@ -382,10 +382,16 @@ export default function v143VisualsBatch2Tests(): void {
       expect(view.latestUpdatedAtMs).assertEqual(200);
     });
 
-    it('showsComputerScopeOnlyWithTwoComputers', 0, () => {
-      expect(effectiveUsageScope([computer('a')], 'a')).assertEqual(USAGE_ALL_SCOPE);
-      expect(effectiveUsageScope([computer('a'), computer('b')], 'b')).assertEqual('b');
-      expect(effectiveUsageScope([computer('a'), computer('b')], 'gone')).assertEqual(USAGE_ALL_SCOPE);
+    it('mergesEveryComputerIntoOneAccountListAndNamesTheComputerOnlyForSameNames', 0, () => {
+      const states = new Map<string, UsageComputerState>();
+      states.set('a', snapshotState(snapshot(100, 'local', [subscription('claude'), subscription('share:1'), subscription('kimi')])));
+      states.set('b', snapshotState(snapshot(200, 'all', [subscription('claude'), subscription('share:1'),
+        subscription('remote:a:claude'), subscription('remote:c:codex')])));
+      const computers = [computer('a'), computer('b'), computer('c')];
+      const rows = usageAccountRows(buildAllComputersUsageView(computers, states), computers);
+      expect(rows.map((row: UsageAccountRow): string => row.key + (row.sameName ? '@' + row.deviceName : '')).join(','))
+        .assertEqual('a:claude@Mac a,a:kimi,b:claude@Mac b,b:share:1,b:remote:c:codex');
+      expect(rows[4].deviceName).assertEqual('Mac c');
     });
 
     it('splitsSettingsOnWideWindows', 0, () => {
