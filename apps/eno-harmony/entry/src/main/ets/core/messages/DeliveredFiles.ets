@@ -28,11 +28,8 @@ function absoluteToolFilePath(link: string): string {
       return path;
     }
   } else {
-    try {
-      path = new url.URLParams(url.URL.parseURL(link).search).get('path') ?? '';
-    } catch (_error) {
-      return '';
-    }
+    const query = /^xdt-file:\/\/[^?#]*\?([^#]*)/.exec(link);
+    path = query ? new url.URLParams(query[1]).get('path') ?? '' : '';
   }
   return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) ? path : '';
 }
