@@ -72,10 +72,10 @@ test('a refresh keeps shown reset times until the new ones are ready and publish
 test('the five-hour reset is a local 24-hour clock, blank when unknown and waiting once expired', () => {
   const source = readFileSync(new URL('../entry/src/main/ets/usageformextension/UsageCardViews.ets', import.meta.url), 'utf8')
   const pick = name => { const at = source.indexOf('function ' + name + '('); return source.slice(at, source.indexOf('\n}', at) + 2) }
-  const clock = Function('$r', stripTypeScriptTypes(pick('cardClock') + '\n' + pick('cardResetClock')) + ';return cardResetClock')(key => key)
+  const clock = Function('$r', stripTypeScriptTypes(pick('cardClock') + '\n' + pick('cardResetClock')) + ';return cardResetClock')((key, time) => time ? key + ' ' + time : key)
   const at = new Date(2026, 11, 22, 14, 35).getTime(), early = new Date(2026, 11, 23, 0, 5).getTime()
-  assert.equal(clock(at, at - 1), '14:35')
-  assert.equal(clock(early, at), '00:05')
+  assert.equal(clock(at, at - 1), 'app.string.v167_reset_at 14:35')
+  assert.equal(clock(early, at), 'app.string.v167_reset_at 00:05')
   assert.equal(clock(0, at), '')
   assert.equal(clock(at, at), 'app.string.card_reset_wait')
 })

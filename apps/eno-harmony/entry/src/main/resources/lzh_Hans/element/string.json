@@ -7626,6 +7626,7 @@
     {"name": "card_reset_in_dh", "value": "%1$d日%2$d时后重置"},
     {"name": "card_reset_in_d", "value": "%1$d日后重置"},
     {"name": "card_reset_in_hm", "value": "%1$d时%2$d分后重置"},
+    {"name": "v167_reset_at", "value": "%1$s 重置"},
     {"name": "card_reset_in_h", "value": "%1$d时后重置"},
     {"name": "card_reset_in_m", "value": "%1$d分后重置"},
     {"name": "usage_last_week", "value": "近七日"},

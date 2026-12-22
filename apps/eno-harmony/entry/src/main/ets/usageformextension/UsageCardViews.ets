@@ -193,7 +193,7 @@ export function cardClock(ms: number): string {
 
 export function cardResetClock(resetAt: number, now: number): ResourceStr {
   if (!resetAt || resetAt <= 0) return '';
-  return resetAt <= now ? $r('app.string.card_reset_wait') : cardClock(resetAt);
+  return resetAt <= now ? $r('app.string.card_reset_wait') : $r('app.string.v167_reset_at', cardClock(resetAt));
 }
 
 export function cardLocalDate(ms: number): string {

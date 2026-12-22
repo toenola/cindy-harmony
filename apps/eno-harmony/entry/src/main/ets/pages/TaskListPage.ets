@@ -1535,9 +1535,10 @@ struct TaskListPage {
     const computer = app.tasks.deviceList.find((row: PresenceSnapshot) => this.deviceCanOpen(row) &&
       (!options.device || row.deviceId === options.device));
     if (action === 'new' || action === 'voice') {
-      this.selectedDeviceId = options.device || computer?.deviceId || '';
       QuickActions.setVoiceDraft(action === 'voice');
-      this.openNewSession();
+      const device = options.device || computer?.deviceId || '';
+      if (this.selectedDeviceId.length > 0 && device.length > 0) this.selectedDeviceId = device;
+      this.openNewSession(device);
     } else if (action === 'desktop') {
       const device = options.device || computer?.deviceId;
       if (device) {
@@ -1818,13 +1819,13 @@ struct TaskListPage {
       });
   }
 
-  private openNewSession(): void {
+  private openNewSession(deviceId: string = this.selectedDeviceId): void {
     this.cancelDeferredHostedGroupRestore();
     this.setDrawer(false);
     this.moduleRequest = null;
     this.chatDetailRequest = null; this.selectedGroupKey = '';
     if (this.helloVisible()) this.draftHost.park?.();
-    this.newSessionDraftDeviceId = this.selectedDeviceId;
+    this.newSessionDraftDeviceId = deviceId;
     this.startupPending = false;
     this.newSessionDraftOpen = true;
     this.updateKeyboardAvoidance();
@@ -2113,7 +2114,7 @@ struct TaskListPage {
   }
 
   private selectedDeviceLabel(): string {
-    if (this.selectedDeviceId.length === 0) return '所有任务';
+    if (this.selectedDeviceId.length === 0) return this.v12String('usage_all_devices');
     for (let i = 0; i < this.devices.length; i++) {
       if (this.devices[i].deviceId === this.selectedDeviceId) {
         return this.displayDeviceName(this.devices[i].deviceId, this.devices[i].deviceName);
@@ -3136,8 +3137,8 @@ struct TaskListPage {
                     this.draftCreatedProject = device + '\n' + key.slice(6) + '\n' + (++this.draftCreatedProjectToken);
                     return;
                   }
-                  this.selectedDeviceId = device;
-                  this.openNewSession();
+                  if (this.selectedDeviceId.length > 0) this.selectedDeviceId = device;
+                  this.openNewSession(device);
                 }
               },
             }).width('100%').height('100%')
@@ -3198,8 +3199,8 @@ struct TaskListPage {
           onOpen: (target: IncomingShareDestination): void => {
           if (target.ownerKey !== AppServices.instance.usageCardOwner) return;
           this.moduleRequest = null;
-          this.selectedDeviceId = target.deviceId;
-          if (target.sessionId.length === 0) this.openNewSession();
+          if (this.selectedDeviceId.length > 0) this.selectedDeviceId = target.deviceId;
+          if (target.sessionId.length === 0) this.openNewSession(target.deviceId);
           else {
             this.newSessionDraftOpen = false;
             this.setSelectedTask(target.deviceId, target.sessionId, '');
@@ -5979,8 +5980,8 @@ struct TaskListPage {
   }
 
   /**
-   * 「所有任务 ⌄」电脑范围菜单：系统 Menu（bindMenu）承载，阴影、背景、点外部关闭由系统处理，
-   * 不再自画只盖住应用窗口的遮罩。分组：范围（所有任务 / 资源）与电脑列表。
+   * 「全部电脑 ⌄」电脑范围菜单：系统 Menu（bindMenu）承载，阴影、背景、点外部关闭由系统处理，
+   * 不再自画只盖住应用窗口的遮罩。分组：模式、共享任务、电脑范围（全部电脑在最前）。
    */
   private switchHomeMode(inbox: boolean): void {
     this.closeScopeMenu();
@@ -6005,13 +6006,6 @@ struct TaskListPage {
       }
       MenuItemGroup() {
         MenuItem({
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.rectangle_stack')),
-          content: '所有任务',
-        })
-          .selected(this.selectedDeviceId.length === 0)
-          .selectIcon(true)
-          .onClick(() => this.selectDevice(''))
-        MenuItem({
           symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.person_2')),
           content: this.v12String('v139_home_shared'),
         }).selectIcon(true).selected(false)
@@ -6020,8 +6014,15 @@ struct TaskListPage {
             this.openSharedManagement();
           })
       }
-      if (this.devices.length > 0) {
-        MenuItemGroup() {
+      MenuItemGroup() {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.rectangle_stack')),
+          content: $r('app.string.usage_all_devices'),
+        })
+          .selected(this.selectedDeviceId.length === 0)
+          .selectIcon(true)
+          .onClick(() => this.selectDevice(''))
+        if (this.devices.length > 0) {
           ForEach(this.devices, (device: PresenceSnapshot) => {
             MenuItem({
               symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.display')),

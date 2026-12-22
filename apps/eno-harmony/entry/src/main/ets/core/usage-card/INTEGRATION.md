@@ -39,7 +39,7 @@ LocalStorageProp接收更新数据，2*2显示一项订阅余额，2*4并排两�
 
 - `core/usage/UsageAccounts.ets` 的 projectUsageAccount 由桌面卡片和用量页共用；卡片另外过滤过期来源、
   没有5小时/周额度的账号和Antigravity的Claude/GPT池，用量页显示全部账号。
-- 4*4卡片「5小时」用 cardResetClock 显示 `HH:mm`，「本周」用 cardResetLabel 显示剩余时长，未知留空。
+- 4*4卡片「5小时」用 cardResetClock 显示「`HH:mm` 重置」，「本周」用 cardResetLabel 显示剩余时长，未知留空。
   2*2、2*4不显示重置时间。
 
 ## 存储和刷新

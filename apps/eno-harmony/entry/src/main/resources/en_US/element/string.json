@@ -2023,6 +2023,7 @@
     {"name": "card_reset_in_dh", "value": "Resets %1$dd %2$dh"},
     {"name": "card_reset_in_d", "value": "Resets %1$dd"},
     {"name": "card_reset_in_hm", "value": "Resets %1$dh %2$dm"},
+    {"name": "v167_reset_at", "value": "Resets %1$s"},
     {"name": "card_reset_in_h", "value": "Resets %1$dh"},
     {"name": "card_reset_in_m", "value": "Resets %1$dm"},
     {"name": "usage_last_week", "value": "Last 7 days"},

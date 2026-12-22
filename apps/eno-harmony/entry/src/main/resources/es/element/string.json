@@ -7626,6 +7626,7 @@
     {"name": "card_reset_in_dh", "value": "Reinicio %1$d d %2$d h"},
     {"name": "card_reset_in_d", "value": "Reinicio %1$d d"},
     {"name": "card_reset_in_hm", "value": "Reinicio %1$d h %2$d min"},
+    {"name": "v167_reset_at", "value": "Reinicio %1$s"},
     {"name": "card_reset_in_h", "value": "Reinicio %1$d h"},
     {"name": "card_reset_in_m", "value": "Reinicio %1$d min"},
     {"name": "usage_last_week", "value": "Últimos 7 días"},

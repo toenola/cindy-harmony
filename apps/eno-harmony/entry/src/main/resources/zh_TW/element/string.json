@@ -2044,6 +2044,7 @@
     {"name": "card_reset_in_dh", "value": "%1$d天%2$d時後重設"},
     {"name": "card_reset_in_d", "value": "%1$d天後重設"},
     {"name": "card_reset_in_hm", "value": "%1$d時%2$d分後重設"},
+    {"name": "v167_reset_at", "value": "%1$s 重設"},
     {"name": "card_reset_in_h", "value": "%1$d小時後重設"},
     {"name": "card_reset_in_m", "value": "%1$d分鐘後重設"},
     {"name": "usage_last_week", "value": "近 7 天"},
