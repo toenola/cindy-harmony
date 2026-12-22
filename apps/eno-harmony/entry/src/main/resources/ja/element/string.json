@@ -1,5 +1,132 @@
 {
   "string": [
+    {"name": "v167_dev_connected", "value": "接続済み"},
+    {"name": "v167_dev_busy", "value": "作業中"},
+    {"name": "v167_dev_connection", "value": "接続方式"},
+    {"name": "v167_dev_encrypted", "value": "エンドツーエンド暗号化"},
+    {"name": "v167_dev_latency", "value": "遅延"},
+    {"name": "v167_dev_pending", "value": "経路未確認"},
+    {"name": "v167_dev_system", "value": "システム"},
+    {"name": "v167_dev_specs", "value": "スペック"},
+    {"name": "v167_dev_cloud", "value": "クラウドコンピュータ"},
+    {"name": "v167_dev_live", "value": "リアルタイム状態"},
+    {"name": "v167_dev_memory", "value": "メモリ"},
+    {"name": "v167_dev_disk", "value": "ディスク"},
+    {"name": "v167_dev_cores", "value": "%1$sコア"},
+    {"name": "v167_dev_memory_value", "value": "空き %1$s / %2$s"},
+    {"name": "v167_dev_disk_value", "value": "空き %1$s / %2$s"},
+    {"name": "v167_dev_active", "value": "使用中"},
+    {"name": "v167_dev_idle_minutes", "value": "%1$s分アイドル"},
+    {"name": "v167_dev_idle_hours", "value": "%1$s時間アイドル"},
+    {"name": "v167_dev_tasks", "value": "%1$s件実行中"},
+    {"name": "v167_dev_tasks_none", "value": "待機中"},
+    {"name": "v167_dev_seen_unknown", "value": "最終オンライン時刻は不明です"},
+    {"name": "v167_dev_seen_now", "value": "たった今オンライン"},
+    {"name": "v167_dev_seen_minutes_one", "value": "%1$s 分前にオンライン"},
+    {"name": "v167_dev_seen_minutes_other", "value": "%1$s 分前にオンライン"},
+    {"name": "v167_dev_seen_hours_one", "value": "%1$s 時間前にオンライン"},
+    {"name": "v167_dev_seen_hours_other", "value": "%1$s 時間前にオンライン"},
+    {"name": "v167_dev_seen_days_one", "value": "%1$s 日前にオンライン"},
+    {"name": "v167_dev_seen_days_other", "value": "%1$s 日前にオンライン"},
+    {"name": "v167_dev_seen_date", "value": "最終オンライン %1$s"},
+    {"name": "v167_dev_self", "value": "このデバイス"},
+    {"name": "v167_dev_remote_off", "value": "コンピューターの設定でリモートコントロールを有効にしてください"},
+    {"name": "v167_dev_icon_change", "value": "アイコンを変更"},
+    {"name": "v167_dev_update_section", "value": "アップデート"},
+    {"name": "v167_dev_actions", "value": "クイック操作"},
+    {"name": "v167_dev_icon_cindy", "value": "Cindy クラウド"},
+    {"name": "v167_dev_icon_macbook", "value": "MacBook"},
+    {"name": "v167_dev_icon_mac_studio", "value": "Mac Studio"},
+    {"name": "v167_dev_icon_mac_mini", "value": "Mac mini"},
+    {"name": "v167_dev_icon_imac", "value": "iMac"},
+    {"name": "v167_dev_icon_mac_pro", "value": "Mac Pro"},
+    {"name": "v167_dev_icon_laptop", "value": "ノート PC"},
+    {"name": "v167_dev_icon_desktop", "value": "デスクトップ"},
+    {"name": "v167_dev_icon_pc_case", "value": "ワークステーション"},
+    {"name": "v167_dev_icon_mini_pc", "value": "ミニ PC"},
+    {"name": "v167_dev_icon_server", "value": "サーバー"},
+    {"name": "v167_dev_icon_nas", "value": "NAS"},
+    {"name": "v167_dev_icon_cloud", "value": "クラウド"},
+    {"name": "v167_dev_icon_handheld", "value": "ハンドヘルド"},
+    {"name": "v167_dev_icon_smartphone", "value": "スマートフォン"},
+    {"name": "v167_dev_icon_tablet", "value": "タブレット"},
+    {"name": "v167_dev_icon_terminal", "value": "ターミナル"},
+    {"name": "v167_dev_icon_apple", "value": "Apple"},
+    {"name": "v167_dev_icon_windows", "value": "Windows"},
+    {"name": "v167_dev_icon_linux", "value": "Linux"},
+    {"name": "v167_dev_icon_android", "value": "Android"},
+    {"name": "v167_dev_icon_ubuntu", "value": "Ubuntu"},
+    {"name": "v167_dev_icon_debian", "value": "Debian"},
+    {"name": "v167_dev_icon_arch", "value": "Arch Linux"},
+    {"name": "v167_dev_icon_fedora", "value": "Fedora"},
+    {"name": "v167_dev_icon_nixos", "value": "NixOS"},
+    {"name": "v167_dev_icon_alpine", "value": "Alpine Linux"},
+    {"name": "v167_dev_icon_raspberry_pi", "value": "Raspberry Pi"},
+    {"name": "v167_dev_icon_docker", "value": "Docker"},
+    {"name": "v167_dev_icon_home", "value": "自宅"},
+    {"name": "v167_dev_icon_building", "value": "オフィス"},
+    {"name": "v167_dev_icon_briefcase", "value": "仕事"},
+    {"name": "v167_dev_icon_globe", "value": "海外リージョン"},
+    {"name": "v167_dev_icon_sparkles", "value": "メイン機"},
+    {"name": "v167_dev_icon_rocket", "value": "ビルド・リリース"},
+    {"name": "v167_dev_icon_wrench", "value": "開発・デバッグ"},
+    {"name": "v167_dev_icon_shield", "value": "セキュア"},
+    {"name": "v167_dev_icon_bot", "value": "AI ホスト"},
+    {"name": "v167_dev_icon_gamepad", "value": "テスト機"},
+    {"name": "v167_plug_market", "value": "プラグインマーケット"},
+    {"name": "v167_plug_filter", "value": "提供元でプラグインを絞り込む"},
+    {"name": "v167_plug_disabled", "value": "無効"},
+    {"name": "v167_plug_cat_label", "value": "用途でプラグインを絞り込む"},
+    {"name": "v167_plug_cat_all", "value": "すべてのカテゴリ"},
+    {"name": "v167_plug_cat_productivity", "value": "仕事効率化"},
+    {"name": "v167_plug_cat_communication", "value": "コミュニケーション"},
+    {"name": "v167_plug_cat_creative", "value": "制作・デザイン"},
+    {"name": "v167_plug_cat_knowledge", "value": "検索・知識"},
+    {"name": "v167_plug_cat_development", "value": "開発ツール"},
+    {"name": "v167_plug_cat_assistant", "value": "AI アシスタント"},
+    {"name": "v167_plug_cat_lifestyle", "value": "暮らし・娯楽"},
+    {"name": "v167_plug_cat_other", "value": "その他"},
+    {"name": "v167_plug_by_official", "value": "Cindy が公式に公開・保守しています"},
+    {"name": "v167_plug_by_community", "value": "コミュニティ開発者が公開・保守しています"},
+    {"name": "v167_plug_by_organization", "value": "組織内の権限を持つメンバーに共有されています"},
+    {"name": "v167_plug_by_custom", "value": "追加した Git またはローカルフォルダーのマーケットから取得"},
+    {"name": "v167_plug_conflict", "value": "このコンピューターには同じ識別子のプラグインがインストール済みです。コンピューターで対応してください。"},
+    {"name": "v167_plug_unverified", "value": "このコンピューターからこのカスタムマーケットのリポジトリ情報が届いていないため、スマートフォンからはインストールできません。先にそのコンピューターの Cindy を更新し、このマーケットを更新してください。それでも解決しない場合は、コンピューターで直接インストールしてください。"},
+    {"name": "v167_plug_community", "value": "このプラグインはコミュニティの開発者が開発・保守しています。Cindy はこのバージョンを審査しましたが、あらゆる場面で安全に使えることを保証するものではありません。"},
+    {"name": "v167_plug_security", "value": "インストールと権限"},
+    {"name": "v167_plug_security_body", "value": "「インストール」をタップすると、コンピューターがパッケージをダウンロードして確認し、必要な権限を一覧で表示します。確認するまではインストールされません。インストール後は自動的に有効になり、いつでも無効化やアンインストールができます。"},
+    {"name": "v167_plug_install_to", "value": "%1$s にインストール"},
+    {"name": "v167_plug_already", "value": "このコンピューターにはこのプラグインがすでにインストールされています。"},
+    {"name": "v167_plug_all_loaded", "value": "全 %1$s 件のプラグインを表示しました"},
+    {"name": "v167_plug_tools", "value": "ツール"},
+    {"name": "v167_plug_show_all", "value": "すべて表示"},
+    {"name": "v167_plug_show_less", "value": "折りたたむ"},
+    {"name": "v167_plug_details", "value": "詳細"},
+    {"name": "v167_plug_version", "value": "バージョン"},
+    {"name": "v167_plug_author", "value": "作者"},
+    {"name": "v167_plug_identifier", "value": "識別子"},
+    {"name": "v167_gift_hint", "value": "16 文字のコードを入力するか、ギフトカードのリンクを貼り付けてください。"},
+    {"name": "v167_gift_label", "value": "引き換えコード"},
+    {"name": "v167_gift_card", "value": "Cindy ギフトカード、%1$s"},
+    {"name": "v167_gift_confirm", "value": "このギフトカードを受け取りますか？"},
+    {"name": "v167_gift_validity", "value": "有効期間"},
+    {"name": "v167_gift_days_one", "value": "受け取りから %1$s 日間"},
+    {"name": "v167_gift_days_other", "value": "受け取りから %1$s 日間"},
+    {"name": "v167_gift_claim_by", "value": "受け取り期限"},
+    {"name": "v167_gift_destination", "value": "追加先"},
+    {"name": "v167_gift_promotional", "value": "特典残高"},
+    {"name": "v167_gift_purchased", "value": "チャージ残高"},
+    {"name": "v167_gift_permanent", "value": "無期限"},
+    {"name": "v167_gift_done", "value": "%1$s を追加しました"},
+    {"name": "v167_gift_done_promotional", "value": "特典残高に追加しました。"},
+    {"name": "v167_gift_done_purchased", "value": "チャージ残高に追加しました。期限はありません。"},
+    {"name": "v167_gift_pending", "value": "ギフトカードを受け取りました"},
+    {"name": "v167_gift_pending_promotional", "value": "%1$s を追加中です。まもなく特典残高に反映されます。もう一度受け取る必要はありません。"},
+    {"name": "v167_gift_pending_purchased", "value": "%1$s を追加中です。まもなくチャージ残高に反映されます。もう一度受け取る必要はありません。"},
+    {"name": "v167_gift_already", "value": "このギフトカードはすでに受け取り済みです。"},
+    {"name": "v167_gift_finish", "value": "完了"},
+    {"name": "v167_gift_sender", "value": "贈り主"},
+    {"name": "v167_gift_message", "value": "メッセージ"},
     {"name": "v167_delivery_share_all", "value": "すべて共有・保存"},
     {"name": "v167_delivery_show_all", "value": "すべてのファイルを表示"},
     {"name": "v167_delivery_share", "value": "書き出し / 共有"},
@@ -3091,10 +3218,6 @@
       "value": "6 桁のコード"
     },
     {
-      "name": "acct_settings_projectInfo_saveName",
-      "value": "名前を保存"
-    },
-    {
       "name": "acct_giftCard_action",
       "value": "ギフトカードを使う"
     },
@@ -3105,10 +3228,6 @@
     {
       "name": "acct_devices_management_liveStatus_refreshShort",
       "value": "更新"
-    },
-    {
-      "name": "acct_cloud_cloudSettings_instance_refresh",
-      "value": "状態を更新"
     },
     {
       "name": "acct_plugins_market_loadMore",
@@ -3139,20 +3258,12 @@
       "value": "インストール済み"
     },
     {
-      "name": "acct_common_skillhub_unifiedDetail_market",
-      "value": "マーケット"
-    },
-    {
       "name": "acct_settings_qrLogin_scanTitle",
       "value": "スキャンしてログイン"
     },
     {
       "name": "acct_interaction_permission_deny",
       "value": "拒否"
-    },
-    {
-      "name": "acct_devices_list_menu_search",
-      "value": "検索"
     },
     {
       "name": "acct_plugins_search",
@@ -3231,10 +3342,6 @@
       "value": "戻る"
     },
     {
-      "name": "acct_common_skillhub_detail_back_market",
-      "value": "マーケットに戻る"
-    },
-    {
       "name": "acct_remoteDesktop_title",
       "value": "リモートデスクトップ"
     },
@@ -3303,16 +3410,8 @@
       "value": "デバイスを削除"
     },
     {
-      "name": "acct_list",
-      "value": "デバイス一覧へ戻る"
-    },
-    {
       "name": "acct_empty",
       "value": "デバイスがありません"
-    },
-    {
-      "name": "acct_refresh_list",
-      "value": "一覧を更新"
     },
     {
       "name": "acct_permit",
@@ -6404,32 +6503,12 @@
       "value": "状態を一時的に読み込めません"
     },
     {
-      "name": "v160_device_cores",
-      "value": "CPU %s コア"
-    },
-    {
-      "name": "v160_device_memory",
-      "value": "メモリ空き  "
-    },
-    {
-      "name": "v160_device_disk",
-      "value": "ディスク空き  "
-    },
-    {
-      "name": "v160_device_idle",
-      "value": "アイドル %s 秒"
-    },
-    {
       "name": "v160_device_battery",
       "value": "バッテリー駆動"
     },
     {
       "name": "v160_device_power",
       "value": "電源接続中"
-    },
-    {
-      "name": "v160_device_running",
-      "value": "実行中のタスク  "
     },
     {
       "name": "v160_device_missing",
@@ -6510,10 +6589,6 @@
     {
       "name": "v160_device_auto",
       "value": "自動"
-    },
-    {
-      "name": "v160_device_self",
-      "value": "（ローカル）"
     },
     {
       "name": "v160_plugin_all",
@@ -6634,10 +6709,6 @@
     {
       "name": "v160_plugin_unverified",
       "value": "ソースを検証できません"
-    },
-    {
-      "name": "v160_plugin_available",
-      "value": "更新可能"
     },
     {
       "name": "v160_plugin_installed",
@@ -6898,34 +6969,6 @@
     {
       "name": "v160_giftcard_error",
       "value": "リクエストに失敗しました。再試行してください"
-    },
-    {
-      "name": "v160_giftcard_bonus",
-      "value": " プレゼントされた利用枠"
-    },
-    {
-      "name": "v160_giftcard_paid",
-      "value": " 購入した利用枠"
-    },
-    {
-      "name": "v160_giftcard_from",
-      "value": "提供元 "
-    },
-    {
-      "name": "v160_giftcard_valid",
-      "value": "有効期間 %s 日"
-    },
-    {
-      "name": "v160_giftcard_deadline",
-      "value": "受け取り期限 "
-    },
-    {
-      "name": "v160_giftcard_pending",
-      "value": "受け取り済み、反映待ち"
-    },
-    {
-      "name": "v160_giftcard_done",
-      "value": "受け取り済み"
     },
     {
       "name": "v160_giftcard_expires",
@@ -7514,10 +7557,6 @@
     {
       "name": "v160_plugin_removed_label",
       "value": "削除"
-    },
-    {
-      "name": "v160_plugin_permissions_label",
-      "value": "権限"
     },
     {"name": "card_reset_wait", "value": "リセット待ち"},
     {"name": "card_reset_minutes", "value": "%1$d分後にリセット"},

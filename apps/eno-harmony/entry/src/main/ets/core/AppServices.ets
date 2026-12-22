@@ -34,6 +34,7 @@ import { PromptRecommendationPreference } from './messages/PromptRecommendationP
 import { parseRelayJoinLink } from './device-link/RelayJoinLink';
 import { AgentNetLan } from './device-link/AgentNetLan';
 import { AgentNetSocket } from './device-link/AgentNetSocket';
+import { PeerSnapshot } from './device-link/portable/index';
 import { RelayRoute } from './device-link/RelayRoute';
 import { LegacyRelaySocket } from './device-link/LegacyRelaySocket';
 import { presignGet, deleteUpload } from './attachments/AttachmentUpload';
@@ -1945,6 +1946,10 @@ export class AppServices {
   async encryptedDirectoryRequest(method: string, path: string, body: string): Promise<string> {
     if (!this.encryptedSocket) throw new Error('AGENT_NET_NOT_CONNECTED');
     return method === 'GET' ? this.encryptedSocket.directory() : this.encryptedSocket.apiRequest(method, path, body);
+  }
+
+  devicePeerSnapshot(deviceId: string): PeerSnapshot | null {
+    return this.encryptedSocket?.peerSnapshot(deviceId) ?? null;
   }
 
   async loadDevices(): Promise<boolean> {

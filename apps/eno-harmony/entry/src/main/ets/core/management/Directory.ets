@@ -1,12 +1,16 @@
 import { AppServices } from '../AppServices';
+import { installPlatformUrl } from '../device-link/PlatformUrl';
 import { RelayRoute } from '../device-link/RelayRoute';
 import { HarmonyHttp, HttpMethod } from '../../network/HarmonyHttp';
-import { deviceDirectoryCoverage, readStr, readObj, recordOrEmpty, parseDeviceView, DeviceView } from '../tasks/TaskModels';
+import { deviceDirectoryCoverage, readStr, readNum, readObj, recordOrEmpty, parseDeviceView, DeviceView } from '../tasks/TaskModels';
 import { owner, RemoteOptions, computer, updateEntry } from './portable';
 
 export class ManagedDevice extends DeviceView {
   app?: string;
-  specs: string = '';
+  modelLabel: string = '';
+  osVersion: string = '';
+  cpuLabel: string = '';
+  memoryGb: number = 0;
   icon: string = '';
   update: string = '';
 }
@@ -27,9 +31,36 @@ export function deviceRow(raw: Record<string, Object>): ManagedDevice {
   row.isSelf = base.isSelf;
   row.app = raw['app'] as string;
   const info = readObj(raw, 'deviceInfo');
-  row.specs = [readStr(info, 'modelLabel'), readStr(info, 'osVersion'), readStr(info, 'cpuLabel'),
-    info['memoryGb'] ? String(info['memoryGb']) + ' GB' : ''].filter((v: string): boolean => !!v).join(' · ');
+  row.modelLabel = readStr(info, 'modelLabel');
+  row.osVersion = readStr(info, 'osVersion');
+  row.cpuLabel = readStr(info, 'cpuLabel');
+  row.memoryGb = readNum(info, 'memoryGb', 0);
   return row;
+}
+
+export function liveDevice(row: ManagedDevice, live: DeviceView): ManagedDevice | null {
+  if (row.online === live.online && row.busy === live.busy && row.remoteControlEnabled === live.remoteControlEnabled &&
+    row.appVersion === live.appVersion) return null;
+  const next = new ManagedDevice();
+  next.deviceId = row.deviceId;
+  next.selfName = row.selfName;
+  next.name = row.name;
+  next.platform = row.platform;
+  next.appVersion = live.appVersion;
+  next.online = live.online;
+  next.busy = live.busy;
+  next.remoteControlKnown = row.remoteControlKnown || live.remoteControlKnown;
+  next.remoteControlEnabled = live.remoteControlEnabled;
+  next.lastSeenAt = live.lastSeenAt || row.lastSeenAt;
+  next.isSelf = row.isSelf;
+  next.app = row.app;
+  next.modelLabel = row.modelLabel;
+  next.osVersion = row.osVersion;
+  next.cpuLabel = row.cpuLabel;
+  next.memoryGb = row.memoryGb;
+  next.icon = row.icon;
+  next.update = row.update;
+  return next;
 }
 
 export class Directory {
@@ -41,7 +72,10 @@ export class Directory {
   private key = 'device.icon.' + RelayRoute.instance.cacheScope(this.app.auth.cacheAccountId) + '.';
   private items: ManagedDevice[] = [];
 
-  constructor() { owner(JSON.stringify([this.epoch, this.route])); }
+  constructor() {
+    installPlatformUrl();
+    owner(JSON.stringify([this.epoch, this.route]));
+  }
 
   current(): boolean {
     return this.epoch === this.app.auth.sessionEpoch && this.route === RelayRoute.instance.generation;

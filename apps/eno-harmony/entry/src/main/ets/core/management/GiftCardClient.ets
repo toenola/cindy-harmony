@@ -1,4 +1,5 @@
 import { AppConfig } from '../../AppConfig';
+import { installPlatformUrl } from '../device-link/PlatformUrl';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
 import { AuthStore } from '../auth/AuthStore';
 import { SavedAccount } from '../auth/AccountVault';
@@ -13,6 +14,7 @@ export class GiftCardClient {
   constructor(auth: AuthStore) {
     this.auth = auth;
     this.epoch = auth.sessionEpoch;
+    installPlatformUrl();
   }
 
   close(): void { this.disposed = true; this.code = ''; }

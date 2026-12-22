@@ -1,5 +1,132 @@
 {
   "string": [
+    {"name": "v167_dev_connected", "value": "연결됨"},
+    {"name": "v167_dev_busy", "value": "작업 중"},
+    {"name": "v167_dev_connection", "value": "연결 방식"},
+    {"name": "v167_dev_encrypted", "value": "종단 간 암호화"},
+    {"name": "v167_dev_latency", "value": "지연"},
+    {"name": "v167_dev_pending", "value": "경로 미확인"},
+    {"name": "v167_dev_system", "value": "시스템"},
+    {"name": "v167_dev_specs", "value": "사양"},
+    {"name": "v167_dev_cloud", "value": "클라우드 컴퓨터"},
+    {"name": "v167_dev_live", "value": "실시간 상태"},
+    {"name": "v167_dev_memory", "value": "메모리"},
+    {"name": "v167_dev_disk", "value": "디스크"},
+    {"name": "v167_dev_cores", "value": "%1$s코어"},
+    {"name": "v167_dev_memory_value", "value": "여유 %1$s / %2$s"},
+    {"name": "v167_dev_disk_value", "value": "여유 %1$s / %2$s"},
+    {"name": "v167_dev_active", "value": "사용 중"},
+    {"name": "v167_dev_idle_minutes", "value": "%1$s분 유휴"},
+    {"name": "v167_dev_idle_hours", "value": "%1$s시간 유휴"},
+    {"name": "v167_dev_tasks", "value": "%1$s개 실행 중"},
+    {"name": "v167_dev_tasks_none", "value": "유휴"},
+    {"name": "v167_dev_seen_unknown", "value": "마지막 온라인 시간 알 수 없음"},
+    {"name": "v167_dev_seen_now", "value": "방금 온라인"},
+    {"name": "v167_dev_seen_minutes_one", "value": "%1$s분 전 온라인"},
+    {"name": "v167_dev_seen_minutes_other", "value": "%1$s분 전 온라인"},
+    {"name": "v167_dev_seen_hours_one", "value": "%1$s시간 전 온라인"},
+    {"name": "v167_dev_seen_hours_other", "value": "%1$s시간 전 온라인"},
+    {"name": "v167_dev_seen_days_one", "value": "%1$s일 전 온라인"},
+    {"name": "v167_dev_seen_days_other", "value": "%1$s일 전 온라인"},
+    {"name": "v167_dev_seen_date", "value": "마지막 온라인 %1$s"},
+    {"name": "v167_dev_self", "value": "이 기기"},
+    {"name": "v167_dev_remote_off", "value": "컴퓨터 설정에서 원격 제어를 허용하세요"},
+    {"name": "v167_dev_icon_change", "value": "아이콘 변경"},
+    {"name": "v167_dev_update_section", "value": "Cindy 업데이트"},
+    {"name": "v167_dev_actions", "value": "빠른 작업"},
+    {"name": "v167_dev_icon_cindy", "value": "Cindy 클라우드"},
+    {"name": "v167_dev_icon_macbook", "value": "MacBook"},
+    {"name": "v167_dev_icon_mac_studio", "value": "Mac Studio"},
+    {"name": "v167_dev_icon_mac_mini", "value": "Mac mini"},
+    {"name": "v167_dev_icon_imac", "value": "iMac"},
+    {"name": "v167_dev_icon_mac_pro", "value": "Mac Pro"},
+    {"name": "v167_dev_icon_laptop", "value": "노트북"},
+    {"name": "v167_dev_icon_desktop", "value": "데스크톱"},
+    {"name": "v167_dev_icon_pc_case", "value": "워크스테이션"},
+    {"name": "v167_dev_icon_mini_pc", "value": "미니 PC"},
+    {"name": "v167_dev_icon_server", "value": "서버"},
+    {"name": "v167_dev_icon_nas", "value": "NAS"},
+    {"name": "v167_dev_icon_cloud", "value": "클라우드"},
+    {"name": "v167_dev_icon_handheld", "value": "핸드헬드"},
+    {"name": "v167_dev_icon_smartphone", "value": "휴대폰"},
+    {"name": "v167_dev_icon_tablet", "value": "태블릿"},
+    {"name": "v167_dev_icon_terminal", "value": "터미널"},
+    {"name": "v167_dev_icon_apple", "value": "Apple"},
+    {"name": "v167_dev_icon_windows", "value": "Windows"},
+    {"name": "v167_dev_icon_linux", "value": "Linux"},
+    {"name": "v167_dev_icon_android", "value": "Android"},
+    {"name": "v167_dev_icon_ubuntu", "value": "Ubuntu"},
+    {"name": "v167_dev_icon_debian", "value": "Debian"},
+    {"name": "v167_dev_icon_arch", "value": "Arch Linux"},
+    {"name": "v167_dev_icon_fedora", "value": "Fedora"},
+    {"name": "v167_dev_icon_nixos", "value": "NixOS"},
+    {"name": "v167_dev_icon_alpine", "value": "Alpine Linux"},
+    {"name": "v167_dev_icon_raspberry_pi", "value": "Raspberry Pi"},
+    {"name": "v167_dev_icon_docker", "value": "Docker"},
+    {"name": "v167_dev_icon_home", "value": "집"},
+    {"name": "v167_dev_icon_building", "value": "사무실"},
+    {"name": "v167_dev_icon_briefcase", "value": "업무"},
+    {"name": "v167_dev_icon_globe", "value": "해외 리전"},
+    {"name": "v167_dev_icon_sparkles", "value": "주 기기"},
+    {"name": "v167_dev_icon_rocket", "value": "빌드 및 배포"},
+    {"name": "v167_dev_icon_wrench", "value": "개발 및 디버그"},
+    {"name": "v167_dev_icon_shield", "value": "보안 전용"},
+    {"name": "v167_dev_icon_bot", "value": "AI 호스트"},
+    {"name": "v167_dev_icon_gamepad", "value": "테스트 기기"},
+    {"name": "v167_plug_market", "value": "플러그인 마켓"},
+    {"name": "v167_plug_filter", "value": "출처별 플러그인 필터"},
+    {"name": "v167_plug_disabled", "value": "비활성"},
+    {"name": "v167_plug_cat_label", "value": "용도별 플러그인 필터"},
+    {"name": "v167_plug_cat_all", "value": "전체 카테고리"},
+    {"name": "v167_plug_cat_productivity", "value": "생산성"},
+    {"name": "v167_plug_cat_communication", "value": "커뮤니케이션"},
+    {"name": "v167_plug_cat_creative", "value": "창작·디자인"},
+    {"name": "v167_plug_cat_knowledge", "value": "검색·지식"},
+    {"name": "v167_plug_cat_development", "value": "개발 도구"},
+    {"name": "v167_plug_cat_assistant", "value": "AI 도우미"},
+    {"name": "v167_plug_cat_lifestyle", "value": "생활·여가"},
+    {"name": "v167_plug_cat_other", "value": "기타"},
+    {"name": "v167_plug_by_official", "value": "Cindy 공식 배포 및 유지 관리"},
+    {"name": "v167_plug_by_community", "value": "커뮤니티 개발자가 배포 및 유지 관리"},
+    {"name": "v167_plug_by_organization", "value": "조직에서 권한이 있는 구성원에게 공유"},
+    {"name": "v167_plug_by_custom", "value": "추가한 Git 또는 로컬 폴더 마켓에서 제공"},
+    {"name": "v167_plug_conflict", "value": "이 컴퓨터에 같은 식별자의 플러그인이 이미 설치되어 있습니다. 컴퓨터에서 처리하세요."},
+    {"name": "v167_plug_unverified", "value": "이 컴퓨터가 이 사용자 지정 마켓의 저장소 정보를 보내지 않아 휴대폰에서 설치할 수 없습니다. 먼저 그 컴퓨터에서 Cindy를 업데이트하고 이 마켓을 새로 고치세요. 그래도 안 되면 컴퓨터에서 바로 설치하세요."},
+    {"name": "v167_plug_community", "value": "이 플러그인은 커뮤니티 개발자가 개발하고 유지 관리합니다. Cindy는 이 버전을 검토했지만 모든 사용 상황에서 안전하다고 보장할 수는 없습니다."},
+    {"name": "v167_plug_security", "value": "설치 및 권한"},
+    {"name": "v167_plug_security_body", "value": "설치를 탭하면 컴퓨터가 설치 패키지를 내려받아 확인한 뒤 필요한 권한을 보여 줍니다. 확인하기 전에는 설치되지 않습니다. 설치 후에는 자동으로 활성화되며 언제든지 비활성화하거나 제거할 수 있습니다."},
+    {"name": "v167_plug_install_to", "value": "%1$s에 설치"},
+    {"name": "v167_plug_already", "value": "이 컴퓨터에는 이 플러그인이 이미 설치되어 있습니다."},
+    {"name": "v167_plug_all_loaded", "value": "플러그인 %1$s개를 모두 표시했습니다"},
+    {"name": "v167_plug_tools", "value": "도구"},
+    {"name": "v167_plug_show_all", "value": "모두 보기"},
+    {"name": "v167_plug_show_less", "value": "접기"},
+    {"name": "v167_plug_details", "value": "세부 정보"},
+    {"name": "v167_plug_version", "value": "버전"},
+    {"name": "v167_plug_author", "value": "제작자"},
+    {"name": "v167_plug_identifier", "value": "식별자"},
+    {"name": "v167_gift_hint", "value": "16자리 코드를 입력하거나 기프트 카드 링크를 붙여넣으세요."},
+    {"name": "v167_gift_label", "value": "교환 코드"},
+    {"name": "v167_gift_card", "value": "Cindy 기프트 카드, %1$s"},
+    {"name": "v167_gift_confirm", "value": "이 기프트 카드를 받으시겠습니까?"},
+    {"name": "v167_gift_validity", "value": "유효 기간"},
+    {"name": "v167_gift_days_one", "value": "받은 후 %1$s일"},
+    {"name": "v167_gift_days_other", "value": "받은 후 %1$s일"},
+    {"name": "v167_gift_claim_by", "value": "받기 기한"},
+    {"name": "v167_gift_destination", "value": "추가 위치"},
+    {"name": "v167_gift_promotional", "value": "프로모션 잔액"},
+    {"name": "v167_gift_purchased", "value": "충전 잔액"},
+    {"name": "v167_gift_permanent", "value": "기한 없음"},
+    {"name": "v167_gift_done", "value": "%1$s 추가됨"},
+    {"name": "v167_gift_done_promotional", "value": "프로모션 잔액에 추가되었습니다."},
+    {"name": "v167_gift_done_purchased", "value": "충전 잔액에 추가했어요. 기한이 없습니다."},
+    {"name": "v167_gift_pending", "value": "기프트 카드를 받았습니다"},
+    {"name": "v167_gift_pending_promotional", "value": "%1$s을(를) 추가하는 중이며 곧 프로모션 잔액에 표시됩니다. 다시 받을 필요가 없습니다."},
+    {"name": "v167_gift_pending_purchased", "value": "%1$s을(를) 추가하는 중입니다. 곧 충전 잔액에 표시되며 다시 받을 필요는 없습니다."},
+    {"name": "v167_gift_already", "value": "이미 받은 기프트 카드입니다."},
+    {"name": "v167_gift_finish", "value": "완료"},
+    {"name": "v167_gift_sender", "value": "보낸 사람"},
+    {"name": "v167_gift_message", "value": "메시지"},
     {"name": "v167_delivery_share_all", "value": "모두 공유 / 저장"},
     {"name": "v167_delivery_show_all", "value": "모든 파일 보기"},
     {"name": "v167_delivery_share", "value": "내보내기 / 공유"},
@@ -3091,10 +3218,6 @@
       "value": "6자리 코드"
     },
     {
-      "name": "acct_settings_projectInfo_saveName",
-      "value": "이름 저장"
-    },
-    {
       "name": "acct_giftCard_action",
       "value": "기프트 카드 사용"
     },
@@ -3105,10 +3228,6 @@
     {
       "name": "acct_devices_management_liveStatus_refreshShort",
       "value": "새로고침"
-    },
-    {
-      "name": "acct_cloud_cloudSettings_instance_refresh",
-      "value": "상태 새로고침"
     },
     {
       "name": "acct_plugins_market_loadMore",
@@ -3139,20 +3258,12 @@
       "value": "설치됨"
     },
     {
-      "name": "acct_common_skillhub_unifiedDetail_market",
-      "value": "마켓"
-    },
-    {
       "name": "acct_settings_qrLogin_scanTitle",
       "value": "스캔해 로그인"
     },
     {
       "name": "acct_interaction_permission_deny",
       "value": "거부"
-    },
-    {
-      "name": "acct_devices_list_menu_search",
-      "value": "검색"
     },
     {
       "name": "acct_plugins_search",
@@ -3231,10 +3342,6 @@
       "value": "이전"
     },
     {
-      "name": "acct_common_skillhub_detail_back_market",
-      "value": "마켓으로 돌아가기"
-    },
-    {
       "name": "acct_remoteDesktop_title",
       "value": "원격 데스크톱"
     },
@@ -3303,16 +3410,8 @@
       "value": "기기 삭제"
     },
     {
-      "name": "acct_list",
-      "value": "기기 목록으로 돌아가기"
-    },
-    {
       "name": "acct_empty",
       "value": "기기 없음"
-    },
-    {
-      "name": "acct_refresh_list",
-      "value": "목록 새로고침"
     },
     {
       "name": "acct_permit",
@@ -6404,32 +6503,12 @@
       "value": "상태를 일시적으로 불러올 수 없습니다"
     },
     {
-      "name": "v160_device_cores",
-      "value": "CPU %s코어"
-    },
-    {
-      "name": "v160_device_memory",
-      "value": "메모리 여유 공간  "
-    },
-    {
-      "name": "v160_device_disk",
-      "value": "디스크 여유 공간  "
-    },
-    {
-      "name": "v160_device_idle",
-      "value": "유휴 %s초"
-    },
-    {
       "name": "v160_device_battery",
       "value": "배터리"
     },
     {
       "name": "v160_device_power",
       "value": "전원 연결됨"
-    },
-    {
-      "name": "v160_device_running",
-      "value": "실행 중인 작업  "
     },
     {
       "name": "v160_device_missing",
@@ -6510,10 +6589,6 @@
     {
       "name": "v160_device_auto",
       "value": "자동"
-    },
-    {
-      "name": "v160_device_self",
-      "value": "（로컬）"
     },
     {
       "name": "v160_plugin_all",
@@ -6634,10 +6709,6 @@
     {
       "name": "v160_plugin_unverified",
       "value": "소스를 확인할 수 없습니다"
-    },
-    {
-      "name": "v160_plugin_available",
-      "value": "업데이트 가능"
     },
     {
       "name": "v160_plugin_installed",
@@ -6898,34 +6969,6 @@
     {
       "name": "v160_giftcard_error",
       "value": "요청에 실패했습니다. 다시 시도하세요"
-    },
-    {
-      "name": "v160_giftcard_bonus",
-      "value": " 선물 받은 사용량"
-    },
-    {
-      "name": "v160_giftcard_paid",
-      "value": " 구매한 사용량"
-    },
-    {
-      "name": "v160_giftcard_from",
-      "value": "출처 "
-    },
-    {
-      "name": "v160_giftcard_valid",
-      "value": "유효 기간 %s일"
-    },
-    {
-      "name": "v160_giftcard_deadline",
-      "value": "받기 기한 "
-    },
-    {
-      "name": "v160_giftcard_pending",
-      "value": "받음, 반영 대기 중"
-    },
-    {
-      "name": "v160_giftcard_done",
-      "value": "받음"
     },
     {
       "name": "v160_giftcard_expires",
@@ -7514,10 +7557,6 @@
     {
       "name": "v160_plugin_removed_label",
       "value": "제거"
-    },
-    {
-      "name": "v160_plugin_permissions_label",
-      "value": "권한"
     },
     {"name": "card_reset_wait", "value": "초기화 대기 중"},
     {"name": "card_reset_minutes", "value": "%1$d분 후 초기화"},
