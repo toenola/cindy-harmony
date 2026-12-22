@@ -105,13 +105,14 @@ export class InboxSection {
 
 export class InboxSignals {
   status: string = 'time';
+  visibleWorker: boolean = false;
   following: boolean = false;
   muted: boolean = false;
   policy: string = '';
 }
 
 export function inboxGroup(s: RemoteSession, signals: InboxSignals, now: number): string {
-  if (!taskVisibleInTaskList(s, true)) return '';
+  if (!taskVisibleInTaskList(s, true, signals.visibleWorker)) return '';
   if (s.status === 'archived') return 'archived';
   if (snoozeUntil(s) > now) return 'snoozed';
   if (signals.status === 'waiting' || signals.status === 'error') return 'pending';

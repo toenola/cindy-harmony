@@ -1,3 +1,4 @@
+import { isTaskListSession, orcaLeadKey } from './TaskOrcaVisibility';
 import { ErrorAttention, errorDeadline, reconcileErrorDeadline } from './ErrorAttention';
 import { taskMissingFromActiveSnapshot } from './TaskReadState';
 import { TaskMutationOutcome, taskMutationError, taskMutationReceipt, mutationAccessLost, unwrapTaskMutation } from './TaskMutationOutcome';
@@ -184,6 +185,7 @@ export class TaskStore {
   private connectionDeviceEvidence: Set<string> = new Set();
   private orcaWorkerActivityHosts: Set<string> = new Set();
   private orcaTeamActivity: Map<string, Set<string>> = new Map();
+  onPendingSignalChanged: (deviceId: string, sessionId: string) => void = () => {};
   onOrcaLeadSnapshot: (device: string, leads: string[]) => void = () => {};
 
   noteOrcaTeamActivity(device: string, lead: string, running: boolean): void {
@@ -229,7 +231,7 @@ export class TaskStore {
 
   private clearOrcaWorkerActivity(deviceId: string): void {
     for (const session of this.getSessions(deviceId)) {
-      if (session.orcaRole === 'worker' || session.orcaRemoteLead) {
+      if (!isTaskListSession(session)) {
         this.liveActivityBySession.delete(liveActivityKey(deviceId, session.id));
       }
     }
@@ -242,16 +244,13 @@ export class TaskStore {
     });
     this.orcaWorkerActivityHosts.forEach((deviceId: string): void => {
       for (const session of this.getSessions(deviceId)) {
-        if (session.status !== 'active' || (!session.orcaRemoteLead && session.orcaRole !== 'worker')) continue;
+        const lead = orcaLeadKey(session, deviceId, '\u0000');
+        if (!lead) continue;
         const phase = this.getLiveActivity(session.id, deviceId)?.phase;
         if (phase !== 'running' && phase !== 'needs-interaction') continue;
-        if (session.orcaRemoteLead) {
-          if (!session.orcaRemoteLeadReleased && session.orcaRemoteLeadDeviceId && session.orcaRemoteLeadSessionId) {
-            leads.add(liveActivityKey(session.orcaRemoteLeadDeviceId, session.orcaRemoteLeadSessionId));
-          }
-        } else if (session.orcaRole === 'worker' && session.orcaLeadSessionId) {
-          leads.add(liveActivityKey(deviceId, session.orcaLeadSessionId));
-          if (session.canonicalDeviceId) leads.add(liveActivityKey(session.canonicalDeviceId, session.orcaLeadSessionId));
+        leads.add(lead);
+        if (!session.orcaRemoteLead && session.canonicalDeviceId) {
+          leads.add(liveActivityKey(session.canonicalDeviceId, session.orcaLeadSessionId));
         }
       }
     });
@@ -259,7 +258,7 @@ export class TaskStore {
   }
 
   isOrcaLeadRunning(session: RemoteSession, deviceId: string, leads: Set<string>): boolean {
-    return session.status === 'active' && session.orcaRole === 'lead'
+    return session.status === 'active' && session.orcaRole === 'lead' && isTaskListSession(session)
       && (leads.has(liveActivityKey(deviceId, session.id)) || (!!session.canonicalDeviceId
         && leads.has(liveActivityKey(session.canonicalDeviceId, session.id))));
   }
@@ -676,7 +675,7 @@ export class TaskStore {
       }
       this.loadedDevices.add(deviceId);
       this.sessionsByDevice.set(deviceId, sessions);
-      const leads = sessions.filter((session: RemoteSession): boolean => session.status === 'active' && session.orcaRole === 'lead')
+      const leads = sessions.filter((session: RemoteSession): boolean => session.status === 'active' && session.orcaRole === 'lead' && isTaskListSession(session))
         .map((session: RemoteSession): string => session.id);
       const runningLeads = this.orcaTeamActivity.get(deviceId);
       runningLeads?.forEach((id: string): void => { if (!leads.includes(id)) runningLeads.delete(id); });
@@ -1183,6 +1182,9 @@ export class TaskStore {
     if (index >= 0) {
       const previous = list[index];
       const next = this.mergeSession(previous, patch);
+      if (next.orcaHasPendingQuestion === true && previous.orcaHasPendingQuestion !== true) {
+        this.onPendingSignalChanged(deviceId, sessionId);
+      }
       if (pendingTitle !== undefined) next.title = pendingTitle;
       list[index] = next;
       this.reconcileErrorTurn(deviceId, next);
@@ -1210,6 +1212,9 @@ export class TaskStore {
     const interactionKind = readStr(p, 'interactionKind');
     this.activeRefreshEvents.get(deviceId)?.add(sessionId);
     const previous = this.liveActivityBySession.get(activityKey);
+    if (phase !== 'needs-interaction' || previous?.phase !== phase || previous.interactionKind !== interactionKind) {
+      this.onPendingSignalChanged(deviceId, sessionId);
+    }
     this.noteIncoming(activityKey, phase, readStr(p, 'completionToken'), previous, attention);
     const policy = phase === 'completed' ? readStr(p, 'turnInboxPolicy') : '';
     let activityChanged = false;
@@ -1313,16 +1318,15 @@ export class TaskStore {
     out['agentKind'] = s.agentKind;
     out['source'] = s.source;
     out['orcaRole'] = s.orcaRole;
+    if (s.orcaHasPendingQuestion !== undefined) out['orcaHasPendingQuestion'] = s.orcaHasPendingQuestion;
     out['orcaLeadSessionId'] = s.orcaLeadSessionId;
     out['canonicalDeviceId'] = s.canonicalDeviceId;
-    if (s.orcaRemoteLeadDeviceId && s.orcaRemoteLeadSessionId) {
+    if (s.orcaRemoteLead) {
       const remoteLead: Record<string, Object> = {};
       remoteLead['leadDeviceId'] = s.orcaRemoteLeadDeviceId;
       remoteLead['leadSessionId'] = s.orcaRemoteLeadSessionId;
       if (s.orcaRemoteLeadReleased) remoteLead['releasedAt'] = true;
       out['orcaRemoteLead'] = remoteLead;
-    } else {
-      out['orcaRemoteLead'] = s.orcaRemoteLead;
     }
     if (s.createdBySession !== undefined) out['createdBySession'] = s.createdBySession;
     if (s.groupSourced) out['groupSourced'] = true;

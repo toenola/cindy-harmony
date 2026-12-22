@@ -52,6 +52,20 @@ test('ANSI, Chinese, generation, input bytes and revocation',async t=>{
   assert.equal(f.session.write('ignored'),false);
   assert.deepEqual(f.calls.filter(r=>r.op==='write').map(r=>r.data),['\x03']);
 });
+test('column resize immediately rewraps output while row resize keeps the snapshot', async t => {
+  const f = fixture();
+  t.after(() => f.session.close());
+  await f.session.connect('auto', false);
+  f.session.push(data(1, 'abcdef'));
+  const before = f.frame();
+
+  f.session.resize(720, 450);
+  assert.equal(f.frame(), before);
+
+  f.session.resize(27, 450);
+  assert.deepEqual(f.frame().lines.map(line => line.spans.map(span => span.text).join('')), ['abc', 'def']);
+  assert.equal(f.calls.some(request => request.op === 'resize'), false);
+});
 test('ping recovers tail when exit arrives without cursor',async t=>{
   const f=fixture(r=>r.op==='ping'?{ok:true,status:'exited',exit:{code:1,signal:null}}:
     {sessionId,generation,chunks:[{seq:1,data:'last'}],cursor:1,truncated:true});

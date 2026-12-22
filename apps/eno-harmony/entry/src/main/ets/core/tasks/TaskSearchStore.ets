@@ -1,3 +1,4 @@
+import { isSearchableTaskSession, isTaskListSession, TaskSearchScope } from './TaskOrcaVisibility';
 /**
  * 任务搜索集成层。
  *
@@ -15,7 +16,7 @@ export const TASK_SEARCH_LIMIT = 24;
 export const TASK_SEARCH_DEBOUNCE_MS = 250;
 
 export type TaskSearchSortBy = 'relevance' | 'activityDesc' | 'activityAsc';
-export type TaskSearchStatusFilter = 'active' | 'archived' | 'all';
+export type TaskSearchStatusFilter = TaskSearchScope;
 export type TaskSearchAgentFilter = 'all' | 'cc' | 'codex' | 'pi';
 export type TaskSearchLastActivityFilter = 'all' | '1d' | '3d' | '7d' | '30d';
 export type TaskSearchMatchKind = 'title' | 'content' | 'both';
@@ -157,14 +158,18 @@ export function remoteTaskSearchIgnoredWorkingDirs(
 export function filterTaskSearchPage(
   page: TaskSearchPage,
   request: TaskSearchRequest,
+  knownSessions: RemoteSession[] = [],
 ): TaskSearchPage {
   const filtered = emptyTaskSearchPage(page.query);
   filtered.usedCacheFallback = page.usedCacheFallback;
   filtered.searchedDeviceCount = page.searchedDeviceCount;
   filtered.remoteDeviceCount = page.remoteDeviceCount;
   filtered.cachedDeviceCount = page.cachedDeviceCount;
+  const known = new Map<string, RemoteSession>();
+  for (const session of knownSessions) known.set(session.id, session);
   for (let i = 0; i < page.results.length; i++) {
-    if (taskSearchResultMatchesFilters(page.results[i], request.filters)) {
+    const result = page.results[i];
+    if (taskSearchResultMatchesFilters(result, request.filters, known.get(result.session.id))) {
       filtered.results.push(page.results[i]);
     }
   }
@@ -186,7 +191,7 @@ export function searchCachedTaskSessions(
 
   for (let i = 0; i < sessions.length; i++) {
     const session = sessions[i];
-    if (session.id.length === 0 || session.status === 'deleted' || session.orcaRole === 'worker') continue;
+    if (session.id.length === 0 || !isSearchableTaskSession(session, request.filters.status)) continue;
     if (origin.deviceId.length > 0 && !matchesTaskSearchWorkingDir(sessionProjectDirectory(session), origin.workingDirs)) {
       continue;
     }
@@ -269,7 +274,7 @@ export function listTaskSearchProjects(
   const byKey = new Map<string, TaskSearchProjectOption>();
   for (let i = 0; i < sessions.length; i++) {
     const session = sessions[i];
-    if (session.status === 'deleted' || session.orcaRole === 'worker'
+    if (session.status === 'deleted' || !isTaskListSession(session)
       || session.workspaceKind === 'dialogue') continue;
     const projectDir = sessionProjectDirectory(session);
     const workingDir = normalizeTaskSearchWorkingDir(projectDir);
@@ -384,7 +389,7 @@ export class TaskSearchStore {
       }
       indexed.searchedDeviceCount = 1;
       indexed.remoteDeviceCount = 1;
-      return filterTaskSearchPage(indexed, request);
+      return filterTaskSearchPage(indexed, request, this.tasks?.getSessions(origin.deviceId) ?? sessions);
     } catch (error) {
       if (isTaskSearchChannelNotAllowed(error)) {
         return await this.searchLegacySessions(origin, request, sessions);
@@ -478,10 +483,11 @@ function isTaskSearchChannelNotAllowed(error: Object | undefined): boolean {
 function taskSearchResultMatchesFilters(
   result: TaskSearchResult,
   filters: TaskSearchFilters,
+  identity?: RemoteSession,
 ): boolean {
   // 电脑端按 projectDir ?? workingDir 过滤项目，结果端复核用同一口径。
   if (!matchesTaskSearchWorkingDir(sessionProjectDirectory(result.session), filters.workingDirs)) return false;
-  if (result.session.status === 'deleted') return false;
+  if (result.session.status === 'deleted' || !isSearchableTaskSession(result.session, filters.status, identity ?? result.session)) return false;
   if (filters.status === 'active' && result.session.status !== 'active') return false;
   if (filters.status === 'archived' && result.session.status !== 'archived') return false;
   if (filters.status === 'all'

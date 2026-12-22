@@ -1,4 +1,5 @@
 import { AppServices } from '../core/AppServices';
+import { isTaskListSession } from '../core/tasks/TaskOrcaVisibility';
 import { IncomingShareBatch, IncomingShareDestination, incomingShareText } from '../core/incoming-share/IncomingShareStore';
 import { IncomingSharePreview, IncomingShareTarget, IncomingSharePreviewLabels } from '../incomingshareextension/IncomingSharePreview';
 import { harmonyV12String } from '../core/HarmonyStrings';
@@ -47,7 +48,7 @@ export struct IncomingShareSurface {
       fresh.deviceId = device.deviceId; fresh.label = device.deviceName + ' · ' + this.copy('newTask');
       fresh.enabled = device.online; targets.push(fresh);
       for (const session of services.tasks.getSessions(device.deviceId)) {
-        if (session.status !== 'active') continue;
+        if (session.status !== 'active' || !isTaskListSession(session)) continue;
         const target = new IncomingShareTarget(); target.id = JSON.stringify([device.deviceId, session.id]);
         target.deviceId = device.deviceId; target.sessionId = session.id;
         target.label = session.title || this.copy('newTask'); target.detail = device.deviceName;

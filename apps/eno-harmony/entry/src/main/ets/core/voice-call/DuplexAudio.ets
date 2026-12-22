@@ -1,7 +1,14 @@
 import { audio } from '@kit.AudioKit';
 import { VoiceCapture } from '../voice/VoiceCapture';
 
-export class DuplexAudio {
+export interface VoiceCallAudio {
+  start(send: (data: ArrayBuffer) => void): Promise<void>;
+  play(id: string, pcm: Uint8Array, rate: number, done: boolean): Promise<void>;
+  interrupt(): Record<string, Object> | undefined;
+  close(): void;
+}
+
+export class DuplexAudio implements VoiceCallAudio {
   private capture = new VoiceCapture();
   private renderer?: audio.AudioRenderer;
   private revision: number = 0;

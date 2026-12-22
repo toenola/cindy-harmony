@@ -163,7 +163,9 @@ export function terminal(invoke:(input:object)=>Promise<unknown>, changed:(frame
     resize(width:number,height:number){
       const c=Math.min(400,Math.max(1,Math.floor(width/9))),r=Math.min(200,Math.max(1,Math.floor(height/18)));
       if(c===cols&&r===rows)return;
-      cols=c;rows=r;buffer.setCols(cols);
+      const columnsChanged=c!==cols;
+      cols=c;rows=r;
+      if(columnsChanged){buffer.setCols(cols);publish()}
       clearTimeout(resizeTimer);
       resizeTimer=setTimeout(()=>{if(phase==='running')void operation({op:'resize',sessionId:sid,cols,rows})},180);
     },

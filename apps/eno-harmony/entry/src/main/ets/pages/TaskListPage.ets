@@ -1,3 +1,7 @@
+import {
+  isSearchableTaskSession, isTaskListSession, OrcaQuestionProjection, OrcaQuestionRow, orcaLeadKey, projectOrcaQuestions,
+} from '../core/tasks/TaskOrcaVisibility';
+import { PendingInteraction } from '../core/interactions/InteractionStore';
 import { AppConfig } from '../AppConfig';
 import { recordOrEmpty } from '../core/tasks/TaskModels';
 import { HomeGroupDirectory } from '../core/chat/HomeGroupDirectory';
@@ -394,6 +398,12 @@ struct TaskListPage {
   private acknowledgedDone: string[] = [];
   @State private partnerAlerts: string[] = [];
   private partnerClaimedTasks: Set<string> = new Set();
+  private orcaProjection: OrcaQuestionProjection = new OrcaQuestionProjection();
+  private orcaProjectionEntries?: TaskListEntry[];
+  private orcaProjectionFilters?: string[];
+  private orcaProjectionPartners?: Set<string>;
+  private orcaProjectionDevice: string = '';
+  private orcaProjectionTime: number = 0;
   @State private prSheetOpen: boolean = false;
   @State private timeSheetOpen: boolean = false;
   @State private actionTarget: TaskListEntry = new TaskListEntry();
@@ -901,7 +911,7 @@ struct TaskListPage {
       const deviceName = this.displayDeviceName(device.deviceId, device.deviceName, devices);
       for (let sessionIndex = 0; sessionIndex < sessions.length; sessionIndex++) {
         const session = sessions[sessionIndex];
-        if (session.status === 'deleted' || session.orcaRole === 'worker') continue;
+        if (session.status === 'deleted') continue;
         const entry = new TaskListEntry();
         entry.key = `${device.deviceId}:${session.id}`;
         entry.deviceId = device.deviceId;
@@ -935,7 +945,7 @@ struct TaskListPage {
     this.configureInbox();
     this.updateTeammateProjection(true);
     this.prefetchPluginIcons(stable, devices);
-    const groups = this.projectGroupsFrom(stable);
+    const groups = this.projectOrderGroups(stable);
     this.displayProjectKeys = groups.map((group: TaskProjectGroup) => group.key);
     this.pruneResidentPanes();
     this.reconcileTaskSearchProjectKeys();
@@ -956,7 +966,7 @@ struct TaskListPage {
    */
   private collapseProjectGroupsOnce(): void {
     if (this.projectCollapseInitialized) return;
-    if (this.entries.length === 0) return;
+    if (!this.entries.some((entry: TaskListEntry): boolean => this.entryVisibleInList(entry, true))) return;
     this.projectCollapseInitialized = true;
     const keys: string[] = [];
     for (const group of this.projectGroups()) keys.push(group.key);
@@ -1517,7 +1527,9 @@ struct TaskListPage {
       this.quickKey = key; this.quickSettings = options; this.quickCall = action === 'call'; this.quickOpen = true;
       return;
     }
-    if (action === 'pending' && !this.entries.length) await this.refreshTaskList(false);
+    if (action === 'pending' && !this.entries.some((entry: TaskListEntry): boolean => this.entryVisibleInList(entry))) {
+      await this.refreshTaskList(false);
+    }
     if (action === 'desktop' && !this.devices.length) await app.loadDevices();
     if (!this.pageActive || epoch !== app.auth.sessionEpoch) return;
     const computer = app.tasks.deviceList.find((row: PresenceSnapshot) => this.deviceCanOpen(row) &&
@@ -1541,10 +1553,10 @@ struct TaskListPage {
       let score = 0;
       for (const entry of this.entries) {
         const session = entry.session;
-        if (session.status !== 'active' || session.pendingLocalCreation) continue;
+        if (!this.entryVisibleInList(entry) || session.pendingLocalCreation) continue;
         const activity = app.tasks.getLiveActivity(session.id, entry.deviceId);
-        if (!activity) continue;
-        const rank = quickPriority(activity.phase, activity.attention);
+        const rank = this.taskRightStatusKind(entry) === 'waiting' ? quickPriority('needs-interaction', false)
+          : quickPriority(activity?.phase ?? '', activity?.attention === true);
         if (rank > score || (rank === score && best && Date.parse(session.updatedAt) > Date.parse(best.session.updatedAt))) {
           best = entry; score = rank;
         }
@@ -1649,7 +1661,8 @@ struct TaskListPage {
       this.toggleBulkEntry(entry);
       return;
     }
-    this.selectSession(entry);
+    const target = this.orcaQuestions().workerTargets.get(entry.key);
+    this.selectSession((target ? this.entries.find((row: TaskListEntry): boolean => row.key === target) : undefined) ?? entry);
     this.showSelectedTask();
   }
 
@@ -1895,8 +1908,12 @@ struct TaskListPage {
     return keys;
   }
 
+  private projectOrderGroups(entries: TaskListEntry[]): TaskProjectGroup[] {
+    return this.projectGroupsFrom(entries.filter((entry: TaskListEntry): boolean => this.entryVisibleInList(entry, true)));
+  }
+
   private projectOrderProjects(): TaskProjectOrderProject[] {
-    const groups = this.projectGroupsFrom(this.deviceScopedEntries());
+    const groups = this.projectOrderGroups(this.deviceScopedEntries());
     const projects: TaskProjectOrderProject[] = [];
     for (let i = 0; i < groups.length; i++) {
       const project = new TaskProjectOrderProject();
@@ -2131,9 +2148,53 @@ struct TaskListPage {
     return out;
   }
 
-  private entryVisibleInList(entry: TaskListEntry): boolean {
-    // 状态筛选移除后，归档任务默认不混入列表，但仍可通过当前分类的搜索找到。
-    return taskVisibleInTaskList(entry.session, this.searchQuery.trim().length > 0);
+  private entryVisibleInList(entry: TaskListEntry, includeArchived: boolean = false): boolean {
+    return taskVisibleInTaskList(entry.session, includeArchived,
+      this.orcaQuestions().visibleWorkers.has(entry.key));
+  }
+
+  private orcaQuestions(): OrcaQuestionProjection {
+    const filters = this.currentHomeFilters();
+    if (this.orcaProjectionEntries === this.entries && this.orcaProjectionFilters === filters
+      && this.orcaProjectionPartners === this.partnerClaimedTasks && this.orcaProjectionDevice === this.selectedDeviceId
+      && this.orcaProjectionTime === this.now) return this.orcaProjection;
+    const app = AppServices.instance;
+    const rows: OrcaQuestionRow[] = [];
+    const leads = new Map<string, TaskListEntry>();
+    const offline = new Set<string>();
+    for (const device of this.devices) {
+      if (!device.online) offline.add(device.deviceId);
+    }
+    for (const entry of this.entries) {
+      if (entry.session.status !== 'active' || (!entry.session.orcaRole && isTaskListSession(entry.session))) continue;
+      const row = new OrcaQuestionRow();
+      row.key = entry.key;
+      row.deviceId = entry.deviceId;
+      row.session = entry.session;
+      const activity = app.tasks.getLiveActivity(entry.session.id, entry.deviceId);
+      row.phase = activity?.phase ?? '';
+      row.interactionKind = activity?.interactionKind ?? '';
+      row.errorAttention = activity?.attention === true
+        && (!activity.errorAttention || activity.errorAttention.expiresAt > Math.max(this.now, Date.now()));
+      row.pendingKnown = app.interactions.hasKnownPending(entry.session.id, entry.deviceId);
+      row.pendingKinds = app.interactions.getPending(entry.session.id, entry.deviceId)
+        .map((item: PendingInteraction): string => item.kind);
+      rows.push(row);
+      if (entry.session.orcaRole === 'lead') leads.set(entry.key, entry);
+    }
+    this.orcaProjection = projectOrcaQuestions(rows, (key: string): boolean => {
+      const entry = leads.get(key);
+      return entry !== undefined && !offline.has(entry.deviceId) && !offline.has(entry.session.canonicalDeviceId)
+        && (!this.selectedDeviceId || this.selectedDeviceId === entry.deviceId)
+        && !this.partnerClaimedTasks.has(key) && !this.isTeammateConversation(entry)
+        && ((!this.showInbox() && !!entry.session.pinnedAt) || this.matchesHome(entry, filters, false));
+    });
+    this.orcaProjectionEntries = this.entries;
+    this.orcaProjectionFilters = filters;
+    this.orcaProjectionPartners = this.partnerClaimedTasks;
+    this.orcaProjectionDevice = this.selectedDeviceId;
+    this.orcaProjectionTime = this.now;
+    return this.orcaProjection;
   }
 
   private entryMatchesSearch(entry: TaskListEntry): boolean {
@@ -2166,6 +2227,7 @@ struct TaskListPage {
       const latest = this.entries.find((item: TaskListEntry): boolean =>
         item.deviceId === result.deviceId && item.session.id === result.session.id);
       if (!taskSearchResultInScope(result.deviceId, latest?.session ?? result.session, origins)) continue;
+      if (!isSearchableTaskSession(latest?.session ?? result.session, this.taskSearchStatusFilter)) continue;
       if (latest && this.taskSearchStatusFilter !== 'all' && latest.session.status !== this.taskSearchStatusFilter) continue;
       const entry = new TaskListEntry();
       entry.session = latest?.session ?? result.session;
@@ -2804,7 +2866,7 @@ struct TaskListPage {
   private projectAlias(deviceId: string, workingDir: string): string {
     const key = taskProjectOrderKey(deviceId, workingDir);
     const members = AppServices.instance.tasks.getSessions(deviceId).filter((session: RemoteSession): boolean =>
-      session.status !== 'deleted' && session.orcaRole !== 'worker' && taskListCategory(session) === 'projects'
+      session.status !== 'deleted' && isTaskListSession(session) && taskListCategory(session) === 'projects'
         && taskProjectOrderKey(deviceId, sessionProjectDirectory(session)) === key);
     return AppServices.instance.taskProjectAliases.resolve(deviceId, members);
   }
@@ -2864,7 +2926,7 @@ struct TaskListPage {
       if (membersByProject === undefined) {
         membersByProject = new Map<string, RemoteSession[]>();
         for (const session of AppServices.instance.tasks.getSessions(group.deviceId)) {
-          if (session.status === 'deleted' || session.orcaRole === 'worker'
+          if (session.status === 'deleted' || !isTaskListSession(session)
             || taskListCategory(session) !== 'projects') continue;
           const key = taskProjectOrderKey(group.deviceId, sessionProjectDirectory(session));
           const members = membersByProject.get(key);
@@ -3575,7 +3637,8 @@ struct TaskListPage {
   }
 
   private updatePartnerTasks(): void {
-    const groups = homePartnerWorkspace(this.entries, this.visibleTeammates);
+    const groups = homePartnerWorkspace(this.entries.filter((entry: TaskListEntry): boolean =>
+      isTaskListSession(entry.session)), this.visibleTeammates);
     const claimed = new Set<string>();
     const panel: PartnerPanelRow[] = [];
     const alerts: string[] = [];
@@ -4886,12 +4949,13 @@ struct TaskListPage {
     return status === 'time' && activity?.phase === 'completed' ? 'done' : status;
   }
 
-  private taskRightStatusKind(entry: TaskListEntry): TaskRightStatusKind {
+  private taskRightStatusKind(entry: TaskListEntry, includeOrca: boolean = true): TaskRightStatusKind {
     const activity = AppServices.instance.tasks.getLiveActivity(entry.session.id, entry.deviceId);
     return resolveTaskRightStatus(
       activity?.phase ?? '',
       activity?.attention === true && (!activity.errorAttention || activity.errorAttention.expiresAt > Math.max(this.now, Date.now())),
-      AppServices.instance.interactions.getPending(entry.session.id, entry.deviceId).length,
+      (includeOrca ? this.orcaQuestions().pendingCounts.get(entry.key) : undefined)
+        ?? AppServices.instance.interactions.getPending(entry.session.id, entry.deviceId).length,
       entry.running || AppServices.instance.messages.isSessionRunning(entry.session.id, entry.deviceId),
     );
   }
@@ -5121,8 +5185,9 @@ struct TaskListPage {
       if (device.online && device.remoteControlEnabled) online.add(device.deviceId);
     });
     const targets = new Set<string>();
-    entries.forEach((entry: TaskListEntry): void => {
-      if (entry.session.status !== 'active' || !isPluginEngineSession(entry.session.agentKind, entry.session.providerId)) return;
+    const candidates = entries.filter((entry: TaskListEntry): boolean =>
+      this.entryVisibleInList(entry) && isPluginEngineSession(entry.session.agentKind, entry.session.providerId));
+    candidates.forEach((entry: TaskListEntry): void => {
       if (online.has(entry.deviceId)) targets.add(entry.deviceId);
       // Mobile looks up the task host first. A remotely installed engine may exist
       // only on the execution device, so also hydrate that peer's catalogue.
@@ -5134,7 +5199,7 @@ struct TaskListPage {
     if (signature === this.pluginIconTargets) return;
     this.pluginIconTargets = signature;
     const generation = ++this.pluginIconGeneration;
-    void this.loadPluginIcons(ids, generation, entries);
+    void this.loadPluginIcons(ids, generation, candidates);
   }
 
   private async loadPluginIcons(ids: string[], generation: number, entries: TaskListEntry[]): Promise<void> {
@@ -5153,7 +5218,6 @@ struct TaskListPage {
     let executionIcons = 0;
     let missingIcon = 0;
     for (const entry of entries) {
-      if (entry.session.status !== 'active' || !isPluginEngineSession(entry.session.agentKind, entry.session.providerId)) continue;
       const host = this.pluginIconOnDevice(entry.deviceId, entry.session.providerId);
       if (host) hostIcons++;
       else if (this.pluginIconOnDevice(entry.session.agentDeviceId, entry.session.providerId)) executionIcons++;
@@ -5310,9 +5374,8 @@ struct TaskListPage {
         if (schedule.status !== 'active' || !schedule.targetSessionId) continue;
         next.add(computer.id + ':' + schedule.targetSessionId);
         const worker = tasks.findSessionById(schedule.targetSessionId, computer.id);
-        if (!worker || worker.status !== 'active' || worker.orcaRemoteLeadReleased) continue;
-        if (worker.orcaRemoteLeadSessionId) next.add(worker.orcaRemoteLeadDeviceId + ':' + worker.orcaRemoteLeadSessionId);
-        else if (worker.orcaLeadSessionId) next.add(computer.id + ':' + worker.orcaLeadSessionId);
+        const lead = worker ? orcaLeadKey(worker, computer.id) : '';
+        if (lead) next.add(lead);
       }
     }
     this.follows = next;
@@ -5335,6 +5398,7 @@ struct TaskListPage {
     const now = Date.now();
     let next = Infinity;
     for (const entry of this.entries) {
+      if (!this.entryVisibleInList(entry, true)) continue;
       const at = snoozeUntil(entry.session);
       if (at > now && at < next) next = at;
     }
@@ -5380,20 +5444,21 @@ struct TaskListPage {
     return (this.followerRows.get(entry.key) ?? []).map((row: TeammateRosterEntry) => row.name).join(separator);
   }
 
-  private matchesHome(entry: TaskListEntry, filters: string[]): boolean {
+  private matchesHome(entry: TaskListEntry, filters: string[], includeOrca: boolean = true): boolean {
     if (!filters.length) return true;
     const partner = this.creator(entry);
     const key = partner ? homeTeammateKey(partner) : this.partnerClaimedTasks.has(entry.key) ? 'claimed' : '';
-    return homeMatches(entry, filters, this.now, key, this.taskRightStatusKind(entry),
+    return homeMatches(entry, filters, this.now, key, this.taskRightStatusKind(entry, includeOrca),
       AppServices.instance.isSharedTaskPeer(entry.deviceId));
   }
 
   private inboxGroups(): InboxSection[] {
     const app = AppServices.instance;
     const rows = this.deviceScopedEntries().filter((row: TaskListEntry): boolean =>
-      (!row.session.pinnedAt || row.session.status === 'archived') && !this.isTeammateConversation(row) && this.entryMatchesSearch(row) && this.matchesHome(row, this.inboxFilters));
+      this.entryVisibleInList(row, true) && (!row.session.pinnedAt || row.session.status === 'archived') && !this.isTeammateConversation(row) && this.entryMatchesSearch(row) && this.matchesHome(row, this.inboxFilters));
     return inboxSections(rows, this.now, (row: TaskListEntry): InboxSignals => {
       const facts = new InboxSignals();
+      facts.visibleWorker = this.orcaQuestions().visibleWorkers.has(row.key);
       facts.status = this.taskRightStatusKind(row);
       if (facts.status === 'error' && !app.interactions.getPending(row.session.id, row.deviceId).length &&
         (row.running || app.messages.isSessionRunning(row.session.id, row.deviceId))) facts.status = 'running';
@@ -5449,7 +5514,7 @@ struct TaskListPage {
     const details = new Map<string, string>();
     for (const row of this.deviceScopedEntries()) {
       const session = row.session;
-      if (this.isTeammateConversation(row) || !taskVisibleInTaskList(session, this.showInbox())) continue;
+      if (this.isTeammateConversation(row) || !this.entryVisibleInList(row, this.showInbox())) continue;
       if (group === 'project') {
         const key = homeProject(row);
         choices.set(key, key === 'dialogue' ? this.v12String('v160_home_dialogue')

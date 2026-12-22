@@ -9,12 +9,24 @@ import { ImportItem, toggleCompanionImportEntries } from '../main/ets/core/tasks
 import { projectAliasComparisonKey } from '../main/ets/core/tasks/homeActions';
 import { snapshotInboxPolicy, SessionLiveActivity } from '../main/ets/core/tasks/TaskStore';
 import { describe, expect, it } from '@ohos/hypium';
-import { TaskListEntry } from '../main/ets/pages/TaskListPresentation';
+import { resolveTaskRightStatus, TaskListEntry, taskVisibleInTaskList } from '../main/ets/pages/TaskListPresentation';
 import { homeCreatorDevice, homeCost, homeFollowers, homeMatches, inboxGroup, InboxRow, inboxRows, inboxSections, InboxSignals, movePin, orderedPins,
   homeProjectChoices, homeTitleOnly, snoozeUntil, toggleHomeOption } from '../main/ets/pages/HomeTaskProjection';
-import { parseSession } from '../main/ets/core/tasks/TaskModels';
+import { parseSession, RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
 import { scopedHomeFilters, parseTaskListPreferences, serializeTaskListPreferences } from '../main/ets/core/tasks/TaskListPreferenceStore';
+
+import { OrcaQuestionRow, projectOrcaQuestions } from '../main/ets/core/tasks/TaskOrcaVisibility';
+import { filterTaskSearchPage, listTaskSearchProjects, searchCachedTaskSessions, TaskSearchOrigin,
+  TaskSearchPage, TaskSearchRequest, TaskSearchResult } from '../main/ets/core/tasks/TaskSearchStore';
+
+function orcaRow(device: string, raw: string): OrcaQuestionRow {
+  const row = new OrcaQuestionRow();
+  row.session = parseSession(JSON.parse(raw) as Record<string, Object>);
+  row.deviceId = device;
+  row.key = device + ':' + row.session.id;
+  return row;
+}
 
 function row(id: string, date: string): TaskListEntry {
   const entry = new TaskListEntry();
@@ -27,6 +39,71 @@ function row(id: string, date: string): TaskListEntry {
 
 export default function homeTaskProjectionTests(): void {
   describe('HomeTaskProjection', (): void => {
+    it('routes remote Worker questions to a reachable Lead and shows the Worker when the Lead is filtered out', 0, (): void => {
+      const lead = orcaRow('desk-a', '{"id":"lead","orcaRole":"lead","canonicalDeviceId":"alias-a"}');
+      const worker = orcaRow('desk-b', '{"id":"w","orcaHasPendingQuestion":true,"orcaRemoteLead":{"leadDeviceId":"alias-a","leadSessionId":"lead"}}');
+      let questions = projectOrcaQuestions([lead, worker], (): boolean => true);
+      expect(taskVisibleInTaskList(worker.session, false, questions.visibleWorkers.has(worker.key))).assertFalse();
+      expect(questions.pendingCounts.get(lead.key)).assertEqual(1);
+      expect(questions.workerTargets.get(lead.key)).assertEqual(worker.key);
+      const signals = new InboxSignals();
+      signals.status = resolveTaskRightStatus('', false, questions.pendingCounts.get(lead.key) ?? 0, false);
+      expect(inboxGroup(lead.session, signals, 0)).assertEqual('pending');
+
+      questions = projectOrcaQuestions([lead, worker], (): boolean => false);
+      signals.visibleWorker = questions.visibleWorkers.has(worker.key);
+      signals.status = resolveTaskRightStatus('', false, questions.pendingCounts.get(worker.key) ?? 0, false);
+      expect(taskVisibleInTaskList(worker.session, false, signals.visibleWorker)).assertTrue();
+      expect(inboxGroup(worker.session, signals, 0)).assertEqual('pending');
+      expect(questions.pendingCounts.has(lead.key)).assertFalse();
+      worker.pendingKnown = true;
+      expect(projectOrcaQuestions([lead, worker], (): boolean => false).visibleWorkers.has(worker.key)).assertFalse();
+    });
+
+    it('surfaces remote Worker permission, review, handoff and unhandled errors directly', 0, (): void => {
+      const worker = orcaRow('desk-b', '{"id":"w","orcaHasPendingQuestion":false,"orcaRemoteLead":{"leadDeviceId":"desk-a","leadSessionId":"lead"}}');
+      const lead = orcaRow('desk-a', '{"id":"lead","orcaRole":"lead"}');
+      for (const kind of ['permission', 'plan_review', 'input_handoff']) {
+        worker.pendingKinds = [kind];
+        expect(projectOrcaQuestions([lead, worker], (): boolean => true).visibleWorkers.has(worker.key)).assertTrue();
+      }
+      worker.pendingKinds = [];
+      worker.phase = 'error';
+      worker.errorAttention = true;
+      expect(projectOrcaQuestions([lead, worker], (): boolean => true).visibleWorkers.has(worker.key)).assertTrue();
+      worker.errorAttention = false;
+      expect(projectOrcaQuestions([lead, worker], (): boolean => true).visibleWorkers.has(worker.key)).assertFalse();
+    });
+
+    it('excludes active Workers from search and project counts while honoring archived and released scopes', 0, (): void => {
+      const remote = orcaRow('pc', '{"id":"remote","orcaRemoteLead":{"leadDeviceId":"lead-pc","leadSessionId":"lead"}}').session;
+      const released = orcaRow('pc', '{"id":"released","orcaRemoteLead":{"leadDeviceId":"lead-pc","leadSessionId":"lead","releasedAt":0}}').session;
+      const archived = orcaRow('pc', '{"id":"archived","status":"archived","orcaRole":"worker"}').session;
+      const sessions: RemoteSession[] = [remote, released, archived];
+      const origin = new TaskSearchOrigin();
+      origin.deviceId = 'pc';
+      const request = new TaskSearchRequest();
+      request.query = 'needle';
+      for (const session of sessions) {
+        session.title = 'needle';
+        session.workingDir = '/project';
+      }
+      expect(listTaskSearchProjects('pc', '', sessions).length).assertEqual(0);
+      expect(searchCachedTaskSessions(origin, request, sessions).results.length).assertEqual(2);
+      request.filters.status = 'archived';
+      expect(searchCachedTaskSessions(origin, request, sessions).results[0]?.session.id).assertEqual('archived');
+      request.filters.status = 'active';
+      expect(searchCachedTaskSessions(origin, request, sessions).results.length).assertEqual(0);
+
+      const indexed = new TaskSearchPage();
+      const result = new TaskSearchResult();
+      result.session.id = remote.id;
+      result.session.status = 'active';
+      indexed.results.push(result);
+      request.filters.status = 'all';
+      expect(filterTaskSearchPage(indexed, request, sessions).results.length).assertEqual(0);
+    });
+
     it('uses the current host and replaces a cloud placeholder only with its real conversation', 0, (): void => {
       const actor: ChatActor = { id: 'a', externalId: 'b', kind: 'bot', name: 'Twin', homeDeviceId: 'new' };
       const old = new TeammateRosterEntry();

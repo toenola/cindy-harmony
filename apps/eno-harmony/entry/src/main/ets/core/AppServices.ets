@@ -553,6 +553,9 @@ export class AppServices {
     this.inputQueue.refreshSettlingHistory = (device: string, session: string): Promise<boolean> =>
       this.messages.refreshHistoryView(device, session, this.messages.historyReadLease(device, session));
     this.interactions.attach(this.client);
+    this.tasks.onPendingSignalChanged = (deviceId: string, sessionId: string): void => {
+      this.interactions.invalidateEmptyPending(sessionId, deviceId);
+    };
     this.goals.attach(this.client);
     this.messages.setLinkOpener((deviceId: string) => this.openLink(deviceId));
     // 消息驻留分类只认任务快照的权威 `source` 字段，不用标题猜测 scheduler。
