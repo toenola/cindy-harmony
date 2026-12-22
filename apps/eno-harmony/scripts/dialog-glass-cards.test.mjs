@@ -109,10 +109,10 @@ function materialRecipes(mode = 'base', levelTokens = levels) {
       return { color: JSON.stringify([red, green, blue, Math.round(alpha * 25500) / 100]) }
     },
   }
-  const recipes = Function('$r', 'Color', 'BlurStyle', 'ThemeColorMode', 'AdaptiveColor', 'GradientDirection', 'ColorMetrics',
+  const recipes = Function('$r', 'Color', 'BlurStyle', 'ThemeColorMode', 'AdaptiveColor', 'GradientDirection', 'ColorMetrics', 'vp2px',
     stripTypeScriptTypes([levelTokens, ...geometry, modifiers].join('\n').replace(/^export /gm, ''), { mode: 'transform' }) +
     '\nreturn { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, UiCardSurface, LocalControl, StatusSurface, glassTint }')(
-    key => key.split('.').pop(), { Transparent: 'transparent' }, BlurStyle, { SYSTEM: 'system' }, { DEFAULT: 'default' }, { Bottom: 'bottom' }, colorMetrics)
+    key => key.split('.').pop(), { Transparent: 'transparent' }, BlurStyle, { SYSTEM: 'system' }, { DEFAULT: 'default' }, { Bottom: 'bottom' }, colorMetrics, value => value * 3)
   return Object.assign(recipes, {
     usePalette: mode => { colors = palette(mode) },
     resourceReads: () => reads,
@@ -129,15 +129,15 @@ function attributes(modifier) {
   return result
 }
 
-test('all five glass grades share the default scale and multiply the alpha of their light and dark tints', () => {
+test('glass grades share the default scale while sheet content keeps its full tint', () => {
   for (const [index, level] of glassLevels.entries()) {
     assert.deepEqual(attributes(new GlassMaterial(level)), {
       backgroundBlurStyle: [blurNames[index], { colorMode: 'system', adaptiveColor: 'default', scale: 0.3 }],
     })
   }
   for (const [mode, expected] of [
-    ['base', [[255, 255, 255, 7.5], [255, 255, 255, 30.6], [255, 255, 255, 45.9], [241, 243, 245, 61.2], [255, 255, 255, 68.7]]],
-    ['dark', [[0, 0, 0, 7.5], [0, 0, 0, 15.3], [0, 0, 0, 30.6], [0, 0, 0, 30.6], [46, 48, 51, 68.7]]],
+    ['base', [[255, 255, 255, 7.5], [255, 255, 255, 204], [255, 255, 255, 45.9], [241, 243, 245, 61.2], [255, 255, 255, 68.7]]],
+    ['dark', [[0, 0, 0, 7.5], [255, 255, 255, 20], [0, 0, 0, 30.6], [0, 0, 0, 30.6], [46, 48, 51, 68.7]]],
   ]) {
     const recipes = materialRecipes(mode)
     assert.deepEqual(glassLevels.map(level => JSON.parse(recipes.glassTint(level, mode === 'dark' ? 0 : 1))), expected)
@@ -158,7 +158,7 @@ test('a single-grade override changes only that grade in both the material and i
 
 test('each independent surface applies its glass grade without a second tint or blur', () => {
   for (const [modifier, level] of [
-    [new SheetBase(), GlassLevel.Thin], [new DrawerSurface(), GlassLevel.Thick], [new FloatingGlass(), GlassLevel.Regular],
+    [new FloatingGlass(), GlassLevel.Regular],
     [new StatusSurface('recording'), GlassLevel.Regular], [new StatusSurface('turn'), GlassLevel.Thick],
     [new StatusSurface('thinking'), GlassLevel.Thick], [new StatusSurface('voiceRecording'), GlassLevel.UltraThick],
   ]) {
@@ -168,6 +168,25 @@ test('each independent surface applies its glass grade without a second tint or 
     for (const key of ['backgroundColor', 'backdropBlur', 'backgroundEffect', 'linearGradient']) {
       assert.ok(!(key in props), modifier.constructor.name + ' · ' + key)
     }
+  }
+})
+
+test('surfaces above a scrim carry their own luminance and stay brighter than the dimmed page', () => {
+  for (const modifier of [new SheetBase(), new DrawerSurface(), new DrawerSurface(true)]) {
+    const props = attributes(modifier)
+    assert.deepEqual(props.backgroundEffect, [{ radius: 72, color: 'raised_luminance' }])
+    assert.ok(!('backgroundBlurStyle' in props) && !('backgroundColor' in props), modifier.constructor.name)
+  }
+  const luminance = ([, red, green, blue]) => (red + green + blue) / 3
+  const over = (top, below) => (top[0] * luminance(top) + (255 - top[0]) * below) / 255
+  for (const [mode, page] of [['base', 255], ['dark', 0]]) {
+    const colors = new Map(JSON.parse(source('../resources/' + mode + '/element/color.json')).color.map(row => [row.name, row.value]))
+    const argb = name => colors.get(name).slice(1).match(/../g).map(byte => Number.parseInt(byte, 16))
+    const dimmed = over(argb('overlay'), page)
+    const sheet = over(argb('raised_luminance'), dimmed)
+    const card = over(argb('glass_tint_thin'), sheet)
+    assert.ok(sheet > dimmed + 20, mode)
+    assert.ok(card > sheet + 8, mode)
   }
 })
 
@@ -209,9 +228,9 @@ test('existing glass surfaces can repaint in the new palette with one resource r
       tintOf(new recipes.StatusSurface('thinking', regular)),
     ]
   }
-  const light = [[255, 255, 255, 30.6], [255, 255, 255, 30.6], [255, 255, 255, 30.6], [241, 243, 245, 61.2], [255, 255, 255, 45.9],
-    [255, 255, 255, 30.6], [255, 255, 255, 45.9]]
-  const dark = [[0, 0, 0, 15.3], [0, 0, 0, 15.3], [0, 0, 0, 15.3], [0, 0, 0, 30.6], [0, 0, 0, 30.6], [0, 0, 0, 15.3], [0, 0, 0, 30.6]]
+  const light = [[255, 255, 255, 204], [255, 255, 255, 204], [255, 255, 255, 204], [241, 243, 245, 61.2], [255, 255, 255, 45.9],
+    [255, 255, 255, 204], [255, 255, 255, 45.9]]
+  const dark = [[255, 255, 255, 20], [255, 255, 255, 20], [255, 255, 255, 20], [0, 0, 0, 30.6], [0, 0, 0, 30.6], [255, 255, 255, 20], [0, 0, 0, 30.6]]
   assert.deepEqual(paint(1), light)
   assert.deepEqual(paint(1), light)
   assert.equal(recipes.resourceReads(), 3)
@@ -270,8 +289,8 @@ test('application surfaces share one blur entry and contain no legacy backdrops 
   const obsolete = /ComposerDockBackdrop|COMPOSER_DOCK_BLUR_RADIUS|UI_GLASS_(?:BLUR_RADIUS|SATURATION)|composer_dock_capsule|glass_l[12]_|glass_l3_control_tint|glass_drawer_tint/
   for (const path of readdirSync(root, { recursive: true }).filter(path => path.endsWith('.ets'))) {
     assert.doesNotMatch(source(path), obsolete, path)
-    assert.doesNotMatch(source(path), /\.(?:backgroundEffect|backdropBlur)\(/, path)
-    if (path !== 'components/common/UiSurfaceModifiers.ets') assert.doesNotMatch(source(path), /\.backgroundBlurStyle\(/, path)
+    assert.doesNotMatch(source(path), /\.backdropBlur\(/, path)
+    if (path !== 'components/common/UiSurfaceModifiers.ets') assert.doesNotMatch(source(path), /\.(?:backgroundBlurStyle|backgroundEffect)\(/, path)
   }
   for (const mode of ['base', 'dark']) {
     assert.doesNotMatch(source('../resources/' + mode + '/element/color.json'), obsolete)

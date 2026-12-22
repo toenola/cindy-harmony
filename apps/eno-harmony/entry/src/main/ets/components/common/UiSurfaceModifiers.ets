@@ -1,5 +1,5 @@
 import { ColorMetrics } from '@kit.ArkUI';
-import { DRAWER_GLASS_LEVEL, FLOATING_GLASS_LEVEL, GlassLevel, glassLevelStrength, SHEET_GLASS_LEVEL, GLASS_CARD_SHEEN_STOP,
+import { RAISED_BLUR_RADIUS, FLOATING_GLASS_LEVEL, GlassLevel, glassLevelStrength, glassTintStrength, SHEET_GLASS_LEVEL, GLASS_CARD_SHEEN_STOP,
   GLASS_LOCAL_SHADOW_OFFSET_Y, GLASS_LOCAL_SHADOW_RADIUS, GLASS_RIM_WIDTH, GLASS_SHADOW_OFFSET_Y, GLASS_SHADOW_RADIUS,
   LOCAL_STATUS_BORDER_WIDTH, STATUS_CAPSULE_BORDER_WIDTH, SURFACE_DISABLED_CONTENT_OPACITY,
   SURFACE_HOVER_OPACITY, SURFACE_PRESSED_OPACITY, SURFACE_SELECTED_OPACITY,
@@ -32,7 +32,7 @@ export function glassTint(level: GlassLevel, colorMode: number): string {
   const cached = glassTintCache.get(level);
   if (cached !== undefined) return cached;
   const tint = ColorMetrics.resourceColor(GLASS_TINTS[level - 1]);
-  const color = ColorMetrics.rgba(tint.red, tint.green, tint.blue, tint.alpha * glassLevelStrength(level) / 255).color;
+  const color = ColorMetrics.rgba(tint.red, tint.green, tint.blue, tint.alpha * glassTintStrength(level) / 255).color;
   glassTintCache.set(level, color);
   return color;
 }
@@ -44,6 +44,10 @@ export function glassBlurStyle(level?: GlassLevel): BlurStyle {
 function applyGlassMaterial(target: CommonAttribute, level: GlassLevel | undefined): void {
   const scale = level === undefined ? undefined : glassLevelStrength(level);
   target.backgroundBlurStyle(glassBlurStyle(level), { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT, scale });
+}
+
+function applyRaisedSurface(target: CommonAttribute): void {
+  target.backgroundEffect({ radius: vp2px(RAISED_BLUR_RADIUS), color: $r('app.color.raised_luminance') });
 }
 
 function applyGlassSurface(target: CommonAttribute, level: GlassLevel | undefined, underlayTint: string | undefined): void {
@@ -108,7 +112,7 @@ export function glassSurfaceShadow(floating: boolean): ShadowOptions {
 export class SheetBase implements AttributeModifier<CommonAttribute> {
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius(sheetSurfaceCorners());
-    applyGlassMaterial(target, SHEET_GLASS_LEVEL);
+    applyRaisedSurface(target);
     target.border({ width: { top: GLASS_RIM_WIDTH, left: GLASS_RIM_WIDTH,
       right: GLASS_RIM_WIDTH, bottom: 0 }, color: glassRim(false) });
     target.shadow(glassSurfaceShadow(false));
@@ -250,7 +254,7 @@ export class DrawerSurface implements AttributeModifier<CommonAttribute> {
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius({ topLeft: this.right ? UI_RADIUS_SHEET_TOP : 0, bottomLeft: this.right ? UI_RADIUS_SHEET_TOP : 0,
       topRight: this.right ? 0 : UI_RADIUS_SHEET_TOP, bottomRight: this.right ? 0 : UI_RADIUS_SHEET_TOP });
-    applyGlassMaterial(target, DRAWER_GLASS_LEVEL);
+    applyRaisedSurface(target);
     target.shadow(glassSurfaceShadow(false));
     target.border({ width: { left: this.right ? GLASS_RIM_WIDTH : 0, right: this.right ? 0 : GLASS_RIM_WIDTH }, color: glassRim(false) });
     target.clip(true);

@@ -39,7 +39,13 @@ export function glassLevelStrength(level: GlassLevel): number {
 }
 
 export const SHEET_GLASS_LEVEL = GlassLevel.Thin;
+
+export function glassTintStrength(level: GlassLevel): number {
+  return level === SHEET_GLASS_LEVEL ? 1 : glassLevelStrength(level);
+}
+
 export const FLOATING_GLASS_LEVEL = GlassLevel.Regular;
+export const RAISED_BLUR_RADIUS = 24;
 export const DRAWER_GLASS_LEVEL = GlassLevel.Thick;
 
 export const UI_MOTION_FEEDBACK_MS = 80;
